@@ -231,6 +231,7 @@ impl Db {
         mut compute: impl FnMut(&View) -> std::result::Result<P, E>,
         write: impl FnOnce(&Connection, P) -> std::result::Result<T, E>,
     ) -> std::result::Result<T, E> {
+        let action = crate::undo_log::open_action();
         let mut tries = 1;
         let (tx, read) = loop {
             let read = (tries < TRIES)
@@ -251,6 +252,8 @@ impl Db {
         crate::integrity::detect_moved(&tx, crate::integrity::DetectedBy::LocalValidator)?;
         if commit {
             tx.commit().map_err(DatumError::from)?;
+        } else {
+            crate::undo_log::reopen_action(action);
         }
         Ok(out)
     }

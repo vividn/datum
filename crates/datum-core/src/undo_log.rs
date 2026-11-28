@@ -67,6 +67,17 @@ pub fn scope<T>(f: impl FnOnce() -> T) -> T {
     f()
 }
 
+/// The running scope's action as it stands, for [`reopen_action`].
+pub(crate) fn open_action() -> Option<Option<i64>> {
+    ACTION.get()
+}
+
+/// Forget an action a rolled-back write made: its id is free again, and
+/// another command's write may take it before this one's.
+pub(crate) fn reopen_action(was: Option<Option<i64>>) {
+    ACTION.set(was);
+}
+
 /// The action a history row of `kind` belongs to: the running scope's, made
 /// here on its first write, which drops the redo tail. `None` outside a
 /// scope, and for a row that is not a command's own write.

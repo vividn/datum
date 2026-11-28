@@ -84,18 +84,26 @@ pub(crate) fn begins_tracking(db: &Db, field: &str, now: &DatumTime) -> Result<b
 /// field asks for no verb (vremya, 10-16; vividn to rule).
 ///
 /// `F` may be a list, `a,b,c`: one write each, in that order, each echoed
-/// as alone (da-klzka). Every name, and every row it would get, is checked
-/// first, so a list with one refused writes nothing.
+/// as alone (da-klzka). Every name is checked first, and the rows they
+/// would get are written and rolled back, so a list with one refused writes
+/// nothing.
 pub fn status(args: SpecSetArgs, db: &Db) -> Result<()> {
     let fields: Vec<String> = args.field.split(',').map(String::from).collect();
     let now = status_time(&args.time)?;
+    let mut rows = Vec::new();
     for field in &fields {
         check_new(field, &args, db)?;
-        // A reserved or FINISHED field refuses its row: ask now (da-9kgpm).
-        if args.ignore || begins_tracking(db, field, &now)? {
-            db.check_new_entry(&ignored_entry(field, now.clone(), String::new()))?;
+        let writes = if args.ignore {
+            !ignored_at(db, field, &now)?
+        } else {
+            begins_tracking(db, field, &now)?
+        };
+        if writes {
+            // Stands in for a TRACK row too: the same field and instant.
+            rows.push(ignored_entry(field, now.clone(), client_id()?));
         }
     }
+    db.check_new_entries(rows)?;
     for field in fields {
         status_one(
             SpecSetArgs {
@@ -106,6 +114,12 @@ pub fn status(args: SpecSetArgs, db: &Db) -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+fn ignored_at(db: &Db, field: &str, at: &DatumTime) -> Result<bool> {
+    Ok(db
+        .state_at(field, at.utc)?
+        .is_some_and(|s| is_ignored_state(&s)))
 }
 
 /// What refuses `field` alone, asked before anything of a list is written:
@@ -153,10 +167,7 @@ fn status_one(args: SpecSetArgs, db: &Db) -> Result<()> {
         _ if bare && args.ignore => {
             // da-t3quu: a typo's IGNORED row is hidden from `fields`.
             super::helpers::note_unseen_field(db, field, "ignoring")?;
-            let ignored = db
-                .state_at(field, now.utc)?
-                .is_some_and(|s| is_ignored_state(&s));
-            (!ignored)
+            (!ignored_at(db, field, &now)?)
                 .then(|| client_id().map(|c| ignored_entry(field, now, c)))
                 .transpose()?
         }
@@ -181,8 +192,8 @@ fn status_one(args: SpecSetArgs, db: &Db) -> Result<()> {
 
 /// `finish F` (da-udkd3): the FINISHED row, at now or where the time flags
 /// place it. A field already finished there gets none, «no change»; a name
-/// no entry or spec holds is refused, as is `timezone`. A list writes each,
-/// every name checked first.
+/// no entry or spec holds is refused, as is `timezone`. A list is one write,
+/// so a list with one refused writes nothing (da-bidys).
 pub fn finish(args: SpecSetArgs, db: &Db) -> Result<()> {
     let now = status_time(&args.time)?;
     let fields: Vec<&str> = args.field.split(',').collect();
@@ -196,18 +207,28 @@ pub fn finish(args: SpecSetArgs, db: &Db) -> Result<()> {
             "no field '{field}' to finish"
         );
     }
-    for field in fields {
-        if db
-            .state_at(field, now.utc)?
-            .is_some_and(|s| is_finished_state(&s))
-        {
-            println!("no change");
-            continue;
+    // `None`: finished there already, or named earlier in the list.
+    let mut rows: Vec<Option<Entry>> = Vec::new();
+    for (i, field) in fields.iter().enumerate() {
+        let finished = fields[..i].contains(field)
+            || db
+                .state_at(field, now.utc)?
+                .is_some_and(|s| is_finished_state(&s));
+        let client = client_id()?;
+        rows.push(
+            (!finished).then(|| status_entry(field, FINISHED_STATE_VALUE, now.clone(), client)),
+        );
+    }
+    let new: Vec<Entry> = rows.iter().flatten().cloned().collect();
+    if !new.is_empty() {
+        let hids = db.insert_entries_atomic(new)?;
+        let _ = datum_core::last_docs::set_last_docs(db, &hids);
+    }
+    for row in rows {
+        match row {
+            Some(row) => echo(db, &row, Outcome::Finish, args.show)?,
+            None => println!("no change"),
         }
-        let row = status_entry(field, FINISHED_STATE_VALUE, now.clone(), client_id()?);
-        db.insert_entry(&row)?;
-        let _ = datum_core::last_docs::set_last_docs(db, std::slice::from_ref(&row.hid));
-        echo(db, &row, Outcome::Finish, args.show)?;
     }
     Ok(())
 }

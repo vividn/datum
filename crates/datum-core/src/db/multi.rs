@@ -44,26 +44,40 @@ impl Db {
     /// Rolls back the whole batch if any side fails — partial writes are
     /// never visible. Returns `Err` on the first failure.
     pub fn insert_entries_atomic(&self, entries: Vec<Entry>) -> Result<Vec<Hid>> {
+        self.entries_atomic(entries, true)
+    }
+
+    /// What would refuse `entries`, asked by that write rolled back, for a
+    /// list whose rows are written one at a time (da-bidys).
+    pub fn check_new_entries(&self, entries: Vec<Entry>) -> Result<()> {
+        self.entries_atomic(entries, false).map(drop)
+    }
+
+    fn entries_atomic(&self, entries: Vec<Entry>, commit: bool) -> Result<Vec<Hid>> {
         let merged = merge_same_field_groups(entries);
-        self.write_with(|tx| {
-            let mut hids = Vec::with_capacity(merged.len());
-            for entry in &merged {
-                match insert_entry_in_tx_pub(tx, entry, ConflictStrategy::Ignore)? {
-                    InsertOutcome::Inserted { hid, .. } => hids.push(hid),
-                    InsertOutcome::Ignored { slug } => {
-                        return Err(DatumError::Duplicate(format!(
-                            "atomic multi-row insert collided with existing slug {slug}"
-                        )));
-                    }
-                    other => {
-                        return Err(DatumError::Other(format!(
-                            "atomic multi-row insert produced unexpected outcome: {other:?}"
-                        )));
+        self.write_or_rehearse_with(
+            commit,
+            |_| Ok(()),
+            |tx, ()| {
+                let mut hids = Vec::with_capacity(merged.len());
+                for entry in &merged {
+                    match insert_entry_in_tx_pub(tx, entry, ConflictStrategy::Ignore)? {
+                        InsertOutcome::Inserted { hid, .. } => hids.push(hid),
+                        InsertOutcome::Ignored { slug } => {
+                            return Err(DatumError::Duplicate(format!(
+                                "atomic multi-row insert collided with existing slug {slug}"
+                            )));
+                        }
+                        other => {
+                            return Err(DatumError::Other(format!(
+                                "atomic multi-row insert produced unexpected outcome: {other:?}"
+                            )));
+                        }
                     }
                 }
-            }
-            Ok(hids)
-        })
+                Ok(hids)
+            },
+        )
     }
 }
 

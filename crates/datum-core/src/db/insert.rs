@@ -980,15 +980,6 @@ fn insert_keyed_in_tx(
     Ok(outcome)
 }
 
-impl Db {
-    /// What would refuse the new `entry`, asked without writing it: its
-    /// shape ([`check_bulk_entry`]) and a FINISHED field.
-    pub fn check_new_entry(&self, entry: &Entry) -> Result<()> {
-        check_bulk_entry(entry)?;
-        refuse_after_finish(&self.conn, entry)
-    }
-}
-
 /// A field's FINISHED rows, spelled as `entries_field_states`' WHERE so the
 /// read seeks them by `(field, state)` and walks no history.
 pub(crate) const FINISHES_SQL: &str = "deleted_at IS NULL AND superseded_by IS NULL \

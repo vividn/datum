@@ -190,4 +190,17 @@ fn a_list_with_a_refused_name_writes_nothing() {
     run_cli(&["finish", "old"], &db).unwrap();
     refusal(&["ignore", "p,old"], &db);
     assert!(logged_entries(&db, "p").is_empty());
+    // Nor does `finish` write the names before a reserved one (da-bidys).
+    run_cli(&["moment", "p"], &db).unwrap();
+    refusal(&["finish", "p,view"], &db);
+    assert_eq!(logged_entries(&db, "p").len(), 1);
+    // A later name holding an entry at the very instant refuses the list.
+    run_cli(&["moment", "b", "-y", "-t", "10:00"], &db).unwrap();
+    for command in ["ignore", "finish"] {
+        refusal(&[command, "p,b", "-y", "-t", "10:00"], &db);
+        assert_eq!(logged_entries(&db, "p").len(), 1, "{command}");
+    }
+    // A name listed twice is written once.
+    run_cli(&["finish", "p,p"], &db).unwrap();
+    assert_eq!(logged_entries(&db, "p").len(), 2);
 }
