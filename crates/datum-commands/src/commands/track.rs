@@ -91,17 +91,18 @@ pub fn status(args: SpecSetArgs, db: &Db) -> Result<()> {
     let fields: Vec<String> = args.field.split(',').map(String::from).collect();
     let now = status_time(&args.time)?;
     let mut rows = Vec::new();
-    for field in &fields {
+    for (i, field) in fields.iter().enumerate() {
         check_new(field, &args, db)?;
         // Where `status_one` saves a spec, the merge refuses what the name's
-        // own spec does (da-axcwu). One name needs no asking ahead, and an
-        // `--icon` from a pipe reads only once.
+        // own spec does (da-axcwu), and a template may tie another. One name
+        // needs no asking ahead, and an `--icon` from a pipe reads only once.
         if fields.len() > 1 && (!bare(&args) || args.track && db.load_spec(field)?.is_none()) {
             let one = SpecSetArgs {
                 field: field.clone(),
                 ..args.clone()
             };
             super::spec::merged(&one, db, &|_| ())?;
+            db.refuse_tying_template(field, &fields[..i])?;
         }
         let writes = if args.ignore {
             !ignored_at(db, field, &now)?

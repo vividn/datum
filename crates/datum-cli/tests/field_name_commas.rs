@@ -224,6 +224,16 @@ fn a_list_with_a_refused_name_writes_nothing() {
         let has = db.load_spec("by").unwrap().map(|s| serde_json::json!(s));
         assert_eq!(has, had, "{command}");
     }
+    // A later template tying a stored one, or one listed before it
+    // (da-035b0).
+    run_cli(&["setup", "x__%a%", "--kind", "moment"], &db).unwrap();
+    for (list, first) in [("unby,%a%__y", "unby"), ("m__%a%,%a%__n", "m__%a%")] {
+        for command in ["ignore", "track"] {
+            refusal(&[command, list, "--kind", "moment"], &db);
+            assert!(logged_entries(&db, first).is_empty(), "{command} {list}");
+        }
+        assert!(db.load_spec("m__%a%").unwrap().is_none(), "{list}");
+    }
     // A name listed twice is written once.
     run_cli(&["finish", "p,p"], &db).unwrap();
     assert_eq!(logged_entries(&db, "p").len(), 2);

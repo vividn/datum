@@ -402,22 +402,31 @@ impl Db {
         Ok(spec)
     }
 
+    /// Refuse `field`, a template with no spec of its own, tying a stored
+    /// one or one of `listed`, those a list stores before it (da-035b0).
+    pub fn refuse_tying_template(&self, field: &str, listed: &[String]) -> Result<()> {
+        if !is_template(field) || self.spec_entry(field)?.is_some() {
+            return Ok(());
+        }
+        let stored = self.template_specs()?;
+        let mut others = stored.iter().map(|(t, _)| t).chain(listed);
+        match others.find(|t| *t != field && is_template(t) && ties(t, field)) {
+            Some(other) => Err(DatumError::InvalidFieldSpec(format!(
+                "`{field}` ties the template `{other}`: a field could match both, and \
+                 neither has the longer literal text to win"
+            ))),
+            None => Ok(()),
+        }
+    }
+
     /// The data `spec`'s own entry stores (da-38obu): the keys it sets
     /// differently from the template covering its field, all of them for a
     /// field none covers. A template's that ties one already stored is
     /// refused.
-    fn own_spec_json(&self, spec: &FieldSpec, new: bool) -> Result<JsonValue> {
+    fn own_spec_json(&self, spec: &FieldSpec) -> Result<JsonValue> {
         let mut data = serde_json::to_value(spec)?;
+        self.refuse_tying_template(&spec.field, &[])?;
         let templates = self.template_specs()?;
-        if new && is_template(&spec.field) {
-            if let Some((other, _)) = templates.iter().find(|(t, _)| ties(t, &spec.field)) {
-                return Err(DatumError::InvalidFieldSpec(format!(
-                    "`{}` ties the template `{other}`: a field could match both, and \
-                     neither has the longer literal text to win",
-                    spec.field
-                )));
-            }
-        }
         if let Some((template, tdata)) = covering(&spec.field, &templates) {
             let from =
                 serde_json::to_value(self.covered_spec(&spec.field, template, tdata, None)?)?;
@@ -682,7 +691,7 @@ impl Db {
                 if existing.is_none() {
                     crate::slug::validate_new_field_name(&spec.field)?;
                 }
-                let mut data = self.own_spec_json(spec, existing.is_none())?;
+                let mut data = self.own_spec_json(spec)?;
                 let old = existing.as_ref().and_then(|e| e.data.as_ref());
                 let old_kit = old.and_then(|d| d.get(SPEC_KIT_KEY));
                 let (kit, displaced) = match kit_id {
