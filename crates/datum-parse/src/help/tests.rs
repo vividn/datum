@@ -143,7 +143,7 @@ OPTIONS:
   -n, --limit <N>       Number of entries (default 10)
   -m, --metric <M>      hybrid|occur|create|modify
   -r, --reverse         Invert ordering
-      --column <NAME>   Extra extra_data column (repeatable)
+      --column <NAME>   A data key as an extra column (repeatable)
   -d, --date <VAL>      Date override (offset, YYYY-MM-DD, sunday, apr29)
   -t, --time <VAL>      Upper-bound time
   -y, --yesterday       Go back 1 day (stackable: -yy=2 days, ...)
@@ -218,7 +218,7 @@ datum remark — untimed words on a field, by its create time (alias: note)
 
 USAGE:
   datum remark <FIELD> [WORD | KEY=VALUE]...
-      the WORDs join into extra_data.comment \u{2014} no quotes, no -C
+      the WORDs join into data.comment \u{2014} no quotes, no -C
 
 OPTIONS:
   common logging options: `datum help logging`

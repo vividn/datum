@@ -676,7 +676,7 @@ const TAIL_FLAGS: &[FlagSpec] = &[
         takes_value: true,
         value_hint: Some("NAME"),
         value_optional: false,
-        summary: "Extra extra_data column (repeatable)",
+        summary: "A data key as an extra column (repeatable)",
         long_description: None,
         left_override: None,
     },
@@ -1547,7 +1547,7 @@ pub const TOPICS: &[TopicSpec] = &[
         env: &[],
         outro: "\n`remark` is the exception: it has no -C/--comment-remainder, because it\n\
                 always behaves as if -C had been given — every un-keyed word after\n\
-                the field joins extra_data.comment.\n\
+                the field joins data.comment.\n\
                 \n\
                 A key's operators: `blocked_by+=x` adds x to the key's list and\n\
                 `blocked_by-=x` takes it out (refused when it is not there; a line's\n\
@@ -2476,11 +2476,11 @@ pub const COMMANDS: &[CommandSpec] = &[
         summary: "untimed words on a field, by its create time (alias: note)",
         intro: "",
         long_description: Some(
-            "Untimed data identified by *when* — it ids itself on its create_time (slug field:<create_time>c), so many remarks per field coexist. \"Write this down, won't look it up.\" Sibling of `record`, which instead requires an explicit id for a keyed entry.\n\nBare words are the remark: every un-keyed word after the field joins `extra_data.comment`, in order and single-spaced, so `datum remark coffee too strong today` needs no quotes and no `-C` (`remark` always behaves as if `-C` were given). `KEY=VALUE` anywhere in the line is still data, a leading `-` is still a flag, and an explicit `-R <bucket>` still names where the words go instead.\n\n`key+=x` and `key-=x` add to a key's list and take out of it, on this line as on every log line: `datum help logging`.",
+            "Untimed data identified by *when* — it ids itself on its create_time (slug field:<create_time>c), so many remarks per field coexist. \"Write this down, won't look it up.\" Sibling of `record`, which instead requires an explicit id for a keyed entry.\n\nBare words are the remark: every un-keyed word after the field joins `data.comment`, in order and single-spaced, so `datum remark coffee too strong today` needs no quotes and no `-C` (`remark` always behaves as if `-C` were given). `KEY=VALUE` anywhere in the line is still data, a leading `-` is still a flag, and an explicit `-R <bucket>` still names where the words go instead.\n\n`key+=x` and `key-=x` add to a key's list and take out of it, on this line as on every log line: `datum help logging`.",
         ),
         usage: &[
             "datum remark <FIELD> [WORD | KEY=VALUE]...",
-            "    the WORDs join into extra_data.comment — no quotes, no -C",
+            "    the WORDs join into data.comment — no quotes, no -C",
         ],
         args: NO_ARGS,
         flags: NOTE_FLAGS,
