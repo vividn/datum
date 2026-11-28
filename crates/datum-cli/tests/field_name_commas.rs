@@ -210,6 +210,20 @@ fn a_list_with_a_refused_name_writes_nothing() {
         refusal(&[command, "p,b", "-y", "-t", "10:00"], &db);
         assert_eq!(logged_entries(&db, "p").len(), 1, "{command}");
     }
+    // A later name whose own spec refuses the change (da-axcwu).
+    run_cli(
+        &["setup", "by", "--kind", "moment", "--symbol-by", "k"],
+        &db,
+    )
+    .unwrap();
+    run_cli(&["setup", "unby", "--kind", "moment"], &db).unwrap();
+    let had = db.load_spec("by").unwrap().map(|s| serde_json::json!(s));
+    for command in ["ignore", "track"] {
+        refusal(&[command, "by,unby", "--symbol-map", "v=x"], &db);
+        assert!(logged_entries(&db, "by").is_empty(), "{command}");
+        let has = db.load_spec("by").unwrap().map(|s| serde_json::json!(s));
+        assert_eq!(has, had, "{command}");
+    }
     // A name listed twice is written once.
     run_cli(&["finish", "p,p"], &db).unwrap();
     assert_eq!(logged_entries(&db, "p").len(), 2);

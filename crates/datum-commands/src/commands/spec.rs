@@ -160,7 +160,10 @@ pub(crate) fn spec_from_json(field: &str, json: &str, db: &Db) -> Result<FieldSp
     serde_json::from_value(v).with_context(|| "Invalid field spec JSON")
 }
 
-fn spec_set(args: SpecSetArgs, db: &Db) -> Result<()> {
+/// The spec `setup` would save of `args`, nothing written: the field's own
+/// spec with the changes merged in, refused as `setup` refuses it. `warn`
+/// takes what it says on the way.
+pub(crate) fn merged(args: &SpecSetArgs, db: &Db, warn: &dyn Fn(String)) -> Result<FieldSpec> {
     crate::commands::helpers::refuse_hid_named_field(db, &args.field)?;
     // --from-json replaces the entire spec; individual flags merge in.
     let mut spec = if let Some(json) = &args.from_json {
@@ -172,7 +175,7 @@ fn spec_set(args: SpecSetArgs, db: &Db) -> Result<()> {
             // log, `--verb` is optional and the log answers once; on a new
             // one the user is asked, because there is nothing to read.
             // Naming the states a field can be in says it is a switch field.
-            None if args.verb.is_none() && !states_named(&args).is_empty() => {
+            None if args.verb.is_none() && !states_named(args).is_empty() => {
                 FieldSpec::new(&args.field, Action::Switch)
             }
             None => FieldSpec::new(
@@ -190,7 +193,7 @@ fn spec_set(args: SpecSetArgs, db: &Db) -> Result<()> {
             check_state_name(&spec.field, state)?;
         }
     }
-    for state in states_named(&args) {
+    for state in states_named(args) {
         check_state_name(&spec.field, state)?;
     }
     // da-f9bky: a state dropped from the list drops what it carries, and
@@ -219,18 +222,21 @@ fn spec_set(args: SpecSetArgs, db: &Db) -> Result<()> {
         for state in absent {
             if archive.contains(&state) {
                 if !spec.declared_states().contains(&&state) {
-                    eprintln!(
+                    warn(format!(
                         "⚠ '{}' has no state '{state}': nothing archived",
                         spec.field
-                    );
+                    ));
                 } else if !spec.lists_states() {
-                    eprintln!(
+                    warn(format!(
                         "⚠ '{}' lists no states, so it may be in any: nothing archived",
                         spec.field
-                    );
+                    ));
                 }
             } else if !spec.forget_state(&state) {
-                eprintln!("⚠ '{}' has no state '{state}': nothing removed", spec.field);
+                warn(format!(
+                    "⚠ '{}' has no state '{state}': nothing removed",
+                    spec.field
+                ));
             }
         }
     }
@@ -372,7 +378,10 @@ fn spec_set(args: SpecSetArgs, db: &Db) -> Result<()> {
         spec.forget_key(key);
         spec.subfields.remove(key);
         if !had {
-            eprintln!("⚠ '{}' has no key '{key}': nothing removed", spec.field);
+            warn(format!(
+                "⚠ '{}' has no key '{key}': nothing removed",
+                spec.field
+            ));
         }
     }
     set_assign(&mut spec.assign, &args.assign, "--assign")?;
@@ -433,10 +442,18 @@ fn spec_set(args: SpecSetArgs, db: &Db) -> Result<()> {
         &args.remove_tags,
     );
     for tag in absent {
-        eprintln!("⚠ '{}' has no tag '{tag}': nothing removed", spec.field);
+        warn(format!(
+            "⚠ '{}' has no tag '{tag}': nothing removed",
+            spec.field
+        ));
     }
 
     spec.validate_verb().map_err(|e| anyhow::anyhow!(e))?;
+    Ok(spec)
+}
+
+fn spec_set(args: SpecSetArgs, db: &Db) -> Result<()> {
+    let mut spec = merged(&args, db, &|w| eprintln!("{w}"))?;
     let raw = args
         .from_json
         .as_deref()
@@ -547,7 +564,7 @@ fn hidden_from(render: Option<&Render>) -> Vec<&str> {
 }
 
 /// The states `--states` and `--add-state` name.
-pub(crate) fn states_named(args: &SpecSetArgs) -> Vec<&String> {
+fn states_named(args: &SpecSetArgs) -> Vec<&String> {
     args.states
         .iter()
         .flatten()

@@ -93,6 +93,16 @@ pub fn status(args: SpecSetArgs, db: &Db) -> Result<()> {
     let mut rows = Vec::new();
     for field in &fields {
         check_new(field, &args, db)?;
+        // Where `status_one` saves a spec, the merge refuses what the name's
+        // own spec does (da-axcwu). One name needs no asking ahead, and an
+        // `--icon` from a pipe reads only once.
+        if fields.len() > 1 && (!bare(&args) || args.track && db.load_spec(field)?.is_none()) {
+            let one = SpecSetArgs {
+                field: field.clone(),
+                ..args.clone()
+            };
+            super::spec::merged(&one, db, &|_| ())?;
+        }
         let writes = if args.ignore {
             !ignored_at(db, field, &now)?
         } else {
@@ -122,9 +132,8 @@ fn ignored_at(db: &Db, field: &str, at: &DatumTime) -> Result<bool> {
         .is_some_and(|s| is_ignored_state(&s)))
 }
 
-/// What refuses `field` alone, asked before anything of a list is written:
-/// a name no entry or spec holds yet is a name being chosen, and a `track`,
-/// or an `ignore` with changes, declares a spec and asks what `setup` would.
+/// A name no entry or spec holds yet is a name being chosen: asked before
+/// anything of a list is written.
 fn check_new(field: &str, args: &SpecSetArgs, db: &Db) -> Result<()> {
     if db.load_spec(field)?.is_some() {
         return Ok(());
@@ -134,12 +143,6 @@ fn check_new(field: &str, args: &SpecSetArgs, db: &Db) -> Result<()> {
         datum_core::slug::validate_new_field_name(field)?;
         if args.track {
             datum_parse::field_name::check_declared(field)?;
-        }
-    }
-    if args.track || !bare(args) {
-        super::helpers::refuse_hid_named_field(db, field)?;
-        if args.from_json.is_none() && super::spec::states_named(args).is_empty() {
-            resolve_verb(field, args.verb.as_deref(), db)?;
         }
     }
     Ok(())
