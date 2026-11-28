@@ -84,12 +84,17 @@ pub(crate) fn begins_tracking(db: &Db, field: &str, now: &DatumTime) -> Result<b
 /// field asks for no verb (vremya, 10-16; vividn to rule).
 ///
 /// `F` may be a list, `a,b,c`: one write each, in that order, each echoed
-/// as alone (da-klzka). Every name is checked first as a name it declares
-/// is, so a list with one refused writes nothing.
+/// as alone (da-klzka). Every name, and every row it would get, is checked
+/// first, so a list with one refused writes nothing.
 pub fn status(args: SpecSetArgs, db: &Db) -> Result<()> {
     let fields: Vec<String> = args.field.split(',').map(String::from).collect();
+    let now = status_time(&args.time)?;
     for field in &fields {
         check_new(field, &args, db)?;
+        // A reserved or FINISHED field refuses its row: ask now (da-9kgpm).
+        if args.ignore || begins_tracking(db, field, &now)? {
+            db.check_new_entry(&ignored_entry(field, now.clone(), String::new()))?;
+        }
     }
     for field in fields {
         status_one(

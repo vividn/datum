@@ -172,6 +172,8 @@ fn a_list_with_a_refused_name_writes_nothing() {
         &["track", "p,,q", "--verb", "occur"],
         &["ignore", "p,x:y"],
         &["ignore", "p,"],
+        &["track", "p,alias", "--kind", "moment"],
+        &["ignore", "p,alias"],
     ] {
         refusal(args, &db);
         for f in ["p", "q"] {
@@ -179,4 +181,13 @@ fn a_list_with_a_refused_name_writes_nothing() {
             assert!(db.load_spec(f).unwrap().is_none(), "{args:?}: {f}");
         }
     }
+    // A reserved name with a spec of its own still takes no row.
+    run_cli(&["setup", "view", "--kind", "moment"], &db).unwrap();
+    refusal(&["track", "p,view"], &db);
+    assert!(logged_entries(&db, "p").is_empty());
+    // A FINISHED field takes no row either.
+    run_cli(&["setup", "old", "--kind", "moment"], &db).unwrap();
+    run_cli(&["finish", "old"], &db).unwrap();
+    refusal(&["ignore", "p,old"], &db);
+    assert!(logged_entries(&db, "p").is_empty());
 }
