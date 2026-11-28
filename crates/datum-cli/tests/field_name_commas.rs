@@ -194,6 +194,16 @@ fn a_list_with_a_refused_name_writes_nothing() {
     run_cli(&["moment", "p"], &db).unwrap();
     refusal(&["finish", "p,view"], &db);
     assert_eq!(logged_entries(&db, "p").len(), 1);
+    // An `ignore` with changes declares a spec, so it asks a later name
+    // what `setup` would (da-qo5ae).
+    let hid = logged_entries(&db, "p")[0].hid.to_string();
+    for args in [
+        &["ignore", "p,newone", "--color", "red"][..],
+        &["ignore", &format!("p,{hid}"), "--kind", "moment"],
+    ] {
+        refusal(args, &db);
+        assert_eq!(logged_entries(&db, "p").len(), 1, "{args:?}");
+    }
     // A later name holding an entry at the very instant refuses the list.
     run_cli(&["moment", "b", "-y", "-t", "10:00"], &db).unwrap();
     for command in ["ignore", "finish"] {

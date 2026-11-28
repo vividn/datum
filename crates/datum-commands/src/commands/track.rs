@@ -123,8 +123,8 @@ fn ignored_at(db: &Db, field: &str, at: &DatumTime) -> Result<bool> {
 }
 
 /// What refuses `field` alone, asked before anything of a list is written:
-/// a name no entry or spec holds yet is a name being chosen, and `track`
-/// declaring a spec asks what `setup` would.
+/// a name no entry or spec holds yet is a name being chosen, and a `track`,
+/// or an `ignore` with changes, declares a spec and asks what `setup` would.
 fn check_new(field: &str, args: &SpecSetArgs, db: &Db) -> Result<()> {
     if db.load_spec(field)?.is_some() {
         return Ok(());
@@ -136,7 +136,7 @@ fn check_new(field: &str, args: &SpecSetArgs, db: &Db) -> Result<()> {
             datum_parse::field_name::check_declared(field)?;
         }
     }
-    if args.track {
+    if args.track || !bare(args) {
         super::helpers::refuse_hid_named_field(db, field)?;
         if args.from_json.is_none() && super::spec::states_named(args).is_empty() {
             resolve_verb(field, args.verb.as_deref(), db)?;
@@ -145,10 +145,10 @@ fn check_new(field: &str, args: &SpecSetArgs, db: &Db) -> Result<()> {
     Ok(())
 }
 
-fn status_one(args: SpecSetArgs, db: &Db) -> Result<()> {
-    // Bare: nothing set but the field and the status. A flag `SpecSetArgs`
-    // gains is a change by this comparison with no edit here.
-    let bare = args.track != args.ignore
+/// Nothing set but the field and the status. A flag `SpecSetArgs` gains is
+/// a change by this comparison with no edit here.
+fn bare(args: &SpecSetArgs) -> bool {
+    args.track != args.ignore
         && SpecSetArgs {
             field: args.field.clone(),
             show: args.show,
@@ -156,7 +156,11 @@ fn status_one(args: SpecSetArgs, db: &Db) -> Result<()> {
             ignore: args.ignore,
             time: args.time.clone(),
             ..Default::default()
-        } == args;
+        } == *args
+}
+
+fn status_one(args: SpecSetArgs, db: &Db) -> Result<()> {
+    let bare = bare(&args);
     let spec = db.load_spec(&args.field)?;
     let field = &args.field;
     let now = status_time(&args.time)?;
