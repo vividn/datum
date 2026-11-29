@@ -251,7 +251,7 @@ fn a_script_dry_run_outlasts_a_lines_own() {
     assert_eq!(echoes, 2, "{said}");
 }
 
-/// da-ge6hs, da-cz6t1: the copy saves an alias and no line says so.
+/// da-ge6hs, da-cz6t1, da-vwl05: the copy saves or removes an alias and no line says so.
 #[test]
 fn a_dry_run_on_a_copy_says_no_alias_was_saved() {
     let dir = seeded();
@@ -278,6 +278,7 @@ fn a_dry_run_on_a_copy_says_no_alias_was_saved() {
             "b",
         ],
         &["--dry-run", "alias", "set", "s4", "moment a"],
+        &["--dry-run", "alias", "remove", "cf"],
     ] {
         let out = datum(dir.path(), line);
         assert!(out.status.success(), "{line:?}: {out:?}");

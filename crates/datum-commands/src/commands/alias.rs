@@ -71,7 +71,9 @@ pub fn alias(sub: AliasCommand, db_name: Option<&str>, db: &Db) -> Result<()> {
             if let Some(hid) = db.delete_alias(&name)? {
                 remember(db, hid);
             }
-            println!("{}", visible(&text));
+            if !crate::render::Queued::is_dry_run() {
+                println!("{}", visible(&text));
+            }
         }
         AliasEffect::Refuse(message) => bail!(message),
         AliasEffect::Nothing => {}
