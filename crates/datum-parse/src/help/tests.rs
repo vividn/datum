@@ -1466,7 +1466,7 @@ fn no_help_page_says_colour() {
 /// and the commands met next.
 const NEWCOMER_PAGES: &[&str] = &[
     "logging", "time", "setup", "alias", "sync", "db", "stats", "track", "moment", "occur",
-    "start", "stop", "now", "switch", "tail", "undo",
+    "start", "stop", "now", "switch", "tail", "undo", "allday",
 ];
 
 fn page_json(name: &str) -> serde_json::Value {

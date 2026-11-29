@@ -2121,6 +2121,17 @@ Words after the field need a key: `datum moment coffee 2` is refused,
 `cups=2` is not. Something that lasts is `on` and `off`, or `change`.
 ";
 
+const ALLDAY_INTRO: &str = "\
+An all-day value belongs to a whole day, such as steps, a day's rating or
+a daily total.
+
+  datum allday steps 8000             steps today
+  datum allday steps 9000 -y          steps yesterday
+
+A day holds one value: logging it again updates it (`--conflict refuse`
+to refuse instead). It takes a date, never a time: -d or -y.
+";
+
 const START_INTRO: &str = "\
 On turns on something that lasts, such as work, sleep or a run. It stays
 on until an `off` of the same field turns it off.
@@ -2321,14 +2332,11 @@ pub const COMMANDS: &[CommandSpec] = &[
         aliases: &[],
         category: Category::Logging,
         summary: "a value for a whole day",
-        intro: "",
+        intro: ALLDAY_INTRO,
         long_description: Some(
-            "A value that belongs to a whole day: steps, a day's rating, a daily \
-             total. `datum allday steps 8000` logs 8000 on today, as `-D` would; \
-             `-d` or `-y` names another day. It takes a date and no time, so `-t` \
-             and `-q` are refused. The value is the day's alone: unlike a \
-             `change`, no later day holds it. A field set up with `--kind allday` \
-             logs this way from its own word: `datum steps 8000`.",
+            "The value is the day's alone: unlike a `change`, no later day holds \
+             it. A field set up with `--kind allday` logs this way from its own \
+             word: `datum steps 8000`.",
         ),
         usage: &["datum allday <FIELD> [VALUE | KEY=VALUE]... [-d DATE | -y]"],
         args: NO_ARGS,
