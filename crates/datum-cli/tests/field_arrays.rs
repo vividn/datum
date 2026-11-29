@@ -143,6 +143,30 @@ fn a_flag_stays_a_flag_and_says_so() {
     assert_eq!(flagged, 2);
 }
 
+/// da-ak20j: a flag beside another side of its field and instant is refused,
+/// never merged into that side's row.
+#[test]
+fn a_flag_sharing_an_instant_is_refused() {
+    let env = Env::new();
+    env.ok(&["on", "w", "-t", "-60"]);
+    env.ok(&["moment", "k", "-t", "-60"]);
+    let before = env.rows();
+    for line in [
+        &["moment", "g", ",", "flag", "g", "hi"][..],
+        &["flag", "g", "hi", ",", "moment", "g"],
+        &["moment", "k", ",", "flag", "k", "hi"],
+        &["off", "w", ",", "flag", "w", "hi"],
+        &["flag", "w", "a", ",", "flag", "w", "b"],
+    ] {
+        let said = env.refused(line);
+        assert!(said.contains("a flag is an entry of its own"), "{said}");
+    }
+    assert_eq!(env.rows(), before);
+    env.ok(&["flag", "w,w", "look"]);
+    env.ok(&["off", "w", ",", "flag", "w", "hi", "-t", "-5"]);
+    assert_eq!(env.rows().len(), before.len() + 3);
+}
+
 #[test]
 fn one_failure_writes_nothing_and_names_the_field() {
     let env = Env::new();

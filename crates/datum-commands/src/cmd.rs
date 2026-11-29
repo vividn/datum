@@ -91,6 +91,7 @@ fn dispatch_multi_sides(sides: Vec<Cli>, db: &Db) -> Result<()> {
     let (entries, outputs): (Vec<_>, Vec<_>) =
         collected.into_iter().map(|(e, o, _)| (e, o)).unzip();
     let normalized = normalize_shared_at(entries, &own_time);
+    refuse_shared_flag(&normalized)?;
 
     // da-dayk: bucket per-side `OutputArgs` by `(field, at)`
     // in first-appearance order — exactly how `merge_same_field_groups`
@@ -132,6 +133,27 @@ fn dispatch_multi_sides(sides: Vec<Cli>, db: &Db) -> Result<()> {
     render_multi_inserted(db, &hids, &group_outputs);
     warn_if_stale(db, Some(before));
 
+    Ok(())
+}
+
+/// da-ak20j: field and instant name one entry, so a flag beside another side
+/// there would merge into it, its words that entry's state and the flag lost.
+/// The same flag twice (`flag a,a`) is still one.
+fn refuse_shared_flag(entries: &[Entry]) -> Result<()> {
+    let at = |e: &Entry| (e.field.clone(), e.at.as_ref().map(|t| t.utc));
+    for flag in entries.iter().filter(|e| crate::commands::flag::is_flag(e)) {
+        let shared = entries.iter().any(|e| {
+            at(e) == at(flag) && !(crate::commands::flag::is_flag(e) && e.state == flag.state)
+        });
+        if shared {
+            anyhow::bail!(
+                "a flag is an entry of its own, and another side of this line writes {0} at its \
+                 instant: nothing was written. Give the flag a time of its own (`-t`) or run \
+                 `datum flag {0}` by itself",
+                flag.field
+            );
+        }
+    }
     Ok(())
 }
 
