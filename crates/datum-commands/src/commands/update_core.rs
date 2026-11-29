@@ -344,38 +344,33 @@ pub fn update_batch_from_args(
     // already wrote is still stamped into `_LAST` below and on the undo
     // stack, so a bare `undo` reverts it (da-5leng).
     for (existing, (value, extra)) in entries.into_iter().zip(payloads) {
-        if existing.deleted_at.is_some() {
-            let err = refuse_deleted(strategy.verb(), &existing.slug.0, &existing.hid);
-            if args.all_or_nothing {
-                first_err = Some(err);
-                break;
-            }
-            eprintln!("{err}");
-            first_err.get_or_insert(err);
-            continue;
-        }
-
-        let result = update_with_strategy(
-            UpdateRequest {
-                id_or_slug: &existing.slug,
-                payload_value: value,
-                payload_extra: extra,
-                strategy,
-                slug_delimiter: &delim,
-                id: args.id.as_deref(),
-            },
-            db,
-        );
+        let result = if existing.deleted_at.is_some() {
+            Err(refuse_deleted(
+                strategy.verb(),
+                &existing.slug.0,
+                &existing.hid,
+            ))
+        } else {
+            update_with_strategy(
+                UpdateRequest {
+                    id_or_slug: &existing.slug,
+                    payload_value: value,
+                    payload_extra: extra,
+                    strategy,
+                    slug_delimiter: &delim,
+                    id: args.id.as_deref(),
+                },
+                db,
+            )
+        };
 
         match result {
             Ok(outcome) => outcomes.push(outcome),
             Err(e) => {
+                keep_or_print(&mut first_err, e);
                 if args.all_or_nothing {
-                    first_err = Some(e);
                     break;
                 }
-                eprintln!("{e}");
-                first_err.get_or_insert(e);
             }
         }
     }
@@ -389,14 +384,21 @@ pub fn update_batch_from_args(
     }
 
     for (tok, err) in token_errors {
-        let msg = format!("{tok}: {err}");
-        eprintln!("{msg}");
-        first_err.get_or_insert_with(|| anyhow::anyhow!(msg));
+        keep_or_print(&mut first_err, anyhow::anyhow!("{tok}: {err}"));
     }
 
     match first_err {
         Some(e) => Err(e),
         None => Ok(()),
+    }
+}
+
+/// The first failure is the command's error, which its caller prints; a later
+/// one is printed here, so each is said once.
+fn keep_or_print(first: &mut Option<anyhow::Error>, err: anyhow::Error) {
+    match first {
+        Some(_) => eprintln!("{err}"),
+        None => *first = Some(err),
     }
 }
 

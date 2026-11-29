@@ -504,8 +504,17 @@ fn the_command_a_deleted_entry_s_refusal_advises_restores_it() {
         ] {
             let out = env.run(&line);
             let err = String::from_utf8_lossy(&out.stderr);
-            assert!(err.contains(&advice), "{line}: {err}");
+            assert_eq!(err.matches(&advice).count(), 1, "{line}: {err}");
         }
+    }
+
+    // Several failures in one command, each said once (da-gc27n).
+    env.ok("moment also");
+    let also = env.hid("also");
+    env.ok(&format!("delete {also}"));
+    let err = env.refused(&format!("update {hid},{also},nosuchentry k=1"));
+    for said in [&hid, &also, "nosuchentry:"] {
+        assert_eq!(err.matches(said).count(), 1, "{said}: {err}");
     }
 
     env.ok(&format!("revert {hid}"));
