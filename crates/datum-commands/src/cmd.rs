@@ -177,10 +177,10 @@ fn dispatch_multi_sides(sides: Vec<Cli>, db: &Db) -> Result<()> {
     // (da-gh0 Rule 4, da-x34md); every other side takes the leftmost
     // side's time. We rebuild slug and content_hash for any side whose
     // at changed so the identity columns reflect the shared time.
-    let own_time: Vec<bool> = collected.iter().map(|(_, _, own, _)| *own).collect();
+    let own_time: Vec<bool> = collected.iter().map(|(_, _, own, ..)| *own).collect();
     let (entries, sides): (Vec<_>, Vec<_>) = collected
         .into_iter()
-        .map(|(e, o, _, c)| (e, (o, c)))
+        .map(|(e, o, _, c, remark)| (e, (o, c, remark)))
         .unzip();
     let normalized = normalize_shared_at(entries, &own_time);
     refuse_shared_flag(&normalized)?;
@@ -189,11 +189,15 @@ fn dispatch_multi_sides(sides: Vec<Cli>, db: &Db) -> Result<()> {
     // an entry it lands on by the first side that names how, else the field's
     // (da-nsn52).
     let groups = by_group(&normalized, &sides);
-    let group_outputs: Vec<OutputArgs> = groups.iter().map(|g| g[0].0.clone()).collect();
+    // A merged row is a remark only if every side of it is (da-hfgst).
+    let group_echoes: Vec<(OutputArgs, bool)> = groups
+        .iter()
+        .map(|g| (g[0].0.clone(), g.iter().all(|s| s.2)))
+        .collect();
     let how: Vec<Option<Collision>> = groups
         .iter()
         .map(|g| {
-            let named = g.iter().find(|(_, c)| matches!(c, Some((true, _))));
+            let named = g.iter().find(|(_, c, _)| matches!(c, Some((true, _))));
             named.unwrap_or(&g[0]).1.clone().map(|(_, how)| how)
         })
         .collect();
@@ -212,11 +216,11 @@ fn dispatch_multi_sides(sides: Vec<Cli>, db: &Db) -> Result<()> {
     let before = db.conn().total_changes();
     let outcomes = db.insert_sides_atomic(normalized, &how)?;
     // Each row keeps its own flags, a failed load or not.
-    let landed: Vec<(InsertOutcome, Entry, OutputArgs)> = outcomes
+    let landed: Vec<(InsertOutcome, Entry, (OutputArgs, bool))> = outcomes
         .into_iter()
-        .zip(group_outputs)
-        .filter_map(|(outcome, output)| match db.get_entry(outcome.slug()) {
-            Ok(entry) => Some((outcome, entry, output)),
+        .zip(group_echoes)
+        .filter_map(|(outcome, echo)| match db.get_entry(outcome.slug()) {
+            Ok(entry) => Some((outcome, entry, echo)),
             Err(err) => {
                 eprintln!(
                     "warning: could not load the written entry {}: {err}",
@@ -290,19 +294,20 @@ fn by_group<'a, T>(entries: &[Entry], items: &'a [T]) -> Vec<Vec<&'a T>> {
 /// da-dayk: echo every row of a line of several. `RenderContext`s are
 /// batch-built so we share one state-history probe per field instead of N
 /// point probes.
-fn render_multi(db: &Db, landed: &[(InsertOutcome, Entry, OutputArgs)]) {
+fn render_multi(db: &Db, landed: &[(InsertOutcome, Entry, (OutputArgs, bool))]) {
     if landed.is_empty() {
         return;
     }
     let entries: Vec<Entry> = landed.iter().map(|(_, e, _)| e.clone()).collect();
     let registry = crate::commands::helpers::registry_of(db, &entries);
     let contexts = build_render_contexts(&entries, db);
-    for (idx, (outcome, entry, output)) in landed.iter().enumerate() {
+    for (idx, (outcome, entry, (output, remark))) in landed.iter().enumerate() {
         if crate::commands::flag::is_flag(entry) {
             crate::commands::flag::print_flag(entry);
             continue;
         }
-        let ctx = contexts.get(idx).cloned().unwrap_or_default();
+        let mut ctx = contexts.get(idx).cloned().unwrap_or_default();
+        ctx.remark = *remark;
         show_outcome(outcome, entry, registry.as_ref(), &ctx, output);
     }
 }

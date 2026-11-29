@@ -267,9 +267,15 @@ pub fn in_multi_window() -> bool {
 pub type SideCollision = Option<(bool, datum_core::db::Collision)>;
 
 /// A side's buffered entry, its [`OutputArgs`], whether the side stated a
-/// time of its own (`-t`, `-d`, `-y`, `-q`, `-D`, `-T`, or a time key), and
-/// its [`SideCollision`].
-pub type Collected = (datum_core::entry::Entry, OutputArgs, bool, SideCollision);
+/// time of its own (`-t`, `-d`, `-y`, `-q`, `-D`, `-T`, or a time key), its
+/// [`SideCollision`], and whether it is a remark.
+pub type Collected = (
+    datum_core::entry::Entry,
+    OutputArgs,
+    bool,
+    SideCollision,
+    bool,
+);
 
 /// The `now` of the open multi window, which every side reads its time
 /// from, so two sides with the same flags name the same instant.
@@ -295,10 +301,11 @@ pub fn push_to_multi_collector(
     output: OutputArgs,
     own_time: bool,
     collision: SideCollision,
+    remark: bool,
 ) -> bool {
     MULTI_COLLECTOR.with(|slot| {
         if let Some((_, buf)) = slot.borrow_mut().as_mut() {
-            buf.push((entry, output, own_time, collision));
+            buf.push((entry, output, own_time, collision, remark));
             true
         } else {
             false

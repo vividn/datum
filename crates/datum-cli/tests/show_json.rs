@@ -169,6 +169,28 @@ fn each_doc_names_the_shape_its_entry_stores() {
     assert!(update[0].get("created").is_none(), "an update made nothing");
 }
 
+/// A side of a line of several is headed as it is alone, and a row two sides
+/// merged into is a REMARK only if both are (da-hfgst).
+#[test]
+fn a_remark_side_of_several_is_headed_remark() {
+    let cases: [(&str, &[&str]); 4] = [
+        ("remark jot hi , moment coffee", &["REMARK", "MOMENT"]),
+        ("remark n state=a -y -t 10 , remark n state=b", &["REMARK"]),
+        ("remark n state=a -y -t 10 , change n b", &["CHANGE"]),
+        ("change n a -y -t 10 , remark n state=b", &["CHANGE"]),
+    ];
+    for (line, heads) in cases {
+        let args: Vec<_> = line.split(' ').collect();
+        let printed = strip_ansi(&Env::new().run(&args));
+        let words: Vec<_> = printed
+            .lines()
+            .filter_map(|l| l.split(' ').next())
+            .filter(|w| ["REMARK", "MOMENT", "CHANGE"].contains(w))
+            .collect();
+        assert_eq!(words, heads, "{line}: {printed}");
+    }
+}
+
 /// `moment` is the command and `occur` its alias (da-cswh8, vividn, 2026-10-31:
 /// «we can still use occur as an alias for moment»): a line, an alias's body and
 /// a trailing word each write the same entry and print the same, only the raw

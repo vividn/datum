@@ -1111,7 +1111,14 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
     let (strategy, keys) = args.conflict_strategy(db.load_spec(&entry.field)?.as_ref());
     let named = args.update || args.merge || args.conflict.is_some();
     let collision = Some((named, (strategy, keys.clone())));
-    if crate::args::push_to_multi_collector(entry.clone(), args.output()?, own_time, collision) {
+    let remark = action == Action::Note; // its echo says REMARK (da-p01v9)
+    if crate::args::push_to_multi_collector(
+        entry.clone(),
+        args.output()?,
+        own_time,
+        collision,
+        remark,
+    ) {
         // The window owns the spec write, once its atomic insert lands.
         if declares_field {
             crate::args::push_pending_declaration(&entry.field, kind);
@@ -1205,7 +1212,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
     // `for_entry` exclude this row by hid, so calling post-insert is safe
     // even though the row is now in the DB.
     let mut ctx = RenderContext::for_entry(db, &entry, Surface::Action, None)?;
-    ctx.remark = action == Action::Note; // its echo says REMARK (da-p01v9)
+    ctx.remark = remark;
     let fresh = db
         .get_entry(outcome.slug())
         .unwrap_or_else(|_| entry.clone());
