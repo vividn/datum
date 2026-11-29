@@ -568,3 +568,33 @@ fn binary_a_flag_every_side_has_names_one_instant() {
     assert_eq!(times.len(), 2, "{times:?}");
     assert_eq!(times[0], times[1]);
 }
+
+/// da-2mg58: a timeless entry's id is its create time to the millisecond, and
+/// each side of a line gets one of its own. `-T` sides read one clock, and
+/// remarks prepared within a millisecond did too. `reparse` anchors each
+/// `*_time` value on that create time, so it finds nothing to change.
+#[test]
+fn binary_timeless_sides_of_one_field_each_write_an_entry() {
+    let db = tmp_db();
+    let lines = [
+        "moment w -T next_date=+7 , moment w -T next_date=+7 , moment w -T next_date=+7",
+        "remark w a=1 , remark w a=2",
+    ];
+    for line in lines {
+        let (ok, _, stderr) = run(&db, &line.split(' ').collect::<Vec<_>>());
+        assert!(ok, "{line}: {stderr}");
+    }
+    let conn = Connection::open(&*db).expect("open db");
+    let mut stmt = conn
+        .prepare("SELECT hid FROM entries WHERE field = 'w'")
+        .unwrap();
+    let hids: Vec<String> = (stmt.query_map([], |r| r.get(0)).unwrap())
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(hids.len(), 5);
+    let mut reparse = vec!["reparse"];
+    reparse.extend(hids.iter().map(String::as_str));
+    let (ok, stdout, stderr) = run(&db, &reparse);
+    assert!(ok, "{stderr}");
+    assert!(!stdout.contains("next_date"), "{stdout}{stderr}");
+}

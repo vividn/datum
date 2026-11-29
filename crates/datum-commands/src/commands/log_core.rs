@@ -218,7 +218,10 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
             }
         }
     }
-    let created = args.time.omit_timestamp.then(|| now.clone());
+    let created = args.time.omit_timestamp.then(|| DatumTime {
+        utc: crate::args::own_create_time(now.utc),
+        ..now.clone()
+    });
     let base = match &created {
         Some(now) if args.time.timezone.is_none() => Some(now.clone()),
         // da-htxn7: an `at=` key beside `-T` is read in the zone found for it.
@@ -818,6 +821,9 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
         entry.create_time = chrono::DateTime::UNIX_EPOCH;
         entry.modify_time = chrono::DateTime::UNIX_EPOCH;
         entry.client_id.clear();
+    } else if entry.at.is_none() {
+        entry.create_time = crate::args::own_create_time(entry.create_time);
+        entry.modify_time = entry.create_time;
     }
 
     // Stamp provenance from the CLI pre-pass. The keys the spec bound ride

@@ -283,6 +283,19 @@ pub fn window_now() -> Option<datum_core::time::DatumTime> {
     MULTI_COLLECTOR.with(|slot| slot.borrow().as_ref().map(|(now, _)| now.clone()))
 }
 
+/// da-2mg58: a timeless entry's id is its create time to the millisecond, so
+/// in a multi window each side's is a millisecond past the last one's or
+/// later. `t` outside a window.
+pub(crate) fn own_create_time(t: chrono::DateTime<chrono::Utc>) -> chrono::DateTime<chrono::Utc> {
+    MULTI_COLLECTOR.with(|slot| {
+        let slot = slot.borrow();
+        let sides = slot.iter().flat_map(|(_, buf)| buf);
+        let timeless = sides.filter(|(e, ..)| e.at.is_none());
+        let last = timeless.map(|(e, ..)| e.create_time).max();
+        last.map_or(t, |last| t.max(last + chrono::Duration::milliseconds(1)))
+    })
+}
+
 /// Drain the multi-collector buffer, leaving the thread-local empty.
 /// Returns `None` if no window is currently open. Each element pairs
 /// the prepared entry with the originating side's [`OutputArgs`] so
