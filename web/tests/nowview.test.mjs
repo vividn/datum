@@ -176,7 +176,8 @@ describe('the nowview widget', () => {
 			await asked(page, one.window);
 			// A number taken closes them (da-ux1h8, vividn: «After selecting one, close the menu»).
 			await page.locator('.nowview-wheel').waitFor({ state: 'detached' });
-			await app.idle();
+			// The redrawn picture moves the handles, and lands after the CLI is idle (da-4e35a).
+			await farIs(page, `-${one.window}`);
 			const again = await handleWords(page);
 			await hover(page, again);
 			const two = steppedFrom(stepMinutes(one.window), again, 1);
@@ -184,6 +185,7 @@ describe('the nowview widget', () => {
 			await notch(page, two.rung).click();
 			await asked(page, two.window);
 			await page.locator('.nowview-wheel').waitFor({ state: 'detached' });
+			await farIs(page, `-${two.window}`);
 
 			// Leaving the handle closes the wheel.
 			await hover(page, two.window);
