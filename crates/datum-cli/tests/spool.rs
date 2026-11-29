@@ -728,6 +728,29 @@ fn a_repl_write_under_a_held_lock_is_queued_and_lands_later() {
     env.check_sync_clean(1);
 }
 
+/// A dry run under a held lock queues nothing, so says DRYRUN, its own or
+/// a line's in an `--atomic` script (da-ufsmj).
+#[test]
+fn a_dry_run_under_a_held_lock_says_dryrun() {
+    let env = Env::new();
+    env.ok(&["occur", "coffee"]);
+    let script = env.home.join("lines");
+    std::fs::write(
+        &script,
+        "--dry-run setup c --kind moment\nmoment tea --dry-run --show json\n",
+    )
+    .unwrap();
+    let _holder = env.hold();
+
+    let out = env.ok(&["moment", "tea", "--dry-run", "--show", "json"]);
+    assert!(out.contains(r#""action":"DRYRUN""#), "{out}");
+    let out = env.ok(&["script", script.to_str().unwrap(), "--atomic"]);
+    assert!(out.starts_with("DRYRUN "), "{out}");
+    assert!(out.contains(r#""action":"DRYRUN""#), "{out}");
+    assert!(!out.contains("QUEUED"), "{out}");
+    assert!(!env.spool().exists());
+}
+
 /// A queued line's QUEUED is that line's (da-3f9nl): with the lock let go,
 /// the REPL's next write lands, and says MOMENT.
 #[test]

@@ -138,7 +138,8 @@ thread_local! {
 
 /// While held, every action word is QUEUED (da-9q3fr): the command runs on
 /// a snapshot of a database another holds the lock of, and what it prints
-/// lands when its spool drains. Or, held by [`Queued::dry_run`], DRYRUN: the
+/// lands when its spool drains; a dry run's never does, and keeps its own
+/// word (da-ufsmj). Or, held by [`Queued::dry_run`], DRYRUN: the
 /// command runs on a copy in memory, and what it prints lands nowhere.
 /// A drop restores what was held before: a script's dry run outlasts a
 /// line's own (da-i6h6h).
@@ -180,8 +181,14 @@ impl Outcome {
         }
     }
 
+    /// Printed as QUEUED? Nothing of a dry run is queued, the script's or
+    /// the line's own.
+    fn queued(self) -> bool {
+        QUEUED.get() && !DRY_RUN.get() && self != Outcome::DryRun
+    }
+
     fn name(self) -> &'static str {
-        if QUEUED.get() {
+        if self.queued() {
             return "QUEUED";
         }
         match self.shown() {
@@ -219,7 +226,7 @@ impl Outcome {
     /// `field_color` and `state_color`, so the web paints datum's own colours
     /// rather than keeping a second palette of its own.
     pub fn hex(self) -> &'static str {
-        if QUEUED.get() {
+        if self.queued() {
             return "#c061cb"; // magenta
         }
         match self.shown() {
@@ -238,7 +245,7 @@ impl Outcome {
     /// Foreground ANSI color for the action tag: the basic colors, and
     /// truecolor for NODIFF, ISLAST and UNDONE (lavender), which have none.
     fn ansi_color(self) -> &'static str {
-        if QUEUED.get() {
+        if self.queued() {
             return "\x1b[35m"; // magenta
         }
         match self.shown() {
