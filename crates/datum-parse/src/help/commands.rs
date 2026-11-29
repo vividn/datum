@@ -484,7 +484,7 @@ const LOG_FLAGS: &[FlagSpec] = &[
         takes_value: true,
         value_hint: Some("S"),
         value_optional: false,
-        summary: "replace|update|merge|refuse|rekey",
+        summary: "replace|update|merge|refuse|rekey (default: the field's, else update)",
         long_description: None,
         left_override: None,
     },
