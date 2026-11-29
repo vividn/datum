@@ -202,7 +202,8 @@
 	const rowsOf = (s: Spec | null) => (s ? stateRows(s) : []);
 	let states: StateRow[] = $state(rowsOf(opening).filter((r) => !isOn(r)).map((r) => ({ ...r, saved: true })));
 	/** The states archived, kept for their past rows: listed under the states, each brought back by its `…`. */
-	const archived = opening?.archived ?? [];
+	// A field that has archived its only state lists none, so the CLI reads none archived: its record still does.
+	const archived = opening?.archived_states ?? opening?.archived ?? [];
 	let on: StateRow | null = $state(rowsOf(opening).find(isOn) ?? null);
 	let symbol = $state(opening?.symbol ?? '');
 	let keys: KeyRow[] = $state(opening ? keyRows(opening) : []);

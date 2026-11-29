@@ -149,9 +149,10 @@ pub(crate) fn spec_from_json(field: &str, json: &str, db: &Db) -> Result<FieldSp
     let mut v: JsonValue = serde_json::from_str(json).with_context(|| "Invalid field spec JSON")?;
     if let Some(obj) = v.as_object_mut() {
         obj.insert("field".into(), field.into());
-        // `setup F --json`'s reading of the keys, not the spec (`SpecJson`).
+        // `setup F --json`'s reading of the spec, not the spec (`SpecJson`).
         obj.remove("keys");
         obj.remove("keys_by_state");
+        obj.remove("archived_states");
         obj.remove("template");
     }
     // da-eciuy: the colours it changes, as `--color` would.
@@ -903,9 +904,10 @@ fn warn_alias_conflicts(report: &datum_core::db::SaveSpecReport) {
 /// A spec as `setup F --json` and `fields --json` print it (da-p3hxn): the
 /// stored spec, plus every key it declares ALREADY PARSED, so no reader
 /// splits a spelling — `keys`, [`FieldSpec::declared_keys`] in binding
-/// order as `{name, kind, value?, in_slug}`, and `keys_by_state`, the same
-/// list for an entry in each state that declares keys of its own. Neither
-/// is stored: `setup --from-json` ignores both.
+/// order as `{name, kind, value?, in_slug}`, `keys_by_state`, the same
+/// list for an entry in each state that declares keys of its own, and
+/// [`FieldSpec::archived_states`] (da-asr9x). None is stored: `setup
+/// --from-json` ignores them.
 #[derive(serde::Serialize)]
 pub struct SpecJson<'a> {
     #[serde(flatten)]
@@ -913,6 +915,8 @@ pub struct SpecJson<'a> {
     keys: Vec<JsonValue>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     keys_by_state: BTreeMap<&'a str, Vec<JsonValue>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    archived_states: Vec<&'a String>,
     /// The template spec a covered field reads through, and the keys its
     /// own spec sets over it (da-38obu).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -943,6 +947,7 @@ pub fn spec_json(spec: &FieldSpec) -> SpecJson<'_> {
         spec,
         keys: keys(None),
         keys_by_state: states.map(|s| (s.as_str(), keys(Some(s)))).collect(),
+        archived_states: spec.archived_states(),
         template: spec.template.as_ref(),
     }
 }

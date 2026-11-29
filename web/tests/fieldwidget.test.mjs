@@ -772,6 +772,8 @@ describe('the field widget', () => {
 			const { page } = app;
 			await app.run(['track', 'mood', '--verb', 'switch', '--states', 'good,meh']);
 			await app.run(['switch', 'mood', 'meh', '-y', '-t', '10:00']);
+			// Known only by what it carries, never listed: archived to the CLI, so to the form (da-asr9x).
+			await app.run(['setup', 'mood', '--state-description', 'old=was']);
 			const spec = async () => JSON.parse((await app.run(['setup', 'mood', '--json'])).stdout);
 			await openField(page, 'mood');
 			const rows = page.locator(`${FIELD_FORM} .states li.state`);
@@ -809,12 +811,12 @@ describe('the field widget', () => {
 			const gone = page.locator(`${FIELD_FORM} ul.archived li.gone .name`);
 			await page.locator(`${FIELD_FORM} .options button.at-once`, { hasText: 'archive' }).click();
 			await until(names, (n) => n.join() === 'okay,bad');
-			assert.deepEqual(await gone.allInnerTexts(), ['good']);
+			assert.deepEqual(await gone.allInnerTexts(), ['good', 'old']);
 			assert.deepEqual((await spec()).archived, ['good']);
 			await page.locator(`${FIELD_FORM} ul.archived [aria-label="the options of good"]`).click();
 			await page.locator(`${FIELD_FORM} ul.archived button.at-once`, { hasText: 'bring back' }).click();
 			await until(names, (n) => n.join() === 'okay,bad,good');
-			assert.equal(await gone.count(), 0);
+			assert.deepEqual(await gone.allInnerTexts(), ['old']);
 			assert.equal((await spec()).archived, undefined);
 			await leaveField(page);
 			assert.deepEqual(app.errors, []);

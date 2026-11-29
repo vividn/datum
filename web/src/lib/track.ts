@@ -138,6 +138,8 @@ export interface Spec {
 	allowed_states: string[] | null;
 	/** The states `setup --archive-state` took off the list, kept for their past rows; left out when none. */
 	archived?: string[];
+	/** The CLI's reading of the states archived (`FieldSpec::archived_states`, da-asr9x); left out when none. */
+	archived_states?: string[];
 	state_colors: Record<string, string>;
 	/** Left out of `setup F --json` when empty, as the CLI serialises it. */
 	state_descriptions?: Record<string, string>;
@@ -487,8 +489,8 @@ export function editedSpec(
 	const icon = edit.icon === undefined ? spec.icon : edit.icon.trim();
 	const never_false = edit.neverFalse ?? (spec.never_false === true);
 	const state_lookup_field = (edit.lookup ?? spec.state_lookup_field ?? '').trim();
-	// `keys` and `keys_by_state` are the CLI's reading of the spec, not the spec: never sent (da-p3hxn).
-	const { state_descriptions: _d, symbol: _g, state_symbols: _s, symbol_by: _b, icon: _i, keys: _k, keys_by_state: _ks, never_false: _n, state_lookup_field: _l, ...rest } = spec;
+	// `keys`, `keys_by_state` and `archived_states` are the CLI's reading of the spec, not the spec: never sent (da-p3hxn).
+	const { state_descriptions: _d, symbol: _g, state_symbols: _s, symbol_by: _b, icon: _i, keys: _k, keys_by_state: _ks, archived_states: _a, never_false: _n, state_lookup_field: _l, ...rest } = spec;
 	// The key rows are the whole answer: every place a key can live is written from them.
 	if (edit.keys)
 		for (const k of ['id_keys', 'data_keys', 'assign', 'id_assign', 'remainder', 'string_remainder', 'comment_remainder']) delete rest[k];
