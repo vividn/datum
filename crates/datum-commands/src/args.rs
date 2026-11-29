@@ -262,10 +262,14 @@ pub fn in_multi_window() -> bool {
     MULTI_COLLECTOR.with(|slot| slot.borrow().is_some())
 }
 
-/// A side's buffered entry, its [`OutputArgs`], and whether the side
-/// stated a time of its own (`-t`, `-d`, `-y`, `-q`, `-D`, `-T`, or a
-/// time key).
-pub type Collected = (datum_core::entry::Entry, OutputArgs, bool);
+/// A log side's [`datum_core::db::Collision`], and whether its line named
+/// the strategy; `None`: a flag, which takes none.
+pub type SideCollision = Option<(bool, datum_core::db::Collision)>;
+
+/// A side's buffered entry, its [`OutputArgs`], whether the side stated a
+/// time of its own (`-t`, `-d`, `-y`, `-q`, `-D`, `-T`, or a time key), and
+/// its [`SideCollision`].
+pub type Collected = (datum_core::entry::Entry, OutputArgs, bool, SideCollision);
 
 /// The `now` of the open multi window, which every side reads its time
 /// from, so two sides with the same flags name the same instant.
@@ -290,10 +294,11 @@ pub fn push_to_multi_collector(
     entry: datum_core::entry::Entry,
     output: OutputArgs,
     own_time: bool,
+    collision: SideCollision,
 ) -> bool {
     MULTI_COLLECTOR.with(|slot| {
         if let Some((_, buf)) = slot.borrow_mut().as_mut() {
-            buf.push((entry, output, own_time));
+            buf.push((entry, output, own_time, collision));
             true
         } else {
             false

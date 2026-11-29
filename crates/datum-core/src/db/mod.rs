@@ -128,7 +128,7 @@ pub use kit_command::{
     validate_command, InstallCommandsReport, InstalledKitCommand, KitCommandOutcome,
 };
 pub use kit_layout::{InstallLayoutsReport, KitLayoutOutcome, LAYOUT_FIELD, LAYOUT_KIT_KEY};
-pub use multi::{merge_group_key, merge_same_field_groups};
+pub use multi::{merge_group_key, merge_same_field_groups, Collision};
 pub use now::{
     is_truthy, NowFieldActive, NowFieldIgnored, NowFieldTrackedFalse, NowFilter, NowSnapshot,
     SCHEMA_ID as NOW_SCHEMA_ID,

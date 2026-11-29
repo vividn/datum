@@ -76,7 +76,7 @@ pub fn flag(args: FlagArgs, db: &Db) -> Result<()> {
     crate::commands::helpers::note_unseen_field(db, &field, "flagging")?;
     // In a line of several the line's commit writes it, with the rest, and
     // says so (`cmd.rs`).
-    if crate::args::push_to_multi_collector(entry.clone(), Default::default(), own_time) {
+    if crate::args::push_to_multi_collector(entry.clone(), Default::default(), own_time, None) {
         return Ok(());
     }
     db.insert_entry(&entry)

@@ -180,3 +180,58 @@ fn a_key_takes_its_own_strategy_over_the_fields() {
     );
     assert!(!ok(&dir, &["setup", "mood"]).contains("key conflict"));
 }
+
+/// da-nsn52: each side of a line of several meets the entry it lands on as it
+/// would alone, and the line is still all or nothing.
+#[test]
+fn each_side_of_a_line_resolves_its_own_collision() {
+    let dir = tempfile::tempdir().unwrap();
+    let field = |name: &str| -> Vec<(Value, Value)> {
+        let out: Value = serde_json::from_str(&ok(&dir, &["tail", name, "--json"])).unwrap();
+        let rows = out["rows"].as_array().unwrap();
+        rows.iter()
+            .map(|r| (r["state"].clone(), r["data"].clone()))
+            .collect()
+    };
+    let line = |words: &str| run(&dir, &words.split(' ').collect::<Vec<_>>());
+    let action = |out: &Output, word: &str| {
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(stdout.lines().any(|l| l.starts_with(word)), "{out:?}");
+    };
+
+    // The line's flag, the default, and NODIFF beside a change.
+    assert!(line("record word x a=1").status.success());
+    let out = line("record word x a=2 --update , allday steps 8000");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    action(&out, "UPDATE");
+    assert_eq!(field("word")[0].1, json!({"a": 2}));
+    let out = line("allday steps 8000 , allday weight 70");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    action(&out, "NODIFF");
+    action(&out, "ALLDAY");
+
+    // A side that refuses a change takes the whole line with it.
+    let out = line("allday steps 9000 , allday weight 71 --conflict refuse");
+    assert_eq!(out.status.code(), Some(11), "{out:?}");
+    assert_eq!(field("steps")[0].0, json!(8000));
+    assert_eq!(field("weight")[0].0, json!(70));
+    // One that refuses and finds the same entry is EXISTS; the rest lands.
+    let out = line("allday steps 8000 --conflict refuse , allday weight 71");
+    assert_eq!(out.status.code(), Some(11), "{out:?}");
+    action(&out, "EXISTS");
+    assert_eq!(field("weight")[0].0, json!(71));
+
+    // Sides merged into one row take the strategy a later side names.
+    ok(&dir, &["setup", "mood", "--kind", "change"]);
+    ok(&dir, &["setup", "mood", "--conflict", "refuse"]);
+    mood(&dir, &["good"]);
+    let out =
+        line("change mood bad -m -D -d 2026-11-01 , change mood calm -m -D -d 2026-11-01 --merge");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(field("mood")[0].0, json!(["good", "bad", "calm"]));
+
+    // Two sides on one slug are two events: neither changes the other.
+    let out = line("record word z a=1 , record word z a=2");
+    assert_eq!(out.status.code(), Some(11), "{out:?}");
+    assert_eq!(field("word").len(), 1);
+}

@@ -452,7 +452,20 @@ fn a_failed_first_log_leaves_no_spec_behind() {
     env.run(&["occur", "bb", "-y", "-t", "1100", "--show", "none"]);
 
     let (code, _) = env.try_run(&[
-        "occur", "brandnew", "-y", "-t", "1100", ",", "occur", "bb", "-y", "-t", "1100", "cups=2",
+        "occur",
+        "brandnew",
+        "-y",
+        "-t",
+        "1100",
+        ",",
+        "occur",
+        "bb",
+        "-y",
+        "-t",
+        "1100",
+        "cups=2",
+        "--conflict",
+        "refuse",
     ]);
     assert_ne!(code, Some(0), "the colliding side must fail the window");
 

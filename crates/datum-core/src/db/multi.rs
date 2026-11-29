@@ -13,7 +13,8 @@
 //!      via [`crate::derive_verb`] so cross-verb merges (Rule 11) classify
 //!      correctly.
 //! 3. Writes all merged rows in a single SQLite transaction (Section B
-//!    atomicity).
+//!    atomicity), each meeting the entry it lands on by its own
+//!    [`Collision`] (da-nsn52).
 //!
 //! Single-row writes go through the unchanged
 //! [`super::insert::insert_entry_in_tx`] codepath. The merge step is a
@@ -28,12 +29,15 @@ use crate::error::{DatumError, Result};
 use crate::ids::Hid;
 use crate::state::{normalize_state, StateValue};
 
-use super::insert::insert_entry_in_tx_pub;
-use super::types::{ConflictStrategy, InsertOutcome};
+use super::insert::insert_keyed_in_tx;
+use super::types::{ConflictStrategy, InsertOutcome, KeyStrategies};
 use super::Db;
 
+/// A log's strategy, and its data keys' own, for the entry it lands on.
+pub type Collision = (ConflictStrategy, KeyStrategies);
+
 impl Db {
-    /// Atomic N-row write with same-field merge.
+    /// Atomic N-row write with same-field merge, each row new.
     ///
     /// Returns the stored `hid` of every persisted row, left-to-right
     /// post-merge. The caller (`datum-commands`'s multi-dispatch path)
@@ -44,38 +48,72 @@ impl Db {
     /// Rolls back the whole batch if any side fails — partial writes are
     /// never visible. Returns `Err` on the first failure.
     pub fn insert_entries_atomic(&self, entries: Vec<Entry>) -> Result<Vec<Hid>> {
-        self.entries_atomic(entries, true)
+        let outcomes = self.entries_atomic(entries, &[], true)?;
+        Ok(outcomes
+            .into_iter()
+            .filter_map(|o| match o {
+                InsertOutcome::Inserted { hid, .. } => Some(hid),
+                _ => None,
+            })
+            .collect())
+    }
+
+    /// [`Self::insert_entries_atomic`] for the logs of a line of several:
+    /// `how` is each merged row's ([`merge_same_field_groups`]' order), and a
+    /// row with none is refused where it collides.
+    pub fn insert_sides_atomic(
+        &self,
+        entries: Vec<Entry>,
+        how: &[Option<Collision>],
+    ) -> Result<Vec<InsertOutcome>> {
+        self.entries_atomic(entries, how, true)
     }
 
     /// What would refuse `entries`, asked by that write rolled back, for a
     /// list whose rows are written one at a time (da-bidys).
     pub fn check_new_entries(&self, entries: Vec<Entry>) -> Result<()> {
-        self.entries_atomic(entries, false).map(drop)
+        self.entries_atomic(entries, &[], false).map(drop)
     }
 
-    fn entries_atomic(&self, entries: Vec<Entry>, commit: bool) -> Result<Vec<Hid>> {
+    fn entries_atomic(
+        &self,
+        entries: Vec<Entry>,
+        how: &[Option<Collision>],
+        commit: bool,
+    ) -> Result<Vec<InsertOutcome>> {
         let merged = merge_same_field_groups(entries);
         self.write_or_rehearse_with(
             commit,
             |_| Ok(()),
             |tx, ()| {
-                let mut hids = Vec::with_capacity(merged.len());
-                for entry in &merged {
-                    match insert_entry_in_tx_pub(tx, entry, ConflictStrategy::Ignore)? {
-                        InsertOutcome::Inserted { hid, .. } => hids.push(hid),
-                        InsertOutcome::Ignored { slug } => {
-                            return Err(DatumError::Duplicate(format!(
-                                "atomic multi-row insert collided with existing slug {slug}"
-                            )));
+                let mut outcomes: Vec<InsertOutcome> = Vec::with_capacity(merged.len());
+                for (i, entry) in merged.iter().enumerate() {
+                    let outcome = match how.get(i).and_then(Option::as_ref) {
+                        Some((strategy, keys)) => insert_keyed_in_tx(tx, entry, *strategy, keys)?,
+                        None => {
+                            let none = KeyStrategies::new();
+                            match insert_keyed_in_tx(tx, entry, ConflictStrategy::Ignore, &none)? {
+                                InsertOutcome::Ignored { slug } => {
+                                    return Err(DatumError::Duplicate(format!(
+                                        "atomic multi-row insert collided with existing slug {slug}"
+                                    )));
+                                }
+                                outcome => outcome,
+                            }
                         }
-                        other => {
-                            return Err(DatumError::Other(format!(
-                                "atomic multi-row insert produced unexpected outcome: {other:?}"
-                            )));
-                        }
+                    };
+                    // da-2fkr: two rows of one line are two events, so neither
+                    // changes the other.
+                    if outcomes.iter().any(|o| o.slug() == outcome.slug()) {
+                        return Err(DatumError::Duplicate(format!(
+                            "two sides of this line write the entry {}; give them an id template \
+                             (--id) if these are different events",
+                            outcome.slug()
+                        )));
                     }
+                    outcomes.push(outcome);
                 }
-                Ok(hids)
+                Ok(outcomes)
             },
         )
     }

@@ -320,8 +320,21 @@ fn a_failed_window_does_not_suppress_a_later_single_log() {
 
     // The window fails: side 1 declares `newfield`, side 2 collides.
     let failed: Vec<String> = [
-        "datum", "occur", "newfield", "-y", "-t", "1100", ",", "occur", "bb", "-y", "-t", "1100",
+        "datum",
+        "occur",
+        "newfield",
+        "-y",
+        "-t",
+        "1100",
+        ",",
+        "occur",
+        "bb",
+        "-y",
+        "-t",
+        "1100",
         "cups=2",
+        "--conflict",
+        "refuse",
     ]
     .into_iter()
     .map(String::from)

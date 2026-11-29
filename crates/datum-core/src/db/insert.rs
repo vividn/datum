@@ -960,7 +960,7 @@ fn insert_entry_in_tx(
 }
 
 /// [`insert_entry_in_tx`], with data keys' own strategies (da-c2nwv).
-fn insert_keyed_in_tx(
+pub(super) fn insert_keyed_in_tx(
     conn: &Connection,
     entry: &Entry,
     strategy: ConflictStrategy,

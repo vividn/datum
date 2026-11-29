@@ -111,7 +111,9 @@ One-line summaries of the model:
   makes a key both hold differently, the state too, a list of both; and
   `refuse` writes nothing and exits 11. These are v2's `preferNew`,
   `useNew`, `merge` and `fail`. A data key may take its own, over the
-  field's for that key alone (`setup <field> --key-conflict K=S`). One that
+  field's for that key alone (`setup <field> --key-conflict K=S`). Each side
+  of a line of several resolves its own, the line still all or nothing; two
+  sides writing one entry are refused unless they merge into it. One that
   changes nothing echoes NODIFF and exits 0, and a line's own `--conflict`,
   `--update` or `--merge` wins over the field's and the keys'.
 - **Intent** — the original argv is captured and replayed under a

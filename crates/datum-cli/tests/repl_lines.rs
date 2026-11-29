@@ -193,7 +193,7 @@ fn a_dry_run_is_that_lines() {
 fn a_failed_window_leaves_nothing_for_the_next_line() {
     let printed = second_line_as_alone(
         &["occur bb -y -t 11:00"],
-        "occur newfield -y -t 11:00 , occur bb -y -t 11:00 cups=2",
+        "occur newfield -y -t 11:00 , occur bb -y -t 11:00 cups=2 --conflict refuse",
         "occur newfield -y -t 15:00",
     );
     assert!(

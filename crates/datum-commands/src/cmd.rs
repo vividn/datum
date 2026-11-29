@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
 use datum_core::{
-    db::Db,
+    db::{Collision, Db, InsertOutcome},
     entry::Entry,
     field_spec::{self, InterpolationContext},
 };
@@ -15,8 +15,8 @@ use crate::{
         AliasCommand, Cli, Command, ConfigCommand, ConflictsCommand, DbCommand, KitCommand,
         LogArgs, SpecCommand, SyncCommand,
     },
-    commands::render_helpers::build_render_contexts,
-    render::{show_create_with_context, OutputArgs},
+    commands::{log_core::show_outcome, render_helpers::build_render_contexts},
+    render::OutputArgs,
 };
 
 /// Drive a raw argv through the unified comma-split-first pipeline
@@ -177,19 +177,26 @@ fn dispatch_multi_sides(sides: Vec<Cli>, db: &Db) -> Result<()> {
     // (da-gh0 Rule 4, da-x34md); every other side takes the leftmost
     // side's time. We rebuild slug and content_hash for any side whose
     // at changed so the identity columns reflect the shared time.
-    let own_time: Vec<bool> = collected.iter().map(|(_, _, own)| *own).collect();
-    let (entries, outputs): (Vec<_>, Vec<_>) =
-        collected.into_iter().map(|(e, o, _)| (e, o)).unzip();
+    let own_time: Vec<bool> = collected.iter().map(|(_, _, own, _)| *own).collect();
+    let (entries, sides): (Vec<_>, Vec<_>) = collected
+        .into_iter()
+        .map(|(e, o, _, c)| (e, (o, c)))
+        .unzip();
     let normalized = normalize_shared_at(entries, &own_time);
     refuse_shared_flag(&normalized)?;
 
-    // da-dayk: bucket per-side `OutputArgs` by `(field, at)`
-    // in first-appearance order — exactly how `merge_same_field_groups`
-    // groups entries before insert. The leftmost contributing side's
-    // flags drive the resulting merged row's render. The hid order
-    // returned by `insert_entries_atomic` matches this group order
-    // 1:1, so we can pair them up directly when rendering.
-    let group_outputs = leftmost_output_per_group(&normalized, &outputs);
+    // da-dayk: a merged row renders by its leftmost side's flags, and meets
+    // an entry it lands on by the first side that names how, else the field's
+    // (da-nsn52).
+    let groups = by_group(&normalized, &sides);
+    let group_outputs: Vec<OutputArgs> = groups.iter().map(|g| g[0].0.clone()).collect();
+    let how: Vec<Option<Collision>> = groups
+        .iter()
+        .map(|g| {
+            let named = g.iter().find(|(_, c)| matches!(c, Some((true, _))));
+            named.unwrap_or(&g[0]).1.clone().map(|(_, how)| how)
+        })
+        .collect();
 
     // da-z9efl: `switch f a , switch f TRACKED` merges into one parallel
     // state, which no side held alone; so may two sides' `following_state`.
@@ -203,7 +210,23 @@ fn dispatch_multi_sides(sides: Vec<Cli>, db: &Db) -> Result<()> {
 
     // The sides only buffered: this commit is the write (da-wlbyx).
     let before = db.conn().total_changes();
-    let hids = db.insert_entries_atomic(normalized)?;
+    let outcomes = db.insert_sides_atomic(normalized, &how)?;
+    // Each row keeps its own flags, a failed load or not.
+    let landed: Vec<(InsertOutcome, Entry, OutputArgs)> = outcomes
+        .into_iter()
+        .zip(group_outputs)
+        .filter_map(|(outcome, output)| match db.get_entry(outcome.slug()) {
+            Ok(entry) => Some((outcome, entry, output)),
+            Err(err) => {
+                eprintln!(
+                    "warning: could not load the written entry {}: {err}",
+                    outcome.slug()
+                );
+                None
+            }
+        })
+        .collect();
+    let hids: Vec<_> = landed.iter().map(|(_, e, _)| e.hid.clone()).collect();
     if !hids.is_empty() {
         let _ = datum_core::last_docs::set_last_docs(db, &hids);
     }
@@ -215,12 +238,9 @@ fn dispatch_multi_sides(sides: Vec<Cli>, db: &Db) -> Result<()> {
     for (field, action) in declared {
         crate::commands::helpers::save_track_spec(db, &field, action)?;
     }
-    // da-dayk: render every persisted row through the same
-    // `show_create_with_context` path single-row dispatch uses, with
-    // the per-group `OutputArgs` so `--show none` (and friends) still
-    // silence as expected. `build_render_contexts` batches the
-    // state-history probes across rows.
-    render_multi_inserted(db, &hids, &group_outputs);
+    // da-dayk: every row is echoed as a single log's is, with the per-group
+    // `OutputArgs` so `--show none` (and friends) still silence as expected.
+    render_multi(db, &landed);
     warn_if_stale(db, Some(before));
 
     Ok(())
@@ -247,71 +267,43 @@ fn refuse_shared_flag(entries: &[Entry]) -> Result<()> {
     Ok(())
 }
 
-/// Walk `entries` in order, returning the [`OutputArgs`] of the first
-/// entry seen for each unique [`datum_core::db::merge_group_key`]. The
-/// output vector aligns with `merge_same_field_groups`' group-order
-/// output, which matches the `hids` returned by
-/// [`datum_core::db::Db::insert_entries_atomic`] — both walk first
-/// appearances of the *same* key, so the pairing holds by construction.
-fn leftmost_output_per_group(
-    entries: &[datum_core::entry::Entry],
-    outputs: &[OutputArgs],
-) -> Vec<OutputArgs> {
-    use std::collections::HashSet;
-    let mut seen: HashSet<(String, String, String)> = HashSet::new();
-    let mut group_outputs: Vec<OutputArgs> = Vec::new();
-    for (entry, out) in entries.iter().zip(outputs.iter()) {
-        if seen.insert(datum_core::db::merge_group_key(entry)) {
-            group_outputs.push(out.clone());
+/// Each side's `items`, grouped as
+/// [`datum_core::db::merge_same_field_groups`] groups its entries: by the same
+/// key, in first-appearance order, which is the order
+/// [`datum_core::db::Db::insert_sides_atomic`] writes and returns.
+fn by_group<'a, T>(entries: &[Entry], items: &'a [T]) -> Vec<Vec<&'a T>> {
+    let mut keys = Vec::new();
+    let mut groups: Vec<Vec<&T>> = Vec::new();
+    for (entry, item) in entries.iter().zip(items) {
+        let key = datum_core::db::merge_group_key(entry);
+        match keys.iter().position(|k| *k == key) {
+            Some(i) => groups[i].push(item),
+            None => {
+                keys.push(key);
+                groups.push(vec![item]);
+            }
         }
     }
-    group_outputs
+    groups
 }
 
-/// da-dayk: render every freshly-inserted multi row to stdout. Mirrors
-/// the post-insert render block in [`log_entry`] but driven from the
-/// hid list returned by [`datum_core::db::Db::insert_entries_atomic`].
-/// `RenderContext`s are batch-built so we share one state-history probe
-/// per field instead of N point probes.
-fn render_multi_inserted(db: &Db, hids: &[datum_core::ids::Hid], group_outputs: &[OutputArgs]) {
-    if hids.is_empty() {
+/// da-dayk: echo every row of a line of several. `RenderContext`s are
+/// batch-built so we share one state-history probe per field instead of N
+/// point probes.
+fn render_multi(db: &Db, landed: &[(InsertOutcome, Entry, OutputArgs)]) {
+    if landed.is_empty() {
         return;
     }
-    // Pair each entry with its side's OutputArgs *before* dropping
-    // failed loads, so a single failure skips both halves instead of
-    // shifting every subsequent row onto its neighbor's flags.
-    let mut entries: Vec<Entry> = Vec::with_capacity(hids.len());
-    let mut outputs: Vec<OutputArgs> = Vec::with_capacity(hids.len());
-    for (idx, hid) in hids.iter().enumerate() {
-        match db.get_entry(hid.as_str()) {
-            Ok(entry) => {
-                entries.push(entry);
-                outputs.push(group_outputs.get(idx).cloned().unwrap_or_default());
-            }
-            Err(err) => {
-                // The row was just inserted in the same transaction, so
-                // this should be unreachable — but if it happens, warn
-                // instead of silently misrendering.
-                eprintln!(
-                    "warning: could not load freshly-inserted entry {}: {err}",
-                    hid.as_str()
-                );
-            }
-        }
-    }
-    if entries.is_empty() {
-        return;
-    }
+    let entries: Vec<Entry> = landed.iter().map(|(_, e, _)| e.clone()).collect();
     let registry = crate::commands::helpers::registry_of(db, &entries);
     let contexts = build_render_contexts(&entries, db);
-    for (idx, entry) in entries.iter().enumerate() {
+    for (idx, (outcome, entry, output)) in landed.iter().enumerate() {
         if crate::commands::flag::is_flag(entry) {
             crate::commands::flag::print_flag(entry);
             continue;
         }
-        let output = outputs.get(idx).cloned().unwrap_or_default();
         let ctx = contexts.get(idx).cloned().unwrap_or_default();
-        show_create_with_context(entry, registry.as_ref(), &ctx, &output);
+        show_outcome(outcome, entry, registry.as_ref(), &ctx, output);
     }
 }
 

@@ -12,7 +12,7 @@ use datum_core::{
     db::{Closer, Db, InsertOutcome, IGNORED_STATE_VALUE},
     dur::DurSpan,
     entry::{Entry, Verb},
-    field_spec::{self, InterpolationContext},
+    field_spec::{self, InterpolationContext, SpecRegistry},
     time::{parse_duration, resolve_timezone, DatumTime, DefaultDirection, TimeCtx, Zone},
     timezone_field::TIMEZONE_FIELD,
 };
@@ -30,7 +30,7 @@ use crate::{
     config::client_id,
     render::{
         show_create_with_context, show_delete, show_exists, show_islast, show_rename,
-        show_update_with_context, RenderContext, Surface,
+        show_update_with_context, OutputArgs, RenderContext, Surface,
     },
 };
 
@@ -1108,7 +1108,10 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
             "{label} reads its field's record in its own write; a multi-entry line is not one"
         );
     }
-    if crate::args::push_to_multi_collector(entry.clone(), args.output()?, own_time) {
+    let (strategy, keys) = args.conflict_strategy(db.load_spec(&entry.field)?.as_ref());
+    let named = args.update || args.merge || args.conflict.is_some();
+    let collision = Some((named, (strategy, keys.clone())));
+    if crate::args::push_to_multi_collector(entry.clone(), args.output()?, own_time, collision) {
         // The window owns the spec write, once its atomic insert lands.
         if declares_field {
             crate::args::push_pending_declaration(&entry.field, kind);
@@ -1116,7 +1119,6 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
         return Ok(());
     }
 
-    let (strategy, keys) = args.conflict_strategy(db.load_spec(&entry.field)?.as_ref());
     // The spec is written only if the entry lands, and in its transaction.
     let declare = match declares_field {
         true => crate::commands::helpers::track_spec(db, &entry.field, kind)?,
@@ -1204,46 +1206,43 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
     // even though the row is now in the DB.
     let mut ctx = RenderContext::for_entry(db, &entry, Surface::Action, None)?;
     ctx.remark = action == Action::Note; // its echo says REMARK (da-p01v9)
-    match &outcome {
-        InsertOutcome::Inserted { slug, .. } => {
-            let fresh = db.get_entry(slug).unwrap_or_else(|_| entry.clone());
-            show_create_with_context(&fresh, registry.as_ref(), &ctx, &output);
-        }
-        InsertOutcome::Updated { slug } => {
-            let fresh = db.get_entry(slug).unwrap_or_else(|_| entry.clone());
-            show_update_with_context(&fresh, registry.as_ref(), &ctx, &output);
-        }
-        InsertOutcome::Merged { slug } => {
-            let fresh = db.get_entry(slug).unwrap_or_else(|_| entry.clone());
-            show_update_with_context(&fresh, registry.as_ref(), &ctx, &output);
+    let fresh = db
+        .get_entry(outcome.slug())
+        .unwrap_or_else(|_| entry.clone());
+    show_outcome(&outcome, &fresh, registry.as_ref(), &ctx, &output);
+
+    Ok(())
+}
+
+/// Echo what a log did, `entry` being the row it left.
+pub(crate) fn show_outcome(
+    outcome: &InsertOutcome,
+    entry: &Entry,
+    registry: Option<&SpecRegistry>,
+    ctx: &RenderContext,
+    output: &OutputArgs,
+) {
+    match outcome {
+        InsertOutcome::Inserted { .. } => show_create_with_context(entry, registry, ctx, output),
+        InsertOutcome::Updated { .. } | InsertOutcome::Merged { .. } => {
+            show_update_with_context(entry, registry, ctx, output);
         }
         InsertOutcome::Rekeyed {
             new_slug, old_slug, ..
         } => {
-            show_rename(old_slug, new_slug, &output);
-            if let Ok(fresh) = db.get_entry(new_slug) {
-                show_create_with_context(&fresh, registry.as_ref(), &ctx, &output);
-            }
+            show_rename(old_slug, new_slug, output);
+            show_create_with_context(entry, registry, ctx, output);
         }
-        InsertOutcome::Unchanged { slug } => {
-            // NODIFF exits 0: the entry already holds what the line asks, no duplicate.
-            let held = db.get_entry(slug).unwrap_or_else(|_| entry.clone());
-            crate::render::show_nodiff(&held, registry.as_ref(), &output);
-        }
-        InsertOutcome::Ignored { slug } => {
-            if let Ok(existing) = db.get_entry(slug) {
-                show_exists(&existing, registry.as_ref(), &output);
-            } else if !output.silent() {
-                eprintln!("⚠ Ignored 1 — duplicate of {slug}");
-            }
+        // NODIFF exits 0: the entry already holds what the line asks, no duplicate.
+        InsertOutcome::Unchanged { .. } => crate::render::show_nodiff(entry, registry, output),
+        InsertOutcome::Ignored { .. } => {
+            show_exists(entry, registry, output);
             // Signal the benign idempotent re-log so the binary exits 11
             // (datum v2 parity, da-9sfm). Not an error — the EXISTS render
             // above is the user-facing result.
             crate::args::mark_duplicate_noop();
         }
     }
-
-    Ok(())
 }
 
 /// Parsed LogArgs: the field, the state and the rest of the data payload.
