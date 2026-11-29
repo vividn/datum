@@ -488,6 +488,29 @@ fn binary_a_side_with_no_time_takes_the_first_sides() {
     assert_eq!(minute(&db, "pie") - minute(&db, "tea"), 30);
 }
 
+/// da-fz5v7: an untimed `record` or `remark` takes no other side's time,
+/// before it or after; the timed sides still share the first timed one's.
+#[test]
+fn binary_an_untimed_side_takes_no_time() {
+    let db = tmp_db();
+    let args = [
+        "record", "word", "x", ",", "moment", "tea", "-y", "-t", "9:00", ",", "remark", "word",
+        "hi", ",", "moment", "cake",
+    ];
+    let (ok, _, stderr) = run(&db, &args);
+    assert!(ok, "{stderr}");
+    let untimed: i64 = Connection::open(&db)
+        .expect("open db")
+        .query_row(
+            "SELECT count(*) FROM entries WHERE field = 'word' AND at IS NULL",
+            [],
+            |r| r.get(0),
+        )
+        .expect("a count");
+    assert_eq!(untimed, 2);
+    assert_eq!(minute(&db, "cake"), minute(&db, "tea"));
+}
+
 /// A call-site `-q` reaches every side of the alias, and each reads it
 /// from the line's one `now`, so the sides stand at one instant to the
 /// nanosecond, not each at its own reading of the clock.

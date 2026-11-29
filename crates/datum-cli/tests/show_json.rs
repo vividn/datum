@@ -175,9 +175,15 @@ fn each_doc_names_the_shape_its_entry_stores() {
 fn a_remark_side_of_several_is_headed_remark() {
     let cases: [(&str, &[&str]); 4] = [
         ("remark jot hi , moment coffee", &["REMARK", "MOMENT"]),
-        ("remark n state=a -y -t 10 , remark n state=b", &["REMARK"]),
+        (
+            "remark n state=a -y -t 10 , remark n state=b -y -t 10",
+            &["REMARK"],
+        ),
         ("remark n state=a -y -t 10 , change n b", &["CHANGE"]),
-        ("change n a -y -t 10 , remark n state=b", &["CHANGE"]),
+        (
+            "change n a -y -t 10 , remark n state=b -y -t 10",
+            &["CHANGE"],
+        ),
     ];
     for (line, heads) in cases {
         let args: Vec<_> = line.split(' ').collect();

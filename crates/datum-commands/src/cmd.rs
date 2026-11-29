@@ -186,8 +186,8 @@ fn dispatch_multi_sides(sides: Vec<Cli>, db: &Db) -> Result<()> {
     }
 
     // A side that states its time keeps it, as its flags are scoped to it
-    // (da-gh0 Rule 4, da-x34md); every other side takes the leftmost
-    // side's time. We rebuild slug and content_hash for any side whose
+    // (da-gh0 Rule 4, da-x34md); every other timed side takes the leftmost
+    // timed side's. We rebuild slug and content_hash for any side whose
     // at changed so the identity columns reflect the shared time.
     let own_time: Vec<bool> = collected.iter().map(|(_, _, own, ..)| *own).collect();
     let (entries, sides): (Vec<_>, Vec<_>) = collected
@@ -324,9 +324,10 @@ fn render_multi(db: &Db, landed: &[(InsertOutcome, Entry, (OutputArgs, bool))]) 
     }
 }
 
-/// Give every entry whose side stated no time of its own (`own_time`)
-/// the leftmost entry's `at`; a side that stated one keeps it
-/// (da-gh0 Rule 4, da-x34md). Slug and content_hash both depend on
+/// Give every timed entry whose side stated no time of its own (`own_time`)
+/// the leftmost timed entry's `at`; a side that stated one keeps it
+/// (da-gh0 Rule 4, da-x34md), and an untimed entry stays untimed
+/// (da-fz5v7). Slug and content_hash both depend on
 /// at, so they are rebuilt whenever we change the time. Entries with a non-templated
 /// slug get the default `<field>:<timestamp>` rebuild; entries
 /// carrying an `id_structure` template are re-interpolated against
@@ -344,7 +345,7 @@ fn normalize_shared_at(
         return entries;
     };
     for (entry, &own) in entries.iter_mut().zip(own_time) {
-        if own || entry.at.as_ref().map(|t| &t.utc) == Some(&shared.utc) {
+        if own || entry.at.as_ref().is_none_or(|t| t.utc == shared.utc) {
             continue;
         }
         entry.at = Some(shared.clone());

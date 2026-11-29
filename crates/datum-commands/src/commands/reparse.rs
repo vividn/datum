@@ -148,14 +148,21 @@ fn replay_shape(entry: &Entry) -> Result<Option<ReparsedShape>> {
         };
 
         // As `normalize_shared_at` and `merge_same_field_groups` read the
-        // line's sides: a side that states no time takes the first's.
+        // line's sides: a timed side that states no time takes the first
+        // timed one's. Reparsing an untimed row, only that the side is timed
+        // matters, so its create time stands in.
         let mut row = entry.clone();
         row.hid = datum_core::entry::new_hid();
         row.at = match shape.own_at {
             Some(at) => at,
-            None => rows
-                .first()
-                .map_or(entry.at.clone(), |r: &Entry| r.at.clone()),
+            None => (rows.iter().find_map(|r| r.at.clone()))
+                .or_else(|| entry.at.clone())
+                .or_else(|| {
+                    Some(DatumTime {
+                        utc: entry.create_time,
+                        ..DatumTime::now()
+                    })
+                }),
         };
         row.field = shape.field;
         row.state = shape.state;
@@ -280,6 +287,15 @@ fn replay_side(
     let stated = (parsed.extra_data.as_ref())
         .and_then(|d| d.get("at"))
         .and_then(DatumTime::from_v2_json);
+    let mut extra_data = parsed.extra_data;
+    let mut reserved = extract_reserved_columns(&mut extra_data)?;
+    action = change_command(
+        action,
+        parsed.command,
+        &mut reserved.state,
+        &mut log_args.last_state,
+    );
+
     let own_at = if log_args.time.omit_timestamp {
         Some(None)
     } else if stated.is_some() {
@@ -290,17 +306,9 @@ fn replay_side(
             entry.create_time,
         )?))
     } else {
-        None
+        // An untimed record or remark takes no time from its line.
+        matches!(action, Action::Add | Action::Note).then_some(None)
     };
-    let mut extra_data = parsed.extra_data;
-    let mut reserved = extract_reserved_columns(&mut extra_data)?;
-    action = change_command(
-        action,
-        parsed.command,
-        &mut reserved.state,
-        &mut log_args.last_state,
-    );
-
     // `end_time=` alone on `start` / `switch`, with no duration, ran as
     // `end` — a switch's state became the `-l` assertion (da-mjwq).
     if lifted.end.is_some()
