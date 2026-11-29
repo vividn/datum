@@ -143,6 +143,22 @@ fn a_flag_stays_a_flag_and_says_so() {
     assert_eq!(flagged, 2);
 }
 
+/// da-bgk66: a meta note is no part of a line's atomic write, so it is refused
+/// there before it is written, whichever side would fail.
+#[test]
+fn a_meta_note_is_a_line_of_its_own() {
+    let env = Env::new();
+    for line in [
+        &["meta", "g", "note", ",", "moment", "k"][..],
+        &["moment", "k", ",", "meta", "g", "note"],
+    ] {
+        let said = env.refused(line);
+        assert!(said.contains("is a line of its own"), "{said}");
+    }
+    env.ok(&["meta", "g", "note"]);
+    assert_eq!(env.rows().len(), 1);
+}
+
 /// da-ak20j: a flag beside another side of its field and instant is refused,
 /// never merged into that side's row.
 #[test]
