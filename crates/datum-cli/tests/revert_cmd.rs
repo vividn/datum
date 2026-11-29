@@ -516,6 +516,21 @@ fn the_command_a_deleted_entry_s_refusal_advises_restores_it() {
     for said in [&hid, &also, "nosuchentry:"] {
         assert_eq!(err.matches(said).count(), 1, "{said}: {err}");
     }
+    // So in a delete that goes on past them (da-ch03d).
+    env.ok("moment doomed");
+    let doomed = env.hid("doomed");
+    let out = env.run(&format!("delete {doomed},{hid},{also},nosuchentry"));
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    // Each message names its id twice: `<id>: Entry not found: <id>`.
+    for said in [&hid, &also, "nosuchentry"] {
+        assert_eq!(
+            err.matches(&format!("{said}: ")).count(),
+            1,
+            "{said}: {err}"
+        );
+    }
+    assert_eq!(env.live("doomed").0, 0);
 
     env.ok(&format!("revert {hid}"));
     assert_eq!((env.live("gone").0, env.live("coffee").0), (1, 1));

@@ -395,7 +395,7 @@ pub fn update_batch_from_args(
 
 /// The first failure is the command's error, which its caller prints; a later
 /// one is printed here, so each is said once.
-fn keep_or_print(first: &mut Option<anyhow::Error>, err: anyhow::Error) {
+pub(crate) fn keep_or_print(first: &mut Option<anyhow::Error>, err: anyhow::Error) {
     match first {
         Some(_) => eprintln!("{err}"),
         None => *first = Some(err),

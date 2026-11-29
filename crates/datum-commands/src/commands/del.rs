@@ -13,6 +13,7 @@ use crate::{
     commands::{
         helpers::{registry_of, resolve_batch, BatchMode, FieldName},
         render_helpers::build_render_contexts,
+        update_core::keep_or_print,
     },
     render::{print_entry, show_delete},
 };
@@ -110,16 +111,13 @@ pub fn del(args: DeleteArgs, db: &Db) -> Result<()> {
         match db.soft_delete_entry_with_comment(&entry.hid, why.as_deref()) {
             Ok(dead) => deleted.push(dead),
             Err(e) => {
-                let msg = format!("{}: {}", entry.slug, e);
+                keep_or_print(&mut first_err, anyhow::anyhow!("{}: {}", entry.slug, e));
                 // All-or-nothing stops here, but what it already deleted is still
                 // stamped into `_LAST` below and on the undo stack, so a bare `undo` reverts it
                 // (da-5leng).
                 if args.all_or_nothing {
-                    first_err = Some(anyhow::anyhow!(msg));
                     break;
                 }
-                eprintln!("{msg}");
-                first_err.get_or_insert_with(|| anyhow::anyhow!(msg));
             }
         }
     }
@@ -161,9 +159,7 @@ pub fn del(args: DeleteArgs, db: &Db) -> Result<()> {
     }
 
     for (tok, err) in token_errors {
-        let msg = format!("{tok}: {err}");
-        eprintln!("{msg}");
-        first_err.get_or_insert_with(|| anyhow::anyhow!(msg));
+        keep_or_print(&mut first_err, anyhow::anyhow!("{tok}: {err}"));
     }
     dropped?;
 
