@@ -1469,6 +1469,10 @@ function app(page, errors, query, clean, internal) {
 			// A test that went round `goto` — a bare `page.reload()` — left a
 			// document with no count behind the seam, and `idle` would wait on it.
 			if (await page.evaluate(() => window.__datumInflight === undefined)) await countRuns(page);
+			// The last test's pills gone before a room mounts: one that mounted
+			// on them followed them and flew back as `empty` dropped them, and
+			// could be handed to the test mid-fly (da-puz9x).
+			await unpoint();
 			await page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
 			await page.waitForFunction(() => !document.querySelector('[role="menu"]'));
 			// A modal left open (the Track form, the `+N` sheet) takes every
