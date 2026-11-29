@@ -50,6 +50,9 @@ pub fn rename(args: RenameArgs, db: &Db) -> Result<()> {
             alias.name, alias.expands_to
         );
     }
+    for view in &done.views_naming_old {
+        println!("  view {view} still names {old}");
+    }
     for c in &done.clashes {
         let keys = c.keys.join(", ");
         let now = if dry_run {

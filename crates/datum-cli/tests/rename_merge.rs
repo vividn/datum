@@ -514,3 +514,23 @@ fn an_older_entry_lands_on_the_slug_of_a_row_with_no_id_template() {
     );
     assert!(slug[0].starts_with("coffee:"), "{slug:?}");
 }
+
+#[test]
+fn a_view_naming_the_old_field_is_listed_dry_run_and_real() {
+    let env = Env::new();
+    let kit = env.path("balance.toml");
+    std::fs::write(
+        &kit,
+        "[kit]\nname = \"balance\"\nversion = \"1\"\n\n\
+         [[view]]\nname = \"held\"\nsql = \"SELECT state FROM entries WHERE field = 'stock'\"\n\n\
+         [[view]]\nname = \"other\"\nsql = \"SELECT state AS stock FROM entries\"\n",
+    )
+    .unwrap();
+    env.ok("a", &["kit", "install", &kit]);
+    env.ok("a", &["moment", "stock", "qty=2", "-y", "-t", "10:00"]);
+    for args in [&["--dry-run"][..], &[]] {
+        let out = env.ok("a", &[&["rename", "stock", "supplies"], args].concat());
+        assert!(out.contains("view held still names stock"), "{out}");
+        assert!(!out.contains("view other"), "{out}");
+    }
+}

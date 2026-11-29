@@ -40,6 +40,8 @@ pub struct FieldRenamed {
     /// The aliases whose expansion still names the old field: text, so
     /// they are listed and left as they are.
     pub naming_old: Vec<Alias>,
+    /// The views whose SQL still names the old field, likewise left.
+    pub views_naming_old: Vec<String>,
     /// `--merge`: the entries that were NEW's already in all but when each
     /// was written, the younger of each pair deleted.
     pub became_one: usize,
@@ -138,6 +140,12 @@ impl Db {
                     .list_user_aliases()?
                     .into_iter()
                     .filter(|a| names_field(&a.expands_to, old))
+                    .collect(),
+                views_naming_old: self
+                    .list_views()?
+                    .into_iter()
+                    .filter(|v| sql_names(&v.sql_text, old))
+                    .map(|v| v.name)
                     .collect(),
                 became_one: 0,
                 clashes: Vec::new(),
@@ -337,9 +345,18 @@ pub(super) fn names_field(expansion: &str, field: &str) -> bool {
     })
 }
 
+/// Does a view's SQL name `field`: as a string, whole (`'mood'`) or before a
+/// `:` (a slug, `'mood:%'`)?
+fn sql_names(sql: &str, field: &str) -> bool {
+    let open = format!("'{}", field.replace('\'', "''"));
+    ['\'', ':']
+        .iter()
+        .any(|end| sql.contains(&format!("{open}{end}")))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::names_field;
+    use super::{names_field, sql_names};
     use crate::db::Db;
     use crate::entry::{Entry, Verb};
     use crate::ids::Slug;
@@ -365,6 +382,20 @@ mod tests {
                 assert!(err.contains("would not survive the rename"), "{err}");
                 assert_eq!(slug.as_str(), format!("mood:{body}"));
             }
+        }
+    }
+
+    #[test]
+    fn sql_names_a_field_as_a_string_or_a_slug_prefix() {
+        for (sql, field, names) in [
+            ("WHERE field = 'mood'", "mood", true),
+            ("WHERE field IN ('a', 'mood')", "mood", true),
+            ("WHERE slug LIKE 'mood:%'", "mood", true),
+            ("WHERE field = 'bob''s'", "bob's", true),
+            ("WHERE field = 'moody'", "mood", false),
+            ("SELECT state AS mood FROM entries", "mood", false),
+        ] {
+            assert_eq!(sql_names(sql, field), names, "{sql}");
         }
     }
 
