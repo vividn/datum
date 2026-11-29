@@ -249,3 +249,36 @@ fn a_script_dry_run_outlasts_a_lines_own() {
     let echoes = said.lines().filter(|l| l.starts_with("DRYRUN ")).count();
     assert_eq!(echoes, 2, "{said}");
 }
+
+/// da-ge6hs: the copy saves an inline `--alias` and no line says so.
+#[test]
+fn a_dry_run_on_a_copy_says_no_alias_was_saved() {
+    let dir = seeded();
+    for line in [
+        &["--dry-run", "moment", "a", "--alias", "s1"][..],
+        &[
+            "--dry-run",
+            "moment",
+            "a",
+            "--alias",
+            "s2",
+            ",",
+            "moment",
+            "b",
+        ],
+        &[
+            "moment",
+            "a",
+            "--alias",
+            "s3",
+            "--dry-run",
+            ",",
+            "moment",
+            "b",
+        ],
+    ] {
+        let out = datum(dir.path(), line);
+        assert!(out.status.success(), "{line:?}: {out:?}");
+        assert!(!text(&out).contains("Alias"), "{line:?}: {out:?}");
+    }
+}

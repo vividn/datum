@@ -152,6 +152,10 @@ impl Queued {
     pub fn dry_run() -> Self {
         Queued(&DRY_RUN, DRY_RUN.replace(true))
     }
+
+    pub fn is_dry_run() -> bool {
+        DRY_RUN.get()
+    }
 }
 
 /// Is every action word one word, QUEUED or DRYRUN, whatever it did?

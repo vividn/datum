@@ -304,7 +304,10 @@ pub fn record_inline_alias(
         eprintln!("{}", visible(&w));
     }
 
-    eprintln!("✓ Alias '{name}' → datum {canonical}");
+    // A dry run's copy keeps it for a script's later lines, and says nothing.
+    if !crate::render::Queued::is_dry_run() {
+        eprintln!("✓ Alias '{name}' → datum {canonical}");
+    }
     Ok(())
 }
 
