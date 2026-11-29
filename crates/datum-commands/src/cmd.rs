@@ -1,6 +1,8 @@
 //! Command dispatch and argument → Entry conversion.
 
-use anyhow::Result;
+use std::collections::BTreeMap;
+
+use anyhow::{Context, Result};
 use datum_core::{
     db::Db,
     entry::Entry,
@@ -43,7 +45,7 @@ pub fn dispatch_invocation(invocation: crate::args::Invocation, db: &Db) -> Resu
             sides, side_argvs, ..
         } => {
             refuse_unbuffered_side(&sides, side_argvs)?;
-            datum_core::undo_log::scope(|| dispatch_multi_sides(sides, db))
+            datum_core::undo_log::scope(|| dispatch_line(sides, db))
         }
     })
 }
@@ -53,16 +55,10 @@ pub fn dispatch_invocation(invocation: crate::args::Invocation, db: &Db) -> Resu
 /// would stay when another side failed, so it is refused before any side runs.
 fn refuse_unbuffered_side(sides: &[Cli], argvs: Vec<Vec<String>>) -> Result<()> {
     for (cli, argv) in sides.iter().zip(argvs) {
-        let (waits, undo) = match &cli.command {
-            Command::Occur(a)
-            | Command::Start(a)
-            | Command::Stop(a)
-            | Command::Switch(a)
-            | Command::Add(a)
-            | Command::Note(a)
-            | Command::AllDay(a) => (!a.undo, a.undo),
-            Command::Flag(_) => (true, false),
-            c => (writes_nothing(c), false),
+        let (waits, undo) = match (&cli.command, logged(&cli.command)) {
+            (_, Some(a)) => (!a.undo, a.undo),
+            (Command::Flag(_), _) => (true, false),
+            (c, _) => (writes_nothing(c), false),
         };
         if !waits {
             let (argv, _) = crate::config::split_off_global_db_flag(argv);
@@ -82,6 +78,49 @@ fn refuse_unbuffered_side(sides: &[Cli], argvs: Vec<Vec<String>>) -> Result<()> 
         }
     }
     Ok(())
+}
+
+/// The arguments of a log command, any of them.
+fn logged(command: &Command) -> Option<&LogArgs> {
+    match command {
+        Command::Occur(a)
+        | Command::Start(a)
+        | Command::Stop(a)
+        | Command::Switch(a)
+        | Command::Add(a)
+        | Command::Note(a)
+        | Command::AllDay(a) => Some(a),
+        _ => None,
+    }
+}
+
+/// da-wmzd4: a side's `--alias` names the whole line, so it is saved once the
+/// line has written, and a line that fails saves none. A name that would be
+/// refused is refused first, before anything is written.
+fn dispatch_line(sides: Vec<Cli>, db: &Db) -> Result<()> {
+    use crate::commands::alias::{new_user_alias, record_inline_alias};
+    let aliases: BTreeMap<String, bool> = sides
+        .iter()
+        .filter_map(|cli| logged(&cli.command))
+        .filter(|a| !a.dry_run)
+        .filter_map(|a| Some((a.alias_name.clone()?, a.alias_overwrite)))
+        .collect();
+    for (name, &overwrite) in &aliases {
+        new_user_alias(name, String::new(), overwrite, db).context("nothing was written")?;
+    }
+    let line = raw_argv();
+    dispatch_multi_sides(sides, db)?;
+    for (name, overwrite) in aliases {
+        record_inline_alias(Some(name), overwrite, &line, db)?;
+    }
+    Ok(())
+}
+
+/// The line as typed, before alias expansion and less the binary's name.
+fn raw_argv() -> Vec<String> {
+    crate::args::peek_intent_context()
+        .map(|ctx| ctx.raw_argv)
+        .unwrap_or_default()
 }
 
 fn dispatch_multi_sides(sides: Vec<Cli>, db: &Db) -> Result<()> {
@@ -602,13 +641,13 @@ fn dispatch_inner(mut cli: Cli, db: &Db) -> Result<()> {
 /// `--alias-overwrite`) on the same invocation is honoured: the inner
 /// command runs first, then on success the canonical argv form is
 /// persisted to the alias table via
-/// [`crate::commands::alias::record_inline_alias`].
+/// [`crate::commands::alias::record_inline_alias`]. A side of a line of
+/// several leaves that to [`dispatch_line`].
 fn run_log_with_alias(args: LogArgs, db: &Db, inner: fn(LogArgs, &Db) -> Result<()>) -> Result<()> {
     let alias_name = args.alias_name.clone();
+    let alias_name = alias_name.filter(|_| !crate::args::in_multi_window());
     let alias_overwrite = args.alias_overwrite;
-    let raw_argv = crate::args::peek_intent_context()
-        .map(|ctx| ctx.raw_argv)
-        .unwrap_or_default();
+    let raw_argv = raw_argv();
     inner(args, db)?;
     crate::commands::alias::record_inline_alias(alias_name, alias_overwrite, &raw_argv, db)
 }

@@ -100,3 +100,37 @@ fn alias_flag_shadow_collision_with_builtin_still_saves() {
         .expect("alias 'tail' must be saved");
     assert_eq!(alias.expands_to, "occur coffee");
 }
+
+/// da-wmzd4: a side's `--alias` waits for the line's write. A line that fails
+/// saves none, and a name already taken is refused with nothing written.
+#[test]
+fn alias_flag_on_a_line_of_several_waits_for_its_write() {
+    let db = fresh_db();
+    let alias = |name: &str| db.lookup_alias(name).unwrap().map(|a| a.expands_to);
+    let entries = |field: &str| datum_core::test_util::logged_entries(&db, field).len();
+
+    // `-L` is refused on a line of several, as the second side runs.
+    let line = [
+        "note", "h", "hi", "--alias", "yy", ",", "switch", "g", "x", "-L", "y",
+    ];
+    run_cli(&line, &db).expect_err("the second side fails");
+    assert_eq!((alias("yy"), entries("h")), (None, 0));
+
+    run_cli(&["occur", "coffee", "--alias", "cof"], &db).expect("first save");
+    let line = ["occur", "a", ",", "occur", "b", "--alias", "cof"];
+    let err = run_cli(&line, &db).expect_err("the name is taken");
+    assert!(format!("{err:#}").contains("already exists"), "{err:#}");
+    assert_eq!(alias("cof").unwrap(), "occur coffee");
+    assert_eq!((entries("a"), entries("b")), (0, 0));
+
+    run_cli(&["occur", "c,d", "--dry-run", "--alias", "cd"], &db).expect("dry run");
+    assert_eq!(alias("cd"), None);
+
+    // One name on two sides is one alias of the one line.
+    let line = [
+        "occur", "a", "--alias", "ab", ",", "occur", "b", "--alias", "ab",
+    ];
+    run_cli(&line, &db).expect("saved once");
+    assert_eq!(alias("ab").unwrap(), "occur a , occur b");
+    assert_eq!((entries("a"), entries("b")), (1, 1));
+}

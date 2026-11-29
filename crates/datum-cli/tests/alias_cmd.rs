@@ -1,9 +1,10 @@
 //! `datum alias set` / `remove` guard parity and honest reporting (da-vpdz).
 //!
 //! Both alias save paths (`alias set` and the inline `--alias` flag) go
-//! through one `save_user_alias` helper carrying the empty-name check,
-//! the overwrite policy, and the built-in-shadowing warning. `alias
-//! remove` reports what actually happened instead of hedging.
+//! through `user_alias_to_save`, which carries the empty-name check and
+//! the built-in-shadowing warning; only the inline flag needs
+//! `--alias-overwrite` to replace one. `alias remove` reports what
+//! actually happened instead of hedging.
 
 use crate::common;
 

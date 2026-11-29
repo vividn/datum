@@ -243,19 +243,20 @@ fn remember(db: &Db, hid: datum_core::ids::Hid) {
     let _ = datum_core::last_docs::set_last_docs(db, &[hid]);
 }
 
-/// Shared save path for user aliases — the single set of guards both
-/// creation paths (`alias set` and the inline `--alias` flag) go through:
+/// The guards an inline `--alias` passes, and the row and warning it makes:
 ///
 /// * rejects empty names;
-/// * when `overwrite` is false, an existing alias is an error explaining
-///   how to replace it (the inline path passes its `--alias-overwrite`
-///   flag; `alias set` passes `true` — the direct command overwrites
-///   silently by design);
-/// * saves via [`Db::save_alias`];
-/// * warns on stderr when the name shadows a built-in subcommand — the
+/// * when `overwrite` (`--alias-overwrite`) is false, an existing alias is an
+///   error explaining how to replace it;
+/// * warns when the name shadows a built-in subcommand — the
 ///   alias is still saved (per da-0b4) but won't fire when a verb is
 ///   expected.
-fn save_user_alias(name: &str, expands_to: String, overwrite: bool, db: &Db) -> Result<()> {
+pub(crate) fn new_user_alias(
+    name: &str,
+    expands_to: String,
+    overwrite: bool,
+    db: &Db,
+) -> Result<(datum_core::field_spec::Alias, Option<String>)> {
     if !overwrite {
         if let Some(existing) = db.lookup_alias(name)? {
             bail!(
@@ -265,26 +266,20 @@ fn save_user_alias(name: &str, expands_to: String, overwrite: bool, db: &Db) -> 
             );
         }
     }
-
-    let (alias, warning) = user_alias_to_save(name, expands_to).map_err(|e| anyhow::anyhow!(e))?;
-    save(db, &alias)?;
-    if let Some(w) = warning {
-        eprintln!("{}", visible(&w));
-    }
-    Ok(())
+    user_alias_to_save(name, expands_to).map_err(|e| anyhow::anyhow!(e))
 }
 
 /// If `name` is `Some`, record the current invocation's canonical
 /// argv form (with the alias-naming flags stripped) as a user alias.
 ///
-/// Called by `dispatch` after a successful logging command. The caller
-/// captures the pre-expansion argv (via
+/// Called by `dispatch` after a successful logging command, or line of
+/// several. The caller captures the pre-expansion argv (via
 /// [`crate::args::peek_intent_context`]) *before* the command runs,
 /// because `log_entry` consumes the thread-local intent context.
 ///
 /// * Strips `--alias <NAME>`, `--alias=<NAME>`, and
 ///   `--alias-overwrite` tokens from the captured argv.
-/// * Saves through [`save_user_alias`], which carries the shared
+/// * Passes [`new_user_alias`], which carries the
 ///   guards: empty-name rejection, the overwrite policy, and the
 ///   built-in-shadowing warning. The next invocation's pre-pass picks
 ///   the alias up automatically through `DbAliasResolver`.
@@ -303,7 +298,11 @@ pub fn record_inline_alias(
         bail!("--alias: nothing to record (canonical command is empty)");
     }
 
-    save_user_alias(&name, canonical.clone(), overwrite, db)?;
+    let (alias, warning) = new_user_alias(&name, canonical.clone(), overwrite, db)?;
+    save(db, &alias)?;
+    if let Some(w) = warning {
+        eprintln!("{}", visible(&w));
+    }
 
     eprintln!("✓ Alias '{name}' → datum {canonical}");
     Ok(())
