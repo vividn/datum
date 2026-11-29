@@ -561,6 +561,46 @@ fn all_or_nothing_delete_failing_mid_batch_stamps_last_at_what_it_deleted() {
     );
 }
 
+/// A spec drop that fails after an entry's delete failed returns the entry's
+/// failure, the first, and only prints its own (da-oncsy): `dropped?` returned
+/// the spec's error and the entry's was never said. Tea's delete lands and
+/// leaves its bare spec orphaned; a trigger fails coffee's delete and the spec's.
+#[test]
+fn a_failed_spec_drop_does_not_hide_the_entry_failure() {
+    let db = fresh_db();
+    let last = |db: &datum_core::db::Db| {
+        datum_core::last_docs::get_last_docs(db)
+            .unwrap()
+            .unwrap()
+            .hids[0]
+            .to_string()
+    };
+    run_cli(&["occur", "tea"], &db).unwrap();
+    let tea = last(&db);
+    run_cli(&["occur", "coffee"], &db).unwrap();
+    let coffee = last(&db);
+
+    db.conn()
+        .execute_batch(
+            "CREATE TRIGGER fail_all_but_tea BEFORE UPDATE OF deleted_at ON entries
+             WHEN OLD.field <> 'tea' BEGIN SELECT RAISE(ABORT, 'boom'); END;",
+        )
+        .unwrap();
+    let err = run_cli(&["delete", &format!("{tea},{coffee}")], &db)
+        .expect_err("coffee's delete must fail");
+    db.conn()
+        .execute_batch("DROP TRIGGER fail_all_but_tea")
+        .unwrap();
+    assert!(err.to_string().contains("coffee"), "{err:#}");
+    assert!(
+        db.get_entry_including_deleted(&tea)
+            .unwrap()
+            .deleted_at
+            .is_some(),
+        "tea's delete lands",
+    );
+}
+
 /// A second word after the one target is refused, not dropped (da-6eefa).
 /// On datum.day a tapped row's hid sits in the pill, so `del nope9` runs as
 /// `del <hid> nope9` — it used to delete the row, exit 0 and say nothing of

@@ -161,7 +161,10 @@ pub fn del(args: DeleteArgs, db: &Db) -> Result<()> {
     for (tok, err) in token_errors {
         keep_or_print(&mut first_err, anyhow::anyhow!("{tok}: {err}"));
     }
-    dropped?;
+    // A failed spec drop is said too, never in place of an entry's failure (da-oncsy).
+    if let Err(e) = dropped {
+        keep_or_print(&mut first_err, e);
+    }
 
     match first_err {
         Some(e) => Err(e),
