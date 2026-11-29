@@ -39,12 +39,24 @@ pub fn dispatch_argv(argv: Vec<String>, db: &Db) -> Result<()> {
 /// is drained and the error propagates — the atomic commit never runs,
 /// so nothing is written.
 pub fn dispatch_invocation(invocation: crate::args::Invocation, db: &Db) -> Result<()> {
+    dispatch_whole(invocation, db, true)
+}
+
+/// [`dispatch_invocation`] on a `--dry-run`'s throwaway copy, where nothing
+/// lands, so any side may be on a line of several (da-wlydx).
+pub fn dispatch_on_copy(invocation: crate::args::Invocation, db: &Db) -> Result<()> {
+    dispatch_whole(invocation, db, false)
+}
+
+fn dispatch_whole(invocation: crate::args::Invocation, db: &Db, lands: bool) -> Result<()> {
     crate::render::json_echo::scope(|| match invocation {
         crate::args::Invocation::Single(cli) => dispatch(cli, db),
         crate::args::Invocation::Multi {
             sides, side_argvs, ..
         } => {
-            refuse_unbuffered_side(&sides, side_argvs)?;
+            if lands {
+                refuse_unbuffered_side(&sides, side_argvs)?;
+            }
             datum_core::undo_log::scope(|| dispatch_line(sides, db))
         }
     })

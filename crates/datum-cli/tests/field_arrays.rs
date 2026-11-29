@@ -182,6 +182,31 @@ fn a_side_that_writes_as_it_runs_is_refused_before_any_side_runs() {
 
 /// da-ak20j: a flag beside another side of its field and instant is refused,
 /// never merged into that side's row.
+/// da-wlydx: a dry run lands nowhere, so it previews such a line, wherever
+/// its `--dry-run` stands.
+#[test]
+fn a_dry_run_previews_a_side_that_writes_as_it_runs() {
+    let env = Env::new();
+    env.ok(&["moment", "k", "-t", "-5"]);
+    env.ok(&["moment", "m", "-t", "-4"]);
+    let held = env.rows();
+    for line in [
+        "--dry-run delete k , delete m",
+        "delete k , delete m --dry-run",
+        "delete k --dry-run , delete m --dry-run",
+        "--dry-run update k a=1 , moment m",
+    ] {
+        let said = env.ok(&line.split(' ').collect::<Vec<_>>());
+        assert!(said.matches("DRYRUN").count() >= 2, "{line}: {said}");
+        assert_eq!(env.rows(), held, "{line}");
+    }
+    // A script's dry run still refuses the line its real run would.
+    let script = env.tmp.path().join("s");
+    std::fs::write(&script, "delete k , delete m\n").unwrap();
+    let said = env.refused(&["script", script.to_str().unwrap(), "--dry-run"]);
+    assert!(said.contains("writes as it runs"), "{said}");
+}
+
 #[test]
 fn a_flag_sharing_an_instant_is_refused() {
     let env = Env::new();

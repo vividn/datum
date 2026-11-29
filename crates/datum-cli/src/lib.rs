@@ -136,19 +136,13 @@ pub fn run(argv: Vec<String>) -> Result<()> {
     if (0..argv.len()).any(dry_run_flag(&argv)) {
         match parsed {
             // Its own dry run, but of a database not there yet, which no
-            // dry run makes.
-            Ok((invocation, opened))
-                if sides(&invocation)
-                    .iter()
-                    .all(|c| dry_runs_itself(&c.command)) =>
-            {
-                let new = sides(&invocation)
-                    .iter()
-                    .all(|c| missing(c.db.as_deref()).is_some() && dry_runs_on_a_copy(&c.command));
+            // dry run makes. A line of several runs whole on a copy.
+            Ok((Invocation::Single(cli), opened)) if dry_runs_itself(&cli.command) => {
+                let new = missing(cli.db.as_deref()).is_some() && dry_runs_on_a_copy(&cli.command);
                 if new {
-                    return dry_run(&argv, invocation, None);
+                    return dry_run(&argv, Invocation::Single(cli), None);
                 }
-                parsed = Ok((invocation, opened));
+                parsed = Ok((Invocation::Single(cli), opened));
             }
             // A dry run asked of a line that does not parse without the flag
             // says why it does not: it never runs that line for real.
@@ -391,11 +385,11 @@ pub(crate) fn dry_run(argv: &[String], invocation: Invocation, db: Option<&Db>) 
         .iter()
         .all(|c| dry_runs_itself(&c.command));
     if own {
-        return cmd::dispatch_invocation(invocation, &copy);
+        return cmd::dispatch_on_copy(invocation, &copy);
     }
     {
         let _dry = output::Queued::dry_run();
-        cmd::dispatch_invocation(invocation, &copy)?;
+        cmd::dispatch_on_copy(invocation, &copy)?;
     }
     eprintln!("[dry-run] nothing written");
     Ok(())

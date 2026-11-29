@@ -658,11 +658,10 @@ fn run_argv(argv: Vec<String>, line: &str, db: &Db, path: Option<&str>) -> Resul
     // `run`'s dry-run seam (da-7r1v4) on the REPL's open database, which is
     // always there: keep the two alike.
     if (0..argv.len()).any(crate::dry_run_flag(&argv))
-        && !parse(argv.clone()).is_ok_and(|i| {
-            crate::sides(&i)
-                .iter()
-                .all(|c| crate::dry_runs_itself(&c.command))
-        })
+        && !matches!(
+            parse(argv.clone()),
+            Ok(Invocation::Single(c)) if crate::dry_runs_itself(&c.command)
+        )
     {
         if let Ok(invocation) = parse(crate::without_dry_run(&argv)) {
             return crate::dry_run(&argv, invocation, Some(db));
