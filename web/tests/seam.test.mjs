@@ -172,6 +172,16 @@ describe('failure', () => {
 		});
 	});
 
+	test('a refused side of a line of several advises no `script`, which this build lacks (da-3is8o)', async () => {
+		await onSeam(async ({ run, entries }) => {
+			const refused = await run(['moment', 'shop', ',', 'finish', 'town']);
+			assert.equal(refused.code, ERROR, refused.stderr);
+			assert.match(refused.stderr, /finish/);
+			assert.doesNotMatch(refused.stderr, /script|--atomic/);
+			assert.equal((await entries()).length, 0);
+		});
+	});
+
 	test('an empty argv is a no-op success', async () => {
 		await onSeam(async ({ run, entries }) => {
 			const result = await run([]);

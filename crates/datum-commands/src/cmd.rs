@@ -82,10 +82,15 @@ fn refuse_unbuffered_side(sides: &[Cli], argvs: Vec<Vec<String>>) -> Result<()> 
             } else {
                 named.unwrap_or(&argv[1])
             };
+            // da-3is8o: only a native build has `script` to advise.
+            let script = if cfg!(feature = "native") {
+                " (`datum help script`: --atomic lands several lines as one)"
+            } else {
+                ""
+            };
             anyhow::bail!(
                 "`{word}` writes as it runs, so it is a line of its own, not a side of a line of \
-                 several: nothing was written. Run it by itself (`datum help script`: --atomic \
-                 lands several lines as one)"
+                 several: nothing was written. Run it by itself{script}"
             );
         }
     }

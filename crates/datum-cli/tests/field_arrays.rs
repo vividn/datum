@@ -169,6 +169,8 @@ fn a_side_that_writes_as_it_runs_is_refused_before_any_side_runs() {
             said.contains(&format!("`{word}` writes as it runs")),
             "{said}"
         );
+        // da-3is8o: a build with `script` advises it.
+        assert!(said.contains("--atomic"), "{said}");
         // Last too, behind a side that would have logged.
         env.refused(&[&["moment", "k", ","][..], line].concat());
     }
