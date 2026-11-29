@@ -383,6 +383,28 @@ fn an_archived_state_comes_back_or_goes() {
     assert!(!ok(&dir, &["setup", "mood"]).0.contains("archived"));
 }
 
+/// Archiving a field's only listed state leaves it listing none, and the
+/// state is archived all the same (da-cgmcp).
+#[test]
+fn archiving_the_only_listed_state_counts() {
+    let dir = tempfile::tempdir().unwrap();
+    ok(
+        &dir,
+        &["setup", "m", "--verb", "switch", "--add-state", "only"],
+    );
+    let (out, _) = ok(&dir, &["setup", "m", "--archive-state", "only"]);
+    assert!(
+        out.lines()
+            .any(|l| l.starts_with("+ archived") && l.ends_with(" only")),
+        "{out}"
+    );
+    assert_eq!(spec(&dir, "m")["archived_states"], json!(["only"]));
+    let states: Value = serde_json::from_str(&ok(&dir, &["states", "m", "--json"]).0).unwrap();
+    assert_eq!(states["states"][0]["archived"], true, "{states}");
+    let (out, err) = ok(&dir, &["setup", "m", "--archive-state", "only"]);
+    assert_eq!((out.as_str(), err.as_str()), ("no change\n", ""));
+}
+
 /// A field that lists no states may be in any, so archiving one of its
 /// states is said to do nothing.
 #[test]

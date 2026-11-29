@@ -227,7 +227,7 @@ pub(crate) fn merged(args: &SpecSetArgs, db: &Db, warn: &dyn Fn(String)) -> Resu
                         "⚠ '{}' has no state '{state}': nothing archived",
                         spec.field
                     ));
-                } else if !spec.lists_states() {
+                } else if !spec.archived_states().contains(&&state) {
                     warn(format!(
                         "⚠ '{}' lists no states, so it may be in any: nothing archived",
                         spec.field

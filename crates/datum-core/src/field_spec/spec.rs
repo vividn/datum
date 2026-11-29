@@ -561,16 +561,16 @@ impl FieldSpec {
         listed.iter().chain(self.unlisted_states()).collect()
     }
 
-    /// The states the list leaves out that were archived (da-z6g2s) or
-    /// carry something of their own (`setup --archive-state`, da-tdpjf):
-    /// kept for their past rows. Only a
-    /// field that lists its states has any; without a list every state is
-    /// one it may be in.
+    /// The states kept for their past rows, by name: each one recorded as
+    /// archived (da-z6g2s), whatever the list holds (da-cgmcp), and on a
+    /// field that lists its states, each unlisted one carrying something of
+    /// its own (da-tdpjf). Without a list a state is one it may be in
+    /// whatever it carries.
     pub fn archived_states(&self) -> Vec<&String> {
-        match self.lists_states() {
-            true => self.unlisted_states(),
-            false => Vec::new(),
-        }
+        let lists = self.lists_states();
+        let mut states = self.unlisted_states();
+        states.retain(|s| lists || self.archived.contains(s));
+        states
     }
 
     /// Whether the field names the states it may be in: a list, or
