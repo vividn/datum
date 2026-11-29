@@ -6,9 +6,13 @@ use datum_core::{
     entry::Entry,
     field_spec::{self, InterpolationContext},
 };
+use datum_parse::cli::{DebugCommand, MetaCommand};
 
 use crate::{
-    args::{Cli, Command, LogArgs},
+    args::{
+        AliasCommand, Cli, Command, ConfigCommand, ConflictsCommand, DbCommand, KitCommand,
+        LogArgs, SpecCommand, SyncCommand,
+    },
     commands::render_helpers::build_render_contexts,
     render::{show_create_with_context, OutputArgs},
 };
@@ -35,10 +39,49 @@ pub fn dispatch_argv(argv: Vec<String>, db: &Db) -> Result<()> {
 pub fn dispatch_invocation(invocation: crate::args::Invocation, db: &Db) -> Result<()> {
     crate::render::json_echo::scope(|| match invocation {
         crate::args::Invocation::Single(cli) => dispatch(cli, db),
-        crate::args::Invocation::Multi { sides, .. } => {
+        crate::args::Invocation::Multi {
+            sides, side_argvs, ..
+        } => {
+            refuse_unbuffered_side(&sides, side_argvs)?;
             datum_core::undo_log::scope(|| dispatch_multi_sides(sides, db))
         }
     })
+}
+
+/// da-ujy4x: a line of several is one write, which only a log and a `flag`
+/// wait for. Any other write, a log's `-u` too, lands as its side runs and
+/// would stay when another side failed, so it is refused before any side runs.
+fn refuse_unbuffered_side(sides: &[Cli], argvs: Vec<Vec<String>>) -> Result<()> {
+    for (cli, argv) in sides.iter().zip(argvs) {
+        let (waits, undo) = match &cli.command {
+            Command::Occur(a)
+            | Command::Start(a)
+            | Command::Stop(a)
+            | Command::Switch(a)
+            | Command::Add(a)
+            | Command::Note(a)
+            | Command::AllDay(a) => (!a.undo, a.undo),
+            Command::Flag(_) => (true, false),
+            c => (writes_nothing(c), false),
+        };
+        if !waits {
+            let (argv, _) = crate::config::split_off_global_db_flag(argv);
+            // `--show` may stand before the command, which is what to name.
+            let mut words = argv.iter().skip(1);
+            let named = words.find(|w| datum_parse::help::find_command(w).is_some());
+            let word = if undo {
+                "-u"
+            } else {
+                named.unwrap_or(&argv[1])
+            };
+            anyhow::bail!(
+                "`{word}` writes as it runs, so it is a line of its own, not a side of a line of \
+                 several: nothing was written. Run it by itself (`datum help script`: --atomic \
+                 lands several lines as one)"
+            );
+        }
+    }
+    Ok(())
 }
 
 fn dispatch_multi_sides(sides: Vec<Cli>, db: &Db) -> Result<()> {
@@ -262,6 +305,64 @@ fn normalize_shared_at(
         entry.content_hash = entry.expected_content_hash();
     }
     entries
+}
+
+/// Does `command` only read the database?
+pub fn only_reads(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Tail(_)
+            | Command::Head(_)
+            | Command::Now(_)
+            | Command::Get(_)
+            | Command::History(_)
+            | Command::Why(_)
+            | Command::Grep(_)
+            | Command::Check(_)
+            | Command::Count(_)
+            | Command::Stats(_)
+            | Command::Ids(_)
+            | Command::Fields(_)
+            | Command::States(_)
+            | Command::Dayview(_)
+            | Command::Nowview(_)
+            | Command::View(_)
+            | Command::Export(_)
+            | Command::Kit(KitCommand::List | KitCommand::Export(_) | KitCommand::Show { .. })
+            | Command::Db(DbCommand::Backup(_) | DbCommand::Attachment(Some(_)))
+            | Command::Spec(SpecCommand::List { .. } | SpecCommand::Show { .. })
+            | Command::Alias(AliasCommand::List { .. } | AliasCommand::Show { .. })
+            | Command::Sync(SyncCommand::Status { .. } | SyncCommand::Grid { .. })
+    )
+}
+
+/// Does `command` write nothing at all? Then a dry run has nothing to show,
+/// and it may be a side of a line of several.
+pub fn writes_nothing(command: &Command) -> bool {
+    match command {
+        Command::Db(DbCommand::Backup(_)) => false,
+        Command::Db(DbCommand::Config(a)) => a.value.is_none(),
+        Command::Db(DbCommand::Attachment(hash)) => hash.is_some(),
+        // It signs the baselines a sync would, and changes no entry.
+        Command::Db(DbCommand::OpsExport) => true,
+        Command::Check(a) => !a.fix,
+        c => {
+            only_reads(c)
+                || matches!(
+                    c,
+                    Command::Info(_)
+                        | Command::Debug(DebugCommand::Ops(_))
+                        | Command::Completions(_)
+                        | Command::Spec(SpecCommand::Premade { .. })
+                        | Command::Config(ConfigCommand::Show(_))
+                        | Command::Conflicts(ConflictsCommand::List(_))
+                        | Command::Meta(MetaCommand::Show { .. })
+                        | Command::Sync(
+                            SyncCommand::Members { .. } | SyncCommand::AdminList { .. }
+                        )
+                )
+        }
+    }
 }
 
 pub fn dispatch(cli: Cli, db: &Db) -> Result<()> {

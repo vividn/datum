@@ -17,14 +17,15 @@ pub use datum_commands::render as output;
 pub mod repl;
 
 use anyhow::Result;
+pub(crate) use datum_commands::cmd::{only_reads, writes_nothing};
 use datum_commands::commands;
 use datum_core::db::Db;
 use datum_parse::cli::MetaCommand;
 use datum_parse::{help, ParseError};
 
 use crate::args::{
-    AliasCommand, BackupRotationArgs, Cli, Command, ConfigCommand, ConflictsCommand, DbCommand,
-    InfoArgs, Invocation, KitCommand, RotationAction, SpecCommand, SyncCommand,
+    AliasCommand, BackupRotationArgs, Cli, Command, ConflictsCommand, DbCommand, InfoArgs,
+    Invocation, KitCommand, RotationAction, SpecCommand, SyncCommand,
 };
 
 /// `datum <major>.<minor>.<height>-beta (<sha7>)`, from git at build time (da-5172a,
@@ -332,34 +333,6 @@ fn dry_runs_on_a_copy(command: &Command) -> bool {
     }
 }
 
-/// Does `command` write nothing at all, so a dry run has nothing to show?
-fn writes_nothing(command: &Command) -> bool {
-    match command {
-        Command::Db(DbCommand::Backup(_)) => false,
-        Command::Db(DbCommand::Config(a)) => a.value.is_none(),
-        Command::Db(DbCommand::Attachment(hash)) => hash.is_some(),
-        // It signs the baselines a sync would, and changes no entry.
-        Command::Db(DbCommand::OpsExport) => true,
-        Command::Check(a) => !a.fix,
-        c => {
-            only_reads(c)
-                || matches!(
-                    c,
-                    Command::Info(_)
-                        | Command::Debug(_)
-                        | Command::Completions(_)
-                        | Command::Spec(SpecCommand::Premade { .. })
-                        | Command::Config(ConfigCommand::Show(_))
-                        | Command::Conflicts(ConflictsCommand::List(_))
-                        | Command::Meta(MetaCommand::Show { .. })
-                        | Command::Sync(
-                            SyncCommand::Members { .. } | SyncCommand::AdminList { .. }
-                        )
-                )
-        }
-    }
-}
-
 /// The words of `argv` naming its command: the first, and the second where
 /// it is one of the first's subcommands.
 fn command_words(argv: &[String]) -> String {
@@ -639,35 +612,6 @@ fn claim_behind_queue(db: &datum_core::db::Db, path: &str, command: &Command) ->
 /// made by the page.
 fn reads(command: &Command) -> bool {
     !cfg!(target_family = "wasm") && only_reads(command)
-}
-
-/// [`reads`]' commands, in any build.
-fn only_reads(command: &Command) -> bool {
-    matches!(
-        command,
-        Command::Tail(_)
-            | Command::Head(_)
-            | Command::Now(_)
-            | Command::Get(_)
-            | Command::History(_)
-            | Command::Why(_)
-            | Command::Grep(_)
-            | Command::Check(_)
-            | Command::Count(_)
-            | Command::Stats(_)
-            | Command::Ids(_)
-            | Command::Fields(_)
-            | Command::States(_)
-            | Command::Dayview(_)
-            | Command::Nowview(_)
-            | Command::View(_)
-            | Command::Export(_)
-            | Command::Kit(KitCommand::List | KitCommand::Export(_) | KitCommand::Show { .. })
-            | Command::Db(DbCommand::Backup(_) | DbCommand::Attachment(Some(_)))
-            | Command::Spec(SpecCommand::List { .. } | SpecCommand::Show { .. })
-            | Command::Alias(AliasCommand::List { .. } | AliasCommand::Show { .. })
-            | Command::Sync(SyncCommand::Status { .. } | SyncCommand::Grid { .. })
-    )
 }
 
 /// Does a command that [`reads`] the database at `path` open it read-only

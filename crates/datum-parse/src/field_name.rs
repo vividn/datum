@@ -67,13 +67,17 @@ pub fn check(name: &str) -> Result<()> {
 
 /// What to say of `word` on a `command` that takes one field, when `word` lists
 /// several (`add a,b`, da-0ggbe): what was typed, and what to do. An `…` stands
-/// for what each side still needs: `add` an id, `setup` what it declares.
+/// for what each still needs: `add` an id, `setup` what it declares. `setup`
+/// is no side of a line of several (da-ujy4x).
 pub fn several_fields(command: &str, word: &str) -> Option<String> {
     let mut names = word.split(',').filter(|n| !n.trim().is_empty());
     let (a, b) = (names.next()?, names.next()?);
+    let how = match command == crate::parse::SETUP {
+        true => format!("a line each, `{command} {a} …` then `{command} {b} …`"),
+        false => format!("a `,` between commands, as in `{command} {a} … , {command} {b} …`"),
+    };
     Some(format!(
-        "`{command}` takes one field, not `{word}`: for several, a `,` between commands, \
-         as in `{command} {a} … , {command} {b} …`"
+        "`{command}` takes one field, not `{word}`: for several, {how}"
     ))
 }
 

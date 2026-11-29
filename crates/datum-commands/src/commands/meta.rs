@@ -35,13 +35,6 @@ fn add_note(field: &str, text: &str, db: &Db) -> Result<()> {
     if text.trim().is_empty() {
         anyhow::bail!("`datum meta {field}` requires a non-empty note");
     }
-    // da-bgk66: a note is written as its side runs, outside the one atomic
-    // write a line of several is, so it is refused there.
-    if crate::args::in_multi_window() {
-        anyhow::bail!(
-            "`datum meta` is a line of its own, so this note was not written: run `datum meta {field}` by itself"
-        );
-    }
     // `at = now` so notes slug to `<field>:<timestamp>` and read
     // back as point-in-time annotations. The user-facing temporal meaning
     // still lives in `create_time`, which equals this `at` at insert.

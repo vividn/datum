@@ -143,20 +143,41 @@ fn a_flag_stays_a_flag_and_says_so() {
     assert_eq!(flagged, 2);
 }
 
-/// da-bgk66: a meta note is no part of a line's atomic write, so it is refused
-/// there before it is written, whichever side would fail.
+/// da-ujy4x: a side that writes as it runs would stay written when another
+/// failed, so a line holding one is refused before any side runs.
 #[test]
-fn a_meta_note_is_a_line_of_its_own() {
+fn a_side_that_writes_as_it_runs_is_refused_before_any_side_runs() {
     let env = Env::new();
-    for line in [
-        &["meta", "g", "note", ",", "moment", "k"][..],
-        &["moment", "k", ",", "meta", "g", "note"],
+    env.ok(&["setup", "dose", "--kind", "moment", "-k", "amount"]);
+    env.ok(&["moment", "k", "-t", "-5"]);
+    let held = env.rows();
+    for (line, word) in [
+        (&["update", "_LAST", "size=2"][..], "update"),
+        (&["delete", "_LAST"], "delete"),
+        (&["undo"], "undo"),
+        (&["--show", "none", "undo"], "undo"),
+        (&["ignore", "ig"], "ignore"),
+        (&["track", "t1", "--kind", "moment"], "track"),
+        (&["setup", "s1", "--kind", "moment"], "setup"),
+        (&["finish", "k"], "finish"),
+        (&["alias", "set", "zz", "moment u1"], "alias"),
+        (&["meta", "g", "why"], "meta"),
+        (&["moment", "k", "-u"], "-u"),
     ] {
-        let said = env.refused(line);
-        assert!(said.contains("is a line of its own"), "{said}");
+        let said = env.refused(&[line, &[",", "moment", "dose"]].concat());
+        assert!(
+            said.contains(&format!("`{word}` writes as it runs")),
+            "{said}"
+        );
+        // Last too, behind a side that would have logged.
+        env.refused(&[&["moment", "k", ","][..], line].concat());
     }
-    env.ok(&["meta", "g", "note"]);
-    assert_eq!(env.rows().len(), 1);
+    assert_eq!(env.rows(), held);
+    assert!(env.ok(&["setup", "s1"]).contains("No spec defined"));
+    let names = env.ok(&["alias", "list", "--names"]);
+    assert!(!names.lines().any(|n| n == "zz"), "{names}");
+    // A side that only reads writes nothing, and runs.
+    env.ok(&["moment", "k", ",", "tail", "k", ",", "setup", "dose"]);
 }
 
 /// da-ak20j: a flag beside another side of its field and instant is refused,
@@ -432,10 +453,10 @@ fn one_field_commands_quote_the_word_and_say_what_to_do() {
         ),
         (&["note", "coffee,tea"], "`remark coffee … , remark tea …`"),
         (&["add", "a,,b"], "`record a … , record b …`"),
-        (&["setup", "a,b"], "`setup a … , setup b …`"),
+        (&["setup", "a,b"], "`setup a …` then `setup b …`"),
         (
             &["setup", "a,b", "--states", "on"],
-            "`setup a … , setup b …`",
+            "`setup a …` then `setup b …`",
         ),
     ] {
         let said = env.refused(line);
@@ -450,10 +471,6 @@ fn one_field_commands_quote_the_word_and_say_what_to_do() {
     // What it offers runs, once each side says what it needs.
     env.ok(&["add", "coffee", "x", ",", "add", "tea", "y"]);
     env.ok(&["note", "coffee", ",", "note", "tea"]);
-    let line = [
-        "setup", "c", "--verb", "moment", ",", "setup", "d", "--verb", "moment",
-    ];
-    env.ok(&line);
 }
 
 /// A comma word reaching the name check by any other way is quoted as typed:

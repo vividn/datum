@@ -740,13 +740,13 @@ fn a_row_no_log_wrote_records_its_line_and_is_not_replayed() {
         String::from_utf8_lossy(&out.stdout).into_owned()
     };
     run(&["setup", "town", "--kind", "on"]);
-    run(&["moment", "shop", ",", "finish", "town"]);
+    run(&["finish", "town"]);
     run(&["track", "zz", "--kind", "moment"]);
     run(&["setup", "yy", "--kind", "moment", "--track"]);
     run(&["flag", "ff", "odd"]);
     run(&["meta", "nn", "note"]);
     for (field, line) in [
-        ("town", "moment shop , finish town"),
+        ("town", "finish town"),
         ("zz", "track zz"),
         ("yy", "setup yy"),
         ("ff", "flag ff odd"),
