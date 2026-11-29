@@ -143,11 +143,13 @@ OPTIONS:
   -n, --limit <N>       Number of entries (default 10)
   -m, --metric <M>      hybrid|occur|create|modify
   -r, --reverse         Invert ordering
+      --oldest-first    The oldest entries, not the newest (as `datum head`)
       --column <NAME>   A data key as an extra column (repeatable)
   -d, --date <VAL>      Date override (offset, YYYY-MM-DD, sunday, apr29)
   -t, --time <VAL>      Upper-bound time
   -y, --yesterday       Go back 1 day (stackable: -yy=2 days, ...)
   -q, --quick           Go back 5 min (stackable: -qq=10 min, ...)
+  -z, --timezone <TZ>   Timezone (IANA or UTC offset)
   -w, --watch [INT]     Live scrollable view; stream entries (poll 1s)
       --table           Legacy columnar view (default: info-line)
       --show-meta       (alias: --show-all-metadata)  Include spec/layout/alias/view/command/index entries (hidden by default)

@@ -672,6 +672,16 @@ const TAIL_FLAGS: &[FlagSpec] = &[
     },
     FlagSpec {
         short: None,
+        long: "oldest-first",
+        takes_value: false,
+        value_hint: None,
+        value_optional: false,
+        summary: "The oldest entries, not the newest (as `datum head`)",
+        long_description: None,
+        left_override: None,
+    },
+    FlagSpec {
+        short: None,
         long: "column",
         takes_value: true,
         value_hint: Some("NAME"),
@@ -687,6 +697,7 @@ const TAIL_FLAGS: &[FlagSpec] = &[
     },
     YESTERDAY,
     QUICK,
+    TIMEZONE,
     FlagSpec {
         short: Some('w'),
         long: "watch",
