@@ -94,24 +94,32 @@ fn logged(command: &Command) -> Option<&LogArgs> {
     }
 }
 
+/// da-cxmeb: a `--alias` name that would be refused is refused before anything
+/// is written, and a dry run says so too.
+fn refuse_alias(name: &str, overwrite: bool, db: &Db) -> Result<()> {
+    crate::commands::alias::new_user_alias(name, String::new(), overwrite, db)
+        .context("nothing was written")?;
+    Ok(())
+}
+
 /// da-wmzd4: a side's `--alias` names the whole line, so it is saved once the
-/// line has written, and a line that fails saves none. A name that would be
-/// refused is refused first, before anything is written.
+/// line has written, and a line that fails saves none.
 fn dispatch_line(sides: Vec<Cli>, db: &Db) -> Result<()> {
-    use crate::commands::alias::{new_user_alias, record_inline_alias};
-    let aliases: BTreeMap<String, bool> = sides
+    use crate::commands::alias::record_inline_alias;
+    let aliases: BTreeMap<String, (bool, bool)> = sides
         .iter()
         .filter_map(|cli| logged(&cli.command))
-        .filter(|a| !a.dry_run)
-        .filter_map(|a| Some((a.alias_name.clone()?, a.alias_overwrite)))
+        .filter_map(|a| Some((a.alias_name.clone()?, (a.alias_overwrite, a.dry_run))))
         .collect();
-    for (name, &overwrite) in &aliases {
-        new_user_alias(name, String::new(), overwrite, db).context("nothing was written")?;
+    for (name, &(overwrite, _)) in &aliases {
+        refuse_alias(name, overwrite, db)?;
     }
     let line = raw_argv();
     dispatch_multi_sides(sides, db)?;
-    for (name, overwrite) in aliases {
-        record_inline_alias(Some(name), overwrite, &line, db)?;
+    for (name, (overwrite, dry_run)) in aliases {
+        if !dry_run {
+            record_inline_alias(Some(name), overwrite, &line, db)?;
+        }
     }
     Ok(())
 }
@@ -638,17 +646,21 @@ fn dispatch_inner(mut cli: Cli, db: &Db) -> Result<()> {
 }
 
 /// Wrap a logging-verb dispatcher so that `--alias <NAME>` (and
-/// `--alias-overwrite`) on the same invocation is honoured: the inner
-/// command runs first, then on success the canonical argv form is
-/// persisted to the alias table via
+/// `--alias-overwrite`) on the same invocation is honoured: the name is
+/// checked ([`refuse_alias`]), the inner command runs, then on success the
+/// canonical argv form is persisted to the alias table via
 /// [`crate::commands::alias::record_inline_alias`]. A side of a line of
 /// several leaves that to [`dispatch_line`], and a dry run saves none.
 fn run_log_with_alias(args: LogArgs, db: &Db, inner: fn(LogArgs, &Db) -> Result<()>) -> Result<()> {
     let alias_name = args.alias_name.clone();
-    let alias_name = alias_name.filter(|_| !args.dry_run && !crate::args::in_multi_window());
-    let alias_overwrite = args.alias_overwrite;
+    let alias_name = alias_name.filter(|_| !crate::args::in_multi_window());
+    let (alias_overwrite, dry_run) = (args.alias_overwrite, args.dry_run);
+    if let Some(name) = &alias_name {
+        refuse_alias(name, alias_overwrite, db)?;
+    }
     let raw_argv = raw_argv();
     inner(args, db)?;
+    let alias_name = alias_name.filter(|_| !dry_run);
     crate::commands::alias::record_inline_alias(alias_name, alias_overwrite, &raw_argv, db)
 }
 

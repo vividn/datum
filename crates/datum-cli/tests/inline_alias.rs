@@ -39,22 +39,24 @@ fn alias_flag_records_canonical_form_and_round_trips() {
     assert_eq!(entries.len(), 2);
 }
 
-/// Re-using the same alias name without `--alias-overwrite` is an error.
-/// The first save succeeds; the second invocation's command itself runs
-/// (an entry lands), but the alias-save fails with a guidance message.
+/// Re-using the same alias name without `--alias-overwrite` is an error with
+/// nothing written, and a dry run says so too (da-cxmeb).
 #[test]
 fn alias_flag_collides_without_overwrite() {
     let db = fresh_db();
 
     run_cli(&["occur", "coffee", "--alias", "cof"], &db).expect("first save");
 
-    let err = run_cli(&["occur", "tea", "--alias", "cof"], &db)
-        .expect_err("collision without --alias-overwrite must fail");
-    let msg = format!("{err:#}");
-    assert!(
-        msg.contains("already exists") && msg.contains("--alias-overwrite"),
-        "unexpected error message: {msg}"
-    );
+    for dry in [&[][..], &["--dry-run"]] {
+        let argv = [&["occur", "tea", "--alias", "cof"], dry].concat();
+        let err = run_cli(&argv, &db).expect_err("collision without --alias-overwrite must fail");
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("already exists") && msg.contains("--alias-overwrite"),
+            "unexpected error message: {msg}"
+        );
+        assert_eq!(datum_core::test_util::logged_entries(&db, "tea").len(), 0);
+    }
 
     // The original alias body is still in place — overwrite did not happen.
     let alias = db
@@ -122,6 +124,19 @@ fn alias_flag_on_a_line_of_several_waits_for_its_write() {
     assert!(format!("{err:#}").contains("already exists"), "{err:#}");
     assert_eq!(alias("cof").unwrap(), "occur coffee");
     assert_eq!((entries("a"), entries("b")), (0, 0));
+
+    let line = [
+        "occur",
+        "a",
+        ",",
+        "occur",
+        "b",
+        "--alias",
+        "cof",
+        "--dry-run",
+    ];
+    let err = run_cli(&line, &db).expect_err("a dry run says the name is taken");
+    assert!(format!("{err:#}").contains("already exists"), "{err:#}");
 
     run_cli(&["occur", "c,d", "--dry-run", "--alias", "cd"], &db).expect("dry run");
     assert_eq!(alias("cd"), None);
