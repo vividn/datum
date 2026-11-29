@@ -274,10 +274,8 @@ pub(crate) fn refuse_deleted(verb: &str, name: &str, hid: &Hid) -> anyhow::Error
 /// The live-entry path goes through [`resolve_quickid_single`], which adds
 /// `_` / `<field>:_` shorthands and slug wildcards on top of the existing
 /// C3 prefix behaviour. It excludes soft-deleted rows, so a prefix of a
-/// tombstone comes back as `NotFound`. When that happens we retry with an
-/// exact id/slug lookup that includes tombstones, then one more attempt
-/// that scans tombstones by hid/slug prefix — so the undo / history / why
-/// commands still work on a soft-deleted row's short hid (e.g. `5arfa`).
+/// tombstone comes back as `NotFound`, and [`resolve_tombstone`] then finds
+/// it.
 ///
 /// da-o995g, da-d86vo: a whole hid is its entry; past that a field wins, as
 /// in `get`, over a hid or slug it only starts, and names its newest entry
@@ -288,42 +286,41 @@ pub(crate) fn resolve_prefix_or_tombstone(db: &Db, input: &str) -> Result<Entry>
     }
     match resolve_quickid_single(db, input) {
         Ok(e) => Ok(e),
-        Err(datum_core::error::DatumError::NotFound(_)) => {
-            // Exact match first, then fall through to a tombstone-prefix scan.
-            if let Ok(exact) = db.get_entry_including_deleted(input) {
-                return Ok(exact);
-            }
-            let conn = db.conn();
-            let pattern = {
-                let mut s = String::with_capacity(input.len() + 1);
-                for ch in input.chars() {
-                    if ch == '\\' || ch == '%' || ch == '_' {
-                        s.push('\\');
-                    }
-                    s.push(ch);
-                }
-                s.push('%');
-                s
-            };
-            let mut stmt = conn.prepare(
-                "SELECT slug FROM entries
-                 WHERE (slug LIKE ?1 ESCAPE '\\' OR hid LIKE ?1 ESCAPE '\\')
-                   AND deleted_at IS NOT NULL
-                 ORDER BY slug",
-            )?;
-            let matches: Vec<String> = stmt
-                .query_map([pattern.as_str()], |row| row.get::<_, String>(0))?
-                .collect::<std::result::Result<_, _>>()?;
-            match matches.len() {
-                0 => Err(datum_core::error::DatumError::NotFound(input.to_string()).into()),
-                1 => Ok(db.get_entry_including_deleted(&matches[0])?),
-                _ => Err(anyhow::anyhow!(
-                    "ambiguous tombstone prefix '{input}' matches {} entries",
-                    matches.len()
-                )),
-            }
-        }
+        Err(datum_core::error::DatumError::NotFound(_)) => resolve_tombstone(db, input),
         Err(e) => Err(e.into()),
+    }
+}
+
+/// The entry `input` names among the deleted: a whole slug or hid, else the one
+/// whose slug or hid it starts, the short hid datum prints (e.g. `5arfa`).
+fn resolve_tombstone(db: &Db, input: &str) -> Result<Entry> {
+    if let Ok(exact) = db.get_entry_including_deleted(input) {
+        return Ok(exact);
+    }
+    let mut pattern = String::with_capacity(input.len() + 1);
+    for ch in input.chars() {
+        if ch == '\\' || ch == '%' || ch == '_' {
+            pattern.push('\\');
+        }
+        pattern.push(ch);
+    }
+    pattern.push('%');
+    // By hid: a superseded row shares its slug with the live one that won.
+    let mut stmt = db.conn().prepare(
+        "SELECT hid FROM entries
+         WHERE (slug LIKE ?1 ESCAPE '\\' OR hid LIKE ?1 ESCAPE '\\')
+           AND deleted_at IS NOT NULL",
+    )?;
+    let matches: Vec<String> = stmt
+        .query_map([pattern.as_str()], |row| row.get::<_, String>(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    match matches.len() {
+        0 => Err(datum_core::error::DatumError::NotFound(input.to_string()).into()),
+        1 => Ok(db.get_entry_including_deleted(&matches[0])?),
+        _ => Err(anyhow::anyhow!(
+            "ambiguous tombstone prefix '{input}' matches {} entries",
+            matches.len()
+        )),
     }
 }
 
@@ -391,9 +388,10 @@ pub(crate) enum BatchMode {
     /// Live only. A literal token hitting a soft-deleted row surfaces as
     /// `NotFound` — delete won't re-delete a tombstone.
     Live,
-    /// Live preferred; a literal token matching only a tombstone surfaces
-    /// the tombstoned entry so update/merge/rekey can emit their tailored
-    /// "Cannot X tombstoned entry" error. Wildcards still only match live.
+    /// Live preferred; a literal token matching only a tombstone
+    /// ([`resolve_tombstone`]) surfaces the tombstoned entry so
+    /// update/merge/rekey can emit their tailored "Cannot X tombstoned entry"
+    /// error. Wildcards still only match live.
     LiveOrTombstone,
 }
 
@@ -482,18 +480,20 @@ pub(crate) fn resolve_batch(
                 // Literal (non-wildcard) tokens may refer to a tombstone —
                 // surface it in LiveOrTombstone mode so update/rekey can
                 // emit their tailored error. Wildcards stay strictly live.
-                if matches!(mode, BatchMode::LiveOrTombstone) && !contains_wildcard(token) {
-                    if let Ok(tomb) = db.get_entry_including_deleted(token) {
+                let tombstone =
+                    if matches!(mode, BatchMode::LiveOrTombstone) && !contains_wildcard(token) {
+                        resolve_tombstone(db, token)
+                    } else {
+                        Err(datum_core::error::DatumError::NotFound(token.to_string()).into())
+                    };
+                match tombstone {
+                    Ok(tomb) => {
                         if seen.insert(tomb.slug.clone()) {
                             entries.push(tomb);
                         }
-                        continue;
                     }
+                    Err(e) => errors.push((token.to_string(), e)),
                 }
-                errors.push((
-                    token.to_string(),
-                    anyhow::Error::from(datum_core::error::DatumError::NotFound(token.to_string())),
-                ));
             }
             Ok(matches) => {
                 for entry in matches {

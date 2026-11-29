@@ -491,20 +491,44 @@ fn the_command_a_deleted_entry_s_refusal_advises_restores_it() {
     env.ok("moment coffee");
 
     let advice = format!("`datum revert {hid}`");
-    for line in [
-        format!("comment {hid} after"),
-        format!("update {hid} k=1"),
-        format!("update {hid} k=1 --dry-run"),
-        format!("update {hid} k=1 --all-or-nothing"),
-        format!("merge {hid} k=1"),
-        format!("rekey {hid} k=j"),
-        format!("edit {hid}"),
-    ] {
-        let out = env.run(&line);
-        let err = String::from_utf8_lossy(&out.stderr);
-        assert!(err.contains(&advice), "{line}: {err}");
+    // The whole id, and the 5 characters of it datum prints (da-f1dk).
+    for id in [hid.as_str(), &hid[..5]] {
+        for line in [
+            format!("comment {id} after"),
+            format!("update {id} k=1"),
+            format!("update {id} k=1 --dry-run"),
+            format!("update {id} k=1 --all-or-nothing"),
+            format!("merge {id} k=1"),
+            format!("rekey {id} k=j"),
+            format!("edit {id}"),
+        ] {
+            let out = env.run(&line);
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(err.contains(&advice), "{line}: {err}");
+        }
     }
 
     env.ok(&format!("revert {hid}"));
     assert_eq!((env.live("gone").0, env.live("coffee").0), (1, 1));
+}
+
+/// A deleted entry that lost its slug to a live one is still the one its short
+/// id names: the write is refused, not made to the slug's holder (da-f1dk).
+#[test]
+fn a_deleted_entry_s_short_id_never_writes_the_live_holder_of_its_slug() {
+    let env = Env::new();
+    env.ok("moment a -y -t 10:00");
+    let winner = env.hid("a");
+    env.ok("moment a -y -t 11:00");
+    let loser = env.hid("a");
+    env.sql()
+        .execute(
+            "UPDATE entries SET deleted_at = modify_time, superseded_by = ?1,
+               slug = (SELECT slug FROM entries WHERE hid = ?1) WHERE hid = ?2",
+            [&winner, &loser],
+        )
+        .unwrap();
+
+    let err = env.refused(&format!("update {} k=1", &loser[..5]));
+    assert!(err.contains(&format!("`datum revert {loser}`")), "{err}");
 }
