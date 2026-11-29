@@ -23,10 +23,10 @@
 //! Switch/Add). Other verbs don't write rows, so they have nothing to
 //! diff against.
 //!
-//! A line of several sides (`occur a , occur b`, `moment a,b`, da-ylkq8)
-//! stamps its `raw_input` on one row alone, the first side's that logs, so
-//! that row replays that side and any side the insert merged into it. The
-//! line's other rows hold no `raw_input`, and are skipped.
+//! Every row of a line of several sides (`occur a , occur b`, `moment a,b`)
+//! holds the whole line and, as a `side` step in `alias_chain`, which side
+//! wrote it, so it replays that side and any the insert merged into it. A
+//! row with no such step is the first's that logs (da-ylkq8).
 //!
 //! `raw_input` is the line that CREATED the row, so an entry changed since
 //! (`update`, `edit`, `retime`, another copy's edit) is not replayed: the
@@ -40,7 +40,7 @@ use std::collections::BTreeMap;
 use anyhow::Result;
 use datum_core::{
     action::Action,
-    db::Db,
+    db::{merge_group_key, Db},
     dur::{Dur, DurSpan},
     entry::{Entry, CURRENT_PARSER_VERSION},
     ids::resolve_quickid_single,
@@ -79,8 +79,8 @@ struct ReparsedShape {
 /// Replay one entry's `raw_input` through the current parser and project
 /// the result onto the parser-derivable shape. Returns `Ok(None)` for
 /// rows whose verb doesn't write entries (so there's nothing to compare
-/// against) or whose `raw_input` is empty (legacy rows / migration
-/// imports without provenance).
+/// against, as `flag` or `finish` on any side) or whose `raw_input` is empty
+/// (legacy rows / migration imports without provenance).
 fn replay_shape(entry: &Entry) -> Result<Option<ReparsedShape>> {
     use datum_parse::alias::shell_split;
 
@@ -99,8 +99,10 @@ fn replay_shape(entry: &Entry) -> Result<Option<ReparsedShape>> {
         .map_err(|e| anyhow::anyhow!("expand_into_sides failed: {e}"))?;
 
     let bound = entry.alias_chain.as_ref().and_then(JsonValue::as_array);
+    let wrote = bound.and_then(|steps| steps.iter().find_map(|s| s.get("side")?.as_u64()));
     let mut rows: Vec<Entry> = Vec::new();
-    for side in expanded.sides {
+    let mut made = None;
+    for (i, side) in expanded.sides.into_iter().enumerate() {
         let side: Vec<String> = std::iter::once("datum".to_string()).chain(side).collect();
         let cli = parse_argv(&side).map_err(|e| anyhow::anyhow!("parse_argv failed: {e}"))?;
         let (action, mut log_args) = match cli.command {
@@ -117,13 +119,15 @@ fn replay_shape(entry: &Entry) -> Result<Option<ReparsedShape>> {
             // to compare against.
             _ => continue,
         };
-        let first = rows.is_empty();
+        let this = wrote.map_or(rows.is_empty(), |w| w == i as u64);
+        // The first side of a field, which carries its declaration.
+        let first = !rows.iter().any(|r| r.field == log_args.field_or_verb);
 
         // The keys the field's spec bound at log time, as the entry recorded
         // them (da-zv2jr) — never the spec as it stands now. They are this
         // row's field's: another side's positionals bound to its own spec,
         // which no row here recorded, so its failing to replay says nothing.
-        let ours = first || log_args.field_or_verb == entry.field;
+        let ours = this || log_args.field_or_verb == entry.field;
         if ours {
             if let Some(words) =
                 bound.and_then(|steps| steps.iter().find_map(|s| s.get("spec_keys")))
@@ -164,13 +168,16 @@ fn replay_shape(entry: &Entry) -> Result<Option<ReparsedShape>> {
         ) {
             row.verb = verb;
         }
+        if this {
+            made = Some(merge_group_key(&row));
+        }
         rows.push(row);
     }
 
-    // The first side's group is the row holding the line.
+    // The group of the side that wrote the row.
     Ok(datum_core::db::merge_same_field_groups(rows)
         .into_iter()
-        .next()
+        .find(|row| made.as_ref() == Some(&merge_group_key(row)))
         .map(|row| ReparsedShape {
             field: row.field,
             state: row.state,
@@ -181,8 +188,8 @@ fn replay_shape(entry: &Entry) -> Result<Option<ReparsedShape>> {
         }))
 }
 
-/// One side of a line, as `log_entry` reads it. `first` is the side that
-/// wrote the row, which alone carries the field's declaration (da-gvcen).
+/// One side of a line, as `log_entry` reads it. `first` is the first side of
+/// its field, which alone carries the field's declaration (da-gvcen).
 fn replay_side(
     entry: &Entry,
     mut action: Action,
@@ -565,6 +572,7 @@ pub fn reparse(args: ReparseArgs, db: &Db) -> Result<()> {
     let mut fixed = 0usize;
     let mut refused = 0usize;
     let mut changed = 0usize;
+    let mut unreplayable = 0usize;
 
     // Comma-aware tokenisation (da-obes): `reparse a,b` resolves the
     // same as `reparse a b`, matching get/del/update/retime. Unlike
@@ -595,6 +603,7 @@ pub fn reparse(args: ReparseArgs, db: &Db) -> Result<()> {
                 // Non-log verb or no provenance — nothing to compare.
                 Ok(None) => {
                     lines.push(format!("{}: no replayable raw_input — skipped", entry.slug));
+                    unreplayable += 1;
                     continue;
                 }
                 // A line today's parser refuses (`wake_time=soonish`, da-b2f8o)
@@ -647,6 +656,10 @@ pub fn reparse(args: ReparseArgs, db: &Db) -> Result<()> {
     let refused = match changed {
         0 => refused,
         n => format!("{refused}, {n} skipped: changed since written"),
+    };
+    let refused = match unreplayable {
+        0 => refused,
+        n => format!("{refused}, {n} skipped: no replayable raw_input"),
     };
     if args.fix {
         println!("\nreparse: {scanned} scanned, {drifted} drifted, {fixed} fixed{refused}.");

@@ -59,9 +59,8 @@ pub use datum_parse::input::Show as ShowFlag;
 
 /// Provenance captured during the CLI pre-pass: the literal argv the
 /// user typed and the chain of alias expansions (if any) that were
-/// applied. The current invocation pushes one of these onto the
-/// thread-local stack; the log-entry code path pops it and stamps it
-/// onto the Entry.
+/// applied. Held for the invocation, and stamped onto each row it writes
+/// ([`stamp_intent`]).
 #[derive(Debug, Clone, Default)]
 pub struct IntentContext {
     pub raw_input: String,
@@ -146,6 +145,33 @@ thread_local! {
     /// idempotent loggers. The REPL never reads it, so its behaviour is
     /// unchanged.
     static DUPLICATE_NOOP: RefCell<bool> = const { RefCell::new(false) };
+    static SIDE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// Record the invocation's line, and the aliases it went through, on a row
+/// it writes: every row of a list and of a line of several commands gets it,
+/// with which of the line's sides wrote it.
+pub(crate) fn stamp_intent(entry: &mut datum_core::entry::Entry) {
+    if let Some(ctx) = peek_intent_context() {
+        entry.alias_chain = ctx.alias_chain_json();
+        entry.raw_input = Some(ctx.raw_input).filter(|raw| !raw.is_empty());
+    }
+    if let Some(side) = SIDE.get() {
+        push_chain_step(entry, json!({ "side": side }));
+    }
+}
+
+/// Add a step of provenance beside the aliases in `alias_chain`.
+pub(crate) fn push_chain_step(entry: &mut datum_core::entry::Entry, step: serde_json::Value) {
+    match &mut entry.alias_chain {
+        Some(serde_json::Value::Array(steps)) => steps.push(step),
+        chain => *chain = Some(serde_json::Value::Array(vec![step])),
+    }
+}
+
+/// Which side of a line of several is running.
+pub(crate) fn set_side(side: usize) {
+    SIDE.set(Some(side));
 }
 
 pub fn set_intent_context(ctx: IntentContext) {
@@ -252,6 +278,7 @@ pub fn window_now() -> Option<datum_core::time::DatumTime> {
 /// the prepared entry with the originating side's [`OutputArgs`] so
 /// downstream render code can honour per-side display flags.
 pub fn end_multi_collector() -> Option<Vec<Collected>> {
+    SIDE.set(None);
     MULTI_COLLECTOR.with(|slot| slot.borrow_mut().take().map(|(_, buf)| buf))
 }
 

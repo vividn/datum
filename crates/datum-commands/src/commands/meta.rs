@@ -51,6 +51,7 @@ fn add_note(field: &str, text: &str, db: &Db) -> Result<()> {
         client_id()?,
     );
     entry.extra_metadata = Some(serde_json::json!({ "meta": true }));
+    crate::args::stamp_intent(&mut entry);
 
     crate::commands::helpers::note_unseen_field(db, field, "noting")?;
     db.insert_entry(&entry)

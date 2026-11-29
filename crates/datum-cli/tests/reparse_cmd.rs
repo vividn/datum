@@ -647,64 +647,50 @@ fn reparse_reads_an_old_id_key_as_the_identity_it_was() {
     assert_eq!(card.data, Some(serde_json::json!({"id": "dune"})));
 }
 
-/// da-ylkq8: a line of several sides stamps its `raw_input` on the first
-/// row, which replays its own side and those the insert merged into it, no
-/// other: a row that stopped parsing would pass a `--fix` untouched, so each
-/// is broken by hand first and must come back as it was written.
+/// da-5ubrd: every row of a line of several sides holds the line and replays
+/// its own side and those the insert merged into it, no other: a row that
+/// stopped parsing would pass a `--fix` untouched, so each is broken by hand
+/// first and must come back as it was written.
 #[test]
-fn reparse_replays_the_first_row_of_a_line_of_several_sides() {
-    let lines: [(&[&str], &str); 11] = [
-        (&["occur", "a", ",", "occur", "b"], "a"),
-        (&["moment", "a,b"], "a"),
-        (&["switch", "a,b", "x,y"], "a"),
+fn reparse_replays_every_row_of_a_line_of_several_sides() {
+    let lines: [&[&str]; 11] = [
+        &["occur", "a", ",", "occur", "b"],
+        &["moment", "a,b,c", "-t", "-5"],
+        &["switch", "a,b", "x,y"],
         // The rest of a `note` is its comment, up to the side's end.
-        (&["note", "a", "hello", ",", "occur", "b"], "a"),
+        &["note", "a", "hello", ",", "occur", "b"],
         // Sides of one field at one instant are one row; their data merges.
-        (&["switch", "f", "x", ",", "switch", "f", "y"], "f"),
-        (
-            &["switch", "f", "x", "k=1", ",", "switch", "f", "y", "k=2"],
-            "f",
-        ),
-        (
-            &[
-                "switch", "f", "x", "-y", "-t", "10:00", ",", "switch", "f", "y", "-y", "-t",
-                "10:00",
-            ],
-            "f",
-        ),
+        &["switch", "f", "x", ",", "switch", "f", "y"],
+        &["switch", "f", "x", "k=1", ",", "switch", "f", "y", "k=2"],
+        &[
+            "switch", "f", "x", "-y", "-t", "10:00", ",", "switch", "f", "y", "-y", "-t", "10:00",
+        ],
         // A side that states another time is a row of its own.
-        (
-            &[
-                "switch", "f", "x", "-y", "-t", "10:00", ",", "switch", "f", "y", "-y", "-t",
-                "11:00",
-            ],
-            "f",
-        ),
+        &[
+            "switch", "f", "x", "-y", "-t", "10:00", ",", "switch", "f", "y", "-y", "-t", "11:00",
+        ],
         // A moment states nothing, so two of one field are two events.
-        (
-            &[
-                "occur", "f", "n=1", "--id", "one", ",", "occur", "f", "n=2", "--id", "two",
-            ],
-            "f",
-        ),
+        &[
+            "occur", "f", "n=1", "--id", "one", ",", "occur", "f", "n=2", "--id", "two",
+        ],
         // A command that writes nothing is no row's side.
-        (&["tail", "-n", "1", ",", "occur", "a"], "a"),
+        &["tail", "-n", "1", ",", "occur", "a"],
         // A chain with a duration is one row, one side.
-        (
-            &["switch", "f", "sit", "5", ",", "switch", "f", "stand"],
-            "f",
-        ),
+        &["switch", "f", "sit", "5", ",", "switch", "f", "stand"],
     ];
-    for (line, field) in lines {
+    for line in lines {
         let db = fresh_db();
         run_cli(line, &db).unwrap();
-        let before = datum_core::test_util::logged_entries(&db, field)
-            .into_iter()
-            .find(|e| e.raw_input.as_deref().is_some_and(|r| !r.is_empty()))
-            .unwrap_or_else(|| panic!("{line:?} stamped no row of {field}"));
+        for before in datum_core::test_util::logged_all(&db) {
+            assert_replays(&db, line, before);
+        }
+    }
+
+    fn assert_replays(db: &datum_core::db::Db, line: &[&str], before: datum_core::entry::Entry) {
+        assert!(before.raw_input.is_some(), "{line:?}: {}", before.slug);
         let hid = before.hid.to_string();
 
-        run_cli(&["reparse", &hid, "--fix"], &db).unwrap();
+        run_cli(&["reparse", &hid, "--fix"], db).unwrap();
         let clean = db.get_entry(&hid).unwrap();
         assert_eq!(clean.modify_time, before.modify_time, "{line:?} is clean");
 
@@ -714,7 +700,7 @@ fn reparse_replays_the_first_row_of_a_line_of_several_sides() {
                 params![hid.as_str()],
             )
             .unwrap();
-        run_cli(&["reparse", &hid, "--fix"], &db).unwrap();
+        run_cli(&["reparse", &hid, "--fix"], db).unwrap();
         let fixed = db.get_entry(&hid).unwrap();
         assert_eq!(
             (
@@ -730,6 +716,48 @@ fn reparse_replays_the_first_row_of_a_line_of_several_sides() {
                 &before.data
             ),
             "{line:?}"
+        );
+    }
+}
+
+/// da-5ubrd: `finish`, `track`, `flag` and `meta` record their line too, and
+/// on any side of it `--fix` leaves their rows alone. The summary counts them.
+#[test]
+fn a_row_no_log_wrote_records_its_line_and_is_not_replayed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+            .args(args)
+            .env("DATUM_DB", tmp.path().join("datum.db"))
+            .env("DATUM_SYNC_NO_DAEMON", "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    run(&["setup", "town", "--kind", "on"]);
+    run(&["moment", "shop", ",", "finish", "town"]);
+    run(&["track", "zz", "--kind", "moment"]);
+    run(&["setup", "yy", "--kind", "moment", "--track"]);
+    run(&["flag", "ff", "odd"]);
+    run(&["meta", "nn", "note"]);
+    for (field, line) in [
+        ("town", "moment shop , finish town"),
+        ("zz", "track zz"),
+        ("yy", "setup yy"),
+        ("ff", "flag ff odd"),
+        ("nn", "meta nn note"),
+    ] {
+        let why = run(&["why", field]);
+        assert!(why.contains(line), "{field}: {why}");
+        let fix = run(&["reparse", field, "--fix"]);
+        assert!(
+            fix.contains("0 fixed, 1 skipped: no replayable raw_input."),
+            "{field}: {fix}"
         );
     }
 }

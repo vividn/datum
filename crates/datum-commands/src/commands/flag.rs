@@ -69,6 +69,7 @@ pub fn flag(args: FlagArgs, db: &Db) -> Result<()> {
         client_id()?,
     );
     entry.extra_metadata = Some(serde_json::json!({ "flag": true }));
+    crate::args::stamp_intent(&mut entry);
 
     // Past a `--` a comma is in the name, which nothing could name after.
     datum_core::slug::validate_new_field_name(&field)?;

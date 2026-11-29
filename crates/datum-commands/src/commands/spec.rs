@@ -475,7 +475,7 @@ fn spec_set(args: SpecSetArgs, db: &Db) -> Result<()> {
         "--track and --ignore: give one"
     );
     let now = super::track::status_time(&args.time)?;
-    let status = if args.track && super::track::begins_tracking(db, &spec.field, &now)? {
+    let mut status = if args.track && super::track::begins_tracking(db, &spec.field, &now)? {
         Some(track_entry(&spec.field, spec.verb, now, &client_id()?))
     } else if args.ignore
         && !db
@@ -486,6 +486,7 @@ fn spec_set(args: SpecSetArgs, db: &Db) -> Result<()> {
     } else {
         None
     };
+    status.iter_mut().for_each(crate::args::stamp_intent);
     let before = db.spec_entry(&spec.field)?;
     let old = db.load_spec(&spec.field)?;
     // No change, no write, no undo step (da-ez40f).

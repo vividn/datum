@@ -63,6 +63,7 @@ fn write_fix(db: &Db, d: &KeyDrift) -> Result<()> {
     let client = crate::config::client_id()?;
     let mut e = Entry::new(&d.field, Verb::Point, None, Some(data), None, None, client);
     e.id_structure = Some("%create_time%".into());
+    crate::args::stamp_intent(&mut e);
     db.insert_entry(&e)?;
     Ok(())
 }

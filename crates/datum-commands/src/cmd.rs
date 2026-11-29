@@ -45,7 +45,8 @@ fn dispatch_multi_sides(sides: Vec<Cli>, db: &Db) -> Result<()> {
     crate::args::begin_multi_collector();
 
     let run_sides = || -> Result<()> {
-        for cli in sides {
+        for (side, cli) in sides.into_iter().enumerate() {
+            crate::args::set_side(side);
             // A name of an array says which one failed (da-p2ro6): the rest
             // of the line is every name's.
             let named = cli.command.log_args().filter(|l| l.in_array);
@@ -479,10 +480,6 @@ fn dispatch_inner(mut cli: Cli, db: &Db) -> Result<()> {
 /// command runs first, then on success the canonical argv form is
 /// persisted to the alias table via
 /// [`crate::commands::alias::record_inline_alias`].
-///
-/// The raw pre-expansion argv must be captured *before* `inner` runs,
-/// because `log_entry` consumes the [`crate::args::IntentContext`] off
-/// the thread-local slot when stamping provenance onto the entry.
 fn run_log_with_alias(args: LogArgs, db: &Db, inner: fn(LogArgs, &Db) -> Result<()>) -> Result<()> {
     let alias_name = args.alias_name.clone();
     let alias_overwrite = args.alias_overwrite;

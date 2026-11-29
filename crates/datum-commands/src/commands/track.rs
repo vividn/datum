@@ -182,7 +182,7 @@ fn status_one(args: SpecSetArgs, db: &Db) -> Result<()> {
         _ => return super::spec::spec(SpecCommand::Set(Box::new(args)), db),
     };
     // Nothing if it's already in that status, as `setup --track` (da-2pbvd).
-    let Some(entry) = entry else {
+    let Some(mut entry) = entry else {
         let held = match db.entries_for_field(field, Some(1))?.pop() {
             Some(row) => Some(row),
             None => db.spec_entry(field)?,
@@ -193,6 +193,7 @@ fn status_one(args: SpecSetArgs, db: &Db) -> Result<()> {
         }
         return Ok(());
     };
+    crate::args::stamp_intent(&mut entry);
     db.insert_entry(&entry)?;
     let _ = datum_core::last_docs::set_last_docs(db, std::slice::from_ref(&entry.hid));
     echo_status(db, &entry, args.show)
@@ -227,6 +228,9 @@ pub fn finish(args: SpecSetArgs, db: &Db) -> Result<()> {
             (!finished).then(|| status_entry(field, FINISHED_STATE_VALUE, now.clone(), client)),
         );
     }
+    rows.iter_mut()
+        .flatten()
+        .for_each(crate::args::stamp_intent);
     let new: Vec<Entry> = rows.iter().flatten().cloned().collect();
     if !new.is_empty() {
         let hids = db.insert_entries_atomic(new)?;

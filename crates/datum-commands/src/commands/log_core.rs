@@ -820,35 +820,19 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
         entry.client_id.clear();
     }
 
-    // Stamp provenance from the CLI pre-pass. `take_` clears the slot so the
-    // same invocation's context isn't reused for a subsequent entry in the
-    // same process (matters for tests that run multiple dispatches).
-    if let Some(ctx) = crate::args::take_intent_context() {
-        // §5 #11: empty raw_input normalises to None on the way in too;
-        // it doesn't pretend the user passed an empty argv.
-        entry.raw_input = if ctx.raw_input.is_empty() {
-            None
-        } else {
-            Some(ctx.raw_input.clone())
-        };
-        entry.alias_chain = ctx.alias_chain_json();
-        // da-zv2jr: the keys the spec bound ride with the chain, so
-        // `reparse` replays them without reading the spec as it is now —
-        // and so do the types it gave them (da-b2f8o).
-        let mut step = serde_json::Map::new();
-        if let Some(words) = spec_words {
-            step.insert("spec_keys".into(), json!(words));
-        }
-        if !args.key_types.is_empty() {
-            step.insert("key_types".into(), json!(args.key_types));
-        }
-        if !step.is_empty() {
-            let step = JsonValue::Object(step);
-            match &mut entry.alias_chain {
-                Some(JsonValue::Array(steps)) => steps.push(step),
-                _ => entry.alias_chain = Some(JsonValue::Array(vec![step])),
-            }
-        }
+    // Stamp provenance from the CLI pre-pass. The keys the spec bound ride
+    // with the chain, so `reparse` replays them without reading the spec as it
+    // is now (da-zv2jr) — and so do the types it gave them (da-b2f8o).
+    crate::args::stamp_intent(&mut entry);
+    let mut step = serde_json::Map::new();
+    if let Some(words) = spec_words {
+        step.insert("spec_keys".into(), json!(words));
+    }
+    if !args.key_types.is_empty() {
+        step.insert("key_types".into(), json!(args.key_types));
+    }
+    if !step.is_empty() {
+        crate::args::push_chain_step(&mut entry, JsonValue::Object(step));
     }
 
     // da-qjrc: field templates. If the field arg carries `%key%`
