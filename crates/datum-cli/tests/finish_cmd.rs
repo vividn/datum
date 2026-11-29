@@ -107,6 +107,17 @@ fn before_it_untimed_and_the_spec_are_written() {
     );
 }
 
+/// da-i4dq9: a meta note's `at` only names it, so it is a note with no
+/// time: written after a finish, and no finding of `check`'s.
+#[test]
+fn a_meta_note_is_written_after_a_finish() {
+    let db = finished_db();
+    run_cli(&["meta", "exp", "a note"], &db).unwrap();
+    assert_eq!(db.entries_for_field("exp", None).unwrap().len(), 3);
+    assert_eq!(db.after_finished(None).unwrap().1, []);
+    assert_eq!(listing_of(&db, "exp")["finished"], json!(true));
+}
+
 #[test]
 fn the_finish_edited_to_off_takes_entries_again() {
     let db = finished_db();

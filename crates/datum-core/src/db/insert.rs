@@ -986,11 +986,12 @@ pub(crate) const FINISHES_SQL: &str = "deleted_at IS NULL AND superseded_by IS N
      AND state IS NOT NULL AND json_extract(COALESCE(extra_metadata, '{}'), '$.track') IS NULL";
 
 /// A FINISHED field takes no new entry dated after it (da-udkd3); one with
-/// no `at`, or dated before, is written. Only a write made here asks: a
+/// no `at`, or dated before, is written, as is a meta note, whose `at`
+/// only names it (da-i4dq9). Only a write made here asks: a
 /// sync, a restore or an import lands as it comes, and `datum check` names
 /// what came after.
 fn refuse_after_finish(conn: &Connection, entry: &Entry) -> Result<()> {
-    let Some(at) = &entry.at else {
+    let (Some(at), false) = (&entry.at, entry.is_marked("meta")) else {
         return Ok(());
     };
     // The first FINISHED, compared here: an `at` in the WHERE would steer

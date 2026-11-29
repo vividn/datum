@@ -399,11 +399,13 @@ impl Entry {
     /// [`crate::db::NOT_FLAG_OR_META_SQL`], negated (da-9p08z). That reads
     /// `json_extract(…) IS NOT 1`, which a JSON `1` matches as `true` does.
     pub fn is_flag_or_meta(&self) -> bool {
-        let m = self.extra_metadata.as_ref();
-        ["flag", "meta"].iter().any(|k| {
-            m.and_then(|m| m.get(*k))
-                .is_some_and(|v| v.as_bool() == Some(true) || v.as_f64() == Some(1.0))
-        })
+        self.is_marked("flag") || self.is_marked("meta")
+    }
+
+    /// `extra_metadata.<key>` is `true` (or `1`, as SQL reads it).
+    pub(crate) fn is_marked(&self, key: &str) -> bool {
+        let value = self.extra_metadata.as_ref().and_then(|m| m.get(key));
+        value.is_some_and(|v| v.as_bool() == Some(true) || v.as_f64() == Some(1.0))
     }
 
     /// Drop the `tz_from` marker a log leaves on a zone it took from the

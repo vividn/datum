@@ -162,7 +162,8 @@ impl Db {
             }
         };
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT hid FROM entries WHERE field = ?1 AND at > ?2 AND {LIVE_SQL} ORDER BY at"
+            "SELECT hid FROM entries WHERE field = ?1 AND at > ?2 AND {LIVE_SQL} \
+             AND json_extract(extra_metadata, '$.meta') IS NOT 1 ORDER BY at"
         ))?;
         let mut after = Vec::new();
         for (field, at, finish) in &finishes {
