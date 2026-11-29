@@ -762,6 +762,29 @@ fn a_row_no_log_wrote_records_its_line_and_is_not_replayed() {
     }
 }
 
+/// da-xqrb7: a field's name is its newest entry here too, though a hid
+/// starts with it: `reparse ff` read that hid and field `ff` as two matches.
+#[test]
+fn reparse_takes_the_field_over_a_hid_it_starts() {
+    let db = fresh_db();
+    run_cli(&["occur", "coffee"], &db).unwrap();
+    let hid = datum_core::test_util::logged_all(&db)[0].hid.to_string();
+    let field = crate::field_prefix::a_field_starting(&hid);
+    for t in ["9:00", "11:00"] {
+        run_cli(&["switch", field, "happy", "-y", "-t", t], &db).unwrap();
+    }
+    let newest = || db.entries_for_field(field, Some(1)).unwrap().remove(0);
+    db.conn()
+        .execute(
+            "UPDATE entries SET state = '\"broken\"' WHERE hid = ?1",
+            params![newest().hid.to_string()],
+        )
+        .unwrap();
+
+    run_cli(&["reparse", field, "--fix"], &db).unwrap();
+    assert_eq!(newest().state, Some("happy".into()));
+}
+
 /// da-chg16: `raw_input` is the line that created the row, so an entry
 /// changed since is not replayed: the replay would undo the change. Through
 /// the binary, as vividn's transcript ran it: the dry run says so, no delta,

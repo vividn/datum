@@ -250,7 +250,7 @@ pub(crate) fn enforce_spec_lists_against(entry: &Entry, registry: &SpecRegistry)
 }
 
 /// The newest live entry of the field `input` names, unless it is a whole hid.
-fn resolve_newest(db: &Db, input: &str) -> Result<Option<Entry>> {
+pub(crate) fn resolve_newest(db: &Db, input: &str) -> Result<Option<Entry>> {
     if db.hid_exists(input)? {
         return Ok(None);
     }

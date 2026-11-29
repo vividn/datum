@@ -15,8 +15,9 @@
 //!
 //! Per da-bkak: reparse operates ONLY on entries the user explicitly
 //! names by hid (or quickId / slug — anything `resolve_quickid_single`
-//! accepts). Walking all entries is out of scope: long-standing data
-//! validated by the user is sacrosanct and is never bulk-rewritten.
+//! accepts — or a field, its newest entry). Walking all entries is out of
+//! scope: long-standing data validated by the user is sacrosanct and is
+//! never bulk-rewritten.
 //!
 //! Replay covers the parser-derivable shape (`field`, `state`, `dur`,
 //! `following_state`, `data`) for the log verbs (Occur/Start/Stop/
@@ -52,7 +53,7 @@ use datum_parse::{parse_argv, ParseError};
 use serde_json::Value as JsonValue;
 
 use crate::args::{Command, ReparseArgs};
-use crate::commands::helpers::build_resolver_from_chain;
+use crate::commands::helpers::{build_resolver_from_chain, resolve_newest};
 use crate::commands::log_core::{
     bind_spec_words, build_time_from_flags, change_command, compound_field,
     datum_value_to_slug_string, extract_reserved_columns, lift_time_keys, parse_log_args,
@@ -576,11 +577,12 @@ pub fn reparse(args: ReparseArgs, db: &Db) -> Result<()> {
 
     // Comma-aware tokenisation (da-obes): `reparse a,b` resolves the
     // same as `reparse a b`, matching get/del/update/retime. Unlike
-    // those, reparse stays on `resolve_quickid_single` per token rather
-    // than the batch resolver — its da-bkak contract forbids walking all
-    // entries, and the batch path would let a wildcard (`*`) expand to
-    // the whole store. Single resolution keeps a multi-match wildcard an
-    // AmbiguousPrefix error instead. Empty tokens (trailing comma) drop,
+    // those, reparse resolves each token to one entry (`resolve_newest`,
+    // else `resolve_quickid_single`), not by the batch resolver — its
+    // da-bkak contract forbids walking all entries, and the batch path
+    // would let a wildcard (`*`) expand to the whole store. Here a
+    // multi-match wildcard is an AmbiguousPrefix error instead (a
+    // wildcard names no field). Empty tokens (trailing comma) drop,
     // and a slug holding a comma is one token ([`id_list`], da-7nv8r).
     //
     // [`id_list`]: crate::commands::helpers::id_list
@@ -594,7 +596,11 @@ pub fn reparse(args: ReparseArgs, db: &Db) -> Result<()> {
     let mut lines: Vec<String> = Vec::new();
     let walk = || -> Result<()> {
         for token in tokens {
-            let entry = resolve_quickid_single(db, token)?;
+            // da-xqrb7: a field wins over a hid it starts, as in `get`.
+            let entry = match resolve_newest(db, token)? {
+                Some(e) => e,
+                None => resolve_quickid_single(db, token)?,
+            };
 
             scanned += 1;
 
