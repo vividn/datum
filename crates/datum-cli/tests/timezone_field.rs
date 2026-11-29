@@ -1138,6 +1138,50 @@ mod follow {
         assert!(said.contains("timezone") && said.contains(PARIS), "{said}");
     }
 
+    /// A dry run, datum.day's preview, writes no switch and no answer: `ask`
+    /// is not asked, `auto` previews the entry where it would land.
+    #[test]
+    fn a_dry_run_neither_asks_nor_writes() {
+        fn kept(env: &Env) -> Vec<(String, String)> {
+            sql(
+                env,
+                "SELECT key, value FROM _meta WHERE key = 'zone_declined'",
+            )
+        }
+        // What it said on stderr, and the document it previewed.
+        let dry = |env: &Env, tz: &str| {
+            let line = ["occur", "coffee", "--dry-run", "--show", "json"];
+            let out = page(env, tz, &line, "n\n");
+            assert!(out.status.success(), "{out:?}");
+            assert!(coffees(env).is_empty());
+            assert_eq!(zones_logged(env), [BERLIN]);
+            let echo: Value = serde_json::from_slice(&out.stdout).unwrap();
+            let said = String::from_utf8_lossy(&out.stderr).into_owned();
+            let time = echo["docs"][0]["info_time"].as_str().unwrap();
+            (said, time.to_string())
+        };
+
+        let env = holding(BERLIN);
+        let (said, time) = dry(&env, TOKYO);
+        assert!(!said.contains("DATUM_ASK="), "{said}");
+        assert!(time.ends_with("+1"), "in the stored zone: {time}");
+        assert_eq!(kept(&env), []);
+        // A no already kept outlives a dry run at home.
+        env.ok(&["db", "config", "timezone_follow", "ask"]);
+        let no = page(&env, PARIS, &["occur", "tea"], "n\n");
+        assert!(no.status.success(), "{no:?}");
+        let before = kept(&env);
+        assert_eq!(before.len(), 1);
+        dry(&env, BERLIN);
+        assert_eq!(kept(&env), before);
+
+        let env = holding(BERLIN);
+        env.ok(&["db", "config", "timezone_follow", "auto"]);
+        let (said, time) = dry(&env, TOKYO);
+        assert!(said.contains(TOKYO), "{said}");
+        assert!(time.ends_with("+9"), "where it would land: {time}");
+    }
+
     #[test]
     fn nothing_is_asked_where_the_field_claims_nothing() {
         let none = Env::new();

@@ -15,7 +15,7 @@ use serde_json::Value as JsonValue;
 use std::collections::BTreeMap;
 use std::io::IsTerminal;
 
-use crate::args::LogArgs;
+use crate::args::{LogArgs, LogArgsExt};
 use crate::commands::log_core::{
     build_time_from_flags, compound_field, extract_reserved_columns, log_entry, parse_log_args,
     parse_reserved_at, resolve_underscore_state, whole_day, written_field,
@@ -221,6 +221,10 @@ const ABOUT_NOW: chrono::TimeDelta = chrono::TimeDelta::minutes(15);
 /// a person in Tokyo typing `-t 1513` means Tokyo's. A multi line's sides write
 /// together, so none would see the switch another side asked for: it asks at
 /// the next log. The caller keeps the field's own line from here.
+///
+/// A dry run asks nothing and writes nothing (da-8vwd6): under `auto` it says
+/// the switch and previews the entry in the device's zone, under `ask` in
+/// `stored`.
 pub(crate) fn following(
     db: &Db,
     args: &LogArgs,
@@ -240,11 +244,16 @@ pub(crate) fn following(
         .into_iter()
         .flatten()
         .any(|at| (at - now).abs() <= ABOUT_NOW);
-    if !about_now || !follows(db, stored, &device)? {
+    if !about_now || !follows(db, stored, &device, args.dry_run)? {
         return Ok(None);
     }
     let at = in_device.map_or(now, |at| at.min(now));
-    log_zone_switch(db, &device, at, &args.output)?;
+    if !args.dry_run {
+        log_zone_switch(db, &device, at, &args.output)?;
+    } else if !args.output()?.silent() {
+        // No echo: the first document a dry run prints is the entry asked about.
+        eprintln!("[dry-run] would switch {TIMEZONE_FIELD} to {device}");
+    }
     Ok(Some(device))
 }
 
@@ -260,10 +269,10 @@ fn device_zone() -> Option<String> {
 /// is kept for this pair until the two agree or another pair comes; no answer
 /// keeps nothing, and the question comes again. Asked before a transaction, as
 /// any question is.
-fn follows(db: &Db, stored: &str, device: &str) -> Result<bool> {
+fn follows(db: &Db, stored: &str, device: &str, dry_run: bool) -> Result<bool> {
     if same_zone(stored, device) {
         // A read before the write, so a log with nothing to forget writes nothing.
-        if db.zone_declined_any()? {
+        if !dry_run && db.zone_declined_any()? {
             db.zone_agreed()?;
         }
         return Ok(false);
@@ -274,7 +283,7 @@ fn follows(db: &Db, stored: &str, device: &str) -> Result<bool> {
     if db.setting("timezone_follow")?.is_some_and(|v| v == "auto") {
         return Ok(true);
     }
-    if db.zone_declined(stored, device)? {
+    if dry_run || db.zone_declined(stored, device)? {
         return Ok(false);
     }
     let question = Question::yes_no(
@@ -342,7 +351,7 @@ pub fn follow_zone(db: &Db) -> Result<()> {
     ) else {
         return Ok(());
     };
-    if follows(db, &stored, &device)? {
+    if follows(db, &stored, &device, false)? {
         log_zone_switch(db, &device, now, &Default::default())?;
     }
     Ok(())

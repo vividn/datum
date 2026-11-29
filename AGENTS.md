@@ -247,7 +247,9 @@ logs the device's zone, which the entry takes. No keeps the stored zone and is
 kept in `_meta` `zone_declined` for this pair until the two agree or another
 pair comes. Only a person moves it, a terminal or the page: a pipe's stdin is
 the script's, so nothing reads it, prompts or logs, under `auto` too. A multi
-line's sides write together and do not ask. datum.day asks as it loads too
+line's sides write together and do not ask. A dry run asks and writes nothing:
+`auto` says the switch on stderr and previews the entry in the device's zone,
+`ask` previews it in the stored one (da-8vwd6). datum.day asks as it loads too
 (hidden `follow-zone`, `followZone` in `engine.ts`).
 
 `datum check tz` warns, `tz_off_declared`, of an entry whose zone is not the one
