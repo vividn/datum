@@ -229,3 +229,23 @@ fn a_dry_run_of_its_own_holds_under_sync_as() {
     assert!(out.status.success(), "{}", text(&out));
     assert_eq!(files(dir.path()), before, "the dry run wrote");
 }
+
+/// da-i6h6h: a script line's own `--dry-run` leaves the script's in force.
+#[test]
+fn a_script_dry_run_outlasts_a_lines_own() {
+    let dir = seeded();
+    let script = dir.path().join("lines");
+    std::fs::write(
+        &script,
+        "--dry-run setup c --kind moment\nmoment coffee x=1\n",
+    )
+    .unwrap();
+    let out = datum(
+        dir.path(),
+        &["script", script.to_str().unwrap(), "--dry-run"],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let said = text(&out);
+    let echoes = said.lines().filter(|l| l.starts_with("DRYRUN ")).count();
+    assert_eq!(echoes, 2, "{said}");
+}

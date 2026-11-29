@@ -140,17 +140,17 @@ thread_local! {
 /// a snapshot of a database another holds the lock of, and what it prints
 /// lands when its spool drains. Or, held by [`Queued::dry_run`], DRYRUN: the
 /// command runs on a copy in memory, and what it prints lands nowhere.
-pub struct Queued(&'static std::thread::LocalKey<std::cell::Cell<bool>>);
+/// A drop restores what was held before: a script's dry run outlasts a
+/// line's own (da-i6h6h).
+pub struct Queued(&'static std::thread::LocalKey<std::cell::Cell<bool>>, bool);
 
 impl Queued {
     pub fn hold() -> Self {
-        QUEUED.set(true);
-        Queued(&QUEUED)
+        Queued(&QUEUED, QUEUED.replace(true))
     }
 
     pub fn dry_run() -> Self {
-        DRY_RUN.set(true);
-        Queued(&DRY_RUN)
+        Queued(&DRY_RUN, DRY_RUN.replace(true))
     }
 }
 
@@ -161,7 +161,7 @@ fn held() -> bool {
 
 impl Drop for Queued {
     fn drop(&mut self) {
-        self.0.set(false);
+        self.0.set(self.1);
     }
 }
 
