@@ -59,7 +59,10 @@ pub fn alias(sub: AliasCommand, db_name: Option<&str>, db: &Db) -> Result<()> {
             warning,
         } => {
             remember(db, save(db, &alias)?);
-            println!("{}", visible(&text));
+            // A dry run's copy saves it and says nothing.
+            if !crate::render::Queued::is_dry_run() {
+                println!("{}", visible(&text));
+            }
             if let Some(w) = warning {
                 eprintln!("{}", visible(&w));
             }
