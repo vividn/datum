@@ -161,6 +161,7 @@ export function statesArgv(field: string): string[] {
 export interface StateUse {
 	state: unknown;
 	declared: boolean;
+	archived: boolean;
 	count: number;
 	last_used: string | null;
 }

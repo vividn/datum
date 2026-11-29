@@ -719,7 +719,7 @@ export function offLook(button: FieldButton): Look {
  * A change field's view, its states in order (da-dz32d): `spec`'s in its
  * order, then every other used, a multi-state of `sets` by its label
  * (`good,bad`) among the single ones, the last used first, then `sets` never
- * used; none twice. Off is no state of the list.
+ * used; none twice, and none archived. Off is no state of the list.
  */
 export function listedStates(spec: string[], rows: StateUse[], sets: string[]): string[] {
 	const label = (s: unknown) => (Array.isArray(s) ? s.join(',') : typeof s === 'string' ? s : JSON.stringify(s));
@@ -729,5 +729,6 @@ export function listedStates(spec: string[], rows: StateUse[], sets: string[]): 
 		.filter((r) => r.count > 0 && shown(r.state))
 		.sort((a, b) => at(b) - at(a) || 0)
 		.map((r) => label(r.state));
-	return [...new Set([...spec, ...used, ...sets])];
+	const archived = new Set(rows.filter((r) => r.archived).map((r) => label(r.state)));
+	return [...new Set([...spec, ...used, ...sets])].filter((s) => !archived.has(s));
 }

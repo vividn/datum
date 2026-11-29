@@ -64,6 +64,10 @@ describe('listedStates', () => {
 	test('an array no multi-state of the field is left out, as a state it cannot tap', () => {
 		assert.deepEqual(listedStates([], [use(['solo'], '2026-11-10T11:00:00Z'), use('ox', '2026-11-10T10:00:00Z')], []), ['ox']);
 	});
+	test('an archived state is not offered, nor a multi-state holding one', () => {
+		const gone = (state) => ({ ...use(state, '2026-11-10T11:00:00Z'), archived: true });
+		assert.deepEqual(listedStates(['good'], [gone('bad'), gone(['good', 'bad']), use('ox', '2026-11-10T10:00:00Z')], ['good,bad']), ['good', 'ox']);
+	});
 });
 
 /** The CLI over collect, so collect is tall enough for several rows. */

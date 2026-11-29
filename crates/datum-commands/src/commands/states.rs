@@ -1,6 +1,7 @@
 //! `datum states <field>` — the states a field declares, then every state
 //! it has been logged with that the spec does not declare, each with how
-//! many entries carry it and when it was last used (da-7905t).
+//! many entries carry it and when it was last used, an archived one marked
+//! (da-7905t).
 //!
 //! Tidying a field («did I type `mood happy` and `mood Happy`?») and
 //! checking a field for drift are both this one read.
@@ -41,9 +42,11 @@ pub fn states(args: StatesArgs, db: &Db) -> Result<()> {
     Ok(())
 }
 
-/// `{"field", "states": [{"state", "declared", "count", "last_used",
-/// "color", "description"}]}`: the declared states in the spec's order, then
-/// the undeclared ones most used first. `last_used` is the latest
+/// `{"field", "states": [{"state", "declared", "archived", "count",
+/// "last_used", "color", "description"}]}`: the declared states in the spec's
+/// order, then the undeclared ones most used first. `archived` is the spec's
+/// [`archived_states`](datum_core::field_spec::FieldSpec::archived_states),
+/// and a multi-state holding one. `last_used` is the latest
 /// `at` (RFC 3339, UTC), null when never used or used only timeless;
 /// `color` is the resolved colour the CLI paints the state with.
 pub fn compute_states(db: &Db, field: &str) -> Result<JsonValue> {
@@ -58,12 +61,18 @@ pub fn compute_states(db: &Db, field: &str) -> Result<JsonValue> {
         anyhow::bail!("states: no field '{field}': nothing logged and no spec");
     }
     let name = |s: &JsonValue| s.as_str().map_or_else(|| s.to_string(), str::to_string);
+    let archived: Vec<&String> = spec.iter().flat_map(|s| s.archived_states()).collect();
+    let is_archived = |s: &JsonValue| archived.contains(&&name(s));
     let row = |state: JsonValue, declared: bool, use_: Option<(usize, Option<_>)>| {
         let (count, last) = use_.unwrap_or_default();
         let text = name(&state);
+        let archived = state
+            .as_array()
+            .map_or_else(|| is_archived(&state), |a| a.iter().any(is_archived));
         json!({
             "state": state,
             "declared": declared,
+            "archived": archived,
             "count": count,
             "last_used": last.map(|t: chrono::DateTime<chrono::Utc>| t.to_rfc3339()),
             // A multi-state's color is each of its states', none of its own (da-dz32d).
@@ -83,8 +92,8 @@ pub fn compute_states(db: &Db, field: &str) -> Result<JsonValue> {
     Ok(json!({ "field": field, "states": rows }))
 }
 
-/// The table: `state  entries  last used  color  description`, an
-/// undeclared state saying so where a declared one has its description.
+/// The table: `state  entries  last used  color  description`, an archived
+/// or undeclared state saying so where a declared one has its description.
 /// `start`: the field's verb is start, whose `true` / `false` are its own.
 pub fn format_states(listing: &JsonValue, start: bool) -> String {
     let rows: Vec<Vec<String>> = listing["states"]
@@ -108,6 +117,9 @@ pub fn format_states(listing: &JsonValue, start: bool) -> String {
             // never undeclared: a start/stop field's are the verb's own, a
             // switch field's what switching it on or off stores (da-tpktb).
             let description = match (&r["declared"], state) {
+                _ if r["archived"] == true => r["description"]
+                    .as_str()
+                    .map_or_else(|| "archived".to_string(), |d| format!("archived — {d}")),
                 (JsonValue::Bool(true), _) => r["description"].as_str().unwrap_or("").to_string(),
                 (_, JsonValue::Bool(_)) if start => "the on/off kind's own".to_string(),
                 (_, JsonValue::Bool(true)) => "the field switched on".to_string(),
@@ -310,6 +322,43 @@ mod tests {
             .find(|l| l.starts_with("good,bad "))
             .expect(&table);
         assert!(!multi.contains('#') && !table.contains('['), "{table}");
+    }
+
+    /// An archived state is marked, and so is a multi-state holding one,
+    /// which collect does not offer (da-tqj30).
+    #[test]
+    fn an_archived_state_is_marked() {
+        let db = fresh_db();
+        let mut spec = FieldSpec::new("mood", Action::Switch);
+        spec.allowed_states = Some(vec!["good".into()]);
+        spec.archived = vec!["bad".into(), "meh".into()];
+        spec.state_descriptions.insert("meh".into(), "so-so".into());
+        db.save_field_spec(&spec).unwrap();
+        for state in [json!("good"), json!("bad"), json!(["good", "bad"])] {
+            entry_builder("mood")
+                .verb(Verb::Switch)
+                .state(state)
+                .insert(&db);
+        }
+        let listing = compute_states(&db, "mood").unwrap();
+        let rows = listing["states"].as_array().unwrap();
+        let archived = |state: JsonValue| {
+            let r = rows.iter().find(|r| r["state"] == state).unwrap();
+            r["archived"].clone()
+        };
+        assert_eq!(archived(json!("good")), false);
+        assert_eq!(archived(json!("bad")), true);
+        assert_eq!(archived(json!("meh")), true);
+        assert_eq!(archived(json!(["good", "bad"])), true);
+        let table = format_states(&listing, false);
+        let line = |start: &str| table.lines().find(|l| l.starts_with(start)).unwrap();
+        assert!(line("bad ").trim_end().ends_with(" archived"), "{table}");
+        assert!(line("meh ").ends_with("archived — so-so"), "{table}");
+        assert!(
+            line("good,bad ").trim_end().ends_with(" archived"),
+            "{table}"
+        );
+        assert!(!line("good ").contains("archived"), "{table}");
     }
 
     #[test]
