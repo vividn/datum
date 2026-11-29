@@ -511,6 +511,51 @@ fn binary_an_untimed_side_takes_no_time() {
     assert_eq!(minute(&db, "cake"), minute(&db, "tea"));
 }
 
+/// da-qdw1n: untimed entries share no instant, so two with a state stay two;
+/// two of one id are refused, as two without a state are.
+#[test]
+fn binary_untimed_sides_with_a_state_stay_apart() {
+    let db = tmp_db();
+    let (ok, _, stderr) = run(
+        &db,
+        &[
+            "record", "w", "x", "state=a", ",", "record", "w", "y", "state=b",
+        ],
+    );
+    assert!(ok, "{stderr}");
+    let states: Vec<_> = live_rows_untimed(&db, "w");
+    assert_eq!(
+        states,
+        [
+            ("w:x".to_string(), "\"a\"".to_string()),
+            ("w:y".to_string(), "\"b\"".to_string())
+        ]
+    );
+
+    let (ok, _, stderr) = run(
+        &db,
+        &[
+            "record", "w", "z", "state=a", ",", "record", "w", "z", "state=b",
+        ],
+    );
+    assert!(!ok && stderr.contains("w:z"), "{stderr}");
+    assert_eq!(live_rows_untimed(&db, "w").len(), 2);
+}
+
+fn live_rows_untimed(db: &PathBuf, field: &str) -> Vec<(String, String)> {
+    let conn = Connection::open(db).expect("open db");
+    let mut stmt = conn
+        .prepare(
+            "SELECT slug, state FROM entries \
+             WHERE field = ?1 AND at IS NULL AND deleted_at IS NULL ORDER BY slug",
+        )
+        .expect("prepare");
+    stmt.query_map([field], |r| Ok((r.get(0)?, r.get(1)?)))
+        .expect("query")
+        .map(|r| r.unwrap())
+        .collect()
+}
+
 /// A call-site `-q` reaches every side of the alias, and each reads it
 /// from the line's one `now`, so the sides stand at one instant to the
 /// nanosecond, not each at its own reading of the clock.

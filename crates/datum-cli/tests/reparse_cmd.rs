@@ -653,7 +653,7 @@ fn reparse_reads_an_old_id_key_as_the_identity_it_was() {
 /// first and must come back as it was written.
 #[test]
 fn reparse_replays_every_row_of_a_line_of_several_sides() {
-    let lines: [&[&str]; 13] = [
+    let lines: [&[&str]; 14] = [
         &["occur", "a", ",", "occur", "b"],
         &["moment", "a,b,c", "-t", "-5"],
         &["switch", "a,b", "x,y"],
@@ -680,6 +680,10 @@ fn reparse_replays_every_row_of_a_line_of_several_sides() {
         // An untimed record is no part of a timed row of its field.
         &["add", "f", "one", "state=z", ",", "switch", "f", "a"],
         &["switch", "f", "a", ",", "add", "f", "one", "state=z"],
+        // Nor of another untimed record (da-qdw1n).
+        &[
+            "record", "f", "x", "state=a", ",", "record", "f", "y", "state=b",
+        ],
     ];
     for line in lines {
         let db = fresh_db();

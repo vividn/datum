@@ -148,13 +148,12 @@ pub fn merge_same_field_groups(entries: Vec<Entry>) -> Vec<Entry> {
 }
 
 /// `(field, at)` key used to bucket candidate rows for merging.
-/// An entry without an at produces a sentinel empty string so
-/// rows fall into the same bucket only when they truly share a time.
 ///
 /// da-2fkr: only entries that *assert a state* share a bucket. Folding is
 /// the same belief `entries_field_at_unique` holds — "the state of this
 /// field at this instant is one fact" — so it has to be scoped the way the
-/// index now is ([`Entry::asserts_state`]). Two stateless points at one
+/// index is: an `at`, and a state ([`Entry::asserts_state`]). Untimed
+/// entries share no instant (da-qdw1n). Two stateless points at one
 /// instant are two events (`occur tx amount=1 -d D , occur tx amount=2 -d D`
 /// is rent and electricity, not `amount: [1, 2]`), so each keys as its own
 /// group: the third term is that entry's own hid, which nothing else holds.
@@ -190,7 +189,7 @@ pub fn merge_group_key(entry: &Entry) -> (String, String, String) {
         // which two timeless rows would otherwise do (both have no
         // at, so field alone would key them together).
         "\0track".to_string()
-    } else if entry.asserts_state() {
+    } else if entry.at.is_some() && entry.asserts_state() {
         String::new()
     } else {
         entry.hid.to_string()
