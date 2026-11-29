@@ -134,3 +134,11 @@ fn alias_flag_on_a_line_of_several_waits_for_its_write() {
     assert_eq!(alias("ab").unwrap(), "occur a , occur b");
     assert_eq!((entries("a"), entries("b")), (1, 1));
 }
+
+/// da-55uxm: a dry run saves no alias.
+#[test]
+fn alias_flag_with_dry_run_saves_nothing() {
+    let db = fresh_db();
+    run_cli(&["occur", "a", "--alias", "one", "--dry-run"], &db).expect("dry run");
+    assert!(db.lookup_alias("one").unwrap().is_none());
+}

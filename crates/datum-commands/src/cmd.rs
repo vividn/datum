@@ -642,10 +642,10 @@ fn dispatch_inner(mut cli: Cli, db: &Db) -> Result<()> {
 /// command runs first, then on success the canonical argv form is
 /// persisted to the alias table via
 /// [`crate::commands::alias::record_inline_alias`]. A side of a line of
-/// several leaves that to [`dispatch_line`].
+/// several leaves that to [`dispatch_line`], and a dry run saves none.
 fn run_log_with_alias(args: LogArgs, db: &Db, inner: fn(LogArgs, &Db) -> Result<()>) -> Result<()> {
     let alias_name = args.alias_name.clone();
-    let alias_name = alias_name.filter(|_| !crate::args::in_multi_window());
+    let alias_name = alias_name.filter(|_| !args.dry_run && !crate::args::in_multi_window());
     let alias_overwrite = args.alias_overwrite;
     let raw_argv = raw_argv();
     inner(args, db)?;
