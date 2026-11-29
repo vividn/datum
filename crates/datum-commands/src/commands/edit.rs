@@ -144,7 +144,11 @@ pub fn edit(args: EditArgs, db: &Db) -> Result<()> {
         .unwrap_or(datum_core::ids::resolve::LAST_TOKEN);
     let existing = crate::commands::helpers::resolve_prefix_or_tombstone(db, id)?;
     if existing.deleted_at.is_some() {
-        anyhow::bail!("Cannot edit tombstoned entry {id} — restore it first with `datum undo`");
+        return Err(crate::commands::helpers::refuse_deleted(
+            "edit",
+            id,
+            &existing.hid,
+        ));
     }
     if args.id_or_slug.is_none()
         && !crate::commands::helpers::confirm_default_last_if_stale(

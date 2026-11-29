@@ -10,7 +10,7 @@ use datum_core::{
     db::Db,
     entry::Entry,
     field_spec::SpecRegistry,
-    ids::{contains_wildcard, resolve_quickid, resolve_quickid_all, resolve_quickid_single},
+    ids::{contains_wildcard, resolve_quickid, resolve_quickid_all, resolve_quickid_single, Hid},
 };
 use serde_json::Value as JsonValue;
 
@@ -258,6 +258,14 @@ pub(crate) fn resolve_newest(db: &Db, input: &str) -> Result<Option<Entry>> {
         Some(f) => Ok(db.entries_for_field(&f, Some(1))?.pop()),
         None => Ok(None),
     }
+}
+
+/// The refusal of a write to a deleted entry, naming the command that restores
+/// that one: a bare `undo` steps back whatever ran last (da-bf6kz).
+pub(crate) fn refuse_deleted(verb: &str, name: &str, hid: &Hid) -> anyhow::Error {
+    anyhow::anyhow!(
+        "Cannot {verb} tombstoned entry {name} — restore it first with `datum revert {hid}`"
+    )
 }
 
 /// Resolve `input` to an entry via quickId matching, preserving the

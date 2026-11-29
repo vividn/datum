@@ -18,7 +18,7 @@ use crate::{
     args::{OutputFlagsExt, UpdateArgs, UpdateStrategyArg},
     // da-5t94 rider: the remainder-bucket sentinel is shared with the log
     // path rather than re-declared here.
-    commands::log_core::PRIMARY_VALUE_KEY,
+    commands::{helpers::refuse_deleted, log_core::PRIMARY_VALUE_KEY},
     render::{show_nodiff, show_rename, show_update_from, OutputArgs},
 };
 
@@ -99,11 +99,11 @@ pub struct UpdateRequest<'a> {
 pub fn update_with_strategy(req: UpdateRequest<'_>, db: &Db) -> Result<UpdateOutcome> {
     let existing = crate::commands::helpers::resolve_prefix_or_tombstone(db, req.id_or_slug)?;
     if existing.deleted_at.is_some() {
-        anyhow::bail!(
-            "Cannot {} tombstoned entry {} — restore it first with `datum undo`",
+        return Err(refuse_deleted(
             req.strategy.verb(),
             req.id_or_slug,
-        );
+            &existing.hid,
+        ));
     }
 
     match req.strategy {
@@ -275,11 +275,7 @@ pub fn update_batch_from_args(
         // errors (rekey collisions, etc.) still abort mid-loop — those
         // aren't pre-detectable.
         if let Some(tomb) = entries.iter().find(|e| e.deleted_at.is_some()) {
-            anyhow::bail!(
-                "Cannot {} tombstoned entry {} — restore it first with `datum undo`",
-                strategy.verb(),
-                tomb.slug,
-            );
+            return Err(refuse_deleted(strategy.verb(), &tomb.slug.0, &tomb.hid));
         }
     }
 
@@ -293,8 +289,8 @@ pub fn update_batch_from_args(
         for (i, entry) in entries.iter().enumerate() {
             if entry.deleted_at.is_some() {
                 eprintln!(
-                    "[dry-run] skip tombstoned: {} (restore first with `datum undo`)",
-                    entry.slug,
+                    "[dry-run] skip tombstoned: {} (restore first with `datum revert {}`)",
+                    entry.slug, entry.hid,
                 );
                 continue;
             }
@@ -349,17 +345,13 @@ pub fn update_batch_from_args(
     // stack, so a bare `undo` reverts it (da-5leng).
     for (existing, (value, extra)) in entries.into_iter().zip(payloads) {
         if existing.deleted_at.is_some() {
-            let msg = format!(
-                "Cannot {} tombstoned entry {} — restore it first with `datum undo`",
-                strategy.verb(),
-                existing.slug,
-            );
+            let err = refuse_deleted(strategy.verb(), &existing.slug.0, &existing.hid);
             if args.all_or_nothing {
-                first_err = Some(anyhow::anyhow!(msg));
+                first_err = Some(err);
                 break;
             }
-            eprintln!("{msg}");
-            first_err.get_or_insert_with(|| anyhow::anyhow!(msg));
+            eprintln!("{err}");
+            first_err.get_or_insert(err);
             continue;
         }
 

@@ -479,3 +479,32 @@ fn a_revert_that_fails_keeps_last() {
     env.refused("revert nosuchfield");
     assert_eq!(env.ok("get _LAST::hid").trim(), hid);
 }
+
+/// The refusal of a write to a deleted entry names what restores that entry,
+/// whatever ran since (da-bf6kz).
+#[test]
+fn the_command_a_deleted_entry_s_refusal_advises_restores_it() {
+    let env = Env::new();
+    env.ok("moment gone");
+    let hid = env.hid("gone");
+    env.ok(&format!("delete {hid}"));
+    env.ok("moment coffee");
+
+    let advice = format!("`datum revert {hid}`");
+    for line in [
+        format!("comment {hid} after"),
+        format!("update {hid} k=1"),
+        format!("update {hid} k=1 --dry-run"),
+        format!("update {hid} k=1 --all-or-nothing"),
+        format!("merge {hid} k=1"),
+        format!("rekey {hid} k=j"),
+        format!("edit {hid}"),
+    ] {
+        let out = env.run(&line);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains(&advice), "{line}: {err}");
+    }
+
+    env.ok(&format!("revert {hid}"));
+    assert_eq!((env.live("gone").0, env.live("coffee").0), (1, 1));
+}
