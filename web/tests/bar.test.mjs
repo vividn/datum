@@ -742,7 +742,7 @@ describe('folded, a command still answers', () => {
 	});
 
 	const marks = (page) => page.locator(`${BAR} .reopen .action`);
-	const LINE_OF_TWO = 'update alfa n=1 , switch mood happy';
+	const LINE_OF_TWO = 'occur charlie , switch mood happy';
 
 	/** What is left to type in, to the pixel it is drawn at. */
 	const boxWidth = (page) =>
@@ -786,7 +786,7 @@ describe('folded, a command still answers', () => {
 		}, held(AT));
 	});
 
-	test('a line of two says UPD,CH in two colors, with the box unmoved at 360px, and a failure in a line says the failure', async () => {
+	test('a line of two says MOM,CH in the color of new entries, with the box unmoved at 360px, and a failure in a line says the failure', async () => {
 		const AT = todayAt(12, 0);
 		await withApp(async (app) => {
 			const { page } = app;
@@ -797,11 +797,11 @@ describe('folded, a command still answers', () => {
 			await marks(page).waitFor();
 			const one = await boxWidth(page);
 			await app.submit(LINE_OF_TWO);
-			await page.waitForFunction(() => document.querySelector('.prompt-bar .reopen .said')?.textContent.trim() === 'UPD,CH');
+			await page.waitForFunction(() => document.querySelector('.prompt-bar .reopen .said')?.textContent.trim() === 'MOM,CH');
 			assert.ok(Math.abs((await boxWidth(page)) - one) <= 0.5, 'the word moved the box');
 			const colors = await marks(page).evaluateAll((els) => els.map((el) => getComputedStyle(el).color));
-			assert.equal(colors.length, 2);
-			assert.notEqual(colors[0], colors[1], 'the two actions are one color');
+			// Both new entries, the one green: no line of several echoes another action.
+			assert.deepEqual(colors, ['rgb(38, 162, 105)', 'rgb(38, 162, 105)']);
 
 			const fit = await page.evaluate(() => {
 				const tab = document.querySelector('.prompt-bar .reopen').getBoundingClientRect();
