@@ -150,6 +150,7 @@ fn a_read_refuses_a_dry_run() {
         (&["stats", "coffee"], "stats"),
         (&["sync", "status"], "sync status"),
         (&["alias", "list"], "alias list"),
+        (&["moment", "coffee", ",", "tail"], "tail"),
     ] {
         let mut args = line.to_vec();
         args.push("--dry-run");

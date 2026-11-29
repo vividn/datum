@@ -348,8 +348,12 @@ fn command_words(argv: &[String]) -> String {
 /// DRYRUN for its every action word: it parses, resolves and prints as the
 /// real run would, and what it writes is written nowhere (da-7r1v4).
 pub(crate) fn dry_run(argv: &[String], invocation: Invocation, db: Option<&Db>) -> Result<()> {
-    for cli in sides(&invocation) {
-        let words = || command_words(argv);
+    for (i, cli) in sides(&invocation).iter().enumerate() {
+        // A line of several is refused by the side's name, not its first.
+        let words = || match &invocation {
+            Invocation::Multi { side_argvs, .. } => command_words(&side_argvs[i]),
+            Invocation::Single(_) => command_words(argv),
+        };
         if writes_nothing(&cli.command) {
             anyhow::bail!("nothing to dry-run: {} writes nothing", words());
         }
