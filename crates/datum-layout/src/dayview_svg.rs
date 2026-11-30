@@ -650,25 +650,27 @@ pub fn render_dayview_svg_with(layout: &DayviewLayout, opts: DayviewSvgOpts<'_>)
         }
 
         // What `check integrity` finds at an instant (da-0lful): a red
-        // dotted line across the whole day and the field's name at its
-        // start. The warning icon is the day label's alone (da-0w8le). A
-        // flowing picture slides them with its lanes (da-bj14t).
+        // dotted line across the lane of the stretch it is in, the whole
+        // day where the clock did not change (da-xq6cq), and the field's
+        // name at its start. The warning icon is the day label's alone
+        // (da-0w8le). A flowing picture slides them with its lanes (da-bj14t).
         if !day.errors.is_empty() {
             out.push_str(&flow_open);
         }
         for e in &day.errors {
             let field = escape_xml(&e.field);
-            let (x1, y1) = to_xy(layout, &geom, e.time_pos, day.day_offset);
-            let (x2, y2) = to_xy(
-                layout,
-                &geom,
-                e.time_pos,
-                day.day_offset + layout.day_height,
-            );
-            let fs = (layout.day_height * 0.12).clamp(7.0, 11.0);
+            let h = layout.day_height;
+            let (near, far) = day
+                .spans
+                .get(e.span)
+                .map_or((0.0, 1.0), |s| s.lane_at(e.time_pos));
+            let (x1, y1) = to_xy(layout, &geom, e.time_pos, day.day_offset + near * h);
+            let (x2, y2) = to_xy(layout, &geom, e.time_pos, day.day_offset + far * h);
+            let fs = (h * 0.12).clamp(7.0, 11.0);
             // Before the line in time, on the row the field's dots are drawn
-            // on (vividn, 2026-11-07, da-9sjt5).
-            let (cx, cy) = to_xy(layout, &geom, e.time_pos, day.day_offset + e.cross_pos);
+            // on in that lane (vividn, 2026-11-07, da-9sjt5).
+            let cross = near * h + (far - near) * e.cross_pos;
+            let (cx, cy) = to_xy(layout, &geom, e.time_pos, day.day_offset + cross);
             let (lx, ly, anchor) = match layout.orientation {
                 Orientation::Horizontal => (cx - 2.0, cy, "end"),
                 Orientation::Vertical => (cx, cy - 2.0, "middle"),

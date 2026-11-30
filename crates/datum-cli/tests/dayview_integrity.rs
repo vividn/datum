@@ -230,3 +230,81 @@ fn the_nowview_marks_what_the_dayview_does_in_its_window() {
     let later = datum(&db, &["nowview", "-t", &noon, "--context", "60m"]);
     assert!(error_marks(&later).is_empty(), "{later}");
 }
+
+/// `datum` in Berlin, where 2026-10-25's 02:00–03:00 was lived twice.
+fn berlin(db: &Path, args: &[&str]) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        .env("TZ", "Europe/Berlin")
+        .env("DATUM_DB", db)
+        .env("DATUM_HOME", db.parent().unwrap())
+        .env("DATUM_CONFIG_HOME", db.parent().unwrap())
+        .env("NO_COLOR", "1")
+        .args(args)
+        .output()
+        .expect("spawn datum");
+    assert!(
+        out.status.success(),
+        "datum {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// The first `integrity-error` group's line `(y1, y2)` and label `y`.
+fn error_geometry(svg: &str) -> (f64, f64, f64) {
+    let g = svg
+        .split(r#"<g class="integrity-error" "#)
+        .nth(1)
+        .expect("an error mark");
+    let num = |tag: &str, name: &str| -> f64 {
+        let t = &g[g.find(tag).unwrap()..];
+        let from = t.find(&format!(r#" {name}=""#)).unwrap() + name.len() + 3;
+        t[from..][..t[from..].find('"').unwrap()].parse().unwrap()
+    };
+    let line = r#"<line class="error-line""#;
+    let label = r#"<text class="error-label""#;
+    (num(line, "y1"), num(line, "y2"), num(label, "y"))
+}
+
+/// On a day the clock went back, a finding's line and label stay in the lane
+/// of the stretch its moment is in (da-xq6cq); a plain day's line still spans
+/// the band.
+#[test]
+fn a_finding_on_a_clock_change_day_stays_in_its_lane() {
+    let dir = TempDir::new().unwrap();
+    let db = db_in(&dir);
+    berlin(&db, &["on", "work", "-t", "2026-10-25T01:00"]);
+    berlin(&db, &["moment", "tea", "-t", "2026-10-25T02:30+02:00"]);
+    // The second 02:40, at +1: work is opened while already open.
+    berlin(&db, &["on", "work", "-t", "2026-10-25T02:40+01:00"]);
+    berlin(&db, &["off", "work", "-t", "2026-10-25T05:00"]);
+
+    let json: Value =
+        serde_json::from_str(&berlin(&db, &["dayview", "-d", "2026-10-25", "--json"])).unwrap();
+    let h = json["day_height"].as_f64().unwrap();
+    let day = &json["days"][0];
+    let error = &day["errors"][0];
+    assert_eq!(error["time_ms"].as_i64(), Some(ms("2026-10-25T01:40:00Z")));
+    let t = error["time_pos"].as_f64().unwrap();
+    // The +1 stretch's lane, level before its first knot, where the finding is.
+    let spans = day["spans"].as_array().unwrap();
+    let plus_one = spans.iter().find(|s| s["offset_s"] == 3600).unwrap();
+    let knot = plus_one["lane"][0].as_array().unwrap();
+    let knot: Vec<f64> = knot.iter().map(|v| v.as_f64().unwrap()).collect();
+    assert!(t <= knot[0], "the finding lies where the two lanes overlap");
+    let (near, far) = (knot[1] * h, knot[2] * h);
+    assert!(near > 0.0, "the +1 lane is not the whole band: {near}");
+
+    let (y1, y2, label) = error_geometry(&berlin(&db, &["dayview", "-d", "2026-10-25"]));
+    assert_eq!((y1, y2), (near, far), "the line spans the +1 lane alone");
+    assert!(
+        near <= label && label <= far,
+        "the label {label} sits in the lane {near}–{far}"
+    );
+
+    // A day the clock did not change: the line spans the band.
+    berlin(&db, &["on", "work", "-t", "2026-10-20T09:00"]);
+    berlin(&db, &["on", "work", "-t", "2026-10-20T10:00"]);
+    let (y1, y2, _) = error_geometry(&berlin(&db, &["dayview", "-d", "2026-10-20"]));
+    assert_eq!((y1, y2), (0.0, h));
+}
