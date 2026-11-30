@@ -25,6 +25,7 @@ const KEYS = [
 	'datum.syncHoldVerify',
 	'datum.syncFailVerify',
 	'datum.syncTimeoutS',
+	'datum.syncReachableMs',
 	'datum.syncRelay',
 	'datum.pkarrRelay',
 	'datum.liftHoldMs'

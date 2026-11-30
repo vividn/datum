@@ -237,4 +237,49 @@ describe('the sync widget’s grid', () => {
 			await native.close();
 		}
 	});
+
+	// The icon left of each device's name (da-aw109): what the leader posts, with no reload.
+	// A minute's `REACHABLE_MS` is 8 s here, so a closed copy reads offline within the test.
+	test('each device’s icon follows its reach: online while a session is open, then answered, then offline once closed; this device connected (da-aw109)', async () => {
+		const native = await nativeCopy(relay);
+		try {
+			await withWallClock(
+				async (app) => {
+					const { page } = app;
+					// On `datum`, which the tab leads: a database no tab leads posts no reach.
+					const { device } = await gridWith(app, native, 'datum');
+					const link = (row) => page.locator(`${WIDGET} .grid ${row} th .link`);
+					const reach = (row) => link(row).getAttribute('data-link');
+					const words = (row) => link(row).getAttribute('aria-label');
+					const it = `tr[data-device="${device}"]`;
+					await until(() => reach('tr.here'), (r) => r === 'online');
+					assert.equal(await words('tr.here'), 'this device: connected');
+					// A session held at its apply stays open.
+					await page.evaluate(() => localStorage.setItem('datum.syncGateApplyAfter', '0'));
+					native.spawn(['sync', 'run']);
+					assert.equal((await native.run(['occur', 'arrived'])).code, 0);
+					await until(() => reach(it), (r) => r === 'online');
+					assert.equal(await words(it), 'online now');
+					// Let go, it ends: answered within the minute.
+					await page.evaluate(() => localStorage.removeItem('datum.syncGateApplyAfter'));
+					await until(() => reach(it), (r) => r === 'reachable');
+					assert.match(await words(it), /^answered \d+ s ago$/);
+					// Closed, nothing answers: offline, with when it was last seen.
+					await native.close();
+					await until(() => reach(it), (r) => r === 'offline');
+					assert.match(await words(it), /^offline, last seen \d+ s ago$/);
+					assert.equal(await reach('tr.here'), 'online');
+				},
+				{
+					prepare: async (context) => {
+						await relayed(relay)(context);
+						await context.addInitScript(() => localStorage.setItem('datum.syncReachableMs', '8000'));
+					},
+					viewport: DESKTOP
+				}
+			);
+		} finally {
+			await native.close();
+		}
+	});
 });

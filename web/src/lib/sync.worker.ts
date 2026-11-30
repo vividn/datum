@@ -80,6 +80,8 @@ async function answer(request: Exclude<SyncRequest, { ran: number }>): Promise<u
 			return JSON.parse(await node.redeemPending());
 		case 'ticket':
 			return node.ticket(request.secret, request.also, request.about);
+		case 'relayed':
+			return node.relayed();
 	}
 }
 

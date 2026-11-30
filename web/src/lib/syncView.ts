@@ -24,7 +24,7 @@ import type { TailListing } from './tail.js';
 import { dateLabel, localTime } from './clock.js';
 import { cliError, run, type RunResult } from './run.js';
 import { adminKeyOf, approveAs, approveLink, signedBy } from './passkey.js';
-import { heard, NOT_THE_PASSKEY, syncAccountRecord, syncs, type Invite, type Reach, type SyncState } from './sync.js';
+import { heard, NOT_THE_PASSKEY, syncAccountRecord, syncs, type Invite, type PeerState, type Reach, type SyncState } from './sync.js';
 import type { TicketAbout } from './syncProtocol.js';
 
 /** One member of a chain as `sync status --json` has it: this copy left out. */
@@ -489,6 +489,30 @@ export function ago(at: number, now: number): string {
 	if (s < 60) return 'now';
 	const [n, unit] = s < 3600 ? [s / 60, 'm'] : s < 86400 ? [s / 3600, 'h'] : [s / 86400, 'd'];
 	return `${Math.floor(n)}${unit}`;
+}
+
+/** How long since `at`, in one whole unit, spelled out: «40 s», «3 h». */
+function since(at: number, now: number): string {
+	const s = Math.max(0, now - at) / 1000;
+	const [n, unit] = s < 60 ? [s, 's'] : s < 3600 ? [s / 60, 'min'] : s < 86400 ? [s / 3600, 'h'] : [s / 86400, 'd'];
+	return `${Math.floor(n)} ${unit}`;
+}
+
+/**
+ * The icon left of a device's name in the grid, and its words (da-aw109):
+ * the best reach of its copies here, `peers`, a dot online, a ring if it
+ * answered within the minute, an empty red circle offline. This device's
+ * (`relayed` given) is the dot while it holds its relay connection, else the empty circle.
+ */
+export function linkOf(peers: (Pick<PeerState, 'reach' | 'lastSeen'> | null | undefined)[], now: number, relayed?: boolean): { reach: Reach; words: string } {
+	if (relayed !== undefined)
+		return relayed ? { reach: 'online', words: 'this device: connected' } : { reach: 'offline', words: 'this device: not connected to its relay' };
+	const known = peers.filter((p) => !!p);
+	const reach = known.reduce<Reach>((r, p) => (RANK[p.reach] > RANK[r] ? p.reach : r), 'offline');
+	const seen = known.reduce<number | undefined>((t, p) => later(t, p.lastSeen), undefined);
+	if (reach === 'online') return { reach, words: 'online now' };
+	if (reach === 'reachable') return { reach, words: `answered ${since(seen ?? now, now)} ago` };
+	return { reach, words: seen === undefined ? 'offline, not seen since this page opened' : `offline, last seen ${since(seen, now)} ago` };
 }
 
 /** A device's standing in one chain, as `sync grid --json` has it (da-n0uj1.3). */

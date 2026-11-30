@@ -508,6 +508,16 @@ impl Node {
         self.ep.id().to_string()
     }
 
+    /// Whether this endpoint holds a connection to its relay now: the sync
+    /// grid's dot for this device (da-aw109).
+    pub fn relayed(&self) -> bool {
+        self.ep
+            .home_relay_status()
+            .get()
+            .iter()
+            .any(|s| s.is_connected())
+    }
+
     /// Where a peer reaches this endpoint, as the JSON `sync_peers` keeps.
     pub fn addr(&self) -> Result<String, JsError> {
         serde_json::to_string(&self.ep.addr()).map_err(js)

@@ -105,6 +105,7 @@
 		cellActs,
 		deviceActs,
 		expelWords,
+		linkOf,
 		wipeWords,
 		qr,
 		readSync,
@@ -326,6 +327,13 @@
 	/** Under the grid, a cell's details (both), a database's menu (`col`) or a device's (`row`); tapped again, closed. */
 	let open = $state<{ col?: string; row?: string } | null>(null);
 	const toggle = (o: { col?: string; row?: string }) => (open = open?.col === o.col && open?.row === o.row ? null : o);
+
+	/** The icon left of a device's name (da-aw109): its copies' reach in each database here, this device's relay connection. */
+	function link(row: GridRow, states: Record<string, SyncState>) {
+		const held = grid?.chains.filter((c) => c.held) ?? [];
+		if (row.this) return linkOf([], Date.now(), held.some((c) => states[c.db]?.relayed));
+		return linkOf(held.map((c) => row.cells[c.chain] && states[c.db]?.peers[row.cells[c.chain]!.endpoint]), Date.now());
+	}
 
 	/** What a cell draws (da-dxng1): a symbol for the device's standing in the column's database, and the time since it last synced it. */
 	function glance(row: GridRow, col: Col, at: number) {
@@ -1144,10 +1152,12 @@
 						</thead>
 						<tbody>
 							{#each devices as row (row.device ?? row.endpoint)}
+								{@const l = link(row, $syncStates)}
 								<tr data-device={row.device ?? row.endpoint} class:here={row.this}>
 									<th
 										data-sealed={row.sealed?.length || undefined}
 										title={[row.this ? `${row.label}: this device` : row.label, ...(row.sealed ?? []).map((g) => g.text)].join('\n')}
+										><span class="link" data-link={l.reach} role="img" aria-label={l.words} title={l.words}></span
 										>{#if row.this}{row.label}{:else}<button
 												type="button"
 												class="name"
@@ -1523,6 +1533,22 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		vertical-align: bottom;
+	}
+	/* Online a dot, answered within the minute a ring, offline an empty red circle. */
+	.grid .link {
+		display: inline-block;
+		width: 0.6em;
+		height: 0.6em;
+		margin-right: 0.35em;
+		box-sizing: border-box;
+		border: 2px solid var(--synced);
+		border-radius: 50%;
+	}
+	.grid .link[data-link='online'] {
+		background: var(--synced);
+	}
+	.grid .link[data-link='offline'] {
+		border-color: var(--error);
 	}
 	.grid .here th {
 		color: var(--ink-bright);

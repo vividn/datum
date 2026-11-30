@@ -61,6 +61,8 @@ export type SyncRequest =
 			/** Redeem the database's pending join, if a member answers: its report, or null with none (da-4qpwf). */
 			| { op: 'redeem' }
 			| { op: 'ticket'; secret: string; also?: string; about?: string }
+			/** Whether its endpoint holds its relay connection now (da-aw109). */
+			| { op: 'relayed' }
 			/** What a ticket or join link says of itself (`TicketAbout`); needs no endpoint. */
 			| { op: 'about'; ticket: string }
 			/** Send `message` to the `datum sync login` `link` names, from an endpoint under `key` (da-mzqs4); needs no database's. */

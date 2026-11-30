@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { resolveLibAsSource } from './support/libhook.mjs';
 
 resolveLibAsSource();
-const { ago, barred, cellActs, deviceActs, expelWords, loginCode } = await import('../src/lib/syncView.ts');
+const { ago, barred, cellActs, deviceActs, expelWords, linkOf, loginCode } = await import('../src/lib/syncView.ts');
 
 const NOW = Date.UTC(2026, 10, 11, 12);
 const S = 1000;
@@ -21,6 +21,20 @@ test('the time since a last sync is one whole unit: now, minutes, hours, days', 
 	assert.equal(ago(NOW - 4 * 86400 * S, NOW), '4d');
 	// A clock behind the copy that synced reads «now», never a negative.
 	assert.equal(ago(NOW + 60 * S, NOW), 'now');
+});
+
+test('a device’s icon is its best reach here, in words; this device’s, whether it holds its relay connection (da-aw109)', () => {
+	const at = (reach, ago) => ({ reach, lastSeen: ago === undefined ? undefined : NOW - ago });
+	assert.deepEqual(linkOf([at('reachable', 5 * S), at('online', 1 * S)], NOW), { reach: 'online', words: 'online now' });
+	assert.deepEqual(linkOf([at('offline'), at('reachable', 40 * S)], NOW), { reach: 'reachable', words: 'answered 40 s ago' });
+	assert.deepEqual(linkOf([at('offline', 3 * 3600 * S + 5), null], NOW), { reach: 'offline', words: 'offline, last seen 3 h ago' });
+	assert.deepEqual(linkOf([at('offline', 2 * 60 * S), at('offline', 9 * 60 * S)], NOW), { reach: 'offline', words: 'offline, last seen 2 min ago' });
+	// Never seen, or no endpoint known (only in the chain's list).
+	assert.deepEqual(linkOf([at('offline')], NOW), { reach: 'offline', words: 'offline, not seen since this page opened' });
+	assert.deepEqual(linkOf([undefined], NOW), { reach: 'offline', words: 'offline, not seen since this page opened' });
+	// This device: its peers say nothing of it.
+	assert.deepEqual(linkOf([], NOW, true), { reach: 'online', words: 'this device: connected' });
+	assert.deepEqual(linkOf([at('online', 0)], NOW, false), { reach: 'offline', words: 'this device: not connected to its relay' });
 });
 
 test('a cell’s acts are grayed for a reader, and in a chain locked by key files alone', () => {

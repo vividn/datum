@@ -90,6 +90,8 @@ const HOLD_VERIFY_KEY = 'datum.syncHoldVerify';
  * worker failed does: a test's lever for a session that must fail (da-16qzm). */
 const FAIL_VERIFY_KEY = 'datum.syncFailVerify';
 const REACHABLE_MS = 60_000;
+/** A shorter `REACHABLE_MS`, in ms: a test's lever for a peer gone offline in seconds (da-aw109). */
+const REACHABLE_KEY = 'datum.syncReachableMs';
 /** How long since this copy last synced before the day view dims the stretch since (da-g5jjp). */
 export const UNSYNCED_MS = 3_600_000;
 const CHANNEL = 'datum-sync';
@@ -118,6 +120,8 @@ export interface SyncState {
 	notices?: Notice[];
 	/** When it last synced, over an hour before the page opened, until the session's first sync is over (da-g5jjp). */
 	unsynced?: number;
+	/** Its endpoint holds its relay connection (da-aw109). */
+	relayed?: boolean;
 	peers: Record<string, PeerState>;
 }
 
@@ -311,6 +315,15 @@ export function likeliest<M extends Member>(members: M[]): M[] {
 	return [...members].sort((a, b) => Number(a.state === 'offline') - Number(b.state === 'offline') || at(b) - at(a));
 }
 
+function reachableMs(): number {
+	if (!__DATUM_TEST_LEVERS__) return REACHABLE_MS;
+	try {
+		return Number(localStorage.getItem(REACHABLE_KEY)) || REACHABLE_MS;
+	} catch {
+		return REACHABLE_MS;
+	}
+}
+
 function shortTimeout(): number | undefined {
 	if (!__DATUM_TEST_LEVERS__) return undefined;
 	try {
@@ -366,6 +379,8 @@ export class Leader {
 	/** A push that found the peer's own session served here: it goes again once that session ends (da-398aw). */
 	held = new Set<string>();
 	seen = new Map<string, number>();
+	/** Its endpoint held its relay connection when last asked (da-aw109). */
+	relayed = false;
 	errors = new Map<string, string>();
 	/** When each peer's error was recorded: `said` names only this round's (da-i97ef). */
 	erred = new Map<string, number>();
@@ -433,6 +448,13 @@ export class Leader {
 			this.version ?? (this.version = (JSON.parse(await must(['--db', this.db, ...syncStatusArgv()])) as SyncStatus).this);
 		this.endpoint = await ask<string>(this.db, { op: 'start', key, relay: relay(), idle: shortTimeout(), label: this.label, datum, schema, floor });
 		this.key = key;
+		this.post();
+		void this.checkRelay();
+	}
+
+	/** Ask whether its endpoint holds its relay connection, and post what it says. */
+	async checkRelay(): Promise<void> {
+		this.relayed = await ask<boolean>(this.db, { op: 'relayed' }).catch(() => false);
 		this.post();
 	}
 
@@ -686,13 +708,13 @@ export class Leader {
 			const open = this.busy.has(p.endpoint) || this.serves.has(p.endpoint);
 			const reach: Reach = open
 				? 'online'
-				: lastSeen !== undefined && now - lastSeen < REACHABLE_MS
+				: lastSeen !== undefined && now - lastSeen < reachableMs()
 					? 'reachable'
 					: 'offline';
 			peers[p.endpoint] = { label: p.label, reach, lastSeen, error: this.errors.get(p.endpoint) };
 		}
-		const { db, endpoint, paused, applying, notices, unsynced } = this;
-		return { db, endpoint, paused, applying, notices, unsynced, peers };
+		const { db, endpoint, paused, applying, notices, unsynced, relayed } = this;
+		return { db, endpoint, paused, applying, notices, unsynced, relayed, peers };
 	}
 
 	post(): void {
@@ -727,7 +749,8 @@ async function lead(db: string): Promise<void> {
 		if (leader.endpoint) void leader.push(true).catch(() => {});
 		void leader.redeem();
 	}, PULL_MS);
-	setInterval(() => leader.endpoint && leader.post(), REACHABLE_MS / 4);
+	// Reach ages, and the relay comes and goes: both posted as they change, within a quarter of the minute.
+	setInterval(() => leader.endpoint && void leader.checkRelay(), reachableMs() / 4);
 	if (leader.peers.length && !leader.paused && leader.lastSynced && Date.now() - leader.lastSynced > UNSYNCED_MS) {
 		leader.unsynced = leader.lastSynced;
 		leader.post();
