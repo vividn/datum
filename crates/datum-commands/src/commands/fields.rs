@@ -6,7 +6,7 @@
 //! where one is declared, and the logged states are the evidence where one
 //! is not.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use anyhow::Result;
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -211,12 +211,19 @@ fn is_a_state(state: &JsonValue) -> bool {
 }
 
 /// The names a state is painted by, as the page looks them up (a string as
-/// itself, a number as its JSON): a multi-state's members each, as the CLI
-/// paints each its own (da-n2oa7). A boolean or an object names none.
-fn paint_names(state: &JsonValue, into: &mut BTreeSet<String>) {
+/// itself, a number as its JSON), each with the name its color is of: a
+/// multi-state's members each, as the CLI paints each its own (da-n2oa7), and
+/// an object by its label, `{balatro}`, in its id's color (da-65mbu). A
+/// boolean or an object with no id names none.
+fn paint_names(state: &JsonValue, into: &mut BTreeMap<String, String>) {
     match state {
-        JsonValue::String(s) => _ = into.insert(s.clone()),
-        JsonValue::Number(n) => _ = into.insert(n.to_string()),
+        JsonValue::String(s) => _ = into.insert(s.clone(), s.clone()),
+        JsonValue::Number(n) => _ = into.insert(n.to_string(), n.to_string()),
+        JsonValue::Object(o) => {
+            if let Some(id) = o.get("id").and_then(JsonValue::as_str) {
+                into.insert(format!("{{{id}}}"), id.to_string());
+            }
+        }
         JsonValue::Array(items) => items.iter().for_each(|v| paint_names(v, into)),
         _ => {}
     }
@@ -238,19 +245,19 @@ fn listing(db: &Db, by_field: &BTreeMap<String, Vec<JsonValue>>) -> Result<JsonV
                 let finished = latest.get(field).is_some_and(is_finished_state);
                 let spec = specs.get(field);
                 let color = field_hex(field, spec);
-                let mut state_names = BTreeSet::new();
+                let mut state_names = BTreeMap::new();
                 states.iter().for_each(|s| paint_names(s, &mut state_names));
                 if let Some(allowed) = spec.and_then(|s| s.allowed_states.as_deref()) {
-                    state_names.extend(allowed.iter().cloned());
+                    state_names.extend(allowed.iter().map(|s| (s.clone(), s.clone())));
                 }
                 let state_colors: JsonValue = state_names
                     .into_iter()
-                    .map(|s| {
+                    .map(|(s, of)| {
                         // `true` names on, which is painted in the field's color (da-qryu8).
                         let hex = if s == "true" {
                             color.clone()
                         } else {
-                            state_rgb(&s, spec).hex()
+                            state_rgb(&of, spec).hex()
                         };
                         (s, json!(hex))
                     })
@@ -734,5 +741,24 @@ mod tests {
             "the spec's override wins"
         );
         assert_eq!(mood["state_colors"].as_object().unwrap().len(), 2, "{mood}");
+    }
+
+    /// da-65mbu: an object state is keyed by its label, `{balatro}`, in its
+    /// id's color, as the tail paints it.
+    #[test]
+    fn an_object_state_is_its_label_in_its_ids_colour() {
+        let db = fresh_db();
+        entry_builder("game")
+            .verb(Verb::Switch)
+            .state(json!({"id": "balatro", "medium": "videogame"}))
+            .insert(&db);
+        let listing = compute_fields(&db).unwrap();
+        let colors = &listing[0]["state_colors"];
+        assert_eq!(
+            colors["{balatro}"],
+            state_rgb("balatro", None).hex(),
+            "{colors}"
+        );
+        assert_eq!(colors.as_object().unwrap().len(), 1, "{colors}");
     }
 }

@@ -15,7 +15,7 @@ use datum_core::visible::visible;
 use serde_json::{json, Value as JsonValue};
 
 use crate::args::{ShowFlag, StatesArgs};
-use crate::render::colors::state_rgb;
+use crate::render::colors::{state_rgb, structured_state_rgb};
 use crate::render::format_grid;
 use crate::render::state_truncate::state_label;
 
@@ -75,8 +75,13 @@ pub fn compute_states(db: &Db, field: &str) -> Result<JsonValue> {
             "archived": archived,
             "count": count,
             "last_used": last.map(|t: chrono::DateTime<chrono::Utc>| t.to_rfc3339()),
-            // A multi-state's color is each of its states', none of its own (da-dz32d).
-            "color": (!state.is_array()).then(|| state_rgb(&text, spec.as_ref()).hex()),
+            // A multi-state's color is each of its states', none of its own (da-dz32d);
+            // an object's its id's, as the tail paints it (da-65mbu).
+            "color": match &state {
+                JsonValue::Array(_) => None,
+                JsonValue::Object(o) => Some(structured_state_rgb(o, spec.as_ref()).hex()),
+                _ => Some(state_rgb(&text, spec.as_ref()).hex()),
+            },
             "description": spec.as_ref().and_then(|s| s.state_descriptions.get(&text)),
         })
     };
@@ -359,6 +364,25 @@ mod tests {
             "{table}"
         );
         assert!(!line("good ").contains("archived"), "{table}");
+    }
+
+    /// An object state is colored by its id, as the tail paints it: the
+    /// color a plain state of that name has (da-65mbu).
+    #[test]
+    fn an_object_state_is_colored_by_its_id() {
+        let db = fresh_db();
+        let state = json!({"id": "hades", "medium": "videogame"});
+        entry_builder("game")
+            .verb(Verb::Switch)
+            .state(state.clone())
+            .insert(&db);
+        let listing = compute_states(&db, "game").unwrap();
+        assert_eq!(listing["states"][0]["state"], state);
+        assert_eq!(
+            listing["states"][0]["color"],
+            state_rgb("hades", None).hex(),
+            "{listing}"
+        );
     }
 
     #[test]

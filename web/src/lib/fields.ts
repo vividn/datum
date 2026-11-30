@@ -31,7 +31,8 @@ export type FieldKind =
 	| { kind: 'moment' }
 	| { kind: 'on/off' }
 	/** `declared`: the states are its spec's, in its order, and not the ones it was logged with. */
-	| { kind: 'change'; states: string[]; declared?: true; sets?: string[][] }
+	/** `objects`: its object states by their labels, `{balatro}`, as `stateLabel` names them (da-65mbu). */
+	| { kind: 'change'; states: string[]; declared?: true; sets?: string[][]; objects?: Record<string, object> }
 	| { kind: 'record' }
 	| { kind: 'allday' };
 
@@ -121,10 +122,11 @@ export interface FieldButton {
  * never consulted.
  */
 export function kindFor(spec: FieldSpec | undefined, observed: unknown[] = []): FieldKind {
-	const strings = [...new Set(observed.filter((v): v is string => typeof v === 'string'))].sort();
+	const objects = Object.fromEntries(observed.flatMap((v) => (isObject(v) && stateLabel(v) ? [[stateLabel(v), v]] : [])));
+	const strings = [...new Set(observed.map(stateLabel).filter((v) => v !== undefined))].sort();
 	// The arrays it has been logged with, a multi-state each (da-a2cxa), as `fields --json` lists them.
 	const sets = observed.filter((v): v is string[] => Array.isArray(v) && v.length > 1 && v.every((s) => typeof s === 'string'));
-	const change = (states: string[], declared?: true): FieldKind => ({ kind: 'change', states, ...(declared ? { declared } : {}), ...(sets.length ? { sets } : {}) });
+	const change = (states: string[], declared?: true): FieldKind => ({ kind: 'change', states, ...(declared ? { declared } : {}), ...(sets.length ? { sets } : {}), ...(Object.keys(objects).length ? { objects } : {}) });
 
 	switch (spec?.verb) {
 		case 'switch':
@@ -144,6 +146,20 @@ export function kindFor(spec: FieldSpec | undefined, observed: unknown[] = []): 
 	if (strings.length > 0) return change(strings);
 	if (observed.some((v) => typeof v === 'boolean')) return { kind: 'on/off' };
 	return { kind: 'moment' };
+}
+
+const isObject = (s: unknown): s is Record<string, unknown> => !!s && typeof s === 'object' && !Array.isArray(s);
+
+/** A state as the CLI labels it: a string as itself, an object by its id, `{balatro}` (da-65mbu); undefined for any other. */
+export function stateLabel(s: unknown): string | undefined {
+	if (typeof s === 'string') return s;
+	return isObject(s) && typeof s.id === 'string' ? `{${s.id}}` : undefined;
+}
+
+/** A state as it is typed: an object state's label as its JSON, every key it holds, so the object logged is the one picked (da-65mbu). */
+export function typedState(button: FieldButton, state: string): string {
+	const object = button.shape.kind === 'change' ? button.shape.objects?.[state] : undefined;
+	return object ? JSON.stringify(object) : state;
 }
 
 /** A key the spec declares for the field (`keysOf`). */
@@ -274,7 +290,8 @@ const num = (n: unknown) => (typeof n === 'number' ? n : undefined);
 function standing(now: Map<string, unknown>, field: string): Pick<FieldButton, 'active' | 'current' | 'set'> {
 	const state = now.get(field);
 	const set = Array.isArray(state) && state.every((s) => typeof s === 'string') ? { set: state } : {};
-	return { active: now.has(field), current: state === true || (typeof state === 'string' && state !== '') ? state : undefined, ...set };
+	const label = stateLabel(state);
+	return { active: now.has(field), current: state === true ? true : label || undefined, ...set };
 }
 
 /**
@@ -695,7 +712,7 @@ export function lookOf(button: FieldButton, variant: SwitchLabel = 'field'): Loo
 export function pressArgv(button: FieldButton, state?: string): string[] {
 	const { kind } = button.shape;
 	if (kind === 'on/off') return [button.current ? 'off' : 'on', button.field];
-	return kind === 'change' ? ['change', button.field, state ?? ''] : [kind, button.field];
+	return kind === 'change' ? ['change', button.field, typedState(button, state ?? '')] : [kind, button.field];
 }
 
 /**
@@ -722,8 +739,9 @@ export function offLook(button: FieldButton): Look {
  * used; none twice, and none archived. Off is no state of the list.
  */
 export function listedStates(spec: string[], rows: StateUse[], sets: string[]): string[] {
-	const label = (s: unknown) => (Array.isArray(s) ? s.join(',') : typeof s === 'string' ? s : JSON.stringify(s));
-	const shown = (s: unknown) => (Array.isArray(s) ? sets.includes(label(s)) : ['string', 'number', 'boolean'].includes(typeof s) && s !== false && s !== 'false');
+	const label = (s: unknown) => (Array.isArray(s) ? s.join(',') : (stateLabel(s) ?? JSON.stringify(s)));
+	const shown = (s: unknown) =>
+		Array.isArray(s) ? sets.includes(label(s)) : (['string', 'number', 'boolean'].includes(typeof s) || stateLabel(s) !== undefined) && s !== false && s !== 'false';
 	const at = (r: StateUse) => (r.last_used ? Date.parse(r.last_used) : -Infinity);
 	const used = rows
 		.filter((r) => r.count > 0 && shown(r.state))

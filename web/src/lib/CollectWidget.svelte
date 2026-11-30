@@ -166,6 +166,7 @@
 		lookOf,
 		zoomed,
 		pressArgv,
+		typedState,
 		stateLook,
 		offLook,
 		type Look,
@@ -961,15 +962,22 @@
 		if (logs) leave(button, ['change']);
 	}
 
-	/** `states` as datum reads them: one state, or an array glued with commas (`happy,sad`), or the bracket form where a state holds a comma. */
-	const asOne = (states: string[]) => (states.length === 1 ? states[0] : states.some((s) => s.includes(',')) ? JSON.stringify(states) : states.join(','));
+	/**
+	 * `states` as datum reads them: one state, or an array glued with commas (`happy,sad`), or the bracket form where a
+	 * state holds a comma; an object state its JSON, whole (`typedState`, da-65mbu).
+	 */
+	const asOne = (button: FieldButton, states: string[]) => {
+		const typed = states.map((s) => typedState(button, s));
+		if (typed.length === 1) return typed[0];
+		return typed.some((s, i) => s !== states[i]) ? `[${typed.join(',')}]` : states.some((s) => s.includes(',')) ? JSON.stringify(states) : states.join(',');
+	};
 
 	/** The state pill: `states` as datum reads them, one state or an array, beside the field's pill; none takes it off. */
 	function place(button: FieldButton, states: string[]) {
 		pills.update((all) => {
 			const rest = all.filter((p) => p.id !== STATE_ID);
 			if (!states.length) return rest;
-			const pill: Pill = { id: STATE_ID, kind: 'state', text: shellJoin([asOne(states)]), color: button.stateColors[states[0]] ?? button.color };
+			const pill: Pill = { id: STATE_ID, kind: 'state', text: shellJoin([asOne(button, states)]), color: button.stateColors[states[0]] ?? button.color };
 			const at = rest.findIndex((p) => p.kind === 'field') + 1;
 			return [...rest.slice(0, at), pill, ...rest.slice(at)];
 		});
@@ -990,7 +998,7 @@
 	const fromOf = (b: FieldButton): string[] | null | undefined =>
 		!b.active ? null : (b.set ?? (b.current === true ? ['on'] : b.current === undefined ? undefined : [b.current]));
 	/** The transition tapped: the states gathered logged, as a state's tap logs one. */
-	const transit = (button: FieldButton, states: string[]) => (typesKeys('change', button) ? choose(button, asOne(states), true) : leave(button, ['change']));
+	const transit = (button: FieldButton, states: string[]) => (typesKeys('change', button) ? choose(button, asOne(button, states), true) : leave(button, ['change']));
 
 	function gather(button: FieldButton, state: string) {
 		const was = together ?? [];
@@ -1582,7 +1590,7 @@
 										style={vars({ fill: null, line: here.color, text: 'var(--ink-bright)', label: '' })}
 										{disabled}
 										data-transition
-										title={shellJoin(['change', here.field, asOne(moving)])}
+										title={shellJoin(['change', here.field, asOne(here, moving)])}
 										onclick={() => transit(here, moving)}
 										>{#if from !== undefined}{@render leg(here, from)}<span class="arrow">→</span>{/if}{@render leg(here, moving)}{#if duration && from !== undefined}<span
 												class="arrow">→</span

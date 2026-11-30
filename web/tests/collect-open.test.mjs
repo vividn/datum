@@ -402,6 +402,40 @@ describe('a field opened in collect', () => {
 		});
 	});
 
+	// vividn, 2026-11-30 (da-65mbu): «the collect widget doesn't understand complex state {.id="balatro"
+	// .medium="videogame"}, and it should. It should be able to display and let you select history of complex state just
+	// like any other state, and should be filled in with the id color of the current state (right now it is empty and
+	// looks off)».
+	test('an object state is a state: listed by its label in its id’s color, the chip filled with it, and a tap logs it whole', async () => {
+		const lines = ['change game .id=balatro .medium=videogame -t 10:00', 'change game .id=hades .medium=videogame -t 11:00', 'change game .id=balatro .medium=videogame -t 12:00'];
+		await opening(lines, 'game', async (app, button) => {
+			const { page } = app;
+			const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+			const row = JSON.parse((await app.run(['fields', '--json'])).stdout).find((r) => r.field === 'game');
+			// The id's color, which a plain state of that name has too, as the tail paints it.
+			const idColor = async (id) => {
+				await app.run(['change', 'colors', id, '-y']);
+				return JSON.parse((await app.run(['fields', '--json'])).stdout).find((r) => r.field === 'colors').state_colors[id];
+			};
+			const [balatro, hades] = [await idColor('balatro'), await idColor('hades')];
+			assert.deepEqual(row.state_colors, { '{balatro}': balatro, '{hades}': hades });
+			const fill = () => button.evaluate((b) => getComputedStyle(b).backgroundColor);
+			assert.equal(await fill(), rgb(balatro), 'the chip is not filled with the state now’s id color');
+			await button.click();
+			assert.deepEqual(await listed(page, '{hades}'), ['off', '{balatro}', '{hades}']);
+			for (const [state, color] of [['{balatro}', balatro], ['{hades}', hades]]) {
+				const drawn = page.locator(`${OPEN} [data-state="${state}"]`);
+				assert.equal((await drawn.textContent()).replace('!', ''), state);
+				assert.equal(await drawn.evaluate((el) => getComputedStyle(el).backgroundColor), rgb(color), `${state} is not its id’s color`);
+			}
+			await page.locator(`${OPEN} [data-state="{hades}"]`).click();
+			await page.locator(OPEN).waitFor({ state: 'detached' });
+			await app.idle();
+			assert.deepEqual(JSON.parse((await app.run(['tail', 'game', '-n', '1', '--json'])).stdout).rows[0].state, { id: 'hades', medium: 'videogame' });
+			assert.equal(await until(fill, (c) => c === rgb(hades), 5000).catch(() => fill()), rgb(hades), 'the chip is not filled with hades’ color');
+		});
+	});
+
 	// vividn, 2026-11-11: «when on is then enabled, it appears of course then as the second state in the collect widgets
 	// state view» (da-qryu8): setup's on lists `true`, drawn «on» in the field's color, after off.
 	test('a field that takes true lists on second, after off, in the field’s color, and logs it', async () => {
