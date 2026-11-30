@@ -15,7 +15,6 @@ use datum_core::shape::{is_hidden_state, is_off_state};
 use datum_core::visible::visible;
 use serde_json::Value as JsonValue;
 use std::cell::Cell;
-use std::io::IsTerminal;
 use std::marker::PhantomData;
 use unicode_width::UnicodeWidthChar;
 
@@ -345,7 +344,7 @@ pub(crate) fn color_enabled() -> bool {
     color_decision(
         env_truthy("NO_COLOR"),
         env_truthy("CLICOLOR_FORCE") || env_truthy("FORCE_COLOR"),
-        std::io::stdout().is_terminal(),
+        super::term_layout::is_stdout_tty(),
     )
 }
 

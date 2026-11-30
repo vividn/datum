@@ -15,8 +15,16 @@
 //!    closing reset (`\x1b[0m`) so the trailing pad doesn't inherit
 //!    whatever background colour was open at the truncation point.
 
+#[cfg(not(unix))]
 use std::io::IsTerminal;
 use unicode_width::UnicodeWidthChar;
+
+/// The fd whose terminal stdout's is: 1, or the copy of it an `--atomic`
+/// script keeps while fd 1 holds what its lines print (da-qymsb), so they
+/// paint and fit as they would printed straight to it.
+#[cfg(unix)]
+pub static TTY_FD: std::sync::atomic::AtomicI32 =
+    std::sync::atomic::AtomicI32::new(libc::STDOUT_FILENO);
 
 /// Live `TIOCGWINSZ` query against stdout. Returns `(cols, rows)`, or
 /// `None` if the ioctl fails (stdout not a tty, or kernel reports a
@@ -35,10 +43,8 @@ fn query_winsize() -> Option<(usize, usize)> {
     // winsize layout.
     unsafe {
         let mut sz: libc::winsize = std::mem::zeroed();
-        if libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut sz) == 0
-            && sz.ws_col > 0
-            && sz.ws_row > 0
-        {
+        let fd = TTY_FD.load(std::sync::atomic::Ordering::Relaxed);
+        if libc::ioctl(fd, libc::TIOCGWINSZ, &mut sz) == 0 && sz.ws_col > 0 && sz.ws_row > 0 {
             Some((sz.ws_col as usize, sz.ws_row as usize))
         } else {
             None
@@ -134,6 +140,10 @@ fn env_dim_or(var: &str, min: usize, fallback: usize) -> usize {
 /// output stays on the legacy fixed-width path so scripts get the
 /// stable behaviour they expect.
 pub fn is_stdout_tty() -> bool {
+    #[cfg(unix)]
+    // SAFETY: `isatty` reads a descriptor and nothing else.
+    return unsafe { libc::isatty(TTY_FD.load(std::sync::atomic::Ordering::Relaxed)) == 1 };
+    #[cfg(not(unix))]
     std::io::stdout().is_terminal()
 }
 

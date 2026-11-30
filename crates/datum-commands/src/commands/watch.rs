@@ -12,7 +12,6 @@
 //! still advance even when the database is idle. Callers that visualize a
 //! purely historical window pass `None` to skip the tick.
 
-use std::io::IsTerminal;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -30,7 +29,7 @@ pub const CLEAR: &str = "\x1b[2J\x1b[H";
 /// [`CLEAR`] when stdout is a terminal, and nothing piped: there frames
 /// follow one another, and a tsv, csv or json stream holds no escapes.
 pub fn clear_on_terminal() -> &'static str {
-    if std::io::stdout().is_terminal() {
+    if crate::render::term_layout::is_stdout_tty() {
         CLEAR
     } else {
         ""

@@ -80,8 +80,7 @@ pub fn nowview(args: NowviewArgs, db: &Db) -> Result<()> {
 }
 
 fn stdout_is_tty() -> bool {
-    use std::io::IsTerminal;
-    std::io::stdout().is_terminal()
+    crate::render::term_layout::is_stdout_tty()
 }
 
 /// Decide nowview's periodic-refresh: 60s when we're writing somewhere a

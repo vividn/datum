@@ -521,11 +521,23 @@ pub fn script(args: &ScriptArgs, db_hint: Option<&str>) -> Result<()> {
         (false, false) => (db, None),
     };
     let _queued = queues.then(datum_commands::render::Queued::hold);
-    // Its lines echo entries the snapshot alone holds until it lands.
+    // Its lines echo entries the snapshot alone holds until it lands, so
+    // stdout holds them until then, and a stop prints none (da-qymsb).
     #[cfg(unix)]
     let interrupt = spool
         .as_ref()
         .map(|_| datum_commands::interrupt::Said::install());
+    #[cfg(unix)]
+    let held = match spool
+        .as_ref()
+        .map(|_| datum_commands::interrupt::Hold::install())
+    {
+        Some(Err(e)) => {
+            eprintln!("note: cannot hold stdout ({e}): its lines print as they run, landed or not");
+            None
+        }
+        held => held.and_then(Result::ok),
+    };
     // A copy's lines run on it alone: a lock or a question never reaches
     // the file.
     let on_file = (!args.dry_run && !args.atomic).then_some(path.as_str());
@@ -590,6 +602,12 @@ pub fn script(args: &ScriptArgs, db_hint: Option<&str>) -> Result<()> {
         let db = Db::open(&path)?;
         if let Some(e) = db.drain_spool().map_or_else(Some, |d| d.stuck) {
             anyhow::bail!("the script is queued in {path}.spool, and did not land: {e}");
+        }
+        #[cfg(unix)]
+        match held.map(datum_commands::interrupt::Hold::release) {
+            Some(Err(e)) if e.kind() == std::io::ErrorKind::BrokenPipe => broke = true,
+            Some(r) => r.context("the script landed, but its lines could not be printed")?,
+            None => {}
         }
         if db.spool_waiting() {
             eprintln!("note: another holds the write lock: the script is queued, and lands at the next command");

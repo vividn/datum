@@ -20,8 +20,6 @@
 //! clear before each redraw is gated on stdout being a TTY so piped
 //! output (`--format tsv | tee …`) stays free of escape bytes.
 
-use std::io::IsTerminal;
-
 use anyhow::{Context, Result};
 use datum_core::db::{Db, ViewResult};
 use datum_core::visible::visible;
@@ -87,7 +85,7 @@ fn render_once(args: &ViewArgs, db: &Db) -> Result<()> {
 fn resolve_format(f: ViewFormat) -> ViewFormat {
     match f {
         ViewFormat::Auto => {
-            if std::io::stdout().is_terminal() {
+            if crate::render::term_layout::is_stdout_tty() {
                 ViewFormat::Pretty
             } else {
                 ViewFormat::Tsv

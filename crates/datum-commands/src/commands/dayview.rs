@@ -69,8 +69,7 @@ pub fn dayview(args: DayviewArgs, db: &Db) -> Result<()> {
 }
 
 fn stdout_is_tty() -> bool {
-    use std::io::IsTerminal;
-    std::io::stdout().is_terminal()
+    crate::render::term_layout::is_stdout_tty()
 }
 
 /// Resolve `--end-date` against `today`, defaulting to `today` when absent.

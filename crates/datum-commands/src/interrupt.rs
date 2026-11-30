@@ -1,6 +1,7 @@
-//! Ctrl-C while an `--atomic` script's lines run (da-ykeor): each has echoed
-//! an entry, none written, so it says so, as a failing line does, before
+//! Ctrl-C while an `--atomic` script's lines run (da-ykeor): each has run on
+//! a snapshot, none written, so it says so, as a failing line does, before
 //! SIGINT ends the process as it would have. A SIGINT ignored stays ignored.
+//! What the lines print is held meanwhile, and printed once it lands.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -72,5 +73,70 @@ extern "C" fn said(_: libc::c_int) {
         libc::write(2, buf.as_ptr().cast(), len);
         libc::signal(libc::SIGINT, libc::SIG_DFL);
         libc::raise(libc::SIGINT);
+    }
+}
+
+/// What an `--atomic` script's lines print, held until it lands (da-qymsb):
+/// fd 1 is an unnamed file meanwhile, so a stop or a Ctrl-C leaves stdout
+/// claiming no write that never happened. Dropped, it prints none of it.
+#[cfg(feature = "native")]
+pub struct Hold {
+    file: std::fs::File,
+    out: Option<std::os::fd::OwnedFd>,
+}
+
+#[cfg(feature = "native")]
+impl Hold {
+    pub fn install() -> std::io::Result<Self> {
+        use std::os::fd::{AsRawFd, FromRawFd};
+        std::io::Write::flush(&mut std::io::stdout())?;
+        let file = tempfile::tempfile()?;
+        // SAFETY: `dup` and `dup2` of descriptors this process holds; the
+        // copy is owned from here, so it closes on every path.
+        let out = unsafe {
+            let fd = libc::dup(libc::STDOUT_FILENO);
+            if fd < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            let out = std::os::fd::OwnedFd::from_raw_fd(fd);
+            if libc::dup2(file.as_raw_fd(), libc::STDOUT_FILENO) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            out
+        };
+        crate::render::term_layout::TTY_FD.store(out.as_raw_fd(), Ordering::Relaxed);
+        Ok(Self {
+            file,
+            out: Some(out),
+        })
+    }
+
+    /// Stdout put back, and what it held printed there: an error for a
+    /// reader gone.
+    pub fn release(mut self) -> std::io::Result<()> {
+        use std::io::{Seek, Write};
+        self.restore();
+        self.file.rewind()?;
+        let mut stdout = std::io::stdout().lock();
+        std::io::copy(&mut self.file, &mut stdout)?;
+        stdout.flush()
+    }
+
+    fn restore(&mut self) {
+        use std::os::fd::AsRawFd;
+        if let Some(out) = self.out.take() {
+            // What the lines left buffered goes to the file, not to stdout.
+            let _ = std::io::Write::flush(&mut std::io::stdout());
+            // SAFETY: `dup2` of a descriptor this process holds.
+            unsafe { libc::dup2(out.as_raw_fd(), libc::STDOUT_FILENO) };
+            crate::render::term_layout::TTY_FD.store(libc::STDOUT_FILENO, Ordering::Relaxed);
+        }
+    }
+}
+
+#[cfg(feature = "native")]
+impl Drop for Hold {
+    fn drop(&mut self) {
+        self.restore();
     }
 }

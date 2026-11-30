@@ -132,6 +132,42 @@ fn atomic_leaves_nothing_after_a_failure() {
     assert_eq!(env.fields(), ["seed"]);
 }
 
+/// da-qymsb: an atomic script that does not land prints nothing on stdout,
+/// so `script --atomic > log` holds no write that never happened: not for a
+/// line that fails, nor for one it refuses. One that lands prints each line.
+#[test]
+fn an_atomic_script_that_does_not_land_claims_no_write() {
+    for lines in [
+        &["moment at1 -y -t 9:00", "nosuchcommand"][..],
+        &["on sleep -y -t 22:00", "off sleep -y -t 23:00 -L on"],
+    ] {
+        let env = Env::new();
+        let out = env.script(lines, &["--atomic"]);
+        assert_eq!(out.status.code(), Some(1), "{lines:?}: {}", stderr(&out));
+        assert!(
+            stderr(&out).contains("stopped at line 2: nothing was written"),
+            "{lines:?}: {}",
+            stderr(&out)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "", "{lines:?}");
+        assert_eq!(env.fields(), Vec::<String>::new());
+    }
+
+    let env = Env::new();
+    let out = env.script(
+        &["moment at1 -y -t 9:00", "moment at2 -y -t 9:05"],
+        &["--atomic"],
+    );
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout)
+            .matches("MOMENT")
+            .count(),
+        2
+    );
+    assert_eq!(env.fields(), ["at1", "at2"]);
+}
+
 #[test]
 fn an_atomic_script_is_one_undo() {
     let env = Env::new();
@@ -261,17 +297,58 @@ fn interrupted(env: &Env, flags: &[&str]) -> (Output, Option<i32>) {
     (out, signal)
 }
 
+/// Ctrl-C to `script - --atomic` once it has run a line and is reading the
+/// next: an atomic script prints nothing until it lands (da-qymsb), so a
+/// `--dry-run` line's note on stderr says the lines before it ran.
+#[cfg(unix)]
+fn interrupted_atomic(env: &Env) -> (Output, Option<i32>) {
+    use std::io::{BufRead, Write};
+    use std::os::unix::process::ExitStatusExt;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+        .args(["script", "-", "--atomic"])
+        .env("DATUM_DB", &env.db)
+        .env("DATUM_HOME", &env.home)
+        .env("DATUM_CONFIG_HOME", &env.home)
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin
+        .write_all(b"moment intr1 -y -t 9:00\nmoment probe --dry-run\n")
+        .unwrap();
+    stdin.flush().unwrap();
+    let mut stderr = std::io::BufReader::new(child.stderr.take().unwrap());
+    let mut said = String::new();
+    while !said.contains("[dry-run]") {
+        assert_ne!(stderr.read_line(&mut said).unwrap(), 0, "{said}");
+    }
+    // SAFETY: a signal to the child this test spawned and has not reaped.
+    unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGINT) };
+    let mut rest = String::new();
+    std::io::Read::read_to_string(&mut stderr, &mut rest).unwrap();
+    drop(stdin);
+    let mut out = child.wait_with_output().unwrap();
+    out.stderr = (said + &rest).into_bytes();
+    let signal = out.status.signal();
+    (out, signal)
+}
+
 /// da-ykeor: an atomic script's echoes were never written, so its Ctrl-C
-/// says so, as a failing line does; a plain script's were, and says nothing.
+/// says so, as a failing line does, and its stdout claims none of them
+/// (da-qymsb); a plain script's were, and says nothing.
 #[cfg(unix)]
 #[test]
 fn ctrl_c_during_an_atomic_script_says_nothing_was_written() {
     let env = Env::new();
-    let (out, signal) = interrupted(&env, &["--atomic"]);
+    let (out, signal) = interrupted_atomic(&env);
     assert_eq!(signal, Some(libc::SIGINT), "{}", stderr(&out));
     let err = stderr(&out);
     assert!(err.contains("Error: stopped at line "), "{err}");
     assert!(err.contains(": interrupted, nothing was written"), "{err}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "");
     assert_eq!(env.fields(), Vec::<String>::new());
 
     let env = Env::new();
