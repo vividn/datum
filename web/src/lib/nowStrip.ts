@@ -51,9 +51,10 @@ export function framed(spans: [number, number][]): { at: number; span: number } 
  * `LAYER_HEIGHT` across; a dot's `h` its height, `aspect` its width over it,
  * `glyph` the field's symbol, drawn in place of its circle as datum draws it).
  * `fill` null is an end: its field's lane is drawn only before `from`, so
- * what is beneath shows through.
+ * what is beneath shows through. A list of colors is a multi-state's, striped
+ * as datum stripes it (`stripe_pattern_id`), `none` for a member that is off.
  */
-export type Mark = { field: string; from: number; to: number; y: number; h: number; fill: string | null; dot?: boolean; aspect?: number; glyph?: string };
+export type Mark = { field: string; from: number; to: number; y: number; h: number; fill: string | string[] | null; dot?: boolean; aspect?: number; glyph?: string };
 
 /** A tap's mark, and once its write landed, the epoch a layer must be asked at to hold it. */
 export type Tap = { mark: Mark; after?: number };
@@ -159,10 +160,14 @@ export function laid(
 	return { node, edges, dots };
 }
 
+/** A state datum reads as the field off: `false` in any case, TRACKED, and the words `off` is (`SWITCH_PROMOTE_VERBS`). */
+const isOff = (state: string) => /^false$/i.test(state) || ['TRACKED', 'off', 'end', 'stop'].includes(state);
+
 /**
  * What a press of `argv` at `at` adds to the strip before the database
  * answers: a moment's dot, its field's glyph where it has one (da-of2g9), an `on`'s block in the field's colour, a change's
- * in its state's, an `off`'s end. An old word for each, `start` and
+ * in its state's, striped in each of its states' where it names several (`a,b`, a comma glued to what follows), an
+ * `off`'s end, and a change to off's (da-kfc2z). An old word for each, `start` and
  * the rest, is read as the CLI reads it (`pendingCommand`). Null for anything else, a time or a length
  * with it included, which the strip's last second would not show where it lands.
  */
@@ -178,8 +183,11 @@ export function pendingOf(argv: string[], fields: FieldButton[], at: number): Ma
 	if (command === 'moment' && bare) return { ...band, to: at, y: band.y + (band.h - dot) / 2, h: dot, fill: button.color, dot: true, aspect: button.dotAspect, glyph: button.glyph };
 	if (command === 'on' && bare) return { ...band, fill: button.color };
 	if (command === 'off' && bare) return { ...band, fill: null };
-	if (command === 'change' && state) return { ...band, fill: button.stateColors[state] ?? button.color };
-	return null;
+	if (command !== 'change' || !state) return null;
+	if (isOff(state)) return { ...band, fill: null };
+	const parts = state.replace(/,$/, '').split(/,(?=\S)/).filter(Boolean);
+	const colors = parts.map((s) => (isOff(s) ? 'none' : (button.stateColors[s] ?? button.color)));
+	return colors.length ? { ...band, fill: colors.length > 1 ? colors : colors[0] } : null;
 }
 
 /**

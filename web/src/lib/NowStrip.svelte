@@ -87,14 +87,15 @@
 
 	/** `v` along time, as a translation. */
 	const to = (v: number) => (vertical ? `translate(0 ${v})` : `translate(${v} 0)`);
-	/** The strip's copies of the stripes, and how far `.strip-slide` has moved its marks. */
+	/** The strip's copies of the stripes, a tap's own, and how far `.strip-slide` has moved its marks. */
 	let stripes: SVGDefsElement | undefined;
+	let tapStripes = $state<SVGDefsElement>();
 	let slid = 0;
 	/** The marks moved `v` along time, and every stripe moved back as far, so it stands where the layer drew it. */
 	function slideTo(v: number) {
 		slid = v;
 		flow?.setAttribute('transform', to(v));
-		for (const p of stripes?.children ?? []) p.setAttribute('patternTransform', `${to(-v)} ${(p as SVGElement).dataset.drawn}`);
+		for (const p of [...(stripes?.children ?? []), ...(tapStripes?.children ?? [])]) p.setAttribute('patternTransform', `${to(-v)} ${(p as SVGElement).dataset.drawn}`);
 	}
 
 	const NS = 'http://www.w3.org/2000/svg';
@@ -105,7 +106,7 @@
 	 */
 	function tapMark(m: (typeof taps)[number]): SVGElement {
 		const el = document.createElementNS(NS, m.dot ? 'circle' : 'rect');
-		const mark = { class: 'pending', 'data-mark': m.field, fill: m.fill ?? undefined };
+		const mark = { class: 'pending', 'data-mark': m.field, fill: Array.isArray(m.fill) ? `url(#${striped(m.fill, m.h)})` : (m.fill ?? undefined) };
 		if (!m.dot) {
 			const [x, ry] = xy(m.x, m.y * y);
 			const [w, h] = xy(m.w, m.h * y);
@@ -122,6 +123,19 @@
 		const g = document.createElementNS(NS, 'g');
 		g.append(put(el, { 'fill-opacity': 0 }), glyph);
 		return g;
+	}
+
+	/**
+	 * A multi-state's stripes as datum draws them (`stripe_pattern_id`): 8 wide a state, in order, turned 45°, the tile
+	 * the band's height, so the layer's mark that replaces it is the same stripes where they stand (da-kfc2z).
+	 */
+	function striped(colors: string[], h: number): string {
+		const p = put(document.createElementNS(NS, 'pattern'), { id: `${prefix}tap-${++ends}`, patternUnits: 'userSpaceOnUse', width: 8 * colors.length, height: h });
+		p.dataset.drawn = 'rotate(45)';
+		p.setAttribute('patternTransform', `${to(-slid)} rotate(45)`);
+		p.append(...colors.map((fill, i) => put(document.createElementNS(NS, 'rect'), { x: 8 * i, y: 0, width: 8, height: h, fill })));
+		tapStripes?.append(p);
+		return p.id;
 	}
 
 	// The layer, and each tap's mark at the end of its field's lane in the stretch holding now, the last, a lane of
@@ -148,7 +162,7 @@
 			into.append(clip, before);
 			return () => (clip.remove(), before.replaceWith(...before.childNodes));
 		});
-		return () => undo.reverse().forEach((f) => f());
+		return () => (undo.reverse().forEach((f) => f()), tapStripes?.replaceChildren());
 	});
 
 	/**
@@ -211,6 +225,7 @@
 
 <svg class="now-strip" class:mirrored {width} {height} aria-hidden="true" bind:this={svg}>
 	<defs use:patterns={doc}></defs>
+	<defs bind:this={tapStripes}></defs>
 	<g class="strip-slide" bind:this={flow}>
 		<g bind:this={layer}></g>
 	</g>

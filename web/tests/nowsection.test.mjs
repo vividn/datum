@@ -334,13 +334,18 @@ describe('a sweep moves nothing but what is new', () => {
 // vividn, 2026-11-06 (da-kqloo): «when turning a bar(on/off,change) off, that is drawn over another bar, the wipe in
 // nowview and now section of collect widget make the bar drawn black, which is then visible on the bar beneath it. it
 // should wipe transparent instead».
+//
+// vividn, 2026-11-30 (da-kfc2z): «when turning a field off it shows the color of the field while sweeping, rather than
+// transparency»: a change field, which collect turns off as `change over false`, and one in a multi-state.
 describe('an end wipes its own bar transparent', () => {
-	/** `over` drawn across the middle of `under`, both on. */
-	const STACKED = [
-		at('under', 'start', 0.5, { height: 0.3, z_index: 1, color: '#2050e0' }),
-		at('over', 'start', 0.55, { height: 0.1, z_index: 2, color: '#e03020' }),
-		'start under',
-		'start over'
+	const UNDER = [at('under', 'start', 0.5, { height: 0.3, z_index: 1, color: '#2050e0' }), 'start under'];
+	const OVER = { height: 0.1, z_index: 2, color: '#e03020' };
+	const STATES = { vertical: '#e0a020', sit: '#20c040' };
+	/** `over` drawn across the middle of `under`, both on, and how collect turns it off: its button, or off in its listing. */
+	const CASES = [
+		{ what: 'an on/off field', seed: [at('over', 'start', 0.55, OVER), 'start over'], listing: false },
+		{ what: 'a change field', seed: [at('over', 'switch', 0.55, { ...OVER, state_colors: STATES }), 'switch over sit'], listing: true },
+		{ what: 'a striped multi-state', seed: [at('over', 'switch', 0.55, { ...OVER, state_colors: STATES }), 'switch over vertical,sit'], listing: true }
 	];
 
 	/**
@@ -380,28 +385,87 @@ describe('an end wipes its own bar transparent', () => {
 			assert.equal(apart(over, under) <= 12, shows, `${when}, the ${name} strip paints ${over} in over's band, under's being ${under}`);
 	};
 
-	test('in both strips, during the wipe and after it, the bar beneath shows where the ended bar was', async () => {
+	for (const { what, seed, listing } of CASES)
+		test(`in both strips, during the wipe and after it, the bar beneath shows where the ended bar was: ${what}`, async () => {
+			await withApp(
+				async (app) => {
+					for (const line of [...UNDER, ...seed]) {
+						assert.equal((await app.runLine(line)).code, 0, line);
+						await app.clock.forward(60_000);
+					}
+					await app.reload();
+					const { page } = app;
+					await page.locator(STRIPS.nowview[0]).waitFor({ state: 'attached' });
+					const button = page.locator(`${COLLECT} [data-field="over"]`).first();
+					await button.waitFor();
+					await app.idle();
+					await through(page, 'before the end', false);
+					// A change field is turned off from its listing, as collect sends it: `change over false`.
+					const off = listing ? page.locator(`${COLLECT} .collect.open [data-off]`) : button;
+					if (listing) await button.click();
+					await off.waitFor();
+					// The files held, the end waits: what is drawn is the tap's own.
+					await holdFiles(page);
+					await off.click();
+					await app.clock.forward(250);
+					await through(page, 'halfway through the wipe');
+					await app.clock.forward(500);
+					await through(page, 'the wipe past');
+					await release(page);
+					await until(async () => (await app.runLine('get over::state')).stdout.trim(), (s) => s === 'false');
+					assert.deepEqual(app.errors, []);
+				},
+				{ clock: todayAt(15), desk: desk(), viewport: { width: 1000, height: 800 } }
+			);
+		});
+});
+
+// vividn, 2026-11-30 (da-kfc2z): «stripes aren't swept appropriately».
+describe('a multi-state sweeps in striped', () => {
+	const STATES = { vertical: '#e0a020', sit: '#20c040' };
+	/** Each strip's paint of the tap's own mark of `field`: its fill, or the colors of the stripes it is filled with. */
+	const pending = (page, field) =>
+		page.evaluate(
+			({ strips, field }) =>
+				Object.fromEntries(
+					Object.entries(strips).map(([name, [selector]]) => {
+						const svg = document.querySelector(selector);
+						const fill = svg?.querySelector(`rect.pending[data-mark="${field}"]`)?.getAttribute('fill');
+						const pattern = fill?.startsWith('url(#') && svg.querySelector(`pattern[id="${fill.slice(5, -1)}"]`);
+						return [name, pattern ? [...pattern.querySelectorAll('rect')].map((r) => r.getAttribute('fill')) : (fill ?? null)];
+					})
+				),
+			{ strips: STRIPS, field }
+		);
+
+	test("in both strips, a field switched to vertical,sit from collect is striped in both states' colors as it sweeps in", async () => {
 		await withApp(
 			async (app) => {
-				for (const line of STACKED) {
+				// Each state logged, so collect's listing offers the multi-state; posture is in sit.
+				for (const line of [at('posture', 'switch', 0.4, { color: '#2facb7', state_colors: STATES }), 'switch posture vertical,sit', 'switch posture sit']) {
 					assert.equal((await app.runLine(line)).code, 0, line);
 					await app.clock.forward(60_000);
 				}
 				await app.reload();
 				const { page } = app;
 				await page.locator(STRIPS.nowview[0]).waitFor({ state: 'attached' });
-				await page.locator(`${COLLECT} [data-field="over"]`).first().waitFor();
+				await page.locator(`${COLLECT} [data-field="posture"]`).first().click();
+				const both = page.locator(`${COLLECT} .collect.open [data-state="vertical,sit"]`);
+				await both.waitFor();
 				await app.idle();
-				await through(page, 'before the end', false);
-				// The files held, the end waits: what is drawn is the tap's own.
+				// The files held, the change waits: what sweeps in is the tap's own mark.
 				await holdFiles(page);
-				await page.locator(`${COLLECT} [data-field="over"]`).first().click();
-				await app.clock.forward(250);
-				await through(page, 'halfway through the wipe');
-				await app.clock.forward(500);
-				await through(page, 'the wipe past');
+				await both.click();
+				for (const [when, ms] of [['as it enters', 0], ['halfway', 250]]) {
+					await app.clock.forward(ms);
+					const seen = await until(
+						() => pending(page, 'posture'),
+						(seen) => Object.values(seen).every((paint) => paint !== null)
+					);
+					for (const [name, paint] of Object.entries(seen)) assert.deepEqual(paint, [STATES.vertical, STATES.sit], `${when}, the ${name} strip paints ${JSON.stringify(paint)}`);
+				}
 				await release(page);
-				await until(async () => (await app.runLine('get over::state')).stdout.trim(), (s) => s === 'false');
+				await until(async () => (await app.runLine('get posture::state')).stdout.trim(), (s) => s.includes('vertical'));
 				assert.deepEqual(app.errors, []);
 			},
 			{ clock: todayAt(15), desk: desk(), viewport: { width: 1000, height: 800 } }
