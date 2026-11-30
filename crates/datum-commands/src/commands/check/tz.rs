@@ -341,7 +341,9 @@ fn off_declared(db: &Db, entries: &[Entry]) -> Result<Vec<(Entry, String, String
 
 /// The entries in a run of fewer than [`NEIGHBOURS`] in one zone, where the
 /// entries either side of the run agree on another ([`agreed_zone`],
-/// da-h8dvi): a spike. A move is a step, and a run as long as the window
+/// da-h8dvi), or the run just before it and those after it do (da-rtbzh: a row
+/// just after a move, the rows before it still mostly the old zone): a spike.
+/// A move is a step, and a run as long as the window
 /// is taken for one, and a run at either end of the record, with nothing on
 /// one side, is not a spike. A warning, as a short trip logged once or twice
 /// looks the same.
@@ -404,7 +406,8 @@ fn off_zone(db: &Db, near: Option<&BTreeSet<String>>) -> Result<Vec<(Entry, Stri
 const REACH: usize = 4 * NEIGHBOURS + 2;
 
 /// The rows of `zoned` in a run of fewer than [`NEIGHBOURS`] in one zone
-/// whose neighbors agree on another, each with that zone.
+/// whose neighbors agree on another, or whose run just before and the rows
+/// after agree on one, each with that zone.
 fn spikes(zoned: &[(i64, String)]) -> Vec<(usize, String)> {
     let zones: Vec<&str> = zoned.iter().map(|(_, z)| z.as_str()).collect();
     let mut off = Vec::new();
@@ -414,8 +417,11 @@ fn spikes(zoned: &[(i64, String)]) -> Vec<(usize, String)> {
         let before = &zones[start.saturating_sub(NEIGHBOURS)..start];
         let after = &zones[end..(end + NEIGHBOURS).min(zones.len())];
         let own = run[0].1.as_str();
+        // Or the run just before it and those after it agree (da-rtbzh): it
+        // sits in that zone's stretch, past where a move began it.
+        let just_before = &zones[start.saturating_sub(1)..start];
         let around = (run.len() < NEIGHBOURS)
-            .then(|| agreed_zone(before, after))
+            .then(|| agreed_zone(before, after).or_else(|| agreed_zone(just_before, after)))
             .flatten()
             .filter(|z| **z != own);
         if let Some(around) = around {
@@ -599,6 +605,54 @@ mod tests {
         assert!(off_hours("TBBB").is_empty());
         // Two spikes a run of two apart are each found.
         assert_eq!(off_hours("BTBBTBBB").len(), 2);
+    }
+
+    /// da-rtbzh: a move known only from the entries' zones, and a row just
+    /// after it still in the old zone. The three before that row hold the old
+    /// zone, but the run just before it and the rows after it agree on the
+    /// new one: it sits in the new zone's stretch, past where it began.
+    #[test]
+    fn tz_check_flags_the_old_zone_just_after_a_move() {
+        let berlin = "Europe/Berlin, around Asia/Tokyo".to_string();
+        assert_eq!(off_hours("BBBBBTBTTTT"), std::slice::from_ref(&berlin));
+        assert!(off_hours("BBBBBTTTT").is_empty());
+        assert!(off_hours("BBBBBTTTTTT").is_empty());
+        // A return of two: the one row in the new zone before it reads
+        // either way, as a spike in the old stretch or the move, so both
+        // are named.
+        let off = off_hours("BBBBBTBBTTTT");
+        assert_eq!(off.iter().filter(|o| **o == berlin).count(), 2, "{off:?}");
+    }
+
+    /// da-rtbzh, as vividn met it: +7 to +1, the move logged at 1am +7's day
+    /// and a row at 3am +7 after it is named, around Berlin; the move is not.
+    #[test]
+    fn tz_check_flags_the_reproduction_after_a_move() {
+        let db = Db::open_in_memory().unwrap();
+        let log = |field: &str, utc: &str, zone: &str| {
+            let occur = DatumTime::from_utc_and_tz(t_at(utc).utc, zone).unwrap();
+            let e = Entry::new_legacy(field, Verb::Point, None, None, Some(occur), None, "d1");
+            db.insert_entry(&e).unwrap();
+        };
+        for h in ["03", "07", "11", "14", "16"] {
+            log(
+                "bangkok",
+                &format!("2026-11-01T{h}:00:00+00:00"),
+                "Asia/Bangkok",
+            );
+        }
+        log("moved", "2026-11-01T18:30:00+00:00", "Europe/Berlin");
+        log("stray", "2026-11-01T20:00:00+00:00", "Asia/Bangkok");
+        for t in ["01T20:30", "01T21:30", "02T07:00", "02T11:00"] {
+            log("berlin", &format!("2026-11-{t}:00+00:00"), "Europe/Berlin");
+        }
+        let issues = collect_tz_drift(&db, &all(&db), false, None).unwrap();
+        let found: Vec<(&str, &str)> = (issues.iter())
+            .filter(|i| i.category == "tz_off_neighbours")
+            .flat_map(|i| &i.entries)
+            .map(|e| (e.field.as_str(), e.state.as_str()))
+            .collect();
+        assert_eq!(found, [("stray", "Asia/Bangkok, around Europe/Berlin")]);
     }
 
     /// An in-sync row (offset derived correctly at construction) produces no
