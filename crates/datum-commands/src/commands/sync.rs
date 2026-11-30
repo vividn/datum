@@ -2332,7 +2332,10 @@ fn members(db: &Db, json: bool, show_revoked: bool) -> Result<()> {
                 })
             })
             .collect();
-        let mut out = json!({"chain": chain.id, "admins": admins, "members": members});
+        let removed: Vec<Value> = (chain.removed_admins.iter())
+            .map(|a| json!({"key": a.key, "label": a.label}))
+            .collect();
+        let mut out = json!({"chain": chain.id, "admins": admins, "removed_admins": removed, "members": members});
         // A chain of one may be joining another (da-4qpwf).
         if let Some(j) = &pending {
             out["pending_join"] = pending_json(j);

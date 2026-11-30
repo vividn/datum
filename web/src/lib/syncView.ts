@@ -87,6 +87,8 @@ export interface Admins {
 export interface ChainList extends Admins {
 	chain: string | null;
 	members: Listed[];
+	/** The admins removed and not added again (da-eyxgc). */
+	removed_admins?: Admin[];
 	joining?: { endpoint: string; label: string }[];
 	dissolved?: string;
 	/** A join kept until a member admits it (da-4qpwf), or refused for good: never its ticket. */
@@ -159,6 +161,8 @@ export interface DbSync {
 	};
 	members: Member[];
 	admins?: Admin[];
+	/** The admins its chain removed, where an assertion may prove one the sign-in passkey (da-eyxgc). */
+	removed?: Admin[];
 	/** `sync chain list`'s members, revoked ones too. */
 	listed?: Listed[];
 	/** When this copy's sync was paused, while it is. */
@@ -180,7 +184,7 @@ export interface DbSync {
  * pending join, which it names `pending_join` (da-4qpwf).
  * `this` is always there: only a `DbSync` made for a database in no chain lacks it.
  */
-export type SyncStatus = Omit<DbSync, 'db' | 'admins' | 'listed' | 'pending' | 'label'> & Required<Pick<DbSync, 'this'>> & { pending_join?: PendingJoin | null };
+export type SyncStatus = Omit<DbSync, 'db' | 'admins' | 'removed' | 'listed' | 'pending' | 'label'> & Required<Pick<DbSync, 'this'>> & { pending_join?: PendingJoin | null };
 
 /**
  * A link's `#` held in this tab's `sessionStorage` as well as in memory
@@ -359,8 +363,8 @@ export function readSync(dbs: string[]): Promise<DbSync[]> {
 			const status = await run(['--db', db, ...syncStatusArgv()]);
 			if (status.code !== 0) return { db, chain: null, members: [] };
 			const s = JSON.parse(status.stdout) as SyncStatus;
-			const { admins, members: listed } = JSON.parse(members.stdout) as ChainList;
-			return { db, chain: s.chain, this: s.this, members: s.members, admins, listed, paused: s.paused, notices: s.notices, clock: s.clock, pending };
+			const { admins, removed_admins: removed, members: listed } = JSON.parse(members.stdout) as ChainList;
+			return { db, chain: s.chain, this: s.this, members: s.members, admins, removed, listed, paused: s.paused, notices: s.notices, clock: s.clock, pending };
 		})
 	);
 }

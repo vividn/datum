@@ -266,6 +266,38 @@ describe('signing in to sync with a passkey', () => {
 		}, { ...AT_DATUM_DAY, prepare: pkarrRelay().prepare });
 	});
 
+	for (const hint of [true, false])
+		test(`signed in, «Add admin» on a chain unlocked makes its admin the sign-in passkey again, proven by an assertion, ${hint ? 'with' : 'without'} this browser’s hint of it, and makes no passkey (da-eyxgc)`, async () => {
+			await withWallClock(async (app) => {
+				const { page } = app;
+				const passkey = await authenticator(page, { hasPrf: true });
+				await app.goto('/sync');
+				assert.equal((await app.run(['sync', 'new-invite'])).code, 0);
+				await newPasskey(page);
+				await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
+				const chain = page.locator(`${WIDGET} .chain[data-db="datum"]`);
+				await chain.getByRole('button', { name: 'Add admin' }).click();
+				await chain.locator('.admin').waitFor();
+				const [admin] = (await chainOf(app)).admins;
+				// Unlocked: its one admin removed, the passkey approving.
+				const unlocked = await act(app, ['sync', 'admin', 'remove', admin.label, '--allow-unlock']);
+				assert.equal(unlocked.code, 0, unlocked.stderr);
+				assert.deepEqual((await chainOf(app)).admins, []);
+				// A tab that proved nothing yet, and, without the hint, as a browser the passkey was synced to.
+				if (!hint) await page.evaluate((k) => localStorage.removeItem(k), PASSKEYS);
+				await app.reload();
+				await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
+				await chain.getByRole('button', { name: 'Add admin' }).click();
+				await chain.locator('.admin').waitFor();
+				assert.deepEqual(
+					(await chainOf(app)).admins.map((a) => a.key),
+					[admin.key]
+				);
+				assert.equal((await credentials(passkey)).length, 1);
+				assert.equal(await page.locator(`${WIDGET} .failure`).count(), 0);
+			}, { ...AT_DATUM_DAY, prepare: pkarrRelay().prepare });
+		});
+
 	test('a browser that did not make the sign-in passkey knows it among the chain’s admins by its sign-in’s signature, and offers no other (da-wsx4k)', async () => {
 		await withWallClock(async (app) => {
 			const { page } = app;

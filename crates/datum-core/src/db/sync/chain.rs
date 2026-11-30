@@ -1086,6 +1086,8 @@ pub struct Chain {
     /// Each removal of the last admin (da-aam46): the admin's label, and
     /// the HLC it was removed at.
     pub unlocks: Vec<(String, String)>,
+    /// The admins removed and not added again, oldest first (da-eyxgc).
+    pub removed_admins: Vec<Admin>,
     /// The purge orders taken, oldest first (da-qzrj9).
     pub wipes: Vec<Wipe>,
     /// The grants taken, oldest first (da-n0uj1.4).
@@ -1675,6 +1677,7 @@ impl Chain {
                 if self.admins.iter().any(|a| a.key == key) {
                     return Err("already an admin".into());
                 }
+                self.removed_admins.retain(|a| a.key != key);
                 self.admins.push(Admin {
                     key,
                     label: s("label"),
@@ -1695,7 +1698,7 @@ impl Chain {
                     self.unlocks
                         .push((self.admins[at].label.clone(), op.hlc.clone()));
                 }
-                self.admins.remove(at);
+                self.removed_admins.push(self.admins.remove(at));
                 Ok(())
             }
             other => Err(format!("unknown chain record '{other}'")),

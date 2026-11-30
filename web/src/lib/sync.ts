@@ -877,6 +877,20 @@ export async function recognise(admins: { key: string; label: string }[]): Promi
 }
 
 /**
+ * Ask the passkey once and prove by its assertion the account's sign-in passkey, the one kept here or one of
+ * `admins` (da-eyxgc): a chain's admins, or those it removed, where an unlocked chain names none. Another
+ * account's passkey is refused, its PRF output being that account. Whether it is proven.
+ */
+export async function proveSignIn(admins: { key: string; label: string }[]): Promise<boolean> {
+	const asked = await signIn();
+	const { key } = JSON.parse(await ran(accountArgv(), [`DATUM_ACCOUNT=${asked.prf}`])) as { key: string };
+	if (key !== get(account)?.key) throw new Error(NOT_THE_PASSKEY);
+	signedInBy = { ...asked.proof, key };
+	await heard(asked.proof);
+	return recognise(admins);
+}
+
+/**
  * Sign this tab in with a passkey (da-nf1p4), a new one when `name` gives its
  * label (none given, nothing is done), and join the account's chains this
  * device is not in yet (da-rnxp4) while the passkey's answer is in hand:

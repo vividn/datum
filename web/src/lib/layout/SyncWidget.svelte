@@ -81,7 +81,7 @@
 	import { onAnyChange } from '#lib/changes.ts';
 	import { currentDb, INTERNAL_DB, withDb } from '#lib/database.ts';
 	import { listDatabases } from '#lib/databases.ts';
-	import { deliverMs, inviting, joinLink, pendingWords, suggestedLabel, syncConnect, syncedSince, syncNow, syncOffer, syncAccountRecord, passkeySignIn, readRecordSigned, recognise, signedInWith, heard as proving, NOT_THE_PASSKEY, recordSigned, RECORD_KEPT_MS, signedIn, syncLogin, syncStates, ticketAbout, type Invite, type SyncState } from '#lib/sync.ts';
+	import { deliverMs, inviting, joinLink, pendingWords, suggestedLabel, syncConnect, syncedSince, syncNow, syncOffer, syncAccountRecord, passkeySignIn, readRecordSigned, recognise, signedInWith, NOT_THE_PASSKEY, proveSignIn, recordSigned, RECORD_KEPT_MS, signedIn, syncLogin, syncStates, ticketAbout, type Invite, type SyncState } from '#lib/sync.ts';
 	import {
 		ackNotice,
 		approvalWords,
@@ -123,7 +123,7 @@
 		type PurgePreview
 	} from '#lib/syncView.ts';
 	import type { TicketAbout } from '#lib/syncProtocol.ts';
-	import { adminKeyOf, approve, approveRecords, createPasskey, NO_PRF, prfOffered, signIn } from '#lib/passkey.ts';
+	import { adminKeyOf, approve, approveRecords, createPasskey, NO_PRF, prfOffered } from '#lib/passkey.ts';
 	import { account, accountPasskey, provenPasskey, setAccount } from '#lib/account.ts';
 	import { ask, confirm } from '#lib/confirm.ts';
 	import { cliError, QUIET_MS, settled, type RunResult } from '#lib/run.ts';
@@ -684,16 +684,21 @@
 			// assertion: a locked chain's approval, checked before the record is written, or one asked for.
 			let passkey = $account && ((await recognise(dbs.flatMap((x) => x.admins ?? []))) ? provenPasskey() : accountPasskey());
 			let expect: string | undefined;
-			if (passkey && !provenPasskey()) {
-				if (d.admins?.length) expect = adminKeyOf(passkey) ?? undefined;
-				else {
-					await proving((await signIn()).proof);
-					if (!provenPasskey()) throw new Error(NOT_THE_PASSKEY);
+			let why: string | undefined;
+			if (passkey && !provenPasskey() && d.admins?.length) expect = adminKeyOf(passkey) ?? undefined;
+			else if ($account && !provenPasskey() && !d.admins?.length) {
+				// A chain with no admin to approve: one assertion proves the sign-in passkey, kept here or among the
+				// admins a chain here removed, so one unlocked takes it again (da-eyxgc).
+				if (!(await proveSignIn(dbs.flatMap((x) => [...(x.admins ?? []), ...(x.removed ?? [])])))) {
+					if (passkey) throw new Error(NOT_THE_PASSKEY);
+					why = 'No chain here knows the passkey you signed in with: a new one is made, for signing in and admin. Name it';
 				}
+				passkey = provenPasskey();
 			}
 			if ($account && !passkey) {
-				const one = await movedToOne();
-				if (!one || one.moved.includes(d.db)) return;
+				const one = await movedToOne(why);
+				if (!one) return void (said = 'No admin added: no passkey was named.');
+				if (one.moved.includes(d.db)) return;
 				passkey = one.passkey;
 			}
 			if (!passkey) {
@@ -716,8 +721,8 @@
 	 * administers takes it and its account as admins, the older passkey approving. Its public key and the
 	 * databases moved; null if none was named.
 	 */
-	async function movedToOne(): Promise<{ passkey: string; moved: string[] } | null> {
-		const label = await ask('Name the passkey', 'make', 'datum');
+	async function movedToOne(why = 'Name the passkey'): Promise<{ passkey: string; moved: string[] } | null> {
+		const label = await ask(why, 'make', 'datum');
 		if (!label) return null;
 		const old = $account?.key;
 		const was = signedInWith();

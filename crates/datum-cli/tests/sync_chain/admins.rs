@@ -192,6 +192,10 @@ fn removing_the_last_admin_unlocks_the_chain_only_on_purpose() {
         .as_array()
         .unwrap()
         .is_empty());
+    // The chain keeps whom it removed: a browser proves its sign-in passkey among them (da-eyxgc).
+    let removed = &json(&b.ok(&["sync", "chain", "list", "--json"]))["removed_admins"];
+    assert_eq!(removed[0]["label"], "admin.key", "{removed}");
+    assert_eq!(removed.as_array().unwrap().len(), 1, "{removed}");
     b.ok(&["sync", "new-invite"]);
     // `ack unlock` names the unlocks alone, never a device labelled `unlock`.
     admit(&a, &Copy::new(), "unlock", None);

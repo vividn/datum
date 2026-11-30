@@ -787,7 +787,11 @@ starts afresh as `chain leave` does, and signs every entry again as its own
 (da-1flih), so no joiner applies or refuses them by where its apply was cut.
 
 Removing the last admin takes `--allow-unlock` and reopens it; every copy keeps
-a notice of the unlock until `sync chain ack unlock`. A notice — a new device, a
+a notice of the unlock until `sync chain ack unlock`. The chain keeps the admins
+it removed (`removed_admins` in `chain list --json`): on a chain with no admin,
+datum.day's «Add admin», signed in, asks the passkey once and adds it where the
+assertion is the account's and proves the passkey kept in this browser or one
+of them, a browser that never held its public key too (da-eyxgc). A notice — a new device, a
 new admin, an unlock — not yet acknowledged is a ⚠ in datum.day's root bar, in
 every tab, for each database a tab is on: its sync leader reads them with its
 setup and carries them in its state (da-8fucg).
