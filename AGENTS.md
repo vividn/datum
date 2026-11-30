@@ -1847,7 +1847,10 @@ A new or changed dependency waits for vividn (da-jks33; vividn, 2026-10-31: «Ad
 carefully deliberated event»). `.forgejo/workflows/dependencies.yml` runs `scripts/lockfile-check.py` over
 `Cargo.lock` and `web/pnpm-lock.yaml` against the PR's merge base. Any third-party package added, or changed in
 version, source or checksum, puts `review/steward` on the PR and names them in a comment, and the merge gate then
-waits for his APPROVED at the head. A removal asks nothing. A `git` source in `Cargo.lock` is red, approved or not.
+waits for his APPROVED at the head. Where every one is a patch bump from the same registry that a published advisory
+names affected at the old version and patched at the new (RustSec's advisory-db, the npm registry's advisories), the
+label is `review/hero` instead, the comment naming each advisory; any failure fetching or reading them holds for him
+(da-ftorw; vividn, 2026-11-19: «Yes advisory-driven patch bumps can skip my click»). A removal asks nothing. A `git` source in `Cargo.lock` is red, approved or not.
 Holding a PR through that label is the gate's, not the forge's: a merge that does not go through `ct pr merge` is
 held only by staging's own rule. A label left after the dependency has gone from the PR is taken off by hand.
 `review/steward` is not exclusive on the forge, so it and `review/hero` stand together; the job fails if that

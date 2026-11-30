@@ -15,6 +15,15 @@
 # take review/hero off. So no `labeled` here: a label added takes nothing away.
 # The forge's setting is in no file, so the job reads it back and fails without it.
 #
+# One lane is lower (da-ftorw; vividn, 2026-11-19: «Yes advisory-driven patch
+# bumps can skip my click»): when every name is one version's patch bump from the
+# same registry, which a published advisory names affected at the old version and
+# patched at the new (RustSec's advisory-db for Cargo.lock, the npm registry's
+# advisories, which `pnpm audit` reads, for pnpm's), the label is `review/hero`,
+# the hero's gate, and the comment names each advisory. Anything else, or any
+# failure fetching or reading them, is `review/steward` as before. A label from
+# an earlier head stays, so a lane PR that once held for vividn still does.
+#
 # `pull_request_target`, as in approvals.yml: this file and the script are read
 # from the PR's BASE, and the PR's commits are only read by git. `unlabeled`, so
 # a label taken off with the dependency still there comes back.
@@ -51,14 +60,27 @@ jobs:
           if [ -z "$names" ]; then [ "$verdict" != 0 ] || echo "no package added or changed"; exit "$verdict"; fi
           echo "$names"
 
+          label=review/steward
+          why="@vividn this PR waits for your approval: it adds or changes"
+          if [ "$verdict" = 0 ] \
+            && git clone -q --depth 1 https://github.com/rustsec/advisory-db "$RUNNER_TEMP/advisory-db" \
+            && python3 scripts/lockfile-check.py --npm-query "$fork" "$HEAD" > "$RUNNER_TEMP/npm-query.json" \
+            && curl -sSf -m 60 -X POST -H 'Content-Type: application/json' --data @"$RUNNER_TEMP/npm-query.json" \
+                 https://registry.npmjs.org/-/npm/v1/security/advisories/bulk > "$RUNNER_TEMP/npm.json" \
+            && lane=$(python3 scripts/lockfile-check.py --lane "$fork" "$HEAD" "$RUNNER_TEMP/advisory-db" "$RUNNER_TEMP/npm.json"); then
+            label=review/hero names=$lane
+            why="This PR waits for the hero's gate: every package it changes is a patch bump an advisory names (vividn, 2026-11-19: «Yes advisory-driven patch bumps can skip my click»)"
+            echo "in the advisory lane:"; echo "$lane"
+          fi
+
           api="${SERVER%/}/api/v1/repos/${{ github.repository }}/issues/$NUMBER"
           call() { printf 'header = "Authorization: token %s"\n' "$TOKEN" | curl -sSf -K - -H 'Content-Type: application/json' "$@"; }
           # The label is the hold, so its failure is the job's; the comment only says why.
-          on=$(call -X POST -d '{"labels":["review/steward"]}' "$api/labels") || exit 1
-          printf '%s' "$on" | python3 -c 'import json, sys; sys.exit(not any(l["name"] == "review/steward" and not l["exclusive"] for l in json.load(sys.stdin)))' \
-            || { echo "::error::review/steward is not on the PR, or is exclusive on the forge, where another review/* takes it off"; exit 1; }
+          on=$(call -X POST -d "{\"labels\":[\"$label\"]}" "$api/labels") || exit 1
+          printf '%s' "$on" | python3 -c 'import json, sys; sys.exit(not any(l["name"] == sys.argv[1] and not l["exclusive"] for l in json.load(sys.stdin)))' "$label" \
+            || { echo "::error::$label is not on the PR, or is exclusive on the forge, where another review/* takes it off"; exit 1; }
 
-          body=$(printf '@vividn this PR waits for your approval: it adds or changes\n\n```\n%s\n```\n' "$names")
+          body=$(printf '%s\n\n```\n%s\n```\n' "$why" "$names")
           if ! call "$api/comments" | python3 -c 'import json, sys; sys.exit(not any(c["body"] == sys.argv[1] for c in json.load(sys.stdin)))' "$body"; then
             python3 -c 'import json, sys; print(json.dumps({"body": sys.argv[1]}))' "$body" > "$RUNNER_TEMP/comment.json"
             call -X POST --data @"$RUNNER_TEMP/comment.json" "$api/comments" >/dev/null || echo "::warning::could not comment; the label still holds the PR"
