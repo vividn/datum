@@ -145,3 +145,47 @@ fn the_refusals_the_tutorials_reset_passes_over_keep_their_words() {
         "{err:#}"
     );
 }
+
+/// da-jy76y: an on/off field's states are `true` and `false`, typed and read
+/// as `on` and `off`: `-L` and `-l` take either spelling, and a refusal names
+/// the state as it is typed.
+#[test]
+fn an_on_off_field_takes_on_and_off() {
+    use datum_core::integrity::{IntegrityKind, ListFilter};
+    let db = fresh_db();
+    let mismatches = || {
+        db.list_integrity_warnings(&ListFilter {
+            kind: Some(IntegrityKind::LastStateMismatch),
+            pending: Some(true),
+        })
+        .unwrap()
+        .len()
+    };
+    run_cli(&["on", "sleep", "-y", "-t", "10:00"], &db).unwrap();
+    let err =
+        run_cli(&["off", "sleep", "-L", "off", "-y", "-t", "10:30"], &db).expect_err("sleep is on");
+    assert!(format!("{err:#}").contains("sleep is in on,"), "{err:#}");
+    run_cli(&["off", "sleep", "-L", "on", "-y", "-t", "11:00"], &db).expect("off -L on");
+
+    let err =
+        run_cli(&["on", "sleep", "-L", "on", "-y", "-t", "12:00"], &db).expect_err("sleep is off");
+    assert!(format!("{err:#}").contains("sleep is in off,"), "{err:#}");
+    run_cli(&["on", "sleep", "-L", "off", "-y", "-t", "12:00"], &db).expect("on -L off");
+    // The stored words still claim.
+    run_cli(&["off", "sleep", "-L", "true", "-y", "-t", "13:00"], &db).expect("off -L true");
+    run_cli(&["on", "sleep", "-L", "false", "-y", "-t", "14:00"], &db).expect("on -L false");
+
+    // `-l on` that history agrees with is no mismatch; `-l off` is one.
+    run_cli(&["off", "sleep", "-l", "on", "-y", "-t", "15:00"], &db).unwrap();
+    assert_eq!(mismatches(), 0, "every assertion was right");
+    run_cli(&["on", "sleep", "-l", "on", "-y", "-t", "16:00"], &db).unwrap();
+    assert_eq!(mismatches(), 1, "sleep was off at 16:00");
+
+    // A change field's states are its own words.
+    run_cli(&["change", "mood", "happy", "-y", "-t", "9:00"], &db).unwrap();
+    run_cli(
+        &["change", "mood", "sad", "-L", "happy", "-y", "-t", "9:30"],
+        &db,
+    )
+    .expect("change -L happy");
+}

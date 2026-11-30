@@ -930,10 +930,17 @@ fn last_state_found(
     else {
         return Ok(None);
     };
-    let asserted = crate::state::normalize_state(asserted_raw).to_json();
     let actual = snaps
         .state_at(conn, &trigger.field, probe, trigger.hid.as_str())?
         .unwrap_or(serde_json::Value::Null);
+    // da-jy76y: an on/off field's states are `true` and `false`, which a
+    // person types and reads as `on` and `off`.
+    let asserted = match (asserted_raw, &actual) {
+        (serde_json::Value::String(s), serde_json::Value::Bool(_)) if s == "on" || s == "off" => {
+            serde_json::Value::Bool(s == "on")
+        }
+        _ => crate::state::normalize_state(asserted_raw).to_json(),
+    };
     Ok((!states_equal_set_aware(&asserted, &actual)).then_some((probe, actual)))
 }
 
@@ -993,10 +1000,13 @@ pub fn ensure_last_state(conn: &Connection, entry: &Entry) -> Result<()> {
     }
 }
 
-/// A state as a refusal names it: a string bare, none as `no state`.
+/// A state as a refusal names it: a string bare, an on/off field's as
+/// `on` and `off`, none as `no state`.
 pub fn state_name(v: &serde_json::Value) -> String {
     match v {
         serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Bool(true) => "on".into(),
+        serde_json::Value::Bool(false) => "off".into(),
         serde_json::Value::Null => "no state".into(),
         v => v.to_string(),
     }
