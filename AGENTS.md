@@ -1485,7 +1485,8 @@ laid out the same way.
   after a deploy can be a schema upgrade, a minute on a big history. The
   shell draws the tree it last drew on this database (`loadShell`,
   `draft.ts`) before asking anything, each widget's last output is laid over
-  it, dimmed, until its answer lands — the widget mounts once the bar can
+  it, at full brightness, until its answer lands: nothing dims while it waits,
+  loading, syncing or drawing (da-bqcdi) — the widget mounts once the bar can
   take a command, so the bar's reads queue first (`layout/Stale.svelte`, in a closed
   shadow root so no locator finds it; `ready()` in the tests waits the
   copies out), and `Waiting.svelte` says «Opening your data…» or

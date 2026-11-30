@@ -626,3 +626,40 @@ export async function pinch(page, box, from, to, midway, axis = 'x') {
 		await cdp.detach();
 	}
 }
+
+/**
+ * How the instant `t` (ms) is shown in today's band, half way down it: each
+ * element the page laid over the CLI's picture with a fill (an overlay is
+ * #lib/hover.ts's `mark`, `pointer-events="none"`), and the picture's
+ * brightness, its opacity times every ancestor's (not the mark's own: a hit
+ * area is drawn at opacity 0), with each element of it drawn under 1. A
+ * wait dims nothing (da-bqcdi): `{ over: [], opacity: 1, by: [] }`. Null
+ * when the picture found was gone before it was looked at.
+ */
+export const shownAt = ({ page }, t) =>
+	page.locator('.band[data-days-ago="0"] svg.svg').evaluate((svg, t) => {
+		// Replaced by a redraw between the find and the look: a detached
+		// element's computed opacity reads '', which is 0.
+		if (!svg.isConnected) return null;
+		const day = [...svg.querySelectorAll('.day-data')].find((d) => Date.parse(d.dataset.from) <= t && t <= Date.parse(d.dataset.to));
+		if (!day) throw new Error(`no stretch of today holds ${new Date(t).toISOString()}`);
+		const [from, to, lo, hi] = ['from', 'to'].map((k) => Date.parse(day.dataset[k])).concat([+day.dataset.lo, +day.dataset.hi]);
+		const box = svg.getBoundingClientRect();
+		const x = new DOMPoint(lo + ((t - from) / (to - from)) * (hi - lo), 0).matrixTransform(svg.getScreenCTM()).x;
+		const y = box.top + box.height / 2;
+		const covers = (el) => {
+			const r = el.getBoundingClientRect();
+			return r.left <= x && x <= r.right && r.top <= y && y <= r.bottom;
+		};
+		const over = [...svg.querySelectorAll('[pointer-events="none"]')]
+			.filter((el) => covers(el) && getComputedStyle(el).fill !== 'none')
+			.map((el) => el.getAttribute('class') ?? el.tagName);
+		let opacity = 1;
+		const by = [];
+		for (let el = svg; el; el = el.parentElement) {
+			const own = Number(getComputedStyle(el).opacity);
+			if (own < 1) by.push(`${el.tagName.toLowerCase()}.${[...el.classList].join('.')} ${own}`);
+			opacity *= own;
+		}
+		return { over, opacity, by };
+	}, t);

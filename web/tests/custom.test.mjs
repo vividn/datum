@@ -63,6 +63,43 @@ describe('the custom pane', () => {
 		});
 	});
 
+	// vividn, 2026-11-30: «let's get rid of the dimming feature in general»
+	// (da-bqcdi): what is on screen stays as it is until the new one replaces it.
+	test('keeps its last output at full brightness while the next command is on its way', async () => {
+		await shared.solo(async (app) => {
+			const { page } = app;
+			await app.submit('occur coffee');
+			await setCommand(page, 'tail -n 1');
+			await shows(page, /coffee/);
+			// The next command's run held in the page, as a slow CLI holds it.
+			await page.evaluate(() => {
+				const post = (window.__post = Worker.prototype.postMessage);
+				window.__held = [];
+				Worker.prototype.postMessage = function (message, ...rest) {
+					if (message?.argv?.[0] === 'count') return void window.__held.push([this, [message, ...rest]]);
+					return post.call(this, message, ...rest);
+				};
+			});
+			try {
+				await setCommand(page, 'count');
+				await page.waitForFunction(() => window.__held.length > 0);
+				const opacity = await page.locator(`${PANE} .body pre`).evaluate((el) => {
+					let o = 1;
+					for (; el; el = el.parentElement) o *= Number(getComputedStyle(el).opacity);
+					return o;
+				});
+				assert.match(await page.locator(`${PANE} .body`).innerText(), /coffee/, 'the last output went before the next landed');
+				assert.equal(opacity, 1, 'the last output is dimmed while the next is on its way');
+			} finally {
+				await page.evaluate(() => {
+					Worker.prototype.postMessage = window.__post;
+					for (const [worker, args] of window.__held.splice(0)) window.__post.apply(worker, args);
+				});
+			}
+			assert.match(await shows(page, /^\s*\d+\s*$/), /\d/);
+		});
+	});
+
 	test('runs a command that writes once, then only on ▶', async () => {
 		await shared.solo(async (app) => {
 			await setCommand(app.page, 'occur tea');

@@ -118,7 +118,7 @@ describe('a burst of changes', () => {
 							nowview.clicks++;
 							// A macrotask: the page reacts to each change on its own.
 							await new Promise((r) => setTimeout(r, 0));
-							dimmed ||= !!document.querySelector(`${scope} .picture.behind`);
+							dimmed ||= [...document.querySelectorAll(`${scope} .picture`)].some((el) => Number(getComputedStyle(el).opacity) < 1);
 						}
 						// The burst's last change is where the follow LANDS: a click
 						// flies the window to its pill over 250ms, asking meanwhile
@@ -140,7 +140,7 @@ describe('a burst of changes', () => {
 					paints: window.__paints,
 					stale: window.__nowview.stale,
 					stalePaints: window.__stalePaints,
-					behind: document.querySelectorAll(`${scope} .behind`).length
+					behind: [...document.querySelectorAll(`${scope} .picture`)].filter((el) => Number(getComputedStyle(el).opacity) < 1).length
 				}), NOWVIEW);
 				assert.ok(requested.length >= 2, `a burst of ${requested.length} requests is no burst`);
 				assert.equal(burst.most, 1, `${burst.most} nowview runs out at once`);

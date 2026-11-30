@@ -299,7 +299,7 @@ describe('the maximize badge', () => {
 				const body = document.querySelector('section[data-pane="m-a"] .body');
 				const s = getComputedStyle(body);
 				const box = Math.floor(body.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight));
-				return body.querySelector('.picture:not(.behind) svg.svg')?.width.baseVal.value === box;
+				return body.querySelector('.picture svg.svg')?.width.baseVal.value === box;
 			});
 			await settled(page);
 			assert.ok((await titles(page)).includes('nowview'));

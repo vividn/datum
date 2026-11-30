@@ -34,12 +34,6 @@
 //   acknowledged — ride the state too, read with the setup: at load, after a
 //   session that admitted a peer or received ops, and after any `sync`
 //   command that wrote (`syncTouched`), an ack among them.
-// - UNSYNCED (da-g5jjp): a copy that last synced over an hour before the
-//   page opened says when, until the session's first sync lands or its
-//   first round of dials is over, an offline peer's failing at the wire's
-//   timeout; the day view dims the stretch since. When it last synced is
-//   the CLI's, its members' `last_synced` in `sync status`: not `last_seen`,
-//   which a handshake moves, so a session cut short read as a sync (da-cthk5).
 // - A tab that is not the leader forwards `offer` and `connect` to it.
 //   Pairing is the chain's (da-6177s): `offer` writes a chain invite —
 //   starting an open chain when there is none — and `connect` redeems one.
@@ -92,8 +86,6 @@ const FAIL_VERIFY_KEY = 'datum.syncFailVerify';
 const REACHABLE_MS = 60_000;
 /** A shorter `REACHABLE_MS`, in ms: a test's lever for a peer gone offline in seconds (da-aw109). */
 const REACHABLE_KEY = 'datum.syncReachableMs';
-/** How long since this copy last synced before the day view dims the stretch since (da-g5jjp). */
-export const UNSYNCED_MS = 3_600_000;
 const CHANNEL = 'datum-sync';
 
 export type Reach = 'online' | 'reachable' | 'offline';
@@ -118,8 +110,6 @@ export interface SyncState {
 	applying?: { done: number; of: number };
 	/** Its notices not yet acknowledged (da-8fucg). */
 	notices?: Notice[];
-	/** When it last synced, over an hour before the page opened, until the session's first sync is over (da-g5jjp). */
-	unsynced?: number;
 	/** Its endpoint holds its relay connection (da-aw109). */
 	relayed?: boolean;
 	peers: Record<string, PeerState>;
@@ -362,9 +352,6 @@ export class Leader {
 	connecting = false;
 	paused?: string;
 	notices: Notice[] = [];
-	/** When a session with a member last ended well, as the CLI recorded it. */
-	lastSynced = 0;
-	unsynced?: number;
 	label = 'datum.day';
 	/** What the CLI runs (`sync status --json`'s `this`), said to every peer (da-3zqyv). */
 	version?: { datum: string; schema: number; floor: number };
@@ -431,7 +418,6 @@ export class Leader {
 		this.paused = status?.paused ?? undefined;
 		this.notices = status?.notices ?? [];
 		this.peers = likeliest((status?.members ?? []).filter((p): p is Peer => !p.revoked && !!p.addr));
-		this.lastSynced = Math.max(0, ...(status?.members ?? []).map((m) => Date.parse(m.last_synced ?? '') || 0));
 		if (listed) await this.start();
 		// It joined as the name its admit records: one it was told stays, the
 		// suggestion goes for the assembled label, as after a join not cut short.
@@ -598,7 +584,6 @@ export class Leader {
 
 	/** A session that ended well, dialed or served. */
 	done(id: string, report: SyncReport): void {
-		this.unsynced = undefined;
 		this.seen.set(id, Date.now());
 		this.errors.delete(id);
 		this.reports.set(id, report);
@@ -713,8 +698,8 @@ export class Leader {
 					: 'offline';
 			peers[p.endpoint] = { label: p.label, reach, lastSeen, error: this.errors.get(p.endpoint) };
 		}
-		const { db, endpoint, paused, applying, notices, unsynced, relayed } = this;
-		return { db, endpoint, paused, applying, notices, unsynced, relayed, peers };
+		const { db, endpoint, paused, applying, notices, relayed } = this;
+		return { db, endpoint, paused, applying, notices, relayed, peers };
 	}
 
 	post(): void {
@@ -751,17 +736,7 @@ async function lead(db: string): Promise<void> {
 	}, PULL_MS);
 	// Reach ages, and the relay comes and goes: both posted as they change, within a quarter of the minute.
 	setInterval(() => leader.endpoint && void leader.checkRelay(), reachableMs() / 4);
-	if (leader.peers.length && !leader.paused && leader.lastSynced && Date.now() - leader.lastSynced > UNSYNCED_MS) {
-		leader.unsynced = leader.lastSynced;
-		leader.post();
-	}
-	void leader
-		.syncNow()
-		.catch(() => {})
-		.finally(() => {
-			leader.unsynced = undefined;
-			leader.post();
-		});
+	void leader.syncNow().catch(() => {});
 	await new Promise(() => {});
 }
 

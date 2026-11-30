@@ -231,7 +231,7 @@
 	const EDGE_MS = 1000;
 
 	/** What the page draws over the picture that `place` reads nothing of (#lib/hover.ts); the selection it does read, for the pills. */
-	const OVERLAYS = '.preview, .logged, .unsynced';
+	const OVERLAYS = '.preview, .logged';
 
 	// The coast's (da-v8gzq), up here too: how far the picture is drawn is sized by it.
 	/** How fast a coast slows: its speed falls by e in this many ms, as a phone's list does. */
@@ -2795,7 +2795,7 @@
 		     half of what was drawn ahead is spent. A write re-runs only the
 		     snapshot, the one picture here drawn from data: the overlay has
 		     none, and a write asks for the day's data layer (da-0e06p). -->
-		<CliPane {spec} epoch={(showHistory ? 0 : epoch) + refills} compose={crop} dims={false} {standby} />
+		<CliPane {spec} epoch={(showHistory ? 0 : epoch) + refills} compose={crop} {standby} />
 	</div>
 
 	<!-- The wait's mark: a ring that closes over LONG_MS, and a dashed stem

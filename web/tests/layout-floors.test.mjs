@@ -65,7 +65,7 @@ describe('a border', () => {
 				const body = document.querySelector('section[data-pane="nowview"] .body');
 				const s = getComputedStyle(body);
 				const final = Math.floor(body.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight));
-				const el = body.querySelector('.picture:not(.behind) svg.svg');
+				const el = body.querySelector('.picture svg.svg');
 				const natural = el?.width.baseVal.value;
 				return natural < was && natural === final && { natural, box: el.getBoundingClientRect().width };
 			}, drawn);

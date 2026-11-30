@@ -49,6 +49,20 @@ const held = (from) => `
 const watch = (context) =>
 	context.addInitScript(() => {
 		const marks = (window.__marks = { said: [] });
+		// The copies of the last visit are in closed shadow roots: kept here as they are made.
+		const roots = [];
+		const attach = Element.prototype.attachShadow;
+		Element.prototype.attachShadow = function (init) {
+			const root = attach.call(this, init);
+			roots.push(root);
+			return root;
+		};
+		/** How bright `el` is drawn: its opacity times every ancestor's, across a shadow root to its host. */
+		const shown = (el) => {
+			let o = 1;
+			for (; el; el = el.parentElement ?? el.getRootNode().host) o *= Number(getComputedStyle(el).opacity);
+			return o;
+		};
 		const tick = () => {
 			const now = performance.now();
 			const seen = (key, selector) => marks[key] === undefined && document.querySelector(selector) && (marks[key] = now);
@@ -56,6 +70,8 @@ const watch = (context) =>
 			seen('pane', 'section.pane');
 			seen('prompt', '.prompt-bar input:not([disabled])');
 			if (marks.pane !== undefined && marks.stale === undefined) marks.stale = document.querySelectorAll('[data-stale]').length;
+			const copies = roots.flatMap((root) => [...root.querySelectorAll('.stale-copy')]);
+			if (marks.copyShown === undefined && copies.length) marks.copyShown = Math.min(...copies.map(shown));
 			const line = document.querySelector('.waiting')?.textContent.replace(/\s+/g, ' ').trim();
 			if (line) marks.said.push([Math.round(now), line]);
 			if (marks.said.length && !line && marks.quiet === undefined) marks.quiet = now;
@@ -309,7 +325,7 @@ describe('before the CLI answers', () => {
 		});
 	});
 
-	test('each pane shows its last output until its answer lands', async () => {
+	test('each pane shows its last output, at full brightness, until its answer lands', async () => {
 		await withApp(async (app) => {
 			// Through the seam, which refreshes no pane: the reload draws it.
 			await app.run(['occur', 'coffee']);
@@ -321,6 +337,8 @@ describe('before the CLI answers', () => {
 			assert.ok(Object.values(kept).some((html) => html.includes('coffee')), 'no pane kept the coffee');
 			const marks = await marksOf(app.page);
 			assert.equal(marks.stale, Object.keys(kept).length, 'a copy for every pane that kept one, drawn with the panes');
+			// At full brightness: nothing dims while it waits (da-bqcdi).
+			assert.equal(marks.copyShown, 1, 'the copy of the last visit is dimmed');
 			// ready() has waited every copy out: none outlives its answer.
 			assert.equal(await app.page.locator('[data-stale]').count(), 0);
 		});

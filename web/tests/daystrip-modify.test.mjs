@@ -197,6 +197,11 @@ describe('the dayview in modify mode', () => {
 			const id = await opened(app);
 			await modifyingStrip(app, async () => {
 				const band = await page.locator('.band[data-days-ago="0"]').boundingBox();
+				// Dimmed too: modify mode's dim is the one datum.day keeps, a wait's are gone (da-bqcdi).
+				assert.ok(
+					await page.locator('.band[data-days-ago="0"]').evaluate((el) => Number(getComputedStyle(el).opacity) < 1),
+					'the strip is not dimmed in modify mode'
+				);
 				await page.mouse.move(band.x + band.width / 2, band.y + band.height / 2);
 				await page.keyboard.down('Control');
 				await page.mouse.wheel(0, -300);

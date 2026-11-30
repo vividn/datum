@@ -14,7 +14,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { ready, startApp, stopApp, withApp, seedLines, todayAt } from './support/app.mjs';
 import { PHONE, swipeOver, atRest } from './support/layout.mjs';
-import { band, colorOf, inView, labelFor, say, scrollToDay, stamps, viewsOf } from './support/daystrip.mjs';
+import { band, colorOf, inView, labelFor, say, scrollToDay, shownAt, stamps, viewsOf } from './support/daystrip.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -504,13 +504,10 @@ describe('the day strip across a reload (da-crq76)', () => {
 			const span = svg.querySelector('.day-data');
 			const [from, to] = ['data-from', 'data-to'].map((name) => Date.parse(span.getAttribute(name)));
 			const [lo, hi] = [num(span, 'data-lo'), num(span, 'data-hi')];
-			const dim = svg.querySelector('rect.unsynced');
 			return {
 				kept: svg.outerHTML.includes('an older datum'),
 				now: num(svg.querySelector('.current-time-line'), 'x1'),
 				reach: Math.max(...[...svg.querySelectorAll('rect.block')].map((r) => num(r, 'x') + num(r, 'width'))),
-				dim: dim && [num(dim, 'x'), num(dim, 'x') + num(dim, 'width')],
-				dims: svg.querySelectorAll('rect.unsynced').length,
 				coffee: svg.querySelectorAll('.point-bg').length,
 				scale: { from, to, lo, hi }
 			};
@@ -521,9 +518,9 @@ describe('the day strip across a reload (da-crq76)', () => {
 	// vividn, 2026-10-29: «on refresh all the days are present except for
 	// today … It should definitely just redraw what it had until the new draw
 	// is ready (already with the now line shifted …)», and «extend the state
-	// to the now line but dimmed like it is when waiting for a sync … in fact
-	// it should look exactly like it does when waiting for a sync».
-	test('a reload draws today from its kept picture, dimmed since it was drawn, until its run lands (da-8xy6u)', async () => {
+	// to the now line but dimmed like it is when waiting for a sync», and
+	// 2026-11-30: «let's get rid of the dimming feature in general» (da-bqcdi).
+	test('a reload draws today from its kept picture, at full brightness, until its run lands (da-8xy6u)', async () => {
 		await withApp(
 			async (app) => {
 				await drawnAndKept(app);
@@ -532,7 +529,7 @@ describe('the day strip across a reload (da-crq76)', () => {
 				await app.idle();
 				await keptRows(app, `tamper ${today}`);
 				const drawnAt = app.clock.at();
-				// Past the hour a sync's dim waits for (da-g5jjp), which the stand-in's does too.
+				// Two hours, so the stretch since it was drawn is wide enough to look at.
 				await app.clock.forward(2 * 3600_000);
 				const now = app.clock.at();
 				await app.page.evaluate(() => sessionStorage.setItem('datum-test-hold-today', '1'));
@@ -547,14 +544,11 @@ describe('the day strip across a reload (da-crq76)', () => {
 				assert.ok(xAt(standIn.scale, now) - xAt(standIn.scale, drawnAt) > 4, 'the clock did not move the now line far enough to tell');
 				near(standIn.now, xAt(standIn.scale, now), 'the now line is not at now');
 				near(standIn.reach, standIn.now, 'the open block does not reach the now line');
-				assert.equal(standIn.dims, 1, 'not one unsynced overlay');
-				near(standIn.dim[0], xAt(standIn.scale, drawnAt), 'the overlay does not start where the kept picture was drawn');
-				near(standIn.dim[1], standIn.now, 'the overlay does not end at now');
+				assert.deepEqual(await shownAt(app, (drawnAt + now) / 2), { over: [], opacity: 1, by: [] }, 'the stretch since it was drawn is dimmed');
 
 				await app.page.evaluate(() => window.__releaseToday());
 				await until(() => todayRow(app), (row) => !row.kept);
 				const fresh = await todayRow(app);
-				assert.equal(fresh.dims, 0, 'the fresh picture is still dimmed');
 				near(fresh.now, xAt(fresh.scale, now), 'the fresh now line is not at now');
 				await ready(app.page);
 
@@ -566,7 +560,6 @@ describe('the day strip across a reload (da-crq76)', () => {
 				assert.equal(waiting.coffee, fresh.coffee, "today's row is not the picture it had");
 				await app.page.evaluate(() => window.__releaseToday());
 				await until(() => todayRow(app), (row) => row.coffee === fresh.coffee + 1);
-				assert.equal((await todayRow(app)).dims, 0, 'a write dimmed today');
 			},
 			{ ...PHONE, clock: AT, prepare: (context) => Promise.all([twoLayouts(context), holdToday(context)]) }
 		);

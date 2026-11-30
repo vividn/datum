@@ -40,10 +40,6 @@
 		 * (da-q15y).
 		 */
 		stream?: 'stdout' | 'stderr';
-		/** A newer block has been asked for: this one is dimmed until it lands. */
-		behind?: boolean;
-		/** A picture's stretch from then to now is dimmed: this copy may not have it all yet (da-g5jjp). */
-		unsynced?: number | undefined;
 		/** The picture as a node of the page, sanitized: drawn in place of `text`, never parsed (da-mi2s6). */
 		svg?: SVGSVGElement;
 	}
@@ -52,8 +48,6 @@
 		text,
 		error = false,
 		stream = 'stdout',
-		behind = false,
-		unsynced = undefined,
 		svg = undefined
 	}: Props = $props();
 
@@ -68,9 +62,9 @@
 	     (layout/resizing.ts); it follows its box as one scaled image
 	     until the drop redraws it — whole, so an axis and its labels
 	     move together (da-jgrn). -->
-	<div class="picture" class:stretch={$resizing} class:behind use:picture={{ text, svg, unsynced }}></div>
+	<div class="picture" class:stretch={$resizing} use:picture={{ text, svg }}></div>
 {:else}
-	<pre data-stream={stream} class:error class:behind><AnsiText {spans} /></pre>
+	<pre data-stream={stream} class:error><AnsiText {spans} /></pre>
 {/if}
 
 <style>
@@ -90,13 +84,6 @@
 
 	.error {
 		color: var(--error);
-	}
-
-	/* Catching up (da-eoq3): the old block stays, faded, so it is never read
-	   as the answer to what was just asked. The new one lands at full. */
-	.behind {
-		opacity: 0.45;
-		transition: opacity 120ms;
 	}
 
 	.picture :global(svg.svg) {

@@ -5,7 +5,8 @@
 	vividn, 2026-10-07: «ideally there would be no loading spinner at all. Just
 	get the most recent data painted immediately somehow.» So every widget's
 	drawn content is kept when the page is hidden or left — the database's
-	last left, by widget id — and drawn over the widget, dimmed, with the tree. The widget
+	last left, by widget id — and drawn over the widget, at full brightness, with the tree:
+	nothing dims while it waits (da-bqcdi). The widget
 	itself mounts once the bar can take a command (`live`, Layout.svelte);
 	from then, the first change to its content after the CLI has answered
 	anything takes the copy away, and so does the CLI's queue running dry:
@@ -93,7 +94,7 @@
 		const count = document.styleSheets.length;
 		if (sheets?.count !== count) {
 			const own = new CSSStyleSheet();
-			own.replaceSync('.stale-copy { display: flex; flex-direction: column; flex: 1; min-height: 0; opacity: 0.5; }');
+			own.replaceSync('.stale-copy { display: flex; flex-direction: column; flex: 1; min-height: 0; }');
 			const adopted = [...document.styleSheets].flatMap((sheet) => {
 				try {
 					const copy = new CSSStyleSheet();

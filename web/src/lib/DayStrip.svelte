@@ -324,7 +324,6 @@
 	import { advance, LONG_MS, SLOP_PX, undecided, type Mode, type Press } from './nowpoint.js';
 	import { run, runKey } from './run.js';
 	import { firstEntryArgv } from './calls.js';
-	import { syncStates, UNSYNCED_MS } from './sync.js';
 	import type { TailListing } from './tail.js';
 	import {
 		AXIS_HEIGHT,
@@ -578,7 +577,7 @@
 	 * map and the scales it reads change.
 	 */
 	$effect(() => {
-		void [shown, rows, freezeToday, unsynced];
+		void [shown, rows, freezeToday];
 		for (const band of stripEl?.querySelectorAll<HTMLElement>('.band') ?? []) {
 			const across = 1 / (bandZoom(Number(band.dataset.daysAgo)).scale * scaleX);
 			if (!Number.isFinite(across)) continue;
@@ -777,22 +776,10 @@
 	 * A band's picture — or the message that came instead of one, said out
 	 * loud rather than left as a box that never finishes loading.
 	 */
-	/** Since when this copy may lack what another device has, while the session's first sync is under way (da-g5jjp). */
-	const unsynced = $derived($syncStates[currentDb()]?.unsynced);
-
-	/**
-	 * When today's row, a stand-in from the store (`draw`), was drawn: what
-	 * came since is dimmed as an unsynced copy's is, and past the same hour
-	 * (`UNSYNCED_MS`), so the two look the same and pass into each other
-	 * unseen (da-8xy6u). Undefined once today's own picture lands.
-	 */
-	let standing: number | undefined = $state();
-
 	const picture = (result: Band, end: number) => ({
 		text: result.stdout || result.stderr,
 		svg: result.svg,
-		error: !result.stdout && !result.svg,
-		unsynced: end === 0 && standing !== undefined ? Math.min(standing, unsynced ?? standing) : unsynced
+		error: !result.stdout && !result.svg
 	});
 
 	/** How many draws have been started, and which one each picture came from. */
@@ -1053,16 +1040,12 @@
 		// checked once it is on screen (`refreshVisible`); today is always asked,
 		// and a row of it with nothing drawn yet, after a reload, is the store's
 		// picture of it until the answer lands (da-8xy6u): what still ran then
-		// cut at now, and the stretch since dimmed (`standing`).
+		// cut at now, drawn plain (da-bqcdi).
 		if (ends.includes(0) && !shown[0])
 			void standIn(dateOf(0)).then(async (layer) => {
 				if (!layer || !oneClock(layer)) return;
 				const result = await bandFrom(layer, at, 0);
 				if (from[0] || shown[0]) return;
-				const since = Date.parse(layer.doc()?.querySelector('.day-data')?.getAttribute('data-drawn') ?? '');
-				// One overlay from the earlier of it and a sync pending, so neither ending changes it.
-				// Every kept today is this CLI's, which says when it drew it: NaN dims nothing.
-				standing = Date.now() - since > UNSYNCED_MS ? Math.min(since, unsynced ?? since) : undefined;
 				shown = { ...shown, 0: result };
 				noteShare(0, -1, result);
 				drawn = { ...drawn, 0: { width: at.wide, dayHeight: at.dayHeight, midnights: at.midnights } };
@@ -1101,7 +1084,6 @@
 				// band — and until it lands, the one on screen stays.
 				if (result.superseded || token < (from[end] ?? 0)) return;
 				from[end] = token;
-				if (end === 0) standing = undefined;
 				shown = { ...shown, [end]: result };
 				noteShare(end, asked.epoch, result);
 				drawn = { ...drawn, [end]: { width: at.wide, dayHeight: at.dayHeight, midnights: at.midnights } };

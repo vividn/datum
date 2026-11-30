@@ -61,12 +61,6 @@
 		 */
 		compose = undefined,
 		/**
-		 * Whether a picture catching up is dimmed until the new one lands. The
-		 * nowview's is not (da-ygpto): it holds the picture a gesture left on
-		 * screen exactly as it is, and only the answer replaces it.
-		 */
-		dims = true,
-		/**
 		 * A second command kept drawn while `spec` is another (da-y6jzs): run
 		 * at the same size, again once its answer is `every` ms old or `epoch`
 		 * moves, and shown the moment `spec` becomes it, with no run. The
@@ -82,7 +76,6 @@
 		scale?: number;
 		writer?: PaneSpec | null;
 		compose?: (stdout: string, argv: string[]) => SVGSVGElement | string;
-		dims?: boolean;
 		standby?: { spec: PaneSpec; every: number; epoch?: number };
 		title?: Snippet;
 	} = $props();
@@ -272,9 +265,6 @@
 			keep();
 		});
 	});
-	// The picture on screen is not the one asked for: the cursor moved, and
-	// the new one is on its way. Dimmed rather than presented as current.
-	let behind = $derived(dims && !!result && !manual && !!request.argv && JSON.stringify(request.argv) !== shown);
 </script>
 
 <!--
@@ -299,9 +289,9 @@
 		<p class="quiet">…</p>
 	{:else if result.stdout}
 		{@const drawn = compose ? compose(result.stdout, result.argv) : result.stdout}
-		<CliOutput text={typeof drawn === 'string' ? drawn : ''} svg={typeof drawn === 'string' ? undefined : drawn} {behind} />
+		<CliOutput text={typeof drawn === 'string' ? drawn : ''} svg={typeof drawn === 'string' ? undefined : drawn} />
 	{:else if result.stderr}
-		<CliOutput text={result.stderr} stream="stderr" error {behind} />
+		<CliOutput text={result.stderr} stream="stderr" error />
 	{:else if spec.empty}
 		<p class="quiet">{spec.empty}</p>
 	{/if}

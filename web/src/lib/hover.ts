@@ -419,32 +419,6 @@ const LOGGED = 'rgba(210, 180, 140, 0.8)';
 const LOGGED_FONT = 9;
 
 /**
- * The stretch from `since` to now dimmed on `svg` (da-g5jjp): what another
- * device may hold that this copy has not heard yet, until the session's
- * first sync lands. Over the marks, which are as uncertain as the ground,
- * and under the selection, which stays bright over it.
- */
-function drawUnsynced(svg: SVGSVGElement | null, since: number | undefined): void {
-	svg?.querySelectorAll('.unsynced').forEach((el) => el.remove());
-	if (!svg || since === undefined) return;
-	const days = [...svg.querySelectorAll('[data-lo]')].map((d) => readDay(svg, d));
-	days.forEach((d, i) => {
-		const [from, to] = [Math.max(since, d.from), Math.min(Date.now(), d.to)];
-		if (!(to > from && d.hi > d.lo)) return;
-		const s = slotOf(svg, days, i);
-		const dim = mark('rect', {
-			class: 'unsynced',
-			[s.y ? 'y' : 'x']: s.lo + (from - s.from) * s.perMs,
-			[s.y ? 'x' : 'y']: s.start,
-			[s.y ? 'height' : 'width']: (to - from) * s.perMs,
-			[s.y ? 'width' : 'height']: Math.max(0, s.end - s.start),
-			fill: 'rgba(0, 0, 0, 0.5)'
-		});
-		svg.insertBefore(dim, svg.querySelector('.selection'));
-	});
-}
-
-/**
  * The snapshot's line: the same white dashes, drawn through the middle of
  * the chips rather than at an instant, because the snapshot HAS no axis to
  * put one on. A selection at now is not drawn at all (it is not a
@@ -656,7 +630,7 @@ export function inspectMark(
 let tips = 0;
 
 /** What `picture` draws: the CLI's text, or the page's node of it, and since when it may lack what another device has. */
-export type PictureOf = { text: string; svg?: SVGSVGElement; unsynced?: number };
+export type PictureOf = { text: string; svg?: SVGSVGElement };
 
 /**
  * Whether something ABOVE this picture takes the pointer itself.
@@ -687,7 +661,7 @@ const ownsPointer = (node: HTMLElement) => !!node.closest('[data-points="own"]')
  * (da-mi2s6), drawn as it is rather than serialized and parsed again. One
  * on screen elsewhere is drawn as a copy.
  */
-export function picture(node: HTMLElement, { text, svg: given, unsynced }: PictureOf) {
+export function picture(node: HTMLElement, { text, svg: given }: PictureOf) {
 	const tip = document.createElement('div');
 	tip.className = 'tip';
 	tip.id = `picture-tip-${++tips}`;
@@ -769,7 +743,6 @@ export function picture(node: HTMLElement, { text, svg: given, unsynced }: Pictu
 		// it: a reader scrolled away from that mark stays where they are (da-332xu).
 		(drawn[focused] as SVGElement | undefined)?.focus({ preventScroll: true });
 		if (!labeled) show(null);
-		drawUnsynced(svg, unsynced);
 		drawCursor(svg, sel);
 		drawPreview(svg, ahead);
 		highlight(svg, pilled);
@@ -950,7 +923,6 @@ export function picture(node: HTMLElement, { text, svg: given, unsynced }: Pictu
 	});
 	return {
 		update: (next: PictureOf) => {
-			if (next.unsynced !== unsynced) drawUnsynced(node.querySelector('svg'), (unsynced = next.unsynced));
 			if (next.text === text && next.svg === given) return;
 			[text, given] = [next.text, next.svg];
 			if (pressed) late = next;
