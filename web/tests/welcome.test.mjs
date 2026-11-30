@@ -466,7 +466,7 @@ describe('Generate an AI code', () => {
 		assert.equal(ground.input, ground.page);
 		assert.notEqual(ground.input, 'rgb(255, 255, 255)');
 		await form.getByLabel('Name').fill('claude');
-		await form.getByRole('button', { name: 'Make code' }).click();
+		await form.getByRole('button', { name: 'Make a code that reads', exact: true }).click();
 		const card = sheet.locator('.agentcode');
 		assert.match((await card.locator('.ticket').textContent()).trim(), /^datum-agent:[A-Z2-7]+$/);
 		// What the code lets it do, and until when.

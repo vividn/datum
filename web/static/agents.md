@@ -90,9 +90,10 @@ datum --db alex sync                    # after writing
 Each restore is a fresh copy of the same device, one row in their grid, and retires the copy before it. The level
 they choose says what you hold:
 
-- **full**: every entry, to read and analyze. With «it writes too» you write as well, once their chain has an admin.
+- **full**: every entry, to read and analyze. A code from «Make a code that reads and writes» writes as well, once
+  their chain has an admin.
 - **light**: every spec and alias, the last day of entries (the window they set) and each field's state at its start,
-  for context. With «it writes too» you write as well.
+  for context. A code from «Make a code that reads and writes» writes as well.
 - **write**: no entries, only what you write. You cannot see a field's state, so a `change`, `-l` or `_LAST` writes
   blind.
 

@@ -34,7 +34,7 @@
 
 	const RECENT: Record<string, string> = { '1h': 'hour', '1d': 'day', '7d': 'week' };
 
-	const ask = $state<Required<AgentAsk>>({ level: 'full', write: false, window: '1d', expires: '30d', label: 'agent', fields: '' });
+	const ask = $state<Required<Omit<AgentAsk, 'write'>>>({ level: 'full', window: '1d', expires: '30d', label: 'agent', fields: '' });
 	/** The expiry typed when «after…» is chosen, as `--expires` reads it (da-4cw3v). */
 	let own = $state('');
 	let made = $state<{ label: string; code: string; until: string | null; can: string } | null>(null);
@@ -49,14 +49,14 @@
 		return `A ${a.role}: it reads ${reads} and writes ${writes}.`;
 	}
 
-	async function make(): Promise<void> {
+	/** The code, writing where `write` and the level lets it: the button pressed says which (da-de9rp). */
+	async function make(write: boolean): Promise<void> {
 		busy = true;
 		failure = copied = '';
 		try {
 			await before?.();
 			const expires = (ask.expires === 'custom' ? own.trim() : ask.expires) || undefined;
-			const write = ask.write && (ask.level !== 'full' || locked);
-			const r = await syncAct(db, agentArgv({ ...ask, write, expires, label: ask.label.trim() || undefined }));
+			const r = await syncAct(db, agentArgv({ ...ask, write: write && (ask.level !== 'full' || locked), expires, label: ask.label.trim() || undefined }));
 			if (r.code !== 0) throw cliError(r.stderr);
 			const a: AgentCode = JSON.parse(r.stdout.split('\n')[0]);
 			const ticket = await syncOffer(db, { secret: a.secret, expires: a.expires ?? '', id: '', role: a.role, agent: a.agent });
@@ -98,7 +98,7 @@
 		data-db={db}
 		onsubmit={(e) => {
 			e.preventDefault();
-			void make();
+			void make((e.submitter as HTMLButtonElement | null)?.value === 'write');
 		}}
 	>
 		<label class="name">Name <input type="text" bind:value={ask.label} spellcheck="false" autocomplete="off" /></label>
@@ -118,9 +118,6 @@
 		{:else if ask.level === 'write'}
 			<label class="name">Only the fields <input type="text" bind:value={ask.fields} placeholder="coffee, mood (blank: any)" spellcheck="false" autocomplete="off" /></label>
 		{/if}
-		<!-- A full agent that writes is a member, which in a chain with no admin could lock it as its first admin (ístina's F19): the CLI refuses it there. -->
-		{#if ask.level === 'full' && !locked}<p class="name">To write too, it needs an admin first (Add admin, in Sync).</p>
-		{:else if ask.level !== 'write'}<label class="name"><input type="checkbox" bind:checked={ask.write} /> it writes too</label>{/if}
 		<!-- A code is its device's secret, so it lapses unless asked not to (da-4cw3v); Remove revokes it sooner. -->
 		<label class="name"
 			>It expires <select bind:value={ask.expires}>
@@ -137,9 +134,17 @@
 				>After <input type="text" bind:value={own} required pattern={'\\S+'} placeholder="45d, 3mo, 12h" spellcheck="false" autocomplete="off" /></label
 			>{/if}
 		<div class="actions">
-			<button type="submit" class="command" use:act={'run'} disabled={busy || disabled}>Make code</button>
+			<!-- Two buttons, not a checkbox (da-de9rp, vividn, 2026-11-30): the first, which Enter presses, reads alone. -->
+			{#if ask.level === 'write'}
+				<button type="submit" class="command" value="write" use:act={'run'} disabled={busy || disabled}>Make a code that writes</button>
+			{:else}
+				<button type="submit" class="command" use:act={'run'} disabled={busy || disabled}>Make a code that reads</button>
+				<button type="submit" class="command" value="write" use:act={'run'} disabled={busy || disabled || (ask.level === 'full' && !locked)}>Make a code that reads and writes</button>
+			{/if}
 			<button type="button" class="command close" use:act={'show'} onclick={() => onclose?.()}>Cancel</button>
 		</div>
+		<!-- A full agent that writes is a member, which in a chain with no admin could lock it as its first admin (ístina's F19): the CLI refuses it there. -->
+		{#if ask.level === 'full' && !locked}<p class="name">To write too, it needs an admin first (Add admin, in Sync).</p>{/if}
 		{#if busy}<p class="quiet waiting" role="status">Making the code…</p>{/if}
 		{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
 	</form>
