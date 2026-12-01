@@ -125,6 +125,7 @@
 	import { HOLD_MS, swallowTail } from './hold.js';
 	import { pressTraveled } from './inspect.js';
 	import { isSelected, same } from './selection.js';
+	import { carried } from './layout/Stale.svelte';
 	import { tapped } from './tap.js';
 	import type { PaneBox } from './panes.js';
 	import { runKey } from './run.js';
@@ -718,7 +719,10 @@
 			// once were most of the flush every write's or pill's listing
 			// landed in. Whole where now's line is above the screen.
 			const cut = page.length - count - 2;
-			const older = cut > 0 && at(page[cut]) <= +$now ? page.slice(0, cut) : [];
+			// The row the reader left at the top of the last visit's copy: the page drawn whole, and that row put back (da-hbq03).
+			const left = scroller && carried(scroller)?.row;
+			const back = left && page.some((row) => row.hid === left.hid) ? left : null;
+			const older = !back && cut > 0 && at(page[cut]) <= +$now ? page.slice(0, cut) : [];
 			rows = page.slice(older.length);
 			// From here: a page asked above the screen meanwhile would be these rows, laid twice.
 			if (older.length) laying = of;
@@ -738,6 +742,7 @@
 					away = false;
 					await tick();
 				}
+				if (back) return keep(back);
 				if (!home() && scroller) scrollTo(scroller.scrollHeight);
 				if (!older.length) return;
 				await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
@@ -1197,7 +1202,7 @@
 			<button type="button" class="home" title="back to now" style:top="{headPx}px" onclick={jump}>now ↑</button>
 		</div>
 	{/if}
-	<table class:held={widths !== null} style:width={widths ? `${widthsIn}px` : null}>
+	<table class:held={widths !== null} style:width={widths ? `${widthsIn}px` : null} data-keeps-place>
 		<colgroup>
 			{#each cols as key (key)}
 				<col style:width={widths && key !== 'state' ? `${widths[key]}px` : null} />

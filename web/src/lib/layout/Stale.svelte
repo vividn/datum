@@ -93,12 +93,35 @@
 		}
 	}
 
-	/** `body`'s content, less a command's that printed a secret (`data-secret`, da-odkpz). */
+	/**
+	 * `body`'s content, less a command's that printed a secret (`data-secret`,
+	 * da-odkpz), each element scrolled saying where (`data-scrolled`), which
+	 * markup alone does not: the copy opens scrolled as the widget was, the
+	 * tail at its newest rows and not its oldest (da-hbq03).
+	 */
 	function drawn(body: HTMLElement): string {
-		if (!body.querySelector('[data-secret]')) return body.innerHTML;
 		const copy = body.cloneNode(true) as HTMLElement;
+		const [all, mirror] = [body, copy].map((el) => el.querySelectorAll('*'));
+		all.forEach((el, i) => (el.scrollTop || el.scrollLeft) && mirror[i].setAttribute('data-scrolled', `${el.scrollLeft} ${el.scrollTop}`));
 		for (const secret of copy.querySelectorAll('[data-secret]')) secret.remove();
 		return copy.innerHTML;
+	}
+
+	/**
+	 * Where the reader left a copy, by its widget's body (da-hbq03): the row at
+	 * the top of a list scrolled, `y` px under the top of what scrolls it, and
+	 * the instant at the start of a picture of time panned. A widget that says
+	 * it keeps its place (`data-keeps-place`) reads it as it first draws.
+	 */
+	type Left = { row?: { hid: string; y: number }; at?: number };
+	const left = new WeakMap<Element, Left>();
+
+	/** Where the reader left the copy over the widget `el` is in, taken once. */
+	export function carried(el: Element): Left | undefined {
+		const body = el.closest('[data-kept]');
+		const was = body ? left.get(body) : undefined;
+		if (body) left.delete(body);
+		return was;
 	}
 	/** The page's own rules, for a shadow root to adopt: read again only when a sheet is added. */
 	let sheets: { count: number; adopted: CSSStyleSheet[] } | null = null;
@@ -130,9 +153,10 @@
 
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { timeAt, timeAxis } from '#lib/hover.ts';
+	import { instantOn, msPerPx, timeAt, timeAxis } from '#lib/hover.ts';
 	import { replayed } from './engine.js';
 	import { SLOP_PX } from '#lib/nowpoint.ts';
+	import { speedOver, tracked, type Sample } from '#lib/grip.ts';
 
 	interface Props {
 		/** The widget's id, which is what its copy is kept under. */
@@ -276,12 +300,109 @@
 			return levels.length === same.length && levels.every((at, i) => same[i] === (same[i].includes('\u0000') ? `${at.tagName}\u0000${said(at)}` : at.tagName));
 		};
 
-		// What the reader scrolled in the copy, put on the same element of the widget as it takes over.
+		// Scrolled where the widget was, which is no scroll of the reader's.
+		const put = new Map<Element, string>();
+		const at = (el: Element) => `${el.scrollLeft} ${el.scrollTop}`;
+		for (const el of copy.querySelectorAll<HTMLElement>('[data-scrolled]')) {
+			const [x, y] = el.dataset.scrolled!.split(' ').map(Number);
+			el.scrollTo(x, y);
+			// Not the widget's markup: a press is aimed by what an element says (`said`).
+			el.removeAttribute('data-scrolled');
+			put.set(el, at(el));
+		}
+		// What the reader scrolled in the copy, put on the same element of the
+		// widget as it takes over: by its top row, in a list that keeps its place.
 		const scrolled = new Set<Element>();
-		root.addEventListener('scroll', (e) => scrolled.add(e.target as Element), true);
+		root.addEventListener(
+			'scroll',
+			(e) => {
+				const el = e.target as Element;
+				if (put.get(el) === at(el)) return;
+				scrolled.add(el);
+				const top = el.getBoundingClientRect().top;
+				const row = [...el.querySelectorAll('[data-keeps-place] tr[data-hid]')].find((tr) => tr.getBoundingClientRect().bottom > top);
+				if (row) left.set(body, { row: { hid: row.getAttribute('data-hid')!, y: row.getBoundingClientRect().top - top } });
+			},
+			true
+		);
 		const carry = () => {
-			for (const el of scrolled) atPath(pathOf(el))?.scrollTo(el.scrollLeft, el.scrollTop);
+			for (const el of scrolled) if (!el.querySelector('[data-keeps-place]')) atPath(pathOf(el))?.scrollTo(el.scrollLeft, el.scrollTop);
 		};
+
+		// A drag along a picture of time that keeps its place (the now view's)
+		// slides it as the widget's pan would, and a flick coasts: over what the
+		// copy drew, never past either end of it nor, where it showed now, past
+		// now; past them it resists and springs back. The widget opens where it
+		// was let go (da-hbq03).
+		let coast = 0;
+		root.addEventListener(
+			'pointerdown',
+			(e) => {
+				const down = e as PointerEvent;
+				const band = (down.target as Element).closest<HTMLElement>('[data-slides][data-keeps-place]');
+				const svg = band?.querySelector<SVGSVGElement>('svg:has([data-lo])');
+				const boxes = [...(band?.querySelectorAll<HTMLElement>('.slide') ?? [])];
+				const days = [...(svg?.querySelectorAll<SVGElement>('[data-lo]') ?? [])];
+				const axes = days.flatMap((d) => timeAxis(svg!, Date.parse(d.dataset.from!)) ?? []);
+				if (!band || !down.isPrimary || down.button || !axes.length) return;
+				cancelAnimationFrame(coast);
+				const y = axes[0].y;
+				const along = (e: MouseEvent) => (y ? e.clientY : e.clientX);
+				// The window is the picture's box, which the band pads.
+				const box = (svg!.closest('.picture') ?? band).getBoundingClientRect();
+				const [start, end] = y ? [box.top, box.bottom] : [box.left, box.right];
+				const from = parseFloat(boxes[0]?.style.translate.split(' ')[y ? 1 : 0]) || 0;
+				// The instant at the window's start, the flowing data's slide added, as the widget reads it.
+				const a = axes.find((a) => a.lo <= start && start <= a.hi) ?? axes[0];
+				const { from: f, to: t, lo: l, hi: h } = days[0].dataset;
+				const flowed = Number(/translate[XY]\((-?[\d.e+-]+)px\)/.exec(svg!.querySelector<SVGElement>('.flow')?.style.transform ?? '')?.[1] ?? 0);
+				const startAt = instantOn(a, start) - (flowed * (Date.parse(t!) - Date.parse(f!))) / (Number(h) - Number(l));
+				const now = svg!.querySelector('[data-now]')?.getBoundingClientRect();
+				const showsNow = !!now && (y ? now.top : now.left) >= start && (y ? now.top : now.left) <= end;
+				const hi = from + start - Math.min(...axes.map((a) => a.lo));
+				const lo = Math.max(from + end - Math.max(...axes.map((a) => a.hi)), showsNow ? from : -Infinity);
+				const resist = (over: number) => over / (1 + over / 48);
+				let [o, track] = [from, [] as Sample[]];
+				const slide = (to: number) => {
+					o = to;
+					for (const b of boxes) b.style.translate = y ? `0 ${o}px` : `${o}px 0`;
+					left.set(body, { at: startAt - (o - from) * msPerPx(a) });
+				};
+				const moved = (e: PointerEvent) => {
+					if (e.pointerId !== down.pointerId) return;
+					const raw = from + along(e) - along(down);
+					track = tracked(track, raw, e.timeStamp);
+					if (Math.abs(raw - from) > SLOP_PX || o !== from) slide(raw > hi ? hi + resist(raw - hi) : raw < lo ? lo - resist(lo - raw) : raw);
+				};
+				// A finger's pan, once begun, is the copy's and not the browser's, as the widget's is.
+				const mine = (t: Event) => o !== from && t.preventDefault();
+				const lifted = (e: PointerEvent) => {
+					if (e.pointerId !== down.pointerId) return;
+					removeEventListener('pointermove', moved);
+					removeEventListener('pointerup', lifted);
+					removeEventListener('pointercancel', lifted);
+					root.removeEventListener('touchmove', mine, true);
+					if (o === from) return;
+					// Coasting as the widget's does (`glide`): slowing by e every 325 ms, and past an end braked and eased back to it.
+					let [v, then] = [e.type === 'pointerup' ? speedOver(track, from + along(e) - along(down), e.timeStamp) : 0, performance.now()];
+					const frame = (t: number) => {
+						const dt = Math.min(t - then, 64);
+						then = t;
+						const limit = o > hi ? hi : o < lo ? lo : null;
+						v *= Math.exp(-dt / (limit === null ? 325 : 40));
+						slide(limit === null ? o + v * dt : limit + (o - limit) * Math.exp(-dt / 80) + v * dt);
+						if (Math.abs(v) >= 0.02 || o > hi + 0.5 || o < lo - 0.5) coast = requestAnimationFrame(frame);
+					};
+					coast = requestAnimationFrame(frame);
+				};
+				// On the window, which hears the moves and the lift wherever the pointer goes.
+				addEventListener('pointermove', moved);
+				addEventListener('pointerup', lifted);
+				addEventListener('pointercancel', lifted);
+				root.addEventListener('touchmove', mine, { capture: true, passive: false });
+			},
+			true
+		);
 
 		// A drag on the copy is what the widget's own would be: the pan of the
 		// element it fell in where that pans (`data-pans`), never a frame's tab
@@ -418,6 +539,7 @@
 			requestAnimationFrame(() => requestAnimationFrame(() => dry() && done()));
 		};
 		function done() {
+			cancelAnimationFrame(coast);
 			if (!gone) {
 				carry();
 				void replay();

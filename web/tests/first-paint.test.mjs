@@ -422,21 +422,23 @@ describe('before the CLI answers', () => {
 				const starting = () => input.evaluate((el) => el.hasAttribute('data-starting'));
 				await page.locator('section.pane[data-title="tail"] [data-stale]').waitFor({ state: 'attached' });
 
-				// The tail's copy scrolls under the wheel.
+				// The tail's copy opens at its newest rows, as the widget was, and scrolls up under the wheel.
 				const box = await page.evaluate(() => {
 					const scrolls = (el) => el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY);
 					const copy = window.__roots.find((r) => r.host.closest('section.pane[data-title="tail"]'));
 					const el = [...copy.querySelectorAll('*')].find(scrolls);
 					if (!el) return null;
 					window.__tailCopy = el;
+					window.__tailOpened = el.scrollTop;
 					const r = el.getBoundingClientRect();
 					return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
 				});
 				assert.ok(box, 'the tail\'s copy has nothing to scroll');
+				assert.ok(await page.evaluate(() => window.__tailOpened > 0), 'the copy opened at its oldest rows');
 				await page.mouse.move(box.x, box.y);
-				await page.mouse.wheel(0, 120);
-				await page.waitForFunction(() => window.__tailCopy.scrollTop > 0, null, { timeout: 2000 }).catch(() => {});
-				assert.ok(await page.evaluate(() => window.__tailCopy.scrollTop > 0), 'the copy did not scroll');
+				await page.mouse.wheel(0, -120);
+				await page.waitForFunction(() => window.__tailCopy.scrollTop < window.__tailOpened, null, { timeout: 2000 }).catch(() => {});
+				assert.ok(await page.evaluate(() => window.__tailCopy.scrollTop < window.__tailOpened), 'the copy did not scroll');
 
 				// A line typed and entered, then a collect tap.
 				await input.click();
@@ -491,11 +493,12 @@ describe('a press on the last visit\'s copy', () => {
 			}, String(doctor));
 		const reloading = app.reload();
 		reloading.catch(() => {});
-		await page.locator(`section.pane[data-title="${title}"] [data-stale]`).waitFor({ state: 'attached' });
+		await page.locator(`section.pane[data-title="${title}"] [data-stale]`).first().waitFor({ state: 'attached' });
 		await before?.();
 		const aim = await page.evaluate(
 			([title, pick]) => {
-				const root = window.__roots.find((r) => r.host.closest(`section.pane[data-title="${title}"]`));
+				// The copy shown: a pane's other tabs keep theirs too.
+				const root = window.__roots.find((r) => r.host.closest(`section.pane[data-title="${title}"]`) && r.host.checkVisibility());
 				return (0, eval)(pick)(root.querySelector('.stale-copy'));
 			},
 			[title, String(pick)]
@@ -596,6 +599,125 @@ describe('a press on the last visit\'s copy', () => {
 			assert.ok(Math.abs(after.pxPerMin / before.pxPerMin - 1) < 0.05, `the window scaled: ${before.pxPerMin} → ${after.pxPerMin} px a minute`);
 		}, touch);
 	});
+
+	// da-hbq03, vividn, 2026-12-01: «Can we get it so that nowview and tail can be scrolled even before the wasm cli
+	// fully loads (like load in data from a cache and allow scrolling like normal?)»
+	/** The nowview's copy as drawn now: the instant at its window's start, and where its picture is. */
+	const copyWindow = (page) =>
+		page.evaluate(() => {
+			const root = window.__roots.find((r) => r.host.closest('section.pane[data-title="nowview"]') && r.host.checkVisibility());
+			const svg = root?.querySelector('.nowview-band svg.svg');
+			if (!svg) return null;
+			const box = svg.getBoundingClientRect();
+			const view = svg.viewBox.baseVal;
+			const px = (u) => box.left + ((u - view.x) * box.width) / view.width;
+			const s = svg.querySelector('[data-lo]');
+			const [lo, hi] = ['data-lo', 'data-hi'].map((a) => px(Number(s.getAttribute(a))));
+			const [from, to] = ['data-from', 'data-to'].map((a) => Date.parse(s.getAttribute(a)));
+			const left = svg.closest('.picture').getBoundingClientRect().left;
+			return { from: from + ((left - lo) / (hi - lo)) * (to - from), at: box.left, pxPerMin: (hi - lo) / ((to - from) / 60_000) };
+		});
+	/** The row at the top of the tail under its header, in the copy or the widget. */
+	const topRow = (page, copy) =>
+		page.evaluate((copy) => {
+			const pane = document.querySelector('section.pane[data-title="tail"]');
+			const root = copy ? window.__roots.find((r) => r.host.closest('section.pane[data-title="tail"]')) : pane;
+			const table = root.querySelector('table:not(.probe):has(thead)');
+			const head = table.querySelector('thead').getBoundingClientRect().bottom;
+			return [...table.querySelectorAll('tbody tr[data-hid]')].find((tr) => tr.getBoundingClientRect().bottom > head + 1)?.dataset.hid;
+		}, copy);
+
+	for (const [screen, viewport, device] of [
+		['desktop', { width: 1000, height: 800 }, undefined],
+		['phone', { width: 390, height: 844 }, { hasTouch: true }]
+	]) {
+		const on = { clock: null, viewport, ...(device && { device }), home: { names: ['collect'], active: 0 } };
+
+		test(`the nowview's copy pans before the CLI answers, and the window opens where it was let go (${screen})`, async () => {
+			await withApp(async (app) => {
+				const { page } = app;
+				await app.run(['start', 'work', '-qq']);
+				let [before, panned] = [null, null];
+				await pressCopy(
+					app,
+					'nowview',
+					(copy) => {
+						const r = copy.querySelector('.nowview-band')?.getBoundingClientRect();
+						return r && { x: r.x + r.width / 3, y: r.y + r.height / 2 };
+					},
+					{
+						press: async (aim) => {
+							before = await copyWindow(page);
+							/** A drag of `by` px along the band, held still before the lift so it does not coast: where the picture was before the lift, on a mouse. */
+							const drag = async (by) => {
+								if (device) return void (await fingerDrag(page, aim, by, 300));
+								await page.mouse.move(aim.x, aim.y);
+								await page.mouse.down();
+								await page.mouse.move(aim.x + by, aim.y, { steps: 6 });
+								await new Promise((resolve) => setTimeout(resolve, 300));
+								const held = await copyWindow(page);
+								await page.mouse.up();
+								return held;
+							};
+							// Toward the future, past now: it resists, and springs back.
+							const held = await drag(-120);
+							if (held) assert.ok(held.at < before.at && held.at > before.at - 48, `the copy followed a drag past now: ${held.at - before.at} px`);
+							await until(() => copyWindow(page), (w) => Math.abs(w.at - before.at) < 0.5);
+							// Into the past.
+							await drag(120);
+							panned = await copyWindow(page);
+						}
+					}
+				);
+				assert.ok(Math.abs(panned.at - before.at - 120) < 2, `the copy's picture moved ${panned.at - before.at} px for a 120 px drag`);
+				assert.ok(panned.from < before.from, 'the copy did not pan into the past');
+				await app.idle();
+				const live = await until(
+					() => windowOf(page),
+					(w) => Math.abs(w.from - panned.from) < (2 / w.pxPerMin) * 60_000,
+					10_000
+				).catch(() => windowOf(page));
+				const off = (live.from - panned.from) / 60_000;
+				assert.ok(Math.abs(off) * live.pxPerMin < 2, `the live window starts ${off.toFixed(2)} min from where the copy was let go`);
+			}, on);
+		});
+
+		test(`the tail's copy scrolls before the CLI answers, and the same row is at the top once it does (${screen})`, async () => {
+			await withApp(async (app) => {
+				const { page } = app;
+				for (let i = 0; i < 48; i++) await app.run(['moment', 'filler', '-yy', '-t', `${8 + Math.floor(i / 4)}:${String((i % 4) * 15).padStart(2, '0')}`]);
+				let [opened, scrolled] = [null, null];
+				await pressCopy(
+					app,
+					'tail',
+					(copy) => {
+						const r = copy.getBoundingClientRect();
+						return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+					},
+					{
+						press: async (aim) => {
+							opened = await topRow(page, true);
+							await page.mouse.move(aim.x, aim.y);
+							await page.mouse.wheel(0, -200);
+							scrolled = await until(
+								() => topRow(page, true),
+								(hid) => hid !== opened,
+								2000
+							).catch(() => opened);
+						}
+					}
+				);
+				assert.notEqual(scrolled, opened, 'the tail\'s copy did not scroll');
+				await app.idle();
+				const live = await until(
+					() => topRow(page, false),
+					(hid) => hid === scrolled,
+					10_000
+				).catch(() => topRow(page, false));
+				assert.equal(live, scrolled, 'the live tail lost the row the copy was scrolled to');
+			}, on);
+		});
+	}
 
 	test('a tail row: that entry is selected, a row logged meanwhile or not', async () => {
 		await withApp(async (app) => {

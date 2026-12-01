@@ -210,6 +210,7 @@
 	import { clockAround, clockWord, historyArg, ladderAround, NOWVIEW_HISTORY, NOWVIEW_STEPS, nowviewSpec, stepMinutes, SURROUND, zoomHistory } from '#lib/panes.ts';
 	import { dateBack, layers, spanDates, standIn, type Layer } from '#lib/dayLayers.ts';
 	import { run } from '#lib/run.ts';
+	import { carried } from './Stale.svelte';
 
 	interface Props {
 		/** How far back the window reaches: a step of NOWVIEW_STEPS, or any length a handle's drag left it at. */
@@ -1344,6 +1345,12 @@
 		ask(new Date(mid).toISOString());
 	}
 
+	/** The window slid to start at `at`, as a pan let go there would be. */
+	function panTo(at: number): void {
+		raw = (instantAlong(ends()[0]) - at) / msPerPx(axis!);
+		land();
+	}
+
 	/** The coast stopped, where it is — or at now, from past it: the window it left the band at. */
 	function land(): void {
 		cancelAnimationFrame(coasting);
@@ -2101,6 +2108,9 @@
 		}
 		drawn = readDrawn(svg);
 		flow();
+		// Where the reader panned the last visit's copy to: the window opens there (da-hbq03).
+		const left = axis && carried(el)?.at;
+		if (left) panTo(left);
 		mountStrip(svg);
 		holdBack(svg);
 		const about = middleOf(middle);
@@ -2884,6 +2894,7 @@
 		data-pans={pans}
 		data-points="own"
 		data-slides
+		data-keeps-place
 		data-mode={mode}
 		data-flying={inFlight || undefined}
 		onpointerdown={onPointerDown}
