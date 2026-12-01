@@ -57,7 +57,9 @@ and prints `datum-agent:…`, which holds that key and a member to dial.
 key and admits a new endpoint by it, at the level's role and filter: full a
 reader (a member with `--write`), light a reader of the last `--window` and
 every spec and alias (a writer with `--write`), write a writer sent no
-entries, limited to `--fields` where named. Each restore is a fresh copy of
+entries, limited to `--fields` where named. At full and light, `--fields`
+narrows what it reads to those fields, and a `--write` to writing them, a
+writer even at full. Each restore is a fresh copy of
 the same device, one row of the grid, and the endpoints it held before are
 revoked as it is admitted; what they wrote stands. Anyone with the code is
 that agent until it expires, in 30 days unless `--expires` says (`60d`,

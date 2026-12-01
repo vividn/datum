@@ -27,6 +27,7 @@ test('«Add agent» makes a code a fresh native copy restores from, and marks th
 			const reader = await nativeCopy(relay);
 			try {
 				await app.run(['occur', 'coffee']);
+				await app.run(['occur', 'water']);
 				await app.goto('/sync');
 				const widget = app.page.locator(WIDGET);
 				// Shared once, the database is in a chain, which an agent's code needs.
@@ -34,11 +35,16 @@ test('«Add agent» makes a code a fresh native copy restores from, and marks th
 				await widget.locator('.offer .qr svg').waitFor();
 				const card = widget.locator('.card.agent');
 				const make = (name) => card.getByRole('button', { name, exact: true });
-				/** «Add agent» unfolded, named, at `level`, its code made by `button`: the code. */
-				async function code(name, level, button) {
+				/** «Add agent» unfolded, named, at `level`, of `fields` alone where any, its code made by `button`: the code. */
+				async function code(name, level, button, fields = []) {
 					await widget.getByRole('button', { name: 'Add agent ▾' }).click();
 					await card.getByLabel('Name').fill(name);
-					await card.getByLabel('It gets').selectOption(level);
+					await card.getByLabel('read access:').selectOption(level);
+					if (fields.length) {
+						await card.getByRole('button', { name: 'all fields' }).click();
+						for (const f of fields) await card.getByLabel('fields', { exact: true }).getByLabel(f, { exact: true }).check();
+						assert.equal((await card.locator('button.filter').textContent()).trim(), fields.join(', '));
+					}
 					await make(button).click();
 					return (await widget.locator('.agentcode .ticket').textContent()).trim();
 				}
@@ -47,25 +53,39 @@ test('«Add agent» makes a code a fresh native copy restores from, and marks th
 				await widget.getByRole('button', { name: 'Add agent ▾' }).click();
 				assert.equal(await card.getByRole('checkbox').count(), 0);
 				// The chain has no admin, so a full agent cannot write (ístina's F19): the CLI refuses that member.
-				assert.equal(await card.getByLabel('It gets').inputValue(), 'full');
-				assert.equal(await make('Make a code that reads').isEnabled(), true);
-				assert.equal(await make('Make a code that reads and writes').isDisabled(), true);
+				const access = card.getByLabel('read access:');
+				assert.deepEqual(await access.locator('option').allTextContents(), ['all time', 'recent', 'write only']);
+				assert.equal(await access.inputValue(), 'full');
+				assert.equal(await make('make read-only code').isEnabled(), true);
+				assert.equal(await make('make read/write code').isDisabled(), true);
 				assert.equal(await card.getByText('To write too, it needs an admin first (Add admin, in Sync).').count(), 1);
-				// At nothing, one button, and it writes.
-				await card.getByLabel('It gets').selectOption('write');
-				assert.deepEqual(await card.locator('button[type="submit"]').allTextContents(), ['Make a code that writes']);
-				await card.getByLabel('It gets').selectOption('light');
+				// At write only, one button, and it writes.
+				await access.selectOption('write');
+				assert.deepEqual(await card.locator('button[type="submit"]').allTextContents(), ['make write-only code']);
+				// Recent, how far back right after it (da-9ov2k, vividn, 2026-12-01).
+				assert.equal(await card.getByLabel('how recent').count(), 0);
+				await access.selectOption('light');
+				assert.deepEqual(await card.getByLabel('how recent').locator('option').allTextContents(), ['1 day', '1 week', '30 days', '60 days', '90 days', 'custom…']);
 				assert.equal(await card.getByText('it needs an admin first').count(), 0);
+				// The filter lists this database's fields, each chosen on its own.
+				await card.getByRole('button', { name: 'all fields' }).click();
+				const listed = card.getByLabel('fields', { exact: true });
+				await until(() => listed.locator('label').allTextContents(), (l) => l.map((t) => t.trim()).includes('coffee'));
+				await listed.getByLabel('coffee', { exact: true }).check();
+				await listed.getByLabel('water', { exact: true }).check();
+				assert.equal((await card.locator('button.filter').textContent()).trim(), 'coffee, water');
 				// A code lapses in 30 days unless chosen otherwise, its date said on the card (da-4cw3v).
-				assert.equal(await card.getByLabel('It expires').inputValue(), '30d');
+				assert.equal(await card.getByLabel('expiry:').inputValue(), '30d');
 				await card.getByRole('button', { name: 'Cancel' }).click();
 
-				const writes = await code('claude', 'light', 'Make a code that reads and writes');
+				const writes = await code('claude', 'light', 'make read/write code');
 				assert.match(writes, /^datum-agent:[A-Z2-7]+$/);
 				const on = await app.page.evaluate(() => new Date(Date.now() + 30 * 864e5).toLocaleDateString([], { dateStyle: 'medium' }));
 				assert.ok((await widget.locator('.agentcode').textContent()).includes(on), on);
 				await widget.locator('.agentcode').getByRole('button', { name: 'Done' }).click();
-				const reads = await code('scout', 'light', 'Make a code that reads');
+				// A reader of coffee alone (da-9ov2k).
+				const reads = await code('scout', 'light', 'make read-only code', ['coffee']);
+				assert.equal((await widget.locator('.agentcode .can').textContent()).trim(), 'A reader: it reads the last 1 day of coffee and field setups and writes nothing.');
 
 				for (const [native, code] of [
 					[writer, writes],
@@ -76,6 +96,9 @@ test('«Add agent» makes a code a fresh native copy restores from, and marks th
 					assert.match(restored.stdout, /lost with this sandbox$/);
 					assert.equal(await native.count('coffee'), 1);
 				}
+				// The reader's code reads coffee alone; the writer's every field.
+				assert.equal(await writer.count('water'), 1);
+				assert.equal(await reader.count('water'), 0);
 				// The writer writes; the reader writes nothing.
 				const tea = await writer.run(['occur', 'tea']);
 				assert.equal(tea.code, 0, tea.stderr);

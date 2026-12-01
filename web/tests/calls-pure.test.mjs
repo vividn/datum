@@ -256,10 +256,13 @@ const SAMPLES = {
 	newInviteArgv: [[], [true]],
 	agentArgv: [
 		[{ level: 'full' }],
-		[{ level: 'light', write: true, window: '1h', expires: '7d', label: 'bot' }],
+		[{ level: 'light', write: true, window: '90d', expires: '7d', label: 'bot' }],
 		[{ level: 'write' }],
 		// Its fields, as typed in the form: spaces dropped (da-f7orx).
 		[{ level: 'write', fields: 'coffee, mood' }],
+		// A reading code narrowed to some fields (da-9ov2k).
+		[{ level: 'full', write: true, fields: 'coffee, mood' }],
+		[{ level: 'light', window: '30d', fields: 'coffee' }],
 		// «Add agent»'s expiry choices (da-4cw3v), each one `--expires` reads.
 		...['30d', '60d', '90d', '6mo', '1y', 'never'].map((expires) => [{ level: 'full', expires }])
 	],

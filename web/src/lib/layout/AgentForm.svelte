@@ -7,8 +7,8 @@
 -->
 <script lang="ts">
 	import { act } from '#lib/act.ts';
-	import { agentArgv, type AgentAsk, type AgentCode } from '#lib/calls.ts';
-	import { cliError } from '#lib/run.ts';
+	import { agentArgv, fieldsArgv, type AgentAsk, type AgentCode } from '#lib/calls.ts';
+	import { cliError, run } from '#lib/run.ts';
 	import { syncOffer } from '#lib/sync.ts';
 	import { syncAct } from '#lib/syncView.ts';
 
@@ -32,11 +32,30 @@
 		onclose?: () => void;
 	} = $props();
 
-	const RECENT: Record<string, string> = { '1h': 'hour', '1d': 'day', '7d': 'week' };
+	/** How far back «recent» reads, as `--window` reads it (da-9ov2k, vividn, 2026-12-01). */
+	const RECENT: Record<string, string> = { '1d': '1 day', '7d': '1 week', '30d': '30 days', '60d': '60 days', '90d': '90 days', custom: 'custom…' };
 
-	const ask = $state<Required<Omit<AgentAsk, 'write'>>>({ level: 'full', window: '1d', expires: '30d', label: 'agent', fields: '' });
+	const ask = $state<Required<Omit<AgentAsk, 'write' | 'fields'>>>({ level: 'full', window: '1d', expires: '30d', label: 'agent' });
 	/** The expiry typed when «after…» is chosen, as `--expires` reads it (da-4cw3v). */
 	let own = $state('');
+	/** The window typed when «custom…» is chosen. */
+	let ownWindow = $state('');
+	/** The fields it reads, or at «write only» writes: none chosen, all of them. */
+	let chosen = $state<string[]>([]);
+	/** This database's fields, read as the filter first opens; why they could not be, if not. */
+	let listed = $state<string[] | null>(null);
+	let unlisted = $state('');
+	let filtering = $state(false);
+	const fieldsWord = $derived(chosen.length === 0 ? 'all fields' : chosen.length <= 2 ? chosen.join(', ') : `${chosen.length} fields`);
+
+	async function filter(): Promise<void> {
+		filtering = !filtering;
+		if (!filtering || listed) return;
+		unlisted = '';
+		const r = await run(['--db', db, ...fieldsArgv()]);
+		if (r.code === 0) listed = (JSON.parse(r.stdout) as { field: string }[]).map((f) => f.field);
+		else unlisted = cliError(r.stderr).message;
+	}
 	let made = $state<{ label: string; code: string; until: string | null; can: string } | null>(null);
 	let busy = $state(false);
 	let failure = $state('');
@@ -44,8 +63,9 @@
 
 	/** What the code lets the agent do: its role, and what it reads and writes. */
 	function can(a: AgentCode, window: string): string {
-		const reads = a.level === 'full' ? 'everything' : a.level === 'light' ? `the last ${RECENT[window] ?? window} and field setups` : 'nothing';
-		const writes = a.role === 'reader' ? 'nothing' : a.level === 'write' ? (a.fields?.length ? `only ${a.fields.join(', ')}` : 'entries in any field') : 'entries';
+		const of = a.fields?.length ? a.fields.join(', ') : null;
+		const reads = a.level === 'full' ? (of ? `only ${of}` : 'everything') : a.level === 'light' ? `the last ${RECENT[window] ?? window} of ${of ?? 'every field'} and field setups` : 'nothing';
+		const writes = a.role === 'reader' ? 'nothing' : of ? `only ${of}` : a.level === 'write' ? 'entries in any field' : 'entries';
 		return `A ${a.role}: it reads ${reads} and writes ${writes}.`;
 	}
 
@@ -56,12 +76,14 @@
 		try {
 			await before?.();
 			const expires = (ask.expires === 'custom' ? own.trim() : ask.expires) || undefined;
-			const r = await syncAct(db, agentArgv({ ...ask, write: write && (ask.level !== 'full' || locked), expires, label: ask.label.trim() || undefined }));
+			const window = ask.window === 'custom' ? ownWindow.trim() : ask.window;
+			const fields = chosen.join(',');
+			const r = await syncAct(db, agentArgv({ ...ask, window, fields, write: write && (ask.level !== 'full' || locked), expires, label: ask.label.trim() || undefined }));
 			if (r.code !== 0) throw cliError(r.stderr);
 			const a: AgentCode = JSON.parse(r.stdout.split('\n')[0]);
 			const ticket = await syncOffer(db, { secret: a.secret, expires: a.expires ?? '', id: '', role: a.role, agent: a.agent });
 			const until = a.expires ? new Date(a.expires).toLocaleDateString([], { dateStyle: 'medium' }) : null;
-			made = { label: a.agent, code: `datum-agent:${ticket}`, until, can: can(a, ask.window) };
+			made = { label: a.agent, code: `datum-agent:${ticket}`, until, can: can(a, window) };
 		} catch (e) {
 			failure = (e as Error).message;
 		} finally {
@@ -101,26 +123,41 @@
 			void make((e.submitter as HTMLButtonElement | null)?.value === 'write');
 		}}
 	>
-		<label class="name">Name <input type="text" bind:value={ask.label} spellcheck="false" autocomplete="off" /></label>
-		<label class="name"
-			>It gets <select bind:value={ask.level}>
-				<option value="full">everything</option>
-				<option value="light">recent data and field setups</option>
-				<option value="write">nothing (it only writes)</option>
-			</select></label
-		>
-		{#if ask.level === 'light'}
-			<label class="name"
-				>Recent: the last <select bind:value={ask.window}>
-					{#each Object.entries(RECENT) as [value, word] (value)}<option {value}>{word}</option>{/each}
+		<label class="line">Name <input type="text" bind:value={ask.label} spellcheck="false" autocomplete="off" /></label>
+		<!-- Each on its own line, none a sentence that breaks on a phone (da-9ov2k, vividn, 2026-12-01). -->
+		<div class="line">
+			<label
+				>read access: <select bind:value={ask.level}>
+					<option value="full">all time</option>
+					<option value="light">recent</option>
+					<option value="write">write only</option>
 				</select></label
 			>
-		{:else if ask.level === 'write'}
-			<label class="name">Only the fields <input type="text" bind:value={ask.fields} placeholder="coffee, mood (blank: any)" spellcheck="false" autocomplete="off" /></label>
+			{#if ask.level === 'light'}<select aria-label="how recent" bind:value={ask.window}>
+					{#each Object.entries(RECENT) as [value, word] (value)}<option {value}>{word}</option>{/each}
+				</select>{/if}
+			<!-- What it reads, or at write only writes: every field unless some are chosen. -->
+			<button type="button" class="filter" aria-expanded={filtering} title={ask.level === 'write' ? 'The fields it writes' : 'The fields it reads'} onclick={() => void filter()}
+				><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M1 2h14l-5.5 6.5V14l-3-1.5V8.5z" fill="currentColor" /></svg>
+				{fieldsWord}</button
+			>
+		</div>
+		{#if ask.level === 'light' && ask.window === 'custom'}<label class="line"
+				>the last <input type="text" bind:value={ownWindow} required pattern={'\\S+'} placeholder="14d, 12h" spellcheck="false" autocomplete="off" /></label
+			>{/if}
+		{#if filtering}
+			<fieldset class="fields" aria-label="fields">
+				{#if unlisted}<span class="failure">The fields could not be read: {unlisted}</span>
+				{:else if listed === null}<span class="quiet">Reading the fields…</span>
+				{:else if listed.length === 0}<span class="quiet">No fields yet: it gets all of them.</span>
+				{:else}
+					{#each listed as field (field)}<label><input type="checkbox" value={field} bind:group={chosen} /> {field}</label>{/each}
+				{/if}
+			</fieldset>
 		{/if}
 		<!-- A code is its device's secret, so it lapses unless asked not to (da-4cw3v); Remove revokes it sooner. -->
-		<label class="name"
-			>It expires <select bind:value={ask.expires}>
+		<label class="line"
+			>expiry: <select bind:value={ask.expires}>
 				<option value="30d">in 30 days</option>
 				<option value="60d">in 60 days</option>
 				<option value="90d">in 90 days</option>
@@ -130,21 +167,21 @@
 				<option value="custom">after…</option>
 			</select></label
 		>
-		{#if ask.expires === 'custom'}<label class="name"
+		{#if ask.expires === 'custom'}<label class="line"
 				>After <input type="text" bind:value={own} required pattern={'\\S+'} placeholder="45d, 3mo, 12h" spellcheck="false" autocomplete="off" /></label
 			>{/if}
 		<div class="actions">
 			<!-- Two buttons, not a checkbox (da-de9rp, vividn, 2026-11-30): the first, which Enter presses, reads alone. -->
 			{#if ask.level === 'write'}
-				<button type="submit" class="command" value="write" use:act={'run'} disabled={busy || disabled}>Make a code that writes</button>
+				<button type="submit" class="command" value="write" use:act={'run'} disabled={busy || disabled}>make write-only code</button>
 			{:else}
-				<button type="submit" class="command" use:act={'run'} disabled={busy || disabled}>Make a code that reads</button>
-				<button type="submit" class="command" value="write" use:act={'run'} disabled={busy || disabled || (ask.level === 'full' && !locked)}>Make a code that reads and writes</button>
+				<button type="submit" class="command" use:act={'run'} disabled={busy || disabled}>make read-only code</button>
+				<button type="submit" class="command" value="write" use:act={'run'} disabled={busy || disabled || (ask.level === 'full' && !locked)}>make read/write code</button>
 			{/if}
 			<button type="button" class="command close" use:act={'show'} onclick={() => onclose?.()}>Cancel</button>
 		</div>
 		<!-- A full agent that writes is a member, which in a chain with no admin could lock it as its first admin (ístina's F19): the CLI refuses it there. -->
-		{#if ask.level === 'full' && !locked}<p class="name">To write too, it needs an admin first (Add admin, in Sync).</p>{/if}
+		{#if ask.level === 'full' && !locked}<p>To write too, it needs an admin first (Add admin, in Sync).</p>{/if}
 		{#if busy}<p class="quiet waiting" role="status">Making the code…</p>{/if}
 		{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
 	</form>
@@ -186,6 +223,44 @@
 	}
 	.quiet {
 		color: var(--muted);
+	}
+	.line {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.3rem 0.4rem;
+		margin: 0 0 0.35rem;
+	}
+	/* A line may wrap between its parts, never inside one (da-9ov2k). */
+	.line > *,
+	.line label {
+		white-space: nowrap;
+	}
+	.filter {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+		background: var(--page);
+		border: 1px solid var(--rule);
+		border-radius: 4px;
+		padding: 0.2rem 0.4rem;
+		color: var(--ink-bright);
+		font: inherit;
+		cursor: pointer;
+	}
+	.fields {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.2rem 0.8rem;
+		margin: 0 0 0.35rem;
+		padding: 0.3rem 0.4rem;
+		border: 1px solid var(--rule);
+		border-radius: 4px;
+		max-height: 10rem;
+		overflow-y: auto;
+	}
+	.fields label {
+		white-space: nowrap;
 	}
 	.failure {
 		color: var(--error);

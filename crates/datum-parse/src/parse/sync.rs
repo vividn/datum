@@ -472,7 +472,9 @@ fn parse_chain(rest: &mut Rest) -> Result<SyncCommand> {
 /// `full` reads everything (`--write`: a member); `light` reads a window,
 /// one day unless `--window` says, and every spec and alias (`--write`: a
 /// writer of it); `write` is a writer sent nothing but the chain's records,
-/// of `--fields` alone where given.
+/// of `--fields` alone where given. At `full` and `light`, `--fields` narrows
+/// what it reads to those fields, and what it writes with them (da-9ov2k): a
+/// member is never filtered, so a `full --write` of some fields is a writer.
 fn parse_agent(rest: &mut Rest) -> Result<SyncCommand> {
     let values = ["level", "label", "window", "fields", "expires", "admin-key"];
     let o = opts(rest, &values, &["write"], 0..=0)?;
@@ -485,23 +487,29 @@ fn parse_agent(rest: &mut Rest) -> Result<SyncCommand> {
         let f = f.split(',').map(str::trim).filter(|f| !f.is_empty());
         SyncFields::Named(f.map(Into::into).collect())
     };
+    // Blank names no field, so it narrows nothing: the code reads them all.
+    let reads = match named(o.get("fields")) {
+        SyncFields::Named(f) if f.is_empty() => None,
+        f => Some(f),
+    };
     let (role, filter) = match level.as_str() {
         "full" => {
-            refuse_at(&["window", "fields"])?;
-            (
-                if write {
-                    SyncRole::Member
-                } else {
-                    SyncRole::Reader
-                },
-                None,
-            )
+            refuse_at(&["window"])?;
+            let role = match (write, &reads) {
+                (true, None) => SyncRole::Member,
+                (true, Some(_)) => SyncRole::Writer,
+                (false, _) => SyncRole::Reader,
+            };
+            let filter = reads.map(|fields| SyncFilter {
+                fields: Some(fields),
+                ..SyncFilter::default()
+            });
+            (role, filter)
         }
         "light" => {
-            refuse_at(&["fields"])?;
-            let window = o.filter(SyncRole::Reader)?.and_then(|f| f.window_secs);
+            let window = o.window()?;
             let filter = SyncFilter {
-                fields: None,
+                fields: reads,
                 window_secs: Some(window.unwrap_or(24 * 3600)),
                 specs: true,
             };
@@ -690,23 +698,24 @@ impl Opts {
             (None, Some(k)) => Some(SyncFields::Kit(k)),
             (None, None) => None,
         };
-        let window_secs = match self.get("window") {
-            Some(w) => Some(
-                u64::try_from(crate::time::parse_duration(&w)?.num_seconds())
-                    .ok()
-                    .filter(|s| *s > 0)
-                    .ok_or_else(|| {
-                        ParseError::InvalidArg(format!("--window is a length of time, not {w}"))
-                    })?,
-            ),
-            None => None,
-        };
         let filter = SyncFilter {
             fields,
-            window_secs,
+            window_secs: self.window()?,
             specs,
         };
         Ok((filter != SyncFilter::default()).then_some(filter))
+    }
+
+    /// `--window`, in seconds.
+    fn window(&self) -> Result<Option<u64>> {
+        let Some(w) = self.get("window") else {
+            return Ok(None);
+        };
+        u64::try_from(crate::time::parse_duration(&w)?.num_seconds())
+            .ok()
+            .filter(|s| *s > 0)
+            .map(Some)
+            .ok_or_else(|| ParseError::InvalidArg(format!("--window is a length of time, not {w}")))
     }
 
     /// The role `--reader` or `--writer` asks for, and the filter beside it:
@@ -873,7 +882,7 @@ mod tests {
         let written = agent(&["--level", "light", "--write", "--window", "2h"]);
         let two_hours = SyncFilter {
             window_secs: Some(7200),
-            ..light
+            ..light.clone()
         };
         assert_eq!((written.0, written.1), (SyncRole::Writer, Some(two_hours)));
         let argv = [
@@ -896,12 +905,42 @@ mod tests {
             )
         );
         assert_eq!(agent(&["--level", "write"]).1, Some(named(&[])));
+        // At full and light, --fields narrows what it reads (da-9ov2k); a
+        // member is never filtered, so writing some fields makes a writer.
+        let full_of = |argv: &[&str]| {
+            let a = agent(&[&["--level", "full", "--fields", "tea, coffee"], argv].concat());
+            (a.0, a.1)
+        };
+        assert_eq!(
+            full_of(&[]),
+            (SyncRole::Reader, Some(named(&["tea", "coffee"])))
+        );
+        assert_eq!(
+            full_of(&["--write"]),
+            (SyncRole::Writer, Some(named(&["tea", "coffee"])))
+        );
+        assert_eq!(
+            agent(&["--level", "full", "--fields", "", "--write"]).1,
+            None
+        );
+        let tea = agent(&[
+            "--level", "light", "--fields", "tea", "--window", "30d", "--write",
+        ]);
+        let tea_filter = SyncFilter {
+            fields: Some(SyncFields::Named(vec!["tea".into()])),
+            window_secs: Some(30 * DAY),
+            specs: true,
+        };
+        assert_eq!((tea.0, tea.1), (SyncRole::Writer, Some(tea_filter)));
+        assert_eq!(
+            agent(&["--level", "light", "--fields", ""]).1,
+            Some(light.clone())
+        );
         for bad in [
             &[][..],
             &["--level", "huge"],
             &["--level", "full", "--window", "1d"],
             &["--level", "write", "--write"],
-            &["--level", "light", "--fields", "a"],
             &["--level", "full", "--expires", "0s"],
             &["--level", "full", "--expires", "mo"],
             // No number f64 reads but a plain one, and nothing past 100

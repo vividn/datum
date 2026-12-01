@@ -44,6 +44,9 @@ code's level says what that copy holds:
 - **write**: no entries, only the entries it writes, of the `--fields` named where any are. It cannot see a field's
   state, so a `change`, `-l` or `_LAST` there writes blind.
 
+At **full** and **light**, `--fields coffee,mood` narrows what it reads to those fields, and what it writes with
+`--write` (a writer then, even at full).
+
 The code is the agent's identity: whoever holds it is that agent, so keep it secret, out of a repository and out of a
 log. It expires in 30 days unless `--expires` says otherwise (`60d`, `90d`, `6mo`, `1y`, `never`, or any duration;
 the same choices in **Add agent**), and **Remove** on the agent's row of the Sync widget's grid (`datum sync chain expel

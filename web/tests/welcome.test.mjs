@@ -453,7 +453,7 @@ describe('Generate an AI code', () => {
 		const sheet = page.locator('dialog[data-ai]');
 		await sheet.getByRole('button', { name: 'Generate an AI code', exact: true }).click();
 		const form = sheet.locator('form.card.agent');
-		assert.equal(await form.getByLabel('It expires').inputValue(), '30d');
+		assert.equal(await form.getByLabel('expiry:').inputValue(), '30d');
 		assert.equal(await sheet.getByText('starts its sync chain first').count(), fresh ? 1 : 0);
 		// Its fields are drawn on the page's ground, as the Sync widget's are, never the browser's white (da-cjfz6).
 		const ground = await form.getByLabel('Name').evaluate((input) => {
@@ -466,7 +466,7 @@ describe('Generate an AI code', () => {
 		assert.equal(ground.input, ground.page);
 		assert.notEqual(ground.input, 'rgb(255, 255, 255)');
 		await form.getByLabel('Name').fill('claude');
-		await form.getByRole('button', { name: 'Make a code that reads', exact: true }).click();
+		await form.getByRole('button', { name: 'make read-only code', exact: true }).click();
 		const card = sheet.locator('.agentcode');
 		assert.match((await card.locator('.ticket').textContent()).trim(), /^datum-agent:[A-Z2-7]+$/);
 		// What the code lets it do, and until when.
@@ -504,5 +504,47 @@ describe('Generate an AI code', () => {
 			},
 			{ ...FRESH_DESKTOP, prepare: relayed(relay) }
 		);
+	});
+
+	// da-9ov2k, vividn, 2026-12-01: «it should go on it's own line rather than being this long span (it looks bad on
+	// mobile with the line breaks)». At 390×844 every line of the form fits, each part on one row, at every access.
+	test('on a phone, each line of the form fits, nothing broken inside a label', async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			await page.locator('.host.welcome').getByRole('button', { name: 'Integrate with AI', exact: true }).click();
+			const sheet = page.locator('dialog[data-ai]');
+			await sheet.getByRole('button', { name: 'Generate an AI code', exact: true }).click();
+			const form = sheet.locator('form.card.agent');
+			await form.getByRole('button', { name: 'all fields' }).click();
+			await form.getByLabel('fields', { exact: true }).waitFor();
+			/** Every word of a line or a button that wraps onto a second row, and anything wider than the form. */
+			const broken = () =>
+				form.evaluate((f) => {
+					const texts = [...f.querySelectorAll('.line, .actions')].flatMap((el) => {
+						const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement.closest('select') || !n.data.trim() ? 2 : 1) });
+						const found = [];
+						while (walk.nextNode()) found.push(walk.currentNode);
+						return found;
+					});
+					const wrapped = texts.filter((t) => {
+						const r = document.createRange();
+						r.selectNodeContents(t);
+						return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1;
+					});
+					const wide = f.scrollWidth > f.clientWidth ? [`form ${f.scrollWidth} > ${f.clientWidth}`] : [];
+					return [...wrapped.map((t) => t.data.trim()), ...wide, ...(document.documentElement.scrollWidth > innerWidth ? ['page'] : [])];
+				});
+			assert.equal(await page.evaluate(() => innerWidth), 390);
+			const access = form.getByLabel('read access:');
+			for (const level of ['full', 'light', 'write']) {
+				await access.selectOption(level);
+				if (level === 'light') {
+					await form.getByLabel('how recent').selectOption('custom');
+					await form.getByLabel('expiry:').selectOption('custom');
+				}
+				assert.deepEqual(await broken(), [], level);
+			}
+			assert.deepEqual(app.errors, []);
+		}, FRESH_PHONE);
 	});
 });
