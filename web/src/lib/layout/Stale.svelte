@@ -169,9 +169,18 @@
 	 * in Chromium, so a handler reading its `pointerType` reads the same.
 	 */
 	type Press = { type: string; pointer: boolean; init: PointerEventInit; t: number; held: boolean; at: number; aim: Aim };
+	/**
+	 * The events kept: a pointer's, which are aimed at a point and so can be
+	 * aimed again at what lay under it. Not the wheel: a scroll is carried as
+	 * where it ended (`carry`), not replayed. Not the keyboard: a key goes to
+	 * the focus, and nothing focused in the copy is the widget's to give it
+	 * to; the bar, where a key is typed, runs from the first paint (#2232).
+	 */
 	const PRESSES = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu'];
 	/** The most a quiet stretch between two presses is replayed as: longer than a double tap, so two taps stay two. */
 	const BETWEEN_MS = 500;
+	/** The most a gap inside a gesture, a pointer down, is replayed as: past `HOLD_MS` (#lib/hold.ts), so a long press still reads as one, and no hold through a slow boot is slept through whole. */
+	const HELD_MS = 1500;
 
 	const frame = () => new Promise((go) => requestAnimationFrame(go));
 	const sleep = (ms: number) => new Promise((go) => setTimeout(go, ms));
@@ -329,14 +338,20 @@
 			const el = atPath(a.path);
 			return el && isSame(el, a.same) ? point(el, a.fx, a.fy) : null;
 		}
-		/** The presses, in order and at their own pace, once the widget has drawn its answer. */
+		/**
+		 * The presses, in order and at their own pace, once the widget has drawn
+		 * its answer. A press on the live widget meanwhile lands first, before
+		 * those kept: nothing the reader pressed is swallowed (da-bwbkv), so the
+		 * kept ones are not dropped for it, and their order is kept among
+		 * themselves, not across the two.
+		 */
 		async function replay(): Promise<void> {
 			if (!presses.length) return;
 			const until = performance.now() + 10_000;
 			for (let still = 0; still < 3 && performance.now() < until; still = dry() ? still + 1 : 0) await frame();
 			let last: Press | undefined;
 			for (const press of presses.splice(0)) {
-				if (last) await sleep(press.held ? press.t - last.t : Math.min(press.t - last.t, BETWEEN_MS));
+				if (last) await sleep(Math.min(press.t - last.t, press.held ? HELD_MS : BETWEEN_MS));
 				last = press;
 				const target = body.isConnected && aimed(press.aim);
 				if (!target) continue;
