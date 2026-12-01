@@ -10,7 +10,11 @@
 //   - long tap / right click → select a time;
 //   - simple swipe or drag → pan; or, if already at the edge, pass the
 //     swipe to the container (so it switches tabs);
-//   - long tap and drag → select a time period;
+//   - long tap and drag → scrub the selected time; double tap and drag →
+//     select a time period (vividn, 2026-12-01, da-w6yft: «long press and
+//     drag should scrub the selected time rather than creating a selected
+//     duration. To select a duration, let's do double tap and drag
+//     instead», and of the nowview «let's have the same behavior»);
 //   - swiping left/right must not select time;
 //   - touch the time axis and drag → no pan: the time follows the finger,
 //     to choose it precisely.
@@ -27,15 +31,18 @@
 //     ├─ on the time axis ────────────────────► SCRUB   (the widget's own: decided at the press)
 //     │
 //     └─ one finger, mode `press`
-//          ├─ shift held, |dx| > 6px ─────────────────────► RANGE  (the desk's, no long press)
+//          ├─ shift held, or the SECOND press of a double tap,
+//          │   |dx| > 6px ────────────────────────────────► RANGE  (or, in the NOW REGION
+//          │                                                        and leftward, NOW: a
+//          │                                                        duration ending now)
 //          ├─ down for LONG_MS, still ────────────────────► HOLD   (undecided: see below)
 //          ├─ |dx| > 6px and |dx| ≥ |dy| ─────────────────► PAN    (the window moves, or the
 //          │                                                        container's, at an edge)
 //          └─ up, still `press` ──────────────────────────► TAP    (the mark under it, or the time)
 //
 //   and from HOLD, which is NOT yet committed:
-//          ├─ in the NOW REGION, |dx| > 6px leftward ─────► NOW    (a duration ending now)
-//          ├─ |dx| > 6px and |dx| ≥ |dy| ─────────────────► RANGE  (a long press that TRAVELS)
+//          ├─ |dx| > 6px and |dx| ≥ |dy| ─────────────────► SCRUB  (a long press that TRAVELS:
+//          │                                                        the time follows it)
 //          └─ up, still ──────────────────────────────────► the TIME where it fell
 //
 // What a lift MEANS — a mark's entry or a time — is the widget's, which has
@@ -62,7 +69,8 @@
  * `press` and `hold` are both UNDECIDED — a lift there is a gesture of
  * its own (a tap, a time) and a move can still turn either into something
  * else. `pan`, `range`, `now` and `scrub` are committed and final; `scrub`
- * is the time axis's, which the widget decides at the press.
+ * is the time axis's, which the widget decides at the press, and a long
+ * press's that travels.
  */
 export type Mode = 'press' | 'hold' | 'pan' | 'range' | 'now' | 'scrub';
 
@@ -81,10 +89,15 @@ export interface Press {
 	 * left/right must not select time» (vividn, da-xg1vi).
 	 */
 	atOnce: boolean;
+	/**
+	 * The SECOND press of a double tap (da-w6yft): a drag here is a RANGE
+	 * with no waiting, as `atOnce` is, a finger's and a mouse's alike.
+	 */
+	twice: boolean;
 }
 
 /**
- * How long a still press takes to become a range: the app's one hold,
+ * How long a still press takes to be HELD: the app's one hold,
  * `HOLD_MS` (#lib/hold.ts), so a press long on a band is long everywhere.
  */
 export { HOLD_MS as LONG_MS } from './hold.js';
@@ -114,8 +127,9 @@ export const SLOP_PX = 6;
  * once. `hold` is not committed — it is «still down, and long enough» —
  * so it is asked again on every move, and the move is what decides it.
  *
- * Travel before the wait is a PAN, travel after it a RANGE — or, from the
- * now region and leftward, the duration ending now. A pan with nowhere to
+ * Travel before the wait is a PAN, travel after it a SCRUB, and travel on
+ * a double tap's second press (or shift held) a RANGE — or, from the now
+ * region and leftward, the duration ending now. A pan with nowhere to
  * go is the widget's to hand on (the table above): the machine does not
  * know where the edges are.
  */
@@ -124,8 +138,8 @@ export function advance(mode: Mode, p: Press, x: number, y: number, long: boolea
 	const [dx, dy] = [x - p.x, y - p.y];
 	const sideways = Math.abs(dx) > SLOP_PX && Math.abs(dx) >= Math.abs(dy);
 	if (!sideways) return long || mode === 'hold' ? 'hold' : 'press';
-	if (long || p.atOnce) return p.inNow && dx < 0 ? 'now' : 'range';
-	return 'pan';
+	if (p.atOnce || p.twice) return p.inNow && dx < 0 ? 'now' : 'range';
+	return long ? 'scrub' : 'pan';
 }
 
 /**

@@ -60,19 +60,28 @@
 	  drag sideways           → PAN in time; the selection does not move,
 	                            and never past now (da-v8gzq): a finger's
 	                            flick coasts on after the lift
-	  long press, then drag   → a RANGE
+	  long press, then drag   → SCRUB, as on a time axis: the selection follows
+	                            the finger to the lift, of the window's kind
 	  long press, then LIFT   → the same SELECTION, a mark or not
 	  right click             → the same selection, on a desk
+	  double tap, the second  → a RANGE, from where it went down to where it is
+	    held and dragged
 	  shift+drag (desktop)    → the same range; a long press with a mouse is
 	                            nobody's habit (MY reading, not vividn's words)
-	  long press in the NOW   → a duration ending NOW — the sentence «I have been
+	  double tap in the NOW   → a duration ending NOW — the sentence «I have been
 	    region, then drag left  doing this for the last N minutes»
 	  two fingers / ctrl+wheel→ the window's LENGTH (da-5goc), about the fingers
 	                            or, panned off now, the pointer (da-3zpdx,
 	                            da-89vsn), untouched here
 
+	vividn, 2026-12-01 (da-w6yft): «long press and drag should scrub the
+	selected time rather than creating a selected duration. To select a
+	duration, let's do double tap and drag instead», and of this view «yeah,
+	let's have the same behavior on nowview»: the rows of the long press and
+	the double tap above are his since then.
+
 	«Swiping left/right must not select time», so the duration ending now
-	waits for the long press like every other range, and «for quickly
+	waits for the double tap like every other range, and «for quickly
 	selecting a time, a user can touch in the time axis, so that won't slow
 	them down» — which is what let a plain tap on a mark mean the ENTRY,
 	where until da-xg1vi it meant time and the inspect was a double tap.
@@ -177,7 +186,7 @@
 	over the edge (#lib/nowcrop.ts).
 
 	The band carries its own `data-mode` — `press` between gestures, then
-	`hold`, `pan`, `range` or `now` — so someone driving it by hand can see
+	`hold`, `pan`, `scrub`, `range` or `now` — so someone driving it by hand can see
 	in devtools which gesture the machine took.
 -->
 <script lang="ts">
@@ -192,7 +201,7 @@
 	import { entrySpanArgv } from '#lib/calls.ts';
 	import { cursor, SPAN_ID, pointAt, pointed, reach as farFrom, timeArgAt, type Cursor } from '#lib/cursor.ts';
 	import { preview } from '#lib/preview.ts';
-	import { DOUBLE_MS, inspectMark, instantOn, msPerPx, outlineSelected, timeAxis } from '#lib/hover.ts';
+	import { DOUBLE_MS, inspectMark, instantOn, msPerPx, outlineSelected, secondTap, takeBackTap, timeAxis } from '#lib/hover.ts';
 	import { markOf, pressSpent } from '#lib/inspect.ts';
 	import { MAX_SPEED, speedOver, tracked, type Sample } from '#lib/grip.ts';
 	import { advance, LONG_MS, SLOP_PX, SNAP_PX, snapTo, tapStep, undecided, type Mode, type Press } from '#lib/nowpoint.ts';
@@ -1062,7 +1071,8 @@
 			x: event.clientX,
 			y: event.clientY,
 			inNow: inNowRegion(event.clientX, event.clientY),
-			atOnce: event.shiftKey
+			atOnce: event.shiftKey,
+			twice: secondTap(event)
 		};
 		// A time axis SCRUBS (da-xg1vi, vividn: «if you touch in the time
 		// axis and drag around, in this case, do not pan but rather be able to
@@ -1141,6 +1151,14 @@
 		// The wait's mark belongs to a press that is still undecided; a
 		// gesture that has committed draws its own thing.
 		if (mode !== 'press' && mode !== 'hold') waiting = null;
+		// A long press that travels SCRUBS (da-w6yft), as a time axis does: of
+		// the window's own kind, relative on now and absolute off it.
+		if (mode === 'scrub') {
+			scrubbing = offNow ? 'abs' : 'rel';
+			return pointAt(scrubAt(x, y));
+		}
+		// A double tap's duration: the selection before its first tap is back (da-fzdkc).
+		if (press.twice && was !== mode && (mode === 'range' || mode === 'now')) takeBackTap();
 		if (mode === 'range' && was !== 'range') pointAt(selection(instantAt(press.x, press.y)));
 		if (mode === 'pan') {
 			raw = along(x, y) - along(press.x, press.y);

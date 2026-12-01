@@ -26,7 +26,7 @@ const { LONG_MS, SLOP_PX, SNAP_PX, advance, relArg, snapTo, tapStep, undecided }
 const { HOLD_MS } = await import('../src/lib/hold.ts');
 
 /** A press at (100, 50), with whatever it landed on. */
-const press = (extra = {}) => ({ x: 100, y: 50, inNow: false, atOnce: false, ...extra });
+const press = (extra = {}) => ({ x: 100, y: 50, inNow: false, atOnce: false, twice: false, ...extra });
 
 describe('a press on the band becomes one gesture', () => {
 	test('a still press is undecided, and the wait does not decide it either', () => {
@@ -41,12 +41,15 @@ describe('a press on the band becomes one gesture', () => {
 	// «long press to select, as long as it's not a long press drag» could
 	// not be said at all: the range had already taken the press. Now the
 	// wait says only that the press is OLD ENOUGH, and the finger decides.
+	// da-w6yft: and a hold that travels is a SCRUB, the time following it
+	// (vividn, 2026-12-01: «long press and drag should scrub the selected time
+	// rather than creating a selected duration»).
 	test('the long press makes a press HELD, not a range: the finger decides which', () => {
 		const p = press();
 		assert.equal(advance('press', p, 100, 50, true), 'hold', 'the wait alone commits to nothing');
 		assert.ok(undecided('hold'), 'a hold is still open to becoming something else');
-		assert.equal(advance('hold', p, 100 + SLOP_PX + 1, 50, true), 'range', 'a hold that TRAVELS is the range');
-		assert.equal(advance('hold', p, 100 - SLOP_PX - 1, 50, true), 'range', 'either way along the band');
+		assert.equal(advance('hold', p, 100 + SLOP_PX + 1, 50, true), 'scrub', 'a hold that TRAVELS scrubs');
+		assert.equal(advance('hold', p, 100 - SLOP_PX - 1, 50, true), 'scrub', 'either way along the band');
 		assert.equal(advance('hold', p, 100, 50, true), 'hold', 'and one that does not travel stays held');
 		assert.equal(
 			advance('hold', p, 100 + 10, 50 + 40, true),
@@ -57,11 +60,21 @@ describe('a press on the band becomes one gesture', () => {
 
 	// The order of the wait and the movement is the WHOLE difference
 	// between the two gestures: move first and it is a pan, wait first and
-	// it is a range.
-	test('travel BEFORE the wait is a pan; travel AFTER it is a range', () => {
+	// it is a scrub.
+	test('travel BEFORE the wait is a pan; travel AFTER it is a scrub', () => {
 		const p = press();
 		assert.equal(advance('press', p, 100 + SLOP_PX + 1, 50, false), 'pan');
-		assert.equal(advance('hold', p, 100 + SLOP_PX + 1, 50, true), 'range');
+		assert.equal(advance('hold', p, 100 + SLOP_PX + 1, 50, true), 'scrub');
+	});
+
+	// da-w6yft: «To select a duration, let's do double tap and drag instead.»
+	test('the second press of a double tap drags a RANGE with no waiting; still, it is undecided', () => {
+		const p = press({ twice: true });
+		assert.equal(advance('press', p, 100 + SLOP_PX + 1, 50, false), 'range', 'no wait, a finger or a mouse');
+		assert.equal(advance('press', p, 100 - SLOP_PX - 1, 50, false), 'range', 'either way along the band');
+		assert.equal(advance('press', p, 100, 50, false), 'press', 'a still second press is a double tap');
+		assert.equal(advance('hold', p, 100 + SLOP_PX + 1, 50, true), 'range', 'held first, it is still the range');
+		assert.equal(advance('press', p, 100 + 10, 50 + 40, false), 'press', 'mostly vertical is the browser’s');
 	});
 
 	// da-343zv. On a busy main thread the timer can make a press HELD before
@@ -98,13 +111,16 @@ describe('a press on the band becomes one gesture', () => {
 
 	// da-xg1vi moved the duration ending now behind the long press, as every
 	// range is: a plain swipe there pans like a swipe anywhere.
-	test('in the now region a HELD drag left is a duration ending now; a swipe is a pan', () => {
+	// da-w6yft moved it again, with every range, to the double tap: a held drag there scrubs.
+	test('in the now region a double tap dragged left is a duration ending now; a swipe is a pan', () => {
 		const p = press({ inNow: true });
 		assert.equal(advance('press', p, 100 - SLOP_PX - 1, 50, false), 'pan', 'a swipe never selects time');
 		assert.equal(advance('press', p, 100 + SLOP_PX + 1, 50, false), 'pan');
 		assert.equal(advance('press', p, 100, 50, true), 'hold');
-		assert.equal(advance('hold', p, 100 - SLOP_PX - 1, 50, true), 'now', 'held, then left: the duration');
-		assert.equal(advance('hold', p, 100 + SLOP_PX + 1, 50, true), 'range', 'held, then right: a range');
+		assert.equal(advance('hold', p, 100 - SLOP_PX - 1, 50, true), 'scrub', 'held, then left: a scrub');
+		const twice = press({ inNow: true, twice: true });
+		assert.equal(advance('press', twice, 100 - SLOP_PX - 1, 50, false), 'now', 'a double tap, then left: the duration');
+		assert.equal(advance('press', twice, 100 + SLOP_PX + 1, 50, false), 'range', 'a double tap, then right: a range');
 	});
 
 	test('what a COMMITTED gesture became is decided ONCE', () => {

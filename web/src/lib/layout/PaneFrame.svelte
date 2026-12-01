@@ -886,8 +886,8 @@
 		if (was.state === 'pending') {
 			if (Math.max(Math.abs(along), Math.abs(across)) < COMMIT_PX) return;
 			// A widget that has already taken the move for a gesture of its
-			// own — a day strip's long-press range at the whole day, which is
-			// at both ends — keeps it (da-xg1vi).
+			// own — a day strip's scrub or range at the whole day, which is
+			// at both ends — keeps it (da-xg1vi, da-w6yft).
 			const lengthwise = Math.abs(along) > Math.abs(across);
 			if (lengthwise && was.last && !inRange(pane.active + (along < 0 ? 1 : -1)))
 				was.last = !pannersUnder(section.parentElement, document.documentElement, axis).some((el) => takes(el, axis, along));

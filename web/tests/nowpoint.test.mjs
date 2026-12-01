@@ -22,7 +22,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp, sharedApp } from './support/app.mjs';
 import { PHONE, activeTab, inRoom, maximizeButton, pane, pastTheWindow, pickOption, settled, swipe, toggleOption } from './support/layout.mjs';
-import { drag, finger, lateMove, swipeNoWait } from './support/press.mjs';
+import { drag, finger, lateMove, longPressed, pointer, swipeNoWait } from './support/press.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -539,6 +539,9 @@ describe('a drag along the band pans the window', () => {
 
 			const g = await geometry(page);
 			const middle = { x: (g.lo + g.hi) / 2, y: g.y };
+			// Past a double tap since the click: a drag that soon after a tap
+			// and this near it is a double tap's, a range (da-w6yft).
+			await page.waitForTimeout(350);
 			// Rightward: the content follows the finger, so the window looks
 			// EARLIER by the ten minutes of band it traveled.
 			await drag(page, middle, { x: middle.x + 10 * perMinute(g), y: g.y });
@@ -735,14 +738,14 @@ describe('a drag along the band pans the window', () => {
 // ── the two range gestures ─────────────────────────────────────────────
 
 describe('a range: two pills, and a block that ends where the range ends', () => {
-	test('long-press then drag → a white band, `-q` and `25m`; a line logs that block', async () => {
+	test('double tap then drag → a white band, `-q` and `25m`; a line logs that block', async () => {
 		await withBand(async (app) => {
 			const { page } = app;
 			const seen = await app.spyOnRunner();
 			const g = await geometry(page);
 			// −5m back to −30m: twenty-five minutes inside a thirty-minute
 			// window, ending on the `-q` mark.
-			await drag(page, at(g, 5), at(g, 30), { hold: true });
+			await drag(page, at(g, 5), at(g, 30), { twice: true });
 
 			await saysPills(page, ['time:-q', 'dur:25m']);
 			// With a drawn arrow before it, centred on the words: the length runs
@@ -796,7 +799,7 @@ describe('a range: two pills, and a block that ends where the range ends', () =>
 			assert.equal(set.code, 0, set.stderr);
 			await app.redraw();
 			const g = await geometry(page);
-			await drag(page, at(g, 5), at(g, 30), { hold: true });
+			await drag(page, at(g, 5), at(g, 30), { twice: true });
 			await saysPills(page, ['time:-q', 'dur:25m']);
 
 			/** The length pill as drawn: its words, and whether it wears the arrow. */
@@ -941,17 +944,17 @@ describe('a range: two pills, and a block that ends where the range ends', () =>
 
 // ── the flow to make easiest ───────────────────────────────────────────
 
-describe('the now region: a long press dragged LEFT is a duration ending NOW', () => {
+describe('the now region: a double tap dragged LEFT is a duration ending NOW', () => {
 	test('one `dur=` pill and no time pill; a line logs a block that ends now', async () => {
 		await withBand(async (app) => {
 			const { page } = app;
 			const g = await geometry(page);
 			// The press lands on the now-line — the now panel's own edge —
 			// and runs back to twelve minutes before now, which is the
-			// window's end and stands a gap before the line (da-6csum), after
-			// the long press: «swiping left/right must not select time»
+			// window's end and stands a gap before the line (da-6csum), on a
+			// double tap's second press (da-w6yft): «swiping left/right must not select time»
 			// (vividn, da-xg1vi), so a plain drag here pans like one anywhere.
-			await drag(page, { x: g.nowLine + 2, y: g.y }, { x: g.hi - 12 * perMinute(g), y: g.y }, { hold: true });
+			await drag(page, { x: g.nowLine + 2, y: g.y }, { x: g.hi - 12 * perMinute(g), y: g.y }, { twice: true });
 
 			await saysPills(page, ['dur:12m']);
 			const marks = await drawn(page, NOWVIEW);
@@ -1161,7 +1164,7 @@ describe('on a phone', () => {
 	// vividn's table, 2026-10-22 (da-xg1vi), «let's also do that on the
 	// nowview for consistency»: a tap on data is the entry, the time axis
 	// and a long tap are the time, and a drag along the axis scrubs it.
-	test('a finger, row by row: tap a mark, tap the axis, long tap, long tap and drag', async () => {
+	test('a finger, row by row: tap a mark, tap the axis, long tap, long tap and drag, double tap and drag', async () => {
 		await withBand(
 			async (app) => {
 				const { page } = app;
@@ -1199,12 +1202,18 @@ describe('on a phone', () => {
 				});
 				await saysPills(page, []);
 				await finger(page, work, work, { hold: true });
-				await until(
+				const held = await until(
 					() => pillsOf(page),
 					(seen) => seen.length === 1 && seen[0].startsWith('time:')
 				);
 
+				// A long tap and a drag scrubs (da-w6yft): one time, no length.
 				await finger(page, work, { x: work.x + 80, y: work.y }, { hold: true });
+				await until(
+					() => pillsOf(page),
+					(seen) => seen.length === 1 && seen[0].startsWith('time:') && seen[0] !== held[0]
+				);
+				await finger(page, work, { x: work.x + 80, y: work.y }, { twice: true });
 				await until(
 					() => pillsOf(page),
 					(seen) => seen.length === 2 && seen.some((p) => /^dur:\d+m$/.test(p))
@@ -1381,7 +1390,7 @@ const vgeometry = (page) =>
 const vat = (g, back) => ({ x: g.x, y: g.hi - back * perMinute(g) });
 
 describe('turned on its side, the band is pointed into along its own axis', () => {
-	test('a tap on the −10m gridline says -qq; a long press dragged UP is a range', async () => {
+	test('a tap on the −10m gridline says -qq; a double tap dragged UP is a range', async () => {
 		await withBand(async (app, room) => {
 			const { page } = app;
 			await app.spyOnRunner();
@@ -1402,18 +1411,18 @@ describe('turned on its side, the band is pointed into along its own axis', () =
 
 			// From −10m: well clear of the 24px the now region reaches back.
 			assert.ok(10 * perMinute(g) > 24 + 6, `ten minutes is ${10 * perMinute(g)}px`);
-			await drag(page, vat(g, 10), vat(g, 30), { hold: true });
+			await drag(page, vat(g, 10), vat(g, 30), { twice: true });
 			await saysPills(page, ['time:-qq', 'dur:20m']);
 		});
 	});
 
-	test('from the now strip, a long press dragged UP is a duration ending now', async () => {
+	test('from the now strip, a double tap dragged UP is a duration ending now', async () => {
 		await withBand(async (app, room) => {
 			const { page } = app;
 			await turn(app, room);
 			const g = await vgeometry(page);
 			assert.ok(12 * perMinute(g) > 24 + 12, `twelve minutes is ${12 * perMinute(g)}px`);
-			await drag(page, { x: g.x, y: g.nowLine + 2 }, { x: g.x, y: g.nowLine - 12 * perMinute(g) }, { hold: true });
+			await drag(page, { x: g.x, y: g.nowLine + 2 }, { x: g.x, y: g.nowLine - 12 * perMinute(g) }, { twice: true });
 			await saysPills(page, ['dur:12m']);
 		});
 	});
@@ -1852,4 +1861,65 @@ describe('the nowview names no field', () => {
 			);
 		});
 	});
+});
+
+// ── da-w6yft: a long press and a drag scrubs; a double tap and a drag is a range ──
+
+/** Wait until the selection is within a minute of the instant drawn at `x`, and return its length. */
+const selectedUnder = async (page, x) => {
+	const seen = await until(
+		async () => ({
+			want: await instantUnder(page, x),
+			c: await page.evaluate(() => {
+				const c = window.datum.cursor.of();
+				return c && { at: +c.at, span: c.span ?? null };
+			})
+		}),
+		({ want, c }) => !!c && Math.abs(c.at - want) <= MINUTE
+	);
+	return seen.c.span;
+};
+
+// vividn, 2026-12-01: «long press and drag should scrub the selected time
+// rather than creating a selected duration. To select a duration, let's do
+// double tap and drag instead», and «yeah, let's have the same behavior on nowview».
+describe('a long press and a drag scrubs the time; a double tap and a drag selects a range (da-w6yft)', () => {
+	for (const [arm, touch, options] of [
+		['a finger at 390×844', true, { ...PHONE, ready: toNowviewTab }],
+		['the mouse at 1000×800', false, { viewport: { width: 1000, height: 800 } }]
+	]) {
+		test(`${arm}: a long press, then a drag, moves the selected time with it and selects no range`, async () => {
+			await withBand(async (app) => {
+				const { page } = app;
+				await page.evaluate(() => window.datum.cursor.set(null));
+				await saysPills(page, []);
+				const g = await geometry(page);
+				const [a, b, c] = [at(g, 22), at(g, 16), at(g, 10)];
+				const p = await pointer(page, touch);
+				await p.down(a);
+				await longPressed(page);
+				// Mid-gesture, the time is where the pointer is, on the way and at its end.
+				for (const to of [b, c]) {
+					await p.move(to);
+					assert.equal(await selectedUnder(page, to.x), null, 'the drag selected a duration');
+				}
+				await p.up();
+				assert.equal(await selectedUnder(page, c.x), null, 'the lift selected a duration');
+				const pills = await pillsOf(page);
+				assert.ok(pills.length === 1 && pills[0].startsWith('time:'), `the pills: ${pills}`);
+				assert.notEqual((await geometry(page)).nowLine, null, 'the scrub panned the window off now');
+			}, options);
+		});
+
+		test(`${arm}: a double tap, then a drag, selects the range between`, async () => {
+			await withBand(async (app) => {
+				const { page } = app;
+				await page.evaluate(() => window.datum.cursor.set(null));
+				await saysPills(page, []);
+				const g = await geometry(page);
+				await (touch ? finger : drag)(page, at(g, 5), at(g, 25), { twice: true });
+				await saysPills(page, ['time:-q', 'dur:20m']);
+			}, options);
+		});
+	}
 });

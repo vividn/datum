@@ -577,6 +577,31 @@ const DOUBLE_SLOP = 24;
 /** The last tap on a picture: when, where, and the hid pill as it was before it. */
 let last: { t: number; x: number; y: number; hid: Pill | undefined } | null = null;
 
+type At = { clientX: number; clientY: number; timeStamp: number };
+
+/**
+ * Whether a press or a tap at `e` is the SECOND of a double tap: soon after
+ * the last tap on a picture, and near it. The nowview and the dayview read
+ * it at the press, where a drag on it selects a duration (da-w6yft).
+ */
+export const secondTap = (e: At): boolean =>
+	!!last && e.timeStamp - last.t < DOUBLE_MS && Math.hypot(e.clientX - last.x, e.clientY - last.y) <= DOUBLE_SLOP;
+
+/**
+ * A double tap puts back the hid pill as it was before its first tap
+ * (da-fzdkc), whatever its second then does: a time, or a duration
+ * dragged out (da-w6yft).
+ */
+export function takeBackTap(): void {
+	const was = last?.hid;
+	last = null;
+	pills.update((all) =>
+		all.some((p) => p.kind === 'hid')
+			? all.flatMap((p) => (p.kind !== 'hid' ? [p] : was ? [was] : []))
+			: [...all, ...(was ? [was] : [])]
+	);
+}
+
 /**
  * A tap on a picture, at `mark` or on ground: the entry it names is
  * selected, as a tap on it does — the hid pill, and the time pill it
@@ -604,14 +629,8 @@ export function inspectMark(
 ): boolean {
 	const hidPill = () => get(pills).find((p) => p.kind === 'hid');
 	const plain = !e.ctrlKey && !e.metaKey;
-	if (plain && last && e.timeStamp - last.t < DOUBLE_MS && Math.hypot(e.clientX - last.x, e.clientY - last.y) <= DOUBLE_SLOP) {
-		const was = last.hid;
-		last = null;
-		pills.update((all) =>
-			all.some((p) => p.kind === 'hid')
-				? all.flatMap((p) => (p.kind !== 'hid' ? [p] : was ? [was] : []))
-				: [...all, ...(was ? [was] : [])]
-		);
+	if (plain && secondTap(e)) {
+		takeBackTap();
 		return false;
 	}
 	last = plain ? { t: e.timeStamp, x: e.clientX, y: e.clientY, hid: hidPill() } : null;

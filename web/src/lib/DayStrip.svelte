@@ -120,9 +120,14 @@
 	         ├─ sideways, at an END ────────► the PANE's swipe, to the next tab:
 	         │    (the whole day: both)      nothing to pan to, and a swipe
 	         │                               never selects time
-	         ├─ down 400 ms, THEN sideways ─► a RANGE
+	         ├─ down 450 ms, THEN sideways ─► a SCRUB: the time follows it
+	         │                               to the lift, as on the ruler
+	         ├─ double tap, the second ─────► a RANGE, from where it went
+	         │    held and sideways          down to where it is
 	         ├─ shift held, sideways ───────► the same range on a desk
-	         ├─ down 400 ms, then LIFTING ──► the TIME where it fell, a mark or not
+	         ├─ down 450 ms, then LIFTING ──► the TIME where it fell, a mark or not
+	         ├─ double tap, still ──────────► the TIME, and the hid pill as it
+	         │                               was before the first (da-fzdkc)
 	         ├─ right click ────────────────► the same time, on a desk
 	         └─ up, still still ────────────► a TAP: the entry under it, or the
 	                                         time where there is none — and
@@ -138,8 +143,11 @@
 	select a time … simple swipe or drag → pan; or, if already at the edge,
 	pass the swipe to the container … long tap and drag → select a time
 	period … swiping left/right must not select time», and «for quickly
-	selecting a time, a user can touch in the time axis». The machine is
-	#lib/nowpoint.ts; a tap and a right click are the `picture` action's
+	selecting a time, a user can touch in the time axis». Its long tap and
+	drag is a scrub since 2026-12-01 (da-w6yft, vividn: «long press and drag
+	should scrub the selected time rather than creating a selected duration.
+	To select a duration, let's do double tap and drag instead»). The
+	machine is #lib/nowpoint.ts; a tap and a right click are the `picture` action's
 	(#lib/hover.ts), because every drawn picture has it.
 
 	ONE GESTURE, HOWEVER MANY FINGERS (da-wekrr, vividn, 2026-11-07: «when
@@ -157,8 +165,8 @@
 	flick goes on after the lift by its own momentum (`fling`). At the
 	whole day the stack's scroll is the browser's, as it was.
 
-	The 400ms does not COMMIT (da-pzzoz): a still long press is a time and
-	only a travelling one is a range. `.hold-mark` — a ring closing over
+	The 450ms does not COMMIT (da-pzzoz): a still long press is a time and
+	a traveling one a scrub. `.hold-mark` — a ring closing over
 	the wait, the nowview's own — is the feedback that it registered.
 
 	A press that starts on a line (below), the `⊖` or the
@@ -320,7 +328,7 @@
 	import { pills } from './bar.js';
 	import { minute } from './clock.js';
 	import { dayArg, pointAt, pointDay, pointed, setCursor, SPAN_ID } from './cursor.js';
-	import { outlineSelected, timeAt } from './hover.js';
+	import { outlineSelected, secondTap, takeBackTap, timeAt } from './hover.js';
 	import { spendPress } from './inspect.js';
 	import { advance, LONG_MS, SLOP_PX, undecided, type Mode, type Press } from './nowpoint.js';
 	import { run, runKey } from './run.js';
@@ -1771,7 +1779,11 @@
 	function onPointerDown(event: PointerEvent): void {
 		// The strip's own controls are not the picture: the lines, the `⊖` and the jagged line have the pointer when it is on
 		// them, and a press on one is not the start of a gesture.
-		if (modifying || (event.target as HTMLElement).closest('button, .sizer')) return;
+		const target = event.target as HTMLElement;
+		// Except a double tap's second press on the pill its first made: on a
+		// short band the pill stands where the finger is (da-w6yft).
+		const again = !!target.closest('.daystrip-margin') && secondTap(event);
+		if (modifying || (target.closest('button, .sizer') && !again)) return;
 		if (event.pointerType === 'mouse') {
 			// The mouse has no finger to register, but its drag still needs
 			// the window's listeners: it may leave the strip mid-gesture.
@@ -1916,7 +1928,7 @@
 	function panFrom(x: number, y: number): void {
 		const box = bandBoxNow();
 		if (!box) return;
-		press = { x, y, inNow: false, atOnce: false };
+		press = { x, y, inNow: false, atOnce: false, twice: false };
 		// Committed: `advance` never asks a pan again, so `long` cannot turn it into a range.
 		mode = 'pan';
 		pressedAt = performance.now();
@@ -1928,9 +1940,11 @@
 		stopFling();
 		if (event.button > 0) return;
 		if ((event.target as HTMLElement).closest('.axis')) return scrubFrom(event);
-		const day = (event.target as HTMLElement)
-			.closest('.band')
-			?.querySelector('svg.svg [data-lo]');
+		// Or under the point: a double tap's second press may be on a margin pill.
+		const day = (
+			(event.target as HTMLElement).closest('.band') ??
+			document.elementsFromPoint(event.clientX, event.clientY).find((el) => el.classList.contains('band'))
+		)?.querySelector('svg.svg [data-lo]');
 		// Off the bands — the date column, the ruler, the room around them
 		// — there is no day to point into, and the gesture is the pane's.
 		if (!day) return;
@@ -1940,7 +1954,8 @@
 			y: event.clientY,
 			// The now region is the nowview's: this axis runs to midnight.
 			inNow: false,
-			atOnce: event.shiftKey
+			atOnce: event.shiftKey,
+			twice: secondTap(event)
 		};
 		mode = 'press';
 		long = false;
@@ -1984,9 +1999,11 @@
 		mode = down ? 'pan' : advance(mode, press, x, y, long);
 		// The wait's mark belongs to a press that is still undecided.
 		if (mode !== 'press' && mode !== 'hold') waiting = null;
+		// A long press that travels SCRUBS (da-w6yft): the time under it, as the ruler's.
+		if (mode === 'scrub') return scrubTo(x);
 		if (mode === 'range' && was !== 'range') {
-			// The bar drops the moment the press is long enough, before any
-			// movement, so the finger knows it is no longer panning.
+			// A double tap's: the selection before its first tap is back (da-fzdkc).
+			if (press.twice) takeBackTap();
 			const at = instantAt(press.x, press.y);
 			if (at) pointAt({ at, from: 'daystrip' });
 		}
@@ -2127,7 +2144,7 @@
 			stripEl?.querySelector('.band[data-days-ago="0"] svg.svg [data-lo]') ??
 			null;
 		if (!pressDay) return;
-		press = { x: event.clientX, y: event.clientY, inNow: false, atOnce: false };
+		press = { x: event.clientX, y: event.clientY, inNow: false, atOnce: false, twice: false };
 		mode = 'scrub';
 		scrubTo(event.clientX);
 	}

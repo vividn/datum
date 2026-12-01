@@ -38,6 +38,12 @@ export const longPressed = (page) => page.locator('.hold-mark.held').waitFor({ s
 export const pageWait = (page, ms) => page.evaluate((ms) => new Promise((done) => setTimeout(done, ms)), ms);
 
 /**
+ * Past a double tap's `DOUBLE_MS` (300, #lib/hover.ts) since any tap a test
+ * made before, so a double tap's first tap is no tap's second.
+ */
+const pastDouble = (page) => page.waitForTimeout(350);
+
+/**
  * A press, a drag and a lift with the mouse, held past the long press
  * before the first move when `hold`, and held still before the lift: a
  * mouse let go mid-move coasts on (da-w57do), and this drag lands where
@@ -51,26 +57,34 @@ export const pageWait = (page, ms) => page.evaluate((ms) => new Promise((done) =
  * of it, never later than sent: a band reads a move's own `timeStamp` less
  * the press's (da-343zv), which the timer swallowed never was (da-z7nte).
  * One with a `hold` waits for the wait's mark, its moves stamped as sent.
+ * One `twice` is the SECOND press of a double click, a click at `from` just
+ * before it (da-w6yft), the four stamped as made 20 ms apart so a loaded
+ * runner cannot pull them past a double tap's `DOUBLE_MS` (#lib/hover.ts).
  */
-export async function drag(page, from, to, { hold = false, shift = false } = {}) {
+export async function drag(page, from, to, { hold = false, shift = false, twice = false } = {}) {
+	if (twice) await pastDouble(page);
 	await page.mouse.move(from.x, from.y);
 	if (shift) await page.keyboard.down('Shift');
 	if (!hold) await page.evaluate(noWait);
 	// By CDP, whose `timestamp` (s since the epoch) is the event's `timeStamp`.
 	const cdp = await page.context().newCDPSession(page);
 	const t0 = Date.now() / 1000;
-	const mouse = (type, at, buttons, timestamp) =>
-		cdp.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, modifiers: shift ? 8 : 0, timestamp });
-	await mouse('mousePressed', from, 1, hold ? undefined : t0);
+	const mouse = (type, at, buttons, timestamp, clickCount = 1) =>
+		cdp.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : clickCount, modifiers: shift ? 8 : 0, timestamp });
+	if (twice) {
+		await mouse('mousePressed', from, 1, t0);
+		await mouse('mouseReleased', from, 0, t0 + 0.02);
+	}
+	await mouse('mousePressed', from, 1, hold ? undefined : t0 + (twice ? 0.04 : 0), twice ? 2 : 1);
 	if (hold) await longPressed(page);
 	for (let i = 1; i <= 8; i++)
-		await mouse('mouseMoved', { x: from.x + ((to.x - from.x) * i) / 8, y: from.y + ((to.y - from.y) * i) / 8 }, 1, hold ? undefined : Math.min(Date.now() / 1000, t0 + i / 100));
+		await mouse('mouseMoved', { x: from.x + ((to.x - from.x) * i) / 8, y: from.y + ((to.y - from.y) * i) / 8 }, 1, hold ? undefined : Math.min(Date.now() / 1000, t0 + (twice ? 0.04 : 0) + i / 100));
 	// Not a wait for rest: the drag held still past WINDOW_MS (80 ms, #lib/grip.ts),
 	// the time before a lift its speed is read over (`speedOver`), so the lift lets go
 	// at none and the band does not coast. Real time, not the page's timers: a test may
 	// hold those (`holdTimers`), and its frozen clock carries no speed anyway.
 	await page.waitForTimeout(100);
-	await mouse('mouseReleased', to, 0);
+	await mouse('mouseReleased', to, 0, undefined, twice ? 2 : 1);
 	await cdp.detach();
 	if (shift) await page.keyboard.up('Shift');
 }
@@ -87,16 +101,25 @@ export async function swipeNoWait(page, ...swipeArgs) {
 /**
  * One finger, by CDP: down, then moved in `steps`, then up — held until
  * the view's long press has fired between the down and the first move
- * when `hold`.
+ * when `hold`, and the second tap of a double tap when `twice`: a tap at
+ * `from` first, stamped as `drag`'s is.
  */
-export async function finger(page, from, to = from, { hold = false, steps = 8 } = {}) {
+export async function finger(page, from, to = from, { hold = false, steps = 8, twice = false } = {}) {
 	const moves = to.x !== from.x || to.y !== from.y;
 	// A drag with no hold has no wait to beat, as `drag`'s has not.
 	if (moves && !hold) await page.evaluate(noWait);
 	const cdp = await page.context().newCDPSession(page);
-	const touch = (type, at) =>
-		cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [{ x: at.x, y: at.y }] : [] });
-	await touch('touchStart', from);
+	const touch = (type, at, timestamp) =>
+		cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [{ x: at.x, y: at.y }] : [], timestamp });
+	if (twice) {
+		await pastDouble(page);
+		const t0 = Date.now() / 1000;
+		await touch('touchStart', from, t0);
+		await touch('touchEnd', null, t0 + 0.02);
+		// The tap's lift put `setTimeout` back: the second press has no wait to beat either.
+		if (moves && !hold) await page.evaluate(noWait);
+		await touch('touchStart', from, t0 + 0.04);
+	} else await touch('touchStart', from);
 	if (hold) await longPressed(page);
 	for (let i = 1; moves && i <= steps; i++)
 		await touch('touchMove', { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps });
@@ -138,3 +161,44 @@ export const lateMove = (page, view, at, to, ms) =>
 		},
 		[view, at, to, ms]
 	);
+
+/**
+ * One pointer by CDP, a finger (`touch`) or the left mouse button, put down,
+ * moved and lifted each when the test says, so a test can read what the
+ * view selected in the middle of the gesture. A move goes in `steps` from
+ * where the pointer was.
+ */
+export async function pointer(page, touch) {
+	const cdp = await page.context().newCDPSession(page);
+	let at = null;
+	const send = (type, to) =>
+		touch
+			? cdp.send('Input.dispatchTouchEvent', {
+					type: { down: 'touchStart', move: 'touchMove', up: 'touchEnd' }[type],
+					touchPoints: type === 'up' ? [] : [{ x: to.x, y: to.y }]
+				})
+			: cdp.send('Input.dispatchMouseEvent', {
+					type: { down: 'mousePressed', move: 'mouseMoved', up: 'mouseReleased' }[type],
+					x: to.x,
+					y: to.y,
+					button: 'left',
+					buttons: type === 'up' ? 0 : 1,
+					clickCount: type === 'move' ? 0 : 1
+				});
+	return {
+		down: async (to) => {
+			if (!touch) await page.mouse.move(to.x, to.y);
+			await send('down', (at = to));
+		},
+		move: async (to, steps = 4) => {
+			const from = at;
+			for (let i = 1; i <= steps; i++)
+				await send('move', { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps });
+			at = to;
+		},
+		up: async () => {
+			await send('up', at);
+			await cdp.detach();
+		}
+	};
+}

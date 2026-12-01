@@ -28,7 +28,7 @@ import assert from 'node:assert/strict';
 import { startApp, stopApp, sharedApp, todayAt, withApp } from './support/app.mjs';
 import { heard, pinch } from './support/daystrip.mjs';
 import { rested } from './support/layout.mjs';
-import { longPressed } from './support/press.mjs';
+import { drag, longPressed } from './support/press.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -224,7 +224,7 @@ describe('a tap in the nowview selects the entry behind the mark', () => {
 		});
 	});
 
-	test('a STILL long press on a mark is a TIME; one that TRAVELS is the range', async () => {
+	test('a STILL long press on a mark is a TIME; one that TRAVELS scrubs it; a double tap that travels is the range', async () => {
 		await withMarks(async (app) => {
 			const { page } = app;
 			const mark = await aMark(page, BAND);
@@ -243,10 +243,19 @@ describe('a tap in the nowview selects the entry behind the mark', () => {
 			await page.evaluate(() => window.datum.cursor.set(null));
 			await saysPills(page, []);
 
-			// Travelling: the range, untouched by any of this — an instant and
-			// a length, which is the gesture the 400ms used to commit to
-			// outright, and no entry selected.
-			await holdDrag(page, from, { x: from.x + 120, y: from.y });
+			// Traveling: the time follows it (da-w6yft), and no entry selected.
+			const to = { x: from.x + 120, y: from.y };
+			await holdDrag(page, from, to);
+			await until(
+				() => pillsOf(page),
+				(seen) => seen.length === 1 && seen[0].startsWith('time:') && seen[0] !== pills[0]
+			);
+			await page.evaluate(() => window.datum.cursor.set(null));
+			await saysPills(page, []);
+
+			// A double tap's second press, traveling: the range, an instant and
+			// a length, and no entry selected — the first tap's is taken back.
+			await drag(page, from, to, { twice: true });
 			await until(
 				() => pillsOf(page),
 				(seen) => seen.length === 2 && seen.some((p) => /^dur:\d+m$/.test(p))
@@ -254,7 +263,7 @@ describe('a tap in the nowview selects the entry behind the mark', () => {
 			assert.equal(
 				(await pillsOf(page)).some((p) => p.startsWith('hid:')),
 				false,
-				'a long-press DRAG selected an entry'
+				'a double-tap DRAG selected an entry'
 			);
 		});
 	});

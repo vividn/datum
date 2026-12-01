@@ -73,6 +73,10 @@ async function act(page, how, { x, y }) {
 		await page.mouse.click(x, y);
 		return page.keyboard.type('tail');
 	}
+	// Past a double tap (`DOUBLE_MS`, #lib/hover.ts, 300 ms) since a tap stop at
+	// the same place, as a person reading the next stop is: a drag that soon is a
+	// double tap's, a range on the nowview and the dayview (da-w6yft).
+	if (how === 'drag') await page.waitForTimeout(350);
 	await page.mouse.down();
 	// The hold itself, not a wait for the page: past HOLD_MS (#lib/hold.ts, 450 ms),
 	// the press a hold stop's timer (#lib/tour.ts) must outlast before the lift clears it.

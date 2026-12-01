@@ -324,7 +324,7 @@ Nothing here logs anything: what you tap becomes a pill on the bar, for the next
 
 - Tap an entry to select it (an id pill); tap it again to let it go, and ctrl or ⌘ to add or take one from the selection.
 - Tap the ground between entries, or right-click, for that time: a \`-t\` pill, so the next entry is logged then. Hold still, a ring closing over the wait, for the time even over an entry. Double tap for the time and keep the selection.
-- Hold, then drag sideways, for a stretch of that day (shift and a drag needs no hold). Press or drag along the hour ruler at the foot to scrub a time.
+- Hold, then drag sideways, and the time follows you. Double tap, holding the second tap down, then drag sideways for a stretch of that day (shift and a drag does it too). Press or drag along the hour ruler at the foot to scrub a time.
 
 ## Moving around
 
@@ -442,7 +442,7 @@ What you tap becomes a pill on the bar, for the next command; nothing is logged 
 
 - Tap an entry to select it (an id pill), again to let it go; ctrl or ⌘ adds or takes one away. Double tap for a time and keep the selection.
 - Tap the ground for that time: near now it is a time back from now (\`-q\` is five minutes ago), further back a clock time. Hold, or right-click, for the change or the moment nearest.
-- Hold, then drag, for a stretch: a time and a length. Hold near now and drag left for a length ending now. Shift and a drag needs no hold.
+- Hold, then drag, and the time follows you. Double tap, holding the second tap down, then drag for a stretch: a time and a length; from near now, drag left for a length ending now. Shift and a drag does it too.
 - Press along a time axis to scrub a time: the clock's for a clock time, the one counting back from now for a time back. With a time chosen, the other axis adds a length.
 
 ## Moving around

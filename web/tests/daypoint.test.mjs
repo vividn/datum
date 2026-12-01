@@ -23,7 +23,7 @@ import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp, sharedApp, todayAt } from './support/app.mjs';
 import { PHONE, leaveWidget, maximizeButton, modifyWidget, rested, rootMenuButton, settled, swipe, titles } from './support/layout.mjs';
 import { stripPane } from './support/daystrip.mjs';
-import { drag, finger, lateMove, longPressed, noWait, swipeNoWait } from './support/press.mjs';
+import { drag, finger, lateMove, longPressed, noWait, pointer, swipeNoWait } from './support/press.mjs';
 import { until } from './support/until.mjs';
 import { listed } from './support/rows.mjs';
 
@@ -306,9 +306,9 @@ async function zoomIn(app, g) {
 	await app.idle();
 }
 
-// ── a long press and a drag: a period (da-xg1vi) ───────────────────────
+// ── a double tap and a drag: a period (da-xg1vi, da-w6yft) ─────────────
 
-describe('a long press and a drag selects a period', () => {
+describe('a double tap and a drag selects a period', () => {
 	// vividn, 2026-10-22: «swiping left/right must not select time». Until
 	// da-xg1vi a strip with the whole day on screen read any sideways drag
 	// as a range, since it had nowhere to pan to; now that drag is the
@@ -337,7 +337,7 @@ describe('a long press and a drag selects a period', () => {
 			const [from, to] = [instantOf(g, a.x), instantOf(g, b.x)];
 			assert.ok(Math.abs(from - msAt(g, 9)) < MINUTE, 'the 09:00 pixel is not within a minute of 09:00');
 
-			await drag(page, a, b, { hold: true });
+			await drag(page, a, b, { twice: true });
 
 			await saysPills(page, rangePills(from, to));
 			const marks = await drawn(page, TODAY);
@@ -364,7 +364,7 @@ describe('a long press and a drag selects a period', () => {
 		await withStrip(async (app) => {
 			const { page } = app;
 			const g = await geom(page);
-			await drag(page, spot(g, msAt(g, 9)), spot(g, msAt(g, 10, 30)), { hold: true });
+			await drag(page, spot(g, msAt(g, 9)), spot(g, msAt(g, 10, 30)), { twice: true });
 			await saysPills(page, rangePills(instantOf(g, xOf(g, msAt(g, 9))), instantOf(g, xOf(g, msAt(g, 10, 30)))));
 
 			const one = spot(g, msAt(g, 12));
@@ -383,7 +383,7 @@ describe('a long press and a drag selects a period', () => {
 			const g = await geom(page);
 			const [a, b] = [spot(g, msAt(g, 9)), spot(g, msAt(g, 10, 30))];
 			const want = rangePills(instantOf(g, a.x), instantOf(g, b.x));
-			await drag(page, b, a, { hold: true });
+			await drag(page, b, a, { twice: true });
 			await saysPills(page, want);
 		});
 	});
@@ -396,7 +396,7 @@ describe('a long press and a drag selects a period', () => {
 		await withStrip(async (app) => {
 			const { page } = app;
 			const g = await geom(page);
-			await drag(page, spot(g, msAt(g, 9)), spot(g, msAt(g, 10, 30)), { hold: true });
+			await drag(page, spot(g, msAt(g, 9)), spot(g, msAt(g, 10, 30)), { twice: true });
 			await until(
 				() => pillsOf(page),
 				(seen) => seen.length === 2
@@ -437,7 +437,7 @@ describe('a range on a day that is not today', () => {
 			const [a, b] = [spot(g, msAt(g, 13)), spot(g, msAt(g, 14, 30))];
 			const [from, to] = [instantOf(g, a.x), instantOf(g, b.x)];
 
-			await drag(page, a, b, { hold: true });
+			await drag(page, a, b, { twice: true });
 			await saysPills(page, rangePills(from, to, dated));
 
 			assert.match(await barRun(page, 'start nap'), /^PERIOD$/);
@@ -470,7 +470,7 @@ describe('a range on a day that is not today', () => {
 				{ x: xOf(today, msAt(today, 20)), y: today.y }
 			];
 			await saysPills(page, []);
-			await drag(page, a, b, { hold: true });
+			await drag(page, a, b, { twice: true });
 			await saysPills(
 				page,
 				rangePills(instantOf(yesterday, a.x), instantOf(yesterday, b.x), dated)
@@ -522,18 +522,17 @@ describe('zoomed in, a drag pans and a long press selects', () => {
 
 	// da-pzzoz moved the wait's FEEDBACK. The bar used to drop the moment
 	// the press was long enough, because the press committed to a range
-	// there and then; it no longer commits — a still long press is an
-	// INSPECT and only a travelling one is a range (#lib/nowpoint.ts) — so
-	// what the finger is shown at 400ms is the `.hold-mark`, and the bar
-	// drops on the first pixel of travel after it.
-	test('a long press marks the wait before any movement; the drag after it is a range', async () => {
+	// there and then; it no longer commits — a still long press is a time
+	// and a traveling one a scrub (#lib/nowpoint.ts, da-w6yft) — so what
+	// the finger is shown at the wait is the `.hold-mark`, and the time
+	// follows it from the first pixel of travel after it.
+	test('a long press marks the wait before any movement; the drag after it scrubs the time', async () => {
 		await withStrip(async (app) => {
 			const { page } = app;
 			await zoomIn(app, await geom(page));
 			const g = await geom(page);
 			const a = { x: Math.round(g.left + g.width * 0.3), y: g.y };
 			const b = { x: Math.round(g.left + g.width * 0.7), y: g.y };
-			const [from, to] = [instantOf(g, a.x), instantOf(g, b.x)];
 
 			await page.mouse.move(a.x, a.y);
 			await page.mouse.down();
@@ -547,12 +546,11 @@ describe('zoomed in, a drag pans and a long press selects', () => {
 			assert.deepEqual(await pillsOf(page), [], 'the wait alone selected something');
 
 			await page.mouse.move(b.x, b.y, { steps: 8 });
-			// And the first pixel of travel is what drops the bar: one
-			// instant, the range's leading edge, before the finger arrives.
-			await saysPills(page, rangePills(from, to));
+			const time = [`time:-t ${hhmm(instantOf(g, b.x))}`];
+			await saysPills(page, time);
 			await page.mouse.up();
-			await saysPills(page, rangePills(from, to));
-			assert.equal((await drawn(page, TODAY)).lines, 2);
+			await saysPills(page, time);
+			assert.equal((await drawn(page, TODAY)).lines, 1, 'a long press and a drag made a range');
 			await page.locator(`${STRIP} .hold-mark`).waitFor({ state: 'detached' });
 		});
 	});
@@ -840,7 +838,7 @@ describe('a range made in the strip is the page’s one selection', () => {
 			const [a, b] = [spot(g, NOW - 24 * MINUTE), spot(g, NOW - 2 * MINUTE)];
 			const want = rangePills(instantOf(g, a.x), instantOf(g, b.x));
 
-			await drag(page, a, b, { hold: true });
+			await drag(page, a, b, { twice: true });
 			await saysPills(page, want);
 
 			await until(
@@ -856,7 +854,7 @@ describe('a range made in the strip is the page’s one selection', () => {
 		await withStrip(async (app) => {
 			const { page } = app;
 			const g = await geom(page);
-			await drag(page, spot(g, msAt(g, 9)), spot(g, msAt(g, 10, 30)), { hold: true });
+			await drag(page, spot(g, msAt(g, 9)), spot(g, msAt(g, 10, 30)), { twice: true });
 			await until(
 				() => pillsOf(page),
 				(seen) => seen.length === 2
@@ -983,7 +981,7 @@ describe('a strip range is a DURATION to the fields widget (da-qu16)', () => {
 			await saysFields(page, ['coffee', 'mood', 'sleep']);
 
 			const g = await geom(page);
-			await drag(page, spot(g, msAt(g, 11)), spot(g, msAt(g, 12, 30)), { hold: true });
+			await drag(page, spot(g, msAt(g, 11)), spot(g, msAt(g, 12, 30)), { twice: true });
 			await until(
 				() => pillsOf(page),
 				(seen) => seen.length === 2
@@ -1063,7 +1061,7 @@ describe('a finger on the strip, row by row', () => {
 		});
 	});
 
-	test('a long tap is the time, on a mark too; a long tap and a drag is a period', async () => {
+	test('a long tap is the time, on a mark too; a long tap and a drag scrubs it; a double tap and a drag is a period', async () => {
 		await onPhone(async (app) => {
 			const { page } = app;
 			const g = await geom(page);
@@ -1073,6 +1071,8 @@ describe('a finger on the strip, row by row', () => {
 
 			const [a, b] = [spot(g, msAt(g, 14)), spot(g, msAt(g, 17))];
 			await finger(page, a, b, { hold: true });
+			await saysPills(page, [`time:-t ${hhmm(instantOf(g, b.x))}`]);
+			await finger(page, a, b, { twice: true });
 			await saysPills(page, rangePills(instantOf(g, a.x), instantOf(g, b.x)));
 		});
 	});
@@ -1351,16 +1351,16 @@ describe('what the bands take, and what they leave', () => {
 				await page.locator('.strip button.unzoom').click();
 				await untilWindow(app, 'w[0] === 0 && w[1] === 24');
 				assert.equal(await page.locator(TODAY).getAttribute('data-pan-stop'), 'start end');
-				// Held first, the same drag is a period, and the layout's no more
-				// than it was: the strip took the move before the pane could.
+				// On a double tap's second press, the same drag is a period, and the
+				// layout's no more than it was: the strip took the move before the pane could.
 				// Measured once the whole day is drawn again, not the zoomed one.
 				await app.idle();
 				const g = await geom(page);
 				const [a, b] = [spot(g, msAt(g, 14)), spot(g, msAt(g, 11))];
-				await finger(page, a, b, { hold: true });
+				await finger(page, a, b, { twice: true });
 				await saysPills(page, rangePills(instantOf(g, b.x), instantOf(g, a.x)));
 				await settled(page);
-				assert.ok((await titles(page)).includes('dayview'), 'a long-press drag moved the layout');
+				assert.ok((await titles(page)).includes('dayview'), 'a double-tap drag moved the layout');
 				await page.evaluate(() => window.datum.cursor.set(null));
 				await saysPills(page, []);
 
@@ -1442,4 +1442,61 @@ describe('what the bands take, and what they leave', () => {
 			assert.deepEqual(app.errors, []);
 		});
 	});
+});
+
+// ── da-w6yft: a long press and a drag scrubs; a double tap and a drag is a period ──
+
+/** Wait until the selection is at `want` to the minute, and return it: its instant and its length. */
+const selectedAt = (page, want) =>
+	until(
+		() => page.evaluate(() => {
+			const c = window.datum.cursor.of();
+			return c && { at: +c.at, span: c.span ?? null };
+		}),
+		(c) => !!c && Math.abs(c.at - want) <= MINUTE
+	);
+
+// vividn, 2026-12-01: «also on the dayview widget: long press and drag should
+// scrub the selected time rather than creating a selected duration. To select
+// a duration, let's do double tap and drag instead.»
+describe('a long press and a drag scrubs the time; a double tap and a drag selects a period (da-w6yft)', () => {
+	for (const [arm, touch, options] of [
+		['a finger at 390×844', true, PHONE],
+		['the mouse at 1000×800', false, { viewport: { width: 1000, height: 800 } }]
+	]) {
+		test(`${arm}: a long press, then a drag, moves the selected time with it and selects no range`, async () => {
+			await withStrip(async (app) => {
+				const { page } = app;
+				const g = await geom(page);
+				await page.evaluate(() => window.datum.cursor.set(null));
+				await saysPills(page, []);
+				const [a, b, c] = [9, 11, 13].map((h) => spot(g, msAt(g, h)));
+				const p = await pointer(page, touch);
+				await p.down(a);
+				await longPressed(page);
+				// Mid-gesture, the time is where the pointer is, on the way and at its end.
+				for (const to of [b, c]) {
+					await p.move(to);
+					const seen = await selectedAt(page, instantOf(g, to.x));
+					assert.equal(seen.span, null, 'the drag selected a duration');
+				}
+				await p.up();
+				await saysPills(page, [`time:-t ${hhmm(instantOf(g, c.x))}`]);
+				assert.equal((await drawn(page, TODAY)).lines, 1, 'a long press and a drag made a range');
+			}, options);
+		});
+
+		test(`${arm}: a double tap, then a drag, selects the range between`, async () => {
+			await withStrip(async (app) => {
+				const { page } = app;
+				const g = await geom(page);
+				await page.evaluate(() => window.datum.cursor.set(null));
+				await saysPills(page, []);
+				const [a, b] = [spot(g, msAt(g, 9)), spot(g, msAt(g, 13))];
+				await (touch ? finger : drag)(page, a, b, { twice: true });
+				await saysPills(page, rangePills(instantOf(g, a.x), instantOf(g, b.x)));
+				assert.equal((await drawn(page, TODAY)).lines, 2, 'a range is drawn between two lines');
+			}, options);
+		});
+	}
 });
