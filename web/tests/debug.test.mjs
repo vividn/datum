@@ -151,7 +151,7 @@ describe('the DEBUG database', () => {
 			assert.equal(saved.code, 0, `could not save the layout: ${saved.stderr}`);
 
 			await app.page.goto(`${app.page.url().replace(/\/$/, '')}/mine`);
-			await app.page.locator('.prompt-bar input:not([disabled])').waitFor();
+			await app.page.locator('.prompt-bar input:not([data-starting])').waitFor();
 			await app.page.locator(PANE).waitFor();
 			assert.match(
 				await app.page.locator(PANE).innerText(),

@@ -145,7 +145,7 @@ test('«↑ new» shows for a newer build, and reloads onto the deployed page pa
 		await page.evaluate(
 			() => new Promise((granted) => navigator.locks.request('datum-cli-files', () => (granted(), new Promise((release) => (window.release = release)))))
 		);
-		const input = page.locator('.prompt-bar input:not([disabled])');
+		const input = page.locator('.prompt-bar input:not([data-starting])');
 		await input.fill('moment upgradeprobe');
 		await input.press('Enter');
 		// A line typed and not sent comes back after the upgrade, once (da-3ok3j).

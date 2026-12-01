@@ -68,7 +68,7 @@ const watch = (context) =>
 			const seen = (key, selector) => marks[key] === undefined && document.querySelector(selector) && (marks[key] = now);
 			seen('tab', '.root-bar [role="tab"]');
 			seen('pane', 'section.pane');
-			seen('prompt', '.prompt-bar input:not([disabled])');
+			seen('prompt', '.prompt-bar input:not([data-starting])');
 			if (marks.pane !== undefined && marks.stale === undefined) marks.stale = document.querySelectorAll('[data-stale]').length;
 			const copies = roots.flatMap((root) => [...root.querySelectorAll('.stale-copy')]);
 			if (marks.copyShown === undefined && copies.length) marks.copyShown = Math.min(...copies.map(shown));
@@ -360,6 +360,93 @@ describe('before the CLI answers', () => {
 				assert.equal(await third.page.locator('[data-stale]').count(), 0);
 			},
 			{ query: 'cli' }
+		);
+	});
+
+	// da-xlbte, vividn, 2026-11-30: «You shouldn't have to wait for anything to
+	// use the app, it should all just happen in the background and catch up once
+	// it is ready». The worker here hears nothing for LATE ms from its start, so
+	// every command, the boot's own `open` first, runs only then.
+	test('the bar and collect take input, and the tail\'s copy scrolls, before the CLI is ready', async () => {
+		const LATE = 6000;
+		// The first listener: a message before then goes no further, and is dispatched again, in order, then.
+		const late = `
+			const until = performance.now() + ${LATE};
+			let queue = [];
+			let again = false;
+			self.addEventListener('message', (e) => {
+				if (again || performance.now() >= until) return;
+				e.stopImmediatePropagation();
+				if (!queue.length)
+					setTimeout(() => {
+						again = true;
+						for (const data of queue) self.dispatchEvent(new MessageEvent('message', { data }));
+						[queue, again] = [[], false];
+					}, until - performance.now());
+				queue.push(e.data);
+			});
+		`;
+		await withApp(
+			async (app) => {
+				const { page } = app;
+				// Rows enough that the tail's box, short here, scrolls; a moment field for collect.
+				for (let h = 8; h < 20; h++) await app.run(['moment', 'filler', '-y', '-t', `${h}:00`]);
+				await app.run(['moment', 'coffee', '-yy']);
+				// A visit that draws them, and keeps its bar and copies as it is left.
+				await app.reload();
+				await inWorker(late)(page.context());
+				await page.context().addInitScript(() => {
+					const roots = (window.__roots = []);
+					const attach = Element.prototype.attachShadow;
+					Element.prototype.attachShadow = function (init) {
+						const root = attach.call(this, init);
+						roots.push(root);
+						return root;
+					};
+				});
+				const reloading = app.reload();
+				// Awaited below; a failure before then is the test's, not this one's.
+				reloading.catch(() => {});
+				const input = page.locator('.prompt-bar input');
+				const starting = () => input.evaluate((el) => el.hasAttribute('data-starting'));
+				await page.locator('section.pane[data-title="tail"] [data-stale]').waitFor({ state: 'attached' });
+
+				// The tail's copy scrolls under the wheel.
+				const box = await page.evaluate(() => {
+					const scrolls = (el) => el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY);
+					const copy = window.__roots.find((r) => r.host.closest('section.pane[data-title="tail"]'));
+					const el = [...copy.querySelectorAll('*')].find(scrolls);
+					if (!el) return null;
+					window.__tailCopy = el;
+					const r = el.getBoundingClientRect();
+					return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+				});
+				assert.ok(box, 'the tail\'s copy has nothing to scroll');
+				await page.mouse.move(box.x, box.y);
+				await page.mouse.wheel(0, 120);
+				await page.waitForFunction(() => window.__tailCopy.scrollTop > 0, null, { timeout: 2000 }).catch(() => {});
+				assert.ok(await page.evaluate(() => window.__tailCopy.scrollTop > 0), 'the copy did not scroll');
+
+				// A line typed and entered, then a collect tap.
+				await input.click();
+				await page.keyboard.type('moment early');
+				const typed = await page.evaluate(() => Date.now());
+				await page.keyboard.press('Enter');
+				await page.locator('section.pane[data-title="collect"] [data-field="coffee"]').click();
+				const tapped = await page.evaluate(() => Date.now());
+				assert.equal(await starting(), true, 'the CLI was ready before the test acted: the hold did not hold');
+
+				await reloading;
+				const ready = await page.evaluate(() => Date.now());
+				assert.ok(ready - tapped > 1000, `ready ${ready - tapped} ms after the tap: no wait to test`);
+				await app.idle();
+				const at = async (field) => Date.parse((await app.run(['get', `${field}::at`])).stdout.trim());
+				const [early, coffee] = [await at('early'), await at('coffee')];
+				// Each at its own moment, in order, and not when it ran.
+				assert.ok(early >= typed - 1000 && early <= coffee, `early at ${early}, typed at ${typed}, coffee at ${coffee}`);
+				assert.ok(coffee <= tapped + 1000 && coffee < ready - 1000, `coffee at ${coffee}, tapped at ${tapped}, ready at ${ready}`);
+			},
+			{ clock: null, viewport: { width: 1280, height: 520 } }
 		);
 	});
 });

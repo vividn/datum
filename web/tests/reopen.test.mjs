@@ -81,7 +81,7 @@ test('another tab holding the files: the line says so, and the page opens once i
 			const said = (window.__said = []);
 			const tick = () => {
 				said.push(document.querySelector('.waiting')?.textContent.replace(/\s+/g, ' ').trim() ?? null);
-				if (!document.querySelector('.prompt-bar input:not([disabled])')) requestAnimationFrame(tick);
+				if (!document.querySelector('.prompt-bar input:not([data-starting])')) requestAnimationFrame(tick);
 			};
 			tick();
 		});
@@ -89,7 +89,8 @@ test('another tab holding the files: the line says so, and the page opens once i
 		await phone.page.reload();
 		const line = phone.page.locator('.waiting');
 		await line.filter({ hasText: BLOCKED }).waitFor();
-		assert.equal(await phone.page.locator('.prompt-bar input').isDisabled(), true);
+		// Starting, and taking input all the same (da-xlbte).
+		assert.equal(await phone.page.locator('.prompt-bar input[data-starting]').isEditable(), true);
 
 		await other.page.evaluate(() => window.letGo());
 		await ready(phone.page);
@@ -172,7 +173,7 @@ test('a boot that never becomes ready says what it was waiting on', async () => 
 		// And how far it got, and when (da-lw42s): «shows null» alone was a
 		// slow box and a silent stall both.
 		assert.match(e.message, /the page answers at \d+ ms/);
-		assert.match(e.message, /shell drawn, seam installed, prompt disabled/);
+		assert.match(e.message, /shell drawn, seam installed, prompt starting/);
 		assert.match(e.message, /last request answered at \d+ ms/);
 		return true;
 	});

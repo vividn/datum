@@ -27,7 +27,8 @@
 	the one before it (`occur coffee 2 cups`) turned out not to parse: the
 	worked examples the empty CLI widget offers are still there, run by
 	`hints.test.mjs`, and they are where a first command comes from now.
-	`opening database…` stays: that one says STATE, not example.
+	`starting…` stays: that one says STATE, not example, and the box takes
+	input under it all the same, run once datum is ready (da-xlbte).
 
 	`ghost` is a command the reader did not type, shown for about a second
 	where the placeholder was and fading out of it (da-jprg). A span over
@@ -491,8 +492,8 @@
 			onpaste={paste}
 			onpointerdown={keyboard}
 			onblur={keyboard}
-			disabled={!$ready}
-			placeholder={$ready ? '' : 'opening database…'}
+			data-starting={$ready ? undefined : ''}
+			placeholder={$ready ? '' : 'starting…'}
 			spellcheck="false"
 			autocapitalize="none"
 			autocomplete="off"

@@ -21,8 +21,10 @@
 
 	The copy is in a CLOSED shadow root, adopting the page's own rules:
 	nothing that queries the document — the app, or a test's locator — can find a stale row and take it for a live one, and the
-	copy's ids cannot collide with the live widget's. `inert`, so nothing in
-	it takes a pointer or the focus.
+	copy's ids cannot collide with the live widget's. Not `inert` (da-xlbte;
+	vividn, 2026-11-30: «You shouldn't have to wait for anything to use the
+	app»): the reader scrolls it as they would the widget, and the widget
+	lands where they scrolled it.
 -->
 <script module lang="ts">
 	import { get } from 'svelte/store';
@@ -145,7 +147,20 @@
 		}
 		const root = host!.attachShadow({ mode: 'closed' });
 		root.adoptedStyleSheets = styles();
-		root.append(Object.assign(document.createElement('div'), { className: 'stale-copy', innerHTML: html }));
+		const copy = Object.assign(document.createElement('div'), { className: 'stale-copy', innerHTML: html });
+		root.append(copy);
+		// What the reader scrolled in the copy, put on the same element of the widget as it takes over.
+		const scrolled = new Set<Element>();
+		root.addEventListener('scroll', (e) => scrolled.add(e.target as Element), true);
+		const carry = () => {
+			for (const el of scrolled) {
+				const path: number[] = [];
+				for (let at = el; at !== copy; at = at.parentElement!) path.unshift([...at.parentElement!.children].indexOf(at));
+				const [first, ...rest] = path;
+				const live = rest.reduce<Element | undefined>((at, i) => at?.children[i], [...body.children].filter((c) => c !== host)[first]);
+				live?.scrollTo(el.scrollLeft, el.scrollTop);
+			}
+		};
 
 		const observer = new MutationObserver(() => get(first) && done());
 		let unsubscribe: (() => void) | undefined;
@@ -157,6 +172,7 @@
 			requestAnimationFrame(() => requestAnimationFrame(() => dry() && done()));
 		};
 		function done() {
+			if (!gone) carry();
 			gone = true;
 			observer.disconnect();
 			unsubscribe?.();
@@ -169,7 +185,7 @@
 </script>
 
 {#if !gone}
-	<div bind:this={host} class="stale" data-stale inert aria-hidden="true" title="from your last visit"></div>
+	<div bind:this={host} class="stale" data-stale title="from your last visit"></div>
 {/if}
 
 <style>

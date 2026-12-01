@@ -59,7 +59,7 @@ async function openMenu(page) {
 
 /** The app is up again after a navigation the PAGE started. */
 async function upAgain(page) {
-	await page.locator('.prompt-bar input:not([disabled])').waitFor();
+	await page.locator('.prompt-bar input:not([data-starting])').waitFor();
 	await page.waitForFunction(() => typeof window.datum?.run === 'function');
 }
 

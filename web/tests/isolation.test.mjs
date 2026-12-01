@@ -127,7 +127,7 @@ describe('cross-origin isolation from the service worker, on a host sending no h
 			hasTouch: true
 		});
 		try {
-			await page.locator('.prompt-bar input:not([disabled])').waitFor();
+			await page.locator('.prompt-bar input:not([data-starting])').waitFor();
 			const input = page.locator('.prompt-bar input');
 			await input.fill('start walk -y 13:00');
 			await input.press('Enter');

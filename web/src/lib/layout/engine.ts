@@ -48,7 +48,12 @@ import {
 /** Bumped after every command; the panes re-run theirs when it changes. */
 export const epoch = writable(0);
 
-/** True once `initDb()` has resolved: the CLI widget and the bar are usable. */
+/**
+ * True once `initDb()` has resolved and the grammar is read: the widgets that
+ * ask the CLI mount. Nothing waits for it (da-xlbte): the bar and the collect
+ * widget take input from the first paint, and what they run queues in the
+ * worker behind its `open`, on the clock it was pressed at (`gesture`).
+ */
 export const ready = writable(false);
 
 /**
@@ -167,7 +172,7 @@ let booting = () => {};
 const booted = new Promise<void>((resolve) => (booting = resolve));
 
 export async function boot(): Promise<void> {
-	// A worker that failed to load rejects this. The bar is enabled all the
+	// A worker that failed to load rejects this. The bar is ready all the
 	// same (da-89kom): a command then says what failed, and the next one
 	// starts a fresh worker, where a rejection here left «opening database…»
 	// up for good.
@@ -180,8 +185,8 @@ export async function boot(): Promise<void> {
 	}
 	ready.set(true);
 	booting();
-	// The line takes the typing once it can (da-wnjkf): after the flush that
-	// enables it, once, and only where nothing has the focus yet and the
+	// The line takes the typing once datum is ready (da-wnjkf): once, and
+	// only where nothing has the focus yet (a line typed early has it) and the
 	// pointer is fine — on a phone a focused box is a keyboard over the page.
 	// A line the upgrade kept takes the caret there too, with no keyboard (da-3ok3j).
 	setTimeout(() => {

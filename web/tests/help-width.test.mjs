@@ -105,7 +105,7 @@ for (const name of ['moment', undefined, 'logging']) {
 const first = (line) => (context) =>
 	context.addInitScript((line) => {
 		const type = () => {
-			const input = document.querySelector('.prompt-bar input:not([disabled])');
+			const input = document.querySelector('.prompt-bar input:not([data-starting])');
 			if (!input) return requestAnimationFrame(type);
 			input.value = line;
 			input.dispatchEvent(new Event('input', { bubbles: true }));

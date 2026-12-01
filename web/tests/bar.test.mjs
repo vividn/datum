@@ -636,7 +636,7 @@ describe('the arrow folds the output, and a drag does too', () => {
 
 			await foldBar(page);
 			await app.reload();
-			await page.locator(`${BAR} input:not([disabled])`).waitFor();
+			await page.locator(`${BAR} input:not([data-starting])`).waitFor();
 			assert.equal(await output(page).count(), 0, 'the reload forgot the fold');
 			await openBar(page);
 			assert.deepEqual(app.errors, []);
@@ -649,7 +649,7 @@ describe('the arrow folds the output, and a drag does too', () => {
 			await output(page).waitFor();
 			await foldBar(page);
 			await app.reload();
-			await page.locator(`${BAR} input:not([disabled])`).waitFor();
+			await page.locator(`${BAR} input:not([data-starting])`).waitFor();
 			assert.equal(await output(page).count(), 0, 'the reload forgot the fold');
 			assert.deepEqual(app.errors, []);
 		}, { viewport: { width: 1280, height: 900 }, home: null });

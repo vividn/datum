@@ -728,11 +728,11 @@ async function bootState() {
 	const input = document.querySelector('.prompt-bar input');
 	const prompt = !input
 		? 'absent'
-		: input.disabled
-			? 'disabled'
+		: input.hasAttribute('data-starting')
+			? 'starting'
 			: input.checkVisibility()
-				? 'enabled'
-				: 'enabled, not visible';
+				? 'ready'
+				: 'ready, not visible';
 	const locks = await navigator.locks?.query().catch(() => null);
 	const named = (list) => (list ?? []).map((l) => l.name).join(', ') || 'none';
 	return [
@@ -859,10 +859,11 @@ export function changeCounter(page, named) {
 }
 
 export async function ready(page) {
-	// A prompt is disabled until `initDb()` resolves, so an enabled one is
-	// the app's own statement that the database is open. The bottom bar's
+	// A prompt says it is starting until `initDb()` resolves (it takes input
+	// all the same, da-xlbte), so one that does not is the app's own
+	// statement that the database is open. The bottom bar's
 	// (da-0a5o): it is on every page, whatever layout is in front.
-	await page.locator('.prompt-bar input:not([disabled])').waitFor();
+	await page.locator('.prompt-bar input:not([data-starting])').waitFor();
 	// And the shell has filled the tree: the root bar names a tab.
 	await page.locator('.root-bar [role="tab"]').first().waitFor();
 	await page.waitForFunction(() => typeof window.datum?.run === 'function');
