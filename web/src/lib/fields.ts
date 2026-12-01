@@ -31,7 +31,7 @@ export type FieldKind =
 	| { kind: 'moment' }
 	| { kind: 'on/off' }
 	/** `declared`: the states are its spec's, in its order, and not the ones it was logged with. */
-	/** `objects`: its object states by their labels, `{balatro}`, as `stateLabel` names them (da-65mbu). */
+	/** `objects`: its object states by their keys, as `stateKey` names them (da-65mbu, da-ze020). */
 	| { kind: 'change'; states: string[]; declared?: true; sets?: string[][]; objects?: Record<string, object> }
 	| { kind: 'record' }
 	| { kind: 'allday' };
@@ -76,6 +76,8 @@ export interface FieldButton {
 	current?: true | string;
 	/** The multi-state the field is in now, where `now --json` names an array (da-a2cxa): `current` paints one color, so has none. */
 	set?: string[];
+	/** The key of the object state it is in now, where that object holds keys beside its id (`stateKey`, da-ze020): `current` is its label. */
+	object?: string;
 	/**
 	 * Whether the field is in an ACTIVE state right now — `datum now
 	 * --json` named it, and the rows it names are exactly the truthy ones
@@ -122,8 +124,8 @@ export interface FieldButton {
  * never consulted.
  */
 export function kindFor(spec: FieldSpec | undefined, observed: unknown[] = []): FieldKind {
-	const objects = Object.fromEntries(observed.flatMap((v) => (isObject(v) && stateLabel(v) ? [[stateLabel(v), v]] : [])));
-	const strings = [...new Set(observed.map(stateLabel).filter((v) => v !== undefined))].sort();
+	const objects = Object.fromEntries(observed.flatMap((v) => (isObject(v) && stateKey(v) ? [[stateKey(v), v]] : [])));
+	const strings = [...new Set(observed.map(stateKey).filter((v) => v !== undefined))].sort();
 	// The arrays it has been logged with, a multi-state each (da-a2cxa), as `fields --json` lists them.
 	const sets = observed.filter((v): v is string[] => Array.isArray(v) && v.length > 1 && v.every((s) => typeof s === 'string'));
 	const change = (states: string[], declared?: true): FieldKind => ({ kind: 'change', states, ...(declared ? { declared } : {}), ...(sets.length ? { sets } : {}), ...(Object.keys(objects).length ? { objects } : {}) });
@@ -156,9 +158,23 @@ export function stateLabel(s: unknown): string | undefined {
 	return isObject(s) && typeof s.id === 'string' ? `{${s.id}}` : undefined;
 }
 
-/** A state as it is typed: an object state's label as its JSON, every key it holds, so the object logged is the one picked (da-65mbu). */
+/**
+ * A state as a row of collect is keyed (da-ze020): its label, but an object with keys beside its id its JSON, so two
+ * objects with one id are two rows (`{"id":"balatro","medium":"videogame"}`, `{"id":"balatro","medium":"boardgame"}`).
+ */
+export function stateKey(s: unknown): string | undefined {
+	if (!isObject(s) || Object.keys(s).length < 2) return stateLabel(s);
+	// Its keys sorted, so one object is one key whatever order a listing gives them in.
+	return stateLabel(s) && JSON.stringify(Object.fromEntries(Object.entries(s).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))));
+}
+
+/** The object a state's key names, if it names one. */
+export const objectOf = (button: FieldButton, state: string): Record<string, unknown> | undefined =>
+	button.shape.kind === 'change' ? (button.shape.objects?.[state] as Record<string, unknown> | undefined) : undefined;
+
+/** A state as it is typed: an object state's key as its JSON, every key it holds, so the object logged is the one picked (da-65mbu). */
 export function typedState(button: FieldButton, state: string): string {
-	const object = button.shape.kind === 'change' ? button.shape.objects?.[state] : undefined;
+	const object = objectOf(button, state);
 	return object ? JSON.stringify(object) : state;
 }
 
@@ -262,13 +278,17 @@ export function buttonsFor(listing: FieldListing[], active: NowActive[] = []): F
 	return [...listing]
 		.sort((a, b) => a.y - b.y)
 		.map(({ field, spec, states, color, state_colors, ignored, finished, y, height, never_false, own }) => {
+			const shape = kindFor(spec ?? undefined, states);
+			// An object's key is painted as its label is, in its id's color (da-ze020).
+			const objects = shape.kind === 'change' ? Object.entries(shape.objects ?? {}) : [];
+			const keyed = objects.map(([key, o]) => [key, state_colors[stateLabel(o) ?? '']]).filter(([, c]) => c);
 			return {
 				field,
-				shape: kindFor(spec ?? undefined, states),
+				shape,
 				ignored,
 				finished: !!finished,
 				color,
-				stateColors: state_colors,
+				stateColors: { ...Object.fromEntries(keyed), ...state_colors },
 				glyph: spec?.symbol ?? undefined,
 				neverFalse: never_false || (!!spec?.never_false && !spec.allowed_states?.includes('false')),
 				...(own ? { own } : {}),
@@ -287,11 +307,13 @@ export function buttonsFor(listing: FieldListing[], active: NowActive[] = []): F
 const num = (n: unknown) => (typeof n === 'number' ? n : undefined);
 
 /** Whether `field` is active and in what, by `now --json`'s states. */
-function standing(now: Map<string, unknown>, field: string): Pick<FieldButton, 'active' | 'current' | 'set'> {
+function standing(now: Map<string, unknown>, field: string): Pick<FieldButton, 'active' | 'current' | 'set' | 'object'> {
 	const state = now.get(field);
 	const set = Array.isArray(state) && state.every((s) => typeof s === 'string') ? { set: state } : {};
 	const label = stateLabel(state);
-	return { active: now.has(field), current: state === true ? true : label || undefined, ...set };
+	const key = stateKey(state);
+	const object = key !== label && key ? { object: key } : {};
+	return { active: now.has(field), current: state === true ? true : label || undefined, ...set, ...object };
 }
 
 /**
@@ -739,9 +761,9 @@ export function offLook(button: FieldButton): Look {
  * used; none twice, and none archived. Off is no state of the list.
  */
 export function listedStates(spec: string[], rows: StateUse[], sets: string[]): string[] {
-	const label = (s: unknown) => (Array.isArray(s) ? s.join(',') : (stateLabel(s) ?? JSON.stringify(s)));
+	const label = (s: unknown) => (Array.isArray(s) ? s.join(',') : (stateKey(s) ?? JSON.stringify(s)));
 	const shown = (s: unknown) =>
-		Array.isArray(s) ? sets.includes(label(s)) : (['string', 'number', 'boolean'].includes(typeof s) || stateLabel(s) !== undefined) && s !== false && s !== 'false';
+		Array.isArray(s) ? sets.includes(label(s)) : (['string', 'number', 'boolean'].includes(typeof s) || stateKey(s) !== undefined) && s !== false && s !== 'false';
 	const at = (r: StateUse) => (r.last_used ? Date.parse(r.last_used) : -Infinity);
 	const used = rows
 		.filter((r) => r.count > 0 && shown(r.state))

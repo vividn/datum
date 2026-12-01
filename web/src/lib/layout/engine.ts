@@ -42,7 +42,9 @@ import {
 	type FieldListing,
 	type NowActive,
 	type NowListing,
-	type Standings
+	type Standings,
+	stateKey,
+	stateLabel
 } from '#lib/fields.ts';
 
 /** Bumped after every command; the panes re-run theirs when it changes. */
@@ -273,10 +275,14 @@ function guess(result: RunResult): void {
 			const doc = docs.findLast((d) => d.field === b.field);
 			if (!doc || b.shape.kind === 'moment' || b.shape.kind === 'record') return b;
 			const { state, state_color } = doc;
-			if (state === false) return { ...b, active: false, current: undefined };
-			if (state === true) return { ...b, active: true, current: true };
-			if (typeof state !== 'string' || state === '') return b;
-			return { ...b, active: true, current: state, stateColors: state_color ? { ...b.stateColors, [state]: state_color } : b.stateColors };
+			if (state === false) return { ...b, active: false, current: undefined, object: undefined };
+			if (state === true) return { ...b, active: true, current: true, object: undefined };
+			// A state by its label, an object `{balatro}` and the key of its row too (`stateKey`, da-ze020).
+			const [label, key] = [stateLabel(state), stateKey(state)];
+			if (!label || !key) return b;
+			const object = key !== label ? key : undefined;
+			const stateColors = state_color ? { ...b.stateColors, [label]: state_color, [key]: state_color } : b.stateColors;
+			return { ...b, active: true, current: label, object, stateColors };
 		})
 	);
 }

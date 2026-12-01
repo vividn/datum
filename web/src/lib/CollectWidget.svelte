@@ -167,6 +167,8 @@
 		zoomed,
 		pressArgv,
 		typedState,
+		objectOf,
+		stateLabel,
 		stateLook,
 		offLook,
 		type Look,
@@ -880,9 +882,14 @@
 	const sets = $derived(new Map(picking?.shape.kind === 'change' ? (picking.shape.sets ?? []).map((p) => [p.join(','), p]) : []));
 	/** Whether the open field is in `state` now, a multi-state by its label, `false` off and `true` on. */
 	const isIn = (b: FieldButton, state: string) =>
-		state === 'false' ? !b.active : b.active && (b.current === state || (state === 'true' && b.current === true) || b.set?.join(',') === state);
-	/** A state's word: `true` is on, as the CLI says it. */
-	const named = (state: string) => (state === 'true' ? 'on' : state);
+		state === 'false' ? !b.active : b.active && ((b.object ?? b.current) === state || (state === 'true' && b.current === true) || b.set?.join(',') === state);
+	/** A state's word: `true` is on, as the CLI says it, and an object by its label, `{balatro}` (da-ze020). */
+	const named = (state: string) => (state === 'true' ? 'on' : ((picking && stateLabel(objectOf(picking, state))) ?? state));
+	/** An object state's values beside its id, in its keys' order, `videogame` (da-ze020): none for any other. */
+	const beside = (button: FieldButton, state: string) =>
+		Object.entries(objectOf(button, state) ?? {})
+			.filter(([k]) => k !== 'id')
+			.map(([, v]) => said(v));
 	/** The open field's states: the spec's in its order, then every other it has used, a multi-state among them, the last used first, none twice. */
 	const listed = $derived.by((): string[] => {
 		if (picking?.shape.kind !== 'change') return [];
@@ -1630,7 +1637,7 @@
 								>{#if on}<span class="repeat" data-repeat>!</span>{/if}{#if parts}{#each parts as part, j}{@const color = here.stateColors[part] ?? here.color}{#if j}<span
 												class="comma"
 												style:--next={color}>,</span
-											>{/if}<span data-part={part} style:color={inkOver(color)}>{part}</span>{/each}{:else}{named(state)}{/if}</button>
+											>{/if}<span data-part={part} style:color={inkOver(color)}>{part}</span>{/each}{:else}{named(state)}{#each beside(here, state) as value}<small class="beside" data-beside>{value}</small>{/each}{/if}</button>
 							{/if}
 						</div>
 					{/each}
@@ -2287,6 +2294,18 @@
 
 	.comma {
 		position: relative;
+	}
+
+	/* An object state's other values beside its id (da-ze020): small, in the state's own ink, «{balatro} · videogame». */
+	.beside {
+		font-size: 0.75em;
+		font-weight: 400;
+		opacity: 0.8;
+	}
+
+	.beside::before {
+		content: ' · ';
+		white-space: pre;
 	}
 
 	/* The transition (da-rou2i): an outline, each leg filled in its state's color, the arrows between them bare. */

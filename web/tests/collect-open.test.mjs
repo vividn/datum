@@ -114,7 +114,7 @@ const outlined = (page, selector) =>
 
 /** The states listed, off as `off`, once the read of `datum states` has put `last` among them. */
 async function listed(page, last) {
-	await page.locator(`${OPEN} [data-state="${last}"]`).waitFor();
+	await page.locator(`${OPEN} [data-state=${JSON.stringify(last)}]`).waitFor();
 	return (await items(page)).filter((i) => i.role === 'state').map((i) => i.state);
 }
 
@@ -422,17 +422,56 @@ describe('a field opened in collect', () => {
 			const fill = () => button.evaluate((b) => getComputedStyle(b).backgroundColor);
 			assert.equal(await fill(), rgb(balatro), 'the chip is not filled with the state now’s id color');
 			await button.click();
-			assert.deepEqual(await listed(page, '{hades}'), ['off', '{balatro}', '{hades}']);
-			for (const [state, color] of [['{balatro}', balatro], ['{hades}', hades]]) {
-				const drawn = page.locator(`${OPEN} [data-state="${state}"]`);
-				assert.equal((await drawn.textContent()).replace('!', ''), state);
-				assert.equal(await drawn.evaluate((el) => getComputedStyle(el).backgroundColor), rgb(color), `${state} is not its id’s color`);
+			// Keyed by the object whole, its other keys beside the id (da-ze020).
+			const key = (id) => JSON.stringify({ id, medium: 'videogame' });
+			assert.deepEqual(await listed(page, key('hades')), ['off', key('balatro'), key('hades')]);
+			for (const [id, color] of [['balatro', balatro], ['hades', hades]]) {
+				const drawn = page.locator(`${OPEN} [data-state=${JSON.stringify(key(id))}]`);
+				assert.equal((await drawn.textContent()).replace('!', ''), `{${id}}videogame`);
+				assert.equal(await drawn.evaluate((el) => getComputedStyle(el).backgroundColor), rgb(color), `{${id}} is not its id’s color`);
 			}
-			await page.locator(`${OPEN} [data-state="{hades}"]`).click();
+			await page.locator(`${OPEN} [data-state=${JSON.stringify(key('hades'))}]`).click();
 			await page.locator(OPEN).waitFor({ state: 'detached' });
 			await app.idle();
 			assert.deepEqual(JSON.parse((await app.run(['tail', 'game', '-n', '1', '--json'])).stdout).rows[0].state, { id: 'hades', medium: 'videogame' });
 			assert.equal(await until(fill, (c) => c === rgb(hades), 5000).catch(() => fill()), rgb(hades), 'the chip is not filled with hades’ color');
+		});
+	});
+
+	// vividn, 2026-12-01: two objects with one id, «balatro · videogame» and «balatro · boardgame», are two rows, and a
+	// tap logs that object (da-ze020); an object of its id alone is stored as its id, and reads as before, nothing beside it.
+	test('two objects with one id are two rows, each its other values beside the id, and a tap logs that object', async () => {
+		const [video, board, hades] = [
+			{ id: 'balatro', medium: 'videogame' },
+			{ id: 'balatro', medium: 'boardgame' },
+			'hades'
+		];
+		const lines = ['change game .id=balatro .medium=videogame -t 10:00', 'change game .id=balatro .medium=boardgame -t 11:00', 'change game .id=hades -t 12:00'];
+		await opening(lines, 'game', async (app, button) => {
+			const { page } = app;
+			const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+			const colors = JSON.parse((await app.run(['fields', '--json'])).stdout).find((r) => r.field === 'game').state_colors;
+			const key = (o) => (typeof o === 'string' ? o : JSON.stringify(o));
+			const named = (o) => (typeof o === 'string' ? o : `{${o.id}}`);
+			const row = (o) => page.locator(`${OPEN} [data-state=${JSON.stringify(key(o))}]`);
+			await button.click();
+			assert.deepEqual(await listed(page, key(video)), ['off', 'hades', key(board), key(video)]);
+			for (const [o, beside] of [[video, ['videogame']], [board, ['boardgame']], [hades, []]]) {
+				assert.deepEqual(await row(o).locator('[data-beside]').allTextContents(), beside, `${key(o)}: not its values beside it`);
+				assert.equal((await row(o).textContent()).replace('!', ''), `${named(o)}${beside.join('')}`);
+				assert.equal(await row(o).evaluate((el) => getComputedStyle(el).backgroundColor), rgb(colors[named(o)]), `${key(o)} is not its id’s color`);
+			}
+			for (const o of [board, video]) {
+				await row(o).click();
+				await page.locator(OPEN).waitFor({ state: 'detached' });
+				await app.idle();
+				assert.deepEqual(JSON.parse((await app.run(['get', 'game::state'])).stdout), o, 'the tap did not log that object whole');
+				await button.click();
+				// The row it is in now is marked, and the first row's chip reads its id as before.
+				await row(o).locator('[data-repeat]').waitFor();
+				assert.equal(await page.locator(`${HEAD} [data-current]`).textContent(), '{balatro}');
+				assert.equal(await row(o === board ? video : board).locator('[data-repeat]').count(), 0, 'the other balatro is marked too');
+			}
 		});
 	});
 
