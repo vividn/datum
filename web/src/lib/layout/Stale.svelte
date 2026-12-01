@@ -25,8 +25,10 @@
 	vividn, 2026-11-30: «You shouldn't have to wait for anything to use the
 	app»): the reader scrolls it as they would the widget, and the widget
 	lands where they scrolled it. And presses it (da-bwbkv): every press on
-	the copy is kept, and once the widget has drawn its answer is pressed on
-	it, in order and at its own pace, logging at the instant it was made — on
+	the copy that does not travel is kept, a tap, a hold, a right click (a
+	drag is the reader working the copy, da-d0gwy), and once the widget has
+	drawn its answer is pressed on it, in order and at its own pace, logging
+	at the instant it was made — on
 	the entry or command it fell on, the instant it fell on in a picture of
 	time, or else the same element. Nothing is drawn as done before the
 	widget does it, and a press that cannot be aimed at what was pressed
@@ -130,6 +132,7 @@
 	import { onMount, tick } from 'svelte';
 	import { timeAt, timeAxis } from '#lib/hover.ts';
 	import { replayed } from './engine.js';
+	import { SLOP_PX } from '#lib/nowpoint.ts';
 
 	interface Props {
 		/** The widget's id, which is what its copy is kept under. */
@@ -167,14 +170,20 @@
 	 * One event of a press, `held` when a pointer was already down, `at` the
 	 * instant it was made; `pointer` when it was a PointerEvent, as a click is
 	 * in Chromium, so a handler reading its `pointerType` reads the same.
+	 * `gesture` counts the presses: each first pointer down begins one, and
+	 * every event until the next is part of it.
 	 */
-	type Press = { type: string; pointer: boolean; init: PointerEventInit; t: number; held: boolean; at: number; aim: Aim };
+	type Press = { type: string; pointer: boolean; init: PointerEventInit; t: number; held: boolean; at: number; aim: Aim; gesture: number };
 	/**
 	 * The events kept: a pointer's, which are aimed at a point and so can be
-	 * aimed again at what lay under it. Not the wheel: a scroll is carried as
-	 * where it ended (`carry`), not replayed. Not the keyboard: a key goes to
-	 * the focus, and nothing focused in the copy is the widget's to give it
-	 * to; the bar, where a key is typed, runs from the first paint (#2232).
+	 * aimed again at what lay under it, and only a press's that stayed where
+	 * it went down (da-d0gwy): a drag is dropped whole, as it travels past
+	 * `SLOP_PX`, since its pan, swipe or range is about what was drawn then,
+	 * and half of one replayed leaves the widget's gesture open. Not the
+	 * wheel: a scroll is carried as where it ended (`carry`), not replayed.
+	 * Not the keyboard: a key goes to the focus, and nothing focused in the
+	 * copy is the widget's to give it to; the bar, where a key is typed, runs
+	 * from the first paint (#2232).
 	 */
 	const PRESSES = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu'];
 	/** The most a quiet stretch between two presses is replayed as: longer than a double tap, so two taps stay two. */
@@ -274,9 +283,24 @@
 			for (const el of scrolled) atPath(pathOf(el))?.scrollTo(el.scrollLeft, el.scrollTop);
 		};
 
+		// A drag on the copy is what the widget's own would be: the pan of the
+		// element it fell in where that pans (`data-pans`), never a frame's tab
+		// swipe, which reads the host and not what is under it (da-d0gwy).
+		root.addEventListener(
+			'touchstart',
+			(e) => {
+				const pans = (e.target as Element).closest<HTMLElement>('[data-pans]');
+				Object.assign(host!.dataset, { pans: pans?.dataset.pans ?? '', panStop: pans?.dataset.panStop ?? '' });
+			},
+			true
+		);
+
 		// What the reader pressed on the copy, kept to press on the widget once it runs (da-bwbkv).
 		const presses: Press[] = [];
-		const downs = new Set<number>();
+		/** Each pointer down, and where it went down. */
+		const downs = new Map<number, { x: number; y: number }>();
+		let gesture = 0;
+		let dragged = -1;
 		function aim(el: Element, x: number, y: number): Aim {
 			const keyed = el.closest('[data-hid], [data-ran]');
 			const name = keyed?.hasAttribute('data-hid') ? 'data-hid' : 'data-ran';
@@ -297,14 +321,24 @@
 			const pointer = e instanceof PointerEvent ? e : null;
 			if (e.type === 'pointermove' && !downs.has(pointer!.pointerId)) return;
 			const held = downs.size > 0;
-			if (e.type === 'pointerdown') downs.add(pointer!.pointerId);
+			if (e.type === 'pointerdown') {
+				if (!held) gesture++;
+				downs.set(pointer!.pointerId, { x: e.clientX, y: e.clientY });
+			}
+			const from = pointer && downs.get(pointer.pointerId);
 			if (e.type === 'pointerup' || e.type === 'pointercancel') downs.delete(pointer!.pointerId);
+			if (dragged === gesture) return;
+			if (from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > SLOP_PX) {
+				dragged = gesture;
+				for (let i = presses.length; i--; ) if (presses[i].gesture === gesture) presses.splice(i, 1);
+				return;
+			}
 			const { button, buttons, detail, shiftKey, ctrlKey, altKey, metaKey } = e;
 			const init: PointerEventInit = { button, buttons, detail, shiftKey, ctrlKey, altKey, metaKey };
 			if (pointer) Object.assign(init, { pointerId: pointer.pointerId, pointerType: pointer.pointerType, isPrimary: pointer.isPrimary, width: pointer.width, height: pointer.height, pressure: pointer.pressure });
 			// `window.event` is hidden in a shadow tree, so the instant is the event's own stamp, as `gestureAt` reads it.
 			const at = Math.round(Date.now() - Math.max(0, performance.now() - e.timeStamp));
-			presses.push({ type: e.type, pointer: !!pointer, init, t: e.timeStamp, held, at, aim: aim(e.target, e.clientX, e.clientY) });
+			presses.push({ type: e.type, pointer: !!pointer, init, t: e.timeStamp, held, at, aim: aim(e.target, e.clientX, e.clientY), gesture });
 		}
 		for (const type of PRESSES) root.addEventListener(type, hold, true);
 
@@ -344,23 +378,33 @@
 		 * those kept: nothing the reader pressed is swallowed (da-bwbkv), so the
 		 * kept ones are not dropped for it, and their order is kept among
 		 * themselves, not across the two.
+		 *
+		 * A gesture is aimed once, at its first press, and every event of it
+		 * goes there, so no pointer down is pressed without its lift (da-d0gwy):
+		 * the widget would hold that pointer down for good, and read the
+		 * reader's next as a second finger. One still down as the copy goes is
+		 * not pressed at all.
 		 */
 		async function replay(): Promise<void> {
-			if (!presses.length) return;
+			const open = downs.size ? gesture : -1;
+			const kept = presses.splice(0).filter((press) => press.gesture !== open);
+			if (!kept.length) return;
 			const until = performance.now() + 10_000;
 			for (let still = 0; still < 3 && performance.now() < until; still = dry() ? still + 1 : 0) await frame();
 			let last: Press | undefined;
-			for (const press of presses.splice(0)) {
+			let target: ReturnType<typeof aimed> = null;
+			for (const press of kept) {
 				if (last) await sleep(Math.min(press.t - last.t, press.held ? HELD_MS : BETWEEN_MS));
+				if (press.gesture !== last?.gesture) target = body.isConnected ? aimed(press.aim) : null;
 				last = press;
-				const target = body.isConnected && aimed(press.aim);
 				if (!target) continue;
 				const Kind = press.pointer ? PointerEvent : MouseEvent;
 				// A constructed event's coordinates are cut to whole pixels: the nearest, not the one below.
 				const [clientX, clientY] = [Math.round(target.x), Math.round(target.y)];
 				const event = new Kind(press.type, { ...press.init, clientX, clientY, bubbles: true, cancelable: true, composed: true, view: window });
 				replayed(event, press.at);
-				uncaptured(() => target.el.dispatchEvent(event));
+				const { el } = target;
+				uncaptured(() => el.dispatchEvent(event));
 			}
 		}
 

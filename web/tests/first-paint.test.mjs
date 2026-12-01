@@ -472,10 +472,10 @@ describe('a press on the last visit\'s copy', () => {
 	 * Load with the CLI held back, press the copy in pane `title` where `pick`
 	 * (run in the page on the copy) says, and wait for the CLI. `before`, run
 	 * once the copy is up, acts first; `doctor(html)`, run in the page on each
-	 * stored copy before the load reads it, returns the copy it draws. What
-	 * `pick` returned is returned.
+	 * stored copy before the load reads it, returns the copy it draws. `press`
+	 * presses it, a click where none is given. What `pick` returned is returned.
 	 */
-	async function pressCopy(app, title, pick, { before, doctor } = {}) {
+	async function pressCopy(app, title, pick, { before, doctor, press = (aim) => app.page.mouse.click(aim.x, aim.y) } = {}) {
 		const { page } = app;
 		await app.idle();
 		// A visit that draws them, and keeps its copies as it is left.
@@ -501,7 +501,7 @@ describe('a press on the last visit\'s copy', () => {
 			[title, String(pick)]
 		);
 		assert.ok(aim, `nothing to press on ${title}'s copy`);
-		await page.mouse.click(aim.x, aim.y);
+		await press(aim);
 		assert.equal(await page.locator('.prompt-bar input').evaluate((el) => el.hasAttribute('data-starting')), true, 'the CLI was ready before the press: the hold did not hold');
 		await reloading;
 		return aim;
@@ -523,6 +523,79 @@ describe('a press on the last visit\'s copy', () => {
 		}`;
 
 	const options = { clock: null, viewport: { width: 1280, height: 720 } };
+
+	/** One finger down at `from`, drawn `by` px sideways in six steps a frame apart, held still `still` ms, and lifted. */
+	async function fingerDrag(page, from, by, still = 0) {
+		const cdp = await page.context().newCDPSession(page);
+		const t0 = Date.now() / 1000;
+		const x = (i) => from.x + (by * Math.min(i, 6)) / 6;
+		const touch = (type, i) =>
+			cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ id: 1, x: x(i), y: from.y }], timestamp: t0 + (i * 16 + (i > 6 ? still : 0)) / 1000 });
+		try {
+			await touch('touchStart', 0);
+			for (let i = 1; i <= 6; i++) await touch('touchMove', i);
+			await touch('touchEnd', 7);
+		} finally {
+			await cdp.detach();
+		}
+	}
+
+	/** The nowview's window: the instant at its picture's left edge, and its scale. */
+	const windowOf = (page) =>
+		page.evaluate(() => {
+			const svg = document.querySelector('section.pane[data-title="nowview"] svg.svg:not(.behind svg)');
+			const box = svg.getBoundingClientRect();
+			const view = svg.viewBox.baseVal;
+			const px = (u) => box.left + ((u - view.x) * box.width) / view.width;
+			const s = svg.querySelector('[data-lo]');
+			const [lo, hi] = ['data-lo', 'data-hi'].map((a) => px(Number(s.getAttribute(a))));
+			const [from, to] = ['data-from', 'data-to'].map((a) => Date.parse(s.getAttribute(a)));
+			const left = svg.closest('.picture').getBoundingClientRect().left;
+			return { from: from + ((left - lo) / (hi - lo)) * (to - from), pxPerMin: (hi - lo) / ((to - from) / 60_000), band: box };
+		});
+
+	// vividn, 2026-12-01, on #2245 live: «if you try to drag on the nowview while data is still loading in the background, it
+	// switches tabs instead and gets hung up. Then after the app finally loads you can't drag at all on nowview, trying to drag
+	// rescales it instead» (da-d0gwy).
+	const touch = { ...options, device: { hasTouch: true } };
+	const band = (copy) => {
+		const r = copy.querySelector('.nowview-band')?.getBoundingClientRect();
+		return r && { x: r.x + 30, y: r.y + r.height / 2 };
+	};
+
+	test('a drag on the nowview\'s copy is its pan, never the tab swipe', async () => {
+		await withApp(
+			async (app) => {
+				const { page } = app;
+				await app.run(['start', 'work', '-q']);
+				const selected = () => page.locator('.root-bar [role="tab"][aria-selected="true"]').textContent();
+				const was = await selected();
+				await pressCopy(app, 'nowview', band, { press: (aim) => fingerDrag(page, aim, -160) });
+				assert.equal(await selected(), was, 'the drag on the copy switched the root tab');
+			},
+			{ ...touch, home: { names: ['main', 'dayview'], active: 0 } }
+		);
+	});
+
+	test('a drag on the nowview\'s copy is not pressed, and a drag once the CLI answers pans the window and does not scale it', async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			await app.run(['start', 'work', '-q']);
+			// Off the band's left end, where no instant of its window is.
+			await pressCopy(app, 'nowview', band, { press: (aim) => fingerDrag(page, aim, -160) });
+			await app.idle();
+			// Past whatever a replay of it would take.
+			await new Promise((resolve) => setTimeout(resolve, 3000));
+			const before = await windowOf(page);
+			await fingerDrag(page, { x: before.band.x + before.band.width / 3, y: before.band.y + before.band.height / 2 }, 120, 300);
+			const after = await until(
+				() => windowOf(page),
+				(w) => Math.abs(w.from - before.from) > 10 * 60_000 || Math.abs(w.pxPerMin / before.pxPerMin - 1) > 0.05
+			);
+			assert.ok(after.from < before.from - 10 * 60_000, `the window did not pan into the past: ${new Date(before.from).toISOString()} → ${new Date(after.from).toISOString()}`);
+			assert.ok(Math.abs(after.pxPerMin / before.pxPerMin - 1) < 0.05, `the window scaled: ${before.pxPerMin} → ${after.pxPerMin} px a minute`);
+		}, touch);
+	});
 
 	test('a tail row: that entry is selected, a row logged meanwhile or not', async () => {
 		await withApp(async (app) => {
