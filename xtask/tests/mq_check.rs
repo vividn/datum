@@ -386,6 +386,16 @@ fn gate(repo: &Repo, then: &str) -> (std::process::Child, PathBuf) {
 }
 
 fn gate_with(repo: &Repo, then: &str, flags: &[&str]) -> (std::process::Child, PathBuf) {
+    gate_on(repo, then, flags, None)
+}
+
+/// The gate, its `node` the one at `node` where given, a stub failing otherwise.
+fn gate_on(
+    repo: &Repo,
+    then: &str,
+    flags: &[&str],
+    node: Option<&Path>,
+) -> (std::process::Child, PathBuf) {
     let stubs = repo.dir.join(".git/stubs");
     std::fs::create_dir_all(&stubs).unwrap();
     let said = repo.dir.join(".git/said");
@@ -400,9 +410,15 @@ fn gate_with(repo: &Repo, then: &str, flags: &[&str]) -> (std::process::Child, P
     }
     // Seen on PATH, or the gate's fallback puts the real pnpm ahead of these. The
     // selection it fails is the dry runs' to test: the gate reads none and goes on.
-    let node = stubs.join("node");
-    std::fs::write(&node, "#!/bin/sh\nexit 1\n").unwrap();
-    repo.cmd("chmod").arg("+x").arg(&node).status().unwrap();
+    let stub = stubs.join("node");
+    let _ = std::fs::remove_file(&stub);
+    match node {
+        Some(real) => std::os::unix::fs::symlink(real, &stub).unwrap(),
+        None => {
+            std::fs::write(&stub, "#!/bin/sh\nexit 1\n").unwrap();
+            repo.cmd("chmod").arg("+x").arg(&stub).status().unwrap();
+        }
+    }
     let path = format!(
         "{}:{}",
         stubs.display(),
@@ -559,5 +575,103 @@ fn a_full_web_run_waits_for_one_of_two_slots_and_says_so() {
     assert!(
         said.contains("slot=held") && !said.contains("slot=free"),
         "{said}"
+    );
+}
+
+/// The node the web half runs: on PATH, else nvm's newest, as the gate's own
+/// fallback finds it.
+fn real_node() -> PathBuf {
+    let on_path = std::env::var_os("PATH")
+        .iter()
+        .flat_map(std::env::split_paths)
+        .map(|d| d.join("node"))
+        .find(|n| n.is_file());
+    let nvm = || {
+        let home = PathBuf::from(std::env::var_os("HOME")?);
+        let mut bins: Vec<_> = std::fs::read_dir(home.join(".nvm/versions/node"))
+            .ok()?
+            .flatten()
+            .map(|e| e.path().join("bin/node"))
+            .filter(|n| n.is_file())
+            .collect();
+        bins.sort();
+        bins.pop()
+    };
+    on_path
+        .or_else(nvm)
+        .expect("no node on PATH or under ~/.nvm")
+}
+
+/// The rules over every test file (READS_TESTS, wait-caps and its kind) are
+/// never the PR's own file, so the whole-suite answer ran none of them: #2236
+/// and #2239 reached review with a cap only CI caught (da-riuti).
+#[test]
+fn a_test_file_changed_runs_the_rules_over_every_test_file_whatever_the_selection() {
+    let repo = Repo::new("rules-plan", 0);
+    repo.write("web/static/x.txt", "changed\n");
+    repo.commit("a whole-suite change");
+    let plan = repo.can_plan();
+    assert!(!plan.contains("rules over every test file"), "{plan}");
+    repo.write("web/tests/support/x.mjs", "// a support module\n");
+    repo.commit("and a support module");
+    let plan = repo.can_plan();
+    assert!(plan.contains("CI runs the rest"), "{plan}");
+    assert!(
+        plan.contains("the rules over every test file run first, with no build: tests/testmap-pure.test.mjs tests/wait-caps.test.mjs"),
+        "{plan}"
+    );
+}
+
+#[test]
+fn a_bare_cap_fails_the_gate_on_the_whole_suite_answer_naming_its_line() {
+    let repo = Repo::new("rules-run", 0);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/tests");
+    let copy = repo
+        .cmd("cp")
+        .arg("-r")
+        .arg(&root)
+        .arg(repo.dir.join("web"))
+        .status()
+        .unwrap();
+    assert!(copy.success());
+    // testmap-pure reads the build and node_modules, which the fixture has not.
+    repo.write(
+        "web/tests/testmap-pure.test.mjs",
+        "import test from 'node:test';\ntest('held elsewhere', () => {});\n",
+    );
+    let base = repo.commit("the suite");
+    repo.git(&["update-ref", "refs/remotes/origin/staging", &base]);
+    repo.write("web/static/x.txt", "changed\n");
+    let node = real_node();
+    let out = || std::fs::read_to_string(repo.dir.join(".git/gate.out")).unwrap();
+
+    // The control: an uncapped test passes the rules, and the gate.
+    repo.write("web/tests/capped.test.mjs", "// a test\n");
+    repo.commit("a whole-suite change and a test");
+    let (mut child, _) = gate_on(&repo, "exit 0", &[], Some(&node));
+    assert!(child.wait().unwrap().success(), "{}", out());
+    assert!(
+        out().contains("web/static/x.txt: the web suite reads it"),
+        "{}",
+        out()
+    );
+    assert!(
+        out().contains("the rules over every test file passed in "),
+        "{}",
+        out()
+    );
+
+    repo.write(
+        "web/tests/capped.test.mjs",
+        "// a test\nawait page.waitForSelector('.x', { timeout: 2000 });\n",
+    );
+    repo.commit("a bare cap");
+    let (mut child, _) = gate_on(&repo, "exit 0", &[], Some(&node));
+    assert!(!child.wait().unwrap().success(), "{}", out());
+    assert!(out().contains("capped.test.mjs:2: "), "{}", out());
+    assert!(
+        !out().contains("rules over every test file passed"),
+        "{}",
+        out()
     );
 }
