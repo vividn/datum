@@ -508,17 +508,15 @@ function since(at: number, now: number): string {
  * answered within the minute, an empty red circle offline. This device's
  * (`relayed` given) is the dot while it holds its relay connection, else the empty circle.
  */
-export function linkOf(peers: (Pick<PeerState, 'reach' | 'lastSeen' | 'trying'> | null | undefined)[], now: number, relayed?: boolean): { reach: Reach; words: string } {
+export function linkOf(peers: (Pick<PeerState, 'reach' | 'lastSeen'> | null | undefined)[], now: number, relayed?: boolean): { reach: Reach; words: string } {
 	if (relayed !== undefined)
 		return relayed ? { reach: 'online', words: 'this device: connected' } : { reach: 'offline', words: 'this device: not connected to its relay' };
 	const known = peers.filter((p) => !!p);
 	const reach = known.reduce<Reach>((r, p) => (RANK[p.reach] > RANK[r] ? p.reach : r), 'offline');
 	const seen = known.reduce<number | undefined>((t, p) => later(t, p.lastSeen), undefined);
 	if (reach === 'online') return { reach, words: 'online now' };
-	// A dial waiting for an answer leaves the icon as it was, and says so (da-6boja).
-	const trying = known.some((p) => p.trying) ? ', trying…' : '';
-	if (reach === 'reachable') return { reach, words: `answered ${since(seen ?? now, now)} ago${trying}` };
-	return { reach, words: (seen === undefined ? 'offline' : `offline, last seen ${since(seen, now)} ago`) + trying };
+	if (reach === 'reachable') return { reach, words: `answered ${since(seen ?? now, now)} ago` };
+	return { reach, words: seen === undefined ? 'offline, not seen since this page opened' : `offline, last seen ${since(seen, now)} ago` };
 }
 
 /** A device's standing in one chain, as `sync grid --json` has it (da-n0uj1.3). */

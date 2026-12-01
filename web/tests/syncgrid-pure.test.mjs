@@ -30,12 +30,8 @@ test('a device’s icon is its best reach here, in words; this device’s, wheth
 	assert.deepEqual(linkOf([at('offline', 3 * 3600 * S + 5), null], NOW), { reach: 'offline', words: 'offline, last seen 3 h ago' });
 	assert.deepEqual(linkOf([at('offline', 2 * 60 * S), at('offline', 9 * 60 * S)], NOW), { reach: 'offline', words: 'offline, last seen 2 min ago' });
 	// Never seen, or no endpoint known (only in the chain's list).
-	// Nothing known of it, its status not read yet included: no claim of when.
-	assert.deepEqual(linkOf([at('offline')], NOW), { reach: 'offline', words: 'offline' });
-	assert.deepEqual(linkOf([undefined], NOW), { reach: 'offline', words: 'offline' });
-	// A dial waiting for an answer keeps the icon, and says it is tried (da-6boja).
-	assert.deepEqual(linkOf([{ ...at('offline', 18 * 86400 * S), trying: true }], NOW), { reach: 'offline', words: 'offline, last seen 18 d ago, trying…' });
-	assert.deepEqual(linkOf([{ ...at('reachable', 20 * S), trying: true }], NOW), { reach: 'reachable', words: 'answered 20 s ago, trying…' });
+	assert.deepEqual(linkOf([at('offline')], NOW), { reach: 'offline', words: 'offline, not seen since this page opened' });
+	assert.deepEqual(linkOf([undefined], NOW), { reach: 'offline', words: 'offline, not seen since this page opened' });
 	// This device: its peers say nothing of it.
 	assert.deepEqual(linkOf([], NOW, true), { reach: 'online', words: 'this device: connected' });
 	assert.deepEqual(linkOf([at('online', 0)], NOW, false), { reach: 'offline', words: 'this device: not connected to its relay' });

@@ -160,8 +160,7 @@ const holding = (app) => app.page.evaluate(() => window.__hold.held.length);
 /** Neither page has a session in flight, for a second: what the first join set going has ended. */
 async function quiet(...apps) {
 	const online = () =>
-		// A dial still waiting for an answer is `trying`, not online (da-6boja).
-		Promise.all(apps.map((app) => app.page.evaluate(() => Object.values(window.datum.sync.states().datum?.peers ?? {}).some((p) => p.reach === 'online' || p.trying))));
+		Promise.all(apps.map((app) => app.page.evaluate(() => Object.values(window.datum.sync.states().datum?.peers ?? {}).some((p) => p.reach === 'online'))));
 	for (let calm = 0; calm < 4; ) {
 		calm = (await online()).some(Boolean) ? 0 : calm + 1;
 		await new Promise((r) => setTimeout(r, 250));
@@ -245,12 +244,9 @@ function steerDials() {
 
 const endpointOf = async (copy) => JSON.parse((await copy.run(['sync', 'status', '--json'])).stdout).this.endpoint;
 const unsend = async (app, copy) => app.page.evaluate((id) => window.__unsent.push(id), await endpointOf(copy));
-/** Whether `app` has a session with `copy` in flight: a dial waiting or connecting (`trying`, da-6boja), or one connected, dialed or served. */
+/** Whether `app` has a session with `copy` in flight: a dial waiting, connecting or under way, or one served. */
 const inFlight = async (app, copy) =>
-	app.page.evaluate((id) => {
-		const p = window.datum.sync.states().datum?.peers?.[id];
-		return p?.reach === 'online' || !!p?.trying;
-	}, await endpointOf(copy));
+	app.page.evaluate((id) => window.datum.sync.states().datum?.peers?.[id]?.reach === 'online', await endpointOf(copy));
 const steered = async (context) => (await relayed(relay)(context), context.addInitScript(steerDials));
 
 // A page's dial to a member that is offline held its one session until its

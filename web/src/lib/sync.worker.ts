@@ -57,7 +57,7 @@ async function answer(request: Exclude<SyncRequest, { ran: number }>): Promise<u
 		void nodes.get(request.db)?.then((old) => old.close(), () => {});
 		const db = request.db;
 		const progress = (done: number, of: number) => ctx.postMessage({ progress: db, done, of });
-		const serving = (peer: string, on: boolean, dialed?: boolean) => ctx.postMessage({ serving: db, peer, on, dialed });
+		const serving = (peer: string, on: boolean) => ctx.postMessage({ serving: db, peer, on });
 		const { key, relay, idle, label, datum, schema, floor } = request;
 		const binding = Node.bind(key, relay, idle, label, datum, schema, floor, runner(db), progress, serving);
 		nodes.set(request.db, binding);

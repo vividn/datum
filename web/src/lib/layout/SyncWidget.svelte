@@ -332,12 +332,7 @@
 	function link(row: GridRow, states: Record<string, SyncState>) {
 		const held = grid?.chains.filter((c) => c.held) ?? [];
 		if (row.this) return linkOf([], Date.now(), held.some((c) => states[c.db]?.relayed));
-		// Before a leader posts, its last sync as the database's status says it (da-6boja).
-		const peer = (c: (typeof held)[number]) => {
-			const cell = row.cells[c.chain];
-			return cell && (states[c.db]?.peers[cell.endpoint] ?? { reach: 'offline' as const, lastSeen: lastSync(row, c, cell)?.synced });
-		};
-		return linkOf(held.map(peer), Date.now());
+		return linkOf(held.map((c) => row.cells[c.chain] && states[c.db]?.peers[row.cells[c.chain]!.endpoint]), Date.now());
 	}
 
 	/** What a cell draws (da-dxng1): a symbol for the device's standing in the column's database, and the time since it last synced it. */

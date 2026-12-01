@@ -58,14 +58,13 @@ async function originOf(run, field) {
 async function settled(app) {
 	const read = () =>
 		app.page.evaluate(() =>
-			// A dial still waiting for an answer is `trying`, not online (da-6boja).
-			JSON.stringify([window.__pushes, Object.values(window.datum.sync.states().datum?.peers ?? {}).map((p) => (p.trying ? 'trying' : p.reach))])
+			JSON.stringify([window.__pushes, Object.values(window.datum.sync.states().datum?.peers ?? {}).map((p) => p.reach)])
 		);
 	let last = await read();
 	for (let i = 0; i < 30; i++) {
 		await new Promise((r) => setTimeout(r, 1000));
 		const now = await read();
-		if (now === last && !now.includes('"online"') && !now.includes('"trying"')) return JSON.parse(now)[0];
+		if (now === last && !now.includes('"online"')) return JSON.parse(now)[0];
 		last = now;
 	}
 	throw new Error(`never settled; last saw: ${last}`);

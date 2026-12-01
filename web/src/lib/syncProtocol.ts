@@ -82,8 +82,5 @@ export type SyncEvent =
 	| { served: string; error: string }
 	/** `done` of the `of` ops a session of `db`'s received are applied (da-89ujs). */
 	| { progress: string; done: number; of: number }
-	/**
-	 * A session `peer` dialed begins (`on`) or ends: the peer is online while it lasts (da-eglw0).
-	 * `dialed`: one this endpoint dialed, past its handshake (da-6boja).
-	 */
-	| { serving: string; peer: string; on: boolean; dialed?: boolean };
+	/** A session `peer` dialed begins (`on`) or ends: the peer is online while it lasts (da-eglw0). */
+	| { serving: string; peer: string; on: boolean };
