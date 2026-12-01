@@ -427,9 +427,18 @@ function gesture(): string[] {
 	return at === undefined ? [] : [`${FROZEN_AT}${at}`];
 }
 
+/** Presses made on a last visit's copy, dispatched again once the widget runs, by the instant each was made (`Stale.svelte`, da-bwbkv). */
+const replays = new WeakMap<Event, number>();
+
+/** `event` dispatches again a press the reader made at `at`: what it logs, it logs then. */
+export function replayed(event: Event, at: number): void {
+	replays.set(event, at);
+}
+
 /** The instant of the gesture being dispatched, which `gesture` freezes the CLI's clock at; none outside one. */
 export function gestureAt(): number | undefined {
 	const event = (globalThis as { event?: Event }).event;
+	if (event && replays.has(event)) return replays.get(event);
 	if (!event?.isTrusted) return undefined;
 	const age = Math.max(0, performance.now() - (event instanceof MouseEvent && event.detail > 0 ? event : (key ?? event)).timeStamp);
 	return Math.round(Date.now() - age);

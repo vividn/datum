@@ -24,7 +24,16 @@
 	copy's ids cannot collide with the live widget's. Not `inert` (da-xlbte;
 	vividn, 2026-11-30: «You shouldn't have to wait for anything to use the
 	app»): the reader scrolls it as they would the widget, and the widget
-	lands where they scrolled it.
+	lands where they scrolled it. And presses it (da-bwbkv): every press on
+	the copy is kept, and once the widget has drawn its answer is pressed on
+	it, in order and at its own pace, logging at the instant it was made — on
+	the entry or command it fell on, the instant it fell on in a picture of
+	time, or else the same element. Nothing is drawn as done before the
+	widget does it, and a press that cannot be aimed at what was pressed
+	presses nothing (vremya on #2245): an entry the widget no longer lists,
+	an instant no window holds, or an element by path that is not the same
+	(its tags, and the words of it and of each level that is one of several, a list's row). Past 10 s of a busy queue the presses go
+	ahead anyway: by then each is aimed at what was pressed or dropped.
 -->
 <script module lang="ts">
 	import { get } from 'svelte/store';
@@ -119,6 +128,8 @@
 
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import { timeAt, timeAxis } from '#lib/hover.ts';
+	import { replayed } from './engine.js';
 
 	interface Props {
 		/** The widget's id, which is what its copy is kept under. */
@@ -136,6 +147,70 @@
 	let host = $state<HTMLElement>();
 	let gone = $state(false);
 
+	/**
+	 * Where a press on the copy is aimed in the widget (da-bwbkv): the entry
+	 * (`data-hid`) or the command (`data-ran`) it fell on where it fell on one,
+	 * else the instant under it on a picture of time, else the same element;
+	 * `fx`, `fy`, where in it. `same` is what the element is by path: each
+	 * level's tag, and from the element up to the first one repeated among its
+	 * siblings (a list's row) what each says (`said`).
+	 */
+	type Aim = {
+		path: number[];
+		same: string[];
+		fx: number;
+		fy: number;
+		key?: { selector: string; path: number[] };
+		time?: { at: number; svg: number[]; cross: number };
+	};
+	/**
+	 * One event of a press, `held` when a pointer was already down, `at` the
+	 * instant it was made; `pointer` when it was a PointerEvent, as a click is
+	 * in Chromium, so a handler reading its `pointerType` reads the same.
+	 */
+	type Press = { type: string; pointer: boolean; init: PointerEventInit; t: number; held: boolean; at: number; aim: Aim };
+	const PRESSES = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu'];
+	/** The most a quiet stretch between two presses is replayed as: longer than a double tap, so two taps stay two. */
+	const BETWEEN_MS = 500;
+
+	const frame = () => new Promise((go) => requestAnimationFrame(go));
+	const sleep = (ms: number) => new Promise((go) => setTimeout(go, ms));
+	const outermost = (el: Element) => {
+		let svg = el.closest('svg');
+		while (svg?.ownerSVGElement) svg = svg.ownerSVGElement;
+		return svg;
+	};
+	/** Where `x`, `y` falls in `el`, as fractions of its box. */
+	const within = (el: Element, x: number, y: number) => {
+		const r = el.getBoundingClientRect();
+		return { fx: r.width ? (x - r.x) / r.width : 0.5, fy: r.height ? (y - r.y) / r.height : 0.5 };
+	};
+	/** What an element says it is: its label, title, `data-*` and text. */
+	const said = (el: Element) =>
+		[el.getAttribute('aria-label'), el.getAttribute('title'), ...[...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `${a.name}=${a.value}`).sort(), el.textContent?.replace(/\s+/g, ' ').trim()].join('\u0000');
+	const point = (el: Element, fx: number, fy: number) => {
+		const r = el.getBoundingClientRect();
+		return { el, x: r.x + fx * r.width, y: r.y + fy * r.height };
+	};
+	/** A replayed press's pointer is long gone: capturing it, or letting it go, throws, and must not stop the handler. */
+	function uncaptured(dispatch: () => void): void {
+		const { setPointerCapture: set, releasePointerCapture: release } = Element.prototype;
+		const quiet = (f: (id: number) => void) =>
+			function (this: Element, id: number) {
+				try {
+					f.call(this, id);
+				} catch {
+					// No such pointer any more.
+				}
+			};
+		Object.assign(Element.prototype, { setPointerCapture: quiet(set), releasePointerCapture: quiet(release) });
+		try {
+			dispatch();
+		} finally {
+			Object.assign(Element.prototype, { setPointerCapture: set, releasePointerCapture: release });
+		}
+	}
+
 	onMount(() => {
 		const body = host!.parentElement as HTMLElement;
 		body.dataset.kept = id;
@@ -149,18 +224,130 @@
 		root.adoptedStyleSheets = styles();
 		const copy = Object.assign(document.createElement('div'), { className: 'stale-copy', innerHTML: html });
 		root.append(copy);
+		/** Where `el` is under `from`, as child indices. */
+		const pathOf = (el: Element, from: Element = copy) => {
+			const path: number[] = [];
+			for (let at = el; at !== from; at = at.parentElement!) path.unshift([...at.parentElement!.children].indexOf(at));
+			return path;
+		};
+		/** The element at `path` under `from`, or, with none, the widget's own at the copy's `path`. */
+		const atPath = (path: number[], from?: Element): Element | undefined => {
+			const [first, ...rest] = from ? [0, ...path] : path;
+			const start = from ? [from] : [...body.children].filter((c) => c !== host);
+			return path.length || from ? rest.reduce<Element | undefined>((at, i) => at?.children[i], start[first]) : body;
+		};
+
+		/** Each element from under `top` down to `el`. */
+		const levelsOf = (el: Element, top: Element) => {
+			const levels: Element[] = [];
+			for (let at = el; at !== top; at = at.parentElement!) levels.unshift(at);
+			return levels;
+		};
+		/**
+		 * Each level's tag, and what it says for the element itself and every
+		 * level that is one of several of its tag (a list's row, a chip among
+		 * chips), so a list whose rows moved presses no neighbour's control.
+		 */
+		const sameOf = (el: Element) =>
+			levelsOf(el, copy).map((at, i, levels) =>
+				i === levels.length - 1 || [...at.parentElement!.children].some((c) => c !== at && c.tagName === at.tagName) ? `${at.tagName}\u0000${said(at)}` : at.tagName
+			);
+		/** Whether `el`, in the widget, is what `same` says the copy's was, level by level. */
+		const isSame = (el: Element, same: string[]) => {
+			const levels = levelsOf(el, body);
+			return levels.length === same.length && levels.every((at, i) => same[i] === (same[i].includes('\u0000') ? `${at.tagName}\u0000${said(at)}` : at.tagName));
+		};
+
 		// What the reader scrolled in the copy, put on the same element of the widget as it takes over.
 		const scrolled = new Set<Element>();
 		root.addEventListener('scroll', (e) => scrolled.add(e.target as Element), true);
 		const carry = () => {
-			for (const el of scrolled) {
-				const path: number[] = [];
-				for (let at = el; at !== copy; at = at.parentElement!) path.unshift([...at.parentElement!.children].indexOf(at));
-				const [first, ...rest] = path;
-				const live = rest.reduce<Element | undefined>((at, i) => at?.children[i], [...body.children].filter((c) => c !== host)[first]);
-				live?.scrollTo(el.scrollLeft, el.scrollTop);
-			}
+			for (const el of scrolled) atPath(pathOf(el))?.scrollTo(el.scrollLeft, el.scrollTop);
 		};
+
+		// What the reader pressed on the copy, kept to press on the widget once it runs (da-bwbkv).
+		const presses: Press[] = [];
+		const downs = new Set<number>();
+		function aim(el: Element, x: number, y: number): Aim {
+			const keyed = el.closest('[data-hid], [data-ran]');
+			const name = keyed?.hasAttribute('data-hid') ? 'data-hid' : 'data-ran';
+			const svg = outermost(el);
+			const at = svg && timeAt(el, x, y);
+			const axis = svg && timeAxis(svg);
+			const box = svg?.getBoundingClientRect();
+			return {
+				path: pathOf(el),
+				same: sameOf(el),
+				...within(el, x, y),
+				key: keyed ? { selector: `${keyed.localName}[${name}="${CSS.escape(keyed.getAttribute(name)!)}"]`, path: pathOf(el, keyed) } : undefined,
+				time: at && axis && box ? { at: +at, svg: pathOf(svg), cross: axis.y ? (x - box.x) / box.width : (y - box.y) / box.height } : undefined
+			};
+		}
+		function hold(e: Event): void {
+			if (!(e instanceof MouseEvent) || !(e.target instanceof Element)) return;
+			const pointer = e instanceof PointerEvent ? e : null;
+			if (e.type === 'pointermove' && !downs.has(pointer!.pointerId)) return;
+			const held = downs.size > 0;
+			if (e.type === 'pointerdown') downs.add(pointer!.pointerId);
+			if (e.type === 'pointerup' || e.type === 'pointercancel') downs.delete(pointer!.pointerId);
+			const { button, buttons, detail, shiftKey, ctrlKey, altKey, metaKey } = e;
+			const init: PointerEventInit = { button, buttons, detail, shiftKey, ctrlKey, altKey, metaKey };
+			if (pointer) Object.assign(init, { pointerId: pointer.pointerId, pointerType: pointer.pointerType, isPrimary: pointer.isPrimary, width: pointer.width, height: pointer.height, pressure: pointer.pressure });
+			// `window.event` is hidden in a shadow tree, so the instant is the event's own stamp, as `gestureAt` reads it.
+			const at = Math.round(Date.now() - Math.max(0, performance.now() - e.timeStamp));
+			presses.push({ type: e.type, pointer: !!pointer, init, t: e.timeStamp, held, at, aim: aim(e.target, e.clientX, e.clientY) });
+		}
+		for (const type of PRESSES) root.addEventListener(type, hold, true);
+
+		/**
+		 * Where a press lands in the widget now; none when the entry or command
+		 * it fell on is not there, the instant is outside every window, or the
+		 * element by path is not the one pressed: nothing else is pressed for it.
+		 */
+		function aimed(a: Aim): { el: Element; x: number; y: number } | null {
+			if (a.key) {
+				const keyed = body.querySelector(a.key.selector);
+				return keyed && point(atPath(a.key.path, keyed) ?? keyed, a.fx, a.fy);
+			}
+			if (a.time) {
+				const { at, cross } = a.time;
+				const svgs = [atPath(a.time.svg), ...body.querySelectorAll('svg')].filter((s): s is SVGSVGElement => s instanceof SVGSVGElement);
+				// Only a picture whose window holds the instant, and only a mark of a picture of that time: else nothing.
+				const holds = (svg: SVGSVGElement | null) => {
+					const axis = svg && timeAxis(svg, at);
+					return axis && axis.from <= at && at <= axis.to ? axis : null;
+				};
+				const svg = svgs.find(holds);
+				const axis = svg && holds(svg);
+				if (!svg || !axis) return null;
+				const along = axis.lo + ((at - axis.from) / (axis.to - axis.from)) * (axis.hi - axis.lo);
+				const box = svg.getBoundingClientRect();
+				const [x, y] = axis.y ? [box.x + cross * box.width, along] : [along, box.y + cross * box.height];
+				const hit = document.elementFromPoint(x, y);
+				return hit && body.contains(hit) && holds(outermost(hit)) ? { el: hit, x, y } : null;
+			}
+			const el = atPath(a.path);
+			return el && isSame(el, a.same) ? point(el, a.fx, a.fy) : null;
+		}
+		/** The presses, in order and at their own pace, once the widget has drawn its answer. */
+		async function replay(): Promise<void> {
+			if (!presses.length) return;
+			const until = performance.now() + 10_000;
+			for (let still = 0; still < 3 && performance.now() < until; still = dry() ? still + 1 : 0) await frame();
+			let last: Press | undefined;
+			for (const press of presses.splice(0)) {
+				if (last) await sleep(press.held ? press.t - last.t : Math.min(press.t - last.t, BETWEEN_MS));
+				last = press;
+				const target = body.isConnected && aimed(press.aim);
+				if (!target) continue;
+				const Kind = press.pointer ? PointerEvent : MouseEvent;
+				// A constructed event's coordinates are cut to whole pixels: the nearest, not the one below.
+				const [clientX, clientY] = [Math.round(target.x), Math.round(target.y)];
+				const event = new Kind(press.type, { ...press.init, clientX, clientY, bubbles: true, cancelable: true, composed: true, view: window });
+				replayed(event, press.at);
+				uncaptured(() => target.el.dispatchEvent(event));
+			}
+		}
 
 		const observer = new MutationObserver(() => get(first) && done());
 		let unsubscribe: (() => void) | undefined;
@@ -172,7 +359,10 @@
 			requestAnimationFrame(() => requestAnimationFrame(() => dry() && done()));
 		};
 		function done() {
-			if (!gone) carry();
+			if (!gone) {
+				carry();
+				void replay();
+			}
 			gone = true;
 			observer.disconnect();
 			unsubscribe?.();

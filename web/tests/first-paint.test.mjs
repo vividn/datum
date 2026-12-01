@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { inWorker, startApp, stopApp, withApp } from './support/app.mjs';
+import { until } from './support/until.mjs';
 import { OPFS_DIR } from '../src/lib/databases.ts';
 import { LAYOUT_VERSION } from '../src/lib/layout/types.ts';
 
@@ -81,6 +82,42 @@ const watch = (context) =>
 	});
 
 const marksOf = (page) => page.evaluate(() => window.__marks);
+
+/** How long the worker hears nothing from its start, in the tests of input before the CLI is ready. */
+const LATE = 6000;
+
+/**
+ * The worker's first listener: a message before LATE ms goes no further, and
+ * is dispatched again, in order, then. So every command, the boot's own
+ * `open` first, runs only then.
+ */
+const late = `
+		const until = performance.now() + ${LATE};
+		let queue = [];
+		let again = false;
+		self.addEventListener('message', (e) => {
+			if (again || performance.now() >= until) return;
+			e.stopImmediatePropagation();
+			if (!queue.length)
+				setTimeout(() => {
+					again = true;
+					for (const data of queue) self.dispatchEvent(new MessageEvent('message', { data }));
+					[queue, again] = [[], false];
+				}, until - performance.now());
+			queue.push(e.data);
+		});
+	`;
+
+/** The closed shadow roots the copies of the last visit are drawn in, kept on `window.__roots` as they are made. */
+const keepRoots = () => {
+	const roots = (window.__roots = []);
+	const attach = Element.prototype.attachShadow;
+	Element.prototype.attachShadow = function (init) {
+		const root = attach.call(this, init);
+		roots.push(root);
+		return root;
+	};
+};
 
 before(startApp);
 after(stopApp);
@@ -368,24 +405,6 @@ describe('before the CLI answers', () => {
 	// it is ready». The worker here hears nothing for LATE ms from its start, so
 	// every command, the boot's own `open` first, runs only then.
 	test('the bar and collect take input, and the tail\'s copy scrolls, before the CLI is ready', async () => {
-		const LATE = 6000;
-		// The first listener: a message before then goes no further, and is dispatched again, in order, then.
-		const late = `
-			const until = performance.now() + ${LATE};
-			let queue = [];
-			let again = false;
-			self.addEventListener('message', (e) => {
-				if (again || performance.now() >= until) return;
-				e.stopImmediatePropagation();
-				if (!queue.length)
-					setTimeout(() => {
-						again = true;
-						for (const data of queue) self.dispatchEvent(new MessageEvent('message', { data }));
-						[queue, again] = [[], false];
-					}, until - performance.now());
-				queue.push(e.data);
-			});
-		`;
 		await withApp(
 			async (app) => {
 				const { page } = app;
@@ -395,15 +414,7 @@ describe('before the CLI answers', () => {
 				// A visit that draws them, and keeps its bar and copies as it is left.
 				await app.reload();
 				await inWorker(late)(page.context());
-				await page.context().addInitScript(() => {
-					const roots = (window.__roots = []);
-					const attach = Element.prototype.attachShadow;
-					Element.prototype.attachShadow = function (init) {
-						const root = attach.call(this, init);
-						roots.push(root);
-						return root;
-					};
-				});
+				await page.context().addInitScript(keepRoots);
 				const reloading = app.reload();
 				// Awaited below; a failure before then is the test's, not this one's.
 				reloading.catch(() => {});
@@ -448,6 +459,183 @@ describe('before the CLI answers', () => {
 			},
 			{ clock: null, viewport: { width: 1280, height: 520 } }
 		);
+	});
+});
+
+// da-bwbkv, vividn, 2026-12-01: «I'm a bit confused why the cached copy can't
+// still operate on data or why it can't just work». A press on a pane's copy
+// of the last visit, made while the CLI hears nothing, is pressed on the widget
+// once it runs: on the entry it fell on, the instant it fell on, or the same
+// element.
+describe('a press on the last visit\'s copy', () => {
+	/**
+	 * Load with the CLI held back, press the copy in pane `title` where `pick`
+	 * (run in the page on the copy) says, and wait for the CLI. `before`, run
+	 * once the copy is up, acts first; `doctor(html)`, run in the page on each
+	 * stored copy before the load reads it, returns the copy it draws. What
+	 * `pick` returned is returned.
+	 */
+	async function pressCopy(app, title, pick, { before, doctor } = {}) {
+		const { page } = app;
+		await app.idle();
+		// A visit that draws them, and keeps its copies as it is left.
+		await app.reload();
+		await app.idle();
+		await inWorker(late)(page.context());
+		await page.context().addInitScript(keepRoots);
+		if (doctor)
+			await page.context().addInitScript((doctor) => {
+				const stored = JSON.parse(localStorage.getItem('datum.stale.v1'));
+				for (const [id, html] of Object.entries(stored.copies)) stored.copies[id] = (0, eval)(doctor)(html);
+				localStorage.setItem('datum.stale.v1', JSON.stringify(stored));
+			}, String(doctor));
+		const reloading = app.reload();
+		reloading.catch(() => {});
+		await page.locator(`section.pane[data-title="${title}"] [data-stale]`).waitFor({ state: 'attached' });
+		await before?.();
+		const aim = await page.evaluate(
+			([title, pick]) => {
+				const root = window.__roots.find((r) => r.host.closest(`section.pane[data-title="${title}"]`));
+				return (0, eval)(pick)(root.querySelector('.stale-copy'));
+			},
+			[title, String(pick)]
+		);
+		assert.ok(aim, `nothing to press on ${title}'s copy`);
+		await page.mouse.click(aim.x, aim.y);
+		assert.equal(await page.locator('.prompt-bar input').evaluate((el) => el.hasAttribute('data-starting')), true, 'the CLI was ready before the press: the hold did not hold');
+		await reloading;
+		return aim;
+	}
+
+	/** Where in the copy's picture of time (under `scope`) `fx` along its band falls, and the instant drawn there. */
+	const onTime = (fx, scope = '') =>
+		`(copy) => {
+			const svg = [...copy.querySelectorAll('${scope} svg')].find((s) => s.querySelector('[data-lo]') && s.getBoundingClientRect().width > 0);
+			if (!svg) return null;
+			const box = svg.getBoundingClientRect();
+			const view = svg.viewBox.baseVal;
+			const px = (u) => box.left + ((u - view.x) * box.width) / view.width;
+			const d = svg.querySelector('[data-lo]');
+			const [lo, hi] = [px(Number(d.getAttribute('data-lo'))), px(Number(d.getAttribute('data-hi')))];
+			const [from, to] = [Date.parse(d.getAttribute('data-from')), Date.parse(d.getAttribute('data-to'))];
+			const x = Math.max(lo, box.left) + ${fx} * (Math.min(hi, box.right) - Math.max(lo, box.left));
+			return { x, y: box.top + box.height * 0.8, at: from + ((x - lo) / (hi - lo)) * (to - from) };
+		}`;
+
+	const options = { clock: null, viewport: { width: 1280, height: 720 } };
+
+	test('a tail row: that entry is selected, a row logged meanwhile or not', async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			await app.run(['moment', 'coffee', '-y', '-t', '9:00']);
+			await app.run(['moment', 'tea', '-y', '-t', '10:00']);
+			const hid = (await app.run(['get', 'coffee::hid'])).stdout.trim();
+			// A line run before the press, so the widget lists a row the copy did not.
+			const typed = async () => {
+				await page.locator('.prompt-bar input').click();
+				await page.keyboard.type('moment later');
+				await page.keyboard.press('Enter');
+			};
+			const aim = await pressCopy(
+				app,
+				'tail',
+				(copy) => {
+					const row = [...copy.querySelectorAll('tr[data-hid]')].find((r) => r.textContent.includes('coffee'));
+					const r = row?.getBoundingClientRect();
+					return r && { x: r.x + r.width / 2, y: r.y + r.height / 2, hid: row.dataset.hid };
+				},
+				{ before: typed }
+			);
+			assert.ok(hid.startsWith(aim.hid) || aim.hid.startsWith(hid), `pressed ${aim.hid}, coffee is ${hid}`);
+			const tail = page.locator('section.pane[data-title="tail"]');
+			await tail.locator('tr[data-hid]', { hasText: 'later' }).waitFor();
+			await tail.locator('tr.selected').waitFor();
+			assert.equal(await tail.locator('tr.selected').getAttribute('data-hid'), aim.hid);
+		}, options);
+	});
+
+	for (const [title, fx, scope] of [['nowview', 0.4, ''], ['dayview', 0.3, '[data-days-ago="0"]']]) {
+		test(`the ${title}: a selection at the instant pressed`, async () => {
+			await withApp(async (app) => {
+				await app.run(['start', 'work', '-q']);
+				const aim = await pressCopy(app, title, onTime(fx, scope));
+				const at = await until(
+					() => app.page.evaluate(() => window.datum.cursor.at()?.getTime() ?? null),
+					(at) => at !== null
+				);
+				assert.ok(Math.abs(at - aim.at) < 90_000, `selected ${new Date(at).toISOString()}, pressed at ${new Date(aim.at).toISOString()}`);
+			}, options);
+		});
+	}
+
+	test('the CLI: a command\'s ↶ takes it back', async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			const input = page.locator('.prompt-bar input');
+			await input.fill('moment tea');
+			await input.press('Enter');
+			await until(() => app.run(['get', 'tea::field']), (r) => r.code === 0);
+			await pressCopy(app, 'cli', (copy) => {
+				const frame = [...copy.querySelectorAll('[data-ran]')].find((f) => f.textContent.includes('moment tea'));
+				const r = frame?.querySelector('button.undo')?.getBoundingClientRect();
+				return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+			});
+			await until(() => app.run(['get', 'tea::field']), (r) => r.code !== 0);
+		}, options);
+	});
+
+	// vremya on #2245: a press that cannot be aimed at what the reader pressed presses nothing.
+	test('a list in another order: the same row\'s button, or nothing, never its neighbour\'s', async () => {
+		await withApp(async (app) => {
+			const input = app.page.locator('.prompt-bar input');
+			for (const line of ['moment coffee', 'moment tea']) {
+				await input.fill(line);
+				await input.press('Enter');
+				await until(() => app.run(['get', `${line.split(' ')[1]}::field`]), (r) => r.code === 0);
+			}
+			// The CLI's frames with no `data-ran`, as a list keyed by nothing, and the two swapped in the copy.
+			const doctor = (html) => {
+				if (!html.includes('moment tea')) return html;
+				const t = document.createElement('template');
+				t.innerHTML = html;
+				const frames = [...t.content.querySelectorAll('[data-ran]')];
+				for (const f of frames) f.removeAttribute('data-ran');
+				const [coffee, tea] = ['moment coffee', 'moment tea'].map((c) => frames.find((f) => f.textContent.includes(c)));
+				const mark = document.createComment('');
+				tea.replaceWith(mark);
+				coffee.replaceWith(tea);
+				mark.replaceWith(coffee);
+				return t.innerHTML;
+			};
+			await pressCopy(
+				app,
+				'cli',
+				(copy) => {
+					const frame = [...copy.querySelectorAll('.entry')].find((f) => f.textContent.includes('moment tea'));
+					const r = frame?.querySelector('button.undo')?.getBoundingClientRect();
+					return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+				},
+				{ doctor }
+			);
+			await app.idle();
+			await new Promise((resolve) => setTimeout(resolve, 2000));
+			assert.equal((await app.run(['get', 'coffee::field'])).code, 0, 'the neighbour\'s ↶ was pressed');
+		}, options);
+	});
+
+	test('a picture whose window no longer holds the instant pressed: nothing is selected', async () => {
+		await withApp(async (app) => {
+			await app.run(['start', 'work', '-q']);
+			// The copy's time two days back, which the widget's window does not reach.
+			const doctor = (html) =>
+				html.replace(/data-(from|to)="([^"]+)"/g, (all, key, at) =>
+					Number.isNaN(Date.parse(at)) ? all : `data-${key}="${new Date(Date.parse(at) - 2 * 86_400_000).toISOString()}"`
+				);
+			await pressCopy(app, 'nowview', onTime(0.4), { doctor });
+			await app.idle();
+			await new Promise((resolve) => setTimeout(resolve, 2000));
+			assert.equal(await app.page.evaluate(() => window.datum.cursor.at()?.toISOString() ?? null), null);
+		}, options);
 	});
 });
 
