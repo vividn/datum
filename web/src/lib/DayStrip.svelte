@@ -184,9 +184,10 @@
 
 	The pills it makes are drawn twice, as the nowview's are: in the bottom
 	bar and in the strip's own MARGIN, each over the mark it names. The
-	margin lies over the top of the stack rather than taking a row from it
-	— a row would cost the strip a day of past on every screen, selection
-	or no selection — and it is there only while there is a selection.
+	margin lies over the band above the selected day's rather than taking a
+	row from it — a row would cost the strip a day of past on every screen,
+	selection or no selection — so a pill stands right above its own line,
+	and it is there only while there is a selection.
 
 	What the reader sets — `dayHeight`, `labelWidth`, `freezeToday`,
 	`hourFrom`/`hourTo` — is a prop in and an `onchange` out; the dashboard
@@ -1227,6 +1228,8 @@
 			stackEl.scrollTop + stackEl.clientHeight >= stackEl.scrollHeight - 1;
 		refreshVisible();
 		void reachBack();
+		// The selection's pills stand on their day's band, which the scroll moved.
+		if (spots.time !== null || spots.span !== null) measurePills();
 	}
 
 	// ── growing the past (da-vw4ow) ────────────────────────────────────
@@ -2183,7 +2186,7 @@
 	 * — the one whose day holds the instant — whichever day of the stack the
 	 * press fell in.
 	 */
-	let spots: { time: number | null; span: number | null } = $state.raw({ time: null, span: null });
+	let spots: { time: number | null; span: number | null; top: number } = $state.raw({ time: null, span: null, top: 0 });
 
 	// Re-placed after anything that MOVES a mark: the selection itself, a
 	// band's picture, the window, the box. After `tick`, so the placing
@@ -2209,8 +2212,9 @@
 		if (!stripEl) return;
 		// No selection drawn, no pill to place: a box read here lays out the
 		// bands a draw just put in, ~600 ms a re-lay of a dense day at CPU 4x (da-mi2s6).
-		if (!stripEl.querySelector('svg.svg :is(.cursor-span, .cursor-head)')) {
-			if (spots.time !== null || spots.span !== null) spots = { time: null, span: null };
+		const mark = stripEl.querySelector('svg.svg :is(.cursor-span, .cursor-head)');
+		if (!mark) {
+			if (spots.time !== null || spots.span !== null) spots = { time: null, span: null, top: 0 };
 			return;
 		}
 		const home = stripEl.getBoundingClientRect();
@@ -2220,7 +2224,15 @@
 		const head = box('svg.svg .cursor-head');
 		const held = (x: number, w: number) => Math.max(0, Math.min(Math.max(0, home.width - w), x));
 		const [startW, endW] = [wide('.daystrip-margin .pill.dur'), wide('.daystrip-margin .pill.time')];
+		// Right above the band of the day the selection is on (da-nbb4y,
+		// vividn: «right above the selection line, so right next to the
+		// actual day»): the pill's bottom on that band's top, over the band
+		// above it, and inside the strip, so the top day's stays in the margin.
+		const day = mark.closest('.band');
+		const tall = box('.daystrip-margin .margin-pill')?.height ?? 0;
+		const top = day ? day.getBoundingClientRect().top - home.y - tall : 0;
 		spots = {
+			top: Math.max(0, Math.min(home.height - tall, top)),
 			span: band ? held(band.left - home.x - startW, startW) : null,
 			time: head
 				? held(
@@ -2518,7 +2530,8 @@
 		<!--
 			The selection's pills, each over the mark it names (da-ku7y).
 
-			OVER the stack rather than a row of its own: a reserved row
+			OVER the stack, right above the selected day's band (da-nbb4y),
+			rather than a row of its own: a reserved row
 			would cost the strip a day of past on every screen and in every
 			box, selection or none, and the strip's whole argument is how
 			much past a box can hold. Nothing in it declares `data-pans`, so
@@ -2527,7 +2540,7 @@
 			actually is.
 		-->
 		{#if marginPills.length}
-			<div class="daystrip-margin" aria-label="selection">
+			<div class="daystrip-margin" aria-label="selection" style:top="{spots.top}px">
 				{#each marginPills as pill (pill.id)}
 					{@const x = pill.id === SPAN_ID ? spots.span : spots.time}
 					{#if x !== null}
@@ -3037,8 +3050,8 @@
 		fill: var(--ink-bright);
 	}
 
-	/* The margin: a strip's width of room across the top of the stack,
-	   the pills held inside it (see `placePills`). It lies over a band, so
+	/* The margin: a strip's width of room right above the selected day's
+	   band (see `measurePills`), the pills held inside it. It lies over a band, so
 	   it takes no pointer of its own — only the pills in it do, and they
 	   are there only while there is a selection. */
 	/* THE WAIT'S MARK (da-pzzoz). The nowview's, to the pixel and to the

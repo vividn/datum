@@ -21,7 +21,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp, sharedApp, todayAt } from './support/app.mjs';
-import { PHONE, leaveWidget, modifyWidget, rested, rootMenuButton, settled, swipe, titles } from './support/layout.mjs';
+import { PHONE, leaveWidget, maximizeButton, modifyWidget, rested, rootMenuButton, settled, swipe, titles } from './support/layout.mjs';
 import { stripPane } from './support/daystrip.mjs';
 import { drag, finger, lateMove, longPressed, noWait, swipeNoWait } from './support/press.mjs';
 import { until } from './support/until.mjs';
@@ -902,6 +902,60 @@ describe('a range made in the strip is the page’s one selection', () => {
 			);
 		});
 	});
+});
+
+// ── the pill stands on its own day (da-nbb4y) ──────────────────────────
+
+describe('a selected time’s pill stands right above its own day’s band', () => {
+	// vividn, 2026-12-01: «when selecting a time in the dayview widget where
+	// there are multiple days, the pill appears at the very top of the
+	// dayview widget. It should appear right above the selection line, so
+	// right next to the actual day where the time is».
+	/** The pill against the line it names, and the band of the day it is on. */
+	const placed = (page) =>
+		page.evaluate(() => {
+			const strip = document.querySelector('.strip');
+			const pill = strip.querySelector('.daystrip-margin .pill.time');
+			const band = strip.querySelector('.band[data-days-ago="1"]');
+			const head = band.querySelector('svg.svg .cursor-head');
+			if (!pill || !head) return null;
+			const [p, b, h] = [pill, band, head].map((el) => el.getBoundingClientRect());
+			return { gap: b.top - p.bottom, off: p.left + p.width / 2 - (h.left + h.width / 2), fromTop: p.top - strip.getBoundingClientRect().top };
+		});
+	const onItsDay = (seen) => seen !== null && Math.abs(seen.gap) <= 3 && Math.abs(seen.off) <= 2;
+
+	for (const [name, size] of [
+		['desktop', { viewport: { width: 1000, height: 800 } }],
+		['phone', { ...PHONE, viewport: { width: 390, height: 844 } }]
+	])
+		test(`${name}: on a day under two others, at any scroll`, async () => {
+			await withStrip(async (app) => {
+				const { page } = app;
+				// Three days on screen, yesterday under the day before it: the
+				// strip's pane maximized, at the day height `withStrip` held.
+				await maximizeButton(page, await stripPane(app)).click();
+				await until(
+					() => page.locator('.band[data-days-ago="2"]').boundingBox(),
+					(box) => box !== null
+				);
+				await app.idle();
+				const above = await page.locator('.band[data-days-ago="2"]').boundingBox();
+				const strip = await page.locator(STRIP).boundingBox();
+				assert.ok(above && above.y >= strip.y, 'the day before yesterday is not on screen above yesterday');
+
+				const g = await geom(page, 1);
+				const at = spot(g, msAt(g, 12));
+				if (name === 'phone') await page.touchscreen.tap(at.x, at.y);
+				else await page.mouse.click(at.x, at.y);
+				await saysPills(page, [`time:-t ${dated(instantOf(g, at.x))}`]);
+				await until(() => placed(page), onItsDay);
+
+				// A scroll moves the day, and the pill with it.
+				await page.locator(`${STRIP} .stack`).evaluate((el) => (el.scrollTop -= 15));
+				const moved = await until(() => placed(page), onItsDay);
+				assert.ok(moved.fromTop > 0, `the pill is at the strip's top: ${JSON.stringify(moved)}`);
+			}, size);
+		});
 });
 
 // ── the collect widget answers it, as it answers a nowview range ────────
