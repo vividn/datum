@@ -38,6 +38,13 @@
 	Every instant read off the band below is read as the picture is drawn
 	NOW, slid by `slid`.
 
+	OFF NOW THE CLOCK RUNS ON TOO (da-8vge4). A window a hand moved is asked
+	at an instant, so datum is not asked again as the minutes pass, and its
+	relative labels, counted from the now it drew at, used to stand still.
+	With no pill the window stands in absolute time and the relative axis
+	slides on with the clock (`drift`); a relative pill holds that axis and
+	itself, and the window and its data move on with it (`pinned`).
+
 	THE BAND IS A PLACE YOU POINT INTO (da-rskp). Its gestures live over a
 	pane that swipes between tabs and a page that scrolls, so the state
 	machine is written down in `#lib/nowpoint.ts` and this component only
@@ -622,8 +629,16 @@
 	const current = () => spec.argv.every((word, i) => drewFor[i] === word);
 
 	/** The overlay datum drew, with the days' data laid under it: its strip is now's (da-dv45l). */
+	/**
+	 * The overlay on screen and when it came, which is when datum counted its
+	 * relative axis from now: its ticks stand a little off the instants
+	 * `[data-lo]` maps (about the plot's margin), so that instant is not read
+	 * off them (`drift`). A recompose of the same overlay, for new data, keeps it.
+	 */
+	let overlayAt = { overlay: '', at: NaN };
 	const crop = (overlay: string, argv: string[]) => {
 		drewFor = argv;
+		if (overlay !== overlayAt.overlay) overlayAt = { overlay, at: Date.now() };
 		return compose(overlay, labels ? [] : [...layer.days.values(), ...layer.failed.values()], Date.now());
 	};
 
@@ -705,7 +720,9 @@
 		if (!drawn || offNow) {
 			slid = 0;
 			for (const g of groups) g.style.removeProperty('transform');
+			const next = drift();
 			clearFar();
+			if (next !== undefined) wait = setTimeout(flow, next);
 			return;
 		}
 		slid = Math.max(0, Date.now() - drawn.now);
@@ -721,6 +738,38 @@
 		wait = setTimeout(flow, drawn.msPerUnit < 1000 ? Math.max(pixel, 1000 / 60) : Math.min(drawn.msPerUnit / 4, 1000));
 	}
 
+	/**
+	 * Off now with no pill the window stands in absolute time and the clock
+	 * moves on (da-8vge4, vividn, 2026-12-01: «The relative time axis should
+	 * be slowly drifting»): the relative axis — its ticks, labels and dotted
+	 * lines, which datum counted from its now as it drew — slides on by the
+	 * time since, so each stands where its words say, and the picture is asked
+	 * again a minute on, or half a window for a shorter one. A pill holds it:
+	 * an absolute one's axis counts from the pill, and a relative one moves
+	 * the window with it (`pinned`). How long until it moves a device pixel;
+	 * none where it does not slide.
+	 */
+	function drift(): number | undefined {
+		const svg = svgEl();
+		const marks = svg?.querySelectorAll<SVGElement>(':scope > .plot > :is(.tick, .tick-label, .gridline)') ?? [];
+		const day = svg?.querySelector<SVGElement>('[data-lo]');
+		if (!svg || !day || !offNow || pill || zoom || !Number.isFinite(overlayAt.at)) {
+			for (const m of marks) m.style.removeProperty('transform');
+			return undefined;
+		}
+		const ms = (Date.parse(day.dataset.to ?? '') - Date.parse(day.dataset.from ?? '')) / (Number(day.dataset.hi) - Number(day.dataset.lo));
+		const since = Date.now() - overlayAt.at;
+		for (const m of marks) m.style.transform = `${vertical ? 'translateY' : 'translateX'}(${since / ms}px)`;
+		clearCut();
+		if (since > Math.min(minutes * 30_000, 60_000) && refilled !== overlayAt.at) {
+			refilled = overlayAt.at;
+			refills += 1;
+		}
+		const ctm = svg.getScreenCTM();
+		const pixel = ms / ((Math.abs((vertical ? ctm?.d : ctm?.a) ?? 0) || 1) * devicePixelRatio);
+		return ms < 1000 ? Math.max(pixel, 1000 / 60) : Math.min(ms / 4, 1000);
+	}
+
 	// Leaving now stops the slide, and the window is placed on the picture
 	// as any pan's is (`restFor`); coming back starts it. A trigger on
 	// `offNow` alone: `place` starts the loop on each picture it reads, and
@@ -728,6 +777,27 @@
 	$effect.pre(() => {
 		void offNow;
 		untrack(flow);
+	});
+
+	/**
+	 * A relative pill off now holds the window at its distance from now
+	 * (da-8vge4, vividn: «If you have a relative time pill selected, then the
+	 * relative time axis should become fixed in place and instead the absolute
+	 * time (and data) should slowly drift»): as the pill moves on with the
+	 * minute (`pointed`), the window moves on with it. Its going leaves the
+	 * window where it stands.
+	 */
+	let pinned: { rel: number; at: number } | null = null;
+	$effect.pre(() => {
+		const p = pill;
+		untrack(() => {
+			const was = pinned;
+			pinned = p?.rel === undefined ? null : { rel: p.rel, at: +p.at };
+			const middle = centre && middleOf(centre.arg);
+			if (!was || !pinned || was.rel !== pinned.rel || pinned.at === was.at || zoom || !centre || !Number.isFinite(middle)) return;
+			centre = { ...centre, arg: new Date(middle! + pinned.at - was.at).toISOString() };
+			ask();
+		});
 	});
 
 	// ── the now section (da-d6vzq) ─────────────────────────────────────
