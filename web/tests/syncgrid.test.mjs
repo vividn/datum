@@ -258,22 +258,76 @@ describe('the sync widget’s grid', () => {
 					await page.evaluate(() => localStorage.setItem('datum.syncGateApplyAfter', '0'));
 					native.spawn(['sync', 'run']);
 					assert.equal((await native.run(['occur', 'arrived'])).code, 0);
-					await until(() => reach(it), (r) => r === 'online');
-					assert.equal(await words(it), 'online now');
+					// One read: a session of the page's own, with nothing to apply, may be online a moment first (da-6boja).
+					await until(() => words(it), (w) => w === 'online now');
 					// Let go, it ends: answered within the minute.
 					await page.evaluate(() => localStorage.removeItem('datum.syncGateApplyAfter'));
 					await until(() => reach(it), (r) => r === 'reachable');
-					assert.match(await words(it), /^answered \d+ s ago$/);
+					// A push's dial may be under way as it reads, said as tried (da-6boja).
+					assert.match(await words(it), /^answered \d+ s ago(, trying…)?$/);
 					// Closed, nothing answers: offline, with when it was last seen.
 					await native.close();
 					await until(() => reach(it), (r) => r === 'offline');
-					assert.match(await words(it), /^offline, last seen \d+ s ago$/);
+					assert.match(await words(it), /^offline, last seen \d+ s ago(, trying…)?$/);
 					assert.equal(await reach('tr.here'), 'online');
 				},
 				{
 					prepare: async (context) => {
 						await relayed(relay)(context);
 						await context.addInitScript(() => localStorage.setItem('datum.syncReachableMs', '8000'));
+					},
+					viewport: DESKTOP
+				}
+			);
+		} finally {
+			await native.close();
+		}
+	});
+
+	// A dial is no session (da-6boja): a device that answers is online from its handshake; one
+	// that answers nothing stays offline for every dial's whole wait, saying it is tried and when
+	// this copy last synced with it, which the record knows before this page has seen it.
+	test('one answering is online from its handshake; a device that answers nothing stays offline while it is dialed, tried, last seen at its last sync (da-6boja)', async () => {
+		const native = await nativeCopy(relay);
+		try {
+			await withWallClock(
+				async (app) => {
+					const { page } = app;
+					const { device } = await gridWith(app, native, 'datum');
+					const link = page.locator(`${WIDGET} .grid tr[data-device="${device}"] th .link`);
+					const look = async () => ({ reach: await link.getAttribute('data-link'), words: await link.getAttribute('aria-label') });
+					// Its own first session, which the page serves, over first: held, it would be online as served.
+					const synced = async () => JSON.parse((await app.run(['sync', 'status', '--json'])).stdout).members[0]?.last_synced;
+					const before = await synced();
+					native.spawn(['sync', 'run']);
+					await until(synced, (at) => !!at && at !== before);
+					await until(look, (s) => s.reach !== 'online');
+					// The page's dial, held at its verify, is online from its handshake.
+					await page.evaluate(() => localStorage.setItem('datum.syncHoldVerify', '1'));
+					assert.equal((await app.run(['occur', 'back'])).code, 0);
+					assert.deepEqual(await until(look, (s) => s.reach === 'online'), { reach: 'online', words: 'online now' });
+					await page.evaluate(() => localStorage.removeItem('datum.syncHoldVerify'));
+					// Gone, on a new page: only the record knows it synced.
+					await native.close();
+					await app.goto('/sync?db=datum');
+					const fold = page.locator(`${WIDGET} .grid button.fold`);
+					if ((await fold.getAttribute('aria-expanded')) === 'false') await fold.click();
+					const trying = (s) => s.words?.endsWith('trying…');
+					await until(look, (s) => /^offline, last seen /.test(s.words));
+					assert.equal((await app.run(['occur', 'left'])).code, 0);
+					const seen = [];
+					for (const end = Date.now() + 20_000; Date.now() < end; ) {
+						seen.push(await look());
+						if (seen.some(trying) && !trying(seen.at(-1))) break;
+					}
+					assert.deepEqual(seen.filter((s) => s.reach !== 'offline'), []);
+					assert.ok(seen.some(trying), JSON.stringify(seen.slice(-3)));
+					assert.deepEqual(seen.filter((s) => !/^offline, last seen \d+ (s|min) ago/.test(s.words)), []);
+				},
+				{
+					prepare: async (context) => {
+						await relayed(relay)(context);
+						await context.addInitScript(() => localStorage.setItem('datum.syncReachableMs', '1000'));
 					},
 					viewport: DESKTOP
 				}
