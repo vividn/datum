@@ -109,7 +109,7 @@
 	import { editing, layout } from '#lib/layout/current.ts';
 	import { APPLY, RESET, accept, discard } from '#lib/layout/mode.ts';
 	import { soleWidgetOf } from '#lib/layout/tree.ts';
-	import { grip } from '#lib/grip.ts';
+	import { grip, picked } from '#lib/grip.ts';
 	import { tabWord } from '#lib/tabWord.ts';
 	import Prompt from '#lib/Prompt.svelte';
 	import { isDegraded, storage, storageSentence } from '#lib/storageState.ts';
@@ -439,17 +439,24 @@
 		if (began && touch && Math.hypot(touch.clientX - began.x, touch.clientY - began.y) >= SLOP) {
 			upright = Math.abs(touch.clientY - began.y) > Math.abs(touch.clientX - began.x);
 			began = null;
+			picked(upright);
 		}
 		const x = event.touches.length === 1 && !upright ? touch.clientX : null;
 		if (x === null || endAt === null || x > endAt) endAt = x !== null && atEnd(roll) ? x : null;
 		if (endAt === null) armed = false;
 		const was = over;
 		over = x === null || endAt === null ? 0 : endAt - x;
-		if ((was > 0 || over > 0) && event.cancelable) event.preventDefault();
+		// Up or down, the strip does not scroll under the bar's drag (da-868fq).
+		if ((upright || was > 0 || over > 0) && event.cancelable) event.preventDefault();
 	}
 
 	function onTouchEnd(event: TouchEvent): void {
 		if (event.type === 'touchend' && !event.touches.length && bright) clearScrollback();
+		letGo();
+	}
+
+	/** No state outlives a touch but a clear: the × goes back to nothing. */
+	function letGo(): void {
 		armed = false;
 		began = null;
 		endAt = null;
@@ -532,7 +539,11 @@
 					bind:this={roll}
 					onscroll={() => (reread(), fill())}
 					ontouchstart={onTouchStart}
-					{@attach (el) => on(el, 'touchmove', onTouchMove, { passive: false })}
+					data-picks-axis
+					{@attach (el) => {
+						const off = on(el, 'touchmove', onTouchMove, { passive: false });
+						return () => (off(), letGo());
+					}}
 					ontouchend={onTouchEnd}
 					ontouchcancel={onTouchEnd}
 				>

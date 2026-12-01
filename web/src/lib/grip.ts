@@ -95,6 +95,12 @@ let from: { y: number; open: number; id: number; node: HTMLElement } | null = nu
 let track: Sample[] = [];
 
 let dragging = false;
+/**
+ * The touch began on a surface that picks its axis itself (`data-picks-axis`,
+ * the output strip, da-868fq), and has not yet said which: the drag waits for
+ * `picked`.
+ */
+let waiting = false;
 /** Whether the press interrupted a settle that has to be finished for it. */
 let settling = false;
 /** A click this instant or sooner is the tail of a drag, and is not a tap. */
@@ -160,10 +166,31 @@ function onPointerDown(event: PointerEvent): void {
 	from = { y: event.clientY, open: at(), id: event.pointerId, node: event.currentTarget as HTMLElement };
 	track = [{ at: event.clientY, t: event.timeStamp }];
 	dragging = false;
+	waiting =
+		event.pointerType === 'touch' && event.isPrimary && !!(event.target as Element).closest?.('[data-picks-axis]');
+}
+
+/**
+ * ONE AXIS PER TOUCH (da-868fq). vividn, 2026-12-01: «please lock scrolling
+ * on the output section to one axis». The strip says which way its touch
+ * went first: up or down is this drag's, and across is the strip's alone, so
+ * the bar lets go of it whatever it does after.
+ */
+export function picked(upright: boolean): void {
+	if (!waiting) return;
+	waiting = false;
+	if (upright || !from) return;
+	from = null;
+	unpause();
 }
 
 function onPointerMove(event: PointerEvent): void {
 	if (!from || event.pointerId !== from.id) return;
+	// Waiting on the strip's word, the moves still count toward the release's speed.
+	if (waiting) {
+		track = tracked(track, event.clientY, event.timeStamp);
+		return;
+	}
 	const moved = from.y - event.clientY;
 
 	// STILL A TAP — nothing below this line runs, and in particular

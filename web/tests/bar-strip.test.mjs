@@ -825,6 +825,107 @@ describe('the output is a strip of commands, the newest at the right', () => {
 		}, PHONE);
 	});
 
+	// vividn, 2026-12-01: «when dragging left and right on the output section now, it also has a tendency to
+	// also do vertical type panning … THis also has a tendency to then freeze the clear thing into an unusable
+	// half state. The clear should always release back to nothing if it wasn't activated. please lock
+	// scrolling on the output section to one axis» (da-868fq).
+	test('one axis per touch on the output section: across never moves the bar, up or down never scrolls the strip or pulls, and every touch leaves the × at nothing', async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			for (const line of ['occur coffee', 'occur water', 'occur tea', 'occur toast', 'occur juice']) await app.submit(line);
+			const echoes = await page.locator('.echo').count();
+			const roll = page.locator(`${BAR} .roll`);
+			/** The strip at rest at its newest end, as a pull starts from, or `back` px short of it. */
+			const place = async (back = 0) => {
+				await roll.evaluate((el, back) => el.scrollTo({ left: el.scrollWidth - el.clientWidth - back }), back);
+				await page.waitForFunction((back) => {
+					const el = document.querySelector('.prompt-bar .roll');
+					return Math.abs(el.scrollWidth - el.clientWidth - back - el.scrollLeft) <= 2 && !el.querySelector('.track').getAnimations().length;
+				}, back);
+			};
+			await place();
+			const box = await roll.boundingBox();
+			const [x, y] = [box.x + box.width - 30, box.y + box.height / 2];
+			const cdp = await page.context().newCDPSession(page);
+			const touch = (type, dx = 0, dy = 0) =>
+				cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ id: 0, x: x + dx, y: y + dy }] });
+			/** Where the bar's top is, the strip's scroll and offset, and how far out the × is, two frames on. */
+			const shown = () =>
+				page.evaluate(async () => {
+					await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+					const bar = document.querySelector('.prompt-bar');
+					const el = bar.querySelector('.roll');
+					const button = bar.querySelector('.clear-strip');
+					return {
+						top: Math.round(bar.getBoundingClientRect().top),
+						scroll: el && Math.round(el.scrollLeft),
+						offset: el && getComputedStyle(el).transform,
+						opacity: button && Number(getComputedStyle(button).opacity),
+						bright: button?.classList.contains('bright')
+					};
+				});
+			const nothing = (s) => s.offset === 'none' && s.opacity === 0 && !s.bright;
+			const rest = await shown();
+			assert.ok(nothing(rest), `at rest the × is out: ${JSON.stringify(rest)}`);
+			/** The touch over, the page at rest: the bar where it began, and the × at nothing. */
+			const over = async (what) => {
+				await touch('touchEnd');
+				await rested(page, page.locator(BAR));
+				const s = await shown();
+				assert.equal(s.top, rest.top, `${what}: the bar moved: ${JSON.stringify(s)}`);
+				assert.ok(nothing(s), `${what}: the × is not back at nothing: ${JSON.stringify(s)}`);
+			};
+
+			// 1. Across, the strip scrolling, then down past SLOP and on: the bar stays.
+			await place(150);
+			await touch('touchStart');
+			for (const dx of [12, 24, 36]) await touch('touchMove', dx);
+			for (const dy of [12, 24, 40, 60]) await touch('touchMove', 36, dy);
+			assert.equal((await shown()).top, rest.top, 'a sideways drag drifting down moved the bar');
+			await over('across, then down');
+
+			// 2. A pull out, then the touch turning up or down: the bar stays, and the × goes back to nothing.
+			for (const dy of [60, -60]) {
+				await place();
+				await touch('touchStart');
+				for (const dx of [-12, -40, -80, -120]) await touch('touchMove', dx);
+				assert.ok((await shown()).opacity > 0, 'the pull did not come out');
+				for (const step of [12, 24, 40, 60]) await touch('touchMove', -120, Math.sign(dy) * step);
+				assert.equal((await shown()).top, rest.top, `a pull turning ${dy > 0 ? 'down' : 'up'} moved the bar`);
+				await over(`a pull turning ${dy > 0 ? 'down' : 'up'}`);
+			}
+
+			// 3. Down first, then across either way: the strip neither scrolls nor pulls. Down, since up lifts
+			// the bar past the notch, where the log stands for the strip (da-6lqa6); by less than a detent,
+			// so the bar comes back to the row and the next touch starts where this one did.
+			await place();
+			const before = (await shown()).scroll;
+			await touch('touchStart');
+			for (const dy of [10, 16]) await touch('touchMove', 0, dy);
+			for (const dx of [-40, -80, -160, -240, -100, 0, 80]) {
+				await touch('touchMove', dx, 16);
+				const s = await shown();
+				assert.equal(s.scroll, before, `a downward drag drifting to ${dx} scrolled the strip: ${JSON.stringify(s)}`);
+				assert.ok(nothing(s), `a downward drag drifting to ${dx} pulled: ${JSON.stringify(s)}`);
+			}
+			await over('down, then across');
+
+			// 4. After all of them, the next pull starts from nothing, grows, and a lift short of bright clears nothing.
+			await place();
+			await touch('touchStart');
+			await touch('touchMove', -40);
+			const short = await shown();
+			await touch('touchMove', -120);
+			const further = await shown();
+			assert.ok(short.opacity > 0 && short.opacity < further.opacity && !further.bright, `the next pull did not start from nothing: ${JSON.stringify([short, further])}`);
+			await over('the next pull');
+			// At least as many: scrolled back, older commands mount (da-qua5g).
+			assert.ok((await page.locator('.echo').count()) >= echoes, 'a touch that never went bright cleared the scrollback');
+			await cdp.detach();
+			assert.deepEqual(app.errors, []);
+		}, PHONE);
+	});
+
 	// vividn, 2026-10-28: «put undo buttons on the entries that cause changes in
 	// the database. And when something is undone, rather than displaying the
 	// delete/change as a new action, just grey/hash out the command that was
