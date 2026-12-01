@@ -70,7 +70,27 @@
 	depends on the decision; and only the screen's rows, as the listing
 	last replaced it, so a page landing never takes a column away
 	(da-gtk48: an older row too wide for the box took `hid` mid-scroll).
-	The widths the table lays out then are held (`hold`) while rows land.
+
+	The columns' WIDTHS are the rows on screen's too, and only theirs
+	(da-kg026, vividn: «the tail widget should resize it's columns a bit
+	more aggresively depending on what's visible not what is loaded. right
+	now there is a large wasted space on the tail almost always visible
+	because entries 100 lines up start having hid and day markers»): read off
+	the same probe, each column at what the screen needs, the state column
+	the rest. They are held (`hold`) while rows land and while the reader
+	scrolls, and measured again from the rows in the body's view once the
+	scroll settles (`settle`) — a row far above never widens anything until
+	it is scrolled to, and a settle only narrows or widens, never drops a
+	column.
+
+	And no word is broken across lines (da-kg026, vividn: «my "environment"
+	field is almost always with an awkward line break in it: "environmen /
+	t" that looks bad. prefer truncation if there is not enough space on one
+	line»). A field's name, like the ref and the time, is one line, cut with
+	an ellipsis where its column is short, its whole text on hover; where the
+	box cannot hold every column at what the screen needs, the field's column
+	gives way first, down to its header word. A state wraps between its
+	words, and a word too long for its cell is cut the same way.
 
 	And it FOLLOWS THE SELECTION (da-lqz3j, vividn: "if you have a piece of
 	data selected, the tail should jump to that piece of data to show
@@ -158,6 +178,9 @@
 	const rank = (key: string) => (STOCK.includes(key) ? STOCK.indexOf(key) : STOCK.length);
 	/** The columns a narrow pane gives up, in the order it gives them up. */
 	const SACRIFICE = ['ref'];
+	/** The columns that give way first where the box is short (da-kg026), in order: the field, then the time, then any other. */
+	const GIVES = ['field', 'time'];
+	const gives = (key: string) => (GIVES.includes(key) ? GIVES.indexOf(key) : GIVES.length);
 
 	let keys: string[] = $state([]);
 	let headers: Record<string, string> = $state({});
@@ -167,7 +190,7 @@
 	let probed = $state.raw<Shown[]>([]);
 	/** The columns' widths, held while rows arrive, and the box width they were measured in; null lays them out afresh. */
 	let widths = $state.raw<Record<string, number> | null>(null);
-	let widthsIn = 0;
+	let widthsIn = $state(0);
 	let error = $state('');
 	/** How many reads have been started, and the newest one on screen. */
 	let started = 0;
@@ -489,24 +512,85 @@
 	}
 
 	/**
-	 * Hold the columns at the widths the table lays them out at now, so
-	 * rows landing above the reader lay out in them and no column moves
-	 * under them (da-gtk48). Measured `again` when the screen is replaced,
-	 * and when the box's width changed or a cell no longer fits its column. The
-	 * state column takes what the others leave. Read off the drawn header, not
-	 * the width probe: the probe says which columns fit, at their narrowest;
-	 * these are the widths the table gave them.
+	 * Lay the columns out at what the width probe's rows — the screen's —
+	 * need, and hold them there, so rows landing above the reader lay out in
+	 * them and no column moves under them (da-gtk48). Measured `again` when
+	 * the screen is replaced or the scroll settles (da-kg026), and when the
+	 * box's width changed. Each column but the state is as wide as its
+	 * widest cell on screen, words whole; the state takes the rest, and is
+	 * owed its longest word, up to a third of the box. Where the box cannot
+	 * pay that, the field gives way first, then the time, then the rest,
+	 * each down to its header word: their words are cut, never broken.
 	 */
 	async function hold(again: boolean): Promise<void> {
-		const over = () => [...(tbody?.querySelectorAll('td') ?? [])].some((td) => td.scrollWidth > td.clientWidth + 0.5);
-		if (!again && widths && box?.width === widthsIn && !over()) return;
-		widths = null;
+		if (!again && widths && box?.width === widthsIn) return;
 		await tick();
-		const ths = thead?.rows[0]?.cells;
-		if (!ths) return;
-		widths = Object.fromEntries([...ths].map((th) => [th.dataset.key, th.getBoundingClientRect().width]));
-		widthsIn = box?.width ?? 0;
+		const cells = probeWide?.firstElementChild?.children;
+		if (!box || !cells?.length) return;
+		const need: Record<string, number> = {};
+		const floor: Record<string, number> = {};
+		for (const cell of cells as HTMLCollectionOf<HTMLElement>) {
+			const key = cell.dataset.key ?? '';
+			const words = document.createRange();
+			words.selectNodeContents(cell);
+			// Whole pixels: a cell clipped at a fraction shifts the row's dotted marks inside it (da-c3oqn).
+			need[key] = Math.ceil(cell.getBoundingClientRect().width);
+			const style = getComputedStyle(cell);
+			floor[key] = words.getBoundingClientRect().width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+		}
+		// A probe not laid out — the pane on a tab not shown — measures nothing.
+		if (Object.values(need).some((w) => w <= 0)) return;
+		const owed = cols.includes('state') ? Math.min(need.state, box.width / 3) : 0;
+		let over = cols.reduce((sum, key) => sum + (key === 'state' ? owed : need[key]), 0) - box.width;
+		const yields = cols.filter((key) => key !== 'state').sort((a, b) => gives(a) - gives(b));
+		for (const key of yields) {
+			if (over <= 0) break;
+			const cut = Math.min(over, Math.max(0, need[key] - floor[key]));
+			need[key] -= cut;
+			over -= cut;
+		}
+		widths = need;
+		widthsIn = box.width;
 		await tick();
+	}
+
+	/** A scroll comes to rest this long after its last event, unless a finger is still down. */
+	const SETTLE_MS = 150;
+	let settling: ReturnType<typeof setTimeout> | undefined;
+	let touching = false;
+	const later = () => {
+		clearTimeout(settling);
+		settling = setTimeout(settle, SETTLE_MS);
+	};
+
+	/** The rows in the body's view, under the header: what the columns are sized by (da-kg026). */
+	function onScreen(): Shown[] {
+		const trs = tbody?.rows;
+		if (!scroller || !trs) return [];
+		const r = scroller.getBoundingClientRect();
+		const top = r.top + scroller.clientTop + (thead?.getBoundingClientRect().height ?? 0);
+		const bottom = r.top + scroller.clientTop + scroller.clientHeight;
+		return visible.filter((_, i) => {
+			const b = trs[i]?.getBoundingClientRect();
+			return !!b && b.bottom > top + 0.5 && b.top < bottom - 0.5;
+		});
+	}
+
+	/**
+	 * The scroll has settled: the columns are sized again by the rows now on
+	 * screen, the reader kept where they are. Not while rows are landing or
+	 * a finger holds the body: their scroll events bring it back.
+	 */
+	async function settle(): Promise<void> {
+		if (touching || paging || laying !== -1) return later();
+		const seen = onScreen();
+		if (!seen.length || (seen.length === probed.length && seen.every((row, i) => row === probed[i]))) return;
+		const homed = atHome(), a = anchor();
+		probed = seen;
+		await hold(true);
+		if (!homed) return keep(a);
+		await tick();
+		home();
 	}
 
 	/**
@@ -682,6 +766,8 @@
 			await decide();
 			await hold(false);
 			await keep(a);
+			// What is on screen may be other rows now: the columns follow them, settled.
+			later();
 		}
 	}
 
@@ -878,8 +964,8 @@
 		el.addEventListener('wheel', onWheel, { passive: true });
 		el.addEventListener('touchstart', onTouchStart, { passive: true });
 		el.addEventListener('touchmove', onTouchMove, { passive: true });
-		el.addEventListener('touchend', onTouchEnd, { passive: true });
-		el.addEventListener('touchcancel', onTouchEnd, { passive: true });
+		el.addEventListener('touchend', onLift, { passive: true });
+		el.addEventListener('touchcancel', onLift, { passive: true });
 		height = el.clientHeight;
 		(sizes ??= new ResizeObserver(resized)).observe(el);
 	}
@@ -890,8 +976,8 @@
 		attached.removeEventListener('wheel', onWheel);
 		attached.removeEventListener('touchstart', onTouchStart);
 		attached.removeEventListener('touchmove', onTouchMove);
-		attached.removeEventListener('touchend', onTouchEnd);
-		attached.removeEventListener('touchcancel', onTouchEnd);
+		attached.removeEventListener('touchend', onLift);
+		attached.removeEventListener('touchcancel', onLift);
 		sizes?.unobserve(attached);
 		attached = undefined;
 	}
@@ -933,6 +1019,7 @@
 		// clamp is a scroll event too — so a scroll of ours is known by
 		// where it landed, and a scroll that cannot be a reader's, in a
 		// body with nothing to scroll, is nobody's.
+		later();
 		const mine = own !== null && top === own;
 		own = null;
 		if (mine) return;
@@ -1003,8 +1090,16 @@
 		stretched = 0;
 	}
 
+	/** The finger is off the body: the stretch springs back, and the scroll can settle. */
+	function onLift(e: TouchEvent): void {
+		touching = e.touches.length > 0;
+		onTouchEnd();
+		later();
+	}
+
 	let touchY: number | null = null;
 	function onTouchStart(e: TouchEvent): void {
+		touching = true;
 		touchY = e.touches[0]?.clientY ?? null;
 		fingerY = touchY ?? 0;
 	}
@@ -1049,6 +1144,15 @@
 
 	onDestroy(detach);
 	onDestroy(unpress);
+	onDestroy(() => clearTimeout(settling));
+
+	/** A cell cut short says its whole text on hover (da-kg026). */
+	function titled(e: Event): void {
+		const td = (e.target as Element | null)?.closest?.('td');
+		if (!td) return;
+		if (td.scrollWidth > td.clientWidth + 0.5) td.title = td.textContent?.trim() ?? '';
+		else td.removeAttribute('title');
+	}
 </script>
 
 <!-- The probe: what a header row and a one-line row measure in this pane.
@@ -1093,7 +1197,7 @@
 			<button type="button" class="home" title="back to now" style:top="{headPx}px" onclick={jump}>now ↑</button>
 		</div>
 	{/if}
-	<table class:held={widths !== null} style:width={widths ? `${Object.values(widths).reduce((a, b) => a + b, 0)}px` : null}>
+	<table class:held={widths !== null} style:width={widths ? `${widthsIn}px` : null}>
 		<colgroup>
 			{#each cols as key (key)}
 				<col style:width={widths && key !== 'state' ? `${widths[key]}px` : null} />
@@ -1111,6 +1215,7 @@
 		<tbody
 			bind:this={tbody}
 			aria-busy={paging || laying !== -1}
+			onpointerover={titled}
 			class:springs={!dragging}
 			style:transform={stretched ? `translateY(${stretched}px)` : null}
 		>
@@ -1227,11 +1332,6 @@
 		padding-right: 0;
 	}
 
-	.wide .field,
-	.wide .state {
-		overflow-wrap: normal;
-	}
-
 	/* Pinned, as `tail -w` pins its header, flush with the pane's top:
 	   the body has no padding there, so no strip is left for the rows
 	   scrolled under it to show through. */
@@ -1293,11 +1393,17 @@
 		white-space: pre;
 	}
 
-	/* The two that carry arbitrary text. A long state wraps inside its own
-	   cell rather than pushing the table past the pane. */
-	.field,
-	.state {
-		overflow-wrap: anywhere;
+	/* No word broken across lines (da-kg026): a cell too short for its
+	   text is cut with an ellipsis, and a field's name is one line, as the
+	   ref and the time are. A long state wraps between its words inside its
+	   own cell rather than pushing the table past the pane. */
+	td {
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.field {
+		white-space: nowrap;
 	}
 
 	/* The marks over a row are dotted lines drawn as its background, so no

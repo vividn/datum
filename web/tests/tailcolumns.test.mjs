@@ -12,8 +12,8 @@
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { ON_COLLECT, startApp, stopApp, withApp, sharedApp } from './support/app.mjs';
-import { widgetPane } from './support/layout.mjs';
+import { HELD_AT, ON_COLLECT, startApp, stopApp, withApp, sharedApp } from './support/app.mjs';
+import { draft, widgetPane } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -313,4 +313,207 @@ describe('the tail header keeps its height', () => {
 			);
 		});
 	}
+});
+
+// Sized by the screen, and no word broken (da-kg026). vividn, 2026-12-01:
+// «the tail widget should resize it's columns a bit more aggresively
+// depending on what's visible not what is loaded. right now there is a large
+// wasted space on the tail almost always visible because entries 100 lines up
+// start having hid and day markers. furthermore, my "environment" field is
+// almost always with an awkward line break in it: "environmen / t" that looks
+// bad. prefer truncation if there is not enough space on one line».
+describe('the tail sizes its columns by the rows on screen, and breaks no word', () => {
+	/** Store `rows`, `{ field, at, state? }`, as entries through a restore, then redraw. */
+	async function restore(app, rows) {
+		const backup = await app.run(['db', 'backup', '-']);
+		assert.equal(backup.code, 0, backup.stderr);
+		const header = JSON.parse(backup.stdout.split('\n')[0]);
+		const iso = (ms) => new Date(ms).toISOString();
+		const lines = [JSON.stringify({ ...header, backup_time: iso(HELD_AT), source_db: 'seed', entry_count: rows.length })];
+		rows.forEach(({ field, at }, i) =>
+			lines.push(
+				JSON.stringify({
+					hid: 'kg' + i.toString().padStart(10, '0'),
+					slug: `${field}:${iso(at)}`,
+					content_hash: i.toString(16).padStart(64, '0'),
+					field,
+					verb: 'point',
+					state: null,
+					dur: 'MOMENT',
+					following_state: null,
+					data: null,
+					at: { utc: iso(at), offset_minutes: 0, timezone: 'UTC' },
+					create_time: iso(at),
+					modify_time: iso(at),
+					client_id: '01M281T64122KN04Z1VN626W9J',
+					id_structure: '%at%',
+					raw_input: `occur ${field}`,
+					parser_version: 2
+				})
+			)
+		);
+		const result = await app.run(['db', 'restore', '-', '--merge'], lines.join('\n') + '\n');
+		assert.equal(result.code, 0, result.stderr);
+		await app.redraw();
+	}
+
+	/**
+	 * The tail's columns as drawn, beside what the rows on screen need of
+	 * each: a cell's whole text, laid out (a cut one too), and its padding.
+	 * And every cell whose text breaks inside a word — a word whose pieces
+	 * stand on more than one line — and every field cell on more than one.
+	 */
+	const sized = (page) =>
+		page.evaluate((sel) => {
+			const pane = document.querySelector(sel);
+			const body = pane.querySelector('.body');
+			const view = body.getBoundingClientRect();
+			const top = pane.querySelector('thead').getBoundingClientRect().bottom;
+			const text = (el) => {
+				const range = document.createRange();
+				range.selectNodeContents(el);
+				const style = getComputedStyle(el);
+				return range.getBoundingClientRect().width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+			};
+			const lines = (range) => new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size;
+			const width = {}, need = {}, held = {};
+			for (const th of pane.querySelectorAll('thead th')) {
+				width[th.dataset.key] = th.getBoundingClientRect().width;
+				need[th.dataset.key] = held[th.dataset.key] = text(th);
+			}
+			const broken = [], tall = [];
+			for (const tr of pane.querySelectorAll('tbody tr')) {
+				const r = tr.getBoundingClientRect();
+				const seen = r.bottom > top + 0.5 && r.top < view.bottom - 0.5;
+				for (const td of tr.cells) {
+					const key = td.dataset.key;
+					held[key] = Math.max(held[key], text(td));
+					if (!seen) continue;
+					need[key] = Math.max(need[key], text(td));
+					const walker = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+					for (let node; (node = walker.nextNode()); )
+						for (const m of node.data.matchAll(/\S+/g)) {
+							const range = document.createRange();
+							range.setStart(node, m.index);
+							range.setEnd(node, m.index + m[0].length);
+							if (lines(range) > 1) broken.push(`${key}: ${m[0]}`);
+						}
+					const whole = document.createRange();
+					whole.selectNodeContents(td);
+					if (key === 'field' && lines(whole) > 1) tall.push(td.textContent);
+				}
+			}
+			return { width, need, held, broken, tall, sideways: body.scrollWidth > body.clientWidth + 1 };
+		}, TAIL);
+
+	/** Each column but the state is as wide as the screen needs, and no wider. */
+	const fitsScreen = (s) =>
+		Object.keys(s.width)
+			.filter((key) => key !== 'state')
+			.every((key) => Math.abs(s.width[key] - s.need[key]) <= 1.5);
+
+	const MINUTE = 60_000;
+	/** A hundred rows forty days back, whose time cells carry their day, and forty today, which do not. */
+	const LOG = [
+		...Array.from({ length: 100 }, (_, i) => ({ field: 'seed', at: HELD_AT - 40 * 86_400_000 + i * MINUTE })),
+		...Array.from({ length: 40 }, (_, i) => ({ field: 'tea', at: HELD_AT - (40 - i) * MINUTE }))
+	];
+
+	/** The rows with a day marker held above the screen; at rest, the columns are the screen's; scrolled to them and settled, they widen. */
+	async function byTheScreen(app) {
+		const { page } = app;
+		await restore(app, LOG);
+		await measured(page);
+		const rest = await until(() => sized(page), fitsScreen).catch(async (e) => {
+			throw new Error(`at rest, not the screen's widths: ${JSON.stringify(await sized(page))}`, { cause: e });
+		});
+		assert.ok(rest.held.time > rest.need.time + 10, `no row held above the screen needs a wider time: ${JSON.stringify(rest)}`);
+		assert.deepEqual(rest.broken, [], 'a word broken across lines');
+		assert.ok(!rest.sideways, 'the pane scrolls sideways');
+
+		// Up to the rows forty days back, the reader's own scroll.
+		await page.evaluate((sel) => {
+			const body = document.querySelector(`${sel} .body`);
+			const old = [...body.querySelectorAll('tbody tr')].find((tr) => tr.dataset.hid === 'kg0000000090');
+			body.scrollTop += old.getBoundingClientRect().top - body.getBoundingClientRect().top - body.clientHeight / 2;
+		}, TAIL);
+		const up = await until(
+			() => sized(page),
+			(s) => s.width.time > rest.width.time + 10 && fitsScreen(s)
+		).catch(async (e) => {
+			throw new Error(`scrolled to the dated rows, the columns did not follow: ${JSON.stringify(await sized(page))}`, { cause: e });
+		});
+		assert.deepEqual(up.broken, [], 'a word broken across lines');
+		assert.deepEqual(Object.keys(up.width), Object.keys(rest.width), 'a column went or came as the scroll settled');
+	}
+
+	test('desktop 1000x800: the columns are the screen\'s, and follow it once a scroll settles', async () => {
+		await withApp(byTheScreen, { viewport: { width: 1000, height: 800 }, prepare: (context) => context.addInitScript(draft, ONLY_TAIL) });
+	});
+
+	test('phone 390x844: the columns are the screen\'s, and follow it once a scroll settles', async () => {
+		await withApp(byTheScreen, {
+			viewport: { width: 390, height: 844 },
+			device: { isMobile: true, hasTouch: true },
+			home: ON_COLLECT
+		});
+	});
+
+	/**
+	 * `main` as the tail beside the welcome text, the tail's share `ratio` of
+	 * the width: a pane narrower than the screen, at the screen's own size.
+	 */
+	const narrowTail = (ratio) =>
+		JSON.stringify({
+			version: 1,
+			name: 'main',
+			root: {
+				id: 'root',
+				tabs: [
+					{
+						id: 'root-tab',
+						content: { id: 'split', direction: 'row', ratios: [ratio, 1 - ratio], children: [widgetPane('only', 'tail'), widgetPane('note', 'welcome')] }
+					}
+				],
+				active: 0,
+				bar: { edge: 'top', align: 'start' }
+			}
+		});
+
+	/**
+	 * `environment` where the box cannot hold it beside a state owed a third
+	 * of it (its 60-letter word): one line, cut with an ellipsis, its name on
+	 * hover; the word cut too, and none broken.
+	 */
+	async function cut(app) {
+		const { page } = app;
+		await seedLines(app, ['switch environment outside -t -3', `switch work "focus ${'x'.repeat(60)}" -t -2`]);
+		const s = await until(
+			() => sized(page),
+			(s) => s.width.field !== undefined && s.width.field < s.need.field - 5
+		).catch(async (e) => {
+			throw new Error(`environment is not cut: ${JSON.stringify(await sized(page))}`, { cause: e });
+		});
+		assert.deepEqual(s.broken, [], 'a word broken across lines');
+		assert.deepEqual(s.tall, [], 'a field on more than one line');
+		assert.ok(!s.sideways, 'the pane scrolls sideways');
+		const field = page.locator(`${TAIL} tbody td.field`, { hasText: 'environment' });
+		const drawn = await field.evaluate((td) => ({
+			overflow: getComputedStyle(td).textOverflow,
+			cut: td.scrollWidth > td.clientWidth
+		}));
+		assert.deepEqual(drawn, { overflow: 'ellipsis', cut: true });
+		await field.hover();
+		assert.equal(await field.getAttribute('title'), 'environment');
+		const state = page.locator(`${TAIL} tbody td.state`, { hasText: 'focus' });
+		assert.ok(await state.evaluate((td) => td.scrollWidth > td.clientWidth), 'the long word is not cut');
+	}
+
+	for (const [name, options, ratio] of [
+		['desktop 1000x800', { viewport: { width: 1000, height: 800 } }, 0.18],
+		['phone 390x844', { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true } }, 0.5]
+	])
+		test(`${name}: a field too long for a narrow pane is one line, cut with an ellipsis`, async () => {
+			await withApp(cut, { ...options, prepare: (context) => context.addInitScript(draft, narrowTail(ratio)) });
+		});
 });
