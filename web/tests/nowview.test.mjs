@@ -454,15 +454,21 @@ describe('the nowview widget', () => {
 					// A press while they visibly coast only stops them (da-k7ddx): open, nothing taken.
 					await app.spyOnRunner();
 					await flick();
+					// Over a few frames, not one: a glide's first frame can move
+					// nothing, its timestamp from before the lift (da-wndyi).
 					const fast = await page.locator('.nowview-wheel').evaluate(
 						(w) =>
 							new Promise((resolve) => {
 								const turn = () => parseFloat(w.style.getPropertyValue('--turn'));
-								const from = turn();
-								requestAnimationFrame(() => {
+								let [last, frames] = [turn(), 0];
+								const frame = () => {
+									const step = Math.abs(turn() - last);
+									last = turn();
+									if (step < 2 && ++frames < 8 && w.hasAttribute('data-turning')) return void requestAnimationFrame(frame);
 									const r = w.querySelector('.notch.picked').getBoundingClientRect();
-									resolve({ step: Math.abs(turn() - from), x: r.x + r.width / 2, y: r.y + r.height / 2 });
-								});
+									resolve({ step, x: r.x + r.width / 2, y: r.y + r.height / 2 });
+								};
+								requestAnimationFrame(frame);
 							})
 					);
 					assert.ok(fast.step >= 2, `the coast moved ${fast.step}px in a frame: not visibly moving`);
