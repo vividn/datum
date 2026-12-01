@@ -246,7 +246,7 @@ mod tests {
             (
                 "stats",
                 1,
-                "b7af2b1aa9f565fb4061093d097311f6df8cb261f6d77bc130339992d8a87ec8",
+                "15a7697253e3ff2ebb8d78bb5ec6817cb51cc458dbccfd651d6ae2071f45deb3",
             ),
             (
                 "sync",

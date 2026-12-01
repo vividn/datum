@@ -253,7 +253,8 @@ fn reach(zones: &ZoneTimeline, (field, dur, at): &Dirty) -> Option<NaiveDate> {
 /// The first day a write of `at` and `dur` can have changed: its leading
 /// edge's, in the database's zone — a block resumes the state before it, so
 /// everything after, not only up to the next change. `None`, the field's
-/// first, for a spec of the field (`at` is `''`).
+/// first, for a spec of the field (`at` is `''`) or a duration past the
+/// calendar.
 ///
 /// Exact for a recent write, in `zones` — a write today must not refill
 /// yesterday. An older one takes the day before its UTC date, which no zone
@@ -265,7 +266,7 @@ fn reach(zones: &ZoneTimeline, (field, dur, at): &Dirty) -> Option<NaiveDate> {
 fn dirty_day(zones: &ZoneTimeline, dur: &str, at: &str) -> Option<NaiveDate> {
     let at = at.parse::<DateTime<Utc>>().ok()?;
     let secs = Dur::parse(dur).and_then(|d| d.as_seconds()).unwrap_or(0);
-    let edge = at - Duration::seconds(secs);
+    let edge = at.checked_sub_signed(Duration::seconds(secs))?;
     match edge >= DatumTime::now().utc - Duration::days(2) {
         true => Some(local_date_at(zones, edge)),
         false => edge.date_naive().pred_opt(),
@@ -514,6 +515,18 @@ mod tests {
         assert_eq!(
             plan(held("2026-06-05", "2026-06-03"), vec![], fifth),
             Some((fifth, fifth))
+        );
+    }
+
+    #[test]
+    fn a_duration_past_the_calendar_reaches_the_fields_first_day() {
+        let zones = ZoneTimeline::single(Zone::host());
+        // Long past, so the write takes the day before its UTC date, whatever the clock.
+        let at = "2000-06-15T12:00:00Z";
+        assert_eq!(dirty_day(&zones, "PT2600000000H", at), None);
+        assert_eq!(
+            dirty_day(&zones, "PT2H", at),
+            "2000-06-14".parse::<NaiveDate>().ok()
         );
     }
 }
