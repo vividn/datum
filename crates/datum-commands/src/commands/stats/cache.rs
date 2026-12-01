@@ -9,7 +9,8 @@
 //! every write leaves the first day it can have changed, which the next read
 //! refills from — and a stamp: this module's [`VERSION`], the host zone the
 //! zone timeline falls back to and the schema version. `-z` reads around it — its days are another zone's.
-//! `datum check stats` recomputes a sample of cached days from the entries.
+//! `datum check stats` recomputes cached days from the entries: a sample, then
+//! the days around what was written since it last ran ([`check_sample`]).
 
 use datum_core::db::{CachedDay, CachedState, Dirty, Refill};
 use datum_core::migrations::CURRENT_SCHEMA_VERSION;
@@ -279,16 +280,37 @@ fn stamp() -> String {
 /// How many cached days `datum check stats` recomputes.
 const SAMPLE: usize = 32;
 
-/// `datum check stats`: recompute a random sample of cached days from the
-/// entries, each over that day alone: how many it recomputed, and every
-/// `(field, day)` whose cached reading differs. With `fix`, a differing day
-/// and those after it are dropped from the cache, so the next `stats` fills
-/// them again.
-pub fn check_sample(db: &Db, fix: bool) -> Result<(usize, Vec<(String, String)>)> {
+/// `datum check stats`: recompute cached days from the entries, each over
+/// that day alone: how many it recomputed, and every `(field, day)` whose
+/// cached reading differs. With `fix`, a differing day and those after it
+/// are dropped from the cache, so the next `stats` fills them again.
+///
+/// Which days (da-6jzmr): `again`, `(field, day)`, on every run; and with
+/// no `changed`, a run from scratch, a random sample, otherwise the days
+/// around each row `changed` since, `(hid, field, at)`. A write the cache
+/// missed changes its own leading edge's day, which this reads, though a
+/// state's write reaches every day after it too: `fix` drops the day found
+/// and every one after it.
+pub fn check_sample(
+    db: &Db,
+    fix: bool,
+    again: Vec<(String, String)>,
+    changed: Option<&[(String, String, String)]>,
+) -> Result<(usize, Vec<(String, String)>)> {
+    let mut sample: BTreeSet<_> = match changed {
+        None => db.stats_cache_sample(SAMPLE)?.into_iter().collect(),
+        Some(changed) => match near(db, changed)? {
+            Some(days) => days,
+            None => db.stats_cache_sample(SAMPLE)?.into_iter().collect(),
+        },
+    };
+    sample.extend(again);
+    let recomputed = sample.len();
+    if recomputed == 0 {
+        return Ok((0, Vec::new()));
+    }
     let cache = Cache::new(db)?;
     let mut differ = Vec::new();
-    let sample = db.stats_cache_sample(SAMPLE)?;
-    let recomputed = sample.len();
     for (field, day) in sample {
         let date: NaiveDate = day.parse().context("stats cache: bad day")?;
         // A day a write has reached since is filled again first.
@@ -319,6 +341,64 @@ pub fn check_sample(db: &Db, fix: bool) -> Result<(usize, Vec<(String, String)>)
     }
     differ.sort();
     Ok((recomputed, differ))
+}
+
+/// The cached days a write of `changed` can have reached, as the triggers
+/// mark it ([`dirty_day`]): its field's from the day of its leading edge to
+/// the day after it, each UTC date widened by a day, as no local day is
+/// further. A fault in that marking shows first at the leading edge, so
+/// those days come first: at most [`SAMPLE`], spread evenly over the edges
+/// where they alone are more, so a run reading a big change costs what one
+/// from scratch does. `None`, read from scratch, where a row is gone and
+/// its duration with it.
+fn near(
+    db: &Db,
+    changed: &[(String, String, String)],
+) -> Result<Option<BTreeSet<(String, String)>>> {
+    let hids: Vec<String> = (changed.iter())
+        .filter(|(.., at)| !at.is_empty())
+        .map(|(hid, ..)| hid.clone())
+        .collect();
+    let durs: BTreeMap<String, i64> = (db.entries_of(&hids)?.into_iter())
+        .map(|e| {
+            (
+                e.hid.to_string(),
+                e.dur.and_then(|d| d.as_seconds()).unwrap_or(0),
+            )
+        })
+        .collect();
+    let (mut edges, mut rest) = (BTreeSet::new(), BTreeSet::new());
+    for (hid, field, at) in changed {
+        let Ok(at) = at.parse::<DateTime<Utc>>() else {
+            continue;
+        };
+        let Some(dur) = durs.get(hid) else {
+            return Ok(None);
+        };
+        // A duration past the calendar reaches the field's first day.
+        let edge = at.checked_sub_signed(Duration::seconds((*dur).max(0)));
+        let edge = edge.map_or(NaiveDate::MIN, |e| e.date_naive());
+        let day = |d: NaiveDate, by: i64| {
+            (d.checked_add_signed(Duration::days(by)).unwrap_or(d)).to_string()
+        };
+        let edge_to = day(edge, 1);
+        for d in db.stats_cache_days(field, &day(edge, -1), &day(at.date_naive(), 1))? {
+            match d <= edge_to {
+                true => edges.insert((field.clone(), d)),
+                false => rest.insert((field.clone(), d)),
+            };
+        }
+    }
+    let step = edges.len().div_ceil(SAMPLE).max(1);
+    let mut days: BTreeSet<_> = edges.into_iter().step_by(step).collect();
+    let left = SAMPLE.saturating_sub(days.len());
+    days.extend(
+        rest.into_iter()
+            .filter(|d| !days.contains(d))
+            .take(left)
+            .collect::<Vec<_>>(),
+    );
+    Ok(Some(days))
 }
 
 /// A class and the bit the cache stores it as.

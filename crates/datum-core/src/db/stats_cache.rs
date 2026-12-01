@@ -298,6 +298,17 @@ impl Db {
         Ok(days.into_iter().collect())
     }
 
+    /// `field`'s cached days in `[from, to]` that held something.
+    pub fn stats_cache_days(&self, field: &str, from: &str, to: &str) -> Result<Vec<String>> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT DISTINCT day FROM stats_cache WHERE field = ?1 AND day BETWEEN ?2 AND ?3",
+            )?
+            .query_map(params![field, from, to], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Stop trusting `field`'s days from `day` on: the next read fills them.
     pub fn stats_cache_forget(&self, field: &str, day: &str) -> Result<()> {
         self.conn.execute(

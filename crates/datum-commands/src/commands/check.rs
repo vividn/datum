@@ -220,8 +220,14 @@ fn report(args: &CheckArgs, db: &Db) -> Result<(Report, Vec<FixReport>)> {
         checks.push(Check::of("refs", issues));
     }
     if run("stats") {
-        let (recomputed, drift) = collect_stats_cache_drift(db, args.fix)?;
+        // The days it found last time are added to whatever it reads, from
+        // scratch and under `--fix` too, so `--fix` still drops them.
+        let again = (db.check_kept("stats").ok().flatten()).map_or_else(Vec::new, |k| k.kept);
+        let changed = plan.since(db, "stats").map(|(_, changed)| changed);
+        let (recomputed, differ, drift) =
+            collect_stats_cache_drift(db, args.fix, again, changed.as_deref())?;
         examined.stats_days = Some(recomputed);
+        plan.keep(db, "stats", differ);
         checks.push(Check::of("stats", drift.into_iter().collect()));
     }
     if run("sync") {
@@ -1008,15 +1014,27 @@ pub fn spool_issues(db: &Db, fix: bool) -> Result<Vec<Issue>> {
 /// da-n7tp2: a sample of `stats`' cached days, each recomputed from the
 /// entries. The cache is derived, so a day that differs is a bug in what
 /// keeps it true — never in the record — and `--fix` drops it.
-/// Returns how many cached days it recomputed beside the issue.
-fn collect_stats_cache_drift(db: &Db, fix: bool) -> Result<(usize, Option<Issue>)> {
-    let (recomputed, differ) = crate::commands::stats::check_sample(db, fix)?;
-    let Some((field, day)) = differ.first() else {
-        return Ok((recomputed, None));
-    };
+/// A run that keeps reads only the days around what changed since, and
+/// the days `again` names, `field day`, which it found last time
+/// (da-6jzmr). Returns how many cached days it recomputed and those that
+/// differ, `field day`, beside the issue.
+fn collect_stats_cache_drift(
+    db: &Db,
+    fix: bool,
+    again: Vec<String>,
+    changed: Option<&[(String, String, String)]>,
+) -> Result<(usize, Vec<String>, Option<Issue>)> {
+    let again = (again.iter().filter_map(|k| k.rsplit_once(' ')))
+        .map(|(f, d)| (f.to_string(), d.to_string()))
+        .collect();
+    let (recomputed, differ) = crate::commands::stats::check_sample(db, fix, again, changed)?;
     let days: Vec<String> = differ.iter().map(|(f, d)| format!("{f} {d}")).collect();
+    let Some((field, day)) = differ.first() else {
+        return Ok((recomputed, days, None));
+    };
     Ok((
         recomputed,
+        days.clone(),
         Some(Issue {
             domain: Domain::Stats,
             severity: Severity::Error,

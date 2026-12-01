@@ -99,21 +99,78 @@ fn all_clear_over_an_empty_db_differs_from_one_over_entries() {
 #[test]
 fn check_stats_names_the_cached_days_it_recomputed() {
     let dir = TempDir::new().unwrap();
-    let db = dir.path().join("stats.db");
-    datum(&db, &["switch", "mood", "calm", "-yyy"]);
+    let (empty, db) = (dir.path().join("empty.db"), dir.path().join("stats.db"));
+    for db in [&empty, &db] {
+        datum(db, &["switch", "mood", "calm", "-yyy"]);
+    }
     let only = "(checkers: stats).\n";
     let clean = |days: &str| {
         format!("✓ No consistency issues found: 0 entries, 0 field specs, 0 aliases examined, {days} recomputed, 0 differ {only}")
     };
-    assert_eq!(datum(&db, &["check", "stats"]), clean("0 cached days"));
+    assert_eq!(datum(&empty, &["check", "stats"]), clean("0 cached days"));
     datum(&db, &["stats"]);
     // Three days ago, the two after it: the closed days the span covers.
     assert_eq!(datum(&db, &["check", "stats"]), clean("3 cached days"));
 
+    // A second run reads the days around what changed since, here none
+    // (da-6jzmr).
     let json: Value = serde_json::from_str(&datum(&db, &["check", "stats", "--json"])).unwrap();
-    assert_eq!(json["examined"]["stats_days"], 3);
+    assert_eq!(json["examined"]["stats_days"], 0);
     let json: Value = serde_json::from_str(&datum(&db, &["check", "aliases", "--json"])).unwrap();
     assert!(json["examined"].get("stats_days").is_none(), "{json}");
+}
+
+/// da-6jzmr: a kept `check stats` recomputes the cached days around the
+/// rows written since its last run, and the days it found differing, until
+/// `--fix` drops them; with nothing written it recomputes none.
+#[test]
+fn check_stats_reads_again_what_changed_and_what_it_found() {
+    let dir = TempDir::new().unwrap();
+    let db = dir.path().join("stats.db");
+    datum(&db, &["switch", "mood", "calm", "-yyy"]);
+    datum(&db, &["stats"]);
+    // A finding exits non-zero: read the report whatever the status.
+    let check = |fix: &[&str]| -> Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+            .env("DATUM_DB", &db)
+            .env("DATUM_HOME", dir.path())
+            .env("DATUM_CONFIG_HOME", dir.path())
+            .args(["check", "stats", "--json"])
+            .args(fix)
+            .output()
+            .unwrap();
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let days = |v: &Value| v["examined"]["stats_days"].as_u64().unwrap();
+    let drift = |v: &Value| {
+        (v["issues"].as_array().unwrap().iter()).any(|i| i["category"] == "stats_cache_drift")
+    };
+    assert_eq!(days(&check(&[])), 3, "from scratch, the sample");
+    assert_eq!(days(&check(&[])), 0, "nothing changed");
+
+    // A write two days ago, then a cached day around it gone wrong.
+    datum(&db, &["switch", "mood", "happy", "-yy", "-t", "10:00"]);
+    datum(&db, &["stats"]);
+    let wrong = rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute(
+            // The middle of the three cached days: the write's own.
+            "UPDATE stats_cache SET seconds = seconds + 1 WHERE field = 'mood' AND day =
+               (SELECT DISTINCT day FROM stats_cache ORDER BY day LIMIT 1 OFFSET 1)",
+            [],
+        )
+        .unwrap();
+    assert!(wrong > 0, "no cached day of the write's to change");
+    let found = check(&[]);
+    assert!((1..=3).contains(&days(&found)), "{found}");
+    assert!(drift(&found), "{found}");
+    // Found, it is read again with nothing written, and `--fix` drops it.
+    let again = check(&[]);
+    assert_eq!((days(&again), drift(&again)), (1, true), "{again}");
+    assert!(drift(&check(&["--fix"])));
+    let fixed = check(&[]);
+    assert_eq!((days(&fixed), drift(&fixed)), (1, false), "{fixed}");
+    assert_eq!(days(&check(&[])), 0);
 }
 
 /// da-m34q7: a stored warning `check` cannot decode is a finding that names

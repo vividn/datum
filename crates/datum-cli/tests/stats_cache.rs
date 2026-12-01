@@ -181,7 +181,7 @@ fn assert_same_over(db: &Db, after: &str, every: bool) {
         "after {after}: the cache holds nothing, so nothing was compared"
     );
     assert_eq!(
-        check_sample(db, false).unwrap().1,
+        check_sample(db, false, vec![], None).unwrap().1,
         Vec::<(String, String)>::new()
     );
 }
@@ -311,7 +311,7 @@ fn check_names_a_corrupted_cached_day_and_fix_drops_it() {
     };
     let truth = compute(&all(true), &db);
     assert_eq!(compute(&all(false), &db), truth);
-    assert_eq!(check_sample(&db, false).unwrap(), (5, vec![]));
+    assert_eq!(check_sample(&db, false, vec![], None).unwrap(), (5, vec![]));
 
     db.conn()
         .execute(
@@ -322,14 +322,45 @@ fn check_names_a_corrupted_cached_day_and_fix_drops_it() {
         .unwrap();
     let corrupt = vec![("activity".to_string(), "2026-06-11".to_string())];
     assert_ne!(compute(&all(false), &db), truth, "the corruption is read");
-    assert_eq!(check_sample(&db, false).unwrap(), (5, corrupt.clone()));
-    assert_eq!(check_sample(&db, true).unwrap(), (5, corrupt));
+    assert_eq!(
+        check_sample(&db, false, vec![], None).unwrap(),
+        (5, corrupt.clone())
+    );
+    assert_eq!(check_sample(&db, true, vec![], None).unwrap(), (5, corrupt));
     assert_eq!(
         compute(&all(false), &db),
         truth,
         "--fix dropped it, stats refilled it"
     );
-    assert_eq!(check_sample(&db, false).unwrap(), (5, vec![]));
+    assert_eq!(check_sample(&db, false, vec![], None).unwrap(), (5, vec![]));
+}
+
+/// da-6jzmr: a kept `check stats` recomputes the days around a changed row,
+/// from its leading edge; a row gone whole takes its duration with it, so
+/// that run samples as one from scratch does.
+#[test]
+fn check_reads_around_a_change_and_from_scratch_for_a_row_gone() {
+    let _g = freeze_time(NOW);
+    let db = Db::open_in_memory().unwrap();
+    for (t, state) in [
+        ("2026-06-10T09:00:00Z", "coding"),
+        ("2026-06-11T09:00:00Z", "meeting"),
+        ("2026-06-12T09:00:00Z", "coding"),
+    ] {
+        let builder = entry_builder("activity")
+            .verb(Verb::Switch)
+            .state(json!(state));
+        builder.time_start_utc(t.parse().unwrap()).insert(&db);
+    }
+    compute(&StatsArgs::default(), &db);
+    let at = "2026-06-10T09:00:00Z";
+    let changed = |hid: String| [(hid, "activity".to_string(), at.to_string())];
+    let first = hid_near(&db, "activity", at);
+    let (around, _) = check_sample(&db, false, vec![], Some(&changed(first.clone()))).unwrap();
+    assert_eq!(around, 2, "June 10 and 11 of the five");
+    db.delete_entry(&first).unwrap();
+    let (gone, _) = check_sample(&db, false, vec![], Some(&changed(first))).unwrap();
+    assert_eq!(gone, 5, "every cached day, as the sample reads them");
 }
 
 /// datum.day hears any write to the file as a change and re-runs every pane

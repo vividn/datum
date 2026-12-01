@@ -4,7 +4,9 @@
 //! that was clean and has not changed is clean still: a second run reads
 //! again only the entries found last time and those changed since. Where a
 //! finding is a field's (`integrity`'s repeats), it reads again only the
-//! fields changed since. A field's changed spec reads that field's rows
+//! fields changed since; `stats`' is a cached day's, kept as `field day`, and
+//! it reads again those and the days around the rows changed since
+//! (da-6jzmr). A field's changed spec reads that field's rows
 //! again, the one meta row these findings read; a template's spec, a kit, a
 //! chain record, a checker's changed rule, another schema or id delimiter,
 //! `--fix`, or a mark the log's cap or another stamp's prune has passed
@@ -40,6 +42,7 @@ pub(super) const RULES: &[(&str, u32)] = &[
     ("flags", 1),
     ("tz", 1),
     ("refs", 1),
+    ("stats", 1),
     ("sync", 1),
 ];
 
@@ -173,6 +176,13 @@ mod tests {
             ("tz", &[(include_str!("tz.rs"), &[])]),
             ("refs", &[(include_str!("refs.rs"), &[])]),
             (
+                "stats",
+                &[
+                    (CHECK, &["fn collect_stats_cache_drift"]),
+                    (include_str!("../stats/cache.rs"), &[]),
+                ],
+            ),
+            (
                 "integrity",
                 &[
                     (include_str!("integrity.rs"), &[]),
@@ -232,6 +242,11 @@ mod tests {
                 "refs",
                 1,
                 "8db081412b5d7d36e900c9e1a554e5f690733c39140db7cf851fbbf4cf2e806f",
+            ),
+            (
+                "stats",
+                1,
+                "b7af2b1aa9f565fb4061093d097311f6df8cb261f6d77bc130339992d8a87ec8",
             ),
             (
                 "sync",

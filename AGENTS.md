@@ -131,7 +131,9 @@ rebuilds an `entries` column they name must drop them first. An open lays
 that DDL, every file in `EVERY_OPEN_SQL` (`db/mod.rs`), only where `_meta` `laid`
 does not say this build laid it on this schema with the schema objects now there,
 so a migration or a dropped trigger is laid again by the next open (da-4qq8v). A span's seconds are `floor(end) − floor(start)`, which adds up
-exactly across midnights. `datum check stats` recomputes a sample of days and says how many.
+exactly across midnights. `datum check stats` recomputes cached days and says how many: from scratch a
+random sample, then only the days around the rows written since its last run and those it found differing
+(da-6jzmr), so a check with nothing written recomputes none.
 
 `stats a,b` is a row per field and the pooled rows (`compute_pooled`, da-oqpsp,
 vividn, 2026-11-01: «each of the intersections independently, plus the union»):
