@@ -280,7 +280,7 @@ describe('before the CLI answers', () => {
 				const view = await tab.run(['view', 'oldsql']);
 				assert.match(view.stdout, /hold.*2026-10-04T10:00:00/, view.stdout + view.stderr);
 			}
-			const check = await other.run(['check', 'sync']);
+			const check = await other.run(['sync', 'check']);
 			assert.doesNotMatch(check.stdout, /sync_stale_row|sync_orphan_ops/, check.stdout);
 			const names = await app.page.evaluate(async (dir) => {
 				const files = await (await navigator.storage.getDirectory()).getDirectoryHandle(dir);

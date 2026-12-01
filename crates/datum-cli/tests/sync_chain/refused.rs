@@ -4,7 +4,7 @@
 use super::*;
 
 /// A refusal is a sync notice, not an integrity warning (da-0c2ne): one per
-/// endpoint however many of its ops, in `check sync` and not `check
+/// endpoint however many of its ops, in `sync check` and not `check
 /// integrity`, gone once the chain admits the endpoint, with no ack.
 #[test]
 fn a_non_members_ops_are_refused_until_it_is_admitted() {
@@ -25,7 +25,7 @@ fn a_non_members_ops_are_refused_until_it_is_admitted() {
     assert_eq!(a.query("SELECT COUNT(*) FROM integrity_warnings"), "0");
     let integrity = a.ok(&["check", "integrity"]);
     assert!(integrity.contains("No consistency issues"), "{integrity}");
-    let sync = a.ok(&["check", "sync"]);
+    let sync = a.ok(&["sync", "check"]);
     assert!(sync.contains("sync_refused"), "{sync}");
     assert!(sync.contains(&stranger.id()[..18]), "{sync}");
 
@@ -43,7 +43,7 @@ fn a_non_members_ops_are_refused_until_it_is_admitted() {
         a.query("SELECT COUNT(*) FROM sync_notices WHERE kind = 'refused'"),
         "0"
     );
-    assert!(!a.ok(&["check"]).contains("sync_refused"));
+    assert!(!a.ok(&["sync", "check"]).contains("sync_refused"));
 }
 
 /// A refused device is named by the host it says it is, and `sync chain
@@ -62,7 +62,7 @@ fn a_refusal_is_acknowledged_by_its_label() {
         a.query("SELECT acked FROM sync_notices WHERE kind = 'refused'"),
         "1"
     );
-    assert!(!a.ok(&["check", "sync"]).contains("sync_refused"));
+    assert!(!a.ok(&["sync", "check"]).contains("sync_refused"));
 }
 
 /// A database from before da-0c2ne kept its refusals in
@@ -89,7 +89,7 @@ fn the_upgrade_moves_refusals_into_sync_notices() {
         row("w1", 'a', "NULL"),
         row("w2", 'b', "'keep_both'")
     ));
-    let sync = a.ok(&["check", "sync"]);
+    let sync = a.ok(&["sync", "check"]);
     assert!(sync.contains("sync_refused (x1)"), "{sync}");
     assert!(sync.contains("aaaaaaaaaa refused"), "{sync}");
     let integrity = a.ok(&["check", "integrity"]);

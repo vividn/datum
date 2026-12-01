@@ -151,16 +151,16 @@ impl Env {
             .0
     }
 
-    /// `check sync` is clean, and the ops held are signed under `keys`
+    /// `sync check` is clean, and the ops held are signed under `keys`
     /// keys: a drain or a snapshot that minted this copy another would make
     /// it a new device to its chain.
     fn check_sync_clean(&self, keys: usize) {
         let held = self.query("SELECT CAST(COUNT(DISTINCT endpoint) AS TEXT) FROM ops");
         assert_eq!(held, Some(keys.to_string()), "ops signed under another key");
-        let out = self.run(&["check", "sync"]);
+        let out = self.run(&["sync", "check"]);
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(
-            out.status.success() && text.contains("No consistency issues"),
+            out.status.success() && text.contains("No sync issues"),
             "{text}"
         );
     }

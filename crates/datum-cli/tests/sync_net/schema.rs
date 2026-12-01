@@ -5,7 +5,7 @@ use super::*;
 
 /// A copy behind a member's schema syncs on and warns to upgrade (da-3zqyv):
 /// once on stderr, naming the member and both versions, and for as long as
-/// it lasts in `sync status` and `datum check`; the newer copy says nothing.
+/// it lasts in `sync status` and `datum sync check`; the newer copy says nothing.
 #[test]
 fn a_copy_behind_a_members_schema_syncs_and_warns_to_upgrade() {
     let (a, mut b) = paired();
@@ -39,7 +39,10 @@ fn a_copy_behind_a_members_schema_syncs_and_warns_to_upgrade() {
     assert!(again.status.success());
     let again = String::from_utf8(again.stderr).unwrap();
     assert!(!again.contains("schema 999"), "warned once: {again}");
-    for (what, args) in [("status", &["sync", "status"][..]), ("check", &["check"])] {
+    for (what, args) in [
+        ("status", &["sync", "status"][..]),
+        ("sync check", &["sync", "check"]),
+    ] {
         let shown = String::from_utf8(a.run(args).stdout).unwrap();
         assert!(shown.contains("(schema 999)"), "{what}: {shown}");
     }

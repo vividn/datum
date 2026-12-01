@@ -4,7 +4,7 @@
 //! `check_names_the_entries_whose_ops_have_no_row` is the control: the
 //! check names a row dropped under its ops.
 //!
-//! Beside it, what `check sync` says of a row no op covers, and of an edit
+//! Beside it, what `sync check` says of a row no op covers, and of an edit
 //! a purge left with no create (da-n0ruf).
 
 use super::*;
@@ -15,10 +15,10 @@ fn shown(copy: &Copy) -> usize {
     live.parse().unwrap()
 }
 
-/// `check sync` on each copy names no entry whose ops have no row.
+/// `sync check` on each copy names no entry whose ops have no row.
 fn no_orphans(copies: &[&Copy], after: &str) {
     for copy in copies {
-        let out = copy.run(&["check", "sync"], "");
+        let out = copy.run(&["sync", "check"], "");
         let said = String::from_utf8_lossy(&out.stdout);
         assert!(
             out.status.success() && !said.contains("sync_orphan_ops"),
@@ -127,7 +127,7 @@ fn no_command_takes_a_row_away_and_keeps_its_ops() {
 }
 
 /// A row no op covers, on a copy in a chain (da-n0ruf) — a bulk import's,
-/// or an entry older than its ops: `check sync` names it as not yet sent,
+/// or an entry older than its ops: `sync check` names it as not yet sent,
 /// which is no error, and the next sync signs it as it stands.
 #[test]
 fn check_names_the_rows_no_op_covers_until_a_sync_signs_them() {
@@ -137,7 +137,7 @@ fn check_names_the_rows_no_op_covers_until_a_sync_signs_them() {
     a.ok(&["occur", "tea"]);
     // The entry and the spec its log declared: a's last two ops.
     a.exec("DELETE FROM ops WHERE hid IN (SELECT hid FROM entries WHERE slug LIKE '%tea%')");
-    let said = a.ok(&["check", "sync"]);
+    let said = a.ok(&["sync", "check"]);
     assert!(
         said.contains("[WARN ] sync_no_op (x2): 2 entries have no sync op"),
         "{said}"
@@ -154,7 +154,7 @@ fn check_names_the_rows_no_op_covers_until_a_sync_signs_them() {
         "{said}"
     );
     // For a program, each by its field, as the other findings name theirs.
-    let found = json(&a.ok(&["check", "sync", "--json"]));
+    let found = json(&a.ok(&["sync", "check", "--json"]));
     let mut fields: Vec<&str> = found["issues"][0]["entries"]
         .as_array()
         .unwrap()
@@ -166,8 +166,8 @@ fn check_names_the_rows_no_op_covers_until_a_sync_signs_them() {
 
     assert!(a.send(&b).0);
     assert!(b.has("tea"));
-    let said = a.ok(&["check", "sync"]);
-    assert!(said.contains("No consistency issues found"), "{said}");
+    let said = a.ok(&["sync", "check"]);
+    assert!(said.contains("No sync issues found"), "{said}");
     assert_eq!(a.hash(), b.hash());
 }
 
@@ -188,6 +188,6 @@ fn an_edit_a_purge_left_without_its_create_is_no_orphan() {
     let applied = format!("SELECT kind FROM ops WHERE hid = '{coffee}' AND applied = 1");
     assert_eq!(a.query(&applied), "update");
 
-    let said = a.ok(&["check", "sync"]);
-    assert!(said.contains("No consistency issues found"), "{said}");
+    let said = a.ok(&["sync", "check"]);
+    assert!(said.contains("No sync issues found"), "{said}");
 }

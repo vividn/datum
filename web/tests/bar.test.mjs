@@ -369,7 +369,9 @@ describe('a command with no echo', () => {
 	});
 
 	test('one line that does not fit even wrapped keeps its start, in the frame it had (da-3d1ro)', async () => {
-		// The iPhone 12's viewport, Safari's bars taken off: `check` is a line short.
+		// The first iPhone SE's viewport, Safari's bars taken off: there `check`'s
+		// one line, its own checkers alone since `sync check` took sync's
+		// (da-pxxbs), wraps past the lines the output section has.
 		await withApp(async (app) => {
 			const { page } = app;
 			const height = await barHeight(page);
@@ -381,7 +383,7 @@ describe('a command with no echo', () => {
 			assert.ok(line.start, 'the verdict at the start of the line was cut');
 			assert.equal(await barHeight(page), height);
 			assert.deepEqual(app.errors, []);
-		}, { ...PHONE, viewport: { width: 390, height: 664 } });
+		}, { ...PHONE, viewport: { width: 320, height: 460 } });
 	});
 
 	test('lines that do not fit even wrapped are cut from the top, in the frame they had (da-3d1ro)', async () => {

@@ -1,5 +1,5 @@
-//! Sync's diagnostics as a person reads them (da-n0ruf): `datum check
-//! sync`'s findings, `datum sync refold`, and `datum sync diff <WHO>`. What
+//! Sync's diagnostics as a person reads them (da-n0ruf): `datum sync
+//! check`'s findings, `datum sync refold`, and `datum sync diff <WHO>`. What
 //! they say is `datum_core::db::sync::diagnose`'s; here it is put in words.
 
 use anyhow::{bail, Result};
@@ -78,7 +78,7 @@ fn issue(
     }
 }
 
-/// `datum check sync`: this copy's rows read against its ops. An entry with
+/// `datum sync check`: this copy's rows read against its ops. An entry with
 /// ops and no row, and a row that is not its ops' fold, are errors: either
 /// makes this copy differ from one that applied the same ops. So are ops
 /// that fold to no row storage takes, which the check cannot read further.
@@ -115,7 +115,7 @@ pub fn fold_issues(db: &Db, hids: Option<&[String]>) -> Result<(FoldCheck, Vec<I
             .collect();
         let message = format!(
             "this copy holds the sync ops of {} it has no row for: every copy it syncs with \
-             makes {} again from those ops, so their verify never agrees. `datum check --fix` \
+             makes {} again from those ops, so their verify never agrees. `datum sync check --fix` \
              deletes each as `datum delete` does: the delete syncs, and every copy, one \
              holding the row included, ends with the entry deleted. One whose identity a \
              live entry holds it writes again from its ops, merged with that entry \
@@ -295,7 +295,7 @@ pub fn refold(db: &Db, dry_run: bool, json: bool) -> Result<()> {
     ] {
         if !json && count > 0 {
             println!(
-                "{} {what} left as found: `datum check sync` names them",
+                "{} {what} left as found: `datum sync check` names them",
                 n(count, "entry", "entries")
             );
         }
@@ -408,7 +408,7 @@ pub fn diff(db: &Db, endpoint: &str, peer: &str, json: bool) -> Result<()> {
         if mine_only.is_empty() && theirs_only.is_empty() {
             println!(
                 "  both hold the same {}, so one copy's row is not what they fold to: \
-                 `datum check sync` on each says which",
+                 `datum sync check` on each says which",
                 n(a.len(), "op", "ops")
             );
             continue;

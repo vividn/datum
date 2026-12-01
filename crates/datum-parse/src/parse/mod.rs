@@ -388,7 +388,11 @@ fn parse_tail(tail: &[&str], fallback: Option<Show>) -> Result<Cli> {
 
         "config" => Command::Config(parse_config_cmd(rest)?),
 
-        "sync" => Command::Sync(parse_sync_cmd(rest)?),
+        // Sync's checks are `check`'s machinery, its sync checker alone.
+        "sync" => match rest.split_first() {
+            Some((&"check", tail)) => Command::Check(parse_sync_check_args(tail)?),
+            _ => Command::Sync(parse_sync_cmd(rest)?),
+        },
 
         "reparse" => Command::Reparse(parse_reparse_args(rest)?),
 
@@ -438,6 +442,11 @@ fn parse_tail(tail: &[&str], fallback: Option<Show>) -> Result<Cli> {
     };
 
     let mut command = command;
+    // `sync check` is `check`'s machinery, and draws what `check` does.
+    let sub = match command {
+        Command::Check(_) => "check",
+        _ => sub,
+    };
     let typed = show.is_some();
     let show = show.or(fallback.filter(|s| input::shows_for(sub).contains(s)));
     if let Some(show) = show {

@@ -108,11 +108,11 @@ impl Copy {
 
     /// The state hash, of a copy whose rows are what its ops fold to
     /// (da-n0ruf): a purge, a revoke and a reader's filter each drop rows on
-    /// purpose, and `check sync` reads none of them as a fault.
+    /// purpose, and `sync check` reads none of them as a fault.
     fn hash(&self) -> String {
-        let out = self.run(&["check", "sync"], "");
+        let out = self.run(&["sync", "check"], "");
         let said = String::from_utf8_lossy(&out.stdout);
-        assert!(out.status.success(), "`check sync`: {said}");
+        assert!(out.status.success(), "`sync check`: {said}");
         self.ok(&["sync", "pipe", "verify"]).trim().to_string()
     }
 

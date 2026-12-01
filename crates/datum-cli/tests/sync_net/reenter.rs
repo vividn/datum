@@ -77,8 +77,8 @@ fn a_copy_migrated_past_its_chain_reenters_it_by_rebuild_and_replay() {
         1
     );
 
-    b.ok(&["check", "sync"]);
-    a.ok(&["check", "sync"]);
+    b.ok(&["sync", "check"]);
+    a.ok(&["sync", "check"]);
     // Once back, nothing is left to re-enter.
     let again = b.fails(&["sync", "chain", "reenter"], "");
     assert!(again.contains("nothing to re-enter"), "{again}");
@@ -141,8 +141,8 @@ fn a_change_a_member_holds_unrecorded_is_refetched_and_not_replayed_twice() {
     let signed =
         "SELECT COUNT(*) FROM ops WHERE json_extract(body, '$.effect.create.field') = 'walk'";
     assert_eq!(b.query(signed), "1");
-    b.ok(&["check", "sync"]);
-    a.ok(&["check", "sync"]);
+    b.ok(&["sync", "check"]);
+    a.ok(&["sync", "check"]);
 }
 
 /// A re-entry with nothing to replay, every unsent change one this datum
@@ -171,7 +171,7 @@ fn a_reentry_with_nothing_to_replay_writes_once_its_chain_is_back() {
     b.ok(&["occur", "run"]);
     b.ok(&["sync"]);
     eventually("a holds run", || a.has("run"));
-    b.ok(&["check", "sync"]);
+    b.ok(&["sync", "check"]);
 }
 
 /// Without `DATUM_DB_NOFOLLOW` a database at a link re-enters the file the

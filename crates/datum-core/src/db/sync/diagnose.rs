@@ -264,7 +264,7 @@ impl Db {
     }
 
     /// [`Db::sync_fold_check`] of the entries `hids` names alone, rows and
-    /// ops: what `datum check` reads again (da-3zq6g). `None` is every one.
+    /// ops: what `datum sync check` reads again (da-3zq6g). `None` is every one.
     pub fn sync_fold_check_of(&self, hids: Option<&[String]>) -> Result<FoldCheck> {
         fold_check(&self.conn, hids)
     }
@@ -351,7 +351,7 @@ impl Db {
     /// With the lock another's, nothing is checked or stamped, and the next
     /// open tries again. A refold that fails otherwise is stamped all the same, and why
     /// is [`Db::refold_failed`], for the CLI to say: what it left is
-    /// `datum check sync`'s to name, which a database no command could open
+    /// `datum sync check`'s to name, which a database no command could open
     /// would not let it do.
     pub(crate) fn refold_for_rule(&self) -> Result<()> {
         for on in ["INSERT", "UPDATE", "DELETE"] {

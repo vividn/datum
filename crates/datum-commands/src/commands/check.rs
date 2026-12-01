@@ -75,6 +75,7 @@ pub fn check(args: CheckArgs, db: &Db) -> Result<()> {
             for name in KNOWN_CHECKERS {
                 println!("{name}");
             }
+            eprintln!("(the sync checks are `datum sync check`)");
         }
         return Ok(());
     }
@@ -97,7 +98,12 @@ pub fn check(args: CheckArgs, db: &Db) -> Result<()> {
 
 /// What the checkers `args` names found, and what its `--fix` did.
 fn report(args: &CheckArgs, db: &Db) -> Result<(Report, Vec<FixReport>)> {
-    let run = |name: &str| args.checkers.is_empty() || args.checkers.iter().any(|c| c == name);
+    // Alone, `check` runs the local checkers; sync's runs only as `datum sync
+    // check` names it (da-pxxbs).
+    let run = |name: &str| match args.checkers.is_empty() {
+        true => KNOWN_CHECKERS.contains(&name),
+        false => args.checkers.iter().any(|c| c == name),
+    };
     // Named, a checker lists every finding whole, with what it can say beside
     // each; alone, `datum check` sums each up (da-3zq6g).
     let named = !args.checkers.is_empty();
@@ -1494,11 +1500,19 @@ pub fn render_human(report: &Report) -> String {
         });
         let sync = ex.sync.as_ref().map_or(String::new(), |s| {
             format!(
-                ", {} read against {}, 0 differ",
+                "{} read against {}, 0 differ",
                 n(s.rows, "row", "rows"),
                 n(s.ops, "sync op", "sync ops")
             )
         });
+        // `datum sync check` reads no entry, spec or alias of its own.
+        if ex.checkers == ["sync"] {
+            return format!("✓ No sync issues found: {sync}.\n");
+        }
+        let sync = match sync.is_empty() {
+            true => sync,
+            false => format!(", {sync}"),
+        };
         let again = match ex.rest_unchanged {
             true => " read again, the rest unchanged since the last check",
             false => "",

@@ -94,7 +94,7 @@ fn the_old_spellings_are_gone_and_the_groups_complete() {
         top,
         [
             "status", "grid", "pause", "resume", "login", "logout", "pin", "unpin", "diff",
-            "refold", "restore", "chain", "admin", "daemon"
+            "check", "refold", "restore", "chain", "admin", "daemon"
         ]
     );
     assert_eq!(

@@ -54,7 +54,7 @@ fn a_write_warns_once_a_day_of_changes_no_other_device_has() {
     let unsent = format!("3 changes made here since {since} have reached no other device");
     let status = a.ok(&["sync", "status"]);
     assert!(status.contains(&format!("⚠ {unsent}\n")), "{status}");
-    let check = a.ok(&["check", "sync"]);
+    let check = a.ok(&["sync", "check"]);
     assert!(
         check.contains(&format!("[WARN ] sync_unsent (x1): ⚠ {unsent}")),
         "{check}"
@@ -92,7 +92,7 @@ fn a_write_warns_once_a_day_of_changes_no_other_device_has() {
     a.exec("UPDATE sync_local SET warned_at = NULL");
     assert!(!a.stderr_of(&["occur", "tea"]).contains(stale));
     assert!(!a.ok(&["sync", "status"]).contains(stale));
-    assert!(!a.ok(&["check", "sync"]).contains(stale));
+    assert!(!a.ok(&["sync", "check"]).contains(stale));
 }
 
 /// A multi-side write commits after every side has run, and warns as a

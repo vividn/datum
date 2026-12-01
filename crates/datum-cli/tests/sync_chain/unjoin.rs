@@ -13,13 +13,16 @@ fn purge_view(copy: &Copy) -> (bool, String, bool) {
     )
 }
 
-/// Nothing in `datum check` but the notices of members it knows of.
+/// Nothing in `datum check` or `datum sync check` but the notices of members
+/// it knows of.
 fn check_clean(copy: &Copy, others: &[&Copy]) {
     for o in others {
         copy.run(&["sync", "chain", "ack", &o.id()[..10]], "");
     }
     let check = copy.ok(&["check"]);
     assert!(check.contains("No consistency issues found"), "{check}");
+    let check = copy.ok(&["sync", "check"]);
+    assert!(check.contains("No sync issues found"), "{check}");
 }
 
 /// A device that only made specs signed no change to an entry, and its

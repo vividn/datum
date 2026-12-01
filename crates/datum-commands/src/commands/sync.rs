@@ -2728,7 +2728,7 @@ fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -> Result<()
                 .into(),
         );
     }
-    // What `datum check` shows of sync too, from the same source (da-nq07y).
+    // What `datum sync check` shows too, from the same source (da-nq07y).
     below.extend(upgrade.iter().chain(&unsent).map(|w| format!("⚠ {w}")));
     below.extend(asked);
     below.extend(said(db, notices).iter().map(|(n, t)| notice_line(n, t)));
@@ -2795,7 +2795,7 @@ fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -> Result<()
 
 /// The warnings (da-odwc7): once, on the first command after the chain
 /// admits an endpoint or an admin, since each can read and write
-/// everything, or is unlocked. Each also stays in `datum check` and
+/// everything, or is unlocked. Each also stays in `datum sync check` and
 /// `datum sync status` until `datum sync chain ack`. `before` is what was unannounced when the
 /// command began, so a session never tells its own admissions to nobody,
 /// and this runs after the command's output, which would push the warning

@@ -93,7 +93,7 @@ impl Env {
         assert_eq!(changed, 1, "no spec row for {field}");
         // That binary (09-16) wrote before entries had sync ops (09-29), so
         // its database holds none. Today's op for this row says today's
-        // shape, and a row that is not its ops' fold is what `check sync`
+        // shape, and a row that is not its ops' fold is what `sync check`
         // reports (da-n0ruf).
         conn.execute_batch("DELETE FROM ops; DELETE FROM sync_local;")
             .expect("drop the ops");

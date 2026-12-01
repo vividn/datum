@@ -1,4 +1,5 @@
-//! The `sync` checker: this copy's rows read against its ops, and what
+//! The `sync` checker, which `datum sync check` runs and bare `datum check`
+//! does not (da-pxxbs): this copy's rows read against its ops, and what
 //! waits on sync. Under `--fix` it first repairs the entries whose ops have
 //! no row (da-53whj, da-t5kxx), and the check then names any left.
 
@@ -25,7 +26,7 @@ pub(super) fn collect_sync(
         let unrepaired = found.orphans.len();
         FixReport {
             label: "sync_orphan_ops",
-            hint: "`datum check sync` names them above.",
+            hint: "`datum sync check` names them above.",
             detected,
             applied: detected.saturating_sub(unrepaired),
             still_mismatched: unrepaired,

@@ -41,7 +41,7 @@ pub mod render;
 pub fn announce_migration(db: &datum_core::db::Db) {
     if let Some(why) = db.refold_failed() {
         eprintln!(
-            "⚠ refolding this database's rows under the current fold rule failed: {why} — `datum check sync` names what is left, and `datum sync refold` tries again"
+            "⚠ refolding this database's rows under the current fold rule failed: {why} — `datum sync check` names what is left, and `datum sync refold` tries again"
         );
     }
     let left = db.create_time_ids_left();

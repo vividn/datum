@@ -1,15 +1,15 @@
-//! A sync notice: announced once, kept in `check` until acked.
+//! A sync notice: announced once, kept in `sync check` until acked.
 
 use super::*;
 
-/// The notice is stored once and shown in both `check`, under its sync
+/// The notice is stored once and shown in both `sync check`, under its sync
 /// domain, and `sync status`, and one `ack` clears it from both (da-nq07y).
 #[test]
 fn a_new_endpoint_is_announced_once_and_stays_in_check_until_acked() {
     let (a, b, _) = locked();
     // a admitted b at a handshake, as any member admits a redeemer: loud,
     // since the invite may have been anyone's. Its own admin key is quiet.
-    let admitted = a.ok(&["check", "sync"]);
+    let admitted = a.ok(&["sync", "check"]);
     assert!(
         admitted.contains("sync:\n[WARN ] sync_new_member (x1)")
             && admitted.contains("⚠ another device joined: b, at ")
@@ -30,7 +30,7 @@ fn a_new_endpoint_is_announced_once_and_stays_in_check_until_acked() {
             && !line.contains('Z'),
         "{line}"
     );
-    let report = json(&a.ok(&["check", "--show", "json"]));
+    let report = json(&a.ok(&["sync", "check", "--show", "json"]));
     let issue = report["issues"]
         .as_array()
         .unwrap()
@@ -39,7 +39,7 @@ fn a_new_endpoint_is_announced_once_and_stays_in_check_until_acked() {
         .unwrap();
     assert_eq!(issue["domain"], "sync");
     a.ok(&["sync", "chain", "ack", "b"]);
-    assert!(!a.ok(&["check", "sync"]).contains("new to the sync chain"));
+    assert!(!a.ok(&["sync", "check"]).contains("new to the sync chain"));
     assert!(!a.ok(&["sync", "status"]).contains("another device joined"));
 
     // b heard of a, then of the lock: each announced once, on the first
@@ -50,7 +50,7 @@ fn a_new_endpoint_is_announced_once_and_stays_in_check_until_acked() {
 
     // a was a member before b joined: named once, plainly, with no ⚠ — not
     // news of a device joining (da-o9xdd).
-    let check = b.ok(&["check", "sync"]);
+    let check = b.ok(&["sync", "check"]);
     assert!(check.contains("[WARN ] sync_joined (x1)"), "{check}");
     let a_label = member_of(&b, &a.id())["label"].as_str().unwrap().to_owned();
     let joined = format!("  you joined this sync chain; its members: {a_label} (since ");
@@ -58,9 +58,9 @@ fn a_new_endpoint_is_announced_once_and_stays_in_check_until_acked() {
     assert!(!check.contains("another device joined"), "{check}");
     assert!(check.contains("new to the sync chain"), "{check}");
     b.ok(&["sync", "chain", "ack", "joined"]);
-    assert!(!b.ok(&["check", "sync"]).contains("you joined"));
+    assert!(!b.ok(&["sync", "check"]).contains("you joined"));
     b.ok(&["sync", "chain", "ack", "ed25519:"]);
-    assert!(!b.ok(&["check", "sync"]).contains("new to the sync chain"));
+    assert!(!b.ok(&["sync", "check"]).contains("new to the sync chain"));
     let none = b.fails(&["sync", "chain", "ack", "nobody"], "");
     assert!(none.contains("nothing to acknowledge"), "{none}");
 }
@@ -87,7 +87,7 @@ fn the_warning_names_its_ack_and_a_bare_ack_takes_the_only_notice() {
         panic!("{joined}")
     };
     run(&a, command);
-    assert!(!a.ok(&["check", "sync"]).contains("new to the sync chain"));
+    assert!(!a.ok(&["sync", "check"]).contains("new to the sync chain"));
 
     let (_a, b, _) = locked();
     // b heard of the admin key after it joined: the one it is warned of.
@@ -98,7 +98,7 @@ fn the_warning_names_its_ack_and_a_bare_ack_takes_the_only_notice() {
     // With a's endpoint, two are pending: a bare ack lists both, each with
     // its command, and takes neither.
     let pending = |copy: &Copy| {
-        copy.ok(&["check", "sync"])
+        copy.ok(&["sync", "check"])
             .matches("`datum sync chain ack ")
             .count()
     };
@@ -141,7 +141,7 @@ fn ack_all_acknowledges_every_notice_and_names_each() {
     admit(&b, &d, "d", None);
     admit(&b, &Copy::new(), "e", None);
     assert!(b.send(&d).0);
-    let check = d.ok(&["check", "sync"]);
+    let check = d.ok(&["sync", "check"]);
     assert_eq!(
         check.matches("you joined this sync chain").count(),
         1,
@@ -161,7 +161,7 @@ fn ack_all_acknowledges_every_notice_and_names_each() {
             .to_owned();
         assert!(lines[0].contains(&format!("{label} (since ")), "{acked}");
     }
-    assert!(!d.ok(&["check", "sync"]).contains("sync chain ack"));
+    assert!(!d.ok(&["sync", "check"]).contains("sync chain ack"));
     assert_eq!(
         d.ok(&["sync", "chain", "ack", "--all"]).trim(),
         "nothing to acknowledge"

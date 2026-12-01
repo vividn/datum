@@ -1,4 +1,4 @@
-//! Every category `datum check` reports, by its checker (da-80t1i).
+//! Every category `datum check` and `datum sync check` report, by checker (da-80t1i).
 
 /// Each category a checker reports, by its checker (da-80t1i): a run
 /// reporting one not here fails a debug build, and

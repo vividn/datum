@@ -89,7 +89,7 @@ fn a_hard_restore_leaves_the_chain_and_rejoins_by_invite() {
     let _a_runs = a.serve(&["sync", "run"]);
     assert!(b.ok(&["sync"]).contains("verify ok"));
     for x in [&a, &b] {
-        x.ok(&["check", "sync"]);
+        x.ok(&["sync", "check"]);
     }
 }
 
@@ -164,7 +164,7 @@ fn a_purge_with_rejoin_refetches_from_the_chain_and_verifies() {
     assert_eq!(synced.matches("verify ok").count(), 2, "{synced}");
     for x in [&a, &b, &c] {
         assert!(x.has("walk"));
-        x.ok(&["check", "sync"]);
+        x.ok(&["sync", "check"]);
     }
 }
 

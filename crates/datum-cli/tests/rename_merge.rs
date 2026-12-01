@@ -179,7 +179,7 @@ fn a_merge_moves_every_entry_keeping_its_id() {
         &format!("SELECT slug FROM entries WHERE hid = '{one}'"),
     );
     assert!(slug[0].starts_with("coffee:"), "{slug:?}");
-    let check = env.ok("a", &["check", "sync"]);
+    let check = env.ok("a", &["sync", "check"]);
     assert!(!check.contains("sync_stale_row"), "{check}");
 }
 
@@ -221,7 +221,7 @@ fn entries_that_differ_at_one_instant_both_live_and_are_listed() {
         &format!("SELECT data FROM entries WHERE hid = '{was}' AND deleted_at IS NOT NULL"),
     );
     assert!(comment[0].contains("renamed into coffee"), "{comment:?}");
-    let check = env.ok("a", &["check", "sync"]);
+    let check = env.ok("a", &["sync", "check"]);
     assert!(!check.contains("sync_stale_row"), "{check}");
     // And it can be settled.
     env.ok("a", &["conflicts", "resolve", &onto, "cups=a"]);
@@ -363,7 +363,7 @@ fn one_undo_takes_the_whole_merge_back_and_redo_merges_again() {
     assert_eq!(env.conflicts("a")[0]["hid"], onto.as_str());
     env.ok("a", &["undo"]);
     assert_eq!(fields(), before);
-    let check = env.ok("a", &["check", "sync"]);
+    let check = env.ok("a", &["sync", "check"]);
     assert!(!check.contains("sync_stale_row"), "{check}");
 }
 
@@ -424,7 +424,7 @@ fn a_second_copy_ends_with_the_same_rows_and_undo_reaches_it() {
     env.sync("a", "b");
     assert_eq!(env.rows("a"), env.rows("b"));
     assert_eq!(env.conflicts("b").as_array().unwrap().len(), 1);
-    assert!(!env.ok("b", &["check", "sync"]).contains("sync_stale_row"));
+    assert!(!env.ok("b", &["sync", "check"]).contains("sync_stale_row"));
     env.ok("a", &["undo"]);
     env.sync("a", "b");
     assert_eq!(env.rows("a"), env.rows("b"));
@@ -488,7 +488,7 @@ fn a_merge_queued_behind_the_lock_lands_as_it_said() {
     env.ok("a", &["tail", "coffee"]);
     assert!(env.states("a", "coffe").is_empty());
     assert_eq!(env.conflicts("a").as_array().unwrap().len(), 1);
-    assert!(!env.ok("a", &["check", "sync"]).contains("sync_stale_row"));
+    assert!(!env.ok("a", &["sync", "check"]).contains("sync_stale_row"));
     assert!(!env.ok("a", &["check", "spool"]).contains("error"));
 }
 

@@ -44,7 +44,7 @@ fn a_row_this_copy_refuses_is_refused_alone_and_tried_again_by_another_build() {
         b.query("SELECT COUNT(*) FROM ops WHERE hid = 'forged0000000' AND applied = 2"),
         "1"
     );
-    let sync = b.ok(&["check", "sync"]);
+    let sync = b.ok(&["sync", "check"]);
     assert!(sync.contains("sync_unwritten"), "{sync}");
     assert!(sync.contains("datum upgrade"), "{sync}");
 
@@ -64,7 +64,7 @@ fn a_row_this_copy_refuses_is_refused_alone_and_tried_again_by_another_build() {
 
     // Acknowledged, nothing is left to warn of.
     b.ok(&["sync", "chain", "ack", &a.id()[..18]]);
-    assert!(!b.ok(&["check", "sync"]).contains("sync_unwritten"));
+    assert!(!b.ok(&["sync", "check"]).contains("sync_unwritten"));
 }
 
 /// A row no write check names but the write still refuses — a following
@@ -99,5 +99,5 @@ fn a_row_the_write_refuses_for_any_reason_of_its_own_is_refused_alone() {
         b.query("SELECT COUNT(*) FROM ops WHERE hid = 'forged0000000' AND applied = 2"),
         "1"
     );
-    assert!(b.ok(&["check", "sync"]).contains("sync_unwritten"));
+    assert!(b.ok(&["sync", "check"]).contains("sync_unwritten"));
 }

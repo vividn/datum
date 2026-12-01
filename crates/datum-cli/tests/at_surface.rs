@@ -121,7 +121,7 @@ fn update_sets_and_drops_the_uncertainty() {
     ok(d, &["update", "teapot", "occur_time_uncertainty=PT7M"]);
     assert_eq!(held("teapot"), "PT7M");
     // The op carries it: the row is what the ops fold to.
-    assert!(ok(d, &["check", "sync"]).contains(" 0 differ"));
+    assert!(ok(d, &["sync", "check"]).contains(" 0 differ"));
     ok(d, &["undo"]);
     assert_eq!(held("teapot"), "PT5M");
 
@@ -432,7 +432,7 @@ fn update_clears_the_duration_and_both_uncertainties() {
         assert_eq!(row("teapot")["at"]["uncertainty"], Value::Null);
         ok(d, &["update", "teapot", "at_uncertainty=PT7M"]);
     }
-    assert!(ok(d, &["check", "sync"]).contains(" 0 differ"));
+    assert!(ok(d, &["sync", "check"]).contains(" 0 differ"));
 
     // The duration goes with its uncertainty and its trailing edge, leaving
     // what the state logged with no duration is; undo brings all three back.
@@ -445,7 +445,7 @@ fn update_clears_the_duration_and_both_uncertainties() {
         assert_eq!(e["dur"], Value::Null, "{n}");
         assert_eq!(e["following_state"], Value::Null, "{n}");
         assert_eq!(e["at"], before["at"], "{n}");
-        assert!(ok(d, &["check", "sync"]).contains(" 0 differ"), "{n}");
+        assert!(ok(d, &["sync", "check"]).contains(" 0 differ"), "{n}");
         ok(d, &["undo"]);
         assert_eq!(row("teapot"), before, "{n}");
     }

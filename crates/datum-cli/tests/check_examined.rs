@@ -39,7 +39,7 @@ fn all_clear_over_an_empty_db_differs_from_one_over_entries() {
     datum(&seeded, &["alias", "set", "cf", "occur coffee"]);
 
     let all =
-        "checkers: entries, verbs, aliases, slugs, integrity, keys, flags, tz, refs, stats, sync, spool";
+        "checkers: entries, verbs, aliases, slugs, integrity, keys, flags, tz, refs, stats, spool";
     datum(&empty, &["db", "migrate"]);
     let on_empty = datum(&empty, &["check"]);
     let on_seeded = datum(&seeded, &["check"]);
@@ -49,14 +49,14 @@ fn all_clear_over_an_empty_db_differs_from_one_over_entries() {
     );
     assert_eq!(
         on_empty,
-        format!("✓ No consistency issues found: 0 entries, 0 field specs, 0 aliases examined, 0 cached days recomputed, 0 differ, 0 rows read against 0 sync ops, 0 differ ({all}).\n")
+        format!("✓ No consistency issues found: 0 entries, 0 field specs, 0 aliases examined, 0 cached days recomputed, 0 differ ({all}).\n")
     );
     // Two coffees, the spec the first one wrote and the alias: specs and
     // aliases are entries too, and the checkers walk them.
     assert_eq!(
         on_seeded,
         format!(
-            "✓ No consistency issues found: 4 entries, 1 field spec, 1 alias examined, 0 cached days recomputed, 0 differ, 4 rows read against 4 sync ops, 0 differ ({all}).\n"
+            "✓ No consistency issues found: 4 entries, 1 field spec, 1 alias examined, 0 cached days recomputed, 0 differ ({all}).\n"
         )
     );
 
@@ -73,12 +73,23 @@ fn all_clear_over_an_empty_db_differs_from_one_over_entries() {
     assert_eq!(json["examined"]["rest_unchanged"], true);
     assert_eq!(json["examined"]["specs"], 1);
     assert_eq!(json["examined"]["aliases"], 1);
-    assert_eq!(json["examined"]["checkers"].as_array().unwrap().len(), 12);
+    assert_eq!(json["examined"]["checkers"].as_array().unwrap().len(), 11);
     datum(&seeded, &["occur", "coffee", "-qq"]);
     let json: Value = serde_json::from_str(&datum(&seeded, &["check", "--json"])).unwrap();
     assert_eq!(json["examined"]["entries"], 1);
+    // Sync's checker is `datum sync check`'s alone (da-pxxbs): its first
+    // run reads every row, and the next only the one written since.
+    assert_eq!(json["examined"]["sync"], Value::Null);
+    let sync =
+        |db| -> Value { serde_json::from_str(&datum(db, &["sync", "check", "--json"])).unwrap() };
+    let first = sync(&seeded);
     assert_eq!(
-        json["examined"]["sync"],
+        first["examined"]["sync"],
+        serde_json::json!({"rows": 5, "ops": 5})
+    );
+    datum(&seeded, &["occur", "coffee", "-q"]);
+    assert_eq!(
+        sync(&seeded)["examined"]["sync"],
         serde_json::json!({"rows": 1, "ops": 1})
     );
 }

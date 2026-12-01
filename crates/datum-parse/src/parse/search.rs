@@ -57,6 +57,11 @@ pub(crate) fn parse_check_args(tail: &[&str]) -> Result<CheckArgs> {
         match split_flag(tok) {
             FlagSplit::Long("fix") => out.fix = true,
             FlagSplit::Long("list") => out.list = true,
+            FlagSplit::Positional("sync") => {
+                return Err(ParseError::InvalidArg(
+                    "the sync checks are `datum sync check [--fix]`".into(),
+                ))
+            }
             FlagSplit::Positional(name) => {
                 if !crate::cli::KNOWN_CHECKERS.contains(&name) {
                     return Err(ParseError::InvalidArg(format!(
@@ -66,6 +71,22 @@ pub(crate) fn parse_check_args(tail: &[&str]) -> Result<CheckArgs> {
                 }
                 out.checkers.push(name.to_string());
             }
+            f => return Err(unknown_flag(f)),
+        }
+    }
+    Ok(out)
+}
+
+/// `datum sync check [--fix]` (da-pxxbs): `check`'s sync checker alone,
+/// which the default battery leaves out.
+pub(crate) fn parse_sync_check_args(tail: &[&str]) -> Result<CheckArgs> {
+    let mut out = CheckArgs {
+        checkers: vec!["sync".into()],
+        ..CheckArgs::default()
+    };
+    for tok in tail {
+        match split_flag(tok) {
+            FlagSplit::Long("fix") => out.fix = true,
             f => return Err(unknown_flag(f)),
         }
     }

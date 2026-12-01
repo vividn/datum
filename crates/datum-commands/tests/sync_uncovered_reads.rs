@@ -3,7 +3,7 @@
 //! status`, on a chained copy whose every entry is signed, are traced and each
 //! statement's plan asked of SQLite: none may scan `entries` or `ops` but
 //! through a covering index. The first `sync pipe ops`, which signs a baseline
-//! for each entry, finds them through the same set; `datum check sync`, which
+//! for each entry, finds them through the same set; `datum sync check`, which
 //! reads every row, is the control, and must find its scans.
 
 use std::ffi::{c_int, c_uint, c_void, CStr};
@@ -126,13 +126,13 @@ fn a_session_finds_its_baselines_without_reading_every_entry() {
     let vector = serde_json::to_string(&db.sync_vector().unwrap()).unwrap();
     let ops = statements(&db, &["datum", "sync", "pipe", "ops", "--since", &vector]);
     let status = statements(&db, &["datum", "sync", "status", "--json", "--no-grants"]);
-    let check = statements(&db, &["datum", "check", "sync", "--show", "none"]);
+    let check = statements(&db, &["datum", "sync", "check", "--show", "none"]);
 
     assert!(
         whole_reads(&db, &check, true)
             .iter()
             .any(|l| l.starts_with("SCAN entries")),
-        "`check sync` reads every entry, and the reading must see it: {check:#?}"
+        "`sync check` reads every entry, and the reading must see it: {check:#?}"
     );
     // `ops --since` finds its endpoints a seek each, not by walking the
     // primary key's every op (da-49bj9).
@@ -209,7 +209,7 @@ fn an_imports_entries_are_in_the_set_and_the_first_session_signs_them() {
 }
 
 /// Every way an entry comes to have no op, and stops having one, keeps the
-/// set to what `datum check sync` finds.
+/// set to what `datum sync check` finds.
 #[test]
 fn the_kept_set_is_what_the_entries_say() {
     let db = Db::open_in_memory().unwrap();

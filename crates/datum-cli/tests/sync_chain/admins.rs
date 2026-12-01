@@ -206,13 +206,13 @@ fn removing_the_last_admin_unlocks_the_chain_only_on_purpose() {
         let all = json(&copy.ok(&["sync", "status", "--json"]));
         assert_eq!(all["open"], true);
         assert_eq!(all["unlocked"][0]["by"], "admin.key");
-        let check = copy.ok(&["check", "sync"]);
+        let check = copy.ok(&["sync", "check"]);
         let head = "the sync chain was unlocked: other devices may have relied on the lock; `datum sync chain ack unlock` to acknowledge:\n  ⚠ sync chain unlocked by admin.key";
         assert!(check.contains(head), "{check}");
         copy.ok(&["sync", "chain", "ack", "unlock"]);
         assert!(!copy.ok(&["sync", "status"]).contains(unlocked));
     }
-    let check = a.ok(&["check", "sync"]);
+    let check = a.ok(&["sync", "check"]);
     assert!(
         check.contains("⚠ another device joined: unlock") && !check.contains(unlocked),
         "{check}"

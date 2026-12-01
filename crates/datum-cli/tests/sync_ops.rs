@@ -148,13 +148,13 @@ fn converged(a: &Copy, b: &Copy) {
     b.send(a);
     assert_eq!(a.hash(), b.hash(), "the two copies hold different data");
     // And each holds what its own ops fold to (da-n0ruf): every scenario
-    // that converges is a control for `check sync` saying nothing.
+    // that converges is a control for `sync check` saying nothing.
     for copy in [a, b] {
-        let out = copy.run(&["check", "sync"], "");
+        let out = copy.run(&["sync", "check"], "");
         let said = String::from_utf8_lossy(&out.stdout);
         assert!(
             out.status.success(),
-            "`check sync` on a converged copy: {said}"
+            "`sync check` on a converged copy: {said}"
         );
     }
 }
@@ -2401,18 +2401,18 @@ fn an_entry_older_than_its_ops_opens_its_history_with_a_baseline() {
 
 // ─── Diagnostics (da-n0ruf) ─────────────────────────────────────────────────
 
-/// `datum check sync`: whether it passed, and what it printed.
+/// `datum sync check`: whether it passed, and what it printed.
 fn check_sync(copy: &Copy, json: bool) -> (bool, String) {
     let args: &[&str] = match json {
-        true => &["check", "sync", "--json"],
-        false => &["check", "sync"],
+        true => &["sync", "check", "--json"],
+        false => &["sync", "check"],
     };
     let out = copy.run(args, "");
     (out.status.success(), String::from_utf8(out.stdout).unwrap())
 }
 
 /// Rows dropped with their ops kept, as `db restore --hard` once left them
-/// (da-95y4o): `check sync` names each entry those ops make and this copy
+/// (da-95y4o): `sync check` names each entry those ops make and this copy
 /// has no row for, with its ops, and `sync refold` leaves them as found.
 #[test]
 fn check_names_the_entries_whose_ops_have_no_row() {
@@ -2457,8 +2457,8 @@ fn check_names_the_entries_whose_ops_have_no_row() {
 }
 
 /// Entries whose rows were dropped under their ops, as a purge before
-/// #491 left them (da-53whj): `check --fix` deletes each as `datum delete`
-/// does, signing the delete, so `check sync` is clean after it and every
+/// #491 left them (da-53whj): `sync check --fix` deletes each as `datum delete`
+/// does, signing the delete, so `sync check` is clean after it and every
 /// copy ends with the entry deleted, one that held its row included and
 /// whichever copy a new one hears from first.
 #[test]
@@ -2474,9 +2474,12 @@ fn check_fix_deletes_the_entries_whose_ops_have_no_row() {
         !ok && said.contains("[ERROR] sync_orphan_ops (x2)"),
         "{said}"
     );
-    assert!(said.contains("`datum check --fix` deletes each"), "{said}");
+    assert!(
+        said.contains("`datum sync check --fix` deletes each"),
+        "{said}"
+    );
 
-    let fixed = a.ok(&["check", "--fix"]);
+    let fixed = a.ok(&["sync", "check", "--fix"]);
     assert!(
         fixed.contains("✓ sync_orphan_ops repaired: 2 entries (2 detected, 0 still mismatched)"),
         "{fixed}"
@@ -2505,7 +2508,7 @@ fn check_fix_deletes_the_entries_whose_ops_have_no_row() {
 /// again from its ops and so merged with the live entry (da-t5kxx), as
 /// every copy holding both already holds them: no op is signed for it, a
 /// delete of it would take the live entry too, and nothing is left for
-/// `check sync` to name.
+/// `sync check` to name.
 #[test]
 fn check_fix_merges_an_orphan_a_live_entry_shares_an_identity_with() {
     let a = Copy::new();
@@ -2529,7 +2532,7 @@ fn check_fix_merges_an_orphan_a_live_entry_shares_an_identity_with() {
     assert!(said.contains("\n  tea:"), "{said}");
 
     let ops = a.ops().len();
-    let fixed = a.ok(&["check", "--fix"]);
+    let fixed = a.ok(&["sync", "check", "--fix"]);
     assert!(
         fixed.contains("✓ sync_orphan_ops repaired: 4 entries (4 detected, 0 still mismatched)"),
         "{fixed}"

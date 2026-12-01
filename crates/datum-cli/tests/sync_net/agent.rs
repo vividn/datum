@@ -342,16 +342,16 @@ fn a_writing_agent_changes_only_its_own_entries_unless_granted_any() {
     }
 }
 
-/// The member's notices of a device joining, in `sync status` and `datum check`.
+/// The member's notices of a device joining, in `sync status` and `datum sync check`.
 fn joined(a: &Copy) -> [usize; 2] {
-    [a.ok(&["sync", "status"]), a.ok(&["check"])]
+    [a.ok(&["sync", "status"]), a.ok(&["sync", "check"])]
         .map(|out| out.matches("⚠ another device joined: ").count())
 }
 
 /// The member's notices of an agent's code in use in two places (da-wtdw8).
 fn two_places(a: &Copy, label: &str) -> [usize; 2] {
     let said = format!("⚠ agent {label}'s code is in use in two places: ");
-    [a.ok(&["sync", "status"]), a.ok(&["check"])].map(|out| out.matches(&said).count())
+    [a.ok(&["sync", "status"]), a.ok(&["sync", "check"])].map(|out| out.matches(&said).count())
 }
 
 /// Two restores from one code are one device, told once on the member;

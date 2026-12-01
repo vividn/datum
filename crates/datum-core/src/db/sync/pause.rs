@@ -81,7 +81,7 @@ impl Db {
 
     /// Changes made on this copy that have reached no other member of its
     /// chain, as far as it knows, the oldest of them over a day ago: what
-    /// `sync status` and `datum check` show and a write warns of
+    /// `sync status` and `datum sync check` show and a write warns of
     /// (da-u10rl). A member counts as having received what its last known
     /// vector covers, however long it has been off since, so another device
     /// being away is no reason. Only a member that holds everything counts:

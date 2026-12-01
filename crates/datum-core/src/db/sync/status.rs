@@ -464,7 +464,7 @@ impl Db {
     }
 
     /// A warning for each member of the chain whose schema is newer than
-    /// this copy's, for `sync status` and `datum check`.
+    /// this copy's, for `sync status` and `datum sync check`.
     pub fn sync_upgrade_warnings(&self) -> Result<Vec<String>> {
         let versions = self.sync_versions()?;
         Ok(self

@@ -181,7 +181,9 @@ that rebuilds `entries` or `ops` drops the triggers, and the next open lays
 them again. `check_second_run.rs` holds a second run to reading no table
 whole. Alone, `datum check` sums each checker up (its findings where five or
 fewer); `datum check <name>` lists every one, `tz` with the entries around
-each. `entries` names the base battery.
+each. `entries` names the base battery. Its checkers are this copy's own:
+sync's is `datum sync check [--fix]` (below), which bare `check` does not run
+(da-pxxbs; vividn, 2026-12-01: «"check" should be local checks only»).
 
 ### A command costs the same however many fields there are
 A command reads the specs of the fields it shows and no others: a renderer
@@ -672,7 +674,7 @@ pipe verify --ordered`), kept until an entry changes (`sync_state_hashes`,
 da-4be5x). A round reads each endpoint's ops from its `since` on, by the
 primary key, and no other op. The entries no op covers, the baselines a
 session signs and `sync status` counts as «to send», are kept by triggers in
-`sync_uncovered` (da-8hfta), so neither reads every entry; `check sync`'s
+`sync_uncovered` (da-8hfta), so neither reads every entry; `sync check`'s
 `sync_no_op` reads them all, and is its control.
 
 A session that gives up says why as it closes (da-s9rwd): `timed out` or
@@ -805,8 +807,9 @@ setup and carries them in its state (da-8fucg).
 A warning is stored once, shown wherever its question is asked, and cleared in
 one place (da-nq07y): the notices, a member's newer schema and changes no other
 device has for a day (`Db::sync_unsent`) are each read by both `sync status` and
-`datum check`, whose findings carry their `domain` (`entries`, `aliases`,
-`stats`, `sync`) and are grouped by it; one `ack` clears a notice from both.
+`datum sync check`, whose findings carry their `domain` (`sync`, as `datum
+check`'s carry `entries`, `aliases`, `stats`) and are grouped by it; one `ack`
+clears a notice from both.
 
 An op the chain refuses is a notice too, never an integrity warning (da-0c2ne):
 one `refused:<endpoint>` per device however many ops, gone once the chain admits
@@ -991,7 +994,7 @@ cache row gone — a change spooled before it too, which its drain drops and say
 so (da-59hwx), or drained before the order came signs again with the HLC it was
 queued at (`queued`), which the wipe compares (da-m6c4j); a build before that
 reads `hlc` alone and keeps such an op, so its rows differ from a newer copy's
-(`verify MISMATCH`, `check sync` clean on both) until the next wipe, updating or
+(`verify MISMATCH`, `sync check` clean on both) until the next wipe, updating or
 not (da-371m8) — and a sender's `{"purged": …}` line after the order filling the
 gaps of a copy behind. `--all` dissolves the chain: the fold takes no record
 after it, a copy holding it serves only records and stubs and says «in no sync
@@ -1242,8 +1245,8 @@ da-apd52; a chained copy with none says so in `sync status`, da-qr7gz).
 
 ### Diagnosing a mismatch
 
-A mismatch is diagnosed natively (da-n0ruf, `db/sync/diagnose.rs`). `datum check
-sync`, in the default battery too, reads every row against its ops: an entry
+A mismatch is diagnosed natively (da-n0ruf, `db/sync/diagnose.rs`). `datum sync
+check` (`check`'s sync checker, run by no other, da-pxxbs) reads every row against its ops: an entry
 whose applied ops fold to a row this copy lacks (`sync_orphan_ops`, an error:
 what `db restore --hard` left before it dropped the ops too, da-95y4o), a row
 that is not what its ops fold to (`sync_stale_row`, an error: `derived` as
@@ -1253,7 +1256,7 @@ fold to no row storage takes (`sync_unfoldable`, an error naming it and why,
 which the check reads on past), and in a chain a row no op covers (`sync_no_op`,
 a warning: the next sync signs it). `datum sync refold` writes each stale row
 again from its ops and signs none, so a correct copy is unchanged; orphans it
-leaves as found, and `datum check --fix` deletes each (da-53whj): its row
+leaves as found, and `datum sync check --fix` deletes each (da-53whj): its row
 written again from its ops and deleted as `datum delete` does, so the signed
 `delete` syncs and every copy, one holding the row included, folds the entry
 to the same tombstone. One whose identity a live entry holds (a slug logged
@@ -1279,7 +1282,7 @@ which `serve` answers after the same handshake and a copy before it refuses:
 state hashes, then a hash per row by hid, then for each hid that differs the row
 and the ops each side holds (the hidden `sync pipe digest` / `held`, which are
 datum.day's store too). It applies nothing on either side and records no
-session. The sync tests' `converged` asserts `check sync` clean, so every
+session. The sync tests' `converged` asserts `sync check` clean, so every
 scenario that converges is its control.
 
 ### The wire crate and datum.day

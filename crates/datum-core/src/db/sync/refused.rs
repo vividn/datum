@@ -9,7 +9,7 @@ use super::*;
 /// row's, a plain `SQLITE_ERROR` among them (malformed JSON, a kit index's
 /// overflow); so is an error with no SQLite code: `derive_verb`'s, serde's,
 /// rusqlite's own. Its op is refused as unwritten, said by `sync status` and
-/// `check sync`, and tried again by the next build, so a bug in the write
+/// `sync check`, and tried again by the next build, so a bug in the write
 /// is loud and mended by its fix. `Io` is the moment's by where it arises
 /// in a write: the file, never a row's value.
 pub(super) fn of_the_moment(e: &DatumError) -> bool {

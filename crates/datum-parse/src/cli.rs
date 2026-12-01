@@ -2028,7 +2028,8 @@ pub struct CheckArgs {
 
 /// Checker names accepted as `dm check <NAME>...` positionals. Kept in the
 /// parse crate so both the parser (typo validation) and the command
-/// dispatcher (which-categories-to-run) read from the same source.
+/// dispatcher (which-categories-to-run) read from the same source. Local
+/// checkers alone: sync's is `datum sync check` (da-pxxbs).
 pub const KNOWN_CHECKERS: &[&str] = &[
     "entries",
     "verbs",
@@ -2039,7 +2040,6 @@ pub const KNOWN_CHECKERS: &[&str] = &[
     "tz",
     "refs",
     "stats",
-    "sync",
     "spool",
     "install",
     "keys",

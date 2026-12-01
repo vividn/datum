@@ -2338,7 +2338,7 @@ impl Db {
         Ok(())
     }
 
-    /// Notices not yet acknowledged (`datum check`).
+    /// Notices not yet acknowledged (`datum sync check`).
     pub fn sync_notices_unacked(&self) -> Result<Vec<Notice>> {
         self.sync_notices("acked = 0")
     }

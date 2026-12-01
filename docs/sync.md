@@ -149,6 +149,12 @@ of one key, or a delete against a concurrent edit, leave the entry's
 `datum check` and `datum conflicts` show until an edit that saw both settles
 it (`datum conflicts resolve`).
 
+`datum sync check` reads this copy's rows against its ops, and says what waits
+on sync: notices not yet acknowledged, a member's newer schema, changes no
+other device has after a day. `datum check` checks this copy alone, and reads
+none of it. `datum sync check --fix` deletes an entry whose ops have no row,
+and `datum sync refold` writes again a row that is not what its ops fold to.
+
 A copy of the file at another path mints its own key the first time it
 signs, so `cp a.db b.db` gives two copies that sync. Two copies found
 signing with one key are refused by name; `datum sync chain rekey` gives one of
