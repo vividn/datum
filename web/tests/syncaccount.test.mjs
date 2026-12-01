@@ -66,6 +66,18 @@ const stored = (page) =>
 	});
 const PASSKEYS = 'datum.accountPasskeys';
 
+/** Count the page's `navigator.credentials.get` and `.create` from here on: what the returned function reads. */
+async function countCalls(page) {
+	await page.evaluate(() => {
+		const c = navigator.credentials;
+		const n = (window.__credentialCalls = { get: 0, create: 0 });
+		const [get, create] = [c.get.bind(c), c.create.bind(c)];
+		c.get = (o) => (n.get++, get(o));
+		c.create = (o) => (n.create++, create(o));
+	});
+	return () => page.evaluate(() => ({ ...window.__credentialCalls }));
+}
+
 /**
  * Make a passkey from the widget, which signs the tab in. Once the widget's grid has landed: it lands above
  * the account row, moving the button 108 px down, and Playwright checks a click's target on the press alone,
@@ -237,7 +249,7 @@ describe('signing in to sync with a passkey', () => {
 		}, AT_DATUM_DAY);
 	});
 
-	test('signed in, «Add admin» makes no passkey: the chain’s admin is the one signed in with, and it approves the chain’s acts (da-wsx4k)', async () => {
+	test('signed in, «Use login key as admin» makes no passkey: the chain’s admin is the one signed in with, and it approves the chain’s acts (da-wsx4k, da-3y39q)', async () => {
 		await withWallClock(async (app) => {
 			const { page } = app;
 			const passkey = await authenticator(page, { hasPrf: true });
@@ -248,7 +260,7 @@ describe('signing in to sync with a passkey', () => {
 			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
 			assert.equal((await credentials(passkey)).length, 1);
 			const chain = page.locator(`${WIDGET} .chain[data-db="datum"]`);
-			await chain.getByRole('button', { name: 'Add admin' }).click();
+			await chain.getByRole('button', { name: 'Use login key as admin' }).click();
 			await chain.locator('.admin').waitFor();
 			assert.equal((await credentials(passkey)).length, 1);
 			assert.equal(await page.locator('dialog.ask').count(), 0);
@@ -267,7 +279,7 @@ describe('signing in to sync with a passkey', () => {
 	});
 
 	for (const hint of [true, false])
-		test(`signed in, «Add admin» on a chain unlocked makes its admin the sign-in passkey again, proven by an assertion, ${hint ? 'with' : 'without'} this browser’s hint of it, and makes no passkey (da-eyxgc)`, async () => {
+		test(`signed in, a reload later, «Use login key as admin» on a chain unlocked asks the sign-in passkey once and makes it the admin again, ${hint ? 'with' : 'without'} this browser’s hint of it, and makes no passkey (da-eyxgc, da-3y39q)`, async () => {
 			await withWallClock(async (app) => {
 				const { page } = app;
 				const passkey = await authenticator(page, { hasPrf: true });
@@ -276,7 +288,7 @@ describe('signing in to sync with a passkey', () => {
 				await newPasskey(page);
 				await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
 				const chain = page.locator(`${WIDGET} .chain[data-db="datum"]`);
-				await chain.getByRole('button', { name: 'Add admin' }).click();
+				await chain.getByRole('button', { name: 'Use login key as admin' }).click();
 				await chain.locator('.admin').waitFor();
 				const [admin] = (await chainOf(app)).admins;
 				// Unlocked: its one admin removed, the passkey approving.
@@ -287,16 +299,83 @@ describe('signing in to sync with a passkey', () => {
 				if (!hint) await page.evaluate((k) => localStorage.removeItem(k), PASSKEYS);
 				await app.reload();
 				await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
-				await chain.getByRole('button', { name: 'Add admin' }).click();
+				const calls = await countCalls(page);
+				await chain.getByRole('button', { name: 'Use login key as admin' }).click();
 				await chain.locator('.admin').waitFor();
 				assert.deepEqual(
 					(await chainOf(app)).admins.map((a) => a.key),
 					[admin.key]
 				);
+				assert.deepEqual(await calls(), { get: 1, create: 0 });
 				assert.equal((await credentials(passkey)).length, 1);
 				assert.equal(await page.locator(`${WIDGET} .failure`).count(), 0);
 			}, { ...AT_DATUM_DAY, prepare: pkarrRelay().prepare });
 		});
+
+	test('«Use login key as admin» where no chain here ever named the passkey’s key: one assertion, no passkey made, and the chain is locked by the account that assertion is (da-3y39q)', async () => {
+		await withWallClock(async (app) => {
+			const { page } = app;
+			const passkey = await authenticator(page, { hasPrf: true });
+			await app.goto('/sync');
+			assert.equal((await app.run(['sync', 'new-invite'])).code, 0);
+			await newPasskey(page);
+			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
+			const key = await page.locator(`${WIDGET} .signed-in`).getAttribute('title');
+			// As a passkey made before da-wsx4k, or on a device that never told this one its public key.
+			await page.evaluate((k) => localStorage.removeItem(k), PASSKEYS);
+			await app.reload();
+			const chain = page.locator(`${WIDGET} .chain[data-db="datum"]`);
+			const use = chain.getByRole('button', { name: 'Use login key as admin' });
+			await use.waitFor();
+			const calls = await countCalls(page);
+			await use.click();
+			await chain.locator('.admin').waitFor();
+			assert.deepEqual(
+				(await chainOf(app)).admins.map((a) => [a.key, a.label]),
+				[[key, 'account']]
+			);
+			assert.deepEqual(await calls(), { get: 1, create: 0 });
+			assert.equal((await credentials(passkey)).length, 1);
+			assert.equal(await page.locator(`${WIDGET} .failure`).count(), 0);
+			assert.equal(await use.count(), 0);
+			// Locked by it, an act asks the same passkey once.
+			const before = await asked(passkey);
+			const made = await act(app, ['sync', 'new-invite']);
+			assert.equal(made.code, 0, made.stderr);
+			assert.equal(await asked(passkey), before + 1);
+		}, { ...AT_DATUM_DAY, prepare: pkarrRelay().prepare });
+	});
+
+	test('«Use login key as admin» answered by another account’s passkey is refused in one line: no admin added, no passkey made (da-3y39q)', async () => {
+		await withWallClock(async (app) => {
+			const { page } = app;
+			const passkey = await authenticator(page, { hasPrf: true });
+			await app.goto('/sync');
+			assert.equal((await app.run(['sync', 'new-invite'])).code, 0);
+			await newPasskey(page);
+			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
+			const kept = await page.evaluate(() => localStorage.getItem('datum.account'));
+			const [mine] = await credentials(passkey);
+			// Another account's passkey, the only one the authenticator offers, and this tab signed in to the first.
+			await account(page).getByRole('button', { name: 'Sign out' }).click();
+			await newPasskey(page);
+			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
+			await passkey.cdp.send('WebAuthn.removeCredential', { authenticatorId: passkey.authenticatorId, credentialId: mine.credentialId });
+			await page.evaluate((v) => localStorage.setItem('datum.account', v), kept);
+			await app.reload();
+			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
+			assert.equal(await page.locator(`${WIDGET} .signed-in`).getAttribute('title'), JSON.parse(kept).key);
+			const chain = page.locator(`${WIDGET} .chain[data-db="datum"]`);
+			const calls = await countCalls(page);
+			await chain.getByRole('button', { name: 'Use login key as admin' }).click();
+			const failure = page.locator(`${WIDGET} .failure`);
+			await failure.waitFor();
+			assert.match(await failure.innerText(), /^That passkey is another account’s: no admin added\.$/);
+			assert.deepEqual((await chainOf(app)).admins, []);
+			assert.deepEqual(await calls(), { get: 1, create: 0 });
+			assert.equal((await credentials(passkey)).length, 1);
+		}, { ...AT_DATUM_DAY, prepare: pkarrRelay().prepare });
+	});
 
 	test('a browser that did not make the sign-in passkey knows it among the chain’s admins by its sign-in’s signature, and offers no other (da-wsx4k)', async () => {
 		await withWallClock(async (app) => {

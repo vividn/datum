@@ -521,24 +521,31 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                 SyncAdminAct::AddAdmin => {
                     // A passkey naming its account adds that key too, in one approval:
                     // datum.day moving a chain to one passkey for signing in and admin (da-wsx4k).
-                    if let Some(a) = serde_json::from_str::<Value>(&who)
-                        .ok()
-                        .and_then(|v| v["account"].as_str().map(String::from))
-                    {
-                        ensure!(!chain.is_open(), "an open chain takes its first admin alone: add the passkey, then its account");
+                    // `{"account"}` with no passkey is the account key alone: datum.day's «Use
+                    // login key as admin» where it never saw the passkey's public key (da-3y39q).
+                    let json = serde_json::from_str::<Value>(&who).ok();
+                    let account = json.as_ref().and_then(|v| v["account"].as_str());
+                    if let Some(a) = account {
                         ensure!(
                             a.strip_prefix("ed25519:")
                                 .and_then(chain::read_admin_secret)
                                 .is_some(),
                             "not an account key: {a}"
                         );
-                        if !chain.admins.iter().any(|x| x.key == a) {
-                            first.push(json!({"type": "add_admin", "key": a, "label": ACCOUNT}));
-                        }
                     }
-                    let (key, l) = match who.trim_start().starts_with('{') {
-                        true => passkey(&who)?,
-                        false => (
+                    let alone = json.as_ref().is_some_and(|v| v.get("publicKey").is_none());
+                    let (key, l) = match (account, who.trim_start().starts_with('{')) {
+                        (Some(a), true) if alone => (a.to_string(), ACCOUNT.to_string()),
+                        (Some(a), true) => {
+                            ensure!(!chain.is_open(), "an open chain takes its first admin alone: add the passkey, then its account");
+                            if !chain.admins.iter().any(|x| x.key == a) {
+                                first
+                                    .push(json!({"type": "add_admin", "key": a, "label": ACCOUNT}));
+                            }
+                            passkey(&who)?
+                        }
+                        (_, true) => passkey(&who)?,
+                        (_, false) => (
                             chain::ed25519_admin_key(&key_file(&who, true)?),
                             file_label(&who),
                         ),

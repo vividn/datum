@@ -88,8 +88,9 @@ passkey's PRF secret, asked with the fixed salt `datum.day account v1`, is the
 same on every device the passkey is on, and an account key is derived from it
 (HKDF-SHA256, info `datum account key v1`). A chain started while signed in
 has that key as its admin, so it is locked and the account's, and the passkey
-itself as an admin passkey, so one passkey signs in and approves; «Add admin»
-while signed in adds that passkey too, and makes none. A sign-in passkey
+itself as an admin passkey, so one passkey signs in and approves; on a chain with no
+admin, «Use login key as admin» asks that passkey once and adds it, or, where
+this device never learned its public key, the account key, and makes none. A sign-in passkey
 made before datum.day did both is offered once to be replaced by one that
 does both, which each chain of the account takes, the older one approving. No device keeps that key: it keeps a second key, which
 reads the account's record and signs nothing, and a browser keeps it until

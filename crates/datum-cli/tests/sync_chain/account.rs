@@ -421,3 +421,28 @@ fn the_sign_in_passkey_is_an_admin_of_the_chains_it_starts() {
         "{why}"
     );
 }
+
+#[test]
+fn an_open_chain_takes_the_account_key_alone_as_its_admin() {
+    // datum.day's «Use login key as admin» where it never saw the passkey's public key (da-3y39q).
+    let a = Copy::new();
+    a.ok(&["sync", "new-invite"]);
+    let account = format!(r#"{{"account":"{KEY}"}}"#);
+    a.ok(&["sync", "admin", "add", &account]);
+    let list = json(&a.ok(&["sync", "chain", "list", "--json"]));
+    let admins: Vec<_> = list["admins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| (a["key"].as_str().unwrap(), a["label"].as_str().unwrap()))
+        .collect();
+    assert_eq!(admins, [(KEY, "account")]);
+    // Locked by it: signed in, an invite is signed; signed out, it asks an admin.
+    signed_in(&a, &["sync", "new-invite"]);
+    assert!(a
+        .fails(&["sync", "new-invite"], "")
+        .contains("Approve an invite as a member, in sync chain"));
+    // Something that is no account key is refused.
+    let why = a.fails(&["sync", "admin", "add", r#"{"account":"ed25519:00"}"#], "");
+    assert!(why.contains("not an account key"), "{why}");
+}

@@ -686,22 +686,13 @@
 		doing(async () => {
 			// Signed in, the admin passkey is the sign-in passkey, no second credential (da-wsx4k); one this browser
 			// cannot name is made anew, for signing in and admin. A stored one proves itself first, by an
-			// assertion: a locked chain's approval, checked before the record is written, or one asked for.
+			// assertion: a locked chain's approval, checked before the record is written. A chain with no admin
+			// is «Use login key as admin»'s, below.
 			let passkey = $account && ((await recognise(dbs.flatMap((x) => x.admins ?? []))) ? provenPasskey() : accountPasskey());
 			let expect: string | undefined;
-			let why: string | undefined;
 			if (passkey && !provenPasskey() && d.admins?.length) expect = adminKeyOf(passkey) ?? undefined;
-			else if ($account && !provenPasskey() && !d.admins?.length) {
-				// A chain with no admin to approve: one assertion proves the sign-in passkey, kept here or among the
-				// admins a chain here removed, so one unlocked takes it again (da-eyxgc).
-				if (!(await proveSignIn(dbs.flatMap((x) => [...(x.admins ?? []), ...(x.removed ?? [])])))) {
-					if (passkey) throw new Error(NOT_THE_PASSKEY);
-					why = 'No chain here knows the passkey you signed in with: a new one is made, for signing in and admin. Name it';
-				}
-				passkey = provenPasskey();
-			}
 			if ($account && !passkey) {
-				const one = await movedToOne(why);
+				const one = await movedToOne();
 				if (!one) return void (said = 'No admin added: no passkey was named.');
 				if (one.moved.includes(d.db)) return;
 				passkey = one.passkey;
@@ -721,13 +712,32 @@
 		});
 
 	/**
+	 * «Use login key as admin» (da-3y39q): a chain with no admin takes the sign-in passkey, proven by one
+	 * assertion, never one made anew (vividn, 2026-12-01). Where no chain here named its public key, which an
+	 * assertion does not say, it takes the account key that assertion's PRF output is, which approves the same.
+	 */
+	const useLoginKey = (d: DbSync) =>
+		doing(async () => {
+			// Kept here, or named by a chain here, among its admins or those it removed (da-eyxgc).
+			const named = dbs.flatMap((x) => [...(x.admins ?? []), ...(x.removed ?? [])]);
+			const known = !!provenPasskey() || (await proveSignIn(named).catch((e: Error) => {
+				if (e.message === NOT_THE_PASSKEY) throw new Error('That passkey is another account’s: no admin added.');
+				throw e instanceof DOMException ? new Error('No admin added: the passkey did not answer.') : e;
+			}));
+			const passkey = known ? provenPasskey() : null;
+			ok(await syncAct(d.db, adminAddArgv(passkey ?? JSON.stringify({ account: $account!.key }))));
+			const key = passkey && adminKeyOf(passkey);
+			if (key) markOwn([key]);
+		});
+
+	/**
 	 * A new passkey that signs in and approves, for an account whose sign-in passkey this browser cannot name as
 	 * an admin (one made before da-wsx4k): signed in with it, a new account, and each chain here the old account
 	 * administers takes it and its account as admins, the older passkey approving. Its public key and the
 	 * databases moved; null if none was named.
 	 */
-	async function movedToOne(why = 'Name the passkey'): Promise<{ passkey: string; moved: string[] } | null> {
-		const label = await ask(why, 'make', 'datum');
+	async function movedToOne(): Promise<{ passkey: string; moved: string[] } | null> {
+		const label = await ask('Name the passkey', 'make', 'datum');
 		if (!label) return null;
 		const old = $account?.key;
 		const was = signedInWith();
@@ -762,7 +772,8 @@
 		const admins = dbs.flatMap((d) => d.admins ?? []);
 		if ($account) void recognise(admins).then((k) => (known = k));
 	});
-	const offerOne = $derived(!!$account && !known && !!signedInWith() && !notNow.includes($account.key));
+	// A chain with no admin is «Use login key as admin»'s: offered only where a chain here is locked (da-3y39q).
+	const offerOne = $derived(!!$account && !known && !!signedInWith() && !notNow.includes($account.key) && dbs.some((d) => d.admins?.length));
 	function notNowOne(): void {
 		notNow = [...notNow, $account!.key];
 		try {
@@ -1319,7 +1330,11 @@
 					<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => addAdmin(cur)}>Add passkey</button>
 				{:else}
 					<span>no admin: any device can add devices</span>
-					<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => addAdmin(cur)}>Add admin</button>
+					{#if $account}
+						<button type="button" class="command login-key" use:act={'open'} disabled={busy} onclick={() => useLoginKey(cur)}>Use login key as admin</button>
+					{:else}
+						<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => addAdmin(cur)}>Add admin</button>
+					{/if}
 				{/if}
 			</div>
 		{/if}
