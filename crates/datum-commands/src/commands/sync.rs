@@ -347,6 +347,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             label,
             admin_key,
             allow_unlock,
+            allow_unproven,
         } => {
             let chain = db.sync_chain()?;
             ensure!(chain.exists(), NO_CHAIN);
@@ -525,15 +526,38 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                     // login key as admin» where it never saw the passkey's public key (da-3y39q).
                     let json = serde_json::from_str::<Value>(&who).ok();
                     let account = json.as_ref().and_then(|v| v["account"].as_str());
-                    if let Some(a) = account {
-                        ensure!(
-                            a.strip_prefix("ed25519:")
-                                .and_then(chain::read_admin_secret)
-                                .is_some(),
-                            "not an account key: {a}"
-                        );
-                    }
                     let alone = json.as_ref().is_some_and(|v| v.get("publicKey").is_none());
+                    if let Some(a) = account {
+                        let public = a
+                            .strip_prefix("ed25519:")
+                            .and_then(chain::read_admin_secret);
+                        let public = public.with_context(|| format!("not an account key: {a}"))?;
+                        // Alone, an open chain's first admin locks it (da-dlguk): the key
+                        // proven by the account signed in here, as datum.day's «Use login key
+                        // as admin» proves it. A locked chain's admin signs for it.
+                        let locks = alone && chain.is_open();
+                        let me = if locks { self::account()? } else { None };
+                        if locks && me.as_ref().is_none_or(|m| m.public != public) {
+                            if let Some(m) =
+                                me.filter(|_| std::env::var_os("DATUM_ACCOUNT").is_some())
+                            {
+                                bail!(
+                                    "{a} is not the account signed in here ({}): no admin added",
+                                    m.key
+                                );
+                            }
+                            if !allow_unproven {
+                                let q = format!("{a} is a key this device can't prove: lock this chain under it?");
+                                let yes = std::io::stdin().is_terminal()
+                                    && super::question::is_yes(
+                                        &super::question::Question::yes_no(q, "lock", Some(false))
+                                            .ask()?,
+                                    );
+                                ensure!(yes, "{a} is no account signed in here, and the first admin locks this chain: \
+                                    sign in with its passkey (`datum sync login`), or pass --allow-unproven to lock it under that key");
+                            }
+                        }
+                    }
                     let (key, l) = match (account, who.trim_start().starts_with('{')) {
                         (Some(a), true) if alone => (a.to_string(), ACCOUNT.to_string()),
                         (Some(a), true) => {

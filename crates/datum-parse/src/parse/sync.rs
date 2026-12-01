@@ -399,6 +399,7 @@ fn parse_chain(rest: &mut Rest) -> Result<SyncCommand> {
                 label: None,
                 admin_key: o.get("admin-key"),
                 allow_unlock: false,
+                allow_unproven: false,
             }
         }
         // One device's purge is `expel <WHO> --unjoin` (da-c9fiy, da-zfss8).
@@ -447,6 +448,7 @@ fn parse_chain(rest: &mut Rest) -> Result<SyncCommand> {
                 label: None,
                 admin_key: o.get("admin-key"),
                 allow_unlock: false,
+                allow_unproven: false,
             }
         }
         Some("ack") => {
@@ -568,7 +570,12 @@ fn parse_admin(rest: &mut Rest) -> Result<SyncCommand> {
         Some("list") => SyncCommand::AdminList {
             show: Show::Default,
         },
-        Some("add") => act(rest, SyncAdminAct::AddAdmin, &["label"], &[])?,
+        Some("add") => act(
+            rest,
+            SyncAdminAct::AddAdmin,
+            &["label"],
+            &["allow-unproven"],
+        )?,
         Some("remove") => act(rest, SyncAdminAct::RemoveAdmin, &[], &["allow-unlock"])?,
         Some(other) => return Err(unknown("sync admin", other, SET)),
         None => return Err(missing("sync admin", SET)),
@@ -590,6 +597,7 @@ fn act(
         label: o.get("label"),
         admin_key: o.get("admin-key"),
         allow_unlock: o.on("allow-unlock"),
+        allow_unproven: o.on("allow-unproven"),
     })
 }
 
@@ -1351,7 +1359,8 @@ mod tests {
                 who: "b".into(),
                 label: None,
                 admin_key: None,
-                allow_unlock: false
+                allow_unlock: false,
+                allow_unproven: false
             }
         );
         let expel = |unjoin, wipe, yes, admin_key: Option<&str>| SyncCommand::Admin {
@@ -1365,6 +1374,7 @@ mod tests {
             label: None,
             admin_key: admin_key.map(Into::into),
             allow_unlock: false,
+            allow_unproven: false,
         };
         assert_eq!(
             p(&[
@@ -1424,7 +1434,8 @@ mod tests {
                 who: "b".into(),
                 label: None,
                 admin_key: Some("k".into()),
-                allow_unlock: false
+                allow_unlock: false,
+                allow_unproven: false
             }
         );
         assert!(parse_sync_cmd(&["chain", "role", "b", "admin"]).is_err());
@@ -1440,7 +1451,8 @@ mod tests {
                 who: "b".into(),
                 label: None,
                 admin_key: None,
-                allow_unlock: false
+                allow_unlock: false,
+                allow_unproven: false
             }
         );
         assert!(parse_sync_cmd(&["chain", "role", "b", "member", "--kit", "k"]).is_err());
@@ -1488,7 +1500,8 @@ mod tests {
                 who: "b".into(),
                 label: None,
                 admin_key: None,
-                allow_unlock: false
+                allow_unlock: false,
+                allow_unproven: false
             }
         );
         assert_eq!(
@@ -1582,7 +1595,8 @@ mod tests {
                 who: "k".into(),
                 label: Some("desk".into()),
                 admin_key: None,
-                allow_unlock: false
+                allow_unlock: false,
+                allow_unproven: false
             }
         );
         assert_eq!(
@@ -1592,11 +1606,24 @@ mod tests {
                 who: "k".into(),
                 label: None,
                 admin_key: None,
-                allow_unlock: true
+                allow_unlock: true,
+                allow_unproven: false
             }
         );
         // The flags are each act's own.
+        assert_eq!(
+            p(&["admin", "add", "k", "--allow-unproven"]),
+            SyncCommand::Admin {
+                act: SyncAdminAct::AddAdmin,
+                who: "k".into(),
+                label: None,
+                admin_key: None,
+                allow_unlock: false,
+                allow_unproven: true
+            }
+        );
         assert!(parse_sync_cmd(&["admin", "add", "k", "--allow-unlock"]).is_err());
+        assert!(parse_sync_cmd(&["admin", "remove", "k", "--allow-unproven"]).is_err());
         assert!(parse_sync_cmd(&["chain", "expel", "k", "--label", "x"]).is_err());
         for group in ["chain", "admin", "daemon", "pipe"] {
             let err = parse_sync_cmd(&[group]).unwrap_err().to_string();

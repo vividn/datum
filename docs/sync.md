@@ -90,7 +90,11 @@ same on every device the passkey is on, and an account key is derived from it
 has that key as its admin, so it is locked and the account's, and the passkey
 itself as an admin passkey, so one passkey signs in and approves; on a chain with no
 admin, «Use login key as admin» asks that passkey once and adds it, or, where
-this device never learned its public key, the account key, and makes none. A sign-in passkey
+this device never learned its public key, the account key, and makes none.
+The CLI takes the account key alone, `datum sync admin add '{"account":"ed25519:<hex>"}'`,
+only where it is the account signed in there (`DATUM_ACCOUNT`, else `datum sync login`'s): another
+account's is refused while `DATUM_ACCOUNT` names one, and one it cannot prove would lock an open chain
+under a key no one may hold, so it asks first on a terminal and off one takes `--allow-unproven`. A sign-in passkey
 made before datum.day did both is offered once to be replaced by one that
 does both, which each chain of the account takes, the older one approving. No device keeps that key: it keeps a second key, which
 reads the account's record and signs nothing, and a browser keeps it until

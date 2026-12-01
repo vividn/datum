@@ -428,7 +428,7 @@ fn an_open_chain_takes_the_account_key_alone_as_its_admin() {
     let a = Copy::new();
     a.ok(&["sync", "new-invite"]);
     let account = format!(r#"{{"account":"{KEY}"}}"#);
-    a.ok(&["sync", "admin", "add", &account]);
+    signed_in(&a, &["sync", "admin", "add", &account]);
     let list = json(&a.ok(&["sync", "chain", "list", "--json"]));
     let admins: Vec<_> = list["admins"]
         .as_array()
@@ -452,4 +452,59 @@ fn an_open_chain_takes_the_account_key_alone_as_its_admin() {
     // Something that is no account key is refused.
     let why = a.fails(&["sync", "admin", "add", r#"{"account":"ed25519:00"}"#], "");
     assert!(why.contains("not an account key"), "{why}");
+}
+
+/// The chain's admins, by key.
+fn admin_keys(c: &Copy) -> Vec<String> {
+    let list = json(&c.ok(&["sync", "chain", "list", "--json"]));
+    let admins = list["admins"].as_array().unwrap().iter();
+    admins
+        .map(|a| a["key"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn an_account_key_alone_is_proven_by_the_account_signed_in_or_locks_an_open_chain_only_when_told() {
+    // ístina on #2261 (da-dlguk): a key's format is no proof anyone here holds it.
+    let account = format!(r#"{{"account":"{KEY}"}}"#);
+    let add = ["sync", "admin", "add", account.as_str()];
+    // DATUM_ACCOUNT another account's: refused by name, the chain unchanged.
+    let a = Copy::new();
+    a.ok(&["sync", "new-invite"]);
+    let other = a
+        .cmd(&add)
+        .env("DATUM_ACCOUNT", "08".repeat(32))
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let why = String::from_utf8_lossy(&other.stderr);
+    assert!(!other.status.success());
+    assert!(why.contains("is not the account signed in here"), "{why}");
+    assert!(admin_keys(&a).is_empty());
+    // Signed in to no account and no terminal to ask on: refused, naming the flag.
+    let why = a.fails(&add, "y\n");
+    assert!(why.contains("--allow-unproven"), "{why}");
+    assert!(admin_keys(&a).is_empty());
+    // Told, it locks the chain under that key.
+    a.ok(&[&add[..], &["--allow-unproven"]].concat());
+    assert_eq!(admin_keys(&a), [KEY]);
+    // `datum sync login`'s kept account proves it too.
+    let b = Copy::new();
+    b.ok(&["sync", "new-invite"]);
+    keep(&b);
+    b.ok(&add);
+    assert_eq!(admin_keys(&b), [KEY]);
+    // A locked chain: an admin's signature stands behind it, as before.
+    let c = Copy::new();
+    c.ok(&["sync", "new-invite"]);
+    let admin = c.key("admin.key");
+    c.ok(&["sync", "admin", "add", &admin]);
+    c.ok(&[&add[..], &["--admin-key", admin.as_str()]].concat());
+    assert_eq!(admin_keys(&c).len(), 2);
+    // Signed in as that admin, another account's key is a co-admin, as with no account (vremya on #2269).
+    let other = json(&signed_in_as(&"08".repeat(32), &c, &["sync", "account"]))["key"].clone();
+    let co = serde_json::json!({ "account": other }).to_string();
+    signed_in(&c, &["sync", "admin", "add", &co]);
+    assert_eq!(admin_keys(&c).len(), 3);
+    assert!(admin_keys(&c).contains(&other.as_str().unwrap().to_string()));
 }

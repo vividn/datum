@@ -1270,7 +1270,7 @@ pub enum SyncCommand {
     Reenter,
     /// `datum sync chain expel <WHO> [--unjoin] [--wipe] [--yes]`,
     /// `datum sync chain role <WHO> member|reader|writer [--fields <F,…> | --kit <KIT>]`, `datum sync admin add <KEY>
-    /// [--label <L>]`, `datum sync admin remove <WHO> [--allow-unlock]`,
+    /// [--label <L>] [--allow-unproven]`, `datum sync admin remove <WHO> [--allow-unlock]`,
     /// each `[--admin-key <FILE>]` — a signed act on the chain.
     Admin {
         act: SyncAdminAct,
@@ -1279,6 +1279,9 @@ pub enum SyncCommand {
         admin_key: Option<String>,
         /// `admin remove` of the last admin opens the chain again.
         allow_unlock: bool,
+        /// `admin add` of an account key no account signed in here proves
+        /// locks an open chain under it with no question (da-dlguk).
+        allow_unproven: bool,
     },
     /// `datum sync admin list [--json]` — the chain's admins.
     AdminList {
