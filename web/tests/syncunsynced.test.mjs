@@ -95,11 +95,17 @@ test('while the first sync runs, every pane stays whole, bright and answering (d
 		// until the sync is over: looked at again and again, since a dim
 		// would come with the leader's word, after the first picture.
 		await app.page.locator('.band[data-days-ago="0"] svg.svg').waitFor();
+		// An instant of that stretch on today's band: an hour back, or half way
+		// since midnight when the hour back is yesterday's (the page in UTC, its
+		// clock two hours past the wall's, so from 22:00 to 23:00 every day).
+		const now = app.clock.at();
+		const at = Math.max(now - HOUR, (new Date(now).setUTCHours(0, 0, 0, 0) + now) / 2);
 		const looks = [];
+		const missed = [];
 		let looking = true;
 		const watching = (async () => {
 			while (looking) {
-				looks.push(await shownAt(app, app.clock.at() - HOUR).catch(() => null));
+				looks.push(await shownAt(app, at).catch((e) => (missed.push(e.message), null)));
 				await new Promise((r) => setTimeout(r, 100));
 			}
 		})();
@@ -125,7 +131,7 @@ test('while the first sync runs, every pane stays whole, bright and answering (d
 			await watching;
 		}
 		const seen = looks.filter(Boolean);
-		assert.ok(seen.length >= 10, `the stretch was looked at ${seen.length} times`);
+		assert.ok(seen.length >= 10, `the stretch was looked at ${seen.length} times${missed.length ? `; the first miss: ${missed[0]}` : ''}`);
 		const dimmed = seen.filter((look) => look.over.length || look.opacity !== 1);
 		assert.deepEqual(dimmed, [], `the stretch since the last sync was dimmed in ${dimmed.length} of ${seen.length} looks`);
 	});
