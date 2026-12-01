@@ -28,7 +28,8 @@ fn text(v: &JsValue, key: &str) -> String {
 
 /// The CLI, as the worker hands it over: `run(argv, stdin)` resolves to a
 /// process's `{code, stdout, stderr}`; `progress(done, of)` hears an
-/// apply's, and `serving(peer, on)` a served session begin and end.
+/// apply's, and `serving(peer, on, dialed)` a served session begin and end,
+/// or with `dialed` one it dialed past its handshake (da-6boja).
 struct Cli {
     run: Function,
     progress: Function,
@@ -254,6 +255,9 @@ impl Store for Cli {
         {
             d.carried |= on;
         }
+        let _ = self
+            .serving
+            .call3(&JsValue::NULL, &peer.into(), &on.into(), &JsValue::TRUE);
     }
 
     fn reached(&self, conn: &Connection) {

@@ -24,8 +24,11 @@
 // - Ops that ARRIVE are announced to this tab (`announceHere`); the other
 //   tabs heard already, from the process that applied them.
 // - REACHABILITY is held in memory, never stored: `online` while a session
-//   with the peer is open, dialed or served, `reachable` if it answered within `REACHABLE_MS`,
-//   else `offline` with when it was last seen. The leader posts it, with the
+//   with the peer is open, served or dialed past its handshake: a dial still
+//   waiting for an answer is `trying`, its reach as before (da-6boja).
+//   `reachable` if it answered within `REACHABLE_MS`, else `offline` with
+//   when it was last seen, here or by the record's last sync with it.
+//   The leader posts it, with the
 //   endpoint's id, on the `datum-sync` channel, so every tab shows the same.
 // - PAUSED (`datum sync pause`, da-wlbyx), it pushes nothing, and a session
 //   that reaches it is refused at the handshake. The state carries when, and
@@ -93,8 +96,10 @@ export type Reach = 'online' | 'reachable' | 'offline';
 export interface PeerState {
 	label: string;
 	reach: Reach;
-	/** When it last answered, ms since the epoch. */
+	/** When it last answered, ms since the epoch: this page's sessions, or the record's last sync (da-6boja). */
 	lastSeen?: number;
+	/** A dial to it waits for an answer. */
+	trying?: boolean;
 	/** How the last session with it failed, if it did. */
 	error?: string;
 }
@@ -217,7 +222,9 @@ function syncWorker(): Worker {
 		} else if ('served' in data) {
 			led.get(data.served)?.served(data);
 		} else if ('serving' in data) {
-			led.get(data.serving)?.serving(data.peer, data.on);
+			const leader = led.get(data.serving);
+			if (data.dialed) leader?.carrying(data.peer, data.on);
+			else leader?.serving(data.peer, data.on);
 		} else if ('progress' in data) {
 			led.get(data.progress)?.progress(data.done < data.of ? data : undefined);
 		} else {
@@ -360,6 +367,8 @@ export class Leader {
 	busy = new Map<string, Promise<void>>();
 	/** Per peer: the sessions it dialed that this endpoint is serving now (da-eglw0). */
 	serves = new Map<string, number>();
+	/** Per peer: the sessions this endpoint dialed that are past their handshake (da-6boja). */
+	carried = new Map<string, number>();
 	/** Per peer: who waits for this endpoint to stop serving it. */
 	unserved = new Map<string, (() => void)[]>();
 	again = new Set<string>();
@@ -608,6 +617,14 @@ export class Leader {
 		this.post();
 	}
 
+	/** A session this endpoint dialed to `peer` passed its handshake (`on`), or ended. */
+	carrying(peer: string, on: boolean): void {
+		const n = (this.carried.get(peer) ?? 0) + (on ? 1 : -1);
+		if (n > 0) this.carried.set(peer, n);
+		else this.carried.delete(peer);
+		this.post();
+	}
+
 	served(e: Extract<SyncEvent, { served: string }>): void {
 		// `serving` said it ended, a `sync diff` too; the push reads the
 		// vector before it compares, after `done` below has kept this one's.
@@ -689,14 +706,18 @@ export class Leader {
 		const now = Date.now();
 		const peers: Record<string, PeerState> = {};
 		for (const p of this.peers) {
-			const lastSeen = this.seen.get(p.endpoint);
-			const open = this.busy.has(p.endpoint) || this.serves.has(p.endpoint);
+			const at = [this.seen.get(p.endpoint), Date.parse(p.last_synced ?? '')].filter((t): t is number => Number.isFinite(t));
+			const lastSeen = at.length ? Math.max(...at) : undefined;
+			// A dial is online only once its peer answers its handshake (da-6boja).
+			const open = this.carried.has(p.endpoint) || this.serves.has(p.endpoint);
 			const reach: Reach = open
 				? 'online'
 				: lastSeen !== undefined && now - lastSeen < reachableMs()
 					? 'reachable'
 					: 'offline';
-			peers[p.endpoint] = { label: p.label, reach, lastSeen, error: this.errors.get(p.endpoint) };
+			// Busy and not open: a dial in flight that its peer has not answered yet.
+			const trying = !open && this.busy.has(p.endpoint) ? true : undefined;
+			peers[p.endpoint] = { label: p.label, reach, lastSeen, trying, error: this.errors.get(p.endpoint) };
 		}
 		const { db, endpoint, paused, applying, notices, relayed } = this;
 		return { db, endpoint, paused, applying, notices, relayed, peers };
