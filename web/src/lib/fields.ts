@@ -500,11 +500,6 @@ export interface Shelves {
 	outline: string | null;
 	/** Where the active section ends, or the strip with nothing active. */
 	section: number;
-	/**
-	 * What the rows pan under while the section stays, an SVG path: the
-	 * strip, and each row out to its own part of the section.
-	 */
-	backing: string;
 	/** The right edge of the furthest field. */
 	end: number;
 }
@@ -554,7 +549,6 @@ export function atRest(items: Shelved[], o: { height: number; rowH: number; gap:
 	const zone = (r: number) => active[r] ?? (r > first && r < last ? inner + 2 * o.gap : o.strip);
 	const section = lit.length ? Math.max(...lit.map((r) => active[r])) : o.strip;
 	const rest = lay((r) => zone(r) + o.gap, false);
-	const backing = `M0 0${Array.from({ length: n }, (_, r) => `H${zone(r)}V${(r + 1) * pitch}`).join('')}H0Z`;
 	let outline: string | null = null;
 	if (lit.length) {
 		const edge = (r: number) => (r === last ? topOf(r) + o.rowH + o.gap / 2 : (topOf(r) + o.rowH + topOf(r + 1)) / 2);
@@ -562,7 +556,7 @@ export function atRest(items: Shelved[], o: { height: number; rowH: number; gap:
 		outline = `M${inner} ${topOf(first) - o.gap / 2}${steps.join('')}H${inner}Z`;
 	}
 	const end = Math.max(section, ...rest.filter((x) => x !== undefined).map((x) => x - o.gap));
-	return { stands, rows, outline, section, backing, end };
+	return { stands, rows, outline, section, end };
 }
 
 /** One item of an open field's view (`opened`): its width as drawn, and whether a dotted outline goes round it. */

@@ -196,7 +196,7 @@ describe('collect at rest', () => {
 	// active zone, right now there is a big gap if one row has a lot of
 	// active states in it» (da-il6ni).
 	for (const side of ['left', 'right'])
-		test(`side: ${side}: each row's other fields stand right against its own active fields, not the widest row's; none is under the backing at rest, and panned, a row goes under its own part of the section and no further`, async () => {
+		test(`side: ${side}: each row's other fields stand right against its own active fields, not the widest row's; none is under the backing at rest, and panned, the section's fields go with their rows`, async () => {
 			await withApp(async (app) => {
 				// More in work's row than the room holds, so the rows pan.
 				const more = Array.from({ length: 8 }, (_, i) => at(`low_${i}`, 'occur', 0.9));
@@ -219,10 +219,6 @@ describe('collect at rest', () => {
 				const wide = Math.max(...spots.filter((s) => s.section === 'active' && s.row !== work.row).map(far));
 				const next = spots.filter((s) => s.section === 'recent' && s.row === work.row).sort((a, b) => near(a) - near(b))[0];
 				assert.ok(far(work) < wide, `work's row is the narrower: ${far(work)} against ${wide}`);
-				// Narrow enough to stay while the rows pan under it, so the backing is the section's and not the strip's.
-				// The time and duration section beside the strip (da-us1n1) is not counted against the half.
-				const when = (await beside(page, side)).width;
-				assert.ok(wide - far(side === 'left' ? { right: room.x } : { left: room.x + room.width }) - when <= room.width / 2, `the section is not frozen: ${wide}`);
 				assert.ok(near(next) - far(work) <= 2 * 6 + 1, `${next.field} ${near(next) - far(work)}px past work, the widest row ending at ${wide}`);
 				// Drawn, not under the backing the panned rows go under: each in the room, read among them (walk
 				// past the room's edge since the time and duration section, da-us1n1, stands beside the strip).
@@ -237,33 +233,17 @@ describe('collect at rest', () => {
 					assert.ok(hit, `${s.field} is covered`);
 				}
 
-				// Panned toward the section, a slow swipe the finger's length: work's row goes under
-				// its own part of the section, and shows past it where the widest row's part is wider.
-				// The strip's edge and past it the time and duration section's (da-us1n1), which no panned row goes under.
-				const strip = await beside(page, side);
-				const [edge, wideEdge, stripEdge] = [far(work) + 6, wide + 6, far(side === 'left' ? { right: strip.x + strip.width } : { left: strip.x })];
+				// Panned toward the section, a slow swipe the finger's length: work and the next past it move together
+				// (da-shhtd: no freeze frame of active states).
 				const y = (work.top + work.bottom) / 2;
 				await swipe(page, room.x + room.width * (side === 'left' ? 0.85 : 0.15), y, side === 'left' ? -80 : 80, 0, 8, 60, 200);
 				const moved = await until(
 					() => settled(page),
-					(now) => now.find((s) => s.field === 'read').left !== next.left || now.find((s) => s.field === 'read').right !== next.right
+					(now) => now.find((s) => s.field === next.field).left !== next.left
 				);
-				// Points along the row's panned fields, away from work's own button and from the edge itself.
-				const points = moved
-					.filter((s) => s.section === 'recent' && s.row === work.row)
-					.flatMap((s) => Array.from({ length: Math.floor((far(s) - near(s)) / 2) }, (_, i) => near(s) + 1 + 2 * i))
-					.filter((u) => u > stripEdge + 1 && (u < near(work) - 1 || u > far(work) + 1) && Math.abs(u - edge) > 1);
-				const hits = await page.evaluate(
-					({ xs, y }) => xs.map((x) => {
-						const el = document.elementFromPoint(x, y);
-						return el?.closest('svg.backing') ? 'backing' : (el?.closest('[data-field]')?.dataset.field ?? String(el?.className));
-					}),
-					{ xs: points.map((u) => (side === 'left' ? u : -u)), y }
-				);
-				const wrong = points.flatMap((u, i) => ((u < edge) === (hits[i] === 'backing') ? [] : [`${hits[i]} at ${u}`]));
-				assert.deepEqual(wrong, [], `work's part of the section ends at ${edge}`);
-				assert.ok(points.some((u) => u < edge), 'nothing panned under the section');
-				assert.ok(points.some((u) => u > edge && u < wideEdge - 1), `nothing panned between ${edge} and the widest row's ${wideEdge}`);
+				const went = (f, was) => moved.find((s) => s.field === f).left - was.left;
+				assert.ok(Math.abs(went(next.field, next)) > 40, `${next.field} panned ${went(next.field, next)}px`);
+				assert.ok(Math.abs(went('work', work) - went(next.field, next)) <= 1, `work panned ${went('work', work)}px, ${next.field} ${went(next.field, next)}px`);
 			}, AT_REST);
 		});
 
@@ -636,7 +616,7 @@ describe('collect at rest on a phone', () => {
 		return last;
 	};
 
-	test('a fast swipe pans on past the finger and a slow one does not; the strip and the section stay', async () => {
+	test('a fast swipe pans on past the finger and a slow one does not; the active section pans with them', async () => {
 		await withApp(async (app) => {
 			await seeded(app, CROWD);
 			const { page } = app;
@@ -656,7 +636,8 @@ describe('collect at rest on a phone', () => {
 			const fast = (await rests(page)) - slow;
 			assert.ok(fast > 160, `a fast swipe of 80px panned ${fast}px`);
 
-			assert.deepEqual(await mood(), before, 'the active section moved');
+			// da-shhtd: the active field pans as far as the rows, under the strip.
+			assert.ok(Math.abs((await mood()).x - (before.x - slow - fast)) <= 1, `mood at ${(await mood()).x}, panned ${slow + fast}px from ${before.x}`);
 
 			// The mirror pans the other way: rows run leftward, so a finger moving right brings older fields in.
 			await pickOption(page, 'bar', 'side', 'right');
@@ -745,4 +726,45 @@ describe('collect at rest on a phone', () => {
 			assert.ok(Math.abs(back - 40) <= 2, `a slow swipe of 40px from the strip panned the rows ${back}px`);
 		}, AT_REST);
 	});
+});
+
+// da-shhtd, vividn, 2026-12-01: «please remove the freeze frame of active states in the collect widget it feels
+// off, and unintuitive», and «the now and time sections should definitely remain frozen on the collect widget when
+// you pan. Only the fields should scroll».
+describe('collect at rest: the active fields pan with their rows', () => {
+	const SCREENS = {
+		desktop: { viewport: { width: 1000, height: 800 }, home: ON_COLLECT, clock: todayAt(15) },
+		phone: { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true }, home: ON_COLLECT, clock: todayAt(15) }
+	};
+	/** A few active fields, one a row so the section is narrow (the parent froze it under half the widget), and more in the middle row than any room holds. */
+	const MANY = Array.from({ length: 20 }, (_, i) => at(`field_${String(i).padStart(2, '0')}`, 'occur', 0.5));
+	const ACTIVE = [at('mood', 'switch', 0.5, { allowed_states: ['good'] }), at('work', 'start', 0.9), at('tea', 'start', 0.1)];
+	const STAY = ['section.pane[data-title="collect"] [data-strip]', 'section.pane[data-title="collect"] [data-when]'];
+
+	for (const [name, screen] of Object.entries(SCREENS))
+		test(`${name}: a pan moves every field the same, the active ones too; the strip and the time section stay`, async () => {
+			await withApp(async (app) => {
+				await seeded(app, [...ACTIVE, ...MANY, 'switch mood good', 'start work', 'start tea']);
+				const { page } = app;
+				assert.equal(await page.locator(ROOM).getAttribute('data-pans'), 'x', 'the rows fit: nothing to pan');
+				const before = await until(() => settled(page), (spots) => spots.filter((s) => s.section === 'active').length === 3);
+				const stay = () => Promise.all(STAY.map((s) => page.locator(s).boundingBox()));
+				const stood = await stay();
+				const room = await page.locator(ROOM).boundingBox();
+				const [x, y] = [room.x + room.width * 0.85, before.find((s) => s.field === 'field_00').top + 4];
+				// Slow, and held still before it lifts: the pan is the finger's.
+				if (name === 'phone') await swipe(page, x, y, -80, 0, 8, 60, 200);
+				else {
+					await page.mouse.move(x, y);
+					await page.mouse.down();
+					for (let i = 1; i <= 8; i++) await page.mouse.move(x - i * 10, y);
+					await page.mouse.up();
+				}
+				const after = await until(() => settled(page), (spots) => spots.find((s) => s.field === 'field_00').left !== before.find((s) => s.field === 'field_00').left);
+				const moved = Object.fromEntries(after.map((s) => [s.field, s.left - before.find((b) => b.field === s.field).left]));
+				assert.ok(Math.abs(moved.field_00 + 80) <= 2, `the rows panned ${moved.field_00}px of 80`);
+				for (const f of ['mood', 'work', 'tea']) assert.ok(Math.abs(moved[f] - moved.field_00) <= 1, `${f} panned ${moved[f]}px, the rows ${moved.field_00}px`);
+				assert.deepEqual(await stay(), stood, 'the strip or the time section moved');
+			}, screen);
+		});
 });

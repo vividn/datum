@@ -30,8 +30,10 @@
 	load and on coming back to the foreground). A drag pans those sideways,
 	gliding on after a swipe, stretching past either end and springing back
 	(da-3bo6b), and up and down scrolls the page (da-tsomc);
-	the strip and the active section stay, until the section is wider than
-	half the widget and pans with them. A field
+	the strip and the time section stay, and the active section pans with
+	the rest at any width (da-shhtd, vividn, 2026-12-01: «the now and time
+	sections should definitely remain frozen on the collect widget when you
+	pan. Only the fields should scroll»). A field
 	that starts glides into the section, and one that ends out of it into the
 	first slot of its row (`bumped`). While two fingers are down, and until
 	the rows have settled after the last is up, no tap logs or opens anything
@@ -535,8 +537,6 @@
 			{ height: paneH, rowH, gap: GAP, strip: rowsFrom }
 		)
 	);
-	/** The strip and the active section stay while the section is under half the widget, the time section beside the strip not counted; past it the section pans too. */
-	const frozen = $derived(shelves.section - whenW <= paneW / 2);
 	/** Each active field's band on the strip, a tap's target over its picture. */
 	const nowBands = $derived(fields.filter((b) => b.active && !b.ignored));
 	// The other side pans the other way: a pan kept from the last starts again at the strip.
@@ -1645,20 +1645,18 @@
 				{:else if resting}
 					<!-- At rest (da-lw7ue): the strip, the active section, then each row by recency. -->
 					<svg class="backing" aria-hidden="true">
-						<path d={frozen ? shelves.backing : `M0 0H${rowsFrom}V${paneH}H0Z`} transform={side === 'right' ? `matrix(-1 0 0 1 ${paneW} 0)` : undefined} />
+						<path d={`M0 0H${rowsFrom}V${paneH}H0Z`} transform={side === 'right' ? `matrix(-1 0 0 1 ${paneW} 0)` : undefined} />
 					</svg>
 					{#if shelves.outline}
-						<svg class="dotted" class:frozen style:transform={frozen ? null : `translateX(${shift.x}px)`} aria-hidden="true">
+						<svg class="dotted" style:transform="translateX({shift.x}px)" aria-hidden="true">
 							<path d={shelves.outline} transform={side === 'right' ? `matrix(-1 0 0 1 ${paneW} 0)` : undefined} />
 						</svg>
 					{/if}
 					{#each clustered as button (button.field)}
 						{@const stand = shelves.stands.get(button.field)}
-						{@const pinned = button.active && frozen}
 						<div
 							class="spot shelf"
 							class:glide
-							class:pinned
 							style:--glide="{GLIDE_MS}ms"
 							data-role="field"
 							data-row={shelves.rows.get(button.field)}
@@ -1666,7 +1664,7 @@
 							data-promoted={first.includes(button.field) ? '' : undefined}
 							style:left="{across(stand?.x ?? 0, button.field)}px"
 							style:top="{stand?.top ?? 0}px"
-							style:transform={pinned ? null : `translateX(${shift.x}px)`}
+							style:transform="translateX({shift.x}px)"
 							use:sized={`f:${button.field}`}
 						>
 							{@render fieldButton(button)}
@@ -2104,11 +2102,11 @@
 		top: 0;
 	}
 
-	/* At rest (da-lw7ue): the strip and, while it is frozen, the active
-	   section stand over the rows that pan under them, each row under its
-	   own part of the section (da-il6ni). A field's place glides (`glide`);
-	   one leaving the section keeps above the backing until it has left it,
-	   and one entering rises above it at once. */
+	/* At rest (da-lw7ue): the strip and the time section stand over the
+	   rows, the active section's among them, which pan under them
+	   (da-shhtd, vividn, 2026-12-01: «remove the freeze frame of active
+	   states in the collect widget it feels off, and unintuitive»). A
+	   field's place glides (`glide`). */
 	.backing {
 		position: absolute;
 		inset: 0;
@@ -2179,14 +2177,6 @@
 		stroke-linecap: round;
 	}
 
-	.dotted.frozen {
-		z-index: 2;
-	}
-
-	.spot.shelf {
-		transition: z-index 0s var(--glide);
-	}
-
 	/* The rows' zoom (da-l1z6h): the button and all in it, so its slot,
 	   which `atRest` counts the rows from, is measured at the zoom. The
 	   button is FieldChip.svelte's, so the rule reaches it as :global. */
@@ -2197,20 +2187,7 @@
 	.spot.shelf.glide {
 		transition:
 			left var(--glide) ease-out,
-			top var(--glide) ease-out,
-			z-index 0s var(--glide);
-	}
-
-	.spot.shelf.pinned {
-		z-index: 2;
-		transition: z-index 0s;
-	}
-
-	.spot.shelf.pinned.glide {
-		transition:
-			left var(--glide) ease-out,
-			top var(--glide) ease-out,
-			z-index 0s;
+			top var(--glide) ease-out;
 	}
 
 	@media (prefers-reduced-motion: reduce) {
