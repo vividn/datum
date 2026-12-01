@@ -782,7 +782,7 @@ impl Db {
     }
 
     /// Borrow the underlying connection. Low-level — callers should prefer
-    /// the typed API; this is intended for `datum db migrate`, `datum info`,
+    /// the typed API; this is intended for `datum db migrate`, `datum db info`,
     /// and other schema-level tooling.
     pub fn conn(&self) -> &rusqlite::Connection {
         &self.conn

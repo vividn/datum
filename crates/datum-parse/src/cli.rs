@@ -131,9 +131,8 @@ pub enum Command {
     /// (or declared by the user) and render the rows. Slice 4 (da-d4t.4).
     View(ViewArgs),
 
-    Info(InfoArgs),
     /// `datum db <subcommand>` — DB-lifecycle group. Houses every database
-    /// administration verb: `purge`, `backup`, `restore`,
+    /// administration verb: `info` (and `db` alone), `purge`, `backup`, `restore`,
     /// `migrate`, `v2import` (da-33g consolidated the standalone verbs).
     Db(DbCommand),
 
@@ -274,7 +273,7 @@ pub struct ConfigShowArgs {
 
 // ─── Info ─────────────────────────────────────────────────────────
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct InfoArgs {
     pub target: Option<String>,
     pub all: bool,
@@ -308,6 +307,9 @@ pub struct ReparseArgs {
 
 #[derive(Debug)]
 pub enum DbCommand {
+    /// `datum db info [TARGET] [--all]`, and `datum db` alone — health and
+    /// metadata of a database (da-demfi; it was the top-level `info`).
+    Info(InfoArgs),
     /// `datum db purge` — drop every datum table and rebuild from scratch.
     Purge(DbPurgeArgs),
     /// `datum backup <PATH>` (`db backup`) — dump live entries to JSONL or

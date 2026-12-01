@@ -1,6 +1,6 @@
 //! The `integrity` checker: the pending stored warnings, the live repeated
 //! states (da-acft) and the contested keys sync left (da-05rkv). SQLite's own
-//! check of the file reads every page, so it is `datum info`'s (da-rryi4).
+//! check of the file reads every page, so it is `datum db`'s (da-rryi4).
 
 use std::collections::BTreeSet;
 

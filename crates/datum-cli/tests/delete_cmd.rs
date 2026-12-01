@@ -604,7 +604,7 @@ fn a_failed_spec_drop_does_not_hide_the_entry_failure() {
 /// A second word after the one target is refused, not dropped (da-6eefa).
 /// On datum.day a tapped row's hid sits in the pill, so `del nope9` runs as
 /// `del <hid> nope9` — it used to delete the row, exit 0 and say nothing of
-/// `nope9`. The same parse served `undo`, `redo`, `history`, `info`, `count`
+/// `nope9`. The same parse served `undo`, `redo`, `history`, `db info`, `count`
 /// and `ids`.
 #[test]
 fn an_extra_word_is_refused_by_name_and_nothing_is_deleted() {
@@ -616,7 +616,7 @@ fn an_extra_word_is_refused_by_name_and_nothing_is_deleted() {
         ["del", hid, "nope9"].as_slice(),
         &["revert", hid, "nope9"],
         &["history", hid, "nope9"],
-        &["info", file, "nope9"],
+        &["db", "info", file, "nope9"],
         &["count", "coffee", "nope9"],
         &["ids", "coffee", "nope9"],
     ] {

@@ -355,7 +355,7 @@ impl TimeFlags {
 /// silently drops time flags for these (Rule 4 second sentence).
 const TIME_IRRELEVANT_VERBS: &[&str] = &[
     "add", "note", "alias", "rekey", "edit", "config", "db", "setup", "spec", "help", "ids",
-    "count", "fields", "states", "check", "grep", "info",
+    "count", "fields", "states", "check", "grep",
 ];
 
 /// Does this verb consume time flags? `false` for `add`, `alias`, etc.

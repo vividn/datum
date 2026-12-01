@@ -1,4 +1,4 @@
-//! `datum info` and `datum db migrate` integration tests (da-ndd.11).
+//! `datum db info` and `datum db migrate` integration tests (da-ndd.11).
 
 use crate::common;
 
@@ -51,7 +51,36 @@ fn info_runs_against_active_db() {
         .state(serde_json::json!(2))
         .insert(&db);
     // info should dispatch cleanly.
-    run_cli(&["--db", path, "info"], &db).expect("info dispatch");
+    run_cli(&["--db", path, "db", "info"], &db).expect("info dispatch");
+}
+
+/// da-demfi: `datum db` alone prints what `datum db info` does, and
+/// the top-level word `info` is no command any more.
+#[test]
+fn bare_db_is_db_info() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("d.db");
+    let run = |args: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+            .env("DATUM_DB", &path)
+            .env("DATUM_HOME", tmp.path())
+            .env("DATUM_CONFIG_HOME", tmp.path().join("config"))
+            .env("NO_COLOR", "1")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(run(&["occur", "coffee", "-y"]).status.success());
+    let (bare, info) = (run(&["db"]), run(&["db", "info"]));
+    assert!(bare.status.success(), "{bare:?}");
+    assert!(String::from_utf8_lossy(&bare.stdout).contains("fields:   1 tracked"));
+    assert_eq!(bare.stdout, info.stdout);
+    let gone = run(&["info"]);
+    assert!(!gone.status.success());
+    assert!(
+        String::from_utf8_lossy(&gone.stderr).contains("unknown subcommand: 'info'"),
+        "{gone:?}"
+    );
 }
 
 #[test]
@@ -144,9 +173,15 @@ fn info_reports_without_rewriting() {
     );
 
     for (args, rows) in [
-        (vec!["info", "--all"], vec![&old_row, &new_row]),
-        (vec!["info", old_path.to_str().unwrap()], vec![&old_row]),
-        (vec!["info", new_path.to_str().unwrap()], vec![&new_row]),
+        (vec!["db", "info", "--all"], vec![&old_row, &new_row]),
+        (
+            vec!["db", "info", old_path.to_str().unwrap()],
+            vec![&old_row],
+        ),
+        (
+            vec!["db", "info", new_path.to_str().unwrap()],
+            vec![&new_row],
+        ),
     ] {
         let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
             .env_remove("DATUM_DB")
@@ -191,7 +226,7 @@ fn info_last_write_reads_modify_time() {
             .env("DATUM_CONFIG_HOME", tmp.path().join("config"))
             .env("NO_COLOR", "1")
             .env("TZ", "UTC")
-            .args(["info", path.to_str().unwrap()])
+            .args(["db", "info", path.to_str().unwrap()])
             .output()
             .unwrap();
         assert!(out.status.success(), "{out:?}");
@@ -216,7 +251,7 @@ fn info_last_write_reads_modify_time() {
     );
 }
 
-/// `datum info <path>` with colour forced `color`: (exit ok, stdout, stderr).
+/// `datum db info <path>` with colour forced `color`: (exit ok, stdout, stderr).
 fn info_on(tmp: &std::path::Path, path: &std::path::Path, color: &str) -> (bool, String, String) {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
         .env_remove("DATUM_DB")
@@ -225,7 +260,7 @@ fn info_on(tmp: &std::path::Path, path: &std::path::Path, color: &str) -> (bool,
         .env("FORCE_COLOR", color)
         .env_remove("NO_COLOR")
         .env("TZ", "UTC")
-        .args(["info", path.to_str().unwrap()])
+        .args(["db", "info", path.to_str().unwrap()])
         .output()
         .unwrap();
     (

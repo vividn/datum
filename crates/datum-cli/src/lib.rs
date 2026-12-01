@@ -992,14 +992,15 @@ fn dispatch_single(cli: Cli, opened: Option<Db>) -> Result<()> {
 
     if matches!(
         &cli.command,
-        Command::Info(InfoArgs { all: true, .. })
-            | Command::Info(InfoArgs {
+        Command::Db(DbCommand::Info(InfoArgs { all: true, .. }))
+            | Command::Db(DbCommand::Info(InfoArgs {
                 target: Some(_),
                 ..
-            })
+            }))
     ) && cli.db.is_none()
         // A missing active database is reported `✗ (missing)`, as a TARGET is.
-        || matches!(&cli.command, Command::Info(_)) && missing(cli.db.as_deref()).is_some()
+        || matches!(&cli.command, Command::Db(DbCommand::Info(_)))
+            && missing(cli.db.as_deref()).is_some()
     {
         drop(opened);
         let placeholder = datum_core::db::Db::open_in_memory()?;

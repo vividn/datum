@@ -107,7 +107,7 @@ export const MENUS = {
 		...LOG_COMMANDS.map((name): CommandButton => ({ name, label: name, press: 'pend', next: 'tap' })),
 		...fills(['remark', 'flag', 'update', 'retime', 'delete', 'revert'])
 	],
-	read: fills(['tail', 'now', 'stats', 'get', 'history', 'grep', 'fields', 'count', 'info', 'check']),
+	read: fills(['tail', 'now', 'stats', 'get', 'history', 'grep', 'fields', 'count', 'check']),
 	fields: fills(['setup', 'track', 'ignore', 'alias', 'rename']),
 	settings: [...fills(['config']), HELP],
 	sync: [SYNC, CONFLICTS]
@@ -173,7 +173,6 @@ export const ICONS: Record<string, string> = {
 	grep: 'M7 2.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9zM10.3 10.3l3.2 3.2',
 	fields: '≡',
 	count: 'Σ',
-	info: 'i',
 	check: '✓',
 	setup: '⊞',
 	track: '+',

@@ -72,8 +72,7 @@ ADMIN:
   backup       Back up a database: one file, or a rotation on a schedule
   import       Import entries from JSONL or CSV rows, every row or none
   export       Print entries as the JSONL rows `import` reads
-  db           DB-lifecycle (purge, backup, restore, migrate, v2import, config, rename, ops)
-  info         Show health/metadata for DB(s)
+  db           DB-lifecycle (info, purge, backup, restore, migrate, v2import, config, rename, ops)
   config       Show or manage user configuration
   completions  Shell tab completion: print, install or remove the script
   install      Set datum up: tab completion, the sync daemon, backups and upgrades
@@ -1032,7 +1031,7 @@ fn nowview_help_documents_the_orientation() {
 
 /// da-803mk: `help --json` names `db`'s subcommands outright, so the web's
 /// commands widget drills into them instead of parsing usage lines — and
-/// says `db` alone does not run while `sync` alone does.
+/// says `db` alone runs (`db info`, da-demfi) as `sync` alone does.
 #[test]
 fn help_json_lists_db_subcommands() {
     let table: serde_json::Value = serde_json::from_str(&render_json()).unwrap();
@@ -1055,6 +1054,7 @@ fn help_json_lists_db_subcommands() {
     assert_eq!(
         names,
         [
+            "info",
             "purge",
             "backup",
             "restore",
@@ -1066,8 +1066,15 @@ fn help_json_lists_db_subcommands() {
             "ops"
         ]
     );
-    assert_eq!(db["subcommands"][1]["usage"].as_array().unwrap().len(), 5);
-    assert_eq!(db["bare"], false);
+    assert_eq!(db["subcommands"][2]["usage"].as_array().unwrap().len(), 5);
+    // `datum db` alone is `datum db info` (da-demfi), and `info` is no
+    // command of its own.
+    assert_eq!(db["bare"], true);
+    assert!(!table
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["name"] == "info"));
     assert_eq!(entry("sync")["bare"], true);
     assert_eq!(entry("conflicts")["bare"], true);
     assert_eq!(entry("moment")["subcommands"], serde_json::json!([]));
@@ -1151,8 +1158,8 @@ fn help_json_subcommands_are_the_parsers() {
         }
     }
     assert_eq!(
-        named, 5,
-        "db, alias, kit, config and completions name their set"
+        named, 4,
+        "alias, kit, config and completions name their set; db alone is `db info`"
     );
 }
 

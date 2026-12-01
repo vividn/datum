@@ -1,4 +1,4 @@
-//! da-6dv66, da-rryi4: `datum info` asks SQLite of the file. A page no
+//! da-6dv66, da-rryi4: `datum db info` asks SQLite of the file. A page no
 //! command's table holds, spoiled, is found by `PRAGMA quick_check`, named,
 //! and fails the command; the same file before the damage is whole. `datum
 //! check` reads no page it has no reason to, so it no longer asks.
@@ -40,7 +40,7 @@ fn info_names_a_malformed_page_outside_datums_tables() {
         .unwrap();
     drop(conn);
 
-    let clean = datum(&db, &["info"]);
+    let clean = datum(&db, &["db", "info"]);
     let said = String::from_utf8_lossy(&clean.stdout);
     assert!(clean.status.success(), "clean file: {said}");
     assert!(said.contains("file:     ✓"), "{said}");
@@ -50,7 +50,7 @@ fn info_names_a_malformed_page_outside_datums_tables() {
     file.write_all(&vec![0xff; size as usize]).unwrap();
     drop(file);
 
-    let spoiled = datum(&db, &["info"]);
+    let spoiled = datum(&db, &["db"]);
     let said = String::from_utf8_lossy(&spoiled.stdout);
     assert!(!spoiled.status.success(), "{said}");
     assert!(said.contains("file:     ✗"), "{said}");

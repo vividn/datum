@@ -5,6 +5,7 @@ use super::commands::sub;
 use super::spec::SubcommandSpec;
 
 pub(super) const DB_SUBCOMMANDS: &[SubcommandSpec] = &[
+    sub("info", &["datum db info [TARGET] [--all]"]),
     sub(
         "purge",
         &[

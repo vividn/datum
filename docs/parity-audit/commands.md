@@ -37,7 +37,7 @@ Reference points:
 | setup | ✗ | ✓ | — | field schemas in DB |
 | alias | ✗ | ✓ | — | DB-backed CLI aliases |
 | track / ignore | ✗ | ✓ | — | tracked-fields registry |
-| info | ✗ | ✓ | — | multi-DB health view |
+| db info | ✗ | ✓ | — | multi-DB health view |
 | config | ✗ | ✓ | — | `datumrc.toml` introspection |
 | conflicts | ✗ | ✓ | — | D5 conflict queue (see `da-gnj.5`) |
 | history / undo / why | ✗ | ✓ | — | EntryHistory trail (see `da-gnj.4`) |
@@ -443,7 +443,9 @@ Most datum `Cmd.test.ts` suites have **not** been mechanically ported.
 - **Notes:** track can override per-field or per-state colors. Ignore
   hides a field without losing its tracked status permanently.
 
-### info (daydumb only)
+### db info (daydumb only)
+
+`datum db info`, and `datum db` alone; the top-level `info` until da-demfi.
 
 - **Purpose:** multi-DB health/metadata view.
 - **Flags:** optional `target` (name or path), `--all` (iterate

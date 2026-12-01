@@ -357,7 +357,6 @@ fn parse_tail(tail: &[&str], fallback: Option<Show>) -> Result<Cli> {
         "nowview" => Command::Nowview(parse_nowview_args(rest)?),
         "view" => Command::View(parse_view_args(rest)?),
 
-        "info" => Command::Info(parse_info_args(rest)?),
         // `db purge --chain` is `sync chain purge --data`, spelled where a
         // person looks for a purge (da-2bb7z, da-n0zx1): one command, two names.
         "db" if rest.first() == Some(&"purge") && rest.contains(&"--chain") => {

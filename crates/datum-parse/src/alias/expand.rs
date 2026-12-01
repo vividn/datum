@@ -147,7 +147,6 @@ pub const KNOWN_SUBCOMMANDS: &[&str] = &[
     "flag",
     "meta",
     "kit",
-    "info",
     "db",
     "backup",
     "config",

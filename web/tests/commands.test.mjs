@@ -268,14 +268,15 @@ describe('the bar of commands', () => {
 // instead.» Which are subcommands is `datum help --json`'s to say.
 describe('a command with subcommands drills into them', () => {
 	const back = (page) => commands(page).locator('button[data-back]');
-	const DB = ['purge', 'backup', 'restore', 'migrate', 'v2import', 'config', 'attachment', 'rename', 'ops'];
+	const DB = ['info', 'purge', 'backup', 'restore', 'migrate', 'v2import', 'config', 'attachment', 'rename', 'ops'];
 
 	test('db shows its subcommands under back, and migrate fills `db migrate `', async () => {
 		await onPage(async ({ page }) => {
 			await commands(page).locator('button[data-command="db"]').click();
 			await back(page).waitFor();
 			assert.equal((await back(page).innerText()).trim(), 'back');
-			assert.deepEqual(await drawn(page), ['help', ...DB], 'Help stays, to explain a subcommand');
+			// `db` alone runs, as `db info` (da-demfi), so it is drawn before its subcommands.
+			assert.deepEqual(await drawn(page), ['help', 'db', ...DB], 'Help stays, to explain a subcommand');
 			assert.equal((await line(page)).text, '', '`db ` runs nothing, so a tap never writes it');
 
 			await tap(page, 'db migrate');

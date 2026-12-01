@@ -4,7 +4,7 @@
 //! `fields --json` and `get_tracked_fields` used to disagree about the
 //! field whose state map entry is ABSENT — the all-timeless field
 //! (`add`/`note`/`-T`) and the field that is nothing but a spec. `fields`
-//! called it tracked and drew its button; `info` and `now` called it
+//! called it tracked and drew its button; `db info` and `now` called it
 //! ignored. One field, counted both ways one command over. These three
 //! surfaces now read the one rule, so each of these tests asserts all
 //! three against the same db.
@@ -56,7 +56,7 @@ fn a_timeless_only_field_is_tracked_on_every_surface() {
     assert_eq!(
         tracked_ignored_counts(&db).unwrap(),
         (1, 0),
-        "`info`'s tally"
+        "`db info`'s tally"
     );
     assert!(!now_json_calls_it_ignored(&db, "idea"));
 }
@@ -72,7 +72,7 @@ fn a_declared_but_unlogged_field_is_tracked_on_every_surface() {
     assert_eq!(
         tracked_ignored_counts(&db).unwrap(),
         (1, 0),
-        "`info`'s tally"
+        "`db info`'s tally"
     );
     assert!(!now_json_calls_it_ignored(&db, "sleep"));
 }
@@ -89,7 +89,7 @@ fn ignoring_a_timeless_only_field_still_ignores_it() {
     assert_eq!(
         tracked_ignored_counts(&db).unwrap(),
         (0, 1),
-        "`info`'s tally"
+        "`db info`'s tally"
     );
     assert!(now_json_calls_it_ignored(&db, "idea"));
 }

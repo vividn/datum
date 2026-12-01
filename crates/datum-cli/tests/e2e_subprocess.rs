@@ -380,7 +380,7 @@ fn subprocess_setup_state_named_after_a_command_warns_on_stderr() {
 
 /// da-oo6tr: a read of a database that does not exist exits non-zero,
 /// names the path and leaves no file; a write creates it, and then the
-/// read runs and writes no rows. `info` says it is missing and exits 0.
+/// read runs and writes no rows. `db info` says it is missing and exits 0.
 /// The spec, alias and sync status reads too (da-ov6x5).
 #[test]
 fn subprocess_read_of_a_missing_db_errors_and_a_write_creates_it() {
@@ -405,11 +405,11 @@ fn subprocess_read_of_a_missing_db_errors_and_a_write_creates_it() {
         );
         assert!(!env.db.exists(), "{read:?} created the db");
     }
-    // `info` reports it missing, as it does a TARGET, and creates nothing.
-    let out = env.run(&["info"]);
-    assert_ok(&out, "info");
+    // `db` (`db info`) reports it missing, as it does a TARGET, and creates nothing.
+    let out = env.run(&["db"]);
+    assert_ok(&out, "db");
     assert!(String::from_utf8_lossy(&out.stdout).contains("✗ (missing)"));
-    assert!(!env.db.exists(), "info created the db");
+    assert!(!env.db.exists(), "db info created the db");
     assert_ok(&env.run(&["occur", "coffee"]), "occur");
     assert!(env.db.exists());
     let out = env.run(&["now"]);

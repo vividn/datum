@@ -50,7 +50,7 @@ import {
 const ROW = ['undo', 'write', 'read', 'fields', 'kit', 'db', 'sync', 'settings'];
 const SUBMENUS = {
 	write: ['moment', 'on', 'off', 'change', 'record', 'allday', 'remark', 'flag', 'update', 'retime', 'delete', 'revert'],
-	read: ['tail', 'now', 'stats', 'get', 'history', 'grep', 'fields', 'count', 'info', 'check'],
+	read: ['tail', 'now', 'stats', 'get', 'history', 'grep', 'fields', 'count', 'check'],
 	fields: ['setup', 'track', 'ignore', 'alias', 'rename'],
 	settings: ['config', 'help'],
 	sync: ['sync', 'conflicts']

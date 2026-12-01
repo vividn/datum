@@ -39,13 +39,13 @@ pub(crate) fn parse_reparse_args(tail: &[&str]) -> Result<ReparseArgs> {
 }
 
 pub(crate) fn parse_db_cmd(tail: &[&str]) -> Result<DbCommand> {
+    // `datum db` alone is `datum db info` (da-demfi).
     let Some(sub) = tail.first() else {
-        return Err(ParseError::InvalidArg(
-            "missing db subcommand (purge|backup|restore|migrate|v2import|config|attachment|rename|ops)".into(),
-        ));
+        return Ok(DbCommand::Info(InfoArgs::default()));
     };
     let rest: &[&str] = &tail[1..];
     match *sub {
+        "info" => Ok(DbCommand::Info(parse_info_args(rest)?)),
         "purge" => Ok(DbCommand::Purge(parse_db_purge_args(rest)?)),
         "backup" => parse_backup_cmd(rest),
         "restore" => Ok(DbCommand::Restore(parse_restore_args(rest)?)),

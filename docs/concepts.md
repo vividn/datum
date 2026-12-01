@@ -73,7 +73,7 @@ One-line summaries of the model:
   (`is_ignored_state` in `crates/datum-parse/src/shape.rs`,
   `Db::get_tracked_fields` in `crates/datum-core/src/db/state.rs`),
   which is what `datum fields` filters on, what `datum now` hides
-  (`now -A` shows them again), and what `datum info` tallies as
+  (`now -A` shows them again), and what `datum db` tallies as
   `tracked`/`ignored`. `TRACKED` is a different thing wearing the same
   word: the OFF state `datum track` writes on a field of any field kind,
   "declared, nothing logged yet", which reads as `false` everywhere but
@@ -86,7 +86,7 @@ One-line summaries of the model:
   field's spec are written as usual. The way back from a finish made by
   mistake is to change that entry's state to `false` or `IGNORED`. A
   finished field is hidden where an ignored one is (`now`, `fields`,
-  datum.day's collect tab, `info`'s `ignored`), and `tail` and `dayview`
+  datum.day's collect tab, `db info`'s `ignored`), and `tail` and `dayview`
   still show its past. Sync refuses nothing: two copies converge as on
   any entries, and `datum check integrity` names each entry dated after
   its field's FINISHED (`integrity_after_finished`).

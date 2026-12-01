@@ -138,7 +138,6 @@ const NO_ECHO = new Set([
 	'conflicts',
 	'flag',
 	'check',
-	'info',
 	'meta',
 	// Command groups whose subcommands take no `--show`.
 	'db',

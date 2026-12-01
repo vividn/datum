@@ -289,7 +289,7 @@ Raw-formatted description string for `datum --help` / `datum help`.
 
 - **Daydumb today (post step-3/N):** `datum_parse::help` renders a
   hand-authored top-level description matching datum's layout plus
-  daydumb-added commands (`spec`, `alias`, `track`, `ignore`, `info`,
+  daydumb-added commands (`spec`, `alias`, `track`, `ignore`, `info` (now `db info`),
   `config`, `history`, `undo`, `why`, `conflicts`, `setup`).
 
 ### `defaults.ts` (1 LOC — empty)

@@ -230,7 +230,7 @@ fn render_topic(topic: &TopicSpec) -> String {
 /// than keeping a copy of it: the web's commands widget reads which
 /// commands take an id or `-t` from here, and which drill into
 /// subcommands. `bare` is whether the command runs with nothing after its
-/// name (`sync` does, `db` does not), asked of the parser itself.
+/// name (`sync` and `db` do, `kit` does not), asked of the parser itself.
 pub fn render_json() -> String {
     let flags = |flags: &[FlagSpec]| {
         flags

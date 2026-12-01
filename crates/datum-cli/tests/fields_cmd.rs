@@ -287,7 +287,7 @@ fn a_template_spec_is_no_field() {
     assert_eq!(names, ["old", "work", "x"]);
     assert!(!env.run(&["fields"]).contains("issue"));
     assert!(env
-        .run(&["info"])
+        .run(&["db", "info"])
         .contains("fields:   2 tracked, 1 ignored"));
     assert!(env.run(&["setup"]).contains("  issue__%n%  (template)\n"));
 }

@@ -1,4 +1,4 @@
-//! `datum info [<target>]` — print database metadata (schema, counts, size)
+//! `datum db info [<target>]` (and `datum db` alone) — print database metadata (schema, counts, size)
 //! and whether SQLite finds the file whole.
 
 use anyhow::Result;

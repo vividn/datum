@@ -21,6 +21,7 @@ mod rename;
 
 pub fn dispatch(cmd: DbCommand, cli_db: Option<&str>, db: &Db) -> Result<()> {
     match cmd {
+        DbCommand::Info(args) => super::info::info(args, cli_db, db),
         DbCommand::Purge(args) => purge(args, cli_db, db),
         DbCommand::Backup(args) => super::backup_restore::cmd_backup(args, cli_db, db),
         DbCommand::BackupRotation(args) => {
@@ -341,7 +342,7 @@ pub(crate) fn confirm_by_name(
     confirm: &str,
 ) -> Result<()> {
     // A name or a path, it is said: a path is SQLite's own, absolute, which
-    // `datum info`'s `~` would not match (da-3mc2r).
+    // `datum db info`'s `~` would not match (da-3mc2r).
     let prompt = format!("Type '{confirm}' to confirm {cmd}:");
     let action = cmd.strip_prefix("db ").unwrap_or(cmd);
     if Question::name(headline, action, confirm, prompt).ask_on(stdin, is_tty)? != confirm {
