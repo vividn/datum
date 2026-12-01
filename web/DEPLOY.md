@@ -211,19 +211,16 @@ immediately. It also forces `Content-Type: application/wasm`, because a `.wasm` 
 
 `.github/workflows/deploy.yml` runs `web/deploy.sh --yes` and then `just verify` on every
 push to **`main`**, and on demand from the Actions tab. The CLI module is not committed
-(da-0qa4x), so the deploy gets it first with `web/scripts/ensure-wasm.mjs`: a web-only merge
-FETCHES the module an earlier main commit with the same crates already has on the `wasm`
-branch (the log says `ensure-wasm: fetched …`), and a merge that changes Rust BUILDS it,
-installing the pinned toolchain only then — usually, since the deploy starts before the
-forge's `.forgejo/workflows/wasm.yml` has committed that merge's module. Correct either way;
-a build is only slower. A newer push cancels a deploy still running.
+(da-0qa4x), so the deploy BUILDS it first from its own checkout, with
+`web/scripts/ensure-wasm.mjs --no-fetch` and the pinned toolchain, about 73 s plus the
+toolchain. It never takes the `wasm` branch's: nothing checks those bytes, and the branch is
+a cache any pusher can write (da-8gps3). A newer push cancels a deploy still running.
 
 Until da-causk the deploy ran on the push to `wasm` instead, so every deploy waited for a
 forge PR-CI lane, and `GITHUB_SHA` — the gear menu's hash — was the `wasm` commit's. Now it
 is main's.
 
-For the fetch, **the forge's push mirror must push the `wasm` branch** to GitHub as well as
-`main`. And if the `production` environment restricts deployment branches, it must allow
+If the `production` environment restricts deployment branches, it must allow
 **`main`** — an environment still restricted to `wasm` refuses every deploy at the gate.
 
 It is **inert until the repository is configured** — it reads four values and none of them

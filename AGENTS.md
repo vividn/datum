@@ -1932,16 +1932,17 @@ The browser runs `datum-cli` itself, compiled to wasm32-wasip1 by
 the page supplies is what a shell would: argv, stdin, `TZ`, a client id,
 `FORCE_COLOR=1` (there is no tty), and `HOME`/`DATUM_DB` inside the
 preopened `/data`. The module is NOT committed: a binary cannot
-merge, and every CLI merge conflicted every other open CLI PR on it. Each
-push to main builds one onto the `wasm` branch (`.forgejo/workflows/wasm.yml`)
-— `datum-cli.wasm` plus `SOURCE`, the main sha it is for, one commit per
-main commit — and `web/scripts/ensure-wasm.mjs`, the `predev`,
+merge, and every CLI merge conflicted every other open CLI PR on it. A
+push to main whose crates no `wasm` commit has yet builds one onto the `wasm`
+branch (`.forgejo/workflows/wasm.yml`) — `datum-cli.wasm` plus `SOURCE`, the
+main sha it is for; it commits only what it built, never what it fetched — and `web/scripts/ensure-wasm.mjs`, the `predev`,
 `prebuild`, `precheck` and `precheck:watch` of `web/`, puts one in `web/src/lib/wasm/` like a build product
 in `target/`: it keeps the one there if its crates are this tree's, fetches
 the `wasm` branch's if this tree's crates are the merge-base's with
-`origin/main`, and builds otherwise, printing which and why. Deploy runs on
-the push to main and does the same, so a web-only merge fetches and
-installs no Rust, and nothing waits for a Rust build. It lives under `src/`
+`origin/main`, and builds otherwise, printing which and why. The branch is a
+cache for dev and CI: nothing checks its bytes, so deploy, on the push to
+main, always builds from its own checkout (`ensure-wasm.mjs --no-fetch`,
+da-8gps3). It lives under `src/`
 rather than `static/` so the app reaches it as a `?url` import and Vite
 emits it content-hashed under `/_app/immutable/`: a runtime artifact must
 not have a stable name, because the service worker serves precached names

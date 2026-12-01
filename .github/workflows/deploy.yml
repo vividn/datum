@@ -6,10 +6,10 @@
 name: Deploy datum.day
 
 # A push to main (da-causk). The module is not committed (da-0qa4x); the
-# deploy gets it itself, below — fetched from the `wasm` branch when an
-# earlier main commit with these crates already has one, built otherwise —
-# rather than waiting for the forge's wasm.yml to commit one to `wasm` and
-# deploying on THAT push, which queued every deploy behind a PR-CI lane and
+# deploy builds it itself, below, from its own checkout — never from the
+# `wasm` branch, which any pusher can write and nothing checks against the
+# bytes (da-8gps3) — rather than waiting for the forge's wasm.yml and
+# deploying on ITS push, which queued every deploy behind a PR-CI lane and
 # made GITHUB_SHA, and so the gear menu's hash, the `wasm` commit's.
 #
 # A tag v<major>.<minor>.<height>, the forge's for each build that raises the
@@ -71,11 +71,8 @@ jobs:
       name: production
       url: https://datum.day
     steps:
-      # Full history: ensure-wasm.mjs compares this commit's crates against
-      # the SOURCE of each `wasm` commit, and needs origin/main and origin/wasm,
-      # which a full-depth checkout fetches along with every other branch.
-      # And the gear's `<major>.<minor>.<height>-beta` counts every commit, which a shallow
-      # checkout would cut short (it says `<major>.<minor>.0-beta` there, da-5172a).
+      # Full history: the gear's `<major>.<minor>.<height>-beta` counts every
+      # commit, which a shallow checkout would cut short (it says `<major>.<minor>.0-beta` there, da-5172a).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -115,19 +112,16 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
 
-      # A web-only merge FETCHES: its crates are an earlier main commit's, and
-      # that commit's module is on `wasm` already. A merge that changes Rust
-      # usually BUILDS, because the deploy starts before the forge's wasm.yml
-      # has committed this commit's module — correct, only slower (~73 s of
-      # build plus the toolchain), and Rust is installed only then. deploy.sh
-      # runs ensure-wasm.mjs again, which keeps what this step put there.
-      - name: Fetch the CLI module, or build it
+      # Every deploy BUILDS, about 73 s plus the toolchain: a module fetched
+      # from `wasm` would ship on that branch's word (da-8gps3; vividn,
+      # 2026-11-19: «yes let's do both wasm build and protect»). deploy.sh
+      # runs ensure-wasm.mjs again, which keeps what this step built.
+      - name: Build the CLI and sync modules
         run: |
           set -euo pipefail
-          node web/scripts/ensure-wasm.mjs --fetch-only && exit 0 || [ $? = 2 ]
           rustup toolchain install --no-self-update
           rustup target add wasm32-wasip1
-          node web/scripts/ensure-wasm.mjs
+          node web/scripts/ensure-wasm.mjs --no-fetch
 
       # For `just verify` below. install-action is already how this repo
       # installs cargo-nextest, so it is not a new dependency to trust.

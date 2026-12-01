@@ -2,9 +2,9 @@
 // and _bg.wasm, da-6kpj5), that match this tree's Rust in src/lib/wasm/.
 //
 // The module is a build product like target/, not a committed file
-// (da-0qa4x): every push to main builds one onto the `wasm` branch
-// (.forgejo/workflows/wasm.yml), one commit per main commit, holding
-// the modules and `SOURCE` — the main sha they are for. Beside the local
+// (da-0qa4x): a push to main whose crates no `wasm` commit has yet builds
+// one onto the `wasm` branch (.forgejo/workflows/wasm.yml), holding the
+// modules and `SOURCE` — the main sha they are for. Beside the local
 // copy, src/lib/wasm/SOURCE names a commit whose crate inputs it was built
 // from. Wired as predev, prebuild, precheck and precheck:watch, so `pnpm
 // dev`, `pnpm run build`, `pnpm test`, `pnpm run check` and `pnpm run
@@ -18,10 +18,11 @@
 //   build  — anything else, or no such commit (not built yet, offline):
 //            `build-cli-wasm.mjs`, the pinned toolchain.
 //
-// `--fetch-only` exits 2 instead of building: the wasm workflow and the
-// deploy (.github/workflows/deploy.yml, on the push to main) install Rust
-// only when it has to. A deploy of a merge that changes Rust usually builds,
-// since it starts before the wasm workflow has committed that merge's module.
+// `--fetch-only` exits 2 instead of building: the wasm workflow installs
+// Rust only when it has to. `--no-fetch` never reads the branch: the deploy
+// (.github/workflows/deploy.yml) ships only what it built from its own
+// checkout, since nothing checks a fetched module's bytes and the branch is a
+// cache any pusher can write (da-8gps3).
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -84,8 +85,9 @@ if (have && tree(have)) done(`kept, built from ${have.slice(0, 10)}'s crates`, h
 // every PR from scratch, on a toolchain download from GitHub (da-wh359).
 if (!sha('origin/main')) git(['fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main']);
 const base = sha('origin/main') && git(['merge-base', 'HEAD', 'origin/main'])?.trim();
-let why = base ? 'the crates differ from the merge-base with origin/main' : 'no merge-base with origin/main';
-if (base && tree(base)) {
+const fetch = !process.argv.includes('--no-fetch');
+let why = !fetch ? '--no-fetch' : base ? 'the crates differ from the merge-base with origin/main' : 'no merge-base with origin/main';
+if (fetch && base && tree(base)) {
 	git(['fetch', '-q', 'origin', '+refs/heads/wasm:refs/remotes/origin/wasm']);
 	why = `no wasm commit on origin/wasm is built from ${base.slice(0, 10)}'s crates`;
 	for (const c of (git(['rev-list', '-n', '200', 'refs/remotes/origin/wasm']) ?? '').split('\n').filter(Boolean)) {
