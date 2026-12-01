@@ -262,9 +262,10 @@ describe('the sync widget’s grid', () => {
 					await until(() => words(it), (w) => w === 'online now');
 					// Let go, it ends: answered within the minute.
 					await page.evaluate(() => localStorage.removeItem('datum.syncGateApplyAfter'));
-					await until(() => reach(it), (r) => r === 'reachable');
+					// Reach and words in one read: a session opening between two reads says «online now» (da-c8dw4).
 					// A push's dial may be under way as it reads, said as tried (da-6boja).
-					assert.match(await words(it), /^answered \d+ s ago(, trying…)?$/);
+					const both = (row) => link(row).evaluate((el) => [el.dataset.link, el.getAttribute('aria-label')]);
+					await until(() => both(it), ([r, w]) => r === 'reachable' && /^answered \d+ s ago(, trying…)?$/.test(w));
 					// Closed, nothing answers: offline, with when it was last seen.
 					await native.close();
 					await until(() => reach(it), (r) => r === 'offline');
