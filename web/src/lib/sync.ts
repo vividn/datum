@@ -372,6 +372,8 @@ export class Leader {
 	/** Per peer: who waits for this endpoint to stop serving it. */
 	unserved = new Map<string, (() => void)[]>();
 	again = new Set<string>();
+	/** The post due as the first reachable peer's window lapses (da-cn3qz). */
+	lapse?: ReturnType<typeof setTimeout>;
 	/** A push that found the peer's own session served here: it goes again once that session ends (da-398aw). */
 	held = new Set<string>();
 	seen = new Map<string, number>();
@@ -727,6 +729,10 @@ export class Leader {
 		const state = this.state();
 		states.update((all) => ({ ...all, [this.db]: state }));
 		channel?.postMessage({ state });
+		// A reach ages without anything else posting (a dial waiting, say): post again as the first one lapses (da-cn3qz).
+		clearTimeout(this.lapse);
+		const lapses = Object.values(state.peers).flatMap((p) => (p.reach === 'reachable' ? [p.lastSeen! + reachableMs() - Date.now()] : []));
+		if (lapses.length) this.lapse = setTimeout(() => this.post(), Math.max(0, Math.min(...lapses)) + 1);
 	}
 }
 

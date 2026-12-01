@@ -52,3 +52,21 @@ test('a member last synced days ago says so before this page has seen it', () =>
 	l.seen.set('p', now);
 	assert.equal(l.state().peers.p.lastSeen, now);
 });
+
+test('a member answered posts again as its minute lapses, with nothing else posting (da-cn3qz)', (t) => {
+	t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+	const l = leader();
+	delete l.post;
+	const posted = [];
+	const post = l.post.bind(l);
+	l.post = () => (post(), posted.push(l.state().peers.p.reach));
+	l.seen.set('p', Date.now() - 50_000);
+	l.post();
+	t.mock.timers.tick(9_999);
+	assert.deepEqual(posted, ['reachable']);
+	t.mock.timers.tick(2);
+	assert.deepEqual(posted, ['reachable', 'offline']);
+	// Offline, nothing is left to lapse.
+	t.mock.timers.tick(600_000);
+	assert.equal(posted.length, 2);
+});
