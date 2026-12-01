@@ -96,6 +96,7 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import { cubicOut } from 'svelte/easing';
+	import { on } from 'svelte/events';
 	import Brand from '#lib/Brand.svelte';
 	import CliEntry from '#lib/CliEntry.svelte';
 	import { clearScrollback, cli, stepped, type Command } from '#lib/cliStore.ts';
@@ -391,6 +392,15 @@
 	 * down than across is the bar's swipe, and pulls nothing for the rest of
 	 * it. It read every touch, so a swipe up drifting left dragged the strip
 	 * along and grew the ×.
+	 *
+	 * BACK THE WAY IT CAME (da-t4gsy). vividn, 2026-12-01: «The animation and
+	 * disappearance of the clear icon should directly mirror its emergence».
+	 * While the pull is out its moves are cancelled, so the strip does not
+	 * scroll under it: coming back right, the browser scrolled the strip by
+	 * the finger's travel as the pull gave it back, and told the page a frame
+	 * late. A move that ends back at its start is cancelled too, and under the
+	 * finger the strip follows it there, with no spring; from there a move
+	 * is not cancelled, and the strip scrolls as any swipe does.
 	 */
 	const CLEAR_PX = 56;
 	/** The pull's limit: the strip comes off the × ever less, toward this. */
@@ -403,7 +413,7 @@
 	let began: { x: number; y: number } | null = null;
 	let upright = false;
 	/** Where the finger was as the strip stood at its end, or null; and how far left of it it is. */
-	let endAt: number | null = null;
+	let endAt: number | null = $state(null);
 	let over = $state(0);
 	/** The touch began with one finger and the strip at rest at its end, and has not left it. */
 	let armed = $state(false);
@@ -433,7 +443,9 @@
 		const x = event.touches.length === 1 && !upright ? touch.clientX : null;
 		if (x === null || endAt === null || x > endAt) endAt = x !== null && atEnd(roll) ? x : null;
 		if (endAt === null) armed = false;
+		const was = over;
 		over = x === null || endAt === null ? 0 : endAt - x;
+		if ((was > 0 || over > 0) && event.cancelable) event.preventDefault();
 	}
 
 	function onTouchEnd(event: TouchEvent): void {
@@ -515,12 +527,12 @@
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<div
 					class="roll"
-					class:pulling={over > 0}
+					class:pulling={endAt !== null}
 					style:transform={pull ? `translateX(${-pull}px)` : undefined}
 					bind:this={roll}
 					onscroll={() => (reread(), fill())}
 					ontouchstart={onTouchStart}
-					ontouchmove={onTouchMove}
+					{@attach (el) => on(el, 'touchmove', onTouchMove, { passive: false })}
 					ontouchend={onTouchEnd}
 					ontouchcancel={onTouchEnd}
 				>

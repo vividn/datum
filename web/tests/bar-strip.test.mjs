@@ -744,6 +744,87 @@ describe('the output is a strip of commands, the newest at the right', () => {
 		}, PHONE);
 	});
 
+	// vividn, 2026-12-01: «cancelling that by dragging back to the right, does not
+	// behave well. The animation and disappearance of the clear icon should
+	// directly mirror its emergence» (da-t4gsy).
+	test('a pull brought back right goes back along the path it came out: at each distance the × and the strip stand as they did going out, and the strip scrolls only once it is back', async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			for (const line of ['occur coffee', 'occur water', 'occur tea', 'occur toast', 'occur juice']) await app.submit(line);
+			const echoes = await page.locator('.echo').count();
+			const roll = page.locator(`${BAR} .roll`);
+			await page.waitForFunction(() => {
+				const el = document.querySelector('.prompt-bar .roll');
+				return el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 && !el.querySelector('.track').getAnimations().length;
+			});
+			const box = await roll.boundingBox();
+			const [x, y] = [box.x + box.width - 30, box.y + box.height / 2];
+			const cdp = await page.context().newCDPSession(page);
+			const touch = (type, dx) =>
+				cdp.send('Input.dispatchTouchEvent', { type, touchPoints: dx === undefined ? [] : [{ id: 0, x: x + dx, y }] });
+			/** The ×'s box and circle, the strip's offset and scroll, two frames on. */
+			const shown = () =>
+				page.evaluate(async () => {
+					await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+					const button = document.querySelector('.prompt-bar .clear-strip');
+					const pull = button.parentElement.getBoundingClientRect();
+					const b = button.getBoundingClientRect();
+					const el = button.parentElement.querySelector('.roll');
+					const r = el.getBoundingClientRect();
+					const round = (n) => Math.round(n * 10) / 10;
+					return {
+						left: round(b.left - pull.left),
+						right: round(b.right - pull.left),
+						size: round(button.querySelector('span').getBoundingClientRect().width),
+						opacity: round(Number(getComputedStyle(button).opacity) * 100) / 100,
+						bright: button.classList.contains('bright'),
+						offset: round(r.right - pull.right),
+						// Not covered by the strip, which is opaque over it.
+						clear: r.right <= b.left + 0.5,
+						scroll: Math.round(el.scrollLeft)
+					};
+				});
+			const steps = [-20, -40, -60, -80, -100, -120, -140, -160, -180, -200, -220, -240, -260];
+			await touch('touchStart', 0);
+			const start = await shown();
+			const out = {};
+			for (const dx of steps) {
+				await touch('touchMove', dx);
+				out[dx] = await shown();
+			}
+			assert.ok(out[-260].bright, `not bright past the threshold: ${JSON.stringify(out[-260])}`);
+			const near = (a, b) => Math.abs(a - b) <= 1;
+			// In the same touch, partway back and out again: it shrinks as it grew, then grows and brightens again.
+			for (const dx of [-160, -80]) await touch('touchMove', dx);
+			const partway = await shown();
+			assert.ok(near(partway.size, out[-80].size) && !partway.bright, `back at 80px it is not as it was: ${JSON.stringify(partway)}`);
+			for (const dx of [-160, -240, -260]) await touch('touchMove', dx);
+			const again = await shown();
+			assert.ok(again.bright && near(again.size, out[-260].size), `pulled out again past the threshold, not as it was: ${JSON.stringify(again)}`);
+			for (const dx of [...steps.slice(0, -1).reverse(), 0]) {
+				await touch('touchMove', dx);
+				const back = await shown();
+				const was = dx === 0 ? start : out[dx];
+				const same =
+					near(back.left, was.left) && near(back.right, was.right) && near(back.size, was.size) &&
+					Math.abs(back.opacity - was.opacity) <= 0.02 && back.bright === was.bright && near(back.offset, was.offset) && back.clear;
+				assert.ok(same, `at ${dx} coming back the × or the strip is not where it was going out: back ${JSON.stringify(back)}, out ${JSON.stringify(was)}`);
+				assert.equal(back.scroll, start.scroll, `the strip scrolled at ${dx}, before the pull was back`);
+			}
+			// Past where it began, the strip scrolls as any swipe does, and the pull is over.
+			for (const dx of [20, 60, 120]) await touch('touchMove', dx);
+			const past = await shown();
+			assert.ok(past.scroll < start.scroll - 40, `past where it began, the strip did not scroll: ${JSON.stringify(past)}`);
+			assert.ok(past.offset === 0 && past.opacity === 0, `past where it began, the pull is not over: ${JSON.stringify(past)}`);
+			// Brought back, a lift clears nothing.
+			await touch('touchEnd');
+			await shown();
+			assert.ok((await page.locator('.echo').count()) >= echoes, 'a pull brought back cleared the scrollback');
+			await cdp.detach();
+			assert.deepEqual(app.errors, []);
+		}, PHONE);
+	});
+
 	// vividn, 2026-10-28: «put undo buttons on the entries that cause changes in
 	// the database. And when something is undone, rather than displaying the
 	// delete/change as a new action, just grey/hash out the command that was
