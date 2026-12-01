@@ -5,8 +5,10 @@
 // beside a press that captures the pointer, or beside a `pointerleave` that
 // clears a hold timer, and beside an `onpointercancel=` too. So is a lift an
 // action adds to an element, `node.addEventListener('pointerup', …)` (da-c4u45):
-// its file captures, or the same receiver hears `pointerleave`, and
-// `pointercancel` either way. A bare `addEventListener` is the window's.
+// the same receiver adds a `pointer…` handler that captures, on its own line or
+// in the `function` it names, or the same receiver hears `pointerleave`, and
+// `pointercancel` either way. A capture by another receiver in the file does
+// not count (da-6d5j1). A bare `addEventListener` is the window's.
 //
 // It launches no browser and reads no build: a scan of text, in milliseconds.
 
