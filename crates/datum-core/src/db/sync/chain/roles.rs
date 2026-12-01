@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-use super::{Chain, Filter, Member, Op, Role, READER, WRITER};
+use super::{unhex, Chain, Filter, Member, Op, Role, READER, WRITER};
 
 /// A member's role and filter from a record on (da-l0as8): from its HLC, or,
 /// where the record carries the `seq` of the member's ops it stands to, from
@@ -18,6 +18,9 @@ pub struct Step {
     pub seq: Option<i64>,
     pub role: Role,
     pub filter: Option<Filter>,
+    /// An agent's grant of any-entry scope (da-10145): as a writer, it
+    /// changes any entry of its fields, not only those it created.
+    pub any_entry: bool,
 }
 
 impl Step {
@@ -42,6 +45,14 @@ impl Member {
     /// Its role now.
     pub fn role(&self) -> Role {
         self.roles.last().map_or(Role::Member, |r| r.role)
+    }
+
+    /// Whether it changes any entry it writes, not only those it created:
+    /// a member, or a writer granted any-entry scope (da-10145).
+    pub fn any_entry(&self) -> bool {
+        self.roles
+            .last()
+            .is_none_or(|r| r.role == Role::Member || r.any_entry)
     }
 
     /// The step its op at `hlc` and `seq` is judged by: the latest it
@@ -115,6 +126,82 @@ impl Member {
 }
 
 impl Chain {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn admit(
+        &mut self,
+        endpoint: &str,
+        label: &str,
+        hlc: &str,
+        via: &str,
+        role: Role,
+        filter: Option<Filter>,
+        any_entry: bool,
+    ) -> std::result::Result<(), String> {
+        if unhex::<32>(endpoint).is_none() {
+            return Err("not an endpoint id".into());
+        }
+        // An agent's copy is a writer, whatever admits it, unless its
+        // standing grants it more, and never past its standing (da-10145).
+        let (role, filter) = self.agent_bound(endpoint, role, filter, any_entry);
+        // Re-admitted: the admission vouches for what it brings, as a first
+        // one does, so its revoke goes, and what it made while out is judged
+        // by the role it is admitted with now. A purged one's purge goes
+        // too: it rejoins as at a first connection, all it made with it.
+        if let Some(m) = self.members.iter_mut().find(|m| m.endpoint == endpoint) {
+            let seq = m.revoked_seq.take();
+            let from = m.revoked.take().unwrap_or_else(|| hlc.into());
+            m.purged = None;
+            m.left = None;
+            (m.erase, m.erased) = (None, None);
+            m.rejoined = Some(hlc.into());
+            m.last_act = hlc.into();
+            m.via = via.into();
+            // A standing admit's tag stands no later admission; a describe's does (da-tkbtu).
+            m.device = m.device.take().filter(|_| !std::mem::take(&mut m.claimed));
+            m.roles.push(Step {
+                hlc: from,
+                seq,
+                role,
+                filter: filter.clone(),
+                any_entry,
+            });
+            m.filter = filter;
+            return Ok(());
+        }
+        self.members.push(Member {
+            endpoint: endpoint.into(),
+            label: label.into(),
+            admitted: hlc.into(),
+            via: via.into(),
+            revoked: None,
+            revoked_seq: None,
+            purged: None,
+            left: None,
+            erase: None,
+            erased: None,
+            last_act: hlc.into(),
+            rejoined: None,
+            client: None,
+            kind: None,
+            user: None,
+            host: None,
+            db: None,
+            auto: false,
+            device: None,
+            claimed: false,
+            returned: false,
+            roles: vec![Step {
+                hlc: hlc.into(),
+                seq: None,
+                role,
+                filter: filter.clone(),
+                any_entry,
+            }],
+            filter,
+        });
+        Ok(())
+    }
+
     /// The fold of `ops`, sorted, with each record judged by its writer's
     /// standing in the whole fold as well as in the fold so far (da-va3vp).
     /// A record is stepped in HLC order, which its writer chooses, so one

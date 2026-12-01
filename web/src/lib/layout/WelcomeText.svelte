@@ -34,7 +34,7 @@
 	let ai = $state(false);
 	let copied = $state('');
 	/** «Generate an AI code» unfolded (da-f7orx): whether the page's database is in a sync chain, and one with an admin. */
-	let agent = $state<{ chained: boolean; locked: boolean } | null>(null);
+	let agent = $state<{ chained: boolean } | null>(null);
 	const db = browser ? currentDb() : '';
 	/** Signing in with a passkey (da-zkmjo): the Sync widget's sign-in, and what it says of a failure. */
 	let signing = $state(false);
@@ -53,7 +53,7 @@
 
 	const generate = async () => {
 		const [d] = await readSync([db]);
-		agent = { chained: !!d?.chain, locked: !!d?.admins?.length };
+		agent = { chained: !!d?.chain };
 	};
 
 	/**
@@ -125,7 +125,7 @@
 		<p>Or give an agent a copy of your data to work in: a code it restores datum from each time it starts, as «Add agent» in Sync makes.</p>
 		{#if agent}
 			{#if !agent.chained}<p class="quiet">This database syncs with nothing yet: making a code starts its sync chain first, as sharing it would.</p>{/if}
-			<AgentForm {db} locked={agent.locked} before={chain} onclose={() => (agent = null)} />
+			<AgentForm {db} before={chain} onclose={() => (agent = null)} />
 		{:else}
 			<p><button type="button" class="command" use:act={'show'} onclick={generate}>Generate an AI code</button></p>
 		{/if}

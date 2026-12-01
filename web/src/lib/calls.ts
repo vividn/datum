@@ -235,13 +235,16 @@ export interface AgentAsk {
 	label?: string;
 	/** The only fields it reads, or at `write` writes, comma-separated: blank, every one (da-9ov2k). */
 	fields?: string;
+	/** Where it writes, it changes any entry of its fields, the person's too, not only those it made (da-10145). */
+	anyEntry?: boolean;
 }
 
 /** An agent's standing admission (da-bdyor), saying the device secret its code is made of before it is signed. */
 export function agentArgv(a: AgentAsk): string[] {
 	const flag = (name: string, v?: string) => (v ? [`--${name}`, v] : []);
 	const write = a.write && a.level !== 'write' ? ['--write'] : [];
-	return ['sync', 'chain', 'agent', '--level', a.level, ...write, ...flag('window', a.level === 'light' ? a.window : undefined), ...flag('fields', a.fields?.replace(/\s+/g, '')), ...flag('expires', a.expires), ...flag('label', a.label), '--json'];
+	const any = a.anyEntry && (a.write || a.level === 'write') ? ['--any-entry'] : [];
+	return ['sync', 'chain', 'agent', '--level', a.level, ...write, ...any, ...flag('window', a.level === 'light' ? a.window : undefined), ...flag('fields', a.fields?.replace(/\s+/g, '')), ...flag('expires', a.expires), ...flag('label', a.label), '--json'];
 }
 
 /** What `sync chain agent --json` says (da-bdyor): the device secret, and what its code says of it. */
@@ -252,6 +255,8 @@ export interface AgentCode {
 	role: 'member' | 'reader' | 'writer';
 	/** The fields it reads or writes; null for every one. */
 	fields: string[] | null;
+	/** It changes any entry of its fields, not only those it made (da-10145). */
+	any_entry: boolean;
 	/** RFC 3339, or null for a code that never expires. */
 	expires: string | null;
 }

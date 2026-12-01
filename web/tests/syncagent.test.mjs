@@ -49,16 +49,20 @@ test('«Add agent» makes a code a fresh native copy restores from, and marks th
 					return (await widget.locator('.agentcode .ticket').textContent()).trim();
 				}
 
-				// Two buttons make the code, no checkbox (da-de9rp, vividn, 2026-11-30).
+				// Two buttons make the code, no checkbox (da-de9rp, vividn, 2026-11-30); what it changes is a line of
+				// its own, its own entries unless any is chosen, the words saying what that allows (da-10145).
 				await widget.getByRole('button', { name: 'Add agent ▾' }).click();
 				assert.equal(await card.getByRole('checkbox').count(), 0);
-				// The chain has no admin, so a full agent cannot write (ístina's F19): the CLI refuses that member.
+				const changes = card.getByLabel('changes:');
+				assert.equal(await changes.inputValue(), 'own');
+				assert.deepEqual(await changes.locator('option').allTextContents(), ['its own entries', 'any entry, yours too']);
+				// In a chain with no admin a full agent writes too: as a writer, its own entries alone (da-10145).
 				const access = card.getByLabel('read access:');
 				assert.deepEqual(await access.locator('option').allTextContents(), ['all time', 'recent', 'write only']);
 				assert.equal(await access.inputValue(), 'full');
 				assert.equal(await make('make read-only code').isEnabled(), true);
-				assert.equal(await make('make read/write code').isDisabled(), true);
-				assert.equal(await card.getByText('To write too, it needs an admin first (Add admin, in Sync).').count(), 1);
+				assert.equal(await make('make read/write code').isEnabled(), true);
+				assert.equal(await card.getByText('it needs an admin first').count(), 0);
 				// At write only, one button, and it writes.
 				await access.selectOption('write');
 				assert.deepEqual(await card.locator('button[type="submit"]').allTextContents(), ['make write-only code']);
@@ -66,7 +70,6 @@ test('«Add agent» makes a code a fresh native copy restores from, and marks th
 				assert.equal(await card.getByLabel('how recent').count(), 0);
 				await access.selectOption('light');
 				assert.deepEqual(await card.getByLabel('how recent').locator('option').allTextContents(), ['1 day', '1 week', '30 days', '60 days', '90 days', 'custom…']);
-				assert.equal(await card.getByText('it needs an admin first').count(), 0);
 				// The filter lists this database's fields, each chosen on its own.
 				await card.getByRole('button', { name: 'all fields' }).click();
 				const listed = card.getByLabel('fields', { exact: true });
@@ -80,12 +83,27 @@ test('«Add agent» makes a code a fresh native copy restores from, and marks th
 
 				const writes = await code('claude', 'light', 'make read/write code');
 				assert.match(writes, /^datum-agent:[A-Z2-7]+$/);
+				assert.equal(
+					(await widget.locator('.agentcode .can').textContent()).trim(),
+					'A writer: it reads the last 1 day of every field and field setups and writes entries. It changes and deletes only the entries it made.'
+				);
 				const on = await app.page.evaluate(() => new Date(Date.now() + 30 * 864e5).toLocaleDateString([], { dateStyle: 'medium' }));
 				assert.ok((await widget.locator('.agentcode').textContent()).includes(on), on);
 				await widget.locator('.agentcode').getByRole('button', { name: 'Done' }).click();
 				// A reader of coffee alone (da-9ov2k).
 				const reads = await code('scout', 'light', 'make read-only code', ['coffee']);
 				assert.equal((await widget.locator('.agentcode .can').textContent()).trim(), 'A reader: it reads the last 1 day of coffee and field setups and writes nothing.');
+				await widget.locator('.agentcode').getByRole('button', { name: 'Done' }).click();
+				// «any entry» grants it the person's entries too, and its code says so.
+				await widget.getByRole('button', { name: 'Add agent ▾' }).click();
+				await card.getByLabel('Name').fill('mover');
+				await card.getByLabel('read access:').selectOption('write');
+				await card.getByLabel('changes:').selectOption('any');
+				await make('make write-only code').click();
+				assert.equal(
+					(await widget.locator('.agentcode .can').textContent()).trim(),
+					'A writer: it reads nothing and writes entries in any field. It may change and delete any entry it writes, yours too.'
+				);
 
 				for (const [native, code] of [
 					[writer, writes],
@@ -103,9 +121,12 @@ test('«Add agent» makes a code a fresh native copy restores from, and marks th
 				const tea = await writer.run(['occur', 'tea']);
 				assert.equal(tea.code, 0, tea.stderr);
 				assert.notEqual((await reader.run(['occur', 'tea'])).code, 0);
+				// The writer changes only its own entries: the person's coffee is refused it (da-10145).
+				const theirs = await writer.run(['delete', 'coffee']);
+				assert.match(theirs.stderr, /it changes only the entries it created/);
 
 				const row = widget.locator('.grid tbody tr', { hasText: 'claude' });
-				await until(() => row.locator('.kind').allInnerTexts(), (k) => k.includes('agent'));
+				await until(() => row.locator('.kind').allInnerTexts(), (k) => k.includes('agent') && k.includes('own entries'));
 			} finally {
 				await writer.close();
 				await reader.close();

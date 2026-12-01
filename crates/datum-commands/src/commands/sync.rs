@@ -478,11 +478,9 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                 }
                 SyncAdminAct::Role { role, filter } => {
                     let m = member(&chain, &who)?;
-                    // A member may add the first admin: no agent is one there (da-ebxg5).
+                    // Only its standing grants an agent more than a writer's reach (da-10145).
                     ensure!(
-                        !(chain.is_open()
-                            && role.as_str() == "member"
-                            && chain.agent(&m).is_some()),
+                        !(role.as_str() == "member" && chain.agent(&m).is_some()),
                         "{}",
                         super::sync_agent::AT_MOST_A_WRITER
                     );
@@ -1056,6 +1054,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             level,
             role,
             filter,
+            any_entry,
             expires_secs,
             admin_key,
             show,
@@ -1065,6 +1064,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             &level,
             role,
             filter,
+            any_entry,
             expires_secs,
             admin_key.as_deref(),
             show == ShowFlag::Json,
@@ -2257,6 +2257,15 @@ fn filter_json(f: Option<&chain::Filter>) -> Value {
 }
 
 /// `datum sync chain list`.
+/// A writing agent's scope (da-10145): `any` where it changes any entry of
+/// its fields, `own` where only those it created.
+fn agent_scope(chain: &Chain, m: &chain::Member) -> Option<&'static str> {
+    chain.agent(&m.endpoint)?;
+    m.role()
+        .writes()
+        .then(|| if m.any_entry() { "any" } else { "own" })
+}
+
 fn members(db: &Db, json: bool, show_revoked: bool) -> Result<()> {
     let chain = db.sync_chain_served()?;
     // A copy joining a chain is in none yet, and says through which copies
@@ -2326,6 +2335,8 @@ fn members(db: &Db, json: bool, show_revoked: bool) -> Result<()> {
                     "erased": m.erased.as_deref().map(chain::hlc_time),
                     "rejoined": m.rejoined.as_deref().map(chain::hlc_time),
                     "role": m.role().as_str(), "this": m.endpoint == mine,
+                    "agent": chain.agent(&m.endpoint).is_some(),
+                    "scope": agent_scope(&chain, m),
                     "filter": filter_json(chain.filter(&m.endpoint)),
                     "datum": versions.get(&m.endpoint).map(|v| &v.0),
                     "schema": versions.get(&m.endpoint).map(|v| v.1),
@@ -2362,9 +2373,15 @@ fn members(db: &Db, json: bool, show_revoked: bool) -> Result<()> {
         let revoked = m.revoked.as_deref().map(at);
         let rejoined = m.rejoined.as_deref().map(at);
         println!(
-            "  {}  {}{}  {}{}  admitted {}{} via {}{}{}{}",
+            "  {}  {}{}{}  {}{}  admitted {}{} via {}{}{}{}",
             m.label,
             m.role().as_str(),
+            match agent_scope(&chain, m) {
+                Some("any") => " (agent, any entry)",
+                Some(_) => " (agent, own entries)",
+                None if chain.agent(&m.endpoint).is_some() => " (agent)",
+                None => "",
+            },
             chain
                 .filter(&m.endpoint)
                 .map(|f| format!(" ({})", f.describe()))

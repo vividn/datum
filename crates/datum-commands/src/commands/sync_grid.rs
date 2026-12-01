@@ -144,6 +144,26 @@ pub fn grid(db: &Db, json: bool) -> Result<()> {
         let d = r.device.as_deref();
         d.is_some_and(|d| columns.iter().any(|(_, _, c)| live(d, c)))
     };
+    // An agent's scope (da-10145): `any` where a live copy of it changes any
+    // entry of its fields, `own` where it changes only those it created.
+    let scope = |r: &Row| {
+        let copies = r
+            .cells
+            .iter()
+            .zip(&columns)
+            .filter_map(|(cell, (_, _, c))| {
+                let (_, e) = cell.as_ref()?;
+                c.member(e)
+                    .filter(|m| m.revoked.is_none() && m.role().writes())
+            });
+        let mut copies = copies.peekable();
+        copies.peek()?;
+        Some(if copies.any(|m| m.any_entry()) {
+            "any"
+        } else {
+            "own"
+        })
+    };
     rows.sort_by_key(|r| !this(r));
     let grants = super::sync_grant::seen(&columns);
     // A chain granted to this device and held nowhere here: a column of its own.
@@ -181,6 +201,7 @@ pub fn grid(db: &Db, json: bool) -> Result<()> {
                 "label": r.label,
                 "this": this(r),
                 "agent": agent(r),
+                "scope": agent(r).then(|| scope(r)).flatten(),
                 "cells": heads.iter().enumerate().map(|(j, (_, id, _))| (
                     id.clone(),
                     r.cells.get(j).and_then(Option::as_ref).map_or(Value::Null, |(cell, e)| {
@@ -246,9 +267,11 @@ pub fn grid(db: &Db, json: bool) -> Result<()> {
             };
             line.push((text, code));
         }
-        let note = match (this(r), agent(r)) {
-            (true, _) => "(this device)",
-            (_, true) => "(agent)",
+        let note = match (this(r), agent(r), scope(r)) {
+            (true, _, _) => "(this device)",
+            (_, true, Some("any")) => "(agent, any entry)",
+            (_, true, Some(_)) => "(agent, own entries)",
+            (_, true, None) => "(agent)",
             _ => "",
         };
         line.push((note.into(), ""));

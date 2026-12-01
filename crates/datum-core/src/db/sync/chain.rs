@@ -1406,6 +1406,7 @@ impl Chain {
                 "genesis",
                 Role::Member,
                 None,
+                false,
             );
         }
         if !self.exists() {
@@ -1460,6 +1461,7 @@ impl Chain {
                 &format!("invite {via}"),
                 role,
                 filter,
+                false,
             );
         }
         // An endpoint describes itself and leaves unsigned, and a grant, an
@@ -1572,19 +1574,31 @@ impl Chain {
             "role" => {
                 let role = role_of(&r["role"])?;
                 let filter = Filter::parse(r, role)?;
+                // A role neither grants an agent scope nor takes it, nor
+                // raises or widens it past its standing (da-10145).
+                let (e, seq) = (s("endpoint"), cut(r)?);
+                let last = self.member(&e).and_then(|m| m.roles.last());
+                let any_entry = self.agents.contains_key(&e) && last.is_some_and(|s| s.any_entry);
+                let (role, filter) = self.agent_bound(&e, role, filter, any_entry);
                 let m = self
                     .members
                     .iter_mut()
-                    .find(|m| m.endpoint == s("endpoint"))
+                    .find(|m| m.endpoint == e)
                     .ok_or("not a member")?;
                 m.roles.push(Step {
                     hlc: op.hlc.clone(),
-                    seq: cut(r)?,
+                    seq,
                     role,
                     filter: filter.clone(),
+                    any_entry,
                 });
                 m.filter = filter;
                 m.last_act = op.hlc.clone();
+                // A member taken below member ends every grant it gave, once
+                // the record is taken.
+                if role != Role::Member && !self.agents.contains_key(&e) {
+                    self.end_grants(&e, &op.hlc);
+                }
                 Ok(())
             }
             "leave" => {
@@ -1596,6 +1610,7 @@ impl Chain {
                 m.left = Some(op.hlc.clone());
                 m.revoke(&op.hlc, None);
                 m.last_act = op.hlc.clone();
+                self.end_grants(&op.endpoint, &op.hlc);
                 Ok(())
             }
             "standing" => self.take_standing(op),
@@ -1609,6 +1624,7 @@ impl Chain {
                     .ok_or("not a member")?;
                 m.revoke(&op.hlc, seq);
                 m.last_act = op.hlc.clone();
+                self.end_grants(&s("endpoint"), &op.hlc);
                 Ok(())
             }
             "purge" | "unpurge" => {
@@ -1632,6 +1648,7 @@ impl Chain {
                     m.revoke(&op.hlc, None);
                 }
                 m.last_act = op.hlc.clone();
+                self.end_grants(&s("endpoint"), &op.hlc);
                 Ok(())
             }
             "erase" | "erased" => {
@@ -1650,6 +1667,7 @@ impl Chain {
                         m.erase = Some(op.hlc.clone());
                         m.revoke(&op.hlc, seq);
                         m.last_act = op.hlc.clone();
+                        self.end_grants(&s("endpoint"), &op.hlc);
                     }
                     (false, None, _) => return Err("not ordered to delete its copy".into()),
                     (false, _, Some(_)) => return Err("its copy is deleted already".into()),
@@ -1703,75 +1721,6 @@ impl Chain {
             }
             other => Err(format!("unknown chain record '{other}'")),
         }
-    }
-
-    fn admit(
-        &mut self,
-        endpoint: &str,
-        label: &str,
-        hlc: &str,
-        via: &str,
-        role: Role,
-        filter: Option<Filter>,
-    ) -> std::result::Result<(), String> {
-        if unhex::<32>(endpoint).is_none() {
-            return Err("not an endpoint id".into());
-        }
-        // Re-admitted: the admission vouches for what it brings, as a first
-        // one does, so its revoke goes, and what it made while out is judged
-        // by the role it is admitted with now. A purged one's purge goes
-        // too: it rejoins as at a first connection, all it made with it.
-        if let Some(m) = self.members.iter_mut().find(|m| m.endpoint == endpoint) {
-            let seq = m.revoked_seq.take();
-            let from = m.revoked.take().unwrap_or_else(|| hlc.into());
-            m.purged = None;
-            m.left = None;
-            (m.erase, m.erased) = (None, None);
-            m.rejoined = Some(hlc.into());
-            m.last_act = hlc.into();
-            m.via = via.into();
-            // A standing admit's tag stands no later admission; a describe's does (da-tkbtu).
-            m.device = m.device.take().filter(|_| !std::mem::take(&mut m.claimed));
-            m.roles.push(Step {
-                hlc: from,
-                seq,
-                role,
-                filter: filter.clone(),
-            });
-            m.filter = filter;
-            return Ok(());
-        }
-        self.members.push(Member {
-            endpoint: endpoint.into(),
-            label: label.into(),
-            admitted: hlc.into(),
-            via: via.into(),
-            revoked: None,
-            revoked_seq: None,
-            purged: None,
-            left: None,
-            erase: None,
-            erased: None,
-            last_act: hlc.into(),
-            rejoined: None,
-            client: None,
-            kind: None,
-            user: None,
-            host: None,
-            db: None,
-            auto: false,
-            device: None,
-            claimed: false,
-            returned: false,
-            roles: vec![Step {
-                hlc: hlc.into(),
-                seq: None,
-                role,
-                filter: filter.clone(),
-            }],
-            filter,
-        });
-        Ok(())
     }
 }
 

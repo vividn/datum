@@ -37,15 +37,22 @@ datum --db <name> sync                    # after writing
 Each restore makes a fresh copy of the same device, one row in the person's grid, and retires the copy before it. The
 code's level says what that copy holds:
 
-- **full**: every entry, to read and analyze. A reader, or with `--write` a member, which a chain with no admin
-  refuses: lock it first (`datum sync admin add`, or a passkey on datum.day).
+- **full**: every entry, to read and analyze. A reader, or with `--write` a writer.
 - **light**: every spec and alias, the entries of the last `--window` (`1d` by default) and each field's state at its
   start, for context. A reader, or with `--write` a writer.
 - **write**: no entries, only the entries it writes, of the `--fields` named where any are. It cannot see a field's
   state, so a `change`, `-l` or `_LAST` there writes blind.
 
 At **full** and **light**, `--fields coffee,mood` narrows what it reads to those fields, and what it writes with
-`--write` (a writer then, even at full).
+`--write`.
+
+An agent that writes is a writer, in every chain: it logs new entries, and changes or deletes only the entries it
+created; the person's are refused it. For a migration or other work on the person's own data, `--any-entry` (on
+datum.day, the form's «changes:» line set to «any entry, yours too»; «its own entries» unless chosen) lets it change and delete any
+entry of its fields, the person's too; its `--fields` still bound what it reads and writes. `datum sync chain list`
+and the grid say which an agent has: «own entries» or «any entry». The grant is the person's own, made with the
+code: it ends if the device that made it leaves the chain or is expelled, or the agent does, and no later copy of the
+agent has it again. Neither kind is ever an admin.
 
 The code is the agent's identity: whoever holds it is that agent, so keep it secret, out of a repository and out of a
 log. It expires in 30 days unless `--expires` says otherwise (`60d`, `90d`, `6mo`, `1y`, `never`, or any duration;

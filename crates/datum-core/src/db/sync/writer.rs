@@ -73,7 +73,7 @@ fn bounds(
             writes.map_or(String::new(), words),
             field.map_or("no field".into(), |f| format!("«{f}»")),
         )),
-        _ if !own()? => Err(WRITES_OWN.into()),
+        _ if !step.any_entry && !own()? => Err(WRITES_OWN.into()),
         _ => Ok(()),
     })
 }
@@ -203,6 +203,7 @@ fn judged_as(
             seq: None,
             role,
             filter: filter.clone(),
+            any_entry: false,
         }],
         filter,
         ..Default::default()

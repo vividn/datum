@@ -1186,17 +1186,19 @@ pub enum SyncCommand {
         label: Option<String>,
         user: Option<String>,
     },
-    /// `datum sync chain agent --level full|light|write [--write] [--window
-    /// <DUR>] [--fields <F,…>] [--label <L>] [--expires <DUR>] [--admin-key
-    /// <FILE>] [--json]` (da-bdyor): a new device key, a standing admission
-    /// for it with the level's role and filter, and the code that restores
-    /// a copy of it: `datum-agent:…`.
+    /// `datum sync chain agent --level full|light|write [--write]
+    /// [--any-entry] [--window <DUR>] [--fields <F,…>] [--label <L>]
+    /// [--expires <DUR>] [--admin-key <FILE>] [--json]` (da-bdyor): a new
+    /// device key, a standing admission for it with the level's role and
+    /// filter, and the code that restores a copy of it: `datum-agent:…`.
     Agent {
         label: String,
         /// `full`, `light` or `write`, for its words.
         level: String,
         role: SyncRole,
         filter: Option<SyncFilter>,
+        /// It changes any entry of its fields, not only its own (da-10145).
+        any_entry: bool,
         expires_secs: Option<u64>,
         admin_key: Option<String>,
         show: Show,

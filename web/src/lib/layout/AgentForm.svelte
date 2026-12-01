@@ -14,15 +14,12 @@
 
 	let {
 		db,
-		locked,
 		disabled = false,
 		before,
 		ondone,
 		onclose
 	}: {
 		db: string;
-		/** The chain has an admin: only then may a full agent write (ístina's F19). */
-		locked: boolean;
 		disabled?: boolean;
 		/** Run before the code is made. */
 		before?: () => Promise<void>;
@@ -35,11 +32,13 @@
 	/** How far back «recent» reads, as `--window` reads it (da-9ov2k, vividn, 2026-12-01). */
 	const RECENT: Record<string, string> = { '1d': '1 day', '7d': '1 week', '30d': '30 days', '60d': '60 days', '90d': '90 days', custom: 'custom…' };
 
-	const ask = $state<Required<Omit<AgentAsk, 'write' | 'fields'>>>({ level: 'full', window: '1d', expires: '30d', label: 'agent' });
+	const ask = $state<Required<Omit<AgentAsk, 'write' | 'fields' | 'anyEntry'>>>({ level: 'full', window: '1d', expires: '30d', label: 'agent' });
 	/** The expiry typed when «after…» is chosen, as `--expires` reads it (da-4cw3v). */
 	let own = $state('');
 	/** The window typed when «custom…» is chosen. */
 	let ownWindow = $state('');
+	/** Where it writes, what it may change and delete: its own entries, or any, the person's grant (da-10145). */
+	let changes = $state<'own' | 'any'>('own');
 	/** The fields it reads, or at «write only» writes: none chosen, all of them. */
 	let chosen = $state<string[]>([]);
 	/** This database's fields, read as the filter first opens; why they could not be, if not. */
@@ -66,7 +65,8 @@
 		const of = a.fields?.length ? a.fields.join(', ') : null;
 		const reads = a.level === 'full' ? (of ? `only ${of}` : 'everything') : a.level === 'light' ? `the last ${RECENT[window] ?? window} of ${of ?? 'every field'} and field setups` : 'nothing';
 		const writes = a.role === 'reader' ? 'nothing' : of ? `only ${of}` : a.level === 'write' ? 'entries in any field' : 'entries';
-		return `A ${a.role}: it reads ${reads} and writes ${writes}.`;
+		const changes = a.role === 'reader' ? '' : a.any_entry ? ' It may change and delete any entry it writes, yours too.' : ' It changes and deletes only the entries it made.';
+		return `A ${a.role === 'reader' ? 'reader' : 'writer'}: it reads ${reads} and writes ${writes}.${changes}`;
 	}
 
 	/** The code, writing where `write` and the level lets it: the button pressed says which (da-de9rp). */
@@ -78,7 +78,7 @@
 			const expires = (ask.expires === 'custom' ? own.trim() : ask.expires) || undefined;
 			const window = ask.window === 'custom' ? ownWindow.trim() : ask.window;
 			const fields = chosen.join(',');
-			const r = await syncAct(db, agentArgv({ ...ask, window, fields, write: write && (ask.level !== 'full' || locked), expires, label: ask.label.trim() || undefined }));
+			const r = await syncAct(db, agentArgv({ ...ask, window, fields, write, anyEntry: write && changes === 'any', expires, label: ask.label.trim() || undefined }));
 			if (r.code !== 0) throw cliError(r.stderr);
 			const a: AgentCode = JSON.parse(r.stdout.split('\n')[0]);
 			const ticket = await syncOffer(db, { secret: a.secret, expires: a.expires ?? '', id: '', role: a.role, agent: a.agent });
@@ -170,18 +170,24 @@
 		{#if ask.expires === 'custom'}<label class="line"
 				>After <input type="text" bind:value={own} required pattern={'\\S+'} placeholder="45d, 3mo, 12h" spellcheck="false" autocomplete="off" /></label
 			>{/if}
+		<!-- An agent that writes changes only the entries it made, unless this grants it any: a line as the others, no
+		     checkbox (da-de9rp, da-9ov2k; da-10145). It matters only where the code writes. -->
+		<label class="line" title="Where it writes: any entry lets it change and delete your entries too, for a migration"
+			>changes: <select bind:value={changes}>
+				<option value="own">its own entries</option>
+				<option value="any">any entry, yours too</option>
+			</select></label
+		>
 		<div class="actions">
 			<!-- Two buttons, not a checkbox (da-de9rp, vividn, 2026-11-30): the first, which Enter presses, reads alone. -->
 			{#if ask.level === 'write'}
 				<button type="submit" class="command" value="write" use:act={'run'} disabled={busy || disabled}>make write-only code</button>
 			{:else}
 				<button type="submit" class="command" use:act={'run'} disabled={busy || disabled}>make read-only code</button>
-				<button type="submit" class="command" value="write" use:act={'run'} disabled={busy || disabled || (ask.level === 'full' && !locked)}>make read/write code</button>
+				<button type="submit" class="command" value="write" use:act={'run'} disabled={busy || disabled}>make read/write code</button>
 			{/if}
 			<button type="button" class="command close" use:act={'show'} onclick={() => onclose?.()}>Cancel</button>
 		</div>
-		<!-- A full agent that writes is a member, which in a chain with no admin could lock it as its first admin (ístina's F19): the CLI refuses it there. -->
-		{#if ask.level === 'full' && !locked}<p>To write too, it needs an admin first (Add admin, in Sync).</p>{/if}
 		{#if busy}<p class="quiet waiting" role="status">Making the code…</p>{/if}
 		{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
 	</form>

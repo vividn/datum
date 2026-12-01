@@ -554,6 +554,8 @@ export interface Grid {
 		this: boolean;
 		/** A device a live standing admission names: an agent's (da-bdyor). */
 		agent: boolean;
+		/** An agent that writes: `own`, it changes only the entries it made; `any`, any entry of its fields (da-10145). */
+		scope: 'own' | 'any' | null;
 		cells: Record<string, GridCell | null>;
 		/**
 		 * By chain, the grant its column shows.

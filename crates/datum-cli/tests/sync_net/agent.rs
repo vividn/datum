@@ -270,32 +270,76 @@ fn a_revoked_or_expired_code_restores_nothing() {
     assert_eq!(key(), before);
 }
 
-/// In an open chain a member's caps would let the agent add its own key as
-/// the first admin and lock the person out (ístina's F19): `full --write`
-/// is refused there, saying how, and writes no standing record. Locked, an
-/// `add_admin` takes an admin's signature, so the chain makes it.
+/// A writing agent is a writer in every chain (da-10145): `full --write`
+/// is made in an open chain as in a locked one, and its copy changes only
+/// the entries it created, refusing the person's; `--any-entry` grants it
+/// the person's too, which it changes and syncs. `chain list` and `grid`
+/// say which.
 #[test]
-fn a_member_agent_is_refused_in_an_open_chain_and_made_in_a_locked_one() {
-    let a = alone();
-    let standings =
-        || a.query("SELECT COUNT(*) FROM ops WHERE body LIKE '%\"type\":\"standing\"%'");
-    let full_write = ["sync", "chain", "agent", "--level", "full", "--write"];
-    let said = a.fails(&full_write, "");
-    assert!(
-        said.contains("in a chain with no admin, an agent can be at most a writer")
-            && said.contains("`--level write` / `light --write`"),
-        "{said}"
-    );
-    assert_eq!(standings(), "0");
-    code(&a, &["--level", "light", "--write"]);
-    assert_eq!(standings(), "1", "a writer is made in an open chain");
+fn a_writing_agent_changes_only_its_own_entries_unless_granted_any() {
+    for locked in [false, true] {
+        let a = alone();
+        let key = a.tmp.path().join("admin.key");
+        std::fs::write(&key, "11".repeat(32)).unwrap();
+        let key = key.to_str().unwrap();
+        let signs: &[&str] = match locked {
+            true => {
+                a.ok(&["sync", "admin", "add", key]);
+                &["--admin-key", key]
+            }
+            false => &[],
+        };
+        let own = code(
+            &a,
+            &[&["--level", "full", "--write", "--label", "own"], signs].concat(),
+        );
+        let any = [
+            &[
+                "--level",
+                "full",
+                "--write",
+                "--any-entry",
+                "--label",
+                "any",
+            ],
+            signs,
+        ];
+        let any = code(&a, &any.concat());
+        let _runs = a.serve(&["sync", "run"]);
 
-    let key = a.tmp.path().join("admin.key");
-    std::fs::write(&key, "11".repeat(32)).unwrap();
-    let key = key.to_str().unwrap();
-    a.ok(&["sync", "admin", "add", key]);
-    code(&a, &["--level", "full", "--write", "--admin-key", key]);
-    assert_eq!(standings(), "2");
+        let o = Copy::new();
+        o.ok(&["sync", "restore", &own]);
+        let refused = o.fails(&["delete", "coffee"], "");
+        assert!(
+            refused.contains("it changes only the entries it created"),
+            "locked: {locked}: {refused}"
+        );
+        o.ok(&["occur", "tea"]);
+        o.ok(&["update", "tea", "x=1"]);
+        o.ok(&["sync"]);
+        assert_eq!(count(&a, "tea"), "1");
+
+        let n = Copy::new();
+        n.ok(&["sync", "restore", &any]);
+        n.ok(&["delete", "coffee"]);
+        n.ok(&["sync"]);
+        let live = "SELECT COUNT(*) FROM entries WHERE field = 'coffee' AND deleted_at IS NULL";
+        assert_eq!(a.query(live), "2", "locked: {locked}");
+
+        let list: serde_json::Value =
+            serde_json::from_str(&a.ok(&["sync", "chain", "list", "--json"])).unwrap();
+        let scope = |id: String| {
+            let m = list["members"].as_array().unwrap().iter();
+            m.into_iter().find(|m| m["endpoint"] == id).unwrap()["scope"].clone()
+        };
+        assert_eq!([scope(o.id()), scope(n.id())], ["own", "any"], "{list}");
+        let rows = grid(&a);
+        let rows_of = rows["devices"].as_array().unwrap().iter();
+        let mut scopes: Vec<_> = rows_of.filter_map(|r| r["scope"].as_str()).collect();
+        scopes.sort();
+        assert_eq!(scopes, ["any", "own"], "{rows}");
+        assert!(a.ok(&["sync", "grid"]).contains("(agent, own entries)"));
+    }
 }
 
 /// The member's notices of a device joining, in `sync status` and `datum check`.
@@ -381,7 +425,7 @@ fn a_replaced_copy_logging_after_tells_the_member_its_code_is_in_two_places() {
 }
 
 /// An agent is never an admin (da-ebxg5; vividn, 2026-11-13): a `full
-/// --write` agent made in a locked chain stays a member once the chain is
+/// --write --any-entry` agent made in a locked chain stays a member once the chain is
 /// unlocked, and its copy refuses the `add_admin` it would write there, so
 /// neither copy is locked (`standing.rs` tests the fold refusing one it
 /// receives); nor
@@ -399,6 +443,7 @@ fn an_agent_locks_no_unlocked_chain_and_is_promoted_to_no_member() {
             "--level",
             "full",
             "--write",
+            "--any-entry",
             "--label",
             "claude",
             "--admin-key",
@@ -436,10 +481,7 @@ fn an_agent_locks_no_unlocked_chain_and_is_promoted_to_no_member() {
     }
 
     let said = a.fails(&["sync", "chain", "role", "bot", "member"], "");
-    assert!(
-        said.contains("in a chain with no admin, an agent can be at most a writer"),
-        "{said}"
-    );
+    assert!(said.contains("an agent is at most a writer"), "{said}");
     let list = a.ok(&["sync", "chain", "list", "--json"]);
     let list: serde_json::Value = serde_json::from_str(&list).unwrap();
     let bot = list["members"].as_array().unwrap().iter();

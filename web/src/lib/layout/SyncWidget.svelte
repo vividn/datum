@@ -316,7 +316,7 @@
 	 */
 	const devices = $derived.by((): GridRow[] => {
 		if (!grid) return [];
-		const me = grid.devices.find((r) => r.this) ?? { device: grid.device, endpoint: null, label: named, this: true, agent: false, cells: {} };
+		const me = grid.devices.find((r) => r.this) ?? { device: grid.device, endpoint: null, label: named, this: true, agent: false, scope: null, cells: {} };
 		const live = grid.devices.filter((r) => !r.this && (Object.values(r.cells).some((c) => c && LIVE.includes(c.state)) || Object.keys(r.grants ?? {}).length || r.sealed?.length));
 		return [me, ...live];
 	});
@@ -1170,7 +1170,7 @@
 												aria-haspopup="true"
 												aria-expanded={device?.row === row}
 												onclick={() => toggle({ row: rowKey(row) })}>{row.label}</button
-											>{/if}{#if row.agent}<span class="kind">agent</span>{/if}</th
+											>{/if}{#if row.agent}<span class="kind">agent</span>{#if row.scope}<span class="kind scope" title={row.scope === 'any' ? 'It may change and delete any entry, yours too' : 'It changes and deletes only the entries it made'}>{row.scope === 'any' ? 'any entry' : 'own entries'}</span>{/if}{/if}</th
 									>
 									{#each drawn as col (col.chain ?? col.db)}
 										{@const g = glance(row, col, +$now)}
@@ -1211,7 +1211,7 @@
 										>{/if}
 									{#if adding}<div class="actions">{@render ways('foot')}</div>
 										{#if entering?.at === 'foot'}{@render enterField(entering)}{/if}{/if}
-									{#if agentOpen}<AgentForm {db} locked={!!cur.admins?.length} disabled={busy} ondone={() => void read()} onclose={() => (agentOpen = false)} />{/if}</td
+									{#if agentOpen}<AgentForm {db} disabled={busy} ondone={() => void read()} onclose={() => (agentOpen = false)} />{/if}</td
 								>
 							</tr>
 						</tfoot>

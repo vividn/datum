@@ -16,10 +16,10 @@ use crate::args::SyncFilter;
 const AFTER: &str =
     "Run `datum sync` after writing: an entry not yet synced is lost with this sandbox";
 
-/// Why an open chain makes no agent a member (ístina's F19), nor
-/// promotes one to it (da-ebxg5).
-pub(super) const AT_MOST_A_WRITER: &str = "in a chain with no admin, an agent can be at most a \
-    writer: lock the chain first (`datum sync admin add …`, or sign in on datum.day)";
+/// Why `role` makes no agent a member (da-10145): an agent that writes is a
+/// writer, changing only its own entries, unless its code grants it more.
+pub(super) const AT_MOST_A_WRITER: &str = "an agent is at most a writer, changing only the \
+    entries it created: for more, make it a new code with `--any-entry`";
 
 /// `datum sync chain agent`: the standing record, signed as an admin act,
 /// and the agent's code; `--json` says it for datum.day, which makes the
@@ -31,25 +31,25 @@ pub(super) fn agent(
     level: &str,
     role: Role,
     filter: Option<SyncFilter>,
+    any_entry: bool,
     expires_secs: Option<u64>,
     admin_key: Option<&str>,
     json_out: bool,
 ) -> Result<()> {
     let chain = db.sync_chain()?;
     ensure!(chain.exists() && chain.dissolved().is_none(), NO_CHAIN);
-    // An open chain lets a member write its first `add_admin`, which locks
-    // it: a member agent could lock the person out (ístina's F19).
-    ensure!(
-        !(chain.is_open() && role == Role::Member),
-        "{AT_MOST_A_WRITER}, or give it `--level write` / `light --write`"
-    );
     let label = checked(label.trim().into())?;
     ensure!(
         !label.is_empty(),
         "--label names the agent: it cannot be blank"
     );
     let filtered = filter.is_some();
-    let caps = caps(db, role, filter)?;
+    let mut caps = caps(db, role, filter)?;
+    // Any-entry scope, its person's grant: every copy's fold reads it from
+    // this record alone, and a member's role carries it (da-10145).
+    if any_entry {
+        caps["any_entry"] = true.into();
+    }
     let secret = chain::new_admin_secret();
     let device = chain::read_admin_secret(&secret).context("a new device key")?;
     let device = chain::bind_device(&device, "", "").0;
@@ -81,7 +81,7 @@ pub(super) fn agent(
     if json_out {
         let out = json!({
             "secret": secret, "device": device, "agent": label, "level": level,
-            "role": role.as_str(), "fields": fields, "code": code,
+            "role": role.as_str(), "fields": fields, "code": code, "any_entry": any_entry,
             "expires": expires.map(|e| e.to_rfc3339()),
         });
         println!("{out}");
@@ -94,10 +94,16 @@ pub(super) fn agent(
     if json_out {
         return Ok(());
     }
-    let what = match chain::Filter::from_json(&caps).filter(|_| filtered) {
+    let mut what = match chain::Filter::from_json(&caps).filter(|_| filtered) {
         Some(f) => format!("a {}, {}", role.as_str(), f.describe()),
         None => format!("a {}", role.as_str()),
     };
+    if role.writes() {
+        what += match any_entry {
+            true => ", changing any entry of its fields, yours too",
+            false => ", changing only the entries it created",
+        };
+    }
     println!("agent {label} ({level}): {what}");
     println!("Its code makes a fresh copy of it each time, retiring the copy before.");
     match expires {

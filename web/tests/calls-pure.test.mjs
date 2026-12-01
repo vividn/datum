@@ -262,6 +262,9 @@ const SAMPLES = {
 		[{ level: 'write', fields: 'coffee, mood' }],
 		// A reading code narrowed to some fields (da-9ov2k).
 		[{ level: 'full', write: true, fields: 'coffee, mood' }],
+		// A writer granted any entry, the person's too (da-10145).
+		[{ level: 'full', write: true, anyEntry: true }],
+		[{ level: 'write', fields: 'coffee', anyEntry: true }],
 		[{ level: 'light', window: '30d', fields: 'coffee' }],
 		// «Add agent»'s expiry choices (da-4cw3v), each one `--expires` reads.
 		...['30d', '60d', '90d', '6mo', '1y', 'never'].map((expires) => [{ level: 'full', expires }])

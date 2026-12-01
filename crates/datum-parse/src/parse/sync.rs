@@ -469,19 +469,27 @@ fn parse_chain(rest: &mut Rest) -> Result<SyncCommand> {
 }
 
 /// `datum sync chain agent` (da-bdyor): its level is a role and a filter.
-/// `full` reads everything (`--write`: a member); `light` reads a window,
-/// one day unless `--window` says, and every spec and alias (`--write`: a
-/// writer of it); `write` is a writer sent nothing but the chain's records,
-/// of `--fields` alone where given. At `full` and `light`, `--fields` narrows
-/// what it reads to those fields, and what it writes with them (da-9ov2k): a
-/// member is never filtered, so a `full --write` of some fields is a writer.
+/// `full` reads everything; `light` reads a window, one day unless
+/// `--window` says, and every spec and alias; `--write` makes either a
+/// writer of what it reads. `write` is a writer sent nothing but the
+/// chain's records, of `--fields` alone where given. At `full` and `light`,
+/// `--fields` narrows what it reads to those fields, and what it writes with
+/// them (da-9ov2k). A writer changes only the entries it created, unless
+/// `--any-entry` grants it any (da-10145): a writer of `full` with no
+/// `--fields` is then a member, which is never filtered.
 fn parse_agent(rest: &mut Rest) -> Result<SyncCommand> {
     let values = ["level", "label", "window", "fields", "expires", "admin-key"];
-    let o = opts(rest, &values, &["write"], 0..=0)?;
+    let o = opts(rest, &values, &["write", "any-entry"], 0..=0)?;
     let level = o.get("level").unwrap_or_default();
     let refuse_at =
         |flags: &[&str]| refuse(&o, flags, &format!("does not go with --level {level}"));
     let write = o.on("write");
+    let any_entry = o.on("any-entry");
+    if any_entry && !write && level != "write" {
+        return Err(ParseError::InvalidArg(
+            "--any-entry is a writing agent's: give it --write too".into(),
+        ));
+    }
     let named = |f: Option<String>| {
         let f = f.unwrap_or_default();
         let f = f.split(',').map(str::trim).filter(|f| !f.is_empty());
@@ -496,8 +504,8 @@ fn parse_agent(rest: &mut Rest) -> Result<SyncCommand> {
         "full" => {
             refuse_at(&["window"])?;
             let role = match (write, &reads) {
-                (true, None) => SyncRole::Member,
-                (true, Some(_)) => SyncRole::Writer,
+                (true, None) if any_entry => SyncRole::Member,
+                (true, _) => SyncRole::Writer,
                 (false, _) => SyncRole::Reader,
             };
             let filter = reads.map(|fields| SyncFilter {
@@ -541,6 +549,7 @@ fn parse_agent(rest: &mut Rest) -> Result<SyncCommand> {
         level,
         role,
         filter,
+        any_entry,
         // A code is its device's secret: it lapses in 30 days unless
         // `--expires` says otherwise, `never` included (da-4cw3v).
         expires_secs: match o.get("expires").as_deref() {
@@ -872,7 +881,39 @@ mod tests {
             let argv = ["--level", "full", "--expires", expires];
             assert_eq!(agent(&argv).2, secs, "{expires}");
         }
-        assert_eq!(agent(&["--level", "full", "--write"]).0, SyncRole::Member);
+        // A writing agent is a writer, changing only its own entries, unless
+        // --any-entry grants it any: then unfiltered it is a member (da-10145).
+        assert_eq!(agent(&["--level", "full", "--write"]).0, SyncRole::Writer);
+        let any = |argv: &[&str]| match p(&[&["chain", "agent"], argv].concat()) {
+            SyncCommand::Agent {
+                role, any_entry, ..
+            } => (role, any_entry),
+            c => panic!("{c:?}"),
+        };
+        assert_eq!(
+            any(&["--level", "full", "--write"]),
+            (SyncRole::Writer, false)
+        );
+        assert_eq!(
+            any(&["--level", "full", "--write", "--any-entry"]),
+            (SyncRole::Member, true)
+        );
+        assert_eq!(
+            any(&[
+                "--level",
+                "full",
+                "--write",
+                "--any-entry",
+                "--fields",
+                "tea"
+            ]),
+            (SyncRole::Writer, true)
+        );
+        assert_eq!(
+            any(&["--level", "write", "--any-entry"]),
+            (SyncRole::Writer, true)
+        );
+        assert!(parse_sync_cmd(&["chain", "agent", "--level", "full", "--any-entry"]).is_err());
         let light = SyncFilter {
             fields: None,
             window_secs: Some(24 * 3600),

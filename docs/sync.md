@@ -55,18 +55,23 @@ device key and a standing admission for it, an admin act in a locked chain,
 and prints `datum-agent:…`, which holds that key and a member to dial.
 `datum sync restore <CODE>` in a fresh home makes it this install's device
 key and admits a new endpoint by it, at the level's role and filter: full a
-reader (a member with `--write`), light a reader of the last `--window` and
+reader (a writer with `--write`), light a reader of the last `--window` and
 every spec and alias (a writer with `--write`), write a writer sent no
 entries, limited to `--fields` where named. At full and light, `--fields`
-narrows what it reads to those fields, and a `--write` to writing them, a
-writer even at full. Each restore is a fresh copy of
+narrows what it reads to those fields, and a `--write` to writing them. Each restore is a fresh copy of
 the same device, one row of the grid, and the endpoints it held before are
 revoked as it is admitted; what they wrote stands. Anyone with the code is
 that agent until it expires, in 30 days unless `--expires` says (`60d`,
 `90d`, `6mo`, `1y`, `never`, any duration), or it is removed (`datum sync
 chain expel <LABEL>`, «Remove» on its row), after which it admits nothing.
-An agent is never an admin, and in a chain with no admin it is at most a
-writer, so `full --write` is refused there until the chain is locked.
+An agent is never an admin, and one that writes is a writer in every chain,
+open or locked: it changes and deletes only the entries it created, which every
+copy's fold holds it to, and no `role` makes it a member. `--any-entry`, the
+person's grant on the agent's own standing admission, lets it change any entry
+of its fields, theirs too, for a migration; its fields stay its bound. The grant
+ends where the device that made it, or the agent, leaves or is expelled, and no
+re-admission brings it back. `chain list` and `grid` say «own entries» or «any
+entry».
 
 A device you have lost, or that someone else may hold, should be unjoined
 (`datum sync chain expel <WHO> --unjoin`, the Sync widget's «Unjoin»), which
