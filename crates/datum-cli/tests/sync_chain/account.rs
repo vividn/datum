@@ -437,6 +437,13 @@ fn an_open_chain_takes_the_account_key_alone_as_its_admin() {
         .map(|a| (a["key"].as_str().unwrap(), a["label"].as_str().unwrap()))
         .collect();
     assert_eq!(admins, [(KEY, "account")]);
+    // Beside a passkey, an open chain refuses it, naming the form alone.
+    let b = Copy::new();
+    b.ok(&["sync", "new-invite"]);
+    let both = format!(r#"{{"account":"{KEY}","alg":-7,"publicKey":"x"}}"#);
+    let why = b.fails(&["sync", "admin", "add", &both], "");
+    assert!(why.contains("takes its first admin alone"), "{why}");
+    assert!(why.contains(r#"{"account":…} alone"#), "{why}");
     // Locked by it: signed in, an invite is signed; signed out, it asks an admin.
     signed_in(&a, &["sync", "new-invite"]);
     assert!(a

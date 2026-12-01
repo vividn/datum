@@ -537,7 +537,10 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                     let (key, l) = match (account, who.trim_start().starts_with('{')) {
                         (Some(a), true) if alone => (a.to_string(), ACCOUNT.to_string()),
                         (Some(a), true) => {
-                            ensure!(!chain.is_open(), "an open chain takes its first admin alone: add the passkey, then its account");
+                            ensure!(
+                                !chain.is_open(),
+                                r#"an open chain takes its first admin alone: add the passkey, or {{"account":…}} alone, then the other"#
+                            );
                             if !chain.admins.iter().any(|x| x.key == a) {
                                 first
                                     .push(json!({"type": "add_admin", "key": a, "label": ACCOUNT}));

@@ -722,7 +722,9 @@
 			const named = dbs.flatMap((x) => [...(x.admins ?? []), ...(x.removed ?? [])]);
 			const known = !!provenPasskey() || (await proveSignIn(named).catch((e: Error) => {
 				if (e.message === NOT_THE_PASSKEY) throw new Error('That passkey is another account’s: no admin added.');
-				throw e instanceof DOMException ? new Error('No admin added: the passkey did not answer.') : e;
+				// Cancelled or timed out: anything else is said as it is.
+				const unanswered = e instanceof DOMException && ['NotAllowedError', 'AbortError'].includes(e.name);
+				throw unanswered ? new Error('No admin added: the passkey did not answer.') : e;
 			}));
 			const passkey = known ? provenPasskey() : null;
 			ok(await syncAct(d.db, adminAddArgv(passkey ?? JSON.stringify({ account: $account!.key }))));
