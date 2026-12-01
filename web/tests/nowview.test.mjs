@@ -421,6 +421,100 @@ describe('the nowview widget', () => {
 			);
 		});
 
+	// da-ihn00, vividn, 2026-12-01: «the time select menu on the white diamond
+	// menu often takes 2-3 clicks to actually select a time. It should be
+	// one». A coast's tail moves the numbers under a pixel a frame for a second
+	// and more: still, to a person, and a press there takes the number it is on.
+	for (const [arm, opts] of [
+		['a mouse', { viewport: { width: 1000, height: 800 } }],
+		['a finger', { ...TOUCH, viewport: { width: 390, height: 844 } }]
+	])
+		test(`with ${arm}, one press on a number takes it once a flick's coast looks still, its glide not yet ended`, async () => {
+			await withApp(
+				async (app) => {
+					const { page } = app;
+					const touch = !!opts.device;
+					await beside(page, PANE);
+					const words = await handleWords(page);
+					await (touch ? handle(page, '-30m').tap() : handle(page, '-30m').click());
+					const on = await page.locator('.nowview-wheel .notch.held').boundingBox();
+					const notchPx = await page.locator('.nowview-wheel').evaluate((w) => parseFloat(w.style.getPropertyValue('--notch')));
+					const [x, y] = [on.x + on.width / 2, on.y + on.height / 2];
+					// A flick down two steps, which coasts on past its lift.
+					const flick = async () => {
+						if (touch) await swipe(page, x, y, 0, 2 * notchPx, 4, 8);
+						else {
+							await page.mouse.move(x, y);
+							await page.mouse.down();
+							await page.mouse.move(x, y + 2 * notchPx, { steps: 4 });
+							await page.mouse.up();
+						}
+					};
+					const press = (at) => (touch ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
+					// A press while they visibly coast only stops them (da-k7ddx): open, nothing taken.
+					await app.spyOnRunner();
+					await flick();
+					const fast = await page.locator('.nowview-wheel').evaluate(
+						(w) =>
+							new Promise((resolve) => {
+								const turn = () => parseFloat(w.style.getPropertyValue('--turn'));
+								const from = turn();
+								requestAnimationFrame(() => {
+									const r = w.querySelector('.notch.picked').getBoundingClientRect();
+									resolve({ step: Math.abs(turn() - from), x: r.x + r.width / 2, y: r.y + r.height / 2 });
+								});
+							})
+					);
+					assert.ok(fast.step >= 2, `the coast moved ${fast.step}px in a frame: not visibly moving`);
+					await press(fast);
+					// Settled, or closed by a take.
+					await page.waitForFunction(() => !document.querySelector('.nowview-wheel[data-turning]'));
+					assert.equal(await page.locator('.nowview-wheel').count(), 1, 'a press on moving numbers closed them');
+					await rested(page, page.locator('.nowview-wheel'), { app });
+					const windows = await page.evaluate(() => window.__datumSeen.filter((a) => a[0] === 'nowview' && a.includes('--history')).map((a) => a[a.indexOf('--history') + 1]));
+					assert.deepEqual(windows.filter((w) => w !== '30m'), [], 'a press on moving numbers took one');
+					// Closed and open again, on the handle's own time.
+					await (touch ? handle(page, '-30m').tap() : handle(page, '-30m').click());
+					await page.locator('.nowview-wheel').waitFor({ state: 'detached' });
+					await (touch ? handle(page, '-30m').tap() : handle(page, '-30m').click());
+					await page.locator('.nowview-wheel:not([data-turning]) .notch.picked.held').waitFor();
+					await flick();
+					// Seen moving, then a frame in which the numbers moved under a device pixel.
+					const still = await page.evaluate(
+						() =>
+							new Promise((resolve) => {
+								const turn = () => parseFloat(document.querySelector('.nowview-wheel')?.style.getPropertyValue('--turn'));
+								let [last, moved] = [turn(), false];
+								setTimeout(() => resolve(null), 4000);
+								const frame = () => {
+									const w = document.querySelector('.nowview-wheel');
+									if (!w) return resolve(null);
+									const step = Math.abs(turn() - last) * devicePixelRatio;
+									last = turn();
+									if (step >= 1) moved = true;
+									else if (moved) {
+										const n = w.querySelector('.notch.picked');
+										const r = n.getBoundingClientRect();
+										return resolve({ gliding: w.hasAttribute('data-turning'), k: Number(n.dataset.k ?? 0), x: r.x + r.width / 2, y: r.y + r.height / 2 });
+									}
+									requestAnimationFrame(frame);
+								};
+								requestAnimationFrame(frame);
+							})
+					);
+					assert.ok(still, 'the flick never coasted, or never came to look still');
+					assert.ok(still.gliding, 'the glide had ended as the numbers came to look still: nothing here tests its tail');
+					assert.ok(still.k > 2, `the flick coasted to ${still.k}`);
+					await app.spyOnRunner();
+					await press(still);
+					await page.locator('.nowview-wheel').waitFor({ state: 'detached' });
+					await asked(page, steppedFrom(30, words, still.k).window);
+					assert.deepEqual(app.errors, []);
+				},
+				{ ...opts, prepare: (context) => context.addInitScript(draft, soloNowview({ history: '30m' })) }
+			);
+		});
+
 	test('held without moving, the numbers open before the lift', async () => {
 		await withApp(
 			async ({ page }) => {

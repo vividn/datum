@@ -2319,8 +2319,19 @@
 	/** The frame the numbers glide on, while they do, the pick it glides to, and the wheel's settle. */
 	let turning = $state(0);
 	let pickAim = 0;
+	let glideTau = GLIDE_MS;
 	let wheelRest: ReturnType<typeof setTimeout> | undefined;
 	const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+	/** The fastest a glide goes while it looks still, in px a ms: under a pixel a frame. */
+	const STILL_PX_MS = 1 / 16;
+
+	/**
+	 * Whether the numbers glide as a person sees: a press then only stops
+	 * them (da-k7ddx). A glide's tail runs on for a second and more under a
+	 * pixel a frame, and a press there takes its number (da-ihn00, vividn:
+	 * «often takes 2-3 clicks to actually select a time. It should be one»).
+	 */
+	const gliding = () => !!turning && !!wheel && (Math.abs(wheel.pick - pickAim) * notchPx()) / glideTau >= STILL_PX_MS;
 
 	/**
 	 * Glide the pick to `to`, its distance falling by e every `tau` ms, so it
@@ -2333,6 +2344,7 @@
 		clearTimeout(wheelRest);
 		if (to === null || !wheel) return;
 		pickAim = to;
+		glideTau = tau;
 		if (reduced()) {
 			wheel = { ...wheel, pick: to };
 			return;
@@ -2427,7 +2439,7 @@
 		const edge = h.near || (!counted && (vertical ? box.y : box.x) + anchorX(svg) > right);
 		const anchor = edge ? right : (vertical ? box.y : box.x) + anchorX(svg);
 		const cross = vertical ? boxAt.x + h.x : boxAt.y + h.y;
-		const caught = !!turning;
+		const caught = gliding();
 		glideTo(null);
 		grip = { id: event.pointerId, x: event.clientX, y: event.clientY, at, cross, anchor, edge, on: h, was: isOpenOn(h), turned: isOpenOn(h) ? (wheel?.pick ?? 0) : 0, mode: 'press', touch: event.pointerType !== 'mouse', track: [], caught };
 		dragged = at;
@@ -2438,7 +2450,7 @@
 	/** A press on the numbers: a tap takes the number at its lift, and one that travels swipes them. */
 	function grabNumbers(event: PointerEvent): void {
 		if (event.button > 0 || !wheel) return;
-		const caught = !!turning;
+		const caught = gliding();
 		glideTo(null);
 		grip = { id: event.pointerId, x: event.clientX, y: event.clientY, at: 0, cross: 0, anchor: 0, edge: false, on: null, was: true, turned: wheel.pick, mode: 'press', touch: event.pointerType !== 'mouse', track: [], caught };
 		for (const [type, handler] of GRIP) window.addEventListener(type, handler);
