@@ -147,6 +147,10 @@ impl Db {
                 .query_map([&finished], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
                 .collect::<rusqlite::Result<_>>()?,
             Some(fields) => {
+                // `+at`: MIN over the field's `at` index would read every row
+                // of the field; this reads its FINISHED ones by `(field,
+                // state)` (da-rryi4).
+                let first = first.replace("MIN(at)", "MIN(+at)");
                 let mut stmt = self.conn.prepare(&format!("{first} AND field = ?2"))?;
                 let mut out = Vec::new();
                 for field in fields {

@@ -168,9 +168,11 @@ fn report(args: &CheckArgs, db: &Db) -> Result<(Report, Vec<FixReport>)> {
         checks.push(Check::of("slugs", slug_report.issues));
     }
     if run("integrity") {
-        let (found, repeats) = integrity_pending(db, &plan)?;
-        let mut issues: Vec<Issue> = integrity::quick_check(db).into_iter().collect();
-        issues.extend(integrity_issues(db, found)?);
+        // A walk of every entry holds every row integrity reads from scratch.
+        let walked = (again.is_none() && !walkers.is_empty()).then_some(entries.as_slice());
+        let (found, repeats) = integrity_pending(db, &plan, walked)?;
+        // Alone, `check` lists a few of each: only those are drawn.
+        let mut issues = integrity_issues(db, found, (!named).then_some(LISTED))?;
         issues.extend(integrity::after_finished(db, &plan)?);
         plan.keep(db, "integrity", repeats);
         checks.push(Check::of("integrity", issues));
@@ -419,8 +421,6 @@ pub enum Severity {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Domain {
-    /// The database file itself, as SQLite reads its pages (da-6dv66).
-    File,
     /// Changes queued beside the database, not in it yet (da-3j6g7).
     Spool,
     Entries,
@@ -1616,7 +1616,9 @@ fn render_summary(report: &Report) -> String {
                 issue.category, issue.count
             ));
             let listed = entry_lines(issue);
-            items += listed.len();
+            // A checker may draw only the rows listed here: its entries
+            // count the rest.
+            items += listed.len().max(issue.entries.len());
             for lines in listed.into_iter().take(LISTED - shown) {
                 for line in lines.lines() {
                     out.push_str(&format!("    {line}\n"));

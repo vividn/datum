@@ -164,8 +164,11 @@ purge.
 touches, with its field and time, old and new (`check_changes`, both in
 `db/check_kept.sql`, the v73→v74 migration, laid at every open too). So a second run reads again only
 the rows a checker found and those changed since (`commands/check/kept.rs`,
-da-3zq6g): `integrity` the fields changed, `tz`'s neighbors the stretches
-around what changed, `sync` the rows and the rows they supersede.
+da-3zq6g): `integrity` each changed field from where its state before the
+change began (`repeats_from`, da-rryi4), `tz`'s neighbors the stretches
+around what changed, `sync` the rows and the rows they supersede. From
+scratch, `integrity` reads the walk's rows, not the table again; SQLite's
+`quick_check`, which reads every page, is `datum info`'s.
 A field's changed spec reads that field's rows again; a template's spec, a
 kit, a chain record, another datum, schema or id delimiter, or `--fix` runs
 from scratch. So does a mark another stamp's prune passed (da-tuhig), or the log's cap (da-4a3cv): a trigger holds

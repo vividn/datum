@@ -1,4 +1,5 @@
-//! `datum info [<target>]` — print database metadata (schema, counts, size).
+//! `datum info [<target>]` — print database metadata (schema, counts, size)
+//! and whether SQLite finds the file whole.
 
 use anyhow::Result;
 use datum_core::db::Db;
@@ -28,7 +29,7 @@ pub fn info(args: InfoArgs, cli_db: Option<&str>, active_db: &Db) -> Result<()> 
         }
     };
     if failed > 0 {
-        anyhow::bail!("info: {failed} line(s) could not be read");
+        anyhow::bail!("info: {failed} line(s) could not be read or found the file malformed");
     }
     Ok(())
 }
@@ -142,7 +143,42 @@ fn print_info_block(name: Option<&str>, path: &std::path::Path, db: Option<&Db>)
             .map_err(Into::into),
     );
     println!("  size:     {size}");
+
+    // da-rryi4: SQLite's own check of the file, which `datum check` ran until
+    // it cost every run the whole file (da-6dv66). It reads every page, so a
+    // bad one in a table no command reads is found too.
+    let said = quick_check(db);
+    if said.is_empty() {
+        println!("  file:     ✓ (SQLite's quick_check, every page)");
+    } else {
+        println!(
+            "  file:     {} SQLite's quick_check finds it malformed:",
+            paint("\x1b[31m", "✗")
+        );
+        for line in said {
+            println!("    {line}");
+        }
+        failed += 1;
+    }
     Ok(failed)
+}
+
+/// What SQLite's `PRAGMA quick_check` says is wrong with the file: nothing
+/// where it says `ok`. Its error, where it cannot finish, is one thing wrong.
+pub fn quick_check(db: &Db) -> Vec<String> {
+    let mut said = Vec::new();
+    let read = (db.conn().prepare("PRAGMA quick_check")).and_then(|mut stmt| {
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            said.push(row.get::<_, String>(0)?);
+        }
+        Ok(())
+    });
+    said.extend(read.err().map(|e| e.to_string()));
+    if said == ["ok"] {
+        said.clear();
+    }
+    said
 }
 
 /// `info`'s field tally: `(tracked, ignored)` over

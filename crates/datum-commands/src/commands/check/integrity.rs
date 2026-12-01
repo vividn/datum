@@ -1,6 +1,6 @@
-//! The `integrity` checker: SQLite's own check of the file (da-6dv66), the
-//! pending stored warnings, the live repeated states (da-acft) and the
-//! contested keys sync left (da-05rkv).
+//! The `integrity` checker: the pending stored warnings, the live repeated
+//! states (da-acft) and the contested keys sync left (da-05rkv). SQLite's own
+//! check of the file reads every page, so it is `datum info`'s (da-rryi4).
 
 use std::collections::BTreeSet;
 
@@ -13,36 +13,9 @@ use serde_json::Value as JsonValue;
 
 use super::kept::Plan;
 use super::{
-    lines, render_flagged_block, render_state_for_flag, rows_with, Domain, FlaggedEntry, Issue,
+    render_flagged_block, render_state_for_flag, rows_with, Domain, FlaggedEntry, Issue,
     IssueExample, Severity, Source,
 };
-
-/// SQLite's `PRAGMA quick_check` (da-6dv66): it reads every page, so a bad
-/// one in a table no checker reads is found too, which nothing else here
-/// would. Anything but `ok`, its error included, is the file malformed.
-pub(super) fn quick_check(db: &Db) -> Option<Issue> {
-    let mut said = Vec::new();
-    let read = (db.conn().prepare("PRAGMA quick_check")).and_then(|mut stmt| {
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            said.push(row.get::<_, String>(0)?);
-        }
-        Ok(())
-    });
-    said.extend(read.err().map(|e| e.to_string()));
-    (said != ["ok"]).then(|| Issue {
-        domain: Domain::File,
-        severity: Severity::Error,
-        category: "quick_check",
-        message: "SQLite's quick_check finds the database file itself malformed, not \
-                  datum's data inconsistent; it says:"
-            .to_string(),
-        count: said.len(),
-        example: None,
-        entries: Vec::new(),
-        rendered_block: lines(said),
-    })
-}
 
 /// Surface pending rows from `integrity_warnings` (`resolution IS NULL`)
 /// plus the live `repeated_state` computation. These are local
@@ -68,27 +41,80 @@ pub(super) fn quick_check(db: &Db) -> Option<Issue> {
 #[cfg(test)]
 pub(super) fn collect_integrity_warnings(db: &Db) -> Result<Vec<Issue>> {
     // da-0lful: what the dayview marks, read once for both.
-    integrity_issues(db, datum_core::integrity::pending(db.conn(), None)?)
+    integrity_issues(db, datum_core::integrity::pending(db.conn(), None)?, None)
 }
 
 /// What the integrity checker reads (da-3zq6g): every field's repeats, or
-/// those kept from the last run in fields unchanged since and those of the
-/// fields changed, a field's repeats and their spans being read from its own
-/// rows. And what to keep: each repeat, `[hid, from, to]`.
-pub(super) fn integrity_pending(db: &Db, plan: &Plan) -> Result<(Pending, Vec<String>)> {
-    use datum_core::integrity::{pending, Repeat};
+/// those kept from the last run and those of the fields changed since, each
+/// read from the stretch of its field a change can reach (da-rryi4): from
+/// where the state in force before its earliest change began, back past any
+/// block that change may have moved. From scratch, `walked`, every row of
+/// the table where the walk read them, is read and not the table again. And
+/// what to keep: each repeat, `[hid, from, to]`.
+pub(super) fn integrity_pending(
+    db: &Db,
+    plan: &Plan,
+    walked: Option<&[Entry]>,
+) -> Result<(Pending, Vec<String>)> {
+    use datum_core::integrity::{pending, repeats_from, Repeat, BLOCK_REACH};
+    use std::collections::BTreeMap;
     type Kept = (
         String,
         Option<chrono::DateTime<chrono::Utc>>,
         Option<chrono::DateTime<chrono::Utc>>,
     );
     let (mut found, kept) = match plan.since(db, "integrity") {
-        None => (pending(db.conn(), None)?, Vec::new()),
+        None => match walked {
+            Some(walked) => {
+                let mut found = pending(db.conn(), Some(&[]))?;
+                found.repeats = datum_core::integrity::repeats_among(walked);
+                (found, Vec::new())
+            }
+            None => (pending(db.conn(), None)?, Vec::new()),
+        },
         Some((kept, changed)) => {
-            let fields: BTreeSet<String> = (changed.into_iter())
-                .map(|(_, field, _)| field)
-                .filter(|f| !f.is_empty())
+            let changed: Vec<_> = changed.into_iter().filter(|c| !c.1.is_empty()).collect();
+            // A row's leading edge, where it was and where it is: its `at`
+            // less its duration, as long as it is now and no shorter than
+            // the dayview's reach for a block. `None`, a change at no
+            // instant (a spec, a timeless row), is the whole field.
+            let hids: Vec<String> = changed.iter().map(|c| c.0.clone()).collect();
+            let durs: BTreeMap<String, i64> = (db.entries_of(&hids)?.into_iter())
+                .map(|e| {
+                    let secs = e.dur.as_ref().and_then(|d| d.as_seconds()).unwrap_or(0);
+                    (e.hid.to_string(), secs)
+                })
                 .collect();
+            let mut edges: BTreeMap<String, Option<chrono::DateTime<chrono::Utc>>> =
+                BTreeMap::new();
+            for (hid, field, at) in changed {
+                let edge = at.parse::<chrono::DateTime<chrono::Utc>>().ok().map(|at| {
+                    let dur = chrono::Duration::seconds(durs.get(&hid).copied().unwrap_or(0));
+                    at - dur.max(BLOCK_REACH)
+                });
+                let was = edges.entry(field).or_insert(edge);
+                *was = was.zip(edge).map(|(a, b)| a.min(b));
+            }
+            let mut found = pending(db.conn(), Some(&[]))?;
+            // Where each changed field was read from, `None` all of it.
+            let mut read: BTreeMap<String, Option<chrono::DateTime<chrono::Utc>>> = BTreeMap::new();
+            for (field, edge) in edges {
+                let (from, repeats) = match edge {
+                    Some(edge) => {
+                        let (from, repeats) = repeats_from(db.conn(), &field, edge)?;
+                        (Some(from), repeats)
+                    }
+                    None => (
+                        None,
+                        datum_core::integrity::list_repeats(
+                            db.conn(),
+                            Some(std::slice::from_ref(&field)),
+                        )?,
+                    ),
+                };
+                found.repeats.extend(repeats);
+                read.insert(field, from);
+            }
             let kept: Vec<Kept> = kept
                 .iter()
                 .filter_map(|k| serde_json::from_str(k).ok())
@@ -101,12 +127,17 @@ pub(super) fn integrity_pending(db: &Db, plan: &Plan) -> Result<(Pending, Vec<St
             let unchanged = (kept.into_iter())
                 .filter_map(|(hid, from, to)| {
                     let entry = rows.get(&hid)?.clone();
+                    let before = |from: &Option<chrono::DateTime<chrono::Utc>>| {
+                        let edge = entry.leading_edge_utc();
+                        from.zip(edge).is_some_and(|(from, edge)| edge < from)
+                    };
                     let span = from.map(|from| (from, to));
-                    (!fields.contains(&entry.field)).then_some(Repeat { entry, span })
+                    // Kept: a repeat of a field no change reached, or one
+                    // before where its changed field was read from.
+                    (read.get(&entry.field).is_none_or(before)).then_some(Repeat { entry, span })
                 })
                 .collect();
-            let fields: Vec<String> = fields.into_iter().collect();
-            (pending(db.conn(), Some(&fields))?, unchanged)
+            (found, unchanged)
         }
     };
     found.repeats.extend(kept);
@@ -123,8 +154,13 @@ pub(super) fn integrity_pending(db: &Db, plan: &Plan) -> Result<(Pending, Vec<St
     Ok((found, kept))
 }
 
-/// The integrity checker's issues from what it read.
-pub(super) fn integrity_issues(db: &Db, found: Pending) -> Result<Vec<Issue>> {
+/// The integrity checker's issues from what it read, each drawing the first
+/// `drawn` of its entries, or with `None` every one (da-rryi4).
+pub(super) fn integrity_issues(
+    db: &Db,
+    found: Pending,
+    drawn: Option<usize>,
+) -> Result<Vec<Issue>> {
     use datum_core::integrity::{IntegrityKind, IntegrityWarning};
     // da-m34q7: a row that does not decode is a finding of its own, and the
     // rows that do are still checked.
@@ -243,6 +279,7 @@ pub(super) fn integrity_issues(db: &Db, found: Pending) -> Result<Vec<Issue>> {
         // inside an already-introduced "[WARN]" block.
         let full_entries: Vec<Entry> = group
             .iter()
+            .take(drawn.unwrap_or(usize::MAX))
             .filter_map(|w| db.get_entry(w.entry_slug.as_str()).ok())
             .collect();
         let rendered_block = render_flagged_block(db, &full_entries);
@@ -270,7 +307,7 @@ pub(super) fn integrity_issues(db: &Db, found: Pending) -> Result<Vec<Issue>> {
     // missing transition (or deleting the duplicate) makes the
     // warning disappear on the next run — there's no stored row to
     // mark resolved.
-    issues.extend(collect_repeated_state_live(db, found.repeats)?);
+    issues.extend(collect_repeated_state_live(db, found.repeats, drawn)?);
     issues.extend(collect_sync_conflicts(db)?);
     Ok(issues)
 }
@@ -325,6 +362,7 @@ fn collect_sync_conflicts(db: &Db) -> Result<Option<Issue>> {
 fn collect_repeated_state_live(
     db: &Db,
     repeats: Vec<datum_core::integrity::Repeat>,
+    drawn: Option<usize>,
 ) -> Result<Option<Issue>> {
     use datum_core::integrity::Repeat;
     use datum_parse::time::{format_human_duration, DurationPrecision};
@@ -368,8 +406,10 @@ fn collect_repeated_state_live(
                 })
             })
             .collect();
-        let entries: Vec<Entry> = repeats.iter().map(|r| r.entry.clone()).collect();
-        let rendered_block = rows_with(db, &entries, &spans);
+        // Only the rows drawn are cloned to draw: alone, `check` draws few.
+        let n = drawn.unwrap_or(usize::MAX).min(repeats.len());
+        let drawn: Vec<Entry> = repeats[..n].iter().map(|r| r.entry.clone()).collect();
+        let rendered_block = rows_with(db, &drawn, &spans[..n]);
         Some(Issue {
             domain: Domain::Entries,
             severity: Severity::Warning,
@@ -381,8 +421,7 @@ fn collect_repeated_state_live(
                 field: Some(first.entry.field.clone()),
                 detail: Some(format!("trigger slug={}", first.entry.slug)),
             }),
-            entries: entries
-                .iter()
+            entries: (repeats.iter().map(|r| &r.entry))
                 .zip(spans)
                 .map(|(e, span)| FlaggedEntry {
                     hid: e.hid.to_string(),

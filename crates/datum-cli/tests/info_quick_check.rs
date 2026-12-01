@@ -1,6 +1,7 @@
-//! da-6dv66: `datum check` asks SQLite of the file too. A page no checker's
-//! table holds, spoiled, is found by `PRAGMA quick_check` and is an error
-//! naming it; the same file before the damage is clean.
+//! da-6dv66, da-rryi4: `datum info` asks SQLite of the file. A page no
+//! command's table holds, spoiled, is found by `PRAGMA quick_check`, named,
+//! and fails the command; the same file before the damage is whole. `datum
+//! check` reads no page it has no reason to, so it no longer asks.
 
 use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
@@ -19,7 +20,7 @@ fn datum(db: &Path, args: &[&str]) -> Output {
 }
 
 #[test]
-fn check_names_a_malformed_page_outside_datums_tables() {
+fn info_names_a_malformed_page_outside_datums_tables() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("malformed.db");
     assert!(datum(&db, &["occur", "coffee", "-y"]).status.success());
@@ -39,26 +40,30 @@ fn check_names_a_malformed_page_outside_datums_tables() {
         .unwrap();
     drop(conn);
 
-    let clean = datum(&db, &["check"]);
+    let clean = datum(&db, &["info"]);
     let said = String::from_utf8_lossy(&clean.stdout);
     assert!(clean.status.success(), "clean file: {said}");
-    assert!(!said.contains("quick_check"), "{said}");
+    assert!(said.contains("file:     ✓"), "{said}");
 
     let mut file = std::fs::OpenOptions::new().write(true).open(&db).unwrap();
     file.seek(SeekFrom::Start((root - 1) * size)).unwrap();
     file.write_all(&vec![0xff; size as usize]).unwrap();
     drop(file);
 
-    let spoiled = datum(&db, &["check", "integrity"]);
+    let spoiled = datum(&db, &["info"]);
     let said = String::from_utf8_lossy(&spoiled.stdout);
-    assert_eq!(spoiled.status.code(), Some(1), "{said}");
-    assert!(said.contains("[ERROR] quick_check"), "{said}");
+    assert!(!spoiled.status.success(), "{said}");
+    assert!(said.contains("file:     ✗"), "{said}");
     assert!(said.contains("malformed"), "{said}");
     assert!(said.contains(&format!("page {root}")), "{said}");
+    // The lines above it still print.
+    assert!(said.contains("size:"), "{said}");
 
-    // The default battery says it too.
-    let all = datum(&db, &["check"]);
-    let said = String::from_utf8_lossy(&all.stdout);
-    assert_eq!(all.status.code(), Some(1), "{said}");
-    assert!(said.contains("quick_check"), "{said}");
+    // `datum check` reads datum's tables, not every page of the file.
+    for args in [&["check"][..], &["check", "integrity"]] {
+        let checked = datum(&db, args);
+        let said = String::from_utf8_lossy(&checked.stdout);
+        assert!(checked.status.success(), "{args:?}: {said}");
+        assert!(!said.contains("quick_check"), "{args:?}: {said}");
+    }
 }

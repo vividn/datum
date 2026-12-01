@@ -175,3 +175,49 @@ fn a_second_check_reads_no_table_whole() {
         "a second run read a table whole: {scans:#?}"
     );
 }
+
+/// SQLite VM steps, in hundreds, that `datum check` costs on `db`.
+fn check_steps(db: &Db) -> usize {
+    let steps = std::cell::Cell::new(0);
+    let count = || {
+        steps.set(steps.get() + 1);
+        false
+    };
+    let argv = ["datum", "check", "--show", "none"]
+        .map(String::from)
+        .to_vec();
+    datum_core::db::with_progress(db.conn(), 100, count, || {
+        datum_commands::cmd::dispatch_argv(argv, db).unwrap()
+    });
+    steps.get()
+}
+
+/// da-rryi4: a second run after a write costs what the write changed, on a
+/// store with the same recent rows and four times the history behind them:
+/// `integrity` reads the written field from where its state before the write
+/// began, not from its first row, which reading it by its index hid from
+/// [`a_second_check_reads_no_table_whole`].
+#[test]
+fn a_second_check_after_a_write_costs_the_same_on_more_history() {
+    let cost = |n: usize| {
+        let db = store(n);
+        check_steps(&db);
+        let late = Entry::new(
+            "f1",
+            Verb::Switch,
+            Some("on".into()),
+            None,
+            Some(zoned(0, "Europe/Berlin")),
+            None,
+            "bench",
+        );
+        db.insert_entry(&late).unwrap();
+        check_steps(&db)
+    };
+    let (short, long) = (cost(1_000), cost(4_000));
+    assert!(short > 10, "the run was counted: {short}");
+    assert!(
+        long * 4 < short * 5,
+        "four times the history cost {long} hundred VM steps against {short}"
+    );
+}

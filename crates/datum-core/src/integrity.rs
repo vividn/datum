@@ -578,31 +578,10 @@ pub fn list_repeats(conn: &Connection, fields: Option<&[String]>) -> Result<Vec<
     let mut hits = Vec::new();
     for field in entries.chunk_by(|a, b| a.field == b.field) {
         let rows = crate::state::FieldStateRows::from_entries(field);
-        let mut changes = None;
-        for entry in field {
-            let Some(new_norm) = repeated(&rows, entry) else {
-                continue;
-            };
-            let span = (!is_close_state(&new_norm)).then(|| {
-                let edge = entry
-                    .leading_edge_utc()
-                    .expect("a repeat has a leading edge");
-                let probe = edge - chrono::Duration::microseconds(1);
-                let changes = changes.get_or_insert_with(|| rows.changes());
-                let same = |c: &&crate::state::StateChange| {
-                    let state = crate::state::normalize_state(&c.state).to_json();
-                    states_equal_set_aware(&state, &new_norm)
-                };
-                let (before, after) = changes.split_at(changes.partition_point(|c| c.at <= probe));
-                let start = before.iter().rev().take_while(same).last();
-                let end = after.iter().find(|c| !same(c));
-                (start.map_or(edge, |c| c.at), end.map(|c| c.at))
-            });
-            hits.push(Repeat {
-                entry: entry.clone(),
-                span,
-            });
-        }
+        let changes = std::cell::OnceCell::new();
+        hits.extend(field_repeats(&rows, field, || {
+            changes.get_or_init(|| rows.changes()).as_slice()
+        }));
     }
     // Across fields, in the canonical oldest-first order.
     hits.sort_by_cached_key(|r| {
@@ -610,6 +589,189 @@ pub fn list_repeats(conn: &Connection, fields: Option<&[String]>) -> Result<Vec<
         (e.at.as_ref().map(|t| t.utc), e.slug.to_string())
     });
     Ok(hits)
+}
+
+/// [`list_repeats`] of every field from rows already read, every row of the
+/// table (`datum check`'s walk, da-rryi4): those the SQL reads, the live
+/// timed rows that declare nothing, taken here, so none is decoded twice.
+pub fn repeats_among(entries: &[Entry]) -> Vec<Repeat> {
+    let mut read: Vec<&Entry> = (entries.iter())
+        .filter(|e| e.at.is_some() && e.deleted_at.is_none() && e.superseded_by.is_none())
+        .filter(|e| {
+            let track = e.extra_metadata.as_ref().and_then(|m| m.get("track"));
+            track.is_none_or(serde_json::Value::is_null)
+        })
+        .collect();
+    read.sort_by_cached_key(|e| {
+        (
+            e.field.clone(),
+            e.at.as_ref().map(|t| t.utc),
+            e.slug.to_string(),
+        )
+    });
+    let mut hits = Vec::new();
+    for field in read.chunk_by(|a, b| a.field == b.field) {
+        let rows = crate::state::FieldStateRows::from_entries(field.iter().copied());
+        let changes = std::cell::OnceCell::new();
+        hits.extend(field_repeats(&rows, field.iter().copied(), || {
+            changes.get_or_init(|| rows.changes()).as_slice()
+        }));
+    }
+    hits.sort_by_cached_key(|r| {
+        let e = &r.entry;
+        (e.at.as_ref().map(|t| t.utc), e.slug.to_string())
+    });
+    hits
+}
+
+/// The [`Repeat`]s among `entries`, one field's oldest first, `rows` being
+/// that field's and `changes` its [`crate::state::FieldStateRows::changes`]
+/// over at least every span one of them sits in, asked for only once a
+/// repeat needs its span.
+fn field_repeats<'a, 'e>(
+    rows: &crate::state::FieldStateRows,
+    entries: impl IntoIterator<Item = &'e Entry>,
+    changes: impl Fn() -> &'a [crate::state::StateChange<'a>],
+) -> Vec<Repeat> {
+    let mut hits = Vec::new();
+    for entry in entries {
+        let Some(new_norm) = repeated(rows, entry) else {
+            continue;
+        };
+        let span = (!is_close_state(&new_norm)).then(|| {
+            let edge = entry
+                .leading_edge_utc()
+                .expect("a repeat has a leading edge");
+            let probe = edge - chrono::Duration::microseconds(1);
+            let changes = changes();
+            let same = |c: &&crate::state::StateChange| same_state(&c.state, &new_norm);
+            let (before, after) = changes.split_at(changes.partition_point(|c| c.at <= probe));
+            let start = before.iter().rev().take_while(same).last();
+            let end = after.iter().find(|c| !same(c));
+            (start.map_or(edge, |c| c.at), end.map(|c| c.at))
+        });
+        hits.push(Repeat {
+            entry: entry.clone(),
+            span,
+        });
+    }
+    hits
+}
+
+/// Whether a change's `state` is `norm`, a state already normalized, as a
+/// repeat's span reads it.
+fn same_state(state: &serde_json::Value, norm: &serde_json::Value) -> bool {
+    states_equal_set_aware(&crate::state::normalize_state(state).to_json(), norm)
+}
+
+/// [`list_repeats`] of `field` from the stretch the state in force just
+/// before `edge` began (da-rryi4): what `datum check` reads again where the
+/// field changed at or after `edge` and nowhere before it. A repeat before
+/// that stretch, and its span, which ends where the stretch begins, are as
+/// they were; each one in it is found again with its whole span. The
+/// field's rows are read from a window stepping back from `edge` until a
+/// change into that state is in it, so a run of one state reaches back
+/// as far as it goes, at most to the field's first row; with no state in
+/// force where the window begins, none reaches across it. Returns where the
+/// stretch begins, and its repeats.
+pub fn repeats_from(
+    conn: &Connection,
+    field: &str,
+    edge: DateTime<Utc>,
+) -> Result<(DateTime<Utc>, Vec<Repeat>)> {
+    use crate::state::FieldStateRows;
+    // Far enough that no row is after it, and still a date SQL compares as
+    // `at` is stored.
+    let far = DateTime::<Utc>::from_naive_utc_and_offset(
+        chrono::NaiveDate::from_ymd_opt(9999, 12, 31)
+            .and_then(|d| d.and_hms_opt(0, 0, 0))
+            .expect("a date"),
+        Utc,
+    );
+    let probe = edge - chrono::Duration::microseconds(1);
+    // A field of moments alone has no repeat ([`repeated`]) anywhere.
+    let other: Option<i64> = conn
+        .query_row(
+            &format!(
+                "SELECT 1 FROM entries WHERE field = ?1 AND {} AND dur IS NOT 'MOMENT' LIMIT 1",
+                crate::db::STATE_PARTICIPATION_SQL
+            ),
+            params![field],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if other.is_none() {
+        return Ok((DateTime::<Utc>::MIN_UTC, Vec::new()));
+    }
+    let first: Option<String> = conn.query_row(
+        &format!(
+            "SELECT min(at) FROM entries WHERE field = ?1 AND {}",
+            crate::db::STATE_PARTICIPATION_SQL
+        ),
+        params![field],
+        |r| r.get(0),
+    )?;
+    // Before its first row, nothing is in force: the last window.
+    let first = first.and_then(|f| f.parse::<DateTime<Utc>>().ok());
+    let first = first.map_or(edge, |f| f.min(edge)) - chrono::Duration::seconds(1);
+    // Each step reads four times as far back, and `from` stops at `first`,
+    // where the loop ends whatever it finds: a few steps at most.
+    let mut back = BLOCK_REACH;
+    loop {
+        let from = (edge - back).max(first);
+        let rows = FieldStateRows::load_transitions_between(conn, field, from, far)?;
+        // The first, where a row decides one, is the state in force at
+        // `from`, which need not have begun there: the stretch is found only
+        // past it. Where none does, nothing reaches across `from`.
+        let changes = rows.changes_between(from, far);
+        let in_force = changes.first().is_some_and(|c| c.at == from);
+        let before = changes.partition_point(|c| c.at <= probe);
+        let begins = match changes[..before].last() {
+            None => Some(from),
+            Some(last) => {
+                let norm = crate::state::normalize_state(&last.state).to_json();
+                let run = changes[..before]
+                    .iter()
+                    .rev()
+                    .take_while(|c| same_state(&c.state, &norm))
+                    .count();
+                (run < before || !in_force).then(|| changes[before - run].at)
+            }
+        };
+        let Some(begins) = begins else {
+            // A block running from before the field's first `at`: the
+            // whole field, which no stretch begins before.
+            if from == first {
+                let field = [field.to_string()];
+                return Ok((DateTime::<Utc>::MIN_UTC, list_repeats(conn, Some(&field))?));
+            }
+            back = back * 4;
+            continue;
+        };
+        // A moment is never a repeat ([`repeated`]): its row is not read.
+        let sql = format!(
+            "SELECT * FROM entries
+             WHERE field = ?1 AND {participation} AND {transitions} AND at >= ?2
+               AND dur IS NOT 'MOMENT'
+             ORDER BY {order}",
+            participation = crate::db::STATE_PARTICIPATION_SQL,
+            transitions = crate::track::NOT_A_DECLARATION_SQL,
+            order = crate::db::STATE_ORDER_OLDEST_FIRST,
+        );
+        let entries: Vec<Entry> = conn
+            .prepare(&sql)?
+            .query_map(
+                params![field, begins.to_rfc3339()],
+                crate::db::row_to_entry_public,
+            )?
+            .collect::<rusqlite::Result<Vec<Entry>>>()
+            .map_err(DatumError::Db)?
+            .into_iter()
+            .filter(|e| e.leading_edge_utc().is_some_and(|t| t >= begins))
+            .collect();
+        let hits = field_repeats(&rows, &entries, || changes.as_slice());
+        return Ok((begins, hits));
+    }
 }
 
 /// The state `entry` repeats, normalized, or `None` when it is no repeat:
@@ -633,7 +795,7 @@ fn repeated(rows: &crate::state::FieldStateRows, entry: &Entry) -> Option<serde_
 /// begins in it: a block's `at` is its END, its leading edge
 /// `at - dur`. The dayview's own buffer, so a block longer than it
 /// is not found from a window holding only its start.
-const BLOCK_REACH: chrono::Duration = chrono::Duration::days(2);
+pub const BLOCK_REACH: chrono::Duration = chrono::Duration::days(2);
 
 /// [`list_repeats`] of the entries whose leading edge is in `[from,
 /// until)`, at the cost of the window rather than the history: each
@@ -1511,6 +1673,136 @@ mod tests {
             whole.sort();
             window.sort();
             assert_eq!(window, whole, "day {day}");
+        }
+    }
+
+    /// da-rryi4: what `datum check` reads again where a field changed at
+    /// or after an instant, [`repeats_from`] it, and the repeats the last
+    /// run found before where it says it began, are the whole field's
+    /// [`list_repeats`] after the change, spans and all: over a field of short runs, one in
+    /// a single state throughout, starts and ends with blocks up to three
+    /// days long, and one of moments alone. And it reads back no further
+    /// than a short run's start. [`repeats_among`] the whole table's rows
+    /// is [`list_repeats`] too.
+    #[test]
+    fn repeats_from_and_the_repeats_before_it_are_the_whole_fields() {
+        let db = Db::open_in_memory().unwrap();
+        let t0 = Utc::now() - Duration::days(60);
+        let utc = |minutes: i64| t0 + Duration::minutes(minutes);
+        let mut seed = 11u64;
+        let mut next = |n: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) % n
+        };
+        let mut at = 0;
+        while at < 50 * 24 * 60 {
+            at += 30 + next(300) as i64;
+            let (field, state) = match next(4) {
+                0 => ("mood", [json!("a"), json!("b")][next(2) as usize].clone()),
+                1 => ("room", json!("x")),
+                2 => ("work", json!(next(2) == 0)),
+                _ => {
+                    let mut e = entry_builder("coffee").time_start_utc(utc(at)).build();
+                    e.dur = crate::dur::Dur::parse("MOMENT");
+                    db.insert_entry(&e).unwrap();
+                    continue;
+                }
+            };
+            let entry = entry_builder(field).state(state).time_start_utc(utc(at));
+            match (field, next(3)) {
+                ("work", 0) => entry.time_end_utc(utc(at + 30 + next(3 * 24 * 60) as i64)),
+                _ => entry,
+            }
+            .insert(&db);
+        }
+        // Rows the SQL leaves out: deleted, set aside by a merge, a declaration.
+        db.conn()
+            .execute_batch(
+                "UPDATE entries SET deleted_at = create_time WHERE rowid % 17 = 3;
+                 UPDATE entries SET superseded_by = (SELECT min(hid) FROM entries)
+                  WHERE rowid % 23 = 5;
+                 UPDATE entries SET extra_metadata = json_object('track', 'switch')
+                  WHERE rowid % 29 = 7;",
+            )
+            .unwrap();
+        let key = |r: &Repeat| (r.entry.hid.to_string(), r.span);
+        // From the rows `datum check`'s walk read, the same as from the SQL.
+        let among: Vec<_> = repeats_among(&db.list_including_deleted().unwrap())
+            .iter()
+            .map(key)
+            .collect();
+        let whole: Vec<_> = list_repeats(db.conn(), None)
+            .unwrap()
+            .iter()
+            .map(key)
+            .collect();
+        assert!(whole.len() > 20, "{}", whole.len());
+        assert_eq!(among, whole);
+        let repeats = |field: &str| list_repeats(db.conn(), Some(&[field.to_string()])).unwrap();
+        for field in ["mood", "room", "work", "coffee"] {
+            let was = repeats(field);
+            assert!(
+                field == "coffee" || was.len() > 5,
+                "{field}: the fixture repeats enough to compare: {}",
+                was.len()
+            );
+            for probe in 0..100 {
+                // The field's first row from here on, changed: its state
+                // turned over, or every other time deleted.
+                let sql = "SELECT hid, state FROM entries WHERE field = ?1 AND at >= ?2
+                           AND deleted_at IS NULL ORDER BY at LIMIT 1";
+                let after = (t0 + Duration::hours(12 * probe)).to_rfc3339();
+                let Some((hid, state)) = (db.conn())
+                    .query_row(sql, params![field, after], |r| {
+                        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+                    })
+                    .optional()
+                    .unwrap()
+                else {
+                    continue;
+                };
+                let row = (db.entries_of(std::slice::from_ref(&hid)).unwrap()).remove(0);
+                let edge = row.leading_edge_utc().unwrap();
+                db.conn().execute_batch("SAVEPOINT probe").unwrap();
+                let turned = match state.as_deref() {
+                    Some("\"a\"") => "'\"b\"'",
+                    Some("\"x\"") => "'\"y\"'",
+                    Some("true") => "'false'",
+                    _ => "'\"a\"'",
+                };
+                let change = match probe % 2 {
+                    0 => format!("state = {turned}"),
+                    _ => "deleted_at = create_time".to_string(),
+                };
+                let sql = format!("UPDATE entries SET {change} WHERE hid = ?1");
+                db.conn().execute(&sql, params![hid]).unwrap();
+
+                let (begins, found) = repeats_from(db.conn(), field, edge).unwrap();
+                assert!(begins <= edge, "{field} at {edge}: begins {begins}");
+                if field == "mood" && (5..90).contains(&probe) {
+                    assert!(
+                        edge - begins < Duration::days(10),
+                        "{field} at {edge}: {begins}"
+                    );
+                }
+                let mut read: Vec<_> = (was.iter())
+                    .filter(|r| r.entry.leading_edge_utc().is_some_and(|t| t < begins))
+                    .map(key)
+                    .collect();
+                for r in &found {
+                    assert!(r.entry.leading_edge_utc().is_some_and(|t| t >= begins));
+                }
+                read.extend(found.iter().map(key));
+                read.sort();
+                let mut whole: Vec<_> = repeats(field).iter().map(key).collect();
+                whole.sort();
+                assert_eq!(read, whole, "{field}: {change} at {edge}");
+                db.conn()
+                    .execute_batch("ROLLBACK TO probe; RELEASE probe")
+                    .unwrap();
+            }
         }
     }
 
