@@ -14,7 +14,9 @@ const { pendingOf } = await import('../src/lib/nowStrip.ts');
 const mood = { field: 'mood', y: 0.2, height: 0.1, color: '#dc27c0', stateColors: { happy: '#ffcc00' } };
 const posture = { field: 'posture', y: 0.5, height: 0.1, color: '#2facb7', stateColors: { vertical: '#10a020', sit: '#a02010' } };
 const work = { field: 'work', y: 0.6, height: 0.1, color: '#2050e0', stateColors: {} };
-const fields = [mood, posture, work];
+// An object state's color keyed by its label, `{hades}`, as `fields --json` keys it (da-65mbu).
+const game = { field: 'game', y: 0.7, height: 0.1, color: '#dc27c0', stateColors: { '{hades}': '#e04020', sad: '#3050a0', 'a,b': '#20a060', c: '#a0a020' } };
+const fields = [mood, posture, work, game];
 const fill = (...argv) => pendingOf(argv, fields, 1000)?.fill;
 
 test('a change to off is an end, its lane clipped, as off is: false as collect sends it, and every spelling datum reads as off', () => {
@@ -48,4 +50,14 @@ test('on, off and a moment are as they were', () => {
 	assert.equal(pendingOf(['change', 'mood'], fields, 1000), null, 'a change with no state');
 	assert.equal(pendingOf(['change', 'mood', 'happy', '-t', '9'], fields, 1000), null, 'a time with it');
 	assert.equal(pendingOf(['change', 'nobody', 'happy'], fields, 1000), null, 'no such field');
+});
+
+test("a JSON-form state is read as the CLI reads it, not split on every comma (da-492mp)", () => {
+	const hades = '{"id":"hades","medium":"videogame"}';
+	assert.equal(fill('change', 'game', hades), '#e04020', "an object in its id's color");
+	assert.deepEqual(fill('change', 'game', `[${hades},sad]`), ['#e04020', '#3050a0'], 'a set of an object and a word, as collect builds it');
+	assert.deepEqual(fill('change', 'game', '["a,b","c"]'), ['#20a060', '#a0a020'], 'a member holding a comma is one stripe');
+	assert.deepEqual(fill('change', 'game', '[sad,false]'), ['#3050a0', 'none'], 'an off member unpainted');
+	assert.equal(fill('change', 'game', '{"id":"zagreus"}'), '#dc27c0', "an object with no color of its own takes the field's");
+	assert.equal(fill('change', 'game', '{not json'), '#dc27c0', 'a state that does not parse is read as before');
 });

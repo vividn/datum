@@ -18,7 +18,7 @@
 import { writable } from 'svelte/store';
 import { pendingCommand } from './commands.js';
 import { layMarks } from './dayLayers.js';
-import type { FieldButton } from './fields.js';
+import { type FieldButton, stateLabel } from './fields.js';
 import { trim } from './nowcrop.js';
 import { LAYER_HEIGHT, STANDARD_DOT } from './panes.js';
 
@@ -164,9 +164,48 @@ export function laid(
 const isOff = (state: string) => /^false$/i.test(state) || ['TRACKED', 'off', 'end', 'stop'].includes(state);
 
 /**
+ * `state`'s members where it is in a JSON form, as datum reads it (da-492mp): an object one member, a bracketed set
+ * each of its members, a member that is no JSON a bare word (`[{"id":"hades"},sad]`, as collect builds it). Null for
+ * any other, or one that does not parse.
+ */
+function jsonForm(state: string): unknown[] | null {
+	const read = (s: string): unknown => {
+		try {
+			return JSON.parse(s);
+		} catch {
+			return s.trim();
+		}
+	};
+	if (state.startsWith('{')) {
+		const object = read(state);
+		return typeof object === 'object' ? [object] : null;
+	}
+	if (!state.startsWith('[') || !state.endsWith(']')) return null;
+	// Split at the commas outside a string, an object or a list.
+	const members: string[] = [];
+	let [depth, quoted, from] = [0, false, 1];
+	for (let i = 1; i < state.length - 1; i++) {
+		const c = state[i];
+		if (quoted) {
+			if (c === '\\') i++;
+			else if (c === '"') quoted = false;
+		} else if (c === '"') quoted = true;
+		else if ('{['.includes(c)) depth++;
+		else if ('}]'.includes(c)) depth--;
+		else if (c === ',' && !depth) {
+			members.push(state.slice(from, i));
+			from = i + 1;
+		}
+	}
+	members.push(state.slice(from, -1));
+	return depth || quoted ? null : members.filter((m) => m.trim()).map(read);
+}
+
+/**
  * What a press of `argv` at `at` adds to the strip before the database
  * answers: a moment's dot, its field's glyph where it has one (da-of2g9), an `on`'s block in the field's colour, a change's
- * in its state's, striped in each of its states' where it names several (`a,b`, a comma glued to what follows), an
+ * in its state's, striped in each of its states' where it names several (`a,b`, a comma glued to what follows, or a JSON form:
+ * `jsonForm`), an object state in its label's, an
  * `off`'s end, and a change to off's (da-kfc2z). An old word for each, `start` and
  * the rest, is read as the CLI reads it (`pendingCommand`). Null for anything else, a time or a length
  * with it included, which the strip's last second would not show where it lands.
@@ -185,8 +224,9 @@ export function pendingOf(argv: string[], fields: FieldButton[], at: number): Ma
 	if (command === 'off' && bare) return { ...band, fill: null };
 	if (command !== 'change' || !state) return null;
 	if (isOff(state)) return { ...band, fill: null };
-	const parts = state.replace(/,$/, '').split(/,(?=\S)/).filter(Boolean);
-	const colors = parts.map((s) => (isOff(s) ? 'none' : (button.stateColors[s] ?? button.color)));
+	const parts = jsonForm(state) ?? state.replace(/,$/, '').split(/,(?=\S)/).filter(Boolean);
+	const labels = parts.map((s) => (typeof s === 'object' ? (stateLabel(s) ?? '') : String(s)));
+	const colors = labels.map((s) => (isOff(s) ? 'none' : (button.stateColors[s] ?? button.color)));
 	return colors.length ? { ...band, fill: colors.length > 1 ? colors : colors[0] } : null;
 }
 
