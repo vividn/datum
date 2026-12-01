@@ -14,7 +14,7 @@ before(startApp);
 after(stopApp);
 
 /** The dayview tab, whose strip is the phone's height less the bar. */
-const ON_DAYVIEW = { ...PHONE, viewport: { width: 390, height: 844 }, home: { ...ON_COLLECT, active: 3 } };
+const ON_DAYVIEW = { ...PHONE, viewport: { width: 390, height: 844 }, resize: true, home: { ...ON_COLLECT, active: 3 } };
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** Every stamp with text: its lines, and the box its text takes on screen. */

@@ -348,7 +348,7 @@ describe('on a phone', () => {
 					assert.ok(tab.right <= row.screen, `a root tab is off-screen at ${tab.right}`);
 				}
 			},
-			{ viewport: { width: 390, height: 844 }, device: devices['iPhone 12'] }
+			{ viewport: { width: 390, height: 844 }, resize: true, device: devices['iPhone 12'] }
 		);
 	});
 });

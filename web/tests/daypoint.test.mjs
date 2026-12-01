@@ -64,9 +64,10 @@ async function withStrip(fn, options) {
 	// The desktop's tests share ONE app (sharedApp in support/app.mjs), each
 	// in a room of its own: a zoomed or panned strip is the strip's own
 	// state, so a test must not inherit the last one's. A phone is the
-	// context's.
+	// context's, at the phone's own viewport: DESKTOP's spread over it ran
+	// every phone arm here at 1280 wide (da-9d2jx).
 	if (!options) return desktop.fresh(body);
-	await withApp(body, { clock: NOW, ...DESKTOP, ...options });
+	await withApp(body, { clock: NOW, ...(options.device ? {} : DESKTOP), ...options });
 }
 
 const desktop = sharedApp({ clock: NOW, ...DESKTOP });
@@ -180,7 +181,9 @@ const markAt = (page, band) =>
 	page.locator(`${band} svg.svg`).evaluate((svg) => {
 		const marks = [...svg.querySelectorAll('[data-id]')].map((m) => ({ m, r: m.getBoundingClientRect() }));
 		const { m, r } = marks.sort((a, b) => b.r.width - a.r.width)[0];
-		const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+		// A whole pixel, as a finger lands: a phone's band is about 5 minutes a pixel, and half
+		// of one moved the minute a test reads off it (da-9d2jx).
+		const [x, y] = [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
 		if (!document.elementFromPoint(x, y)?.closest('[data-id]')) throw new Error('the middle of the mark is not on it');
 		return { id: m.getAttribute('data-id'), x, y };
 	});
@@ -761,8 +764,9 @@ describe('one gesture, however many fingers (da-wekrr)', () => {
 				try {
 					await send('touchStart', [pair(100)[0]]);
 					await send('touchStart', pair(100));
-					for (let i = 1; i <= 6; i++) await send('touchMove', pair(100 + (200 * i) / 6));
-					const [left, right] = pair(300);
+					// To 260 apart: the phone's band is 297 wide (da-9d2jx), and 300 put a finger on the day's stamp.
+					for (let i = 1; i <= 6; i++) await send('touchMove', pair(100 + (160 * i) / 6));
+					const [left, right] = pair(260);
 					const point = await pointUnder(page, left);
 					// A `touchEnd` releases the points it names.
 					await send('touchEnd', [right]);
@@ -802,7 +806,8 @@ describe('one gesture, however many fingers (da-wekrr)', () => {
 					await send('touchStart', [{ id: 1, ...a }]);
 					let b = a;
 					for (let i = 1; i <= 6; i++) {
-						b = { id: 1, x: a.x - 10 * i, y: a.y + 8 * i };
+						// 24 down in all: the phone's stack is 76 tall (da-9d2jx), and 48 left it.
+						b = { id: 1, x: a.x - 10 * i, y: a.y + 4 * i };
 						await send('touchMove', [b]);
 					}
 					const point = await pointUnder(page, b);
@@ -926,7 +931,7 @@ describe('a selected time’s pill stands right above its own day’s band', () 
 
 	for (const [name, size] of [
 		['desktop', { viewport: { width: 1000, height: 800 } }],
-		['phone', { ...PHONE, viewport: { width: 390, height: 844 } }]
+		['phone', { ...PHONE, viewport: { width: 390, height: 844 }, resize: true }]
 	])
 		test(`${name}: on a day under two others, at any scroll`, async () => {
 			await withStrip(async (app) => {
@@ -1383,7 +1388,8 @@ describe('what the bands take, and what they leave', () => {
 				const { page } = app;
 				// The date column beside the band is the frame's room, as the
 				// nowview's margin is: the swipe there reaches the root.
-				const stamp = await page.locator(`${STRIP} .row.pinned .stamp`).boundingBox();
+				// Today's row, pinned (the desktop's) or the stack's last (the phone's, da-9d2jx).
+				const stamp = await page.locator(`${STRIP} .row.now .stamp`).boundingBox();
 				await swipe(page, stamp.x + stamp.width / 2, stamp.y + stamp.height / 2, -140, 0, 10);
 				await until(
 					() => titles(page),

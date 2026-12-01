@@ -29,6 +29,7 @@ const PHONE = { width: 390, height: 640 };
 const onPhone = (engine) => ({
 	engine,
 	viewport: PHONE,
+	resize: true,
 	device: engine === chromium ? { isMobile: true, hasTouch: true } : devices['iPhone 13']
 });
 
@@ -249,3 +250,11 @@ for (const engine of [chromium, webkit]) {
 			});
 	});
 }
+
+// A device profile with a size of its own and a `viewport` beside it is refused
+// unless `resize: true` says the second is meant: a desktop size spread over a
+// phone's options ran daypoint's phone arms at 1280 wide (da-9d2jx).
+test('withApp refuses a device profile resized unasked', async () => {
+	const phone = { device: devices['iPhone 12'] };
+	await assert.rejects(withApp(async () => {}, { viewport: { width: 1280, height: 900 }, ...phone }), /resize: true/);
+});

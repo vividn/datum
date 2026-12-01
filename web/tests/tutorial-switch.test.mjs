@@ -382,7 +382,7 @@ test('on a 280 px phone every state of room is in reach of a tap', async () => {
 			}
 			assert.deepEqual(app.errors, []);
 		},
-		{ ...PHONE, viewport: { width: 280, height: 653 }, query: '?db=tutorial' }
+		{ ...PHONE, viewport: { width: 280, height: 653 }, resize: true, query: '?db=tutorial' }
 	);
 });
 

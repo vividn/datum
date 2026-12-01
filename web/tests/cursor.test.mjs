@@ -391,7 +391,7 @@ describe('the time cursor', () => {
 				assert.match(text ?? '', /^-t \d\d:\d\d$/, `the pill: ${text}`);
 				assert.ok(Math.abs(pillInstant(text) - at.at) <= 60_000, `${text} for ${new Date(at.at).toISOString()}`);
 			},
-			{ device: devices['iPhone 13'], viewport: { width: 390, height: 844 } }
+			{ device: devices['iPhone 13'], viewport: { width: 390, height: 844 }, resize: true }
 		);
 	});
 });

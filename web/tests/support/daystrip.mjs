@@ -593,7 +593,7 @@ export const storeKeys = ({ page }) =>
 	);
 
 /** A phone as it comes, which the finger and the pinch are read on. */
-export const PHONE = { device: devices['Pixel 5'], viewport: { width: 390, height: 640 } };
+export const PHONE = { device: devices['Pixel 5'], viewport: { width: 390, height: 640 }, resize: true };
 
 /**
  * Two fingers over `box`'s middle, `from` px apart, drawn to `to` px apart:

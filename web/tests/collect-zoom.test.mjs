@@ -25,7 +25,7 @@ after(stopApp);
 const COLLECT = 'section.pane[data-title="collect"] .bar .collect';
 const ROOM = `${COLLECT} .room`;
 /** A tall phone on collect, so its rows are many to begin with. */
-const AT_REST = { ...PHONE, viewport: { width: 390, height: 844 }, home: ON_COLLECT, clock: todayAt(15) };
+const AT_REST = { ...PHONE, viewport: { width: 390, height: 844 }, resize: true, home: ON_COLLECT, clock: todayAt(15) };
 
 /** Thirty fields down the pictures' height, so every row the room holds has one. */
 const SEED = Array.from({ length: 30 }, (_, i) => {

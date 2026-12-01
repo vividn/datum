@@ -22,7 +22,7 @@ after(stopApp);
 
 const WIDGET = 'section.pane[data-title="sync"]';
 const SCREENS = [
-	{ name: 'phone', options: { device: devices['iPhone 12'], viewport: { width: 390, height: 844 } } },
+	{ name: 'phone', options: { device: devices['iPhone 12'], viewport: { width: 390, height: 844 }, resize: true } },
 	{ name: 'desktop', options: { viewport: { width: 1280, height: 800 } } }
 ];
 

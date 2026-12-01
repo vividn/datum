@@ -151,7 +151,7 @@ describe('on a phone', () => {
 				assert.deepEqual(at.order.slice(0, 3), ['↺', 'true', '✓'], 'not ↺ before and ✓ after the open tab');
 				assert.deepEqual(at.out, [], `out of reach of the strip's ${at.client}px`);
 				t.diagnostic(`${width} wide: the strip is ${at.scroll} of ${at.client}px`);
-			}, { ...PHONE, viewport: { width, height: 640 }, home: null });
+			}, { ...PHONE, viewport: { width, height: 640 }, resize: true, home: null });
 		});
 	}
 });

@@ -384,7 +384,10 @@ export const focusTop = (page) =>
  * a phone is not only a small viewport, it is a device pixel ratio, a
  * touch pointer and overlay scrollbars that take no layout width, and a
  * test about what overflows on a phone wants all four (da-45wt). An
- * explicit `viewport` still wins, so a profile can be resized.
+ * explicit `viewport` still wins, so a profile can be resized, but only
+ * with `resize: true` beside it: a profile carrying a viewport of its own
+ * and a `viewport` too is refused otherwise, since a desktop size spread
+ * over a phone's options ran its phone arms at 1280 wide (da-9d2jx).
  *
  * `query` is appended to the URL.
  *
@@ -457,6 +460,7 @@ async function openApp({
 	locale,
 	viewport,
 	device,
+	resize = false,
 	query = '',
 	engine,
 	reducedMotion,
@@ -467,6 +471,8 @@ async function openApp({
 	tour = false,
 	syncTimeout = SYNC_TIMEOUT_S
 } = {}) {
+	if (device?.viewport && viewport && !resize)
+		throw new Error(`withApp: a device of ${JSON.stringify(device.viewport)} given a viewport of ${JSON.stringify(viewport)}: say \`resize: true\` to mean it (da-9d2jx)`);
 	const options = {
 		// An origin of the test's own is served by a route, which a service
 		// worker would go around.

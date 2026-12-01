@@ -260,7 +260,7 @@ describe('the swipe strip', () => {
 				await swipe(page, 330, strip.y + strip.height / 2, -220, 0);
 				await until(() => shown(page), (name) => name === 'tail');
 			},
-			{ ...PHONE, viewport: { width: 412, height: 563 }, prepare: twoLayouts }
+			{ ...PHONE, viewport: { width: 412, height: 563 }, resize: true, prepare: twoLayouts }
 		);
 	});
 
@@ -379,7 +379,7 @@ describe('the swipe strip', () => {
 					await onStrip(page, [[0, 20], [0, viewport.height - 1 - foot]], brightAt(page, bright), () => foot);
 					assert.equal(bright.at(-1), true);
 				},
-				{ ...PHONE, viewport, prepare: twoLayouts }
+				{ ...PHONE, viewport, resize: true, prepare: twoLayouts }
 			);
 		});
 
@@ -716,7 +716,7 @@ describe('the frame always swipes', () => {
 				await until(() => activeTab(page, id), (t) => t === 'aliases');
 				assert.deepEqual(app.errors, []);
 			},
-			{ ...PHONE, viewport: { width: 500, height: 900 }, prepare: twoLayouts }
+			{ ...PHONE, viewport: { width: 500, height: 900 }, resize: true, prepare: twoLayouts }
 		);
 	});
 });

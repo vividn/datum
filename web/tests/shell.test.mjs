@@ -1313,7 +1313,7 @@ describe('on a phone', () => {
 			assert.equal(new Set(row.tabs).size, 1, `the tabs wrapped: ${JSON.stringify(row.tabs)}`);
 			assert.ok(row.height < 48, `the root bar is ${row.height}px tall`);
 			for (const right of row.acts) assert.ok(right <= row.screen, `a control is off-screen at ${right}`);
-		}, { viewport: { width: 390, height: 844 }, device: devices['iPhone 12'] });
+		}, { viewport: { width: 390, height: 844 }, resize: true, device: devices['iPhone 12'] });
 	});
 });
 

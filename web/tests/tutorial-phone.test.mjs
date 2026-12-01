@@ -106,7 +106,7 @@ test('on a phone each game draws a picture a finger can read, the control beside
 // middle on the first too: each is as near the middle as its column leaves room for, which is the middle where it fits.
 for (const [screen, options] of [
 	['iPhone 12', PHONE],
-	['280 px', { ...PHONE, viewport: { width: 280, height: 653 } }]
+	['280 px', { ...PHONE, viewport: { width: 280, height: 653 }, resize: true }]
 ]) {
 	test(`on a ${screen} screen each game's picture is in the middle of the stage, or as near it as its control leaves room for`, async () => {
 		await withApp(

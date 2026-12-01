@@ -153,7 +153,7 @@ test('on a phone the waiting line takes the width, a rem short of each edge, and
 				await counted;
 			}
 		},
-		{ ...PHONE, viewport: { width: 390, height: 844 } }
+		{ ...PHONE, viewport: { width: 390, height: 844 }, resize: true }
 	);
 });
 

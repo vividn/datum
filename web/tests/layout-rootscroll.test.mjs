@@ -120,7 +120,7 @@ describe('the root bar scrolls the tab in front into view', () => {
 						await page.locator('.root-bar [role="tab"]', { hasText: FIRST[at] }).click();
 						await framed(page, at);
 					}
-				}, { ...opened(FIRST, open), viewport: { width, height: 844 } });
+				}, { ...opened(FIRST, open), viewport: { width, height: 844 }, resize: true });
 			}
 	});
 
