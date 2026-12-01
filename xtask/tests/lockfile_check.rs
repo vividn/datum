@@ -647,7 +647,10 @@ fn a_companion_from_another_source_holds() {
     assert_eq!(code, Some(2), "{named}");
     assert_eq!(
         named.lines().collect::<Vec<_>>(),
-        [COMPANION_OF_BUMPED, "Cargo.lock: companion 1.2.2 -> 1.2.3"]
+        [
+            COMPANION_OF_BUMPED,
+            "Cargo.lock: companion 1.2.2 -> 1.2.3 (held: from registry+https://example.com/other, not crates.io)"
+        ]
     );
 }
 
@@ -695,4 +698,74 @@ fn a_pnpm_companion_the_snapshot_depends_on_is_in_the_lane() {
             "web/pnpm-lock.yaml: companion 1.2.2 -> 1.2.3: companion of @scope/bumped (GHSA-aaaa-bbbb-cccc)",
         ]
     );
+}
+
+// Cargo.lock's lane is crates.io's alone (da-uar51): a crate from another
+// registry named like an advised crates.io one is no fix of it.
+
+const SPARSE: &str = "sparse+https://index.crates.io/";
+
+#[test]
+fn an_advisory_named_bump_from_another_registry_holds_naming_its_source() {
+    for (case, source) in [
+        ("lane-other-registry", "registry+https://evil.example/index"),
+        ("lane-other-sparse", "sparse+https://evil.example/"),
+    ] {
+        let repo = Repo::new(case);
+        repo.commit(
+            &cargo_lock("0.1.0", &[("bumped", "1.0.0", source)]),
+            &pnpm_lock(&[("gone@1.0.0", "{integrity: sha512-g}")]),
+        );
+        repo.commit(
+            &cargo_lock("0.1.0", &[("bumped", "1.0.1", source)]),
+            &pnpm_lock(&[("gone@1.0.0", "{integrity: sha512-g}")]),
+        );
+        let (code, named) = repo.lane(&[RUSTSEC_1_0_1], "{}");
+        assert_eq!(code, Some(2), "{source}: {named}");
+        assert_eq!(
+            named,
+            format!("Cargo.lock: bumped 1.0.0 -> 1.0.1 (held: from {source}, not crates.io)\n")
+        );
+    }
+}
+
+#[test]
+fn an_advisory_named_bump_from_either_crates_io_source_is_in_the_lane() {
+    for (case, source) in [
+        ("lane-crates-io", REGISTRY),
+        ("lane-crates-io-sparse", SPARSE),
+    ] {
+        let repo = Repo::new(case);
+        repo.commit(
+            &cargo_lock("0.1.0", &[("bumped", "1.0.0", source)]),
+            &pnpm_lock(&[("gone@1.0.0", "{integrity: sha512-g}")]),
+        );
+        repo.commit(
+            &cargo_lock("0.1.0", &[("bumped", "1.0.1", source)]),
+            &pnpm_lock(&[("gone@1.0.0", "{integrity: sha512-g}")]),
+        );
+        let (code, named) = repo.lane(&[RUSTSEC_1_0_1], "{}");
+        assert_eq!(code, Some(0), "{source}: {named}");
+        assert_eq!(named, format!("{COMPANION_OF_BUMPED}\n"), "{source}");
+    }
+}
+
+/// A listing naming a source names that source's crate: a companion from
+/// crates.io is no dependency of a listing that names another registry.
+#[test]
+fn a_companion_listed_from_another_source_holds() {
+    let repo = Repo::new("lane-companion-listed-elsewhere");
+    let deps = "\"companion 1.2.3 (registry+https://evil.example/index)\"";
+    repo.companion(deps, ("1.2.2", REGISTRY), ("1.2.3", REGISTRY));
+    let (code, named) = repo.lane(&[RUSTSEC_1_0_1], "{}");
+    assert_eq!(code, Some(2), "{named}");
+    assert_eq!(
+        named.lines().collect::<Vec<_>>(),
+        [COMPANION_OF_BUMPED, "Cargo.lock: companion 1.2.2 -> 1.2.3"]
+    );
+    let repo = Repo::new("lane-companion-listed-here");
+    let deps = format!("\"companion 1.2.3 ({REGISTRY})\"");
+    repo.companion(&deps, ("1.2.2", REGISTRY), ("1.2.3", REGISTRY));
+    let (code, named) = repo.lane(&[RUSTSEC_1_0_1], "{}");
+    assert_eq!(code, Some(0), "its own source named: {named}");
 }

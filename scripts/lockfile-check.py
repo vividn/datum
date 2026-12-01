@@ -17,7 +17,8 @@ holds no package this reads: a new format must not read as all of them removed.
 my click») prints the same lines, each in the lane followed by the advisory that
 put it there, and exits 0 only when there are lines and every one is: one old
 version of one name to a patch bump of it, both X.Y.Z alone (a pre-release or
-build is out of the lane), from the same registry, which an advisory names affected
+build is out of the lane), from the same registry, crates.io's for Cargo.lock (a
+line from another prints its source, da-uar51), which an advisory names affected
 at the old version and patched at the new. ADVISORY_DB is a checkout of RustSec's
 advisory-db, NPM_ADVISORIES the npm registry's bulk advisory answer to what
 --npm-query prints. A line out of the lane exits 2, anything unread 1.
@@ -25,7 +26,8 @@ advisory-db, NPM_ADVISORIES the npm registry's bulk advisory answer to what
 A patch bump no advisory names is in the lane as a companion (da-qv5so; vividn,
 2026-11-30) when the new lock entry of a line an advisory names depends on it, as
 url 2.5.9, RUSTSEC-2026-0592's fix, requires form_urlencoded 1.2.3: Cargo.lock's
-`dependencies`, pnpm's `snapshots:`. A companion's line names the line that put it
+`dependencies` (one naming a source, a companion from that source alone), pnpm's
+`snapshots:`. A companion's line names the line that put it
 in; companions alone are no lane.
 """
 import json
@@ -34,6 +36,9 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+
+# Cargo.lock's lane is crates.io's alone (da-uar51): RustSec is asked by name
+CRATES_IO = ("registry+https://github.com/rust-lang/crates.io-index", "sparse+https://index.crates.io/")
 
 
 def show(rev, path):
@@ -69,10 +74,11 @@ def pnpm(text):
 
 
 def cargo_needs(text):
-    """Each entry's dependencies: `name@version`, or `name` alone where the lockfile holds one version."""
+    """Each crates.io entry's dependencies as listed: `name`, `name@version`, or `name@version (source)`."""
     needs = {}
     for p in tomllib.loads(text).get("package", []):
-        needs[f"{p['name']}@{p['version']}"] = {"@".join(d.split(" ")[:2]) for d in p.get("dependencies", [])}
+        if p.get("source") in CRATES_IO:
+            needs[f"{p['name']}@{p['version']}"] = {re.sub(r" (?!\()", "@", d, count=1) for d in p.get("dependencies", [])}
     return needs
 
 
@@ -184,7 +190,7 @@ def npm(answer, name, old, new):
 NEEDS = {"Cargo.lock": cargo_needs, "web/pnpm-lock.yaml": pnpm_needs}
 
 REGISTRY = {
-    "Cargo.lock": lambda was, row: was[2] == row[2] and was[2].startswith(("registry+", "sparse+")),
+    "Cargo.lock": lambda was, row: was[2] == row[2] and row[2] in CRATES_IO,
     "web/pnpm-lock.yaml": lambda was, row: all(re.fullmatch(r"\{integrity: [^,{}]+\}", r[2]) for r in (was, row)),
 }
 
@@ -217,18 +223,20 @@ def lane(base, head, db, answer):
             if was:
                 look = rustsec if path == "Cargo.lock" else npm
                 why = look(db if path == "Cargo.lock" else answer, row[0], version(was), version(row[1]))
-            found.append((path, line, row, was, why))
-    fixes = [(path, row, why) for path, _, row, _, why in found if why]
+            found.append((path, line, row, rows, was, why))
+    fixes = [(path, row, why) for path, _, row, _, _, why in found if why]
     needs = {path: NEEDS[path](show(head, path)) for path in {f[0] for f in fixes}}
     whys = []
-    for path, line, row, was, why in found:
+    for path, line, row, rows, was, why in found:
         if was and not why:  # a companion: an advisory-named line's new entry depends on it
             why = next(
                 (f"companion of {r[0]} ({w.split()[0]})" for p, r, w in fixes
-                 if p == path and {row[0], f"{row[0]}@{row[1]}"} & needs[p].get(f"{r[0]}@{r[1]}", set())),
+                 if p == path and {row[0], f"{row[0]}@{row[1]}", f"{row[0]}@{row[1]} ({row[2]})"}
+                 & needs[p].get(f"{r[0]}@{r[1]}", set())),
                 None,
             )
-        print(f"{line}: {why}" if why else line)
+        elsewhere = path == "Cargo.lock" and sorted({r[2] for r in (row, *rows)} - set(CRATES_IO))
+        print(f"{line}: {why}" if why else f"{line} (held: from {', '.join(elsewhere)}, not crates.io)" if elsewhere else line)
         whys.append(why)
     return 0 if fixes and all(whys) else 2  # no line, or companions alone, puts nothing in the lane
 
