@@ -1856,7 +1856,9 @@ version, source or checksum, puts `review/steward` on the PR and names them in a
 waits for his APPROVED at the head. Where every one is a patch bump from the same registry that a published advisory
 names affected at the old version and patched at the new (RustSec's advisory-db, the npm registry's advisories), the
 label is `review/hero` instead, the comment naming each advisory; any failure fetching or reading them holds for him
-(da-ftorw; vividn, 2026-11-19: «Yes advisory-driven patch bumps can skip my click»). A removal asks nothing. A `git` source in `Cargo.lock` is red, approved or not.
+(da-ftorw; vividn, 2026-11-19: «Yes advisory-driven patch bumps can skip my click»). A patch bump no advisory names
+rides with one that does when that one's new lock entry depends on it, as url 2.5.9 requires form_urlencoded 1.2.3
+(da-qv5so, vividn, 2026-11-30), and a PR held out of the lane says which line in its job's log. A removal asks nothing. A `git` source in `Cargo.lock` is red, approved or not.
 Holding a PR through that label is the gate's, not the forge's: a merge that does not go through `ct pr merge` is
 held only by staging's own rule. A label left after the dependency has gone from the PR is taken off by hand.
 `review/steward` is not exclusive on the forge, so it and `review/hero` stand together; the job fails if that

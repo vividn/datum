@@ -20,9 +20,13 @@
 # same registry, which a published advisory names affected at the old version and
 # patched at the new (RustSec's advisory-db for Cargo.lock, the npm registry's
 # advisories, which `pnpm audit` reads, for pnpm's), the label is `review/hero`,
-# the hero's gate, and the comment names each advisory. Anything else, or any
-# failure fetching or reading them, is `review/steward` as before. A label from
-# an earlier head stays, so a lane PR that once held for vividn still does.
+# the hero's gate, and the comment names each advisory. A patch bump an
+# advisory-named line's new lock entry depends on rides with it as its companion
+# (da-qv5so; vividn, 2026-11-30), as url 2.5.9 requires form_urlencoded 1.2.3.
+# Anything else, or any failure fetching or reading them, is `review/steward` as
+# before, and the log says which line, or that the advisories were not read,
+# under «not in the advisory lane:». A label from an earlier head stays, so a
+# lane PR that once held for vividn still does.
 #
 # `pull_request_target`, as in approvals.yml: this file and the script are read
 # from the PR's BASE, and the PR's commits are only read by git. `unlabeled`, so
@@ -62,15 +66,22 @@ jobs:
 
           label=review/steward
           why="@vividn this PR waits for your approval: it adds or changes"
-          if [ "$verdict" = 0 ] \
-            && git clone -q --depth 1 https://github.com/rustsec/advisory-db "$RUNNER_TEMP/advisory-db" \
+          lane= in=
+          if [ "$verdict" != 0 ]; then :
+          elif git clone -q --depth 1 https://github.com/rustsec/advisory-db "$RUNNER_TEMP/advisory-db" \
             && python3 scripts/lockfile-check.py --npm-query "$fork" "$HEAD" > "$RUNNER_TEMP/npm-query.json" \
             && curl -sSf -m 60 -X POST -H 'Content-Type: application/json' --data @"$RUNNER_TEMP/npm-query.json" \
-                 https://registry.npmjs.org/-/npm/v1/security/advisories/bulk > "$RUNNER_TEMP/npm.json" \
-            && lane=$(python3 scripts/lockfile-check.py --lane "$fork" "$HEAD" "$RUNNER_TEMP/advisory-db" "$RUNNER_TEMP/npm.json"); then
+                 https://registry.npmjs.org/-/npm/v1/security/advisories/bulk > "$RUNNER_TEMP/npm.json"; then
+            lane=$(python3 scripts/lockfile-check.py --lane "$fork" "$HEAD" "$RUNNER_TEMP/advisory-db" "$RUNNER_TEMP/npm.json"); in=$?
+          else
+            lane="the advisory feeds were not read" in=1
+          fi
+          if [ "$in" = 0 ]; then
             label=review/hero names=$lane
-            why="This PR waits for the hero's gate: every package it changes is a patch bump an advisory names (vividn, 2026-11-19: «Yes advisory-driven patch bumps can skip my click»)"
+            why="This PR waits for the hero's gate: every package it changes is a patch bump an advisory names, or one such a bump's fix depends on (vividn, 2026-11-19: «Yes advisory-driven patch bumps can skip my click»; 2026-11-30, companions)"
             echo "in the advisory lane:"; echo "$lane"
+          elif [ -n "$in" ]; then
+            echo "not in the advisory lane:"; [ -z "$lane" ] || echo "$lane"; echo "exit $in"
           fi
 
           api="${SERVER%/}/api/v1/repos/${{ github.repository }}/issues/$NUMBER"

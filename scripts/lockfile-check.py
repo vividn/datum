@@ -21,6 +21,12 @@ build is out of the lane), from the same registry, which an advisory names affec
 at the old version and patched at the new. ADVISORY_DB is a checkout of RustSec's
 advisory-db, NPM_ADVISORIES the npm registry's bulk advisory answer to what
 --npm-query prints. A line out of the lane exits 2, anything unread 1.
+
+A patch bump no advisory names is in the lane as a companion (da-qv5so; vividn,
+2026-11-30) when the new lock entry of a line an advisory names depends on it, as
+url 2.5.9, RUSTSEC-2026-0592's fix, requires form_urlencoded 1.2.3: Cargo.lock's
+`dependencies`, pnpm's `snapshots:`. A companion's line names the line that put it
+in; companions alone are no lane.
 """
 import json
 import re
@@ -60,6 +66,30 @@ def pnpm(text):
         name, version = key[:at], key[at + 1 :]
         rows.add((name, version, resolution))
     return rows
+
+
+def cargo_needs(text):
+    """Each entry's dependencies: `name@version`, or `name` alone where the lockfile holds one version."""
+    needs = {}
+    for p in tomllib.loads(text).get("package", []):
+        needs[f"{p['name']}@{p['version']}"] = {"@".join(d.split(" ")[:2]) for d in p.get("dependencies", [])}
+    return needs
+
+
+def pnpm_needs(text):
+    """Each snapshot's dependencies, `name@version`, its peers dropped, read by `snapshots:`'s indentation."""
+    needs, key, inside, deps = {}, None, False, False
+    for line in text.splitlines():
+        if line and not line[0].isspace():
+            inside = line.rstrip() == "snapshots:"
+        elif inside and (m := re.match(r"  (\S.*?):( .*)?$", line)):
+            key = m[1].strip("'\"").split("(")[0]
+            needs.setdefault(key, set())
+        elif inside and (m := re.match(r"    (\S+):", line)):
+            deps = m[1] in ("dependencies", "optionalDependencies")
+        elif inside and deps and key and (m := re.match(r"      (\S.*?): (\S+)$", line)):
+            needs[key].add(f"{m[1].strip(chr(39) + chr(34))}@{m[2].split('(')[0]}")
+    return needs
 
 
 def named(old, new, label):
@@ -151,6 +181,8 @@ def npm(answer, name, old, new):
     return None
 
 
+NEEDS = {"Cargo.lock": cargo_needs, "web/pnpm-lock.yaml": pnpm_needs}
+
 REGISTRY = {
     "Cargo.lock": lambda was, row: was[2] == row[2] and was[2].startswith(("registry+", "sparse+")),
     "web/pnpm-lock.yaml": lambda was, row: all(re.fullmatch(r"\{integrity: [^,{}]+\}", r[2]) for r in (was, row)),
@@ -178,16 +210,27 @@ def npm_query(base, head):
 
 
 def lane(base, head, db, answer):
-    answer, whys = json.loads(Path(answer).read_text()), []
+    answer, found = json.loads(Path(answer).read_text()), []
     for path, old, new in lockfiles(base, head):
         for line, row, rows in named(old, new, path):
             was, why = bump(path, row, rows), None
             if was:
                 look = rustsec if path == "Cargo.lock" else npm
                 why = look(db if path == "Cargo.lock" else answer, row[0], version(was), version(row[1]))
-            print(f"{line}: {why}" if why else line)
-            whys.append(why)
-    return 0 if whys and all(whys) else 2  # no line puts nothing in the lane
+            found.append((path, line, row, was, why))
+    fixes = [(path, row, why) for path, _, row, _, why in found if why]
+    needs = {path: NEEDS[path](show(head, path)) for path in {f[0] for f in fixes}}
+    whys = []
+    for path, line, row, was, why in found:
+        if was and not why:  # a companion: an advisory-named line's new entry depends on it
+            why = next(
+                (f"companion of {r[0]} ({w.split()[0]})" for p, r, w in fixes
+                 if p == path and {row[0], f"{row[0]}@{row[1]}"} & needs[p].get(f"{r[0]}@{r[1]}", set())),
+                None,
+            )
+        print(f"{line}: {why}" if why else line)
+        whys.append(why)
+    return 0 if fixes and all(whys) else 2  # no line, or companions alone, puts nothing in the lane
 
 
 def main(base, head):

@@ -554,3 +554,145 @@ sys.exit(f"read wrong: {wrong}" if wrong else 0)
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+// A companion (da-qv5so; vividn, 2026-11-30): a patch bump no advisory names
+// rides the lane when the NEW lock entry of a line an advisory names depends on
+// it, as url 2.5.9, RUSTSEC-2026-0592's fix, requires form_urlencoded 1.2.3 (#2156).
+
+const COMPANION_OF_BUMPED: &str = "Cargo.lock: bumped 1.0.0 -> 1.0.1: RUSTSEC-2026-0001 https://rustsec.org/advisories/RUSTSEC-2026-0001.html";
+
+impl Repo {
+    /// A base holding `companion` at `from` (version, source), then HEAD with
+    /// `bumped` at 1.0.1 whose entry lists `deps`, and `companion` at `to`.
+    fn companion(&self, deps: &str, from: (&str, &str), to: (&str, &str)) {
+        for (bumped, companion, deps) in [("1.0.0", from, ""), ("1.0.1", to, deps)] {
+            let lock = cargo_lock(
+                "0.1.0",
+                &[
+                    ("kept", "1.0.0", REGISTRY),
+                    ("bumped", bumped, REGISTRY),
+                    ("gone", "1.0.0", REGISTRY),
+                    ("companion", companion.0, companion.1),
+                ],
+            );
+            let lock = lock.replace(
+                &format!("name = \"bumped\"\nversion = \"{bumped}\"\n"),
+                &format!("name = \"bumped\"\nversion = \"{bumped}\"\ndependencies = [{deps}]\n"),
+            );
+            self.commit(
+                &lock,
+                &pnpm_lock(&[("gone@1.0.0", "{integrity: sha512-g}")]),
+            );
+        }
+    }
+}
+
+#[test]
+fn a_companion_the_advisory_crate_depends_on_is_in_the_lane() {
+    for (case, deps) in [
+        ("lane-companion", "\"companion\", \"kept\""),
+        ("lane-companion-at", "\"companion 1.2.3\""),
+    ] {
+        let repo = Repo::new(case);
+        repo.companion(deps, ("1.2.2", REGISTRY), ("1.2.3", REGISTRY));
+        let (code, named) = repo.lane(&[RUSTSEC_1_0_1], "{}");
+        assert_eq!(code, Some(0), "{deps}: {named}");
+        assert_eq!(
+            named.lines().collect::<Vec<_>>(),
+            [
+                COMPANION_OF_BUMPED,
+                "Cargo.lock: companion 1.2.2 -> 1.2.3: companion of bumped (RUSTSEC-2026-0001)",
+            ],
+            "{deps}"
+        );
+    }
+}
+
+#[test]
+fn a_companion_the_advisory_crate_does_not_depend_on_holds() {
+    for (case, deps) in [
+        ("lane-companion-unlisted", "\"kept\""),
+        ("lane-companion-other", "\"companion 1.2.2\""),
+    ] {
+        let repo = Repo::new(case);
+        repo.companion(deps, ("1.2.2", REGISTRY), ("1.2.3", REGISTRY));
+        let (code, named) = repo.lane(&[RUSTSEC_1_0_1], "{}");
+        assert_eq!(code, Some(2), "{deps}: {named}");
+        assert_eq!(
+            named.lines().collect::<Vec<_>>(),
+            [COMPANION_OF_BUMPED, "Cargo.lock: companion 1.2.2 -> 1.2.3"],
+            "{deps}"
+        );
+    }
+}
+
+#[test]
+fn a_companion_with_a_minor_bump_holds() {
+    let repo = Repo::new("lane-companion-minor");
+    repo.companion("\"companion\"", ("1.2.2", REGISTRY), ("1.3.0", REGISTRY));
+    let (code, named) = repo.lane(&[RUSTSEC_1_0_1], "{}");
+    assert_eq!(code, Some(2), "{named}");
+    assert_eq!(
+        named.lines().collect::<Vec<_>>(),
+        [COMPANION_OF_BUMPED, "Cargo.lock: companion 1.2.2 -> 1.3.0"]
+    );
+}
+
+#[test]
+fn a_companion_from_another_source_holds() {
+    let other = "registry+https://example.com/other";
+    let repo = Repo::new("lane-companion-source");
+    repo.companion("\"companion\"", ("1.2.2", REGISTRY), ("1.2.3", other));
+    let (code, named) = repo.lane(&[RUSTSEC_1_0_1], "{}");
+    assert_eq!(code, Some(2), "{named}");
+    assert_eq!(
+        named.lines().collect::<Vec<_>>(),
+        [COMPANION_OF_BUMPED, "Cargo.lock: companion 1.2.2 -> 1.2.3"]
+    );
+}
+
+/// The advisory crate's line is what puts its companion in: without an
+/// advisory naming it, both lines hold.
+#[test]
+fn companions_with_no_line_an_advisory_names_hold() {
+    let repo = Repo::new("lane-companion-alone");
+    repo.companion("\"companion\"", ("1.2.2", REGISTRY), ("1.2.3", REGISTRY));
+    let (code, named) = repo.lane(&[], "{}");
+    assert_eq!(code, Some(2), "{named}");
+    assert_eq!(
+        named.lines().collect::<Vec<_>>(),
+        [
+            "Cargo.lock: bumped 1.0.0 -> 1.0.1",
+            "Cargo.lock: companion 1.2.2 -> 1.2.3",
+        ]
+    );
+}
+
+/// pnpm's lockfile gives its edges in `snapshots:`, a key there carrying its
+/// peers: the same rule over them.
+#[test]
+fn a_pnpm_companion_the_snapshot_depends_on_is_in_the_lane() {
+    let repo = Repo::new("lane-companion-pnpm");
+    let cargo = cargo_lock("0.1.0", &[("kept", "1.0.0", REGISTRY)]);
+    let snapshots = |bumped: &str, companion: &str| {
+        pnpm_lock(&[
+            (&format!("@scope/bumped@{bumped}"), "{integrity: sha512-b}"),
+            (&format!("companion@{companion}"), "{integrity: sha512-c}"),
+        ])
+        .replace(
+            "snapshots:\n\n",
+            &format!("snapshots:\n\n  '@scope/bumped@{bumped}(peer@2.0.0)':\n    dependencies:\n      companion: {companion}\n      kept: 1.0.0(peer@2.0.0)\n\n  companion@{companion}: {{}}\n\n"),
+        )
+    };
+    repo.commit(&cargo, &snapshots("1.0.0", "1.2.2"));
+    repo.commit(&cargo, &snapshots("1.0.1", "1.2.3"));
+    let (code, named) = repo.lane(&[], NPM_1_0_1);
+    assert_eq!(code, Some(0), "{named}");
+    assert_eq!(
+        named.lines().collect::<Vec<_>>(),
+        [
+            "web/pnpm-lock.yaml: @scope/bumped 1.0.0 -> 1.0.1: GHSA-aaaa-bbbb-cccc https://github.com/advisories/GHSA-aaaa-bbbb-cccc",
+            "web/pnpm-lock.yaml: companion 1.2.2 -> 1.2.3: companion of @scope/bumped (GHSA-aaaa-bbbb-cccc)",
+        ]
+    );
+}
