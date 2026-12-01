@@ -846,11 +846,16 @@ const ours = () => (signedInBy && signedInBy.key === get(account)?.key ? signedI
 /** The credential id of the passkey this tab signed in with, if it did since it loaded. */
 export const signedInWith = (): ArrayBuffer | undefined => ours()?.id;
 
-/** An assertion made in this tab, a sign-in's or an approval's: the stored passkey of the account proven, if it made it. */
-export async function heard(p: Proof): Promise<void> {
+/**
+ * An assertion made in this tab, a sign-in's or an approval's: the stored passkey of the account proven, if it
+ * made it, and its admin key returned. A proof verifies once, so a caller asks this, not `signedBy` again.
+ */
+export async function heard(p: Proof): Promise<string | null> {
 	const hint = accountPasskey();
 	const admin = hint && adminKeyOf(hint);
-	if (hint && admin && (await signedBy(admin, p))) prove(hint);
+	if (!hint || !admin || !(await signedBy(admin, p))) return null;
+	prove(hint);
+	return admin;
 }
 
 /** Said where the passkey that approved is not the one kept for the account. */

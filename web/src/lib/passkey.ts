@@ -92,8 +92,17 @@ async function made(label: string, prf = false): Promise<{ cred: PublicKeyCreden
 	return { cred, passkey: JSON.stringify({ alg: response.getPublicKeyAlgorithm(), publicKey: b64url(key), label }) };
 }
 
-/** An assertion's signed parts: what `signedBy` checks a passkey admin's key against. */
-export type Proof = { data: Uint8Array<ArrayBuffer>; sig: Uint8Array<ArrayBuffer>; id: ArrayBuffer };
+/**
+ * An assertion's signed parts, what `signedBy` checks a passkey admin's key against: its authenticator data,
+ * its clientDataJSON, its signature and its credential id.
+ */
+export type Proof = { auth: Uint8Array<ArrayBuffer>; client: Uint8Array<ArrayBuffer>; sig: Uint8Array<ArrayBuffer>; id: ArrayBuffer };
+
+/**
+ * The challenges this tab asked a passkey with and was answered, base64url, in its memory alone: the
+ * verifier's side of a proof, which no proof carries, each taken by the first `signedBy` that accepts it.
+ */
+const asked = new Set<string>();
 
 /** The SPKI prefix of each passkey admin key's kind (`chain::passkey_admin_key`), and its COSE alg. */
 const SPKI: Record<string, [string, number]> = {
@@ -128,26 +137,43 @@ export function adminPasskey(key: string, label: string): string | null {
  * Whether the passkey admin `key` made the assertion `p`: so a key read from
  * storage proves itself before it becomes an admin, and a sign-in recognises
  * its passkey among a chain's admins on a device that did not make it (a
- * passkey synced to it), with no prompt more.
+ * passkey synced to it), with no prompt more. Only an assertion (`webauthn.get`)
+ * for a challenge this tab asked and has not yet accepted a proof for: a proof
+ * verifies once, and one made elsewhere, stored or replayed is refused by the
+ * check (da-h7z1i). A refusal leaves the challenge, for another key to try.
  */
 export async function signedBy(key: string, p: Proof): Promise<boolean> {
+	try {
+		const { type, challenge } = JSON.parse(new TextDecoder().decode(p.client));
+		if (type !== 'webauthn.get' || !asked.delete(challenge)) return false;
+		const data = new Uint8Array([...p.auth, ...new Uint8Array(await crypto.subtle.digest('SHA-256', p.client))]);
+		const ok = await verifies(key, p.sig, data);
+		if (!ok) asked.add(challenge);
+		return ok;
+	} catch {
+		return false;
+	}
+}
+
+/** Whether `sig` is the passkey admin `key`'s signature of `data`. */
+async function verifies(key: string, sig: Uint8Array<ArrayBuffer>, data: Uint8Array<ArrayBuffer>): Promise<boolean> {
 	const [kind, raw] = key.split(':');
 	try {
 		if (kind === 'eddsa') {
 			const k = await crypto.subtle.importKey('raw', unb64url(raw), { name: 'Ed25519' }, false, ['verify']);
-			return await crypto.subtle.verify({ name: 'Ed25519' }, k, p.sig, p.data);
+			return await crypto.subtle.verify({ name: 'Ed25519' }, k, sig, data);
 		}
 		if (kind !== 'es256') return false;
 		const k = await crypto.subtle.importKey('raw', unb64url(raw), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
 		// WebAuthn's ES256 signature is DER; WebCrypto's is r ‖ s, 32 bytes each.
 		const rs = new Uint8Array(64);
 		for (let at = 2, half = 0; half < 2; half++) {
-			const n = p.sig[at + 1];
-			const v = p.sig.subarray(at + 2 + Math.max(0, n - 32), at + 2 + n);
+			const n = sig[at + 1];
+			const v = sig.subarray(at + 2 + Math.max(0, n - 32), at + 2 + n);
 			rs.set(v, 32 * (half + 1) - v.length);
 			at += 2 + n;
 		}
-		return await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, k, rs, p.data);
+		return await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, k, rs, data);
 	} catch {
 		return false;
 	}
@@ -186,7 +212,7 @@ export async function approveAs(link: string, only?: ArrayBuffer): Promise<{ cod
 	out.push(...new Uint8Array(r.signature));
 	const webauthn = b64url(new Uint8Array(out));
 	const prf = prfOf(cred);
-	const proof = await proofOf(cred!);
+	const proof = proofOf(cred!, challenge);
 	if (!prf) return { code: webauthn, prf, proof };
 	const [{ run }, { accountApproveArgv }] = await Promise.all([import('./run.js'), import('./calls.js')]);
 	const signed = await run(accountApproveArgv(link), undefined, undefined, undefined, undefined, [`DATUM_ACCOUNT=${prf}`]);
@@ -194,11 +220,11 @@ export async function approveAs(link: string, only?: ArrayBuffer): Promise<{ cod
 	return { code: account ? `${account}.${webauthn}` : webauthn, prf, proof };
 }
 
-/** An assertion's signed parts: its authenticator data and its client data's SHA-256, its signature, and its credential id. */
-async function proofOf(cred: PublicKeyCredential): Promise<Proof> {
+/** An assertion's signed parts, its `challenge` kept as one this tab asked. */
+function proofOf(cred: PublicKeyCredential, challenge: ArrayBuffer | Uint8Array): Proof {
+	asked.add(b64url(challenge));
 	const r = cred.response as AuthenticatorAssertionResponse;
-	const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', r.clientDataJSON));
-	return { data: new Uint8Array([...new Uint8Array(r.authenticatorData), ...hash]), sig: new Uint8Array(r.signature), id: cred.rawId };
+	return { auth: new Uint8Array(r.authenticatorData), client: new Uint8Array(r.clientDataJSON), sig: new Uint8Array(r.signature), id: cred.rawId };
 }
 
 /** The PRF output an assertion gave, hex, or null. */
@@ -247,10 +273,11 @@ export async function signIn(make?: string): Promise<{ prf: string; passkey: str
 		allow = [{ type: 'public-key', id: m.cred.rawId }];
 		passkey = m.passkey;
 	}
+	const challenge = crypto.getRandomValues(new Uint8Array(32));
 	const cred = (await navigator.credentials.get({
 		publicKey: {
 			rpId: RP_ID,
-			challenge: crypto.getRandomValues(new Uint8Array(32)),
+			challenge,
 			userVerification: 'required',
 			allowCredentials: allow,
 			extensions: { prf: { eval: { first: PRF_SALT } } }
@@ -258,5 +285,5 @@ export async function signIn(make?: string): Promise<{ prf: string; passkey: str
 	})) as PublicKeyCredential | null;
 	const prf = prfOf(cred);
 	if (!prf) throw new Error(NO_PRF);
-	return { prf, passkey, proof: await proofOf(cred!) };
+	return { prf, passkey, proof: proofOf(cred!, challenge) };
 }
