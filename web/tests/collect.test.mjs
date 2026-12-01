@@ -227,7 +227,7 @@ describe('collect', () => {
 
 			await clock.click();
 			assert.equal(await clock.getAttribute('aria-expanded'), 'true');
-			assert.deepEqual(await parts.evaluateAll((bs) => bs.map((b) => b.dataset.part ?? b.innerText)), ['time', '−1m', '−5m', 'dur', '1m', '5m']);
+			assert.deepEqual(await parts.evaluateAll((bs) => bs.map((b) => b.dataset.part ?? b.innerText)), ['−5m', '−1m', 'time', 'dur', '1m', '5m']);
 			assert.deepEqual(await held(), [true]);
 
 			await clock.click();
@@ -242,7 +242,7 @@ describe('collect', () => {
 		await collect(async ({ page }) => {
 			for (const kind of ['time', 'dur']) {
 				await tap(page, `[data-part="${kind}"]`);
-				const more = page.locator(`${WHEN} [data-when-more="${kind}"]`);
+				const more = page.locator(`${WHEN} [data-when-more~="${kind}"]`);
 				await more.waitFor();
 				const grounds = await more.locator('input, button').evaluateAll((els) =>
 					els.map((el) => {
@@ -346,18 +346,20 @@ describe('collect', () => {
 			await tap(page, '[data-longer="5"]');
 			await whenPill(page, 'dur').waitFor();
 			const seen = new Set();
-			for (const h of [36, 50, 64, 80, 100, 111, 112, 120, 150, 180, 220, 255, 256, 320, 420]) {
+			for (const h of [36, 47, 48, 64, 80, 100, 111, 112, 120, 150, 163, 180, 220, 255, 271, 272, 320, 420]) {
 				const m = await page.locator(WHEN).evaluate(async (when, h) => {
 					when.style.bottom = 'auto';
 					when.style.height = `${h}px`;
 					await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 80))));
 					for (let a; (a = when.getAnimations({ subtree: true })).length; ) await Promise.allSettled(a.map((x) => x.finished));
 					const column = when.querySelector('.column');
-					// The clock stands over the column's gap, outside it (da-qjq60).
-					const boxes = [...column.querySelectorAll('button, [data-drags]'), when.querySelector('[data-when-clock]')].map((b) => {
+					// The clock stands over the column's gap, outside it (da-qjq60), its × and its words by it (da-34v9m).
+					const by = [...when.querySelectorAll('[data-when-clock], [data-when-clear], [data-when-label]')];
+					const boxes = [...column.querySelectorAll('button, [data-drags]'), ...by].flatMap((b) => {
 						const r = b.getBoundingClientRect();
-						// A pill's triangles stand out of its sides (da-c93wz): one pill is one button here.
-						return { b: b.dataset.part ?? b.dataset.drags ?? b.getAttribute('aria-label') ?? b.innerText, pill: b.closest('.pill')?.dataset.pill, l: r.left, r: r.right, t: r.top, d: r.bottom };
+						// A pill's triangles stand out of its sides (da-c93wz): one pill is one button here; the clock and its × are one too.
+						const pill = b.closest('.pill')?.dataset.pill ?? (b.matches('[data-when-clock], [data-when-clear]') ? 'clock' : undefined);
+						return r.width ? [{ b: b.dataset.part ?? b.dataset.drags ?? b.dataset.whenLabel ?? b.getAttribute('aria-label') ?? b.innerText, pill, l: r.left, r: r.right, t: r.top, d: r.bottom }] : [];
 					});
 					const c = column.getBoundingClientRect();
 					const past = [...column.querySelectorAll('*')].filter((e) => { const r = e.getBoundingClientRect(); return r.right > c.right - 2.4 + 0.5 || r.left < c.left + 2.4 - 0.5; }).map((e) => `${e.tagName}.${e.className.baseVal ?? e.className}:${Math.round(e.getBoundingClientRect().left - c.left)}-${Math.round(e.getBoundingClientRect().right - c.left)}`);
@@ -365,7 +367,8 @@ describe('collect', () => {
 				}, h);
 				seen.add(m.mode);
 				const say = `${h}px, ${m.mode}: ${JSON.stringify(m.boxes)}`;
-				assert.equal(m.boxes.length, 11, say);
+				// Six buttons, four triangles, the clock and its ×, and its two words where the height has room for them.
+				assert.equal(m.boxes.length, h < 48 ? 12 : 14, say);
 				for (const [i, a] of m.boxes.entries())
 					for (const b of m.boxes.slice(i + 1).filter((b) => !a.pill || b.pill !== a.pill)) assert.ok(a.r <= b.l || b.r <= a.l || a.d <= b.t || b.d <= a.t, `${a.b} meets ${b.b} at ${say}`);
 				assert.ok(!m.scrolls, `${h}px, ${m.mode}: the section scrolls, ${m.need}`);
@@ -380,7 +383,7 @@ describe('collect', () => {
 	test('−1m then −5m is a −6m time pill, the selection six minutes back, and the section stays closed', async () => {
 		await collect(async ({ page }) => {
 			await openWhen(page);
-			assert.equal(await page.locator(`${WHEN} [data-part="time"]`).innerText(), 'time');
+			assert.equal(await page.locator(`${WHEN} [data-part="time"]`).getAttribute('aria-label'), 'time');
 			await tap(page, '[data-earlier="1"]');
 			await saysPill(page, 'time', '−1m');
 			await tap(page, '[data-earlier="5"]');
@@ -402,7 +405,7 @@ describe('collect', () => {
 			assert.equal(await page.locator(`${WHEN} [data-when-more]`).count(), 0, 'the section opened');
 
 			await whenPill(page, 'dur').click();
-			await tap(page, '[data-when-more="dur"] [data-moment]');
+			await tap(page, '[data-more="dur"] [data-moment]');
 			await saysPill(page, 'dur', '−m');
 			assert.deepEqual(await barPills(page), ['moment:-m']);
 			await tap(page, '[data-longer="5"]');
@@ -431,7 +434,7 @@ describe('collect', () => {
 	test('a tap on time opens its options, a typed time and all day among them, and a drag closes it', async () => {
 		await collect(async ({ page }) => {
 			await tap(page, '[data-part="time"]');
-			const more = page.locator(`${WHEN} [data-when-more="time"]`);
+			const more = page.locator(`${WHEN} [data-when-more~="time"]`);
 			await more.waitFor();
 			await more.locator('[data-type-time]').fill('9:15am');
 			await more.locator('[data-type-time]').press('Enter');
@@ -460,7 +463,7 @@ describe('collect', () => {
 			await page.locator(`${VIEW} [data-field="coffee"]`).click({ button: 'right' });
 			await page.locator(`${VIEW} [data-open-field="coffee"]`).waitFor();
 			await tap(page, '[data-part="time"]');
-			const more = page.locator(`${WHEN} [data-when-more="time"]`);
+			const more = page.locator(`${WHEN} [data-when-more~="time"]`);
 			await more.waitFor();
 			await page.keyboard.press('Escape');
 			await more.waitFor({ state: 'detached' });
@@ -476,7 +479,7 @@ describe('collect', () => {
 	test('a press dragged out of the options and lifted outside them leaves no drag behind', async () => {
 		await collect(async ({ page }) => {
 			await tap(page, '[data-part="time"]');
-			const more = page.locator(`${WHEN} [data-when-more="time"]`);
+			const more = page.locator(`${WHEN} [data-when-more~="time"]`);
 			await more.waitFor();
 			const box = await more.boundingBox();
 			const y = box.y + box.height - 8;
@@ -495,7 +498,7 @@ describe('collect', () => {
 	test("a typed length is the CLI's reading: 1.5h is 1h30m, and 1h30 is refused", async () => {
 		await collect(async ({ page }) => {
 			await tap(page, '[data-part="dur"]');
-			const typed = page.locator(`${WHEN} [data-when-more="dur"] [data-type-dur]`);
+			const typed = page.locator(`${WHEN} [data-more="dur"] [data-type-dur]`);
 			await typed.fill('1.5h');
 			await typed.press('Enter');
 			await saysPill(page, 'dur', '1h30m');
@@ -513,7 +516,7 @@ describe('collect', () => {
 			await tap(page, '[data-earlier="5"]');
 			await saysPill(page, 'time', '−5m');
 			await tap(page, '[data-part="dur"]');
-			const typed = page.locator(`${WHEN} [data-when-more="dur"] [data-type-dur]`);
+			const typed = page.locator(`${WHEN} [data-more="dur"] [data-type-dur]`);
 			await typed.fill('5m');
 			await typed.press('Enter');
 			await saysPill(page, 'dur', '5m');
@@ -558,21 +561,21 @@ describe('collect', () => {
 	test("clear in a pill's options clears that pill and no other, and closes them; with no pill it is off", async () => {
 		await collect(async ({ page }) => {
 			await tap(page, '[data-part="time"]');
-			assert.ok(await page.locator(`${WHEN} [data-when-more="time"] [data-clear]`).isDisabled(), 'clear is on with nothing to clear');
+			assert.ok(await page.locator(`${WHEN} [data-more="time"] [data-clear]`).isDisabled(), 'clear is on with nothing to clear');
 			await tap(page, '[data-part="time"]');
 			await tap(page, '[data-earlier="5"]');
 			await tap(page, '[data-longer="5"]');
 			await whenPill(page, 'dur').waitFor();
 
 			await whenPill(page, 'dur').click();
-			await tap(page, '[data-when-more="dur"] [data-clear]');
+			await tap(page, '[data-more="dur"] [data-clear]');
 			await page.locator(`${WHEN} [data-part="dur"]:not(.said)`).waitFor();
 			assert.equal(await page.locator(`${WHEN} [data-when-more]`).count(), 0, 'the options stayed out');
 			assert.equal(await whenPill(page, 'time').innerText(), '−5m');
 			assert.deepEqual(await barPills(page), ['time:-q']);
 
 			await whenPill(page, 'time').click();
-			await tap(page, '[data-when-more="time"] [data-clear]');
+			await tap(page, '[data-more="time"] [data-clear]');
 			await page.locator(`${WHEN} [data-part="time"]:not(.said)`).waitFor();
 			assert.deepEqual(await barPills(page), []);
 		});
@@ -592,7 +595,7 @@ describe('collect', () => {
 			await page.locator(`${VIEW} [data-field="mood"]`).click();
 			await tap(page, '[data-earlier="5"]');
 			await tap(page, '[data-part="dur"]');
-			await tap(page, '[data-when-more="dur"] [data-moment]');
+			await tap(page, '[data-more="dur"] [data-moment]');
 			await saysPill(page, 'time', '−10m');
 			assert.deepEqual((await barPills(page)).sort(), ['field:mood', 'moment:-m', 'time:-qq']);
 			// Its options closed again, as a second tap on dur does.

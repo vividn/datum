@@ -76,10 +76,10 @@ test('no button draws the browser default background, or white, in the shell, th
 			await page.locator('section.pane[data-title="collect"] [data-when-clock]').click();
 			for (const kind of ['time', 'dur']) {
 				await when.locator(`[data-part="${kind}"]`).first().click();
-				await when.locator(`[data-when-more="${kind}"]`).waitFor();
+				await when.locator(`[data-when-more~="${kind}"]`).waitFor();
 				await look(`collect, its ${kind} options out`);
 				await when.locator(`[data-part="${kind}"]`).first().click();
-				await when.locator(`[data-when-more="${kind}"]`).waitFor({ state: 'detached' });
+				await when.locator(`[data-when-more~="${kind}"]`).waitFor({ state: 'detached' });
 			}
 
 			// The menus: the open root tab's, and a pane's name.
