@@ -22,9 +22,10 @@ CREATE TABLE IF NOT EXISTS check_changes (
     at    TEXT NOT NULL
 );
 
--- Each checker's last run: the datum and database it ran as (`stamp`), the
--- change it read through, and what it found, a JSON array of the hids it
--- named (for `integrity`, the fields). Another stamp is a run from scratch.
+-- Each checker's last run: its rule and the database it ran as (`stamp`,
+-- da-v2jay), the change it read through, and what it found, a JSON array of
+-- the hids it named (for `integrity`, the fields). Another stamp is a run
+-- from scratch.
 CREATE TABLE IF NOT EXISTS check_kept (
     checker TEXT PRIMARY KEY,
     stamp   TEXT NOT NULL,

@@ -87,17 +87,22 @@ impl Db {
         .transpose()
     }
 
-    /// Keep what `checker` found reading through `through`, and forget the
-    /// changes every checker that ran as `stamp` has read. A run that read
-    /// through less than one kept since keeps nothing: the log it would read
-    /// on from may be gone.
+    /// Keep what `checker` found reading through `through`, as the stamp
+    /// `stamps` gives it, and forget the changes every checker has read that
+    /// kept as the stamp `stamps` gives it (da-v2jay): one kept under another
+    /// reads from scratch, so its mark holds nothing. A run that read through
+    /// less than one kept since keeps nothing: the log it would read on from
+    /// may be gone.
     pub fn check_keep(
         &self,
         checker: &str,
-        stamp: &str,
+        stamps: &std::collections::BTreeMap<String, String>,
         through: i64,
         kept: &[String],
     ) -> Result<()> {
+        let stamp = stamps
+            .get(checker)
+            .ok_or_else(|| DatumError::Other(format!("no stamp for checker {checker}")))?;
         let mut batch = WriteBatch::default();
         batch.push(
             "INSERT INTO check_kept (checker, stamp, through, kept)
@@ -114,8 +119,9 @@ impl Db {
         );
         batch.push(
             "DELETE FROM check_changes
-              WHERE seq <= (SELECT min(through) FROM check_kept WHERE stamp = ?1)",
-            vec![stamp.to_string().into()],
+              WHERE seq <= (SELECT min(k.through) FROM check_kept k
+                              JOIN json_each(?1) s ON s.key = k.checker AND s.value = k.stamp)",
+            vec![serde_json::to_string(stamps)?.into()],
         );
         self.write(&batch).map(drop)
     }
@@ -195,18 +201,28 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
+
+    /// The stamps each checker runs as.
+    fn ran_as(stamps: &[(&str, &str)]) -> BTreeMap<String, String> {
+        (stamps.iter())
+            .map(|(c, s)| (c.to_string(), s.to_string()))
+            .collect()
+    }
 
     /// A run that read through less than one kept since leaves that one's
     /// mark: the changes between were pruned when it kept (PR #1400 review).
     #[test]
     fn a_mark_never_moves_back() {
         let db = Db::open_in_memory().unwrap();
-        db.check_keep("tz", "s", 100, &["a".into()]).unwrap();
-        db.check_keep("tz", "s", 95, &["b".into()]).unwrap();
+        let s = ran_as(&[("tz", "s")]);
+        db.check_keep("tz", &s, 100, &["a".into()]).unwrap();
+        db.check_keep("tz", &s, 95, &["b".into()]).unwrap();
         let kept = db.check_kept("tz").unwrap().unwrap();
         assert_eq!((kept.through, kept.kept), (100, vec!["a".to_string()]));
         // Another datum's run starts afresh, whatever its mark.
-        db.check_keep("tz", "t", 7, &[]).unwrap();
+        db.check_keep("tz", &ran_as(&[("tz", "t")]), 7, &[])
+            .unwrap();
         assert_eq!(db.check_kept("tz").unwrap().unwrap().through, 7);
     }
 
@@ -228,7 +244,8 @@ mod tests {
         db.insert_entry(&e).unwrap();
         let through = db.check_through().unwrap();
         assert!(through > 0);
-        db.check_keep("tz", "s", through, &[]).unwrap();
+        db.check_keep("tz", &ran_as(&[("tz", "s")]), through, &[])
+            .unwrap();
         assert_eq!(db.check_changed(through).unwrap(), Some(Vec::new()));
         assert_eq!(db.check_through().unwrap(), through);
     }
@@ -302,10 +319,25 @@ mod tests {
     fn a_mark_another_stamp_pruned_past_reads_from_scratch() {
         let db = Db::open_in_memory().unwrap();
         append(&db, 10);
-        db.check_keep("tz", "one", 4, &[]).unwrap();
-        db.check_keep("integrity", "other", 10, &[]).unwrap();
+        db.check_keep("tz", &ran_as(&[("tz", "one")]), 4, &[])
+            .unwrap();
+        let now = ran_as(&[("tz", "two"), ("integrity", "other")]);
+        db.check_keep("integrity", &now, 10, &[]).unwrap();
         assert_eq!(logged(&db), 0);
         assert!(db.check_changed(4).unwrap().is_none());
         assert_eq!(db.check_changed(10).unwrap(), Some(Vec::new()));
+    }
+
+    /// Checkers kept under stamps of their own, each the one it runs as, hold
+    /// the log to the lowest mark of them (da-v2jay).
+    #[test]
+    fn each_checker_holds_the_log_under_its_own_stamp() {
+        let db = Db::open_in_memory().unwrap();
+        append(&db, 10);
+        let now = ran_as(&[("tz", "r2 v1 ."), ("integrity", "r1 v1 .")]);
+        db.check_keep("tz", &now, 4, &[]).unwrap();
+        db.check_keep("integrity", &now, 10, &[]).unwrap();
+        assert_eq!(logged(&db), 6);
+        assert_eq!(db.check_changed(4).unwrap().unwrap().len(), 6);
     }
 }

@@ -170,8 +170,11 @@ around what changed, `sync` the rows and the rows they supersede. From
 scratch, `integrity` reads the walk's rows, not the table again; SQLite's
 `quick_check`, which reads every page, is `datum info`'s.
 A field's changed spec reads that field's rows again; a template's spec, a
-kit, a chain record, another datum, schema or id delimiter, or `--fix` runs
-from scratch. So does a mark another stamp's prune passed (da-tuhig), or the log's cap (da-4a3cv): a trigger holds
+kit, a chain record, another schema or id delimiter, or `--fix` runs from
+scratch, and a checker's changed rule runs that checker's (`RULES` in
+`kept.rs`, not the build, so an upgrade that changes no checker reads nothing
+again; `the_rules_are_fingerprinted` fails on a change to a checker's code
+until its rule is bumped or the change recorded as none, da-v2jay). So does a mark another stamp's prune passed (da-tuhig), or the log's cap (da-4a3cv): a trigger holds
 `check_changes` to 32,768 rows and a chunk with no check ever run, about where
 reading the log costs what reading everything does. Local and derived, never synced; a migration
 that rebuilds `entries` or `ops` drops the triggers, and the next open lays
