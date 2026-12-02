@@ -670,6 +670,18 @@
 	 * edge, `at` the instant there, once now is past it (da-2x9eq).
 	 */
 	let zoom = $state.raw<{ origin: number; scale: number; raw: number; held?: string; at?: number; shift?: number } | null>(null);
+	/**
+	 * A resize's stretch (da-0zd8t): the pane's box along time over the
+	 * picture's, until the picture drawn for the box lands. vividn, 2026-12-02:
+	 * «when resizing nowview, the axis labels stretch instead of staying the
+	 * same size». So the band is scaled as a gesture scales it, along time
+	 * alone, about the picture's start, and a label, a dot and the strip at now
+	 * keep their size; never the whole picture to its box, as CliOutput's
+	 * `.stretch` scales any other picture.
+	 */
+	let fit = $state(1);
+	/** What the band is scaled by along time: the gesture's scale, by the resize's. */
+	const stretch = $derived((zoom?.scale ?? 1) * fit);
 	/** The frame a follow of the pills waits on, while it flies (`go`): it asks for no rule. */
 	let flying = 0;
 	/** Whether it flies, as the band says (`data-flying`), for a hand driving it to wait on. */
@@ -1427,9 +1439,9 @@
 	 * the scale changed (da-rdiph).
 	 */
 	function unstretch(): void {
+		const back = 1 / stretch;
 		// Not the strip's own copies, `compose`'s `…-strip` and `mountStrip`'s `nowstrip-…`: the strip is scaled back whole, below.
 		for (const pattern of el?.querySelectorAll<SVGPatternElement>('.nowview-band svg.svg pattern:not([id$="-strip"], [id^="nowstrip-"])') ?? []) {
-			const back = 1 / (zoom?.scale || 1);
 			const at = Number(pattern.getAttribute('data-origin') ?? 0);
 			pattern.dataset.drawn ??= pattern.getAttribute('patternTransform') ?? '';
 			pattern.setAttribute(
@@ -1438,14 +1450,13 @@
 			);
 		}
 		// And the strip at now, with its line and its word, about now (`compose`).
-		const back = 1 / (zoom?.scale || 1);
 		for (const g of el?.querySelectorAll<SVGGElement>('.nowview-band svg.svg .at-now') ?? []) {
 			const at = Number(g.getAttribute('data-anchor'));
 			g.setAttribute('transform', vertical ? `translate(0 ${at}) scale(1 ${back}) translate(0 ${-at})` : `translate(${at} 0) scale(${back} 1) translate(${-at} 0)`);
 		}
 	}
 	$effect.pre(() => {
-		void [zoom, vertical];
+		void [stretch, vertical];
 		untrack(unstretch);
 	});
 
@@ -2070,8 +2081,23 @@
 		});
 	});
 
+	/** The pane's content box, as CliPane measures it to ask for the picture. */
+	let paneBox: DOMRectReadOnly | null = null;
+
+	/**
+	 * The resize's stretch, from the box and the picture on screen: 1 once the
+	 * picture is the box's, which datum writes a float's breadth off it
+	 * (`1207.000000000001`), so at rest no mark is scaled (da-syaz8).
+	 */
+	function fitTo(): void {
+		const drawnPx = Number(svgEl()?.getAttribute(vertical ? 'height' : 'width'));
+		const boxPx = paneBox && Math.floor(vertical ? paneBox.height : paneBox.width);
+		fit = drawnPx > 0 && boxPx && Math.abs(boxPx - drawnPx) >= 0.5 ? boxPx / drawnPx : 1;
+	}
+
 	function place(): void {
 		if (!el) return;
+		fitTo();
 		tellTime();
 		// A new picture takes the slide the one before it had.
 		slideTo();
@@ -2698,11 +2724,18 @@
 		redrawn.observe(el, { childList: true, subtree: true });
 		const resized = new ResizeObserver(place);
 		resized.observe(el);
+		const boxed = new ResizeObserver(([seen]) => {
+			paneBox = seen.contentRect;
+			fitTo();
+		});
+		const body = el.querySelector('.nowview-band .body');
+		if (body) boxed.observe(body);
 		window.addEventListener('pointerdown', onOutside, true);
 		window.addEventListener('pointermove', leave);
 		return () => {
 			redrawn.disconnect();
 			resized.disconnect();
+			boxed.disconnect();
 			window.removeEventListener('pointerdown', onOutside, true);
 			window.removeEventListener('pointermove', leave);
 		};
@@ -2895,8 +2928,8 @@
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		class="nowview-band"
-		class:stretched={!!zoom && zoom.scale !== 1}
-		style:--zoom={zoom?.scale ?? 1}
+		class:stretched={stretch !== 1}
+		style:--zoom={stretch}
 		style:--zoom-x="{zoom?.origin ?? 0}px"
 		data-pans={pans}
 		data-points="own"
@@ -3111,6 +3144,12 @@
 	.nowview-band :global(svg.svg) {
 		transform: scaleX(var(--zoom));
 		transform-origin: var(--zoom-x) center;
+	}
+	/* At the size it was drawn, a resize's preview included (`fit`,
+	   da-0zd8t): the band stretches it along time, as a gesture does. */
+	.nowview .nowview-band :global(.picture svg.svg) {
+		width: auto;
+		max-width: none;
 	}
 	/* Slid by its box's `translate` (`slideTo`), on a layer of its own, so a
 	   pan moves it and paints nothing, as the day strip's pictures
