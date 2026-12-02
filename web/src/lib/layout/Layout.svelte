@@ -71,6 +71,7 @@
 	import Layout from './Layout.svelte';
 	import Pane from '#lib/Pane.svelte';
 	import { act } from '#lib/act.ts';
+	import { failure } from '#lib/failure.ts';
 	import PaneFrame, { ROW, badge, lands } from './PaneFrame.svelte';
 	import TabBody, { refuse } from './TabBody.svelte';
 	import Stale from './Stale.svelte';
@@ -711,20 +712,40 @@
 				     mounted at once and takes no copy (da-ch6oc): the copy,
 				     dimmed, stayed over it until the queue ran dry, on the boot
 				     and on every return to its root tab. -->
-				{#if !kind.live}<Stale id={widget.id} live={$ready} />{/if}
+				<!-- Each in a boundary of its own (da-pdmc3), so a throw in one widget
+				     is that pane's, never the page's: SvelteKit's boundary round the
+				     page drew a bare «500 Internal Error» over every pane. A copy that
+				     cannot be laid is dropped, and the widget draws; a widget that
+				     throws says what threw, with a retry. -->
+				{#if !kind.live}
+					<svelte:boundary onerror={(e) => console.warn('the last visit’s copy could not be drawn:', e)}>
+						<Stale id={widget.id} live={$ready} />
+						{#snippet failed()}{/snippet}
+					</svelte:boundary>
+				{/if}
 				{#if $ready || kind.live}
-					<kind.component
-						{...kind.props ? kind.props(settings) : { settings }}
-						epoch={at}
-						{key}
-						{...kind.modifies && { modifying: !!$editing && !fixed }}
-						onchange={(moved: unknown) =>
-							fold &&
-							(kind.modifies && $editing && !fixed
-								? modifyWidget(tab.id, key, fold, moved)
-								: setSession(key, widget.settings, fold(settings, moved), kind.passing))}
-						onsave={(moved: unknown) => fold && modifyWidget(tab.id, key, fold, moved)}
-					/>
+					<svelte:boundary onerror={(e) => console.error(e)}>
+						<kind.component
+							{...kind.props ? kind.props(settings) : { settings }}
+							epoch={at}
+							{key}
+							{...kind.modifies && { modifying: !!$editing && !fixed }}
+							onchange={(moved: unknown) =>
+								fold &&
+								(kind.modifies && $editing && !fixed
+									? modifyWidget(tab.id, key, fold, moved)
+									: setSession(key, widget.settings, fold(settings, moved), kind.passing))}
+							onsave={(moved: unknown) => fold && modifyWidget(tab.id, key, fold, moved)}
+						/>
+						{#snippet failed(error, retry)}
+							<Pane title={kind.meta.title}>
+								<div class="failed" role="alert">
+									<p>{failure(error)}</p>
+									<button type="button" class="control" use:act={'show'} onclick={retry}>Retry</button>
+								</div>
+							</Pane>
+						{/snippet}
+					</svelte:boundary>
 				{/if}
 			{:else}
 				<Pane title={content.kind}>
@@ -864,5 +885,15 @@
 		margin: 0;
 		color: var(--quiet);
 		font-style: italic;
+	}
+	.failed {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.5rem;
+		color: var(--error);
+	}
+	.failed p {
+		margin: 0;
 	}
 </style>
