@@ -1263,8 +1263,12 @@
 		}
 	}
 
-	/* A phone: the row keeps its four things and gives the box the rest. */
-	@media (max-width: 480px) {
+	/* A phone: the row keeps its four things and gives the box the rest.
+	   Where the mark and the clock side by side take more than a third of
+	   the bar (vividn, 2026-12-02, on an iPhone SE: «put the clock underneath
+	   the db picker»; da-olnyy): side by side they are 171px wide, measured
+	   in WebKit and Chromium, so a third of the bar up to 513px. */
+	@media (max-width: 512px) {
 		.section {
 			gap: 0.4rem;
 			/* "reduce left margin of db/logo" (vividn, 2026-09-21): the bar's own

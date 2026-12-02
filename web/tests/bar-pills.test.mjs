@@ -5,7 +5,7 @@
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { devices } from 'playwright';
+import { chromium, devices, webkit } from 'playwright';
 import { atEachScreen, sharedApp, startApp, stopApp, withApp, seedLines } from './support/app.mjs';
 import { withBar } from './support/layout.mjs';
 import { DESKTOP, DAY, BAR, repl, barHeight } from './support/bar.mjs';
@@ -667,6 +667,68 @@ describe('a phone stacks the mark over the clock (da-ovdtt)', () => {
 			assert.deepEqual(app.errors, []);
 		}, PIXEL);
 	});
+
+	// da-olnyy, vividn on an iPhone SE, 2026-12-02: «on smaller screens let's
+	// put the clock underneath the db picker». The rule is a measure: the two
+	// stack wherever side by side they would take more than a third of the
+	// bar. Side by side is measured where they stand so (540px), and the
+	// stacking at 500px is earned by that same number.
+	test('they stack exactly where side by side would take more than a third of the bar', async () => {
+		await withApp(async ({ page }) => {
+			const at = async (width) => {
+				await page.setViewportSize({ width, height: 720 });
+				return page.evaluate(
+					() =>
+						new Promise((done) =>
+							requestAnimationFrame(() =>
+								requestAnimationFrame(() => {
+									const box = (s) => document.querySelector(s).getBoundingClientRect();
+									const mark = box('.prompt-bar .brand-block');
+									const clock = box('.prompt-bar .section.input .stamp');
+									done({ stacked: clock.top >= mark.bottom - 1, take: Math.max(mark.right, clock.right) - box('.prompt-bar .section.input').left });
+								})
+							)
+						)
+				);
+			};
+			const wide = await at(540);
+			assert.equal(wide.stacked, false, 'side by side at 540px');
+			assert.ok(wide.take <= 540 / 3, `side by side they take ${wide.take}px of 540`);
+			assert.ok(wide.take > 500 / 3, `side by side they would take ${wide.take}px of 500, no more than a third: 500px need not stack`);
+			for (const width of [500, 390, 375]) assert.equal((await at(width)).stacked, true, `stacked at ${width}px`);
+		}, { viewport: { width: 540, height: 720 }, device: { isMobile: true, hasTouch: true }, prepare: withBar });
+	});
+
+	// The phone it was seen on, in both engines where each launches: CI has
+	// chromium alone, and WebKit is the nearest a test gets to iOS Safari.
+	for (const engine of [chromium, webkit]) {
+		test(`at an iPhone SE (375×667, ${engine.name()}) the mark stands over the clock, and nothing overlaps or clips`, async (t) => {
+			try {
+				await (await engine.launch()).close();
+			} catch {
+				return t.skip(`${engine.name()} cannot be launched here`);
+			}
+			await withApp(async (app) => {
+				const { page } = app;
+				const { mark, clock, input, field, before } = await measure(page);
+				const caret = await page.evaluate(() => document.querySelector('.prompt-bar .line > .prompt').getBoundingClientRect().left);
+				const clipped = await page.evaluate(() =>
+					['.prompt-bar .brand .name', '.prompt-bar .section.input .stamp']
+						.map((s) => document.querySelector(s))
+						.filter((e) => e.scrollWidth > e.clientWidth + 1)
+						.map((e) => e.className)
+				);
+				assert.ok(clock.top >= mark.bottom - 1, `the clock starts at ${clock.top}, above the mark's foot at ${mark.bottom}`);
+				for (const [what, b] of [['the mark', mark], ['the clock', clock]]) {
+					assert.ok(b.top >= input.top - 1 && b.bottom <= input.bottom + 1, `${what} is ${b.top}–${b.bottom}, the input row ${input.top}–${input.bottom}`);
+					assert.ok(b.left >= input.left && b.right <= caret + 1, `${what} is ${b.left}–${b.right}, the ❯ starts at ${caret}`);
+				}
+				assert.deepEqual(clipped, []);
+				assert.ok(field < before - 40, `the box starts at ${field}, side by side it started at ${before}`);
+				assert.deepEqual(app.errors, []);
+			}, { engine: engine === webkit ? webkit : undefined, device: devices['iPhone SE (3rd gen)'], prepare: withBar });
+		});
+	}
 
 	// The control: a wide screen was side by side and still is.
 	test('a desktop is unchanged: the box starts where it did', async () => {

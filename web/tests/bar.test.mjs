@@ -573,7 +573,7 @@ describe('the anatomy: OUTPUT over INPUT', () => {
 				assert.match(p.reads, /^\d\d:\d\d:\d\d$/, `the clock reads ${p.reads} at ${viewport.width}px`);
 				// A phone stacks the mark over the clock (da-ovdtt): one column,
 				// then the `❯`.
-				const stacked = viewport.width <= 480;
+				const stacked = viewport.width <= 512;
 				const head = {
 					left: Math.min(p.mark.left, p.clock.left),
 					right: Math.max(p.mark.right, p.clock.right),
