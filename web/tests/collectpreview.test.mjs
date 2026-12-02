@@ -3,7 +3,8 @@
 // (somehow with dotted outline or something to show it is not yet logged.
 // The nowview could even zoom out as necessary if duration goes beyond its
 // scope.» The preview is the CLI's dry run of the line collect would run,
-// drawn white and dotted in the field's lane; the length pill stands at its
+// drawn dotted in the field's lane (at now, in the now section: da-gifvw,
+// fieldhint.test.mjs); the length pill stands at its
 // far edge; collect's time and length pills drag sideways.
 
 import test, { before, after, describe } from 'node:test';
@@ -68,7 +69,7 @@ const near = (a, b, slop, what) => assert.ok(Math.abs(a - b) <= slop, `${what}: 
  * drag before can still be on screen, the head two minutes off where the
  * next draws it (da-uthkn).
  */
-async function settled(page, minutes, { atHead = false, before = Infinity } = {}) {
+async function settled(page, minutes, { atHead = false, before = Infinity, toNow = false } = {}) {
 	await page.evaluate(() => {
 		window.__previewMeasure = ([p, h]) => {
 			const shown = (s) => [...document.querySelectorAll(s)].find((e) => e.getBoundingClientRect().width);
@@ -83,8 +84,13 @@ async function settled(page, minutes, { atHead = false, before = Infinity } = {}
 			const at = (s, root = svg) => root.querySelector(s)?.getBoundingClientRect();
 			const mid = (r) => r && { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
 			const lane = at('.block[data-field="mood"]');
+			// Now along the axis: the line says where in its `data-now`, standing a gap past it.
+			const line = svg.querySelector('.current-time-line[data-now]');
+			const view = svg.viewBox.baseVal;
+			const now = line && frame.left + (Number(line.dataset.now) - view.x) * (frame.width / view.width);
 			return {
 				long: (b.right - b.left) / perMin,
+				sinceNow: now && (now - b.left) / perMin,
 				left: b.left,
 				right: b.right,
 				top: b.top,
@@ -101,11 +107,11 @@ async function settled(page, minutes, { atHead = false, before = Infinity } = {}
 	const marks = [PREVIEW, '.cursor-head'];
 	await page
 		.waitForFunction(
-			([m, want, head, was]) => {
+			([m, want, head, was, toNow]) => {
 				const r = window.__previewMeasure(m);
-				return r && Math.abs(r.long - want) < 0.3 && (!head || Math.abs(r.right - r.head) < 1.5) && r.right < was;
+				return r && Math.abs((toNow ? r.sinceNow : r.long) - want) < 0.3 && (!head || Math.abs(r.right - r.head) < 1.5) && r.right < was;
 			},
-			[marks, minutes, atHead, before]
+			[marks, minutes, atHead, before, toNow]
 		)
 		.catch(() => {});
 	return page.evaluate((m) => window.__previewMeasure(m), marks);
@@ -140,11 +146,12 @@ describe('collect previews on the nowview', () => {
 			// The default window is 30m: 45m does not fit it.
 			for (let i = 0; i < 9; i++) await press(page, LONGER);
 			await page.waitForFunction((s) => document.querySelector(s)?.innerText === '45m', pillOf('dur'));
-			const seen = await settled(page, 45);
+			// At now, the block runs on through the now section to its middle (da-gifvw): forty-five minutes to now.
+			const seen = await settled(page, 45, { toNow: true });
 			// The picture is drawn past the window either side: the window is the band on screen.
 			const band = await box(page, `${NOWVIEW} .nowview-band`);
 			assert.ok(seen, 'a preview drawn');
-			near(seen.long, 45, 0.3, 'forty-five minutes long');
+			near(seen.sinceNow, 45, 0.3, 'forty-five minutes back from now');
 			assert.ok(seen.left > band.left + 1, `the block starts inside the window: ${seen.left} past ${band.left}`);
 		});
 	});

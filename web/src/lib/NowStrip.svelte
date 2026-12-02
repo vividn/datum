@@ -24,6 +24,12 @@
 	The nowview draws it too, in its now section (da-d6vzq): `vertical` where
 	time runs down the page, now at the strip's foot, and `prefix` naming its
 	copies of the stripes apart from collect's.
+
+	While collect's preview is at now, now stands at the strip's middle
+	(`centred`, da-gifvw), so an entry logged appears where its hint stood and
+	sweeps on from there. `hint` draws that hint, as the nowview's picture
+	draws it (`drawPreview`, #lib/hover.ts): a moment at the middle, a switch
+	across the far half, a length up to the middle.
 -->
 <script lang="ts" module>
 	/** Each end's clip, by an id no other strip's takes. */
@@ -33,7 +39,8 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { LAYER_HEIGHT } from './panes.js';
-	import { STRIP_MS, laid, type Mark } from './nowStrip.js';
+	import { STRIP_MS, centred, laid, type Mark } from './nowStrip.js';
+	import { HINT_OPACITY, preview } from './preview.js';
 
 	let {
 		doc,
@@ -44,7 +51,8 @@
 		height,
 		mirrored = false,
 		vertical = false,
-		prefix = 'collect-'
+		prefix = 'collect-',
+		hint = false
 	}: {
 		doc: Document | null | undefined;
 		pending?: Mark[];
@@ -55,6 +63,7 @@
 		mirrored?: boolean;
 		vertical?: boolean;
 		prefix?: string;
+		hint?: boolean;
 	} = $props();
 
 	/** How far either side of `origin` a block is laid, and how often `origin` is laid again. */
@@ -84,6 +93,15 @@
 			return { ...m, from, to, x: (from - origin) * k, w: (to - from) * k };
 		})
 	);
+
+	/** The hint at now, along time and across, in px. */
+	const hinted = $derived.by(() => {
+		const p = hint && at === null ? $preview : null;
+		if (!p?.now) return null;
+		const mid = along / 2;
+		const [v0, v1] = p.point ? [mid, mid] : p.dur ? [Math.max(0, mid - p.dur * 1000 * k), mid] : [mid, along];
+		return { p, v0, v1, u0: p.y * wide, u1: (p.y + p.h) * wide };
+	});
 
 	/** `v` along time, as a translation. */
 	const to = (v: number) => (vertical ? `translate(0 ${v})` : `translate(${v} 0)`);
@@ -187,12 +205,13 @@
 		];
 		void along;
 		if (at !== null) return void slideTo(along / 2);
+		const edge = $centred ? along / 2 : along;
 		let frame = 0;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const slide = () => {
 			const now = Date.now();
 			if (now - origin > REBASE) return void (live = now);
-			slideTo(along - (now - origin) * k);
+			slideTo(edge - (now - origin) * k);
 			for (const d of dots) if (d.to < now) d.marks.forEach((el) => el.remove());
 			if (edges.some((e) => e > now - STRIP_MS - 50 && e <= now) || dots.some((d) => d.at <= now && d.to + 50 > now)) frame = requestAnimationFrame(slide);
 			else timer = setTimeout(slide, Math.min(origin + REBASE, ...[...edges, ...dots.flatMap((d) => [d.at, d.to])].filter((e) => e > now)) - now + 1);
@@ -229,6 +248,18 @@
 	<g class="strip-slide" bind:this={flow}>
 		<g bind:this={layer}></g>
 	</g>
+	{#if hinted}
+		{@const { p, v0, v1, u0, u1 } = hinted}
+		{@const look = { class: 'preview', fill: p.color, 'fill-opacity': HINT_OPACITY, stroke: '#ffffff', 'stroke-width': 1.5, 'stroke-dasharray': '3 3' }}
+		{#if p.point}
+			{@const [cx, cy] = xy(v0, (u0 + u1) / 2)}
+			<circle {...look} {cx} {cy} r={(u1 - u0) / 2} />
+		{:else}
+			{@const [x, y0] = xy(v0, u0)}
+			{@const [w, h] = xy(v1 - v0, u1 - u0)}
+			<rect {...look} {x} y={y0} width={w} height={h} />
+		{/if}
+	{/if}
 </svg>
 
 <style>

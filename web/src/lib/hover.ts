@@ -24,7 +24,7 @@ import {
 	pressTraveled,
 	spendPress
 } from './inspect.js';
-import { preview, type Preview } from './preview.js';
+import { HINT_OPACITY, preview, type Preview } from './preview.js';
 import { inlineSvg } from './svgSafe.js';
 import { isSelected } from './selection.js';
 
@@ -334,11 +334,14 @@ function drawCursor(svg: SVGSVGElement | null, c: Cursor | null | undefined): vo
 
 /**
  * What collect would log, on `svg` (da-axrdv): the dry run's entry in its
- * field's lane, outlined white and dotted, as the selection is — not yet
- * logged, and not now, whose dots are yellow. A length runs back from its
- * time; a switch with none runs to the field's next change, or now; a
- * moment is a ring. The lane is where the CLI drew the field's marks; a
- * field with none in view takes the whole height, as the selection does.
+ * field's lane as `fields --json` places it, filled in its colour at 30% and
+ * outlined white and dotted, as the selection is — not yet logged, and not
+ * now, whose dots are yellow. A length runs back from its time; a switch
+ * with none runs to the field's next change, or now; a moment is a ring.
+ * At now, beside a now section, it stands in that section (da-gifvw, vividn,
+ * 2026-12-01: «it should be drawn at the center of the now section»): a
+ * moment at its middle, a switch across its far half, a length through the
+ * history to its middle, where NowStrip.svelte's now stands meanwhile.
  */
 function drawPreview(svg: SVGSVGElement | null, p: Preview | null): void {
 	svg?.querySelectorAll('.preview').forEach((el) => el.remove());
@@ -349,21 +352,24 @@ function drawPreview(svg: SVGSVGElement | null, p: Preview | null): void {
 	};
 	const end = placed({ at: new Date(p.at) });
 	if (!end) return;
+	// The now section, in the picture's own units: its box on screen, read back.
+	const r = svg.querySelector('.at-now rect.now-strip')?.getBoundingClientRect();
+	const [c0, c1] = r ? [userPoint(svg, r.left, r.top), userPoint(svg, r.right, r.bottom)] : [];
+	const strip = c0 && c1 && (end.y ? { along: [c0.y, c1.y], across: [c0.x, c1.x] } : { along: [c0.x, c1.x], across: [c0.y, c1.y] });
 	const marks = [...svg.querySelectorAll(`:is(.block, .point-bg, .now-chunk)[data-field="${CSS.escape(p.field)}"]`)];
 	const following = marks.find((m) => Date.parse(m.getAttribute('data-from') ?? '') <= p.at && p.at < Date.parse(m.getAttribute('data-to') ?? ''));
-	const [from, to] = p.point
-		? [end.along, end.along]
-		: p.dur
-			? [placed({ at: new Date(p.at - p.dur * 1000) })?.along ?? end.lo, end.along]
-			: [end.along, (following && placed({ at: new Date(Math.min(Date.now(), Date.parse(following.getAttribute('data-to')!))) })?.along) ?? placed({ at: new Date(), rel: 0 })?.along ?? end.hi];
-	// Across, in the picture's own units: the marks' boxes on screen, read back.
-	const across = marks.flatMap((m) => {
-		const r = m.getBoundingClientRect();
-		const [a, b] = [userPoint(svg, r.left, r.top), userPoint(svg, r.right, r.bottom)];
-		return a && b ? (end.y ? [a.x, b.x] : [a.y, b.y]) : [];
-	});
-	const [lo, hi] = across.length ? [Math.min(...across), Math.max(...across)] : [end.start, end.end];
-	const outline = { class: 'preview', fill: 'rgba(255, 255, 255, 0.15)', stroke: '#ffffff', 'stroke-width': 1.5, 'stroke-dasharray': '3 3', 'vector-effect': 'non-scaling-stroke' };
+	const middle = strip && (strip.along[0] + strip.along[1]) / 2;
+	const back = () => (p.dur && !p.point ? (placed({ at: new Date(p.at - p.dur * 1000) })?.along ?? end.lo) : end.along);
+	const [from, to] =
+		p.now && strip
+			? [p.point ? middle! : p.dur ? back() : middle!, p.point || p.dur ? middle! : strip.along[1]]
+			: p.point || p.dur
+				? [back(), end.along]
+				: [end.along, (following && placed({ at: new Date(Math.min(Date.now(), Date.parse(following.getAttribute('data-to')!))) })?.along) ?? placed({ at: new Date(), rel: 0 })?.along ?? end.hi];
+	// Across: the field's lane in the band, which the now section spans where there is one.
+	const [s0, s1] = strip?.across ?? [end.start, end.end];
+	const [lo, hi] = [s0 + p.y * (s1 - s0), s0 + (p.y + p.h) * (s1 - s0)];
+	const outline = { class: 'preview', fill: p.color, 'fill-opacity': HINT_OPACITY, stroke: '#ffffff', 'stroke-width': 1.5, 'stroke-dasharray': '3 3', 'vector-effect': 'non-scaling-stroke' };
 	const [a, b] = [Math.min(from, to), Math.max(from, to)];
 	svg.append(
 		p.point

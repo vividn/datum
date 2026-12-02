@@ -488,7 +488,7 @@ describe('the now strip is the last half second', () => {
 	// vividn, 2026-11-05 (da-u7tij): «in the secondary view of the collect widget, still show the now section so you can see the animation right after changing states»;
 	// and 2026-11-09 (da-2ylmj), of going back after an entry: «These should feel instantaneous», so the fields' own strip, there at the tap, draws the sweep.
 	for (const side of ['left', 'right'])
-		test(`side: ${side}: a field's view keeps the now strip at the widget's edge beside it, and a state tapped there closes it at once, its sweep coming in at now's edge`, async () => {
+		test(`side: ${side}: a field's view keeps the now strip at the widget's edge beside it, and a state tapped there closes it at once, its sweep coming in where the view's hint stood`, async () => {
 			await withApp(async (app) => {
 				await seeded(app, [...SEED, 'switch mood good']);
 				const { page } = app;
@@ -522,9 +522,11 @@ describe('the now strip is the last half second', () => {
 				const of = (await page.locator(`${STRIP} svg.now-strip`).boundingBox()).width;
 				const { mid, slack } = await tapAge(page, of);
 				const width = tap.right - tap.left;
-				assert.ok(Math.abs(width - mid) <= slack, `the sweep at the tap is ${width}px, where the click's age draws ${mid} ± ${slack}px`);
+				// The view's hint at now stood across the strip's far half, now at its middle (da-gifvw): the sweep starts there.
+				assert.ok(Math.abs(width - of / 2 - mid) <= slack, `the sweep at the tap is ${width}px, where the hint's half and the click's age draw ${of / 2 + mid} ± ${slack}px`);
+				// A quarter second on, it has swept across the whole strip.
 				await app.clock.forward(250);
-				await swept(width + of / 2);
+				await swept(of);
 				await release(page);
 				await until(async () => (await app.runLine('get mood::state')).stdout.trim(), (s) => s === 'bad');
 			}, AT_REST);

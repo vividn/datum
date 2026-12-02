@@ -194,7 +194,7 @@
 	import { on } from 'svelte/events';
 	import CliPane from '#lib/CliPane.svelte';
 	import NowStrip from '#lib/NowStrip.svelte';
-	import { STRIP_MS, isoMs, taps, unheld, type Mark } from '#lib/nowStrip.ts';
+	import { STRIP_MS, centred, isoMs, taps, unheld, type Mark } from '#lib/nowStrip.ts';
 	import Pill from '#lib/Pill.svelte';
 	import { get } from 'svelte/store';
 	import { pills, removePill, selected } from '#lib/bar.ts';
@@ -871,7 +871,9 @@
 		let next = Infinity;
 		for (const dot of svg?.querySelectorAll<SVGElement>('.point-bg[data-at]') ?? []) {
 			const age = now - Date.parse(dot.dataset.at ?? '');
-			const wait = strip && !offNow && age >= 0 && age < STRIP_MS ? STRIP_MS - age : 0;
+			// A strip whose now stands at its middle shows a dot half as long (da-gifvw).
+			const shows = $centred ? STRIP_MS / 2 : STRIP_MS;
+			const wait = strip && !offNow && age >= 0 && age < shows ? shows - age : 0;
 			const symbol = dot.nextElementSibling as SVGElement | null;
 			for (const el of [dot, symbol?.matches('.point-bg') ? null : symbol]) if (el) el.style.visibility = wait ? 'hidden' : '';
 			if (wait) next = Math.min(next, wait);

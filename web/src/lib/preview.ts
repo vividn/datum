@@ -7,11 +7,14 @@
 // `--dry-run` under `DATUM_SHOW=json`, whose DRYRUN document says the time
 // and length the entry would take — a field whose spec changes the entry
 // included. Every picture draws it (`drawPreview` in #lib/hover.ts) in the
-// field's own lane, white and dotted: yellow dotted is now's alone.
+// field's own lane, filled in the entry's colour at 30% and outlined white
+// and dotted: yellow dotted is now's alone. An entry at now stands in the now
+// section, not on its edge (da-gifvw).
 
 import { writable } from 'svelte/store';
 import { dryRunArgv } from './calls.js';
 import { parseEcho, type EchoDoc } from './echo.js';
+import { STANDARD_DOT } from './panes.js';
 import { run, runKey } from './run.js';
 
 /** The entry a dry run says a line would write. */
@@ -23,20 +26,56 @@ export interface Preview {
 	dur: number | null;
 	/** A moment: a point, not a stretch. */
 	point: boolean;
+	/** Its time is now, as the line said no other (da-gifvw). */
+	now: boolean;
+	/** The colour it would be drawn in: its state's, or its field's. */
+	color: string;
+	/** Where it is drawn across, as a share of the pictures: the field's lane, or a moment's dot in it. */
+	y: number;
+	h: number;
+}
+
+/** A field's lane, as `fields --json` places it: the CLI's, a field with no spec's by its name's hash too. */
+export interface Lane {
+	y: number;
+	height: number;
+	dotScale?: number;
 }
 
 export const preview = writable<Preview | null>(null);
 
+/** How opaque a hint's fill is: 70% transparent (vividn, 2026-12-01). */
+export const HINT_OPACITY = 0.3;
+
 const key = runKey();
 let asked = 0;
 
-/** Set `preview` to what `argv` would write, or to none for `null` or a line the CLI refuses. The newest ask wins. */
-export async function previewOf(argv: string[] | null): Promise<void> {
+/**
+ * Set `preview` to what `argv` would write in `lane`, or to none for `null` or a line the CLI refuses. The newest ask
+ * wins. Its time is now where the CLI's clock read it while it ran, a second either side.
+ */
+export async function previewOf(argv: string[] | null, lane?: Lane): Promise<void> {
 	const mine = ++asked;
 	if (!argv) return preview.set(null);
+	const asking = Date.now();
 	const { code, stdout } = await run(dryRunArgv(argv), undefined, undefined, key, undefined, ['DATUM_SHOW=json']);
 	if (mine !== asked) return;
-	const doc = code === 0 ? (parseEcho(stdout)?.[0] as (EchoDoc & { at?: string | null; dur_seconds?: number | null }) | undefined) : undefined;
+	type Doc = EchoDoc & { at?: string | null; dur_seconds?: number | null; state_color?: string | null; field_color?: string | null };
+	const doc = code === 0 ? (parseEcho(stdout)?.[0] as Doc | undefined) : undefined;
 	const at = Date.parse(doc?.at ?? '');
-	preview.set(doc?.field && Number.isFinite(at) ? { field: doc.field, at, dur: doc.dur_seconds ?? null, point: doc.shape === 'MOMENT' } : null);
+	if (!doc?.field || !Number.isFinite(at)) return preview.set(null);
+	const point = doc.shape === 'MOMENT';
+	const [y, height] = lane && Number.isFinite(lane.y) && Number.isFinite(lane.height) ? [lane.y, lane.height] : [0, 1];
+	// As datum sizes a dot: the standard one times the field's scale, on its lane's middle.
+	const h = point ? STANDARD_DOT * (lane?.dotScale ?? 1) : height;
+	preview.set({
+		field: doc.field,
+		at,
+		dur: doc.dur_seconds ?? null,
+		point,
+		now: at >= asking - 1000 && at <= Date.now() + 1000,
+		color: doc.state_color ?? doc.field_color ?? '#ffffff',
+		y: y + (height - h) / 2,
+		h
+	});
 }

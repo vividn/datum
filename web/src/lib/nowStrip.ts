@@ -15,15 +15,34 @@
 // a write, never for the clock. A tap's mark is added at once (`pendingOf`),
 // at the tap's instant, the one the CLI's clock is frozen at (da-szzgy).
 
-import { writable } from 'svelte/store';
+import { readable, writable } from 'svelte/store';
 import { pendingCommand } from './commands.js';
 import { layMarks } from './dayLayers.js';
 import { type FieldButton, stateLabel } from './fields.js';
 import { trim } from './nowcrop.js';
 import { LAYER_HEIGHT, STANDARD_DOT } from './panes.js';
+import { preview } from './preview.js';
 
 /** How much time the strip spans, now at its edge. */
 export const STRIP_MS = 500;
+
+/**
+ * Whether a strip stands now at its middle, not its edge (da-gifvw, vividn, 2026-12-01: «change the sweep so that the
+ * data appears exactly where the hint was before sweeping to the left»): while a hint at now shows, and for the
+ * strip's span after it goes, by when what was logged where it stood has swept past the edge. That span is read by
+ * `Date`, the clock the strip slides by.
+ */
+export const centred = readable(false, (set) => {
+	let tail: ReturnType<typeof setTimeout> | undefined;
+	const off = preview.subscribe((p) => {
+		clearTimeout(tail);
+		if (p?.now) return set(true);
+		const gone = Date.now();
+		const wait = () => (tail = setTimeout(() => (Date.now() - gone >= STRIP_MS ? set(false) : wait()), STRIP_MS));
+		wait();
+	});
+	return () => (clearTimeout(tail), off());
+});
 
 /** An ISO length, `PT30M` or `P1DT2H`, in ms: 0 for `MOMENT`, none, or one it cannot read. */
 export function isoMs(dur: unknown): number {
