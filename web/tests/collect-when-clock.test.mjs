@@ -19,8 +19,10 @@
 // buttons for the time and dur sections can then fill in the space (like -D,
 // the exact time/date, etc)», «3 columns even».
 //
-// Each at a desktop's 1000×800, where the section is a row, and a phone's
-// 390×844, where it stands as one column, its options a second and a third.
+// Each at a desktop's 1000×800, where the section is a row, a phone's
+// 390×844, where it stands as one column, its options a second and a third,
+// and an iPhone SE's 375×667, where the column is taller than the section and
+// scrolls under its clock (da-z8dmg: it fell back to two halves side by side).
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -38,8 +40,10 @@ const SEED = ['setup mood --verb switch --states good,bad,meh', 'setup coffee --
 
 const SCREENS = {
 	desktop: { viewport: { width: 1000, height: 800 }, home: ON_COLLECT },
-	phone: { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true }, home: ON_COLLECT }
+	phone: { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true }, home: ON_COLLECT },
+	se: { viewport: { width: 375, height: 667 }, device: { isMobile: true, hasTouch: true }, home: ON_COLLECT }
 };
+const PHONES = new Set(['phone', 'se']);
 
 /**
  * Whatever the section has started gliding, done. A finished one is skipped and
@@ -226,7 +230,10 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 				const say = JSON.stringify({ t, d, tb, db, clock });
 				assert.ok(t.bottom <= d.top + 0.5, `time's options are not over dur's: ${say}`);
 				// By its button: the time's end level with the time's, the dur's begin level with the dur's, never past the clock.
-				if (tb.bottom < clock.top) {
+				// An SE's section is shorter than the column, with no room above the clock for the time's: they close up on it (da-z8dmg).
+				if (screen === 'se') {
+					assert.ok(Math.abs(t.bottom - mid(clock).y) <= 6 && Math.abs(d.top - mid(clock).y) <= 6, `the options are not closed up on the clock: ${say}`);
+				} else if (tb.bottom < clock.top) {
 					assert.ok(Math.abs(t.bottom - tb.bottom) <= 12 && t.bottom <= mid(clock).y, `time's options are not by time: ${say}`);
 					assert.ok(Math.abs(d.top - db.top) <= 12 && d.top >= mid(clock).y, `dur's options are not by dur: ${say}`);
 				}
@@ -294,13 +301,41 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 				}));
 				const say = JSON.stringify(got);
 				assert.equal(got.buttons.length, 7, say);
-				const along = screen === 'phone' ? 'x' : 'y';
-				for (const b of got.buttons) assert.ok(Math.abs(b[along] - got.buttons[0][along]) <= 2, `not one ${screen === 'phone' ? 'column' : 'row'}: ${say}`);
-				if (screen === 'phone') {
+				const along = PHONES.has(screen) ? 'x' : 'y';
+				for (const b of got.buttons) assert.ok(Math.abs(b[along] - got.buttons[0][along]) <= 2, `not one ${PHONES.has(screen) ? 'column' : 'row'}: ${say}`);
+				if (PHONES.has(screen)) {
 					// Its widest button and the triangles out of its sides, no more.
 					const widest = Math.max(...got.buttons.map((b) => b.width));
 					assert.ok(got.width - widest < 32, `wider than its buttons: ${say}`);
 					assert.equal((await drawn(page)).columns, 1, say);
+				}
+			});
+		});
+
+		test('a column taller than the section scrolls under its clock, which stays on its gap', async () => {
+			await at(async ({ page }) => {
+				await open(page);
+				if ((await drawn(page)).row) return;
+				const gapped = async () => {
+					const [t, d, c, w] = await Promise.all([`${WHEN} [data-part="time"]`, `${WHEN} [data-part="dur"]`, CLOCK, WHEN].map((s) => box(page, s)));
+					return { mid: (t.bottom + d.top) / 2 - mid(c).y, t, d, c, w };
+				};
+				const scroll = (to) =>
+					page.locator(`${WHEN} .column`).evaluate(async (c, to) => {
+						const r = c.parentElement;
+						r.scrollTop = to === 'top' ? 0 : r.scrollHeight;
+						for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done));
+						return r.scrollHeight - r.clientHeight;
+					}, to);
+				const at0 = await gapped();
+				assert.ok(Math.abs(at0.mid) <= 2, `opened, the clock is not on the column's gap: ${JSON.stringify(at0)}`);
+				for (const to of ['top', 'bottom']) {
+					const room = await scroll(to);
+					if (screen === 'se') assert.ok(room > 0, 'the column fits the SE: nothing to scroll');
+					const g = await gapped();
+					assert.ok(Math.abs(g.mid) <= 2, `scrolled to its ${to}, the clock left the gap: ${JSON.stringify(g)}`);
+					const far = await box(page, `${WHEN} [data-${to === 'top' ? 'earlier' : 'longer'}="5"]`);
+					assert.ok(far.top >= g.w.top - 0.5 && far.bottom <= g.w.bottom + 0.5, `scrolled to its ${to}, its last button is not in the section: ${JSON.stringify({ far, w: g.w })}`);
 				}
 			});
 		});
@@ -330,6 +365,16 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 				const rest = await drawn(page);
 				assert.equal(rest.columns, 3, `let go far, it is not three columns: ${JSON.stringify(rest)}`);
 				assert.ok(rest.width <= (await box(page, WIDGET)).width, 'three columns are wider than the pane');
+				// Every option inside the section and on the screen, none scrolled or cut away (da-z8dmg).
+				const off = await page.locator(WHEN).evaluate((w) => {
+					const s = w.getBoundingClientRect();
+					const inside = (x, y) => x >= Math.max(s.left, 0) && x <= Math.min(s.right, innerWidth) && y >= Math.max(s.top, 0) && y <= Math.min(s.bottom, innerHeight);
+					return [...w.querySelectorAll('[data-when-more] :is(button, input)')]
+						.map((b) => [b.dataset, b.getBoundingClientRect()])
+						.filter(([, r]) => !inside(r.left + r.width / 2, r.top + r.height / 2))
+						.map(([d, r]) => ({ ...d, x: Math.round(r.left), y: Math.round(r.top) }));
+				});
+				assert.deepEqual(off, [], `options off the section or the screen, of ${JSON.stringify(await box(page, WHEN))}`);
 
 				// Back, a column at a time: each drag narrows it, and the last closes it.
 				const seen = [rest.columns];

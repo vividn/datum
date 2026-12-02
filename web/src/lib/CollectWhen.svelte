@@ -48,8 +48,9 @@
 	Around the clock (da-34v9m, vividn, 2026-12-01): `time` and `dur` are dim
 	words over and under it, out of their buttons, which wear a grip (|||)
 	beside their triangles; the time's half mirrors the dur's about it,
-	`−5m −1m time ⏲ dur 1m 5m`, side by side the time's over the clock and the
-	dur's under it. The clock drags sideways, the column opening under the
+	`−5m −1m time ⏲ dur 1m 5m`, in a column the time's over the clock and the
+	dur's under it, scrolling under it where the column is taller than the
+	section (da-z8dmg). The clock drags sideways, the column opening under the
 	finger and its buttons coming as it widens, then the options. Fully open,
 	by that drag or a tap on `time` or `dur`, both parts' options stand out
 	beside it, the time's over the dur's, each toward its button, and a ×
@@ -137,15 +138,14 @@
 
 	const MINUTE = 60_000;
 	/**
-	 * How tall the section must be to stand as one column; shorter, its two
-	 * halves stand side by side, each a column; and in a pane one row of
-	 * buttons tall (the desktop's) it is a row, `time −1m −5m | dur 1m 5m`.
-	 * Each is a little over the height its buttons take, packed (da-3bm9x:
-	 * 211px and 104px measured; a phone's collect tab is 233px), so neither
-	 * scrolls.
+	 * The column's height, a little over its buttons' packed (da-3bm9x: 211px
+	 * measured; a phone's collect tab is 233px). A shorter section scrolls the
+	 * column under its clock (da-z8dmg: an iPhone SE's is 164px), and in a
+	 * pane one row of buttons tall (the desktop's) it is a row, `time −1m −5m
+	 * | dur 1m 5m`, from a little over its 104px.
 	 */
 	const COLUMN_PX = 216;
-	const HALVES_PX = 112;
+	const ROW_PX = 112;
 	/** Under the clock's words' height, a row hides them. */
 	const WORDS_PX = 48;
 	let tall = $state(COLUMN_PX);
@@ -155,7 +155,17 @@
 	 * buttons for the time and dur sections can then fill in the space», «3
 	 * columns even»), inside the section, not over the rows.
 	 */
-	const columned = $derived(tall >= COLUMN_PX);
+	const columned = $derived(tall >= ROW_PX);
+	/** The open column, scrolled: off its middle, the clock on its gap goes with it. */
+	let reveal = $state<HTMLElement>();
+	let shift = $state(0);
+	const middle = (e: HTMLElement) => (e.scrollHeight - e.clientHeight) / 2;
+	const scrolled = () => reveal && (shift = reveal.scrollTop - middle(reveal));
+	// Opened, closed or another height, the column at its middle, its gap on the clock.
+	$effect(() => {
+		void [tall, expanded];
+		if (reveal) reveal.scrollTop = middle(reveal);
+	});
 
 	/** Its two lines, one on each edge. */
 	const LINES_PX = 2;
@@ -571,21 +581,23 @@
 	class:chosen
 	class:wide
 	class:columned
-	class:halves={tall < COLUMN_PX && tall >= HALVES_PX}
-	class:row={tall < HALVES_PX}
+	class:short={columned && tall < COLUMN_PX}
+	class:row={!columned}
 	class:low={tall < WORDS_PX}
 	bind:clientHeight={tall}
 	style:left={side === 'left' ? `${offset - ON_STRIP_PX}px` : null}
 	style:right={side === 'right' ? `${offset - ON_STRIP_PX}px` : null}
 	style:width="{across + LINES_PX}px"
 	style:--first="{first}px"
+	style:--column="{COLUMN_PX}px"
+	style:--shift="{shift}px"
 	class:glides={toggled && !drag}
 	style:--glide="{GLIDE_MS}ms"
 	data-when
 >
 	{@render clock()}
 	<!-- At its open width, centered and cut to the section's as it opens and closes; the clock stands in its gap. -->
-	<div class="reveal" style:width="{first}px">
+	<div class="reveal" style:width="{first}px" bind:this={reveal} onscroll={scrolled}>
 		<div class="column" bind:offsetWidth={natural}>
 			{#if expanded || drag}
 				<!-- The time's half mirrors the dur's about the clock: each button nearest it, what adds to it going out. -->
@@ -706,8 +718,8 @@
 	 * Spaced so no two buttons meet (vividn, 11-06: «space out the buttons a
 	 * little more in this time section. right now they overlap some»), a
 	 * triangle out of each side of `time` and `dur` among them. The halves
-	 * are as tall (as wide, side by side) as each other, so the clock's gap
-	 * is in the middle.
+	 * are as tall (as wide, in a row) as each other, so the clock's gap is in
+	 * the middle.
 	 */
 	.column {
 		flex: none;
@@ -737,6 +749,21 @@
 		gap: 2px;
 	}
 
+	/* Shorter than the column, it scrolls, with no bar to move it off the clock's line. */
+	.columned .reveal {
+		overflow: hidden auto;
+		scrollbar-width: none;
+	}
+
+	/* Safari's, which reads no `scrollbar-width`. */
+	.columned .reveal::-webkit-scrollbar {
+		display: none;
+	}
+
+	.columned .column {
+		height: max(100%, var(--column));
+	}
+
 	/* Wide, room for the × beside each indicator. */
 	.wide .half {
 		width: 4.4rem;
@@ -752,39 +779,12 @@
 		height: 48px;
 	}
 
-	/* Too short for a column: the halves side by side, the clock between them; shorter still, a row. */
-	:is(.halves, .row) .column {
+	/* Too short for a column: a row. */
+	.row .column {
 		grid-template-rows: none;
 		grid-template-columns: 1fr auto 1fr;
 		grid-auto-flow: column;
 		padding: 0.3rem;
-	}
-
-	/*
-	 * Side by side, the time's half stands over the clock and the dur's under
-	 * it, so it still mirrors about it: each from its end of the column to the
-	 * clock's edge, or past it where the column is too short, packed toward the
-	 * clock. A gap each side wide enough for the clock's ×.
-	 */
-	.halves .column {
-		grid-template-rows: 1fr;
-		column-gap: 1.15rem;
-	}
-
-	.halves .half {
-		align-self: start;
-		min-height: calc(50% - 12px);
-		justify-content: flex-end;
-	}
-
-	.halves .half.dur {
-		align-self: end;
-		justify-content: flex-start;
-	}
-
-	.halves .gap {
-		height: auto;
-		align-self: stretch;
 	}
 
 	/* In a row, the clock's × stands in the gap, on the strip's side of it. */
@@ -839,7 +839,7 @@
 		position: absolute;
 		z-index: 2;
 		left: var(--at);
-		top: 50%;
+		top: calc(50% - var(--shift));
 		translate: -50% -50%;
 		display: grid;
 		place-items: center;
@@ -873,7 +873,7 @@
 	.clear-all {
 		position: absolute;
 		z-index: 1;
-		top: 50%;
+		top: calc(50% - var(--shift));
 		left: calc(var(--at) - 30px);
 		translate: 0 -50%;
 		width: 30px;
@@ -908,11 +908,11 @@
 	}
 
 	.said-by.time {
-		bottom: calc(50% + 13px);
+		bottom: calc(50% + 13px + var(--shift));
 	}
 
 	.said-by.dur {
-		top: calc(50% + 13px);
+		top: calc(50% + 13px - var(--shift));
 	}
 
 	.low .said-by {
@@ -1138,6 +1138,12 @@
 		column-gap: 8px;
 		row-gap: 52px;
 		padding: 0.3rem 6px;
+	}
+
+	/* Shorter than the column, they close up on the clock, all on screen: the time's end at its middle, the dur's begin there. */
+	.short .options {
+		row-gap: 0;
+		padding-block: 0;
 	}
 
 	.columned .opts {

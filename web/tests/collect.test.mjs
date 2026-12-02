@@ -341,7 +341,7 @@ describe('collect', () => {
 	});
 
 	// «space out the buttons a little more in this time section. right now they overlap some».
-	test('no two of the section\'s buttons meet, their triangles among them, at any height: a column, halves and a row', async () => {
+	test('no two of the section\'s buttons meet, their triangles among them, at any height: a column and a row', async () => {
 		await collect(async ({ page }) => {
 			await tap(page, '[data-earlier="5"]');
 			await tap(page, '[data-longer="5"]');
@@ -364,7 +364,7 @@ describe('collect', () => {
 					});
 					const c = column.getBoundingClientRect();
 					const past = [...column.querySelectorAll('*')].filter((e) => { const r = e.getBoundingClientRect(); return r.right > c.right - 2.4 + 0.5 || r.left < c.left + 2.4 - 0.5; }).map((e) => `${e.tagName}.${e.className.baseVal ?? e.className}:${Math.round(e.getBoundingClientRect().left - c.left)}-${Math.round(e.getBoundingClientRect().right - c.left)}`);
-					return { need: `${column.scrollWidth}×${column.scrollHeight} in ${column.clientWidth}×${column.clientHeight} ${past.join(' ')}`, mode: when.classList.contains('row') ? 'row' : when.classList.contains('halves') ? 'halves' : 'column', boxes, scrolls: column.scrollHeight > column.clientHeight + 1 || column.scrollWidth > column.clientWidth + 1, column: { l: c.left, r: c.right, t: c.top, d: c.bottom } };
+					return { need: `${column.scrollWidth}×${column.scrollHeight} in ${column.clientWidth}×${column.clientHeight} ${past.join(' ')}`, mode: when.classList.contains('row') ? 'row' : 'column', boxes, scrolls: column.scrollHeight > column.clientHeight + 1 || column.scrollWidth > column.clientWidth + 1, column: { l: c.left, r: c.right, t: c.top, d: c.bottom } };
 				}, h);
 				seen.add(m.mode);
 				const say = `${h}px, ${m.mode}: ${JSON.stringify(m.boxes)}`;
@@ -374,7 +374,8 @@ describe('collect', () => {
 					for (const b of m.boxes.slice(i + 1).filter((b) => !a.pill || b.pill !== a.pill)) assert.ok(a.r <= b.l || b.r <= a.l || a.d <= b.t || b.d <= a.t, `${a.b} meets ${b.b} at ${say}`);
 				assert.ok(!m.scrolls, `${h}px, ${m.mode}: the section scrolls, ${m.need}`);
 			}
-			assert.deepEqual([...seen].sort(), ['column', 'halves', 'row']);
+			// No halves side by side: a column down to the row's height, scrolling under its clock where it is the taller (da-z8dmg).
+			assert.deepEqual([...seen].sort(), ['column', 'row']);
 		});
 	});
 
