@@ -722,3 +722,49 @@ fn a_wiped_backup_is_never_written_through_a_link_planted_at_its_name() {
         .is_file());
     assert!(std::fs::read_to_string(&link).unwrap().contains("\"tea\""));
 }
+
+/// What `to` lacks of `copy`'s entry ops, each signed again with `queued`
+/// far ahead of its clock: what a member or writer running other code could
+/// send, a signature binding only its endpoint (da-v89hn).
+fn queued_far_ahead(copy: &Copy, to: &Copy) -> String {
+    let ops = copy.ops_for(to);
+    let ops = ops.lines().map(json).map(|mut op| {
+        if op["hid"] != "~chain" {
+            op["queued"] = "2999-01-01T00:00:00.000Z/0000".into();
+        }
+        sign(copy, op) + "\n"
+    });
+    ops.collect()
+}
+
+/// A purge order takes every entry op made before it, `made` an op's
+/// `queued` where it carries one (da-m6c4j). A `queued` past its own clock
+/// is no honest spool's, and the order takes the op by its clock: a member's
+/// and a writer's alike, held when the order is written and arriving after
+/// it (da-v89hn).
+#[test]
+fn a_queued_past_its_own_clock_keeps_no_op_from_a_purge() {
+    for writer in [false, true] {
+        let (a, b) = chained();
+        let w = if writer {
+            let w = Copy::new();
+            super::writers::admit_writer(&a, &w, &[]);
+            w
+        } else {
+            b
+        };
+        // Held when the order is written: the ordering copy's wipe takes it.
+        w.ok(&["occur", "held", "-t", "-2"]);
+        let out = a.run(&["sync", "pipe", "apply"], &queued_far_ahead(&w, &a));
+        assert!(out.status.success() && a.has("held"), "{out:?}");
+        // Made before the order, arriving after it: the apply takes it.
+        w.ok(&["occur", "late", "-t", "-1"]);
+        let late = queued_far_ahead(&w, &a);
+        a.ok(&["sync", "chain", "purge", "--data", "--yes"]);
+        assert!(!a.has("held"), "writer: {writer}");
+        let out = a.run(&["sync", "pipe", "apply"], &late);
+        assert!(out.status.success(), "{out:?}");
+        assert!(!a.has("late"), "writer: {writer}");
+        assert_eq!(data_of(&a), EMPTY, "writer: {writer}");
+    }
+}

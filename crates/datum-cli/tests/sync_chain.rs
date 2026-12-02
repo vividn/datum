@@ -334,7 +334,6 @@ fn signed_at(
     mut op: serde_json::Value,
     at: chrono::DateTime<chrono::Utc>,
 ) -> String {
-    use ed25519_dalek::Signer;
     let id = copy.id();
     let seq: i64 = to
         .query(&format!(
@@ -346,6 +345,12 @@ fn signed_at(
     op["endpoint"] = id.into();
     op["seq"] = (seq + 1).into();
     op["hlc"] = hlc.into();
+    sign(copy, op)
+}
+
+/// `op` signed by `copy`'s key, as it stands.
+fn sign(copy: &Copy, mut op: serde_json::Value) -> String {
+    use ed25519_dalek::Signer;
     op.as_object_mut().unwrap().remove("sig");
     let secret = data_encoding::HEXLOWER
         .decode(

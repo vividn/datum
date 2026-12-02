@@ -15,9 +15,9 @@ use super::*;
 fn the_fold_rule_is_fingerprinted() {
     const RECORDED: (u32, &str) = (
         3,
-        // da-9uvmk runs a row's writes past a kit index that refuses them:
-        // the row written is the same, so no row changes.
-        "ca0141ed97bb7df7301faf51173a4c193508d40a0c144e76538f5af361850b12",
+        // da-v89hn adds `Op::made`, which a purge order reads and the fold
+        // does not: the same ops fold to the same row.
+        "5bcee041ab282e377b8affeb58d88abb80e97dd717b3750d94fd935390ef940b",
     );
     const ITEMS: &[&str] = &[
         "fn fold_into",

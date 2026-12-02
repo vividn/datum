@@ -715,6 +715,14 @@ struct Op {
 }
 
 impl Op {
+    /// When a purge order reads it as made: its `queued`, never past its own
+    /// clock, which `clock_ahead` bounds and the signer's `queued` alone
+    /// would not (da-v89hn).
+    fn made(&self) -> &str {
+        let hlc = self.hlc.as_str();
+        self.queued.as_deref().map_or(hlc, |q| q.min(hlc))
+    }
+
     fn parse(body: &str) -> Result<Op> {
         let v: Value = serde_json::from_str(body)?;
         let mut op = Op::deserialize(&v)?;
@@ -2024,8 +2032,7 @@ fn settle(conn: &Connection, s: &mut ApplySummary) -> Result<()> {
             if !op.is_chain() {
                 // A purge order took it, or a dissolved chain takes nothing
                 // of another copy's: neither its data nor a refusal is kept.
-                let made = op.queued.as_deref().unwrap_or(&op.hlc);
-                let wiped = chain.wiped(made).is_some()
+                let wiped = chain.wiped(op.made()).is_some()
                     || chain.dissolved().is_some() && op.endpoint != mine;
                 match writer::allowed(conn, &chain, op)? {
                     _ if wiped => scrub(conn, &op.endpoint, op.seq)?,
@@ -2236,11 +2243,12 @@ fn wipe(conn: &Connection, chain: &Chain, s: &mut ApplySummary) -> Result<()> {
     // What it frees is overwritten, not left in the file's free pages.
     let secure: i64 = conn.query_row("PRAGMA secure_delete", [], |r| r.get(0))?;
     conn.execute_batch("PRAGMA secure_delete = ON")?;
-    // A spooled op was made when its command ran, not when it drained.
+    // A spooled op was made when its command ran, not when it drained, and
+    // never after its own clock: `Op::made`.
     conn.execute(
         "UPDATE ops SET applied = 3, hid = ?1, slug = '', kind = 'purged', body = ''
          WHERE applied IN (1, 2) AND hid != ?2
-           AND (COALESCE(CASE WHEN body != '' THEN body ->> '$.queued' END, hlc) < ?3
+           AND (MIN(COALESCE(CASE WHEN body != '' THEN body ->> '$.queued' END, hlc), hlc) < ?3
                 OR ?4 AND endpoint != ?5)",
         params![PURGED, CHAIN_HID, w.hlc, w.all, mine],
     )?;

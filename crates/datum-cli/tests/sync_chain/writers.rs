@@ -5,7 +5,7 @@ use super::*;
 
 /// `copy` redeeming a writer's invite of `member`'s, with `filter`'s flags,
 /// and fed what a session would send it.
-fn admit_writer(member: &Copy, copy: &Copy, filter: &[&str]) {
+pub(super) fn admit_writer(member: &Copy, copy: &Copy, filter: &[&str]) {
     let args = [&["sync", "new-invite", "--writer"][..], filter].concat();
     let invite = json(&member.ok(&args));
     let secret = invite["secret"].as_str().unwrap();
