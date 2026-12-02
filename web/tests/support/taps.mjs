@@ -486,6 +486,8 @@ const SKIP = {
 	'page: settings › page: Backups › backups: Add plan': 'acts on a filled form only, which backups.test.mjs fills',
 	'page: settings › page: Sync › sync: Sign in with a passkey':
 		"opens the browser's passkey sheet, no modal of the page's, and needs an authenticator (syncaccount.test.mjs adds one)",
+	'page: settings › page: Sign in with a passkey':
+		"the gear's door to the same sign-in: the browser's passkey sheet, no modal of the page's (syncaccount.test.mjs signs in by it)",
 	'page: settings › page: Reset default layouts › page: reset':
 		'writes over a saved layout of a name datum ships, and the seeded page has saved none'
 };

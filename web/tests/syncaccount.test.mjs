@@ -591,6 +591,39 @@ describe('signing in to sync with a passkey', () => {
 		}, { ...AT_DATUM_DAY, home: null, prepare: pkarr.prepare });
 	});
 
+	test('the gear signs in with the welcome’s sign-in: «Sign in with a passkey» while signed out, asking the passkey once, then «Signed in», which opens Sync signed in to the same account (da-bdoxu)', async () => {
+		await withWallClock(async (app) => {
+			const { page } = app;
+			const gear = async () => {
+				await page.locator('.root-bar button.gear').click();
+				await page.locator('[role="menu"]').waitFor();
+			};
+			const item = (name) => page.locator('[role="menu"]').getByRole('menuitem', { name, exact: true });
+			// The account's passkey, made in Sync, then signed out of.
+			await authenticator(page, { hasPrf: true });
+			await page.evaluate(() => window.datum.shell.openPlace('sync'));
+			await newPasskey(page);
+			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
+			const key = await page.locator(`${WIDGET} .signed-in`).getAttribute('title');
+			await account(page).getByRole('button', { name: 'Sign out' }).click();
+			await page.evaluate(() => window.datum.shell.open('welcome'));
+			const calls = await countCalls(page);
+			await gear();
+			assert.equal(await item('Signed in').count(), 0);
+			await item('Sign in with a passkey').click();
+			await page.locator('[role="menu"]').waitFor({ state: 'detached' });
+			await until(() => page.evaluate(() => localStorage.getItem('datum.account')), Boolean);
+			assert.deepEqual(await calls(), { get: 1, create: 0 });
+			// Signed in, the item says so and offers no sign-in.
+			await gear();
+			assert.equal(await item('Sign in with a passkey').count(), 0);
+			await item('Signed in').click();
+			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
+			assert.equal(await page.locator(`${WIDGET} .signed-in`).getAttribute('title'), key);
+			assert.equal(await page.locator('.root-bar .error').count(), 0);
+		}, { ...AT_DATUM_DAY, home: null, prepare: pkarrRelay().prepare });
+	});
+
 	test('the welcome says what the Sync widget says of a passkey with no PRF, and stays signed out (da-zkmjo)', async () => {
 		await withWallClock(async (app) => {
 			const { page } = app;
