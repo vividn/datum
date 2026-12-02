@@ -215,12 +215,14 @@ export function tapStep(minutes: number): number {
  * vividn: "If the -5 -10 -15 or -20 lines is clicked, use -q, -qq, -qqq,
  * -qqqq as the pill. for other times use relative time as the pill".
  *
- * `rel` is minutes back, to the second.
+ * `rel` is minutes back, to the second; less than none is that far ahead,
+ * `-t +60` (da-nv4g5), which has no `-q` of its own.
  */
 export function relArg(rel: number): string {
-	const s = Math.round(rel * 60);
+	const sign = rel < 0 ? '+' : '-';
+	const s = Math.round(Math.abs(rel) * 60);
 	const [m, sec] = [Math.floor(s / 60), s % 60];
-	if (sec) return `-t -${m ? `${m}m` : ''}${sec}s`;
+	if (sec) return `-t ${sign}${m ? `${m}m` : ''}${sec}s`;
 	const q = m / 5;
-	return Number.isInteger(q) && q >= 1 && q <= QUANTA ? `-${'q'.repeat(q)}` : `-t -${m}`;
+	return rel > 0 && Number.isInteger(q) && q >= 1 && q <= QUANTA ? `-${'q'.repeat(q)}` : `-t ${sign}${m}`;
 }
