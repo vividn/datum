@@ -32,6 +32,12 @@ const WRITES_NO_META: &str = "a writer in the sync chain: it writes entries and 
 const WRITES_OWN_SLUG: &str = "a writer in the sync chain: it writes an entry only at a slug \
      under the entry's own field";
 
+/// Why a writer's op whose header names another slug than the one its
+/// effect gives its row is refused: which entries share a slug is read from
+/// the headers (da-7piyf), so one naming another would hide its row there.
+const WRITES_NAMED_SLUG: &str = "a writer in the sync chain: an op it signs names the slug it \
+     gives its row";
+
 /// Why a writer's spec carrying aliases its spec does not derive is refused:
 /// a reader runs a spec's `derived_aliases` as written, so any word no one
 /// had claimed would run the writer's command (da-wmfko).
@@ -130,11 +136,14 @@ pub(super) fn allowed(
         || {
             Ok(match () {
                 _ if misplaced(op, after.as_ref()).is_some() => Err(WRITES_OWN_SLUG),
+                _ if given(op).is_some_and(|g| g.as_str() != Some(&op.slug)) => {
+                    Err(WRITES_NAMED_SLUG)
+                }
                 _ if !derived(before.as_ref(), after.as_ref()) => Err(WRITES_DERIVED),
                 _ => Ok(()),
             })
         },
-        || owns(chain, op, &creates_of(conn, &op.hid)?),
+        || owns(conn, chain, op),
     )
 }
 
@@ -269,6 +278,13 @@ fn misplaced(op: &Op, after: Option<&Map<String, Value>>) -> Option<(String, Str
     (!placed).then(|| (field.unwrap_or_default().to_owned(), slug.to_owned()))
 }
 
+/// The slug `op`'s effect gives its row, if it gives one, as it is written:
+/// a value that is no string is no slug its header can name.
+fn given(op: &Op) -> Option<&Value> {
+    let effect = op.effect.get("create").or_else(|| op.effect.get("set"));
+    effect.and_then(|r| r.get("slug"))
+}
+
 /// Whether `slug` is under `field`.
 fn under(slug: &str, field: &str) -> bool {
     slug.split_once(':').is_some_and(|(f, _)| f == field)
@@ -287,16 +303,55 @@ pub(super) fn creates_of(conn: &Connection, hid: &str) -> Result<Vec<Op>> {
     Ok(ops)
 }
 
-/// Whether writer op `op` keeps to its own entry, judged from `creates`, the
-/// entry's, and never by a clock, which a writer sets for itself (da-lgvu8).
-/// Its create stands unless a member created the entry too, or it saw
-/// another's create of it: a member's entry is never a writer's, and a
-/// create made over another's is no create of its own. Any other op stands
-/// only where every create is its own. So a writer forging a create of
-/// another writer's entry, saying it saw none, freezes it — neither's edits
-/// stand — and is a conflict on each key it gives another value: it takes
-/// nothing silently and erases nothing.
-fn owns(chain: &Chain, op: &Op, creates: &[Op]) -> Result<bool> {
+/// Every hid that shares a slug with `hid` (da-7piyf): some op of each,
+/// applied, waiting or refused, names a slug some op of `hid` names. Read
+/// from the ops alone, never from which rows are merged now, which a retime
+/// undoes: the set only grows, so every copy holding the same ops reads the
+/// same set, in whatever order they came. A purge alone shrinks it, scrubbing
+/// the ops it takes, and then `reconsider` judges every refused op again on
+/// what is left. A writer's op names the slug it gives its row
+/// ([`WRITES_NAMED_SLUG`]), as every honest op does.
+pub(super) fn sharing(conn: &Connection, hid: &str) -> Result<BTreeSet<String>> {
+    let found = conn
+        .prepare_cached(
+            "SELECT DISTINCT b.hid FROM ops a JOIN ops b ON b.slug = a.slug
+             WHERE a.hid = ?1 AND a.applied IN (0, 1, 2) AND b.applied IN (0, 1, 2)",
+        )?
+        .query_map([hid], |r| r.get(0))?
+        .collect::<rusqlite::Result<BTreeSet<String>>>()?;
+    Ok(found.into_iter().chain([hid.to_owned()]).collect())
+}
+
+/// Every create of every hid sharing a slug with `hid` ([`sharing`]).
+fn entry_creates(conn: &Connection, hid: &str) -> Result<Vec<Op>> {
+    let mut creates = Vec::new();
+    for h in sharing(conn, hid)? {
+        creates.extend(creates_of(conn, &h)?);
+    }
+    Ok(creates)
+}
+
+/// Whether writer op `op` keeps to its own entry, judged from the creates
+/// this copy holds, and never by a clock, which a writer sets for itself
+/// (da-lgvu8). Its create stands unless a member created its hid too, or it
+/// saw another's create of it: a member's entry is never a writer's, and a
+/// create made over another's is no create of its own. So a writer forging
+/// a create of another writer's entry, saying it saw none, freezes it —
+/// neither's edits stand — and is a conflict on each key it gives another
+/// value: it takes nothing silently and erases nothing. A writer naming
+/// another writer's slug in an op's header, its effect giving none, freezes
+/// that entry the same way, its hid sharing the slug ([`sharing`]), refused
+/// or not: a second route to the same freeze, and never to a member's entry.
+///
+/// Any other op stands only where every create of every hid sharing a slug
+/// with its own is its own ([`sharing`]; da-7piyf, vividn, 2026-12-02: «the
+/// merge happens, but you assume ownership of the data»): a writer's create
+/// at a member's entry's slug is one entry with it, as one instant logged
+/// twice is, and the member's, so the writer's edits of its own hid, which
+/// would stand on that entry, are refused, made before the merge or after,
+/// and after either row moves away. Both sets only grow, so every copy
+/// holding the same ops judges alike in any arrival order.
+fn owns(conn: &Connection, chain: &Chain, op: &Op) -> Result<bool> {
     let writer = |o: &Op| {
         chain
             .member(&o.endpoint)
@@ -304,10 +359,11 @@ fn owns(chain: &Chain, op: &Op, creates: &[Op]) -> Result<bool> {
     };
     let mine = |c: &Op| c.endpoint == op.endpoint;
     Ok(if op.effect.get("create").is_some() {
-        !creates
+        !creates_of(conn, &op.hid)?
             .iter()
             .any(|c| !mine(c) && (!writer(c) || op.saw(c)))
     } else {
+        let creates = entry_creates(conn, &op.hid)?;
         !creates.is_empty() && creates.iter().all(mine)
     })
 }
@@ -400,7 +456,7 @@ fn judged(
 ) -> Result<std::result::Result<(), String>> {
     // An entry with no create here is this copy's own.
     let own = || {
-        let creates = creates_of(conn, hid.as_str())?;
+        let creates = entry_creates(conn, hid.as_str())?;
         Ok(creates.iter().all(|c| c.endpoint == me))
     };
     let after = row(post);
@@ -459,8 +515,9 @@ impl Db {
 
 /// An applied op a writer signed that put its row at a slug under another
 /// field (da-k2o3x): what [`misplaced`] refuses since da-rfax1, held by a copy
-/// that applied it before. Nothing re-judges an applied op, so such a
-/// takeover stands, and only the ops show it: at an earlier create time the
+/// that applied it before. Only a create or a slug move coming to its entry
+/// judges an applied op again (da-7piyf), so such a takeover stands until one
+/// does, and only the ops show it: at an earlier create time the
 /// writer's hid keeps the identity while the row shows the member's alias.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Misplaced {

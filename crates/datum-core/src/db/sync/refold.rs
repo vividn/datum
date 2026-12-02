@@ -6,42 +6,53 @@ use std::collections::BTreeSet;
 
 use rusqlite::{params, Connection};
 
-use super::chain::Chain;
+use super::chain::{Chain, Role};
 use super::*;
 use crate::error::Result;
 
-/// Create `op` came to its entry: the other endpoints' ops on it are judged
-/// again, a writer's by the creates now held, and the entry refolded
-/// without those refused now (da-lgvu8). The creates judged by are every
-/// one held, refused too ([`writer::creates_of`]), so they only grow, a
-/// verdict only tightens, no verdict here depends on the order ops are
-/// judged in, and every copy holding them ends alike. With no other
-/// endpoint's op applied there is nothing to refuse.
+/// Op `op` came, applied or refused: where it is a create, or its hid's
+/// first settled op to name its slug, every hid that slug relates
+/// to its hid now ([`writer::sharing`]) has its writers' applied ops judged
+/// again, by the creates now held, and is refolded without those refused
+/// now (da-lgvu8, da-7piyf). The creates and the hids sharing a slug are
+/// read from every op held, refused too, so they only grow, a verdict only
+/// tightens, no verdict here depends on the order ops are judged in, and
+/// every copy holding them ends alike. A purge alone takes ops away, and
+/// `reconsider` then judges every refused op again on what is left. Only a writer's op is judged again:
+/// no entry op moves anyone else's verdict, which is its membership's.
 pub(super) fn rejudge(
     conn: &Connection,
     chain: &Chain,
     op: &Op,
     s: &mut ApplySummary,
 ) -> Result<()> {
-    let others = "SELECT 1 FROM ops WHERE hid = ?1 AND applied = 1 AND endpoint != ?2";
-    if !conn
-        .prepare_cached(others)?
-        .exists(params![op.hid, op.endpoint])?
+    let writes = |e: &str| {
+        chain
+            .member(e)
+            .is_some_and(|m| m.roles.iter().any(|s| s.role == Role::Writer))
+    };
+    if !chain.members.iter().any(|m| writes(&m.endpoint)) {
+        return Ok(());
+    }
+    let named = "SELECT 1 FROM ops WHERE hid = ?1 AND slug = ?2 AND applied IN (1, 2)
+                   AND NOT (endpoint = ?3 AND seq = ?4)";
+    if op.effect.get("create").is_none()
+        && conn
+            .prepare_cached(named)?
+            .exists(params![op.hid, op.slug, op.endpoint, op.seq])?
     {
         return Ok(());
     }
-    let ops = ops_of(conn, &op.hid)?;
-    let mut refused = false;
-    for o in ops.iter().filter(|o| o.endpoint != op.endpoint) {
-        if let Err(why) = writer::allowed(conn, chain, o)? {
-            refuse(conn, chain, o, &why, "refused", s)?;
-            refused = true;
+    let mut refused = BTreeSet::new();
+    for hid in writer::sharing(conn, &op.hid)? {
+        for o in ops_of(conn, &hid)?.iter().filter(|o| writes(&o.endpoint)) {
+            if let Err(why) = writer::allowed(conn, chain, o)? {
+                refuse(conn, chain, o, &why, "refused", s)?;
+                refused.insert(hid.clone());
+            }
         }
     }
-    if refused {
-        without(conn, BTreeSet::from([op.hid.clone()]))?;
-    }
-    Ok(())
+    without(conn, refused).map(drop)
 }
 
 /// Each of `hids` folded again from the ops still applied, after some were

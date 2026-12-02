@@ -874,6 +874,12 @@ spells it (da-wmfko: a reader runs a spec's list as written; da-puq0f: `On` woul
 be looked up as an alias again),
 no alias or other meta entry, and only entries whose create is its own. Every copy's fold refuses the
 rest as the chain's refusal, and its own copy refuses them as they are typed.
+Its create at the slug of another's entry is one entry with it, and then no
+longer its own (da-7piyf, vividn, 2026-12-02: «the merge happens, but you
+assume ownership of the data»): its edits of its own row are refused, made
+before the merge or after, a member's retime meeting it too, and after either
+row moves away. Which rows share a slug is read from the ops held, never from
+the rows merged now, so a writer's op names the slug it gives its row.
 
 ### Signing in with a passkey
 

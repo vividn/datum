@@ -2105,7 +2105,7 @@ fn settle(conn: &Connection, s: &mut ApplySummary) -> Result<()> {
                     }
                     Err(why) => refuse(conn, &chain, op, &why, "refused", s)?,
                 }
-                if !wiped && op.effect.get("create").is_some() {
+                if !wiped {
                     refold::rejudge(conn, &chain, op, s)?;
                 }
                 let head = vector.entry(op.endpoint.clone()).or_default();

@@ -615,7 +615,19 @@ fn a_widening_lands_no_row_written_without_the_right() {
 /// create time `minutes` from `of`'s and signed as its next op `to` takes,
 /// its clock as early: what a writer running other code could send.
 fn coffee_at(w: &Copy, to: &Copy, slug: &str, of: &str, minutes: i64) -> (String, String) {
-    w.ok(&["occur", "coffee", "-y", "-t", "9:00"]);
+    coffee_with(w, to, slug, of, minutes, &[])
+}
+
+/// [`coffee_at`], logged with `data`.
+fn coffee_with(
+    w: &Copy,
+    to: &Copy,
+    slug: &str,
+    of: &str,
+    minutes: i64,
+    data: &[&str],
+) -> (String, String) {
+    w.ok(&[&["occur", "coffee", "-y", "-t", "9:00"][..], data].concat());
     let sql = format!(
         "SELECT body FROM ops WHERE kind = 'create' AND endpoint = '{}'",
         w.id()
@@ -1161,4 +1173,327 @@ fn a_writers_spec_from_before_the_refusal_is_listed() {
     let hidden = r"'hide' → datum occur tea\u{1b}[8m";
     assert!(shown.contains(hidden), "{shown}");
     assert!(!shown.contains('\u{1b}'), "{shown:?}");
+}
+
+/// `w`'s edit of its own entry `hid` at `slug`, setting `x` to `data`, having
+/// seen its create, seq `of`: signed as its next op `to` takes, its clock
+/// four minutes ahead, so it would outlast any edit made after it.
+fn own_edit(
+    w: &Copy,
+    to: &Copy,
+    hid: &str,
+    slug: &str,
+    of: &serde_json::Value,
+    data: i64,
+) -> String {
+    let op = serde_json::json!({
+        "slug": slug, "hid": hid, "kind": "update", "field": "coffee", "raw": null,
+        "alias_chain": null, "effect": { "set": { "data.x": data } }, "deps": { w.id(): of },
+    });
+    signed_at(w, to, op, chrono::Utc::now() + chrono::Duration::minutes(4))
+}
+
+/// The `x` the entry holding row `hid` shows on `copy`.
+fn x_shown(copy: &Copy, hid: &str) -> String {
+    let root = copy.query(&format!(
+        "SELECT COALESCE(superseded_by, hid) FROM entries WHERE hid = '{hid}'"
+    ));
+    x_of(copy, &root)
+}
+
+/// The rest of ístina's F50 (da-7piyf; vividn, 2026-12-02: «the merge
+/// happens, but you assume ownership of the data»): a writer's create of
+/// its own field at the slug of a member's entry, its create time a minute
+/// before the member's or after it, is one entry with it, and the writer's
+/// edit of its own hid, dated ahead, is refused, whether the copy held the
+/// member's entry first or the writer's ops. The member's edit after it
+/// stands, and every copy ends alike. The writer's create, made later,
+/// still gives its value per key, shown as a conflict (the bead's question).
+#[test]
+fn a_writers_create_at_a_members_entry_merges_and_owns_nothing() {
+    for minutes in [-1, 1] {
+        let (a, b) = chained();
+        let w = Copy::new();
+        admit_writer(&a, &w, &["--fields", "coffee"]);
+        assert!(a.send(&b).0, "b hears of w");
+        a.ok(&["occur", "coffee", "-y", "-t", "9:00", "x=1"]);
+        let theirs = a.query("SELECT hid FROM entries WHERE field = 'coffee'");
+        let at = |k: &str| a.query(&format!("SELECT {k} FROM entries WHERE hid = '{theirs}'"));
+        let (slug, of) = (at("slug"), at("create_time"));
+
+        // a holds the member's entry first: the create merges, the edit is refused.
+        let (mine, create) = coffee_with(&w, &a, &slug, &of, minutes, &["x=7"]);
+        a.ok_in(&["sync", "pipe", "apply"], &create);
+        let seq = json(&create)["seq"].clone();
+        let shown = if minutes < 0 { "1" } else { "7" };
+        assert_eq!(x_shown(&a, &theirs), shown, "{minutes}: the later create's");
+        assert_eq!(x_shown(&a, &mine), shown, "{minutes}: one entry");
+        let root = format!(
+            "SELECT conflicts FROM entries WHERE hid = \
+             (SELECT COALESCE(superseded_by, hid) FROM entries WHERE hid = '{theirs}')"
+        );
+        assert!(a.query(&root).contains("data.x"), "{minutes}: a conflict");
+        let edit = own_edit(&w, &a, &mine, &slug, &seq, 9);
+        let out = a.run(&["sync", "pipe", "apply"], &edit);
+        let text = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            text.contains("it changes only the entries it created"),
+            "{minutes}: {text}"
+        );
+        assert_eq!(x_shown(&a, &theirs), shown, "{minutes}");
+
+        // b holds the writer's ops first: both apply, until the member's
+        // entry comes, and then the edit is refused.
+        b.ok_in(&["sync", "pipe", "apply"], &create);
+        b.ok_in(&["sync", "pipe", "apply"], &edit);
+        assert_eq!(x_of(&b, &mine), "9", "{minutes}: the writer's alone");
+        let (_, text) = a.send(&b);
+        assert!(
+            text.contains("it changes only the entries it created"),
+            "{minutes}: {text}"
+        );
+        assert_eq!(x_shown(&b, &mine), shown, "{minutes}");
+
+        // The member's edit, made after the writer's but dated before it, stands.
+        a.ok(&["update", &theirs, "x=2"]);
+        a.send(&b);
+        b.send(&a);
+        let refused = format!(
+            "SELECT COUNT(*) FROM ops WHERE endpoint = '{}' AND applied = 2",
+            w.id()
+        );
+        for c in [&a, &b] {
+            assert_eq!(x_shown(c, &theirs), "2", "{minutes}");
+            assert_eq!(c.query(&refused), "1", "{minutes}");
+        }
+        assert_eq!(a.hash(), b.hash(), "{minutes}");
+    }
+}
+
+/// A member's retime moving its entry onto a writer's entry's slug, made
+/// before it held the writer's, is one entry with it once both meet
+/// (da-7piyf): a `set` that merges, which the rejudge on a create never saw.
+/// The writer's edit of its own entry, made before the move, is refused on
+/// the copy that held it first, and on the one it reaches after the move;
+/// its edit after them too; and every copy ends alike.
+#[test]
+fn a_members_retime_onto_a_writers_entry_takes_its_ownership() {
+    let (a, b) = chained();
+    let w = Copy::new();
+    admit_writer(&a, &w, &["--fields", "coffee"]);
+    assert!(a.send(&b).0, "b hears of w");
+    w.ok(&["occur", "coffee", "-y", "-t", "8:00", "x=5"]);
+    let mine = w.query("SELECT hid FROM entries WHERE field = 'coffee'");
+    w.ok(&["update", &mine, "x=6"]);
+    assert!(w.send(&b).0);
+    assert_eq!(x_of(&b, &mine), "6", "the writer's own, alone");
+
+    // a, not holding w's entry, logs 9:00 and moves it to 8:00.
+    a.ok(&["occur", "coffee", "-y", "-t", "9:00", "x=1"]);
+    let theirs = a.query("SELECT hid FROM entries WHERE field = 'coffee'");
+    a.ok(&["retime", &theirs, "-y", "-t", "8:00"]);
+    let refused = |c: &Copy| {
+        c.query(&format!(
+            "SELECT COUNT(*) FROM ops WHERE endpoint = '{}' AND applied = 2",
+            w.id()
+        ))
+    };
+    let (_, text) = a.send(&b);
+    assert!(
+        text.contains("it changes only the entries it created"),
+        "b refuses w's edit as the move comes: {text}"
+    );
+    assert_eq!(refused(&b), "1");
+    b.send(&a);
+    assert_eq!(refused(&a), "1", "a refuses it as it comes");
+
+    // w's edit after it all: refused, and the member's own edit stands.
+    let slug = b.query(&format!("SELECT slug FROM entries WHERE hid = '{mine}'"));
+    let seq = b.query(&format!(
+        "SELECT MAX(seq) FROM ops WHERE endpoint = '{}' AND hid = '{mine}'",
+        w.id()
+    ));
+    let edit = own_edit(&w, &a, &mine, &slug, &seq.parse::<i64>().unwrap().into(), 9);
+    let out = a.run(&["sync", "pipe", "apply"], &edit);
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        text.contains("it changes only the entries it created"),
+        "{text}"
+    );
+    a.ok(&["update", &theirs, "x=2"]);
+    a.send(&b);
+    b.send(&a);
+    for c in [&a, &b] {
+        assert_eq!(x_shown(c, &theirs), "2");
+        assert_eq!(x_shown(c, &mine), "2", "one entry");
+        assert_eq!(refused(c), "2");
+    }
+    assert_eq!(a.hash(), b.hash());
+}
+
+/// The same through a spec (da-7piyf, from #2272's review): a writer of
+/// «coffee» and a member each set coffee up before either holds the
+/// other's, so both specs are one entry at `spec:coffee`, the member's.
+/// The writer's later edit of its spec is refused on every copy, and the
+/// member's stands.
+#[test]
+fn a_writers_spec_at_a_members_spec_merges_and_owns_nothing() {
+    let (a, b) = chained();
+    let w = Copy::new();
+    admit_writer(&a, &w, &["--fields", "coffee"]);
+    assert!(a.send(&b).0, "b hears of w");
+    a.ok(&["setup", "coffee", "--kind", "moment"]);
+    w.ok(&["setup", "coffee", "--kind", "moment"]);
+    let spec = |c: &Copy| c.query("SELECT hid FROM entries WHERE slug = 'spec:coffee'");
+    let mine = spec(&w);
+    let color = |c: &Copy| {
+        c.query(&format!(
+            "SELECT json_extract(data, '$.color') FROM entries WHERE hid = \
+             (SELECT COALESCE(superseded_by, hid) FROM entries WHERE hid = '{mine}')"
+        ))
+    };
+    w.ok(&["setup", "coffee", "--color", "red"]);
+    let red = color(&w);
+    let (_, text) = w.send(&a);
+    assert!(
+        text.contains("it changes only the entries it created"),
+        "{text}"
+    );
+    a.ok(&["setup", "coffee", "--color", "blue"]);
+    let blue = color(&a);
+    assert_ne!(blue, red);
+    a.send(&b);
+    let refused = format!(
+        "SELECT COUNT(*) FROM ops WHERE endpoint = '{}' AND applied = 2",
+        w.id()
+    );
+    for c in [&a, &b] {
+        assert_eq!(color(c), blue);
+        assert_eq!(c.query(&refused), "1");
+    }
+    assert_eq!(a.hash(), b.hash());
+}
+
+/// A member's row moving away from the writer's row merged into it
+/// (vremya's case on #2287, da-7piyf): ownership reads which hids ever
+/// shared a slug, from the ops, never which rows are merged now. `b` moves
+/// the member's row before it holds the writer's create, `a` after it holds
+/// the writer's edit, so each sees the edit on the other side of the move;
+/// at either create clock the edit is refused on both, so is the writer's
+/// own retime away, and every copy ends alike.
+#[test]
+fn a_writers_edit_after_the_members_row_moves_away_is_refused_in_either_order() {
+    for minutes in [-1, 1] {
+        let (a, b) = chained();
+        let w = Copy::new();
+        admit_writer(&a, &w, &["--fields", "coffee"]);
+        assert!(a.send(&b).0, "b hears of w");
+        a.ok(&["occur", "coffee", "-y", "-t", "9:00", "x=1"]);
+        assert!(a.send(&b).0, "b holds the member's entry");
+        let theirs = a.query("SELECT hid FROM entries WHERE field = 'coffee'");
+        let at = |k: &str| a.query(&format!("SELECT {k} FROM entries WHERE hid = '{theirs}'"));
+        let (slug, of) = (at("slug"), at("create_time"));
+        let (mine, create) = coffee_with(&w, &a, &slug, &of, minutes, &["x=7"]);
+        // With the deps the writer's copy signed it with, as an honest
+        // create carries them: what it saw, so a move it never saw meets it.
+        let mut create = json(&create);
+        let signed = format!("SELECT body FROM ops WHERE hid = '{mine}' AND kind = 'create'");
+        create["deps"] = json(&w.query(&signed))["deps"].clone();
+        assert_ne!(create["deps"], serde_json::json!({}), "it saw a's chain");
+        let hlc = create["hlc"].as_str().unwrap().to_owned();
+        let made = chrono::DateTime::parse_from_rfc3339(&hlc[..24]).unwrap();
+        let create = signed_at(&w, &a, create, made.with_timezone(&chrono::Utc));
+        let seq = json(&create)["seq"].clone();
+        a.ok_in(&["sync", "pipe", "apply"], &create);
+        let edit = own_edit(&w, &a, &mine, &slug, &seq, 9);
+        let refused = |c: &Copy, op: &str, at: &str| {
+            let out = c.run(&["sync", "pipe", "apply"], op);
+            let text = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                text.contains("it changes only the entries it created"),
+                "{minutes} {at}: {text}"
+            );
+        };
+
+        // a: the edit while the rows are one entry, the move still to come.
+        refused(&a, &edit, "a, before the move");
+        // b: the member moves its row away, then the writer's ops come.
+        b.ok(&["retime", &theirs, "-y", "-t", "10:00"]);
+        b.ok_in(&["sync", "pipe", "apply"], &create);
+        refused(&b, &edit, "b, after the move");
+
+        // The writer's retime of its own row away: refused as well.
+        let mut away = json(&edit);
+        away["effect"] = serde_json::json!({ "set": { "slug": "coffee:moved" } });
+        away["slug"] = "coffee:moved".into();
+        refused(&b, &signed_as(&w, &b, away), "its retime");
+
+        b.send(&a);
+        a.send(&b);
+        let held = format!(
+            "SELECT COUNT(*) FROM ops WHERE endpoint = '{}' AND applied = 1",
+            w.id()
+        );
+        for c in [&a, &b] {
+            assert_eq!(c.query(&held), "1", "{minutes}: the create alone stands");
+            assert_ne!(x_shown(c, &mine), "9", "{minutes}");
+        }
+        assert_eq!(a.hash(), b.hash(), "{minutes}");
+    }
+}
+
+/// A writer's create at a member's entry's slug whose header names another
+/// slug (vremya on #2287, da-7piyf): which hids share a slug is read from the
+/// headers, so one naming another would merge at the member's slug unseen
+/// and keep its edits there. Refused for that, on a copy holding the
+/// member's entry and on one holding the forgery first; the writer's edit
+/// after it stands nowhere, and every copy ends alike.
+#[test]
+fn a_writers_create_naming_another_slug_than_it_gives_is_refused() {
+    let (a, b) = chained();
+    let w = Copy::new();
+    admit_writer(&a, &w, &["--fields", "coffee"]);
+    assert!(a.send(&b).0, "b hears of w");
+    a.ok(&["occur", "coffee", "-y", "-t", "9:00", "x=1"]);
+    let theirs = a.query("SELECT hid FROM entries WHERE field = 'coffee'");
+    let at = |k: &str| a.query(&format!("SELECT {k} FROM entries WHERE hid = '{theirs}'"));
+    let (slug, of) = (at("slug"), at("create_time"));
+    let elsewhere = "coffee:2026-01-01T00:00:00.000Z";
+    let (mine, create) = coffee_with(&w, &a, &slug, &of, -1, &["x=7"]);
+    let mut create = json(&create);
+    create["slug"] = elsewhere.into();
+    assert_eq!(
+        create["effect"]["create"]["slug"],
+        slug.as_str(),
+        "it gives S"
+    );
+    let made = create["hlc"].as_str().unwrap().to_owned();
+    let made = chrono::DateTime::parse_from_rfc3339(&made[..24]).unwrap();
+    let create = signed_at(&w, &a, create, made.with_timezone(&chrono::Utc));
+    let named = |c: &Copy, op: &str, at: &str| {
+        let out = c.run(&["sync", "pipe", "apply"], op);
+        let text = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            text.contains("an op it signs names the slug it gives its row"),
+            "{at}: {text}"
+        );
+    };
+    named(&a, &create, "a, holding the member's entry");
+    named(&b, &create, "b, before the member's entry");
+    let seq = json(&create)["seq"].clone();
+    let edit = own_edit(&w, &a, &mine, elsewhere, &seq, 9);
+    a.run(&["sync", "pipe", "apply"], &edit);
+    b.run(&["sync", "pipe", "apply"], &edit);
+    a.send(&b);
+    b.send(&a);
+    let applied = format!(
+        "SELECT COUNT(*) FROM ops WHERE endpoint = '{}' AND applied = 1",
+        w.id()
+    );
+    for c in [&a, &b] {
+        assert_eq!(c.query(&applied), "0", "none of the writer's ops stands");
+        assert_eq!(x_of(c, &mine), "-", "no row of the writer's");
+        assert_eq!(x_shown(c, &theirs), "1", "the member's, as it made it");
+    }
+    assert_eq!(a.hash(), b.hash());
 }
