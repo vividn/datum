@@ -45,6 +45,10 @@ pub struct Version {
     /// say.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub writer: Option<String>,
+    /// That writer's whole endpoint id (da-hk4ws): `writer`'s head is a
+    /// display, which a key ground for it could match.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub writer_endpoint: Option<String>,
     /// Who made it, `user@host` (da-zpc98): none on an op signed before
     /// authors, and on a baseline. A writer's is `writer <label> <id head> (says
     /// <user@host>)`, the claim after the writer the signature binds.
@@ -150,6 +154,7 @@ fn versions(conn: &Connection, e: &Entry) -> Result<Vec<Version>> {
             alias_chain,
             origin,
             writer: writer_of(&chain, op),
+            writer_endpoint: writer_of(&chain, op).map(|_| op.endpoint.clone()),
             author: op.author.clone().map(|a| claimed(&chain, op, a)),
             effect: op.effect.clone(),
             fork,

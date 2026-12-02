@@ -1178,6 +1178,7 @@ mod tests {
             alias_chain: None,
             origin: None,
             writer: None,
+            writer_endpoint: None,
             author: None,
             effect: json!({ "set": { "data.cups": 5 } }),
             fork: Default::default(),

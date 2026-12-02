@@ -540,7 +540,8 @@ for each change, the op's on a copy applying it and NULL for an op without one,
 and `entries.author` the latest, kept by a trigger and read by no fold or row
 hash, da-zpc98; a writer's, which only its signer vouches for, as `writer
 <label> <endpoint id head> (says <user@host>)`, its `origin` so in `datum
-history`, da-e0az1), and an entry's row is the FOLD of its ops in HLC order, so
+history`, da-e0az1, whose `--json` carries the whole id, `writer_endpoint`,
+da-hk4ws), and an entry's row is the FOLD of its ops in HLC order, so
 the same ops in any order give the same row.
 
 ### Conflicts and restored rows

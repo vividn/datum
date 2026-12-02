@@ -1087,6 +1087,12 @@ fn a_writers_author_is_shown_as_its_claim_never_as_who_made_it() {
     assert_eq!(edit["origin"]["user"], "owner", "{edit}");
     assert!(edit["origin"].get("writer").is_none(), "{edit}");
     assert_eq!(edit["writer"], format!("w {}", &w.id()[..10]), "{edit}");
+    // and every version the writer signed its whole endpoint id, which a
+    // ground prefix cannot match (da-hk4ws).
+    let versions = json(&a.ok(&["history", &mine, "--json"]));
+    for v in versions.as_array().unwrap() {
+        assert_eq!(v["writer_endpoint"], w.id(), "{v}");
+    }
 }
 
 /// ístina's read of #2276 (da-sg215): a writer's edit of its spec giving it
