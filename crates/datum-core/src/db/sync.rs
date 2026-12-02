@@ -98,6 +98,7 @@ pub mod peers;
 mod refold;
 mod refused;
 mod rejoin;
+mod rewipe;
 pub mod status;
 mod summed;
 mod versions;
@@ -111,6 +112,7 @@ pub use join::PendingJoin;
 pub(crate) use refused::UNWRITTEN;
 use refused::{of_the_moment, refuse, UNWRITTEN_BY};
 pub use rejoin::Reentry;
+use rewipe::{DERIVED, TAKEN};
 pub use status::Apart;
 use summed::{add, summed};
 #[cfg(test)]
@@ -1999,6 +2001,7 @@ fn settle(conn: &Connection, s: &mut ApplySummary) -> Result<()> {
     {
         allow_again(conn, &chain)?;
     }
+    rewipe::wipe_made(conn)?;
     let mut vector = vector_where(conn, None)?;
     // A filtered reader is never sent what its filter leaves out, so it
     // waits on no gap and no dep — the fold reads only the set of an
@@ -2243,22 +2246,14 @@ fn wipe(conn: &Connection, chain: &Chain, s: &mut ApplySummary) -> Result<()> {
     // What it frees is overwritten, not left in the file's free pages.
     let secure: i64 = conn.query_row("PRAGMA secure_delete", [], |r| r.get(0))?;
     conn.execute_batch("PRAGMA secure_delete = ON")?;
-    // A spooled op was made when its command ran, not when it drained, and
-    // never after its own clock: `Op::made`.
     conn.execute(
-        "UPDATE ops SET applied = 3, hid = ?1, slug = '', kind = 'purged', body = ''
-         WHERE applied IN (1, 2) AND hid != ?2
-           AND (MIN(COALESCE(CASE WHEN body != '' THEN body ->> '$.queued' END, hlc), hlc) < ?3
-                OR ?4 AND endpoint != ?5)",
+        &format!("UPDATE ops SET applied = 3, hid = ?1, slug = '', kind = 'purged', body = '' WHERE {TAKEN}"),
         params![PURGED, CHAIN_HID, w.hlc, w.all, mine],
     )?;
     conn.execute_batch(
-        "DELETE FROM entries; DELETE FROM entry_history; DELETE FROM undo_actions;
-         DELETE FROM integrity_warnings; DELETE FROM last_docs;
-         DELETE FROM stats_cache; DELETE FROM stats_cache_days;
-         DELETE FROM stats_cache_through; DELETE FROM stats_cache_dirty;
-         DELETE FROM dayview_kept; DELETE FROM dayview_kept_dirty;",
+        "DELETE FROM entries; DELETE FROM entry_history; DELETE FROM undo_actions;",
     )?;
+    conn.execute_batch(DERIVED)?;
     // A PRAGMA binds no parameter; `secure` is the integer it gave.
     conn.execute_batch(&format!("PRAGMA secure_delete = {secure}"))?;
     let hids: Vec<String> = conn
@@ -2269,7 +2264,7 @@ fn wipe(conn: &Connection, chain: &Chain, s: &mut ApplySummary) -> Result<()> {
         refold(conn, &hid, ChangeKind::SyncMerge)?;
     }
     conn.execute(
-        "INSERT INTO _meta (key, value) VALUES ('sync_wiped', ?1)
+        "INSERT INTO _meta (key, value) VALUES ('sync_wiped', ?1), ('sync_wiped_made', ?1)
          ON CONFLICT (key) DO UPDATE SET value = excluded.value",
         params![w.hlc],
     )?;

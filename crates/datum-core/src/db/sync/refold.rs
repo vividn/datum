@@ -46,8 +46,8 @@ pub(super) fn rejudge(
 
 /// Each of `hids` folded again from the ops still applied, after some were
 /// refused. An entry left with no create is gone, and the rows merged into
-/// it stand on their own again.
-pub(super) fn without(conn: &Connection, hids: BTreeSet<String>) -> Result<()> {
+/// it stand on their own again. Every hid it wrote.
+pub(super) fn without(conn: &Connection, hids: BTreeSet<String>) -> Result<BTreeSet<String>> {
     let mut touched = Vec::new();
     for hid in hids {
         let pre = fetch_by_hid(conn, &hid)?;
@@ -85,8 +85,8 @@ pub(super) fn without(conn: &Connection, hids: BTreeSet<String>) -> Result<()> {
             }
         }
     }
-    for hid in touched {
-        refresh_conflicts(conn, &hid)?;
+    for hid in &touched {
+        refresh_conflicts(conn, hid)?;
     }
-    Ok(())
+    Ok(touched.into_iter().collect())
 }

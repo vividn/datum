@@ -768,3 +768,183 @@ fn a_queued_past_its_own_clock_keeps_no_op_from_a_purge() {
         assert_eq!(data_of(&a), EMPTY, "writer: {writer}");
     }
 }
+
+/// A purge order carried out by a build before da-v89hn read a far-ahead
+/// `queued` as made then, kept the op and folded its entry back; a build
+/// after it reads the same op as made before the order. So the newer
+/// build, at its first apply to that copy, takes what the order should
+/// have, once, as the copies the order reaches after it do (da-mk7vu). The
+/// old build's wipe is played here by a trigger that keeps every op whose
+/// `queued` is past its own clock, and by the stamp that build never wrote.
+#[test]
+fn a_purge_carried_out_before_ops_were_read_as_made_by_their_clock_is_carried_out_again() {
+    for writer in [false, true] {
+        let (a, b) = chained();
+        let w = if writer {
+            let w = Copy::new();
+            super::writers::admit_writer(&a, &w, &[]);
+            w
+        } else {
+            b
+        };
+        w.ok(&["occur", "held", "-t", "-2"]);
+        let out = a.run(&["sync", "pipe", "apply"], &queued_far_ahead(&w, &a));
+        assert!(out.status.success() && a.has("held"), "{out:?}");
+        let db = || rusqlite::Connection::open(a.tmp.path().join("data.db")).unwrap();
+        db().execute_batch(
+            "CREATE TRIGGER old_made BEFORE UPDATE OF applied ON ops
+             WHEN NEW.applied = 3 AND OLD.body != '' AND OLD.body ->> '$.queued' > OLD.hlc
+             BEGIN SELECT RAISE(IGNORE); END;",
+        )
+        .unwrap();
+        a.ok(&["sync", "chain", "purge", "--data", "--yes"]);
+        db().execute_batch(
+            "DROP TRIGGER old_made; DELETE FROM _meta WHERE key = 'sync_wiped_made';",
+        )
+        .unwrap();
+        assert!(a.has("held"), "the old build's wipe kept it");
+        a.ok(&["tail"]);
+        assert!(
+            a.has("held"),
+            "a command that applies nothing changes nothing"
+        );
+        // Made after the order: the next apply lands it, and takes `held`.
+        w.ok(&["occur", "after"]);
+        let out = a.run(&["sync", "pipe", "apply"], &queued_far_ahead(&w, &a));
+        assert!(out.status.success(), "{out:?}");
+        assert!(!a.has("held") && a.has("after"), "writer: {writer}");
+        let held = |table: &str, column: &str| {
+            a.query(&format!(
+                "SELECT COUNT(*) FROM {table} WHERE {column} LIKE '%held%'"
+            ))
+        };
+        assert_eq!(held("ops", "body"), "0", "writer: {writer}");
+        assert_eq!(held("entry_history", "snapshot"), "0", "writer: {writer}");
+        // Its rows are what its ops fold to.
+        a.hash();
+    }
+}
+
+/// The tables of `copy` holding `needle` in any column.
+fn tables_holding(copy: &Copy, needle: &str) -> Vec<String> {
+    let db = rusqlite::Connection::open(copy.tmp.path().join("data.db")).unwrap();
+    let tables: Vec<String> = db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    tables
+        .into_iter()
+        .filter(|t| {
+            let mut stmt = db.prepare(&format!("SELECT * FROM \"{t}\"")).unwrap();
+            let n = stmt.column_count();
+            let mut rows = stmt.query([]).unwrap();
+            let mut found = false;
+            while let Some(row) = rows.next().unwrap() {
+                found |= (0..n).any(|i| match row.get_ref(i).unwrap() {
+                    rusqlite::types::ValueRef::Text(b) | rusqlite::types::ValueRef::Blob(b) => {
+                        String::from_utf8_lossy(b).contains(needle)
+                    }
+                    _ => false,
+                });
+            }
+            found
+        })
+        .collect()
+}
+
+/// [`queued_far_ahead`], each create also made far ahead, so the row it
+/// lands beside at its slug survives it.
+fn created_far_ahead(copy: &Copy, to: &Copy) -> String {
+    let ops = copy.ops_for(to);
+    let ops = ops.lines().map(json).map(|mut op| {
+        if op["hid"] != "~chain" {
+            op["queued"] = "2999-01-01T00:00:00.000Z/0000".into();
+            if let Some(create) = op["effect"].get_mut("create") {
+                create["create_time"] = "2999-01-01T00:00:00Z".into();
+            }
+        }
+        sign(copy, op) + "\n"
+    });
+    ops.collect()
+}
+
+/// Carried out again, the order clears what showed what it took, as a wipe
+/// does (da-mk7vu). Here the escaped entry is one with c's, logged at its
+/// slug after the order by a copy that never held it, and c's row survives
+/// the merge, showing the escaped data under its own hid; the ordering copy
+/// edits the two, which puts them on its undo stack, and its stats cache
+/// holds their day. After the re-run no table holds the escaped value, and
+/// c's entry stands without it.
+#[test]
+fn a_purge_carried_out_again_leaves_nothing_that_showed_what_it_took() {
+    for writer in [false, true] {
+        let (a, b) = chained();
+        let c = Copy::new();
+        admit(&a, &c, "c", None);
+        let w = if writer {
+            let w = Copy::new();
+            super::writers::admit_writer(&a, &w, &[]);
+            w
+        } else {
+            b
+        };
+        w.ok(&["occur", "held", "-y", "-t", "10:00", "secret=escaped123"]);
+        let out = a.run(&["sync", "pipe", "apply"], &created_far_ahead(&w, &a));
+        assert!(out.status.success() && a.has("held"), "{out:?}");
+        let db = || rusqlite::Connection::open(a.tmp.path().join("data.db")).unwrap();
+        db().execute_batch(
+            "CREATE TRIGGER old_made BEFORE UPDATE OF applied ON ops
+             WHEN NEW.applied = 3 AND OLD.body != '' AND OLD.body ->> '$.queued' > OLD.hlc
+             BEGIN SELECT RAISE(IGNORE); END;",
+        )
+        .unwrap();
+        a.ok(&["sync", "chain", "purge", "--data", "--yes"]);
+        db().execute_batch("DROP TRIGGER old_made").unwrap();
+        // Made after the order, it lands beside the escaped entry, at its slug.
+        c.ok(&["occur", "held", "-y", "-t", "10:00", "mine=1"]);
+        assert!(c.send(&a).0);
+        a.ok(&["occur", "held", "-y", "-t", "10:00", "edited=1"]);
+        a.ok(&["stats", "held"]);
+        // c's row took the escaped one in, and shows its data as its own.
+        let survivor = "SELECT data ->> '$.secret' FROM entries
+                        WHERE field = 'held' AND superseded_by IS NULL AND data ->> '$.mine' = 1";
+        assert_eq!(
+            a.query(survivor),
+            "escaped123",
+            "the two are one entry, c's"
+        );
+        let shown = tables_holding(&a, "escaped123");
+        for table in ["entries", "entry_history"] {
+            assert!(shown.iter().any(|t| t == table), "{table} in {shown:?}");
+        }
+        // What is derived holds no value of a key's, only that it was there.
+        let derived = ["undo_actions", "stats_cache", "last_docs"]
+            .map(|t| a.query(&format!("SELECT COUNT(*) FROM {t}")));
+        assert!(derived.iter().all(|n| n != "0"), "{derived:?}");
+        // The build before da-v89hn wrote no stamp.
+        db().execute_batch("DELETE FROM _meta WHERE key = 'sync_wiped_made'")
+            .unwrap();
+        w.ok(&["occur", "after"]);
+        let out = a.run(&["sync", "pipe", "apply"], &created_far_ahead(&w, &a));
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(
+            tables_holding(&a, "escaped123"),
+            Vec::<String>::new(),
+            "writer: {writer}"
+        );
+        for t in ["undo_actions", "stats_cache", "last_docs"] {
+            assert_eq!(a.query(&format!("SELECT COUNT(*) FROM {t}")), "0", "{t}");
+        }
+        let c_own = "SELECT json_object('mine', data ->> '$.mine', 'edited', data ->> '$.edited')
+                     FROM entries WHERE field = 'held' AND deleted_at IS NULL";
+        assert_eq!(
+            a.query(c_own),
+            r#"{"mine":1,"edited":1}"#,
+            "writer: {writer}"
+        );
+        a.hash();
+    }
+}
