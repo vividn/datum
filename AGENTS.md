@@ -880,6 +880,15 @@ assume ownership of the data»): its edits of its own row are refused, made
 before the merge or after, a member's retime meeting it too, and after either
 row moves away. Which rows share a slug is read from the ops held, never from
 the rows merged now, so a writer's op names the slug it gives its row.
+An agent's code may grant it any entry of its fields (`--any-entry`, da-10145),
+its fields still its bound, read from the row its signer saw (`rows`: its `deps`
+and its clock, which it writes). So a known limit (da-3g7j5, vividn, 2026-12-02):
+where a member moves an entry out of those fields, an edit the agent signs as not
+having seen the move is judged by the field it saw and lands, and one setting the
+field, dated after the move, moves the entry back. An agent that truly had not
+synced the move signs the same op, so no fold can tell them apart. It takes an
+any-entry grant and any member's move out of those fields, at any time: the move
+need only be claimed unseen, not be concurrent.
 
 ### Signing in with a passkey
 

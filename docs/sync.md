@@ -68,7 +68,15 @@ An agent is never an admin, and one that writes is a writer in every chain,
 open or locked: it changes and deletes only the entries it created, which every
 copy's fold holds it to, and no `role` makes it a member. `--any-entry`, the
 person's grant on the agent's own standing admission, lets it change any entry
-of its fields, theirs too, for a migration; its fields stay its bound. The grant
+of its fields, theirs too, for a migration; its fields stay its bound. Which
+field an edit is in is read from the entry as the agent saw it, by what its
+edit says it had seen, so a known limit stands: where a member moves an entry
+out of the agent's fields, an edit of it the agent signs as not having seen the
+move lands, and one that sets the field, dated after the move, puts the entry
+back. An agent that truly had not seen the move yet signs the same edit, so no
+copy can tell the two apart. It takes an any-entry grant, and any member's move
+out of the agent's fields, made at any time, since the agent may say it had not
+seen it. The grant
 ends where the device that made it, or the agent, leaves or is expelled, and no
 re-admission brings it back. `chain list` and `grid` say «own entries» or «any
 entry».
