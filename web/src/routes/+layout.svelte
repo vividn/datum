@@ -26,6 +26,7 @@
 	import '../app.css';
 	import { schedule } from '#lib/backups.ts';
 	import { installConsole } from '#lib/console.ts';
+	import { holdPage } from '#lib/pans.ts';
 	import BarLog from '#lib/BarLog.svelte';
 	import { attach, glideEnds, logHeight, shown } from '#lib/log.ts';
 	import { commandsOpen } from '#lib/bar.ts';
@@ -90,7 +91,9 @@
 		// `/sync/…` route opens the place itself, but a reload lands on `/`
 		// with the link held in the tab alone.
 		if (!location.pathname.startsWith(`${resolve('/')}sync/`) && (get(joining) || get(approving))) void openPlace('sync');
-		return followViewport();
+		const unhold = holdPage();
+		const unfollow = followViewport();
+		return () => (unhold(), unfollow?.());
 	});
 
 	/**

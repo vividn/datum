@@ -204,6 +204,7 @@
 	import { currentDb } from '#lib/database.ts';
 	import { ask } from '#lib/confirm.ts';
 	import { holds } from '#lib/hold.ts';
+	import { pannersUnder, takes } from '#lib/pans.ts';
 	import { syncNow, syncStates } from '#lib/sync.ts';
 	import { writable } from 'svelte/store';
 	import { apply, editing, layout } from './current.js';
@@ -737,44 +738,6 @@
 	}
 	/** The reader asked for no motion: the swap is instant, as it was. */
 	const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-	/**
-	 * Everything between `target` and `root` that may take motion along
-	 * `axis`: a scroller with somewhere to go, and any element that says it
-	 * takes the axis itself with `data-pans` — the nowview's band, and a
-	 * dayview pan when it comes. One attribute, and no import either way.
-	 */
-	function pannersUnder(target: EventTarget | null, root: HTMLElement, axis: 'x' | 'y'): HTMLElement[] {
-		const found: HTMLElement[] = [];
-		for (let el = target as HTMLElement | null; el && el !== root; el = el.parentElement) {
-			if ((el.dataset.pans ?? '').includes(axis)) {
-				found.push(el);
-				continue;
-			}
-			const style = getComputedStyle(el);
-			const overflow = axis === 'x' ? style.overflowX : style.overflowY;
-			if (overflow !== 'auto' && overflow !== 'scroll') continue;
-			if (axis === 'x' ? el.scrollWidth > el.clientWidth : el.scrollHeight > el.clientHeight) found.push(el);
-		}
-		return found;
-	}
-
-	/**
-	 * Can `el` still go the way the finger is going, from where it is? A
-	 * finger moving one way drags the content that way, so the scroller
-	 * goes the other. One pixel of slack: a fractional `scrollWidth` never
-	 * quite reaches its end. An element that declares the axis can, but at
-	 * an end it names in `data-pan-stop` — `start`, `end` or both, a day
-	 * strip's hour window (da-xg1vi).
-	 */
-	function takes(el: HTMLElement, axis: 'x' | 'y', along: number): boolean {
-		if ((el.dataset.pans ?? '').includes(axis))
-			return !(el.dataset.panStop ?? '').includes(along > 0 ? 'start' : 'end');
-		const at = axis === 'x' ? el.scrollLeft : el.scrollTop;
-		const box = axis === 'x' ? el.clientWidth : el.clientHeight;
-		const whole = axis === 'x' ? el.scrollWidth : el.scrollHeight;
-		return along > 0 ? at > 0 : at + box < whole - 1;
-	}
 
 	function onTouchStart(event: TouchEvent) {
 		const t = event.touches[0];
