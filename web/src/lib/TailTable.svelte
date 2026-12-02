@@ -81,7 +81,9 @@
 	scrolls, and measured again from the rows in the body's view once the
 	scroll settles (`settle`) — a row far above never widens anything until
 	it is scrolled to, and a settle only narrows or widens, never drops a
-	column.
+	column. The scroll a settle makes putting the place back settles nothing
+	again: it may move a row in or out of view, and sizing by that would
+	swing between two widths at rest (da-9v4kx).
 
 	And no word is broken across lines (da-kg026, vividn: «my "environment"
 	field is almost always with an awkward line break in it: "environmen /
@@ -210,6 +212,8 @@
 	const cols = $derived(keys.filter((key) => !SACRIFICE.slice(0, dropped).includes(key)));
 	/** Where the widget itself last scrolled to: the event that reports it is not the reader's. */
 	let own: number | null = null;
+	/** Where a settle put the place back: the event that reports it settles nothing again. */
+	let quiet: number | null = null;
 	/** Where the body was at its last scroll event, or where the widget has put it since: below it now is the reader going up. */
 	let last = 0;
 
@@ -586,12 +590,17 @@
 		if (touching || paging || laying !== -1) return later();
 		const seen = onScreen();
 		if (!seen.length || (seen.length === probed.length && seen.every((row, i) => row === probed[i]))) return;
-		const homed = atHome(), a = anchor();
+		const homed = atHome(), a = anchor(), was = scroller?.scrollTop;
 		probed = seen;
 		await hold(true);
-		if (!homed) return keep(a);
-		await tick();
-		home();
+		if (homed) {
+			await tick();
+			home();
+		} else await keep(a);
+		// Putting the place back moves a row in or out of view, and sizing by
+		// it again would swing between two widths for good (da-9v4kx). A
+		// place that did not move raises no event to be quiet about.
+		quiet = scroller?.scrollTop !== was ? own : null;
 	}
 
 	/**
@@ -1024,9 +1033,9 @@
 		// clamp is a scroll event too — so a scroll of ours is known by
 		// where it landed, and a scroll that cannot be a reader's, in a
 		// body with nothing to scroll, is nobody's.
-		later();
 		const mine = own !== null && top === own;
-		own = null;
+		if (!mine || top !== quiet) later();
+		own = quiet = null;
 		if (mine) return;
 		if ((nearBottom() && live) || atHome()) away = false;
 		const lead = n && fit ? (pageSize(n) - n) * fit.row : 0;

@@ -323,22 +323,22 @@ describe('the tail header keeps its height', () => {
 // almost always with an awkward line break in it: "environmen / t" that looks
 // bad. prefer truncation if there is not enough space on one line».
 describe('the tail sizes its columns by the rows on screen, and breaks no word', () => {
-	/** Store `rows`, `{ field, at, state? }`, as entries through a restore, then redraw. */
-	async function restore(app, rows) {
+	/** Store `rows`, `{ field, at, state? }`, as entries through a restore, then redraw; hids from `kg<first>` on. */
+	async function restore(app, rows, first = 0) {
 		const backup = await app.run(['db', 'backup', '-']);
 		assert.equal(backup.code, 0, backup.stderr);
 		const header = JSON.parse(backup.stdout.split('\n')[0]);
 		const iso = (ms) => new Date(ms).toISOString();
 		const lines = [JSON.stringify({ ...header, backup_time: iso(HELD_AT), source_db: 'seed', entry_count: rows.length })];
-		rows.forEach(({ field, at }, i) =>
+		rows.forEach(({ field, at, state = null }, i) =>
 			lines.push(
 				JSON.stringify({
-					hid: 'kg' + i.toString().padStart(10, '0'),
+					hid: 'kg' + (i + first).toString().padStart(10, '0'),
 					slug: `${field}:${iso(at)}`,
-					content_hash: i.toString(16).padStart(64, '0'),
+					content_hash: (i + first).toString(16).padStart(64, '0'),
 					field,
 					verb: 'point',
-					state: null,
+					state,
 					dur: 'MOMENT',
 					following_state: null,
 					data: null,
@@ -515,5 +515,115 @@ describe('the tail sizes its columns by the rows on screen, and breaks no word',
 	])
 		test(`${name}: a field too long for a narrow pane is one line, cut with an ellipsis`, async () => {
 			await withApp(cut, { ...options, prepare: (context) => context.addInitScript(draft, narrowTail(ratio)) });
+		});
+
+	/**
+	 * Pinned at the bottom, the row partly in view at the top is wider than
+	 * the screen's, and one state fits a line beside the narrow column and
+	 * wraps beside the wide one. Sized by a screen with that row, the state
+	 * wraps and pushes it out; sized by one without it, nothing wraps and it
+	 * comes back (da-9v4kx, vividn's phone, 12-02: «rapidly alternating
+	 * between these two states»). At rest, nothing the reader did, the
+	 * columns hold still: wide, from the settle that took that row in.
+	 */
+	async function still(app) {
+		const { page } = app;
+		const MINUTE = 60_000;
+		await restore(app, Array.from({ length: 40 }, (_, i) => ({ field: 'tea', at: HELD_AT - (41 - i) * MINUTE })));
+		await measured(page);
+		/** The screen as drawn: the rows whole under the header, a row's height, the room over them, and the state column's text width. */
+		const screen = () =>
+			page.evaluate((sel) => {
+				const body = document.querySelector(`${sel} .body`);
+				const top = body.querySelector('thead').getBoundingClientRect().bottom;
+				const trs = [...body.querySelectorAll('tbody tr')];
+				const whole = trs.filter((tr) => tr.getBoundingClientRect().top >= top - 0.5);
+				const td = whole.at(-1).querySelector('td.state');
+				const style = getComputedStyle(td);
+				return {
+					whole: whole.length,
+					row: whole[0].getBoundingClientRect().height,
+					room: whole[0].getBoundingClientRect().top - top,
+					text: td.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+				};
+			}, TAIL);
+		// A row half in view over the screen, the one that swings: the pane
+		// is a share of the page's height, so that share is measured first.
+		const under = (s) => s.room + s.whole * s.row;
+		const tall = async (by, ok) => {
+			const viewport = page.viewportSize();
+			await page.setViewportSize({ ...viewport, height: viewport.height + by });
+			return until(screen, ok);
+		};
+		const first = await until(screen, (s) => s.whole > 3);
+		const share = (under(await tall(40, (s) => Math.abs(under(s) - under(first)) > 5)) - under(first)) / 40;
+		const half = (s) => Math.abs(s.room - s.row / 2) < 3;
+		let before = await screen();
+		if (!half(before)) before = await tall(Math.round((before.row / 2 - before.room) / share), half);
+
+		// The state: short words up to just under the column, in its own font.
+		const words = await page.evaluate(
+			([sel, text]) => {
+				const td = document.querySelector(`${sel} tbody tr:last-child td.state`);
+				const span = td.appendChild(document.createElement('span'));
+				span.style.whiteSpace = 'nowrap';
+				let words = 'order';
+				for (let i = 0; ; i++) {
+					span.textContent = `${words} w${i}`;
+					if (span.getBoundingClientRect().width > text - 4) break;
+					words = span.textContent;
+				}
+				span.remove();
+				return words;
+			},
+			[TAIL, before.text]
+		);
+		const narrow = await page.evaluate((sel) => document.querySelector(`${sel} thead th[data-key="time"]`).getBoundingClientRect().width, TAIL);
+		// The screen's rows are today's alone, that state the newest, and the row over them forty days back.
+		for (let i = 0; i < 41 - before.whole; i++) assert.equal((await app.run(['delete', 'kg' + i.toString().padStart(10, '0')])).code, 0);
+		await restore(app, [{ field: 'tea', at: HELD_AT - MINUTE, state: words }], 50);
+		await restore(
+			app,
+			Array.from({ length: 30 }, (_, i) => ({ field: 'seed', at: HELD_AT - 40 * 86_400_000 + i * MINUTE })),
+			100
+		);
+		await measured(page);
+
+		/** The time column's width and the rows' count in view, each frame for `ms`. */
+		const sample = (ms) =>
+			page.evaluate(
+				async ([sel, ms]) => {
+					const body = document.querySelector(`${sel} .body`);
+					const seen = new Set();
+					for (const end = performance.now() + ms; performance.now() < end; ) {
+						await new Promise((resolve) => requestAnimationFrame(resolve));
+						const top = body.querySelector('thead').getBoundingClientRect().bottom;
+						const bottom = body.getBoundingClientRect().bottom;
+						const rows = [...body.querySelectorAll('tbody tr')].filter((tr) => {
+							const r = tr.getBoundingClientRect();
+							return r.bottom > top + 0.5 && r.top < bottom - 0.5;
+						});
+						const time = body.querySelector('thead th[data-key="time"]').getBoundingClientRect().width;
+						seen.add(`${time.toFixed(1)}px ${rows.length} rows, top ${rows[0]?.dataset.hid}`);
+					}
+					return [...seen];
+				},
+				[TAIL, ms]
+			);
+		// Let the first screen's own settle go by, then watch it at rest.
+		await sample(500);
+		const rest = await sample(2000);
+		assert.equal(rest.length, 1, `the columns swing at rest: ${rest.join(' | ')}`);
+		// It widened for the row forty days back once, as a settle does.
+		assert.ok(parseFloat(rest[0]) > narrow + 10, `the time column never took in the row forty days back (${narrow}px): ${rest[0]}`);
+		assert.deepEqual(app.errors, []);
+	}
+
+	for (const [name, options] of [
+		['desktop 1000x800', { viewport: { width: 1000, height: 800 }, prepare: (context) => context.addInitScript(draft, ONLY_TAIL) }],
+		['phone 390x844', { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true }, home: ON_COLLECT }]
+	])
+		test(`${name}: pinned at the bottom, a row moving in and out of view does not swing the columns`, async () => {
+			await withApp(still, options);
 		});
 });
