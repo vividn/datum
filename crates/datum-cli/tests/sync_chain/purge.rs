@@ -948,3 +948,61 @@ fn a_purge_carried_out_again_leaves_nothing_that_showed_what_it_took() {
         a.hash();
     }
 }
+
+/// The family a re-run clears reaches a row the merge has demoted since
+/// (da-abtdb): the escaped entry merges into c's at 10:00, a retimes the
+/// one entry to 10:05, then d's row, made earlier at 10:05, takes the
+/// identity. The escaped row and c's now both point at d's, so one hop
+/// from the escaped row misses c's, whose history showed the escaped data
+/// at 10:05, a slug no op of the escaped entry wrote.
+#[test]
+fn a_purge_carried_out_again_clears_a_survivor_demoted_since() {
+    let (a, b) = chained();
+    let (c, d) = (Copy::new(), Copy::new());
+    admit(&a, &c, "c", None);
+    admit(&a, &d, "d", None);
+    b.ok(&["occur", "held", "-y", "-t", "10:00", "secret=escaped123"]);
+    let out = a.run(&["sync", "pipe", "apply"], &created_far_ahead(&b, &a));
+    assert!(out.status.success() && a.has("held"), "{out:?}");
+    let db = || rusqlite::Connection::open(a.tmp.path().join("data.db")).unwrap();
+    db().execute_batch(
+        "CREATE TRIGGER old_made BEFORE UPDATE OF applied ON ops
+         WHEN NEW.applied = 3 AND OLD.body != '' AND OLD.body ->> '$.queued' > OLD.hlc
+         BEGIN SELECT RAISE(IGNORE); END;",
+    )
+    .unwrap();
+    a.ok(&["sync", "chain", "purge", "--data", "--yes"]);
+    db().execute_batch("DROP TRIGGER old_made").unwrap();
+    d.ok(&["occur", "held", "-y", "-t", "10:05", "theirs=1"]);
+    c.ok(&["occur", "held", "-y", "-t", "10:00", "mine=1"]);
+    assert!(c.send(&a).0);
+    a.ok(&["retime", "held", "-y", "-t", "10:05"]);
+    assert!(d.send(&a).0);
+    // The shape: c's row and the escaped one both under d's, and c's
+    // history holding the escaped data at a slug the escaped ops never wrote.
+    let under = |key: &str| {
+        a.query(&format!(
+            "SELECT superseded_by = (SELECT hid FROM entries WHERE data ->> '$.theirs' = 1
+                                       AND superseded_by IS NULL)
+             FROM entries WHERE field = 'held' AND data ->> '$.{key}' IS NOT NULL
+               AND superseded_by IS NOT NULL"
+        ))
+    };
+    assert_eq!((under("secret"), under("mine")), ("1".into(), "1".into()));
+    let elsewhere = "SELECT COUNT(*) FROM entry_history h JOIN entries e ON e.hid = h.entry_hid
+                     WHERE e.data ->> '$.mine' = 1 AND h.snapshot LIKE '%escaped123%'
+                       AND h.snapshot ->> '$.slug' NOT IN (SELECT o.slug FROM ops o
+                         JOIN entries x ON x.hid = o.hid WHERE x.data ->> '$.secret' IS NOT NULL)";
+    assert_ne!(a.query(elsewhere), "0");
+    // The build before da-v89hn wrote no stamp.
+    db().execute_batch("DELETE FROM _meta WHERE key = 'sync_wiped_made'")
+        .unwrap();
+    b.ok(&["occur", "after"]);
+    let out = a.run(&["sync", "pipe", "apply"], &created_far_ahead(&b, &a));
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(tables_holding(&a, "escaped123"), Vec::<String>::new());
+    let shown = "SELECT data FROM entries
+                 WHERE field = 'held' AND superseded_by IS NULL AND deleted_at IS NULL";
+    assert_eq!(a.query(shown), r#"{"mine":1,"theirs":1}"#);
+    a.hash();
+}

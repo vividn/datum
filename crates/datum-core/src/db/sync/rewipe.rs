@@ -18,6 +18,20 @@ pub(super) const TAKEN: &str = "applied IN (1, 2) AND hid != ?2
     AND (MIN(COALESCE(CASE WHEN body != '' THEN body ->> '$.queued' END, hlc), hlc) < ?3
          OR ?4 AND endpoint != ?5)";
 
+/// The entries that were ever one with any of `?1`, a JSON list of hids:
+/// to any depth over `superseded_by` either way and over a slug two of
+/// their ops wrote. One hop misses a row the merge has demoted since, now
+/// pointing at the survivor that took its place, at a slug a retime moved
+/// it to (da-abtdb).
+const FAMILY: &str = "WITH RECURSIVE family(hid) AS (
+    SELECT value FROM json_each(?1)
+    UNION SELECT e.hid FROM family f JOIN entries e ON e.superseded_by = f.hid
+    UNION SELECT e.superseded_by FROM family f JOIN entries e ON e.hid = f.hid
+           WHERE e.superseded_by IS NOT NULL
+    UNION SELECT b.hid FROM family f JOIN ops a ON a.hid = f.hid
+           JOIN ops b ON b.slug = a.slug WHERE a.slug != '')
+  SELECT hid FROM family";
+
 /// What a wipe clears that is derived from entries, and is rebuilt: the
 /// warnings, `_LAST`, the stats cache and the kept day layers.
 pub(super) const DERIVED: &str = "DELETE FROM integrity_warnings; DELETE FROM last_docs;
@@ -62,23 +76,18 @@ pub(super) fn wipe_made(conn: &Connection) -> Result<()> {
             let secure: i64 = conn.query_row("PRAGMA secure_delete", [], |r| r.get(0))?;
             conn.execute_batch("PRAGMA secure_delete = ON")?;
             // Whatever was ever one entry with a taken one showed its data:
-            // merged with it now, either way, by hid; before, by a slug its
-            // ops wrote, which the scrub clears.
-            let slugs: BTreeSet<String> = conn
-                .prepare(&format!(
-                    "SELECT DISTINCT slug FROM ops WHERE {TAKEN} AND slug != ''"
-                ))?
-                .query_map(p, |r| r.get(0))?
+            // its family, read before the scrub clears the taken ops' slugs.
+            let mut gone: BTreeSet<String> = conn
+                .prepare(FAMILY)?
+                .query_map([json!(hids).to_string()], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
-            let mut gone = hids.clone();
-            let mut merged = conn.prepare(
-                "SELECT hid FROM entries WHERE superseded_by = ?1
-                 UNION SELECT superseded_by FROM entries WHERE hid = ?1 AND superseded_by IS NOT NULL",
-            )?;
-            for hid in &hids {
-                let with = merged.query_map([hid], |r| r.get(0))?;
-                gone.extend(with.collect::<rusqlite::Result<Vec<String>>>()?);
-            }
+            let slugs: BTreeSet<String> = conn
+                .prepare(
+                    "SELECT DISTINCT slug FROM ops
+                     WHERE slug != '' AND hid IN (SELECT value FROM json_each(?1))",
+                )?
+                .query_map([json!(gone).to_string()], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
             conn.execute(
                 &format!("UPDATE ops SET applied = 3, hid = ?1, slug = '', kind = 'purged', body = '' WHERE {TAKEN}"),
                 p,
