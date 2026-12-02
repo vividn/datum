@@ -440,38 +440,48 @@ describe('the nowview widget', () => {
 					const on = await page.locator('.nowview-wheel .notch.held').boundingBox();
 					const notchPx = await page.locator('.nowview-wheel').evaluate((w) => parseFloat(w.style.getPropertyValue('--notch')));
 					const [x, y] = [on.x + on.width / 2, on.y + on.height / 2];
-					// A flick down two steps, which coasts on past its lift.
+					// A flick down two steps, which coasts on past its lift. The mouse's
+					// events carry their own clock, 8 ms apart, as `swipe`'s do: stamped
+					// as they arrived, the lift's speed was the runner's, and on a loaded
+					// one it read none and nothing coasted (da-u6vuf, as da-couf7).
 					const flick = async () => {
-						if (touch) await swipe(page, x, y, 0, 2 * notchPx, 4, 8);
-						else {
-							await page.mouse.move(x, y);
-							await page.mouse.down();
-							await page.mouse.move(x, y + 2 * notchPx, { steps: 4 });
-							await page.mouse.up();
-						}
+						if (touch) return swipe(page, x, y, 0, 2 * notchPx, 4, 8);
+						const cdp = await page.context().newCDPSession(page);
+						const t0 = Date.now() / 1000;
+						const mouse = (type, i) =>
+							cdp.send('Input.dispatchMouseEvent', { type, x, y: y + (2 * notchPx * Math.min(i, 4)) / 4, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: type === 'mouseMoved' ? 0 : 1, timestamp: t0 + (i * 8) / 1000 });
+						await mouse('mouseMoved', -1);
+						await mouse('mousePressed', 0);
+						for (let i = 1; i <= 4; i++) await mouse('mouseMoved', i);
+						await mouse('mouseReleased', 5);
+						await cdp.detach();
 					};
 					const press = (at) => (touch ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
 					// A press while they visibly coast only stops them (da-k7ddx): open, nothing taken.
 					await app.spyOnRunner();
 					await flick();
-					// Over a few frames, not one: a glide's first frame can move
-					// nothing, its timestamp from before the lift (da-wndyi).
+					// Seen moving within a few frames, not one: a glide's first frame
+					// can move nothing, its timestamp from before the lift (da-wndyi).
+					// A glide that has ended, or never began, is told apart from one
+					// that moves slowly (da-u6vuf).
 					const fast = await page.locator('.nowview-wheel').evaluate(
 						(w) =>
 							new Promise((resolve) => {
 								const turn = () => parseFloat(w.style.getPropertyValue('--turn'));
 								let [last, frames] = [turn(), 0];
 								const frame = () => {
-									const step = Math.abs(turn() - last);
+									const [step, gliding] = [Math.abs(turn() - last), w.hasAttribute('data-turning')];
 									last = turn();
-									if (step < 2 && ++frames < 8 && w.hasAttribute('data-turning')) return void requestAnimationFrame(frame);
-									const r = w.querySelector('.notch.picked').getBoundingClientRect();
-									resolve({ step, x: r.x + r.width / 2, y: r.y + r.height / 2 });
+									if (step < 2 && gliding && ++frames < 8) return void requestAnimationFrame(frame);
+									const n = w.querySelector('.notch.picked');
+									const r = n.getBoundingClientRect();
+									resolve({ step, gliding, frames, k: n.dataset.k, x: r.x + r.width / 2, y: r.y + r.height / 2 });
 								};
 								requestAnimationFrame(frame);
 							})
 					);
-					assert.ok(fast.step >= 2, `the coast moved ${fast.step}px in a frame: not visibly moving`);
+					assert.ok(fast.step >= 2 || fast.gliding, `the flick started no glide, or it ended unseen: the numbers stand on ${fast.k}, where the flick's own two steps left them`);
+					assert.ok(fast.step >= 2, `the glide moved ${fast.step}px a frame for ${fast.frames} frames: not visibly moving`);
 					await press(fast);
 					// Settled, or closed by a take.
 					await page.waitForFunction(() => !document.querySelector('.nowview-wheel[data-turning]'));
