@@ -80,8 +80,10 @@
 
 	Under «Sync», signing in (da-bdoxu, vividn, 2026-12-02: «also let's put a
 	sign in option in the gear menu»): signed out, «Sign in with a passkey»,
-	the welcome's sign-in, `passkeySignIn` itself; signed in, «Signed in»,
-	which opens the Sync place, where the account's row offers the rest.
+	the welcome's sign-in, `passkeySignIn` itself, its word that the relay
+	listed no chains on the bar's line as the welcome says it (da-g98tf);
+	signed in, «Signed in», which opens the Sync place, where the account's
+	row offers the rest.
 
 	The other is «Reset default layouts» (da-jbcv). It held an act of that
 	shape once — «Reset all layouts…», which deleted every saved layout, on
@@ -470,7 +472,7 @@
 		{ label: 'Sync', act: 'open' as const, run: () => void openPlace('sync') },
 		$account
 			? { label: 'Signed in', act: 'open' as const, run: () => void openPlace('sync') }
-			: { label: 'Sign in with a passkey', act: 'open' as const, disabled: busy, run: () => void attempt(() => passkeySignIn()) },
+			: { label: 'Sign in with a passkey', act: 'open' as const, disabled: busy, run: () => void attempt(async () => (error = (await passkeySignIn()) ?? '')) },
 		{ label: 'Settings', act: 'open' as const, run: () => void openPlace('settings') },
 		{ label: 'Reset default layouts', act: 'open' as const, run: doResetDefaults },
 		{ label: `${__DATUM_VERSION__} · ${__DATUM_COMMIT__}`, disabled: true },

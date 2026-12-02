@@ -591,7 +591,7 @@ describe('signing in to sync with a passkey', () => {
 		}, { ...AT_DATUM_DAY, home: null, prepare: pkarr.prepare });
 	});
 
-	test('the gear signs in with the welcome’s sign-in: «Sign in with a passkey» while signed out, asking the passkey once, then «Signed in», which opens Sync signed in to the same account (da-bdoxu)', async () => {
+	test('the gear signs in with the welcome’s sign-in: «Sign in with a passkey» while signed out, asking the passkey once, then «Signed in», which opens Sync signed in to the same account; the relay listing no chain of it, the bar says so as the welcome does (da-bdoxu, da-g98tf)', async () => {
 		await withWallClock(async (app) => {
 			const { page } = app;
 			const gear = async () => {
@@ -620,7 +620,9 @@ describe('signing in to sync with a passkey', () => {
 			await item('Signed in').click();
 			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
 			assert.equal(await page.locator(`${WIDGET} .signed-in`).getAttribute('title'), key);
-			assert.equal(await page.locator('.root-bar .error').count(), 0);
+			// The relay listed no chain of the account's: the bar's line says so, as the welcome does (da-g98tf).
+			const said = await page.locator('.root-bar .error').innerText();
+			assert.ok(said.includes('Use login key as admin') && said.includes('Renew with passkey'), said);
 		}, { ...AT_DATUM_DAY, home: null, prepare: pkarrRelay().prepare });
 	});
 
