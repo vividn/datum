@@ -132,7 +132,7 @@
 		text,
 		unfixed
 	} from '#lib/bar.ts';
-	import { argumentsOf, isLength, roleOf, saysKey, valuedFlags } from '#lib/commands.ts';
+	import { isLength, roleOf, saysKey, valuedFlags } from '#lib/commands.ts';
 	import LengthArrow from '#lib/LengthArrow.svelte';
 	import Pill from '#lib/Pill.svelte';
 	import { fields, grammar, ready } from '#lib/layout/engine.ts';
@@ -189,7 +189,7 @@
 	 * arguments ride after the text, where they go into the argv.
 	 */
 	const context = $derived($pills.filter((p) => roleOf(p, $pills) === 'context'));
-	const args = $derived(argumentsOf($pills));
+	const args = $derived($pills.filter((p) => !context.includes(p)));
 
 	/**
 	 * Where the box stands (da-0eqgg): after the pill with this id, or before
@@ -582,7 +582,7 @@
 			type="button"
 			class="send"
 			use:act={'run'}
-			class:idle={!$segments.some((segment) => segment.trim()) && args[0]?.kind !== 'field'}
+			class:idle={!$segments.some((segment) => segment.trim())}
 			aria-label="run the line"
 			title="run the line"
 			onmousedown={(event) => event.preventDefault()}
