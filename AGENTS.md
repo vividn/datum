@@ -865,8 +865,10 @@ may be filtered as a reader is, and only its filter may name no field
 (`--fields ''`): it is sent the chain's records alone, and keeps what it writes.
 Its writes are bounded (da-mogvf, vividn, 2026-11-12: «Both limits»,
 `db/sync/writer.rs`): only its filter's fields where it names any, a spec of one
-of them too (a first log writes its field's spec), no alias or other meta
-entry, and only entries whose create is its own. Every copy's fold refuses the
+of them too (a first log writes its field's spec), carrying only aliases of
+the forms datum derives, each logging to that field (da-wmfko: a reader runs a
+spec's list as written),
+no alias or other meta entry, and only entries whose create is its own. Every copy's fold refuses the
 rest as the chain's refusal, and its own copy refuses them as they are typed.
 
 ### Signing in with a passkey

@@ -12,8 +12,10 @@ use std::collections::BTreeSet;
 
 use super::chain::{Chain, Filter, Member, Role, Step};
 use super::{
-    belongs_to, endpoint, fold, join, ops_of, own_alone, read_only, row, Endpoint, Op, READ_ONLY,
+    belongs_to, endpoint, fetch_by_hid, fold, join, ops_of, own_alone, read_only, row, Endpoint,
+    Op, READ_ONLY,
 };
+use crate::action::Action;
 use crate::db::{is_meta_field, Db, SPEC_FIELD};
 use crate::entry::Entry;
 use crate::error::{DatumError, Result};
@@ -28,6 +30,12 @@ const WRITES_NO_META: &str = "a writer in the sync chain: it writes entries and 
 /// them, and take its content or its identity (da-rfax1).
 const WRITES_OWN_SLUG: &str = "a writer in the sync chain: it writes an entry only at a slug \
      under the entry's own field";
+
+/// Why a writer's spec carrying aliases its spec does not derive is refused:
+/// a reader runs a spec's `derived_aliases` as written, so any word no one
+/// had claimed would run the writer's command (da-wmfko).
+const WRITES_DERIVED: &str = "a writer in the sync chain: a spec it writes carries only aliases \
+     of the forms datum derives, each logging to the spec's own field";
 
 /// Why a writer's change to an entry another copy created is refused.
 const WRITES_OWN: &str = "a writer in the sync chain: it changes only the entries it created";
@@ -56,16 +64,18 @@ fn meta(field: &str) -> bool {
 /// refused, if it is, by the step it is judged by, its fields among it
 /// (da-l0as8): `field` is the one its entry belongs to after it (a spec's,
 /// the field it specifies), `meta` whether its row is an alias or the like,
-/// `placed()` whether the slug it gives its row is under the row's own field
-/// ([`misplaced`]), and `own()` whether the entry is the writer's to change
-/// ([`owns`]). Anyone else's op is no writer's, and passes.
+/// `shaped()` why the row it leaves is no writer's to leave, if it is not:
+/// at a slug not under its own field ([`misplaced`]), or a spec carrying
+/// aliases its spec does not derive ([`derived`]); and `own()` whether the
+/// entry is the writer's to change ([`owns`]). Anyone else's op is no
+/// writer's, and passes.
 fn bounds(
     m: Option<&Member>,
     hlc: &str,
     seq: i64,
     field: Option<&str>,
     meta: bool,
-    placed: impl FnOnce() -> Result<bool>,
+    shaped: impl FnOnce() -> Result<std::result::Result<(), &'static str>>,
     own: impl FnOnce() -> Result<bool>,
 ) -> Result<std::result::Result<(), String>> {
     let Some(step) = m.and_then(|m| m.step_at(hlc, seq)) else {
@@ -77,11 +87,15 @@ fn bounds(
     // Sent no field (`--fields ''`, a sensor), it writes any.
     let writes = step.filter.as_ref().and_then(|f| f.fields.as_ref());
     let writes = writes.filter(|w| !w.is_empty());
+    if meta {
+        return Ok(Err(WRITES_NO_META.into()));
+    }
+    if let Err(why) = shaped()? {
+        return Ok(Err(why.into()));
+    }
     // Whose entry before its field: an edit of an entry whose create it
-    // never saw leaves no row to read a field from ([`after`]).
+    // never saw leaves no row to read a field from ([`rows`]).
     Ok(match () {
-        _ if meta => Err(WRITES_NO_META.into()),
-        _ if !placed()? => Err(WRITES_OWN_SLUG.into()),
         _ if !step.any_entry && !own()? => Err(WRITES_OWN.into()),
         _ if writes.is_some_and(|w| field.is_none_or(|f| !w.contains(f))) => Err(format!(
             "a writer of {} in the sync chain, and this is {}",
@@ -103,7 +117,7 @@ pub(super) fn allowed(
     if let Err(why) = chain.allows(&op.endpoint, &op.hlc, op.seq) {
         return Ok(Err(why));
     }
-    let after = after(conn, op)?;
+    let (before, after) = rows(conn, op)?;
     let field = |r: &Map<String, Value>| r.get("field").and_then(Value::as_str).map(str::to_owned);
     let row_field = after.as_ref().and_then(field);
     bounds(
@@ -112,26 +126,111 @@ pub(super) fn allowed(
         op.seq,
         after.as_ref().and_then(belongs_to).as_deref(),
         row_field.as_deref().is_some_and(meta),
-        || Ok(misplaced(op, after.as_ref()).is_none()),
+        || {
+            Ok(match () {
+                _ if misplaced(op, after.as_ref()).is_some() => Err(WRITES_OWN_SLUG),
+                _ if !derived(before.as_ref(), after.as_ref()) => Err(WRITES_DERIVED),
+                _ => Ok(()),
+            })
+        },
         || owns(chain, op, &creates_of(conn, &op.hid)?),
     )
 }
 
-/// The row `op` leaves its entry as its signer saw it: its create, or its
-/// edit folded over the ops of the entry it saw. Never its header's `field`,
-/// which its signer writes as it likes (da-km3bq): judged by it, a writer of
-/// «coffee» created a «tea» row by saying «coffee».
-fn after(conn: &Connection, op: &Op) -> Result<Option<Map<String, Value>>> {
+/// The rows of `op`'s entry before it and after it, as its signer saw them:
+/// none and its create, or the fold of the ops of the entry it saw and its
+/// edit folded over them. Never its header's `field`, which its signer
+/// writes as it likes (da-km3bq): judged by it, a writer of «coffee»
+/// created a «tea» row by saying «coffee».
+#[allow(clippy::type_complexity)]
+fn rows(
+    conn: &Connection,
+    op: &Op,
+) -> Result<(Option<Map<String, Value>>, Option<Map<String, Value>>)> {
     if let Some(Value::Object(c)) = op.effect.get("create") {
-        return Ok(Some(c.clone()));
+        return Ok((None, Some(c.clone())));
     }
     let mut seen = ops_of(conn, &op.hid)?;
     seen.retain(|o| op.saw(o));
+    let before = fold(&seen, None);
     seen.push(op.clone());
-    Ok(fold(&seen, None))
+    Ok((before, fold(&seen, None)))
 }
 
-/// The field and slug of the row `op` leaves, `after` ([`after`]), where
+/// Whether a spec row `after` carries the derived aliases it carried
+/// `before`, or else only aliases of the forms datum derives, each logging
+/// to the spec's own field ([`derivable`]), and none under `no_autoalias`,
+/// whose list is the person's (da-wmfko). Any other row passes. A reader
+/// runs the list as written, so a writer's own words would run as commands
+/// wherever no one had claimed them. Judged by shape from the spec's own
+/// data, never by equality with what this build derives, which has changed
+/// from build to build: an honest writer's spec reads alike on every copy.
+/// The list it carried before is one a member wrote or this check passed,
+/// so keeping it gives a writer nothing: an `--any-entry` writer may edit a
+/// member's spec and leave the member's own list.
+fn derived(before: Option<&Map<String, Value>>, after: Option<&Map<String, Value>>) -> bool {
+    let spec_data = |r: Option<&Map<String, Value>>| {
+        r.filter(|r| r.get("field").and_then(Value::as_str) == Some(SPEC_FIELD))
+            .and_then(|r| r.get("data"))
+            .cloned()
+    };
+    let Some(data) = spec_data(after) else {
+        return true;
+    };
+    let list = |d: &Value| d.get("derived_aliases").cloned().unwrap_or_default();
+    if spec_data(before).is_some_and(|b| list(&b) == list(&data)) {
+        return true;
+    }
+    let field = data.get("field").and_then(Value::as_str);
+    let states = data.get("allowed_states").and_then(Value::as_array);
+    let states: Vec<&str> = states
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let off = data.get("no_autoalias").and_then(Value::as_bool) == Some(true);
+    match list(&data) {
+        Value::Null => true,
+        Value::Array(a) => {
+            a.is_empty()
+                || !off && field.is_some_and(|f| a.iter().all(|d| derivable(d, f, &states)))
+        }
+        _ => false,
+    }
+}
+
+/// Whether `d` is a derived alias of one of the forms datum derives for the
+/// spec of `field` with `states`, each logging to `field` alone: its own
+/// word, `<field>` → `<a log command> <field>`; `<field>e` → `end <field>`;
+/// a state's, `<s>` → `switch <field> <s>`. Neither the field nor a state
+/// may read as a flag, `--db=…` among them, a number such as `-1` aside. A
+/// new kind of derived alias is a
+/// new form here, which every copy must hold before a writer signs it;
+/// `regenerate_passes` fails until it is.
+fn derivable(d: &Value, field: &str, states: &[&str]) -> bool {
+    let name = d.get("state").and_then(Value::as_str);
+    let to = d.get("expands_to").and_then(Value::as_str);
+    let (Some(name), Some(to)) = (name, to) else {
+        return false;
+    };
+    // A word a log line reads as a flag, not as its field or its state.
+    let flag = |t: &str| {
+        t.strip_prefix('-')
+            .is_some_and(|n| !n.starts_with(|c: char| c.is_ascii_digit()))
+    };
+    if flag(field) {
+        return false;
+    }
+    let to = datum_parse::shell_split(to);
+    match to.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [verb, f] if name == field => f == field && verb.parse::<Action>().is_ok(),
+        ["end", f] => f == field && name == format!("{field}e"),
+        ["switch", f, s] => f == field && name == s && states.contains(&s) && !flag(s),
+        _ => false,
+    }
+}
+
+/// The field and slug of the row `op` leaves, `after` ([`rows`]), where
 /// the slug its effect gives that row is not under that field, `<field>:…`,
 /// as every slug datum derives is; with no row, under none. What a writer's
 /// bounds refuse (da-rfax1), and what `datum check slugs` lists of an op
@@ -192,7 +291,13 @@ fn owns(chain: &Chain, op: &Op, creates: &[Op]) -> Result<bool> {
 /// as of now, the latest role, which sorts after every HLC. An entry with no
 /// op is this copy's own, which the chain never saw: the baseline `emit`
 /// signs for it is the create every copy's fold reads as the writer's.
-pub(super) fn may_sign(conn: &Connection, ep: &Endpoint, post: &Entry, hid: &Hid) -> Result<()> {
+pub(super) fn may_sign(
+    conn: &Connection,
+    ep: &Endpoint,
+    pre: Option<&Entry>,
+    post: &Entry,
+    hid: &Hid,
+) -> Result<()> {
     if let Some(why) = read_only(conn, ep)? {
         return Err(DatumError::Other(why.into()));
     }
@@ -204,7 +309,7 @@ pub(super) fn may_sign(conn: &Connection, ep: &Endpoint, post: &Entry, hid: &Hid
     let Some(m) = judged_as(&chain, &ep.id, pending)? else {
         return Ok(());
     };
-    judged(conn, &m, &ep.id, post, hid)?.map_err(DatumError::Other)
+    judged(conn, &m, &ep.id, pre, post, hid)?.map_err(DatumError::Other)
 }
 
 /// The join this copy is still trying, if any: one a member refused for
@@ -257,12 +362,13 @@ fn judged_as(
     }))
 }
 
-/// Why writer `me`, judged as `m`, may not sign `post`, in `may_sign`'s
-/// words, if it may not.
+/// Why writer `me`, judged as `m`, may not sign `post`, `pre` the row
+/// before it, in `may_sign`'s words, if it may not.
 fn judged(
     conn: &Connection,
     m: &Member,
     me: &str,
+    pre: Option<&Entry>,
     post: &Entry,
     hid: &Hid,
 ) -> Result<std::result::Result<(), String>> {
@@ -271,14 +377,21 @@ fn judged(
         let creates = creates_of(conn, hid.as_str())?;
         Ok(creates.iter().all(|c| c.endpoint == me))
     };
-    let field = belongs_to(&row(post));
+    let after = row(post);
+    let field = belongs_to(&after);
     Ok(bounds(
         Some(m),
         "~",
         i64::MAX,
         field.as_deref(),
         meta(&post.field),
-        || Ok(under(&post.slug.0, &post.field)),
+        || {
+            Ok(match () {
+                _ if !under(&post.slug.0, &post.field) => Err(WRITES_OWN_SLUG),
+                _ if !derived(pre.map(row).as_ref(), Some(&after)) => Err(WRITES_DERIVED),
+                _ => Ok(()),
+            })
+        },
         own,
     )?
     .map_err(|why| format!("this copy is {why}")))
@@ -310,8 +423,10 @@ impl Db {
         let m = judged_as(&chain, &me, pending)?;
         let writer = m.filter(|m| m.role_at("~", i64::MAX) == Role::Writer);
         Ok(writer.map(|m| {
-            Box::new(move |e: &Entry| Ok(judged(conn, &m, &me, e, &e.hid)?.err()))
-                as Box<dyn Fn(&Entry) -> Result<Option<String>>>
+            Box::new(move |e: &Entry| {
+                let pre = fetch_by_hid(conn, e.hid.as_str())?;
+                Ok(judged(conn, &m, &me, pre.as_ref(), e, &e.hid)?.err())
+            }) as Box<dyn Fn(&Entry) -> Result<Option<String>>>
         }))
     }
 }
@@ -329,7 +444,7 @@ pub struct Misplaced {
     /// The writer, whose signature the op carries.
     pub endpoint: String,
     pub seq: i64,
-    /// The field of the row it left, as its signer saw it ([`after`]), and
+    /// The field of the row it left, as its signer saw it ([`rows`]), and
     /// the slug its effect gave it.
     pub field: String,
     pub slug: String,
@@ -357,7 +472,7 @@ impl Db {
                 if m.role_at(&op.hlc, op.seq) != Role::Writer {
                     continue;
                 }
-                let Some((field, slug)) = misplaced(&op, after(conn, &op)?.as_ref()) else {
+                let Some((field, slug)) = misplaced(&op, rows(conn, &op)?.1.as_ref()) else {
                     continue;
                 };
                 let row: Option<String> = (conn
@@ -382,6 +497,52 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::field_spec::FieldSpec;
+
+    /// Every list this build derives is of the forms a writer's spec may
+    /// carry ([`derivable`]), and so is one an older build derived: a
+    /// never-false field's `<field>e` (before 2a38523f8). A new kind of
+    /// derived alias fails here until `derivable` holds it.
+    #[test]
+    fn regenerate_passes() {
+        let row = |spec: &FieldSpec| {
+            let mut r = Map::new();
+            r.insert("field".into(), SPEC_FIELD.into());
+            r.insert("data".into(), serde_json::to_value(spec).unwrap());
+            r
+        };
+        let mut specs = vec![];
+        for verb in [
+            Action::Occur,
+            Action::Start,
+            Action::Switch,
+            Action::Add,
+            Action::Note,
+        ] {
+            for field in ["mood", "tea time"] {
+                let mut spec = FieldSpec::new(field, verb);
+                spec.allowed_states = Some(vec!["happy".into(), "very sad".into(), "-1".into()]);
+                specs.push(spec.clone());
+                spec.never_false = true;
+                specs.push(spec.clone());
+                spec.no_autoalias = true;
+                specs.push(spec);
+            }
+        }
+        for mut spec in specs {
+            spec.regenerate_derived_aliases();
+            assert!(derived(None, Some(&row(&spec))), "{spec:?}");
+        }
+        let mut old = FieldSpec::new("env", Action::Switch);
+        old.never_false = true;
+        old.regenerate_derived_aliases();
+        old.derived_aliases.push(crate::field_spec::DerivedAlias {
+            name: "enve".into(),
+            expands_to: "end env".into(),
+            kind: crate::field_spec::DerivedAliasKind::TerminalEnd,
+        });
+        assert!(derived(None, Some(&row(&old))));
+    }
 
     /// A writer's invite says what it writes.
     #[test]
