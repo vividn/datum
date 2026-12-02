@@ -140,14 +140,22 @@
 	 * How tall the section must be to stand as one column; shorter, its two
 	 * halves stand side by side, each a column; and in a pane one row of
 	 * buttons tall (the desktop's) it is a row, `time −1m −5m | dur 1m 5m`.
-	 * Each is a little over the height its buttons take, spaced (da-iunoo:
-	 * 247px and 104px measured), so neither scrolls.
+	 * Each is a little over the height its buttons take, packed (da-3bm9x:
+	 * 211px and 104px measured; a phone's collect tab is 233px), so neither
+	 * scrolls.
 	 */
-	const COLUMN_PX = 272;
+	const COLUMN_PX = 216;
 	const HALVES_PX = 112;
 	/** Under the clock's words' height, a row hides them. */
 	const WORDS_PX = 48;
 	let tall = $state(COLUMN_PX);
+	/**
+	 * One column, its options a second and a third column beside it as it is
+	 * widened (da-3bm9x, vividn, 2026-12-02: «on larger widths the extra
+	 * buttons for the time and dur sections can then fill in the space», «3
+	 * columns even»), inside the section, not over the rows.
+	 */
+	const columned = $derived(tall >= COLUMN_PX);
 
 	/** Its two lines, one on each edge. */
 	const LINES_PX = 2;
@@ -164,9 +172,23 @@
 	let optionsWidth = $state(0);
 	const OPTIONS_PX = 140;
 	const OPTIONS_DRAG_PX = 120;
+	/** Fully open: the time's and the dur's options out beside the column, each by its own button. */
+	let full = $state(false);
+	/** The options' buttons, as wide as both parts' (a grid's column): columned, the second column. */
+	let quickW = $state(0);
+	/** The options' padding and their columns' gap, as `.columned .options`'s. */
+	const QUICK_PAD_PX = 6;
+	const COLS_GAP_PX = 8;
+	/** Columned and fully open: two columns, or three. */
+	let cols = $state(3);
+	/** Past the first column, the width the options take open as `n` columns. */
+	const extra = (n: number) => (n > 2 ? optionsWidth : Math.min(optionsWidth, QUICK_PAD_PX + quickW + COLS_GAP_PX / 2));
 	/** The clock being dragged (da-34v9m): the column's width shown, and the options' past it. */
 	let drag = $state<{ w: number; more: number } | null>(null);
-	const across = $derived(drag ? drag.w : expanded ? natural : 0);
+	/** The first column's width shown: the clock stands in its middle. */
+	const first = $derived(drag ? drag.w : expanded ? natural : 0);
+	/** The section's width: columned, its options' too, which otherwise stand out over the rows. */
+	const across = $derived(first + (!columned ? 0 : drag ? drag.more : expanded && full ? extra(cols) : 0));
 	// What stands past it stands past where it is going, gliding as it does; closed, past the clock's far half, or the line.
 	$effect(() => {
 		reach = across ? across + LINES_PX - ON_STRIP_PX : 0;
@@ -181,8 +203,12 @@
 	 */
 	const seen = (rank: number) => !drag || (natural > 2 * CLOCK_PX && drag.w >= (natural * (rank + 1)) / 4);
 
-	/** Fully open: the time's and the dur's options out beside the column, each by its own button. */
-	let full = $state(false);
+	/** The options laid out: drawn, or columned and ready for a drag to draw them. */
+	const laid = $derived(columned ? expanded || !!drag : (expanded && full) || (!!drag && drag.more > 0));
+	/** Some of them drawn. */
+	const drawn = $derived(drag ? drag.more > 0 : expanded && full);
+	/** Columned, the third column out of sight. */
+	const third = $derived(columned && !drag && !(full && cols > 2));
 	/** Wide enough for a × beside each indicator (vividn, 2026-12-01: «if the time section is wide enough»). */
 	const wide = $derived(full && !drag);
 
@@ -330,7 +356,7 @@
 	}
 
 	/** A tap on `time` or `dur`, or its pill: the section fully open, or back to its column. */
-	const toggle = () => (full = !full);
+	const toggle = () => ((cols = 3), (full = !full));
 
 	// ---- a drag closes the options --------------------------------------
 
@@ -416,9 +442,10 @@
 	function clockDown(down: PointerEvent) {
 		const half = () => natural / 2;
 		const past = () => optionsWidth || OPTIONS_PX;
-		// The options open over at most OPTIONS_DRAG_PX of the finger, so a desktop's wide ones close within the screen.
-		const travel = () => Math.min(past(), OPTIONS_DRAG_PX);
-		const from = expanded ? half() + (full ? travel() : 0) : 0;
+		// The options open over at most OPTIONS_DRAG_PX of the finger, so a desktop's wide ones close within the screen;
+		// columned, as far as the finger goes, the section's edge going with it.
+		const travel = () => (columned ? past() : Math.min(past(), OPTIONS_DRAG_PX));
+		const from = expanded ? half() + (!full ? 0 : columned ? extra(cols) : travel()) : 0;
 		const way = side === 'right' ? -1 : 1;
 		let at = from;
 		const move = (e: PointerEvent) => {
@@ -435,9 +462,19 @@
 			removeEventListener('pointercancel', end);
 			if (!drag) return;
 			clockDragged = performance.now();
-			// Its column half out opens it, its options a third out open them too.
 			toggled = true;
+			const w = drag.w + drag.more;
 			drag = null;
+			if (columned) {
+				// Columned, it rests at the width nearest: closed, one column, two or three.
+				const stops = [0, natural, natural + extra(2), natural + extra(3)];
+				const n = stops.reduce((best, s, i) => (Math.abs(s - w) < Math.abs(stops[best] - w) ? i : best), 0);
+				setShown(n > 0);
+				full = n > 1;
+				if (full) cols = n;
+				return;
+			}
+			// Its column half out opens it, its options a third out open them too.
 			setShown(at >= half() / 2);
 			full = at > half() + travel() / 3;
 		};
@@ -533,6 +570,7 @@
 	class:closed={!across}
 	class:chosen
 	class:wide
+	class:columned
 	class:halves={tall < COLUMN_PX && tall >= HALVES_PX}
 	class:row={tall < HALVES_PX}
 	class:low={tall < WORDS_PX}
@@ -540,13 +578,14 @@
 	style:left={side === 'left' ? `${offset - ON_STRIP_PX}px` : null}
 	style:right={side === 'right' ? `${offset - ON_STRIP_PX}px` : null}
 	style:width="{across + LINES_PX}px"
+	style:--first="{first}px"
 	class:glides={toggled && !drag}
 	style:--glide="{GLIDE_MS}ms"
 	data-when
 >
 	{@render clock()}
 	<!-- At its open width, centered and cut to the section's as it opens and closes; the clock stands in its gap. -->
-	<div class="reveal">
+	<div class="reveal" style:width="{first}px">
 		<div class="column" bind:offsetWidth={natural}>
 			{#if expanded || drag}
 				<!-- The time's half mirrors the dur's about the clock: each button nearest it, what adds to it going out. -->
@@ -564,29 +603,42 @@
 			{/if}
 		</div>
 	</div>
-	{#if (expanded && full) || (drag && drag.more > 0)}
+	{#if laid}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div class="more" data-when-more={lengthOff ? 'time' : 'time dur'} onpointerdown={closeDown} style:width={drag ? `${drag.more}px` : null}>
-			<!-- Each part's options by its own button, the time's over the dur's (da-34v9m), not in the middle. -->
+		<div
+			class="more"
+			data-when-more={drawn ? (lengthOff ? 'time' : 'time dur') : undefined}
+			inert={!drawn}
+			onpointerdown={closeDown}
+			style:width={drag ? `${drag.more}px` : columned ? `${expanded && full ? extra(cols) : 0}px` : null}
+		>
+			<!--
+				Each part's options by its own button, the time's over the dur's (da-34v9m), not in the middle;
+				columned, their buttons a second column and what is typed a third (da-3bm9x).
+			-->
 			<div class="options" bind:offsetWidth={optionsWidth}>
 				<div class="opts time" data-more="time">
-					<form onsubmit={(e) => (e.preventDefault(), void typeTime())}>
-						<label>-t <input data-type-time bind:value={typedTime} aria-invalid={badTime || undefined} oninput={() => (badTime = false)} placeholder="9:15am" {disabled} /></label>
-					</form>
+					<div class="typed" data-col="3" inert={third}>
+						<form onsubmit={(e) => (e.preventDefault(), void typeTime())}>
+							<label>-t <input data-type-time bind:value={typedTime} aria-invalid={badTime || undefined} oninput={() => (badTime = false)} placeholder="9:15am" {disabled} /></label>
+						</form>
+						<label class="on-date">-d <input type="date" data-date {disabled} onchange={onDate} /></label>
+					</div>
 					<!-- `clear` first in its row, where a phone's edge does not cut it. -->
-					<div class="pair">
+					<div class="pair" data-col="2" bind:offsetWidth={quickW}>
 						<button data-clear use:act={'arm'} disabled={disabled || !timeLabel} title="back to now" onclick={() => (clearTime(), (full = false))}>clear</button>
 						<button data-yesterday use:act={'arm'} {disabled} title="a day back, the same clock" onclick={dayBack}>-y</button>
 						<button data-allday use:act={'arm'} class:on={allday} aria-pressed={allday} {disabled} title="the whole day, no clock" onclick={() => setAllday(!allday)}>-D</button>
 					</div>
-					<label>-d <input type="date" data-date {disabled} onchange={onDate} /></label>
 				</div>
 				{#if !lengthOff}
 					<div class="opts dur" data-more="dur">
-						<form onsubmit={(e) => (e.preventDefault(), void typeDur())}>
-							<label>dur <input data-type-dur bind:value={typedDur} aria-invalid={badDur || undefined} oninput={() => (badDur = false)} placeholder="1h30m" {disabled} /></label>
-						</form>
-						<div class="pair">
+						<div class="typed" data-col="3" inert={third}>
+							<form onsubmit={(e) => (e.preventDefault(), void typeDur())}>
+								<label>dur <input data-type-dur bind:value={typedDur} aria-invalid={badDur || undefined} oninput={() => (badDur = false)} placeholder="1h30m" {disabled} /></label>
+							</form>
+						</div>
+						<div class="pair" data-col="2">
 							<button data-clear use:act={'arm'} disabled={disabled || !durLabel} title="no length" onclick={() => (clearDur(), (full = false))}>clear</button>
 							<button data-moment use:act={'arm'} class:on={moment} aria-pressed={moment} {disabled} title="a moment, no length" onclick={toggleMoment}>-m</button>
 						</div>
@@ -611,6 +663,12 @@
 		background: var(--ground);
 		border: 1px solid var(--rule);
 		border-block: none;
+		/* The clock's place: the first column's middle, the options standing past it. */
+		--at: calc(var(--first) / 2);
+	}
+
+	.when.right {
+		--at: calc(100% - var(--first) / 2);
 	}
 
 	.when.closed {
@@ -628,13 +686,20 @@
 			border-color var(--glide) ease-out;
 	}
 
-	/* The open column, at its own width and cut to the section's. */
+	/* The open column, at its own width and cut to the first column's. */
 	.reveal {
 		position: absolute;
-		inset: 0;
+		top: 0;
+		bottom: 0;
+		left: 0;
 		display: flex;
 		justify-content: center;
 		overflow: hidden;
+	}
+
+	.right .reveal {
+		left: auto;
+		right: 0;
 	}
 
 	/*
@@ -664,6 +729,12 @@
 		/* A pill's 2.8rem and a triangle out of each side (da-34v9m: «the width of the time section can be slightly smaller»). */
 		width: 3.7rem;
 		gap: 0.4rem;
+	}
+
+	/* A column packed, its room shared out evenly: a phone's collect tab is short. */
+	.columned .column,
+	.columned .half {
+		gap: 2px;
 	}
 
 	/* Wide, room for the × beside each indicator. */
@@ -767,7 +838,7 @@
 	.clock {
 		position: absolute;
 		z-index: 2;
-		left: 50%;
+		left: var(--at);
 		top: 50%;
 		translate: -50% -50%;
 		display: grid;
@@ -803,7 +874,7 @@
 		position: absolute;
 		z-index: 1;
 		top: 50%;
-		left: calc(50% - 30px);
+		left: calc(var(--at) - 30px);
 		translate: 0 -50%;
 		width: 30px;
 		height: 24px;
@@ -817,7 +888,7 @@
 	}
 
 	.right .clear-all {
-		left: 50%;
+		left: var(--at);
 		padding: 0 0 0 12px;
 		border-radius: 0 999px 999px 0;
 	}
@@ -826,7 +897,7 @@
 	.said-by {
 		position: absolute;
 		z-index: 1;
-		left: 50%;
+		left: var(--at);
 		translate: -50% 0;
 		font-size: 0.6rem;
 		line-height: 1;
@@ -999,7 +1070,7 @@
 		position: absolute;
 		top: 0;
 		bottom: 0;
-		left: 100%;
+		left: var(--first);
 		overflow: hidden auto;
 		background: var(--ground);
 		border-right: 1px solid var(--rule);
@@ -1033,6 +1104,88 @@
 		align-self: start;
 	}
 
+	/* Its own column only columned: otherwise `-t`, the buttons, then `-d`. */
+	.typed {
+		display: contents;
+	}
+
+	.opts > .pair {
+		order: 1;
+	}
+
+	.on-date {
+		order: 2;
+	}
+
+	/*
+	 * Columned, inside the section and cut to its width: the buttons the
+	 * second column and what is typed the third, the time's over the dur's.
+	 */
+	.columned .more {
+		border: none;
+		overflow: hidden;
+	}
+
+	.right.columned .more {
+		display: flex;
+		justify-content: flex-end;
+	}
+
+	/* Its rows apart by the clock's band, so the time's end where the time's button does and the dur's begin by the dur's. */
+	.columned .options {
+		flex: none;
+		width: max-content;
+		column-gap: 8px;
+		row-gap: 52px;
+		padding: 0.3rem 6px;
+	}
+
+	.columned .opts {
+		display: contents;
+	}
+
+	.columned :is(.typed, .pair) {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 0.25rem;
+		grid-column: 2;
+	}
+
+	.columned .pair,
+	.right.columned .typed {
+		grid-column: 1;
+	}
+
+	.right.columned .pair {
+		grid-column: 2;
+	}
+
+	.columned .opts.time > * {
+		grid-row: 1;
+		align-self: end;
+	}
+
+	.columned .opts.dur > * {
+		grid-row: 2;
+		align-self: start;
+	}
+
+	/* Narrow enough for three columns on a phone's collect tab. */
+	.columned .more input {
+		width: 4.6rem;
+		flex: none;
+	}
+
+	.columned .more input[type='date'] {
+		width: 6.6rem;
+		padding-right: 0.1rem;
+	}
+
+	.columned .more input[type='date']::-webkit-calendar-picker-indicator {
+		margin: 0;
+	}
+
 	/* A row: the time's options on one line, the dur's on the next. */
 	.row .options {
 		width: max-content;
@@ -1055,7 +1208,7 @@
 
 	.right .more {
 		left: auto;
-		right: 100%;
+		right: var(--first);
 		border-right: none;
 		border-left: 1px solid var(--rule);
 	}

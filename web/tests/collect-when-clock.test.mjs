@@ -14,8 +14,13 @@
 // «if you select a time via clicking on an axis in the nowview, open the time
 // section automatically».
 //
+// vividn, 2026-12-02 (da-3bm9x), of the phone's two halves: «it should be one
+// column, it also doesn't seem resizable/smaller», «on larger widths the extra
+// buttons for the time and dur sections can then fill in the space (like -D,
+// the exact time/date, etc)», «3 columns even».
+//
 // Each at a desktop's 1000×800, where the section is a row, and a phone's
-// 390×844, where it stands as two halves.
+// 390×844, where it stands as one column, its options a second and a third.
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -55,6 +60,50 @@ const open = async (page) => {
 	await glided(page);
 };
 const pills = (page) => page.evaluate(() => window.datum.bar.pills().map((p) => `${p.kind}:${p.text}`));
+/** Each of an element's own box and its children's, as one: a part's options are `display: contents` in columns. */
+const boxAll = (page, selector) =>
+	page
+		.locator(selector)
+		.first()
+		.evaluate((e) => {
+			const rs = [e, ...e.children].map((x) => x.getBoundingClientRect()).filter((r) => r.width && r.height);
+			const [left, top, right, bottom] = [Math.min(...rs.map((r) => r.left)), Math.min(...rs.map((r) => r.top)), Math.max(...rs.map((r) => r.right)), Math.max(...rs.map((r) => r.bottom))];
+			return { left, top, right, bottom, width: right - left, height: bottom - top };
+		});
+/**
+ * The section as drawn: its width, whether it is a row, and the columns its
+ * controls stand in, the x-ranges of every button and input inside its edges
+ * and not hidden, merged where they overlap.
+ */
+const drawn = (page) =>
+	page.locator(WHEN).evaluate((w) => {
+		const s = w.getBoundingClientRect();
+		const shown = [...w.querySelectorAll('button, input')]
+			.filter((b) => !b.closest('.hid, [inert]') && getComputedStyle(b).visibility !== 'hidden')
+			.map((b) => b.getBoundingClientRect())
+			.filter((r) => r.width > 0 && r.left >= s.left - 1 && r.right <= s.right + 1)
+			.sort((a, b) => a.left - b.left);
+		const columns = [];
+		for (const r of shown) {
+			const last = columns.at(-1);
+			if (last && r.left < last.right) last.right = Math.max(last.right, r.right);
+			else columns.push({ left: r.left, right: r.right });
+		}
+		return { width: s.width, row: w.classList.contains('row'), columns: columns.length, open: w.querySelector('[data-when-clock]').getAttribute('aria-expanded') === 'true' };
+	});
+/** The clock dragged `dx` toward the rows (negative, back toward the strip), returning the section's width at the far end of the drag. */
+const dragClock = async (page, dx, way) => {
+	const c = mid(await box(page, CLOCK));
+	await page.mouse.move(c.x, c.y);
+	await page.mouse.down();
+	const step = Math.sign(dx) * 4;
+	for (let d = step; Math.abs(d) <= Math.abs(dx); d += step) await page.mouse.move(c.x + way * d, c.y);
+	const at = (await drawn(page)).width;
+	await page.mouse.up();
+	await glided(page);
+	return at;
+};
+
 /** The section's width, and its options' past it. */
 const widths = (page) =>
 	page.locator(WHEN).evaluate((w) => ({ section: w.getBoundingClientRect().width, options: w.querySelector('[data-when-more]')?.getBoundingClientRect().width ?? 0 }));
@@ -122,7 +171,7 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 				const room = way > 0 ? options.viewport.width - c.x - 4 : c.x - 4;
 				for (let dx = 4; dx <= Math.min(320, room); dx += 4) {
 					await page.mouse.move(c.x + way * dx, c.y);
-					if (dx % 24 === 0) steps.push(await seen());
+					steps.push(await seen());
 				}
 				const say = JSON.stringify(steps);
 				assert.ok(
@@ -141,17 +190,18 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 				assert.equal(await page.locator(CLOCK).getAttribute('aria-expanded'), 'true');
 				await page.locator(`${WHEN} [data-when-more]`).waitFor();
 
-				// Back past where it opens from: closed.
-				const from = mid(await box(page, CLOCK));
-				await page.mouse.move(from.x, from.y);
-				await page.mouse.down();
-				const open = (await widths(page)).section;
-				const back = way > 0 ? from.x - 2 : options.viewport.width - from.x - 2;
-				assert.ok(back > open / 2, `no room on screen to drag it shut: ${JSON.stringify({ from, open })}`);
-				for (let dx = 4; dx <= back; dx += 4) await page.mouse.move(from.x - way * dx, from.y);
-				await page.mouse.up();
-				await glided(page);
-				assert.equal(await page.locator(CLOCK).getAttribute('aria-expanded'), 'false', 'dragged shut, it stayed open');
+				// Back as far as the screen lets it, again while it is open: narrower each time, and closed.
+				const shut = [];
+				for (let i = 0; i < 4 && (await page.locator(CLOCK).getAttribute('aria-expanded')) === 'true'; i++) {
+					const from = mid(await box(page, CLOCK));
+					const open = (await widths(page)).section;
+					const back = way > 0 ? from.x - 2 : options.viewport.width - from.x - 2;
+					const narrowest = await dragClock(page, -back, way);
+					shut.push({ open, mid: narrowest, rest: (await widths(page)).section });
+				}
+				const told = JSON.stringify(shut);
+				assert.ok(shut.every((s) => s.mid < s.open && s.rest < s.open), `a drag back did not narrow it: ${told}`);
+				assert.equal(await page.locator(CLOCK).getAttribute('aria-expanded'), 'false', `dragged shut, it stayed open: ${told}`);
 				assert.equal(await page.locator(`${WHEN} [data-part]`).count(), 0);
 				// A tap still opens it.
 				await page.locator(CLOCK).click();
@@ -168,9 +218,11 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 				await glided(page);
 				const full = await widths(page);
 				console.log(`${screen}: shown ${Math.round(shown.section)}px, full ${Math.round(full.section)}+${Math.round(full.options)}px`);
-				const [t, d, tb, db, clock] = await Promise.all(
-					[`${WHEN} [data-more="time"]`, `${WHEN} [data-more="dur"]`, `${WHEN} [data-part="time"]`, `${WHEN} [data-part="dur"]`, CLOCK].map((s) => box(page, s))
-				);
+				const [t, d, tb, db, clock] = await Promise.all([
+					boxAll(page, `${WHEN} [data-more="time"]`),
+					boxAll(page, `${WHEN} [data-more="dur"]`),
+					...[`${WHEN} [data-part="time"]`, `${WHEN} [data-part="dur"]`, CLOCK].map((s) => box(page, s))
+				]);
 				const say = JSON.stringify({ t, d, tb, db, clock });
 				assert.ok(t.bottom <= d.top + 0.5, `time's options are not over dur's: ${say}`);
 				// By its button: the time's end level with the time's, the dur's begin level with the dur's, never past the clock.
@@ -227,6 +279,68 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 				await page.locator(`${WHEN} [data-unset="dur"]`).waitFor();
 				await page.locator(`${WHEN} [data-unset="dur"]`).click();
 				await until(() => pills(page), (p) => p.length === 0);
+			});
+		});
+
+		test('narrow, it is one column, every button on the clock’s center and as narrow as its widest; on a desktop, a row', async () => {
+			await at(async ({ page }) => {
+				await open(page);
+				const got = await page.locator(WHEN).evaluate((w) => ({
+					width: w.getBoundingClientRect().width,
+					buttons: [...w.querySelectorAll('.column :is(button.step, [data-part]), [data-when-clock]')].map((b) => {
+						const r = b.getBoundingClientRect();
+						return { x: r.left + r.width / 2, y: r.top + r.height / 2, width: r.width };
+					})
+				}));
+				const say = JSON.stringify(got);
+				assert.equal(got.buttons.length, 7, say);
+				const along = screen === 'phone' ? 'x' : 'y';
+				for (const b of got.buttons) assert.ok(Math.abs(b[along] - got.buttons[0][along]) <= 2, `not one ${screen === 'phone' ? 'column' : 'row'}: ${say}`);
+				if (screen === 'phone') {
+					// Its widest button and the triangles out of its sides, no more.
+					const widest = Math.max(...got.buttons.map((b) => b.width));
+					assert.ok(got.width - widest < 32, `wider than its buttons: ${say}`);
+					assert.equal((await drawn(page)).columns, 1, say);
+				}
+			});
+		});
+
+		test('widened by the clock’s drag, its options come as a second column and then a third, never a fourth; dragged back it narrows, and past one column closes', async (t) => {
+			await at(async ({ page }) => {
+				await open(page);
+				if ((await drawn(page)).row) return t.skip('a row: its options stand out over the rows, as #2255 left them');
+				const way = (await page.locator(WHEN).evaluate((w) => w.classList.contains('right'))) ? -1 : 1;
+				const c = mid(await box(page, CLOCK));
+				await page.mouse.move(c.x, c.y);
+				await page.mouse.down();
+				const room = way > 0 ? options.viewport.width - c.x - 4 : c.x - 4;
+				const out = [];
+				for (let dx = 4; dx <= room; dx += 4) {
+					await page.mouse.move(c.x + way * dx, c.y);
+					out.push(await drawn(page));
+				}
+				await page.mouse.up();
+				await glided(page);
+				const say = JSON.stringify(out.map((s) => [Math.round(s.width), s.columns]));
+				assert.ok(
+					out.every((s, i) => i === 0 || (s.width >= out[i - 1].width - 0.5 && s.columns >= out[i - 1].columns)),
+					`it narrowed, or a column went, as it widened: ${say}`
+				);
+				assert.deepEqual([...new Set(out.map((s) => s.columns))].filter((n) => n > 1), [2, 3], `not a second column, then a third: ${say}`);
+				const rest = await drawn(page);
+				assert.equal(rest.columns, 3, `let go far, it is not three columns: ${JSON.stringify(rest)}`);
+				assert.ok(rest.width <= (await box(page, WIDGET)).width, 'three columns are wider than the pane');
+
+				// Back, a column at a time: each drag narrows it, and the last closes it.
+				const seen = [rest.columns];
+				for (const back of [90, 50, 40]) {
+					const before = (await drawn(page)).width;
+					const during = await dragClock(page, -back, way);
+					const after = await drawn(page);
+					assert.ok(during < before, `dragged back ${back}px, it did not narrow: ${JSON.stringify({ before, during })}`);
+					seen.push(after.open ? after.columns : 0);
+				}
+				assert.deepEqual(seen, [3, 2, 1, 0], 'dragged back, it did not rest at two columns, then one, then closed');
 			});
 		});
 
