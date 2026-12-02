@@ -612,4 +612,10 @@ describe('the ready command', () => {
 		assert.equal(roleOf(state('bad'), [field('mood'), state('bad')]), 'argument');
 		assert.deepEqual(argumentsOf([field('mood'), state('bad')]).map((p) => p.kind), ['field', 'state']);
 	});
+
+	// da-6xpff: the arguments stand as they would be typed, whatever order they came in.
+	test('a field and its state stand before a flag pill loaded first', () => {
+		const qq = { id: 'q', kind: 'time', text: '-qq' };
+		assert.deepEqual(argumentsOf([qq, state('bad'), field('mood')]).map((p) => p.text), ['mood', 'bad', '-qq']);
+	});
 });
