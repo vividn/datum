@@ -1352,6 +1352,26 @@ fn device(chain: &Chain, op: &Op) -> String {
     }
 }
 
+/// The writer that signed `op`, if its endpoint was one then (da-e0az1):
+/// its label and the head of its endpoint's id. Who it says made the
+/// change, `author` and `origin`, it writes as it likes, the signature
+/// binding only its endpoint; and its label it describes itself, so two
+/// writers may share one and only the id tells them apart, for good.
+fn writer_of(chain: &Chain, op: &Op) -> Option<String> {
+    let m = chain.member(&op.endpoint)?;
+    let id: String = op.endpoint.chars().take(10).collect();
+    (m.role_at(&op.hlc, op.seq) == chain::Role::Writer).then(|| format!("{} {id}", m.label))
+}
+
+/// What `op` says of who made it, `said`, as this copy shows it: a
+/// writer's is its claim, after the writer that made it (da-e0az1).
+fn claimed(chain: &Chain, op: &Op, said: String) -> String {
+    match writer_of(chain, op) {
+        Some(w) => format!("writer {w} (says {said})"),
+        None => said,
+    }
+}
+
 /// One side of a contested key, as `conflicts` names it.
 fn side(chain: &Chain, (op, value): &(&Op, Value)) -> Value {
     json!({
@@ -1958,14 +1978,13 @@ fn write_merged(
 }
 
 /// Apply one op that is ready: refold its entry.
-fn apply_one(conn: &Connection, x: &Op) -> Result<usize> {
+fn apply_one(conn: &Connection, chain: &Chain, x: &Op) -> Result<usize> {
     conn.execute(
         "UPDATE ops SET applied = 1 WHERE endpoint = ?1 AND seq = ?2",
         params![x.endpoint, x.seq],
     )?;
-    crate::history::as_author(x.author.clone(), || {
-        refold(conn, &x.hid, ChangeKind::SyncMerge)
-    })
+    let author = x.author.clone().map(|a| claimed(chain, x, a));
+    crate::history::as_author(author, || refold(conn, &x.hid, ChangeKind::SyncMerge))
 }
 
 /// Write the row `hid`'s applied ops fold to, as `kind`; 1 if that gave it,
@@ -2044,7 +2063,7 @@ fn settle(conn: &Connection, s: &mut ApplySummary) -> Result<()> {
                         // `apply_one`'s `applied = 1` is inside it too, so a
                         // refused row leaves its op for `refuse` to mark.
                         conn.execute_batch("SAVEPOINT apply_one")?;
-                        let made = apply_one(conn, op);
+                        let made = apply_one(conn, &chain, op);
                         if made.is_err() {
                             conn.execute_batch("ROLLBACK TO apply_one")?;
                         }

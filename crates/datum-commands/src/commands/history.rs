@@ -105,7 +105,7 @@ fn history_of(
             Some(s) => format!("'{s}'"),
         };
         let mut lines = version_lines(&v, &now, &raw, devices);
-        let origin = origin(v.origin.as_ref());
+        let origin = origin(v.origin.as_ref(), v.writer.as_deref());
         lines.insert(1, format!("        origin: {}", visible(&origin)));
         let author = v.author.as_deref().unwrap_or("not recorded");
         lines.insert(2, format!("        author: {}", visible(author)));
@@ -116,8 +116,9 @@ fn history_of(
 
 /// Who and what signed a version (da-zjc9w): `user@host`, the program and
 /// its version, the installation, the script. A part the op does not carry
-/// is said to be unknown, and an op signed before origins says so.
-fn origin(o: Option<&JsonValue>) -> String {
+/// is said to be unknown, and an op signed before origins says so. A
+/// writer's, `writer` its label, is its claim, named after the writer.
+fn origin(o: Option<&JsonValue>, writer: Option<&str>) -> String {
     let Some(o) = o else {
         return "not recorded".into();
     };
@@ -137,7 +138,12 @@ fn origin(o: Option<&JsonValue>) -> String {
         part("installation").map(|i| format!("installation {i}")),
         part("script").map(|s| format!("script {s}")),
     ];
-    parts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
+    let said = parts.into_iter().flatten().collect::<Vec<_>>().join(" · ");
+    // A writer's is its claim, after the writer that made it (da-e0az1).
+    match writer {
+        Some(w) => format!("writer {w} (says {said})"),
+        None => said,
+    }
 }
 
 fn print_history_diff(a: u32, snap_a: &Entry, b: u32, snap_b: &Entry) {

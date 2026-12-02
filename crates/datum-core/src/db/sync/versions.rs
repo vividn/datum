@@ -13,7 +13,7 @@ use serde_json::{json, Map, Value};
 
 use super::chain::hlc_time;
 use super::{about, contention, contestable, device, entry_from, fold, merge_from, merged_into};
-use super::{side, values, Chain, Op};
+use super::{claimed, side, values, writer_of, Chain, Op};
 use crate::db::Db;
 use crate::entry::Entry;
 use crate::error::Result;
@@ -38,10 +38,16 @@ pub struct Version {
     /// Who and what signed it: `user`, `host`, `installation`, `program`,
     /// `version`, `script`, each where known (da-zjc9w). None on an op
     /// signed before origins, and on a baseline, which only signed a row
-    /// something else wrote.
+    /// something else wrote. A writer's is its claim (da-e0az1).
     pub origin: Option<Value>,
+    /// The writer that signed it, if a writer did, `<label> <id head>`
+    /// (da-e0az1): what the chain knows, beside what `origin` and `author`
+    /// say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub writer: Option<String>,
     /// Who made it, `user@host` (da-zpc98): none on an op signed before
-    /// authors, and on a baseline.
+    /// authors, and on a baseline. A writer's is `writer <label> <id head> (says
+    /// <user@host>)`, the claim after the writer the signature binds.
     pub author: Option<String>,
     /// What it changed: `create`, or `set` / `unset` / `deleted`.
     pub effect: Value,
@@ -143,7 +149,8 @@ fn versions(conn: &Connection, e: &Entry) -> Result<Vec<Version>> {
             raw,
             alias_chain,
             origin,
-            author: op.author.clone(),
+            writer: writer_of(&chain, op),
+            author: op.author.clone().map(|a| claimed(&chain, op, a)),
             effect: op.effect.clone(),
             fork,
             join,

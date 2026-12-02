@@ -1043,3 +1043,40 @@ fn a_writers_spec_carries_only_the_aliases_it_derives() {
         );
     }
 }
+
+/// A writer's op says who made it, `author` and `origin`, as its signer
+/// likes (da-e0az1): a member's history and `get` name the writer the
+/// signature binds and give what it says as its claim, never the claim
+/// alone, so a writer saying it is the owner is not shown as the owner.
+#[test]
+fn a_writers_author_is_shown_as_its_claim_never_as_who_made_it() {
+    let (a, _b) = chained();
+    let w = Copy::new();
+    admit_writer(&a, &w, &["--fields", "coffee"]);
+    w.ok(&["occur", "coffee", "-y", "-t", "8:00"]);
+    assert!(w.send(&a).0);
+    let mine = w.query("SELECT hid FROM entries WHERE field = 'coffee'");
+    let mut edit = json(&w.query(&format!(
+        "SELECT body FROM ops WHERE hid = '{mine}' AND kind = 'create'"
+    )));
+    edit["kind"] = "update".into();
+    edit["effect"] = serde_json::json!({ "set": { "data.x": 1 } });
+    edit["author"] = "owner@laptop".into();
+    edit["origin"] = serde_json::json!({ "user": "owner", "host": "laptop" });
+    a.ok_in(&["sync", "pipe", "apply"], &signed_as(&w, &a, edit));
+    assert_eq!(x_of(&a, &mine), "1", "the edit applied");
+
+    let says = format!("writer w {} (says owner@laptop)", &w.id()[..10]);
+    let history = a.ok(&["history", &mine]);
+    assert!(history.contains(&format!("author: {says}")), "{history}");
+    assert!(history.contains(&format!("origin: {says}")), "{history}");
+    assert!(!history.contains("author: owner@laptop"), "{history}");
+    assert!(!history.contains("origin: owner@laptop"), "{history}");
+    let sql = format!("SELECT author FROM entries WHERE hid = '{mine}'");
+    assert_eq!(a.query(&sql), says);
+    // `--json` keeps what the op said as it said it, the writer beside it.
+    let edit = &json(&a.ok(&["history", &mine, "--json"]))[0];
+    assert_eq!(edit["origin"]["user"], "owner", "{edit}");
+    assert!(edit["origin"].get("writer").is_none(), "{edit}");
+    assert_eq!(edit["writer"], format!("w {}", &w.id()[..10]), "{edit}");
+}
