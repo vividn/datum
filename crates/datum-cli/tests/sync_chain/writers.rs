@@ -610,3 +610,110 @@ fn a_widening_lands_no_row_written_without_the_right() {
         assert_eq!(held(), "0", "widened to {widen_to}");
     }
 }
+
+/// `w`'s create of `coffee`, logged on its own copy, moved to `slug` with its
+/// create time `minutes` from `of`'s and signed as its next op `to` takes,
+/// its clock as early: what a writer running other code could send.
+fn coffee_at(w: &Copy, to: &Copy, slug: &str, of: &str, minutes: i64) -> (String, String) {
+    w.ok(&["occur", "coffee", "-y", "-t", "9:00"]);
+    let sql = format!(
+        "SELECT body FROM ops WHERE kind = 'create' AND endpoint = '{}'",
+        w.id()
+    );
+    let mut op = json(&w.query(&sql));
+    assert_eq!(op["effect"]["create"]["field"], "coffee");
+    let at = chrono::DateTime::parse_from_rfc3339(of).unwrap();
+    let at = at.with_timezone(&chrono::Utc) + chrono::Duration::minutes(minutes);
+    op["slug"] = slug.into();
+    op["effect"]["create"]["slug"] = slug.into();
+    op["effect"]["create"]["create_time"] = at.to_rfc3339().into();
+    op["deps"] = serde_json::json!({});
+    let hid = op["hid"].as_str().unwrap().to_string();
+    (hid, signed_at(w, to, op, at))
+}
+
+/// ístina's F50 (da-rfax1): a writer's entry of its own field at the slug of
+/// a member's alias, `alias:m`, was one entry with it. Its create time set
+/// earlier, it kept the identity and its next edit rewrote the alias, so the
+/// member's `datum m` ran the writer's command; set later, the row became
+/// its coffee and the alias was gone. Now every copy refuses a writer's
+/// entry at a slug not under its own field, a spec's too, whichever came
+/// first, and a retime moving its own entry there; the alias stands.
+#[test]
+fn a_writers_entry_at_an_aliass_slug_is_refused_at_any_clock() {
+    let refused = |out: std::process::Output, at: &str| {
+        let text = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            text.contains("it writes an entry only at a slug under the entry's own field"),
+            "{at}: {text}"
+        );
+    };
+    for (minutes, fields) in [(-1, "coffee"), (1, "coffee"), (-1, ""), (1, "")] {
+        let at = format!("{minutes} {fields:?}");
+        let (a, b) = chained();
+        let w = Copy::new();
+        let filter: &[&str] = if fields.is_empty() {
+            &[]
+        } else {
+            &["--fields", fields]
+        };
+        admit_writer(&a, &w, filter);
+        assert!(a.send(&b).0, "b hears of w");
+        a.ok(&["alias", "set", "m", "occur tea"]);
+        a.ok(&["setup", "tea", "--kind", "moment"]);
+        let of = |slug: &str| {
+            a.query(&format!(
+                "SELECT create_time FROM entries WHERE slug = '{slug}'"
+            ))
+        };
+        let shown = |c: &Copy| {
+            c.ok(&["alias", "list"])
+                .lines()
+                .any(|l| l == "  m → datum occur tea")
+        };
+
+        for slug in ["alias:m", "spec:tea"] {
+            let (_, op) = coffee_at(&w, &a, slug, &of(slug), minutes);
+            refused(a.run(&["sync", "pipe", "apply"], &op), &at);
+            // b holds the forgery before the alias: refused all the same.
+            b.run(&["sync", "pipe", "apply"], &op);
+        }
+        assert!(a.send(&b).0);
+        for c in [&a, &b] {
+            assert!(shown(c), "{at}");
+            let spec = c.query("SELECT field FROM entries WHERE slug = 'spec:tea'");
+            assert_eq!(spec, "spec", "{at}");
+        }
+
+        // Its own coffee, retimed onto the alias's slug: refused too.
+        let mine = w.query("SELECT hid FROM entries WHERE field = 'coffee' LIMIT 1");
+        let sql = format!("SELECT body FROM ops WHERE hid = '{mine}' AND kind = 'create'");
+        let mut create = json(&w.query(&sql));
+        create["deps"] = serde_json::json!({});
+        a.ok_in(
+            &["sync", "pipe", "apply"],
+            &signed_as(&w, &a, create.clone()),
+        );
+        let mut retime = create;
+        retime["kind"] = "retime".into();
+        retime["slug"] = "alias:m".into();
+        retime["effect"] = serde_json::json!({ "set": { "slug": "alias:m" } });
+        refused(
+            a.run(
+                &["sync", "pipe", "apply"],
+                &signed_as(&w, &a, retime.clone()),
+            ),
+            &at,
+        );
+        // Moving it to the field `alias` beside the slug: an alias, refused.
+        retime["effect"]["set"]["field"] = "alias".into();
+        let out = a.run(&["sync", "pipe", "apply"], &signed_as(&w, &a, retime));
+        let text = String::from_utf8_lossy(&out.stderr);
+        assert!(text.contains("no alias or other entry"), "{at}: {text}");
+        assert!(shown(&a), "{at}");
+        a.send(&b);
+        b.send(&a);
+        assert!(shown(&b), "{at}");
+        assert_eq!(a.hash(), b.hash(), "{at}");
+    }
+}

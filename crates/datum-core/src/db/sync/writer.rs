@@ -10,7 +10,9 @@ use rusqlite::Connection;
 use std::collections::BTreeSet;
 
 use super::chain::{Chain, Filter, Member, Role, Step};
-use super::{belongs_to, endpoint, join, own_alone, read_only, row, Endpoint, Op, READ_ONLY};
+use super::{
+    belongs_to, endpoint, fetch_by_hid, join, own_alone, read_only, row, Endpoint, Op, READ_ONLY,
+};
 use crate::db::{is_meta_field, Db, SPEC_FIELD};
 use crate::entry::Entry;
 use crate::error::{DatumError, Result};
@@ -19,6 +21,12 @@ use crate::ids::Hid;
 /// Why a writer's alias or other entry about the database is refused.
 const WRITES_NO_META: &str = "a writer in the sync chain: it writes entries and their fields' \
      specs, and no alias or other entry about the database";
+
+/// Why a writer's entry at a slug under another field is refused: there it
+/// would be one entry with that field's, an alias's at `alias:<name>` among
+/// them, and take its content or its identity (da-rfax1).
+const WRITES_OWN_SLUG: &str = "a writer in the sync chain: it writes an entry only at a slug \
+     under the entry's own field";
 
 /// Why a writer's change to an entry another copy created is refused.
 const WRITES_OWN: &str = "a writer in the sync chain: it changes only the entries it created";
@@ -47,14 +55,16 @@ fn meta(field: &str) -> bool {
 /// refused, if it is, by the step it is judged by, its fields among it
 /// (da-l0as8): `field` is the one its entry belongs to after it (a spec's,
 /// the field it specifies), `meta` whether its row is an alias or the like,
-/// and `own()` whether the entry is the writer's to change ([`owns`]).
-/// Anyone else's op is no writer's, and passes.
+/// `placed()` whether the slug it gives its row is under the row's own field
+/// ([`placed`]), and `own()` whether the entry is the writer's to change
+/// ([`owns`]). Anyone else's op is no writer's, and passes.
 fn bounds(
     m: Option<&Member>,
     hlc: &str,
     seq: i64,
     field: Option<&str>,
     meta: bool,
+    placed: impl FnOnce() -> Result<bool>,
     own: impl FnOnce() -> Result<bool>,
 ) -> Result<std::result::Result<(), String>> {
     let Some(step) = m.and_then(|m| m.step_at(hlc, seq)) else {
@@ -68,6 +78,7 @@ fn bounds(
     let writes = writes.filter(|w| !w.is_empty());
     Ok(match () {
         _ if meta => Err(WRITES_NO_META.into()),
+        _ if !placed()? => Err(WRITES_OWN_SLUG.into()),
         _ if writes.is_some_and(|w| field.is_none_or(|f| !w.contains(f))) => Err(format!(
             "a writer of {} in the sync chain, and this is {}",
             writes.map_or(String::new(), words),
@@ -98,8 +109,33 @@ pub(super) fn allowed(
         op.seq,
         field,
         meta,
+        || placed(conn, op),
         || owns(chain, op, &creates_of(conn, &op.hid)?),
     )
+}
+
+/// Whether the slug `op`'s effect gives its row, if it gives one, is under
+/// the row's own field, `<field>:…`, as every slug datum derives is: the
+/// field it sets beside it, else the one its entry has here, and with none
+/// here, nowhere. The effect's, never the op's `field`, which its signer
+/// writes as it likes.
+fn placed(conn: &Connection, op: &Op) -> Result<bool> {
+    let Some(r) = op.effect.get("create").or_else(|| op.effect.get("set")) else {
+        return Ok(true);
+    };
+    let Some(slug) = r.get("slug").and_then(|s| s.as_str()) else {
+        return Ok(true);
+    };
+    let field = match r.get("field").and_then(|f| f.as_str()) {
+        Some(f) => Some(f.to_owned()),
+        None => fetch_by_hid(conn, &op.hid)?.map(|e| e.field),
+    };
+    Ok(field.is_some_and(|f| under(slug, &f)))
+}
+
+/// Whether `slug` is under `field`.
+fn under(slug: &str, field: &str) -> bool {
+    slug.split_once(':').is_some_and(|(f, _)| f == field)
 }
 
 /// Every create of `hid` this copy holds, applied, waiting or refused: the
@@ -231,6 +267,7 @@ fn judged(
         i64::MAX,
         field.as_deref(),
         meta(&post.field),
+        || Ok(under(&post.slug.0, &post.field)),
         own,
     )?
     .map_err(|why| format!("this copy is {why}")))
