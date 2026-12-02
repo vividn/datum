@@ -1625,6 +1625,13 @@
 			land();
 			caught = true;
 		}
+		// The first finger down: any finger still counted lost its end (iOS
+		// can send no pointerup or pointercancel, its target redrawn away),
+		// and would make every one-finger pan from then on a pinch (da-qf0b1).
+		if (event.pointerType !== 'mouse' && event.isPrimary && fingers.size) {
+			fingers.clear();
+			commit();
+		}
 		// A gesture let go of is still on screen until its picture comes: a
 		// mouse waits for it, and fingers go on from it.
 		if (zoom?.held && event.pointerType === 'mouse') return;

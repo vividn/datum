@@ -290,6 +290,38 @@ describe('a nowview pan stops at now, and a flick coasts', () => {
 		);
 	});
 
+	// da-qf0b1, vividn on an iPhone: «Sometimes the nowview gets into a state
+	// where I cannot pan, and trying to pan instead rescales it». A finger
+	// whose end never came was still counted, so the next one made a pinch.
+	for (const end of ['no end', 'pointercancel'])
+		test(`a finger down with ${end === 'no end' ? 'its end lost' : 'a pointercancel and no pointerup'}, then a one-finger drag: it pans and scales nothing`, async () => {
+			await withApp(
+				async (app) => {
+					const { page } = app;
+					const box = await seeded(app);
+					await page.evaluate(
+						({ band, end }) => {
+							const el = document.querySelector(band);
+							const r = el.getBoundingClientRect();
+							const at = { pointerId: 999, pointerType: 'touch', isPrimary: true, bubbles: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 };
+							el.dispatchEvent(new PointerEvent('pointerdown', at));
+							if (end === 'pointercancel') el.dispatchEvent(new PointerEvent('pointercancel', at));
+							new MutationObserver(() => el.classList.contains('stretched') && (window.__stretched = true)).observe(el, { attributes: true });
+						},
+						{ band: BAND, end }
+					);
+					await record(page);
+					await flick(page, { x: box.x + 40, y: box.y + box.height / 2 }, 160, { still: 100 });
+					const frames = await settle(page);
+					const up = frames.findLastIndex((f) => f.down) + 1;
+					assert.equal(await page.evaluate(() => window.__stretched ?? false), false, 'the drag scaled the band');
+					assert.ok(shift(frames[0], frames[up - 1]) > 100, 'the drag did not move the band');
+					assert.deepEqual(app.errors, []);
+				},
+				{ ...TOUCH, prepare: (context) => context.addInitScript(draft, soloNowview({ history: '30m' })) }
+			);
+		});
+
 	// A handle is read at rest, on its axis's rightmost tick (da-273ug), so a
 	// pan in hand moves the picture under it, and the handle stays.
 	test('mid-drag, each handle stands where it stands at rest', async () => {
