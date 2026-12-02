@@ -785,8 +785,12 @@
 		}
 	}
 
-	/** Sign this tab in to sync with a passkey, a new one when `make` (da-nf1p4). */
-	const signInHere = (make: boolean) => doing(() => passkeySignIn(make ? () => ask('Name the passkey', 'make', 'datum') : undefined));
+	/** Sign this tab in to sync with a passkey, a new one when `make` (da-nf1p4); an old one's account with no chain list on the relay is told so (da-hapmy). */
+	const signInHere = (make: boolean) =>
+		doing(async () => {
+			const said = await passkeySignIn(make ? () => ask('Name the passkey', 'make', 'datum') : undefined);
+			if (said && !make) failure = said;
+		});
 
 	// The relay drops the account record 7 days after its signing (da-6vmak): read
 	// when it was, signed in and each half hour, no passkey asked.

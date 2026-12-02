@@ -36,14 +36,15 @@
 	/** «Generate an AI code» unfolded (da-f7orx): whether the page's database is in a sync chain, and one with an admin. */
 	let agent = $state<{ chained: boolean } | null>(null);
 	const db = browser ? currentDb() : '';
-	/** Signing in with a passkey (da-zkmjo): the Sync widget's sign-in, and what it says of a failure. */
+	/** Signing in with a passkey (da-zkmjo): the Sync widget's sign-in, what it says of a failure, and of no chain found (da-hapmy). */
 	let signing = $state(false);
 	let signFailure = $state('');
+	let signSaid = $state('');
 	const signIn = async () => {
 		signing = true;
 		signFailure = '';
 		try {
-			await passkeySignIn();
+			signSaid = (await passkeySignIn()) ?? '';
 		} catch (e) {
 			signFailure = (e as Error).message;
 		} finally {
@@ -140,6 +141,8 @@
 		</p>
 		{#if signFailure}<p class="failure" role="alert">{signFailure}</p>{/if}
 	{/if}
+	<!-- Signed in by then, so outside the sign-in's block; gone once signed out. -->
+	{#if signSaid && $account}<p class="said" role="status">{signSaid}</p>{/if}
 	<p>Datum is open source! (AGPL-3.0): <a href={REPO} target="_blank" rel="noopener">github.com/vividn/datum</a></p>
 </div>
 

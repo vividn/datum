@@ -556,7 +556,8 @@ describe('signing in to sync with a passkey', () => {
 		}, AT_DATUM_DAY);
 	});
 
-	test('the welcome signs in with the Sync widget’s sign-in: offered while signed out, gone once in, and the Sync widget then signed in to the same account (da-zkmjo)', async () => {
+	test('the welcome signs in with the Sync widget’s sign-in: offered while signed out, gone once in, and the Sync widget then signed in to the same account; the relay listing no chain of it, it says so, naming the Sync widget’s two remedies, though this device publishes its own chain then (da-zkmjo, da-hapmy)', async () => {
+		const pkarr = pkarrRelay();
 		await withWallClock(async (app) => {
 			const { page } = app;
 			const welcome = page.locator('.host.welcome');
@@ -568,6 +569,11 @@ describe('signing in to sync with a passkey', () => {
 			await newPasskey(page);
 			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
 			const key = await page.locator(`${WIDGET} .signed-in`).getAttribute('title');
+			// A chain of the account's here, and its list lapsed off the relay.
+			assert.equal((await act(app, ['sync', 'new-invite'])).code, 0);
+			await settled(app);
+			assert.equal(pkarr.held.size, 1);
+			pkarr.held.clear();
 			await account(page).getByRole('button', { name: 'Sign out' }).click();
 			await page.evaluate(() => window.datum.shell.open('welcome'));
 			await button.click();
@@ -575,10 +581,14 @@ describe('signing in to sync with a passkey', () => {
 			// Signed in, the welcome offers no sign-in at all.
 			assert.equal(await welcome.getByRole('button', { name: /sign in|passkey/i }).count(), 0);
 			assert.equal(await welcome.locator('.failure').count(), 0);
+			// The relay listed no chain of the account's: said, with what lists one, though this device lists its own now.
+			const said = await welcome.locator('[role="status"].said').innerText();
+			assert.ok(said.includes('Use login key as admin') && said.includes('Renew with passkey'), said);
+			assert.equal(pkarr.held.size, 1);
 			await page.evaluate(() => window.datum.shell.openPlace('sync'));
 			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
 			assert.equal(await page.locator(`${WIDGET} .signed-in`).getAttribute('title'), key);
-		}, { ...AT_DATUM_DAY, home: null, prepare: pkarrRelay().prepare });
+		}, { ...AT_DATUM_DAY, home: null, prepare: pkarr.prepare });
 	});
 
 	test('the welcome says what the Sync widget says of a passkey with no PRF, and stays signed out (da-zkmjo)', async () => {
@@ -648,14 +658,15 @@ describe('signing in to sync with a passkey', () => {
 			(a) =>
 				withWallClock(async (b) => {
 					assert.equal(await signIn(a, PRF), KEY);
-					// Signed in with no chain of the account's, a device publishes nothing.
-					await record(a);
+					// Signed in with no chain of the account's, a device publishes nothing, and the relay holds none (da-hapmy).
+					assert.equal(await record(a), false);
 					assert.equal(pkarr.held.size, 0);
 					assert.equal((await a.run(['occur', 'tea'])).code, 0);
 					assert.equal((await withPrf(a, ['sync', 'new-invite'])).code, 0);
 					const { chain } = await chainOf(a);
 					await until(() => a.page.evaluate(() => window.datum.sync.states().datum?.endpoint), Boolean);
-					await record(a);
+					// What it found, not what it published: the relay held none (da-hapmy).
+					assert.equal(await record(a), false);
 					assert.equal(pkarr.held.size, 1);
 					const [body] = pkarr.held.values();
 
@@ -664,12 +675,12 @@ describe('signing in to sync with a passkey', () => {
 					const other = await b.run(['sync', 'account', '--read', body.toString('hex')]);
 					assert.notEqual(other.code, 0);
 					assert.match(other.stderr, /not this account's record/);
-					await record(b, '08'.repeat(32));
+					assert.equal(await record(b, '08'.repeat(32)), false);
 					assert.equal((await chainOf(b)).chain, null);
 
 					// The same account's: it joins a's chain, which never invited it, and syncs.
 					assert.equal(await signIn(b, PRF), KEY);
-					await record(b);
+					assert.equal(await record(b), true);
 					await until(() => countOf(b, 'tea'), (n) => n === 1, 75000);
 					assert.equal((await chainOf(b)).chain, chain);
 					await until(async () => (await verifyOf(a)) === (await verifyOf(b)), Boolean, 30000);

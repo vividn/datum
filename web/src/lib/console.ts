@@ -82,8 +82,8 @@ export interface DatumConsole {
 		login(link: string): Promise<void>;
 		/** Join the account's `chain` through `members` (addresses as JSON), with no invite. */
 		accountJoin(db: string, chain: string, members: string[], prf: string): Promise<SyncReport>;
-		/** Read the account record, join what it lists, publish it again (da-rnxp4), with the passkey's PRF output (da-k04lr). */
-		accountRecord(prf: string): Promise<void>;
+		/** Read the account record, join what it lists, publish it again (da-rnxp4), with the passkey's PRF output (da-k04lr); whether the relay held one when read. */
+		accountRecord(prf: string): Promise<boolean>;
 		/** Read when the relay's account record was signed, no passkey asked (da-6vmak): the Sync widget's half-hourly read. */
 		recordSigned(): Promise<void>;
 		/** `datum --db <db> <argv>`, a `sync` act, approved with a passkey when the chain is locked (`syncAct`). */

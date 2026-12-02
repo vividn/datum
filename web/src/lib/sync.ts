@@ -926,16 +926,25 @@ export async function proveSignIn(admins: { key: string; label: string }[]): Pro
  * Sign this tab in with a passkey (da-nf1p4), a new one when `name` gives its
  * label (none given, nothing is done), and join the account's chains this
  * device is not in yet (da-rnxp4) while the passkey's answer is in hand:
- * nothing keeps it after (da-k04lr). The Sync widget's and the welcome's, so
- * the two say the same of a failure (da-zkmjo).
+ * nothing keeps it after (da-k04lr). The Sync widget's, the welcome's and
+ * the gear's, so they say the same of a failure (da-zkmjo). What to say
+ * where the relay holds no chain list of the account's, so nothing could be
+ * joined (da-hapmy); else null.
  */
-export async function passkeySignIn(name?: () => Promise<string | null | undefined>): Promise<void> {
+export async function passkeySignIn(name?: () => Promise<string | null | undefined>): Promise<string | null> {
 	if (!(await prfOffered())) throw new Error(NO_PRF);
 	const label = name && (await name());
-	if (name && !label) return;
+	if (name && !label) return null;
 	const { prf } = await signedIn(label || undefined);
-	await syncAccountRecord(prf);
+	return (await syncAccountRecord(prf)) ? null : NO_CHAIN_LIST;
 }
+
+/**
+ * A sign-in that found no chain list on the relay (da-hapmy), its two causes: a chain is listed only once the
+ * account is its admin, and the list lapses 7 days after its signing (vividn's was the first, 2026-12-02).
+ */
+export const NO_CHAIN_LIST =
+	'Signed in, but the relay listed no chains of this account, so none from another device was joined. A chain is listed once this account is its admin («Use login key as admin» in Sync on a device that has it), and the list lapses 7 days after it was last renewed («Renew with passkey» there). Then sign in here again.';
 
 /**
  * Join `chain`, the signed-in account's, into `db` with no other device's
@@ -967,7 +976,7 @@ export async function syncLogin(link: string, prf?: string): Promise<void> {
 
 /** n0's pkarr relay (iroh's `N0_DNS_PKARR_RELAY_PROD`); a test names its own as `datum.pkarrRelay`. */
 const PKARR = 'https://dns.iroh.link/pkarr';
-let recording: Promise<void> = Promise.resolve();
+let recording: Promise<unknown> = Promise.resolve();
 /** How long n0's relay keeps the record past its signing (iroh-dns-server's `eviction`, 7 days). */
 export const RECORD_KEPT_MS = 7 * 86_400_000;
 const signedAt = writable<number | null | undefined>(undefined);
@@ -998,15 +1007,16 @@ function pkarr(): string {
  * n0's relay drops a packet 7 days after the time it was signed at, and a
  * PUT of the same bytes keeps that time (iroh-dns-server's eviction,
  * da-6vmak): only signing again keeps the record. `recordSigned` is when the
- * record held was, which the Sync widget offers to renew.
+ * record held was, which the Sync widget offers to renew. Whether the relay
+ * held one when read, before this device published its own (da-hapmy).
  */
-export function syncAccountRecord(prf: string): Promise<void> {
+export function syncAccountRecord(prf: string): Promise<boolean> {
 	const next = recording.then(() => accountRecord(prf));
 	recording = next.catch(() => {});
 	return next;
 }
 
-async function accountRecord(prf: string): Promise<void> {
+async function accountRecord(prf: string): Promise<boolean> {
 	const env = [`DATUM_ACCOUNT=${prf}`];
 	const { name } = JSON.parse(await ran(accountArgv(), env)) as { name: string };
 	const url = `${pkarr()}/${name}`;
@@ -1030,10 +1040,11 @@ async function accountRecord(prf: string): Promise<void> {
 	}
 	// Past what one packet holds, the joins still happen; the record stays as it was.
 	if (refused) throw refused;
-	if (!body || body === held) return;
+	if (!body || body === held) return !!held;
 	const put = await fetch(url, { method: 'PUT', body: Uint8Array.from(body.match(/../g) ?? [], (h) => parseInt(h, 16)) });
 	if (!put.ok) throw new Error(`the account record could not be published (${put.status})`);
 	signedAt.set(signedOf(body));
+	return !!held;
 }
 
 /**
