@@ -179,6 +179,12 @@ describe('what a selection puts on the command line', () => {
 		assert.equal(relArg(5 + 5 / 60), '-t -5m5s', 'off the five-minute mark, no -q');
 		assert.equal(relArg(119.6 / 60), '-t -2', 'to the second: 119.6 s is two minutes');
 	});
+
+	test('a time ahead of now says -t +N, with no -q (da-nv4g5)', () => {
+		assert.equal(relArg(-60), '-t +60', 'the CLI reads -t +60 as an hour ahead');
+		assert.equal(relArg(-5), '-t +5', '-q is only ever back');
+		assert.equal(relArg(-1.5), '-t +1m30s');
+	});
 });
 
 describe('how finely a tap says its time follows the window', () => {

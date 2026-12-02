@@ -268,6 +268,63 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 			});
 		});
 
+		// vremya on da-fp5e5: a drag's own click told from a tap by its time, 300 ms, toggled the section on a device
+		// busy between the lift and the click. A busy device here: each lift holds the main thread 400 ms after its
+		// pointerup and mouseup, before the click.
+		test('a drag’s own click, late behind a busy lift, is still the drag’s: the clock’s and a pill’s toggle nothing', async () => {
+			await at(async ({ page }) => {
+				await page.evaluate(() => {
+					window.clicked = [];
+					addEventListener('click', (e) => {
+						const on = e.target.closest('[data-when-clock], [data-part]');
+						window.clicked.push(on ? (on.getAttribute('data-part') ?? 'clock') : e.target.className || e.target.tagName);
+					}, true);
+					addEventListener('mouseup', () => {
+						for (const t = performance.now(); performance.now() - t < 400; );
+					});
+				});
+				/** Pressed on `selector` and moved `dx`, or back to it where it stops following the finger, so the lift is on it. */
+				const drag = async (selector, dx) => {
+					const c = mid(await box(page, selector));
+					await page.evaluate(() => (window.clicked = []));
+					await page.mouse.move(c.x, c.y);
+					await page.mouse.down();
+					for (let d = 4; d <= Math.abs(dx); d += 4) {
+						const x = c.x + Math.sign(dx) * d;
+						await page.mouse.move(x, c.y);
+						const on = mid(await box(page, selector)).x;
+						if (d > 8 && Math.abs(on - x) > 2) {
+							await page.mouse.move(on, c.y);
+							break;
+						}
+					}
+					await page.mouse.up();
+					await glided(page);
+					return page.evaluate(() => window.clicked);
+				};
+				const way = (await page.locator(WHEN).evaluate((w) => w.classList.contains('right'))) ? -1 : 1;
+				assert.equal(await page.locator(CLOCK).getAttribute('aria-expanded'), 'false');
+				// As far as the clock follows, which opens it: a phone's column at its full width, a desktop's past half of it.
+				const clicks = await drag(CLOCK, way * 160);
+				assert.ok(clicks.includes('clock'), `the drag's click did not reach the clock, so nothing here is tested: ${clicks}`);
+				assert.equal(await page.locator(CLOCK).getAttribute('aria-expanded'), 'true', 'the drag opened it, and its late click closed it again');
+
+				await page.evaluate(() => window.datum.cursor.point({ rel: 5 }));
+				const pill = `${WHEN} .pill[data-pill="time"] .said`;
+				await page.locator(pill).waitFor();
+				const full = await page.locator(pill).getAttribute('aria-expanded');
+				// Just past the slop: the pill is narrow, and a lift off it clicks no button.
+				const pillClicks = await drag(pill, 8);
+				assert.ok(pillClicks.includes('time'), `the drag's click did not reach the pill, so nothing here is tested: ${pillClicks}`);
+				assert.equal(await page.locator(pill).getAttribute('aria-expanded'), full, 'the pill dragged, its late click toggled the options');
+				assert.notEqual((await pills(page)).join(), 'time:-q', 'the drag moved no time');
+
+				// A tap is still a tap after a drag.
+				await page.locator(pill).click();
+				await until(() => page.locator(pill).getAttribute('aria-expanded'), (e) => e !== full);
+			});
+		});
+
 		test('wide, a × beside each indicator clears it alone; in its column, none', async () => {
 			await at(async ({ page }) => {
 				await open(page);

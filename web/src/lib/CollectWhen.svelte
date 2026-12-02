@@ -392,10 +392,15 @@
 
 	/** Px of drag for the first minute. */
 	const JOG_PX = 6;
-	/** How a click right after a drag is told from one: it is the drag's own. */
-	const JOG_CLICK_MS = 300;
 	let jog: { kind: 'time' | 'dur'; x: number; was: Cursor; moved: boolean } | null = null;
-	let jogged = -Infinity;
+	/**
+	 * The next click is the drag's own: set by a drag's lift, taken by that
+	 * click, and cleared by the next press, so a click a busy device delays is
+	 * still the drag's, never a tap (da-fp5e5). A keyboard's click (`detail`
+	 * 0) is a tap whatever is set: a drag lifted off the button has none.
+	 */
+	let jogged = false;
+	const own = (e: MouseEvent, was: boolean) => was && e.detail > 0;
 	/**
 	 * A press on `time` or `dur`, or its pill, followed on the window until it
 	 * lifts, as the options' drag is: the word it began on is a pill after its
@@ -403,6 +408,7 @@
 	 * lift went elsewhere, leaving a drag a later hover moved (canary on #1792).
 	 */
 	function jogDown(kind: 'time' | 'dur', down: PointerEvent) {
+		jogged = false;
 		if (kind === 'dur' ? lengthOff : disabled) return;
 		// Nothing chosen yet: a time from now, a length from none.
 		const was = get(pointed) ?? { at: new Date(), rel: 0 };
@@ -433,10 +439,10 @@
 		pointAt({ ...where(c), span: Math.abs(axis), ahead: axis < 0 });
 	}
 	function jogUp() {
-		if (jog?.moved) jogged = performance.now();
+		jogged = !!jog?.moved;
 		jog = null;
 	}
-	const tapped = () => performance.now() - jogged > JOG_CLICK_MS && toggle();
+	const tapped = (e: MouseEvent) => (own(e, jogged) ? (jogged = false) : toggle());
 
 	// ---- the clock DRAGGED (da-34v9m) -----------------------------------
 
@@ -448,8 +454,9 @@
 	 * then the options open past it as it goes on; let go, it rests closed,
 	 * at its column, or fully open, by how far it went.
 	 */
-	let clockDragged = -Infinity;
+	let clockDragged = false;
 	function clockDown(down: PointerEvent) {
+		clockDragged = false;
 		const half = () => natural / 2;
 		const past = () => optionsWidth || OPTIONS_PX;
 		// The options open over at most OPTIONS_DRAG_PX of the finger, so a desktop's wide ones close within the screen;
@@ -471,7 +478,7 @@
 			removeEventListener('pointerup', end);
 			removeEventListener('pointercancel', end);
 			if (!drag) return;
-			clockDragged = performance.now();
+			clockDragged = true;
 			toggled = true;
 			const w = drag.w + drag.more;
 			drag = null;
@@ -492,7 +499,7 @@
 		addEventListener('pointerup', end);
 		addEventListener('pointercancel', end);
 	}
-	const clockTapped = () => performance.now() - clockDragged > JOG_CLICK_MS && toggleShown();
+	const clockTapped = (e: MouseEvent) => (own(e, clockDragged) ? (clockDragged = false) : toggleShown());
 
 	/**
 	 * Escape takes the options in, before anything under them: heard on the
