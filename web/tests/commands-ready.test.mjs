@@ -188,7 +188,7 @@ describe('collect: 1-click and 2-click', () => {
 	const chip = (page, state) => page.locator(`${VIEW} [data-state="${state}"]`);
 	const kinds = (page) => page.evaluate(() => window.datum.bar.pills().map((p) => `${p.kind}:${p.text}`));
 	/** The `switch` lines run, dry runs (the nowview's preview) left out. */
-	const switches = async (seen) => (await seen()).filter((a) => a[0] === 'change' && !a.includes('--dry-run'));
+	const switches = async (seen) => (await seen()).filter((a) => ['change', 'good', 'bad'].includes(a[0]) && !a.includes('--dry-run'));
 	/** Chosen, not logged: the chip ringed, its pill beside the field's and the time's, and the lead ready. */
 	async function chosen(app, seen, state) {
 		const { page } = app;
@@ -200,11 +200,14 @@ describe('collect: 1-click and 2-click', () => {
 		await app.idle();
 		assert.deepEqual(await switches(seen), [], 'choosing logged');
 	}
-	/** Logged with the time set, and collect back at rest with no pills. */
-	async function logged(app, seen, state) {
+	/**
+	 * Logged with the time set, and collect back at rest with no pills: a
+	 * state's tap as its own word (da-9frv2), the lead as the command it is.
+	 */
+	async function logged(app, seen, state, line = [state, '-q']) {
 		const { page } = app;
 		await until(() => switches(seen), (s) => s.length === 1);
-		assert.deepEqual(await switches(seen), [['change', 'mood', state, '-q']]);
+		assert.deepEqual(await switches(seen), [line]);
 		await page.locator(`${VIEW} [data-field="coffee"]`).waitFor();
 		await until(() => kinds(page), (k) => k.length === 0);
 		await app.idle();
@@ -239,11 +242,12 @@ describe('collect: 1-click and 2-click', () => {
 			// The clock is held: a minute on, so the tap's moment has an instant of its own.
 			await app.clock.forward(60_000);
 			const seen = await app.spyOnRunner();
-			const runs = async () => (await seen()).filter((a) => ['moment', 'on', 'off'].includes(a[0]) && !a.includes('--dry-run'));
+			// Each runs its own word (da-9frv2): `coffee` is `moment coffee`, `walk` `on walk`, `walke` `off walk`.
+			const runs = async () => (await seen()).filter((a) => ['coffee', 'walk', 'walke'].includes(a[0]) && !a.includes('--dry-run'));
 			for (const [name, line] of [
-				['coffee', ['moment', 'coffee']],
-				['walk', ['on', 'walk']],
-				['walk', ['off', 'walk']]
+				['coffee', ['coffee']],
+				['walk', ['walk']],
+				['walk', ['walke']]
 			]) {
 				const before = (await runs()).length;
 				await open(page, name);
@@ -274,7 +278,7 @@ describe('collect: 1-click and 2-click', () => {
 				await open(page, 'coffee');
 				await page.locator(`${VIEW} [data-open-field]`).waitFor();
 				await app.idle();
-				assert.deepEqual((await seen()).filter((a) => a[0] === 'moment' && !a.includes('--dry-run')), [], 'the tap logged');
+				assert.deepEqual((await seen()).filter((a) => ['moment', 'coffee'].includes(a[0]) && !a.includes('--dry-run')), [], 'the tap logged');
 				await page.locator(`${VIEW} [data-back]`).click();
 
 				seen = await app.spyOnRunner();
@@ -283,7 +287,7 @@ describe('collect: 1-click and 2-click', () => {
 				await chip(page, 'bad').click();
 				await chosen(app, seen, 'bad');
 				await lead(page).click();
-				await logged(app, seen, 'bad');
+				await logged(app, seen, 'bad', ['change', 'mood', 'bad', '-q']);
 
 				// The clock is held: a minute on, so the next switch has an instant of its own.
 				await app.clock.forward(60_000);
@@ -311,7 +315,8 @@ describe('collect: 1-click and 2-click', () => {
 		await landed().catch(() => {});
 		await page.mouse.up();
 	}
-	const runs = async (seen, verb) => (await seen()).filter((a) => a[0] === verb && !a.includes('--dry-run'));
+	/** The writes whose first word is one of `words`: a press runs a field's own word (da-9frv2), a line its command. */
+	const runs = async (seen, ...words) => (await seen()).filter((a) => words.includes(a[0]) && !a.includes('--dry-run'));
 
 	for (const how of ['a long press', 'a right click']) {
 		test(`1-click: ${how} on a moment opens it with its pill and logs nothing, and Escape takes the pill`, async () => {
@@ -324,7 +329,7 @@ describe('collect: 1-click and 2-click', () => {
 				await opened();
 				assert.deepEqual(await kinds(page), ['field:coffee']);
 				await app.idle();
-				assert.deepEqual(await runs(seen, 'moment'), [], 'the hold logged');
+				assert.deepEqual(await runs(seen, 'moment', 'coffee'), [], 'the hold logged');
 
 				await page.keyboard.press('Escape');
 				await page.locator(`${VIEW} [data-field="coffee"]`).waitFor();
@@ -342,22 +347,22 @@ describe('collect: 1-click and 2-click', () => {
 					await page.locator(`${VIEW} [data-field="tea"]`).waitFor();
 					const seen = await app.spyOnRunner();
 
-					await hold(page, 'coffee', how, () => until(() => runs(seen, 'moment'), (r) => r.length === 1));
-					await until(() => runs(seen, 'moment'), (r) => r.length === 1);
-					assert.deepEqual(await runs(seen, 'moment'), [['moment', 'coffee']]);
+					await hold(page, 'coffee', how, () => until(() => runs(seen, 'coffee'), (r) => r.length === 1));
+					await until(() => runs(seen, 'coffee'), (r) => r.length === 1);
+					assert.deepEqual(await runs(seen, 'moment', 'coffee'), [['coffee']]);
 					await app.idle();
 					assert.equal(await page.locator(`${VIEW} [data-open-field]`).count(), 0, 'the hold opened coffee');
 
 					await hold(page, 'tea', how, () => page.waitForFunction(() => document.querySelector('.prompt-bar input').value !== ''));
 					await page.waitForFunction(() => document.querySelector('.prompt-bar input').value.startsWith('moment tea'));
-					assert.deepEqual(await runs(seen, 'moment'), [['moment', 'coffee']], 'the hold ran a field with a key to type');
+					assert.deepEqual(await runs(seen, 'moment', 'coffee', 'tea'), [['coffee']], 'the hold ran a field with a key to type');
 					await page.locator('.prompt-bar input').fill('');
 
 					await hold(page, 'mood', how, () => chip(page, 'good').waitFor());
 					await chip(page, 'good').waitFor();
 					assert.deepEqual(await kinds(page), ['field:mood']);
 					await app.idle();
-					assert.deepEqual(await runs(seen, 'change'), [], 'the hold logged a state');
+					assert.deepEqual(await runs(seen, 'change', 'mood', 'good', 'bad'), [], 'the hold logged a state');
 					assert.deepEqual(app.errors, []);
 				},
 				{ ...DESKTOP, desk: { ...JSON.parse(PAGE), designedFor: 'desktop' } }

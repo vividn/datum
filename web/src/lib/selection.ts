@@ -166,7 +166,9 @@ export function withPills(
 	// (`-q`, `-t -7`: collect's −5m, a relative selection) goes with `-r`,
 	// and moves each entry from its own time.
 	const shift = takes === grammar?.get('retime') && used.some((p) => p.kind === 'time' && /^-(q+|t [+-]\S+)$/.test(p.text));
-	const rest = [...(shift ? ['-r'] : []), ...used.filter((p) => p !== hid && p !== field).flatMap((p) => shellSplit(pillWord(p)))];
+	// A state is the word after its field, so a press's head is one its state's alias runs (da-9frv2).
+	const after = used.filter((p) => p !== hid && p !== field).sort((a, b) => +(b.kind === 'state') - +(a.kind === 'state'));
+	const rest = [...(shift ? ['-r'] : []), ...after.flatMap((p) => shellSplit(pillWord(p)))];
 	return {
 		argv: [...argv.slice(0, 1), ...ids, ...argv.slice(1), ...(field ? [field.text] : []), ...rest],
 		used

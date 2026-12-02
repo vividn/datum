@@ -110,6 +110,14 @@ export interface FieldButton {
 	keys: Key[];
 	/** A state's keys where it declares its own (`stateKeysOf`): a switch to it frames these. */
 	stateKeys: Record<string, Key[]>;
+	/** `fields --json`'s `words`: what a press may say instead of its command (`shortest`). */
+	words?: Word[];
+}
+
+/** A word that logs to a field by the database's aliases, and the command it runs, as `fields --json` resolves it (da-9frv2). */
+export interface Word {
+	word: string;
+	runs: string[];
 }
 
 /**
@@ -250,6 +258,8 @@ export interface FieldListing {
 	never_false?: boolean;
 	/** datum logs the field itself and no one taps it: `timezone`'s row alone (da-cyq92). */
 	own?: boolean;
+	/** The words that log to it, each with the command it runs (da-9frv2). */
+	words?: Word[];
 }
 
 /** One row of `datum now --json`'s `active`. */
@@ -277,7 +287,7 @@ export function buttonsFor(listing: FieldListing[], active: NowActive[] = []): F
 	const now = new Map(active.map((a) => [a.field, a.state]));
 	return [...listing]
 		.sort((a, b) => a.y - b.y)
-		.map(({ field, spec, states, color, state_colors, ignored, finished, y, height, never_false, own }) => {
+		.map(({ field, spec, states, color, state_colors, ignored, finished, y, height, never_false, own, words }) => {
 			const shape = kindFor(spec ?? undefined, states);
 			// An object's key is painted as its label is, in its id's color (da-ze020).
 			const objects = shape.kind === 'change' ? Object.entries(shape.objects ?? {}) : [];
@@ -292,6 +302,7 @@ export function buttonsFor(listing: FieldListing[], active: NowActive[] = []): F
 				glyph: spec?.symbol ?? undefined,
 				neverFalse: never_false || (!!spec?.never_false && !spec.allowed_states?.includes('false')),
 				...(own ? { own } : {}),
+				...(words?.length ? { words } : {}),
 				...standing(now, field),
 				y,
 				height,
@@ -729,6 +740,24 @@ export function pressArgv(button: FieldButton, state?: string): string[] {
 	const { kind } = button.shape;
 	if (kind === 'on/off') return [button.current ? 'off' : 'on', button.field];
 	return kind === 'change' ? ['change', button.field, typedState(button, state ?? '')] : [kind, button.field];
+}
+
+/**
+ * A press's argv said the shortest way that runs the same line (da-9frv2,
+ * vividn, 2026-12-02: «as much as possible the entries should reflect the
+ * minimum way of entering it in»): the longest head of `argv` one of its
+ * field's `words` runs, the CLI's own alias index, swapped for that word,
+ * so `moment smoke -t 9` is `smoke -t 9`, `change posture ochair` is
+ * `ochair`. An alias splices its command in front of the words after it, so
+ * the two are one line. `cut` is how many words of `argv` the word stands
+ * for, 0 where none does and the argv is as it was.
+ */
+export function shortest(argv: string[], fields: FieldButton[]): { argv: string[]; cut: number } {
+	const words = fields.find((b) => b.field === argv[1])?.words ?? [];
+	// `backups` the page answers itself (#lib/dbio.ts); the CLI lists no word that is a command.
+	const heads = words.filter((w) => w.word !== 'backups' && w.runs.length <= argv.length && w.runs.every((t, i) => t === argv[i]));
+	const best = heads.reduce<Word | null>((a, w) => (!a || w.runs.length > a.runs.length || (w.runs.length === a.runs.length && w.word.length < a.word.length) ? w : a), null);
+	return best ? { argv: [best.word, ...argv.slice(best.runs.length)], cut: best.runs.length } : { argv, cut: 0 };
 }
 
 /**

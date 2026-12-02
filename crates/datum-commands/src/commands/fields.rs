@@ -16,7 +16,7 @@ use datum_core::timezone_field::{state_zone, TIMEZONE_FIELD};
 use datum_core::visible::visible;
 use serde_json::{json, Value as JsonValue};
 
-use crate::args::{FieldsArgs, ShowFlag};
+use crate::args::{DbAliasResolver, FieldsArgs, ShowFlag};
 use crate::commands::render_helpers::field_positions;
 use crate::commands::spec::spec_json;
 use crate::render::colors::{field_hex, state_rgb};
@@ -278,6 +278,10 @@ fn listing(db: &Db, by_field: &BTreeMap<String, Vec<JsonValue>>) -> Result<JsonV
                 // that it has no off, whatever its spec row says, and that it
                 // is datum's own, logged as the zone moves and never tapped,
                 // so the collect widget draws no button for it (da-cyq92).
+                let words = words_for(&DbAliasResolver::new(db), field, spec);
+                if !words.is_empty() {
+                    row["words"] = json!(words);
+                }
                 if field == TIMEZONE_FIELD {
                     row["zone"] = json!(latest.get(field).and_then(state_zone));
                     row["never_false"] = json!(true);
@@ -287,6 +291,41 @@ fn listing(db: &Db, by_field: &BTreeMap<String, Vec<JsonValue>>) -> Result<JsonV
             })
             .collect(),
     ))
+}
+
+/// The words that log to `field` by this database's aliases, each with the
+/// command it runs (da-9frv2): its own word, `<field>e` and a word per
+/// allowed state, as the line's resolver expands them, a user alias
+/// shadowing one included. A word is listed only where it expands to a
+/// command on `field`, that command named as the help table names it
+/// (`occur` is `moment`), so datum.day swaps a press's command for the word
+/// only where the two are one line.
+fn words_for(
+    resolver: &impl datum_parse::alias::Resolver,
+    field: &str,
+    spec: Option<&datum_core::field_spec::FieldSpec>,
+) -> Vec<JsonValue> {
+    let states = spec
+        .and_then(|s| s.allowed_states.as_deref())
+        .unwrap_or_default();
+    [field.to_string(), format!("{field}e")]
+        .into_iter()
+        .chain(states.iter().cloned())
+        // A word that is a command too runs the field (da-9leah), but the
+        // page answers some commands itself (`sync`, `undo`, `help`): never
+        // offered as a press.
+        .filter(|word| {
+            datum_parse::help::find_command(word).is_none()
+                && !matches!(word.as_str(), "help" | "repl")
+        })
+        .filter_map(|word| {
+            let mut runs = resolver.lookup(&word)?.tokens;
+            let (command, _) = datum_parse::help::find_command(runs.first()?)?;
+            runs[0] = command.name.to_string();
+            (runs.get(1).map(String::as_str) == Some(field))
+                .then(|| json!({"word": word, "runs": runs}))
+        })
+        .collect()
 }
 
 #[cfg(test)]

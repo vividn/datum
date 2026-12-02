@@ -67,8 +67,9 @@ async function withMood(app) {
 
 /**
  * A press that runs nobody typed: in collect, a field and then one of its
- * states, which logs at once (da-w6437). The run is `switch` with the pills
- * after it, so `switch` is what the ghost says, the pills beside it.
+ * states, which logs at once (da-w6437). The run is the state's own word,
+ * which runs `change mood <state>` (da-9frv2), so the word is what the ghost
+ * says, and the field's and the state's pills go into it.
  */
 async function press(page, state = 'good') {
 	await page.locator('.bar [data-field="mood"]').click();
@@ -151,7 +152,7 @@ describe('the ghost', () => {
 
 			const saw = await app.watchGhosts();
 			await press(page);
-			const { values, look } = await ghostOf(saw, 'change');
+			const { values, look } = await ghostOf(saw, 'good');
 			assert.deepEqual(values, [''], 'the press became the input’s value');
 
 			// Dimmer than a typed line, and brighter than the placeholder it
@@ -200,7 +201,7 @@ describe('the ghost', () => {
 			// is known to be another element and not the same one living on.
 			const saw = await app.watchGhosts();
 			await press(page);
-			assert.deepEqual((await ghostOf(saw, 'change')).values, ['']);
+			assert.deepEqual((await ghostOf(saw, 'good')).values, ['']);
 
 			await press(page, 'bad');
 			// A fresh element AND a fade starting over: the element's own
@@ -209,7 +210,7 @@ describe('the ghost', () => {
 				.waitForFunction(() => window.__datumGhosts.some((g) => g.look.nth === 2) && window.__datumGhosts)
 				.then((h) => h.jsonValue());
 			const second = ghosts.find((g) => g.look.nth === 2);
-			assert.equal(second.line, 'change');
+			assert.equal(second.line, 'bad');
 			assert.ok(second.look.age < 400, `the second ghost's fade began ${second.look.age}ms in`);
 			assert.deepEqual([...new Set(ghosts.map((g) => g.count))], [1], 'two ghosts at once');
 		});
@@ -223,7 +224,7 @@ describe('the ghost', () => {
 
 			const saw = await app.watchGhosts();
 			await press(page);
-			assert.deepEqual((await ghostOf(saw, 'change')).values, ['']);
+			assert.deepEqual((await ghostOf(saw, 'good')).values, ['']);
 
 			// A key that types nothing, so what clears the ghost is the
 			// keystroke itself and not the box turning non-empty. Read in the
@@ -275,7 +276,7 @@ describe('the ghost', () => {
 
 				const saw = await app.watchGhosts();
 				await press(page);
-				const { values, look } = await ghostOf(saw, 'change');
+				const { values, look } = await ghostOf(saw, 'good');
 				assert.deepEqual(values, ['']);
 				assert.equal(look.animations, 0, 'the ghost fades for a reader who asked for no motion');
 				await gone(page);

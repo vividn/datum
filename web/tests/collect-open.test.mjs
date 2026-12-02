@@ -336,8 +336,9 @@ describe('a field opened in collect', () => {
 			assert.equal(await page.locator(`${OPEN} [data-off] [data-repeat]`).count(), 0, 'work is on: off says !');
 			const seen = await app.spyOnRunner();
 			await page.locator(`${OPEN} [data-off]`).click();
-			await page.waitForFunction(() => window.__datumSeen.some((a) => a[0] === 'off'));
-			assert.deepEqual((await seen()).find((a) => a[0] === 'off' && !a.includes('--dry-run')), ['off', 'work']);
+			// `worke`, the word that runs `off work` (da-9frv2); its dry run says `off`.
+			await page.waitForFunction(() => window.__datumSeen.some((a) => a[0] === 'worke'));
+			assert.deepEqual((await seen()).find((a) => a[0] === 'worke'), ['worke']);
 			await app.idle();
 			const [row] = JSON.parse((await app.run(['tail', 'work', '-n', '1', '--json'])).stdout).rows;
 			assert.equal(row.state, false);
@@ -353,8 +354,9 @@ describe('a field opened in collect', () => {
 			await page.locator(`${OPEN} [data-off]`).waitFor();
 			const seen = await app.spyOnRunner();
 			await page.locator(`${OPEN} [data-off]`).click({ button: 'right' });
-			await page.waitForFunction(() => window.__datumSeen.some((a) => a[0] === 'off'));
-			assert.deepEqual((await seen()).find((a) => a[0] === 'off' && !a.includes('--dry-run')), ['off', 'work']);
+			// `worke`, the word that runs `off work` (da-9frv2); its dry run says `off`.
+			await page.waitForFunction(() => window.__datumSeen.some((a) => a[0] === 'worke'));
+			assert.deepEqual((await seen()).find((a) => a[0] === 'worke'), ['worke']);
 			await app.idle();
 			const [row] = JSON.parse((await app.run(['tail', 'work', '-n', '1', '--json'])).stdout).rows;
 			assert.equal(row.state, false);
@@ -654,7 +656,7 @@ describe('a field opened in collect', () => {
 				await page.locator(`${OPEN} [data-state="fast"]`).click();
 				await page.locator(OPEN).waitFor({ state: 'detached' });
 				await button.waitFor();
-				assert.ok((await held(page)).some((a) => a[0] === 'change' && a.includes('fast') && !a.includes('--dry-run')), 'the fields waited for the write');
+				assert.ok((await held(page)).some((a) => a[0] === 'fast'), 'the fields waited for the write');
 				// Its pill, still on the bar while the write waits, opens nothing.
 				await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 				assert.equal(await page.locator(OPEN).count(), 0, 'the field opened again before its write ran');
@@ -667,7 +669,7 @@ describe('a field opened in collect', () => {
 			assert.equal(row.state, 'fast');
 			// Refused, its pills stay, and the field is open again for another try.
 			await openPace();
-			release = await hold(page, ['change'], ['change']);
+			release = await hold(page, ['slow'], ['slow']);
 			try {
 				await page.locator(`${OPEN} [data-state="slow"]`).click();
 				await page.locator(OPEN).waitFor({ state: 'detached' });
@@ -686,11 +688,12 @@ describe('a field opened in collect', () => {
 			const STATE = (s) => page.locator(`${OPEN} [data-state="${s}"]`);
 			const settle = () => page.evaluate(() => new Promise((r) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 100)));
 			const landOne = async () => (await page.evaluate(() => window.__held.shift().go()), settle());
-			const writes = async () => (await held(page)).filter((a) => a[0] === 'change' && !a.includes('--dry-run')).length;
+			// A state's tap runs its own word (da-9frv2).
+			const writes = async () => (await held(page)).filter((a) => ['slow', 'fast'].includes(a[0])).length;
 			await button.click();
 			await STATE('fast').waitFor();
 			await app.idle();
-			let release = await hold(page, ['change']);
+			let release = await hold(page, ['slow', 'fast']);
 			try {
 				// The field again while the write waits, and the write lands: the field stays open.
 				await STATE('fast').click();
@@ -703,7 +706,7 @@ describe('a field opened in collect', () => {
 				await release();
 			}
 			// The field still open from above. A state, the field again, another state: two writes waiting, the first lands.
-			release = await hold(page, ['change']);
+			release = await hold(page, ['slow', 'fast']);
 			try {
 				await STATE('slow').click();
 				await page.locator(OPEN).waitFor({ state: 'detached' });
@@ -774,7 +777,8 @@ describe('a field opened in collect', () => {
 		/** The states drawn ringed as chosen. */
 		const ringed = (page) => page.locator(`${OPEN} [data-state].chosen`).evaluateAll((bs) => bs.map((b) => b.dataset.state));
 		/** The writes run, not their dry runs. */
-		const writes = (seen) => seen().then((all) => all.filter((a) => a[0] === 'change' && !a.includes('--dry-run')));
+		/** The writes run, not their dry runs: a state's tap runs its word, the field's runs a set (da-9frv2). */
+		const writes = (seen) => seen().then((all) => all.filter((a) => ['change', 'mood', 'good', 'bad', 'meh'].includes(a[0]) && !a.includes('--dry-run')));
 		const lastState = async (app) => JSON.parse((await app.run(['tail', 'mood', '-n', '1', '--json'])).stdout).rows[0]?.state;
 
 		test('a hold then two taps logs the three-state array from the bar, and nothing before', async () => {

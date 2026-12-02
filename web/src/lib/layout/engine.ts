@@ -43,6 +43,7 @@ import {
 	type NowActive,
 	type NowListing,
 	type Standings,
+	shortest,
 	stateKey,
 	stateLabel
 } from '#lib/fields.ts';
@@ -576,8 +577,15 @@ async function ours(entry: Command, hids: string[]): Promise<boolean> {
  *
  * The GHOST is the argv alone: the pills that went with it are drawn as
  * pills beside it and fade with it (da-xfa4, `spent` in #lib/bar.ts).
+ *
+ * `short`, a field's press (the collect widget's, a field embed's), is run
+ * as the shortest line that does the same (`shortest`, da-9frv2): the word
+ * is its echo and the entry's input, and a field or state pill it stands
+ * for goes into it, gone with no fade. A typed line is never rewritten
+ * (vividn, 2026-12-02: «what you type should be exactly what gets fed into
+ * the cli»).
  */
-export const pressWithPills = async (argv: string[], line?: string, inline: Pill[] = []): Promise<RunResult> => {
+export const pressWithPills = async (argv: string[], line?: string, inline: Pill[] = [], short = false): Promise<RunResult> => {
 	// A run closes the command widget over the output, which then shows it (da-xw655).
 	if (get(commandsOpen)) {
 		commandsOpen.set(false);
@@ -588,14 +596,21 @@ export const pressWithPills = async (argv: string[], line?: string, inline: Pill
 	const env = gesture();
 	if (get(pills).length) await booted;
 	// A pill the line already says as a word (`inline`, `lineOf` in #lib/bar.ts) is placed by no one else.
-	const { argv: full, used } = withPills(get(grammar), argv, get(pills), inline);
+	const { argv: composed, used } = withPills(get(grammar), argv, get(pills), inline);
+	const { argv: full, cut } = short && line === undefined ? shortest(composed, get(fields)) : { argv: composed, cut: 0 };
+	// The word stands for `cut` words of `composed`: the press's own `argv`, then, where `cut` reaches
+	// past it, the pills withPills put straight after it, the field's and then its state's. Those pills
+	// are the word's now, and go with no fade.
+	const pillWords = Math.max(0, cut - argv.length);
+	const eaten = [used.find((p) => p.kind === 'field'), used.find((p) => p.kind === 'state')].filter((p): p is Pill => !!p).slice(0, pillWords);
 	const pressed = Date.now();
 	const result = await press(
 		full,
 		line === undefined ? undefined : echoed(line, used),
 		undefined,
 		line !== undefined,
-		line ?? shellJoin(argv),
+		// The ghost says the press's own words and never a pill's, as before: the word, then what of `argv` it left.
+		line ?? shellJoin(cut ? [full[0], ...argv.slice(cut)] : argv),
 		env
 	);
 	if (result.code === 0) {
@@ -603,7 +618,8 @@ export const pressWithPills = async (argv: string[], line?: string, inline: Pill
 		// fade on that ghost's clock; a typed line has no ghost to keep time.
 		// `setup F` keeps the field pill it took: it is the field the widget opened on (da-upig4).
 		const kept = specOpens(full) === null ? used : used.filter((p) => p.kind !== 'field');
-		clearUnlockedPills([...inline, ...kept], line === undefined ? pressed : Date.now());
+		pills.update((all) => all.filter((p) => p.locked || !eaten.includes(p)));
+		clearUnlockedPills([...inline, ...kept.filter((p) => !eaten.includes(p))], line === undefined ? pressed : Date.now());
 	}
 	// Whatever the exit: a run that wrote and then failed still echoes its
 	// writes (da-0uvyr), and `del <good>,<bad>` has deleted the good one.

@@ -794,7 +794,7 @@ An open field shows its name, then its states, its time and length being the sec
 
 With an entry selected in a list (the CLI widget, the tail), it shows that entry instead: its field, state, time and data, **−A** for all of it, and **back**.
 
-Each tap runs a command: \`moment F\`, \`on F\`, \`off F\`, \`change F S\`.`,		props: ({ align, switchLabel, showIgnored, clicks, side, zoom, rows, nowWidth, timeOpen, fields }) => ({
+Each tap runs a command, said the shortest way the field's aliases allow: \`F\` for \`moment F\` or \`on F\`, \`Fe\` for \`off F\`, \`S\` for \`change F S\`.`,		props: ({ align, switchLabel, showIgnored, clicks, side, zoom, rows, nowWidth, timeOpen, fields }) => ({
 			nowWidth: typeof nowWidth === 'number' ? nowWidth : undefined,
 			only: Array.isArray(fields) ? fields.filter((f): f is string => typeof f === 'string') : [],
 			align: align === 'picture' ? 'picture' : 'rows',

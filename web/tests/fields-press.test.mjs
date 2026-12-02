@@ -134,6 +134,49 @@ describe('a press', () => {
 		});
 	});
 
+	// da-9frv2 (vividn, 2026-12-02: «let's collapse to just the field alias
+	// (just "smoke"), so what someone would type»): a press under no pending
+	// command runs the shortest line that does the same, by the CLI's own
+	// aliases, and the entry records it as its input. A word a user alias
+	// took runs the whole command, which still logs the field pressed.
+	test('a press runs the field’s own word, and the entry records it', async () => {
+		await shared.solo(async (app) => {
+			const { page } = app;
+			for (const line of [
+				'setup smoke --kind moment',
+				'setup work --verb start --color #0000ff',
+				'setup posture --verb switch --states ochair,stand',
+				'setup tea --kind moment',
+				'alias set tea "moment smoke"'
+			])
+				await type(page, line);
+			await page.locator('.bar [data-field="tea"]').waitFor();
+			/** Press, then the echo it left and the input its entry records. */
+			const pressed = async (locator, field) => {
+				const before = (await app.echoes()).length;
+				await app.clock.forward(1000);
+				await page.locator(locator).click();
+				await page.waitForFunction((n) => document.querySelectorAll('.cli .echo').length > n, before);
+				await app.idle();
+				const row = (await app.tailRows()).rows.at(-1);
+				assert.equal(row.field, field);
+				const why = (await app.run(['why', row.hid])).stdout;
+				return [(await app.echoes()).at(-1), /raw_input:\s+(.*)$/m.exec(why)?.[1], row.state];
+			};
+
+			assert.deepEqual(await pressed('.bar [data-field="smoke"][data-act="run"]', 'smoke'), ['smoke', 'smoke', null]);
+			assert.deepEqual(await pressed('.bar [data-field="work"][data-act="run"]', 'work'), ['work', 'work', true]);
+			await untilFieldStyle(page, 'work', 'backgroundColor', BLUE);
+			assert.deepEqual(await pressed('.bar [data-field="work"][data-act="run"]', 'work'), ['worke', 'worke', false]);
+
+			await page.locator('.bar [data-field="posture"]').click();
+			assert.deepEqual(await pressed('.bar [data-state="ochair"]', 'posture'), ['ochair', 'ochair', 'ochair']);
+			assert.equal(await page.locator('.prompt-bar .pill').count(), 0, 'the pills the word stands for stayed');
+
+			assert.deepEqual(await pressed('.bar [data-field="tea"][data-act="run"]', 'tea'), ['moment tea', 'moment tea', null]);
+		});
+	});
+
 	// ⛔ THE ROUTE THAT REPLACES THE HOLD PANEL (da-e78x6). The panel's `-t`
 	// and `dur` bubbles were one way to put a time and a length on a press;
 	// removing it leaves the bar's own pills, which the time cursor mints

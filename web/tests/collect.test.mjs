@@ -184,8 +184,9 @@ describe('collect', () => {
 			await whenPill(page, 'time').waitFor();
 			const seen = await app.spyOnRunner();
 			await page.locator(`${VIEW} [data-state="meh"]`).click();
-			await page.waitForFunction(() => window.__datumSeen.some((a) => a[0] === 'change'));
-			assert.deepEqual((await seen()).find((a) => a[0] === 'change' && !a.includes('--dry-run')), ['change', 'mood', 'meh', '-q']);
+			// The state's own word, which runs `change mood meh` (da-9frv2).
+			await page.waitForFunction(() => window.__datumSeen.some((a) => a[0] === 'meh'));
+			assert.deepEqual((await seen()).find((a) => a[0] === 'meh'), ['meh', '-q']);
 			await page.locator(`${VIEW} [data-field="coffee"]`).waitFor();
 			await page.waitForFunction(() => document.querySelectorAll('.prompt-bar .pill').length === 0);
 			await app.idle();
@@ -548,8 +549,9 @@ describe('collect', () => {
 			await saysPill(page, 'time', '−6m');
 			const seen = await app.spyOnRunner();
 			await page.locator(`${VIEW} [data-field="coffee"]`).click();
-			await page.waitForFunction(() => window.__datumSeen.some((a) => a[0] === 'moment' && !a.includes('--dry-run')));
-			assert.deepEqual((await seen()).find((a) => a[0] === 'moment' && !a.includes('--dry-run')), ['moment', 'coffee', '-t', '-6']);
+			// The field's own word, which runs `moment coffee` (da-9frv2).
+			await page.waitForFunction(() => window.__datumSeen.some((a) => a[0] === 'coffee'));
+			assert.deepEqual((await seen()).find((a) => a[0] === 'coffee'), ['coffee', '-t', '-6']);
 			await page.waitForFunction(() => document.querySelectorAll('.prompt-bar .pill').length === 0);
 			await app.idle();
 			const ats = (await app.entries()).filter((e) => e.field === 'coffee').map((e) => Date.parse(e.at.utc));

@@ -23,6 +23,7 @@ const { COMMANDS, argumentsOf, commandsUnder, fires, fits, grammarOf, roleOf, ta
 );
 const { hidPill, picked, pickOf, withPills } = await import('../src/lib/selection.ts');
 const { relArg } = await import('../src/lib/nowpoint.ts');
+const { shortest } = await import('../src/lib/fields.ts');
 
 const entry = (name, usage, flags = [], aliases = []) => ({ name, aliases, usage, flags });
 const T = { short: 't', long: 'time', takes_value: true };
@@ -31,6 +32,7 @@ const Y = { short: 'y', long: 'yesterday', takes_value: false };
 /** A slice of `datum help --json`, verbatim where it matters. */
 const GRAMMAR = grammarOf([
 	entry('moment', ['datum moment <FIELD> [VALUE | KEY=VALUE]...'], [T]),
+	entry('change', ['datum change <FIELD> [STATE] [VALUE | KEY=VALUE]... [DUR]'], [T], ['switch']),
 	entry(
 		'off',
 		['datum off <FIELD> [VALUE | KEY=VALUE]... [DUR]'],
@@ -417,5 +419,49 @@ describe('the selection a tap makes', () => {
 		assert.deepEqual(two.sections[0].rest, { text: 'fghij' });
 		assert.deepEqual(one.sections, [{ text: 'abcde' }]);
 		assert.equal(hidPill([]), null);
+	});
+});
+
+// da-9frv2: a press is said the shortest way that runs the same line, by the
+// words `fields --json` resolves through the CLI's own alias index.
+describe('a press said the shortest way', () => {
+	const fields = [
+		{ field: 'smoke', words: [{ word: 'smoke', runs: ['moment', 'smoke'] }] },
+		{ field: 'work', words: [{ word: 'work', runs: ['on', 'work'] }, { word: 'worke', runs: ['off', 'work'] }] },
+		{
+			field: 'posture',
+			words: [
+				{ word: 'posture', runs: ['change', 'posture'] },
+				{ word: 'ochair', runs: ['change', 'posture', 'ochair'] }
+			]
+		},
+		// Its word a user alias took: `fields --json` lists none.
+		{ field: 'tea' }
+	];
+	const said = (argv) => shortest(argv, fields);
+
+	test('the word its alias index says runs the head, the rest after it', () => {
+		assert.deepEqual(said(['moment', 'smoke']), { argv: ['smoke'], cut: 2 });
+		assert.deepEqual(said(['moment', 'smoke', '-t', '14:30']), { argv: ['smoke', '-t', '14:30'], cut: 2 });
+		assert.deepEqual(said(['on', 'work']).argv, ['work']);
+		assert.deepEqual(said(['off', 'work', 'dur=5']).argv, ['worke', 'dur=5']);
+	});
+
+	test('the longest head wins: a state’s word over its field’s', () => {
+		assert.deepEqual(said(['change', 'posture', 'ochair']), { argv: ['ochair'], cut: 3 });
+		assert.deepEqual(said(['change', 'posture', 'stand']).argv, ['posture', 'stand']);
+	});
+
+	test('no word that runs it: the command as it was', () => {
+		for (const argv of [['moment', 'tea'], ['off', 'smoke'], ['moment', '-q', 'smoke'], ['record', 'other']])
+			assert.deepEqual(said(argv), { argv, cut: 0 });
+	});
+
+	test('a state pill goes straight after its field, so its word runs the head', () => {
+		const state = { id: 'state', kind: 'state', text: 'ochair' };
+		const field = { id: 'field', kind: 'field', text: 'posture' };
+		const { argv } = withPills(GRAMMAR, ['change'], [time, field, state]);
+		assert.deepEqual(argv, ['change', 'posture', 'ochair', '-t', '14:30']);
+		assert.deepEqual(said(argv).argv, ['ochair', '-t', '14:30']);
 	});
 });

@@ -315,3 +315,70 @@ fn heads(out: &str) -> Vec<(&str, &str)> {
         })
         .collect()
 }
+
+/// da-9frv2: `--json` names the words that log to each field, each with the
+/// command it runs as the help table names it, so datum.day's press says
+/// `smoke` and not `moment smoke`. A word a user alias took is no field's.
+#[test]
+fn json_names_the_words_that_log_to_each_field() {
+    let env = Env::new();
+    for argv in [
+        &["setup", "smoke", "--kind", "moment"][..],
+        &[
+            "setup",
+            "posture",
+            "--kind",
+            "change",
+            "--states",
+            "ochair,stand,sync",
+        ],
+        &["setup", "tea", "--kind", "moment"],
+        &["alias", "set", "tea", "moment smoke"],
+        &["alias", "set", "stand", "moment tea"],
+    ] {
+        env.run(argv);
+    }
+    let listing: Value = serde_json::from_str(&env.run(&["fields", "--json"])).unwrap();
+    let words = |field: &str| -> Vec<(String, Vec<String>)> {
+        let row = listing
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["field"] == field)
+            .unwrap();
+        row["words"]
+            .as_array()
+            .map(|ws| {
+                ws.iter()
+                    .map(|w| {
+                        let runs = w["runs"].as_array().unwrap();
+                        let runs = runs.iter().map(|t| t.as_str().unwrap().to_string());
+                        (w["word"].as_str().unwrap().to_string(), runs.collect())
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let w = |word: &str, runs: &[&str]| {
+        (
+            word.to_string(),
+            runs.iter().map(|t| t.to_string()).collect(),
+        )
+    };
+    assert_eq!(words("smoke"), [w("smoke", &["moment", "smoke"])]);
+    assert_eq!(
+        words("work"),
+        [w("work", &["on", "work"]), w("worke", &["off", "work"])]
+    );
+    assert_eq!(
+        words("posture"),
+        [
+            w("posture", &["change", "posture"]),
+            w("posturee", &["off", "posture"]),
+            w("ochair", &["change", "posture", "ochair"]),
+        ],
+        "`stand` is a user alias logging to tea, so it is posture's word no longer, \
+         and `sync` is a command"
+    );
+    assert_eq!(words("tea"), []);
+}

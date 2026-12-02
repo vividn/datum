@@ -197,9 +197,12 @@
 	 * A press under the pending command runs the LINE with the field after it
 	 * — `moment -q ` and coffee is `moment -q coffee` — and spends it
 	 * (da-bbmpx); a line `flagLine` refuses keeps today's `moment coffee`.
+	 * A press under none runs the field's own word, `coffee` (da-9frv2).
 	 */
 	function run(argv: string[]) {
 		if (argv[0] === 'delete') return void press(argv).then((r) => r.code === 0 && dropHids(argv.slice(1)));
+		// A press under no pending command is said the shortest way (da-9frv2); a command chosen keeps its word.
+		const short = $pending === null;
 		const line = pendingFlags(argv);
 		if (line) clearTyped();
 		else clearPending();
@@ -207,7 +210,7 @@
 		const at = gestureAt() ?? Date.now();
 		const mark = pendingOf(withPills($grammar, sent, $pills).argv, $fields, at);
 		const settle = mark && tapped(mark);
-		const pressed = pressWithPills(sent);
+		const pressed = pressWithPills(sent, undefined, [], short);
 		void pressed.then((result) => settle?.(result.code === 0 ? get(written) : null));
 		return pressed;
 	}

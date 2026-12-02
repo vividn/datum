@@ -37,7 +37,7 @@
 		} else if (kind === 'fill') {
 			const line = shellJoin(argv);
 			prefill.set({ line: advance(line, $fields) ?? `${line} `, keyboard: true });
-		} else void pressWithPills(argv);
+		} else void pressWithPills(argv, undefined, [], true);
 	}
 </script>
 
