@@ -110,6 +110,8 @@
 					aria-label="the key's name"
 					spellcheck="false"
 					autocapitalize="none"
+					autocomplete="off"
+					autocorrect="off"
 				/>
 			{/if}
 			{#if !key.rest}

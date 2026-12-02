@@ -60,7 +60,7 @@
 	<form method="dialog">
 		<p><AnsiText spans={ansiSpans(text)} /></p>
 		{#if name}
-			<label>Type <code>{name}</code> to confirm {action}: <input bind:value={typed} spellcheck="false" autocapitalize="none" autocomplete="off" /></label>
+			<label>Type <code>{name}</code> to confirm {action}: <input bind:value={typed} spellcheck="false" autocapitalize="none" autocomplete="off" autocorrect="off" /></label>
 		{/if}
 		<div class="buttons">
 			{#each [action, ...also] as a}

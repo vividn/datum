@@ -90,6 +90,10 @@
 					<input
 						aria-label={`${key}: a side's letter, or a value`}
 						placeholder="a, b or a value"
+						spellcheck="false"
+						autocapitalize="none"
+						autocomplete="off"
+						autocorrect="off"
 						value={choice.picks[key] ?? ''}
 						oninput={(e) => pick(entry.hid, key, e.currentTarget.value)}
 					/>

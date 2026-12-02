@@ -620,7 +620,7 @@
 				<div class="opts time" data-more="time">
 					<div class="typed" data-col="3" inert={third}>
 						<form onsubmit={(e) => (e.preventDefault(), void typeTime())}>
-							<label>-t <input data-type-time bind:value={typedTime} aria-invalid={badTime || undefined} oninput={() => (badTime = false)} placeholder="9:15am" {disabled} /></label>
+							<label>-t <input data-type-time spellcheck="false" autocapitalize="none" autocomplete="off" autocorrect="off" bind:value={typedTime} aria-invalid={badTime || undefined} oninput={() => (badTime = false)} placeholder="9:15am" {disabled} /></label>
 						</form>
 						<label class="on-date">-d <input type="date" data-date {disabled} onchange={onDate} /></label>
 					</div>
@@ -635,7 +635,7 @@
 					<div class="opts dur" data-more="dur">
 						<div class="typed" data-col="3" inert={third}>
 							<form onsubmit={(e) => (e.preventDefault(), void typeDur())}>
-								<label>dur <input data-type-dur bind:value={typedDur} aria-invalid={badDur || undefined} oninput={() => (badDur = false)} placeholder="1h30m" {disabled} /></label>
+								<label>dur <input data-type-dur spellcheck="false" autocapitalize="none" autocomplete="off" autocorrect="off" bind:value={typedDur} aria-invalid={badDur || undefined} oninput={() => (badDur = false)} placeholder="1h30m" {disabled} /></label>
 							</form>
 						</div>
 						<div class="pair" data-col="2">

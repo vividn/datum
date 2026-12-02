@@ -497,6 +497,7 @@
 			spellcheck="false"
 			autocapitalize="none"
 			autocomplete="off"
+			autocorrect="off"
 		/>
 		<!-- The box's own font, out of the flow and out of the way: only its
 		     width is wanted. -->

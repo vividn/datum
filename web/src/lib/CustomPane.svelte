@@ -112,7 +112,9 @@
 				aria-label="datum command"
 				placeholder="tail -n 5"
 				spellcheck="false"
+				autocapitalize="none"
 				autocomplete="off"
+				autocorrect="off"
 				bind:value={draft}
 				onkeydown={key}
 				use:focus

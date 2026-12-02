@@ -56,7 +56,7 @@
 	<form method="dialog">
 		<label>
 			<span>{text}</span>
-			<input bind:value={typed} spellcheck="false" autocapitalize="none" autocomplete="off" />
+			<input bind:value={typed} spellcheck="false" autocapitalize="none" autocomplete="off" autocorrect="off" />
 		</label>
 		<div class="buttons">
 			<button value={OK} disabled={!answer && !optional}>{action}</button>

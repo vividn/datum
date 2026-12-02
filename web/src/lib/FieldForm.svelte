@@ -659,6 +659,8 @@
 											aria-label="the state's name"
 											spellcheck="false"
 											autocapitalize="none"
+											autocomplete="off"
+											autocorrect="off"
 										/>
 									{/if}
 									<button
@@ -688,6 +690,8 @@
 														aria-label="rename {state.name} to"
 														spellcheck="false"
 														autocapitalize="none"
+														autocomplete="off"
+														autocorrect="off"
 														enterkeyhint="go"
 														onkeydown={(e) => e.key === 'Enter' && !e.isComposing && (e.preventDefault(), renameState(state.name))}
 													/>
@@ -752,7 +756,7 @@
 						{/if}
 						<label class="row" title="a bare state names the entry FIELD:<state>, as change reading dune names book:dune">
 							<span class="label">each state is a</span>
-							<input class="lookup" bind:value={lookup} placeholder="field, e.g. book" spellcheck="false" autocapitalize="none" />
+							<input class="lookup" bind:value={lookup} placeholder="field, e.g. book" spellcheck="false" autocapitalize="none" autocomplete="off" autocorrect="off" />
 						</label>
 					{/if}
 					<!-- An all-day field's mark is in the day's all-day band, which `dayview --sample` does not draw (da-0cf4z).
@@ -784,6 +788,8 @@
 										aria-label="the alias"
 										spellcheck="false"
 										autocapitalize="none"
+										autocomplete="off"
+										autocorrect="off"
 									/>
 									<input
 										class="expands"
@@ -792,6 +798,8 @@
 										aria-label="what {alias.state || 'it'} runs"
 										spellcheck="false"
 										autocapitalize="none"
+										autocomplete="off"
+										autocorrect="off"
 									/>
 									<button
 										type="button"
@@ -868,6 +876,7 @@
 					spellcheck="false"
 					autocapitalize="none"
 					autocomplete="off"
+					autocorrect="off"
 					enterkeyhint="enter"
 					autofocus
 					onkeydown={(e) => e.key === 'Enter' && !e.isComposing && (e.preventDefault(), enter())}
