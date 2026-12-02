@@ -38,13 +38,36 @@ async function load(page, pills) {
  */
 const pastThePills = (page, frame = BAR) => page.locator(`${frame} .segment.last`).click();
 
-/** Where the caret is: the box's segment, by its `order` (twice its index), and the offset in it. */
+/**
+ * Where the caret is: the box's segment, by its `order` (twice its index), and
+ * the offset in its text, past the stand-in for a pill before it (da-tv0ba).
+ */
 const caret = (page, frame = BAR) =>
 	page.locator(`${frame} input`).evaluate((box) => ({
 		focused: document.activeElement === box,
 		segment: Number(getComputedStyle(box).order) / 2,
-		at: box.selectionStart
+		at: box.selectionStart - (box.value.startsWith('\u200b') ? 1 : 0)
 	}));
+
+/** Two frames, so a `selectionchange` a key queued has been heard first. */
+const settle = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
+/**
+ * The caret moved `by` by the selection alone, as a phone keyboard's cursor
+ * drag moves it (iOS's held space bar, Gboard's swipe): no key event.
+ */
+const drag = (page, by) =>
+	page.locator(`${BAR} input`).evaluate(async (box, by) => {
+		await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+		// A caret held at an edge moves nothing and fires no event: give it a moment.
+		const moved = new Promise((done) => {
+			document.addEventListener('selectionchange', done, { once: true });
+			setTimeout(done, 500);
+		});
+		box.setSelectionRange(box.selectionStart + by, box.selectionStart + by);
+		await moved;
+		await new Promise(requestAnimationFrame);
+	}, by);
 
 for (const [screen, options] of [
 	['desktop', DESKTOP],
@@ -108,6 +131,64 @@ for (const [screen, options] of [
 				assert.deepEqual(await caret(page), { focused: true, segment: 0, at: 'occur coffee'.length });
 				await page.keyboard.press('Backspace');
 				assert.deepEqual(await drawnLine(page), ['occur coffe', '[-t 14:30]', 'cups=2']);
+				assert.deepEqual(app.errors, []);
+			}, options);
+		});
+
+		// da-tv0ba, vividn, 2026-12-02: «when I swipe on my enter key in normal
+		// text, I can move the cursor within the text, but on mobile this doesn't
+		// jump over pills». The drag sends no key, so on a touch screen the box
+		// carries a stand-in for each pill beside it, and a caret stepped onto
+		// one crosses the pill. A desktop's box holds its text alone, as before.
+		if (screen === 'desktop')
+			test('a caret moved by the selection alone stays in its segment, the box holding its text alone', async () => {
+				await withApp(async (app) => {
+					const { page } = app;
+					await load(page, [AT]);
+					await page.locator(`${BAR} input`).fill('occur');
+					await drag(page, 1);
+					assert.deepEqual(await caret(page), { focused: true, segment: 0, at: 'occur'.length });
+					assert.equal(await page.locator(`${BAR} input`).inputValue(), 'occur');
+					await page.keyboard.press('ArrowRight');
+					assert.deepEqual(await caret(page), { focused: true, segment: 1, at: 0 });
+					assert.deepEqual(app.errors, []);
+				}, options);
+			});
+		else test('a caret moved by the selection alone crosses a pill both ways, and the line runs as shown', async () => {
+			await withApp(async (app) => {
+				const { page } = app;
+				await load(page, [AT, EARLIER]);
+				await page.locator(`${BAR} input`).fill('occur');
+				await pastThePills(page);
+				await page.keyboard.type('cups=2');
+				await page.locator(`${BAR} .segment.after:not(.last)`).click();
+				await page.keyboard.type('coffee');
+
+				// Rightward past the end of `coffee`: over `-q`, to the start of `cups=2`, where typing lands.
+				await drag(page, 1);
+				assert.deepEqual(await caret(page), { focused: true, segment: 2, at: 0 });
+				await page.keyboard.type('n=1 ');
+				// Home keeps the caret in its segment; one more step left crosses `-q` back.
+				await page.keyboard.press('Home');
+				await settle(page);
+				assert.deepEqual(await caret(page), { focused: true, segment: 2, at: 0 });
+				await drag(page, -1);
+				assert.deepEqual(await caret(page), { focused: true, segment: 1, at: 'coffee'.length });
+				await page.keyboard.press('Home');
+				await drag(page, -1);
+				assert.deepEqual(await caret(page), { focused: true, segment: 0, at: 'occur'.length });
+				// And rightward again, from the end of `occur` over `-t 14:30`.
+				await drag(page, 1);
+				assert.deepEqual(await caret(page), { focused: true, segment: 1, at: 0 });
+				assert.deepEqual(await drawnLine(page), ['occur', '[-t 14:30]', 'coffee', '[-q]', 'n=1 cups=2']);
+
+				await page.keyboard.press('Enter');
+				await until(app.entries, (es) => es.some((e) => e.field === 'coffee'));
+				const { line, result } = await page.evaluate(() => window.datum.bar.last());
+				assert.equal(result.code, 0, result.stderr);
+				// The line that ran is the one shown, with no stand-in in it.
+				assert.equal(line, 'occur -t 14:30 coffee -q n=1 cups=2');
+				assert.deepEqual((await app.entries()).find((e) => e.field === 'coffee').data, { n: 1, cups: 2 });
 				assert.deepEqual(app.errors, []);
 			}, options);
 		});

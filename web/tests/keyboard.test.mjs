@@ -50,11 +50,14 @@ const BAR = '.prompt-bar input';
 const commands = (page) => page.locator('main .bar.commands');
 const fieldsBar = (page) => page.locator('section[data-pane="bar"] .bar');
 
-/** The box's text, whether the caret is in it, and its input mode. */
+/**
+ * The box's text, less a pill's zero-width stand-in on a touch screen
+ * (da-tv0ba), whether the caret is in it, and its input mode.
+ */
 const state = (page, selector = BAR) =>
 	page.evaluate((s) => {
 		const input = document.querySelector(s);
-		return { text: input.value, focused: document.activeElement === input, mode: input.inputMode };
+		return { text: input.value.replaceAll('\u200b', ''), focused: document.activeElement === input, mode: input.inputMode };
 	}, selector);
 
 const shellHeight = (page) =>
@@ -66,7 +69,7 @@ async function tapCommand(page, name, selector = BAR) {
 	await page.waitForFunction(
 		([n, s]) => {
 			const input = document.querySelector(s);
-			return input.value === `${n} ` && document.activeElement === input;
+			return input.value.replaceAll('\u200b', '') === `${n} ` && document.activeElement === input;
 		},
 		[name, selector]
 	);

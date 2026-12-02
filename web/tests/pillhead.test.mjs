@@ -41,7 +41,8 @@ const shown = (page) =>
 			.map((el, i) => ({ el, i, order: Number(getComputedStyle(el).order) }))
 			.sort((a, b) => a.order - b.order || a.i - b.i)
 			.map(({ el }) => {
-				if (el.tagName === 'INPUT') return el.value.trim();
+				// Less a pill's zero-width stand-in on a touch screen (da-tv0ba), which is not drawn.
+				if (el.tagName === 'INPUT') return el.value.replaceAll('\u200b', '').trim();
 				if (el.classList.contains('segment')) return el.firstElementChild.textContent.trim();
 				const label = el.querySelector('.pill .label')?.textContent;
 				if (label === undefined) return '';

@@ -205,13 +205,68 @@
 		else after.update((tails) => ({ ...tails, [args[i - 1].id]: value }));
 	}
 
+	/**
+	 * A pill's stand-in in the box (da-tv0ba): a phone keyboard's cursor drag
+	 * (iOS's held space bar, Gboard's swipe) moves the caret through the
+	 * selection and sends no key, and a caret stops at the ends of the box's
+	 * value. So the value is the segment between a zero-width space for each
+	 * pill beside it, which the caret can step onto, and `moved` crosses the
+	 * pill when it does. Never in what is stored or run: `typed` takes them
+	 * off, and only them, since a field name may hold one (`my\u200Bcoffee` in
+	 * tests/fixtures/field-name.json, which fieldname.test.mjs types here).
+	 * Only on a touch screen, where such a keyboard is: elsewhere the box holds
+	 * its text alone, as it always did, and the arrows cross (`keys`).
+	 */
+	const STAND_IN = '\u200b';
+	const touch = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0;
+	const lead = $derived(touch && seat > 0 ? STAND_IN : '');
+	const tail = $derived(touch && seat < args.length ? STAND_IN : '');
+	/**
+	 * The box's value less its stand-ins: the first for the pill before, the
+	 * last for the one after, wherever a key typed beside them landed (a tap
+	 * can put the caret past one before `moved` puts it back).
+	 */
+	function typed(value: string): string {
+		const v = lead ? value.replace(STAND_IN, '') : value;
+		const i = tail ? v.lastIndexOf(STAND_IN) : -1;
+		return i < 0 ? v : v.slice(0, i) + v.slice(i + 1);
+	}
+	/** Where the caret stood at the last selection change, and the value it stood in. */
+	let was: { at: number; value: string } | null = null;
+	const stood = (): typeof was =>
+		box.selectionStart === box.selectionEnd ? { at: box.selectionStart ?? 0, value: box.value } : null;
+
 	/** Put the caret `offset` into segment `i`. Focused at once, so a phone's keyboard comes with the tap. */
 	async function moveTo(i: number, offset: number): Promise<void> {
 		seatId = idOf(i);
 		box.focus();
 		await tick();
-		box.setSelectionRange(offset, offset);
+		box.setSelectionRange(offset + lead.length, offset + lead.length);
+		was = stood();
 	}
+
+	/**
+	 * The selection moved, by anything. A caret that STEPS from the segment's
+	 * edge onto a stand-in, the text unchanged, crosses its pill, as an arrow
+	 * does; any other way there (a key, a tap, the value set anew, which puts
+	 * the caret at its end) is put back inside, as is a selection, so Home,
+	 * End and a press stay in the segment as they did.
+	 */
+	function moved(): void {
+		if (document.activeElement !== box) return void (was = null);
+		const [s, e] = [box.selectionStart ?? 0, box.selectionEnd ?? 0];
+		const [first, last] = [lead.length, box.value.length - tail.length];
+		const step = s === e && was?.value === box.value;
+		if (step && s < first && was?.at === first) return void moveTo(seat - 1, segOf(seat - 1).length);
+		if (step && s > last && was?.at === last) return void moveTo(seat + 1, 0);
+		const inside = (n: number) => Math.max(first, Math.min(last, n));
+		if (inside(s) !== s || inside(e) !== e) box.setSelectionRange(inside(s), inside(e));
+		was = stood();
+	}
+	onMount(() => {
+		document.addEventListener('selectionchange', moved);
+		return () => document.removeEventListener('selectionchange', moved);
+	});
 
 	/** A press on a segment drawn as text: the box moves there, the caret under the press. */
 	function press(i: number, event: PointerEvent): void {
@@ -226,12 +281,15 @@
 
 	/** A pill is one character to the caret: the arrows cross it, Backspace after it takes it. */
 	function keys(event: KeyboardEvent): void {
+		// A key moved the caret, not a drag: `moved` crosses a pill only for a
+		// caret moved with no key or press behind it.
+		was = null;
 		recall(event);
 		if (event.defaultPrevented || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
 		const at = box.selectionStart;
 		if (at !== box.selectionEnd) return;
-		const start = at === 0 && seat > 0;
-		const end = at === box.value.length && seat < args.length;
+		const start = at === lead.length && seat > 0;
+		const end = at === box.value.length - tail.length && seat < args.length;
 		if (event.key === 'ArrowLeft' && start) void moveTo(seat - 1, segOf(seat - 1).length);
 		else if (event.key === 'ArrowRight' && end) void moveTo(seat + 1, 0);
 		else if (event.key === 'Backspace' && start) drop(seat - 1);
@@ -347,12 +405,12 @@
 	async function follow(): Promise<void> {
 		await tick();
 		if (!port || !box || document.activeElement !== box) return;
-		if (box.selectionStart !== box.value.length) return;
+		if (box.selectionStart !== box.value.length - tail.length) return;
 		// An EMPTY box before the pills is at its start, whatever the run is
 		// long: a ghost is what widens it there (the mirror carries the
 		// ghost's line), and a ghost the reader did not type is no reason to
 		// scroll their caret off the left edge (canary on PR #46).
-		if (!box.value) return void (seat || (port.scrollLeft = 0));
+		if (!segOf(seat)) return void (seat || (port.scrollLeft = 0));
 		const caret = box.offsetLeft + parseFloat(getComputedStyle(box).paddingLeft) + inputWidth + CARET;
 		port.scrollLeft = Math.max(0, caret - port.clientWidth);
 	}
@@ -486,11 +544,11 @@
 			class:last={seat === args.length}
 			class:easing={!segOf(seat)}
 			bind:this={box}
-			bind:value={() => segOf(seat), (value) => setSeg(seat, value)}
+			bind:value={() => lead + segOf(seat) + tail, (value) => setSeg(seat, typed(value))}
 			onkeydown={keys}
 			onbeforeinput={space}
 			onpaste={paste}
-			onpointerdown={keyboard}
+			onpointerdown={() => (keyboard(), (was = null))}
 			onblur={keyboard}
 			data-starting={$ready ? undefined : ''}
 			placeholder={$ready ? '' : 'starting…'}

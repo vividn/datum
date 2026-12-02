@@ -252,7 +252,8 @@ export const drawnLine = (page, frame = BAR) =>
 			.sort((a, b) => a.order - b.order || a.i - b.i)
 			.map(({ el }) =>
 				el.tagName === 'INPUT'
-					? el.value
+					? // Less the zero-width stand-ins for the pills beside it (da-tv0ba), which are not drawn.
+						el.value.replaceAll('\u200b', '')
 					: el.classList.contains('segment')
 						? el.firstElementChild.textContent
 						: el.querySelector('.pill')
