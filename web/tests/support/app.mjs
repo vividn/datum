@@ -720,7 +720,7 @@ function watchBoot(page) {
 			page.evaluate(bootState).catch((e) => `the page threw: ${e.message.split('\n')[0]}`),
 			new Promise((resolve) => setTimeout(resolve, 2000, 'the page does not answer in 2 s'))
 		]);
-		const lines = [`shows ${JSON.stringify(shows)}`, `${state} (${Date.now() - t0} ms after the goto)`, last];
+		const lines = [`shows ${JSON.stringify(shows)}`, `${state} (${Date.now() - t0} ms after it navigated)`, last];
 		e.message += `\nthe boot: ${[...lines, ...unanswered, ...said].join('; ')}`;
 		throw e;
 	};
@@ -752,14 +752,26 @@ async function bootState() {
 	].join(', ');
 }
 
+/**
+ * `navigate`, then `ready` under `watchBoot`: every boot a helper starts — a
+ * goto, a reload — fails naming what it waited on (da-11oeu: a reload's said
+ * nothing).
+ */
+async function boot(page, navigate) {
+	const watch = watchBoot(page);
+	await navigate().catch((e) => {
+		watch.stop();
+		throw e;
+	});
+	await ready(page).catch(watch.stuck);
+	watch.stop();
+}
+
 /** Navigate to the day frame and wait until the database is open. */
 async function open(page, query, origin = baseUrl()) {
 	const errors = [];
 	page.on('pageerror', (e) => errors.push(String(e)));
-	const boot = watchBoot(page);
-	await page.goto(origin + '/' + query);
-	await ready(page).catch(boot.stuck);
-	boot.stop();
+	await boot(page, () => page.goto(origin + '/' + query));
 	await countRuns(page);
 	// What the database's change counter reads as it opened — empty, on a
 	// fresh context: `empty` has nothing to do until something writes.
@@ -1598,8 +1610,7 @@ function app(page, errors, query, clean, internal) {
 		 * is waited for, so the tab is open by the time this returns.
 		 */
 		async goto(path) {
-			await page.goto(new URL(path, page.url()).href);
-			await ready(page);
+			await boot(page, () => page.goto(new URL(path, page.url()).href));
 			await page.waitForFunction(() => location.pathname === '/' || !!document.querySelector('main .notice'));
 			// A new document: `idle` counts through the runner installed here.
 			await countRuns(page);
@@ -1607,8 +1618,7 @@ function app(page, errors, query, clean, internal) {
 
 		/** Reload the page and wait for the app to come back up. */
 		async reload() {
-			await page.reload();
-			await ready(page);
+			await boot(page, () => page.reload());
 			await countRuns(page);
 		},
 

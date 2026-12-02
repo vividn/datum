@@ -179,6 +179,27 @@ test('a boot that never becomes ready says what it was waiting on', async () => 
 	});
 });
 
+// So does a reload's (da-11oeu): CI's sighting was `app.reload` in a seed,
+// whose `ready` went round the watch. Here another tab holds the files.
+test('a reload that never becomes ready says what it was waiting on', async () => {
+	await withApp(async (other) => {
+		const phone = await other.newTab();
+		await holdFiles(other);
+		phone.page.setDefaultTimeout(3000);
+		try {
+			await assert.rejects(phone.reload(), (e) => {
+				assert.match(e.message, /Timeout/);
+				assert.match(e.message, /the boot: shows "[^"]+"/);
+				assert.match(e.message, /prompt starting/);
+				assert.match(e.message, /locks held datum-cli-files/);
+				return true;
+			});
+		} finally {
+			await other.page.evaluate(() => window.letGo());
+		}
+	});
+});
+
 // A route handler still waiting when its test ends raises nothing after it
 // (da-y87co): on CI a `route.fetch` timed out 30 s after syncaccount's tests
 // had passed, and the unhandledRejection failed the file.
