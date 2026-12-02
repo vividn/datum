@@ -3,7 +3,6 @@
 
 use anyhow::Result;
 use datum_core::db::Db;
-use datum_core::visible::visible;
 use datum_parse::alias::{shell_split, KNOWN_SUBCOMMANDS, MAX_ALIAS_HOPS};
 
 use super::{lines, short, Domain, FlaggedEntry, Issue, IssueExample, Severity};
@@ -265,7 +264,7 @@ pub(super) fn collect_alias_drift(db: &Db, fix: bool) -> Result<AliasReport> {
                 detail: Some(line(first)),
             }),
             entries: Vec::new(),
-            rendered_block: shadowed.iter().map(|a| line(a) + "\n").collect(),
+            rendered_block: lines(shadowed.iter().map(line)),
         });
     }
 
@@ -302,7 +301,7 @@ pub(super) fn collect_alias_drift(db: &Db, fix: bool) -> Result<AliasReport> {
                 detail: Some(line(&dead[0])),
             }),
             entries: Vec::new(),
-            rendered_block: dead.iter().map(|d| line(d) + "\n").collect(),
+            rendered_block: lines(dead.iter().map(line)),
         });
     }
 
@@ -315,14 +314,14 @@ pub(super) fn collect_alias_drift(db: &Db, fix: bool) -> Result<AliasReport> {
     if let Some(first) = underived.first() {
         let line = |u: &datum_core::db::writer::Underived| {
             let aliases: Vec<String> = (u.aliases.iter())
-                .map(|(name, to)| format!("'{}' → datum {}", visible(name), visible(to)))
+                .map(|(name, to)| format!("'{name}' → datum {to}"))
                 .collect();
             format!(
                 "op {}#{} of {}, spec of '{}': {}",
                 u.endpoint,
                 u.seq,
                 short(&u.hid),
-                visible(&u.field),
+                u.field,
                 aliases.join(", ")
             )
         };
@@ -339,19 +338,16 @@ pub(super) fn collect_alias_drift(db: &Db, fix: bool) -> Result<AliasReport> {
             count: n,
             example: Some(IssueExample {
                 id: Some(short(&first.hid)),
-                field: Some(visible(&first.field).into_owned()),
+                field: Some(first.field.clone()),
                 detail: Some(line(first)),
             }),
             entries: (underived.iter())
                 .map(|u| FlaggedEntry {
                     hid: u.hid.clone(),
-                    field: visible(&u.field).into_owned(),
-                    state: visible(
-                        &(u.aliases.iter().map(|(name, _)| name.as_str()))
-                            .collect::<Vec<_>>()
-                            .join(", "),
-                    )
-                    .into_owned(),
+                    field: u.field.clone(),
+                    state: (u.aliases.iter().map(|(name, _)| name.as_str()))
+                        .collect::<Vec<_>>()
+                        .join(", "),
                 })
                 .collect(),
             rendered_block: lines(underived.iter().map(line)),

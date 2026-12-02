@@ -7,6 +7,7 @@ use anyhow::{Context, Result};
 use datum_core::db::{agreed_zone, is_meta_field, Db, NEIGHBOURS};
 use datum_core::entry::Entry;
 use datum_core::timezone_field::{self, TIMEZONE_FIELD};
+use datum_core::visible::visible;
 
 use datum_core::db::RetimeFilter;
 use datum_core::time::DatumTime;
@@ -206,7 +207,7 @@ fn around_blocks(db: &Db, found: &[Entry], notes: &[&str]) -> Result<String> {
             .collect();
         let lines: Vec<String> = (aligned(&rows).into_iter().enumerate())
             .map(|(i, row)| match i == before.len() {
-                true => format!("{FLAGGED_ROW}{row}  {drawn}  {note}")
+                true => format!("{FLAGGED_ROW}{row}  {drawn}  {}", visible(note))
                     .trim_end()
                     .to_string(),
                 false => row.trim_end().to_string(),
@@ -298,7 +299,10 @@ fn zone_columns(e: &Entry) -> [String; 4] {
             format!("{:+}m", t.offset_minutes),
         ),
     };
-    let zone = t.timezone.clone().unwrap_or_else(|| "—".into());
+    let zone = t
+        .timezone
+        .as_deref()
+        .map_or("—".into(), |z| visible(z).into_owned());
     [time, offset, zone, e.short_uid()]
 }
 

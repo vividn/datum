@@ -9,9 +9,10 @@ use datum_core::db::Db;
 use datum_core::entry::{Entry, Verb};
 use datum_core::field_spec::{Alias, FieldSpec};
 use datum_core::time::DatumTime;
+use datum_core::visible::visible;
 use serde_json::json;
 
-use super::{render_human, report, CheckArgs, CATEGORIES};
+use super::{render_human, render_summary, report, CheckArgs, Report, CATEGORIES};
 
 /// How two of a category are planted, each named by a word printed under it;
 /// or why two cannot be.
@@ -365,9 +366,17 @@ fn plant(category: &str) -> Plant {
     }
 }
 
+thread_local! {
+    /// The names [`two`] plants.
+    static NAMES: std::cell::Cell<[&'static str; 2]> =
+        const { std::cell::Cell::new(["firstone", "secondone"]) };
+    /// What [`log`] adds to the state `x`, which no plant means anything by.
+    static STATED: std::cell::Cell<&'static str> = const { std::cell::Cell::new("") };
+}
+
 /// `f` run with each of two names, which are returned.
 fn two(mut f: impl FnMut(&str)) -> [String; 2] {
-    ["firstone", "secondone"].map(|name| {
+    NAMES.get().map(|name| {
         f(name);
         name.to_string()
     })
@@ -378,7 +387,10 @@ fn log(field: &str, state: &str) -> Entry {
     Entry::new_legacy(
         field,
         Verb::Switch,
-        Some(json!(state)),
+        Some(match state {
+            "x" => json!(format!("x{}", STATED.get())),
+            _ => json!(state),
+        }),
         None,
         at,
         None,
@@ -466,6 +478,92 @@ fn listed(shown: &str, category: &str) -> String {
 
 #[test]
 fn a_named_checker_lists_every_finding() {
+    let wrong = each_category(false, |found, category, both| {
+        let shown = &render_human(found);
+        let under = listed(shown, category);
+        let missing: Vec<&String> = both.iter().filter(|one| !under.contains(*one)).collect();
+        (under.is_empty() || !missing.is_empty()).then(|| format!("lists no {missing:?}"))
+    });
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Stored text a finding prints is drawn by `visible`, in every category
+/// (da-478t6): each name planted holds an ESC, which a terminal would obey,
+/// and the text shows its escape and no ESC of its own. A plant whose
+/// names do not reach what it prints shows neither, and is told apart by
+/// the first test. A plant whose writes refuse such a name (a spec's field)
+/// is passed over: a sync or an import brings one there.
+#[test]
+fn a_finding_draws_its_stored_text_and_obeys_none() {
+    NAMES.set(["first\u{1b}[8mone", "second\u{1b}[8mone"]);
+    STATED.set("\u{1b}[8m");
+    let (mut planted, mut states) = (0, 0);
+    let wrong = each_category(true, |found, category, both| {
+        let shown = &render_human(found);
+        let under = listed(shown, category);
+        let drawn = both.iter().filter(|n| n.contains('\u{1b}'));
+        let drawn: Vec<String> = drawn.map(|n| visible(n).into_owned()).collect();
+        planted += drawn.iter().filter(|n| under.contains(n.as_str())).count();
+        states += usize::from(under.contains("x\\u{1b}[8m"));
+        let missing: Vec<&String> = drawn
+            .iter()
+            .filter(|n| !under.contains(n.as_str()))
+            .collect();
+        let summed = render_summary(&Report {
+            named: false,
+            ..found.clone()
+        });
+        match (
+            (shown.to_owned() + &summed).contains('\u{1b}'),
+            missing.is_empty(),
+        ) {
+            (true, _) => Some("prints an ESC".to_string()),
+            (_, false) => Some(format!("does not draw {missing:?}")),
+            _ => None,
+        }
+    });
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(
+        planted > 20,
+        "only {planted} names planted reached a finding"
+    );
+    assert!(states > 10, "only {states} categories drew a state planted");
+}
+
+/// The categories whose plants this copy refuses names holding an ESC (a
+/// saved spec's field, a kit's index or command). Each is planted under plain
+/// names and renamed in place, as a sync or an import lands a row no write
+/// here takes: so each is drawn-tested too, and a change to which refuse
+/// fails until this list says it (ístina, on #2289).
+const REFUSED: [&str; 3] = [
+    "orphaned_extra_data_key",
+    "kit_index_unbuilt",
+    "kit_command_shadowed_by_field",
+];
+
+/// Every row of `db` naming a plain name names `escaped` instead, the text
+/// columns holding its bytes and the JSON ones its JSON escape.
+fn renamed_as_synced(db: &Db, plain: [&str; 2], escaped: [&str; 2]) {
+    for (plain, escaped) in plain.iter().zip(escaped) {
+        let json = escaped.replace('\u{1b}', "\\u001b");
+        let sql = "UPDATE entries SET field = replace(field, ?1, ?2),
+            slug = replace(slug, ?1, ?2), state = replace(state, ?1, ?3),
+            data = replace(data, ?1, ?3)";
+        db.conn()
+            .execute(sql, [plain, &escaped, &json.as_str()])
+            .unwrap();
+    }
+}
+
+/// Each category planted, its checker named and run, and `judge` given its
+/// report and the two planted: what is wrong, each with its own. With
+/// `refused`, a plant that panics is one of [`REFUSED`], planted again by
+/// [`renamed_as_synced`].
+fn each_category(
+    refused: bool,
+    mut judge: impl FnMut(&Report, &str, &[String; 2]) -> Option<String>,
+) -> Vec<String> {
+    let _plain = crate::render::colors::ColorOverride::set(false);
     let mut wrong = Vec::new();
     for (checker, categories) in CATEGORIES {
         for category in *categories {
@@ -483,23 +581,43 @@ fn a_named_checker_lists_every_finding() {
                 }
             };
             let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("every.db");
-            let db = Db::open(path.to_str().unwrap()).unwrap();
-            let both = plant(&db);
+            let open = |name: &str| Db::open(dir.path().join(name).to_str().unwrap()).unwrap();
+            let db = open("every.db");
+            let planted = match refused {
+                true => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| plant(&db))),
+                false => Ok(plant(&db)),
+            };
+            let listed = refused && REFUSED.contains(category);
+            let (db, both) = match planted {
+                Ok(_) if listed => {
+                    wrong.push(format!("{category} takes the names: out of REFUSED"));
+                    continue;
+                }
+                Ok(both) => (db, both),
+                Err(_) if !listed => {
+                    wrong.push(format!("{category} refuses the names: into REFUSED"));
+                    continue;
+                }
+                Err(_) => {
+                    let escaped = NAMES.replace(["firstone", "secondone"]);
+                    let db = open("synced.db");
+                    plant(&db);
+                    renamed_as_synced(&db, NAMES.replace(escaped), escaped);
+                    (db, escaped.map(String::from))
+                }
+            };
             let args = CheckArgs {
                 checkers: vec![checker.to_string()],
                 ..Default::default()
             };
             let (found, _) = report(&args, &db).unwrap();
-            let shown = render_human(&found);
-            let under = listed(&shown, category);
-            let missing: Vec<&String> = both.iter().filter(|one| !under.contains(*one)).collect();
-            if under.is_empty() || !missing.is_empty() {
+            if let Some(says) = judge(&found, category, &both) {
+                let shown = render_human(&found);
                 wrong.push(format!(
-                    "`check {checker}` lists no {missing:?} under {category}:\n{shown}"
+                    "`check {checker}` {says} under {category}:\n{shown}"
                 ));
             }
         }
     }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    wrong
 }

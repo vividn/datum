@@ -12,6 +12,7 @@ use datum_core::entry::Entry;
 use datum_core::field_spec::{self, InterpolationContext};
 use datum_core::ids::Slug;
 use datum_core::time::DatumTime;
+use datum_core::visible::visible;
 use datum_parse::cli::KNOWN_CHECKERS;
 use serde::Serialize;
 use serde_json::Value as JsonValue;
@@ -414,6 +415,7 @@ fn print_fix_summary(fix: &FixReport) {
             },
         );
         for (slug, stored, expected) in &fix.leftover_samples {
+            let [slug, stored, expected] = [slug, stored, expected].map(|s| visible(s));
             eprintln!("  - {slug}: stored={stored}  expected={expected}");
         }
         eprintln!("  {}", fix.hint);
@@ -1212,7 +1214,7 @@ fn rows_with(db: &Db, entries: &[Entry], under: &[Option<String>]) -> String {
         .map(|(row, under)| {
             let row = row.trim_end_matches('\n');
             match under {
-                Some(under) => format!("{row}\n  ↳ {under}\n"),
+                Some(under) => format!("{row}\n  ↳ {}\n", visible(under)),
                 None => format!("{row}\n"),
             }
         })
@@ -1228,9 +1230,13 @@ fn rows_under(db: &Db, rows: &[(Entry, String)]) -> String {
     rows_with(db, &entries, &under)
 }
 
-/// A block of findings that are not entries, one line each.
+/// A block of findings that are not entries, one line each, its stored text
+/// drawn by [`visible`] as [`render_human`] draws the rest (da-478t6).
 fn lines(found: impl IntoIterator<Item = String>) -> String {
-    found.into_iter().map(|line| line + "\n").collect()
+    found
+        .into_iter()
+        .map(|line| visible(&line).into_owned() + "\n")
+        .collect()
 }
 
 /// Render a state JSON value into the short string used in flagged-entry
@@ -1574,8 +1580,10 @@ pub fn render_human(report: &Report) -> String {
             "[{tag}] {category} (x{count}): {msg}\n",
             category = issue.category,
             count = issue.count,
-            msg = issue.message,
+            msg = visible(&issue.message),
         ));
+        // Stored text is drawn by `visible` (da-478t6): here, and in the
+        // block where it was built, since the block carries `tail`'s colors.
         // da-cr4n: when collect-time populated `rendered_block` (integrity
         // warnings, today), emit it verbatim — it came from the same
         // table formatter `datum tail` uses, so columns, colour, time
@@ -1596,13 +1604,13 @@ pub fn render_human(report: &Report) -> String {
             }
         } else if let Some(ex) = &issue.example {
             if let Some(id) = &ex.id {
-                out.push_str(&format!("    example: {id}\n"));
+                out.push_str(&format!("    example: {}\n", visible(id)));
             }
             if let Some(field) = &ex.field {
-                out.push_str(&format!("    example field: {field}\n"));
+                out.push_str(&format!("    example field: {}\n", visible(field)));
             }
             if let Some(detail) = &ex.detail {
-                out.push_str(&format!("    {detail}\n"));
+                out.push_str(&format!("    {}\n", visible(detail)));
             }
         }
     }
@@ -1653,7 +1661,7 @@ fn render_summary(report: &Report) -> String {
                 Severity::Error => "ERROR",
                 Severity::Warning => "WARN ",
             };
-            let says = issue.message.lines().next().unwrap_or_default();
+            let says = visible(issue.message.lines().next().unwrap_or_default());
             out.push_str(&format!(
                 "  [{tag}] {} (x{}): {says}\n",
                 issue.category, issue.count
@@ -1698,6 +1706,7 @@ fn entry_lines(issue: &Issue) -> Vec<String> {
     if rows.is_empty() {
         rows = (issue.entries.iter())
             .map(|e| format!("{}  {}  {}", short(&e.hid), e.field, e.state))
+            .map(|row| visible(&row).into_owned())
             .collect();
     }
     if rows.is_empty() {
@@ -1711,7 +1720,7 @@ fn entry_lines(issue: &Issue) -> Vec<String> {
             true => example.collect::<Vec<_>>().join("\n"),
             false => rest.join("\n"),
         };
-        rows.extend((!said.is_empty()).then_some(said));
+        rows.extend((!said.is_empty()).then(|| visible(&said).into_owned()));
     }
     rows
 }

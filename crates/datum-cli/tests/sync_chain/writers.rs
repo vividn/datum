@@ -925,6 +925,33 @@ fn a_writers_takeover_from_before_the_refusal_is_listed() {
     }
 }
 
+/// ístina on #2283 (da-478t6): the slug a writer chose is its own bytes, an
+/// ESC among them, which `datum check` draws as its escape, in the listing
+/// and in the sum of every checker, and `--show json` keeps as stored.
+#[test]
+fn a_writers_slug_is_drawn_and_not_obeyed() {
+    let (a, _b) = chained();
+    let w = Copy::new();
+    admit_writer(&a, &w, &[]);
+    a.ok(&["occur", "tea", "-y", "-t", "8:00"]);
+    let of = a.query("SELECT create_time FROM entries WHERE field = 'tea'");
+    let slug = "tea:\u{1b}[8m";
+    let (hid, op) = coffee_at(&w, &a, slug, &of, 1);
+    applied_before_the_refusal(&a, &op);
+    for shown in [a.ok(&["check", "slugs"]), a.ok(&["check"])] {
+        assert!(shown.contains(&hid[..5]), "{shown}");
+        assert!(shown.contains("tea:\\u{1b}[8m"), "{shown}");
+        assert!(!shown.contains('\u{1b}'), "{shown}");
+    }
+    let out = a.ok(&["check", "slugs", "--show", "json"]);
+    let issues = json(&out)["issues"].clone();
+    let found = (issues.as_array().unwrap().iter())
+        .find(|i| i["category"] == "slug_not_under_field")
+        .unwrap_or_else(|| panic!("{out}"))
+        .clone();
+    assert_eq!(found["entries"][0]["state"], slug, "{out}");
+}
+
 /// ístina on #2273 (da-k2o3x): an op is judged by the row it leaves as its
 /// signer saw it, never by today's. An honest writer's retime of its coffee,
 /// a set with a slug and no field, then a member's move of the entry to
@@ -1114,7 +1141,8 @@ fn a_writers_author_is_shown_as_its_claim_never_as_who_made_it() {
 /// the op's seq, and the alias with its expansion. The writer's honest
 /// create of the same spec is not listed, nor is anything before the edit.
 /// An expansion is the writer's own bytes, so it is shown, not obeyed: an
-/// ESC in it reads `\u{1b}` (vremya's review).
+/// ESC in it reads `\u{1b}` (vremya's review), drawn by the printer alone,
+/// so `--show json` keeps it as stored (da-478t6).
 #[test]
 fn a_writers_spec_from_before_the_refusal_is_listed() {
     let (a, _b) = chained();
@@ -1163,6 +1191,8 @@ fn a_writers_spec_from_before_the_refusal_is_listed() {
     assert_eq!(entries[0]["hid"], hid[..5], "{found:?}");
     assert_eq!(entries[0]["field"], "coffee", "{found:?}");
     assert_eq!(entries[0]["state"], "lgo, hide", "{found:?}");
+    let detail = found[0]["example"]["detail"].as_str().unwrap();
+    assert!(detail.contains("occur tea\u{1b}[8m"), "{found:?}");
     let shown = a.ok(&["check", "aliases"]);
     let said = format!(
         "op {}#{seq} of {}, spec of 'coffee': 'lgo' → datum occur tea",

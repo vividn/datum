@@ -7,6 +7,7 @@
 use datum_core::db::Db;
 use datum_core::entry::Entry;
 use datum_core::field_spec::SpecRegistry;
+use datum_core::visible::visible;
 use datum_parse::input::KeyType;
 use serde_json::Value as JsonValue;
 
@@ -72,7 +73,7 @@ pub(super) fn collect_mistyped(
         for (row, e) in rows.lines().zip(&flagged) {
             block += &format!("{row}\n");
             for (_, detail) in mistyped.iter().filter(|(m, _)| m.hid == e.hid) {
-                block += &format!("  {detail}\n");
+                block += &format!("  {}\n", visible(detail));
             }
         }
     } else {
@@ -81,7 +82,7 @@ pub(super) fn collect_mistyped(
         // each naming its own.
         block = rows;
         for (e, detail) in &mistyped {
-            block += &format!("  {} {detail}\n", e.short_uid());
+            block += &format!("  {} {}\n", e.short_uid(), visible(detail));
         }
     }
     Some(Issue {
