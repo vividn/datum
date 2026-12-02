@@ -39,6 +39,7 @@ use tz::collect_tz_drift;
 mod refs;
 pub use refs::collect_dangling_refs;
 mod integrity;
+mod slugs;
 #[cfg(test)]
 use integrity::collect_integrity_warnings;
 use integrity::{integrity_issues, integrity_pending};
@@ -813,9 +814,17 @@ fn collect_slug_drift(db: &Db, entries: &[Entry], delim: &str) -> Result<SlugRep
     let mut fixes: Vec<SlugFix> = Vec::new();
     let mut drifted: Vec<FlaggedEntry> = Vec::new();
     let mut rows = Vec::new();
+    let misplaced = slugs::misplaced(db, entries)?;
+    let skip: BTreeSet<&str> = (misplaced.iter())
+        .flat_map(|m| [m.hid.as_str(), m.row.as_str()])
+        .collect();
 
     for e in entries {
         if e.deleted_at.is_some() {
+            continue;
+        }
+        // da-k2o3x: a writer's takeover is listed alone, never rekeyed.
+        if skip.contains(e.hid.as_str()) {
             continue;
         }
         // Skip rows that carry no structure at all — there is nothing to
@@ -905,6 +914,8 @@ fn collect_slug_drift(db: &Db, entries: &[Entry], delim: &str) -> Result<SlugRep
             rendered_block: rows_under(db, &rows),
         });
     }
+
+    issues.extend(slugs::not_under_field(db, &misplaced)?);
 
     Ok(SlugReport { issues, fixes })
 }

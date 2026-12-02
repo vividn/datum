@@ -36,7 +36,7 @@ pub(super) type Changed = Vec<(String, String, String)>;
 pub(super) const RULES: &[(&str, u32)] = &[
     ("entries", 1),
     ("verbs", 1),
-    ("slugs", 1),
+    ("slugs", 2),
     ("integrity", 1),
     ("integrity_finished", 1),
     ("flags", 1),
@@ -171,7 +171,17 @@ mod tests {
         const SOURCES: &[(&str, &[Source])] = &[
             ("entries", &[(CHECK, &["fn collect_issues"])]),
             ("verbs", &[(CHECK, &["fn collect_verb_drift"])]),
-            ("slugs", &[(CHECK, &["fn collect_slug_drift"])]),
+            (
+                "slugs",
+                &[
+                    (CHECK, &["fn collect_slug_drift"]),
+                    (include_str!("slugs.rs"), &[]),
+                    (
+                        include_str!("../../../../datum-core/src/db/sync/writer.rs"),
+                        &[],
+                    ),
+                ],
+            ),
             ("flags", &[(CHECK, &["fn collect_pending_flags"])]),
             ("tz", &[(include_str!("tz.rs"), &[])]),
             ("refs", &[(include_str!("refs.rs"), &[])]),
@@ -215,8 +225,8 @@ mod tests {
             ),
             (
                 "slugs",
-                1,
-                "44c9d38d33ff088227b6cb0f1aa88529f602efc194994ac905cc70a012cc9a8d",
+                2,
+                "e3cf04e540684226e237e7f7252b7376a34a0e14127185b18fb62864eac4780d",
             ),
             (
                 "integrity",

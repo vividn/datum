@@ -825,3 +825,105 @@ fn a_writers_edit_is_judged_by_the_field_it_saw_the_entry_at() {
         "tea 1"
     );
 }
+
+/// `op`, a line signed for `copy`, held there as applied, as a copy before
+/// da-rfax1 applied it, and its entry written from the ops merged with the
+/// one holding its slug, as that copy's fold wrote it (da-t5kxx).
+fn applied_before_the_refusal(copy: &Copy, op: &str) {
+    let v = json(op);
+    let text = |k: &str| v[k].as_str().unwrap().replace('\'', "''");
+    copy.exec(&format!(
+        "INSERT INTO ops (endpoint, seq, hlc, hid, slug, kind, applied, body) \
+         VALUES ('{}', {}, '{}', '{}', '{}', '{}', 1, '{}')",
+        text("endpoint"),
+        v["seq"],
+        text("hlc"),
+        text("hid"),
+        text("slug"),
+        text("kind"),
+        op.trim().replace('\'', "''"),
+    ));
+    copy.ok(&["sync", "check", "--fix"]);
+}
+
+/// ístina's read of #2273 (da-k2o3x): a writer's takeover of `alias:m` a copy
+/// applied before da-rfax1 stays applied, and `datum check slugs` lists it
+/// from the ops at either clock, the earlier one too, where the row it shows
+/// in is the alias, under its own field: the writer's hid, the row, the
+/// writer's endpoint, never the author its op says, and the effect's field
+/// and slug. A member's row of its own is not listed.
+#[test]
+fn a_writers_takeover_from_before_the_refusal_is_listed() {
+    for minutes in [-1, 1] {
+        let (a, _b) = chained();
+        let w = Copy::new();
+        admit_writer(&a, &w, &[]);
+        a.ok(&["alias", "set", "m", "occur tea"]);
+        a.ok(&["occur", "coffee", "-y", "-t", "8:00"]);
+        let of = a.query("SELECT create_time FROM entries WHERE slug = 'alias:m'");
+        let (hid, op) = coffee_at(&w, &a, "alias:m", &of, minutes);
+        // Its author says the owner: a header its signer writes as it likes.
+        let mut op = json(&op);
+        op["author"] = "owner@home".into();
+        let hlc = op["hlc"].as_str().unwrap().split('/').next().unwrap();
+        let at = chrono::DateTime::parse_from_rfc3339(hlc).unwrap();
+        let op = signed_at(&w, &a, op, at.with_timezone(&chrono::Utc));
+        applied_before_the_refusal(&a, &op);
+        let row = |sql: &str| a.query(&format!("{sql} FROM entries WHERE hid = '{hid}'"));
+        // Earlier, the writer's hid keeps the identity and shows the alias,
+        // under its own field; later, it shows in the member's, as coffee.
+        let shown_in = row("SELECT COALESCE(superseded_by, hid)");
+        let field = a.query(&format!(
+            "SELECT field FROM entries WHERE hid = '{shown_in}'"
+        ));
+        assert_eq!(
+            (shown_in == hid, field.as_str()),
+            [(true, "alias"), (false, "coffee")][(minutes > 0) as usize]
+        );
+        let out = a.ok(&["check", "slugs", "--show", "json"]);
+        let found: Vec<_> = json(&out)["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["category"] == "slug_not_under_field")
+            .cloned()
+            .collect();
+        assert_eq!(found.len(), 1, "{minutes}: {out}");
+        let listed = &found[0]["entries"];
+        assert_eq!(listed.as_array().unwrap().len(), 1, "{minutes}: {out}");
+        assert_eq!(listed[0]["hid"], hid[..5], "{minutes}: {out}");
+        assert_eq!(listed[0]["field"], "coffee", "{minutes}: {out}");
+        assert_eq!(listed[0]["state"], "alias:m", "{minutes}: {out}");
+        let shown = a.ok(&["check", "slugs"]);
+        let said = format!("of {}, shown in {}", &hid[..5], &shown_in[..5]);
+        assert!(shown.contains(&said), "{minutes}: {shown}");
+        assert!(shown.contains(&w.id()), "{minutes}: {shown}");
+        assert!(!shown.contains("owner@home"), "{minutes}: {shown}");
+        let fixed = a.ok(&["check", "slugs", "--fix"]);
+        assert!(
+            a.query("SELECT COUNT(*) FROM entries WHERE slug = 'alias:m'") != "0",
+            "{minutes}: never rekeyed: {fixed}"
+        );
+    }
+}
+
+/// ístina on #2273 (da-k2o3x): an op is judged by the row it leaves as its
+/// signer saw it, never by today's. An honest writer's retime of its coffee,
+/// a set with a slug and no field, then a member's move of the entry to
+/// tea: the retime is not listed as a takeover.
+#[test]
+fn a_writers_retime_is_judged_by_the_row_it_saw() {
+    let (a, _b) = chained();
+    let w = Copy::new();
+    admit_writer(&a, &w, &[]);
+    w.ok(&["occur", "coffee", "-y", "-t", "9:00"]);
+    w.ok(&["retime", "coffee", "-y", "-t", "9:30"]);
+    let (ok, text) = w.send(&a);
+    assert!(ok, "{text}");
+    let set = a.query("SELECT COUNT(*) FROM ops WHERE kind = 'retime' AND applied = 1");
+    assert_eq!(set, "1", "the retime applied");
+    a.ok(&["rename", "coffee", "tea"]);
+    assert!(a.has("tea") && !a.has("coffee"));
+    let out = a.ok(&["check", "slugs"]);
+    assert!(!out.contains("slug_not_under_field"), "{out}");
+}

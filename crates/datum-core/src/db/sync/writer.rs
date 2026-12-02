@@ -5,7 +5,7 @@
 //! create is its own. Every copy's fold refuses the rest as it refuses a
 //! reader's op, and the writer's own copy refuses it as it is typed.
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value};
 
 use std::collections::BTreeSet;
@@ -57,7 +57,7 @@ fn meta(field: &str) -> bool {
 /// (da-l0as8): `field` is the one its entry belongs to after it (a spec's,
 /// the field it specifies), `meta` whether its row is an alias or the like,
 /// `placed()` whether the slug it gives its row is under the row's own field
-/// ([`placed`]), and `own()` whether the entry is the writer's to change
+/// ([`misplaced`]), and `own()` whether the entry is the writer's to change
 /// ([`owns`]). Anyone else's op is no writer's, and passes.
 fn bounds(
     m: Option<&Member>,
@@ -112,7 +112,7 @@ pub(super) fn allowed(
         op.seq,
         after.as_ref().and_then(belongs_to).as_deref(),
         row_field.as_deref().is_some_and(meta),
-        || Ok(placed(op, row_field.as_deref())),
+        || Ok(misplaced(op, after.as_ref()).is_none()),
         || owns(chain, op, &creates_of(conn, &op.hid)?),
     )
 }
@@ -131,15 +131,17 @@ fn after(conn: &Connection, op: &Op) -> Result<Option<Map<String, Value>>> {
     Ok(fold(&seen, None))
 }
 
-/// Whether the slug `op`'s effect gives its row, if it gives one, is under
-/// `field`, the field of the row it leaves ([`after`]), `<field>:…`, as
-/// every slug datum derives is; with no row, nowhere.
-fn placed(op: &Op, field: Option<&str>) -> bool {
+/// The field and slug of the row `op` leaves, `after` ([`after`]), where
+/// the slug its effect gives that row is not under that field, `<field>:…`,
+/// as every slug datum derives is; with no row, under none. What a writer's
+/// bounds refuse (da-rfax1), and what `datum check slugs` lists of an op
+/// applied before they did (da-k2o3x): one judgement, as its signer saw it.
+fn misplaced(op: &Op, after: Option<&Map<String, Value>>) -> Option<(String, String)> {
     let effect = op.effect.get("create").or_else(|| op.effect.get("set"));
-    match effect.and_then(|r| r.get("slug")).and_then(Value::as_str) {
-        Some(slug) => field.is_some_and(|f| under(slug, f)),
-        None => true,
-    }
+    let slug = effect.and_then(|r| r.get("slug")).and_then(Value::as_str)?;
+    let field = after.and_then(|r| r.get("field")).and_then(Value::as_str);
+    let placed = field.is_some_and(|f| under(slug, f));
+    (!placed).then(|| (field.unwrap_or_default().to_owned(), slug.to_owned()))
 }
 
 /// Whether `slug` is under `field`.
@@ -311,6 +313,69 @@ impl Db {
             Box::new(move |e: &Entry| Ok(judged(conn, &m, &me, e, &e.hid)?.err()))
                 as Box<dyn Fn(&Entry) -> Result<Option<String>>>
         }))
+    }
+}
+
+/// An applied op a writer signed that put its row at a slug under another
+/// field (da-k2o3x): what [`misplaced`] refuses since da-rfax1, held by a copy
+/// that applied it before. Nothing re-judges an applied op, so such a
+/// takeover stands, and only the ops show it: at an earlier create time the
+/// writer's hid keeps the identity while the row shows the member's alias.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Misplaced {
+    pub hid: String,
+    /// The row it shows in: the hid's `superseded_by`, else its own.
+    pub row: String,
+    /// The writer, whose signature the op carries.
+    pub endpoint: String,
+    pub seq: i64,
+    /// The field of the row it left, as its signer saw it ([`after`]), and
+    /// the slug its effect gave it.
+    pub field: String,
+    pub slug: String,
+}
+
+impl Db {
+    /// [`Misplaced`] ops of the entries `hids`; none at all in a chain
+    /// that never had a writer.
+    pub fn sync_writer_misplaced(&self, hids: &[String]) -> Result<Vec<Misplaced>> {
+        let conn = self.conn();
+        let chain = Chain::load(conn)?;
+        let writer = |m: &&Member| m.roles.iter().any(|s| s.role == Role::Writer);
+        if !chain.members.iter().any(|m| writer(&m)) {
+            return Ok(Vec::new());
+        }
+        let mut ops = conn.prepare_cached("SELECT body FROM ops WHERE hid = ?1 AND applied = 1")?;
+        let mut found = Vec::new();
+        for hid in hids {
+            let bodies = ops.query_map([hid], |r| r.get::<_, String>(0))?;
+            for body in bodies {
+                let op = Op::parse(&body?)?;
+                let Some(m) = chain.member(&op.endpoint) else {
+                    continue;
+                };
+                if m.role_at(&op.hlc, op.seq) != Role::Writer {
+                    continue;
+                }
+                let Some((field, slug)) = misplaced(&op, after(conn, &op)?.as_ref()) else {
+                    continue;
+                };
+                let row: Option<String> = (conn
+                    .prepare_cached("SELECT superseded_by FROM entries WHERE hid = ?1")?)
+                .query_row([hid], |r| r.get(0))
+                .optional()?
+                .flatten();
+                found.push(Misplaced {
+                    hid: hid.clone(),
+                    row: row.unwrap_or_else(|| hid.clone()),
+                    endpoint: op.endpoint,
+                    seq: op.seq,
+                    field,
+                    slug,
+                });
+            }
+        }
+        Ok(found)
     }
 }
 

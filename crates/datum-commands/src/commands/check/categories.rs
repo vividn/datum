@@ -30,7 +30,7 @@ pub const CATEGORIES: &[(&str, &[&str])] = &[
             "alias_cycle",
         ],
     ),
-    ("slugs", &["slug_drift"]),
+    ("slugs", &["slug_drift", "slug_not_under_field"]),
     (
         "integrity",
         &[
