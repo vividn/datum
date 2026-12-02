@@ -5,6 +5,7 @@
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { chromium, devices, webkit } from 'playwright';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { DESKTOP, PHONE, BAR, OUT, DOC, repl, section, cliDoc } from './support/bar.mjs';
 import { rested } from './support/layout.mjs';
@@ -13,6 +14,19 @@ before(startApp);
 after(stopApp);
 
 const desktop = repl(sharedApp(DESKTOP));
+
+// CI launches chromium alone; a webkit leg that cannot launch is skipped, the reason on record (viewport.test.mjs).
+const launchable = new Map(
+	await Promise.all(
+		[chromium, webkit].map(async (engine) => [
+			engine,
+			await engine.launch().then(
+				(b) => b.close().then(() => true),
+				() => false
+			)
+		])
+	)
+);
 
 // THE STRIP (da-qua5g). vividn, 2026-10-27: «when it's just the single row,
 // new commands can come in and push previous entries to the left forming a
@@ -124,6 +138,57 @@ describe('the output is a strip of commands, the newest at the right', () => {
 			assert.deepEqual(app.errors, []);
 		}, PHONE);
 	});
+
+	// da-f5vhr. vividn, 2026-12-02, on an iPhone SE: «font size in the output
+	// section should probably be reduced to allow for sufficient lines within the
+	// output boxes right now it can't even get the full three lines without
+	// truncation». WebKit as the iPhone SE (3rd gen, the 2nd's 375×667) where it
+	// launches; CI launches chromium alone.
+	for (const engine of [chromium, webkit])
+		for (const viewport of [{ width: 375, height: 667 }, { width: 390, height: 844 }])
+			test(`${engine.name()} at ${viewport.width}×${viewport.height}: a box shows its three lines whole, in type smaller than its command’s frame, which keeps its size`, { skip: !launchable.get(engine) && `${engine.name()} cannot be launched here` }, async () => {
+				await withApp(
+					async (app) => {
+						const { page } = app;
+						await app.submit('occur coffee cups=2');
+						await page.locator(`${DOC} .rows`).waitFor();
+						const m = await page.locator(`${BAR} .section.output`).evaluate((out) => {
+							const group = out.querySelector('.group:last-child');
+							const box = (el) => el.getBoundingClientRect();
+							// The nearest box that cuts what overflows it, from the line up.
+							const cut = (el) => {
+								let bottom = Infinity;
+								for (let at = el.parentElement; at && at !== document.body; at = at.parentElement) {
+									if (getComputedStyle(at).overflowY !== 'visible') bottom = Math.min(bottom, box(at).bottom);
+								}
+								return bottom;
+							};
+							const size = (el) => parseFloat(getComputedStyle(el).fontSize);
+							const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+							return {
+								lines: ['.when', '.what', '.rows .row'].map((s) => {
+									const el = group.querySelector(`.doc ${s}`);
+									return { s, bottom: box(el).bottom, cut: cut(el), wide: el.scrollWidth, room: el.clientWidth };
+								}),
+								data: size(group.querySelector('.doc .what')),
+								echo: size(group.querySelector('.echo')) / rem,
+								input: size(document.querySelector('.prompt-bar input')) / rem
+							};
+						});
+						const say = JSON.stringify(m);
+						for (const line of m.lines) {
+							assert.ok(line.bottom <= line.cut + 0.5, `${line.s} is cut at its foot: ${say}`);
+							assert.ok(line.wide <= line.room, `${line.s} is cut at its end: ${say}`);
+						}
+						// The command on the frame and the input bar keep their size (0.75 of 0.8rem, and the input's 1.25rem).
+						assert.ok(Math.abs(m.echo - 0.6) < 0.01 && Math.abs(m.input - 1.25) < 0.01, `the command or the input changed size: ${say}`);
+						assert.deepEqual(app.errors, []);
+					},
+					engine === webkit
+						? { ...PHONE, engine, viewport, resize: true, device: devices['iPhone SE (3rd gen)'] }
+						: { ...PHONE, viewport }
+				);
+			});
 
 	test('an entry’s time is a line of its own, over its field and state, as the CLI cut it', async () => {
 		await withApp(async (app) => {

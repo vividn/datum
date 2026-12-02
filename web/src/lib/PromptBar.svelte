@@ -1014,10 +1014,11 @@
 		min-width: 8.4em;
 	}
 
-	/* The strip's type, not the 1rem the history reads documents at; the
-	   brace's rows keep their own size (Doc.svelte). */
+	/* The entry's type in the strip (routes/+layout.svelte, da-f5vhr), not the
+	   1rem the history reads documents at; the brace's rows keep their own
+	   size (Doc.svelte). */
 	.group :global(.doc) {
-		font-size: inherit;
+		font-size: var(--output-doc-font);
 		line-height: inherit;
 	}
 

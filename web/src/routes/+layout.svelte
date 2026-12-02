@@ -230,6 +230,16 @@
 		   the entry alone: the line more would take the sliver of yesterday
 		   from the day strip above (da-frewq). */
 		--output-font: 0.8rem;
+		/* THE ENTRY'S OWN TYPE, a step under the strip's (da-f5vhr). vividn,
+		   2026-12-02, on an iPhone SE: «font size in the output section should
+		   probably be reduced to allow for sufficient lines within the output
+		   boxes right now it can't even get the full three lines without
+		   truncation». So the box's lines are smaller and the box is as tall
+		   as it was: the heights below still count them in the strip's type,
+		   and at 375×667 the line of data, cut 4px at its foot at 0.8rem,
+		   clears it by 4px at this. The command and the time on the frame
+		   keep the strip's type. */
+		--output-doc-font: 0.7rem;
 		--output-line: calc(var(--output-font) * 1.35);
 		--output-pad: 0.25rem;
 		/* Since da-hbpkw the entry is two lines — the time, the field and
