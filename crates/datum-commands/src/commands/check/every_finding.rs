@@ -105,6 +105,10 @@ fn plant(category: &str) -> Plant {
                 db.insert_entry(&e).unwrap();
             })
         }),
+        "spec_alias_not_derived" => Cannot(
+            "it is a writer's signed op in a chain: planted in datum-cli's \
+             `a_writers_spec_from_before_the_refusal_is_listed`, listed",
+        ),
         "slug_not_under_field" => Cannot(
             "it is a writer's signed op in a chain: two clocks of it are planted in datum-cli's \
              `a_writers_takeover_from_before_the_refusal_is_listed`, each listed",

@@ -28,6 +28,7 @@ pub const CATEGORIES: &[(&str, &[&str])] = &[
             "kit_command_shadowed_by_field",
             "alias_orphan",
             "alias_cycle",
+            "spec_alias_not_derived",
         ],
     ),
     ("slugs", &["slug_drift", "slug_not_under_field"]),

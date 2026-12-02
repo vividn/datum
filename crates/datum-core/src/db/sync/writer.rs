@@ -170,17 +170,28 @@ fn rows(
 /// so keeping it gives a writer nothing: an `--any-entry` writer may edit a
 /// member's spec and leave the member's own list.
 fn derived(before: Option<&Map<String, Value>>, after: Option<&Map<String, Value>>) -> bool {
+    underived(before, after).is_none()
+}
+
+/// The aliases of spec row `after` that [`derived`] refuses, each its name
+/// and its expansion, if it refuses the row: every alias under
+/// `no_autoalias` or on a spec naming no field, else each not
+/// [`derivable`]; a list that is neither null nor an array is one, named
+/// `derived_aliases`. What a writer's bounds refuse (da-wmfko), and what
+/// `datum check aliases` lists of an op applied before they did (da-sg215).
+fn underived(
+    before: Option<&Map<String, Value>>,
+    after: Option<&Map<String, Value>>,
+) -> Option<Vec<(String, String)>> {
     let spec_data = |r: Option<&Map<String, Value>>| {
         r.filter(|r| r.get("field").and_then(Value::as_str) == Some(SPEC_FIELD))
             .and_then(|r| r.get("data"))
             .cloned()
     };
-    let Some(data) = spec_data(after) else {
-        return true;
-    };
+    let data = spec_data(after)?;
     let list = |d: &Value| d.get("derived_aliases").cloned().unwrap_or_default();
     if spec_data(before).is_some_and(|b| list(&b) == list(&data)) {
-        return true;
+        return None;
     }
     let field = data.get("field").and_then(Value::as_str);
     let states = data.get("allowed_states").and_then(Value::as_array);
@@ -190,14 +201,22 @@ fn derived(before: Option<&Map<String, Value>>, after: Option<&Map<String, Value
         .filter_map(Value::as_str)
         .collect();
     let off = data.get("no_autoalias").and_then(Value::as_bool) == Some(true);
-    match list(&data) {
-        Value::Null => true,
-        Value::Array(a) => {
-            a.is_empty()
-                || !off && field.is_some_and(|f| a.iter().all(|d| derivable(d, f, &states)))
-        }
-        _ => false,
-    }
+    let said = |d: &Value| {
+        let text = |k: &str| d.get(k).and_then(Value::as_str).map(str::to_owned);
+        (
+            text("state").unwrap_or_default(),
+            text("expands_to").unwrap_or_else(|| d.to_string()),
+        )
+    };
+    let found: Vec<_> = match list(&data) {
+        Value::Null => return None,
+        Value::Array(a) => (a.iter())
+            .filter(|d| off || field.is_none_or(|f| !derivable(d, f, &states)))
+            .map(said)
+            .collect(),
+        other => vec![("derived_aliases".into(), other.to_string())],
+    };
+    (!found.is_empty()).then_some(found)
 }
 
 /// Whether `d` is a derived alias of one of the forms datum derives for the
@@ -462,40 +481,102 @@ impl Db {
     /// that never had a writer.
     pub fn sync_writer_misplaced(&self, hids: &[String]) -> Result<Vec<Misplaced>> {
         let conn = self.conn();
-        let chain = Chain::load(conn)?;
-        let writer = |m: &&Member| m.roles.iter().any(|s| s.role == Role::Writer);
-        if !chain.members.iter().any(|m| writer(&m)) {
+        let Some(chain) = had_writer(conn)? else {
             return Ok(Vec::new());
-        }
-        let mut ops = conn.prepare_cached("SELECT body FROM ops WHERE hid = ?1 AND applied = 1")?;
+        };
         let mut found = Vec::new();
-        for hid in hids {
-            let bodies = ops.query_map([hid], |r| r.get::<_, String>(0))?;
-            for body in bodies {
-                let op = Op::parse(&body?)?;
-                let Some(m) = chain.member(&op.endpoint) else {
-                    continue;
-                };
-                if m.role_at(&op.hlc, op.seq) != Role::Writer {
-                    continue;
-                }
-                let Some((field, slug)) = misplaced(&op, rows(conn, &op)?.1.as_ref()) else {
-                    continue;
-                };
-                let row: Option<String> = (conn
-                    .prepare_cached("SELECT superseded_by FROM entries WHERE hid = ?1")?)
-                .query_row([hid], |r| r.get(0))
-                .optional()?
-                .flatten();
-                found.push(Misplaced {
-                    hid: hid.clone(),
-                    row: row.unwrap_or_else(|| hid.clone()),
-                    endpoint: op.endpoint,
-                    seq: op.seq,
-                    field,
-                    slug,
-                });
+        for (hid, op) in writers_applied(conn, &chain, hids)? {
+            let Some((field, slug)) = misplaced(&op, rows(conn, &op)?.1.as_ref()) else {
+                continue;
+            };
+            let row: Option<String> = (conn
+                .prepare_cached("SELECT superseded_by FROM entries WHERE hid = ?1")?)
+            .query_row([&hid], |r| r.get(0))
+            .optional()?
+            .flatten();
+            found.push(Misplaced {
+                row: row.unwrap_or_else(|| hid.clone()),
+                hid,
+                endpoint: op.endpoint,
+                seq: op.seq,
+                field,
+                slug,
+            });
+        }
+        Ok(found)
+    }
+}
+
+/// The chain, where it ever had a writer.
+fn had_writer(conn: &Connection) -> Result<Option<Chain>> {
+    let chain = Chain::load(conn)?;
+    let writer = |m: &Member| m.roles.iter().any(|s| s.role == Role::Writer);
+    Ok(chain.members.iter().any(writer).then_some(chain))
+}
+
+/// The applied ops of `hids` in `chain` each signed while its endpoint was
+/// a writer, with its hid. Nothing re-judges an applied op, so what a
+/// writer's bounds refuse since a build stands where a copy applied it
+/// before.
+fn writers_applied(conn: &Connection, chain: &Chain, hids: &[String]) -> Result<Vec<(String, Op)>> {
+    let mut ops = conn.prepare_cached("SELECT body FROM ops WHERE hid = ?1 AND applied = 1")?;
+    let mut found = Vec::new();
+    for hid in hids {
+        for body in ops.query_map([hid], |r| r.get::<_, String>(0))? {
+            let op = Op::parse(&body?)?;
+            let by_writer = (chain.member(&op.endpoint))
+                .is_some_and(|m| m.role_at(&op.hlc, op.seq) == Role::Writer);
+            if by_writer {
+                found.push((hid.clone(), op));
             }
+        }
+    }
+    Ok(found)
+}
+
+/// An applied op a writer signed that left a spec carrying aliases its spec
+/// does not derive (da-sg215): what [`underived`] refuses since da-wmfko,
+/// held by a copy that applied it before. A reader runs a spec's list as
+/// written, so such an alias still runs the writer's command wherever no
+/// one claims its name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Underived {
+    pub hid: String,
+    /// The writer, whose signature the op carries.
+    pub endpoint: String,
+    pub seq: i64,
+    /// The field the spec it left specifies, as its signer saw it.
+    pub field: String,
+    /// Each alias refused, its name and its expansion.
+    pub aliases: Vec<(String, String)>,
+}
+
+impl Db {
+    /// [`Underived`] ops of every spec entry, a deleted one's too; none at
+    /// all in a chain that never had a writer.
+    pub fn sync_writer_underived(&self) -> Result<Vec<Underived>> {
+        let conn = self.conn();
+        let Some(chain) = had_writer(conn)? else {
+            return Ok(Vec::new());
+        };
+        let hids: Vec<String> = conn
+            .prepare_cached("SELECT hid FROM entries WHERE field = ?1")?
+            .query_map([SPEC_FIELD], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut found = Vec::new();
+        for (hid, op) in writers_applied(conn, &chain, &hids)? {
+            let (before, after) = rows(conn, &op)?;
+            let Some(aliases) = underived(before.as_ref(), after.as_ref()) else {
+                continue;
+            };
+            let field = after.as_ref().and_then(belongs_to).unwrap_or_default();
+            found.push(Underived {
+                hid,
+                endpoint: op.endpoint,
+                seq: op.seq,
+                field,
+                aliases,
+            });
         }
         Ok(found)
     }

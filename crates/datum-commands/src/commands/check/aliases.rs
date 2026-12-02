@@ -3,9 +3,10 @@
 
 use anyhow::Result;
 use datum_core::db::Db;
+use datum_core::visible::visible;
 use datum_parse::alias::{shell_split, KNOWN_SUBCOMMANDS, MAX_ALIAS_HOPS};
 
-use super::{lines, Domain, Issue, IssueExample, Severity};
+use super::{lines, short, Domain, FlaggedEntry, Issue, IssueExample, Severity};
 
 #[derive(Debug, Default)]
 pub(super) struct AliasReport {
@@ -40,6 +41,10 @@ pub(super) struct AliasReport {
 /// * `spec_alias_names_stale` — an error: `spec_alias_names` lacks a row a
 ///   fill writes, holds one it does not, or a name read by it is not the
 ///   index's (da-ppkv6).
+/// * `spec_alias_not_derived` — an applied op a writer signed that left a
+///   spec carrying aliases datum does not derive, which every copy refuses
+///   since da-wmfko; read from the ops by that refusal's predicate, its hid,
+///   endpoint and each alias named, never fixed (da-sg215).
 ///
 /// `--fix` (`fix = true`) refills `spec_alias_names`, and annotates
 /// state-collision examples with the explicit first-saved-wins
@@ -298,6 +303,58 @@ pub(super) fn collect_alias_drift(db: &Db, fix: bool) -> Result<AliasReport> {
             }),
             entries: Vec::new(),
             rendered_block: dead.iter().map(|d| line(d) + "\n").collect(),
+        });
+    }
+
+    // 1g. A writer's spec carrying aliases its spec does not derive, applied
+    // before every copy refused it (da-wmfko): a reader runs the list as
+    // written, so each still runs the writer's command where its name is
+    // unclaimed (da-sg215). Read from the ops by the refusal's own
+    // predicate; no --fix, the owner decides.
+    let underived = db.sync_writer_underived()?;
+    if let Some(first) = underived.first() {
+        let line = |u: &datum_core::db::writer::Underived| {
+            let aliases: Vec<String> = (u.aliases.iter())
+                .map(|(name, to)| format!("'{}' → datum {}", visible(name), visible(to)))
+                .collect();
+            format!(
+                "op {}#{} of {}, spec of '{}': {}",
+                u.endpoint,
+                u.seq,
+                short(&u.hid),
+                visible(&u.field),
+                aliases.join(", ")
+            )
+        };
+        let n = underived.len();
+        issues.push(Issue {
+            domain: Domain::Aliases,
+            severity: Severity::Warning,
+            category: "spec_alias_not_derived",
+            message: format!(
+                "{n} op{s} a writer signed left a spec carrying aliases datum does not derive, \
+                 which every copy refuses since da-wmfko (no --fix: the owner decides)",
+                s = if n == 1 { "" } else { "s" },
+            ),
+            count: n,
+            example: Some(IssueExample {
+                id: Some(short(&first.hid)),
+                field: Some(visible(&first.field).into_owned()),
+                detail: Some(line(first)),
+            }),
+            entries: (underived.iter())
+                .map(|u| FlaggedEntry {
+                    hid: u.hid.clone(),
+                    field: visible(&u.field).into_owned(),
+                    state: visible(
+                        &(u.aliases.iter().map(|(name, _)| name.as_str()))
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    )
+                    .into_owned(),
+                })
+                .collect(),
+            rendered_block: lines(underived.iter().map(line)),
         });
     }
 

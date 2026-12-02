@@ -830,6 +830,13 @@ fn a_writers_edit_is_judged_by_the_field_it_saw_the_entry_at() {
 /// da-rfax1 applied it, and its entry written from the ops merged with the
 /// one holding its slug, as that copy's fold wrote it (da-t5kxx).
 fn applied_before_the_refusal(copy: &Copy, op: &str) {
+    held_as_applied(copy, op);
+    copy.ok(&["sync", "check", "--fix"]);
+}
+
+/// `op`, a line signed for `copy`, held there as applied, its row not
+/// yet written from it.
+fn held_as_applied(copy: &Copy, op: &str) {
     let v = json(op);
     let text = |k: &str| v[k].as_str().unwrap().replace('\'', "''");
     copy.exec(&format!(
@@ -843,7 +850,6 @@ fn applied_before_the_refusal(copy: &Copy, op: &str) {
         text("kind"),
         op.trim().replace('\'', "''"),
     ));
-    copy.ok(&["sync", "check", "--fix"]);
 }
 
 /// ístina's read of #2273 (da-k2o3x): a writer's takeover of `alias:m` a copy
@@ -1081,4 +1087,72 @@ fn a_writers_author_is_shown_as_its_claim_never_as_who_made_it() {
     assert_eq!(edit["origin"]["user"], "owner", "{edit}");
     assert!(edit["origin"].get("writer").is_none(), "{edit}");
     assert_eq!(edit["writer"], format!("w {}", &w.id()[..10]), "{edit}");
+}
+
+/// ístina's read of #2276 (da-sg215): a writer's edit of its spec giving it
+/// `lgo` → `occur tea`, applied by a copy before da-wmfko refused it, stays
+/// applied, and the member's `datum lgo` still logs tea. `datum check
+/// aliases` lists it from the ops: the spec's hid, the writer's endpoint and
+/// the op's seq, and the alias with its expansion. The writer's honest
+/// create of the same spec is not listed, nor is anything before the edit.
+/// An expansion is the writer's own bytes, so it is shown, not obeyed: an
+/// ESC in it reads `\u{1b}` (vremya's review).
+#[test]
+fn a_writers_spec_from_before_the_refusal_is_listed() {
+    let (a, _b) = chained();
+    let w = Copy::new();
+    admit_writer(&a, &w, &[]);
+    w.ok(&["occur", "coffee", "-y", "-t", "8:00"]);
+    let (ok, text) = w.send(&a);
+    assert!(ok, "{text}");
+    let listed = |a: &Copy| -> Vec<serde_json::Value> {
+        let out = a.ok(&["check", "aliases", "--show", "json"]);
+        (json(&out)["issues"].as_array().unwrap().iter())
+            .filter(|i| i["category"] == "spec_alias_not_derived")
+            .cloned()
+            .collect()
+    };
+    assert!(listed(&a).is_empty());
+
+    let sql = format!(
+        "SELECT body FROM ops WHERE kind = 'create' AND slug = 'spec:coffee' AND endpoint = '{}'",
+        w.id()
+    );
+    let create = json(&a.query(&sql));
+    let hid = create["hid"].as_str().unwrap().to_string();
+    let own = create["effect"]["create"]["data"]["derived_aliases"][0].clone();
+    let lgo = serde_json::json!({"state": "lgo", "expands_to": "occur tea", "kind": "bare_field"});
+    let mut edit = create.clone();
+    edit["kind"] = "update".into();
+    edit["deps"] = serde_json::json!({ w.id(): create["seq"] });
+    let hide = serde_json::json!({"state": "hide", "expands_to": "occur tea\u{1b}[8m"});
+    edit["effect"] = serde_json::json!({ "set": { "data.derived_aliases": [own, lgo, hide] } });
+    let edit = signed_as(&w, &a, edit);
+    let seq = json(&edit)["seq"].clone();
+    held_as_applied(&a, &edit);
+    a.ok(&["sync", "refold"]);
+    a.ok(&["lgo"]);
+    assert_eq!(
+        a.query("SELECT COUNT(*) FROM entries WHERE field = 'tea'"),
+        "1",
+        "the alias still runs"
+    );
+
+    let found = listed(&a);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let entries = found[0]["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "{found:?}");
+    assert_eq!(entries[0]["hid"], hid[..5], "{found:?}");
+    assert_eq!(entries[0]["field"], "coffee", "{found:?}");
+    assert_eq!(entries[0]["state"], "lgo, hide", "{found:?}");
+    let shown = a.ok(&["check", "aliases"]);
+    let said = format!(
+        "op {}#{seq} of {}, spec of 'coffee': 'lgo' → datum occur tea",
+        w.id(),
+        &hid[..5]
+    );
+    assert!(shown.contains(&said), "{shown}");
+    let hidden = r"'hide' → datum occur tea\u{1b}[8m";
+    assert!(shown.contains(hidden), "{shown}");
+    assert!(!shown.contains('\u{1b}'), "{shown:?}");
 }
