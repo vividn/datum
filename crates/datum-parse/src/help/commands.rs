@@ -1606,7 +1606,9 @@ pub const TOPICS: &[TopicSpec] = &[
                 In an entry's place a name is a field before it is a hid: `datum get\n\
                 envi` lists the field's entries, and `datum get envi::state` its state\n\
                 (`datum help get`). No field may be named as an entry's hid, and no\n\
-                new entry draws a hid that names a field.\n",
+                new entry draws a hid that names a field. A name that starts another\n\
+                entry's hid, the five characters datum prints or more, names both: a\n\
+                write is refused naming the entries, and `get` lists both.\n",
         flags: &[],
         summary_col: 24,
         forms: &[],

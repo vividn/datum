@@ -158,8 +158,15 @@ fn project(piece: &str, db: &Db) -> Result<()> {
     // record, a column of it its newest (da-tldkb, da-qhm51).
     let mut at = id.to_string();
     let field = match crate::commands::helpers::id_field_named(db, id)? {
-        Some(f) if !db.entries_for_field(&f, Some(1))?.is_empty() => Some(f),
-        _ => None,
+        Some(f) => match db.entries_for_field(&f, Some(1))?.pop() {
+            // da-p7tgp: unless it starts another entry's hid.
+            Some(newest) => {
+                crate::commands::helpers::refuse_starting_hids(db, id, &f, Some(&newest.hid))?;
+                Some(f)
+            }
+            None => None,
+        },
+        None => None,
     };
     let field_latest = field.as_ref().map(|f| format!("{f}:_"));
     let id = field_latest.as_deref().unwrap_or(id);

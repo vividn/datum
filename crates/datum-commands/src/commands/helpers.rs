@@ -250,14 +250,76 @@ pub(crate) fn enforce_spec_lists_against(entry: &Entry, registry: &SpecRegistry)
 }
 
 /// The newest live entry of the field `input` names, unless it is a whole hid.
+/// A name that starts any other entry's hid, the five characters datum prints
+/// or more, deleted entries included, is refused naming them (da-p7tgp): a
+/// field may be logged under any hid's start, and a hid made on another copy
+/// arrives by sync as it was made, chosen or not.
 pub(crate) fn resolve_newest(db: &Db, input: &str) -> Result<Option<Entry>> {
     if db.hid_exists(input)? {
         return Ok(None);
     }
-    match id_field_named(db, input)? {
-        Some(f) => Ok(db.entries_for_field(&f, Some(1))?.pop()),
-        None => Ok(None),
+    let Some(f) = id_field_named(db, input)? else {
+        return Ok(None);
+    };
+    let Some(newest) = db.entries_for_field(&f, Some(1))?.pop() else {
+        return Ok(None);
+    };
+    refuse_starting_hids(db, input, &f, Some(&newest.hid))?;
+    Ok(Some(newest))
+}
+
+/// The refusal of `input`, read as the field `field`, where it starts any
+/// hid but `newest`'s, the field's newest entry (`None` for a field with no
+/// live entry, so any refuses): it names the entries as much as the field
+/// (da-p7tgp). Every place a field wins over an entry id asks it.
+pub(crate) fn refuse_starting_hids(
+    db: &Db,
+    input: &str,
+    field: &str,
+    newest: Option<&datum_core::ids::Hid>,
+) -> Result<()> {
+    let others: Vec<_> = hids_starting(db, input)?
+        .into_iter()
+        .filter(|(hid, _)| newest.is_none_or(|n| *hid != n.0))
+        .collect();
+    let named = match others.as_slice() {
+        [] => return Ok(()),
+        [(hid, live)] => format!(
+            "entry {hid} ({}{})",
+            db.get_entry_including_deleted(hid)?.field,
+            if *live { "" } else { ", deleted" }
+        ),
+        many => format!("{} entries' hids", many.len()),
+    };
+    anyhow::bail!(
+        "'{input}' starts {named} and names the field '{field}': give an entry's \
+         whole hid, or `{field}:_` for the field's newest entry"
+    )
+}
+
+/// The hids `input` starts, with whether each is live: of every entry,
+/// deleted ones too, when `input` is [`SHORT_HID_LEN`] characters or more
+/// of a hid's alphabet, short of a whole hid (da-p7tgp).
+///
+/// [`SHORT_HID_LEN`]: datum_core::entry::SHORT_HID_LEN
+pub(crate) fn hids_starting(db: &Db, input: &str) -> Result<Vec<(String, bool)>> {
+    use datum_core::entry::{HID_LEN, SHORT_HID_LEN};
+    if !(SHORT_HID_LEN..HID_LEN).contains(&input.len())
+        || !input
+            .chars()
+            .all(|c| c.is_ascii_digit() || c.is_ascii_lowercase())
+    {
+        return Ok(Vec::new());
     }
+    // A range on the primary key.
+    let mut stmt = db.conn().prepare_cached(
+        "SELECT hid, deleted_at IS NULL FROM entries \
+         WHERE hid >= ?1 AND hid < ?1 || char(1114111) ORDER BY hid",
+    )?;
+    let hids = stmt
+        .query_map([input], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    Ok(hids)
 }
 
 /// The refusal of a write to a deleted entry, naming the command that restores
@@ -457,6 +519,18 @@ pub(crate) fn resolve_batch(
                     Ok(found) if found.is_empty() => {}
                     Ok(found) => {
                         entries.extend(found.into_iter().filter(|e| seen.insert(e.slug.clone())));
+                        // da-p7tgp: and every live entry whose hid it starts.
+                        let starting = hids_starting(db, token).and_then(|hids| {
+                            hids.into_iter()
+                                .filter(|(_, live)| *live)
+                                .map(|(hid, _)| Ok(db.get_entry_including_deleted(&hid)?))
+                                .collect::<Result<Vec<_>>>()
+                        });
+                        match starting {
+                            Ok(found) => entries
+                                .extend(found.into_iter().filter(|e| seen.insert(e.slug.clone()))),
+                            Err(e) => errors.push((token.to_string(), e)),
+                        }
                         continue;
                     }
                     Err(e) => {

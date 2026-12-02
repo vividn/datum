@@ -7,23 +7,30 @@ use std::process::Command;
 
 use crate::common::run_cli;
 use datum_core::db::Db;
+use datum_core::entry::SHORT_HID_LEN;
 use datum_core::test_util::fresh_db;
 
 /// The shortest start of `hid`, three characters or more, that a log keeps
 /// as a field's name. A word read as a number or a literal is not kept, as
 /// in v2: `occur 0e3` logs on `0.0`, `occur inf` on `Infinity` (da-34e01).
 /// So a test logging on a field that only starts a hid names it from here.
+/// Never the short hid itself, which names the entry as much as the field
+/// (da-p7tgp).
 pub(crate) fn a_field_starting(hid: &str) -> &str {
     (3..hid.len())
+        .filter(|&n| n != SHORT_HID_LEN)
         .map(|n| &hid[..n])
-        .find(|p| {
-            let kept = datum_parse::input::infer_type(p).map(|v| match v {
-                serde_json::Value::String(s) => s,
-                v => v.to_string(),
-            });
-            kept.as_deref() == Some(p)
-        })
+        .find(|p| kept_as_a_name(p))
         .unwrap_or_else(|| panic!("no start of {hid} is kept as a field's name"))
+}
+
+/// Does a log keep `p` as a field's name?
+fn kept_as_a_name(p: &str) -> bool {
+    let kept = datum_parse::input::infer_type(p).map(|v| match v {
+        serde_json::Value::String(s) => s,
+        v => v.to_string(),
+    });
+    kept.as_deref() == Some(p)
 }
 
 /// The binary's stdout and stderr, and whether it succeeded.
@@ -33,6 +40,7 @@ fn datum(db: &Path, args: &[&str]) -> (bool, String, String) {
         .env("DATUM_HOME", db.parent().unwrap())
         .env("DATUM_CONFIG_HOME", db.parent().unwrap())
         .env("NO_COLOR", "1")
+        .env("DATUM_EDITOR", "true")
         .args(args)
         .output()
         .expect("spawn datum");
@@ -281,7 +289,7 @@ fn a_field_starting_a_hid_is_a_name_a_log_keeps() {
     let db = fresh_db();
     for (hid, field) in [
         ("0e3m68hotnz6", "0e3m"),
-        ("1e23abcdefgh", "1e23a"),
+        ("1e23abcdefgh", "1e23ab"),
         ("infq0aaaaaaa", "infq"),
         ("nanq0aaaaaaa", "nanq"),
         ("123abcdefghi", "123"),
@@ -291,4 +299,118 @@ fn a_field_starting_a_hid_is_a_name_a_log_keeps() {
         run_cli(&["occur", field, "-y", "-t", "9:00"], &db).unwrap();
         assert!(db.field_has_entries(field).unwrap(), "{field}");
     }
+}
+
+/// da-p7tgp: datum prints an entry's short hid, and a field may be named
+/// one, by accident or by a writer who saw it by sync, and who may choose a
+/// hid of their own. A write naming it takes neither: it is refused naming
+/// what it starts, and `get` shows both.
+#[test]
+fn a_field_named_a_short_hid_is_refused_naming_both() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = seeded(dir.path());
+    // (hid, live) of every row, by hid.
+    let rows = || -> Vec<(String, bool)> {
+        let conn = Db::open(db.to_str().unwrap()).unwrap();
+        let mut stmt = conn
+            .conn()
+            .prepare("SELECT hid, deleted_at IS NULL FROM entries ORDER BY hid")
+            .unwrap();
+        let got = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        got
+    };
+    let refused = |line: &[&str], naming: &[&str]| {
+        let before = rows();
+        let (ok, out, err) = datum(&db, line);
+        assert!(!ok, "{line:?}: {out}");
+        assert!(naming.iter().all(|n| err.contains(n)), "{line:?}: {err}");
+        assert_eq!(rows(), before, "{line:?}");
+    };
+    // Three tea entries whose short hids, and eight characters, a log keeps
+    // as a name.
+    let mut hids = Vec::new();
+    for minute in 10..60 {
+        let (ok, out, err) = datum(&db, &["occur", "tea", "-y", "-t", &format!("9:{minute}")]);
+        assert!(ok, "{err}");
+        let (_, hid, _) = datum(&db, &["get", "tea:_::hid"]);
+        let hid = hid.trim().to_string();
+        assert!(out.contains(&hid[..SHORT_HID_LEN]), "{out}");
+        if kept_as_a_name(&hid[..SHORT_HID_LEN]) && kept_as_a_name(&hid[..8]) {
+            hids.push(hid);
+        }
+        if hids.len() == 3 {
+            break;
+        }
+    }
+    let [hid, other, third] = &hids[..] else {
+        panic!("{hids:?}")
+    };
+    let short = &hid[..SHORT_HID_LEN];
+    assert!(datum(&db, &["occur", short, "-y", "-t", "8:00"]).0);
+    let field = format!("field '{short}'");
+
+    for line in [
+        &["delete", short][..],
+        &["retime", short, "-y", "-t", "7:00"],
+        &["edit", short],
+        &["revert", short],
+        &["get", &format!("{short}::field")],
+    ] {
+        refused(line, &[hid, &field]);
+    }
+    let (ok, out, err) = datum(&db, &["get", short]);
+    assert!(ok, "{err}");
+    assert!(out.contains(short) && out.contains("tea"), "{out}");
+
+    // A hid chosen to share the five characters, as another copy may make
+    // one, is refused too, with the first.
+    let chosen = format!("{short}zzzzzzz");
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute(
+        "INSERT INTO entries (hid, slug, content_hash, field, state, verb, at,
+                              create_time, modify_time, client_id)
+         VALUES (?1, 'tea:chosen', 'h', 'tea', 'true', 'point', '2024-01-01T00:00:00Z',
+                 '2024-01-01T00:00:00Z', '2024-01-01T00:00:00Z', 'dev')",
+        [&chosen],
+    )
+    .unwrap();
+    drop(conn);
+    refused(&["delete", short], &["2 entries", &field]);
+    let (ok, out, err) = datum(&db, &["get", short]);
+    assert!(ok, "{err}");
+    assert!(
+        out.contains(&chosen[..SHORT_HID_LEN]) && out.contains("tea:chosen"),
+        "{out}"
+    );
+
+    // So is a longer start of a hid.
+    let longer = &other[..8];
+    assert!(datum(&db, &["occur", longer, "-y", "-t", "8:00"]).0);
+    refused(&["delete", longer], &[other, &format!("field '{longer}'")]);
+
+    // And a deleted entry's.
+    for gone in [hid, &chosen] {
+        assert!(datum(&db, &["delete", gone]).0, "{gone}");
+    }
+    refused(&["edit", short], &["2 entries", &field]);
+    refused(&["revert", short], &["2 entries", &field]);
+    // A field whose every row is deleted is still named, and still refused.
+    let (_, own, _) = datum(&db, &["get", &format!("{short}:_::hid")]);
+    assert!(datum(&db, &["delete", own.trim()]).0);
+    refused(&["revert", short], &["2 entries", &field]);
+
+    // A short hid no field is named takes its entry.
+    let (ok, out, err) = datum(&db, &["delete", &third[..SHORT_HID_LEN]]);
+    assert!(ok, "{err}");
+    assert!(out.contains("tea"), "{out}");
+    assert!(rows().contains(&(third.clone(), false)));
+
+    // A field's name that starts no hid takes the field's newest entry.
+    let (ok, out, err) = datum(&db, &["delete", "envoy"]);
+    assert!(ok, "{err}");
+    assert!(out.contains("envoy"), "{out}");
 }

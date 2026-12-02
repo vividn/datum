@@ -482,6 +482,10 @@ in `log_core.rs` answers (`Db::creation_closer`: a template with
 `auto_setup = false` covering the name, or its literal head `issue__` starting
 it, or the database's `auto_setup = false`; no `--setup`), so `moment envi` in an open db still makes `envi`. In an entry's place (`get x`, `get x::state`) a field
 wins over a hid, and no field is named as a hid, nor a hid drawn as a field.
+A name of five characters or more that starts a hid (`hids_starting`, deleted
+entries too, since a co-writer may choose a hid) names both: a write is refused
+naming the entries, unless the one it starts is the field's newest, and `get`
+lists both (da-p7tgp).
 
 ### Alias system (built-in, not shell aliases)
 Stored in the DB. Resolved in the CLI pre-pass before clap sees argv.

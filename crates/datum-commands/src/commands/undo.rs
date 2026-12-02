@@ -35,7 +35,7 @@ use crate::{
     args::{OutputFlagsExt, RedoArgs, RevertArgs, UndoArgs},
     commands::helpers::{
         drop_orphaned_bare_specs, for_each_id, id_field_named, id_list, is_id_list,
-        load_registry_opt, resolve_prefix_or_tombstone, warn_if_stale,
+        load_registry_opt, refuse_starting_hids, resolve_prefix_or_tombstone, warn_if_stale,
     },
     render::{show_create, show_delete, show_undone, show_update_from, OutputArgs},
 };
@@ -244,8 +244,9 @@ fn last_on_fields(db: &Db, fields: &[String]) -> Result<Step> {
 
 /// The fields a list names, or `None` when it names entries. A whole hid is its
 /// entry. Past that a field wins, as in `get`, over a hid or slug it merely
-/// starts, or `revert a` would turn on what hids happen to begin with; a field
-/// whose every row is tombstoned is still named, so a second `revert a` says
+/// starts, or `revert a` would turn on what hids happen to begin with, unless
+/// it starts another entry's hid, the short one datum prints or longer, which
+/// is refused (da-p7tgp); a field whose every row is tombstoned is still named, so a second `revert a` says
 /// there is nothing left and does not bring the first back.
 fn named_fields(db: &Db, list: &str) -> Result<Option<Vec<String>>> {
     let mut fields: Vec<String> = Vec::new();
@@ -254,10 +255,16 @@ fn named_fields(db: &Db, list: &str) -> Result<Option<Vec<String>>> {
         let field = if db.hid_exists(token)? {
             None
         } else {
-            match id_field_named(db, token)? {
+            let field = match id_field_named(db, token)? {
                 Some(field) => Some(field),
                 None => db.tombstoned_field_starting(token)?,
+            };
+            // da-p7tgp: unless it starts another entry's hid.
+            if let Some(f) = &field {
+                let newest = db.entries_for_field(f, Some(1))?.pop();
+                refuse_starting_hids(db, token, f, newest.as_ref().map(|e| &e.hid))?;
             }
+            field
         };
         match field {
             Some(field) if !fields.contains(&field) => fields.push(field),
