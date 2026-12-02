@@ -598,15 +598,20 @@ pills.subscribe((all) => {
  * in the order the reader gave them. A pill with nothing typed before it or
  * after it is placed by `withPills`, as every pill was before — so a pill
  * before the verb follows it (the CLI takes no flag before its verb), and one
- * at the end goes where the command takes it.
+ * at the end goes where the command takes it. A field pill with nothing typed
+ * before it is the line's head, and then the line is the bar as shown.
  */
 export function lineOf(head: string): { line: string; inline: Pill[] } {
 	const args = argumentsOf(get(pills));
 	const segs = [head, ...get(segments).slice(1)];
 	const written = segs.map((s) => s.trim() !== '');
-	// Pill i stands between segments i and i + 1: inline when something is typed
-	// at or before i and at or after i + 1. Nothing typed anywhere, none is.
-	const inline = args.filter((_, i) => i >= written.indexOf(true) && i < written.lastIndexOf(true));
+	// A field pill with nothing typed before it heads the line (da-6xpff): every
+	// pill is a word where it stands, so `hello`, then `-qq`, then `abc=123` runs
+	// as it reads, and the field alone runs alone.
+	const headed = !written[0] && args[0]?.kind === 'field';
+	// Otherwise pill i stands between segments i and i + 1: inline when something is
+	// typed at or before i and at or after i + 1. Nothing typed anywhere, none is.
+	const inline = headed ? args : args.filter((_, i) => i >= written.indexOf(true) && i < written.lastIndexOf(true));
 	const words = segs.flatMap((s, i) => {
 		const p = args[i];
 		return [s.trim(), p && inline.includes(p) ? (p.kind === 'field' ? shellJoin([p.text]) : pillWord(p)) : ''];

@@ -525,8 +525,18 @@ const CONTEXT: ((pill: Pill, all: Pill[]) => boolean)[] = [
 export const roleOf = (pill: Pill, all: Pill[]): Role =>
 	CONTEXT.some((rule) => rule(pill, all)) ? 'context' : 'argument';
 
-/** The pills a command sees. */
-export const argumentsOf = (all: Pill[]): Pill[] => all.filter((p) => roleOf(p, all) === 'argument');
+/** Where a kind stands among the arguments: as typed, the hid, then the field, then its state; the rest after, as they came. */
+const RANK: Record<string, number> = { hid: 0, field: 1, state: 2 };
+const rank = (p: Pill): number => RANK[p.kind] ?? 3;
+
+/**
+ * The pills a command sees, in the order the bar shows them and the line
+ * runs them (da-6xpff, vividn: «the contents of the input bar--pills + typed
+ * text as shown should be the command that gets run»): a field pill added
+ * after a `-qq` still stands before it.
+ */
+export const argumentsOf = (all: Pill[]): Pill[] =>
+	all.filter((p) => roleOf(p, all) === 'argument').sort((a, b) => rank(a) - rank(b));
 
 /**
  * Can a command whose grammar is `takes` spend this pill? A `time` pill
