@@ -986,11 +986,13 @@ fn a_writers_spec_carries_only_the_aliases_it_derives() {
             assert!(!runs(&a), "{at}");
         }
 
-        // Its own word logging elsewhere, a state it does not allow, a state
-        // read as a flag, and a list that is no list: refused too.
+        // Its own word logging elsewhere or by a verb as datum does not spell
+        // it, a state it does not allow, a state read as a flag, and a list
+        // that is no list: refused too.
         let db = serde_json::json!({"state": "--db=x", "expands_to": "switch coffee --db=x"});
         for list in [
             serde_json::json!([{"state": "coffee", "expands_to": "occur tea"}]),
+            serde_json::json!([{"state": "coffee", "expands_to": "On coffee"}]),
             serde_json::json!([{"state": "lgo", "expands_to": "switch coffee lgo"}]),
             serde_json::json!([db]),
             serde_json::json!("lgo"),

@@ -19,6 +19,7 @@ use crate::action::Action;
 use crate::db::{is_meta_field, Db, SPEC_FIELD};
 use crate::entry::Entry;
 use crate::error::{DatumError, Result};
+use crate::field_spec::VERB_CHOICES;
 use crate::ids::Hid;
 
 /// Why a writer's alias or other entry about the database is refused.
@@ -201,8 +202,11 @@ fn derived(before: Option<&Map<String, Value>>, after: Option<&Map<String, Value
 
 /// Whether `d` is a derived alias of one of the forms datum derives for the
 /// spec of `field` with `states`, each logging to `field` alone: its own
-/// word, `<field>` → `<a log command> <field>`; `<field>e` → `end <field>`;
-/// a state's, `<s>` → `switch <field> <s>`. Neither the field nor a state
+/// word, `<field>` → `<a spec's verb> <field>`, the verb spelled as
+/// `regenerate_derived_aliases` spells it (a `note` field's too), a
+/// built-in command, so the expansion is one step: `On`, `RECORD` or `all
+/// day` would be looked up as an alias again (da-puq0f); `<field>e` →
+/// `end <field>`; a state's, `<s>` → `switch <field> <s>`. Neither the field nor a state
 /// may read as a flag, `--db=…` among them, a number such as `-1` aside. A
 /// new kind of derived alias is a
 /// new form here, which every copy must hold before a writer signs it;
@@ -223,7 +227,10 @@ fn derivable(d: &Value, field: &str, states: &[&str]) -> bool {
     }
     let to = datum_parse::shell_split(to);
     match to.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        [verb, f] if name == field => f == field && verb.parse::<Action>().is_ok(),
+        [verb, f] if name == field => {
+            let verbs = VERB_CHOICES.iter().chain([&Action::Note]);
+            f == field && verbs.map(Action::to_string).any(|v| v == verb)
+        }
         ["end", f] => f == field && name == format!("{field}e"),
         ["switch", f, s] => f == field && name == s && states.contains(&s) && !flag(s),
         _ => false,
@@ -518,6 +525,7 @@ mod tests {
             Action::Switch,
             Action::Add,
             Action::Note,
+            Action::AllDay,
         ] {
             for field in ["mood", "tea time"] {
                 let mut spec = FieldSpec::new(field, verb);
@@ -542,6 +550,35 @@ mod tests {
             kind: crate::field_spec::DerivedAliasKind::TerminalEnd,
         });
         assert!(derived(None, Some(&row(&old))));
+    }
+
+    /// A spec's own word expands to a verb only as datum spells it: a
+    /// synonym or another case is no built-in command, and would be looked
+    /// up as an alias again (da-puq0f).
+    #[test]
+    fn its_own_word_is_spelled_as_derived() {
+        let bare = |to: &str| {
+            derivable(
+                &serde_json::json!({"state": "coffee", "expands_to": to}),
+                "coffee",
+                &[],
+            )
+        };
+        for to in ["occur", "start", "switch", "add", "note", "allday"] {
+            assert!(bare(&format!("{to} coffee")), "{to}");
+        }
+        for to in [
+            "On",
+            "on",
+            "moment",
+            "RECORD",
+            "Occur",
+            "stop",
+            "block",
+            "'all day'",
+        ] {
+            assert!(!bare(&format!("{to} coffee")), "{to}");
+        }
     }
 
     /// A writer's invite says what it writes.
