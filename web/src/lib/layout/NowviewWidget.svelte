@@ -444,11 +444,6 @@
 	const pans = $derived(vertical ? 'y' : 'x');
 	/** Whether the window has left now — and so whether a tap makes an absolute pill. */
 	const offNow = $derived(!!middle);
-	/**
-	 * Whether the window shows time past now (da-nv4g5): a tap or a scrub there
-	 * names it, as one before now does. One ending at now names none past it.
-	 */
-	const showsAhead = () => offNow && windowAbout(middleOf(middle))[1] > Date.now() + EDGE_MS;
 
 	/** Back to now, and the time-based pills — and so the selection — with it: the «now» button, and the «reset» one at a pill. */
 	function toNow(): void {
@@ -466,7 +461,6 @@
 		zoom = null;
 		waited = null;
 		reach = null;
-		leading = false;
 		centre = null;
 		ask();
 		pointAt(null);
@@ -644,6 +638,7 @@
 	let drewFor: string[] = [];
 	const current = () => spec.argv.every((word, i) => drewFor[i] === word);
 
+	/** The overlay datum drew, with the days' data laid under it: its strip is now's (da-dv45l). */
 	/**
 	 * The overlay on screen and when it came, which is when datum counted its
 	 * relative axis from now: its ticks stand a little off the instants
@@ -651,7 +646,6 @@
 	 * off them (`drift`). A recompose of the same overlay, for new data, keeps it.
 	 */
 	let overlayAt = { overlay: '', at: NaN };
-	/** The overlay datum drew, with the days' data laid under it: its strip is now's (da-dv45l). */
 	const crop = (overlay: string, argv: string[]) => {
 		drewFor = argv;
 		if (overlay !== overlayAt.overlay) overlayAt = { overlay, at: Date.now() };
@@ -781,11 +775,11 @@
 		const svg = svgEl();
 		const marks = svg?.querySelectorAll<SVGElement>(':scope > .plot > :is(.tick, .tick-label, .gridline)') ?? [];
 		const day = svg?.querySelector<SVGElement>('[data-lo]');
-		const ms = day ? (Date.parse(day.dataset.to ?? '') - Date.parse(day.dataset.from ?? '')) / (Number(day.dataset.hi) - Number(day.dataset.lo)) : NaN;
-		if (!svg || !(ms > 0 && ms < Infinity) || !offNow || pill || zoom || !Number.isFinite(overlayAt.at)) {
+		if (!svg || !day || !offNow || pill || zoom || !Number.isFinite(overlayAt.at)) {
 			for (const m of marks) m.style.removeProperty('transform');
 			return undefined;
 		}
+		const ms = (Date.parse(day.dataset.to ?? '') - Date.parse(day.dataset.from ?? '')) / (Number(day.dataset.hi) - Number(day.dataset.lo));
 		const since = Date.now() - overlayAt.at;
 		for (const m of marks) m.style.transform = `${vertical ? 'translateY' : 'translateX'}(${since / ms}px)`;
 		clearCut();
@@ -1066,20 +1060,19 @@
 		const at = instantMs() + by * 60_000;
 		// As a scrub's: a label at the pill or past it leaves the pill and no length.
 		if (lengthTo && !Number.isNaN(at)) return lengthOf(at);
-		return Number.isNaN(at) || (at >= nowMs() && !showsAhead()) ? null : { rel: (nowMs() - at) / 60_000, from: 'nowview' as const };
+		return Number.isNaN(at) || at >= nowMs() ? null : { rel: (nowMs() - at) / 60_000, from: 'nowview' as const };
 	}
 
 	/**
 	 * The time a scrub at a point names: the clock's, stopping on what it
-	 * passes, or the relative axis's. In a window ending at now, from now on
-	 * it names none, on either axis, as a selection at now is none: the
-	 * clock's used to run on into the future under the finger (da-tglm6). A
-	 * window showing the future names it (da-nv4g5).
+	 * passes, or the relative axis's. From now on it names none, on either
+	 * axis, as a selection at now is none: the clock's used to run on into the
+	 * future under the finger (da-tglm6).
 	 */
 	function scrubAt(x: number, y: number) {
 		const at = instantAt(x, y);
 		if (lengthTo) return lengthOf(at);
-		if (at >= nowMs() - EDGE_MS && !showsAhead()) return null;
+		if (at >= nowMs() - EDGE_MS) return null;
 		if (scrubbing === 'rel') return selection(at, undefined, 'rel');
 		const near = dataNear(along(x, y), SCRUB_SNAP_PX);
 		return near === null ? selection(at, undefined, 'abs') : exact(near);
@@ -1200,7 +1193,7 @@
 	const selection = (ms: number, span?: number, kind: 'abs' | 'rel' = offNow ? 'abs' : 'rel') =>
 		kind === 'abs'
 			? { at: new Date(ms), step: grain, span, from: 'nowview' as const }
-			: { rel: Math.max(showsAhead() ? -Infinity : 0, (Math.round((nowMs() - ms) / 1000 / grain) * grain) / 60), span, from: 'nowview' as const };
+			: { rel: (Math.round((nowMs() - ms) / 1000 / grain) * grain) / 60, span, from: 'nowview' as const };
 	/** `lengthTo`'s pill, as it was, with the span back from it to `ms` in the window's step: none from it on. */
 	const lengthOf = (ms: number) => {
 		const { at, rel } = lengthTo!;
@@ -2793,13 +2786,6 @@
 	let picking = false;
 	/** How long a follow's pan and zoom takes. */
 	const FLY_MS = 250;
-	/**
-	 * Whether the window is ahead of now because the selection is (da-nv4g5,
-	 * vividn, 2026-12-01: «It should slide over into the future as you're
-	 * sliding the time adjuster (and then slide back if you cancel or move
-	 * the selected time over»): it goes with that time, and home with it.
-	 */
-	let leading = false;
 
 	/** Whether the window is where the follow left it: no hand has moved it since. */
 	const asFlown = () => !!flew && flew.history === kept && flew.centre === (centre?.arg ?? null);
@@ -2884,11 +2870,6 @@
 		if (get(cursor) || get(selected).length) return;
 		aimed = null;
 		aimedHid = null;
-		if (leading) {
-			abandon();
-			back = flew = null;
-			return comeHome();
-		}
 		// A fly still in the air has been moved by no hand: it is dropped, and the window returns.
 		const [to, unmoved] = [back, !!arriving || asFlown()];
 		abandon();
@@ -2912,34 +2893,9 @@
 		if (!c) return void queueMicrotask(dismiss);
 		// Made in this window, it moves nothing: Enter on a mark there is the mark's drawn start, which may be off the window (da-i7vts).
 		if (press || grip || c.from === 'nowview') return;
-		if (+c.at > Date.now()) return lead(+c.at);
-		if (leading) comeHome();
 		// Only a dayview click centres: any other time, collect's among them, moves the window only to show it (da-nwf1h).
 		const far = +c.at + farFrom(c);
 		aim(Math.min(+c.at, far), Math.max(+c.at, far), c.from === 'daystrip' && !c.span);
-	}
-
-	/**
-	 * A time past now takes the window with it, centred on it as «sel →» puts
-	 * it, at every step of collect's slider: the picture on screen slid there
-	 * at once where it drew that far, and another asked where it did not.
-	 */
-	function lead(at: number): void {
-		abandon();
-		leading = true;
-		aimed = null;
-		centre = { arg: new Date(at).toISOString(), by: 'sel' };
-		const [lo, hi] = windowAbout(at);
-		if (!axis || !holds(lo, hi)) ask();
-		else void tick().then(place);
-	}
-
-	/** The time is back before now, or gone: the window it led ahead is on now again, unless a hand has moved it since. */
-	function comeHome(): void {
-		leading = false;
-		if (centre?.by !== 'sel') return;
-		centre = null;
-		ask();
 	}
 
 	/** Follow the entry selected last, from its time and length as datum reads them. */

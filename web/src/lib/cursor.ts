@@ -253,8 +253,7 @@ function cursorPills(c: Cursor, now: Date): Pill[] {
 /**
  * Point the page at a selection, or clear it with `null`.
  *
- * `rel` minutes back from now makes it RELATIVE (less than none, that far
- * ahead: `-t +N`, da-nv4g5), `at` makes it absolute,
+ * `rel` minutes back from now makes it RELATIVE, `at` makes it absolute,
  * and `span` gives it a length ending there, or starting there with `ahead`. `rel` is rounded to the
  * second, and `at` to the `step` seconds the view that made it says
  * (`tapStep`), a whole minute when it says none; `span` is whole minutes.
@@ -262,7 +261,7 @@ function cursorPills(c: Cursor, now: Date): Pill[] {
  */
 export function pointAt(sel: (Partial<Cursor> & { at?: Date; step?: number }) | null): void {
 	if (!sel) return void cursor.set(null);
-	const rel = sel.rel === undefined ? undefined : Math.round(sel.rel * 60) / 60 || 0;
+	const rel = sel.rel === undefined ? undefined : Math.max(0, Math.round(sel.rel * 60)) / 60;
 	const at = rel === undefined ? sel.at && toStep(sel.at, sel.step) : back(rel);
 	if (!at) return void cursor.set(null);
 	const span = whole(sel.span) || undefined;
