@@ -717,3 +717,111 @@ fn a_writers_entry_at_an_aliass_slug_is_refused_at_any_clock() {
         assert_eq!(a.hash(), b.hash(), "{at}");
     }
 }
+
+/// A writer's op is judged by the field its effect gives the row, never by
+/// its header's `field`, which its signer writes as it likes (da-km3bq): a
+/// writer of «coffee» signing a create of a «tea» row, or an edit moving its
+/// own entry to «tea», its header saying «coffee», is refused.
+#[test]
+fn a_writers_op_is_judged_by_its_rows_field_not_its_header() {
+    let (a, _b) = chained();
+    let w = Copy::new();
+    admit_writer(&a, &w, &["--fields", "coffee"]);
+    w.ok(&["occur", "coffee", "-y", "-t", "8:00"]);
+    assert!(w.send(&a).0);
+    let mine = w.query("SELECT hid FROM entries WHERE field = 'coffee'");
+    let create = json(&w.query(&format!(
+        "SELECT body FROM ops WHERE hid = '{mine}' AND kind = 'create'"
+    )));
+    let slug = "tea:2026-12-01T08:00:00.000Z";
+
+    let mut tea = create.clone();
+    tea["hid"] = "wtea0000000000000000000000".into();
+    tea["slug"] = slug.into();
+    tea["effect"]["create"]["hid"] = tea["hid"].clone();
+    tea["effect"]["create"]["slug"] = slug.into();
+    tea["effect"]["create"]["field"] = "tea".into();
+    let mut moved = create;
+    moved["kind"] = "update".into();
+    moved["slug"] = slug.into();
+    moved["effect"] = serde_json::json!({ "set": { "field": "tea", "slug": slug } });
+
+    for op in [tea, moved] {
+        assert_eq!(op["field"], "coffee", "the header says coffee");
+        let out = a.run(&["sync", "pipe", "apply"], &signed_as(&w, &a, op));
+        let text = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            text.contains("a writer of «coffee» in the sync chain, and this is «tea»"),
+            "{text}"
+        );
+    }
+    assert_eq!(
+        a.query("SELECT COUNT(*) FROM entries WHERE field = 'tea'"),
+        "0"
+    );
+}
+
+/// A member moves a writer's entry to «tea» (vremya, #2274): the writer's
+/// edit of it is judged by the row it saw, so with deps covering the move
+/// it is an edit of «tea», refused; with deps that do not, it is an edit of
+/// the «coffee» it saw, allowed. The second pins a residual: a writer's
+/// deps are its own to say, and honest concurrency looks the same.
+#[test]
+fn a_writers_edit_is_judged_by_the_field_it_saw_the_entry_at() {
+    let (a, b) = chained();
+    let w = Copy::new();
+    admit_writer(&a, &w, &["--fields", "coffee"]);
+    assert!(a.send(&b).0, "b hears of w");
+    w.ok(&["occur", "coffee", "-y", "-t", "8:00"]);
+    assert!(w.send(&a).0);
+    let mine = w.query("SELECT hid FROM entries WHERE field = 'coffee'");
+    let create = json(&w.query(&format!(
+        "SELECT body FROM ops WHERE hid = '{mine}' AND kind = 'create'"
+    )));
+    let ws = create["seq"].clone();
+    let slug = create["slug"]
+        .as_str()
+        .unwrap()
+        .replacen("coffee:", "tea:", 1);
+
+    // b moves it to tea, having seen w's create, and a applies the move.
+    let mut moved = create.clone();
+    moved["kind"] = "update".into();
+    moved["slug"] = slug.clone().into();
+    moved["field"] = "tea".into();
+    moved["deps"] = serde_json::json!({ w.id(): ws });
+    moved["effect"] = serde_json::json!({ "set": { "field": "tea", "slug": slug } });
+    let moved = signed_as(&b, &a, moved);
+    let bs = json(&moved)["seq"].clone();
+    a.ok_in(&["sync", "pipe", "apply"], &moved);
+
+    let mut edit = create;
+    edit["kind"] = "update".into();
+    edit["effect"] = serde_json::json!({ "set": { "data.x": 1 } });
+    for (saw, refused) in [(true, true), (false, false)] {
+        edit["deps"] = match saw {
+            true => serde_json::json!({ w.id(): ws, b.id(): bs }),
+            false => serde_json::json!({ w.id(): ws }),
+        };
+        let out = a.run(&["sync", "pipe", "apply"], &signed_as(&w, &a, edit.clone()));
+        let text = String::from_utf8_lossy(&out.stderr);
+        // The notice of an earlier refusal stays: the exit says this one's.
+        assert_eq!(
+            !out.status.success(),
+            refused,
+            "saw the move: {saw}: {text}"
+        );
+        if refused {
+            assert!(
+                text.contains("a writer of «coffee» in the sync chain, and this is «tea»"),
+                "{text}"
+            );
+        }
+    }
+    assert_eq!(
+        a.query(&format!(
+            "SELECT field || ' ' || json_extract(data, '$.x') FROM entries WHERE hid = '{mine}'"
+        )),
+        "tea 1"
+    );
+}

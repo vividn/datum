@@ -6,12 +6,13 @@
 //! reader's op, and the writer's own copy refuses it as it is typed.
 
 use rusqlite::Connection;
+use serde_json::{Map, Value};
 
 use std::collections::BTreeSet;
 
 use super::chain::{Chain, Filter, Member, Role, Step};
 use super::{
-    belongs_to, endpoint, fetch_by_hid, join, own_alone, read_only, row, Endpoint, Op, READ_ONLY,
+    belongs_to, endpoint, fold, join, ops_of, own_alone, read_only, row, Endpoint, Op, READ_ONLY,
 };
 use crate::db::{is_meta_field, Db, SPEC_FIELD};
 use crate::entry::Entry;
@@ -76,15 +77,17 @@ fn bounds(
     // Sent no field (`--fields ''`, a sensor), it writes any.
     let writes = step.filter.as_ref().and_then(|f| f.fields.as_ref());
     let writes = writes.filter(|w| !w.is_empty());
+    // Whose entry before its field: an edit of an entry whose create it
+    // never saw leaves no row to read a field from ([`after`]).
     Ok(match () {
         _ if meta => Err(WRITES_NO_META.into()),
         _ if !placed()? => Err(WRITES_OWN_SLUG.into()),
+        _ if !step.any_entry && !own()? => Err(WRITES_OWN.into()),
         _ if writes.is_some_and(|w| field.is_none_or(|f| !w.contains(f))) => Err(format!(
             "a writer of {} in the sync chain, and this is {}",
             writes.map_or(String::new(), words),
             field.map_or("no field".into(), |f| format!("«{f}»")),
         )),
-        _ if !step.any_entry && !own()? => Err(WRITES_OWN.into()),
         _ => Ok(()),
     })
 }
@@ -100,37 +103,43 @@ pub(super) fn allowed(
     if let Err(why) = chain.allows(&op.endpoint, &op.hlc, op.seq) {
         return Ok(Err(why));
     }
-    let row = op.effect.get("create").or_else(|| op.effect.get("set"));
-    let meta = row.and_then(|r| r["field"].as_str()).is_some_and(meta);
-    let field = op.field.as_deref();
+    let after = after(conn, op)?;
+    let field = |r: &Map<String, Value>| r.get("field").and_then(Value::as_str).map(str::to_owned);
+    let row_field = after.as_ref().and_then(field);
     bounds(
         chain.member(&op.endpoint),
         &op.hlc,
         op.seq,
-        field,
-        meta,
-        || placed(conn, op),
+        after.as_ref().and_then(belongs_to).as_deref(),
+        row_field.as_deref().is_some_and(meta),
+        || Ok(placed(op, row_field.as_deref())),
         || owns(chain, op, &creates_of(conn, &op.hid)?),
     )
 }
 
+/// The row `op` leaves its entry as its signer saw it: its create, or its
+/// edit folded over the ops of the entry it saw. Never its header's `field`,
+/// which its signer writes as it likes (da-km3bq): judged by it, a writer of
+/// «coffee» created a «tea» row by saying «coffee».
+fn after(conn: &Connection, op: &Op) -> Result<Option<Map<String, Value>>> {
+    if let Some(Value::Object(c)) = op.effect.get("create") {
+        return Ok(Some(c.clone()));
+    }
+    let mut seen = ops_of(conn, &op.hid)?;
+    seen.retain(|o| op.saw(o));
+    seen.push(op.clone());
+    Ok(fold(&seen, None))
+}
+
 /// Whether the slug `op`'s effect gives its row, if it gives one, is under
-/// the row's own field, `<field>:…`, as every slug datum derives is: the
-/// field it sets beside it, else the one its entry has here, and with none
-/// here, nowhere. The effect's, never the op's `field`, which its signer
-/// writes as it likes.
-fn placed(conn: &Connection, op: &Op) -> Result<bool> {
-    let Some(r) = op.effect.get("create").or_else(|| op.effect.get("set")) else {
-        return Ok(true);
-    };
-    let Some(slug) = r.get("slug").and_then(|s| s.as_str()) else {
-        return Ok(true);
-    };
-    let field = match r.get("field").and_then(|f| f.as_str()) {
-        Some(f) => Some(f.to_owned()),
-        None => fetch_by_hid(conn, &op.hid)?.map(|e| e.field),
-    };
-    Ok(field.is_some_and(|f| under(slug, &f)))
+/// `field`, the field of the row it leaves ([`after`]), `<field>:…`, as
+/// every slug datum derives is; with no row, nowhere.
+fn placed(op: &Op, field: Option<&str>) -> bool {
+    let effect = op.effect.get("create").or_else(|| op.effect.get("set"));
+    match effect.and_then(|r| r.get("slug")).and_then(Value::as_str) {
+        Some(slug) => field.is_some_and(|f| under(slug, f)),
+        None => true,
+    }
 }
 
 /// Whether `slug` is under `field`.
