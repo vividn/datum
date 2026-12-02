@@ -78,6 +78,11 @@
 	Settings place (da-99g5q, layout/SettingsWidget.svelte), where the
 	page's settings went: tracking the timezone and wrapping tabs.
 
+	Under «Sync», signing in (da-bdoxu, vividn, 2026-12-02: «also let's put a
+	sign in option in the gear menu»): signed out, «Sign in with a passkey»,
+	the welcome's sign-in, `passkeySignIn` itself; signed in, «Signed in»,
+	which opens the Sync place, where the account's row offers the rest.
+
 	The other is «Reset default layouts» (da-jbcv). It held an act of that
 	shape once — «Reset all layouts…», which deleted every saved layout, on
 	every device once `_internal` synced, and cleared this device's drafts
@@ -155,7 +160,8 @@
 	import { currentDb } from '#lib/database.ts';
 	import { run } from '#lib/run.ts';
 	import { pausedArgv } from '#lib/calls.ts';
-	import { syncStates } from '#lib/sync.ts';
+	import { passkeySignIn, syncStates } from '#lib/sync.ts';
+	import { account } from '#lib/account.ts';
 	import { ackNotice, expelDevice, noticeWords } from '#lib/syncView.ts';
 	import { act } from '#lib/act.ts';
 	import { storageSentence } from '#lib/storageState.ts';
@@ -451,7 +457,7 @@
 
 	/**
 	 * The gear's menu: the page's own settings, which belong to no layout
-	 * and no pane — the backups, sync and settings places, the act below, and which build is in front of you,
+	 * and no pane — the backups, sync and settings places, signing in, the act below, and which build is in front of you,
 	 * disabled, because it is a fact and not an act, with the word on the
 	 * beta under it (da-eue7y).
 	 *
@@ -462,6 +468,9 @@
 	const settings = $derived([
 		{ label: 'Backups', act: 'open' as const, run: () => void openBackups() },
 		{ label: 'Sync', act: 'open' as const, run: () => void openPlace('sync') },
+		$account
+			? { label: 'Signed in', act: 'open' as const, run: () => void openPlace('sync') }
+			: { label: 'Sign in with a passkey', act: 'open' as const, disabled: busy, run: () => void attempt(() => passkeySignIn()) },
 		{ label: 'Settings', act: 'open' as const, run: () => void openPlace('settings') },
 		{ label: 'Reset default layouts', act: 'open' as const, run: doResetDefaults },
 		{ label: `${__DATUM_VERSION__} · ${__DATUM_COMMIT__}`, disabled: true },
@@ -537,7 +546,7 @@
 		look="badge"
 		label="settings"
 		title="settings"
-		data-help="Settings for this whole page: Backups, where backups are planned, made and restored; Sync, this page's devices and how each stands; Settings, where timezone tracking and wrapping tabs on a swipe are set; Reset default layouts, which puts back the layouts datum ships with; and the version this is, with where this page keeps your data — datum.day is in beta."
+		data-help="Settings for this whole page: Backups, where backups are planned, made and restored; Sync, this page's devices and how each stands; Sign in with a passkey, the account sync joins your devices by, or Signed in, which opens Sync; Settings, where timezone tracking and wrapping tabs on a swipe are set; Reset default layouts, which puts back the layouts datum ships with; and the version this is, with where this page keeps your data — datum.day is in beta."
 		class="gear"
 		aria-label="settings"
 		disabled={!!$editing}
