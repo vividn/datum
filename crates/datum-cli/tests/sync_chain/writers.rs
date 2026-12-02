@@ -920,8 +920,14 @@ fn a_writers_retime_is_judged_by_the_row_it_saw() {
     w.ok(&["retime", "coffee", "-y", "-t", "9:30"]);
     let (ok, text) = w.send(&a);
     assert!(ok, "{text}");
-    let set = a.query("SELECT COUNT(*) FROM ops WHERE kind = 'retime' AND applied = 1");
-    assert_eq!(set, "1", "the retime applied");
+    let body = json(&a.query("SELECT body FROM ops WHERE kind = 'retime' AND applied = 1"));
+    // The edge: a set moving the slug and naming no field, where the old
+    // predicate read today's field and the new one reads the row it saw.
+    let set = &body["effect"]["set"];
+    assert!(
+        set.get("slug").is_some() && set.get("field").is_none(),
+        "{body}"
+    );
     a.ok(&["rename", "coffee", "tea"]);
     assert!(a.has("tea") && !a.has("coffee"));
     let out = a.ok(&["check", "slugs"]);
