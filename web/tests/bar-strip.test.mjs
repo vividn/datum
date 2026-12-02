@@ -1175,3 +1175,71 @@ describe('the output is a strip of commands, the newest at the right', () => {
 		}, PHONE);
 	});
 });
+
+// vividn, 2026-12-02, on an iPhone SE: «the (> command) labels on the output
+// boxes, you can see the frame beneath it (like a strikethorugh)» (da-vuyic).
+// The pixels drawn, in both engines where each launches: CI has chromium
+// alone, and WebKit is the nearest a test gets to iOS Safari.
+describe('the command on its frame’s top border hides the border behind it', () => {
+	for (const engine of [chromium, webkit]) {
+		test(`at an iPhone SE (${engine.name()}), in the strip and in the log`, { skip: !launchable.get(engine) && `${engine.name()} cannot be launched here` }, async () => {
+			await withApp(async (app) => {
+				const { page } = app;
+				await app.submit('occur coffee cups=2');
+				for (const surface of [OUT, '.cli .entry:last-child']) {
+					const echo = page.locator(`${surface} .echo`);
+					await echo.waitFor();
+					await page.locator(surface).evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+					const at = await echo.evaluate((el) => {
+						const e = el.getBoundingClientRect();
+						const frame = el.closest('.frame');
+						const rgb = (c) => {
+							const n = c.match(/[\d.]+/g).map(Number);
+							return c.startsWith('color(') ? n.slice(0, 3).map((v) => v * 255) : n.slice(0, 3);
+						};
+						return {
+							echo: { x: e.x, y: e.y, width: e.width, height: e.height },
+							line: frame.getBoundingClientRect().top,
+							pad: parseFloat(getComputedStyle(el).paddingLeft),
+							border: rgb(getComputedStyle(frame).borderTopColor),
+							ground: rgb(getComputedStyle(el).backgroundColor),
+							dpr: devicePixelRatio
+						};
+					});
+					// The label, and as far again of the border past it.
+					const clip = { x: at.echo.x, y: at.echo.y, width: at.echo.width + 12, height: at.echo.height };
+					const png = (await page.screenshot({ clip, scale: 'device' })).toString('base64');
+					const drawn = await page.evaluate(
+						async ([b64, at, clip]) => {
+							const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+							const ctx = new OffscreenCanvas(img.width, img.height).getContext('2d');
+							ctx.drawImage(img, 0, 0);
+							const px = (x, y) => [...ctx.getImageData(Math.round(x * at.dpr), y, 1, 1).data.slice(0, 3)];
+							const far = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+							// The device row the border is drawn on: of the rows
+							// past the label, the one nearest the border's colour.
+							const past = clip.width - 6;
+							const top = Math.floor((at.line - clip.y) * at.dpr) - 2;
+							const rows = [...Array(5).keys()].map((i) => top + i).filter((y) => y >= 0 && y < img.height);
+							const row = rows.reduce((a, b) => (far(px(past, b), at.border) < far(px(past, a), at.border) ? b : a));
+							// Inside the label, where no glyph is: its padding either side.
+							const inside = [at.pad / 2, at.echo.width - at.pad / 2].map((x) => px(x, row));
+							return {
+								row,
+								past: far(px(past, row), at.border),
+								inside: inside.map((c) => ({ border: far(c, at.border), ground: far(c, at.ground), c }))
+							};
+						},
+						[png, at, clip]
+					);
+					const say = `${surface}: ${JSON.stringify({ at, drawn })}`;
+					assert.ok(drawn.past < 40, `the row sampled is not the border's line past the label: ${say}`);
+					for (const c of drawn.inside) {
+						assert.ok(c.ground < 20 && c.border > 40, `the border shows through the command: ${say}`);
+					}
+				}
+				assert.deepEqual(app.errors, []);
+			}, { engine: engine === webkit ? webkit : undefined, device: devices['iPhone SE'], prepare: PHONE.prepare });
+		});
+	}
+});

@@ -254,8 +254,12 @@
 	}
 
 	/* As wide as the command, so the border goes on past it. Its ground
-	   hides the border behind it. */
+	   hides the border behind it, painted over the border as the stamp's and
+	   a document's receipt are, positioned: in the flow, iPhone Safari drew
+	   the border through the command like a strikethrough (da-vuyic). */
 	.echo {
+		position: relative;
+		z-index: 1;
 		box-sizing: border-box;
 		width: fit-content;
 		max-width: 100%;
