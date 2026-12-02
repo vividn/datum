@@ -30,9 +30,9 @@ if (/^\d+\.\d+\.0\b/.test(build.version)) {
 //
 // The database does not depend on it: the CLI runs in a worker
 // (#lib/db.worker.ts) on that worker's sync access handles, so entries
-// persist with or without isolation. The headers stay for what isolation
-// still buys — SharedArrayBuffer and Atomics, which a threaded wasm CLI
-// would need — and the deployment should keep sending them.
+// persist with or without isolation, and nothing else needs it either. The
+// production site is isolated only by its host's headers (web/DEPLOY.md
+// step 4, da-dkq6c); these keep dev and preview where it is today.
 const CROSS_ORIGIN_ISOLATION = {
 	'Cross-Origin-Opener-Policy': 'same-origin',
 	'Cross-Origin-Embedder-Policy': 'require-corp'

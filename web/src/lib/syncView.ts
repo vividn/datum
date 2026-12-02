@@ -188,10 +188,10 @@ export type SyncStatus = Omit<DbSync, 'db' | 'admins' | 'removed' | 'listed' | '
 
 /**
  * A link's `#` held in this tab's `sessionStorage` as well as in memory
- * (da-amhrv): a first visit reloads once for isolation (+layout.svelte)
- * after the route has already dropped the `#`, and the card must survive
- * it. Never a query or a request — the tab's own storage. `drop` forgets
- * the stored copy of a link that has been used, leaving the card shown.
+ * (da-amhrv): a reload comes after the route has already dropped the
+ * `#`, and the card must survive it. Never a query or a request — the
+ * tab's own storage. `drop` forgets the stored copy of a link that has
+ * been used, leaving the card shown.
  */
 function heldInTab(key: string) {
 	let start: string | null = null;

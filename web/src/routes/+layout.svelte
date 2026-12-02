@@ -86,10 +86,9 @@
 		void bootShell();
 		// Backup plans run while a tab is open (da-9ow8m, #lib/backups.ts).
 		schedule();
-		reloadOnceForIsolation();
 		// A join or approve link still waiting for its card (da-amhrv): the
-		// `/sync/…` route opens the place itself, but the isolation reload
-		// lands on `/` with the link held in the tab alone.
+		// `/sync/…` route opens the place itself, but a reload lands on `/`
+		// with the link held in the tab alone.
 		if (!location.pathname.startsWith(`${resolve('/')}sync/`) && (get(joining) || get(approving))) void openPlace('sync');
 		return followViewport();
 	});
@@ -142,42 +141,6 @@
 			removeEventListener('orientationchange', measure);
 			removeEventListener('pageshow', measure);
 		};
-	}
-
-	/**
-	 * The service worker adds the isolation headers to everything it serves —
-	 * but the first document of a visit was fetched before any worker
-	 * controlled the page, so on a host that sends no headers of its own that
-	 * document is not isolated. Reload once when the worker takes control,
-	 * and only then; from the second load on, isolation is simply there.
-	 *
-	 * Guarded three ways, because a reload is the one thing this page must
-	 * never do twice or at the wrong moment: a session flag so it happens at
-	 * most once per tab; only until the visitor first types, taps or clicks,
-	 * so nothing they did or were told is lost; and never when already
-	 * isolated, which is every load on a deployment whose host sends the
-	 * headers itself.
-	 *
-	 * The visitor and not the prompt (da-6ud02): the prompt is empty again
-	 * the moment a command is submitted, and on a real network the worker
-	 * takes control after a first command more often than not — so a reload
-	 * guarded by the prompt took that command's ERROR with it, or the
-	 * command itself while it ran. A tab they have touched waits for the
-	 * next load, which is isolated from its first byte.
-	 */
-	function reloadOnceForIsolation() {
-		if (crossOriginIsolated || !('serviceWorker' in navigator)) return;
-		const KEY = 'datum-reloaded-for-isolation';
-		let touched = false;
-		for (const type of ['pointerdown', 'keydown', 'input'])
-			addEventListener(type, () => (touched = true), { capture: true, once: true });
-		const reload = () => {
-			if (touched || sessionStorage.getItem(KEY) === '1') return;
-			sessionStorage.setItem(KEY, '1');
-			location.reload();
-		};
-		if (navigator.serviceWorker.controller) reload();
-		else navigator.serviceWorker.addEventListener('controllerchange', reload, { once: true });
 	}
 </script>
 

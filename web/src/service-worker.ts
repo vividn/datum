@@ -43,41 +43,14 @@ const ASSETS = [
 	])
 ];
 
-/**
- * The two headers that make a document cross-origin isolated, which is what
- * gates `SharedArrayBuffer` — and with it the plain OPFS VFS, the one that
- * lets two tabs hold the database at once.
- *
- * Set here, on every same-origin response this worker serves, so isolation is
- * a property of the app rather than of whichever host happens to serve it. A
- * plain bucket sends neither; the deployment's Cloudflare rule adds them to
- * the first load, and this covers every load after. Safe to add blindly
- * because the app loads nothing cross-origin (measured: zero `src`/`href`
- * to another origin, zero css imports), so `require-corp` has nothing to
- * refuse.
+/*
+ * No isolation headers are added here (da-dkq6c): nothing in the app needs
+ * `crossOriginIsolated` (the database runs on the worker's sync access
+ * handles, with no `SharedArrayBuffer`), and a desktop password manager's
+ * passkey prompt may not reach a page under COEP. A host that sends
+ * COOP/COEP itself (datum.day's Cloudflare rule, web/DEPLOY.md) still
+ * isolates the page: its headers pass through as served.
  */
-const ISOLATION: Record<string, string> = {
-	'Cross-Origin-Opener-Policy': 'same-origin',
-	'Cross-Origin-Embedder-Policy': 'require-corp'
-};
-
-/** The same response with the isolation headers on it, when it can be rebuilt. */
-function isolated(response: Response): Response {
-	// An opaque or redirect response cannot be reconstructed — its body and
-	// headers are not readable here — and `new Response` on one throws. Pass
-	// those through; they are not the document, and the document is what has
-	// to carry the headers.
-	if (response.status === 0 || response.type === 'opaque' || response.type === 'opaqueredirect') {
-		return response;
-	}
-	const headers = new Headers(response.headers);
-	for (const [name, value] of Object.entries(ISOLATION)) headers.set(name, value);
-	return new Response(response.body, {
-		status: response.status,
-		statusText: response.statusText,
-		headers
-	});
-}
 
 /** Everything under here is content-hashed, so it is safe to cache forever. */
 const IMMUTABLE = `${BASE}/_app/immutable/`;
@@ -199,7 +172,7 @@ self.addEventListener('fetch', (event: FetchEvent) => {
 	// answered cache-first it showed the build this worker cached until a new
 	// worker installed, so a deploy took several reloads to arrive (da-v1wqf).
 	if (event.request.mode === 'navigate') {
-		event.respondWith(navigate(event.request).then(isolated));
+		event.respondWith(navigate(event.request));
 		return;
 	}
 
@@ -207,7 +180,7 @@ self.addEventListener('fetch', (event: FetchEvent) => {
 	// else the build put under the immutable directory — a hashed name never
 	// means two things.
 	if (ASSETS.includes(url.pathname) || url.pathname.startsWith(IMMUTABLE)) {
-		event.respondWith(cacheFirst(event.request).then(isolated));
+		event.respondWith(cacheFirst(event.request));
 		return;
 	}
 
@@ -218,6 +191,5 @@ self.addEventListener('fetch', (event: FetchEvent) => {
 	event.respondWith(
 		fetch(event.request)
 			.catch(async () => (await cached(event.request)) ?? new Response('Offline', { status: 503 }))
-			.then(isolated)
 	);
 });

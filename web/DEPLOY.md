@@ -17,8 +17,8 @@ An earlier draft called COOP/COEP a hard requirement and warned that without the
 silently fall back to an in-memory database. **That is wrong.** The app stores through
 SQLite-WASM's `SyncAccessHandlePoolVFS`, which uses OPFS sync access handles inside a Worker and
 needs neither `SharedArrayBuffer` nor cross-origin isolation. The isolation requirement belongs
-to SQLite-WASM's *other* VFS — the one that lets **two tabs hold the database at once**, which is
-the reason isolation matters now (see step 4). Single-tab persistence never needed it.
+to SQLite-WASM's *other* VFS — the one that let **two tabs hold the database at once**, which is
+gone (see step 4). Single-tab persistence never needed it.
 
 Measured against the real bundle on a plain `python3 -m http.server`, sending no headers at all:
 
@@ -29,8 +29,8 @@ reloaded the page    ->  STILL VISIBLE
 ```
 
 So headers are not a launch blocker. `npm run dev`/`preview` set them via a vite plugin, and
-setting them in production is harmless and mildly future-proof — it is what `SharedArrayBuffer`
-would need if anything ever wants it — but **nothing about persistence depends on them.**
+they are what `SharedArrayBuffer` would need if anything ever wants it, but **nothing about
+persistence depends on them.**
 
 ### What IS worth verifying, because it does fail quietly
 
@@ -235,25 +235,22 @@ have defaults:
 The manual path above keeps working and stays the right one for a rollback, which is a
 checkout of an older `web/` and so has no push behind it to trigger on.
 
-## Step 4: headers — the app sends them itself; the rule makes the first load isolated too
+## Step 4: headers — the Cloudflare rule alone isolates the site, and nothing needs it
 
-**What isolation gates has changed, so read this even if you read the old version.** With no
-COOP/COEP headers, persistence still works and an entry survives a reload — that measurement stands.
-What isolation buys is **two tabs durable at the same time**: the OPFS pool is exclusive per origin,
-so without it a second tab opens in memory (and, since #146, takes the database over when the first
-tab closes, keeping what was typed). The shared VFS that lets both tabs write at once needs
-`SharedArrayBuffer`, which needs isolation.
+**Nothing in the app needs cross-origin isolation now.** It was for SQLite-WASM's shared VFS, which let
+two tabs hold the database at once through `SharedArrayBuffer`. That runner is gone: the CLI runs as
+WASI in a worker on its sync access handles, the tabs taking turns under a Web Lock, with no
+`SharedArrayBuffer`, `Atomics` or threaded wasm anywhere.
 
-**The app now sends the headers itself.** Its service worker adds both to every response it serves,
-and the page reloads itself once — on a first visit, while the prompt is still empty — when the
-worker takes control. So on a bare bucket the site is isolated from its second document onward,
-with or without anything in Cloudflare. This is measured (`web/tests/isolation.test.mjs`): a plain
-server sending no headers, one reload, `crossOriginIsolated === true`, and a control with service
-workers blocked that stays `false`.
+**The app no longer sends the headers itself** (da-dkq6c). Its service worker used to add COOP/COEP to
+everything it served, and a first visit reloaded once to pick them up. A desktop password manager's
+passkey prompt may not reach a page under `require-corp` (vividn, 2026-12-02: 1Password's extension never
+showed, the browser's QR code did), so the worker now passes the host's headers through as they are
+served: whether datum.day is isolated is the Cloudflare rule's alone, switched on or off in the
+dashboard, a reload later on every browser (navigations go to the network first).
+`web/tests/isolation.test.mjs` holds both ways.
 
-**Still set the Cloudflare rule.** It isolates the *first* document too, so the reload never happens,
-and it covers a visitor whose browser blocks service workers. Object storage cannot attach response
-headers per object, so it goes at the Cloudflare layer:
+The rule, while it is kept, sets on every response:
 
 *Rules → Transform Rules → Modify Response Header → Create*
 
@@ -269,14 +266,7 @@ response:
 curl -sI https://datum.day/ | grep -i cross-origin
 ```
 
-Both lines should appear. `curl` sees only the rule, never the service worker, so an empty result
-means the rule is not reaching the response — the site still isolates itself from the second load,
-but the first-load case is not covered. The check that tells you what a visitor actually gets is in
-the browser, on a second load:
-
-```js
-crossOriginIsolated   // true from the second load regardless; true on the FIRST only if the rule reached it
-```
+In the browser, `crossOriginIsolated` says what the page got.
 
 ## Step 5: mark it beta
 
@@ -308,7 +298,7 @@ destroy anyone's entries.
 
 - **No sync**, by decision. The app is entirely client-side.
 - **No analytics.** If that changes, note that a third-party script will fail under
-  `require-corp` unless it sends CORP headers — another reason isolation is load-bearing.
+  `require-corp` unless it sends CORP headers, while the Cloudflare rule isolates the site.
 - **No approval gate on the deploy.** Every push to `main` goes to production (step 3b). That
   is affordable only because a deploy is a file sync with no state behind it; if that stops
   being true, the `production` environment is where a required reviewer goes.
