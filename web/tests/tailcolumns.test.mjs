@@ -548,18 +548,34 @@ describe('the tail sizes its columns by the rows on screen, and breaks no word',
 				};
 			}, TAIL);
 		// A row half in view over the screen, the one that swings: the pane
-		// is a share of the page's height, so that share is measured first.
+		// is a share of the page's height, so that share is measured first,
+		// each reading only once two in a row agree (a loaded runner read one
+		// mid-reflow, da-r9w06), and the step taken again until it lands.
 		const under = (s) => s.room + s.whole * s.row;
+		const settled = (ok = () => true) => {
+			let last;
+			return until(screen, (s) => {
+				const same = JSON.stringify(s) === last;
+				last = JSON.stringify(s);
+				return same && ok(s);
+			});
+		};
 		const tall = async (by, ok) => {
 			const viewport = page.viewportSize();
 			await page.setViewportSize({ ...viewport, height: viewport.height + by });
-			return until(screen, ok);
+			return settled(ok);
 		};
-		const first = await until(screen, (s) => s.whole > 3);
-		const share = (under(await tall(40, (s) => Math.abs(under(s) - under(first)) > 5)) - under(first)) / 40;
+		const first = await settled((s) => s.whole > 3);
+		let before = await tall(40, (s) => Math.abs(under(s) - under(first)) > 5);
+		let share = (under(before) - under(first)) / 40;
 		const half = (s) => Math.abs(s.room - s.row / 2) < 3;
-		let before = await screen();
-		if (!half(before)) before = await tall(Math.round((before.row / 2 - before.room) / share), half);
+		for (let tries = 0; !half(before); tries++) {
+			if (tries === 5) throw new Error(`could not put a row half in view: room ${before.room}, row ${before.row}, share ${share}`);
+			const by = Math.round((before.row / 2 - before.room) / share) || Math.sign(before.row / 2 - before.room);
+			const after = await tall(by);
+			if (Math.abs(under(after) - under(before)) > 1) share = (under(after) - under(before)) / by;
+			before = after;
+		}
 
 		// The state: short words up to just under the column, in its own font.
 		const words = await page.evaluate(
