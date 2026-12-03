@@ -263,10 +263,12 @@ pub trait Store {
     fn carries(&self, _peer: &str) -> bool {
         false
     }
-    /// A session this copy dials reached its peer, over `conn`: datum.day
-    /// closes it as busy when a session served first takes its turn
-    /// (da-gvia0). Only a new connection: a kept one may carry that session.
-    fn reached(&self, _conn: &Connection) {}
+    /// A session this copy dials reached its peer, over `conn`, a new
+    /// connection or one `kept`: datum.day closes a new one as busy when a
+    /// session served first takes its turn (da-gvia0), never a kept one,
+    /// which may carry that session. Until then its dial gives way to the
+    /// peer's crossing it (da-jr2gp).
+    fn reached(&self, _conn: &Connection, _kept: bool) {}
     /// The session's ops are all applied, and its verify begins.
     fn verifying(&self) {}
     /// The state hash, over what a session with `peer` shares: summed, or
@@ -1480,7 +1482,10 @@ async fn session(
     let (conn, using, mut s, mut r, mut reply) = loop {
         let mut using = take(ep, &id);
         let conn = match using.as_ref().map(|kept| kept.conn.clone()) {
-            Some(conn) => conn,
+            Some(conn) => {
+                store.reached(&conn, true);
+                conn
+            }
             None => {
                 let limit = asked.map_or_else(dial_limit, Asked::left);
                 let conn = connect(ep, addr.clone(), ALPN, limit).await?;
@@ -1494,12 +1499,11 @@ async fn session(
                 match &using {
                     Some(kept) => {
                         conn.close(0u32.into(), CLOSED_BUSY);
+                        store.reached(&kept.conn, true);
                         kept.conn.clone()
                     }
                     None => {
-                        // Never a kept one: closing it would end a session
-                        // served on it too (`web::Dialing`).
-                        store.reached(&conn);
+                        store.reached(&conn, false);
                         conn
                     }
                 }

@@ -754,7 +754,9 @@ asked for, reaches each in 5 s, as `datum sync` does (da-612uv); a session serve
 refused as busy, except that a dial short of its handshake, perhaps
 connecting to a copy that is offline, gives its turn to the session served
 and is closed as busy, to go again at its next (da-gvia0); of two pages
-dialing each other the lower endpoint id's dial goes on, as natively. A join
+dialing each other the lower endpoint id's dial goes on, as natively, once it
+has reached the other: one still connecting gives way, since a `datum sync`
+with no daemon serves nothing and was refused at every sync (da-jr2gp). A join
 holds its turn, and one refused as busy (two pages each holding a turn refuse
 each other) gives up its turn and tries again, jittered, for 30 s (da-tqg19).
 

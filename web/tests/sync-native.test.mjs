@@ -9,6 +9,7 @@
 
 import test, { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { createPrivateKey, createPublicKey } from 'node:crypto';
 import { startApp, stopApp } from './support/app.mjs';
 import { countOf, leadsOf, nativeCopy, pairWith, relayed, startRelay, verifyOf, withWallClock } from './support/sync.mjs';
 import { until } from './support/until.mjs';
@@ -436,6 +437,56 @@ describe('datum.day and a native copy', () => {
 			);
 		} finally {
 			await native.close();
+		}
+	});
+
+	// An agent with no daemon runs each `datum sync` as a process of its own,
+	// which dials and serves nothing (da-jr2gp). The page dials it at every
+	// write and pull, and a dial to a copy that is not there waits its whole
+	// limit: crossed with the agent's own dial, the page's went on as the lower
+	// endpoint id, and refused the agent's as «in a session with this copy
+	// already», at every sync. Not reached, the page's gives way.
+	test('a native copy with no daemon syncs while the page is still dialing it, every time (da-jr2gp)', async () => {
+		let native;
+		try {
+			await withWallClock(
+				async (app) => {
+					// The endpoint id is the Ed25519 public key of `sync endpoint-key`'s secret, in hex.
+					const idOf = async (run) => {
+						const seed = Buffer.from((await run(['sync', 'endpoint-key'])).stdout.trim(), 'hex');
+						const der = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), seed]);
+						const key = createPublicKey(createPrivateKey({ key: der, format: 'der', type: 'pkcs8' }));
+						return key.export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex');
+					};
+					const page = await idOf(app.run);
+					// The page's dial goes on against a copy whose id is above its own.
+					for (;;) {
+						native = await nativeCopy(relay);
+						if ((await idOf(native.run)) > page) break;
+						await native.close();
+					}
+					const serving = native.spawn(['sync', 'chain', 'invite']);
+					const said = await until(() => /datum sync chain join '([^']+)'/.exec(serving.stdout), Boolean);
+					assert.equal((await app.page.evaluate((t) => window.datum.sync.connect('datum', t), said[1])).verified, true);
+					assert.equal(await endpointOf(app), page);
+					// Redeemed, the invite ends: nothing serves the native copy now.
+					await until(() => serving.child.exitCode ?? serving.child.signalCode, (c) => c !== null);
+					const trying = () => app.page.evaluate(() => Object.values(window.datum.sync.states().datum.peers).some((p) => p.trying));
+					for (const n of [1, 2]) {
+						// A write here dials the native copy, which nothing answers.
+						await app.run(['occur', `page${n}`]);
+						await until(trying, Boolean);
+						assert.equal((await native.run(['occur', `agent${n}`])).code, 0);
+						const synced = await native.run(['sync']);
+						assert.equal(synced.code, 0, synced.stdout + synced.stderr);
+						assert.equal(await native.count(`page${n}`), 1);
+						await until(() => countOf(app, `agent${n}`), (c) => c === 1);
+					}
+				},
+				{ syncTimeout: 30, prepare: async (context) => (await relayed(relay)(context), context.addInitScript(countPushes)) }
+			);
+		} finally {
+			await native?.close();
 		}
 	});
 });

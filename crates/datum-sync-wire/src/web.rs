@@ -49,13 +49,18 @@ struct Cli {
 /// session served takes the turn from it (da-gvia0): a dial arriving is a
 /// peer online with something to send, and this one may be connecting to a
 /// copy that is offline. Of two copies dialing each other the lower
-/// endpoint id's dial goes on, as natively (da-vj3ly).
+/// endpoint id's dial goes on, as natively (da-vj3ly), once it has reached
+/// the peer: until then the peer's dial is the one that did, and a copy
+/// that serves nothing, a `datum sync` with no daemon, never answers this
+/// one, which refused it at every pull (da-jr2gp).
 struct Dialing {
     peer: String,
     /// Past its handshake: never given way.
     carried: bool,
-    /// Once it reached the peer: closed as busy, which the peer records
-    /// as nothing (da-h31wt).
+    /// Its connection is up, new or kept.
+    reached: bool,
+    /// Once a new connection reached the peer: closed as busy, which the
+    /// peer records as nothing (da-h31wt).
     conn: Option<Connection>,
     abort: AbortHandle,
     /// Who it gave way to.
@@ -76,6 +81,12 @@ impl Drop for Turn {
 }
 
 impl Cli {
+    /// Whether the page's dial `d` goes on as `peer`'s session arrives:
+    /// past its handshake, or crossed with it, reached and the lower id.
+    fn goes_on(&self, d: &Dialing, peer: &str) -> bool {
+        d.carried || (d.peer == peer && d.reached && self.id.as_str() < peer)
+    }
+
     /// stdout of `datum <argv>`, or its stderr as the error: a [`Refusal`]
     /// when stdout names its [`Why`], as `sync handshake`'s does (da-b6xh6).
     ///
@@ -225,7 +236,7 @@ impl Store for Cli {
     fn serving(&self, peer: &str, on: bool) {
         let open = self.open.get();
         self.open.set(if on { open + 1 } else { open - 1 });
-        let gives_way = |d: &Dialing| !d.carried && (d.peer != peer || self.id.as_str() > peer);
+        let gives_way = |d: &Dialing| !self.goes_on(d, peer);
         if on && self.dialing.borrow().as_ref().is_some_and(gives_way) {
             let d = self.dialing.take().expect("a dial");
             if let Some(conn) = &d.conn {
@@ -237,13 +248,13 @@ impl Store for Cli {
         let _ = self.serving.call2(&JsValue::NULL, &peer.into(), &on.into());
     }
 
-    /// The page's dial to `peer`, when it is the one of two crossed that
-    /// goes on, or is past its handshake: the peer's is refused as given way.
+    /// The page's dial to `peer`, when it goes on: the peer's is refused as
+    /// given way.
     fn carries(&self, peer: &str) -> bool {
         let dialing = self.dialing.borrow();
         dialing
             .as_ref()
-            .is_some_and(|d| d.peer == peer && (d.carried || self.id.as_str() < peer))
+            .is_some_and(|d| d.peer == peer && self.goes_on(d, peer))
     }
 
     fn carrying(&self, peer: &str, on: bool) {
@@ -260,9 +271,10 @@ impl Store for Cli {
             .call3(&JsValue::NULL, &peer.into(), &on.into(), &JsValue::TRUE);
     }
 
-    fn reached(&self, conn: &Connection) {
+    fn reached(&self, conn: &Connection, kept: bool) {
         if let Some(d) = self.dialing.borrow_mut().as_mut() {
-            d.conn = Some(conn.clone());
+            d.reached = true;
+            d.conn = (!kept).then(|| conn.clone());
         }
     }
 
@@ -554,6 +566,7 @@ impl Node {
         self.cli.dialing.replace(Some(Dialing {
             peer: peer.clone(),
             carried: false,
+            reached: false,
             conn: None,
             abort,
             by: Rc::clone(&by),
