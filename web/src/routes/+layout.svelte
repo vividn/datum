@@ -81,6 +81,10 @@
 	// (the database, the bar's fields) and the shell's (the root tabs),
 	// which every route needs — a `/<name>` opens a tab into a booted shell.
 	onMount(() => {
+		// This boot mounted: a later one whose modules fail may reload again (app.html, da-13r7d).
+		try {
+			sessionStorage.removeItem('datum.bootRetried');
+		} catch {}
 		if (demo) return;
 		installConsole(window as unknown as Record<string, unknown>);
 		void bootEngine();

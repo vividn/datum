@@ -29,6 +29,27 @@
 		     meta tag is read before any stylesheet, so no token can reach it. -->
 		<meta name="theme-color" content="#1a1a2e" />
 		<link rel="manifest" href="%sveltekit.assets%/manifest.json" />
+		<!-- A boot whose modules did not load reloads, once (da-13r7d). SvelteKit's
+		     start is an `import()` in the body's script: a chunk it needs that fails
+		     (a service worker stopped as it answered, a dropped connection) rejects
+		     it, nothing mounts, and the page stays blank for good. Only before the
+		     app has drawn anything into its element, and once until a boot mounts
+		     (+layout.svelte clears the mark), so a boot that cannot load at all fails
+		     once, as before, however long each failure takes. -->
+		<script>
+			addEventListener('unhandledrejection', (event) => {
+				const started = document.querySelector('body > div > :not(script)');
+				if (started || !/dynamically imported module|module script failed/.test(event.reason?.message)) return;
+				try {
+					if (sessionStorage.getItem('datum.bootRetried')) return;
+					sessionStorage.setItem('datum.bootRetried', '1');
+				} catch {
+					return;
+				}
+				event.preventDefault();
+				location.reload();
+			});
+		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

@@ -200,6 +200,66 @@ test('a reload that never becomes ready says what it was waiting on', async () =
 	});
 });
 
+// A boot whose modules did not load reloads once (da-13r7d): on CI two of
+// start's chunks came back ERR_ABORTED, nothing mounted, and the page sat
+// blank until `ready` timed out 30 s later. Here the first two chunks asked
+// for are aborted, as the service worker stopped mid-answer aborts them.
+const documents = (page) => {
+	const loads = [];
+	page.on('request', (r) => r.isNavigationRequest() && loads.push(r.url()));
+	return loads;
+};
+
+test('a boot whose modules failed to load reloads once and comes up', async () => {
+	let chunks = 0;
+	let loads;
+	const prepare = async (context) => {
+		context.on('page', (page) => (loads ??= documents(page)));
+		await context.route('**/_app/immutable/chunks/*.js', (route) =>
+			chunks++ < 2 ? route.abort('aborted') : route.continue()
+		);
+	};
+	await withApp(async (app) => {
+		assert.ok(chunks > 2, `${chunks} chunk requests: the first two aborted, and none asked for after them`);
+		assert.equal(loads.length, 2, JSON.stringify(loads));
+		assert.deepEqual(app.errors, []);
+	}, { prepare });
+});
+
+test('a boot whose modules never load reloads once, then says which import failed', async () => {
+	let loads;
+	const prepare = async (context) => {
+		context.setDefaultTimeout(3000);
+		context.on('page', (page) => (loads ??= documents(page)));
+		await context.route('**/_app/immutable/chunks/*.js', (route) => route.abort('aborted'));
+	};
+	await assert.rejects(withApp(() => {}, { prepare }), (e) => {
+		assert.match(e.message, /shell absent/);
+		assert.match(e.message, /threw TypeError: [^;]*dynamically imported module: \S+\/entry\/start\./);
+		return true;
+	});
+	assert.equal(loads.length, 2, JSON.stringify(loads));
+});
+
+// However long a failure takes (vremya's review): a guard by time let a boot
+// failing past 10 s through every time, and reload forever. Each chunk fails
+// 10.5 s after it is asked for, so a third load would come at ~21 s.
+test('a boot whose modules fail slowly still reloads only once', async () => {
+	let loads;
+	const prepare = async (context) => {
+		context.on('page', (page) => (loads ??= documents(page)));
+		await context.route('**/_app/immutable/chunks/*.js', async (route) => {
+			await new Promise((resolve) => setTimeout(resolve, 10500));
+			await route.abort('aborted');
+		});
+	};
+	await assert.rejects(withApp(() => {}, { prepare }), (e) => {
+		assert.match(e.message, /threw TypeError: [^;]*dynamically imported module: \S+\/entry\/start\./);
+		return true;
+	});
+	assert.equal(loads.length, 2, JSON.stringify(loads));
+});
+
 // A route handler still waiting when its test ends raises nothing after it
 // (da-y87co): on CI a `route.fetch` timed out 30 s after syncaccount's tests
 // had passed, and the unhandledRejection failed the file.

@@ -702,7 +702,10 @@ function watchBoot(page) {
 			out.delete(r);
 			said.push(`failed ${r.url()}: ${r.failure()?.errorText}`);
 		},
-		console: (m) => /error|warning/.test(m.type()) && said.push(`${m.type()}: ${m.text()}`)
+		console: (m) => /error|warning/.test(m.type()) && said.push(`${m.type()}: ${m.text()}`),
+		// A module SvelteKit's start needs that failed to load says so here and
+		// nowhere else (da-13r7d): the page never starts, and waits out the timeout.
+		pageerror: (e) => said.push(`threw ${String(e).split('\n')[0]}`)
 	};
 	for (const [event, fn] of Object.entries(on)) page.on(event, fn);
 	const stop = () => {
