@@ -28,6 +28,9 @@
 # under «not in the advisory lane:». A label from an earlier head stays, so a
 # lane PR that once held for vividn still does.
 #
+# The step runs under the runner's `bash -e`, so a nonzero exit is read as
+# `x=$(…) || code=$?`: `x=$(…); code=$?` ends the step there (da-h78u7).
+#
 # `pull_request_target`, as in approvals.yml: this file and the script are read
 # from the PR's BASE, and the PR's commits are only read by git. `unlabeled`, so
 # a label taken off with the dependency still there comes back.
@@ -60,7 +63,7 @@ jobs:
           git fetch --no-tags origin "+refs/pull/$NUMBER/head:refs/remotes/pr/head" || exit 1
           test "$(git rev-parse pr/head)" = "$HEAD" || exit 1
           fork=$(git merge-base "$BASE" "$HEAD") || exit 1
-          names=$(python3 scripts/lockfile-check.py "$fork" "$HEAD"); verdict=$?
+          verdict=0; names=$(python3 scripts/lockfile-check.py "$fork" "$HEAD") || verdict=$?
           if [ -z "$names" ]; then [ "$verdict" != 0 ] || echo "no package added or changed"; exit "$verdict"; fi
           echo "$names"
 
@@ -72,7 +75,7 @@ jobs:
             && python3 scripts/lockfile-check.py --npm-query "$fork" "$HEAD" > "$RUNNER_TEMP/npm-query.json" \
             && curl -sSf -m 60 -X POST -H 'Content-Type: application/json' --data @"$RUNNER_TEMP/npm-query.json" \
                  https://registry.npmjs.org/-/npm/v1/security/advisories/bulk > "$RUNNER_TEMP/npm.json"; then
-            lane=$(python3 scripts/lockfile-check.py --lane "$fork" "$HEAD" "$RUNNER_TEMP/advisory-db" "$RUNNER_TEMP/npm.json"); in=$?
+            in=0; lane=$(python3 scripts/lockfile-check.py --lane "$fork" "$HEAD" "$RUNNER_TEMP/advisory-db" "$RUNNER_TEMP/npm.json") || in=$?
           else
             lane="the advisory feeds were not read" in=1
           fi
