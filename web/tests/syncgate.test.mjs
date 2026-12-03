@@ -13,7 +13,7 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp } from './support/app.mjs';
-import { backup, countOf, nativeCopy, pairWith, relayed, startRelay, withWallClock } from './support/sync.mjs';
+import { backup, countOf, nativeCopy, pairWith, relayed, startRelay, verifyOf, withWallClock } from './support/sync.mjs';
 import { until } from './support/until.mjs';
 
 let relay;
@@ -393,6 +393,80 @@ test('two pages dialing each other at once converge, neither refused as busy (da
 						([x, y]) => x === 1 && y === 1
 					);
 					for (const app of [a, b]) assert.deepEqual(await app.page.evaluate(() => window.__busy), []);
+				},
+				{ prepare }
+			),
+		{ prepare }
+	);
+});
+
+/** An init script: `window.__gave` lists each session the page saw end as given way to another with the same copy, dialed or served. */
+function gaveWay() {
+	window.__gave = [];
+	const d = Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage');
+	Object.defineProperty(Worker.prototype, 'onmessage', {
+		...d,
+		set(fn) {
+			d.set.call(this, function (e) {
+				if (/is in a session with this copy already/.test(e.data?.error ?? '')) window.__gave.push(e.data.error);
+				return fn.call(this, e);
+			});
+		}
+	});
+}
+
+// Two pages whose dials cross before either has reached the other (da-znwjm).
+// A session arriving means the dial that brought it reached here, so the
+// crossing a test can hold is this: each page holds its turn short of its
+// connect (`sync pipe known`, which a dial runs first), and one goes on. The
+// other gives way to it, the lower endpoint id too, being unreached (da-jr2gp),
+// and serves it: one session, carrying both ways, and never a second.
+test('two pages whose dials cross before either reached the other converge in one session (da-znwjm)', async () => {
+	const prepare = async (context) => (
+		await relayed(relay)(context),
+		await context.addInitScript(holdStatus),
+		await context.addInitScript(busyRefusals),
+		context.addInitScript(gaveWay)
+	);
+	await withWallClock(
+		(a) =>
+			withWallClock(
+				async (b) => {
+					await a.run(['occur', 'left', '-t', '0800']);
+					assert.equal(await join(b, await offer(a)), 'joined');
+					await until(() => countOf(b, 'left'), (n) => n === 1);
+					const both = (f) => Promise.all([a, b].map((app) => app.page.evaluate(f)));
+					const [lo, hi] = (await endpointOf(a)) < (await endpointOf(b)) ? [a, b] : [b, a];
+					// The lower id held is the one that, once reached, would go on.
+					for (const [n, [goes, held]] of [
+						[lo, hi],
+						[hi, lo]
+					].entries()) {
+						await quiet(a, b);
+						await both(() => ((window.__hold.on = true), (window.__gave = [])));
+						await Promise.all([goes.run(['occur', `went${n}`, '-t', '0900']), held.run(['occur', `waited${n}`, '-t', '0900'])]);
+						// Each holds its turn, short of the other.
+						await until(() => both(() => window.__hold.held.length), (h) => h.every(Boolean));
+						await goes.page.evaluate(() => window.__release());
+						await until(() => held.page.evaluate(() => window.__gave.length), Boolean);
+						await held.page.evaluate(() => window.__release());
+						await until(
+							() => Promise.all([countOf(held, `went${n}`), countOf(goes, `waited${n}`)]),
+							([x, y]) => x === 1 && y === 1
+						);
+						await quiet(a, b);
+						// The page that went on met no session of the other's.
+						assert.deepEqual(await goes.page.evaluate(() => window.__gave), []);
+						assert.equal((await held.page.evaluate(() => window.__gave)).length, 1);
+					}
+					assert.equal(await verifyOf(a), await verifyOf(b));
+					for (const app of [a, b]) {
+						assert.deepEqual(await app.page.evaluate(() => window.__busy), []);
+						const errors = await app.page.evaluate(() =>
+							Object.values(window.datum.sync.states().datum.peers).flatMap((p) => (p.error ? [p.error] : []))
+						);
+						assert.deepEqual(errors, []);
+					}
 				},
 				{ prepare }
 			),
