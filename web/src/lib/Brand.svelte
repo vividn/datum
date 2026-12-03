@@ -39,6 +39,17 @@
 	- it is DRAWN IN the database's colour, which is the whole page's accent
 	  and the tint of its grounds (`colorOf`, routes/+layout.svelte, app.css).
 
+	Signed in, the pool says whose each database is (da-wfa65): the
+	account's, which the account's other devices join, local, or shared in a
+	chain that is no one's or someone else's; one the account may take is
+	offered under «make one your account's ›», one shared saying it is
+	locked for its members. `new database` asks with a switch, on by
+	default: the account's, its chain started before the page opens it; a
+	name already here opens as it is. vividn, 2026-12-03: «It should be possible with a sign in to
+	specify which databases are local and which belong to the chain easily.
+	So when you create a new db you should specify that in a toggle switch
+	or something».
+
 	Choosing is a FULL navigation, not `goto`. Two listeners are keyed to
 	the page's database once, at mount — the root frame's and the shell's
 	(`onExternalChange(…, currentDb())`) — so a tab that changed database
@@ -57,8 +68,10 @@
 	import PaneMenu from '#lib/layout/PaneMenu.svelte';
 	import type { Item } from '#lib/layout/menu.ts';
 	import { currentDb, DEFAULT_DB, INTERNAL_DB, withDb } from '#lib/database.ts';
-	import { ask } from '#lib/confirm.ts';
+	import { ask, askSwitch, choose } from '#lib/confirm.ts';
 	import { listDatabases } from '#lib/databases.ts';
+	import { account } from '#lib/account.ts';
+	import { chainLists, kindOf, makeAccounts, takeable, type ChainList } from '#lib/syncView.ts';
 	import { page } from '$app/state';
 	import { toStore } from 'svelte/store';
 
@@ -67,12 +80,20 @@
 
 	/** The pool, as the menu last read it. */
 	let pool: string[] = $state([]);
+	/** Signed in, each database's chain as the menu last read it. */
+	let chains: Record<string, ChainList | undefined> = $state({});
 
 	onMount(refresh);
 
 	async function refresh(): Promise<void> {
 		pool = await listDatabases();
+		if (!$account) return;
+		const listed = names;
+		const read = await chainLists(listed);
+		chains = Object.fromEntries(listed.map((name, i) => [name, read[i]]));
 	}
+
+	const KIND = { account: 'your account’s', local: 'local', shared: 'shared' };
 
 	/**
 	 * The names offered, in one sorted order: the pool, less the app's own,
@@ -84,6 +105,9 @@
 		.filter((name) => name !== INTERNAL_DB)
 		.sort());
 
+	/** The databases the account may take: local, or in a chain with no admin. */
+	const takes = $derived($account ? names.filter((name) => name in chains && takeable(chains[name], $account.key)) : []);
+
 	/** The tick is the paint; `checked` is the fact (PaneMenu's `menuitemradio`). */
 	const items = $derived([
 		...names.map(
@@ -91,9 +115,13 @@
 				label: name,
 				glyph: name === db ? '✓' : ' ',
 				checked: name === db,
+				aside: $account && name in chains ? KIND[kindOf(chains[name], $account.key)] : undefined,
 				run: () => open(name)
 			})
 		),
+		...(takes.length
+			? [{ label: 'make one your account’s', glyph: ' ', list: takes.map((name) => ({ label: chains[name]?.chain ? `${name} (shared: locks it for its members)` : name, checked: false, run: () => void taken(name) })) }]
+			: []),
 		{ label: 'new database', glyph: ' ', act: 'open' as const, run: () => void create() }
 	] satisfies Item[]);
 
@@ -111,8 +139,39 @@
 	 * so rather than being silently ignored here (routes/+layout.svelte).
 	 */
 	async function create(): Promise<void> {
-		const name = await ask('Name the new database:', 'open it');
-		if (name) open(name);
+		if (!$account) {
+			const name = await ask('Name the new database:', 'open it');
+			if (name) open(name);
+			return;
+		}
+		const got = await askSwitch(
+			'Name the new database:',
+			'open it',
+			(on) => (on ? 'your account’s: your devices signed in join it' : 'local: only on this device'),
+			true
+		);
+		if (!got) return;
+		// Off, or a name already here: it opens as it is, a dialog about a new database taking none (vremya on
+		// #2322). Else it opens once taken.
+		if (got.on && !names.includes(got.answer) && !(await taken(got.answer))) return;
+		open(got.answer);
+	}
+
+	/**
+	 * `name` made the account's (`makeAccounts`): the passkey asked once, and the account record published. A
+	 * failure is said, with a try again. Whether it was made.
+	 */
+	async function taken(name: string): Promise<boolean> {
+		const named = Object.values(chains).flatMap((l) => [...(l?.admins ?? []), ...(l?.removed_admins ?? [])]);
+		for (;;) {
+			try {
+				await makeAccounts(name, named);
+				void refresh();
+				return true;
+			} catch (e) {
+				if (!(await choose(`${name} is not your account’s: ${(e as Error).message}`, ['try again'], 'cancel', 'run'))) return false;
+			}
+		}
 	}
 </script>
 

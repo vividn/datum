@@ -18,13 +18,13 @@
 
 import { get, writable } from 'svelte/store';
 import { account, provenPasskey } from './account.js';
-import { ackArgv, approveArgv, canLeaveArgv, chainListArgv, lastEntryArgv, newInviteArgv, qrArgv, expelArgv, syncStatusArgv } from './calls.js';
+import { ackArgv, adminAddArgv, approveArgv, canLeaveArgv, chainListArgv, lastEntryArgv, newInviteArgv, qrArgv, expelArgv, syncStatusArgv } from './calls.js';
 import { INTERNAL_DB, isDbName } from './database.js';
 import type { TailListing } from './tail.js';
 import { dateLabel, localTime } from './clock.js';
 import { cliError, run, type RunResult } from './run.js';
 import { adminKeyOf, approveAs, approveLink } from './passkey.js';
-import { heard, NOT_THE_PASSKEY, syncAccountRecord, syncs, type Invite, type PeerState, type Reach, type SyncState } from './sync.js';
+import { heard, NOT_THE_PASSKEY, proveSignIn, readRecordSigned, syncAccountRecord, syncs, type Invite, type PeerState, type Reach, type SyncState } from './sync.js';
 import type { TicketAbout } from './syncProtocol.js';
 
 /** One member of a chain as `sync status --json` has it: this copy left out. */
@@ -709,6 +709,73 @@ export async function newInvite(db: string, reader = false): Promise<Invite> {
 	const r = await syncAct(db, newInviteArgv(reader));
 	if (r.code !== 0) throw cliError(r.stderr);
 	return JSON.parse(r.stdout.split('\n')[0]);
+}
+
+/** Each database's `sync chain list --json`, undefined where it did not answer. */
+export const chainLists = (dbs: string[]): Promise<(ChainList | undefined)[]> =>
+	Promise.all(
+		dbs.map(async (db) => {
+			const r = await run(['--db', db, ...chainListArgv()]);
+			return r.code === 0 ? (JSON.parse(r.stdout) as ChainList) : undefined;
+		})
+	);
+
+/**
+ * Whose a database is, to a tab signed in to `key` (da-wfa65): the account's where its chain's admins name the
+ * key, so the account record lists it and the account's devices join it; local in no chain, nor joining one;
+ * shared in a chain that is someone else's, or not yet anyone's.
+ */
+export type DbKind = 'account' | 'local' | 'shared';
+export function kindOf(l: ChainList | undefined, key: string): DbKind {
+	if (l?.admins?.some((a) => a.key === key)) return 'account';
+	return l?.chain || l?.joining?.length || (l?.pending_join && !l.pending_join.refused) ? 'shared' : 'local';
+}
+
+/** Whether the account may take the database: one local, or in a chain with no admin. */
+export const takeable = (l: ChainList | undefined, key: string): boolean => {
+	const kind = kindOf(l, key);
+	return kind === 'local' || (kind === 'shared' && !!l?.chain && !l.admins?.length);
+};
+
+/**
+ * `db` made the signed-in account's (da-wfa65), its record published before this returns, so a device signing in
+ * finds it: the record lists a chain whose admins name the account key. In no chain, it starts the account's, as a
+ * first share signed in does: the genesis and its first invite one approval, which publishes the record
+ * (`syncAct`); that invite's secret goes nowhere, and it is past its time a second after it is made, so it
+ * admits no one, and no second approval is asked to take it back. In a chain with no admin, «Use login key as admin» (da-3y39q):
+ * one assertion, its PRF output signing what follows, a passkey never made anew. The account key first, which
+ * locks the chain under it, then the sign-in passkey where the assertion proved it, kept here or named by a chain
+ * here (`named`: their admins, and those removed). The chain is read as it starts, and an admin it already has is
+ * not added again, so a try again after a failure part way finishes what is left.
+ */
+export async function makeAccounts(db: string, named: Admin[]): Promise<void> {
+	const key = get(account)?.key;
+	if (!key) throw new Error('not signed in');
+	const [l] = await chainLists([db]);
+	if (!l?.chain) {
+		const r = await syncAct(db, [...newInviteArgv(), '--expires', '1s']);
+		if (r.code !== 0) throw cliError(r.stderr);
+		// After the publish the approval began.
+		return readRecordSigned();
+	}
+	const { proven, prf } = await proveSignIn(named).catch((e: Error) => {
+		if (e.message === NOT_THE_PASSKEY) throw new Error('That passkey is another account’s: no admin added.');
+		// Cancelled or timed out: anything else is said as it is.
+		const unanswered = e instanceof DOMException && ['NotAllowedError', 'AbortError'].includes(e.name);
+		throw unanswered ? new Error('No admin added: the passkey did not answer.') : e;
+	});
+	const passkey = proven ? provenPasskey() : null;
+	const has = new Set(l.admins?.map((a) => a.key));
+	// The account key first: an open chain takes its first admin alone, which locks it under the account, and the
+	// passkey after it is an act of the locked chain's, signed with the PRF output in hand.
+	const adds = [...(has.has(key) ? [] : [JSON.stringify({ account: key })]), ...(passkey && !has.has(adminKeyOf(passkey) ?? '') ? [passkey] : [])];
+	for (const who of adds) {
+		const r = await run(['--db', db, ...adminAddArgv(who)], '', undefined, undefined, undefined, [`DATUM_ACCOUNT=${prf}`]);
+		if (r.code !== 0) throw cliError(r.stderr);
+	}
+	const admin = passkey && adminKeyOf(passkey);
+	if (admin) markOwn([admin]);
+	await syncAccountRecord(prf);
 }
 
 /** `text` as a QR code, SVG, drawn by the CLI. */
