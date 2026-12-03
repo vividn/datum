@@ -314,8 +314,13 @@ describe('the swipe strip', () => {
 		assert.equal(await app.page.evaluate(() => window.__notReloaded), true, why);
 		if (restless) throw restless;
 	};
-	/** Whether the pull's mark is bright, read at each move. */
-	const brightAt = (page, seen) => async () => seen.push(await page.locator(PULL).evaluate((el) => el.classList.contains('bright')));
+	/**
+	 * Whether the pull's mark is bright, read at each move as drawn: a move is
+	 * handled before CDP answers it, so the mark is there or it is not, and a
+	 * move that drew none reads `null` rather than waiting out the test (da-qxhe1).
+	 */
+	const brightAt = (page, seen) => async () =>
+		seen.push(await page.evaluate((sel) => document.querySelector(sel)?.classList.contains('bright') ?? null, PULL));
 
 	test('a long pull down says «not syncing» outside a chain and reloads nothing; a short one, or one gone sideways, leaves no mark', async () => {
 		await withApp(
@@ -371,13 +376,18 @@ describe('the swipe strip', () => {
 	for (const viewport of [PHONE.device.viewport, { width: 412, height: 563 }, { width: 390, height: 844 }])
 		test(`closed at ${viewport.width}×${viewport.height}, a pull from the strip's foot to the screen's is past the line`, async () => {
 			await withApp(
-				async ({ page }) => {
+				async (app) => {
+					const { page } = app;
 					await closeBar(page);
+					// closeBar is done a pixel short of the glide's end: the finger goes
+					// down on its foot pixel once the strip is still (da-qxhe1).
+					await rested(page, page.locator(STRIP), { app });
 					const strip = await box(page, STRIP);
 					const foot = strip.y + strip.height - 1;
+					const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.className, [195, foot]);
 					const bright = [];
 					await onStrip(page, [[0, 20], [0, viewport.height - 1 - foot]], brightAt(page, bright), () => foot);
-					assert.equal(bright.at(-1), true);
+					assert.deepEqual(bright, [false, true], `the mark at each move, null for none; the finger went down on «${under}»`);
 				},
 				{ ...PHONE, viewport, resize: true, prepare: twoLayouts }
 			);
