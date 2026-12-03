@@ -264,6 +264,23 @@ describe('a field opened in collect', () => {
 		});
 	}
 
+	// vividn, 2026-12-03 (da-t1zna): «multi state fields are currently drawn empty, they should get the stripey background of their multi state instead».
+	test('a field in a multi-state is drawn in its states\' stripes; one in a single state keeps its one color', async () => {
+		const lines = ['setup mood --verb switch --states false,good,bad', 'setup tone --verb switch --states false,good,bad', 'switch mood good,bad -t 13:00', 'switch tone bad -t 13:00'];
+		await opening(lines, 'mood', async (app) => {
+			const { page } = app;
+			const rows = JSON.parse((await app.run(['fields', '--json'])).stdout);
+			const colors = (field) => rows.find((r) => r.field === field).state_colors;
+			const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+			const drawn = (field) => page.locator(`${VIEW} [data-field="${field}"]`).evaluate((b) => ({ image: getComputedStyle(b).backgroundImage, color: getComputedStyle(b).backgroundColor }));
+			await page.locator(`${VIEW} [data-field="tone"]`).waitFor();
+			const mood = await drawn('mood');
+			assert.match(mood.image, /^repeating-linear-gradient\(135deg/, `mood is not striped: ${mood.image}`);
+			for (const state of ['good', 'bad']) assert.ok(mood.image.includes(rgb(colors('mood')[state])), `${state}'s color is not among mood's stripes: ${mood.image}`);
+			assert.deepEqual(await drawn('tone'), { image: 'none', color: rgb(colors('tone').bad) }, 'a single state is not its one color');
+		});
+	});
+
 	test('a field in a multi-state marks that button active: the ! and the dotted outline, and no other, and its head chip says it', async () => {
 		const lines = ['setup mood --verb switch --states false,good,bad', 'switch mood bad -t 10:00', 'switch mood good,bad -t 13:00'];
 		await opening(lines, 'mood', async (app, button) => {

@@ -279,6 +279,18 @@ describe('the logic', () => {
 		assert.equal(lookOf({ ...mood, current: 'meh' }).fill, '#800080', 'a state without a colour takes the field colour');
 		assert.deepEqual(lookOf(w({ kind: 'record' })), { fill: null, line: '#7c7cff', text: '#7c7cff', label: 'f' }, 'a record is outlined and inked in its (resolved) field colour');
 
+		// da-t1zna: a multi-state was drawn empty; it is its states' 45° stripes, a state with no colour the field's.
+		const both = { ...mood, current: undefined, active: true, set: ['good', 'meh'] };
+		const look = lookOf(both);
+		assert.equal(look.fill, 'repeating-linear-gradient(135deg, #00ff00 0px 8px, #800080 8px 16px)');
+		assert.deepEqual([look.line, look.label, lookOf(both, 'state').label], ['#800080', 'f', 'good,meh']);
+		assert.equal(lookOf({ ...both, set: ['good'] }).fill, '#00ff00', 'a set of one is its colour alone');
+		// The ink over stripes reads against the worst of them; over one colour it is the CLI's rule.
+		assert.equal(inkOver('#ffff00', '#ffffff'), '#000000');
+		assert.equal(inkOver('#000080', '#000000'), '#ffffff');
+		assert.equal(inkOver('#ffffff', '#606060'), '#000000', 'black is farther from #606060 than white is from #ffffff');
+		assert.equal(inkOver('#000000', '#c0c0c0'), '#ffffff');
+
 		// da-qnvh: the text was the field's colour and the fill falls back to
 		// the field's colour, so the two collapsed — the name of the field
 		// printed in exactly its own background. Every colour it could be.

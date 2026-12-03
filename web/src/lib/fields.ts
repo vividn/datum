@@ -74,7 +74,7 @@ export interface FieldButton {
 	 * #lib/layout/engine.ts).
 	 */
 	current?: true | string;
-	/** The multi-state the field is in now, where `now --json` names an array (da-a2cxa): `current` paints one color, so has none. */
+	/** The multi-state the field is in now, where `now --json` names an array (da-a2cxa): `current` paints one color, so has none; `lookOf` stripes the button with each one's (da-t1zna). */
 	set?: string[];
 	/** The key of the object state it is in now, where that object holds keys beside its id (`stateKey`, da-ze020): `current` is its label. */
 	object?: string;
@@ -624,12 +624,19 @@ export const NEUTRAL = '#7c7cff';
 /**
  * The CLI's label ink over a fill — `contrast_fg` in
  * crates/datum-commands/src/render/colors.rs, datum's YIQ rule: black over
- * a fill brighter than 128, white otherwise. `hex` is `#rrggbb`.
+ * a fill brighter than 128, white otherwise. Each `hex` is `#rrggbb`; over
+ * several (a multi-state's stripes, da-t1zna) the ink whose worst stripe is
+ * farther from it, which for one colour is the CLI's rule.
  */
-export function inkOver(hex: string): string {
-	const n = parseInt(hex.slice(1, 7), 16);
-	const yiq = Math.floor((((n >> 16) & 255) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000);
-	return yiq > 128 ? '#000000' : '#ffffff';
+export function inkOver(...hex: string[]): string {
+	const yiq = hex.map((h) => parseInt(h.slice(1, 7), 16)).map((n) => Math.floor((((n >> 16) & 255) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000));
+	return Math.min(...yiq) - 128 > 128 - Math.max(...yiq) ? '#000000' : '#ffffff';
+}
+
+/** Colours as the 45° stripes dayview draws a multi-state with (`striped` in NowStrip.svelte), 8px each; one colour as itself. */
+export function stripes(colors: string[]): string {
+	if (colors.length === 1) return colors[0];
+	return `repeating-linear-gradient(135deg, ${colors.map((c, i) => `${c} ${8 * i}px ${8 * (i + 1)}px`).join(', ')})`;
 }
 
 /**
@@ -695,7 +702,7 @@ export interface Look {
  * glyph next to the field name»); a block is filled while it is on and
  * outlined otherwise; a switch in a state is filled with that state's
  * colour (the field's, where the state has none) inside the field's
- * outline. `button.color` / `button.stateColors` are already resolved
+ * outline, and one in several states with their stripes (da-t1zna). `button.color` / `button.stateColors` are already resolved
  * `#rrggbb` — `datum fields --json` computes them the same way the CLI
  * paints them (da-yiyj), so there is nothing left here to parse or fall
  * back to a neutral for.
@@ -717,6 +724,12 @@ export function lookOf(button: FieldButton, variant: SwitchLabel = 'field'): Loo
 	// A moment there at the selected time is filled a little (da-0qdsp): «somehow filled in a bit more».
 	const tint = button.here ? `color-mix(in srgb, ${field} 35%, transparent)` : null;
 	if (shape.kind === 'moment' || shape.kind === 'allday') return { fill: tint, line: field, text: 'var(--ink)', label: button.field, glyph: button.glyph ?? '●' };
+	// A multi-state (da-t1zna): its states' stripes, the ink read against every one of them.
+	const set = shape.kind === 'record' ? undefined : button.set;
+	if (set?.length) {
+		const colors = set.map((s) => button.stateColors[s] ?? field);
+		return { fill: stripes(colors), line: field, text: inkOver(...colors), label: variant === 'state' ? set.join(',') : button.field };
+	}
 	if (shape.kind === 'record' || current === undefined) return { fill: null, line: field, text: field, label: button.field };
 	if (current === true || shape.kind === 'on/off') return filled(field, button.field);
 	const fill = button.stateColors[current] ?? button.color;
