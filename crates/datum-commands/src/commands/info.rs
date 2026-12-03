@@ -1,11 +1,14 @@
 //! `datum db info [<target>]` (and `datum db` alone) — print database metadata (schema, counts, size)
-//! and whether SQLite finds the file whole.
+//! and whether SQLite found the file whole when `datum check db` last read it.
 
 use anyhow::Result;
 use datum_core::db::Db;
 use datum_core::time::Zone;
 
+use datum_core::visible::visible;
+
 use crate::args::InfoArgs;
+use crate::commands::check;
 use crate::config;
 use crate::render::colors::paint;
 
@@ -144,41 +147,37 @@ fn print_info_block(name: Option<&str>, path: &std::path::Path, db: Option<&Db>)
     );
     println!("  size:     {size}");
 
-    // da-rryi4: SQLite's own check of the file, which `datum check` ran until
-    // it cost every run the whole file (da-6dv66). It reads every page, so a
-    // bad one in a table no command reads is found too.
-    let said = quick_check(db);
-    if said.is_empty() {
-        println!("  file:     ✓ (SQLite's quick_check, every page)");
-    } else {
-        println!(
-            "  file:     {} SQLite's quick_check finds it malformed:",
-            paint("\x1b[31m", "✗")
-        );
-        for line in said {
-            println!("    {line}");
+    // SQLite's own check of the file, every page, is `datum check db`'s
+    // (da-gscd8), which the backup step runs before each backup: its last
+    // result is read here, not run again. A file it last found malformed
+    // fails the command, as one found so then still is until checked again.
+    let at = |c: &check::db::Checked| {
+        let local = Zone::host().local_naive(c.at);
+        local.format("%Y-%m-%d %H:%M").to_string()
+    };
+    match check::db::last_checked(db) {
+        Err(e) => {
+            eprintln!("info: file: {e}");
+            failed += 1;
+            println!("  file:     {}", paint("\x1b[31m", "QUERY ERROR"));
         }
-        failed += 1;
+        Ok(None) => println!("  file:     not checked yet: `datum check db` reads every page"),
+        Ok(Some(c)) if c.said.is_empty() => {
+            println!("  file:     ✓ (check db, {})", at(&c));
+        }
+        Ok(Some(c)) => {
+            println!(
+                "  file:     {} (check db, {}): SQLite's quick_check found it malformed:",
+                paint("\x1b[31m", "✗"),
+                at(&c)
+            );
+            for line in &c.said {
+                println!("    {}", visible(line));
+            }
+            failed += 1;
+        }
     }
     Ok(failed)
-}
-
-/// What SQLite's `PRAGMA quick_check` says is wrong with the file: nothing
-/// where it says `ok`. Its error, where it cannot finish, is one thing wrong.
-pub fn quick_check(db: &Db) -> Vec<String> {
-    let mut said = Vec::new();
-    let read = (db.conn().prepare("PRAGMA quick_check")).and_then(|mut stmt| {
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            said.push(row.get::<_, String>(0)?);
-        }
-        Ok(())
-    });
-    said.extend(read.err().map(|e| e.to_string()));
-    if said == ["ok"] {
-        said.clear();
-    }
-    said
 }
 
 /// `info`'s field tally: `(tracked, ignored)` over

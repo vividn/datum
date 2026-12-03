@@ -2023,8 +2023,8 @@ pub struct CheckArgs {
     /// `--json` is the value `json`; `Show::None` prints nothing.
     pub show: Show,
 
-    /// Positional list of checker names to run. When empty, the default
-    /// battery runs (every known checker). When non-empty, only the named
+    /// Positional list of checker names to run. When empty, every known
+    /// checker runs, `db` last (da-gscd8). When non-empty, only the named
     /// checkers run. Known names: see [`KNOWN_CHECKERS`].
     pub checkers: Vec<String>,
     /// `--fix` — rewrite drifted `verb` columns to match `derive_verb`.
@@ -2054,6 +2054,7 @@ pub const KNOWN_CHECKERS: &[&str] = &[
     "spool",
     "install",
     "keys",
+    "db",
 ];
 
 /// Render orientation for `datum dayview` and `datum nowview`, named by

@@ -176,16 +176,22 @@ fn a_second_check_reads_no_table_whole() {
     );
 }
 
-/// SQLite VM steps, in hundreds, that `datum check` costs on `db`.
+/// SQLite VM steps, in hundreds, that `datum check` costs on `db`, every
+/// checker but `db`: SQLite's quick_check reads every page of the file on
+/// every run by design, so it costs the file's size, and runs last in a bare
+/// check (da-gscd8).
 fn check_steps(db: &Db) -> usize {
     let steps = std::cell::Cell::new(0);
     let count = || {
         steps.set(steps.get() + 1);
         false
     };
-    let argv = ["datum", "check", "--show", "none"]
+    let checkers = (datum_parse::cli::KNOWN_CHECKERS.iter()).filter(|c| **c != "db");
+    let argv = (["datum", "check"].into_iter())
+        .chain(checkers.copied())
+        .chain(["--show", "none"])
         .map(String::from)
-        .to_vec();
+        .collect();
     datum_core::db::with_progress(db.conn(), 100, count, || {
         datum_commands::cmd::dispatch_argv(argv, db).unwrap()
     });

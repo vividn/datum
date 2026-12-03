@@ -827,6 +827,60 @@ fn the_step_reads_its_period_from_dir() {
     assert_eq!(restored["inserted"], listed["backups"][0]["entry_count"]);
 }
 
+/// Each step runs `check db` before it writes, and says what it found, which
+/// `db info` then shows; a file SQLite finds malformed gets no backup, so no
+/// slot of the rotation is taken by it (da-gscd8).
+#[test]
+fn each_step_checks_the_file_first_and_backs_up_no_malformed_one() {
+    let h = Home::new();
+    h.ok(&["--db", "fitness", "moment", "pushups"]);
+    let (good, bad) = (h.dir("good"), h.dir("bad"));
+    h.ok(&["--db", "fitness", "backup", "--to", &good, "--every", "1h"]);
+    h.ok(&["backup", "--to", &bad, "--every", "1h"]);
+
+    let ran = h.run_service(&h.unit_into(&good).1);
+    let said = String::from_utf8_lossy(&ran.stdout);
+    assert!(ran.status.success(), "{ran:?}");
+    assert!(said.contains("✓ check db: the file is whole"), "{said}");
+    let info = h.ok(&["--db", "fitness", "db", "info"]);
+    assert!(info.contains("file:     ✓ (check db, "), "{info}");
+
+    // A page of a table no command reads, spoiled in the default database.
+    let db = h.path("data/data.db");
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE filler (x); WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 \
+         FROM n WHERE i < 40) INSERT INTO filler SELECT i FROM n; \
+         PRAGMA wal_checkpoint(TRUNCATE);",
+    )
+    .unwrap();
+    let sql = "SELECT rootpage FROM sqlite_schema WHERE name = 'filler'";
+    let root: u64 = conn.query_row(sql, [], |r| r.get(0)).unwrap();
+    let size: u64 = conn
+        .query_row("PRAGMA page_size", [], |r| r.get(0))
+        .unwrap();
+    drop(conn);
+    use std::io::{Seek, SeekFrom, Write};
+    let mut file = std::fs::OpenOptions::new().write(true).open(&db).unwrap();
+    file.seek(SeekFrom::Start((root - 1) * size)).unwrap();
+    file.write_all(&vec![0xff; size as usize]).unwrap();
+    drop(file);
+
+    let ran = h.run_service(&h.unit_into(&bad).1);
+    let err = String::from_utf8_lossy(&ran.stderr);
+    assert!(!ran.status.success(), "{ran:?}");
+    assert!(err.contains("check db"), "{err}");
+    assert!(err.contains("malformed"), "{err}");
+    assert!(err.contains(&format!("page {root}")), "{err}");
+    let listed: serde_json::Value =
+        serde_json::from_str(&h.ok(&["backup", "--list", &bad, "--json"])).unwrap();
+    assert_eq!(listed["backups"], serde_json::json!([]), "{listed}");
+    let info = h.datum(&["db", "info"]);
+    let said = String::from_utf8_lossy(&info.stdout);
+    assert!(!info.status.success(), "{said}");
+    assert!(said.contains("file:     ✗ (check db, "), "{said}");
+}
+
 /// A step run by hand with the relative `--db` the rotation was begun with
 /// takes it: `--auto` keys it by the file's absolute path, which `rel.db`
 /// and `./rel.db` name too (da-sqsfy).

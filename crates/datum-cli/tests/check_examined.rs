@@ -39,7 +39,7 @@ fn all_clear_over_an_empty_db_differs_from_one_over_entries() {
     datum(&seeded, &["alias", "set", "cf", "occur coffee"]);
 
     let all =
-        "checkers: entries, verbs, aliases, slugs, integrity, keys, flags, tz, refs, stats, spool";
+        "checkers: entries, verbs, aliases, slugs, integrity, keys, flags, tz, refs, stats, spool, db";
     datum(&empty, &["db", "migrate"]);
     let on_empty = datum(&empty, &["check"]);
     let on_seeded = datum(&seeded, &["check"]);
@@ -73,7 +73,7 @@ fn all_clear_over_an_empty_db_differs_from_one_over_entries() {
     assert_eq!(json["examined"]["rest_unchanged"], true);
     assert_eq!(json["examined"]["specs"], 1);
     assert_eq!(json["examined"]["aliases"], 1);
-    assert_eq!(json["examined"]["checkers"].as_array().unwrap().len(), 11);
+    assert_eq!(json["examined"]["checkers"].as_array().unwrap().len(), 12);
     datum(&seeded, &["occur", "coffee", "-qq"]);
     let json: Value = serde_json::from_str(&datum(&seeded, &["check", "--json"])).unwrap();
     assert_eq!(json["examined"]["entries"], 1);

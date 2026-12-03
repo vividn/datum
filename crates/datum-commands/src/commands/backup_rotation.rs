@@ -313,6 +313,16 @@ fn rotate(
             }
         },
     };
+    // A backup of a file SQLite finds malformed is worth nothing, and its
+    // slot would take a good one's place: `check db` first, every page
+    // (da-gscd8), and a step that fails it writes nothing.
+    let checked = crate::commands::check::db::check_db(db);
+    anyhow::ensure!(
+        checked.said.is_empty(),
+        "check db: SQLite's quick_check finds {source_db} malformed, so no backup is written and \
+         the rotation keeps the ones it has; `datum backup <PATH>` writes what still reads:\n  {}",
+        checked.said.join("\n  ")
+    );
     rotation.every_secs = every;
     rotation.slots = cap;
     let slot = slot_for(period, cap);
@@ -335,7 +345,7 @@ fn rotate(
         .collect();
 
     let text = format!(
-        "✓ Backup: {} entries → slot {slot} (period {period}) {}\n{}",
+        "✓ check db: the file is whole\n✓ Backup: {} entries → slot {slot} (period {period}) {}\n{}",
         written.entry_count,
         dir.join(&written.file).display(),
         removed
@@ -350,6 +360,7 @@ fn rotate(
         "size": written.size,
         "written": [named(&written.file), named(INDEX_FILE)],
         "removed": removed,
+        "check_db": checked,
     });
     Ok((doc, text))
 }

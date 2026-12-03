@@ -26,6 +26,9 @@ use crate::render::{
 
 mod aliases;
 use aliases::collect_alias_drift;
+pub mod db;
+mod progress;
+use progress::Progress;
 mod mistyped;
 mod source;
 pub use source::Source;
@@ -100,12 +103,15 @@ pub fn check(args: CheckArgs, db: &Db) -> Result<()> {
 
 /// What the checkers `args` names found, and what its `--fix` did.
 fn report(args: &CheckArgs, db: &Db) -> Result<(Report, Vec<FixReport>)> {
-    // Alone, `check` runs the local checkers; sync's runs only as `datum sync
-    // check` names it (da-pxxbs).
+    // Alone, `check` runs every local checker, `db` last (da-gscd8); sync's
+    // runs only as `datum sync check` names it (da-pxxbs).
     let run = |name: &str| match args.checkers.is_empty() {
         true => KNOWN_CHECKERS.contains(&name),
         false => args.checkers.iter().any(|c| c == name),
     };
+    let progress = Progress::new();
+    // A checker about to run says so, on a terminal.
+    let start = |name: &str| run(name) && progress.say(&format!("checking {name}"));
     // Named, a checker lists every finding whole, with what it can say beside
     // each; alone, `datum check` sums each up (da-3zq6g).
     let named = !args.checkers.is_empty();
@@ -131,11 +137,14 @@ fn report(args: &CheckArgs, db: &Db) -> Result<(Report, Vec<FixReport>)> {
             Some(hids) => db.entries_of(&hids.iter().cloned().collect::<Vec<_>>())?,
         })
     };
+    if !walkers.is_empty() {
+        progress.say("reading the entries");
+    }
     let mut entries = load()?;
     let mut examined = Examined::default();
     let mut checks: Vec<Check> = Vec::new();
     let mut fix_reports: Vec<FixReport> = Vec::new();
-    if run("entries") {
+    if start("entries") {
         let base = collect_issues(db, &entries)?;
         examined.specs = base.examined.specs;
         // da-adyj: legacy rows from before da-r569 carry a content_hash
@@ -151,7 +160,7 @@ fn report(args: &CheckArgs, db: &Db) -> Result<(Report, Vec<FixReport>)> {
         plan.keep(db, "entries", kept::named(&base.issues));
         checks.push(Check::of("entries", base.issues));
     }
-    if run("verbs") {
+    if start("verbs") {
         let verb_report = collect_verb_drift(db, &entries)?;
         if args.fix {
             fix_reports.push(apply_verb_fixes(db, &verb_report.fixes)?);
@@ -160,12 +169,12 @@ fn report(args: &CheckArgs, db: &Db) -> Result<(Report, Vec<FixReport>)> {
         plan.keep(db, "verbs", kept::named(&verb_report.issues));
         checks.push(Check::of("verbs", verb_report.issues));
     }
-    if run("aliases") {
+    if start("aliases") {
         let alias_report = collect_alias_drift(db, args.fix)?;
         examined.aliases = alias_report.aliases;
         checks.push(Check::of("aliases", alias_report.issues));
     }
-    if run("slugs") {
+    if start("slugs") {
         let delim = crate::config::resolve_id_delimiter(None);
         let slug_report = collect_slug_drift(db, &entries, &delim)?;
         if args.fix {
@@ -175,7 +184,7 @@ fn report(args: &CheckArgs, db: &Db) -> Result<(Report, Vec<FixReport>)> {
         plan.keep(db, "slugs", kept::named(&slug_report.issues));
         checks.push(Check::of("slugs", slug_report.issues));
     }
-    if run("integrity") {
+    if start("integrity") {
         // A walk of every entry holds every row integrity reads from scratch.
         let walked = (again.is_none() && !walkers.is_empty()).then_some(entries.as_slice());
         let (found, repeats) = integrity_pending(db, &plan, walked)?;
@@ -185,17 +194,17 @@ fn report(args: &CheckArgs, db: &Db) -> Result<(Report, Vec<FixReport>)> {
         plan.keep(db, "integrity", repeats);
         checks.push(Check::of("integrity", issues));
     }
-    if run("keys") {
+    if start("keys") {
         let (drift, fixed) = collect_key_drift(db, args.fix)?;
         fix_reports.extend(fixed);
         checks.push(Check::of("keys", drift));
     }
-    if run("flags") {
+    if start("flags") {
         let issues = collect_pending_flags(db, &entries)?;
         plan.keep(db, "flags", kept::named(&issues));
         checks.push(Check::of("flags", issues));
     }
-    if run("tz") {
+    if start("tz") {
         if args.fix {
             fix_reports.push(tz::fix_declared(db, &entries)?);
             entries = load()?;
@@ -216,12 +225,12 @@ fn report(args: &CheckArgs, db: &Db) -> Result<(Report, Vec<FixReport>)> {
         plan.keep(db, "tz", kept::named(&issues));
         checks.push(Check::of("tz", issues));
     }
-    if run("refs") {
+    if start("refs") {
         let (issues, referrers) = refs::dangling_refs(db, &entries)?;
         plan.keep(db, "refs", kept::named(&issues).chain(referrers));
         checks.push(Check::of("refs", issues));
     }
-    if run("stats") {
+    if start("stats") {
         // The days it found last time are added to whatever it reads, from
         // scratch and under `--fix` too, so `--fix` still drops them.
         let again = (db.check_kept("stats").ok().flatten()).map_or_else(Vec::new, |k| k.kept);
@@ -232,7 +241,7 @@ fn report(args: &CheckArgs, db: &Db) -> Result<(Report, Vec<FixReport>)> {
         plan.keep(db, "stats", differ);
         checks.push(Check::of("stats", drift.into_iter().collect()));
     }
-    if run("sync") {
+    if start("sync") {
         let hids = plan.again(db, "sync");
         let hids = hids.map(|h| h.into_iter().collect::<Vec<_>>());
         let (sync, of, fixed) = collect_sync(db, args.fix, hids.as_deref())?;
@@ -241,11 +250,16 @@ fn report(args: &CheckArgs, db: &Db) -> Result<(Report, Vec<FixReport>)> {
         fix_reports.extend(fixed);
         checks.push(Check::of("sync", of));
     }
-    if run("spool") {
+    if start("spool") {
         checks.push(Check::of("spool", spool_issues(db, args.fix)?));
     }
+    // No progress line: it runs only where `datum install` set something up.
     if let Some(found) = run("install").then(|| collect_install(db)).flatten() {
         checks.push(Check::of("install", found));
+    }
+    // Last, as it reads every page of the file whatever changed.
+    if start("db") {
+        checks.push(Check::of("db", db::collect_db(db)));
     }
     examined.checkers = checks.iter().map(|c| c.name).collect();
     // Counted from the slice the last checkers walked, after any `--fix`
@@ -436,6 +450,8 @@ pub enum Severity {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Domain {
+    /// The file itself, as SQLite reads it (da-gscd8).
+    Db,
     /// Changes queued beside the database, not in it yet (da-3j6g7).
     Spool,
     Entries,

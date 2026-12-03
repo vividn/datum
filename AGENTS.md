@@ -169,8 +169,13 @@ the rows a checker found and those changed since (`commands/check/kept.rs`,
 da-3zq6g): `integrity` each changed field from where its state before the
 change began (`repeats_from`, da-rryi4), `tz`'s neighbors the stretches
 around what changed, `sync` the rows and the rows they supersede. From
-scratch, `integrity` reads the walk's rows, not the table again; SQLite's
-`quick_check`, which reads every page, is `datum db`'s.
+scratch, `integrity` reads the walk's rows, not the table again. SQLite's
+`quick_check`, which reads every page and grows with the file, is `check db`'s
+(`check/db.rs`, da-gscd8): bare `datum check` runs it last, after every other
+checker, each saying on a terminal's stderr as it starts (`Progress`, never on a
+pipe); each backup step runs `check db` first, writing no backup of a file it
+finds malformed; its last result, in `_meta` `check_db`, is what `datum db
+info` shows.
 A field's changed spec reads that field's rows again; a template's spec, a
 kit, a chain record, another schema or id delimiter, or `--fix` runs from
 scratch, and a checker's changed rule runs that checker's (`RULES` in

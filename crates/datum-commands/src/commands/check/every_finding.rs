@@ -362,6 +362,10 @@ fn plant(category: &str) -> Plant {
             "what `datum install` set up, or a systemd unit, is no database's: each finding \
              is an issue of its own, printed whole",
         ),
+        "db_malformed" => Cannot(
+            "it is one issue naming each line SQLite's quick_check says of the file, a page \
+             spoiled on disk by datum-cli's `check_db_names_a_malformed_page_outside_datums_tables`",
+        ),
         _ => Plant::Unknown,
     }
 }
