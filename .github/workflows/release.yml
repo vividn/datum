@@ -118,6 +118,13 @@ jobs:
           fi
           target=${{ matrix.target }}
           echo "CC_${target//-/_}=musl-gcc" >> "$GITHUB_ENV"
+          # The C targets baseline x86-64, as the Rust does: the runner's GCC
+          # built SQLite for x86-64-v3 (AVX2, movbe), and datum died with
+          # SIGILL opening a database on an Ivy Bridge (da-xyldg). cc reads
+          # CFLAGS_<target> after its own flags, so this -march wins.
+          if [ "$target" = x86_64-unknown-linux-musl ]; then
+            echo "CFLAGS_${target//-/_}=-march=x86-64 -mtune=generic" >> "$GITHUB_ENV"
+          fi
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
@@ -137,6 +144,18 @@ jobs:
           # minor alone, the last build of it (v<major>.<minor>).
           case "$out" in "datum ${TAG#v}-"* | "datum ${TAG#v} "*) ;; "datum ${TAG#v}."*) [ "${TAG//[^.]/}" = . ] || { echo "::error::--version is not $TAG's"; exit 1; } ;; *) [ -z "$TAG" ] || { echo "::error::--version is not $TAG's"; exit 1; } ;; esac
 
+      # A CPU with no AVX2 or movbe (Westmere, 2010) logs to a fresh database
+      # and checks it, under qemu, so code built past baseline x86-64 fails
+      # here and not on a person's machine (da-xyldg). --version alone passed
+      # the build that did.
+      - name: Check it runs on an older x86_64 CPU
+        if: ${{ matrix.target == 'x86_64-unknown-linux-musl' }}
+        run: |
+          sudo apt-get -o Acquire::Retries=5 install -y -q qemu-user
+          home=$(mktemp -d)
+          datum() { HOME=$home DATUM_DB=$home/smoke.db qemu-x86_64 -cpu Westmere target/${{ matrix.target }}/release/datum "$@"; }
+          datum moment smoke -y -t 10:00
+          datum check
       - name: Name the binary
         run: |
           mkdir dist
