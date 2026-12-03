@@ -112,7 +112,7 @@
 	import { grip, picked } from '#lib/grip.ts';
 	import { tabWord } from '#lib/tabWord.ts';
 	import Prompt from '#lib/Prompt.svelte';
-	import { isDegraded, storage, storageSentence } from '#lib/storageState.ts';
+	import { MOVED_SENTENCE, isDegraded, move, storage, storageSentence } from '#lib/storageState.ts';
 
 	let field: HTMLElement;
 
@@ -275,6 +275,18 @@
 	});
 
 	const degraded = $derived(isDegraded($storage));
+
+	/** How long the bar says the entries logged in memory moved into the file. */
+	const MOVED_SHOWN_MS = 10_000;
+
+	/** Saying it now (da-lwz1m). */
+	let moved = $state(false);
+	$effect(() => {
+		if ($move !== 'moved') return;
+		moved = true;
+		const shown = setTimeout(() => (moved = false), MOVED_SHOWN_MS);
+		return () => clearTimeout(shown);
+	});
 
 	/**
 	 * WHO GETS AN ESCAPE, first to last (da-al892). One key, one meaning:
@@ -668,6 +680,8 @@
 	     nothing to a reader who has not been told what it means (da-lkhwp). -->
 	{#if degraded}
 		<p class="unsaved" role="alert">{$storageSentence}</p>
+	{:else if moved}
+		<p class="moved" role="status">{MOVED_SENTENCE}</p>
 	{/if}
 </footer>
 
@@ -774,7 +788,8 @@
 
 	/* Over the dashboard's foot, never in the bar's own fixed height; a tap
 	   goes through it to what is under. */
-	.unsaved {
+	.unsaved,
+	.moved {
 		position: absolute;
 		inset-inline: 0;
 		bottom: 100%;
@@ -785,6 +800,10 @@
 		color: #000;
 		font-size: 0.8rem;
 		pointer-events: none;
+	}
+
+	.moved {
+		background: var(--accent);
 	}
 
 	/* vividn, 2026-09-18: "decrease margin between db/logo and clock, they are

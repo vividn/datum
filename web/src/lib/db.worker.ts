@@ -48,7 +48,7 @@ async function serve(request: DbRequest): Promise<DbResponse> {
 	}
 }
 
-onStorage((storage) => ctx.postMessage({ notice: 'storage', storage }));
+onStorage((storage, said) => ctx.postMessage({ notice: 'storage', storage, said }));
 onUpgrade(() => ctx.postMessage({ notice: 'upgrading' }));
 onBlocked((waited) => ctx.postMessage({ notice: 'blocked', waited }));
 

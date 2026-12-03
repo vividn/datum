@@ -25,15 +25,16 @@ const listeners = new Map<number, (text: string) => void>();
 let storage: StorageKind | null = null;
 let opened: Promise<void> | null = null;
 
-const watchers = new Set<(kind: StorageKind) => void>();
+const watchers = new Set<(kind: StorageKind, said?: string) => void>();
 const durableWatchers = new Set<() => void>();
 
 /**
  * Called when storage changes underneath the page — which happens when a tab
- * that opened in memory gets the file and moves its entries there. Returns
- * its own unsubscribe.
+ * that opened in memory gets the file and moves its entries there, `said`
+ * `moved`, or gets it and cannot move them, `said` why. Returns its own
+ * unsubscribe.
  */
-export function onStorageChange(watcher: (kind: StorageKind) => void): () => void {
+export function onStorageChange(watcher: (kind: StorageKind, said?: string) => void): () => void {
 	watchers.add(watcher);
 	return () => watchers.delete(watcher);
 }
@@ -57,10 +58,10 @@ export function storageKind(): StorageKind | null {
 	return storage;
 }
 
-function setStorage(kind: StorageKind): void {
-	if (kind === storage) return;
+function setStorage(kind: StorageKind, said?: string): void {
+	if (kind === storage && said === undefined) return;
 	storage = kind;
-	for (const watcher of watchers) watcher(kind);
+	for (const watcher of watchers) watcher(kind, said);
 }
 
 /**
@@ -85,7 +86,7 @@ function ensureWorker(): Worker {
 				return blocked.set(message.waited === null ? null : performance.now() - message.waited);
 			// A tab that was in memory just moved its rows onto the file,
 			// which is news for every other tab.
-			setStorage(message.storage);
+			setStorage(message.storage, message.said);
 			return announceChange();
 		}
 		const settle = pending.get(message.id);

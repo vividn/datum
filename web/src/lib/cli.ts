@@ -92,9 +92,16 @@ const BURST_HOLD_MS = 250;
  */
 const BLOCKED_MS = 1000;
 
-/** How soon a tab in memory goes back for the file, and the most it waits. */
-const RETRY_FIRST_MS = 2000;
-const RETRY_MAX_MS = 30000;
+/**
+ * How soon a tab in memory goes back for the file, and the most it waits
+ * between tries: a few seconds, since memory is a dangerous place for data
+ * to live (vividn, da-lwz1m). A try costs a few opens, outside the queue.
+ */
+const RETRY_FIRST_MS = 1000;
+const RETRY_MAX_MS = 4000;
+
+/** How long one try from memory waits for a file another handle holds: not a command's 5 s. */
+const RETRY_TRY_MS = 500;
 
 let compiled: Promise<WebAssembly.Module> | null = null;
 
@@ -194,8 +201,11 @@ function useDatabase(argv: string[], env: string[]): void {
 /** The env of the latest command, for the handover's own two commands. */
 let lastEnv: string[] = [];
 
-/** Told when storage changes under the page. */
-let announce: (storage: StorageKind) => void = () => {};
+/**
+ * Told when storage changes under the page: `said`, after a try from memory
+ * got the files, `moved` or why the move did not complete.
+ */
+let announce: (storage: StorageKind, said?: string) => void = () => {};
 
 /** Told how long another tab has kept this one waiting for the files, and `null` when it lets go. */
 let blocked: (waited: number | null) => void = () => {};
@@ -259,10 +269,13 @@ let hidden = false;
 /** Whether `job` may run now: a hidden page's panes wait. */
 const ready = (job: Job) => !(hidden && job.pane);
 
-/** Say whether the page is hidden; shown again, the panes held run. */
+/** Say whether the page is hidden; shown again, the panes held run, and a tab in memory tries for the files. */
 export function setHidden(now: boolean): void {
 	hidden = now;
-	if (!now) void pump();
+	if (now) return;
+	void pump();
+	// Shown again: what held the files may have let go while it was hidden.
+	wake();
 }
 
 /**
@@ -403,11 +416,11 @@ async function open(): Promise<Map<string, Handle>> {
 }
 
 /** `open`, retried while another tab's process holds the files. */
-async function acquire(): Promise<{ handles: Map<string, Handle>; tries: number }> {
+async function acquire(within = ACQUIRE_DEADLINE_MS): Promise<{ handles: Map<string, Handle>; tries: number }> {
 	if (!('createSyncAccessHandle' in FileSystemFileHandle.prototype)) {
 		throw new Error('this browser has no sync access handles');
 	}
-	const deadline = performance.now() + ACQUIRE_DEADLINE_MS;
+	const deadline = performance.now() + within;
 	for (let tries = 1, wait = 1; ; tries++, wait = Math.min(wait * 2, 50)) {
 		const opening = open();
 		try {
@@ -455,11 +468,14 @@ let files: Files | null = null;
  * API gives for a lock outliving one await — so the handles are closed and
  * the lock freed in that order, with no window where another tab holds the
  * lock and ours still has the files.
+ *
+ * `within`, how long `acquire` waits on a held file; `report`, whether a long
+ * wait for the lock is the page's to show (a try from memory's is not).
  */
-async function hold(): Promise<Files> {
+async function hold(within = ACQUIRE_DEADLINE_MS, report = true): Promise<Files> {
 	const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
 	if (!locks) {
-		const { handles, tries } = await acquire();
+		const { handles, tries } = await acquire(within);
 		return { handles, tries, since: performance.now(), release: () => close(handles) };
 	}
 	// Named apart from `release` below, which is this module's own: this one
@@ -469,6 +485,7 @@ async function hold(): Promise<Files> {
 	let said = false;
 	const asked = performance.now();
 	const waiting = setTimeout(() => {
+		if (!report) return;
 		said = true;
 		blocked(performance.now() - asked);
 	}, BLOCKED_MS);
@@ -483,7 +500,7 @@ async function hold(): Promise<Files> {
 				over();
 				let got: { handles: Map<string, Handle>; tries: number };
 				try {
-					got = await acquire();
+					got = await acquire(within);
 				} catch (e) {
 					reject(e);
 					return;
@@ -508,6 +525,9 @@ function release(): void {
 	files = null;
 }
 
+/** Whether `held` has a file for every database a command has named (see `withFiles`). */
+const covers = (held: Files) => databases.every((db) => held.handles.has(`${db}.db`));
+
 /** Run `job` with the files — a burst's, if one is holding them. */
 async function withFiles<T>(job: (handles: Map<string, Handle>, tries: number) => Promise<T>) {
 	// Past the cap, let go before asking again: the lock is first come, first
@@ -524,7 +544,6 @@ async function withFiles<T>(job: (handles: Map<string, Handle>, tries: number) =
 	// set that matched and the command ran with no `<name>.db` handle: the CLI
 	// made the database in the process's own memory filesystem, exited 0, and
 	// the row evaporated. The handles cannot lie about what they are.
-	const covers = (held: Files) => databases.every((db) => held.handles.has(`${db}.db`));
 	if (files && (performance.now() - files.since > BURST_HOLD_MS || !covers(files))) release();
 	const held = (files ??= await hold());
 	// The opens are the acquiring command's; every command after it on the
@@ -695,22 +714,66 @@ function fallToMemory(retry = true): void {
 	if (retry) keepTrying(RETRY_FIRST_MS);
 }
 
+/** The next try from memory, while one is waiting; and whether one is under way. */
+let retry: ReturnType<typeof setTimeout> | undefined;
+let trying = false;
+
+/** Try for the files `delay` ms from now, and later, doubling to `RETRY_MAX_MS`, until a try gets them. */
+function keepTrying(delay: number): void {
+	clearTimeout(retry);
+	retry = setTimeout(() => void tryFiles(delay), delay);
+}
+
 /**
- * Go back for the files until we have them, then move what memory holds
- * onto them.
+ * Try for the files now, if this tab is in memory and going back for them:
+ * something that may have freed them happened (the page shown again).
+ */
+function wake(): void {
+	if (memory && retry !== undefined && !trying) {
+		clearTimeout(retry);
+		void tryFiles(RETRY_FIRST_MS);
+	}
+}
+
+/**
+ * Go back for the files, and when this tab gets them move what memory holds
+ * onto them (da-lwz1m).
+ *
+ * The files are asked for OUTSIDE the queue, so commands in memory go on
+ * meanwhile, and waiting a turn at the Web Lock is what hears another tab
+ * let go; a file held outside the lock (a page gone whose worker has not
+ * yet, da-lkhwp) is waited on `RETRY_TRY_MS`, and tried again on the timer.
  *
  * The move is two commands of the CLI's own per database — `db backup -` out
  * of memory, `db restore - --merge` into the file — queued like any other,
  * so no command can run against a half-moved pair. A merge adds and deletes
  * nothing, and is content-hash idempotent, so rows another tab already has
- * are skipped rather than doubled and rows only the file has stay. (It moves the live rows: a layout's older versions, kept in the
- * database's history, stay behind in memory.)
+ * are skipped rather than doubled and rows only the file has stay. It moves
+ * the rows, hids kept, and not their history: an entry's earlier versions,
+ * a layout's included, stay behind in memory.
  */
-function keepTrying(delay: number): void {
-	setTimeout(() => {
-		void enqueue(async () => {
+async function tryFiles(delay: number): Promise<void> {
+	if (!memory || trying) return;
+	trying = true;
+	retry = undefined;
+	try {
+		let got: Files;
+		try {
+			got = await hold(RETRY_TRY_MS, false);
+		} catch (e) {
+			// Still refused: memory is still the database, and says so.
+			console.warn('durable storage still unavailable:', e);
+			return keepTrying(Math.min(delay * 2, RETRY_MAX_MS));
+		}
+		await enqueue(async () => {
 			const held = memory;
-			if (!held) return;
+			// A database named while the files were asked for has no file in
+			// this set: ask again for the set that covers it.
+			if (!held || !covers(got)) {
+				got.release();
+				if (held) keepTrying(RETRY_FIRST_MS);
+				return;
+			}
 			try {
 				const module = await compile();
 				// Each on an instance of its own: these are two sets of files under one name.
@@ -720,29 +783,30 @@ function keepTrying(delay: number): void {
 				// the data durable is worse than all of it in memory, because
 				// nobody can see which half. A retry after a half-done move
 				// restores the first again, which idempotence makes harmless.
-				const restored = await withFiles(async (handles) => {
-					const said: string[] = [];
-					for (const db of databases) {
-						const backup = await alone(held, ['--db', db, ...backupArgv()]);
-						if (backup.code !== 0) throw new Error(backup.stderr);
-						const restore = await alone(handles, ['--db', db, ...mergeArgv()], backup.stdout);
-						if (restore.code !== 0) throw new Error(restore.stderr);
-						said.push(`${db}: ${restore.stdout}`);
-					}
-					return said.join('; ');
-				});
-				memory = null;
-				live = null;
-				console.info(`durable storage recovered: ${restored}`);
-				announce('opfs');
+				for (const db of databases) {
+					const backup = await alone(held, ['--db', db, ...backupArgv()]);
+					if (backup.code !== 0) throw new Error(backup.stderr.trim() || `db backup exited ${backup.code}`);
+					const restore = await alone(got.handles, ['--db', db, ...mergeArgv()], backup.stdout);
+					if (restore.code !== 0) throw new Error(restore.stderr.trim() || `db restore exited ${restore.code}`);
+					console.info(`durable storage recovered, ${db}: ${restore.stdout}`);
+				}
 			} catch (e) {
-				// Still refused, or the file is not ours after all: memory is
-				// still the database. Try again later.
-				console.warn('durable storage still unavailable:', e);
-				keepTrying(Math.min(delay * 2, RETRY_MAX_MS));
+				// The file opened and the move did not complete: memory keeps
+				// every entry, and the page says why.
+				got.release();
+				announce('memory', String((e instanceof Error ? e.message : e) || 'no reason given'));
+				return keepTrying(Math.min(delay * 2, RETRY_MAX_MS));
 			}
+			memory = null;
+			live = null;
+			// The files are this burst's now, given back when the queue drains.
+			release();
+			files = { ...got, tries: 0 };
+			announce('opfs', 'moved');
 		});
-	}, delay);
+	} finally {
+		trying = false;
+	}
 }
 
 /** Where the database lives now, without queueing anything to ask. */
@@ -751,7 +815,7 @@ export function storageNow(): StorageKind {
 }
 
 /** Be told when storage changes under the page. */
-export function onStorage(listener: (storage: StorageKind) => void): void {
+export function onStorage(listener: (storage: StorageKind, said?: string) => void): void {
 	announce = listener;
 }
 

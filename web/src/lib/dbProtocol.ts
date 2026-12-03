@@ -88,7 +88,8 @@ export type DbRequest = DbCommand & { id: number };
 export type DbNotice =
 	| { notice: 'upgrading' }
 	| { notice: 'blocked'; waited: number | null }
-	| { notice: 'storage'; storage: StorageKind }
+	/** `said`, after a try from memory got the files: `moved`, or why the move did not complete (da-lwz1m). */
+	| { notice: 'storage'; storage: StorageKind; said?: string }
 	| { notice: 'stderr'; id: number; text: string };
 
 export type DbResponse =

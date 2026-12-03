@@ -40,6 +40,21 @@ export const storage = readable<StorageState>(null, (set) => {
 	return onStorageChange(set);
 });
 
+/**
+ * What the last try from memory said once it got the file (da-lwz1m):
+ * `moved`, or why the move did not complete, memory keeping every entry.
+ * `null` until a try has got the file.
+ */
+export const move = readable<string | null>(null, (set) => {
+	if (!browser) return;
+	return onStorageChange((_, said) => {
+		if (said !== undefined) set(said);
+	});
+});
+
+/** What the bar says for a while once the entries logged in memory are in the file. */
+export const MOVED_SENTENCE = 'The database file opened: what was logged in memory is in it now, and survives a reload.';
+
 /** Whether this tab has asked for persistence yet; once per session. */
 let asked = false;
 
@@ -104,13 +119,15 @@ export function isDegraded(kind: StorageState): boolean {
  * must never be able to disagree, wherever each of them is drawn (da-y992
  * moved the hint to the root bar and left the alarm on the bottom one).
  */
-export const storageSentence = derived([storage, persisted], ([$storage, $persisted]) =>
+export const storageSentence = derived([storage, persisted, move], ([$storage, $persisted, $move]) =>
 	$storage === 'failed'
 		? 'The database could not be opened, so nothing you log here will be saved.'
 		: $storage === null
 			? 'Checking where your entries are stored…'
 			: $storage === 'memory'
-				? 'Entries are held in memory only — reloading this page discards them.'
+				? $move !== null && $move !== 'moved'
+					? `Entries are held in memory only: the database file opened, but moving them into it failed (${$move}), so memory keeps them and the move is tried again — reloading this page discards them.`
+					: 'Entries are held in memory only — reloading this page discards them; they move into the database file as soon as it opens.'
 				: 'Your entries are stored in this browser only: clearing site data deletes them, and ' +
 					($persisted
 						? 'the browser has promised to keep them.'
