@@ -1891,9 +1891,20 @@
 	/* The strip's frame: what hangs out of the box is not drawn. And a
 	   transformed box widens the overflow of whatever scrolls it — the
 	   root's content IS the page's scroller — so while it is moving,
-	   nothing scrolls to the part hanging out. */
-	.content.moving {
-		overflow: hidden;
+	   nothing scrolls to the part hanging out. Along the swipe's axis alone,
+	   the only way the strip moves (da-y7k1m): `overflow: hidden` both ways
+	   made the page's scroller no scroller for the length of every swipe,
+	   and iOS, which builds a scroller as a view of its own, took it down
+	   and built it again around the scrollers inside it, the welcome's text
+	   among them, which no finger scrolled again (vividn's iPhone SE). Kept
+	   a scroller across, it is never taken down. `clip`, which a box that
+	   scrolls the other way computes to `hidden`, and one that does not
+	   leaves as it was: `hidden` would make it scroll. */
+	section:not(.vertical) > .content.moving {
+		overflow-x: clip;
+	}
+	section.vertical > .content.moving {
+		overflow-y: clip;
 	}
 	/* A layout's panes are inset from its frame: the page's own gap all
 	   round (`BORDER`, Layout.svelte — half a row), so the two outlines
