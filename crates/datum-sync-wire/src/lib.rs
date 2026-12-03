@@ -473,6 +473,13 @@ pub struct About {
     pub agent: Option<String>,
 }
 
+/// A pasted code or link with every whitespace character taken out
+/// (da-uss21): none of base32, a link or `datum-agent:` holds one, so a space
+/// or a line break is a chat's or a form's wrap, never content.
+pub fn unwrapped(s: &str) -> String {
+    s.split_whitespace().collect()
+}
+
 /// Seconds since the epoch, in a browser too.
 pub fn unix_now() -> u64 {
     use n0_future::time::SystemTime;
@@ -493,9 +500,10 @@ impl Ticket {
 
     /// A ticket, or a join link holding one (whatever precedes its `#`).
     pub fn decode(s: &str) -> Result<Self> {
-        let s = s.rsplit('#').next().unwrap_or(s);
+        let s = unwrapped(s);
+        let s = s.rsplit('#').next().unwrap_or(&s);
         let bytes = BASE32_NOPAD
-            .decode(s.trim().to_uppercase().as_bytes())
+            .decode(s.to_uppercase().as_bytes())
             .context("not a datum sync ticket")?;
         serde_json::from_slice(&bytes).context("not a datum sync ticket")
     }
@@ -2505,9 +2513,10 @@ impl Login {
 
     /// A login, or a link holding one.
     pub fn decode(s: &str) -> Result<Self> {
-        let s = s.rsplit('#').next().unwrap_or(s);
+        let s = unwrapped(s);
+        let s = s.rsplit('#').next().unwrap_or(&s);
         let bytes = BASE32_NOPAD
-            .decode(s.trim().to_uppercase().as_bytes())
+            .decode(s.to_uppercase().as_bytes())
             .context("not a datum login link")?;
         serde_json::from_slice(&bytes).context("not a datum login link")
     }
@@ -2906,6 +2915,28 @@ mod tests {
             assert_eq!(lacks(&again[name], was, "", true), None, "{name}");
         }
         drift(&again, &now).unwrap();
+    }
+
+    /// A link a paste wrapped, a line break or a space anywhere in it, reads
+    /// as the link (da-uss21).
+    #[test]
+    fn a_wrapped_link_reads_as_the_link() {
+        let about = About {
+            from: Some("laptop".into()),
+            ..Default::default()
+        };
+        let link = Ticket {
+            addrs: vec![],
+            secret: "s".into(),
+            about,
+        }
+        .link()
+        .unwrap();
+        for at in [8, JOIN.len() + 5, link.len() - 3] {
+            let wrapped = format!(" {}\n {}\t", &link[..at], &link[at..]);
+            let t = Ticket::decode(&wrapped).unwrap();
+            assert_eq!(t.about.from.as_deref(), Some("laptop"), "{wrapped:?}");
+        }
     }
 
     /// A ticket says its database and whom it admits, and a ticket made

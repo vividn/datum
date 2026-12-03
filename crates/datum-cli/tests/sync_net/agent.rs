@@ -527,6 +527,22 @@ fn a_cut_code_or_no_code_is_refused_in_one_line_saying_which() {
     }
 }
 
+/// A code a chat, a form or a terminal wrapped, a line break or a space
+/// inside it, `datum-agent:` too, restores as the whole code does
+/// (da-uss21): its alphabet holds no whitespace, so none is content.
+#[test]
+fn a_code_with_whitespace_inside_restores_as_the_whole_code_does() {
+    let a = alone();
+    let full = code(&a, &["--level", "full"]);
+    let _runs = a.serve(&["sync", "run"]);
+    let inside = |at: usize, ws: &str| format!("{}{ws}{}", &full[..at], &full[at..]);
+    for wrapped in [inside(76, "\n"), inside(200, " "), inside(6, "\r\n")] {
+        let copy = Copy::new();
+        copy.ok(&["sync", "restore", &wrapped]);
+        assert_eq!(count(&copy, "coffee"), "3", "{wrapped:?}");
+    }
+}
+
 /// Each write a writer's or a reader's code refuses says why and what would
 /// let it, in one line (da-esct2).
 #[test]

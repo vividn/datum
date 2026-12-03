@@ -855,7 +855,8 @@ impl Agent {
     /// or altered, as a paste loses characters, says so, not the decoder's
     /// words.
     pub fn decode(code: &str) -> Result<Agent> {
-        let Some(code) = code.trim().strip_prefix(AGENT) else {
+        let code = datum_sync_wire::unwrapped(code);
+        let Some(code) = code.strip_prefix(AGENT) else {
             bail!("not an agent's code (one starts {AGENT}): its person makes one in datum.day's Sync, Add agent");
         };
         let cut = || {
@@ -1020,7 +1021,7 @@ pub fn connect(
     held: &dyn Fn() -> bool,
     admitted: &dyn Fn(),
 ) -> Result<()> {
-    let ticket = ticket.trim();
+    let ticket = &datum_sync_wire::unwrapped(ticket);
     let t = Ticket::decode(ticket)?;
     let from = t.about.from.as_deref().unwrap_or("the inviting device");
     let who = who_admits(&t);
