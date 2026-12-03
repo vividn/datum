@@ -596,6 +596,33 @@ describe('zoomed in, a drag pans and a long press selects', () => {
 	});
 });
 
+// da-mcvmi: Chromium takes a mouse's press inside a text selection as a drag of the selection (`dragstart`,
+// then `pointercancel` before the strip's own gesture began), so the page cancels every `dragstart`.
+describe('a text selection takes no drag of its own', () => {
+	test('a drag along the ruler, over a selection, still scrubs the time', async () => {
+		await withStrip(async (app) => {
+			const { page } = app;
+			const g = await geom(page);
+			const ruler = await page.locator(`${STRIP} .axis`).boundingBox();
+			const y = ruler.y + ruler.height / 2;
+			const [a, b] = [xOf(g, msAt(g, 15)), xOf(g, msAt(g, 9))];
+			// The whole page, as Ctrl+A selects it.
+			const selected = await page.evaluate(() => (getSelection().selectAllChildren(document.body), getSelection().type));
+			assert.equal(selected, 'Range');
+			try {
+				// A mouse's steps, under any slop at first: the browser's drag of the selection begins before the scrub does.
+				await page.mouse.move(a, y);
+				await page.mouse.down();
+				await page.mouse.move(b, y, { steps: 40 });
+				await page.mouse.up();
+				await saysPills(page, [`time:-t ${hhmm(instantOf(g, b))}`]);
+			} finally {
+				await page.evaluate(() => getSelection().removeAllRanges());
+			}
+		});
+	});
+});
+
 // ── one gesture, however many fingers (da-wekrr) ───────────────────────
 //
 // vividn, 2026-11-07: «on the dayview, right now panning is locked to one

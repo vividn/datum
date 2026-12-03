@@ -482,6 +482,34 @@ describe('the bar is the way in', () => {
 		});
 	});
 
+	// da-mcvmi: Chromium takes a mouse's press inside a text selection as a drag of the selection
+	// (`dragstart`, then `pointercancel` before the grip's threshold), so the page cancels every `dragstart`.
+	test('a text selection over the bar takes no drag of its own: a mouse dragging the clock up still opens the bar', async () => {
+		await desktop(async (app) => {
+			const { page } = app;
+			await shut(page);
+			// The whole page, as Ctrl+A selects it.
+			const selected = await page.evaluate(() => (getSelection().selectAllChildren(document.body), getSelection().type));
+			assert.equal(selected, 'Range');
+			try {
+				const box = await page.locator(`${BAR} .clock`).boundingBox();
+				const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+				await page.mouse.move(from.x, from.y);
+				await page.mouse.down();
+				await page.mouse.move(from.x, from.y - 200, { steps: 40 });
+				await page.mouse.up();
+				await settled(page);
+				const seen = await where(page);
+				// Open at the notch or, thrown, the log too (where the output gives way, `--shown` 0).
+				assert.ok(seen.shown + seen.height > 0, `the drag left the bar shut: ${JSON.stringify(seen)}`);
+			} finally {
+				await page.evaluate(() => getSelection().removeAllRanges());
+				await shut(page);
+			}
+			assert.deepEqual(app.errors, []);
+		});
+	});
+
 	test('a drag that starts on a pane never opens the bar', async () => {
 		await phone(async (app) => {
 			const { page } = app;

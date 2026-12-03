@@ -151,6 +151,14 @@
 	<title>{db === DEFAULT_DB ? 'datum' : `datum · ${db}`}</title>
 </svelte:head>
 
+<!--
+	No native drag-and-drop anywhere (da-mcvmi). Every drag on the page is a pointer drag of its own, and
+	Chromium takes a press inside a text selection as a drag of that selection, `user-select: none` or not:
+	`dragstart`, then `pointercancel` before the drag's slop, so the drag never began (da-w4rrn). What this
+	gives up is dragging selected text, an image or a link out of the page to another app.
+-->
+<svelte:window ondragstart={(e) => e.preventDefault()} />
+
 {#if demo}
 	{@render children?.()}
 {:else}
