@@ -423,7 +423,7 @@
 								: item.toggled !== undefined
 									? item.run?.()
 									: choose(item)}
-				>{#if item.glyph}<span class="glyph" aria-hidden="true">{item.glyph}</span>{' '}{/if}{item.label}</button
+				>{#if item.glyph}<span class="glyph" aria-hidden="true">{item.glyph}</span>{' '}{/if}{item.label}{#if item.aside}{' '}<span class="aside">{item.aside}</span>{/if}</button
 				>
 			{/if}
 		{/each}
@@ -556,6 +556,11 @@
 	.menu button .glyph {
 		inline-size: 0.8em;
 		color: var(--muted);
+	}
+
+	.menu button .aside {
+		color: var(--muted);
+		font-size: 0.85em;
 	}
 
 	.menu button:hover:not(:disabled) .glyph,
