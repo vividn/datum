@@ -406,7 +406,7 @@ pub fn writes_nothing(command: &Command) -> bool {
         Command::Db(DbCommand::Config(a)) => a.value.is_none(),
         Command::Db(DbCommand::Attachment(hash)) => hash.is_some(),
         // It signs the baselines a sync would, and changes no entry.
-        Command::Db(DbCommand::OpsExport) => true,
+        Command::Db(DbCommand::OpsExport(_)) => true,
         Command::Check(a) => !a.fix,
         c => {
             only_reads(c)

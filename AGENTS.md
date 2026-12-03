@@ -1522,8 +1522,8 @@ laid out the same way.
   counter (offset 24) decides whether a process wrote, which is what
   `web/src/lib/changes.ts` tells the other tabs. A browser that refuses the
   handles gets a database in memory for the tab, which keeps going back for
-  the file and moves its rows across with `db backup -` / `db restore -
-  --merge` (a bare restore REPLACES, tombstoning what the backup lacks).
+  the file and moves its rows and their history across with `db backup -` and `db ops
+  export --vouch` / `db restore - --merge` (da-fx82w) (a bare restore REPLACES, tombstoning what the backup lacks).
   SQLite runs in rollback-journal mode under the shim (WASI has no WAL); a
   journal left by a killed process is rolled back by the next one, which
   takes SQLite's `unix-none` VFS: its WASI default, `unix-dotfile`, read a

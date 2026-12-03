@@ -37,6 +37,6 @@ pub(super) const DB_SUBCOMMANDS: &[SubcommandSpec] = &[
     sub("rename", &["datum db rename <NEW>"]),
     sub(
         "ops",
-        &["datum db ops export", "datum db ops import [FILE | -]"],
+        &["datum db ops export [--vouch]", "datum db ops import [FILE | -]"],
     ),
 ];

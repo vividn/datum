@@ -76,6 +76,15 @@ impl Db {
         })
     }
 
+    /// [`Db::ops_export`]'s first line with `--vouch` (da-fx82w): this
+    /// install's device key vouching for this copy's endpoint, so `db restore
+    /// --merge` on another copy of the install carries its ops.
+    pub fn ops_vouch(&self) -> Result<String> {
+        super::carried::vouch(&self.sync_endpoint_id()?).ok_or_else(|| {
+            DatumError::Other("db ops export --vouch: this install has no device key".into())
+        })
+    }
+
     /// Apply [`Db::ops_export`]'s lines: a copy in no chain allows every
     /// op, so they apply as they are, the chain's records held dormant. A
     /// copy in a chain refuses the import whole: its chain never admitted

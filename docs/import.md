@@ -126,3 +126,14 @@ in the file fills, which is refused, nor past its endpoint's last op there, and 
 chain's own records are held but not applied, so the copy importing is in no chain; should it join that same chain,
 they apply with its first sync. A copy in a chain refuses the import, since its chain admitted none of the endpoints that signed them: there, export and
 import JSONL rows as above. Ops are not for writing by hand: each needs its endpoint's seq, its deps and a signature.
+
+A copy in a chain keeps the history another way, between two copies of one install: the other copy's backup with
+`db ops export --vouch` after the entries, into `db restore - --merge` (da-fx82w). `--vouch` has the install's device
+key say the ops are its own. Each entry the merge writes new comes in as its ops, in order, each with the line that
+made it and its author, signed again as the restoring copy's own, so its chain takes them; datum.day moves a tab held
+in memory into its file so. Ops another install made, or not vouched for, or not signed by their endpoint, bring no
+history: the entry comes in as one create, as a backup alone brings it.
+
+```bash
+{ datum --db old db backup -; datum --db old db ops export --vouch; } | datum --db new db restore - --merge
+```

@@ -385,6 +385,11 @@ export function mergeArgv(): string[] {
 	return ['db', 'restore', '-', '--merge'];
 }
 
+/** Every op a database holds, vouched for as this install's, which `db restore --merge` reads after a backup's entries (da-fx82w). */
+export function opsExportArgv(): string[] {
+	return ['db', 'ops', 'export', '--vouch'];
+}
+
 export function dbPurgeArgv(flags: string[] = []): string[] {
 	return ['db', 'purge', '--yes', ...flags];
 }

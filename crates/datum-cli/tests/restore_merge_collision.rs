@@ -34,8 +34,13 @@ impl Env {
     }
 
     fn ok_in(&self, db: &str, args: &[&str], stdin: &str) -> String {
+        self.ok_at("home", db, args, stdin)
+    }
+
+    /// [`Self::ok_in`] as the install whose data directory is `home`.
+    fn ok_at(&self, home: &str, db: &str, args: &[&str], stdin: &str) -> String {
         let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
-            .env("DATUM_HOME", self.tmp.path().join("home"))
+            .env("DATUM_HOME", self.tmp.path().join(home))
             .env("DATUM_CONFIG_HOME", self.tmp.path().join("config"))
             .env("NO_COLOR", "1")
             .env("DATUM_SYNC_NO_DAEMON", "1")
@@ -505,5 +510,72 @@ fn of_two_states_at_one_instant_the_live_one_is_kept() {
         env.ok(db, &["undo"]);
         assert_eq!(env.sides(db, slug, "state"), [], "{db}: undo");
         assert_eq!(env.shown(db, slug), (shown, 0), "{db}: undo");
+    }
+}
+
+/// `coffee` logged and updated twice in `db`, as the install at `home`; its
+/// backup with its `db ops export` after it, given `export`'s flags.
+fn edited_twice(env: &Env, home: &str, db: &str, export: &[&str]) -> String {
+    for args in [
+        ["occur", "coffee", "-y", "n=1"].as_slice(),
+        &["update", "coffee", "n=2"],
+        &["update", "coffee", "n=3"],
+    ] {
+        env.ok_at(home, db, args, "");
+    }
+    let ops = [["db", "ops", "export"].as_slice(), export].concat();
+    env.ok_at(home, db, &["db", "backup", "-"], "") + &env.ok_at(home, db, &ops, "")
+}
+
+/// The lines `coffee`'s history in `db` was made by, newest first.
+fn versions(env: &Env, db: &str) -> Vec<String> {
+    let h: Value = serde_json::from_str(&env.ok(db, &["history", "coffee", "--json"])).unwrap();
+    let raw = |v: &Value| v["raw"].as_str().unwrap().to_string();
+    h.as_array().unwrap().iter().map(raw).collect()
+}
+
+/// A datum.day tab held in memory moves into its file (da-fx82w): its `db
+/// backup -` and `db ops export --vouch` on one stdin bring each entry in
+/// with its history, signed again as the file's own, so a copy the file
+/// syncs with shows it too; the move run again changes nothing.
+#[test]
+fn ops_after_the_entries_bring_each_new_entry_in_with_its_history() {
+    let env = Env::new();
+    let moved = edited_twice(&env, "home", "mem.db", &["--vouch"]);
+    env.ok("file.db", &["occur", "tea", "-y"]);
+    let versions = |db: &str| versions(&env, db);
+    let made = versions("mem.db");
+    assert_eq!(made.len(), 3, "{made:?}");
+    for _ in 0..2 {
+        env.ok_in("file.db", &["db", "restore", "-", "--merge"], &moved);
+        assert_eq!(versions("file.db"), made);
+    }
+    env.sync("file.db", "peer.db");
+    assert_eq!(versions("peer.db"), made);
+    for db in ["file.db", "peer.db"] {
+        assert!(
+            env.ok(db, &["sync", "check"]).contains("No sync issues"),
+            "{db}"
+        );
+    }
+}
+
+/// Ops another install exported, or this one without vouching for them,
+/// are not signed again as this copy's history (da-fx82w): each entry comes
+/// in as one create, as a backup alone brings it.
+#[test]
+fn ops_this_install_did_not_vouch_for_bring_no_history() {
+    let env = Env::new();
+    for (home, export) in [("home", &[][..]), ("elsewhere", &["--vouch"][..])] {
+        let db = format!("{home}-{}.db", export.len());
+        let moved = edited_twice(&env, home, &db, export);
+        assert_eq!(versions(&env, &db).len(), 3);
+        let file = format!("file-{db}");
+        env.ok_in(&file, &["db", "restore", "-", "--merge"], &moved);
+        assert_eq!(
+            versions(&env, &file),
+            ["db restore - --merge"],
+            "{home} {export:?}"
+        );
     }
 }

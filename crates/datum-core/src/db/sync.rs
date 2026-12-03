@@ -88,6 +88,7 @@ use super::spec::{SPEC_FIELD, SPEC_KIT_KEY};
 use super::{past_kit_indexes, Db, WriteBatch};
 
 pub mod account;
+mod carried;
 pub mod chain;
 mod debug;
 mod diagnose;
@@ -106,6 +107,7 @@ mod versions;
 mod window;
 pub mod writer;
 use super::alias::ALIAS_FIELD;
+pub(super) use carried::carrying;
 use chain::{Chain, Filter, CHAIN_HID};
 pub use debug::DebugConflicts;
 pub use diagnose::{row_diff, FoldCheck, Named, Orphan, Stale};
@@ -890,20 +892,32 @@ fn push(
 ) -> Result<i64> {
     let (raw, alias_chain) =
         INVOCATION.with(|i| (i.borrow().raw.clone(), i.borrow().alias_chain.clone()));
-    // A create or a slug's move saw everything this copy holds: where another
-    // entry had been, and whether it had left ([`met`], da-vkeg0, da-8mh8i).
-    // A create always names its own endpoint, told so from one signed before.
-    // A restore names it all too, so every copy applies it where this one did,
-    // though it saw none of it ([`Op::saw`], da-oeeus).
+    let deps = deps_here(conn, ep, head.0, kind, &effect)?;
+    let author = (kind != "baseline").then(crate::history::author).flatten();
+    let made = (raw, alias_chain, Some(origin()), author, None);
+    sign(conn, ep, head, kind, effect, made, deps)
+}
+
+/// The `deps` of an op this copy signs of `hid`. A create or a slug's move
+/// saw everything this copy holds: where another entry had been, and whether
+/// it had left ([`met`], da-vkeg0, da-8mh8i). A create always names its own
+/// endpoint, told so from one signed before. A restore names it all too, so
+/// every copy applies it where this one did, though it saw none of it
+/// ([`Op::saw`], da-oeeus).
+fn deps_here(
+    conn: &Connection,
+    ep: &Endpoint,
+    hid: &str,
+    kind: &str,
+    effect: &Value,
+) -> Result<BTreeMap<String, i64>> {
     let of = (!matches!(kind, "create" | "restore") && effect["set"].get("slug").is_none())
-        .then_some(head.0);
+        .then_some(hid);
     let mut deps = vector_where(conn, of)?;
     if of.is_none() {
         deps.entry(ep.id.clone()).or_insert(0);
     }
-    let author = (kind != "baseline").then(crate::history::author).flatten();
-    let made = (raw, alias_chain, Some(origin()), author, None);
-    sign(conn, ep, head, kind, effect, made, deps)
+    Ok(deps)
 }
 
 /// What made an op, as its body says: the line, its alias chain, its
@@ -1090,6 +1104,9 @@ pub(super) fn emit(
         if !has_ops(conn, hid)? {
             push_entry(conn, &ep, pre, "baseline", create_effect(pre))?;
         }
+    } else if carried::sign_carried(conn, &ep, hid)? {
+        crate::integrity::moved(None, fetch_by_hid(conn, hid.as_str())?.as_ref());
+        return Ok(());
     }
     let kind = match (change, effect.get("deleted").and_then(Value::as_bool)) {
         (ChangeKind::UserEdit, Some(true)) => "delete",

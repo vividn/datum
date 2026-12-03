@@ -45,7 +45,7 @@ import { File as MemFile, OpenFile, type Fd, type PreopenDirectory } from './ven
 import { Instance } from './instance.js';
 import cliWasm from './wasm/datum-cli.wasm?url';
 import { cached, DATABASES, dbFiles, forgetCached, KEPT, MemoryHandle, opfsDirectory, Sink, staged, unkept, type Handle } from './wasiFs.js';
-import { backupArgv, mergeArgv } from './calls.js';
+import { backupArgv, mergeArgv, opsExportArgv } from './calls.js';
 import { dbFlag } from './dbFlag.js';
 import { OPFS_DIR } from './databases.js';
 import { FROZEN_AT, type CliResult, type Stage, type StorageKind } from './dbProtocol.js';
@@ -744,13 +744,13 @@ function wake(): void {
  * let go; a file held outside the lock (a page gone whose worker has not
  * yet, da-lkhwp) is waited on `RETRY_TRY_MS`, and tried again on the timer.
  *
- * The move is two commands of the CLI's own per database — `db backup -` out
- * of memory, `db restore - --merge` into the file — queued like any other,
- * so no command can run against a half-moved pair. A merge adds and deletes
- * nothing, and is content-hash idempotent, so rows another tab already has
- * are skipped rather than doubled and rows only the file has stay. It moves
- * the rows, hids kept, and not their history: an entry's earlier versions,
- * a layout's included, stay behind in memory.
+ * The move is the CLI's own commands per database — `db backup -` and `db
+ * ops export` out of memory, `db restore - --merge` of both into the file —
+ * queued like any other, so no command can run against a half-moved pair. A
+ * merge adds and deletes nothing, and is content-hash idempotent, so rows
+ * another tab already has are skipped rather than doubled and rows only the
+ * file has stay. It moves the rows, hids kept, and an entry it brings in
+ * comes with its history, its ops signed again as the file's (da-fx82w).
  */
 async function tryFiles(delay: number): Promise<void> {
 	if (!memory || trying) return;
@@ -786,7 +786,9 @@ async function tryFiles(delay: number): Promise<void> {
 				for (const db of databases) {
 					const backup = await alone(held, ['--db', db, ...backupArgv()]);
 					if (backup.code !== 0) throw new Error(backup.stderr.trim() || `db backup exited ${backup.code}`);
-					const restore = await alone(got.handles, ['--db', db, ...mergeArgv()], backup.stdout);
+					const ops = await alone(held, ['--db', db, ...opsExportArgv()]);
+					if (ops.code !== 0) throw new Error(ops.stderr.trim() || `db ops export exited ${ops.code}`);
+					const restore = await alone(got.handles, ['--db', db, ...mergeArgv()], `${backup.stdout}\n${ops.stdout}`);
 					if (restore.code !== 0) throw new Error(restore.stderr.trim() || `db restore exited ${restore.code}`);
 					console.info(`durable storage recovered, ${db}: ${restore.stdout}`);
 				}

@@ -37,7 +37,10 @@ pub fn dispatch(cmd: DbCommand, cli_db: Option<&str>, db: &Db) -> Result<()> {
         DbCommand::Config(args) => config(args, db),
         DbCommand::Attachment(hash) => attachment(hash, db),
         DbCommand::Rename(new) => rename::rename(&new, cli_db),
-        DbCommand::OpsExport => {
+        DbCommand::OpsExport(vouch) => {
+            if vouch {
+                println!("{}", db.ops_vouch()?);
+            }
             for line in db.ops_export()? {
                 println!("{line}");
             }

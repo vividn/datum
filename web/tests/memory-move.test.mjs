@@ -5,8 +5,9 @@
 // live». A file still held by another handle is waited on for 5 s and then
 // given up (da-lkhwp): the tab is in memory, and says so over the bar. From
 // there it tries again every few seconds, outside the queue, and when it gets
-// the file moves every entry across (`db backup -` out of memory, `db restore
-// - --merge` into the file, hids kept), says so, and is on the file. A move
+// the file moves every entry across (`db backup -` and `db ops export` out of
+// memory, `db restore - --merge` into the file, hids and history kept), says
+// so, and is on the file. A move
 // that cannot complete leaves memory the database and says why.
 //
 // The holder is a handle taken outside the lock from another page of the
@@ -87,6 +88,12 @@ for (const engine of [webkit, chromium]) {
 				}
 				const typed = (await app.entries()).map((e) => e.hid);
 				assert.equal(typed.length, 2, 'memory holds the two logged there, and not the file');
+				// One edited twice there, whose history moves with it (da-fx82w).
+				const [edited] = typed;
+				for (const n of ['2', '3']) {
+					const update = await app.run(['update', edited, `n=${n}`]);
+					assert.equal(update.code, 0, update.stderr);
+				}
 
 				const freed = Date.now();
 				await free();
@@ -99,6 +106,8 @@ for (const engine of [webkit, chromium]) {
 				await app.reload();
 				assert.equal(await line(app, 'unsaved').count(), 0);
 				assert.deepEqual((await app.entries()).map((e) => e.hid).sort(), [...before, ...typed].sort());
+				const history = await app.run(['history', edited, '--json']);
+				assert.equal(JSON.parse(history.stdout).length, 3, history.stdout);
 			},
 			{ engine, device: devices['iPhone SE'] }
 		);

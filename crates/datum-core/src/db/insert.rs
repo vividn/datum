@@ -336,15 +336,20 @@ impl Db {
     /// comes in as a sync from a copy frozen at the backup would bring it
     /// (`sync::restore`, da-4ldvb) — [`InsertOutcome::Merged`] — where the
     /// batch would abort. With `commit` false the transaction is rolled
-    /// back, so a dry run's outcomes are the run's.
+    /// back, so a dry run's outcomes are the run's. An entry it creates that
+    /// `carried`, another copy's `db ops export` lines, are of comes in as
+    /// those ops (`sync::carrying`, da-fx82w), its history with it.
     pub fn merge_entries(
         &self,
         entries: &[Entry],
+        carried: &[String],
         strategy: ConflictStrategy,
         commit: bool,
         on_row: &mut dyn FnMut(usize),
     ) -> Result<Vec<InsertOutcome>> {
-        self.write_batch(entries, strategy, true, commit, on_row)
+        super::sync::carrying(carried, || {
+            self.write_batch(entries, strategy, true, commit, on_row)
+        })
     }
 
     fn write_batch(

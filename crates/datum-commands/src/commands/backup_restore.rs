@@ -949,6 +949,7 @@ fn restore_from_reader<R: std::io::BufRead>(
     let all_lines = legacy_iter.chain(body_iter);
 
     let mut pending: Vec<Entry> = Vec::new();
+    let mut carried: Vec<String> = Vec::new();
     let mut reading = Progress::new("restore: reading", report.header_entry_count);
     let mut read = 0;
     for line in all_lines {
@@ -956,10 +957,23 @@ fn restore_from_reader<R: std::io::BufRead>(
         if line.trim().is_empty() {
             continue;
         }
-        reading.tick(read);
-        read += 1;
         let mut raw: serde_json::Value =
             serde_json::from_str(&line).with_context(|| format!("Parsing entry JSON: {line}"))?;
+        // `db ops export --vouch`'s lines after the entries (da-fx82w): the
+        // ops an entry is brought in with, the line saying they are this
+        // install's, and the seqs a purge left none. An op
+        // is signed by its endpoint, which no entry has a key for; where in
+        // the input it stands is no matter, as all are read before any write.
+        if raw.get("sig").is_some() && raw.get("endpoint").is_some() || raw.get("vouched").is_some()
+        {
+            carried.push(line);
+            continue;
+        }
+        if raw.get("skipped").is_some() {
+            continue;
+        }
+        reading.tick(read);
+        read += 1;
         if backup_version < current {
             migrate_entry_json(&mut raw, backup_version, current)?;
         }
@@ -973,6 +987,10 @@ fn restore_from_reader<R: std::io::BufRead>(
         pending.push(entry);
     }
     reading.finish(read);
+    anyhow::ensure!(
+        carried.is_empty() || !replace,
+        "db restore: ops come in only with `--merge`, which brings each new entry in with its history"
+    );
 
     if hard {
         // As a replace: a header over zero entries empties the database.
@@ -1011,8 +1029,9 @@ fn restore_from_reader<R: std::io::BufRead>(
         // the outcomes, so the entry-count integrity check below reflects
         // what actually landed.
         let mut inserting = Progress::new("restore: inserting", Some(pending.len()));
-        let outcomes =
-            db.merge_entries(&pending, strategy, !dry_run, &mut |n| inserting.tick(n))?;
+        let outcomes = db.merge_entries(&pending, &carried, strategy, !dry_run, &mut |n| {
+            inserting.tick(n)
+        })?;
         inserting.finish(pending.len());
         for outcome in outcomes {
             match outcome {

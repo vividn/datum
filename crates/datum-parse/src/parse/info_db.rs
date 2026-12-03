@@ -70,13 +70,14 @@ pub(crate) fn parse_db_cmd(tail: &[&str]) -> Result<DbCommand> {
             )),
         },
         "ops" => match rest {
-            ["export"] => Ok(DbCommand::OpsExport),
+            ["export"] => Ok(DbCommand::OpsExport(false)),
+            ["export", "--vouch"] => Ok(DbCommand::OpsExport(true)),
             ["import"] => Ok(DbCommand::OpsImport(None)),
             ["import", file] if *file == "-" || !file.starts_with('-') => {
                 Ok(DbCommand::OpsImport(Some(file.to_string())))
             }
             _ => Err(ParseError::InvalidArg(
-                "db ops takes `export`, or `import [FILE | -]`".into(),
+                "db ops takes `export [--vouch]`, or `import [FILE | -]`".into(),
             )),
         },
         "import" => Err(ParseError::InvalidArg(
