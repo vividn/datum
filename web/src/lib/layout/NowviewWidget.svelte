@@ -467,6 +467,7 @@
 		waited = null;
 		reach = null;
 		leading = false;
+		caughtUp();
 		centre = null;
 		ask();
 		pointAt(null);
@@ -1089,6 +1090,7 @@
 
 	function begin(event: PointerEvent): void {
 		if (event.button > 0) return;
+		caughtUp();
 		press = {
 			x: event.clientX,
 			y: event.clientY,
@@ -2039,6 +2041,48 @@
 	}
 
 	/**
+	 * How far the window a follow past now moved the band still has to go,
+	 * in ms of its time (da-8d5rq, vividn, 2026-12-03: «can we make the
+	 * animation smoother in the nowview, when you pan into a future time …
+	 * Right now it's quite jumpy»): a step of collect's slider moves the
+	 * window whole minutes at once, its first past now half a window, and
+	 * the band glides after it a frame at a time. In time, so a picture
+	 * landing meanwhile takes it where the one before it was.
+	 */
+	let lag = $state(0);
+	let lagFrame = 0;
+	let lagAt = 0;
+	/** How fast the band closes on the window: what is left goes by e each LAG_MS, and a slow frame as two of 16 ms, so it leaps no further. */
+	const LAG_MS = 60;
+	const lagPx = $derived(lag && axis ? -lag / msPerPx(axis) : 0);
+	/** The band's lag when the pills were placed, which their drawn marks were slid by: they go the rest of it with the band. */
+	let pillsLag = $state(0);
+
+	/** Leave the band `by` ms more behind the window, to glide after it: a step's move, the lag outstanding going on as it was. At once under `prefers-reduced-motion`. */
+	function trail(by: number): void {
+		if (!Number.isFinite(by) || !axis || reduced()) return caughtUp();
+		lag += by;
+		if (lagFrame) return;
+		lagAt = performance.now();
+		const frame = (t: number) => {
+			// A frame's time is when it began, which may be before the step that started the glide: never a negative frame.
+			lag *= Math.exp(-Math.max(0, Math.min(t - lagAt, 32)) / LAG_MS);
+			lagAt = t;
+			// Arrived, under half a pixel off, as `place` counts a slide: what is read off the band where it is drawn (the labels its ends cut, the pills) is read there.
+			if (!axis || Math.abs(lag / msPerPx(axis)) < 0.5) return void (caughtUp(), place());
+			lagFrame = requestAnimationFrame(frame);
+		};
+		lagFrame = requestAnimationFrame(frame);
+	}
+
+	/** The band on the window: a press, the «now» button or a fly takes it from there. */
+	function caughtUp(): void {
+		cancelAnimationFrame(lagFrame);
+		lagFrame = 0;
+		lag = 0;
+	}
+
+	/**
 	 * The band's slide, in px along time: the pan at rest, the finger's, a
 	 * pinch's shift. Written straight on the box the picture is held in
 	 * (`.slide`, #lib/hover.ts), and never as a custom property on the band,
@@ -2046,7 +2090,7 @@
 	 * whole picture (da-uovtn). Nor on the svg, whose texts a move of its
 	 * own lays out again.
 	 */
-	const slideBy = $derived(rest + panned + (zoom ? shiftOf(zoom) : 0));
+	const slideBy = $derived(rest + panned + (zoom ? shiftOf(zoom) : 0) + lagPx);
 	function slideTo(): void {
 		const by = vertical ? `0 ${slideBy}px` : `${slideBy}px 0`;
 		for (const box of el?.querySelectorAll<HTMLElement>('.nowview-band .slide') ?? []) box.style.translate = by;
@@ -2206,6 +2250,7 @@
 		const spot = (at: number | null, strip: number | null | undefined): Spot =>
 			at === null || strip == null ? null : vertical ? { x: strip, y: at } : { x: at, y: strip };
 		// The length is relative, so on the relative axis whatever its time is (da-f4sto).
+		pillsLag = lagPx;
 		spots = {
 			time: spot(held(centreOf('svg.svg .cursor-head'), '.nowview-pills .pill.time'), $pointed?.rel !== undefined ? relStrip : absStrip),
 			dur: spot(held(leadOf('svg.svg .cursor-span'), '.nowview-pills .pill.dur'), relStrip)
@@ -2830,6 +2875,7 @@
 		// A fly still in the air was moved by no hand: the window before it stays the one to return to.
 		if (!returning && (!back || (!arriving && !asFlown()))) back = { history: kept, centre };
 		abandon();
+		caughtUp();
 		const svg = svgEl();
 		const land = () => {
 			// The band as the fly left it, if it flew: held, or slid at rest.
@@ -2928,20 +2974,30 @@
 	 */
 	function lead(at: number): void {
 		abandon();
+		const was = middleOf(middle);
 		leading = true;
 		aimed = null;
 		centre = { arg: new Date(at).toISOString(), by: 'sel' };
-		const [lo, hi] = windowAbout(at);
-		if (!axis || !holds(lo, hi)) ask();
-		else void tick().then(place);
+		trail(was - at);
+		// Slid before another is asked, which leaves the one on screen where it is until it lands.
+		void tick().then(() => {
+			place();
+			const [lo, hi] = windowAbout(middleOf(middle));
+			if (!axis || !holds(lo, hi)) ask();
+		});
 	}
 
 	/** The time is back before now, or gone: the window it led ahead is on now again, unless a hand has moved it since. */
 	function comeHome(): void {
 		leading = false;
 		if (centre?.by !== 'sel') return;
+		const was = middleOf(middle);
 		centre = null;
-		ask();
+		trail(was - middleOf(undefined));
+		void tick().then(() => {
+			place();
+			ask();
+		});
 	}
 
 	/** Follow the entry selected last, from its time and length as datum reads them. */
@@ -3030,7 +3086,7 @@
 				{@const at = pill.id === SPAN_ID ? spots.dur : spots.time}
 				{#if at}
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
-					<span class="axis-pill" style:left="{at.x}px" style:top="{at.y}px" onpointerdown={(e) => onPillDown(e, pill.id)}
+					<span class="axis-pill" style:left="{at.x + (vertical ? 0 : lagPx - pillsLag)}px" style:top="{at.y + (vertical ? lagPx - pillsLag : 0)}px" onpointerdown={(e) => onPillDown(e, pill.id)}
 						><span inert><Pill {pill} /></span></span
 					>
 				{/if}
