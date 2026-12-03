@@ -14,9 +14,9 @@ use super::*;
 #[test]
 fn the_fold_rule_is_fingerprinted() {
     const RECORDED: (u32, &str) = (
-        4,
-        // da-vwyug: a create with no deps meets every entry that held its slug.
-        "bcb582c4dc818b453876bb7907c2c5cb2ff3d21626f40d0856e0d90e22917979",
+        5,
+        // da-m81r5: entries are met both ways, and all a create meets are one.
+        "d5214e0eaa2f1c7faffc25f37fb8f8e74fcb37502cb356560c49ea7af414a617",
     );
     const ITEMS: &[&str] = &[
         "fn fold_into",
@@ -45,6 +45,8 @@ fn the_fold_rule_is_fingerprinted() {
         "fn rederive",
         "fn write_merged",
         "fn met",
+        "struct Presence",
+        "impl Presence",
         "fn refold",
     ];
     let source = include_str!("../sync.rs");

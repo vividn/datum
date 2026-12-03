@@ -1617,3 +1617,207 @@ fn a_create_with_no_deps_joins_an_entry_that_left_its_slug_before_it() {
         assert_eq!(a.hash(), b.hash(), "{writer}");
     }
 }
+
+/// A create meeting two entries that are not one with each other makes all
+/// three one entry, under the earliest created, on every copy whatever order
+/// it holds the ops in (da-m81r5). The member logs 9:00, moves it to 10:00
+/// and logs 9:00 again: two entries, the second having seen the move. The
+/// writer's create at that slug saw neither, so it is one with both. `a`
+/// holds the member's entries first and the create last; `b` the create
+/// first, so the member's second entry, landing after, meets the create the
+/// first took in. Before, `a` joined the create to the second and `b` to the
+/// first, and their rows differed for good.
+#[test]
+fn a_create_meeting_two_entries_joins_both_in_any_order() {
+    for minutes in [-1, 1] {
+        let (a, b) = chained();
+        let w = Copy::new();
+        admit_writer(&a, &w, &["--fields", "coffee"]);
+        assert!(a.send(&b).0, "b hears of w");
+        a.ok(&["occur", "coffee", "-y", "-t", "9:00", "x=1"]);
+        let first = a.query("SELECT hid FROM entries WHERE field = 'coffee'");
+        let at = |k: &str| a.query(&format!("SELECT {k} FROM entries WHERE hid = '{first}'"));
+        let (slug, of) = (at("slug"), at("create_time"));
+        a.ok(&["retime", &first, "-y", "-t", "10:00"]);
+        a.ok(&["occur", "coffee", "-y", "-t", "9:00", "x=2"]);
+        let live = "SELECT COUNT(*) FROM entries WHERE field = 'coffee' AND superseded_by IS NULL";
+        assert_eq!(a.query(live), "2", "the member's two entries");
+        let second = a.query(&format!(
+            "SELECT hid FROM entries WHERE field = 'coffee' AND hid != '{first}'"
+        ));
+        let (mine, create) = coffee_with(&w, &a, &slug, &of, minutes, &["x=7"]);
+
+        a.ok_in(&["sync", "pipe", "apply"], &create);
+        b.ok_in(&["sync", "pipe", "apply"], &create);
+        a.send(&b);
+        b.send(&a);
+        let root = |c: &Copy, hid: &str| {
+            c.query(&format!(
+                "SELECT COALESCE(superseded_by, hid) FROM entries WHERE hid = '{hid}'"
+            ))
+        };
+        let earliest = if minutes < 0 { &mine } else { &first };
+        for c in [&a, &b] {
+            assert_eq!(c.query(live), "1", "{minutes}: one entry");
+            for hid in [&first, &second, &mine] {
+                assert_eq!(&root(c, hid), earliest, "{minutes}: {hid}");
+            }
+        }
+        assert_eq!(a.hash(), b.hash(), "{minutes}");
+    }
+}
+
+/// A create meeting two entries that each left its slug makes all three one
+/// whichever was created first (da-m81r5, vremya on #2303): before, a create
+/// later than both joined one and left the other an entry of its own.
+#[test]
+fn a_create_joins_every_entry_that_left_its_slug() {
+    for minutes in [-1, 1] {
+        let (a, b) = chained();
+        let w = Copy::new();
+        admit_writer(&a, &w, &["--fields", "coffee"]);
+        a.ok(&["occur", "coffee", "-y", "-t", "9:00", "x=1"]);
+        let first = a.query("SELECT hid FROM entries WHERE field = 'coffee'");
+        let at = |k: &str| a.query(&format!("SELECT {k} FROM entries WHERE hid = '{first}'"));
+        let (slug, of) = (at("slug"), at("create_time"));
+        a.ok(&["retime", &first, "-y", "-t", "10:00"]);
+        a.ok(&["occur", "coffee", "-y", "-t", "9:00", "x=2"]);
+        let second = a.query(&format!(
+            "SELECT hid FROM entries WHERE field = 'coffee' AND hid != '{first}'"
+        ));
+        a.ok(&["retime", &second, "-y", "-t", "11:00"]);
+        assert!(a.send(&b).0, "b holds both moves");
+        let (mine, create) = coffee_with(&w, &a, &slug, &of, minutes, &["x=7"]);
+        for c in [&a, &b] {
+            c.ok_in(&["sync", "pipe", "apply"], &create);
+        }
+        let live = "SELECT COUNT(*) FROM entries WHERE field = 'coffee' AND superseded_by IS NULL";
+        let root = |c: &Copy, hid: &str| {
+            c.query(&format!(
+                "SELECT COALESCE(superseded_by, hid) FROM entries WHERE hid = '{hid}'"
+            ))
+        };
+        let earliest = if minutes < 0 { &mine } else { &first };
+        for c in [&a, &b] {
+            assert_eq!(c.query(live), "1", "{minutes}: one entry");
+            for hid in [&first, &second, &mine] {
+                assert_eq!(&root(c, hid), earliest, "{minutes}: {hid}");
+            }
+        }
+        assert_eq!(a.hash(), b.hash(), "{minutes}");
+    }
+}
+
+/// Every order of `0..n`.
+fn every_order(n: usize) -> Vec<Vec<usize>> {
+    if n == 0 {
+        return vec![vec![]];
+    }
+    let mut out = Vec::new();
+    for rest in every_order(n - 1) {
+        for at in 0..=rest.len() {
+            let mut o = rest.clone();
+            o.insert(at, n - 1);
+            out.push(o);
+        }
+    }
+    out
+}
+
+/// The survivor is no function of arrival order (da-m81r5, ístina on
+/// #2325): the member logs 9:00 and moves it to 10:00, then, with `again`,
+/// logs 9:00 once more; the writer's create at that slug saw none of it. Each
+/// of those ops goes to a fresh copy in every order, 3! and 4! of them, at
+/// either create clock, and every copy ends on one entry, the earliest
+/// created, with one hash. A copy holds an op until what it names is there,
+/// so an order the member's seqs or deps forbid lands as the nearest one
+/// they allow: the orders that differ are where the create falls. One test
+/// per case, so they run side by side.
+fn ends_on_one_survivor_in_every_order(again: bool, minutes: i64) {
+    let at = format!("again {again}, {minutes}");
+    let n = if again { 4 } else { 3 };
+    let orders = every_order(n);
+    let a = Copy::new();
+    let w = Copy::new();
+    admit_writer(&a, &w, &["--fields", "coffee"]);
+    let copies: Vec<Copy> = (0..orders.len())
+        .map(|i| {
+            let c = Copy::new();
+            admit(&a, &c, &format!("c{i}"), None);
+            c
+        })
+        .collect();
+    for c in &copies {
+        assert!(a.send(c).0, "{at}: c holds the chain");
+    }
+    let head = || {
+        a.query(&format!(
+            "SELECT MAX(seq) FROM ops WHERE endpoint = '{}'",
+            a.id()
+        ))
+    };
+    let mut units = Vec::new();
+    let mut step = |args: &[&str]| {
+        let from = head();
+        a.ok(args);
+        units.push(a.query(&format!(
+            "SELECT group_concat(body, char(10)) FROM
+               (SELECT body FROM ops WHERE endpoint = '{}' AND seq > {from} ORDER BY seq)",
+            a.id()
+        )));
+    };
+    step(&["occur", "coffee", "-y", "-t", "9:00", "x=1"]);
+    let first = a.query("SELECT hid FROM entries WHERE field = 'coffee'");
+    let of = |k: &str| a.query(&format!("SELECT {k} FROM entries WHERE hid = '{first}'"));
+    let (slug, made) = (of("slug"), of("create_time"));
+    step(&["retime", &first, "-y", "-t", "10:00"]);
+    if again {
+        step(&["occur", "coffee", "-y", "-t", "9:00", "x=2"]);
+    }
+    let (mine, create) = coffee_with(&w, &a, &slug, &made, minutes, &["x=7"]);
+    units.push(create);
+    a.ok_in(&["sync", "pipe", "apply"], units.last().unwrap());
+
+    let earliest = if minutes < 0 { &mine } else { &first };
+    let hids: Vec<String> = a
+        .query("SELECT group_concat(hid) FROM entries WHERE field = 'coffee'")
+        .split(',')
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(hids.len(), n - 1, "{at}: every entry");
+    let live = "SELECT COUNT(*) FROM entries WHERE field = 'coffee' AND superseded_by IS NULL";
+    let hash = a.hash();
+    for (c, order) in std::iter::once((&a, &vec![])).chain(copies.iter().zip(&orders)) {
+        for &i in order {
+            c.ok_in(&["sync", "pipe", "apply"], &units[i]);
+        }
+        assert_eq!(c.query(live), "1", "{at} {order:?}: one entry");
+        for hid in &hids {
+            let root = c.query(&format!(
+                "SELECT COALESCE(superseded_by, hid) FROM entries WHERE hid = '{hid}'"
+            ));
+            assert_eq!(&root, earliest, "{at} {order:?}: {hid}");
+        }
+        assert_eq!(c.hash(), hash, "{at} {order:?}");
+    }
+}
+
+#[test]
+fn one_entry_moved_ends_on_one_survivor_in_every_order_the_create_earlier() {
+    ends_on_one_survivor_in_every_order(false, -1);
+}
+
+#[test]
+fn one_entry_moved_ends_on_one_survivor_in_every_order_the_create_later() {
+    ends_on_one_survivor_in_every_order(false, 1);
+}
+
+#[test]
+fn two_entries_end_on_one_survivor_in_every_order_the_create_earlier() {
+    ends_on_one_survivor_in_every_order(true, -1);
+}
+
+#[test]
+fn two_entries_end_on_one_survivor_in_every_order_the_create_later() {
+    ends_on_one_survivor_in_every_order(true, 1);
+}

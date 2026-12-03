@@ -99,6 +99,7 @@ mod refold;
 mod refused;
 mod rejoin;
 mod rewipe;
+mod spooled;
 pub mod status;
 mod summed;
 mod versions;
@@ -113,6 +114,7 @@ pub(crate) use refused::UNWRITTEN;
 use refused::{of_the_moment, refuse, UNWRITTEN_BY};
 pub use rejoin::Reentry;
 use rewipe::{DERIVED, TAKEN};
+pub(super) use spooled::{apply_spooled, own_seq, signed_since};
 pub use status::Apart;
 use summed::{add, summed};
 #[cfg(test)]
@@ -1172,7 +1174,8 @@ pub(super) fn made_seeing(conn: &Connection, a: &str, b: &str) -> Result<Option<
 /// either, and a merged entry's slug is its fold's, not its survivor's.
 /// 3: da-8mh8i. A row that came to a create's slug having seen it is not met by it.
 /// 4: da-vwyug. A create with no deps meets every entry that held its slug.
-pub(crate) const FOLD_RULE: u32 = 4;
+/// 5: da-m81r5. Entries are met both ways, and all a create meets are one.
+pub(crate) const FOLD_RULE: u32 = 5;
 
 /// The row an entry's ops make, folded in [`Op::order`]. `base` is
 /// the row to start from when the first op is not a create.
@@ -1467,59 +1470,95 @@ pub(super) fn blockers(conn: &Connection, e: &Entry) -> Result<Vec<Entry>> {
 }
 
 /// Live entries `e` is one with though their slugs differ now (da-vkeg0):
-/// each had `e`'s create's slug for a stretch whose end that create did not
-/// see — a retime it had not heard of, or none yet. An entry's slug is its
-/// own create's, then whatever its edits and those of the rows merged into
-/// it set, in fold order. A create's `deps` are all its copy held, and it
-/// waits for them, so what it saw is here before it: a merge this finds is
-/// never undone by an op arriving later. A create where an entry it saw had
-/// left is an entry of its own, as is a row arriving having seen the create.
+/// a create of either had a slug the other held for a stretch whose end
+/// that create did not see — a retime it had not heard of, or none yet.
+/// An entry's slug is its own create's, then whatever its edits and those
+/// of the rows merged into it set, in fold order. A create's `deps` are
+/// all its copy held, and it waits for them, so what it saw is here before
+/// it: a merge this finds is never undone by an op arriving later. A create
+/// where an entry it saw had left is an entry of its own, as is a row
+/// arriving having seen the create. Both ways, and every create merged into
+/// either: an entry arriving after a create that met it, there before it,
+/// is one with it too, so the merge does not hang on which a copy held
+/// first (da-m81r5). A create naming nothing it saw (signed before
+/// da-vkeg0, or by any signer since) saw no other copy's op, so it meets
+/// every stretch it shares (da-vwyug).
 fn met(conn: &Connection, e: &Entry) -> Result<Vec<Entry>> {
-    let ops = ops_of(conn, e.hid.as_str())?;
-    // A create naming nothing it saw (signed before da-vkeg0, or by any
-    // signer since) saw no other copy's op, so it meets every stretch it
-    // shares: met only at its slug as it lands, the merge would depend on
-    // the order a copy received the ops in (da-vwyug).
-    let Some(create) = ops.iter().find(|o| o.kind == "create") else {
-        return Ok(Vec::new());
-    };
-    let held: Vec<String> = conn
-        .prepare_cached(
-            "SELECT DISTINCT COALESCE(e.superseded_by, e.hid) FROM ops o JOIN entries e ON e.hid = o.hid
-             WHERE o.slug = ?1 AND o.applied = 1 AND o.hid != ?2",
-        )?
-        .query_map(params![create.slug, e.hid], |r| r.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
+    let ours = Presence::of(conn, e)?;
+    let slugs: BTreeSet<&str> = ours.all().map(|o| o.slug.as_str()).collect();
+    let mut held = conn.prepare_cached(
+        "SELECT DISTINCT COALESCE(e.superseded_by, e.hid) FROM ops o JOIN entries e ON e.hid = o.hid
+         WHERE o.slug = ?1 AND o.applied = 1 AND o.hid != ?2",
+    )?;
+    let mut hids = BTreeSet::new();
+    for slug in slugs {
+        for hid in held.query_map(params![slug, e.hid], |r| r.get::<_, String>(0))? {
+            hids.insert(hid?);
+        }
+    }
     let mut out = Vec::new();
-    for hid in held.iter().filter(|h| **h != e.hid.0) {
+    for hid in hids.iter().filter(|h| **h != e.hid.0) {
         let Some(r) = fetch_by_hid(conn, hid)? else {
             continue;
         };
-        let mut timeline = ops_of(conn, hid)?;
-        for m in merged_into(conn, &r)? {
-            let theirs = ops_of(conn, m.hid.as_str())?;
-            timeline.extend(
-                theirs
-                    .into_iter()
-                    .filter(|o| o.effect.get("create").is_none()),
-            );
-        }
-        timeline.sort_by(|a, b| a.order().cmp(&b.order()));
-        let (mut came, mut overlap) = (None::<&Op>, false);
-        for o in &timeline {
-            if o.effect.get("create").is_none() && o.effect["set"].get("slug").is_none() {
-                continue;
-            }
-            if let Some(c) = came.filter(|c| c.slug == create.slug && o.slug != c.slug) {
-                overlap |= !create.saw(o) && !c.saw(create);
-            }
-            came = came.filter(|c| c.slug == o.slug).or(Some(o));
-        }
-        if overlap || came.is_some_and(|c| c.slug == create.slug) {
+        let theirs = Presence::of(conn, &r)?;
+        if ours.meets(&theirs) || theirs.meets(&ours) {
             out.push(r);
         }
     }
     Ok(out)
+}
+
+/// Where an entry has been, as [`met`] reads it: its own ops and the edits
+/// of the rows merged into it, in fold order — every one moves the one
+/// entry — and the creates of those rows, which began it nowhere.
+struct Presence {
+    timeline: Vec<Op>,
+    merged: Vec<Op>,
+}
+
+impl Presence {
+    fn of(conn: &Connection, e: &Entry) -> Result<Self> {
+        let mut timeline = ops_of(conn, e.hid.as_str())?;
+        let mut merged = Vec::new();
+        for m in merged_into(conn, e)? {
+            for o in ops_of(conn, m.hid.as_str())? {
+                match o.effect.get("create") {
+                    None => timeline.push(o),
+                    Some(_) => merged.push(o),
+                }
+            }
+        }
+        timeline.sort_by(|a, b| a.order().cmp(&b.order()));
+        Ok(Presence { timeline, merged })
+    }
+
+    fn all(&self) -> impl Iterator<Item = &Op> {
+        self.timeline.iter().chain(&self.merged)
+    }
+
+    /// Does a create of this entry meet `other`: did `other` hold its slug
+    /// for a stretch it began not having seen the create, and whose end the
+    /// create did not see? A stretch a restore began is the backup's entry,
+    /// which held whatever was there: it is one entry only with the row
+    /// holding its identity as it lands ([`blockers`]), never a tombstone
+    /// that left before it.
+    fn meets(&self, other: &Presence) -> bool {
+        self.all().filter(|o| o.kind == "create").any(|create| {
+            let unseen = |c: &Op| c.kind != "restore" && !c.saw(create);
+            let (mut came, mut overlap) = (None::<&Op>, false);
+            for o in &other.timeline {
+                if o.effect.get("create").is_none() && o.effect["set"].get("slug").is_none() {
+                    continue;
+                }
+                if let Some(c) = came.filter(|c| c.slug == create.slug && o.slug != c.slug) {
+                    overlap |= !create.saw(o) && unseen(c);
+                }
+                came = came.filter(|c| c.slug == o.slug).or(Some(o));
+            }
+            overlap || came.is_some_and(|c| c.slug == create.slug && unseen(c))
+        })
+    }
 }
 
 /// A row's content as [`diff`] names its keys, without its identity and the
@@ -1749,143 +1788,6 @@ pub(super) fn differences(a: &Entry, b: &Entry) -> Vec<String> {
         .collect()
 }
 
-/// The highest seq this copy has signed: where a command run on a
-/// snapshot starts, for [`signed_since`] to read back what it signed.
-pub(super) fn own_seq(conn: &Connection) -> Result<i64> {
-    Ok(own_head(conn)?.1)
-}
-
-/// The ops this copy signed after `seq`, in order, as signed.
-pub(super) fn signed_since(conn: &Connection, seq: i64) -> Result<Vec<Value>> {
-    let id = endpoint(conn)?.id;
-    let mut stmt =
-        conn.prepare("SELECT body FROM ops WHERE endpoint = ?1 AND seq > ?2 ORDER BY seq")?;
-    let bodies = stmt
-        .query_map(params![id, seq], |r| r.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    bodies
-        .iter()
-        .map(|b| serde_json::from_str(b).map_err(Into::into))
-        .collect()
-}
-
-/// Land ops a command signed on a snapshot of this copy while another held
-/// its write lock (da-9q3fr, `db/spool.rs`): each is signed again as this
-/// copy's next, with the `deps` it was made with, and its entry written
-/// from its ops — so an op that landed since, which it never saw, stands
-/// beside it as a sync's would. One action on the undo stack, as the
-/// command was; an undo or a redo moves the stack as it did on the snapshot.
-/// An op made before a wipe this copy carried out is the old copy's data
-/// (da-59hwx): the order took every op signed before it, and this one,
-/// signed again, would outlive it; one made before a wipe that has not
-/// reached this copy yet carries when it was made (`queued`), which that
-/// wipe reads (da-m6c4j). Whether any op was left to land.
-pub(super) fn apply_spooled(conn: &Connection, ops: &[Value]) -> Result<bool> {
-    let wiped: Option<String> = conn
-        .query_row(
-            "SELECT value FROM _meta WHERE key = 'sync_wiped'",
-            [],
-            |r| r.get(0),
-        )
-        .optional()?;
-    // A line an older datum queued lands in today's names, as it is signed now.
-    let mut ops = ops
-        .iter()
-        .map(|v| {
-            let mut op = serde_json::from_value::<Op>(v.clone())?;
-            read_as_today(&mut op.effect);
-            Ok(op)
-        })
-        .collect::<Result<Vec<_>>>()?;
-    ops.retain(|op| wiped.as_deref().is_none_or(|w| op.hlc.as_str() >= w));
-    // A re-entry's replay of an op a member held all along (da-vcu8a): the
-    // chain brought the op itself back, at its seq and clock.
-    let mut held =
-        conn.prepare_cached("SELECT 1 FROM ops WHERE endpoint = ?1 AND seq = ?2 AND hlc = ?3")?;
-    let mut kept = Vec::new();
-    for op in ops {
-        if !held.exists(params![op.endpoint, op.seq, op.hlc])? {
-            kept.push(op);
-        }
-    }
-    drop(held);
-    let ops = kept;
-    if ops.is_empty() {
-        return Ok(false);
-    }
-    let ep = endpoint(conn)?;
-    if let Some(why) = read_only(conn, &ep)? {
-        return Err(DatumError::Other(why.into()));
-    }
-    crate::undo_log::scope(|| {
-        for op in &ops {
-            if op.is_baseline() && has_ops(conn, &Hid::from(op.hid.clone()))? {
-                continue;
-            }
-            let head = (op.hid.as_str(), op.slug.as_str(), op.field.clone());
-            let made = (
-                op.raw.clone(),
-                op.alias_chain.clone(),
-                op.origin.clone(),
-                op.author.clone(),
-                Some(op.hlc.as_str()),
-            );
-            sign(
-                conn,
-                &ep,
-                head,
-                &op.kind,
-                op.effect.clone(),
-                made,
-                op.deps.clone(),
-            )?;
-            let kind = match op.kind.as_str() {
-                "retime" => ChangeKind::Retime,
-                "undo" => ChangeKind::Undo,
-                "redo" => ChangeKind::Redo,
-                "revert" => ChangeKind::Revert,
-                "sync_conflict_resolve" => ChangeKind::SyncConflictResolve,
-                _ => ChangeKind::UserEdit,
-            };
-            let pre = fetch_by_hid(conn, &op.hid)?;
-            crate::history::as_author(op.author.clone(), || refold(conn, &op.hid, kind))?;
-            crate::integrity::moved(pre.as_ref(), fetch_by_hid(conn, &op.hid)?.as_ref());
-        }
-        Ok::<_, DatumError>(())
-    })?;
-    // The action an undo took back is the newest on the stack that wrote
-    // one of its entries; a redo's, the oldest undone one.
-    for (kind, pick) in [
-        ("undo", "a.undone = 0 ORDER BY a.id DESC"),
-        ("redo", "a.undone = 1 ORDER BY a.id ASC"),
-    ] {
-        let hids: Vec<&str> = ops
-            .iter()
-            .filter(|o| o.kind == kind)
-            .map(|o| o.hid.as_str())
-            .collect();
-        if hids.is_empty() {
-            continue;
-        }
-        let action: Option<i64> = conn
-            .query_row(
-                &format!(
-                    "SELECT a.id FROM undo_actions a JOIN entry_history h ON h.action_id = a.id
-                     WHERE h.entry_hid IN (SELECT value FROM json_each(?1)) AND {pick} LIMIT 1"
-                ),
-                params![serde_json::to_string(&hids)?],
-                |r| r.get(0),
-            )
-            .optional()?;
-        match (kind, action) {
-            ("undo", Some(id)) => crate::undo_log::set_undone(conn, id, &[])?,
-            (_, Some(id)) => crate::undo_log::set_redone(conn, id)?,
-            _ => {}
-        }
-    }
-    Ok(true)
-}
-
 /// Write the row an entry's ops fold to. Two distinct entries claiming one
 /// identity decide it from the rows alone, so every copy reaches the same
 /// answer: the earlier-created keeps it and the other is superseded
@@ -1916,12 +1818,19 @@ fn write_merged(
                 found.push(m);
             }
         }
+        // Every row found is one entry with `next`, so all of them go under
+        // the earliest ranked, whichever was found first (da-m81r5).
+        let mut ranked = Vec::new();
         for b in found {
-            if rank(&next)? < rank(&b)? {
-                history::record(conn, &b, kind)?;
-                past_kit_indexes(conn, || conn.execute(repoint, params![b.hid, next.hid]))?;
-                demoted.push(b.hid.0);
-            } else if next.superseded_by.is_none() {
+            ranked.push((rank(&b)?, b));
+        }
+        ranked.sort_by(|x, y| x.0.cmp(&y.0));
+        let survivor = match ranked.first() {
+            Some((r, b)) if *r < rank(&next)? => b.hid.clone(),
+            _ => next.hid.clone(),
+        };
+        for (_, b) in ranked {
+            if b.hid == survivor {
                 // A row older than its ops is signed as it stands before
                 // the merge is written over it, so its own row stays known.
                 if !has_ops(conn, &b.hid)? && read_only(conn, &endpoint(conn)?)?.is_none() {
@@ -1929,6 +1838,10 @@ fn write_merged(
                 }
                 past_kit_indexes(conn, || conn.execute(repoint, params![next.hid, b.hid]))?;
                 next.superseded_by = Some(b.hid.clone());
+            } else {
+                history::record(conn, &b, kind)?;
+                past_kit_indexes(conn, || conn.execute(repoint, params![b.hid, survivor]))?;
+                demoted.push(b.hid.0);
             }
         }
     }
