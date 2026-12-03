@@ -246,13 +246,14 @@ fn a_revoked_or_expired_code_restores_nothing() {
     a.ok(&["sync", "chain", "expel", &copy.id()]);
 
     std::thread::sleep(Duration::from_millis(1100));
+    let new = "its person makes a new one in datum.day's Sync, Add agent";
     for (code, why) in [
         (&expiring, "this agent's code expired"),
         (&revoked, "standing admission was revoked"),
     ] {
         let fresh = Copy::new();
-        let said = fresh.fails(&["sync", "restore", code], "");
-        assert!(said.contains(why), "{said}");
+        let said = one_line(&fresh.fails(&["sync", "restore", code], ""), why);
+        assert!(said.ends_with(new), "{said}");
         let chain = fresh.run(&["sync", "chain", "list", "--json"]);
         let chain: serde_json::Value = serde_json::from_slice(&chain.stdout).unwrap();
         assert!(chain["chain"].is_null(), "{chain}");
@@ -266,7 +267,7 @@ fn a_revoked_or_expired_code_restores_nothing() {
     let key = || std::fs::read_to_string(other.tmp.path().join("home/device_key")).ok();
     let before = key();
     let said = other.fails(&["sync", "restore", &code(&a, &["--level", "full"])], "");
-    assert!(said.contains("in another sync chain"), "{said}");
+    one_line(&said, "in another sync chain");
     assert_eq!(key(), before);
 }
 
@@ -490,4 +491,137 @@ fn an_agent_locks_no_unlocked_chain_and_is_promoted_to_no_member() {
         .map(|m| &m["role"])
         .collect();
     assert_eq!(bot, [&serde_json::json!("reader")], "{list}");
+}
+
+/// The refusal a failed command printed: its error line, the last it
+/// printed, asserted one line with no cause under it (da-esct2), and that
+/// it says `why`. A backtrace under it, where the run sets `RUST_BACKTRACE`
+/// as CI does, is no part of what a person reads.
+fn one_line(said: &str, why: &str) -> String {
+    let said = said.split("\n\nStack backtrace:").next().unwrap();
+    let at = said
+        .rfind("rror: ")
+        .unwrap_or_else(|| panic!("no error in {said}"));
+    let line = said[at..].trim_end();
+    assert!(!line.contains('\n') && line.contains(why), "{said}");
+    line.to_string()
+}
+
+/// A code cut short, as a paste can leave it, or something that is no
+/// agent's code, is refused in one line saying which (da-esct2): a cut code
+/// said «not an agent's code» and the decoder's causes under it.
+#[test]
+fn a_cut_code_or_no_code_is_refused_in_one_line_saying_which() {
+    let a = alone();
+    let full = code(&a, &["--level", "full"]);
+    let copy = Copy::new();
+    let cut = "this agent's code is cut short or altered: paste it whole";
+    for (code, why) in [
+        (&full[..full.len() - 7], cut),
+        (&format!("{}{}", &full[..40], &full[60..]), cut),
+        ("datum-agent:", cut),
+        ("hello", "not an agent's code (one starts datum-agent:)"),
+        ("https://datum.day/sync/join#ABCD", "not an agent's code"),
+    ] {
+        one_line(&copy.fails(&["sync", "restore", code], ""), why);
+    }
+}
+
+/// Each write a writer's or a reader's code refuses says why and what would
+/// let it, in one line (da-esct2).
+#[test]
+fn a_refused_write_says_why_and_its_fix_in_one_line() {
+    let a = alone();
+    let full = code(&a, &["--level", "full"]);
+    let write = code(&a, &["--level", "full", "--write"]);
+    let tea = code(&a, &["--level", "write", "--fields", "tea"]);
+    let _runs = a.serve(&["sync", "run"]);
+
+    let r = Copy::new();
+    r.ok(&["sync", "restore", &full]);
+    let reader = "it receives, and can't write; writing takes a writer's code or invite";
+    one_line(&r.fails(&["occur", "tea"], ""), reader);
+
+    let w = Copy::new();
+    w.ok(&["sync", "restore", &write]);
+    let own =
+        "it changes only the entries it created; another's takes a code made with --any-entry";
+    one_line(&w.fails(&["delete", "coffee"], ""), own);
+    one_line(&w.fails(&["update", "coffee", "x=1"], ""), own);
+    let alias = "no alias or other entry about the database; a member writes it";
+    one_line(
+        &w.fails(&["alias", "set", "mug", "occur coffee"], ""),
+        alias,
+    );
+
+    let t = Copy::new();
+    t.ok(&["sync", "restore", &tea]);
+    let field = "this copy is a writer of «tea» in the sync chain, and this is «coffee»; a code \
+                 whose --fields name it writes it";
+    one_line(&t.fails(&["occur", "coffee"], ""), field);
+    one_line(
+        &t.fails(&["setup", "coffee", "--kind", "moment"], ""),
+        field,
+    );
+}
+
+/// An agent's copy a member removed, or a later restore of its code retired,
+/// is told which as it syncs, not to sync the member with an inviter
+/// (da-esct2): no such sync admits it.
+#[test]
+fn a_removed_or_retired_agent_is_told_which_as_it_syncs() {
+    let a = alone();
+    let gone = code(
+        &a,
+        &["--level", "write", "--fields", "tea", "--label", "gone"],
+    );
+    let bot = code(
+        &a,
+        &["--level", "write", "--fields", "tea", "--label", "bot"],
+    );
+    let _runs = a.serve(&["sync", "run"]);
+    let g = Copy::new();
+    g.ok(&["sync", "restore", &gone]);
+    a.ok(&["sync", "chain", "expel", "gone"]);
+    let first = Copy::new();
+    first.ok(&["sync", "restore", &bot]);
+    Copy::new().ok(&["sync", "restore", &bot]);
+
+    for (copy, why) in [
+        (&g, "gone was removed from it ("),
+        (&first, "a later restore of bot's code retired this copy ("),
+    ] {
+        let out = copy.run(&["sync"]);
+        let said = String::from_utf8_lossy(&out.stdout);
+        let line = said
+            .lines()
+            .find(|l| l.contains("refused: "))
+            .unwrap_or_else(|| panic!("{said}"));
+        assert!(
+            line.contains(why) && !line.contains("the copy that invited it"),
+            "{said}"
+        );
+    }
+}
+
+/// A restore into a copy below a member's sync floor names the datum that
+/// member runs (da-esct2).
+#[test]
+fn a_restore_below_a_sync_floor_names_the_datum_the_member_runs() {
+    let mut a = alone();
+    let full = code(&a, &["--level", "full"]);
+    a.env.extend(super::schema::OVER);
+    a.env.push(("DATUM_SYNC_TEST_BUILD", "3.99.9999 (abc1234)"));
+    let _runs = a.serve(&["sync", "run"]);
+    let out = Copy::new().run(&["sync", "restore", &full]);
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let line = said
+        .lines()
+        .find(|l| l.starts_with("update datum to sync with "));
+    let line = line.unwrap_or_else(|| panic!("{said}"));
+    assert!(line.contains("runs datum 3.99.9999)"), "{said}");
 }

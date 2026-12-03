@@ -524,10 +524,12 @@ const NO_RISK: &str = "Nothing was sent or written, and no data is at risk.";
 /// Why `mine`, this copy's, and `theirs` can't sync (da-ryhmi): one runs a
 /// schema below the other's floor. The words this copy says, then those for
 /// the other: each names the other copy, and the one below is told to
-/// update.
+/// update, with the datum the other runs where it says (da-esct2).
 fn below_floor(mine: (&Version, &str), theirs: (&Version, &str)) -> Option<(String, String)> {
-    let upgrade = |with: &str, needs: u32, runs: u32| {
-        format!("update datum to sync with {with}: it needs schema {needs}, this copy runs {runs}. {NO_RISK}")
+    let upgrade = |(v, with): (&Version, &str), needs: u32, runs: u32| {
+        let datum = v.datum.split_whitespace().next();
+        let datum = datum.map_or(String::new(), |d| format!(" ({with} runs datum {d})"));
+        format!("update datum to sync with {with}: it needs schema {needs}, this copy runs {runs}{datum}. {NO_RISK}")
     };
     let behind = |who: &str, runs: u32, needs: u32| {
         format!("{who} runs schema {runs}, below this copy's sync floor {needs}: it must update datum to sync. {NO_RISK}")
@@ -536,14 +538,14 @@ fn below_floor(mine: (&Version, &str), theirs: (&Version, &str)) -> Option<(Stri
     let ((m, me), (t, them)) = (mine, theirs);
     if floor(t) > m.schema {
         return Some((
-            upgrade(them, floor(t), m.schema),
+            upgrade(theirs, floor(t), m.schema),
             behind(me, m.schema, floor(t)),
         ));
     }
     (floor(m) > t.schema).then(|| {
         (
             behind(them, t.schema, floor(m)),
-            upgrade(me, floor(m), t.schema),
+            upgrade(mine, floor(m), t.schema),
         )
     })
 }
@@ -3136,6 +3138,20 @@ mod tests {
             below_floor(new, old),
             Some((behind.clone(), upgrade.clone()))
         );
+        // The copy that must update is told the datum the other runs (da-esct2).
+        let named = Version {
+            datum: "3.5.2712 (abc1234)".into(),
+            ..v(80, Some(80))
+        };
+        let told = format!(
+            "update datum to sync with new: it needs schema 80, this copy runs 79 (new runs \
+             datum 3.5.2712). {NO_RISK}"
+        );
+        assert_eq!(
+            below_floor(old, (&named, "new")).map(|w| w.0),
+            Some(told.clone())
+        );
+        assert_eq!(below_floor((&named, "new"), old).map(|w| w.1), Some(told));
         for at in [v(80, Some(70)), v(81, None)] {
             assert_eq!(below_floor((&at, "at"), new), None);
             assert_eq!(below_floor(new, (&at, "at")), None);

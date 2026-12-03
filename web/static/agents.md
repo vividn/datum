@@ -201,6 +201,7 @@ alternative. The **collection** tab has what they need: a **collect** pane with 
   id in UTC (`ON/OFF 8ykoo sleep:2026-10-20T21:40:00.000Z`), then the same entry in local time (`-1d 23:40:00+2  sleep  on`, a day back).
 - `undo` takes back the last write. `now` shows every field's state, `tail` the latest entries, `help` every
   command (`help setup` for one).
+- A refusal is one line: what failed, why, and the fix. Relay it to your person verbatim, not a summary of it.
 - Their record lives only on their devices, so a second copy matters: sync it to another device, or
   `backup <file>`.
 

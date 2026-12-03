@@ -172,17 +172,33 @@ impl Db {
         Ok(())
     }
 
-    /// What a dialer labelled `label` is told when this copy's chain does not
-    /// hold it: words that read on both ends, and what would fix it.
-    fn not_a_member(&self, label: &str) -> Result<String> {
+    /// What a dialer labelled `label`, endpoint `id`, is told when `shown`,
+    /// this copy's chain with the dialer's records, does not hold it: words
+    /// that read on both ends, and what would fix it. One it holds as an
+    /// agent's copy a later restore retired, or as removed, is told so
+    /// (da-esct2): no sync of this copy with another admits it.
+    fn not_a_member(&self, label: &str, id: &str, shown: &Chain) -> Result<String> {
         let chain = self.sync_chain()?;
         let no = "not a member of this sync chain";
-        Ok(match chain.member(&self.sync_endpoint_id()?) {
-            Some(me) => format!(
-                "{no} as {0} holds it: if {label} has joined, sync {0} with the copy that invited it",
-                me.label
+        let Some(me) = chain.member(&self.sync_endpoint_id()?) else {
+            return Ok(no.into());
+        };
+        let me = &me.label;
+        let gone = shown.member(id).and_then(|m| m.revoked.as_deref());
+        Ok(match gone {
+            Some(at) if shown.replaced(id).is_some() => format!(
+                "{no} as {me} holds it: a later restore of {label}'s code retired this copy \
+                 ({}); restore the code again to sync from this copy",
+                chain::hlc_time(at)
             ),
-            None => no.into(),
+            Some(at) => format!(
+                "{no} as {me} holds it: {label} was removed from it ({}); a new code or \
+                 invite brings it back",
+                chain::hlc_time(at)
+            ),
+            None => format!(
+                "{no} as {me} holds it: if {label} has joined, sync {me} with the copy that invited it"
+            ),
         })
     }
 
@@ -301,7 +317,7 @@ impl Db {
                             }
                             return Err(DatumError::Refused(
                                 Refusal::NotMember,
-                                self.not_a_member(label)?,
+                                self.not_a_member(label, id, &shown)?,
                             ));
                         }
                     }
@@ -588,8 +604,12 @@ mod tests {
             None,
         );
         let refused = refused.unwrap_err().to_string();
+        // One line, saying why and the fix (da-esct2).
+        let fix = format!("; {}", chain::NEW_CODE);
         assert!(
-            refused.contains("standing admission was revoked"),
+            refused.contains("standing admission was revoked")
+                && refused.ends_with(&fix)
+                && !refused.contains('\n'),
             "{refused}"
         );
 
@@ -599,7 +619,10 @@ mod tests {
         let proof = x.sync_standing_claim(&device, "c1").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(400));
         let refused = knock(&a, &x, Some(&proof), None).unwrap_err().to_string();
-        assert!(refused.contains("standing admission expired"), "{refused}");
+        assert!(
+            refused.contains("standing admission expired") && refused.ends_with(&fix),
+            "{refused}"
+        );
     }
 
     /// A device signed in to the chain's account admits itself (da-nf1p4):

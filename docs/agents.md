@@ -7,6 +7,8 @@ is the short version for an agent: which kind of data fits what you track, how t
 datum suits an agent well. Every command is one non-interactive call, `--json` prints rows a program can read, a
 non-zero exit says what went wrong, and `--db <name>` keeps each record in a database of its own.
 
+A refusal is one line: what failed, why, and the fix. Relay it to your person verbatim, not a summary of it.
+
 ## Connect to your person's record with a code
 
 An agent reaches its person's record by a code the person makes it, never by a sync link of its own: **Add agent** in

@@ -144,8 +144,9 @@ pub(super) fn restore(db: &Db, code: Option<String>) -> Result<()> {
     {
         let at = chrono::DateTime::from_timestamp(at as i64, 0).unwrap_or_default();
         bail!(
-            "this agent's code expired at {}: restoring nothing. A new one is `datum sync chain agent` on a device in its chain",
-            local(&at.to_rfc3339())
+            "this agent's code expired at {}: restoring nothing; {}",
+            local(&at.to_rfc3339()),
+            datum_core::db::chain::NEW_CODE
         );
     }
     // Every refusal before the device key is set, so a refused restore

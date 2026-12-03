@@ -48,6 +48,10 @@ use crate::error::{DatumError, Result};
 /// it has signed up to its own claim ([`Db::sync_standing_claim`]).
 pub const STANDING: &str = "standing:";
 
+/// The fix said where an agent's code is refused as revoked or expired, or
+/// is no code (da-esct2): only its person makes another.
+pub const NEW_CODE: &str = "its person makes a new one in datum.day's Sync, Add agent";
+
 /// Why another endpoint's copy of a claim is refused (da-tkbtu).
 const NOT_OWN: &str = "a standing claim is its endpoint's own op";
 
@@ -346,7 +350,7 @@ impl Chain {
     /// The device and standing admission of `endpoint`, an agent's copy a
     /// later restore of its code replaced, and when (da-wtdw8): retired,
     /// not expelled nor departed.
-    pub(super) fn replaced(&self, endpoint: &str) -> Option<(&str, &Standing, &str)> {
+    pub(crate) fn replaced(&self, endpoint: &str) -> Option<(&str, &Standing, &str)> {
         let device = self.agents.get(endpoint)?;
         let at = self.member(endpoint)?.revoked.as_deref()?;
         let by = |m: &super::Member| {
@@ -461,7 +465,14 @@ impl Db {
             "via": "standing", "created": Utc::now().to_rfc3339(),
         });
         if let Some(why) = self.sync_standing_judged(&op, &record)? {
-            return refuse(format!("the sync chain refuses it: {why}"));
+            let now = format_hlc(now_ms(), 0);
+            let lapsed =
+                st.revoked.is_some() || st.expires.as_deref().is_some_and(|e| expired(&now, e));
+            let fix = match lapsed {
+                true => format!("; {NEW_CODE}"),
+                false => String::new(),
+            };
+            return refuse(format!("the sync chain refuses it: {why}{fix}"));
         }
         self.sync_apply(proof)?;
         self.sync_chain_write(record, false)

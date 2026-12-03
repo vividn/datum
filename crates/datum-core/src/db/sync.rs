@@ -391,7 +391,8 @@ thread_local! {
 }
 
 /// Said when a reader's copy is asked to write (da-9yvb6).
-const READ_ONLY: &str = "this copy is a reader in its sync chain: it receives, and can't write";
+const READ_ONLY: &str = "this copy is a reader in its sync chain: it receives, and can't write; \
+     writing takes a writer's code or invite";
 
 /// Said when a copy that signed its departure is asked to write (da-dsob1):
 /// every member holding the departure would refuse the op.

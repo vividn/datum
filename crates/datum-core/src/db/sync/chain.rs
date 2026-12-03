@@ -176,7 +176,7 @@ use roles::cut;
 pub use roles::Step;
 use standing::reader_holds;
 pub(crate) use standing::{in_use_twice, two_places, TWO_PLACES};
-pub use standing::{Standing, STANDING};
+pub use standing::{Standing, NEW_CODE, STANDING};
 
 /// The fewest characters of an id that may name it: a one-letter prefix
 /// revoking whichever endpoint happens to start with it is a footgun.

@@ -47,6 +47,10 @@ const WRITES_DERIVED: &str = "a writer in the sync chain: a spec it writes carri
 /// Why a writer's change to an entry another copy created is refused.
 const WRITES_OWN: &str = "a writer in the sync chain: it changes only the entries it created";
 
+/// How a writer of some fields is refused another's: «a writer of «tea» in
+/// the sync chain, and this is «coffee»».
+const WRITES_FIELDS: &str = "a writer of ";
+
 /// What a writer of `fields` writes, as its invite says it: «mood», its
 /// own entries; with none named, its own entries of any field.
 pub fn writes_said<'a>(fields: impl IntoIterator<Item = &'a String>) -> String {
@@ -105,7 +109,7 @@ fn bounds(
     Ok(match () {
         _ if !step.any_entry && !own()? => Err(WRITES_OWN.into()),
         _ if writes.is_some_and(|w| field.is_none_or(|f| !w.contains(f))) => Err(format!(
-            "a writer of {} in the sync chain, and this is {}",
+            "{WRITES_FIELDS}{} in the sync chain, and this is {}",
             writes.map_or(String::new(), words),
             field.map_or("no field".into(), |f| format!("«{f}»")),
         )),
@@ -476,7 +480,18 @@ fn judged(
         },
         own,
     )?
-    .map_err(|why| format!("this copy is {why}")))
+    .map_err(|why| format!("this copy is {why}{}", fix(&why))))
+}
+
+/// What lets a writer write what `why` refused, said after it on the writer's
+/// own copy, which the person who made its code reads (da-esct2).
+fn fix(why: &str) -> &'static str {
+    match why {
+        WRITES_OWN => "; another's takes a code made with --any-entry",
+        WRITES_NO_META => "; a member writes it",
+        _ if why.starts_with(WRITES_FIELDS) => "; a code whose --fields name it writes it",
+        _ => "",
+    }
 }
 
 impl Db {

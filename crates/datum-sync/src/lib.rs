@@ -851,14 +851,22 @@ pub struct Agent {
 }
 
 impl Agent {
+    /// Each refusal one line, with no cause under it (da-esct2): a code cut
+    /// or altered, as a paste loses characters, says so, not the decoder's
+    /// words.
     pub fn decode(code: &str) -> Result<Agent> {
-        let not = "not an agent's code: `datum sync chain agent` makes one, datum-agent:…";
-        let ticket = Ticket::decode(code.trim().strip_prefix(AGENT).context(not)?).context(not)?;
-        let device = datum_core::db::chain::read_admin_secret(&ticket.secret).context(not)?;
+        let Some(code) = code.trim().strip_prefix(AGENT) else {
+            bail!("not an agent's code (one starts {AGENT}): its person makes one in datum.day's Sync, Add agent");
+        };
+        let cut = || {
+            anyhow!("this agent's code is cut short or altered: paste it whole, from {AGENT} to its last character")
+        };
+        let ticket = Ticket::decode(code).map_err(|_| cut())?;
+        let device = datum_core::db::chain::read_admin_secret(&ticket.secret).ok_or_else(cut)?;
         let a = &ticket.about;
         Ok(Agent {
             device,
-            chain: a.chain.clone().context(not)?,
+            chain: a.chain.clone().ok_or_else(cut)?,
             label: a.agent.clone(),
             expires: a.expires,
             ticket,
@@ -1083,7 +1091,7 @@ pub fn connect(
             }
             Err(e) => {
                 db.sync_join_clear()?;
-                return Err(next_step(e, from, &who));
+                return Err(next_step(e, from, &who, t.about.agent.is_some()));
             }
         }
         Ok(())
@@ -1121,9 +1129,12 @@ async fn redeem_pending(db: &Db, ep: &Endpoint, j: &PendingJoin, asked: bool) ->
 }
 
 /// A join that failed, as one line: why, and what to do next — by the
-/// failure's kind, never its words (da-b6xh6).
-fn next_step(e: anyhow::Error, from: &str, who: &str) -> anyhow::Error {
+/// failure's kind, never its words (da-b6xh6). An agent's restore, `agent`,
+/// holds no chain for `sync status` to show: a member's refusal of it says
+/// its own fix, where one is its person's (da-esct2).
+fn next_step(e: anyhow::Error, from: &str, who: &str, agent: bool) -> anyhow::Error {
     let next = match failure(&e) {
+        Some(Failure::Refused(Why::Other | Why::NotMember)) if agent => return e,
         Some(Failure::Refused(Why::UnknownInvite | Why::InviteUsed | Why::InviteExpired)) => {
             format!("ask {from} for a fresh invite")
         }
@@ -1335,8 +1346,13 @@ pub fn now_all(db: &Db, verbose: bool) -> Result<()> {
 fn join_now(db: &Db, j: &PendingJoin) -> Result<()> {
     let from = j.from.as_deref().unwrap_or("the inviting device");
     let who = format!("{from} or another device in the chain");
+    let agent = Ticket::decode(&j.ticket)?.about.agent.is_some();
     if let Some(why) = &j.refused {
-        bail!("could not join {from}'s sync chain: {why}. Next: ask {from} for a new link");
+        let next = match agent {
+            true => String::new(),
+            false => format!(". Next: ask {from} for a new link"),
+        };
+        bail!("could not join {from}'s sync chain: {why}{next}");
     }
     if asks(db).is_some_and(|p| std::os::unix::net::UnixStream::connect(p).is_ok()) {
         println!(
@@ -1358,7 +1374,7 @@ fn join_now(db: &Db, j: &PendingJoin) -> Result<()> {
         Err(e) if retries(&Ticket::decode(&j.ticket)?, &e) => {
             println!("waiting for the first sync: it starts when {who} is online")
         }
-        Err(e) => return Err(next_step(e, from, &who)),
+        Err(e) => return Err(next_step(e, from, &who, agent)),
     }
     Ok(())
 }
