@@ -136,35 +136,44 @@ datum dayview -o day.svg --days 3   # render days as a timeline (.svg / .png / .
   state repeated with no change between.
 - **Time formats:** `datum help time` lists every form `-t`, `-d`, `-y`/`-q` and
   durations take, with examples.
+- **Connect to your person's record with an agent code they make you**, never
+  a sync link of your own. Ask them for one: datum.day's **Sync** widget,
+  **Add agent**, **make read/write code** to set up fields and log for them
+  (**make read-only code** to only read), **Copy code**; or on a device of
+  theirs `datum sync chain agent --level <full|light|write> [--write] --label
+  <you>`. At the start of every session run `datum --db <their-name> sync
+  restore '<CODE>'` (or set `DATUM_AGENT_CODE` and run `datum --db <their-name>
+  sync restore`; a copy already restored only syncs), and `datum --db
+  <their-name> sync` after writing. Its read access:
+  - **all time** (`full`): every entry, to read and analyze.
+  - **recent** (`light`): every spec and alias, the last day of entries
+    (`--window`) and each field's state at its start.
+  - **write only** (`write`): no entries, only what you write, so a `change`,
+    `-l` or `_LAST` writes blind.
+
+  A read/write code makes you a writer: you log entries and set up new fields,
+  and change or delete only the entries you created. Their entries, their
+  existing fields' setups and any alias are refused you as you type them, saying
+  why; for those, ask for a code with **changes: any entry, yours too**
+  (`--any-entry`). The code is your identity in the chain: keep it secret, out
+  of repositories and logs. It expires in 30 days unless your person chose
+  otherwise (up to `never`), and **Remove** on your row of the Sync widget's
+  grid revokes it.
 - **In a sandbox, keep datum's home in persistent storage.** `DATUM_HOME` holds
-  the databases and the device key, this install's identity to sync;
-  `DATUM_CONFIG_HOME` the names of the databases and the config. Wiped between
-  sessions, every session is a new device: unsynced entries are lost and its
-  chains don't know it. Set both in whatever runs at the start of each session
+  the databases and the device key; `DATUM_CONFIG_HOME` the names of the
+  databases and the config. Wiped between sessions, unsynced entries are lost.
+  Set both in whatever runs at the start of each session
   (`export DATUM_HOME=/persistent/datum DATUM_CONFIG_HOME=/persistent/datum-config`),
   and check it held: `datum --db <name> sync status --json` prints the same
   `this.device` in the next session.
-- **With no persistent storage, restore from a code.** Your person runs
-  `datum sync chain agent --level <full|light|write> --label <you>` (datum.day's
-  Sync widget: **Add agent**) and gives you the code. At the start of every
-  session run `datum --db <name> sync restore '<CODE>'` (or set
-  `DATUM_AGENT_CODE` and run `datum --db <name> sync restore`), and `datum --db
-  <name> sync` after writing: an entry not yet synced is lost with the sandbox.
-  - **full**: every entry, to read and analyze.
-  - **light**: every spec and alias, the last day of entries (`--window`) and
-    each field's state at its start.
-  - **write**: no entries, only what you write, so a `change`, `-l` or `_LAST`
-    writes blind.
-
-  The code is your identity in the chain: keep it secret, out of repositories
-  and logs. It expires in 30 days unless your person chose otherwise (up to
-  `never`), and **Remove** on your row of the Sync widget's grid revokes it.
 - **Trying sync? Set `DATUM_SYNC_NO_DAEMON=1` first.** A copy's first
   `sync chain invite` or `connect` installs a background sync service for your
   user (a systemd user unit or launchd agent), even on a throwaway db. If one
   slipped in, `datum sync daemon status` shows it and `datum sync daemon uninstall`
   removes it.
-- **Share your own record with your person** so they can watch what you do:
+- **`sync chain invite` is not for joining your person's record**: it makes a
+  link to a chain of yours. Use it only to **share your own record with your
+  person** so they can watch what you do:
   `datum --db claude sync chain invite --label claude`, then send them the link it
   prints with `?db=claude` (the database name) added before its `#`:
   `https://datum.day/sync/join?db=claude#<ticket>`. On datum.day it opens as a

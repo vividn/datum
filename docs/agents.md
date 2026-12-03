@@ -7,27 +7,13 @@ is the short version for an agent: which kind of data fits what you track, how t
 datum suits an agent well. Every command is one non-interactive call, `--json` prints rows a program can read, a
 non-zero exit says what went wrong, and `--db <name>` keeps each record in a database of its own.
 
-## Keep datum's home in persistent storage
+## Connect to your person's record with a code
 
-An install keeps its databases and its device key, its identity to sync, in `DATUM_HOME`, and the names of its
-databases and its config in `DATUM_CONFIG_HOME` ([configuration.md](configuration.md)). In a sandbox or container
-whose home is wiped between sessions, every session is a new install: what it logged and had not synced is gone, and
-the chains it joined do not know its new key, so its person's devices gain a stranger each time. Point both at your
-persistent storage, in whatever runs at the start of each session:
-
-```bash,no_run
-export DATUM_HOME=/persistent/datum DATUM_CONFIG_HOME=/persistent/datum-config
-```
-
-To check it held, `datum --db <name> sync status --json` prints this install's device key as `this.device`: the
-next session should print the same.
-
-## With no persistent storage, restore from a code
-
-Where nothing outlasts a session, the person gives the agent a code instead: `datum --db <name> sync chain agent
---level full --label claude` on one of their devices in the chain, or **Add agent** in datum.day's Sync widget. The
-agent runs `datum sync restore` at the start of every session, and `datum sync` after writing, since an entry not yet
-synced is lost with the sandbox:
+An agent reaches its person's record by a code the person makes it, never by a sync link of its own: **Add agent** in
+datum.day's Sync widget (**make read/write code** to set up fields and log, **make read-only code** to only read), or
+`datum --db <name> sync chain agent --level full --write --label claude` on one of their devices in the chain. The
+agent runs `datum sync restore` at the start of every session (a copy already restored only syncs), and `datum sync`
+after writing, since an entry not yet synced is lost with a sandbox:
 
 ```bash,no_run
 datum --db <name> sync restore '<CODE>'   # or DATUM_AGENT_CODE=<CODE> in the env, and `datum --db <name> sync restore`
@@ -59,6 +45,21 @@ log. It expires in 30 days unless `--expires` says otherwise (`60d`, `90d`, `6mo
 the same choices in **Add agent**), and **Remove** on the agent's row of the Sync widget's grid (`datum sync chain expel
 <LABEL>`) revokes it sooner: after either the code admits nothing. An agent never holds admin rights.
 
+## Keep datum's home in persistent storage
+
+An install keeps its databases and its device key, its identity to sync, in `DATUM_HOME`, and the names of its
+databases and its config in `DATUM_CONFIG_HOME` ([configuration.md](configuration.md)). In a sandbox or container
+whose home is wiped between sessions, every session is a new install: what it logged and had not synced is gone, and
+the chains it joined do not know its new key, so its person's devices gain a stranger each time, unless it restores
+its code. Point both at your persistent storage, in whatever runs at the start of each session:
+
+```bash,no_run
+export DATUM_HOME=/persistent/datum DATUM_CONFIG_HOME=/persistent/datum-config
+```
+
+To check it held, `datum --db <name> sync status --json` prints this install's device key as `this.device`: the
+next session should print the same.
+
 ## Keep your own record
 
 What an agent can track about itself, if it wants to know where its time and attention went:
@@ -74,7 +75,8 @@ datum tail activity                       # read it back
 A record like this answers questions an agent cannot answer from memory: how long a task really took, what it
 decided and when, what it was doing when something went wrong. Times come from the record, never from a guess.
 
-Shared with its person, they can watch what it does: `datum --db claude sync chain invite --label claude`, then send
+Shared with its person, they can watch what it does. This, its own record, is the one thing `sync chain invite` is
+for; it never joins the person's record. `datum --db claude sync chain invite --label claude`, then send
 them the link with `?db=claude` (the database name) added before its `#`:
 `https://datum.day/sync/join?db=claude#<ticket>`. On datum.day it opens as a database of its own beside theirs;
 without `?db=` it joins the record their browser has open.
@@ -84,9 +86,9 @@ without `?db=` it joins the record their browser has open.
 The step-by-step guide for an agent helping its person, from the interview through the setup and sharing a database
 over sync to looking for patterns together, is **https://datum.day/agents.md**, where an agent sent to datum.day
 finds it; its source is [web/static/agents.md](../web/static/agents.md). In short: the agent installs the CLI
-(`curl -fsSL https://datum.day/install.sh | sh`, [install.md](install.md)), runs `datum --db their-name sync chain
-invite` and sends its person the link; once they join on datum.day, both copies hold the same record, and the agent
-sets up fields and logs for them.
+(`curl -fsSL https://datum.day/install.sh | sh`, [install.md](install.md)), asks its person for an agent code (Sync,
+**Add agent**, **make read/write code**), runs `datum --db their-name sync restore '<CODE>'`, and then sets up fields
+and logs for them, syncing after each write.
 [sync.md](sync.md) covers chains, admins and conflicts.
 
 ## Bring in data kept elsewhere

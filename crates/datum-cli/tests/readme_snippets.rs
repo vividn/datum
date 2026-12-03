@@ -421,6 +421,33 @@ fn markdown_bash_snippets_run_against_datum_binary() {
     }
 }
 
+/// An agent reaches its person's record by the code they make it (Add agent,
+/// then `sync restore`), and `sync chain invite` only shares its own record
+/// (da-3nmtv; vividn, 2026-12-03: «AI should be prompted for the user to
+/// generate an AI code for it»): each agent-facing doc names the code's way
+/// before any invite, and before keeping datum's home, which it once led
+/// with, the code coming after as the fallback for a sandbox that keeps nothing.
+#[test]
+fn an_agent_doc_names_the_code_before_any_invite() {
+    for rel in [
+        "web/static/agents.md",
+        "web/static/llms.txt",
+        "skills/datum/SKILL.md",
+        "docs/agents.md",
+    ] {
+        let doc = std::fs::read_to_string(workspace_root().join(rel)).unwrap();
+        for way in ["Add agent", "sync restore"] {
+            let at = doc
+                .find(way)
+                .unwrap_or_else(|| panic!("{rel} never says {way}"));
+            for later in ["sync chain invite", "DATUM_HOME"] {
+                let first = doc.find(later).unwrap_or(usize::MAX);
+                assert!(at < first, "{rel} says {later} before {way}");
+            }
+        }
+    }
+}
+
 fn run_snippets_in(rel: &str) {
     let doc_path = workspace_root().join(rel);
     let doc = std::fs::read_to_string(&doc_path)

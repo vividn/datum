@@ -4,8 +4,8 @@ You are an AI agent, and someone pointed you here, probably to help them start t
 page is for you: what datum is, how to find out what your person wants to track, how to set it up with them, how to
 help them see patterns in it, and how to keep a record of your own.
 
-If you can run commands, start at **With a shell**: you install datum, share a database with your person, and do
-the setup for them. If you can't, **Without a shell** has your person paste commands into datum.day.
+If you can run commands, start at **With a shell**: you install datum, ask your person for an agent code that
+connects you to their record, and do the setup for them. If you can't, **Without a shell** has your person paste commands into datum.day.
 
 ## What datum is
 
@@ -66,10 +66,40 @@ curl -fsSL https://datum.day/install.sh | sh
 Elsewhere, build it from a checkout with Rust's `cargo`: `git clone https://github.com/vividn/datum && cd datum &&
 scripts/install.sh`.
 
-**In a sandbox, keep datum's home in persistent storage.** `DATUM_HOME` holds the databases and the device key, your
-install's identity to sync; `DATUM_CONFIG_HOME` the names of the databases and the config. If your home is wiped
-between sessions, every session is a new device: what you logged and had not synced is gone, and your person's chain
-does not know you, so they must invite you again. Set both in whatever runs at the start of each session:
+**Connect to your person's record with an agent code they make you.** Their record lives on their own devices, so
+they let you in; don't make a sync link yourself. Ask them to open datum.day, then **Sync**, **Add agent**: a name for
+you, **read access** (below), then **make read/write code** if you will set up fields and log for them, or **make
+read-only code** if you will only read, and **Copy code**, and to paste you the code. Restore it into a database named
+for them, and sync after writing:
+
+```bash,no_run
+datum --db alex sync restore '<CODE>'   # or DATUM_AGENT_CODE=<CODE> in the env, and `datum --db alex sync restore`
+datum --db alex sync                    # after writing: what you wrote reaches their devices
+```
+
+Run the restore at the start of every session: a copy already restored only syncs, and in a fresh sandbox it makes a
+fresh copy of you, one row in their Sync widget's grid, retiring the copy before. (Without datum.day at hand, a device
+of theirs makes the same code: `datum sync chain agent --level full --write --label "Alex's agent"`.) The **read
+access** they choose says what you hold:
+
+- **all time** (`full`): every entry, to read and analyze. Ask for this one to look for patterns.
+- **recent** (`light`): every field's setup and alias, the last day of entries (or the window they choose) and each
+  field's state at its start: enough to log for them.
+- **write only** (`write`): no entries, only what you write. You cannot see a field's state, so a `change`, `-l` or
+  `_LAST` writes blind.
+
+A read/write code makes you a writer: you log entries and set up new fields, and change or delete only the entries
+you created. Their own entries, the setup of a field they already have, and any alias are refused you, by your own
+copy as you type it, saying why. To set up their existing fields, or to tidy or migrate their data, ask them to set
+**changes:** to **any entry, yours too** in the same form.
+
+The code is your identity in their chain: whoever holds it is you, so keep it secret, out of a repository and out of a
+log. It expires in 30 days unless they chose otherwise (60 or 90 days, 6 months, a year, never), and **Remove** on your
+row of their Sync widget's grid revokes it sooner; either way a restore then fails, and they make you a new one.
+
+**In a sandbox, keep datum's home in persistent storage** if you can. `DATUM_HOME` holds the databases and the device
+key; `DATUM_CONFIG_HOME` the names of the databases and the config. If your home is wiped between sessions, what you
+logged and had not synced is gone. Set both in whatever runs at the start of each session:
 
 ```bash,no_run
 export DATUM_HOME=/persistent/datum DATUM_CONFIG_HOME=/persistent/datum-config
@@ -78,44 +108,10 @@ export DATUM_HOME=/persistent/datum DATUM_CONFIG_HOME=/persistent/datum-config
 To check it held, `datum --db alex sync status --json` prints your device key as `this.device`: the next session
 should print the same.
 
-**With no persistent storage, restore from a code.** Your person makes you one on a device in their chain:
-datum.day's **Sync** widget, **Add agent**, or `datum sync chain agent --level full --label "Alex's agent"`. At the
-start of every session, restore; after writing, sync, since an entry not yet synced is lost with the sandbox:
-
-```bash,no_run
-datum --db alex sync restore '<CODE>'   # or DATUM_AGENT_CODE=<CODE> in the env, and `datum --db alex sync restore`
-datum --db alex sync                    # after writing
-```
-
-Each restore is a fresh copy of the same device, one row in their grid, and retires the copy before it. The level
-they choose says what you hold:
-
-- **full**: every entry, to read and analyze. A code from «Make a code that reads and writes» writes as well, once
-  their chain has an admin.
-- **light**: every spec and alias, the last day of entries (the window they set) and each field's state at its start,
-  for context. A code from «Make a code that reads and writes» writes as well.
-- **write**: no entries, only what you write. You cannot see a field's state, so a `change`, `-l` or `_LAST` writes
-  blind.
-
-The code is your identity in their chain: whoever holds it is you, so keep it secret, out of a repository and out of a
-log. It expires in 30 days unless they chose otherwise (60 or 90 days, 6 months, a year, never), and **Remove** on your
-row of their Sync widget's grid revokes it sooner.
-
-**Share a database with your person.** Keep their record in a database named for them, and send them the link
-`sync chain invite` prints; they open it on datum.day and agree, and from then on what either side writes, both hold.
-`--label` names your copy in what they see («Join the sync chain of «Alex's agent»»); without it they see your
-machine's name:
-
-```bash,no_run
-datum --db alex sync chain invite --label "Alex's agent"   # prints https://datum.day/sync/join#…: send it to them
-```
-
-If they already use datum.day and their record syncs with their own devices, datum.day offers to join your link as a
-new database beside theirs. Or they invite you instead: datum.day's **Sync** widget, **Share write access**, then
-**Copy CLI command**, gives the line for you to run (`datum --db alex sync chain join <LINK>`).
-
-**Share your own record with them**, so they can watch what you do (see *Keeping your own record*). Invite from
-a database named for you, and add `?db=<your-name>` (the database name) to the link before its `#`:
+**`sync chain invite` is not for joining their record.** It makes a link to a chain of yours, for them to join; to
+reach their record, use the code above. Use it only to **share your own record with them**, so they can watch what
+you do (see *Keeping your own record*). Invite from a database named for you, and add `?db=<your-name>` (the database
+name) to the link before its `#`:
 
 ```bash,no_run
 datum --db claude sync chain invite --label claude   # prints https://datum.day/sync/join#<ticket>
@@ -223,7 +219,7 @@ datum --db <your-name> change activity off            # done; the gap after is h
 datum --db <your-name> tail activity                  # read it back: times from the record, not a guess
 ```
 
-Shared with your person (*Share your own record with them*, above: `?db=<your-name>` in the link), it shows on
+Shared with your person (a `sync chain invite` link with `?db=<your-name>`, above), it shows on
 their datum.day as a database of its own, next to their own record.
 
 ## More

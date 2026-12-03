@@ -37,12 +37,13 @@ const COHORTS: [&str; 2] = ["workspace", "e2e-full"];
 /// it would run none, so a drift between the docs and the binary is caught on
 /// the PR (da-1nqv4). A test naming a doc's path fails
 /// `every_test_naming_a_doc_is_listed_as_reading_it` until it is here (da-c1pd8).
-const DOC_READERS: [&str; 8] = [
+const DOC_READERS: [&str; 9] = [
     "alias_install::the_help_names_the_loops_commands",
     "docs_links::an_anchor_no_heading_has_is_broken",
     "docs_links::every_relative_link_in_the_docs_resolves",
     "readme_anti_drift::readme_autogen_sections_in_sync",
     "readme_anti_drift::every_generated_block_has_markers_in_its_file",
+    "readme_snippets::an_agent_doc_names_the_code_before_any_invite",
     "readme_snippets::markdown_bash_snippets_run_against_datum_binary",
     "unit_removed::no_measurement_unit_outside_the_keep_list",
     "vocabulary::the_user_docs_say_the_new_words",
