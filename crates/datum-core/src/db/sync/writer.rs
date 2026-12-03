@@ -44,6 +44,12 @@ const WRITES_NAMED_SLUG: &str = "a writer in the sync chain: an op it signs name
 const WRITES_DERIVED: &str = "a writer in the sync chain: a spec it writes carries only aliases \
      of the forms datum derives, each logging to the spec's own field";
 
+/// Why a writer's `restore` op is refused: the `deps` that order where a
+/// restore lands are its signer's to write, so one too short lands where it
+/// arrives, and the copies differ (da-oeeus, ístina on #2340).
+const WRITES_NO_RESTORE: &str = "a writer in the sync chain: it brings no entry in as a \
+     restore (`db restore --merge`, `rename --merge`)";
+
 /// Why a writer's change to an entry another copy created is refused.
 const WRITES_OWN: &str = "a writer in the sync chain: it changes only the entries it created";
 
@@ -118,8 +124,9 @@ fn bounds(
 }
 
 /// Why the chain refuses entry op `op`, if it does: its endpoint's
-/// membership, then a writer's bounds. Never a chain record: `settle` judges
-/// those by the chain's fold, and only an entry op is ever refused.
+/// membership, then a writer's restore ([`WRITES_NO_RESTORE`]) and bounds.
+/// Never a chain record: `settle` judges those by the chain's fold, and only
+/// an entry op is ever refused.
 pub(super) fn allowed(
     conn: &Connection,
     chain: &Chain,
@@ -128,11 +135,15 @@ pub(super) fn allowed(
     if let Err(why) = chain.allows(&op.endpoint, &op.hlc, op.seq) {
         return Ok(Err(why));
     }
+    let member = chain.member(&op.endpoint);
+    if op.kind == "restore" && member.is_some_and(|m| m.role_at(&op.hlc, op.seq) == Role::Writer) {
+        return Ok(Err(WRITES_NO_RESTORE.into()));
+    }
     let (before, after) = rows(conn, op)?;
     let field = |r: &Map<String, Value>| r.get("field").and_then(Value::as_str).map(str::to_owned);
     let row_field = after.as_ref().and_then(field);
     bounds(
-        chain.member(&op.endpoint),
+        member,
         &op.hlc,
         op.seq,
         after.as_ref().and_then(belongs_to).as_deref(),
@@ -398,6 +409,19 @@ pub(super) fn may_sign(
     judged(conn, &m, &ep.id, pre, post, hid)?.map_err(DatumError::Other)
 }
 
+/// Why this copy may not sign a `restore` op, if it may not: a writer's,
+/// which every copy's fold refuses ([`WRITES_NO_RESTORE`]).
+pub(super) fn may_restore(conn: &Connection, ep: &Endpoint) -> Result<()> {
+    let chain = Chain::load(conn)?;
+    match judged_as(&chain, &ep.id, joining(conn)?)? {
+        Some(m) if m.role() == Role::Writer => Err(DatumError::Other(format!(
+            "this copy is {WRITES_NO_RESTORE}{}",
+            fix(WRITES_NO_RESTORE)
+        ))),
+        _ => Ok(()),
+    }
+}
+
 /// The join this copy is still trying, if any: one a member refused for
 /// good joins nothing, and judges nothing.
 fn joining(conn: &Connection) -> Result<Option<join::PendingJoin>> {
@@ -489,6 +513,7 @@ fn fix(why: &str) -> &'static str {
     match why {
         WRITES_OWN => "; another's takes a code made with --any-entry",
         WRITES_NO_META => "; a member writes it",
+        WRITES_NO_RESTORE => "; a member restores it",
         _ if why.starts_with(WRITES_FIELDS) => "; a code whose --fields name it writes it",
         _ => "",
     }

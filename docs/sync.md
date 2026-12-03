@@ -174,6 +174,13 @@ of one key, or a delete against a concurrent edit, leave the entry's
 `datum check` and `datum conflicts` show until an edit that saw both settles
 it (`datum conflicts resolve`).
 
+An entry brought in by `datum db restore --merge` (or `rename --merge`) where
+another holds its place lands under the entry it went under on the copy that
+restored it, on every copy in any order, because its op names everything that
+copy held and every copy applies it after those. As with any op, that holds
+only while the op is honest about what it names. A writer brings no entry in
+this way: every copy refuses it.
+
 `datum sync check` reads this copy's rows against its ops, and says what waits
 on sync: notices not yet acknowledged, a member's newer schema, changes no
 other device has after a day. `datum check` checks this copy alone, and reads

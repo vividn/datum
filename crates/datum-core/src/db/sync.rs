@@ -761,13 +761,16 @@ impl Op {
 
     /// Had the copy that made this op seen `other`? A `restore` is a
     /// backup's entry, signed by the copy it is restored on ([`restore`]):
-    /// it saw what its `deps` name, and none of that copy's ops since.
+    /// it saw nothing, and its `deps` only order its apply after what that
+    /// copy held, so it lands under the entry it landed under there
+    /// (da-oeeus).
     fn saw(&self, other: &Op) -> bool {
-        self.kind != "restore" && self.endpoint == other.endpoint && self.seq > other.seq
-            || self
-                .deps
-                .get(&other.endpoint)
-                .is_some_and(|s| *s >= other.seq)
+        self.kind != "restore"
+            && (self.endpoint == other.endpoint && self.seq > other.seq
+                || self
+                    .deps
+                    .get(&other.endpoint)
+                    .is_some_and(|s| *s >= other.seq))
     }
 }
 
@@ -890,7 +893,10 @@ fn push(
     // A create or a slug's move saw everything this copy holds: where another
     // entry had been, and whether it had left ([`met`], da-vkeg0, da-8mh8i).
     // A create always names its own endpoint, told so from one signed before.
-    let of = (kind != "create" && effect["set"].get("slug").is_none()).then_some(head.0);
+    // A restore names it all too, so every copy applies it where this one did,
+    // though it saw none of it ([`Op::saw`], da-oeeus).
+    let of = (!matches!(kind, "create" | "restore") && effect["set"].get("slug").is_none())
+        .then_some(head.0);
     let mut deps = vector_where(conn, of)?;
     if of.is_none() {
         deps.entry(ep.id.clone()).or_insert(0);
@@ -1176,7 +1182,8 @@ pub(super) fn made_seeing(conn: &Connection, a: &str, b: &str) -> Result<Option<
 /// 3: da-8mh8i. A row that came to a create's slug having seen it is not met by it.
 /// 4: da-vwyug. A create with no deps meets every entry that held its slug.
 /// 5: da-m81r5. Entries are met both ways, and all a create meets are one.
-pub(crate) const FOLD_RULE: u32 = 5;
+/// 6: da-oeeus. A restore's `deps` order its apply and are not what it saw.
+pub(crate) const FOLD_RULE: u32 = 6;
 
 /// The row an entry's ops make, folded in [`Op::order`]. `base` is
 /// the row to start from when the first op is not a create.
@@ -1722,9 +1729,10 @@ fn rederive(conn: &Connection, hid: &str, kind: ChangeKind) -> Result<()> {
 /// instant a live entry holds gets a row of its own and a `restore` op that
 /// saw none of that entry's ops ([`Op::saw`]). What the entry shows and its
 /// `conflicts` are then the fold's ([`write_merged`]), the same on every
-/// copy the op reaches. The row's hid is new, so the op's `deps` are empty
-/// and its only create is the restore on every copy, and the changes are
-/// the command's own, so one `undo` takes the row back out
+/// copy the op reaches. The row's hid is new, so its only create is the
+/// restore on every copy; its `deps` name all this copy held, so every copy
+/// applies it under the entry it lands under here (da-oeeus). The changes
+/// are the command's own, so one `undo` takes the row back out
 /// ([`TAKEN_BACK`]). The slug of the entry it shows in; none when that
 /// entry's own row, or a live one under it, has its content `hash` already.
 pub(super) fn restore(conn: &Connection, incoming: &Entry, hash: &str) -> Result<Option<Slug>> {
@@ -1764,6 +1772,7 @@ pub(super) fn restore_row(conn: &Connection, row: &Entry) -> Result<()> {
     if let Some(why) = read_only(conn, &ep)? {
         return Err(DatumError::Other(why.into()));
     }
+    writer::may_restore(conn, &ep)?;
     // An entry older than its ops is signed as it stands first: a baseline
     // this copy signed after the restore would have seen it.
     for b in &blockers(conn, row)? {

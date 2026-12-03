@@ -226,7 +226,7 @@ mod tests {
             (
                 "slugs",
                 2,
-                "81f15e534ba8db8da53df946215bd741dd753d2b14e6076198df4dc496ad37ea",
+                "9b3280f5cfb483cbf9502ffdcc59eebeb315e284096036132935afe3ce099e02",
             ),
             (
                 "integrity",

@@ -1300,6 +1300,58 @@ fn a_writers_create_at_a_members_entry_merges_and_owns_nothing() {
     }
 }
 
+/// A writer brings no entry in as a restore (da-oeeus, ístina on #2340): a
+/// restore's `deps` order where it lands, and its signer writes them, so one
+/// too short would land where it arrived. A `restore` op a writer signs all
+/// the same, at a member's entry's slug, is refused by the member's fold, the
+/// entry as it was; and the writer's own `db restore --merge` of its own
+/// entry, moved, deleted and logged again, is refused before it signs anything.
+#[test]
+fn a_writers_restore_is_refused_by_every_fold_and_on_its_own_copy() {
+    let (a, _) = chained();
+    let w = Copy::new();
+    admit_writer(&a, &w, &["--fields", "coffee"]);
+    a.ok(&["occur", "coffee", "-y", "-t", "9:00", "x=1"]);
+    let theirs = a.query("SELECT hid FROM entries WHERE field = 'coffee'");
+    let at = |k: &str| a.query(&format!("SELECT {k} FROM entries WHERE hid = '{theirs}'"));
+    let (slug, of) = (at("slug"), at("create_time"));
+    let (mine, create) = coffee_with(&w, &a, &slug, &of, 1, &["x=7"]);
+    let mut op = json(&create);
+    op["kind"] = "restore".into();
+    let out = a.run(&["sync", "pipe", "apply"], &signed_as(&w, &a, op));
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        text.contains("it brings no entry in as a restore"),
+        "{text}"
+    );
+    assert_eq!(x_shown(&a, &theirs), "1");
+    let refused = format!("SELECT applied FROM ops WHERE endpoint = '{}'", w.id());
+    assert_eq!(a.query(&refused), "2");
+
+    let backup = w.tmp.path().join("backup.jsonl");
+    let backup = backup.to_str().unwrap();
+    w.ok(&["db", "backup", backup]);
+    w.ok(&["retime", &mine, "-y", "-t", "10:00"]);
+    w.ok(&["del", &mine]);
+    w.ok(&["occur", "coffee", "-y", "-t", "9:00", "x=8"]);
+    let live = w.query(&format!(
+        "SELECT hid FROM entries WHERE field = 'coffee' AND hid != '{mine}'"
+    ));
+    let out = w.run(&["db", "restore", backup, "--merge", "--yes"], "");
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{text}");
+    assert!(
+        text.contains("this copy is a writer in the sync chain: it brings no entry in"),
+        "{text}"
+    );
+    assert!(text.contains("; a member restores it"), "{text}");
+    assert_eq!(
+        w.query("SELECT COUNT(*) FROM ops WHERE kind = 'restore'"),
+        "0"
+    );
+    assert_eq!(x_shown(&w, &live), "8");
+}
+
 /// A member's retime moving its entry onto a writer's entry's slug, made
 /// before it held the writer's, is one entry with it once both meet
 /// (da-7piyf): a `set` that merges, which the rejudge on a create never saw.
@@ -1820,4 +1872,103 @@ fn two_entries_end_on_one_survivor_in_every_order_the_create_earlier() {
 #[test]
 fn two_entries_end_on_one_survivor_in_every_order_the_create_later() {
     ends_on_one_survivor_in_every_order(true, 1);
+}
+
+/// [`ends_on_one_survivor_in_every_order`] with a restore (da-m81r5, ístina
+/// on #2325): `a` logs 9:00 and is backed up, then moves the entry to 10:00
+/// and deletes it, and logs 9:00 again; `b`, holding all of it, restores the
+/// backup with `--merge`, which makes the backup's entry one with the live
+/// one. Each op goes to a fresh copy in every order, and every copy ends as
+/// `b` did: the restored row under the live entry, the tombstone its own.
+/// The restore's `deps` hold it until a copy holds what `b` held, so it
+/// lands under what `b`'s landed under (da-oeeus): before them, it landed
+/// under whatever held its slug as it arrived, and stayed there.
+#[test]
+fn a_restore_ends_on_one_survivor_in_every_order() {
+    let (a, b) = chained();
+    let orders = every_order(4);
+    let copies: Vec<Copy> = (0..orders.len())
+        .map(|i| {
+            let c = Copy::new();
+            admit(&a, &c, &format!("c{i}"), None);
+            c
+        })
+        .collect();
+    for c in std::iter::once(&b).chain(&copies) {
+        assert!(a.send(c).0, "c holds the chain");
+    }
+    let head = |c: &Copy| {
+        c.query(&format!(
+            "SELECT COALESCE(MAX(seq), 0) FROM ops WHERE endpoint = '{}'",
+            c.id()
+        ))
+    };
+    let since = |c: &Copy, from: &str| {
+        c.query(&format!(
+            "SELECT group_concat(body, char(10)) FROM
+               (SELECT body FROM ops WHERE endpoint = '{}' AND seq > {from} ORDER BY seq)",
+            c.id()
+        ))
+    };
+    let mut units = Vec::new();
+    let from = head(&a);
+    a.ok(&["occur", "coffee", "-y", "-t", "9:00", "x=1"]);
+    units.push(since(&a, &from));
+    let gone = a.query("SELECT hid FROM entries WHERE field = 'coffee'");
+    let backup = a.tmp.path().join("backup.jsonl");
+    let backup = backup.to_str().unwrap();
+    a.ok(&["db", "backup", backup]);
+    let from = head(&a);
+    a.ok(&["retime", &gone, "-y", "-t", "10:00"]);
+    a.ok(&["del", &gone]);
+    units.push(since(&a, &from));
+    let from = head(&a);
+    a.ok(&["occur", "coffee", "-y", "-t", "9:00", "x=2"]);
+    units.push(since(&a, &from));
+    let live = a.query(&format!(
+        "SELECT hid FROM entries WHERE field = 'coffee' AND hid != '{gone}'"
+    ));
+    assert!(a.send(&b).0, "b holds all of a's");
+    let from = head(&b);
+    b.ok(&["db", "restore", backup, "--merge", "--yes"]);
+    units.push(since(&b, &from));
+    let restored = b.query(&format!(
+        "SELECT hid FROM entries WHERE field = 'coffee' AND hid NOT IN ('{gone}', '{live}')"
+    ));
+    assert_eq!(
+        b.query(&format!(
+            "SELECT superseded_by FROM entries WHERE hid = '{restored}'"
+        )),
+        live
+    );
+
+    let shown =
+        "SELECT COUNT(*) FROM entries WHERE field = 'coffee' AND superseded_by IS NULL AND deleted_at IS NULL";
+    let hash = b.hash();
+    let mut wrong = Vec::new();
+    for (c, order) in std::iter::once((&b, &vec![])).chain(copies.iter().zip(&orders)) {
+        for &i in order {
+            c.ok_in(&["sync", "pipe", "apply"], &units[i]);
+        }
+        let root = |hid: &str| {
+            c.query(&format!(
+                "SELECT COALESCE(superseded_by, hid) FROM entries WHERE hid = '{hid}'"
+            ))
+        };
+        let ends = (
+            c.query(shown),
+            root(&live) == live,
+            root(&restored) == live,
+            root(&gone) == gone,
+            c.hash() == hash,
+        );
+        if ends != ("1".to_string(), true, true, true, true) {
+            wrong.push(format!("{order:?}: {ends:?}"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "(shown, live, restored under live, tombstone its own, hash):\n{}",
+        wrong.join("\n")
+    );
 }
