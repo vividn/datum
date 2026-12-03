@@ -90,44 +90,6 @@ async function newPasskey(page) {
 	await page.locator('dialog.ask').getByRole('button', { name: 'make' }).click();
 }
 
-const BRAND = '.prompt-bar .brand';
-const DBS = '[role="menu"][aria-label="databases"]';
-/** The app up again after a load the page itself began. */
-async function upAgain(page) {
-	await page.locator('.prompt-bar input:not([data-starting])').waitFor();
-	await page.waitForFunction(() => typeof window.datum?.run === 'function');
-}
-/** The logo's menu opened, once the page is up. */
-async function openDbs(page) {
-	await upAgain(page);
-	if (!(await page.locator(DBS).count())) await page.locator(BRAND).click();
-	await page.locator(DBS).waitFor();
-}
-/** Each database the logo's menu lists, and whose it says it is (da-wfa65). */
-const kinds = (page) =>
-	page.locator(`${DBS} button[role="menuitemradio"]`).evaluateAll((all) =>
-		Object.fromEntries(
-			all.map((b) => [
-				[...b.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('').trim(),
-				b.querySelector('.aside')?.textContent ?? null
-			])
-		)
-	);
-/** Every PRF output the page's passkey gives from here on, the last kept across a load: what the returned function reads. */
-async function prfs(page) {
-	await page.evaluate(() => {
-		const c = navigator.credentials;
-		const get = c.get.bind(c);
-		c.get = async (o) => {
-			const cred = await get(o);
-			const first = cred?.getClientExtensionResults().prf?.results?.first;
-			if (first) sessionStorage.setItem('test.prf', [...new Uint8Array(first)].map((x) => x.toString(16).padStart(2, '0')).join(''));
-			return cred;
-		};
-	});
-	return () => page.evaluate(() => sessionStorage.getItem('test.prf'));
-}
-
 describe('signing in to sync with a passkey', () => {
 	for (const [width, viewport] of [
 		['desktop', AT_DATUM_DAY.viewport],
@@ -287,8 +249,7 @@ describe('signing in to sync with a passkey', () => {
 		}, AT_DATUM_DAY);
 	});
 
-	test('signed in, «Use login key as admin» makes no passkey: the chain’s admins are the account and the passkey signed in with, its record is published, and it approves the chain’s acts (da-wsx4k, da-3y39q, da-wfa65)', async () => {
-		const pkarr = pkarrRelay();
+	test('signed in, «Use login key as admin» makes no passkey: the chain’s admin is the one signed in with, and it approves the chain’s acts (da-wsx4k, da-3y39q)', async () => {
 		await withWallClock(async (app) => {
 			const { page } = app;
 			const passkey = await authenticator(page, { hasPrf: true });
@@ -297,35 +258,28 @@ describe('signing in to sync with a passkey', () => {
 			assert.equal((await app.run(['sync', 'new-invite'])).code, 0);
 			await newPasskey(page);
 			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
-			const key = await page.locator(`${WIDGET} .signed-in`).getAttribute('title');
 			assert.equal((await credentials(passkey)).length, 1);
 			const chain = page.locator(`${WIDGET} .chain[data-db="datum"]`);
 			await chain.getByRole('button', { name: 'Use login key as admin' }).click();
-			await chain.locator('.admin').first().waitFor();
+			await chain.locator('.admin').waitFor();
 			assert.equal((await credentials(passkey)).length, 1);
 			assert.equal(await page.locator('dialog.ask').count(), 0);
 			const { admins } = await chainOf(app);
-			// The account key, so the account's record lists the chain (da-wfa65), and the passkey signed in with.
 			assert.deepEqual(
 				admins.map((a) => [a.key.replace(/^(es256|eddsa):.*/, 'passkey'), a.label]),
-				[
-					[key, 'account'],
-					['passkey', 'my phone']
-				]
+				[['passkey', 'my phone']]
 			);
-			await settled(app);
-			assert.equal(pkarr.held.size, 1);
 			// Locked by it, an act asks it once, and is done.
 			const before = await asked(passkey);
 			const made = await act(app, ['sync', 'new-invite']);
 			assert.equal(made.code, 0, made.stderr);
 			assert.equal(await asked(passkey), before + 1);
 			assert.equal(await page.locator(`${WIDGET} .failure`).count(), 0);
-		}, { ...AT_DATUM_DAY, prepare: pkarr.prepare });
+		}, { ...AT_DATUM_DAY, prepare: pkarrRelay().prepare });
 	});
 
 	for (const hint of [true, false])
-		test(`signed in, a reload later, «Use login key as admin» on a chain unlocked asks the sign-in passkey once and makes it and the account the admins again, ${hint ? 'with' : 'without'} this browser’s hint of it, and makes no passkey (da-eyxgc, da-3y39q)`, async () => {
+		test(`signed in, a reload later, «Use login key as admin» on a chain unlocked asks the sign-in passkey once and makes it the admin again, ${hint ? 'with' : 'without'} this browser’s hint of it, and makes no passkey (da-eyxgc, da-3y39q)`, async () => {
 			await withWallClock(async (app) => {
 				const { page } = app;
 				const passkey = await authenticator(page, { hasPrf: true });
@@ -335,14 +289,11 @@ describe('signing in to sync with a passkey', () => {
 				await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
 				const chain = page.locator(`${WIDGET} .chain[data-db="datum"]`);
 				await chain.getByRole('button', { name: 'Use login key as admin' }).click();
-				await chain.locator('.admin').first().waitFor();
-				const admins = (await chainOf(app)).admins.map((a) => a.key);
-				assert.equal(admins.length, 2);
-				// Unlocked: its two admins removed, the passkey approving.
-				for (const [label, last] of [['my phone', false], ['account', true]]) {
-					const removed = await act(app, ['sync', 'admin', 'remove', label, ...(last ? ['--allow-unlock'] : [])]);
-					assert.equal(removed.code, 0, removed.stderr);
-				}
+				await chain.locator('.admin').waitFor();
+				const [admin] = (await chainOf(app)).admins;
+				// Unlocked: its one admin removed, the passkey approving.
+				const unlocked = await act(app, ['sync', 'admin', 'remove', admin.label, '--allow-unlock']);
+				assert.equal(unlocked.code, 0, unlocked.stderr);
 				assert.deepEqual((await chainOf(app)).admins, []);
 				// A tab that proved nothing yet, and, without the hint, as a browser the passkey was synced to.
 				if (!hint) await page.evaluate((k) => localStorage.removeItem(k), PASSKEYS);
@@ -350,10 +301,10 @@ describe('signing in to sync with a passkey', () => {
 				await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
 				const calls = await countCalls(page);
 				await chain.getByRole('button', { name: 'Use login key as admin' }).click();
-				await chain.locator('.admin').first().waitFor();
+				await chain.locator('.admin').waitFor();
 				assert.deepEqual(
 					(await chainOf(app)).admins.map((a) => a.key),
-					admins
+					[admin.key]
 				);
 				assert.deepEqual(await calls(), { get: 1, create: 0 });
 				assert.equal((await credentials(passkey)).length, 1);
@@ -378,7 +329,7 @@ describe('signing in to sync with a passkey', () => {
 			await use.waitFor();
 			const calls = await countCalls(page);
 			await use.click();
-			await chain.locator('.admin').first().waitFor();
+			await chain.locator('.admin').waitFor();
 			assert.deepEqual(
 				(await chainOf(app)).admins.map((a) => [a.key, a.label]),
 				[[key, 'account']]
@@ -529,7 +480,7 @@ describe('signing in to sync with a passkey', () => {
 			await page.evaluate((k) => localStorage.removeItem(k), PASSKEYS);
 			assert.equal((await act(app, ['sync', 'new-invite'])).code, 0);
 			const chain = page.locator(`${WIDGET} .chain[data-db="datum"]`);
-			await chain.locator('.admin').first().waitFor();
+			await chain.locator('.admin').waitFor();
 			// The older passkey away as the move asks it: the chain is not moved, and the widget says so.
 			const [older] = await credentials(passkey);
 			await cdp.send('WebAuthn.removeCredential', { authenticatorId, credentialId: older.credentialId });
@@ -572,7 +523,7 @@ describe('signing in to sync with a passkey', () => {
 			assert.deepEqual(await admins(), [[key, 'account']]);
 			// «Add passkey» is approved by the true passkey, which is not the key stored: refused, nothing written.
 			const chain = page.locator(`${WIDGET} .chain[data-db="datum"]`);
-			await chain.locator('.admin').first().waitFor();
+			await chain.locator('.admin').waitFor();
 			await chain.getByRole('button', { name: 'Add passkey' }).click();
 			await page.locator(`${WIDGET} .failure`).waitFor();
 			assert.match(await page.locator(`${WIDGET} .failure`).innerText(), /not the one kept for your account/);
@@ -580,7 +531,7 @@ describe('signing in to sync with a passkey', () => {
 			// The true key, unproven after a reload, is proven by the approval and added.
 			await write(made);
 			await app.reload();
-			await chain.locator('.admin').first().waitFor();
+			await chain.locator('.admin').waitFor();
 			await chain.getByRole('button', { name: 'Add passkey' }).click();
 			await until(() => chain.locator('.admin').count(), (n) => n === 2);
 			assert.equal(await page.locator(`${WIDGET} .failure`).count(), 0);
@@ -589,121 +540,6 @@ describe('signing in to sync with a passkey', () => {
 				['passkey', 'my phone']
 			]);
 		}, { ...AT_DATUM_DAY, prepare: pkarrRelay().prepare });
-	});
-
-	test('signed in, `new database` offers a switch, on: the database is the account’s as it opens, one passkey tap, its record published, and a second device signed in joins it; the logo’s menu says whose each is (da-wfa65)', async () => {
-		const pkarr = pkarrRelay();
-		await withWallClock(async (app) => {
-			const { page } = app;
-			const passkey = await authenticator(page, { hasPrf: true });
-			await app.goto('/sync');
-			await newPasskey(page);
-			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
-			const key = await page.locator(`${WIDGET} .signed-in`).getAttribute('title');
-			const prf = await prfs(page);
-			await openDbs(page);
-			await until(() => kinds(page), (k) => k.datum === 'local');
-
-			// A name already here, the switch left on: it opens as it is, and nothing is asked or taken (vremya on #2322).
-			const before = await asked(passkey);
-			await page.locator(`${DBS} button`, { hasText: 'new database' }).click();
-			const dialog = page.locator('dialog.ask');
-			assert.equal(await dialog.getByRole('switch').isChecked(), true);
-			await dialog.locator('input:not([role="switch"])').fill('datum');
-			await dialog.getByRole('button', { name: 'open it' }).click();
-			await dialog.waitFor({ state: 'detached' });
-			assert.equal((await chainOf(app)).chain, null);
-			assert.equal(pkarr.held.size, 0);
-			assert.equal(await asked(passkey), before);
-			await openDbs(page);
-			await until(() => kinds(page), (k) => k.datum === 'local');
-
-			await page.locator(`${DBS} button`, { hasText: 'new database' }).click();
-			const toggle = dialog.getByRole('switch');
-			assert.equal(await toggle.isChecked(), true, 'signed in, a new database is the account’s by default');
-			assert.match(await dialog.locator('label.switch').innerText(), /your account’s/);
-			await dialog.locator('input:not([role="switch"])').fill('ours');
-			await dialog.getByRole('button', { name: 'open it' }).click();
-			await page.waitForURL(/[?&]db=ours\b/);
-			await upAgain(page);
-			assert.equal(await asked(passkey), before + 1);
-			// The account's chain, listed in the record the relay holds before the page moved.
-			const ours = JSON.parse((await app.run(['--db', 'ours', 'sync', 'chain', 'list', '--json'])).stdout);
-			assert.ok(ours.chain);
-			assert.equal(ours.admins[0].key, key);
-			assert.equal(pkarr.held.size, 1);
-			await openDbs(page);
-			await until(() => kinds(page), (k) => k.ours === 'your account’s' && k.datum === 'local');
-
-			// Another device of the account finds it in the record and joins it, no invite from anyone.
-			await withWallClock(async (b) => {
-				assert.equal(await signIn(b, await prf()), key);
-				assert.equal(await b.page.evaluate((p) => window.datum.sync.accountRecord(p), await prf()), true);
-				const joined = JSON.parse((await b.run(['--db', 'ours', 'sync', 'chain', 'list', '--json'])).stdout);
-				assert.equal(joined.chain ?? joined.pending_join?.chain, ours.chain, JSON.stringify(joined));
-			}, {
-				prepare: async (context) => {
-					await relayed(relay)(context);
-					await pkarr.prepare(context);
-				}
-			});
-		}, { ...AT_DATUM_DAY, prepare: pkarr.prepare });
-	});
-
-	test('signed in, `new database` with its switch off is local and listed nowhere; «make one your account’s» in the logo’s menu takes one in a chain with no admin, as «Use login key as admin» does, and publishes it (da-wfa65)', async () => {
-		const pkarr = pkarrRelay();
-		await withWallClock(async (app) => {
-			const { page } = app;
-			const passkey = await authenticator(page, { hasPrf: true });
-			await app.goto('/sync');
-			// An open chain, started signed out: shared, and no one's.
-			assert.equal((await app.run(['sync', 'new-invite'])).code, 0);
-			await newPasskey(page);
-			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
-			const key = await page.locator(`${WIDGET} .signed-in`).getAttribute('title');
-			await openDbs(page);
-			await until(() => kinds(page), (k) => k.datum === 'shared');
-
-			await page.locator(`${DBS} button`, { hasText: 'new database' }).click();
-			const dialog = page.locator('dialog.ask');
-			await dialog.getByRole('switch').click();
-			assert.match(await dialog.locator('label.switch').innerText(), /local: only on this device/);
-			await dialog.locator('input:not([role="switch"])').fill('mine');
-			const before = await asked(passkey);
-			await dialog.getByRole('button', { name: 'open it' }).click();
-			await page.waitForURL(/[?&]db=mine\b/);
-			await upAgain(page);
-			assert.equal(await asked(passkey), before, 'a local database asked the passkey');
-			assert.equal(JSON.parse((await app.run(['--db', 'mine', 'sync', 'chain', 'list', '--json'])).stdout).chain, null);
-			assert.equal(pkarr.held.size, 0);
-			await openDbs(page);
-			await until(() => kinds(page), (k) => k.mine === 'local' && k.datum === 'shared');
-
-			// The open chain made the account's from the menu, one passkey tap; the relay refusing the first publish,
-			// «try again» adds no admin twice and publishes.
-			let refused = 0;
-			await page.context().route('https://pkarr.test/pkarr/*', (route) =>
-				route.request().method() === 'PUT' && !refused++ ? route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' } }) : route.fallback()
-			);
-			await page.locator(`${DBS} button`, { hasText: 'make one your account’s' }).click();
-			const takes = page.locator('[role="menu"][aria-label="make one your account’s"]');
-			// Taking a shared one locks it for the devices in it, and the choice says so.
-			assert.deepEqual(await takes.locator('button').allInnerTexts(), ['datum (shared: locks it for its members)', 'mine']);
-			await takes.locator('button', { hasText: 'datum' }).click();
-			const failed = page.locator('dialog.confirm');
-			await failed.waitFor();
-			assert.match(await failed.innerText(), /datum is not your account’s: the account record could not be published \(500\)/);
-			const datum = async () => JSON.parse((await app.run(['--db', 'datum', 'sync', 'chain', 'list', '--json'])).stdout).admins.map((a) => a.key);
-			const admins = await datum();
-			assert.equal(admins[0], key);
-			await failed.getByRole('button', { name: 'try again' }).click();
-			await until(() => pkarr.held.size, (n) => n === 1);
-			assert.deepEqual(await datum(), admins);
-			assert.equal(await asked(passkey), before + 2);
-			await openDbs(page);
-			await until(() => kinds(page), (k) => k.datum === 'your account’s' && k.mine === 'local');
-			assert.equal(await page.locator('dialog.confirm').count(), 0);
-		}, { ...AT_DATUM_DAY, prepare: pkarr.prepare });
 	});
 
 	test('a passkey that gives no PRF is said plainly, and the tab stays signed out', async () => {

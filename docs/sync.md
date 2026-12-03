@@ -99,14 +99,8 @@ same on every device the passkey is on, and an account key is derived from it
 (HKDF-SHA256, info `datum account key v1`). A chain started while signed in
 has that key as its admin, so it is locked and the account's, and the passkey
 itself as an admin passkey, so one passkey signs in and approves; on a chain with no
-admin, «Use login key as admin» asks that passkey once and adds the account key
-and, where this device learned its public key, the passkey, and makes none.
-Signed in, the logo's database menu says whose each database is: your
-account's, local, or shared in another chain. «make one your account's» does
-the same for a local database or one in a chain with no admin, and `new
-database` has a switch, on by default, that makes the new one your account's
-as it is created. Your account's databases are what a device signing in to the
-account finds and joins.
+admin, «Use login key as admin» asks that passkey once and adds it, or, where
+this device never learned its public key, the account key, and makes none.
 The CLI takes the account key alone, `datum sync admin add '{"account":"ed25519:<hex>"}'`,
 only where it is the account signed in there (`DATUM_ACCOUNT`, else `datum sync login`'s): another
 account's is refused while `DATUM_ACCOUNT` names one, and one it cannot prove would lock an open chain
