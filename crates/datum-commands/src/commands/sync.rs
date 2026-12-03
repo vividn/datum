@@ -863,6 +863,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             read,
             seal,
             approve,
+            renew,
         } => {
             let a = account()?.context(NOT_SIGNED_IN)?;
             let key = a.key.clone();
@@ -870,31 +871,15 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             let opened = |body: &str| account::open(body, &a.public, &a.seal);
             let sign = || a.sign().context(ASK_PASSKEY);
             if record {
-                let mut mine = account::Record {
-                    relay,
-                    chains: Vec::new(),
-                };
-                for (name, path, _) in super::sync_grid::chains(db)? {
-                    let listed = match db
-                        .path()
-                        .is_some_and(|p| p.canonicalize().ok() == Some(path.clone()))
-                    {
-                        true => db.sync_account_listed(&key, &name)?,
-                        false => Db::open_read_only(&path.to_string_lossy())?
-                            .sync_account_listed(&key, &name)?,
-                    };
-                    mine.chains.extend(listed);
+                out["body"] = record_body(db, &a, relay, with.as_deref())?.into();
+            }
+            if renew {
+                #[cfg(feature = "net")]
+                {
+                    out["renew"] = renew_record(db, &a)?.into();
                 }
-                let held = with.as_deref().filter(|w| opened(w).is_some());
-                let mine = account::union(mine, held.and_then(opened));
-                let now = chrono::Utc::now().timestamp_micros() as u64;
-                let micros = account::stamp(now, held);
-                out["body"] = match mine.chains.is_empty() {
-                    true => Value::Null,
-                    false => account::publish(&mine, &sign()?, &a.seal, micros)
-                        .map_err(anyhow::Error::msg)?
-                        .into(),
-                };
+                #[cfg(not(feature = "net"))]
+                bail!("the account's chain list is renewed by a native datum");
             }
             if let Some(hex) = read {
                 let r = opened(&hex).context("not this account's record")?;
@@ -1469,6 +1454,182 @@ impl Account {
     }
 }
 
+/// The account record to publish (da-rnxp4), as a pkarr relay's body, hex:
+/// the account's chains this install is in, reached by `relay` when not
+/// n0's, and those the record the relay held (`held`, hex) lists besides;
+/// None with no chain to list. It signs, so only with the PRF output.
+fn record_body(
+    db: &Db,
+    a: &Account,
+    relay: Option<String>,
+    held: Option<&str>,
+) -> Result<Option<String>> {
+    let mut mine = account::Record {
+        relay,
+        chains: Vec::new(),
+    };
+    for (name, path, _) in super::sync_grid::chains(db)? {
+        let listed = match db
+            .path()
+            .is_some_and(|p| p.canonicalize().ok() == Some(path.clone()))
+        {
+            true => db.sync_account_listed(&a.key, &name)?,
+            false => {
+                Db::open_read_only(&path.to_string_lossy())?.sync_account_listed(&a.key, &name)?
+            }
+        };
+        mine.chains.extend(listed);
+    }
+    let opened = |body: &str| account::open(body, &a.public, &a.seal);
+    let held = held.filter(|w| opened(w).is_some());
+    let mine = account::union(mine, held.and_then(opened));
+    if mine.chains.is_empty() {
+        return Ok(None);
+    }
+    let now = chrono::Utc::now().timestamp_micros() as u64;
+    let sign = a.sign().context(ASK_PASSKEY)?;
+    let body = account::publish(&mine, &sign, &a.seal, account::stamp(now, held));
+    Ok(Some(body.map_err(anyhow::Error::msg)?))
+}
+
+#[cfg(feature = "net")]
+/// How long n0's pkarr relay keeps the account record past its signing
+/// (iroh-dns-server's eviction, measured in da-6vmak): a PUT of the same
+/// bytes keeps it no longer, so only signing again does.
+pub(super) const RECORD_KEPT_SECS: u64 = 7 * 86_400;
+
+#[cfg(feature = "net")]
+/// The account record's URL on the pkarr relay, `DATUM_SYNC_PKARR` or n0's.
+fn record_url(public: &[u8; 32]) -> String {
+    let relay =
+        std::env::var("DATUM_SYNC_PKARR").unwrap_or_else(|_| "https://dns.iroh.link/pkarr".into());
+    format!("{}/{}", relay.trim_end_matches('/'), account::z32(public))
+}
+
+#[cfg(feature = "net")]
+/// `curl` to `url` (as `datum upgrade` fetches), `put` the body of a PUT,
+/// waiting `secs` at most: the HTTP status and what came back.
+fn relay_call(url: &str, put: Option<&[u8]>, secs: u32) -> Result<(u16, Vec<u8>)> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut cmd = Command::new("curl");
+    cmd.args([
+        "-sS",
+        "--max-time",
+        &secs.to_string(),
+        "-o",
+        "-",
+        "-w",
+        "%{http_code}",
+    ]);
+    if put.is_some() {
+        cmd.args(["-X", "PUT", "-H", "Expect:", "--data-binary", "@-"]);
+    }
+    let mut child = cmd
+        .arg(url)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("running curl")?;
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(put.unwrap_or_default())?;
+    let got = child.wait_with_output()?;
+    let out = got.stdout;
+    let code = (out.len() >= 3)
+        .then(|| {
+            std::str::from_utf8(&out[out.len() - 3..])
+                .ok()?
+                .parse()
+                .ok()
+        })
+        .flatten();
+    match code {
+        Some(code) if got.status.success() => Ok((code, out[..out.len() - 3].to_vec())),
+        _ => bail!("{url}: {}", String::from_utf8_lossy(&got.stderr).trim()),
+    }
+}
+
+#[cfg(feature = "net")]
+/// The record the relay holds for the account, hex; None where it holds none.
+/// `secs` the most it waits: `sync status` waits less than a renewal does.
+fn relay_record(public: &[u8; 32], secs: u32) -> Result<Option<String>> {
+    match relay_call(&record_url(public), None, secs)? {
+        (200, body) => Ok(Some(hexed(&body))),
+        (404, _) => Ok(None),
+        (code, _) => bail!("the pkarr relay answered {code}"),
+    }
+}
+
+#[cfg(feature = "net")]
+/// When the account record the relay holds (`held`, hex) lapses there, in
+/// words: its signed time, the seq, and the relay's 7 days.
+fn lapses(held: &str) -> Option<String> {
+    // `sig ‖ seq ‖ packet`: the seq, a u64, after the 64 bytes of signature
+    // (account.rs's `SIG..SEQ`; the tests' `common/pkarr.rs` `seq` reads it too).
+    let micros = u64::from_str_radix(held.get(128..144)?, 16).ok()?;
+    let at = chrono::DateTime::from_timestamp_micros(micros as i64)?
+        + chrono::Duration::seconds(RECORD_KEPT_SECS as i64);
+    Some(on_readers_clock(&at.to_rfc3339(), "%Y-%m-%d %H:%M"))
+}
+
+#[cfg(feature = "net")]
+/// Said where this copy holds no key that signs the account record.
+const RENEW_HOW: &str = "this copy keeps no key that signs it, so only your passkey renews it: Sync on datum.day («Renew with passkey»), or `datum sync login` again";
+
+#[cfg(feature = "net")]
+/// The account's chain list on the relay (da-j4e60), re-signed where `a`
+/// holds the PRF output: the account's chains this install is in and what
+/// the relay held besides, put on the relay so it lapses 7 days on. Where
+/// `a` signs nothing, it says when the list lapses and how to renew it.
+/// What `sync daemon run` does daily and `sync login` as it signs in.
+pub(super) fn renew_record(db: &Db, a: &Account) -> Result<String> {
+    let held = relay_record(&a.public, 10)?;
+    if !a.signs() {
+        return Ok(record_said(held.as_deref(), false));
+    }
+    // One that does not open here (an empty answer, a newer datum's format)
+    // would be dropped from the union: its chains are left as they are.
+    let opens = |h: &str| account::open(h, &a.public, &a.seal).is_some();
+    ensure!(
+        held.as_deref().is_none_or(opens),
+        "the relay's chain list does not open here (a newer datum's?): left as it is"
+    );
+    let relay = std::env::var("DATUM_SYNC_RELAY").ok();
+    let Some(body) = record_body(db, a, relay, held.as_deref())? else {
+        return Ok("the account's chain list: no chain of the account's to list".into());
+    };
+    let bytes: Vec<u8> = (0..body.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&body[i..i + 2], 16))
+        .collect::<Result<_, _>>()?;
+    match relay_call(&record_url(&a.public), Some(&bytes), 10)? {
+        (200..=299, _) => Ok(format!(
+            "the account's chain list re-signed on the relay: it lapses {}",
+            lapses(&body).unwrap_or_default()
+        )),
+        (code, _) => bail!("the pkarr relay refused the account's chain list: {code}"),
+    }
+}
+
+#[cfg(feature = "net")]
+/// The account's chain list on the relay (`held`), for `sync status`.
+fn record_said(held: Option<&str>, signs: bool) -> String {
+    let how = match signs {
+        true => "a sync daemon holding the PRF output (`DATUM_ACCOUNT`) re-signs it daily",
+        false => RENEW_HOW,
+    };
+    match held.and_then(lapses) {
+        Some(at) => format!("the account's chain list on the relay lapses {at}: {how}"),
+        None => format!(
+            "⚠ the relay holds no chain list of the account's, so a device signing in finds none of its chains: {how}"
+        ),
+    }
+}
+
 /// Said where an act needs the account key and holds no PRF output.
 const ASK_PASSKEY: &str = "this needs your passkey: a device signed in keeps no key that signs for the account, so datum.day asks the passkey for it (`DATUM_ACCOUNT` set to its PRF output, hex, signs too)";
 
@@ -1563,6 +1724,12 @@ fn login(db: &Db) -> Result<()> {
     println!(
         "it reads your account's chains; it signs nothing for the account: each admin act asks your passkey"
     );
+    // The passkey's answer in hand, a sign-in renews the chain list as
+    // datum.day's does (da-j4e60), a lapsed one too.
+    match renew_record(db, &kept) {
+        Ok(said) => println!("{said}"),
+        Err(e) => eprintln!("⚠ the account's chain list was not renewed: {e:#}"),
+    }
     let body = match record {
         Ok(body) => body,
         Err(e) => {
@@ -2612,10 +2779,11 @@ fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -> Result<()
         .collect();
     // The account this copy is signed in to (da-mzqs4): one unreadable is no account.
     // One that does not read is no account, and said below.
-    let (signed, unread) = match account() {
-        Ok(a) => (a.map(|a| a.key), None),
+    let (signed_in, unread) = match account() {
+        Ok(a) => (a, None),
         Err(e) => (None, Some(format!("{e:#}"))),
     };
+    let signed = signed_in.as_ref().map(|a| a.key.clone());
     if json {
         let path = db.conn().path().unwrap_or_default();
         let name = std::path::Path::new(path)
@@ -2689,6 +2857,14 @@ fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -> Result<()
         below.push(format!(
             "signed in to account {key} — `datum sync logout` signs out"
         ));
+    }
+    // Where it lapses on the relay (da-j4e60): asked of the relay, in words alone.
+    #[cfg(feature = "net")]
+    if let Some(a) = &signed_in {
+        below.push(match relay_record(&a.public, 3) {
+            Ok(held) => record_said(held.as_deref(), a.signs()),
+            Err(e) => format!("⚠ the account's chain list on the relay was not read: {e:#}"),
+        });
     }
     if let Some(why) = &unread {
         below.push(format!("⚠ signed in to no account: {why}"));

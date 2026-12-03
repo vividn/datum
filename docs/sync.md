@@ -131,7 +131,11 @@ again does. So from day 5 the Sync widget of a signed-in tab says when the
 record lapses, with a button that asks your passkey once and signs it again.
 Once it has lapsed, the widget says so wherever a chain on this device is
 your account's, and the same button publishes it again, as does the next
-sign-in or approval on any device of the account.
+sign-in or approval on any device of the account. A terminal's `datum sync
+login` signs it again too, and `datum sync status` on a signed-in terminal
+says when it lapses. A sync daemon whose `DATUM_ACCOUNT` holds the passkey's
+secret (its PRF output) signs it again daily; one signed in by `login` keeps
+nothing that signs, so the passkey renews it.
 
 A terminal signs in by `datum sync login`: it prints a datum.day link, and
 opens it where it can. Open it on this computer or on a phone, sign in with

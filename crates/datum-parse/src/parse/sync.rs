@@ -212,7 +212,7 @@ pub(crate) fn parse_sync_cmd(tail: &[&str]) -> Result<SyncCommand> {
             let o = opts(
                 &mut rest,
                 &["invite", "relay", "with", "read", "seal", "approve"],
-                &["record"],
+                &["record", "renew"],
                 0..=0,
             )?;
             SyncCommand::Account {
@@ -223,6 +223,7 @@ pub(crate) fn parse_sync_cmd(tail: &[&str]) -> Result<SyncCommand> {
                 read: o.get("read"),
                 seal: o.get("seal"),
                 approve: o.get("approve"),
+                renew: o.on("renew"),
             }
         }
         "restore" => SyncCommand::Restore {

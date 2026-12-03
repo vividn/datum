@@ -718,3 +718,60 @@ fn a_daemon_installed_through_a_link_others_can_write_names_the_file() {
         "{said}"
     );
 }
+
+/// The daemon renews the account's chain list on the relay as it starts and
+/// daily after (da-j4e60), well inside the relay's 7 days: holding the PRF
+/// output, it signs it again, past the record the relay held; signed in to
+/// no account, it asks the relay nothing.
+#[test]
+fn the_daemon_renews_the_accounts_chain_list_and_a_copy_signed_out_asks_nothing() {
+    use crate::common::pkarr::{seq, Relay};
+    const PRF: &str = "0707070707070707070707070707070707070707070707070707070707070707";
+    let lines = |daemon: &mut Killed| {
+        let err = BufReader::new(daemon.0.stderr.take().unwrap());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            err.lines()
+                .map_while(Result::ok)
+                .try_for_each(|l| tx.send(l))
+        });
+        move |what: &str| {
+            while !rx
+                .recv_timeout(std::time::Duration::from_secs(20))
+                .unwrap_or_else(|_| panic!("the daemon saying «{what}» within 20s"))
+                .contains(what)
+            {}
+        }
+    };
+    for signed in [true, false] {
+        let (h, relay) = (Home::new(), Relay::start());
+        let account: &[(&str, &str)] = match signed {
+            true => &[("DATUM_ACCOUNT", PRF)],
+            false => &[],
+        };
+        let new = h.datum(&["sync", "new-invite"], account);
+        assert!(new.status.success(), "{new:?}");
+        let env = [account, &[("DATUM_SYNC_PKARR", relay.url.as_str())]].concat();
+        let mut daemon = h.spawn(&["sync", "daemon", "run"], &env);
+        let says = lines(&mut daemon);
+        match signed {
+            true => {
+                says("the account's chain list re-signed on the relay: it lapses");
+                let asked = relay.asked();
+                assert_eq!(asked.len(), 2, "{asked:?}");
+                let name = asked[1].strip_prefix("PUT ").unwrap();
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_micros() as u64;
+                let signed_at = seq(&relay.held(name).unwrap());
+                assert!(now - signed_at < 60_000_000, "{signed_at} at {now}");
+            }
+            // Renewed or not before the database is taken up: none asked.
+            false => {
+                says("data.db: syncing");
+                assert_eq!(relay.asked(), Vec::<String>::new());
+            }
+        }
+    }
+}

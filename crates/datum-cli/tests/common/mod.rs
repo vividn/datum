@@ -4,6 +4,10 @@
 //! full arg-parse → command-dispatch path, so behaviors like alias expansion,
 //! trailing verbs, and stacked-flag expansion are exercised end-to-end.
 
+// Only the `main` binary uses it; other binaries include `common` too.
+#[allow(dead_code)]
+pub mod pkarr;
+
 use datum_cli::cmd::dispatch_argv;
 use datum_core::db::Db;
 

@@ -953,7 +953,12 @@ again keeps the record: a signed-in tab reads when the relay's was signed (`reco
 no passkey), and past 5 days the Sync widget says when it lapses, with a button that asks
 the passkey once and signs it again; with none on the relay and a chain here whose admins
 include the account, it says a device signing in won't find them, the same button
-publishing it. Nothing asks unpressed. A publish is what this install holds united with what the
+publishing it. Nothing asks unpressed. Natively (da-j4e60), `sync login` signs it again
+with the PRF output in hand, and `sync daemon run` daily, as it starts and a day after
+(`RENEW_EVERY`), where `DATUM_ACCOUNT` holds a PRF output; a kept form signs nothing, so
+there it reads the relay alone, as `sync status` does, saying when the list lapses and that
+the passkey renews it (`renew_record` in `commands/sync.rs`, the hidden `sync account --renew`;
+the relay by `curl`, as `datum upgrade` fetches). A publish is what this install holds united with what the
 record held, so a device with none of its own publishes nothing. A packet's DNS part is
 1000 bytes: over it each chain keeps fewer members, down to one, and past one each
 (about ten chains) `--record` is refused, naming the most. `--read` lists the chains no

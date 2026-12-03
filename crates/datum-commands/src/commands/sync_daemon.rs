@@ -807,6 +807,26 @@ fn next_look(refused: bool, again: &mut Duration) -> Duration {
     wait
 }
 
+/// How often the daemon renews the account's chain list on the relay: a
+/// day, so a daemon down for days still renews before the relay's week.
+const RENEW_EVERY: Duration = Duration::from_secs(24 * 3600);
+const _: () = assert!(RENEW_EVERY.as_secs() * 5 <= super::sync::RECORD_KEPT_SECS);
+
+/// The account's chain list renewed, `path` the database to list from
+/// first; signed in to no account, nothing. What it did goes to the log.
+fn renew(path: &Path) {
+    let renewed = super::sync::account().and_then(|a| {
+        let Some(a) = a else { return Ok(None) };
+        let db = Db::open_read_only(&path.to_string_lossy())?;
+        super::sync::renew_record(&db, &a).map(Some)
+    });
+    match renewed {
+        Ok(Some(said)) => eprintln!("{said}"),
+        Ok(None) => {}
+        Err(e) => eprintln!("⚠ the account's chain list was not renewed: {e:#}"),
+    }
+}
+
 /// `datum sync daemon run`: `sync run` for every chained database, each
 /// on a thread of its own, looking for a newly chained one every [`LOOK`],
 /// or sooner while a database refuses the look ([`next_look`]).
@@ -820,8 +840,23 @@ fn run() -> Result<()> {
     let mut running = BTreeSet::new();
     let mut first = true;
     let mut again = LOOK_AGAIN;
+    let mut renewed: Option<std::time::Instant> = None;
     loop {
         let (found, refused) = looked();
+        // The account's chain list, re-signed daily where this process holds
+        // the PRF output, well inside the relay's 7 days (da-j4e60).
+        if renewed.is_none_or(|t| t.elapsed() >= RENEW_EVERY) {
+            if let Some((_, path)) = found.first() {
+                renewed = Some(std::time::Instant::now());
+                // On a thread of its own: a slow relay delays no sync.
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    datum_core::db::set_client_source(|| config::client_id().ok());
+                    datum_core::db::set_device_source(|| config::device_key().ok());
+                    renew(&path)
+                });
+            }
+        }
         for (_, path) in found {
             if !running.insert(path.clone()) {
                 continue;

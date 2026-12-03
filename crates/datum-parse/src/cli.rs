@@ -1494,6 +1494,11 @@ pub enum SyncCommand {
     /// `--invite` and `--approve` sign or seal for the account, so each takes
     /// the PRF output a passkey was just asked for in `DATUM_ACCOUNT`: what a
     /// device keeps of the account signs nothing.
+    ///
+    /// `--renew` (da-j4e60) does what `sync daemon run` does daily: reads the
+    /// record on the pkarr relay (`DATUM_SYNC_PKARR`, else n0's) and, with
+    /// the PRF output, signs it again and puts it there; its `renew` says
+    /// what it did, or when the record lapses and how to renew it.
     Account {
         invite: Option<String>,
         record: bool,
@@ -1502,6 +1507,7 @@ pub enum SyncCommand {
         read: Option<String>,
         seal: Option<String>,
         approve: Option<String>,
+        renew: bool,
     },
     /// `datum sync login` (da-mzqs4): print, and open where it can, a
     /// datum.day link where a passkey signs in, and wait for the account it

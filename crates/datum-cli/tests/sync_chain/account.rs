@@ -508,3 +508,99 @@ fn an_account_key_alone_is_proven_by_the_account_signed_in_or_locks_an_open_chai
     assert_eq!(admin_keys(&c).len(), 3);
     assert!(admin_keys(&c).contains(&other.as_str().unwrap().to_string()));
 }
+
+/// The account's chain list renewed on the relay (da-j4e60), as the sync
+/// daemon does daily: with the PRF output, signed again past the record the
+/// relay held six days ago, listing the account's chain here and the one
+/// that record listed besides. Signed in as `sync login` leaves a device,
+/// nothing is put: it says when the list lapses and that the passkey renews
+/// it, as `sync status` does; with no list on the relay, `status` says so.
+#[test]
+fn the_prf_renews_the_chain_list_and_a_device_without_it_says_when_it_lapses() {
+    use crate::common::pkarr;
+    use datum_core::db::{account, chain::account_keys};
+    let relay = pkarr::Relay::start();
+    let a = Copy::new();
+    signed_in(&a, &["sync", "new-invite"]);
+    let ours = json(&a.ok(&["sync", "chain", "list", "--json"]))["chain"].clone();
+    let name = json(&signed_in(&a, &["sync", "account"]))["name"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let run = |args: &[&str], prf: Option<&str>| {
+        let mut c = a.cmd(args);
+        c.env("DATUM_SYNC_PKARR", &relay.url).stdin(Stdio::null());
+        if let Some(prf) = prf {
+            c.env("DATUM_ACCOUNT", prf);
+        }
+        let out = c.output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "`datum {}`: {err}", args.join(" "));
+        String::from_utf8(out.stdout).unwrap()
+    };
+
+    // Signed in as `sync login` leaves it, with no list on the relay.
+    keep(&a);
+    let status = run(&["sync", "status"], None);
+    assert!(status.contains("the relay holds no chain list"), "{status}");
+    assert!(status.contains("Renew with passkey"), "{status}");
+
+    // A record another device signed six days ago, of another chain.
+    let keys = account_keys(&[7; 32]);
+    let other = account::Listed {
+        chain: "01kbother".into(),
+        db: "other".into(),
+        members: vec!["09".repeat(32)],
+    };
+    let six_days_ago = chrono::Utc::now().timestamp_micros() as u64 - 6 * 86_400_000_000;
+    let r = account::Record {
+        relay: None,
+        chains: vec![other],
+    };
+    let old = account::publish(&r, &keys.sign, &keys.seal, six_days_ago).unwrap();
+    let old = data_encoding::HEXLOWER.decode(old.as_bytes()).unwrap();
+    relay.put(&name, old.clone());
+
+    // Without the PRF output it reads the relay and puts nothing.
+    let said = json(&run(&["sync", "account", "--renew"], None))["renew"].clone();
+    let said = said.as_str().unwrap();
+    assert!(said.contains("lapses "), "{said}");
+    assert!(said.contains("only your passkey renews it"), "{said}");
+    assert_eq!(relay.held(&name), Some(old.clone()));
+    assert!(relay.asked().iter().all(|r| r.starts_with("GET")));
+    let status = run(&["sync", "status"], None);
+    assert!(
+        status.contains("chain list on the relay lapses "),
+        "{status}"
+    );
+
+    // With it: signed again, newer, and both chains listed.
+    let said = json(&run(&["sync", "account", "--renew"], Some(PRF)))["renew"].clone();
+    assert!(said.as_str().unwrap().contains("re-signed"), "{said}");
+    let new = relay.held(&name).unwrap();
+    assert!(pkarr::seq(&new) > pkarr::seq(&old) + 5 * 86_400_000_000);
+    let read = account::open(
+        &data_encoding::HEXLOWER.encode(&new),
+        &account::public(&keys.sign),
+        &keys.seal,
+    )
+    .unwrap();
+    let listed: Vec<_> = read.chains.iter().map(|c| c.chain.as_str()).collect();
+    assert_eq!(listed, [ours.as_str().unwrap(), "01kbother"]);
+    let status = run(&["sync", "status"], Some(PRF));
+    assert!(status.contains("re-signs it daily"), "{status}");
+
+    // A list that does not open here is never written over: its chains
+    // would be dropped from the union.
+    relay.put(&name, Vec::new());
+    let out = a
+        .cmd(&["sync", "account", "--renew"])
+        .env("DATUM_SYNC_PKARR", &relay.url)
+        .env("DATUM_ACCOUNT", PRF)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("does not open here"), "{err}");
+    assert_eq!(relay.held(&name), Some(Vec::new()));
+}
