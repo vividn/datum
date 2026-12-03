@@ -663,6 +663,12 @@
 		</button>
 	{/if}
 	</div>
+	<!-- The storage sentence in words, while entries would not survive a
+	     reload: a title is never seen on a phone, and an orange edge says
+	     nothing to a reader who has not been told what it means (da-lkhwp). -->
+	{#if degraded}
+		<p class="unsaved" role="alert">{$storageSentence}</p>
+	{/if}
 </footer>
 
 <style>
@@ -764,6 +770,21 @@
 	.prompt-bar.alarm {
 		border-top-color: var(--alarm);
 		box-shadow: 0 -1px 0 var(--alarm) inset;
+	}
+
+	/* Over the dashboard's foot, never in the bar's own fixed height; a tap
+	   goes through it to what is under. */
+	.unsaved {
+		position: absolute;
+		inset-inline: 0;
+		bottom: 100%;
+		z-index: 3;
+		margin: 0;
+		padding: 0.2rem 0.5rem;
+		background: var(--alarm);
+		color: #000;
+		font-size: 0.8rem;
+		pointer-events: none;
 	}
 
 	/* vividn, 2026-09-18: "decrease margin between db/logo and clock, they are

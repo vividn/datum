@@ -416,8 +416,15 @@ async function acquire(): Promise<{ handles: Map<string, Handle>; tries: number 
 			// An open that lands after we stopped waiting would hold the files
 			// for the worker's life, and every other tab's commands with them.
 			opening.then(close, () => {});
-			const busy = (e as { name?: string } | null)?.name === 'NoModificationAllowedError';
-			if (!busy || performance.now() > deadline) throw e;
+			// A file another handle holds: Chromium and Firefox say
+			// NoModificationAllowedError, WebKit InvalidStateError. Read as a
+			// refusal, WebKit's put a tab in memory the moment a page it
+			// replaced had not yet let go, outside the lock, and a reload
+			// discarded what was typed there (da-lkhwp).
+			const busy = ['NoModificationAllowedError', 'InvalidStateError'].includes((e as { name?: string } | null)?.name ?? '');
+			// Not a sleep past the deadline: the open after it would race a
+			// negative timer, and say a timeout where the file was held.
+			if (!busy || performance.now() + wait > deadline) throw e;
 			await new Promise((resolve) => setTimeout(resolve, wait));
 		}
 	}

@@ -834,21 +834,25 @@ describe('the bottom bar', () => {
 	// handle that never settles holds the boot for `ACQUIRE_DEADLINE_MS`
 	// (5 s, #lib/cli.ts) first. That path is storage.test.mjs's (`NEVER`);
 	// what this test reads is the bar once memory is where the rows are.
-	test('memory-only storage turns the bar orange, with the storage sentence as its title', async () => {
+	test('memory-only storage turns the bar orange, and says the storage sentence over it in words', async () => {
 		await withApp(
 			async ({ page, bannerText }) => {
 				const bar = page.locator('.prompt-bar');
 				await page.waitForFunction(() => document.querySelector('.prompt-bar').classList.contains('alarm'));
 				assert.equal(await bar.evaluate((el) => getComputedStyle(el).borderTopColor), 'rgb(232, 130, 12)');
-				// The note's claim, one store in two places: memory.
+				// The note's claim, one store in three places: memory.
 				const title = await bar.getAttribute('title');
 				assert.match(title, /\bmemory\b/);
 				assert.ok((await bannerText()).endsWith(title), `the bar says ${title}`);
+				// Shown, not only a title a phone never hovers (da-lkhwp).
+				const line = page.locator('.prompt-bar .unsaved');
+				assert.ok(await line.isVisible(), 'no line over the bar');
+				assert.equal(await line.innerText(), title);
 			},
 			{
 				...DESKTOP,
 				prepare: inWorker(
-					"FileSystemFileHandle.prototype.createSyncAccessHandle = () => Promise.reject(new DOMException('refused', 'InvalidStateError'));"
+					"FileSystemFileHandle.prototype.createSyncAccessHandle = () => Promise.reject(new DOMException('refused', 'SecurityError'));"
 				)
 			}
 		);

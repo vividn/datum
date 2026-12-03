@@ -236,7 +236,7 @@ describe('the internal database', () => {
 		const notBefore = (until) => `
 			const real = FileSystemFileHandle.prototype.createSyncAccessHandle;
 			FileSystemFileHandle.prototype.createSyncAccessHandle = function (...args) {
-				if (performance.timeOrigin + performance.now() < ${until}) return Promise.reject(new DOMException('not yet', 'InvalidStateError'));
+				if (performance.timeOrigin + performance.now() < ${until}) return Promise.reject(new DOMException('not yet', 'SecurityError'));
 				return real.apply(this, args);
 			};
 		`;
