@@ -624,4 +624,7 @@ fn a_restore_below_a_sync_floor_names_the_datum_the_member_runs() {
         .find(|l| l.starts_with("update datum to sync with "));
     let line = line.unwrap_or_else(|| panic!("{said}"));
     assert!(line.contains("runs datum 3.99.9999)"), "{said}");
+    // Restoring again changes nothing until datum updates (da-bt162).
+    assert!(!out.status.success(), "{said}");
+    assert!(!said.contains("restore the code again"), "{said}");
 }

@@ -181,6 +181,10 @@ pub(super) fn restore(db: &Db, code: Option<String>) -> Result<()> {
     )?;
     if db.sync_chain()?.member(&me).is_some() {
         println!("{AFTER}");
+    } else if !db.sync_floors_apart()?.is_empty() {
+        // Across a sync floor only membership crossed (da-bt162): restoring
+        // again changes nothing until one datum updates, which its line says.
+        bail!("not restored: a sync floor stands between this copy and the chain; update datum as said above");
     } else {
         println!("This sandbox keeps nothing: in a fresh one, restore the code again");
     }
