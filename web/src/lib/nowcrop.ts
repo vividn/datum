@@ -194,9 +194,18 @@ export function compose(overlay: string, days: Layer[], now: number): SVGSVGElem
 			// A block is cut to the stretch, as the CLI's own picture cut it,
 			// and a state still running at now (drawn on to the day's end),
 			// at now — on now the clip at the now-line does that as it moves.
+			// Off now, a state still to come is a box at its instant, its arrow
+			// on, and nothing is drawn between now and it (da-z8c3c).
 			const until = flow ? into.to : Math.min(into.to, Math.max(into.from, Date.now()));
-			trim(day, unit(Math.max(into.from, from.from)), unit(Math.min(into.to, from.to)), unit(until), from.to, y);
+			const ahead = flow ? [] : [...day.querySelectorAll('rect.block')].flatMap((b) => (Date.parse(b.getAttribute('data-from') ?? '') > until ? [[b, b.parentNode!] as const] : []));
+			for (const [b] of ahead) b.remove();
+			trim(day, unit(Math.max(into.from, from.from)), unit(Math.min(into.to, from.to)), unit(until), flow ? from.to : until, y);
+			for (const [b, lane] of ahead) lane.appendChild(b).setAttribute(y ? 'height' : 'width', String(Math.min(num(b, y ? 'height' : 'width'), AHEAD_BOX / a)));
 			layMarks(day, a, c, y);
+			for (const [b, lane] of ahead) {
+				const [v, u, l, h] = (y ? ['y', 'x', 'height', 'width'] : ['x', 'y', 'width', 'height']).map((n) => num(b, n));
+				lane.appendChild(make('path', { class: 'ahead', d: aheadArrow(v + l, u, h, y), fill: b.getAttribute('fill') ?? 'none' }));
+			}
 			at.append(day);
 			const lifted = make('g', { transform: day.getAttribute('transform')! });
 			for (const lane of day.querySelectorAll('g.field')) {
@@ -286,6 +295,30 @@ export function compose(overlay: string, days: Layer[], now: number): SVGSVGElem
 		}
 		return `url(#${pattern}-strip)`;
 	}
+}
+
+/** How long the box of a state still to come is drawn, in px: its length is not known (da-z8c3c). */
+export const AHEAD_BOX = 8;
+
+/**
+ * The arrow out of the box of a state still to come (da-z8c3c, vividn, 2026-12-03: «a small block at the given time
+ * with an arrow extending out of it in the state color»), as a path's `d`: from `v` along time, on the lane `u` …
+ * `u + h` across, pointing on in time, the head as wide as the lane up to 10 px.
+ */
+export function aheadArrow(v: number, u: number, h: number, y: boolean): string {
+	const [head, mid] = [Math.min(h, 10), u + h / 2];
+	const shaft = Math.max(1, head / 3) / 2;
+	const tip = v + AHEAD_BOX;
+	const points = [
+		[v, mid - shaft],
+		[tip, mid - shaft],
+		[tip, mid - head / 2],
+		[tip + head * 0.8, mid],
+		[tip, mid + head / 2],
+		[tip, mid + shaft],
+		[v, mid + shaft]
+	];
+	return `M${points.map(([a, b]) => (y ? `${b} ${a}` : `${a} ${b}`)).join('L')}Z`;
 }
 
 /** What of a picture is its time axis's rule: its gridlines, ticks and their labels, in order. */

@@ -303,6 +303,60 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 			});
 		});
 
+		test('a change logged ten minutes ahead is a box at its time with an arrow on, nothing of the state before it past now, and collect’s hint of one the same', async () => {
+			// da-z8c3c, vividn, 2026-12-03: «it should show a small block at the given time with an arrow extending out
+			// of it in the state color. Like the hint», and the time between now and it is empty.
+			await at(async (app) => {
+				const { page } = app;
+				assert.equal((await app.run(['change', 'mood', 'good', '-t', '+10'])).code, 0);
+				await app.redraw();
+				await page.evaluate((t) => window.datum.cursor.point({ at: new Date(t) }), NOW + 12 * MINUTE);
+				await settled(app, NOW + 12 * MINUTE);
+				/** The marks `selector` finds on the picture on screen, along the screen. */
+				const marks = (selector) =>
+					page.evaluate(
+						([sel, selector]) =>
+							[...document.querySelectorAll(`${sel} svg.svg:not(.behind svg) ${selector}`)].map((el) => {
+								const r = el.getBoundingClientRect();
+								return { tag: el.localName, from: Date.parse(el.dataset.from ?? ''), fill: el.getAttribute('fill'), left: r.left, right: r.right };
+							}),
+						[NOWVIEW, selector]
+					);
+				/** The window and the marks of `selector` on it, read between two reads of the window that agree: it glides. */
+				const look = (selector, ok = () => true) =>
+					until(
+						async () => {
+							const [a, m, w] = [await shown(page), await marks(selector), await shown(page)];
+							return { w, m, still: Math.abs(a.stretches[0].lo - w.stretches[0].lo) < 0.25 };
+						},
+						(r) => r.still && ok(r.m)
+					);
+				const { w, m } = await look('rect.block[data-field="mood"], path.ahead');
+				const blocks = m.filter((b) => b.tag === 'rect');
+				const nowX = xOf(w, NOW);
+				const before = blocks.filter((b) => b.from < NOW);
+				assert.ok(before.length, 'mood’s state before now is not drawn');
+				for (const b of before) assert.ok(b.right <= nowX + 1, `the state before the change runs on past now, to ${Math.round(b.right - nowX)}px past it`);
+
+				const at10 = xOf(w, NOW + 10 * MINUTE);
+				const box = blocks.find((b) => b.from === NOW + 10 * MINUTE && Math.abs(b.left - at10) <= 1.5);
+				assert.ok(box, `no box at the change's time, ${Math.round(at10)}px: ${JSON.stringify(blocks)}`);
+				assert.ok(box.right - box.left <= 10, `the change is drawn on ${Math.round(box.right - box.left)}px, not as a box`);
+				const arrow = m.find((a) => a.tag === 'path' && Math.abs(a.left - box.right) <= 1);
+				assert.ok(arrow, `no arrow out of the box at ${Math.round(box.right)}px: ${JSON.stringify(m)}`);
+				assert.equal(arrow.fill, box.fill, 'the arrow is not in the state’s color');
+				assert.ok(arrow.right - arrow.left > 4, 'the arrow has no length');
+
+				await page.locator(`section.pane[data-title="collect"] [data-field="mood"]`).first().click();
+				const hinted = await look('.preview', (all) => all.length === 2);
+				const [hbox, harrow] = ['rect', 'path'].map((tag) => hinted.m.find((h) => h.tag === tag));
+				const at12 = xOf(hinted.w, NOW + 12 * MINUTE);
+				assert.ok(Math.abs(hbox.left - at12) <= 2, `the hint does not start at collect's time: ${Math.round(hbox.left)}px against ${Math.round(at12)}px`);
+				assert.ok(hbox.right - hbox.left <= 10, `the hint runs ${Math.round(hbox.right - hbox.left)}px, not a box`);
+				assert.ok(Math.abs(harrow.left - hbox.right) <= 2 && harrow.right - harrow.left > 4, `no arrow out of the hint: ${JSON.stringify(hinted.m)}`);
+			});
+		});
+
 		test('on a window showing the future, a tap on the clock’s axis makes an absolute pill there, and on the relative axis a relative one', async () => {
 			await at(async (app) => {
 				const { page } = app;

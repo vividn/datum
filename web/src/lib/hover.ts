@@ -24,6 +24,7 @@ import {
 	pressTraveled,
 	spendPress
 } from './inspect.js';
+import { AHEAD_BOX, aheadArrow } from './nowcrop.js';
 import { HINT_OPACITY, preview, type Preview } from './preview.js';
 import { inlineSvg } from './svgSafe.js';
 import { isSelected } from './selection.js';
@@ -337,7 +338,8 @@ function drawCursor(svg: SVGSVGElement | null, c: Cursor | null | undefined): vo
  * field's lane as `fields --json` places it, filled in its colour at 30% and
  * outlined white and dotted, as the selection is — not yet logged, and not
  * now, whose dots are yellow. A length runs back from its time; a switch
- * with none runs to the field's next change, or now; a moment is a ring.
+ * with none runs to the field's next change, or now, and one still to come
+ * is a box at its time with an arrow on; a moment is a ring.
  * At now, beside a now section, it stands in that section (da-gifvw, vividn,
  * 2026-12-01: «it should be drawn at the center of the now section»): a
  * moment at its middle, a switch across its far half, a length through the
@@ -370,6 +372,20 @@ function drawPreview(svg: SVGSVGElement | null, p: Preview | null): void {
 	const [s0, s1] = strip?.across ?? [end.start, end.end];
 	const [lo, hi] = [s0 + p.y * (s1 - s0), s0 + (p.y + p.h) * (s1 - s0)];
 	const outline = { class: 'preview', fill: p.color, 'fill-opacity': HINT_OPACITY, stroke: '#ffffff', 'stroke-width': 1.5, 'stroke-dasharray': '3 3', 'vector-effect': 'non-scaling-stroke' };
+	// A switch still to come, whose length is unknown, is a box at its time with its arrow on, as a logged one is
+	// drawn (da-z8c3c, vividn, 2026-12-03: «a box that starts at the given time and then extending to the right»).
+	if (!p.point && !p.dur && !p.now && p.at > Date.now()) {
+		const ctm = svg.getScreenCTM();
+		const px = 1 / (Math.abs(ctm?.[end.y ? 'd' : 'a'] ?? 1) || 1);
+		const box = AHEAD_BOX * px;
+		// The arrow's units are the picture's: scaled from px about the box's end, so its head is as a logged one's.
+		const arrow = aheadArrow(0, lo / px, (hi - lo) / px, end.y);
+		const shift = end.y ? `translate(0 ${end.along + box})` : `translate(${end.along + box} 0)`;
+		return void svg.append(
+			mark('rect', { ...outline, [end.y ? 'y' : 'x']: end.along, [end.y ? 'x' : 'y']: lo, [end.y ? 'height' : 'width']: box, [end.y ? 'width' : 'height']: hi - lo }),
+			mark('path', { ...outline, d: arrow, transform: `${shift} scale(${px})` })
+		);
+	}
 	const [a, b] = [Math.min(from, to), Math.max(from, to)];
 	svg.append(
 		p.point
