@@ -1,0 +1,621 @@
+# The sync mailbox: encrypted bundles in the person's own Dropbox
+
+**Status: a design for review, nothing built** (da-1r0ju). ístina reviews the crypto and the keys (§2, §6),
+vividn the whole. Each section says what was read in the code and what is proposed; a proposal is marked
+**Proposed**, and the questions left for review are listed in [Open questions](#open-questions).
+
+vividn, 2026-12-03: «yeah, let's pursue the sync mailbox idea, with dropbox as a first try».
+
+## The problem
+
+An agent that runs for a minute in a sandbox must reach its person's datum when none of their devices is online.
+Easy Sync is peer to peer: a session needs two copies online at once, so an agent that wakes while every device
+sleeps has nobody to sync with. Something must hold the changes in between, and vividn will not host anyone's
+readable data. So the changes wait as **ciphertext in storage the person already has**: a mailbox of encrypted sync
+bundles in their Dropbox's app folder. The store is pluggable, so a relay vividn may run later is a second store on
+the same format, and the careful thinking is done once.
+
+A mailbox is not a backup and not a copy of the database: it holds signed ops, encrypted, and nothing reads them
+but a member of the chain.
+
+## What was read
+
+In the code, for this design:
+
+- `crates/datum-core/src/db/sync.rs`: the op (endpoint, gapless seq, HLC, `deps`, `effect`, `sig`), the fold, the
+  version vector (`sync_vector`), ops that wait on a gap (`waiting_ops`), filtered readers and their `caught_up`
+  marks, purge stubs, and `SHARED_KEY`, the refusal of two copies signing with one key.
+- `crates/datum-core/src/db/sync/chain.rs`: every chain record kind, the fold of membership, admin signatures and
+  batches, and the sealing that exists: `seal_grant` / `open_grant` (X25519 of the Ed25519 keys through SHA-256,
+  AES-256-GCM), `seal_login`, `seal_where` (a key from the chain id alone, a random nonce).
+- `crates/datum-core/src/db/sync/chain/standing.rs`: the standing admission, `claim` and its `admit` judged at a
+  member's clock, `agent_role`, and why a restore takes a fresh endpoint.
+- `crates/datum-commands/src/commands/sync_agent.rs` and `crates/datum-sync/src/lib.rs` (`agent_code`, `Agent`):
+  what an agent's code holds (the device secret, the chain, the ticket's addresses, label, role, fields, expiry),
+  and `restore`, which today needs a member online to admit the copy.
+- `crates/datum-core/src/db/sync/account.rs`: the account record, the precedent for ciphertext on a third party's
+  store (AES-256-GCM under `seal` on n0's pkarr relay), and the in-house `hkdf32`.
+- `crates/datum-core/src/db/sync/ops_io.rs`: `db ops export` / `import`, ops as signed lines with their envelopes.
+- `crates/datum-sync-wire/src/lib.rs`: the `Store` trait (`vector`, `ops_since(peer, since, limit)`, `apply`), and
+  `ROUND`, 8,192 ops.
+- `web/src/lib/s3.ts` and `web/src/lib/backups.ts`: datum.day's precedent for a third-party store, whose transport
+  is TypeScript and whose backups are «NOT ENCRYPTED in v1»; the CLI on wasm has no network.
+- `docs/agents.md` and `docs/sync.md`: agent codes and restore as a person and an agent meet them.
+- vremya's notes of the talk with vividn (cantownhall, `notes/agent-mailbox-2026-12-03.md`): options A, B, C′ and C.
+
+Dropbox's documentation, read on 2026-12-03 (§3.2 says what each page said and what it did not).
+
+---
+
+## 1. Bundles
+
+### 1.1 The folder
+
+**Proposed.** Paths are relative to the app folder's root, one folder per chain, so one connection never mixes two
+chains and a chain's folder goes whole when the chain dissolves. Every name but a bundle's own is hidden behind
+`N(x)`, the first 16 bytes, as hex, of HMAC-SHA-256 under the chain's **names key**: 32 random bytes made with the
+first connection and carried wherever a grant is (§3.4), so a holder of a grant finds the folder and nobody else
+learns a chain id, an endpoint or an audience from a name:
+
+```text
+/N(chain id)/
+  keys/<record digest>.json            the chain's mailbox_key records, copied out (§2.2), so a copy can read before it holds the chain
+  N(audience)/N(endpoint)/<ulid>.dmb   bundles: the audience `all`, or a filtered reader's, writer's or agent's own (§2.1), each under the endpoint that wrote it
+  snap/N(audience)/<ulid>.dmb          compacted snapshots (§1.5)
+```
+
+Every copy writes only under its own endpoint and never overwrites a bundle: an upload uses Dropbox's `add` mode with
+a name no other copy makes, a ULID, so writers never contend.
+
+### 1.2 What a bundle holds
+
+**Proposed.** A bundle is a file of two parts:
+
+1. A header, one line of JSON in the clear: `{"v": 1, "chain": N(chain id), "audience": N(audience), "epoch": <key
+   id>, "by": N(endpoint), "name": <ulid>, "eph": <the bundle's ephemeral public key, hex>}`. It says which key opens the body and
+   nothing about what the body holds; inside, the body names the chain, audience and writer in the clear.
+2. The body: AES-256-GCM (§2.6) of a gzip of JSON lines, the header as associated data. Its first line is
+   `{"covers": {<endpoint>: [<from seq>, <to seq>], …}, "made": <hlc>}`, a hint for reading and never believed
+   (§1.3), and the rest are ops exactly as `sync pipe ops` and `db ops export` print them, envelope and signature
+   whole. A filtered audience's bundle holds the lines a filtered reader is sent today: an entry's ops on one line,
+   `{"remove": hid}`, and a `caught_up` mark.
+
+**Anyone may encrypt to an audience** (§2.1), so a bundle that opens says nothing of who made it. Only what is signed
+is believed: an op by its endpoint's signature, as always. A line that is no op (a `purged` or `skipped` line naming
+seqs a purge order took, a `caught_up` mark, a `remove`) is believed only when the bundle carries it signed by its
+writer's endpoint and that endpoint is a live full member's, the copy a session with that member would have heard
+it from. Unsigned, or another's, it is dropped: a forged `purged` line would otherwise fill a gap with nothing and
+lose the op for good.
+
+A bundle carries chain records as well as entry ops, so a copy that only ever meets the mailbox still learns every
+admission, revoke and key.
+
+### 1.3 Push, pull, and the two cursors
+
+**Proposed.** A mailbox is a peer that is never online, so a copy keeps for it what a session would ask of a peer:
+
+- **What it has pulled**: Dropbox's `list_folder` cursor for the chain's folder, the names the folder lists now,
+  and the name and **covers** of each bundle it has opened: the seqs of the ops inside it whose signatures verified,
+  computed as the bundle is opened (with the seqs a believed `purged` line names), never the bundle's own `covers`
+  line, kept in a local table (`mailbox_seen`, never synced, gone
+  with a purge). A pull is
+  `list_folder/continue` from the cursor, every new bundle in an audience it reads downloaded and opened, and all
+  of their ops applied as one round through the existing apply: records first, then HLC order, and an op whose
+  seq has a gap before it waits (`waiting_ops`) until the bundle that fills it is pulled. A `reset` from Dropbox
+  (the cursor was dropped) is a fresh `list_folder` and a re-read of the names it lacks in `mailbox_seen`.
+- **What the mailbox holds**: the union of the covers of the bundles and snapshots **the current listing names**,
+  a version vector. A bundle claiming to cover every seq of every endpoint covers only the ops it carries that verify,
+  so it cannot make every copy think the mailbox holds what it lacks (ístina). The covers a copy has opened are only a cache of each name's: a name the listing no longer
+  holds (deleted by compaction, by a token holder, or lost) drops its covers, so whatever the copy holds of them it
+  pushes again. A push is
+  `ops_since(<the audience>, <that vector>, ROUND)`, the same query a session answers, encrypted and uploaded as
+  one bundle, and repeated while a round comes back full.
+
+A copy pulls before it pushes, so it sends only what the mailbox lacks as far as it knows. Two copies pushing at
+once may both send a third copy's ops: the apply is idempotent and compaction drops the duplicate (§1.5).
+
+Who pushes what follows who relays today: a full member pushes everything the mailbox lacks, its own ops and
+every other copy's, while a writer and an agent that writes push only their own (`Role::relays`). A reader, and an
+agent that does not write, hold a read-only grant (§3.3) and pull only: a reader's records travel by p2p as today,
+and a reading agent's claim reaches the chain when its session first meets a member (it reads the mailbox with its
+device key, admitted or not). Each push goes to every
+audience (§2.1) a session would send it to: chain records to all of them, an entry's ops to `all` and to each filtered
+audience whose filter passes them, as `ops_since` with that peer passes them. So an agent writing while every device
+is offline reaches every other agent that may read what it wrote, filtered or not, as an online member would serve
+them (vividn, 2026-12-03: «The mailbox should allow reading to agents just like an online instance»).
+
+An audience a copy writes into without holding its key it cannot read, so it cannot know what that audience lacks.
+**It pushes its own ops there again at every push**, every op of its own that the audience's filter passes, rather
+than track what it sent, which would be the opened-covers problem again with nothing to check it against. That is
+bounded: only a writer that is no full member writes into an audience it cannot read, it writes only its own ops,
+and a session is a fresh endpoint per restore (§4.2), so it is one sandbox's writes. The duplicates go at the
+audience's next compaction by a member, who holds its key.
+
+### 1.4 Sizes
+
+**Proposed.** A bundle holds at most one `ROUND` (8,192 ops) and at most 4 MiB of plaintext, whichever comes first,
+far under Dropbox's 150 MiB limit for one `files/upload` call, so no upload session is needed. A first push from a
+large history is many bundles, as a first p2p sync is many rounds; compaction (§1.5) folds them into a snapshot. A
+copy refuses to download a bundle over 16 MiB, or over 64 MiB of new bundles in one pull in all, and says so
+(§6.4): a cap per endpoint would cap nothing, since the endpoint is a path any token holder can forge.
+
+### 1.5 Compaction and expiry
+
+**Proposed.** Bundles pile up, one per push. When a copy that is a full member finds more than 256 bundles, or more
+than 64 MiB, in an audience, it compacts that audience:
+
+1. It writes a snapshot, `snap/N(audience)/<ulid>.dmb`: every op it holds that the audience reads,
+   `db ops export`'s lines (purge stubs as its `skipped` line), its `covers` the snapshot's vector, under the
+   audience's newest key (§2.3).
+2. It deletes each bundle whose `covers` the snapshot covers, but only once the bundle is seven days old, so a copy
+   that listed it and has not yet downloaded it is not left with a gap. A copy that meets a deleted bundle it had
+   not opened reads the newest snapshot instead.
+3. It keeps the two newest snapshots of an audience and deletes the older ones.
+
+A snapshot re-encrypts under the newest key, so compaction is also how ciphertext under an old key leaves the folder
+(§2.5). It deletes, too, any file whose writer is no live member, whose header names a key no accepted record holds,
+that does not open, none of whose ops verify, or that holds another endpoint's op though the endpoint its header and
+path name relays nothing (a writer, an agent's session): §6.4. A purge order (`wipe`) takes the folder with it: the copy carrying out the order
+deletes every bundle and snapshot made before it, and a dissolved chain's folder goes whole.
+
+Nothing in the folder expires by time alone: the ops it holds are the person's data until a snapshot covers them.
+
+### 1.6 How it joins Easy Sync
+
+**Proposed: a side channel shaped like a peer, not a session.** A mailbox has no handshake and no state-hash verify:
+it answers no question and proves nothing. It uses the `Store` side of the wire crate (`vector`, `ops_since`,
+`apply`) with the mailbox standing in for the peer, from a module of its own in `datum-sync`, beside iroh:
+
+- **Native**: bare `datum sync`, `sync run` (each tick, and Dropbox's `list_folder/longpoll`, which takes the cursor
+  alone and no token, between ticks) and the sync daemon pull and push it after the p2p sessions, with no added
+  dependency: HTTP through `curl`, as `datum upgrade` and the account record's renewal already do.
+- **datum.day**: the page's sync leader does the HTTP, as `s3.ts` does for backups; the CLI on wasm builds,
+  encrypts, opens and applies bundles through hidden commands (`sync mailbox push --stdout`, `sync mailbox apply`),
+  so the format lives in Rust alone.
+
+The next p2p session between two members verifies as today, and a mismatch is diagnosed as today: the mailbox moves
+ops between copies and never touches the fold.
+
+`sync status` gains one line: the mailbox, when it was last pulled and pushed, and what it waits on (a reconnect, a
+key, a member's admit).
+
+---
+
+## 2. Encryption
+
+What exists: ops are signed by their endpoint and never encrypted. The sealing that exists is to one key at a time,
+`seal_grant`: an ephemeral Ed25519 key per seal, X25519 of the two keys through SHA-256 to an AES-256-GCM key, a fixed
+nonce since the key is fresh. A content key the chain's members share does not exist.
+
+### 2.1 Audiences and epochs
+
+**Proposed.** A content key belongs to an **audience** and an **epoch**:
+
+- the audience `all`: every full member, unfiltered reader and unfiltered writer, every agent with neither fields
+  nor a window;
+- one audience per filtered reader, writer or agent, keyed by its device key (an agent's standing `device`) or, for
+  a person's filtered reader, its endpoint: its bundles hold only what its filter passes, the lines a member's
+  session sends it today (`ops_since` with that peer), and the full members hold its key too, to read what it
+  writes.
+
+So a filtered agent's key opens its own audience alone: a chain-wide key would hand an agent limited to `coffee` and
+`mood` the whole of the person's data, and its filter would mean nothing in the mailbox.
+
+An **epoch** is a **key pair**: a random Ed25519 secret, used as `seal_grant` uses a device's, whose public half is
+in the clear on its records and whose secret only its holders are sealed. Anyone may encrypt to an audience; only
+its holders decrypt. That is what lets agent Y, writing in `coffee`, put its entry in filtered agent X's audience
+without being able to read the rest of it, as a member's session would send X that entry. Its key id is
+`SHA-256("datum mailbox key id\n" || public key)`, 16 bytes as hex, which a bundle's header names. An audience
+holds one epoch until a holder is removed (§2.4).
+
+### 2.2 The key record
+
+**Proposed.** A new chain record kind, `mailbox_key {audience, epoch, public, to, eph, sealed}`: `public` the
+epoch's public key, and its secret sealed to one holder's key exactly as `seal_grant` seals a grant (`to` the
+recipient, `eph` fresh per record). One record per
+holder per epoch, so adding a holder adds a record and rewrites none. The recipient is:
+
+- a full member's or a person's reader's **endpoint key**, since a removal is of an endpoint, and one install's other
+  copies may stay in the chain;
+- an agent's **standing device key**, since each restore is a new endpoint (§4.2), and the device is what the
+  person admitted and can revoke (`revoke_standing`).
+
+A `mailbox_key` is written by a live full member and by no reader, writer or agent, and the fold refuses one whose
+`to` is no live holder of its audience at the record's place in the fold: a removed endpoint, an expired or revoked
+standing's device, a key the chain never admitted, or for a filtered audience anyone but the full members and that
+audience's own device. So a member cannot seal an epoch to an outsider through the chain; it can still hand the key
+out by other means, as it can hand out the data it reads. It is a member's message, as a `grant` is, unsigned by an admin even in a locked chain, since replacing a key cannot wait for a passkey. It is a
+chain record, so it syncs as one by both channels, and a copy also writes it to `keys/` in the folder, as its signed
+op line, so an agent restoring with nothing can open its key before it holds the chain.
+
+A key opened from `keys/` decrypts and nothing more. **A copy encrypts only to a public key whose record its own chain
+fold accepted**: the folder is writable by anyone holding the token, so a key file planted there, sealed to every
+member, would otherwise become the key new bundles are written to, and its planter, holding its secret, would read
+them (§6.1).
+
+### 2.3 Which key a copy writes to
+
+**Proposed.** Before a push to an audience, a copy picks the audience's newest epoch, by its record's `(hlc,
+endpoint)`, that its fold accepted and that was written after every removal of a holder of that audience it holds:
+its own audience, or another's it writes into (an agent's entry into another agent's audience), which it encrypts to
+without holding. When there is none and the copy is a full member, it makes one: a fresh key pair, its records
+sealed to every live holder, written before the bundle that uses it. A reader, writer or agent with no fit epoch
+pushes nothing to that audience and says it waits on a member.
+
+A copy that only meets the mailbox learns of a removal only from the bundle that carries it, which a store or a token
+holder can withhold. So it reads `keys/` too, and pushes only under an epoch at least as new as the newest
+`mailbox_key` record of its audience there, by the record's `(hlc, endpoint)`. When the newest there is newer than
+any its fold has accepted, or seals a newer epoch to a holder set that leaves out one it holds as a holder, it takes
+that as a removal it has not been told of, pushes nothing, and waits for the bundle that carries it or a member. The
+`keys/` file only stops it writing: it still encrypts only to a key its fold accepted (§2.2). A store withholding
+from `keys/` as well is past this rule; what bounds it is that a removed holder loses its grant (§3.5).
+
+Two members making a key at once each push to their own, and both records stand: a reader opens a bundle by the
+id its header names and keeps every key it has been sealed. Their next pushes agree on the newer one.
+
+A new holder is sealed every epoch the folder still uses, by the member that admits it or, for a standing, the
+member that writes it, so a snapshot or bundle not yet compacted opens for it too.
+
+### 2.4 Replacing a key when a holder goes
+
+**Proposed.** A holder goes by `revoke`, `purge`, `erase`, `leave`, `revoke_standing`, a standing's expiry, or a
+`role` that filters it out of an audience. A copy holding that record makes no further bundle under an epoch sealed to
+the removed holder: the next push of any full member makes a new epoch first (§2.3). The remover is a member, holds
+the record first, and so replaces the key at its own next push, which `expel` triggers at once.
+
+A copy that has not yet heard of the removal (offline since) may push one more bundle under the old epoch. The
+removed holder could read that bundle only with access to the folder, which §3.5 takes away at the same moment; the
+key replacement is the second lock, against ciphertext copied out or a revocation that did not reach Dropbox.
+
+### 2.5 What an old key still reads
+
+Exactly the bundles and snapshots encrypted to it while they stay in the folder or in a copy made of it: data the
+removed holder was entitled to read when it was written, nothing written after the replacement. Compaction (§1.5)
+re-encrypts the living ops under the newest key and deletes the rest, so after a compaction and seven days, nothing
+in the folder opens under the old key. Dropbox's own history of deleted files is not ours to clear; it is reachable
+only through a valid token (§3.5).
+
+### 2.6 The bundle cipher
+
+**Proposed**, for ístina:
+
+- A bundle is sealed to its audience's public key by `seal_grant`'s construction under a label of its own: a fresh
+  ephemeral key per encryption (`eph` in the header), X25519 of it and the audience's key, then
+  `SHA-256("datum mailbox bundle v1\n" || shared || eph || audience key)` as the AES-256-GCM key, the nonce fixed.
+  A key is never used twice: a retried upload that had landed, or a compaction run again reusing its ULID, draws a
+  new `eph`, and so a new key.
+- The associated data is the header line's exact bytes, so a header moved onto another body, or another chain's,
+  audience's or writer's name, fails to open.
+- AES-GCM does not commit to its key. The key id in the header, a hash of the audience's public key, is checked
+  before decrypting, and a holder tries only the one secret it names.
+- No new dependency: `aes-gcm`, `sha2`, `flate2` and `ed25519-dalek` are in the workspace already, and `seal_grant`
+  is the code.
+
+### 2.7 Signatures stay
+
+Every op inside a bundle keeps its endpoint's signature, and the apply checks it as for an op from a session. The
+encryption is for confidentiality and to discard tampered files early; it is not what makes an op trusted. A
+bundle's writer is said by its path and header, which anyone holding the token can forge, and is believed for
+nothing but where to look.
+
+---
+
+## 3. The store
+
+### 3.1 Dropbox's app folder
+
+**Proposed.** A Dropbox app registered by vividn, with the **App folder** permission type and the scopes
+`files.metadata.read`, `files.content.read` and `files.content.write`, and no other. Dropbox's developer guide: «A
+dedicated folder named after your app is created within the Apps folder of a user's Dropbox. Your app gets read and
+write access to this folder only.» A token reaches that folder and nothing else of the person's Dropbox. The app's
+name names the folder (`Apps/datum`, say), and «once your app has production status, you can't change its name».
+
+### 3.2 OAuth with no server secret: what Dropbox's docs say
+
+Read on 2026-12-03 at docs.dropboxapi.com (`developers.dropbox.com/oauth-guide` now redirects there): the OAuth guide
+(`/dropbox-api/docs/oauth`), the authorization reference (`/dropbox-api/docs/get-started/authorization`), the
+`files/upload`, `list_folder`, `list_folder/continue`, `list_folder/longpoll` and `auth/token/revoke` references,
+the request and response formats page, the performance guide and the developer guide.
+
+- **PKCE for a public client.** `https://www.dropbox.com/oauth2/authorize` with `client_id`, `response_type=code`,
+  `code_challenge`, `code_challenge_method=S256`, and the code exchanged at `/oauth2/token` with `code_verifier` and
+  `client_id`, no secret. The app's «Allow public clients» setting covers PKCE.
+- **Refresh tokens.** `token_access_type=offline` returns a refresh token, which «is long-lived and won't expire
+  automatically», valid «as long as a user's approval remains valid»; a refresh is `grant_type=refresh_token` with
+  `client_id`, no secret, and returns a short-lived access token (the examples say `expires_in: 14400`, the docs fix
+  no lifetime).
+- **Refresh tokens from a web page: a recommendation, not a rule.** The guide's «Summary» opens «Dropbox recommends
+  the following:», and its row for a browser app reads «Use the OAuth code flow with short-lived access tokens with
+  PKCE (no refresh tokens)», beside «Use the OAuth code flow with PKCE, with refresh tokens» for a desktop or mobile
+  app needing background access. Nothing read says a refresh token is refused to a public client, to PKCE, or to a
+  browser, and nothing gives a reason for the browser row; «Using Refresh Tokens» says only that a token «should be
+  securely stored». The developer guide's «Production approval» names no token rule (its review criteria are the
+  permission's breadth, a privacy policy, branding and terms). So datum.day alone can connect: the page runs PKCE with
+  `token_access_type=offline`, and seals the refresh token into the chain and the agent code at once, keeping it, as
+  every member does, only sealed in its database.
+- **A short-lived grant per code is not enough.** An access token lasts «generally long enough for a reasonable web
+  session» (the sample says four hours), and an agent code lasts 30 days by default. Renewing one without a refresh
+  token is a redirect through the authorize page in a browser where the person is signed in to Dropbox («the
+  redirects will not require end-user input», and `prompt=none`): a page can do that, a sandboxed agent cannot. So an
+  agent's grant is an offline one, made on the page as the code is (§3.3), and the page departs from Dropbox's
+  recommendation for that grant and the members' (open question 3).
+- **Redirects.** A redirect URI must be registered exactly; all must be HTTPS but localhost. With no `redirect_uri`
+  Dropbox shows the code for the person to paste, which suits a CLI. The authorize page must open in the system
+  browser, never a web view.
+- **Browsers.** The request and response formats page has a section on browser JavaScript and CORS preflight: send
+  `arg` and `authorization` as URL parameters with `Content-Type: text/plain; charset=dropbox-cors-hack` and
+  `reject_cors_preflight=true`. **It does not say which origins are allowed, nor whether `Dropbox-API-Result` is
+  exposed to a page**: to be tested before code. A token in a URL can reach logs; headers with a preflight are
+  preferred where Dropbox allows them.
+- **Uploads.** One `files/upload` call holds at most 150 MiB. Modes: `add` (never overwrite), `overwrite`, and
+  `update` with a `rev`, which with `strict_conflict` returns a conflict whenever the rev does not match: a
+  conditional write, which this design does not need (§4.2). The exact result of `update` with `autorename` false on a
+  mismatch is not spelled out; `strict_conflict` makes it a `conflict` error.
+- **Cursors.** A `list_folder` cursor is long-lived but «may expire if unused for an extend time»; its error is
+  `reset`. `list_folder/longpoll` takes the cursor alone, «No Authentication».
+- **Limits.** «Dropbox does not publish exact rate limits»; they are per user who linked the app, a 429 carries
+  `Retry-After`, and `too_many_write_operations` comes of contention. `insufficient_space` is the person's quota.
+- **Development status.** A new app links to its developer's account and up to 500 users once enabled; once 50 have
+  linked, the app has two weeks to apply for production or new links freeze.
+- **Revocation.** `auth/token/revoke` «Disables the access token used to authenticate the call. If there is a
+  corresponding refresh token for the access token, this disables that refresh token, as well as any other access
+  tokens for that refresh token.» A person can also disconnect the app in their Dropbox settings.
+
+**Not found** in what was read, to be tested before code: the CORS origins; whether a second authorization of the app
+by the same person leaves the first grant's refresh token valid (§3.3 depends on it, open question 5); the error a refresh gets after
+the person disconnects the app; how long an idle cursor lives.
+
+### 3.3 Grants: the members', the readers', one per agent
+
+**Proposed.** Revoking a refresh token ends that grant alone, and a grant is as wide as the scopes asked for it. So
+the chain keeps:
+
+- **the members' grant**, read and write, which every full member and writer holds, made by the device that connected
+  Dropbox;
+- **the readers' grant**, with `files.metadata.read` and `files.content.read` alone, made in the same connection (a
+  second redirect, no click), which readers hold. A reader writes no entry; its describe and departure travel by p2p
+  as today. Full members hold it too, to hand to a new reader and to revoke it;
+- **one grant per agent code**, made when the code is made, on the same device, the person online, read and write for
+  an agent that writes and read-only for one that does not. Dropbox asks nothing again while their approval stands
+  («the redirects will not require end-user input»), so it costs a redirect, not a click.
+
+Then removing a person's device ends the grants it held and leaves every agent working, and removing an agent ends
+its grant alone. If a second authorization turns out to replace the first (§3.2), there is one grant, every agent
+shares it, and any removal stops every agent's mailbox until it next meets a member or gets a new code: the same
+design, weaker, and with no read-only holder.
+
+### 3.4 How the token travels
+
+**Proposed.**
+
+- **Through the chain**: a chain record `mailbox_store {grant, to, eph, sealed}`, sealed as a key record is, to each
+  holder's endpoint key (the readers' grant to readers and full members, the members' to full members and writers), carrying `{"store": "dropbox", "client_id", "refresh_token",
+  "account_id", "names_key"}`. `grant` is `members`, `readers`, or the agent's device key for its grant, which is sealed to the
+  full members only, so any of them can revoke it. Written by a full member, as a key record is. The latest
+  `members` grant stands: one connection serves every member, and a device connecting while one stands is asked
+  whether to replace it.
+- **In an agent code**: the code gains its grant, `{"store": "dropbox", "client_id", "refresh_token", "names_key"}`,
+  in its ticket's `about`. The code already holds a secret that is the agent's identity (its device key), and is to
+  be kept as one; the token adds the reach of the folder and nothing to what the code could already read once a
+  member was online. **The grant outlives the code's expiry** until a member revokes it (§3.5), so for the build,
+  `docs/agents.md` says that an agent code is a Dropbox credential too.
+- **Never** in the folder, in a log, in `sync status --json` or in a backup: `db backup` leaves `mailbox_store`'s
+  `sealed` as it is, readable only by the copies it was sealed to.
+
+An access token lives in memory for the length of a command (natively) or a page (datum.day); only the refresh token
+is kept, sealed in the database.
+
+### 3.5 On removal
+
+**Proposed.** When a holder of a grant goes (§2.4):
+
+1. The remover, or the first full member that holds the removal and the grant, calls `auth/token/revoke` with an
+   access token of the grant: each grant a removed device held on a person's device's removal, the agent's grant on
+   an agent's removal or its code's expiry.
+   The record that it did is a `mailbox_store` of the same grant sealed to no one, so no other member revokes it again.
+2. For the members' grant: a notice, as a new admin's is, in `sync status` and datum.day's ⚠: «the mailbox was
+   disconnected when <label> was removed: reconnect Dropbox». A reconnect is §3.2's flow again, on any member's
+   device, and its token is sealed to the remaining members. Until then the mailbox waits and p2p works as today.
+3. The key replacement of §2.4.
+
+A person who disconnects the app in Dropbox's settings ends every grant; the next request answers 401, and the copy
+says the same notice.
+
+### 3.6 The pluggable store
+
+**Proposed.** The store is five calls, which a later relay implements as well: `list(cursor) -> (names, cursor)`,
+`get(name) -> bytes`, `put_new(name, bytes)` (fails if the name exists), `delete(name)`, and `revoke()`, the grant's
+end. The design needs no conditional write. Everything else (the format, keys, cursors over bundle names, compaction) is the
+store's caller's, the same over Dropbox and a relay. A relay would differ in who sees the metadata (§6.6), not in the
+format.
+
+---
+
+## 4. The agent's path, end to end
+
+### 4.1 Today
+
+`datum sync chain agent` writes a `standing` record for a new device key and prints the code: the device secret, the
+chain, the label, role, fields, expiry and the ticket's addresses. `datum sync restore` mints a fresh endpoint, writes
+its `claim` and dials the ticket's addresses, and a member that answers writes the `admit` at its own clock, retiring
+the copy before. With no member online the restore fails: «This sandbox keeps nothing: in a fresh one, restore the
+code again».
+
+The `admit` is a member's for a reason: the standing's expiry and revoke are judged at a clock the agent does not
+control. A fresh endpoint admitted by its own claim could date that claim before a revoke, and the fold would take it.
+
+### 4.2 Admission with no member online: sessions the code's device certifies
+
+vividn, 2026-12-03, on open question 1: «I guess option 1», continuity, and «If there are multiple agents writing
+while your devices are offline, they should also be able to take in the other agent's entries and understand them.
+The mailbox should allow reading to agents just like an online instance». An agent is a stranger to its own earlier
+sandboxes and to every other agent while its admission waits for a member, so the admission cannot wait. And a
+derived endpoint that resumes one seq run must learn its head from the folder, which any token holder can delete
+from: delete its newest bundle and the next restore signs a seq twice, which `SHARED_KEY` refuses, killing the
+endpoint (ístina). A lease file is deletable too.
+
+**Proposed (vremya's shape).** Each restore is a **session**: a fresh endpoint, as today, so no seq is ever signed
+twice and nothing rests on what the folder lists. What changes is who admits it.
+
+- **The certificate is the claim that exists.** A restore's `claim {endpoint, device_key, device_sig}` is already
+  the code's device key signing «this endpoint, in this chain, is mine» (`bind_device`), and the endpoint's own op.
+- **The fold admits it through the standing**, with no member's `admit`: a claim whose `device_key` holds a live
+  standing makes its endpoint a session of that agent, with the standing's role, filter and any-entry grant. Every
+  copy holding the standing and the claim agrees, so agent X applies agent Y's ops from the mailbox as soon as it
+  pulls Y's claim, and a sandbox reads every earlier sandbox of its own.
+- **Sessions do not retire each other**: two sandboxes running at once are two sessions. `datum sync chain list` and
+  the grid show one row per agent, its sessions under it.
+- **Revoking it is one record.** `revoke_standing {device, sessions: {endpoint: seq}}` names every session of the
+  device the revoking copy holds and each one's head, after a pull of the mailbox. A session it does not name is
+  refused whole, whatever its claim's clock, and a named one past its seq: the fold reads only the record set, as for
+  a `revoke` with a seq (da-l0as8). So a code's holder cannot date a new session before the revoke. `expel` of an
+  agent writes it, and ends the agent's grant (§3.5).
+- **Several of them.** Two members revoking from different pulls name different lists. A session counts only if
+  **every** `revoke_standing` of its device names it, and then up to the **lowest** head any of them gives: the most
+  restrictive reading, which depends on the set of records and not their order. For the code: a test folding the
+  records in both orders, and with a session one list names and the other does not.
+- **An expiry is softer than today, and vividn chose it.** No record marks it, so a session's claim, self-dated
+  before the expiry, is admitted until a member sees the expiry: the first full member online after it pulls and
+  writes the same `revoke_standing`. What the code wrote between the expiry and that member stands. A member could
+  cut at the last bundle Dropbox dated before the expiry (`server_modified`), trusting Dropbox for a time and nothing
+  else; this design does not.
+- **The cost**: every restore is an endpoint every copy's version vector keeps, so a daily agent adds about 365 a
+  year to every vector and every handshake. A later record could close a retired session's seqs for good (its head
+  fixed, its vector entry dropped); not in this design.
+- **Compatibility: a sync floor.** A build before the rule judges a claim only by a member's `admit`, so it folds a
+  session's ops out where a newer copy folds them in: the two would verify MISMATCH for as long as both run. So the
+  build that brings sessions raises the sync floor (`SYNC_FLOORS`, da-ryhmi) and bumps `FOLD_RULE`: an older copy is
+  told to update, membership crosses the floor as it does today, and no entry op does. Records stay readable both
+  ways: a build before reads a `revoke_standing` by its `device` and leaves `sessions` alone, and holds the new
+  `mailbox_key` and `mailbox_store` records as any record it cannot read. A `revoke_standing` with no `sessions`,
+  written before the floor, keeps today's meaning: a session counts only where a member's `admit` of it precedes the
+  revoke in the fold, which is how every agent copy was admitted before. Codes made before the floor keep working:
+  their standing is the same record, and their next restore is a session.
+
+As each restore is a new endpoint, da-jr2gp (a copy refusing a second dial from a copy it holds a session with)
+meets a restore only as it meets one today, within one sandbox.
+
+### 4.3 The path
+
+1. **Connect.** On a member's device the person connects Dropbox once (datum.day: Sync widget, «Connect Dropbox»;
+   CLI: `datum sync mailbox connect`, the code pasted). The device writes the members' `mailbox_store` and the first
+   epoch of `all`, and pushes.
+2. **The code.** «Add agent» / `datum sync chain agent` on that device (or any member's holding the members' grant):
+   it makes the agent's grant (a redirect), the standing, a key record for the agent's audience sealed to the
+   agent's device key (and, for a filtered agent, a first epoch of its own audience), pushes them, and prints the
+   code, now holding the grant.
+3. **Restore**, in a sandbox, no device online: `datum sync restore <code>`. It refreshes an access token, reads
+   `keys/` and opens its key with the code's device key, pulls the newest snapshot of its audience and every bundle
+   after it, applies them, and holds the chain, the person's data as its level allows, and every other agent's
+   writes it may read. It mints a fresh endpoint and writes its claim, which its own fold admits through its standing,
+   and writes at once.
+4. **Write**, then `datum sync`: its claim and its own ops, pushed to every audience that reads them (§1.3).
+5. **Another agent** restoring meanwhile reads them, as far as its level allows.
+6. **The person's device** comes online, pulls, applies the agents' ops, which its fold admits by the same rule, and
+   relays them to the other devices by p2p and by its next push.
+
+A light agent (`--window`) restores from its audience, which a member keeps windowed as a session sends it today.
+A write-level agent reads only its own ops back.
+
+---
+
+## 5. A chain shared with other people
+
+A chain may hold another person's devices. Its mailbox is in the Dropbox of the member who connected it.
+
+- **What changes.** Their data, encrypted, sits in that member's Dropbox and counts against their quota. That member's
+  Dropbox, and Dropbox, see ciphertext and its metadata (§6.6), never content. Every member is told where the mailbox
+  is: `sync status` says «mailbox: Dropbox of <label>».
+- **When the connector goes.** Their removal ends the members' grant (§3.5). The folder stays in their Dropbox, with
+  ciphertext under keys they held: data they could read as a member, nothing after. Another member reconnects their
+  own Dropbox and the chain carries on there; the old folder is the old member's to delete.
+- **What the design refuses.**
+  - A connection by a reader, a writer or an agent: only a full member connects, and only a full member makes keys.
+  - Anything in the folder unencrypted but `keys/` (sealed) and a bundle's header (opaque names, a key id, an ephemeral public key).
+  - A scope wider than the app folder.
+  - A token pasted in from elsewhere: a grant enters the chain only from a member's own OAuth flow.
+  - Moving a chain's mailbox into another person's Dropbox silently: replacing the members' grant asks, and is said
+    to every member.
+
+A mailbox for a chain with no admin is allowed, as Easy Sync is: an open chain's members already trust each other to
+admit.
+
+---
+
+## 6. Threats
+
+For ístina. «Token holder» means anyone holding a refresh or access token of a grant.
+
+### 6.1 A leaked token
+
+It reads every file in the folder: ciphertext and its metadata (§6.6). It cannot read an op (no key), forge one (no
+endpoint key), or plant a key (§2.2: only keys from accepted chain records encrypt). It can delete and overwrite. A
+bundle deleted is a delay for every op a member or a person's device also holds: the deleted name drops out of the
+listing, so its covers drop out of the mailbox vector every copy computes (§1.3), and the next push of any copy
+holding the ops sends them again. A copy that only meets the mailbox (an agent) waits for that push. It is a **loss**
+for an agent's ops whose sandbox ended before any member pulled them: nothing else held them. An agent that must not
+lose a write keeps its sandbox until `datum sync` has reached a member, or writes again next session what it cannot
+find. It can also fill the folder (§6.4) and withhold (§6.5). **Response**: `datum sync mailbox reconnect` revokes
+the grant and makes a new one; nothing in the chain changes. Dropbox gives no way to tell a leaked token's use.
+
+### 6.2 A stolen device
+
+It holds its endpoint secret, every key sealed to it, and the members' grant. Today's response, `expel` (`--wipe`),
+now also revokes the members' grant and replaces every key it held (§2.4, §3.5): the thief keeps what the device
+already held and reads nothing after. A stolen device that is never expelled reads on, as it would sync on today.
+
+### 6.3 A removed member, or a revoked agent
+
+It keeps what it pulled. With its grant revoked it cannot list the folder; with the key replaced it could not read new
+bundles if it could. A bundle a not-yet-told member pushed under the old key (§2.4) is behind the revoked grant.
+What remains: a removal no member has acted on yet (the remover offline straight after `expel`, or an expiry no
+member has seen). An expired agent code keeps its grant and goes on writing until a member is online, and what it
+wrote meanwhile stands (§4.2).
+
+### 6.4 A malicious member filling the folder
+
+Every token holder may write anywhere in the app folder: Dropbox has no permission per path. A member, reader, writer
+or agent could fill the person's Dropbox until `insufficient_space` stops every push. Bounds: a copy downloads no
+bundle over 16 MiB and no more than 64 MiB in one pull in all, whatever path it sits under; compaction deletes files whose writer is no
+live member, that do not open, none of whose ops verify, or that carry another endpoint's ops under the name of one
+that relays nothing (§1.5); a full member's push deletes bundles under an endpoint the chain removed. A forged bundle
+of real ops, replayed, covers only what it truly holds (§1.3) and is a duplicate compaction removes.
+A member flooding with valid ops is a member doing harm, met as one: expel it, and its grant and keys go with it.
+An agent with its own grant (§3.3) is the one holder whose grant can be cut alone.
+
+### 6.5 Dropbox, or a store that lies
+
+It can withhold, delay, replay or reorder files. Ops are idempotent and signed, so a replay changes nothing and
+withholding delays; p2p carries records independently, so a removal cannot be hidden from a copy that also meets a
+member. A copy that meets only the mailbox reads `keys/` against it (§2.3). It cannot roll back a key (§2.2), and a header pointing at the wrong key fails the AEAD.
+
+### 6.6 What leaks as metadata
+
+To the folder's owner and Dropbox: that the person uses datum, how many chains have a mailbox, how many audiences
+and writers each has (opaque folder names, `N(x)`, §1.1), when each copy pushes, and how large each bundle is. A
+token holder knows the names key and so reads the names too: the chain id, every writer's endpoint and each
+audience, as a member does. Bundle sizes are not padded in this design (open question 4). A relay vividn ran would
+see what Dropbox sees, and the IP addresses.
+
+---
+
+## Open questions
+
+1. **Settled: continuity** (vividn, 2026-12-03, §4.2), by sessions the code's device certifies, a fresh endpoint
+   each. For ístina: the fold rule that admits a claim through a live standing, and `revoke_standing`'s session list
+   as what keeps a revoked code from dating a new session before it.
+2. **Settled: key records as chain records** (§2.2). ístina: one record per holder per epoch growing the chain is
+   acceptable at this scale; the sessions' vector entries (§4.2) are the cost to watch.
+3. **Refresh tokens from a web page** (§3.2): Dropbox's guide recommends against them for a browser app, without a
+   rule or a reason. Confirm on a development app that the page gets one with PKCE, and ask Dropbox before applying
+   for production whether review accepts it; if it does not, a person with only datum.day has no lasting grant, and
+   the mailbox is for people with a CLI too.
+4. **Padding**: pad bundle sizes to buckets, so a push's size says less of what it holds?
+5. **Second authorizations** (§3.3): does a second grant of the same app by the same person leave the first
+   standing? The design wants a readers' grant and one per agent beside the members'; this must be tested on a
+   development app first.
+
+## Not in this design
+
+The code; Google Drive (its web flow wants a client secret and app verification, per vremya's notes, unchecked
+here); the hosted relay, beyond the store interface it would implement (§3.6).
