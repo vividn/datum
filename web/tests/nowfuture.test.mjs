@@ -70,6 +70,43 @@ const cursorAt = async (page) => {
 	return c ? Date.parse(c.at) : null;
 };
 
+const PART = `${WHEN} [data-part="time"]`;
+
+/**
+ * The time part's box once it has stopped moving (the section glides open),
+ * and what a press at its middle meets: the element there and the pointer
+ * events the window has heard since, said when the time never comes (da-w4rrn:
+ * only CI's load has failed it, every press reading no time).
+ */
+const aimed = (page) =>
+	page.evaluate(async (sel) => {
+		const box = () => {
+			const r = document.querySelector(sel)?.getBoundingClientRect();
+			return r && [r.x, r.y, r.width, r.height].map(Math.round);
+		};
+		let was = box();
+		for (let frames = 0; frames < 60; frames++) {
+			await new Promise(requestAnimationFrame);
+			const now = box();
+			if (String(now) === String(was)) break;
+			was = now;
+		}
+		const say = (e) => (!e ? 'nothing' : `${e.localName}${(e.getAttribute('class') ?? '').split(/\s+/).filter((c) => c && !c.startsWith('svelte-')).map((c) => `.${c}`).join('')}`);
+		// Each event once, its target's but a move's, and a run of one kind a count.
+		const heard = (window.__jogHeard = []);
+		if (!window.__jogEars) {
+			window.__jogEars = true;
+			for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'dragstart', 'click'])
+				addEventListener(type, (e) => window.__jogHeard.push(`${e.type}#${e.pointerId ?? ''}${e.pointerType ? ` ${e.pointerType}` : ''}${e.type === 'pointermove' ? '' : ` on ${say(e.target)}`}`), { capture: true });
+		}
+		window.__jogSaid = () => heard.reduce((runs, h) => (runs.at(-1)?.[0] === h ? runs.at(-1)[1]++ : runs.push([h, 1]), runs), []).map(([h, n]) => (n > 1 ? `${h} ×${n}` : h)).join(', ') || 'no pointer event';
+		const [x, y, w, h] = was;
+		const met = document.elementFromPoint(x + w / 2, y + h / 2);
+		const part = document.querySelector(sel);
+		const how = `${part.disabled ? 'disabled, ' : ''}aria-expanded ${part.getAttribute('aria-expanded')}`;
+		return { x: x + w / 2, y: y + h / 2, met: `${say(met)} ${part.contains(met) ? 'in' : 'outside'} the part, at ${was.join(',')} (${how})` };
+	}, PART);
+
 /**
  * Press collect's `time` and drag it right until the cursor reaches `want`,
  * lifting and pressing again where the screen's edge stops the finger: the
@@ -79,8 +116,7 @@ async function jogTo(page, want) {
 	const width = page.viewportSize().width;
 	const told = [];
 	for (let tries = 0; tries < 8; tries++) {
-		const r = await page.locator(`${WHEN} [data-part="time"]`).first().boundingBox();
-		const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+		const { x, y, met } = await aimed(page);
 		await page.mouse.move(x, y);
 		await page.mouse.down();
 		let at = null;
@@ -88,8 +124,9 @@ async function jogTo(page, want) {
 			await page.mouse.move(x + d, y);
 			if ((at = await cursorAt(page)) >= want) return { x: x + d, y };
 		}
-		told.push(`pressed at ${Math.round(x)},${Math.round(y)} of ${width}px, read ${at === null ? 'no time' : new Date(at).toISOString()}`);
 		await page.mouse.up();
+		const heard = await page.evaluate(() => window.__jogSaid());
+		told.push(`pressed at ${Math.round(x)},${Math.round(y)} of ${width}px on ${met}, read ${at === null ? 'no time' : new Date(at).toISOString()}; heard ${heard}`);
 	}
 	assert.fail(`collect's time never reached ${new Date(want).toISOString()}: ${told.join('; ')}`);
 }

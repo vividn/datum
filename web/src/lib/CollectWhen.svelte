@@ -581,6 +581,10 @@
 	{/if}
 {/snippet}
 
+<!-- Its presses are drags of its own, never the browser's: a selection running past it (a drag over it
+     from a press its buttons missed) took a press on the time as a drag of that selection, and the jog
+     was cancelled before its first move (da-w4rrn). -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
 	class="when"
 	class:right={side === 'right'}
@@ -601,6 +605,7 @@
 	class:glides={toggled && !drag}
 	style:--glide="{GLIDE_MS}ms"
 	data-when
+	ondragstart={(e) => e.preventDefault()}
 >
 	{@render clock()}
 	<!-- At its open width, centered and cut to the section's as it opens and closes; the clock stands in its gap. -->

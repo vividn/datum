@@ -299,6 +299,33 @@ describe('collect', () => {
 		});
 	});
 
+	// da-w4rrn: a drag over the section from a press its buttons missed leaves a selection running past it,
+	// and the browser took the next press on time as a drag of that selection, cancelling the jog.
+	test('a selection running over the section takes no drag of its own: time dragged still makes a time', async () => {
+		await collect(async ({ page }) => {
+			await openWhen(page);
+			const from = await center(page, `${WHEN} [data-part="time"]`);
+			// What CI's drag left: from collect's strip to the input bar, the section between them.
+			const selected = await page.evaluate((strip) => {
+				const [a, b] = [document.querySelector(strip), document.querySelector('.prompt-bar')];
+				getSelection().setBaseAndExtent(a, 0, b, b.childNodes.length);
+				return getSelection().type;
+			}, `${WIDGET} [data-strip]`);
+			assert.equal(selected, 'Range');
+			try {
+				// A mouse's steps, under the slop at first: the browser's drag of the selection begins before the jog does.
+				await page.mouse.move(from.x, from.y);
+				await page.mouse.down();
+				await page.mouse.move(from.x - 40, from.y, { steps: 20 });
+				await page.mouse.up();
+				await whenPill(page, 'time').waitFor();
+				assert.ok((await page.evaluate(() => +window.datum.cursor.at())) < todayAt(15), 'the drag left chose no time before now');
+			} finally {
+				await page.evaluate(() => getSelection().removeAllRanges());
+			}
+		});
+	});
+
 	// da-vvo03, vividn, 2026-11-09: once `dur=+5` is accepted, «then we can start allowing dragging dur to the right nicely».
 	test('dur dragged right is a length forward from the time, +Nm and dur=+N, stored so; back left through none it ends there again', async () => {
 		await collect(async (app) => {
