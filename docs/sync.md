@@ -79,7 +79,9 @@ out of the agent's fields, made at any time, since the agent may say it had not
 seen it. The grant
 ends where the device that made it, or the agent, leaves or is expelled, and no
 re-admission brings it back. `chain list` and `grid` say «own entries» or «any
-entry».
+entry». A create it signs as having seen nothing, as one from a datum before
+October 2026 was, is one entry with every entry that held its time and had not
+seen it, not only the one there now.
 
 A device you have lost, or that someone else may hold, should be unjoined
 (`datum sync chain expel <WHO> --unjoin`, the Sync widget's «Unjoin»), which

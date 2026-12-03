@@ -14,10 +14,9 @@ use super::*;
 #[test]
 fn the_fold_rule_is_fingerprinted() {
     const RECORDED: (u32, &str) = (
-        3,
-        // da-v89hn adds `Op::made`, which a purge order reads and the fold
-        // does not: the same ops fold to the same row.
-        "5bcee041ab282e377b8affeb58d88abb80e97dd717b3750d94fd935390ef940b",
+        4,
+        // da-vwyug: a create with no deps meets every entry that held its slug.
+        "bcb582c4dc818b453876bb7907c2c5cb2ff3d21626f40d0856e0d90e22917979",
     );
     const ITEMS: &[&str] = &[
         "fn fold_into",

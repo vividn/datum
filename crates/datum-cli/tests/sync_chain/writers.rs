@@ -1527,3 +1527,93 @@ fn a_writers_create_naming_another_slug_than_it_gives_is_refused() {
     }
     assert_eq!(a.hash(), b.hash());
 }
+
+/// A create signed with no deps (da-vwyug), the shape from before da-vkeg0
+/// that any signer can still send, at a member's entry's slug: `a` applies
+/// it while the member's entry is there, `b` after the member moved it
+/// away. A create naming nothing it saw saw no move, so it is one entry
+/// with the member's on both, at either create clock, and every copy ends
+/// alike: before, `a` kept the merge and `b` two entries, for good.
+#[test]
+fn a_create_with_no_deps_meets_an_entry_that_moved_in_any_order() {
+    for minutes in [-1, 1] {
+        let (a, b) = chained();
+        let w = Copy::new();
+        admit_writer(&a, &w, &["--fields", "coffee"]);
+        a.ok(&["occur", "coffee", "-y", "-t", "9:00", "x=1"]);
+        assert!(a.send(&b).0, "b holds w and the member's entry");
+        let theirs = a.query("SELECT hid FROM entries WHERE field = 'coffee'");
+        let at = |k: &str| a.query(&format!("SELECT {k} FROM entries WHERE hid = '{theirs}'"));
+        let (slug, of) = (at("slug"), at("create_time"));
+        let (mine, create) = coffee_with(&w, &a, &slug, &of, minutes, &["x=7"]);
+        assert_eq!(json(&create)["deps"], serde_json::json!({}));
+
+        a.ok_in(&["sync", "pipe", "apply"], &create);
+        b.ok(&["retime", &theirs, "-y", "-t", "10:00"]);
+        b.ok_in(&["sync", "pipe", "apply"], &create);
+        b.send(&a);
+        a.send(&b);
+        let root = |c: &Copy| {
+            c.query(&format!(
+                "SELECT COALESCE(superseded_by, hid) FROM entries WHERE hid = '{mine}'"
+            ))
+        };
+        let live = "SELECT COUNT(*) FROM entries WHERE field = 'coffee' AND superseded_by IS NULL";
+        for c in [&a, &b] {
+            assert_eq!(c.query(live), "1", "{minutes}: one entry");
+            assert_eq!(root(c), root(&a), "{minutes}: the same survivor");
+        }
+        assert_eq!(a.hash(), b.hash(), "{minutes}");
+    }
+}
+
+/// How far a create with no deps reaches (da-vwyug, vremya on #2303): an
+/// entry at slug S moves away and the move reaches every copy; then a create
+/// at S signed with no deps lands, one from a writer (forged: deps are the
+/// signer's to write) or one from a member's datum before da-vkeg0, when
+/// every create named none. The fold cannot tell the two apart, and under
+/// fold rule 4 each is one entry with the entry that left S, on every copy:
+/// a create that saw nothing did not see the move. Before rule 4 they stayed
+/// two, so a refold makes such a pair of old entries one (vividn,
+/// 2026-12-03: «yes that's fine, we're still in beta»).
+#[test]
+fn a_create_with_no_deps_joins_an_entry_that_left_its_slug_before_it() {
+    for writer in [true, false] {
+        let (a, b) = chained();
+        let signer = Copy::new();
+        if writer {
+            admit_writer(&a, &signer, &["--fields", "coffee"]);
+        } else {
+            admit(&a, &signer, "c", None);
+        }
+        a.ok(&["occur", "coffee", "-y", "-t", "9:00", "x=1"]);
+        let theirs = a.query("SELECT hid FROM entries WHERE field = 'coffee'");
+        let at = |k: &str| a.query(&format!("SELECT {k} FROM entries WHERE hid = '{theirs}'"));
+        let (slug, of) = (at("slug"), at("create_time"));
+        a.ok(&["retime", &theirs, "-y", "-t", "10:00"]);
+        assert!(a.send(&b).0, "{writer}: b holds the move");
+        if !writer {
+            assert!(
+                a.send(&signer).0,
+                "the member holds the move before it logs"
+            );
+        }
+        let (mine, create) = coffee_with(&signer, &a, &slug, &of, 1, &["x=7"]);
+        assert_eq!(json(&create)["deps"], serde_json::json!({}));
+
+        for c in [&a, &b] {
+            c.ok_in(&["sync", "pipe", "apply"], &create);
+        }
+        let root = |c: &Copy| {
+            c.query(&format!(
+                "SELECT COALESCE(superseded_by, hid) FROM entries WHERE hid = '{mine}'"
+            ))
+        };
+        let live = "SELECT COUNT(*) FROM entries WHERE field = 'coffee' AND superseded_by IS NULL";
+        for c in [&a, &b] {
+            assert_eq!(c.query(live), "1", "{writer}: one entry");
+            assert_eq!(root(c), theirs, "{writer}: the entry that left S");
+        }
+        assert_eq!(a.hash(), b.hash(), "{writer}");
+    }
+}

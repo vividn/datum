@@ -1171,7 +1171,8 @@ pub(super) fn made_seeing(conn: &Connection, a: &str, b: &str) -> Result<Option<
 /// 2: da-vkeg0. Two creates' agreeing value is settled by an op that saw
 /// either, and a merged entry's slug is its fold's, not its survivor's.
 /// 3: da-8mh8i. A row that came to a create's slug having seen it is not met by it.
-pub(crate) const FOLD_RULE: u32 = 3;
+/// 4: da-vwyug. A create with no deps meets every entry that held its slug.
+pub(crate) const FOLD_RULE: u32 = 4;
 
 /// The row an entry's ops make, folded in [`Op::order`]. `base` is
 /// the row to start from when the first op is not a create.
@@ -1475,12 +1476,11 @@ pub(super) fn blockers(conn: &Connection, e: &Entry) -> Result<Vec<Entry>> {
 /// left is an entry of its own, as is a row arriving having seen the create.
 fn met(conn: &Connection, e: &Entry) -> Result<Vec<Entry>> {
     let ops = ops_of(conn, e.hid.as_str())?;
-    // A create signed before da-vkeg0 names nothing it saw: it meets only
-    // the entry at its slug now, as it always did.
-    let Some(create) = ops
-        .iter()
-        .find(|o| o.kind == "create" && !o.deps.is_empty())
-    else {
+    // A create naming nothing it saw (signed before da-vkeg0, or by any
+    // signer since) saw no other copy's op, so it meets every stretch it
+    // shares: met only at its slug as it lands, the merge would depend on
+    // the order a copy received the ops in (da-vwyug).
+    let Some(create) = ops.iter().find(|o| o.kind == "create") else {
         return Ok(Vec::new());
     };
     let held: Vec<String> = conn
