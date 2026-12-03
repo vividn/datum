@@ -84,25 +84,3 @@ export function ask(text: string, action: string, value = '', optional = false):
 		});
 	});
 }
-
-/**
- * `ask` with a switch under the field (da-wfa65), on as `on` says, `toggle` its words as it stands: the name
- * typed and where the switch was left, or null.
- */
-export function askSwitch(text: string, action: string, toggle: (on: boolean) => string, on: boolean): Promise<{ answer: string; on: boolean } | null> {
-	return new Promise((resolve) => {
-		const dialog = mount(Ask, {
-			target: document.body,
-			props: {
-				text,
-				action,
-				toggle,
-				on,
-				onclose: (answer, on) => {
-					unmount(dialog);
-					resolve(answer === null ? null : { answer, on });
-				}
-			}
-		});
-	});
-}

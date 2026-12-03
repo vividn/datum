@@ -81,7 +81,7 @@
 	import { onAnyChange } from '#lib/changes.ts';
 	import { currentDb, INTERNAL_DB, withDb } from '#lib/database.ts';
 	import { listDatabases } from '#lib/databases.ts';
-	import { deliverMs, inviting, joinLink, pendingWords, suggestedLabel, syncConnect, syncedSince, syncNow, syncOffer, syncAccountRecord, passkeySignIn, readRecordSigned, recognise, signedInWith, recordSigned, RECORD_KEPT_MS, signedIn, syncLogin, syncStates, ticketAbout, type Invite, type SyncState } from '#lib/sync.ts';
+	import { deliverMs, inviting, joinLink, pendingWords, suggestedLabel, syncConnect, syncedSince, syncNow, syncOffer, syncAccountRecord, passkeySignIn, readRecordSigned, recognise, signedInWith, NOT_THE_PASSKEY, proveSignIn, recordSigned, RECORD_KEPT_MS, signedIn, syncLogin, syncStates, ticketAbout, type Invite, type SyncState } from '#lib/sync.ts';
 	import {
 		ackNotice,
 		approvalWords,
@@ -106,7 +106,6 @@
 		deviceActs,
 		expelWords,
 		linkOf,
-		makeAccounts,
 		wipeWords,
 		qr,
 		readSync,
@@ -713,11 +712,25 @@
 		});
 
 	/**
-	 * «Use login key as admin» (da-3y39q): the chain takes the account key and the sign-in passkey, and the account
-	 * record is published then, so a device signing in finds it (`makeAccounts`, which the logo's menu runs too,
-	 * da-wfa65). The passkey kept here, or named by a chain here, among its admins or those it removed (da-eyxgc).
+	 * «Use login key as admin» (da-3y39q): a chain with no admin takes the sign-in passkey, proven by one
+	 * assertion, never one made anew (vividn, 2026-12-01). Where no chain here named its public key, which an
+	 * assertion does not say, it takes the account key that assertion's PRF output is, which approves the same.
 	 */
-	const useLoginKey = (d: DbSync) => doing(() => makeAccounts(d.db, dbs.flatMap((x) => [...(x.admins ?? []), ...(x.removed ?? [])])));
+	const useLoginKey = (d: DbSync) =>
+		doing(async () => {
+			// Kept here, or named by a chain here, among its admins or those it removed (da-eyxgc).
+			const named = dbs.flatMap((x) => [...(x.admins ?? []), ...(x.removed ?? [])]);
+			const known = !!provenPasskey() || (await proveSignIn(named).catch((e: Error) => {
+				if (e.message === NOT_THE_PASSKEY) throw new Error('That passkey is another account’s: no admin added.');
+				// Cancelled or timed out: anything else is said as it is.
+				const unanswered = e instanceof DOMException && ['NotAllowedError', 'AbortError'].includes(e.name);
+				throw unanswered ? new Error('No admin added: the passkey did not answer.') : e;
+			}));
+			const passkey = known ? provenPasskey() : null;
+			ok(await syncAct(d.db, adminAddArgv(passkey ?? JSON.stringify({ account: $account!.key }))));
+			const key = passkey && adminKeyOf(passkey);
+			if (key) markOwn([key]);
+		});
 
 	/**
 	 * A new passkey that signs in and approves, for an account whose sign-in passkey this browser cannot name as

@@ -18,10 +18,6 @@
 	its own (`Rename tab` / `Rename pane`: back to the name the tab is
 	given, da-6ji5, da-s7sdm).
 	`value` is what the field starts with.
-
-	`toggle`, given, draws a switch under the field, on as `on` says, its words
-	what the switch means as it stands: `new database`'s, signed in, the
-	account's or local (da-wfa65). `onclose` hears where it was left.
 -->
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
@@ -31,9 +27,7 @@
 		action: string;
 		value?: string;
 		optional?: boolean;
-		toggle?: (on: boolean) => string;
-		on?: boolean;
-		onclose: (answer: string | null, on: boolean) => void;
+		onclose: (answer: string | null) => void;
 	}
 
 	let {
@@ -41,8 +35,6 @@
 		action,
 		value = '',
 		optional = false,
-		toggle,
-		on = $bindable(false),
 		onclose
 	}: Props = $props();
 
@@ -59,16 +51,13 @@
 <dialog
 	class="ask"
 	bind:this={dialog}
-	onclose={() => onclose(dialog.returnValue === OK && (answer || optional) ? answer : null, on)}
+	onclose={() => onclose(dialog.returnValue === OK && (answer || optional) ? answer : null)}
 >
 	<form method="dialog">
 		<label>
 			<span>{text}</span>
-			<input type="text" bind:value={typed} spellcheck="false" autocapitalize="none" autocomplete="off" autocorrect="off" />
+			<input bind:value={typed} spellcheck="false" autocapitalize="none" autocomplete="off" autocorrect="off" />
 		</label>
-		{#if toggle}
-			<label class="switch"><input type="checkbox" role="switch" bind:checked={on} /> {toggle(on)}</label>
-		{/if}
 		<div class="buttons">
 			<button value={OK} disabled={!answer && !optional}>{action}</button>
 			<button type="button" onclick={() => dialog.close()}>cancel</button>
@@ -103,7 +92,7 @@
 		font: inherit;
 	}
 
-	input[type='text'] {
+	input {
 		display: block;
 		width: 100%;
 		box-sizing: border-box;
@@ -112,19 +101,6 @@
 
 	input:focus-visible {
 		outline: 1px solid var(--accent);
-	}
-
-	.switch {
-		display: flex;
-		gap: 0.5rem;
-		align-items: center;
-		margin-top: 0.6rem;
-		min-height: 24px;
-	}
-
-	.switch input {
-		margin: 0;
-		accent-color: var(--accent);
 	}
 
 	.buttons {

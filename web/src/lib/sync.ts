@@ -911,16 +911,15 @@ export async function recognise(admins: { key: string; label: string }[]): Promi
 /**
  * Ask the passkey once and prove by its assertion the account's sign-in passkey, the one kept here or one of
  * `admins` (da-eyxgc): a chain's admins, or those it removed, where an unlocked chain names none. Another
- * account's passkey is refused, its PRF output being that account. Whether it is proven, and the PRF output,
- * which signs the account record while it is in hand (da-wfa65).
+ * account's passkey is refused, its PRF output being that account. Whether it is proven.
  */
-export async function proveSignIn(admins: { key: string; label: string }[]): Promise<{ proven: boolean; prf: string }> {
+export async function proveSignIn(admins: { key: string; label: string }[]): Promise<boolean> {
 	const asked = await signIn();
 	const { key } = JSON.parse(await ran(accountArgv(), [`DATUM_ACCOUNT=${asked.prf}`])) as { key: string };
 	if (key !== get(account)?.key) throw new Error(NOT_THE_PASSKEY);
 	signedInBy = { ...asked.proof, key };
 	await heard(asked.proof);
-	return { proven: await recognise(admins), prf: asked.prf };
+	return recognise(admins);
 }
 
 /**

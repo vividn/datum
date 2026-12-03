@@ -124,8 +124,6 @@ export type Item = {
 	 * what `checked` above means (one of a set).
 	 */
 	toggled?: boolean;
-	/** Quieter words after the label, part of its name: whose a database is, in the logo's menu (da-wfa65). */
-	aside?: string;
 	/**
 	 * A sentence and not an act: drawn as words that wrap, not a button,
 	 * and walked past by the keyboard — the gear's word on the beta
