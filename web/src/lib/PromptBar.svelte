@@ -116,6 +116,32 @@
 
 	let field: HTMLElement;
 
+	/**
+	 * Whether the mark stands over the clock (da-ovdtt): wherever side by side
+	 * they take more than a third of the bar (da-olnyy). Measured on the bar
+	 * as drawn, not read off the viewport (da-oe82w): Firefox for Android
+	 * reports a wider viewport than Chrome on the same phone and draws the two
+	 * at 39% of it, so a breakpoint in px could not say it. The class comes
+	 * off for the measure and goes back in the same frame, so it is always
+	 * side by side that is measured, and nothing is painted between. The
+	 * mark and the clock are watched for their own sizes too: a zoom, a text
+	 * scale or a font moves them without moving the bar.
+	 */
+	let stacked = $state(false);
+	function stack(bar: HTMLElement): { destroy(): void } {
+		const input = bar.querySelector('.section.input')!;
+		const parts = ['.brand-block', '.stamp'].map((s) => input.querySelector(s)!);
+		const decide = (): void => {
+			bar.classList.remove('stacked');
+			const row = input.getBoundingClientRect();
+			stacked = Math.max(...parts.map((e) => e.getBoundingClientRect().right)) - row.left > row.width / 3;
+			bar.classList.toggle('stacked', stacked);
+		};
+		const seen = new ResizeObserver(decide);
+		for (const e of [input, ...parts]) seen.observe(e, { box: 'border-box' });
+		return { destroy: () => seen.disconnect() };
+	}
+
 	$effect.pre(() => {
 		const asked = $prefill;
 		if (asked !== null) untrack(() => void take(asked));
@@ -495,9 +521,11 @@
 	class="prompt-bar"
 	class:alarm={degraded}
 	class:still={!!$editing}
+	class:stacked
 		title={degraded ? $storageSentence : undefined}
 	data-own-gestures={$editing ? '' : undefined}
 	use:grip
+	use:stack
 >
 	{#if $editing}
 		<div class="modify" role="group" aria-label="modify mode">
@@ -1307,36 +1335,33 @@
 	/* A phone: the row keeps its four things and gives the box the rest.
 	   Where the mark and the clock side by side take more than a third of
 	   the bar (vividn, 2026-12-02, on an iPhone SE: «put the clock underneath
-	   the db picker»; da-olnyy): side by side they are 171px wide, measured
-	   in WebKit and Chromium, so a third of the bar up to 513px. */
-	@media (max-width: 512px) {
-		.section {
-			gap: 0.4rem;
-			/* "reduce left margin of db/logo" (vividn, 2026-09-21): the bar's own
-			   left padding is that margin, and the mark now sits against it. */
-			padding-inline: 0.25rem 0.4rem;
-		}
-		/* vividn, 2026-09-28: side by side, the mark and the clock took about
-		   40% of a phone's bar, and `occur tea amount=3 cups=1` showed only
-		   its pills. So they share one column, the mark over the clock, and
-		   the column is as wide as the clock — a name never widens it. */
-		.head {
-			display: flex;
-			flex-direction: column;
-			align-items: flex-start;
-			flex: none;
-		}
-		.brand-block {
-			flex: none;
-			width: 4rem;
-		}
-		.stamp {
-			font-size: 0.9rem;
-			line-height: 1.1;
-		}
-		.prompt :global(.line) {
-			gap: 0.3rem;
-			padding-inline: 0;
-		}
+	   the db picker»; da-olnyy), as `stack` measures it (da-oe82w). */
+	.stacked .section {
+		gap: 0.4rem;
+		/* "reduce left margin of db/logo" (vividn, 2026-09-21): the bar's own
+		   left padding is that margin, and the mark now sits against it. */
+		padding-inline: 0.25rem 0.4rem;
+	}
+	/* vividn, 2026-09-28: side by side, the mark and the clock took about
+	   40% of a phone's bar, and `occur tea amount=3 cups=1` showed only
+	   its pills. So they share one column, the mark over the clock, and
+	   the column is as wide as the clock — a name never widens it. */
+	.stacked .head {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		flex: none;
+	}
+	.stacked .brand-block {
+		flex: none;
+		width: 4rem;
+	}
+	.stacked .stamp {
+		font-size: 0.9rem;
+		line-height: 1.1;
+	}
+	.stacked .prompt :global(.line) {
+		gap: 0.3rem;
+		padding-inline: 0;
 	}
 </style>

@@ -671,32 +671,62 @@ describe('a phone stacks the mark over the clock (da-ovdtt)', () => {
 	// da-olnyy, vividn on an iPhone SE, 2026-12-02: «on smaller screens let's
 	// put the clock underneath the db picker». The rule is a measure: the two
 	// stack wherever side by side they would take more than a third of the
-	// bar. Side by side is measured where they stand so (540px), and the
-	// stacking at 500px is earned by that same number.
+	// bar. da-oe82w: measured on the bar, not read off the viewport, so a
+	// browser that draws the two wider for its viewport (Firefox for Android)
+	// stacks too. Side by side is measured with the bar's `stacked` taken
+	// off, in the same frame.
+	/** Whether the two stand stacked, and what side by side they take of the row. */
+	const stacking = (page) =>
+		page.evaluate(
+			() =>
+				new Promise((done) =>
+					requestAnimationFrame(() =>
+						requestAnimationFrame(() => {
+							const box = (s) => document.querySelector(s).getBoundingClientRect();
+							const bar = document.querySelector('.prompt-bar');
+							const at = () => ({ mark: box('.prompt-bar .brand-block'), clock: box('.prompt-bar .section.input .stamp'), row: box('.prompt-bar .section.input') });
+							const now = at();
+							const was = bar.classList.contains('stacked');
+							bar.classList.remove('stacked');
+							const beside = at();
+							bar.classList.toggle('stacked', was);
+							done({
+								stacked: now.clock.top >= now.mark.bottom - 1,
+								take: Math.max(beside.mark.right, beside.clock.right) - beside.row.left,
+								width: beside.row.width
+							});
+						})
+					)
+				)
+		);
+
 	test('they stack exactly where side by side would take more than a third of the bar', async () => {
 		await withApp(async ({ page }) => {
-			const at = async (width) => {
+			const seen = new Set();
+			for (const width of [1280, 700, 540, 520, 500, 450, 390, 375, 320]) {
 				await page.setViewportSize({ width, height: 720 });
-				return page.evaluate(
-					() =>
-						new Promise((done) =>
-							requestAnimationFrame(() =>
-								requestAnimationFrame(() => {
-									const box = (s) => document.querySelector(s).getBoundingClientRect();
-									const mark = box('.prompt-bar .brand-block');
-									const clock = box('.prompt-bar .section.input .stamp');
-									done({ stacked: clock.top >= mark.bottom - 1, take: Math.max(mark.right, clock.right) - box('.prompt-bar .section.input').left });
-								})
-							)
-						)
-				);
-			};
-			const wide = await at(540);
-			assert.equal(wide.stacked, false, 'side by side at 540px');
-			assert.ok(wide.take <= 540 / 3, `side by side they take ${wide.take}px of 540`);
-			assert.ok(wide.take > 500 / 3, `side by side they would take ${wide.take}px of 500, no more than a third: 500px need not stack`);
-			for (const width of [500, 390, 375]) assert.equal((await at(width)).stacked, true, `stacked at ${width}px`);
+				const { stacked, take, width: row } = await stacking(page);
+				assert.equal(stacked, take > row / 3, `at ${width}px side by side they take ${take}px of ${row}, and stacked is ${stacked}`);
+				seen.add(stacked);
+			}
+			assert.equal(seen.size, 2, 'the widths reached both sides of the rule');
 		}, { viewport: { width: 540, height: 720 }, device: { isMobile: true, hasTouch: true }, prepare: withBar });
+	});
+
+	// Firefox for Android's case without its viewport: a screen wide enough to
+	// put them beside at the usual size stacks them once its type is larger,
+	// which no viewport breakpoint reads.
+	test('a wide screen stacks them once its type is large, and keeps them beside at the usual size', async () => {
+		await withApp(async ({ page }) => {
+			const usual = await stacking(page);
+			assert.equal(usual.stacked, false, `at the usual size they take ${usual.take}px of ${usual.width}`);
+			await page.evaluate(() => (document.documentElement.style.fontSize = '150%'));
+			const large = await stacking(page);
+			assert.ok(large.take > large.width / 3, `at 150% they would take ${large.take}px of ${large.width}`);
+			assert.equal(large.stacked, true, 'at 150% they stack');
+			await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+			assert.equal((await stacking(page)).stacked, false, 'back at the usual size they stand beside again');
+		}, { viewport: { width: 700, height: 720 }, device: { isMobile: true, hasTouch: true }, prepare: withBar });
 	});
 
 	// The phone it was seen on, in both engines where each launches: CI has

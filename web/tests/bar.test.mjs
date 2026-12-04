@@ -572,8 +572,10 @@ describe('the anatomy: OUTPUT over INPUT', () => {
 				// vividn: "On mobile too please show seconds on the clock."
 				assert.match(p.reads, /^\d\d:\d\d:\d\d$/, `the clock reads ${p.reads} at ${viewport.width}px`);
 				// A phone stacks the mark over the clock (da-ovdtt): one column,
-				// then the `❯`.
-				const stacked = viewport.width <= 512;
+				// then the `❯`. Where they stack is the bar's own measure, held
+				// by bar-pills.test.mjs (da-oe82w); here the order is read from
+				// where they stand.
+				const stacked = p.clock.top >= p.mark.bottom - 1;
 				const head = {
 					left: Math.min(p.mark.left, p.clock.left),
 					right: Math.max(p.mark.right, p.clock.right),
