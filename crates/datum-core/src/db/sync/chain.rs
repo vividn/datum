@@ -1802,12 +1802,21 @@ pub(super) fn note(conn: &Connection, chain: &Chain, quiet: bool) -> Result<()> 
         ])?;
     }
     // An unlock stays until acknowledged on the copy that did it too: every
-    // copy may have relied on the lock (da-aam46).
+    // copy a member at it may have relied on the lock (da-aam46). One from
+    // before this copy was admitted it could not have: found on joining,
+    // kept in the chain's history and no ⚠ (da-jld21).
     for (label, hlc) in &chain.unlocks {
+        let found = joined.is_none_or(|j| hlc.as_str() < j);
         conn.execute(
             "INSERT OR IGNORE INTO sync_notices (subject, kind, label, at, via, announced, acked)
-             VALUES (?1, 'unlock', ?2, ?3, 'unlock', ?4, 0)",
-            params![format!("unlock:{hlc}"), label, hlc_time(hlc), quiet],
+             VALUES (?1, 'unlock', ?2, ?3, 'unlock', ?4, ?5)",
+            params![
+                format!("unlock:{hlc}"),
+                label,
+                hlc_time(hlc),
+                quiet || found,
+                found
+            ],
         )?;
     }
     Ok(())

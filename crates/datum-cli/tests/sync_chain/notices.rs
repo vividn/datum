@@ -206,3 +206,45 @@ fn the_warning_comes_after_the_commands_own_output() {
     let told = format!("{failed}{after}");
     assert_eq!(told.matches(WARNING).count(), 1, "{told}");
 }
+
+/// An unlock from before a copy was admitted is found on joining, as a member
+/// admitted before it is (da-jld21): the copy could not have relied on the
+/// lock, so it is named in the chain's history and asks no acknowledgment. A
+/// copy that was a member at the unlock is still asked (da-aam46).
+#[test]
+fn an_unlock_from_before_a_copy_joined_asks_it_nothing() {
+    let (a, b, admin) = locked();
+    let remove = [
+        "sync",
+        "admin",
+        "remove",
+        "admin.key",
+        "--admin-key",
+        &admin,
+    ];
+    a.ok(&[&remove[..], &["--allow-unlock"]].concat());
+    assert!(a.send(&b).0);
+    let c = Copy::new();
+    admit(&a, &c, "c", None);
+    // Locked again, as on the day it was reported: a copy joining now too.
+    let again = a.key("again.key");
+    a.ok(&["sync", "admin", "add", &again]);
+    let d = Copy::new();
+    admit(&a, &d, "d", Some(&again));
+
+    let unlocked = "sync chain unlocked by admin.key at ";
+    for late in [&c, &d] {
+        assert!(!late.stderr_of(&["tail"]).contains(unlocked));
+        let check = late.ok(&["sync", "check"]);
+        assert!(!check.contains("unlocked"), "{check}");
+        assert!(!late.ok(&["sync", "status"]).contains(unlocked));
+        let all = json(&late.ok(&["sync", "status", "--json"]));
+        assert_eq!(all["unlocked"], serde_json::json!([]), "{all}");
+        // Its history still names it: the admin removed.
+        let removed = &json(&late.ok(&["sync", "chain", "list", "--json"]))["removed_admins"];
+        assert_eq!(removed[0]["label"], "admin.key", "{removed}");
+    }
+    // The control: b was a member at the unlock.
+    let check = b.ok(&["sync", "check"]);
+    assert!(check.contains(&format!("⚠ {unlocked}")), "{check}");
+}
