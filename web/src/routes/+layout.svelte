@@ -120,6 +120,12 @@
 	 * part (da-atwj6): an iOS rubber-band moves `offsetTop` past it with the
 	 * height unchanged, and the shell followed it a frame late, against the
 	 * finger.
+	 *
+	 * And `--below-page`, the screen below the page, where a browser says it
+	 * (Firefox's `mozInnerScreenY`): Firefox for Android's browser gives the
+	 * gesture bar's height as `safe-area-inset-bottom` and paints that bar
+	 * itself, under the page, so the shell's inset is taken off by it and
+	 * left no band of empty space under the bar (da-yh4w0).
 	 */
 	function followViewport() {
 		const viewport = window.visualViewport;
@@ -129,11 +135,15 @@
 			if (viewport.scale > 1.01) {
 				root.removeProperty('--viewport-height');
 				root.removeProperty('--viewport-top');
+				root.removeProperty('--below-page');
 				return;
 			}
 			root.setProperty('--viewport-height', `${viewport.height}px`);
 			const room = Math.max(0, document.documentElement.clientHeight - viewport.height);
 			root.setProperty('--viewport-top', `${Math.min(Math.max(viewport.offsetTop, 0), room)}px`);
+			const { mozInnerScreenY } = window as { mozInnerScreenY?: number };
+			if (mozInnerScreenY !== undefined)
+				root.setProperty('--below-page', `${Math.max(0, screen.height - mozInnerScreenY - viewport.height)}px`);
 		};
 		measure();
 		const frame = requestAnimationFrame(measure);
@@ -287,7 +297,7 @@
 		flex-direction: column;
 		height: min(100%, var(--viewport-height, 100%));
 		padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
-			env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+			max(0px, env(safe-area-inset-bottom, 0px) - var(--below-page, 0px)) env(safe-area-inset-left, 0px);
 		container-type: size;
 	}
 

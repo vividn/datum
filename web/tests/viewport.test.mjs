@@ -251,6 +251,48 @@ for (const engine of [chromium, webkit]) {
 	});
 }
 
+// da-yh4w0, vividn, 2026-12-04: in Firefox for Android's browser «a band of
+// empty space under the input bar». Firefox there gives the gesture bar's
+// height as `safe-area-inset-bottom` and paints that bar itself, below the
+// page (measured on Firefox 161 in an Android 15 emulator: an inset of 24.15px,
+// and `screen.height - mozInnerScreenY - visualViewport.height` the same 24.15),
+// so the inset's padding was the band. Played in chromium, whose DevTools can
+// set the inset: the screen below the page is told by a `mozInnerScreenY` and a
+// `screen.height`, as Firefox tells it.
+describe('the safe area under the page', { skip: !available.get(chromium) && 'chromium cannot be launched here' }, () => {
+	const INSET = 24;
+	/** Report the page's top on the screen and the screen's height, as Firefox does, leaving `below` px of screen under the page. */
+	const firefoxScreen = (below) => (context) =>
+		context.addInitScript((below) => {
+			window.mozInnerScreenY = 100;
+			Object.defineProperty(screen, 'height', {
+				configurable: true,
+				get: () => 100 + visualViewport.height + below
+			});
+		}, below);
+
+	for (const [what, below, bar] of [
+		['a Chromium page, which says nothing of the screen under it, keeps the inset', null, 640 - INSET],
+		['Firefox with the inset below the page takes none of it', INSET, 640],
+		['Firefox with the inset half over the page keeps that half', INSET / 2, 640 - INSET / 2],
+		['Firefox reaching the screen’s foot keeps the inset', 0, 640 - INSET]
+	])
+		test(what, async () => {
+			await withApp(
+				async ({ page }) => {
+					await fitsTo(page, 640);
+					const cdp = await page.context().newCDPSession(page);
+					await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { bottom: INSET } });
+					await until(
+						() => edges(page),
+						(e) => e.shell === 640 && e.bar === bar
+					);
+				},
+				{ ...onPhone(chromium), ...(below === null ? {} : { prepare: firefoxScreen(below) }) }
+			);
+		});
+});
+
 // A device profile with a size of its own and a `viewport` beside it is refused
 // unless `resize: true` says the second is meant: a desktop size spread over a
 // phone's options ran daypoint's phone arms at 1280 wide (da-9d2jx).

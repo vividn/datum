@@ -709,7 +709,9 @@
 	/** The line for a pull begun on `strip`, whose room stops at the safe area's edge. */
 	function pullLine(strip: HTMLElement): number {
 		const style = getComputedStyle(strip);
-		const room = innerHeight - strip.getBoundingClientRect().bottom - parseFloat(style.getPropertyValue('--safe-foot'));
+		const below = parseFloat(style.getPropertyValue('--below-page')) || 0;
+		const foot = Math.max(0, parseFloat(style.getPropertyValue('--safe-foot')) - below);
+		const room = innerHeight - strip.getBoundingClientRect().bottom - foot;
 		return Math.max(PULL_LEAST_PX, Math.min(PULL_PX, Math.floor(room) - PULL_SPARE_PX));
 	}
 
