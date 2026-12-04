@@ -14,10 +14,8 @@
 	and `5m` move the very pills the nowview makes and draws, and a × on the
 	bar goes through the cursor's reconciler. Each pill here says its sum
 	(`−6m`, `6m`) and drags sideways to nudge it (da-axrdv), a minute for
-	every few pixels and faster the further it goes; `clear` in its options
-	clears it, the pill wearing no × (da-c93wz, vividn, 2026-11-09: «remove
-	the (x) button on the time and dur buttons, it is a bit ugly. Instead,
-	make it easy to clear from within the expanded time and dur menus»).
+	every few pixels and faster the further it goes. Neither wears a ×, nor
+	do their options hold a `clear`: the clock is the × (below, da-t5n4h).
 
 	The advanced options are what the cursor alone cannot say quickly: a
 	time typed as `-t` reads it (`9:15am`, `yesterday 10am`), resolved by the
@@ -35,9 +33,9 @@
 	2026-11-06: «hide it by default. But a little clock button in the middle
 	between the fields section and the now section, clicking it toggles
 	whether this time panel is open»); whether it is open is the session's,
-	as collect's zoom is. `time` and `dur` wear a triangle outside each side
-	(da-c93wz: «the triangle arrow symbols should appear outside the time and
-	dur buttons»), and drag sideways with no pill yet too: `time` from now,
+	as collect's zoom is. `time` and `dur` wear a triangle inside each end
+	(da-t5n4h, vividn, 2026-12-04: «move the arrows inside the button so that
+	the button is self contained»), and drag sideways with no pill yet too: `time` from now,
 	`dur` from no length («add a little triangle arrow to the time and dur
 	buttons so that you know you can drag them. Allow dragging them left and
 	right, even when there is nothing yet selected»). `dur` dragged left is a
@@ -53,10 +51,13 @@
 	section (da-z8dmg). The clock drags sideways, the column opening under the
 	finger and its buttons coming as it widens, then the options. Fully open,
 	by that drag or a tap on `time` or `dur`, both parts' options stand out
-	beside it, the time's over the dur's, each toward its button, and a ×
-	beside each indicator clears it alone. With a time or length chosen the
-	clock is filled and wears a ×: it clears both, and closes the section if
-	it was closed when they were chosen. A time the now view picks opens it.
+	beside it, the time's over the dur's, each toward its button. With a time
+	or length chosen the clock is filled and its hands turn into a × (da-t5n4h,
+	vividn, 2026-12-04: «This mirrors the behavior of the > button in the input
+	bar»): a tap clears both, and closes the section if it was closed when
+	they were chosen; a drag still opens and closes it. A time the now view
+	picks opens it. In a column the halves pack toward the clock at any
+	height, every button one width.
 
 	A line runs on each side of it open, between it and the strip and between
 	it and the rows, and closed one line between the strip and the rows, the
@@ -219,8 +220,6 @@
 	const drawn = $derived(drag ? drag.more > 0 : expanded && full);
 	/** Columned, the third column out of sight. */
 	const third = $derived(columned && !drag && !(full && cols > 2));
-	/** Wide enough for a × beside each indicator (vividn, 2026-12-01: «if the time section is wide enough»). */
-	const wide = $derived(full && !drag);
 
 	const timePill = $derived($pills.find((p) => p.kind === 'time') ?? null);
 	const allday = $derived($pills.some((p) => p.id === ALLDAY_ID));
@@ -235,7 +234,9 @@
 	});
 	const ahead = $derived(!!span && !!$cursor?.ahead);
 	const durLabel = $derived(moment ? '−m' : span ? `${ahead ? '+' : ''}${lengthArg(span)}` : null);
-	/** A time or a length chosen: the clock is filled and wears a × clearing both. */
+	/** A clock's seconds may go to a line of their own, inside the pill (vividn, 2026-12-04: «if you have a time with seconds it bleeds out of the time nudger»). */
+	const breakable = (label: string) => label.replace(/(\d\d:\d\d)(:\d\d)/g, '$1\u200b$2');
+	/** A time or a length chosen: the clock is filled, its hands an ×, and a tap clears both. */
 	const chosen = $derived(!!timeLabel || !!durLabel);
 
 	/** Whether the section was closed when the time or length was first chosen, for the clock's × to close it again. */
@@ -280,19 +281,13 @@
 		const c = get(cursor);
 		pointAt({ ...(c ? where(c) : { rel: 0 }), span: (c?.span ?? 0) + by, ahead: c?.ahead });
 	}
-	/** The time's `clear`: the length, if any, ends at now again. */
-	function clearTime() {
-		setAllday(false);
-		const c = get(cursor);
-		pointAt(c?.span ? { rel: 0, ...lengthOf(c) } : null);
-	}
-	/** The length's `clear`. */
+	/** No length: `-m`'s other face. */
 	function clearDur() {
 		setMoment(false);
 		const c = get(cursor);
 		if (c) pointAt(where(c));
 	}
-	/** The clock's ×: no time and no length, and closed again if it was closed when they were chosen. */
+	/** The clock as its ×: no time and no length, and closed again if it was closed when they were chosen. */
 	function clearAll() {
 		setAllday(false);
 		setMoment(false);
@@ -477,6 +472,9 @@
 			removeEventListener('pointermove', move);
 			removeEventListener('pointerup', end);
 			removeEventListener('pointercancel', end);
+			// A cancel is not a lift: the drag is dropped and the section stays open or closed as it was before the press.
+			// Settling here, as a lift does, closed a finger's slide-open a few pixels in (da-t5n4h).
+			if (e.type === 'pointercancel') return void (drag = null);
 			if (!drag) return;
 			clockDragged = true;
 			toggled = true;
@@ -499,7 +497,8 @@
 		addEventListener('pointerup', end);
 		addEventListener('pointercancel', end);
 	}
-	const clockTapped = (e: MouseEvent) => (own(e, clockDragged) ? (clockDragged = false) : toggleShown());
+	/** A tap: the × clears, the clock opens or closes (vividn, 2026-12-04: «This mirrors the behavior of the > button in the input bar»). */
+	const clockTapped = (e: MouseEvent) => (own(e, clockDragged) ? (clockDragged = false) : chosen ? clearAll() : toggleShown());
 
 	/**
 	 * Escape takes the options in, before anything under them: heard on the
@@ -515,24 +514,28 @@
 
 <svelte:window onkeydowncapture={onKey} />
 
-<!-- A triangle outside each side of the button, part of it to a press: it drags sideways. -->
-{#snippet drags()}{#each ['left', 'right'] as at (at)}<svg class="drags {at}" data-drags={at} viewBox="0 0 4 8" aria-hidden="true" focusable="false"><path d={at === 'left' ? 'M0 4 4 0.8v6.4z' : 'M4 4 0 0.8v6.4z'} /></svg>{/each}{/snippet}
+<!-- A triangle inside each end of the button (da-t5n4h, vividn, 2026-12-04: «move the arrows inside the button so that the button is self contained»): it drags sideways. -->
+{#snippet drags(at: 'left' | 'right')}<svg class="drags" data-drags={at} viewBox="0 0 4 8" aria-hidden="true" focusable="false"><path d={at === 'left' ? 'M0 4 4 0.8v6.4z' : 'M4 4 0 0.8v6.4z'} /></svg>{/snippet}
 
 {#snippet clock()}
 	<button
 		class="clock"
 		class:chosen
 		data-when-clock
+		data-when-clear={chosen || undefined}
 		data-pans="x"
-		use:act={'show'}
+		use:act={chosen ? 'arm' : 'show'}
 		aria-expanded={expanded}
-		aria-label={expanded ? 'hide the time and duration' : 'time and duration'}
-		title={expanded ? 'hide the time and duration' : 'time and duration'}
+		aria-label={chosen ? 'clear the time and the length' : expanded ? 'hide the time and duration' : 'time and duration'}
+		title={chosen ? 'clear the time and the length' : expanded ? 'hide the time and duration' : 'time and duration'}
 		onpointerdown={clockDown}
-		onclick={clockTapped}><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" /><path d="M8 4.2V8l2.6 1.6" /></svg></button
+		onclick={clockTapped}
+		><!-- Each hand a stroke through the middle, dashed to the hand: chosen, both run whole and turn into the × (da-t5n4h). --><svg
+			viewBox="0 0 16 16"
+			aria-hidden="true"
+			focusable="false"><circle cx="8" cy="8" r="6.5" /><path class="hand minute" d="M8 3.5v9" /><path class="hand hour" d="M8 3.5v9" /></svg
+		></button
 	>
-	<!-- vividn, 2026-12-01: «fill in the clock button with the accent background, and put a little x next to the clock icon on the background». -->
-	{#if chosen}<button class="clear-all" data-when-clear use:act={'arm'} aria-label="clear the time and the length" title="clear the time and the length" onclick={clearAll}>×</button>{/if}
 	<!-- Its words by the clock, out of the buttons: the time's over it, the dur's under it. -->
 	{#if expanded || drag}{#each ['time', 'dur'] as kind (kind)}<span class="said-by {kind}" class:hid={!seen(0)} data-when-label={kind} aria-hidden="true">{kind}</span>{/each}{/if}
 {/snippet}
@@ -551,7 +554,7 @@
 			aria-expanded={full}
 			onpointerdown={(e) => jogDown(kind, e)}
 			onclick={tapped}
-			><svg class="grip" data-grip viewBox="0 0 7 8" aria-hidden="true" focusable="false"><path d="M1 1v6M3.5 1v6M6 1v6" /></svg>{@render drags()}</button
+			>{@render drags('left')}<svg class="grip" data-grip viewBox="0 0 7 8" aria-hidden="true" focusable="false"><path d="M1 1v6M3.5 1v6M6 1v6" /></svg>{@render drags('right')}</button
 		>
 	{:else}
 		<span class="pill" class:out={full} class:hid={!seen(0)} data-pill={kind}>
@@ -565,18 +568,8 @@
 				aria-expanded={full}
 				onpointerdown={(e) => jogDown(kind, e)}
 				onclick={tapped}
-				>{#if kind === 'dur' && span}<LengthArrow {ahead} />{/if}{label}{@render drags()}</button
+				>{@render drags('left')}<span class="text">{#if kind === 'dur' && span}<LengthArrow {ahead} />{/if}<span>{breakable(label)}</span></span>{@render drags('right')}</button
 			>
-			<!-- Wide, a × beside it clears it alone (vividn, 2026-12-01, over da-c93wz's «remove the (x) button»). -->
-			{#if wide}<button
-					class="unset"
-					data-unset={kind}
-					use:act={'arm'}
-					disabled={kind === 'dur' ? lengthOff : disabled}
-					aria-label="clear the {kind === 'time' ? 'time' : 'length'}"
-					title="clear the {kind === 'time' ? 'time' : 'length'}"
-					onclick={kind === 'time' ? clearTime : clearDur}>×</button
-				>{/if}
 		</span>
 	{/if}
 {/snippet}
@@ -590,7 +583,6 @@
 	class:right={side === 'right'}
 	class:closed={!across}
 	class:chosen
-	class:wide
 	class:columned
 	class:short={columned && tall < COLUMN_PX}
 	class:row={!columned}
@@ -648,9 +640,7 @@
 						</form>
 						<label class="on-date">-d <input type="date" data-date {disabled} onchange={onDate} /></label>
 					</div>
-					<!-- `clear` first in its row, where a phone's edge does not cut it. -->
 					<div class="pair" data-col="2" bind:offsetWidth={quickW}>
-						<button data-clear use:act={'arm'} disabled={disabled || !timeLabel} title="back to now" onclick={() => (clearTime(), (full = false))}>clear</button>
 						<button data-yesterday use:act={'arm'} {disabled} title="a day back, the same clock" onclick={dayBack}>-y</button>
 						<button data-allday use:act={'arm'} class:on={allday} aria-pressed={allday} {disabled} title="the whole day, no clock" onclick={() => setAllday(!allday)}>-D</button>
 					</div>
@@ -663,7 +653,6 @@
 							</form>
 						</div>
 						<div class="pair" data-col="2">
-							<button data-clear use:act={'arm'} disabled={disabled || !durLabel} title="no length" onclick={() => (clearDur(), (full = false))}>clear</button>
 							<button data-moment use:act={'arm'} class:on={moment} aria-pressed={moment} {disabled} title="a moment, no length" onclick={toggleMoment}>-m</button>
 						</div>
 					</div>
@@ -728,10 +717,9 @@
 
 	/*
 	 * Spaced so no two buttons meet (vividn, 11-06: «space out the buttons a
-	 * little more in this time section. right now they overlap some»), a
-	 * triangle out of each side of `time` and `dur` among them. The halves
-	 * are as tall (as wide, in a row) as each other, so the clock's gap is in
-	 * the middle.
+	 * little more in this time section. right now they overlap some»). The
+	 * halves are as tall (as wide, in a row) as each other, so the clock's gap
+	 * is in the middle.
 	 */
 	.column {
 		flex: none;
@@ -743,22 +731,47 @@
 		height: 100%;
 		padding: 0.3rem 0.15rem;
 		font-size: 0.75rem;
+		/* Every button's width in a column, its triangles inside it (da-t5n4h). */
+		--knob: 3.4rem;
 	}
 
 	.half {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		justify-content: space-evenly;
-		/* A pill's 2.8rem and a triangle out of each side (da-34v9m: «the width of the time section can be slightly smaller»). */
-		width: 3.7rem;
+		width: var(--knob);
 		gap: 0.4rem;
 	}
 
-	/* A column packed, its room shared out evenly: a phone's collect tab is short. */
-	.columned .column,
+	/*
+	 * Packed toward the clock, whatever the section's height (vividn,
+	 * 2026-12-04: «move the three buttons in towards the middle a bit more
+	 * too, so that they can all fit on smaller screen heights»).
+	 */
+	.half.time {
+		align-self: end;
+		justify-content: flex-end;
+	}
+
+	.half.dur {
+		align-self: start;
+		justify-content: flex-start;
+	}
+
+	.columned .column {
+		gap: 0;
+		padding-block: 2px;
+	}
+
 	.columned .half {
-		gap: 2px;
+		gap: 3px;
+	}
+
+	/* One width and one height (vividn, 2026-12-04: «consistent look and button/pill sizes are important here»). */
+	.columned .half > * {
+		width: 100%;
+		box-sizing: border-box;
+		min-height: 24px;
 	}
 
 	/* Shorter than the column, it scrolls, with no bar to move it off the clock's line. */
@@ -776,19 +789,10 @@
 		height: max(100%, var(--column));
 	}
 
-	/* Wide, room for the × beside each indicator. */
-	.wide .half {
-		width: 4.4rem;
-	}
-
-	.wide .pill {
-		margin-right: 1.1rem;
-	}
-
-	/* The clock, its words over and under it, and with a time chosen its ×. */
+	/* The clock and its words over and under it. */
 	.gap {
 		width: 24px;
-		height: 48px;
+		height: 56px;
 	}
 
 	/* Too short for a column: a row. */
@@ -799,33 +803,29 @@
 		padding: 0.3rem;
 	}
 
-	/* In a row, the clock's × stands in the gap, on the strip's side of it. */
-	.row.chosen .gap {
-		width: 60px;
-	}
-
 	.row .gap {
 		height: 24px;
 	}
 
-	/* Room for the first button's outer triangle. */
 	.row .column {
-		padding: 0 0.8rem;
+		padding: 0 0.3rem;
 	}
 
 	.row .half {
 		width: auto;
 		flex-direction: row;
-		gap: 0.8rem;
+		gap: 0.4rem;
 	}
 
 	/* Each half toward the clock, so the time's mirrors the dur's. */
 	.row .half.time {
-		justify-content: flex-end;
+		align-self: center;
+		justify-self: end;
 	}
 
 	.row .half.dur {
-		justify-content: flex-start;
+		align-self: center;
+		justify-self: start;
 	}
 
 	/* Mid-drag, a button out of reach yet. */
@@ -858,54 +858,79 @@
 		width: 24px;
 		height: 24px;
 		padding: 0;
-		border: 1px solid var(--rule);
+		/* An accent outline open or closed (vividn, 2026-12-04: «Give the lock button an accent outline even when closed»). */
+		border: 1px solid var(--accent);
 		border-radius: 999px;
 		background: var(--ground);
 		color: var(--muted);
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.when.glides {
-			transition: none;
-		}
+		/* Dragged sideways by a finger too: no pan of the browser's, which cancelled the drag (da-t5n4h). */
+		touch-action: none;
+		transition:
+			background-color 200ms ease-out,
+			color 200ms ease-out;
 	}
 
 	.clock[aria-expanded='true'] {
 		color: var(--ink-bright);
-		border-color: var(--accent);
 	}
 
-	/* A time or a length chosen: filled, its × beside it on the strip's side, on the same ground. */
+	/* A time or a length chosen: filled, its hands an ×. */
 	.clock.chosen {
 		background: var(--accent);
-		border-color: var(--accent);
 		color: var(--ground);
 	}
 
-	.clear-all {
-		position: absolute;
-		z-index: 1;
-		top: calc(50% - var(--shift));
-		left: calc(var(--at) - 30px);
-		translate: 0 -50%;
-		width: 30px;
-		height: 24px;
-		padding: 0 12px 0 0;
-		border: none;
-		border-radius: 999px 0 0 999px;
-		background: var(--accent);
-		color: var(--ground);
-		font-weight: 700;
-		line-height: 1;
+	/*
+	 * Each hand a stroke through the middle, 9 long, dashed to the hand it
+	 * is: the minute hand up, the hour hand toward four. Chosen, both run
+	 * their whole length and turn to the diagonals, the face going: the ×
+	 * (vividn, 2026-12-04: «make a nice animation where the clock hands turn
+	 * into an x for polish»).
+	 */
+	.clock .hand {
+		transform-origin: 8px 8px;
+		stroke-dasharray: 3.8 20;
+		stroke-dashoffset: -0.7;
+		transition:
+			transform 200ms ease-out,
+			stroke-dasharray 200ms ease-out,
+			stroke-dashoffset 200ms ease-out;
 	}
 
-	.right .clear-all {
-		left: var(--at);
-		padding: 0 0 0 12px;
-		border-radius: 0 999px 999px 0;
+	.clock .hand.hour {
+		transform: rotate(122deg);
+		stroke-dasharray: 3.05 20;
+		stroke-dashoffset: -1.45;
 	}
 
-	/* `time` over the clock and `dur` under it, dim (vividn, 2026-12-01: «in dim text above and below the clock button»). */
+	.clock circle {
+		transition: opacity 200ms ease-out;
+	}
+
+	.clock.chosen .hand {
+		stroke-dasharray: 9 20;
+		stroke-dashoffset: 0;
+		transform: rotate(45deg);
+	}
+
+	.clock.chosen .hand.hour {
+		transform: rotate(135deg);
+	}
+
+	.clock.chosen circle {
+		opacity: 0;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.when.glides,
+		.clock,
+		.clock .hand,
+		.clock circle {
+			transition: none;
+		}
+	}
+
+	/* `time` over the clock and `dur` under it (vividn, 2026-12-01: «in dim text above and below the clock button»; 2026-12-04: «a little bit further out from the clock button, they can also be a bit brighter»). */
 	.said-by {
 		position: absolute;
 		z-index: 1;
@@ -914,17 +939,17 @@
 		font-size: 0.6rem;
 		line-height: 1;
 		font-style: italic;
-		color: var(--muted);
-		opacity: 0.8;
+		color: var(--ink);
+		opacity: 0.75;
 		pointer-events: none;
 	}
 
 	.said-by.time {
-		bottom: calc(50% + 13px + var(--shift));
+		bottom: calc(50% + 16px + var(--shift));
 	}
 
 	.said-by.dur {
-		top: calc(50% + 13px - var(--shift));
+		top: calc(50% + 16px - var(--shift));
 	}
 
 	.low .said-by {
@@ -941,25 +966,6 @@
 		stroke-linecap: round;
 	}
 
-	/* Beside an indicator, wide: clears it alone. */
-	.unset {
-		position: absolute;
-		top: 50%;
-		left: calc(100% + 0.55rem);
-		translate: 0 -50%;
-		width: 0.9rem;
-		min-height: 24px;
-		padding: 0;
-		border: none;
-		background: none;
-		color: var(--muted);
-		font-weight: 700;
-	}
-
-	.unset:disabled {
-		color: var(--quiet);
-	}
-
 	.clock svg {
 		width: 14px;
 		height: 14px;
@@ -969,28 +975,13 @@
 		stroke-linecap: round;
 	}
 
-	/* A triangle out of each side: it drags sideways. */
+	/* A triangle inside each end: it drags sideways. */
 	.drags {
-		position: absolute;
-		top: 50%;
-		translate: 0 -50%;
+		flex: none;
 		width: 0.3em;
 		height: 0.5em;
 		fill: var(--muted);
-		opacity: 0.7;
-	}
-
-	/* Out of the button's border: its padding box, which they stand from, is inside it. */
-	.drags.left {
-		right: calc(100% + var(--drag-edge) + 0.2em);
-	}
-
-	.drags.right {
-		left: calc(100% + var(--drag-edge) + 0.2em);
-	}
-
-	.row .pill {
-		max-width: none;
+		opacity: 0.8;
 	}
 
 	/* A row is as narrow as its words: a phone's short pane has the rows to fit beside it. */
@@ -1005,7 +996,7 @@
 	}
 
 	.row .word {
-		min-width: 1.9rem;
+		min-width: 2.6rem;
 	}
 
 
@@ -1030,11 +1021,9 @@
 	}
 
 	.word {
-		position: relative;
-		--drag-edge: 1px;
 		display: inline-flex;
 		align-items: center;
-		justify-content: center;
+		justify-content: space-between;
 		color: var(--muted);
 		/* Held and dragged sideways, as its pill is. */
 		touch-action: none;
@@ -1044,37 +1033,51 @@
 		box-shadow: 0 0 0 2px var(--ink-bright);
 	}
 
-	/* The sum as a pill, its triangles out of its sides. */
+	/* The sum as a pill, its triangles inside its ends. */
 	.pill {
-		position: relative;
 		display: flex;
-		/* Centered, with a triangle out of each side, inside the half. */
-		max-width: calc(100% - 1rem);
 		box-sizing: border-box;
-		--drag-edge: 1.5px;
-		border: var(--drag-edge) solid var(--accent);
+		min-height: 24px;
+		border: 1.5px solid var(--accent);
 		border-radius: 0.6rem;
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-	}
-
-	.pill button {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		gap: 0.1em;
-		background: none;
-		border: none;
-		color: var(--ink-bright);
-		padding: 0.2rem 0.25rem;
 	}
 
 	.pill .said {
 		flex: 1;
 		min-width: 0;
-		flex-wrap: wrap;
-		text-align: center;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		background: none;
+		border: none;
+		color: var(--ink-bright);
+		min-height: 0;
+		padding: 0.1rem 0.15rem;
 		/* Held and dragged sideways. */
 		touch-action: none;
+	}
+
+	/* Its arrow and words between its triangles, the words wrapping inside it where they must, never past it. */
+	.pill .text {
+		flex: 0 1 auto;
+		min-width: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.1em;
+		text-align: center;
+	}
+
+	.pill .text > span {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	/* A smaller arrow, so `+15m` stands on one line (vividn, 2026-12-04: «make the dur arrow on the duration nudger a little smaller»). */
+	.pill .said :global(.length-arrow) {
+		width: 0.7em;
+		height: 0.55em;
 	}
 
 	/* The advanced options, out beside the column, over the rows; mid-drag, cut to how far it is open. */

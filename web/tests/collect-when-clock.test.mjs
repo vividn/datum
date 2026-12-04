@@ -19,6 +19,16 @@
 // buttons for the time and dur sections can then fill in the space (like -D,
 // the exact time/date, etc)», «3 columns even».
 //
+// vividn, 2026-12-04 (da-t5n4h): the triangles inside the time and dur handles
+// and the section narrower for it, the words «a little bit further out from the
+// clock button» and «a bit brighter», the buttons «in towards the middle», «the
+// slide open doesn't work at all, it jumps around and then always goes back to
+// what it was», «an accent outline even when closed», and «when a time or dur
+// is active, turn the clock button into an x button rather than having the x
+// off to the side … make a nice animation where the clock hands turn into an
+// x», the other ×s and `clear`s gone; a time with seconds and a 2-digit length
+// either way inside their handles.
+//
 // Each at a desktop's 1000×800, where the section is a row, a phone's
 // 390×844, where it stands as one column, its options a second and a third,
 // and an iPhone SE's 375×667, where the column is taller than the section and
@@ -108,6 +118,43 @@ const dragClock = async (page, dx, way) => {
 	return at;
 };
 
+/** WCAG's contrast of two `rgb()` colors, the first `alpha` over the second. */
+const contrast = (fg, bg, alpha = 1) => {
+	const [f, b] = [fg, bg].map((c) => c.match(/[\d.]+/g).slice(0, 3).map(Number));
+	const mixed = f.map((v, i) => v * alpha + b[i] * (1 - alpha));
+	const lum = (rgb) => rgb.map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+	const [x, y] = [lum(mixed), lum(b)].sort((p, q) => q - p);
+	return (x + 0.05) / (y + 0.05);
+};
+/** The page's accent, as a computed `rgb()`. */
+const accent = (page) =>
+	page.evaluate(() => {
+		const probe = Object.assign(document.createElement('i'), { style: 'color: var(--accent)' });
+		document.body.append(probe);
+		const c = getComputedStyle(probe).color;
+		probe.remove();
+		return c;
+	});
+/** Each hand's turn, in degrees, as drawn. */
+const hands = (page) =>
+	page.locator(CLOCK).evaluate((b) =>
+		[...b.querySelectorAll('.hand')].map((h) => {
+			const m = new DOMMatrix(getComputedStyle(h).transform);
+			return Math.round((Math.atan2(m.b, m.a) * 180) / Math.PI);
+		})
+	);
+/** Every element of each indicator or button in the column that stands out of its border box: none, where nothing bleeds. */
+const bleeding = (page) =>
+	page.locator(WHEN).evaluate((w) =>
+		[...w.querySelectorAll('.column :is(button.step, button.word, .pill)')].flatMap((b) => {
+			const r = b.getBoundingClientRect();
+			return [...b.querySelectorAll('*')]
+				.map((k) => [k, k.getBoundingClientRect()])
+				.filter(([, q]) => q.width && (q.left < r.left - 0.5 || q.right > r.right + 0.5 || q.top < r.top - 0.5 || q.bottom > r.bottom + 0.5))
+				.map(([k]) => `${b.dataset.pill ?? b.dataset.part ?? b.innerText}: ${k.tagName} «${k.textContent}»`);
+		})
+	);
+
 /** The section's width, and its options' past it. */
 const widths = (page) =>
 	page.locator(WHEN).evaluate((w) => ({ section: w.getBoundingClientRect().width, options: w.querySelector('[data-when-more]')?.getBoundingClientRect().width ?? 0 }));
@@ -126,19 +173,108 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 		);
 
 	describe(`collect's time section, ${screen}`, () => {
-		test('its words stand by the clock, time over it and dur under it, and the buttons wear the grip and their triangles, no word', async () => {
+		test('its words stand by the clock, time over it and dur under it, a little out from it and legible, and the buttons wear the grip and their triangles inside them, no word', async () => {
 			await at(async ({ page }) => {
 				await open(page);
 				const [clock, time, dur] = await Promise.all([CLOCK, `${WHEN} [data-when-label="time"]`, `${WHEN} [data-when-label="dur"]`].map((s) => box(page, s)));
 				const say = JSON.stringify({ clock, time, dur });
-				assert.ok(time.bottom <= clock.top + 0.5 && clock.top - time.bottom < 6, `time is not just over the clock: ${say}`);
-				assert.ok(dur.top >= clock.bottom - 0.5 && dur.top - clock.bottom < 6, `dur is not just under the clock: ${say}`);
+				// Out from the clock (da-t5n4h: it was 1px), still by it.
+				assert.ok(clock.top - time.bottom >= 3 && clock.top - time.bottom < 8, `time is not just over the clock, a little out: ${say}`);
+				assert.ok(dur.top - clock.bottom >= 3 && dur.top - clock.bottom < 8, `dur is not just under the clock, a little out: ${say}`);
 				for (const r of [time, dur]) assert.ok(Math.abs(mid(r).x - mid(clock).x) < 1, `a word is not centred on the clock: ${say}`);
+				// Brighter: legible on the section's ground (WCAG AA), as `--muted` at 0.8 was not.
+				const seen = await page.locator(WHEN).evaluate((w) => ({ ground: getComputedStyle(w).backgroundColor, words: [...w.querySelectorAll('[data-when-label]')].map((l) => ({ color: getComputedStyle(l).color, opacity: +getComputedStyle(l).opacity })) }));
+				for (const word of seen.words) assert.ok(contrast(word.color, seen.ground, word.opacity) >= 4.5, `a word is too dim: ${JSON.stringify({ ...seen, ratio: contrast(word.color, seen.ground, word.opacity) })}`);
 				for (const kind of ['time', 'dur']) {
 					const b = page.locator(`${WHEN} [data-part="${kind}"]`);
 					assert.equal((await b.innerText()).trim(), '', `${kind}: the button still says a word`);
 					assert.equal(await b.locator('[data-grip]').count(), 1, `${kind}: no grip`);
 					assert.equal(await b.locator('[data-drags]').count(), 2, `${kind}: its triangles went`);
+				}
+				assert.deepEqual(await bleeding(page), [], 'a triangle or a grip stands out of its button');
+			});
+		});
+
+		// «the slide open doesn't work at all, it jumps around and then always goes back to what it was»: a finger's drag
+		// was the browser's pan, which cancelled it a few pixels in, and the cancel settled it where it was.
+		test('a finger dragging the clock opens the section as it goes, and let go it stays open', async (t) => {
+			if (!PHONES.has(screen)) return t.skip('a finger: the phones');
+			await at(async ({ page }) => {
+				const c = mid(await box(page, CLOCK));
+				const way = (await page.locator(WHEN).evaluate((w) => w.classList.contains('right'))) ? -1 : 1;
+				await page.evaluate(() => {
+					window.cancels = 0;
+					addEventListener('pointercancel', () => window.cancels++, true);
+				});
+				const cdp = await page.context().newCDPSession(page);
+				const touch = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ id: 1, x, y: c.y }] });
+				const steps = [];
+				await touch('touchStart', c.x);
+				for (let dx = 4; dx <= 60; dx += 4) {
+					await touch('touchMove', c.x + way * dx);
+					steps.push((await drawn(page)).width);
+				}
+				await touch('touchEnd');
+				await glided(page);
+				const say = JSON.stringify(steps);
+				assert.equal(await page.evaluate(() => window.cancels), 0, `the browser took the drag: ${say}`);
+				assert.ok(steps.every((w, i) => i === 0 || w >= steps[i - 1] - 0.5), `it narrowed as it went: ${say}`);
+				assert.ok(steps.at(-1) > 2 * steps[1], `it did not follow the finger: ${say}`);
+				assert.equal(await page.locator(CLOCK).getAttribute('aria-expanded'), 'true', `let go, it did not stay open: ${say}`);
+				await page.waitForTimeout(400);
+				assert.equal(await page.locator(CLOCK).getAttribute('aria-expanded'), 'true', 'it went back closed');
+				assert.ok((await drawn(page)).width >= steps.at(-1) - 1, `let go, it narrowed: ${say}`);
+			});
+		});
+
+		// «if you have a time with seconds it bleeds out of the time nudger», «make the dur arrow on the duration nudger a
+		// little smaller so that it can fit all on one line for 2 digit durations in both - and + directions».
+		test('nothing bleeds out of the time and dur handles: a time with seconds, and a 2-digit length either way on one line', async () => {
+			await at(async ({ page }) => {
+				await open(page);
+				const one = await box(page, `${WHEN} [data-earlier="1"]`);
+				const cases = [
+					{ point: { at: todayAt(14, 31) + 7000, span: 15 }, time: '14:31:07', dur: '15m' },
+					{ point: { rel: 15, span: 15, ahead: true }, time: '−15m', dur: '+15m' },
+					{ point: { rel: 15, span: 15 }, time: '−15m', dur: '15m' }
+				];
+				for (const c of cases) {
+					await page.evaluate(({ at, ...p }) => window.datum.cursor.point(at ? { at: new Date(at), step: 1, ...p } : p), c.point);
+					const [time, dur] = ['time', 'dur'].map((kind) => page.locator(`${WHEN} .pill[data-pill="${kind}"]`));
+					await until(() => Promise.all([time.innerText(), dur.innerText()]), (t) => t[0].replace(/\s|\u200b/g, '') === c.time && t[1].trim() === c.dur);
+					assert.deepEqual(await bleeding(page), [], `${c.time} ${c.dur}`);
+					// One line, as tall as a step, where it is a length or a sum.
+					const tall = { dur: (await dur.boundingBox()).height, time: (await time.boundingBox()).height };
+					assert.ok(Math.abs(tall.dur - one.height) <= 1, `${c.dur} is not one line: ${JSON.stringify({ tall, one })}`);
+					if (!c.time.includes(':')) assert.ok(Math.abs(tall.time - one.height) <= 1, `${c.time} is not one line: ${JSON.stringify({ tall, one })}`);
+				}
+			});
+		});
+
+		// «move the three buttons in towards the middle a bit more too, so that they can all fit on smaller screen heights».
+		test('in its column, each half’s three buttons stand by the clock at any height, all in the section from the column’s height up', async (t) => {
+			await at(async ({ page }) => {
+				await open(page);
+				if ((await drawn(page)).row) return t.skip('a row: the halves stand beside the clock');
+				const seen = [];
+				for (const h of [216, 233, 300, 420]) {
+					const m = await page.locator(WHEN).evaluate(async (w, h) => {
+						w.style.bottom = 'auto';
+						w.style.height = `${h}px`;
+						await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 80))));
+						const s = w.getBoundingClientRect();
+						const c = w.querySelector('[data-when-clock]').getBoundingClientRect();
+						const rs = [...w.querySelectorAll('.column :is(button.step, [data-part])')].map((b) => b.getBoundingClientRect());
+						const reveal = w.querySelector('.reveal');
+						return { h, up: c.top + c.height / 2 - Math.min(...rs.map((r) => r.top)), down: Math.max(...rs.map((r) => r.bottom)) - (c.top + c.height / 2), inside: rs.every((r) => r.top >= s.top - 0.5 && r.bottom <= s.bottom + 0.5), scrolls: reveal.scrollHeight > reveal.clientHeight + 1 };
+					}, h);
+					seen.push(m);
+				}
+				const say = JSON.stringify(seen);
+				for (const m of seen) {
+					assert.ok(m.inside && !m.scrolls, `${m.h}px: a button is out of the section, or it scrolls: ${say}`);
+					assert.ok(Math.abs(m.up - seen[0].up) <= 1 && Math.abs(m.down - seen[0].down) <= 1, `${m.h}px: the buttons spread from the clock: ${say}`);
+					assert.ok(Math.abs(m.up - m.down) <= 1, `${m.h}px: the halves are not a mirror: ${say}`);
 				}
 			});
 		});
@@ -240,31 +376,48 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 			});
 		});
 
-		test('a time or a length chosen fills the clock with a ×, which clears both and closes the section if it was closed when they were chosen', async () => {
+		test('the clock wears an accent outline closed and open; a time or a length chosen turns it into the ×, filled, its hands crossed, which clears both and closes the section if it was closed when they were chosen', async () => {
 			await at(async ({ page }) => {
 				const clear = page.locator(`${WHEN} [data-when-clear]`);
-				const filled = () => page.locator(CLOCK).evaluate((b) => b.classList.contains('chosen') && getComputedStyle(b).backgroundColor === getComputedStyle(b).borderColor);
+				const ring = () => page.locator(CLOCK).evaluate((b) => getComputedStyle(b).borderTopColor);
+				const filled = () => page.locator(CLOCK).evaluate((b) => getComputedStyle(b).backgroundColor === getComputedStyle(b).borderTopColor);
+				const way = (await page.locator(WHEN).evaluate((w) => w.classList.contains('right'))) ? -1 : 1;
+				const hue = await accent(page);
+				assert.equal(await ring(), hue, 'closed, the clock has no accent outline');
 				assert.equal(await clear.count(), 0, 'a × with nothing chosen');
 				assert.equal(await filled(), false);
+				assert.deepEqual(await hands(page), [0, 122], 'not a clock');
 
 				// Chosen while closed, as the bar or a picture chooses one.
 				await page.evaluate(() => window.datum.cursor.point({ rel: 5 }));
 				await clear.waitFor();
+				await glided(page);
 				assert.equal(await filled(), true, 'the clock is not filled');
-				await open(page);
+				assert.deepEqual(await hands(page), [45, 135], 'its hands are not an ×');
+				assert.equal(await page.locator(WHEN).evaluate((w) => [...w.querySelectorAll('button')].filter((b) => b.innerText.trim() === '×').length), 0, 'a × besides the clock');
+				// Opened by its drag: a tap is the ×'s now.
+				await dragClock(page, 80, way);
+				assert.equal(await page.locator(CLOCK).getAttribute('aria-expanded'), 'true');
 				await page.locator(`${WHEN} [data-longer="5"]`).click();
 				assert.deepEqual((await pills(page)).sort(), ['dur:5m', 'time:-q']);
 				await clear.click();
 				await page.locator(`${CLOCK}[aria-expanded="false"]`).waitFor();
 				assert.deepEqual(await pills(page), []);
 				assert.equal(await clear.count(), 0);
+				await glided(page);
+				assert.deepEqual(await hands(page), [0, 122], 'cleared, not a clock again');
 
-				// Chosen while open: cleared, it stays open.
+				// Chosen while open: cleared, it stays open, its outline the accent.
 				await open(page);
+				assert.equal(await ring(), hue, 'open, the clock has no accent outline');
 				await page.locator(`${WHEN} [data-earlier="1"]`).click();
 				await clear.click();
 				await until(() => pills(page), (p) => p.length === 0);
 				assert.equal(await page.locator(CLOCK).getAttribute('aria-expanded'), 'true');
+
+				// No turning where motion is reduced.
+				await page.emulateMedia({ reducedMotion: 'reduce' });
+				assert.deepEqual(await page.locator(CLOCK).evaluate((b) => [...b.querySelectorAll('.hand, circle')].map((h) => getComputedStyle(h).transitionDuration)), ['0s', '0s', '0s']);
 			});
 		});
 
@@ -325,24 +478,23 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 			});
 		});
 
-		test('wide, a × beside each indicator clears it alone; in its column, none', async () => {
+		// «remove the clear button and the x next to the time and dur nudgers since they can now be dismissed with the pill or the clock -> x button».
+		test('no × beside an indicator and no clear among the options, in its column or fully open: the clock is the one ×', async () => {
 			await at(async ({ page }) => {
 				await open(page);
 				await page.locator(`${WHEN} [data-earlier="5"]`).click();
 				await page.locator(`${WHEN} [data-longer="5"]`).click();
-				assert.equal(await page.locator(`${WHEN} [data-unset]`).count(), 0, 'a × beside an indicator while narrow');
+				const clears = () =>
+					page.locator(WHEN).evaluate((w) =>
+						[...w.querySelectorAll('button')]
+							.filter((b) => /×|clear/.test(b.innerText) || /clear/.test(b.getAttribute('aria-label') ?? ''))
+							.map((b) => (b.matches('[data-when-clock]') ? 'clock' : b.innerText))
+					);
+				assert.deepEqual(await clears(), ['clock']);
 				await page.locator(`${WHEN} .pill[data-pill="time"] .said`).click();
 				await page.locator(`${WHEN} [data-when-more]`).waitFor();
 				await glided(page);
-				for (const kind of ['time', 'dur']) {
-					const [x, pill] = await Promise.all([box(page, `${WHEN} [data-unset="${kind}"]`), box(page, `${WHEN} .pill[data-pill="${kind}"]`)]);
-					assert.ok(x.left >= pill.right && x.left - pill.right < 16 && Math.abs(mid(x).y - mid(pill).y) < 2, `${kind}: its × is not beside it: ${JSON.stringify({ x, pill })}`);
-				}
-				await page.locator(`${WHEN} [data-unset="time"]`).click();
-				await until(() => pills(page), (p) => p.join() === 'dur:5m');
-				await page.locator(`${WHEN} [data-unset="dur"]`).waitFor();
-				await page.locator(`${WHEN} [data-unset="dur"]`).click();
-				await until(() => pills(page), (p) => p.length === 0);
+				assert.deepEqual(await clears(), ['clock']);
 			});
 		});
 
@@ -361,9 +513,12 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 				const along = PHONES.has(screen) ? 'x' : 'y';
 				for (const b of got.buttons) assert.ok(Math.abs(b[along] - got.buttons[0][along]) <= 2, `not one ${PHONES.has(screen) ? 'column' : 'row'}: ${say}`);
 				if (PHONES.has(screen)) {
-					// Its widest button and the triangles out of its sides, no more.
+					// Its widest button, the triangles inside it, and little more (da-t5n4h: 66px with them outside).
 					const widest = Math.max(...got.buttons.map((b) => b.width));
-					assert.ok(got.width - widest < 32, `wider than its buttons: ${say}`);
+					assert.ok(got.width - widest < 12, `wider than its buttons: ${say}`);
+					assert.ok(got.width <= 62, `not narrower for its triangles inside: ${say}`);
+					const steps = got.buttons.slice(1).map((b) => Math.round(b.width));
+					assert.equal(new Set(steps).size, 1, `its buttons are not one width: ${say}`);
 					assert.equal((await drawn(page)).columns, 1, say);
 				}
 			});

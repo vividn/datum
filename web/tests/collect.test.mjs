@@ -259,22 +259,25 @@ describe('collect', () => {
 		});
 	});
 
-	/** Each triangle of the button `part` names, outside it on its own side (da-c93wz), as [left, right] gaps in px. */
-	const outside = (page, part) =>
+	/**
+	 * Each triangle of the button `part` names, inside it at its own end (da-t5n4h, over da-c93wz's outside), as
+	 * [left, right] gaps in px from its border box's edge.
+	 */
+	const inside = (page, part) =>
 		page.locator(`${WHEN} ${part}`).evaluate((b) => {
 			const box = (b.closest('.pill') ?? b).getBoundingClientRect();
 			const [l, r] = ['left', 'right'].map((at) => b.querySelector(`[data-drags="${at}"]`)?.getBoundingClientRect());
-			return [l ? box.left - l.right : null, r ? r.left - box.right : null];
+			return [l ? l.left - box.left : null, r ? box.right - r.right : null];
 		});
-	const isOutside = (gaps, what) => assert.ok(gaps.every((g) => g !== null && g >= 0 && g < 6), `${what}: a triangle is not just outside it: ${JSON.stringify(gaps)}`);
+	const isInside = (gaps, what) => assert.ok(gaps.every((g) => g !== null && g >= 0 && g < 8), `${what}: a triangle is not just inside its end: ${JSON.stringify(gaps)}`);
 
 	// «add a little triangle arrow to the time and dur buttons so that you know you
 	// can drag them. Allow dragging them left and right, even when there is nothing yet selected»,
-	// and (da-c93wz) «the triangle arrow symbols should appear outside the time and dur buttons».
-	test('time and dur wear a triangle outside each side, and a drag on either with no pill makes one: a time from now, a length', async () => {
+	// and (da-t5n4h, vividn, 2026-12-04) «on the time and dur handles, move the arrows inside the button so that the button is self contained».
+	test('time and dur wear a triangle inside each end, and a drag on either with no pill makes one: a time from now, a length', async () => {
 		await collect(async ({ page }) => {
 			await openWhen(page);
-			for (const kind of ['time', 'dur']) isOutside(await outside(page, `[data-part="${kind}"]`), kind);
+			for (const kind of ['time', 'dur']) isInside(await inside(page, `[data-part="${kind}"]`), kind);
 			assert.deepEqual(await barPills(page), []);
 
 			const from = await center(page, `${WHEN} [data-part="time"]`);
@@ -283,7 +286,7 @@ describe('collect', () => {
 			const at = await page.evaluate(() => +window.datum.cursor.at());
 			assert.ok(at < todayAt(15), `the drag left chose ${new Date(at).toISOString()}, not a time before now`);
 			assert.equal(await page.locator(`${WHEN} [data-when-more]`).count(), 0, 'the drag opened the options');
-			isOutside(await outside(page, '.pill[data-pill="time"] .said'), 'the time pill');
+			isInside(await inside(page, '.pill[data-pill="time"] .said'), 'the time pill');
 			// The word the drag began on is gone under it, the pill in its place (canary on #1792): the drag
 			// ended at its lift, so the mouse passing over the pill after, no button down, moves nothing.
 			const pill = await whenPill(page, 'time').boundingBox();
@@ -368,7 +371,7 @@ describe('collect', () => {
 	});
 
 	// «space out the buttons a little more in this time section. right now they overlap some».
-	test('no two of the section\'s buttons meet, their triangles among them, at any height: a column and a row', async () => {
+	test('no two of the section\'s buttons meet, at any height: a column and a row', async () => {
 		await collect(async ({ page }) => {
 			await tap(page, '[data-earlier="5"]');
 			await tap(page, '[data-longer="5"]');
@@ -381,13 +384,13 @@ describe('collect', () => {
 					await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 80))));
 					for (let a; (a = when.getAnimations({ subtree: true })).length; ) await Promise.allSettled(a.map((x) => x.finished));
 					const column = when.querySelector('.column');
-					// The clock stands over the column's gap, outside it (da-qjq60), its × and its words by it (da-34v9m).
-					const by = [...when.querySelectorAll('[data-when-clock], [data-when-clear], [data-when-label]')];
-					const boxes = [...column.querySelectorAll('button, [data-drags]'), ...by].flatMap((b) => {
+					// The clock stands over the column's gap, outside it (da-qjq60), its words by it (da-34v9m); with a time chosen it is the × (da-t5n4h).
+					const by = [...when.querySelectorAll('[data-when-clock], [data-when-label]')];
+					// A button's triangles are inside it (da-t5n4h): its own box holds them.
+					const boxes = [...column.querySelectorAll('button'), ...by].flatMap((b) => {
 						const r = b.getBoundingClientRect();
-						// A pill's triangles stand out of its sides (da-c93wz): one pill is one button here; the clock and its × are one too.
-						const pill = b.closest('.pill')?.dataset.pill ?? (b.matches('[data-when-clock], [data-when-clear]') ? 'clock' : undefined);
-						return r.width ? [{ b: b.dataset.part ?? b.dataset.drags ?? b.dataset.whenLabel ?? b.getAttribute('aria-label') ?? b.innerText, pill, l: r.left, r: r.right, t: r.top, d: r.bottom }] : [];
+						const pill = b.closest('.pill')?.dataset.pill;
+						return r.width ? [{ b: b.dataset.part ?? b.dataset.whenLabel ?? b.getAttribute('aria-label') ?? b.innerText, pill, l: r.left, r: r.right, t: r.top, d: r.bottom }] : [];
 					});
 					const c = column.getBoundingClientRect();
 					const past = [...column.querySelectorAll('*')].filter((e) => { const r = e.getBoundingClientRect(); return r.right > c.right - 2.4 + 0.5 || r.left < c.left + 2.4 - 0.5; }).map((e) => `${e.tagName}.${e.className.baseVal ?? e.className}:${Math.round(e.getBoundingClientRect().left - c.left)}-${Math.round(e.getBoundingClientRect().right - c.left)}`);
@@ -395,8 +398,8 @@ describe('collect', () => {
 				}, h);
 				seen.add(m.mode);
 				const say = `${h}px, ${m.mode}: ${JSON.stringify(m.boxes)}`;
-				// Six buttons, four triangles, the clock and its ×, and its two words where the height has room for them.
-				assert.equal(m.boxes.length, h < 48 ? 12 : 14, say);
+				// Six buttons, the clock, and its two words where the height has room for them.
+				assert.equal(m.boxes.length, h < 48 ? 7 : 9, say);
 				for (const [i, a] of m.boxes.entries())
 					for (const b of m.boxes.slice(i + 1).filter((b) => !a.pill || b.pill !== a.pill)) assert.ok(a.r <= b.l || b.r <= a.l || a.d <= b.t || b.d <= a.t, `${a.b} meets ${b.b} at ${say}`);
 				assert.ok(!m.scrolls, `${h}px, ${m.mode}: the section scrolls, ${m.need}`);
@@ -584,30 +587,6 @@ describe('collect', () => {
 			await app.idle();
 			const ats = (await app.entries()).filter((e) => e.field === 'coffee').map((e) => Date.parse(e.at.utc));
 			assert.ok(ats.includes(todayAt(14, 54)), JSON.stringify(ats));
-		});
-	});
-
-	// da-c93wz: «make it easy to clear from within the expanded time and dur menus».
-	test("clear in a pill's options clears that pill and no other, and closes them; with no pill it is off", async () => {
-		await collect(async ({ page }) => {
-			await tap(page, '[data-part="time"]');
-			assert.ok(await page.locator(`${WHEN} [data-more="time"] [data-clear]`).isDisabled(), 'clear is on with nothing to clear');
-			await tap(page, '[data-part="time"]');
-			await tap(page, '[data-earlier="5"]');
-			await tap(page, '[data-longer="5"]');
-			await whenPill(page, 'dur').waitFor();
-
-			await whenPill(page, 'dur').click();
-			await tap(page, '[data-more="dur"] [data-clear]');
-			await page.locator(`${WHEN} [data-part="dur"]:not(.said)`).waitFor();
-			assert.equal(await page.locator(`${WHEN} [data-when-more]`).count(), 0, 'the options stayed out');
-			assert.equal(await whenPill(page, 'time').innerText(), '−5m');
-			assert.deepEqual(await barPills(page), ['time:-q']);
-
-			await whenPill(page, 'time').click();
-			await tap(page, '[data-more="time"] [data-clear]');
-			await page.locator(`${WHEN} [data-part="time"]:not(.said)`).waitFor();
-			assert.deepEqual(await barPills(page), []);
 		});
 	});
 
