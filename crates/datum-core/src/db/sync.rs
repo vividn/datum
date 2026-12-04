@@ -334,35 +334,11 @@ fn endpoint(conn: &Connection) -> Result<Endpoint> {
         Some(id) if *id != ep.id => Err(DatumError::Other(KEY_CHANGED.into())),
         _ => Ok(ep),
     };
-    let held: Option<(String, String, String)> = conn
-        .prepare_cached("SELECT endpoint_secret, client_id, path FROM sync_local WHERE id = 1")?
-        .query_row([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-        .optional()?;
-    let held = held.filter(|(_, c, p)| {
-        *c == client && (*p == path || p.is_empty() || !std::path::Path::new(p).exists())
-    });
-    if held.as_ref().is_some_and(|(_, _, p)| *p != path) {
-        conn.execute("UPDATE sync_local SET path = ?1", params![path])?;
-    }
-    if let Some((secret, _, _)) = held {
-        let cached = ENDPOINT.with(|c| {
-            c.borrow()
-                .as_ref()
-                .filter(|(s, _)| *s == secret)
-                .map(|(_, ep)| ep.clone())
-        });
-        if let Some(ep) = cached {
-            return still(ep);
+    if let Some((ep, at)) = held(conn)? {
+        if at != path {
+            conn.execute("UPDATE sync_local SET path = ?1", params![path])?;
         }
-        if let Some(bytes) = unhex::<32>(&secret) {
-            let key = SigningKey::from_bytes(&bytes);
-            let ep = Endpoint {
-                id: hex(key.verifying_key().as_bytes()),
-                key,
-            };
-            ENDPOINT.with(|c| *c.borrow_mut() = Some((secret, ep.clone())));
-            return still(ep);
-        }
+        return still(ep);
     }
     let key = SigningKey::generate(&mut rand::rngs::OsRng);
     let id = hex(key.verifying_key().as_bytes());
@@ -377,6 +353,41 @@ fn endpoint(conn: &Connection) -> Result<Endpoint> {
         params![hex(&ep.key.to_bytes()), ep.id, client, path],
     )?;
     Ok(ep)
+}
+
+/// The key [`endpoint`] signs with where this copy holds one, and the path
+/// it was stored at, minting none and writing nothing (da-j50sn): what a
+/// read asks, which may not write.
+fn held(conn: &Connection) -> Result<Option<(Endpoint, String)>> {
+    let (client, path) = (client_id(), conn.path().unwrap_or_default());
+    let held: Option<(String, String, String)> = conn
+        .prepare_cached("SELECT endpoint_secret, client_id, path FROM sync_local WHERE id = 1")?
+        .query_row([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .optional()?;
+    let Some((secret, _, at)) = held.filter(|(_, c, p)| {
+        *c == client && (p == path || p.is_empty() || !std::path::Path::new(p).exists())
+    }) else {
+        return Ok(None);
+    };
+    let cached = ENDPOINT.with(|c| {
+        c.borrow()
+            .as_ref()
+            .filter(|(s, _)| *s == secret)
+            .map(|(_, ep)| ep.clone())
+    });
+    if let Some(ep) = cached {
+        return Ok(Some((ep, at)));
+    }
+    let Some(bytes) = unhex::<32>(&secret) else {
+        return Ok(None);
+    };
+    let key = SigningKey::from_bytes(&bytes);
+    let ep = Endpoint {
+        id: hex(key.verifying_key().as_bytes()),
+        key,
+    };
+    ENDPOINT.with(|c| *c.borrow_mut() = Some((secret, ep.clone())));
+    Ok(Some((ep, at)))
 }
 
 /// What decides whether this copy writes: its endpoint, and the count

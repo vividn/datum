@@ -261,7 +261,7 @@ mod tests {
             (
                 "sync",
                 1,
-                "f0b8f39e06c5f8b914eb0aee0504cbe42e49b9c3ea83a1167e1e8621b4668a37",
+                "787c6eb48c87949f1aad48485bf4a9edf7f4a79b5cdddc50b5631c8d60fde4c5",
             ),
         ];
         let code = |source: &str, items: &[&str]| -> String {

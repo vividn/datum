@@ -646,3 +646,39 @@ fn only_the_moments_failure_aborts_a_receive() {
         assert!(!of_the_moment(&row), "{row}");
     }
 }
+
+/// A chained file copied to another path refolds its rows as it opens
+/// (da-j50sn): the refold's check asks whether this copy is a reader by the
+/// key it holds, minting none, since the read it runs in writes nothing.
+#[test]
+fn a_chained_copy_at_another_path_refolds_as_it_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let (from, to) = (dir.path().join("a.db"), dir.path().join("b.db"));
+    let hid = {
+        let db = Db::open(from.to_str().unwrap()).unwrap();
+        let genesis = json!({"type": "genesis", "chain": "c1", "admins": [], "label": "a"});
+        db.sync_chain_write(genesis, true).unwrap();
+        let e = Entry::new(
+            "coffee",
+            crate::entry::Verb::Point,
+            Some(json!(2)),
+            None,
+            None,
+            None,
+            "t",
+        );
+        db.insert_entry(&e).unwrap();
+        e.hid.0
+    };
+    std::fs::copy(&from, &to).unwrap();
+    Connection::open(&to)
+        .unwrap()
+        .execute_batch(&format!(
+            "UPDATE entries SET state = '5' WHERE hid = '{hid}';
+             UPDATE _meta SET value = '0' WHERE key = 'fold_rule'"
+        ))
+        .unwrap();
+    let db = Db::open(to.to_str().unwrap()).unwrap();
+    assert_eq!(db.refold_failed(), None);
+    assert_eq!(db.get_entry(&hid).unwrap().state, Some(json!(2)));
+}

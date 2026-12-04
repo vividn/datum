@@ -14,9 +14,9 @@ use sha2::{Digest, Sha256};
 
 use super::chain::{Chain, CHAIN_HID};
 use super::{
-    add, blockers, canonical_json, conflicts_of, derived, device, endpoint, entry_from,
-    fetch_by_hid, fold, has_ops, hex, met, ops_of, read_only, rederive, refold, refresh_conflicts,
-    row, shared_rows, Op, FOLD_RULE,
+    add, blockers, canonical_json, conflicts_of, derived, device, entry_from, fetch_by_hid, fold,
+    has_ops, held, hex, met, ops_of, read_only, rederive, refold, refresh_conflicts, row,
+    shared_rows, Op, FOLD_RULE,
 };
 use crate::db::insert::as_stored;
 use crate::db::row_mapper::row_to_entry;
@@ -200,8 +200,13 @@ fn fold_check(conn: &Connection, only: Option<&[String]>) -> Result<FoldCheck> {
             params![CHAIN_HID, only],
             |r| r.get(0),
         )?,
-        // In no chain there is no reader, and a read mints no endpoint key.
-        reader: chain.exists() && read_only(conn, &endpoint(conn)?)?.is_some(),
+        // In no chain there is no reader, nor in a copy holding no key yet,
+        // which is no member; and a read mints no key (da-j50sn).
+        reader: chain.exists()
+            && match held(conn)? {
+                Some((ep, _)) => read_only(conn, &ep)?.is_some(),
+                None => false,
+            },
         ..FoldCheck::default()
     };
     let rows: Vec<Entry> = conn
