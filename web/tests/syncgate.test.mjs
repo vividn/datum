@@ -204,6 +204,77 @@ test('a join that meets a member pushing to it, each page holding its turn, join
 	);
 });
 
+/** An init script: a sync worker's CLI run whose argv matches one of `window.__holding`'s patterns waits for `window.__release()`. */
+function holdMatching() {
+	const hold = (window.__hold = { held: [] });
+	window.__holding = [];
+	window.__release = () => {
+		window.__holding = [];
+		hold.held.splice(0).forEach((f) => f());
+	};
+	const d = Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage');
+	Object.defineProperty(Worker.prototype, 'onmessage', {
+		...d,
+		set(fn) {
+			d.set.call(this, function (e) {
+				const line = 'run' in Object(e.data) && e.data.argv.join(' ');
+				if (line && window.__holding.some((p) => new RegExp(p).test(line))) hold.held.push(() => fn.call(this, e));
+				else fn.call(this, e);
+			});
+		}
+	});
+}
+
+const holdOn = (app, ...patterns) => app.page.evaluate((p) => (window.__holding = p), patterns);
+
+// A join the inviter admitted as it was cut short, its Welcome late on the
+// connection kept, reads «invite already used» when it tries again, and
+// dials plainly (da-gvia0). That dial meeting the inviter in a session with
+// another member was refused as busy, and the join ended on the invite's
+// words: it is a busy member, which the join tries again (da-fs1xs).
+test('a join whose plain dial meets the inviter busy tries again, and joins (da-fs1xs)', async () => {
+	const c = await nativeCopy(relay);
+	const prepare = async (context) => (await relayed(relay)(context), context.addInitScript(holdMatching));
+	try {
+		await withWallClock(
+			(a) =>
+				withWallClock(
+					async (b) => {
+						await a.run(['occur', 'left', '-t', '0800']);
+						assert.equal(await join(b, await offer(a)), 'joined');
+						// Made before c joins, so it names a alone.
+						const ticket = await offer(a);
+						const joined = await c.run(['sync', 'chain', 'join', await offer(a)]);
+						assert.equal(joined.code, 0, joined.stdout + joined.stderr);
+						await quiet(a, b);
+						// a admits b and holds its Welcome past the kept connection's wait.
+						await holdOn(a, 'pipe known$');
+						await holdOn(b, 'sync --as \\S+ pending-join$');
+						const again = join(b, ticket);
+						await until(() => holding(a), (n) => n > 0);
+						await new Promise((r) => setTimeout(r, 4000));
+						await a.page.evaluate(() => window.__release());
+						// b's next try reads its invite used, and asks whether it gave way.
+						await until(() => holding(b), (n) => n > 0, 30_000);
+						// a in a session with c as b dials it plainly.
+						await holdOn(a, 'pipe verify --peer');
+						const synced = c.run(['sync']);
+						await until(() => holding(a), (n) => n > 0, 30_000);
+						await b.page.evaluate(() => window.__release());
+						const early = await Promise.race([again, new Promise((r) => setTimeout(() => r(null), 3000))]);
+						await a.page.evaluate(() => window.__release());
+						assert.equal(early ?? (await again), 'joined');
+						await synced;
+					},
+					{ prepare }
+				),
+			{ prepare }
+		);
+	} finally {
+		await c.close();
+	}
+});
+
 // The inviter serves one at a time, so it refuses one join as busy, or both
 // when their handshakes cross: each tries again, at a jittered wait.
 test('two pages joining one chain at once both join (da-tqg19)', async () => {

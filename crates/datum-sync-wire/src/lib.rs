@@ -2468,14 +2468,24 @@ pub async fn redeem(
     // reached a member (da-gvia0, da-vj3ly), in this process or one before a
     // restart (da-6ziyj): that member may have admitted it before the dial
     // closed, so it is a member now. A plain dial says which; refused, the
-    // invite's words stand (da-4qpwf). Either way the caller ends the join.
+    // invite's words stand (da-4qpwf), and the caller ends the join. A member
+    // busy says nothing of it: the join tries again, as any busy one does
+    // (da-fs1xs).
     let used = rep.as_ref().err().and_then(failure) == Some(Failure::Refused(Why::InviteUsed));
     if used && store.marked_gave_way().await? {
+        let mut busy = None;
         for addr in ticket.addrs.iter().filter(|a| a.id != ep.id()) {
             let reach = asked.then(Asked::now);
-            if let Ok(plain) = dial(store, ep, addr.clone(), None, reach.as_ref()).await {
-                return Ok(plain);
+            match dial(store, ep, addr.clone(), None, reach.as_ref()).await {
+                Ok(plain) => return Ok(plain),
+                Err(e) if failure(&e) == Some(Failure::Refused(Why::Busy)) => {
+                    busy = busy.or(Some(e))
+                }
+                Err(_) => {}
             }
+        }
+        if let Some(e) = busy {
+            return Err(e);
         }
     }
     match rep {
