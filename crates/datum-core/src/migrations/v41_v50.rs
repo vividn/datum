@@ -161,12 +161,18 @@ fn rename_client_id(conn: &Connection, from: &str, to: &str) -> Result<()> {
     rename_json_key(conn, "entry_history", "snapshot", from, to)
 }
 
-/// da-wlbyx: `sync_local.paused_at` and `warned_at`.
+/// da-wlbyx: `sync_local.paused_at` and `warned_at`, each only where it is
+/// absent (da-95klk). The pause was numbered v47→v48 on its branch, and
+/// v47→v48 went to `client_id` first: a build of that branch (about 09-29)
+/// wrote a «v48» holding both columns and no rename, so the rename is done
+/// here where it never was.
 pub(super) fn m48_to_49_sync_pause(conn: &Connection) -> Result<()> {
-    conn.execute_batch(
-        "ALTER TABLE sync_local ADD COLUMN paused_at TEXT;
-         ALTER TABLE sync_local ADD COLUMN warned_at TEXT;",
-    )?;
+    rename_client_id(conn, "device_id", "client_id")?;
+    for column in ["paused_at", "warned_at"] {
+        if !has_column(conn, "sync_local", column)? {
+            conn.execute_batch(&format!("ALTER TABLE sync_local ADD COLUMN {column} TEXT;"))?;
+        }
+    }
     Ok(())
 }
 

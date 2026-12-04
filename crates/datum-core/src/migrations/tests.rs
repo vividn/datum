@@ -4,6 +4,7 @@
 //! the whole-chain walk lives in `tests/migration_chain.rs`.
 
 use super::engine::{claim_backup_path, fill_snapshot, is_claimed};
+use super::support::has_column;
 use super::*;
 use crate::db::Db;
 use crate::error::DatumError;
@@ -1332,12 +1333,11 @@ fn a_migration_that_keeps_failing_keeps_one_snapshot_per_state() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("datum.db");
     legacy_file_db(&path, 48);
-    // The half-migrated file found in the wild: v48→v49's column is there.
+    // A file v48→v49 cannot migrate: the table it adds columns to is gone.
     let raw = Connection::open(&path).unwrap();
-    raw.execute_batch("ALTER TABLE sync_local ADD COLUMN paused_at TEXT")
-        .unwrap();
+    raw.execute_batch("DROP TABLE sync_local").unwrap();
     let fail = || match Db::open(path.to_str().unwrap()) {
-        Err(e) => assert!(e.to_string().contains("duplicate column name"), "{e}"),
+        Err(e) => assert!(e.to_string().contains("no such table: sync_local"), "{e}"),
         Ok(_) => panic!("the migration must fail"),
     };
 
@@ -1353,6 +1353,52 @@ fn a_migration_that_keeps_failing_keeps_one_snapshot_per_state() {
     fail();
     assert_eq!(backups_beside(&path).len(), 2);
     assert!(backups_beside(&path).contains(&kept[0]));
+}
+
+/// da-95klk: a v48 file whose `sync_local` already has v48→v49's columns
+/// opens, reaches the current schema with both, and reads its entries, as
+/// one with neither does. The one found in the wild was written by the pause
+/// branch, which numbered its migration v47→v48: a v47 file with both
+/// columns, stamped 48, never renamed to `client_id` (`from` 47).
+#[test]
+fn a_v48_file_with_the_sync_pause_columns_already_there_opens() {
+    for (from, present) in [
+        (48, &[][..]),
+        (48, &["paused_at"]),
+        (48, &["warned_at"]),
+        (48, &["paused_at", "warned_at"]),
+        (47, &["paused_at", "warned_at"]),
+    ] {
+        let case = format!("v{from} with {present:?}");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("datum.db");
+        legacy_file_db(&path, from);
+        let raw = Connection::open(&path).unwrap();
+        for column in present {
+            raw.execute_batch(&format!("ALTER TABLE sync_local ADD COLUMN {column} TEXT"))
+                .unwrap();
+        }
+        set_schema_version(&raw, 48).unwrap();
+        let hid: String = raw
+            .query_row("SELECT hid FROM entries", [], |r| r.get(0))
+            .unwrap();
+        drop(raw);
+
+        let db = Db::open(path.to_str().unwrap()).unwrap_or_else(|e| panic!("{case}: {e}"));
+        assert_eq!(
+            peek_schema_version(db.conn()).unwrap(),
+            CURRENT_SCHEMA_VERSION,
+            "{case}"
+        );
+        for column in ["paused_at", "warned_at", "client_id"] {
+            assert!(
+                has_column(db.conn(), "sync_local", column).unwrap(),
+                "{case}: {column}"
+            );
+        }
+        let entry = db.get_entry(&hid).unwrap_or_else(|e| panic!("{case}: {e}"));
+        assert_eq!(entry.field, "coffee", "{case}");
+    }
 }
 
 /// Retention keeps the newest [`MAX_PRE_MIGRATION_BACKUPS`] snapshots

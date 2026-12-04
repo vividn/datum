@@ -964,9 +964,9 @@ fn subprocess_help_does_not_open_the_db() {
     {
         let conn = Connection::open(&env.db).expect("open db");
         datum_core::migrations::migrate_down_to(&conn, 48).expect("walk schema back");
-        // Half-migrated: v48→v49's column is already there, so it fails.
-        conn.execute_batch("ALTER TABLE sync_local ADD COLUMN paused_at TEXT")
-            .expect("add column");
+        // v48→v49 adds columns to sync_local: with it gone, it fails.
+        conn.execute_batch("DROP TABLE sync_local")
+            .expect("drop sync_local");
     }
     let backups = || {
         std::fs::read_dir(env.db.parent().unwrap())
@@ -1001,7 +1001,7 @@ fn subprocess_help_does_not_open_the_db() {
     for _ in 0..2 {
         let out = env.run(&["tail"]);
         assert_eq!(out.status.code(), Some(1));
-        assert!(String::from_utf8_lossy(&out.stderr).contains("duplicate column name"));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("no such table: sync_local"));
     }
     assert_eq!(backups(), 1);
 }
