@@ -26,7 +26,7 @@
 	somewhere else sets that number for itself.
 -->
 <script lang="ts">
-	import { dropSection, pills, sectionsOf, toggleLockPill, type Pill } from './bar.js';
+	import { dropSection, pills, removePill, sectionsOf, toggleLockPill, type Pill } from './bar.js';
 	import { isLength, saysKey } from './commands.js';
 	import { fields } from './layout/engine.js';
 	import LengthArrow from './LengthArrow.svelte';
@@ -45,10 +45,18 @@
 		 * no lock, since it stands for the bar's pill and is not another.
 		 */
 		closes?: () => void;
+		/**
+		 * A press on the pill is this, and its × a button of its own that
+		 * clears it (`closes`, or the pill taken off the bar): collect's time
+		 * section, where a tap on a pill reopens its picker or adds a `y`
+		 * (da-m4w0s, vividn, 2026-12-04: «tapping the pill again (not on the
+		 * x) reopens the time/date modal»). No lock, as with `closes`.
+		 */
+		opens?: () => void;
 		disabled?: boolean;
 	}
 
-	let { pill, context = false, closes, disabled = false }: Props = $props();
+	let { pill, context = false, closes, opens, disabled = false }: Props = $props();
 
 	/** A length says `dur=25m` under a field with positional keys, `←25m` otherwise (`saysKey`, da-wdcbo). */
 	const keyed = $derived(isLength(pill) && saysKey($pills, $fields));
@@ -64,15 +72,21 @@
 	>{#each sectionsOf(pill) as section, i}<button
 			type="button"
 			class="remove"
-			aria-label={closes ? `close ${pill.text}` : section.rest ? `drop ${section.text}` : `remove ${pill.text}`}
+			aria-label={opens ? `change ${pill.text}` : closes ? `close ${pill.text}` : section.rest ? `drop ${section.text}` : `remove ${pill.text}`}
 			{disabled}
-			onclick={() => (closes ? closes() : dropSection(pill.id, i))}
+			onclick={() => (opens ? opens() : closes ? closes() : dropSection(pill.id, i))}
 			>{#if context}<svg class="glyph funnel" viewBox="0 0 16 16" aria-hidden="true" focusable="false"
 					><path d="M2 3h12l-4.5 5.5V13l-3-1.5v-3z" /></svg
 				>{/if}{#if isLength(pill) && !keyed}<LengthArrow ahead={pill.text.startsWith('+')} />{/if}<span class="label"
 				>{keyed ? 'dur=' : ''}{section.text}</span
-			>{#if !section.rest && !context}<span class="x" aria-hidden="true">×</span>{/if}</button
-		>{/each}{#if !context && !closes}<button
+			>{#if !section.rest && !context && !opens}<span class="x" aria-hidden="true">×</span>{/if}</button
+		>{/each}{#if opens}<button
+			type="button"
+			class="clear"
+			aria-label="clear {pill.text}"
+			{disabled}
+			onclick={() => (closes ? closes() : removePill(pill.id))}><span class="x" aria-hidden="true">×</span></button
+		>{:else if !context && !closes}<button
 		type="button"
 		class="lock"
 		aria-label="{pill.locked ? 'unlock' : 'lock'} {pill.text}"
@@ -132,7 +146,8 @@
 		cursor: pointer;
 	}
 
-	.pill button.lock {
+	.pill button.lock,
+	.pill button.clear {
 		padding: 0.25rem 0.5rem 0.25rem 0.25rem;
 	}
 

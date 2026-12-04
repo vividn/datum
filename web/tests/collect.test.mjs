@@ -463,13 +463,15 @@ describe('collect', () => {
 		});
 	});
 
-	test('a tap on time opens its options, a typed time and all day among them, and a drag closes it', async () => {
+	test('a tap on time opens its options, a time typed in its picker and all day among them, and a drag closes it', async () => {
 		await collect(async ({ page }) => {
 			await tap(page, '[data-part="time"]');
 			const more = page.locator(`${WHEN} [data-when-more~="time"]`);
 			await more.waitFor();
-			await more.locator('[data-type-time]').fill('9:15am');
-			await more.locator('[data-type-time]').press('Enter');
+			await more.locator('[data-pick-time]').click();
+			await page.locator('dialog[data-time-picker] [data-picker-typed]').fill('9:15am');
+			await page.locator('dialog[data-time-picker] [data-picker-typed]').press('Enter');
+			await page.locator('dialog[data-time-picker]').waitFor({ state: 'detached' });
 			await saysPill(page, 'time', '09:15');
 			assert.equal(await page.evaluate(() => window.datum.cursor.at()?.toISOString()), new Date(todayAt(9, 15)).toISOString());
 			await more.locator('[data-allday]').click();

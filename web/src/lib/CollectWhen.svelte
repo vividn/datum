@@ -17,15 +17,21 @@
 	every few pixels and faster the further it goes. Neither wears a ×, nor
 	do their options hold a `clear`: the clock is the × (below, da-t5n4h).
 
-	The advanced options are what the cursor alone cannot say quickly: a
-	time typed as `-t` reads it (`9:15am`, `yesterday 10am`), resolved by the
-	CLI's own parser with no database (`nowview --overlay --json`), `-y` a
-	day back, `-d` a date at the same clock, and `-D` the whole day, a pill
-	of its own beside the time, which names the day, taken by a command that
-	lists `--full-day`; a length typed, read by the same CLI as `dur=` reads
-	one (`--context`: `1.5h` is 90 minutes, `1h30` refused), and `-m`, a
-	moment with no length, its own pill as the length's other face. A moment
-	field open has no length to give, so the dur half is off beside it.
+	The advanced options are what the cursor alone cannot say quickly:
+	`time`, a clock face to set or a time to type as `-t` reads it (`9:15am`,
+	`yesterday 10am`, TimePicker.svelte), resolved by the CLI's own parser
+	with no database (`nowview --overlay --json`), `yesterday` a day back,
+	`date` the browser's date picker at the same clock, and `-D` the whole
+	day, a pill of its own beside the time, which names the day, taken by a
+	command that lists `--full-day`; a length typed, read by the same CLI as
+	`dur=` reads one (`--context`: `1.5h` is 90 minutes, `1h30` refused), and
+	`moment`, a moment with no length, `-m`, its own pill as the length's
+	other face. A moment field open has no length to give, so the dur half is
+	off beside it. Each of those buttons, once it has said something, is the
+	bar's pill in its place (da-m4w0s, vividn, 2026-12-04): `-y` taking a `y`
+	a tap, the time chosen however it was, the date, `-m` that a tap takes
+	off; a tap on the time's or the date's reopens its picker, and the ×
+	beside it clears it. Fully open, they stand on the column's rows.
 
 	At rest it is a clock alone, on the boundary between the strip and the
 	rows (da-s2hht), and a tap on the clock opens it into its column, the
@@ -94,10 +100,13 @@
 	import { get } from 'svelte/store';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import LengthArrow from './LengthArrow.svelte';
+	import PillChip from './Pill.svelte';
+	import TimePicker from './TimePicker.svelte';
 	import { act } from './act.js';
+	import { now } from './clock.js';
 	import { CLICK_SLOP } from './inspect.js';
 	import { run } from './run.js';
-	import { lengthReadArgv, timeReadArgv, type Reads } from './calls.js';
+	import { lengthReadArgv, type Reads } from './calls.js';
 	import { SPAN_ID, cursor, lengthArg, pillSections, pointAt, pointed, type Cursor } from './cursor.js';
 
 	let {
@@ -179,6 +188,10 @@
 	const CLOCK_PX = 24;
 	/** The column's width open, which the section's grows to. */
 	let natural = $state(0);
+	/** Each half's height, its two steps and their gaps past its handle: the options' row by the clock is as tall as the handle (da-m4w0s). */
+	let halfT = $state(0);
+	let halfD = $state(0);
+	const STEPS_PX = 2 * 24 + 2 * 3;
 	/** The options' own width, out beside the column: what a drag of the clock opens past the column. */
 	let optionsWidth = $state(0);
 	const OPTIONS_PX = 140;
@@ -251,6 +264,8 @@
 		const [c, now] = [$cursor, chosen];
 		untrack(() => {
 			if (c !== lastCursor && c?.from === 'nowview' && !expanded) (setShown(true), (openedFor = true));
+			// Another view chose the time: the day is no longer the yesterday button's to say.
+			if (c !== lastCursor && c?.from) dayBy = null;
 			lastCursor = c;
 			if (now && !wasChosen) reclose = openedFor || !expanded;
 			if (now) openedFor = false;
@@ -302,30 +317,78 @@
 
 	// ---- the advanced options ------------------------------------------
 
-	let typedTime = $state('');
 	let typedDur = $state('');
-	let badTime = $state(false);
 	let badDur = $state(false);
 
-	/** A time typed: whatever `-t` reads, as the CLI reads it. */
-	async function typeTime() {
-		const said = typedTime.trim();
-		if (!said) return;
-		const got = await run(timeReadArgv(said));
-		let at: number | null = null;
-		try {
-			at = got.code === 0 ? ((JSON.parse(got.stdout) as Reads['timeReadArgv']).at_ms ?? null) : null;
-		} catch {
-			// Not an answer: the box says so.
-		}
-		badTime = at === null;
-		if (at !== null) (pointTo(new Date(at)), (typedTime = ''));
-	}
+	/**
+	 * The options' buttons turn into the bar's pills once they have said
+	 * something (da-m4w0s, vividn, 2026-12-04): `yesterday` a `-y` that takes
+	 * a `y` a tap, `time` the clock chosen however it was, `date` the day,
+	 * `moment` `-m`. A tap on a pill does its button's work again, its × clears.
+	 */
+	const DAY = 24 * 60 * MINUTE;
+	const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+	/** Days the time is back from today: 0 with none. */
+	const daysBack = $derived($pointed && timePill ? Math.round((midnight($now) - midnight($pointed.at)) / DAY) : 0);
+	/** Which button said the day: `-y`'s pill is the yesterday button's, any other day the date's. */
+	let dayBy = $state<'y' | null>(null);
+	const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+	const pad = (n: number) => String(n).padStart(2, '0');
+	/** The date as the bar's pill says one other than the days `-y` counts: `dec3`, `2025-12-03` another year. */
+	const dateText = (d: Date) => (d.getFullYear() === $now.getFullYear() ? `${MONTHS[d.getMonth()]}${d.getDate()}` : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
+	/** As many `y`s as a week: further back the day is the date pill's, which stays a pill's width. */
+	const MOST_YS = 7;
+	const yPill = $derived(dayBy === 'y' && daysBack >= 1 && daysBack <= MOST_YS ? { id: 'when-y', kind: 'time', text: `-${'y'.repeat(daysBack)}` } : null);
+	const datePill = $derived(daysBack !== 0 && !yPill && $pointed ? { id: 'when-date', kind: 'time', text: dateText($pointed.at) } : null);
+	/** The time as the bar's pill says it: its clock, or `-t -6` back from now. */
+	const clockPill = $derived.by(() => {
+		const c = $pointed;
+		if (!c || !timePill) return null;
+		return { id: 'when-time', kind: 'time', text: c.rel === undefined ? pillSections(c.at).at(-1)!.text : timePill.text };
+	});
+	const momentPill = $derived($pills.find((p) => p.id === MOMENT_ID) ?? null);
+	// No time, no day said.
+	$effect(() => {
+		if (!timePill) untrack(() => (dayBy = null));
+	});
+
 	/** `-y`: a day back, at the same clock. */
 	function dayBack() {
 		const at = new Date(pointedAt());
 		at.setDate(at.getDate() - 1);
 		pointTo(at);
+		dayBy = 'y';
+	}
+	/** The day's pill's ×: today, at the same clock. */
+	function today() {
+		dayBy = null;
+		const c = get(pointed);
+		if (!c) return;
+		const at = new Date(c.at);
+		const t = get(now);
+		at.setFullYear(t.getFullYear(), t.getMonth(), t.getDate());
+		pointTo(at);
+	}
+	/** The time's pill's ×: no time, the length kept, ending now. */
+	function clearTime() {
+		dayBy = null;
+		const c = get(cursor);
+		pointAt(c?.span ? { rel: 0, span: c.span, ahead: c.ahead } : null);
+	}
+
+	/** The date picker, the browser's own, under the `date` button. */
+	let dateInput = $state<HTMLInputElement>();
+	function pickDate() {
+		const box = dateInput;
+		if (!box) return;
+		const at = pointedAt();
+		box.value = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+		try {
+			box.showPicker();
+		} catch {
+			// No picker to show (a browser before it, or no user activation): the box itself, typed into, which a reader is told of by its label.
+			box.focus();
+		}
 	}
 	/** `-d`: that date, at the same clock. */
 	function onDate(e: Event) {
@@ -333,8 +396,12 @@
 		if (!y) return;
 		const at = new Date(pointedAt());
 		at.setFullYear(y, m - 1, d);
+		dayBy = null;
 		pointTo(at);
 	}
+
+	/** The time picker open, on the instant pointed at or now. */
+	let picking = $state<Date | null>(null);
 	/** A length typed: whatever a duration reads as, as the CLI reads it (the same parser as `dur=`). */
 	async function typeDur() {
 		const said = typedDur.trim();
@@ -506,13 +573,15 @@
 	 * view (CollectWidget's Escape is Back) keeps the key for the next press.
 	 */
 	function onKey(e: KeyboardEvent) {
-		if (e.key !== 'Escape' || e.defaultPrevented || !full) return;
+		if (e.key !== 'Escape' || e.defaultPrevented || !full || picking) return;
 		e.preventDefault();
 		full = false;
 	}
 </script>
 
 <svelte:window onkeydowncapture={onKey} />
+
+{#if picking}<TimePicker at={picking} onpick={pointTo} onclose={() => (picking = null)} />{/if}
 
 <!-- A triangle inside each end of the button (da-t5n4h, vividn, 2026-12-04: «move the arrows inside the button so that the button is self contained»): it drags sideways. -->
 {#snippet drags(at: 'left' | 'right')}<svg class="drags" data-drags={at} viewBox="0 0 4 8" aria-hidden="true" focusable="false"><path d={at === 'left' ? 'M0 4 4 0.8v6.4z' : 'M4 4 0 0.8v6.4z'} /></svg>{/snippet}
@@ -584,7 +653,6 @@
 	class:closed={!across}
 	class:chosen
 	class:columned
-	class:short={columned && tall < COLUMN_PX}
 	class:row={!columned}
 	class:low={tall < WORDS_PX}
 	bind:clientHeight={tall}
@@ -594,6 +662,8 @@
 	style:--first="{first}px"
 	style:--column="{COLUMN_PX}px"
 	style:--shift="{shift}px"
+	style:--handle-t="{Math.max(24, halfT - STEPS_PX)}px"
+	style:--handle-d="{Math.max(24, halfD - STEPS_PX)}px"
 	class:glides={toggled && !drag}
 	style:--glide="{GLIDE_MS}ms"
 	data-when
@@ -605,13 +675,13 @@
 		<div class="column" bind:offsetWidth={natural}>
 			{#if expanded || drag}
 				<!-- The time's half mirrors the dur's about the clock: each button nearest it, what adds to it going out. -->
-				<div class="half time" out:closing>
+				<div class="half time" out:closing bind:offsetHeight={halfT}>
 					<button class="step" class:hid={!seen(2)} use:act={'arm'} data-earlier="5" {disabled} title="five minutes earlier" onclick={() => earlier(5)}>−5m</button>
 					<button class="step" class:hid={!seen(1)} use:act={'arm'} data-earlier="1" {disabled} title="a minute earlier" onclick={() => earlier(1)}>−1m</button>
 					{@render part('time', timeLabel)}
 				</div>
 				<i class="gap"></i>
-				<div class="half dur" out:closing>
+				<div class="half dur" out:closing bind:offsetHeight={halfD}>
 					{@render part('dur', durLabel)}
 					<button class="step" class:hid={!seen(1)} use:act={'arm'} data-longer="1" disabled={lengthOff} title="a minute longer" onclick={() => longer(1)}>1m</button>
 					<button class="step" class:hid={!seen(2)} use:act={'arm'} data-longer="5" disabled={lengthOff} title="five minutes longer" onclick={() => longer(5)}>5m</button>
@@ -635,13 +705,26 @@
 			<div class="options" bind:offsetWidth={optionsWidth}>
 				<div class="opts time" data-more="time">
 					<div class="typed" data-col="3" inert={third}>
-						<form onsubmit={(e) => (e.preventDefault(), void typeTime())}>
-							<label>-t <input data-type-time spellcheck="false" autocapitalize="none" autocomplete="off" autocorrect="off" bind:value={typedTime} aria-invalid={badTime || undefined} oninput={() => (badTime = false)} placeholder="9:15am" {disabled} /></label>
-						</form>
-						<label class="on-date">-d <input type="date" data-date {disabled} onchange={onDate} /></label>
+						{#if clockPill}<PillChip pill={clockPill} {disabled} opens={() => (picking = pointedAt())} closes={clearTime} />{:else}<button
+								data-pick-time
+								use:act={'show'}
+								{disabled}
+								title="a time, on a clock or typed"
+								onclick={() => (picking = pointedAt())}>time</button
+							>{/if}
+						<span class="dated">
+							{#if datePill}<PillChip pill={datePill} {disabled} opens={pickDate} closes={today} />{:else}<button data-pick-date use:act={'show'} {disabled} title="a date, the same clock" onclick={pickDate}>date</button>{/if}
+							<input type="date" data-date tabindex="-1" aria-label="date" bind:this={dateInput} {disabled} onchange={onDate} />
+						</span>
 					</div>
 					<div class="pair" data-col="2" bind:offsetWidth={quickW}>
-						<button data-yesterday use:act={'arm'} {disabled} title="a day back, the same clock" onclick={dayBack}>-y</button>
+						{#if yPill}<PillChip pill={yPill} {disabled} opens={dayBack} closes={today} />{:else}<button
+								data-yesterday
+								use:act={'arm'}
+								{disabled}
+								title="a day back, the same clock"
+								onclick={dayBack}>yesterday</button
+							>{/if}
 						<button data-allday use:act={'arm'} class:on={allday} aria-pressed={allday} {disabled} title="the whole day, no clock" onclick={() => setAllday(!allday)}>-D</button>
 					</div>
 				</div>
@@ -653,7 +736,7 @@
 							</form>
 						</div>
 						<div class="pair" data-col="2">
-							<button data-moment use:act={'arm'} class:on={moment} aria-pressed={moment} {disabled} title="a moment, no length" onclick={toggleMoment}>-m</button>
+							{#if momentPill}<PillChip pill={momentPill} {disabled} closes={toggleMoment} />{:else}<button data-moment use:act={'arm'} {disabled} title="a moment, no length" onclick={toggleMoment}>moment</button>{/if}
 						</div>
 					</div>
 				{/if}
@@ -1128,8 +1211,41 @@
 		order: 1;
 	}
 
-	.on-date {
+	.dated {
 		order: 2;
+		position: relative;
+		display: flex;
+	}
+
+	.dated > :first-child {
+		flex: 1;
+	}
+
+	/* The browser's own date picker, opened by the `date` button or its pill, and anchored under them. */
+	.dated input[type='date'] {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		padding: 0;
+		border: none;
+		opacity: 0;
+		pointer-events: none;
+	}
+
+	/* The bar's pills, at this section's size: a slot tall, their text the buttons'. */
+	.more {
+		--input-font: 1em;
+	}
+
+	.more :global(.pill) {
+		box-sizing: border-box;
+		min-height: 24px;
+		justify-content: space-between;
+	}
+
+	.more :global(.pill > button) {
+		align-self: stretch;
 	}
 
 	/*
@@ -1146,31 +1262,65 @@
 		justify-content: flex-end;
 	}
 
-	/* Its rows apart by the clock's band, so the time's end where the time's button does and the dur's begin by the dur's. */
+	/*
+	 * Row for row with the column's buttons (da-m4w0s, vividn, 2026-12-04:
+	 * «when fully open, align the extra buttons with the existing buttons in
+	 * the small open of the time section»): as tall as the column, apart by
+	 * the clock's band as its halves are, and scrolled with it where the
+	 * section is shorter.
+	 */
+	.columned .more {
+		display: flex;
+		align-items: center;
+		font-size: 0.75rem;
+	}
+
 	.columned .options {
 		flex: none;
 		width: max-content;
+		height: max(100%, var(--column));
 		column-gap: 8px;
-		row-gap: 52px;
-		padding: 0.3rem 6px;
-	}
-
-	/* Shorter than the column, they close up on the clock, all on screen: the time's end at its middle, the dur's begin there. */
-	.short .options {
-		row-gap: 0;
-		padding-block: 0;
+		row-gap: 56px;
+		padding: 2px 6px;
+		translate: 0 calc(-1 * var(--shift));
 	}
 
 	.columned .opts {
 		display: contents;
 	}
 
-	.columned :is(.typed, .pair) {
+	.columned .more :is(.typed, .pair) {
 		display: flex;
 		flex-direction: column;
 		align-items: stretch;
-		gap: 0.25rem;
+		gap: 3px;
+	}
+
+	.columned :is(.typed, .pair) {
 		grid-column: 2;
+	}
+
+	/* The row by the clock as tall as the handle beside it, which a long time wraps: the rows past it stay the column's. */
+	.columned .opts.time > * > :last-child {
+		min-height: var(--handle-t);
+	}
+
+	.columned .opts.dur > * > :first-child {
+		min-height: var(--handle-d);
+	}
+
+	/* What the date slot holds fills it, as the other slots' buttons do. */
+	.columned .more .dated {
+		align-items: stretch;
+	}
+
+	/* Each one slot of the column's: 24px, a button or a pill alike. */
+	.columned :is(.typed, .pair) > * {
+		box-sizing: border-box;
+		min-height: 24px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
 	}
 
 	.columned .pair,
@@ -1195,17 +1345,11 @@
 	/* Narrow enough for three columns on a phone's collect tab. */
 	.columned .more input {
 		width: 4.6rem;
+		height: 24px;
+		box-sizing: border-box;
 		flex: none;
 	}
 
-	.columned .more input[type='date'] {
-		width: 6.6rem;
-		padding-right: 0.1rem;
-	}
-
-	.columned .more input[type='date']::-webkit-calendar-picker-indicator {
-		margin: 0;
-	}
 
 	/* A row: the time's options on one line, the dur's on the next. */
 	.row .options {
@@ -1241,8 +1385,7 @@
 	}
 
 	/* In the page's colors, as the rest of collect is (vividn, 11-06: «really jarringly off, lots of white»). */
-	.more input,
-	.more .pair button {
+	.more input {
 		background: var(--raised);
 		color: var(--ink);
 		border: 1px solid var(--rule);
@@ -1275,13 +1418,18 @@
 		gap: 0.4rem;
 	}
 
-	.more .pair button {
+	/* Drawn as the column's buttons are (vividn, 2026-12-04: «consistent look and button/pill sizes are important here»). */
+	.more :is(.typed, .pair, .dated) > button {
+		background: none;
+		color: var(--ink);
+		border: 1px solid var(--rule);
 		border-radius: 999px;
-		padding: 0.15rem 0.5rem;
+		padding: 0.12rem 0.4rem;
+		white-space: nowrap;
 	}
 
 	/* Off, with nothing to clear or the widget disabled: the page's faintest ink. */
-	.more .pair button:disabled {
+	.more :is(.typed, .pair, .dated) > button:disabled {
 		color: var(--quiet);
 		cursor: default;
 	}

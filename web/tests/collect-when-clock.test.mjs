@@ -223,7 +223,9 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 				assert.equal(await page.locator(CLOCK).getAttribute('aria-expanded'), 'true', `let go, it did not stay open: ${say}`);
 				await page.waitForTimeout(400);
 				assert.equal(await page.locator(CLOCK).getAttribute('aria-expanded'), 'true', 'it went back closed');
-				assert.ok((await drawn(page)).width >= steps.at(-1) - 1, `let go, it narrowed: ${say}`);
+				// Let go, it rests at the stop nearest, its column at least: 60px is nearer one column than two since `yesterday` widened the second (da-m4w0s).
+				const column = await page.locator(`${WHEN} .column`).evaluate((c) => c.getBoundingClientRect().width);
+				assert.ok((await drawn(page)).width >= column, `let go, it narrowed past its column: ${say}`);
 			});
 		});
 
@@ -366,9 +368,10 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 				const say = JSON.stringify({ t, d, tb, db, clock });
 				assert.ok(t.bottom <= d.top + 0.5, `time's options are not over dur's: ${say}`);
 				// By its button: the time's end level with the time's, the dur's begin level with the dur's, never past the clock.
-				// An SE's section is shorter than the column, with no room above the clock for the time's: they close up on it (da-z8dmg).
-				if (screen === 'se') {
-					assert.ok(Math.abs(t.bottom - mid(clock).y) <= 6 && Math.abs(d.top - mid(clock).y) <= 6, `the options are not closed up on the clock: ${say}`);
+				// In a column, row for row with its buttons at every height, an SE's too, scrolled with it (da-m4w0s: «align the
+				// extra buttons with the existing buttons in the small open»; they closed up on the clock there, da-z8dmg).
+				if (!(await drawn(page)).row) {
+					assert.ok(Math.abs(t.bottom - tb.bottom) <= 1 && Math.abs(d.top - db.top) <= 1, `the options are not on their buttons' rows: ${say}`);
 				} else if (tb.bottom < clock.top) {
 					assert.ok(Math.abs(t.bottom - tb.bottom) <= 12 && t.bottom <= mid(clock).y, `time's options are not by time: ${say}`);
 					assert.ok(Math.abs(d.top - db.top) <= 12 && d.top >= mid(clock).y, `dur's options are not by dur: ${say}`);
@@ -479,7 +482,9 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 		});
 
 		// «remove the clear button and the x next to the time and dur nudgers since they can now be dismissed with the pill or the clock -> x button».
-		test('no × beside an indicator and no clear among the options, in its column or fully open: the clock is the one ×', async () => {
+		// The options' pills are the bar's, each with its × (da-m4w0s, vividn, 2026-12-04: «replace the (select time) with a
+		// time pill like everywhere else that can be dismissed with the x»): every other × is the clock's.
+		test('no × beside an indicator and no clear among the options but their pills’, in its column or fully open: the clock is the one ×', async () => {
 			await at(async ({ page }) => {
 				await open(page);
 				await page.locator(`${WHEN} [data-earlier="5"]`).click();
@@ -487,6 +492,7 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 				const clears = () =>
 					page.locator(WHEN).evaluate((w) =>
 						[...w.querySelectorAll('button')]
+							.filter((b) => !b.closest('.options .pill'))
 							.filter((b) => /×|clear/.test(b.innerText) || /clear/.test(b.getAttribute('aria-label') ?? ''))
 							.map((b) => (b.matches('[data-when-clock]') ? 'clock' : b.innerText))
 					);

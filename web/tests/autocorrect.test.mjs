@@ -45,7 +45,8 @@ const LITERAL_INPUTS = [
 	['FieldForm.svelte', ['class', 'lookup'], 1],
 	['FieldForm.svelte', ['class', 'expands'], 1],
 	['DataKeys.svelte', ['aria-label', "the key's name"], 1],
-	['CollectWhen.svelte', ['data-type-time', ''], 1],
+	// The time typed in collect's time picker (da-m4w0s: the `-t` box it replaced).
+	['TimePicker.svelte', ['data-picker-typed', ''], 1],
 	['CollectWhen.svelte', ['data-type-dur', ''], 1],
 	// The name typed, not `new database`'s switch beside it (da-wfa65).
 	['Ask.svelte', ['type', 'text'], 1],
