@@ -711,30 +711,37 @@ export async function newInvite(db: string, reader = false): Promise<Invite> {
 	return JSON.parse(r.stdout.split('\n')[0]);
 }
 
-/** Each database's `sync chain list --json`, undefined where it did not answer; `pane`, behind every typed command. */
-export const chainLists = (dbs: string[], pane = false): Promise<(ChainList | undefined)[]> =>
+/** A chain list that did not answer (busy, refolding, an error): the first line of what it said (da-5k0kz). */
+export type Unread = { unread: string };
+
+/** Each database's `sync chain list --json`, or what it said where it did not answer; `pane`, behind every typed command. */
+export const chainLists = (dbs: string[], pane = false): Promise<(ChainList | Unread)[]> =>
 	Promise.all(
 		dbs.map(async (db) => {
 			const r = await run(['--db', db, ...chainListArgv()], undefined, undefined, undefined, undefined, undefined, pane);
-			return r.code === 0 ? (JSON.parse(r.stdout) as ChainList) : undefined;
+			if (r.code === 0) return JSON.parse(r.stdout) as ChainList;
+			return { unread: cliError(r.stderr, `exit ${r.code}`).message.split('\n')[0] };
 		})
 	);
 
 /**
  * Whose a database is, to a tab signed in to `key` (da-wfa65): the account's where its chain's admins name the
  * key, so the account record lists it and the account's devices join it; local in no chain, nor joining one;
- * shared in a chain that is someone else's, or not yet anyone's.
+ * shared in a chain that is someone else's, or not yet anyone's; unread where its list did not answer, which says
+ * none of these (da-5k0kz).
  */
-export type DbKind = 'account' | 'local' | 'shared';
-export function kindOf(l: ChainList | undefined, key: string): DbKind {
-	if (l?.admins?.some((a) => a.key === key)) return 'account';
-	return l?.chain || l?.joining?.length || (l?.pending_join && !l.pending_join.refused) ? 'shared' : 'local';
+export type DbKind = 'account' | 'local' | 'shared' | 'unread';
+export function kindOf(l: ChainList | Unread, key: string): DbKind {
+	if ('unread' in l) return 'unread';
+	if (l.admins?.some((a) => a.key === key)) return 'account';
+	return l.chain || l.joining?.length || (l.pending_join && !l.pending_join.refused) ? 'shared' : 'local';
 }
 
-/** Whether the account may take the database: one local, or in a chain with no admin. */
-export const takeable = (l: ChainList | undefined, key: string): boolean => {
+/** Whether the account may take the database: one local, or in a chain with no admin; never one unread. */
+export const takeable = (l: ChainList | Unread, key: string): boolean => {
+	if ('unread' in l) return false;
 	const kind = kindOf(l, key);
-	return kind === 'local' || (kind === 'shared' && !!l?.chain && !l.admins?.length);
+	return kind === 'local' || (kind === 'shared' && !!l.chain && !l.admins?.length);
 };
 
 /**
@@ -753,7 +760,7 @@ export async function makeAccounts(db: string, named: Admin[]): Promise<void> {
 	if (!key) throw new Error('not signed in');
 	const [l] = await chainLists([db]);
 	// Unread, it is not known to be in no chain: said, rather than read as none.
-	if (!l) throw new Error(`${db}'s sync chain could not be read`);
+	if ('unread' in l) throw new Error(`${db}'s sync chain could not be read: ${l.unread}`);
 	if (!l.chain) {
 		const r = await syncAct(db, [...newInviteArgv(), '--expires', '1s']);
 		if (r.code !== 0) throw cliError(r.stderr);

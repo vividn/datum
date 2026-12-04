@@ -747,6 +747,45 @@ describe('signing in to sync with a passkey', () => {
 		});
 	});
 
+	test('signed in, a database whose chain list does not answer says «couldn’t read» and what it said, is not offered to make the account’s, and is read again at the next open (da-5k0kz)', async () => {
+		/** `<name>.db` in OPFS: random bytes, or gone; under the files' lock, as damaged.test does. */
+		const file = (page, name, garble) =>
+			page.evaluate(
+				([name, garble]) =>
+					navigator.locks.request('datum-cli-files', async () => {
+						const files = await (await navigator.storage.getDirectory()).getDirectoryHandle('datum-cli');
+						if (!garble) return files.removeEntry(`${name}.db`);
+						const writable = await (await files.getFileHandle(`${name}.db`, { create: true })).createWritable();
+						await writable.write(crypto.getRandomValues(new Uint8Array(4000)));
+						await writable.close();
+					}),
+				[name, garble]
+			);
+		await withWallClock(async (app) => {
+			const { page } = app;
+			assert.equal((await app.run(['--db', 'other', 'occur', 'tea'])).code, 0);
+			assert.equal(await signIn(app, PRF), KEY);
+			await file(page, 'broken', true);
+
+			await openDbs(page);
+			// The control: a local database still says so.
+			await until(() => kinds(page), (k) => k.broken === 'couldn’t read' && k.other === 'local');
+			assert.match(await page.locator(`${DBS} .note`).innerText(), /not a database|malformed/);
+			await page.locator(`${DBS} button`, { hasText: 'make one your account’s' }).click();
+			const takes = page.locator('[role="menu"][aria-label="make one your account’s"]');
+			assert.deepEqual((await takes.locator('button').allInnerTexts()).sort(), ['datum', 'other']);
+
+			// Readable again, the next open reads it again.
+			await page.keyboard.press('Escape');
+			await page.keyboard.press('Escape');
+			await file(page, 'broken', false);
+			assert.equal((await app.run(['--db', 'broken', 'occur', 'tea'])).code, 0);
+			await openDbs(page);
+			await until(() => kinds(page), (k) => k.broken === 'local');
+			assert.equal(await page.locator(`${DBS} .note`).count(), 0);
+		}, AT_DATUM_DAY);
+	});
+
 	test('a passkey that gives no PRF is said plainly, and the tab stays signed out', async () => {
 		await withWallClock(async (app) => {
 			const { page } = app;

@@ -41,7 +41,9 @@
 
 	Signed in, the pool says whose each database is (da-wfa65): the
 	account's, which the account's other devices join, local, or shared in a
-	chain that is no one's or someone else's; one the account may take is
+	chain that is no one's or someone else's, or that it couldn't read, its
+	list not answering (busy, refolding, an error: what it said under it, and
+	read again at the next open, never taken; da-5k0kz); one the account may take is
 	offered under «make one your account's ›», one shared saying it is
 	locked for its members. `new database` asks with a switch, on by
 	default: the account's, its chain started before the page opens it; a
@@ -71,7 +73,7 @@
 	import { ask, askSwitch, choose } from '#lib/confirm.ts';
 	import { listDatabases } from '#lib/databases.ts';
 	import { account } from '#lib/account.ts';
-	import { chainLists, kindOf, makeAccounts, takeable, type ChainList } from '#lib/syncView.ts';
+	import { chainLists, kindOf, makeAccounts, takeable, type ChainList, type Unread } from '#lib/syncView.ts';
 	import { page } from '$app/state';
 	import { toStore } from 'svelte/store';
 
@@ -81,7 +83,7 @@
 	/** The pool, as the menu last read it. */
 	let pool: string[] = $state([]);
 	/** Signed in, each database's chain as the menu last read it. */
-	let chains: Record<string, ChainList | undefined> = $state({});
+	let chains: Record<string, ChainList | Unread> = $state({});
 
 	onMount(refresh);
 
@@ -107,7 +109,7 @@
 		if (mine === reads) chains = Object.fromEntries(listed.map((name, i) => [name, read[i]]));
 	}
 
-	const KIND = { account: 'your account’s', local: 'local', shared: 'shared' };
+	const KIND = { account: 'your account’s', local: 'local', shared: 'shared', unread: 'couldn’t read' };
 
 	/**
 	 * The names offered, in one sorted order: the pool, less the app's own,
@@ -122,19 +124,26 @@
 	/** The databases the account may take: local, or in a chain with no admin. */
 	const takes = $derived($account ? names.filter((name) => name in chains && takeable(chains[name], $account.key)) : []);
 
-	/** The tick is the paint; `checked` is the fact (PaneMenu's `menuitemradio`). */
+	/**
+	 * The tick is the paint; `checked` is the fact (PaneMenu's `menuitemradio`). A database whose list did not
+	 * answer has what it said under it, on every screen, a phone's included (da-5k0kz).
+	 */
 	const items = $derived([
-		...names.map(
-			(name): Item => ({
-				label: name,
-				glyph: name === db ? '✓' : ' ',
-				checked: name === db,
-				aside: $account && name in chains ? KIND[kindOf(chains[name], $account.key)] : undefined,
-				run: () => open(name)
-			})
-		),
+		...names.flatMap((name): Item[] => {
+			const l = $account && name in chains ? chains[name] : undefined;
+			return [
+				{
+					label: name,
+					glyph: name === db ? '✓' : ' ',
+					checked: name === db,
+					aside: l && $account ? KIND[kindOf(l, $account.key)] : undefined,
+					run: () => open(name)
+				},
+				...(l && 'unread' in l ? [{ label: l.unread, note: true as const }] : [])
+			];
+		}),
 		...(takes.length
-			? [{ label: 'make one your account’s', glyph: ' ', list: takes.map((name) => ({ label: chains[name]?.chain ? `${name} (shared: locks it for its members)` : name, checked: false, run: () => void taken(name) })) }]
+			? [{ label: 'make one your account’s', glyph: ' ', list: takes.map((name) => ({ label: (chains[name] as ChainList).chain ? `${name} (shared: locks it for its members)` : name, checked: false, run: () => void taken(name) })) }]
 			: []),
 		{ label: 'new database', glyph: ' ', act: 'open' as const, run: () => void create() }
 	] satisfies Item[]);
@@ -176,7 +185,7 @@
 	 * failure is said, with a try again. Whether it was made.
 	 */
 	async function taken(name: string): Promise<boolean> {
-		const named = Object.values(chains).flatMap((l) => [...(l?.admins ?? []), ...(l?.removed_admins ?? [])]);
+		const named = Object.values(chains).flatMap((l) => ('unread' in l ? [] : [...(l.admins ?? []), ...(l.removed_admins ?? [])]));
 		for (;;) {
 			try {
 				await makeAccounts(name, named);
