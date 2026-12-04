@@ -420,10 +420,21 @@ Two conditions come with it (ístina):
 - **The escrow.** Dropbox's Connected apps lists the app once and offers only Disconnect (§3.2), so a grant is ended
   alone only with its own token. Each device's refresh token is therefore sealed in the chain to the account holder's
   devices as well (§3.4), so a lost or expelled device's grant is revoked without it. It adds no exposure: the
-  account holder holds the account.
+  account holder holds the account. It does concentrate: Dropbox knows nothing of the chain, so a holder device that
+  goes keeps write and delete on the folder through every token it held in escrow, and revoking its own grant is not
+  enough. So removing or expelling a holder device revokes every grant it held in escrow, done by another holder
+  device (§3.5), and each of those devices Allows again: the escrow's cost, paid only when a holder device goes
+  (ístina, on #2354).
 - **The account pin.** The first connect pins the Dropbox `account_id` in the chain (§3.4), and every later grant, a
   reconnect included, is refused, on screen, when its `account_id` differs: otherwise the vault moves to another
   account's app folder and the old bundles stay behind. The account changes only by a move made as one (§5).
+
+The account holder's devices, the **holder devices**, have one root: the device that made the first connect. Another
+endpoint becomes one only by a `vault_holder` record a holder device signs (§3.4), never by its own claim. A
+member's word cannot be checked: every device's grant carries the pinned `account_id`, since each is the account
+holder's Allow whichever device received it, so a member saying «I made my grant myself» would gain the escrow of
+every device's token, and with it the power to revoke anyone's grant, and would count toward §5's «is any holder
+device a member» (ístina, on #2336).
 
 ### 3.4 How the token travels
 
@@ -434,8 +445,13 @@ Two conditions come with it (ístina):
   the device's endpoint key for a device's grant, sealed to that device and, as the escrow (§3.3), to each of the
   account holder's devices; or the agent's device key for an agent's grant, sealed to the full members only, so any
   of them can revoke it. Written by a full member, as a key record is. The first `vault_store` of a chain pins its
-  `account_id` (§3.3): the fold refuses a later one naming another, but for a move (§5). Which devices are the
-  account holder's is open question 6.
+  `account_id` (§3.3): the fold refuses a later one naming another, but for a move (§5).
+- **To a holder device**: a chain record `vault_holder {endpoint}`, signed by a holder device (§3.3), makes that
+  endpoint one; the fold refuses one signed by any other. Removing one is a record undoing it, `vault_holder
+  {endpoint, removed: true}`, signed by another holder device. The last holder device has no other to sign it, so
+  an admin's record, or the chain's removal of that endpoint, ends its holder status too, and its loss is §5's «no
+  holder device is a member» (ístina, on #2354). A holder device seals to the new one every device's grant it holds,
+  so it holds the escrow from then on.
 - **In an agent code**: the code gains its grant, `{"store": "dropbox", "client_id", "refresh_token", "names_key"}`,
   in its ticket's `about`. The code already holds a secret that is the agent's identity (its device key), and is to
   be kept as one; the token adds the reach of the folder and nothing to what the code could already read once a
@@ -579,16 +595,26 @@ A chain may hold another person's devices. Its vault is in the Dropbox of the me
 - **When the connector goes.** The connector is the account holder (§3.3). The other devices' grants are grants in
   their Dropbox, so once no device of theirs is a member, no copy pushes to that folder again, and its grants are
   theirs to end (a disconnect in Dropbox's settings ends them all). The folder stays in their Dropbox, with
-  ciphertext under keys they held: data they could read as a member, nothing after. Another member moves the vault
-  to their own Dropbox, which pins their account, and the chain carries on there, each device and agent with a new
-  grant (one Allow each); the old folder is the old member's to delete.
+  ciphertext under keys they held: data they could read as a member, nothing after. A member moves the vault (who
+  may: below) to their own Dropbox, which pins their account, and the chain carries on there, each device and agent
+  with a new grant (one Allow each); the old folder is the old member's to delete.
+- **Who may move it.** A move is the one act that re-pins the account, so whoever may move can send the vault's
+  future writes to an account they hold: the attack the pin exists to stop. While any holder device (§3.3) is a
+  member, only a holder device may move. When none is, a move needs an admin of the chain, the authority that could
+  have removed them, and not any full member, since «no holder device is a member» can be brought about by removing
+  them. In an open chain, where any member may expel, any member may move (§6.7). Either way the move is its own
+  record, `vault_move {account_id}`, never implied by a removal, and every copy that was a member when it was made
+  shows it, «vault moved to the Dropbox of <label>, by <label>», in `sync status` and datum.day's ⚠ as «not yet
+  revoked» is, until its person acknowledges it by the existing `sync chain ack`. A copy admitted after the move
+  finds the vault where it is, and is asked nothing.
 - **What the design refuses.**
   - A connection by a reader, a writer or an agent: only a full member connects, and only a full member makes keys.
   - Anything in the folder unencrypted but `keys/` (sealed) and a bundle's header (opaque names, a key id, an ephemeral public key).
   - A scope wider than the app folder.
   - A token pasted in from elsewhere: a grant enters the chain only from a member's own OAuth flow.
-  - Moving a chain's vault into another person's Dropbox silently: a move, the one act that pins another account,
-    asks, and is said to every member. A connect or reconnect from another account is refused (§3.3).
+  - Moving a chain's vault by anyone but a holder device while one is a member, or, with none, by anyone but an
+    admin (in an open chain, any member: §6.7), and moving it silently: a move is its own record, shown on every copy
+    that was a member then. A connect or reconnect from another account is refused (§3.3).
 
 A vault for a chain with no admin is allowed, as Easy Sync is: an open chain's members already trust each other to
 admit.
@@ -655,6 +681,12 @@ token holder knows the names key and so reads the names too: the chain id, every
 audience, as a member does. Bundle sizes are not padded in this design (open question 4). A relay vividn ran would
 see what Dropbox sees, and the IP addresses.
 
+### 6.7 A member of an open chain moving the vault
+
+In an open chain a move is as trusted as an expel: any member may make one. Choose an admin chain if the vault's
+storage must not follow one member. A move there adds availability, not reading: every member already reads what the
+vault holds, and afterwards the mover holds the folder (ístina, on #2354).
+
 ---
 
 ## Open questions
@@ -674,8 +706,12 @@ see what Dropbox sees, and the IP addresses.
    alone, and a read-only grant is read-only. So a grant per device and per agent (§3.3; vividn, 2026-12-04), each
    at one Allow.
 6. **Who the chain counts as the account holder's devices** (§3.3, §3.4): the escrow is sealed to them and the
-   pin is theirs, but the chain knows endpoints, not people. Proposed: the device that made the first connect, and
-   each full member whose own grant it made itself in a browser signed in to the pinned account. For ístina.
+   pin is theirs, but the chain knows endpoints, not people. Proposed (ístina, on #2336): one root, the device that
+   made the first connect; another endpoint becomes one only by a `vault_holder` record a holder device signs, never
+   by its own claim, and stops being one by a record undoing it, signed by another holder device, or, the last, by an
+   admin's record or its removal from the chain (§3.4). A member's own word that it made its grant in a browser
+   signed in to the pinned account cannot be checked (§3.3). Removing a holder device revokes every grant it held in
+   escrow (§3.3).
 
 ## Not in this design
 
