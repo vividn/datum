@@ -80,8 +80,9 @@
 
 	Under «Sync», signing in (da-bdoxu, vividn, 2026-12-02: «also let's put a
 	sign in option in the gear menu»): signed out, «Sign in with a passkey»,
-	the welcome's sign-in, `passkeySignIn` itself, its word that the relay
-	listed no chains on the bar's line as the welcome says it (da-g98tf);
+	the welcome's sign-in, `passkeySignIn` itself, its word of what the
+	account record listed and joined on the bar's line as the welcome says it
+	(da-g98tf, da-0u543);
 	signed in, «Signed in», which opens the Sync place, where the account's
 	row offers the rest.
 
@@ -194,6 +195,16 @@
 	/** Reads of them under way, which keep the bar `aria-busy`: the menu's Revert waits on them. */
 	let counting = $state(0);
 	let error = $state('');
+	/**
+	 * What signing in from the gear found of the account's chains, a line on the bar (da-g98tf, da-0u543): the
+	 * error's where a chain is neither here nor on its way.
+	 */
+	let signSaid = $state('');
+	async function signInHere(): Promise<void> {
+		signSaid = '';
+		const r = await passkeySignIn();
+		if (r) [error, signSaid] = r.ok ? ['', r.said] : [r.said, ''];
+	}
 	/** The active save's versions, newest first, while the list is open. */
 	let trail: { version: number; modifyTime: string }[] | null = $state(null);
 
@@ -472,7 +483,7 @@
 		{ label: 'Sync', act: 'open' as const, run: () => void openPlace('sync') },
 		$account
 			? { label: 'Signed in', act: 'open' as const, run: () => void openPlace('sync') }
-			: { label: 'Sign in with a passkey', act: 'open' as const, disabled: busy, run: () => void attempt(async () => (error = (await passkeySignIn()) ?? '')) },
+			: { label: 'Sign in with a passkey', act: 'open' as const, disabled: busy, run: () => void attempt(signInHere) },
 		{ label: 'Settings', act: 'open' as const, run: () => void openPlace('settings') },
 		{ label: 'Reset default layouts', act: 'open' as const, run: doResetDefaults },
 		{ label: `${__DATUM_VERSION__} · ${__DATUM_COMMIT__}`, disabled: true },
@@ -645,6 +656,7 @@
 	>
 	<span class="end">
 	{#if error}<span class="error" role="alert">{error}</span>{/if}
+	{#if signSaid}<span class="said" role="status">{signSaid}</span>{/if}
 	<!-- Sync paused (da-wlbyx) is loud: vividn calls it risky. Every tab hears
 	     it from the database's sync leader, and a tap resumes. -->
 	{#if paused}
@@ -998,6 +1010,12 @@
 		/* Not `--error`: a lighter red, because this one is a line of words
 		   on the bar rather than a mark on a control. */
 		color: #ff7b7b;
+		white-space: nowrap;
+	}
+
+	.said {
+		font-size: 0.75rem;
+		color: var(--muted);
 		white-space: nowrap;
 	}
 </style>

@@ -928,17 +928,38 @@ export async function proveSignIn(admins: { key: string; label: string }[]): Pro
  * label (none given, nothing is done), and join the account's chains this
  * device is not in yet (da-rnxp4) while the passkey's answer is in hand:
  * nothing keeps it after (da-k04lr). The Sync widget's, the welcome's and
- * the gear's, so they say the same of a failure (da-zkmjo). What to say
- * where the relay holds no chain list of the account's, so nothing could be
- * joined (da-hapmy); else null.
+ * the gear's, so they say the same (da-zkmjo): what the account record
+ * listed and what became of each chain, in one line (da-0u543), and `ok`
+ * where each is here or on its way.
  */
-export async function passkeySignIn(name?: () => Promise<string | null | undefined>): Promise<string | null> {
+export async function passkeySignIn(name?: () => Promise<string | null | undefined>): Promise<{ said: string; ok: boolean } | null> {
 	if (!(await prfOffered())) throw new Error(NO_PRF);
 	const label = name && (await name());
 	if (name && !label) return null;
 	const { prf } = await signedIn(label || undefined);
-	return (await syncAccountRecord(prf)) ? null : NO_CHAIN_LIST;
+	return signInWords(await syncAccountRecord(prf));
 }
+
+/** What a sign-in says of the account record it read (da-0u543). */
+export function signInWords(r: AccountRead): { said: string; ok: boolean } {
+	if (!r.held) return { said: NO_CHAIN_LIST, ok: false };
+	if (!r.listed.length) return { said: NO_CHAINS_LISTED, ok: false };
+	const said = r.listed.map((l) => {
+		if (l.here) return `${l.here} is already here`;
+		const j = r.joined.find((j) => j.chain === l.chain);
+		if (!j) return `${l.db} was not joined`;
+		if (j.refused) return `${j.db} was not joined: ${j.refused}`;
+		if (j.report?.pending) return `joined ${j.db} (it syncs once another device in it is online${j.report.said ? `: ${j.report.said}` : ''})`;
+		return `joined ${j.db}`;
+	});
+	const n = r.listed.length;
+	const ok = r.listed.every((l) => l.here || r.joined.some((j) => j.chain === l.chain && !j.refused));
+	return { said: `Your account lists ${n} ${n === 1 ? 'chain' : 'chains'}: ${said.join('; ')}.`, ok };
+}
+
+/** Said where the account record lists no chain at all (da-0u543). */
+export const NO_CHAINS_LISTED =
+	'Your account lists no chains: on a device that has your data, make its chain your account’s («Use login key as admin» in Sync), then sign in here again.';
 
 /**
  * A sign-in that found no chain list on the relay (da-hapmy), its two causes: a chain is listed only once the
@@ -975,6 +996,16 @@ export async function syncLogin(link: string, prf?: string): Promise<void> {
 	await ask('', { op: 'login', link, key, relay: relay(), message });
 }
 
+/**
+ * What reading the account record found (da-0u543): whether the relay held one; each chain it lists, with
+ * `here` the database already holding or joining it; and each joined, its report or why it was refused.
+ */
+export interface AccountRead {
+	held: boolean;
+	listed: { chain: string; db: string; here: string | null }[];
+	joined: { chain: string; db: string; report?: SyncReport; refused?: string }[];
+}
+
 /** n0's pkarr relay (iroh's `N0_DNS_PKARR_RELAY_PROD`); a test names its own as `datum.pkarrRelay`. */
 const PKARR = 'https://dns.iroh.link/pkarr';
 let recording: Promise<unknown> = Promise.resolve();
@@ -1008,16 +1039,17 @@ function pkarr(): string {
  * n0's relay drops a packet 7 days after the time it was signed at, and a
  * PUT of the same bytes keeps that time (iroh-dns-server's eviction,
  * da-6vmak): only signing again keeps the record. `recordSigned` is when the
- * record held was, which the Sync widget offers to renew. Whether the relay
- * held one when read, before this device published its own (da-hapmy).
+ * record held was, which the Sync widget offers to renew. What it found
+ * (`AccountRead`), read before this device published its own (da-hapmy):
+ * a join refused is said there, and the rest go on.
  */
-export function syncAccountRecord(prf: string): Promise<boolean> {
+export function syncAccountRecord(prf: string): Promise<AccountRead> {
 	const next = recording.then(() => accountRecord(prf));
 	recording = next.catch(() => {});
 	return next;
 }
 
-async function accountRecord(prf: string): Promise<boolean> {
+async function accountRecord(prf: string): Promise<AccountRead> {
 	const env = [`DATUM_ACCOUNT=${prf}`];
 	const { name } = JSON.parse(await ran(accountArgv(), env)) as { name: string };
 	const url = `${pkarr()}/${name}`;
@@ -1035,17 +1067,25 @@ async function accountRecord(prf: string): Promise<boolean> {
 		const made = await ran([...db, ...accountRecordArgv(relay(), body)], env).catch((e) => void (refused = e));
 		body = made ? ((JSON.parse(made) as { body: string | null }).body ?? body) : body;
 	}
+	const found: AccountRead = { held: !!held, listed: [], joined: [] };
 	if (held) {
-		const { joins } = JSON.parse(await ran(accountReadArgv(held), env)) as { joins: { chain: string; db: string; members: string[] }[] };
-		for (const j of joins) await accountJoin(j.db, j.chain, j.members, prf);
+		const read = JSON.parse(await ran(accountReadArgv(held), env)) as { listed: AccountRead['listed']; joins: { chain: string; db: string; members: string[] }[] };
+		found.listed = read.listed;
+		for (const { chain, db, members } of read.joins) {
+			const joined = await accountJoin(db, chain, members, prf).then(
+				(report) => ({ report }),
+				(e) => ({ refused: (e as Error).message })
+			);
+			found.joined.push({ chain, db, ...joined });
+		}
 	}
 	// Past what one packet holds, the joins still happen; the record stays as it was.
 	if (refused) throw refused;
-	if (!body || body === held) return !!held;
+	if (!body || body === held) return found;
 	const put = await fetch(url, { method: 'PUT', body: Uint8Array.from(body.match(/../g) ?? [], (h) => parseInt(h, 16)) });
 	if (!put.ok) throw new Error(`the account record could not be published (${put.status})`);
 	signedAt.set(signedOf(body));
-	return !!held;
+	return found;
 }
 
 /**

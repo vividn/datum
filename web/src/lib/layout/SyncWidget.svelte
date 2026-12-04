@@ -772,12 +772,17 @@
 		}
 	}
 
-	/** Sign this tab in to sync with a passkey, a new one when `make` (da-nf1p4); an old one's account with no chain list on the relay is told so (da-hapmy). */
+	/**
+	 * Sign this tab in to sync with a passkey, a new one when `make` (da-nf1p4); with an old one, what its account's
+	 * record listed and joined is said, a failure where a chain is neither here nor on its way (da-hapmy, da-0u543).
+	 */
 	const signInHere = (make: boolean) =>
 		doing(async () => {
-			const said = await passkeySignIn(make ? () => ask('Name the passkey', 'make', 'datum') : undefined);
-			if (said && !make) failure = said;
+			signSaid = '';
+			const r = await passkeySignIn(make ? () => ask('Name the passkey', 'make', 'datum') : undefined);
+			if (r && !make) [failure, signSaid] = r.ok ? ['', r.said] : [r.said, ''];
 		});
+	let signSaid = $state('');
 
 	// The relay drops the account record 7 days after its signing (da-6vmak): read
 	// when it was, signed in and each half hour, no passkey asked.
@@ -1341,6 +1346,7 @@
 					<button type="button" class="command make-one" use:act={'open'} disabled={busy} onclick={() => doing(movedToOne)}>Make one passkey for signing in and admin</button>
 					<button type="button" class="command" use:act={'show'} disabled={busy} onclick={notNowOne}>Not now</button>
 				{/if}
+				{#if signSaid}<span class="quiet sign-said" role="status">{signSaid}</span>{/if}
 				{#if oneSaid}<span class="quiet one-said" role="status">{oneSaid}</span>{/if}
 				{#if lapsing}
 					<span class="lapsing">{lapsing}</span>

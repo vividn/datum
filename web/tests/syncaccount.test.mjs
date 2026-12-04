@@ -638,7 +638,9 @@ describe('signing in to sync with a passkey', () => {
 			// Another device of the account finds it in the record and joins it, no invite from anyone.
 			await withWallClock(async (b) => {
 				assert.equal(await signIn(b, await prf()), key);
-				assert.equal(await b.page.evaluate((p) => window.datum.sync.accountRecord(p), await prf()), true);
+				const found = await b.page.evaluate((p) => window.datum.sync.accountRecord(p), await prf());
+				assert.equal(found.held, true);
+				assert.deepEqual(found.joined.map((j) => j.db), ['ours'], JSON.stringify(found));
 				const joined = JSON.parse((await b.run(['--db', 'ours', 'sync', 'chain', 'list', '--json'])).stdout);
 				assert.equal(joined.chain ?? joined.pending_join?.chain, ours.chain, JSON.stringify(joined));
 			}, {
@@ -835,7 +837,8 @@ describe('signing in to sync with a passkey', () => {
 		}, { ...AT_DATUM_DAY, home: null, prepare: pkarr.prepare });
 	});
 
-	test('the gear signs in with the welcome’s sign-in: «Sign in with a passkey» while signed out, asking the passkey once, then «Signed in», which opens Sync signed in to the same account; the relay listing no chain of it, the bar says so as the welcome does (da-bdoxu, da-g98tf)', async () => {
+	test('the gear signs in with the welcome’s sign-in: «Sign in with a passkey» while signed out, asking the passkey once, then «Signed in», which opens Sync signed in to the same account; the relay listing no chain of it, the bar says so as the welcome does, and listing one held here, the bar and the Sync widget say so (da-bdoxu, da-g98tf, da-0u543)', async () => {
+		const pkarr = pkarrRelay();
 		await withWallClock(async (app) => {
 			const { page } = app;
 			const gear = async () => {
@@ -867,7 +870,26 @@ describe('signing in to sync with a passkey', () => {
 			// The relay listed no chain of the account's: the bar's line says so, as the welcome does (da-g98tf).
 			const said = await page.locator('.root-bar .error').innerText();
 			assert.ok(said.includes('Use login key as admin') && said.includes('Renew with passkey'), said);
-		}, { ...AT_DATUM_DAY, home: null, prepare: pkarrRelay().prepare });
+
+			// A chain of the account's here, listed on the relay: signing in again says what it listed, the bar
+			// and the Sync widget alike, and no error (da-0u543).
+			assert.equal((await act(app, ['sync', 'new-invite'])).code, 0);
+			await settled(app);
+			assert.equal(pkarr.held.size, 1);
+			const here = 'Your account lists 1 chain: datum is already here.';
+			await account(page).getByRole('button', { name: 'Sign out' }).click();
+			// The Sync place is a sheet over the bar: the gear is reached from the welcome.
+			await page.evaluate(() => window.datum.shell.open('welcome'));
+			await gear();
+			await item('Sign in with a passkey').click();
+			await until(() => page.locator('.root-bar .said').innerText().catch(() => ''), (t) => t === here);
+			assert.equal(await page.locator('.root-bar .error').count(), 0);
+			await page.evaluate(() => window.datum.shell.openPlace('sync'));
+			await account(page).getByRole('button', { name: 'Sign out' }).click();
+			await account(page).getByRole('button', { name: 'Sign in with a passkey' }).click();
+			await until(() => page.locator(`${WIDGET} .sign-said`).innerText().catch(() => ''), (t) => t === here);
+			assert.equal(await page.locator(`${WIDGET} .failure`).count(), 0);
+		}, { ...AT_DATUM_DAY, home: null, prepare: pkarr.prepare });
 	});
 
 	test('the welcome says what the Sync widget says of a passkey with no PRF, and stays signed out (da-zkmjo)', async () => {
@@ -938,14 +960,14 @@ describe('signing in to sync with a passkey', () => {
 				withWallClock(async (b) => {
 					assert.equal(await signIn(a, PRF), KEY);
 					// Signed in with no chain of the account's, a device publishes nothing, and the relay holds none (da-hapmy).
-					assert.equal(await record(a), false);
+					assert.deepEqual(await record(a), { held: false, listed: [], joined: [] });
 					assert.equal(pkarr.held.size, 0);
 					assert.equal((await a.run(['occur', 'tea'])).code, 0);
 					assert.equal((await withPrf(a, ['sync', 'new-invite'])).code, 0);
 					const { chain } = await chainOf(a);
 					await until(() => a.page.evaluate(() => window.datum.sync.states().datum?.endpoint), Boolean);
 					// What it found, not what it published: the relay held none (da-hapmy).
-					assert.equal(await record(a), false);
+					assert.equal((await record(a)).held, false);
 					assert.equal(pkarr.held.size, 1);
 					const [body] = pkarr.held.values();
 
@@ -954,17 +976,22 @@ describe('signing in to sync with a passkey', () => {
 					const other = await b.run(['sync', 'account', '--read', body.toString('hex')]);
 					assert.notEqual(other.code, 0);
 					assert.match(other.stderr, /not this account's record/);
-					assert.equal(await record(b, '08'.repeat(32)), false);
+					assert.equal((await record(b, '08'.repeat(32))).held, false);
 					assert.equal((await chainOf(b)).chain, null);
 
-					// The same account's: it joins a's chain, which never invited it, and syncs.
+					// The same account's: it joins a's chain, which never invited it. a paused, the join is kept and
+					// said as waiting (da-0u543); a resumed, b's leader redeems it, and it syncs.
 					assert.equal(await signIn(b, PRF), KEY);
-					assert.equal(await record(b), true);
+					assert.equal((await a.run(['sync', 'pause'])).code, 0);
+					const found = await record(b);
+					assert.deepEqual(found.listed, [{ chain, db: 'datum', here: null }]);
+					assert.equal(found.joined[0].report?.pending, true, JSON.stringify(found));
+					assert.equal((await a.run(['sync', 'resume'])).code, 0);
 					await until(() => countOf(b, 'tea'), (n) => n === 1, 75000);
 					assert.equal((await chainOf(b)).chain, chain);
 					await until(async () => (await verifyOf(a)) === (await verifyOf(b)), Boolean, 30000);
-					// In the chain now, b publishes it too, and a reads nothing new to join.
-					await record(b);
+					// In the chain now, b publishes it too, finding it here, and a reads nothing new to join.
+					assert.deepEqual((await record(b)).listed, [{ chain, db: 'datum', here: 'datum' }]);
 					const [again] = pkarr.held.values();
 					assert.notDeepEqual(again, body);
 					const read = JSON.parse((await a.run(['sync', 'account', '--read', again.toString('hex')])).stdout);

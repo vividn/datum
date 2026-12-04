@@ -45,7 +45,7 @@ import * as house from './house.js';
 import * as cafe from './cafe.js';
 import { DEN, type Round } from './den.js';
 import { KINDS as BACKUP_KINDS, type DestinationKind } from './backups.js';
-import { accountJoin, readRecordSigned, syncAccountRecord, syncConnect, syncLeads, syncOffer, syncLogin, syncSignIn, syncStates, type Invite, type SyncState } from './sync.js';
+import { accountJoin, readRecordSigned, type AccountRead, syncAccountRecord, syncConnect, syncLeads, syncOffer, syncLogin, syncSignIn, syncStates, type Invite, type SyncState } from './sync.js';
 import type { SyncReport } from './syncProtocol.js';
 
 export interface DatumConsole {
@@ -83,7 +83,7 @@ export interface DatumConsole {
 		/** Join the account's `chain` through `members` (addresses as JSON), with no invite. */
 		accountJoin(db: string, chain: string, members: string[], prf: string): Promise<SyncReport>;
 		/** Read the account record, join what it lists, publish it again (da-rnxp4), with the passkey's PRF output (da-k04lr); whether the relay held one when read. */
-		accountRecord(prf: string): Promise<boolean>;
+		accountRecord(prf: string): Promise<AccountRead>;
 		/** Read when the relay's account record was signed, no passkey asked (da-6vmak): the Sync widget's half-hourly read. */
 		recordSigned(): Promise<void>;
 		/** `datum --db <db> <argv>`, a `sync` act, approved with a passkey when the chain is locked (`syncAct`). */

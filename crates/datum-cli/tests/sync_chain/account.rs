@@ -129,6 +129,11 @@ fn the_account_record_says_which_chains_a_new_device_joins_and_through_whom() {
     assert_eq!(joins.len(), 1, "{read}");
     assert_eq!(joins[0]["chain"], chain);
     assert_eq!(joins[0]["db"], "data");
+    // Every chain it lists, held here or not, so a sign-in says what it found (da-0u543).
+    assert_eq!(
+        read["listed"],
+        serde_json::json!([{"chain": chain, "db": "data", "here": null}])
+    );
     let member = json(joins[0]["members"][0].as_str().unwrap());
     assert_eq!(
         member,
@@ -137,6 +142,10 @@ fn the_account_record_says_which_chains_a_new_device_joins_and_through_whom() {
     // a holds it: nothing to join.
     let held = json(&signed_in(&a, &["sync", "account", "--read", body]));
     assert_eq!(held["joins"], serde_json::json!([]));
+    assert_eq!(
+        held["listed"],
+        serde_json::json!([{"chain": chain, "db": "data", "here": "data"}])
+    );
 
     // b, in no chain yet, publishes what the record held.
     let kept = json(&signed_in(

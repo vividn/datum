@@ -36,7 +36,7 @@
 	/** «Generate an AI code» unfolded (da-f7orx): whether the page's database is in a sync chain, and one with an admin. */
 	let agent = $state<{ chained: boolean } | null>(null);
 	const db = browser ? currentDb() : '';
-	/** Signing in with a passkey (da-zkmjo): the Sync widget's sign-in, what it says of a failure, and of no chain found (da-hapmy). */
+	/** Signing in with a passkey (da-zkmjo): the Sync widget's sign-in, what it says of a failure, and of the chains it found (da-hapmy, da-0u543). */
 	let signing = $state(false);
 	let signFailure = $state('');
 	let signSaid = $state('');
@@ -44,7 +44,7 @@
 		signing = true;
 		signFailure = '';
 		try {
-			signSaid = (await passkeySignIn()) ?? '';
+			signSaid = (await passkeySignIn())?.said ?? '';
 		} catch (e) {
 			signFailure = (e as Error).message;
 		} finally {

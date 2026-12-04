@@ -883,7 +883,21 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             }
             if let Some(hex) = read {
                 let r = opened(&hex).context("not this account's record")?;
-                out["joins"] = account_joins(db, r)?.into();
+                // Every chain it lists, and the database here holding or joining it, so a sign-in says
+                // what it found as well as what it joined (da-0u543).
+                let held = account_held(db)?;
+                let here = |chain: &str| {
+                    held.iter()
+                        .find(|(c, _)| c == chain)
+                        .map(|(_, n)| n.clone())
+                };
+                out["listed"] = r
+                    .chains
+                    .iter()
+                    .map(|c| json!({"chain": c.chain, "db": c.db, "here": here(&c.chain)}))
+                    .collect::<Vec<_>>()
+                    .into();
+                out["joins"] = account_joins(&held, r)?.into();
             }
             if let Some(link) = seal {
                 let prf = a.prf.context(ASK_PASSKEY)?;
@@ -1363,23 +1377,38 @@ pub(super) fn invite(
 /// An account admin's label (da-nf1p4).
 const ACCOUNT: &str = "account";
 
-/// The chains record `r` lists that this install holds no copy of and is
-/// joining none of (da-rnxp4): each with the database to join it into, as a
-/// grant's (`free_name`), and its members' addresses, by the record's relay.
-fn account_joins(db: &Db, r: account::Record) -> Result<Vec<Value>> {
-    let mut held: Vec<String> = super::sync_grid::chains(db)?
+/// Each chain this install holds a copy of or is joining (da-rnxp4), with the database it is in.
+fn account_held(db: &Db) -> Result<Vec<(String, String)>> {
+    let mut held: Vec<(String, String)> = super::sync_grid::chains(db)?
         .into_iter()
-        .map(|(_, _, c)| c.id)
+        .map(|(name, _, c)| (c.id, name))
         .collect();
-    for path in crate::config::known_dbs().values().filter(|p| p.exists()) {
+    for (name, path) in crate::config::known_dbs() {
+        if !path.exists() {
+            continue;
+        }
         let join = Db::open_read_only(&path.to_string_lossy()).and_then(|d| d.sync_join_pending());
-        held.extend(join.ok().flatten().and_then(|j| j.chain));
+        held.extend(join.ok().flatten().and_then(|j| j.chain).map(|c| (c, name)));
     }
-    held.extend(db.sync_join_pending()?.and_then(|j| j.chain));
+    let name = db
+        .path()
+        .and_then(|p| p.file_stem())
+        .map(|s| s.to_string_lossy().into_owned());
+    held.extend(
+        db.sync_join_pending()?
+            .and_then(|j| j.chain)
+            .map(|c| (c, name.unwrap_or_default())),
+    );
+    Ok(held)
+}
+
+/// The chains record `r` lists that `held` (`account_held`) does not name (da-rnxp4): each with the
+/// database to join it into, as a grant's (`free_name`), and its members' addresses, by the record's relay.
+fn account_joins(held: &[(String, String)], r: account::Record) -> Result<Vec<Value>> {
     let addrs: Vec<Value> = r.relay.iter().map(|url| json!({"Relay": url})).collect();
     r.chains
         .into_iter()
-        .filter(|c| !held.contains(&c.chain))
+        .filter(|c| held.iter().all(|(h, _)| *h != c.chain))
         .map(|c| {
             let members: Vec<String> = c
                 .members
@@ -1739,7 +1768,7 @@ fn login(db: &Db) -> Result<()> {
     };
     let r = account::open(&hexed(&body), &public(&prf), &keys.seal)
         .context("the account's record does not open with its key")?;
-    let joins = account_joins(db, r)?;
+    let joins = account_joins(&account_held(db)?, r)?;
     if joins.is_empty() {
         println!("every chain of the account's is on this device already");
     }
