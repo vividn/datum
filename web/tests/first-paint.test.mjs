@@ -262,6 +262,28 @@ describe('before the CLI answers', () => {
 		);
 	});
 
+	// da-qlgwc: a refold for a new fold rule, minutes on a phone, said as an
+	// upgrade that keeps no copy, and that a reload does not start over.
+	test('a refold on open says so until it is over', async () => {
+		await withApp(
+			async (app) => {
+				await app.run(['occur', 'coffee']);
+				await edited(app.page, "UPDATE _meta SET value = '0' WHERE key = 'fold_rule'");
+				await app.reload();
+				const lines = (await marksOf(app.page)).said.map(([, line]) => line);
+				const from = lines.findIndex((line) => line.startsWith('Upgrading'));
+				assert.ok(from >= 0, `the refold was never named: ${lines.join(' | ')}`);
+				assert.ok(
+					lines.slice(from).every((line) => /^Upgrading\b.*goes on where it stopped.* \d s$/.test(line)),
+					lines.join(' | ')
+				);
+				// Stamped whole: a number, not `0`, and no mark of a refold part done.
+				assert.match(await foldRule(app.page), /^[1-9]\d*$/);
+			},
+			{ prepare: async (context) => (await inWorker(held('upgrade'))(context), await watch(context)) }
+		);
+	});
+
 	// da-95avu: a file the v75 binary wrote, the time still `occur_time`, a kit's
 	// SQL naming it, and another tab open through the upgrade.
 	test('a file from before `at` upgrades with its times, another tab open', async () => {
@@ -898,19 +920,40 @@ async function v75File(page) {
  * lock, so the next command that opens it upgrades it: v55's own down
  * migration (`down_55_to_54_ops_held`) and its version stamp.
  */
-async function previousSchema(page) {
+function previousSchema(page) {
+	return edited(
+		page,
+		`DROP INDEX IF EXISTS ops_held;
+		 UPDATE _meta SET value = '54' WHERE key = 'schema_version';`
+	);
+}
+
+/** The page's database with `sql` run on it, under the worker's own lock. */
+async function edited(page, sql) {
 	const bytes = await opfsBytes(page, 'datum.db');
 	const scratch = await mkdtemp(join(tmpdir(), 'datum-schema-'));
 	try {
 		const path = join(scratch, 'datum.db');
 		await writeFile(path, Uint8Array.from(bytes));
 		const db = new DatabaseSync(path);
-		db.exec(`
-			DROP INDEX IF EXISTS ops_held;
-			UPDATE _meta SET value = '54' WHERE key = 'schema_version';
-		`);
+		db.exec(sql);
 		db.close();
 		await replaceDb(page, [...(await readFile(path))]);
+	} finally {
+		await rm(scratch, { recursive: true, force: true });
+	}
+}
+
+/** The page's database's `_meta` `fold_rule`. */
+async function foldRule(page) {
+	const scratch = await mkdtemp(join(tmpdir(), 'datum-rule-'));
+	try {
+		const path = join(scratch, 'datum.db');
+		await writeFile(path, Uint8Array.from(await opfsBytes(page, 'datum.db')));
+		const db = new DatabaseSync(path, { readOnly: true });
+		const { value } = db.prepare("SELECT value FROM _meta WHERE key = 'fold_rule'").get();
+		db.close();
+		return String(value);
 	} finally {
 		await rm(scratch, { recursive: true, force: true });
 	}

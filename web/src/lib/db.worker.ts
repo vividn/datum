@@ -11,7 +11,7 @@
 
 import { onBlocked, onStorage, probe, runCli, setHidden, storageNow } from './cli.js';
 import { onUpgrade } from './wasiFs.js';
-import type { DbMessage, DbRequest, DbResponse } from './dbProtocol.js';
+import { REFOLDING, type DbMessage, type DbRequest, type DbResponse } from './dbProtocol.js';
 
 /**
  * The worker global, typed for the two calls this file makes: TypeScript
@@ -35,7 +35,10 @@ async function serve(request: DbRequest): Promise<DbResponse> {
 			request.argv,
 			request.env,
 			request.stdin,
-			(text) => ctx.postMessage({ notice: 'stderr', id: request.id, text }),
+			(text) => {
+				if (REFOLDING.test(text)) ctx.postMessage({ notice: 'upgrading', refold: true });
+				ctx.postMessage({ notice: 'stderr', id: request.id, text });
+			},
 			request.key,
 			request.stage,
 			request.pane,

@@ -1313,7 +1313,10 @@ A copy does the same as it opens when its rows were folded under an older fold
 rule (da-sqpjt): `FOLD_RULE` in `db/sync.rs`, stamped in `_meta` `fold_rule` and
 bumped by any change to what the same ops fold to, schema change or not —
 `the_fold_rule_is_fingerprinted` fails on a change to that code until it is
-bumped or recorded as none. A copy on the current rule reads one row. A build
+bumped or recorded as none. A copy on the current rule reads one row. The
+refold goes by hid, 256 rows a transaction, each stamping how far it got
+(`<rule>:<hid>`), so an open stopped part way, a phone's reload, goes on from
+there, and says so on stderr, which datum.day shows as an upgrade (da-qlgwc). A build
 older than the stamp does not fold back as it opens, but each row it writes
 lowers the stamp to its rule (a trigger of its connection's, so a daemon or REPL
 opened before the newer build stamped too), and the newer build's next open

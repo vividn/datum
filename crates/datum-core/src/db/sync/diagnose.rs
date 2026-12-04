@@ -30,6 +30,27 @@ use crate::history::ChangeKind;
 /// another's between them (da-8i7f0).
 const REFOLD_CHUNK: usize = 256;
 
+/// Run as an open begins refolding its rows under a new [`FOLD_RULE`]
+/// ([`Db::refold_for_rule`]), which takes minutes on a phone with a big
+/// history (da-qlgwc): core never prints, so the CLI says so here.
+static REFOLDING: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// Set what [`REFOLDING`] runs, once a process.
+pub fn on_refold(heard: fn()) {
+    let _ = REFOLDING.set(heard);
+}
+
+/// `_meta` `fold_rule` set to `value`.
+fn stamp_rule(value: rusqlite::types::Value) -> WriteBatch {
+    let mut stamp = WriteBatch::default();
+    stamp.push(
+        "INSERT INTO _meta (key, value) VALUES ('fold_rule', ?1)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        vec![value],
+    );
+    stamp
+}
+
 /// An entry whose applied ops fold to a row this copy does not hold: the
 /// row was dropped and its ops kept, so every copy this one syncs with
 /// makes the entry again (da-95y4o).
@@ -348,8 +369,14 @@ impl Db {
     /// lowers such a stamp to it (da-w13ei, a trigger of this connection's
     /// alone: a daemon or REPL opened before the newer build stamped is
     /// covered too), and the newer build's next open refolds.
-    /// With the lock another's, nothing is checked or stamped, and the next
-    /// open tries again. A refold that fails otherwise is stamped all the same, and why
+    /// It goes by hid, [`REFOLD_CHUNK`] rows a transaction, and each stamps
+    /// how far it got, `<rule>:<hid>` (da-qlgwc): a phone that stops it, a
+    /// reload or the lock another's, goes on from there at its next open, and
+    /// not from the first row. That stamp is no number, so a build of another
+    /// rule refolds from scratch, and its leading number is this rule, so an
+    /// older build's write lowers it as it does a newer rule's (da-w13ei):
+    /// what an older build wrote behind the mark is read again.
+    /// A refold that fails otherwise is stamped all the same, and why
     /// is [`Db::refold_failed`], for the CLI to say: what it left is
     /// `datum sync check`'s to name, which a database no command could open
     /// would not let it do.
@@ -369,7 +396,7 @@ impl Db {
                 r.get(0)
             })
             .optional()?;
-        if stamped.and_then(|v| v.parse::<u32>().ok()) >= Some(FOLD_RULE) {
+        if stamped.as_ref().and_then(|v| v.parse::<u32>().ok()) >= Some(FOLD_RULE) {
             return Ok(());
         }
         // The check reads every row (~3 s for 20k on a laptop): not paid
@@ -377,21 +404,48 @@ impl Db {
         if !self.can_write(std::time::Duration::from_millis(100))? {
             return Ok(());
         }
-        let refolded = self
-            .read(|view| fold_check(view.conn(), None))
-            .and_then(|found| self.refold_rows(&found.stale));
-        match refolded {
-            Err(e) if busy(&e) => return Ok(()),
-            Err(e) => *self.refold_failed.borrow_mut() = Some(e.to_string()),
-            Ok(()) => {}
+        let mut said = false;
+        let mut from = stamped
+            .and_then(|v| Some(v.strip_prefix(&format!("{FOLD_RULE}:"))?.to_string()))
+            .unwrap_or_default();
+        loop {
+            let refolded = self
+                .read(|view| {
+                    let hids: Vec<String> = view
+                        .conn()
+                        .prepare("SELECT hid FROM entries WHERE hid > ?1 ORDER BY hid LIMIT ?2")?
+                        .query_map(params![from, REFOLD_CHUNK], |r| r.get(0))?
+                        .collect::<rusqlite::Result<_>>()?;
+                    let found = fold_check(view.conn(), Some(&hids))?;
+                    Ok::<_, DatumError>((hids.last().cloned(), found.stale))
+                })
+                .and_then(|(last, stale)| {
+                    let Some(last) = last else {
+                        return Ok(None);
+                    };
+                    // Said once there is a row to read: a new file is stamped quietly.
+                    if !std::mem::replace(&mut said, true) {
+                        if let Some(heard) = REFOLDING.get() {
+                            heard();
+                        }
+                    }
+                    // The rows, then the mark: one stopped between them
+                    // reads this chunk again, and finds it right.
+                    self.refold_rows(&stale)?;
+                    self.write(&stamp_rule(format!("{FOLD_RULE}:{last}").into()))?;
+                    Ok(Some(last))
+                });
+            match refolded {
+                Ok(Some(last)) => from = last,
+                Ok(None) => break,
+                Err(e) if busy(&e) => return Ok(()),
+                Err(e) => {
+                    *self.refold_failed.borrow_mut() = Some(e.to_string());
+                    break;
+                }
+            }
         }
-        let mut stamp = WriteBatch::default();
-        stamp.push(
-            "INSERT INTO _meta (key, value) VALUES ('fold_rule', ?1)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            vec![FOLD_RULE.into()],
-        );
-        match self.write(&stamp) {
+        match self.write(&stamp_rule(FOLD_RULE.into())) {
             Err(e) if busy(&e) => Ok(()),
             r => r.map(drop),
         }

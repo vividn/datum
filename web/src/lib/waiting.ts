@@ -15,6 +15,9 @@ export const first = writable(false);
 /** When the running process began upgrading a schema, on `performance.now()`; null when none is. */
 export const upgrading = writable<number | null>(null);
 
+/** Whether the upgrade running is a refold, which keeps no copy (`REFOLDING` in #lib/dbProtocol.ts). */
+export const refolding = writable(false);
+
 /** Since when, on `performance.now()`, another tab has kept the files from this one; null when none is (da-89kom). */
 export const blocked = writable<number | null>(null);
 
@@ -25,5 +28,6 @@ export const idle = writable(0);
 export function answered(drained: boolean): void {
 	first.set(true);
 	upgrading.set(null);
+	refolding.set(false);
 	if (drained) idle.update((n) => n + 1);
 }

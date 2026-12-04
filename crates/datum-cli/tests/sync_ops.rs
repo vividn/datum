@@ -2734,6 +2734,58 @@ fn a_copy_folded_under_an_older_rule_refolds_as_it_opens() {
     assert_eq!(b.query(rule, "fold_rule"), current);
 }
 
+/// A refold on open stamps how far it got (da-qlgwc): one stopped part way,
+/// stood in for by a stamp naming the current rule and a hid, goes on after
+/// that hid and never reads the rows before it again, saying so on stderr
+/// as it starts. A stamp naming another rule is read from the first row.
+#[test]
+fn an_interrupted_refold_goes_on_where_it_stopped() {
+    let (a, b) = (Copy::new(), Copy::new());
+    a.ok(&["occur", "coffee", "cups=2"]);
+    a.ok(&["occur", "tea", "cups=2"]);
+    converged(&a, &b);
+    let mut hids = [b.hid("coffee"), b.hid("tea")];
+    hids.sort();
+    let [done, left] = &hids;
+    let stale =
+        format!("UPDATE entries SET data = '{{\"cups\":5}}' WHERE hid IN ('{done}', '{left}')");
+    let rule = "SELECT value FROM _meta WHERE key = ?1";
+    let current: u32 = b.query(rule, "fold_rule").parse().unwrap();
+
+    b.sql(&format!(
+        "{stale}; UPDATE _meta SET value = '{current}:{done}' WHERE key = 'fold_rule'"
+    ));
+    let out = b.run(&["tail"], "");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    assert!(
+        said.contains("note: refolding this database's rows"),
+        "{said}"
+    );
+    assert_eq!(
+        b.data(done)["cups"],
+        5,
+        "a row before the mark is not read again"
+    );
+    assert_eq!(b.data(left)["cups"], 2, "a row after it is refolded");
+    assert_eq!(b.query(rule, "fold_rule"), current.to_string());
+    let out = b.run(&["tail"], "");
+    assert!(out.stderr.is_empty(), "a stamped copy says nothing");
+
+    b.sql(&format!(
+        "{stale}; UPDATE _meta SET value = '{}:{left}' WHERE key = 'fold_rule'",
+        current - 1
+    ));
+    b.ok(&["tail"]);
+    assert_eq!(
+        b.data(done)["cups"],
+        2,
+        "another rule's mark is read from the first row"
+    );
+    assert_eq!(b.data(left)["cups"], 2);
+    assert_eq!(b.query(rule, "fold_rule"), current.to_string());
+}
+
 /// A build older than the stamp does not fold back to its own rule as it
 /// opens, but a row it writes is folded by that rule, so the write lowers
 /// the stamp to it (da-w13ei) and a newer build's next open refolds — which

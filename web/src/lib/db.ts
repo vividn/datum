@@ -6,7 +6,7 @@
 
 import type { CliResult, DbCommand, DbMessage, DbRequest, DbResponse, Stage, StorageKind } from './dbProtocol.js';
 import { announceChange, announceMoved, renamedAway } from './changes.js';
-import { answered, blocked, upgrading } from './waiting.js';
+import { answered, blocked, refolding, upgrading } from './waiting.js';
 import { DAMAGED, damaged } from './damaged.js';
 import { currentDb, DEFAULT_DB } from './database.js';
 import { dbFlag } from './dbFlag.js';
@@ -79,7 +79,10 @@ function ensureWorker(): Worker {
 		if ('notice' in message) {
 			if (message.notice === 'stderr') return listeners.get(message.id)?.(message.text);
 			// From the first: one process may snapshot more than one database.
-			if (message.notice === 'upgrading') return upgrading.update((since) => since ?? performance.now());
+			if (message.notice === 'upgrading') {
+				if (message.refold) refolding.set(true);
+				return upgrading.update((since) => since ?? performance.now());
+			}
 			// Dated from when the wait BEGAN, so the line changes its words in
 			// place and keeps counting, rather than blink back to 0 s (kimi-k3 on #493).
 			if (message.notice === 'blocked')

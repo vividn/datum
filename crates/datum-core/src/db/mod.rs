@@ -142,7 +142,7 @@ pub use spool::{busy, Drained, Spool};
 pub use stats_cache::{CachedDay, CachedState, CachedSum, Dirty, Refill};
 pub(crate) use sync::derive_all_conflicts;
 pub use sync::{
-    account, canonical_json, chain, device_id, forget_invocation, peers, row_diff,
+    account, canonical_json, chain, device_id, forget_invocation, on_refold, peers, row_diff,
     set_client_source, set_device_source, set_invocation, writer, Apart, ApplySummary,
     DebugConflicts, FoldCheck, Named, Orphan, PendingJoin, Reentry, Stale, Version,
 };

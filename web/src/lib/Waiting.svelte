@@ -21,7 +21,7 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { browser } from '$app/env';
-	import { blocked, first, upgrading } from './waiting.js';
+	import { blocked, first, refolding, upgrading } from './waiting.js';
 	import { ready } from './layout/engine.js';
 
 	/** When the wait began, on `performance.now()`: another tab's hold, the upgrade, or the navigation. */
@@ -50,9 +50,11 @@
 	<p class="waiting" role="status">
 		{$blocked !== null
 			? `Another datum.day tab or window is using your data. This one ${$ready ? 'waits until' : 'opens when'} it is done, or closed.`
-			: $upgrading !== null
-				? 'Upgrading your data to this version (one time), keeping a copy of it as it was…'
-				: 'Opening your data…'}
+			: $upgrading === null
+				? 'Opening your data…'
+				: $refolding
+					? 'Upgrading your data to this version (one time; a reload goes on where it stopped)…'
+					: 'Upgrading your data to this version (one time), keeping a copy of it as it was…'}
 		<span class="seconds">{seconds} s</span>
 	</p>
 {/if}

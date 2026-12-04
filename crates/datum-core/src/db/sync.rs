@@ -110,7 +110,7 @@ use super::alias::ALIAS_FIELD;
 pub(super) use carried::carrying;
 use chain::{Chain, Filter, CHAIN_HID};
 pub use debug::DebugConflicts;
-pub use diagnose::{row_diff, FoldCheck, Named, Orphan, Stale};
+pub use diagnose::{on_refold, row_diff, FoldCheck, Named, Orphan, Stale};
 pub use join::PendingJoin;
 pub(crate) use refused::UNWRITTEN;
 use refused::{of_the_moment, refuse, UNWRITTEN_BY};
