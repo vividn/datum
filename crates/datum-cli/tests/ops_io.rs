@@ -168,8 +168,15 @@ fn a_paused_copy_refuses_an_export_that_would_leave_entries_out() {
     let out = env.datum("a", &["db", "ops", "export"], "");
     assert!(!out.status.success());
     let err = text(&out.stderr);
-    assert!(err.contains("1 entries have no op yet"), "{err}");
+    assert!(err.contains("1 entry has no op yet"), "{err}");
     assert!(err.contains("`datum sync resume`"), "{err}");
+
+    let row = r#"{"field": "coffee", "at": "2026-11-10T09:30:00+01:00", "dur": "MOMENT"}"#;
+    let out = env.datum("a", &["import", "-"], row);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let out = env.datum("a", &["db", "ops", "export"], "");
+    let err = text(&out.stderr);
+    assert!(err.contains("2 entries have no op yet"), "{err}");
 
     env.ok("a", &["sync", "resume"]);
     let ops = env.ok("a", &["db", "ops", "export"]);

@@ -45,8 +45,12 @@ impl Db {
                     true => "sync is paused on this copy: `datum sync resume` first",
                     false => "a reader signs none: `datum export --jsonl` carries them as rows",
                 };
+                let left = match left {
+                    1 => "1 entry has".into(),
+                    n => format!("{n} entries have"),
+                };
                 return Err(DatumError::Other(format!(
-                    "db ops export: {left} entries have no op yet, and {why}"
+                    "db ops export: {left} no op yet, and {why}"
                 )));
             }
             let mut stmt = view
