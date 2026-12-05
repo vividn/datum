@@ -13,6 +13,10 @@
 //!   seen: any member admits the redeemer of the chain's invite, and only
 //!   unrevoked members are served or dialed (`Db::sync_handshake`). Anyone
 //!   else is refused at the handshake, and so is this copy's own key.
+//! - **Vault.** [`vault`]: the store a chain's encrypted bundles wait in while
+//!   no copy is online (docs/sync-vault.md), wired into no command yet.
+
+pub mod vault;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;

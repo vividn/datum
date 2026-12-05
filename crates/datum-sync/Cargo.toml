@@ -19,3 +19,7 @@ anyhow = { workspace = true }
 chrono = { workspace = true }
 libc = { workspace = true }
 serde_json = { workspace = true }
+
+# The vault's directory store's tests (src/vault/local.rs).
+[dev-dependencies]
+tempfile = "3"

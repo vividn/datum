@@ -699,6 +699,7 @@ dependencies = [
  "libc",
  "qrcode",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 
