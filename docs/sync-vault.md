@@ -424,7 +424,8 @@ Two conditions come with it (ístina):
   goes keeps write and delete on the folder through every token it held in escrow, and revoking its own grant is not
   enough. So removing or expelling a holder device revokes every grant it held in escrow, done by another holder
   device (§3.5), and each of those devices Allows again: the escrow's cost, paid only when a holder device goes
-  (ístina, on #2354).
+  (ístina, on #2354). When the last holder device is lost, no device can revoke its escrow: its person disconnects
+  the app in Dropbox's Connected apps, which ends every grant (§3.2), and every device Allows again.
 - **The account pin.** The first connect pins the Dropbox `account_id` in the chain (§3.4), and every later grant, a
   reconnect included, is refused, on screen, when its `account_id` differs: otherwise the vault moves to another
   account's app folder and the old bundles stay behind. The account changes only by a move made as one (§5).
@@ -645,7 +646,8 @@ It holds its endpoint secret, every key sealed to it, and its own grant. Today's
 also revokes its grant, by the escrow, and replaces every key it held (§2.4, §3.5): the thief keeps what the device
 already held and reads nothing after. A stolen device of the account holder also holds every device's grant in
 escrow: each is revoked from another of their devices and made again (one Allow each), or the account holder
-disconnects the app and reconnects (§3.5). A stolen device that is never expelled reads on, as it would sync on today.
+disconnects the app and reconnects (§3.5), the only way when it was the last holder device. A stolen device that is
+never expelled reads on, as it would sync on today.
 
 ### 6.3 A removed member, or a revoked agent
 
