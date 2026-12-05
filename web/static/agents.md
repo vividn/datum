@@ -108,6 +108,48 @@ export DATUM_HOME=/persistent/datum DATUM_CONFIG_HOME=/persistent/datum-config
 To check it held, `datum --db alex sync status --json` prints your device key as `this.device`: the next session
 should print the same.
 
+**Offer them an always-on device.** No server holds their record: two copies sync only while both are running. So
+what you log reaches them only while one of their devices is online with you, and a restore waits until one is there
+to admit you. Their phone sleeps and their laptop closes: an entry you log at night waits for the morning, and if your
+sandbox is gone by then, so is the entry. A copy that never goes offline ends the wait, and that is what to tell them:
+**what their agent logs arrives even while their phone and laptop are closed**, and is there when they open them. Three
+ways to have one, in this order:
+
+1. **You, if you run somewhere persistent.** If your environment keeps its files and keeps running between sessions
+   (a server, a virtual machine, a container that stays up), you can be that device. Keep datum's home in persistent
+   storage (above), restore your code there, and keep sync running:
+
+   ```bash,no_run
+   datum sync --auto          # a systemd user service or launchd agent: every chained database, in the background
+   datum sync daemon status   # whether it runs, and which databases it syncs
+   ```
+
+   With no systemd or launchd (most containers), start `datum sync daemon run` in the background from whatever starts
+   your environment instead. Your copy then holds what you wrote until their devices take it, whenever they next come
+   online, whether or not you are still at work.
+
+2. **A computer of theirs that is on most of the time.** Ask whether they have one: a desktop that stays on, a home
+   server, a Raspberry Pi, a laptop that stays plugged in. If they do, help them install datum there, or do it for
+   them over ssh:
+
+   ```bash,no_run
+   curl -fsSL https://datum.day/install.sh | sh
+   datum sync login   # prints a datum.day link: they open it, there or on their phone, and sign in with their passkey
+   ```
+
+   The computer joins each chain of their account and syncs in the background from then on. If it joins nothing, an
+   invite link from one of their devices does the same: `datum sync chain join '<LINK>'`. As a full member it also
+   admits your restores, and passes their own entries between their phone and laptop.
+
+3. **A small server you set up for them.** If they have neither, offer to set one up at a cloud provider, and do the
+   work yourself: create the smallest Linux machine it offers (datum needs little), install datum over ssh, run
+   `datum sync login` and send them the link, and check `datum sync daemon status`. They approve only what needs
+   them: signing in to the provider, the payment, their passkey. It is fine if this takes a few steps, as long as you
+   carry them. Tell them first that their record will live on that machine too, on the provider's disk.
+
+On Linux a user service stops when its user logs out: on a computer or server reached over ssh, if `datum sync daemon
+status` says «it stops when you log out», run `loginctl enable-linger`.
+
 **`sync chain invite` is not for joining their record.** It makes a link to a chain of yours, for them to join; to
 reach their record, use the code above. Use it only to **share your own record with them**, so they can watch what
 you do (see *Keeping your own record*). Invite from a database named for you, and add `?db=<your-name>` (the database

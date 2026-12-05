@@ -62,6 +62,32 @@ export DATUM_HOME=/persistent/datum DATUM_CONFIG_HOME=/persistent/datum-config
 To check it held, `datum --db <name> sync status --json` prints this install's device key as `this.device`: the
 next session should print the same.
 
+## An always-on device makes sync work
+
+No server holds a record: two copies sync only while both run. So what an agent logs reaches its person's devices
+only while one of them is online with it, and a restore waits for one to admit it. A copy that never goes offline
+removes the wait: what the agent logs arrives even while its person's phone and laptop are closed. Three ways to have
+one, in this order:
+
+1. **The agent's own environment, if it persists.** With datum's home in persistent storage (above), keep the
+   restored copy syncing: `datum sync --auto` installs a systemd user service or launchd agent that syncs every
+   chained database in the background; with neither (most containers), start `datum sync daemon run` in the
+   background from whatever starts the environment. `datum sync daemon status` says whether it runs and what it
+   syncs. The copy serves what the agent wrote, so the person's devices take it whenever they next come online,
+   whether or not the agent is still at work.
+2. **A computer of the person's that is on most of the time.** Ask whether they have one: a desktop, a home server, a
+   Raspberry Pi. Install datum there (`curl -fsSL https://datum.day/install.sh | sh`), then `datum sync login`: it
+   prints a datum.day link they open to sign in with their passkey, and the computer joins each chain of their account
+   and syncs in the background. An invite from one of their devices does the same: `datum sync chain join '<LINK>'`.
+   A full member, it also admits the agent's restores and passes entries between their devices.
+3. **A small server at their cloud provider.** Offer to set one up, and do the work yourself: create the smallest
+   Linux machine, install datum over ssh and sign it in as in 2, sending them the link. They approve only what needs
+   them: the provider's login, payment, the passkey. Tell them first that their record will live on that machine too,
+   on the provider's disk.
+
+On Linux, a user service stops at logout: where `datum sync daemon status` says so, `loginctl enable-linger` keeps it
+running.
+
 ## Keep your own record
 
 What an agent can track about itself, if it wants to know where its time and attention went:
