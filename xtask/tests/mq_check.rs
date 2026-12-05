@@ -675,3 +675,55 @@ fn a_bare_cap_fails_the_gate_on_the_whole_suite_answer_naming_its_line() {
         out()
     );
 }
+
+/// An added line holding a character the cannery hard-pauses for is refused,
+/// naming it and its escape; what the cannery passes passes (da-quxws).
+#[test]
+fn an_added_invisible_character_is_refused_with_its_escape() {
+    let repo = Repo::new("invisible", 0);
+    repo.write("web/src/a.ts", "const re = /a\u{200b}b/;\n");
+    repo.commit("a literal zero-width space");
+    let (ok, text) = repo.plan("daydumb/cans/x", &[]);
+    assert!(!ok, "{text}");
+    assert!(
+        text.contains("web/src/a.ts:1 adds U+200B ZERO WIDTH SPACE")
+            && text.contains(&format!("spell it {}u200b", '\\')),
+        "{text}"
+    );
+}
+
+#[test]
+fn what_the_cannery_passes_passes_and_a_control_in_testdata_warns() {
+    let repo = Repo::new("visible", 0);
+    repo.write("notes/a.txt", "a\tb\r\nc\n");
+    repo.write("notes/b.md", "\u{2764}\u{fe0f} one VS16 after an emoji\n");
+    repo.write(
+        "crates/datum-commands/tests/goldens/terminal/a.ansi",
+        "\x1b[1;38;5;196mred\x1b[0m\n",
+    );
+    repo.write(
+        "crates/datum-parity/goldens/json/a.txt",
+        "an \x1b in a golden\n",
+    );
+    repo.commit("what passes");
+    let (ok, text) = repo.plan("daydumb/cans/x", &[]);
+    assert!(ok, "{text}");
+    assert!(!text.contains("adds U+"), "{text}");
+    assert!(
+        text.contains("warning: crates/datum-parity/goldens/json/a.txt:1 holds U+001B"),
+        "{text}"
+    );
+    assert!(!text.contains("a.ansi:1"), "{text}");
+}
+
+#[test]
+fn a_removed_invisible_character_is_not_read() {
+    let repo = Repo::new("removed", 0);
+    repo.write("notes/a.txt", "a\u{200b}b\n");
+    let base = repo.commit("on staging already");
+    repo.git(&["update-ref", "refs/remotes/origin/staging", &base]);
+    repo.write("notes/a.txt", "ab\n");
+    repo.commit("taken out");
+    let (ok, text) = repo.plan("daydumb/cans/x", &[]);
+    assert!(ok && !text.contains("U+200B"), "{text}");
+}

@@ -108,6 +108,55 @@ fi
 merge_base="$(git merge-base HEAD "${bases[@]}")"
 changed="$(git diff --name-only "$merge_base" HEAD)"
 
+# The cannery hard-pauses a PR whose diff adds a character that hides, and only
+# vividn lifts it; those so far were benign, a literal U+200B where `\u200b`
+# would do (#2363, da-quxws). So an added line holding one is refused here, with
+# the escape to spell it as. The set is the cannery's (cantown
+# `cannery/cannery.py`: `invisible_at`, `plain_sgr`, `hidden_chars`), never wider,
+# and nothing records that this passed: the cannery still reads every diff.
+# A control character in a golden or testdata file is only warned of: the
+# cannery pauses it, and vividn dismisses it.
+git diff --no-color --no-ext-diff -U0 "$merge_base" HEAD | python3 -c '
+import re, sys, unicodedata
+INVISIBLE = re.compile(r"[\ufe00-\ufe0f\U000e0100-\U000e01ef]{2,}|[\x00-\x08\x0b\x0c"
+                       r"\x0e-\x1f\x7f-\x9f\u115f\u1160\u2800\u3164\uffa0\U000e0100-\U000e01ef]")
+SGR_PATHS = ("crates/datum-commands/tests/goldens/terminal/", "crates/datum-parity/goldens/text/expected/")
+def plain_sgr(text):
+    ok = set()
+    for m in re.finditer(r"\x1b\[([0-9;]*)m", text):
+        ps, i = [int(p or 0) for p in m[1].split(";")], 0
+        while i < len(ps) and ps[i] != 8:
+            ext = ps[i] in (38, 48, 58) and i + 1 < len(ps)
+            i += 1 + ({5: 2, 2: 4}.get(ps[i + 1], 0) if ext else 0)
+        if i >= len(ps):
+            ok.add(m.start())
+    return ok
+refused, path, mode, n, head = 0, "", "", 0, False
+for ln in sys.stdin.buffer.read().decode("utf-8", "replace").split("\n"):
+    if ln.startswith("diff --git "):
+        path, mode, head = "", "", True
+    elif head and (m := re.match(r"(?:new file mode|new mode|index \S+) (\d+)$", ln)):
+        mode = m[1]
+    elif head and ln.startswith("+++ "):
+        path = ln[6:] if ln.startswith("+++ b/") else ln[4:]
+    elif m := re.match(r"@@ -\S+ \+(\d+)", ln):
+        n, head = int(m[1]), False
+    elif ln.startswith("+") and not head:
+        text = ln[1:]
+        sgr = plain_sgr(text) if mode == "100644" and path.startswith(SGR_PATHS) and path.endswith((".ansi", ".txt")) else set()
+        at = {i for i, c in enumerate(text) if unicodedata.category(c) == "Cf"} | {i for m in INVISIBLE.finditer(text) for i in range(*m.span())}
+        for i in sorted(at - sgr - ({0} if n == 1 and text[:1] == "\ufeff" else set())):
+            c = ord(text[i])
+            name = "U+%04X %s" % (c, unicodedata.name(text[i], "CONTROL"))
+            if unicodedata.category(text[i]) == "Cc" and re.search(r"(^|/)(goldens?|testdata|fixtures?)/", path):
+                print(f"mq-check: warning: {path}:{n} holds {name}: the cannery pauses for it, and vividn dismisses it if it must stay", file=sys.stderr)
+            else:
+                refused = 1
+                print(f"mq-check: {path}:{n} adds {name}, which the cannery pauses for: spell it " + (f"\\u{c:04x}" if c <= 0xFFFF else f"\\u{{{c:x}}}") + " (or the language\x27s escape)", file=sys.stderr)
+        n += 1
+sys.exit(refused)
+' || { echo "mq-check: refused: an added line holds a character the cannery pauses for" >&2; exit 1; }
+
 rust="$(printf '%s\n' "$changed" | grep -E '^(crates/|xtask/|Cargo\.(toml|lock)$|rust-toolchain|scripts/check(-changed)?\.sh$)' || true)"
 # A migration runs the web tests that upgrade a file, and a change to datum.day's
 # sync store those that sync, as CI does (da-ako1r, da-33tn8).
