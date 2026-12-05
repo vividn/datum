@@ -124,7 +124,7 @@
 		type PurgePreview
 	} from '#lib/syncView.ts';
 	import type { TicketAbout } from '#lib/syncProtocol.ts';
-	import { adminKeyOf, approve, approveRecords, createPasskey, NO_PRF, prfOffered } from '#lib/passkey.ts';
+	import { adminKeyOf, approve, approveRecords, createPasskey, NO_PRF, ONE_MORE_TAP, prfOffered, type Tap } from '#lib/passkey.ts';
 	import { account, accountPasskey, provenPasskey, setAccount } from '#lib/account.ts';
 	import { ask, confirm } from '#lib/confirm.ts';
 	import { cliError, QUIET_MS, settled, type RunResult } from '#lib/run.ts';
@@ -730,7 +730,7 @@
 		if (!label) return null;
 		const old = $account?.key;
 		const was = signedInWith();
-		const { key, prf } = await signedIn(label);
+		const { key, prf } = await signedIn(label, undefined, tap);
 		const passkey = accountPasskey()!;
 		const moved: string[] = [];
 		const missed: string[] = [];
@@ -779,10 +779,23 @@
 	const signInHere = (make: boolean) =>
 		doing(async () => {
 			signSaid = '';
-			const r = await passkeySignIn(make ? () => ask('Name the passkey', 'make', 'datum') : undefined);
+			const r = await passkeySignIn(make ? () => ask('Name the passkey', 'make', 'datum') : undefined, tap);
 			if (r && !make) [failure, signSaid] = r.ok ? ['', r.said] : [r.said, ''];
 		});
 	let signSaid = $state('');
+
+	/**
+	 * A new passkey's sign-in waiting for a tap of its own, which Safari asks after the create (da-9xx29): its
+	 * button runs the ceremony from its own handler. Cancelled, the passkey stays made and unused.
+	 */
+	let oneTap = $state<{ run: () => void; cancel: () => void } | null>(null);
+	const tap: Tap = (run) =>
+		new Promise((ok, no) => {
+			oneTap = {
+				run: () => ((oneTap = null), void run().then(ok, no)),
+				cancel: () => ((oneTap = null), no(new Error('Not signed in with your new passkey: it is made, and signing in with a passkey uses it.')))
+			};
+		});
 
 	// The relay drops the account record 7 days after its signing (da-6vmak): read
 	// when it was, signed in and each half hour, no passkey asked.
@@ -1338,7 +1351,11 @@
 		{/if}
 		<!-- The account a passkey signs in to (da-nf1p4): kept in this browser until «Sign out» (da-wsx4k). -->
 		<div class="actions account" data-signed={$account ? 'in' : 'out'}>
-			{#if $account}
+			{#if oneTap}
+				<span class="one-tap" role="status">{ONE_MORE_TAP}</span>
+				<button type="button" class="command one-tap" use:act={'run'} onclick={oneTap.run}>Sign in with it</button>
+				<button type="button" class="command" use:act={'show'} onclick={oneTap.cancel}>cancel</button>
+			{:else if $account}
 				<span class="signed-in" title={$account.key}>Signed in: chains started here are your account’s, and its devices join them</span>
 				<button type="button" class="command" use:act={'show'} disabled={busy} onclick={() => setAccount(null)}>Sign out</button>
 				{#if offerOne}

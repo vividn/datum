@@ -90,6 +90,18 @@ async function newPasskey(page) {
 	await page.locator('dialog.ask').getByRole('button', { name: 'make' }).click();
 }
 
+/** WebKit's text for a WebAuthn call it refuses, as a laptop's Safari showed it raw (da-9xx29). */
+const WEBKIT_REFUSAL = 'The request is not allowed by the user agent or the platform in the current context, possibly because the user denied permission.';
+/** The page's first `navigator.credentials.get` after each `create` refused as Safari refuses it, the tap spent by the create. */
+const refuseGetAfterCreate = (page) =>
+	page.evaluate((raw) => {
+		const c = navigator.credentials;
+		const [get, create] = [c.get.bind(c), c.create.bind(c)];
+		let fresh = false;
+		c.create = (o) => ((fresh = true), create(o));
+		c.get = (o) => (fresh ? ((fresh = false), Promise.reject(new DOMException(raw, 'NotAllowedError'))) : get(o));
+	}, WEBKIT_REFUSAL);
+
 const BRAND = '.prompt-bar .brand';
 const DBS = '[role="menu"][aria-label="databases"]';
 /** The app up again after a load the page itself began. */
@@ -798,6 +810,55 @@ describe('signing in to sync with a passkey', () => {
 			await failure.waitFor();
 			assert.match(await failure.innerText(), /PRF/);
 			assert.match(await failure.innerText(), /invite/);
+			assert.equal(await page.locator(`${WIDGET} .account[data-signed="out"]`).count(), 1);
+		}, AT_DATUM_DAY);
+	});
+
+	test('a new passkey whose sign-in the browser refuses after its create, as Safari does, offers a tap of its own, which asks the passkey again and signs in; the browser’s text is not shown (da-9xx29)', async () => {
+		await withWallClock(async (app) => {
+			const { page } = app;
+			await authenticator(page, { hasPrf: true });
+			await app.goto('/sync');
+			await refuseGetAfterCreate(page);
+			const calls = await countCalls(page);
+			await newPasskey(page);
+			const again = account(page).getByRole('button', { name: 'Sign in with it' });
+			await again.waitFor();
+			assert.equal(await account(page).getByRole('status').count(), 1);
+			assert.equal(await page.locator(`${WIDGET} .failure`).count(), 0);
+			assert.deepEqual(await calls(), { get: 1, create: 1 });
+			await again.click();
+			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
+			// The create's passkey signs in: no second one made.
+			assert.deepEqual(await calls(), { get: 2, create: 1 });
+			assert.doesNotMatch(await page.locator(WIDGET).innerText(), /not allowed by the user agent/);
+		}, { ...AT_DATUM_DAY, prepare: pkarrRelay().prepare });
+	});
+
+	test('a passkey the browser refuses, signing in or making one, is said in words; the browser’s own text goes to the console alone (da-9xx29)', async () => {
+		await withWallClock(async (app) => {
+			const { page } = app;
+			await authenticator(page, { hasPrf: true });
+			await app.goto('/sync');
+			const logged = [];
+			page.on('console', (m) => logged.push(m.text()));
+			await page.evaluate((raw) => {
+				const no = () => Promise.reject(new DOMException(raw, 'NotAllowedError'));
+				Object.assign(navigator.credentials, { get: no, create: no });
+			}, WEBKIT_REFUSAL);
+			const failure = page.locator(`${WIDGET} .failure`);
+			await page.locator(`${WIDGET} section.grid`).waitFor();
+			await account(page).getByRole('button', { name: 'Sign in with a passkey' }).click();
+			await failure.waitFor();
+			const signing = await failure.innerText();
+			await newPasskey(page);
+			await failure.waitFor();
+			for (const said of [signing, await failure.innerText()]) {
+				assert.ok(said.trim());
+				assert.doesNotMatch(said, /not allowed by the user agent/);
+			}
+			assert.doesNotMatch(await page.locator(WIDGET).innerText(), /not allowed by the user agent/);
+			assert.equal(logged.filter((l) => l.includes(WEBKIT_REFUSAL)).length, 2);
 			assert.equal(await page.locator(`${WIDGET} .account[data-signed="out"]`).count(), 1);
 		}, AT_DATUM_DAY);
 	});

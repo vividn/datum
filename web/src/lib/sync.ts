@@ -59,7 +59,7 @@ import { cliError, dbOf, run, type RunResult } from './run.js';
 import type { ChainList, Member, Notice, PendingJoin, SyncStatus } from './syncView.js';
 import { shellSplit } from './shellSplit.js';
 import { account, accountEnv, accountPasskey, keepPasskey, prove, provenPasskey, setAccount } from './account.js';
-import { adminKeyOf, adminPasskey, NO_PRF, prfOffered, signedBy, signIn, type Proof } from './passkey.js';
+import { adminKeyOf, adminPasskey, NO_PRF, prfOffered, signedBy, signIn, type Proof, type Tap } from './passkey.js';
 import { listDatabases } from './databases.js';
 
 const PULL_MS = 30_000;
@@ -850,10 +850,11 @@ export async function syncSignIn(make?: string, secret?: string): Promise<string
 /**
  * [`syncSignIn`], and the PRF output it signed in with, for the acts done as it signs in (da-k04lr). A new
  * passkey's public key is kept as the account's, its chains' admin passkey (da-wsx4k), proven by its create;
- * the assertion proves a stored one, and recognises a passkey made elsewhere among the chains' admins.
+ * the assertion proves a stored one, and recognises a passkey made elsewhere among the chains' admins. `tap`
+ * offers the sign-in a tap of its own where the browser refuses it after the create (da-9xx29).
  */
-export async function signedIn(make?: string, secret?: string): Promise<{ key: string; prf: string }> {
-	const asked = secret ? null : await signIn(make);
+export async function signedIn(make?: string, secret?: string, tap?: Tap): Promise<{ key: string; prf: string }> {
+	const asked = secret ? null : await signIn(make, tap);
 	const prf = secret ?? asked!.prf;
 	const { key, kept } = JSON.parse(await ran(accountArgv(), [`DATUM_ACCOUNT=${prf}`])) as { key: string; kept: string };
 	if (asked?.passkey) keepPasskey(key, asked.passkey);
@@ -930,13 +931,13 @@ export async function proveSignIn(admins: { key: string; label: string }[]): Pro
  * nothing keeps it after (da-k04lr). The Sync widget's, the welcome's and
  * the gear's, so they say the same (da-zkmjo): what the account record
  * listed and what became of each chain, in one line (da-0u543), and `ok`
- * where each is here or on its way.
+ * where each is here or on its way. `tap` as `signedIn` takes it.
  */
-export async function passkeySignIn(name?: () => Promise<string | null | undefined>): Promise<{ said: string; ok: boolean } | null> {
+export async function passkeySignIn(name?: () => Promise<string | null | undefined>, tap?: Tap): Promise<{ said: string; ok: boolean } | null> {
 	if (!(await prfOffered())) throw new Error(NO_PRF);
 	const label = name && (await name());
 	if (name && !label) return null;
-	const { prf } = await signedIn(label || undefined);
+	const { prf } = await signedIn(label || undefined, undefined, tap);
 	return signInWords(await syncAccountRecord(prf));
 }
 

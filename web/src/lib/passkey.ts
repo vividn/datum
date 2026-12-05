@@ -73,8 +73,9 @@ export async function createPasskey(label: string): Promise<string> {
 
 /** A new passkey, asked for PRF where `prf`: its credential, and its public key as `admin add` takes it (the create alone says it). */
 async function made(label: string, prf = false): Promise<{ cred: PublicKeyCredential; passkey: string }> {
-	const cred = (await navigator.credentials.create({
-		publicKey: {
+	const cred = (await ceremony(() =>
+		navigator.credentials.create({
+			publicKey: {
 			rp: { id: RP_ID, name: 'datum' },
 			user: { id: crypto.getRandomValues(new Uint8Array(16)), name: label, displayName: label },
 			challenge: crypto.getRandomValues(new Uint8Array(32)),
@@ -84,8 +85,9 @@ async function made(label: string, prf = false): Promise<{ cred: PublicKeyCreden
 			],
 			authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
 			extensions: prf ? { prf: {} } : undefined
-		}
-	})) as PublicKeyCredential | null;
+			}
+		})
+	)) as PublicKeyCredential | null;
 	const response = cred?.response as AuthenticatorAttestationResponse | undefined;
 	const key = response?.getPublicKey();
 	if (!cred || !response || !key) throw new Error('no passkey was made');
@@ -201,9 +203,11 @@ export async function approve(link: string): Promise<string> {
 export async function approveAs(link: string, only?: ArrayBuffer): Promise<{ code: string; prf: string | null; proof: Proof }> {
 	const challenge = await challengeOf(link);
 	const allowCredentials: PublicKeyCredentialDescriptor[] | undefined = only && [{ type: 'public-key', id: only }];
-	const cred = (await navigator.credentials.get({
-		publicKey: { rpId: RP_ID, challenge, userVerification: 'required', allowCredentials, extensions: { prf: { eval: { first: PRF_SALT } } } }
-	})) as PublicKeyCredential | null;
+	const cred = (await ceremony(() =>
+		navigator.credentials.get({
+			publicKey: { rpId: RP_ID, challenge, userVerification: 'required', allowCredentials, extensions: { prf: { eval: { first: PRF_SALT } } } }
+		})
+	)) as PublicKeyCredential | null;
 	const r = cred?.response as AuthenticatorAssertionResponse | undefined;
 	if (!r) throw new Error('the passkey gave no approval');
 	const parts = [new Uint8Array(r.authenticatorData), new Uint8Array(r.clientDataJSON)];
@@ -246,15 +250,52 @@ const PRF_SALT = new TextEncoder().encode('datum.day account v1');
 export const NO_PRF =
 	'This browser or passkey can’t sign in to sync (it gives no WebAuthn PRF). Passkeys in iCloud Keychain (iOS 18.4, macOS 15.4 and later) and Google Password Manager can; Windows Hello’s stay on one device. Add a device with an invite instead.';
 
-/** False when the browser says it has no PRF; true when it says it has, or does not say. */
-export async function prfOffered(): Promise<boolean> {
-	const caps = await (
-		PublicKeyCredential as unknown as { getClientCapabilities?: () => Promise<Record<string, boolean>> }
-	)
-		.getClientCapabilities?.()
-		.catch(() => undefined);
-	return caps?.['extension:prf'] !== false;
+/** What a refused passkey says, by its DOMException's name: in words, never the browser's own text. */
+const REFUSED: Record<string, string> = {
+	NotAllowedError: 'The passkey wasn’t used: it was cancelled, or this browser needs one more tap. Try again.',
+	SecurityError: 'This page can’t use passkeys here: open it at datum.day.',
+	NotSupportedError: 'This browser or passkey can’t do this: try another browser or passkey.'
+};
+const PASSKEY_FAILED = 'The passkey didn’t answer. Try again, or use another browser or passkey.';
+
+/**
+ * A WebAuthn call, `call` run at once, so a tap's handler that calls this starts the ceremony in its own
+ * activation. A refusal stays a DOMException of its name, its text in words; the browser's goes to the console.
+ */
+async function ceremony<T>(call: () => Promise<T>): Promise<T> {
+	try {
+		return await call();
+	} catch (e) {
+		if (!(e instanceof DOMException)) throw e;
+		console.warn(`passkey: ${e.name}: ${e.message}`);
+		throw new DOMException(REFUSED[e.name] ?? PASSKEY_FAILED, e.name);
+	}
 }
+
+/** Said where a new passkey's sign-in waits for a tap of its own (`Tap`). */
+export const ONE_MORE_TAP = 'Your passkey is made. Tap to sign in with it.';
+
+/**
+ * Where a ceremony waits for a tap: `run` called from the tap's own handler, its answer the tap's. Safari grants
+ * one WebAuthn ceremony a tap, so a sign-in with a passkey just made asks for a second (da-9xx29).
+ */
+export type Tap = <T>(run: () => Promise<T>) => Promise<T>;
+
+let offered: Promise<boolean> | undefined;
+/**
+ * False when the browser says it has no PRF; true when it says it has, or does not say. Asked once, as the
+ * page loads: a tap's handler then awaits an answer in hand before its ceremony, never the browser's, which
+ * WebKit may not keep the tap's activation across (da-9xx29).
+ */
+export function prfOffered(): Promise<boolean> {
+	return (offered ??= (async () => {
+		const caps = await (PublicKeyCredential as unknown as { getClientCapabilities?: () => Promise<Record<string, boolean>> })
+			.getClientCapabilities?.()
+			.catch(() => undefined);
+		return caps?.['extension:prf'] !== false;
+	})());
+}
+if (typeof PublicKeyCredential !== 'undefined') void prfOffered();
 
 /**
  * Sign in with a passkey: the PRF output of an assertion, hex, which the
@@ -262,9 +303,10 @@ export async function prfOffered(): Promise<boolean> {
  * then the secret comes from an assertion, since an authenticator need not
  * answer PRF as it makes one. Throws `NO_PRF` where the passkey gives none.
  * Beside it, a new passkey's public key, for the chains' admin (da-wsx4k),
- * and the assertion's signed parts, to recognise one made elsewhere by.
+ * and the assertion's signed parts, to recognise one made elsewhere by. Where the browser refuses the
+ * assertion after the create, as Safari does, it waits for `tap`, the create's answer kept for it.
  */
-export async function signIn(make?: string): Promise<{ prf: string; passkey: string | null; proof: Proof }> {
+export async function signIn(make?: string, tap?: Tap): Promise<{ prf: string; passkey: string | null; proof: Proof }> {
 	let allow: PublicKeyCredentialDescriptor[] | undefined;
 	let passkey: string | null = null;
 	if (make) {
@@ -273,16 +315,19 @@ export async function signIn(make?: string): Promise<{ prf: string; passkey: str
 		allow = [{ type: 'public-key', id: m.cred.rawId }];
 		passkey = m.passkey;
 	}
-	const challenge = crypto.getRandomValues(new Uint8Array(32));
-	const cred = (await navigator.credentials.get({
-		publicKey: {
-			rpId: RP_ID,
-			challenge,
-			userVerification: 'required',
-			allowCredentials: allow,
-			extensions: { prf: { eval: { first: PRF_SALT } } }
-		}
-	})) as PublicKeyCredential | null;
+	const ask = async () => {
+		const challenge = crypto.getRandomValues(new Uint8Array(32));
+		const cred = (await ceremony(() =>
+			navigator.credentials.get({
+				publicKey: { rpId: RP_ID, challenge, userVerification: 'required', allowCredentials: allow, extensions: { prf: { eval: { first: PRF_SALT } } } }
+			})
+		)) as PublicKeyCredential | null;
+		return { cred, challenge };
+	};
+	const { cred, challenge } = await ask().catch((e: DOMException) => {
+		if (!make || !tap || e.name !== 'NotAllowedError') throw e;
+		return tap(ask);
+	});
 	const prf = prfOf(cred);
 	if (!prf) throw new Error(NO_PRF);
 	return { prf, passkey, proof: proofOf(cred!, challenge) };
