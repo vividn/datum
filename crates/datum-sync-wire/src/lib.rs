@@ -106,7 +106,7 @@ use iroh::endpoint::{
     SendStream, TransportErrorCode, VarInt, WriteError,
 };
 pub use iroh::{Endpoint, EndpointAddr};
-use iroh::{RelayMode, SecretKey, TransportAddr, Watcher};
+use iroh::{RelayMode, RelayUrl, SecretKey, TransportAddr, Watcher};
 use n0_future::time::{sleep, timeout, Instant};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -2001,6 +2001,7 @@ async fn connect(
     limit: Duration,
 ) -> Result<Connection> {
     let id = addr.id.to_string();
+    let addr = if BROWSER { undotted_addr(addr) } else { addr };
     within_of(limit, async { Ok(ep.connect(addr, alpn).await?) })
         .await
         .map_err(|e| match other_protocol(&e) {
@@ -2634,13 +2635,54 @@ pub async fn bind_now(secret: [u8; 32], net: &Net) -> Result<Endpoint> {
     bind_for(secret, net, vec![ALPN.to_vec(), DIFF.to_vec()]).await
 }
 
+/// Whether this is datum.day's build. WebKit (Safari, every iOS browser)
+/// refuses a relay's certificate for a host spelled with iroh's trailing dot,
+/// `…iroh.link.`, so the browser names every relay without it (da-fbx2s).
+/// Native keeps iroh's fully qualified spelling, as iroh advises for DNS.
+const BROWSER: bool = cfg!(all(target_family = "wasm", target_os = "unknown"));
+
+/// `url` with no trailing dot on its host: the same relay.
+fn undotted(url: &RelayUrl) -> RelayUrl {
+    let mut u = (**url).clone();
+    match u
+        .host_str()
+        .and_then(|h| h.strip_suffix('.'))
+        .map(str::to_owned)
+    {
+        Some(host) if u.set_host(Some(&host)).is_ok() => u.into(),
+        _ => url.clone(),
+    }
+}
+
+/// n0's relays, as the browser names them: iroh's default map, undotted.
+fn n0_relays() -> Vec<RelayUrl> {
+    let map = iroh::defaults::prod::default_relay_map();
+    map.urls::<Vec<_>>().iter().map(undotted).collect()
+}
+
+/// `addr` with each relay undotted, so the browser reaches a peer that
+/// names its relay as iroh spells it (a native copy's) by the relay's
+/// other spelling.
+fn undotted_addr(addr: EndpointAddr) -> EndpointAddr {
+    let addrs = addr.addrs.into_iter().map(|a| match a {
+        TransportAddr::Relay(url) => TransportAddr::Relay(undotted(&url)),
+        other => other,
+    });
+    EndpointAddr::from_parts(addr.id, addrs)
+}
+
 /// The endpoint whose key is `secret`, serving `alpns`.
 async fn bind_for(secret: [u8; 32], net: &Net, alpns: Vec<Vec<u8>>) -> Result<Endpoint> {
     let builder = match net {
+        Net::N0 if BROWSER => {
+            Endpoint::builder(presets::N0).relay_mode(RelayMode::custom(n0_relays()))
+        }
         Net::N0 => Endpoint::builder(presets::N0),
-        Net::Relay(url) => Endpoint::builder(presets::Minimal).relay_mode(RelayMode::custom([url
-            .parse()
-            .context("not a relay URL")?])),
+        Net::Relay(url) => {
+            let url: RelayUrl = url.parse().context("not a relay URL")?;
+            let url = if BROWSER { undotted(&url) } else { url };
+            Endpoint::builder(presets::Minimal).relay_mode(RelayMode::custom([url]))
+        }
         #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
         Net::Local(addr) => Endpoint::builder(presets::Minimal)
             .relay_mode(RelayMode::Disabled)
@@ -3292,5 +3334,35 @@ mod tests {
         assert_eq!(asked_limit_of(Some(1)), Duration::from_secs(1));
         assert_eq!(asked_limit_of(Some(9)), Duration::from_secs(9));
         assert!(ASKED < idle());
+    }
+
+    /// datum.day's endpoint names n0's relays with no trailing dot, which
+    /// WebKit refuses a certificate for, and dials a peer's dotted relay by
+    /// the same spelling (da-fbx2s).
+    #[test]
+    fn the_browser_names_n0_relays_without_the_dot() {
+        let dotted = iroh::defaults::prod::default_relay_map().urls::<Vec<RelayUrl>>();
+        assert!(dotted.iter().all(|u| u.host_str().unwrap().ends_with('.')));
+        let relays = n0_relays();
+        let hosts: Vec<_> = relays.iter().map(|u| u.host_str().unwrap()).collect();
+        assert_eq!(hosts.len(), dotted.len(), "{hosts:?}");
+        assert!(hosts.iter().all(|h| !h.ends_with('.')), "{hosts:?}");
+        assert!(hosts.contains(&"euc1-1.relay.n0.iroh.link"), "{hosts:?}");
+
+        let euc: RelayUrl = "https://euc1-1.relay.n0.iroh.link./".parse().unwrap();
+        let addr = EndpointAddr::new(SecretKey::from_bytes(&[1; 32]).public())
+            .with_relay_url(euc)
+            .with_ip_addr("192.0.2.1:4433".parse().unwrap());
+        let addr = undotted_addr(addr);
+        let relays: Vec<_> = addr.relay_urls().map(|u| u.to_string()).collect();
+        assert_eq!(relays, ["https://euc1-1.relay.n0.iroh.link/"]);
+        assert_eq!(addr.ip_addrs().count(), 1);
+        let plain: RelayUrl = "https://relay.example:3340/".parse().unwrap();
+        assert_eq!(undotted(&plain), plain);
+        let pathy: RelayUrl = "https://relay.example.:3340/relay.example./x"
+            .parse()
+            .unwrap();
+        let want = "https://relay.example:3340/relay.example./x";
+        assert_eq!(undotted(&pathy).to_string(), want);
     }
 }
