@@ -236,7 +236,11 @@ describe('the tail pane’s now line and its ends', () => {
 		});
 	});
 
-	/** Where the first row stands in the body's content, so a scroll moves nothing; its transform; whether it is the log's start. */
+	/**
+	 * Where the first row stands in the body's content, so a scroll moves
+	 * nothing; its transform; whether it is the log's start; and where the
+	 * body is scrolled, of the most it can be, for a failure to say.
+	 */
 	const rest = (page) =>
 		page.evaluate((body) => {
 			const el = document.querySelector(body);
@@ -244,9 +248,41 @@ describe('the tail pane’s now line and its ends', () => {
 			return {
 				top: tbody.rows[0].getBoundingClientRect().top + el.scrollTop,
 				transform: tbody.style.transform,
-				start: tbody.querySelector('tr.start') !== null
+				start: tbody.querySelector('tr.start') !== null,
+				scroll: el.scrollTop,
+				max: el.scrollHeight - el.clientHeight
 			};
 		}, BODY);
+
+	/** Frames the body holds still at an end before a pull starts there. */
+	const STILL = 10;
+	/**
+	 * The body scrolled to `to` and at rest there (da-5k7mm): a finger's
+	 * fling runs on after the lift, and setting `scrollTop` stops none, so a
+	 * pull started at once could start off the end, where the drag scrolls
+	 * the rows instead of stretching them. Put back each try until it holds
+	 * still at the end for `STILL` frames.
+	 */
+	const scrolledTo = (page, to) =>
+		until(
+			() =>
+				page.evaluate(
+					([body, to, still]) =>
+						new Promise((done) => {
+							const el = document.querySelector(body);
+							el.scrollTop = to === 'bottom' ? el.scrollHeight : to;
+							const seen = [];
+							const frame = () => {
+								seen.push({ scroll: el.scrollTop, max: el.scrollHeight - el.clientHeight });
+								if (seen.length < still) requestAnimationFrame(frame);
+								else done(seen);
+							};
+							requestAnimationFrame(frame);
+						}),
+					[BODY, to, STILL]
+				),
+			(seen) => seen.every(({ scroll, max }) => Math.abs(scroll - (to === 'bottom' ? max : to)) < 1)
+		);
 
 	/** A finger by CDP from the body's middle, `dy` px in steps; `during` reads before the lift. */
 	async function pull(page, dy, during) {
@@ -280,11 +316,14 @@ describe('the tail pane’s now line and its ends', () => {
 			assert.equal(first.transform, '', 'the rows gave before the log’s start was reached');
 			await page.locator('section.pane[data-title="tail"] tbody tr.start').waitFor({ state: 'attached' });
 			for (const dy of [-150, 150]) {
-				await scrollBody(page, dy < 0 ? 'bottom' : 0);
+				await scrolledTo(page, dy < 0 ? 'bottom' : 0);
 				const at = await rest(page);
 				const held = await pull(page, dy, () => rest(page));
 				const moved = held.top - at.top;
-				assert.ok(Math.sign(moved) === Math.sign(dy) && Math.abs(moved) > 4, `a ${dy}px drag moved the rows ${moved}px`);
+				assert.ok(
+					Math.sign(moved) === Math.sign(dy) && Math.abs(moved) > 4,
+					`a ${dy}px drag moved the rows ${moved}px; at rest before it ${JSON.stringify(at)}, as the finger held ${JSON.stringify(held)}`
+				);
 				assert.ok(Math.abs(moved) < Math.abs(dy) / 2, `a ${dy}px drag moved the rows ${moved}px, with no resistance`);
 				await springsBack(page, at);
 			}
