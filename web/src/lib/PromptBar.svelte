@@ -815,12 +815,14 @@
 	}
 
 	/* Over the dashboard's foot, never in the bar's own fixed height; a tap
-	   goes through it to what is under. */
+	   goes through it to what is under. Above the bar's rule and the root's
+	   swipe strip where it stands (`--strip-height`, PaneFrame.svelte), which
+	   hid the last line on a phone (da-ahwmc). */
 	.unsaved,
 	.moved {
 		position: absolute;
 		inset-inline: 0;
-		bottom: 100%;
+		bottom: calc(100% + var(--bar-rule) + var(--strip-height, 0px));
 		z-index: 3;
 		margin: 0;
 		padding: 0.2rem 0.5rem;

@@ -1984,15 +1984,20 @@
 	   short phone keeps the gap's own height: at 412×563 the rise took the
 	   sliver of yesterday from the day strip (da-frewq). And 1.3× as tall again
 	   (da-sz4f6), vividn, 2026-10-31: «increase the height of the rough patch
-	   x1.3»: 16px to 20.8px. */
-	.stripped {
+	   x1.3»: 16px to 20.8px. Set on the page rather than the section, so
+	   the bar's warnings stand over the strip, not under it (PromptBar.svelte,
+	   da-ahwmc). */
+	:global(:root:has(section.stripped)) {
 		--strip-rise: 0px;
-		padding-bottom: var(--strip-rise);
+		--strip-height: calc(0.75rem + var(--strip-rise));
 	}
 	@media (min-height: 600px) {
-		.stripped {
+		:global(:root:has(section.stripped)) {
 			--strip-rise: 0.55rem;
 		}
+	}
+	.stripped {
+		padding-bottom: var(--strip-rise);
 	}
 	/* Tiny scattered dots, the one rule that says what the strip looks like.
 	   vividn, 2026-10-30: «I like scattered the best». */
@@ -2004,7 +2009,7 @@
 		right: -0.75rem;
 		bottom: -0.75rem;
 		z-index: 4;
-		height: calc(0.75rem + var(--strip-rise));
+		height: var(--strip-height);
 		display: grid;
 		place-items: center;
 		overflow: hidden;

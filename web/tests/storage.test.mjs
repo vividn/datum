@@ -14,7 +14,8 @@
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { inWorker, sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
+import { chromium, devices, webkit } from 'playwright';
+import { inWorker, ON_COLLECT, sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { until } from './support/until.mjs';
 
 /** A sync access handle that is never granted and never refused. */
@@ -150,6 +151,42 @@ describe('when durable storage never answers', () => {
 			{ prepare: inWorker(NEVER) }
 		);
 	});
+
+	// da-ahwmc: on a phone the root's swipe strip stands at the page's foot,
+	// where the warning is drawn too, and it hid the warning's last line.
+	// Each line of the warning's text, as laid out, against the strip's box.
+	// CI launches chromium only; the webkit leg runs where webkit is.
+	for (const engine of [webkit, chromium]) {
+		test(`${engine.name()}: on a phone the swipe strip covers no line of the warning`, async (t) => {
+			try {
+				await (await engine.launch()).close();
+			} catch {
+				return t.skip(`${engine.name()} cannot be launched here`);
+			}
+			await withApp(
+				async ({ page }) => {
+					const read = await page.evaluate(() => {
+						const box = (r) => ({ top: r.top, bottom: r.bottom, left: r.left, right: r.right });
+						const range = document.createRange();
+						range.selectNodeContents(document.querySelector('.prompt-bar .unsaved'));
+						return {
+							lines: [...range.getClientRects()].map(box),
+							strips: [...document.querySelectorAll('.swipe-strip')].map((s) => box(s.getBoundingClientRect()))
+						};
+					});
+					assert.equal(read.strips.length, 1, 'the root draws its swipe strip on a phone');
+					const [strip] = read.strips;
+					assert.ok(new Set(read.lines.map((l) => l.top)).size > 1, `the warning wraps at 390 wide: ${JSON.stringify(read.lines)}`);
+					for (const line of read.lines) {
+						const over = line.bottom > strip.top && line.top < strip.bottom && line.right > strip.left && line.left < strip.right;
+						assert.ok(!over, `a line at ${line.top}–${line.bottom} under the strip at ${strip.top}–${strip.bottom}`);
+					}
+				},
+				// A first visit's four tabs, as the live site opens: tabs to swipe between.
+				{ engine: engine === webkit ? webkit : undefined, device: devices['iPhone 13'], home: ON_COLLECT, prepare: inWorker(NEVER) }
+			);
+		});
+	}
 });
 
 // The recovery the banner promises, driven rather than read. This is the
