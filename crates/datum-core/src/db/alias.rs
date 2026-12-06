@@ -300,6 +300,8 @@ impl Db {
             let listed = spec.allowed_states.iter().flatten();
             words.extend(listed.filter(|s| !archived.contains(s)).cloned());
         }
+        // A name read as a flag has no word to offer (da-yol0a).
+        words.retain(|w| !datum_parse::parse::reads_as_flag(w));
         words.extend(self.list_user_aliases()?.into_iter().map(|a| a.name));
         Ok(words)
     }

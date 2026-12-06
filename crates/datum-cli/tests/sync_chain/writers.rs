@@ -1022,6 +1022,51 @@ fn a_writers_spec_carrying_an_alias_list_changes_nothing() {
     );
 }
 
+/// A writer's spec naming a field or a state like a flag, `--note` or `-y`,
+/// gives the owner no word (da-yol0a): the owner's `-y` stays the flag, as
+/// it is on a copy with no such spec, and neither name is listed as a word.
+#[test]
+fn a_writers_spec_naming_a_flag_gives_no_word() {
+    let (a, _b) = chained();
+    let w = Copy::new();
+    admit_writer(&a, &w, &["--fields=mood,coffee,--note"]);
+    w.ok(&["setup", "mood", "--kind", "change", "--states", "happy"]);
+    w.ok(&["update", "spec:mood", r#"allowed_states=["happy","-y"]"#]);
+    w.ok(&["occur", "coffee", "-y", "-t", "8:00"]);
+    let sql = format!(
+        "SELECT body FROM ops WHERE kind = 'create' AND slug = 'spec:coffee' AND endpoint = '{}'",
+        w.id()
+    );
+    let note = w.query(&sql).replace("coffee", "--note");
+    let mut create = json(&note);
+    create["deps"] = serde_json::json!({});
+    assert!(w.send(&a).0);
+    a.ok_in(&["sync", "pipe", "apply"], &signed_as(&w, &a, create));
+    let states = a.query(
+        "SELECT json_extract(data, '$.allowed_states') FROM entries WHERE slug = 'spec:mood'",
+    );
+    assert!(states.contains("-y"), "the spec synced: {states}");
+    assert_eq!(
+        a.query("SELECT COUNT(*) FROM entries WHERE slug = 'spec:--note'"),
+        "1"
+    );
+
+    assert!(!a.run(&["-y"], "").status.success());
+    assert!(!a.run(&["-y", "occur", "tea"], "").status.success());
+    assert_eq!(
+        a.query("SELECT COUNT(*) FROM entries WHERE field = 'mood'"),
+        "0"
+    );
+    let words = a.ok(&["alias", "list", "--json"]);
+    assert!(words.contains("happy"), "{words}");
+    assert!(
+        !words.contains("-y") && !words.contains("--note"),
+        "{words}"
+    );
+    // The field's other edits still land on a spec carrying one.
+    a.ok(&["setup", "mood", "--color", "red"]);
+}
+
 /// A writer's op says who made it, `author` and `origin`, as its signer
 /// likes (da-e0az1): a member's history and `get` name the writer the
 /// signature binds and give what it says as its claim, never the claim

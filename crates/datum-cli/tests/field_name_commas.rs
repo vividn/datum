@@ -238,3 +238,35 @@ fn a_list_with_a_refused_name_writes_nothing() {
     run_cli(&["finish", "p,p"], &db).unwrap();
     assert_eq!(logged_entries(&db, "p").len(), 2);
 }
+
+/// A field or a state named like a flag is refused where it is chosen, since
+/// a line reads `--note` or `-y` as a flag wherever it is typed (da-yol0a).
+/// A dash inside a name and a negative number are names.
+#[test]
+fn a_name_read_as_a_flag_is_refused_where_it_is_chosen() {
+    let db = fresh_db();
+    run_cli(&["occur", "gym"], &db).unwrap();
+    let slug = logged_entries(&db, "gym")[0].slug.to_string();
+    let err = refusal(&["update", &slug, "field=--note"], &db);
+    assert!(err.contains("a field named like a flag"), "{err}");
+    assert!(logged_entries(&db, "--note").is_empty());
+
+    run_cli(&["setup", "mood", "--kind", "change"], &db).unwrap();
+    let err = refusal(&["setup", "mood", "--add-state=-y"], &db);
+    assert!(err.contains("a state named like a flag"), "{err}");
+    let err = refusal(&["setup", "mood", "--states=happy,--x"], &db);
+    assert!(err.contains("a state named like a flag"), "{err}");
+    assert!(refusal(&["-y"], &db).contains("-y"));
+    assert!(logged_entries(&db, "mood").is_empty());
+
+    run_cli(
+        &["setup", "score", "--kind", "change", "--states=-1,0,1"],
+        &db,
+    )
+    .unwrap();
+    run_cli(&["-1"], &db).unwrap();
+    assert_eq!(logged_entries(&db, "score")[0].state, Some((-1).into()));
+    run_cli(&["occur", "a-b", "-y"], &db).unwrap();
+    run_cli(&["a-b", "-y", "-t", "9:00"], &db).unwrap();
+    assert_eq!(logged_entries(&db, "a-b").len(), 2);
+}

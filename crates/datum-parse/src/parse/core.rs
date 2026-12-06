@@ -237,6 +237,13 @@ pub(crate) fn parse_conflict_strategy(
 
 // ─── Small helpers ───────────────────────────────────────────────────────
 
+/// Whether `name`, a field's or a state's, would be read as a flag, or as
+/// the `--` that ends them, where a line takes it as a word (da-yol0a):
+/// `--note`, `-y`. A number is no flag, so `-1` and `-0.5` are names.
+pub fn reads_as_flag(name: &str) -> bool {
+    name == "--" || looks_like_flag(name)
+}
+
 pub(crate) fn looks_like_flag(tok: &str) -> bool {
     match split_flag(tok) {
         FlagSplit::Long(_)

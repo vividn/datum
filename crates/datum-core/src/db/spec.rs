@@ -709,6 +709,26 @@ impl Db {
                 if existing.is_none() {
                     crate::slug::validate_new_field_name(&spec.field)?;
                 }
+                // A state newly listed is never named like a flag
+                // (da-yol0a); one a synced spec already lists stays, its
+                // word read past (`FieldSpec::word`), so the field's other
+                // edits still land. Read through a covering template, whose
+                // states the field's own row does not hold, and only where
+                // a state is named so.
+                let flags: Vec<&String> = (spec.allowed_states.iter().flatten())
+                    .filter(|s| datum_parse::parse::reads_as_flag(s))
+                    .collect();
+                if !flags.is_empty() {
+                    let had = self.load_spec(&spec.field)?.and_then(|s| s.allowed_states);
+                    let had = had.unwrap_or_default();
+                    if let Some(state) = flags.into_iter().find(|s| !had.contains(s)) {
+                        return Err(DatumError::InvalidFieldSpec(format!(
+                            "field '{}': a state named like a flag, which a command line \
+                             reads as one (got {state:?})",
+                            spec.field
+                        )));
+                    }
+                }
                 let mut data = self.own_spec_json(spec)?;
                 let old = existing.as_ref().and_then(|e| e.data.as_ref());
                 let old_kit = old.and_then(|d| d.get(SPEC_KIT_KEY));

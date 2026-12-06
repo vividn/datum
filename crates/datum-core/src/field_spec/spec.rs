@@ -410,9 +410,17 @@ impl FieldSpec {
     /// state it lists, `change <field> <state>`. None under `no_autoalias`
     /// (da-cap5m), and a template's are none (da-38obu): its name is no
     /// field, and its states are every field's it covers, a field it covers
-    /// having its own word through it.
+    /// having its own word through it. Nor has a field or a state named
+    /// like a flag (`--note`, `-y`), which a synced spec may carry: its word
+    /// would be the person's flag, and its line read its name as one
+    /// (da-yol0a).
     pub fn word(&self, name: &str) -> Option<String> {
-        if self.no_autoalias || datum_parse::field_template::is_template(&self.field) {
+        use datum_parse::parse::reads_as_flag;
+        if self.no_autoalias
+            || datum_parse::field_template::is_template(&self.field)
+            || reads_as_flag(&self.field)
+            || reads_as_flag(name)
+        {
             return None;
         }
         if name == self.field {

@@ -56,6 +56,12 @@ pub fn validate_field_name(field: &str) -> Result<()> {
 /// shell completion's `value<TAB>description` — breaks on it (da-fi2vu).
 /// The C1 range is not: `tests/fixtures/field-name.json` accepts U+0085.
 pub fn validate_new_field_name(field: &str) -> Result<()> {
+    // A line reads such a name as a flag wherever it is typed (da-yol0a).
+    if datum_parse::parse::reads_as_flag(field) {
+        return Err(DatumError::InvalidFieldSpec(format!(
+            "a field named like a flag, which a command line reads as one (got {field:?})"
+        )));
+    }
     if field.contains(',') {
         return Err(DatumError::InvalidFieldSpec(format!(
             "field name cannot contain ',' (got {field:?})"

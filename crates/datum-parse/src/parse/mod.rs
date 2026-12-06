@@ -48,6 +48,7 @@ mod now;
 mod retime;
 mod search;
 mod spec;
+pub use self::core::reads_as_flag;
 pub use self::spec::SETUP;
 mod sync;
 mod tail;
