@@ -134,3 +134,12 @@ export function stepped(dialog: HTMLDialogElement): () => void {
 /** Load `url` once the history has settled: a back still to come would race the load. */
 export const leave = (url: string, replace = false): Promise<void> =>
 	queue(() => (replace ? location.replace(url) : location.assign(url)));
+
+/**
+ * Every change to the history asked for so far, done (da-z4pd8): a navigation of a test's own would race a back
+ * still to come, a closed modal's. A task first, since a `<dialog>`'s `close`, which asks for that back, is one.
+ */
+export async function settled(): Promise<void> {
+	await new Promise((done) => setTimeout(done));
+	for (let was: Promise<unknown> | undefined; was !== chain; ) await (was = chain);
+}

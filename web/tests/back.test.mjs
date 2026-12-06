@@ -35,6 +35,9 @@ async function tap(page, name) {
 	await until(() => shown(page), (t) => t === name);
 }
 
+/** The app's own backs landed (da-z4pd8): a closed modal's, still to come, would race a test's next navigation. */
+const settled = (page) => page.evaluate(() => window.datum.history.settled());
+
 /** Back, and see `name` in front. */
 async function back(page, name) {
 	await page.goBack();
@@ -107,6 +110,7 @@ for (const [how, open, close] of [
 				const dialog = await open(page);
 				await close(page);
 				await dialog.waitFor({ state: 'detached' });
+				await settled(page);
 				await back(page, 'main');
 				await leaves(page);
 				assert.deepEqual(errors, []);

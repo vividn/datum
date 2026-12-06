@@ -41,6 +41,7 @@ import type { Layout, WidgetKindMeta } from './layout/types.js';
 import { KINDS } from './layout/registry.js';
 import { LESSONS, type Lesson } from './layout/defaults.js';
 import { startOver } from './tutorial.js';
+import { settled } from './back.js';
 import * as house from './house.js';
 import * as cafe from './cafe.js';
 import { DEN, type Round } from './den.js';
@@ -106,6 +107,8 @@ export interface DatumConsole {
 	};
 	/** The root tabs (da-0a5o): open a layout by name, save, restore, save as. */
 	shell: typeof shell;
+	/** The page's history (#lib/back.ts): `settled` once every back and push it asked for has landed. */
+	history: { settled(): Promise<void> };
 	/** Layout mode (da-vvcxc): whether it is on, and its doors in and out. */
 	mode: { on(): boolean; enter(): void; accept(): void; discard(): void };
 	/**
@@ -171,6 +174,7 @@ export function installConsole(target: Record<string, unknown>): void {
 			}
 		},
 		shell,
+		history: { settled },
 		mode: { on: () => get(editing) !== null, enter: mode.enter, accept: mode.accept, discard: mode.discard },
 		sync: { states: () => get(syncStates), leads: syncLeads, offer: syncOffer, connect: syncConnect, signIn: syncSignIn, login: syncLogin, accountJoin, accountRecord: syncAccountRecord, recordSigned: readRecordSigned, act: syncAct },
 		bar: { pills: () => get(pills), setPills, removePill, last: () => get(last) },

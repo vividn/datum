@@ -111,6 +111,8 @@ describe('an action opened from outside', () => {
 			await dialog.waitFor();
 			await dialog.getByRole('button', { name: 'cancel', exact: true }).click();
 			await dialog.waitFor({ state: 'detached' });
+			// The canceled dialog's entry goes by a back of the app's own, which would abort the next load (da-z4pd8).
+			await page.evaluate(() => window.datum.history.settled());
 
 			await app.goto('/act/run?line=delete+coffee');
 			await page.locator('p.notice', { hasText: 'delete' }).waitFor();
