@@ -9,10 +9,12 @@
 //! Named [`VaultStore`] so the wire crate's `Store`, a session's view of a
 //! copy, keeps meaning that alone.
 
-// Test-only until the bundle cipher is built (da-vj9iq): no datum that
-// runs makes a bundle, so none reaches a store with its body in the clear.
+// Test-only until the vault joins Easy Sync (da-zi3ix): no datum that runs
+// makes a bundle yet.
 #[cfg(test)]
 mod bundle;
+#[cfg(test)]
+mod cipher;
 #[cfg(test)]
 mod contract;
 pub mod dropbox;

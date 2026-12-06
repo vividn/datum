@@ -689,12 +689,14 @@ dependencies = [
 name = "datum-sync"
 version = "3.2.0-beta"
 dependencies = [
+ "aes-gcm",
  "anyhow",
  "chrono",
  "data-encoding",
  "datum-core",
  "datum-parse",
  "datum-sync-wire",
+ "ed25519-dalek 2.2.0",
  "flate2",
  "futures-util",
  "iroh",

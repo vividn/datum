@@ -1,0 +1,248 @@
+//! The `vault_key` record and its fold rule (da-vj9iq): who writes one, to
+//! whom, and which epoch a copy writes to.
+
+use ed25519_dalek::SigningKey;
+use serde_json::{json, Value};
+
+use super::super::{bind_device, Chain, Op, CHAIN_HID};
+use super::{key_id, ALL};
+use crate::db::sync::hex;
+
+/// The endpoint id, or device key, of the secret `[n; 32]`.
+fn key(n: u8) -> String {
+    hex(SigningKey::from_bytes(&[n; 32]).verifying_key().as_bytes())
+}
+
+/// A chain's records, each its writer's next op at its own second.
+#[derive(Default)]
+struct Log {
+    ops: Vec<Op>,
+}
+
+impl Log {
+    /// `rec` as `by`'s next op at second `t`, saying it saw `deps`: its
+    /// `(endpoint, seq)`.
+    fn at(&mut self, t: u32, by: &str, mut rec: Value, deps: Value) -> (String, i64) {
+        rec["chain"] = "c1".into();
+        let seq = self.ops.iter().filter(|o| o.endpoint == by).count() as i64 + 1;
+        let op = json!({
+            "endpoint": by, "seq": seq, "hlc": format!("2026-11-12T{:02}:{:02}:{:02}.000Z/0000", t / 3600, t / 60 % 60, t % 60),
+            "hid": CHAIN_HID, "slug": CHAIN_HID, "kind": "chain", "effect": rec, "deps": deps, "sig": "",
+        });
+        self.ops.push(Op::parse(&op.to_string()).unwrap());
+        (by.to_string(), seq)
+    }
+
+    fn add(&mut self, by: &str, rec: Value) -> (String, i64) {
+        let t = self.ops.len() as u32 + 1;
+        self.at(t, by, rec, json!({}))
+    }
+
+    fn chain(&self) -> Chain {
+        Chain::fold(self.ops.clone())
+    }
+
+    /// How the fold refuses the op at `at`, if it does.
+    fn refused(&self, at: &(String, i64)) -> Option<String> {
+        self.chain().rejected.get(at).cloned()
+    }
+
+    /// `by` admits `who` by an invite of `caps`.
+    fn admit(&mut self, by: &str, who: &str, caps: Value) {
+        let id = format!("i{}", self.ops.len());
+        let invite = json!({"type": "invite", "invite_id": id, "caps": caps,
+            "secret_hash": super::super::secret_hash("s"), "expires": "2099-01-01T00:00:00Z"});
+        self.add(by, invite);
+        let admit =
+            json!({"type": "admit", "endpoint": who, "label": "x", "via": id, "secret": "s"});
+        self.add(by, admit);
+    }
+
+    /// `by` writes a standing admission for the device `[d; 32]` of `caps`,
+    /// and admits by it the endpoint `who`, which claims it.
+    fn agent(&mut self, by: &str, d: u8, who: &str, caps: Value) {
+        let standing =
+            json!({"type": "standing", "device": key(d), "caps": caps, "label": "agent"});
+        self.add(by, standing);
+        let (device_key, device_sig) = bind_device(&[d; 32], "c1", who);
+        let claim = json!({"type": "claim", "endpoint": who, "device_key": device_key, "device_sig": device_sig});
+        self.add(who, claim);
+        let admit = json!({"type": "admit", "endpoint": who, "label": "agent", "via": "standing"});
+        self.add(by, admit);
+    }
+}
+
+/// A new epoch: its public key, its records' shared part.
+fn epoch() -> [u8; 32] {
+    let secret = SigningKey::generate(&mut rand::rngs::OsRng);
+    secret.verifying_key().to_bytes()
+}
+
+/// A `vault_key` record of `public` to `to` in `audience`. The fold opens no
+/// seal, so it seals nothing.
+fn vk(public: &[u8; 32], audience: &str, to: &str) -> Value {
+    json!({"type": "vault_key", "audience": audience, "epoch": key_id(public),
+        "public": hex(public), "to": to, "eph": key(99), "sealed": "x"})
+}
+
+/// A chain `a` began, with `b` a member, `r` an unfiltered reader, `w` a
+/// writer, an agent `x` of device 21 filtered to `coffee`, and an agent `y` of
+/// device 22, granted any-entry scope, so a member by role.
+fn base() -> (Log, [String; 6]) {
+    let [a, b, r, w, x, y] = [1, 2, 3, 4, 5, 6].map(key);
+    let mut log = Log::default();
+    log.add(&a, json!({"type": "genesis", "admins": [], "label": "a"}));
+    log.admit(&a, &b, json!({}));
+    log.admit(&a, &r, json!({"role": "reader"}));
+    log.admit(&a, &w, json!({"role": "writer"}));
+    let coffee = json!({"role": "writer", "fields": ["coffee"], "of": 1});
+    log.agent(&a, 21, &x, coffee);
+    log.agent(&a, 22, &y, json!({}));
+    assert!(
+        log.chain().rejected.is_empty(),
+        "{:?}",
+        log.chain().rejected
+    );
+    (log, [a, b, r, w, x, y])
+}
+
+#[test]
+fn a_vault_key_is_sealed_to_a_live_holder_of_its_audience_alone() {
+    let (mut log, [a, b, r, _, x, _]) = base();
+    let (dx, dy) = (key(21), key(22));
+    let e = epoch();
+    // `all`: a member, an unfiltered reader, an agent with no filter's device.
+    for to in [&a, &b, &r, &dy] {
+        let at = log.add(&a, vk(&e, ALL, to));
+        assert_eq!(log.refused(&at), None, "{to}");
+    }
+    // An outsider, the filtered agent's device, and its endpoint not its device.
+    for to in [key(50), dx.clone(), x.clone()] {
+        let at = log.add(&a, vk(&e, ALL, &to));
+        let why = log.refused(&at).unwrap_or_default();
+        assert!(why.contains("holds no key of its audience"), "{to}: {why}");
+    }
+    // A filtered audience: the full members and its own device alone.
+    let f = epoch();
+    for (to, ok) in [(&a, true), (&dx, true), (&r, false), (&dy, false)] {
+        let at = log.add(&a, vk(&f, &dx, to));
+        assert_eq!(log.refused(&at).is_none(), ok, "{to}");
+    }
+    // A removed endpoint, and a revoked standing's device.
+    log.add(&a, json!({"type": "revoke", "endpoint": b}));
+    log.add(&a, json!({"type": "revoke_standing", "device": dy}));
+    let g = epoch();
+    for to in [&b, &dy] {
+        let at = log.add(&a, vk(&g, ALL, to));
+        assert!(log.refused(&at).is_some(), "{to}");
+    }
+    // An expired standing's device.
+    let lapsed = json!({"type": "standing", "device": key(23), "caps": {}, "label": "old",
+        "expires": "2026-11-12T00:00:20Z"});
+    log.at(10, &a, lapsed, json!({}));
+    let at = log.add(&a, vk(&g, ALL, &key(23)));
+    assert!(log.refused(&at).is_some());
+}
+
+/// ístina: a filtered agent that could write one for `all` would choose the
+/// epoch everyone encrypts to, and read everything.
+#[test]
+fn a_vault_key_is_written_by_a_full_member_alone() {
+    let (mut log, [a, b, r, w, x, y]) = base();
+    for by in [&r, &w, &x, &y] {
+        for audience in [ALL.to_string(), key(21)] {
+            let at = log.add(by, vk(&epoch(), &audience, &a));
+            let why = log.refused(&at).unwrap_or_default();
+            assert!(!why.is_empty(), "{by} wrote one for {audience}");
+        }
+    }
+    // Agent `y` is a member by role, refused as an agent.
+    let at = log.add(&y, vk(&epoch(), ALL, &a));
+    assert!(log
+        .refused(&at)
+        .unwrap()
+        .contains("no reader, writer or agent"));
+    let at = log.add(&b, vk(&epoch(), ALL, &a));
+    assert_eq!(log.refused(&at), None);
+}
+
+/// ístina: «after» a removal is causal. A member's epoch dated far ahead
+/// sorts after a removal it never saw, and is not chosen after it.
+#[test]
+fn an_epoch_written_before_a_removal_is_not_chosen_after_it_whatever_its_hlc() {
+    let (mut log, [a, b, r, ..]) = base();
+    let far = epoch();
+    for to in [&a, &b] {
+        log.at(80_000, &b, vk(&far, ALL, to), json!({}));
+    }
+    assert_eq!(log.chain().vault_epoch(ALL).unwrap().epoch, key_id(&far));
+    // The reader goes: the far epoch, though not sealed to it, was written
+    // before it went, and sorts after by its HLC.
+    let gone = log.add(&a, json!({"type": "revoke", "endpoint": r}));
+    assert!(log.chain().vault_epoch(ALL).is_none());
+    // A member's epoch that saw the removal is chosen, though older by HLC.
+    let next = epoch();
+    let deps = json!({ (gone.0): gone.1 });
+    for to in [&a, &b] {
+        let t = log.ops.len() as u32 + 1;
+        log.at(t, &a, vk(&next, ALL, to), deps.clone());
+    }
+    assert_eq!(log.chain().vault_epoch(ALL).unwrap().epoch, key_id(&next));
+    // Its writer removed, the far epoch is refused outright.
+    log.add(&a, json!({"type": "revoke", "endpoint": b}));
+    let chain = log.chain();
+    assert!(chain.vault_keys.iter().all(|k| k.epoch != key_id(&far)));
+    assert!(chain.vault_epoch(ALL).is_none(), "the next was sealed to b");
+}
+
+/// ístina: deps are their writer's claim. A member expecting its removal
+/// signs an epoch saying it saw the remover's next seq, the removal itself,
+/// and dates it before: the fold refuses it, so it is never chosen.
+#[test]
+fn a_vault_key_whose_deps_name_its_writers_removal_is_refused() {
+    for claims in [false, true] {
+        let (mut log, [a, b, ..]) = base();
+        let next = log.ops.iter().filter(|o| o.endpoint == a).count() as i64 + 1;
+        let deps = match claims {
+            true => json!({ (a.clone()): next }),
+            false => json!({}),
+        };
+        let e = epoch();
+        let early = log.ops.len() as u32 + 1;
+        let at = log.at(early, &b, vk(&e, ALL, &a), deps);
+        let removal = log.at(
+            early + 10,
+            &a,
+            json!({"type": "revoke", "endpoint": b}),
+            json!({}),
+        );
+        assert_eq!(removal.1, next);
+        let chain = log.chain();
+        let why = chain.rejected.get(&at);
+        assert_eq!(why.is_some(), claims, "{why:?}");
+        if claims {
+            assert!(why
+                .unwrap()
+                .contains("saw a record after which it was no full member"));
+        }
+        assert!(chain.vault_epoch(ALL).is_none());
+    }
+}
+
+/// ístina: a holder whose key is small-order shares a secret with every
+/// `eph` that anyone computes, so an epoch sealed to it is open to all. The
+/// fold refuses it though it is a holder, and nothing seals to it.
+#[test]
+fn a_vault_key_sealed_to_a_small_order_key_is_refused() {
+    let (mut log, [a, ..]) = base();
+    // The identity point, a member as the fold judges one.
+    let weak = format!("01{}", "00".repeat(31));
+    log.admit(&a, &weak, json!({}));
+    assert!(log.chain().vault_member(&weak));
+    let at = log.add(&a, vk(&epoch(), ALL, &weak));
+    let why = log.refused(&at).unwrap_or_default();
+    assert!(why.contains("small-order"), "{why}");
+    let sealed = super::super::seal_grant(&weak, &json!({}));
+    assert!(sealed.unwrap_err().contains("small-order"));
+    assert!(super::super::seal_grant(&key(2), &json!({})).is_ok());
+}

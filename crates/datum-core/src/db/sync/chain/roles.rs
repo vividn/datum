@@ -223,11 +223,17 @@ impl Chain {
                 ..Chain::default()
             }
             .fold_once(ops);
-            let more: Vec<_> = ops
+            let mut more: Vec<_> = ops
                 .iter()
                 .filter(|op| !chain.rejected.contains_key(&key(op)))
                 .filter_map(|op| Some((key(op), chain.refuses_late(op)?)))
                 .collect();
+            // A vault key whose writer says it saw what it was no member after.
+            let saw = chain
+                .deps_late
+                .iter()
+                .filter(|(k, _)| !chain.rejected.contains_key(*k));
+            more.extend(saw.map(|(k, why)| (k.clone(), why.clone())));
             if more.is_empty() {
                 return chain;
             }

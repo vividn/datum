@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use datum_core::db::chain;
+use datum_core::db::chain::{self, ALL};
 use datum_core::entry::{Entry, Verb};
 
 use super::super::LocalStore;
@@ -11,10 +11,9 @@ use super::*;
 
 const NAMES: [u8; 32] = [7; 32];
 
-fn vault<S: VaultStore>(store: &S) -> Vault<'_, S, Clear> {
+fn vault<S: VaultStore>(store: &S) -> Vault<'_, S> {
     Vault {
         store,
-        cipher: &Clear,
         names: NAMES,
         chain: "c1".into(),
         limits: LIMITS,
@@ -54,17 +53,49 @@ fn all(store: &LocalStore) -> Vec<String> {
 
 /// A chain `c1` that `a` began and admitted `b` to.
 fn chained() -> (Db, Db) {
-    let (a, b) = (db(), db());
-    let genesis = json!({"type": "genesis", "chain": "c1", "admins": [], "label": "a"});
-    a.sync_chain_write(genesis, true).unwrap();
-    let invite = json!({
-        "type": "invite", "chain": "c1", "invite_id": "b", "caps": {},
-        "secret_hash": chain::secret_hash("s"), "expires": "2099-01-01T00:00:00Z",
-    });
-    a.sync_chain_write(invite, true).unwrap();
-    a.sync_admit(&id(&b), "b", "s", 0).unwrap();
-    records(&a, &b);
+    let [a, b] = members();
     (a, b)
+}
+
+/// `N` copies, the first of which began chain `c1` and admitted the rest as
+/// full members, each holding its records.
+fn members<const N: usize>() -> [Db; N] {
+    let copies: [Db; N] = std::array::from_fn(|_| db());
+    let genesis = json!({"type": "genesis", "chain": "c1", "admins": [], "label": "a"});
+    copies[0].sync_chain_write(genesis, true).unwrap();
+    for (i, c) in copies.iter().enumerate().skip(1) {
+        admit(&copies[0], c, &format!("m{i}"), json!({}));
+    }
+    for c in &copies[1..] {
+        records(&copies[0], c);
+    }
+    copies
+}
+
+/// `by` admits `who` by an invite of `caps` of its own.
+fn admit(by: &Db, who: &Db, name: &str, caps: Value) {
+    let invite = json!({
+        "type": "invite", "chain": "c1", "invite_id": name, "caps": caps,
+        "secret_hash": chain::secret_hash(name), "expires": "2099-01-01T00:00:00Z",
+    });
+    by.sync_chain_write(invite, true).unwrap();
+    by.sync_admit(&id(who), name, name, 0).unwrap();
+}
+
+/// The epoch `db` writes `all`'s bundles to, as `put` takes it: its id and
+/// public key.
+fn epoch(db: &Db) -> (String, String) {
+    let k = db.sync_chain().unwrap().vault_epoch(ALL).cloned().unwrap();
+    (k.epoch, k.public)
+}
+
+/// `a` pushes, so the vault holds its keys, and then no bundle.
+fn keyed(v: &Vault<'_, LocalStore>, a: &Db) {
+    let put = v.push(a).unwrap().put;
+    for name in &put {
+        v.store.delete(name).unwrap();
+    }
+    a.vault_forget(&put).unwrap();
 }
 
 #[test]
@@ -74,7 +105,7 @@ fn two_copies_sync_through_a_local_store_alone() {
     let (a, b) = chained();
     log(&a, "coffee");
     v.pull(&a).unwrap();
-    assert!(!v.push(&a).unwrap().is_empty());
+    assert!(!v.push(&a).unwrap().put.is_empty());
     v.pull(&b).unwrap();
     assert!(has(&b, "coffee"));
     log(&b, "tea");
@@ -89,14 +120,15 @@ fn two_copies_sync_through_a_local_store_alone() {
     );
     // Nothing new: a pull and push move nothing.
     assert_eq!(v.pull(&a).unwrap().opened, 0);
-    assert!(v.push(&a).unwrap().is_empty());
+    assert!(v.push(&a).unwrap().put.is_empty());
 }
 
 #[test]
 fn a_covers_line_claiming_every_seq_covers_only_the_ops_that_verify() {
     let (_dir, store) = store();
     let v = vault(&store);
-    let (a, c) = (db(), db());
+    let (a, c) = chained();
+    keyed(&v, &a);
     for f in ["coffee", "tea", "mood"] {
         log(&a, f);
     }
@@ -110,7 +142,8 @@ fn a_covers_line_claiming_every_seq_covers_only_the_ops_that_verify() {
         "covers": {id(&a): [1, 1_000_000]}, "chain": "c1", "audience": "all", "by": id(&a),
     });
     let text = [vec![hint.to_string()], lines].concat().join("\n");
-    v.put(&id(&a), &text).unwrap();
+    let (e, public) = epoch(&a);
+    v.put(&id(&a), ALL, (&e, &public), &text).unwrap();
     v.pull(&c).unwrap();
     assert_eq!(
         c.vault_vector().unwrap(),
@@ -132,19 +165,21 @@ fn wipe(db: &Db) {
     db.sync_chain_write(order, true).unwrap();
 }
 
-/// A bundle under `by`'s name holding `lines` after a hint claiming nothing.
-fn put_as(v: &Vault<'_, LocalStore, Clear>, by: &Db, lines: Vec<String>) {
+/// A bundle under `by`'s name holding `lines` after a hint claiming nothing,
+/// sealed to the epoch `to` writes to.
+fn put_as(v: &Vault<'_, LocalStore>, by: &Db, to: &Db, lines: Vec<String>) {
     let hint = json!({"covers": {}, "chain": "c1", "audience": "all", "by": id(by)});
     let text = [vec![hint.to_string()], lines].concat().join("\n");
-    v.put(&id(by), &text).unwrap();
+    let (e, public) = epoch(to);
+    v.put(&id(by), ALL, (&e, &public), &text).unwrap();
 }
 
 #[test]
 fn a_word_is_believed_only_signed_by_its_writer_a_live_full_member() {
     let (_dir, store) = store();
     let v = vault(&store);
-    let (a, b) = chained();
-    let c = db();
+    let [a, b, c] = members();
+    keyed(&v, &a);
     let ops = a.vault_ops(&BTreeMap::new(), 100).unwrap();
     let head = ops.len() as i64;
     // The seqs just past a's head: with no order, a word believed whole would
@@ -157,6 +192,7 @@ fn a_word_is_believed_only_signed_by_its_writer_a_live_full_member() {
     put_as(
         &v,
         &a,
+        &a,
         [ops, vec![purged.clone(), others, bad.to_string()]].concat(),
     );
     let pulled = v.pull(&c).unwrap();
@@ -165,7 +201,7 @@ fn a_word_is_believed_only_signed_by_its_writer_a_live_full_member() {
     assert_eq!(v.pull(&c).unwrap().opened, 0, "refused for good");
     // Signed by its writer, a member, with no wipe order on the chain: the
     // apply fills nothing, so it covers nothing, and waits on the chain.
-    put_as(&v, &a, vec![a.vault_sign_word(&purged).unwrap()]);
+    put_as(&v, &a, &a, vec![a.vault_sign_word(&purged).unwrap()]);
     let pulled = v.pull(&c).unwrap();
     assert_eq!(pulled.opened, 1, "{pulled:?}");
     assert!(pulled.applied.dropped.is_empty(), "{pulled:?}");
@@ -187,13 +223,13 @@ fn a_word_is_believed_only_signed_by_its_writer_a_live_full_member() {
 fn a_non_members_word_is_read_again_only_once_the_chain_moves() {
     let (_dir, store) = store();
     let v = vault(&store);
-    let (a, _) = chained();
-    let (c, d) = (db(), db());
+    let [a, _, c] = members();
+    let d = db();
     v.push(&a).unwrap();
     v.pull(&c).unwrap();
     records(&a, &d);
     let purged = json!({"purged": {id(&d): [[1, 5]]}}).to_string();
-    put_as(&v, &d, vec![d.vault_sign_word(&purged).unwrap()]);
+    put_as(&v, &d, &a, vec![d.vault_sign_word(&purged).unwrap()]);
     let pulled = v.pull(&c).unwrap();
     assert_eq!(pulled.opened, 1, "{pulled:?}");
     assert!(
@@ -224,15 +260,9 @@ fn a_non_members_word_is_read_again_only_once_the_chain_moves() {
 fn a_writers_word_of_its_own_purged_seqs_is_believed() {
     let (_dir, store) = store();
     let v = vault(&store);
-    let (a, w, c) = (db(), db(), db());
-    let genesis = json!({"type": "genesis", "chain": "c1", "admins": [], "label": "a"});
-    a.sync_chain_write(genesis, true).unwrap();
-    let invite = json!({
-        "type": "invite", "chain": "c1", "invite_id": "w", "caps": {"role": "writer"},
-        "secret_hash": chain::secret_hash("s"), "expires": "2099-01-01T00:00:00Z",
-    });
-    a.sync_chain_write(invite, true).unwrap();
-    a.sync_admit(&id(&w), "w", "s", 0).unwrap();
+    let [a, c] = members();
+    let w = db();
+    admit(&a, &w, "w", json!({"role": "writer"}));
     records(&a, &w);
     for f in ["coffee", "tea", "mood"] {
         log(&w, f);
@@ -240,11 +270,12 @@ fn a_writers_word_of_its_own_purged_seqs_is_believed() {
     let took = w.sync_vector().unwrap()[&id(&w)];
     std::thread::sleep(std::time::Duration::from_millis(5));
     wipe(&a);
+    // Its key made, the writer holds it with the wipe order.
+    v.push(&a).unwrap();
     records(&a, &w);
     log(&w, "walk");
-    v.push(&a).unwrap();
     let put = v.push(&w).unwrap();
-    assert!(!put.is_empty());
+    assert!(!put.put.is_empty(), "{put:?}");
     let pulled = v.pull(&c).unwrap();
     assert!(pulled.applied.dropped.is_empty(), "{pulled:?}");
     assert!(c.vault_vector().unwrap()[&id(&w)] > took, "{pulled:?}");
@@ -263,7 +294,7 @@ fn a_writers_word_of_its_own_purged_seqs_is_believed() {
         json!({"purged": {}}),
     ];
     let signed = words.iter().map(|x| w.vault_sign_word(&x.to_string()));
-    put_as(&v, &w, signed.collect::<Result<_, _>>().unwrap());
+    put_as(&v, &w, &a, signed.collect::<Result<_, _>>().unwrap());
     let pulled = v.pull(&c).unwrap();
     assert_eq!(pulled.applied.dropped.len(), 3, "{pulled:?}");
 }
@@ -277,6 +308,8 @@ fn a_purged_run_past_a_gap_is_read_again_once_the_copy_holds_more() {
     let v = vault(&store);
     let (a, b) = chained();
     let c = db();
+    admit(&a, &c, "c", json!({}));
+    keyed(&v, &a);
     for f in ["coffee", "tea", "mood"] {
         log(&b, f);
     }
@@ -286,7 +319,7 @@ fn a_purged_run_past_a_gap_is_read_again_once_the_copy_holds_more() {
     records(&a, &c);
     let head = b.sync_vector().unwrap()[&id(&b)];
     let purged = json!({"purged": {id(&b): [[head + 1, head + 3]]}}).to_string();
-    put_as(&v, &b, vec![b.vault_sign_word(&purged).unwrap()]);
+    put_as(&v, &b, &a, vec![b.vault_sign_word(&purged).unwrap()]);
     assert_eq!(v.pull(&c).unwrap().opened, 1);
     assert_eq!(c.vault_vector().unwrap().get(&id(&b)), None);
     assert_eq!(v.pull(&c).unwrap().opened, 0, "nothing it waits on moved");
@@ -305,9 +338,12 @@ fn a_word_read_before_its_writer_is_admitted_is_believed_once_it_is() {
     let (_dir, store) = store();
     let v = vault(&store);
     let (a, b) = chained();
+    // `c`, admitted, holds nothing of the chain: it reads by `keys/` alone.
     let c = db();
+    admit(&a, &c, "c", json!({}));
+    keyed(&v, &a);
     let purged = json!({"purged": {id(&b): [[1, 5]]}}).to_string();
-    put_as(&v, &b, vec![b.vault_sign_word(&purged).unwrap()]);
+    put_as(&v, &b, &a, vec![b.vault_sign_word(&purged).unwrap()]);
     let pulled = v.pull(&c).unwrap();
     assert!(
         pulled.applied.dropped[0].contains("no live full member"),
@@ -316,6 +352,8 @@ fn a_word_read_before_its_writer_is_admitted_is_believed_once_it_is() {
     assert_eq!(c.vault_vector().unwrap().get(&id(&b)), None);
     // The chain, with b's admission and a wipe order, comes in a later bundle.
     wipe(&a);
+    a.vault_forget(&a.vault_seen().unwrap().into_keys().collect::<Vec<_>>())
+        .unwrap();
     v.push(&a).unwrap();
     let pulled = v.pull(&c).unwrap();
     assert!(pulled.applied.dropped.is_empty(), "{pulled:?}");
@@ -328,9 +366,9 @@ fn a_word_read_before_its_writer_is_admitted_is_believed_once_it_is() {
 fn a_bundle_deleted_with_nothing_covering_it_is_pushed_again() {
     let (_dir, store) = store();
     let v = vault(&store);
-    let (a, c) = (db(), db());
+    let (a, c) = chained();
     log(&a, "coffee");
-    let put = v.push(&a).unwrap();
+    let put = v.push(&a).unwrap().put;
     let before = a.vault_vector().unwrap();
     assert!(!before.is_empty());
     for name in &put {
@@ -338,7 +376,7 @@ fn a_bundle_deleted_with_nothing_covering_it_is_pushed_again() {
     }
     v.pull(&a).unwrap();
     assert!(a.vault_vector().unwrap().is_empty(), "its covers dropped");
-    assert!(!v.push(&a).unwrap().is_empty());
+    assert!(!v.push(&a).unwrap().put.is_empty());
     assert_eq!(a.vault_vector().unwrap(), before);
     v.pull(&c).unwrap();
     assert!(has(&c, "coffee"));
@@ -348,7 +386,7 @@ fn a_bundle_deleted_with_nothing_covering_it_is_pushed_again() {
 fn a_bundle_put_under_a_path_sorting_first_is_found_by_the_next_pull() {
     let (_dir, store) = store();
     let v = vault(&store);
-    let (mut a, mut b, c) = (db(), db(), db());
+    let [mut a, mut b, c] = members();
     if v.n(&id(&b)) > v.n(&id(&a)) {
         std::mem::swap(&mut a, &mut b);
     }
@@ -358,7 +396,8 @@ fn a_bundle_put_under_a_path_sorting_first_is_found_by_the_next_pull() {
     assert!(has(&c, "coffee"));
     let seen = c.vault_seen().unwrap();
     log(&b, "tea");
-    let put = v.push(&b).unwrap();
+    v.pull(&b).unwrap();
+    let put = v.push(&b).unwrap().put;
     assert!(
         put.iter().all(|n| seen.keys().all(|s| n < s)),
         "{put:?} {seen:?}"
@@ -399,13 +438,13 @@ impl VaultStore for Torn<'_> {
 fn a_bundle_another_covers_deleted_mid_listing_costs_its_pull_no_cover() {
     let (_dir, store) = store();
     let v = vault(&store);
-    let (a, c, d) = (db(), db(), db());
+    let [a, c, d] = members();
     log(&a, "coffee");
-    let first = v.push(&a).unwrap();
+    let first = v.push(&a).unwrap().put;
     // A second bundle of the same ops, as compaction's snapshot would be.
     a.vault_forget(&first).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(2));
-    let second = v.push(&a).unwrap();
+    let second = v.push(&a).unwrap().put;
     assert_eq!((first.len(), second.len()), (1, 1));
     assert!(first[0] < second[0]);
     v.pull(&c).unwrap();
@@ -429,9 +468,9 @@ fn a_bundle_another_covers_deleted_mid_listing_costs_its_pull_no_cover() {
 fn a_gap_waits_until_the_bundle_that_fills_it_is_pulled() {
     let (_dir, store) = store();
     let v = vault(&store);
-    let (a, c) = (db(), db());
+    let (a, c) = chained();
     log(&a, "coffee");
-    let first = v.push(&a).unwrap();
+    let first = v.push(&a).unwrap().put;
     log(&a, "tea");
     v.push(&a).unwrap();
     let bytes = store.get(&first[0]).unwrap();
@@ -448,10 +487,12 @@ fn a_gap_waits_until_the_bundle_that_fills_it_is_pulled() {
 #[test]
 fn a_push_cuts_its_bundles_at_the_round_and_the_plaintext() {
     let (_dir, store) = store();
-    let (a, c) = (db(), db());
+    let (a, c) = chained();
     for f in ["a", "b", "c", "d", "e", "f"] {
         log(&a, f);
     }
+    // Its key's records first: they are lines of the bundles too.
+    vault(&store).push(&a).unwrap();
     let held = a.vault_ops(&BTreeMap::new(), 100).unwrap();
     let longest = held.iter().map(String::len).max().unwrap();
     for limits in [
@@ -468,10 +509,12 @@ fn a_push_cuts_its_bundles_at_the_round_and_the_plaintext() {
         };
         a.vault_forget(&a.vault_seen().unwrap().into_keys().collect::<Vec<_>>())
             .unwrap();
-        let put = v.push(&a).unwrap();
+        let put = v.push(&a).unwrap().put;
         assert!(put.len() > 1, "{put:?}");
+        let secrets = a.vault_secrets(&[]).unwrap();
         for name in &put {
-            let o = v.open(name, &store.get(name).unwrap()).unwrap();
+            let o = v.open(name, &store.get(name).unwrap(), &secrets);
+            let o = o.unwrap().unwrap();
             assert!(o.lines.len() <= round);
             assert!(o.lines.iter().map(|l| l.len() + 1).sum::<usize>() <= plain);
         }
@@ -483,15 +526,16 @@ fn a_push_cuts_its_bundles_at_the_round_and_the_plaintext() {
 #[test]
 fn the_size_caps_refuse_in_words() {
     let (_dir, store) = store();
-    let (a, c) = (db(), db());
+    let [a, c, d] = members();
     log(&a, "coffee");
-    let first = vault(&store).push(&a).unwrap();
+    let first = vault(&store).push(&a).unwrap().put;
     log(&a, "tea");
     vault(&store).push(&a).unwrap();
     let size = store.get(&first[0]).unwrap().len();
 
     let smallest = all(&store)
         .iter()
+        .filter(|n| n.ends_with(".dmb"))
         .map(|n| store.get(n).unwrap().len())
         .min();
     let small = Vault {
@@ -506,7 +550,6 @@ fn the_size_caps_refuse_in_words() {
     assert!(pulled.refused[0].contains("over the") && pulled.refused[0].contains("not read"));
     assert!(!has(&c, "coffee"));
 
-    let d = db();
     let short = Vault {
         limits: Limits {
             pull: size,
@@ -548,4 +591,272 @@ fn a_listing_that_never_ends_stops_the_pull() {
     }
     let e = vault(&Endless).pull(&db()).unwrap_err();
     assert!(e.to_string().contains("ran past"), "{e}");
+}
+
+// ─── Keys (da-vj9iq) ──────────────────────────────────────────────────────
+
+/// The device key of the secret `[d; 32]`.
+fn device(d: u8) -> String {
+    chain::bind_device(&[d; 32], "", "").0
+}
+
+fn d21() -> Option<String> {
+    Some("15".repeat(32))
+}
+fn d22() -> Option<String> {
+    Some("16".repeat(32))
+}
+fn no_device() -> Option<String> {
+    None
+}
+
+/// Run `f` as the install whose device secret `source` says.
+fn on<T>(source: fn() -> Option<String>, f: impl FnOnce() -> T) -> T {
+    datum_core::db::set_device_source(source);
+    let out = f();
+    datum_core::db::set_device_source(no_device);
+    out
+}
+
+/// `by` writes a standing admission of `caps` for the device `[d; 32]`, and
+/// admits by it `who`, a fresh copy of that device's agent.
+fn agent(by: &Db, who: &Db, d: u8, caps: Value) {
+    let standing = json!({
+        "type": "standing", "chain": "c1", "device": device(d), "caps": caps, "label": "agent",
+    });
+    by.sync_chain_write(standing, true).unwrap();
+    let proof = who.sync_standing_claim(&[d; 32], "c1").unwrap();
+    let proof = proof.strip_prefix(chain::STANDING).unwrap();
+    by.sync_admit_standing(&id(who), "agent", proof, 0).unwrap();
+}
+
+fn coffee() -> Value {
+    json!({"role": "writer", "fields": ["coffee"], "of": 2})
+}
+
+/// The epoch a bundle's header names.
+fn header_epoch(store: &LocalStore, name: &str) -> String {
+    let bytes = store.get(name).unwrap();
+    let nl = bytes.iter().position(|b| *b == b'\n').unwrap();
+    let h: Value = serde_json::from_slice(&bytes[..nl]).unwrap();
+    h["epoch"].as_str().unwrap().to_string()
+}
+
+/// A filtered agent's key opens its own audience, never `all`: a chain-wide
+/// key would hand an agent limited to `coffee` the whole of the data.
+#[test]
+fn a_filtered_agents_key_opens_its_own_audience_alone() {
+    let (_dir, store) = store();
+    let v = vault(&store);
+    let [a] = members();
+    let x = db();
+    agent(&a, &x, 21, coffee());
+    log(&a, "coffee");
+    log(&a, "tea");
+    let put = v.push(&a).unwrap().put;
+    let (all, own) = (v.folder(ALL), v.folder(&device(21)));
+    assert!(put.iter().any(|n| n.starts_with(&all)) && put.iter().any(|n| n.starts_with(&own)));
+    let pulled = on(d21, || v.pull(&x)).unwrap();
+    assert!(pulled.refused.is_empty(), "{pulled:?}");
+    assert!(has(&x, "coffee") && !has(&x, "tea"));
+    let secrets = on(d21, || x.vault_secrets(&[])).unwrap();
+    assert!(!secrets.is_empty());
+    assert!(
+        secrets.values().all(|s| s.audience == device(21)),
+        "{secrets:?}"
+    );
+    for name in put.iter().filter(|n| n.starts_with(&all)) {
+        let opened = v.open(name, &store.get(name).unwrap(), &secrets).unwrap();
+        assert!(opened.is_err(), "{name} opened for the agent");
+    }
+}
+
+/// Anyone may encrypt to an audience: agent Y, writing in `coffee`, puts its
+/// entry in filtered agent X's audience, as a member's session would send X
+/// that entry, without holding X's key.
+#[test]
+fn an_agent_writes_into_another_agents_audience_without_reading_it() {
+    let (_dir, store) = store();
+    let v = vault(&store);
+    let [a] = members();
+    let (x, y) = (db(), db());
+    agent(&a, &x, 21, coffee());
+    agent(&a, &y, 22, coffee());
+    v.push(&a).unwrap();
+    // Y holds nothing of the chain but what its own audience brings.
+    on(d22, || v.pull(&y)).unwrap();
+    log(&y, "coffee");
+    let pushed = on(d22, || v.push(&y)).unwrap();
+    assert!(pushed.said.is_empty(), "{pushed:?}");
+    let into_x: Vec<_> = (pushed.put.iter())
+        .filter(|n| n.starts_with(&v.folder(&device(21))))
+        .collect();
+    assert!(!into_x.is_empty(), "{pushed:?}");
+    let ys = on(d22, || y.vault_secrets(&[])).unwrap();
+    assert!(ys.values().all(|s| s.audience == device(22)), "{ys:?}");
+    for name in into_x {
+        assert!(v
+            .open(name, &store.get(name).unwrap(), &ys)
+            .unwrap()
+            .is_err());
+    }
+    assert!(!has(&x, "coffee"));
+    on(d21, || v.pull(&x)).unwrap();
+    assert!(has(&x, "coffee"), "Y's entry reached X");
+}
+
+/// The folder is writable by any holder of its token: a key planted there,
+/// sealed to every member, decrypts and is never written to (§6.1), and one
+/// unsigned or wrongly signed, dated far ahead, stops no push and is named.
+#[test]
+fn a_key_planted_in_the_folder_is_never_written_to_nor_stops_a_push() {
+    let (_dir, store) = store();
+    let v = vault(&store);
+    let (a, b) = chained();
+    v.push(&a).unwrap();
+    let (held, _) = epoch(&a);
+    // An outsider's chain of the same id, listing the members, seals a
+    // newer epoch to each, signed by the outsider.
+    let o = db();
+    let genesis = json!({"type": "genesis", "chain": "c1", "admins": [], "label": "o"});
+    o.sync_chain_write(genesis, true).unwrap();
+    admit(&o, &a, "pa", json!({}));
+    admit(&o, &b, "pb", json!({}));
+    o.vault_new_epoch(ALL).unwrap();
+    let planted = o.vault_key_lines().unwrap();
+    let mut far: Value = serde_json::from_str(&planted[0].1).unwrap();
+    far["hlc"] = "2099-01-01T00:00:00.000Z/0000".into();
+    let mut unsigned = far.clone();
+    unsigned.as_object_mut().unwrap().remove("sig");
+    let lines = planted.iter().map(|(d, l)| (d.clone(), l.clone())).chain([
+        ("f".repeat(64), far.to_string()),
+        ("e".repeat(64), unsigned.to_string()),
+    ]);
+    for (digest, line) in lines {
+        store
+            .put_new(&format!("{}{digest}.json", v.keys()), line.as_bytes())
+            .unwrap();
+    }
+    log(&a, "coffee");
+    let pushed = v.push(&a).unwrap();
+    assert!(!pushed.put.is_empty(), "{pushed:?}");
+    let unverified = pushed
+        .said
+        .iter()
+        .filter(|s| s.contains("an unverified key record"));
+    assert_eq!(unverified.count(), planted.len() + 2, "{pushed:?}");
+    for name in &pushed.put {
+        assert_eq!(header_epoch(&store, name), held);
+    }
+    v.pull(&b).unwrap();
+    assert!(has(&b, "coffee"));
+}
+
+/// A copy that only meets the vault learns of a removal from the bundle that
+/// carries it: a newer key in `keys/`, signed by a member, than any its fold
+/// holds is one it has not heard of, and it pushes nothing until it has.
+#[test]
+fn a_newer_key_in_the_folder_than_the_fold_holds_stops_the_push() {
+    let (_dir, store) = store();
+    let v = vault(&store);
+    let (a, b) = chained();
+    v.push(&a).unwrap();
+    v.pull(&b).unwrap();
+    b.vault_new_epoch(ALL).unwrap();
+    let (newer, _) = epoch(&b);
+    v.push(&b).unwrap();
+    log(&a, "tea");
+    let pushed = v.push(&a).unwrap();
+    assert!(pushed.put.is_empty(), "{pushed:?}");
+    assert!(
+        pushed.said[0].contains("the folder holds a newer key"),
+        "{pushed:?}"
+    );
+    v.pull(&a).unwrap();
+    let pushed = v.push(&a).unwrap();
+    assert!(!pushed.put.is_empty(), "{pushed:?}");
+    assert!(pushed.put.iter().all(|n| header_epoch(&store, n) == newer));
+}
+
+/// A bundle sealed to an epoch whose key this copy does not hold yet is not
+/// seen for good: a later pull, once the key's record is here, opens it.
+#[test]
+fn a_bundle_whose_key_has_not_come_is_read_once_it_has() {
+    let (_dir, store) = store();
+    let v = vault(&store);
+    let (a, b) = chained();
+    log(&a, "coffee");
+    let first = v.push(&a).unwrap().put;
+    // `c`, admitted since, is sealed a newer epoch alone, whose records
+    // reach the folder before `a` seals it the older.
+    let c = db();
+    admit(&a, &c, "c", json!({}));
+    a.vault_new_epoch(ALL).unwrap();
+    for (digest, line) in a.vault_key_lines().unwrap() {
+        store
+            .put_new(&format!("{}{digest}.json", v.keys()), line.as_bytes())
+            .ok();
+    }
+    let pulled = v.pull(&c).unwrap();
+    assert!(
+        pulled.refused[0].contains("does not hold yet"),
+        "{pulled:?}"
+    );
+    assert!(!has(&c, "coffee"));
+    let seen = c.vault_seen().unwrap();
+    assert!(seen[&first[0]].is_empty(), "kept, covering nothing");
+    assert_eq!(v.pull(&c).unwrap().opened, 0, "nothing it waits on moved");
+    // `a` seals the older epoch to `c`, a record of its next ops: the pull
+    // that brings it reads the bundle again, and opens it.
+    v.push(&a).unwrap();
+    let pulled = v.pull(&c).unwrap();
+    assert!(pulled.refused.is_empty(), "{pulled:?}");
+    assert!(has(&c, "coffee"));
+    assert!(!c.vault_seen().unwrap()[&first[0]].is_empty());
+    assert_eq!(v.pull(&c).unwrap().opened, 0);
+    v.pull(&b).unwrap();
+    assert!(has(&b, "coffee"));
+}
+
+/// vremya: a member's key record in `keys/` dated past the clock bound, which
+/// no copy would apply yet, pauses no push. Dated now, the same record does.
+#[test]
+fn a_key_in_the_folder_dated_past_the_clock_pauses_nothing() {
+    use ed25519_dalek::{Signer, SigningKey};
+    use sha2::{Digest, Sha256};
+    for (hlc, pauses) in [("2099-01-01T00:00:00.000Z/0000", false), ("", true)] {
+        let (_dir, store) = store();
+        let v = vault(&store);
+        let [a] = members();
+        // A member whose secret the test holds.
+        let secret = SigningKey::from_bytes(&[9; 32]);
+        let m = data_encoding::HEXLOWER.encode(secret.verifying_key().as_bytes());
+        let invite = json!({
+            "type": "invite", "chain": "c1", "invite_id": "m", "caps": {},
+            "secret_hash": chain::secret_hash("m"), "expires": "2099-01-01T00:00:00Z",
+        });
+        a.sync_chain_write(invite, true).unwrap();
+        a.sync_admit(&m, "m", "m", 0).unwrap();
+        v.push(&a).unwrap();
+        // One of `a`'s records, as `m`'s, later than any `a` holds.
+        let (_, line) = a.vault_key_lines().unwrap().remove(0);
+        let mut op: Value = serde_json::from_str(&line).unwrap();
+        let now = chrono::Utc::now() + chrono::Duration::seconds(1);
+        let at = now.format("%Y-%m-%dT%H:%M:%S%.3fZ/0000").to_string();
+        let hlc = if hlc.is_empty() { at } else { hlc.to_string() };
+        (op["endpoint"], op["seq"], op["hlc"]) = (m.clone().into(), 1.into(), hlc.into());
+        op.as_object_mut().unwrap().remove("sig");
+        let digest = Sha256::digest(datum_core::db::canonical_json(&op).as_bytes());
+        op["sig"] = data_encoding::HEXLOWER
+            .encode(&secret.sign(&digest).to_bytes())
+            .into();
+        let name = format!("{}{}.json", v.keys(), "d".repeat(64));
+        store.put_new(&name, op.to_string().as_bytes()).unwrap();
+        log(&a, "tea");
+        let pushed = v.push(&a).unwrap();
+        assert_eq!(pushed.put.is_empty(), pauses, "{pushed:?}");
+        let said = |s: &str| pushed.said.iter().any(|x| x.contains(s));
+        assert_eq!(said("the folder holds a newer key"), pauses, "{pushed:?}");
+        assert_eq!(said("dated past this copy's clock"), !pauses, "{pushed:?}");
+    }
 }

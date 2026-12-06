@@ -347,6 +347,42 @@ impl Db {
             .collect()
     }
 
+    /// [`Db::vault_ops`] for `audience` (docs/sync-vault.md §2.1, da-vj9iq):
+    /// `all`'s, or a filtered holder's, the lines a session sends that
+    /// holder, `ops_since` with its filter, each word signed. A copy that
+    /// relays nothing sends its own alone, as it serves them.
+    pub fn vault_ops_to(
+        &self,
+        audience: &str,
+        since: &BTreeMap<String, i64>,
+        limit: usize,
+    ) -> Result<Vec<String>> {
+        if audience == super::chain::ALL {
+            return self.vault_ops(since, limit);
+        }
+        self.sync_sign_baselines(since, None)?;
+        let mine = endpoint(&self.conn)?;
+        let only = super::own_alone(&self.conn, &mine)?.then_some(mine.id.as_str());
+        let lines = self.read(|view| {
+            let chain = Chain::load(view.conn())?;
+            let filter = chain.vault_filter(audience).cloned().ok_or_else(|| {
+                crate::error::DatumError::Other(format!(
+                    "no filtered holder's audience: {audience}"
+                ))
+            })?;
+            Ok::<_, crate::error::DatumError>(
+                super::filtered_lines(view.conn(), since, &filter, &chain, only)?.0,
+            )
+        })?;
+        lines
+            .into_iter()
+            .map(|l| match is_word(&l) {
+                true => self.vault_sign_word(&l),
+                false => Ok(l),
+            })
+            .collect()
+    }
+
     /// Apply the bundles a pull opened as ONE round through
     /// [`Db::sync_apply`]: every op line, records first and in HLC order,
     /// an op past a gap waiting until the bundle that fills it is pulled;
@@ -411,9 +447,23 @@ impl Db {
         Ok(())
     }
 
-    /// The names a pull reads again: each waits on what has moved since it
-    /// was kept.
-    pub fn vault_again(&self) -> Result<BTreeSet<String>> {
+    /// Keep `name` covering nothing, to be read `again` once this copy holds
+    /// the key of `epoch`: sealed to a key not here yet (da-vj9iq), where a
+    /// bundle that does not open is kept for good. Its record may come only
+    /// in `keys/`, its ops past a gap this very bundle fills, so it waits on
+    /// the key, not on the chain.
+    pub fn vault_wait(&self, name: &str, epoch: &str) -> Result<()> {
+        self.conn.execute(SEEN, [])?;
+        self.conn.execute(
+            "INSERT OR REPLACE INTO vault_seen (name, covers, waits) VALUES (?1, '{}', ?2)",
+            params![name, json!({ "key": epoch }).to_string()],
+        )?;
+        Ok(())
+    }
+
+    /// The names a pull reads again, holding the keys of the epochs `keys`:
+    /// each waits on what has moved since it was kept, or on a key now here.
+    pub fn vault_again(&self, keys: &BTreeSet<String>) -> Result<BTreeSet<String>> {
         self.conn.execute(SEEN, [])?;
         let mut stmt = self
             .conn
@@ -423,6 +473,12 @@ impl Db {
         for row in rows {
             let (name, waits) = row?;
             let kept: Value = serde_json::from_str(&waits)?;
+            if let Some(epoch) = kept["key"].as_str() {
+                if keys.contains(epoch) {
+                    again.insert(name);
+                }
+                continue;
+            }
             let on = kept["held"].as_object().into_iter().flatten();
             if kept != mark(&self.conn, &on.map(|(e, _)| e.clone()).collect())? {
                 again.insert(name);

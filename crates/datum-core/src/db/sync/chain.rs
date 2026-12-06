@@ -120,6 +120,10 @@
 //!   - `pin {version}` (da-w8zp5): the version, `3.<minor>` or
 //!     `3.<minor>.<height>`, no member's upgrade goes past; an empty one
 //!     unpins. The latest stands. An admin act, as a revoke is.
+//!   - `vault_key {audience, epoch, public, to, eph, sealed}` (da-vj9iq): a
+//!     sync vault's key, its secret sealed to one holder. A full member's
+//!     message, refused from a reader, a writer or an agent, and sealed to
+//!     a live holder of its audience alone. See `chain/vault_key.rs`.
 //!   - `upgrade {datum}`: a member asks every member to upgrade to the newest
 //!     release now, `datum` the version it named, where it knew one. A
 //!     message, as a grant is: each member fetches and verifies the release
@@ -147,6 +151,13 @@
 //!   judged by the record whatever HLC its signer gave it. A record from
 //!   before that goes by the HLC. A role's filter is judged with it ([`Step`]),
 //!   and so is every chain record but a role or revoke, by the whole fold (da-va3vp).
+//! - **Deps are a claim.** An op's `deps` say what its writer had seen,
+//!   and its writer chooses them as it chooses its HLC: an op naming a seq
+//!   this copy does not hold yet is held, not refused (`sync_apply`), so a
+//!   writer may name a seq not yet signed and wait for it. No rule reads
+//!   deps as proof of having seen. The vault key's (`chain/vault_key.rs`)
+//!   reads them the other way: a writer that says it saw a record must have
+//!   been a full member after it.
 //! - **Readers (da-9yvb6)** are served everything and serve only their own
 //!   ops: they never relay. A reader's copy refuses a write locally. A
 //!   filtered reader (da-u81u1) is served only its fields' entries, each
@@ -170,13 +181,17 @@ use crate::error::{DatumError, Refusal, Result};
 
 mod redeemer;
 mod roles;
+mod seal;
 mod standing;
+mod vault_key;
 use redeemer::admits_other;
 use roles::cut;
 pub use roles::Step;
+use seal::{open_under, seal_under, GRANT};
 use standing::reader_holds;
 pub(crate) use standing::{in_use_twice, two_places, TWO_PLACES};
 pub use standing::{Standing, NEW_CODE, STANDING};
+pub use vault_key::{key_id, vault_key_signed, SignedKey, VaultKey, VaultSecret, ALL};
 
 /// The fewest characters of an id that may name it: a one-letter prefix
 /// revoking whichever endpoint happens to start with it is a footgun.
@@ -339,52 +354,20 @@ fn bound_device(r: &Value) -> Option<String> {
     Some(hex(key.as_bytes()))
 }
 
-/// The key a grant to `to` from the ephemeral `eph` is sealed with: X25519
-/// of the two Ed25519 keys, through SHA-256. One key signs and agrees here,
-/// which is sound for a KEM (eprint.iacr.org/2021/509); `eph` is fresh per
-/// grant, so the key is too, and its nonce may be fixed.
-fn grant_key(shared: [u8; 32], eph: &[u8], to: &[u8]) -> aes_gcm::Key<aes_gcm::Aes256Gcm> {
-    let mut h = Sha256::new();
-    h.update(b"datum grant\n");
-    h.update(shared);
-    h.update(eph);
-    h.update(to);
-    h.finalize()
-}
-
 /// `eph` and `sealed` for a grant to the device key `to`: `payload` sealed
 /// so that only the holder of `to`'s secret opens it ([`open_grant`]).
 pub fn seal_grant(to: &str, payload: &Value) -> std::result::Result<(String, String), String> {
-    use aes_gcm::aead::{Aead, KeyInit};
-    let key = unhex::<32>(to).ok_or("not a device key")?;
-    let to_key = ed25519_dalek::VerifyingKey::from_bytes(&key).map_err(|_| "not a device key")?;
-    let eph = SigningKey::generate(&mut rand::rngs::OsRng);
-    let shared = (to_key.to_montgomery() * eph.to_scalar()).to_bytes();
-    let eph_key = eph.verifying_key().to_bytes();
-    let sealed = aes_gcm::Aes256Gcm::new(&grant_key(shared, &eph_key, &key))
-        .encrypt(&Default::default(), payload.to_string().as_bytes())
-        .map_err(|_| "sealing failed")?;
-    Ok((hex(&eph_key), BASE64URL_NOPAD.encode(&sealed)))
+    seal_under(GRANT, to, payload.to_string().as_bytes())
 }
 
 /// What a grant to this install's device says, when it is to it: none for a
 /// grant to another, or one this device's key does not open.
 pub fn open_grant(g: &Grant) -> Option<Value> {
-    use aes_gcm::aead::{Aead, KeyInit};
     let secret = SigningKey::from_bytes(&device_secret()?);
-    let to = secret.verifying_key().to_bytes();
-    if unhex::<32>(&g.to)? != to {
+    if unhex::<32>(&g.to)? != secret.verifying_key().to_bytes() {
         return None;
     }
-    // A small-order `eph` would make the shared secret all zeros.
-    let eph = ed25519_dalek::VerifyingKey::from_bytes(&unhex::<32>(&g.eph)?).ok();
-    let eph = eph.filter(|k| !k.is_weak())?;
-    let shared = (eph.to_montgomery() * secret.to_scalar()).to_bytes();
-    let sealed = BASE64URL_NOPAD.decode(g.sealed.as_bytes()).ok()?;
-    let opened = aes_gcm::Aes256Gcm::new(&grant_key(shared, eph.as_bytes(), &to))
-        .decrypt(&Default::default(), sealed.as_slice())
-        .ok()?;
-    serde_json::from_slice(&opened).ok()
+    serde_json::from_slice(&open_under(GRANT, &secret, &g.eph, &g.sealed)?).ok()
 }
 
 /// What datum.day sends a waiting `datum sync login` (da-mzqs4): the PRF
@@ -1096,6 +1079,13 @@ pub struct Chain {
     /// (da-w8zp5).
     pub pin: Option<Asked>,
     pub upgrade: Option<Asked>,
+    /// The sync vault's keys taken, oldest first (da-vj9iq).
+    pub vault_keys: Vec<VaultKey>,
+    /// Each removal of a vault key's holder, and what it held.
+    removals: Vec<vault_key::Removal>,
+    /// The vault keys whose writer says it saw a record after which it was
+    /// no full member, and why: refused by the next pass ([`Chain::judged`]).
+    deps_late: BTreeMap<(String, i64), String>,
 }
 
 /// The wall time of an HLC, as RFC 3339.
@@ -1295,9 +1285,14 @@ impl Chain {
     /// One pass over `ops`, sorted, onto this chain.
     fn fold_once(mut self, ops: &[Op]) -> Chain {
         for op in ops {
-            if let Err(why) = self.step(op) {
-                self.rejected.insert((op.endpoint.clone(), op.seq), why);
+            let removes = self.removes(op);
+            match self.step(op) {
+                Err(why) => {
+                    self.rejected.insert((op.endpoint.clone(), op.seq), why);
+                }
+                Ok(()) => self.removed(op, removes),
             }
+            self.vault_key_saw(op);
         }
         self.assemble();
         self
@@ -1467,7 +1462,7 @@ impl Chain {
         // An endpoint describes itself and leaves unsigned, and a grant, an
         // erased or an upgrade is a message; anything else takes an admin, once there
         // is one: its writer is a live member already.
-        let message = matches!(kind.as_str(), "grant" | "erased" | "upgrade");
+        let message = matches!(kind.as_str(), "grant" | "erased" | "upgrade" | "vault_key");
         if !own {
             self.agent_refuses(op, &kind, message)?;
         }
@@ -1614,6 +1609,7 @@ impl Chain {
                 Ok(())
             }
             "standing" => self.take_standing(op),
+            "vault_key" => self.take_vault_key(op),
             "revoke_standing" => self.revoke_standing(op),
             "revoke" => {
                 let seq = cut(r)?;
@@ -2761,7 +2757,7 @@ mod tests {
             p[0] = 1;
             p
         };
-        let key = grant_key([0u8; 32], &identity, &unhex::<32>(&to).unwrap());
+        let key = seal::sealing_key(GRANT, [0u8; 32], &identity, &unhex::<32>(&to).unwrap());
         let forged = {
             use aes_gcm::aead::{Aead, KeyInit};
             let c = aes_gcm::Aes256Gcm::new(&key);
