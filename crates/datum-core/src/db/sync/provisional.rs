@@ -68,29 +68,28 @@ impl Db {
     /// each waiting on the signed op at its seq. A round's request names them
     /// beside the vector, and a sender holding such an op sends it
     /// ([`Db::sync_ops_round`], da-x5k3x). Read by `ops_hlc`: a stub's HLC
-    /// is empty. The first [`MOST_ASKED`] runs alone: the rest are asked for
-    /// once those are filled.
+    /// is empty. [`MOST_ASKED`] runs at most, taken round-robin across the
+    /// endpoints, each one's lowest first (da-h0tit): a stub whose op was
+    /// truly purged never fills, so an endpoint holding that many such runs
+    /// starves only its own later ones, never another endpoint's.
     pub fn sync_provisional(&self) -> Result<Runs> {
         let mut runs = Runs::new();
         let mut stmt = self.conn.prepare_cached(
-            "SELECT endpoint, seq FROM ops WHERE hlc = '' AND applied = 3 AND body = ''
-             ORDER BY endpoint, seq",
+            "WITH stubs AS (
+               -- gaps and islands: consecutive seqs share seq - row number, a run's id
+               SELECT endpoint, seq, seq - ROW_NUMBER() OVER (PARTITION BY endpoint ORDER BY seq) AS run
+               FROM ops WHERE hlc = '' AND applied = 3 AND body = ''),
+             runs AS (
+               SELECT endpoint, MIN(seq) AS lo, MAX(seq) AS hi FROM stubs GROUP BY endpoint, run)
+             SELECT endpoint, lo, hi FROM runs
+             ORDER BY ROW_NUMBER() OVER (PARTITION BY endpoint ORDER BY lo), endpoint
+             LIMIT ?1",
         )?;
-        let mut rows = stmt.query([])?;
-        let mut n = 0;
+        let mut rows = stmt.query([MOST_ASKED as i64])?;
         while let Some(r) = rows.next()? {
-            let (e, seq): (String, i64) = (r.get(0)?, r.get(1)?);
-            let e = runs.entry(e).or_default();
-            match e.last_mut() {
-                Some(r) if r[1] == seq - 1 => r[1] = seq,
-                _ if n == MOST_ASKED => break,
-                _ => {
-                    e.push([seq, seq]);
-                    n += 1;
-                }
-            }
+            let e: String = r.get(0)?;
+            runs.entry(e).or_default().push([r.get(1)?, r.get(2)?]);
         }
-        runs.retain(|_, r| !r.is_empty());
         Ok(runs)
     }
 }
@@ -168,6 +167,30 @@ mod tests {
         let runs = db.sync_provisional().unwrap();
         assert_eq!(runs.len(), 1);
         assert_eq!(runs["x"], padding(MOST_ASKED));
+    }
+
+    /// A stub whose op was truly purged never fills: an endpoint holding
+    /// more such runs than a request may name leaves another endpoint still
+    /// asked about, its runs and the first's shared round-robin (da-h0tit).
+    #[test]
+    fn one_endpoints_stubs_starve_no_other_endpoint() {
+        let db = Db::open_in_memory().unwrap();
+        let mut stmt = db
+            .conn
+            .prepare(
+                "INSERT INTO ops (endpoint, seq, hlc, hid, slug, kind, applied, body)
+                 VALUES (?1, ?2, '', '', '', 'purged', 3, '')",
+            )
+            .unwrap();
+        for [seq, _] in padding(MOST_ASKED + 5) {
+            stmt.execute(rusqlite::params!["x", seq]).unwrap();
+        }
+        for seq in [3, 4, 5] {
+            stmt.execute(rusqlite::params!["y", seq]).unwrap();
+        }
+        let runs = db.sync_provisional().unwrap();
+        assert_eq!(runs["y"], [[3, 5]]);
+        assert_eq!(runs["x"], padding(MOST_ASKED - 1));
     }
 
     /// An asked seq is found by a binary search: a million lookups over

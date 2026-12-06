@@ -690,7 +690,8 @@ HLC empty) names them beside its vector in each round's request, per endpoint as
 and a peer holding the signed op at one sends it whatever the vector says; one holding
 only a stub sends nothing (da-x5k3x, `Db::sync_provisional`). It goes where both
 handshakes say `asks`: a copy before it is sent the vector alone and sends by vector.
-A request names at most 4,096 runs, its lowest, the rest asked once those are filled, and
+A request names at most 4,096 runs, taken round-robin across endpoints, each one's lowest
+first, so an endpoint's never-filling stubs delay only its own later ones (da-h0tit), and
 a sender refuses one naming more whole, in words (`MOST_ASKED`, da-f3ee1).
 
 A session ends by comparing state hashes: `verify ok`, `verify MISMATCH` when
