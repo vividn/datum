@@ -11,6 +11,7 @@ import {
 	type PreviewServer
 } from 'vite';
 import { buildId } from './scripts/build-id.mjs';
+import { CSP, cspText } from './scripts/csp.mjs';
 import { kitsIndex, repoKits } from './scripts/kits.mjs';
 
 /**
@@ -37,6 +38,60 @@ const CROSS_ORIGIN_ISOLATION = {
 	'Cross-Origin-Opener-Policy': 'same-origin',
 	'Cross-Origin-Embedder-Policy': 'require-corp'
 };
+
+/**
+ * The preview's policy: the header's, opened for the tests alone twice —
+ * `connect-src` to their own servers on 127.0.0.1 (relay, S3, WebDAV, pkarr),
+ * which speak plain http and ws, and `worker-src` to `blob:`, the wrapper the
+ * held clock starts every worker in (`inWorker`, tests/support/app.mjs) — and
+ * every violation reported to `/__csp`, kept in
+ * `globalThis.__DATUM_CSP_VIOLATIONS__` for the suite to fail on
+ * (tests/support/app.mjs). The preview runs in the test's own process.
+ */
+const PREVIEW_CSP = cspText({
+	...CSP,
+	'connect-src': [...CSP['connect-src'], 'http://127.0.0.1:*', 'ws://127.0.0.1:*'],
+	'worker-src': [...CSP['worker-src'], 'blob:'],
+	'report-uri': ['/__csp']
+});
+
+function contentSecurityPolicy(): Plugin {
+	return {
+		name: 'datum-csp',
+		configurePreviewServer(server) {
+			const seen: unknown[] = ((globalThis as Record<string, unknown>).__DATUM_CSP_VIOLATIONS__ ??= []) as unknown[];
+			server.middlewares.use((req, res, next) => {
+				if (req.url === '/__csp' && req.method === 'POST') {
+					let body = '';
+					req.on('data', (chunk) => (body += chunk));
+					req.on('end', () => {
+						try {
+							seen.push(JSON.parse(body)['csp-report'] ?? body);
+						} catch {
+							seen.push(body);
+						}
+						res.statusCode = 204;
+						res.end();
+					});
+					return;
+				}
+				// The preview renders the shell and sends `kit.csp`'s policy as a header
+				// where the build writes a meta tag: kept beside this one, not over it,
+				// so the shell obeys both as a deployed one does. Opened for the held
+				// clock's `blob:` workers as above, which inherit the page's policies,
+				// kit's too, and so need its leave to compile the CLI: a worker from a
+				// URL obeys its own response's header alone (csp.test.mjs, `clock: null`).
+				const set = res.setHeader.bind(res);
+				res.setHeader = (name, value) =>
+					name.toLowerCase() === 'content-security-policy'
+						? set(name, [PREVIEW_CSP, `${String(value).replace('script-src', "script-src 'wasm-unsafe-eval'")}; worker-src 'self' blob:`])
+						: set(name, value);
+				set('Content-Security-Policy', PREVIEW_CSP);
+				next();
+			});
+		}
+	};
+}
 
 /**
  * Set the isolation headers on every dev and preview response.
@@ -162,6 +217,11 @@ export default defineConfig({
 			// '' at datum.day's root; `/v/<version>` for the build kept at a sync
 			// floor (da-ec8y8), which deploy.sh uploads under that path.
 			paths: { base: (process.env.DATUM_BASE ?? '') as '' | `/${string}` },
+			// The shell's own policy, a meta tag with the hash of its inline
+			// bootstrap: what lets scripts/csp.mjs's header say 'unsafe-inline' (da-j9iix).
+			// No 'wasm-unsafe-eval' here: only the workers compile wasm, and a
+			// worker obeys its own response's header, never the page's meta.
+			csp: { mode: 'hash', directives: { 'script-src': ['self'] } },
 			// Runes only: a component in Svelte 4 syntax fails to compile (da-ul23i).
 			compilerOptions: { runes: true },
 			// The browser's HTTP cache never answers for the worker script or its
@@ -169,6 +229,7 @@ export default defineConfig({
 			serviceWorker: { register: true, options: { updateViaCache: 'none' } }
 		}),
 		crossOriginIsolation(),
+		contentSecurityPolicy(),
 		workerPrecache(),
 		repoKitFiles()
 	],

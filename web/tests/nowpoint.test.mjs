@@ -238,9 +238,7 @@ async function barRun(page, line) {
 	const before = await page.evaluate(receiptNow);
 	await page.locator('.prompt-bar input').fill(line);
 	await page.locator('.prompt-bar input').press('Enter');
-	await page.waitForFunction(
-		`(${receiptNow})() !== ${JSON.stringify(before)} && (${receiptNow})() !== ''`
-	);
+	await until(() => page.evaluate(receiptNow), (now) => now !== before && now !== '');
 	// What the command did: a new entry's shape, or EXISTS (da-p01v9).
 	return page.locator('.prompt-bar .group:last-child .doc .action').last().getAttribute('title');
 }

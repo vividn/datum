@@ -208,7 +208,7 @@ describe('the tail pane’s now line and its ends', () => {
 			// The row's bottom pixels as drawn: a column is a dot where yellow shows in any of them.
 			const png = await row.screenshot();
 			const dots = await page.evaluate(async (b64) => {
-				const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+				const img = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'image/png' }));
 				const ctx = new OffscreenCanvas(img.width, img.height).getContext('2d');
 				ctx.drawImage(img, 0, 0);
 				const h = Math.min(3, img.height);

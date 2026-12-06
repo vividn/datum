@@ -289,11 +289,9 @@ const stripSettings = () => {
 const windowHeard = ({ page }) =>
 	page.evaluate(`(() => { const s = (${stripSettings})(); return [s.hourFrom, s.hourTo]; })()`);
 
-/** Wait until the window the owner has heard satisfies `expr`, written about `w`. */
-const untilWindow = ({ page }, expr) =>
-	page.waitForFunction(
-		`(() => { const s = (${stripSettings})(); const w = [s.hourFrom, s.hourTo]; return ${expr}; })()`
-	);
+/** Wait until the window the owner has heard, `w`, satisfies `ok`. */
+const untilWindow = ({ page }, ok) =>
+	until(() => page.evaluate(stripSettings).then((s) => [s.hourFrom, s.hourTo]), ok);
 
 /** Narrow the strip onto an hour range, as a reader does on a desk. */
 async function zoomIn(app, g) {
@@ -301,7 +299,7 @@ async function zoomIn(app, g) {
 	await page.mouse.move(g.left + g.width / 2, g.y);
 	await page.keyboard.down('Control');
 	await page.mouse.wheel(0, -300);
-	await untilWindow(app, 'w[1] - w[0] < 20');
+	await untilWindow(app, (w) => w[1] - w[0] < 20);
 	await page.keyboard.up('Control');
 	await app.idle();
 }
@@ -494,7 +492,7 @@ describe('zoomed in, a drag pans and a long press selects', () => {
 			// Rightward: the content follows the finger, so the window is
 			// EARLIER after it — what shift+wheel does, by pointer.
 			await drag(page, middle, { x: middle.x + g.width / 4, y: g.y });
-			await untilWindow(app, `w[0] < ${before[0] - 0.25}`);
+			await untilWindow(app, (w) => w[0] < before[0] - 0.25);
 			const after = await windowHeard(app);
 			assert.ok(
 				Math.abs(after[1] - after[0] - (before[1] - before[0])) < 0.05,
@@ -766,7 +764,7 @@ describe('one gesture, however many fingers (da-wekrr)', () => {
 				} finally {
 					await done();
 				}
-				await untilWindow(app, `w[0] < ${window0[0] - 0.25}`);
+				await untilWindow(app, (w) => w[0] < window0[0] - 0.25);
 				assert.ok((await stackTop(page)) <= top0 - 100, `the days did not scroll: ${top0} → ${await stackTop(page)}`);
 				assert.deepEqual(await pillsOf(page), [], 'the pan selected something');
 			},
@@ -803,7 +801,7 @@ describe('one gesture, however many fingers (da-wekrr)', () => {
 					}
 					await staysUnder(page, point, b, 'panning on from the pinch');
 					await send('touchEnd', []);
-					await untilWindow(app, `w[1] - w[0] < ${(window0[1] - window0[0]) / 2}`);
+					await untilWindow(app, (w) => w[1] - w[0] < (window0[1] - window0[0]) / 2);
 					await app.idle();
 					// The hours stay where the finger left them; the days may go on
 					// down by the flick's momentum, never back.
@@ -845,7 +843,7 @@ describe('one gesture, however many fingers (da-wekrr)', () => {
 				} finally {
 					await done();
 				}
-				await untilWindow(app, `w[1] - w[0] < ${(window0[1] - window0[0]) * 0.75}`);
+				await untilWindow(app, (w) => w[1] - w[0] < (window0[1] - window0[0]) * 0.75);
 				assert.deepEqual(await pillsOf(page), [], 'the gesture selected something');
 			},
 			PHONE
@@ -1371,12 +1369,12 @@ describe('what the bands take, and what they leave', () => {
 				await swipe(page, band.x + band.width * 0.6, band.y + band.height / 2, -140, 0, 10);
 				await settled(page);
 				assert.ok((await titles(page)).includes('dayview'), 'a pan on a band moved the layout');
-				await untilWindow(app, `w[0] > ${window0[0] + 0.25}`);
+				await untilWindow(app, (w) => w[0] > window0[0] + 0.25);
 				assert.deepEqual(await pillsOf(page), [], 'the pan selected something');
 
 				// The whole day: nothing to pan to, so the swipe is the root's.
 				await page.locator('.strip button.unzoom').click();
-				await untilWindow(app, 'w[0] === 0 && w[1] === 24');
+				await untilWindow(app, (w) => w[0] === 0 && w[1] === 24);
 				assert.equal(await page.locator(TODAY).getAttribute('data-pan-stop'), 'start end');
 				// On a double tap's second press, the same drag is a period, and the
 				// layout's no more than it was: the strip took the move before the pane could.
@@ -1443,7 +1441,7 @@ describe('what the bands take, and what they leave', () => {
 			// new landlord.
 			await zoomIn(app, await geom(page));
 			await page.locator('.strip button.unzoom').click();
-			await untilWindow(app, 'w[0] === 0 && w[1] === 24');
+			await untilWindow(app, (w) => w[0] === 0 && w[1] === 24);
 
 			// A press that begins on a day line is the line's: it sizes
 			// the day and selects nothing. (Whatever the gestures above left

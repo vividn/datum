@@ -100,14 +100,14 @@ const BUSY = 'section.pane[data-title="tail"] .body:not(.behind .body) tbody[ari
 
 const rowCount = (page) => page.evaluate(() => document.querySelectorAll('section.pane[data-title="tail"] tbody tr').length);
 
-/** Wait until the tail's row count `n` satisfies `expr` (a JS expression in `n` and `arg`). */
-const waitRows = (page, expr, arg = 0) =>
+/** Wait until the tail's row count is (`===`) or is no longer (`!==`) `arg`; no string compiled in the page, which the CSP refuses. */
+const waitRows = (page, op, arg) =>
 	page.waitForFunction(
-		([expr, arg]) => {
+		([op, arg]) => {
 			const n = document.querySelectorAll('section.pane[data-title="tail"] tbody tr').length;
-			return new Function('n', 'arg', `return ${expr}`)(n, arg);
+			return op === '===' ? n === arg : n !== arg;
 		},
-		[expr, arg]
+		[op, arg]
 	);
 
 /**
@@ -345,7 +345,7 @@ describe('scrolling up', () => {
 			// Up to the top of that, and the page above it.
 			const ys = await toTop(page);
 			const top2 = g1.hids[0];
-			await waitRows(page, 'n === arg', n + 2 * size);
+			await waitRows(page, '===', n + 2 * size);
 			const g2 = await geometry(page);
 			assert.deepEqual(g2.hids, g2.hids.map((_, i) => seedHid(total - n - 2 * size + i)), 'the page above is not contiguous');
 			assert.ok(Math.abs(g2.ys[top2] - ys[top2]) <= 1, `the row that was at the top moved: ${ys[top2]} → ${g2.ys[top2]}`);
@@ -357,7 +357,7 @@ describe('scrolling up', () => {
 			let count = g2.hids.length;
 			for (let pages = 0; pages < 20 && count < total; pages++) {
 				await toTop(page);
-				await waitRows(page, 'n !== arg', count);
+				await waitRows(page, '!==', count);
 				count = await rowCount(page);
 			}
 			assert.equal(count, total, 'the whole log is not listed');
@@ -397,7 +397,7 @@ describe('scrolling up', () => {
 			assert.deepEqual(c0.map((c) => c.key), ['ref', 'time', 'field', 'state'], 'not every column at rest');
 
 			const at = await toTop(page);
-			await waitRows(page, 'n === arg', n + 2 * size);
+			await waitRows(page, '===', n + 2 * size);
 			await app.idle();
 			const g1 = await geometry(page);
 			assert.ok(
@@ -502,7 +502,7 @@ describe('scrolling up', () => {
 		await TALL.solo(async (app) => {
 			const { page } = app;
 			await seed(app, 3);
-			await waitRows(page, 'n === 3');
+			await waitRows(page, '===', 3);
 			await app.idle();
 			const g0 = await geometry(page);
 			assert.ok(g0.n > 3, `the pane holds ${g0.n} rows, which is not more than the log`);
@@ -620,7 +620,7 @@ describe('scrolling up', () => {
 			let count = await rowCount(page);
 			for (let pages = 0; pages < 60 && count < 300; pages++) {
 				await toTop(page);
-				await waitRows(page, 'n !== arg', count);
+				await waitRows(page, '!==', count);
 				count = await rowCount(page);
 			}
 			assert.equal(count, 300, 'the cap');
@@ -839,7 +839,7 @@ describe('a write', () => {
 			const g0 = await geometry(page);
 			assertFits(g0, 'at rest', TOTAL);
 			const at = await toTop(page);
-			await waitRows(page, 'n === arg', g0.n + 2 * pageOf(g0.n));
+			await waitRows(page, '===', g0.n + 2 * pageOf(g0.n));
 			await app.submit('occur tea');
 			await app.idle();
 			const [newest] = await app.entries(1);
@@ -880,7 +880,7 @@ describe('a write', () => {
 			assert.equal(g1.start.length, 0, 'the old first row is still marked as the start after a write');
 
 			await wheelUp(page);
-			await waitRows(page, 'n === arg', 22);
+			await waitRows(page, '===', 22);
 			const g2 = await geometry(page);
 			assert.equal(g2.hids[0], tea.hid, 'the backdated row is not first');
 			await wheelUp(page);
