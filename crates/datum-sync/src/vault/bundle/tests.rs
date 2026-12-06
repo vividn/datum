@@ -174,6 +174,17 @@ fn put_as(v: &Vault<'_, LocalStore>, by: &Db, to: &Db, lines: Vec<String>) {
     v.put(&id(by), ALL, (&e, &public), &text).unwrap();
 }
 
+/// `from`'s op lines of endpoint `e` whose seq `keep` takes, as a session
+/// sends them.
+fn lines_of(from: &Db, e: &str, keep: impl Fn(i64) -> bool) -> Vec<String> {
+    let lines = from.vault_ops(&BTreeMap::new(), 100).unwrap();
+    let of = |l: &String| {
+        let op: Value = serde_json::from_str(l).unwrap();
+        op["endpoint"] == e && op["seq"].as_i64().is_some_and(&keep)
+    };
+    lines.into_iter().filter(of).collect()
+}
+
 #[test]
 fn a_word_is_believed_only_signed_by_its_writer_a_live_full_member() {
     let (_dir, store) = store();
@@ -182,9 +193,13 @@ fn a_word_is_believed_only_signed_by_its_writer_a_live_full_member() {
     keyed(&v, &a);
     let ops = a.vault_ops(&BTreeMap::new(), 100).unwrap();
     let head = ops.len() as i64;
-    // The seqs just past a's head: with no order, a word believed whole would
-    // carry the vector to `head + 50`. The order a writes below takes `head + 1`.
-    let purged = json!({"purged": {id(&a): [[head + 1, head + 50]]}}).to_string();
+    // a's next three ops, which the order a writes below takes and c never
+    // holds: with no order, a word believed whole would stub them.
+    for f in ["coffee", "tea", "mood"] {
+        log(&a, f);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let purged = json!({"purged": {id(&a): [[head + 1, head + 3]]}}).to_string();
     // Bare, signed by another, and signed with a bad signature: dropped.
     let mut bad: Value = serde_json::from_str(&a.vault_sign_word(&purged).unwrap()).unwrap();
     bad["word"]["purged"][id(&a)] = json!([[head + 1, head + 60]]);
@@ -207,12 +222,12 @@ fn a_word_is_believed_only_signed_by_its_writer_a_live_full_member() {
     assert!(pulled.applied.dropped.is_empty(), "{pulled:?}");
     assert_eq!(c.vault_vector().unwrap()[&id(&a)], head);
     assert_eq!(v.pull(&c).unwrap().opened, 0, "nothing it waits on moved");
-    // The order comes: in the round after it lands, the word fills its seqs
-    // as stubs, and covers them.
+    // The order comes, alone, past the gap it explains: in the round after
+    // it lands, the word fills its seqs as stubs, and covers them.
     wipe(&a);
-    v.push(&a).unwrap();
+    put_as(&v, &a, &a, lines_of(&a, &id(&a), |s| s > head + 3));
     assert_eq!(v.pull(&c).unwrap().opened, 2);
-    assert_eq!(c.vault_vector().unwrap()[&id(&a)], head + 50);
+    assert_eq!(c.vault_vector().unwrap()[&id(&a)], head + 4);
     assert_eq!(v.pull(&c).unwrap().opened, 0, "judged, it is read no more");
 }
 
@@ -313,21 +328,31 @@ fn a_purged_run_past_a_gap_is_read_again_once_the_copy_holds_more() {
     for f in ["coffee", "tea", "mood"] {
         log(&b, f);
     }
-    let ops = b.vault_ops(&BTreeMap::new(), 100).unwrap();
+    let head = b.sync_vector().unwrap()[&id(&b)];
+    // Three more the order takes, and one made after it.
+    for f in ["walk", "run", "swim"] {
+        log(&b, f);
+    }
     std::thread::sleep(std::time::Duration::from_millis(5));
     wipe(&a);
     records(&a, &c);
-    let head = b.sync_vector().unwrap()[&id(&b)];
-    let purged = json!({"purged": {id(&b): [[head + 1, head + 3]]}}).to_string();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    log(&b, "nap");
+    let ops = lines_of(&b, &id(&b), |s| s <= head || s > head + 3);
+    // The run reaches past nap: the fill stops at what c holds, never at
+    // what the word claims (da-u98ad).
+    let purged = json!({"purged": {id(&b): [[head + 1, head + 50]]}}).to_string();
     put_as(&v, &b, &a, vec![b.vault_sign_word(&purged).unwrap()]);
     assert_eq!(v.pull(&c).unwrap().opened, 1);
     assert_eq!(c.vault_vector().unwrap().get(&id(&b)), None);
     assert_eq!(v.pull(&c).unwrap().opened, 0, "nothing it waits on moved");
-    // The gap filled by a session: the next pull reads the word again.
+    // b's ops but the purged run's, by a session: the next pull reads the
+    // word again, which fills the run, and the op past it applies.
     c.sync_apply(&ops.join("\n")).unwrap();
     let pulled = v.pull(&c).unwrap();
     assert_eq!(pulled.opened, 1, "{pulled:?}");
-    assert_eq!(c.sync_vector().unwrap()[&id(&b)], head + 3, "filled");
+    assert_eq!(c.sync_vector().unwrap()[&id(&b)], head + 4, "filled");
+    assert!(has(&c, "nap") && !has(&c, "walk"));
     assert_eq!(v.pull(&c).unwrap().opened, 0);
 }
 
@@ -342,7 +367,13 @@ fn a_word_read_before_its_writer_is_admitted_is_believed_once_it_is() {
     let c = db();
     admit(&a, &c, "c", json!({}));
     keyed(&v, &a);
-    let purged = json!({"purged": {id(&b): [[1, 5]]}}).to_string();
+    let from = b.sync_vector().unwrap().get(&id(&b)).copied().unwrap_or(0);
+    for f in ["coffee", "tea", "mood", "walk", "run"] {
+        log(&b, f);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let (first, last) = (from + 1, from + 5);
+    let purged = json!({"purged": {id(&b): [[first, last]]}}).to_string();
     put_as(&v, &b, &a, vec![b.vault_sign_word(&purged).unwrap()]);
     let pulled = v.pull(&c).unwrap();
     assert!(
@@ -357,8 +388,16 @@ fn a_word_read_before_its_writer_is_admitted_is_believed_once_it_is() {
     v.push(&a).unwrap();
     let pulled = v.pull(&c).unwrap();
     assert!(pulled.applied.dropped.is_empty(), "{pulled:?}");
-    assert_eq!(c.vault_vector().unwrap()[&id(&b)], 5);
-    // Believed, it is read no more.
+    // Believed, it fills no seq past what c holds of b: once c holds an op
+    // past the run, made after the order, it fills the run.
+    assert_eq!(c.vault_vector().unwrap().get(&id(&b)), None);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    log(&b, "nap");
+    put_as(&v, &b, &a, lines_of(&b, &id(&b), |s| s > last));
+    v.pull(&c).unwrap();
+    assert_eq!(c.vault_vector().unwrap()[&id(&b)], last + 1);
+    assert!(has(&c, "nap") && !has(&c, "coffee"));
+    // Believed and filled, it is read no more.
     assert_eq!(v.pull(&c).unwrap().opened, 0);
 }
 

@@ -1006,3 +1006,80 @@ fn a_purge_carried_out_again_clears_a_survivor_demoted_since() {
     assert_eq!(a.query(shown), r#"{"mine":1,"theirs":1}"#);
     a.hash();
 }
+
+/// `a`'s ops past `b`'s head of them, by seq, each line as sent; and that head.
+fn past_head(a: &Copy, b: &Copy) -> (i64, std::collections::BTreeMap<i64, String>) {
+    let sql = format!("SELECT MAX(seq) FROM ops WHERE endpoint = '{}'", a.id());
+    let head: i64 = b.query(&sql).parse().unwrap();
+    let ops = a.ops_for(b);
+    let lines = ops.lines().filter(|l| !l.starts_with("{\"purged\""));
+    let ops = lines.map(|l| (json(l)["seq"].as_i64().unwrap(), l.to_string()));
+    (head, ops.filter(|(n, _)| *n > head).collect())
+}
+
+/// Apply `lines` on `b`, each a line.
+fn apply(b: &Copy, lines: &[&String]) {
+    let all: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    b.ok_in(&["sync", "pipe", "apply"], &all);
+}
+
+/// A stub filled from a sender's `purged` word is provisional (da-u98ad): a
+/// signed op arriving at its seq takes its place, and applies unless an
+/// order takes it. Here a word names a chain record and an entry made after
+/// the order: both apply when they come.
+#[test]
+fn a_purge_stub_gives_way_to_the_op_that_arrives_at_its_seq() {
+    let (a, b) = chained();
+    a.ok(&["sync", "chain", "purge", "--data", "--yes"]);
+    assert!(a.send(&b).0);
+    a.ok(&["sync", "chain", "rename", "kitchen"]);
+    a.ok(&["occur", "later"]);
+    a.ok(&["occur", "last"]);
+    // The rename, `later` and its spec; `last` and its spec.
+    let (head, ops) = past_head(&a, &b);
+    let ops: Vec<&String> = ops.values().collect();
+    assert_eq!(ops.len(), 5, "{ops:?}");
+    let word = serde_json::json!({ "purged": { a.id(): [[head + 1, head + 3]] } }).to_string();
+    apply(&b, &[ops[3], ops[4], &word]);
+    assert!(b.has("last") && !b.has("later"));
+    assert_ne!(member_of(&b, &a.id())["label"], "kitchen");
+
+    apply(&b, &ops[..3]);
+    assert!(b.has("later"));
+    assert_eq!(member_of(&b, &a.id())["label"], "kitchen");
+    assert_eq!(a.hash(), b.hash());
+}
+
+/// A `purged` word fills only the gaps before an op the copy holds
+/// (da-u98ad): a run reaching seq 10^12 writes a row for no seq past it.
+#[test]
+fn a_purged_run_fills_no_seq_past_what_the_copy_holds() {
+    let (a, b) = chained();
+    a.ok(&["sync", "chain", "purge", "--data", "--yes"]);
+    assert!(a.send(&b).0);
+    let rows = || {
+        b.query("SELECT COUNT(*) FROM ops")
+            .parse::<usize>()
+            .unwrap()
+    };
+    let held = rows();
+    let (head, _) = past_head(&a, &b);
+    let word = serde_json::json!({ "purged": { a.id(): [[head + 1, 1_000_000_000_000_i64]] } })
+        .to_string();
+    apply(&b, &[&word]);
+    assert_eq!(rows(), held, "nothing held past the head: nothing to fill");
+
+    // Held past a gap: a row for each seq up to it, and none past.
+    a.ok(&["occur", "skipped"]);
+    a.ok(&["occur", "held"]);
+    let (_, ops) = past_head(&a, &b);
+    let ops: Vec<&String> = ops.values().collect();
+    let (gap, last) = ops.split_at(ops.len() - 2);
+    apply(&b, &[last[0], last[1], &word]);
+    assert_eq!(rows(), held + ops.len());
+    assert!(b.has("held") && !b.has("skipped"));
+    apply(&b, gap);
+    assert_eq!(rows(), held + ops.len());
+    assert!(b.has("skipped"));
+    assert_eq!(a.hash(), b.hash());
+}
