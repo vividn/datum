@@ -233,3 +233,54 @@ fn check_lists_a_field_a_command_took_with_the_form_that_logs_it() {
     assert_eq!(env.ok(&["count", "tail"]).trim(), "1");
     assert!(env.ok(&["now", "payment"]).contains("check"));
 }
+
+/// A kit command named like a command, as a newer datum may add one, is
+/// listed by `check aliases`: the command runs, for a kit command that
+/// expands, runs a view or runs a script alike, and the form the check
+/// lists reaches the kit command (da-iyw3t).
+#[test]
+fn check_lists_a_kit_command_a_command_took_with_the_form_that_reaches_it() {
+    let env = Env::new();
+    let kit = env.tmp.path().join("k.toml");
+    let toml = "[kit]\nname = \"k\"\n\n\
+        [[view]]\nname = \"v\"\nsql = \"SELECT 'from the view' AS said\"\n\n\
+        [[command]]\nname = \"old_tail\"\nexpands_to = \"moment coffee\"\n\n\
+        [[command]]\nname = \"old_fields\"\nview = \"v\"\n\n\
+        [[command]]\nname = \"old_stats\"\nscript = \"moment tea -y\"\n";
+    std::fs::write(&kit, toml).unwrap();
+    env.ok(&["kit", "install", kit.to_str().unwrap()]);
+    // Installed by a build with no command of the name: this one refuses it.
+    let db = datum_core::db::Db::open(env.db("data.db").to_str().unwrap()).unwrap();
+    let sql = "UPDATE entries SET slug = 'command:' || ?1, data = json_set(data, '$.name', ?1) \
+               WHERE slug = 'command:old_' || ?1";
+    for name in ["tail", "fields", "stats"] {
+        db.conn().execute(sql, [name]).unwrap();
+    }
+    drop(db);
+
+    env.ok(&["tail"]);
+    assert!(!env.ok(&["fields"]).contains("from the view"));
+    env.ok(&["stats"]);
+    for field in ["coffee", "tea"] {
+        assert_eq!(env.ok(&["count", field]).trim(), "0", "the command ran");
+    }
+
+    let check = env.ok(&["check", "aliases"]);
+    let listed = |name: &str| {
+        let head =
+            format!("'{name}': `datum {name}` runs the built-in command, not the kit command; ");
+        (check.lines())
+            .find_map(|l| l.trim().strip_prefix(&head))
+            .unwrap_or_else(|| panic!("{name} is not listed: {check}"))
+            .to_string()
+    };
+    assert_eq!(listed("tail"), "type `datum moment coffee`");
+    env.ok(&["moment", "coffee", "-y"]);
+    assert_eq!(env.ok(&["count", "coffee"]).trim(), "1");
+    assert!(listed("fields").starts_with("`datum view v` runs its view"));
+    assert!(env.ok(&["view", "v"]).contains("from the view"));
+    assert_eq!(
+        listed("stats"),
+        "no other form runs it: rename it in kit 'k' and install that again"
+    );
+}

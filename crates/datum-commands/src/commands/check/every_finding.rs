@@ -169,6 +169,16 @@ fn plant(category: &str) -> Plant {
             }
             both
         }),
+        // `kit install` refuses a built-in's name: installed as an older
+        // build had it, the name no command took then. A command's name is
+        // never a planted one, so each is in what it expands to.
+        "kit_command_shadowed_by_command" => Two(|db| {
+            let mut named = ["stats", "tail"].into_iter();
+            two(|name| {
+                let to = json!({ "expands_to": format!("occur {name}") });
+                super::aliases::tests::older_kit_command(db, named.next().unwrap(), to);
+            })
+        }),
         "alias_orphan" => Two(|db| two(|name| alias(db, name, &format!("{name}_gone")))),
         // An alias's own name inside it is no cycle (da-zhlz0): two that
         // name each other are.

@@ -41,6 +41,9 @@ pub(super) struct AliasReport {
 /// * `kit_command_shadowed_by_field` — a kit command whose name is a
 ///   field's word, made after the install; typing it logs to the field
 ///   (da-9leah).
+/// * `kit_command_shadowed_by_command` — a kit command whose name a newer
+///   build's command takes, which runs instead; each is listed with the
+///   form that still reaches it, where one does (da-iyw3t).
 /// * `spec_states_stale` — an error: `spec_states`, which a state's word is
 ///   read by, lacks a row a fill writes or holds one it does not.
 ///
@@ -320,7 +323,10 @@ pub(super) fn collect_alias_drift(db: &Db, fix: bool) -> Result<AliasReport> {
     // takes the word before the field does, as lookup reads it.
     let mut dead: Vec<(String, String)> = Vec::new();
     for c in db.list_kit_commands()? {
-        if user_aliases.iter().any(|a| a.name == c.name) {
+        // A command takes the word before a field's does: listed below.
+        if user_aliases.iter().any(|a| a.name == c.name)
+            || KNOWN_SUBCOMMANDS.contains(&c.name.as_str())
+        {
             continue;
         }
         if let Some(a) = db.field_word(&c.name)? {
@@ -348,6 +354,59 @@ pub(super) fn collect_alias_drift(db: &Db, fix: bool) -> Result<AliasReport> {
             }),
             entries: Vec::new(),
             rendered_block: lines(dead.iter().map(line)),
+        });
+    }
+
+    // 1g. A kit command a newer build's command took the name of (da-iyw3t):
+    // `kit install` refuses a built-in's name, so only an upgrade makes one.
+    // The command is read before a kit command's expansion, and a view or a
+    // script runs only for a word no command takes, so the built-in runs;
+    // the person's own alias over the command, listed above, runs before both.
+    let mut taken: Vec<(String, String)> = Vec::new();
+    for c in db.list_kit_commands()? {
+        if !KNOWN_SUBCOMMANDS.contains(&c.name.as_str())
+            || (db.stored_alias(&c.name)?).is_some_and(|s| s.above_commands())
+        {
+            continue;
+        }
+        let reach = match (&c.expands_to, &c.view_name) {
+            (Some(to), _) => format!("type `datum {to}`"),
+            (None, Some(view)) if c.args.is_empty() && c.switches.is_empty() => {
+                format!(
+                    "`datum view {view}` runs its view, without the command's columns and colors"
+                )
+            }
+            _ => format!(
+                "no other form runs it: rename it in kit '{}' and install that again",
+                c.kit_id.as_deref().unwrap_or("?"),
+            ),
+        };
+        taken.push((c.name, reach));
+    }
+    if let Some((first, _)) = taken.first() {
+        let line = |(name, reach): &(String, String)| {
+            format!(
+                "'{name}': `datum {name}` runs the built-in command, not the kit command; {reach}"
+            )
+        };
+        issues.push(Issue {
+            domain: Domain::Aliases,
+            severity: Severity::Warning,
+            category: "kit_command_shadowed_by_command",
+            message: format!(
+                "{n} kit command{s} named like a built-in command, which runs instead \
+                 (a newer datum added the command)",
+                n = taken.len(),
+                s = if taken.len() == 1 { "" } else { "s" },
+            ),
+            count: taken.len(),
+            example: Some(IssueExample {
+                id: None,
+                field: Some(first.clone()),
+                detail: Some(line(&taken[0])),
+            }),
+            entries: Vec::new(),
+            rendered_block: lines(taken.iter().map(line)),
         });
     }
 
@@ -501,10 +560,11 @@ fn analyze_chain(db: &Db, start: &str) -> Result<ChainOutcome> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use datum_core::action::Action;
     use datum_core::field_spec::{Alias, FieldSpec};
+    use serde_json::json;
 
     /// A state's word, a kit's alias, and the person's own with no shadow mark,
     /// named like a command, are each listed with the full form that still
@@ -634,6 +694,70 @@ mod tests {
         })
         .unwrap();
         assert!(found(&db).is_none());
+    }
+
+    /// A kit command a newer build's command took the name of is listed,
+    /// with the form that still reaches it where one does (da-iyw3t).
+    #[test]
+    fn kit_command_named_like_a_newer_command_is_listed() {
+        let db = Db::open_in_memory().unwrap();
+        older_kit_command(&db, "stats", json!({ "expands_to": "tail word" }));
+        older_kit_command(&db, "fields", json!({ "view": "v" }));
+        older_kit_command(&db, "grep", json!({ "view": "v", "args": ["n"] }));
+        older_kit_command(&db, "count", json!({ "script": "tail" }));
+        // A field of the name: the command still takes the word first.
+        db.save_field_spec(&FieldSpec::new("stats", Action::Occur))
+            .unwrap();
+        let found = |db: &Db, category: &str| {
+            collect_alias_drift(db, false)
+                .unwrap()
+                .issues
+                .into_iter()
+                .find(|i| i.category == category)
+        };
+        assert!(found(&db, "kit_command_shadowed_by_field").is_none());
+        let issue = found(&db, "kit_command_shadowed_by_command").expect("must be reported");
+        assert_eq!(issue.count, 4);
+        let runs = "runs the built-in command, not the kit command";
+        assert_eq!(
+            issue.rendered_block,
+            format!(
+                "'count': `datum count` {runs}; no other form runs it: \
+                 rename it in kit 'k' and install that again\n\
+                 'fields': `datum fields` {runs}; `datum view v` runs its view, \
+                 without the command's columns and colors\n\
+                 'grep': `datum grep` {runs}; no other form runs it: \
+                 rename it in kit 'k' and install that again\n\
+                 'stats': `datum stats` {runs}; type `datum tail word`\n"
+            )
+        );
+
+        // The person's own alias over the command runs before both.
+        for name in ["count", "fields", "grep", "stats"] {
+            db.save_shadowing_alias(&Alias {
+                name: name.to_string(),
+                expands_to: "tail".to_string(),
+                description: None,
+            })
+            .unwrap();
+        }
+        assert!(found(&db, "kit_command_shadowed_by_command").is_none());
+    }
+
+    /// `name`, a kit command of kit `k` with `body`'s keys, as a build before
+    /// the command of its name installed it: `kit install` now refuses the name.
+    pub(in crate::commands::check) fn older_kit_command(
+        db: &Db,
+        name: &str,
+        body: serde_json::Value,
+    ) {
+        let mut entry = body;
+        entry["name"] = format!("older_{name}").into();
+        let entry = serde_json::from_value(entry).unwrap();
+        db.install_kit_commands("k", &[entry], false).unwrap();
+        let sql = "UPDATE entries SET slug = 'command:' || ?1, \
+                   data = json_set(data, '$.name', ?1) WHERE slug = 'command:older_' || ?1";
+        db.conn().execute(sql, [name]).unwrap();
     }
 
     /// An alias reaching a kit command, directly or through another alias,
