@@ -146,7 +146,9 @@ async function barRun(page, line) {
 	const before = await page.evaluate(receiptNow);
 	await page.locator('.prompt-bar input').fill(line);
 	await page.locator('.prompt-bar input').press('Enter');
-	await until(() => page.evaluate(receiptNow), (now) => now !== before && now !== '');
+	await page.waitForFunction(
+		`(${receiptNow})() !== ${JSON.stringify(before)} && (${receiptNow})() !== ''`
+	);
 	// The LAST receipt: a field's first log draws the TRACK document that
 	// declares it as a section of its own (da-c8mh).
 	// What the command did: a new entry's shape, or EXISTS (da-p01v9).

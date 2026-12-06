@@ -368,7 +368,7 @@ describe('an end wipes its own bar transparent', () => {
 		const png = await page.screenshot();
 		return page.evaluate(
 			async ({ b64, points }) => {
-				const img = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'image/png' }));
+				const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
 				const ctx = new OffscreenCanvas(img.width, img.height).getContext('2d');
 				ctx.drawImage(img, 0, 0);
 				const scale = img.width / innerWidth;

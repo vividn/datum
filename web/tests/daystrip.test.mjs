@@ -808,12 +808,13 @@ const windowHeard = async (app) => [
 ];
 
 /**
- * Wait until the window the owner has heard, `w`, satisfies `ok` —
- * `(w) => w[1] - w[0] < 24`. Read by `evaluate`: a string predicate is
- * compiled in the page, which the CSP refuses (da-j9iix).
+ * Wait until the window the owner has heard satisfies `expr`, which is
+ * written about `w` — `w[1] - w[0] < 24`.
  */
-const untilWindow = ({ page }, ok) =>
-	until(() => page.evaluate(stripSettings).then((s) => [s.hourFrom, s.hourTo]), ok);
+const untilWindow = ({ page }, expr) =>
+	page.waitForFunction(
+		`(() => { const s = (${stripSettings})(); const w = [s.hourFrom, s.hourTo]; return ${expr}; })()`
+	);
 
 /** Today's band, whose box is every band's box along x. */
 const bandBox = ({ page }) => page.locator('.band[data-days-ago="0"]').boundingBox();
@@ -898,7 +899,7 @@ describe('the day strip zooms onto an hour range', () => {
 			// datum for nothing: the pictures are laid out again at the
 			// window from the days' data the strip holds, the whole day three
 			// times as wide, so at rest no mark is scaled back (da-syaz8).
-			await untilWindow(app, (w) => w[1] - w[0] < 24);
+			await untilWindow(app, 'w[1] - w[0] < 24');
 			assert.deepEqual(await windowHeard(app), [8, 16]);
 			await app.idle();
 			assert.deepEqual(askedWidths(await seen()), [], 'the release asked datum for a picture');
@@ -1057,7 +1058,7 @@ describe('the day strip zooms onto an hour range', () => {
 
 			// Twice as far apart across and down: half the hours, twice the day.
 			await pinch(page, box, 60, 120, undefined, 'xy');
-			await untilWindow(app, (w) => w[1] - w[0] < 24);
+			await untilWindow(app, 'w[1] - w[0] < 24');
 			const [from, to] = await windowHeard(app);
 			assert.ok(Math.abs(to - from - 12) < 0.05, `the hours are ${from}–${to}, not half the day`);
 			await settledAt(app, 120);
@@ -1072,7 +1073,7 @@ describe('the day strip zooms onto an hour range', () => {
 
 			// The ⊖ gives the whole day back and keeps the height the line set.
 			await page.locator(UNZOOM).click();
-			await untilWindow(app, (w) => w[0] === 0 && w[1] === 24);
+			await untilWindow(app, 'w[0] === 0 && w[1] === 24');
 			await app.idle();
 			assert.equal(await valueOf(app), 140, 'the ⊖ undid the height a line set');
 			assert.equal(await heard(app), 140);
@@ -1091,7 +1092,7 @@ describe('the day strip zooms onto an hour range', () => {
 			assert.equal(await app.page.locator(UNZOOM).count(), 0, 'the ⊖ is there at rest');
 
 			await pinch(app.page, box, 100, 300);
-			await untilWindow(app, (w) => w[1] - w[0] < 24);
+			await untilWindow(app, 'w[1] - w[0] < 24');
 			await app.idle();
 			const windowed = await windowHeard(app);
 
@@ -1103,7 +1104,7 @@ describe('the day strip zooms onto an hour range', () => {
 			assert.deepEqual(await windowHeard(app), windowed, 'a double tap still resets the zoom');
 
 			await app.page.locator(UNZOOM).click();
-			await untilWindow(app, (w) => w[0] === 0 && w[1] === 24);
+			await untilWindow(app, 'w[0] === 0 && w[1] === 24');
 			await app.idle();
 			assert.equal(await hoursShown(app), 25);
 			assert.equal(await app.page.locator(UNZOOM).count(), 0, 'the ⊖ outlived the window');
@@ -1172,7 +1173,7 @@ describe('the day strip zooms onto an hour range', () => {
 
 			const box = await bandBox(app);
 			await pinch(page, box, 100, 300);
-			await untilWindow(app, (w) => w[1] - w[0] < 24);
+			await untilWindow(app, 'w[1] - w[0] < 24');
 			await app.idle();
 			// Each band laid out again at the window (da-syaz8).
 			await until(() => page.locator('.band.stretched').count(), (n) => n === 0);
@@ -1193,7 +1194,9 @@ describe('the day strip zooms onto an hour range', () => {
 
 			const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 			await page.touchscreen.tap(middle.x, middle.y);
-			await page.waitForFunction((mark) => window.datum.bar.pills().some((p) => p.text === mark), mark);
+			await page.waitForFunction(
+				`window.datum.bar.pills().some((p) => p.text === ${JSON.stringify(mark)})`
+			);
 			// Not a wait for rest: the next tap held past DOUBLE_MS (300 ms,
 			// #lib/hover.ts), so it starts a double tap of its own rather than
 			// finishing one with the tap above. The window is read off each
@@ -1235,7 +1238,7 @@ describe('the day strip zooms onto an hour range', () => {
 			assert.deepEqual(missed, [], 'the ⊖ does not have its own hit area');
 
 			await page.locator(UNZOOM).click();
-			await untilWindow(app, (w) => w[0] === 0 && w[1] === 24);
+			await untilWindow(app, 'w[0] === 0 && w[1] === 24');
 			await app.idle();
 			assert.equal(await hoursShown(app), 25);
 			assert.deepEqual(app.errors, []);
@@ -1251,7 +1254,7 @@ describe('the day strip zooms onto an hour range', () => {
 			await app.clock.set(todayAt(12));
 			await seedLines(app, ['start work -t 09:00', 'start meeting -t 14:00', 'end meeting -t 15:00']);
 			await say(app, { hourFrom: 11, hourTo: 16 });
-			await untilWindow(app, (w) => w[0] === 11);
+			await untilWindow(app, 'w[0] === 11');
 			await page.locator(`${TODAY} rect.block[data-field="meeting"]`).waitFor();
 			await app.idle();
 
@@ -1282,7 +1285,7 @@ describe('the day strip zooms onto an hour range', () => {
 			await app.idle();
 			const box = await bandBox(app);
 			await pinch(page, box, 100, 300);
-			await untilWindow(app, (w) => w[1] - w[0] < 24);
+			await untilWindow(app, 'w[1] - w[0] < 24');
 			await app.idle();
 
 			const seen = await page.locator(UNZOOM).evaluate((el) => {
@@ -1337,7 +1340,7 @@ describe('the day strip zooms onto an hour range', () => {
 
 			// And a tap on it is the whole day.
 			await page.locator(UNZOOM).tap();
-			await untilWindow(app, (w) => w[0] === 0 && w[1] === 24);
+			await untilWindow(app, 'w[0] === 0 && w[1] === 24');
 			await app.idle();
 			assert.equal(await hoursShown(app), 25);
 			assert.deepEqual(app.errors, []);
@@ -1351,7 +1354,7 @@ describe('the day strip zooms onto an hour range', () => {
 			const { page } = app;
 			await app.idle();
 			await pinch(page, await bandBox(app), 100, 300);
-			await untilWindow(app, (w) => w[1] - w[0] < 24);
+			await untilWindow(app, 'w[1] - w[0] < 24');
 			await app.idle();
 			assert.ok((await hoursShown(app)) < 25, 'the pinch did not zoom');
 
@@ -1385,7 +1388,7 @@ describe('the day strip zooms onto an hour range', () => {
 				// stays centred on noon.
 				await page.keyboard.down('Control');
 				await page.mouse.wheel(0, -100);
-				await untilWindow(app, (w) => w[1] - w[0] < 24);
+				await untilWindow(app, 'w[1] - w[0] < 24');
 				await page.keyboard.up('Control');
 				const zoom = await windowHeard(app);
 				assert.ok(
@@ -1400,7 +1403,7 @@ describe('the day strip zooms onto an hour range', () => {
 				// right are later, so the picture moves against the wheel.
 				await page.keyboard.down('Shift');
 				await page.mouse.wheel(0, 200);
-				await untilWindow(app, (w) => w[0] > zoom[0] + 0.5);
+				await untilWindow(app, `w[0] > ${zoom[0] + 0.5}`);
 				await page.keyboard.up('Shift');
 				const panned = await windowHeard(app);
 				assert.ok(
@@ -1421,7 +1424,7 @@ describe('the day strip zooms onto an hour range', () => {
 
 				// The button in the corner: the whole day.
 				await page.locator(UNZOOM).click();
-				await untilWindow(app, (w) => w[0] === 0 && w[1] === 24);
+				await untilWindow(app, 'w[0] === 0 && w[1] === 24');
 				await app.idle();
 				assert.equal(await hoursShown(app), 25);
 				assert.deepEqual(app.errors, []);
@@ -1441,7 +1444,7 @@ describe('the day strip zooms onto an hour range', () => {
 				await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 				await page.keyboard.down('Control');
 				await page.mouse.wheel(0, -200);
-				await untilWindow(app, (w) => w[1] - w[0] < 13);
+				await untilWindow(app, 'w[1] - w[0] < 13');
 				await page.keyboard.up('Control');
 				const zoomed = await windowHeard(app);
 				await app.idle();
@@ -1469,7 +1472,7 @@ describe('the day strip zooms onto an hour range', () => {
 				// the window is one of the strip's declared defaults, so the
 				// act that puts a widget back to them puts the window back.
 				await choose(page, 'strip', 'Reset widget');
-				await untilWindow(app, (w) => w[0] === 0 && w[1] === 24);
+				await untilWindow(app, 'w[0] === 0 && w[1] === 24');
 				await app.idle();
 				assert.equal(await hoursShown(app), 25);
 				assert.deepEqual(app.errors, []);

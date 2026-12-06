@@ -98,14 +98,9 @@
 	 * da-odkpz), each element scrolled saying where (`data-scrolled`), which
 	 * markup alone does not: the copy opens scrolled as the widget was, the
 	 * tail at its newest rows and not its oldest (da-hbq03).
-	 *
-	 * Copied into a document of no window, where an image loads nothing: a clone
-	 * here started each `<img>` again, and one cloned as the page went (`pagehide`)
-	 * Chromium checks against the CSP's `connect-src`, refusing a kept image's
-	 * `data:` (da-j9iix).
 	 */
 	function drawn(body: HTMLElement): string {
-		const copy = document.implementation.createHTMLDocument('').importNode(body, true);
+		const copy = body.cloneNode(true) as HTMLElement;
 		const [all, mirror] = [body, copy].map((el) => el.querySelectorAll('*'));
 		all.forEach((el, i) => (el.scrollTop || el.scrollLeft) && mirror[i].setAttribute('data-scrolled', `${el.scrollLeft} ${el.scrollTop}`));
 		for (const secret of copy.querySelectorAll('[data-secret]')) secret.remove();

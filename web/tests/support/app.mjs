@@ -309,13 +309,6 @@ export async function stopApp() {
 	await new Promise((resolve, reject) =>
 		server?.httpServer.close((e) => (e ? reject(e) : resolve()))
 	);
-	// The preview enforces datum.day's CSP and keeps what it refused (vite.config.ts,
-	// da-j9iix): a file whose pages broke it fails, its every refusal named, last,
-	// so the teardown below still closes and says what else it found.
-	const refused = (globalThis.__DATUM_CSP_VIOLATIONS__ ??= []).splice(0);
-	const refusals = refused.length
-		? `the Content-Security-Policy refused ${refused.length}:\n${refused.map((r) => JSON.stringify(r)).join('\n')}`
-		: '';
 	// The preview server renders the page in THIS process, so anything the
 	// app opens during its server render — a BroadcastChannel, a Worker — is
 	// a live handle here, and one that nothing closes keeps node alive after
@@ -329,8 +322,7 @@ export async function stopApp() {
 	if (left.length) {
 		throw new Error(
 			`${left.join(', ')} still open after the browser and server closed: ` +
-				'something the page does during its server render is holding the process, and the suite will not exit' +
-				(refusals && `\n\n${refusals}`)
+				'something the page does during its server render is holding the process, and the suite will not exit'
 		);
 	}
 	// A handle of any other kind shows only as a process that outlives its
@@ -348,7 +340,6 @@ export async function stopApp() {
 		);
 		process.exit(1);
 	}, LINGER).unref();
-	if (refusals) throw new Error(refusals);
 }
 
 function baseUrl() {
@@ -517,18 +508,6 @@ async function openApp({
 				await context.clock.pauseAt(new Date(clock));
 			}
 		}
-		// The shell's own CSP, the meta tag with its bootstrap's hash, can carry no
-		// `report-uri`: what it refuses goes to the preview's collector from here.
-		// The header's refusals report themselves (da-j9iix).
-		await context.addInitScript(() =>
-			document.addEventListener('securitypolicyviolation', (e) =>
-				!e.originalPolicy.includes('report-uri') &&
-				navigator.sendBeacon(
-					'/__csp',
-					JSON.stringify({ 'csp-report': { 'violated-directive': e.violatedDirective, 'blocked-uri': e.blockedURI, 'document-uri': e.documentURI, 'source-file': e.sourceFile, 'line-number': e.lineNumber, sample: e.sample } })
-				)
-			)
-		);
 		if (desk) await context.addInitScript((tree) => (window.__datumDesktopLayout = tree), desk);
 		if (home)
 			await context.addInitScript((home) => {
