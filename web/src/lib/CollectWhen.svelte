@@ -239,10 +239,13 @@
 	const moment = $derived($pills.some((p) => p.id === MOMENT_ID));
 	const span = $derived($pills.some((p) => p.id === SPAN_ID) ? ($cursor?.span ?? null) : null);
 
-	/** What the time pill says: the sum back from now, or the clock it names, with `-D` after. */
+	/**
+	 * What the time pill says: the sum back from now, or the clock it names, with `-D` after. Not the day:
+	 * that is the `-y` or date pill's, and the bar's, and here it grew the pill a line (da-kjnbj).
+	 */
 	const timeLabel = $derived.by(() => {
 		const c = $pointed;
-		const time = !timePill || !c ? null : c.rel === undefined ? pillSections(c.at).map((s) => s.text).join(' ') : Number.isInteger(c.rel) ? `−${lengthArg(c.rel)}` : timePill.text;
+		const time = !timePill || !c ? null : c.rel === undefined ? pillSections(c.at).at(-1)!.text : Number.isInteger(c.rel) ? `−${lengthArg(c.rel)}` : timePill.text;
 		return [time, allday ? '-D' : null].filter(Boolean).join(' ') || null;
 	});
 	const ahead = $derived(!!span && !!$cursor?.ahead);

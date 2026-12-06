@@ -257,4 +257,41 @@ describe("collect's time options as pills, phone", () => {
 			if (process.env.DATUM_SHOTS) await page.screenshot({ path: `${process.env.DATUM_SHOTS}/collect-when-pills.png` });
 		});
 	});
+
+	// da-kjnbj: `-yy` and a time with seconds grew the handle to three lines, and its «time» over the seconds.
+	test('a -y, a -yy and a time with seconds: the handle and its buttons keep their size, and the «time» over it overlaps nothing', async () => {
+		await at(async ({ page }) => {
+			await fullyOpen(page);
+			await page.evaluate((at) => window.datum.cursor.point({ at: new Date(at), step: 1 }), todayAt(14, 31) + 7000);
+			await pill(page, 'when-time').waitFor();
+			await glided(page);
+			const handle = `${WHEN} .pill[data-pill="time"]`;
+			const sizes = () =>
+				page.locator(WHEN).evaluate((w, handle) => {
+					const r = (e) => e.getBoundingClientRect();
+					const cut = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+					const label = r(w.querySelector('[data-when-label="time"]'));
+					const others = [...w.querySelectorAll(':scope [data-when-clock], :scope .column :is(button.step, [data-part], .pill), :scope [data-when-label="dur"]')];
+					return {
+						said: document.querySelector(handle).innerText.replace(/\s|\u200b/g, ''),
+						sizes: [document.querySelector(handle), ...others].map((e) => [Math.round(r(e).width), Math.round(r(e).height)]),
+						under: others.filter((e) => cut(r(e), label)).map((e) => e.dataset.pill ?? e.dataset.part ?? e.dataset.whenLabel ?? e.innerText)
+					};
+				}, handle);
+			const alone = await sizes();
+			assert.equal(alone.said, '14:31:07');
+			assert.deepEqual(alone.under, [], 'the «time» overlaps with a seconds time alone');
+			await page.locator(`${MORE} [data-yesterday]`).click();
+			for (const ys of ['-y', '-yy']) {
+				if (ys !== '-y') await pill(page, 'when-y').locator('button.remove').click();
+				await until(() => says(page, 'when-y'), (t) => t.trim() === ys);
+				await glided(page);
+				const now = await sizes();
+				const say = JSON.stringify({ alone, now });
+				assert.equal(now.said, '14:31:07', `${ys}: the handle says the day the pill does: ${say}`);
+				assert.deepEqual(now.sizes, alone.sizes, `${ys}: the handle or a button changed size: ${say}`);
+				assert.deepEqual(now.under, [], `${ys}: the «time» overlaps: ${say}`);
+			}
+		});
+	});
 });
