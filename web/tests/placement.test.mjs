@@ -21,8 +21,12 @@ const marks = (field) => `${MODAL} .placement .band g.field[data-field="${field}
 /** The band's day height in pixels (`H` in Placement.svelte), two thirds of the 160 it was (da-y72v8): 22px is 0.2 of a day. */
 const H = 110;
 const round = (n) => Math.round(n * 1000) / 1000;
-/** The numbers a readout says, in its order: the facts in it, not its wording (rule 22). */
-const numbers = (text) => (text.match(/\d+(\.\d+)?/g) ?? []).map(Number);
+/** A slider of the placement (da-rmzxy), by its class: `size`, `width` or `y`. */
+const SLIDER = (name) => `${MODAL} .placement input[type="range"].${name}`;
+/** What a slider reads. */
+const slider = async (page, name) => Number(await page.locator(SLIDER(name)).inputValue());
+/** Move a slider to `v`, an input event as a hand's. */
+const slide = (page, name, v) => page.locator(SLIDER(name)).fill(String(v));
 
 describe('the spec it saves', () => {
 	const base = {
@@ -130,7 +134,7 @@ describe('the Placement tab', () => {
 
 	/** What the band holds over its picture besides the fields' names: nothing at rest, whatever it is called. */
 	const overlays = (page) =>
-		page.locator(`${MODAL} .placement .band`).evaluate((band) => [...band.children].filter((c) => !(c instanceof SVGElement) && !c.matches('.name, .own')).length);
+		page.locator(`${MODAL} .placement .band`).evaluate((band) => [...band.children].filter((c) => !(c instanceof SVGElement) && !c.matches('.name')).length);
 
 	/** The marks' top and bottom on the page. */
 	const extent = (page, field) =>
@@ -148,8 +152,8 @@ describe('the Placement tab', () => {
 		await page.locator(`${MODAL} .placement .band svg[data-context="${context}"]`).waitFor();
 	}
 
-	/** The lane's reset, which has nothing to undo until a lane is chosen. */
-	const LANE_RESET = `${MODAL} .placement button[aria-label="reset the lane"]`;
+	/** The reset of the size and place (da-rmzxy), which has nothing to undo until one is chosen. */
+	const LANE_RESET = `${MODAL} .placement button[aria-label="reset the size and place"]`;
 
 	/** Save, and leave the place: Save stays on the spec (da-hda4j). */
 	async function done(page, saved) {
@@ -169,7 +173,8 @@ describe('the Placement tab', () => {
 
 			let { saved } = await openPlacement(page, 'coffee');
 			assert.equal(await page.locator(LANE_RESET).isDisabled(), true);
-			assert.deepEqual(numbers(await page.locator(`${MODAL} .readout`).innerText()), [Number(hashed.y.toFixed(2)), 0.12], 'its y and h');
+			assert.ok(Math.abs((await slider(page, 'y')) - (hashed.y + 0.06)) < 0.002, 'the y slider at its centre');
+			assert.ok(Math.abs((await slider(page, 'size')) - 0.12) < 0.002, 'the size slider at its height');
 			// Where the hash put it is where the lane is drawn.
 			const band = await page.locator(`${MODAL} .placement .band`).boundingBox();
 			const [top] = await extent(page, 'coffee');
@@ -239,7 +244,8 @@ describe('the Placement tab', () => {
 			await app.run(['start', 'coffee', '-t', '-30']);
 			const hashed = await lane(app, 'coffee');
 			const { saved } = await openPlacement(page, 'coffee');
-			const y = async () => numbers(await page.locator(`${MODAL} .readout`).innerText())[0];
+			/** The lane's top, as the y slider reads its centre. */
+			const y = async () => round((await slider(page, 'y')) - 0.06);
 			const before = await y();
 
 			// Near the start of the day, outside the lane on the side it has room to move to: no mark of the field is there.
@@ -261,7 +267,7 @@ describe('the Placement tab', () => {
 			// A sideways part is ignored, as on a mark.
 			await pull(page, empty, 30, dir * 0.2 * H);
 			const off = await y();
-			assert.equal(off, Number(round(hashed.y + dir * 0.2).toFixed(2)), `moved by the drag: ${before} → ${off}`);
+			assert.ok(Math.abs(off - round(hashed.y + dir * 0.2)) < 0.002, `moved by the drag: ${before} → ${off}`);
 
 			await page.locator(LANE_RESET).click();
 			await page.locator(`${MODAL} .placement .band[data-drawn]`).waitFor();
@@ -292,7 +298,7 @@ describe('the Placement tab', () => {
 			const band = await page.locator(`${MODAL} .placement .band`).boundingBox();
 			const [top] = await extent(page, 'coffee');
 			assert.ok(Math.abs(top - band.y - 1 - resolved.y * H) < 1.5, `${top - band.y} vs ${resolved.y * H}`);
-			assert.match(await page.locator(`${MODAL} .readout`).innerText(), /y 0\.44/);
+			assert.ok(Math.abs((await slider(page, 'y')) - 0.5) < 0.002, 'the y slider at the band\'s centre');
 			await leaveField(page);
 			assert.equal(await saved, null);
 		});
@@ -305,7 +311,7 @@ describe('the Placement tab', () => {
 			const { page } = app;
 			const { saved } = await openField(page, 'brandnew', 'start');
 			await page.locator(`${MODAL} .placement .band svg`).waitFor();
-			/** The sample drawn (da-srrqd) comes to stand at `name`'s lane, as `fields NAME` resolves it, and the field's label beside it. */
+			/** The sample drawn (da-srrqd) comes to stand at `name`'s lane, as `fields NAME` resolves it, and the y slider at its centre. */
 			const boxedAt = async (name) => {
 				const [row] = JSON.parse((await app.run(['fields', name, '--json'])).stdout);
 				await page
@@ -313,9 +319,9 @@ describe('the Placement tab', () => {
 						([name, px, mid]) => {
 							const blocks = [...document.querySelectorAll(`.placement .band g.field[data-field="${name}"] rect.block`)];
 							const top = Math.min(...blocks.map((b) => Number(b.getAttribute('y'))));
-							return Math.abs(parseFloat(document.querySelector('.placement .own')?.style.top) - mid) < 0.5 && Math.abs(top - px) < 1.5;
+							return Math.abs(Number(document.querySelector('.placement input.y')?.value) - mid) < 0.002 && Math.abs(top - px) < 1.5;
 						},
-						[name, row.y * H, (row.y + row.height / 2) * H],
+						[name, row.y * H, row.y + row.height / 2],
 						{ timeout: 5000 }
 					)
 					.catch(() => assert.fail(`never: ${name}'s box and sample at y ${row.y}`));
@@ -340,16 +346,16 @@ describe('the Placement tab', () => {
 	const BE_ANCHOR = `${MODAL} .placement button.be-anchor`;
 
 	// da-y72v8, vividn, 2026-10-28: «have a toggleble button next to the "context" button: [⚓ be anchor]. Only show
-	// this button for on/off and switch fields».
-	test('«⚓ be anchor» stands beside the context button on an on/off or a switch field, and not on an occurrence', async () => {
+	// this button for on/off and switch fields». Both under the band since da-rmzxy.
+	test('«⚓ be anchor» stands with the context button on an on/off or a switch field, and not on an occurrence', async () => {
 		await onSeam(async (app) => {
 			const { page } = app;
 			for (const [field, verb, shown] of [['pill', 'occur', 0], ['light', 'start', 1], ['mood', 'switch', 1]]) {
 				await app.run(['track', field, '--verb', verb]);
 				const { saved } = await openPlacement(page, field);
 				assert.equal(await page.locator(BE_ANCHOR).count(), shown, verb);
-				// Beside the context button, in the row above the band.
-				if (shown) assert.equal(await page.locator(`${MODAL} .placement .top button.around + button.be-anchor`).count(), 1);
+				// On the context button's line, under the band.
+				if (shown) assert.equal(await page.locator(`${MODAL} .placement .foot:has(button.around) button.be-anchor`).count(), 1);
 				await leaveField(page);
 				assert.equal(await saved, null);
 			}
@@ -474,7 +480,7 @@ describe('the Placement tab', () => {
 			const { saved } = await openPlacement(page, 'coffee');
 			await page.locator(PICKER).selectOption('mood');
 			// 0.6 was under mood: it is put inside it, at its foot, 0.1 of 0.25 tall.
-			assert.match(await page.locator(`${MODAL} .readout`).innerText(), /on mood · ×0\.4/);
+			assert.match(await page.locator(`${MODAL} .placement .anchor`).innerText(), /mood[\s\S]*on · ×0\.4/);
 			// The bar's box is drawn in mood's frame: 0.4 of the band, at its foot.
 			await tap(page, 'coffee');
 			const band = await page.locator(`${MODAL} .placement .band`).boundingBox();
@@ -503,9 +509,10 @@ describe('the Placement tab', () => {
 			await setPlace(app, 'coffee', { relative_to: 'nobody' });
 			const { saved: dismissed } = await openPlacement(page, 'coffee');
 			assert.match(await page.locator(`${MODAL} .placement .anchor`).innerText(), /⚓ nobody/);
-			// It names the anchor, and the y it is drawn at instead.
-			const readout = await page.locator(`${MODAL} .readout`).innerText();
-			for (const fact of [/\bnobody\b/, /\d\.\d\d/]) assert.match(readout, fact);
+			// It names the anchor, and the y slider stands where it is drawn instead.
+			assert.equal(await page.locator(`${MODAL} .placement .anchor .relation`).count(), 1);
+			const free = await lane(app, 'coffee');
+			assert.ok(Math.abs((await slider(page, 'y')) - (free.y + free.height / 2)) < 0.002, 'the y slider at the lane drawn');
 			await leaveField(page);
 			assert.equal(await dismissed, null);
 		});
@@ -527,7 +534,8 @@ describe('the Placement tab', () => {
 			let { saved } = await openPlacement(page, 'coffee');
 			const dots = page.locator(`${MODAL} .band g.field[data-field="coffee"] .point-fg`);
 			assert.equal(await dots.count(), 8, 'the sample');
-			assert.equal(await page.locator(`${MODAL} input[type="range"]`).count(), 0, 'no sliders');
+			// da-rmzxy: a size slider and a y slider, the width's not out while the dot is locked and round.
+			assert.deepEqual([await page.locator(SLIDER('size')).count(), await page.locator(SLIDER('y')).count(), await page.locator(SLIDER('width')).count()], [1, 1, 0]);
 			assert.equal(await overlays(page), 0, 'no box at rest');
 			await tap(page, 'coffee');
 			assert.equal(await page.locator(`${BOX}.dot`).count(), 1, 'the box is the dot, not the lane');
@@ -563,17 +571,20 @@ describe('the Placement tab', () => {
 			// The lane is 0.2 of the day; the dot the standard 0.08 of it.
 			const D = 0.08 * H;
 			await fits(D, D, 'as saved');
-			const dims = () => page.locator(`${MODAL} .placement .size .dims`).innerText();
-			assert.deepEqual(numbers(await dims()), [1, 1], 'width by height');
+			/** The dot's width and height over the standard's, as the sliders read them (log₂). */
+			const dims = async () => [2 ** (await slider(page, 'width')), 2 ** (await slider(page, 'size'))].map((n) => Number(n.toFixed(2)));
+			assert.equal(2 ** (await slider(page, 'size')), 1, 'the standard size');
 
 			// The lock is on until it is turned off (da-y72v8).
 			const lock = page.locator(`${MODAL} .placement button[aria-label="lock the dot's aspect"]`);
 			assert.equal(await lock.getAttribute('aria-pressed'), 'true');
 			await lock.click();
 			assert.equal(await lock.getAttribute('aria-pressed'), 'false');
+			// Unlocked, the width slider slides out over 200 ms, moving the band down: measured once it is still (da-rmzxy).
+			await page.waitForFunction(() => document.querySelector('.placement').getAnimations({ subtree: true }).length === 0);
 			await size(0, 1, 0, 8);
 			await fits(D, D + 16, 'the bottom edge grows it about its centre, its width alone');
-			assert.deepEqual(numbers(await dims()), [1, Number(((D + 16) / D).toFixed(2))], 'taller, as wide');
+			assert.deepEqual(await dims(), [1, Number(((D + 16) / D).toFixed(2))], 'taller, as wide');
 
 			await lock.click();
 			await size(1, 0, 8, 0);
@@ -594,7 +605,7 @@ describe('the Placement tab', () => {
 			({ saved } = await openPlacement(page, 'coffee'));
 			await tap(page, 'coffee');
 			await fits(w, h, 'drawn by the CLI');
-			await page.locator(`${MODAL} .placement button[aria-label="reset the dot's size"]`).click();
+			await page.locator(LANE_RESET).click();
 			await fits(D, D, 'reset');
 			await done(page, saved);
 			shown = await spec(app, 'coffee');
@@ -610,6 +621,8 @@ describe('the Placement tab', () => {
 		/** Drag row `i`'s sample label to the snap dot of `at`, from the label's middle, and let go. */
 		async function dragTo(page, i, at) {
 			const label = page.locator(`${row(i)} .sample-label`);
+			// In view: a mouse off the page reaches nothing, and the sliders made the placement taller (da-rmzxy).
+			await page.locator(`${row(i)} svg.sample`).evaluate((el) => el.scrollIntoView({ block: 'center' }));
 			const from = await label.boundingBox();
 			const to = await page.locator(`${row(i)} .spot[data-spot="${at}"]`).boundingBox();
 			await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
@@ -684,7 +697,8 @@ describe('the Placement tab', () => {
 			let { saved } = await openPlacement(page, 'coffee');
 			const band = () => page.locator(`${MODAL} .placement .band`).boundingBox();
 			await pinch(page, await band(), 30, 90);
-			assert.deepEqual(numbers(await page.locator(`${MODAL} .placement .size .dims`).innerText()), [3, 3], 'three times the size, its shape kept');
+			assert.equal(Number((2 ** (await slider(page, 'size'))).toFixed(2)), 3, 'three times the size');
+			assert.equal(await page.locator(SLIDER('width')).count(), 0, 'its shape kept');
 			await page.locator(`${MODAL} .placement .band[data-drawn]`).waitFor();
 			const tall = await page.locator(`${MODAL} .band g.field[data-field="coffee"] .point-fg`).last().evaluate((d) => d.getBoundingClientRect().height);
 			assert.ok(Math.abs(tall - 3 * D) < 1, `the dot drawn ${tall}px, three times ${D}`);
@@ -928,7 +942,8 @@ describe('the Placement tab', () => {
 
 	// da-woyqh, vividn, 2026-10-30: «the placement widget should allow completely hiding».
 	describe('the eye', () => {
-		const EYE = `${MODAL} .placement button.eye`;
+		/** The eye, beside the color and the symbol since da-rmzxy. */
+		const EYE = `${MODAL} .row:has(.label.near) button.eye`;
 		/** The fields each picture draws, as the CLI says. */
 		const pictures = async (app) => {
 			const day = JSON.parse((await app.run(['dayview', '--show', 'json'])).stdout);
@@ -949,10 +964,15 @@ describe('the Placement tab', () => {
 				let { saved } = await openPlacement(page, 'walk');
 				assert.equal(await page.locator(EYE).getAttribute('aria-pressed'), 'false', 'open');
 				assert.equal(await page.locator(`${EYE} circle`).count(), 1, 'an open eye has a pupil');
+				// vividn, 2026-12-06: «put "visible", change it to "hidden" when the eye is closed» (da-rmzxy).
+				assert.equal((await page.locator(EYE).innerText()).trim(), 'visible');
 				await onBand(page, 'walk').waitFor();
+				await tap(page, 'walk');
 				await page.locator(EYE).click();
 				assert.equal(await page.locator(EYE).getAttribute('aria-pressed'), 'true', 'closed');
+				assert.equal(await page.locator(BOX).count(), 0, 'no box left round marks no longer drawn');
 				assert.equal(await page.locator(`${EYE} circle`).count(), 0, 'a closed eye has none');
+				assert.equal((await page.locator(EYE).innerText()).trim(), 'hidden');
 				await onBand(page, 'walk').waitFor({ state: 'detached' });
 				await leaveField(page);
 				await saved;
@@ -1026,7 +1046,7 @@ describe('the Placement tab', () => {
 				await page.locator(`${MODAL} .placement .band[data-drawn]`).waitFor();
 				const words = await page.locator(`${MODAL} .placement`).innerText();
 				assert.doesNotMatch(words, /hidden/i, words);
-				assert.equal(await page.locator(`${MODAL} .placement button.eye`).count(), 1, 'one eye, the field\'s own');
+				assert.equal(await page.locator(`${MODAL} button.eye`).count(), 1, 'one eye, the field\'s own');
 				assert.equal(await page.locator(`${MODAL} .placement`).getByRole('button', { name: /walk|cook/ }).count(), 0, 'nothing names a hidden field');
 				await leaveField(page);
 			});
@@ -1083,7 +1103,7 @@ describe('the Placement tab', () => {
 			await tap(page, 'coffee');
 			await pull(page, await handle(page, 'top'), 0, -H);
 			await pull(page, await handle(page, 'bottom'), 0, H);
-			assert.deepEqual(numbers(await page.locator(`${MODAL} .readout`).innerText()), [0, 1], 'the bar the whole day');
+			assert.deepEqual([await slider(page, 'y'), await slider(page, 'size')], [0.5, 1], 'the bar the whole day');
 			await kind('occur');
 
 			await tap(page, 'coffee');
@@ -1110,12 +1130,110 @@ describe('the Placement tab', () => {
 		});
 	});
 
-	test('a block field has no size to set', async () => {
+	// da-rmzxy, vividn, 2026-12-06: «beneath this row put a "size" slider that changes the dot or bars size» / «on
+	// the left side of the placement widget, put a vertical slider that lets you adjust the y placement».
+	test("a bar's size and y sliders write what a drag writes, and a drag moves them; the reset puts back both", async () => {
 		await onSeam(async (app) => {
+			const { page } = app;
 			await app.run(['track', 'work', '--verb', 'start']);
-			const { saved } = await openPlacement(app.page, 'work');
-			assert.equal(await app.page.locator(`${MODAL} .size`).count(), 0);
-			await leaveField(app.page);
+			await setPlace(app, 'work', { y: 0.3, height: 0.2 });
+			await app.run(['start', 'work', '-t', '-30']);
+			let { saved } = await openPlacement(page, 'work');
+			assert.deepEqual([await slider(page, 'y'), await slider(page, 'size')], [0.4, 0.2], 'its centre and its height');
+			await slide(page, 'size', 0.1);
+			await slide(page, 'y', 0.7);
+			await done(page, saved);
+			let shown = await spec(app, 'work');
+			assert.deepEqual([shown.y, shown.height], [0.65, 0.1], 'half as tall about its middle, then its centre at 0.7');
+
+			({ saved } = await openPlacement(page, 'work'));
+			await drag(page, 'work', -0.2 * H);
+			assert.ok(Math.abs((await slider(page, 'y')) - 0.5) < 0.002, 'a drag moves the y slider');
+			await tap(page, 'work');
+			await pull(page, await handle(page, 'bottom'), 0, 0.1 * H);
+			assert.ok(Math.abs((await slider(page, 'size')) - 0.2) < 0.002, 'an edge moves the size slider');
+			await done(page, saved);
+			shown = await spec(app, 'work');
+			assert.deepEqual([shown.y, shown.height], [0.45, 0.2]);
+
+			({ saved } = await openPlacement(page, 'work'));
+			await page.locator(LANE_RESET).click();
+			await done(page, saved);
+			shown = await spec(app, 'work');
+			assert.deepEqual([shown.y, shown.height], [undefined, undefined], 'back to the lane its name gives');
+		});
+	});
+
+	// da-rmzxy, vividn, 2026-12-06, 16:55: «to the right next to the new size slider, for moment dots, move the lock apsect
+	// ratio button ... When aspect ratio is unlocked animate a second slider sliding out beneath the first one ...
+	// "1:1", which resets the second slider to be equal to the first ... If the two aspects are 1:1, then remove the
+	// second slider».
+	test("a dot's size slider writes its scale; unlocked, a width slider writes its aspect, kept out while it is not round", async () => {
+		await onSeam(async (app) => {
+			const { page } = app;
+			await app.run(['track', 'pill', '--verb', 'occur']);
+			await setPlace(app, 'pill', { y: 0.3, height: 0.2 });
+			let { saved } = await openPlacement(page, 'pill');
+			const lock = page.locator(`${MODAL} .placement button[aria-label="lock the dot's aspect"]`);
+			const width = page.locator(SLIDER('width'));
+			// The lock stands right of the size slider, on its line.
+			assert.equal(await page.locator(`${MODAL} .placement .row:has(input.size) input.size ~ button[aria-label="lock the dot's aspect"]`).count(), 1);
+
+			await slide(page, 'size', 1);
+			assert.equal(await width.count(), 0, 'locked and round: one slider');
+			await lock.click();
+			await width.waitFor();
+			assert.equal(2 ** (await slider(page, 'width')), 2, 'the width slider reads the width, twice the standard');
+			await slide(page, 'width', 2);
+			await slide(page, 'size', 0);
+			// Unlocked, each side alone: four wide, one tall.
+			await lock.click();
+			assert.equal(await width.count(), 1, 'locked, not round: still out');
+			await slide(page, 'size', 1);
+			assert.equal(2 ** (await slider(page, 'width')), 8, 'locked, the width scales with the size');
+			await done(page, saved);
+			let shown = await spec(app, 'pill');
+			assert.deepEqual([shown.symbol_scale, shown.symbol_aspect, shown.y, shown.height], [2, 4, 0.3, 0.2], 'the scale and the aspect, the lane left');
+
+			({ saved } = await openPlacement(page, 'pill'));
+			await lock.click();
+			await page.locator(`${MODAL} .placement .row:has(input.width) button`, { hasText: '1:1' }).click();
+			assert.equal(await width.count(), 1, 'unlocked: out though round');
+			await lock.click();
+			await width.waitFor({ state: 'detached' });
+			// A drag of the dot's bottom edge moves the size slider.
+			await tap(page, 'pill');
+			const before = await slider(page, 'size');
+			await pull(page, await handle(page, '0,1'), 0, 8);
+			assert.ok((await slider(page, 'size')) > before, 'the handle moves the size slider');
+			await done(page, saved);
+			shown = await spec(app, 'pill');
+			assert.equal('symbol_aspect' in shown, false, 'round again');
+		});
+	});
+
+	// da-rmzxy: «remove the 1.00x1.00 text entirely, same with the y and h text» / «remove the field label on the right
+	// hand side» / «move the context button to the lower right coner under the placement widget» / «add a little
+	// "example data: how your data will be displayed" in the lower right hand corner».
+	test('the band prints no numbers and names no field of its own; the context button and the caption stand under it, at its right', async () => {
+		await onSeam(async (app) => {
+			const { page } = app;
+			await app.run(['track', 'pill', '--verb', 'occur']);
+			const { saved } = await openPlacement(page, 'pill');
+			const words = await page.locator(`${MODAL} .placement`).innerText();
+			assert.doesNotMatch(words, /\d\.\d\d/, 'no readout');
+			assert.equal(await page.locator(`${MODAL} .placement .band span`).evaluateAll((all) => all.filter((s) => s.textContent === 'pill').length), 0, 'no label of its own');
+			const band = await page.locator(`${MODAL} .placement .band`).boundingBox();
+			const around = await page.locator(`${MODAL} .placement button.around`).boundingBox();
+			const caption = await page.locator(`${MODAL} .placement .caption`).boundingBox();
+			assert.ok(around.y >= band.y + band.height, 'the context button under the band');
+			assert.ok(Math.abs(around.x + around.width - (band.x + band.width)) < 1.5, 'at its right');
+			assert.ok(caption.x + caption.width <= around.x && Math.abs(caption.y + caption.height / 2 - (around.y + around.height / 2)) < 2, 'the caption just left of it');
+			// The reset in the corner outside the band: left of the size slider, over the y slider.
+			const [reset, size, y] = await Promise.all([LANE_RESET, SLIDER('size'), SLIDER('y')].map((sel) => page.locator(sel).boundingBox()));
+			assert.ok(reset.x + reset.width <= size.x && reset.y + reset.height <= y.y && reset.x + reset.width <= band.x, 'left of the size slider, above the y slider');
+			assert.ok(y.x + y.width <= band.x, 'the y slider at the band\'s left');
+			await leaveField(page);
 			assert.equal(await saved, null);
 		});
 	});

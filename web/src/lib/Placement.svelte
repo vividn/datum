@@ -32,10 +32,10 @@
 	sizes the dot about its centre, writing
 	`symbol_scale` (the dot's height over the standard dot's, so a field tied
 	to this one stays put) and `symbol_aspect`. The lock, on until turned off,
-	keeps width over height, the reset puts back a round dot of the standard
-	size, whatever the lane (da-ijjjn) — which is how tall every view draws
-	it, as a fraction of the day. The lane's own reset puts back the lane it
-	has with no `y` or `height` (da-y72v8). A drag of the dot moves its centre
+	keeps width over height, and the reset puts back a round dot of the
+	standard size, whatever the lane (da-ijjjn) — which is how tall every view
+	draws it, as a fraction of the day — and the lane it has with no `y` or
+	`height` (da-y72v8), one reset since da-rmzxy. A drag of the dot moves its centre
 	anywhere in the day, the lane narrowed where it would leave it: a lane a
 	bar left tall is no edge a dot can be held by (da-u3sq2).
 
@@ -47,15 +47,20 @@
 	database holds. It is asked again whenever the spec changes, but not
 	while a drag is under way: the drawn marks are carried there meanwhile.
 
-	The eye (da-woyqh), vividn, 2026-10-30: «the placement widget should allow
-	completely hiding»: closed, the field is drawn on no picture, dayview or
-	nowview, its `render` false on the spec, so every copy agrees; it still
-	logs and is still in the tail, stats and the collect widget. Lanes are
-	fractions of the day, so no other field moves: the room is simply no
-	longer drawn on. The fields hidden are listed under the band, each with
-	its eye closed: a click draws it again at once, a save of that field and
-	not of the form's, and its name opens its setup. A field under a template
-	writes `render` true, or the template's own would show through.
+	The eye (da-woyqh), which hides the field from every picture by `render`
+	false, is the form's, beside its color and symbol (`FieldForm.svelte`,
+	da-rmzxy).
+
+	Sliders do what the drags do (da-rmzxy), vividn, 2026-12-06, each writing
+	the drag's value so each moves the other: «size» over the band, a dot's
+	`symbol_scale` or a bar's lane height about its middle, as a pinch; «y»
+	down its left, the lane's centre. A dot's aspect lock stands right of the
+	size slider; unlocked, or locked while the dot is not round, a «width»
+	slider slides out under it, «1:1» making it round. The reset at the corner
+	of the two puts back the size and place the name gives. No numbers are
+	printed, and the band names no field of its own: the field's marks are
+	what it shows. The context button is under the band at its right, after
+	a caption saying the marks are example data.
 
 	What is drawn around the field is the layers' above the band (da-jc8ic),
 	cycled by a click and opened on «context» each time: «context», the
@@ -83,6 +88,7 @@
 -->
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import { slide as unroll } from 'svelte/transition';
 	import { on } from 'svelte/events';
 	import { inlineSvg } from './svgSafe.js';
 	import { bandArgv, fieldArgv, fieldsArgv } from './calls.js';
@@ -163,12 +169,6 @@
 		listed = true;
 	}
 	onMount(list);
-
-	/** A `render` as the dayview reads it, which the nowview shares unless a kit's map says otherwise. */
-	const hides = (render: Place['render']) => render === false || (typeof render === 'object' && render.dayview === false);
-	/** The `render` an open eye writes for a field: none, but for a template's, whose own would show through. */
-	const opened = (name: string) => (lanes[name]?.spec?.template ? true : undefined);
-	const hidden = $derived(hides(place.render));
 
 	/** What the band is to draw, and what it was last asked to. */
 	let want = '';
@@ -296,7 +296,13 @@
 	 * all set or none (`validate_anchor_triple`), and a half one is drawn free.
 	 */
 	const unplace = () =>
-		(place = place.relative_to ? { ...place, anchor_pos_ratio: 0, anchor_size_ratio: 1 } : { ...place, y: undefined, height: undefined });
+		(place = {
+			...place,
+			...(place.relative_to ? { anchor_pos_ratio: 0, anchor_size_ratio: 1 } : { y: undefined, height: undefined }),
+			// And a round dot of the standard size: one reset for both (da-rmzxy).
+			symbol_scale: undefined,
+			symbol_aspect: undefined
+		});
 	const placed = $derived(
 		place.relative_to ? (place.anchor_pos_ratio ?? 0) !== 0 || (place.anchor_size_ratio ?? 1) !== 1 : place.y !== undefined || place.height !== undefined
 	);
@@ -396,6 +402,11 @@
 		}
 	}
 
+	// Hidden by the form's eye, the field has no marks to box (da-rmzxy).
+	$effect.pre(() => {
+		if (place.render === false || (typeof place.render === 'object' && place.render.dayview === false)) sel = null;
+	});
+
 	// The band is drawn by the spec as the form holds it, freed at the lane
 	// as it stands, so the field is drawn where its box is, tied or not.
 	$effect.pre(() => {
@@ -450,6 +461,42 @@
 		}
 	});
 
+	// ---- the sliders (da-rmzxy): each writes what a drag of the band writes, so each moves the other ----
+	const lg = Math.log2;
+	/** A dot's size, as the slider reads it: log₂ of its scale, between the thinnest the band leaves and the frame's height. */
+	const SCALES = $derived({ min: lg((MIN * frame.h) / STANDARD_DOT), max: lg(frame.h / STANDARD_DOT) });
+	/** The lane's centre, in the frame. */
+	const centre = $derived(lane.y + lane.h / 2);
+
+	/** The size slider: a dot's height, its width kept unless locked; a bar's height about its middle, as a pinch sizes it. */
+	function sized(v: number) {
+		if (occur) {
+			const s = 2 ** v;
+			place = { ...place, symbol_scale: factor(s), symbol_aspect: locked ? place.symbol_aspect : factor((scale * aspect) / s) };
+		} else {
+			const tall = clamp(v * frame.h, MIN * frame.h, frame.h);
+			put(clamp(centre - tall / 2, frame.y, frame.y + frame.h - tall), tall);
+		}
+	}
+	/** The width slider: a dot's width, its height scaled with it while locked. */
+	function widened(v: number) {
+		const w = 2 ** v;
+		place = locked ? { ...place, symbol_scale: factor(w / aspect) } : { ...place, symbol_aspect: factor(w / scale) };
+	}
+	/** The y slider: the lane's centre, as a drag of the band moves it. */
+	function moved(v: number) {
+		const [lo, hi, min] = [frame.y, frame.y + frame.h, MIN * frame.h];
+		const c = frame.y + v * frame.h;
+		if (occur) {
+			const at = clamp(c, lo + min / 2, hi - min / 2);
+			const tall = Math.min(lane.h, 2 * (at - lo), 2 * (hi - at));
+			put(at - tall / 2, tall);
+		} else put(clamp(c - lane.h / 2, lo, hi - lane.h), lane.h);
+	}
+	/** The width slider is out while the lock is open or the dot is not round: so never under a finger. */
+	const wide = $derived(occur && (!locked || aspect !== 1));
+	const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 	const relation = $derived(
 		!anchor
 			? ''
@@ -461,80 +508,78 @@
 	);
 </script>
 
-{#snippet eye(open: boolean)}
-	<svg viewBox="0 0 16 16" aria-hidden="true">
-		{#if open}
-			<path d="M1.5 8 Q8 1.5 14.5 8 Q8 14.5 1.5 8Z" />
-			<circle class="fill" cx="8" cy="8" r="2.4" />
-		{:else}
-			<path d="M1.5 6.5 Q8 12.5 14.5 6.5 M4 9.6 2.8 11.4 M8 11 V13.3 M12 9.6 13.2 11.4" />
-		{/if}
-	</svg>
-{/snippet}
-
 <svelte:window onpointermove={slide} onpointerup={release} onpointercancel={() => drag?.mode !== 'pinch' && (drag = null)} />
 
 <!-- It drags itself: a sideways drag in it is never the pane's tab swipe (`data-pans`, PaneFrame.svelte; da-4t0yn). -->
+<!-- A grid: the reset and the y slider in the first column, the size sliders and the band in the second (da-rmzxy). -->
 <div class="placement" data-pans="x">
-	<div class="top">
-		<button
-			type="button"
-			class="eye icon toggle"
-			aria-label="hide {field} from the pictures"
-			title={hidden ? 'hidden from the pictures, its data kept: click to draw it' : 'drawn on the pictures: click to hide it, its data kept'}
-			aria-pressed={hidden}
-			onclick={() => ([place, sel] = [{ ...place, render: hidden ? opened(field) : false }, null])}
-		>
-			{@render eye(!hidden)}
-		</button>
-		<button
-			type="button"
-			class="around toggle"
-			data-context={AROUND[around].context}
-			aria-label="what is drawn around {field}: {AROUND[around].label}; click for the next"
-			title="what is drawn around {field}: click for the next"
-			onclick={() => ([around, sel] = [(around + 1) % AROUND.length, null])}
-		>
-			<!-- This field on top, and a layer for each thing more behind it. -->
-			<!-- Lowered by half of each layer not drawn, so the stack is centred at every level. -->
-			<svg viewBox="0 0 16 16" aria-hidden="true">
-				<g transform="translate(0 {(2 - around) * 1.5})">
-					<path class="fill" d="M8 1.5 14.5 5 8 8.5 1.5 5Z" />
-					{#if around > 0}<path d="M1.5 8 8 11.5 14.5 8" />{/if}
-					{#if around > 1}<path d="M1.5 11 8 14.5 14.5 11" />{/if}
-				</g>
-			</svg>
-			<!-- Every label in one cell, the others hidden, so the button is as wide whichever it reads. -->
-			<span class="labels">
-				{#each AROUND as a, i (a.context)}<span class:shown={i === around}>{a.label}</span>{/each}
-			</span>
-		</button>
-		{#if !occur && !anchored.length}
+	<button
+		type="button"
+		class="icon reset"
+		aria-label="reset the size and place"
+		title="back to the size and place its name gives it"
+		disabled={!placed && scale === 1 && aspect === 1}
+		onclick={unplace}
+	>
+		<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8 A4.5 4.5 0 1 0 5 4.6 M5 1.8 V4.6 H2.2" /></svg>
+	</button>
+	<p class="row">
+		<span class="word">size</span>
+		<input
+			type="range"
+			class="size"
+			aria-label={occur ? "the dot's size" : "the bar's size"}
+			step="0.001"
+			min={occur ? SCALES.min : MIN}
+			max={occur ? SCALES.max : 1}
+			value={occur ? lg(scale) : lane.h / frame.h}
+			oninput={(e) => sized(+e.currentTarget.value)}
+		/>
+		{#if occur}
 			<button
 				type="button"
-				class="be-anchor toggle"
-				aria-pressed={!!place.anchorable}
-				title="place other fields relative to this one"
-				onclick={() => (place = { ...place, anchorable: !place.anchorable || undefined })}>⚓ be anchor</button
+				class="toggle"
+				aria-label="lock the dot's aspect"
+				title={locked ? 'aspect locked: sizing keeps its shape' : 'aspect free: each side sizes alone'}
+				aria-pressed={locked}
+				onclick={() => (locked = !locked)}
 			>
+				<svg class="lock" viewBox="0 0 16 16" aria-hidden="true">
+					<rect x="3.5" y="7.5" width="9" height="6.5" rx="1" />
+					<path d={locked ? 'M5.5 7.5 V5 A2.5 2.5 0 0 1 10.5 5 V7.5' : 'M5.5 7.5 V5 A2.5 2.5 0 0 1 10.5 5 V5.5'} />
+				</svg>
+				aspect
+			</button>
 		{/if}
-		<div class="tie">
-			{#if place.relative_to}
-				<span class="anchor">
-					⚓ <button type="button" class="link" onclick={() => onopen(place.relative_to ?? '')}>{place.relative_to}</button>
-					<button type="button" class="unanchor" aria-label="unanchor from {place.relative_to}" onclick={() => put(lane.y, lane.h, '')}>×</button>
-				</span>
-			{:else if anchors.length}
-				<select aria-label="anchor to a field" value="" onchange={(e) => tie(e.currentTarget.value)}>
-					<option value="">anchor to</option>
-					{#each anchors as name (name)}
-						<option value={name}>⚓ {name}</option>
-					{/each}
-				</select>
-			{/if}
-		</div>
-	</div>
+	</p>
+	{#if wide}
+		<p class="row width" transition:unroll={{ duration: still() ? 0 : 200 }}>
+			<span class="word">width</span>
+			<input
+				type="range"
+				class="width"
+				aria-label="the dot's width"
+				step="0.001"
+				min={SCALES.min}
+				max={SCALES.max}
+				value={lg(scale * aspect)}
+				oninput={(e) => widened(+e.currentTarget.value)}
+			/>
+			<button type="button" class="toggle" title="as wide as it is tall" onclick={() => (place = { ...place, symbol_aspect: undefined })}>1:1</button>
+		</p>
+	{/if}
 
+	<input
+		type="range"
+		class="y"
+		aria-label="where in the day"
+		style:height="{H}px"
+		min="0"
+		max="1"
+		step="0.001"
+		value={(centre - frame.y) / frame.h}
+		oninput={(e) => moved(+e.currentTarget.value)}
+	/>
 	<!-- A finger anywhere on it drags the lane, and does not scroll the dialog. -->
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
@@ -554,12 +599,11 @@
 		{#each named.filter((n) => n !== field && lanes[n]) as name (name)}
 			<span class="name" style:top="{px(lanes[name].y)}px">{name}</span>
 		{/each}
-		{#if !hidden}<span class="own" style:top="{px(lane.y + lane.h / 2)}px">{field}</span>{/if}
 		{#if sel && occur}
 			<div
 				class="box dot"
 				data-field={field}
-				style:top="{px(lane.y + lane.h / 2) - dotH / 2}px"
+				style:top="{px(centre) - dotH / 2}px"
 				style:left="{sel.x + sel.w / 2 - dotW / 2}px"
 				style:height="{dotH}px"
 				style:width="{dotW}px"
@@ -603,77 +647,132 @@
 		{/if}
 	</div>
 
-	{#snippet reset(what: string, disabled: boolean, onclick: () => void)}
-		<button type="button" class="icon" aria-label="reset {what}" title="reset {what}" {disabled} {onclick}>
-			<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8 A4.5 4.5 0 1 0 5 4.6 M5 1.8 V4.6 H2.2" /></svg>
-		</button>
-	{/snippet}
-
-	{#if occur}
-		<p class="row size">
-			{@render reset("the dot's size", scale === 1 && aspect === 1, () => (place = { ...place, symbol_scale: undefined, symbol_aspect: undefined }))}
+	<div class="foot">
+		{#if !occur && !anchored.length}
 			<button
 				type="button"
-				class="icon toggle"
-				aria-label="lock the dot's aspect"
-				title={locked ? 'aspect locked: sizing keeps its shape' : 'aspect free: each side sizes alone'}
-				aria-pressed={locked}
-				onclick={() => (locked = !locked)}
+				class="be-anchor toggle"
+				aria-pressed={!!place.anchorable}
+				title="place other fields relative to this one"
+				onclick={() => (place = { ...place, anchorable: !place.anchorable || undefined })}>⚓ be anchor</button
 			>
-				<svg viewBox="0 0 16 16" aria-hidden="true">
-					<rect x="3.5" y="7.5" width="9" height="6.5" rx="1" />
-					<path d={locked ? 'M5.5 7.5 V5 A2.5 2.5 0 0 1 10.5 5 V7.5' : 'M5.5 7.5 V5 A2.5 2.5 0 0 1 10.5 5 V5.5'} />
-				</svg>
-			</button>
-			<span class="dims">{(scale * aspect).toFixed(2)} × {scale.toFixed(2)}</span>
-		</p>
-	{/if}
+		{/if}
+		{#if place.relative_to}
+			<span class="anchor">
+				⚓ <button type="button" class="link" onclick={() => onopen(place.relative_to ?? '')}>{place.relative_to}</button>
+				<button type="button" class="unanchor" aria-label="unanchor from {place.relative_to}" onclick={() => put(lane.y, lane.h, '')}>×</button>
+				<span class="relation">
+					{#if anchor}{relation} · ×{place.anchor_size_ratio ?? 1}{:else}which has no spec: drawn free{/if}
+				</span>
+			</span>
+		{:else if anchors.length}
+			<select aria-label="anchor to a field" value="" onchange={(e) => tie(e.currentTarget.value)}>
+				<option value="">anchor to</option>
+				{#each anchors as name (name)}
+					<option value={name}>⚓ {name}</option>
+				{/each}
+			</select>
+		{/if}
+		<span class="caption">example data: how your data will be displayed</span>
+		<button
+			type="button"
+			class="around toggle"
+			data-context={AROUND[around].context}
+			aria-label="what is drawn around {field}: {AROUND[around].label}; click for the next"
+			title="what is drawn around {field}: click for the next"
+			onclick={() => ([around, sel] = [(around + 1) % AROUND.length, null])}
+		>
+			<!-- This field on top, and a layer for each thing more behind it. -->
+			<!-- Lowered by half of each layer not drawn, so the stack is centred at every level. -->
+			<svg viewBox="0 0 16 16" aria-hidden="true">
+				<g transform="translate(0 {(2 - around) * 1.5})">
+					<path class="fill" d="M8 1.5 14.5 5 8 8.5 1.5 5Z" />
+					{#if around > 0}<path d="M1.5 8 8 11.5 14.5 8" />{/if}
+					{#if around > 1}<path d="M1.5 11 8 14.5 14.5 11" />{/if}
+				</g>
+			</svg>
+			<!-- Every label in one cell, the others hidden, so the button is as wide whichever it reads. -->
+			<span class="labels">
+				{#each AROUND as a, i (a.context)}<span class:shown={i === around}>{a.label}</span>{/each}
+			</span>
+		</button>
+	</div>
 
-	<MarkLabels
-		labels={place.labels ?? []}
-		onchange={(labels) => (place = { ...place, labels: labels.length ? labels : undefined })}
-		{field}
-		bar={!occur}
-		{keys}
-		states={spec?.allowed_states ?? []}
-		color={spec?.color ?? null}
-	/>
-
-	<p class="row readout">
-		{@render reset('the lane', !placed, unplace)}
-		<span>
-			{#if anchor}
-				{relation} {place.relative_to} · ×{place.anchor_size_ratio ?? 1}
-			{:else if place.relative_to}
-				anchored to {place.relative_to}, which has no spec — drawn free at y {lane.y.toFixed(2)}
-			{:else}
-				y {lane.y.toFixed(2)}, h {lane.h.toFixed(2)}
-			{/if}
-		</span>
-	</p>
+	<div class="wide">
+		<MarkLabels
+			labels={place.labels ?? []}
+			onchange={(labels) => (place = { ...place, labels: labels.length ? labels : undefined })}
+			{field}
+			bar={!occur}
+			{keys}
+			states={spec?.allowed_states ?? []}
+			color={spec?.color ?? null}
+		/>
+	</div>
 
 	{#if anchored.length}
-		<p class="anchorees">
+		<p class="anchorees wide">
 			⚓ anchors: {#each anchored as name, i (name)}{#if i},{' '}{/if}<button type="button" class="link" onclick={() => onopen(name)}>{name}</button>{/each}
 		</p>
 	{/if}
 </div>
 
 <style>
+	/* The reset and the y slider down the first column, outside the band; the rest in the second. */
 	.placement {
-		display: flex;
-		flex-direction: column;
+		display: grid;
+		grid-template-columns: 28px minmax(0, 1fr);
 		gap: 0.4rem;
+		align-items: center;
 	}
 
-	.top {
+	.placement > :not(.reset, .y) {
+		grid-column: 2;
+	}
+
+	.placement > .wide {
+		grid-column: 1 / -1;
+	}
+
+	.foot {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.5rem;
 	}
 
-	.tie {
+	.caption {
 		margin-inline-start: auto;
+		font-size: 0.7rem;
+		color: var(--muted);
+	}
+
+	input[type='range'] {
+		accent-color: var(--accent);
+	}
+
+	.row input[type='range'] {
+		flex: 1;
+		min-inline-size: 0;
+	}
+
+	/* «aspect» and «1:1» one width, so the two sliders end together. */
+	.row .toggle {
+		justify-content: center;
+		min-inline-size: 5.5rem;
+	}
+
+	.word {
+		inline-size: 2.5rem;
+		color: var(--muted);
+	}
+
+	/* Vertical, the day's start at its top as on the band. */
+	input.y {
+		writing-mode: vertical-lr;
+		direction: ltr;
+		width: 100%;
+		margin: 0;
 	}
 
 	.toggle {
@@ -708,6 +807,7 @@
 	}
 
 	.around svg,
+	.lock,
 	.icon svg {
 		inline-size: 16px;
 		block-size: 16px;
@@ -773,8 +873,7 @@
 		display: block;
 	}
 
-	.name,
-	.own {
+	.name {
 		position: absolute;
 		left: 0.25rem;
 		font-size: 0.65rem;
@@ -783,14 +882,7 @@
 		pointer-events: none;
 	}
 
-	.own {
-		left: auto;
-		right: 0.25rem;
-		transform: translateY(-50%);
-		color: var(--accent);
-	}
-
-	/* The dot's size and the lane's place: a reset, the dot's lock, the numbers. */
+	/* A size slider, named, and its button. */
 	.row {
 		display: flex;
 		gap: 0.4rem;

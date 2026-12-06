@@ -258,6 +258,12 @@
 		dirty = changed;
 		pending = spec && changed && ready ? save : null;
 	});
+	/** The kinds the pictures draw in a lane, which the placement places and the eye hides (an all-day's band is not `dayview --sample`'s, da-0cf4z). */
+	const drawn = $derived(!!verb && verb !== 'add' && verb !== 'allday');
+	/** Hidden from the pictures (da-woyqh): `render` as the dayview reads it, which the nowview shares unless a kit's map says otherwise. */
+	const hidden = $derived(place.render === false || (typeof place.render === 'object' && place.render.dayview === false));
+	/** Open the eye, or close it: open writes no key, but `true` on a field under a template, whose own would show through. */
+	const blink = () => (place = { ...place, render: hidden ? (spec?.template ? true : undefined) : false });
 	// What `auto` paints: the name's colour, and none while there is no name.
 	const auto = $derived(field.trim() ? defaultColor(field.trim()) : 'transparent');
 	const named = $derived([...(on ? [on] : []), ...states].filter((s) => s.name.trim()));
@@ -590,6 +596,27 @@
 						<Swatch bind:value={color} fallback={auto} label="the field's color" />
 						<span class="label near">symbol</span>
 						<Glyph bind:value={symbol} bind:icon color={color || (field.trim() && auto)} label="the field's symbol" />
+						<!-- vividn, 2026-12-06: «next to color and symbol, move the eye button and put "visible", change it to
+						     "hidden" when the eye is closed» (da-rmzxy). -->
+						{#if drawn}
+							<button
+								type="button"
+								class="eye"
+								aria-pressed={hidden}
+								title={hidden ? 'hidden from the pictures, its data kept: click to draw it' : 'drawn on the pictures: click to hide it, its data kept'}
+								onclick={blink}
+							>
+								<svg viewBox="0 0 16 16" aria-hidden="true">
+									{#if hidden}
+										<path d="M1.5 6.5 Q8 12.5 14.5 6.5 M4 9.6 2.8 11.4 M8 11 V13.3 M12 9.6 13.2 11.4" />
+									{:else}
+										<path d="M1.5 8 Q8 1.5 14.5 8 Q8 14.5 1.5 8Z" />
+										<circle cx="8" cy="8" r="2.4" />
+									{/if}
+								</svg>
+								{hidden ? 'hidden' : 'visible'}
+							</button>
+						{/if}
 					</div>
 					{#if verb === 'switch'}
 						<!-- A switch starts with one state, off (da-i9upr): vividn, «that can be disabled as soon as you have
@@ -759,7 +786,7 @@
 					{/if}
 					<!-- An all-day field's mark is in the day's all-day band, which `dayview --sample` does not draw (da-0cf4z).
 					     Its lane keys are kept, as a record's are: the band draws the mark at the lane's height and size. -->
-					{#if verb && verb !== 'add' && verb !== 'allday'}
+					{#if drawn}
 						{#key verb}<Placement field={field.trim()} occur={verb === 'occur'} bind:place spec={drafted} keys={keys.map((k) => k.name.trim()).filter(Boolean)} {onopen} />{/key}
 					{/if}
 					{#if verb === 'add'}
@@ -1061,6 +1088,40 @@
 	/* `field:`, the pill, and the widget's buttons at its end, over the shapes (da-4ta1k). */
 	.name-line .label {
 		inline-size: auto;
+	}
+
+	/* The eye: open or closed, and the word for which. */
+	.eye {
+		display: flex;
+		gap: 0.3rem;
+		align-items: center;
+		min-block-size: 28px;
+		margin-inline-start: 1rem;
+		background: none;
+		border: 1px solid var(--rule);
+		border-radius: 4px;
+		color: var(--ink-bright);
+		font: inherit;
+		font-size: 0.75rem;
+	}
+
+	.eye[aria-pressed='true'] {
+		border-color: var(--accent);
+		color: var(--accent);
+	}
+
+	.eye svg {
+		inline-size: 16px;
+		block-size: 16px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.3;
+		stroke-linecap: round;
+	}
+
+	.eye circle {
+		fill: currentColor;
+		stroke: none;
 	}
 
 	/* The second label of a line: as wide as its word, a gap before it. */

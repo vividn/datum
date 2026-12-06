@@ -717,9 +717,13 @@ describe('in the app', () => {
 				for (const [type, value, placeholder, cls] of await inputs()) {
 					// The icon's picker (da-45wgz) takes a file, and no typing at all;
 					// whether off and on are states (da-cwieh, da-ksx39) is each row's checkbox; whether aliases are made is a
-					// checkbox, and so is whether others may anchor to it (da-w5ruf).
+					// checkbox, and so is whether others may anchor to it (da-w5ruf); the placement's size, width and y are
+					// sliders (da-rmzxy).
 					assert.ok(
-						type === 'text' || (type === 'file' && cls.includes('icon')) || (type === 'checkbox' && /autoalias|anchorable|offer/.test(cls)),
+						type === 'text' ||
+							(type === 'file' && cls.includes('icon')) ||
+							(type === 'checkbox' && /autoalias|anchorable|offer/.test(cls)) ||
+							(type === 'range' && /\b(size|width|y)\b/.test(cls)),
 						`${where}: input.${cls} is a ${type}`
 					);
 					assert.doesNotMatch(`${value} ${placeholder}`, /#|hex|rgb/i, `${where}: input.${cls} takes a colour`);

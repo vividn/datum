@@ -104,10 +104,10 @@ test('on a phone a drag on the placement or a state\'s handle is theirs, and a v
 		}, [`${FIELD_FORM} .placement .band[data-drawn]`, discs]);
 		await page.touchscreen.tap(...(await at.jsonValue()));
 		// A drag right of the dot's right side widens the dot.
-		const dims = page.locator(`${FIELD_FORM} .placement .dims`);
-		const before = await dims.innerText();
+		const size = page.locator(`${FIELD_FORM} .placement input.size`);
+		const before = await size.inputValue();
 		await swipeOver(page, page.locator(`${FIELD_FORM} .placement [data-handle="1,0"]`), 60, 0);
-		await until(() => dims.innerText(), (t) => t !== before);
+		await until(() => size.inputValue(), (v) => v !== before);
 		assert.equal(await rootShown(page), 'setup');
 
 		// A state's handle: its first 10px lean toward `main`, and it goes on down past the row under it.
