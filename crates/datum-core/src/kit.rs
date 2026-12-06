@@ -1032,6 +1032,9 @@ impl FieldEntry {
             extra: _,
             // Never stored: filled as a spec is loaded.
             template: _,
+            // A member's choice in this database, between its fields
+            // (da-wsvvv): no kit's to ship.
+            takes_words: _,
         } = spec;
         let PresentationSpec {
             y,

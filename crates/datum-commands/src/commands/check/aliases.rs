@@ -19,8 +19,9 @@ pub(super) struct AliasReport {
 /// word, read by level (da-zhlz0), reads otherwise than its name says:
 ///
 /// * `alias_state_collision` — two fields list the same state. Its word
-///   changes the field whose spec was written first (by the spec entry's
-///   row, which an edit keeps); the other's state is reached as
+///   changes the field whose spec was set up first, by the spec's own
+///   create time, unless another's spec takes it (`setup <field>
+///   --take-word <state>`, da-wsvvv); the other's state is reached as
 ///   `change <field> <state>`.
 /// * `alias_orphan` — a user/kit alias's expansion chain ends in a name
 ///   that is no known subcommand, kit command or other resolvable alias.
@@ -46,13 +47,14 @@ pub(super) struct AliasReport {
 /// listed one applied before the bounds refused it, went with the list.
 ///
 /// `--fix` (`fix = true`) refills `spec_states`, and annotates
-/// state-collision examples with the explicit first-saved-wins
+/// state-collision examples with the explicit first-set-up-wins
 /// resolution, which is already deterministic. Orphans and cycles need
 /// user judgment per the bead direction and are report-only.
 pub(super) fn collect_alias_drift(db: &Db, fix: bool) -> Result<AliasReport> {
     let mut issues: Vec<Issue> = Vec::new();
 
-    // 1. A state two fields list: its word changes the first saved.
+    // 1. A state two fields list: its word changes the first set up, or the
+    // one that takes it, and `--take-word` on another gives it that one.
     let collisions = db.state_word_collisions()?;
     if let Some((name, fields)) = collisions.first() {
         let said = |(name, fields): &(String, Vec<String>)| {
@@ -60,11 +62,13 @@ pub(super) fn collect_alias_drift(db: &Db, fix: bool) -> Result<AliasReport> {
             let rest = rest.iter().map(|f| format!("'{f}'")).collect::<Vec<_>>();
             match fix {
                 true => format!(
-                    "state '{name}' kept by '{first}' (first-saved-wins); not {}",
+                    "state '{name}' kept by '{first}' (first-set-up-wins, or \
+                     `setup {first} --take-word {name}`); not {}",
                     rest.join(", ")
                 ),
                 false => format!(
-                    "state '{name}' changes '{first}'; {} reached as `change <field> {name}`",
+                    "state '{name}' changes '{first}'; {} reached as `change <field> {name}`, \
+                     and `datum setup <field> --take-word {name}` gives it the word",
                     rest.join(", ")
                 ),
             }
@@ -74,7 +78,7 @@ pub(super) fn collect_alias_drift(db: &Db, fix: bool) -> Result<AliasReport> {
             severity: Severity::Warning,
             category: "alias_state_collision",
             message: format!(
-                "{n} state{s} more than one field lists (first-saved precedence applied)",
+                "{n} state{s} more than one field lists (the first set up changes)",
                 n = collisions.len(),
                 s = if collisions.len() == 1 { "" } else { "s" },
             ),

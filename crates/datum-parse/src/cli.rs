@@ -995,6 +995,10 @@ pub struct SpecSetArgs {
     pub assign: Vec<String>,
     pub id_assign: Vec<String>,
     pub no_autoalias: bool,
+    /// `--take-word S` / `--leave-word S` (da-wsvvv): state S's word goes
+    /// to this field over one set up before it, or no longer does.
+    pub take_words: Vec<String>,
+    pub leave_words: Vec<String>,
     /// Vertical position of the field on the dayview/nowview, fraction
     /// `[0.0, 1.0]`. `None` here means "leave as-is in the existing spec";
     /// to clear an explicit value, the user must currently re-set the spec
@@ -2090,8 +2094,9 @@ pub struct CheckArgs {
     pub checkers: Vec<String>,
     /// `--fix` — rewrite drifted `verb` columns to match `derive_verb`.
     /// For the `aliases` checker, annotates state-name collisions with the
-    /// explicit first-saved-wins resolution (no DB mutation — the
-    /// precedence is already deterministic: the first spec saved).
+    /// explicit first-set-up-wins resolution (no DB mutation — the
+    /// precedence is already deterministic: the spec created first, unless
+    /// another takes the word, da-wsvvv).
     pub fix: bool,
     /// `--list` — print the set of known checker names and exit without
     /// running any checks.

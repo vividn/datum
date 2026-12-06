@@ -167,6 +167,13 @@ pub(super) const SPEC_FLAGS: &[FlagSpec] = &[
     opt(None, "draw", None, "draw a hidden field again"),
     opt(
         None,
+        "take-word",
+        Some("S"),
+        "state S's word changes this field, not one set up before it",
+    ),
+    opt(None, "leave-word", Some("S"), "undo `--take-word S`"),
+    opt(
+        None,
         "never-false",
         None,
         "a change field always in one of its states",

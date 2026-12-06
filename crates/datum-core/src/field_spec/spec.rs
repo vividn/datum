@@ -177,6 +177,13 @@ pub struct FieldSpec {
     /// what they want there (da-oklbf).
     #[serde(default)]
     pub no_autoalias: bool,
+    /// The states whose words this field takes from a field set up before
+    /// it (da-wsvvv): a state word two fields list goes to the one whose
+    /// spec was created first, unless the other's spec names it here. A
+    /// member's to set, never a writer's (`db/sync/writer.rs`). Absent in
+    /// JSON when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub takes_words: Vec<String>,
     /// When true, the field is never off (da-cwieh) — vividn: «for example
     /// environment is never false». datum.day's ring then leaves a gap
     /// where `end` would stand.
@@ -346,6 +353,7 @@ impl FieldSpec {
             assign: BTreeMap::new(),
             id_assign: BTreeMap::new(),
             no_autoalias: false,
+            takes_words: Vec::new(),
             never_false: false,
             auto_setup: None,
             conflict: None,
@@ -465,9 +473,13 @@ impl FieldSpec {
     }
 
     /// Drop what `state` carries of its own — colour, description, symbol,
-    /// keys, assigns — leaving the list alone (da-f9bky). Whether it had any.
+    /// keys, assigns, its word taken (`takes_words`, da-wsvvv) — leaving the
+    /// list alone (da-f9bky). Whether it had any.
     pub fn forget_state(&mut self, state: &str) -> bool {
+        let took = self.takes_words.iter().any(|w| w == state);
+        self.takes_words.retain(|w| w != state);
         let own = [
+            took,
             self.state_colors.remove(state).is_some(),
             self.state_descriptions.remove(state).is_some(),
             self.presentation.state_symbols.remove(state).is_some(),

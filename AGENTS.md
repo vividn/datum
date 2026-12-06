@@ -205,6 +205,19 @@ unless the person's alias makes it. A migration that rebuilds `entries`
 refills it (`fill_spec_states`), and `datum check aliases` says so where one
 did not, `--fix` refilling it (da-ppkv6). `state_read_scaling.rs` holds both to it in VM
 steps (da-ulu8f).
+A state two fields list changes the one whose spec was created first, by the
+spec row's `create_time` and then its hid, which every copy holds alike, never
+by rowid, which is the copy's own; a time no one can read goes last. A spec
+writers alone created counts as set up no earlier than the writer's admission
+(`set_up_floors` in `db/sync/writer.rs`), since a writer dates its create, its
+HLC too, as it likes; and a writer's edit of another's entry that changes its
+`create_time` is refused. A spec's `takes_words` (`setup F --take-word S`)
+gives S to that field instead, and a writer's op changing it is refused
+(`retakes`; da-wsvvv; vividn, 2026-12-02: «changing it is a member's act, never
+a co-writer's»). Left by design: a writer may still date its spec anywhere
+after its admission, so a member's spec set up between the two can lose the
+word to it; `datum check aliases` lists every shared word, and a member's
+`--take-word` gives it back.
 A spec may be on a field TEMPLATE (`setup 'issue__%hid:8%' …`, a kit's
 `[[field]]`, da-38obu): it covers every field whose name parses against it
 (`datum_parse::field_template`; `%hid:8%` is eight characters of `[0-9a-z]`),

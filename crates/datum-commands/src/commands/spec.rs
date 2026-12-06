@@ -392,6 +392,20 @@ pub(crate) fn merged(args: &SpecSetArgs, db: &Db, warn: &dyn Fn(String)) -> Resu
     if args.no_autoalias {
         spec.no_autoalias = true;
     }
+    // A state word two fields list goes to the first set up, unless the
+    // other takes it (da-wsvvv).
+    for s in &args.take_words {
+        if !spec.allowed_states.iter().flatten().any(|a| a == s) {
+            anyhow::bail!(
+                "'{s}' is no state of {}: `--add-state {s}` first",
+                spec.field
+            );
+        }
+        if !spec.takes_words.contains(s) {
+            spec.takes_words.push(s.clone());
+        }
+    }
+    spec.takes_words.retain(|w| !args.leave_words.contains(w));
     if let Some(k) = args.only_listed_keys {
         spec.only_listed_keys = k;
     }
@@ -1131,6 +1145,9 @@ impl Block {
         }
         if spec.no_autoalias {
             line("auto-aliases", "off".into());
+        }
+        if !spec.takes_words.is_empty() {
+            line("takes words", spec.takes_words.join(" · "));
         }
         Block {
             field: spec.field.clone(),

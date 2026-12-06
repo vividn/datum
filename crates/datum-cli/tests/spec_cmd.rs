@@ -477,3 +477,43 @@ fn setup_verb_takes_the_web_kind_names_and_stores_the_canonical_verb() {
     assert!(datum_parse::help::command_help("logging")
         .contains("moment, on/off, change, record or allday"));
 }
+
+/// `--take-word S` (da-wsvvv) stores S among the states whose word the
+/// field takes, refuses a state the field does not list, and `--leave-word
+/// S` takes it out again, as removing S does.
+#[test]
+fn take_word_takes_a_listed_state_and_leave_word_gives_it_back() {
+    let db = fresh_db();
+    run_cli(
+        &["setup", "envi", "--kind", "change", "--states", "outside"],
+        &db,
+    )
+    .unwrap();
+    let err = run_cli(&["setup", "envi", "--take-word", "inside"], &db).unwrap_err();
+    assert!(
+        err.to_string().contains("'inside' is no state of envi"),
+        "{err}"
+    );
+    run_cli(&["setup", "envi", "--take-word", "outside"], &db).unwrap();
+    assert_eq!(
+        db.load_spec("envi").unwrap().unwrap().takes_words,
+        ["outside"]
+    );
+    run_cli(&["setup", "envi", "--leave-word", "outside"], &db).unwrap();
+    assert!(db
+        .load_spec("envi")
+        .unwrap()
+        .unwrap()
+        .takes_words
+        .is_empty());
+
+    // A state removed takes its word's claim with it (kimi-k3 on #2394).
+    run_cli(&["setup", "envi", "--take-word", "outside"], &db).unwrap();
+    run_cli(&["setup", "envi", "--remove-state", "outside"], &db).unwrap();
+    assert!(db
+        .load_spec("envi")
+        .unwrap()
+        .unwrap()
+        .takes_words
+        .is_empty());
+}

@@ -225,3 +225,61 @@ fn a_standing_admission_takes_an_admin_and_expires() {
     assert!(out.status.success(), "{}", stderr(&out));
     assert_ne!(held_of(&a, &copy), "0", "an admitted claim is held");
 }
+
+/// An any-entry writer moves no member's spec in a state word's order
+/// (da-wsvvv, ístina and vremya on #2394): `create_time` is its creator's
+/// provenance, so an edit of it on a member's spec, to a time no one reads
+/// or one far ahead, is refused, and the member's field keeps the word.
+#[test]
+fn an_any_entry_writer_moves_no_members_spec_in_a_words_order() {
+    for time in ["not a time", "2999-01-01T00:00:00.000Z"] {
+        let (a, _b) = chained();
+        a.ok(&[
+            "setup",
+            "place",
+            "--kind",
+            "change",
+            "--states",
+            "outside,home",
+        ]);
+        let caps = serde_json::json!({"role": "writer", "fields": ["place", "out"], "of": 2,
+            "any_entry": true});
+        let rec = serde_json::json!({"type": "standing", "device": device_key(),
+            "caps": caps, "label": "agent"});
+        let out = approve(&a, rec, "");
+        assert!(out.status.success(), "{}", stderr(&out));
+        let w = Copy::new();
+        let out = hello(&a, &w, &DEVICE, &w);
+        assert!(out.status.success(), "{}", stderr(&out));
+        assert!(a.send(&w).0);
+        w.ok(&["setup", "out", "--kind", "change", "--states", "outside"]);
+        assert!(w.send(&a).0);
+        let owner = |t: &str| {
+            a.ok(&["outside", "-y", "-t", t]);
+            a.query(
+                "SELECT field FROM entries WHERE state = '\"outside\"'
+                   AND field IN ('place', 'out') ORDER BY create_time DESC LIMIT 1",
+            )
+        };
+        assert_eq!(owner("8:00"), "place");
+
+        let create =
+            json(&a.query("SELECT body FROM ops WHERE slug = 'spec:place' AND kind = 'create'"));
+        let mut edit = create.clone();
+        edit["kind"] = "update".into();
+        edit["deps"] = serde_json::json!({ create["endpoint"].as_str().unwrap(): create["seq"] });
+        edit["effect"] = serde_json::json!({ "set": { "create_time": time } });
+        let out = a.run(&["sync", "pipe", "apply"], &signed_as(&w, &a, edit));
+        // A time no one reads is a row storage refuses; one far ahead, the
+        // writer's bounds.
+        assert!(!out.status.success(), "{time}");
+        if time.starts_with("2999") {
+            assert!(
+                stderr(&out).contains("an entry's create_time is its creator's"),
+                "{}",
+                stderr(&out)
+            );
+        }
+        assert_eq!(owner("8:10"), "place", "{time}");
+    }
+}

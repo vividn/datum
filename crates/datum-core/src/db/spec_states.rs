@@ -12,6 +12,7 @@ use crate::error::Result;
 use crate::field_spec::Alias;
 
 use super::spec::SPEC_DOC_SQL;
+use super::sync::writer::set_up_floors;
 use super::{Db, WriteBatch};
 
 /// Every listed state by the `spec` row listing it, and the triggers
@@ -51,26 +52,58 @@ impl SpecStatesDrift {
 }
 
 impl Db {
-    /// The fields whose states take `name` as a word, the one whose spec
-    /// was written first (by its row, which an edit keeps) first: the one
-    /// whose state the word is.
+    /// The fields whose states take `name` as a word, the one whose word it
+    /// is first (da-wsvvv), in two stages. First by when each spec was set
+    /// up: its own `create_time`, or, where a writer created it, no earlier
+    /// than the writer's admission ([`set_up_floors`]), since a writer dates
+    /// its create as it likes; then its hid. Every copy holds those alike,
+    /// never the rowid, which is this copy's alone, and a time no one can
+    /// read goes last. Then a stable sort lifts those whose spec names
+    /// `name` in `takes_words` ahead of the rest, each group keeping that
+    /// order.
     pub fn state_fields(&self, name: &str) -> Result<Vec<String>> {
         // CROSS JOIN: from the name to its rows, never the other way round.
         let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT data FROM spec_states CROSS JOIN entries
-               ON entries.rowid = spec_states.spec
-             WHERE spec_states.name = ?1 AND {SPEC_DOC_SQL}
-             ORDER BY spec_states.spec"
+            "SELECT data, julianday(entries.create_time), entries.hid
+               FROM spec_states CROSS JOIN entries ON entries.rowid = spec_states.spec
+             WHERE spec_states.name = ?1 AND {SPEC_DOC_SQL}"
         ))?;
-        let rows = stmt.query_map([name], |row| row.get::<_, String>(0))?;
-        let mut fields = Vec::new();
-        for json in rows {
-            let spec = self.parse_spec(&json?)?;
+        let rows = stmt.query_map([name], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<f64>>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut specs = Vec::new();
+        for row in rows {
+            let (json, at, hid) = row?;
+            let spec = self.parse_spec(&json)?;
             if spec.word(name).is_some() {
-                fields.push(spec.field);
+                specs.push((spec, at, hid));
             }
         }
-        Ok(fields)
+        if specs.len() > 1 {
+            let hids: Vec<String> = specs.iter().map(|(_, _, h)| h.clone()).collect();
+            let floors = set_up_floors(&self.conn, &hids)?;
+            let mut day = self.conn.prepare_cached("SELECT julianday(?1)")?;
+            for ((_, at, _), floor) in specs.iter_mut().zip(floors) {
+                if let (Some(t), Some(f)) = (at.as_mut(), floor) {
+                    let f: Option<f64> = day.query_row([f], |r| r.get(0))?;
+                    // A floor no one can read puts the writer's spec after
+                    // every member's: its own `create_time` is the writer's
+                    // to choose, so keeping it would undo the floor.
+                    *t = t.max(f.unwrap_or(f64::INFINITY));
+                }
+            }
+        }
+        specs.sort_by(|(_, a, x), (_, b, y)| {
+            (a.is_none().cmp(&b.is_none()))
+                .then(a.unwrap_or(0.0).total_cmp(&b.unwrap_or(0.0)))
+                .then(x.cmp(y))
+        });
+        specs.sort_by_key(|(s, _, _)| !s.takes_words.iter().any(|w| w == name));
+        Ok(specs.into_iter().map(|(s, _, _)| s.field).collect())
     }
 
     /// `name` as a state's word, `change <field> <name>`, if a spec lists
@@ -191,6 +224,47 @@ mod tests {
         quiet.no_autoalias = true;
         db.save_field_spec(&quiet).unwrap();
         assert_eq!(owner("sad").as_deref(), Some("feel"));
+
+        // The spec created first, not the row written first (da-wsvvv): a
+        // row's rowid is this copy's alone.
+        db.conn()
+            .execute(
+                "UPDATE entries SET create_time = '2020-01-01T00:00:00.000Z'
+                  WHERE slug = 'spec:feel'",
+                [],
+            )
+            .unwrap();
+        db.save_field_spec(&spec("mood", Action::Switch, &["sad"]))
+            .unwrap();
+        assert_eq!(owner("sad").as_deref(), Some("feel"));
+        // A time no one can read goes last, never first (vremya on #2394).
+        db.conn()
+            .execute(
+                "UPDATE entries SET create_time = 'not a time' WHERE slug = 'spec:feel'",
+                [],
+            )
+            .unwrap();
+        assert_eq!(owner("sad").as_deref(), Some("mood"));
+        db.conn()
+            .execute(
+                "UPDATE entries SET create_time = '2020-01-01T00:00:00.000Z'
+                  WHERE slug = 'spec:feel'",
+                [],
+            )
+            .unwrap();
+        assert_eq!(owner("sad").as_deref(), Some("feel"));
+        // Unless the other takes it.
+        let mut taker = spec("mood", Action::Switch, &["sad"]);
+        taker.takes_words = vec!["sad".into()];
+        db.save_field_spec(&taker).unwrap();
+        assert_eq!(owner("sad").as_deref(), Some("mood"));
+        assert_eq!(
+            db.state_word_collisions().unwrap(),
+            [(
+                "sad".to_string(),
+                vec!["mood".to_string(), "feel".to_string()]
+            )]
+        );
 
         db.save_field_spec(&spec("feel", Action::Start, &[]))
             .unwrap();

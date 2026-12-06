@@ -449,7 +449,7 @@ pub enum AliasConflictReason {
     /// this name.
     UserAlias,
     /// Another field takes the word: its name, or a state of a field
-    /// whose spec was written first.
+    /// whose spec was set up first or takes it (da-wsvvv).
     OwnedByField(String),
 }
 

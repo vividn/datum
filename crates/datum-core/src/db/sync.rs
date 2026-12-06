@@ -1112,7 +1112,7 @@ pub(super) fn emit(
         return Ok(());
     }
     let ep = endpoint(conn)?;
-    writer::may_sign(conn, &ep, &post, hid)?;
+    writer::may_sign(conn, &ep, pre, &post, hid)?;
     if let Some(pre) = pre {
         if !has_ops(conn, hid)? {
             push_entry(conn, &ep, pre, "baseline", create_effect(pre))?;

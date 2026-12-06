@@ -1877,3 +1877,196 @@ fn a_restore_ends_on_one_survivor_in_every_order() {
         wrong.join("\n")
     );
 }
+
+/// A state word two fields list (da-wsvvv, vividn, 2026-12-02: «First set up
+/// wins, by the spec's own timestamp so every synced copy agrees; changing it
+/// is a member's act, never a co-writer's»): it changes the field whose spec
+/// was created first on two copies that took the specs in opposite orders; a
+/// member's `--take-word` gives it to the other on both; a writer's is refused
+/// as it is typed, and signed anyway, by a member's fold.
+#[test]
+fn a_shared_state_word_changes_the_first_set_up_and_a_member_alone_gives_it_away() {
+    let (a, b) = chained();
+    // b's `place` is set up first, a's `envi` after: a holds envi's row
+    // first, b place's.
+    b.ok(&[
+        "setup",
+        "place",
+        "--kind",
+        "change",
+        "--states",
+        "outside,home",
+    ]);
+    a.ok(&[
+        "setup",
+        "envi",
+        "--kind",
+        "change",
+        "--states",
+        "outside,inside",
+    ]);
+    assert!(a.send(&b).0 && b.send(&a).0);
+    let changed = |c: &Copy, t: &str| {
+        c.ok(&["outside", "-y", "-t", t]);
+        c.query(
+            "SELECT field FROM entries WHERE state = '\"outside\"'
+               AND hid = (SELECT hid FROM entries WHERE field IN ('envi', 'place')
+                           ORDER BY create_time DESC LIMIT 1)",
+        )
+    };
+    assert_eq!(changed(&a, "8:00"), "place");
+    assert_eq!(changed(&b, "8:10"), "place");
+    let check = a.ok(&["check", "aliases"]);
+    assert!(
+        check.contains("state 'outside' changes 'place'") && check.contains("--take-word outside"),
+        "{check}"
+    );
+
+    // A member gives it to envi, on every copy.
+    a.ok(&["setup", "envi", "--take-word", "outside"]);
+    assert!(a.send(&b).0);
+    assert_eq!(changed(&a, "8:20"), "envi");
+    assert_eq!(changed(&b, "8:30"), "envi");
+
+    // A writer of its own field with the state: refused as typed.
+    let w = Copy::new();
+    admit_writer(&a, &w, &["--fields", "out"]);
+    w.ok(&["setup", "out", "--kind", "change", "--states", "outside"]);
+    let out = w.fails(&["setup", "out", "--take-word", "outside"], "");
+    assert!(
+        out.contains("a member's to say (`takes_words`); a member sets it"),
+        "{out}"
+    );
+    assert!(w.send(&a).0);
+
+    // Signed anyway, by create and by edit: a member's fold refuses both.
+    let sql = format!(
+        "SELECT body FROM ops WHERE kind = 'create' AND slug = 'spec:out' AND endpoint = '{}'",
+        w.id()
+    );
+    let create = json(&w.query(&sql));
+    let mut edit = create.clone();
+    edit["kind"] = "update".into();
+    edit["deps"] = serde_json::json!({ w.id(): create["seq"] });
+    edit["effect"] = serde_json::json!({ "set": { "data.takes_words": ["outside"] } });
+    let out = a.run(&["sync", "pipe", "apply"], &signed_as(&w, &a, edit));
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert!(text.contains("a member's to say (`takes_words`)"), "{text}");
+    assert_eq!(changed(&a, "8:40"), "envi");
+
+    let mut forged = create.clone();
+    forged["hid"] = "wout0000000000000000000000".into();
+    forged["effect"]["create"]["hid"] = forged["hid"].clone();
+    forged["deps"] = serde_json::json!({});
+    forged["effect"]["create"]["data"]["takes_words"] = serde_json::json!(["outside"]);
+    let out = a.run(&["sync", "pipe", "apply"], &signed_as(&w, &a, forged));
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert!(text.contains("a member's to say (`takes_words`)"), "{text}");
+    assert_eq!(changed(&a, "8:50"), "envi");
+}
+
+/// A writer's spec dated before its admission takes no member's state word
+/// (da-wsvvv, ístina and vremya on #2394): its signer writes the create's
+/// `create_time`, and its HLC too, which a writer may date before its
+/// admission ([`Step`]'s first role judges it). So the word goes to the
+/// member's field set up first, whichever of the two the writer backdates.
+#[test]
+fn a_writers_backdated_spec_takes_no_members_word() {
+    let then = chrono::DateTime::parse_from_rfc3339("2020-01-01T00:00:00Z")
+        .unwrap()
+        .with_timezone(&chrono::Utc);
+    for backdate_hlc in [false, true] {
+        let (a, _b) = chained();
+        a.ok(&[
+            "setup",
+            "place",
+            "--kind",
+            "change",
+            "--states",
+            "outside,home",
+        ]);
+        let w = Copy::new();
+        admit_writer(&a, &w, &["--fields", "out"]);
+        // Typed on its own copy and never sent: the template it signs again.
+        w.ok(&["setup", "out", "--kind", "change", "--states", "outside"]);
+        let sql = format!(
+            "SELECT body FROM ops WHERE kind = 'create' AND slug = 'spec:out' AND endpoint = '{}'",
+            w.id()
+        );
+        let mut create = json(&w.query(&sql));
+        create["deps"] = serde_json::json!({});
+        create["effect"]["create"]["create_time"] = "2020-01-01T00:00:00.000Z".into();
+        let at = if backdate_hlc {
+            then
+        } else {
+            chrono::Utc::now()
+        };
+        let out = a.run(&["sync", "pipe", "apply"], &signed_at(&w, &a, create, at));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        a.ok(&["outside", "-y", "-t", "8:00"]);
+        assert_eq!(
+            a.query(
+                "SELECT field FROM entries WHERE state = '\"outside\"'
+                  AND field IN ('place', 'out')"
+            ),
+            "place",
+            "backdated hlc: {backdate_hlc}"
+        );
+    }
+}
+
+/// A writer's create merged into a member's spec at its slug moves that
+/// spec in no order (da-wsvvv): an unfiltered writer's backdated create of
+/// `spec:place` is one entry with the member's, which may take the writer's
+/// hid, and `place` keeps the word it holds over `envi`, set up after it.
+#[test]
+fn a_writers_create_merged_into_a_members_spec_moves_it_in_no_order() {
+    let (a, _b) = chained();
+    a.ok(&[
+        "setup",
+        "place",
+        "--kind",
+        "change",
+        "--states",
+        "outside,home",
+    ]);
+    a.ok(&[
+        "setup",
+        "envi",
+        "--kind",
+        "change",
+        "--states",
+        "outside,inside",
+    ]);
+    let w = Copy::new();
+    admit_writer(&a, &w, &[]);
+    let sql = "SELECT body FROM ops WHERE kind = 'create' AND slug = 'spec:place'";
+    let mut create = json(&a.query(sql));
+    create["hid"] = "wplace00000000000000000000".into();
+    create["effect"]["create"]["hid"] = create["hid"].clone();
+    create["effect"]["create"]["create_time"] = "2019-01-01T00:00:00.000Z".into();
+    create["deps"] = serde_json::json!({});
+    let out = a.run(&["sync", "pipe", "apply"], &signed_as(&w, &a, create));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    a.ok(&["outside", "-y", "-t", "8:00"]);
+    assert_eq!(
+        a.query(
+            "SELECT field FROM entries WHERE state = '\"outside\"'
+              AND field IN ('place', 'envi')"
+        ),
+        "place"
+    );
+    // The merged row took the writer's hid: the case the guard is for.
+    assert_eq!(
+        a.query("SELECT hid FROM entries WHERE slug = 'spec:place' AND superseded_by IS NULL"),
+        "wplace00000000000000000000"
+    );
+}

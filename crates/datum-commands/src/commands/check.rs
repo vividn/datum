@@ -63,7 +63,7 @@ mod every_finding;
 /// positionals, the full default battery runs. `--fix` rewrites the
 /// stored `verb` column for any drifted live row to match `derive_verb`
 /// and, for the `aliases` checker, annotates each state collision with
-/// the explicit first-saved-wins resolution (no DB mutation — precedence
+/// the explicit first-set-up-wins resolution (no DB mutation — precedence
 /// is already deterministic).
 pub fn check(args: CheckArgs, db: &Db) -> Result<()> {
     let json = args.show == ShowFlag::Json;
@@ -2163,8 +2163,8 @@ mod tests {
         spec
     }
 
-    /// Two specs both declare a state named `done`. The first-saved spec
-    /// wins by rowid, and `datum check aliases` surfaces the other as
+    /// Two specs both declare a state named `done`. The spec set up first
+    /// wins, by its create time, and `datum check aliases` surfaces the other as
     /// `alias_state_collision`.
     #[test]
     fn alias_state_collision_detected_across_specs() {
@@ -2190,7 +2190,7 @@ mod tests {
     }
 
     /// `--fix` (fix_collisions=true) annotates collisions with the
-    /// explicit first-saved-wins resolution. No DB mutation occurs —
+    /// explicit first-set-up-wins resolution. No DB mutation occurs —
     /// re-running the same check produces the same collision count.
     #[test]
     fn alias_state_collision_fix_annotates_resolution() {
@@ -2206,7 +2206,7 @@ mod tests {
             .expect("state collision must be reported");
         let detail = issue.example.as_ref().unwrap().detail.as_deref().unwrap();
         assert!(
-            detail.contains("first-saved-wins"),
+            detail.contains("first-set-up-wins"),
             "fix-mode detail must mention the resolution: {detail}",
         );
 

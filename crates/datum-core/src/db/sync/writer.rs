@@ -10,9 +10,10 @@ use serde_json::{Map, Value};
 
 use std::collections::BTreeSet;
 
-use super::chain::{Chain, Filter, Member, Role, Step};
+use super::chain::{hlc_time, Chain, Filter, Member, Role, Step};
 use super::{
-    belongs_to, endpoint, fold, join, ops_of, own_alone, read_only, row, Endpoint, Op, READ_ONLY,
+    belongs_to, endpoint, fetch_by_hid, fold, join, ops_of, own_alone, read_only, row, Endpoint,
+    Op, READ_ONLY,
 };
 use crate::db::{is_meta_field, Db, SPEC_FIELD};
 use crate::entry::Entry;
@@ -34,6 +35,21 @@ const WRITES_OWN_SLUG: &str = "a writer in the sync chain: it writes an entry on
 /// the headers (da-7piyf), so one naming another would hide its row there.
 const WRITES_NAMED_SLUG: &str = "a writer in the sync chain: an op it signs names the slug it \
      gives its row";
+
+/// Why a writer's spec that changes which state words its field takes is
+/// refused (da-wsvvv): a word two fields list goes to the first set up
+/// unless a spec's `takes_words` gives it to another, and that is a
+/// member's to say.
+const WRITES_NO_WORDS: &str = "a writer in the sync chain: which field a state word two fields \
+     list changes is a member's to say (`takes_words`)";
+
+/// Why a writer's edit of another's entry that changes its `create_time`
+/// is refused (da-wsvvv, ístina and vremya on #2394): the time an entry was
+/// set up is its creator's provenance, and a shared state word goes to the
+/// field whose spec was set up first, so an `--any-entry` writer dating a
+/// member's spec ahead would take the word.
+const WRITES_NO_CREATE_TIME: &str = "a writer in the sync chain: an entry's create_time is its \
+     creator's, and no edit of another's entry changes it";
 
 /// Why a writer's `restore` op is refused: the `deps` that order where a
 /// restore lands are its signer's to write, so one too short lands where it
@@ -144,6 +160,12 @@ pub(super) fn allowed(
                 _ if given(op).is_some_and(|g| g.as_str() != Some(&op.slug)) => {
                     Err(WRITES_NAMED_SLUG)
                 }
+                _ if retakes(before(conn, op)?.as_ref(), after.as_ref()) => Err(WRITES_NO_WORDS),
+                _ if redated(before(conn, op)?.as_ref(), after.as_ref())
+                    && !owns(conn, chain, op)? =>
+                {
+                    Err(WRITES_NO_CREATE_TIME)
+                }
                 _ => Ok(()),
             })
         },
@@ -164,6 +186,65 @@ fn rows(conn: &Connection, op: &Op) -> Result<Option<Map<String, Value>>> {
     seen.retain(|o| op.saw(o));
     seen.push(op.clone());
     Ok(fold(&seen, None))
+}
+
+/// The row of `op`'s entry before it, as its signer saw it: none for a
+/// create, else the fold of the ops of the entry it saw.
+fn before(conn: &Connection, op: &Op) -> Result<Option<Map<String, Value>>> {
+    if op.effect.get("create").is_some() {
+        return Ok(None);
+    }
+    let mut seen = ops_of(conn, &op.hid)?;
+    seen.retain(|o| op.saw(o));
+    Ok(fold(&seen, None))
+}
+
+/// Whether spec row `after` takes other state words than `before` did
+/// (`takes_words`, da-wsvvv): what a writer's bounds refuse, so a writer
+/// neither gives a word to its field nor gives one back. Keeping a member's
+/// list, as an `--any-entry` edit of a member's spec does, changes nothing.
+fn retakes(before: Option<&Map<String, Value>>, after: Option<&Map<String, Value>>) -> bool {
+    let takes = |r: Option<&Map<String, Value>>| {
+        r.filter(|r| r.get("field").and_then(Value::as_str) == Some(SPEC_FIELD))
+            .and_then(|r| r.get("data")?.get("takes_words"))
+            .filter(|v| !v.is_null() && v.as_array().is_none_or(|a| !a.is_empty()))
+            .cloned()
+    };
+    takes(before) != takes(after)
+}
+
+/// For each spec row of `hids`, the instant it counts as set up no earlier
+/// than, where writers alone created it (da-wsvvv, ístina and vremya on
+/// #2394): the latest HLC of the role steps its creates are judged by. A
+/// writer writes its create's `create_time` and its HLC as it likes, and may
+/// date the HLC before its admission, which its first step then judges, so
+/// by either it would take a state word from a member's field set up before
+/// it joined. None where a member created it too, a writer's create merged
+/// into it at its slug included ([`entry_creates`], as [`owns`] judges), so
+/// no writer moves a member's spec, and for every row in no chain. Read from
+/// the ops and the chain, which every copy holding them holds alike.
+pub(crate) fn set_up_floors(conn: &Connection, hids: &[String]) -> Result<Vec<Option<String>>> {
+    let chain = Chain::load(conn)?;
+    if !chain.exists() {
+        return Ok(vec![None; hids.len()]);
+    }
+    let step = |o: &Op| {
+        let s = chain.member(&o.endpoint)?.step_at(&o.hlc, o.seq)?;
+        (s.role == Role::Writer).then(|| hlc_time(&s.hlc).to_owned())
+    };
+    hids.iter()
+        .map(|hid| {
+            let creates = entry_creates(conn, hid)?;
+            let steps: Option<Vec<String>> = creates.iter().map(step).collect();
+            Ok(steps.and_then(|s| s.into_iter().max()))
+        })
+        .collect()
+}
+
+/// Whether an edit gives row `before` another `create_time` in `after`.
+fn redated(before: Option<&Map<String, Value>>, after: Option<&Map<String, Value>>) -> bool {
+    let at = |r: Option<&Map<String, Value>>| r.map(|r| r.get("create_time").cloned());
+    before.is_some() && at(before) != at(after)
 }
 
 // A writer's spec carried a list of aliases a reader ran as written, so
@@ -281,7 +362,13 @@ fn owns(conn: &Connection, chain: &Chain, op: &Op) -> Result<bool> {
 /// as of now, the latest role, which sorts after every HLC. An entry with no
 /// op is this copy's own, which the chain never saw: the baseline `emit`
 /// signs for it is the create every copy's fold reads as the writer's.
-pub(super) fn may_sign(conn: &Connection, ep: &Endpoint, post: &Entry, hid: &Hid) -> Result<()> {
+pub(super) fn may_sign(
+    conn: &Connection,
+    ep: &Endpoint,
+    pre: Option<&Entry>,
+    post: &Entry,
+    hid: &Hid,
+) -> Result<()> {
     if let Some(why) = read_only(conn, ep)? {
         return Err(DatumError::Other(why.into()));
     }
@@ -293,7 +380,7 @@ pub(super) fn may_sign(conn: &Connection, ep: &Endpoint, post: &Entry, hid: &Hid
     let Some(m) = judged_as(&chain, &ep.id, pending)? else {
         return Ok(());
     };
-    judged(conn, &m, &ep.id, post, hid)?.map_err(DatumError::Other)
+    judged(conn, &m, &ep.id, pre, post, hid)?.map_err(DatumError::Other)
 }
 
 /// Why this copy may not sign a `restore` op, if it may not: a writer's,
@@ -359,12 +446,13 @@ fn judged_as(
     }))
 }
 
-/// Why writer `me`, judged as `m`, may not sign `post`, in `may_sign`'s
-/// words, if it may not.
+/// Why writer `me`, judged as `m`, may not sign `post`, `pre` the row
+/// before it, in `may_sign`'s words, if it may not.
 fn judged(
     conn: &Connection,
     m: &Member,
     me: &str,
+    pre: Option<&Entry>,
     post: &Entry,
     hid: &Hid,
 ) -> Result<std::result::Result<(), String>> {
@@ -384,6 +472,14 @@ fn judged(
         || {
             Ok(match () {
                 _ if !under(&post.slug.0, &post.field) => Err(WRITES_OWN_SLUG),
+                _ if retakes(pre.map(row).as_ref(), Some(&after)) => Err(WRITES_NO_WORDS),
+                _ if redated(pre.map(row).as_ref(), Some(&after))
+                    && !entry_creates(conn, hid.as_str())?
+                        .iter()
+                        .all(|c| c.endpoint == me) =>
+                {
+                    Err(WRITES_NO_CREATE_TIME)
+                }
                 _ => Ok(()),
             })
         },
@@ -399,6 +495,7 @@ fn fix(why: &str) -> &'static str {
         WRITES_OWN => "; another's takes a code made with --any-entry",
         WRITES_NO_META => "; a member writes it",
         WRITES_NO_RESTORE => "; a member restores it",
+        WRITES_NO_WORDS => "; a member sets it",
         _ if why.starts_with(WRITES_FIELDS) => "; a code whose --fields name it writes it",
         _ => "",
     }
@@ -430,8 +527,10 @@ impl Db {
         let m = judged_as(&chain, &me, pending)?;
         let writer = m.filter(|m| m.role_at("~", i64::MAX) == Role::Writer);
         Ok(writer.map(|m| {
-            Box::new(move |e: &Entry| Ok(judged(conn, &m, &me, e, &e.hid)?.err()))
-                as Box<dyn Fn(&Entry) -> Result<Option<String>>>
+            Box::new(move |e: &Entry| {
+                let pre = fetch_by_hid(conn, e.hid.as_str())?;
+                Ok(judged(conn, &m, &me, pre.as_ref(), e, &e.hid)?.err())
+            }) as Box<dyn Fn(&Entry) -> Result<Option<String>>>
         }))
     }
 }

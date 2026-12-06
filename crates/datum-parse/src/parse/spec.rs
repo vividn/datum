@@ -297,6 +297,24 @@ pub(crate) fn parse_spec_set(tail: &[&str], timed: bool) -> Result<(SpecSetArgs,
                 out.state_assign.push(v.to_string());
                 i += 1;
             }
+            FlagSplit::Long("take-word") => {
+                let (v, ni) = take_value(tail, i, None, "--take-word")?;
+                out.take_words.push(v.to_string());
+                i = ni;
+            }
+            FlagSplit::LongAttached("take-word", v) => {
+                out.take_words.push(v.to_string());
+                i += 1;
+            }
+            FlagSplit::Long("leave-word") => {
+                let (v, ni) = take_value(tail, i, None, "--leave-word")?;
+                out.leave_words.push(v.to_string());
+                i = ni;
+            }
+            FlagSplit::LongAttached("leave-word", v) => {
+                out.leave_words.push(v.to_string());
+                i += 1;
+            }
             FlagSplit::Long("no-autoalias") => {
                 out.no_autoalias = true;
                 i += 1;
