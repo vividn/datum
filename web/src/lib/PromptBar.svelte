@@ -607,14 +607,16 @@
 						     wide as the documents it echoed (da-7xp82), never wider
 						     than the row, where `+N` holds the rest; a
 						     command whose answer is printed text — a table, a
-						     picture, an error — takes the row's whole width, as it
-						     takes a whole row in the history (scrollback.ts). `cap`
+						     picture — takes the row's whole width, as it takes a
+						     whole row in the history (scrollback.ts); an error takes
+						     a document's (da-cjxpv). `cap`
 						     is more lines than the section holds: the raw output
 						     stands on the group's foot and the lines that do not fit
 						     are cut from the top, so a `tail` shows its newest rows. -->
 						{#each strip as entry (entry)}
 							{@const docs = parseEcho(entry.result.stdout)?.length ?? 0}
-							<div class="group" class:wide={!docs} data-ran={entry.ranAt}>
+							{@const failed = entry.result.code !== 0 && !entry.result.stdout.trim()}
+							<div class="group" class:wide={!docs && !failed} data-ran={entry.ranAt}>
 								<CliEntry {entry} cap={12} />
 							</div>
 						{/each}
@@ -1051,7 +1053,12 @@
 		width: 100cqw;
 	}
 
-	.group:not(.wide) :global(.head) {
+	/* Neither the command nor an error widens a group: an error wraps at the
+	   width a document's group takes (da-cjxpv). vividn, 2026-12-06: «when a
+	   command errors, it takes up the whole width of the output section.
+	   Let's make that much smaller, it should probably be just the size of a
+	   standard command output». */
+	.group:not(.wide) :global(:is(.head, .raw)) {
 		width: 0;
 		min-width: 100%;
 	}

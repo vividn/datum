@@ -417,6 +417,41 @@ describe('a command with no echo', () => {
 		});
 	});
 
+	// da-cjxpv. vividn, 2026-12-06: «in the output section, when a command
+	// errors, it takes up the whole width of the output section. Let's make
+	// that much smaller, it should probably be just the size of a standard
+	// command output».
+	for (const [name, screen] of [['a phone', PHONE], ['a desktop', DESKTOP]]) test(`on ${name}, a failed command’s block is as wide as a document’s, its error wrapped and whole`, async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			await app.submit('occur coffee');
+			await aDoc(page);
+			await app.submit('zzz');
+			await page.locator(`${OUT} .raw.error`).waitFor();
+			const { result } = await page.evaluate(() => window.datum.bar.last());
+			const m = await page.locator(`${BAR} .section.output`).evaluate((out) => {
+				const [ok, failed] = [...out.querySelectorAll('.group')].slice(-2);
+				const raw = failed.querySelector('.raw');
+				const range = document.createRange();
+				range.selectNodeContents(raw);
+				return {
+					ok: ok.getBoundingClientRect().width,
+					failed: failed.getBoundingClientRect().width,
+					text: raw.innerText,
+					lines: new Set([...range.getClientRects()].map((r) => Math.round(r.bottom))).size,
+					cut: { down: raw.scrollHeight - raw.clientHeight, across: raw.scrollWidth - raw.clientWidth },
+					below: raw.getBoundingClientRect().bottom - out.getBoundingClientRect().bottom
+				};
+			});
+			assert.equal(m.text, result.stderr.replace(ESC, '').trim());
+			assert.ok(m.lines >= 2, `the error took ${m.lines} line(s) at a document’s width: nothing to prove`);
+			assert.ok(m.failed <= m.ok + 0.5, `the failed block is ${m.failed}px beside a document’s ${m.ok}px`);
+			assert.deepEqual(m.cut, { down: 0, across: 0 }, `the error is cut: ${JSON.stringify(m)}`);
+			assert.ok(m.below <= 0, `the error stands below the output section: ${JSON.stringify(m)}`);
+			assert.deepEqual(app.errors, []);
+		}, screen);
+	});
+
 	test('a run that wrote and then failed shows its documents AND its error, and drops the pill of the hid it deleted (da-rrttb)', async () => {
 		await desktop(async (app) => {
 			const { page } = app;
