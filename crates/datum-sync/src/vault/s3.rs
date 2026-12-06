@@ -508,7 +508,7 @@ static SENDING: AtomicU64 = AtomicU64::new(0);
 fn aside_file() -> std::io::Result<(std::path::PathBuf, std::fs::File)> {
     loop {
         let path = std::env::temp_dir().join(format!(
-            "datum-vault-{}-{}",
+            "datum-s3-{}-{}",
             std::process::id(),
             SENDING.fetch_add(1, Ordering::Relaxed)
         ));
@@ -741,8 +741,7 @@ mod tests {
         let target = dir.path().join("target");
         std::fs::write(&target, b"keep").unwrap();
         let next = SENDING.load(Ordering::Relaxed);
-        let planted =
-            std::env::temp_dir().join(format!("datum-vault-{}-{next}", std::process::id()));
+        let planted = std::env::temp_dir().join(format!("datum-s3-{}-{next}", std::process::id()));
         std::os::unix::fs::symlink(&target, &planted).unwrap();
         let (path, mut file) = aside_file().unwrap();
         file.write_all(b"bundle").unwrap();

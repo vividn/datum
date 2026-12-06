@@ -491,6 +491,13 @@ impl Req<'_> {
 /// Tells this process's uploads apart.
 static UPLOADS: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(test)]
+thread_local! {
+    /// Where this thread's uploads went aside: a test checks its own alone,
+    /// since the tests beside it upload at once.
+    static SENT_ASIDE: std::cell::RefCell<Vec<std::path::PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// The request, by `curl`: its status and its body. Only what curl itself
 /// fails at (no network, no curl) is an error here.
 fn curl(req: &Req<'_>) -> Result<(u16, Vec<u8>), VaultError> {
@@ -521,10 +528,12 @@ fn curl(req: &Req<'_>) -> Result<(u16, Vec<u8>), VaultError> {
         }
         Body::Bytes(bytes) => {
             let path = std::env::temp_dir().join(format!(
-                "datum-vault-{}-{}",
+                "datum-dropbox-{}-{}",
                 std::process::id(),
                 UPLOADS.fetch_add(1, Ordering::Relaxed)
             ));
+            #[cfg(test)]
+            SENT_ASIDE.with(|s| s.borrow_mut().push(path.clone()));
             let mut file = private_file(&path)?;
             let held = Aside(path);
             file.write_all(bytes)?;
@@ -733,13 +742,13 @@ mod tests {
         let store = fake.handle(1000);
         store.put_new("c/x", b"secret bytes").unwrap();
         assert!(fake.saw_bearer());
-        let mine = format!("datum-vault-{}-", std::process::id());
-        let left = std::fs::read_dir(std::env::temp_dir())
-            .unwrap()
-            .filter_map(|e| e.ok())
-            .filter(|e| e.file_name().to_string_lossy().starts_with(&mine))
-            .count();
-        assert_eq!(left, 0, "an upload's bytes are removed once sent");
+        let sent = SENT_ASIDE.with(|s| s.take());
+        assert!(!sent.is_empty(), "the put went aside to a file");
+        let left: Vec<_> = sent.iter().filter(|p| p.exists()).collect();
+        assert!(
+            left.is_empty(),
+            "an upload's bytes are removed once sent: {left:?}"
+        );
     }
 
     #[test]
