@@ -1933,6 +1933,9 @@ one. An urgent fix goes in `minimumReleaseAgeExclude`, which vividn approves as 
 cargo build --release -p datum-cli   # produces target/release/datum
 ```
 
+Test a branch's datum only through `just sandbox` (`eval "$(just sandbox)"`, then `d …`), or with HOME itself
+scratch. Never run a branch build against the default db, yours or anyone's: it migrates what it opens.
+
 ### Signed releases and rotating the key
 
 Each push to main publishes the prebuilt binaries with a SHA256SUMS signed
