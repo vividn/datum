@@ -691,6 +691,7 @@ version = "3.2.0-beta"
 dependencies = [
  "anyhow",
  "chrono",
+ "data-encoding",
  "datum-core",
  "datum-parse",
  "datum-sync-wire",
@@ -698,7 +699,9 @@ dependencies = [
  "iroh",
  "libc",
  "qrcode",
+ "rand 0.8.6",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
 ]

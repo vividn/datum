@@ -2,14 +2,18 @@
 //! encrypted bundles are kept while no copy is online to hold them. It holds
 //! named blobs and nothing more. The format, the keys, which names a copy has
 //! read and compaction are its caller's, the same over every store: Dropbox's
-//! app folder, an S3-compatible bucket, a relay, or [`LocalStore`], a directory,
+//! app folder ([`DropboxStore`]), an S3-compatible bucket, a relay, or [`LocalStore`], a directory,
 //! which the rest of the vault is built and tested against.
 //!
 //! Named [`VaultStore`] so the wire crate's `Store`, a session's view of a
 //! copy, keeps meaning that alone.
 
+#[cfg(test)]
+mod contract;
+pub mod dropbox;
 mod local;
 
+pub use dropbox::DropboxStore;
 pub use local::LocalStore;
 
 use std::fmt;
@@ -57,7 +61,10 @@ impl fmt::Display for VaultError {
         match self {
             VaultError::Exists(name) => write!(f, "the vault already holds {name}"),
             VaultError::NotFound(name) => write!(f, "the vault holds no {name}"),
-            VaultError::Revoked => write!(f, "the vault's grant has ended"),
+            VaultError::Revoked => write!(
+                f,
+                "the vault's grant has ended: connect the vault again (`datum sync vault connect`)"
+            ),
             VaultError::BadName(name, why) => write!(f, "no vault name: {name:?}: {why}"),
             VaultError::Io(e) => write!(f, "the vault failed: {e}"),
         }

@@ -608,6 +608,7 @@ fn apply_show(command: &mut Command, show: Show) -> bool {
                 | SyncCommand::Apply { show: s }
                 | SyncCommand::Diff { show: s, .. }
                 | SyncCommand::Refold { show: s, .. }
+                | SyncCommand::Vault(SyncVaultAct::Status { show: s })
                 | SyncCommand::Admin {
                     act:
                         SyncAdminAct::Expel {

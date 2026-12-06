@@ -47,6 +47,7 @@ pub use pcli::StatesArgs;
 pub use pcli::StatsWindowFlag;
 pub use pcli::UpdateStrategyArg;
 pub use pcli::{ExportArgs, ImportArgs};
+pub use pcli::{SyncVaultAct, VaultConnect};
 
 /// The `--show` level the shared layer swept out of argv (da-qt6z).
 ///

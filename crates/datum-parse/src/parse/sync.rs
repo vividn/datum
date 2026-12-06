@@ -231,13 +231,14 @@ pub(crate) fn parse_sync_cmd(tail: &[&str]) -> Result<SyncCommand> {
         },
         "login" => SyncCommand::Login,
         "logout" => SyncCommand::Logout,
+        "vault" => SyncCommand::Vault(parse_vault(&mut rest)?),
         "qr" => SyncCommand::Qr {
             text: opts(&mut rest, &[], &[], 1..=1)?.positional.remove(0),
         },
         other => return Err(unknown(
             "sync",
             other,
-            "status|grid|diff|refold|chain|admin|daemon|pause|resume|pin|unpin|restore|login|logout|help",
+            "status|grid|diff|refold|chain|admin|daemon|vault|pause|resume|pin|unpin|restore|login|logout|help",
         )),
     };
     match rest.next() {
@@ -247,6 +248,28 @@ pub(crate) fn parse_sync_cmd(tail: &[&str]) -> Result<SyncCommand> {
 }
 
 const DAEMON: &str = "install|uninstall|status";
+
+/// `datum sync vault …` (da-ogywr): the sync vault's store on this copy.
+fn parse_vault(rest: &mut Rest) -> Result<SyncVaultAct> {
+    const SET: &str = "status|connect|disconnect";
+    Ok(match rest.next().copied() {
+        None | Some("status") => SyncVaultAct::Status {
+            show: Show::Default,
+        },
+        Some("connect") => SyncVaultAct::Connect(match rest.next().copied() {
+            Some("dropbox") => VaultConnect::Dropbox {
+                app_key: opts(rest, &["app-key"], &[], 0..=0)?.get("app-key"),
+            },
+            Some(other) => return Err(unknown("sync vault connect", other, "dropbox")),
+            None => return Err(missing("sync vault connect", "dropbox")),
+        }),
+        Some("disconnect") => SyncVaultAct::Disconnect,
+        // Hidden: datum.day's, which runs the network itself.
+        Some("keep") => SyncVaultAct::Keep,
+        Some("forget") => SyncVaultAct::Forget,
+        Some(other) => return Err(unknown("sync vault", other, SET)),
+    })
+}
 
 type Rest<'a> = std::slice::Iter<'a, &'a str>;
 
@@ -1073,6 +1096,36 @@ mod tests {
         }
         assert!(parse_sync_cmd(&["chain", "invite", "--window", "soon"]).is_err());
         assert!(parse_sync_cmd(&["chain", "role", "b", "member", "--specs"]).is_err());
+    }
+
+    #[test]
+    fn parses_the_vault() {
+        let status = SyncCommand::Vault(SyncVaultAct::Status {
+            show: Show::Default,
+        });
+        assert_eq!(p(&["vault"]), status);
+        assert_eq!(p(&["vault", "status"]), status);
+        assert_eq!(
+            p(&["vault", "connect", "dropbox", "--app-key", "k"]),
+            SyncCommand::Vault(SyncVaultAct::Connect(VaultConnect::Dropbox {
+                app_key: Some("k".into())
+            }))
+        );
+        assert_eq!(
+            p(&["vault", "disconnect"]),
+            SyncCommand::Vault(SyncVaultAct::Disconnect)
+        );
+        assert_eq!(
+            p(&["vault", "keep"]),
+            SyncCommand::Vault(SyncVaultAct::Keep)
+        );
+        for bad in [
+            &["vault", "connect"][..],
+            &["vault", "connect", "box"],
+            &["vault", "x"],
+        ] {
+            assert!(parse_sync_cmd(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

@@ -1522,6 +1522,32 @@ pub enum SyncCommand {
     Qr {
         text: String,
     },
+    /// `datum sync vault …` (da-ogywr): the sync vault's store this copy
+    /// connected (docs/sync-vault.md §3).
+    Vault(SyncVaultAct),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SyncVaultAct {
+    /// `datum sync vault [status] [--json]`: the store kept, never its secret.
+    Status { show: Show },
+    /// `datum sync vault connect <STORE> …`: a grant, kept on this device.
+    Connect(VaultConnect),
+    /// `datum sync vault disconnect`: end the grant at the store, then forget it.
+    Disconnect,
+    /// Hidden: `datum sync vault keep` — keep the grant on stdin, JSON, as
+    /// datum.day connects: the page runs the Allow and the exchange.
+    Keep,
+    /// Hidden: `datum sync vault forget` — forget the grant and print it,
+    /// for datum.day to revoke, which has the network the CLI lacks there.
+    Forget,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum VaultConnect {
+    /// `datum sync vault connect dropbox [--app-key <KEY>]`: Dropbox's
+    /// app folder, by PKCE; the app key `--app-key` or `DATUM_DROPBOX_APP_KEY`.
+    Dropbox { app_key: Option<String> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

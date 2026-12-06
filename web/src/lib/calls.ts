@@ -24,6 +24,7 @@ import type { AllFieldsStats, FieldStats } from './stats.js';
 import { shellSplit } from './shellSplit.js';
 import type { Invite } from './sync.js';
 import type { ChainList, Grid, PurgePreview, SyncStatus } from './syncView.js';
+import type { Vault } from './dropbox.js';
 import type { TailListing, TailPage } from './tail.js';
 import type { Premade, Spec } from './track.js';
 import type { Refs } from './selection.js';
@@ -259,6 +260,21 @@ export interface AgentCode {
 	any_entry: boolean;
 	/** RFC 3339, or null for a code that never expires. */
 	expires: string | null;
+}
+
+/** The sync vault's store this database keeps (da-ogywr): never its secret. */
+export function vaultArgv(): string[] {
+	return ['sync', 'vault', '--json'];
+}
+
+/** A store's grant, on stdin, kept for this database (da-ogywr): the page connected it, having the network. */
+export function vaultKeepArgv(): string[] {
+	return ['sync', 'vault', 'keep'];
+}
+
+/** The grant kept, forgotten and printed, for the page to revoke (da-ogywr). */
+export function vaultForgetArgv(): string[] {
+	return ['sync', 'vault', 'forget'];
 }
 
 /** Every device this install's databases know of, against every chain they are in (da-n0uj1.3). */
@@ -627,6 +643,7 @@ export interface Reads {
 	newInviteArgv: Omit<Invite, 'agent'>;
 	agentArgv: AgentCode;
 	gridArgv: Grid;
+	vaultArgv: Vault;
 	/** The preview's: the `--yes` unjoin answers no JSON. */
 	unjoinArgv: PurgePreview;
 	restorePreviewArgv: RestorePreview;

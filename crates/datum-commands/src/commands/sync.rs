@@ -943,6 +943,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                 println!("DATUM_ACCOUNT still signs this process in");
             }
         }
+        SyncCommand::Vault(act) => super::sync_vault::run(db, act)?,
         SyncCommand::Qr { text } => {
             let code = qrcode::QrCode::new(text.as_bytes())?;
             println!("{}", code.render::<qrcode::render::svg::Color>().build());
@@ -1808,7 +1809,7 @@ fn login(db: &Db) -> Result<()> {
 
 #[cfg(feature = "net")]
 /// Open `link` in the browser, where this system has a way to: unheard if not.
-fn open_browser(link: &str) {
+pub(super) fn open_browser(link: &str) {
     let opener = match std::env::consts::OS {
         "macos" => "open",
         "windows" => "explorer",

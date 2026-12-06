@@ -1,0 +1,177 @@
+//! `datum sync vault` (da-ogywr): the vault's store kept on this copy, its
+//! secret never shown, and `connect dropbox`'s paste flow against a Dropbox
+//! on localhost that answers its three calls.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+use std::sync::{Arc, Mutex};
+
+fn datum(dir: &Path, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+        .env("DATUM_DB", dir.join("v.db"))
+        .env("DATUM_HOME", dir.join("home"))
+        .env("DATUM_CONFIG_HOME", dir.join("config"))
+        .env("NO_COLOR", "1")
+        .env_remove("DATUM_DROPBOX_APP_KEY")
+        .envs(env.iter().copied())
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn out(o: &Output) -> String {
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+#[test]
+fn a_grant_kept_is_shown_without_its_secret_and_forgotten() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    assert!(out(&datum(d, &["sync", "vault"], "", &[])).starts_with("no vault connected"));
+    assert_eq!(
+        out(&datum(d, &["sync", "vault", "--json"], "", &[])).trim(),
+        r#"{"store":null}"#
+    );
+    let grant = r#"{"store":"dropbox","client_id":"k","refresh_token":"SECRET","account_id":"dbid:a","scope":"s"}"#;
+    assert!(!out(&datum(d, &["sync", "vault", "keep"], grant, &[])).contains("SECRET"));
+    let said = out(&datum(d, &["sync", "vault"], "", &[]));
+    assert!(
+        said.contains("Dropbox") && said.contains("dbid:a"),
+        "{said}"
+    );
+    assert!(!said.contains("SECRET"));
+    assert!(!out(&datum(d, &["sync", "vault", "--json"], "", &[])).contains("SECRET"));
+    // datum.day's disconnect is handed the grant to revoke as it is forgotten.
+    let forgot = out(&datum(d, &["sync", "vault", "forget"], "", &[]));
+    assert!(forgot.contains("SECRET"), "{forgot}");
+    assert!(out(&datum(d, &["sync", "vault"], "", &[])).starts_with("no vault connected"));
+    // What is no store's grant is refused, and nothing kept.
+    assert!(
+        !datum(d, &["sync", "vault", "keep"], r#"{"store":"x"}"#, &[])
+            .status
+            .success()
+    );
+    assert_eq!(
+        out(&datum(d, &["sync", "vault", "forget"], "", &[])).trim(),
+        "null"
+    );
+}
+
+/// A Dropbox answering the token, `list_folder` and revoke calls, noting each.
+fn dropbox() -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let noted = seen.clone();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let path = line.split(' ').nth(1).unwrap_or_default().to_owned();
+            let mut len = 0;
+            loop {
+                let mut h = String::new();
+                reader.read_line(&mut h).unwrap();
+                if h.trim().is_empty() {
+                    break;
+                }
+                if let Some(v) = h.to_ascii_lowercase().strip_prefix("content-length:") {
+                    len = v.trim().parse().unwrap();
+                }
+            }
+            let mut body = vec![0; len];
+            reader.read_exact(&mut body).unwrap();
+            let body = String::from_utf8_lossy(&body).into_owned();
+            let answer = match path.as_str() {
+                "/oauth2/token" if body.contains("grant_type=authorization_code") => {
+                    let code = body
+                        .split("code=")
+                        .nth(1)
+                        .unwrap()
+                        .split('&')
+                        .next()
+                        .unwrap();
+                    format!(
+                        r#"{{"access_token":"a","refresh_token":"r-{code}","account_id":"dbid:t","scope":"s"}}"#
+                    )
+                }
+                "/oauth2/token" => r#"{"access_token":"a"}"#.into(),
+                "/2/files/list_folder" => r#"{"entries":[],"cursor":"c","has_more":false}"#.into(),
+                _ => "null".into(),
+            };
+            noted.lock().unwrap().push(format!("{path} {body}"));
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            )
+            .unwrap();
+        }
+    });
+    (url, seen)
+}
+
+#[test]
+fn connect_takes_the_pasted_code_keeps_the_grant_and_ends_the_one_it_replaces() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let no_key = datum(d, &["sync", "vault", "connect", "dropbox"], "c1\n", &[]);
+    assert!(!no_key.status.success());
+    assert!(String::from_utf8_lossy(&no_key.stderr).contains("DATUM_DROPBOX_APP_KEY"));
+
+    let (url, seen) = dropbox();
+    let env = [
+        ("DATUM_DROPBOX_API", url.as_str()),
+        ("DATUM_DROPBOX_CONTENT", url.as_str()),
+        ("DATUM_DROPBOX_APP_KEY", "app"),
+    ];
+    let first = out(&datum(
+        d,
+        &["sync", "vault", "connect", "dropbox"],
+        "c1\n",
+        &env,
+    ));
+    assert!(first.contains("client_id=app&") && first.contains("token_access_type=offline"));
+    assert!(
+        first.contains("connected") && first.contains("dbid:t"),
+        "{first}"
+    );
+    let exchanged = seen.lock().unwrap()[0].clone();
+    assert!(
+        exchanged.contains("code=c1&code_verifier=") && exchanged.contains("client_id=app"),
+        "{exchanged}"
+    );
+    // A second connect keeps the new grant and ends the old one.
+    let second = out(&datum(
+        d,
+        &["sync", "vault", "connect", "dropbox"],
+        "c2\n",
+        &env,
+    ));
+    assert!(
+        second.contains("the grant it replaces is ended"),
+        "{second}"
+    );
+    let calls = seen.lock().unwrap().clone();
+    let revoked = calls
+        .iter()
+        .position(|c| c.starts_with("/2/auth/token/revoke"));
+    let refreshed_old = calls.iter().position(|c| c.contains("refresh_token=r-c1"));
+    assert!(refreshed_old.unwrap() < revoked.unwrap(), "{calls:#?}");
+    let kept = out(&datum(d, &["sync", "vault", "forget"], "", &[]));
+    assert!(kept.contains("r-c2"), "{kept}");
+}

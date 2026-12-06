@@ -93,6 +93,7 @@
 		joining,
 		loggingIn,
 		loginCode,
+		dropboxAnswer,
 		joinWords,
 		newDbName,
 		newDbRefusal,
@@ -126,6 +127,7 @@
 	import type { TicketAbout } from '#lib/syncProtocol.ts';
 	import { adminKeyOf, approve, approveRecords, createPasskey, NO_PRF, ONE_MORE_TAP, prfOffered, type Tap } from '#lib/passkey.ts';
 	import { account, accountPasskey, provenPasskey, setAccount } from '#lib/account.ts';
+	import { APP_KEY, connectDropbox, disconnectDropbox, finishDropbox, readVault, type Vault } from '#lib/dropbox.ts';
 	import { ask, confirm } from '#lib/confirm.ts';
 	import { cliError, QUIET_MS, settled, type RunResult } from '#lib/run.ts';
 	import {
@@ -839,6 +841,39 @@
 			loginSaid = 'The CLI is signed in to your account, and joins its chains.';
 		});
 
+	/** The sync vault's store this database keeps (da-ogywr), what connecting or disconnecting said, and an app key typed where the build names none. */
+	let vault = $state<Vault | null>(null);
+	let vaultSaid = $state('');
+	let appKey = $state('');
+	const readVaultHere = () =>
+		void readVault(db)
+			.then((v) => (vault = v))
+			.catch(() => {});
+	$effect(() => {
+		if (browser && db) readVaultHere();
+	});
+	// Dropbox's Allow screen's answer, once the page is back on the database it began on.
+	$effect(() => {
+		const answer = $dropboxAnswer;
+		if (!answer) return;
+		untrack(() =>
+			doing(async () => {
+				dropboxAnswer.set(null);
+				vaultSaid = await finishDropbox(answer);
+				readVaultHere();
+			})
+		);
+	});
+	const connectVault = () => doing(() => connectDropbox(db, APP_KEY || appKey));
+	const disconnectVault = () =>
+		doing(async () => {
+			const words = `Disconnect ${db}’s vault from Dropbox? Its grant is ended at Dropbox and forgotten in this browser. The vault’s files stay in the app folder.`;
+			if (!(await confirm(words, 'disconnect'))) return;
+			await disconnectDropbox(db);
+			vaultSaid = 'Disconnected: the grant is ended at Dropbox.';
+			readVaultHere();
+		});
+
 	const removeAdmin = (d: DbSync, a: Admin) =>
 		doing(async () => {
 			const last = d.admins?.length === 1;
@@ -1373,6 +1408,19 @@
 				<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => signInHere(false)}>Sign in with a passkey</button>
 				<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => signInHere(true)}>New passkey</button>
 			{/if}
+		</div>
+		<!-- The sync vault's store (da-ogywr): Dropbox's app folder, its grant kept in this browser alone. -->
+		<div class="actions vault" data-store={vault?.store ?? 'none'}>
+			{#if vault?.store}
+				<span class="vault-is">Vault: Dropbox’s app folder{vault.account_id ? `, account ${vault.account_id}` : ''}</span>
+				<button type="button" class="command disconnect-vault" use:act={'open'} disabled={busy} onclick={disconnectVault}>Disconnect Dropbox</button>
+			{:else}
+				{#if !APP_KEY}
+					<label class="name app-key">Dropbox app key <input type="text" bind:value={appKey} disabled={busy} spellcheck="false" autocomplete="off" /></label>
+				{/if}
+				<button type="button" class="command connect-vault" use:act={'open'} disabled={busy || !(APP_KEY || appKey.trim())} onclick={connectVault}>Connect Dropbox</button>
+			{/if}
+			{#if vaultSaid}<span class="quiet vault-said" role="status">{vaultSaid}</span>{/if}
 		</div>
 	</div>
 </Pane>

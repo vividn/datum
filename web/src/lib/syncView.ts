@@ -222,6 +222,9 @@ export const joining = heldInTab('datum-sync-joining');
 /** The `datum sync login` link datum.day was opened on (`/sync/login#<login>`, da-mzqs4), until it is dealt with. */
 export const loggingIn = heldInTab('datum-sync-login');
 
+/** Dropbox's Allow screen's answer (`/sync/dropbox?code=…`, da-ogywr), its query, until the vault is connected by it. */
+export const dropboxAnswer = heldInTab('datum-dropbox-answer');
+
 /**
  * The code a `datum sync login` link shows (da-mzqs4), which the CLI prints
  * beside it: the first 16 hex characters of the device key it names, read

@@ -19,6 +19,10 @@ anyhow = { workspace = true }
 chrono = { workspace = true }
 libc = { workspace = true }
 serde_json = { workspace = true }
+# The Dropbox store's PKCE (src/vault/dropbox.rs): the verifier, its S256 challenge.
+sha2 = { workspace = true }
+rand = { workspace = true }
+data-encoding = { workspace = true }
 
 # The vault's directory store's tests (src/vault/local.rs).
 [dev-dependencies]

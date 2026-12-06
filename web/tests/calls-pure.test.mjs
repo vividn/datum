@@ -309,7 +309,8 @@ const SAMPLES = {
 };
 
 /** What a call that reads its standard input is given. */
-const STDIN = { keepAttachmentArgv: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', mergeArgv: BACKUP, restoreArgv: BACKUP, restorePreviewArgv: BACKUP, kitInstallArgv: KIT, tutorialKitArgv: KIT };
+const GRANT = '{"store":"dropbox","client_id":"k","refresh_token":"r","account_id":"dbid:a","scope":"s"}';
+const STDIN = { vaultKeepArgv: GRANT, keepAttachmentArgv: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', mergeArgv: BACKUP, restoreArgv: BACKUP, restorePreviewArgv: BACKUP, kitInstallArgv: KIT, tutorialKitArgv: KIT };
 
 /**
  * Run on a database of its own: an invite takes a member, and the seeded
@@ -335,6 +336,11 @@ const ON_CONFLICTED = new Set(['conflictsArgv', 'resolveArgv']);
 const OPENED = new Map(DB_FILES.map((file) => [file, new MemoryHandle()]));
 assert.equal(datum(OPENED, calls.newInviteArgv()).code, 0);
 const ON_OPENED = new Set(['agentArgv']);
+
+/** Run on a copy with a vault's grant kept (da-ogywr): the status the page reads names its account. */
+const VAULTED = copy(seeded);
+assert.equal(datum(VAULTED, calls.vaultKeepArgv(), { stdin: GRANT }).code, 0);
+const ON_VAULTED = new Set(['vaultArgv', 'vaultForgetArgv']);
 
 /** A pane's box, which a sized pane's argv is given as `CliPane.svelte` gives it. */
 const BOX = { width: 600, height: 300 };
@@ -396,7 +402,7 @@ describe('every call the page sends', () => {
 			for (const argv of argvsOf(name, value)) {
 				const handles = FRESH.has(name)
 					? new Map(DB_FILES.map((file) => [file, new MemoryHandle()]))
-					: copy(ON_CONFLICTED.has(name) ? CONFLICTED : ON_OPENED.has(name) ? OPENED : seeded);
+					: copy(ON_CONFLICTED.has(name) ? CONFLICTED : ON_OPENED.has(name) ? OPENED : ON_VAULTED.has(name) ? VAULTED : seeded);
 				const r = datum(handles, argv, { stdin: STDIN[name] ?? '', stage: { ...STAGE } });
 				assert.doesNotMatch(r.stderr, USAGE, `${at}: datum ${argv.join(' ')}`);
 				if (isJson(argv)) {

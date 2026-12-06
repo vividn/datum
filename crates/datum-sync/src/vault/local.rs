@@ -160,7 +160,24 @@ impl VaultStore for LocalStore {
 
 #[cfg(test)]
 mod tests {
+    use super::super::contract::{self, all, Fixture};
     use super::*;
+
+    struct Dir(tempfile::TempDir);
+
+    impl Fixture for Dir {
+        type Store = LocalStore;
+        fn handle(&self, page: usize) -> LocalStore {
+            LocalStore::new(self.0.path().join("vault"))
+                .unwrap()
+                .paged(page)
+        }
+    }
+
+    #[test]
+    fn a_local_store_keeps_the_contract() {
+        contract::run(|| Dir(tempfile::tempdir().unwrap()));
+    }
 
     fn store() -> (tempfile::TempDir, LocalStore) {
         let dir = tempfile::tempdir().unwrap();
@@ -168,62 +185,18 @@ mod tests {
         (dir, store)
     }
 
-    /// Every name, page by page from the first.
-    fn all(store: &LocalStore) -> Vec<String> {
-        let (mut names, mut cursor) = store.list(None).unwrap();
-        while let Some(c) = cursor {
-            let (more, next) = store.list(Some(&c)).unwrap();
-            assert!(!more.is_empty(), "a cursor points at a page with names");
-            names.extend(more);
-            cursor = next;
-        }
-        names
-    }
-
     #[test]
-    fn a_blob_put_is_got_listed_and_deleted() {
-        let (_dir, store) = store();
-        assert_eq!(store.list(None).unwrap(), (vec![], None));
-        store.put_new("c/keys/k.json", b"{}").unwrap();
-        store.put_new("c/a/e/01.dmb", b"\x00bytes").unwrap();
-        assert_eq!(store.get("c/a/e/01.dmb").unwrap(), b"\x00bytes");
-        assert_eq!(store.get("c/keys/k.json").unwrap(), b"{}");
-        assert_eq!(all(&store), ["c/a/e/01.dmb", "c/keys/k.json"]);
-
-        store.delete("c/a/e/01.dmb").unwrap();
-        assert!(matches!(
-            store.get("c/a/e/01.dmb"),
-            Err(VaultError::NotFound(_))
-        ));
-        assert!(matches!(
-            store.delete("c/a/e/01.dmb"),
-            Err(VaultError::NotFound(_))
-        ));
-        assert_eq!(all(&store), ["c/keys/k.json"]);
-    }
-
-    #[test]
-    fn put_new_refuses_a_name_held_and_keeps_the_first() {
+    fn nothing_is_left_aside_or_listed_from_it() {
         let (_dir, store) = store();
         store.put_new("c/x.dmb", b"first").unwrap();
-        let again = store.put_new("c/x.dmb", b"second");
-        assert!(matches!(again, Err(VaultError::Exists(n)) if n == "c/x.dmb"));
-        assert_eq!(store.get("c/x.dmb").unwrap(), b"first");
-        // A directory's name is held too, and holds no blob.
-        assert!(matches!(
-            store.put_new("c", b"x"),
-            Err(VaultError::Exists(_))
-        ));
-        assert!(matches!(store.get("c"), Err(VaultError::NotFound(_))));
-        assert!(matches!(store.delete("c"), Err(VaultError::NotFound(_))));
-        // Nothing is left aside, and nothing aside is listed.
+        assert!(store.put_new("c/x.dmb", b"second").is_err());
         assert_eq!(all(&store), ["c/x.dmb"]);
         let aside = fs::read_dir(store.root.join(".tmp")).unwrap().count();
         assert_eq!(aside, 0);
     }
 
     #[test]
-    fn a_listing_resumes_from_its_cursor() {
+    fn a_listing_is_sorted_and_resumes_after_its_cursor() {
         let (_dir, store) = store();
         let store = store.paged(2);
         for n in ["e", "a", "d", "b/1", "c"] {
@@ -249,25 +222,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn revoke_fails_every_later_call_and_only_on_its_handle() {
-        let (dir, store) = store();
-        store.put_new("c/x", b"x").unwrap();
-        store.revoke().unwrap();
-        assert!(matches!(store.list(None), Err(VaultError::Revoked)));
-        assert!(matches!(store.get("c/x"), Err(VaultError::Revoked)));
-        assert!(matches!(
-            store.put_new("c/y", b"y"),
-            Err(VaultError::Revoked)
-        ));
-        assert!(matches!(store.delete("c/x"), Err(VaultError::Revoked)));
-        assert!(matches!(store.revoke(), Err(VaultError::Revoked)));
-        // Another grant on the same directory goes on, with the blob kept.
-        let other = LocalStore::new(dir.path().join("vault")).unwrap();
-        assert_eq!(other.get("c/x").unwrap(), b"x");
-        assert_eq!(all(&other), ["c/x"]);
-    }
-
     #[cfg(unix)]
     #[test]
     fn a_link_is_no_name() {
@@ -279,28 +233,5 @@ mod tests {
         std::os::unix::fs::symlink(&elsewhere, store.root.join("c/dir")).unwrap();
         std::os::unix::fs::symlink(elsewhere.join("y"), store.root.join("c/file")).unwrap();
         assert_eq!(all(&store), ["c/x"]);
-    }
-
-    #[test]
-    fn a_name_that_is_no_path_is_refused() {
-        let (_dir, store) = store();
-        for bad in [
-            "", "/a", "a/", "a//b", "../a", "a/../b", ".tmp/x", "a/.b", "a\\b", "a\0",
-        ] {
-            let put = store.put_new(bad, b"x");
-            assert!(
-                matches!(put, Err(VaultError::BadName(..))),
-                "{bad:?}: {put:?}"
-            );
-            assert!(
-                matches!(store.get(bad), Err(VaultError::BadName(..))),
-                "{bad:?}"
-            );
-            assert!(
-                matches!(store.delete(bad), Err(VaultError::BadName(..))),
-                "{bad:?}"
-            );
-        }
-        assert_eq!(all(&store), Vec::<String>::new());
     }
 }

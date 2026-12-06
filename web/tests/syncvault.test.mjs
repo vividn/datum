@@ -1,0 +1,117 @@
+// The sync vault's Dropbox, connected from datum.day's Sync (da-ogywr): the
+// page leaves for Dropbox's Allow screen with a PKCE challenge, comes back to
+// /sync/dropbox, exchanges the code by its own fetch and hands the grant to
+// the CLI, which keeps it (`sync vault keep`) and never shows its secret; a
+// disconnect revokes it at Dropbox and forgets it. Dropbox here is the
+// browser context's routes, answering as Dropbox answered the spike.
+
+import test, { after, before, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { startApp, stopApp, withApp } from './support/app.mjs';
+import { DESKTOP, WIDGET } from './support/syncactions.mjs';
+import { until } from './support/until.mjs';
+
+before(startApp);
+after(stopApp);
+
+const CORS = { 'access-control-allow-origin': '*', 'content-type': 'application/json' };
+
+/** A Dropbox in the context's routes: the Allow screen, the token endpoint and revoke, each call noted. */
+function dropbox() {
+	const seen = { authorize: null, tokens: [], revoked: 0 };
+	const prepare = async (context) => {
+		await context.route('https://www.dropbox.com/oauth2/authorize?**', (route) => {
+			const q = new URL(route.request().url()).searchParams;
+			seen.authorize = q;
+			// The person clicks Allow: back to the registered address, with the state sent.
+			const back = `${q.get('redirect_uri')}?code=the-code&state=${q.get('state')}`;
+			return route.fulfill({ status: 302, headers: { location: back } });
+		});
+		await context.route('https://api.dropboxapi.com/**', async (route) => {
+			const req = route.request();
+			if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { ...CORS, 'access-control-allow-headers': 'authorization' } });
+			const url = new URL(req.url());
+			if (url.pathname === '/oauth2/token') {
+				const q = new URLSearchParams(req.postData() ?? '');
+				seen.tokens.push(q);
+				const body =
+					q.get('grant_type') === 'authorization_code'
+						? { access_token: 'a1', refresh_token: 'THE-REFRESH-TOKEN', account_id: 'dbid:vault-test', scope: q.get('scope') ?? 'files.metadata.read files.content.read files.content.write' }
+						: { access_token: 'a2' };
+				return route.fulfill({ status: 200, headers: CORS, body: JSON.stringify(body) });
+			}
+			if (url.pathname === '/2/auth/token/revoke') {
+				seen.revokedWith = (await req.allHeaders()).authorization;
+				seen.revoked++;
+				return route.fulfill({ status: 200, headers: CORS, body: 'null' });
+			}
+			return route.fulfill({ status: 404, headers: CORS, body: '{}' });
+		});
+	};
+	return { seen, prepare };
+}
+
+const vault = async (app) => JSON.parse((await app.run(['sync', 'vault', '--json'])).stdout);
+/** The same, read across the page's leaving for Dropbox and coming back, when there is no page to ask yet. */
+const vaultSoon = (app) => vault(app).catch(() => ({}));
+
+describe('the sync vault on datum.day', () => {
+	test('Connect Dropbox runs the Allow screen by PKCE and keeps the grant in the CLI; Disconnect revokes it', async () => {
+		const box = dropbox();
+		await withApp(
+			async (app) => {
+				const { page } = app;
+				await app.goto('/sync');
+				const row = page.locator(`${WIDGET} .actions.vault`);
+				await row.locator('.app-key input').fill('the-app-key');
+				await row.locator('button.connect-vault').click();
+
+				// Back on the page, the widget has exchanged the code and the CLI keeps the grant.
+				await until(() => vaultSoon(app), (v) => v.store === 'dropbox');
+				const v = await vault(app);
+				assert.equal(v.account_id, 'dbid:vault-test');
+				assert.ok(!JSON.stringify(v).includes('THE-REFRESH-TOKEN'), 'status shows no secret');
+				await page.locator(`${WIDGET} .actions.vault[data-store="dropbox"]`).waitFor();
+				assert.match(await page.locator(`${WIDGET} .vault-said`).innerText(), /dbid:vault-test/);
+
+				// The Allow screen was asked for an offline grant of the three scopes, back to /sync/dropbox.
+				const q = box.seen.authorize;
+				assert.equal(q.get('client_id'), 'the-app-key');
+				assert.equal(q.get('token_access_type'), 'offline');
+				assert.equal(q.get('scope'), 'files.metadata.read files.content.read files.content.write');
+				assert.equal(q.get('redirect_uri'), 'https://datum.day/sync/dropbox');
+				// The code was exchanged by the verifier whose challenge the Allow screen was sent.
+				const exchange = box.seen.tokens[0];
+				assert.equal(exchange.get('code'), 'the-code');
+				assert.equal(exchange.get('client_id'), 'the-app-key');
+				const challenge = createHash('sha256').update(exchange.get('code_verifier')).digest('base64url');
+				assert.equal(challenge, q.get('code_challenge'));
+
+				// Disconnect: revoked at Dropbox with a fresh access token, and forgotten.
+				await row.locator('button.disconnect-vault').click();
+				await page.locator('dialog.confirm').getByRole('button', { name: 'disconnect' }).click();
+				await until(() => box.seen.revoked, (n) => n === 1);
+				await page.locator(`${WIDGET} .actions.vault[data-store="none"]`).waitFor();
+				assert.equal((await vault(app)).store, null);
+				assert.equal(box.seen.revokedWith, 'Bearer a2');
+				assert.equal(await page.locator(`${WIDGET} .failure`).count(), 0);
+				assert.equal(box.seen.tokens.at(-1).get('refresh_token'), 'THE-REFRESH-TOKEN');
+			},
+			{ origin: 'https://datum.day', viewport: DESKTOP, prepare: box.prepare }
+		);
+	});
+
+	test('an answer this tab did not ask for connects nothing', async () => {
+		await withApp(
+			async (app) => {
+				const { page } = app;
+				await app.goto('/sync/dropbox?code=stolen&state=not-mine');
+				// Refused where it shows: no exchange is tried, and nothing is kept.
+				await page.locator(`${WIDGET} .failure`).waitFor();
+				assert.equal((await vault(app)).store, null);
+			},
+			{ origin: 'https://datum.day', viewport: DESKTOP }
+		);
+	});
+});

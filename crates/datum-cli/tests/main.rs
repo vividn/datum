@@ -184,6 +184,7 @@ mod sync_daemon;
 mod sync_grant;
 mod sync_net;
 mod sync_ops;
+mod sync_vault;
 mod tail_cmd;
 mod tail_key_lists;
 mod tail_now_line;

@@ -108,8 +108,8 @@ describe('the sync widget fits its screen, legibly', () => {
 				// cell its details (da-dxng1).
 				assert.deepEqual(
 					off.buttons.map((b) => b.label),
-					['✎', '?', 'Share write access', 'Share read access', 'Enter code', 'datum', 'other dbs ›', '—', '+ add device ▾', 'Sign in with a passkey', 'New passkey'],
-					'off: the name’s ✎ (da-5wlnr), the guide (da-oyvsz), the three ways in, the database’s name, the grid’s fold, this device’s cell, its foot, and the sign-in'
+					['✎', '?', 'Share write access', 'Share read access', 'Enter code', 'datum', 'other dbs ›', '—', '+ add device ▾', 'Sign in with a passkey', 'New passkey', 'Connect Dropbox'],
+					'off: the name’s ✎ (da-5wlnr), the guide (da-oyvsz), the three ways in, the database’s name, the grid’s fold, this device’s cell, its foot, the sign-in, and the vault’s store (da-ogywr)'
 				);
 				await widget.locator('.grid tfoot button.add').click();
 				await widget.locator('.grid tfoot .actions button').first().waitFor();

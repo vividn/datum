@@ -1,0 +1,169 @@
+/**
+ * The sync vault's Dropbox, connected from datum.day (da-ogywr,
+ * docs/sync-vault.md §3.2): the page runs PKCE with Dropbox's Allow screen,
+ * which comes back to `/sync/dropbox`, exchanges the code by its own fetch
+ * (tested: Dropbox answers a page's CORS, and gives a public client a refresh
+ * token), and hands the grant to the CLI, which keeps it in this browser's
+ * database (`sync vault keep`). The CLI here has no network, so a disconnect
+ * is the page's too: `sync vault forget` hands it the grant, and it revokes.
+ *
+ * The app key is configuration, the app's own: `VITE_DROPBOX_APP_KEY` at the
+ * build, else one typed in Sync.
+ */
+import { resolve } from '$app/paths';
+import { cliError, run } from '#lib/run.ts';
+import { vaultArgv, vaultForgetArgv, vaultKeepArgv } from '#lib/calls.ts';
+
+export const DROPBOX_API = 'https://api.dropboxapi.com';
+export const SCOPES = 'files.metadata.read files.content.read files.content.write';
+/** The build's app key, if it names one. */
+export const APP_KEY: string = import.meta.env.VITE_DROPBOX_APP_KEY ?? '';
+
+/** What a tab keeps between leaving for the Allow screen and coming back. */
+const PENDING = 'datum-dropbox-pending';
+interface Pending {
+	db: string;
+	appKey: string;
+	verifier: string;
+	state: string;
+}
+
+/** The store `sync vault --json` says this database keeps, never its secret. */
+export interface Vault {
+	store: string | null;
+	account_id?: string;
+	connected?: string;
+}
+
+const b64url = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const random = (n: number): string => b64url(crypto.getRandomValues(new Uint8Array(n)));
+
+/** S256: the verifier's SHA-256, base64url with no padding (the CLI's `challenge`). */
+export async function challenge(verifier: string): Promise<string> {
+	return b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+}
+
+/** Where the Allow screen sends the person back: registered with the app exactly. */
+export const redirectUri = (): string => `${location.origin}${resolve('/sync/dropbox')}`;
+
+/** Leave for Dropbox's Allow screen, to connect `db`'s vault with the app `appKey`. */
+export async function connectDropbox(db: string, appKey: string): Promise<void> {
+	const pending: Pending = { db, appKey: appKey.trim(), verifier: random(48), state: random(16) };
+	sessionStorage.setItem(PENDING, JSON.stringify(pending));
+	const q = new URLSearchParams({
+		client_id: pending.appKey,
+		response_type: 'code',
+		code_challenge: await challenge(pending.verifier),
+		code_challenge_method: 'S256',
+		token_access_type: 'offline',
+		scope: SCOPES,
+		redirect_uri: redirectUri(),
+		state: pending.state
+	});
+	location.assign(`https://www.dropbox.com/oauth2/authorize?${q}`);
+}
+
+/** The database a return from the Allow screen is for, if this tab left for one. */
+export function pendingDb(): string | null {
+	try {
+		return (JSON.parse(sessionStorage.getItem(PENDING) ?? 'null') as Pending | null)?.db ?? null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * The Allow screen's answer (`/sync/dropbox?code=…&state=…`, or `?error=…`),
+ * exchanged and kept: what to say. Its state must be the one this tab sent.
+ */
+export async function finishDropbox(search: string): Promise<string> {
+	const q = new URLSearchParams(search);
+	const raw = sessionStorage.getItem(PENDING);
+	sessionStorage.removeItem(PENDING);
+	const pending = raw ? (JSON.parse(raw) as Pending) : null;
+	// The state first: an answer this tab did not ask for says so, whatever else it says.
+	if (!pending || q.get('state') !== pending.state) throw new Error('This Dropbox answer is not for a connect this tab started: nothing connected.');
+	if (q.get('error')) throw new Error(`Dropbox said ${q.get('error_description') || q.get('error')}: nothing connected.`);
+	const code = q.get('code');
+	if (!code) throw new Error('Dropbox sent no code: nothing connected.');
+	const token = await fetch(`${DROPBOX_API}/oauth2/token`, {
+		method: 'POST',
+		body: new URLSearchParams({
+			grant_type: 'authorization_code',
+			code,
+			code_verifier: pending.verifier,
+			client_id: pending.appKey,
+			redirect_uri: redirectUri()
+		})
+	});
+	const got = await token.json().catch(() => ({}));
+	if (!token.ok || !got.refresh_token) throw new Error(`Dropbox refused the code (${got.error_description ?? got.error ?? token.status}): connect again.`);
+	const grant = { store: 'dropbox', client_id: pending.appKey, refresh_token: got.refresh_token, account_id: got.account_id ?? '', scope: got.scope ?? SCOPES };
+	const before = await forgetVault(pending.db);
+	const kept = await run(['--db', pending.db, ...vaultKeepArgv()], JSON.stringify(grant));
+	if (kept.code !== 0) {
+		if (before) await run(['--db', pending.db, ...vaultKeepArgv()], JSON.stringify(before));
+		throw cliError(kept.stderr);
+	}
+	const said = `${pending.db}’s vault: Dropbox’s app folder, account ${grant.account_id}. Its grant is kept in this browser alone.`;
+	// The grant it replaces ends, so none is left alive and unkept; where it could not, the page says so, as the CLI does.
+	if (before?.refresh_token && before.refresh_token !== grant.refresh_token) {
+		const unended = await revoke(before).then(
+			() => null,
+			(e: Error) => e.message
+		);
+		if (unended) return `${said} The grant it replaces could not be ended (${unended}): Disconnect in Dropbox’s Connected apps ends every grant.`;
+	}
+	return said;
+}
+
+/** The store `db` keeps. */
+export async function readVault(db: string): Promise<Vault> {
+	const r = await run(['--db', db, ...vaultArgv()]);
+	if (r.code !== 0) throw cliError(r.stderr);
+	return JSON.parse(r.stdout) as Vault;
+}
+
+interface Grant {
+	store: string;
+	client_id: string;
+	refresh_token: string;
+}
+
+/** Forget `db`'s grant: what it was, for the page to revoke. */
+async function forgetVault(db: string): Promise<Grant | null> {
+	const r = await run(['--db', db, ...vaultForgetArgv()]);
+	if (r.code !== 0) throw cliError(r.stderr);
+	return JSON.parse(r.stdout) as Grant | null;
+}
+
+/**
+ * End `grant` at Dropbox: a fresh access token, and its revoke, which ends
+ * the refresh token too. One Dropbox already ended (`invalid_grant`, as after
+ * a disconnect in Dropbox's settings) counts as done (§3.5).
+ */
+async function revoke(grant: Grant): Promise<void> {
+	const fresh = await fetch(`${DROPBOX_API}/oauth2/token`, {
+		method: 'POST',
+		body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: grant.refresh_token, client_id: grant.client_id })
+	});
+	const got = await fresh.json().catch(() => ({}));
+	if (got.error === 'invalid_grant') return;
+	if (!fresh.ok || !got.access_token) throw new Error(`Dropbox could not be told (${got.error ?? fresh.status})`);
+	const ended = await fetch(`${DROPBOX_API}/2/auth/token/revoke`, { method: 'POST', headers: { Authorization: `Bearer ${got.access_token}` } });
+	if (!ended.ok && ended.status !== 401) throw new Error(`Dropbox could not be told (${ended.status})`);
+}
+
+/** End `db`'s grant at Dropbox and forget it; kept again if Dropbox could not be told. */
+export async function disconnectDropbox(db: string): Promise<void> {
+	const grant = await forgetVault(db);
+	if (!grant) return;
+	try {
+		await revoke(grant);
+	} catch (e) {
+		const rekept = await run(['--db', db, ...vaultKeepArgv()], JSON.stringify(grant));
+		if (rekept.code !== 0)
+			throw new Error(`${(e as Error).message}, and the grant could not be kept again (${cliError(rekept.stderr).message}): Disconnect in Dropbox’s Connected apps ends it.`);
+		throw new Error(`${(e as Error).message}, so the grant is kept: try again.`);
+	}
+}

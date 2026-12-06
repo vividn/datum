@@ -103,6 +103,7 @@ mod rewipe;
 mod spooled;
 pub mod status;
 mod summed;
+mod vault;
 mod versions;
 mod window;
 pub mod writer;
