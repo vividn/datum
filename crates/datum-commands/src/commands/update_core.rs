@@ -161,7 +161,7 @@ pub fn update_from_args(
         default_last: _,
         value: payload_value,
         extra: payload_extra,
-    } = parse_update_payload(&args, strategy, Default::default(), None, None)?;
+    } = parse_update_payload(&args, strategy, None, None, None)?;
     let output = args.output()?;
     let delim = crate::config::resolve_id_delimiter(args.id_delimiter.as_deref());
 
@@ -208,7 +208,7 @@ pub fn update_batch_from_args(
         default_last,
         value: payload_value,
         extra: payload_extra,
-    } = parse_update_payload(&args, strategy, Default::default(), None, None)?;
+    } = parse_update_payload(&args, strategy, None, None, None)?;
     let untyped = (payload_value, payload_extra);
     let (entries, token_errors) = crate::commands::helpers::resolve_batch(
         db,
@@ -230,7 +230,7 @@ pub fn update_batch_from_args(
     // one) — all
     // before anything is written. A rekey's values are key names, so nothing
     // types them: it reuses the first parse, which is literal (da-xvtbd).
-    let mut types = std::collections::HashMap::new();
+    let mut specs = std::collections::HashMap::new();
     let mut payloads = Vec::with_capacity(entries.len());
     // A `*_time` key naming a wall time a fall-back night repeats is asked
     // about once, as a log asks (da-job98).
@@ -240,12 +240,8 @@ pub fn update_batch_from_args(
             payloads.push(untyped.clone());
             continue;
         }
-        if !types.contains_key(&e.field) {
-            let spec = db.load_spec(&e.field)?;
-            types.insert(
-                e.field.clone(),
-                spec.map(|s| s.key_types()).unwrap_or_default(),
-            );
+        if !specs.contains_key(&e.field) {
+            specs.insert(e.field.clone(), db.load_spec(&e.field)?);
         }
         let base = e.at.clone().unwrap_or_else(|| {
             let mut created = DatumTime {
@@ -255,9 +251,9 @@ pub fn update_batch_from_args(
             let _ = created.refresh_offset();
             created
         });
+        let spec = specs[&e.field].as_ref();
         let parse = |later: &_| {
-            let types = types[&e.field].clone();
-            parse_update_payload(&args, strategy, types, Some(base.clone()), Some(later))
+            parse_update_payload(&args, strategy, spec, Some(base.clone()), Some(later))
         };
         let Some(p) = crate::commands::reading::asking(&mut later, parse)? else {
             println!("Aborted.");
@@ -746,7 +742,7 @@ pub(crate) struct UpdatePayload {
 pub(crate) fn parse_update_payload(
     args: &UpdateArgs,
     strategy: UpdateStrategy,
-    types: std::collections::BTreeMap<String, datum_parse::input::KeyType>,
+    spec: Option<&datum_core::field_spec::FieldSpec>,
     base: Option<DatumTime>,
     later: Option<&std::collections::BTreeMap<String, bool>>,
 ) -> Result<UpdatePayload> {
@@ -802,7 +798,7 @@ pub(crate) fn parse_update_payload(
     // A rekey's values are new key names, never typed (da-xvtbd).
     let mut data_args = DataArgs {
         literal: strategy == UpdateStrategy::Rekey,
-        types,
+        types: spec.map(|s| s.key_types()).unwrap_or_default(),
         base,
         later: later.cloned(),
         ..DataArgs::default()
@@ -839,6 +835,11 @@ pub(crate) fn parse_update_payload(
     data_args.comment_remainder = args.comment_remainder;
     data_args.verbatim = args.verbatim.clone();
     data_args.remainder = (!args.comment_remainder).then(|| PRIMARY_VALUE_KEY.to_string());
+    if strategy != UpdateStrategy::Rekey {
+        if let Some(spec) = spec {
+            by_layout(&mut data_args, spec, args.comment_remainder);
+        }
+    }
 
     let mut datum_data = handle_data_args(&data_args).map_err(anyhow::Error::from)?;
 
@@ -887,6 +888,70 @@ pub(crate) fn parse_update_payload(
         value,
         extra: extra_data,
     })
+}
+
+/// The bare words of an update read by its field's layout, the slots its own
+/// log line has (da-rv0t0; vividn, 2026-12-02: «so that it takes the same
+/// positional args»): a change's state, then the spec's declared keys, then a
+/// duration where the kind takes one, and the words past them where the spec
+/// sends them, a record's or a remark's into its state, any other's nowhere: `update
+/// environment:outside:_ inside 4` is `state=inside dur=4`. Each slot is
+/// optional, so an update sets only what it is given. With no bare word
+/// nothing changes.
+fn by_layout(
+    data_args: &mut datum_parse::input::data_args::DataArgs,
+    spec: &datum_core::field_spec::FieldSpec,
+    comment_remainder: bool,
+) {
+    use datum_core::action::Action;
+    use datum_parse::input::split_key_value;
+    use datum_parse::spec_keys::{parse_key_decl, KeyKind};
+    let mut bare = data_args
+        .data
+        .iter()
+        .filter(|t| split_key_value(t).is_none());
+    let Some(first) = bare.next().cloned() else {
+        return;
+    };
+    let named: Vec<String> = (data_args.keys.iter().map(|k| parse_key_decl(k).0))
+        .chain(
+            data_args
+                .data
+                .iter()
+                .filter_map(|t| split_key_value(t).map(|(k, _)| k)),
+        )
+        .map(str::to_string)
+        .collect();
+    let change = spec.verb == Action::Switch;
+    if change && !named.iter().any(|k| k == "state") {
+        data_args.keys.insert(0, "state=".to_string());
+    }
+    let state = (change && !first.starts_with('.')).then_some(first.as_str());
+    for key in spec.declared_keys(state) {
+        if !matches!(key.kind, KeyKind::Assign(_)) && !named.contains(&key.name) {
+            data_args.keys.push(format!("{}=", key.name));
+        }
+    }
+    if crate::commands::log_core::dur_bearing(spec.verb) && !named.iter().any(|k| k == "dur") {
+        data_args.keys.push("dur=".to_string());
+    }
+    if comment_remainder {
+        return;
+    }
+    let remainder = spec.spec_remainder();
+    if remainder.key.is_some() {
+        data_args.remainder = remainder.key;
+        data_args.string_remainder = remainder.string;
+    } else if remainder.comment {
+        data_args.comment_remainder = true;
+        data_args.remainder = None;
+    } else if matches!(
+        spec.verb,
+        Action::Occur | Action::Start | Action::Stop | Action::Switch
+    ) {
+        // As a log's: a moment, on/off or change has no word for the rest.
+        data_args.remainder = None;
+    }
 }
 
 /// da-61cne: the entry argument's `%key%` placeholders filled from the

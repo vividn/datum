@@ -834,15 +834,20 @@ fn untyped(t: &str) -> (String, bool) {
 /// The commands that read a state after their field (`tail F:S`).
 const STATE_FILTERED: &[&str] = &["tail", "head", "stats"];
 
-/// The commands that take a field's newest entry, and so the newest in a
-/// state as `F:S:_` (da-sr76g).
-const NEWEST_IN_STATE: &[&str] = &["retime", "delete"];
+/// The commands that refer to an entry: after a word they act on the last
+/// entry it selects (vividn, 2026-12-02: «`outside update inside 4` takes the
+/// last environment:outside entry»), the newest in a state as `F:S:_`
+/// (da-sr76g, da-rv0t0).
+const ENTRY_COMMANDS: &[&str] = &[
+    "get", "history", "why", "edit", "update", "comment", "merge", "rekey", "retime", "delete",
+];
 
 /// The trailing command `tokens` run on the fields of `sides` (da-90pv8):
 /// `outside tail` (`outside` → `switch environment outside`) is `tail
 /// environment:outside`, the state a filter where the command takes one
 /// and the alias has one side (`outside retime` is `retime
-/// environment:outside:_`, its newest entry in that state): `F:S` filters one field, so `oov tail`
+/// environment:outside:_`, its newest entry in that state; `coffee get` is
+/// `get coffee:_`, since `get coffee` lists them all): `F:S` filters one field, so `oov tail`
 /// (`switch environment outside , occur body`) is `tail environment,body`,
 /// with no state. The sides' other data it ignores; whether the command
 /// takes several fields, or any, is the command's to say.
@@ -856,13 +861,16 @@ fn command_side(sides: &[Vec<String>], tokens: Vec<String>) -> Vec<String> {
         }
     }
     let mut target = fields.join(",");
-    if let [(Some(_), Some(state))] = read.as_slice() {
-        let name = find_command(&tokens[0]).map(|(c, _)| c.name);
-        if STATE_FILTERED.contains(&tokens[0].as_str()) {
+    let name = find_command(&tokens[0]).map(|(c, _)| c.name);
+    match read.as_slice() {
+        [(Some(_), Some(state))] if STATE_FILTERED.contains(&tokens[0].as_str()) => {
             target = format!("{target}:{state}");
-        } else if name.is_some_and(|n| NEWEST_IN_STATE.contains(&n)) {
+        }
+        [(Some(_), Some(state))] if name.is_some_and(|n| ENTRY_COMMANDS.contains(&n)) => {
             target = format!("{target}:{state}:_");
         }
+        [(Some(_), None)] if name == Some("get") => target = format!("{target}:_"),
+        _ => {}
     }
     let mut side = tokens;
     if !target.is_empty() {

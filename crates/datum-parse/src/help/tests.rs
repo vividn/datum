@@ -910,7 +910,7 @@ USAGE:
   datum update <ID_OR_SLUG[,ID_OR_SLUG]...> [VALUE | KEY=VALUE]...
 
 ARGS:
-  <ID_OR_SLUG>             Several ids are joined with commas (`a1b2,c3d4`): a word after a space is a VALUE
+  <ID_OR_SLUG>             Several ids are joined with commas (`a1b2,c3d4`): a word after a space is a VALUE, read by the field's own line: a change's state, its keys, then a length (`update mood:_ calm 30`)
 
 OPTIONS:
       --strategy <S>       update|merge|rekey, or a combine: useOld|useNew|preferOld|preferNew|append

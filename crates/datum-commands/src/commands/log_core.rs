@@ -1855,7 +1855,7 @@ pub(crate) fn take_positional_id(action: Action, args: &mut LogArgs) -> Result<(
 }
 
 /// The verbs whose trailing positional can be a duration.
-fn dur_bearing(action: Action) -> bool {
+pub(crate) fn dur_bearing(action: Action) -> bool {
     matches!(
         action,
         Action::Switch | Action::Start | Action::Stop | Action::Block

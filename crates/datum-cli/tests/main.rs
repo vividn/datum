@@ -200,6 +200,7 @@ mod track_cmd;
 mod track_declaration;
 mod track_echo;
 mod trailing_commands;
+mod trailing_entry_command;
 mod trailing_verbs;
 mod typed_keys;
 mod tz_env;
