@@ -1548,6 +1548,16 @@ pub enum VaultConnect {
     /// `datum sync vault connect dropbox [--app-key <KEY>]`: Dropbox's
     /// app folder, by PKCE; the app key `--app-key` or `DATUM_DROPBOX_APP_KEY`.
     Dropbox { app_key: Option<String> },
+    /// `datum sync vault connect s3 --endpoint <URL> --bucket <B> …`
+    /// (da-yvq9g): an S3-compatible bucket (docs/sync-vault.md §3.7). The
+    /// secret access key is never an argument: `AWS_SECRET_ACCESS_KEY`, else stdin.
+    S3 {
+        endpoint: String,
+        bucket: String,
+        region: Option<String>,
+        prefix: Option<String>,
+        access_key_id: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -260,8 +260,24 @@ fn parse_vault(rest: &mut Rest) -> Result<SyncVaultAct> {
             Some("dropbox") => VaultConnect::Dropbox {
                 app_key: opts(rest, &["app-key"], &[], 0..=0)?.get("app-key"),
             },
-            Some(other) => return Err(unknown("sync vault connect", other, "dropbox")),
-            None => return Err(missing("sync vault connect", "dropbox")),
+            Some("s3") => {
+                let values = ["endpoint", "bucket", "region", "prefix", "access-key-id"];
+                let o = opts(rest, &values, &[], 0..=0)?;
+                let need = |k: &str| {
+                    o.get(k).ok_or_else(|| {
+                        ParseError::InvalidArg(format!("sync vault connect s3 needs --{k}"))
+                    })
+                };
+                VaultConnect::S3 {
+                    endpoint: need("endpoint")?,
+                    bucket: need("bucket")?,
+                    region: o.get("region"),
+                    prefix: o.get("prefix"),
+                    access_key_id: o.get("access-key-id"),
+                }
+            }
+            Some(other) => return Err(unknown("sync vault connect", other, "dropbox|s3")),
+            None => return Err(missing("sync vault connect", "dropbox|s3")),
         }),
         Some("disconnect") => SyncVaultAct::Disconnect,
         // Hidden: datum.day's, which runs the network itself.
@@ -1119,10 +1135,39 @@ mod tests {
             p(&["vault", "keep"]),
             SyncCommand::Vault(SyncVaultAct::Keep)
         );
+        assert_eq!(
+            p(&[
+                "vault",
+                "connect",
+                "s3",
+                "--endpoint",
+                "https://acc.r2.cloudflarestorage.com",
+                "--bucket=datum",
+                "--access-key-id",
+                "id",
+            ]),
+            SyncCommand::Vault(SyncVaultAct::Connect(VaultConnect::S3 {
+                endpoint: "https://acc.r2.cloudflarestorage.com".into(),
+                bucket: "datum".into(),
+                region: None,
+                prefix: None,
+                access_key_id: Some("id".into()),
+            }))
+        );
         for bad in [
             &["vault", "connect"][..],
             &["vault", "connect", "box"],
             &["vault", "x"],
+            &["vault", "connect", "s3", "--bucket", "b"],
+            // The secret is never an argument.
+            &[
+                "vault",
+                "connect",
+                "s3",
+                "--endpoint=e",
+                "--bucket=b",
+                "--secret-access-key=s",
+            ],
         ] {
             assert!(parse_sync_cmd(bad).is_err(), "{bad:?}");
         }

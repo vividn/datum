@@ -19,7 +19,8 @@ anyhow = { workspace = true }
 chrono = { workspace = true }
 libc = { workspace = true }
 serde_json = { workspace = true }
-# The Dropbox store's PKCE (src/vault/dropbox.rs): the verifier, its S256 challenge.
+# The Dropbox store's PKCE (src/vault/dropbox.rs): the verifier, its S256
+# challenge; and the S3 store's SigV4 (src/vault/s3.rs).
 sha2 = { workspace = true }
 rand = { workspace = true }
 data-encoding = { workspace = true }

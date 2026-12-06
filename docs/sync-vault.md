@@ -447,6 +447,12 @@ device a member» (ístina, on #2336).
   account holder's devices; or the agent's device key for an agent's grant, sealed to the full members only, so any
   of them can revoke it. Written by a full member, as a key record is. The first `vault_store` of a chain pins its
   `account_id` (§3.3): the fold refuses a later one naming another, but for a move (§5).
+- **An S3 key is never escrowed** (§3.7): its `vault_store` is sealed to its own device alone, or for an agent to its
+  code alone, never to the holder devices or the full members, and carries
+  `{"store": "s3", "endpoint", "region", "bucket", "prefix", "access_key_id", "secret_access_key", "names_key"}`.
+  The escrow of a Dropbox grant lets another device end it (§3.3); nothing a device holds ends an S3 key, so an
+  escrow would only copy a long-lived secret onto more machines. Its key id is also in the record in the clear, the
+  secret never, so every copy can name the key a removed holder leaves behind (§3.7).
 - **To a holder device**: a chain record `vault_holder {endpoint}`, signed by a holder device (§3.3), makes that
   endpoint one; the fold refuses one signed by any other. Removing one is a record undoing it, `vault_holder
   {endpoint, removed: true}`, signed by another holder device. The last holder device has no other to sign it, so
@@ -492,9 +498,74 @@ escrow, live, not yet revoked, or ended.
 
 **Proposed.** The store is five calls, which a later relay implements as well: `list(cursor) -> (names, cursor)`,
 `get(name) -> bytes`, `put_new(name, bytes)` (fails if the name exists), `delete(name)`, and `revoke()`, the grant's
-end. The design needs no conditional write. Everything else (the format, keys, cursors over bundle names, compaction) is the
+end. The design needs no compare-and-swap: `put_new`'s refusal of a held name is a put-if-absent, which a store
+may lean on (§3.7). Everything else (the format, keys, cursors over bundle names, compaction) is the
 store's caller's, the same over Dropbox and a relay. A relay would differ in who sees the metadata (§6.6), not in the
 format.
+
+### 3.7 An S3-compatible bucket
+
+**Proposed** (da-yvq9g; vividn, 2026-12-05: «bring your own s3/r2 bucket»). Beside Dropbox, a person may keep the
+vault in a bucket of their own: Amazon S3, Cloudflare R2, or any other server speaking S3's API. Read on 2026-12-05:
+AWS's `PutObject` and `DeleteObject` references, its «conditional writes» guide, and the IAM and S3 user guides'
+pages on access keys and example bucket policies; Cloudflare's R2 S3 compatibility table and its «Conditional
+operations», «API tokens» and «temporary credentials» pages.
+
+- **What a device keeps**: the endpoint (R2's `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, or
+  `https://s3.<region>.amazonaws.com`), the region (`auto` for R2), the bucket, a prefix under it (empty for the
+  whole bucket), an access key id and its secret. They are kept on the device that connected, in its database
+  (`_meta` `vault_store`, local, never synced), as a Dropbox token is; their journey through the chain is the grants
+  bead's (§3.4), and they are never in the bucket, a log or `sync status --json`. `datum sync vault connect s3` takes
+  the secret from `AWS_SECRET_ACCESS_KEY` or stdin, never an argument, which any user of the machine can read, and
+  keeps nothing the bucket refuses to list.
+- **The five calls.** `list(cursor)` is ListObjectsV2 under the prefix, its continuation token the cursor. `get` is
+  GetObject. `delete` is HeadObject then DeleteObject, since DeleteObject answers 204 whether or not the key was
+  there. `revoke` forgets the key on this device and changes nothing at the provider (below). `put_new` is PutObject
+  with `If-None-Match: *`. AWS's PutObject reference: «Uploads the object only if the object key name does not
+  already exist in the bucket specified. Otherwise, Amazon S3 returns a `412 Precondition Failed` error», and «If a
+  conflicting operation occurs during the upload S3 returns a `409 ConditionalRequestConflict` response. On a 409
+  failure you should retry the upload», which the store does. R2's compatibility table marks `If-None-Match` on
+  PutObject, and its «Conditional operations» page answers `412 PreconditionFailed`. A server that ignored the header
+  would overwrite; the design does not rely on it, since every copy writes names no other makes (§1.1). S3 has no
+  folders, so a name a longer one runs under (`c` beside `c/x`) is refused as held, by a listing of `c/` first, as a
+  directory's name is in a directory; and a name under a blob's (`c/x/y` beside `c/x`) is refused too, by a HeadObject
+  of each name above it, as a file holds no files. Both are checks before the put, so two writers racing could still
+  make both, which no copy does: each writes only its own names.
+- **Signing**: AWS Signature Version 4, written in datum over the HMAC-SHA-256 it already has for the account record,
+  and checked against AWS's published example signatures. The request goes by `curl` with the request on its stdin,
+  so no signature is in an argv. The bucket is addressed by path, `<endpoint>/<bucket>/<key>`.
+  The endpoint must be https; plain http is taken only to this machine (`localhost`, `127.0.0.1`, `[::1]`), since
+  it carries every request in the clear, and a signed DELETE seen on the way could be sent again while its
+  signature holds.
+- **Revocation is rotation.** A Dropbox grant is a token a person's Allow made, ended alone by its own revoke (§3.2).
+  An S3 key is not: nothing a device holds can end it, and it works for whoever holds it until the person deletes it
+  at the provider, R2's API token in the Cloudflare dashboard or an IAM user's access key in AWS. So a device's
+  `revoke`, and `datum sync vault disconnect`, forget the key here and say to delete it there. Where §3.5 revokes a
+  removed holder's grant, an S3 key is deleted by the person: its `vault_store` carries the key id in the clear and
+  the secret never (§3.4), so every copy says «<label>'s S3 key AKIA…XYZ: delete it at the provider» until a copy
+  records it said deleted, since no copy can test a key it does not hold. The same ids show two devices sharing one
+  key, where removing either means rotating both (the grants bead).
+- **Scope it.** Make a key that reaches the vault and nothing else, one per device where the provider allows, so
+  rotating one device's key cuts that device alone, as §3.3 does with Dropbox's grants:
+  - **R2**: an API token with «Object Read & Write», scoped to the vault's bucket alone. R2's tokens scope to
+    buckets, «a set of buckets», not to a prefix (a prefix takes R2's temporary credentials, which expire), so give
+    the vault a bucket of its own. R2 makes as many tokens as asked: one per device.
+  - **S3**: an IAM user whose policy allows `s3:ListBucket` on the bucket with an `s3:prefix` condition on the
+    vault's prefix, and `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on `arn:aws:s3:::<bucket>/<prefix>*`,
+    as the S3 user guide's «Grant users access to specific folders» does. A user holds at most two access keys, so a
+    key per device is a user per device.
+  - Never an account-wide key: an R2 token with Admin permissions, an AWS root or administrator key.
+- **What a leaked key reaches**: everything its scope reaches, to read, overwrite and delete. Scoped as above, that is
+  the vault's bucket (R2) or prefix (S3), what §6.1 says a Dropbox token reaches, over that bucket or prefix. A key
+  scoped wider reaches every bucket and object its scope names, the person's other data among them, which a Dropbox
+  token never does, the app folder bounding it (§3.1). The response is to delete the key at the provider and connect
+  each device that held it with a new one.
+  On S3 a bucket with versioning keeps every object a leaked key overwrites or deletes (a delete without a version is
+  a delete marker; AWS's «Retaining multiple versions of objects» and «Deleting object versions»), unless the key may
+  also `s3:DeleteObjectVersion`, which §3.7's policy does not grant; a lifecycle rule can expire the noncurrent
+  versions. R2 implements no object versioning (its S3 compatibility table marks `PutBucketVersioning` unimplemented),
+  so there a delete or overwrite is final.
+- **Metadata**: the provider sees what Dropbox does (§6.6), and, where the bucket keeps access logs, the IP addresses.
 
 ---
 
@@ -639,6 +710,10 @@ find. It can also fill the folder (§6.4) and withhold (§6.5). **Response**: `d
 the one grant it is and makes a new one (one Allow by the account holder); nothing in the chain changes. Dropbox gives
 no way to tell a leaked token's use, nor whose grant was used: a leak whose grant is unknown is met by a disconnect in
 Dropbox's settings and a reconnect of every device and agent (§3.5).
+
+A leaked S3 key (§3.7) reaches what its scope reaches, the vault's bucket or prefix when scoped as §3.7 says, with
+the same powers. No device can end it: the person deletes it at the provider and connects each device that held it
+with a new one. A key per device makes one leak one device's rotation.
 
 ### 6.2 A stolen device
 

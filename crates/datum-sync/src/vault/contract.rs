@@ -71,6 +71,11 @@ fn put_new_refuses_a_name_held_and_keeps_the_first(f: &impl Fixture) {
     ));
     assert!(matches!(store.get("c"), Err(VaultError::NotFound(_))));
     assert!(matches!(store.delete("c"), Err(VaultError::NotFound(_))));
+    // And a blob's name holds no names under it, as a file holds no files.
+    assert!(
+        matches!(store.put_new("c/x.dmb/y", b"x"), Err(VaultError::Exists(_))),
+        "a name under a blob's"
+    );
     assert_eq!(all(&store), ["c/x.dmb"]);
 }
 

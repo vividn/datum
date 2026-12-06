@@ -16,7 +16,7 @@ use data_encoding::BASE64URL_NOPAD;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::{check_name, VaultError, VaultStore};
+use super::{check_name, private_file, quote, VaultError, VaultStore};
 
 #[cfg(test)]
 pub(crate) mod fake;
@@ -558,32 +558,6 @@ impl Drop for Aside {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }
-}
-
-/// A new file only this user reads.
-fn private_file(path: &std::path::Path) -> std::io::Result<std::fs::File> {
-    let mut open = std::fs::OpenOptions::new();
-    open.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
-    open.open(path)
-}
-
-/// A value in a curl config, quoted.
-fn quote(value: &str) -> String {
-    let mut q = String::from("\"");
-    for c in value.chars() {
-        match c {
-            '\\' => q.push_str("\\\\"),
-            '"' => q.push_str("\\\""),
-            '\n' => q.push_str("\\n"),
-            '\r' => q.push_str("\\r"),
-            '\t' => q.push_str("\\t"),
-            c => q.push(c),
-        }
-    }
-    q.push('"');
-    q
 }
 
 /// JSON with every character past ASCII escaped, as an HTTP header takes it.

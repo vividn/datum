@@ -2,7 +2,8 @@
 //! encrypted bundles are kept while no copy is online to hold them. It holds
 //! named blobs and nothing more. The format, the keys, which names a copy has
 //! read and compaction are its caller's, the same over every store: Dropbox's
-//! app folder ([`DropboxStore`]), an S3-compatible bucket, a relay, or [`LocalStore`], a directory,
+//! app folder ([`DropboxStore`]), an S3-compatible bucket ([`S3Store`]), a relay, or
+//! [`LocalStore`], a directory,
 //! which the rest of the vault is built and tested against.
 //!
 //! Named [`VaultStore`] so the wire crate's `Store`, a session's view of a
@@ -12,16 +13,19 @@
 mod contract;
 pub mod dropbox;
 mod local;
+pub mod s3;
 
 pub use dropbox::DropboxStore;
 pub use local::LocalStore;
+pub use s3::S3Store;
 
 use std::fmt;
 
 /// A store of named blobs. A name is a `/`-separated path relative to the
 /// store's root (`<chain>/keys/<digest>.json`), each part neither empty nor
 /// starting with `.`. A blob is never changed once put: a writer makes a name
-/// no other writer makes (a ULID), so the design needs no conditional write.
+/// no other writer makes (a ULID), so the design needs no compare-and-swap: `put_new`'s
+/// refusal of a held name is a put-if-absent, which a store may lean on.
 /// A handle is one grant: [`VaultStore::revoke`] ends it and no other.
 pub trait VaultStore {
     /// One page of the names the store holds, in an order the store keeps,
@@ -104,4 +108,33 @@ fn check_name(name: &str) -> Result<(), VaultError> {
         }
     }
     Ok(())
+}
+
+/// A new file only this user reads (on unix), never one there already nor
+/// through a link planted at its name (`create_new`, O_EXCL): where a
+/// store's curl reads an upload's bytes, its stdin carrying the config.
+fn private_file(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    open.open(path)
+}
+
+/// A value in a curl config, quoted: a newline in it could start another
+/// directive, so it is escaped as curl reads it, as are `\\` and `"`.
+fn quote(value: &str) -> String {
+    let mut q = String::from("\"");
+    for c in value.chars() {
+        match c {
+            '\\' => q.push_str("\\\\"),
+            '"' => q.push_str("\\\""),
+            '\n' => q.push_str("\\n"),
+            '\r' => q.push_str("\\r"),
+            '\t' => q.push_str("\\t"),
+            c => q.push(c),
+        }
+    }
+    q.push('"');
+    q
 }

@@ -79,7 +79,9 @@ pub struct AccountKeys {
     pub seal: [u8; 32],
 }
 
-fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
+/// HMAC-SHA-256 (RFC 2104): the HKDF below, and the sync vault's S3 signing
+/// (`datum-sync`'s `vault/s3.rs`).
+pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
     let mut k = [0u8; 64];
     match key.len() > 64 {
         true => k[..32].copy_from_slice(&Sha256::digest(key)),
