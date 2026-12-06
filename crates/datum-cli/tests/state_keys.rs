@@ -116,7 +116,7 @@ fn an_end_ignores_the_states_keys() {
     run_cli(&["sad", "2", "rain", "-t", "-10"], &db).unwrap();
     for (i, line) in [
         &["end", "mood"][..],
-        &["moode"],
+        &["off", "mood"],
         &["switch", "mood", "false"],
         &["switch", "mood", "IGNORED"],
     ]

@@ -2,7 +2,7 @@
 //!
 //! A [`FieldSpec`] is the source of truth for a field's schema: default verb,
 //! subfields, id template, color, allowed states with per-state color
-//! overrides, and derived aliases (auto-created from allowed states).
+//! overrides.
 //! Renderer-only knobs (`y`/`height`/`z_index`, anchored layout, per-surface
 //! visibility) live in a sibling [`PresentationSpec`] held as
 //! `FieldSpec.presentation`. The split is structural: both halves still
@@ -14,19 +14,16 @@
 //! A field is ignored iff its most recent state-bearing entry has
 //! `value = "IGNORED"`; any other state (including null) means tracked.
 //!
-//! Aliases are pre-filled argument sets that resolve to a full datum command.
-//! "Derived" aliases are auto-generated from a field's allowed_states; they
-//! live in the aliases table but are owned by (and cascade-deleted with) the
-//! owning [`FieldSpec`].
+//! Aliases are pre-filled argument sets that resolve to a full datum command,
+//! the person's own or a kit's. A field's own word and its states' words are
+//! no aliases: the first word reads them live from the spec (da-oklbf).
 //!
 //! ## Module layout
 //!
-//! - [`spec`] — the [`FieldSpec`] struct, [`SubfieldSpec`], and the
-//!   shape/alias regeneration logic.
+//! - [`spec`] — the [`FieldSpec`] struct and [`SubfieldSpec`].
 //! - [`presentation`] — [`PresentationSpec`], [`Render`], [`ResolvedPosition`],
 //!   and the position/visibility helpers consumed by the render layer.
-//! - [`alias`] — user [`Alias`], [`DerivedAlias`] / [`DerivedAliasKind`],
-//!   and the in-memory [`SpecRegistry`].
+//! - [`alias`] — user [`Alias`] and the in-memory [`SpecRegistry`].
 //! - [`position`] — anchored layout (`relative_to` chains, cycle detection,
 //!   batch [`resolve_positions`]).
 //! - [`interpolation`] — `%key%` template expansion for slug/id templates.
@@ -39,8 +36,7 @@ mod retired;
 mod spec;
 
 pub use alias::{
-    alias_effect, shadow_warning, user_alias_to_save, Alias, AliasEffect, DerivedAlias,
-    DerivedAliasKind, SpecAliasCollision, SpecAliasIndex, SpecRegistry,
+    alias_effect, shadow_warning, user_alias_to_save, Alias, AliasEffect, SpecRegistry,
 };
 pub use interpolation::{
     column_value, contains_template, copy_from_record, interpolate, interpolate_field, names_time,

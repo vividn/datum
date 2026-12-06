@@ -23,6 +23,8 @@ use datum_core::migrations::{
 };
 use rusqlite::Connection;
 
+#[path = "migration_roundtrip/v63.rs"]
+mod v63;
 #[path = "migration_roundtrip/v75.rs"]
 mod v75;
 #[path = "migration_roundtrip/v76.rs"]
@@ -41,6 +43,8 @@ mod v81;
 mod v82;
 #[path = "migration_roundtrip/v83.rs"]
 mod v83;
+#[path = "migration_roundtrip/v84.rs"]
+mod v84;
 
 fn fresh_at(version: u32) -> Db {
     let db = Db::open_in_memory().unwrap();
@@ -103,7 +107,8 @@ fn column_not_null(conn: &Connection, table: &str, column: &str) -> bool {
 
 /// Run `f`, which goes through the live `Db` API, against the columns' live
 /// names: the client's before v48 was `device_id` (da-lfsei), and the time's
-/// before v76 `occur_time` (da-95avu).
+/// before v76 `occur_time` (da-95avu); and with an empty `spec_states`, which
+/// a spec's save reads, before v84 laid it (da-oklbf).
 fn with_live_client_column<T>(conn: &Connection, f: impl FnOnce() -> T) -> T {
     let rename = |table: &str, from: &str, to: &str| {
         conn.execute_batch(&format!("ALTER TABLE {table} RENAME COLUMN {from} TO {to}"))
@@ -121,12 +126,23 @@ fn with_live_client_column<T>(conn: &Connection, f: impl FnOnce() -> T) -> T {
         ("occur_time_uncertainty", "at_uncertainty"),
     ]
     .into_iter()
-    .filter(|(old, _)| column_exists(conn, "entries", old))
+    // From v76 `occur_time` is an untyped virtual column beside `at`.
+    .filter(|(old, new)| {
+        column_exists(conn, "entries", old) && !column_exists(conn, "entries", new)
+    })
     .collect();
     for (old, new) in &times {
         rename("entries", old, new);
     }
+    let states = !table_exists(conn, "spec_states");
+    if states {
+        conn.execute_batch("CREATE TABLE spec_states (name TEXT, spec INTEGER)")
+            .unwrap();
+    }
     let out = f();
+    if states {
+        conn.execute_batch("DROP TABLE spec_states").unwrap();
+    }
     for (old, new) in &times {
         rename("entries", new, old);
     }
@@ -269,6 +285,7 @@ fn every_pair_has_a_roundtrip_test() {
         (80, 81),
         (81, 82),
         (82, 83),
+        (83, 84),
     ];
     assert_eq!(
         covered.len(),
@@ -2319,9 +2336,7 @@ fn v37_to_v38_refuses_a_field_already_named_spec() {
 /// shadows a spec-derived name (`mood`, the bare-field alias of the spec).
 fn v38_with_aliases() -> Db {
     let db = fresh_at(38);
-    let mut spec =
-        datum_core::field_spec::FieldSpec::new("mood", datum_core::action::Action::Switch);
-    spec.regenerate_derived_aliases();
+    let spec = datum_core::field_spec::FieldSpec::new("mood", datum_core::action::Action::Switch);
     with_live_client_column(db.conn(), || db.save_field_spec(&spec).unwrap());
     db.conn()
         .execute_batch(
@@ -2383,8 +2398,6 @@ fn roundtrip_v38_to_v39_aliases_are_entries() {
         .map(|a| a.name)
         .collect();
     assert_eq!(kit, ["cof"]);
-    // The spec's other derived alias is still reached through the index.
-    assert!(db.lookup_alias("moode").unwrap().is_some());
 
     apply_one_down(conn, 39);
     let back: Vec<(String, String, Option<String>)> = conn
@@ -2757,35 +2770,6 @@ fn roundtrip_v61_to_v62_undo_undone_index() {
     assert!(index_exists(conn, "undo_actions_undone"));
     apply_one_down(conn, 62);
     assert!(!index_exists(conn, "undo_actions_undone"));
-}
-
-/// da-ulu8f: v63 lays down `spec_alias_names`, filled from the specs the
-/// file already holds and kept by its triggers; v62 takes them away.
-#[test]
-fn roundtrip_v62_to_v63_spec_alias_names() {
-    let db = fresh_at(62);
-    let mut spec =
-        datum_core::field_spec::FieldSpec::new("mood", datum_core::action::Action::Switch);
-    spec.allowed_states = Some(vec!["calm".into()]);
-    spec.regenerate_derived_aliases();
-    with_live_client_column(db.conn(), || db.save_field_spec(&spec).unwrap());
-    let conn = db.conn();
-    apply_one_up(conn, 62);
-    let names = || -> Vec<String> {
-        let mut stmt = conn
-            .prepare("SELECT name FROM spec_alias_names ORDER BY name")
-            .unwrap();
-        let rows = stmt.query_map([], |r| r.get(0)).unwrap();
-        rows.map(Result::unwrap).collect()
-    };
-    assert_eq!(names(), ["calm", "mood", "moode"], "filled from the specs");
-    let mut tea = datum_core::field_spec::FieldSpec::new("tea", datum_core::action::Action::Occur);
-    tea.regenerate_derived_aliases();
-    with_live_client_column(conn, || db.save_field_spec(&tea).unwrap());
-    assert!(names().contains(&"tea".to_string()), "kept by the triggers");
-    apply_one_down(conn, 63);
-    assert!(!table_exists(conn, "spec_alias_names"));
-    with_live_client_column(conn, || db.save_field_spec(&spec).unwrap());
 }
 
 /// da-ueb4p: the offline mark of a session's failure comes and goes.

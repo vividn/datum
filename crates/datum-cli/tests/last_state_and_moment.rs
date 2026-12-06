@@ -334,17 +334,16 @@ fn a_zero_duration_is_stored_as_a_moment() {
 fn derived_alias_from_spec_routes_to_switch() {
     let db = fresh_db();
 
-    // Define a spec with allowed states — regenerate_derived_aliases creates
-    // one alias per state, each expanding to `switch <field> <state>`.
+    // Define a spec with allowed states — each state is a word, read live
+    // from the spec, expanding to `change <field> <state>` (da-oklbf).
     spec_builder("mood").verb(Action::Switch).save(&db);
     let mut spec = db.load_spec("mood").unwrap().unwrap();
     spec.allowed_states = Some(vec!["happy".into(), "sad".into()]);
-    spec.regenerate_derived_aliases();
     db.save_field_spec(&spec).unwrap();
 
-    // Sanity: the derived alias landed in the aliases table.
+    // Sanity: the state's word resolves.
     let happy_alias = db.lookup_alias("happy").unwrap().expect("happy alias");
-    assert_eq!(happy_alias.expands_to, "switch mood happy");
+    assert_eq!(happy_alias.expands_to, "change mood happy");
 
     // `datum happy` → `datum switch mood happy` — routed through the CLI pre-pass.
     run_cli(&["happy"], &db).expect("derived alias dispatch");

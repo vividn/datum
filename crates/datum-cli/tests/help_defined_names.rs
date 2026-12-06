@@ -181,7 +181,8 @@ fn a_fields_word_says_the_keys_it_carries() {
     ]);
     assert!(env
         .ok(&["happy", "--help"])
-        .contains("expands to: datum switch mood happy -k why=\n"));
+        .contains("expands to: datum change mood happy -k why=\n"));
+    env.ok(&["alias", "set", "moode", "end mood"]);
     assert!(env
         .ok(&["moode", "--help"])
         .contains("expands to: datum end mood\n"));
@@ -211,6 +212,7 @@ fn alias_show_says_the_keys_it_carries() {
     ]);
     env.ok(&["alias", "set", "both", "occur turn , switch mood happy"]);
     env.ok(&["alias", "set", "hello", "note word \"to run\""]);
+    env.ok(&["alias", "set", "moode", "end mood"]);
 
     // Its first line: a field's own word has a description under it.
     let shown = |name: &str| {
@@ -218,7 +220,7 @@ fn alias_show_says_the_keys_it_carries() {
         out.lines().next().unwrap().to_string()
     };
     assert_eq!(shown("turn"), "turn → datum moment turn -k kind= -R words");
-    assert_eq!(shown("happy"), "happy → datum switch mood happy -k why=");
+    assert_eq!(shown("happy"), "happy → datum change mood happy -k why=");
     assert_eq!(shown("moode"), "moode → datum end mood");
     assert_eq!(
         shown("spin"),
@@ -240,7 +242,7 @@ fn alias_show_says_the_keys_it_carries() {
     }
 
     let list = env.ok(&["alias", "list"]);
-    assert!(list.contains("  turn → datum occur turn\n"), "{list}");
+    assert!(list.contains("  turn → datum moment turn\n"), "{list}");
     assert!(
         list.contains("  spin → datum occur turn mood=calm\n"),
         "{list}"

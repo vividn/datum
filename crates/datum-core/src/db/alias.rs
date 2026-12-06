@@ -5,10 +5,8 @@
 //! backs up, syncs and has a history like any doc, and `update` / `undo` /
 //! `history alias:vbp` work on it.
 //!
-//! Spec-derived aliases are *not* entries of their own. Each
-//! [`crate::field_spec::FieldSpec`] carries its `derived_aliases`; reads
-//! consult the lazy [`super::types::SpecAliasIndex`]. User and kit aliases
-//! shadow spec-derived names — see [`Db::lookup_alias`] (da-8y2q.5).
+//! A field's own word and its states' words are no aliases: they are read
+//! live from the specs ([`Db::field_word`], da-oklbf), below every alias.
 //!
 //! A kit's alias carries its `kit_id`; `install_kit_aliases` /
 //! `uninstall_kit_aliases` / `load_aliases_by_kit` act on those and leave
@@ -216,9 +214,8 @@ impl Db {
         }
     }
 
-    /// Look up a single alias by name. User/kit aliases shadow
-    /// spec-derived ones; on a miss, falls back to the
-    /// [`super::types::SpecAliasIndex`].
+    /// Look up a single alias by name, a user's or a kit's, and on a miss
+    /// the field's or the state's word of that name ([`Db::field_word`]).
     pub fn lookup_alias(&self, name: &str) -> Result<Option<Alias>> {
         // The reserved word (da-yw6o2), whatever a spec or an alias says.
         if name == TIMEZONE_FIELD {
@@ -263,30 +260,27 @@ impl Db {
     }
 
     /// `name` as a field's word, the levels below every alias and command
-    /// (da-zhlz0): a field, read live from its spec or the template
-    /// covering it (da-38obu), is its own command with it; then a state's
-    /// word and `<field>e`, the aliases a spec derives, until da-oklbf
-    /// resolves them live too.
+    /// (da-zhlz0), read live from the specs (da-oklbf): a field, from its
+    /// spec or the template covering it (da-38obu), is its own command with
+    /// it; then a state a spec lists changes its field to it
+    /// ([`Db::state_word`]). There is no `<field>e`: `<field> end` ends it.
     pub fn field_word(&self, name: &str) -> Result<Option<Alias>> {
         match self.field_own_word(name)? {
             Some(alias) => Ok(Some(alias)),
-            None => self.derived_alias(name),
+            None => self.state_word(name),
         }
     }
 
     /// The field `name`'s own word, `<its command> <name>`, read from the
-    /// spec as it stands. A spec with `no_autoalias` keeps the words its
-    /// own list names, and a template's literal name is no field.
-    fn field_own_word(&self, name: &str) -> Result<Option<Alias>> {
+    /// spec as it stands ([`crate::field_spec::FieldSpec::word`]).
+    pub(crate) fn field_own_word(&self, name: &str) -> Result<Option<Alias>> {
         if datum_parse::field_template::is_template(name) {
             return Ok(None);
         }
-        let Some(spec) = self.load_spec(name)?.filter(|s| !s.no_autoalias) else {
-            return Ok(None);
-        };
-        Ok(Some(Alias {
+        let to = self.load_spec(name)?.and_then(|spec| spec.word(name));
+        Ok(to.map(|expands_to| Alias {
             name: name.to_string(),
-            expands_to: datum_parse::alias::shell_join(&[spec.verb.word(), name.to_string()]),
+            expands_to,
             description: Some(format!("{name}'s own word")),
         }))
     }
@@ -313,7 +307,8 @@ impl Db {
     /// Delete a user or kit alias: a SOFT delete, as `datum del` makes, so
     /// it travels to the other devices and `undo` brings it back. Returns
     /// the deleted entry's hid, `None` when there was no such alias.
-    /// Spec-derived aliases live in the specs and cannot be deleted here.
+    /// A field's or a state's word lives in the spec and cannot be deleted
+    /// here.
     pub fn delete_alias(&self, name: &str) -> Result<Option<Hid>> {
         let Some(row) = self.alias_entry(name)? else {
             return Ok(None);
@@ -411,10 +406,10 @@ impl Db {
         Ok(names)
     }
 
-    /// Every user and kit alias, by name. Spec-derived aliases are NOT
-    /// included — they live in the specs and are reached via
-    /// [`Db::spec_alias_index`]. Used by `dm check --aliases` to walk
-    /// every user-defined chain for orphan and cycle detection.
+    /// Every user and kit alias, by name. A field's and a state's words are
+    /// NOT included — they are read from the specs ([`Db::field_word`]).
+    /// Used by `datum check aliases` to walk every chain for orphan and
+    /// cycle detection.
     pub fn list_user_aliases(&self) -> Result<Vec<Alias>> {
         self.stored_aliases("", [])
     }

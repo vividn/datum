@@ -2,7 +2,7 @@
 //!
 //! A spec carries the data-model half of a field: its verb, subfields,
 //! id template, color, allowed states with per-state color overrides,
-//! derived aliases, slug/data key declarations, and free-form tags.
+//! slug/data key declarations, and free-form tags.
 //! Renderer-only knobs (vertical position, anchored layout, per-surface
 //! visibility) live in a sibling [`PresentationSpec`] held as
 //! [`FieldSpec::presentation`] and flattened into the same JSON blob.
@@ -10,7 +10,6 @@
 //! Tracking state (tracked / ignored) is NOT stored on the spec — it's
 //! derived from the entry log via [`Db::state_at`](crate::db::Db::state_at).
 
-use datum_parse::alias::shell_join;
 use datum_parse::input::KeyType;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
@@ -22,8 +21,6 @@ pub use datum_parse::spec_keys::{parse_key_decl, DeclaredKey, KeyKind};
 
 use super::presentation::{PresentationSpec, GLYPH_KEYS};
 use super::retired::RETIRED;
-use super::DerivedAlias;
-use super::DerivedAliasKind;
 
 /// A subfield is a named key within extra_data for a specific field.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -159,11 +156,6 @@ pub struct FieldSpec {
     /// slug whatever this says — see [`crate::doc_ref::state_refs`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state_lookup_field: Option<String>,
-    /// Auto-derived aliases (bare-field, terminal-end, and per-state).
-    /// Rebuilt on save via [`FieldSpec::regenerate_derived_aliases`].
-    #[serde(default)]
-    pub derived_aliases: Vec<DerivedAlias>,
-
     /// Spec-level declaration of the `-K` identity keys (slug-bearing), in
     /// positional order: `"key"`, `"key="` or `"key=default"`, as the `-K`
     /// flag spells them.
@@ -180,15 +172,14 @@ pub struct FieldSpec {
     /// Assigned keys whose value goes into the slug.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub id_assign: BTreeMap<String, String>,
-    /// When true, no auto-aliases are emitted for this field (the user takes
-    /// over): `derived_aliases` is then the user's list, kept as written
-    /// rather than rebuilt on save (da-cap5m).
+    /// When true, neither the field's own word nor its states' words run
+    /// it as a line's first word (da-cap5m): the person's own aliases do
+    /// what they want there (da-oklbf).
     #[serde(default)]
     pub no_autoalias: bool,
     /// When true, the field is never off (da-cwieh) — vividn: «for example
     /// environment is never false». datum.day's ring then leaves a gap
-    /// where `end` would stand, and the field gets no `<field>e` alias
-    /// (da-59amk), unless `allowed_states` lists `"false"`.
+    /// where `end` would stand.
     /// With [`only_listed_states`](Self::only_listed_states) as well, an
     /// `end` or a `switch … false` is refused (da-eqb30).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -350,7 +341,6 @@ impl FieldSpec {
             state_assign: BTreeMap::new(),
             archived: Vec::new(),
             state_lookup_field: None,
-            derived_aliases: Vec::new(),
             id_keys: Vec::new(),
             data_keys: Vec::new(),
             assign: BTreeMap::new(),
@@ -407,13 +397,38 @@ impl FieldSpec {
     }
 
     /// True when this is the spec a field's first log writes and nothing
-    /// more (da-c8mh): its verb and the aliases derived from it, with
-    /// nothing a person or a kit chose. A kit may replace such a spec
-    /// (da-1mkej) — otherwise a kit could configure no field already logged.
+    /// more (da-c8mh): its verb, with nothing a person or a kit chose. A
+    /// kit may replace such a spec (da-1mkej) — otherwise a kit could
+    /// configure no field already logged.
     pub fn is_bare(&self) -> bool {
-        let mut bare = FieldSpec::new(&self.field, self.verb);
-        bare.regenerate_derived_aliases();
+        let bare = FieldSpec::new(&self.field, self.verb);
         serde_json::to_value(&bare).ok() == serde_json::to_value(self).ok()
+    }
+
+    /// What `name` runs as one of this spec's words, a line's first word
+    /// read live (da-oklbf): the field's own, `<its kind> <field>`, or a
+    /// state it lists, `change <field> <state>`. None under `no_autoalias`
+    /// (da-cap5m), and a template's are none (da-38obu): its name is no
+    /// field, and its states are every field's it covers, a field it covers
+    /// having its own word through it.
+    pub fn word(&self, name: &str) -> Option<String> {
+        if self.no_autoalias || datum_parse::field_template::is_template(&self.field) {
+            return None;
+        }
+        if name == self.field {
+            return Some(datum_parse::alias::shell_join(&[
+                self.verb.word(),
+                name.to_string(),
+            ]));
+        }
+        let listed = self.allowed_states.iter().flatten().any(|s| s == name);
+        (listed && self.template.is_none()).then(|| {
+            datum_parse::alias::shell_join(&[
+                Action::Switch.word(),
+                self.field.clone(),
+                name.to_string(),
+            ])
+        })
     }
 
     /// Validate that `verb` is one of the accepted canonical choices.
@@ -682,204 +697,23 @@ impl FieldSpec {
         out.sort_by_key(|k| matches!(k.kind, KeyKind::Assign(_)));
         out
     }
-
-    /// Regenerate `derived_aliases` from the current spec. Produces:
-    ///
-    /// 1. `<field>` → `<verb> <field>` (kind=BareField).
-    /// 2. `<field>e` → `end <field>` (kind=TerminalEnd) — only when
-    ///    `verb ∈ {Start, Switch}` (duration-capable verbs), and not for a
-    ///    [`never_false`](Self::never_false) field, which has no end
-    ///    (da-59amk), unless `allowed_states` lists `"false"`.
-    /// 3. One `<state>` → `switch <field> <state>` per allowed state
-    ///    (kind=State).
-    ///
-    /// Each expansion is `shell_join`ed, so a spaced field (da-7h73h) or
-    /// state splits back into the one token it is.
-    ///
-    /// Idempotent. When `no_autoalias` is set, the list is the user's and is
-    /// left as it stands (da-cap5m).
-    /// Cross-field state collisions are resolved at save time (see
-    /// `db::Db::save_field_spec`).
-    pub fn regenerate_derived_aliases(&mut self) {
-        if self.no_autoalias {
-            return;
-        }
-        // A template derives none, nor a field it covers (da-38obu): its
-        // states would be every issue's, and the field's own word is read
-        // through the template (`Db::lookup_alias`).
-        if self.template.is_some() || datum_parse::field_template::is_template(&self.field) {
-            self.derived_aliases.clear();
-            return;
-        }
-        let mut out: Vec<DerivedAlias> = Vec::new();
-
-        // 1. Bare-field alias: `<field>` → `<verb> <field>`.
-        out.push(DerivedAlias {
-            name: self.field.clone(),
-            expands_to: shell_join(&[self.verb.to_string(), self.field.clone()]),
-            kind: DerivedAliasKind::BareField,
-        });
-
-        // 2. Terminal-end alias: only for duration-capable verbs, and a
-        // field that is ever off.
-        let listed = self.allowed_states.as_deref().unwrap_or_default();
-        let ends = !self.never_false || listed.iter().any(|s| s == "false");
-        if matches!(self.verb, Action::Start | Action::Switch) && ends {
-            out.push(DerivedAlias {
-                name: format!("{}e", self.field),
-                expands_to: shell_join(&["end".into(), self.field.clone()]),
-                kind: DerivedAliasKind::TerminalEnd,
-            });
-        }
-
-        // 3. Per-state aliases.
-        if let Some(states) = &self.allowed_states {
-            for s in states {
-                out.push(DerivedAlias {
-                    name: s.clone(),
-                    expands_to: shell_join(&["switch".into(), self.field.clone(), s.clone()]),
-                    kind: DerivedAliasKind::State,
-                });
-            }
-        }
-
-        self.derived_aliases = out;
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// da-oklbf: a spec carries no alias list. One stored before, or synced
+    /// in from an older copy, is read past and not written back, so nothing
+    /// runs from it.
     #[test]
-    fn regenerate_derived_aliases_covers_bare_terminal_and_states() {
-        let mut spec = FieldSpec::new("mood", Action::Switch);
-        spec.allowed_states = Some(vec!["happy".into(), "sad".into()]);
-        spec.regenerate_derived_aliases();
-        // bare `mood` + terminal `moode` + two states
-        assert_eq!(spec.derived_aliases.len(), 4);
-
-        let bare = spec
-            .derived_aliases
-            .iter()
-            .find(|a| a.name == "mood")
-            .unwrap();
-        assert_eq!(bare.expands_to, "switch mood");
-        assert_eq!(bare.kind, DerivedAliasKind::BareField);
-
-        let terminal = spec
-            .derived_aliases
-            .iter()
-            .find(|a| a.name == "moode")
-            .unwrap();
-        assert_eq!(terminal.expands_to, "end mood");
-        assert_eq!(terminal.kind, DerivedAliasKind::TerminalEnd);
-
-        let happy = spec
-            .derived_aliases
-            .iter()
-            .find(|a| a.name == "happy")
-            .unwrap();
-        assert_eq!(happy.expands_to, "switch mood happy");
-        assert_eq!(happy.kind, DerivedAliasKind::State);
-    }
-
-    /// A spaced field (da-7h73h) or state must split back into one token,
-    /// or `my coffee` expands to a log on a field called `my`.
-    #[test]
-    fn derived_aliases_quote_a_spaced_field_and_state() {
-        let mut spec = FieldSpec::new("tea time", Action::Switch);
-        spec.allowed_states = Some(vec!["very hot".into()]);
-        spec.regenerate_derived_aliases();
-        let split: Vec<Vec<String>> = spec
-            .derived_aliases
-            .iter()
-            .map(|a| datum_parse::shell_split(&a.expands_to))
-            .collect();
-        assert_eq!(
-            split,
-            [
-                vec!["switch", "tea time"],
-                vec!["end", "tea time"],
-                vec!["switch", "tea time", "very hot"]
-            ]
-        );
-    }
-
-    #[test]
-    fn regenerate_derived_aliases_emits_bare_but_no_terminal_for_occur() {
-        let mut spec = FieldSpec::new("coffee", Action::Occur);
-        spec.regenerate_derived_aliases();
-        // Only bare-field — Occur is not duration-capable, no terminal.
-        assert_eq!(spec.derived_aliases.len(), 1);
-        let bare = &spec.derived_aliases[0];
-        assert_eq!(bare.name, "coffee");
-        assert_eq!(bare.expands_to, "occur coffee");
-        assert_eq!(bare.kind, DerivedAliasKind::BareField);
-    }
-
-    #[test]
-    fn regenerate_derived_aliases_emits_terminal_for_start_default() {
-        let mut spec = FieldSpec::new("sleep", Action::Start);
-        spec.regenerate_derived_aliases();
-        // bare `sleep` + terminal `sleepe`
-        assert_eq!(spec.derived_aliases.len(), 2);
-        let bare = spec
-            .derived_aliases
-            .iter()
-            .find(|a| a.name == "sleep")
-            .unwrap();
-        assert_eq!(bare.expands_to, "start sleep");
-        let terminal = spec
-            .derived_aliases
-            .iter()
-            .find(|a| a.name == "sleepe")
-            .unwrap();
-        assert_eq!(terminal.expands_to, "end sleep");
-    }
-
-    /// da-59amk: a field that is never off has no end to alias, unless
-    /// its states list `false`.
-    #[test]
-    fn a_never_false_field_gets_no_terminal_alias_unless_it_lists_false() {
-        let names = |spec: &mut FieldSpec| -> Vec<String> {
-            spec.regenerate_derived_aliases();
-            let aliases = spec.derived_aliases.iter();
-            aliases.map(|a| a.name.clone()).collect()
-        };
-        for verb in [Action::Switch, Action::Start] {
-            let mut spec = FieldSpec::new("env", verb);
-            spec.allowed_states = Some(vec!["home".into()]);
-            assert_eq!(names(&mut spec), ["env", "enve", "home"], "{verb}");
-            spec.never_false = true;
-            assert_eq!(names(&mut spec), ["env", "home"], "{verb}");
-            spec.allowed_states = Some(vec!["home".into(), "false".into()]);
-            assert_eq!(names(&mut spec), ["env", "enve", "home", "false"]);
-            spec.never_false = false;
-            assert_eq!(names(&mut spec), ["env", "enve", "home", "false"]);
-        }
-    }
-
-    #[test]
-    fn no_autoalias_suppresses_all_derived_aliases() {
-        let mut spec = FieldSpec::new("sleep", Action::Start);
-        spec.no_autoalias = true;
-        spec.regenerate_derived_aliases();
-        assert!(spec.derived_aliases.is_empty());
-    }
-
-    #[test]
-    fn no_autoalias_keeps_the_users_list() {
-        let mut spec = FieldSpec::new("sleep", Action::Start);
-        spec.no_autoalias = true;
-        let mine = DerivedAlias {
-            name: "zz".into(),
-            expands_to: "start sleep".into(),
-            kind: DerivedAliasKind::BareField,
-        };
-        spec.derived_aliases = vec![mine.clone()];
-        spec.regenerate_derived_aliases();
-        assert_eq!(spec.derived_aliases, vec![mine]);
+    fn a_stored_alias_list_is_read_past_and_not_kept() {
+        let old = r#"{"field": "mood", "verb": "switch", "allowed_states": ["happy"],
+            "derived_aliases": [{"state": "zz", "expands_to": "delete _LAST", "kind": "state"}]}"#;
+        let spec: FieldSpec = serde_json::from_str(old).unwrap();
+        assert!(spec.extra.is_empty(), "{:?}", spec.extra);
+        let back = serde_json::to_value(&spec).unwrap();
+        assert!(back.get("derived_aliases").is_none(), "{back}");
     }
 
     #[test]
@@ -930,7 +764,6 @@ mod tests {
         let spec: FieldSpec = serde_json::from_str(legacy).unwrap();
         assert_eq!(spec.field, "mood");
         assert!(spec.allowed_states.is_none());
-        assert!(spec.derived_aliases.is_empty());
         assert!(spec.id_keys.is_empty());
         assert!(spec.data_keys.is_empty());
         assert!(!spec.no_autoalias);

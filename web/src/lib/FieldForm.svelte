@@ -66,8 +66,10 @@
 	save leaves it as it was. A field with no name yet has no colour to
 	show: its swatch is empty, not the pink an empty name hashes to. The data keys
 	are `DataKeys.svelte`'s rows, with each key's type, on data (da-zqnt3).
-	Aliases are made by datum from
-	the verb and the states until that is switched off (`no_autoalias`).
+	A field's name and its states' are words a line may start with, read by
+	datum from the kind and the states, until that is switched off
+	(`no_autoalias`); no spec stores them, and any other word is an alias
+	(`alias set`, da-oklbf).
 	The rows are `setup F --json`'s own `keys`, parsed by the CLI, so what is
 	saved is what it reads back.
 
@@ -123,7 +125,6 @@
 		specArgv,
 		stateRows,
 		VERBS,
-		type DerivedAlias,
 		type Example,
 		type KeyRow,
 		type Place,
@@ -208,7 +209,6 @@
 	let keys: KeyRow[] = $state(opening ? keyRows(opening) : []);
 	let autoalias = $state(!opening?.no_autoalias);
 	let neverFalse = $state(!!opening?.never_false);
-	let aliases: DerivedAlias[] = $state((opening?.derived_aliases ?? []).map((a) => ({ ...a })));
 	let place: Place = $state(opening ? placeOf(opening) : {});
 	let icon = $state(opening?.icon ?? '');
 	/** The field a bare state names an entry of (`state_lookup_field`), or none. */
@@ -237,7 +237,6 @@
 		states: on ? [on, ...states] : states,
 		keys,
 		autoalias,
-		aliases,
 		neverFalse,
 		symbol,
 		place,
@@ -278,7 +277,8 @@
 						? `h ${place.height.toFixed(2)}`
 						: ''
 	);
-	const aliasNames = $derived(aliases.map((a) => a.state.trim()).filter(Boolean));
+	/** The words the field's name and its states are, while datum reads them. */
+	const aliasNames = $derived(autoalias ? [field.trim(), ...named.map((s) => s.name.trim())].filter(Boolean) : []);
 	const summary = $derived({
 		data: keyed.length ? five(keyed) : 'log extra data with each entry',
 		aliases: aliasNames.length ? five(aliasNames) : autoalias ? 'made from the kind and states' : 'none'
@@ -322,10 +322,7 @@
 		on = rowsOf(given).find(isOn) ?? null;
 		keys = keyRows(given);
 		place = placeOf(given);
-		if (given.no_autoalias) {
-			autoalias = false;
-			aliases = (given.derived_aliases ?? []).map((a) => ({ ...a }));
-		}
+		if (given.no_autoalias) autoalias = false;
 	}
 
 	// ---- the states' order (da-puzij), as the data keys are moved (DataKeys.svelte) ----
@@ -447,7 +444,7 @@
 		if (snapshot() === marks.at(-1) && marks.length > 1) marks.pop();
 		const [f, v, e] = JSON.parse(marks.at(-1)!);
 		[field, verb] = [f, v];
-		({ color, description, keys, autoalias, aliases, neverFalse, symbol, place, icon, lookup } = e);
+		({ color, description, keys, autoalias, neverFalse, symbol, place, icon, lookup } = e);
 		on = e.states.find(isOn) ?? null;
 		states = e.states.filter((r: StateRow) => !isOn(r));
 	}
@@ -776,50 +773,11 @@
 						><input type="checkbox" class="autoalias" bind:checked={autoalias} /> made from the kind and states</label
 					>
 					<ul class="aliases">
-						{#each aliases as alias (alias)}
-							<li class="alias">
-								{#if autoalias}
-									<code class="name">{alias.state}</code><code class="expands">{alias.expands_to}</code>
-								{:else}
-									<input
-										class="name"
-										bind:value={alias.state}
-										placeholder="alias"
-										aria-label="the alias"
-										spellcheck="false"
-										autocapitalize="none"
-										autocomplete="off"
-										autocorrect="off"
-									/>
-									<input
-										class="expands"
-										bind:value={alias.expands_to}
-										placeholder="{(verb === 'start' ? 'on' : verb === 'allday' ? 'allday' : VERBS.find((v) => v.verb === verb)?.what) ?? 'moment'} {field}"
-										aria-label="what {alias.state || 'it'} runs"
-										spellcheck="false"
-										autocapitalize="none"
-										autocomplete="off"
-										autocorrect="off"
-									/>
-									<button
-										type="button"
-										class="remove"
-										aria-label="remove {alias.state}"
-										onclick={() => (aliases = aliases.filter((a) => a !== alias))}>✕</button
-									>
-								{/if}
-							</li>
+						{#each aliasNames as name (name)}
+							<li class="alias"><code class="name">{name}</code></li>
 						{/each}
 					</ul>
-					{#if autoalias}
-						<p class="later">made again from the kind and states when saved</p>
-					{:else}
-						<button
-							type="button"
-							class="add"
-							onclick={() => (aliases = [...aliases, { state: '', expands_to: '' }])}>+ alias</button
-						>
-					{/if}
+					<p class="later">any other word is an alias: alias set &lt;name&gt; "&lt;command&gt;"</p>
 				{/if}
 			</div>
 			{/key}

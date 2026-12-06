@@ -13,9 +13,8 @@
 #   choices              ways to log it that each give their own `keys`
 #                        (weight's lbs or kg), the first the default
 #   states               a change's states and their colors, in order
-#   never_false, aliases, symbol_by
-#                        as the spec stores them; an alias is
-#                        { name, expands_to, kind }
+#   never_false, symbol_by
+#                        as the spec stores them
 #   place                where its lane is, as the spec's presentation reads
 #                        it: `y` the top edge with a `height`, a dot's centre
 #                        without; `symbol_scale` a dot's size
@@ -209,13 +208,8 @@ theme = "food, drink & drugs"
 kind = "start"
 symbol = "🍽"
 color = "#e0a458"
-shows = "on as you sit down, off when done; snack, a bite between"
+shows = "on as you sit down, off when done"
 keys = ["food="]
-aliases = [
-  { name = "meal", expands_to = "start meal", kind = "bare_field" },
-  { name = "meale", expands_to = "end meal", kind = "terminal_end" },
-  { name = "snack", expands_to = "moment meal" },
-]
 place = { y = 0.2, height = 0.08 }
 day = [{ from = "12:30", to = "13:05" }, { from = "19:15", to = "19:55" }]
 

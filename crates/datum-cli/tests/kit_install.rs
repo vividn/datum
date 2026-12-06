@@ -297,7 +297,7 @@ fn a_kit_field_installs_what_spec_set_stores() {
         installed["allowed_states"],
         serde_json::json!(["tired", "calm"])
     );
-    assert_eq!(installed["derived_aliases"], serde_json::json!([]));
+    assert!(installed.get("derived_aliases").is_none(), "{installed}");
     assert_eq!(installed["anchorable"], true);
 }
 

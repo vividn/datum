@@ -288,7 +288,7 @@ fn inactive_entries_ignore_the_specs_keys() {
     for line in [
         &["end", "mood"][..],
         &["stop", "mood"],
-        &["moode"],
+        &["off", "mood"],
         &["switch", "mood", "false"],
         &["switch", "mood", "null"],
         &["switch", "mood", "IGNORED"],

@@ -939,9 +939,8 @@ pub fn track_spec(
     if datum_core::db::is_meta_field(field) || db.load_spec(field)?.is_some() {
         return Ok(None);
     }
-    let mut spec =
+    let spec =
         datum_core::field_spec::FieldSpec::new(field, datum_core::track::verb_for_action(action));
-    spec.regenerate_derived_aliases();
     Ok(Some(spec))
 }
 

@@ -74,26 +74,25 @@ fn alias_remove_nonexistent_reports_not_found() {
 /// those aliases live in the spec itself, not the `aliases`
 /// table, so deleting the row can't work.
 #[test]
-fn alias_remove_derived_alias_points_at_owning_field() {
+fn alias_remove_of_a_states_word_points_at_its_field() {
     let db = fresh_db();
 
     spec_builder("mood").verb(Action::Switch).save(&db);
     let mut spec = db.load_spec("mood").unwrap().unwrap();
     spec.allowed_states = Some(vec!["happy".into(), "sad".into()]);
-    spec.regenerate_derived_aliases();
     db.save_field_spec(&spec).unwrap();
 
     let err = run_cli(&["alias", "remove", "happy"], &db)
-        .expect_err("removing a derived alias must fail with guidance");
+        .expect_err("removing a state's word must fail with guidance");
     let msg = format!("{err:#}");
     assert!(
-        msg.contains("derived alias") && msg.contains("'mood'"),
+        msg.contains("no alias") && msg.contains("a state of mood"),
         "error must name the owning field: {msg}"
     );
 
-    // The derived alias is untouched.
-    let alias = db.lookup_alias("happy").unwrap().expect("alias intact");
-    assert_eq!(alias.expands_to, "switch mood happy");
+    // The word is untouched.
+    let alias = db.lookup_alias("happy").unwrap().expect("word intact");
+    assert_eq!(alias.expands_to, "change mood happy");
 }
 
 /// Removing a real user alias succeeds and the row is gone.

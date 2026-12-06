@@ -52,10 +52,10 @@ fn a_reinstall_names_what_setup_changed_and_nothing_else() {
     assert_eq!(edited.matches("differs").count(), 1, "{edited}");
 }
 
-/// A changed state list is one difference: the aliases it derives follow it
-/// and are no second line.
+/// A changed state list is one difference: the words it gives are read from
+/// it, never stored (da-oklbf), and are no second line.
 #[test]
-fn derived_aliases_follow_the_states_and_are_no_difference_of_their_own() {
+fn a_changed_state_list_is_one_difference() {
     let kit = "[kit]\nname = \"k\"\n\n[[field]]\nname = \"mood\"\nverb = \"switch\"\nstates.a = {}\nstates.b = {}\n";
     let dir = TempDir::new().unwrap();
     install(&dir, kit);

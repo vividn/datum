@@ -3028,10 +3028,7 @@ fn rename_moves_every_shape_and_the_spec_on_every_copy_and_undoes() {
     assert_eq!(rows(&a, "mood"), mood, "a dry run moves nothing");
 
     let said = a.ok(&["rename", "mood", "feeling"]);
-    assert!(
-        said.contains("aliases now: feeling, feelinge, happy"),
-        "{said}"
-    );
+    assert!(said.contains("spec:mood moved to spec:feeling"), "{said}");
     let moved: Vec<_> = mood
         .iter()
         .map(|(hid, slug)| (hid.clone(), slug.replacen("mood:", "feeling:", 1)))

@@ -387,11 +387,10 @@ pub(crate) fn merged(args: &SpecSetArgs, db: &Db, warn: &dyn Fn(String)) -> Resu
     }
     set_assign(&mut spec.assign, &args.assign, "--assign")?;
     set_assign(&mut spec.id_assign, &args.id_assign, "--id-assign")?;
-    // Turning the auto-aliases off drops them; once off, the list is the
-    // user's own (da-cap5m) and a repeat of the flag leaves it alone.
-    if args.no_autoalias && !spec.no_autoalias {
+    // The field's and its states' words off: the person's own aliases do
+    // what they want there (da-cap5m, da-oklbf).
+    if args.no_autoalias {
         spec.no_autoalias = true;
-        spec.derived_aliases.clear();
     }
     if let Some(k) = args.only_listed_keys {
         spec.only_listed_keys = k;
@@ -454,16 +453,13 @@ pub(crate) fn merged(args: &SpecSetArgs, db: &Db, warn: &dyn Fn(String)) -> Resu
 }
 
 fn spec_set(args: SpecSetArgs, db: &Db) -> Result<()> {
-    let mut spec = merged(&args, db, &|w| eprintln!("{w}"))?;
+    let spec = merged(&args, db, &|w| eprintln!("{w}"))?;
     let raw = args
         .from_json
         .as_deref()
         .map(serde_json::from_str)
         .transpose()?;
     warn_keys(&spec, raw.as_ref());
-
-    // Always regenerate derived aliases from the current shape.
-    spec.regenerate_derived_aliases();
 
     // da-2pbvd: `--track` / `--ignore` write the field's status with its
     // spec, in its transaction — one command, one undo — and only where the
@@ -1209,7 +1205,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn cmd_spec_set_flag_flow_creates_derived_aliases() {
+    fn cmd_spec_set_flag_flow_gives_each_state_its_word() {
         let db = Db::open_in_memory().unwrap();
 
         // spec mood --verb switch --states happy,sad \
@@ -1250,13 +1246,13 @@ mod tests {
         let mood_row = mood_tracked.iter().find(|f| f.field == "mood").unwrap();
         assert!(!mood_row.ignored);
 
-        // Derived aliases landed in the aliases table (hot-path lookup).
+        // Each state is a word, read live from the spec (da-oklbf).
         let happy = db.lookup_alias("happy").unwrap().unwrap();
-        assert_eq!(happy.expands_to, "switch mood happy");
+        assert_eq!(happy.expands_to, "change mood happy");
         let sad = db.lookup_alias("sad").unwrap().unwrap();
-        assert_eq!(sad.expands_to, "switch mood sad");
+        assert_eq!(sad.expands_to, "change mood sad");
 
-        // Dropping "sad" from the states list drops its alias.
+        // Dropping "sad" from the states list drops its word.
         let args2 = SpecSetArgs {
             field: "mood".to_string(),
             from_json: None,
@@ -1285,16 +1281,22 @@ mod tests {
         assert!(db.lookup_alias("happy").unwrap().is_some());
     }
 
+    /// `--no-autoalias` takes the field's and its states' words off; an
+    /// alias list sent in a spec, as an older datum stored one, is read
+    /// past (da-oklbf), so the person's words are their own aliases.
     #[test]
-    fn no_autoalias_flag_drops_the_aliases_then_keeps_a_hand_list() {
+    fn no_autoalias_flag_takes_the_words_off_and_a_sent_list_is_read_past() {
         let db = Db::open_in_memory().unwrap();
         let set = |args: SpecSetArgs| spec_set(args, &db).unwrap();
         set(SpecSetArgs {
             field: "sleep".into(),
             verb: Some("start".into()),
+            states: Some(vec!["deep".into()]),
             ..Default::default()
         });
         assert!(db.lookup_alias("sleep").unwrap().is_some());
+        assert!(db.lookup_alias("deep").unwrap().is_some());
+        assert!(db.lookup_alias("sleepe").unwrap().is_none(), "no <field>e");
 
         set(SpecSetArgs {
             field: "sleep".into(),
@@ -1302,29 +1304,18 @@ mod tests {
             ..Default::default()
         });
         assert!(db.lookup_alias("sleep").unwrap().is_none());
+        assert!(db.lookup_alias("deep").unwrap().is_none());
 
-        // A hand list survives the save, and a repeat of the flag.
-        let mut spec = db.load_spec("sleep").unwrap().unwrap();
-        spec.derived_aliases = vec![datum_core::field_spec::DerivedAlias {
-            name: "zz".into(),
-            expands_to: "start sleep".into(),
-            kind: Default::default(),
-        }];
+        let mut spec = serde_json::to_value(db.load_spec("sleep").unwrap().unwrap()).unwrap();
+        spec["derived_aliases"] = json!([{"state": "zz", "expands_to": "start sleep"}]);
         set(SpecSetArgs {
             field: "sleep".into(),
-            from_json: Some(serde_json::to_string(&spec).unwrap()),
+            from_json: Some(spec.to_string()),
             ..Default::default()
         });
-        set(SpecSetArgs {
-            field: "sleep".into(),
-            no_autoalias: true,
-            ..Default::default()
-        });
-        assert_eq!(
-            db.lookup_alias("zz").unwrap().unwrap().expands_to,
-            "start sleep"
-        );
-        assert!(db.lookup_alias("sleep").unwrap().is_none());
+        assert!(db.lookup_alias("zz").unwrap().is_none());
+        let stored = db.spec_entry("sleep").unwrap().unwrap().data.unwrap();
+        assert!(stored.get("derived_aliases").is_none(), "{stored}");
     }
 
     #[test]

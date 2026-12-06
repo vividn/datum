@@ -7,10 +7,9 @@
 //! the WASM build can plug a non-SQLite resolver (e.g. an in-memory map
 //! populated by the web app).
 //!
-//! Note: spec-derived alias autogen lives on `FieldSpec::
-//! regenerate_derived_aliases` in `datum-core::field_spec::spec`, not in
-//! this module. The originally-planned `alias::autogen` placeholder was
-//! removed once it became clear the canonical home was the spec itself.
+//! Note: a field's and a state's words are read live from the spec
+//! (`FieldSpec::word` in `datum-core::field_spec::spec`, da-oklbf), never
+//! stored or made here.
 
 mod array;
 pub mod expand;

@@ -1,3 +1,5 @@
+-- RETIRED by the v83→v84 migration (da-oklbf), kept as the v62→v63 one laid
+-- it, which every older file still walks through.
 -- da-ulu8f: the name of every derived alias a `spec` row carries, so the
 -- word a command starts with is looked up by name (`Db::lookup_alias`)
 -- and not by reading every spec. LOCAL and derived, like an index: every

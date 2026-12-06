@@ -1,11 +1,12 @@
-//! The `aliases` checker: spec-vs-user alias divergence — cross-spec
-//! state-name collisions, orphaned chains and cycles.
+//! The `aliases` checker: what a line's first word reads otherwise than its
+//! name says — states two fields list, aliases and words a command takes,
+//! orphaned chains and cycles.
 
 use anyhow::Result;
 use datum_core::db::Db;
 use datum_parse::alias::{shell_split, KNOWN_SUBCOMMANDS, MAX_ALIAS_HOPS};
 
-use super::{lines, short, Domain, FlaggedEntry, Issue, IssueExample, Severity};
+use super::{lines, Domain, Issue, IssueExample, Severity};
 
 #[derive(Debug, Default)]
 pub(super) struct AliasReport {
@@ -14,84 +15,74 @@ pub(super) struct AliasReport {
     pub(super) aliases: usize,
 }
 
-/// Walk every field spec and every user/kit alias to surface three
-/// divergence classes:
+/// Walk every field spec and every user/kit alias to surface what the first
+/// word, read by level (da-zhlz0), reads otherwise than its name says:
 ///
-/// * `alias_state_collision` — two specs declare the same state name as a
-///   derived `State` alias. The [`SpecAliasIndex`] resolves these
-///   deterministically by the spec entry's rowid (an edit keeps it, so
-///   "first-saved wins"); the loser's derived alias is shadowed and is
-///   reachable only via its owning spec's bare-field expansion. Pre-v21
-///   the loser's row was silently overwritten in the materialized aliases
-///   table, hence "first-saved-wins" was a silent collision (Appendix C
-///   jade + garnet retros).
+/// * `alias_state_collision` — two fields list the same state. Its word
+///   changes the field whose spec was written first (by the spec entry's
+///   row, which an edit keeps); the other's state is reached as
+///   `change <field> <state>`.
 /// * `alias_orphan` — a user/kit alias's expansion chain ends in a name
 ///   that is no known subcommand, kit command or other resolvable alias.
-///   Typical cause: a downstream alias's owning spec was deleted.
+///   Typical cause: a field the chain names was deleted.
 /// * `alias_cycle` — expanding a user/kit alias revisits a name in the
 ///   chain. The `expand_argv` pre-pass would bail at
 ///   [`MAX_ALIAS_HOPS`], but the cycle would otherwise go undetected.
-/// * `alias_shadowed_by_command` — a kit or derived alias whose name a
-///   command takes, which runs instead (da-kba2e); each is listed with the
-///   full form that still reaches it. So is the person's own with no shadow
-///   mark (da-zhlz0).
+/// * `alias_shadowed_by_command` — a kit's alias, or a field's or a state's
+///   word, whose name a command takes, which runs instead (da-kba2e); each
+///   is listed with the full form that still reaches it. So is the person's
+///   own with no shadow mark (da-zhlz0).
 /// * `alias_over_command` — the person's own alias with the shadow mark,
 ///   which runs in the command's place (vividn, 2026-12-03): set by `alias
 ///   set` once confirmed, or arrived by a sync or a restore.
 /// * `kit_command_shadowed_by_field` — a kit command whose name is a
 ///   field's word, made after the install; typing it logs to the field
 ///   (da-9leah).
-/// * `spec_alias_names_stale` — an error: `spec_alias_names` lacks a row a
-///   fill writes, holds one it does not, or a name read by it is not the
-///   index's (da-ppkv6).
-/// * `spec_alias_not_derived` — an applied op a writer signed that left a
-///   spec carrying aliases datum does not derive, which every copy refuses
-///   since da-wmfko; read from the ops by that refusal's predicate, its hid,
-///   endpoint and each alias named, never fixed (da-sg215).
+/// * `spec_states_stale` — an error: `spec_states`, which a state's word is
+///   read by, lacks a row a fill writes or holds one it does not.
 ///
-/// `--fix` (`fix = true`) refills `spec_alias_names`, and annotates
+/// No spec stores an alias list any more (da-oklbf), so a writer's spec can
+/// carry none for a reader to run: `spec_alias_not_derived` (da-sg215), which
+/// listed one applied before the bounds refused it, went with the list.
+///
+/// `--fix` (`fix = true`) refills `spec_states`, and annotates
 /// state-collision examples with the explicit first-saved-wins
 /// resolution, which is already deterministic. Orphans and cycles need
 /// user judgment per the bead direction and are report-only.
 pub(super) fn collect_alias_drift(db: &Db, fix: bool) -> Result<AliasReport> {
     let mut issues: Vec<Issue> = Vec::new();
 
-    // 1. Cross-spec state-name collisions (already tracked by the index).
-    let collisions: Vec<_> = {
-        let index = db.spec_alias_index()?;
-        index.collisions.clone()
-    };
-    if !collisions.is_empty() {
-        let first = &collisions[0];
-        let said = |c: &datum_core::field_spec::SpecAliasCollision| match fix {
-            true => format!(
-                "alias '{name}' kept by '{winner}' (first-saved-wins); displaced from '{loser}'",
-                name = c.name,
-                winner = c.winner,
-                loser = c.loser,
-            ),
-            false => format!(
-                "alias '{name}' owned by '{winner}'; '{loser}' displaced",
-                name = c.name,
-                winner = c.winner,
-                loser = c.loser,
-            ),
+    // 1. A state two fields list: its word changes the first saved.
+    let collisions = db.state_word_collisions()?;
+    if let Some((name, fields)) = collisions.first() {
+        let said = |(name, fields): &(String, Vec<String>)| {
+            let (first, rest) = (&fields[0], &fields[1..]);
+            let rest = rest.iter().map(|f| format!("'{f}'")).collect::<Vec<_>>();
+            match fix {
+                true => format!(
+                    "state '{name}' kept by '{first}' (first-saved-wins); not {}",
+                    rest.join(", ")
+                ),
+                false => format!(
+                    "state '{name}' changes '{first}'; {} reached as `change <field> {name}`",
+                    rest.join(", ")
+                ),
+            }
         };
-        let detail = said(first);
         issues.push(Issue {
             domain: Domain::Aliases,
             severity: Severity::Warning,
             category: "alias_state_collision",
             message: format!(
-                "{n} cross-spec state-name collision{s} (first-saved precedence applied)",
+                "{n} state{s} more than one field lists (first-saved precedence applied)",
                 n = collisions.len(),
                 s = if collisions.len() == 1 { "" } else { "s" },
             ),
             count: collisions.len(),
             example: Some(IssueExample {
                 id: None,
-                field: Some(first.loser.clone()),
-                detail: Some(detail),
+                field: fields.get(1).cloned(),
+                detail: Some(said(&(name.clone(), fields.clone()))),
             }),
             entries: Vec::new(),
             rendered_block: lines(collisions.iter().map(said)),
@@ -141,32 +132,26 @@ pub(super) fn collect_alias_drift(db: &Db, fix: bool) -> Result<AliasReport> {
         }
     }
 
-    // 1c. `spec_alias_names`, the names a command's first word is read
-    // by, against the specs (da-ppkv6): a migration that rebuilt `entries`
-    // and did not fill it again leaves a word that resolves to nothing.
-    let drift = db.spec_alias_names_drift()?;
+    // 1c. `spec_states`, the states a command's first word is read by,
+    // against the specs: a migration that rebuilt `entries` and did not
+    // fill it again leaves a state's word that resolves to nothing.
+    let drift = db.spec_states_drift()?;
     if !drift.is_empty() {
         let row = |what: &str, (name, spec): &(String, i64)| {
             format!("'{name}' of spec row {spec} {what}")
         };
         let found: Vec<String> = (drift.missing.iter().map(|r| row("missing", r)))
             .chain(drift.stale.iter().map(|r| row("stale", r)))
-            .chain(
-                drift
-                    .misread
-                    .iter()
-                    .map(|n| format!("'{n}' read by name is not the index's")),
-            )
             .collect();
         if fix {
-            db.refill_spec_alias_names()?;
+            db.refill_spec_states()?;
         }
         issues.push(Issue {
             domain: Domain::Aliases,
             severity: Severity::Error,
-            category: "spec_alias_names_stale",
+            category: "spec_states_stale",
             message: format!(
-                "spec_alias_names disagrees with the specs in {n} place{s}{fixed}",
+                "spec_states disagrees with the specs in {n} place{s}{fixed}",
                 n = found.len(),
                 s = if found.len() == 1 { "" } else { "s" },
                 fixed = if fix {
@@ -224,31 +209,33 @@ pub(super) fn collect_alias_drift(db: &Db, fix: bool) -> Result<AliasReport> {
         });
     }
 
-    // 1e. An alias a command took the name of (da-kba2e): the command runs
-    // instead, so a kit's alias, or a state's, a field's own word, never
-    // fires by its name.
+    // 1e. An alias or a word a command took the name of (da-kba2e): the
+    // command runs instead, so a kit's alias, or a state's, a field's own
+    // word, never fires by its name.
     let shadowed: Vec<datum_core::field_spec::Alias> = {
-        let index = db.spec_alias_index()?;
-        // A user or kit row (both `list_user_aliases`) shadows a derived
-        // one of its name, as lookup does: that derived one is lost to the
-        // row, which `setup` says, not to the command, so it is not listed.
-        // Within a source a name is one alias: a user or kit row's slug is
-        // its name, and `index.entries` is keyed by it (a second spec's is
-        // in `collisions`, `alias_state_collision` above).
         // The person's own alias with its shadow mark runs before the
         // command (da-zhlz0), so it is listed below as over the command;
-        // a kit's, an unmarked one or a derived one is shadowed.
+        // a kit's or an unmarked one is shadowed. A user or kit row takes
+        // a field's or a state's word of its name, as the first word reads
+        // them, so that word is lost to the row, not to the command.
         let over: Vec<String> = (db.aliases_over_commands()?.into_iter())
             .map(|(a, _)| a.name)
             .collect();
-        let named: std::collections::BTreeMap<&str, &datum_core::field_spec::Alias> = index
-            .entries
-            .values()
-            .chain(user_aliases.iter().filter(|a| !over.contains(&a.name)))
-            .filter(|a| KNOWN_SUBCOMMANDS.contains(&a.name.as_str()))
-            .map(|a| (a.name.as_str(), a))
-            .collect();
-        named.into_values().cloned().collect()
+        let mut named: std::collections::BTreeMap<String, datum_core::field_spec::Alias> =
+            (user_aliases.iter())
+                .filter(|a| !over.contains(&a.name))
+                .filter(|a| KNOWN_SUBCOMMANDS.contains(&a.name.as_str()))
+                .map(|a| (a.name.clone(), a.clone()))
+                .collect();
+        for name in KNOWN_SUBCOMMANDS {
+            if user_aliases.iter().any(|a| a.name == *name) {
+                continue;
+            }
+            if let Some(word) = db.field_word(name)? {
+                named.insert(name.to_string(), word);
+            }
+        }
+        named.into_values().collect()
     };
     if let Some(first) = shadowed.first() {
         let line = |a: &datum_core::field_spec::Alias| {
@@ -263,9 +250,10 @@ pub(super) fn collect_alias_drift(db: &Db, fix: bool) -> Result<AliasReport> {
             severity: Severity::Warning,
             category: "alias_shadowed_by_command",
             message: format!(
-                "{n} alias{es} named after a command, which runs instead",
+                "{n} alias{es} or word{s} named after a command, which runs instead",
                 n = shadowed.len(),
                 es = if shadowed.len() == 1 { "" } else { "es" },
+                s = if shadowed.len() == 1 { "" } else { "s" },
             ),
             count: shadowed.len(),
             example: Some(IssueExample {
@@ -356,58 +344,8 @@ pub(super) fn collect_alias_drift(db: &Db, fix: bool) -> Result<AliasReport> {
         });
     }
 
-    // 1g. A writer's spec carrying aliases its spec does not derive, applied
-    // before every copy refused it (da-wmfko): a reader runs the list as
-    // written, so each still runs the writer's command where its name is
-    // unclaimed (da-sg215). Read from the ops by the refusal's own
-    // predicate; no --fix, the owner decides.
-    let underived = db.sync_writer_underived()?;
-    if let Some(first) = underived.first() {
-        let line = |u: &datum_core::db::writer::Underived| {
-            let aliases: Vec<String> = (u.aliases.iter())
-                .map(|(name, to)| format!("'{name}' → datum {to}"))
-                .collect();
-            format!(
-                "op {}#{} of {}, spec of '{}': {}",
-                u.endpoint,
-                u.seq,
-                short(&u.hid),
-                u.field,
-                aliases.join(", ")
-            )
-        };
-        let n = underived.len();
-        issues.push(Issue {
-            domain: Domain::Aliases,
-            severity: Severity::Warning,
-            category: "spec_alias_not_derived",
-            message: format!(
-                "{n} op{s} a writer signed left a spec carrying aliases datum does not derive, \
-                 which every copy refuses since da-wmfko (no --fix: the owner decides)",
-                s = if n == 1 { "" } else { "s" },
-            ),
-            count: n,
-            example: Some(IssueExample {
-                id: Some(short(&first.hid)),
-                field: Some(first.field.clone()),
-                detail: Some(line(first)),
-            }),
-            entries: (underived.iter())
-                .map(|u| FlaggedEntry {
-                    hid: u.hid.clone(),
-                    field: u.field.clone(),
-                    state: (u.aliases.iter().map(|(name, _)| name.as_str()))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                })
-                .collect(),
-            rendered_block: lines(underived.iter().map(line)),
-        });
-    }
-
-    // 2 + 3. Orphans and cycles in user/kit alias chains. Spec-derived
-    // aliases never need this walk — their `expands_to` always begins with
-    // a KNOWN_SUBCOMMAND.
+    // 2 + 3. Orphans and cycles in user/kit alias chains. A field's and a
+    // state's words never need this walk: each begins with a command.
     let (mut orphans, mut cycles): (Vec<IssueExample>, Vec<IssueExample>) = Default::default();
 
     for alias in &user_aliases {
@@ -561,7 +499,7 @@ mod tests {
     use datum_core::action::Action;
     use datum_core::field_spec::{Alias, FieldSpec};
 
-    /// A state's alias, a kit's, and the person's own with no shadow mark,
+    /// A state's word, a kit's alias, and the person's own with no shadow mark,
     /// named like a command, are each listed with the full form that still
     /// reaches it (da-kba2e). The person's own with the mark runs before the
     /// command, and is listed as over it instead (da-zhlz0).
@@ -570,7 +508,6 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let mut payment = FieldSpec::new("payment", Action::Switch);
         payment.allowed_states = Some(vec!["cash".into(), "check".into()]);
-        payment.regenerate_derived_aliases();
         db.save_field_spec(&payment).unwrap();
         let kit = datum_core::kit::AliasEntry {
             name: "stats".to_string(),
@@ -599,8 +536,8 @@ mod tests {
         assert_eq!(issue.count, 3);
         assert_eq!(
             issue.rendered_block,
-            "'check' → datum switch payment check: `datum check` runs the command; \
-             type `datum switch payment check`\n\
+            "'check' → datum change payment check: `datum check` runs the command; \
+             type `datum change payment check`\n\
              'stats' → datum occur coffee: `datum stats` runs the command; \
              type `datum occur coffee`\n\
              'tail' → datum tail -n 3: `datum tail` runs the command; \
@@ -673,9 +610,8 @@ mod tests {
         };
         assert!(found(&db).is_none());
 
-        let mut spec = FieldSpec::new("vocab", Action::Occur);
-        spec.regenerate_derived_aliases();
-        db.save_field_spec(&spec).unwrap();
+        db.save_field_spec(&FieldSpec::new("vocab", Action::Occur))
+            .unwrap();
         let issue = found(&db).expect("the hidden command must be reported");
         assert_eq!(issue.count, 1);
         assert_eq!(

@@ -196,11 +196,13 @@ sync's is `datum sync check [--fix]` (below), which bare `check` does not run
 A command reads the specs of the fields it shows and no others: a renderer
 gets `registry_of` / `registry_for` its entries (`commands/helpers.rs`), and
 `Db::load_registry`, which parses every spec, is for the commands that list
-every field. The word a command starts with is looked up by name:
-`spec_alias_names` (`db/spec_alias_names.sql`) holds each derived alias name
-by the `spec` row carrying it, kept by triggers on `entries` like the stats
-cache, local and derived; a migration that rebuilds `entries` refills it
-(`fill_spec_alias_names`), and `datum check aliases` says so where one
+every field. The word a command starts with is looked up by name: a field's
+own word is its spec's, read by the field's name, and a state's word is read
+through `spec_states` (`db/spec_states.sql`), each listed state by the `spec`
+row listing it, kept by triggers on `entries` like the stats cache, local and
+derived; no spec stores an alias list (da-oklbf), and `<field>e` is no word
+unless the person's alias makes it. A migration that rebuilds `entries`
+refills it (`fill_spec_states`), and `datum check aliases` says so where one
 did not, `--fix` refilling it (da-ppkv6). `state_read_scaling.rs` holds both to it in VM
 steps (da-ulu8f).
 A spec may be on a field TEMPLATE (`setup 'issue__%hid:8%' …`, a kit's
@@ -591,7 +593,7 @@ could not be undone out. Its side's device reads `backup`.
 state of one field in place: every live entry holding it — its state, a list's
 member, an object's `id`, `following_state`, `-l`'s, an `end -l`'s
 `data.last_state` — and the spec's `allowed_states`, `archived` and state-keyed
-maps, edited as JSON so a key this build does not read stays; its derived alias
+maps, edited as JSON so a key this build does not read stays; its word
 follows. Each row an edit that syncs, the whole one write and one `undo`. NEW
 known to the field, a deleted entry's included, takes `--merge`, NEW's spec
 keys winning; a `state_lookup_field`'s document keeps its name.
@@ -881,10 +883,9 @@ may be filtered as a reader is, and only its filter may name no field
 (`--fields ''`): it is sent the chain's records alone, and keeps what it writes.
 Its writes are bounded (da-mogvf, vividn, 2026-11-12: «Both limits»,
 `db/sync/writer.rs`): only its filter's fields where it names any, a spec of one
-of them too (a first log writes its field's spec), carrying only aliases of
-the forms datum derives, each logging to that field by a built-in command as datum
-spells it (da-wmfko: a reader runs a spec's list as written; da-puq0f: `On` would
-be looked up as an alias again),
+of them too (a first log writes its field's spec; the aliases a spec once
+carried, which a reader ran as written, are no longer stored or read, so that
+bound went with them, da-oklbf),
 no alias or other meta entry, and only entries whose create is its own. Every copy's fold refuses the
 rest as the chain's refusal, and its own copy refuses them as they are typed.
 Its create at the slug of another's entry is one entry with it, and then no

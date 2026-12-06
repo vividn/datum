@@ -167,7 +167,8 @@ describe('a press', () => {
 			assert.deepEqual(await pressed('.bar [data-field="smoke"][data-act="run"]', 'smoke'), ['smoke', 'smoke', null]);
 			assert.deepEqual(await pressed('.bar [data-field="work"][data-act="run"]', 'work'), ['work', 'work', true]);
 			await untilFieldStyle(page, 'work', 'backgroundColor', BLUE);
-			assert.deepEqual(await pressed('.bar [data-field="work"][data-act="run"]', 'work'), ['worke', 'worke', false]);
+			// No word stands for `off work` since `<field>e` went (da-oklbf).
+			assert.deepEqual(await pressed('.bar [data-field="work"][data-act="run"]', 'work'), ['off work', 'off work', false]);
 
 			await page.locator('.bar [data-field="posture"]').click();
 			assert.deepEqual(await pressed('.bar [data-state="ochair"]', 'posture'), ['ochair', 'ochair', 'ochair']);

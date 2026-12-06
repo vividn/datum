@@ -324,11 +324,7 @@ fn install_toml(
         .chain(kit.aliases.iter().map(|a| a.name.clone()))
         .collect();
     for c in kit.commands.iter().filter(|c| !rows.contains(&c.name)) {
-        let kit_word = specs
-            .iter()
-            .flat_map(|s| &s.derived_aliases)
-            .find(|a| a.name == c.name)
-            .map(|a| a.expands_to.clone());
+        let kit_word = specs.iter().find_map(|s| s.word(&c.name));
         let word = match kit_word {
             Some(to) => Some(to),
             None => db.field_word(&c.name)?.map(|a| a.expands_to),
@@ -632,11 +628,8 @@ fn install_toml(
 
 /// Each key a skipped field's spec in the database gives differently from
 /// the kit's (da-twvn0), as `(key, yours, kit's)`, a key one side leaves
-/// out reading `unset`: a reinstall keeps yours, and says so. The derived
-/// aliases follow from the other keys unless `no_autoalias` makes them the
-/// person's own list, so only then are they a difference of their own.
+/// out reading `unset`: a reinstall keeps yours, and says so.
 fn spec_differences(yours: &FieldSpec, kits: &FieldSpec) -> Result<Vec<(String, String, String)>> {
-    let derived = !yours.no_autoalias && !kits.no_autoalias;
     let (yours, kits) = (serde_json::to_value(yours)?, serde_json::to_value(kits)?);
     let show = |v: Option<&serde_json::Value>| v.map_or("unset".to_string(), |v| v.to_string());
     let mut keys: Vec<&String> = yours
@@ -644,7 +637,7 @@ fn spec_differences(yours: &FieldSpec, kits: &FieldSpec) -> Result<Vec<(String, 
         .into_iter()
         .chain(kits.as_object())
         .flat_map(|o| o.keys())
-        .filter(|k| *k != "field" && !(derived && *k == "derived_aliases"))
+        .filter(|k| *k != "field")
         .collect();
     keys.sort();
     keys.dedup();

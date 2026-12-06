@@ -169,10 +169,7 @@ fn list_names_leaves_out_unsayable_names() {
     assert!(all.contains("x;touch pwned →"), "{all}");
     let out = datum(&["alias", "list", "--names"]);
     assert!(out.status.success(), "{out:?}");
-    assert_eq!(
-        String::from_utf8(out.stdout).unwrap(),
-        "chai\nmood\nmoode\ntea1\n"
-    );
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "chai\nmood\ntea1\n");
     // A typed `--show` it has no rendering for is refused, not ignored.
     let out = datum(&["alias", "list", "--names", "--show", "json"]);
     let stderr = String::from_utf8(out.stderr).unwrap();

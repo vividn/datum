@@ -421,7 +421,6 @@ impl Db {
             conn: std::mem::ManuallyDrop::new(conn),
             keep: false,
             holds: None,
-            spec_alias_cache: Default::default(),
             client_id: Default::default(),
             apply_run: Default::default(),
             last_migration: None,

@@ -272,8 +272,7 @@ impl Db {
                 // so a single `undo` reverts the uninstall (da-yyjob).
                 None if fields.contains(field) && self.field_has_entries(field)? => {
                     let verb = self.verb_from_field_log(field)?.unwrap_or(Action::Occur);
-                    let mut spec = FieldSpec::new(field, crate::track::verb_for_action(verb));
-                    spec.regenerate_derived_aliases();
+                    let spec = FieldSpec::new(field, crate::track::verb_for_action(verb));
                     row.data = Some(serde_json::to_value(&spec)?);
                     self.save_existing_entry(&row)?;
                 }

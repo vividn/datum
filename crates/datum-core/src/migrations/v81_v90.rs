@@ -81,3 +81,43 @@ pub(super) fn m82_to_83_attachment_is_reserved(conn: &Connection) -> Result<()> 
 pub(super) fn down_83_to_82_attachment_is_reserved(_conn: &Connection) -> Result<()> {
     Ok(())
 }
+
+/// da-oklbf: a spec stores no alias list, and a line's first word reads a
+/// field's and a state's word live from the specs. `spec_alias_names`, the
+/// stored names by spec, goes, and `spec_states`, each listed state by its
+/// spec, is laid and filled. The stored lists are dropped by
+/// [`crate::db::Db`] as it opens, as signed edits every copy folds alike,
+/// which a migration has no key to sign: this marks the file as holding
+/// specs from before (`_meta` `derived_aliases`), as v73 did for its keys.
+pub(super) fn m83_to_84_no_derived_aliases(conn: &Connection) -> Result<()> {
+    conn.execute_batch(DROP_SPEC_ALIAS_NAMES)?;
+    if table_exists(conn, "entries")? {
+        crate::db::fill_spec_states(conn)?;
+        conn.execute_batch(
+            "INSERT OR REPLACE INTO _meta (key, value) VALUES ('derived_aliases', 'stored');",
+        )?;
+    }
+    Ok(())
+}
+
+/// Reverse v83→v84: `spec_states` goes and `spec_alias_names` is laid and
+/// filled again from what the specs still store, which a dropped list no
+/// longer gives: a v83 build then reads a field's own word alone.
+pub(super) fn down_84_to_83_no_derived_aliases(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "DROP TRIGGER IF EXISTS spec_states_insert;
+         DROP TRIGGER IF EXISTS spec_states_update;
+         DROP TRIGGER IF EXISTS spec_states_delete;
+         DROP TABLE IF EXISTS spec_states;",
+    )?;
+    if table_exists(conn, "entries")? {
+        conn.execute_batch("DELETE FROM _meta WHERE key = 'derived_aliases';")?;
+        super::v61_v70::fill_spec_alias_names(conn)?;
+    }
+    Ok(())
+}
+
+const DROP_SPEC_ALIAS_NAMES: &str = "DROP TRIGGER IF EXISTS spec_alias_names_insert;
+     DROP TRIGGER IF EXISTS spec_alias_names_update;
+     DROP TRIGGER IF EXISTS spec_alias_names_delete;
+     DROP TABLE IF EXISTS spec_alias_names;";

@@ -35,8 +35,6 @@ pub struct FieldRenamed {
     pub entries: usize,
     /// Whether there was a spec, moved from `spec:OLD` to `spec:NEW`.
     pub spec: bool,
-    /// The aliases the moved spec derives under the new name.
-    pub derived: Vec<String>,
     /// The aliases whose expansion still names the old field: text, so
     /// they are listed and left as they are.
     pub naming_old: Vec<Alias>,
@@ -135,7 +133,6 @@ impl Db {
             let mut renamed = FieldRenamed {
                 entries: rows.len(),
                 spec: spec.is_some(),
-                derived: Vec::new(),
                 naming_old: self
                     .list_user_aliases()?
                     .into_iter()
@@ -190,13 +187,9 @@ impl Db {
                 let data = row.data.as_mut().and_then(|d| d.as_object_mut());
                 let data =
                     data.ok_or_else(|| DatumError::Other(format!("`{slug}` holds no spec")))?;
-                let mut parsed = self.parse_spec(&serde_json::to_string(data)?)?;
-                parsed.field = new.to_string();
-                parsed.regenerate_derived_aliases();
-                let derived = &parsed.derived_aliases;
-                renamed.derived = derived.iter().map(|a| a.name.clone()).collect();
+                // Its words follow it: they are read from the spec (da-oklbf).
                 data.insert("field".into(), new.into());
-                data.insert("derived_aliases".into(), serde_json::to_value(derived)?);
+                data.remove("derived_aliases");
                 row.id_structure = Some(new.replace('%', "\\%"));
                 if merge {
                     let mut landed = row.clone();

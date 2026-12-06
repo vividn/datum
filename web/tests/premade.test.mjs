@@ -352,7 +352,7 @@ const LOGGED = {
 	menstruation: ['menstruation', null],
 	sitting: ['sitting', null],
 	coffee: ['coffee', null],
-	meal: ['snack food=toast', { food: 'toast' }],
+	meal: ['meal food=toast', { food: 'toast' }],
 	alcohol: ['alcohol', null],
 	tobacco: ['tobacco', null],
 	cannabis: ['cannabis', null],
@@ -490,10 +490,6 @@ describe('each example', () => {
 				const shown = JSON.parse((await app.run(['setup', example.field, '--json'])).stdout);
 				for (const key of ['color', 'symbol', 'state_colors', 'state_lookup_field', 'never_false', 'symbol_by', 'y', 'height', 'symbol_scale', 'keys'])
 					assert.deepEqual(shown[key], spec[key], key);
-				assert.deepEqual(
-					shown.derived_aliases.map((a) => [a.state, a.expands_to]),
-					spec.derived_aliases.map((a) => [a.state, a.expands_to])
-				);
 				await leaveField(page);
 				await page.locator(FIELD_FORM).waitFor({ state: 'detached' });
 

@@ -979,116 +979,47 @@ fn a_writers_retime_is_judged_by_the_row_it_saw() {
     assert!(!out.contains("slug_not_under_field"), "{out}");
 }
 
-/// ístina's F51 (da-wmfko): a reader runs a spec's `derived_aliases` as
+/// ístina's F51 (da-wmfko): a reader ran a spec's `derived_aliases` as
 /// written, so a writer's spec of its own field carrying `lgo` → `occur tea`
-/// made the member's `datum lgo` log tea, with `no_autoalias` or without.
-/// Now every copy refuses a writer's spec whose aliases are not the ones it
-/// derives, by create or by edit, and the writer's own copy as it is typed;
-/// its spec as datum writes it, `no_autoalias` and no list among them,
-/// stands.
+/// made the member's `datum lgo` log tea. No spec stores a list now
+/// (da-oklbf): a writer's spec synced in with one, by create or by edit,
+/// under `no_autoalias` or not, and one typed on its own copy, change
+/// nothing a line's first word reads; its spec's own word stands.
 #[test]
-fn a_writers_spec_carries_only_the_aliases_it_derives() {
+fn a_writers_spec_carrying_an_alias_list_changes_nothing() {
     let lgo = serde_json::json!({"state": "lgo", "expands_to": "occur tea", "kind": "bare_field"});
-    let refused = |out: std::process::Output, at: &str| {
-        let text = String::from_utf8_lossy(&out.stderr);
-        assert!(
-            text.contains("carries only aliases of the forms datum derives"),
-            "{at}: {text}"
-        );
-    };
-    for fields in ["coffee", ""] {
-        let (a, _b) = chained();
-        let w = Copy::new();
-        let filter: &[&str] = if fields.is_empty() {
-            &[]
-        } else {
-            &["--fields", fields]
-        };
-        admit_writer(&a, &w, filter);
-        w.ok(&["occur", "coffee", "-y", "-t", "8:00"]);
-        let sql = format!(
-            "SELECT body FROM ops WHERE kind = 'create' AND slug = 'spec:coffee' AND endpoint = '{}'",
-            w.id()
-        );
-        let mut create = json(&w.query(&sql));
-        create["deps"] = serde_json::json!({});
-        let data = create["effect"]["create"]["data"].clone();
-        let runs = |c: &Copy| c.run(&["lgo"], "").status.success();
+    let (a, _b) = chained();
+    let w = Copy::new();
+    admit_writer(&a, &w, &["--fields", "coffee"]);
+    w.ok(&["occur", "coffee", "-y", "-t", "8:00"]);
+    let sql = format!(
+        "SELECT body FROM ops WHERE kind = 'create' AND slug = 'spec:coffee' AND endpoint = '{}'",
+        w.id()
+    );
+    let mut create = json(&w.query(&sql));
+    create["deps"] = serde_json::json!({});
+    let runs = |c: &Copy| c.run(&["lgo"], "").status.success();
+    let mut forged = create.clone();
+    forged["effect"]["create"]["data"]["derived_aliases"] = serde_json::json!([lgo]);
+    a.ok_in(&["sync", "pipe", "apply"], &signed_as(&w, &a, forged));
+    assert!(!runs(&a), "a list synced in runs nothing");
 
-        for no_autoalias in [false, true] {
-            let at = format!("{fields:?} no_autoalias {no_autoalias}");
-            let mut forged = create.clone();
-            let d = &mut forged["effect"]["create"]["data"];
-            d["derived_aliases"]
-                .as_array_mut()
-                .unwrap()
-                .push(lgo.clone());
-            d["no_autoalias"] = no_autoalias.into();
-            refused(
-                a.run(&["sync", "pipe", "apply"], &signed_as(&w, &a, forged)),
-                &at,
-            );
-            assert!(!runs(&a), "{at}");
-        }
-
-        // Its own word logging elsewhere or by a verb as datum does not spell
-        // it, a state it does not allow, a state read as a flag, and a list
-        // that is no list: refused too.
-        let db = serde_json::json!({"state": "--db=x", "expands_to": "switch coffee --db=x"});
-        for list in [
-            serde_json::json!([{"state": "coffee", "expands_to": "occur tea"}]),
-            serde_json::json!([{"state": "coffee", "expands_to": "On coffee"}]),
-            serde_json::json!([{"state": "lgo", "expands_to": "switch coffee lgo"}]),
-            serde_json::json!([db]),
-            serde_json::json!("lgo"),
-        ] {
-            let mut forged = create.clone();
-            forged["effect"]["create"]["data"]["derived_aliases"] = list.clone();
-            forged["effect"]["create"]["data"]["allowed_states"] = serde_json::json!(["--db=x"]);
-            let out = a.run(&["sync", "pipe", "apply"], &signed_as(&w, &a, forged));
-            refused(out, &list.to_string());
-        }
-
-        // Its spec as datum wrote it stands, and so does `no_autoalias`
-        // with no list.
-        a.ok_in(
-            &["sync", "pipe", "apply"],
-            &signed_as(&w, &a, create.clone()),
-        );
-        let mut edit = create.clone();
-        edit["kind"] = "update".into();
-        edit["deps"] = serde_json::json!({ w.id(): json(&w.query(&sql))["seq"] });
+    let mut edit = create.clone();
+    edit["kind"] = "update".into();
+    edit["deps"] = serde_json::json!({ w.id(): json(&w.query(&sql))["seq"] });
+    for no_autoalias in [false, true] {
         edit["effect"] = serde_json::json!({ "set": {
-            "data.no_autoalias": true, "data.derived_aliases": [] } });
+            "data.no_autoalias": no_autoalias, "data.derived_aliases": [lgo] } });
         a.ok_in(&["sync", "pipe", "apply"], &signed_as(&w, &a, edit.clone()));
-        assert_eq!(
-            a.query("SELECT COUNT(*) FROM entries WHERE slug = 'spec:coffee'"),
-            "1"
-        );
-
-        // An edit giving it a word of its own: refused, under `no_autoalias`
-        // or not.
-        for no_autoalias in [true, false] {
-            let at = format!("{fields:?} edit, no_autoalias {no_autoalias}");
-            edit["effect"] = serde_json::json!({ "set": {
-                "data.no_autoalias": no_autoalias,
-                "data.derived_aliases": [data["derived_aliases"][0].clone(), lgo.clone()] } });
-            refused(
-                a.run(&["sync", "pipe", "apply"], &signed_as(&w, &a, edit.clone())),
-                &at,
-            );
-            assert!(!runs(&a), "{at}");
-        }
-
-        // Its own copy refuses it as it is typed.
-        let typed = format!("derived_aliases=[{lgo}]");
-        refused(w.run(&["update", "spec:coffee", &typed], ""), fields);
-        assert!(!runs(&w), "{fields:?}");
-        assert_eq!(
-            a.query("SELECT COUNT(*) FROM entries WHERE field = 'tea'"),
-            "0"
-        );
+        assert!(!runs(&a), "no_autoalias {no_autoalias}");
     }
+    w.ok(&["update", "spec:coffee", &format!("derived_aliases=[{lgo}]")]);
+    assert!(!runs(&w));
+    a.ok(&["coffee", "-y", "-t", "9:00"]);
+    assert_eq!(
+        a.query("SELECT COUNT(*) FROM entries WHERE field = 'tea'"),
+        "0"
+    );
 }
 
 /// A writer's op says who made it, `author` and `origin`, as its signer
@@ -1132,77 +1063,6 @@ fn a_writers_author_is_shown_as_its_claim_never_as_who_made_it() {
     for v in versions.as_array().unwrap() {
         assert_eq!(v["writer_endpoint"], w.id(), "{v}");
     }
-}
-
-/// ístina's read of #2276 (da-sg215): a writer's edit of its spec giving it
-/// `lgo` → `occur tea`, applied by a copy before da-wmfko refused it, stays
-/// applied, and the member's `datum lgo` still logs tea. `datum check
-/// aliases` lists it from the ops: the spec's hid, the writer's endpoint and
-/// the op's seq, and the alias with its expansion. The writer's honest
-/// create of the same spec is not listed, nor is anything before the edit.
-/// An expansion is the writer's own bytes, so it is shown, not obeyed: an
-/// ESC in it reads `\u{1b}` (vremya's review), drawn by the printer alone,
-/// so `--show json` keeps it as stored (da-478t6).
-#[test]
-fn a_writers_spec_from_before_the_refusal_is_listed() {
-    let (a, _b) = chained();
-    let w = Copy::new();
-    admit_writer(&a, &w, &[]);
-    w.ok(&["occur", "coffee", "-y", "-t", "8:00"]);
-    let (ok, text) = w.send(&a);
-    assert!(ok, "{text}");
-    let listed = |a: &Copy| -> Vec<serde_json::Value> {
-        let out = a.ok(&["check", "aliases", "--show", "json"]);
-        (json(&out)["issues"].as_array().unwrap().iter())
-            .filter(|i| i["category"] == "spec_alias_not_derived")
-            .cloned()
-            .collect()
-    };
-    assert!(listed(&a).is_empty());
-
-    let sql = format!(
-        "SELECT body FROM ops WHERE kind = 'create' AND slug = 'spec:coffee' AND endpoint = '{}'",
-        w.id()
-    );
-    let create = json(&a.query(&sql));
-    let hid = create["hid"].as_str().unwrap().to_string();
-    let own = create["effect"]["create"]["data"]["derived_aliases"][0].clone();
-    let lgo = serde_json::json!({"state": "lgo", "expands_to": "occur tea", "kind": "bare_field"});
-    let mut edit = create.clone();
-    edit["kind"] = "update".into();
-    edit["deps"] = serde_json::json!({ w.id(): create["seq"] });
-    let hide = serde_json::json!({"state": "hide", "expands_to": "occur tea\u{1b}[8m"});
-    edit["effect"] = serde_json::json!({ "set": { "data.derived_aliases": [own, lgo, hide] } });
-    let edit = signed_as(&w, &a, edit);
-    let seq = json(&edit)["seq"].clone();
-    held_as_applied(&a, &edit);
-    a.ok(&["sync", "refold"]);
-    a.ok(&["lgo"]);
-    assert_eq!(
-        a.query("SELECT COUNT(*) FROM entries WHERE field = 'tea'"),
-        "1",
-        "the alias still runs"
-    );
-
-    let found = listed(&a);
-    assert_eq!(found.len(), 1, "{found:?}");
-    let entries = found[0]["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 1, "{found:?}");
-    assert_eq!(entries[0]["hid"], hid[..5], "{found:?}");
-    assert_eq!(entries[0]["field"], "coffee", "{found:?}");
-    assert_eq!(entries[0]["state"], "lgo, hide", "{found:?}");
-    let detail = found[0]["example"]["detail"].as_str().unwrap();
-    assert!(detail.contains("occur tea\u{1b}[8m"), "{found:?}");
-    let shown = a.ok(&["check", "aliases"]);
-    let said = format!(
-        "op {}#{seq} of {}, spec of 'coffee': 'lgo' → datum occur tea",
-        w.id(),
-        &hid[..5]
-    );
-    assert!(shown.contains(&said), "{shown}");
-    let hidden = r"'hide' → datum occur tea\u{1b}[8m";
-    assert!(shown.contains(hidden), "{shown}");
-    assert!(!shown.contains('\u{1b}'), "{shown:?}");
 }
 
 /// `w`'s edit of its own entry `hid` at `slug`, setting `x` to `data`, having

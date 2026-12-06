@@ -40,10 +40,10 @@ const LITERAL_INPUTS = [
 	['Prompt.svelte', ['type', 'text'], 1],
 	['CustomPane.svelte', ['class', 'command'], 1],
 	['FieldForm.svelte', ['class', 'field'], 1],
-	['FieldForm.svelte', ['class', 'name'], 2],
+	// A state's name; the aliases tab's name and expansion went with the hand list (da-oklbf).
+	['FieldForm.svelte', ['class', 'name'], 1],
 	['FieldForm.svelte', ['class', 'rename-to'], 1],
 	['FieldForm.svelte', ['class', 'lookup'], 1],
-	['FieldForm.svelte', ['class', 'expands'], 1],
 	['DataKeys.svelte', ['aria-label', "the key's name"], 1],
 	// The time typed in collect's time picker (da-m4w0s: the `-t` box it replaced).
 	['TimePicker.svelte', ['data-picker-typed', ''], 1],

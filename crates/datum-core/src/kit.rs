@@ -104,8 +104,8 @@ pub struct KitParam {
 /// happens at install time only.
 ///
 /// It declares the field's whole spec (da-dtmlv): every key `setup` can
-/// set, except `derived_aliases`, which is computed on save. A kit that
-/// wants its own list sets `no_autoalias` and declares `[[alias]]` entries.
+/// set. A kit that wants its own words sets `no_autoalias` and declares
+/// `[[alias]]` entries.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FieldEntry {
     pub name: String,
@@ -988,7 +988,6 @@ impl FieldEntry {
             spec.presentation.render = Some(Render::All(false));
         }
 
-        spec.regenerate_derived_aliases();
         Ok(spec)
     }
 
@@ -1014,8 +1013,6 @@ impl FieldEntry {
             archived,
             conflict,
             key_conflict,
-            // Rebuilt from the spec on install (`regenerate_derived_aliases`).
-            derived_aliases: _,
             state_lookup_field,
             id_keys,
             data_keys,
@@ -1630,8 +1627,6 @@ states.japan = {}
             Some("#00ff00")
         );
         assert!(!spec.state_colors.contains_key("sad"));
-        // Derived aliases populated from regenerate at the end of into_spec.
-        assert!(!spec.derived_aliases.is_empty());
     }
 
     #[test]

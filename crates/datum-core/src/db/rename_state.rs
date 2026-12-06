@@ -1,6 +1,6 @@
 //! `datum rename FIELD --state OLD NEW` (da-zbkqb): a state of one field
-//! takes another name, in its entries, its spec and the aliases the spec
-//! derives from it.
+//! takes another name, in its entries and its spec; its word, read from
+//! the spec, follows it (da-oklbf).
 //!
 //! Each entry holding OLD — as its state, in a multi-state list, as the
 //! state it leaves (`following_state`), the one `-l` said it left or the
@@ -40,8 +40,6 @@ pub struct StateRenamed {
     pub entries: usize,
     /// The spec keys that named OLD: the lists, then the state-keyed maps.
     pub spec_keys: Vec<String>,
-    /// The alias the spec derived from OLD, now derived from NEW.
-    pub alias: bool,
     /// The aliases you wrote whose expansion names OLD: text, so they are
     /// listed and left as they are.
     pub naming_old: Vec<Alias>,
@@ -139,12 +137,8 @@ impl Db {
                 let data =
                     data.ok_or_else(|| DatumError::Other(format!("`{slug}` holds no spec")))?;
                 if rename_in_spec(data, old, new, &mut renamed) {
-                    let mut parsed = self.parse_spec(&serde_json::to_string(data)?)?;
-                    let had = parsed.derived_aliases.iter().any(|a| a.name == old);
-                    parsed.regenerate_derived_aliases();
-                    let derived = &parsed.derived_aliases;
-                    renamed.alias = had && derived.iter().any(|a| a.name == new);
-                    data.insert("derived_aliases".into(), serde_json::to_value(derived)?);
+                    // Its word follows it: it is read from the spec (da-oklbf).
+                    data.remove("derived_aliases");
                     edits.push((slug, row));
                 }
             }

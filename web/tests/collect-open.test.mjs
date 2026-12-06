@@ -353,9 +353,10 @@ describe('a field opened in collect', () => {
 			assert.equal(await page.locator(`${OPEN} [data-off] [data-repeat]`).count(), 0, 'work is on: off says !');
 			const seen = await app.spyOnRunner();
 			await page.locator(`${OPEN} [data-off]`).click();
-			// `worke`, the word that runs `off work` (da-9frv2); its dry run says `off`.
-			await page.waitForFunction(() => window.__datumSeen.some((a) => a[0] === 'worke'));
-			assert.deepEqual((await seen()).find((a) => a[0] === 'worke'), ['worke']);
+			// `off work` itself: no word stands for it since `<field>e` went (da-oklbf).
+			const off = (a) => a[0] === 'off' && a[1] === 'work' && !a.includes('--dry-run');
+			await page.waitForFunction(() => window.__datumSeen.some((a) => a[0] === 'off' && a[1] === 'work' && !a.includes('--dry-run')));
+			assert.deepEqual((await seen()).find(off), ['off', 'work']);
 			await app.idle();
 			const [row] = JSON.parse((await app.run(['tail', 'work', '-n', '1', '--json'])).stdout).rows;
 			assert.equal(row.state, false);
@@ -371,9 +372,10 @@ describe('a field opened in collect', () => {
 			await page.locator(`${OPEN} [data-off]`).waitFor();
 			const seen = await app.spyOnRunner();
 			await page.locator(`${OPEN} [data-off]`).click({ button: 'right' });
-			// `worke`, the word that runs `off work` (da-9frv2); its dry run says `off`.
-			await page.waitForFunction(() => window.__datumSeen.some((a) => a[0] === 'worke'));
-			assert.deepEqual((await seen()).find((a) => a[0] === 'worke'), ['worke']);
+			// `off work` itself: no word stands for it since `<field>e` went (da-oklbf).
+			const off = (a) => a[0] === 'off' && a[1] === 'work' && !a.includes('--dry-run');
+			await page.waitForFunction(() => window.__datumSeen.some((a) => a[0] === 'off' && a[1] === 'work' && !a.includes('--dry-run')));
+			assert.deepEqual((await seen()).find(off), ['off', 'work']);
 			await app.idle();
 			const [row] = JSON.parse((await app.run(['tail', 'work', '-n', '1', '--json'])).stdout).rows;
 			assert.equal(row.state, false);

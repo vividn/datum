@@ -25,9 +25,9 @@ const MODIFY_TIME_MS_EXPR: &str = "CAST(unixepoch(modify_time, 'subsec') * 1000 
 /// same `aliases` table. Cross-spec state-name collisions (two specs
 /// both declaring state `done`) silently raced on save order.
 ///
-/// Post-v21 the derived aliases live exclusively in
-/// `field_specs.spec_json` and are surfaced on read via
-/// [`crate::db::Db::spec_alias_index`]. The forward step deletes any
+/// Post-v21 the derived aliases lived exclusively in
+/// `field_specs.spec_json`, surfaced on read by a spec alias index (gone
+/// since da-oklbf, which reads the words live). The forward step deletes any
 /// derived-alias row (those whose `derived_from_field IS NOT NULL`)
 /// before rebuilding the table without the column.
 ///

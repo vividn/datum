@@ -294,9 +294,11 @@ fn listing(db: &Db, by_field: &BTreeMap<String, Vec<JsonValue>>) -> Result<JsonV
 }
 
 /// The words that log to `field` by this database's aliases, each with the
-/// command it runs (da-9frv2): its own word, `<field>e` and a word per
-/// allowed state, as the line's resolver expands them, a user alias
-/// shadowing one included. A word is listed only where it expands to a
+/// command it runs (da-9frv2): its own word and a word per allowed state,
+/// as the line's resolver expands them, a user alias shadowing one included.
+/// `<field>e` is tried too, as the name datum gave every field's end before
+/// da-oklbf: it is listed only where a person's alias of that name still
+/// logs to the field, so a press keeps the word they kept. A word is listed only where it expands to a
 /// command on `field`, that command named as the help table names it
 /// (`occur` is `moment`), so datum.day swaps a press's command for the word
 /// only where the two are one line.

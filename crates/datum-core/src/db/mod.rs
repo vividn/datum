@@ -3,8 +3,8 @@
 //! All entry data, field specs, and aliases live in a single SQLite file.
 //! The schema is designed to be CRDT-friendly (append-mostly, ULID-ordered).
 //!
-//! FieldSpec stores a field's schema (default verb, allowed states, color,
-//! derived aliases). Tracking state — whether a field is tracked or ignored
+//! FieldSpec stores a field's schema (default verb, allowed states, color);
+//! its field's and states' words are read from it live (da-oklbf). Tracking state — whether a field is tracked or ignored
 //! — is NOT on the spec; it derives from the entry log via [`Db::state_at`].
 //! [`Db::get_tracked_fields`] is a thin projection that walks every distinct
 //! field in `entries` plus every declared spec, and labels each ignored or
@@ -33,7 +33,7 @@ pub(crate) const ENTRY_AUTHOR_SQL: &str = include_str!("entry_author.sql");
 const EVERY_OPEN_SQL: [&str; 7] = [
     include_str!("../schema.sql"),
     STATS_CACHE_SQL,
-    SPEC_ALIAS_NAMES_SQL,
+    SPEC_STATES_SQL,
     CHECK_KEPT_SQL,
     SYNC_UNCOVERED_SQL,
     ENTRY_AUTHOR_SQL,
@@ -84,9 +84,10 @@ mod rename_state;
 mod row_mapper;
 pub mod sidecar;
 pub(crate) mod spec;
-mod spec_alias_index;
+mod spec_states;
 mod symbol_keys;
-pub(crate) use spec_alias_index::{fill_spec_alias_names, SPEC_ALIAS_NAMES_SQL};
+pub use spec_states::SpecStatesDrift;
+pub(crate) use spec_states::{fill_spec_states, SPEC_STATES_SQL};
 mod spool;
 mod state;
 mod stats_cache;
@@ -150,8 +151,8 @@ pub use tombstone::{revert_in_tx, soft_delete_in_tx, take_back_in_tx};
 pub use types::{
     AliasConflict, AliasConflictReason, ConflictStrategy, GroupColumn, HardReplaceCounts,
     InsertOutcome, KeyStrategies, ListParams, ReplaceCounts, RetimeFilter, Retimed, SaveSpecReport,
-    SpecAliasCollision, SpecAliasIndex, TimeMetric, TimeOrderIssue, TimelineEntry, TrackedField,
-    IGNORED_STATE_VALUE, NOT_FLAG_OR_META_SQL,
+    TimeMetric, TimeOrderIssue, TimelineEntry, TrackedField, IGNORED_STATE_VALUE,
+    NOT_FLAG_OR_META_SQL,
 };
 pub use view::{InstallViewsReport, InstalledView, KitViewOutcome, ViewResult};
 pub use zone_timeline::{agreed_zone, NEIGHBOURS};
@@ -182,11 +183,6 @@ pub struct Db {
     keep: bool,
     /// Records this handle's holds of the write lock (da-hyem1).
     holds: Option<std::sync::Arc<holder::Watch>>,
-    /// Lazy cache of the spec-derived alias index, stamped with the
-    /// connection's `total_changes()` when it was built: any write since
-    /// makes it stale, so it is never a second copy of the spec entries
-    /// that can drift from them (da-lc26c).
-    spec_alias_cache: RefCell<Option<(u64, SpecAliasIndex)>>,
     /// The client a spec entry this handle writes is stamped with
     /// ([`Db::set_client_id`]); unset, the write says `local`.
     client_id: OnceCell<String>,
@@ -401,7 +397,6 @@ impl Db {
             holds: holder::watch(&mut conn, std::path::Path::new(path))?,
             conn: std::mem::ManuallyDrop::new(conn),
             keep,
-            spec_alias_cache: RefCell::new(None),
             client_id: OnceCell::new(),
             apply_run: Cell::new(None),
             last_migration: None,
@@ -431,7 +426,6 @@ impl Db {
             holds: holder::watch(&mut conn, std::path::Path::new(path))?,
             conn: std::mem::ManuallyDrop::new(conn),
             keep: false,
-            spec_alias_cache: RefCell::new(None),
             client_id: OnceCell::new(),
             apply_run: Cell::new(None),
             last_migration: None,
@@ -534,7 +528,6 @@ impl Db {
             conn: std::mem::ManuallyDrop::new(conn),
             keep: false,
             holds: None,
-            spec_alias_cache: RefCell::new(None),
             client_id: OnceCell::new(),
             apply_run: Cell::new(None),
             last_migration: None,
@@ -616,7 +609,6 @@ impl Db {
             conn: std::mem::ManuallyDrop::new(conn),
             keep: false,
             holds: None,
-            spec_alias_cache: RefCell::new(None),
             client_id: OnceCell::new(),
             apply_run: Cell::new(None),
             last_migration: None,

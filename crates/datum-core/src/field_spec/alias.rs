@@ -1,48 +1,15 @@
-//! Aliases — both user-defined ([`Alias`]) and spec-derived ([`DerivedAlias`])
-//! plus the in-memory [`SpecRegistry`] that pairs them with [`FieldSpec`]s.
+//! Aliases — the person's own and a kit's ([`Alias`]) — and the in-memory
+//! [`SpecRegistry`] that pairs them with [`FieldSpec`]s.
 //!
-//! A user [`Alias`] is a pre-filled argument set that resolves to a full
-//! datum command — `vbp` → `note word srcLang=pt pos=verb`. A
-//! [`DerivedAlias`] is auto-generated from a field's [`FieldSpec`]
-//! (bare-field, terminal-end, or per-state) and lives inside the spec; it's
-//! mirrored into the aliases table on save and cascade-deleted with the
-//! owning spec.
+//! An [`Alias`] is a pre-filled argument set that resolves to a full datum
+//! command — `vbp` → `note word srcLang=pt pos=verb`. A field's own word
+//! and its states' words are none: the first word reads them live from the
+//! spec, and no spec stores them (da-oklbf).
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use super::FieldSpec;
-
-/// An alias auto-generated from a [`FieldSpec`]. Lives inside the spec and
-/// is mirrored into the aliases table on save. Covers three kinds:
-/// bare-field (`sleep` → `start sleep`), terminal-end (`sleepe` → `end
-/// sleep`), and per-state (`happy` → `switch mood happy`).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct DerivedAlias {
-    /// Alias name — the invocation token the user types.
-    #[serde(rename = "state")]
-    pub name: String,
-    /// The argv expansion (without leading "datum"), e.g. "switch mood happy".
-    pub expands_to: String,
-    /// What flavour of auto-alias this is. Drives conflict handling.
-    #[serde(default)]
-    pub kind: DerivedAliasKind,
-}
-
-/// Conflict-tag for a [`DerivedAlias`]. Bare-field and terminal-end aliases
-/// are field-scoped by construction (no two specs share a field name); state
-/// aliases can collide across fields and the first-saved spec wins.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum DerivedAliasKind {
-    /// `<field>` → `<default_verb> <field>`.
-    #[default]
-    BareField,
-    /// `<field>e` → `end <field>`.
-    TerminalEnd,
-    /// `<state>` → `switch <field> <state>`.
-    State,
-}
 
 /// A user-defined alias. Example: `vbp` → `note word srcLang=pt pos=verb`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,97 +32,6 @@ impl Alias {
             .collect();
         parts.extend_from_slice(trailing);
         parts
-    }
-}
-
-/// Lazy index of derived aliases pulled out of every stored
-/// [`FieldSpec`]. Built from the specs themselves by
-/// [`SpecAliasIndex::from_specs`]; the CLI reaches it through
-/// [`Db::spec_alias_index`](crate::db::Db::spec_alias_index), which caches
-/// one over the `spec` entries until the next write on the connection. Replaces the materialized derived rows that lived in the
-/// `aliases` table pre-v21 (da-8y2q.5).
-#[derive(Debug, Clone, Default)]
-pub struct SpecAliasIndex {
-    /// Map from derived-alias name → resolved [`Alias`].
-    /// Cross-spec collisions are resolved deterministically: the first
-    /// spec offered wins; later collisions are recorded in
-    /// [`SpecAliasIndex::collisions`].
-    pub entries: HashMap<String, Alias>,
-    /// `field` name → derived-alias names this spec contributed (for
-    /// reverse lookup, e.g. so a spec save's report can ask "which of my
-    /// aliases survived?").
-    pub by_field: HashMap<String, Vec<String>>,
-    /// Derived-alias name → the [`DerivedAliasKind`] it was derived as.
-    pub kinds: HashMap<String, DerivedAliasKind>,
-    /// Cross-spec collisions: a spec wanted to register a derived alias
-    /// under a name another spec already owns. The first registrant wins.
-    pub collisions: Vec<SpecAliasCollision>,
-}
-
-/// One cross-spec collision recorded by [`SpecAliasIndex`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SpecAliasCollision {
-    /// Alias name that two specs both wanted.
-    pub name: String,
-    /// Field whose derived alias is currently surfaced for `name`.
-    pub winner: String,
-    /// Field whose derived alias was shadowed.
-    pub loser: String,
-}
-
-impl SpecAliasIndex {
-    /// Index the derived aliases of `specs`, in the order given — which
-    /// is the order that decides a collision, so callers reading from the
-    /// database pass rows in `rowid` order (first save wins).
-    ///
-    /// Pure: no database. That is what lets the browser build the same
-    /// index from the specs it holds (da-5kbj).
-    pub fn from_specs<'a>(specs: impl IntoIterator<Item = &'a FieldSpec>) -> Self {
-        let mut index = Self::default();
-        let mut owner: HashMap<String, String> = HashMap::new();
-        for spec in specs {
-            for d in &spec.derived_aliases {
-                if let Some(winner) = owner.get(&d.name) {
-                    index.collisions.push(SpecAliasCollision {
-                        name: d.name.clone(),
-                        winner: winner.clone(),
-                        loser: spec.field.clone(),
-                    });
-                    continue;
-                }
-                index.entries.insert(
-                    d.name.clone(),
-                    Alias {
-                        name: d.name.clone(),
-                        expands_to: d.expands_to.clone(),
-                        // The words a page shows for it (da-wxan9).
-                        description: Some(match d.kind {
-                            DerivedAliasKind::BareField => format!("{}'s own word", spec.field),
-                            DerivedAliasKind::TerminalEnd => format!("ends {}", spec.field),
-                            DerivedAliasKind::State => format!("a state of {}", spec.field),
-                        }),
-                    },
-                );
-                owner.insert(d.name.clone(), spec.field.clone());
-                index.kinds.insert(d.name.clone(), d.kind);
-                index
-                    .by_field
-                    .entry(spec.field.clone())
-                    .or_default()
-                    .push(d.name.clone());
-            }
-        }
-        index
-    }
-
-    /// The field whose spec contributed `name`, if any. The reverse of
-    /// [`SpecAliasIndex::by_field`], for the "that is a derived alias,
-    /// edit the spec" diagnostic.
-    pub fn owner_of(&self, name: &str) -> Option<&str> {
-        self.by_field
-            .iter()
-            .find(|(_field, names)| names.iter().any(|n| n == name))
-            .map(|(field, _names)| field.as_str())
     }
 }
 
@@ -228,34 +104,23 @@ pub fn shadow_warning(name: &str) -> Option<String> {
         ))
 }
 
-/// Decide `sub` against the alias rows (`user`, in name order) and the
-/// spec-derived index. `user` rows shadow derived ones, matching
-/// `Db::lookup_alias`. `spell` writes out the keys and remainder of the fields
-/// an expansion logs to, for `show`, as `--help` says them (da-11xdd); `list`
+/// Decide `sub` against the alias rows (`user`, in name order, a kit's
+/// among them). `words` are the fields' and states' words, read live
+/// (da-oklbf), each by its field: for `list` every one a line's first word
+/// reaches, for `show` and `remove` `sub`'s name's, which `show` says and
+/// `remove` names when no alias has the name. `spell` writes out the keys and remainder of the fields an
+/// expansion logs to, for `show`, as `--help` says them (da-11xdd); `list`
 /// keeps the stored words, reading no spec per alias.
 pub fn alias_effect(
     sub: &datum_parse::cli::AliasCommand,
     user: &[Alias],
     kits: &HashMap<String, String>,
-    derived: &SpecAliasIndex,
+    words: &[(String, Alias)],
     spell: &dyn Fn(&str) -> String,
 ) -> AliasEffect {
+    let word = words.first().map(|(_, a)| a);
     use datum_parse::cli::AliasCommand;
     use datum_parse::input::Show;
-
-    /// The effective namespace, sorted by name — derived first so a user
-    /// row of the same name overwrites it. `true` marks a user row.
-    fn namespace<'a>(user: &'a [Alias], derived: &'a SpecAliasIndex) -> Vec<(&'a Alias, bool)> {
-        let mut merged: std::collections::BTreeMap<&str, (&Alias, bool)> = derived
-            .entries
-            .iter()
-            .map(|(name, a)| (name.as_str(), (a, false)))
-            .collect();
-        for a in user {
-            merged.insert(a.name.as_str(), (a, true));
-        }
-        merged.into_values().collect()
-    }
 
     /// `NAME → datum EXPANSION`, then the kit it came from and, on a line
     /// of its own, its description (da-wxan9).
@@ -272,11 +137,8 @@ pub fn alias_effect(
 
     match sub {
         AliasCommand::Show { name } => AliasEffect::Say(
-            match namespace(user, derived)
-                .into_iter()
-                .find(|(a, _)| &a.name == name)
-            {
-                Some((a, _)) => {
+            match user.iter().find(|a| &a.name == name).or(word) {
+                Some(a) => {
                     let spelled = Alias {
                         expands_to: spell(&a.expands_to),
                         ..a.clone()
@@ -286,56 +148,39 @@ pub fn alias_effect(
                 None => format!("No alias '{name}'"),
             },
         ),
-        // One object per name in the namespace: a user row as `user`, with
-        // its `kit` and `description` when it has them, a derived one as
-        // `derived` with the field and kind it came from.
+        // One object per alias, with its `kit` and `description` when it
+        // has them, then each word, `derived` with its `field`.
         AliasCommand::List { show: Show::Json, .. } => AliasEffect::Say(
             serde_json::Value::Array(
-                namespace(user, derived)
-                    .into_iter()
-                    .map(|(a, is_user)| {
-                        let (name, expansion) = (a.name.as_str(), a.expands_to.as_str());
-                        if is_user {
-                            let mut o = serde_json::json!({ "name": name, "expansion": expansion, "source": "user" });
-                            if let Some(kit) = kits.get(name) {
-                                o["kit"] = kit.as_str().into();
-                            }
-                            if let Some(d) = &a.description {
-                                o["description"] = d.as_str().into();
-                            }
-                            o
-                        } else {
-                            serde_json::json!({
-                                "name": name,
-                                "expansion": expansion,
-                                "source": "derived",
-                                "field": derived.owner_of(name),
-                                "kind": derived.kinds.get(name),
-                            })
+                (user.iter())
+                    .map(|a| {
+                        let mut o = serde_json::json!({ "name": a.name, "expansion": a.expands_to, "source": "user" });
+                        if let Some(kit) = kits.get(&a.name) {
+                            o["kit"] = kit.as_str().into();
                         }
+                        if let Some(d) = &a.description {
+                            o["description"] = d.as_str().into();
+                        }
+                        o
                     })
+                    .chain(words.iter().map(|(field, a)| {
+                        serde_json::json!({ "name": a.name, "expansion": a.expands_to, "source": "derived", "field": field })
+                    }))
                     .collect(),
             )
             .to_string(),
         ),
         // `--show none` asks for silence, and an empty `Say` is it.
         AliasCommand::List { show: Show::None, .. } => AliasEffect::Nothing,
-        // A derived alias's description only names its spec, which a list
-        // of every state would repeat on each; `alias show` gives it.
         AliasCommand::List { .. } => {
-            let all = namespace(user, derived);
-            if all.is_empty() {
+            if user.is_empty() && words.is_empty() {
                 return AliasEffect::Say("No aliases defined.".to_string());
             }
-            AliasEffect::Say(
-                all.into_iter()
-                    .map(|(a, is_user)| {
-                        let description = a.description.as_deref().filter(|_| is_user);
-                        line(a, kits.get(&a.name), description, "  ")
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            )
+            let aliases = user
+                .iter()
+                .map(|a| line(a, kits.get(&a.name), a.description.as_deref(), "  "));
+            let words = words.iter().map(|(_, a)| line(a, None, None, "  "));
+            AliasEffect::Say(aliases.chain(words).collect::<Vec<_>>().join("\n"))
         }
         // `alias set` IS the explicit edit, so it overwrites silently —
         // unlike the inline `--alias` flag, which wants `--alias-overwrite`.
@@ -358,13 +203,12 @@ pub fn alias_effect(
                     text: format!("✓ Alias '{name}' removed"),
                 };
             }
-            // Derived aliases live in the spec itself, so there is
-            // no row to remove — say where the name actually comes from.
-            if derived.entries.contains_key(name) {
-                let field = derived.owner_of(name).unwrap_or_default();
+            // A field's or a state's word is the spec's, with no row to
+            // remove: say where the name comes from.
+            if let Some(word) = word {
+                let what = word.description.as_deref().unwrap_or("a field's word");
                 return AliasEffect::Refuse(format!(
-                    "'{name}' is a derived alias from the '{field}' field spec; \
-                     edit that spec to change it"
+                    "'{name}' is no alias but {what}; set up the field to change it"
                 ));
             }
             AliasEffect::Refuse(format!("no user alias '{name}'"))
@@ -460,26 +304,6 @@ mod tests {
         spec.subfields = subfields;
         spec.description = Some("Vocabulary word in a foreign language".to_string());
         spec
-    }
-
-    #[test]
-    fn derived_alias_wire_format_uses_state_key() {
-        // The `name` field serializes under the legacy JSON key `state`
-        // (`#[serde(rename = "state")]`) so stored field-spec blobs keep
-        // deserializing across the rename. Guard both directions.
-        let alias = DerivedAlias {
-            name: "happy".to_string(),
-            expands_to: "switch mood happy".to_string(),
-            kind: DerivedAliasKind::State,
-        };
-        let json = serde_json::to_value(&alias).unwrap();
-        assert_eq!(json["state"], "happy");
-        assert!(json.get("name").is_none());
-
-        let restored: DerivedAlias =
-            serde_json::from_value(serde_json::json!({"state": "happy", "expands_to": "x"}))
-                .unwrap();
-        assert_eq!(restored.name, "happy");
     }
 
     #[test]

@@ -521,7 +521,7 @@ describe('the field widget', () => {
 
 			await open('sleep');
 			assert.equal(await said('data'), 'a, b, c, d, e +2 more');
-			assert.equal(await said('aliases'), 'sleep, sleepe');
+			assert.equal(await said('aliases'), 'sleep', 'no sleepe (da-oklbf)');
 			assert.equal(await said('basics'), '', 'the open tab says it in full');
 			assert.equal(await page.getByText('want to record extra data').count(), 0);
 			for (const name of ['data', 'aliases']) {

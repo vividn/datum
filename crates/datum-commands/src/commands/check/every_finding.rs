@@ -106,10 +106,6 @@ fn plant(category: &str) -> Plant {
                 db.insert_entry(&e).unwrap();
             })
         }),
-        "spec_alias_not_derived" => Cannot(
-            "it is a writer's signed op in a chain: planted in datum-cli's \
-             `a_writers_spec_from_before_the_refusal_is_listed`, listed",
-        ),
         "slug_not_under_field" => Cannot(
             "it is a writer's signed op in a chain: two clocks of it are planted in datum-cli's \
              `a_writers_takeover_from_before_the_refusal_is_listed`, each listed",
@@ -118,18 +114,16 @@ fn plant(category: &str) -> Plant {
             for field in ["owner", "loser"] {
                 let mut spec = FieldSpec::new(field, Action::Switch);
                 spec.allowed_states = Some(vec!["sa".into(), "sb".into()]);
-                spec.regenerate_derived_aliases();
                 db.save_field_spec(&spec).unwrap();
             }
             ["'sa'".into(), "'sb'".into()]
         }),
         "alias_legacy_double_dash" => Two(|db| two(|name| alias(db, name, "note x -- y"))),
-        "spec_alias_names_stale" => Two(|db| {
+        "spec_states_stale" => Two(|db| {
             let mut spec = FieldSpec::new("mood", Action::Switch);
             spec.allowed_states = Some(vec!["sa".into(), "sb".into()]);
-            spec.regenerate_derived_aliases();
             db.save_field_spec(&spec).unwrap();
-            let sql = "DELETE FROM spec_alias_names WHERE name IN ('sa', 'sb')";
+            let sql = "DELETE FROM spec_states WHERE name IN ('sa', 'sb')";
             db.conn().execute(sql, []).unwrap();
             ["'sa'".into(), "'sb'".into()]
         }),
@@ -170,9 +164,8 @@ fn plant(category: &str) -> Plant {
                 .collect();
             db.install_kit_commands("k", &commands, false).unwrap();
             for name in &both {
-                let mut spec = FieldSpec::new(name, Action::Occur);
-                spec.regenerate_derived_aliases();
-                db.save_field_spec(&spec).unwrap();
+                db.save_field_spec(&FieldSpec::new(name, Action::Occur))
+                    .unwrap();
             }
             both
         }),

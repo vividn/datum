@@ -148,7 +148,6 @@ export interface Spec {
 	state_symbols?: Record<string, string>;
 	symbol_by?: SymbolBy;
 	subfields?: Record<string, Subfield>;
-	derived_aliases?: DerivedAlias[];
 	no_autoalias?: boolean;
 	/** The field is never off (da-cwieh); left out of `setup F --json` when false. */
 	never_false?: boolean;
@@ -298,16 +297,6 @@ export function cycle(rows: KeyRow[], row: KeyRow): void {
 }
 
 /**
- * An alias the spec carries — `DerivedAlias`, whose NAME is stored under
- * `state` (a serde rename), whatever kind of alias it is.
- */
-export interface DerivedAlias {
-	state: string;
-	expands_to: string;
-	kind?: 'bare_field' | 'terminal_end' | 'state';
-}
-
-/**
  * The modal's key rows for `spec`: `setup F --json`'s `keys`, parsed by the CLI
  * and in binding order (da-p3hxn) — every key the spec declares, not only
  * its subfields — each with its subfield's type where it has one; then the
@@ -451,9 +440,8 @@ export function editedSpec(
 		symbol?: string;
 		symbol_by?: SymbolBy | null;
 		keys?: KeyRow[];
-		/** Whether datum makes the aliases (`!no_autoalias`); when not, `aliases` is the list. */
+		/** Whether the field's name and its states are words (`!no_autoalias`). */
 		autoalias?: boolean;
-		aliases?: DerivedAlias[];
 		/** The field is never off (`never_false`, da-cwieh); left out, the spec's is kept. */
 		neverFalse?: boolean;
 		place?: Place;
@@ -513,15 +501,7 @@ export function editedSpec(
 		...(never_false ? { never_false } : {}),
 		...(state_lookup_field ? { state_lookup_field } : {}),
 		...(edit.keys && placed(edit.keys)),
-		...(edit.autoalias !== undefined && { no_autoalias: !edit.autoalias }),
-		// Only a list datum does not make is the person's to send; the CLI
-		// rebuilds a made one on save whatever it is sent.
-		...(edit.autoalias === false &&
-			edit.aliases && {
-				derived_aliases: edit.aliases
-					.map((a) => ({ ...a, state: a.state.trim(), expands_to: a.expands_to.trim() }))
-					.filter((a) => a.state && a.expands_to)
-			})
+		...(edit.autoalias !== undefined && { no_autoalias: !edit.autoalias })
 	};
 }
 
@@ -535,7 +515,6 @@ export const formOf = (spec: Spec): Parameters<typeof editedSpec>[1] => ({
 	symbol_by: spec.symbol_by ?? null,
 	keys: keyRows(spec),
 	autoalias: !spec.no_autoalias,
-	aliases: spec.derived_aliases ?? [],
 	neverFalse: !!spec.never_false,
 	place: placeOf(spec),
 	icon: spec.icon ?? '',

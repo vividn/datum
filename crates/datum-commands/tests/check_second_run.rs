@@ -99,7 +99,7 @@ const SMALL: &[&str] = &[
     "sync_peers",
     "stats_cache_dirty",
     "stats_cache_through",
-    "spec_alias_names",
+    "spec_states",
     "f",
     "t",
     "held",

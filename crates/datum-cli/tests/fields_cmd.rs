@@ -368,13 +368,13 @@ fn json_names_the_words_that_log_to_each_field() {
     assert_eq!(words("smoke"), [w("smoke", &["moment", "smoke"])]);
     assert_eq!(
         words("work"),
-        [w("work", &["on", "work"]), w("worke", &["off", "work"])]
+        [w("work", &["on", "work"])],
+        "no worke (da-oklbf)"
     );
     assert_eq!(
         words("posture"),
         [
             w("posture", &["change", "posture"]),
-            w("posturee", &["off", "posture"]),
             w("ochair", &["change", "posture", "ochair"]),
         ],
         "`stand` is a user alias logging to tea, so it is posture's word no longer, \

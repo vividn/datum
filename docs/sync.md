@@ -31,7 +31,7 @@ A member writes and relays: it serves every op it holds. An invite with
 `--writer` makes a writer, which writes entries as a member does and, like a
 reader, serves only its own ops, so only a member ever relays. A writer
 changes only the entries it created and writes no alias or other entry about
-the database, nor a spec carrying any alias but of the forms datum derives, each logging to its own field; filtered to fields (`--fields a,b` or `--kit <KIT>`), it writes
+the database; filtered to fields (`--fields a,b` or `--kit <KIT>`), it writes
 only those and their specs, and with `--fields ''` it is sent the chain's
 records alone, for a sensor or an agent that only logs. `datum sync chain
 role <WHO> member|reader|writer` changes a member's role. The change stands to

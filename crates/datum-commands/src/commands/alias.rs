@@ -22,12 +22,39 @@ use datum_parse::alias::{sh_quote, shell_join};
 
 use crate::args::AliasCommand;
 
+/// Each word a spec gives a line's first word that no alias of `user`
+/// takes, by its field: the field's own and its states', read live
+/// (da-oklbf), a state two fields list only the one it changes.
+fn words(
+    db: &Db,
+    user: &[datum_core::field_spec::Alias],
+) -> Result<Vec<(String, datum_core::field_spec::Alias)>> {
+    let registry = db.load_registry()?;
+    let mut specs: Vec<_> = registry.fields.values().collect();
+    specs.sort_by(|a, b| a.field.cmp(&b.field));
+    let mut words = Vec::new();
+    for spec in specs {
+        for name in std::iter::once(&spec.field).chain(spec.allowed_states.iter().flatten()) {
+            let Some(word) = spec.word(name) else {
+                continue;
+            };
+            if user.iter().any(|a| &a.name == name) {
+                continue;
+            }
+            if let Some(alias) = db.field_word(name)?.filter(|a| a.expands_to == word) {
+                words.push((spec.field.clone(), alias));
+            }
+        }
+    }
+    Ok(words)
+}
+
 pub fn alias(sub: AliasCommand, db_name: Option<&str>, db: &Db) -> Result<()> {
     match &sub {
         AliasCommand::List { names: true, .. } => {
             let user = db.list_user_aliases()?;
-            let derived = db.spec_alias_index()?;
-            let names = derived.entries.keys().chain(user.iter().map(|a| &a.name));
+            let words = words(db, &user)?;
+            let names = (words.iter().map(|(_, a)| &a.name)).chain(user.iter().map(|a| &a.name));
             for name in shell_names(names) {
                 println!("{name}");
             }
@@ -39,15 +66,18 @@ pub fn alias(sub: AliasCommand, db_name: Option<&str>, db: &Db) -> Result<()> {
     }
     let user = db.list_user_aliases()?;
     let effect = {
-        let mut derived = db.spec_alias_index()?.clone();
-        // `show` says a field's word as a line runs it, read live from the
-        // spec (`moment coffee`), not as the spec stored it (da-zhlz0).
-        if let AliasCommand::Show { name } = &sub {
-            if let Some(word) = db.field_word(name)? {
-                derived.entries.insert(name.clone(), word);
+        // `show` says a field's or a state's word as a line runs it, read
+        // live from the spec (`moment coffee`, da-zhlz0, da-oklbf), and
+        // `remove` names it.
+        let words = match &sub {
+            AliasCommand::Show { name } | AliasCommand::Remove { name } => {
+                (db.field_word(name)?.into_iter())
+                    .map(|a| (String::new(), a))
+                    .collect()
             }
-        }
-        alias_effect(&sub, &user, &db.alias_kits()?, &derived, &|to| {
+            _ => words(db, &user)?,
+        };
+        alias_effect(&sub, &user, &db.alias_kits()?, &words, &|to| {
             super::help::spelled(to, db)
         })
     };

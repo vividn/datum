@@ -242,12 +242,13 @@ describe('collect: 1-click and 2-click', () => {
 			// The clock is held: a minute on, so the tap's moment has an instant of its own.
 			await app.clock.forward(60_000);
 			const seen = await app.spyOnRunner();
-			// Each runs its own word (da-9frv2): `coffee` is `moment coffee`, `walk` `on walk`, `walke` `off walk`.
-			const runs = async () => (await seen()).filter((a) => ['coffee', 'walk', 'walke'].includes(a[0]) && !a.includes('--dry-run'));
+			// Each runs its own word (da-9frv2): `coffee` is `moment coffee`, `walk` `on walk`; `off walk` has none (da-oklbf).
+			const runs = async () =>
+				(await seen()).filter((a) => (['coffee', 'walk'].includes(a[0]) || (a[0] === 'off' && a[1] === 'walk')) && !a.includes('--dry-run'));
 			for (const [name, line] of [
 				['coffee', ['coffee']],
 				['walk', ['walk']],
-				['walk', ['walke']]
+				['walk', ['off', 'walk']]
 			]) {
 				const before = (await runs()).length;
 				await open(page, name);

@@ -136,7 +136,7 @@ describe('aliases in the CLI widget', () => {
 });
 
 // The aliases widget (da-x6yj): every alias `alias list --json` lists, the
-// user's first, then the derived ones under their field in its colour.
+// user's first, then each field's words, read live (da-oklbf), under it in its color.
 describe('the aliases widget', () => {
 	const DESKTOP = { viewport: { width: 1280, height: 900 } };
 	const rows = (page) => page.locator('section.pane[data-title="aliases"] li').allInnerTexts();
@@ -155,17 +155,17 @@ describe('the aliases widget', () => {
 			// Out of modify mode, whose bar takes no line (da-00c29).
 			await leaveLayoutMode(page);
 			await page.locator('section.pane[data-title="aliases"] li').nth(1).waitFor();
-			assert.deepEqual(await rows(page), ['cof → occur coffee cups=1', 'coffee → occur coffee']);
+			assert.deepEqual(await rows(page), ['cof → occur coffee cups=1', 'coffee → moment coffee']);
 
 			const input = page.locator('.prompt-bar input');
 			await input.fill('alias set tea "occur tea"');
 			await input.press('Enter');
 			await page.locator('section.pane[data-title="aliases"] li', { hasText: 'tea → occur tea' }).waitFor();
-			assert.deepEqual(await rows(page), ['cof → occur coffee cups=1', 'tea → occur tea', 'coffee → occur coffee']);
+			assert.deepEqual(await rows(page), ['cof → occur coffee cups=1', 'tea → occur tea', 'coffee → moment coffee']);
 			// In the field's colour: the collect widget's, read on the beat a typed line runs on.
 			await page.waitForFunction(() =>
 				[...document.querySelectorAll('section.pane[data-title="aliases"] li')].some(
-					(li) => li.textContent === 'coffee → occur coffee' && getComputedStyle(li).color === 'rgb(255, 165, 0)'
+					(li) => li.textContent === 'coffee → moment coffee' && getComputedStyle(li).color === 'rgb(255, 165, 0)'
 				)
 			);
 		}, DESKTOP);

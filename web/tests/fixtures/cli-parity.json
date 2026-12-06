@@ -504,7 +504,7 @@
 					"rawInput": "happy -t 0930",
 					"aliasChain": [
 						{
-							"expansion": "switch mood happy",
+							"expansion": "change mood happy",
 							"name": "happy"
 						}
 					],

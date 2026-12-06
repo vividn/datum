@@ -1,8 +1,14 @@
 # Alias system redesign — unified table with provenance
 
-## Problem
+> **Superseded in part (da-oklbf).** No spec stores an alias list: a field's own word and a state's word are
+> read live from the specs, by the levels below (`FieldSpec::word`, `db/spec_states.rs`), and there is no
+> automatic `<field>e` (vividn: «it's kind of idiosyncratic to me, and can be manually setup on any field that I
+> want it for rather than being a default»); `alias set fielde "end field"` makes one. The projection and
+> regeneration below describe the design that was replaced.
 
-Aliases today come from two sources merged at resolve time (`db/spec_alias_index.rs` builds one map): manual aliases (`alias set`) and spec-derived ones (`derived_aliases`, regenerated on every spec save). This breaks down on three fronts:
+## Problem (as it stood before da-oklbf)
+
+Aliases then came from two sources merged at resolve time (`db/spec_alias_index.rs` builds one map): manual aliases (`alias set`) and spec-derived ones (`derived_aliases`, regenerated on every spec save). This breaks down on three fronts:
 
 - **Homing.** Field/state aliases belong to a field's spec, but many aliases don't — multi-field comma-aliases (`oov → switch environment outside , switch body vertical`) and field-less ones (`tpd → update proj=datum`). No field can own those.
 - **Editability.** Derived aliases are regenerated on save, so a user edit or removal is clobbered next save.

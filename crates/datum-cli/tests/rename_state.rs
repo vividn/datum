@@ -117,7 +117,6 @@ fn a_state_renames_in_every_entry_and_spec_key_and_one_undo_takes_it_back() {
     ] {
         assert!(out.contains(key), "{key}: {out}");
     }
-    assert!(out.contains("alias a is now c"), "{out}");
     assert_eq!(env.saying("a"), Vec::<String>::new());
     // The three entries and the spec, and b where it was.
     assert_eq!(env.saying("c").len(), 4, "{:#?}", env.rows());

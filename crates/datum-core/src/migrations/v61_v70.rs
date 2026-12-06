@@ -51,11 +51,27 @@ pub(super) fn down_62_to_61_undo_undone_index(conn: &Connection) -> Result<()> {
 
 /// da-ulu8f: `spec_alias_names`, every derived alias name by the spec row
 /// carrying it, so the first word of a command is looked up by name and
-/// not by reading every spec. Local: derived from the `spec` rows.
+/// not by reading every spec. Local: derived from the `spec` rows. The
+/// v83→v84 migration drops it again, as no spec stores a list (da-oklbf).
 pub(super) fn m62_to_63_spec_alias_names(conn: &Connection) -> Result<()> {
     if table_exists(conn, "entries")? {
-        crate::db::fill_spec_alias_names(conn)?;
+        fill_spec_alias_names(conn)?;
     }
+    Ok(())
+}
+
+/// Lay down `spec_alias_names` (its DDL as it was, `spec_alias_names.sql`)
+/// and fill it from every `spec` row's stored `derived_aliases`.
+pub(super) fn fill_spec_alias_names(conn: &Connection) -> Result<()> {
+    conn.execute_batch(include_str!("spec_alias_names.sql"))?;
+    conn.execute_batch(
+        "DELETE FROM spec_alias_names;
+         INSERT OR IGNORE INTO spec_alias_names
+         SELECT json_extract(e.data, a.fullkey || '.state') AS name, e.rowid
+           FROM entries e,
+                json_each(CASE WHEN json_valid(e.data) THEN e.data END, '$.derived_aliases') a
+          WHERE e.field = 'spec' AND name IS NOT NULL;",
+    )?;
     Ok(())
 }
 

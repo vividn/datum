@@ -42,8 +42,6 @@ pub struct Example {
     pub states: IndexMap<String, String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub never_false: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub aliases: Vec<Alias>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub symbol_by: Option<Value>,
     #[serde(default, skip_serializing_if = "Map::is_empty")]
@@ -85,15 +83,6 @@ pub struct Variant {
     pub day: Value,
     #[serde(default, skip_deserializing)]
     pub spec: Value,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Alias {
-    pub name: String,
-    pub expands_to: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<String>,
 }
 
 /// The examples, each checked and given its specs; an error names the one at fault.
@@ -191,8 +180,7 @@ fn check(e: &Example, kind: &str, day: &Value) -> Result<()> {
 }
 
 /// The spec `e` sets up as `kind` with `keys`, as `setup F --json` prints
-/// it: built as `setup --from-json` reads one, its aliases made as a save
-/// makes them.
+/// it: built as `setup --from-json` reads one.
 fn spec(e: &Example, kind: &str, keys: &[String]) -> Result<Value> {
     let mut m = e.more.clone();
     m.extend(e.place.clone());
@@ -214,20 +202,10 @@ fn spec(e: &Example, kind: &str, keys: &[String]) -> Result<Value> {
     if let Some(by) = &e.symbol_by {
         m.insert("symbol_by".into(), by.clone());
     }
-    if !e.aliases.is_empty() {
-        let aliases: Vec<Value> = e
-            .aliases
-            .iter()
-            .map(|a| json!({"state": a.name, "expands_to": a.expands_to, "kind": a.kind.as_deref().unwrap_or("bare_field")}))
-            .collect();
-        m.insert("no_autoalias".into(), json!(true));
-        m.insert("derived_aliases".into(), json!(aliases));
-    }
-    let mut spec: FieldSpec = serde_json::from_value(Value::Object(m))?;
+    let spec: FieldSpec = serde_json::from_value(Value::Object(m))?;
     let unknown: Vec<&String> = spec.extra.keys().collect();
     ensure!(unknown.is_empty(), "no example or spec key {unknown:?}");
     spec.validate_verb().map_err(|e| anyhow::anyhow!(e))?;
-    spec.regenerate_derived_aliases();
     Ok(serde_json::to_value(super::spec::spec_json(&spec))?)
 }
 

@@ -137,8 +137,8 @@ fn a_template_spec_undoes_like_any_spec() {
     let spec = db.load_spec("issue__2qvk0dk4").unwrap().unwrap();
     assert_eq!(spec.color, None);
     assert!(
-        spec.derived_aliases.is_empty(),
-        "a template derives no aliases"
+        spec.word("issue__2qvk0dk4").is_some(),
+        "a covered field's own word"
     );
 }
 

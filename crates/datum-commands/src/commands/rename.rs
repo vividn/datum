@@ -40,9 +40,6 @@ pub fn rename(args: RenameArgs, db: &Db) -> Result<()> {
         }
     } else if done.spec {
         println!("  spec:{old} {moved} to spec:{new}");
-        if !done.derived.is_empty() {
-            println!("  aliases now: {}", done.derived.join(", "));
-        }
     }
     for alias in &done.naming_old {
         println!(
@@ -100,9 +97,6 @@ fn rename_state(
     }
     for (key, gone, kept) in &done.differs {
         println!("    {key}: {old} said {gone}, {new} says {kept}, which stays");
-    }
-    if done.alias {
-        println!("  alias {old} is now {new}");
     }
     for alias in &done.naming_old {
         println!(

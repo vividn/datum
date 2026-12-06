@@ -569,11 +569,10 @@ fn derived_alias_from_spec_routes_to_switch_with_extra_keys() {
     spec_builder("mood").verb(Action::Switch).save(&db);
     let mut spec = db.load_spec("mood").unwrap().unwrap();
     spec.allowed_states = Some(vec!["happy".into(), "sad".into()]);
-    spec.regenerate_derived_aliases();
     db.save_field_spec(&spec).unwrap();
 
     let alias = db.lookup_alias("happy").unwrap().expect("happy alias");
-    assert_eq!(alias.expands_to, "switch mood happy");
+    assert_eq!(alias.expands_to, "change mood happy");
 
     run_cli(&["happy", "-k", "intensity=7"], &db).expect("derived alias + extra key");
 

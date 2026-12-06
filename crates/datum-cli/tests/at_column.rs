@@ -102,13 +102,22 @@ impl Copy {
     }
 
     /// Every row's whole content by hid, each column by the name `time` has
-    /// in this schema, so two schemas compare.
+    /// in this schema, so two schemas compare. A spec's stored alias list is
+    /// left out, and with it its hash and when it changed: the first open
+    /// after v84 drops the list as an edit (da-oklbf).
     fn rows(&self, time: &str) -> BTreeMap<String, Vec<Option<String>>> {
         let conn = Connection::open(self.db()).unwrap();
+        let spec =
+            |col: &str, then: &str| format!("CASE WHEN field = 'spec' THEN {then} ELSE {col} END");
+        let (data, hash, modified) = (
+            spec("data", "json_remove(data, '$.derived_aliases')"),
+            spec("content_hash", "NULL"),
+            spec("modify_time", "NULL"),
+        );
         let sql = format!(
             "SELECT hid, {time}, {time}_offset, {time}_tz, {time}_uncertainty, slug, field, state,
-                    dur, following_state, data, verb, content_hash, id_structure, deleted_at,
-                    superseded_by, create_time, modify_time
+                    dur, following_state, {data}, verb, {hash}, id_structure, deleted_at,
+                    superseded_by, create_time, {modified}
              FROM entries"
         );
         let mut stmt = conn.prepare(&sql).unwrap();

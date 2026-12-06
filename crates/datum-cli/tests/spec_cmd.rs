@@ -244,28 +244,6 @@ fn spec_set_never_false_sets_keeps_and_clears() {
     assert!(!never());
 }
 
-/// da-59amk: a never-false field has no end, so `setup` makes it no
-/// `<field>e` alias: the flag takes the saved one away, `--allow-false`
-/// or a listed `false` brings it back.
-#[test]
-fn spec_set_never_false_drops_the_end_alias_and_allow_false_restores_it() {
-    let db = fresh_db();
-    let end_alias = || db.lookup_alias("enve").unwrap().map(|a| a.expands_to);
-    let set = |args: &[&str]| run_cli(&[&["setup", "env"], args].concat(), &db).unwrap();
-    set(&["--verb", "switch", "--states", "home"]);
-    assert_eq!(end_alias().as_deref(), Some("end env"));
-    set(&["--never-false"]);
-    assert_eq!(end_alias(), None);
-    assert!(db.lookup_alias("env").unwrap().is_some());
-    assert!(db.lookup_alias("home").unwrap().is_some());
-    set(&["--states", "home,false"]);
-    assert_eq!(end_alias().as_deref(), Some("end env"));
-    set(&["--states", "home"]);
-    assert_eq!(end_alias(), None);
-    set(&["--allow-false"]);
-    assert_eq!(end_alias().as_deref(), Some("end env"));
-}
-
 /// `datum setup --help` names `--color` and its clearing form, and its
 /// example runs as the page spells it (da-44oe7: the flag worked and the
 /// page never said so).

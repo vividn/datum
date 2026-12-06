@@ -160,13 +160,8 @@ fn a_colour_writes_the_verb_the_log_implies() {
         "a hue name, as a kit's `color` (da-xw1rx)"
     );
     assert_eq!(spec.verb, Action::Start, "the log said start");
-    // …and the bare-field alias every spec projects.
-    let bare = spec
-        .derived_aliases
-        .iter()
-        .find(|a| a.name == "sleep")
-        .expect("every spec projects its bare-field alias");
-    assert_eq!(bare.expands_to, "start sleep");
+    // …and the field's own word, read from it.
+    assert_eq!(spec.word("sleep").as_deref(), Some("on sleep"));
 
     let listing = compute_fields(&db).unwrap();
     assert_eq!(listing[0]["field"], "sleep");

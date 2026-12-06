@@ -77,8 +77,8 @@ pub enum Command {
     Rekey(UpdateArgs),
 
     Retime(RetimeArgs),
-    /// `datum rename OLD NEW` — a field's entries, spec and derived aliases
-    /// under another name (da-ftls7).
+    /// `datum rename OLD NEW` — a field's entries and spec under another
+    /// name (da-ftls7).
     Rename(RenameArgs),
 
     Spec(SpecCommand),
@@ -2091,7 +2091,7 @@ pub struct CheckArgs {
     /// `--fix` — rewrite drifted `verb` columns to match `derive_verb`.
     /// For the `aliases` checker, annotates state-name collisions with the
     /// explicit first-saved-wins resolution (no DB mutation — the
-    /// precedence is already deterministic in `SpecAliasIndex`).
+    /// precedence is already deterministic: the first spec saved).
     pub fix: bool,
     /// `--list` — print the set of known checker names and exit without
     /// running any checks.

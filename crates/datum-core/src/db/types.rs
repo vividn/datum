@@ -418,19 +418,16 @@ pub struct HardReplaceCounts {
 }
 
 /// Report returned from [`super::Db::save_field_spec_with_report`] describing
-/// which derived aliases from the spec were surfaced vs shadowed at the
-/// time of the save. The check is best-effort: derived aliases are now
-/// resolved through the in-memory [`SpecAliasIndex`] rather than written
-/// to alias entries, so the "skipped" set is computed by inspecting
-/// the index after the spec is stored.
+/// which of the words the spec gives a line's first word (its field's own
+/// and its states') run it at the time of the save, and which another
+/// level takes, read live as the first word reads them (da-oklbf).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SaveSpecReport {
-    /// Alias names from this spec that the index currently points at this
-    /// field (i.e. no shadowing user/kit alias and no earlier-field
-    /// collision).
+    /// Words of this spec that run it now (no alias of the name, no other
+    /// field's name, no earlier field's state).
     pub saved: Vec<String>,
-    /// Aliases shadowed by an existing user-defined / kit alias row, or
-    /// claimed by another field's spec (cross-spec state collision).
+    /// Words an alias of the person's or a kit's takes, or another field
+    /// (its name, or a state of an earlier one).
     pub skipped: Vec<AliasConflict>,
     /// The spec entry the save wrote (da-lc26c) — what `undo` steps back.
     pub hid: Hid,
@@ -445,22 +442,16 @@ pub struct AliasConflict {
     pub reason: AliasConflictReason,
 }
 
-/// Why a derived alias was skipped during a spec save.
+/// Why a spec's word does not run it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AliasConflictReason {
     /// A user-defined or kit-installed alias row already exists under
     /// this name.
     UserAlias,
-    /// Another field's spec already derives an alias under this name
-    /// (cross-spec state collision in the [`SpecAliasIndex`]).
+    /// Another field takes the word: its name, or a state of a field
+    /// whose spec was written first.
     OwnedByField(String),
 }
-
-// The spec-derived alias index is pure — specs in, names out — so it lives
-// in `field_spec::alias` beside the `Alias` it produces, where the browser
-// can reach it without SQLite (da-5kbj). `Db::spec_alias_index` is the
-// caching read of the `spec` entries on top of it.
-pub use crate::field_spec::{SpecAliasCollision, SpecAliasIndex};
 
 /// Max number of candidates returned in [`crate::error::DatumError::AmbiguousPrefix`].
 /// A wide-enough error list to disambiguate in practice, but bounded so a

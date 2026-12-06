@@ -228,7 +228,7 @@ describe('the argv it composes', () => {
 				{ name: 'reps', kind: 'default', value: '3', in_slug: false },
 				{ name: 'src', kind: 'assign', value: 'book', in_slug: false }
 			],
-			derived_aliases: [{ state: 'word', expands_to: 'add word', kind: 'bare_field' }], no_autoalias: false
+			no_autoalias: false
 		};
 		const row = (name, kind, value = '', over = {}) => ({ name, kind, value, value_type: 'any', in_slug: false, ...over });
 		const keys = keyRows(spec);
@@ -243,7 +243,7 @@ describe('the argv it composes', () => {
 		Object.assign(keys[1], { kind: 'default', value: '42' });
 		keys[2].kind = 'assign';
 		keys[3].kind = 'required';
-		const made = editedSpec(spec, { ...base, keys: [...keys, row('n', 'default', '42'), row(' ', 'default')], autoalias: true, aliases: [] });
+		const made = editedSpec(spec, { ...base, keys: [...keys, row('n', 'default', '42'), row(' ', 'default')], autoalias: true });
 		assert.deepEqual(made.data_keys, ['lang=', 'src', 'n=42'], 'every key a slot, in the rows\' order');
 		assert.deepEqual(made.id_keys, ['pos=42']);
 		assert.deepEqual(made.assign, { reps: '3' }, 'an assign leaves the slots, and the one that was is gone');
@@ -251,11 +251,10 @@ describe('the argv it composes', () => {
 		assert.equal('keys' in made, false, "the CLI's reading of the spec is not sent");
 		assert.equal('id_assign' in made, false, 'an empty map is left out, as `setup F --json` prints it');
 		assert.equal(made.no_autoalias, false);
-		assert.deepEqual(made.derived_aliases, spec.derived_aliases, 'a made list is carried: the CLI makes it again');
 
-		const mine = editedSpec(spec, { ...base, autoalias: false, aliases: [{ state: ' zz ', expands_to: ' add word ' }, { state: '', expands_to: 'x' }] });
+		const mine = editedSpec(spec, { ...base, autoalias: false });
 		assert.equal(mine.no_autoalias, true);
-		assert.deepEqual(mine.derived_aliases, [{ state: 'zz', expands_to: 'add word' }]);
+		assert.equal('derived_aliases' in mine, false, 'no spec stores a list (da-oklbf)');
 		assert.deepEqual([mine.subfields, mine.data_keys, mine.assign], [spec.subfields, spec.data_keys, spec.assign], 'keys the edit leaves out are carried');
 	});
 
@@ -602,12 +601,9 @@ describe('in the app', () => {
 
 			const sent = JSON.parse(result.argv[result.argv.indexOf('--from-json') + 1]);
 			const shown = JSON.parse((await app.run(['setup', 'sleep', '--json'])).stdout);
-			// The CLI regenerates the aliases a spec derives from its states,
-			// so those are the one key it does not take as sent; and `keys` is
-			// its reading of the spec, which is never sent (da-p3hxn).
-			const { derived_aliases: _sent, ...kept } = sent;
-			const { derived_aliases: _shown, keys: _keys, ...read } = shown;
-			assert.deepEqual(read, kept);
+			// `keys` is the CLI's reading of the spec, which is never sent (da-p3hxn).
+			const { keys: _keys, ...read } = shown;
+			assert.deepEqual(read, sent);
 			assert.equal(shown.verb, 'switch');
 			assert.equal(shown.color, color);
 			assert.equal(shown.description, 'night');
@@ -1112,43 +1108,38 @@ describe('in the app', () => {
 		});
 	});
 
-	// The acceptance is the behaviour, not the stored list: an alias removed
-	// must stop RESOLVING, and one added must run what it says.
-	test('an alias removed stops resolving, one added runs, and made again when switched back on', async () => {
+	// The acceptance is the behavior: the tab lists the words the field's
+	// name and states are, read live, never stored (da-oklbf); switched off
+	// they stop resolving, and any other word is the person's alias.
+	test('the aliases tab lists the words, and switched off they stop resolving', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
 			const shown = async () => JSON.parse((await app.run(['setup', 'sleep', '--json'])).stdout);
 			await app.run(['track', 'sleep', '--verb', 'start']);
 
 			let opened = await openFieldTab(app, 'sleep', 'aliases');
-			assert.deepEqual(await page.locator(`${MODAL} .alias code.name`).allInnerTexts(), ['sleep', 'sleepe']);
-			assert.equal(await page.locator(`${MODAL} .alias input`).count(), 0, 'a made alias is not edited: the save makes it again');
+			assert.deepEqual(await page.locator(`${MODAL} .alias code.name`).allInnerTexts(), ['sleep']);
+			assert.equal(await page.locator(`${MODAL} .alias input`).count(), 0, 'a word is not edited');
 			await page.locator(`${MODAL} input.autoalias`).uncheck();
-			await page.locator(`${MODAL} button[aria-label="remove sleep"]`).click();
-			await page.locator(`${PANEL} button.add`).click();
-			await page.locator(`${MODAL} .alias input.name`).last().fill('zz');
-			await page.locator(`${MODAL} .alias input.expands`).last().fill('start sleep');
 			await save(app, opened);
 			let spec = await shown();
 			assert.equal(spec.no_autoalias, true);
-			assert.deepEqual(spec.derived_aliases.map((a) => [a.state, a.expands_to]), [['sleepe', 'end sleep'], ['zz', 'start sleep']]);
+			assert.equal('derived_aliases' in spec, false);
+			assert.notEqual((await app.run(['sleep'])).code, 0, 'the switched-off word still resolves');
 
 			// Each start a minute on: at one instant it would collide with the one
 			// before it, or with `track`'s own document (da-edr7t).
+			assert.equal((await app.run(['alias', 'set', 'zz', 'start sleep'])).code, 0);
 			await app.clock.forward(60_000);
 			const zz = await app.run(['zz']);
 			assert.equal(zz.code, 0, zz.stderr);
 			assert.match(stripAnsi(zz.stdout), /sleep\s+on/, 'zz ran `start sleep`');
-			const bare = await app.run(['sleep']);
-			assert.notEqual(bare.code, 0, 'the removed alias still resolves');
 
 			opened = await openFieldTab(app, 'sleep', 'aliases');
 			await page.locator(`${MODAL} input.autoalias`).check();
 			await save(app, opened);
 			spec = await shown();
 			assert.equal(spec.no_autoalias, false);
-			assert.deepEqual(spec.derived_aliases.map((a) => a.state), ['sleep', 'sleepe']);
-			assert.notEqual((await app.run(['zz'])).code, 0, 'a hand alias outlived the switch back');
 			await app.clock.forward(60_000);
 			assert.equal((await app.run(['sleep'])).code, 0);
 		});

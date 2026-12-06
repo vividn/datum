@@ -340,8 +340,8 @@ CREATE INDEX IF NOT EXISTS entries_field_structure
 
 -- Aliases are not a table: since v39 a user's or kit's alias is the entry
 -- `alias:<name>`, its data the alias's JSON plus `kit_id` for a kit's
--- (da-b3752; `db/alias.rs`). Spec-derived aliases live in the `spec`
--- entries and are surfaced lazily via the in-memory SpecAliasIndex.
+-- (da-b3752; `db/alias.rs`). A field's and a state's words are no alias:
+-- read live from the `spec` entries (`db/spec_states.rs`, da-oklbf).
 
 -- Per-entry modification trail. Append-only. Every mutating operation on the
 -- entries table writes a row here in the same transaction. `snapshot` holds

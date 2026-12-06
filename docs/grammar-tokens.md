@@ -553,18 +553,17 @@ DELETE 3kd5j coffee:2026-11-05T20:01:09.564Z
   comment: ["decaf","second cup","deleted: wrong day"]
 DELETE rjf33 spec:coffee
 1970-01-01 00:00:00+0  spec  ●
-   allowed_states: null
-            color: null
-        data_keys: []
-  derived_aliases: [{"expands_to":"occur coffee","kind":"bare_field","state":"coffee"}]
-      description: null
-            field: "coffee"
-          id_keys: []
-      id_template: null
-     no_autoalias: false
-     state_colors: {}
-        subfields: {}
-             verb: "occur"
+  allowed_states: null
+           color: null
+       data_keys: []
+     description: null
+           field: "coffee"
+         id_keys: []
+     id_template: null
+    no_autoalias: false
+    state_colors: {}
+       subfields: {}
+            verb: "occur"
 ```
 
 The row was `coffee`'s only entry, so the delete takes the spec its first

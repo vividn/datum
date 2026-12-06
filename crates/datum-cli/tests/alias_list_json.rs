@@ -42,15 +42,15 @@ fn alias_list_json_has_user_and_derived() {
         listed,
         json!([
             { "name": "cof", "expansion": "occur coffee cups=1", "source": "user" },
-            { "name": "coffee", "expansion": "occur coffee", "source": "derived",
-              "field": "coffee", "kind": "bare_field" },
+            { "name": "coffee", "expansion": "moment coffee", "source": "derived",
+              "field": "coffee" },
         ])
     );
 
     // The text form is unchanged.
     assert_eq!(
         ok(&db, &["alias", "list"]),
-        "  cof → datum occur coffee cups=1\n  coffee → datum occur coffee\n"
+        "  cof → datum occur coffee cups=1\n  coffee → datum moment coffee\n"
     );
 }
 

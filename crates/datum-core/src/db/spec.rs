@@ -7,8 +7,8 @@
 //!
 //! This module loads, saves and deletes them, validates any write of one
 //! ([`check_spec_entry`], called by every row writer in `insert.rs`), and
-//! builds the in-memory [`SpecRegistry`] from them. Derived aliases are
-//! read out of the specs lazily — see [`super::spec_alias_index`].
+//! builds the in-memory [`SpecRegistry`] from them. A field's and its
+//! states' words are read out of the live specs — see [`super::spec_states`].
 
 use chrono::DateTime;
 use rusqlite::{params, OptionalExtension};
@@ -666,9 +666,9 @@ impl Db {
         Ok(out)
     }
 
-    /// Save a field spec. Derived aliases are not written to the
-    /// alias entries — they live in the spec and are surfaced lazily via
-    /// [`Db::spec_alias_index`].
+    /// Save a field spec. Its field's and states' words are no alias
+    /// entries: they are read live from the spec ([`FieldSpec::word`],
+    /// [`Db::state_word`], da-oklbf).
     pub fn save_field_spec(&self, spec: &FieldSpec) -> Result<()> {
         let _ = self.save_field_spec_with_report(spec)?;
         Ok(())
@@ -756,10 +756,10 @@ impl Db {
     }
 
     /// Variant of [`Db::save_field_spec`] that returns a structured
-    /// report of which derived aliases this spec contributed to the
-    /// effective alias namespace and which were shadowed by an existing
-    /// user/kit alias or by another spec's earlier registration in
-    /// the [`super::types::SpecAliasIndex`].
+    /// report of which of the words this spec gives a line's first word —
+    /// its field's own and its states' — run it now, and which another
+    /// level takes: an alias of the person's or a kit's, or another field's
+    /// name or its state, the first written (da-oklbf).
     pub fn save_field_spec_with_report(&self, spec: &FieldSpec) -> Result<SaveSpecReport> {
         self.save_field_spec_with(spec, None)
     }
@@ -772,28 +772,26 @@ impl Db {
         status: Option<&Entry>,
     ) -> Result<SaveSpecReport> {
         let written = self.write_spec_entry(spec, None, status)?;
-
-        // Compute the report by inspecting the now-current state of the
-        // alias namespace. A derived alias is "saved" iff (a) no user/kit
-        // alias shadows it and (b) the spec that wins the name is this
-        // field's. Otherwise it is shadowed and we attach the cause.
         let mut saved: Vec<String> = Vec::new();
         let mut skipped: Vec<AliasConflict> = Vec::new();
-        let user_aliases = self.list_user_aliases()?;
-        for d in &spec.derived_aliases {
-            // Shadowed by a user/kit alias?
-            if user_aliases.iter().any(|a| a.name == d.name) {
+        let words = std::iter::once(&spec.field).chain(spec.allowed_states.iter().flatten());
+        for name in words.filter(|w| spec.word(w).is_some()) {
+            if self.stored_alias(name)?.is_some() {
                 skipped.push(AliasConflict {
-                    name: d.name.clone(),
+                    name: name.clone(),
                     reason: AliasConflictReason::UserAlias,
                 });
                 continue;
             }
-            // Cross-spec collision: an earlier spec owns the name.
-            match self.derived_alias_owner(&d.name)?.map(|s| s.field) {
-                Some(owner) if owner == spec.field => saved.push(d.name.clone()),
+            // A field's name is its word before any state's.
+            let owner = match self.field_own_word(name)? {
+                Some(_) => Some(name.clone()),
+                None => self.state_fields(name)?.into_iter().next(),
+            };
+            match owner {
+                Some(owner) if owner == spec.field => saved.push(name.clone()),
                 owner => skipped.push(AliasConflict {
-                    name: d.name.clone(),
+                    name: name.clone(),
                     reason: AliasConflictReason::OwnedByField(owner.unwrap_or(spec.field.clone())),
                 }),
             }
@@ -806,8 +804,8 @@ impl Db {
     }
 
     /// Delete a field spec: a SOFT delete, as `datum del` makes, so it
-    /// travels to the other devices and `undo` brings it back. Derived
-    /// aliases go with it — they are read out of the live specs.
+    /// travels to the other devices and `undo` brings it back. Its words go
+    /// with it — they are read out of the live specs.
     /// Returns the deleted entry's hid, `None` when there was no spec.
     pub fn delete_field_spec(&self, field: &str) -> Result<Option<crate::ids::Hid>> {
         let Some(row) = self.spec_entry(field)? else {
@@ -864,15 +862,6 @@ impl Db {
         for spec in self.stored_specs("")? {
             registry.register_field(spec);
         }
-
-        // Spec-derived aliases come first so user/kit rows (registered
-        // below) can overwrite them — mirroring the runtime precedence
-        // applied by `lookup_alias`.
-        let index = self.spec_alias_index()?;
-        for alias in index.entries.values() {
-            registry.register_alias(alias.clone());
-        }
-        drop(index);
 
         for alias in self.list_user_aliases()? {
             registry.register_alias(alias);
@@ -999,7 +988,7 @@ mod tag_tests {
         assert_eq!(registry.fields.keys().collect::<Vec<_>>(), ["mood"]);
         assert_eq!(db.spec_fields().unwrap(), ["mood"]);
         assert!(db.get_all_state_colors().unwrap().is_empty());
-        db.spec_alias_index().unwrap();
+        assert_eq!(db.state_word("plain").unwrap(), None);
     }
 
     #[test]
