@@ -13,6 +13,8 @@ import { startApp, stopApp } from './support/app.mjs';
 import { countOf, nativeCopy, relayed, startRelay, verifyOf, withWallClock } from './support/sync.mjs';
 import { until } from './support/until.mjs';
 import { PHONE } from './support/layout.mjs';
+import { SHAPES } from './support/iphone.mjs';
+import { WIDGET, drawn } from './support/syncactions.mjs';
 
 let relay;
 before(async () => {
@@ -307,6 +309,72 @@ describe('two browsers', () => {
 			{ prepare: relayed(relay) }
 		);
 	});
+});
+
+// The Sync widget's two shares, each redeemed as a person would (da-ssci6):
+// write access on the join card of a device that has never opened the site,
+// its onboarding, and read access by a terminal's `sync chain join`. On
+// chromium and on an iPhone, where datum.day's Safari users are.
+describe('a share redeemed', () => {
+	for (const { name, options, skip } of SHAPES)
+		test(`${name}: write access on a fresh device’s join card syncs both ways; read access reads and writes nothing`, { skip }, async () => {
+			const reader = await nativeCopy(relay);
+			try {
+				await withWallClock(
+					async (a) => {
+						await a.run(['occur', 'left', '-y', '-t', '0800']);
+						await a.goto('/sync');
+						const widget = a.page.locator(WIDGET);
+						const ways = widget.locator('.ways[data-db="datum"]');
+						/** The join link the share `button` offers, its panel closed again. */
+						const share = async (button) => {
+							await ways.getByRole('button', { name: button, exact: true }).click();
+							const offer = widget.locator('.offer');
+							await drawn(widget, 60_000);
+							const [, link] = /datum sync chain join '([^']+)'/.exec(await offer.locator('.ticket').textContent());
+							await offer.getByRole('button', { name: 'Done' }).click();
+							return link;
+						};
+
+						const link = await share('Share write access');
+						await withWallClock(
+							async (b) => {
+								await b.goto(`/sync/join#${link.split('#').pop()}`);
+								const card = b.page.locator('.card.join');
+								await card.getByRole('button', { name: 'Join', exact: true }).click();
+								await card.locator('.done').waitFor({ timeout: 60_000 });
+								const db = new URL(b.page.url()).searchParams.get('db') ?? 'datum';
+								await until(() => b.run(['--db', db, 'count', 'left']), (r) => r.stdout === '1', 60_000);
+								await b.run(['--db', db, 'occur', 'right', '-y', '-t', '0900']);
+								await until(() => countOf(a, 'right'), (n) => n === 1, 60_000);
+							},
+							{ prepare: relayed(relay), home: null, ...options }
+						);
+
+						const joined = await reader.run(['sync', 'chain', 'join', await share('Share read access')]);
+						assert.equal(joined.code, 0, joined.stderr);
+						// Kept, if the page was busy: `datum sync` again, as it says, until the reader holds what b wrote.
+						await until(async () => (await reader.run(['sync']), reader.count('right')), (n) => n === 1, 60_000);
+						assert.equal(await reader.count('left'), 1);
+						assert.notEqual((await reader.run(['occur', 'tea'])).code, 0, 'a reader writes nothing');
+					},
+					{ prepare: relayed(relay), ...options }
+				);
+			} finally {
+				await reader.close();
+			}
+		});
+});
+
+// What the iPhone's legs cannot drive (da-ssci6): todos, so a run counts
+// them apart from what ran on WebKit and from what it skipped.
+describe('on an iPhone (WebKit), not driven', () => {
+	for (const [what, why] of [
+		['a passkey sign-in (syncaccount.test.mjs)', 'Playwright’s virtual authenticator is chromium’s (CDP WebAuthn)'],
+		['«New passkey», a passkey admin and its approvals (syncactions.test.mjs, syncactions-purge.test.mjs)', 'Playwright’s virtual authenticator is chromium’s (CDP WebAuthn)'],
+		['n0’s relays, their hosts ending in «.» (da-fbx2s)', 'the tests sync through a local relay: checked live after a deploy']
+	])
+		test(what, { todo: why });
 });
 
 // A pull down the rough patch, the swipe strip at the page's foot, runs a

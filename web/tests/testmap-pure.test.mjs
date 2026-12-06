@@ -138,6 +138,18 @@ test('every test that starts a relay is a sync test, so a change to the sync sto
 	assert.deepEqual(relaying.sort(), [...SYNC_TESTS].sort());
 });
 
+// ci.yml installs WebKit where a selected test file says `webkit` or
+// `iphone.mjs` (da-ssci6). A support module reaching WebKit under another name
+// would leave the tests using it run with none, their iPhone legs skipped.
+test("iphone.mjs is the one support module that reaches WebKit, and ci.yml's WebKit install looks for it", () => {
+	const dir = new URL('support/', import.meta.url);
+	const reaching = readdirSync(dir).filter(
+		(f) => f.endsWith('.mjs') && /\bwebkit\b[^;]*from 'playwright'|iphone\.mjs'/.test(readFileSync(new URL(f, dir), 'utf8'))
+	);
+	assert.deepEqual(reaching, ['iphone.mjs']);
+	assert.match(readFileSync(new URL('../../.forgejo/workflows/ci.yml', import.meta.url), 'utf8'), /grep -qsE 'webkit\|iphone\\\.mjs'/);
+});
+
 test('a use:act line added or taken out runs the double-outline sweep, live; any other change leaves it to staging (da-isvl4)', () => {
 	const diff = [
 		'diff --git a/web/src/lib/A.svelte b/web/src/lib/A.svelte',

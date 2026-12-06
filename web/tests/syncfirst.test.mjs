@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import { startApp, stopApp } from './support/app.mjs';
 import { nativeCopy, pairWith, relayed, startRelay, withWallClock } from './support/sync.mjs';
 import { until } from './support/until.mjs';
+import { SHAPES } from './support/iphone.mjs';
 
 let relay;
 before(async () => {
@@ -32,7 +33,8 @@ const members = async (app) =>
 /** `copy`'s endpoint id, as a member's `sync status` names it. */
 const idOf = async (copy) => JSON.parse((await copy.run(['sync', 'status', '--json'])).stdout).this.endpoint;
 
-test('with the first-admitted member offline, a load syncs with the live one within seconds (da-612uv)', async () => {
+for (const { name, options, skip } of SHAPES)
+test(`${name}: with the first-admitted member offline, a load syncs with the live one within seconds (da-612uv)`, { skip }, async () => {
 	const [a, b] = [await nativeCopy(relay), await nativeCopy(relay)];
 	try {
 		const first = a.spawn(['sync', 'chain', 'invite']);
@@ -64,7 +66,7 @@ test('with the first-admitted member offline, a load syncs with the live one wit
 				console.log(`# first sync with the live member ${took} ms after the load`);
 				assert.ok(took < 15_000, `${took} ms`);
 			},
-			{ prepare: relayed(relay), syncTimeout: 30 }
+			{ prepare: relayed(relay), syncTimeout: 30, ...options }
 		);
 	} finally {
 		await a.close();

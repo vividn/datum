@@ -8,6 +8,16 @@ export const WIDGET = 'section.pane[data-title="sync"]';
 export const DESKTOP = { width: 1280, height: 800 };
 export const AT_DATUM_DAY = { origin: 'https://datum.day', viewport: DESKTOP };
 
+/** The Sync widget `widget` once its share's QR is drawn; one that draws none fails saying what the widget says instead (da-ssci6). */
+export const drawn = (widget, timeout) =>
+	widget
+		.locator('.offer .qr svg')
+		.waitFor({ timeout })
+		.catch(async (cause) => {
+			const said = await widget.locator('[role=status], [role=alert], .offer .head').allInnerTexts();
+			throw new Error(`no QR drawn: the widget says ${JSON.stringify(said)}`, { cause });
+		});
+
 export const endpointId = () =>
 	generateKeyPairSync('ed25519').publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex');
 

@@ -574,6 +574,22 @@ jobs:
         working-directory: web
         run: pnpm exec playwright install --with-deps --only-shell chromium
 
+      # WebKit too, where this run reaches a test that launches it: the sync
+      # flows' iPhone legs (support/iphone.mjs, da-ssci6, where datum.day's
+      # Safari users are) and the other files' webkit legs. A push or a full
+      # suite reaches them all, a PR its selection's. DATUM_TEST_WEBKIT then
+      # fails an iPhone leg that cannot launch WebKit, rather than skipping it.
+      - name: Install WebKit, where a selected test launches it
+        if: ${{ steps.browser.outcome == 'success' }}
+        working-directory: web
+        run: |
+          set -euo pipefail
+          if [ -n "${WEBTESTS:-}" ] && [ ! -e "$WEBTESTS/FULL" ]; then
+            [ -s "$WEBTESTS/web.tests" ] && grep -qsE 'webkit|iphone\.mjs' $(cat "$WEBTESTS/web.tests") || { echo "no selected test launches WebKit"; exit 0; }
+          fi
+          pnpm exec playwright install --with-deps webkit
+          echo "DATUM_TEST_WEBKIT=1" >> "$GITHUB_ENV"
+
       # Last, so the browser peak never overlaps the link peak. Four files for
       # every five cores, held to 4 (da-7u6ig, da-rf5em, at the end below). History: at 1, run 800's pnpm test was 46:47,
       # green. At 3, runs 832 and 838 (2026-09-24) were ~35 min and both RED on

@@ -6,8 +6,9 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp } from './support/app.mjs';
 import { nativeCopy, relayed, startRelay, withWallClock } from './support/sync.mjs';
-import { DESKTOP, WIDGET } from './support/syncactions.mjs';
+import { DESKTOP, WIDGET, drawn } from './support/syncactions.mjs';
 import { until } from './support/until.mjs';
+import { SHAPES } from './support/iphone.mjs';
 
 let relay;
 before(async () => {
@@ -19,7 +20,8 @@ after(async () => {
 	await stopApp();
 });
 
-test('«Add agent» makes a code a fresh native copy restores from, and marks the agent’s row', async () => {
+for (const { name, options, skip } of SHAPES)
+test(`${name}: «Add agent» makes a code a fresh native copy restores from, and marks the agent’s row`, { skip }, async () => {
 	await withWallClock(
 		async (app) => {
 			// One native copy a code: the writer's, and the reader's.
@@ -32,7 +34,7 @@ test('«Add agent» makes a code a fresh native copy restores from, and marks th
 				const widget = app.page.locator(WIDGET);
 				// Shared once, the database is in a chain, which an agent's code needs.
 				await widget.locator('.ways[data-db="datum"]').getByRole('button', { name: 'Share write access' }).click();
-				await widget.locator('.offer .qr svg').waitFor();
+				await drawn(widget);
 				const card = widget.locator('.card.agent');
 				const make = (name) => card.getByRole('button', { name, exact: true });
 				/** «Add agent» unfolded, named, at `level`, of `fields` alone where any, its code made by `button`: the code. */
@@ -132,6 +134,6 @@ test('«Add agent» makes a code a fresh native copy restores from, and marks th
 				await reader.close();
 			}
 		},
-		{ prepare: relayed(relay), viewport: DESKTOP }
+		{ prepare: relayed(relay), ...(options.device ? options : { viewport: DESKTOP }) }
 	);
 });
