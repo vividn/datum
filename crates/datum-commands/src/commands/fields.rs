@@ -319,7 +319,7 @@ fn words_for(
                 && !matches!(word.as_str(), "help" | "repl")
         })
         .filter_map(|word| {
-            let mut runs = resolver.lookup(&word)?.tokens;
+            let mut runs = resolver.any_level(&word)?.tokens;
             let (command, _) = datum_parse::help::find_command(runs.first()?)?;
             runs[0] = command.name.to_string();
             (runs.get(1).map(String::as_str) == Some(field))

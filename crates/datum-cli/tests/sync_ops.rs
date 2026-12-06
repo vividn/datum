@@ -3254,3 +3254,30 @@ fn a_synced_entry_in_the_past_folds_at_its_time() {
         );
     }
 }
+
+/// An alias another member made named like a command runs in the command's
+/// place only with the shadow mark its entry carries: the mark syncs, and
+/// `check aliases` names what it puts above a command (vividn, 2026-12-03).
+#[test]
+fn a_synced_alias_takes_a_command_only_with_its_mark() {
+    let (a, b) = (Copy::new(), Copy::new());
+    a.ok(&["alias", "set", "stats", "occur juice", "--yes"]);
+    a.ok(&["alias", "set", "tail", "occur tea", "--yes"]);
+    a.ok(&["update", "alias:tail", "shadows=false"]);
+    a.send(&b);
+    b.ok(&["stats"]);
+    b.ok(&["tail"]);
+    assert_eq!(b.ok(&["count", "juice"]).trim(), "1");
+    assert_eq!(b.ok(&["count", "tea"]).trim(), "0");
+    // It says what the alias runs and who wrote it, on the copy that did
+    // not.
+    let author = a.query("SELECT author FROM entries WHERE slug = ?1", "alias:stats");
+    let check = b.ok(&["check", "aliases"]);
+    assert!(
+        check.contains("alias_over_command (x1)")
+            && check.contains(&format!(
+                "'stats' → datum occur juice: `datum stats` runs the alias (its writer says {author});"
+            )),
+        "{check}"
+    );
+}

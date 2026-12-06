@@ -170,8 +170,9 @@ impl SpecAliasIndex {
 pub enum AliasEffect {
     /// Print `text`. Nothing is stored.
     Say(String),
-    /// Store `alias` (an upsert on its name), then print `text`.
-    /// `warning` belongs on stderr.
+    /// Store `alias` (an upsert on its name), then print `text`. A
+    /// `warning` says the name is a command's: the alias is saved with the
+    /// shadow mark once the person confirms it, and not at all otherwise.
     Save {
         alias: Alias,
         text: String,
@@ -187,9 +188,9 @@ pub enum AliasEffect {
 
 /// The guards every user-alias write goes through, and the alias it
 /// produces: an empty name is refused, and so is one that is not a plain
-/// word (da-uqv4r), and a name that shadows a built-in
-/// subcommand is saved but warned about (da-0b4 — the alias exists, it
-/// just will not fire where a verb is expected).
+/// word (da-uqv4r), and a name a built-in command has comes with what to
+/// confirm: the alias would run in the command's place, `\name` still
+/// reaching the command (da-zhlz0; vividn, 2026-12-03).
 pub fn user_alias_to_save(
     name: &str,
     expands_to: String,
@@ -208,11 +209,17 @@ pub fn user_alias_to_save(
         expands_to,
         description: None,
     };
-    Ok((alias, shadow_warning(name)))
+    let warning = datum_parse::alias::KNOWN_SUBCOMMANDS
+        .contains(&name)
+        .then(|| format!(
+            "alias '{name}' takes the place of the built-in command; `datum '\\{name}'` runs the command"
+        ));
+    Ok((alias, warning))
 }
 
-/// The warning for an alias a built-in subcommand shadows, which `alias set`
-/// and `kit install` both print (da-ny2p7).
+/// The warning for a kit's alias a built-in subcommand shadows, which
+/// `kit install` prints (da-ny2p7): a kit's alias is below the commands
+/// (da-zhlz0).
 pub fn shadow_warning(name: &str) -> Option<String> {
     datum_parse::alias::KNOWN_SUBCOMMANDS
         .contains(&name)
@@ -332,7 +339,9 @@ pub fn alias_effect(
         }
         // `alias set` IS the explicit edit, so it overwrites silently —
         // unlike the inline `--alias` flag, which wants `--alias-overwrite`.
-        AliasCommand::Set { name, expansion } => {
+        AliasCommand::Set {
+            name, expansion, ..
+        } => {
             match user_alias_to_save(name, expansion.clone()) {
                 Ok((alias, warning)) => AliasEffect::Save {
                     alias,

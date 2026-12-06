@@ -140,3 +140,65 @@ fn a_kit_round_trip_removes_only_its_own() {
     assert!(env.ok(&["alias", "show", "wat"]).contains("occur water"));
     assert!(env.ok(&["alias", "show", "mine"]).contains("occur mine"));
 }
+
+/// An alias named like a command runs in its place only with the shadow
+/// mark, which `alias set` writes once the person says yes (vividn,
+/// 2026-12-03): no answer saves nothing.
+#[test]
+fn alias_set_asks_before_an_alias_takes_a_commands_place() {
+    let env = Env::new();
+    let db = env.db("data.db");
+    let out = env.run_on(&db, &["alias", "set", "stats", "occur juice"], b"");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("not saved"));
+    assert!(env.ok(&["alias", "show", "stats"]).contains("No alias"));
+    env.run_on(&db, &["alias", "set", "stats", "occur juice"], b"y\n");
+    env.ok(&["stats"]);
+    assert_eq!(env.ok(&["count", "juice"]).trim(), "1");
+}
+
+/// On `db`, `stats` is an alias with the shadow mark and `tail` one
+/// without: `stats` runs the alias, `tail` the command, and `check aliases`
+/// names `stats` alone as run in a command's place.
+fn only_the_marked_alias_takes_the_command(env: &Env, db: &Path) {
+    let run = |args: &[&str]| String::from_utf8(env.run_on(db, args, b"").stdout).unwrap();
+    run(&["stats"]);
+    run(&["tail"]);
+    assert_eq!(run(&["count", "juice"]).trim(), "1");
+    assert_eq!(run(&["count", "tea"]).trim(), "0");
+    let check = run(&["check", "aliases"]);
+    let over = check
+        .lines()
+        .skip_while(|l| !l.contains("alias_over_command"))
+        .take(2)
+        .collect::<String>();
+    assert!(over.contains("(x1)") && over.contains("'stats'"), "{check}");
+}
+
+/// The mark is the entry's data, so a backup carries it, and one without
+/// it is restored below the command (vividn, 2026-12-03).
+#[test]
+fn a_restored_alias_takes_a_command_only_with_its_mark() {
+    let env = Env::new();
+    env.ok(&["alias", "set", "stats", "occur juice", "--yes"]);
+    env.ok(&["alias", "set", "tail", "occur tea", "--yes"]);
+    env.ok(&["update", "alias:tail", "shadows=false"]);
+    let backup = env
+        .run_on(&env.db("data.db"), &["db", "backup", "-"], b"")
+        .stdout;
+    let fresh = env.db("fresh.db");
+    env.run_on(&fresh, &["db", "restore", "-", "--merge"], &backup);
+    only_the_marked_alias_takes_the_command(&env, &fresh);
+}
+
+/// A v2 backup's doc at `alias:<name>` is an alias like any, read by its
+/// mark (vividn, 2026-12-03).
+#[test]
+fn an_imported_alias_takes_a_command_only_with_its_mark() {
+    let env = Env::new();
+    let docs = r#"{"docs":[
+      {"_id":"alias:stats","data":{"field":"alias","name":"stats","expands_to":"occur juice","shadows":true}},
+      {"_id":"alias:tail","data":{"field":"alias","name":"tail","expands_to":"occur tea"}}]}"#;
+    let db = env.db("data.db");
+    env.run_on(&db, &["db", "v2import", "-"], docs.as_bytes());
+    only_the_marked_alias_takes_the_command(&env, &db);
+}

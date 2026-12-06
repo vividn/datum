@@ -42,11 +42,36 @@ pub struct ResolvedAlias {
     pub tokens: Vec<String>,
 }
 
-/// Lookup interface for alias resolution. Implementors return the
-/// resolved alias or `None` if the name is not aliased. Errors are
+/// Lookup interface for alias resolution, one method a level of the first
+/// word (da-zhlz0): [`Resolver::lookup`] the person's own aliases, above
+/// the commands; [`Resolver::kit_alias`] a kit's, below them; and
+/// [`Resolver::word`] a field's or a state's word, below both. Each
+/// returns `None` where the name means nothing at its level. Errors are
 /// swallowed (treated as "no alias") to match the pre-R2 behaviour.
 pub trait Resolver {
+    /// The person's own alias `name`: the first level, above the commands.
     fn lookup(&self, name: &str) -> Option<ResolvedAlias>;
+
+    /// A kit's alias `name`, below the commands, so a kit cannot shadow
+    /// one. None by default.
+    fn kit_alias(&self, _name: &str) -> Option<ResolvedAlias> {
+        None
+    }
+
+    /// `name` as a field (its own command with it) or a state (`switch`
+    /// its field to it), below every alias and command. None by default.
+    fn word(&self, _name: &str) -> Option<ResolvedAlias> {
+        None
+    }
+
+    /// What `name` runs below the commands: the first of the levels above
+    /// that has it, the person's alias, a kit's, then a field's or a
+    /// state's word. For a caller that has ruled out a command already.
+    fn any_level(&self, name: &str) -> Option<ResolvedAlias> {
+        self.lookup(name)
+            .or_else(|| self.kit_alias(name))
+            .or_else(|| self.word(name))
+    }
 
     /// The keys `field`'s spec declares (da-9s98k), with `state`'s own
     /// after them (da-cej7q), which an alias's log line on that field takes
@@ -312,7 +337,9 @@ pub fn try_expand_alias(
     argv: Vec<String>,
     resolver: &dyn Resolver,
 ) -> crate::Result<(Vec<String>, Vec<AliasStep>)> {
-    expand_alias(argv, resolver, false)
+    let (mut argv, chain) = expand_alias(argv, resolver, false)?;
+    unescape_commands(&mut argv[1..]);
+    Ok((argv, chain))
 }
 
 /// [`try_expand_alias`], the command word left as typed when `as_typed`
@@ -334,22 +361,53 @@ pub(super) fn expand_alias(
             .take_while(|t| *t == super::regions::GROUP_OPEN)
             .count();
         let name_idx = 1 + lead;
-        if argv.len() <= name_idx || KNOWN_SUBCOMMANDS.contains(&argv[name_idx].as_str()) {
+        let Some(typed) = argv.get(name_idx) else {
+            return Ok((argv, chain));
+        };
+        // The first word by level (da-zhlz0): the person's own alias, a
+        // command, a kit's alias, a field or a state. `\word` skips both
+        // alias levels, as `\ls` does in a shell.
+        let (word, escaped) = match unescaped(typed) {
+            Some(word) => (word.to_string(), true),
+            None => (typed.clone(), false),
+        };
+        let user = (!escaped).then(|| resolver.lookup(&word)).flatten();
+        if user.is_none() && KNOWN_SUBCOMMANDS.contains(&word.as_str()) {
             let help = argv.iter().any(|t| t == "--help" || t == "-h");
-            if let Some(word) = argv.get_mut(name_idx).filter(|_| !help && !as_typed) {
-                *word = command_named(word).to_string();
-            }
+            let command = match help || as_typed {
+                true => word.clone(),
+                false => command_named(&word).to_string(),
+            };
+            // The escape stays until every pass has read the line
+            // ([`unescape_commands`]): a later pass would read the bare
+            // word as the alias again. So does a synonym's: `moment`
+            // written as `occur` must not become an alias `occur`.
+            argv[name_idx] = match escaped || command != word {
+                true => format!("\\{command}"),
+                false => command,
+            };
             return Ok((argv, chain));
         }
-        let name = argv[name_idx].clone();
-        let alias = resolver.lookup(&name);
+        // Each with whether it is an alias, and whether the person's own.
+        let alias = user
+            .map(|a| (a, true, true))
+            .or_else(|| {
+                (!escaped)
+                    .then(|| resolver.kit_alias(&word))
+                    .flatten()
+                    .map(|a| (a, true, false))
+            })
+            .or_else(|| resolver.word(&word).map(|a| (a, false, false)));
+        // A step is recorded by the word as it stood, so a replay of it
+        // (`why`, `reparse`) reads `\coffee` past the alias `coffee`.
+        let name = typed.clone();
         if visited.iter().any(|v| v == &name) {
             let mut path = visited;
             path.push(name);
             return Err(crate::error::ParseError::AliasCycle(path));
         }
         match alias {
-            Some(alias) => {
+            Some((alias, is_alias, own)) => {
                 let trailing = &argv[name_idx + 1..];
                 let max_n = max_placeholder(&alias.tokens);
                 if max_n > trailing.len() {
@@ -365,6 +423,9 @@ pub(super) fn expand_alias(
                     .iter()
                     .map(|t| substitute_placeholders(t, &consumed))
                     .collect();
+                if is_alias {
+                    escape_own_name(&mut substituted, &word);
+                }
                 let split = remaining
                     .iter()
                     .position(|t| {
@@ -386,6 +447,18 @@ pub(super) fn expand_alias(
                     expansion,
                 });
                 visited.push(name);
+                // A command a field's or a state's word, or a kit's alias,
+                // names is that command: no alias of the person's takes it
+                // (vividn, 2026-12-03: «the default verb should always
+                // expand correctly»). The person's own alias may name one.
+                if !own {
+                    if let Some(head) = substituted
+                        .first_mut()
+                        .filter(|h| KNOWN_SUBCOMMANDS.contains(&h.as_str()))
+                    {
+                        *head = format!("\\{head}");
+                    }
+                }
 
                 // Spec v2.1 (docs/trailing-and-slots.md, rules 1–2):
                 // every resolve wraps its expansion in an explicit
@@ -428,14 +501,52 @@ pub(super) fn expand_alias(
             // Do not restore — synthesising `occur <name>` in this arm is
             // precisely the shape that was rejected.
             //
-            // Declared fields still work bare, and should:
-            // `FieldSpec::regenerate_derived_aliases` gives each spec a
-            // `<field>` → `<verb> <field>` alias that this lookup
-            // finds. Only *undeclared* names error.
+            // Declared fields still work bare, and should: a field is the
+            // word level (`Resolver::word`), its own command with it. Only
+            // *undeclared* names error.
             None => return Ok((argv, chain)),
         }
     }
     Ok((argv, chain))
+}
+
+/// `word` with its escape taken off: `\moment` is `moment`, read past every
+/// alias of that name (da-zhlz0). `None` for a word with no escape, and for
+/// `\(` and `\)`, which are not this escape: they are literal parens
+/// (`regions.rs`), left as they are for the parser to unescape.
+pub fn unescaped(word: &str) -> Option<&str> {
+    word.strip_prefix('\\')
+        .filter(|w| !w.is_empty() && !matches!(*w, "(" | ")") && !w.starts_with('\\'))
+}
+
+/// Inside an alias's own expansion its name skips the alias levels, as a
+/// shell's does (da-zhlz0): each command word of `body` that is `name` is
+/// read as `\name`, so `coffee` → `coffee , caffeine 100` logs the field
+/// `coffee` and does not expand itself again.
+fn escape_own_name(body: &mut [String], name: &str) {
+    let mut head = true;
+    for token in body.iter_mut() {
+        if head && token == name {
+            *token = format!("\\{name}");
+        }
+        head = token == MULTI_COMMA || (head && token == super::regions::GROUP_OPEN);
+    }
+}
+
+/// Take the escape off each command word of `tokens`, once every pass has
+/// read the line by level (da-zhlz0): a command's, and one no level has,
+/// so the parser's refusal names the word as typed (`a`, for an alias `a`
+/// → `a` with no field `a`), not the escape the alias pass gave it.
+pub(super) fn unescape_commands(tokens: &mut [String]) {
+    let mut head = true;
+    for token in tokens.iter_mut() {
+        if head {
+            if let Some(word) = unescaped(token) {
+                *token = word.to_string();
+            }
+        }
+        head = token == MULTI_COMMA || (head && token == super::regions::GROUP_OPEN);
+    }
 }
 
 /// da-9s98k: give each side of an alias body that is a log line —
@@ -1157,18 +1268,157 @@ mod tests {
         }
     }
 
+    /// The first word's levels as maps (da-zhlz0): the person's aliases,
+    /// a kit's, and the fields' and states' words.
+    #[derive(Default)]
+    struct Levels {
+        user: std::collections::HashMap<String, ResolvedAlias>,
+        kit: std::collections::HashMap<String, ResolvedAlias>,
+        word: std::collections::HashMap<String, ResolvedAlias>,
+    }
+
+    impl Levels {
+        fn with(mut self, level: &str, name: &str, expands_to: &str) -> Self {
+            let map = match level {
+                "user" => &mut self.user,
+                "kit" => &mut self.kit,
+                _ => &mut self.word,
+            };
+            map.insert(name.to_string(), alias(expands_to));
+            self
+        }
+
+        /// Where `line`'s first word lands: its argv once expanded, the
+        /// structure tokens taken out.
+        fn reads(&self, line: &[&str]) -> Vec<String> {
+            let (argv, _) = try_expand_alias(v(line), self).unwrap();
+            argv.into_iter()
+                .skip(1)
+                .filter(|t| !matches!(t.as_str(), "(" | ")" | ",,"))
+                .collect()
+        }
+    }
+
+    impl Resolver for Levels {
+        fn lookup(&self, name: &str) -> Option<ResolvedAlias> {
+            self.user.get(name).cloned()
+        }
+        fn kit_alias(&self, name: &str) -> Option<ResolvedAlias> {
+            self.kit.get(name).cloned()
+        }
+        fn word(&self, name: &str) -> Option<ResolvedAlias> {
+            self.word.get(name).cloned()
+        }
+    }
+
+    /// Each level wins over every level below it: the person's alias, a
+    /// command, a kit's alias, a field or a state (da-zhlz0).
     #[test]
-    fn an_alias_named_after_a_built_in_does_not_expand() {
-        let map = std::collections::HashMap::from([("stats".to_string(), {
-            let tokens = shell_split("occur y");
-            ResolvedAlias {
-                expands_to: "occur y".to_string(),
-                tokens,
+    fn each_level_wins_over_the_ones_below_it() {
+        let all = Levels::default()
+            .with("user", "w", "occur mine")
+            .with("kit", "w", "occur kits")
+            .with("word", "w", "occur w");
+        assert_eq!(all.reads(&["datum", "w"]), v(&["occur", "mine"]));
+        let below = Levels::default()
+            .with("kit", "w", "occur kits")
+            .with("word", "w", "occur w");
+        assert_eq!(below.reads(&["datum", "w"]), v(&["occur", "kits"]));
+        let word = Levels::default().with("word", "w", "occur w");
+        assert_eq!(word.reads(&["datum", "w"]), v(&["occur", "w"]));
+        // A user's alias over a command, a command over a kit's alias and
+        // a field's word.
+        let commands = Levels::default()
+            .with("user", "stats", "occur mine")
+            .with("kit", "del", "occur kits")
+            .with("word", "tail", "occur tail");
+        assert_eq!(commands.reads(&["datum", "stats"]), v(&["occur", "mine"]));
+        assert_eq!(commands.reads(&["datum", "del", "x"]), v(&["del", "x"]));
+        assert_eq!(commands.reads(&["datum", "tail"]), v(&["tail"]));
+    }
+
+    /// `\word` reads past every alias of its name, as `\ls` does in a
+    /// shell: to the command, else to the field or state (da-zhlz0).
+    #[test]
+    fn a_backslash_reaches_past_the_aliases() {
+        let levels = Levels::default()
+            .with("user", "moment", "occur mine")
+            .with("user", "w", "occur mine")
+            .with("kit", "w", "occur kits")
+            .with("word", "w", "occur w");
+        assert_eq!(
+            levels.reads(&["datum", "\\moment", "x"]),
+            v(&["occur", "x"])
+        );
+        assert_eq!(levels.reads(&["datum", "\\w"]), v(&["occur", "w"]));
+        // Help keeps the word asked by, without its escape.
+        let (argv, _) = try_expand_alias(v(&["datum", "\\moment", "--help"]), &levels).unwrap();
+        assert_eq!(argv, v(&["datum", "moment", "--help"]));
+        // An escaped paren is a plain token, no escape of a word.
+        assert_eq!(unescaped("\\("), None);
+        assert_eq!(unescaped("\\"), None);
+    }
+
+    /// Inside an alias's own expansion its name skips the alias levels
+    /// (da-zhlz0): `coffee` → `coffee , caffeine 100` logs the field
+    /// `coffee` and then caffeine, and says each step it took.
+    #[test]
+    fn an_alias_s_own_name_inside_it_is_the_field() {
+        let levels = Levels::default()
+            .with("user", "coffee", "coffee , caffeine 100")
+            .with("word", "coffee", "occur coffee")
+            .with("word", "caffeine", "switch caffeine");
+        let sides = super::super::expand_into_sides(v(&["datum", "coffee"]), &levels).unwrap();
+        assert_eq!(
+            sides.sides,
+            [v(&["occur", "coffee"]), v(&["switch", "caffeine", "100"])]
+        );
+        let names: Vec<&str> = sides.chain.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["coffee", "\\coffee", "caffeine"]);
+        // A user's alias of a command's name reaches the command inside it.
+        let tail = Levels::default().with("user", "tail", "tail -n 3");
+        assert_eq!(tail.reads(&["datum", "tail"]), v(&["tail", "-n", "3"]));
+    }
+
+    /// An alias of one of a command's names takes that word alone
+    /// (vividn's review of #2308), for every pair of names: with an alias
+    /// `occur`, `moment coffee` still logs, though it is written `occur`;
+    /// with an alias `moment`, `occur coffee` does.
+    #[test]
+    fn an_alias_of_one_synonym_leaves_the_other_the_command() {
+        for (synonym, command) in COMMAND_SYNONYMS {
+            for (aliased, other) in [(command, synonym), (synonym, command)] {
+                let levels = Levels::default().with("user", aliased, "occur mine");
+                let sides = |line: &[&str]| {
+                    super::super::expand_into_sides(v(line), &levels)
+                        .unwrap()
+                        .sides
+                };
+                assert_eq!(
+                    sides(&["datum", other, "f"]),
+                    [v(&[command, "f"])],
+                    "an alias `{aliased}`, `{other} f`"
+                );
+                assert_eq!(
+                    sides(&["datum", aliased]),
+                    [v(&["occur", "mine"])],
+                    "an alias `{aliased}`"
+                );
             }
-        })]);
-        let (argv, chain) = try_expand_alias(v(&["datum", "stats"]), &MapResolver(&map)).unwrap();
-        assert_eq!(argv, v(&["datum", "stats"]));
-        assert!(chain.is_empty());
+        }
+    }
+
+    /// A command a field's word or a kit's alias names is that command,
+    /// whatever alias of the person's has its name (vividn, 2026-12-03).
+    #[test]
+    fn a_command_another_level_names_is_no_alias_of_the_persons() {
+        let levels = Levels::default()
+            .with("user", "occur", "tail mine")
+            .with("kit", "k", "occur kit")
+            .with("word", "w", "occur w");
+        assert_eq!(levels.reads(&["datum", "w"]), v(&["occur", "w"]));
+        assert_eq!(levels.reads(&["datum", "k"]), v(&["occur", "kit"]));
+        assert_eq!(levels.reads(&["datum", "occur"]), v(&["tail", "mine"]));
     }
 
     #[test]
@@ -1995,16 +2245,14 @@ mod tests {
 
     #[test]
     fn cycle_self_reference() {
-        // a → a — degenerate self-cycle.
+        // a → a: its own name inside it skips the alias (da-zhlz0), and
+        // with no field `a` the word is left for the parser to refuse.
         let mut aliases = std::collections::HashMap::new();
         aliases.insert("a".to_string(), alias("a"));
-        let err = expand_argv(v(&["datum", "a"]), &MapResolver(&aliases)).unwrap_err();
-        match err {
-            crate::error::ParseError::AliasCycle(path) => {
-                assert_eq!(path, v(&["a", "a"]));
-            }
-            other => panic!("expected AliasCycle, got {other:?}"),
-        }
+        let (argv, _) = expand_argv(v(&["datum", "a"]), &MapResolver(&aliases)).unwrap();
+        assert!(!argv.iter().any(|t| t.starts_with('\\')), "{argv:?}");
+        let err = crate::parse_argv(&argv).unwrap_err();
+        assert!(err.to_string().contains("'a'"), "{err}");
     }
 
     #[test]

@@ -114,7 +114,7 @@ thread_local!(static FILES_OPENED: Cell<usize> = const { Cell::new(0) });
 
 pub use crate::migrations::{MigrationReport, MAX_PRE_MIGRATION_BACKUPS};
 
-pub use alias::{InstallAliasesReport, KitAliasOutcome, ALIAS_FIELD};
+pub use alias::{InstallAliasesReport, KitAliasOutcome, StoredAlias, ALIAS_FIELD};
 pub use definition::{
     AttachmentEntry, SettingEntry, ATTACHMENT_FIELD, ATTACHMENT_MAX, COMMAND_FIELD, INDEX_FIELD,
     KIT_FIELD, SETTINGS, SETTING_FIELD, VIEW_FIELD,

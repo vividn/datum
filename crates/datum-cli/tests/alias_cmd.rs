@@ -26,18 +26,20 @@ fn alias_set_empty_name_errors() {
     assert!(db.lookup_alias("").unwrap().is_none());
 }
 
-/// Naming the alias after a built-in subcommand still saves (per
-/// da-0b4, with a stderr warning — asserted at the subprocess level in
-/// `e2e_subprocess.rs`), matching the inline `--alias` path.
+/// Naming the alias after a built-in subcommand saves it, told yes, with
+/// the mark that puts it in the command's place (da-0b4; vividn,
+/// 2026-12-03). The question and its warning are asserted at the
+/// subprocess level in `alias_entries.rs` and `e2e_subprocess.rs`.
 #[test]
 fn alias_set_with_builtin_name_still_saves() {
     let db = fresh_db();
 
-    run_cli(&["alias", "set", "tail", "occur coffee"], &db)
-        .expect("collision with built-in is allowed (with warning)");
+    run_cli(&["alias", "set", "tail", "occur coffee", "--yes"], &db)
+        .expect("collision with built-in is allowed, confirmed");
 
-    let alias = db.lookup_alias("tail").unwrap().expect("alias saved");
-    assert_eq!(alias.expands_to, "occur coffee");
+    let stored = db.stored_alias("tail").unwrap().expect("alias saved");
+    assert_eq!(stored.alias.expands_to, "occur coffee");
+    assert!(stored.above_commands());
 }
 
 /// The direct command overwrites an existing alias silently — `alias

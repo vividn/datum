@@ -673,6 +673,12 @@ pub fn expand_argv_with_db(
     Ok(expanded)
 }
 
+/// An expansion as the alias pass takes it, split as a shell would.
+fn resolved(expands_to: String) -> palias::ResolvedAlias {
+    let tokens = palias::shell_split(&expands_to);
+    palias::ResolvedAlias { expands_to, tokens }
+}
+
 /// DB-backed alias resolver. Looks each name up in `aliases` and
 /// tokenises the stored `expands_to` via the shared shell-splitter.
 pub struct DbAliasResolver<'a> {
@@ -686,23 +692,38 @@ impl<'a> DbAliasResolver<'a> {
 }
 
 impl<'a> Resolver for DbAliasResolver<'a> {
+    // The first word by level (da-zhlz0): the person's own alias here,
+    // above the commands (one named like a command only with its shadow
+    // mark); a kit's alias below them; then a field's or a
+    // state's word, then a kit command that `expands_to`. Level 2 kit
+    // commands (no `expands_to`) are not splice-style and are dispatched
+    // after parsing.
     fn lookup(&self, name: &str) -> Option<palias::ResolvedAlias> {
-        // Precedence: user alias (and derived state aliases) first;
-        // Level 1 kit commands (`expands_to`) fall through second so a
-        // user can shadow a kit-defined alias by registering their own.
-        // Level 2 kit commands (no `expands_to`) are NOT splice-style
-        // and are handled separately by the post-parse dispatcher.
-        if let Some(alias) = self.db.lookup_alias(name).ok().flatten() {
-            let tokens = palias::shell_split(&alias.expands_to);
-            return Some(palias::ResolvedAlias {
-                expands_to: alias.expands_to,
-                tokens,
-            });
+        // The reserved word (da-yw6o2), whatever an alias says.
+        if name == datum_core::timezone_field::TIMEZONE_FIELD {
+            return ReservedWords.lookup(name);
+        }
+        let stored = self.db.stored_alias(name).ok().flatten()?;
+        stored
+            .above_commands()
+            .then(|| resolved(stored.alias.expands_to))
+    }
+
+    /// A kit's alias, and the person's named like a command with no shadow
+    /// mark (vividn, 2026-12-03): below the commands.
+    fn kit_alias(&self, name: &str) -> Option<palias::ResolvedAlias> {
+        let stored = self.db.stored_alias(name).ok().flatten()?;
+        (!stored.above_commands()).then(|| resolved(stored.alias.expands_to))
+    }
+
+    /// A field's or a state's word, and below them, as before, a Level 1
+    /// kit command (`expands_to`), which a field's word shadows.
+    fn word(&self, name: &str) -> Option<palias::ResolvedAlias> {
+        if let Some(alias) = self.db.field_word(name).ok().flatten() {
+            return Some(resolved(alias.expands_to));
         }
         let cmd = self.db.get_kit_command(name).ok().flatten()?;
-        let expands_to = cmd.expands_to?;
-        let tokens = palias::shell_split(&expands_to);
-        Some(palias::ResolvedAlias { expands_to, tokens })
+        cmd.expands_to.map(resolved)
     }
 
     fn spec_keys(

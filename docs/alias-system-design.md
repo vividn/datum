@@ -36,6 +36,7 @@ On spec save: **drop rows whose `source` matches this field, then re-project the
 
 - **Manual > generated** — a hand-set alias shadows a generated one (user intent wins).
 - **Generated vs generated** — warn (or error) at projection time; visible because it's all in one inspectable table. Rarer now that state-aliasing is opt-in.
+- **Against the commands, by level** (da-zhlz0) — a line's first word is the person's own alias (one named like a command only with the shadow mark `alias set` writes once told yes, vividn 2026-12-03), else a built-in command, else a kit's alias, else a field, else a state; `\word` reads past every alias of its name, and inside an alias its own name does too. `datum help alias` (WHICH WORD RUNS) and [`grammar-tokens.md`](grammar-tokens.md) say it with examples.
 
 ## Edit & delete of a generated row
 

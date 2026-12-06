@@ -31,9 +31,13 @@ pub(super) struct AliasReport {
 /// * `alias_cycle` — expanding a user/kit alias revisits a name in the
 ///   chain. The `expand_argv` pre-pass would bail at
 ///   [`MAX_ALIAS_HOPS`], but the cycle would otherwise go undetected.
-/// * `alias_shadowed_by_command` — a user, kit or derived alias whose name
-///   a command takes, which runs instead (da-kba2e); each is listed with
-///   the full form that still reaches it.
+/// * `alias_shadowed_by_command` — a kit or derived alias whose name a
+///   command takes, which runs instead (da-kba2e); each is listed with the
+///   full form that still reaches it. So is the person's own with no shadow
+///   mark (da-zhlz0).
+/// * `alias_over_command` — the person's own alias with the shadow mark,
+///   which runs in the command's place (vividn, 2026-12-03): set by `alias
+///   set` once confirmed, or arrived by a sync or a restore.
 /// * `kit_command_shadowed_by_field` — a kit command whose name is a
 ///   field's word, made after the install; typing it logs to the field
 ///   (da-9leah).
@@ -221,8 +225,8 @@ pub(super) fn collect_alias_drift(db: &Db, fix: bool) -> Result<AliasReport> {
     }
 
     // 1e. An alias a command took the name of (da-kba2e): the command runs
-    // instead, so a user's alias saved before the command was, or a
-    // state's, a field's own word, never fires by its name.
+    // instead, so a kit's alias, or a state's, a field's own word, never
+    // fires by its name.
     let shadowed: Vec<datum_core::field_spec::Alias> = {
         let index = db.spec_alias_index()?;
         // A user or kit row (both `list_user_aliases`) shadows a derived
@@ -231,10 +235,16 @@ pub(super) fn collect_alias_drift(db: &Db, fix: bool) -> Result<AliasReport> {
         // Within a source a name is one alias: a user or kit row's slug is
         // its name, and `index.entries` is keyed by it (a second spec's is
         // in `collisions`, `alias_state_collision` above).
+        // The person's own alias with its shadow mark runs before the
+        // command (da-zhlz0), so it is listed below as over the command;
+        // a kit's, an unmarked one or a derived one is shadowed.
+        let over: Vec<String> = (db.aliases_over_commands()?.into_iter())
+            .map(|(a, _)| a.name)
+            .collect();
         let named: std::collections::BTreeMap<&str, &datum_core::field_spec::Alias> = index
             .entries
             .values()
-            .chain(&user_aliases)
+            .chain(user_aliases.iter().filter(|a| !over.contains(&a.name)))
             .filter(|a| KNOWN_SUBCOMMANDS.contains(&a.name.as_str()))
             .map(|a| (a.name.as_str(), a))
             .collect();
@@ -265,6 +275,47 @@ pub(super) fn collect_alias_drift(db: &Db, fix: bool) -> Result<AliasReport> {
             }),
             entries: Vec::new(),
             rendered_block: lines(shadowed.iter().map(line)),
+        });
+    }
+
+    // 1e'. The aliases that run in a command's place: the person's own,
+    // marked so by `alias set` once confirmed, or by whoever wrote the
+    // entry another copy synced or a backup restored (vividn, 2026-12-03),
+    // so a mark that came from elsewhere is seen.
+    // Each says what it runs and who its writer says wrote it: a member's
+    // alias may have put it there. The `author` is the writing copy's claim,
+    // which nothing verifies (sync.rs `claimed`), so it is shown as one.
+    let over = db.aliases_over_commands()?;
+    if let Some((first, _)) = over.first() {
+        let line = |(a, author): &(datum_core::field_spec::Alias, Option<String>)| {
+            let by = (author.as_deref())
+                .map(|w| format!(" (its writer says {w})"))
+                .unwrap_or_default();
+            format!(
+                "'{name}' → datum {to}: `datum {name}` runs the alias{by}; \
+                 `datum '\\{name}'` runs the command",
+                name = a.name,
+                to = a.expands_to,
+            )
+        };
+        issues.push(Issue {
+            domain: Domain::Aliases,
+            severity: Severity::Warning,
+            category: "alias_over_command",
+            message: format!(
+                "{n} alias{es} run in the place of a command of {its} name",
+                n = over.len(),
+                es = if over.len() == 1 { "" } else { "es" },
+                its = if over.len() == 1 { "its" } else { "their" },
+            ),
+            count: over.len(),
+            example: Some(IssueExample {
+                id: None,
+                field: Some(first.name.clone()),
+                detail: Some(line(&over[0])),
+            }),
+            entries: Vec::new(),
+            rendered_block: over.iter().map(|o| line(o) + "\n").collect(),
         });
     }
 
@@ -469,7 +520,23 @@ fn analyze_chain(db: &Db, start: &str) -> Result<ChainOutcome> {
         let Some(head) = tokens.first() else {
             return Ok(ChainOutcome::Resolved);
         };
-        if KNOWN_SUBCOMMANDS.contains(&head.as_str()) {
+        // An alias's own name in its body, or a `\word`, reads past the
+        // aliases to the command or the field (da-zhlz0).
+        let escaped = datum_parse::alias::unescaped(head);
+        if escaped.is_some() || *head == current {
+            let word = escaped.unwrap_or(head);
+            if KNOWN_SUBCOMMANDS.contains(&word) || db.field_word(word)?.is_some() {
+                return Ok(ChainOutcome::Resolved);
+            }
+            visited.push(head.clone());
+            return Ok(ChainOutcome::Orphan {
+                broken_at: word.to_string(),
+                chain: visited,
+            });
+        }
+        // Only an alias read above the commands takes a command's name.
+        let above = db.stored_alias(head)?.is_some_and(|s| s.above_commands());
+        if KNOWN_SUBCOMMANDS.contains(&head.as_str()) && !above {
             return Ok(ChainOutcome::Resolved);
         }
         if head.starts_with('$') {
@@ -494,8 +561,10 @@ mod tests {
     use datum_core::action::Action;
     use datum_core::field_spec::{Alias, FieldSpec};
 
-    /// A state's alias and a user's stored before a command took its name
-    /// are each listed with the full form that still reaches it (da-kba2e).
+    /// A state's alias, a kit's, and the person's own with no shadow mark,
+    /// named like a command, are each listed with the full form that still
+    /// reaches it (da-kba2e). The person's own with the mark runs before the
+    /// command, and is listed as over it instead (da-zhlz0).
     #[test]
     fn alias_named_after_a_command_is_listed() {
         let db = Db::open_in_memory().unwrap();
@@ -503,28 +572,88 @@ mod tests {
         payment.allowed_states = Some(vec!["cash".into(), "check".into()]);
         payment.regenerate_derived_aliases();
         db.save_field_spec(&payment).unwrap();
-        db.save_alias(&Alias {
+        let kit = datum_core::kit::AliasEntry {
             name: "stats".to_string(),
             expands_to: "occur coffee".to_string(),
             description: None,
-        })
-        .unwrap();
+        };
+        db.install_kit_aliases("k", &[kit], false).unwrap();
+        let own = |name: &str, to: &str| Alias {
+            name: name.to_string(),
+            expands_to: to.to_string(),
+            description: None,
+        };
+        db.save_alias(&own("tail", "tail -n 3")).unwrap();
+        db.save_shadowing_alias(&own("head", "head -n 3")).unwrap();
 
         let report = collect_alias_drift(&db, false).unwrap();
-        let issue = report
-            .issues
-            .iter()
-            .find(|i| i.category == "alias_shadowed_by_command")
-            .expect("shadowed aliases must be reported");
+        let found = |category: &str| {
+            report
+                .issues
+                .iter()
+                .find(|i| i.category == category)
+                .unwrap_or_else(|| panic!("{category} must be reported"))
+        };
+        let issue = found("alias_shadowed_by_command");
         assert_eq!(issue.severity, Severity::Warning);
-        assert_eq!(issue.count, 2);
+        assert_eq!(issue.count, 3);
         assert_eq!(
             issue.rendered_block,
             "'check' → datum switch payment check: `datum check` runs the command; \
              type `datum switch payment check`\n\
              'stats' → datum occur coffee: `datum stats` runs the command; \
-             type `datum occur coffee`\n"
+             type `datum occur coffee`\n\
+             'tail' → datum tail -n 3: `datum tail` runs the command; \
+             type `datum tail -n 3`\n"
         );
+        let over = found("alias_over_command");
+        assert_eq!(over.count, 1);
+        // The author is the writer's claim, which may be anyone's: the line
+        // says it is one.
+        let forge = "UPDATE entries SET author = 'vividn@laptop' WHERE slug = 'alias:head'";
+        db.conn().execute(forge, []).unwrap();
+        let issues = collect_alias_drift(&db, false).unwrap().issues;
+        let over = issues.iter().find(|i| i.category == "alias_over_command");
+        assert_eq!(
+            over.unwrap().rendered_block,
+            "'head' → datum head -n 3: `datum head` runs the alias \
+             (its writer says vividn@laptop); `datum '\\head'` runs the command\n"
+        );
+    }
+
+    /// An alias's own name inside it reads past the alias (da-zhlz0), so
+    /// `a → a` is no cycle: it resolves where `a` is a field, and is an
+    /// orphan where it is none.
+    #[test]
+    fn alias_self_reference_reaches_the_field() {
+        let db = Db::open_in_memory().unwrap();
+        db.save_alias(&Alias {
+            name: "a".to_string(),
+            expands_to: "a , tail".to_string(),
+            description: None,
+        })
+        .unwrap();
+        let categories = |db: &Db| -> Vec<&'static str> {
+            let report = collect_alias_drift(db, false).unwrap();
+            report.issues.iter().map(|i| i.category).collect()
+        };
+        assert_eq!(categories(&db), ["alias_orphan"]);
+        db.save_field_spec(&FieldSpec::new("a", Action::Occur))
+            .unwrap();
+        assert_eq!(categories(&db), Vec::<&str>::new());
+        // Only the alias's own name: `b` → `c` → `b` is a cycle though `b`
+        // is a field too, as the expansion refuses it.
+        db.save_field_spec(&FieldSpec::new("b", Action::Occur))
+            .unwrap();
+        for (name, to) in [("b", "c"), ("c", "b")] {
+            db.save_alias(&Alias {
+                name: name.to_string(),
+                expands_to: to.to_string(),
+                description: None,
+            })
+            .unwrap();
+        }
+        assert_eq!(categories(&db), ["alias_cycle"]);
     }
 
     /// A field made after a kit command of its name lists the command,
@@ -551,7 +680,7 @@ mod tests {
         assert_eq!(issue.count, 1);
         assert_eq!(
             issue.rendered_block,
-            "'vocab': `datum vocab` runs `datum occur vocab`, not the kit command\n"
+            "'vocab': `datum vocab` runs `datum moment vocab`, not the kit command\n"
         );
 
         // A user's alias of the name takes the word before the field does.

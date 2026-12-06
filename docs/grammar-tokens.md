@@ -37,6 +37,7 @@ one).
 | `--`       | end of flags, for this side or region only                     |
 | `.`        | skip this slot                                                 |
 | `\.`       | a literal `.` as data                                          |
+| `\word`    | a line's first word, read past every alias of its name         |
 | `-`        | stdin / stdout, where a command takes a file path              |
 
 `,,`, `(` and `)` are mostly machinery — every alias resolve emits them —
@@ -183,6 +184,69 @@ datum change tv -I the end '\.'
 CHANGE n0too tv:2026-11-05T20:01:08.534Z
 20:01:08+0  tv   the end .
 ```
+
+### `\word` — the first word, read past its aliases
+
+A line's first word, and the first word of each side, is read by level,
+and the first level that has it wins (`datum help alias`, WHICH WORD
+RUNS):
+
+1. an alias of yours, one named like a command only once you said yes to
+   it running in the command's place;
+2. a built-in command;
+3. a kit's alias, so no kit takes `del` from you;
+4. a field, its own command with it: `coffee` is `moment coffee`;
+5. a state, its field changed to it: `happy` is `change mood happy`.
+
+A backslash reads past every alias of the word, as `\ls` does in a
+shell. Quote it, since a shell takes an unquoted backslash for itself:
+
+```bash
+datum alias set tail "moment tea" --yes
+datum '\tail'
+```
+
+```
+✓ Alias 'tail' saved.
+warning: alias 'tail' takes the place of the built-in command; `datum '\tail'` runs the command
+[No data]
+```
+
+`alias set` asks before an alias takes a command's place, and `--yes`
+says yes for a script. The yes is kept in the alias as its shadow mark,
+so it syncs and backs up with it: an alias named like a command with no
+mark (one an import brought, or an older datum wrote) is read with a
+kit's, below the command. `datum update alias:NAME shadows=true` sets the
+mark too, unasked, as `--yes` does, and `shadows=false` takes it off.
+`datum check aliases` lists every alias that runs in a command's place,
+what it runs and who its writer says wrote it (a claim nothing verifies),
+so a mark another copy synced in is seen.
+
+An alias body is split as a shell splits a line, so there the backslash
+is doubled: `datum alias set x '\\moment coffee'`.
+
+Inside an alias its own name is read the same way, so an alias may take
+the name of a field or a command and still reach it:
+
+```bash
+datum moment coffee
+datum alias set coffee "coffee , moment caffeine mg=100"
+datum coffee
+```
+
+```
+MOMENT 0aaaa coffee:2026-11-05T20:01:08.600Z
+20:01:08+0  coffee ∅●
+✓ Alias 'coffee' saved.
+MOMENT 0aaab coffee:2026-11-05T20:01:08.700Z
+20:01:08+0  coffee  ●
+MOMENT 0aaac caffeine:2026-11-05T20:01:08.700Z
+20:01:08+0  caffeine ∅●
+  mg: 100
+```
+
+Only the alias's own name: two aliases that name each other are refused
+as a cycle, as before.
 
 ### `-` — stdin or stdout instead of a file
 
@@ -980,6 +1044,7 @@ word:word:pt:verb word
 
 | area                          | file                                                 |
 |-------------------------------|------------------------------------------------------|
+| the first word, `\word`       | `crates/datum-parse/src/alias/expand.rs`             |
 | sides, regions, groups        | `crates/datum-parse/src/alias/regions.rs`            |
 | flag tokenisation             | `crates/datum-parse/src/parse/core.rs`               |
 | value coercion                | `crates/datum-parse/src/input/data_args/coerce.rs`   |

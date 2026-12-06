@@ -18,16 +18,27 @@ pub(crate) fn parse_alias_cmd(tail: &[&str]) -> Result<AliasCommand> {
         "set" => {
             // Only the NAME may not be a flag: an EXPANSION may start with
             // one (`alias set yc "-y occur coffee"`). A third word is
-            // refused, not dropped (da-m99fr).
+            // refused, not dropped (da-m99fr). `--yes` confirms an alias
+            // named like a command without a prompt.
             let name = rest
                 .first()
                 .ok_or_else(|| ParseError::InvalidArg("alias set requires <NAME>".into()))?;
             if looks_like_flag(name) {
                 return Err(unknown_flag(split_flag(name)));
             }
-            let expansion = require_pos(&rest[1..], "<EXPANSION>")?;
+            let words: Vec<&str> = rest[1..]
+                .iter()
+                .copied()
+                .filter(|w| *w != "--yes")
+                .collect();
+            let yes = words.len() < rest.len() - 1;
+            let expansion = require_pos(&words, "<EXPANSION>")?;
             let name = name.to_string();
-            Ok(AliasCommand::Set { name, expansion })
+            Ok(AliasCommand::Set {
+                name,
+                expansion,
+                yes,
+            })
         }
         "list" => {
             let names = rest.first() == Some(&"--names");

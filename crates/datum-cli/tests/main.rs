@@ -83,6 +83,7 @@ mod field_prefix;
 mod fields_cmd;
 mod finish_cmd;
 mod first_log_spec;
+mod first_word_levels;
 mod flag_cluster_value;
 mod float_roundtrip;
 mod format_string_columns;

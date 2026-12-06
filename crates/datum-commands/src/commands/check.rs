@@ -2342,29 +2342,6 @@ mod tests {
         assert_eq!(detail, "'x;rm', 'x;touch pwned'");
     }
 
-    /// A self-referential alias (`a → a`) forms a one-step cycle and is
-    /// flagged as `alias_cycle`.
-    #[test]
-    fn alias_cycle_self_loop_detected() {
-        let db = Db::open_in_memory().unwrap();
-        db.save_alias(&Alias {
-            name: "a".to_string(),
-            expands_to: "a".to_string(),
-            description: None,
-        })
-        .unwrap();
-
-        let report = collect_alias_drift(&db, false).unwrap();
-        let issue = report
-            .issues
-            .iter()
-            .find(|i| i.category == "alias_cycle")
-            .expect("cycle must be reported");
-        assert_eq!(issue.count, 1);
-        let detail = issue.example.as_ref().unwrap().detail.as_deref().unwrap();
-        assert!(detail.contains("a"), "got: {detail}");
-    }
-
     /// A two-step cycle (`a → b → a`) is detected. Both aliases get
     /// flagged because we walk every alias's chain independently.
     #[test]

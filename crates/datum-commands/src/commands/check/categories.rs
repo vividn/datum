@@ -25,6 +25,7 @@ pub const CATEGORIES: &[(&str, &[&str])] = &[
             "spec_alias_names_stale",
             "alias_name_not_plain",
             "alias_shadowed_by_command",
+            "alias_over_command",
             "kit_command_shadowed_by_field",
             "alias_orphan",
             "alias_cycle",

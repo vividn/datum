@@ -532,7 +532,7 @@
 					"rawInput": "sleep -t 2200",
 					"aliasChain": [
 						{
-							"expansion": "start sleep",
+							"expansion": "on sleep",
 							"name": "sleep"
 						}
 					],

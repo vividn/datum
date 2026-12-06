@@ -1071,12 +1071,28 @@ pub struct SpecSetArgs {
 /// that loop from the rc file.
 #[derive(Debug)]
 pub enum AliasCommand {
-    Show { name: String },
-    Set { name: String, expansion: String },
-    List { show: Show, names: bool },
-    Remove { name: String },
-    Install { shell: String },
-    Uninstall { shell: String },
+    Show {
+        name: String,
+    },
+    /// `yes`: run in a command's place, as `--yes` confirms, unasked.
+    Set {
+        name: String,
+        expansion: String,
+        yes: bool,
+    },
+    List {
+        show: Show,
+        names: bool,
+    },
+    Remove {
+        name: String,
+    },
+    Install {
+        shell: String,
+    },
+    Uninstall {
+        shell: String,
+    },
 }
 
 // ─── Kit (da-d4t.1) ────────────────────────────────────────────────────────

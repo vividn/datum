@@ -68,9 +68,10 @@ fn spec_verb_autogenerates_bare_alias() {
     spec.regenerate_derived_aliases();
     db.save_field_spec(&spec).unwrap();
 
-    // The bare-field alias is present and expands via the spec verb.
+    // The bare-field alias is present and expands via the spec verb, in
+    // its kind's word (da-zhlz0).
     let bare = db.lookup_alias("mood").unwrap().expect("bare-field alias");
-    assert_eq!(bare.expands_to, "switch mood");
+    assert_eq!(bare.expands_to, "change mood");
 
     // `datum mood happy` composes: alias expands `mood` → `switch mood`,
     // `happy` becomes the positional value, and the row writes as Switch.

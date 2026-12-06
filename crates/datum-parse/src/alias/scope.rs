@@ -102,6 +102,9 @@ fn wrapped(argv: Vec<String>, resolver: &dyn Resolver, as_typed: bool) -> Result
             break;
         }
     }
+    for side in &mut sides {
+        super::expand::unescape_commands(side);
+    }
 
     Ok(ExpandedSides {
         sides,

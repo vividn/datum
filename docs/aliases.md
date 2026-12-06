@@ -30,13 +30,15 @@ After a multi-entry write, `_LAST` refers to every entry written by the most rec
 
 After an alias's slots are filled, a word naming a command runs that command on the alias's field: a log command logs (`bed off`, with `bed` = `on sleep`, turns sleep off), and any other takes the field as its first word, with the state the alias names as its filter where it takes one (`outside tail`, with `outside` = `change environment outside`, is `tail environment:outside`, and `outside retime` retimes the newest entry in it, as `retime environment:outside:_`) and ignoring its other data. An alias of several fields passes them all. Slots fill first, so a state wins over a command: `envi tail`, with `envi` = `change environment`, changes to «tail», and `envi . tail` is `tail environment`. `.` takes a slot's default (a change's state is true, an on's length none, a key its default or nothing, a required key refuses it), and `...` is a `.` for every slot left: `practice ... tail` is `tail session` when `practice` = `moment session -k skill -k dur`.
 
+A line's first word is read by level, and the first level that has it wins: an alias of yours, one named like a command only once you said yes to it running in the command's place (`alias set` asks; `--yes`, or `update alias:NAME shadows=true`, says yes unasked); a built-in command; a kit's alias, so no kit takes `del` from you; a field, as its own command with it (`coffee` is `moment coffee`); a state, its field changed to it (`happy` is `change mood happy`). `\word` reads past every alias of its name, as `\ls` does in a shell: with an alias `tail`, `datum '\tail'` runs the command, quoted since a shell takes a bare backslash for itself. Inside an alias its own name does the same, so `coffee` = `coffee , moment caffeine mg=100` logs the field coffee and then caffeine; two aliases naming each other are still refused as a cycle. An alias named like a command that no one said yes to, one another copy synced or a backup or an import brought, is read with a kit's, below the command; `datum check aliases` lists every alias that runs in a command's place, what it runs and who its writer says wrote it.
+
 `datum alias install zsh >> ~/.zshrc` (or `bash >> ~/.bashrc`) adds a loop to the rc file, which `install` prints and does not write, so a new shell runs each alias, and `moment`, `on`, `off`, `change`, `record`, `remark` and `allday`, by its bare name, making a shell alias only of a name that is not already a command (`find` stays `/usr/bin/find`). The loop reads the names from `datum alias list --names`, so only names, never code, come from datum as a shell starts; `datum alias uninstall zsh` takes the loop out.
 
 #### Usage
 
 ```
 datum alias show <NAME>
-datum alias set <NAME> <EXPANSION>
+datum alias set <NAME> <EXPANSION> [--yes]
 datum alias list [--names]
 datum alias remove <NAME>
 datum alias install <zsh|bash>
@@ -79,5 +81,13 @@ datum caf5 -q     # now + 5, then 5 back: now
 ```
 
 Call-site time flags compose with the alias-bound ones: `-q` and a relative `-t` add to whatever time the alias bound, and `-y` / `-d` move the day of a clock it bound.
+
+```
+datum alias set tail "tail -n 3"
+datum tail       # your alias: the command, three rows
+datum '\tail'    # the command itself
+```
+
+Your alias is read before a command of its name, and inside it the name is the command again. `\tail` reads past every alias, as `\ls` does in a shell.
 
 <!-- END AUTOGEN: ALIASES -->

@@ -133,8 +133,8 @@ fn a_fields_own_word_names_the_page_of_its_verb() {
     assert_eq!(
         env.ok(&["coffee", "--help"]),
         "datum coffee — coffee's own word\n\n\
-         expands to: datum occur coffee\n\
-         options: datum help occur\n"
+         expands to: datum moment coffee\n\
+         options: datum help moment\n"
     );
 }
 
@@ -155,26 +155,26 @@ fn a_fields_word_says_the_keys_it_carries() {
             .unwrap();
         line["expands to: datum ".len()..].to_string()
     };
-    assert_eq!(says("bare", &[]), "occur bare");
-    assert_eq!(says("one", &["-k", "kind"]), "occur one -k kind");
-    assert_eq!(says("opt", &["-k", "kind="]), "occur opt -k kind=");
-    assert_eq!(says("dflt", &["-k", "kind=a"]), "occur dflt -k kind=a");
-    assert_eq!(says("rest", &["-R", "words"]), "occur rest -R words");
+    assert_eq!(says("bare", &[]), "moment bare");
+    assert_eq!(says("one", &["-k", "kind"]), "moment one -k kind");
+    assert_eq!(says("opt", &["-k", "kind="]), "moment opt -k kind=");
+    assert_eq!(says("dflt", &["-k", "kind=a"]), "moment dflt -k kind=a");
+    assert_eq!(says("rest", &["-R", "words"]), "moment rest -R words");
     assert_eq!(
         says("both", &["-k", "kind=", "-R", "words"]),
-        "occur both -k kind= -R words"
+        "moment both -k kind= -R words"
     );
     // The spec's own spelling, as a line binds it.
     assert_eq!(
         says("req", &["-R", "words", "-k", "words"]),
-        "occur req -k words -R words"
+        "moment req -k words -R words"
     );
 
     // An add's keys follow its id, and are as much its line's.
     env.ok(&["setup", "doc", "--verb", "add", "-k", "kind="]);
     assert!(env
         .ok(&["doc", "--help"])
-        .contains("expands to: datum add doc -k kind=\n"));
+        .contains("expands to: datum record doc -k kind=\n"));
     // A state's word carries them too; an end's takes none.
     env.ok(&[
         "setup", "mood", "--verb", "switch", "-k", "why=", "--states", "happy",
@@ -193,7 +193,7 @@ fn a_fields_word_says_the_keys_it_carries() {
     // The stored alias is unchanged, and the options page is still the verb's.
     assert!(env
         .ok(&["opt", "--help"])
-        .contains("options: datum help occur\n"));
+        .contains("options: datum help moment\n"));
 }
 
 /// `alias show` says what `--help` says it expands to, keys and remainder
@@ -217,7 +217,7 @@ fn alias_show_says_the_keys_it_carries() {
         let out = env.ok(&["alias", "show", name]);
         out.lines().next().unwrap().to_string()
     };
-    assert_eq!(shown("turn"), "turn → datum occur turn -k kind= -R words");
+    assert_eq!(shown("turn"), "turn → datum moment turn -k kind= -R words");
     assert_eq!(shown("happy"), "happy → datum switch mood happy -k why=");
     assert_eq!(shown("moode"), "moode → datum end mood");
     assert_eq!(

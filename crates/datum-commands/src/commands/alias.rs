@@ -39,7 +39,14 @@ pub fn alias(sub: AliasCommand, db_name: Option<&str>, db: &Db) -> Result<()> {
     }
     let user = db.list_user_aliases()?;
     let effect = {
-        let derived = db.spec_alias_index()?;
+        let mut derived = db.spec_alias_index()?.clone();
+        // `show` says a field's word as a line runs it, read live from the
+        // spec (`moment coffee`), not as the spec stored it (da-zhlz0).
+        if let AliasCommand::Show { name } = &sub {
+            if let Some(word) = db.field_word(name)? {
+                derived.entries.insert(name.clone(), word);
+            }
+        }
         alias_effect(&sub, &user, &db.alias_kits()?, &derived, &|to| {
             super::help::spelled(to, db)
         })
@@ -58,13 +65,21 @@ pub fn alias(sub: AliasCommand, db_name: Option<&str>, db: &Db) -> Result<()> {
             text,
             warning,
         } => {
-            remember(db, save(db, &alias)?);
+            let shadows = warning.is_some();
+            if let Some(w) = warning {
+                let yes = matches!(sub, AliasCommand::Set { yes: true, .. });
+                if !yes && !confirmed(&w)? {
+                    println!("Alias '{}' not saved.", alias.name);
+                    return Ok(());
+                }
+                if yes {
+                    eprintln!("warning: {}", visible(&w));
+                }
+            }
+            remember(db, save(db, &alias, shadows)?);
             // A dry run's copy saves it and says nothing.
             if !crate::render::Queued::is_dry_run() {
                 println!("{}", visible(&text));
-            }
-            if let Some(w) = warning {
-                eprintln!("{}", visible(&w));
             }
         }
         AliasEffect::Delete { name, text } => {
@@ -237,10 +252,29 @@ fn remove_loops(shell: &str, datum: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// Write `alias` as this device's entry.
-fn save(db: &Db, alias: &datum_core::field_spec::Alias) -> Result<datum_core::ids::Hid> {
+/// Write `alias` as this device's entry, with the shadow mark that puts it
+/// in the place of the command of its name where `shadows`.
+fn save(
+    db: &Db,
+    alias: &datum_core::field_spec::Alias,
+    shadows: bool,
+) -> Result<datum_core::ids::Hid> {
     db.set_client_id(&crate::config::client_id()?);
-    Ok(db.save_alias(alias)?)
+    Ok(match shadows {
+        true => db.save_shadowing_alias(alias)?,
+        false => db.save_alias(alias)?,
+    })
+}
+
+/// Whether the person says yes to an alias running in a command's place,
+/// as `warning` says it would (vividn, 2026-12-03). No answer is no.
+fn confirmed(warning: &str) -> Result<bool> {
+    let question = super::question::Question::yes_no(
+        format!("{}. Save it?", visible(warning)),
+        "save",
+        Some(false),
+    );
+    Ok(super::question::is_yes(&question.ask()?))
 }
 
 /// Point `_LAST` at the alias entry a command just wrote.
@@ -253,9 +287,8 @@ fn remember(db: &Db, hid: datum_core::ids::Hid) {
 /// * rejects empty names;
 /// * when `overwrite` (`--alias-overwrite`) is false, an existing alias is an
 ///   error explaining how to replace it;
-/// * warns when the name shadows a built-in subcommand — the
-///   alias is still saved (per da-0b4) but won't fire when a verb is
-///   expected.
+/// * says when the name is a built-in command's: the alias would run in
+///   its place, and `\name` reach the command (da-zhlz0).
 pub(crate) fn new_user_alias(
     name: &str,
     expands_to: String,
@@ -285,9 +318,10 @@ pub(crate) fn new_user_alias(
 /// * Strips `--alias <NAME>`, `--alias=<NAME>`, and
 ///   `--alias-overwrite` tokens from the captured argv.
 /// * Passes [`new_user_alias`], which carries the
-///   guards: empty-name rejection, the overwrite policy, and the
-///   built-in-shadowing warning. The next invocation's pre-pass picks
-///   the alias up automatically through `DbAliasResolver`.
+///   guards: empty-name rejection and the overwrite policy. A name a
+///   command has is not saved: only `alias set` asks to put an alias in
+///   a command's place (vividn, 2026-12-03). The next invocation's
+///   pre-pass picks the alias up automatically through `DbAliasResolver`.
 pub fn record_inline_alias(
     name: Option<String>,
     overwrite: bool,
@@ -304,10 +338,14 @@ pub fn record_inline_alias(
     }
 
     let (alias, warning) = new_user_alias(&name, canonical.clone(), overwrite, db)?;
-    save(db, &alias)?;
-    if let Some(w) = warning {
-        eprintln!("{}", visible(&w));
+    if warning.is_some() {
+        eprintln!(
+            "alias '{name}' not saved: a command has the name; \
+             `datum alias set {name} …` asks to put it in the command's place"
+        );
+        return Ok(());
     }
+    save(db, &alias, false)?;
 
     // A dry run's copy keeps it for a script's later lines, and says nothing.
     if !crate::render::Queued::is_dry_run() {

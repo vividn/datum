@@ -624,8 +624,9 @@ fn a_kit_refuses_a_field_name_setup_refuses() {
 }
 
 /// A kit command named after a built-in or its short name is refused at
-/// install, and an alias of the name never runs in the built-in's place:
-/// `datum stats` read and never logged `y` (da-00llj).
+/// install, and a kit's alias of the name never runs in the built-in's
+/// place: `datum stats` read and never logged `y` (da-00llj). The person's
+/// own alias does, above the commands (da-zhlz0).
 #[test]
 fn a_built_in_name_is_no_kit_command_and_no_alias_runs_in_its_place() {
     for name in ["stats", "rt", "kit"] {
@@ -638,9 +639,13 @@ fn a_built_in_name_is_no_kit_command_and_no_alias_runs_in_its_place() {
         assert!(db.load_commands_by_kit("k").unwrap().is_empty(), "{name}");
     }
     let db = fresh_db();
-    run_cli(&["alias", "set", "stats", "occur y"], &db).unwrap();
+    let kit = "[kit]\nname = \"k\"\n\n[[alias]]\nname = \"stats\"\nexpands_to = \"occur y\"\n";
+    install(&db, kit, &[]).unwrap();
     run_cli(&["stats"], &db).unwrap();
     assert!(logged_entries(&db, "y").is_empty());
+    run_cli(&["alias", "set", "stats", "occur y", "--yes"], &db).unwrap();
+    run_cli(&["stats"], &db).unwrap();
+    assert_eq!(logged_entries(&db, "y").len(), 1);
 }
 
 /// A kit command named like a field's word is refused at install, the

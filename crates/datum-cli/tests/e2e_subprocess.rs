@@ -315,17 +315,18 @@ fn subprocess_multi_alias_body_writes_two_rows() {
     assert_eq!(env.entry_count(), 2);
 }
 
-/// `alias set <builtin>` succeeds but warns on stderr that the alias
-/// shadows a built-in subcommand (da-vpdz) — same guard as the inline
-/// `--alias` path. Stderr capture needs the real process boundary.
+/// `alias set <builtin> --yes` succeeds and warns on stderr that the alias
+/// takes the command's place, naming the escape that still reaches it
+/// (da-vpdz, da-zhlz0). Stderr capture needs the real process boundary.
 #[test]
 fn subprocess_alias_set_builtin_name_warns_on_stderr() {
     let env = Env::new();
-    let out = env.run(&["alias", "set", "tail", "occur coffee"]);
+    let out = env.run(&["alias", "set", "tail", "occur coffee", "--yes"]);
     assert_ok(&out, "alias set tail");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr.contains("shadows a built-in subcommand"),
+        stderr.contains("takes the place of the built-in command")
+            && stderr.contains("datum '\\tail'"),
         "expected shadow warning on stderr, got: {stderr}"
     );
 }

@@ -868,13 +868,13 @@ e2e_case!(full, k_multi_values_per_call: CaseSpec {
     freeze_time: Some("09:00"),
 });
 
-// Bare-field invocation is *not* auto-routed to the field-spec's
-// `default_action` at this layer — the user must either supply the
-// verb (`switch mood happy`) or install an alias for the bare token.
-e2e_case!(full, fieldspec_bare_is_not_routed: CaseSpec {
+// A field's bare word is its own command with it, read live from its
+// spec (da-zhlz0): a spec saved with no derived aliases still routes
+// `mood happy` to `switch mood happy`.
+e2e_case!(full, fieldspec_bare_is_routed_live: CaseSpec {
     argv: "mood happy",
     setup: seed_mood_field_spec,
-    expected: err("unknown"),
+    expected: rows(vec![row("mood").state(json!("happy"))]),
     freeze_time: Some("09:00"),
 });
 

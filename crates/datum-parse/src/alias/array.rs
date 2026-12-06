@@ -97,7 +97,7 @@ fn field_named(name: &str, command: &str, resolver: &dyn Resolver) -> Result<Str
             visited.push(name);
             return Err(ParseError::AliasCycle(visited));
         }
-        let Some(alias) = resolver.lookup(&name) else {
+        let Some(alias) = resolver.any_level(&name) else {
             return Ok(name);
         };
         visited.push(name.clone());

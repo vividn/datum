@@ -85,22 +85,20 @@ fn alias_flag_overwrite_replaces_existing() {
     assert_eq!(alias.expands_to, "occur tea");
 }
 
-/// Naming the alias after a built-in subcommand (e.g. `tail`) saves the
-/// alias but the rest of the system continues to treat the verb as a
-/// built-in (the alias-resolution pre-pass stops at known subcommands), so
-/// the alias is silently shadowed rather than firing.
+/// Naming the alias after a built-in subcommand (e.g. `tail`) logs and
+/// saves no alias: only `alias set` asks to put one in a command's place
+/// (vividn, 2026-12-03).
 #[test]
-fn alias_flag_shadow_collision_with_builtin_still_saves() {
+fn alias_flag_named_like_a_command_saves_no_alias() {
     let db = fresh_db();
 
-    run_cli(&["occur", "coffee", "--alias", "tail"], &db)
-        .expect("collision with built-in is allowed (with warning)");
+    run_cli(&["occur", "coffee", "--alias", "tail"], &db).expect("the log runs");
 
-    let alias = db
-        .lookup_alias("tail")
-        .unwrap()
-        .expect("alias 'tail' must be saved");
-    assert_eq!(alias.expands_to, "occur coffee");
+    assert_eq!(
+        datum_core::test_util::logged_entries(&db, "coffee").len(),
+        1
+    );
+    assert!(db.stored_alias("tail").unwrap().is_none());
 }
 
 /// da-wmzd4: a side's `--alias` waits for the line's write. A line that fails

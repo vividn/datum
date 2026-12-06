@@ -804,6 +804,12 @@ impl datum_parse::alias::Resolver for ChainResolver {
     fn lookup(&self, name: &str) -> Option<datum_parse::alias::ResolvedAlias> {
         self.map.get(name).cloned()
     }
+
+    /// A word read past its alias (`\coffee`, or an alias's own name in
+    /// its body) is recorded by that spelling (da-zhlz0).
+    fn word(&self, name: &str) -> Option<datum_parse::alias::ResolvedAlias> {
+        self.map.get(&format!("\\{name}")).cloned()
+    }
 }
 
 pub(crate) fn build_resolver_from_chain(chain: Option<&JsonValue>) -> ChainResolver {

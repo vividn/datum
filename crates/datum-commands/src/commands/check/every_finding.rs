@@ -139,9 +139,27 @@ fn plant(category: &str) -> Plant {
             }
             ["'x;rm'".into(), "'x;touch'".into()]
         }),
+        // A kit's alias is below the commands; the person's own is above
+        // them only with its shadow mark (da-zhlz0).
         "alias_shadowed_by_command" => Two(|db| {
+            let entries: Vec<datum_core::kit::AliasEntry> = ["stats", "tail"]
+                .map(|name| datum_core::kit::AliasEntry {
+                    name: name.into(),
+                    expands_to: "occur coffee".into(),
+                    description: None,
+                })
+                .into();
+            db.install_kit_aliases("k", &entries, false).unwrap();
+            ["'stats'".into(), "'tail'".into()]
+        }),
+        "alias_over_command" => Two(|db| {
             for name in ["stats", "tail"] {
-                alias(db, name, "occur coffee");
+                let alias = Alias {
+                    name: name.into(),
+                    expands_to: "occur coffee".into(),
+                    description: None,
+                };
+                db.save_shadowing_alias(&alias).unwrap();
             }
             ["'stats'".into(), "'tail'".into()]
         }),
@@ -159,7 +177,13 @@ fn plant(category: &str) -> Plant {
             both
         }),
         "alias_orphan" => Two(|db| two(|name| alias(db, name, &format!("{name}_gone")))),
-        "alias_cycle" => Two(|db| two(|name| alias(db, name, name))),
+        // An alias's own name inside it is no cycle (da-zhlz0): two that
+        // name each other are.
+        "alias_cycle" => Two(|db| {
+            alias(db, "firstone", "secondone");
+            alias(db, "secondone", "firstone");
+            ["firstone".into(), "secondone".into()]
+        }),
         "repeated_state" => Two(|db| {
             two(|field| {
                 for h in [1, 2] {

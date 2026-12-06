@@ -35,6 +35,32 @@ pub const ALIAS_FIELD: &str = "alias";
 /// The data key naming the kit that shipped an alias, as for specs.
 const ALIAS_KIT_KEY: &str = "kit_id";
 
+/// The data key marking the person's alias named like a command as one
+/// that runs in the command's place, set by `alias set` once the person
+/// confirms it (vividn, 2026-12-03). It is data, so it syncs and restores:
+/// `datum check aliases` lists every alias it puts above a command.
+const ALIAS_SHADOW_KEY: &str = "shadows";
+
+/// An alias entry as stored: the alias, the kit that shipped it (`None`:
+/// the person's own) and its shadow mark.
+#[derive(Debug, Clone)]
+pub struct StoredAlias {
+    pub alias: Alias,
+    pub kit: Option<String>,
+    pub shadows: bool,
+}
+
+impl StoredAlias {
+    /// Whether it is read above the commands (da-zhlz0): the person's own,
+    /// and if named like a command, marked to run in its place. Any other
+    /// is read below them, with a kit's.
+    pub fn above_commands(&self) -> bool {
+        self.kit.is_none()
+            && (self.shadows
+                || !datum_parse::alias::KNOWN_SUBCOMMANDS.contains(&self.alias.name.as_str()))
+    }
+}
+
 /// The rows the readers take for aliases: a live `alias` entry at the slug
 /// its own data names (a synced plain log of `alias` is not one).
 const ALIAS_DOC_SQL: &str = "field = 'alias' AND deleted_at IS NULL AND superseded_by IS NULL \
@@ -164,10 +190,15 @@ impl Db {
     /// person's own): an update of the live one (a new version in its
     /// history, nothing at all when unchanged), else an insert — which
     /// revives a deleted alias's tombstone in place. Returns its hid.
-    fn write_alias_entry(&self, alias: &Alias, kit_id: Option<&str>) -> Result<Hid> {
+    fn write_alias_entry(&self, alias: &Alias, kit_id: Option<&str>, shadows: bool) -> Result<Hid> {
         let mut data = serde_json::to_value(alias)?;
-        if let (Some(kit), Some(obj)) = (kit_id, data.as_object_mut()) {
-            obj.insert(ALIAS_KIT_KEY.into(), kit.into());
+        if let Some(obj) = data.as_object_mut() {
+            if let Some(kit) = kit_id {
+                obj.insert(ALIAS_KIT_KEY.into(), kit.into());
+            }
+            if shadows {
+                obj.insert(ALIAS_SHADOW_KEY.into(), true.into());
+            }
         }
         match self.alias_entry(&alias.name)? {
             Some(row) if row.data.as_ref() == Some(&data) => Ok(row.hid),
@@ -197,6 +228,16 @@ impl Db {
                 description: None,
             }));
         }
+        match self.stored_alias(name)? {
+            Some(stored) => Ok(Some(stored.alias)),
+            None => self.field_word(name),
+        }
+    }
+
+    /// The alias entry `name`, with its kit and shadow mark: the first word
+    /// reads it above the commands or below them by
+    /// [`StoredAlias::above_commands`] (da-zhlz0).
+    pub fn stored_alias(&self, name: &str) -> Result<Option<StoredAlias>> {
         let json: Option<String> = self
             .conn
             .query_row(
@@ -205,39 +246,49 @@ impl Db {
                 |row| row.get(0),
             )
             .optional()?;
-        if let Some(json) = json {
-            return Ok(Some(serde_json::from_str(&json)?));
-        }
-        self.field_word(name)
-    }
-
-    /// `name` as a field's word: its own, `<field>e` or a state's, the
-    /// alias its spec derives. A command of that name never runs, since
-    /// the word is expanded first and logs to the field (da-9leah).
-    pub fn field_word(&self, name: &str) -> Result<Option<Alias>> {
-        // The spec-derived aliases (da-8y2q.5), by name (da-ulu8f), and
-        // then the templates (da-38obu): a field one covers is its own
-        // word, as a specced field's is.
-        match self.derived_alias(name)? {
-            Some(alias) => Ok(Some(alias)),
-            None => self.covered_field_alias(name),
-        }
-    }
-
-    /// `name`'s bare-field alias when a template spec covers the field
-    /// `name` (da-38obu): the one its spec would derive without one.
-    fn covered_field_alias(&self, name: &str) -> Result<Option<Alias>> {
-        let Some(mut spec) = self.load_spec(name)?.filter(|s| s.template.is_some()) else {
+        let Some(json) = json else {
             return Ok(None);
         };
-        if spec.no_autoalias {
+        let data: JsonValue = serde_json::from_str(&json)?;
+        let kit = data
+            .get(ALIAS_KIT_KEY)
+            .and_then(JsonValue::as_str)
+            .map(str::to_string);
+        let shadows = data.get(ALIAS_SHADOW_KEY) == Some(&JsonValue::Bool(true));
+        Ok(Some(StoredAlias {
+            alias: serde_json::from_value(data)?,
+            kit,
+            shadows,
+        }))
+    }
+
+    /// `name` as a field's word, the levels below every alias and command
+    /// (da-zhlz0): a field, read live from its spec or the template
+    /// covering it (da-38obu), is its own command with it; then a state's
+    /// word and `<field>e`, the aliases a spec derives, until da-oklbf
+    /// resolves them live too.
+    pub fn field_word(&self, name: &str) -> Result<Option<Alias>> {
+        match self.field_own_word(name)? {
+            Some(alias) => Ok(Some(alias)),
+            None => self.derived_alias(name),
+        }
+    }
+
+    /// The field `name`'s own word, `<its command> <name>`, read from the
+    /// spec as it stands. A spec with `no_autoalias` keeps the words its
+    /// own list names, and a template's literal name is no field.
+    fn field_own_word(&self, name: &str) -> Result<Option<Alias>> {
+        if datum_parse::field_template::is_template(name) {
             return Ok(None);
         }
-        spec.template = None;
-        spec.regenerate_derived_aliases();
-        Ok(crate::field_spec::SpecAliasIndex::from_specs(&[spec])
-            .entries
-            .remove(name))
+        let Some(spec) = self.load_spec(name)?.filter(|s| !s.no_autoalias) else {
+            return Ok(None);
+        };
+        Ok(Some(Alias {
+            name: name.to_string(),
+            expands_to: datum_parse::alias::shell_join(&[spec.verb.word(), name.to_string()]),
+            description: Some(format!("{name}'s own word")),
+        }))
     }
 
     /// Delete a user or kit alias: a SOFT delete, as `datum del` makes, so
@@ -255,7 +306,38 @@ impl Db {
     /// Save a user-created alias — the person's own, so no kit mark.
     /// Returns the entry's hid.
     pub fn save_alias(&self, alias: &Alias) -> Result<Hid> {
-        self.write_alias_entry(alias, None)
+        self.write_alias_entry(alias, None, false)
+    }
+
+    /// Save the person's alias with the shadow mark: named like a command,
+    /// it runs in the command's place (vividn, 2026-12-03).
+    pub fn save_shadowing_alias(&self, alias: &Alias) -> Result<Hid> {
+        self.write_alias_entry(alias, None, true)
+    }
+
+    /// Every alias read above a command of its name, by
+    /// [`StoredAlias::above_commands`], and who its last writer says wrote
+    /// it (its entry's `author`, `user@host`, where known: the writing
+    /// copy's claim, unverified): what `datum check aliases` lists.
+    pub fn aliases_over_commands(&self) -> Result<Vec<(Alias, Option<String>)>> {
+        let mut over = Vec::new();
+        for alias in self.list_user_aliases()? {
+            if !datum_parse::alias::KNOWN_SUBCOMMANDS.contains(&alias.name.as_str()) {
+                continue;
+            }
+            if self
+                .stored_alias(&alias.name)?
+                .is_some_and(|s| s.above_commands())
+            {
+                let author = self.conn.query_row(
+                    &format!("SELECT author FROM entries WHERE slug = ?1 AND {ALIAS_DOC_SQL}"),
+                    params![alias_slug(&alias.name)],
+                    |row| row.get(0),
+                )?;
+                over.push((alias, author));
+            }
+        }
+        Ok(over)
     }
 
     /// Install a kit's aliases, each its own entry write marked with
@@ -288,7 +370,7 @@ impl Db {
                     continue;
                 }
             }
-            self.write_alias_entry(&entry.clone().into_alias(), Some(kit_id))?;
+            self.write_alias_entry(&entry.clone().into_alias(), Some(kit_id), false)?;
             report
                 .outcomes
                 .push((entry.name.clone(), KitAliasOutcome::Installed));
