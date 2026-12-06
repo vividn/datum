@@ -717,6 +717,9 @@ fn run_argv(argv: Vec<String>, line: &str, db: &Db, path: Option<&str>) -> Resul
                 if let Some(hint) = crate::archived_state(pe, db) {
                     anyhow::bail!(hint);
                 }
+                if let Some(hint) = crate::unknown_word(pe, Some(db)) {
+                    anyhow::bail!(hint);
+                }
             }
             Err(e)
         }

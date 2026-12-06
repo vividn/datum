@@ -206,6 +206,12 @@ RUNS):
    `coffee` deletes nothing, and a new hid never starts as a field does
    (its first three characters), so a hid's start stays free.
 
+A word no level has is refused as no command, field, state or hid,
+offering the words near it among the commands, fields, states and aliases
+(`cofee`: did you mean `coffee`?) and `datum setup <word>` to begin
+tracking it. Only that refusal looks for them, so a word that runs pays
+nothing for it.
+
 A backslash reads past every alias of the word, as `\ls` does in a
 shell. Quote it, since a shell takes an unquoted backslash for itself:
 

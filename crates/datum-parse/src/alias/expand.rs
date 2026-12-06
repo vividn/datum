@@ -98,6 +98,13 @@ pub trait Resolver {
     fn hids_starting(&self, _prefix: &str) -> Vec<(String, String)> {
         Vec::new()
     }
+
+    /// Whether a field's name starts with `start`, which is then no hid's
+    /// start (da-lr0nh), so a list naming it says so (da-1h170). False by
+    /// default.
+    fn starts_a_field(&self, _start: &str) -> bool {
+        false
+    }
 }
 
 /// Always returns `None` — used by callers that want to skip alias
@@ -556,6 +563,11 @@ fn entries_starting(word: &str, resolver: &dyn Resolver) -> crate::Result<Option
     let mut hids = Vec::new();
     for (start, entries) in starts.iter().zip(found) {
         match entries.as_slice() {
+            [] if resolver.starts_a_field(start) => {
+                return Err(crate::error::ParseError::InvalidArg(format!(
+                    "'{start}' starts a field's name, so no hid starts with it"
+                )))
+            }
             [] => {
                 return Err(crate::error::ParseError::InvalidArg(format!(
                     "no entry's hid starts with '{start}'"

@@ -85,12 +85,7 @@ pub fn leading_datum(e: &ParseError, rest: &str) -> Option<String> {
 /// archived (da-z6g2s): its alias went with it, and the refusal says why
 /// and how to bring it back.
 pub fn archived_state(e: &ParseError, db: &datum_core::db::Db) -> Option<String> {
-    let ParseError::InvalidArg(m) = e else {
-        return None;
-    };
-    let word = m
-        .strip_prefix("unknown subcommand: '")?
-        .strip_suffix('\'')?;
+    let word = unknown_command(e)?;
     let fields = db.fields_archiving(word).ok()?;
     let quoted = |w: &str| datum_parse::alias::shell_join(&[w.to_string()]);
     let back = format!("--add-state {}", quoted(word));
@@ -105,6 +100,41 @@ pub fn archived_state(e: &ParseError, db: &datum_core::db::Db) -> Option<String>
             fields.join("', '")
         )),
     }
+}
+
+/// The first word no level resolves (da-1h170): it says so, offers the
+/// words near it among the commands and `db`'s fields, states and aliases,
+/// and `setup` to begin tracking it. Only this path reads them, so a word
+/// that resolves pays nothing.
+pub fn unknown_word(e: &ParseError, db: Option<&datum_core::db::Db>) -> Option<String> {
+    let word = unknown_command(e)?;
+    let words = db.and_then(|db| db.first_words().ok()).unwrap_or_default();
+    let commands = datum_parse::alias::KNOWN_SUBCOMMANDS.iter().copied();
+    let near =
+        datum_parse::near::near_misses(word, commands.chain(words.iter().map(String::as_str)));
+    let mut hint = format!("'{word}' is no command, field, state or hid.");
+    if let Some((last, rest)) = near.split_last() {
+        let tick = |w: &String| format!("`{w}`");
+        let rest: Vec<_> = rest.iter().map(tick).collect();
+        let list = match rest.is_empty() {
+            true => tick(last),
+            false => format!("{} or {}", rest.join(", "), tick(last)),
+        };
+        hint.push_str(&format!(" Did you mean {list}?"));
+    }
+    if datum_parse::field_name::check(word).is_ok() {
+        let quoted = datum_parse::alias::shell_join(&[word.to_string()]);
+        hint.push_str(&format!(" To track it: `datum setup {quoted}`"));
+    }
+    Some(hint)
+}
+
+/// The word of an «unknown subcommand» refusal.
+fn unknown_command(e: &ParseError) -> Option<&str> {
+    let ParseError::InvalidArg(m) = e else {
+        return None;
+    };
+    m.strip_prefix("unknown subcommand: '")?.strip_suffix('\'')
 }
 
 /// Drive a captured `argv` through the same path the `datum` binary
@@ -186,17 +216,15 @@ pub fn run(argv: Vec<String>) -> Result<()> {
                 if let Some(result) = render_parse_special(pe, db.as_ref()) {
                     return result;
                 }
-                if let ParseError::InvalidArg(msg) = pe {
-                    if msg.starts_with("unknown subcommand") {
-                        if let Some(()) = try_kit_level2_dispatch()? {
-                            return Ok(());
-                        }
-                        if let Some(hint) =
-                            args::open_existing_db(&argv).and_then(|db| archived_state(pe, &db))
-                        {
-                            anyhow::bail!(hint);
-                        }
+                let unknown = unknown_command(pe).is_some();
+                if unknown {
+                    if let Some(()) = try_kit_level2_dispatch()? {
+                        return Ok(());
                     }
+                }
+                let db = unknown.then(|| args::open_existing_db(&argv)).flatten();
+                if let Some(hint) = db.as_ref().and_then(|db| archived_state(pe, db)) {
+                    anyhow::bail!(hint);
                 }
                 let after = argv
                     .iter()
@@ -207,6 +235,9 @@ pub fn run(argv: Vec<String>) -> Result<()> {
                     })
                     .map_or(&argv[..0], |(i, _)| &argv[i + 1..]);
                 if let Some(hint) = leading_datum(pe, &datum_parse::alias::shell_join(after)) {
+                    anyhow::bail!(hint);
+                }
+                if let Some(hint) = unknown_word(pe, db.as_ref()) {
                     anyhow::bail!(hint);
                 }
             }

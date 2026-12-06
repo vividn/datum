@@ -756,6 +756,10 @@ impl<'a> Resolver for DbAliasResolver<'a> {
             .collect()
     }
 
+    fn starts_a_field(&self, start: &str) -> bool {
+        self.db.field_starting(start).unwrap_or(false)
+    }
+
     fn spec_keys(
         &self,
         field: &str,

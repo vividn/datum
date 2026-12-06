@@ -78,7 +78,7 @@ fn bare_db_is_db_info() {
     let gone = run(&["info"]);
     assert!(!gone.status.success());
     assert!(
-        String::from_utf8_lossy(&gone.stderr).contains("unknown subcommand: 'info'"),
+        String::from_utf8_lossy(&gone.stderr).contains("'info' is no command"),
         "{gone:?}"
     );
 }

@@ -258,7 +258,7 @@ fn retime_and_delete_after_an_alias_take_its_newest_entry_in_its_state() {
             .unwrap();
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(
-            !out.status.success() && err.contains("unknown subcommand"),
+            !out.status.success() && err.contains("'outdoors' is no command"),
             "{err}"
         );
     }

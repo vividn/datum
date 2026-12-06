@@ -96,7 +96,7 @@ fn a_start_of_two_hids_is_refused_naming_both() {
     assert!(!deleted(&db, "abc000000000") && !deleted(&db, "abc111111111"));
     // Two characters are no hid's start, and a list naming one that is no
     // entry's is refused whole.
-    assert!(datum(&db, &["ab"]).2.contains("unknown subcommand"));
+    assert!(datum(&db, &["ab"]).2.contains("'ab' is no command"));
     let (ok, _, err) = datum(&db, &["abc0,zzz", "del"]);
     assert!(!ok && err.contains("'zzz'"), "{err}");
     assert!(!deleted(&db, "abc000000000"));
@@ -127,7 +127,15 @@ fn a_word_starting_a_fields_name_is_no_hid() {
         &[("abc000000000", "coffee"), ("coff00000000", "tea")],
     );
     let (ok, out, err) = datum(&db, &["coff", "del"]);
-    assert!(!ok && err.contains("unknown subcommand"), "{out}{err}");
+    assert!(!ok && err.contains("'coff' is no command"), "{out}{err}");
+    assert!(!deleted(&db, "coff00000000") && !deleted(&db, "abc000000000"));
+    // In a list it is refused as starting a field's name, not as starting
+    // no hid, though one may (da-1h170).
+    let (ok, out, err) = datum(&db, &["abc,coff", "del"]);
+    assert!(
+        !ok && err.contains("'coff' starts a field's name"),
+        "{out}{err}"
+    );
     assert!(!deleted(&db, "coff00000000") && !deleted(&db, "abc000000000"));
 }
 

@@ -57,6 +57,7 @@ pub mod field_name;
 pub mod field_template;
 pub mod help;
 pub mod input;
+pub mod near;
 pub mod parse;
 pub mod shape;
 pub mod spec_keys;

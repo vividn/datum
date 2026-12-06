@@ -207,6 +207,7 @@ mod tz_env;
 mod undo_shared_slug;
 mod undo_stack;
 mod unit_removed;
+mod unknown_word;
 mod untimed_field_is_tracked;
 mod update_cmd;
 mod update_refield_cmd;

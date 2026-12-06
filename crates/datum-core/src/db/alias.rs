@@ -291,6 +291,25 @@ impl Db {
         }))
     }
 
+    /// The words a line may start with besides the commands: each field's
+    /// own word, each state it lists, and every stored alias, the person's
+    /// and a kit's. Not a spec's derived `<field>e`, which da-oklbf removes.
+    /// Reads every spec, so only a word no level knows asks (da-1h170).
+    pub fn first_words(&self) -> Result<Vec<String>> {
+        // The reserved field's word runs in every database, spec or none.
+        let mut words = vec![TIMEZONE_FIELD.to_string()];
+        for spec in self.stored_specs("")? {
+            if !spec.no_autoalias && !datum_parse::field_template::is_template(&spec.field) {
+                words.push(spec.field.clone());
+            }
+            let archived = spec.archived_states();
+            let listed = spec.allowed_states.iter().flatten();
+            words.extend(listed.filter(|s| !archived.contains(s)).cloned());
+        }
+        words.extend(self.list_user_aliases()?.into_iter().map(|a| a.name));
+        Ok(words)
+    }
+
     /// Delete a user or kit alias: a SOFT delete, as `datum del` makes, so
     /// it travels to the other devices and `undo` brings it back. Returns
     /// the deleted entry's hid, `None` when there was no such alias.
