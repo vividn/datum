@@ -1211,7 +1211,7 @@ describe('the command on its frame’s top border hides the border behind it', (
 					const png = (await page.screenshot({ clip, scale: 'device' })).toString('base64');
 					const drawn = await page.evaluate(
 						async ([b64, at, clip]) => {
-							const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+							const img = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'image/png' }));
 							const ctx = new OffscreenCanvas(img.width, img.height).getContext('2d');
 							ctx.drawImage(img, 0, 0);
 							const px = (x, y) => [...ctx.getImageData(Math.round(x * at.dpr), y, 1, 1).data.slice(0, 3)];

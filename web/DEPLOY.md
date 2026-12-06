@@ -268,6 +268,23 @@ curl -sI https://datum.day/ | grep -i cross-origin
 
 In the browser, `crossOriginIsolated` says what the page got.
 
+### The Content-Security-Policy and framing (da-j9iix)
+
+Set in the same rule, and kept on when isolation is switched off:
+
+- `Content-Security-Policy` = `default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https: wss:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'`
+
+`web/scripts/csp.mjs` is where it comes from, each opening named for what needs it, and a test holds
+this line to it. Every test's preview enforces it and fails on any refusal (`web/vite.config.ts`).
+`frame-ancestors` is `'self'`, not `'none'`, because the docs play a widget's demos in frames of `/demo`.
+Its `'unsafe-inline'` in `script-src` is for the shell's bootstrap alone: each build writes a meta
+policy naming that script's hash, and a page obeys both. No `X-Frame-Options`: every browser that
+runs the app reads `frame-ancestors`.
+
+```sh
+curl -sI https://datum.day/ | grep -i content-security-policy
+```
+
 ## Step 5: mark it beta
 
 Already in the app — a persistent banner stating it is early software and that entries live

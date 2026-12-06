@@ -276,7 +276,7 @@ async function hatched(page) {
 	const zone = page.locator(`${TODAY} svg.svg .dead-zone:not(.behind *)`);
 	const png = await zone.screenshot();
 	return page.evaluate(async (b64) => {
-		const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+		const img = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'image/png' }));
 		const ctx = new OffscreenCanvas(img.width, img.height).getContext('2d');
 		ctx.drawImage(img, 0, 0);
 		const px = ctx.getImageData(0, 0, img.width, img.height).data;

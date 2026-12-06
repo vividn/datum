@@ -398,7 +398,7 @@ export const heard = ({ page }, key = 'dayHeight') =>
 
 /** Wait until the tree has heard `want` for `key`. */
 export const heardIs = ({ page }, want, key = 'dayHeight') =>
-	page.waitForFunction(`(${stripSettings})().${key} === ${JSON.stringify(want)}`);
+	until(() => page.evaluate(stripSettings).then((s) => s[key]), (v) => v === want);
 
 /** Tell the strip's owner — the root tab in front's — some settings, as a saved layout would. */
 export const say = ({ page }, settings) =>
