@@ -246,3 +246,42 @@ fn a_vault_key_sealed_to_a_small_order_key_is_refused() {
     assert!(sealed.unwrap_err().contains("small-order"));
     assert!(super::super::seal_grant(&key(2), &json!({})).is_ok());
 }
+
+/// A `role` record removes its member from the audiences it held before and
+/// holds no longer (da-cw9hh): a full member made an unfiltered reader keeps
+/// `all` and leaves every filtered one, a reader made a full member loses
+/// nothing, and a reader given a filter leaves `all`.
+#[test]
+fn a_role_change_removes_only_the_audiences_it_takes_away() {
+    let (mut log, [a, b, r, ..]) = base();
+    let dx = key(21);
+    let (all, own) = (epoch(), epoch());
+    for to in [&a, &b, &r] {
+        log.add(&a, vk(&all, ALL, to));
+    }
+    // A filtered audience's epoch not sealed to b: only the removal ends it.
+    for to in [&a, &dx] {
+        log.add(&a, vk(&own, &dx, to));
+    }
+    let chosen =
+        |log: &Log, audience: &str| log.chain().vault_epoch(audience).map(|k| k.epoch.clone());
+    assert_eq!(chosen(&log, ALL), Some(key_id(&all)));
+    assert_eq!(chosen(&log, &dx), Some(key_id(&own)));
+    log.add(&a, json!({"type": "role", "endpoint": b, "role": "reader"}));
+    assert_eq!(chosen(&log, ALL), Some(key_id(&all)), "b reads all still");
+    assert_eq!(
+        chosen(&log, &dx),
+        None,
+        "b holds the filtered audience no more"
+    );
+    log.add(&a, json!({"type": "role", "endpoint": r, "role": "member"}));
+    assert_eq!(
+        chosen(&log, ALL),
+        Some(key_id(&all)),
+        "a promotion removes nothing"
+    );
+    let coffee =
+        json!({"type": "role", "endpoint": b, "role": "reader", "fields": ["coffee"], "of": 1});
+    log.add(&a, coffee);
+    assert_eq!(chosen(&log, ALL), None, "b, filtered, holds all no more");
+}

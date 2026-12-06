@@ -95,12 +95,36 @@ impl VaultKey {
     }
 }
 
-/// A holder's removal: the record that removed it, and the audience it
-/// held, none for every one (a full member's).
+/// What a holder holds: every audience, a full member's, or one.
+#[derive(Debug, Clone)]
+pub(super) enum Held {
+    Every,
+    One(String),
+}
+
+impl Held {
+    fn holds(&self, audience: &str) -> bool {
+        match self {
+            Held::Every => true,
+            Held::One(a) => a == audience,
+        }
+    }
+}
+
+/// A holder's removal: the record that removed it, what it held before, and
+/// what it holds still after a `role` record (da-cw9hh).
 #[derive(Debug, Clone)]
 pub(super) struct Removal {
     at: (String, i64),
-    audience: Option<String>,
+    held: Held,
+    kept: Option<Held>,
+}
+
+impl Removal {
+    /// Whether it removed a holder of `audience`.
+    fn of(&self, audience: &str) -> bool {
+        self.held.holds(audience) && !self.kept.as_ref().is_some_and(|k| k.holds(audience))
+    }
 }
 
 /// A filter that passes every field at every time: the audience `all`'s.
@@ -178,9 +202,7 @@ impl Chain {
     /// makes one ([`Db::vault_new_epoch`]), any other copy waits.
     pub fn vault_epoch(&self, audience: &str) -> Option<&VaultKey> {
         let now = now();
-        let removals: Vec<&Removal> = (self.removals.iter())
-            .filter(|r| r.audience.as_deref().is_none_or(|a| a == audience))
-            .collect();
+        let removals: Vec<&Removal> = (self.removals.iter()).filter(|r| r.of(audience)).collect();
         let mut epochs: BTreeMap<&str, Vec<&VaultKey>> = BTreeMap::new();
         for k in self.vault_keys.iter().filter(|k| k.audience == audience) {
             epochs.entry(&k.epoch).or_default().push(k);
@@ -249,29 +271,45 @@ impl Chain {
         Ok(())
     }
 
-    /// The audience `op` would remove a holder of, if it removes one: none,
-    /// every audience. Read before it folds, so what the holder held then.
-    pub(super) fn removes(&self, op: &Op) -> Option<Option<String>> {
-        let r = &op.effect;
-        let key = match r["type"].as_str()? {
-            "leave" => op.endpoint.as_str(),
-            "revoke" | "purge" | "erase" | "role" => r["endpoint"].as_str()?,
-            // A standing again replaces the one before.
-            "revoke_standing" | "standing" => r["device"].as_str()?,
-            _ => return None,
-        };
+    /// What `key` holds at `hlc`, if it holds anything.
+    fn held(&self, key: &str, hlc: &str) -> Option<Held> {
         match self.vault_member(key) {
-            true => Some(None),
-            false => self.audience_of(key, &op.hlc).map(Some),
+            true => Some(Held::Every),
+            false => self.audience_of(key, hlc).map(Held::One),
         }
     }
 
-    /// Note `op`, taken, as a removal of what [`Chain::removes`] read.
-    pub(super) fn removed(&mut self, op: &Op, removes: Option<Option<String>>) {
-        if let Some(audience) = removes {
-            let at = (op.endpoint.clone(), op.seq);
-            self.removals.push(Removal { at, audience });
+    /// The holder `op` would remove, if it removes one.
+    fn subject(op: &Op) -> Option<&str> {
+        let r = &op.effect;
+        match r["type"].as_str()? {
+            "leave" => Some(op.endpoint.as_str()),
+            "revoke" | "purge" | "erase" | "role" => r["endpoint"].as_str(),
+            // A standing again replaces the one before.
+            "revoke_standing" | "standing" => r["device"].as_str(),
+            _ => None,
         }
+    }
+
+    /// What the holder `op` would remove held, if it removes one. Read
+    /// before it folds, so what the holder held then.
+    pub(super) fn removes(&self, op: &Op) -> Option<Held> {
+        self.held(Self::subject(op)?, &op.hlc)
+    }
+
+    /// Note `op`, taken, as a removal of what [`Chain::removes`] read. A
+    /// `role` record removes its member from the audiences it held before
+    /// and holds no longer, read after it folds: a full member made an
+    /// unfiltered reader keeps `all`, a reader made a full member loses
+    /// nothing (da-cw9hh).
+    pub(super) fn removed(&mut self, op: &Op, removes: Option<Held>) {
+        let Some(held) = removes else { return };
+        let kept = match op.effect["type"] == "role" {
+            true => Self::subject(op).and_then(|k| self.held(k, &op.hlc)),
+            false => None,
+        };
+        let at = (op.endpoint.clone(), op.seq);
+        self.removals.push(Removal { at, held, kept });
     }
 
     /// Every vault key taken whose writer says it saw `op`, folded after it,
