@@ -34,6 +34,7 @@ import { fields } from './layout/engine.js';
 import { KINDS, WHOLE, titleOf, type Invite } from './layout/registry.js';
 import { leavePlace, open } from './layout/shell.js';
 import { withDb } from './database.js';
+import { leave } from './back.js';
 import { cameFrom } from './tutorial.js';
 
 export interface Stop {
@@ -222,7 +223,7 @@ export function leaveTutorial(): void {
 	try {
 		sessionStorage.setItem(NEXT, 'switcher');
 	} catch {}
-	location.assign(withDb('/', cameFrom()));
+	void leave(withDb('/', cameFrom()));
 }
 
 /** The tour a load was asked for, shown once its stop is drawn: the switcher's. */

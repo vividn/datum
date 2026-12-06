@@ -89,6 +89,8 @@ import { initDb } from '#lib/db.ts';
 import { installTutorialKit, loudly, settingUpQuietly, setUpTutorial } from '#lib/tutorial.ts';
 import { dbPurgeArgv } from '#lib/calls.ts';
 import { cliError } from '#lib/run.ts';
+import { showTabs, switched } from '#lib/back.ts';
+import { page } from '$app/state';
 import type { Layout, NodeId, Pane, Split, Tab, Widget } from './types.js';
 import { LAYOUT_VERSION, ROOT_KEYS, isSplit, isWidget } from './types.js';
 import { apply, layout, loaded, replay } from './current.js';
@@ -543,7 +545,6 @@ const places = new Set<string>();
 
 const forget = (name: string) => {
 	places.delete(name);
-	if (pushedFor === name) pushedFor = null;
 	previews.update((open) => {
 		const rest = new Set(open);
 		rest.delete(name);
@@ -790,7 +791,6 @@ export function boot(): Promise<void> {
 		// after it. The list is the same on every device (da-u7vz8): what
 		// follows the device is `collect`'s tree (`device`, da-lsjs9).
 		settle();
-		addEventListener('popstate', onPopState);
 		onExternalChange(followSaves, '_internal');
 		// A kit installed in another tab — into the data db — changes what
 		// the names mean here too. This page's data db (da-vk1x): under
@@ -1064,19 +1064,12 @@ export const inPlace = (): boolean => {
 };
 
 /**
- * The place whose history entry is the one the browser is on, if any: the
- * entry `openPlace` pushed. Named, not a flag, so that leaving one place for
- * another — or keeping it — never pops an entry that is not its own.
- */
-let pushedFor: string | null = null;
-
-/**
  * The place open as a MODAL (da-jozgv), or null. vividn, 2026-09-29: «I think
  * this is good on mobile, but the experience on desktop is not great … I
  * would still have it be a modal on desktop». So on a desktop `openPlace`
  * sets this and `PlaceModal.svelte` draws it over the page; on a phone it
- * stays a tab. It carries the place's NAME, which is what `pushedFor` and
- * the tab path mean by it, and the one widget that name resolves to — a
+ * stays a tab. It carries the place's NAME, which is what the tab path
+ * means by it, and the one widget that name resolves to — a
  * place need not be named after its kind (`dayview` is a `daystrip`).
  */
 export const modalPlace = writable<{ name: string; widget: Widget } | null>(null);
@@ -1093,8 +1086,8 @@ export const besideBar = derived(modalPlace, (place) => place?.name === 'setup')
  * with `asTab`, a TRANSIENT tab — its built-in layout, italic, written
  * nowhere — put immediately right of the tab you are on, and slid onto.
  * Leaving it closes it (below); `Keep tab` keeps it. The browser's back is
- * the way back from either, so each pushes a history entry — the modal's
- * handed on to the tab its `Open as tab` opens.
+ * the way back from either (#lib/back.ts): the modal's sheet is a step, and
+ * so is the tab, pushed before it slides in.
  */
 export async function openPlace(kind: string, asTab = false): Promise<void> {
 	await boot();
@@ -1109,18 +1102,8 @@ export async function openPlace(kind: string, asTab = false): Promise<void> {
 	// The widget the tab would hold, resolved as the tab resolves it; a place
 	// that is more than one widget is a tab on a desktop too.
 	const widget = asTab || phone() ? null : soleWidget(loadDraft(name) ?? (await resolve(name)));
-	const { pushState, replaceState } = await import('$app/navigation');
-	// A modal open already has the entry; what opens next takes it over.
-	const handed = get(modalPlace)?.name === pushedFor && pushedFor !== null;
-	// Kit 3's push resolves the route first, so it lands only once awaited.
-	const enter = (place: string) => (handed ? replaceState : pushState)('', { place });
-	if (widget) {
-		// Straight from the modal open to this one, which keeps its dialog.
-		await enter(name);
-		pushedFor = name;
-		modalPlace.set({ name, widget });
-		return;
-	}
+	// Straight from the modal open to this one, which keeps its dialog.
+	if (widget) return modalPlace.set({ name, widget });
 	modalPlace.set(null);
 	const tab = await openTab(name, new Set(allIds(get(layout))));
 	if (!tab) return;
@@ -1135,26 +1118,16 @@ export async function openPlace(kind: string, asTab = false): Promise<void> {
 		});
 	});
 	settle();
-	// The entry is this place's BEFORE the tab switches: under reduced motion
-	// the switch is at once, and the closer of the place it leaves must not
-	// take this entry for its own (vremya on #349).
-	await enter(name);
-	pushedFor = name;
+	// The entry is this place's BEFORE the tab switches: a back pressed while
+	// it slides in returns (da-hoqfg), and under reduced motion the switch is
+	// at once, and the place it leaves must not take this entry for its own
+	// (vremya on #349).
+	await switched(tab.id, 'step');
 	sliding.set(tab.id);
 }
 
-/**
- * The modal place closed — ×, Escape, the backdrop. Its history entry goes
- * with it, and the pop that follows is what clears `modalPlace`, so that
- * pop is never read as a back out of a place tab underneath.
- */
-export function closeModalPlace(): void {
-	const open = get(modalPlace);
-	if (open === null) return;
-	if (pushedFor !== open.name) return modalPlace.set(null);
-	pushedFor = null;
-	history.back();
-}
+/** The modal place closed — ×, Escape, the backdrop — or closing: its sheet takes its history entry. */
+export const closeModalPlace = (): void => modalPlace.set(null);
 
 /**
  * The one widget a layout is, if it is one and this build draws its kind —
@@ -1167,21 +1140,31 @@ function soleWidget(l: Layout | null): Widget | null {
 	return content && isWidget(content) && KINDS[content.kind] ? content : null;
 }
 
-// A place closes when it is left, however: a swipe, a tap on another tab,
-// the browser's back. The history entry it pushed goes with it.
+// A root tab switched to is a step back undoes (da-iw3j8), and a place
+// closes when it is left, however: a swipe, a tap on another tab, the
+// browser's back. The history entry it pushed goes with it. A tab closed,
+// or the tree built again, leaves none to go back to.
 let front: NodeId | undefined;
 layout.subscribe(($layout) => {
 	const was = front;
 	front = $layout.root.tabs[$layout.root.active]?.id;
-	if (was === undefined || was === front) return;
+	if (front === undefined || was === front) return;
 	const left = $layout.root.tabs.findIndex((t) => t.id === was);
 	const name = $layout.root.tabs[left]?.layout;
-	if (name === undefined || !places.has(name)) return;
-	apply((l) => closeTab(l, l.root.id, left));
-	if (pushedFor === name) {
-		pushedFor = null;
-		history.back();
-	}
+	const place = name !== undefined && places.has(name);
+	if (place) apply((l) => closeTab(l, l.root.id, left));
+	// A page reached by its own URL (routes/[name]) is its load's entry, which
+	// the route then gives to the root: a tab it opens is no step of its own.
+	void switched(front, place ? 'leave' : left >= 0 && page.route.id === '/' ? 'step' : 'stand');
+});
+
+// A back brings its entry's tab forward, sliding as a swipe back does: after
+// a place still sliding in, if it is (da-hoqfg), which then closes as it is left.
+showTabs((id) => {
+	if (!get(layout).root.tabs.some((t) => t.id === id)) return false;
+	if (id !== front) unmaximize();
+	sliding.set(id);
+	return true;
 });
 
 /**
@@ -1192,18 +1175,6 @@ layout.subscribe(($layout) => {
 export function leavePlace(): void {
 	if (get(modalPlace) !== null) closeModalPlace();
 	else if (inPlace()) activate(Math.max(0, get(layout).root.active - 1));
-}
-
-/** The browser's back, from a place: back to the tab it opened beside. */
-function onPopState(): void {
-	const name = pushedFor;
-	pushedFor = null;
-	if (get(modalPlace) !== null) return modalPlace.set(null);
-	const { tabs, active } = get(layout).root;
-	// The place in front, or one still sliding in (da-hoqfg): the frame lands
-	// that slide first, then this one, and the place closes as it is left.
-	const at = inPlace() ? active : tabs.findIndex((t) => t.layout === name);
-	if (at >= 0) sliding.set(tabs[Math.max(0, at - 1)].id);
 }
 
 /**

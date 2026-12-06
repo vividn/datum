@@ -16,6 +16,8 @@
 // `browser = false`, which is the honest value there. `database.ts`,
 // `changes.ts`, `cliStore.ts` and `storageState.ts` import it, so without
 // this nothing that reaches `run.ts` loads in node at all (da-mgxdt).
+// `$app/navigation` and `$app/state` are the way back's (`back.ts`, da-iw3j8),
+// which `changes.ts` and the shell reach: a history that never moves, on `/`.
 //
 // One copy, because three files needed the same fix and a fourth wanted the
 // hook: a rule kept in three places is a rule that gets fixed in one of them.
@@ -24,6 +26,11 @@ import { registerHooks } from 'node:module';
 
 const EMPTY_MODULE = 'data:text/javascript,export default {}';
 const APP_ENV = 'data:text/javascript,export const browser = false';
+const APP = {
+	'$app/env': APP_ENV,
+	'$app/navigation': 'data:text/javascript,export const pushState = () => {}; export const replaceState = () => {}',
+	'$app/state': `data:text/javascript,export const page = { route: { id: '/' }, state: {} }`
+};
 
 /** Register the resolve hook, and define what vite defines for a test build:
  * `__DATUM_TEST_LEVERS__`, so sync's levers read here as in `pnpm test`'s build (da-ha2pe). */
@@ -32,7 +39,7 @@ export function resolveLibAsSource() {
 	registerHooks({
 		resolve(specifier, context, next) {
 			if (specifier.endsWith('.svelte')) return { url: EMPTY_MODULE, shortCircuit: true };
-			if (specifier === '$app/env') return { url: APP_ENV, shortCircuit: true };
+			if (specifier in APP) return { url: APP[specifier], shortCircuit: true };
 			const parent = context.parentURL;
 			const ours = specifier.startsWith('.') && parent?.includes('/src/lib/') && !new URL(specifier, parent).pathname.includes('/src/lib/vendor/');
 			return next(ours ? specifier.replace(/\.js$/, '.ts') : specifier, context);

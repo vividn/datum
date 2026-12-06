@@ -70,6 +70,7 @@
 	import PaneMenu from '#lib/layout/PaneMenu.svelte';
 	import type { Item } from '#lib/layout/menu.ts';
 	import { currentDb, DEFAULT_DB, INTERNAL_DB, withDb } from '#lib/database.ts';
+	import { leave } from '#lib/back.ts';
 	import { ask, askSwitch, choose } from '#lib/confirm.ts';
 	import { listDatabases } from '#lib/databases.ts';
 	import { enterTutorial } from '#lib/tutorial.ts';
@@ -154,7 +155,7 @@
 	function open(name: string): void {
 		if (name === db) return;
 		if (name === TUTORIAL_DB) enterTutorial(db);
-		location.assign(withDb(location.pathname, name));
+		void leave(withDb(location.pathname, name));
 	}
 
 	/**

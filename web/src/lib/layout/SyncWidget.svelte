@@ -80,6 +80,7 @@
 	import AgentForm from './AgentForm.svelte';
 	import { onAnyChange } from '#lib/changes.ts';
 	import { currentDb, INTERNAL_DB, withDb } from '#lib/database.ts';
+	import { leave as load } from '#lib/back.ts';
 	import { listDatabases } from '#lib/databases.ts';
 	import { deliverMs, inviting, joinLink, pendingWords, suggestedLabel, syncConnect, syncedSince, syncNow, syncOffer, syncAccountRecord, passkeySignIn, readRecordSigned, recognise, signedInWith, recordSigned, RECORD_KEPT_MS, signedIn, syncLogin, syncStates, ticketAbout, type Invite, type SyncState } from '#lib/sync.ts';
 	import {
@@ -512,7 +513,7 @@
 			if (into === db) return void (join = { ...j, done });
 			// The page opens on the database joined, so what came in is what is shown (da-bedyz).
 			joinedInto.set(done);
-			location.assign(withDb(routed('/sync/join'), into));
+			void load(withDb(routed('/sync/join'), into));
 		});
 
 	async function doing(what: () => Promise<unknown>): Promise<void> {

@@ -13,6 +13,7 @@
 	seconds dropped; Escape or cancel picks nothing.
 -->
 <script lang="ts">
+	import { stepped } from '#lib/back.ts';
 	import { onMount } from 'svelte';
 	import { act } from './act.js';
 	import { run } from './run.js';
@@ -118,7 +119,7 @@
 	}
 </script>
 
-<dialog class="picker" data-time-picker bind:this={dialog} {onclose}>
+<dialog class="picker" data-time-picker bind:this={dialog} {@attach stepped} {onclose}>
 	<form method="dialog" onsubmit={(e) => (e.preventDefault(), void done())}>
 		<input
 			data-picker-typed

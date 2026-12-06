@@ -17,8 +17,9 @@
 	A PLACE on a desktop opens in one too (da-jozgv, layout/PlaceModal.svelte):
 	`widget` sizes it for a widget's box, the `head` slot carries its
 	`Open as tab` beside the ×, and `onclose` tells the owner when it closes
-	by any road (the ×, Escape, the backdrop), since a place's history entry
-	has to go with it.
+	by any road (the ×, Escape, the backdrop). Open, a sheet is a step the
+	browser's back undoes, and closed by any road the step goes with it, as
+	every modal `<dialog>`'s does (#lib/back.ts, da-iw3j8).
 
 	The setup place's opens `beside` the bar (da-njt0f), vividn, 2026-11-12:
 	«Bar live over setup». A modal makes the rest of the page inert, the
@@ -29,6 +30,7 @@
 	bar's. Every other sheet stays modal.
 -->
 <script lang="ts">
+	import { stepped } from '#lib/back.ts';
 	import type { Snippet } from 'svelte';
 
 	interface Props {
@@ -91,7 +93,7 @@
 		tabindex={beside ? -1 : undefined}
 		{onkeydown}
 		{...rest}
-		bind:this={sheet}
+		bind:this={sheet} {@attach stepped}
 		onclose={() => ((open = false), onclose?.())}
 		onpointerdown={(e) => (outside = e.target === sheet)}
 		onclick={(e) => outside && e.target === sheet && sheet?.close()}

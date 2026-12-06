@@ -18,6 +18,7 @@
 
 import { endArgv, ignoreArgv, nowArgv, specShowArgv, trackArgv, tutorialAliasArgv, tutorialKitArgv } from './calls.js';
 import { currentDb, DEFAULT_DB, withDb } from './database.js';
+import { leave } from './back.js';
 import { FROZEN_AT } from './dbProtocol.js';
 import { LESSONS, TUTORIAL_DB, type Lesson } from './layout/defaults.js';
 import type { Layout } from './layout/types.js';
@@ -157,5 +158,5 @@ export function cameFrom(): string {
  */
 export function openTutorial(): void {
 	enterTutorial();
-	location.assign(withDb('/', TUTORIAL_DB));
+	void leave(withDb('/', TUTORIAL_DB));
 }

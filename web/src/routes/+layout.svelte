@@ -45,8 +45,12 @@
 	import { colorOf, currentDb, DEFAULT_DB, INTERNAL_DB, refusedDb } from '#lib/database.ts';
 	import { browser } from '$app/env';
 	import { page } from '$app/state';
+	import { landed } from '#lib/back.ts';
 
 	let { children }: { children?: Snippet } = $props();
+
+	// A back or a forward: where it landed (da-iw3j8).
+	$effect(() => landed(page.state));
 
 	// `?db=<name>` (da-vk1x). Off `page.url` rather than `location`, so a
 	// client-side navigation that changes the query re-renders the title and

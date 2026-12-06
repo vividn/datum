@@ -88,6 +88,11 @@
 	/** Whether the form holds edits nobody saved (`dirty`, FieldForm.svelte), and a spec's save of them. */
 	let dirty = $state(false);
 	let pending: Save | null = $state.raw(null);
+	/**
+	 * Cancel's: what it dropped, which the form may offer again as it goes, is not saved by the leaving it
+	 * starts, now that a place closes at once (da-iw3j8). Until the next read.
+	 */
+	let dropped = false;
 	/** Whether the form holds no field yet (`empty`, FieldForm.svelte): a name typed in manual setup is one, read before it is saved. */
 	let empty = $state(true);
 	/** The spec's walk along its history: its entry, the version the walk began at, and the one it is at. */
@@ -169,6 +174,7 @@
 		walk = trail;
 		readFor = asked;
 		read++;
+		dropped = false;
 	}
 
 	/** The spec's history as a walk at its newest version, or none (a spec only a template gives). */
@@ -184,7 +190,7 @@
 
 	/** Run the save of what the form holds unsaved, if it is a spec's: what leaving it does. */
 	async function flush(): Promise<void> {
-		const save = pending;
+		const save = dropped ? null : pending;
 		pending = null;
 		if (save) await press(save.argv);
 	}
@@ -267,6 +273,7 @@
 		// The form's own save of its edits is cleared, so the read after it does not run it again,
 		// and Cancel drops them; another command leaves them pending, for that read to save.
 		if (!save || saving) pending = null;
+		dropped = !save;
 		const result = save && (await press(save.argv));
 		answerField(result);
 		// Refused, the form stays as it was, to be put right; and a reader who

@@ -24,6 +24,7 @@
 	account's or local (da-wfa65). `onclose` hears where it was left.
 -->
 <script lang="ts">
+	import { stepped } from '#lib/back.ts';
 	import { onMount, untrack } from 'svelte';
 
 	interface Props {
@@ -58,7 +59,7 @@
 
 <dialog
 	class="ask"
-	bind:this={dialog}
+	bind:this={dialog} {@attach stepped}
 	onclose={() => onclose(dialog.returnValue === OK && (answer || optional) ? answer : null, on)}
 >
 	<form method="dialog">

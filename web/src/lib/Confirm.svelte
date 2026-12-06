@@ -11,6 +11,7 @@
 	or not, and every action is the accent.
 -->
 <script lang="ts">
+	import { stepped } from '#lib/back.ts';
 	import { onMount } from 'svelte';
 	import { act, type ActKind } from './act.js';
 	import { ansiSpans } from './ansi.js';
@@ -50,7 +51,7 @@
 	class="confirm"
 	class:danger
 	style:--act={danger === 'action' ? 'var(--error)' : 'var(--accent)'}
-	bind:this={dialog}
+	bind:this={dialog} {@attach stepped}
 	onclose={() => {
 		const pressed = typed === name && [action, ...also].includes(dialog.returnValue) ? dialog.returnValue : null;
 		onchose?.(pressed);

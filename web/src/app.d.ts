@@ -6,6 +6,11 @@ declare global {
 		// interface Locals {}
 		// interface PageData {}
 		// interface Platform {}
+		/** A history entry the page pushed (#lib/back.ts): its index, and the load that pushed it. */
+		interface PageState {
+			back?: number;
+			load?: string;
+		}
 	}
 
 	// Injected by vite at build time (see vite.config.ts). Inside `declare

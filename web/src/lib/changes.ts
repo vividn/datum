@@ -16,6 +16,7 @@
  */
 import { browser } from '$app/env';
 import { currentDb, withDb } from './database.js';
+import { leave } from './back.js';
 
 const CHANNEL = 'datum-db-changes';
 
@@ -133,7 +134,7 @@ function follow(from: string, to: string): void {
 	if (currentDb() !== from) return;
 	renamedAway.add(from);
 	// In its place: the way back would be a new navigation to the old name, and make it again.
-	location.replace(withDb(location.pathname, to));
+	void leave(withDb(location.pathname, to), true);
 }
 
 /**

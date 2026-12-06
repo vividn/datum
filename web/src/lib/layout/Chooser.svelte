@@ -37,6 +37,7 @@
 	changing nothing.
 -->
 <script lang="ts">
+	import { stepped } from '#lib/back.ts';
 	import { onMount } from 'svelte';
 	import { act } from '#lib/act.ts';
 	import { CHANGE } from './menu.js';
@@ -75,7 +76,7 @@
 <dialog
 	class="chooser"
 	aria-label={CHANGE}
-	bind:this={dialog}
+	bind:this={dialog} {@attach stepped}
 	onclose={() => onclose(chosen)}
 	onclick={(e) => e.target === dialog && dialog.close()}
 >

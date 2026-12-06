@@ -48,8 +48,16 @@ const rootContent = (page) => page.locator('section.root > .content');
 /** The modal a place opens on a desktop. */
 const modal = (page, kind = 'sync') => page.locator(`dialog.sheet[open][data-place="${kind}"]`);
 
-/** Whether the history entry the browser is on is a place's: Kit keeps its state serialized inside it. */
-const onPlaceEntry = (page) => page.evaluate(() => /\\?"place\\?"/.test(JSON.stringify(history.state ?? null)));
+/**
+ * The history entry the browser is on, as #lib/back.ts numbers them: 0 for one it did not push. Kit keeps its
+ * state inside the entry, serialized by devalue: an array whose first item maps each key to its value's index.
+ */
+const depth = (page) =>
+	page.evaluate(() => {
+		const held = history.state?.['sveltekit:metadata']?.state;
+		const values = held ? JSON.parse(held) : [];
+		return values[0]?.back === undefined ? 0 : values[values[0].back];
+	});
 
 /** Open the place `kind` and wait for it to have slid in: a tap during the slide is a tap on the tab it left. */
 async function openPlace(page, kind) {
@@ -89,6 +97,7 @@ const phone = sharedApp(PHONE);
 describe('a place on a desktop', () => {
 	test('the Sync button opens it in a modal, not a tab, and the browser’s back closes it', async () => {
 		await onDesktop(async ({ page, errors }) => {
+			const was = await depth(page);
 			const sync = page.locator('.bar.commands [data-command="sync"]');
 			assert.equal((await sync.innerText()).trim(), 'sync');
 			assert.equal(await sync.getAttribute('data-act'), 'open');
@@ -100,7 +109,7 @@ describe('a place on a desktop', () => {
 			assert.equal(await pane.count(), 1);
 			assert.equal(await pane.locator('h2').isVisible(), false);
 			assert.deepEqual(await rootTabs(page), ['main']);
-			assert.ok(await onPlaceEntry(page), 'opening it pushed no history entry');
+			await until(() => depth(page), (at) => at === was + 1);
 			await page.goBack();
 			await modal(page).waitFor({ state: 'detached' });
 			assert.deepEqual(await rootTabs(page), ['main']);
@@ -115,11 +124,13 @@ describe('a place on a desktop', () => {
 	]) {
 		test(`${how} closes it, and takes its history entry with it`, async () => {
 			await onDesktop(async ({ page }) => {
+				const was = await depth(page);
 				await page.evaluate(() => window.datum.shell.openPlace('sync'));
 				await modal(page).locator('.sync header').waitFor();
+				await until(() => depth(page), (at) => at === was + 1);
 				await close(page);
 				await modal(page).waitFor({ state: 'detached' });
-				await until(() => onPlaceEntry(page), (on) => !on);
+				await until(() => depth(page), (at) => at === was);
 				assert.deepEqual(await rootTabs(page), ['main']);
 			});
 		});
@@ -141,7 +152,7 @@ describe('a place on a desktop', () => {
 				// The modal's entry was handed on, not a second one pushed: one back is the way home.
 				await page.goBack();
 				await until(() => rootTabs(page), (t) => t.join() === 'main,tail');
-				assert.equal(await onPlaceEntry(page), false);
+				assert.equal(await depth(page), 0);
 			},
 			{ ...DESKTOP, ...opened('main', 'tail') }
 		);
@@ -152,13 +163,14 @@ describe('a place on a desktop', () => {
 	// the same spelling. `dayview` is `only('dayview', 'daystrip', …)`.
 	test('a place whose name is not its kind opens the widget its layout holds', async () => {
 		await onDesktop(async ({ page }) => {
+			const was = await depth(page);
 			await page.evaluate(() => window.datum.shell.openPlace('dayview'));
 			const dayview = modal(page, 'dayview');
 			await dayview.locator('.strip .today-line').waitFor();
 			assert.equal((await dayview.locator('.sheet-head > span').innerText()).trim(), 'dayview');
 			await dayview.locator('.sheet-head .close').click();
 			await dayview.waitFor({ state: 'detached' });
-			await until(() => onPlaceEntry(page), (on) => !on);
+			await until(() => depth(page), (at) => at === was);
 		});
 	});
 
