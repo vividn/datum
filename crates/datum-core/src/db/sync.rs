@@ -115,8 +115,8 @@ use chain::{Chain, Filter, CHAIN_HID};
 pub use debug::DebugConflicts;
 pub use diagnose::{on_refold, row_diff, FoldCheck, Named, Orphan, Stale};
 pub use join::PendingJoin;
-use provisional::spans;
 pub use provisional::Runs;
+use provisional::{holds, spans};
 pub(crate) use refused::UNWRITTEN;
 use refused::{of_the_moment, refuse, UNWRITTEN_BY};
 pub use rejoin::Reentry;
@@ -3128,7 +3128,8 @@ impl Db {
     /// filtered reader's lines are not cut. Each signed op at a seq in
     /// `asked`, which the peer holds only provisionally
     /// ([`Db::sync_provisional`]), goes too, whatever `since` says; a stub
-    /// held here goes nowhere (da-x5k3x).
+    /// held here goes nowhere (da-x5k3x). A request naming more than
+    /// [`provisional::MOST_ASKED`] runs is refused whole (da-f3ee1).
     pub fn sync_ops_round(
         &self,
         since: &BTreeMap<String, i64>,
@@ -3137,6 +3138,8 @@ impl Db {
         peer: Option<&str>,
         limit: Option<usize>,
     ) -> Result<Vec<String>> {
+        // Refused whole, before anything is read, where it names too many.
+        let merged = provisional::asked(asked)?;
         self.sync_sign_baselines(since, None)?;
         let mine = endpoint(&self.conn)?;
         // A reader or a writer never relays: it serves its own ops alone.
@@ -3164,11 +3167,7 @@ impl Db {
                 !(own_only && e != mine || applied == 2 && chain.member(e).is_none())
             };
             let lacks = |e: &str, seq: i64| seq > since.get(e).copied().unwrap_or(0);
-            let asks = |e: &str, seq: i64| {
-                asked
-                    .get(e)
-                    .is_some_and(|r| r.iter().any(|[a, b]| (*a..=*b).contains(&seq)))
-            };
+            let asks = |e: &str, seq: i64| merged.get(e).is_some_and(|r| holds(r, seq));
             // The round's last HLC, read without the bodies: the value of the
             // nth lowest, which no order of equal HLCs changes, and the round is
             // every op at or below it, so ops that share it go together.
