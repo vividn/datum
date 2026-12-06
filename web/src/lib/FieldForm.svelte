@@ -27,8 +27,9 @@
 	The `field:` line is first, over the shapes (da-4ta1k, vividn,
 	2026-11-05). With no field it holds «manual setup ›» and the `pick` slot,
 	the setup widget's recent fields (da-asgtm), and nothing else of the form
-	is drawn: a press opens a modal that says what a field is, takes a name,
-	pilled in its hash color as it is typed, and lists the fields there are,
+	is drawn: a press opens a modal that says what a field is, takes a name
+	in a plain box (vividn, 2026-12-06: «don't color in the text box with the
+	hash color»), and lists the fields there are,
 	narrowed by it, to edit one instead. A field entered or chosen is a pill
 	in its color on the line, whose × starts over, beside the widget's
 	«rename» on a spec (`pick` slot). Under it the status line: NOT SET UP
@@ -137,7 +138,7 @@
 	let {
 		/** The field name it opens with — the CLI's refusal names one. */
 		field = '',
-		/** The verb it opens with, chosen; none unless the door that opened it preset one. */
+		/** The verb it opens with, chosen: a spec's own, else the door's preset, else «moment» (vividn, 2026-12-06). */
 		verb = null,
 		/** The fields there are (`fields --json`): the modal's list, and whether this one is ignored. */
 		fields = [],
@@ -216,7 +217,7 @@
 	type Tab = 'basics' | 'data' | 'aliases';
 	let tab: Tab = $state('basics');
 	let bar: HTMLElement | undefined = $state();
-	if (opening) verb = opening.verb;
+	verb = opening?.verb ?? verb ?? 'occur';
 	// A record's data is on basics: it has no data tab (da-eh4dl).
 	const TABS: Tab[] = $derived(verb === 'add' ? ['basics', 'aliases'] : ['basics', 'data', 'aliases']);
 	$effect.pre(() => {
@@ -825,7 +826,7 @@
 		<p class="what">A field is one thing you track. For example mood, coffee, or sleep.</p>
 		<div class="row naming">
 			<span class="label">field name:</span>
-			<span class="pill" style:--c={draft ? defaultColor(draft) : 'var(--rule)'}>
+			<span class="pill">
 				<!-- svelte-ignore a11y_autofocus -->
 				<input
 					class="field"
@@ -839,7 +840,7 @@
 					autofocus
 					onkeydown={(e) => e.key === 'Enter' && !e.isComposing && (e.preventDefault(), enter())}
 				/>
-				<button type="button" class="enter" aria-label="enter" disabled={draft === '' || draftHint !== null} onclick={() => enter()}>⏎</button>
+				<button type="button" class="enter" aria-label="use this name" title="use this name" disabled={draft === '' || draftHint !== null} onclick={() => enter()}>→</button>
 			</span>
 		</div>
 		{#if draftHint}
@@ -1108,6 +1109,9 @@
 
 	.naming .pill {
 		flex: 1;
+		border-color: var(--rule);
+		background: none;
+		color: var(--ink-bright);
 	}
 
 	.pill button {

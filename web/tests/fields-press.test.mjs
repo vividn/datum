@@ -69,7 +69,7 @@ describe('a press', () => {
 			await openField(page);
 			const modal = page.locator(FIELD_FORM);
 			await nameField(page, 'sleep');
-			assert.equal(await modal.locator('.verb[aria-checked="true"]').count(), 0, 'a verb was chosen for them');
+			assert.deepEqual(await modal.locator('.verb[aria-checked="true"]').evaluateAll((all) => all.map((b) => b.dataset.verb)), ['occur'], 'not «moment» chosen for them');
 
 			await modal.locator('button[data-verb="start"]').click();
 			await setupCommand(page);

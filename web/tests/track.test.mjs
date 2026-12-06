@@ -354,7 +354,7 @@ describe('in the app', () => {
 		}, { query: 'cli' });
 	});
 
-	test('a new field opens the form on the five pictograms once named, start tracking shut until a verb', async () => {
+	test('a new field opens the form on the five pictograms once named, «moment» chosen, so start tracking is open', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
 			await openIt(page);
@@ -362,15 +362,12 @@ describe('in the app', () => {
 			const commit = page.locator(SETUP());
 			assert.equal(await commit.count(), 0, 'nothing named, and a command to save it');
 			await fill(page, 'mood', null);
-			assert.equal(await commit.isEnabled(), false, 'a name alone is not a field');
+			assert.equal(await commit.isEnabled(), true, 'a new field named, «moment» chosen, and not saveable');
 			const glyphs = await page.locator(`${MODAL} .verb .glyph`).allInnerTexts();
 			assert.deepEqual(glyphs.map((g) => g.trim()), VERBS.map((v) => v.glyph));
 			// Named as the tutorial's shapes tab names it, with its line beside it.
 			assert.deepEqual(await page.locator(`${MODAL} .verb .name`).allInnerTexts(), VERBS.map((v) => v.what));
 			assert.deepEqual(await page.locator(`${MODAL} .verb .line`).allInnerTexts(), VERBS.map((v) => v.line));
-			await page.locator(`${MODAL} button[data-verb="occur"]`).click();
-			assert.equal(await commit.isEnabled(), true);
-
 			// The states belong to the switch, and to nothing else.
 			assert.equal(await page.locator(`${MODAL} .states`).count(), 0);
 			await page.locator(`${MODAL} button[data-verb="switch"]`).click();
@@ -788,8 +785,8 @@ describe('in the app', () => {
 	});
 
 	// vividn, 2026-10-19: «when field is blank, have the color just be nothing (transparent) rather than the pink by default»;
-	// 2026-11-05 (da-4ta1k): as the name is typed it becomes a pill in its hash color, the pill the line then wears.
-	test('a name being typed has no color until there is one, then the color its pill on the line wears', async () => {
+	// 2026-12-06 (da-r7n7q): the box typed in wears no color at all; the pill on the line, once entered, wears the name's.
+	test('a name being typed has no color, then the color its pill on the line wears', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
 			await openIt(page);
@@ -797,10 +794,11 @@ describe('in the app', () => {
 			const border = (pill) => pill.evaluate((el) => getComputedStyle(el).borderTopColor);
 			const blank = await border(page.locator(`${NAMING} .pill`));
 			await page.locator(`${NAMING} input.field`).fill('tea');
-			const typed = await border(page.locator(`${NAMING} .pill`));
-			assert.notEqual(typed, blank);
+			assert.equal(await border(page.locator(`${NAMING} .pill`)), blank);
 			await page.locator(`${NAMING} button.enter`).click();
-			assert.equal(await border(page.locator(`${MODAL} .name-line .pill[data-field="tea"]`)), typed);
+			assert.notEqual(await border(page.locator(`${MODAL} .name-line .pill[data-field="tea"]`)), blank);
+			// A new field opens on «moment» (vividn, 2026-12-06).
+			assert.deepEqual(await page.locator(`${MODAL} .verb[aria-checked="true"]`).evaluateAll((all) => all.map((b) => b.dataset.verb)), ['occur']);
 			const swatch = page.locator(`${MODAL} .row .swatch[aria-expanded]`);
 			assert.doesNotMatch(await swatch.getAttribute('aria-label'), /transparent$/);
 			await leave(page);

@@ -60,6 +60,15 @@ const pillLook = (pill) =>
 		fill: getComputedStyle(el).backgroundColor,
 		inks: [...el.querySelectorAll('h2, .named, input, button')].map((c) => getComputedStyle(c).color)
 	}));
+/** The ground a box is read on: its own fill, else the nearest one behind it. */
+const groundOf = (el) =>
+	el.evaluate((e) => {
+		for (let at = e; at; at = at.parentElement) {
+			const fill = getComputedStyle(at).backgroundColor;
+			if (!/rgba\(.*, 0\)$|transparent/.test(fill)) return fill;
+		}
+		return 'rgb(255, 255, 255)';
+	});
 /** The field the form is on: its name line's h2. */
 const heading = async (page) => (await page.locator(`${FIELD_FORM} h2`).allInnerTexts()).join().trim();
 
@@ -71,8 +80,9 @@ describe('the field widget', () => {
 	const shared = sharedApp(DESKTOP);
 
 	// vividn, 2026-11-05 (da-4ta1k): «the widget is empty but for its top line, field:, and a track something button»;
-	// 2026-11-09 (da-asgtm): «manual setup», the three fields touched last beside it, the examples under it.
-	test('with no field: «manual setup» and the fields touched last alone; its modal pills the name and narrows the fields there are', async () => {
+	// 2026-11-09 (da-asgtm): «manual setup», the three fields touched last beside it, the examples under it;
+	// 2026-12-06 (da-r7n7q): «don't color in the text box with the hash color … change the "enter" icon to be a stnadard arrow submit type button».
+	test('with no field: «manual setup» and the fields touched last alone; its modal has a plain name box and narrows the fields there are', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
 			// A second apart, as the page's clock is held: the fields touched last are by time.
@@ -100,18 +110,23 @@ describe('the field widget', () => {
 			assert.equal(await typing(page), true, 'the name box does not have the keys');
 			assert.deepEqual([...(await chipTexts(page))].sort(), ['● tea', '● team', '▬ nap'].sort());
 			const pill = page.locator(`${PICKER} .pill`);
-			const border = () => pill.evaluate((el) => getComputedStyle(el).borderTopColor);
-			// As it is typed, the name is a pill in its own color, and the list narrows to it, whatever the case.
+			const look = async () => ({ ...(await pillLook(pill)), border: await pill.evaluate((el) => getComputedStyle(el).borderTopColor), ground: await groundOf(pill) });
+			// As it is typed the box stays plain, never the name's color, its words legible; the list narrows to it, whatever the case.
 			const box = page.locator(`${PICKER} input.field`);
-			await box.fill('TE');
-			assert.equal(await border(), rgb(defaultColor('TE')));
-			const typed = await pillLook(pill);
-			assert.equal(typed.fill, rgb(defaultColor('TE')), 'the pill is not filled solid');
-			for (const ink of typed.inks) assert.ok(contrast(ink, typed.fill) >= 3, `${ink} on ${typed.fill}`);
-			assert.deepEqual([...(await chipTexts(page))].sort(), ['● tea', '● team'].sort());
-			await box.fill('walk');
-			assert.equal(await border(), rgb(defaultColor('walk')));
+			const blank = await look();
+			for (const name of ['TE', 'walk']) {
+				await box.fill(name);
+				const typed = await look();
+				for (const paint of [typed.fill, typed.border]) assert.notEqual(paint, rgb(defaultColor(name)), `the box wears ${name}'s color`);
+				assert.deepEqual([typed.fill, typed.border], [blank.fill, blank.border], 'the box changes as it is typed in');
+				for (const ink of typed.inks) assert.ok(contrast(ink, typed.ground) >= 4.5, `${ink} on ${typed.ground}`);
+				if (name === 'TE') assert.deepEqual([...(await chipTexts(page))].sort(), ['● tea', '● team'].sort());
+			}
 			assert.equal(await chips(page).count(), 0);
+			// Its button is a submit arrow that says what it does.
+			const enter = page.locator(`${PICKER} button.enter`);
+			assert.equal((await enter.innerText()).trim(), '→');
+			assert.equal(await enter.getAttribute('aria-label'), 'use this name');
 			// A name that is a field goes to it.
 			await box.fill('tea');
 			await page.locator(`${PICKER} button.enter`).click();
@@ -139,10 +154,10 @@ describe('the field widget', () => {
 			assert.ok((await top('.name-line')) < (await top('[data-status]')) && (await top('[data-status]')) < (await top('.verb')), 'not field, status, shapes');
 			// Its buttons are commands, start tracking leading (da-r674m), and the form has no row of its own.
 			assert.equal(await page.locator(`${FIELD_FORM} :is(.buttons, button.commit, button.untracked)`).count(), 0, "a button row");
-			// None chosen, and every tab there before a save, none of them required; nothing saves without a shape.
-			assert.equal(await page.locator(`${FIELD_FORM} .verb[aria-checked="true"]`).count(), 0);
+			// «moment» chosen (vividn, 2026-12-06: «let's have moment selected by default when setting up a new field»), and every tab there before a save, none of them required.
+			assert.deepEqual(await page.locator(`${FIELD_FORM} .verb[aria-checked="true"]`).evaluateAll((all) => all.map((b) => b.dataset.verb)), ['occur']);
 			assert.deepEqual(await page.locator(`${FIELD_FORM} [role="tab"]`).evaluateAll((all) => all.map((t) => t.dataset.tab)), TABS);
-			assert.deepEqual(await setupCommands(page), [['start tracking', false], ['save without tracking', false], ['cancel', true]]);
+			assert.deepEqual(await setupCommands(page), [['start tracking', true], ['save without tracking', true], ['cancel', true]]);
 
 			// The × starts over: the line is «track something» again, asking nothing for a name alone.
 			await pill.locator('button.clear').click();
@@ -290,7 +305,7 @@ describe('the field widget', () => {
 			// A new field is not made by leaving it: its × asks once it holds more than its name, and cancel keeps it.
 			const asks = (answer) => page.locator('dialog.confirm').getByRole('button', { name: answer, exact: true }).click();
 			await nameField(page, 'tea');
-			await page.locator(`${FIELD_FORM} button[data-verb="occur"]`).click();
+			await page.locator(`${FIELD_FORM} button[data-verb="start"]`).click();
 			await page.locator(`${FIELD_FORM} .name-line .pill button.clear`).click();
 			await page.locator('dialog.confirm').waitFor();
 			await asks('cancel');
@@ -411,11 +426,9 @@ describe('the field widget', () => {
 			const off = at('.states li.off input.offer');
 			const struck = async () => [await off.isChecked(), await off.isDisabled()];
 			await nameField(page, 'thing');
-			// No shape yet, nothing to draw.
-			assert.equal(await at('.placement').count(), 0);
 			assert.deepEqual(await page.locator(`${FIELD_FORM} [role="tab"]`).evaluateAll((all) => all.map((t) => t.dataset.tab)), TABS);
 
-			await page.locator(`${FIELD_FORM} button[data-verb="occur"]`).click();
+			// «moment» is chosen for a new field, so its dots are drawn as soon as it is named.
 			await drawn('the dots of an occurrence', ({ blocks, dots }) => dots === 8 && blocks.length === 0);
 			assert.equal(await at('.placement .box').count(), 0, 'no box at rest (da-r6wwe)');
 
@@ -1278,7 +1291,7 @@ describe('the commands by how the person came', () => {
 			const { page } = app;
 			await openField(page, undefined, undefined, true);
 			await nameField(page, 'tea');
-			assert.deepEqual(await row(page), [['start tracking', false], ['save without tracking', false], ['cancel', true]]);
+			assert.deepEqual(await row(page), [['start tracking', true], ['save without tracking', true], ['cancel', true]]);
 			await press(page, 'cancel');
 			await place(page).waitFor({ state: 'detached' });
 			assert.deepEqual(app.errors, []);

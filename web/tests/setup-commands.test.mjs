@@ -52,7 +52,7 @@ describe('setup in the palette', () => {
 			const { page } = app;
 			await openField(page);
 			await nameField(page, 'tea');
-			assert.deepEqual(await setupCommands(page), [['start tracking', false], ['save without tracking', false], ['cancel', true]]);
+			assert.deepEqual(await setupCommands(page), [['start tracking', true], ['save without tracking', true], ['cancel', true]]);
 			await page.locator(`${FIELD_FORM} button[data-verb="occur"]`).click();
 			await setupCommand(page);
 			await until(async () => JSON.parse((await app.run(['fields', '--json'])).stdout).find((f) => f.field === 'tea'), (f) => f && !f.ignored);

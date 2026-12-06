@@ -873,7 +873,7 @@ describe('`setup` under the pill', () => {
 			await specButton(page).click();
 			await page.locator(`${MODAL}[aria-label="track a field"]`).waitFor();
 			assert.equal(await fieldNamed(page), 'tea');
-			assert.equal(await page.locator(`${MODAL} [data-verb][aria-checked="true"]`).count(), 0);
+			assert.deepEqual(await page.locator(`${MODAL} [data-verb][aria-checked="true"]`).evaluateAll((all) => all.map((b) => b.dataset.verb)), ['occur']);
 			assert.equal(await fieldPill(page).count(), 1, 'the tap spent the pill');
 
 			// Dismissed, it runs nothing, and the pill stays: the tap kept it (da-upig4).
