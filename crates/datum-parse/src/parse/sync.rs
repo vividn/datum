@@ -650,7 +650,9 @@ fn act(
 fn parse_pipe(rest: &mut Rest) -> Result<SyncCommand> {
     const SET: &str = "vector|ops|apply|records|hold|standing|known|verify|digest|held";
     Ok(match rest.next().copied() {
-        Some("vector") => SyncCommand::Vector,
+        Some("vector") => SyncCommand::Vector {
+            provisional: opts(rest, &[], &["provisional"], 0..=0)?.on("provisional"),
+        },
         Some("records") => SyncCommand::Records,
         Some("hold") => SyncCommand::Hold,
         Some("standing") => {
@@ -679,9 +681,15 @@ fn parse_pipe(rest: &mut Rest) -> Result<SyncCommand> {
             peer: opts(rest, &["peer"], &[], 0..=0)?.get("peer"),
         },
         Some("ops") => {
-            let o = opts(rest, &["since", "peer", "limit"], &["no-overlap"], 0..=0)?;
+            let o = opts(
+                rest,
+                &["since", "asked", "peer", "limit"],
+                &["no-overlap"],
+                0..=0,
+            )?;
             SyncCommand::Ops {
                 since: o.get("since"),
+                asked: o.get("asked"),
                 overlap: !o.on("no-overlap"),
                 peer: o.get("peer"),
                 limit: match o.get("limit") {
@@ -1215,10 +1223,20 @@ mod tests {
             parse_sync_cmd(&["help"]),
             Err(ParseError::HelpRequested(Some(s))) if s == "sync"
         ));
-        assert_eq!(p(&["pipe", "vector"]), SyncCommand::Vector);
+        assert_eq!(
+            p(&["pipe", "vector"]),
+            SyncCommand::Vector { provisional: false }
+        );
+        assert_eq!(
+            p(&["pipe", "vector", "--provisional"]),
+            SyncCommand::Vector { provisional: true }
+        );
         assert_eq!(
             p(&["--as", "ab", "pipe", "vector"]),
-            SyncCommand::As("ab".into(), Box::new(SyncCommand::Vector))
+            SyncCommand::As(
+                "ab".into(),
+                Box::new(SyncCommand::Vector { provisional: false })
+            )
         );
         assert!(parse_sync_cmd(&["--as"]).is_err());
         assert_eq!(p(&["pipe", "records"]), SyncCommand::Records);
@@ -1262,6 +1280,7 @@ mod tests {
             p(&["pipe", "ops", "--since={\"a\":1}"]),
             SyncCommand::Ops {
                 since: Some("{\"a\":1}".into()),
+                asked: None,
                 overlap: true,
                 peer: None,
                 limit: None
@@ -1276,10 +1295,13 @@ mod tests {
                 "--no-overlap",
                 "--peer=ab",
                 "--limit",
-                "9"
+                "9",
+                "--asked",
+                "{\"a\":[[2,3]]}"
             ]),
             SyncCommand::Ops {
                 since: Some("{}".into()),
+                asked: Some("{\"a\":[[2,3]]}".into()),
                 overlap: false,
                 peer: Some("ab".into()),
                 limit: Some(9)

@@ -685,6 +685,11 @@ Two members in a session with one copy at once read its vector before either
 applies, and send it the same round: a copy that applied a full round it mostly
 held already sends `end` for its next vector, and that session ends there, the
 other carrying the catch-up (da-3l8ay, a handshake's `ends` says a copy reads it).
+A copy holding seqs only provisionally (stubs a sender's `purged` word filled, their
+HLC empty) names them beside its vector in each round's request, per endpoint as runs,
+and a peer holding the signed op at one sends it whatever the vector says; one holding
+only a stub sends nothing (da-x5k3x, `Db::sync_provisional`). It goes where both
+handshakes say `asks`: a copy before it is sent the vector alone and sends by vector.
 
 A session ends by comparing state hashes: `verify ok`, `verify MISMATCH` when
 they differ over the same ops, and with one copy ahead of the other — a reader

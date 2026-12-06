@@ -34,8 +34,8 @@ use datum_core::db::{chain, Db, PendingJoin};
 use datum_core::error::{DatumError, Refusal as CoreRefusal};
 use datum_sync_wire::{
     accept, answered, dial, failure, gave_way, join_kept, may_redeem, redeem, refused_applying,
-    retries, serve, unix_now, About, Applied, Asked, Diffed, Digest, Endpoint, EndpointAddr,
-    Failure, Lost, Net, Refusal, Report, Store, Ticket, Vector, Version, Why,
+    retries, serve, unix_now, About, Applied, Ask, Asked, Diffed, Digest, Endpoint, EndpointAddr,
+    Failure, Lost, Net, Refusal, Report, Runs, Store, Ticket, Vector, Version, Why,
 };
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use iroh::{SecretKey, Watcher};
@@ -331,10 +331,23 @@ impl Store for DbStore<'_> {
         Ok(self.0.sync_vector()?)
     }
 
-    async fn ops_since(&self, peer: &str, since: &Vector, limit: usize) -> Result<Vec<String>> {
+    async fn ask(&self) -> Result<Ask> {
+        Ok(Ask {
+            vector: self.0.sync_vector()?,
+            provisional: self.0.sync_provisional()?,
+        })
+    }
+
+    async fn ops_since(
+        &self,
+        peer: &str,
+        since: &Vector,
+        asked: &Runs,
+        limit: usize,
+    ) -> Result<Vec<String>> {
         let ops = self
             .0
-            .sync_ops_round(since, false, Some(peer), Some(limit))?;
+            .sync_ops_round(since, asked, false, Some(peer), Some(limit))?;
         // Test knob: a slow read, which the peer waits out between rounds.
         let delay = Duration::from_millis(env("DATUM_SYNC_TEST_SEND_DELAY_MS").unwrap_or(0));
         std::thread::sleep(delay * ops.len() as u32);

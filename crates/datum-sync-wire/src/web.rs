@@ -168,25 +168,39 @@ impl Store for Cli {
         )?)
     }
 
-    async fn ops_since(&self, peer: &str, since: &Vector, limit: usize) -> Result<Vec<String>> {
+    async fn ask(&self) -> Result<Ask> {
+        Ok(serde_json::from_str(
+            &self
+                .run(&["sync", "pipe", "vector", "--provisional"], None)
+                .await?,
+        )?)
+    }
+
+    async fn ops_since(
+        &self,
+        peer: &str,
+        since: &Vector,
+        asked: &Runs,
+        limit: usize,
+    ) -> Result<Vec<String>> {
         let (since, limit) = (serde_json::to_string(since)?, limit.to_string());
-        let out = self
-            .run(
-                &[
-                    "sync",
-                    "pipe",
-                    "ops",
-                    "--since",
-                    &since,
-                    "--no-overlap",
-                    "--peer",
-                    peer,
-                    "--limit",
-                    &limit,
-                ],
-                None,
-            )
-            .await?;
+        let mut argv = vec![
+            "sync",
+            "pipe",
+            "ops",
+            "--since",
+            &since,
+            "--no-overlap",
+            "--peer",
+            peer,
+            "--limit",
+            &limit,
+        ];
+        let asked = serde_json::to_string(asked)?;
+        if asked != "{}" {
+            argv.extend(["--asked", &asked]);
+        }
+        let out = self.run(&argv, None).await?;
         Ok(out
             .lines()
             .filter(|l| !l.is_empty())

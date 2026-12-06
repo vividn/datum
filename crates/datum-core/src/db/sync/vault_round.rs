@@ -337,7 +337,7 @@ impl Db {
     /// only carry twice. A copy that relays nothing (a writer) sends its own
     /// ops alone, as `sync_ops_round` serves them.
     pub fn vault_ops(&self, since: &BTreeMap<String, i64>, limit: usize) -> Result<Vec<String>> {
-        let lines = self.sync_ops_round(since, false, None, Some(limit))?;
+        let lines = self.sync_ops_round(since, &Default::default(), false, None, Some(limit))?;
         lines
             .into_iter()
             .map(|l| match is_word(&l) {

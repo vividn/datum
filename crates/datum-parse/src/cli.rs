@@ -1313,17 +1313,25 @@ pub enum SyncCommand {
     /// on a file whose key is another by now (purged, rekeyed, left its
     /// chain) it fails and writes nothing (da-otz0d).
     As(String, Box<SyncCommand>),
-    /// Hidden: `datum sync pipe vector` — this copy's version vector as JSON.
-    Vector,
+    /// Hidden: `datum sync pipe vector [--provisional]` — this copy's
+    /// version vector as JSON; with `--provisional`, a round's request,
+    /// `{"vector": …, "provisional": …}`, the seqs it holds only
+    /// provisionally beside it, per endpoint as runs (da-x5k3x).
+    Vector {
+        provisional: bool,
+    },
     /// Hidden: `datum sync pipe ops [--since <VECTOR>]` — every op the
     /// vector lacks (all of them without one), one JSON line each.
     /// `--no-overlap` leaves out the one op a pipe adds to catch a shared
     /// key: what a session sends, for datum.day's transport (da-6kpj5).
     /// `--peer <ENDPOINT>`: what a session with that member is sent — a
     /// filtered reader, only its fields (da-u81u1). `--limit <N>`: a
-    /// session's round, the N lowest by HLC (da-ymgiv).
+    /// session's round, the N lowest by HLC (da-ymgiv). `--asked <RUNS>`:
+    /// the seqs the peer holds only provisionally, per endpoint as runs,
+    /// whose signed ops go too (da-x5k3x).
     Ops {
         since: Option<String>,
+        asked: Option<String>,
         overlap: bool,
         peer: Option<String>,
         limit: Option<usize>,

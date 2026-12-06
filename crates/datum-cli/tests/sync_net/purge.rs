@@ -461,3 +461,88 @@ fn a_wipe_dial_tells_the_expelled_copy_no_members_address() {
     assert!(!hello["wipe"].as_array().unwrap().is_empty());
     assert_eq!(hello["known"], serde_json::json!([]));
 }
+
+/// A copy names the seqs it holds only provisionally in its round request
+/// (da-x5k3x): a stub a sender's `purged` word filled, with later ops applied
+/// past it, is replaced by the signed op a session's peer holds. A peer
+/// before it (`DATUM_SYNC_TEST_ASKS=0`) is never asked and sends by vector,
+/// as before; a copy holding only the stub sends nothing for it. The current
+/// peer sends in rounds of one op, so each asked op passes the round's cut.
+#[test]
+fn a_session_sends_the_signed_op_at_a_seq_held_only_provisionally() {
+    let (mut a, b) = paired();
+    let pipe = |from: &Copy, to: &Copy| -> Vec<String> {
+        let vector = to.ok(&["sync", "pipe", "vector"]);
+        let lines = from.ok(&[
+            "sync",
+            "pipe",
+            "ops",
+            "--no-overlap",
+            "--since",
+            vector.trim(),
+        ]);
+        let ops = lines.lines().filter(|l| !l.starts_with("{\"purged\""));
+        ops.map(String::from).collect()
+    };
+    let apply = |to: &Copy, lines: &[String]| {
+        let out = to.run_in(&["sync", "pipe", "apply"], &(lines.join("\n") + "\n"));
+        assert!(out.status.success(), "{out:?}");
+    };
+    a.ok(&["sync", "chain", "purge", "--data", "--yes"]);
+    apply(&b, &pipe(&a, &b));
+    a.ok(&["occur", "stubbed"]);
+    a.ok(&["occur", "after"]);
+    // `stubbed` and its spec, then `after` and its spec: a word stubs the
+    // first two, and the last two apply past them.
+    let ops = pipe(&a, &b);
+    assert_eq!(ops.len(), 4, "{ops:?}");
+    let seq = |l: &String| serde_json::from_str::<serde_json::Value>(l).unwrap()["seq"].clone();
+    let word = serde_json::json!({ "purged": { a.id(): [[seq(&ops[0]), seq(&ops[1])]] } });
+    apply(&b, &[ops[2].clone(), ops[3].clone(), word.to_string()]);
+    assert!(b.has("after") && !b.has("stubbed"));
+    let ask = || -> serde_json::Value {
+        serde_json::from_str(&b.ok(&["sync", "pipe", "vector", "--provisional"])).unwrap()
+    };
+    let ask = (ask, ask());
+    let runs = serde_json::json!({ a.id(): [[seq(&ops[0]), seq(&ops[1])]] });
+    assert_eq!(ask.1["provisional"], runs);
+    assert!(ask.1["vector"][a.id()].as_i64() > seq(&ops[1]).as_i64());
+    let asked = runs.to_string();
+    let vector = ask.1["vector"].to_string();
+    let own = b.ok(&[
+        "sync",
+        "pipe",
+        "ops",
+        "--no-overlap",
+        "--since",
+        &vector,
+        "--asked",
+        &asked,
+    ]);
+    assert_eq!(own, "", "a stub held is no op to send");
+
+    a.env.push(("DATUM_SYNC_TEST_ASKS", "0"));
+    let older = a.serve(&["sync", "run"]);
+    let said = b.run(&["sync"]);
+    let said =
+        String::from_utf8_lossy(&said.stdout).to_string() + &String::from_utf8_lossy(&said.stderr);
+    assert!(
+        !b.has("stubbed"),
+        "a copy before it sends by vector: {said}"
+    );
+    assert!(
+        said.contains("verify MISMATCH"),
+        "the session ran, by vector: {said}"
+    );
+    drop(older);
+
+    // Rounds of one op: the asked ops pass the round's HLC cut in turn.
+    a.env.pop();
+    a.env.push(("DATUM_SYNC_TEST_ROUND", "1"));
+    let _a_runs = a.serve(&["sync", "run"]);
+    let said = b.ok(&["sync"]);
+    assert!(said.contains("verify ok"), "{said}");
+    assert!(b.has("stubbed"));
+    assert_eq!((ask.0)()["provisional"], serde_json::json!({}));
+    assert_eq!(a.hash(), b.hash());
+}

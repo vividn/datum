@@ -96,6 +96,7 @@ mod join;
 mod ops_io;
 mod pause;
 pub mod peers;
+mod provisional;
 mod refold;
 mod refused;
 mod rejoin;
@@ -114,6 +115,8 @@ use chain::{Chain, Filter, CHAIN_HID};
 pub use debug::DebugConflicts;
 pub use diagnose::{on_refold, row_diff, FoldCheck, Named, Orphan, Stale};
 pub use join::PendingJoin;
+use provisional::spans;
+pub use provisional::Runs;
 pub(crate) use refused::UNWRITTEN;
 use refused::{of_the_moment, refuse, UNWRITTEN_BY};
 pub use rejoin::Reentry;
@@ -3115,17 +3118,21 @@ impl Db {
         overlap: bool,
         peer: Option<&str>,
     ) -> Result<Vec<String>> {
-        self.sync_ops_round(since, overlap, peer, None)
+        self.sync_ops_round(since, &Runs::new(), overlap, peer, None)
     }
 
     /// [`Db::sync_ops_since`], and with a `limit` only the `limit` of them
     /// lowest by HLC (da-ymgiv), the purged seqs aside: a copy's HLC passes
     /// every op it has applied, so each op's deps sort before it, and a
     /// round of them applies whole, which the next round continues. A
-    /// filtered reader's lines are not cut.
+    /// filtered reader's lines are not cut. Each signed op at a seq in
+    /// `asked`, which the peer holds only provisionally
+    /// ([`Db::sync_provisional`]), goes too, whatever `since` says; a stub
+    /// held here goes nowhere (da-x5k3x).
     pub fn sync_ops_round(
         &self,
         since: &BTreeMap<String, i64>,
+        asked: &Runs,
         overlap: bool,
         peer: Option<&str>,
         limit: Option<usize>,
@@ -3143,6 +3150,8 @@ impl Db {
             // dissolved chain nothing but they and the records.
             let dissolved = chain.dissolved().is_some();
             let served = Chain::served(tx)?;
+            // `asked` goes unread here: a filtered reader is sent no `purged`
+            // word, so it fills no stub to ask about, and waits on no gap.
             if let Some(filter) = peer.and_then(|p| served.filter(p)).filter(|_| !dissolved) {
                 let (lines, _) =
                     filtered_lines(tx, since, filter, &chain, own_only.then_some(&mine))?;
@@ -3155,6 +3164,11 @@ impl Db {
                 !(own_only && e != mine || applied == 2 && chain.member(e).is_none())
             };
             let lacks = |e: &str, seq: i64| seq > since.get(e).copied().unwrap_or(0);
+            let asks = |e: &str, seq: i64| {
+                asked
+                    .get(e)
+                    .is_some_and(|r| r.iter().any(|[a, b]| (*a..=*b).contains(&seq)))
+            };
             // The round's last HLC, read without the bodies: the value of the
             // nth lowest, which no order of equal HLCs changes, and the round is
             // every op at or below it, so ops that share it go together.
@@ -3166,15 +3180,17 @@ impl Db {
                 Some(n) => {
                     let mut stmt = tx.prepare(
                         "SELECT seq, applied, hid, hlc FROM ops
-                         WHERE endpoint = ?1 AND seq > ?2 AND applied IN (1, 2)",
+                         WHERE endpoint = ?1 AND seq BETWEEN ?2 AND ?3 AND applied IN (1, 2)",
                     )?;
                     let mut hlcs = Vec::new();
                     for e in &endpoints {
-                        let mut rows = stmt.query(params![e, from(e)])?;
-                        while let Some(r) = rows.next()? {
-                            let (applied, hid): (i64, String) = (r.get(1)?, r.get(2)?);
-                            if serves(e, applied) && (hid == CHAIN_HID || !dissolved) {
-                                hlcs.push(r.get::<_, String>(3)?);
+                        for [a, b] in spans(asked.get(e), from(e).saturating_add(1)) {
+                            let mut rows = stmt.query(params![e, a, b])?;
+                            while let Some(r) = rows.next()? {
+                                let (applied, hid): (i64, String) = (r.get(1)?, r.get(2)?);
+                                if serves(e, applied) && (hid == CHAIN_HID || !dissolved) {
+                                    hlcs.push(r.get::<_, String>(3)?);
+                                }
                             }
                         }
                     }
@@ -3186,11 +3202,15 @@ impl Db {
             let mut dormant = Vec::new();
             let mut stmt = tx.prepare(
                 "SELECT endpoint, seq, body, applied, hid, hlc FROM ops
-                 WHERE endpoint = ?1 AND seq >= ?2 AND applied > 0 ORDER BY seq",
+                 WHERE endpoint = ?1 AND seq BETWEEN ?2 AND ?3 AND applied > 0 ORDER BY seq",
             )?;
             let mut rows = Vec::new();
-            for e in &endpoints {
-                rows.extend(stmt.query_map(params![e, from(e)], |r| {
+            for (e, [a, b]) in endpoints.iter().flat_map(|e| {
+                spans(asked.get(e), from(e))
+                    .into_iter()
+                    .map(move |s| (e, s))
+            }) {
+                rows.extend(stmt.query_map(params![e, a, b], |r| {
                     Ok((
                         r.get::<_, String>(0)?,
                         r.get::<_, i64>(1)?,
@@ -3204,7 +3224,8 @@ impl Db {
             for row in rows {
                 let (e, seq, body, applied, hid, hlc) = row?;
                 let sent = lacks(&e, seq)
-                    || overlap && e == mine && since.get(&e) == Some(&seq) && !body.is_empty();
+                    || overlap && e == mine && since.get(&e) == Some(&seq) && !body.is_empty()
+                    || matches!(applied, 1 | 2) && asks(&e, seq);
                 let past = applied != 3 && cut.as_ref().is_some_and(|c| &hlc > c);
                 if !sent || !serves(&e, applied) || past {
                     continue;

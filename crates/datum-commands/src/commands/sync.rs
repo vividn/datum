@@ -191,11 +191,19 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             Some(at) => println!("sync resumed (paused since {})", local(&at)),
             None => println!("sync was not paused"),
         },
-        SyncCommand::Vector => {
-            println!("{}", serde_json::to_string(&db.sync_vector()?)?);
+        SyncCommand::Vector { provisional } => {
+            let vector = db.sync_vector()?;
+            match provisional {
+                true => println!(
+                    "{}",
+                    json!({ "vector": vector, "provisional": db.sync_provisional()? })
+                ),
+                false => println!("{}", serde_json::to_string(&vector)?),
+            }
         }
         SyncCommand::Ops {
             since,
+            asked,
             overlap,
             peer,
             limit,
@@ -205,7 +213,12 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                     .with_context(|| format!("--since is not a version vector: {v}"))?,
                 None => BTreeMap::new(),
             };
-            for line in db.sync_ops_round(&since, overlap, peer.as_deref(), limit)? {
+            let asked: datum_core::db::Runs = match asked {
+                Some(r) => serde_json::from_str(&r)
+                    .with_context(|| format!("--asked is not runs of seqs: {r}"))?,
+                None => Default::default(),
+            };
+            for line in db.sync_ops_round(&since, &asked, overlap, peer.as_deref(), limit)? {
                 println!("{line}");
             }
         }
@@ -3303,7 +3316,10 @@ mod tests {
     fn a_sessions_endpoint_is_bound_for_its_command_alone() {
         let db = Db::open_in_memory().unwrap();
         let id = db.sync_endpoint_id().unwrap();
-        let vector = SyncCommand::As(id.clone(), Box::new(SyncCommand::Vector));
+        let vector = SyncCommand::As(
+            id.clone(),
+            Box::new(SyncCommand::Vector { provisional: false }),
+        );
         sync(vector, None, &db).unwrap();
         assert_ne!(db.sync_rekey().unwrap(), id);
     }

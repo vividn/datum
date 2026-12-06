@@ -547,7 +547,9 @@ fn rounds_of_a_limit_apply_whole_and_continue_from_the_vector() {
     let mut rounds = 0;
     loop {
         let since = b.sync_vector().unwrap();
-        let round = a.sync_ops_round(&since, false, None, Some(3)).unwrap();
+        let round = a
+            .sync_ops_round(&since, &Default::default(), false, None, Some(3))
+            .unwrap();
         if round.is_empty() {
             break;
         }

@@ -16,7 +16,11 @@
 //!   chain's records ([`Reply::Prove`]), and admits it if they make it a
 //!   member (da-2u95o). Then rounds: each side sends its version vector, then the ops
 //!   the other lacks, one frame each, and an empty frame, and applies what
-//!   came — until a round in which neither vector moved. A round carries at
+//!   came — until a round in which neither vector moved. Where both
+//!   handshakes say `asks`, the vector goes as an [`Ask`], naming beside it
+//!   the seqs held only provisionally, whose signed ops come too
+//!   (da-x5k3x); a copy before it is sent and sends the vector alone, and
+//!   is sent by vector, as before. A round carries at
 //!   most a [`ROUND`] of ops, the lowest by HLC, so a big catch-up moves in
 //!   rounds that each apply before the next is sent (da-ymgiv). A copy that
 //!   applied a full round it mostly held already, another session's, sends
@@ -143,6 +147,12 @@ fn round() -> usize {
         .unwrap_or(ROUND)
 }
 
+/// Whether this copy reads and sends an [`Ask`] (da-x5k3x):
+/// `DATUM_SYNC_TEST_ASKS=0` plays a copy before it, which does neither.
+fn asks() -> bool {
+    env::<u8>("DATUM_SYNC_TEST_ASKS") != Some(0)
+}
+
 /// Ops per apply — the first, where a store [`yields`](Store::yields).
 const CHUNK: usize = 64;
 /// Ops in a session's first apply where the store does not yield: that
@@ -159,6 +169,19 @@ const COPY: &str =
     "this peer is a copy of this database (same endpoint key); run `datum sync chain rekey` on one of them";
 
 pub type Vector = BTreeMap<String, i64>;
+/// Per endpoint, runs of seqs `[from, to]`.
+pub type Runs = BTreeMap<String, Vec<[i64; 2]>>;
+
+/// A round's request to a peer that [`asks`](Hello::asks): the vector, and
+/// beside it the seqs this copy holds only provisionally, whose signed ops
+/// the peer sends whatever the vector says (da-x5k3x). To any other peer
+/// the vector goes alone.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Ask {
+    pub vector: Vector,
+    #[serde(default)]
+    pub provisional: Runs,
+}
 /// Per hid, the hash of the entry's row.
 pub type Digest = BTreeMap<String, String>;
 
@@ -185,11 +208,20 @@ pub trait Store {
     /// its own data may (da-h7pnc).
     async fn leave(&self, dry_run: bool) -> Result<()>;
     async fn vector(&self) -> Result<Vector>;
+    /// A round's request: the vector, and the seqs held only provisionally.
+    async fn ask(&self) -> Result<Ask>;
     /// Every op `since` lacks, as JSON lines — for `peer`, whose filter, if
-    /// it is a filtered reader, the lines pass (da-u81u1).
+    /// it is a filtered reader, the lines pass (da-u81u1) — and every
+    /// signed op at a seq in `asked`, which it holds only provisionally.
     /// At most `limit` of them, the lowest by HLC (da-ymgiv), a round that
     /// applies whole: each op's deps sort before it.
-    async fn ops_since(&self, peer: &str, since: &Vector, limit: usize) -> Result<Vec<String>>;
+    async fn ops_since(
+        &self,
+        peer: &str,
+        since: &Vector,
+        asked: &Runs,
+        limit: usize,
+    ) -> Result<Vec<String>>;
     /// Sign at most `n` of the entries no op covers as this copy's
     /// baselines, and say how many (da-f7mmn). One that signs none here
     /// leaves them to [`ops_since`](Store::ops_since), all at once.
@@ -612,6 +644,11 @@ struct Hello {
     /// to it (datum-core's `Db::sync_state_hash`).
     #[serde(default)]
     sums: bool,
+    /// The dialer reads a round's request as an [`Ask`], and sends one to
+    /// an acceptor that says so too (da-x5k3x); a copy before it sends and
+    /// reads the vector alone, and is sent by vector, as before.
+    #[serde(default)]
+    asks: bool,
     /// The dialer keeps the connection open once the session ends, for the
     /// next either side runs on it (da-3jcth); a copy before it closes it.
     #[serde(default)]
@@ -651,6 +688,9 @@ enum Reply {
         /// As [`Hello`]'s.
         #[serde(default)]
         sums: bool,
+        /// As [`Hello`]'s.
+        #[serde(default)]
+        asks: bool,
         /// As [`Hello`]'s.
         #[serde(default)]
         keeps: bool,
@@ -803,6 +843,9 @@ pub struct Report {
     /// The peer verifies by the summed state hash, as its handshake said.
     #[serde(skip)]
     sums: bool,
+    /// The peer reads and sends an [`Ask`], as both handshakes said.
+    #[serde(skip)]
+    asks: bool,
     /// The chain of one this copy left to redeem the invite, and the chain
     /// it joined (da-h7pnc).
     pub left: Option<(String, String)>,
@@ -839,6 +882,7 @@ impl Report {
             waits: false,
             ends: false,
             sums: false,
+            asks: false,
             floor: None,
         }
     }
@@ -1092,10 +1136,18 @@ async fn exchange(
     let (mut last, mut quiet, mut before, mut size, mut ends) = (None, 0, 0, size, false);
     let mut n = 0;
     while quiet < MAX_ROUNDS {
-        let mine = store.vector().await?;
+        // A peer before it is sent no `Ask`: no stub is read for it.
+        let mine = match rep.asks {
+            true => store.ask().await?,
+            false => Ask {
+                vector: store.vector().await?,
+                ..Ask::default()
+            },
+        };
         match ends {
             true => put(s, END).await?,
-            false => put_json(s, &mine).await?,
+            false if rep.asks => put_json(s, &mine).await?,
+            false => put_json(s, &mine.vector).await?,
         }
         let f = loop {
             let f = get(r, MAX_FRAME).await?;
@@ -1107,8 +1159,14 @@ async fn exchange(
         if ends || f == END {
             break;
         }
-        let theirs: Vector = serde_json::from_slice(&f)?;
-        rep.vector = theirs.clone();
+        let theirs: Ask = match rep.asks {
+            true => serde_json::from_slice(&f)?,
+            false => Ask {
+                vector: serde_json::from_slice(&f)?,
+                ..Ask::default()
+            },
+        };
+        rep.vector = theirs.vector.clone();
         let round = (mine, theirs);
         if last.as_ref() == Some(&round) {
             break;
@@ -1116,23 +1174,25 @@ async fn exchange(
         n += 1;
         // Counted as each goes, so a session cut short says what it cost.
         let (id, waits, sent) = (&rep.id, rep.waits, &mut rep.sent);
+        let theirs = &round.1;
         let send = async {
             store.preparing(n, 0);
+            let ops_since = store.ops_since(id, &theirs.vector, &theirs.provisional, self::round());
             // To a peer that waits, the round's baselines are signed first,
             // a BUSY between their chunks, as the peer's ops are read.
             let ops = match waits {
                 true => {
-                    sign(store, s, &round.1, n).await?;
-                    busy(s, store.ops_since(id, &round.1, self::round())).await?
+                    sign(store, s, &theirs.vector, n).await?;
+                    busy(s, ops_since).await?
                 }
-                false => store.ops_since(id, &round.1, self::round()).await?,
+                false => ops_since.await?,
             };
             // Read again: an import's baselines, signed just now, are in
             // no vector swapped before them (da-y8yde).
             let left = match ops.len() >= self::round() {
                 true => ops
                     .len()
-                    .max(ahead(&store.vector().await?, &round.1) as usize),
+                    .max(ahead(&store.vector().await?, &theirs.vector) as usize),
                 false => ops.len(),
             };
             store.round(n, left);
@@ -1169,7 +1229,9 @@ async fn exchange(
         // its vector did not yet hold.
         let more = rep.round > 0 && lines.len() >= rep.round;
         let left = match more {
-            true => lines.len().max(ahead(&round.1, &round.0) as usize),
+            true => lines
+                .len()
+                .max(ahead(&round.1.vector, &round.0.vector) as usize),
             false => lines.len(),
         };
         if more {
@@ -1193,7 +1255,7 @@ async fn exchange(
         Ok((hash, store.vector().await?))
     })
     .await?;
-    let mine = last.map(|round| round.0).unwrap_or_default();
+    let mine = last.map(|round| round.0.vector).unwrap_or_default();
     let said = match now == mine {
         true => hash.clone(),
         false => format!("{MOVED}{hash}"),
@@ -1480,6 +1542,7 @@ async fn session(
         waits: true,
         ends: true,
         sums: true,
+        asks: asks(),
         keeps: true,
         obeys: true,
         wipe: order.clone().unwrap_or_default(),
@@ -1578,7 +1641,7 @@ async fn session(
         .into());
     }
     let carried;
-    let (label, added, met, round, waits, ends, sums, keeps, crossing) = match reply {
+    let (label, added, met, round, waits, ends, sums, asks, keeps, crossing) = match reply {
         Reply::Welcome {
             label,
             addr,
@@ -1587,6 +1650,7 @@ async fn session(
             waits,
             ends,
             sums,
+            asks,
             keeps,
             crosses,
             version,
@@ -1650,7 +1714,7 @@ async fn session(
             };
             match admitted.await {
                 Ok(added) => (
-                    label, added, known, round, waits, ends, sums, keeps, crossing,
+                    label, added, known, round, waits, ends, sums, asks, keeps, crossing,
                 ),
                 Err(e) => {
                     let busy = e
@@ -1681,6 +1745,7 @@ async fn session(
     rep.waits = waits;
     rep.ends = ends;
     rep.sums = sums;
+    rep.asks = asks && self::asks();
     // The floor's words, and whether the acceptor takes the records alone.
     if let Some((why, crosses)) = crossing {
         let done = match crosses {
@@ -1961,6 +2026,7 @@ pub async fn diff(store: &impl Store, ep: &Endpoint, addr: EndpointAddr) -> Resu
         waits: false,
         ends: false,
         sums: true,
+        asks: false,
         keeps: false,
         obeys: false,
         wipe: Vec::new(),
@@ -2247,6 +2313,7 @@ async fn answer(
         waits: true,
         ends: true,
         sums: true,
+        asks: asks(),
         keeps: true,
         crosses: !before,
         version: store.version(),
@@ -2258,6 +2325,7 @@ async fn answer(
     rep.waits = hello.waits;
     rep.ends = hello.ends;
     rep.sums = hello.sums;
+    rep.asks = hello.asks && asks();
     rep.kept = using.is_some();
     if diff {
         let theirs: String = get_json(&mut r, MAX_HELLO).await?;
@@ -2802,6 +2870,7 @@ mod tests {
                     waits: true,
                     ends: true,
                     sums: true,
+                    asks: true,
                     keeps: true,
                     obeys: true,
                     wipe: vec![line.clone()],
@@ -2819,6 +2888,7 @@ mod tests {
                     waits: true,
                     ends: true,
                     sums: true,
+                    asks: true,
                     keeps: true,
                     crosses: true,
                     version,
@@ -2849,7 +2919,14 @@ mod tests {
                 ],
             ),
             kind("records", vec![line]),
-            kind("vector", vector),
+            kind("vector", vector.clone()),
+            kind(
+                "ask",
+                Ask {
+                    vector,
+                    provisional: [("e".to_string(), vec![[2, 3]])].into(),
+                },
+            ),
             kind("hash", "ab12".to_string()),
             kind("digest", Some(digest)),
             kind("hids", vec!["h".to_string()]),
