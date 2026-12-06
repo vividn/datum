@@ -41,6 +41,26 @@ check:
 install:
     cd {{web}} && {{pm}} install
 
+# --- sandbox -------------------------------------------------------------
+
+# Build this checkout and print a `d` function that runs it in a fresh scratch
+# dir: `eval "$(just sandbox)"`, then `d occur coffee`. The build talks on
+# stderr, so stdout is the function alone, and it names the binary by absolute
+# path, since a `cd` would move `$PWD`. HOME itself is scratch, not only
+# DATUM_HOME: a binary carries migrations, and a run with only DATUM_HOME set
+# has migrated a real database here before; the XDG dirs too, which a backup
+# timer and `datum install` read where they are set. DATUM_SYNC_NO_DAEMON
+# because a first `sync chain invite` or `join` installs a systemd or launchd
+# user unit, which outlives the scratch dir and runs outside it.
+sandbox:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo build -p datum-cli >&2
+    T=$(mktemp -d -t datum-sandbox.XXXXXX)
+    echo "datum sandbox in $T (remove: rm -rf $T)" >&2
+    printf 'd() { HOME=%q DATUM_HOME=%q DATUM_CONFIG_HOME=%q XDG_CONFIG_HOME=%q XDG_DATA_HOME=%q DATUM_SYNC_NO_DAEMON=1 %q --db try "$@"; }\n' \
+        "$T" "$T/data" "$T/config" "$T/.config" "$T/.local/share" "{{justfile_directory()}}/target/debug/datum"
+
 # --- deploy --------------------------------------------------------------
 
 # Build and upload to the bucket. Run `just verify` after.

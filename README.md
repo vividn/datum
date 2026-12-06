@@ -140,6 +140,10 @@ use the CLI read [`skills/datum/SKILL.md`](skills/datum/SKILL.md), and [docs/age
 datum isn't taking pull requests yet; issues are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has the pre-submit check
 and the repository's layout, and [AGENTS.md](AGENTS.md) is for coding agents working on datum itself.
 
+To try a change without touching your own data, `eval "$(just sandbox)"` builds the checkout and defines `d`, that
+build run in a fresh scratch directory (its own HOME, data, config, and no sync daemon): `d occur coffee`, `d tail`.
+The directory it prints stays until you remove it.
+
 ## Special thanks
 
 Special thanks to Prometheia LLC for financing the development of datum with a grant.
