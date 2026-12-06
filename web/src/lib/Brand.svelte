@@ -72,6 +72,8 @@
 	import { currentDb, DEFAULT_DB, INTERNAL_DB, withDb } from '#lib/database.ts';
 	import { ask, askSwitch, choose } from '#lib/confirm.ts';
 	import { listDatabases } from '#lib/databases.ts';
+	import { enterTutorial } from '#lib/tutorial.ts';
+	import { TUTORIAL_DB } from '#lib/layout/defaults.ts';
 	import { account } from '#lib/account.ts';
 	import { chainLists, kindOf, makeAccounts, takeable, type ChainList, type Unread } from '#lib/syncView.ts';
 	import { page } from '$app/state';
@@ -151,6 +153,7 @@
 	/** This page, on `name`. A load, not a `goto` — see the note above. */
 	function open(name: string): void {
 		if (name === db) return;
+		if (name === TUTORIAL_DB) enterTutorial(db);
 		location.assign(withDb(location.pathname, name));
 	}
 

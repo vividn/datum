@@ -32,12 +32,19 @@
 	`'discuss'` (`lessonText`), a tab a reader saved before shadowing the
 	shipped one. The game scores what is logged, whatever logged it
 	(`roundOf`).
+
+	Under its heading, «Leave tutorial» (da-vlok0, vividn, 2026-12-06: «let's
+	add a leave tutorial button on the welcome screen of the tutorial, and
+	also make it more obvious that you can change dbs»): back to the database
+	this tab came from, and a tour there ringing the switcher (`leaveTutorial`,
+	tour.ts).
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { act } from '#lib/act.ts';
 	import Pane from '#lib/Pane.svelte';
 	import { lessonNamed } from '#lib/tutorial.ts';
+	import { leaveTutorial } from '#lib/tour.ts';
 	import { LESSONS, lessonText } from './defaults.js';
 	import { open, resetTutorial } from './shell.js';
 	import GameWidget from './GameWidget.svelte';
@@ -113,6 +120,7 @@
 			<CollectPane only={lesson.fields} showIgnored />
 		{:else if intro}
 			<h1>The tutorial</h1>
+			<button type="button" class="command leave" use:act={'open'} onclick={leaveTutorial}>Leave tutorial</button>
 			<p>
 				Welcome to datum's tutorial. This is a practice database of its own. Nothing you log here reaches your own data, and it never syncs.
 				Notice how the page changed colors? Different dbs have different background colors so you always know where you are.
@@ -219,6 +227,11 @@
 	button.command {
 		border-color: var(--accent);
 		color: var(--ink-bright);
+	}
+
+	button.leave {
+		display: block;
+		margin-block: 0.2rem 0.6rem;
 	}
 
 	button.next {

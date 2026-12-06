@@ -1170,7 +1170,7 @@ A run takes the logging commands alone; any other line, \`delete\` or \`db\` amo
 
 ## The lessons
 
-The Introduction, then a game for a moment, for on/off, and for a change, then the bar and tabs. **Next** at the foot of each goes to the next. The Introduction's **where?** shows where to go back to your own database, datum; **Reset the tutorial** empties the tutorial's database and puts its tabs back, to start again.`,
+The Introduction, then a game for a moment, for on/off, and for a change, then the bar and tabs. **Next** at the foot of each goes to the next. The Introduction's **Leave tutorial** goes back to the database you came from and shows you its switcher; its **where?** shows where to go back to your own database, datum; **Reset the tutorial** empties the tutorial's database and puts its tabs back, to start again.`,
 		db: TUTORIAL_DB,
 		tour: [
 			{ at: WHOLE, say: 'A lesson of the tutorial, in a database of its own.' }

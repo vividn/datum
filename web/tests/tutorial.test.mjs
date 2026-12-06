@@ -149,6 +149,60 @@ test('the Introduction says how to leave, and «where?» rings the switcher for 
 	);
 });
 
+// da-vlok0, vividn, 2026-12-06, after watching a newcomer: «let's add a leave tutorial button on the welcome screen of the
+// tutorial, and also make it more obvious that you can change dbs … Maybe the leave tutorial button starts a little tour
+// about switching databases, that highlights the database switcher».
+test('«Leave tutorial», in sight on a phone, goes back to the database it came from and rings the switcher, each time', async () => {
+	await withApp(
+		async ({ page }) => {
+			const brand = page.getByRole('button', { name: /choose a database/ });
+			/** The tour's sentence, and whether its ring stands round the switcher. */
+			const stop = () =>
+				brand.evaluate((b) => {
+					const ring = document.querySelector('.tour .ring')?.getBoundingClientRect();
+					const el = b.getBoundingClientRect();
+					const round = !!ring && [ring.left - el.left, ring.top - el.top, el.right - ring.right, el.bottom - ring.bottom].every((d) => Math.abs(d + 4) < 1);
+					return { say: document.querySelector('.tour .say p')?.textContent ?? null, round };
+				});
+			/** Leave by the button, in sight with nothing scrolled, landing on `to`; the switcher's tour there, gone on «done». */
+			const leave = async (to) => {
+				const button = page.getByRole('button', { name: 'Leave tutorial', exact: true });
+				await button.waitFor();
+				const inSight = await button.evaluate((b) => {
+					const r = b.getBoundingClientRect();
+					return r.bottom <= innerHeight && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b;
+				});
+				assert.ok(inSight, 'the button is in sight, not under the bar or past the fold');
+				await press(page, 'Leave tutorial', to);
+				const { say } = await until(stop, (s) => s.round);
+				assert.match(say, /database/);
+				assert.match(say, /tutorial/);
+				await page.locator('.tour').getByRole('button', { name: 'done', exact: true }).click();
+				await page.locator('.tour').waitFor({ state: 'detached' });
+			};
+
+			// In by the welcome's button, from «notes».
+			await press(page, 'Tutorial', 'tutorial');
+			await leave('notes');
+			// In by the switcher, which says where from itself: the tour again.
+			await page.evaluate(() => sessionStorage.clear());
+			await viaSwitcher(page, 'tutorial', 'tutorial');
+			await leave('notes');
+		},
+		{ ...PHONE, home: null, query: '?db=notes' }
+	);
+});
+
+test('«Leave tutorial» from a tutorial opened by its address goes to datum', async () => {
+	await withApp(
+		async ({ page }) => {
+			await press(page, 'Leave tutorial', null);
+			await page.locator('.tour .ring').waitFor();
+		},
+		{ ...PHONE, query: '?db=tutorial' }
+	);
+});
+
 // da-uzyih.4871, vividn, 2026-10-27: «on the introduction at the bottom, but a button to continue to the next tab
 // rather than go back to datum, maybe with a little let's learn a bit more about each shape line».
 // da-uzyih.4908: the next tab is the café; the shapes are docs/basics.md.
@@ -232,7 +286,7 @@ test('the Introduction is its three paragraphs and its way on; no tab holds why 
 			const intro = page.locator('section.pane').first().locator('.tutorial');
 			await intro.getByRole('button', { name: 'Next: Moments in a Café', exact: true }).waitFor();
 			const parts = await intro.evaluate((root) => [...root.children].map((el) => (el.tagName === 'BUTTON' ? el.textContent.trim() : el.tagName)));
-			assert.deepEqual(parts, ['H1', 'P', 'P', 'P', 'Next: Moments in a Café', 'Reset the tutorial']);
+			assert.deepEqual(parts, ['H1', 'Leave tutorial', 'P', 'P', 'P', 'Next: Moments in a Café', 'Reset the tutorial']);
 			for (const tab of LESSON_NAMES) {
 				await lessonTab(page, tab).click();
 				await until(() => front(page), (f) => f === tab);

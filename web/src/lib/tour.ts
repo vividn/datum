@@ -33,6 +33,8 @@ import { HOLD_MS } from './hold.js';
 import { fields } from './layout/engine.js';
 import { KINDS, WHOLE, titleOf, type Invite } from './layout/registry.js';
 import { leavePlace, open } from './layout/shell.js';
+import { withDb } from './database.js';
+import { cameFrom } from './tutorial.js';
 
 export interface Stop {
 	/** The element the stop points at: the first match that is drawn. */
@@ -203,4 +205,34 @@ export function invited(stop: Stop, done: () => void): () => void {
 	}
 	for (const [type, fn] of Object.entries(on)) addEventListener(type, fn, true);
 	return off;
+}
+
+// THE SWITCHER'S TOUR (da-vlok0). vividn, 2026-12-06, after watching a
+// newcomer: «let's add a leave tutorial button on the welcome screen of the
+// tutorial … Maybe the leave tutorial button starts a little tour about
+// switching databases, that highlights the database switcher». Leaving is a
+// load, so the tour is asked for in this tab's session and shown by the page
+// it loads, each time the button is pressed.
+
+const NEXT = 'datum.tour.next';
+export const SWITCHER = '.brand-menu .brand';
+
+/** «Leave tutorial»: back to the database this tab came from, `datum` where none, and the switcher's tour there. */
+export function leaveTutorial(): void {
+	try {
+		sessionStorage.setItem(NEXT, 'switcher');
+	} catch {}
+	location.assign(withDb('/', cameFrom()));
+}
+
+/** The tour a load was asked for, shown once its stop is drawn: the switcher's. */
+export async function arrived(): Promise<void> {
+	try {
+		if (sessionStorage.getItem(NEXT) !== 'switcher') return;
+		sessionStorage.removeItem(NEXT);
+	} catch {
+		return;
+	}
+	if (await drawn(SWITCHER))
+		tour.set([{ at: SWITCHER, say: "This is your database's name: a tap on it switches databases, to the tutorial too." }]);
 }

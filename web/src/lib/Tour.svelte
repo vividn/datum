@@ -6,11 +6,12 @@
 	field the ring is round (da-ii8lo). On a stop that INVITES (da-7dflk) the
 	ring is a hole the page is used through, and doing what it says moves on;
 	«skip» moves on without it. «leave» and Escape end it; «read more», on a
-	widget's last stop, opens its guide in the docs.
+	widget's last stop, opens its guide in the docs. A load may have asked for
+	one, the switcher's after «Leave tutorial» (`arrived`).
 -->
 <script lang="ts">
-	import { onDestroy, untrack } from 'svelte';
-	import { invited, shown, tour } from '#lib/tour.ts';
+	import { onDestroy, onMount, untrack } from 'svelte';
+	import { arrived, invited, shown, tour } from '#lib/tour.ts';
 	import { openGuide } from '#lib/help.ts';
 
 	/** Where the stop's element is drawn, read every frame: a pane may still be settling. */
@@ -57,6 +58,7 @@
 		step();
 	}
 	onDestroy(() => cancelAnimationFrame(frame));
+	onMount(() => void arrived());
 
 	const onward = () => tour.update((t) => t.slice(1));
 	const end = () => tour.set([]);

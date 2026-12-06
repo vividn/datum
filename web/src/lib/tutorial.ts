@@ -17,7 +17,7 @@
 // show its own, and a game's Reset ends those and no others.
 
 import { endArgv, ignoreArgv, nowArgv, specShowArgv, trackArgv, tutorialAliasArgv, tutorialKitArgv } from './calls.js';
-import { currentDb, withDb } from './database.js';
+import { currentDb, DEFAULT_DB, withDb } from './database.js';
 import { FROZEN_AT } from './dbProtocol.js';
 import { LESSONS, TUTORIAL_DB, type Lesson } from './layout/defaults.js';
 import type { Layout } from './layout/types.js';
@@ -132,8 +132,30 @@ export async function keep(fields: string[], tracked: boolean, at: number): Prom
 	await must(tracked ? trackArgv(fields) : ignoreArgv(fields), undefined, [`${FROZEN_AT}${at}`], loudly);
 }
 
+/** This tab's way into the tutorial: the database it came from (da-vlok0). */
+const FROM = 'datum.tutorialFrom';
+
+/** Into the tutorial from `from`, kept for this tab, so «Leave tutorial» goes back there. */
+export function enterTutorial(from = currentDb()): void {
+	try {
+		if (from !== TUTORIAL_DB) sessionStorage.setItem(FROM, from);
+	} catch {}
+}
+
+/** The database this tab came into the tutorial from, or `datum` where it came from none. */
+export function cameFrom(): string {
+	try {
+		return sessionStorage.getItem(FROM) ?? DEFAULT_DB;
+	} catch {
+		return DEFAULT_DB;
+	}
+}
+
 /**
  * Into the tutorial: a load, as the database switcher's is (Brand.svelte),
  * on the page's root.
  */
-export const openTutorial = (): void => location.assign(withDb('/', TUTORIAL_DB));
+export function openTutorial(): void {
+	enterTutorial();
+	location.assign(withDb('/', TUTORIAL_DB));
+}
