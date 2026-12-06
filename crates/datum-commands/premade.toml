@@ -59,7 +59,7 @@ symbol = "⚖"
 color = "#8fbc8f"
 shows = "each weighing, in lbs or kg"
 choices = { lbs = { keys = ["lbs="], labels = [{ show = "lbs", at = "over" }] }, kg = { keys = ["kg="], labels = [{ show = "kg", at = "over" }] } }
-place = { y = 0.3, symbol_scale = 1.2 }
+place = { y = 0.3, symbol_scale = 2.0 }
 day = [{ at = "07:12", kg = 72.4, lbs = 159.6 }]
 
 [[example]]
@@ -166,7 +166,7 @@ kind = "occur"
 symbol = "☕"
 color = "#c69c6d"
 shows = "each cup"
-place = { y = 0.26 }
+place = { y = 0.26, symbol_scale = 1.6 }
 day = [{ at = "07:45" }, { at = "10:30" }, { at = "14:15" }]
 
 [[example]]
@@ -177,7 +177,7 @@ symbol = "💧"
 color = "#5ab4e8"
 shows = "each glass, and how many ml"
 keys = ["ml="]
-place = { y = 0.36, symbol_scale = 0.8 }
+place = { y = 0.36, symbol_scale = 1.4 }
 day = [
   { at = "07:30", ml = 250 },
   { at = "10:05", ml = 300 },
@@ -196,7 +196,7 @@ color = "#7fb8d4"
 shows = "what you took, and how much"
 keys = ["name", "dose="]
 labels = [{ show = "name", at = "over" }, { show = "dose", at = "under" }]
-place = { y = 0.3 }
+place = { y = 0.3, symbol_scale = 1.6 }
 day = [
   { at = "08:15", name = "ibuprofen", dose = "400mg" },
   { at = "16:40", name = "ibuprofen", dose = "400mg" },
@@ -220,18 +220,18 @@ kind = "occur"
 symbol = "🍷"
 color = "#b5485d"
 shows = "each drink"
-place = { y = 0.26 }
+place = { y = 0.26, symbol_scale = 1.6 }
 day = [{ at = "20:30" }, { at = "21:35" }]
 
 [[example]]
-field = "tobacco"
+field = "cigarette"
 theme = "food, drink & drugs"
 kind = "occur"
 symbol = "🚬"
 color = "#a0937d"
 shows = "each one"
-place = { y = 0.26, symbol_scale = 0.8 }
-day = [{ at = "10:15" }, { at = "13:30" }, { at = "18:45" }]
+place = { y = 0.26, symbol_scale = 2.4 }
+day = [{ at = "11:15" }, { at = "13:30" }, { at = "18:45" }]
 
 [[example]]
 field = "cannabis"
@@ -240,7 +240,7 @@ kind = "occur"
 symbol = "🌿"
 color = "#6b8e23"
 shows = "each time"
-place = { y = 0.26 }
+place = { y = 0.26, symbol_scale = 1.6 }
 day = [{ at = "21:10" }]
 
 # ── mind ──
@@ -256,7 +256,7 @@ shows = "a level, -5 to +5"
 keys = ["level"]
 labels = [{ show = "level", at = "over" }]
 symbol_by = { key = "level", map = { "-5" = "😭", "-4" = "😢", "-3" = "😞", "-2" = "🙁", "-1" = "😕", "0" = "😐", "1" = "🙂", "2" = "😊", "3" = "😄", "4" = "😁", "5" = "🤩" } }
-place = { y = 0.64 }
+place = { y = 0.64, symbol_scale = 1.6 }
 day = [
   { at = "09:00", level = 0 },
   { at = "13:00", level = -2 },
@@ -274,7 +274,7 @@ shows = "the words for what you feel"
 keys = ["words"]
 remainder = "words"
 labels = [{ show = "words", at = "under" }]
-place = { y = 0.68 }
+place = { y = 0.68, symbol_scale = 1.6 }
 day = [{ at = "09:30", words = ["calm"] }, { at = "19:00", words = ["glad"] }]
 
 [[example]]
@@ -286,7 +286,7 @@ color = "#f0a830"
 shows = "a level, 0 to 10"
 keys = ["level"]
 labels = [{ show = "level", at = "over" }]
-place = { y = 0.64 }
+place = { y = 0.64, symbol_scale = 1.6 }
 day = [{ at = "08:00", level = 7 }, { at = "14:00", level = 4 }, { at = "20:00", level = 5 }]
 
 # ── work ──
@@ -395,7 +395,7 @@ kind = "occur"
 symbol = "🧺"
 color = "#8fb8de"
 shows = "each load"
-place = { y = 0.74 }
+place = { y = 0.74, symbol_scale = 1.6 }
 day = [{ at = "10:30" }, { at = "19:30" }]
 
 [[example]]
@@ -405,7 +405,7 @@ kind = "occur"
 symbol = "🪴"
 color = "#6fbf73"
 shows = "each watering"
-place = { y = 0.74 }
+place = { y = 0.74, symbol_scale = 1.6 }
 day = [{ at = "08:30" }]
 
 [[example]]
@@ -415,7 +415,7 @@ kind = "occur"
 symbol = "🛏"
 color = "#c8a2c8"
 shows = "the bed made"
-place = { y = 0.74 }
+place = { y = 0.74, symbol_scale = 1.6 }
 day = [{ at = "07:15" }]
 
 [[example]]
@@ -425,7 +425,7 @@ kind = "occur"
 symbol = "🧽"
 color = "#9ec5d6"
 shows = "each wash"
-place = { y = 0.74 }
+place = { y = 0.74, symbol_scale = 1.6 }
 day = [{ at = "13:10" }, { at = "20:00" }]
 
 [[example]]
@@ -435,7 +435,7 @@ kind = "occur"
 symbol = "🗑"
 color = "#8a8a8a"
 shows = "each time it goes out"
-place = { y = 0.74 }
+place = { y = 0.74, symbol_scale = 1.6 }
 day = [{ at = "08:25" }]
 
 [[example]]
@@ -445,7 +445,7 @@ kind = "occur"
 symbol = "🧹"
 color = "#b0a0d0"
 shows = "each time"
-place = { y = 0.74 }
+place = { y = 0.74, symbol_scale = 1.6 }
 day = [{ at = "11:00" }]
 
 # ── screens & media ──
@@ -501,7 +501,7 @@ kind = "occur"
 symbol = "🦷"
 color = "#e0e0e0"
 shows = "each time"
-place = { y = 0.7 }
+place = { y = 0.7, symbol_scale = 1.6 }
 day = [{ at = "22:50" }]
 
 [[example]]
@@ -511,7 +511,7 @@ kind = "occur"
 symbol = "🤸"
 color = "#7bd389"
 shows = "each time"
-place = { y = 0.7 }
+place = { y = 0.7, symbol_scale = 1.6 }
 day = [{ at = "07:00" }, { at = "18:30" }]
 
 [[example]]
@@ -521,7 +521,7 @@ kind = "occur"
 symbol = "🍊"
 color = "#f4c542"
 shows = "each day you take them"
-place = { y = 0.7 }
+place = { y = 0.7, symbol_scale = 1.6 }
 day = [{ at = "08:00" }]
 
 # ── records: untimed, so no place and no day. A record's id is required

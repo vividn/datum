@@ -354,7 +354,7 @@ const LOGGED = {
 	coffee: ['coffee', null],
 	meal: ['meal food=toast', { food: 'toast' }],
 	alcohol: ['alcohol', null],
-	tobacco: ['tobacco', null],
+	cigarette: ['cigarette', null],
 	cannabis: ['cannabis', null],
 	mood: ['mood -- -3', { level: -3 }],
 	emotion: ['emotion calm tired', { words: ['calm', 'tired'] }],
