@@ -1204,7 +1204,7 @@
 {:else if error}
 	<p class="error">{error}</p>
 {:else if rows.length === 0}
-	<p class="quiet">{empty}</p>
+	<p class="quiet empty">{empty}</p>
 {:else}
 	{#if nowOff === '↑'}
 		<div class="crown">
@@ -1522,6 +1522,17 @@
 		margin: 0;
 		color: var(--quiet);
 		font-style: italic;
+	}
+
+	/* An empty listing says what the widget is for, in the middle of it
+	   both ways and larger (vividn, 2026-12-06, da-k6kz5). */
+	.empty {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 100%;
+		text-align: center;
+		font-size: 1.2em;
 	}
 
 	.error {

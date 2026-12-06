@@ -16,7 +16,14 @@
 // experience for new users and is annoying for non-new users." So the rule it
 // was under is asserted the other way round now — the open prompt offers no
 // example at all — and the CLI widget's worked examples, which a reader reads once
-// and not on every line, are the whole of what this file runs.
+// and not on every line, were the whole of what this file ran.
+//
+// THEY ARE GONE TOO (da-k6kz5). vividn, 2026-12-06: «nothing logged yet - try
+// "change mood happy" … not great and confusing particualrly when you're not
+// logging mood. let's remove this message everywhere». The empty CLI widget
+// says what it is for and offers no command, so that is asserted too: one
+// offered again is a command to run here, against an empty database, as these
+// were.
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -49,20 +56,12 @@ async function hints() {
 		await onSeam(async ({ page }) => {
 			offered = {
 				placeholder: await page.locator('.prompt-bar input').getAttribute('placeholder'),
-				examples: await page.locator('.cli .quiet code').allInnerTexts()
+				examples: await page.locator('.cli .quiet code').allInnerTexts(),
+				quiet: await page.locator('.cli .quiet').allInnerTexts()
 			};
 		});
 	}
 	return offered;
-}
-
-/** Type the hint verbatim into a first-time reader's empty database. */
-async function typedFresh(line) {
-	let result;
-	await onSeam(async ({ runLine }) => {
-		result = await runLine(line);
-	});
-	return result;
 }
 
 describe('the commands the CLI widget offers a new user', () => {
@@ -74,13 +73,9 @@ describe('the commands the CLI widget offers a new user', () => {
 		assert.equal(placeholder, '', `the open prompt still hints \`${placeholder}\``);
 	});
 
-	test('the worked examples run', async () => {
-		const { examples } = await hints();
-		assert.ok(examples.length > 0, 'the empty CLI widget offers no worked examples to check');
-
-		for (const example of examples) {
-			const result = await typedFresh(example);
-			assert.equal(result.code, 0, `\`${example}\` — ${result.stderr}`);
-		}
+	test('the empty CLI widget offers no command either', async () => {
+		const { examples, quiet } = await hints();
+		assert.ok(quiet.includes('cli: commands and their output appear here'), `the empty CLI widget says ${JSON.stringify(quiet)}`);
+		assert.deepEqual(examples, [], 'the empty CLI widget offers a command');
 	});
 });
