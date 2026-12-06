@@ -15,17 +15,26 @@
 //! `dormant`) is believed only wrapped as [`Db::vault_sign_word`] wraps it,
 //! signed by the bundle's writer over a domain tag and the chain's id, and
 //! only while that writer is a live full member: a forged `purged` line
-//! would otherwise fill a gap with nothing and lose the op for good. Who a
-//! member is is read after the round's ops applied, so a bundle carrying a
-//! copy's admission and its words is believed in one pull.
+//! would otherwise fill a gap with nothing and lose the op for good. A
+//! `purged` or `dormant` word naming the writer's own ops alone is the
+//! writer speaking for itself, believed from any live member, a writer's
+//! included, which relays nothing else (ístina, da-f7fib). Who a member is
+//! is read after the round's ops applied, so a bundle carrying a copy's
+//! admission and its words is believed in one pull.
 //!
 //! **Seen.** A bundle is seen for good only once every line in it was
 //! judged, or refused for a reason that cannot change (ístina, #2375).
-//! Otherwise it is kept with what its ops cover and marked `again`, and
-//! every pull reads it again: a word whose writer is no live full member
-//! yet (its admission waits on a gap or a clock, or lies past a pull's cut,
-//! vremya), and a `purged` word naming a seq this copy holds no row for (no
-//! wipe order yet, or a gap before it). A bad signature never waits.
+//! Otherwise it is kept with what its ops cover and marked `again`, with
+//! what it waits on: a word whose writer is no live full member yet (its
+//! admission waits on a gap or a clock, or lies past a pull's cut, vremya),
+//! and a `purged` word naming a seq this copy holds no row for (no wipe
+//! order yet, or a gap before it). Either reads otherwise only once the
+//! chain has moved, or the copy holds more of the run's endpoint, so the
+//! mark is the count of the chain's records applied, every kind, and of the
+//! seqs held of each such endpoint, and a pull reads the bundle again only
+//! once it differs (ístina, da-f7fib): no one outside the membership moves
+//! either, so a word signed by any key costs one read, not one a pull. A
+//! bad signature never waits.
 //!
 //! **`vault_seen`** is local, never synced, and gone with a purge, which
 //! drops every table. It is laid on first use rather than by a migration
@@ -38,7 +47,7 @@ use ed25519_dalek::{Signature, Signer, VerifyingKey};
 use rusqlite::params;
 use serde_json::{json, Value};
 
-use super::chain::Chain;
+use super::chain::{Chain, CHAIN_HID};
 use super::{canonical_json, digest, endpoint, hex, is_word, unhex, ApplySummary, Op};
 use crate::db::Db;
 use crate::error::Result;
@@ -63,8 +72,26 @@ pub struct VaultApplied {
     pub dropped: Vec<String>,
 }
 
+impl VaultApplied {
+    /// Add a later round's to these.
+    pub fn add(&mut self, other: VaultApplied) {
+        self.add_summary(other.summary);
+        self.dropped.extend(other.dropped);
+    }
+
+    fn add_summary(&mut self, s: ApplySummary) {
+        self.summary.applied += s.applied;
+        self.summary.already_had += s.already_had;
+        self.summary.held = s.held;
+        self.summary.conflicts += s.conflicts;
+        self.summary.refused.extend(s.refused);
+        self.summary.wiped |= s.wiped;
+    }
+}
+
+/// `waits`: NULL once every line was judged, else [`mark`]'s at the keep.
 const SEEN: &str = "CREATE TABLE IF NOT EXISTS vault_seen
-    (name TEXT PRIMARY KEY, covers TEXT NOT NULL, again INTEGER NOT NULL DEFAULT 0)";
+    (name TEXT PRIMARY KEY, covers TEXT NOT NULL, waits TEXT)";
 
 /// A bundle's lines, sorted: its ops to apply and what they cover, its
 /// signed words waiting on the chain to be judged, and what was dropped.
@@ -74,8 +101,9 @@ struct Read {
     covers: Covers,
     words: Vec<(String, Value)>,
     dropped: Vec<String>,
-    /// A line may read otherwise at a later pull.
-    again: bool,
+    /// A line may read otherwise once the chain moves, or this copy holds
+    /// more of one of these endpoints: it is read `again`.
+    waits: Option<BTreeSet<String>>,
 }
 
 fn read(writer: &str, chain: &str, lines: &[String]) -> Read {
@@ -159,11 +187,32 @@ fn cut(line: &str) -> String {
     }
 }
 
-/// Whether `endpoint` is a live full member, whose words a bundle carries.
-fn relays(chain: &Chain, endpoint: &str) -> bool {
-    chain.member(endpoint).is_some_and(|m| {
-        m.revoked.is_none() && m.left.is_none() && m.purged.is_none() && m.role().relays()
-    })
+/// Whether `word` is believed from `writer`: a live full member's, or a
+/// live member's word whose every key is `purged` or `dormant` naming some
+/// of its own ops and no other's, which a writer serves of itself as
+/// `sync_ops_round` does (ístina, da-f7fib).
+fn speaks(chain: &Chain, writer: &str, word: &Value) -> bool {
+    let Some(m) = chain
+        .member(writer)
+        .filter(|m| m.revoked.is_none() && m.left.is_none() && m.purged.is_none())
+    else {
+        return false;
+    };
+    let own = |(key, v): (&String, &Value)| match key.as_str() {
+        "purged" => v
+            .as_object()
+            .is_some_and(|runs| !runs.is_empty() && runs.keys().all(|e| e == writer)),
+        "dormant" => v.as_array().is_some_and(|ops| {
+            !ops.is_empty()
+                && ops.iter().all(|op| {
+                    let op = op.as_str().map(Op::parse);
+                    op.is_some_and(|op| op.is_ok_and(|op| op.endpoint == writer))
+                })
+        }),
+        _ => false,
+    };
+    let of_itself = word.as_object().is_some_and(|w| w.iter().all(own));
+    of_itself || m.role().relays()
 }
 
 /// `read`'s words judged by `chain`: the lines of those believed, which
@@ -171,10 +220,10 @@ fn relays(chain: &Chain, endpoint: &str) -> bool {
 fn believe(chain: &Chain, writer: &str, r: &mut Read) -> Vec<String> {
     let mut believed = Vec::new();
     for (line, word) in std::mem::take(&mut r.words) {
-        if !relays(chain, writer) {
-            r.again = true;
+        if !speaks(chain, writer, &word) {
+            r.waits.get_or_insert_default();
             r.dropped.push(format!(
-                "a word {} signed, which is no live full member: {}",
+                "a word {} signed, which is no live full member, and no word of its own ops alone: {}",
                 &writer[..writer.len().min(10)],
                 cut(&line)
             ));
@@ -189,7 +238,8 @@ fn believe(chain: &Chain, writer: &str, r: &mut Read) -> Vec<String> {
 /// What `r`'s believed `purged` words cover as `conn` holds them now: the
 /// purge stubs (`applied` = 3) in their runs, which the apply fills only on
 /// a copy holding a wipe order, as a session's does. A seq in a run with no
-/// row at all may yet be filled: `r` is read `again`.
+/// row at all may yet be filled: `r` is read `again` once this copy holds
+/// more of that endpoint, or the chain moves.
 fn filled(conn: &rusqlite::Connection, r: &mut Read) -> Result<()> {
     let mut stubs = conn.prepare_cached(
         "SELECT seq FROM ops WHERE endpoint = ?1 AND seq BETWEEN ?2 AND ?3 AND applied = 3",
@@ -203,7 +253,9 @@ fn filled(conn: &rusqlite::Connection, r: &mut Read) -> Result<()> {
                     continue;
                 };
                 let held: i64 = rows.query_row(params![e, a, b], |row| row.get(0))?;
-                r.again |= held <= b.saturating_sub(a);
+                if held <= b.saturating_sub(a) {
+                    r.waits.get_or_insert_default().insert(e.clone());
+                }
                 let seqs = stubs.query_map(params![e, a, b], |row| row.get::<_, i64>(0))?;
                 let covers = r.covers.entry(e.clone()).or_default();
                 for seq in seqs {
@@ -213,6 +265,25 @@ fn filled(conn: &rusqlite::Connection, r: &mut Read) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// What a bundle waiting on `endpoints` waits on, as `conn` holds it now:
+/// how many of the chain's records applied, and of each endpoint how many
+/// seqs this copy holds, rows of every kind, which grows as its head does.
+/// The whole endpoint's, not the run's: a held op landing past a gap moves
+/// it, and so does any other seq of the endpoint landing, which reads the
+/// bundle once more and keeps the mark again.
+fn mark(conn: &rusqlite::Connection, endpoints: &BTreeSet<String>) -> Result<Value> {
+    let chain: i64 = conn
+        .prepare_cached("SELECT COUNT(*) FROM ops WHERE hid = ?1 AND applied = 1")?
+        .query_row(params![CHAIN_HID], |r| r.get(0))?;
+    let mut held = conn.prepare_cached("SELECT COUNT(*) FROM ops WHERE endpoint = ?1")?;
+    let mut of = serde_json::Map::new();
+    for e in endpoints {
+        let n: i64 = held.query_row(params![e], |r| r.get(0))?;
+        of.insert(e.clone(), n.into());
+    }
+    Ok(json!({"chain": chain, "held": of}))
 }
 
 /// Covers as `{endpoint: [[from, to], …]}`, its seqs in runs.
@@ -302,17 +373,11 @@ impl Db {
             words.extend(believe(&chain, &b.writer, r));
         }
         if !words.is_empty() {
-            let s = self.sync_apply(&words.join("\n"))?;
-            out.summary.applied += s.applied;
-            out.summary.already_had += s.already_had;
-            out.summary.held = s.held;
-            out.summary.conflicts += s.conflicts;
-            out.summary.refused.extend(s.refused);
-            out.summary.wiped |= s.wiped;
+            out.add_summary(self.sync_apply(&words.join("\n"))?);
         }
         for (b, mut r) in opened.iter().zip(read) {
             filled(&self.conn, &mut r)?;
-            self.keep(&b.name, &r.covers, r.again)?;
+            self.keep(&b.name, &r.covers, r.waits.as_ref())?;
             out.dropped
                 .extend(r.dropped.into_iter().map(|d| format!("{}: {d}", b.name)));
         }
@@ -332,26 +397,38 @@ impl Db {
     /// Keep `name` as opened, covering `covers`: nothing, for a bundle
     /// refused unread.
     pub fn vault_keep(&self, name: &str, covers: &Covers) -> Result<()> {
-        self.keep(name, covers, false)
+        self.keep(name, covers, None)
     }
 
-    fn keep(&self, name: &str, covers: &Covers, again: bool) -> Result<()> {
+    /// Keep `name`, read `again` once [`mark`] for `waits` moves.
+    fn keep(&self, name: &str, covers: &Covers, waits: Option<&BTreeSet<String>>) -> Result<()> {
         self.conn.execute(SEEN, [])?;
+        let waits = waits.map(|w| mark(&self.conn, w)).transpose()?;
         self.conn.execute(
-            "INSERT OR REPLACE INTO vault_seen (name, covers, again) VALUES (?1, ?2, ?3)",
-            params![name, runs(covers).to_string(), again],
+            "INSERT OR REPLACE INTO vault_seen (name, covers, waits) VALUES (?1, ?2, ?3)",
+            params![name, runs(covers).to_string(), waits.map(|w| w.to_string())],
         )?;
         Ok(())
     }
 
-    /// The names a pull reads again: a word of each waits on its writer.
+    /// The names a pull reads again: each waits on what has moved since it
+    /// was kept.
     pub fn vault_again(&self) -> Result<BTreeSet<String>> {
         self.conn.execute(SEEN, [])?;
         let mut stmt = self
             .conn
-            .prepare("SELECT name FROM vault_seen WHERE again")?;
-        let names = stmt.query_map([], |r| r.get(0))?;
-        Ok(names.collect::<rusqlite::Result<_>>()?)
+            .prepare("SELECT name, waits FROM vault_seen WHERE waits IS NOT NULL")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let mut again = BTreeSet::new();
+        for row in rows {
+            let (name, waits) = row?;
+            let kept: Value = serde_json::from_str(&waits)?;
+            let on = kept["held"].as_object().into_iter().flatten();
+            if kept != mark(&self.conn, &on.map(|(e, _)| e.clone()).collect())? {
+                again.insert(name);
+            }
+        }
+        Ok(again)
     }
 
     /// Every name opened, and what each covers.

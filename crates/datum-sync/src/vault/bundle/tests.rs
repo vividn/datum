@@ -164,32 +164,138 @@ fn a_word_is_believed_only_signed_by_its_writer_a_live_full_member() {
     assert_eq!(c.vault_vector().unwrap()[&id(&a)], head);
     assert_eq!(v.pull(&c).unwrap().opened, 0, "refused for good");
     // Signed by its writer, a member, with no wipe order on the chain: the
-    // apply fills nothing, so it covers nothing, and waits.
+    // apply fills nothing, so it covers nothing, and waits on the chain.
     put_as(&v, &a, vec![a.vault_sign_word(&purged).unwrap()]);
-    for _ in 0..2 {
-        let pulled = v.pull(&c).unwrap();
-        assert_eq!(pulled.opened, 1, "{pulled:?}");
-        assert!(pulled.applied.dropped.is_empty(), "{pulled:?}");
-        assert_eq!(c.vault_vector().unwrap()[&id(&a)], head);
-    }
-    // The order comes: the word fills its seqs as stubs, and covers them.
+    let pulled = v.pull(&c).unwrap();
+    assert_eq!(pulled.opened, 1, "{pulled:?}");
+    assert!(pulled.applied.dropped.is_empty(), "{pulled:?}");
+    assert_eq!(c.vault_vector().unwrap()[&id(&a)], head);
+    assert_eq!(v.pull(&c).unwrap().opened, 0, "nothing it waits on moved");
+    // The order comes: in the round after it lands, the word fills its seqs
+    // as stubs, and covers them.
     wipe(&a);
     v.push(&a).unwrap();
-    v.pull(&c).unwrap();
+    assert_eq!(v.pull(&c).unwrap().opened, 2);
     assert_eq!(c.vault_vector().unwrap()[&id(&a)], head + 50);
     assert_eq!(v.pull(&c).unwrap().opened, 0, "judged, it is read no more");
-    // Signed by its writer, in the chain and no member: read again at each pull.
-    let d = db();
+}
+
+/// ístina (da-f7fib): a word whose writer is no member is read again only
+/// once a chain record lands, which no one outside the membership can make,
+/// so a key of one's own buys no copy's bandwidth at every pull.
+#[test]
+fn a_non_members_word_is_read_again_only_once_the_chain_moves() {
+    let (_dir, store) = store();
+    let v = vault(&store);
+    let (a, _) = chained();
+    let (c, d) = (db(), db());
+    v.push(&a).unwrap();
+    v.pull(&c).unwrap();
     records(&a, &d);
+    let purged = json!({"purged": {id(&d): [[1, 5]]}}).to_string();
     put_as(&v, &d, vec![d.vault_sign_word(&purged).unwrap()]);
-    for _ in 0..2 {
-        let pulled = v.pull(&c).unwrap();
-        assert_eq!(pulled.opened, 1, "{pulled:?}");
-        assert!(
-            pulled.applied.dropped[0].contains("no live full member"),
-            "{pulled:?}"
-        );
+    let pulled = v.pull(&c).unwrap();
+    assert_eq!(pulled.opened, 1, "{pulled:?}");
+    assert!(
+        pulled.applied.dropped[0].contains("no live full member"),
+        "{pulled:?}"
+    );
+    assert_eq!(v.pull(&c).unwrap().opened, 0, "the chain has not moved");
+    // A record lands, an invite naming no one: the word is read once more.
+    let invite = json!({
+        "type": "invite", "chain": "c1", "invite_id": "e", "caps": {},
+        "secret_hash": chain::secret_hash("t"), "expires": "2099-01-01T00:00:00Z",
+    });
+    a.sync_chain_write(invite, true).unwrap();
+    v.push(&a).unwrap();
+    let pulled = v.pull(&c).unwrap();
+    assert_eq!(pulled.opened, 2, "{pulled:?}");
+    assert!(
+        pulled.applied.dropped[0].contains("no live full member"),
+        "{pulled:?}"
+    );
+    assert_eq!(v.pull(&c).unwrap().opened, 0);
+}
+
+/// ístina (da-f7fib): a writer relays nothing, and serves its own purge
+/// stubs as a `purged` word, which is believed of itself: a copy that knows
+/// the writer by the vault alone moves past the seqs the order took.
+#[test]
+fn a_writers_word_of_its_own_purged_seqs_is_believed() {
+    let (_dir, store) = store();
+    let v = vault(&store);
+    let (a, w, c) = (db(), db(), db());
+    let genesis = json!({"type": "genesis", "chain": "c1", "admins": [], "label": "a"});
+    a.sync_chain_write(genesis, true).unwrap();
+    let invite = json!({
+        "type": "invite", "chain": "c1", "invite_id": "w", "caps": {"role": "writer"},
+        "secret_hash": chain::secret_hash("s"), "expires": "2099-01-01T00:00:00Z",
+    });
+    a.sync_chain_write(invite, true).unwrap();
+    a.sync_admit(&id(&w), "w", "s", 0).unwrap();
+    records(&a, &w);
+    for f in ["coffee", "tea", "mood"] {
+        log(&w, f);
     }
+    let took = w.sync_vector().unwrap()[&id(&w)];
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    wipe(&a);
+    records(&a, &w);
+    log(&w, "walk");
+    v.push(&a).unwrap();
+    let put = v.push(&w).unwrap();
+    assert!(!put.is_empty());
+    let pulled = v.pull(&c).unwrap();
+    assert!(pulled.applied.dropped.is_empty(), "{pulled:?}");
+    assert!(c.vault_vector().unwrap()[&id(&w)] > took, "{pulled:?}");
+    assert!(has(&c, "walk") && !has(&c, "coffee"));
+    assert_eq!(
+        v.pull(&c).unwrap().opened,
+        0,
+        "believed, it is read no more"
+    );
+    // Of another's ops, or of its own beside another's record: the
+    // full-member rule, so dropped.
+    let record = a.vault_ops(&BTreeMap::new(), 100).unwrap()[0].clone();
+    let words = [
+        json!({"purged": {id(&a): [[1, 1]]}}),
+        json!({"purged": {id(&w): [[1, 1]]}, "dormant": [record]}),
+        json!({"purged": {}}),
+    ];
+    let signed = words.iter().map(|x| w.vault_sign_word(&x.to_string()));
+    put_as(&v, &w, signed.collect::<Result<_, _>>().unwrap());
+    let pulled = v.pull(&c).unwrap();
+    assert_eq!(pulled.applied.dropped.len(), 3, "{pulled:?}");
+}
+
+/// ístina (da-f7fib, C): a `purged` run past a gap waits on what this copy
+/// holds of its endpoint, and is read again once that grows, by a session
+/// too, with no chain record landing.
+#[test]
+fn a_purged_run_past_a_gap_is_read_again_once_the_copy_holds_more() {
+    let (_dir, store) = store();
+    let v = vault(&store);
+    let (a, b) = chained();
+    let c = db();
+    for f in ["coffee", "tea", "mood"] {
+        log(&b, f);
+    }
+    let ops = b.vault_ops(&BTreeMap::new(), 100).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    wipe(&a);
+    records(&a, &c);
+    let head = b.sync_vector().unwrap()[&id(&b)];
+    let purged = json!({"purged": {id(&b): [[head + 1, head + 3]]}}).to_string();
+    put_as(&v, &b, vec![b.vault_sign_word(&purged).unwrap()]);
+    assert_eq!(v.pull(&c).unwrap().opened, 1);
+    assert_eq!(c.vault_vector().unwrap().get(&id(&b)), None);
+    assert_eq!(v.pull(&c).unwrap().opened, 0, "nothing it waits on moved");
+    // The gap filled by a session: the next pull reads the word again.
+    c.sync_apply(&ops.join("\n")).unwrap();
+    let pulled = v.pull(&c).unwrap();
+    assert_eq!(pulled.opened, 1, "{pulled:?}");
+    assert_eq!(c.sync_vector().unwrap()[&id(&b)], head + 3, "filled");
+    assert_eq!(v.pull(&c).unwrap().opened, 0);
 }
 
 /// vremya's case: a word read before its writer's admission is held is

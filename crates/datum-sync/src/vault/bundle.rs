@@ -17,8 +17,10 @@
 //!
 //! **Pull** lists every page, from the first to the one with no next
 //! cursor, and diffs the names under the folder against `vault_seen`: a new
-//! name is opened, a name gone drops its covers, and a name kept `again` (a
-//! word in it waits on its writer's admission) is read again. Its cursor pages through
+//! name is opened, a name gone drops its covers, and a name kept `again` is
+//! read again once what it waits on has moved (a chain record landed, or the
+//! copy holds more of a `purged` run's endpoint), in the round after the one
+//! that moved it, within the same pull. Its cursor pages through
 //! one listing and is never kept: a [`super::LocalStore`]'s is «the names
 //! after this one», so a kept one would never see a later bundle whose path
 //! sorts before it, a new endpoint's. A change feed, Dropbox's
@@ -182,20 +184,36 @@ impl<S: VaultStore, C: Cipher> Vault<'_, S, C> {
             .cloned()
             .collect();
         db.vault_forget(&gone)?;
-        // The names never opened, then those whose words wait on a writer
-        // becoming a member, read again.
-        let again = db.vault_again()?;
-        let new: Vec<&String> = listed
+        // The names never opened, then those whose wait moved, read again:
+        // and again in a round of their own as long as a round moves one.
+        let mut new: Vec<String> = listed
             .iter()
             .filter(|n| !seen.contains_key(*n))
-            .chain(listed.iter().filter(|n| again.contains(*n)))
+            .cloned()
             .collect();
-        let (mut p, mut opened, mut got) = (Pulled::default(), Vec::new(), 0);
-        for (i, name) in new.iter().enumerate() {
+        let (mut p, mut got) = (Pulled::default(), 0);
+        loop {
+            new.extend(db.vault_again()?);
+            if new.is_empty() || !self.round(db, &new, &mut got, &mut p)? {
+                return Ok(p);
+            }
+            new.clear();
+        }
+    }
+
+    /// Get, open and apply `names` as one round, as far as the pull's
+    /// ceiling lets `got` go; whether it read them all.
+    fn round(&self, db: &Db, names: &[String], got: &mut usize, p: &mut Pulled) -> Result<bool> {
+        let mut opened = Vec::new();
+        let mut whole = true;
+        for (i, name) in names.iter().enumerate() {
             let bytes = match self.store.get(name) {
                 Ok(b) => b,
                 // Deleted since it was listed: as if never listed.
-                Err(VaultError::NotFound(_)) => continue,
+                Err(VaultError::NotFound(_)) => {
+                    db.vault_forget(std::slice::from_ref(name))?;
+                    continue;
+                }
                 Err(e) => return Err(e.into()),
             };
             if bytes.len() > self.limits.bundle {
@@ -210,16 +228,17 @@ impl<S: VaultStore, C: Cipher> Vault<'_, S, C> {
             // A ceiling: the bundle that would pass it is not opened, and it
             // and the rest wait. One bundle (16 MiB) is under it, so the
             // first always opens.
-            if got + bytes.len() > self.limits.pull {
+            if *got + bytes.len() > self.limits.pull {
                 p.refused.push(format!(
                     "this pull read {} of new bundles, and {} is the most one reads: {} more wait for the next",
-                    mib(got),
+                    mib(*got),
                     mib(self.limits.pull),
-                    new.len() - i
+                    names.len() - i
                 ));
+                whole = false;
                 break;
             }
-            got += bytes.len();
+            *got += bytes.len();
             match self.open(name, &bytes) {
                 Ok(o) => opened.push(o),
                 Err(why) => {
@@ -228,9 +247,9 @@ impl<S: VaultStore, C: Cipher> Vault<'_, S, C> {
                 }
             }
         }
-        p.opened = opened.len();
-        p.applied = db.vault_apply(&opened)?;
-        Ok(p)
+        p.opened += opened.len();
+        p.applied.add(db.vault_apply(&opened)?);
+        Ok(whole)
     }
 
     /// A bundle's lines, once its header, its body and its writer agree with

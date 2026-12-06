@@ -86,8 +86,12 @@ a name no other copy makes, a ULID, so writers never contend.
 is believed: an op by its endpoint's signature, as always. A line that is no op (a `purged` or `skipped` line naming
 seqs a purge order took, a `caught_up` mark, a `remove`) is believed only when the bundle carries it signed by its
 writer's endpoint and that endpoint is a live full member's, the copy a session with that member would have heard
-it from. Unsigned, or another's, it is dropped: a forged `purged` line would otherwise fill a gap with nothing and
-lose the op for good.
+it from. A `purged` or `dormant` line naming the writer's own ops alone is the writer speaking for itself, and is
+believed from any live member, a writer's too, which relays nothing else (da-f7fib). Unsigned, or another's, it is
+dropped: a forged `purged` line would otherwise fill a gap with nothing and lose the op for good. A line that may read
+otherwise later (its writer not a member yet, a `purged` run this copy cannot fill yet) keeps its bundle to be read
+again, but only once the chain has a record more, or the copy holds more seqs of the run's endpoint: no one outside
+the membership can move either, so a word signed by any key costs each copy one read, not one a pull.
 
 A bundle carries chain records as well as entry ops, so a copy that only ever meets the vault still learns every
 admission, revoke and key.
