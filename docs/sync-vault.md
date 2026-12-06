@@ -139,7 +139,9 @@ audience's next compaction by a member, who holds its key.
 far under Dropbox's 150 MiB limit for one `files/upload` call, so no upload session is needed. A first push from a
 large history is many bundles, as a first p2p sync is many rounds; compaction (§1.5) folds them into a snapshot. A
 copy refuses to download a bundle over 16 MiB, or over 64 MiB of new bundles in one pull in all, and says so
-(§6.4): a cap per endpoint would cap nothing, since the endpoint is a path any token holder can forge.
+(§6.4): a cap per endpoint would cap nothing, since the endpoint is a path any token holder can forge. A store's
+listing gives no size (the `VaultStore` trait), so a bundle is measured once it is got: the 16 MiB refusal keeps it
+unread, not undownloaded.
 
 ### 1.5 Compaction and expiry
 

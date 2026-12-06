@@ -104,6 +104,7 @@ mod spooled;
 pub mod status;
 mod summed;
 mod vault;
+pub mod vault_round;
 mod versions;
 mod window;
 pub mod writer;

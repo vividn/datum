@@ -695,6 +695,7 @@ dependencies = [
  "datum-core",
  "datum-parse",
  "datum-sync-wire",
+ "flate2",
  "futures-util",
  "iroh",
  "libc",
