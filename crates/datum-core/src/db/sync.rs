@@ -2007,8 +2007,7 @@ fn settle(conn: &Connection, s: &mut ApplySummary) -> Result<()> {
             if !op.is_chain() {
                 // A purge order took it, or a dissolved chain takes nothing
                 // of another copy's: neither its data nor a refusal is kept.
-                let wiped = chain.wiped(op.made()).is_some()
-                    || chain.dissolved().is_some() && op.endpoint != mine;
+                let wiped = taken(&chain, op, &mine);
                 match writer::allowed(conn, &chain, op)? {
                     _ if wiped => scrub(conn, &op.endpoint, op.seq)?,
                     Ok(()) => {
@@ -2181,6 +2180,14 @@ fn reconsider(conn: &Connection, chain: &Chain, s: &mut ApplySummary) -> Result<
 /// The hid of an op a purge order took (da-qzrj9): no entry's.
 const PURGED: &str = "~purged";
 
+/// Whether the orders `chain` holds take `op` as it arrives: [`TAKEN`] for
+/// one op not yet stored — an entry op made before an order, or in a
+/// dissolved chain another copy's; never a chain record.
+fn taken(chain: &Chain, op: &Op, mine: &str) -> bool {
+    !op.is_chain()
+        && (chain.wiped(op.made()).is_some() || chain.dissolved().is_some() && op.endpoint != mine)
+}
+
 /// Keep of an op a purge order took only its endpoint, seq and HLC.
 fn scrub(conn: &Connection, endpoint: &str, seq: i64) -> Result<()> {
     conn.prepare_cached(
@@ -2306,6 +2313,13 @@ fn keep_what_was_here(conn: &Connection, chain: &Chain, w: &chain::Wipe) -> Resu
 /// member's ops in seq order, so its vector is a gapless head. A filtered
 /// reader's is not — it holds what its filter keeps — but it is served no
 /// such line ([`filtered_lines`]) and waits on no gap.
+///
+/// A sender's word may delay an op, never decide it (da-u98ad): each stub
+/// filled here is provisional, its HLC empty, and the signed op arriving at
+/// its seq takes its place ([`apply_in`]). And only a gap before an op held
+/// waits on anything, so a fill stops at the endpoint's highest seq held,
+/// or sooner at a held entry op the orders do not take: whatever its runs say,
+/// a word writes no more rows than the copy holds ops.
 fn take_purged(conn: &Connection, words: &[Value]) -> Result<()> {
     let ordered = conn
         .prepare_cached(
@@ -2315,8 +2329,11 @@ fn take_purged(conn: &Connection, words: &[Value]) -> Result<()> {
     if !ordered {
         return Ok(());
     }
+    // The order may be in this very batch, waiting on the gap it explains.
+    let (chain, mine) = (Chain::load_with_waiting(conn)?, endpoint(conn)?.id);
     let vector = vector_where(conn, None)?;
-    let mut held = conn.prepare_cached("SELECT 1 FROM ops WHERE endpoint = ?1 AND seq = ?2")?;
+    let mut held = conn.prepare_cached("SELECT body FROM ops WHERE endpoint = ?1 AND seq = ?2")?;
+    let mut top = conn.prepare_cached("SELECT MAX(seq) FROM ops WHERE endpoint = ?1")?;
     for runs in words.iter().filter_map(|w| w["purged"].as_object()) {
         for (e, runs) in runs {
             let took = |n: i64| {
@@ -2324,19 +2341,31 @@ fn take_purged(conn: &Connection, words: &[Value]) -> Result<()> {
                     r[0].as_i64().is_some_and(|a| a <= n) && r[1].as_i64().is_some_and(|b| n <= b)
                 })
             };
-            let mut n = vector.get(e).copied().unwrap_or(0) + 1;
-            loop {
-                if !held.exists(params![e, n])? {
-                    if !took(n) {
-                        break;
+            let top: i64 = top
+                .query_row(params![e], |r| r.get::<_, Option<i64>>(0))?
+                .unwrap_or(0);
+            for n in vector.get(e).copied().unwrap_or(0) + 1..top {
+                match held
+                    .query_row(params![e, n], |r| r.get::<_, String>(0))
+                    .optional()?
+                {
+                    // An entry op no order takes was made after them, as
+                    // was every seq past it; a chain record says nothing.
+                    Some(body) => {
+                        let op = Op::parse(&body)?;
+                        if !op.is_chain() && !taken(&chain, &op, &mine) {
+                            break;
+                        }
                     }
-                    conn.execute(
-                        "INSERT INTO ops (endpoint, seq, hlc, hid, slug, kind, applied, body)
-                         VALUES (?1, ?2, '', ?3, '', 'purged', 3, '')",
-                        params![e, n, PURGED],
-                    )?;
+                    None if took(n) => {
+                        conn.execute(
+                            "INSERT INTO ops (endpoint, seq, hlc, hid, slug, kind, applied, body)
+                             VALUES (?1, ?2, '', ?3, '', 'purged', 3, '')",
+                            params![e, n, PURGED],
+                        )?;
+                    }
+                    None => break,
                 }
-                n += 1;
             }
         }
     }
@@ -2418,21 +2447,33 @@ fn apply_in(tx: &Connection, lines: &str) -> Result<ApplySummary> {
         if op.is_chain() {
             chains.insert(theirs.to_string());
         }
-        let held: Option<String> = tx
-            .prepare_cached("SELECT body FROM ops WHERE endpoint = ?1 AND seq = ?2")?
-            .query_row(params![op.endpoint, op.seq], |r| r.get(0))
+        let mut held: Option<(String, String)> = tx
+            .prepare_cached("SELECT body, hlc FROM ops WHERE endpoint = ?1 AND seq = ?2")?
+            .query_row(params![op.endpoint, op.seq], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
         // Two copies signing with one key each number their ops from the
         // same seq: another op at a seq held, or an op of this copy's own
         // that it never signed. Say so rather than take one for the other.
         let forked = op.endpoint == mine && op.seq > signed;
+        // A stub a sender's word filled, its HLC empty, is provisional
+        // ([`take_purged`], da-u98ad): the signed op takes its place, and
+        // `settle` scrubs it again only where an order takes it.
+        if !forked
+            && held
+                .as_ref()
+                .is_some_and(|(b, h)| b.is_empty() && h.is_empty())
+        {
+            tx.prepare_cached("DELETE FROM ops WHERE endpoint = ?1 AND seq = ?2")?
+                .execute(params![op.endpoint, op.seq])?;
+            held = None;
+        }
         match held {
             None if !forked => {
                 store(tx, &op, false)?;
                 got.push((op.endpoint, op.seq, op.hid));
             }
             // A stub is an op a purge order took (da-qzrj9).
-            Some(body) if body == op.body || body.is_empty() => s.already_had += 1,
+            Some((body, _)) if body == op.body || body.is_empty() => s.already_had += 1,
             _ => s.refused.push(ops_io::second_at_seq(&chain, &op, &mine)),
         }
     }
