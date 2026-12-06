@@ -90,6 +90,14 @@ pub trait Resolver {
     fn spec_has_id_template(&self, _field: &str) -> bool {
         false
     }
+
+    /// The entries whose hid starts with `prefix`, each its hid and field:
+    /// the live ones, or the deleted where none is live (da-lr0nh). The
+    /// first word's last level, so empty where a kit command has the word.
+    /// Empty by default.
+    fn hids_starting(&self, _prefix: &str) -> Vec<(String, String)> {
+        Vec::new()
+    }
 }
 
 /// Always returns `None` — used by callers that want to skip alias
@@ -504,10 +512,67 @@ pub(super) fn expand_alias(
             // Declared fields still work bare, and should: a field is the
             // word level (`Resolver::word`), its own command with it. Only
             // *undeclared* names error.
-            None => return Ok((argv, chain)),
+            //
+            // The last level (da-lr0nh): the start of an entry's hid, or a
+            // `,` list of them, is `get` on those entries, or the command
+            // the next word names (`d4g,t22,abc del`).
+            None => {
+                let Some(hids) = entries_starting(&word, resolver)? else {
+                    return Ok((argv, chain));
+                };
+                let next = argv.get(name_idx + 1).map(|t| unescaped(t).unwrap_or(t));
+                let (command, rest) = match next {
+                    Some(c) if KNOWN_SUBCOMMANDS.contains(&c) => (c.to_string(), name_idx + 2),
+                    _ => ("get".to_string(), name_idx + 1),
+                };
+                let rest = argv.split_off(rest);
+                argv.truncate(name_idx);
+                argv.extend([format!("\\{command}"), hids]);
+                argv.extend(rest);
+            }
         }
     }
     Ok((argv, chain))
+}
+
+/// The whole hids `word` names, `,`-joined, when it is the start of an
+/// entry's hid, three characters or more, or a `,` list of such (da-lr0nh).
+/// `None` where it is no such word or names no entry; a start of several
+/// entries' hids, or a list with one that names none, is refused.
+fn entries_starting(word: &str, resolver: &dyn Resolver) -> crate::Result<Option<String>> {
+    let starts: Vec<&str> = word.split(',').collect();
+    let hid_start = |s: &&str| {
+        (3..=crate::entry_id::HID_LEN).contains(&s.len())
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
+    };
+    if !starts.iter().all(hid_start) {
+        return Ok(None);
+    }
+    let found: Vec<_> = starts.iter().map(|s| resolver.hids_starting(s)).collect();
+    if found.iter().all(Vec::is_empty) {
+        return Ok(None);
+    }
+    let mut hids = Vec::new();
+    for (start, entries) in starts.iter().zip(found) {
+        match entries.as_slice() {
+            [] => {
+                return Err(crate::error::ParseError::InvalidArg(format!(
+                    "no entry's hid starts with '{start}'"
+                )))
+            }
+            [(hid, _)] => hids.push(hid.clone()),
+            many => {
+                let named: Vec<_> = many.iter().map(|(h, f)| format!("{h} ({f})")).collect();
+                return Err(crate::error::ParseError::InvalidArg(format!(
+                    "'{start}' starts {} entries' hids: {}; give more of the one you mean",
+                    many.len(),
+                    named.join(", ")
+                )));
+            }
+        }
+    }
+    Ok(Some(hids.join(",")))
 }
 
 /// `word` with its escape taken off: `\moment` is `moment`, read past every

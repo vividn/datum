@@ -196,7 +196,15 @@ RUNS):
 2. a built-in command;
 3. a kit's alias, so no kit takes `del` from you;
 4. a field, its own command with it: `coffee` is `moment coffee`;
-5. a state, its field changed to it: `happy` is `change mood happy`.
+5. a state, its field changed to it: `happy` is `change mood happy`;
+6. the start of an entry's hid, three characters or more, or a `,` list of
+   them: `datum abc` is `get` on the entry whose hid starts `abc`, and a
+   command after it runs on them instead, `datum d4g,t22,abc del`
+   deleting all three. A start of several entries' hids is refused,
+   naming each, and so is a list with one that starts none. A word that
+   starts a field's name is no hid's start, so `coff del` meant for
+   `coffee` deletes nothing, and a new hid never starts as a field does
+   (its first three characters), so a hid's start stays free.
 
 A backslash reads past every alias of the word, as `\ls` does in a
 shell. Quote it, since a shell takes an unquoted backslash for itself:

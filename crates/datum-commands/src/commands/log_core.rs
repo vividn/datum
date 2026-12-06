@@ -848,9 +848,16 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
     // `save_existing_entry_with_auto_reinterp` already re-interpolates
     // `field_structure` on every mutation, so a later `dm update
     // <hid> srcLang=es` cascades into both `field` and `slug`.
-    // da-tldkb: a hid never equals a field name, so `get x` names one thing;
-    // drawn again before a `%hid%` placeholder reads it.
-    while db.field_exists(entry.hid.as_str())? {
+    // da-tldkb, da-lr0nh: a hid never starts as a field does, its first
+    // three characters, so `get x` names one thing and the start of a hid
+    // as a first word is no field's; drawn again before a `%hid%`
+    // placeholder reads it.
+    loop {
+        // A hid too short to have three characters is drawn again too.
+        let start = entry.hid.as_str().get(..3).unwrap_or_default();
+        if !entry.field.starts_with(start) && !db.field_starting(start)? {
+            break;
+        }
         entry.hid = datum_core::entry::new_hid();
     }
     let delim = crate::config::resolve_id_delimiter(args.id_delimiter.as_deref());

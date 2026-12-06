@@ -726,6 +726,36 @@ impl<'a> Resolver for DbAliasResolver<'a> {
         cmd.expands_to.map(resolved)
     }
 
+    /// The entries whose hid `prefix` starts (da-lr0nh), by the primary
+    /// key, unless the word starts a field's name (one with no spec too, as
+    /// an import leaves it), so `coff del` meant for `coffee` never deletes
+    /// an entry drawn before new hids kept clear of fields, or a kit command
+    /// (dispatched after parsing) has it. A read that
+    /// fails finds nothing, as every level's does (`Resolver`): the word is
+    /// then an unknown command, which writes nothing.
+    fn hids_starting(&self, prefix: &str) -> Vec<(String, String)> {
+        if self.db.field_starting(prefix).unwrap_or(true)
+            || self.db.get_kit_command(prefix).ok().flatten().is_some()
+        {
+            return Vec::new();
+        }
+        let rows = self.db.conn().prepare_cached(
+            "SELECT hid, field, deleted_at IS NULL FROM entries \
+             WHERE hid >= ?1 AND hid < ?1 || char(1114111) ORDER BY hid",
+        );
+        let rows: Vec<(String, String, bool)> = rows
+            .and_then(|mut stmt| {
+                stmt.query_map([prefix], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                    .collect()
+            })
+            .unwrap_or_default();
+        let live = rows.iter().any(|(_, _, live)| *live);
+        rows.into_iter()
+            .filter(|(_, _, l)| *l || !live)
+            .map(|(hid, field, _)| (hid, field))
+            .collect()
+    }
+
     fn spec_keys(
         &self,
         field: &str,

@@ -581,6 +581,24 @@ impl Db {
         Ok(n != 0)
     }
 
+    /// Whether a field, by an entry or its spec, starts with `start`, of
+    /// three characters or more (da-lr0nh): a new hid does not, and a first
+    /// word that does is no hid's start. Deleted rows too. Each
+    /// is a range read: every text starting `start` sorts below `start`
+    /// followed by char(1114111), the last code point, U+10FFFF.
+    pub fn field_starting(&self, start: &str) -> Result<bool> {
+        let n: i64 = self.conn.query_row(
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM entries WHERE field >= ?1 AND field < ?1 || char(1114111))
+                     OR EXISTS(SELECT 1 FROM entries WHERE slug >= '{SPEC_FIELD}:' || ?1
+                                 AND slug < '{SPEC_FIELD}:' || ?1 || char(1114111))"
+            ),
+            params![start],
+            |row| row.get(0),
+        )?;
+        Ok(n != 0)
+    }
+
     /// True when at least one entry exists for `field` (any state,
     /// including none).
     pub fn field_has_entries(&self, field: &str) -> Result<bool> {
