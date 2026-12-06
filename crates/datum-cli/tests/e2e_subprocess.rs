@@ -379,6 +379,38 @@ fn subprocess_setup_state_named_after_a_command_warns_on_stderr() {
     );
 }
 
+/// A new field named after a command: `setup` warns as for a state, naming
+/// the form that logs it, which does; not again for the field set up once
+/// more, nor for a field that is no command's name (da-c2hr1).
+#[test]
+fn subprocess_setup_field_named_after_a_command_warns_on_stderr() {
+    let env = Env::new();
+    let out = env.run(&["setup", "tail", "--kind", "moment"]);
+    assert_ok(&out, "setup tail");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let form = stderr
+        .split("field 'tail' shadowed by the command `datum tail`")
+        .nth(1)
+        .and_then(|rest| rest.split("`datum ").nth(1)?.split('`').next())
+        .unwrap_or_else(|| panic!("expected a shadow warning on stderr, got: {stderr}"));
+    assert_eq!(form, "moment tail");
+    let mut argv: Vec<&str> = form.split(' ').collect();
+    argv.push("-y");
+    assert_ok(&env.run(&argv), form);
+    let out = env.run(&["count", "tail"]);
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "1");
+
+    for args in [
+        &["setup", "tail", "--color", "red"][..],
+        &["setup", "coffee"],
+    ] {
+        let out = env.run(args);
+        assert_ok(&out, "setup");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!stderr.contains("shadowed"), "{args:?}: {stderr}");
+    }
+}
+
 /// da-oo6tr: a read of a database that does not exist exits non-zero,
 /// names the path and leaves no file; a write creates it, and then the
 /// read runs and writes no rows. `db info` says it is missing and exits 0.

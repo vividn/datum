@@ -547,6 +547,16 @@ fn spec_set(args: SpecSetArgs, db: &Db) -> Result<()> {
             );
         }
     }
+    // da-c2hr1: so does a new field's own word.
+    let word = saved.word(&saved.field);
+    if let (Outcome::Create, Some(to)) = (action, word) {
+        if datum_parse::alias::KNOWN_SUBCOMMANDS.contains(&saved.field.as_str()) {
+            eprintln!(
+                "  ⚠ field '{f}' shadowed by the command `datum {f}`, which runs instead; log the field with `datum {to}`",
+                f = saved.field
+            );
+        }
+    }
     Ok(())
 }
 
