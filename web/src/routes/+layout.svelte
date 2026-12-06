@@ -75,9 +75,8 @@
 		style.setProperty('--shift', `${shift}%`);
 	});
 
-	// `window.datum` — the command seam at the browser's own prompt. Mounted
-	// here rather than at module scope because there is no window during
-	// prerendering. See #lib/console.ts. Then the two boots: the engine's
+	// `window.datum` — the command seam at the browser's own prompt, mounted
+	// with the layout (not on a demo's). See #lib/console.ts. Then the two boots: the engine's
 	// (the database, the bar's fields) and the shell's (the root tabs),
 	// which every route needs — a `/<name>` opens a tab into a booted shell.
 	onMount(() => {

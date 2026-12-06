@@ -139,7 +139,7 @@ function storedPills(): string | null {
 	try {
 		return localStorage.getItem(PILLS_KEY);
 	} catch {
-		// Blocked, or absent (the prerender).
+		// Blocked, or absent (outside a browser).
 		return null;
 	}
 }
@@ -641,7 +641,7 @@ function takeKeptLine(): string {
 		sessionStorage.removeItem(KEPT_LINE_KEY);
 		return line ?? '';
 	} catch {
-		// Blocked, or absent (the prerender).
+		// Blocked, or absent (outside a browser).
 		return '';
 	}
 }

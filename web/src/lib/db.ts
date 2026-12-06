@@ -67,9 +67,8 @@ function setStorage(kind: StorageKind, said?: string): void {
 /**
  * Start the worker, lazily.
  *
- * Lazily because this module is imported during prerendering, where there
- * is no `Worker` — every caller reaches the database from `onMount` or a
- * later event, so the worker is only ever constructed in the browser.
+ * Lazily, at the first command: every caller reaches the database from
+ * `onMount` or a later event.
  */
 function ensureWorker(): Worker {
 	if (worker) return worker;

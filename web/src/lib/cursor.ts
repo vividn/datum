@@ -327,8 +327,8 @@ cursor.subscribe((c) => {
 // time picked on the old one. A relative one says nothing of the day. The
 // SAME object is set on purpose: the store calls its subscribers for any
 // object (`safe_not_equal`, see `pointed`), and a copy or an identity guard
-// would only hide that. The clock ticks in a page alone (node and the
-// prerender have no document).
+// would only hide that. The clock ticks in a page alone (node has no
+// document).
 if (browser)
 	clockNow.subscribe((t) => {
 		const c = get(cursor);

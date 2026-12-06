@@ -890,8 +890,7 @@
 	/** The frame a pending refresh is waiting for; a scroll is many events. */
 	let refreshing = 0;
 
-	// Not on mount: the static build prerenders this page, and there is no
-	// database (or `run`) outside the browser. The geometry at the band's
+	// Not on mount: redrawn as the request changes. The geometry at the band's
 	// width, and each picture at `wide`, which the map shows the window of
 	// (`mapFor`).
 	const request = $derived({ width: bandWidth, wide, dayHeight: day, epoch, midnights });

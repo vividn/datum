@@ -1119,7 +1119,7 @@
 	const unbanded = (by: number) => Math.sign(by) * (paneW / BAND) * (1 / (1 - Math.min(Math.abs(by) / paneW, 0.99)) - 1);
 	/** Where a drag would be to stretch the rows to `x`. */
 	const loose = (x: number) => kept(x, 0).x + unbanded(x - kept(x, 0).x);
-	/** The reader's motion setting, asked once and read live: a drag reads it at every move. Made at the first, not at init, where a prerender has no `matchMedia`. */
+	/** The reader's motion setting, asked once and read live: a drag reads it at every move. Made at the first. */
 	let reduced: MediaQueryList | undefined;
 	const elastic = () => paneW > 0 && pans.includes('x') && !(reduced ??= matchMedia('(prefers-reduced-motion: reduce)')).matches;
 	function stretched(x: number, y: number) {

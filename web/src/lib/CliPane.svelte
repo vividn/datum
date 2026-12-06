@@ -211,8 +211,7 @@
 		shown = JSON.stringify(argv);
 		record(shellJoin(argv), ranAt, result);
 	}
-	// Not on mount: the static build prerenders this page, and there is no
-	// database (or `run`) outside the browser. The request is rebuilt from
+	// Not on mount: the request is rebuilt from
 	// the epoch and the box together, so a resize re-runs a drawn view the
 	// same way a write does — and only a drawn view: for any other command
 	// `sized` stays null, and an unchanged null invalidates nothing.

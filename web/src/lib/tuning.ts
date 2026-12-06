@@ -70,7 +70,7 @@ function kept(): Tuning {
 		if (!raw) return DEFAULT_TUNING;
 		return clamped(JSON.parse(raw) as Partial<Tuning>);
 	} catch {
-		// Blocked, absent (the prerender), or half-written: the defaults.
+		// Blocked, absent (outside a browser), or half-written: the defaults.
 		return DEFAULT_TUNING;
 	}
 }

@@ -102,7 +102,7 @@ export function dbOf(argv: string[], db: string = currentDb()): string {
 }
 
 // Null until the first `run`, which imports the CLI runner lazily: this
-// module is imported during prerendering, where there is no worker to run it.
+// module is imported by node tests too, where there is no worker to run it.
 let runner: CommandRunner | null = null;
 
 /**

@@ -59,7 +59,7 @@ export function dbIn(search: string | URLSearchParams): { name: string; refused:
  * The database THIS page runs against.
  *
  * Read off `location` at each call rather than held in a store: the seam is
- * imported during prerendering, where there is no location, and a
+ * imported by node tests too, where there is no location, and a
  * client-side navigation changes the query under a module that would
  * otherwise still be holding the old one.
  */

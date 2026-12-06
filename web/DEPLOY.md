@@ -277,9 +277,15 @@ Set in the same rule, and kept on when isolation is switched off:
 `web/scripts/csp.mjs` is where it comes from, each opening named for what needs it, and a test holds
 this line to it. Every test's preview enforces it and fails on any refusal (`web/vite.config.ts`).
 `frame-ancestors` is `'self'`, not `'none'`, because the docs play a widget's demos in frames of `/demo`.
-Its `'unsafe-inline'` in `script-src` is for the shell's bootstrap alone: each build writes a meta
-policy naming that script's hash, and a page obeys both. No `X-Frame-Options`: every browser that
-runs the app reads `frame-ancestors`.
+Its `'unsafe-inline'` in `script-src` is for the shell's two inline scripts alone, SvelteKit's
+bootstrap and app.html's boot retry: each build writes a meta policy naming their hashes, and a page
+obeys both. That holds only for the shell: any other
+page obeys the header alone, so `web/tests/csp.test.mjs` names every `.html` the build holds (the
+shell and the script-free `kits/index.html`), and a new one fails it until it is read.
+`connect-src 'self' https: wss:` is wide on purpose, not an oversight: the page talks to hosts a
+person chooses, their own S3 bucket or WebDAV and their sync chain's relays, besides the pkarr
+relay, so no list of hosts written here could hold. It is as wide as it should go: plain `http:` and
+`ws:` stay out. No `X-Frame-Options`: every browser that runs the app reads `frame-ancestors`.
 
 ```sh
 curl -sI https://datum.day/ | grep -i content-security-policy

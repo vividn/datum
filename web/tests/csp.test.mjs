@@ -9,7 +9,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { CSP, cspText } from '../scripts/csp.mjs';
 import { startApp, stopApp, withApp } from './support/app.mjs';
@@ -50,6 +50,16 @@ test('the shell is served under the policy, and its meta names the hash of each 
 	assert.ok(meta, 'a CSP meta tag in the shell');
 	for (const script of scripts) assert.ok(meta.includes(`'sha256-${createHash('sha256').update(script).digest('base64')}'`), meta);
 	assert.ok(!meta.includes('unsafe-inline'), meta);
+});
+
+test('the shell is the one page that may run a script: any other .html in the build is named here, and holds none', () => {
+	// A document obeys the header alone unless it carries the shell's meta, and
+	// the header's `script-src` has 'unsafe-inline', so a script in any other
+	// page would run. A page added to the build fails here until it is read.
+	const build = fileURLToPath(new URL('../build/', import.meta.url));
+	const pages = readdirSync(build, { recursive: true }).filter((f) => f.endsWith('.html')).sort();
+	assert.deepEqual(pages, ['index.html', 'kits/index.html']);
+	for (const page of pages.filter((p) => p !== 'index.html')) assert.ok(!/<script/i.test(readFileSync(build + page, 'utf8')), `a script in ${page}`);
 });
 
 test('DEPLOY.md hands the Cloudflare rule the policy the preview enforces', () => {
