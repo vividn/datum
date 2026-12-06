@@ -32,7 +32,9 @@ pub(super) struct AliasReport {
 /// * `alias_shadowed_by_command` — a kit's alias, or a field's or a state's
 ///   word, whose name a command takes, which runs instead (da-kba2e); each
 ///   is listed with the full form that still reaches it. So is the person's
-///   own with no shadow mark (da-zhlz0).
+///   own with no shadow mark (da-zhlz0). Read against this build's
+///   commands, so the word a newer build's command takes is listed as soon
+///   as it runs (da-rt1zo).
 /// * `alias_over_command` — the person's own alias with the shadow mark,
 ///   which runs in the command's place (vividn, 2026-12-03): set by `alias
 ///   set` once confirmed, or arrived by a sync or a restore.
@@ -254,7 +256,8 @@ pub(super) fn collect_alias_drift(db: &Db, fix: bool) -> Result<AliasReport> {
             severity: Severity::Warning,
             category: "alias_shadowed_by_command",
             message: format!(
-                "{n} alias{es} or word{s} named after a command, which runs instead",
+                "{n} alias{es} or word{s} named like a command, which runs instead \
+                 (a newer datum may add the command)",
                 n = shadowed.len(),
                 es = if shadowed.len() == 1 { "" } else { "es" },
                 s = if shadowed.len() == 1 { "" } else { "s" },

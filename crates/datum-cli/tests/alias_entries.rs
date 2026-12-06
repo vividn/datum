@@ -202,3 +202,34 @@ fn an_imported_alias_takes_a_command_only_with_its_mark() {
     env.run_on(&db, &["db", "v2import", "-"], docs.as_bytes());
     only_the_marked_alias_takes_the_command(&env, &db);
 }
+
+/// A field and a state named like a command, as a newer datum may add one,
+/// are listed by `check aliases` with the form that still reaches each, and
+/// that form, run as printed, logs to the field (da-rt1zo).
+#[test]
+fn check_lists_a_field_a_command_took_with_the_form_that_logs_it() {
+    let env = Env::new();
+    env.ok(&["setup", "tail", "--kind", "moment"]);
+    env.ok(&[
+        "setup",
+        "payment",
+        "--kind",
+        "change",
+        "--states",
+        "cash,check",
+    ]);
+    env.ok(&["tail"]);
+    assert_eq!(env.ok(&["count", "tail"]).trim(), "0", "the command ran");
+
+    let check = env.ok(&["check", "aliases"]);
+    let forms: Vec<&str> = check
+        .lines()
+        .filter_map(|l| l.split("; type `datum ").nth(1)?.strip_suffix('`'))
+        .collect();
+    assert_eq!(forms, ["change payment check", "moment tail"], "{check}");
+    for form in forms {
+        env.ok(&form.split(' ').chain(["-y"]).collect::<Vec<_>>());
+    }
+    assert_eq!(env.ok(&["count", "tail"]).trim(), "1");
+    assert!(env.ok(&["now", "payment"]).contains("check"));
+}
