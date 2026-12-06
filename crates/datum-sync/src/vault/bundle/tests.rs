@@ -149,6 +149,10 @@ fn a_covers_line_claiming_every_seq_covers_only_the_ops_that_verify() {
         c.vault_vector().unwrap(),
         BTreeMap::from([(id(&a), last - 1)])
     );
+    // So the op that did not verify is pushed again, by its writer.
+    v.pull(&a).unwrap();
+    assert!(!v.push(&a).unwrap().put.is_empty());
+    assert_eq!(a.vault_vector().unwrap()[&id(&a)], last);
 }
 
 /// `from`'s chain records, sent to `to` as a session would.
@@ -898,4 +902,264 @@ fn a_key_in_the_folder_dated_past_the_clock_pauses_nothing() {
         assert_eq!(said("the folder holds a newer key"), pauses, "{pushed:?}");
         assert_eq!(said("dated past this copy's clock"), !pauses, "{pushed:?}");
     }
+}
+
+// ─── The channel's fixes (da-zi3ix) ───────────────────────────────────────
+
+/// ístina: a copy writing into an audience it cannot read keeps its own
+/// bundles there as it puts them, so a filtered writer pushing twice into
+/// `all` puts its history once, and a pull, which reads nothing there,
+/// forgets none of them while the listing holds them.
+#[test]
+fn a_filtered_writer_puts_its_history_into_all_once() {
+    let (_dir, store) = store();
+    let v = vault(&store);
+    let [a] = members();
+    let x = db();
+    agent(&a, &x, 21, coffee());
+    v.push(&a).unwrap();
+    on(d21, || v.pull(&x)).unwrap();
+    log(&x, "coffee");
+    let into_all = |put: &[String]| put.iter().filter(|n| n.starts_with(&v.folder(ALL))).count();
+    let first = on(d21, || v.push(&x)).unwrap();
+    assert_eq!(into_all(&first.put), 1, "{first:?}");
+    let pulled = on(d21, || v.pull(&x)).unwrap();
+    assert_eq!(pulled.opened, 0, "{pulled:?}");
+    let again = on(d21, || v.push(&x)).unwrap();
+    assert!(again.put.is_empty(), "{again:?}");
+    // A deletion still shows: the bundle gone, it is sent again.
+    for name in first.put.iter().filter(|n| n.starts_with(&v.folder(ALL))) {
+        store.delete(name).unwrap();
+    }
+    on(d21, || v.pull(&x)).unwrap();
+    let resent = on(d21, || v.push(&x)).unwrap();
+    assert_eq!(into_all(&resent.put), 1, "{resent:?}");
+    v.pull(&a).unwrap();
+    assert!(has(&a, "coffee"));
+}
+
+/// ístina: the apply judges each op by its signer, not by the channel. A
+/// filtered writer's op outside its fields, carried into `all` by the
+/// vault, is refused as from that writer's session.
+#[test]
+fn a_filtered_writers_op_outside_its_filter_is_refused_from_the_vault() {
+    use ed25519_dalek::{Signer, SigningKey};
+    use sha2::{Digest, Sha256};
+    let (_dir, store) = store();
+    let v = vault(&store);
+    let [a] = members();
+    let x = db();
+    agent(&a, &x, 21, coffee());
+    v.push(&a).unwrap();
+    on(d21, || v.pull(&x)).unwrap();
+    log(&x, "coffee");
+    // Its coffee op made a tea op, signed again with its key: what a copy
+    // of the writer with no check as typed would sign.
+    let mine = x.sync_ops_since(&BTreeMap::new(), false, None).unwrap();
+    let line = mine.iter().rev().find(|l| l.contains("coffee")).unwrap();
+    let tea = line.replace("coffee", "tea");
+    let mut op: Value = serde_json::from_str(&tea).unwrap();
+    op.as_object_mut().unwrap().remove("sig");
+    let digest = Sha256::digest(datum_core::db::canonical_json(&op).as_bytes());
+    let key = SigningKey::from_bytes(&x.sync_endpoint_secret().unwrap());
+    op["sig"] = data_encoding::HEXLOWER
+        .encode(&key.sign(&digest).to_bytes())
+        .into();
+    put_as(&v, &x, &a, vec![op.to_string()]);
+    let pulled = v.pull(&a).unwrap();
+    assert!(!has(&a, "tea"), "{pulled:?}");
+    let refused = &pulled.applied.summary.refused;
+    let outside = |r: &String| r.contains("a writer of «coffee»") && r.contains("«tea»");
+    assert!(refused.iter().any(outside), "{pulled:?}");
+}
+
+/// A newer key in `keys/` whose chain record never comes (never written,
+/// or a crash between the file and the record) pauses a push for LAPSE
+/// pushes, and then no longer, saying so.
+#[test]
+fn a_key_records_pause_lapses_when_its_chain_record_never_comes() {
+    let (_dir, store) = store();
+    let v = vault(&store);
+    let (a, b) = chained();
+    v.push(&a).unwrap();
+    v.pull(&b).unwrap();
+    b.vault_new_epoch(ALL).unwrap();
+    // The record's file alone: no bundle of `b`'s ever carries it.
+    for (digest, line) in b.vault_key_lines().unwrap() {
+        store
+            .put_new(&format!("{}{digest}.json", v.keys()), line.as_bytes())
+            .ok();
+    }
+    log(&a, "tea");
+    for _ in 0..LAPSE {
+        let pushed = v.push(&a).unwrap();
+        assert!(pushed.put.is_empty(), "{pushed:?}");
+        assert!(
+            pushed.said[0].contains("the folder holds a newer key"),
+            "{pushed:?}"
+        );
+    }
+    let pushed = v.push(&a).unwrap();
+    assert!(!pushed.put.is_empty(), "{pushed:?}");
+    assert!(
+        pushed
+            .said
+            .iter()
+            .any(|s| s.contains(&format!("in {LAPSE} pushes"))),
+        "{pushed:?}"
+    );
+}
+
+// ─── datum.day's side (da-zi3ix) ──────────────────────────────────────────
+
+use super::super::channel::{self, Given};
+
+/// The page's store: the listing it read and the blobs it got.
+fn given(store: &LocalStore, got: &BTreeMap<String, String>) -> Given {
+    Given::read(&json!({"listing": all(store), "got": got})).unwrap()
+}
+
+/// datum.day's leader, its HTTP a `LocalStore`: `push --stdout`'s bundles
+/// put as named, then `apply` asked until it wants nothing, each name it
+/// wants got for it. The same bundles a native exchange makes and opens.
+#[test]
+fn the_pages_push_and_apply_move_what_a_native_exchange_does() {
+    use data_encoding::BASE64;
+    let (_dir, store) = store();
+    let (a, b) = chained();
+    log(&a, "coffee");
+    let pushed = channel::push_given(&a, &given(&store, &BTreeMap::new()), NAMES).unwrap();
+    let put = pushed["put"].as_array().unwrap();
+    assert!(!put.is_empty(), "{pushed}");
+    for p in put {
+        let bytes = BASE64
+            .decode(p["bytes"].as_str().unwrap().as_bytes())
+            .unwrap();
+        store.put_new(p["name"].as_str().unwrap(), &bytes).unwrap();
+    }
+    let mut got = BTreeMap::new();
+    let mut asked = 0;
+    let answer = loop {
+        let answer = channel::apply_given(&b, &given(&store, &got), NAMES).unwrap();
+        let want = answer["want"].as_array().unwrap();
+        if want.is_empty() {
+            break answer;
+        }
+        for n in want.iter().map(|n| n.as_str().unwrap()) {
+            got.insert(n.to_string(), BASE64.encode(&store.get(n).unwrap()));
+        }
+        asked += 1;
+        assert!(asked < 4, "{answer}");
+    };
+    assert!(answer["opened"].as_u64() > Some(0), "{answer}");
+    assert!(has(&b, "coffee"));
+    // And what the page put, a native pull reads as any.
+    let c = db();
+    admit(&a, &c, "c", json!({}));
+    vault(&store).pull(&a).unwrap();
+    vault(&store).push(&a).unwrap();
+    vault(&store).pull(&c).unwrap();
+    assert!(has(&c, "coffee"));
+}
+
+/// A bundle kept to be read again that is deleted from the store before it
+/// is read is wanted no more: the page's pull goes on without it, as a
+/// native pull forgets a name gone from the listing (canary-kimi-k3, #2391).
+#[test]
+fn the_page_wants_no_bundle_gone_from_the_listing() {
+    use data_encoding::BASE64;
+    let (_dir, store) = store();
+    let v = vault(&store);
+    let [a, _, c] = members();
+    let d = db();
+    v.push(&a).unwrap();
+    v.pull(&c).unwrap();
+    records(&a, &d);
+    let before = all(&store);
+    let purged = json!({"purged": {id(&d): [[1, 5]]}}).to_string();
+    put_as(&v, &d, &a, vec![d.vault_sign_word(&purged).unwrap()]);
+    let word = all(&store)
+        .into_iter()
+        .find(|n| !before.contains(n))
+        .unwrap();
+    assert_eq!(v.pull(&c).unwrap().opened, 1);
+    // The chain moves, by a session, so the word is to be read again: and it
+    // is deleted before the next exchange.
+    let invite = json!({
+        "type": "invite", "chain": "c1", "invite_id": "e", "caps": {},
+        "secret_hash": chain::secret_hash("t"), "expires": "2099-01-01T00:00:00Z",
+    });
+    a.sync_chain_write(invite, true).unwrap();
+    records(&a, &c);
+    store.delete(&word).unwrap();
+    let mut got = BTreeMap::new();
+    for asked in 0.. {
+        let answer = channel::apply_given(&c, &given(&store, &got), NAMES).unwrap();
+        let want = answer["want"].as_array().unwrap();
+        assert!(!want.iter().any(|n| n == &json!(word)), "{answer}");
+        if want.is_empty() {
+            assert_eq!(answer["opened"], 0, "{answer}");
+            break;
+        }
+        for n in want.iter().map(|n| n.as_str().unwrap()) {
+            got.insert(n.to_string(), BASE64.encode(&store.get(n).unwrap()));
+        }
+        assert!(asked < 4, "{answer}");
+    }
+    assert!(!c.vault_names().unwrap().contains(&word));
+}
+
+/// A grant's names key that does not read is refused, never replaced by a
+/// fresh one: a grant with none is the only one given a key (vremya, #2391).
+#[test]
+fn a_names_key_that_does_not_read_is_refused_not_replaced() {
+    let a = db();
+    let key = "ab".repeat(32);
+    for bad in [
+        format!("{}z", &key[..63]),
+        key[..62].to_string(),
+        "7".into(),
+    ] {
+        let mut kept = json!({"store": "local", "path": "/x", "names_key": bad});
+        let before = kept.clone();
+        assert!(channel::names_key(&a, &mut kept).is_err(), "{bad}");
+        assert_eq!(kept, before, "{bad}");
+    }
+    let mut kept = json!({"store": "local", "path": "/x", "names_key": key.to_uppercase()});
+    assert_eq!(channel::names_key(&a, &mut kept).unwrap(), [0xab; 32]);
+    let mut kept = json!({"store": "local", "path": "/x"});
+    let made = channel::names_key(&a, &mut kept).unwrap();
+    assert_eq!(kept["names_key"], data_encoding::HEXLOWER.encode(&made));
+}
+
+/// An exchange says what it waits on: a copy no member has admitted, and a
+/// writer whose own audience has no key yet.
+#[test]
+fn an_exchange_says_what_it_waits_on() {
+    let (_dir, store) = store();
+    let [a] = members();
+    let x = db();
+    agent(&a, &x, 21, coffee());
+    records(&a, &x);
+    let outsider = db();
+    records(&a, &outsider);
+    let waits = channel::exchange(&outsider, &store, NAMES)
+        .unwrap()
+        .unwrap()
+        .waits;
+    assert_eq!(waits, ["a member to admit this copy"]);
+    let waits = on(d21, || channel::exchange(&x, &store, NAMES))
+        .unwrap()
+        .unwrap()
+        .waits;
+    assert_eq!(waits, ["a member to seal it a key"]);
+    let noted = x.vault_noted().unwrap().unwrap();
+    assert_eq!(noted["waits"], json!(["a member to seal it a key"]));
+    assert!(noted["pulled"].is_string() && noted["pushed"].is_string());
+    channel::exchange(&a, &store, NAMES).unwrap();
+    let waits = on(d21, || channel::exchange(&x, &store, NAMES))
+        .unwrap()
+        .unwrap()
+        .waits;
+    assert!(waits.is_empty(), "{waits:?}");
 }

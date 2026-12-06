@@ -883,7 +883,8 @@ fn run() -> Result<()> {
                         Ok(())
                     };
                     let up = |at| super::sync_grant::say_where(path.clone(), at);
-                    anyhow::Ok(datum_sync::run(&db, up, aside))
+                    let run = || datum_sync::run(&db, up, aside);
+                    anyhow::Ok(super::sync_vault::beside(Some(path.clone()), run))
                 })
                 .unwrap_or_else(|_| Err(anyhow::anyhow!("sync panicked")));
                 let _ = tx.send((path, done));

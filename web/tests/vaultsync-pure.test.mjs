@@ -1,0 +1,128 @@
+// The sync leader's vault exchange (da-zi3ix): `exchangeVault` does the
+// HTTP to a Dropbox kept here in memory, and the real wasm CLI — run as
+// `runners/wasi.ts` runs it — says which names it wants, opens and applies
+// them, and makes the bundles to put. So what the page sends is held to the
+// CLI's own answers, and the format never leaves Rust.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { File as MemFile, OpenFile, WASI } from '../src/lib/vendor/browser_wasi_shim/index.js';
+import { resolveLibAsSource } from './support/libhook.mjs';
+import { exec } from './support/process.mjs';
+
+resolveLibAsSource();
+const calls = await import('../src/lib/calls.ts');
+const { exchangeVault, DROPBOX_API, DROPBOX_CONTENT } = await import('../src/lib/vaultSync.ts');
+const { DB_FILES, MemoryHandle, opfsDirectory, Sink } = await import('../src/lib/wasiFs.ts');
+
+const web = fileURLToPath(new URL('..', import.meta.url));
+const module = await WebAssembly.compile(readFileSync(join(web, 'src/lib/wasm/datum-cli.wasm')));
+
+/** `datum <argv>` on `handles`, one command on an instance of its own. */
+function datum(handles, argv, stdin = '') {
+	const stdout = new Sink();
+	const stderr = new Sink();
+	const fds = [new OpenFile(new MemFile(new TextEncoder().encode(stdin))), stdout, stderr, opfsDirectory('/data', handles)];
+	const vars = ['HOME=/data', 'DATUM_HOME=/data', 'DATUM_DB=/data/datum.db', 'TZ=UTC', 'DATUM_CLIENT_ID=vault', 'FORCE_COLOR=1'];
+	const code = exec(module, new WASI(['datum', ...argv], vars, fds, { debug: false }));
+	return { code, stdout: stdout.text(), stderr: stderr.text() };
+}
+
+const bytes = (handle) => {
+	const buffer = new Uint8Array(handle.getSize());
+	handle.read(buffer, { at: 0 });
+	return buffer;
+};
+const copy = (handles) =>
+	new Map(
+		[...handles].map(([file, handle]) => {
+			const fresh = new MemoryHandle();
+			fresh.write(bytes(handle), { at: 0 });
+			return [file, fresh];
+		})
+	);
+
+/** A Dropbox app folder in a Map, answering what `vaultSync.ts` asks, each call noted. */
+function dropbox() {
+	const files = new Map();
+	const calls = [];
+	const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+	const fetch = async (url, init) => {
+		const path = url.replace(DROPBOX_API, '').replace(DROPBOX_CONTENT, '');
+		calls.push(path);
+		if (path === '/oauth2/token') return json({ access_token: 'a1' });
+		assert.equal(init.headers.Authorization, 'Bearer a1', path);
+		if (path === '/2/files/list_folder') {
+			const entries = [...files.keys()].map((name) => ({ '.tag': 'file', path_display: `/${name}` }));
+			return json({ entries: [...entries, { '.tag': 'folder', path_display: '/x' }], cursor: 'c', has_more: false });
+		}
+		const arg = JSON.parse(init.headers['Dropbox-API-Arg']);
+		const name = arg.path.slice(1);
+		if (path === '/2/files/download') return files.has(name) ? new Response(files.get(name)) : json({}, 409);
+		if (path === '/2/files/upload') {
+			assert.equal(arg.mode, 'add');
+			if (files.has(name)) return json({ error_summary: 'path/conflict/' }, 409);
+			files.set(name, new Uint8Array(init.body));
+			return json({ name });
+		}
+		throw new Error(`no such call: ${path}`);
+	};
+	return { files, calls, fetch };
+}
+
+const io = (handles, box) => ({ run: async (argv, stdin) => datum(handles, argv, stdin), fetch: box.fetch });
+
+test('the leader puts the bundles the CLI makes, and gets and applies what it wants', async () => {
+	const a = new Map(DB_FILES.map((file) => [file, new MemoryHandle()]));
+	assert.equal(datum(a, calls.newInviteArgv()).code, 0, 'a chain of its own');
+	assert.equal(datum(a, ['occur', 'coffee', '-y']).code, 0);
+	const grant = '{"store":"dropbox","client_id":"k","refresh_token":"r","account_id":"dbid:a","scope":"s"}';
+	assert.equal(datum(a, calls.vaultKeepArgv(), grant).code, 0);
+	// Its names key, made as the grant is first read, is the folder's.
+	assert.match(JSON.parse(datum(a, calls.vaultGrantArgv()).stdout).names_key, /^[0-9a-f]{64}$/);
+	const before = copy(a);
+	const box = dropbox();
+
+	const put = await exchangeVault('datum', io(a, box));
+	assert.ok(put.some((n) => n.endsWith('.dmb')) && put.some((n) => n.includes('/keys/')), put.join('\n'));
+	assert.deepEqual([...box.files.keys()].sort(), [...put].sort());
+	// The CLI kept what it put: a second exchange gets nothing and puts nothing.
+	box.calls.length = 0;
+	assert.deepEqual(await exchangeVault('datum', io(a, box)), []);
+	assert.ok(!box.calls.includes('/2/files/download'), box.calls.join(' '));
+
+	// The same copy, from before it pushed: it wants every bundle, the page
+	// gets each, and the CLI opens them and holds them as put.
+	box.calls.length = 0;
+	assert.deepEqual(await exchangeVault('datum', io(before, box)), []);
+	assert.ok(box.calls.includes('/2/files/download'), box.calls.join(' '));
+	const status = JSON.parse(datum(before, calls.syncStatusArgv()).stdout);
+	assert.ok(status.vault.pulled && status.vault.pushed, JSON.stringify(status.vault));
+});
+
+test('a database with no Dropbox grant reaches nothing', async () => {
+	const a = new Map(DB_FILES.map((file) => [file, new MemoryHandle()]));
+	assert.equal(datum(a, calls.newInviteArgv()).code, 0);
+	const box = dropbox();
+	assert.deepEqual(await exchangeVault('datum', io(a, box)), []);
+	assert.deepEqual(box.calls, []);
+});
+
+test('a wanted name Dropbox no longer holds takes no other name out of the listing', async () => {
+	const box = dropbox();
+	box.files.set('kept.dmb', new Uint8Array([1]));
+	const sent = [];
+	const run = async (argv, stdin) => {
+		const act = argv.slice(2).join(' ');
+		if (act === calls.vaultGrantArgv().join(' ')) return { code: 0, stdout: '{"store":"dropbox","client_id":"k","refresh_token":"r","names_key":"00"}', stderr: '' };
+		sent.push(JSON.parse(stdin).listing);
+		// The CLI wants a name the listing never held, once.
+		if (act === calls.vaultApplyArgv().join(' ')) return { code: 0, stdout: JSON.stringify({ want: sent.length === 1 ? ['gone.dmb'] : [] }), stderr: '' };
+		return { code: 0, stdout: '{"put":[],"said":[]}', stderr: '' };
+	};
+	assert.deepEqual(await exchangeVault('datum', { run, fetch: box.fetch }), []);
+	assert.deepEqual(sent.at(-1), ['kept.dmb']);
+});

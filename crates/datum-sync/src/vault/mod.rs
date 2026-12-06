@@ -9,20 +9,21 @@
 //! Named [`VaultStore`] so the wire crate's `Store`, a session's view of a
 //! copy, keeps meaning that alone.
 
-// Test-only until the vault joins Easy Sync (da-zi3ix): no datum that runs
-// makes a bundle yet.
-#[cfg(test)]
 mod bundle;
-#[cfg(test)]
+pub mod channel;
 mod cipher;
 #[cfg(test)]
 mod contract;
+#[cfg(feature = "net")]
 pub mod dropbox;
 mod local;
+#[cfg(feature = "net")]
 pub mod s3;
 
+#[cfg(feature = "net")]
 pub use dropbox::DropboxStore;
 pub use local::LocalStore;
+#[cfg(feature = "net")]
 pub use s3::S3Store;
 
 use std::fmt;
@@ -116,6 +117,7 @@ fn check_name(name: &str) -> Result<(), VaultError> {
     Ok(())
 }
 
+#[cfg(feature = "net")]
 /// A new file only this user reads (on unix), never one there already nor
 /// through a link planted at its name (`create_new`, O_EXCL): where a
 /// store's curl reads an upload's bytes, its stdin carrying the config.
@@ -127,6 +129,7 @@ fn private_file(path: &std::path::Path) -> std::io::Result<std::fs::File> {
     open.open(path)
 }
 
+#[cfg(feature = "net")]
 /// A value in a curl config, quoted: a newline in it could start another
 /// directive, so it is escaped as curl reads it, as are `\\` and `"`.
 fn quote(value: &str) -> String {

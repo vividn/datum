@@ -175,3 +175,65 @@ fn connect_takes_the_pasted_code_keeps_the_grant_and_ends_the_one_it_replaces() 
     let kept = out(&datum(d, &["sync", "vault", "forget"], "", &[]));
     assert!(kept.contains("r-c2"), "{kept}");
 }
+
+/// A names key carried by hand is the folder's, so `keep` refuses one that
+/// does not read, saying what is wrong, and keeps the one it reads lowercase:
+/// never a key of its own in its place (vremya, #2391).
+#[test]
+fn keep_refuses_a_names_key_that_does_not_read_and_keeps_one_that_does_lowercase() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let path = d.join("vault");
+    let grant = |key: &str| {
+        serde_json::json!({"store": "local", "path": path, "names_key": key}).to_string()
+    };
+    let key = "0123456789abcdef".repeat(4);
+    let refused = |key: &str, why: &str| {
+        let o = datum(d, &["sync", "vault", "keep"], &grant(key), &[]);
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(!o.status.success() && err.contains(why), "{key}: {err}");
+    };
+    refused(
+        &format!("{}g{}", &key[..20], &key[21..]),
+        "«g» at character 21",
+    );
+    refused(&key[..62], "62 hex characters");
+    let none = out(&datum(d, &["sync", "vault", "grant"], "", &[]));
+    assert_eq!(none.trim(), "null", "nothing kept");
+    out(&datum(
+        d,
+        &["sync", "vault", "keep"],
+        &grant(&key.to_uppercase()),
+        &[],
+    ));
+    let kept: serde_json::Value =
+        serde_json::from_str(&out(&datum(d, &["sync", "vault", "grant"], "", &[]))).unwrap();
+    assert_eq!(kept["names_key"], key.as_str());
+}
+
+/// An S3 grant another copy printed is kept as it is, so two copies can
+/// share a bucket's folder until the chain carries grants (vremya, #2391).
+#[test]
+fn keep_takes_an_s3_grant_as_another_copy_prints_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let grant = serde_json::json!({
+        "store": "s3", "endpoint": "https://s3.eu-central-1.amazonaws.com", "region": "eu-central-1",
+        "bucket": "b", "prefix": "", "access_key_id": "AKIA1", "secret_access_key": "SECRET",
+        "names_key": "cd".repeat(32),
+    });
+    out(&datum(
+        d,
+        &["sync", "vault", "keep"],
+        &grant.to_string(),
+        &[],
+    ));
+    let kept: serde_json::Value =
+        serde_json::from_str(&out(&datum(d, &["sync", "vault", "grant"], "", &[]))).unwrap();
+    assert_eq!(kept["bucket"], "b");
+    assert_eq!(kept["names_key"], "cd".repeat(32));
+    let mut short = grant.clone();
+    short.as_object_mut().unwrap().remove("secret_access_key");
+    let o = datum(d, &["sync", "vault", "keep"], &short.to_string(), &[]);
+    assert!(!o.status.success());
+}

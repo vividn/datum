@@ -1569,6 +1569,16 @@ pub enum SyncVaultAct {
     /// Hidden: `datum sync vault forget` — forget the grant and print it,
     /// for datum.day to revoke, which has the network the CLI lacks there.
     Forget,
+    /// Hidden: `datum sync vault grant` — the grant kept, secret and names
+    /// key whole, for datum.day's leader to reach the store with (da-zi3ix).
+    Grant,
+    /// Hidden: `datum sync vault apply` — datum.day's pull: stdin
+    /// `{"listing", "got"}`, the store's names and the blobs got; prints the
+    /// names it still wants, or pulls (da-zi3ix).
+    Apply,
+    /// Hidden: `datum sync vault push --stdout` — datum.day's push: stdin as
+    /// `apply`'s; prints the bundles to put, the page putting them.
+    Push,
 }
 
 #[derive(Debug, PartialEq, Eq)]

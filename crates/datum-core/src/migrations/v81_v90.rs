@@ -121,3 +121,19 @@ const DROP_SPEC_ALIAS_NAMES: &str = "DROP TRIGGER IF EXISTS spec_alias_names_ins
      DROP TRIGGER IF EXISTS spec_alias_names_update;
      DROP TRIGGER IF EXISTS spec_alias_names_delete;
      DROP TABLE IF EXISTS spec_alias_names;";
+
+/// da-zi3ix: the sync vault's `vault_seen`, laid empty. Local: a copy that
+/// lacks it reads the vault's every bundle again.
+pub(super) fn m84_to_85_vault_seen(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS vault_seen
+            (name TEXT NOT NULL PRIMARY KEY, covers TEXT NOT NULL, waits TEXT);",
+    )?;
+    Ok(())
+}
+
+/// Reverse v84→v85: what this copy read of the vault is forgotten.
+pub(super) fn down_85_to_84_vault_seen(conn: &Connection) -> Result<()> {
+    conn.execute_batch("DROP TABLE IF EXISTS vault_seen;")?;
+    Ok(())
+}

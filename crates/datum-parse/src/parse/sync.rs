@@ -261,6 +261,16 @@ fn parse_vault(rest: &mut Rest) -> Result<SyncVaultAct> {
         // Hidden: datum.day's, which runs the network itself.
         Some("keep") => SyncVaultAct::Keep,
         Some("forget") => SyncVaultAct::Forget,
+        Some("grant") => SyncVaultAct::Grant,
+        Some("apply") => SyncVaultAct::Apply,
+        Some("push") => match opts(rest, &[], &["stdout"], 0..=0)?.on("stdout") {
+            true => SyncVaultAct::Push,
+            false => {
+                return Err(ParseError::InvalidArg(
+                    "`sync vault push` is datum.day's, with --stdout: `datum sync` pushes".into(),
+                ))
+            }
+        },
         Some(other) => return Err(unknown("sync vault", other, SET)),
     })
 }
@@ -1148,6 +1158,14 @@ mod tests {
             p(&["vault", "keep"]),
             SyncCommand::Vault(SyncVaultAct::Keep)
         );
+        for (argv, act) in [
+            (&["vault", "grant"][..], SyncVaultAct::Grant),
+            (&["vault", "apply"], SyncVaultAct::Apply),
+            (&["vault", "push", "--stdout"], SyncVaultAct::Push),
+        ] {
+            assert_eq!(p(argv), SyncCommand::Vault(act));
+        }
+        assert!(parse_sync_cmd(&["vault", "push"]).is_err());
         assert_eq!(
             p(&[
                 "vault",

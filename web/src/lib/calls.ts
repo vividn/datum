@@ -277,6 +277,42 @@ export function vaultForgetArgv(): string[] {
 	return ['sync', 'vault', 'forget'];
 }
 
+/** The grant kept, its secret and names key whole, for the leader to reach the vault with (da-zi3ix). */
+export function vaultGrantArgv(): string[] {
+	return ['sync', 'vault', 'grant'];
+}
+
+/** The leader's pull (da-zi3ix): stdin `{listing, got}`; the names it still wants, or the pull done. */
+export function vaultApplyArgv(): string[] {
+	return ['sync', 'vault', 'apply'];
+}
+
+/** The leader's push (da-zi3ix): stdin as `vaultApplyArgv`'s; the bundles for the page to put. */
+export function vaultPushArgv(): string[] {
+	return ['sync', 'vault', 'push', '--stdout'];
+}
+
+/** A vault's grant as `vaultGrantArgv` prints it: secret, never shown. */
+export interface VaultGrant {
+	store: string;
+	client_id?: string;
+	refresh_token?: string;
+	names_key: string;
+}
+
+/** What `vaultApplyArgv` answers: the names to get first, or the pull done, `opened` bundles read. */
+export interface VaultApplied {
+	want: string[];
+	opened?: number;
+	said?: string[];
+}
+
+/** What `vaultPushArgv` answers: each bundle to put, its bytes base64, and what the push said. */
+export interface VaultPushed {
+	put: { name: string; bytes: string }[];
+	said: string[];
+}
+
 /** Every device this install's databases know of, against every chain they are in (da-n0uj1.3). */
 export function gridArgv(): string[] {
 	return ['sync', 'grid', '--json'];
@@ -644,6 +680,9 @@ export interface Reads {
 	agentArgv: AgentCode;
 	gridArgv: Grid;
 	vaultArgv: Vault;
+	vaultGrantArgv: VaultGrant;
+	vaultApplyArgv: VaultApplied;
+	vaultPushArgv: VaultPushed;
 	/** The preview's: the `--yes` unjoin answers no JSON. */
 	unjoinArgv: PurgePreview;
 	restorePreviewArgv: RestorePreview;

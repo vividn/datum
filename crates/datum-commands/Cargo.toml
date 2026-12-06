@@ -20,8 +20,9 @@ default = ["native"]
 native = ["dep:crossterm", "dep:tempfile", "net"]
 # Easy Sync over iroh (da-rugg8): `sync`, `sync chain invite / join`, `sync run`.
 # WASI has no sockets, so the wasm build leaves it off and
-# those subcommands say so.
-net = ["dep:datum-sync"]
+# those subcommands say so. The sync vault's bundles are datum-sync's
+# without it, so datum.day's CLI makes and opens them (da-zi3ix).
+net = ["datum-sync/net"]
 # Shared test fixtures (TestPrompter, etc.) — also consumed by datum-cli tests.
 test-util = []
 # Marker for the full E2E case cohort (da-1wat). Cases tagged
@@ -34,7 +35,7 @@ e2e-full = []
 datum-core = { path = "../datum-core" }
 datum-layout = { path = "../datum-layout" }
 datum-parse = { path = "../datum-parse" }
-datum-sync = { path = "../datum-sync", optional = true }
+datum-sync = { path = "../datum-sync", default-features = false }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

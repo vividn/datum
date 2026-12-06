@@ -130,12 +130,13 @@ audience whose filter passes them, as `ops_since` with that peer passes them. So
 is offline reaches every other agent that may read what it wrote, filtered or not, as an online member would serve
 them (vividn, 2026-12-03: «The mailbox should allow reading to agents just like an online instance»).
 
-An audience a copy writes into without holding its key it cannot read, so it cannot know what that audience lacks.
-**It pushes its own ops there again at every push**, every op of its own that the audience's filter passes, rather
-than track what it sent, which would be the opened-covers problem again with nothing to check it against. That is
-bounded: only a writer that is no full member writes into an audience it cannot read, it writes only its own ops,
-and a session is a fresh endpoint per restore (§4.2), so it is one sandbox's writes. The duplicates go at the
-audience's next compaction by a member, who holds its key.
+An audience a copy writes into without holding its key it cannot read, so it cannot know what another copy put
+there. **It counts there only its own bundles**, each kept in `vault_seen` as it is put, with the covers it knew
+when it wrote it, so it sends its own ops there once, and again only what the listing shows was removed: a pull
+forgets a name only once it is gone from the whole listing, a folder it cannot read included (ístina, on #2385). A
+re-send at every push would rewrite a filtered writer's whole history into `all` each time, growing until
+compaction. Only a writer that is no full member writes into an audience it cannot read, and it writes only its own
+ops.
 
 ### 1.4 Sizes
 
@@ -170,22 +171,36 @@ Nothing in the folder expires by time alone: the ops it holds are the person's d
 
 ### 1.6 How it joins Easy Sync
 
-**Proposed: a side channel shaped like a peer, not a session.** A vault has no handshake and no state-hash verify:
+**Built (da-zi3ix): a side channel shaped like a peer, not a session.** A vault has no handshake and no state-hash verify:
 it answers no question and proves nothing. It uses the `Store` side of the wire crate (`vector`, `ops_since`,
 `apply`) with the vault standing in for the peer, from a module of its own in `datum-sync`, beside iroh:
 
-- **Native**: bare `datum sync`, `sync run` (each tick, and Dropbox's `list_folder/longpoll`, which takes the cursor
-  alone and no token, between ticks) and the sync daemon pull and push it after the p2p sessions, with no added
-  dependency: HTTP through `curl`, as `datum upgrade` and the account record's renewal already do.
-- **datum.day**: the page's sync leader does the HTTP, as `s3.ts` does for backups; the CLI on wasm builds,
-  encrypts, opens and applies bundles through hidden commands (`sync vault push --stdout`, `sync vault apply`),
-  so the format lives in Rust alone.
+- **Native**: bare `datum sync` pulls and pushes it after the p2p sessions, whichever failed; `sync run` and the
+  sync daemon do on a thread beside them, at once, then each minute (`DATUM_SYNC_VAULT_EVERY_MS`) and within half a
+  second of a write, with no added dependency: HTTP through `curl`, as `datum upgrade` and the account record's
+  renewal already do. A pull's apply, and only the apply, takes the `<db>.applying` gate a session's takes, so listing and getting never
+  turn a session away as busy. Dropbox's
+  `list_folder/longpoll` between ticks is not built: the store's listing offers no change feed (S3 has none), so
+  each exchange relists.
+- **datum.day**: the page's sync leader does the HTTP to Dropbox (`#lib/vaultSync.ts`), at each pull and after a
+  write; the CLI on wasm builds, encrypts, opens and applies bundles through hidden commands (`sync vault grant`,
+  `sync vault apply`, `sync vault push --stdout`), so the format lives in Rust alone. datum-sync's vault builds
+  without its iroh half (its `net` feature) for that.
 
-The next p2p session between two members verifies as today, and a mismatch is diagnosed as today: the vault moves
-ops between copies and never touches the fold.
+Each op is judged by its own signer, never by the channel: a session can lean on who its peer is, but a vault has
+none, and a bundle's writer is believed for nothing, so the apply judges every op's standing by the endpoint that
+signed it, as it does a relayed op (ístina). The next p2p session between two members verifies as today, and a
+mismatch is diagnosed as today: the vault moves ops between copies and never touches the fold.
+
+The names key rides in the kept grant (`names_key`), made with the first exchange where it has none; until the chain
+carries the grant (§3.4) two copies meet in the folder only when given the same one: `sync vault grant` on one, its
+output to `sync vault keep` on the other, for a Dropbox, S3 or local store alike, which `connect` says. A copy that
+connects on its own makes a key of its own and reads nothing the others put. A key that does not read (64 hex
+characters, either case) is refused, by `keep` and by an exchange, never replaced with a fresh one.
 
 `sync status` gains one line: the vault, when it was last pulled and pushed, and what it waits on (the account
-holder's Allow, a key, a member's admit), and a line for each grant not yet revoked (§3.5).
+holder's Allow, a key, a member's admit); `--json` carries it as `vault`. A line for each grant not yet revoked
+(§3.5) comes with the grants.
 
 ---
 
@@ -256,7 +271,10 @@ holder can withhold. So it reads `keys/` too, and pushes only under an epoch at 
 any its fold has accepted, or seals a newer epoch to a holder set that leaves out one it holds as a holder, it takes
 that as a removal it has not been told of, pushes nothing, and waits for the bundle that carries it or a member. The
 `keys/` file only stops it writing: it still encrypts only to a key its fold accepted (§2.2). A store withholding
-from `keys/` as well is past this rule; what bounds it is that a removed holder loses its grant (§3.5).
+from `keys/` as well is past this rule; what bounds it is that a removed holder loses its grant (§3.5). The pause
+lapses: a record whose chain record has not come in eight pushes (never written, or a crash between the file and
+the record) pauses nothing more, and the copy says so as it pushes to the key it holds (ístina, on #2385). One dated
+past the clock bound pauses nothing at all.
 
 Two members making a key at once each push to their own, and both records stand: a reader opens a bundle by the
 id its header names and keeps every key it has been sealed. Their next pushes agree on the newer one.

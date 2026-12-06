@@ -3,12 +3,19 @@
 //! (docs/sync-vault.md §3). Its grant is kept in the database
 //! (`Db::vault_store`), on this device alone: the chain carries it sealed
 //! only once a later bead builds that (§3.4). Nothing here prints a secret
-//! but the hidden `forget`, which hands datum.day the grant to revoke.
+//! but the hidden `forget` and `grant`, which hand datum.day the grant to
+//! revoke and to reach the store with.
+//!
+//! The vault joins Easy Sync here (da-zi3ix, §1.6): [`beside`] runs its
+//! exchange beside `sync run` and the daemon, bare `datum sync` runs one, and
+//! the hidden `apply` and `push --stdout` are datum.day's, whose leader does
+//! the HTTP ([`datum_sync::vault::channel`]). `sync status` says the last.
 
 use std::io::Read;
 
-use anyhow::{ensure, Result};
+use anyhow::{anyhow, ensure, Result};
 use datum_core::db::Db;
+use datum_sync::vault::channel;
 use serde_json::{json, Value};
 
 use crate::args::{ShowFlag, SyncVaultAct};
@@ -26,18 +33,54 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
             let mut text = String::new();
             std::io::stdin().read_to_string(&mut text)?;
             let mut grant: Value = serde_json::from_str(text.trim())?;
+            let has = |keys: &[&str]| {
+                (keys.iter()).all(|k| grant[k].as_str().is_some_and(|s| !s.is_empty()))
+            };
+            // A directory two copies share is a store too: the tests' (da-zi3ix).
+            // An S3 grant as another copy keeps it, so two copies can share a
+            // bucket until the chain carries grants (§3.4; vremya, #2391).
+            let s3 = [
+                "endpoint",
+                "region",
+                "bucket",
+                "access_key_id",
+                "secret_access_key",
+            ];
             ensure!(
-                grant["store"] == "dropbox"
-                    && ["client_id", "refresh_token"]
-                        .iter()
-                        .all(|k| grant[k].as_str().is_some_and(|s| !s.is_empty())),
+                (grant["store"] == "dropbox" && has(&["client_id", "refresh_token"]))
+                    || (grant["store"] == "s3" && has(&s3) && grant["prefix"].is_string())
+                    || (grant["store"] == "local" && has(&["path"])),
                 "not a store's grant: {{\"store\": \"dropbox\", \"client_id\", \"refresh_token\", …}}"
             );
+            // A names key carried by hand is the folder's: refused unless it
+            // reads, never replaced, and kept lowercase (vremya, #2391).
+            channel::check_names_key(&mut grant)?;
             grant["connected"] = chrono::Utc::now().to_rfc3339().into();
             db.vault_store_keep(&grant)?;
             println!("{}", shown(Some(&grant)));
         }
         SyncVaultAct::Forget => println!("{}", db.vault_store_forget()?.unwrap_or(Value::Null)),
+        SyncVaultAct::Grant => {
+            let mut kept = db.vault_store()?;
+            if let Some(k) = kept.as_mut() {
+                channel::names_key(db, k)?;
+            }
+            println!("{}", kept.unwrap_or(Value::Null))
+        }
+        SyncVaultAct::Apply | SyncVaultAct::Push => {
+            let mut kept = db
+                .vault_store()?
+                .ok_or_else(|| anyhow!("no vault connected"))?;
+            let names = channel::names_key(db, &mut kept)?;
+            let mut text = String::new();
+            std::io::stdin().read_to_string(&mut text)?;
+            let given = channel::Given::read(&serde_json::from_str(&text)?)?;
+            let out = match act {
+                SyncVaultAct::Apply => channel::apply_given(db, &given, names)?,
+                _ => channel::push_given(db, &given, names)?,
+            };
+            println!("{out}");
+        }
         #[cfg(feature = "net")]
         SyncVaultAct::Connect(crate::args::VaultConnect::Dropbox { app_key }) => {
             dropbox::connect(db, app_key)?
@@ -61,6 +104,110 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The vault's last exchange as `sync status --json` carries it: when it
+/// last pulled and pushed, what it waits on, why it failed. Null with no
+/// store kept and no exchange.
+pub(super) fn status_json(db: &Db) -> Result<Value> {
+    let kept = db.vault_store()?;
+    let noted = db.vault_noted()?;
+    if kept.is_none() && noted.is_none() {
+        return Ok(Value::Null);
+    }
+    let mut v = noted.unwrap_or_else(|| json!({}));
+    v["store"] = kept.map_or(Value::Null, |k| k["store"].clone());
+    if v["store"].is_null() {
+        v["waits"] = json!(["the account holder's Allow (`datum sync vault connect`)"]);
+    }
+    Ok(v)
+}
+
+/// `sync status`'s line for the vault, if there is one to say.
+pub(super) fn status_line(db: &Db) -> Result<Option<String>> {
+    let v = status_json(db)?;
+    if v.is_null() {
+        return Ok(None);
+    }
+    let at = |k: &str| match v[k].as_str() {
+        Some(t) => datum_core::time::on_readers_clock(t, "%Y-%m-%d %H:%M"),
+        None => "never".into(),
+    };
+    let mut line = format!(
+        "vault: last pulled {}, pushed {}",
+        at("pulled"),
+        at("pushed")
+    );
+    let waits: Vec<&str> = (v["waits"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .collect();
+    if !waits.is_empty() {
+        line.push_str(&format!("; waits for {}", waits.join(", ")));
+    }
+    if let Some(e) = v["error"].as_str() {
+        line.push_str(&format!("; its last exchange failed: {e}"));
+    }
+    Ok(Some(line))
+}
+
+/// Bare `datum sync`'s exchange, after its sessions: its line, if it ran.
+#[cfg(feature = "net")]
+pub(super) fn now(db: &Db) -> Result<Option<String>> {
+    Ok(channel::exchange_kept(db)?.map(|x| x.line()))
+}
+
+/// How often [`beside`] pulls when nothing was written here.
+#[cfg(feature = "net")]
+fn every() -> std::time::Duration {
+    let ms = std::env::var("DATUM_SYNC_VAULT_EVERY_MS")
+        .ok()
+        .and_then(|v| v.parse().ok());
+    std::time::Duration::from_millis(ms.unwrap_or(60_000))
+}
+
+/// `run` with the vault exchanged beside it, on a thread of its own with a
+/// handle of its own on `path`: at once, then each [`every`], and within
+/// half a second of a change to this copy's vector, a write to push. Not
+/// while a `join` or `invite` holds the database. It ends with `run`.
+#[cfg(feature = "net")]
+pub(super) fn beside<T>(path: Option<std::path::PathBuf>, run: impl FnOnce() -> T) -> T {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+    let Some(path) = path else { return run() };
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    let stopped = stop.clone();
+    let thread = std::thread::spawn(move || {
+        datum_core::db::set_client_source(|| crate::config::client_id().ok());
+        datum_core::db::set_device_source(|| crate::config::device_key().ok());
+        let Ok(db) = Db::open(&path.to_string_lossy()) else {
+            return;
+        };
+        let mut last: Option<(Instant, std::collections::BTreeMap<String, i64>)> = None;
+        while !stopped.load(Ordering::SeqCst) {
+            let vector = db.sync_vector().unwrap_or_default();
+            let due = last
+                .as_ref()
+                .is_none_or(|(at, v)| at.elapsed() >= every() || *v != vector);
+            if due && !super::sync_daemon::in_first_sync(&path) {
+                match channel::exchange_kept(&db) {
+                    Ok(Some(x)) if x.moved() => println!("{} {}", stamp(), x.line()),
+                    Ok(_) => {}
+                    Err(e) => eprintln!("{} the vault: {e:#}", stamp()),
+                }
+                last = Some((Instant::now(), db.sync_vector().unwrap_or_default()));
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
+    let out = run();
+    stop.store(true, Ordering::SeqCst);
+    let _ = thread.join();
+    out
+}
+
+#[cfg(feature = "net")]
+fn stamp() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
 /// The store kept, as `--json` says it: never its secret.
@@ -166,8 +313,15 @@ mod dropbox {
             "connected: Dropbox's app folder, account {}. Its grant is kept in this database on this device alone",
             grant.account_id
         );
+        println!("{SHARED}");
         end_replaced(before.as_ref(), &kept)
     }
+
+    /// How another copy reaches the same folder until the chain carries the
+    /// grant (§3.4): a copy that connects on its own makes a names key of its
+    /// own, and reads nothing the others put.
+    pub(super) const SHARED: &str = "Another copy of this database reads this vault only with this grant and its names key: \
+         `datum sync vault grant` here, its output to `datum sync vault keep` there, never connecting there itself";
 
     /// Ends the grant `before` that `now` replaces, so none is left alive and
     /// unkept: a Dropbox grant at Dropbox; an S3 key, which nothing here can
@@ -262,6 +416,7 @@ pub(crate) mod s3 {
         })?;
         println!("connected: {}", super::said(Some(&kept)));
         println!("The key ends only when it is rotated at the provider");
+        println!("{}", super::dropbox::SHARED);
         super::dropbox::end_replaced(before.as_ref(), &kept)
     }
 

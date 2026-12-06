@@ -161,6 +161,15 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             let synced = datum_sync::now_all(db, verbose);
             #[cfg(not(feature = "net"))]
             let synced: Result<()> = Err(anyhow::anyhow!(NO_NET));
+            // The vault after the sessions, whichever failed (da-zi3ix).
+            #[cfg(feature = "net")]
+            let synced = match super::sync_vault::now(db) {
+                Ok(line) => {
+                    line.into_iter().for_each(|l| println!("{l}"));
+                    synced
+                }
+                Err(e) => synced.and(Err(e.context("the vault"))),
+            };
             if let Some(line) = summary(db)? {
                 println!("{line}");
             }
@@ -1175,11 +1184,13 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                     super::sync_grant::say_where(path.clone(), at)
                 }
             };
-            datum_sync::run_aside(db, up, || {
-                grants.tick(db);
-                super::sync_upgrade::follow(db, true);
-                path.as_deref()
-                    .is_some_and(super::sync_daemon::in_first_sync)
+            super::sync_vault::beside(path.clone(), || {
+                datum_sync::run_aside(db, up, || {
+                    grants.tick(db);
+                    super::sync_upgrade::follow(db, true);
+                    path.as_deref()
+                        .is_some_and(super::sync_daemon::in_first_sync)
+                })
             })?
         }
         #[cfg(feature = "net")]
@@ -2885,6 +2896,7 @@ fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -> Result<()
             "pin": asked_json["pin"], "asked": asked_json["asked"],
             "grants": grants.iter().map(|g| g.json()).collect::<Vec<_>>(),
             "pending_join": pending.as_ref().map(pending_json),
+            "vault": super::sync_vault::status_json(db)?,
         });
         println!("{out}");
         return Ok(());
@@ -2942,6 +2954,7 @@ fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -> Result<()
             local(at)
         ));
     }
+    below.extend(super::sync_vault::status_line(db)?);
     println!(
         "sync chain {} · this copy {label} ({})",
         chain.id,

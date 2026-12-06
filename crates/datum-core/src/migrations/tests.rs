@@ -99,6 +99,7 @@ fn fresh_db_matches_schema_sql_shape() {
         "sync_state_sums",
         "sync_uncovered",
         "undo_actions",
+        "vault_seen",
     ];
     assert_eq!(tables, expected_tables);
 

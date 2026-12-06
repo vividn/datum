@@ -601,6 +601,15 @@ CREATE TABLE IF NOT EXISTS sync_state_sums (
     key TEXT NOT NULL PRIMARY KEY,
     sum TEXT NOT NULL
 );
+-- The sync vault (docs/sync-vault.md §1.3, da-zi3ix): each bundle this copy
+-- opened or put, by its name in the store, the seqs of its verified ops as
+-- runs (`{endpoint: [[from, to], …]}`), and what it waits on to be read
+-- again, NULL once every line was judged. LOCAL, never synced.
+CREATE TABLE IF NOT EXISTS vault_seen (
+    name   TEXT NOT NULL PRIMARY KEY,
+    covers TEXT NOT NULL,
+    waits  TEXT
+);
 CREATE TRIGGER IF NOT EXISTS sync_rows_changed_insert AFTER INSERT ON entries BEGIN
     INSERT OR IGNORE INTO sync_rows_changed (hid) VALUES (NEW.hid);
 END;

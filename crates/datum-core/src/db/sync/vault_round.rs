@@ -37,9 +37,9 @@
 //! bad signature never waits.
 //!
 //! **`vault_seen`** is local, never synced, and gone with a purge, which
-//! drops every table. It is laid on first use rather than by a migration
-//! while nothing but the vault's tests reach it; the bead that joins the
-//! vault to Easy Sync (da-zi3ix) lays it with the schema.
+//! drops every table (`schema.sql`, the v84→v85 migration). Its covers are
+//! kept as runs and read as runs ([`Held`]): the vault's vector and a push's
+//! «does it hold these» never lay a history out seq by seq.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -89,9 +89,57 @@ impl VaultApplied {
     }
 }
 
-/// `waits`: NULL once every line was judged, else [`mark`]'s at the keep.
-const SEEN: &str = "CREATE TABLE IF NOT EXISTS vault_seen
-    (name TEXT PRIMARY KEY, covers TEXT NOT NULL, waits TEXT)";
+/// What the names kept under a folder cover, per endpoint as sorted,
+/// merged runs `[from, to]`: read from `vault_seen`'s runs, never seq by seq.
+#[derive(Debug, Default)]
+pub struct Held(BTreeMap<String, Vec<[i64; 2]>>);
+
+impl Held {
+    fn add(&mut self, v: &Value) {
+        for (e, runs) in v.as_object().into_iter().flatten() {
+            let held = self.0.entry(e.clone()).or_default();
+            for run in runs.as_array().into_iter().flatten() {
+                if let (Some(a), Some(b)) = (run[0].as_i64(), run[1].as_i64()) {
+                    held.push([a, b]);
+                }
+            }
+        }
+    }
+
+    fn merged(mut self) -> Held {
+        for runs in self.0.values_mut() {
+            runs.sort_unstable();
+            let mut out: Vec<[i64; 2]> = Vec::with_capacity(runs.len());
+            for r in runs.drain(..) {
+                match out.last_mut() {
+                    Some(l) if r[0] <= l[1].saturating_add(1) => l[1] = l[1].max(r[1]),
+                    _ => out.push(r),
+                }
+            }
+            *runs = out;
+        }
+        self
+    }
+
+    /// As a version vector: per endpoint, the highest seq from 1 with none
+    /// missing. A gap, a deleted bundle's, ends it there.
+    pub fn vector(&self) -> BTreeMap<String, i64> {
+        (self.0.iter())
+            .filter_map(|(e, runs)| Some((e.clone(), runs.first().filter(|r| r[0] <= 1)?[1])))
+            .collect()
+    }
+
+    /// Whether every seq `covers` names is held.
+    pub fn holds(&self, covers: &Covers) -> bool {
+        covers.iter().all(|(e, seqs)| {
+            let runs = self.0.get(e).map(Vec::as_slice).unwrap_or_default();
+            seqs.iter().all(|s| {
+                let i = runs.partition_point(|r| r[1] < *s);
+                runs.get(i).is_some_and(|r| r[0] <= *s)
+            })
+        })
+    }
+}
 
 /// A bundle's lines, sorted: its ops to apply and what they cover, its
 /// signed words waiting on the chain to be judged, and what was dropped.
@@ -438,7 +486,6 @@ impl Db {
 
     /// Keep `name`, read `again` once [`mark`] for `waits` moves.
     fn keep(&self, name: &str, covers: &Covers, waits: Option<&BTreeSet<String>>) -> Result<()> {
-        self.conn.execute(SEEN, [])?;
         let waits = waits.map(|w| mark(&self.conn, w)).transpose()?;
         self.conn.execute(
             "INSERT OR REPLACE INTO vault_seen (name, covers, waits) VALUES (?1, ?2, ?3)",
@@ -453,7 +500,6 @@ impl Db {
     /// in `keys/`, its ops past a gap this very bundle fills, so it waits on
     /// the key, not on the chain.
     pub fn vault_wait(&self, name: &str, epoch: &str) -> Result<()> {
-        self.conn.execute(SEEN, [])?;
         self.conn.execute(
             "INSERT OR REPLACE INTO vault_seen (name, covers, waits) VALUES (?1, '{}', ?2)",
             params![name, json!({ "key": epoch }).to_string()],
@@ -464,7 +510,6 @@ impl Db {
     /// The names a pull reads again, holding the keys of the epochs `keys`:
     /// each waits on what has moved since it was kept, or on a key now here.
     pub fn vault_again(&self, keys: &BTreeSet<String>) -> Result<BTreeSet<String>> {
-        self.conn.execute(SEEN, [])?;
         let mut stmt = self
             .conn
             .prepare("SELECT name, waits FROM vault_seen WHERE waits IS NOT NULL")?;
@@ -487,9 +532,27 @@ impl Db {
         Ok(again)
     }
 
+    /// Every name kept, opened or put.
+    pub fn vault_names(&self) -> Result<BTreeSet<String>> {
+        let mut stmt = self.conn.prepare("SELECT name FROM vault_seen")?;
+        let names = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(names.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// What the names kept under `folder` (a prefix: `""` for all) cover.
+    pub fn vault_held(&self, folder: &str) -> Result<Held> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT covers FROM vault_seen WHERE substr(name, 1, length(?1)) = ?1",
+        )?;
+        let mut held = Held::default();
+        for covers in stmt.query_map([folder], |r| r.get::<_, String>(0))? {
+            held.add(&serde_json::from_str(&covers?)?);
+        }
+        Ok(held.merged())
+    }
+
     /// Every name opened, and what each covers.
     pub fn vault_seen(&self) -> Result<BTreeMap<String, Covers>> {
-        self.conn.execute(SEEN, [])?;
         let mut stmt = self.conn.prepare("SELECT name, covers FROM vault_seen")?;
         let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         let mut seen = BTreeMap::new();
@@ -502,7 +565,6 @@ impl Db {
 
     /// Forget `names`, gone from the listing: their covers no longer count.
     pub fn vault_forget(&self, names: &[String]) -> Result<()> {
-        self.conn.execute(SEEN, [])?;
         let mut stmt = self
             .conn
             .prepare("DELETE FROM vault_seen WHERE name = ?1")?;
@@ -516,19 +578,7 @@ impl Db {
     /// seq from 1 with none missing in the covers of every name kept. A
     /// gap, a deleted bundle's, ends it there, so a push sends from it.
     pub fn vault_vector(&self) -> Result<BTreeMap<String, i64>> {
-        let mut all = Covers::new();
-        for covers in self.vault_seen()?.into_values() {
-            for (e, seqs) in covers {
-                all.entry(e).or_default().extend(seqs);
-            }
-        }
-        Ok(all
-            .into_iter()
-            .filter_map(|(e, seqs)| {
-                let head = (1..).take_while(|s| seqs.contains(s)).last()?;
-                Some((e, head))
-            })
-            .collect())
+        Ok(self.vault_held("")?.vector())
     }
 }
 
@@ -564,6 +614,21 @@ mod tests {
             signed_word(&me, "c2", &moved),
             Err("a word whose signature is bad")
         );
+    }
+
+    #[test]
+    fn held_runs_merge_and_answer_whether_they_hold_a_bundles_seqs() {
+        let db = Db::open_in_memory().unwrap();
+        let c = |e: &str, s: &[i64]| Covers::from([(e.to_string(), s.iter().copied().collect())]);
+        db.vault_keep("f/a", &c("e", &[1, 2, 3, 7])).unwrap();
+        db.vault_keep("f/b", &c("e", &[4, 5])).unwrap();
+        db.vault_keep("g/c", &c("e", &[6])).unwrap();
+        let f = db.vault_held("f/").unwrap();
+        assert_eq!(f.vector(), BTreeMap::from([("e".into(), 5)]));
+        assert!(f.holds(&c("e", &[1, 5, 7])));
+        assert!(!f.holds(&c("e", &[6])), "under another folder");
+        assert!(!f.holds(&c("x", &[1])));
+        assert_eq!(db.vault_held("").unwrap().vector()["e"], 7);
     }
 
     #[test]

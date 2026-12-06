@@ -64,7 +64,7 @@ use v81_v90::*;
 /// lifts the previous version to the new one. The invariant is that a DB
 /// at any version in `[1, CURRENT_SCHEMA_VERSION]` can be migrated to the
 /// current shape by walking [`MIGRATIONS`] in order.
-pub const CURRENT_SCHEMA_VERSION: u32 = 84;
+pub const CURRENT_SCHEMA_VERSION: u32 = 85;
 
 /// The migrations, each by its `to`, past which a copy below their schema
 /// can no longer sync (da-ryhmi): one that changes the shape of what syncs,
@@ -716,5 +716,12 @@ pub const MIGRATIONS: &[Migration] = &[
         summary: "a spec stores no alias list: a field's and a state's words are read live, a state's by spec_states (da-oklbf)",
         apply: m83_to_84_no_derived_aliases,
         down: down_84_to_83_no_derived_aliases,
+    },
+    Migration {
+        from: 84,
+        to: 85,
+        summary: "vault_seen: the sync vault's bundles a copy opened or put, and what each covers (da-zi3ix). Local",
+        apply: m84_to_85_vault_seen,
+        down: down_85_to_84_vault_seen,
     },
 ];

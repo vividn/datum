@@ -21,8 +21,9 @@
 //! **Pull** lists every page, from the first to the one with no next
 //! cursor, opens the `keys/` records sealed to this copy that its chain does
 //! not hold yet, and diffs the names under each audience it holds a key of
-//! against `vault_seen`: a new name is opened, a name gone drops its
-//! covers, and a name kept `again` is read again once what it waits on has
+//! against `vault_seen`: a new name is opened, a name gone from the whole
+//! listing drops its covers (one in a folder this copy cannot read stays:
+//! it is a bundle of its own, kept as it was put), and a name kept `again` is read again once what it waits on has
 //! moved (a chain record landed, or the copy holds more of a `purged` run's
 //! endpoint), in the round after the one that moved it, within the same
 //! pull. A bundle sealed to a key not here yet waits on the chain: the
@@ -53,9 +54,10 @@
 //! vector of it, the seqs from 1 that the covers of its names hold with
 //! none missing, the ops a session would send that vector, `all` unfiltered
 //! and a filtered holder's audience through its filter; a copy that relays
-//! nothing sends its own alone (`Role::relays`), and into an audience it
-//! holds no key of, so cannot read, all of them again (§1.3). A reader
-//! pushes nothing. A round is cut into bundles of at most 4 MiB of
+//! nothing sends its own alone (`Role::relays`). Every bundle it puts is
+//! kept with what it covers, into an audience it cannot read too, so there
+//! it sends its own once, and again only what a deletion took (§1.3). A
+//! reader pushes nothing. A round is cut into bundles of at most 4 MiB of
 //! plaintext, and rounds go on while full.
 //!
 //! **Which key** (§2.3): the audience's epoch `Chain::vault_epoch`
@@ -65,7 +67,10 @@
 //! holder of its token. But a `keys/` record its fold has not taken, signed
 //! by an endpoint it holds as a live full member and newer than any record
 //! of the audience it holds, is a removal it has not heard of: it pushes
-//! nothing there, and says so. Any other record there stops nothing, and is
+//! nothing there, and says so, for [`LAPSE`] pushes; past them, the record
+//! that should have followed it into the chain never came (never written,
+//! or a crash between the file and the record), and it pushes again to the
+//! key it holds, saying that too. Any other record there stops nothing, and is
 //! named, unverified. A full member seals each epoch it holds to a new
 //! holder, and puts every record the fold took in `keys/`.
 //!
@@ -74,8 +79,7 @@
 //! bundles reach 64 MiB, the rest waiting for the next. The trait's listing
 //! says no size, so a bundle is measured as it is got.
 //!
-//! **Test-only until it joins Easy Sync** (da-zi3ix, §1.6): this module is
-//! `#[cfg(test)]`, so no datum that runs builds a bundle yet.
+//! **Easy Sync** reaches it through [`super::channel`] (da-zi3ix, §1.6).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
@@ -112,12 +116,23 @@ pub(crate) const LIMITS: Limits = Limits {
 };
 
 /// A chain's folder in a store, as one copy reads and writes it.
-pub(crate) struct Vault<'a, S> {
+pub(crate) struct Vault<'a, S: ?Sized> {
     pub store: &'a S,
     /// The chain's names key.
     pub names: [u8; 32],
     pub chain: String,
     pub limits: Limits,
+}
+
+/// What a pull or a push waits on, beside the words that say it: so a
+/// reworded message never drops a wait from `sync status`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Wait {
+    /// A key this copy is not sealed yet: a bundle it cannot open, an
+    /// audience it has none to write to.
+    Key,
+    /// A newer key in `keys/` whose record its chain does not hold yet.
+    NewerKey,
 }
 
 /// What a pull did.
@@ -127,6 +142,7 @@ pub(crate) struct Pulled {
     pub applied: VaultApplied,
     /// Each bundle not read, and a pull cut short, in words.
     pub refused: Vec<String>,
+    pub waits: BTreeSet<Wait>,
 }
 
 /// What a push did: the names put, and in words each audience it pushed
@@ -135,6 +151,7 @@ pub(crate) struct Pulled {
 pub(crate) struct Pushed {
     pub put: Vec<String>,
     pub said: Vec<String>,
+    pub waits: BTreeSet<Wait>,
 }
 
 /// The most a `keys/` file read may be: one record is under 2 KiB.
@@ -144,7 +161,11 @@ const MAX_KEY_FILE: usize = 64 << 10;
 /// compaction (§1.5) leaves a folder.
 const MAX_PAGES: usize = 10_000;
 
-impl<S: VaultStore> Vault<'_, S> {
+/// How many pushes a newer key record in `keys/` pauses while its chain
+/// record never comes: then it pauses nothing.
+pub(crate) const LAPSE: u32 = 8;
+
+impl<S: VaultStore + ?Sized> Vault<'_, S> {
     /// `N(x)`: the first 16 bytes, as hex, of HMAC-SHA-256 under the names key.
     fn n(&self, x: &str) -> String {
         hmac_sha256(&self.names, x.as_bytes())[..16]
@@ -228,26 +249,25 @@ impl<S: VaultStore> Vault<'_, S> {
     }
 
     pub fn pull(&self, db: &Db) -> Result<Pulled> {
-        let listed = self.list()?;
-        let secrets = self.secrets(db, &self.key_files(db, &listed)?)?;
+        let all = self.list()?;
+        let secrets = self.secrets(db, &self.key_files(db, &all)?)?;
+        let seen = db.vault_names()?;
+        // Forget only what is gone from the whole listing: a name in a folder
+        // it cannot read is a bundle of its own it put there, kept in
+        // `vault_seen` as long as the store holds it.
+        let gone: Vec<String> = seen.difference(&all).cloned().collect();
+        db.vault_forget(&gone)?;
         // The audiences it holds a key of: the folders it reads.
         let reads: BTreeSet<String> = secrets.values().map(|s| self.folder(&s.audience)).collect();
-        let listed: BTreeSet<&String> = (listed.iter())
+        let listed: BTreeSet<&String> = (all.iter())
             .filter(|n| self.parts(n).is_some_and(|(f, ..)| reads.contains(f)))
             .collect();
-        let seen = db.vault_seen()?;
-        let gone: Vec<String> = seen
-            .keys()
-            .filter(|n| !listed.contains(*n))
-            .cloned()
-            .collect();
-        db.vault_forget(&gone)?;
         // The names never opened, then those whose wait moved, read again:
         // and again in a round of their own as long as a round moves one.
         let mut new: Vec<String> = listed
             .iter()
             .copied()
-            .filter(|n| !seen.contains_key(*n))
+            .filter(|n| !seen.contains(*n))
             .cloned()
             .collect();
         let (mut p, mut got) = (Pulled::default(), 0);
@@ -258,6 +278,27 @@ impl<S: VaultStore> Vault<'_, S> {
             }
             new.clear();
         }
+    }
+
+    /// The names a pull would get now: the `keys/` files its chain lacks,
+    /// and in each audience it reads, the bundles never opened and those
+    /// kept to be read again whose wait has moved. datum.day gets them
+    /// before it hands the pull its store ([`super::channel::Given`]).
+    pub(crate) fn wants(&self, db: &Db) -> Result<Vec<String>> {
+        let all = self.list()?;
+        let files = self.key_files(db, &all)?;
+        let secrets = self.secrets(db, &files)?;
+        let reads: BTreeSet<String> = secrets.values().map(|s| self.folder(&s.audience)).collect();
+        let seen = db.vault_names()?;
+        // Read again only what is still listed: a pull forgets the rest first.
+        let again = db.vault_again(&secrets.keys().cloned().collect())?;
+        let names: BTreeSet<String> = (all.into_iter())
+            .filter(|n| {
+                again.contains(n)
+                    || !seen.contains(n) && self.parts(n).is_some_and(|(f, ..)| reads.contains(f))
+            })
+            .collect();
+        Ok(names.into_iter().collect())
     }
 
     /// Get, open and apply `names` as one round, as far as the pull's
@@ -312,6 +353,7 @@ impl<S: VaultStore> Vault<'_, S> {
                     p.refused.push(format!(
                         "{name}: sealed to a key this copy does not hold yet: read again once it does"
                     ));
+                    p.waits.insert(Wait::Key);
                     db.vault_wait(name, &epoch)?;
                 }
                 Err(why) => {
@@ -321,7 +363,12 @@ impl<S: VaultStore> Vault<'_, S> {
             }
         }
         p.opened += opened.len();
-        p.applied.add(db.vault_apply(&opened)?);
+        if !opened.is_empty() {
+            // The apply alone takes its turn with a session's: listing,
+            // getting and opening never turn a session away as busy.
+            let _gate = super::channel::gate(db);
+            p.applied.add(db.vault_apply(&opened)?);
+        }
         Ok(whole)
     }
 
@@ -435,23 +482,42 @@ impl<S: VaultStore> Vault<'_, S> {
                     .push(format!("an unverified key record in the folder: {name}")),
             }
         }
+        // Per audience, the newest such record past every one it holds; and
+        // how many pushes each has paused.
+        let unheard: BTreeMap<String, _> = (chain.vault_audiences().into_iter())
+            .filter_map(|audience| {
+                let held = (chain.vault_keys.iter())
+                    .filter(|k| k.audience == audience)
+                    .map(|k| k.place())
+                    .max();
+                let k = (newer.iter())
+                    .filter(|k| k.audience == audience && held.is_none_or(|h| k.place() > h))
+                    .max_by(|a, b| a.place().cmp(&b.place()))?;
+                Some((audience, k))
+            })
+            .collect();
+        let named: Vec<String> = (unheard.values())
+            .map(|k| format!("{}:{}", k.endpoint, k.seq))
+            .collect();
+        let paused: BTreeMap<&String, u32> = unheard.keys().zip(db.vault_lapse(&named)?).collect();
         let mut to = Vec::new();
         for audience in chain.vault_audiences() {
             let chain = db.sync_chain()?;
-            let held = (chain.vault_keys.iter())
-                .filter(|k| k.audience == audience)
-                .map(|k| k.place())
-                .max();
-            let unheard = (newer.iter())
-                .filter(|k| k.audience == audience && held.is_none_or(|h| k.place() > h))
-                .max_by(|a, b| a.place().cmp(&b.place()));
-            if let Some(k) = unheard {
+            if let Some(k) = unheard.get(&audience) {
+                if paused[&audience] <= LAPSE {
+                    out.said.push(format!(
+                        "{audience}: the folder holds a newer key, {}'s, than this copy: it pushes \
+                         nothing there until it holds that key's record",
+                        &k.endpoint[..10]
+                    ));
+                    out.waits.insert(Wait::NewerKey);
+                    continue;
+                }
                 out.said.push(format!(
-                    "{audience}: the folder holds a newer key, {}'s, than this copy: it pushes \
-                     nothing there until it holds that key's record",
+                    "{audience}: the folder's newer key, {}'s, has not reached this copy's chain \
+                     in {LAPSE} pushes: it pushes to the key it holds",
                     &k.endpoint[..10]
                 ));
-                continue;
             }
             let epoch = match chain.vault_epoch(&audience) {
                 Some(k) => k.clone(),
@@ -464,6 +530,7 @@ impl<S: VaultStore> Vault<'_, S> {
                     out.said.push(format!(
                         "{audience}: no key to write to yet: it waits for a full member to make one"
                     ));
+                    out.waits.insert(Wait::Key);
                     continue;
                 }
             };
@@ -479,54 +546,36 @@ impl<S: VaultStore> Vault<'_, S> {
                 }
             }
         }
-        // The audiences it holds a key of, once it made any it lacked.
-        let secrets = self.secrets(db, &files)?;
         for (audience, epoch, public) in to {
-            let reads = secrets.values().any(|s| s.audience == audience);
             out.put
-                .extend(self.push_to(db, &me, &audience, (&epoch, &public), reads)?);
+                .extend(self.push_to(db, &me, &audience, (&epoch, &public))?);
         }
         Ok(out)
     }
 
-    /// Push to `audience` under `epoch`, its id and public key. One this copy
-    /// `reads` sends from what its names cover; one it cannot read, all of its
-    /// own again (§1.3), and its names are not kept.
+    /// Push to `audience` under `epoch`, its id and public key, from what
+    /// the names kept under its folder cover: in an audience it cannot read,
+    /// its own bundles alone, each kept as it is put (§1.3).
     fn push_to(
         &self,
         db: &Db,
         me: &str,
         audience: &str,
         epoch: (&str, &str),
-        reads: bool,
     ) -> Result<Vec<String>> {
         let folder = self.folder(audience);
-        let (mut put, mut sent) = (Vec::new(), Covers::new());
+        let mut put = Vec::new();
         loop {
-            let mut held = sent.clone();
-            let seen = db.vault_seen()?.into_iter();
-            for (_, covers) in seen.filter(|(n, _)| reads && n.starts_with(&folder)) {
-                for (e, seqs) in covers {
-                    held.entry(e).or_default().extend(seqs);
-                }
-            }
-            let lines = db.vault_ops_to(audience, &vector(&held), self.limits.round)?;
+            let held = db.vault_held(&folder)?;
+            let lines = db.vault_ops_to(audience, &held.vector(), self.limits.round)?;
             let full = lines.len() >= self.limits.round;
             let mut moved = false;
             for (text, covers) in self.cut(db, me, audience, lines)? {
                 // A round of what the vault holds already (a word alone) is
                 // not put again.
-                let new = covers
-                    .iter()
-                    .any(|(e, s)| held.get(e).is_none_or(|h| !s.is_subset(h)));
-                if new {
+                if !held.holds(&covers) {
                     let name = self.put(me, audience, epoch, &text)?;
-                    if reads {
-                        db.vault_keep(&name, &covers)?;
-                    }
-                    for (e, seqs) in covers {
-                        sent.entry(e).or_default().extend(seqs);
-                    }
+                    db.vault_keep(&name, &covers)?;
                     put.push(name);
                     moved = true;
                 }
@@ -614,15 +663,6 @@ impl<S: VaultStore> Vault<'_, S> {
             .put_new(&name, &[header.as_bytes(), b"\n", &body].concat())?;
         Ok(name)
     }
-}
-
-/// What `covers` holds as a version vector: per endpoint, the highest seq
-/// from 1 with none missing.
-fn vector(covers: &Covers) -> BTreeMap<String, i64> {
-    let head = |seqs: &BTreeSet<i64>| (1..).take_while(|s| seqs.contains(s)).last();
-    (covers.iter())
-        .filter_map(|(e, seqs)| Some((e.clone(), head(seqs)?)))
-        .collect()
 }
 
 fn mib(bytes: usize) -> String {

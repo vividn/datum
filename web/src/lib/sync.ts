@@ -61,6 +61,7 @@ import { shellSplit } from './shellSplit.js';
 import { account, accountEnv, accountPasskey, keepPasskey, prove, provenPasskey, setAccount } from './account.js';
 import { adminKeyOf, adminPasskey, NO_PRF, prfOffered, signedBy, signIn, type Proof, type Tap } from './passkey.js';
 import { listDatabases } from './databases.js';
+import { exchangeVault } from './vaultSync.js';
 
 const PULL_MS = 30_000;
 /** How soon a leader that could not read its setup first reads it again,
@@ -754,13 +755,36 @@ async function lead(db: string): Promise<void> {
 			await new Promise((r) => setTimeout(r, wait));
 		}
 	}
-	onAnyChange((session) => session || void leader.push().catch(() => {}), db);
+	// The sync vault (da-zi3ix): pulled and pushed at each pull, and after a
+	// write, one exchange at a time, a call meanwhile making one more after it.
+	// Its own writes are a session's, so none asks for another exchange.
+	let vaulting: Promise<void> | null = null;
+	let again = false;
+	const vault = (): void => {
+		if (vaulting) return void (again = true);
+		vaulting = exchangeVault(db, { run: (argv, stdin) => cli(argv, stdin, true), fetch: (...a) => fetch(...a) })
+			.then(
+				() => {},
+				(e) => console.warn(`sync vault ${db}:`, e)
+			)
+			.finally(() => {
+				vaulting = null;
+				if (again) (again = false), vault();
+			});
+	};
+	onAnyChange((session) => {
+		if (session) return;
+		void leader.push().catch(() => {});
+		vault();
+	}, db);
 	// A database that does not sync has nothing to pull, nor any reach to age.
 	void leader.redeem();
 	setInterval(() => {
 		if (leader.endpoint) void leader.push(true).catch(() => {});
 		void leader.redeem();
+		vault();
 	}, PULL_MS);
+	vault();
 	// Reach ages, and the relay comes and goes: both posted as they change, within a quarter of the minute.
 	setInterval(() => leader.endpoint && void leader.checkRelay(), reachableMs() / 4);
 	void leader.syncNow().catch(() => {});

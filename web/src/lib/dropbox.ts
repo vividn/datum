@@ -13,8 +13,7 @@
 import { resolve } from '$app/paths';
 import { cliError, run } from '#lib/run.ts';
 import { vaultArgv, vaultForgetArgv, vaultKeepArgv } from '#lib/calls.ts';
-
-export const DROPBOX_API = 'https://api.dropboxapi.com';
+import { DROPBOX_API } from '#lib/vaultSync.ts';
 export const SCOPES = 'files.metadata.read files.content.read files.content.write';
 /** The build's app key, if it names one. */
 export const APP_KEY: string = import.meta.env.VITE_DROPBOX_APP_KEY ?? '';
