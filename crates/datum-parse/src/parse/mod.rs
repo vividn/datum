@@ -911,6 +911,23 @@ mod tests {
         for words in [&["backup", "status"][..], &["db", "backup", "status"]] {
             assert!(matches!(daemon(words), Ok(BackupDaemonAct::Status)));
         }
+        // da-9g5w9: a store of the backups' own, apart from the vault's.
+        assert_eq!(
+            daemon(&["backup", "connect", "dropbox", "--app-key", "k"]).unwrap(),
+            BackupDaemonAct::Connect(crate::cli::VaultConnect::Dropbox {
+                app_key: Some("k".into())
+            })
+        );
+        assert!(matches!(
+            daemon(&["backup", "connect", "s3", "--endpoint", "https://e", "--bucket", "b"]),
+            Ok(BackupDaemonAct::Connect(crate::cli::VaultConnect::S3 { bucket, .. })) if bucket == "b"
+        ));
+        assert!(daemon(&["backup", "connect", "s3", "--bucket", "b"]).is_err());
+        assert_eq!(
+            daemon(&["backup", "disconnect", "s3"]).unwrap(),
+            BackupDaemonAct::Disconnect("s3".into())
+        );
+        assert!(daemon(&["backup", "disconnect"]).is_err());
         // da-gbac0: the `daemon` words stay, install taking --every.
         assert_eq!(
             install(&["db", "backup", "daemon", "install", "--to", "bk", "--every", "15m"]),

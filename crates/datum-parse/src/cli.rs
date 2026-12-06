@@ -1992,7 +1992,7 @@ pub struct BackupRotationArgs {
 }
 
 /// `datum backup --auto | --no-auto | status` (da-gbac0, da-tsna7).
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub enum BackupDaemonAct {
     /// Run the rotation `--to DIR` takes, every D, with N slots at most;
     /// `to: None` is the data directory's `backups/`. One per database and
@@ -2007,8 +2007,16 @@ pub enum BackupDaemonAct {
     /// Remove the active database's daemon into `to`, or with `None` all of
     /// them; `all`, the daemon of every database's instead.
     Uninstall { to: Option<String>, all: bool },
-    /// Every one installed, and how its last run went.
+    /// Every one installed, and how its last run went, and each store
+    /// connected.
     Status,
+    /// `datum backup connect dropbox | s3 …` (da-9g5w9): a store of this
+    /// device's own for backups, apart from the sync vault's: «datum
+    /// backup», a Dropbox app of its own, or a bucket. `--to dropbox:` or
+    /// `--to s3:` then backs up into it.
+    Connect(VaultConnect),
+    /// `datum backup disconnect dropbox | s3`: end the grant, and forget it here.
+    Disconnect(String),
 }
 
 #[derive(Debug, PartialEq)]

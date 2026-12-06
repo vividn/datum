@@ -154,6 +154,7 @@ pub struct S3Store {
     grant: Grant,
     page: usize,
     revoked: AtomicBool,
+    blind: bool,
 }
 
 /// Names in one page of a listing, S3's own most.
@@ -165,7 +166,18 @@ impl S3Store {
             grant,
             page: PAGE,
             revoked: AtomicBool::new(false),
+            blind: false,
         }
+    }
+
+    /// The same bucket through a key that may write and nothing more (a
+    /// backup's, da-9g5w9: `s3:PutObject`, perhaps `s3:DeleteObject`): a put
+    /// is its conditional PUT alone and a delete its DELETE, neither looking
+    /// first, so a name held under a longer one is not refused and a delete
+    /// of a name not held succeeds.
+    pub fn blind(mut self) -> Self {
+        self.blind = true;
+        self
     }
 
     /// The same vault, listing at most `page` names a page.
@@ -277,6 +289,11 @@ impl VaultStore for S3Store {
 
     fn put_new(&self, name: &str, bytes: &[u8]) -> Result<(), VaultError> {
         let path = self.path(name)?;
+        // A backup's key may hold no ListBucket or GetObject (see `blind`):
+        // its names never nest, so the conditional PUT alone is the check.
+        if self.blind {
+            return self.put_if_none(&path, name, bytes);
+        }
         // S3 has no folders: a name a longer one runs under is held, as a
         // directory's is in a directory (one listing).
         let under = format!("{}{name}/", self.grant.prefix);
@@ -292,27 +309,18 @@ impl VaultStore for S3Store {
                 (code, body) => return Err(failed(code, &body, name)),
             }
         }
-        // 409 is S3's word for a conditional write racing another: try again,
-        // and the race's winner is then a 412.
-        for _ in 0..3 {
-            let put = self.call("PUT", &path, &[], &[("if-none-match", "*")], Some(bytes))?;
-            match put {
-                (200, _) => return Ok(()),
-                (412, _) => return Err(VaultError::Exists(name.to_owned())),
-                (409, _) => continue,
-                (code, body) => return Err(failed(code, &body, name)),
-            }
-        }
-        Err(io(format!("{name}: the bucket answered 409 three times")))
+        self.put_if_none(&path, name, bytes)
     }
 
     fn delete(&self, name: &str) -> Result<(), VaultError> {
         let path = self.path(name)?;
         // DeleteObject answers 204 whether or not the key was there.
-        match self.call("HEAD", &path, &[], &[], None)? {
-            (200, _) => {}
-            (404, _) => return Err(VaultError::NotFound(name.to_owned())),
-            (code, body) => return Err(failed(code, &body, name)),
+        if !self.blind {
+            match self.call("HEAD", &path, &[], &[], None)? {
+                (200, _) => {}
+                (404, _) => return Err(VaultError::NotFound(name.to_owned())),
+                (code, body) => return Err(failed(code, &body, name)),
+            }
         }
         match self.call("DELETE", &path, &[], &[], None)? {
             (200 | 204, _) => Ok(()),
@@ -326,6 +334,24 @@ impl VaultStore for S3Store {
         self.live()?;
         self.revoked.store(true, Ordering::SeqCst);
         Ok(())
+    }
+}
+
+impl S3Store {
+    /// The PUT of `bytes` at `path` unless a key is there (`If-None-Match`).
+    fn put_if_none(&self, path: &str, name: &str, bytes: &[u8]) -> Result<(), VaultError> {
+        // 409 is S3's word for a conditional write racing another: try again,
+        // and the race's winner is then a 412.
+        for _ in 0..3 {
+            let put = self.call("PUT", path, &[], &[("if-none-match", "*")], Some(bytes))?;
+            match put {
+                (200, _) => return Ok(()),
+                (412, _) => return Err(VaultError::Exists(name.to_owned())),
+                (409, _) => continue,
+                (code, body) => return Err(failed(code, &body, name)),
+            }
+        }
+        Err(io(format!("{name}: the bucket answered 409 three times")))
     }
 }
 
@@ -642,6 +668,22 @@ mod tests {
     #[test]
     fn an_s3_store_keeps_the_contract() {
         contract::run(|| Bucket(fake::Server::start()));
+    }
+
+    #[test]
+    fn a_blind_handle_puts_once_and_deletes_without_looking() {
+        let server = fake::Server::start();
+        let store = S3Store::new(server.grant("b/")).blind();
+        store.put_new("db/x.jsonl.gz", b"one").unwrap();
+        assert!(matches!(
+            store.put_new("db/x.jsonl.gz", b"two"),
+            Err(VaultError::Exists(_))
+        ));
+        assert_eq!(server.keys(), ["b/db/x.jsonl.gz"]);
+        store.delete("db/x.jsonl.gz").unwrap();
+        // No HEAD first: a name not held is deleted as S3 deletes it.
+        store.delete("db/x.jsonl.gz").unwrap();
+        assert!(server.keys().is_empty());
     }
 
     #[test]

@@ -17,6 +17,7 @@
 //! [`top_level_help`] / [`command_help`] remain as
 //! thin shims for the existing CLI entry point.
 
+mod backup;
 pub mod commands;
 mod db_subcommands;
 mod fit;

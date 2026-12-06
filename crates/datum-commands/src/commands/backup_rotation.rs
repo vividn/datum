@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::backup_restore::{create_private_file, write_jsonl_gz, BackupHeader};
+use super::backup_store;
 use crate::args::{BackupRotationArgs, RotationAction, ShowFlag};
 
 #[cfg(feature = "net")]
@@ -127,22 +128,43 @@ pub fn cmd_backup_rotation(args: BackupRotationArgs, cli_db: Option<&str>, db: &
     let now = Utc::now();
     let mut failed = Vec::new();
     let (doc, text) = match &args.action {
-        RotationAction::To(dir) if args.all => {
-            anyhow::ensure!(
-                cli_db.is_none(),
-                "--all or --db, not both: --all backs up every database datum knows"
-            );
-            rotate_all(Path::new(dir), now, &mut failed)?
+        RotationAction::To(to) => {
+            let dir = &backup_store::resolve(to)?;
+            let done = match args.all {
+                true => {
+                    anyhow::ensure!(
+                        cli_db.is_none(),
+                        "--all or --db, not both: --all backs up every database datum knows"
+                    );
+                    rotate_all(Path::new(dir), now, &mut failed)?
+                }
+                false => {
+                    let file = crate::config::locate_db(cli_db).context("no data directory")?;
+                    let source_db = rotation_name(cli_db, &file);
+                    rotate(db, Path::new(dir), &source_db, None, now)?
+                }
+            };
+            onto_store(dir, to, args.all, done)?
         }
-        RotationAction::To(dir) => {
-            let file = crate::config::locate_db(cli_db).context("no data directory")?;
-            let source_db = rotation_name(cli_db, &file);
-            rotate(db, Path::new(dir), &source_db, None, now)?
+        RotationAction::List(to) => {
+            let dir = backup_store::resolve(to)?;
+            let (doc, mut text) = list(Path::new(&dir), now)?;
+            if backup_store::is_store(Path::new(&dir)) {
+                text += &format!(
+                    "These are what this device put in {to}, named as there. A backup there is \
+                     read by downloading it (Dropbox's website, the bucket's console) and \
+                     `datum db restore <file>`.\n"
+                );
+            }
+            (doc, text)
         }
-        RotationAction::List(dir) => list(Path::new(dir), now)?,
         RotationAction::Plan { span, to } => {
             let every = args.every.unwrap_or(datum_parse::cli::BACKUP_EVERY_SECS);
-            let set_up = would_install(to.clone(), every, args.slots, cli_db, args.all);
+            let (to, not_yet) = match to.as_deref().map(backup_store::planned).transpose()? {
+                Some((dir, not_yet)) => (Some(dir), not_yet),
+                None => (None, None),
+            };
+            let set_up = would_install(to, every, args.slots, cli_db, args.all);
             let (mut doc, mut text) = match span {
                 Some(span) => plan_report(every, args.slots, *span),
                 None => (
@@ -160,7 +182,7 @@ pub fn cmd_backup_rotation(args: BackupRotationArgs, cli_db: Option<&str>, db: &
                 }
                 Err(e) => text = format!("{e:#}\n{text}"),
             }
-            (doc, text)
+            (doc, not_yet.unwrap_or_default() + &text)
         }
     };
     match args.show {
@@ -170,6 +192,37 @@ pub fn cmd_backup_rotation(args: BackupRotationArgs, cli_db: Option<&str>, db: &
     }
     anyhow::ensure!(failed.is_empty(), "no backup of {}", failed.join("; "));
     Ok(())
+}
+
+/// A step into `dir` as `to` spelled it, which for a store's staging
+/// directory goes on to the store (da-9g5w9): the slot it wrote put there,
+/// and the slots it replaced deleted.
+fn onto_store(
+    dir: &str,
+    to: &str,
+    all: bool,
+    (mut doc, mut text): (serde_json::Value, String),
+) -> Result<(serde_json::Value, String)> {
+    if !backup_store::is_store(Path::new(dir)) {
+        return Ok((doc, text));
+    }
+    let one = |d: &serde_json::Value| -> Vec<String> {
+        serde_json::from_value(d["removed"].clone()).unwrap_or_default()
+    };
+    let replaced: Vec<String> = match all {
+        true => (doc.as_object().into_iter())
+            .flat_map(|m| m.values())
+            .flat_map(one)
+            .collect(),
+        false => one(&doc),
+    };
+    let carried = backup_store::carry(Path::new(dir), &replaced)?;
+    text = text.replace(&format!("{dir}{}", std::path::MAIN_SEPARATOR), to);
+    text += &carried.text;
+    if !all {
+        doc["store"] = json!({ "uploaded": carried.uploaded, "deleted": carried.deleted });
+    }
+    Ok((doc, text))
 }
 
 /// `--all`: every database datum knows at this run, each into its own
@@ -467,6 +520,23 @@ pub(crate) fn rename_rotation(dir: &Path, old: &str, new: &str) -> Result<Option
         true => format!("backups in {}: {old} → {new}", to.display()),
         false => format!("backups: {} → {}", from.display(), to.display()),
     }))
+}
+
+/// Every rotation in DIR emptied of its backups, its period and cap kept, so
+/// each starts again at slot 0: a store's staging directory once it is
+/// connected to another store (da-9g5w9).
+#[cfg_attr(not(feature = "net"), allow(dead_code))]
+pub(crate) fn forget_backups(dir: &Path) -> Result<()> {
+    let mut dirs = vec![dir.to_path_buf()];
+    for sub in std::fs::read_dir(dir)? {
+        dirs.push(sub?.path());
+    }
+    for d in dirs.iter().filter(|d| d.join(INDEX_FILE).is_file()) {
+        let mut index = read_index(d)?;
+        index.dbs.values_mut().for_each(|r| r.backups.clear());
+        write_index(d, &index)?;
+    }
+    Ok(())
 }
 
 fn read_index(dir: &Path) -> Result<Index> {
@@ -792,6 +862,118 @@ mod tests {
                 b.file
             );
         }
+    }
+
+    /// da-9g5w9: a rotation into a store's staging directory puts each slot
+    /// in the store, keeps none here, deletes the slots it replaces there, and
+    /// a slot read back from the store restores the same entries.
+    #[cfg(feature = "net")]
+    #[test]
+    fn a_rotation_into_a_store_puts_its_slots_there_and_deletes_the_replaced() {
+        let (db, staging) = setup();
+        db.insert_entry(&datum_core::entry::Entry::new(
+            "mood",
+            datum_core::entry::Verb::Switch,
+            Some(json!("calm")),
+            None,
+            None,
+            None,
+            "d1",
+        ))
+        .unwrap();
+        let store = tempfile::tempdir().unwrap();
+        let kept = json!({"store": "local", "dir": store.path(), "deletes": true});
+        std::fs::write(staging.path().join("store.json"), kept.to_string()).unwrap();
+        let dir = staging.path().to_str().unwrap();
+        let in_store = || -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(store.path().join("main"))
+                .unwrap()
+                .map(|f| format!("main/{}", f.unwrap().file_name().to_string_lossy()))
+                .collect();
+            names.sort();
+            names
+        };
+        let mut last = Vec::new();
+        for p in 0..=4 {
+            let now = t0() + chrono::Duration::seconds(p * HOUR);
+            let step = rotate(&db, staging.path(), "main", every(Some(2)), now).unwrap();
+            let (doc, text) = onto_store(dir, "local:", false, step).unwrap();
+            let uploaded: Vec<String> =
+                serde_json::from_value(doc["store"]["uploaded"].clone()).unwrap();
+            assert_eq!(uploaded.len(), 1, "p={p}: {doc}");
+            assert_eq!(doc["store"]["deleted"], doc["removed"], "p={p}: {doc}");
+            assert!(
+                text.contains("→ slot") && text.contains("local:main/"),
+                "{text}"
+            );
+            assert!(
+                !text.contains(dir),
+                "the staging directory is not the backup: {text}"
+            );
+            last = uploaded;
+        }
+        // Slots 0, 1 and 2 (the cap), each one file, in the store alone.
+        let names = in_store();
+        assert_eq!(names.len(), 3, "{names:?}");
+        let home = staging.path().join("main");
+        let here: Vec<_> = std::fs::read_dir(&home)
+            .unwrap()
+            .map(|f| f.unwrap().file_name())
+            .collect();
+        assert_eq!(
+            here,
+            [std::ffi::OsString::from(INDEX_FILE)],
+            "nothing but the index stays here"
+        );
+        let index = read_index(&home).unwrap();
+        let files: Vec<String> = index.dbs["main"]
+            .backups
+            .iter()
+            .map(|b| format!("main/{}", b.file))
+            .collect();
+        assert_eq!(names, {
+            let mut f = files.clone();
+            f.sort();
+            f
+        });
+
+        // Downloaded from the store, the newest restores the same entries.
+        let restored = Db::open_in_memory().unwrap();
+        let args = crate::args::RestoreArgs {
+            path: store.path().join(&last[0]).to_string_lossy().into_owned(),
+            force: false,
+            dry_run: false,
+            merge: true,
+            hard: false,
+            leave: false,
+            chain: false,
+            admin_key: None,
+            approval: None,
+            yes: true,
+            if_unchanged: None,
+            show: ShowFlag::None,
+        };
+        super::super::backup_restore::cmd_restore(args, None, &restored).unwrap();
+        let held = |d: &Db| -> Vec<serde_json::Value> {
+            (["coffee", "mood"].iter())
+                .flat_map(|f| d.entries_for_field(f, None).unwrap())
+                .map(|e| json!([e.hid.to_string(), e.field, e.state, e.data]))
+                .collect()
+        };
+        assert_eq!(held(&restored).len(), 2);
+        assert_eq!(held(&restored), held(&db));
+
+        // Connected to another store, the rotation starts again at its
+        // schedule: the next step is slot 0.
+        forget_backups(staging.path()).unwrap();
+        let r = &read_index(&home).unwrap().dbs["main"];
+        assert!(r.backups.is_empty());
+        assert_eq!((r.every_secs, r.slots), (HOUR, Some(2)));
+        let now = t0() + chrono::Duration::seconds(9 * HOUR);
+        assert_eq!(
+            rotate(&db, staging.path(), "main", None, now).unwrap().0["slot"],
+            0
+        );
     }
 
     /// da-o6fvk: two dbs rotated into one DIR at once each keep a rotation of

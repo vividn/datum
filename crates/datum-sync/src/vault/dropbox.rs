@@ -25,6 +25,13 @@ pub(crate) mod fake;
 /// `account_info.read` (§3.1).
 pub const SCOPES: &str = "files.metadata.read files.content.read files.content.write";
 
+/// The scopes a backup's grant asks for, of its own Dropbox app (da-9g5w9):
+/// no `files.content.read`, so the token writes backups and never reads one
+/// back. `files.metadata.read` stays: [`DropboxStore::delete`] reads a file's
+/// revision before it deletes, and Dropbox's console makes the write scopes
+/// depend on it.
+pub const BACKUP_SCOPES: &str = "files.metadata.read files.content.write";
+
 /// Dropbox's Allow screen.
 pub const AUTHORIZE: &str = "https://www.dropbox.com/oauth2/authorize";
 
@@ -169,13 +176,23 @@ pub fn challenge(verifier: &str) -> String {
 /// The Allow screen's link for an offline grant of [`SCOPES`]: with no
 /// `redirect`, Dropbox shows the code for the person to paste.
 pub fn authorize_url(client_id: &str, challenge: &str, redirect: Option<&str>) -> String {
+    authorize_url_for(client_id, challenge, redirect, SCOPES)
+}
+
+/// [`authorize_url`], asking for `scopes` (a backup's, [`BACKUP_SCOPES`]).
+pub fn authorize_url_for(
+    client_id: &str,
+    challenge: &str,
+    redirect: Option<&str>,
+    scopes: &str,
+) -> String {
     let mut q = vec![
         ("client_id", client_id),
         ("response_type", "code"),
         ("code_challenge", challenge),
         ("code_challenge_method", "S256"),
         ("token_access_type", "offline"),
-        ("scope", SCOPES),
+        ("scope", scopes),
     ];
     if let Some(r) = redirect {
         q.push(("redirect_uri", r));
@@ -762,6 +779,9 @@ mod tests {
              &code_challenge=ch_a-l&code_challenge_method=S256&token_access_type=offline\
              &scope=files.metadata.read%20files.content.read%20files.content.write"
         );
+        // A backup's grant never asks to read a file's contents.
+        assert!(authorize_url_for("k", "c", None, BACKUP_SCOPES)
+            .ends_with("&scope=files.metadata.read%20files.content.write"));
         assert!(
             authorize_url("k", "c", Some("https://datum.day/sync/dropbox"))
                 .ends_with("&redirect_uri=https%3A%2F%2Fdatum.day%2Fsync%2Fdropbox")

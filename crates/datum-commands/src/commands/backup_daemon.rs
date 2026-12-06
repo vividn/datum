@@ -29,6 +29,7 @@ use super::backup_restore::derive_source_db;
 use super::backup_rotation::{
     ago, canon, label, newest, rename_rotation, rotation_name, set_schedule, Schedule,
 };
+use super::backup_store;
 use super::sync_daemon::{
     binary_word, chosen_word, ctl, linger_note, named_exe, quoted, unit_exe, ENV,
 };
@@ -49,7 +50,49 @@ const NO_SYSTEMD: &str = "no systemd here, and a backup on a schedule is a syste
      takes its step, from what starts jobs here";
 
 pub fn daemon(act: BackupDaemonAct, cli_db: Option<&str>) -> Result<()> {
+    // `--to dropbox:` and `--to s3:` are their store's staging directory (da-9g5w9).
+    let store = |to: Option<String>| to.map(|t| backup_store::resolve(&t)).transpose();
+    let mut said = false;
+    let act = match act {
+        BackupDaemonAct::Install {
+            to,
+            every,
+            slots,
+            all,
+        } => {
+            let to = store(to)?;
+            said = (to.as_deref()).is_some_and(|t| backup_store::is_store(Path::new(t)));
+            BackupDaemonAct::Install {
+                to,
+                every,
+                slots,
+                all,
+            }
+        }
+        BackupDaemonAct::Uninstall { to, all } => BackupDaemonAct::Uninstall {
+            to: store(to)?,
+            all,
+        },
+        BackupDaemonAct::Status => {
+            run(BackupDaemonAct::Status, cli_db)?;
+            backup_store::status_lines()
+                .iter()
+                .for_each(|l| println!("{l}"));
+            return Ok(());
+        }
+        act => act,
+    };
+    run(act, cli_db)?;
+    if said {
+        println!("{}", backup_store::PROVIDER_READS);
+    }
+    Ok(())
+}
+
+fn run(act: BackupDaemonAct, cli_db: Option<&str>) -> Result<()> {
     match act {
+        BackupDaemonAct::Connect(how) => backup_store::connect(how),
+        BackupDaemonAct::Disconnect(kind) => backup_store::disconnect(&kind),
         BackupDaemonAct::Install {
             to,
             every,

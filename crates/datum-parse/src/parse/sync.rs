@@ -256,29 +256,7 @@ fn parse_vault(rest: &mut Rest) -> Result<SyncVaultAct> {
         None | Some("status") => SyncVaultAct::Status {
             show: Show::Default,
         },
-        Some("connect") => SyncVaultAct::Connect(match rest.next().copied() {
-            Some("dropbox") => VaultConnect::Dropbox {
-                app_key: opts(rest, &["app-key"], &[], 0..=0)?.get("app-key"),
-            },
-            Some("s3") => {
-                let values = ["endpoint", "bucket", "region", "prefix", "access-key-id"];
-                let o = opts(rest, &values, &[], 0..=0)?;
-                let need = |k: &str| {
-                    o.get(k).ok_or_else(|| {
-                        ParseError::InvalidArg(format!("sync vault connect s3 needs --{k}"))
-                    })
-                };
-                VaultConnect::S3 {
-                    endpoint: need("endpoint")?,
-                    bucket: need("bucket")?,
-                    region: o.get("region"),
-                    prefix: o.get("prefix"),
-                    access_key_id: o.get("access-key-id"),
-                }
-            }
-            Some(other) => return Err(unknown("sync vault connect", other, "dropbox|s3")),
-            None => return Err(missing("sync vault connect", "dropbox|s3")),
-        }),
+        Some("connect") => SyncVaultAct::Connect(parse_connect(rest, "sync vault connect")?),
         Some("disconnect") => SyncVaultAct::Disconnect,
         // Hidden: datum.day's, which runs the network itself.
         Some("keep") => SyncVaultAct::Keep,
@@ -287,7 +265,34 @@ fn parse_vault(rest: &mut Rest) -> Result<SyncVaultAct> {
     })
 }
 
-type Rest<'a> = std::slice::Iter<'a, &'a str>;
+/// `connect dropbox [--app-key K] | s3 --endpoint URL --bucket B …`, the
+/// store `what` (`sync vault connect`, `backup connect`) connects.
+pub(crate) fn parse_connect(rest: &mut Rest, what: &str) -> Result<VaultConnect> {
+    Ok(match rest.next().copied() {
+        Some("dropbox") => VaultConnect::Dropbox {
+            app_key: opts(rest, &["app-key"], &[], 0..=0)?.get("app-key"),
+        },
+        Some("s3") => {
+            let values = ["endpoint", "bucket", "region", "prefix", "access-key-id"];
+            let o = opts(rest, &values, &[], 0..=0)?;
+            let need = |k: &str| {
+                o.get(k)
+                    .ok_or_else(|| ParseError::InvalidArg(format!("{what} s3 needs --{k}")))
+            };
+            VaultConnect::S3 {
+                endpoint: need("endpoint")?,
+                bucket: need("bucket")?,
+                region: o.get("region"),
+                prefix: o.get("prefix"),
+                access_key_id: o.get("access-key-id"),
+            }
+        }
+        Some(other) => return Err(unknown(what, other, "dropbox|s3")),
+        None => return Err(missing(what, "dropbox|s3")),
+    })
+}
+
+pub(crate) type Rest<'a> = std::slice::Iter<'a, &'a str>;
 
 /// `datum sync chain …`: the chain's membership.
 fn parse_chain(rest: &mut Rest) -> Result<SyncCommand> {

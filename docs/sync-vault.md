@@ -768,6 +768,80 @@ vault holds, and afterwards the mover holds the folder (ístina, on #2354).
 
 ---
 
+## 7. Backups: a store of their own
+
+`datum backup`'s rotation can go to a store as well as a directory (da-9g5w9): `datum backup connect dropbox` or
+`connect s3 …`, then `--to dropbox:` or `--to s3:` wherever a DIR goes. A backup there is what it is in a directory,
+a gzipped JSONL of the live entries, which any tool reads and `datum db restore` reads back. It is **not encrypted**:
+vividn, 2026-12-05: «a user should be able to easily grab and use a backup even if everything has collapsed around
+them, so data loss with encryption is a concern of mine here». No key the person could lose stands between them and
+their record. It is readable by them and by their storage provider, and `connect` and `--auto` say so.
+
+**Never in the vault's folder.** A Dropbox grant reaches its whole app folder (§3.1), so a plain backup there would be
+read by every agent's grant and by a leaked one. Backups use a second Dropbox app, «datum backup», with its own folder
+and its own grant (vividn, 2026-12-05: «a second app is probably the way to do it, rather than trying to combine
+them»), its key `--app-key` or `DATUM_DROPBOX_BACKUP_APP_KEY`; on S3 or R2, a bucket of their own, or a prefix with a
+key of its own. Both production apps are vividn's to create. «datum backup» must be an **App folder** app: `--app-key`
+takes any app's key, and a Full Dropbox app's grant reaches the whole account ([Dropbox's developer
+guide](https://www.dropbox.com/developers/reference/developer-guide): an App folder app reads and writes one folder
+under Apps/ alone). Nothing here can tell the two apart from the grant, so the help and this section say it.
+
+**No escrow** (ístina, 12-05). Only the person's own devices hold a backup grant, never an agent, so no chain record
+carries it. Each device keeps its grant in its data directory, `backup-stores/<store>/store.json`, readable by its
+user alone: «never an agent» holds for what the chain carries, and any process running as that user reads the file.
+A lost device is handled by Disconnecting «datum backup» in Dropbox's Connected apps, which ends every
+backup grant; the remaining devices connect again, and the vault is untouched. Until then a stolen device's grant
+cannot read a backup on Dropbox, or with an S3 key scoped to write (on R2 the key reads too: no write-only token,
+below), but can overwrite or delete every backup there, those written before the loss included, and it
+goes on reaching every backup written after: a plain folder has no sealing to keep future data from it, as the vault's
+new key does once a holder goes (§2.4). Each provider's undo is below.
+
+**Write, not read.** In a collapse the person downloads a backup from Dropbox's website or the bucket's console, not
+through datum, so the writer never reads one. The rotation's index stays on the device beside the grant, and a slot's
+file only until the store holds it (a connect to another store removes the files still waiting, which exist nowhere
+else, and the next step takes a fresh one); each step puts its slot (`put_new`) and deletes the slot it replaced, by the name
+the index kept, and lists nothing. So the Dropbox grant asks for `files.content.write` and `files.metadata.read`, never
+`files.content.read`: Dropbox's pages map `/files/upload` to `files.content.write` and downloads to
+`files.content.read` (dropbox.tech, «Migrating App Permissions and Access Tokens»), and the store's delete reads a
+file's revision first (§3.6). A Dropbox moderator says the write scopes depend on `files.metadata.read` anyway, so a
+stolen token lists names, sizes and dates, never contents. `connect` prints the scopes Dropbox granted; that a token
+asked for these alone carries no `files.content.read` is checked against a development backup app, not yet done. On
+S3 the handle is blind (`S3Store::blind`): a conditional PUT alone, and a DELETE with no HEAD first, so a key with
+`s3:PutObject` writes, and with `s3:DeleteObject` too it rotates. `connect` writes and deletes a check file, and a key
+that cannot delete is said, its rotation deleting nothing: a lifecycle rule on the bucket ages old slots out. R2's
+tokens have no write-only kind: an API token's object permissions are Object Read & Write or Object Read only
+([R2's authentication docs](https://developers.cloudflare.com/r2/api/tokens/)). Its temporary credentials take a list of
+actions, but they expire, which a timer's grant cannot. So on R2 the key reads too, and is ended as the Dropbox grant is.
+
+**What a stolen grant can still do, and its undo** (ístina, on #2380). It cannot read a backup's contents (Dropbox; S3
+with a key so scoped), but it can delete and overwrite what the store holds, the backups written before the loss too.
+Each provider keeps an undo, checked against its docs on 12-06:
+- **Dropbox.** The grant deletes with `files/delete_v2`, which Dropbox keeps: a deleted file is restored from the
+  website's Deleted files, and an overwritten one from its version history, for 30 days on Basic, Plus and Family, 180
+  or 365 on the others ([deleted files](https://help.dropbox.com/delete-restore/recover-deleted-files-folders),
+  [version history](https://help.dropbox.com/delete-restore/recover-older-versions)). `files/permanently_delete` takes
+  `files.permanent_delete`, a scope only a team-linked app holds (Dropbox's moderators on its forum), and the grant
+  never asks for it.
+- **AWS S3.** With the bucket's versioning on, a DELETE naming no version adds a delete marker and an overwrite a new
+  version: the earlier one stays, restored from the console. Only `s3:DeleteObjectVersion` removes a version
+  ([Deleting objects](https://docs.aws.amazon.com/AmazonS3/latest/userguide/DeletingObjects.html)), so the key holds
+  `s3:PutObject` and `s3:DeleteObject` and neither it nor `s3:PutLifecycleConfiguration`, which AWS names beside them as
+  what removes data. The rotation's deletes then leave noncurrent versions: a lifecycle rule expiring them after N days
+  frees the space, and N is the time an undo has.
+- **R2.** No versioning (`PutBucketVersioning` is unimplemented, [S3 API
+  compatibility](https://developers.cloudflare.com/r2/api/s3/api/)), so a stolen key deletes and overwrites for good,
+  unless a [bucket lock](https://developers.cloudflare.com/r2/buckets/bucket-locks/) rule keeps each object for its days:
+  it blocks overwrites and deletes, and lets new objects in. The rotation's own deletes of a locked slot then fail, and
+  each run tries them again until the lock lets go (`deleting.json`).
+
+`connect` says the same in a line for its store.
+
+**No grant at all.** Where the person's own sync client runs (Dropbox's, iCloud's, Syncthing's), `datum backup --to
+<a folder it syncs> --auto` needs no Allow and no key; the help names it first.
+
+**Not yet:** a passphrase to encrypt a backup (age, opt-in, off by default, with a plain warning that the passphrase
+is the only way back); datum.day's «Back up to my Dropbox» switch.
+
 ## Open questions
 
 1. **Settled: continuity** (vividn, 2026-12-03, §4.2), by sessions the code's device certifies, a fresh endpoint

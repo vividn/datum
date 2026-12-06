@@ -1188,70 +1188,6 @@ const NOWVIEW_BODY: &str = "USAGE:\n  datum nowview [FIELD,...] [OPTIONS]\n\nOPT
 
 const DB_BODY: &str = "USAGE:\n  datum db\n  datum db info [TARGET] [--all]\n  datum db purge [--leave [--force] | --rejoin] [--yes | -y]\n  datum db purge --chain [--yes | -y] [--admin-key <FILE>]\n  datum db backup <PATH | -> [--overwrite]\n  datum db backup [--to DIR] (--auto | --every DUR) [--slots N] [--all] [--dry-run [--span DUR]]\n  datum db backup [--to DIR] --no-auto [--all]\n  datum db backup --list DIR\n  datum db backup status\n  datum db restore <PATH | -> [--merge | --hard [--leave]] [--force] [--dry-run] [--yes | -y] [--if-unchanged FP]\n  datum db restore <PATH | -> --hard --chain [--dry-run] [--yes | -y] [--admin-key <FILE> | --approve-link <LINK> --approval-code <CODE>]\n  datum db migrate [run | status | edit]\n  datum db v2import [FILE | - | --from FILE] [--dry-run]\n  datum db config [auto_setup [true | false] | timezone_follow [ask | auto]]\n  datum db attachment [<HASH>]\n  datum db rename <NEW>\n  datum db ops export [--vouch]\n  datum db ops import [FILE | -]\n\nInfo prints one block per database, as `datum db` alone does: where the\nfile is, its schema version, live and deleted entry counts, the\ntracked/ignored tally that `datum fields` reports one field at a time, the\nlast write, the size on disk, and whether SQLite's quick_check found the\nfile whole when `datum check db` last read every page of it (each backup\nstep runs one): `file: ✓` and when, `✗`, when and what it said, which fails\nthe command, or not checked yet. The schema row reads the version the file holds: `v<N> ✓\n(current)`, `⚠ (older than current v<N>)`, or `✗ (newer than binary\n(v<N>))`. One that will not open says `✗` and why, and one that is not there\nsays `✗ (missing)`. None of those fails the command.\n\nInfo reads the active database (`--db`, else `$DATUM_DB`, else the default),\nor TARGET: a registered name, or a path — anything containing `/`, starting\nwith `.`, or ending in `.db`. --all reads every database instead: the names\nin the registry (`<config>/datum/dbs.toml`) plus every `*.db` in the data\ndirectory (`$DATUM_HOME`, else `$XDG_DATA_HOME/datum`), one block each, the\nregistry's path winning a name collision.\n\nInfo only READS a TARGET, and every database --all lists: it does not\nmigrate one, so an older one stays as it is until a command opens it with\n`--db`. The active database is the exception — every command, this one\nincluded, brings it to this binary's schema before it runs. It also creates\na missing parent directory for a TARGET path. What it never does is create\nthe database file itself, or add an unknown name to the registry.\n\nInfo says `last write`, the newest live entry's modify time in the host's\nzone, `(none)` when there is no live entry. A row whose read fails prints\n`QUERY ERROR` (red when color is on) and says why on stderr, the rows that\ndid read still print, and the command exits non-zero.\n\nPurge leaves nothing of this copy of the database, as deleting its file\nwould; other copies keep theirs. It drops every table, sync's included: its\nops, its chain and its endpoint key go, so the purged copy is a new one, in\nno chain. A copy in a chain says which it means, or is refused:\n--leave signs its departure and syncs it, as `sync chain leave` does,\nrefusing until a member holds it (--force tells no one); --rejoin keeps its\nendpoint key and where its members were last seen, so it stays a member, and\nrefetches everything from them, its own changes too, writing nothing until\nthey are back. --rejoin is refused while a change made here has reached no\nmember, which the wipe would lose. It rewrites the file, so none of the old\npages are left in it, and removes the pre-migration snapshots beside it,\nnaming each. A backup made with `db backup` is not touched. Without --yes,\nprompts for the database path as confirmation; aborts on mismatch. Non-TTY\nstdin without --yes is rejected.\n\nPurge --chain purges every copy in this copy's sync chain instead,\nand keeps the chain: it is `datum sync chain purge --data` by another name.\nThis copy purges now, after a backup of its entries beside the database,\nand each other member as it next syncs, after a backup of its own. Without --yes it says when each\nmember last synced, then asks for the database's name on a TTY and\nchanges nothing off one. `datum help sync chain purge` says the rest.\n\nbackup — `datum backup` by another name, which `datum help backup` describes:\n  <PATH>      One file of the live entries, and nothing more.\n  --auto      A Tower of Hanoi rotation in DIR on a systemd timer, every\n              30m or every --every; --no-auto stops it, and --dry-run\n              says what it would set up.\n  --list      Every index in DIR, newest first.\n  status      Every backup timer installed, and how its last run went.\n\nRestore makes the active database's live entries exactly a backup file's\n(or JSONL on stdin, for `-`): entries the backup lacks are deleted as ordinary deletions, so they\nsync and `undo` can bring them back. On a TTY it asks before deleting, unless\n--yes. --merge only adds the backup's entries and deletes nothing; an entry\nchanged since the backup keeps its live version and counts as skipped, and\none whose slug or state's instant a different live entry holds is merged\ninto it as a sync merges two: the later-created wins a key both have (of\ntwo states at one instant the live one is kept), what they give differently\nis a conflict in `datum conflicts`, on every synced copy, and `undo`\nunmerges. Another copy's `db ops export --vouch` after the backup's entries\nbrings each entry --merge writes new with its history, its ops signed again\nas this copy's, where this install's device key vouched for them; any other\nentry comes in as one create.\n--hard makes the database exactly the backup: every entry, deletion and\nhistory row is dropped, not tombstoned, and the backup's entries written\nas they are, so nothing before the restore can be undone. Its sync ops go\ntoo, so a copy in a sync chain says which it means. --leave leaves the\nchain as purge --leave does, telling it first (`sync chain leave --force`\nbefore it tells no one); a fresh invite rejoins it. --chain restores EVERY\ncopy in the chain to the backup: it orders a chain purge, as `sync chain\npurge --data` does (an admin act in a locked chain: --admin-key, or the\npasskey's approval of the order `--dry-run --json` names as `approve`,\nwhose link and code --approve-link and --approval-code take), then\nwrites the backup here as new changes, which each other copy takes as it\nnext syncs. An entry any copy made before the restore is dropped when it\nsyncs, an offline copy's too; one made after it is kept. --dry-run names\neach member and when it follows. On a TTY it asks for the database's name,\nas purge does; --yes skips that.\n--dry-run makes the writes and rolls them back, so it counts what would be\ninserted, updated, merged and deleted.\n--if-unchanged takes the fingerprint `--dry-run --json` printed and replaces\nonly if the live entries are still the ones it counted, else exits 12 with\nnothing changed.\n\nMigrate applies any pending schema migrations to the active database, bare\nor as `run`, advancing it to the binary's version; `status` lists applied\nand pending steps, and `edit` is reserved for per-entry data migrations (not\nyet implemented). `datum db purge` drops and recreates the schema instead.\n\nV2import ingests a legacy datum CouchDB backup JSON (`{ docs: [...] }`), or\nthat JSON on stdin for `-`, into the active database. Idempotent —\nre-importing the same backup is a no-op. It lists each doc it skips, with\nwhy and its `_id`, and ignores CouchDB design docs (`_design/…`), which\nare views. --dry-run makes the writes and rolls them back, so it says what\nthe real run would.\n\nConfig prints the database's own settings, or the one named, and with a\nvalue sets it. Each is an entry (`setting:auto_setup`), so it syncs to every\ncopy of the database, and `undo` and `history` take it as any entry.\n  auto_setup   true until set; false, a write naming a field with no\n               entries and no spec of its own refuses unless `--setup`\n               (`datum help setup`, NEW FIELDS)\n\nAttachment keeps the image on stdin, its bytes or a `data:` URL of them,\nonce, as the entry named by their SHA-256, and prints `attachment:<hash>`,\nthe target a datum.day text widget draws it by, so it syncs and no viewer\nasks the host it came from; with a hash, prints that image as a `data:` URL.\nAn attachment is a png, jpeg, gif, webp or svg of at most 1 MB.\n\nRename moves the database `--db` names to where `--db NEW` finds it, with\nthe files beside it (its spool and snapshots), and the registry and the\nsync daemon with it: every entry, and its sync chain and endpoint key, so\nthe other copies see the same member. A database at NEW that holds\nanything is refused: `datum --db NEW db purge` empties it first. It waits\nfor the sync daemon to step aside, and refuses while another process has\nthe database open.\n\nops — its sync ops, the history whole, every author and every edit:\n  export      Every op the database holds, one signed JSON line each, after\n              signing a baseline for each entry no op covers yet, as a sync\n              does: a paused copy, or a reader, refuses rather than leave\n              such an entry out. --vouch first prints this install's\n              device key vouching that they are its own, which `db\n              restore --merge` on another of its copies reads.\n  import      Applies an export, FILE or stdin, to a copy in no sync chain,\n              as a sync would: the two then hold the same ops and the same\n              entries, and an op held already is skipped. The chain's own\n              records are held but not applied, so the copy is in no chain;\n              should it join that chain, they apply then. A copy in a chain\n              refuses it, as its chain admitted none of their endpoints:\n              `datum export --jsonl` and `datum import` carry the entries\n              instead, as new changes. --dry-run writes nothing.\n";
 
-const BACKUP_BODY: &str = "USAGE:
-  datum backup <PATH | -> [--overwrite]
-  datum backup [--to DIR] (--auto | --every DUR) [--slots N] [--all] [--dry-run [--span DUR]]
-  datum backup [--to DIR] --no-auto [--all]
-  datum backup --list DIR
-  datum backup status
-
-A backup to PATH is one file of the live entries, and nothing more: JSONL,
-gzipped when PATH ends in .gz, a tar.gz when it ends in .tar.gz or .tgz,
-and JSONL on stdout when PATH is `-`. It starts no rotation and installs
-no timer. `datum db backup` is the same command, and `datum db restore`
-reads any of its files back.
-
---auto backs the database up on a schedule: a systemd user timer and the
-one-shot service it starts, named datum-backup-<db>-<hash of DIR>, take a
-backup into a rotation in DIR every 30m. --every DUR takes one every DUR
-instead, and is --auto too. DIR defaults to backups/ in datum's data
-directory. The first is taken as it installs, and one each time your user
-session starts; a user's timers stop at logout unless `loginctl
-enable-linger`. A database has one timer per DIR: --auto again into a DIR
-replaces its timer, and another DIR adds one, say a rotation every 15m here
-and a daily one to an external drive. --no-auto stops and removes the
-database's timer into DIR, or with no --to every one of its timers, naming
-each. With no systemd (macOS) --auto installs no timer: it sets the
-rotation up in DIR and says what to run from what starts jobs there.
---db a,b,c sets up or removes one for each database, as each --db alone
-would; a comma always splits, so a path whose name holds one is named by
-DATUM_DB. --all is one timer whose run backs up every database datum knows
-as it runs, one made since included; a run that fails for one names it,
-takes the rest, and fails. Each timer runs at a fixed random delay, a tenth
-of DUR up to five minutes, so timers installed together do not run
-together.
-
-The rotation is a Tower of Hanoi: slot 0 is the first backup taken in DIR
-and is kept forever; each later one lands, by its period p since slot 0, in
-slot 1 + trailing_zeros(p), replacing what that slot held. --slots caps the
-rotating slots (default: they grow with time). DIR records the period and
-the cap, and each run reads them there; --auto with another --every counts
-its periods from slot 0 at the new rhythm, so the slots already held are
-read at it. Each database's rotation lives in a subdirectory of its own,
-DIR/<db>/: its slots, each a .jsonl.gz, and the index.json that lists them,
-so any number of databases share DIR. A DIR with an index.json at its top
-holds a rotation begun there before, and is rotated where it is.
-
-Each run that takes a backup runs `datum check db` first, SQLite's check of
-every page of the file, and says so: a file it finds malformed gets no
-backup, since its slot would take a good one's place, and the run fails
-naming what SQLite said. `datum db info` shows that check's last result.
-
---dry-run (or --plan) writes nothing: it says which timer --auto would
-install, and with --span DUR which slots the rotation holds after DUR and
-how far back each reaches.
-
---list reads every index in DIR, newest first.
-
-status lists every timer installed (with --db, those databases'): its
-database, DIR and period, when it last ran and whether that run succeeded,
-and whether its timer is running; for every database's, each one's newest
-backup in DIR. `datum check` names each one stopped or failing, by its DIR,
-and of every database's, a database its failed run missed. `backup daemon
-install | uninstall | status`, the older spelling, still works, its install
-taking --every.
-";
-
 /// The KEYS table after it is drawn from [`ENV_VARS`]' `key`s
 /// (`render_command`), so it lists what README's table and `datum help env` do.
 const CONFIG_BODY: &str = "USAGE:\n  datum config show\n\nShow prints each key's value and where it came from. A key's value is the\nfirst of these that is set: its environment variable,\nthe key in datumrc.toml, the default. Its last line is the file's path\n(DATUM_CONFIG names another file).\n\nTo change a key, write it in that file, a line each:\n\n  week_start = \"sunday\"\n\n";
@@ -3029,13 +2965,16 @@ pub const COMMANDS: &[CommandSpec] = &[
             "datum backup [--to DIR] --no-auto [--all]",
             "datum backup --list DIR",
             "datum backup status",
+            "datum backup connect dropbox [--app-key <KEY>]",
+            "datum backup connect s3 --endpoint <URL> --bucket <B> [--prefix <P>] [--region <R>] [--access-key-id <ID>]",
+            "datum backup disconnect (dropbox | s3)",
         ],
         args: NO_ARGS,
         flags: NO_FLAGS,
         shared_flags: None,
         examples: NO_EXAMPLES,
         summary_col: 0,
-        body_override: Some(BACKUP_BODY),
+        body_override: Some(super::backup::BACKUP_BODY),
         display_input_name: false,
         subcommands: NO_SUBCOMMANDS,
     },

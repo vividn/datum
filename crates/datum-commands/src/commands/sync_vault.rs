@@ -223,7 +223,7 @@ mod dropbox {
 }
 
 #[cfg(feature = "net")]
-mod s3 {
+pub(crate) mod s3 {
     use std::io::{BufRead, IsTerminal, Write};
 
     use anyhow::{bail, Context, Result};
@@ -289,7 +289,7 @@ mod s3 {
 
     /// AWS's region from its endpoint (`https://s3.eu-central-1.amazonaws.com`;
     /// its global `s3.amazonaws.com` is `us-east-1`), else `auto`, R2's.
-    pub(super) fn region_of(endpoint: &str) -> String {
+    pub(crate) fn region_of(endpoint: &str) -> String {
         let host = endpoint.split("://").nth(1).unwrap_or(endpoint);
         let host = host.trim_end_matches('/');
         if host == "s3.amazonaws.com" {
@@ -305,7 +305,7 @@ mod s3 {
     /// The secret access key: `AWS_SECRET_ACCESS_KEY`, else a line of
     /// stdin, asked for on a terminal with its echo off. Never an argument,
     /// which any user of the machine can read.
-    fn secret() -> Result<String> {
+    pub(crate) fn secret() -> Result<String> {
         if let Ok(s) = std::env::var("AWS_SECRET_ACCESS_KEY") {
             return Ok(s);
         }

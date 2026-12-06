@@ -1391,8 +1391,9 @@ fn no_page_names_connect_or_sync_run() {
             .filter(|w| !w.is_empty())
             .collect();
         assert!(!words.windows(2).any(|w| w == ["sync", "run"]), "{name}");
-        // `sync vault connect <STORE>` is the vault's (da-ogywr, da-yvq9g):
-        // the word stands there and nowhere else.
+        // `sync vault connect <STORE>` is the vault's (da-ogywr, da-yvq9g),
+        // and `backup connect <STORE>` the backups' (da-9g5w9): the word
+        // stands before a store and nowhere else.
         let vault = |i: usize| {
             (i > 0 && words[i - 1] == "vault")
                 || matches!(words.get(i + 1), Some(&"s3" | &"dropbox"))

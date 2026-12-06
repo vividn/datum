@@ -11,6 +11,7 @@ pub mod allday;
 pub mod backup_daemon;
 pub mod backup_restore;
 pub mod backup_rotation;
+pub mod backup_store;
 pub mod check;
 pub mod complete;
 pub mod completions;

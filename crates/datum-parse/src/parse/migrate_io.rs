@@ -75,6 +75,26 @@ pub(crate) fn parse_backup_cmd(tail: &[&str]) -> Result<DbCommand> {
             )))
         }
         ["daemon", rest @ ..] => return parse_backup_daemon(rest),
+        ["connect", rest @ ..] => {
+            let mut rest = rest.iter();
+            let store = super::sync::parse_connect(&mut rest, "backup connect")?;
+            return match rest.next() {
+                Some(extra) => Err(ParseError::InvalidArg(format!(
+                    "backup connect takes nothing more: {extra}"
+                ))),
+                None => Ok(DbCommand::BackupDaemon(BackupDaemonAct::Connect(store))),
+            };
+        }
+        ["disconnect", store @ ("dropbox" | "s3")] => {
+            return Ok(DbCommand::BackupDaemon(BackupDaemonAct::Disconnect(
+                store.to_string(),
+            )))
+        }
+        ["disconnect", ..] => {
+            return Err(ParseError::InvalidArg(
+                "backup disconnect takes dropbox or s3".into(),
+            ))
+        }
         _ => {}
     }
     let mut pos: Vec<&str> = Vec::new();
