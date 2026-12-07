@@ -320,9 +320,16 @@
 		const y = nowY(trs) - base;
 		const third = trs.length - nowAt > 3 ? trs[nowAt + 2].getBoundingClientRect() : null;
 		const end = third ? (third.top + third.bottom) / 2 - base : scroller.scrollHeight;
-		const head = thead?.getBoundingClientRect().height ?? 0;
-		return Math.max(0, Math.min(end - h, y - head, scroller.scrollHeight - h));
+		return Math.max(0, Math.min(end - h, y - covered(), scroller.scrollHeight - h));
 	}
+
+	/**
+	 * How far down the body's view the header covers: the strip the pane's
+	 * title lies over (`--under-top`, the body's padding, which the sticky
+	 * header stands under, da-ly53l) and the header.
+	 */
+	const covered = () =>
+		scroller && thead ? thead.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top - scroller.clientTop : 0;
 
 	/** Now's line on screen: the top of the row it is over, or the bottom of the last. Only while `nowAt >= 0`, as both callers check. */
 	const nowY = (trs: HTMLCollectionOf<HTMLTableRowElement>) =>
@@ -355,7 +362,7 @@
 		if (nowAt < 0) return void (nowOff = at(visible[0]) > +$now ? '↑' : '↓');
 		const y = nowY(trs);
 		const top = scroller.getBoundingClientRect().top + scroller.clientTop;
-		nowOff = y < top + headPx - 1 ? '↑' : y > top + scroller.clientHeight + 1 ? '↓' : '';
+		nowOff = y < top + covered() - 1 ? '↑' : y > top + scroller.clientHeight + 1 ? '↓' : '';
 	}
 	/**
 	 * The last listing asked for, and what it asked with. A resize that
@@ -573,7 +580,7 @@
 		const trs = tbody?.rows;
 		if (!scroller || !trs) return [];
 		const r = scroller.getBoundingClientRect();
-		const top = r.top + scroller.clientTop + (thead?.getBoundingClientRect().height ?? 0);
+		const top = r.top + scroller.clientTop + covered();
 		const bottom = r.top + scroller.clientTop + scroller.clientHeight;
 		return visible.filter((_, i) => {
 			const b = trs[i]?.getBoundingClientRect();
@@ -948,7 +955,7 @@
 		if (!a || !b || !scroller) return false;
 		const box = scroller.getBoundingClientRect();
 		const [y0, y1] = [a.getBoundingClientRect().top, b.getBoundingClientRect().bottom];
-		const top = box.top + (thead?.getBoundingClientRect().height ?? 0);
+		const top = box.top + scroller.clientTop + covered();
 		if (!fresh && y0 >= top - 0.5 && y1 <= box.bottom + 0.5) return false;
 		scrollTo(scroller.scrollTop + y0 - top - (box.bottom - top - (y1 - y0)) / 2);
 		return true;
@@ -1346,9 +1353,8 @@
 		padding-right: 0;
 	}
 
-	/* Pinned, as `tail -w` pins its header, flush with the pane's top:
-	   the body has no padding there, so no strip is left for the rows
-	   scrolled under it to show through. */
+	/* Pinned, as `tail -w` pins its header, under the strip the pane's
+	   title lies over (the body's padding, `--under-top`, da-ly53l). */
 	thead {
 		position: sticky;
 		top: 0;
@@ -1364,7 +1370,11 @@
 		/* Not `--rule`: one hair off it (#2a2a44 against #2a2a4a), and the
 		   two are not the same pixel. Making them one is a visual change,
 		   which this is not. */
-		box-shadow: inset 0 -1px 0 #2a2a44;
+		/* And the ground carried up over that strip, so the rows scrolled
+		   under the header do not show through it either. */
+		box-shadow:
+			inset 0 -1px 0 #2a2a44,
+			0 calc(-1 * var(--under-top, 0px)) 0 var(--ground);
 		padding-bottom: calc(0.15em + 1px);
 		/* One line, whatever the rows hold (da-1o33i): `.field`'s
 		   `overflow-wrap: anywhere` let a long state squeeze the column to a
@@ -1466,9 +1476,10 @@
 
 	/* The last row ends at the body's bottom edge (da-cizxo): its padding
 	   under the rows goes too, and over them, which the pinned header
-	   covered, so the rows the box holds are the rows drawn. */
+	   covered, so the rows the box holds are the rows drawn — all but the
+	   strip the pane's title lies over, which the header stands under. */
 	:global(.body:has(> table.tail-probe)) {
-		padding-top: 0;
+		padding-top: var(--under-top, 0px);
 		padding-bottom: 0;
 	}
 
