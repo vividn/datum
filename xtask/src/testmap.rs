@@ -491,24 +491,9 @@ fn select(map_path: &Path, base: &str, out: &Path) -> Result<()> {
     if changed.is_empty() {
         reasons.push(format!("no file differs from {base}"));
     }
-    for path in &changed {
-        if let Some(why) = trigger(path) {
-            reasons.push(format!("{path}: {why}"));
-        } else if path.ends_with(".rs")
-            && !path.contains("/tests/")
-            && !map.files.contains_key(path.as_str())
-        {
-            // A source file new since the map, or one with no function in it,
-            // reaches tests no coverage of it names; a test file's own tests
-            // are found by name below.
-            reasons.push(format!("{path}: no function of it is in the map"));
-        } else if readers_in(&map, path).len() < readers_of(path).len() {
-            reasons.push(format!(
-                "{path}: a test that reads it is not in the map (one of {})",
-                readers_of(path).join(", ")
-            ));
-        }
-    }
+    let root = PathBuf::from(git(&["rev-parse", "--show-toplevel"])?.trim());
+    let read = |p: &str| fs::read_to_string(root.join(p)).ok();
+    reasons.extend(changed.iter().filter_map(|p| full_reason(p, &map, &read)));
     if !reasons.is_empty() {
         return full(&reasons);
     }
@@ -539,7 +524,6 @@ fn select(map_path: &Path, base: &str, out: &Path) -> Result<()> {
     };
 
     // A file a test or source include_str!s is part of the includer.
-    let root = PathBuf::from(git(&["rev-parse", "--show-toplevel"])?.trim());
     for includer in crate::walk_rs(&root.join("crates"))? {
         let text = fs::read_to_string(&includer)?;
         let rel = includer.strip_prefix(&root)?.to_string_lossy().into_owned();
@@ -636,6 +620,80 @@ fn select(map_path: &Path, base: &str, out: &Path) -> Result<()> {
         lines(&mut named.iter().map(String::as_str)),
     )?;
     Ok(())
+}
+
+/// Why a changed path runs the whole suite, if it does.
+fn full_reason(path: &str, map: &Map, read: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    if let Some(why) = trigger(path) {
+        Some(format!("{path}: {why}"))
+    } else if path.ends_with(".rs")
+        && !path.contains("/tests/")
+        && !map.files.contains_key(path)
+        && !declared_test_module(path, read)
+    {
+        // A source file new since the map, or one with no function in it,
+        // reaches tests no coverage of it names; a test file's own tests,
+        // a whole-file test module's too, are found by name below.
+        Some(format!("{path}: no function of it is in the map"))
+    } else if readers_in(map, path).len() < readers_of(path).len() {
+        Some(format!(
+            "{path}: a test that reads it is not in the map (one of {})",
+            readers_of(path).join(", ")
+        ))
+    } else {
+        None
+    }
+}
+
+/// Is `path` a whole-file test module, `#[cfg(test)] mod <name>;` in its
+/// parent? The parent sits inside the directory (`mod.rs`, `lib.rs`,
+/// `main.rs`) or beside it (`sync.rs` for `sync/tests.rs`).
+fn declared_test_module(path: &str, read: &dyn Fn(&str) -> Option<String>) -> bool {
+    let Some((dir, file)) = path.rsplit_once('/') else {
+        return false;
+    };
+    let (dir, name) = match file.strip_suffix(".rs") {
+        Some("mod") => match dir.rsplit_once('/') {
+            Some((up, name)) => (up, name),
+            None => return false,
+        },
+        Some(name) => (dir, name),
+        None => return false,
+    };
+    let item = format!("mod {name};");
+    let declares = |text: String| {
+        let mut cfg_test = false;
+        for line in text.lines().map(str::trim) {
+            // Attributes, one or several a line, then the item; a comment
+            // or a blank line may sit between them.
+            let mut rest = line;
+            while let Some(r) = rest.strip_prefix("#[") {
+                let (attr, r) = r.split_once(']').unwrap_or((r, ""));
+                cfg_test |= attr == "cfg(test)";
+                rest = r.trim_start();
+            }
+            if rest.is_empty() || rest.starts_with("//") {
+                continue;
+            }
+            let rest = rest.strip_prefix("pub").map_or(rest, |r| {
+                r.strip_prefix('(')
+                    .and_then(|r| r.split_once(')'))
+                    .map_or(r, |(_, r)| r)
+                    .trim_start()
+            });
+            if cfg_test && rest == item {
+                return true;
+            }
+            cfg_test = false;
+        }
+        false
+    };
+    ["mod.rs", "lib.rs", "main.rs"]
+        .iter()
+        .map(|p| format!("{dir}/{p}"))
+        .chain([format!("{dir}.rs")])
+        .filter_map(|p| read(&p))
+        .any(declares)
 }
 
 /// The tests the change adds or edits, by name: a new one is in no map.
@@ -1110,6 +1168,51 @@ mod tests {
              the doc):\n{}",
             unlisted.join("\n")
         );
+    }
+
+    #[test]
+    fn a_whole_file_test_module_is_a_test_file_and_no_other_source_is() {
+        let map = Map {
+            commit: String::new(),
+            tests: Vec::new(),
+            sets: Vec::new(),
+            files: BTreeMap::new(),
+            always: Vec::new(),
+        };
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let tree = |p: &str| fs::read_to_string(root.join(p)).ok();
+        // Declared beside its directory (sync.rs) and inside it (help/mod.rs).
+        for p in [
+            "crates/datum-core/src/db/sync/tests.rs",
+            "crates/datum-core/src/db/sync/chain/vault_key/tests.rs",
+            "crates/datum-parse/src/help/tests.rs",
+        ] {
+            assert_eq!(full_reason(p, &map, &tree), None, "{p}");
+        }
+        let src = "crates/datum-core/src/db/sync/chain/roles.rs";
+        assert!(full_reason(src, &map, &tree).is_some());
+
+        let parent = |text: &'static str| move |p: &str| (p == "a/src/lib.rs").then(|| text.into());
+        for text in [
+            "#[cfg(test)]\nmod t;\n",
+            "#[cfg(test)] pub(crate) mod t;\n",
+            "#[cfg(test)]\n#[allow(dead_code)]\npub mod t;\n",
+            "#[allow(dead_code)] #[cfg(test)] mod t;\n",
+            "#[cfg(test)] #[allow(dead_code)]\n/// the tests\n\nmod t;\n",
+        ] {
+            assert!(declared_test_module("a/src/t.rs", &parent(text)), "{text}");
+        }
+        for text in [
+            "mod t;\n",
+            "#[cfg(test)]\nfn f() {}\nmod t;\n",
+            "#[cfg(test)]\nmod tt;\n",
+        ] {
+            assert!(!declared_test_module("a/src/t.rs", &parent(text)), "{text}");
+        }
+        assert!(declared_test_module(
+            "a/src/t/mod.rs",
+            &parent("#[cfg(test)]\nmod t;")
+        ));
     }
 
     #[test]
