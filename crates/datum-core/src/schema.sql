@@ -485,6 +485,16 @@ CREATE TABLE IF NOT EXISTS sync_caught_up (
     PRIMARY KEY (endpoint, fields)
 );
 
+-- A purge order's taken seqs as one purge floor per endpoint (da-ub1p8): every seq
+-- of `endpoint` up to `seq` no row of `ops` holds was taken by an order; past
+-- `settled` the floor is provisional, as a sender's word filled it. LOCAL,
+-- never synced.
+CREATE TABLE IF NOT EXISTS purge_floors (
+    endpoint TEXT NOT NULL PRIMARY KEY,
+    seq      INTEGER NOT NULL,
+    settled  INTEGER NOT NULL DEFAULT 0
+);
+
 -- The sync chain's members and admins this copy has heard of (da-odwc7):
 -- `announced` once the next command has printed it, and
 -- `acked` once `datum sync chain ack` took it off `datum check`. `subject` is an

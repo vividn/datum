@@ -284,8 +284,9 @@ fn believe(chain: &Chain, writer: &str, r: &mut Read) -> Vec<String> {
 }
 
 /// What `r`'s believed `purged` words cover as `conn` holds them now: the
-/// purge stubs (`applied` = 3) in their runs, which the apply fills only on
-/// a copy holding a wipe order, as a session's does. A seq in a run with no
+/// purge stubs (`applied` = 3) in their runs, and the seqs of its floor no
+/// row holds (da-ub1p8), which the apply fills only on a copy holding a
+/// wipe order, as a session's does. A seq in a run with no
 /// row at all may yet be filled: `r` is read `again` once this copy holds
 /// more of that endpoint, or the chain moves.
 fn filled(conn: &rusqlite::Connection, r: &mut Read) -> Result<()> {
@@ -300,7 +301,13 @@ fn filled(conn: &rusqlite::Connection, r: &mut Read) -> Result<()> {
                 let (Some(a), Some(b)) = (run[0].as_i64(), run[1].as_i64()) else {
                     continue;
                 };
-                let held: i64 = rows.query_row(params![e, a, b], |row| row.get(0))?;
+                let floor = super::purge_floor::of(conn, e)?.map_or(0, |f| f.0);
+                let floored = match floor >= a {
+                    true => super::purge_floor::unheld(conn, e, [a, b.min(floor)], false)?,
+                    false => Vec::new(),
+                };
+                let mut held: i64 = rows.query_row(params![e, a, b], |row| row.get(0))?;
+                held += floored.iter().map(|[x, y]| y - x + 1).sum::<i64>();
                 if held <= b.saturating_sub(a) {
                     r.waits.get_or_insert_default().insert(e.clone());
                 }
@@ -309,6 +316,7 @@ fn filled(conn: &rusqlite::Connection, r: &mut Read) -> Result<()> {
                 for seq in seqs {
                     covers.insert(seq?);
                 }
+                covers.extend(floored.iter().flat_map(|[x, y]| *x..=*y));
             }
         }
     }
@@ -317,7 +325,8 @@ fn filled(conn: &rusqlite::Connection, r: &mut Read) -> Result<()> {
 
 /// What a bundle waiting on `endpoints` waits on, as `conn` holds it now:
 /// how many of the chain's records applied, and of each endpoint how many
-/// seqs this copy holds, rows of every kind, which grows as its head does.
+/// seqs this copy holds, rows of every kind and its floor's (da-ub1p8), which
+/// grows as its head does.
 /// The whole endpoint's, not the run's: a held op landing past a gap moves
 /// it, and so does any other seq of the endpoint landing, which reads the
 /// bundle once more and keeps the mark again.
@@ -325,7 +334,10 @@ fn mark(conn: &rusqlite::Connection, endpoints: &BTreeSet<String>) -> Result<Val
     let chain: i64 = conn
         .prepare_cached("SELECT COUNT(*) FROM ops WHERE hid = ?1 AND applied = 1")?
         .query_row(params![CHAIN_HID], |r| r.get(0))?;
-    let mut held = conn.prepare_cached("SELECT COUNT(*) FROM ops WHERE endpoint = ?1")?;
+    let mut held = conn.prepare_cached(
+        "WITH f(seq) AS (SELECT COALESCE((SELECT seq FROM purge_floors WHERE endpoint = ?1), 0))
+         SELECT f.seq + (SELECT COUNT(*) FROM ops WHERE endpoint = ?1 AND seq > f.seq) FROM f",
+    )?;
     let mut of = serde_json::Map::new();
     for e in endpoints {
         let n: i64 = held.query_row(params![e], |r| r.get(0))?;

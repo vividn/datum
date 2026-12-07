@@ -691,7 +691,7 @@ applies, and send it the same round: a copy that applied a full round it mostly
 held already sends `end` for its next vector, and that session ends there, the
 other carrying the catch-up (da-3l8ay, a handshake's `ends` says a copy reads it).
 A copy holding seqs only provisionally (stubs a sender's `purged` word filled, their
-HLC empty) names them beside its vector in each round's request, per endpoint as runs,
+HLC empty, and a purge floor's seqs past what is settled) names them beside its vector in each round's request, per endpoint as runs,
 and a peer holding the signed op at one sends it whatever the vector says; one holding
 only a stub sends nothing (da-x5k3x, `Db::sync_provisional`). It goes where both
 handshakes say `asks`: a copy before it is sent the vector alone and sends by vector.
@@ -1086,7 +1086,15 @@ not (da-371m8) — and a sender's `{"purged": …}` line after the order filling
 gaps of a copy behind, below an op it holds of that device or up to the highest seq
 a held op of a chain restore's names in its `deps`, an op its order's signer wrote
 after it that the chain allows: those name a member's scrubbed ops, and a copy
-joining after it held none of them and waited for good (da-vvwzl). `--all` dissolves the chain: the fold takes no record
+joining after it held none of them and waited for good (da-vvwzl). What that line fills
+is the device's PURGE FLOOR (`purge_floors`, `db/sync/purge_floor.rs`, da-ub1p8), one row however many
+seqs: every seq up to it that no row holds was taken, its vector reading the floor as held,
+so a copy joining a chain with wipes in its past writes no row a scrubbed op. It is
+provisional as a stub is, its seqs asked for and a signed op arriving at one applied or
+scrubbed. A member's stubs fold into a settled purge floor, a newcomer's into a provisional one, once every live member's last
+vector here is past them (vividn, 2026-12-07: «remove old purges eventually once all non
+revoked members are past the purge»), one whose vector it never heard holding them all
+back, and the device's highest row stays. `--all` dissolves the chain: the fold takes no record
 after it, a copy holding it serves only records and stubs and says «in no sync
 chain», and keeps its key and records to pass the order on until an invite or
 join starts it afresh.

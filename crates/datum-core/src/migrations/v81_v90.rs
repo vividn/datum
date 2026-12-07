@@ -137,3 +137,32 @@ pub(super) fn down_85_to_84_vault_seen(conn: &Connection) -> Result<()> {
     conn.execute_batch("DROP TABLE IF EXISTS vault_seen;")?;
     Ok(())
 }
+
+/// da-ub1p8: `purge_floors`, a purge's taken seqs as one purge floor per endpoint,
+/// laid empty. Local: the stub rows a copy holds stay rows until they
+/// collapse into it.
+pub(super) fn m85_to_86_purge_floors(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS purge_floors
+            (endpoint TEXT NOT NULL PRIMARY KEY, seq INTEGER NOT NULL,
+             settled INTEGER NOT NULL DEFAULT 0);",
+    )?;
+    Ok(())
+}
+
+/// Reverse v85→v86: each purge floor goes back to a stub row per seq it covers,
+/// as a v85 build holds them, so no seq it speaks for opens a gap.
+pub(super) fn down_86_to_85_purge_floors(conn: &Connection) -> Result<()> {
+    if table_exists(conn, "purge_floors")? {
+        conn.execute_batch(
+            "WITH RECURSIVE s(endpoint, n, top, settled) AS (
+                 SELECT endpoint, 1, seq, settled FROM purge_floors WHERE seq > 0
+                 UNION ALL SELECT endpoint, n + 1, top, settled FROM s WHERE n < top)
+             INSERT OR IGNORE INTO ops (endpoint, seq, hlc, hid, slug, kind, applied, body)
+             SELECT endpoint, n, CASE WHEN n <= settled THEN 'floor' ELSE '' END,
+                    '~purged', '', 'purged', 3, '' FROM s;
+             DROP TABLE purge_floors;",
+        )?;
+    }
+    Ok(())
+}

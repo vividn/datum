@@ -84,6 +84,7 @@ fn fresh_db_matches_schema_sql_shape() {
         "integrity_warnings",
         "last_docs",
         "ops",
+        "purge_floors",
         "spec_states",
         "stats_cache",
         "stats_cache_days",

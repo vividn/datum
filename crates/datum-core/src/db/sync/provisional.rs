@@ -5,11 +5,11 @@
 
 use std::collections::BTreeMap;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection};
 use serde_json::Value;
 
 use super::chain::{Chain, CHAIN_HID};
-use super::{endpoint, taken, vector_where, Op, PURGED};
+use super::{endpoint, taken, Op, PURGED};
 use crate::db::Db;
 use crate::error::{DatumError, Result};
 
@@ -47,7 +47,7 @@ pub(super) fn named(conn: &Connection, chain: &Chain) -> Result<BTreeMap<String,
 }
 
 /// Runs sorted and merged, a reversed one dropped: each seq once.
-fn merged(mut all: Vec<[i64; 2]>) -> Vec<[i64; 2]> {
+pub(super) fn merged(mut all: Vec<[i64; 2]>) -> Vec<[i64; 2]> {
     all.sort_unstable();
     let mut spans: Vec<[i64; 2]> = Vec::new();
     for [a, b] in all.into_iter().filter(|[a, b]| a <= b) {
@@ -92,6 +92,7 @@ pub(super) fn spans(asked: Option<&Vec<[i64; 2]>>, from: i64) -> Vec<[i64; 2]> {
 impl Db {
     /// The seqs this copy holds only provisionally, per endpoint as runs
     /// `[from, to]`: stubs a sender's `purged` word filled (`take_purged`),
+    /// and a floor's seqs past what is settled that no row holds (da-ub1p8),
     /// each waiting on the signed op at its seq. A round's request names them
     /// beside the vector, and a sender holding such an op sends it
     /// ([`Db::sync_ops_round`], da-x5k3x). Read by `ops_hlc`: a stub's HLC
@@ -100,22 +101,39 @@ impl Db {
     /// truly purged never fills, so an endpoint holding that many such runs
     /// starves only its own later ones, never another endpoint's.
     pub fn sync_provisional(&self) -> Result<Runs> {
-        let mut runs = Runs::new();
+        let mut all = Runs::new();
         let mut stmt = self.conn.prepare_cached(
             "WITH stubs AS (
                -- gaps and islands: consecutive seqs share seq - row number, a run's id
                SELECT endpoint, seq, seq - ROW_NUMBER() OVER (PARTITION BY endpoint ORDER BY seq) AS run
-               FROM ops WHERE hlc = '' AND applied = 3 AND body = ''),
-             runs AS (
-               SELECT endpoint, MIN(seq) AS lo, MAX(seq) AS hi FROM stubs GROUP BY endpoint, run)
-             SELECT endpoint, lo, hi FROM runs
-             ORDER BY ROW_NUMBER() OVER (PARTITION BY endpoint ORDER BY lo), endpoint
-             LIMIT ?1",
+               FROM ops WHERE hlc = '' AND applied = 3 AND body = '')
+             SELECT endpoint, MIN(seq), MAX(seq) FROM stubs GROUP BY endpoint, run",
         )?;
-        let mut rows = stmt.query([MOST_ASKED as i64])?;
+        let mut rows = stmt.query([])?;
         while let Some(r) = rows.next()? {
             let e: String = r.get(0)?;
-            runs.entry(e).or_default().push([r.get(1)?, r.get(2)?]);
+            all.entry(e).or_default().push([r.get(1)?, r.get(2)?]);
+        }
+        // A floor past what is settled, but the seqs a row holds (da-ub1p8).
+        for (e, (seq, settled)) in super::purge_floor::all(&self.conn)? {
+            if settled < seq {
+                let unheld = super::purge_floor::unheld(&self.conn, &e, [settled + 1, seq], false)?;
+                all.entry(e).or_default().extend(unheld);
+            }
+        }
+        // Round-robin: each endpoint's lowest first, then each one's second.
+        let mut all: Vec<(String, Vec<[i64; 2]>)> =
+            all.into_iter().map(|(e, r)| (e, merged(r))).collect();
+        let mut runs = Runs::new();
+        let (mut i, mut n) = (0, 0);
+        while n < MOST_ASKED && all.iter().any(|(_, r)| r.len() > i) {
+            for (e, r) in &mut all {
+                if let Some(run) = r.get(i).filter(|_| n < MOST_ASKED) {
+                    runs.entry(e.clone()).or_default().push(*run);
+                    n += 1;
+                }
+            }
+            i += 1;
         }
         Ok(runs)
     }
@@ -128,14 +146,19 @@ impl Db {
 /// reader's is not — it holds what its filter keeps — but it is served no
 /// such line ([`filtered_lines`](super::filtered_lines)) and waits on no gap.
 ///
-/// A sender's word may delay an op, never decide it (da-u98ad): each stub
-/// filled here is provisional, its HLC empty, and the signed op arriving at
-/// its seq takes its place ([`apply_in`](super::apply_in)). Only a gap before
-/// an op held waits, so a fill stops at the endpoint's highest seq held or the
-/// highest a chain restore's held ops name ([`named`]), scrubbed ops a joiner
-/// holds none of (da-vvwzl), the latter
-/// [`MOST_SKIPPED`](super::ops_io::MOST_SKIPPED) in all, or sooner at a held
-/// entry op no order takes.
+/// What it fills is the endpoint's floor (da-ub1p8): one row however many
+/// seqs, every seq up to it that no row holds taken, where a stub row a seq
+/// cost a newcomer to a chain with purges in its past hundreds of thousands
+/// of rows before any data.
+///
+/// A sender's word may delay an op, never decide it (da-u98ad): the floor it
+/// raises is provisional, a round's request names its seqs, and the signed
+/// op arriving at one is stored and applied, or scrubbed where an order
+/// takes it ([`apply_in`](super::apply_in)). Only a gap before an op held waits, so a
+/// fill stops at the endpoint's highest seq held or the highest a chain
+/// restore's held ops name ([`named`]), scrubbed ops a joiner
+/// holds none of (da-vvwzl), the latter [`MOST_SKIPPED`](super::ops_io::MOST_SKIPPED) in all, or
+/// sooner at a held entry op no order takes.
 pub(super) fn take_purged(conn: &Connection, words: &[Value]) -> Result<()> {
     let ordered = conn
         .prepare_cached(
@@ -147,46 +170,81 @@ pub(super) fn take_purged(conn: &Connection, words: &[Value]) -> Result<()> {
     }
     // The order may be in this very batch, waiting on the gap it explains.
     let (chain, mine) = (Chain::load_with_waiting(conn)?, endpoint(conn)?.id);
-    let vector = vector_where(conn, None)?;
-    let mut held = conn.prepare_cached("SELECT body FROM ops WHERE endpoint = ?1 AND seq = ?2")?;
+    let vector = super::floored_vector(conn)?;
+    let mut held = conn.prepare_cached(
+        "SELECT seq, body FROM ops WHERE endpoint = ?1 AND seq > ?2 AND seq <= ?3 ORDER BY seq",
+    )?;
     let mut top = conn.prepare_cached("SELECT MAX(seq) FROM ops WHERE endpoint = ?1")?;
     let (named, mut budget) = (named(conn, &chain)?, super::ops_io::MOST_SKIPPED);
+    let mut said: BTreeMap<&str, Vec<[i64; 2]>> = BTreeMap::new();
     for runs in words.iter().filter_map(|w| w["purged"].as_object()) {
         for (e, runs) in runs {
-            let took = |n: i64| {
-                runs.as_array().into_iter().flatten().any(|r| {
-                    r[0].as_i64().is_some_and(|a| a <= n) && r[1].as_i64().is_some_and(|b| n <= b)
-                })
-            };
-            let top = top.query_row(params![e], |r| r.get::<_, Option<i64>>(0))?;
-            let (from, top) = (vector.get(e).copied().unwrap_or(0), top.unwrap_or(0) - 1);
-            let past = named
-                .get(e)
-                .map_or(0, |n| *n.min(&(from.max(top) + budget)));
-            budget -= (past - from.max(top)).max(0);
-            for n in from + 1..=top.max(past) {
-                match held
-                    .query_row(params![e, n], |r| r.get::<_, String>(0))
-                    .optional()?
-                {
-                    // An entry op no order takes was made after them, as
-                    // was every seq past it; a chain record says nothing.
-                    Some(body) => {
-                        let op = Op::parse(&body)?;
-                        if !op.is_chain() && !taken(&chain, &op, &mine) {
-                            break;
-                        }
-                    }
-                    None if took(n) => {
-                        conn.execute(
-                            "INSERT INTO ops (endpoint, seq, hlc, hid, slug, kind, applied, body)
-                             VALUES (?1, ?2, '', ?3, '', 'purged', 3, '')",
-                            params![e, n, PURGED],
-                        )?;
-                    }
-                    None => break,
+            let runs = runs.as_array().into_iter().flatten();
+            said.entry(e)
+                .or_default()
+                .extend(runs.filter_map(|r| Some([r[0].as_i64()?, r[1].as_i64()?])));
+        }
+    }
+    for (e, runs) in said {
+        let runs = merged(runs);
+        // The last seq of `[a, b]` every seq up to which a run names.
+        let took = |a: i64, b: i64| -> i64 {
+            let i = runs.partition_point(|r| r[1] < a);
+            match runs.get(i) {
+                Some(r) if r[0] <= a => r[1].min(b),
+                _ => a - 1,
+            }
+        };
+        let top = top.query_row(params![e], |r| r.get::<_, Option<i64>>(0))?;
+        let (from, top) = (vector.get(e).copied().unwrap_or(0), top.unwrap_or(0) - 1);
+        let past = named
+            .get(e)
+            .map_or(0, |n| *n.min(&(from.max(top) + budget)));
+        budget -= (past - from.max(top)).max(0);
+        let bound = top.max(past);
+        let mut reached = from;
+        let rows = held
+            .query_map(params![e, from, bound], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut stopped = false;
+        for (seq, body) in rows {
+            if reached + 1 < seq {
+                reached = took(reached + 1, seq - 1);
+                if reached + 1 < seq {
+                    stopped = true;
+                    break;
                 }
             }
+            // An entry op no order takes was made after them, as was every
+            // seq past it; a chain record, or a stub, says nothing.
+            if !body.is_empty() {
+                let op = Op::parse(&body)?;
+                if !op.is_chain() && !taken(&chain, &op, &mine) {
+                    stopped = true;
+                    break;
+                }
+            }
+            reached = seq;
+        }
+        if !stopped && reached < bound {
+            reached = took(reached + 1, bound);
+        }
+        // The floor stays below a row of the endpoint, so a head read off
+        // the rows, as signing reads this copy's own, never falls below it:
+        // past the rows, a chain restore's deps named it, and the top seq
+        // is a stub of its own.
+        if reached > top + 1 {
+            conn.execute(
+                "INSERT INTO ops (endpoint, seq, hlc, hid, slug, kind, applied, body)
+                 VALUES (?1, ?2, '', ?3, '', 'purged', 3, '')",
+                params![e, reached, PURGED],
+            )?;
+            reached -= 1;
+        }
+        if reached > from {
+            super::purge_floor::raise(conn, e, reached)?;
         }
     }
     Ok(())

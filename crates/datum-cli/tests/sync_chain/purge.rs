@@ -1042,6 +1042,9 @@ fn a_purge_stub_gives_way_to_the_op_that_arrives_at_its_seq() {
     let word = serde_json::json!({ "purged": { a.id(): [[head + 1, head + 3]] } }).to_string();
     apply(&b, &[ops[3], ops[4], &word]);
     assert!(b.has("last") && !b.has("later"));
+    // The word raised a floor over the gap (da-ub1p8), which hides nothing.
+    let floor = format!("SELECT seq FROM purge_floors WHERE endpoint = '{}'", a.id());
+    assert_eq!(b.query(&floor), (head + 3).to_string());
     assert_ne!(member_of(&b, &a.id())["label"], "kitchen");
 
     apply(&b, &ops[..3]);
@@ -1051,7 +1054,8 @@ fn a_purge_stub_gives_way_to_the_op_that_arrives_at_its_seq() {
 }
 
 /// A `purged` word fills only the gaps before an op the copy holds
-/// (da-u98ad): a run reaching seq 10^12 writes a row for no seq past it.
+/// (da-u98ad): a run reaching seq 10^12 fills no seq past it. What it fills
+/// is the endpoint's floor, one row however long the gap (da-ub1p8).
 #[test]
 fn a_purged_run_fills_no_seq_past_what_the_copy_holds() {
     let (a, b) = chained();
@@ -1066,17 +1070,23 @@ fn a_purged_run_fills_no_seq_past_what_the_copy_holds() {
     let (head, _) = past_head(&a, &b);
     let word = serde_json::json!({ "purged": { a.id(): [[head + 1, 1_000_000_000_000_i64]] } })
         .to_string();
+    let floor = || {
+        let sql = "SELECT COALESCE((SELECT seq FROM purge_floors WHERE endpoint = '{}'), '')";
+        b.query(&sql.replace("{}", &a.id()))
+    };
     apply(&b, &[&word]);
     assert_eq!(rows(), held, "nothing held past the head: nothing to fill");
+    assert_eq!(floor(), "");
 
-    // Held past a gap: a row for each seq up to it, and none past.
+    // Held past a gap: the floor reaches up to it, and not past.
     a.ok(&["occur", "skipped"]);
     a.ok(&["occur", "held"]);
     let (_, ops) = past_head(&a, &b);
     let ops: Vec<&String> = ops.values().collect();
     let (gap, last) = ops.split_at(ops.len() - 2);
     apply(&b, &[last[0], last[1], &word]);
-    assert_eq!(rows(), held + ops.len());
+    assert_eq!(rows(), held + 2, "no row a seq");
+    assert_eq!(floor(), (head + gap.len() as i64).to_string());
     assert!(b.has("held") && !b.has("skipped"));
     apply(&b, gap);
     assert_eq!(rows(), held + ops.len());

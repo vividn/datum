@@ -1905,7 +1905,10 @@ impl Notice {
 /// A copy's chain gone: its ops and the chain's local records (notices, a
 /// filtered reader's marks). Every entry stays.
 fn forget_chain(conn: &Connection) -> Result<()> {
-    conn.execute_batch("DELETE FROM ops; DELETE FROM sync_notices; DELETE FROM sync_caught_up;")?;
+    conn.execute_batch(
+        "DELETE FROM ops; DELETE FROM purge_floors; DELETE FROM sync_notices;
+         DELETE FROM sync_caught_up;",
+    )?;
     Ok(())
 }
 

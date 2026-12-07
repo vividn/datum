@@ -196,6 +196,11 @@ impl Db {
                         "{endpoint} is not a member of this copy's sync chain"
                     )));
                 }
+                // A member's vector moved: the stubs every live member is
+                // past fold into their floors (da-ub1p8).
+                if vector.is_some() {
+                    super::purge_floor::collapse(tx)?;
+                }
                 Ok(())
             },
         )

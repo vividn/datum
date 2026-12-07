@@ -62,7 +62,8 @@
 //!   it is a run of its seqs, its chain records aside; a sender says which
 //!   in one `{"purged": {endpoint: [[from, to], …]}}` line after the
 //!   order, and a copy holding an order fills its gaps with them, which a
-//!   copy behind would otherwise wait on forever.
+//!   copy behind would otherwise wait on forever: as one purge floor per
+//!   endpoint, not a stub row per seq ([`purge_floor`], da-ub1p8).
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -97,6 +98,7 @@ mod ops_io;
 mod pause;
 pub mod peers;
 mod provisional;
+mod purge_floor;
 mod refold;
 mod refused;
 mod rejoin;
@@ -902,6 +904,18 @@ fn vector_where(conn: &Connection, hid: Option<&str>) -> Result<BTreeMap<String,
             .collect::<rusqlite::Result<_>>(),
     };
     rows.map_err(DatumError::Db)
+}
+
+/// [`vector_where`] of every op, each endpoint's purge floor read as held
+/// (da-ub1p8): what a session sends and what `settle` waits on. A local
+/// write's deps read the rows alone, so a log never reads `purge_floors`.
+fn floored_vector(conn: &Connection) -> Result<BTreeMap<String, i64>> {
+    let mut vector = vector_where(conn, None)?;
+    for (e, (seq, _)) in purge_floor::all(conn)? {
+        let v = vector.entry(e).or_insert(0);
+        *v = seq.max(*v);
+    }
+    Ok(vector)
 }
 
 /// Sign and store a new op of this copy's; its seq.
@@ -1984,7 +1998,7 @@ fn settle(conn: &Connection, s: &mut ApplySummary) -> Result<()> {
         allow_again(conn, &chain)?;
     }
     rewipe::wipe_made(conn)?;
-    let mut vector = vector_where(conn, None)?;
+    let mut vector = floored_vector(conn)?;
     // A filtered reader is never sent what its filter leaves out, so it
     // waits on no gap and no dep — the fold reads only the set of an
     // entry's ops, so order is no matter — and what it holds is ready;
@@ -2088,7 +2102,7 @@ fn settle(conn: &Connection, s: &mut ApplySummary) -> Result<()> {
             reconsider(conn, &chain, s)?;
             chain::note(conn, &chain, false)?;
             relabel_conflicts(conn)?;
-            vector = vector_where(conn, None)?;
+            vector = floored_vector(conn)?;
             // What waits has changed with the membership.
             break;
         }
@@ -2600,7 +2614,7 @@ fn caught_up(
 fn held_vector(conn: &Connection) -> Result<BTreeMap<String, i64>> {
     let chain = Chain::load(conn)?;
     if !chain.exists() {
-        return vector_where(conn, None);
+        return floored_vector(conn);
     }
     let (mine, signed) = own_head(conn)?;
     if let Some(filter) = chain.filter(&mine) {
@@ -2608,7 +2622,7 @@ fn held_vector(conn: &Connection) -> Result<BTreeMap<String, i64>> {
     }
     match marked(conn)? {
         true => contiguous(conn),
-        false => vector_where(conn, None),
+        false => floored_vector(conn),
     }
 }
 
@@ -2636,9 +2650,16 @@ fn marked(conn: &Connection) -> Result<bool> {
 fn contiguous(conn: &Connection) -> Result<BTreeMap<String, i64>> {
     Ok(conn
         .prepare(
-            "SELECT o.endpoint, MIN(o.seq) FROM (
-                 SELECT endpoint, seq FROM ops WHERE applied > 0
-                 UNION ALL SELECT DISTINCT endpoint, 0 FROM ops WHERE applied > 0
+            "WITH f(endpoint, seq) AS (
+                 SELECT endpoint, COALESCE((SELECT seq FROM purge_floors f
+                                            WHERE f.endpoint = ops.endpoint), 0)
+                 FROM ops WHERE applied > 0 GROUP BY endpoint
+                 UNION SELECT endpoint, seq FROM purge_floors)
+             SELECT o.endpoint, MIN(o.seq) FROM (
+                 -- Held from its floor up, if it has one (da-ub1p8).
+                 SELECT o.endpoint, o.seq FROM ops o JOIN f ON f.endpoint = o.endpoint
+                 WHERE o.applied > 0 AND o.seq > f.seq
+                 UNION ALL SELECT endpoint, seq FROM f
              ) o
              WHERE NOT EXISTS (SELECT 1 FROM ops p WHERE p.endpoint = o.endpoint
                                  AND p.seq = o.seq + 1 AND p.applied > 0)
@@ -2679,7 +2700,7 @@ fn settle_filter(
         // is `contiguous` for every endpoint, so they go when that and the
         // highest held agree everywhere, and meanwhile cost only the
         // slower, still true, vector.
-        if marked(conn)? && contiguous(conn)? == vector_where(conn, None)? {
+        if marked(conn)? && contiguous(conn)? == floored_vector(conn)? {
             conn.execute("DELETE FROM sync_caught_up", [])?;
         }
         return Ok(());
@@ -3187,6 +3208,21 @@ impl Db {
                     }
                     lines.push(body);
                 }
+            }
+            // A purge floor's seqs too, but those a row holds (da-ub1p8).
+            for (e, (seq, _)) in purge_floor::all(tx)? {
+                let lacked = from(&e);
+                if seq <= lacked || own_only && e != mine {
+                    continue;
+                }
+                let more = purge_floor::unheld(tx, &e, [lacked + 1, seq], true)?;
+                if more.is_empty() {
+                    continue;
+                }
+                let runs = purged.entry(e).or_insert_with(|| json!([]));
+                let mut all: Vec<[i64; 2]> = serde_json::from_value(runs.take())?;
+                all.extend(more);
+                *runs = json!(provisional::merged(all));
             }
             if !purged.is_empty() {
                 lines.insert(after, json!({ "purged": purged }).to_string());

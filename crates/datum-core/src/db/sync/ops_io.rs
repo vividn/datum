@@ -73,6 +73,15 @@ impl Db {
                     _ => runs.push(json!([seq, seq])),
                 }
             }
+            drop(rows);
+            // A floor's seqs too, but those a row holds (da-ub1p8).
+            for (e, (seq, _)) in super::purge_floor::all(view.conn())? {
+                let more = super::purge_floor::unheld(view.conn(), &e, [1, seq], true)?;
+                let runs = skipped.entry(e).or_insert_with(|| json!([]));
+                let mut all: Vec<[i64; 2]> = serde_json::from_value(runs.take())?;
+                all.extend(more);
+                *runs = json!(super::provisional::merged(all));
+            }
             if !skipped.is_empty() {
                 lines.insert(0, json!({ "skipped": skipped }).to_string());
             }
