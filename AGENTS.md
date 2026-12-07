@@ -681,11 +681,6 @@ admission only waits writes no `describe` until the chain applies.
 A round carries at most 8,192 ops, the lowest by HLC so each applies whole, and
 applies before the next is sent; rounds go on while full, so a big catch-up
 finishes in one session and one cut short loses a round (da-ymgiv).
-A round arrives whole before it applies, so a copy whose store yields, datum.day,
-asks for 256 ops first and then twice the last while one lands within 8 s
-(`Ask.round`, where both handshakes say `sizes`), and its chunks double only while
-one lands within 2 s (`LANDS`), never shrinking: a page open a few seconds keeps
-what it applied (da-vvwzl). A copy before it sends whole rounds.
 Two members in a session with one copy at once read its vector before either
 applies, and send it the same round: a copy that applied a full round it mostly
 held already sends `end` for its next vector, and that session ends there, the
@@ -763,10 +758,6 @@ id, welcomed by a peer whose own dial it is serving, closes its dial as busy,
 which neither side records, and the lower id's carries both ways (da-vj3ly).
 A dial past its handshake carries either way, and the peer's dial reaching it
 only then is refused as busy (da-mghh3).
-Each handshake names its process (`boot`): a dial from a peer's process other
-than the one a session this copy holds with it ran in, a page since reloaded,
-closes that session and waits it out, never running beside it, where it waited
-until the dead connection timed out (da-vvwzl).
 A dial a `datum sync` asked for, closed so, waits the served session out and
 dials again, so what it prints is its own verify (da-221fe).
 
@@ -1083,10 +1074,7 @@ queued at (`queued`), which the wipe compares (da-m6c4j); a build before that
 reads `hlc` alone and keeps such an op, so its rows differ from a newer copy's
 (`verify MISMATCH`, `sync check` clean on both) until the next wipe, updating or
 not (da-371m8) — and a sender's `{"purged": …}` line after the order filling the
-gaps of a copy behind, below an op it holds of that device or up to the highest seq
-a held op of a chain restore's names in its `deps`, an op its order's signer wrote
-after it that the chain allows: those name a member's scrubbed ops, and a copy
-joining after it held none of them and waited for good (da-vvwzl). `--all` dissolves the chain: the fold takes no record
+gaps of a copy behind. `--all` dissolves the chain: the fold takes no record
 after it, a copy holding it serves only records and stubs and says «in no sync
 chain», and keeps its key and records to pass the order on until an invite or
 join starts it afresh.

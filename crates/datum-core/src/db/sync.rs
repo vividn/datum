@@ -2326,11 +2326,10 @@ fn keep_what_was_here(conn: &Connection, chain: &Chain, w: &chain::Wipe) -> Resu
 ///
 /// A sender's word may delay an op, never decide it (da-u98ad): each stub
 /// filled here is provisional, its HLC empty, and the signed op arriving at
-/// its seq takes its place ([`apply_in`]). Only a gap before an op held waits,
-/// so a fill stops at the endpoint's highest seq held or the highest a chain
-/// restore's held ops name ([`provisional::named`]), scrubbed ops a joiner
-/// holds none of (da-vvwzl), the latter
-/// [`ops_io::MOST_SKIPPED`] in all, or sooner at a held entry op no order takes.
+/// its seq takes its place ([`apply_in`]). And only a gap before an op held
+/// waits on anything, so a fill stops at the endpoint's highest seq held,
+/// or sooner at a held entry op the orders do not take: whatever its runs say,
+/// a word writes no more rows than the copy holds ops.
 fn take_purged(conn: &Connection, words: &[Value]) -> Result<()> {
     let ordered = conn
         .prepare_cached(
@@ -2345,7 +2344,6 @@ fn take_purged(conn: &Connection, words: &[Value]) -> Result<()> {
     let vector = vector_where(conn, None)?;
     let mut held = conn.prepare_cached("SELECT body FROM ops WHERE endpoint = ?1 AND seq = ?2")?;
     let mut top = conn.prepare_cached("SELECT MAX(seq) FROM ops WHERE endpoint = ?1")?;
-    let (named, mut budget) = (provisional::named(conn, &chain)?, ops_io::MOST_SKIPPED);
     for runs in words.iter().filter_map(|w| w["purged"].as_object()) {
         for (e, runs) in runs {
             let took = |n: i64| {
@@ -2353,13 +2351,10 @@ fn take_purged(conn: &Connection, words: &[Value]) -> Result<()> {
                     r[0].as_i64().is_some_and(|a| a <= n) && r[1].as_i64().is_some_and(|b| n <= b)
                 })
             };
-            let top = top.query_row(params![e], |r| r.get::<_, Option<i64>>(0))?;
-            let (from, top) = (vector.get(e).copied().unwrap_or(0), top.unwrap_or(0) - 1);
-            let past = named
-                .get(e)
-                .map_or(0, |n| *n.min(&(from.max(top) + budget)));
-            budget -= (past - from.max(top)).max(0);
-            for n in from + 1..=top.max(past) {
+            let top: i64 = top
+                .query_row(params![e], |r| r.get::<_, Option<i64>>(0))?
+                .unwrap_or(0);
+            for n in vector.get(e).copied().unwrap_or(0) + 1..top {
                 match held
                     .query_row(params![e, n], |r| r.get::<_, String>(0))
                     .optional()?

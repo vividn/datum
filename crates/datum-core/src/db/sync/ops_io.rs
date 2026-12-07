@@ -198,7 +198,7 @@ pub(super) fn hold_dormant(
 /// largest copy measured, vividn's phone, held 287k entries (da-dwm2y), a
 /// few ops each, and this is several times that. Holding it all takes
 /// seconds, where a run to 2^63 never ended.
-pub(super) const MOST_SKIPPED: i64 = 1 << 22;
+const MOST_SKIPPED: i64 = 1 << 22;
 
 /// The stubs a file's `skipped` lines name, as a purge's are held: one
 /// statement a run, the runs bounded. The lines are unsigned (da-9jdsf), so

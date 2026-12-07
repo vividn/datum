@@ -331,7 +331,6 @@ impl Store for DbStore<'_> {
         Ok(Ask {
             vector: self.0.sync_vector()?,
             provisional: self.0.sync_provisional()?,
-            ..Ask::default()
         })
     }
 
@@ -364,7 +363,6 @@ impl Store for DbStore<'_> {
         let s = self.0.sync_apply(&ops.join("\n"))?;
         Ok(Applied {
             applied: s.applied,
-            held: s.held,
             conflicts: s.conflicts,
             refused: s.refused,
         })
