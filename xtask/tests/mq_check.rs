@@ -727,3 +727,27 @@ fn a_removed_invisible_character_is_not_read() {
     let (ok, text) = repo.plan("daydumb/cans/x", &[]);
     assert!(ok && !text.contains("U+200B"), "{text}");
 }
+
+/// A literal space of category Zs other than U+0020 is refused, naming its
+/// escape; in a testdata path it only warns; U+0020 is untouched (da-x1yzj).
+#[test]
+fn an_added_non_ascii_space_is_refused_and_only_warned_of_in_testdata() {
+    let repo = Repo::new("nbsp", 0);
+    repo.write("web/src/a.ts", "const glyph = '\u{a0}';\n");
+    repo.write("notes/b.md", "two plain  spaces\n");
+    repo.write("crates/x/testdata/c.txt", "a\u{2009}thin space\n");
+    repo.commit("a literal no-break space");
+    let (ok, text) = repo.plan("daydumb/cans/x", &[]);
+    assert!(!ok, "{text}");
+    assert!(
+        text.contains("web/src/a.ts:1 adds U+00A0 NO-BREAK SPACE")
+            && text.contains(&format!("spell it {}u00a0", '\\'))
+            && text.contains("&nbsp; in Markdown"),
+        "{text}"
+    );
+    assert!(
+        text.contains("warning: crates/x/testdata/c.txt:1 holds U+2009 THIN SPACE"),
+        "{text}"
+    );
+    assert!(!text.contains("b.md"), "{text}");
+}

@@ -1963,6 +1963,9 @@ cargo build --release -p datum-cli   # produces target/release/datum
 Test a branch's datum only through `just sandbox` (`eval "$(just sandbox)"`, then `d …`), or with HOME itself
 scratch. Never run a branch build against the default db, yours or anyone's: it migrates what it opens.
 
+Never type a literal invisible, control or non-ASCII space character (no-break space, zero-width space, ESC…):
+write it as an escape. mq-check refuses the literal, and the cannery hard-pauses some.
+
 ### Signed releases and rotating the key
 
 Each push to main publishes the prebuilt binaries with a SHA256SUMS signed

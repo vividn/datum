@@ -51,7 +51,7 @@ async function openMenu(page) {
 	return () =>
 		page.locator(`${MENU} button`).evaluateAll((all) =>
 			all.map((el) => ({
-				label: el.textContent.replace(/[✓ ]/g, '').trim(),
+				label: el.textContent.replace(/[✓\u00a0]/g, '').trim(),
 				checked: el.getAttribute('aria-checked')
 			}))
 		);

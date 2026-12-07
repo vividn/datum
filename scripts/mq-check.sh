@@ -112,10 +112,11 @@ changed="$(git diff --name-only "$merge_base" HEAD)"
 # vividn lifts it; those so far were benign, a literal U+200B where `\u200b`
 # would do (#2363, da-quxws). So an added line holding one is refused here, with
 # the escape to spell it as. The set is the cannery's (cantown
-# `cannery/cannery.py`: `invisible_at`, `plain_sgr`, `hidden_chars`), never wider,
+# `cannery/cannery.py`: `invisible_at`, `plain_sgr`, `hidden_chars`, and
+# `ct ready`'s space of category Zs other than U+0020, cn_fgikno14), never wider,
 # and nothing records that this passed: the cannery still reads every diff.
-# A control character in a golden or testdata file is only warned of: the
-# cannery pauses it, and vividn dismisses it.
+# A control character or such a space in a golden or testdata file is only
+# warned of: the cannery pauses it, and vividn dismisses it (da-x1yzj).
 git diff --no-color --no-ext-diff -U0 "$merge_base" HEAD | python3 -c '
 import re, sys, unicodedata
 INVISIBLE = re.compile(r"[\ufe00-\ufe0f\U000e0100-\U000e01ef]{2,}|[\x00-\x08\x0b\x0c"
@@ -144,15 +145,15 @@ for ln in sys.stdin.buffer.read().decode("utf-8", "replace").split("\n"):
     elif ln.startswith("+") and not head:
         text = ln[1:]
         sgr = plain_sgr(text) if mode == "100644" and path.startswith(SGR_PATHS) and path.endswith((".ansi", ".txt")) else set()
-        at = {i for i, c in enumerate(text) if unicodedata.category(c) == "Cf"} | {i for m in INVISIBLE.finditer(text) for i in range(*m.span())}
+        at = {i for i, c in enumerate(text) if c != " " and unicodedata.category(c) in ("Cf", "Zs")} | {i for m in INVISIBLE.finditer(text) for i in range(*m.span())}
         for i in sorted(at - sgr - ({0} if n == 1 and text[:1] == "\ufeff" else set())):
             c = ord(text[i])
             name = "U+%04X %s" % (c, unicodedata.name(text[i], "CONTROL"))
-            if unicodedata.category(text[i]) == "Cc" and re.search(r"(^|/)(goldens?|testdata|fixtures?)/", path):
+            if unicodedata.category(text[i]) in ("Cc", "Zs") and re.search(r"(^|/)(goldens?|testdata|fixtures?)/", path):
                 print(f"mq-check: warning: {path}:{n} holds {name}: the cannery pauses for it, and vividn dismisses it if it must stay", file=sys.stderr)
             else:
                 refused = 1
-                print(f"mq-check: {path}:{n} adds {name}, which the cannery pauses for: spell it " + (f"\\u{c:04x}" if c <= 0xFFFF else f"\\u{{{c:x}}}") + " (or the language\x27s escape)", file=sys.stderr)
+                print(f"mq-check: {path}:{n} adds {name}, which the cannery pauses for: spell it " + (f"\\u{c:04x}" if c <= 0xFFFF else f"\\u{{{c:x}}}") + " (or the language\x27s escape" + (", &nbsp; in Markdown" if c == 0xA0 else "") + ")", file=sys.stderr)
         n += 1
 sys.exit(refused)
 ' || { echo "mq-check: refused: an added line holds a character the cannery pauses for" >&2; exit 1; }

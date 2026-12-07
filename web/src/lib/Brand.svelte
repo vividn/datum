@@ -137,7 +137,7 @@
 			return [
 				{
 					label: name,
-					glyph: name === db ? '✓' : ' ',
+					glyph: name === db ? '✓' : '\u00a0',
 					checked: name === db,
 					aside: l && $account ? KIND[kindOf(l, $account.key)] : undefined,
 					run: () => open(name)
@@ -146,9 +146,9 @@
 			];
 		}),
 		...(takes.length
-			? [{ label: 'make one your account’s', glyph: ' ', list: takes.map((name) => ({ label: (chains[name] as ChainList).chain ? `${name} (shared: locks it for its members)` : name, checked: false, run: () => void taken(name) })) }]
+			? [{ label: 'make one your account’s', glyph: '\u00a0', list: takes.map((name) => ({ label: (chains[name] as ChainList).chain ? `${name} (shared: locks it for its members)` : name, checked: false, run: () => void taken(name) })) }]
 			: []),
-		{ label: 'new database', glyph: ' ', act: 'open' as const, run: () => void create() }
+		{ label: 'new database', glyph: '\u00a0', act: 'open' as const, run: () => void create() }
 	] satisfies Item[]);
 
 	/** This page, on `name`. A load, not a `goto` — see the note above. */
