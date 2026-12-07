@@ -5,6 +5,11 @@
 
 use std::collections::BTreeMap;
 
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::Value;
+
+use super::chain::{Chain, CHAIN_HID};
+use super::{endpoint, taken, vector_where, Op, PURGED};
 use crate::db::Db;
 use crate::error::{DatumError, Result};
 
@@ -18,6 +23,28 @@ pub type Runs = BTreeMap<String, Vec<[i64; 2]>>;
 /// copy holding more asks for its first runs this many at a time
 /// ([`Db::sync_provisional`]), and a sender refuses a request over it whole.
 pub const MOST_ASKED: usize = 4096;
+
+/// Per endpoint, the highest seq of it a held op's `deps` name, of the ops
+/// a chain restore's signer wrote after its order and the chain allows: how
+/// far past the ops held a purge word may fill (da-vvwzl). Those ops name
+/// every op the restoring copy held, its order's scrubbed ones among them;
+/// any other op, a non-member's above all, names nothing here.
+pub(super) fn named(conn: &Connection, chain: &Chain) -> Result<BTreeMap<String, i64>> {
+    let restored = |e: &str, hlc: &str| {
+        let by = |w: &&super::chain::Wipe| w.restore && w.by == e && w.hlc.as_str() < hlc;
+        chain.wipes.iter().any(|w| by(&w))
+    };
+    let mut most = BTreeMap::new();
+    for op in super::waiting_ops(conn)? {
+        if restored(&op.endpoint, &op.hlc) && chain.allows(&op.endpoint, &op.hlc, op.seq).is_ok() {
+            for (e, n) in op.deps {
+                let m = most.entry(e).or_insert(0);
+                *m = n.max(*m);
+            }
+        }
+    }
+    Ok(most)
+}
 
 /// Runs sorted and merged, a reversed one dropped: each seq once.
 fn merged(mut all: Vec<[i64; 2]>) -> Vec<[i64; 2]> {
@@ -92,6 +119,77 @@ impl Db {
         }
         Ok(runs)
     }
+}
+
+/// Fill this copy's gaps with the seqs a sender says a purge order took
+/// (da-qzrj9) — only while it holds an order, and per endpoint only on from
+/// what it holds, so a seq it lacks is never skipped: `settle` applies a
+/// member's ops in seq order, so its vector is a gapless head. A filtered
+/// reader's is not — it holds what its filter keeps — but it is served no
+/// such line ([`filtered_lines`](super::filtered_lines)) and waits on no gap.
+///
+/// A sender's word may delay an op, never decide it (da-u98ad): each stub
+/// filled here is provisional, its HLC empty, and the signed op arriving at
+/// its seq takes its place ([`apply_in`](super::apply_in)). Only a gap before
+/// an op held waits, so a fill stops at the endpoint's highest seq held or the
+/// highest a chain restore's held ops name ([`named`]), scrubbed ops a joiner
+/// holds none of (da-vvwzl), the latter
+/// [`MOST_SKIPPED`](super::ops_io::MOST_SKIPPED) in all, or sooner at a held
+/// entry op no order takes.
+pub(super) fn take_purged(conn: &Connection, words: &[Value]) -> Result<()> {
+    let ordered = conn
+        .prepare_cached(
+            "SELECT 1 FROM ops WHERE hid = ?1 AND json_extract(body, '$.effect.type') = 'wipe'",
+        )?
+        .exists(params![CHAIN_HID])?;
+    if !ordered {
+        return Ok(());
+    }
+    // The order may be in this very batch, waiting on the gap it explains.
+    let (chain, mine) = (Chain::load_with_waiting(conn)?, endpoint(conn)?.id);
+    let vector = vector_where(conn, None)?;
+    let mut held = conn.prepare_cached("SELECT body FROM ops WHERE endpoint = ?1 AND seq = ?2")?;
+    let mut top = conn.prepare_cached("SELECT MAX(seq) FROM ops WHERE endpoint = ?1")?;
+    let (named, mut budget) = (named(conn, &chain)?, super::ops_io::MOST_SKIPPED);
+    for runs in words.iter().filter_map(|w| w["purged"].as_object()) {
+        for (e, runs) in runs {
+            let took = |n: i64| {
+                runs.as_array().into_iter().flatten().any(|r| {
+                    r[0].as_i64().is_some_and(|a| a <= n) && r[1].as_i64().is_some_and(|b| n <= b)
+                })
+            };
+            let top = top.query_row(params![e], |r| r.get::<_, Option<i64>>(0))?;
+            let (from, top) = (vector.get(e).copied().unwrap_or(0), top.unwrap_or(0) - 1);
+            let past = named
+                .get(e)
+                .map_or(0, |n| *n.min(&(from.max(top) + budget)));
+            budget -= (past - from.max(top)).max(0);
+            for n in from + 1..=top.max(past) {
+                match held
+                    .query_row(params![e, n], |r| r.get::<_, String>(0))
+                    .optional()?
+                {
+                    // An entry op no order takes was made after them, as
+                    // was every seq past it; a chain record says nothing.
+                    Some(body) => {
+                        let op = Op::parse(&body)?;
+                        if !op.is_chain() && !taken(&chain, &op, &mine) {
+                            break;
+                        }
+                    }
+                    None if took(n) => {
+                        conn.execute(
+                            "INSERT INTO ops (endpoint, seq, hlc, hid, slug, kind, applied, body)
+                             VALUES (?1, ?2, '', ?3, '', 'purged', 3, '')",
+                            params![e, n, PURGED],
+                        )?;
+                    }
+                    None => break,
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -2317,71 +2317,6 @@ fn keep_what_was_here(conn: &Connection, chain: &Chain, w: &chain::Wipe) -> Resu
     Ok(())
 }
 
-/// Fill this copy's gaps with the seqs a sender says a purge order took
-/// (da-qzrj9) — only while it holds an order, and per endpoint only on from
-/// what it holds, so a seq it lacks is never skipped: `settle` applies a
-/// member's ops in seq order, so its vector is a gapless head. A filtered
-/// reader's is not — it holds what its filter keeps — but it is served no
-/// such line ([`filtered_lines`]) and waits on no gap.
-///
-/// A sender's word may delay an op, never decide it (da-u98ad): each stub
-/// filled here is provisional, its HLC empty, and the signed op arriving at
-/// its seq takes its place ([`apply_in`]). And only a gap before an op held
-/// waits on anything, so a fill stops at the endpoint's highest seq held,
-/// or sooner at a held entry op the orders do not take: whatever its runs say,
-/// a word writes no more rows than the copy holds ops.
-fn take_purged(conn: &Connection, words: &[Value]) -> Result<()> {
-    let ordered = conn
-        .prepare_cached(
-            "SELECT 1 FROM ops WHERE hid = ?1 AND json_extract(body, '$.effect.type') = 'wipe'",
-        )?
-        .exists(params![CHAIN_HID])?;
-    if !ordered {
-        return Ok(());
-    }
-    // The order may be in this very batch, waiting on the gap it explains.
-    let (chain, mine) = (Chain::load_with_waiting(conn)?, endpoint(conn)?.id);
-    let vector = vector_where(conn, None)?;
-    let mut held = conn.prepare_cached("SELECT body FROM ops WHERE endpoint = ?1 AND seq = ?2")?;
-    let mut top = conn.prepare_cached("SELECT MAX(seq) FROM ops WHERE endpoint = ?1")?;
-    for runs in words.iter().filter_map(|w| w["purged"].as_object()) {
-        for (e, runs) in runs {
-            let took = |n: i64| {
-                runs.as_array().into_iter().flatten().any(|r| {
-                    r[0].as_i64().is_some_and(|a| a <= n) && r[1].as_i64().is_some_and(|b| n <= b)
-                })
-            };
-            let top: i64 = top
-                .query_row(params![e], |r| r.get::<_, Option<i64>>(0))?
-                .unwrap_or(0);
-            for n in vector.get(e).copied().unwrap_or(0) + 1..top {
-                match held
-                    .query_row(params![e, n], |r| r.get::<_, String>(0))
-                    .optional()?
-                {
-                    // An entry op no order takes was made after them, as
-                    // was every seq past it; a chain record says nothing.
-                    Some(body) => {
-                        let op = Op::parse(&body)?;
-                        if !op.is_chain() && !taken(&chain, &op, &mine) {
-                            break;
-                        }
-                    }
-                    None if took(n) => {
-                        conn.execute(
-                            "INSERT INTO ops (endpoint, seq, hlc, hid, slug, kind, applied, body)
-                             VALUES (?1, ?2, '', ?3, '', 'purged', 3, '')",
-                            params![e, n, PURGED],
-                        )?;
-                    }
-                    None => break,
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
 /// A sender's removal, mark, purged seqs or dormant records rather than
 /// ops. Canonical JSON: an op's first key is `alias_chain`.
 fn is_word(line: &str) -> bool {
@@ -2466,7 +2401,7 @@ fn apply_in(tx: &Connection, lines: &str) -> Result<ApplySummary> {
         // that it never signed. Say so rather than take one for the other.
         let forked = op.endpoint == mine && op.seq > signed;
         // A stub a sender's word filled, its HLC empty, is provisional
-        // ([`take_purged`], da-u98ad): the signed op takes its place, and
+        // ([`provisional::take_purged`], da-u98ad): the signed op takes its place, and
         // `settle` scrubs it again only where an order takes it.
         if !forked
             && held
@@ -2487,7 +2422,7 @@ fn apply_in(tx: &Connection, lines: &str) -> Result<ApplySummary> {
             _ => s.refused.push(ops_io::second_at_seq(&chain, &op, &mine)),
         }
     }
-    take_purged(tx, &words)?;
+    provisional::take_purged(tx, &words)?;
     // A chain `db ops import` brought the records of, this copy now joins.
     ops_io::wake_dormant(tx, chains.iter().map(String::as_str))?;
     settle(tx, &mut s)?;

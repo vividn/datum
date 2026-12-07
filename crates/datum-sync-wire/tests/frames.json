@@ -8,6 +8,7 @@
         ]
       ]
     },
+    "round": 256,
     "vector": {
       "e": 1
     }
@@ -29,6 +30,7 @@
       "id": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
     },
     "asks": true,
+    "boot": "5e1f",
     "busy": true,
     "chain": "chain",
     "crosses": true,
@@ -56,6 +58,7 @@
     "proves": true,
     "round": 8192,
     "schema": 57,
+    "sizes": true,
     "sums": true,
     "typed": true,
     "waits": true,
@@ -120,6 +123,7 @@
         "id": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
       },
       "asks": true,
+      "boot": "70c2",
       "crosses": true,
       "datum": "3.0.0-beta (440b271)",
       "ends": true,
@@ -141,6 +145,7 @@
       "label": "phone",
       "round": 8192,
       "schema": 57,
+      "sizes": true,
       "sums": true,
       "waits": true
     }

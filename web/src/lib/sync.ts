@@ -81,6 +81,9 @@ const HOLD_AFTER_KEY = 'datum.syncHoldApplyAfter';
  * since it loaded wait until it is removed, then go on: a test's lever for
  * a sync held under way however fast the runner is (da-rn8fs). */
 const GATE_KEY = 'datum.syncGateApplyAfter';
+/** Milliseconds each op of a `sync pipe apply` waits before the run, which
+ * commits at its end: a test's lever for a slow phone's apply (da-vvwzl). */
+const SLOW_KEY = 'datum.syncApplyMsPerOp';
 /** While set, the worker's `sync pipe verify` is never answered: a test's
  * lever for a session that has applied and not ended (da-ajk4z). */
 const HOLD_VERIFY_KEY = 'datum.syncHoldVerify';
@@ -203,7 +206,7 @@ function syncWorker(): Worker {
 		if ('run' in data) {
 			if (data.argv.includes('apply') && held()) return;
 			if (__DATUM_TEST_LEVERS__ && data.argv.includes('verify') && lever(HOLD_VERIFY_KEY)) return;
-			const gate = data.argv.includes('apply') ? gated() : Promise.resolve();
+			const gate = data.argv.includes('apply') ? gated().then(() => slowed(data.stdin)) : Promise.resolve();
 			const failed = __DATUM_TEST_LEVERS__ && data.argv.includes('verify') && lever(FAIL_VERIFY_KEY);
 			const post = (result: { code: number; stdout: string; stderr: string }) => worker?.postMessage({ ran: data.run, result });
 			void gate.then(() => (failed ? Promise.reject(new Error('failed by datum.syncFailVerify')) : cli(data.argv, data.stdin, true))).then(
@@ -283,6 +286,18 @@ async function gated(): Promise<void> {
 	}
 	if (applies++ < n) return;
 	while (lever(GATE_KEY)) await new Promise((r) => setTimeout(r, 100));
+}
+
+/** `SLOW_KEY`'s wait for an apply of `stdin`'s lines. */
+function slowed(stdin?: string): Promise<void> {
+	if (!__DATUM_TEST_LEVERS__ || !stdin) return Promise.resolve();
+	let ms = 0;
+	try {
+		ms = Number(localStorage.getItem(SLOW_KEY)) || 0;
+	} catch {
+		return Promise.resolve();
+	}
+	return new Promise((r) => setTimeout(r, ms * stdin.split('\n').length));
 }
 
 /** Throws while `FAIL_KEY` counts down (da-zyox0's injection, da-olsuv). */

@@ -57,9 +57,18 @@
 //!   the side applying sends a [`BUSY`] frame, which a reader skips: a
 //!   first sync of 32k ops takes minutes and is not a dead peer. A store
 //!   whose apply runs elsewhere ([`Store::yields`], a browser's CLI) is sent
-//!   BUSYs while it runs too, and its chunks double (da-89ujs): each is a
+//!   BUSYs while it runs too, and its chunks grow (da-89ujs): each is a
 //!   process that commits, and a commit rewrites every index page the chunk
-//!   touched, however few ops it held. So is the side verifying, whose hash
+//!   touched, however few ops it held. They double only while each lands
+//!   within [`LANDS`], so a page open a few seconds keeps what it applied,
+//!   and such a copy asks for small rounds at first, which double while
+//!   each lands within four (an [`Ask`]'s `round`, da-vvwzl): a round
+//!   arrives whole before it applies.
+//! - **Superseded.** Each side names its process in its handshake
+//!   ([`boot`]). A dial from a peer's process other than the one a session
+//!   this copy holds with it ran in, a page since reloaded, closes that
+//!   session and waits it out before it goes on (da-vvwzl): a reopen
+//!   supersedes its own stale session, and never runs beside it. So is the side verifying, whose hash
 //!   of a big history takes minutes (da-0mwws), and the side signing the
 //!   baselines a bulk import left, in chunks sized as an apply's, before a
 //!   round's ops to a peer whose handshake says it `waits` (da-f7mmn).
@@ -155,6 +164,14 @@ fn asks() -> bool {
 
 /// Ops per apply — the first, where a store [`yields`](Store::yields).
 const CHUNK: usize = 64;
+/// The first round a copy whose store [`yields`](Store::yields) asks for, a
+/// page's: what arrives before its first apply, so in seconds on a phone.
+/// Each next round is sized by the clock, up to a [`ROUND`] (da-vvwzl).
+const FIRST_ROUND: usize = 4 * CHUNK;
+/// How long a chunk that yields may take and still double: a page open a
+/// few seconds keeps what it applied (da-vvwzl). A round may take four.
+/// A person's seconds, not the idle limit's, which a test shortens.
+const LANDS: Duration = Duration::from_secs(2);
 /// Ops in a session's first apply where the store does not yield: that
 /// chunk holds every session's thread before anything has timed one, so it
 /// is small, and [`pace`] sizes the rest (da-10nno).
@@ -181,6 +198,14 @@ pub struct Ask {
     pub vector: Vector,
     #[serde(default)]
     pub provisional: Runs,
+    /// The most ops the asking copy takes this round, where both say they
+    /// [`sizes`](Hello::sizes); none, a [`ROUND`] (da-vvwzl).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub round: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 /// Per hid, the hash of the entry's row.
 pub type Digest = BTreeMap<String, String>;
@@ -188,6 +213,9 @@ pub type Digest = BTreeMap<String, String>;
 /// What applying a chunk of ops did.
 pub struct Applied {
     pub applied: usize,
+    /// New ops kept to apply once what they wait on comes: new to this copy
+    /// all the same, which the session's end reads (da-vvwzl).
+    pub held: usize,
     pub conflicts: usize,
     /// Ops refused, each named with the reason.
     pub refused: Vec<String>,
@@ -664,6 +692,15 @@ struct Hello {
     /// records alone ([`members`], da-52vdj); a copy before it is refused.
     #[serde(default)]
     crosses: bool,
+    /// The dialer's process ([`boot`]): a dial from another than the one a
+    /// session this copy holds with it ran in supersedes that session
+    /// (da-vvwzl). A copy before it says none, and supersedes nothing.
+    #[serde(default)]
+    boot: String,
+    /// The dialer sends at most an [`Ask`]'s `round` of ops a round, and
+    /// asks for one (da-vvwzl); a copy before it sends a [`ROUND`].
+    #[serde(default)]
+    sizes: bool,
     #[serde(flatten)]
     version: Version,
 }
@@ -697,6 +734,12 @@ enum Reply {
         /// As [`Hello`]'s.
         #[serde(default)]
         crosses: bool,
+        /// As [`Hello`]'s.
+        #[serde(default)]
+        boot: String,
+        /// As [`Hello`]'s.
+        #[serde(default)]
+        sizes: bool,
         #[serde(flatten)]
         version: Version,
     },
@@ -846,6 +889,12 @@ pub struct Report {
     /// The peer reads and sends an [`Ask`], as both handshakes said.
     #[serde(skip)]
     asks: bool,
+    /// The peer reads an [`Ask`]'s `round`, as both handshakes said.
+    #[serde(skip)]
+    sizes: bool,
+    /// Ops received new and held, waiting on an op this copy lacks.
+    #[serde(skip)]
+    held: usize,
     /// The chain of one this copy left to redeem the invite, and the chain
     /// it joined (da-h7pnc).
     pub left: Option<(String, String)>,
@@ -883,6 +932,8 @@ impl Report {
             ends: false,
             sums: false,
             asks: false,
+            sizes: false,
+            held: 0,
             floor: None,
         }
     }
@@ -1032,9 +1083,10 @@ async fn busy<T>(s: &mut SendStream, work: impl Future<Output = Result<T>>) -> R
 
 /// Apply `ops` under the store's [`apply_gate`](Store::apply_gate), in
 /// chunks, and between chunks send a [`BUSY`]: where the store
-/// [`yields`](Store::yields) a [`CHUNK`] first and then twice the last, each
-/// run [`busy`], and otherwise a [`FIRST`] and then as many as take
-/// [`idle`]`/16`, at most twice the last — never over [`MAX_CHUNK`]. `size`
+/// [`yields`](Store::yields) a [`CHUNK`] first, each run [`busy`], and then
+/// twice the last while one lands within [`LANDS`] ([`grown`]), and
+/// otherwise a [`FIRST`] and then as many as take [`idle`]`/16`, at most
+/// twice the last ([`pace`]) — never over [`MAX_CHUNK`]. `size`
 /// is the session's: a round goes on at the size the last ended at, where
 /// each began at its first again, and a big catch-up paid a process a chunk
 /// eight times a round (da-dwm2y). Its [`progress`](Store::progress) is the session's too:
@@ -1077,7 +1129,7 @@ async fn apply(
             true => busy(s, store.apply(chunk)).await?,
         };
         *size = match store.yields() {
-            true => (2 * *size).min(MAX_CHUNK),
+            true => grown(*size, took, LANDS, MAX_CHUNK),
             false => pace(*size, took),
         };
         done += chunk.len();
@@ -1086,6 +1138,7 @@ async fn apply(
             eprintln!("refused from {}: {why}", rep.label);
         }
         rep.got += applied.applied;
+        rep.held += applied.held;
         rep.conflicts += applied.conflicts;
     }
     Ok(())
@@ -1098,6 +1151,19 @@ fn pace(size: usize, took: n0_future::time::Instant) -> usize {
     let took = took.elapsed().as_micros().max(1);
     let pace = (size as u128 * (idle() / 16).as_micros() / took).clamp(1, 2 * size as u128);
     (pace as usize).min(MAX_CHUNK)
+}
+
+/// Twice `size` while one took under `target` since `took`, at most `most`,
+/// and otherwise `size`: a chunk that yields is a process that commits, and
+/// a round arrives whole before it applies. Each lands in seconds, so a page
+/// open a few seconds keeps what it applied, where doubling regardless asked
+/// a phone for thousands of ops in one process (da-vvwzl). Never smaller:
+/// a small process's time is mostly the process (da-89ujs).
+fn grown(size: usize, took: n0_future::time::Instant, target: Duration, most: usize) -> usize {
+    match took.elapsed() < target {
+        true => (2 * size).min(most),
+        false => size,
+    }
 }
 
 /// Sign the baselines a round's ops begin with in chunks, as [`apply`]
@@ -1135,10 +1201,19 @@ async fn exchange(
     let size = if store.yields() { CHUNK } else { FIRST };
     let (mut last, mut quiet, mut before, mut size, mut ends) = (None, 0, 0, size, false);
     let mut n = 0;
+    // A copy that yields, a page, asks for a round it lands in seconds, and
+    // twice the last while one lands within four [`LANDS`] (da-vvwzl): a ROUND came whole before its first apply began, and a
+    // page closed meanwhile kept none of it.
+    let sizes = rep.sizes && store.yields();
+    let mut asking = FIRST_ROUND.min(self::round());
     while quiet < MAX_ROUNDS {
+        let began = n0_future::time::Instant::now();
         // A peer before it is sent no `Ask`: no stub is read for it.
         let mine = match rep.asks {
-            true => store.ask().await?,
+            true => Ask {
+                round: if sizes { asking } else { 0 },
+                ..store.ask().await?
+            },
             false => Ask {
                 vector: store.vector().await?,
                 ..Ask::default()
@@ -1168,16 +1243,31 @@ async fn exchange(
         };
         rep.vector = theirs.vector.clone();
         let round = (mine, theirs);
-        if last.as_ref() == Some(&round) {
+        // Neither vector moved: the rounds asked may differ.
+        let held = |a: &Ask, b: &Ask| a.vector == b.vector && a.provisional == b.provisional;
+        if last
+            .as_ref()
+            .is_some_and(|(m, t): &(Ask, Ask)| held(m, &round.0) && held(t, &round.1))
+        {
             break;
         }
+        // The most ops each side sends this round: a ROUND, or fewer where
+        // the other asked for fewer. Both sides read the same two.
+        let cap = |asked: usize, cap: usize| match rep.sizes && asked > 0 {
+            true => asked.min(cap),
+            false => cap,
+        };
+        let (out, into) = (
+            cap(round.1.round, self::round()),
+            cap(round.0.round, rep.round),
+        );
         n += 1;
         // Counted as each goes, so a session cut short says what it cost.
         let (id, waits, sent) = (&rep.id, rep.waits, &mut rep.sent);
         let theirs = &round.1;
         let send = async {
             store.preparing(n, 0);
-            let ops_since = store.ops_since(id, &theirs.vector, &theirs.provisional, self::round());
+            let ops_since = store.ops_since(id, &theirs.vector, &theirs.provisional, out);
             // To a peer that waits, the round's baselines are signed first,
             // a BUSY between their chunks, as the peer's ops are read.
             let ops = match waits {
@@ -1189,7 +1279,7 @@ async fn exchange(
             };
             // Read again: an import's baselines, signed just now, are in
             // no vector swapped before them (da-y8yde).
-            let left = match ops.len() >= self::round() {
+            let left = match ops.len() >= out {
                 true => ops
                     .len()
                     .max(ahead(&store.vector().await?, &theirs.vector) as usize),
@@ -1221,13 +1311,13 @@ async fn exchange(
         // Both sides read the same two counts against the same two caps. A
         // copy before da-ymgiv says round 0 and counts every round: so must
         // this side, or the two end the session at different rounds.
-        let full = rep.round > 0 && (ops >= self::round() || lines.len() >= rep.round);
+        let full = rep.round > 0 && (ops >= out || lines.len() >= into);
         // A round the peer filled has more behind it, as many as its vector
         // holds past this copy's (da-dwm2y): a big catch-up says how far it
         // is in all, not in this round. Never fewer than the round brought:
         // a peer signing an import's baselines as the rounds go sends ops
         // its vector did not yet hold.
-        let more = rep.round > 0 && lines.len() >= rep.round;
+        let more = rep.round > 0 && lines.len() >= into;
         let left = match more {
             true => lines
                 .len()
@@ -1237,16 +1327,21 @@ async fn exchange(
         if more {
             store.more();
         }
-        let got = rep.got;
+        let got = rep.got + rep.held;
         apply(store, s, &lines, rep, &mut size, (before, before + left)).await?;
         // Test knob: no end (the mutation control).
         let end = env::<u8>("DATUM_SYNC_TEST_END") != Some(0);
         // The peer filled its round, and under half of it was new to this
-        // copy (`rep.got` counts what applied, the whole round by now).
-        ends = end && rep.ends && more && 2 * (rep.got - got) < lines.len();
+        // copy: applied, or held waiting on an op it lacks, which ended a
+        // round that held all it brought as though it held it already, and
+        // the next session brought the same round (da-vvwzl).
+        ends = end && rep.ends && more && 2 * (rep.got + rep.held - got) < lines.len();
         before += lines.len();
         quiet += usize::from(!full);
         last = Some(round);
+        if sizes {
+            asking = grown(asking, began, 4 * LANDS, self::round());
+        }
     }
     // A big history hashes for minutes on each side at once (da-0mwws).
     store.verifying();
@@ -1505,6 +1600,85 @@ const BUSY_WHY: &str = "is busy applying another sync's changes; it syncs again 
 /// `web/src/lib/sync.ts`, da-vjhju): reworded, its first sync stops waiting.
 const CARRIED_WHY: &str = "is in a session with this copy already";
 
+/// This process, as its handshakes name it (da-vvwzl): a peer reloaded or
+/// restarted says another, so a session its process before left open is
+/// dead, though its connection has not yet timed out.
+fn boot() -> &'static str {
+    static BOOT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    BOOT.get_or_init(|| {
+        let now = n0_future::time::SystemTime::now()
+            .duration_since(n0_future::time::SystemTime::UNIX_EPOCH);
+        // No clock, no name: a handshake naming none supersedes nothing.
+        now.map_or(String::new(), |d| format!("{:x}", d.as_nanos()))
+    })
+}
+
+/// A session this process runs, dialed or served: this copy, the peer, the
+/// peer's [`boot`] and the connection. Every session of a copy runs on one
+/// thread (a [`Store`] is not `Send`): a registry per thread would see none
+/// of another's sessions, and supersede none.
+type Live = (u64, String, String, String, Connection);
+
+thread_local! {
+    static LIVE: std::cell::RefCell<(u64, Vec<Live>)> = const { std::cell::RefCell::new((0, Vec::new())) };
+}
+
+/// A session in [`LIVE`] while it runs.
+struct Running(u64);
+
+impl Running {
+    fn new(ep: &Endpoint, peer: &str, boot: &str, conn: &Connection) -> Self {
+        LIVE.with(|l| {
+            let (n, live) = &mut *l.borrow_mut();
+            *n += 1;
+            live.push((
+                *n,
+                ep.id().to_string(),
+                peer.into(),
+                boot.into(),
+                conn.clone(),
+            ));
+            Running(*n)
+        })
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        LIVE.with(|l| l.borrow_mut().1.retain(|s| s.0 != self.0));
+    }
+}
+
+/// Close each session this copy holds with `peer` that the peer's process
+/// before `boot` ran, a page since reloaded, and wait until each has ended:
+/// a reopen supersedes its own stale session, and never runs beside it
+/// (da-vvwzl). None when there was none; whether each ended in time.
+async fn supersede(ep: &Endpoint, peer: &str, boot: &str) -> Option<bool> {
+    let local = ep.id().to_string();
+    let stale = |s: &Live| {
+        s.1 == local && s.2 == peer && !s.3.is_empty() && !boot.is_empty() && s.3 != boot
+    };
+    let found = LIVE.with(|l| {
+        let live = l.borrow();
+        live.1
+            .iter()
+            .filter(|s| stale(s))
+            .for_each(|s| s.4.close(0u32.into(), b"superseded"));
+        live.1.iter().any(stale)
+    });
+    if !found {
+        return None;
+    }
+    let began = Instant::now();
+    while LIVE.with(|l| l.borrow().1.iter().any(stale)) {
+        if began.elapsed() > idle() / 4 {
+            return Some(false);
+        }
+        sleep(Duration::from_millis(20)).await;
+    }
+    Some(true)
+}
+
 async fn session(
     store: &impl Store,
     ep: &Endpoint,
@@ -1547,6 +1721,8 @@ async fn session(
         obeys: true,
         wipe: order.clone().unwrap_or_default(),
         crosses: true,
+        boot: boot().into(),
+        sizes: true,
         version: store.version(),
     };
     // The connection kept from an earlier session with the peer, while it
@@ -1640,8 +1816,8 @@ async fn session(
         )
         .into());
     }
-    let carried;
-    let (label, added, met, round, waits, ends, sums, asks, keeps, crossing) = match reply {
+    let (carried, _running);
+    let (label, added, met, round, waits, ends, sums, asks, keeps, crossing, sizes) = match reply {
         Reply::Welcome {
             label,
             addr,
@@ -1653,6 +1829,8 @@ async fn session(
             asks,
             keeps,
             crosses,
+            boot: theirs,
+            sizes,
             version,
         } => {
             // Across a sync floor no entry op moves either way (da-ryhmi),
@@ -1689,6 +1867,10 @@ async fn session(
                 return Err(closed_carried(&label));
             }
             carried = Served::new(store, &id, true);
+            // A session the peer's process before this one dialed, still
+            // served here, ends first (da-vvwzl).
+            supersede(ep, &id, &theirs).await;
+            _running = Running::new(ep, &id, &theirs, &conn);
             // Its own handshake may refuse too (a paused copy): only then
             // does it leave. Given the invite, it marks where this copy was
             // admitted, so a join cut short before any op applies resumes
@@ -1714,7 +1896,7 @@ async fn session(
             };
             match admitted.await {
                 Ok(added) => (
-                    label, added, known, round, waits, ends, sums, asks, keeps, crossing,
+                    label, added, known, round, waits, ends, sums, asks, keeps, crossing, sizes,
                 ),
                 Err(e) => {
                     let busy = e
@@ -1746,6 +1928,7 @@ async fn session(
     rep.ends = ends;
     rep.sums = sums;
     rep.asks = asks && self::asks();
+    rep.sizes = sizes && rep.asks;
     // The floor's words, and whether the acceptor takes the records alone.
     if let Some((why, crosses)) = crossing {
         let done = match crosses {
@@ -2031,6 +2214,8 @@ pub async fn diff(store: &impl Store, ep: &Endpoint, addr: EndpointAddr) -> Resu
         obeys: false,
         wipe: Vec::new(),
         crosses: false,
+        boot: String::new(),
+        sizes: false,
         version: store.version(),
     };
     put_json(&mut s, &hello).await?;
@@ -2190,6 +2375,16 @@ async fn answer(
         }
     };
     let hello: Hello = get_json(&mut r, MAX_RECORDS).await?;
+    // A session the dialer's process before this one left open here, dialed
+    // or served, ends first (da-vvwzl): a page reloaded dials again long
+    // before that connection times out, and was refused as carried until it
+    // did. One that will not end in time stands, and refuses this.
+    let carried = match supersede(ep, &id, &hello.boot).await {
+        Some(true) => store.carries(&id),
+        Some(false) => true,
+        None => carried,
+    };
+    let _running = Running::new(ep, &id, &hello.boot, conn);
     // A diff admits no one: it answers a member this copy holds, redeems
     // no invite, and asks for no records to admit one it has not heard of.
     let diff = conn.alpn() == DIFF;
@@ -2316,6 +2511,8 @@ async fn answer(
         asks: asks(),
         keeps: true,
         crosses: !before,
+        boot: boot().into(),
+        sizes: true,
         version: store.version(),
     };
     put_json(&mut s, &welcome).await?;
@@ -2326,6 +2523,7 @@ async fn answer(
     rep.ends = hello.ends;
     rep.sums = hello.sums;
     rep.asks = hello.asks && asks();
+    rep.sizes = hello.sizes && rep.asks;
     rep.kept = using.is_some();
     if diff {
         let theirs: String = get_json(&mut r, MAX_HELLO).await?;
@@ -2794,652 +2992,4 @@ async fn bind_for(secret: [u8; 32], net: &Net, alpns: Vec<Vec<u8>>) -> Result<En
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::{json, Value};
-
-    /// Whether this version reads a frame the previous one wrote, and writes
-    /// it back with every field that one reads.
-    type Reads = fn(&Value) -> Result<(), String>;
-
-    fn reads<T: Serialize + DeserializeOwned>(old: &Value) -> Result<(), String> {
-        let t: T = serde_json::from_value(old.clone()).map_err(|e| format!("unread: {e}"))?;
-        let new = serde_json::to_value(t).map_err(|e| e.to_string())?;
-        match lacks(&new, old, "", true) {
-            None => Ok(()),
-            Some(at) => Err(format!(
-                "written back without {at} as the previous version has it"
-            )),
-        }
-    }
-
-    /// Where `new` lacks something of `old`: a key or an element, or with
-    /// `values` a value it holds.
-    fn lacks(new: &Value, old: &Value, at: &str, values: bool) -> Option<String> {
-        match (new, old) {
-            (Value::Object(n), Value::Object(o)) => o.iter().find_map(|(k, v)| {
-                let at = format!("{at}/{k}");
-                n.get(k)
-                    .map_or(Some(at.clone()), |n| lacks(n, v, &at, values))
-            }),
-            (Value::Array(n), Value::Array(o)) if !values || n.len() == o.len() => {
-                o.iter().enumerate().find_map(|(i, o)| {
-                    let at = format!("{at}/{i}");
-                    n.get(i)
-                        .map_or(Some(at.clone()), |n| lacks(n, o, &at, values))
-                })
-            }
-            _ => (values && new != old).then(|| format!("{at} = {old}")),
-        }
-    }
-
-    fn kind<T: Serialize + DeserializeOwned>(
-        name: &'static str,
-        t: T,
-    ) -> (&'static str, Value, Reads) {
-        (name, serde_json::to_value(t).unwrap(), reads::<T>)
-    }
-
-    /// One frame of each kind, as this version writes it, every field set.
-    fn kinds() -> Vec<(&'static str, Value, Reads)> {
-        let addr = EndpointAddr::new(SecretKey::from_bytes(&[1; 32]).public())
-            .with_relay_url("https://relay.example/".parse().unwrap())
-            .with_ip_addr("192.0.2.1:4433".parse().unwrap());
-        let version = Version {
-            datum: "3.0.0-beta (440b271)".into(),
-            schema: 57,
-            floor: Some(56),
-        };
-        let line = r#"{"op":"set","endpoint":"e","seq":1}"#.to_string();
-        let vector: Vector = [("e".to_string(), 1)].into();
-        let digest: Digest = [("h".to_string(), "ab12".to_string())].into();
-        vec![
-            kind(
-                "hello",
-                Hello {
-                    label: "laptop".into(),
-                    addr: addr.clone(),
-                    invite: Some("secret".into()),
-                    chain: Some("chain".into()),
-                    holds: 3,
-                    proves: true,
-                    typed: true,
-                    busy: true,
-                    known: vec![addr.clone()],
-                    round: ROUND,
-                    waits: true,
-                    ends: true,
-                    sums: true,
-                    asks: true,
-                    keeps: true,
-                    obeys: true,
-                    wipe: vec![line.clone()],
-                    crosses: true,
-                    version: version.clone(),
-                },
-            ),
-            kind(
-                "welcome",
-                Reply::Welcome {
-                    label: "phone".into(),
-                    addr: addr.clone(),
-                    known: vec![addr.clone()],
-                    round: ROUND,
-                    waits: true,
-                    ends: true,
-                    sums: true,
-                    asks: true,
-                    keeps: true,
-                    crosses: true,
-                    version,
-                },
-            ),
-            kind("refused", Reply::Refused("unknown invite".into())),
-            kind(
-                "refusal",
-                Reply::Refusal {
-                    why: "invite already used".into(),
-                    kind: Why::InviteUsed,
-                },
-            ),
-            kind("prove", Reply::Prove),
-            kind("wipe", Reply::Wipe(vec![line.clone()])),
-            kind(
-                "why",
-                [
-                    Why::UnknownInvite,
-                    Why::InviteUsed,
-                    Why::InviteExpired,
-                    Why::Paused,
-                    Why::NotMember,
-                    Why::Busy,
-                    Why::Wiped,
-                    Why::Upgrade,
-                    Why::Other,
-                ],
-            ),
-            kind("records", vec![line]),
-            kind("vector", vector.clone()),
-            kind(
-                "ask",
-                Ask {
-                    vector,
-                    provisional: [("e".to_string(), vec![[2, 3]])].into(),
-                },
-            ),
-            kind("hash", "ab12".to_string()),
-            kind("digest", Some(digest)),
-            kind("hids", vec!["h".to_string()]),
-            kind(
-                "ticket",
-                Ticket {
-                    addrs: vec![addr],
-                    secret: "secret".into(),
-                    about: About {
-                        from: Some("laptop".into()),
-                        chain: Some("chain".into()),
-                        expires: Some(1_700_000_000),
-                        db: Some("home".into()),
-                        role: Some("reader".into()),
-                        fields: Some(vec!["coffee".into()]),
-                        agent: None,
-                    },
-                },
-            ),
-        ]
-    }
-
-    const FRAMES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/frames.json");
-
-    fn recorded(now: &[(&'static str, Value, Reads)]) -> BTreeMap<String, Value> {
-        now.iter()
-            .map(|(k, v, _)| (k.to_string(), v.clone()))
-            .collect()
-    }
-
-    /// What the recorded frames `old` say of this version's `now`: a kind it
-    /// no longer reads or writes back, or else a kind or a key path it writes
-    /// that `old` lacks, which a later release could drop unseen (da-igio7).
-    fn drift(old: &BTreeMap<String, Value>, now: &[(&str, Value, Reads)]) -> Result<(), String> {
-        let broken: Vec<String> = old
-            .iter()
-            .filter_map(|(name, frame)| match now.iter().find(|k| k.0 == name) {
-                None => Some(format!("{name}: no longer written")),
-                Some((_, _, reads)) => reads(frame).err().map(|e| format!("{name}: {e}")),
-            })
-            .collect();
-        if !broken.is_empty() {
-            return Err(format!(
-                "a frame is no longer additive, so a copy one version apart cannot sync with \
-                 this one; make it additive, or bump ALPN on purpose and record the frames \
-                 again (the crate doc, «Versions»):\n{}",
-                broken.join("\n")
-            ));
-        }
-        let gained: Vec<String> = now
-            .iter()
-            .filter_map(|(name, frame, _)| match old.get(*name) {
-                None => Some(format!("{name}: a new kind")),
-                Some(was) => lacks(was, frame, "", false).map(|at| format!("{name}: {at}")),
-            })
-            .collect();
-        if !gained.is_empty() {
-            return Err(format!(
-                "a frame gained a field: record the frames again \
-                 (DATUM_SYNC_RECORD_FRAMES=1; the diff only adds):\n{}",
-                gained.join("\n")
-            ));
-        }
-        Ok(())
-    }
-
-    /// A copy one version apart reads every frame this one writes, and this
-    /// one every frame it writes (da-2bnr6): the previous version's frames,
-    /// kept in `tests/frames.json`, read here, and come back with every field
-    /// they had. A kind there that this version no longer writes fails too,
-    /// and so does a kind or a field it writes that the file lacks.
-    #[test]
-    fn frames_of_the_previous_version_read_both_ways() {
-        let now = kinds();
-        if std::env::var_os("DATUM_SYNC_RECORD_FRAMES").is_some() {
-            let text = serde_json::to_string_pretty(&recorded(&now)).unwrap();
-            std::fs::write(FRAMES, text + "\n").unwrap();
-            return;
-        }
-        let old = serde_json::from_str(&std::fs::read_to_string(FRAMES).unwrap()).unwrap();
-        if let Err(e) = drift(&old, &now) {
-            panic!("{e}");
-        }
-    }
-
-    /// A field this version writes and the recorded frames lack fails until
-    /// they are recorded again, and recording them only adds (da-igio7).
-    #[test]
-    fn a_field_the_frames_lack_fails_until_recorded() {
-        #[derive(Serialize, Deserialize)]
-        struct Gained {
-            #[serde(flatten)]
-            hello: Hello,
-            #[serde(default)]
-            gained: bool,
-        }
-        let old = serde_json::from_str(&std::fs::read_to_string(FRAMES).unwrap()).unwrap();
-        let mut now = kinds();
-        let at = now.iter().position(|k| k.0 == "hello").unwrap();
-        let hello = serde_json::from_value(now[at].1.clone()).unwrap();
-        now[at] = kind(
-            "hello",
-            Gained {
-                hello,
-                gained: true,
-            },
-        );
-        let e = drift(&old, &now).unwrap_err();
-        assert!(
-            e.contains("a frame gained a field") && e.contains("hello: /gained"),
-            "{e}"
-        );
-        let again = recorded(&now);
-        for (name, was) in &old {
-            assert_eq!(lacks(&again[name], was, "", true), None, "{name}");
-        }
-        drift(&again, &now).unwrap();
-    }
-
-    /// A link a paste wrapped, a line break or a space anywhere in it, reads
-    /// as the link (da-uss21).
-    #[test]
-    fn a_wrapped_link_reads_as_the_link() {
-        let about = About {
-            from: Some("laptop".into()),
-            ..Default::default()
-        };
-        let link = Ticket {
-            addrs: vec![],
-            secret: "s".into(),
-            about,
-        }
-        .link()
-        .unwrap();
-        for at in [8, JOIN.len() + 5, link.len() - 3] {
-            let wrapped = format!(" {}\n {}\t", &link[..at], &link[at..]);
-            let t = Ticket::decode(&wrapped).unwrap();
-            assert_eq!(t.about.from.as_deref(), Some("laptop"), "{wrapped:?}");
-        }
-    }
-
-    /// A ticket says its database and whom it admits, and a ticket made
-    /// before it said them decodes with neither (da-wm9wb).
-    #[test]
-    fn a_ticket_says_its_database_and_role_and_an_old_one_neither() {
-        let old = BASE32_NOPAD
-            .encode(br#"{"addrs":[],"secret":"s","from":"laptop","chain":"c","expires":1}"#);
-        let t = Ticket::decode(&format!("{JOIN}{old}")).unwrap();
-        assert_eq!(t.about.from.as_deref(), Some("laptop"));
-        assert_eq!(
-            (t.about.db, t.about.role, t.about.fields),
-            (None, None, None)
-        );
-        let about = About {
-            db: Some("home".into()),
-            role: Some("reader".into()),
-            fields: Some(vec!["coffee".into(), "tea".into()]),
-            ..Default::default()
-        };
-        let link = Ticket {
-            addrs: vec![],
-            secret: "s".into(),
-            about,
-        }
-        .link()
-        .unwrap();
-        let t = Ticket::decode(&link).unwrap();
-        assert_eq!(t.about.db.as_deref(), Some("home"));
-        assert_eq!(t.about.role.as_deref(), Some("reader"));
-        assert_eq!(t.about.fields, Some(vec!["coffee".into(), "tea".into()]));
-        // Absent, none is written: a member's ticket of before reads the same.
-        let bare = Ticket {
-            addrs: vec![],
-            secret: "s".into(),
-            about: About::default(),
-        };
-        assert_eq!(
-            serde_json::to_string(&bare).unwrap(),
-            r#"{"addrs":[],"secret":"s"}"#
-        );
-    }
-
-    /// Two copies that speak different ALPNs are told so in a sentence, on
-    /// the side that dials and the side that answers (da-2bnr6).
-    #[cfg(not(target_family = "wasm"))]
-    #[tokio::test]
-    async fn another_protocol_is_said_in_words() {
-        let net = Net::Local("127.0.0.1:0".parse().unwrap());
-        let this = bind([1; 32], &net).await.unwrap();
-        let other = Endpoint::builder(presets::Minimal)
-            .relay_mode(RelayMode::Disabled)
-            .clear_ip_transports()
-            .bind_addr("127.0.0.1:0".parse::<std::net::SocketAddr>().unwrap())
-            .unwrap()
-            .secret_key(SecretKey::from_bytes(&[2; 32]))
-            .alpns(vec![b"datum/sync/3".to_vec()])
-            .bind()
-            .await
-            .unwrap();
-        let answering = async { accepted(other.accept().await.unwrap()).await };
-        let (dialed, answered) =
-            tokio::join!(connect(&this, other.addr(), ALPN, dial_limit()), answering);
-        let e = dialed.err().unwrap();
-        assert_eq!(failure(&e), Some(Failure::Protocol));
-        let id = other.id().to_string();
-        assert_eq!(format!("{e:#}"), format!("{}: {OTHER}", short(&id)));
-        let e = answered.err().unwrap();
-        assert_eq!(
-            format!("{e:#}"),
-            format!("a copy dialed this one, and {OTHER}")
-        );
-    }
-
-    /// A login answers every message, refusing what its check refuses, and
-    /// waits on until one is taken (da-mzqs4); its link reads back.
-    #[cfg(not(target_family = "wasm"))]
-    #[tokio::test]
-    async fn a_login_refuses_until_one_message_is_taken() {
-        let net = Net::Local("127.0.0.1:0".parse().unwrap());
-        let cli = bind_login([3; 32], &net).await.unwrap();
-        let page = bind_dialer([4; 32], &net).await.unwrap();
-        let to = Login {
-            addr: cli.addr(),
-            nonce: "n1".into(),
-        };
-        let to = Login::decode(&to.link().unwrap()).unwrap();
-        assert_eq!(to.nonce, "n1");
-        let waiting = login_wait(&cli, |m| match m {
-            b"right" => Ok(m.to_vec()),
-            _ => bail!("not for this login"),
-        });
-        let sending = async {
-            let e = login_send(&page, &to, b"wrong").await.unwrap_err();
-            assert_eq!(
-                format!("{e:#}"),
-                "the CLI refused the sign-in: not for this login"
-            );
-            login_send(&page, &to, b"right").await
-        };
-        let (taken, sent) = tokio::join!(waiting, sending);
-        sent.unwrap();
-        assert_eq!(taken.unwrap(), b"right");
-    }
-
-    /// A copy one version apart keeps reading a refusal (da-b6xh6): the
-    /// frames below are what a copy before it sends and reads.
-    #[test]
-    fn a_refusal_reads_across_one_version() {
-        let addr = EndpointAddr::new(SecretKey::from_bytes(&[1; 32]).public());
-        // An older dialer says nothing of `typed`, and is refused in words.
-        let old: Hello = serde_json::from_value(json!({
-            "label": "old", "addr": addr, "invite": "s", "chain": "", "holds": 0
-        }))
-        .unwrap();
-        let reply = Reply::refusal(&old, Why::InviteUsed, "invite already used".into());
-        assert_eq!(
-            serde_json::to_value(&reply).unwrap(),
-            json!({"Refused": "invite already used"})
-        );
-        // A dialer that says so is refused with the kind.
-        let typed = Hello { typed: true, ..old };
-        let reply = Reply::refusal(&typed, Why::InviteUsed, "invite already used".into());
-        assert_eq!(
-            serde_json::to_value(&reply).unwrap(),
-            json!({"Refusal": {"why": "invite already used", "kind": "invite-used"}})
-        );
-        // One that says nothing of `proves`, a copy before da-2u95o, is
-        // never asked for its records and reads no kind it does not know.
-        assert!(!typed.proves);
-        let said = |hello: &Hello| {
-            serde_json::to_value(Reply::refusal(hello, Why::NotMember, "no".into())).unwrap()
-        };
-        assert_eq!(said(&typed)["Refusal"]["kind"], "other");
-        let proves = Hello {
-            proves: true,
-            ..typed
-        };
-        assert_eq!(said(&proves)["Refusal"]["kind"], "not-member");
-        // Nor one that says nothing of `busy`, a copy before da-h31wt.
-        let said = |hello: &Hello| {
-            serde_json::to_value(Reply::refusal(hello, Why::Busy, "busy".into())).unwrap()
-        };
-        assert_eq!(said(&proves)["Refusal"]["kind"], "other");
-        let busy = Hello {
-            busy: true,
-            ..proves
-        };
-        assert_eq!(said(&busy)["Refusal"]["kind"], "busy");
-        // Nor one that says nothing of a floor, a copy before da-ryhmi.
-        let said = |hello: &Hello| {
-            serde_json::to_value(Reply::refusal(hello, Why::Upgrade, "update".into())).unwrap()
-        };
-        assert_eq!(said(&busy)["Refusal"]["kind"], "other");
-        let floors = Hello {
-            version: Version {
-                floor: Some(0),
-                ..Version::default()
-            },
-            ..busy
-        };
-        assert_eq!(said(&floors)["Refusal"]["kind"], "upgrade");
-        // An older acceptor's refusal reads, and «unknown invite» still
-        // sends a redeemer on to the next address.
-        for (words, kind) in [
-            ("unknown invite", Why::UnknownInvite),
-            ("Error: unknown invite", Why::UnknownInvite),
-            ("invite already used", Why::Other),
-        ] {
-            let Reply::Refused(why) = serde_json::from_value(json!({ "Refused": words })).unwrap()
-            else {
-                panic!("{words}: not a refusal");
-            };
-            let e = refused(why, None);
-            assert_eq!(failure(&e), Some(Failure::Refused(kind)), "{words}");
-            assert_eq!(e.to_string(), format!("refused: {words}"));
-        }
-    }
-
-    /// A copy before da-3zqyv says nothing of what it runs, and its Hello
-    /// and Welcome still read; a newer copy says both beside the old fields.
-    #[test]
-    fn a_handshake_without_a_version_reads() {
-        let addr = EndpointAddr::new(SecretKey::from_bytes(&[1; 32]).public());
-        let old: Hello = serde_json::from_value(json!({
-            "label": "old", "addr": addr, "invite": null, "chain": null, "holds": 0, "typed": true
-        }))
-        .unwrap();
-        assert_eq!(old.version, Version::default());
-        let welcome = json!({"Welcome": {"label": "old", "addr": addr}});
-        let Reply::Welcome { version, .. } = serde_json::from_value(welcome).unwrap() else {
-            panic!("not a welcome");
-        };
-        assert_eq!(version, Version::default());
-        let new = Hello {
-            version: Version {
-                datum: "3.0.900-beta (abc1234)".into(),
-                schema: 57,
-                floor: None,
-            },
-            ..old
-        };
-        let said = serde_json::to_value(&new).unwrap();
-        assert_eq!(said["datum"], "3.0.900-beta (abc1234)");
-        assert_eq!(said["schema"], 57);
-        assert_eq!(said["label"], "old");
-    }
-
-    /// A copy below the other's sync floor is told to update, from either
-    /// side, and one at the floor or past it is not (da-ryhmi).
-    #[test]
-    fn a_copy_below_a_floor_is_told_to_update() {
-        let v = |schema, floor| Version {
-            datum: String::new(),
-            schema,
-            floor,
-        };
-        let upgrade = format!(
-            "update datum to sync with new: it needs schema 80, this copy runs 79. {NO_RISK}"
-        );
-        let behind = format!(
-            "old runs schema 79, below this copy's sync floor 80: it must update datum to sync. {NO_RISK}"
-        );
-        let (old, new) = ((&v(79, Some(70)), "old"), (&v(80, Some(80)), "new"));
-        assert_eq!(
-            below_floor(old, new),
-            Some((upgrade.clone(), behind.clone()))
-        );
-        assert_eq!(
-            below_floor(new, old),
-            Some((behind.clone(), upgrade.clone()))
-        );
-        // The copy that must update is told the datum the other runs (da-esct2).
-        let named = Version {
-            datum: "3.5.2712 (abc1234)".into(),
-            ..v(80, Some(80))
-        };
-        let told = format!(
-            "update datum to sync with new: it needs schema 80, this copy runs 79 (new runs \
-             datum 3.5.2712). {NO_RISK}"
-        );
-        assert_eq!(
-            below_floor(old, (&named, "new")).map(|w| w.0),
-            Some(told.clone())
-        );
-        assert_eq!(below_floor((&named, "new"), old).map(|w| w.1), Some(told));
-        for at in [v(80, Some(70)), v(81, None)] {
-            assert_eq!(below_floor((&at, "at"), new), None);
-            assert_eq!(below_floor(new, (&at, "at")), None);
-        }
-        // The refusal reads in its words alone: they name the other copy.
-        let e = refused(upgrade.clone(), Some(Why::Upgrade));
-        assert_eq!(e.to_string(), upgrade);
-        // A copy before da-95avu says nothing of the risk, and it is added.
-        let e = refused("old runs schema 79".into(), Some(Why::Upgrade));
-        assert_eq!(e.to_string(), format!("old runs schema 79. {NO_RISK}"));
-    }
-
-    /// A verify between copies that hold different ops is no verdict, and
-    /// names each one ahead (da-t3ey2); over the same ops it is one.
-    #[test]
-    fn a_verify_is_a_mismatch_only_over_the_same_ops() {
-        let v = |seqs: &[(&str, i64)]| -> Vector {
-            seqs.iter().map(|(e, s)| (e.to_string(), *s)).collect()
-        };
-        let (mine, theirs) = (v(&[("a", 3), ("b", 1)]), v(&[("b", 2), ("c", 0)]));
-        assert_eq!(
-            verdict("B", false, &mine, &theirs, None),
-            (
-                None,
-                "not verified: this copy is 3 changes ahead of B, \
-                 B is 1 change ahead of this copy"
-                    .into()
-            )
-        );
-        assert_eq!(
-            verdict("B", false, &mine, &mine, None),
-            (Some(false), "verify MISMATCH".into())
-        );
-        assert_eq!(
-            verdict("B", true, &mine, &theirs, None),
-            (Some(true), "verify ok".into())
-        );
-        // A copy that changed under the verify: hashes that differ are no
-        // verdict either (da-o2arv), and ones that agree still are.
-        assert_eq!(
-            verdict("B", false, &mine, &mine, Some("B")),
-            (None, "not verified: B changed as it verified".into())
-        );
-        assert_eq!(
-            verdict("B", true, &mine, &mine, Some("this copy")),
-            (Some(true), "verify ok".into())
-        );
-    }
-
-    /// A dial gave way to a session between the two copies whether it
-    /// closed itself or the peer refused it, by the words the peer sends;
-    /// a refusal as busy applying is no such dial (da-mghh3).
-    #[test]
-    fn a_dial_gave_way_closed_or_refused_and_not_when_busy_applying() {
-        assert!(gave_way(&closed_carried("phone")));
-        let sent = |why: &str| format!("{:#}", anyhow!(why.to_string()));
-        assert!(gave_way(&refused(sent(CARRIED_WHY), Some(Why::Busy))));
-        assert!(!gave_way(&refused(sent(BUSY_WHY), Some(Why::Busy))));
-        let busy = Failure::Refused(Why::Busy);
-        let by_this = anyhow!(BUSY_WHY).context(Failed(busy, "refused x".into()));
-        assert!(refused_applying(&by_this));
-        assert!(!refused_applying(&Failed(busy, "x: closed".into()).into()));
-        assert!(!gave_way(&refused(sent(CARRIED_WHY), Some(Why::Other))));
-    }
-
-    /// A session waits 60 s on a silent peer, and only a test says less:
-    /// the environment natively, [`IDLE_S`] in datum.day (da-eqjri).
-    #[test]
-    fn idle_is_a_minute_unless_a_test_says() {
-        assert_eq!(env::<u64>("DATUM_SYNC_TIMEOUT_S"), None, "set for this run");
-        assert_eq!(idle(), Duration::from_secs(60));
-        assert_eq!(idle_of(0), Duration::from_secs(60));
-        assert_eq!(idle_of(4), Duration::from_secs(4));
-    }
-
-    /// A dial waits as long as a session unless a test says less, and
-    /// saying it leaves the session's limit alone (da-c6v27).
-    #[test]
-    fn a_dial_waits_as_long_as_a_session_unless_a_test_says() {
-        assert_eq!(
-            env::<u64>("DATUM_SYNC_DIAL_TIMEOUT_S"),
-            None,
-            "set for this run"
-        );
-        assert_eq!(dial_limit(), idle());
-        assert_eq!(dial_limit_of(None), idle());
-        assert_eq!(dial_limit_of(Some(0)), idle());
-        assert_eq!(dial_limit_of(Some(3)), Duration::from_secs(3));
-        assert_eq!(idle(), Duration::from_secs(60));
-    }
-
-    /// A dial a person waits on is short, a test's limit still says.
-    #[test]
-    fn an_asked_dial_is_short_unless_a_test_says() {
-        assert_eq!(asked_limit_of(None), ASKED);
-        assert_eq!(asked_limit_of(Some(0)), ASKED);
-        assert_eq!(asked_limit_of(Some(1)), Duration::from_secs(1));
-        assert_eq!(asked_limit_of(Some(9)), Duration::from_secs(9));
-        assert!(ASKED < idle());
-    }
-
-    /// datum.day's endpoint names n0's relays with no trailing dot, which
-    /// WebKit refuses a certificate for, and dials a peer's dotted relay by
-    /// the same spelling (da-fbx2s).
-    #[test]
-    fn the_browser_names_n0_relays_without_the_dot() {
-        let dotted = iroh::defaults::prod::default_relay_map().urls::<Vec<RelayUrl>>();
-        assert!(dotted.iter().all(|u| u.host_str().unwrap().ends_with('.')));
-        let relays = n0_relays();
-        let hosts: Vec<_> = relays.iter().map(|u| u.host_str().unwrap()).collect();
-        assert_eq!(hosts.len(), dotted.len(), "{hosts:?}");
-        assert!(hosts.iter().all(|h| !h.ends_with('.')), "{hosts:?}");
-        assert!(hosts.contains(&"euc1-1.relay.n0.iroh.link"), "{hosts:?}");
-
-        let euc: RelayUrl = "https://euc1-1.relay.n0.iroh.link./".parse().unwrap();
-        let addr = EndpointAddr::new(SecretKey::from_bytes(&[1; 32]).public())
-            .with_relay_url(euc)
-            .with_ip_addr("192.0.2.1:4433".parse().unwrap());
-        let addr = undotted_addr(addr);
-        let relays: Vec<_> = addr.relay_urls().map(|u| u.to_string()).collect();
-        assert_eq!(relays, ["https://euc1-1.relay.n0.iroh.link/"]);
-        assert_eq!(addr.ip_addrs().count(), 1);
-        let plain: RelayUrl = "https://relay.example:3340/".parse().unwrap();
-        assert_eq!(undotted(&plain), plain);
-        let pathy: RelayUrl = "https://relay.example.:3340/relay.example./x"
-            .parse()
-            .unwrap();
-        let want = "https://relay.example:3340/relay.example./x";
-        assert_eq!(undotted(&pathy).to_string(), want);
-    }
-}
+mod tests;
