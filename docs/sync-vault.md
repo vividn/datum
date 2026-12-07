@@ -229,8 +229,9 @@ connects at once each write one; the fold takes the earlier, and the copy that o
 as above. After connecting, a copy
 checks the folder holds its chain's `keys/` records where the chain holds any, and says why when it does not (an
 empty folder, or another vault); datum.day, whose connect lists nothing, checks at its first pull. `keep` still
-takes a pasted grant, refusing a `names_key` that is not the chain's. The kept grant keeps a copy of the key,
-which datum.day's leader reads.
+takes a pasted grant, refusing a `names_key` that is not the chain's, and one that is the chain's still waits for
+the seal to this copy. The kept grant keeps a copy of the key, written by `keep` and each exchange; the hidden
+`grant`, which datum.day's leader reads to reach the store, writes nothing, to the grant or the chain (da-hftu5).
 
 The names key never rotates, and is sealed to every holder, filtered or not: so a name in the folder must encode
 nothing a filtered reader may not learn, and today's (the chain, an audience, an endpoint) do not. A future name

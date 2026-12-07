@@ -94,14 +94,9 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
             let _ = names;
         }
         SyncVaultAct::Forget => println!("{}", db.vault_store_forget()?.unwrap_or(Value::Null)),
-        SyncVaultAct::Grant => {
-            let mut kept = db.vault_store()?;
-            if let Some(k) = kept.as_mut() {
-                channel::names_key(db, k)?;
-                db.vault_store_keep(k)?;
-            }
-            println!("{}", kept.unwrap_or(Value::Null))
-        }
+        // Writes nothing, to the chain or the grant: the names key is the
+        // exchange's to resolve, `apply` and `push` (da-hftu5).
+        SyncVaultAct::Grant => println!("{}", db.vault_store()?.unwrap_or(Value::Null)),
         SyncVaultAct::Apply | SyncVaultAct::Push => {
             let mut kept = db
                 .vault_store()?
@@ -651,5 +646,30 @@ pub(crate) mod s3 {
             disconnect(&db, &kept).unwrap();
             assert_eq!(db.vault_store().unwrap(), None);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `grant` changes nothing: in an open chain with no pin, where a full
+    /// member's exchange would set one, it writes no record (da-hftu5).
+    #[test]
+    fn grant_writes_no_chain_record() {
+        let db = Db::open_in_memory().unwrap();
+        let genesis = json!({"type": "genesis", "chain": "c1", "admins": [], "label": "a"});
+        db.sync_chain_write(genesis, true).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        db.vault_store_keep(&json!({"store": "local", "path": dir.path()}))
+            .unwrap();
+        let kept = db.vault_store().unwrap();
+        run(&db, SyncVaultAct::Grant).unwrap();
+        assert_eq!(db.sync_chain().unwrap().vault_names_commit(), None);
+        assert_eq!(db.vault_store().unwrap(), kept, "the grant unchanged");
+        // The exchange it leaves the key to sets the pin.
+        let mut kept = kept.unwrap();
+        channel::names_key(&db, &mut kept).unwrap();
+        assert!(db.sync_chain().unwrap().vault_names_commit().is_some());
     }
 }

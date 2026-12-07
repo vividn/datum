@@ -1572,13 +1572,17 @@ pub enum SyncVaultAct {
     /// Hidden: `datum sync vault keep [--admin-key <FILE>]` — keep the grant
     /// on stdin, JSON, as datum.day connects: the page runs the Allow and the
     /// exchange. In a locked chain with no vault pin yet, the key file signs
-    /// the pin (da-jwhg0).
+    /// the pin (da-jwhg0). A `names_key` the grant carries is refused unless
+    /// it is the chain's, and even then reaches the folder only once the
+    /// chain seals it to this copy: only the seal says the store the pin
+    /// names (da-hftu5).
     Keep { admin_key: Option<String> },
     /// Hidden: `datum sync vault forget` — forget the grant and print it,
     /// for datum.day to revoke, which has the network the CLI lacks there.
     Forget,
     /// Hidden: `datum sync vault grant` — the grant kept, secret and names
     /// key whole, for datum.day's leader to reach the store with (da-zi3ix).
+    /// It writes nothing: `apply` and `push` resolve the names key (da-hftu5).
     Grant,
     /// Hidden: `datum sync vault apply` — datum.day's pull: stdin
     /// `{"listing", "got"}`, the store's names and the blobs got; prints the

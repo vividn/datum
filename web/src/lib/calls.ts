@@ -277,7 +277,7 @@ export function vaultForgetArgv(): string[] {
 	return ['sync', 'vault', 'forget'];
 }
 
-/** The grant kept, its secret and names key whole, for the leader to reach the vault with (da-zi3ix). */
+/** The grant kept, its secret whole, for the leader to reach the vault with (da-zi3ix); it writes nothing (da-hftu5). */
 export function vaultGrantArgv(): string[] {
 	return ['sync', 'vault', 'grant'];
 }
@@ -297,8 +297,6 @@ export interface VaultGrant {
 	store: string;
 	client_id?: string;
 	refresh_token?: string;
-	/** The chain's, once this copy holds it; absent while it waits for a full member's (da-jwhg0). */
-	names_key?: string;
 }
 
 /** What `vaultApplyArgv` answers: the names to get first, or the pull done, `opened` bundles read. */

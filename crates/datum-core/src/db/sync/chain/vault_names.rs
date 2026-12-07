@@ -34,7 +34,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::Utc;
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -209,7 +208,8 @@ const MOVED: &str = "the sync vault's pin moved: this chain now names another na
      A full member wrote a record dated before the first, or two connected first at once. Refused: \
      if the move is wanted, `datum sync vault disconnect` and connect again";
 
-/// A `vault_names` record sealing `names` to `to`, unsigned.
+/// A `vault_names` record sealing `names` to `to`, unsigned. No `created`:
+/// the fold reads none, and the op's HLC dates it (da-hftu5).
 fn vault_names_record(chain: &str, names: &Names, to: &str) -> Result<Value> {
     let payload =
         json!({"names_key": hex(&names.key), "store": names.store, "salt": hex(&names.salt)});
@@ -218,7 +218,7 @@ fn vault_names_record(chain: &str, names: &Names, to: &str) -> Result<Value> {
     Ok(json!({
         "type": "vault_names", "v": SEAL_V, "chain": chain, "to": to, "eph": eph,
         "sealed": sealed, "key": names_commit(&names.key),
-        "store": store_commit(&names.salt, &names.store), "created": Utc::now().to_rfc3339(),
+        "store": store_commit(&names.salt, &names.store),
     }))
 }
 
@@ -282,6 +282,9 @@ impl Db {
         Ok(())
     }
 
+    /// Writes a chain record: `names`, the key and store this copy opened,
+    /// sealed to the holder `to`, unsigned. A message, since the pin is set
+    /// already; [`Db::vault_names_seal_new_holders`] alone calls it.
     fn vault_names_seal(&self, chain: &str, names: &Names, to: &str) -> Result<()> {
         self.sync_chain_write(vault_names_record(chain, names, to)?, true)
     }
