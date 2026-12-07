@@ -1347,6 +1347,62 @@ fn a_pin_dated_before_the_first_and_folded_after_it_is_refused() {
     assert_eq!(joins(&a, &kept), kb);
 }
 
+/// `copy` connects `kept` as `sync vault keep` does: its names key, then the
+/// grant kept for the daemon's exchanges.
+fn connects(copy: &Db, kept: &Value) -> [u8; 32] {
+    let mut kept = kept.clone();
+    let Names::Key(k) = channel::names_key(copy, &mut kept).unwrap() else {
+        panic!("waits");
+    };
+    copy.vault_store_keep(&kept).unwrap();
+    k
+}
+
+/// Two full members connecting first at once, nothing synced between, each
+/// set a pin and remember it. Once they sync, the one whose record folds
+/// second is refused by its next exchange, in words that name the case and
+/// the way out; its disconnect and connect take the first's pin, and it
+/// reads the first's bundles (da-ac3s4).
+#[test]
+fn of_two_first_connects_at_once_the_second_is_refused_until_it_connects_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let kept = json!({"store": "local", "path": dir.path().join("vault")});
+    let [a, b] = members();
+    let (ka, kb) = (connects(&a, &kept), connects(&b, &kept));
+    assert_ne!(ka, kb, "each set a pin of its own");
+    records(&a, &b);
+    records(&b, &a);
+    let commit = |c: &Db| {
+        c.sync_chain()
+            .unwrap()
+            .vault_names_commit()
+            .unwrap()
+            .0
+            .to_string()
+    };
+    assert_eq!(commit(&a), commit(&b), "one fold, on both");
+    let (first, second, k) = match commit(&a) == chain::names_commit(&ka) {
+        true => (&a, &b, ka),
+        false => (&b, &a, kb),
+    };
+    assert_eq!(commit(first), chain::names_commit(&k));
+    log(first, "coffee");
+    channel::exchange_kept(first).unwrap();
+    let e = channel::exchange_kept(second).unwrap_err().to_string();
+    for w in [
+        "pin moved",
+        "two connected first at once",
+        "`datum sync vault disconnect` and connect again",
+    ] {
+        assert!(e.contains(w), "{w}: {e}");
+    }
+    assert!(!has(second, "coffee"), "refused, it read nothing");
+    second.vault_store_forget().unwrap();
+    assert_eq!(connects(second, &kept), k, "it holds the first's pin");
+    channel::exchange_kept(second).unwrap();
+    assert!(has(second, "coffee"), "it reads the first's bundles");
+}
+
 /// The admin key `[9; 32]`'s signature on `r`.
 fn by_admin(mut r: Value) -> Value {
     r["sig"] = chain::sign_ed25519(&r, &[9; 32]).into();

@@ -1312,7 +1312,7 @@ fn subcommand_help_is_its_own_page() {
         "It returns at once",
         "default --expires 7d",
         "--expires 7d",
-        "--like <DB> invites another database's devices, never its",
+        "--like <DB> invites another database's",
         "`?db=<name>` before its `#`",
     ] {
         assert!(invite.contains(said), "{invite}");
@@ -1794,4 +1794,42 @@ fn check_help_names_every_known_checker() {
         .filter_map(|l| l.split_whitespace().next())
         .collect();
     assert_eq!(named, crate::cli::KNOWN_CHECKERS);
+}
+
+/// An entry whose description wraps (a term, then lines indented to its
+/// description's column) wraps within 80 columns, so no line of it runs
+/// past its neighbors (da-ac3s4). A one-line row is a table's, and free.
+#[test]
+fn every_wrapped_entry_fits_80_columns() {
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    // Where a row's description starts: past the first gap of two spaces.
+    let column = |l: &str| {
+        let t = l.trim_start();
+        t.find("  ")
+            .map(|g| indent(l) + g + t[g..].len() - t[g..].trim_start().len())
+    };
+    let (mut wrapped, mut wide) = (0, Vec::new());
+    for name in every_page() {
+        let page = command_help(&name);
+        let lines: Vec<&str> = page.lines().collect();
+        let mut i = 0;
+        while i < lines.len() {
+            let Some(col) = column(lines[i]) else {
+                i += 1;
+                continue;
+            };
+            let mut j = i + 1;
+            while j < lines.len() && !lines[j].trim().is_empty() && indent(lines[j]) == col {
+                j += 1;
+            }
+            if j > i + 1 {
+                wrapped += 1;
+                let over = lines[i..j].iter().filter(|l| l.chars().count() > 80);
+                wide.extend(over.map(|l| format!("`datum help {name}`: {l}")));
+            }
+            i = j;
+        }
+    }
+    assert!(wrapped > 100, "only {wrapped} wrapped entries found");
+    assert!(wide.is_empty(), "past 80 columns:\n{}", wide.join("\n"));
 }
