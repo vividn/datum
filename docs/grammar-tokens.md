@@ -886,7 +886,8 @@ quietly act on something you logged this morning.
 
 `datum get <id>::<name>` prints one value of the entry alone on stdout: a
 column (`hid`, `state`, …), `.x.y` into the state, anything else into
-`data`. `::name` alone reads the last entry. A further `::` is a hop:
+`data`. `::name` alone reads `_LAST`, what the last command wrote or printed (a
+`get` included), and refuses, listing them, where that was several entries. A further `::` is a hop:
 `<id>::state::<name>` follows the state to the entry it refers to (a `:`
 state is that slug, a bare one goes through the spec's state lookup field)
 and reads `<name>` there, up to 8 hops. A data key hops the same way when

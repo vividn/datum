@@ -442,9 +442,35 @@ fn double_colon_is_refused_in_a_slug_body_and_a_field_name() {
     assert!(stderr.contains("cannot contain ':'"), "{stderr}");
 }
 
+/// da-5jjga: `_LAST` is what the last command wrote or printed; after a
+/// `get` of two entries `::name` refuses, saying why and naming both.
+#[test]
+fn an_empty_id_after_a_command_that_touched_several_refuses_naming_them() {
+    let env = Env::new();
+    env.ok(&["moment", "a"]);
+    env.ok(&["moment", "b"]);
+    let a = env.ok(&["get", "a::hid"]).trim_end().to_string();
+    let b = env.ok(&["get", "b::hid"]).trim_end().to_string();
+    env.ok(&["get", "a,b"]);
+    for piece in ["::hid", "_LAST::hid"] {
+        let stderr = env.err(&["get", piece]);
+        assert!(stderr.contains("touched several entries"), "{stderr}");
+        assert!(stderr.contains("<id>::hid"), "{stderr}");
+        assert!(!stderr.contains("is ambiguous"), "{stderr}");
+        assert!(stderr.contains(&a) && stderr.contains(&b), "{stderr}");
+    }
+    env.ok(&["get", "a"]);
+    assert_eq!(env.ok(&["get", "::hid"]), format!("{a}\n"));
+}
+
 #[test]
 fn get_help_documents_the_syntax_and_the_precedence() {
     let help = Env::new().ok(&["get", "--help"]);
+    assert!(
+        help.contains("the entry or entries the last command wrote or printed"),
+        "{help}"
+    );
+    assert!(help.contains("`::name` refuses"), "{help}");
     assert!(help.contains("<ID_OR_SLUG>::<NAME>"), "{help}");
     assert!(help.contains("always means the column"), "{help}");
     assert!(

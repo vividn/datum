@@ -173,7 +173,23 @@ fn project(piece: &str, db: &Db) -> Result<()> {
     let mut record = field.map(|f| db.collect(&f)).transpose()?;
     let names: Vec<&str> = names.split("::").collect();
     let (last, hops) = names.split_last().expect("split yields one piece");
-    let mut entry = datum_core::ids::resolve_quickid_single(db, id)?;
+    let mut entry = match datum_core::ids::resolve_quickid_single(db, id) {
+        // da-5jjga: `_LAST` holds what the last command wrote or printed,
+        // which may be several entries; say so, not that a prefix is ambiguous.
+        Err(datum_core::error::DatumError::AmbiguousPrefix { prefix, candidates })
+            if prefix == datum_core::ids::resolve::LAST_TOKEN =>
+        {
+            let listed: String = candidates
+                .iter()
+                .map(|c| format!("\n  {}\t{}", c.hid, c.slug))
+                .collect();
+            anyhow::bail!(
+                "the last command touched several entries, so name one as <id>::{}:{listed}",
+                names.join("::")
+            );
+        }
+        other => other?,
+    };
     let registry = (!hops.is_empty())
         .then(|| crate::commands::helpers::load_registry_opt(db))
         .flatten();
