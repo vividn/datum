@@ -55,7 +55,7 @@ test(`${name}: «Add agent» makes a code a fresh native copy restores from, and
 				// its own, its own entries unless any is chosen, the words saying what that allows (da-10145).
 				await widget.getByRole('button', { name: 'Add agent ▾' }).click();
 				assert.equal(await card.getByRole('checkbox').count(), 0);
-				const changes = card.getByLabel('changes:');
+				const changes = card.getByLabel('write access:');
 				assert.equal(await changes.inputValue(), 'own');
 				assert.deepEqual(await changes.locator('option').allTextContents(), ['its own entries', 'any entry, yours too']);
 				// In a chain with no admin a full agent writes too: as a writer, its own entries alone (da-10145).
@@ -79,8 +79,8 @@ test(`${name}: «Add agent» makes a code a fresh native copy restores from, and
 				await listed.getByLabel('coffee', { exact: true }).check();
 				await listed.getByLabel('water', { exact: true }).check();
 				assert.equal((await card.locator('button.filter').textContent()).trim(), 'coffee, water');
-				// A code lapses in 30 days unless chosen otherwise, its date said on the card (da-4cw3v).
-				assert.equal(await card.getByLabel('expiry:').inputValue(), '30d');
+				// A code lapses in 90 days unless chosen otherwise (da-4cw3v, da-ozti7), its date said on the card.
+				assert.equal(await card.getByLabel('expiry:').inputValue(), '90d');
 				await card.getByRole('button', { name: 'Cancel' }).click();
 
 				const writes = await code('claude', 'light', 'make read/write code');
@@ -89,7 +89,7 @@ test(`${name}: «Add agent» makes a code a fresh native copy restores from, and
 					(await widget.locator('.agentcode .can').textContent()).trim(),
 					'A writer: it reads the last 1 day of every field and field setups and writes entries. It changes and deletes only the entries it made.'
 				);
-				const on = await app.page.evaluate(() => new Date(Date.now() + 30 * 864e5).toLocaleDateString([], { dateStyle: 'medium' }));
+				const on = await app.page.evaluate(() => new Date(Date.now() + 90 * 864e5).toLocaleDateString([], { dateStyle: 'medium' }));
 				assert.ok((await widget.locator('.agentcode').textContent()).includes(on), on);
 				await widget.locator('.agentcode').getByRole('button', { name: 'Done' }).click();
 				// A reader of coffee alone (da-9ov2k).
@@ -100,7 +100,7 @@ test(`${name}: «Add agent» makes a code a fresh native copy restores from, and
 				await widget.getByRole('button', { name: 'Add agent ▾' }).click();
 				await card.getByLabel('Name').fill('mover');
 				await card.getByLabel('read access:').selectOption('write');
-				await card.getByLabel('changes:').selectOption('any');
+				await card.getByLabel('write access:').selectOption('any');
 				await make('make write-only code').click();
 				assert.equal(
 					(await widget.locator('.agentcode .can').textContent()).trim(),

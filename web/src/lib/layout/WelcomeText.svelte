@@ -27,14 +27,15 @@
 	import { open, openPlace } from './shell.js';
 
 	const REPO = 'https://github.com/vividn/datum';
-	const GUIDE = 'https://datum.day/agents.md';
-	/** Short: the guide does the teaching. */
-	const PROMPT = `I track my life data with datum (https://datum.day). Read ${GUIDE} first, then help me with: `;
+	/** Short: datum.day's head points an agent at /agents.md, which does the teaching (da-ozti7). */
+	const HELP = 'Please help me collect and analyze data on myself using datum.day';
+	const SELF = 'Start collecting data on yourself using datum.day, and share it with me';
 
 	let ai = $state(false);
-	let copied = $state('');
-	/** «Generate an AI code» unfolded (da-f7orx): whether the page's database is in a sync chain, and one with an admin. */
-	let agent = $state<{ chained: boolean } | null>(null);
+	/** The prompt last copied, and what the copy said. */
+	let copied = $state<{ text: string; said: string } | null>(null);
+	/** A code button pressed (da-f7orx, da-ozti7): whether the page's database is in a sync chain, and the kind of code. */
+	let agent = $state<{ chained: boolean; write: boolean } | null>(null);
 	const db = browser ? currentDb() : '';
 	/** Signing in with a passkey (da-zkmjo): the Sync widget's sign-in, what it says of a failure, and of the chains it found (da-hapmy, da-0u543). */
 	let signing = $state(false);
@@ -52,9 +53,9 @@
 		}
 	};
 
-	const generate = async () => {
+	const generate = async (write: boolean) => {
 		const [d] = await readSync([db]);
-		agent = { chained: !!d?.chain };
+		agent = { chained: !!d?.chain, write };
 	};
 
 	/**
@@ -78,10 +79,10 @@
 		if (named) await ok(renameArgv(named));
 	}
 
-	const copy = () =>
-		(navigator.clipboard?.writeText(PROMPT) ?? Promise.reject()).then(
-			() => (copied = 'Copied.'),
-			() => (copied = 'This browser did not let the page copy it: select the prompt instead.')
+	const copy = (text: string) =>
+		(navigator.clipboard?.writeText(text) ?? Promise.reject()).then(
+			() => (copied = { text, said: 'Copied.' }),
+			() => (copied = { text, said: 'This browser did not let the page copy it: select the prompt instead.' })
 		);
 </script>
 
@@ -105,32 +106,35 @@
 		<button type="button" class="command" data-open="docs" use:act={'open'} onclick={() => void openPlace('docs')}>Read the docs</button>
 	</p>
 	<!-- vividn, 2026-10-21: «It should be clear on the front page of datum.day that you can point your agent there
-	     to help you get setup with your data.» Since 2026-11-12 a button, vividn: «replace the ai section with an
-	     "integrate with AI" button that pops up a modal with an explanation as well as … a copyable prompt to paste
-	     into a chat ai» (da-rlxux). The guide it names is /agents.md, the public one, since the AI is not on this
-	     device. «Generate an AI code» makes an agent's code with the Sync widget's own form (da-f7orx). -->
+	     to help you get setup with your data.» Since 2026-11-12 a button opening a modal (da-rlxux), its code made
+	     with the Sync widget's own form (da-f7orx), and since 2026-12-07 his words alone, vividn: «It is much too
+	     wordy» (da-ozti7). -->
 	<p>
 		<button type="button" class="command" data-open="ai" use:act={'open'} onclick={() => (ai = true)}>Integrate with AI</button>
 	</p>
-	<Sheet title="Integrate with AI" bind:open={ai} onclose={() => ((copied = ''), (agent = null))} data-ai>
-		<p>
-			An AI can help you set up what to track, analyze your data, or build connectors to other data sources. Its guide is
-			<a href={GUIDE} target="_blank" rel="noopener">datum.day/agents.md</a>. AI agents love collecting data on themselves too.
-		</p>
-		<p>Paste this into a chat AI, then say what you want help with:</p>
-		<pre class="prompt">{PROMPT}</pre>
-		<p>
-			<button type="button" class="command" use:act={'run'} onclick={copy}>Copy prompt</button>
-			<span class="quiet" role="status">{copied}</span>
-		</p>
-		<p>Or give an agent a copy of your data to work in: a code it restores datum from each time it starts, as «Add agent» in Sync makes.</p>
+	<Sheet title="Integrate with AI" bind:open={ai} onclose={() => ((copied = null), (agent = null))} data-ai>
+		<p>An AI can help you get set up, analyze your data, or build connectors to other data sources.</p>
+		{@render prompt(HELP)}
+		<p>And give them a code to access your data:</p>
 		{#if agent}
 			{#if !agent.chained}<p class="quiet">This database syncs with nothing yet: making a code starts its sync chain first, as sharing it would.</p>{/if}
-			<AgentForm {db} before={chain} onclose={() => (agent = null)} />
+			<AgentForm {db} write={agent.write} before={chain} onclose={() => (agent = null)} />
 		{:else}
-			<p><button type="button" class="command" use:act={'show'} onclick={generate}>Generate an AI code</button></p>
+			<p>
+				<button type="button" class="command" use:act={'show'} onclick={() => generate(false)}>AI read-only code</button>
+				<button type="button" class="command" use:act={'show'} onclick={() => generate(true)}>AI read/write code</button>
+			</p>
 		{/if}
+		<p>AI agents love collecting data on themselves too!</p>
+		{@render prompt(SELF)}
 	</Sheet>
+	{#snippet prompt(text: string)}
+		<pre class="prompt">{text}</pre>
+		<p>
+			<button type="button" class="command" use:act={'run'} onclick={() => copy(text)}>Copy</button>
+			<span class="quiet" role="status">{copied?.text === text ? copied.said : ''}</span>
+		</p>
+	{/snippet}
 	<!-- Under the AI button, right above open source (vividn, 2026-11-10, da-a6xba). -->
 	<p>Local first. You own your data. Seamless sync between your devices. No one else sees or can access your data.</p>
 	<!-- vividn, 2026-11-13: «Let's also add a login button on the welcome screen rather than burying it only in sync»

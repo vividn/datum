@@ -3,7 +3,9 @@
 	it makes, with what the code lets the agent do and until when (da-4cw3v).
 	One component for the Sync widget and the welcome's «Integrate with AI»
 	modal (da-f7orx), so the two never drift: `before` is the modal's chain,
-	started where there is none, as a first share starts one.
+	started where there is none, as a first share starts one. The modal's two
+	buttons say the kind of code, `write` (da-ozti7): read-only has no write
+	line and no «write only»; unset, the Sync widget's, it offers both.
 -->
 <script lang="ts">
 	import { act } from '#lib/act.ts';
@@ -15,12 +17,15 @@
 	let {
 		db,
 		disabled = false,
+		write,
 		before,
 		ondone,
 		onclose
 	}: {
 		db: string;
 		disabled?: boolean;
+		/** The kind of code it makes: read/write, read-only, or either where unset. */
+		write?: boolean;
 		/** Run before the code is made. */
 		before?: () => Promise<void>;
 		/** An attempt ended, made or failed. */
@@ -32,7 +37,7 @@
 	/** How far back «recent» reads, as `--window` reads it (da-9ov2k, vividn, 2026-12-01). */
 	const RECENT: Record<string, string> = { '1d': '1 day', '7d': '1 week', '30d': '30 days', '60d': '60 days', '90d': '90 days', custom: 'custom…' };
 
-	const ask = $state<Required<Omit<AgentAsk, 'write' | 'fields' | 'anyEntry'>>>({ level: 'full', window: '1d', expires: '30d', label: 'agent' });
+	const ask = $state<Required<Omit<AgentAsk, 'write' | 'fields' | 'anyEntry'>>>({ level: 'full', window: '1d', expires: '90d', label: 'agent' });
 	/** The expiry typed when «after…» is chosen, as `--expires` reads it (da-4cw3v). */
 	let own = $state('');
 	/** The window typed when «custom…» is chosen. */
@@ -130,7 +135,7 @@
 				>read access: <select bind:value={ask.level}>
 					<option value="full">all time</option>
 					<option value="light">recent</option>
-					<option value="write">write only</option>
+					{#if write !== false}<option value="write">write only</option>{/if}
 				</select></label
 			>
 			{#if ask.level === 'light'}<select aria-label="how recent" bind:value={ask.window}>
@@ -155,6 +160,14 @@
 				{/if}
 			</fieldset>
 		{/if}
+		<!-- An agent that writes changes only the entries it made, unless this grants it any: a line as the others, no
+		     checkbox (da-de9rp, da-9ov2k; da-10145), right under read access, expiry last (da-ozti7). A read-only code has none. -->
+		{#if write !== false}<label class="line" title="Where it writes: any entry lets it change and delete your entries too, for a migration"
+			>write access: <select bind:value={changes}>
+				<option value="own">its own entries</option>
+				<option value="any">any entry, yours too</option>
+			</select></label
+			>{/if}
 		<!-- A code is its device's secret, so it lapses unless asked not to (da-4cw3v); Remove revokes it sooner. -->
 		<label class="line"
 			>expiry: <select bind:value={ask.expires}>
@@ -170,22 +183,13 @@
 		{#if ask.expires === 'custom'}<label class="line"
 				>After <input type="text" bind:value={own} required pattern={'\\S+'} placeholder="45d, 3mo, 12h" spellcheck="false" autocomplete="off" /></label
 			>{/if}
-		<!-- An agent that writes changes only the entries it made, unless this grants it any: a line as the others, no
-		     checkbox (da-de9rp, da-9ov2k; da-10145). It matters only where the code writes. -->
-		<label class="line" title="Where it writes: any entry lets it change and delete your entries too, for a migration"
-			>changes: <select bind:value={changes}>
-				<option value="own">its own entries</option>
-				<option value="any">any entry, yours too</option>
-			</select></label
-		>
 		<div class="actions">
-			<!-- Two buttons, not a checkbox (da-de9rp, vividn, 2026-11-30): the first, which Enter presses, reads alone. -->
-			{#if ask.level === 'write'}
-				<button type="submit" class="command" value="write" use:act={'run'} disabled={busy || disabled}>make write-only code</button>
-			{:else}
-				<button type="submit" class="command" use:act={'run'} disabled={busy || disabled}>make read-only code</button>
-				<button type="submit" class="command" value="write" use:act={'run'} disabled={busy || disabled}>make read/write code</button>
-			{/if}
+			<!-- Buttons, not a checkbox (da-de9rp, vividn, 2026-11-30): the first, which Enter presses, reads alone; the
+			     modal's chose its kind already, so one (da-ozti7). -->
+			{#if write !== true && ask.level !== 'write'}<button type="submit" class="command" use:act={'run'} disabled={busy || disabled}>make read-only code</button>{/if}
+			{#if write !== false}<button type="submit" class="command" value="write" use:act={'run'} disabled={busy || disabled}
+					>{ask.level === 'write' ? 'make write-only code' : 'make read/write code'}</button
+				>{/if}
 			<button type="button" class="command close" use:act={'show'} onclick={() => onclose?.()}>Cancel</button>
 		</div>
 		{#if busy}<p class="quiet waiting" role="status">Making the code…</p>{/if}

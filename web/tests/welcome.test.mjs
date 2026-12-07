@@ -251,13 +251,14 @@ describe('a first visit', () => {
 	});
 
 	// da-rlxux, vividn, 2026-11-12: «an "integrate with AI" button that pops up a modal with an explanation as well
-	// as … a copyable prompt to paste into a chat ai». It opens a modal holding the guide for agents and a prompt
-	// naming it, its copy puts that prompt on the clipboard, and it closes as the app's other sheets do.
+	// as … a copyable prompt to paste into a chat ai», and since da-ozti7, vividn, 2026-12-07: «It is much too wordy»:
+	// his lines, two prompts each with its Copy, and two code buttons. A prompt names datum.day, whose head points an
+	// agent at the guide.
 	for (const [what, device] of [
 		['a phone', FRESH_PHONE],
 		['a desktop', FRESH_DESKTOP]
 	])
-		test(`on ${what}, Integrate with AI opens a modal whose Copy prompt copies its prompt; ×, Escape and the backdrop close it`, async () => {
+		test(`on ${what}, Integrate with AI opens a modal of two prompts, each copied by its Copy, and two code buttons; ×, Escape and the backdrop close it`, async () => {
 			await withApp(async (app) => {
 				const { page } = app;
 				await page.evaluate(() => {
@@ -271,24 +272,43 @@ describe('a first visit', () => {
 					await sheet.waitFor();
 					assert.equal(await sheet.evaluate((d) => d.open && d.matches(':modal')), true, 'not a modal');
 				};
+				const HELP = 'Please help me collect and analyze data on myself using datum.day';
+				const SELF = 'Start collecting data on yourself using datum.day, and share it with me';
 
-				// It opens a sheet, so wears the `›`; Copy prompt acts at once (act.ts).
+				// It opens a sheet, so wears the `›`; Copy acts at once (act.ts).
 				assert.equal(await button.getAttribute('data-act'), 'open');
 				await opened();
-				assert.equal(await sheet.getByRole('button', { name: 'Copy prompt', exact: true }).getAttribute('data-act'), 'run');
-				assert.equal(await sheet.locator('a[href="https://datum.day/agents.md"]').getAttribute('target'), '_blank');
-				const prompt = await sheet.locator('pre.prompt').textContent();
-				assert.match(prompt, /https:\/\/datum\.day\/agents\.md/);
-				await sheet.getByRole('button', { name: 'Copy prompt', exact: true }).click();
-				await until(() => page.evaluate(() => window.__copied), (c) => c.length === 1);
-				assert.deepEqual(await page.evaluate(() => window.__copied), [prompt]);
-				await sheet.getByRole('status').filter({ hasText: /\S/ }).waitFor();
+				assert.deepEqual(
+					(await sheet.locator('p, pre').allInnerTexts()).map((t) => t.trim()),
+					[
+						'An AI can help you get set up, analyze your data, or build connectors to other data sources.',
+						HELP,
+						'Copy',
+						'And give them a code to access your data:',
+						'AI read-only code AI read/write code',
+						'AI agents love collecting data on themselves too!',
+						SELF,
+						'Copy'
+					]
+				);
+				assert.equal(await page.locator('link[rel="alternate"][type="text/markdown"]').getAttribute('href'), '/agents.md');
+				const copies = sheet.getByRole('button', { name: 'Copy', exact: true });
+				for (const [n, text] of [
+					[1, SELF],
+					[0, HELP]
+				]) {
+					assert.equal(await copies.nth(n).getAttribute('data-act'), 'run');
+					await copies.nth(n).click();
+					await until(() => page.evaluate(() => window.__copied.at(-1)), (c) => c === text);
+					// Said beside the prompt copied, and not the other.
+					await until(() => sheet.getByRole('status').allTextContents(), (s) => s.map((t) => t.trim()).join('|') === (n ? '|Copied.' : 'Copied.|'));
+				}
 
 				await sheet.getByRole('button', { name: 'close' }).click();
 				await sheet.waitFor({ state: 'detached' });
 				await opened();
 				// Said once copied, and not again on the next open.
-				assert.equal((await sheet.getByRole('status').textContent()).trim(), '');
+				assert.deepEqual((await sheet.getByRole('status').allTextContents()).map((t) => t.trim()), ['', '']);
 				await page.keyboard.press('Escape');
 				await sheet.waitFor({ state: 'detached' });
 				await opened();
@@ -438,22 +458,39 @@ test('the built app says «Track» only as a verb', () => {
 });
 
 // da-f7orx, vividn, 2026-11-12: «a way to generate a nice AI code». The modal makes an agent's code with the Sync
-// widget's own form (AgentForm.svelte), 30 days preselected, and a database in no chain starts one first, as its first
-// share does (da-5wlnr): `sync chain agent` refuses a copy in none.
-describe('Generate an AI code', () => {
+// widget's own form (AgentForm.svelte), and a database in no chain starts one first, as its first share does
+// (da-5wlnr): `sync chain agent` refuses a copy in none. Since da-ozti7 (vividn, 2026-12-07) two buttons, each opening
+// the form for its kind: read-only with no write line and no «write only», read/write with «write access» right under
+// «read access», and in both expiry last, 90 days preselected.
+describe('AI read-only code and AI read/write code', () => {
 	let relay;
 	before(async () => (relay = await startRelay()));
 	after(() => relay?.stop());
 
 	const chainOf = async (app) => JSON.parse((await app.run(['sync', 'chain', 'list', '--json'])).stdout).chain;
 
-	/** The modal opened, «Generate an AI code» pressed, saying it starts a chain where `fresh`, and its code made: the card. */
-	async function generate(page, fresh) {
+	/** The lines of the form, by their labels' first words, in order. */
+	const lines = (form) => form.locator(':scope > .line').evaluateAll((ls) => ls.map((l) => l.textContent.trim().split(':')[0]));
+
+	/** The modal opened, the code button for `write` pressed, saying it starts a chain where `fresh`, and its code made: the card. */
+	async function generate(page, fresh, write = false) {
 		await page.locator('.host.welcome').getByRole('button', { name: 'Integrate with AI', exact: true }).click();
 		const sheet = page.locator('dialog[data-ai]');
-		await sheet.getByRole('button', { name: 'Generate an AI code', exact: true }).click();
+		await sheet.getByRole('button', { name: write ? 'AI read/write code' : 'AI read-only code', exact: true }).click();
 		const form = sheet.locator('form.card.agent');
-		assert.equal(await form.getByLabel('expiry:').inputValue(), '30d');
+		await form.waitFor();
+		assert.deepEqual(await lines(form), write ? ['Name', 'read access', 'write access', 'expiry'] : ['Name', 'read access', 'expiry']);
+		assert.equal(await form.getByLabel('expiry:').inputValue(), '90d');
+		assert.deepEqual(await form.getByLabel('read access:').locator('option').allTextContents(), write ? ['all time', 'recent', 'write only'] : ['all time', 'recent']);
+		// One make button, of the kind chosen.
+		assert.deepEqual(await form.locator('button[type="submit"]').allTextContents(), [write ? 'make read/write code' : 'make read-only code']);
+		if (write) {
+			await form.getByLabel('read access:').selectOption('write');
+			assert.deepEqual(await form.locator('button[type="submit"]').allTextContents(), ['make write-only code']);
+			await form.getByLabel('read access:').selectOption('full');
+			// Its own entries unless the person chooses any (da-10145).
+			assert.equal(await form.getByLabel('write access:').inputValue(), 'own');
+		}
 		assert.equal(await sheet.getByText('starts its sync chain first').count(), fresh ? 1 : 0);
 		// Its fields are drawn on the page's ground, as the Sync widget's are, never the browser's white (da-cjfz6).
 		const ground = await form.getByLabel('Name').evaluate((input) => {
@@ -466,18 +503,21 @@ describe('Generate an AI code', () => {
 		assert.equal(ground.input, ground.page);
 		assert.notEqual(ground.input, 'rgb(255, 255, 255)');
 		await form.getByLabel('Name').fill('claude');
-		await form.getByRole('button', { name: 'make read-only code', exact: true }).click();
+		await form.locator('button[type="submit"]').click();
 		const card = sheet.locator('.agentcode');
 		assert.match((await card.locator('.ticket').textContent()).trim(), /^datum-agent:[A-Z2-7]+$/);
 		// What the code lets it do, and until when.
-		assert.equal((await card.locator('.can').textContent()).trim(), 'A reader: it reads everything and writes nothing.');
-		const on = await page.evaluate(() => new Date(Date.now() + 30 * 864e5).toLocaleDateString([], { dateStyle: 'medium' }));
+		assert.equal(
+			(await card.locator('.can').textContent()).trim(),
+			write ? 'A writer: it reads everything and writes entries. It changes and deletes only the entries it made.' : 'A reader: it reads everything and writes nothing.'
+		);
+		const on = await page.evaluate(() => new Date(Date.now() + 90 * 864e5).toLocaleDateString([], { dateStyle: 'medium' }));
 		assert.ok((await card.textContent()).includes(on), on);
 		// The chain started, the line saying it would goes.
 		assert.equal(await sheet.getByText('starts its sync chain first').count(), 0);
 	}
 
-	test('on a database in no chain, it starts one, says so, and makes a code; 30 days preselected', async () => {
+	test('on a database in no chain, it starts one, says so, and makes a read-only code; 90 days preselected', async () => {
 		await withWallClock(
 			async (app) => {
 				assert.equal(await chainOf(app), null);
@@ -492,13 +532,13 @@ describe('Generate an AI code', () => {
 		);
 	});
 
-	test('on a chained database, it makes a code in that chain and starts no other', async () => {
+	test('on a chained database, it makes a read/write code in that chain and starts no other', async () => {
 		await withWallClock(
 			async (app) => {
 				assert.equal((await app.run(['sync', 'new-invite'])).code, 0);
 				const chain = await chainOf(app);
 				assert.notEqual(chain, null);
-				await generate(app.page, false);
+				await generate(app.page, false, true);
 				assert.equal(await chainOf(app), chain);
 				assert.deepEqual(app.errors, []);
 			},
@@ -513,7 +553,7 @@ describe('Generate an AI code', () => {
 			const { page } = app;
 			await page.locator('.host.welcome').getByRole('button', { name: 'Integrate with AI', exact: true }).click();
 			const sheet = page.locator('dialog[data-ai]');
-			await sheet.getByRole('button', { name: 'Generate an AI code', exact: true }).click();
+			await sheet.getByRole('button', { name: 'AI read/write code', exact: true }).click();
 			const form = sheet.locator('form.card.agent');
 			await form.getByRole('button', { name: 'all fields' }).click();
 			await form.getByLabel('fields', { exact: true }).waitFor();
