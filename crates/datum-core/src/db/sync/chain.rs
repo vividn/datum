@@ -148,8 +148,10 @@
 //!   no chain allows every op. «When» is the op's seq where the `role`,
 //!   `revoke` or `erase` carries the `seq` of the endpoint's ops it stands
 //!   to (da-l0as8, F18): the signing copy's head of them, so an op past it is
-//!   judged by the record whatever HLC its signer gave it. A record from
-//!   before that goes by the HLC. A role's filter is judged with it ([`Step`]),
+//!   judged by the record whatever HLC its signer gave it. A `leave` is its
+//!   own endpoint's op, so it stands to its own seq (da-3eomk). A `revoke`
+//!   or `erase` from before that carries no seq, and nothing in it names the
+//!   endpoint's ops, so it goes by the HLC. A role's filter is judged with it ([`Step`]),
 //!   and so is every chain record but a role or revoke, by the whole fold (da-va3vp).
 //! - **Deps are a claim.** An op's `deps` say what its writer had seen,
 //!   and its writer chooses them as it chooses its HLC: an op naming a seq
@@ -1603,7 +1605,9 @@ impl Chain {
                     .find(|m| m.endpoint == op.endpoint)
                     .ok_or("not a member")?;
                 m.left = Some(op.hlc.clone());
-                m.revoke(&op.hlc, None);
+                // Its writer's own op, so it stands to its own seq: an op
+                // signed past it is refused whatever HLC it gives (da-3eomk).
+                m.revoke(&op.hlc, Some(op.seq));
                 m.last_act = op.hlc.clone();
                 self.end_grants(&op.endpoint, &op.hlc);
                 Ok(())
@@ -3208,8 +3212,9 @@ mod tests {
     }
 
     /// A departure (da-dsob1) is its own writer's, unsigned in a locked
-    /// chain and a reader's too: from its HLC on the member is out, its ops
-    /// before it stand, and no copy leaves for another or leaves twice.
+    /// chain and a reader's too: past its own seq the member is out, its ops
+    /// up to it stand, and no copy leaves for another or leaves twice. An op
+    /// signed past it and dated before it is refused (da-3eomk).
     #[test]
     fn a_member_or_reader_leaves_only_itself_and_is_out_from_then_on() {
         let (a, r) = ("ab".repeat(32), "cd".repeat(32));
@@ -3258,7 +3263,13 @@ mod tests {
         );
         assert!(chain.member(&r).unwrap().left.is_some());
         assert!(chain.allows(&a, &at(5), 1).is_ok());
-        assert!(chain.allows(&a, &at(7), 1).is_err());
+        assert!(chain.allows(&a, &at(5), 5).is_ok());
+        assert!(chain.allows(&a, &at(7), 7).is_err());
+        let backdated = chain.allows(&a, &at(5), 7).unwrap_err();
+        assert!(
+            backdated.contains("made after its endpoint left"),
+            "{backdated}"
+        );
         let again = step(&mut chain, 7, &a, leave(&a)).unwrap_err();
         assert!(again.contains("made after its endpoint left"), "{again}");
     }

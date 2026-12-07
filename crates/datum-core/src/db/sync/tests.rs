@@ -684,3 +684,86 @@ fn a_chained_copy_at_another_path_refolds_as_it_opens() {
     assert_eq!(db.refold_failed(), None);
     assert_eq!(db.get_entry(&hid).unwrap().state, Some(json!(2)));
 }
+
+/// da-3eomk: a member leaves, and a copy of its file taken before, holding
+/// its key, signs ops dated before the leave. Every copy refuses them: one
+/// holding the leave, and one sent the leave after them. The ops the member
+/// signed before it stand, and an op at a seq a copy holds, the leave's,
+/// is refused as a second op at that seq, so nothing fills in under the cut.
+#[test]
+fn a_departed_keys_op_dated_before_its_leave_is_refused_on_every_copy() {
+    let all = |db: &Db| db.sync_ops_since(&BTreeMap::new(), false, None).unwrap();
+    let key = |l: &String, k: &str| serde_json::from_str::<Value>(l).unwrap()[k].clone();
+    let seq = |l: &String| key(l, "seq").as_i64().unwrap();
+    let has = |db: &Db, field: &str| -> i64 {
+        let sql = "SELECT COUNT(*) FROM entries WHERE field = ?1";
+        db.conn.query_row(sql, [field], |r| r.get(0)).unwrap()
+    };
+    let (a, m, c) = (
+        Db::open_in_memory().unwrap(),
+        Db::open_in_memory().unwrap(),
+        Db::open_in_memory().unwrap(),
+    );
+    a.sync_chain_write(
+        json!({"type": "genesis", "chain": "c1", "admins": [], "label": "a"}),
+        true,
+    )
+    .unwrap();
+    let invite = json!({"type": "invite", "chain": "c1", "invite_id": "i",
+        "secret_hash": sha256_hex("s"), "expires": "2099-01-01T00:00:00Z", "caps": {}});
+    a.sync_chain_write(invite, true).unwrap();
+    let me = m.sync_endpoint_id().unwrap();
+    let mine = |l: &String| key(l, "endpoint") == me.as_str();
+    let admit = json!({"type": "admit", "chain": "c1", "endpoint": me, "label": "m", "via": "i", "secret": "s"});
+    a.sync_chain_write(admit, true).unwrap();
+    let records = all(&a);
+    apply_at(&m, 0, &records);
+    log_at(&m, 0, "before");
+
+    // A copy of m's file holding its key, as a backup would.
+    m.conn
+        .execute("UPDATE sync_local SET path = ''", [])
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("twin.db");
+    m.conn
+        .execute("VACUUM INTO ?1", [path.to_str().unwrap()])
+        .unwrap();
+    let twin = Db::open(path.to_str().unwrap()).unwrap();
+    assert_eq!(twin.sync_endpoint_id().unwrap(), me);
+
+    SKEW.with(|s| s.set(60_000));
+    assert!(m.sync_depart().unwrap().is_some());
+    SKEW.with(|s| s.set(0));
+    let from_m = all(&m);
+    let leave = from_m.iter().filter(|l| mine(l)).map(seq).max().unwrap();
+    log_at(&twin, -3_600_000, "forged");
+    let forged: Vec<String> = log_at(&twin, -3_600_000, "forged")
+        .into_iter()
+        .filter(|l| mine(l) && seq(l) >= leave)
+        .collect();
+    assert!(forged.iter().any(|l| seq(l) > leave), "{forged:?}");
+    let hlc = |l: &String| key(l, "hlc").as_str().unwrap().to_string();
+    let left = hlc(from_m.iter().find(|l| mine(l) && seq(l) == leave).unwrap());
+    assert!(
+        forged.iter().all(|l| hlc(l) < left),
+        "dated before the leave"
+    );
+
+    // a holds the leave, then is sent the forged ops.
+    apply_at(&a, 0, &from_m);
+    let s = apply_at(&a, 0, &forged);
+    let second = format!("{me}/{leave}: m signed two different ops at seq {leave}");
+    assert!(s.refused.iter().any(|r| r.starts_with(&second)), "{s:?}");
+    assert_eq!((has(&a, "before"), has(&a, "forged")), (1, 0));
+
+    // c is sent the forged ops first, and the leave after them.
+    apply_at(&c, 0, &records);
+    apply_at(&c, 0, &forged[1..]);
+    apply_at(&c, 0, &from_m);
+    assert_eq!((has(&c, "before"), has(&c, "forged")), (1, 0));
+    assert_eq!(
+        a.sync_state_hash(None).unwrap(),
+        c.sync_state_hash(None).unwrap()
+    );
+}

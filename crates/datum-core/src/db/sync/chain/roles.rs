@@ -249,7 +249,7 @@ impl Chain {
     fn refuses_late(&self, op: &Op) -> Option<String> {
         let r = &op.effect;
         let kind = r["type"].as_str().unwrap_or_default();
-        // A leave revokes its own writer at its own HLC, and takes no one
+        // A leave revokes its own writer past its own seq, and takes no one
         // but its writer out.
         if matches!(kind, "genesis" | "claim" | "role" | "revoke" | "leave") {
             return None;
@@ -420,6 +420,64 @@ mod tests {
             (Role::Member, Role::Reader)
         );
         assert!(chain.allows(&v, &at(20), 9).is_err());
+    }
+
+    /// da-3eomk's second question: a `revoke` or `erase` from before
+    /// da-l0as8 carries no seq, and nothing in it names the endpoint's ops
+    /// (its writer is another copy), so it goes by its HLC, as it always
+    /// did. One carrying a seq goes by the seq, whatever an op's HLC.
+    #[test]
+    fn a_revoke_or_erase_with_no_seq_goes_by_its_hlc() {
+        let secret = [3u8; 32];
+        let key = ed25519_admin_key(&secret);
+        let v = "cd".repeat(32);
+        let at = |t: u32| format!("2026-09-29T00:00:{t:02}.000Z/0000");
+        let c = |mut r: Value| {
+            r["chain"] = "c1".into();
+            r
+        };
+        for kind in ["revoke", "erase"] {
+            for seq in [Some(7), None] {
+                let mut cut = json!({"type": kind, "endpoint": v});
+                if let Some(seq) = seq {
+                    cut["seq"] = seq.into();
+                }
+                let (chain, done) = fold(&[
+                    (
+                        1,
+                        c(
+                            json!({"type": "genesis", "admins": [{"key": key, "label": "k"}], "label": "a"}),
+                        ),
+                        Some(&secret),
+                    ),
+                    (
+                        2,
+                        c(
+                            json!({"type": "invite", "invite_id": "iv", "secret_hash": secret_hash("s"),
+                            "expires": "2099-01-01T00:00:00Z", "caps": {}}),
+                        ),
+                        Some(&secret),
+                    ),
+                    (
+                        3,
+                        c(
+                            json!({"type": "admit", "via": "iv", "secret": "s", "endpoint": v, "label": "v"}),
+                        ),
+                        None,
+                    ),
+                    (10, c(cut), Some(&secret)),
+                ]);
+                assert!(done.iter().all(|d| d.is_ok()), "{kind} {seq:?}: {done:?}");
+                // Signed past the cut and dated before the record; and the reverse.
+                let backdated = chain.allows(&v, &at(5), 8).is_ok();
+                let low_but_late = chain.allows(&v, &at(11), 7).is_ok();
+                assert_eq!(
+                    (backdated, low_but_late),
+                    (seq.is_none(), seq.is_some()),
+                    "{kind} {seq:?}"
+                );
+            }
+        }
     }
 
     /// da-va3vp (ístina's measurement, 11-13): `a` admits `m` at :03 and
