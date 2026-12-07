@@ -338,9 +338,8 @@ const OPENED = new Map(DB_FILES.map((file) => [file, new MemoryHandle()]));
 assert.equal(datum(OPENED, calls.newInviteArgv()).code, 0);
 const ON_OPENED = new Set(['agentArgv']);
 
-/** Run on a copy with a vault's grant kept (da-ogywr): the status the page reads names its account. In the
- * open chain's copy, a full member, whose keep sets the vault's pin, so its names key is the chain's (da-jwhg0). */
-const VAULTED = copy(OPENED);
+/** Run on a copy with a vault's grant kept (da-ogywr): the status the page reads names its account. */
+const VAULTED = copy(seeded);
 assert.equal(datum(VAULTED, calls.vaultKeepArgv(), { stdin: GRANT }).code, 0);
 const ON_VAULTED = new Set(['vaultArgv', 'vaultForgetArgv', 'vaultGrantArgv', 'vaultApplyArgv']);
 

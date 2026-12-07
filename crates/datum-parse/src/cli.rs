@@ -1563,11 +1563,9 @@ pub enum SyncVaultAct {
     Connect(VaultConnect),
     /// `datum sync vault disconnect`: end the grant at the store, then forget it.
     Disconnect,
-    /// Hidden: `datum sync vault keep [--admin-key <FILE>]` — keep the grant
-    /// on stdin, JSON, as datum.day connects: the page runs the Allow and the
-    /// exchange. In a locked chain with no vault pin yet, the key file signs
-    /// the pin (da-jwhg0).
-    Keep { admin_key: Option<String> },
+    /// Hidden: `datum sync vault keep` — keep the grant on stdin, JSON, as
+    /// datum.day connects: the page runs the Allow and the exchange.
+    Keep,
     /// Hidden: `datum sync vault forget` — forget the grant and print it,
     /// for datum.day to revoke, which has the network the CLI lacks there.
     Forget,

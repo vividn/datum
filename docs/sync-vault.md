@@ -1,13 +1,10 @@
-# The sync vault: encrypted bundles in storage the person already has
+# The sync vault: encrypted bundles in the person's own Dropbox
 
 **Status: a design for review, nothing built** (da-1r0ju). ístina reviews the crypto and the keys (§2, §6),
 vividn the whole. Each section says what was read in the code and what is proposed; a proposal is marked
 **Proposed**, and the questions left for review are listed in [Open questions](#open-questions).
 
-vividn, 2026-12-03: «yeah, let's pursue the sync mailbox idea, with dropbox as a first try», and 2026-12-07: «I
-don't want to get to attached to dropbox for the sync vault. In the long run it needs to be able to support other
-user friendly cloud providers and bring your own S3 bucket». The store is five calls (§3.6): Dropbox's app folder,
-an S3-compatible bucket (§3.7) and a directory each implement them.
+vividn, 2026-12-03: «yeah, let's pursue the sync mailbox idea, with dropbox as a first try».
 
 ## The problem
 
@@ -15,7 +12,7 @@ An agent that runs for a minute in a sandbox must reach its person's datum when 
 Easy Sync is peer to peer: a session needs two copies online at once, so an agent that wakes while every device
 sleeps has nobody to sync with. Something must hold the changes in between, and vividn will not host anyone's
 readable data. So the changes wait as **ciphertext in storage the person already has**: a sync vault of encrypted sync
-bundles in their Dropbox's app folder, their own S3 bucket, or another store. The store is pluggable, so a relay vividn may run later is a second store on
+bundles in their Dropbox's app folder. The store is pluggable, so a relay vividn may run later is a second store on
 the same format, and the careful thinking is done once.
 
 A sync vault is not a backup and not a copy of the database: it holds signed ops, encrypted, and nothing reads them
@@ -59,7 +56,7 @@ with vividn on a development app, `datum-dev`, on 2026-12-04 (§3.2's «Tested»
 **Proposed.** Paths are relative to the app folder's root, one folder per chain, so one connection never mixes two
 chains and a chain's folder goes whole when the chain dissolves. Every name but a bundle's own is hidden behind
 `N(x)`, the first 16 bytes, as hex, of HMAC-SHA-256 under the chain's **names key**: 32 random bytes made with the
-first connection and carried by the chain to every holder (§1.6), so a holder of a grant finds the folder and nobody else
+first connection and carried wherever a grant is (§3.4), so a holder of a grant finds the folder and nobody else
 learns a chain id, an endpoint or an audience from a name:
 
 ```text
@@ -197,45 +194,11 @@ none, and a bundle's writer is believed for nothing, so the apply judges every o
 signed it, as it does a relayed op (ístina). The next p2p session between two members verifies as today, and a
 mismatch is diagnosed as today: the vault moves ops between copies and never touches the fold.
 
-**Built (da-jwhg0): the chain carries the names key.** vividn, 2026-12-07, of how a device joins a vault: «(b)
-sounds right», only the names key travels and each device keeps a grant of its own. A chain record, `vault_names
-{v, to, eph, sealed, key, store}` (`chain/vault_names.rs`), seals to one holder, as a `vault_key` is sealed
-(§2.2), `{"names_key", "store", "salt"}`: one record per holder, to each live full member and each reader, writer
-and agent that holds any audience's epoch, a member admitted later and an agent's standing sealed by the next
-connect or exchange of a full member that holds it. In the clear it carries two commitments: `key`, SHA-256 of a
-tag and the names key (256 random bits, so no salt), and `store`, SHA-256 of a tag, the salt and the store's
-identity (ístina, 12-07: «commit to it, seal the value»): Dropbox's `account_id`, an S3 store's endpoint, bucket
-and prefix, a directory's path. So a member who is not the account holder (§5) sees neither the account nor the
-bucket, and every holder still refuses a store that differs; the salt, since account ids and bucket names are
-guessable. The fold refuses a record as a `vault_key`'s (written by no live full member, sealed to no live holder,
-a writer saying it saw its own removal) and one whose commitments are not the first's, so the chain has one key
-and one store; a move (§5) is not built. A holder that opens a key or a store its record does not commit to
-refuses it: one writer cannot hand two holders two keys.
-
-The first record sets the vault's **pin**, its two commitments. In a locked chain setting it is an admin's act, as
-other acts are: `sync vault connect` on a full member signs its records with the key file, the account signed in,
-or a passkey's approval, and the hidden `keep` with `--admin-key`; until one is signed, every copy waits, saying
-so. A later record sealing the pin set to a holder admitted since is a message, as a key record is (ístina, on
-#2426). The pin does not move once set: a copy remembers the pin it first opened (`_meta` `vault_pin`, local), and
-refuses, loudly, a chain whose pin differs later, as when a full member's record dated before the first folds
-before it. `sync vault disconnect` forgets it, so a person who wants the move connects again.
-
-`sync vault connect` (Dropbox, S3), `keep` (a directory, and datum.day's connect) take the names key from the
-chain and make none: a grant to another store than the pinned one is refused, on screen, in words naming both
-(another Dropbox account, another bucket). Where the chain has none yet, a full member's first connect, or first
-exchange, makes it and writes its records; any other copy waits for one, and says so, as does a copy the chain has
-sealed no key to yet, whatever key it holds: only its seal says the store the pin names. Two members' first
-connects at once each write one; the fold takes the earlier, and the copy that opened the other refuses the move,
-as above. After connecting, a copy
-checks the folder holds its chain's `keys/` records where the chain holds any, and says why when it does not (an
-empty folder, or another vault); datum.day, whose connect lists nothing, checks at its first pull. `keep` still
-takes a pasted grant, refusing a `names_key` that is not the chain's. The kept grant keeps a copy of the key,
-which datum.day's leader reads.
-
-The names key never rotates, and is sealed to every holder, filtered or not: so a name in the folder must encode
-nothing a filtered reader may not learn, and today's (the chain, an audience, an endpoint) do not. A future name
-that would takes a names key per audience instead (ístina's condition). It is never in the folder, a log, `sync
-status --json` or a backup's clear text.
+The names key rides in the kept grant (`names_key`), made with the first exchange where it has none; until the chain
+carries the grant (§3.4) two copies meet in the folder only when given the same one: `sync vault grant` on one, its
+output to `sync vault keep` on the other, for a Dropbox, S3 or local store alike, which `connect` says. A copy that
+connects on its own makes a key of its own and reads nothing the others put. A key that does not read (64 hex
+characters, either case) is refused, by `keep` and by an exchange, never replaced with a fresh one.
 
 `sync status` gains one line: the vault, when it was last pulled and pushed, and what it waits on (the account
 holder's Allow, a key, a member's admit); `--json` carries it as `vault`. A line for each grant not yet revoked
@@ -490,9 +453,8 @@ Two conditions come with it (ístina):
   device (§3.5), and each of those devices Allows again: the escrow's cost, paid only when a holder device goes
   (ístina, on #2354). When the last holder device is lost, no device can revoke its escrow: its person disconnects
   the app in Dropbox's Connected apps, which ends every grant (§3.2), and every device Allows again.
-- **The store pin.** The first connect pins the store in the chain, built (da-jwhg0, §1.6) for every store: Dropbox's
-  `account_id`, an S3 store's endpoint, bucket and prefix, a directory's path, committed to in the clear and sealed
-  as a value. Every later grant, a reconnect included, is refused, on screen, when its store differs: otherwise the vault moves to another
+- **The account pin.** The first connect pins the Dropbox `account_id` in the chain (§3.4), and every later grant, a
+  reconnect included, is refused, on screen, when its `account_id` differs: otherwise the vault moves to another
   account's app folder and the old bundles stay behind. The account changes only by a move made as one (§5).
 
 The account holder's devices, the **holder devices**, have one root: the device that made the first connect. Another
@@ -506,23 +468,15 @@ device a member» (ístina, on #2336).
 
 **Proposed.**
 
-- **The names key travels by its own record**, `vault_names` (built, da-jwhg0, §1.6), with the store pin: a grant
-  stays per device, never pasted between devices, and carries no names key of its own.
-- **Not yet built: grants through the chain** (the grants beads, with the escrow of §3.3). **Until then** a Dropbox
-  grant ends alone only by its own token, and Dropbox's Connected apps offers only Disconnect, which ends every
-  device's: an expelled or lost device keeps listing, reading, deleting and overwriting bundles through its grant.
-  The cipher keeps it to the epochs it held (§2.4), but deletion is its own power. The remedy, which `expel`'s and
-  `sync vault`'s help say: disconnect the app at Dropbox and reconnect each remaining device. An S3 store with a key
-  per device has no such gap: delete that key at the provider (ístina, 12-07).
 - **Through the chain**: a chain record `vault_store {grant, to, eph, sealed}`, sealed as a key record is, one per
-  recipient, carrying `{"store": "dropbox", "client_id", "refresh_token", "account_id"}`. `grant` is
+  recipient, carrying `{"store": "dropbox", "client_id", "refresh_token", "account_id", "names_key"}`. `grant` is
   the device's endpoint key for a device's grant, sealed to that device and, as the escrow (§3.3), to each of the
   account holder's devices; or the agent's device key for an agent's grant, sealed to the full members only, so any
-  of them can revoke it. Written by a full member, as a key record is. The store is pinned by `vault_names`
-  already (§1.6), and the fold refuses a `vault_store` of another store, but for a move (§5).
+  of them can revoke it. Written by a full member, as a key record is. The first `vault_store` of a chain pins its
+  `account_id` (§3.3): the fold refuses a later one naming another, but for a move (§5).
 - **An S3 key is never escrowed** (§3.7): its `vault_store` is sealed to its own device alone, or for an agent to its
   code alone, never to the holder devices or the full members, and carries
-  `{"store": "s3", "endpoint", "region", "bucket", "prefix", "access_key_id", "secret_access_key"}`.
+  `{"store": "s3", "endpoint", "region", "bucket", "prefix", "access_key_id", "secret_access_key", "names_key"}`.
   The escrow of a Dropbox grant lets another device end it (§3.3); nothing a device holds ends an S3 key, so an
   escrow would only copy a long-lived secret onto more machines. Its key id is also in the record in the clear, the
   secret never, so every copy can name the key a removed holder leaves behind (§3.7).

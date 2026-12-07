@@ -37,25 +37,12 @@ impl Db {
         Ok(())
     }
 
-    /// Forget this copy's store, and the vault pin it remembers (da-jwhg0):
-    /// what the store was, if any.
+    /// Forget this copy's store: what it was, if any.
     pub fn vault_store_forget(&self) -> Result<Option<Value>> {
         let held = self.vault_store()?;
         self.conn
-            .execute("DELETE FROM _meta WHERE key IN (?1, 'vault_pin')", [KEY])?;
+            .execute("DELETE FROM _meta WHERE key = ?1", [KEY])?;
         Ok(held)
-    }
-
-    /// The JSON `_meta` holds at `key`, if any.
-    pub(crate) fn meta_value(&self, key: &str) -> Result<Option<Value>> {
-        Ok(self
-            .meta_get(key)?
-            .and_then(|v| serde_json::from_str(&v).ok()))
-    }
-
-    /// Keep `v` at `key` in `_meta`.
-    pub(crate) fn meta_put(&self, key: &str, v: &Value) -> Result<()> {
-        self.meta_set(key, &v.to_string())
     }
 
     /// Keep `v` as what the vault's last exchange did (`sync status`).

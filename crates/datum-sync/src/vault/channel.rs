@@ -18,20 +18,16 @@
 //! [`apply_given`] answers the names it still wants, or pulls; [`push_given`]
 //! answers the bundles to put. So the format is this crate's alone.
 //!
-//! The names key, `N(x)`'s, is the chain's (da-jwhg0): a `vault_names` record
-//! seals it to every holder with the store the vault is pinned to, so a device
-//! joins the vault by connecting a grant of its own ([`names_key`]). A full
-//! member's first connect, or first exchange, makes it; any other copy waits
-//! for one. The kept grant keeps a copy as `names_key`, which datum.day's
-//! leader reads, and a grant pasted with one other than the chain's is
-//! refused.
+//! The names key, `N(x)`'s, rides in the kept grant as `names_key`, made with
+//! the first exchange where the grant has none. Two copies meet in the folder
+//! only holding the same one: until the chain carries the grant (§3.4), it is
+//! carried by hand (`sync vault keep`).
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::{anyhow, bail, ensure, Result};
+use anyhow::{anyhow, bail, Result};
 use data_encoding::{BASE64, HEXLOWER};
-use datum_core::db::chain::{names_commit, NamesHeld};
 use datum_core::db::Db;
 use serde_json::{json, Value};
 
@@ -114,154 +110,16 @@ pub fn check_names_key(grant: &mut Value) -> Result<()> {
     Ok(())
 }
 
-/// How a copy reaches its chain's folder: by its names key, or not yet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Names {
-    Key([u8; 32]),
-    /// What it waits on, in words.
-    Waits(&'static str),
-}
-
-/// A grant whose names key is not its chain's.
-const NOT_THE_CHAINS: &str =
-    "the names key this grant carries is not the one this chain's vault uses: \
-     refused, never kept. Connect this device's own grant, with no names key: the chain carries it";
-
-/// The store `kept` reaches, as the chain pins it (§3.3): Dropbox's account,
-/// an S3 store's endpoint, bucket and prefix, a directory's path.
-pub fn store_identity(kept: &Value) -> Value {
-    let s = |k: &str| kept[k].as_str().unwrap_or_default();
-    match s("store") {
-        "dropbox" => json!({"store": "dropbox", "account_id": s("account_id")}),
-        "s3" => {
-            json!({"store": "s3", "endpoint": s("endpoint"), "bucket": s("bucket"), "prefix": s("prefix")})
-        }
-        other => json!({"store": other, "path": s("path")}),
+/// The names key `kept` carries, or a new one, kept in it where it carries
+/// none.
+pub fn names_key(db: &Db, kept: &mut Value) -> Result<[u8; 32]> {
+    if let Some(key) = grant_names_key(kept)? {
+        return Ok(key);
     }
-}
-
-/// A store's identity in words.
-fn named(id: &Value) -> String {
-    let s = |k: &str| id[k].as_str().unwrap_or_default();
-    match s("store") {
-        "dropbox" => format!("the Dropbox account {}", s("account_id")),
-        "s3" => {
-            let under = match s("prefix") {
-                "" => String::new(),
-                p => format!(" under {p}"),
-            };
-            format!("the S3 bucket {} at {}{under}", s("bucket"), s("endpoint"))
-        }
-        _ => format!("the directory {}", s("path")),
-    }
-}
-
-/// What a copy the chain has sealed no names key to yet waits on.
-const SEAL: &str = "a member to seal it the vault's names key";
-
-/// What a locked chain's vault waits on before its pin is set.
-pub const APPROVAL: &str =
-    "an admin to approve the vault's pin (`datum sync vault connect` on a full member asks)";
-
-/// The records setting a locked chain's vault pin for `kept`, unsigned, for
-/// an admin to sign before they are written: none where the chain is open,
-/// has its pin, or this copy is no full member. Keeps the names key in `kept`.
-pub fn pin_records(db: &Db, kept: &mut Value) -> Result<Option<Vec<Value>>> {
-    let chain = db.sync_chain()?;
-    let unset = chain.exists() && !chain.is_open() && chain.vault_names_commit().is_none();
-    if !unset || !chain.vault_member(&db.sync_endpoint_id()?) {
-        return Ok(None);
-    }
-    let key = grant_names_key(kept)?.unwrap_or_else(rand::random);
+    let key: [u8; 32] = rand::random();
     kept["names_key"] = HEXLOWER.encode(&key).into();
-    Ok(Some(db.vault_names_records(&key, &store_identity(kept))?))
-}
-
-/// A grant handed in, `keep`'s, refused where it carries a names key other
-/// than the chain's: never kept (da-jwhg0).
-pub fn check_chains_key(db: &Db, grant: &Value) -> Result<()> {
-    let chain = db.sync_chain()?;
-    if let (Some(k), Some((commit, _))) = (grant_names_key(grant)?, chain.vault_names_commit()) {
-        ensure!(names_commit(&k) == commit, NOT_THE_CHAINS);
-    }
-    Ok(())
-}
-
-/// The names key `kept` reaches its chain's folder by, kept in it: the one
-/// the chain seals this copy, once its store is the one the chain pins;
-/// where the chain has none, one this copy, a live full member, makes and
-/// writes (the grant's own, if it carries one). A grant naming another store
-/// is refused in words naming both. A key kept, pasted or its own, is
-/// replaced by the chain's, and waits for it where none is sealed to it yet:
-/// only the seal says the store the chain pins (canary, on #2426).
-pub fn names_key(db: &Db, kept: &mut Value) -> Result<Names> {
-    let held = grant_names_key(kept)?;
-    let chain = db.sync_chain()?;
-    if !chain.exists() {
-        return Ok(held.map_or(Names::Waits("a sync chain"), Names::Key));
-    }
-    let key = match db.vault_names_key()? {
-        NamesHeld::Opened(n) => {
-            let ours = store_identity(kept);
-            ensure!(
-                ours == n.store,
-                "{} is not the store this chain's vault is in, {}: this grant is refused. Connect a grant to {}, or move the vault",
-                named(&ours),
-                named(&n.store),
-                named(&n.store)
-            );
-            db.vault_names_seal_new_holders()?;
-            n.key
-        }
-        // Its seal is what says the store it pins: a key held without it,
-        // pasted or its own, reaches the folder with no store checked.
-        NamesHeld::Sealed(_) => return Ok(Names::Waits(SEAL)),
-        NamesHeld::None if !chain.vault_member(&db.sync_endpoint_id()?) => {
-            return Ok(Names::Waits("a full member to connect the vault"))
-        }
-        // A locked chain's pin is an admin's act: `connect` asks for it.
-        NamesHeld::None if !chain.is_open() => return Ok(Names::Waits(APPROVAL)),
-        NamesHeld::None => {
-            let key = held.unwrap_or_else(rand::random);
-            db.vault_names_write(&key, &store_identity(kept))?;
-            // Read back, so this copy remembers the pin it set.
-            kept["names_key"] = HEXLOWER.encode(&key).into();
-            return names_key(db, kept);
-        }
-    };
-    kept["names_key"] = HEXLOWER.encode(&key).into();
-    Ok(Names::Key(key))
-}
-
-/// What `connect` says of the names key, one line.
-pub fn joined(names: Names) -> String {
-    match names {
-        Names::Key(_) => "The chain carries this vault's names key: each other device of the chain connects a grant of its own to the same store, and nothing is pasted".into(),
-        Names::Waits(w) => format!("It reads and writes the vault once it holds the vault's names key: it waits for {w}"),
-    }
-}
-
-/// Why `store`'s folder is not this chain's vault, if it is not: the chain
-/// holds key records of its vault, and the folder none of them.
-pub fn folder_check<S: VaultStore + ?Sized>(
-    db: &Db,
-    store: &S,
-    names: [u8; 32],
-) -> Result<Option<String>> {
-    match vault(db, store, names)? {
-        Some(v) => v.foreign(db),
-        None => Ok(None),
-    }
-}
-
-/// An exchange that waits on `w` before it reads or writes, noted.
-pub fn waiting(db: &Db, w: &str) -> Result<Exchanged> {
-    let x = Exchanged {
-        waits: vec![w.to_string()],
-        ..Default::default()
-    };
-    note(db, Some(&x), None, false, false)?;
-    Ok(x)
+    db.vault_store_keep(kept)?;
+    Ok(key)
 }
 
 /// The chain's folder in `store`, as this copy reads it, if it is in one.
@@ -411,20 +269,15 @@ pub fn exchange_kept(db: &Db) -> Result<Option<Exchanged>> {
     if db.sync_paused()?.is_some() || !db.sync_chain()?.exists() {
         return Ok(None);
     }
-    let before = kept.clone();
-    let reached = names_key(db, &mut kept).and_then(|n| Ok((n, store_of(&kept)?)));
-    let (names, store) = match reached {
-        Ok((Names::Waits(w), _)) => return waiting(db, w).map(Some),
-        Ok((Names::Key(k), store)) => (k, store),
+    let names = names_key(db, &mut kept)?;
+    let store = store_of(&kept);
+    match store {
+        Ok(store) => exchange(db, &*store, names),
         Err(e) => {
             note(db, None, Some(&e), false, false)?;
-            return Err(e);
+            Err(e)
         }
-    };
-    if kept != before {
-        db.vault_store_keep(&kept)?;
     }
-    exchange(db, &*store, names)
 }
 
 /// A store as datum.day hands it over: the listing it read, the blobs it
@@ -526,7 +379,7 @@ pub fn apply_given(db: &Db, given: &Given, names: [u8; 32]) -> Result<Value> {
     let said: Vec<&String> = x.said().collect();
     Ok(json!({
         "want": given.wanted.take(), "opened": x.pulled.opened,
-        "applied": x.pulled.applied.summary.applied, "said": said, "waits": x.waits,
+        "applied": x.pulled.applied.summary.applied, "said": said,
     }))
 }
 

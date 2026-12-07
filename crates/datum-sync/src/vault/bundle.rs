@@ -248,27 +248,6 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
         Ok(files)
     }
 
-    /// Why the folder is not its chain's vault, if its chain holds key
-    /// records of a vault and the folder holds none of them: it is empty, or
-    /// another vault (da-jwhg0).
-    pub(crate) fn foreign(&self, db: &Db) -> Result<Option<String>> {
-        let held: BTreeSet<String> = (db.vault_key_lines()?.into_iter())
-            .map(|(digest, _)| format!("{}{digest}.json", self.keys()))
-            .collect();
-        if held.is_empty() {
-            return Ok(None);
-        }
-        let listed = self.list()?;
-        if listed.iter().any(|n| held.contains(n)) {
-            return Ok(None);
-        }
-        let n = held.len();
-        Ok(Some(match listed.is_empty() {
-            true => format!("the vault's folder is empty, though this chain holds {n} key record(s) of its vault: it is not the folder the vault is in, or it was emptied"),
-            false => format!("the vault's folder holds none of this chain's {n} key record(s) of its vault: it is another vault, or one under another names key"),
-        }))
-    }
-
     /// The epochs' secrets this copy opens: its chain's, and the `keys/`
     /// files', which decrypt and nothing more.
     fn secrets(
