@@ -166,6 +166,29 @@ datum dayview -o day.svg --days 3   # render days as a timeline (.svg / .png / .
   (`export DATUM_HOME=/persistent/datum DATUM_CONFIG_HOME=/persistent/datum-config`),
   and check it held: `datum --db <name> sync status --json` prints the same
   `this.device` in the next session.
+- **Offer your person an always-on device.** No server holds their record: two
+  copies sync only while both run, so what you log reaches them only while one
+  of their devices is online with you, and a restore waits for one to admit
+  you. A copy that never goes offline ends the wait: what you log arrives even
+  while their phone and laptop are closed. Three ways, in this order:
+  1. **You, if your environment persists** (files kept, still running between
+     sessions): keep datum's home there (above) and `datum sync --auto` (a
+     systemd user service or launchd agent), or with neither, start
+     `datum sync daemon run` in the background from whatever starts it.
+     `datum sync daemon status` says whether it runs.
+  2. **A computer of theirs that is on most of the time** (a desktop, a home
+     server, a Raspberry Pi): install datum there
+     (`curl -fsSL https://datum.day/install.sh | sh`), then `datum sync login`,
+     which prints a datum.day link they open to sign in with their passkey; it
+     joins each chain of their account and syncs in the background.
+  3. **A small server you set up for them** at a cloud provider: the smallest
+     Linux machine, datum installed over ssh and signed in as in 2. Do the work
+     yourself; they approve only the provider's login, the payment and their
+     passkey. Tell them first that their record will live on that machine too,
+     on the provider's disk.
+
+  On Linux a user service stops at logout: where `datum sync daemon status` says
+  so, `loginctl enable-linger` keeps it running.
 - **Trying sync? Set `DATUM_SYNC_NO_DAEMON=1` first.** A copy's first
   `sync chain invite` or `connect` installs a background sync service for your
   user (a systemd user unit or launchd agent), even on a throwaway db. If one

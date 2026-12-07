@@ -448,6 +448,39 @@ fn an_agent_doc_names_the_code_before_any_invite() {
     }
 }
 
+/// Two copies sync only while both run, so each agent-facing text offers an
+/// always-on copy, the three ways in one order and by the same commands
+/// (da-246uc; vividn, 2026-12-07: «instructs the agent to help the user get
+/// setup with an always on copy if the agent itself is not persistent»).
+#[test]
+fn an_agent_doc_offers_an_always_on_copy_by_the_same_commands() {
+    let ways = [
+        "datum sync --auto",
+        "datum sync daemon run",
+        "datum sync daemon status",
+        "https://datum.day/install.sh",
+        "datum sync login",
+        "loginctl enable-linger",
+    ];
+    for rel in [
+        "web/static/agents.md",
+        "skills/datum/SKILL.md",
+        "docs/agents.md",
+    ] {
+        let doc = std::fs::read_to_string(workspace_root().join(rel)).unwrap();
+        let at = |way: &str| {
+            doc.find(way)
+                .unwrap_or_else(|| panic!("{rel} never says {way}"))
+        };
+        for way in ways {
+            at(way);
+        }
+        // Its own environment first, then their computer, then a server.
+        assert!(at("datum sync --auto") < at("datum sync login"), "{rel}");
+        assert!(at("datum sync login") < at("provider's disk"), "{rel}");
+    }
+}
+
 fn run_snippets_in(rel: &str) {
     let doc_path = workspace_root().join(rel);
     let doc = std::fs::read_to_string(&doc_path)
