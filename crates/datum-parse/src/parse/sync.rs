@@ -68,6 +68,19 @@ pub(crate) fn parse_sync_cmd(tail: &[&str]) -> Result<SyncCommand> {
             }
         }
         "resume" => SyncCommand::Resume,
+        "relay" => {
+            let mut o = opts(&mut rest, &[], &["unset"], 0..=1)?;
+            let set = match (o.on("unset"), o.positional.pop()) {
+                (true, Some(_)) => {
+                    return Err(ParseError::InvalidArg(
+                        "sync relay takes a URL or --unset, not both".into(),
+                    ))
+                }
+                (true, None) => Some(None),
+                (false, url) => url.map(Some),
+            };
+            SyncCommand::Relay { set }
+        }
         "diff" => SyncCommand::Diff {
             who: opts(&mut rest, &[], &[], 1..=1)?.positional.remove(0),
             show: Show::Default,
@@ -1237,6 +1250,14 @@ mod tests {
         assert_eq!(p(&["login"]), SyncCommand::Login);
         assert_eq!(p(&["logout"]), SyncCommand::Logout);
         assert_eq!(p(&["resume"]), SyncCommand::Resume);
+        let relay = |set| SyncCommand::Relay { set };
+        assert_eq!(p(&["relay"]), relay(None));
+        assert_eq!(
+            p(&["relay", "https://r.example"]),
+            relay(Some(Some("https://r.example".into())))
+        );
+        assert_eq!(p(&["relay", "--unset"]), relay(Some(None)));
+        assert!(parse_sync_cmd(&["relay", "--unset", "https://r.example"]).is_err());
         assert!(matches!(
             parse_sync_cmd(&["help"]),
             Err(ParseError::HelpRequested(Some(s))) if s == "sync"

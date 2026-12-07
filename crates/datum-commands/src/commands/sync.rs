@@ -196,6 +196,15 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                 ),
             }
         }
+        SyncCommand::Relay { set } => {
+            if let Some(url) = set {
+                db.sync_set_relay(url.as_deref())?;
+            }
+            match db.sync_relay()? {
+                Some(url) => println!("relay {url}"),
+                None => println!("relay n0 (default)"),
+            }
+        }
         SyncCommand::Resume => match db.sync_set_paused(false)? {
             Some(at) => println!("sync resumed (paused since {})", local(&at)),
             None => println!("sync was not paused"),
@@ -893,6 +902,11 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             let opened = |body: &str| account::open(body, &a.public, &a.seal);
             let sign = || a.sign().context(ASK_PASSKEY);
             if record {
+                // As every bind reads it: the flag, the variable, then this copy's.
+                let relay = match relay.or_else(|| std::env::var("DATUM_SYNC_RELAY").ok()) {
+                    Some(url) => Some(url),
+                    None => db.sync_relay()?,
+                };
                 out["body"] = record_body(db, &a, relay, with.as_deref())?.into();
             }
             if renew {
@@ -1652,7 +1666,10 @@ pub(super) fn renew_record(db: &Db, a: &Account) -> Result<String> {
         held.as_deref().is_none_or(opens),
         "the relay's chain list does not open here (a newer datum's?): left as it is"
     );
-    let relay = std::env::var("DATUM_SYNC_RELAY").ok();
+    let relay = match std::env::var("DATUM_SYNC_RELAY") {
+        Ok(url) => Some(url),
+        Err(_) => db.sync_relay()?,
+    };
     let Some(body) = record_body(db, a, relay, held.as_deref())? else {
         return Ok("the account's chain list: no chain of the account's to list".into());
     };
@@ -2868,7 +2885,7 @@ fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -> Result<()
             .map(|n| json!({"by": n.label, "at": n.at}))
             .collect();
         let out = json!({
-            "db": name, "paused": paused,
+            "db": name, "paused": paused, "relay": db.sync_relay()?,
             "chain": live.then_some(&chain.id),
             "dissolved": chain.dissolved().map(|_| &chain.id),
             "debug": db.debug_copy()?,

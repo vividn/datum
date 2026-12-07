@@ -59,7 +59,7 @@
 
 	/**
 	 * An agent's code needs a chain: a database in none starts one, as it is
-	 * first shared, with the name kept under ✎ (da-5wlnr). Only an invite
+	 * first shared, with the name kept in the sync settings (da-5wlnr, da-yts41). Only an invite
 	 * starts one, and this one is never shown, so it admits no one: a
 	 * reader's, so a secret recovered would admit no more (da-ca5r3).
 	 */

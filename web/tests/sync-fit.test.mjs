@@ -108,8 +108,8 @@ describe('the sync widget fits its screen, legibly', () => {
 				// cell its details (da-dxng1).
 				assert.deepEqual(
 					off.buttons.map((b) => b.label),
-					['✎', '?', 'Share write access', 'Share read access', 'Enter code', 'datum', 'other dbs ›', '—', '+ add device ▾', 'Sign in with a passkey', 'New passkey', 'Connect Dropbox'],
-					'off: the name’s ✎ (da-5wlnr), the guide (da-oyvsz), the three ways in, the database’s name, the grid’s fold, this device’s cell, its foot, the sign-in, and the vault’s store (da-ogywr)'
+					['⚙', '?', 'Share write access', 'Share read access', 'Enter code', 'datum', 'other dbs ›', '—', '+ add device ▾', 'Sign in with a passkey', 'New passkey', 'Connect Dropbox'],
+					'off: the settings’ ⚙ (da-yts41), the guide (da-oyvsz), the three ways in, the database’s name, the grid’s fold, this device’s cell, its foot, the sign-in, and the vault’s store (da-ogywr)'
 				);
 				await widget.locator('.grid tfoot button.add').click();
 				await widget.locator('.grid tfoot .actions button').first().waitFor();
@@ -119,10 +119,14 @@ describe('the sync widget fits its screen, legibly', () => {
 				await fits(page, 'entering', screen.name);
 				await widget.locator('form.enter').getByRole('button', { name: 'Cancel' }).click();
 
-				await widget.locator('header button.rename').click();
-				await widget.locator('header .edit input').first().waitFor();
-				await fits(page, 'naming', screen.name);
-				await widget.locator('header .edit').getByRole('button', { name: 'Cancel' }).click();
+				// Naming it is the settings’ sheet (da-yts41): on the screen whole, never wider than it.
+				await widget.locator('header button.settings').click();
+				const settings = page.locator('dialog[data-sync-settings]');
+				await settings.locator('input').first().waitFor();
+				const r = await settings.boundingBox();
+				assert.ok(r.x >= 0 && r.x + r.width <= page.viewportSize().width, `naming: the sheet at ${r.x}–${r.x + r.width}`);
+				await page.keyboard.press('Escape');
+				await settings.waitFor({ state: 'detached' });
 
 				await add.click();
 				const offer = widget.locator('.offer');
@@ -190,7 +194,7 @@ describe('the sync widget fits its screen, legibly', () => {
 				const add = widget.locator('.ways').getByRole('button', { name: 'Share write access' });
 				await add.waitFor();
 				assert.equal(await focused(add, 'borderTopColor'), accent);
-				assert.equal(await focused(widget.locator('header button.rename'), 'outlineColor'), accent);
+				assert.equal(await focused(widget.locator('header button.settings'), 'outlineColor'), accent);
 			},
 			{ viewport: { width: 390, height: 844 } }
 		);

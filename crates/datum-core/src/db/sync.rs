@@ -102,6 +102,7 @@ mod purge_floor;
 mod refold;
 mod refused;
 mod rejoin;
+mod relay;
 mod rewipe;
 mod spooled;
 pub mod status;

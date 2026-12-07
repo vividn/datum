@@ -167,6 +167,8 @@ export interface DbSync {
 	listed?: Listed[];
 	/** When this copy's sync was paused, while it is. */
 	paused?: string | null;
+	/** The iroh relay set for this copy, `sync relay` (da-yts41); none for n0's. */
+	relay?: string | null;
 	notices?: Notice[];
 	/**
 	 * Devices whose changes wait for this copy's clock to catch up with theirs (da-ns8dq).
@@ -367,7 +369,7 @@ export function readSync(dbs: string[]): Promise<DbSync[]> {
 			if (status.code !== 0) return { db, chain: null, members: [] };
 			const s = JSON.parse(status.stdout) as SyncStatus;
 			const { admins, removed_admins: removed, members: listed } = JSON.parse(members.stdout) as ChainList;
-			return { db, chain: s.chain, this: s.this, members: s.members, admins, removed, listed, paused: s.paused, notices: s.notices, clock: s.clock, pending };
+			return { db, chain: s.chain, this: s.this, members: s.members, admins, removed, listed, paused: s.paused, relay: s.relay, notices: s.notices, clock: s.clock, pending };
 		})
 	);
 }

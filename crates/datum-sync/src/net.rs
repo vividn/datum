@@ -684,21 +684,26 @@ fn paired_unfinished(e: &anyhow::Error, then: &str) -> bool {
 
 // ─── The endpoint ───────────────────────────────────────────────────────────
 
-fn net() -> Result<Net> {
-    Ok(
-        match (
-            std::env::var("DATUM_SYNC_BIND"),
-            std::env::var("DATUM_SYNC_RELAY"),
-        ) {
-            (Ok(addr), _) => Net::Local(addr.parse::<SocketAddr>().context("DATUM_SYNC_BIND")?),
-            (_, Ok(url)) => Net::Relay(url),
-            _ => Net::N0,
-        },
-    )
+/// The relay `DATUM_SYNC_RELAY` names, else the one set for `db`'s copy
+/// (`sync relay`, da-yts41), else none: n0's.
+pub fn relay_of(db: Option<&Db>) -> Result<Option<String>> {
+    match std::env::var("DATUM_SYNC_RELAY") {
+        Ok(url) => Ok(Some(url)),
+        Err(_) => Ok(db.map(Db::sync_relay).transpose()?.flatten()),
+    }
+}
+
+/// How `db`'s endpoint binds; with no database (a login), by the
+/// environment alone.
+fn net(db: Option<&Db>) -> Result<Net> {
+    Ok(match std::env::var("DATUM_SYNC_BIND") {
+        Ok(addr) => Net::Local(addr.parse::<SocketAddr>().context("DATUM_SYNC_BIND")?),
+        Err(_) => relay_of(db)?.map_or(Net::N0, Net::Relay),
+    })
 }
 
 async fn bind(db: &Db) -> Result<Endpoint> {
-    let ep = datum_sync_wire::bind(db.sync_endpoint_secret()?, &net()?).await?;
+    let ep = datum_sync_wire::bind(db.sync_endpoint_secret()?, &net(Some(db))?).await?;
     Ok(bound(db, ep))
 }
 
@@ -829,8 +834,8 @@ pub fn grant_link(db: &Db, secret: &str, expires: Duration) -> Result<String> {
     let mut me = EndpointAddr::new(SecretKey::from_bytes(&db.sync_endpoint_secret()?).public());
     if let Ok(at) = std::env::var("DATUM_SYNC_BIND") {
         me = me.with_ip_addr(at.parse().context("DATUM_SYNC_BIND")?);
-    } else if let Ok(url) = std::env::var("DATUM_SYNC_RELAY") {
-        me = me.with_relay_url(url.parse().context("DATUM_SYNC_RELAY")?);
+    } else if let Some(url) = relay_of(Some(db))? {
+        me = me.with_relay_url(url.parse().context("not a relay URL")?);
     }
     link(db, me, secret, expires)
 }
@@ -911,7 +916,7 @@ pub fn login<T>(
     record_of: impl FnOnce(&T) -> [u8; 32],
 ) -> Result<(T, Result<Vec<u8>>)> {
     runtime()?.block_on(async {
-        let ep = datum_sync_wire::bind_login(secret, &net()?).await?;
+        let ep = datum_sync_wire::bind_login(secret, &net(None)?).await?;
         let to = datum_sync_wire::Login {
             addr: ep.addr(),
             nonce: nonce.into(),
@@ -1067,7 +1072,7 @@ pub fn connect(
             "joining {from}'s sync chain{}: trying {who} now",
             joins_as(&t, db)
         );
-        let ep = datum_sync_wire::bind_now(db.sync_endpoint_secret()?, &net()?).await?;
+        let ep = datum_sync_wire::bind_now(db.sync_endpoint_secret()?, &net(Some(db))?).await?;
         let ep = bound(db, ep);
         let rep = telling(&told, redeem(&store, &ep, &t, true)).await;
         let _ = tokio::time::timeout(Duration::from_secs(1), ep.close()).await;
@@ -1324,7 +1329,7 @@ pub fn now_all(db: &Db, verbose: bool) -> Result<()> {
     runtime()?.block_on(async {
         // No wait for the relay: with no network it never comes, and a peer
         // told no relay keeps the one it held (da-d750q).
-        let ep = datum_sync_wire::bind_now(db.sync_endpoint_secret()?, &net()?).await?;
+        let ep = datum_sync_wire::bind_now(db.sync_endpoint_secret()?, &net(Some(db))?).await?;
         let ep = &bound(db, ep);
         let store = &DbStore::new(db);
         // Each said as its session ends, not after the slowest (da-a4fxr).
@@ -1378,7 +1383,7 @@ fn join_now(db: &Db, j: &PendingJoin) -> Result<()> {
     }
     println!("joining {from}'s sync chain: trying {who} now");
     let rep = runtime()?.block_on(async {
-        let ep = datum_sync_wire::bind_now(db.sync_endpoint_secret()?, &net()?).await?;
+        let ep = datum_sync_wire::bind_now(db.sync_endpoint_secret()?, &net(Some(db))?).await?;
         let ep = bound(db, ep);
         let rep = redeem_pending(db, &ep, j, true).await;
         let _ = tokio::time::timeout(Duration::from_secs(1), ep.close()).await;

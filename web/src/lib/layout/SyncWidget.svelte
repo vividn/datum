@@ -3,12 +3,16 @@
 	(da-yoef7). vividn: «you have a nice view, and then actions for changing
 	sync setup and stuff are on the lower side of the widget together.»
 
-	Top, this device (da-5wlnr): its name, and under it, smaller, its
-	person's @username, both edited in place under its ✎; beside them one
-	line that is true of the page's database: «only on this device» while no
-	other device has it, «✓ synced», or how many devices it has not reached.
-	vividn, 2026-11-10: «at the top, let's put device name, and then a
-	pencil icon next to it, which let's you edit it».
+	Top, this device (da-5wlnr, da-yts41): its name, large, and under it,
+	smaller, its person's @username; left of them a wifi icon, green while the
+	device has a network, red and struck through while it has none; right, ⚙,
+	the settings sheet: rename, this copy's iroh relay (`sync relay`) and
+	pause. Under them three lines of the page's database: its iroh relay and
+	how many devices are online through it, how many are reached directly
+	(none in a browser, whose iroh is relay-only), and its sync relays (its
+	vault), only where one is set. vividn, 2026-12-07: «show the current
+	devices name in a bigger font (and remove the pencil icon)», and «remove
+	the text about "! n devices not reached"».
 
 	Under it, the grid (da-n0uj1.7), the only list of devices: every device
 	this install's databases know of against the page's database, the others
@@ -77,6 +81,7 @@
 	import { onDestroy, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import Pane from '#lib/Pane.svelte';
+	import Sheet from '#lib/Sheet.svelte';
 	import AgentForm from './AgentForm.svelte';
 	import { onAnyChange } from '#lib/changes.ts';
 	import { currentDb, INTERNAL_DB, withDb } from '#lib/database.ts';
@@ -138,6 +143,7 @@
 		leaveArgv,
 		pausedArgv,
 		unjoinArgv,
+		relayArgv,
 		renameArgv,
 		unsetRenameArgv,
 		expelArgv,
@@ -185,10 +191,13 @@
 	let failure = $state('');
 	/** What an act under way waits on, in words. */
 	let waiting = $state('');
-	/** This device's name and username as kept, and as edited in place under ✎ (da-5wlnr). */
+	/** This device's name and username as kept, and as edited in the settings (da-5wlnr, da-yts41). */
 	let kept = $state(browser ? { name: deviceName(), user: username() } : { name: '', user: '' });
-	/** `was`: the name the edit began from, so a rename that lands meanwhile is not read as this one. */
-	let edit = $state<{ name: string; user: string; was: string } | null>(null);
+	/**
+	 * The settings open (da-yts41), as edited: `was` the name they began from, so a rename that lands meanwhile is
+	 * not read as this one, and `relay` this copy's iroh relay, empty for n0's.
+	 */
+	let edit = $state<{ name: string; user: string; was: string; relay: string } | null>(null);
 	/**
 	 * The last share (da-48kc3): its ticket (the code), join link, QR, until
 	 * when it works, its invite's id, whether it names this device's relay,
@@ -287,18 +296,28 @@
 	const cur = $derived(dbs.find((d) => d.db === db) ?? { db, chain: null, members: [] });
 	/** Each device's last sync in each database it is in: a grid cell's state beside its standing. */
 	const rows = $derived(table(dbs, $syncStates));
-	const overall = $derived(standing(cur, $syncStates));
 	/** This device as named in the page's database's chain, else as kept here, else as the CLI says its chain will assemble it (da-l341o). */
 	const named = $derived(cur.this?.label ?? (kept.name || cur.label || ''));
-	/** The other devices holding the page's database, and those of them its last changes have not reached. */
-	const peers = $derived(rows.filter((r) => !r.here && r.endpoints[db]));
-	const unreached = $derived(peers.filter((r) => !['synced', 'syncing'].includes(r.cells[db].mark)).length);
-	/** The one line beside the name: never «synced» with no one to sync with. */
-	const status = $derived.by((): { mark: Mark; words: string } => {
-		if (cur.chain && cur.paused) return { mark: 'none', words: 'paused' };
-		if (!peers.length) return { mark: 'none', words: 'only on this device' };
-		if (unreached) return { mark: overall.mark, words: `${SYMBOL[overall.mark]} ${unreached} device${unreached === 1 ? '' : 's'} not reached` };
-		return { mark: overall.mark, words: `${SYMBOL[overall.mark]} ${overall.mark === 'syncing' ? 'syncing' : 'synced'}` };
+	/**
+	 * The lines under the name (da-yts41), of the page's database: its iroh
+	 * relay and the devices online through it, those reached directly, and its
+	 * sync relays. vividn, 2026-12-07: «remove the text about "! n devices not
+	 * reached" most of the time some of your devices are not online so this
+	 * information is unnecessarily alarming».
+	 */
+	const ours = $derived($syncStates[db]);
+	const relayIs = $derived(!cur.chain ? 'off' : cur.paused ? 'paused' : ours?.relayed ? 'connected' : 'not connected');
+	const onlineNow = $derived(Object.values(ours?.peers ?? {}).filter((p) => p.reach !== 'offline').length);
+	/** A browser's iroh is relay-only (the wire crate's header): no connection of datum.day's is direct. */
+	const DIRECT = 0;
+	const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+	/** Whether this device has a network now: the browser's word for it, told as it changes. */
+	let network = $state(browser ? navigator.onLine : true);
+	$effect(() => {
+		const on = () => (network = navigator.onLine);
+		addEventListener('online', on);
+		addEventListener('offline', on);
+		return () => (removeEventListener('online', on), removeEventListener('offline', on));
 	});
 	/** The grid's columns: every chain, then each database in none, which only a copy fills. */
 	const columns = $derived([
@@ -387,7 +406,7 @@
 	 * Another device's menu, its name tapped (da-jlyyr): rename, remove and sync all, each in the databases this
 	 * device may change, grayed with the reason where it may change none. vividn, 2026-11-10: «Clicking on a device
 	 * should let you rename, remove, and sync all (which then adds all the databases for syncing).» This device's
-	 * name is the ✎'s, and its leaving each database's menu's.
+	 * name is the settings', and its leaving each database's menu's.
 	 */
 	const device = $derived.by(() => {
 		const row = open?.row && !open.col && devices.find((r) => !r.this && rowKey(r) === open?.row);
@@ -399,12 +418,6 @@
 		const r = row.this ? rows.find((r) => r.here) : cell ? rows.find((r) => r.endpoints[col.db] === cell.endpoint) : undefined;
 		const c = r?.cells[col.db];
 		return c && c.mark !== 'none' ? c : undefined;
-	}
-
-	/** How `d` stands as a whole: the worst of its devices, which this copy's cell already is. */
-	function standing(d: DbSync, states: Record<string, SyncState>): { mark: Mark; reader?: boolean; filter?: unknown } {
-		if (!d.chain) return { mark: 'none' };
-		return table([d], states)[0].cells[d.db];
 	}
 
 	async function databases(): Promise<string[]> {
@@ -557,14 +570,12 @@
 		});
 	}
 
-	const unedit = (e: KeyboardEvent): void => void (e.key === 'Escape' && (edit = null));
-
 	/** The name a first invite starts `db`'s chain with: the one kept here, unless it is the suggestion. */
 	const startName = (db: string): string | undefined => (kept.name && kept.name !== suggestedLabel(db) ? kept.name : undefined);
 
 	const share = (link: string) => navigator.share({ title: 'Join a datum sync chain', url: link }).catch(() => {});
 
-	/** A share of the page's database: a database in no chain starts one as it is first shared, with the name kept under ✎ (da-5wlnr). */
+	/** A share of the page's database: a database in no chain starts one as it is first shared, with the name kept in the settings (da-5wlnr, da-yts41). */
 	const shareDb = (reader: boolean) => addDevice(db, cur.chain ? undefined : startName(db), reader);
 
 	/** The share panel's copy of `what`, said once it is on the clipboard. */
@@ -584,15 +595,25 @@
 	}
 
 	/**
-	 * ✎'s edit kept: this device renamed in every database it syncs, a client
-	 * being one name, and kept here for each chain it starts; the username
-	 * beside it this browser's in every chain (da-xza37). An empty name is
-	 * none: the chain assembles one (da-xijlw).
+	 * The settings kept: this device renamed in every database it syncs, a
+	 * client being one name, and kept here for each chain it starts; the
+	 * username beside it this browser's in every chain (da-xza37). An empty
+	 * name is none: the chain assembles one (da-xijlw). The relay is the page's
+	 * database's copy's, and its endpoint binds through it once written.
 	 */
-	const saveName = (e: { name: string; user: string; was: string }) =>
+	/** Whether the settings differ from what is kept: Save writes nothing otherwise, so it waits. */
+	const unsaved = $derived(
+		!!edit && (edit.name.trim() !== edit.was.trim() || edit.user.trim() !== kept.user || edit.relay.trim() !== (cur.relay ?? ''))
+	);
+	const saveSettings = (e: { name: string; user: string; was: string; relay: string }) =>
 		doing(async () => {
-			const [name, user] = [e.name.trim(), e.user.trim()];
+			const [name, user, relay] = [e.name.trim(), e.user.trim(), e.relay.trim()];
 			const [renamed, told] = [name !== e.was.trim(), user !== kept.user];
+			if (relay !== (cur.relay ?? '')) {
+				ok(await syncAct(db, relayArgv(relay || null)));
+				// Held as written, so the sheet opened again before the next read shows it.
+				dbs = dbs.map((d) => (d.db === db ? { ...d, relay: relay || null } : d));
+			}
 			if (renamed && name) ok(await syncAct(db, labelCheckArgv(name)));
 			setUsername(user);
 			if (renamed) setDeviceName(name);
@@ -844,6 +865,8 @@
 
 	/** The sync vault's store this database keeps (da-ogywr), what connecting or disconnecting said, and an app key typed where the build names none. */
 	let vault = $state<Vault | null>(null);
+	/** The sync vault is this database's one sync relay: its ops kept for devices not online together (da-ogywr). */
+	const syncRelays = $derived(vault?.store ? 1 : 0);
 	let vaultSaid = $state('');
 	let appKey = $state('');
 	const readVaultHere = () =>
@@ -1055,43 +1078,64 @@
 		{/if}
 
 		<header data-db={db}>
-			{#if edit}
-				<!-- ✎ edits both in place (da-5wlnr): Enter keeps them, Escape puts them back. -->
-				<form
-					class="me edit"
-					onsubmit={(e) => {
-						e.preventDefault();
-						if (edit) void saveName(edit);
-					}}
-				>
-					<label class="name"
-						>This device’s name <input type="text" bind:value={edit.name} disabled={busy} onkeydown={unedit} spellcheck="false" autocomplete="off" /></label
-					>
-					<label class="name user"
-						>Your username (optional) <input type="text" bind:value={edit.user} disabled={busy} onkeydown={unedit} spellcheck="false" autocomplete="username" /></label
-					>
-					<div class="actions">
-						<button type="submit" class="command" use:act={'run'} disabled={busy}>Save</button>
-						<button type="button" class="command close" use:act={'show'} onclick={() => (edit = null)}>Cancel</button>
-					</div>
-				</form>
-			{:else}
-				<span class="me"
-					><span class="device">{named}</span><button
-						type="button"
-						class="info rename"
-						use:act={'show'}
-						disabled={busy}
-						aria-label="edit this device’s name and your username"
-						title="edit this device’s name and your username"
-						onclick={() => (edit = { name: named, user: kept.user, was: named })}>✎</button
-					>{#if kept.user}<span class="user">@{kept.user}</span>{/if}</span
-				>
-				<span class="state {status.mark}" data-mark={status.mark}>{status.words}</span>
-			{/if}
+			<!-- This device's network now (da-yts41): green wifi, or a red one struck through. -->
+			<svg class="net" data-net={network ? 'online' : 'offline'} viewBox="0 0 24 24" role="img" aria-label={network ? 'online' : 'no network'}
+				><title>{network ? 'online' : 'no network'}</title><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0" /><circle
+					cx="12"
+					cy="19.5"
+					r="1.2"
+				/>{#if !network}<path d="M3 3l18 18" />{/if}</svg
+			>
+			<span class="me"><span class="device">{named}</span>{#if kept.user}<span class="user">@{kept.user}</span>{/if}</span>
+			<!-- Rename, the relay and pause, in one sheet (da-yts41). -->
+			<button
+				type="button"
+				class="info settings"
+				use:act={'open'}
+				disabled={busy}
+				aria-label="sync settings"
+				title="sync settings"
+				onclick={() => (edit = { name: named, user: kept.user, was: named, relay: cur.relay ?? '' })}>⚙</button
+			>
 			<!-- The guide to all of this, in plain words (da-oyvsz): the Help place opens it. -->
 			<button type="button" class="info guide" use:act={'show'} aria-label="how to sync" title="how to sync" onclick={() => explainGuide('sync')}>?</button>
 		</header>
+		<ul class="links" data-db={db}>
+			<li class="relay" data-relay={relayIs}>
+				⤷ iroh relay {relayIs} → <span class="dot" data-on={onlineNow > 0}></span>{plural(onlineNow, 'online device')}
+			</li>
+			<li class="direct">⤷ <span class="dot" data-on={DIRECT > 0}></span>{plural(DIRECT, 'device')} (direct connection)</li>
+			{#if syncRelays}<li class="relays">⤷ <span class="dot" data-on="true"></span>{plural(syncRelays, 'sync relay')}</li>{/if}
+		</ul>
+		{#if edit}
+			<Sheet title="Sync settings" open data-sync-settings onclose={() => (edit = null)}>
+				<form
+					class="settings"
+					onsubmit={(e) => {
+						e.preventDefault();
+						if (edit) void saveSettings(edit);
+					}}
+				>
+					<label class="name">This device’s name <input type="text" bind:value={edit.name} disabled={busy} spellcheck="false" autocomplete="off" /></label>
+					<label class="name user"
+						>Your username (optional) <input type="text" bind:value={edit.user} disabled={busy} spellcheck="false" autocomplete="username" /></label
+					>
+					<!-- A database in no chain runs no endpoint, and its status is not read: its relay is set once it syncs. -->
+					{#if cur.chain}
+						<label class="name relay"
+							>iroh relay (this database) <input type="url" bind:value={edit.relay} disabled={busy} placeholder="n0’s relays (default)" spellcheck="false" autocomplete="off" /></label
+						>
+					{/if}
+					<div class="actions">
+						<button type="submit" class="command" use:act={'run'} disabled={busy || !unsaved}>Save</button>
+						{#if cur.chain}
+							<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => pause(cur as DbSync)}>{cur.paused ? 'Resume sync' : 'Pause sync'}</button>
+						{/if}
+					</div>
+					{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+				</form>
+			</Sheet>
+		{/if}
 		{#if !cur.chain && cur.pending}
 			<!-- A join kept until a member admits this device: waiting, never an error (da-4qpwf). -->
 			<p class="quiet pending" class:failure={!!cur.pending.refused} data-pending={cur.pending.refused ? 'refused' : 'waiting'}>{pendingWords(cur.pending)}</p>
@@ -1362,7 +1406,8 @@
 				{#if said}<p class="quiet said" role="status">{said}</p>{/if}
 			</section>
 		{/if}
-		{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+		<!-- While the settings are open the failure is theirs, said in the sheet over the page. -->
+		{#if failure && !edit}<p class="failure" role="alert">{failure}</p>{/if}
 		{#if waiting}<p class="quiet waiting" role="status">{waiting}</p>{/if}
 
 		{#if cur.chain}
@@ -1445,17 +1490,58 @@
 		min-width: 0;
 		color: var(--ink-bright);
 	}
+	header .device {
+		font-size: 1.4em;
+	}
+	header .net {
+		align-self: center;
+		width: 1.2em;
+		height: 1.2em;
+		fill: none;
+		stroke: var(--synced);
+		stroke-width: 2;
+		stroke-linecap: round;
+	}
+	header .net circle {
+		fill: var(--synced);
+		stroke: none;
+	}
+	header .net[data-net='offline'] {
+		stroke: var(--error);
+	}
+	header .net[data-net='offline'] circle {
+		fill: var(--error);
+	}
+	.links {
+		padding: 0.2rem 0 0.3rem 1.6rem;
+		color: var(--muted);
+	}
+	/* A green dot while any is there, an empty red circle at none (vividn, 2026-12-07). */
+	.links .dot {
+		display: inline-block;
+		width: 0.6em;
+		height: 0.6em;
+		margin-right: 0.35em;
+		box-sizing: border-box;
+		border: 2px solid var(--error);
+		border-radius: 50%;
+	}
+	.links .dot[data-on='true'] {
+		background: var(--synced);
+		border-color: var(--synced);
+	}
+	form.settings .name {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0.2rem 0.6rem;
+		margin-bottom: 0.4rem;
+	}
 	/* The username under the name, smaller (vividn: «a smaller @username under the device name»). */
 	.me .user {
 		display: block;
 		font-size: 0.8em;
 		color: var(--muted);
-	}
-	.me.edit .name {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: 0.2rem 0.6rem;
 	}
 	ul {
 		margin: 0;
@@ -1531,7 +1617,7 @@
 	}
 	.join input,
 	.join select,
-	.edit input,
+	form.settings input,
 	.enter input {
 		flex: 1 1 14ch;
 		min-width: 0;

@@ -381,6 +381,11 @@ export function pausedArgv(pause: boolean): string[] {
 	return ['sync', pause ? 'pause' : 'resume'];
 }
 
+/** This copy's iroh relay (da-yts41): a URL, or null for n0's. */
+export function relayArgv(url: string | null): string[] {
+	return ['sync', 'relay', ...(url ? [url] : ['--unset'])];
+}
+
 /** This copy's own label, or — given its endpoint — another member's. */
 export function renameArgv(label: string, endpoint?: string): string[] {
 	return ['sync', 'chain', 'rename', ...(endpoint ? [endpoint] : []), label];

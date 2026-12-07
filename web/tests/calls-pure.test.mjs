@@ -284,6 +284,7 @@ const SAMPLES = {
 	approveArgv: [['https://datum.day/sync/approve#nothing']],
 	qrArgv: [['hello']],
 	pausedArgv: [[true], [false]],
+	relayArgv: [['https://relay.example/'], [null]],
 	dbPurgeArgv: [[]],
 	dbPurgeProbeArgv: [[], [['--leave', '--force']], [['--rejoin']]],
 	dbPurgeChainArgv: [[], [true]],

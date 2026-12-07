@@ -93,8 +93,8 @@ fn the_old_spellings_are_gone_and_the_groups_complete() {
     assert_eq!(
         top,
         [
-            "status", "grid", "pause", "resume", "login", "logout", "pin", "unpin", "diff",
-            "check", "refold", "restore", "chain", "vault", "admin", "daemon"
+            "status", "grid", "pause", "resume", "relay", "login", "logout", "pin", "unpin",
+            "diff", "check", "refold", "restore", "chain", "vault", "admin", "daemon"
         ]
     );
     assert_eq!(
@@ -148,6 +148,41 @@ fn bare_sync_in_no_chain_says_how_to_start_one() {
             && out.contains("`datum sync chain join <TICKET>`"),
         "{out}"
     );
+}
+
+/// `datum sync relay` (da-yts41): this copy's relay, n0's until a URL is
+/// set, kept in `_meta` where nothing syncs it, and named by `status --json`
+/// for datum.day's endpoint to bind through.
+#[test]
+fn relay_is_this_copys_and_status_names_it() {
+    let (a, b) = chained();
+    let relay = |c: &Copy| {
+        c.ok(&["sync", "status", "--json"])
+            .contains(r#""relay":"https://r.example/""#)
+    };
+    assert_eq!(a.ok(&["sync", "relay"]).trim(), "relay n0 (default)");
+    assert!(!relay(&a));
+    assert_eq!(
+        a.ok(&["sync", "relay", "https://r.example/"]).trim(),
+        "relay https://r.example/"
+    );
+    assert_eq!(a.ok(&["sync", "relay"]).trim(), "relay https://r.example/");
+    assert!(relay(&a));
+    // Never synced: the other copy keeps n0's.
+    b.send(&a);
+    a.send(&b);
+    assert!(!relay(&b));
+    for bad in ["r.example", "https://", "https:///x", "https://r .example"] {
+        assert!(
+            a.fails(&["sync", "relay", bad], "").contains("http(s) URL"),
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        a.ok(&["sync", "relay", "--unset"]).trim(),
+        "relay n0 (default)"
+    );
+    assert!(!relay(&a));
 }
 
 /// `datum sync pause` (da-wlbyx): the copy neither sends nor receives — its

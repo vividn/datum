@@ -64,6 +64,10 @@ describe('the sync vault on datum.day', () => {
 				const { page } = app;
 				await app.goto('/sync');
 				const row = page.locator(`${WIDGET} .actions.vault`);
+				// The sync relays' line under the name is there only while a vault is (da-yts41).
+				const relays = page.locator(`${WIDGET} .links li.relays`);
+				await page.locator(`${WIDGET} .links li.direct`).waitFor();
+				assert.equal(await relays.count(), 0);
 				await row.locator('.app-key input').fill('the-app-key');
 				await row.locator('button.connect-vault').click();
 
@@ -74,6 +78,8 @@ describe('the sync vault on datum.day', () => {
 				assert.ok(!JSON.stringify(v).includes('THE-REFRESH-TOKEN'), 'status shows no secret');
 				await page.locator(`${WIDGET} .actions.vault[data-store="dropbox"]`).waitFor();
 				assert.match(await page.locator(`${WIDGET} .vault-said`).innerText(), /dbid:vault-test/);
+				assert.equal((await relays.innerText()).trim(), '⤷ 1 sync relay');
+				assert.equal(await relays.locator('.dot').getAttribute('data-on'), 'true');
 
 				// The Allow screen was asked for an offline grant of the three scopes, back to /sync/dropbox.
 				const q = box.seen.authorize;
@@ -94,6 +100,7 @@ describe('the sync vault on datum.day', () => {
 				await until(() => box.seen.revoked, (n) => n === 1);
 				await page.locator(`${WIDGET} .actions.vault[data-store="none"]`).waitFor();
 				assert.equal((await vault(app)).store, null);
+				await relays.waitFor({ state: 'detached' });
 				assert.equal(box.seen.revokedWith, 'Bearer a2');
 				assert.equal(await page.locator(`${WIDGET} .failure`).count(), 0);
 				assert.equal(box.seen.tokens.at(-1).get('refresh_token'), 'THE-REFRESH-TOKEN');

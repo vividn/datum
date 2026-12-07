@@ -121,6 +121,10 @@ const broadcast = (app, db, peers) =>
 
 const ROWS = `${WIDGET} .grid tbody tr`;
 
+/** The lines under this device's name (da-yts41), each as its text and its dot's state. */
+const links = (page) =>
+	page.locator(`${WIDGET} .links li`).evaluateAll((lis) => lis.map((li) => [li.className, li.textContent.replace(/\s+/g, ' ').trim(), li.querySelector('.dot')?.dataset.on]));
+
 /** Each device's row in `db`'s column as `[label, mark]`, top to bottom. */
 const lines = (page, db = 'home') =>
 	page.locator(ROWS).evaluateAll((trs, db) => trs.map((tr) => [tr.querySelector('th').textContent, tr.querySelector(`td[data-db="${db}"]`)?.dataset.mark]), db);
@@ -160,7 +164,7 @@ async function noneOfTheOld(page) {
 const DESKTOP = { viewport: { width: 1280, height: 800 } };
 
 describe('the sync widget', () => {
-	test('a database in no chain: this device’s row in the grid, «only on this device», and no «Turn on sync» (da-5wlnr)', async () => {
+	test('a database in no chain: this device’s row in the grid, its relay off, and no «Turn on sync» (da-5wlnr)', async () => {
 		for (const viewport of [{ width: 390, height: 844 }, DESKTOP.viewport])
 			await withWallClock(
 				async (app) => {
@@ -172,8 +176,11 @@ describe('the sync widget', () => {
 					assert.equal(await page.locator(`${WIDGET} header .device`).innerText(), 'datum.day');
 					assert.equal(await page.locator(`${ROWS}.here td[data-db="datum"]`).innerText(), '—');
 					assert.equal(await page.locator(`${WIDGET} .grid thead th.here .name`).innerText(), 'datum');
-					// Never «synced» with no one to sync with.
-					assert.equal(await page.locator(`${WIDGET} header .state`).innerText(), 'only on this device');
+					// No endpoint, so no relay; nothing online, nothing direct, no sync relay (da-yts41).
+					assert.deepEqual(await links(page), [
+						['relay', '⤷ iroh relay off → 0 online devices', 'false'],
+						['direct', '⤷ 0 devices (direct connection)', 'false']
+					]);
 					assert.deepEqual(await page.locator(`${WIDGET} .actions[data-db="datum"] button`).allInnerTexts(), ['Share write access', 'Share read access', 'Enter code']);
 					await noneOfTheOld(page);
 				},
@@ -181,16 +188,16 @@ describe('the sync widget', () => {
 			);
 	});
 
-	test('✎ edits this device’s name and the username in place: @username under the name, kept across a reload, and told to every chain (da-5wlnr)', async () => {
+	test('the settings rename this device and set the username: @username under the name, kept across a reload, and told to every chain (da-5wlnr, da-yts41)', async () => {
 		for (const viewport of [{ width: 390, height: 844 }, DESKTOP.viewport])
 			await withWallClock(
 				async (app) => {
 					const { page } = app;
 					await member(app, 'home', 'phone');
 					const top = page.locator(`${WIDGET} header`);
-					const edit = top.locator('.edit');
+					const edit = page.locator('dialog[data-sync-settings]');
 					const rename = async (name, user) => {
-						await top.locator('button.rename').click();
+						await top.locator('button.settings').click();
 						await edit.getByLabel('This device’s name').fill(name);
 						await edit.getByLabel('Your username (optional)').fill(user);
 						await edit.getByRole('button', { name: 'Save' }).click();
@@ -206,10 +213,14 @@ describe('the sync widget', () => {
 					await app.reload();
 					await until(() => top.locator('.device').innerText(), (t) => t === 'desk');
 					assert.equal(await top.locator('.user').innerText(), '@bea');
-					// Escape puts it back, unsaved.
-					await top.locator('button.rename').click();
+					// Escape closes the settings unsaved; the name has no ✎ of its own any more.
+					assert.equal(await top.locator('button.rename').count(), 0);
+					await top.locator('button.settings').click();
+					// In no chain there is no endpoint, and so no relay to set yet.
+					assert.equal(await edit.getByLabel('iroh relay').count(), 0);
 					await edit.getByLabel('This device’s name').fill('nope');
 					await edit.getByLabel('This device’s name').press('Escape');
+					await edit.waitFor({ state: 'detached' });
 					assert.equal(await top.locator('.device').innerText(), 'desk');
 
 					// In a chain: its label there, and the username beside it.
@@ -227,14 +238,14 @@ describe('the sync widget', () => {
 			);
 	});
 
-	test('✎ saved after a rename lands meanwhile keeps that rename: only what the edit changed is written', async () => {
+	test('settings saved after a rename lands meanwhile keep that rename: only what the edit changed is written', async () => {
 		await withWallClock(async (app) => {
 			const { page } = app;
 			await member(app, 'home', 'phone');
 			await app.goto('/sync?db=home');
 			const top = page.locator(`${WIDGET} header`);
-			const edit = top.locator('.edit');
-			await top.locator('button.rename').click();
+			const edit = page.locator('dialog[data-sync-settings]');
+			await top.locator('button.settings').click();
 			// Another rename lands while the edit is open, as another device's would: the grid reads it.
 			await cli(app, ['--db', 'home', 'sync', 'chain', 'rename', 'elsewhere']);
 			await until(() => page.locator(`${ROWS}.here th`).innerText(), (t) => t === 'elsewhere');
@@ -267,11 +278,10 @@ describe('the sync widget', () => {
 			assert.match(await line(page, 'watch').getAttribute('title'), /never synced/);
 			// An error's reason, verbatim, a hover away.
 			assert.ok((await line(page, 'tablet').getAttribute('title')).includes(REFUSED));
-			// The top: this device, and the database as a whole, its worst device and how many it has not reached.
+			// The top: this device, and nothing about devices not reached (da-yts41): most are offline most of the time.
 			assert.equal(await page.locator(`${WIDGET} header .device`).innerText(), 'datum.day');
-			const state = page.locator(`${WIDGET} header .state`);
-			assert.equal(await state.getAttribute('data-mark'), 'error');
-			assert.equal(await state.innerText(), '! 3 devices not reached');
+			assert.doesNotMatch(await page.locator(WIDGET).innerText(), /not reached/);
+			assert.equal(await page.locator(`${WIDGET} header .state`).count(), 0);
 
 			// Nobody leads `home`: every other device is offline, its state
 			// last known, grey — never a green ✓.
@@ -337,7 +347,7 @@ describe('the sync widget', () => {
 					await menu.getByRole('button', { name: 'Pause sync' }).click();
 					await menu.getByRole('button', { name: 'Resume sync' }).waitFor();
 					assert.ok((await status()).paused);
-					assert.equal(await page.locator(`${WIDGET} header .state`).innerText(), 'paused');
+					assert.equal(await page.locator(`${WIDGET} .links li.relay`).getAttribute('data-relay'), 'paused');
 					await menu.getByRole('button', { name: 'Resume sync' }).click();
 					await menu.getByRole('button', { name: 'Pause sync' }).waitFor();
 					assert.ok(!(await status()).paused);
@@ -368,10 +378,8 @@ describe('the sync widget', () => {
 			assert.equal(await row.locator('.mark').innerText(), '○');
 			// Why is a hover away, in the tooltip, verbatim.
 			assert.ok((await row.getAttribute('title')).startsWith(`offline: ${UNREACHED}`));
-			// Not up is no fault: the database as a whole is pending, never red, and neither device is reached.
-			const state = page.locator(`${WIDGET} header .state`);
-			assert.equal(await state.getAttribute('data-mark'), 'pending');
-			assert.equal(await state.innerText(), '◔ 2 devices not reached');
+			// Not up is no fault, and nothing at the top says so (da-yts41).
+			assert.doesNotMatch(await page.locator(WIDGET).innerText(), /not reached/);
 		}, DESKTOP);
 	});
 
@@ -394,6 +402,65 @@ describe('the sync widget', () => {
 
 			await broadcast(app, 'home', { [ids.laptop]: { label: 'laptop', reach: 'offline' } });
 			await marked('stale');
+		}, DESKTOP);
+	});
+
+	test('under the name: the network, the iroh relay and the devices online through it, none direct; the settings set the relay and pause (da-yts41)', async () => {
+		await withWallClock(async (app) => {
+			const { page } = app;
+			const [phone, tablet] = [await member(app, 'home', 'phone'), await member(app, 'home', 'tablet')];
+			await app.goto('/sync?db=home');
+			await rowsDrawn(page, 3, 'home');
+			// What a leader says, said again until the line reads `want`: the page's own leader posts too.
+			const said = (relayed, reach, want) =>
+				until(
+					async () => {
+						const peers = { [phone]: { label: 'phone', reach: reach[0] }, [tablet]: { label: 'tablet', reach: reach[1] } };
+						await page.evaluate((state) => new BroadcastChannel('datum-sync').postMessage({ state }), { db: 'home', relayed, peers });
+						return (await links(page))[0];
+					},
+					([, text]) => text === want
+				);
+			assert.equal((await said(false, ['offline', 'offline'], '⤷ iroh relay not connected → 0 online devices'))[2], 'false');
+			assert.equal((await said(true, ['online', 'reachable'], '⤷ iroh relay connected → 2 online devices'))[2], 'true');
+			assert.equal((await said(true, ['online', 'offline'], '⤷ iroh relay connected → 1 online device'))[2], 'true');
+			// A browser's iroh is relay-only: none direct. No vault, so no sync relay line.
+			assert.deepEqual((await links(page)).slice(1), [['direct', '⤷ 0 devices (direct connection)', 'false']]);
+
+			// The network: green wifi, red and struck through with none, as the browser says it.
+			const net = page.locator(`${WIDGET} header svg.net`);
+			assert.equal(await net.getAttribute('data-net'), 'online');
+			await page.context().setOffline(true);
+			await until(() => net.getAttribute('data-net'), (n) => n === 'offline');
+			assert.equal(await net.getAttribute('aria-label'), 'no network');
+			await page.context().setOffline(false);
+			await until(() => net.getAttribute('data-net'), (n) => n === 'online');
+
+			// The settings: this copy's relay, kept by the CLI for it alone, and pause.
+			const status = async () => JSON.parse(await cli(app, ['--db', 'home', 'sync', 'status', '--json']));
+			const settings = page.locator('dialog[data-sync-settings]');
+			const relay = settings.getByLabel('iroh relay');
+			await page.locator(`${WIDGET} header button.settings`).click();
+			assert.equal(await relay.inputValue(), '');
+			await relay.fill('https://relay.example/');
+			await settings.getByRole('button', { name: 'Save' }).click();
+			await settings.waitFor({ state: 'detached' });
+			assert.equal((await status()).relay, 'https://relay.example/');
+			await page.locator(`${WIDGET} header button.settings`).click();
+			assert.equal(await relay.inputValue(), 'https://relay.example/');
+			await relay.fill('');
+			await settings.getByRole('button', { name: 'Save' }).click();
+			await settings.waitFor({ state: 'detached' });
+			assert.equal((await status()).relay, null);
+
+			await page.locator(`${WIDGET} header button.settings`).click();
+			await settings.getByRole('button', { name: 'Pause sync' }).click();
+			await settings.getByRole('button', { name: 'Resume sync' }).waitFor();
+			assert.ok((await status()).paused);
+			await until(() => page.locator(`${WIDGET} .links li.relay`).getAttribute('data-relay'), (r) => r === 'paused');
+			await settings.getByRole('button', { name: 'Resume sync' }).click();
+			await settings.getByRole('button', { name: 'Pause sync' }).waitFor();
+			assert.ok(!(await status()).paused);
 		}, DESKTOP);
 	});
 
@@ -447,8 +514,7 @@ describe('the sync widget', () => {
 			await line(page, 'watch').waitFor();
 			assert.deepEqual((await lines(page)).map(([label]) => label), ['datum.day', 'watch']);
 			assert.equal(await page.locator(`${WIDGET} .revoked`).count(), 0);
-			// Only watch is reached or not: the expelled two are no device of this database.
-			assert.equal(await page.locator(`${WIDGET} header .state`).innerText(), '◔ 1 device not reached');
+			assert.doesNotMatch(await page.locator(WIDGET).innerText(), /not reached/);
 		}, DESKTOP);
 	});
 

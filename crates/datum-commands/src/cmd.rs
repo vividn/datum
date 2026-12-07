@@ -420,7 +420,9 @@ pub fn writes_nothing(command: &Command) -> bool {
                         | Command::Conflicts(ConflictsCommand::List(_))
                         | Command::Meta(MetaCommand::Show { .. })
                         | Command::Sync(
-                            SyncCommand::Members { .. } | SyncCommand::AdminList { .. }
+                            SyncCommand::Members { .. }
+                                | SyncCommand::AdminList { .. }
+                                | SyncCommand::Relay { set: None }
                         )
                 )
         }

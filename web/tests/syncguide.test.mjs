@@ -126,9 +126,9 @@ test('every control the guide names is one the widget shows, walked as a person 
 				await page.locator('.root-bar button.gear').click();
 				await sync.click();
 
-				// Connect a second device: this one named under its ✎ (da-5wlnr), the QR, and the other device redeeming it.
-				await widget.locator('header button.rename').click();
-				const edit = widget.locator('header .edit');
+				// Connect a second device: this one named in its settings (da-5wlnr, da-yts41), the QR, and the other device redeeming it.
+				await widget.locator('header button.settings').click();
+				const edit = page.locator('dialog[data-sync-settings]');
 				await edit.getByLabel('This device’s name').fill('desk');
 				await look(edit);
 				await edit.getByRole('button', { name: 'Save' }).click();
@@ -142,7 +142,7 @@ test('every control the guide names is one the widget shows, walked as a person 
 				const joined = await native.run(['sync', 'chain', 'join', ticket]);
 				assert.equal(joined.code, 0, joined.stderr);
 				await until(() => widget.locator('.grid tbody tr').count(), (n) => n === 2);
-				// The chain it started names this device as kept under its ✎.
+				// The chain it started names this device as kept in its settings.
 				assert.equal(JSON.parse((await app.run(['sync', 'status', '--json'])).stdout).this.label, 'desk');
 				// It joined: the ⚠, and Sync's line with OK.
 				await widget.locator('.notice').getByRole('button', { name: 'OK' }).waitFor();

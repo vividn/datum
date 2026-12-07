@@ -395,6 +395,9 @@ export class Leader {
 	seen = new Map<string, number>();
 	/** Its endpoint held its relay connection when last asked (da-aw109). */
 	relayed = false;
+	/** The relay `sync relay` set for this copy, as last read (da-yts41); and the one its endpoint is bound through. */
+	relayUrl?: string;
+	through?: string;
 	errors = new Map<string, string>();
 	/** When each peer's error was recorded: `said` names only this round's (da-i97ef). */
 	erred = new Map<string, number>();
@@ -443,6 +446,7 @@ export class Leader {
 		this.label = status?.this.label ?? this.label;
 		this.version = status?.this ?? this.version;
 		this.paused = status?.paused ?? undefined;
+		this.relayUrl = status?.relay ?? undefined;
 		this.notices = status?.notices ?? [];
 		this.peers = likeliest((status?.members ?? []).filter((p): p is Peer => !p.revoked && !!p.addr));
 		if (listed) await this.start();
@@ -455,12 +459,15 @@ export class Leader {
 
 	async start(): Promise<void> {
 		const key = (await must(['--db', this.db, ...endpointKeyArgv()])).trim();
-		if (this.endpoint && key === this.key) return;
+		// A test's relay wins over the one set for this copy, as `DATUM_SYNC_RELAY` does natively; a change binds afresh.
+		const through = relay() ?? this.relayUrl;
+		if (this.endpoint && key === this.key && through === this.through) return;
 		// Held only once bound: a failed bind is tried again on the next start.
 		const { datum, schema, floor } =
 			this.version ?? (this.version = (JSON.parse(await must(['--db', this.db, ...syncStatusArgv()])) as SyncStatus).this);
-		this.endpoint = await ask<string>(this.db, { op: 'start', key, relay: relay(), idle: shortTimeout(), label: this.label, datum, schema, floor });
+		this.endpoint = await ask<string>(this.db, { op: 'start', key, relay: through, idle: shortTimeout(), label: this.label, datum, schema, floor });
 		this.key = key;
+		this.through = through;
 		this.post();
 		void this.checkRelay();
 	}

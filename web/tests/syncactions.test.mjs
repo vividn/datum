@@ -45,7 +45,7 @@ const foreignPasskey = (label) =>
 	});
 
 describe('the sync widget’s actions', () => {
-	test('name this device and its person under ✎, then add a device: the ticket as a QR and a command, which a native copy redeems', async () => {
+	test('name this device and its person in the settings, then add a device: the ticket as a QR and a command, which a native copy redeems', async () => {
 		const native = await nativeCopy(relay);
 		try {
 			await withWallClock(
@@ -53,9 +53,9 @@ describe('the sync widget’s actions', () => {
 					const { page } = app;
 					await app.goto('/sync');
 					const actions = page.locator(`${WIDGET} .actions[data-db="datum"]`);
-					// No chain yet, and no «Turn on sync»: the name and the username are edited in place (da-5wlnr, da-xza37).
-					await page.locator(`${WIDGET} header button.rename`).click();
-					const edit = page.locator(`${WIDGET} header .edit`);
+					// No chain yet, and no «Turn on sync»: the name and the username are the settings' (da-5wlnr, da-xza37, da-yts41).
+					await page.locator(`${WIDGET} header button.settings`).click();
+					const edit = page.locator('dialog[data-sync-settings]');
 					// The name its chain will assemble, which the CLI says before there is one (da-l341o).
 					assert.equal(await edit.getByLabel('This device’s name').inputValue(), 'datum.day');
 					await edit.getByLabel('Your username (optional)').fill('bea');
@@ -154,8 +154,8 @@ describe('the sync widget’s actions', () => {
 			const { page } = app;
 			await openChain(app);
 			await app.goto('/sync?db=home');
-			await page.locator(`${WIDGET} header button.rename`).click();
-			const edit = page.locator(`${WIDGET} header .edit`);
+			await page.locator(`${WIDGET} header button.settings`).click();
+			const edit = page.locator('dialog[data-sync-settings]');
 			await edit.getByLabel('This device’s name').fill('x'.repeat(65));
 			await edit.getByRole('button', { name: 'Save' }).click();
 			const failure = page.locator(`${WIDGET} .failure`);

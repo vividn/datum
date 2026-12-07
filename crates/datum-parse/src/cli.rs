@@ -1182,6 +1182,12 @@ pub enum SyncCommand {
     /// `datum sync pause | resume` (da-wlbyx): this copy's, never synced.
     Pause,
     Resume,
+    /// `datum sync relay [<URL> | --unset]` (da-yts41): the iroh relay this
+    /// copy connects through, kept in it and never synced; bare, which.
+    /// `set` is `Some(None)` for `--unset`.
+    Relay {
+        set: Option<Option<String>>,
+    },
     /// `datum sync chain invite [--reader | --writer] [--fields <F,…> | --kit <KIT>]
     /// [--qr] [--expires <DUR>] [--label <L>] [--admin-key <FILE>]` — an
     /// invite any member can admit, served until redeemed; on a copy in no

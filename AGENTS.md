@@ -644,6 +644,9 @@ kept runs on that one, closing its own as busy (da-qv0do). `sync run` and
 
 `DATUM_SYNC_BIND=<ip:port>` binds one address with no relay or discovery (the
 tests), `DATUM_SYNC_RELAY=<url>` one relay and nothing else.
+`sync relay <URL>` sets that relay for one copy, under the variable: kept in its
+`_meta`, never synced, and read by datum.day's endpoint from `sync status --json`'s
+`relay`, which its settings sheet sets (da-yts41).
 
 ### A session: handshake, rounds, verify
 

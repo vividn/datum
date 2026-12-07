@@ -350,6 +350,7 @@ fn dry_runs_on_a_copy(command: &Command) -> bool {
             c,
             SyncCommand::Pause
                 | SyncCommand::Resume
+                | SyncCommand::Relay { set: Some(_) }
                 | SyncCommand::Pin { .. }
                 | SyncCommand::Ack { .. }
                 | SyncCommand::Rekey

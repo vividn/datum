@@ -58,9 +58,9 @@ describe('the sync widget’s Stop syncing', () => {
 			assert.ok(Date.now() - pressed >= SYNC_TIMEOUT_S * 1000 - 1000, `asked again after ${Date.now() - pressed} ms`);
 			assert.match(JSON.stringify(await members(app)), /"left":"/);
 			await dialog.getByRole('button', { name: 'stop anyway' }).click();
-			// In no chain: only on this device, with nothing to leave (da-5wlnr).
+			// In no chain: no relay, with nothing to leave (da-5wlnr, da-yts41).
 			await leave.waitFor({ state: 'detached' });
-			assert.equal(await page.locator(`${WIDGET} header .state`).innerText(), 'only on this device');
+			await until(() => page.locator(`${WIDGET} .links li.relay`).getAttribute('data-relay'), (r) => r === 'off');
 			assert.equal(JSON.parse(await cli(app, ['--db', 'home', 'sync', 'status', '--json'])).chain, null);
 			assert.match(await cli(app, ['--db', 'home', 'tail']), /tea/);
 			assert.notEqual(await cli(app, ['--db', 'home', 'sync', 'endpoint-key']), key);
