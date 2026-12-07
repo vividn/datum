@@ -673,29 +673,32 @@
 				{/each}
 			</select>
 		{/if}
-		<span class="caption">example data: how your data will be displayed</span>
-		<button
-			type="button"
-			class="around toggle"
-			data-context={AROUND[around].context}
-			aria-label="what is drawn around {field}: {AROUND[around].label}; click for the next"
-			title="what is drawn around {field}: click for the next"
-			onclick={() => ([around, sel] = [(around + 1) % AROUND.length, null])}
-		>
-			<!-- This field on top, and a layer for each thing more behind it. -->
-			<!-- Lowered by half of each layer not drawn, so the stack is centred at every level. -->
-			<svg viewBox="0 0 16 16" aria-hidden="true">
-				<g transform="translate(0 {(2 - around) * 1.5})">
-					<path class="fill" d="M8 1.5 14.5 5 8 8.5 1.5 5Z" />
-					{#if around > 0}<path d="M1.5 8 8 11.5 14.5 8" />{/if}
-					{#if around > 1}<path d="M1.5 11 8 14.5 14.5 11" />{/if}
-				</g>
-			</svg>
-			<!-- Every label in one cell, the others hidden, so the button is as wide whichever it reads. -->
-			<span class="labels">
-				{#each AROUND as a, i (a.context)}<span class:shown={i === around}>{a.label}</span>{/each}
-			</span>
-		</button>
+		<!-- Together at the right: the caption wraps above the button, never the button under the rest. -->
+		<span class="context">
+			<span class="caption">example data: how your data will be displayed</span>
+			<button
+				type="button"
+				class="around toggle"
+				data-context={AROUND[around].context}
+				aria-label="what is drawn around {field}: {AROUND[around].label}; click for the next"
+				title="what is drawn around {field}: click for the next"
+				onclick={() => ([around, sel] = [(around + 1) % AROUND.length, null])}
+			>
+				<!-- This field on top, and a layer for each thing more behind it. -->
+				<!-- Lowered by half of each layer not drawn, so the stack is centred at every level. -->
+				<svg viewBox="0 0 16 16" aria-hidden="true">
+					<g transform="translate(0 {(2 - around) * 1.5})">
+						<path class="fill" d="M8 1.5 14.5 5 8 8.5 1.5 5Z" />
+						{#if around > 0}<path d="M1.5 8 8 11.5 14.5 8" />{/if}
+						{#if around > 1}<path d="M1.5 11 8 14.5 14.5 11" />{/if}
+					</g>
+				</svg>
+				<!-- Every label in one cell, the others hidden, so the button is as wide whichever it reads. -->
+				<span class="labels">
+					{#each AROUND as a, i (a.context)}<span class:shown={i === around}>{a.label}</span>{/each}
+				</span>
+			</button>
+		</span>
 	</div>
 
 	<div class="wide">
@@ -741,8 +744,17 @@
 		gap: 0.5rem;
 	}
 
-	.caption {
+	.context {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		align-items: center;
+		gap: 0.5rem;
 		margin-inline-start: auto;
+		text-align: end;
+	}
+
+	.caption {
 		font-size: 0.7rem;
 		color: var(--muted);
 	}

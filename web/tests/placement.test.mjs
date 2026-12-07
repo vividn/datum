@@ -1237,4 +1237,34 @@ describe('the Placement tab', () => {
 			assert.equal(await saved, null);
 		});
 	});
+
+	// da-bgs3a: on a 390px phone the button wrapped to the line's start, under the caption. vividn, 2026-12-06: «move
+	// the context button to the lower right coner under the placement widget». An on/off field's «be anchor» shares
+	// the line, a moment's does not.
+	test('at 390px the context button stays at the band\'s lower right, the caption beside it or wrapped above it at the right', async () => {
+		await onSeam(async (app) => {
+			const { page } = app;
+			const was = page.viewportSize();
+			await page.setViewportSize({ width: 390, height: was.height });
+			try {
+				await app.run(['track', 'pill', '--verb', 'occur']);
+				await app.run(['track', 'coffee', '--verb', 'start']);
+				for (const field of ['pill', 'coffee']) {
+					const { saved } = await openPlacement(page, field);
+					const band = await page.locator(`${MODAL} .placement .band`).boundingBox();
+					const around = await page.locator(`${MODAL} .placement button.around`).boundingBox();
+					const caption = await page.locator(`${MODAL} .placement .caption`).boundingBox();
+					assert.ok(around.y >= band.y + band.height, `${field}: the context button under the band`);
+					assert.ok(Math.abs(around.x + around.width - (band.x + band.width)) < 1.5, `${field}: at its right`);
+					const beside = caption.x + caption.width <= around.x && Math.abs(caption.y + caption.height / 2 - (around.y + around.height / 2)) < 2;
+					const above = caption.y + caption.height <= around.y && Math.abs(caption.x + caption.width - (around.x + around.width)) < 1.5;
+					assert.ok(beside || above, `${field}: the caption just left of it, or above it at the right`);
+					await leaveField(page);
+					assert.equal(await saved, null);
+				}
+			} finally {
+				await page.setViewportSize(was);
+			}
+		});
+	});
 });
