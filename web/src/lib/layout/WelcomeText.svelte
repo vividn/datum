@@ -22,6 +22,7 @@
 	import { passkeySignIn, suggestedLabel } from '#lib/sync.ts';
 	import { newInvite, readSync, syncAct } from '#lib/syncView.ts';
 	import { openTutorial } from '#lib/tutorial.ts';
+	import Copyable from '#lib/Copyable.svelte';
 	import Sheet from '#lib/Sheet.svelte';
 	import AgentForm from './AgentForm.svelte';
 	import { open, openPlace } from './shell.js';
@@ -29,11 +30,9 @@
 	const REPO = 'https://github.com/vividn/datum';
 	/** Short: datum.day's head points an agent at /agents.md, which does the teaching (da-ozti7). */
 	const HELP = 'Please help me collect and analyze data on myself using datum.day';
-	const SELF = 'Start collecting data on yourself using datum.day, and share it with me';
+	const SELF = 'Please start collecting data on yourself using datum.day, and share it with me';
 
 	let ai = $state(false);
-	/** The prompt last copied, and what the copy said. */
-	let copied = $state<{ text: string; said: string } | null>(null);
 	/** A code button pressed (da-f7orx, da-ozti7): whether the page's database is in a sync chain, and the kind of code. */
 	let agent = $state<{ chained: boolean; write: boolean } | null>(null);
 	const db = browser ? currentDb() : '';
@@ -79,11 +78,6 @@
 		if (named) await ok(renameArgv(named));
 	}
 
-	const copy = (text: string) =>
-		(navigator.clipboard?.writeText(text) ?? Promise.reject()).then(
-			() => (copied = { text, said: 'Copied.' }),
-			() => (copied = { text, said: 'This browser did not let the page copy it: select the prompt instead.' })
-		);
 </script>
 
 <div class="welcome">
@@ -112,9 +106,12 @@
 	<p>
 		<button type="button" class="command" data-open="ai" use:act={'open'} onclick={() => (ai = true)}>Integrate with AI</button>
 	</p>
-	<Sheet title="Integrate with AI" bind:open={ai} onclose={() => ((copied = null), (agent = null))} data-ai>
+	<Sheet title="Integrate with AI" bind:open={ai} onclose={() => (agent = null)} data-ai>
+		<!-- Two sections, each a small header, space and a line between them (da-2bhpz, vividn, 2026-12-07: «they kind
+		     of bleed together right now»). -->
+		<h2>AI helps with your data</h2>
 		<p>An AI can help you get set up, analyze your data, or build connectors to other data sources.</p>
-		{@render prompt(HELP)}
+		<Copyable text={HELP} label="Copy the prompt" />
 		<p>And give them a code to access your data:</p>
 		{#if agent}
 			{#if !agent.chained}<p class="quiet">This database syncs with nothing yet: making a code starts its sync chain first, as sharing it would.</p>{/if}
@@ -125,16 +122,11 @@
 				<button type="button" class="command" use:act={'show'} onclick={() => generate(true)}>AI read/write code</button>
 			</p>
 		{/if}
+		<hr />
+		<h2>AI collects data on itself</h2>
 		<p>AI agents love collecting data on themselves too!</p>
-		{@render prompt(SELF)}
+		<Copyable text={SELF} label="Copy the prompt" />
 	</Sheet>
-	{#snippet prompt(text: string)}
-		<pre class="prompt">{text}</pre>
-		<p>
-			<button type="button" class="command" use:act={'run'} onclick={() => copy(text)}>Copy</button>
-			<span class="quiet" role="status">{copied?.text === text ? copied.said : ''}</span>
-		</p>
-	{/snippet}
 	<!-- Under the AI button, right above open source (vividn, 2026-11-10, da-a6xba). -->
 	<p>Local first. You own your data. Seamless sync between your devices. No one else sees or can access your data.</p>
 	<!-- vividn, 2026-11-13: «Let's also add a login button on the welcome screen rather than burying it only in sync»
@@ -192,14 +184,16 @@
 		color: var(--accent-bright);
 	}
 
-	/* Selectable as one, wrapped to the sheet. */
-	.prompt {
-		margin: 0 0 0.5rem;
-		padding: 0.5rem;
-		border: 1px solid var(--rule);
-		border-radius: 4px;
-		white-space: pre-wrap;
-		user-select: all;
+	/* The AI sheet's two sections: a small header each, a line between. */
+	h2 {
+		margin: 0 0 0.4rem;
+		color: var(--ink-bright);
+		font-size: 1em;
+	}
+	hr {
+		margin: 1.2rem 0 0.9rem;
+		border: none;
+		border-top: 1px solid var(--rule);
 	}
 
 	.quiet {

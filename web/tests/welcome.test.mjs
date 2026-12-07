@@ -253,12 +253,14 @@ describe('a first visit', () => {
 	// da-rlxux, vividn, 2026-11-12: «an "integrate with AI" button that pops up a modal with an explanation as well
 	// as … a copyable prompt to paste into a chat ai», and since da-ozti7, vividn, 2026-12-07: «It is much too wordy»:
 	// his lines, two prompts each with its Copy, and two code buttons. A prompt names datum.day, whose head points an
-	// agent at the guide.
+	// agent at the guide. Since da-2bhpz (vividn, 2026-12-07): «just be a copy icon and put inside the code block on
+	// the righthand side», with no double outline (the rule itself is da-1azds's), and the two sections get a header each,
+	// space and a line between them, the second prompt with its please.
 	for (const [what, device] of [
 		['a phone', FRESH_PHONE],
 		['a desktop', FRESH_DESKTOP]
 	])
-		test(`on ${what}, Integrate with AI opens a modal of two prompts, each copied by its Copy, and two code buttons; ×, Escape and the backdrop close it`, async () => {
+		test(`on ${what}, Integrate with AI opens a modal of two sections, each prompt copied by the icon in its box, and two code buttons; ×, Escape and the backdrop close it`, async () => {
 			await withApp(async (app) => {
 				const { page } = app;
 				await page.evaluate(() => {
@@ -273,31 +275,57 @@ describe('a first visit', () => {
 					assert.equal(await sheet.evaluate((d) => d.open && d.matches(':modal')), true, 'not a modal');
 				};
 				const HELP = 'Please help me collect and analyze data on myself using datum.day';
-				const SELF = 'Start collecting data on yourself using datum.day, and share it with me';
+				const SELF = 'Please start collecting data on yourself using datum.day, and share it with me';
 
-				// It opens a sheet, so wears the `›`; Copy acts at once (act.ts).
+				// It opens a sheet, so wears the `›`; a copy does not change the database, so carries no `run`.
 				assert.equal(await button.getAttribute('data-act'), 'open');
 				await opened();
 				assert.deepEqual(
-					(await sheet.locator('p, pre').allInnerTexts()).map((t) => t.trim()),
+					await sheet.locator('h2, p, pre, hr').evaluateAll((els) => els.map((e) => (e.localName === 'hr' ? '---' : e.innerText.trim()))),
 					[
+						'AI helps with your data',
 						'An AI can help you get set up, analyze your data, or build connectors to other data sources.',
 						HELP,
-						'Copy',
+						'',
 						'And give them a code to access your data:',
 						'AI read-only code AI read/write code',
+						'---',
+						'AI collects data on itself',
 						'AI agents love collecting data on themselves too!',
 						SELF,
-						'Copy'
+						''
 					]
 				);
+				// Space, then the line in the box's own colour, then the second header.
+				const apart = await sheet.locator('hr').evaluate((hr) => {
+					const codes = hr.previousElementSibling.getBoundingClientRect();
+					const line = hr.getBoundingClientRect();
+					const head = hr.nextElementSibling.getBoundingClientRect();
+					const pre = getComputedStyle(hr.parentElement.querySelector('pre'));
+					return { above: line.top - codes.bottom, below: head.top - line.bottom, color: getComputedStyle(hr).borderTopColor === pre.borderTopColor };
+				});
+				assert.ok(apart.above >= 12 && apart.below >= 8, JSON.stringify(apart));
+				assert.equal(apart.color, true);
 				assert.equal(await page.locator('link[rel="alternate"][type="text/markdown"]').getAttribute('href'), '/agents.md');
-				const copies = sheet.getByRole('button', { name: 'Copy', exact: true });
+				const copies = sheet.getByRole('button', { name: 'Copy the prompt', exact: true });
+				// Each icon inside its box at the right, the text wrapping short of it.
+				for (const n of [0, 1]) {
+					const at = await copies.nth(n).evaluate((b) => {
+						const pre = b.parentElement.querySelector('pre');
+						const range = document.createRange();
+						range.selectNodeContents(pre);
+						const box = pre.getBoundingClientRect();
+						const icon = b.getBoundingClientRect();
+						const text = Math.max(...[...range.getClientRects()].map((r) => r.right));
+						return { inside: icon.top >= box.top && icon.bottom <= box.bottom && icon.right <= box.right, right: box.right - icon.right, short: icon.left - text };
+					});
+					assert.ok(at.inside && at.right < 12 && at.short >= 0, JSON.stringify(at));
+				}
 				for (const [n, text] of [
 					[1, SELF],
 					[0, HELP]
 				]) {
-					assert.equal(await copies.nth(n).getAttribute('data-act'), 'run');
+					assert.equal(await copies.nth(n).getAttribute('data-act'), null);
 					await copies.nth(n).click();
 					await until(() => page.evaluate(() => window.__copied.at(-1)), (c) => c === text);
 					// Said beside the prompt copied, and not the other.
@@ -515,6 +543,23 @@ describe('AI read-only code and AI read/write code', () => {
 		assert.ok((await card.textContent()).includes(on), on);
 		// The chain started, the line saying it would goes.
 		assert.equal(await sheet.getByText('starts its sync chain first').count(), 0);
+		// The code and its CLI command each copied by the icon in its box, as the prompts are (da-2bhpz).
+		const code = (await card.locator('.ticket pre').textContent()).trim();
+		await page.evaluate(() => {
+			window.__copied = [];
+			Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t) => (window.__copied.push(t), Promise.resolve()) } });
+		});
+		for (const [name, text] of [
+			['Copy the code', code],
+			['Copy the CLI command', `datum sync restore '${code}'`]
+		]) {
+			const icon = card.getByRole('button', { name, exact: true });
+			assert.equal(await icon.getAttribute('data-act'), null);
+			await icon.click();
+			await until(() => page.evaluate(() => window.__copied.at(-1)), (c) => c === text);
+		}
+		// Said beside the one copied last, and not the other.
+		assert.deepEqual((await card.getByRole('status').allTextContents()).map((t) => t.trim()), ['', 'Copied.']);
 	}
 
 	test('on a database in no chain, it starts one, says so, and makes a read-only code; 90 days preselected', async () => {

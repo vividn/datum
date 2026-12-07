@@ -1,0 +1,73 @@
+<!--
+	Text to copy in its box, the copy icon inside at the right (da-2bhpz,
+	vividn, 2026-12-07: «let's change them to just be a copy icon and put
+	inside the code block on the righthand side so they don't take up so much
+	space»). The text wraps short of the icon and never runs under it. A copy
+	does not change the database, so it carries no `run` and no outline
+	(da-1azds gives it its kind).
+-->
+<script module lang="ts">
+	/** The box last copied from and what the copy said: only it says so. */
+	let last = $state.raw<{ from: object; said: string } | null>(null);
+</script>
+
+<script lang="ts">
+	let { text, label }: { text: string; label: string } = $props();
+	const me = {};
+	const copy = () =>
+		(navigator.clipboard?.writeText(text) ?? Promise.reject()).then(
+			() => (last = { from: me, said: 'Copied.' }),
+			() => (last = { from: me, said: 'This browser did not let the page copy it: select it instead.' })
+		);
+</script>
+
+<div class="copyable">
+	<pre>{text}</pre>
+	<button type="button" aria-label={label} title={label} onclick={copy}
+		><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"
+			><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 3.5V3a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5" /></svg
+		></button
+	>
+</div>
+<p class="said" role="status">{last?.from === me ? last.said : ''}</p>
+
+<style>
+	.copyable {
+		position: relative;
+	}
+	/* Selectable as one, wrapped short of the icon. */
+	pre {
+		margin: 0;
+		padding: 0.5rem 2.2rem 0.5rem 0.5rem;
+		border: 1px solid var(--rule);
+		border-radius: 4px;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		user-select: all;
+		font-size: inherit;
+	}
+	button {
+		position: absolute;
+		top: 0.25rem;
+		right: 0.25rem;
+		display: grid;
+		place-items: center;
+		width: 1.8rem;
+		height: 1.8rem;
+		padding: 0;
+		border: none;
+		border-radius: 3px;
+		background: none;
+		color: var(--muted);
+		cursor: pointer;
+	}
+	button:hover,
+	button:focus-visible {
+		color: var(--ink-bright);
+		background: var(--tint);
+	}
+	.said {
+		margin: 0.2rem 0 0.5rem;
+		color: var(--muted);
+	}
+</style>

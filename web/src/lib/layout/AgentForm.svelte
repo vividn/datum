@@ -10,6 +10,7 @@
 <script lang="ts">
 	import { act } from '#lib/act.ts';
 	import { agentArgv, fieldsArgv, type AgentAsk, type AgentCode } from '#lib/calls.ts';
+	import Copyable from '#lib/Copyable.svelte';
 	import { cliError, run } from '#lib/run.ts';
 	import { syncOffer } from '#lib/sync.ts';
 	import { syncAct } from '#lib/syncView.ts';
@@ -63,7 +64,6 @@
 	let made = $state<{ label: string; code: string; until: string | null; can: string } | null>(null);
 	let busy = $state(false);
 	let failure = $state('');
-	let copied = $state('');
 
 	/** What the code lets the agent do: its role, and what it reads and writes. */
 	function can(a: AgentCode, window: string): string {
@@ -77,7 +77,7 @@
 	/** The code, writing where `write` and the level lets it: the button pressed says which (da-de9rp). */
 	async function make(write: boolean): Promise<void> {
 		busy = true;
-		failure = copied = '';
+		failure = '';
 		try {
 			await before?.();
 			const expires = (ask.expires === 'custom' ? own.trim() : ask.expires) || undefined;
@@ -96,12 +96,6 @@
 			ondone?.();
 		}
 	}
-
-	const copy = (what: string, text: string) =>
-		(navigator.clipboard?.writeText(text) ?? Promise.reject()).then(
-			() => (copied = `Copied the ${what}.`),
-			() => (copied = `This browser did not let the page copy the ${what}.`)
-		);
 </script>
 
 {#if made}
@@ -111,13 +105,12 @@
 			<span class="can">{made.can}</span>
 			{#if made.until}Anyone with it is this agent until {made.until}; Remove in Sync revokes it.{:else}Anyone with it is this agent until you Remove it in Sync.{/if}
 		</p>
-		<code class="code ticket">{made.code}</code>
+		<!-- Copied by the icon in its box, as the AI sheet's prompts are: one modal copies one way (da-2bhpz). -->
+		<div class="code ticket"><Copyable text={made.code} label="Copy the code" /></div>
+		<div class="code command"><Copyable text={`datum sync restore '${made.code}'`} label="Copy the CLI command" /></div>
 		<div class="actions">
-			<button type="button" class="command" use:act={'run'} onclick={() => made && copy('code', made.code)}>Copy code</button>
-			<button type="button" class="command" use:act={'run'} onclick={() => made && copy('CLI command', `datum sync restore '${made.code}'`)}>Copy CLI command</button>
 			<button type="button" class="command" use:act={'show'} onclick={() => onclose?.()}>Done</button>
 		</div>
-		{#if copied}<p class="quiet copied" role="status">{copied}</p>{/if}
 	</section>
 {:else}
 	<form
@@ -208,11 +201,8 @@
 		color: var(--ink-bright);
 	}
 	.code {
-		display: block;
 		margin-top: 0.3rem;
-		user-select: all;
 		font-size: 0.8em;
-		overflow-wrap: anywhere;
 	}
 	.actions {
 		display: flex;
