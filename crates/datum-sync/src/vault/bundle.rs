@@ -405,8 +405,9 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
         let header = std::str::from_utf8(&bytes[..nl])?;
         let h: Value = serde_json::from_str(header)?;
         // A newer datum's format: it waits for this copy's upgrade (da-mc16v).
-        if let Some(v) = h["v"].as_i64().filter(|v| *v != 1) {
-            return Ok(Err(Unread::Version(v.to_string())));
+        // Anything but an absent `v` or the integer 1, `"2"` and `2.0` too, is not v1.
+        if !h["v"].is_null() && h["v"] != 1 {
+            return Ok(Err(Unread::Version(h["v"].to_string())));
         }
         let audience = folder
             .trim_end_matches('/')

@@ -440,23 +440,46 @@ fn a_bundle_of_an_unknown_version_waits_for_another_build() {
     let nl = bytes.iter().position(|b| *b == b'\n').unwrap();
     let mut header: Value = serde_json::from_slice(&bytes[..nl]).unwrap();
     assert_eq!(header["v"], 1);
-    header["v"] = 2.into();
-    let newer = [header.to_string().as_bytes(), &bytes[nl..]].concat();
+    // A newer number, or anything else neither absent nor the integer 1 (da-injca).
+    for newer in [json!(2), json!("2"), json!(2.0), json!("1")] {
+        header["v"] = newer.clone();
+        let other = [header.to_string().as_bytes(), &bytes[nl..]].concat();
+        store.delete(name).unwrap();
+        store.put_new(name, &other).unwrap();
+        b.vault_forget(std::slice::from_ref(name)).unwrap();
+        let pulled = v.pull(&b).unwrap();
+        assert!(!has(&b, "coffee"), "{newer} was opened as v1");
+        let said = format!("version {newer}");
+        assert!(
+            pulled
+                .refused
+                .iter()
+                .any(|r| r.contains(&said) && r.contains("update datum")),
+            "{newer}: {pulled:?}"
+        );
+        assert!(
+            v.wants(&b).unwrap().is_empty(),
+            "this build does not read {newer} again"
+        );
+    }
+    // No `v` is no newer datum's: it waits for none, and the header that every
+    // datum writes `v: 1` in refuses it as today.
+    header.as_object_mut().unwrap().remove("v");
+    let other = [header.to_string().as_bytes(), &bytes[nl..]].concat();
     store.delete(name).unwrap();
-    store.put_new(name, &newer).unwrap();
+    store.put_new(name, &other).unwrap();
+    b.vault_forget(std::slice::from_ref(name)).unwrap();
     let pulled = v.pull(&b).unwrap();
     assert!(!has(&b, "coffee"));
     assert!(
-        pulled
-            .refused
-            .iter()
-            .any(|r| r.contains("version 2") && r.contains("update datum")),
+        !pulled.refused.iter().any(|r| r.contains("update datum")),
         "{pulled:?}"
     );
     assert!(
-        v.wants(&b).unwrap().is_empty(),
-        "this build does not read it again"
+        pulled.refused.iter().any(|r| r.contains("header's v")),
+        "{pulled:?}"
     );
+    b.vault_forget(std::slice::from_ref(name)).unwrap();
     // Kept by another build; this one reads it (its bytes as this datum writes them).
     b.conn()
         .execute("UPDATE vault_seen SET waits = '{\"build\": \"0.0.1\"}'", [])
