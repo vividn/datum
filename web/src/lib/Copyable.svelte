@@ -3,8 +3,8 @@
 	vividn, 2026-12-07: «let's change them to just be a copy icon and put
 	inside the code block on the righthand side so they don't take up so much
 	space»). The text wraps short of the icon and never runs under it. A copy
-	does not change the database, so it carries no `run` and no outline
-	(da-1azds gives it its kind).
+	does not change the database, so it is a `copy` and wears no double
+	outline (da-1azds).
 -->
 <script module lang="ts">
 	/** The box last copied from and what the copy said: only it says so. */
@@ -12,6 +12,7 @@
 </script>
 
 <script lang="ts">
+	import { act } from './act.js';
 	let { text, label }: { text: string; label: string } = $props();
 	const me = {};
 	const copy = () =>
@@ -23,7 +24,7 @@
 
 <div class="copyable">
 	<pre>{text}</pre>
-	<button type="button" aria-label={label} title={label} onclick={copy}
+	<button type="button" use:act={'copy'} aria-label={label} title={label} onclick={copy}
 		><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"
 			><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 3.5V3a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5" /></svg
 		></button

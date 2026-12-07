@@ -325,7 +325,7 @@ describe('a first visit', () => {
 					[1, SELF],
 					[0, HELP]
 				]) {
-					assert.equal(await copies.nth(n).getAttribute('data-act'), null);
+					assert.equal(await copies.nth(n).getAttribute('data-act'), 'copy');
 					await copies.nth(n).click();
 					await until(() => page.evaluate(() => window.__copied.at(-1)), (c) => c === text);
 					// Said beside the prompt copied, and not the other.
@@ -554,7 +554,7 @@ describe('AI read-only code and AI read/write code', () => {
 			['Copy the CLI command', `datum sync restore '${code}'`]
 		]) {
 			const icon = card.getByRole('button', { name, exact: true });
-			assert.equal(await icon.getAttribute('data-act'), null);
+			assert.equal(await icon.getAttribute('data-act'), 'copy');
 			await icon.click();
 			await until(() => page.evaluate(() => window.__copied.at(-1)), (c) => c === text);
 		}

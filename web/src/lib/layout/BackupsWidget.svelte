@@ -259,7 +259,7 @@
 							? `${plan.slots} slots`
 							: 'no cap'}</span
 					>
-					<button type="button" use:act={'run'} data-backup="now" disabled={s?.running} onclick={() => perform(() => backUp(plan))}
+					<button type="button" use:act={'copy'} data-backup="now" disabled={s?.running} onclick={() => perform(() => backUp(plan))}
 						>{s?.running ? 'Backing up…' : 'Back up now'}</button
 					>
 					<button type="button" use:act={'open'} data-backup="delete" onclick={() => removePlan(plan)}>Delete plan</button>
@@ -295,7 +295,7 @@
 		{/each}
 
 		{#if $plans.length > 1}
-			<button type="button" use:act={'run'} data-backup="all" onclick={() => perform(async () => { for (const p of $plans) await backUp(p); })}
+			<button type="button" use:act={'copy'} data-backup="all" onclick={() => perform(async () => { for (const p of $plans) await backUp(p); })}
 				>Back up all now</button
 			>
 		{/if}
@@ -370,7 +370,7 @@
 				{/if}
 				<div class="row">
 					{#if KINDS[fresh.kind]?.test}
-						<button type="button" use:act={'run'} data-backup="test" onclick={testIt}>Test connection</button>
+						<button type="button" use:act={'copy'} data-backup="test" onclick={testIt}>Test connection</button>
 					{/if}
 					<button type="button" use:act={'show'} onclick={look}>Look for backups there</button>
 					<button type="button" use:act={'run'} data-backup="add" onclick={add}>Add plan</button>

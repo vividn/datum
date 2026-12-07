@@ -262,6 +262,8 @@ button.command {
 	-webkit-user-select: none;
 	touch-action: manipulation;
 }
+/* The double outline: a tap that changes the database (#lib/act.ts). A
+   `copy` keeps the single line above: it changes nothing here (da-1azds). */
 button.command[data-act='run'] {
 	border: 3px double var(--accent);
 	padding: calc(0.35rem - 2px) calc(var(--pad, 0.85rem) - 2px);

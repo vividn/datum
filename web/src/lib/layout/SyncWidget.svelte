@@ -1178,9 +1178,9 @@
 						<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => offer && addDevice(offer.db, undefined, offer.reader)}>Try again</button>
 					{:else}
 						<!-- vividn: «the share links should let you copy code, copy url, copy cli command, and show qr code». -->
-						<button type="button" class="command" use:act={'run'} onclick={() => offer && copy('code', offer.ticket)}>Copy code</button>
-						<button type="button" class="command" use:act={'run'} onclick={() => offer && copy('URL', offer.link)}>Copy URL</button>
-						<button type="button" class="command" use:act={'run'} onclick={() => offer && copy('CLI command', `datum sync chain join '${offer.link}'`)}>Copy CLI command</button>
+						<button type="button" class="command" use:act={'copy'} onclick={() => offer && copy('code', offer.ticket)}>Copy code</button>
+						<button type="button" class="command" use:act={'copy'} onclick={() => offer && copy('URL', offer.link)}>Copy URL</button>
+						<button type="button" class="command" use:act={'copy'} onclick={() => offer && copy('CLI command', `datum sync chain join '${offer.link}'`)}>Copy CLI command</button>
 						{#if canShare}<button type="button" class="command" use:act={'open'} onclick={() => offer && share(offer.link)}>Share</button>{/if}
 					{/if}
 					<button type="button" class="command" use:act={'show'} onclick={() => (offer = null)}>Done</button>

@@ -62,7 +62,7 @@
 		it, and clearing site data in the browser may not either.
 	</p>
 	<div class="buttons">
-		<button use:act={'run'} onclick={download}>Download a copy</button>
+		<button use:act={'copy'} onclick={download}>Download a copy</button>
 		<button use:act={'open'} onclick={resetDb}>Reset this database</button>
 	</div>
 	{#if said}<p class="said">{said}</p>{/if}
@@ -99,10 +99,6 @@
 		border-radius: 4px;
 		padding: 0.3rem 0.7rem;
 		cursor: pointer;
-	}
-	button:global([data-act='run']) {
-		border: 3px double var(--rule);
-		padding: calc(0.3rem - 2px) calc(0.7rem - 2px);
 	}
 	.said {
 		margin: 0.5rem 0 0;

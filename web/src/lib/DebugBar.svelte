@@ -24,6 +24,7 @@
 	loop — slide, throw, slide, throw — is the instrument.
 -->
 <script lang="ts">
+	import { act } from './act.js';
 	import { DEFAULT_TUNING, type Tuning } from './detent.js';
 	import { RANGE, resetTuning, setTuning, tuning } from './tuning.js';
 
@@ -102,7 +103,7 @@
 <p class="report">
 	<code class="pair">{pair}</code>
 	{#if canCopy}
-		<button type="button" class="tool" onclick={copy}>{copied ? 'copied' : 'copy'}</button>
+		<button type="button" class="tool" use:act={'copy'} onclick={copy}>{copied ? 'copied' : 'copy'}</button>
 	{/if}
 	<button type="button" class="tool" disabled={!moved} onclick={resetTuning}>reset to defaults</button>
 </p>

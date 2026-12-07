@@ -1,9 +1,11 @@
 // What a tap on a button DOES, and the one place its outline is decided
 // (da-y0ocz). Rule 1 of the design language: the outline says what a tap
-// does — DOUBLE, it acts now; SINGLE, it arms, opens or fills; NONE, it is
-// display. vividn: «is there anyway to help enforce the double line semantic
-// … codewise? like hooking up a button to do something automatically gives
-// it a double line».
+// does — DOUBLE, it changes the database now; SINGLE, it arms, opens, fills
+// or copies out; NONE, it is display. vividn: «is there anyway to help
+// enforce the double line semantic … codewise? like hooking up a button to do
+// something automatically gives it a double line», and, narrowing it
+// (da-1azds): «that should be reserved for things that affect data in the
+// database».
 //
 // So a button says its KIND — `use:act={kind}` — and never its border: the
 // action writes `data-act`, and the double outline is drawn on
@@ -22,13 +24,16 @@
 // exception for the + button».
 
 /**
- * `run` — something is written or run at once; `fill` — a line is left in
- * the prompt; `arm` — the next tap means something else; `show` — a list or
+ * `run` — a tap that changes data in the database, or runs a command that
+ * may (the bar's run, a kit's command); `copy` — something goes out at once
+ * and the database is as it was: a copy to the clipboard, a file downloaded,
+ * a backup or its probe sent to a destination (a sign-in or a navigation is
+ * neither); `fill` — a line is left in the prompt; `arm` — the next tap means something else; `show` — a list or
  * a form takes the widget's place, or gives way again; `open` — a modal, a
  * sheet or a confirm opens over the page, and the button wears a `›`
  * (a `+` face excepted).
  */
-export type ActKind = 'run' | 'fill' | 'arm' | 'show' | 'open';
+export type ActKind = 'run' | 'copy' | 'fill' | 'arm' | 'show' | 'open';
 
 /** No kind is display: the attribute is taken off, as a menu's plain item has none. */
 export function act(node: HTMLElement, kind?: ActKind) {

@@ -85,6 +85,27 @@ describe('the double outline is the action’s alone', () => {
 		assert.ok(/dataset\.act\b/.test(files.find((file) => file.f === 'lib/act.ts').text));
 	});
 
+	// da-1azds: the double outline is a tap that changes the database, vividn:
+	// «that should be reserved for things that affect data in the database».
+	// A copy to the clipboard or a download says `copy`. A tag is read with
+	// its braces as units, since an arrow function's `>` ends a naive one.
+	const copiesMarkedRun = (markup) =>
+		[...markup.matchAll(/<button\b((?:[^>{]|\{[^}]*\})*)>([\s\S]*?)<\/button>/g)]
+			.filter(([, attrs, face]) => attrs.includes("use:act={'run'}") && (/\bcopy\(|clipboard|download/i.test(attrs) || /^\s*(Copy|Download)\b/.test(face)))
+			.map(([tag]) => tag.replace(/\s+/g, ' '));
+	test('a button that only copies or downloads is no run', () => {
+		const fixture = `<button type="button" use:act={'run'} onclick={() => offer && copy('URL', offer.link)}>Copy URL</button>
+			<button use:act={'run'} onclick={save}>Download a copy</button>
+			<button use:act={'copy'} onclick={() => navigator.clipboard.writeText(x)}>Copy</button>
+			<button use:act={'run'} onclick={() => onrun(['undo'])}>undo</button>`;
+		assert.equal(copiesMarkedRun(fixture).length, 2, 'the fixture’s two copies marked run are found, and only they');
+		assert.deepEqual(
+			files.flatMap((file) => copiesMarkedRun(markupOf(file)).map((tag) => `${file.f}: ${tag}`)),
+			[],
+			"a copy or a download changes no database: use:act={'copy'}"
+		);
+	});
+
 	// da-jozgv: every control that opens a place or a sheet wears the `›`.
 	// The walks (act-taps-*) hold the controls they can reach to it; this
 	// holds the ones they cannot — the documents' `+N` chips appear only
