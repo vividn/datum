@@ -733,6 +733,10 @@ struct Op {
     #[serde(default)]
     queued: Option<String>,
     sig: String,
+    /// Its post-quantum signature, reserved (da-mc16v): inside what `sig`
+    /// signs, and required by [`Chain::bare`].
+    #[serde(default)]
+    sig_pq: Option<Value>,
     #[serde(skip)]
     body: String,
 }
@@ -818,7 +822,9 @@ fn digest(unsigned: &Value) -> [u8; 32] {
     Sha256::digest(canonical_json(unsigned).as_bytes()).into()
 }
 
-/// Why `body` is not a genuine op of its endpoint, if it is not.
+/// Why `body` is not a genuine op of its endpoint, if it is not. `sig` signs
+/// the body without `sig` alone: every other key, `sig_pq` among them, is
+/// inside what it signs.
 fn check_signature(body: &str, op: &Op) -> std::result::Result<(), String> {
     let key = unhex::<32>(&op.endpoint)
         .and_then(|b| VerifyingKey::from_bytes(&b).ok())
@@ -1011,6 +1017,7 @@ fn sign(
         deps: BTreeMap::new(),
         queued: None,
         sig,
+        sig_pq: None,
         body: canonical_json(&v),
     };
     store(conn, &op, true)?;

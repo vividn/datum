@@ -167,7 +167,7 @@ pub fn grant(
     });
     let (eph, sealed) = chain::seal_grant(&device, &payload).map_err(anyhow::Error::msg)?;
     let mut record = json!({
-        "type": "grant", "chain": carrier.id, "to": device, "eph": eph, "sealed": sealed,
+        "type": "grant", "v": chain::SEAL_V, "chain": carrier.id, "to": device, "eph": eph, "sealed": sealed,
         "expires": expires_at, "created": Utc::now().to_rfc3339(),
     });
     // What it grants, for `sync status` and `sync grid` here: no ticket, and
@@ -840,7 +840,7 @@ fn said_where(path: &Path, at: &str) -> Result<()> {
                 chain::seal_where(&here.id, &addr).map_err(anyhow::Error::msg)?;
             Db::open(&path.to_string_lossy())?.sync_chain_write(
                 json!({
-                    "type": "grant", "chain": c.id, "to": to, "eph": eph, "sealed": sealed,
+                    "type": "grant", "v": chain::SEAL_V, "chain": c.id, "to": to, "eph": eph, "sealed": sealed,
                     "created": Utc::now().to_rfc3339(),
                 }),
                 true,

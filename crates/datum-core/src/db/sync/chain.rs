@@ -189,7 +189,8 @@ mod vault_key;
 use redeemer::admits_other;
 use roles::cut;
 pub use roles::Step;
-use seal::{open_under, seal_under, GRANT};
+pub use seal::SEAL_V;
+use seal::{open_under, seal_under, unread_seal, GRANT};
 use standing::reader_holds;
 pub(crate) use standing::{in_use_twice, two_places, TWO_PLACES};
 pub use standing::{Standing, NEW_CODE, STANDING};
@@ -380,7 +381,7 @@ pub fn seal_login(to: &str, nonce: &str, prf: &[u8; 32]) -> std::result::Result<
         to,
         &serde_json::json!({"login": nonce, "account": hex(prf)}),
     )?;
-    Ok(serde_json::json!({"eph": eph, "sealed": sealed}).to_string())
+    Ok(serde_json::json!({"v": SEAL_V, "eph": eph, "sealed": sealed}).to_string())
 }
 
 /// The device key and nonce a `datum sync login` link names: its fragment
@@ -417,6 +418,9 @@ pub fn login_code(id: &str) -> String {
 /// key opens it and it names `nonce`: else why it is refused.
 pub fn open_login(message: &[u8], nonce: &str) -> std::result::Result<[u8; 32], String> {
     let m: Value = serde_json::from_slice(message).map_err(|_| "not a sign-in")?;
+    if let Some(why) = unread_seal(&m, "sign-in") {
+        return Err(why);
+    }
     let to = SigningKey::from_bytes(&device_secret().ok_or("this install has no device key")?);
     let field = |k: &str| m[k].as_str().unwrap_or_default().to_string();
     let p = open_grant(&Grant {
@@ -759,6 +763,10 @@ pub struct Member {
     pub roles: Vec<Step>,
     /// A reader's filter, from its latest role (da-u81u1): none, sent all.
     pub filter: Option<Filter>,
+    /// The seq of its own `describe` that published its post-quantum key
+    /// (da-mc16v), the least where several did: from it on, every op and
+    /// record of its carries `sig_pq` ([`Chain::bare`]). It stands for good.
+    pub pq_from: Option<i64>,
 }
 
 /// What a filtered reader or writer is sent (da-u81u1): its fields'
@@ -1430,6 +1438,9 @@ impl Chain {
         }
         .and_then(|()| self.late_for(op))
         .map_err(|why| format!("its writer is {why}"))?;
+        if let Some(why) = self.bare(op) {
+            return Err(format!("its writer is {why}"));
+        }
         if kind == "admit" && s("via") == "standing" {
             return self.admit_standing(op);
         }
@@ -1495,6 +1506,12 @@ impl Chain {
                 if !client_ok {
                     return Err("a describe's client is not a client id".into());
                 }
+                // Its own post-quantum key, which it signs with from here
+                // on, this record first (da-mc16v).
+                let published_pq = own && !r["sig_pq_key"].is_null();
+                if published_pq && op.sig_pq.is_none() {
+                    return Err("a post-quantum key published without its signature".into());
+                }
                 let m = self
                     .members
                     .iter_mut()
@@ -1508,6 +1525,9 @@ impl Chain {
                 m.auto = r["auto"] == true && m.host.is_some();
                 if own {
                     (m.device, m.claimed) = (bound_device(r), false);
+                    if published_pq {
+                        m.pq_from = Some(m.pq_from.map_or(op.seq, |f| f.min(op.seq)));
+                    }
                 }
                 m.last_act = op.hlc.clone();
                 Ok(())
@@ -1529,6 +1549,9 @@ impl Chain {
                 Ok(())
             }
             "grant" => {
+                if let Some(why) = unread_seal(r, "grant") {
+                    return Err(why);
+                }
                 let (to, eph) = (s("to"), s("eph"));
                 if unhex::<32>(&to).is_none() || unhex::<32>(&eph).is_none() {
                     return Err("a grant names a device key and an ephemeral key".into());

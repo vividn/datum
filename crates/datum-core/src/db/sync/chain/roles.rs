@@ -198,6 +198,7 @@ impl Chain {
                 any_entry,
             }],
             filter,
+            pq_from: None,
         });
         Ok(())
     }
@@ -249,6 +250,13 @@ impl Chain {
     fn refuses_late(&self, op: &Op) -> Option<String> {
         let r = &op.effect;
         let kind = r["type"].as_str().unwrap_or_default();
+        // Dated before its writer published its post-quantum key, and
+        // signed past it.
+        if kind != "genesis" {
+            if let Some(why) = self.bare(op) {
+                return Some(why);
+            }
+        }
         // A leave revokes its own writer past its own seq, and takes no one
         // but its writer out.
         if matches!(kind, "genesis" | "claim" | "role" | "revoke" | "leave") {
@@ -264,6 +272,21 @@ impl Chain {
             Role::Member => return None,
         };
         Some(why)
+    }
+
+    /// Why `op` is refused for want of its post-quantum signature, if it is
+    /// (da-mc16v): its endpoint published a post-quantum key at its seq or
+    /// before, and it carries no `sig_pq`. By seq, as a cut is, so no HLC
+    /// its signer chooses dates it before the key: an endpoint that has one
+    /// is not made to sign with Ed25519 alone. No build publishes one yet,
+    /// and this one checks that the signature is there, not that it verifies.
+    pub(in crate::db::sync) fn bare(&self, op: &Op) -> Option<String> {
+        let from = self.member(&op.endpoint)?.pq_from?;
+        (op.seq >= from && op.sig_pq.is_none()).then(|| {
+            format!(
+                "a post-quantum signer since its op {from}, and this has no post-quantum signature"
+            )
+        })
     }
 
     /// Why the whole fold refuses `op`'s writer, if a pass before found it does.
@@ -623,5 +646,110 @@ mod tests {
             assert_eq!(chain.grants.iter().any(|g| g.by == m), !cut, "{what}");
             assert_eq!(chain.holds(&ops[4].effect), !cut, "{what}");
         }
+    }
+
+    /// da-mc16v (ístina): once an endpoint publishes its post-quantum key,
+    /// in its own describe carrying `sig_pq`, every record and op of its
+    /// from that describe's seq on is refused without `sig_pq`, dated
+    /// before the describe or not, in either arrival order; those below the
+    /// seq stand, a later describe cannot take the key back, and one that
+    /// publishes it unsigned publishes nothing.
+    #[test]
+    fn a_record_stripped_of_its_post_quantum_signature_is_refused() {
+        let [a, m] = ["a1", "b2"].map(|h| h.repeat(32));
+        let op = |by: &str, seq: i64, t: u32, mut rec: Value, pq: bool| {
+            rec["chain"] = "c1".into();
+            let mut op = json!({
+                "endpoint": by, "seq": seq, "hlc": format!("2026-09-29T00:00:{t:02}.000Z/0000"),
+                "hid": CHAIN_HID, "slug": CHAIN_HID, "kind": "chain", "effect": rec, "sig": "",
+            });
+            if pq {
+                op["sig_pq"] = "mldsa65:00".into();
+            }
+            Op::parse(&op.to_string()).unwrap()
+        };
+        let fold = |ops: &[Op]| {
+            let chain = Chain::fold(ops.to_vec());
+            let back = Chain::fold(ops.iter().rev().cloned().collect());
+            assert_eq!(
+                back.rejected, chain.rejected,
+                "the fold depends on arrival order"
+            );
+            chain
+        };
+        let describe = |key: bool| {
+            let mut r = json!({"type": "describe", "endpoint": m, "label": "m"});
+            if key {
+                r["sig_pq_key"] = "mldsa65:00".into();
+            }
+            r
+        };
+        let upgrade = |v: &str| json!({"type": "upgrade", "datum": v});
+        let mut ops = vec![
+            op(
+                &a,
+                1,
+                1,
+                json!({"type": "genesis", "admins": [], "label": "a"}),
+                false,
+            ),
+            op(
+                &a,
+                2,
+                2,
+                json!({"type": "invite", "invite_id": "i", "secret_hash": secret_hash("s"),
+                    "expires": "2099-01-01T00:00:00Z", "caps": {}}),
+                false,
+            ),
+            op(
+                &a,
+                3,
+                3,
+                json!({"type": "admit", "endpoint": m, "label": "m", "via": "i", "secret": "s"}),
+                false,
+            ),
+            op(&m, 1, 4, upgrade("3.9.0"), false),
+            op(&m, 2, 10, describe(true), true),
+            op(&m, 3, 12, upgrade("3.9.1"), true),
+            // Stripped: its HLC after the key, then before it.
+            op(&m, 4, 13, upgrade("3.9.2"), false),
+            op(&m, 5, 5, upgrade("3.9.3"), false),
+            // A describe with no key takes nothing back.
+            op(&m, 6, 14, describe(false), true),
+            op(&m, 7, 15, upgrade("3.9.4"), false),
+        ];
+        let chain = fold(&ops);
+        let refused = |seq: i64| chain.rejected.get(&(m.clone(), seq)).cloned();
+        let bare = "a post-quantum signer since its op 2, and this has no post-quantum signature";
+        for seq in [1, 2, 3, 6] {
+            assert_eq!(refused(seq), None, "{seq}");
+        }
+        for seq in [4, 5, 7] {
+            assert_eq!(refused(seq), Some(format!("its writer is {bare}")), "{seq}");
+        }
+        assert_eq!(chain.member(&m).unwrap().pq_from, Some(2));
+        // An entry op is judged so too: at or past the seq, by `sig_pq` alone.
+        let entry = |seq: i64, pq: bool| {
+            let mut op = json!({
+                "endpoint": m, "seq": seq, "hlc": "2026-09-29T00:00:01.000Z/0000",
+                "hid": "h", "slug": "s", "kind": "create", "effect": {}, "sig": "",
+            });
+            if pq {
+                op["sig_pq"] = "mldsa65:00".into();
+            }
+            Op::parse(&op.to_string()).unwrap()
+        };
+        assert_eq!(chain.bare(&entry(8, false)).as_deref(), Some(bare));
+        assert_eq!(chain.bare(&entry(8, true)), None);
+        assert_eq!(chain.bare(&entry(1, false)), None, "below the seq");
+        // Unsigned, the describe publishes nothing, and is refused.
+        ops[4] = op(&m, 2, 10, describe(true), false);
+        let chain = fold(&ops);
+        assert_eq!(
+            chain.rejected.get(&(m.clone(), 2)).map(String::as_str),
+            Some("a post-quantum key published without its signature")
+        );
+        assert_eq!(chain.member(&m).unwrap().pq_from, None);
+        assert!(!chain.rejected.contains_key(&(m.clone(), 4)), "dormant");
     }
 }

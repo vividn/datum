@@ -141,6 +141,9 @@ pub(super) fn allowed(
     if let Err(why) = chain.allows(&op.endpoint, &op.hlc, op.seq) {
         return Ok(Err(why));
     }
+    if let Some(why) = chain.bare(op) {
+        return Ok(Err(why));
+    }
     let member = chain.member(&op.endpoint);
     if op.kind == "restore" && member.is_some_and(|m| m.role_at(&op.hlc, op.seq) == Role::Writer) {
         return Ok(Err(WRITES_NO_RESTORE.into()));

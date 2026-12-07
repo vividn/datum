@@ -75,7 +75,9 @@ a name no other copy makes, a ULID, so writers never contend.
 
 1. A header, one line of JSON in the clear: `{"v": 1, "chain": N(chain id), "audience": N(audience), "epoch": <key
    id>, "by": N(endpoint), "name": <ulid>, "eph": <the bundle's ephemeral public key, hex>}`. It says which key opens the body and
-   nothing about what the body holds; inside, the body names the chain, audience and writer in the clear.
+   nothing about what the body holds; inside, the body names the chain, audience and writer in the clear. A `v`
+   other than 1 is a newer datum's format: a pull keeps that bundle unread and reads it again once another build
+   runs the copy, and never refuses it for good (da-mc16v).
 2. The body: AES-256-GCM (§2.6) of a gzip of JSON lines, the header as associated data. Its first line is
    `{"covers": {<endpoint>: [<from seq>, <to seq>], …}, "made": <hlc>}`, a hint for reading and never believed
    (§1.3), and the rest are ops exactly as `sync pipe ops` and `db ops export` print them, envelope and signature
@@ -163,7 +165,7 @@ than 64 MiB, in an audience, it compacts that audience:
 
 A snapshot re-encrypts under the newest key, so compaction is also how ciphertext under an old key leaves the folder
 (§2.5). It deletes, too, any file whose writer is no live member, whose header names a key no accepted record holds,
-that does not open, none of whose ops verify, or that holds another endpoint's op though the endpoint its header and
+that does not open (never one whose header's `v` it does not read: that waits for a newer datum, §1.2), none of whose ops verify, or that holds another endpoint's op though the endpoint its header and
 path name relays nothing (a writer, an agent's session): §6.4. A purge order (`wipe`) takes the folder with it: the copy carrying out the order
 deletes every bundle and snapshot made before it, and a dissolved chain's folder goes whole.
 
@@ -233,9 +235,10 @@ holds one epoch until a holder is removed (§2.4).
 
 ### 2.2 The key record
 
-**Proposed.** A new chain record kind, `vault_key {audience, epoch, public, to, eph, sealed}`: `public` the
+**Proposed.** A new chain record kind, `vault_key {v, audience, epoch, public, to, eph, sealed}`: `public` the
 epoch's public key, and its secret sealed to one holder's key exactly as `seal_grant` seals a grant (`to` the
-recipient, `eph` fresh per record). One record per
+recipient, `eph` fresh per record). `v`, 1, says how it is sealed, as a grant's and a login's do; the fold
+refuses another, saying to update datum (da-mc16v). One record per
 holder per epoch, so adding a holder adds a record and rewrites none. The recipient is:
 
 - a full member's or a person's reader's **endpoint key**, since a removal is of an endpoint, and one install's other

@@ -767,3 +767,72 @@ fn a_departed_keys_op_dated_before_its_leave_is_refused_on_every_copy() {
         c.sync_state_hash(None).unwrap()
     );
 }
+
+/// da-mc16v: once a member has published its post-quantum key, in its own
+/// describe carrying `sig_pq`, its entry ops after it apply with `sig_pq`
+/// and are refused without it.
+#[test]
+fn an_entry_op_stripped_of_its_post_quantum_signature_is_refused() {
+    let all = |db: &Db| db.sync_ops_since(&BTreeMap::new(), false, None).unwrap();
+    let key = |l: &String, k: &str| serde_json::from_str::<Value>(l).unwrap()[k].clone();
+    let has = |db: &Db, field: &str| -> i64 {
+        let sql = "SELECT COUNT(*) FROM entries WHERE field = ?1";
+        db.conn.query_row(sql, [field], |r| r.get(0)).unwrap()
+    };
+    let (a, m) = (Db::open_in_memory().unwrap(), Db::open_in_memory().unwrap());
+    a.sync_chain_write(
+        json!({"type": "genesis", "chain": "c1", "admins": [], "label": "a"}),
+        true,
+    )
+    .unwrap();
+    let invite = json!({"type": "invite", "chain": "c1", "invite_id": "i",
+        "secret_hash": sha256_hex("s"), "expires": "2099-01-01T00:00:00Z", "caps": {}});
+    a.sync_chain_write(invite, true).unwrap();
+    let me = m.sync_endpoint_id().unwrap();
+    let admit = json!({"type": "admit", "chain": "c1", "endpoint": me, "label": "m", "via": "i", "secret": "s"});
+    a.sync_chain_write(admit, true).unwrap();
+    apply_at(&m, 0, &all(&a));
+    for field in ["first", "signed", "bare"] {
+        log_at(&m, 0, field);
+    }
+    let secret = endpoint(&m.conn).unwrap().key;
+    let sign = |mut v: Value, pq: bool| {
+        v.as_object_mut().unwrap().remove("sig");
+        if pq {
+            v["sig_pq"] = "mldsa65:00".into();
+        }
+        v["sig"] = hex(&secret.sign(&digest(&v)).to_bytes()).into();
+        v.to_string()
+    };
+    // Its first op, the key's publication in place of its first entry.
+    let lines: Vec<String> = all(&m)
+        .into_iter()
+        .filter(|l| key(l, "endpoint") == me.as_str())
+        .map(|l| match key(&l, "field").as_str() {
+            Some("first") => sign(
+                json!({
+                    "endpoint": me, "seq": key(&l, "seq"), "hlc": key(&l, "hlc"),
+                    "hid": CHAIN_HID, "slug": CHAIN_HID, "kind": "chain",
+                    "effect": {"type": "describe", "chain": "c1", "endpoint": me,
+                        "label": "m", "sig_pq_key": "mldsa65:00"},
+                }),
+                true,
+            ),
+            Some("signed") => sign(serde_json::from_str(&l).unwrap(), true),
+            _ => l,
+        })
+        .collect();
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    let s = apply_at(&a, 0, &lines);
+    assert_eq!(
+        a.sync_chain().unwrap().member(&me).unwrap().pq_from,
+        Some(1)
+    );
+    assert_eq!((has(&a, "signed"), has(&a, "bare")), (1, 0), "{s:?}");
+    assert!(
+        s.refused
+            .iter()
+            .any(|r| r.contains("no post-quantum signature")),
+        "{s:?}"
+    );
+}

@@ -831,6 +831,15 @@ A copy of the file at another path mints its own key (`sync_local.path`, v44);
 two copies found signing with one key are refused by name, and `sync chain
 rekey` gives one a new key.
 
+`sig_pq` is reserved for an op's post-quantum signature, inside what `sig`
+signs (da-mc16v). An endpoint's own `describe` carrying `sig_pq_key`, and
+`sig_pq` itself, publishes its post-quantum key: from that record's seq on,
+every op and record of its without `sig_pq` is refused on every copy,
+whatever its HLC (`Chain::bare`), and the first stands for good. No build
+publishes one or verifies `sig_pq` yet (da-32h26). A grant, a vault key and a
+login say how they are sealed, `v` (`SEAL_V`): another is refused, saying to
+update datum; a vault bundle's other `v` waits for another build.
+
 Membership is the signed chain (`db/sync/chain.rs`), and there is one mechanism:
 a chain with no admin is OPEN — any member invites, expels or renames, and
 `invite` on a copy in no chain starts one — and the first `admin add` LOCKS it,

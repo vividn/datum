@@ -135,6 +135,15 @@ pub(crate) enum Wait {
     NewerKey,
 }
 
+/// Why a bundle is not opened yet: what it waits on.
+#[derive(Debug)]
+enum Unread {
+    /// The epoch it is sealed to, while that key is not here.
+    Key(String),
+    /// Its header's `v`, a newer datum's (da-mc16v): another build.
+    Version(String),
+}
+
 /// What a pull did.
 #[derive(Debug, Default)]
 pub(crate) struct Pulled {
@@ -349,12 +358,18 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
             match self.open(name, &bytes, secrets) {
                 Ok(Ok(o)) => opened.push(o),
                 // Its key may yet come, in a record the chain brings.
-                Ok(Err(epoch)) => {
+                Ok(Err(Unread::Key(epoch))) => {
                     p.refused.push(format!(
                         "{name}: sealed to a key this copy does not hold yet: read again once it does"
                     ));
                     p.waits.insert(Wait::Key);
                     db.vault_wait(name, &epoch)?;
+                }
+                Ok(Err(Unread::Version(v))) => {
+                    p.refused.push(format!(
+                        "{name}: a bundle of version {v}, which this datum does not read: update datum, which reads it again"
+                    ));
+                    db.vault_wait_build(name)?;
                 }
                 Err(why) => {
                     p.refused.push(format!("{name}: {why}"));
@@ -373,13 +388,13 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
     }
 
     /// A bundle's lines, once its header, its body and its writer agree with
-    /// its name: else the epoch it is sealed to, while that key is not here.
+    /// its name: else what it waits on.
     fn open(
         &self,
         name: &str,
         bytes: &[u8],
         secrets: &BTreeMap<String, VaultSecret>,
-    ) -> Result<std::result::Result<Opened, String>> {
+    ) -> Result<std::result::Result<Opened, Unread>> {
         let (folder, by, ulid) = self
             .parts(name)
             .ok_or_else(|| anyhow!("no bundle's name"))?;
@@ -389,6 +404,10 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
             .ok_or_else(|| anyhow!("no header"))?;
         let header = std::str::from_utf8(&bytes[..nl])?;
         let h: Value = serde_json::from_str(header)?;
+        // A newer datum's format: it waits for this copy's upgrade (da-mc16v).
+        if let Some(v) = h["v"].as_i64().filter(|v| *v != 1) {
+            return Ok(Err(Unread::Version(v.to_string())));
+        }
         let audience = folder
             .trim_end_matches('/')
             .rsplit('/')
@@ -413,7 +432,7 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
         }
         let gz = match cipher::open(header, epoch, field("eph"), &bytes[nl + 1..], secrets) {
             Ok(gz) => gz,
-            Err(Unopened::NoKey) => return Ok(Err(epoch.to_string())),
+            Err(Unopened::NoKey) => return Ok(Err(Unread::Key(epoch.to_string()))),
             Err(Unopened::Bad(why)) => bail!(why),
         };
         let mut text = String::new();

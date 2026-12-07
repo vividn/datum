@@ -425,6 +425,49 @@ fn a_bundle_deleted_with_nothing_covering_it_is_pushed_again() {
     assert!(has(&c, "coffee"));
 }
 
+/// A bundle whose header says a `v` this datum does not read, a newer
+/// datum's (da-mc16v), is not opened and not refused for good: it waits,
+/// and the next build to pull reads it again.
+#[test]
+fn a_bundle_of_an_unknown_version_waits_for_another_build() {
+    let (_dir, store) = store();
+    let v = vault(&store);
+    let (a, b) = chained();
+    log(&a, "coffee");
+    let put = v.push(&a).unwrap().put;
+    let name = &put[0];
+    let bytes = store.get(name).unwrap();
+    let nl = bytes.iter().position(|b| *b == b'\n').unwrap();
+    let mut header: Value = serde_json::from_slice(&bytes[..nl]).unwrap();
+    assert_eq!(header["v"], 1);
+    header["v"] = 2.into();
+    let newer = [header.to_string().as_bytes(), &bytes[nl..]].concat();
+    store.delete(name).unwrap();
+    store.put_new(name, &newer).unwrap();
+    let pulled = v.pull(&b).unwrap();
+    assert!(!has(&b, "coffee"));
+    assert!(
+        pulled
+            .refused
+            .iter()
+            .any(|r| r.contains("version 2") && r.contains("update datum")),
+        "{pulled:?}"
+    );
+    assert!(
+        v.wants(&b).unwrap().is_empty(),
+        "this build does not read it again"
+    );
+    // Kept by another build; this one reads it (its bytes as this datum writes them).
+    b.conn()
+        .execute("UPDATE vault_seen SET waits = '{\"build\": \"0.0.1\"}'", [])
+        .unwrap();
+    store.delete(name).unwrap();
+    store.put_new(name, &bytes).unwrap();
+    assert_eq!(v.wants(&b).unwrap(), vec![name.clone()]);
+    v.pull(&b).unwrap();
+    assert!(has(&b, "coffee"));
+}
+
 #[test]
 fn a_bundle_put_under_a_path_sorting_first_is_found_by_the_next_pull() {
     let (_dir, store) = store();

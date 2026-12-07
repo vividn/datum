@@ -507,8 +507,23 @@ impl Db {
         Ok(())
     }
 
+    /// Keep `name` covering nothing, to be read again by another build: its
+    /// header's `v` is one this datum does not read (da-mc16v), a newer
+    /// datum's, so it waits for an upgrade, and is never refused for good.
+    pub fn vault_wait_build(&self, name: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO vault_seen (name, covers, waits) VALUES (?1, '{}', ?2)",
+            params![
+                name,
+                json!({ "build": crate::migrations::said_build() }).to_string()
+            ],
+        )?;
+        Ok(())
+    }
+
     /// The names a pull reads again, holding the keys of the epochs `keys`:
-    /// each waits on what has moved since it was kept, or on a key now here.
+    /// each waits on what has moved since it was kept, on a key now here, or
+    /// on a build other than the one that kept it.
     pub fn vault_again(&self, keys: &BTreeSet<String>) -> Result<BTreeSet<String>> {
         let mut stmt = self
             .conn
@@ -518,6 +533,12 @@ impl Db {
         for row in rows {
             let (name, waits) = row?;
             let kept: Value = serde_json::from_str(&waits)?;
+            if let Some(build) = kept["build"].as_str() {
+                if build != crate::migrations::said_build() {
+                    again.insert(name);
+                }
+                continue;
+            }
             if let Some(epoch) = kept["key"].as_str() {
                 if keys.contains(epoch) {
                     again.insert(name);

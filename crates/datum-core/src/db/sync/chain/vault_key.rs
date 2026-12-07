@@ -8,7 +8,7 @@
 //! by it and the full members. An audience's key is an EPOCH: an Ed25519
 //! key pair, its public half in the clear, its id [`key_id`].
 //!
-//! **The record.** `vault_key {audience, epoch, public, to, eph, sealed}`
+//! **The record.** `vault_key {v, audience, epoch, public, to, eph, sealed}`
 //! seals an epoch's secret to one holder `to`, as a grant is sealed
 //! ([`super::seal_grant`]) under a label of its own; one record per holder
 //! per epoch. It is a member's message, unsigned by an admin even in a
@@ -44,7 +44,7 @@ use sha2::{Digest, Sha256};
 
 use super::{
     check_signature, device_secret, endpoint, expired, hex, open_under, record_digest, seal_under,
-    unhex, Chain, Filter, Op, Role, CHAIN_HID,
+    unhex, unread_seal, Chain, Filter, Op, Role, CHAIN_HID, SEAL_V,
 };
 use crate::db::sync::{format_hlc, now_ms};
 use crate::db::Db;
@@ -218,6 +218,9 @@ impl Chain {
     pub(super) fn take_vault_key(&mut self, op: &Op) -> std::result::Result<(), String> {
         let r = &op.effect;
         let s = |k: &str| r[k].as_str().unwrap_or_default().to_string();
+        if let Some(why) = unread_seal(r, "vault key") {
+            return Err(why);
+        }
         if !self.vault_member(&op.endpoint) {
             return Err(
                 "a vault key is written by a full member alone: no reader, writer or agent".into(),
@@ -402,7 +405,7 @@ impl Db {
         let (eph, sealed) =
             seal_under(SEALED, to, &secret.to_bytes()).map_err(DatumError::Other)?;
         let record = json!({
-            "type": "vault_key", "chain": chain, "audience": audience,
+            "type": "vault_key", "v": SEAL_V, "chain": chain, "audience": audience,
             "epoch": key_id(&public), "public": hex(&public),
             "to": to, "eph": eph, "sealed": sealed, "created": Utc::now().to_rfc3339(),
         });
