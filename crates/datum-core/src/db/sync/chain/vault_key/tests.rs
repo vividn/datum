@@ -285,3 +285,93 @@ fn a_role_change_removes_only_the_audiences_it_takes_away() {
     log.add(&a, coffee);
     assert_eq!(chosen(&log, ALL), None, "b, filtered, holds all no more");
 }
+
+// ─── The names key (da-jwhg0) ──────────────────────────────────────────────
+
+/// A `vault_names` record to `to`, committing to `k` and `st`, each a record
+/// of its own. The fold opens no seal, so it seals nothing.
+fn vn(to: &str, k: &str, st: &str) -> Value {
+    json!({"type": "vault_names", "to": to, "eph": key(99), "sealed": "x",
+        "key": k.repeat(64), "store": st.repeat(64), "created": rand::random::<u64>().to_string()})
+}
+
+#[test]
+fn the_names_key_is_written_by_a_full_member_to_a_live_holder_alone() {
+    let (mut log, [a, b, r, w, x, y]) = base();
+    // No one but a full member sets the pin, nor seals the pin set.
+    for by in [&r, &w, &x, &y] {
+        let at = log.add(by, vn(&a, "1", "2"));
+        assert!(log.refused(&at).is_some(), "{by} set the pin");
+    }
+    // Every holder of any audience: a member, a reader, a filtered agent's device.
+    for to in [&a, &r, &key(21), &key(22)] {
+        let at = log.add(&b, vn(to, "1", "2"));
+        assert_eq!(log.refused(&at), None, "{to}");
+    }
+    // Agent `y` is a member by role, refused as an agent; the others too.
+    for by in [&r, &w, &x, &y] {
+        let at = log.add(by, vn(&b, "1", "2"));
+        let why = log.refused(&at).unwrap_or_default();
+        assert!(!why.is_empty(), "{by} sealed the pin set");
+    }
+    let at = log.add(&y, vn(&b, "1", "2"));
+    let why = log.refused(&at).unwrap_or_default();
+    assert!(why.contains("full member alone"), "{why}");
+    // An outsider, and a member removed.
+    log.add(&a, json!({"type": "revoke", "endpoint": w}));
+    for to in [key(50), w.clone()] {
+        let at = log.add(&a, vn(&to, "1", "2"));
+        let why = log.refused(&at).unwrap_or_default();
+        assert!(why.contains("no live holder"), "{to}: {why}");
+    }
+}
+
+/// One key and one store for every holder: a record committing to another
+/// key or another store than the first is refused.
+#[test]
+fn a_names_key_or_store_other_than_the_first_is_refused() {
+    let (mut log, [a, b, r, ..]) = base();
+    log.add(&a, vn(&a, "1", "2"));
+    let other_key = log.add(&a, vn(&b, "3", "2"));
+    assert!(log.refused(&other_key).unwrap().contains("names key other"));
+    let other_store = log.add(&b, vn(&r, "1", "4"));
+    assert!(log.refused(&other_store).unwrap().contains("store other"));
+    let same = log.add(&b, vn(&b, "1", "2"));
+    assert_eq!(log.refused(&same), None);
+}
+
+/// In a locked chain the first `vault_names`, which sets the pin, takes an
+/// admin's signature; one sealing the pin set is a message (ístina, #2426).
+#[test]
+fn a_locked_chains_pin_takes_an_admin_and_its_seals_do_not() {
+    let [a, b] = [1, 2].map(key);
+    let signed = |mut r: Value| {
+        r["chain"] = "c1".into();
+        r["sig"] = super::super::sign_ed25519(&r, &[9; 32]).into();
+        r
+    };
+    let mut log = Log::default();
+    let admins = json!([{"key": super::super::ed25519_admin_key(&[9; 32]), "label": "k"}]);
+    log.add(
+        &a,
+        signed(json!({"type": "genesis", "admins": admins, "label": "a"})),
+    );
+    let invite = json!({"type": "invite", "invite_id": "i", "caps": {},
+        "secret_hash": super::super::secret_hash("s"), "expires": "2099-01-01T00:00:00Z"});
+    log.add(&a, signed(invite));
+    log.add(
+        &a,
+        json!({"type": "admit", "endpoint": b, "label": "x", "via": "i", "secret": "s"}),
+    );
+    assert!(
+        log.chain().rejected.is_empty(),
+        "{:?}",
+        log.chain().rejected
+    );
+    let unsigned = log.add(&a, vn(&a, "1", "2"));
+    assert!(log.refused(&unsigned).is_some(), "an unsigned pin");
+    let pin = log.add(&a, signed(vn(&a, "1", "2")));
+    assert_eq!(log.refused(&pin), None);
+    let seal = log.add(&b, vn(&b, "1", "2"));
+    assert_eq!(log.refused(&seal), None, "a seal of the pin set");
+}

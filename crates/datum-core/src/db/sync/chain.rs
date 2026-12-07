@@ -124,6 +124,10 @@
 //!     sync vault's key, its secret sealed to one holder. A full member's
 //!     message, refused from a reader, a writer or an agent, and sealed to
 //!     a live holder of its audience alone. See `chain/vault_key.rs`.
+//!   - `vault_names {to, eph, sealed, key, store}` (da-jwhg0): the sync
+//!     vault's names key and the store it is pinned to, sealed to one holder,
+//!     committed to in the clear. Refused as a `vault_key` is, and where its
+//!     commitments are not the first's. See `chain/vault_names.rs`.
 //!   - `upgrade {datum}`: a member asks every member to upgrade to the newest
 //!     release now, `datum` the version it named, where it knew one. A
 //!     message, as a grant is: each member fetches and verifies the release
@@ -186,6 +190,7 @@ mod roles;
 mod seal;
 mod standing;
 mod vault_key;
+mod vault_names;
 use redeemer::admits_other;
 use roles::cut;
 pub use roles::Step;
@@ -195,6 +200,7 @@ use standing::reader_holds;
 pub(crate) use standing::{in_use_twice, two_places, TWO_PLACES};
 pub use standing::{Standing, NEW_CODE, STANDING};
 pub use vault_key::{key_id, vault_key_signed, SignedKey, VaultKey, VaultSecret, ALL};
+pub use vault_names::{names_commit, store_commit, Names, NamesHeld, VaultNames};
 
 /// The fewest characters of an id that may name it: a one-letter prefix
 /// revoking whichever endpoint happens to start with it is a footgun.
@@ -1091,6 +1097,8 @@ pub struct Chain {
     pub upgrade: Option<Asked>,
     /// The sync vault's keys taken, oldest first (da-vj9iq).
     pub vault_keys: Vec<VaultKey>,
+    /// The sync vault's names key, sealed to each holder (da-jwhg0).
+    pub vault_names: Vec<VaultNames>,
     /// Each removal of a vault key's holder, and what it held.
     removals: Vec<vault_key::Removal>,
     /// The vault keys whose writer says it saw a record after which it was
@@ -1475,7 +1483,9 @@ impl Chain {
         // An endpoint describes itself and leaves unsigned, and a grant, an
         // erased or an upgrade is a message; anything else takes an admin, once there
         // is one: its writer is a live member already.
-        let message = matches!(kind.as_str(), "grant" | "erased" | "upgrade" | "vault_key");
+        // A `vault_names` setting the pin is an admin act, one sealing it a message (da-jwhg0).
+        let message = matches!(kind.as_str(), "grant" | "erased" | "upgrade" | "vault_key")
+            || kind == "vault_names" && self.vault_names_commit().is_some();
         if !own {
             self.agent_refuses(op, &kind, message)?;
         }
@@ -1637,6 +1647,7 @@ impl Chain {
             }
             "standing" => self.take_standing(op),
             "vault_key" => self.take_vault_key(op),
+            "vault_names" => self.take_vault_names(op),
             "revoke_standing" => self.revoke_standing(op),
             "revoke" => {
                 let seq = cut(r)?;

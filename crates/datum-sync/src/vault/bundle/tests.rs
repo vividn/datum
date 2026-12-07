@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use datum_core::db::chain::{self, ALL};
 use datum_core::entry::{Entry, Verb};
 
-use super::super::LocalStore;
+use super::super::channel::Names;
+use super::super::{LocalStore, VaultStore};
 use super::*;
 
 const NAMES: [u8; 32] = [7; 32];
@@ -1178,10 +1179,11 @@ fn the_page_wants_no_bundle_gone_from_the_listing() {
 }
 
 /// A grant's names key that does not read is refused, never replaced by a
-/// fresh one: a grant with none is the only one given a key (vremya, #2391).
+/// fresh one (vremya, #2391); a full member's grant with none makes the
+/// chain's (da-jwhg0).
 #[test]
 fn a_names_key_that_does_not_read_is_refused_not_replaced() {
-    let a = db();
+    let [a] = members();
     let key = "ab".repeat(32);
     for bad in [
         format!("{}z", &key[..63]),
@@ -1193,11 +1195,225 @@ fn a_names_key_that_does_not_read_is_refused_not_replaced() {
         assert!(channel::names_key(&a, &mut kept).is_err(), "{bad}");
         assert_eq!(kept, before, "{bad}");
     }
-    let mut kept = json!({"store": "local", "path": "/x", "names_key": key.to_uppercase()});
-    assert_eq!(channel::names_key(&a, &mut kept).unwrap(), [0xab; 32]);
     let mut kept = json!({"store": "local", "path": "/x"});
-    let made = channel::names_key(&a, &mut kept).unwrap();
+    let Names::Key(made) = channel::names_key(&a, &mut kept).unwrap() else {
+        panic!("a full member makes the chain's names key");
+    };
     assert_eq!(kept["names_key"], data_encoding::HEXLOWER.encode(&made));
+    let pasted = json!({"store": "local", "path": "/x", "names_key": key.to_uppercase()});
+    let e = channel::check_chains_key(&a, &pasted)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("not the one this chain's vault uses"), "{e}");
+}
+
+// ─── The chain's names key and its store's pin (da-jwhg0) ─────────────────
+
+/// `copy` connects `kept`, a grant of its own carrying no names key: the
+/// names key it reaches the folder by, which it keeps.
+fn joins(copy: &Db, kept: &Value) -> [u8; 32] {
+    let mut kept = kept.clone();
+    match channel::names_key(copy, &mut kept).unwrap() {
+        Names::Key(k) => k,
+        Names::Waits(w) => panic!("waits for {w}"),
+    }
+}
+
+/// Two members of one chain, each connecting a grant of its own to `store`,
+/// `kept` and `kept_b`, nothing pasted: `b` reaches the folder by the key
+/// `a`'s connect made and reads what `a` put. Then a grant to `other` is
+/// refused on `b`, in words naming `named` and `other_named`.
+fn a_pair_meets<S: VaultStore>(
+    store: &S,
+    kept: Value,
+    kept_b: Value,
+    other: Value,
+    words: [&str; 2],
+) {
+    let [a, b] = members();
+    let k = joins(&a, &kept);
+    records(&a, &b);
+    assert_eq!(joins(&b, &kept_b), k, "b takes the chain's key");
+    log(&a, "coffee");
+    channel::exchange(&a, store, k).unwrap();
+    channel::exchange(&b, store, k).unwrap();
+    assert!(has(&b, "coffee"), "b reads what a put");
+    let e = channel::names_key(&b, &mut other.clone())
+        .unwrap_err()
+        .to_string();
+    for w in words {
+        assert!(e.contains(w), "{w}: {e}");
+    }
+}
+
+#[test]
+fn a_member_joins_a_local_vault_by_connecting_its_own_grant() {
+    let (dir, store) = store();
+    let path = dir.path().join("vault");
+    let kept = json!({"store": "local", "path": path});
+    let other = json!({"store": "local", "path": "/elsewhere"});
+    let words = [path.to_str().unwrap(), "/elsewhere"];
+    a_pair_meets(&store, kept.clone(), kept, other, words);
+}
+
+#[test]
+fn a_member_joins_a_dropbox_vault_by_connecting_its_own_grant() {
+    let fake = super::super::dropbox::fake::Fake::start();
+    let (ga, gb) = (fake.grant(), fake.grant());
+    assert_ne!(ga.refresh_token, gb.refresh_token, "a grant each");
+    let store = super::super::DropboxStore::new(ga.clone(), fake.hosts());
+    let mut other = gb.to_json();
+    other["account_id"] = "dbid:another".into();
+    let words = [
+        "the Dropbox account dbid:another",
+        "the Dropbox account dbid:fake-account",
+    ];
+    a_pair_meets(&store, ga.to_json(), gb.to_json(), other, words);
+}
+
+#[test]
+fn a_member_joins_an_s3_vault_by_connecting_its_own_grant() {
+    let bucket = super::super::s3::fake::Server::start();
+    let store = super::super::S3Store::new(bucket.grant("v"));
+    let other = bucket.grant("w").to_json();
+    let words = ["under w", "under v"];
+    a_pair_meets(
+        &store,
+        bucket.grant("v").to_json(),
+        bucket.grant("v").to_json(),
+        other,
+        words,
+    );
+}
+
+/// Only a full member makes the names key: a reader, a writer and an agent
+/// wait for one, and a member the key is not sealed to yet waits for its
+/// seal, which the next connect of a member holding it writes.
+#[test]
+fn a_copy_that_is_no_full_member_waits_for_one_to_connect() {
+    let kept = json!({"store": "local", "path": "/x"});
+    let [a, b] = members();
+    let (r, w, x) = (db(), db(), db());
+    admit(&a, &r, "r", json!({"role": "reader"}));
+    admit(&a, &w, "w", json!({"role": "writer"}));
+    agent(&a, &x, 21, coffee());
+    for c in [&r, &w, &x] {
+        records(&a, c);
+        let waits = on(d21, || channel::names_key(c, &mut kept.clone())).unwrap();
+        assert_eq!(waits, Names::Waits("a full member to connect the vault"));
+    }
+    let k = joins(&a, &kept);
+    for c in [&r, &w, &x] {
+        records(&a, c);
+        assert_eq!(on(d21, || joins(c, &kept)), k);
+    }
+    // Admitted after: it waits for its seal, which a's next connect writes.
+    let late = db();
+    admit(&a, &late, "late", json!({}));
+    records(&a, &late);
+    let waits = channel::names_key(&late, &mut kept.clone()).unwrap();
+    assert_eq!(
+        waits,
+        Names::Waits("a member to seal it the vault's names key")
+    );
+    joins(&a, &kept);
+    records(&a, &late);
+    assert_eq!(joins(&late, &kept), k);
+    let _ = b;
+}
+
+/// The pin does not move once a copy opened it (ístina, on #2426): a full
+/// member's record dated before the first, folded after it, moves the fold's
+/// pin, and the copy that opened the first refuses it, loudly, until its
+/// person forgets the store and connects again.
+#[test]
+fn a_pin_dated_before_the_first_and_folded_after_it_is_refused() {
+    let kept = json!({"store": "local", "path": "/x"});
+    let [a, b] = members();
+    // `b` writes first, `a` not holding it: `a`'s opens and is remembered.
+    let kb = joins(&b, &kept);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let ka = joins(&a, &kept);
+    assert_ne!(ka, kb);
+    records(&b, &a);
+    let e = channel::names_key(&a, &mut kept.clone())
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("pin moved"), "{e}");
+    // `b`'s own stands; a deliberate reconnect on `a` takes it.
+    records(&a, &b);
+    assert_eq!(joins(&b, &kept), kb);
+    a.vault_store_forget().unwrap();
+    assert_eq!(joins(&a, &kept), kb);
+}
+
+/// The admin key `[9; 32]`'s signature on `r`.
+fn by_admin(mut r: Value) -> Value {
+    r["sig"] = chain::sign_ed25519(&r, &[9; 32]).into();
+    r
+}
+
+/// `by` admits `who` in a locked chain, by an invite the admin signed.
+fn admit_locked(by: &Db, who: &Db, name: &str) {
+    let invite = json!({
+        "type": "invite", "chain": "c1", "invite_id": name, "caps": {},
+        "secret_hash": chain::secret_hash(name), "expires": "2099-01-01T00:00:00Z",
+    });
+    by.sync_chain_write(by_admin(invite), true).unwrap();
+    by.sync_admit(&id(who), name, name, 0).unwrap();
+}
+
+/// In a locked chain setting the pin is an admin's act; a record sealing the
+/// pin set to a holder admitted later is a message (ístina, on #2426).
+#[test]
+fn a_locked_chains_vault_pin_takes_an_admins_signature() {
+    let kept = json!({"store": "local", "path": "/x"});
+    let (a, b, c) = (db(), db(), db());
+    let admins = json!([{"key": chain::ed25519_admin_key(&[9; 32]), "label": "k"}]);
+    let genesis = json!({"type": "genesis", "chain": "c1", "admins": admins, "label": "a"});
+    a.sync_chain_write(by_admin(genesis), true).unwrap();
+    admit_locked(&a, &b, "m1");
+    assert!(!a.sync_chain().unwrap().is_open());
+    let waits = channel::names_key(&a, &mut kept.clone()).unwrap();
+    assert_eq!(waits, Names::Waits(channel::APPROVAL));
+    // Unsigned, the fold takes none of them.
+    let mut k = kept.clone();
+    for r in channel::pin_records(&a, &mut k).unwrap().unwrap() {
+        let _ = a.sync_chain_write(r, true);
+    }
+    assert!(a.sync_chain().unwrap().vault_names_commit().is_none());
+    // Signed, it does, and `b` joins.
+    for r in channel::pin_records(&a, &mut k).unwrap().unwrap() {
+        a.sync_chain_write(by_admin(r), true).unwrap();
+    }
+    let key = joins(&a, &kept);
+    records(&a, &b);
+    assert_eq!(joins(&b, &kept), key);
+    // `c`, admitted after, is sealed the pin by `a`'s next connect, unsigned.
+    admit_locked(&a, &c, "m2");
+    joins(&a, &kept);
+    records(&a, &c);
+    assert_eq!(joins(&c, &kept), key);
+}
+
+/// A copy whose chain holds key records of a vault, connecting a folder
+/// holding none of them, is told: an empty folder, or another vault.
+#[test]
+fn a_folder_holding_none_of_the_chains_keys_is_said_to_be_foreign() {
+    let (_dir, full) = store();
+    let [a, b] = members();
+    let kept = json!({"store": "local", "path": "/x"});
+    let k = joins(&a, &kept);
+    log(&a, "coffee");
+    channel::exchange(&a, &full, k).unwrap();
+    assert_eq!(channel::folder_check(&a, &full, k).unwrap(), None);
+    records(&a, &b);
+    let (_empty_dir, empty) = store();
+    let why = channel::folder_check(&b, &empty, k).unwrap().unwrap();
+    assert!(why.contains("is empty"), "{why}");
+    empty.put_new("elsewhere/x.dmb", b"x").unwrap();
+    let why = channel::folder_check(&b, &empty, k).unwrap().unwrap();
+    assert!(why.contains("holds none of this chain's"), "{why}");
 }
 
 /// An exchange says what it waits on: a copy no member has admitted, and a
