@@ -5,6 +5,9 @@
 
 use std::collections::BTreeMap;
 
+use rusqlite::Connection;
+
+use super::chain::Chain;
 use crate::db::Db;
 use crate::error::{DatumError, Result};
 
@@ -18,6 +21,28 @@ pub type Runs = BTreeMap<String, Vec<[i64; 2]>>;
 /// copy holding more asks for its first runs this many at a time
 /// ([`Db::sync_provisional`]), and a sender refuses a request over it whole.
 pub const MOST_ASKED: usize = 4096;
+
+/// Per endpoint, the highest seq of it a held op's `deps` name, of the ops
+/// a chain restore's signer wrote after its order and the chain allows: how
+/// far past the ops held a purge word may fill (da-vvwzl). Those ops name
+/// every op the restoring copy held, its order's scrubbed ones among them;
+/// any other op, a non-member's above all, names nothing here.
+pub(super) fn named(conn: &Connection, chain: &Chain) -> Result<BTreeMap<String, i64>> {
+    let restored = |e: &str, hlc: &str| {
+        let by = |w: &&super::chain::Wipe| w.restore && w.by == e && w.hlc.as_str() < hlc;
+        chain.wipes.iter().any(|w| by(&w))
+    };
+    let mut most = BTreeMap::new();
+    for op in super::waiting_ops(conn)? {
+        if restored(&op.endpoint, &op.hlc) && chain.allows(&op.endpoint, &op.hlc, op.seq).is_ok() {
+            for (e, n) in op.deps {
+                let m = most.entry(e).or_insert(0);
+                *m = n.max(*m);
+            }
+        }
+    }
+    Ok(most)
+}
 
 /// Runs sorted and merged, a reversed one dropped: each seq once.
 fn merged(mut all: Vec<[i64; 2]>) -> Vec<[i64; 2]> {
