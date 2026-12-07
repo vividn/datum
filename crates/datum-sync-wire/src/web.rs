@@ -132,7 +132,7 @@ impl Cli {
 struct Summary {
     applied: usize,
     #[serde(default)]
-    held: usize,
+    already_had: usize,
     conflicts: usize,
     refused: Vec<String>,
 }
@@ -217,7 +217,7 @@ impl Store for Cli {
         let s: Summary = serde_json::from_str(&out)?;
         Ok(Applied {
             applied: s.applied,
-            held: s.held,
+            already_had: s.already_had,
             conflicts: s.conflicts,
             refused: s.refused,
         })

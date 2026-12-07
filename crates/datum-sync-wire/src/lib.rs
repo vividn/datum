@@ -213,9 +213,10 @@ pub type Digest = BTreeMap<String, String>;
 /// What applying a chunk of ops did.
 pub struct Applied {
     pub applied: usize,
-    /// New ops kept to apply once what they wait on comes: new to this copy
-    /// all the same, which the session's end reads (da-vvwzl).
-    pub held: usize,
+    /// Ops sent that this copy held already, applied or waiting: what was
+    /// not, applied or kept to apply once what it waits on comes, was new to
+    /// it, which the session's end reads (da-vvwzl).
+    pub already_had: usize,
     pub conflicts: usize,
     /// Ops refused, each named with the reason.
     pub refused: Vec<String>,
@@ -892,9 +893,9 @@ pub struct Report {
     /// The peer reads an [`Ask`]'s `round`, as both handshakes said.
     #[serde(skip)]
     sizes: bool,
-    /// Ops received new and held, waiting on an op this copy lacks.
+    /// Ops received that this copy held already.
     #[serde(skip)]
-    held: usize,
+    already_had: usize,
     /// The chain of one this copy left to redeem the invite, and the chain
     /// it joined (da-h7pnc).
     pub left: Option<(String, String)>,
@@ -933,7 +934,7 @@ impl Report {
             sums: false,
             asks: false,
             sizes: false,
-            held: 0,
+            already_had: 0,
             floor: None,
         }
     }
@@ -1138,7 +1139,7 @@ async fn apply(
             eprintln!("refused from {}: {why}", rep.label);
         }
         rep.got += applied.applied;
-        rep.held += applied.held;
+        rep.already_had += applied.already_had;
         rep.conflicts += applied.conflicts;
     }
     Ok(())
@@ -1327,15 +1328,16 @@ async fn exchange(
         if more {
             store.more();
         }
-        let got = rep.got + rep.held;
+        let had = rep.already_had;
         apply(store, s, &lines, rep, &mut size, (before, before + left)).await?;
         // Test knob: no end (the mutation control).
         let end = env::<u8>("DATUM_SYNC_TEST_END") != Some(0);
-        // The peer filled its round, and under half of it was new to this
-        // copy: applied, or held waiting on an op it lacks, which ended a
-        // round that held all it brought as though it held it already, and
-        // the next session brought the same round (da-vvwzl).
-        ends = end && rep.ends && more && 2 * (rep.got + rep.held - got) < lines.len();
+        // The peer filled its round, and over half of it this copy held
+        // already. One new to it counts as new, applied or held waiting on an
+        // op it lacks, which ended a round that held all it brought as though
+        // it held it already, and the next session brought the same round
+        // (da-vvwzl).
+        ends = end && rep.ends && more && 2 * (rep.already_had - had) > lines.len();
         before += lines.len();
         quiet += usize::from(!full);
         last = Some(round);

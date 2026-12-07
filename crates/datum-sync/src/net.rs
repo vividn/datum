@@ -364,7 +364,7 @@ impl Store for DbStore<'_> {
         let s = self.0.sync_apply(&ops.join("\n"))?;
         Ok(Applied {
             applied: s.applied,
-            held: s.held,
+            already_had: s.already_had,
             conflicts: s.conflicts,
             refused: s.refused,
         })

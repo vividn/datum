@@ -199,7 +199,7 @@ pub(super) fn take_purged(conn: &Connection, words: &[Value]) -> Result<()> {
         let (from, top) = (vector.get(e).copied().unwrap_or(0), top.unwrap_or(0) - 1);
         let past = named
             .get(e)
-            .map_or(0, |n| *n.min(&(from.max(top) + budget)));
+            .map_or(0, |n| *n.min(&from.max(top).saturating_add(budget)));
         budget -= (past - from.max(top)).max(0);
         let bound = top.max(past);
         let mut reached = from;
