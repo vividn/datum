@@ -178,6 +178,7 @@ fn waits(db: &Db, pulled: &Pulled, pushed: &Pushed) -> Result<Vec<String>> {
             match w {
                 Wait::Key => "a member to seal it a key",
                 Wait::NewerKey => "a newer key's record to reach its chain",
+                Wait::Build => "an upgrade of datum, to read a newer bundle",
             }
             .to_string(),
         );

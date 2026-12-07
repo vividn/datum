@@ -449,6 +449,7 @@ fn a_bundle_of_an_unknown_version_waits_for_another_build() {
         b.vault_forget(std::slice::from_ref(name)).unwrap();
         let pulled = v.pull(&b).unwrap();
         assert!(!has(&b, "coffee"), "{newer} was opened as v1");
+        assert!(pulled.waits.contains(&Wait::Build), "{newer}: {pulled:?}");
         let said = format!("version {newer}");
         assert!(
             pulled
@@ -475,6 +476,7 @@ fn a_bundle_of_an_unknown_version_waits_for_another_build() {
         !pulled.refused.iter().any(|r| r.contains("update datum")),
         "{pulled:?}"
     );
+    assert!(!pulled.waits.contains(&Wait::Build), "{pulled:?}");
     assert!(
         pulled.refused.iter().any(|r| r.contains("header's v")),
         "{pulled:?}"

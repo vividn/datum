@@ -133,6 +133,8 @@ pub(crate) enum Wait {
     Key,
     /// A newer key in `keys/` whose record its chain does not hold yet.
     NewerKey,
+    /// A bundle of a newer datum's format: this copy's upgrade (da-zxh1c).
+    Build,
 }
 
 /// Why a bundle is not opened yet: what it waits on.
@@ -369,6 +371,7 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
                     p.refused.push(format!(
                         "{name}: a bundle of version {v}, which this datum does not read: update datum, which reads it again"
                     ));
+                    p.waits.insert(Wait::Build);
                     db.vault_wait_build(name)?;
                 }
                 Err(why) => {
