@@ -1409,6 +1409,25 @@ fn no_page_names_connect_or_sync_run() {
     assert!(command_help("sync").contains("sync chain join"));
 }
 
+/// The vault's section says it syncs and how a second copy joins it:
+/// `grant` there, `keep` here, never a second `connect` (da-cu8dl).
+#[test]
+fn sync_vault_says_it_syncs_and_how_a_copy_joins() {
+    let page = command_help("sync");
+    assert!(!page.contains("nothing syncs"), "{page}");
+    let vault = &page[page.find("\nvault —").expect("a vault section")..];
+    for said in [
+        "the sync daemon exchanges with it",
+        "bare `datum sync` once, after its sessions",
+        "`datum sync vault grant` on that copy",
+        "`datum sync vault keep` on the other",
+        "never by\n              `sync vault connect` there",
+        "move\n              it as a password is",
+    ] {
+        assert!(vault.contains(said), "{said:?} in {vault}");
+    }
+}
+
 /// Every subcommand's page carries its usage lines and something its
 /// parent says of it, or at least the way to the parent's page.
 #[test]
