@@ -112,7 +112,7 @@ changed="$(git diff --name-only "$merge_base" HEAD)"
 # vividn lifts it; those so far were benign, a literal U+200B where `\u200b`
 # would do (#2363, da-quxws). So an added line holding one is refused here, with
 # the escape to spell it as. The set is the cannery's (cantown
-# `cannery/cannery.py`: `invisible_at`, `plain_sgr`, `hidden_chars`, and
+# `cannery/cannery.py`: `invisible_at`, `plain_sgr`, `sgr_place`, `hidden_chars`, and
 # `ct ready`'s space of category Zs other than U+0020, cn_fgikno14), never wider,
 # and nothing records that this passed: the cannery still reads every diff.
 # A control character or such a space in a golden or testdata file is only
@@ -122,6 +122,11 @@ import re, sys, unicodedata
 INVISIBLE = re.compile(r"[\ufe00-\ufe0f\U000e0100-\U000e01ef]{2,}|[\x00-\x08\x0b\x0c"
                        r"\x0e-\x1f\x7f-\x9f\u115f\u1160\u2800\u3164\uffa0\U000e0100-\U000e01ef]")
 SGR_PATHS = ("crates/datum-commands/tests/goldens/terminal/", "crates/datum-parity/goldens/text/expected/")
+SGR_DIRS = {"testdata", "golden", "goldens", "fixtures"}
+SGR_EXTS = (".ansi", ".txt", ".out", ".golden", ".snap")
+def sgr_place(path, mode):
+    return mode == "100644" and path.endswith(SGR_EXTS) and (
+        path.startswith(SGR_PATHS) or not SGR_DIRS.isdisjoint(path.split("/")[:-1]))
 def plain_sgr(text):
     ok = set()
     for m in re.finditer(r"\x1b\[([0-9;]*)m", text):
@@ -144,7 +149,7 @@ for ln in sys.stdin.buffer.read().decode("utf-8", "replace").split("\n"):
         n, head = int(m[1]), False
     elif ln.startswith("+") and not head:
         text = ln[1:]
-        sgr = plain_sgr(text) if mode == "100644" and path.startswith(SGR_PATHS) and path.endswith((".ansi", ".txt")) else set()
+        sgr = plain_sgr(text) if sgr_place(path, mode) else set()
         at = {i for i, c in enumerate(text) if c != " " and unicodedata.category(c) in ("Cf", "Zs")} | {i for m in INVISIBLE.finditer(text) for i in range(*m.span())}
         for i in sorted(at - sgr - ({0} if n == 1 and text[:1] == "\ufeff" else set())):
             c = ord(text[i])

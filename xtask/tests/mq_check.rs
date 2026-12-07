@@ -716,6 +716,34 @@ fn what_the_cannery_passes_passes_and_a_control_in_testdata_warns() {
     assert!(!text.contains("a.ansi:1"), "{text}");
 }
 
+/// A plain colour SGR passes where the deployed cannery's `sgr_place` passes it:
+/// a mode-100644 file ending in one of its `SGR_EXTS` under one of its
+/// `SGR_DIRS`. Elsewhere in test data it is warned of, as a conceal SGR is
+/// anywhere, and outside test data refused (da-dhgji).
+#[test]
+fn a_plain_sgr_passes_wherever_the_cannerys_sgr_place_does() {
+    let repo = Repo::new("sgr", 0);
+    repo.write("x/fixtures/a.out", "\x1b[31mred\x1b[0m\n");
+    repo.write("x/golden/b.snap", "\x1b[1;38;2;1;2;3mrgb\x1b[0m\n");
+    repo.write("x/fixtures/a.rs", "// \x1b[31mred\n");
+    repo.write("x/testdata/c.txt", "\x1b[8mhidden\x1b[0m\n");
+    repo.write("x/src/d.txt", "\x1b[31mred\n");
+    repo.commit("colour in test data and out of it");
+    let (ok, text) = repo.plan("daydumb/cans/x", &[]);
+    assert!(!ok, "{text}");
+    assert!(
+        !text.contains("a.out") && !text.contains("b.snap"),
+        "{text}"
+    );
+    for warned in ["x/fixtures/a.rs:1", "x/testdata/c.txt:1"] {
+        assert!(
+            text.contains(&format!("warning: {warned} holds U+001B")),
+            "{text}"
+        );
+    }
+    assert!(text.contains("x/src/d.txt:1 adds U+001B"), "{text}");
+}
+
 #[test]
 fn a_removed_invisible_character_is_not_read() {
     let repo = Repo::new("removed", 0);
