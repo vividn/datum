@@ -145,3 +145,50 @@ fn an_agents_write_with_no_member_online_reaches_the_members_next_run() {
     let _a_runs = a.serve(&["sync", "run"]);
     eventually("a holds the agent's tea", || a.has("tea"));
 }
+
+/// A device joins the chain's vault by keeping a grant of its own, no names
+/// key pasted (da-jwhg0): the chain carries `a`'s, and a grant to another
+/// directory is refused in words naming both.
+#[test]
+fn a_member_joins_the_vault_by_its_own_grant_with_nothing_pasted() {
+    let (a, b) = paired();
+    let dir = tempfile::tempdir().unwrap();
+    let own = |copy: &Copy, path: &Path| {
+        let grant = serde_json::json!({"store": "local", "path": path});
+        copy.run_in(&["sync", "vault", "keep"], &grant.to_string())
+    };
+    assert!(own(&a, dir.path()).status.success());
+    {
+        let _a_runs = a.serve(&["sync", "run"]);
+        let verified = || String::from_utf8_lossy(&b.run(&["sync"]).stdout).contains("verify ok");
+        eventually("b holds a's chain records", verified);
+    }
+    let kept = own(&b, dir.path());
+    assert!(
+        kept.status.success(),
+        "{}",
+        String::from_utf8_lossy(&kept.stderr)
+    );
+    let key = |c: &Copy| {
+        let g: serde_json::Value =
+            serde_json::from_str(&c.ok(&["sync", "vault", "grant"])).unwrap();
+        g["names_key"].as_str().unwrap().to_string()
+    };
+    assert_eq!(key(&a), key(&b));
+    let before = bundles(dir.path());
+    a.ok(&["occur", "coffee", "-y"]);
+    {
+        let _a_runs = a.serve(&["sync", "run"]);
+        eventually("a's coffee in the vault", || bundles(dir.path()) > before);
+    }
+    // `a` is down: b's coffee comes by the vault.
+    let out = b.run(&["sync"]);
+    assert!(b.has("coffee"), "{}", String::from_utf8_lossy(&out.stdout));
+    let elsewhere = tempfile::tempdir().unwrap();
+    let refused = own(&b, elsewhere.path());
+    let said = String::from_utf8_lossy(&refused.stderr);
+    assert!(!refused.status.success());
+    for path in [dir.path(), elsewhere.path()] {
+        assert!(said.contains(path.to_str().unwrap()), "{said}");
+    }
+}

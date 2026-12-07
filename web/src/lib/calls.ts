@@ -297,7 +297,8 @@ export interface VaultGrant {
 	store: string;
 	client_id?: string;
 	refresh_token?: string;
-	names_key: string;
+	/** The chain's, once this copy holds it; absent while it waits for a full member's (da-jwhg0). */
+	names_key?: string;
 }
 
 /** What `vaultApplyArgv` answers: the names to get first, or the pull done, `opened` bundles read. */
@@ -305,12 +306,15 @@ export interface VaultApplied {
 	want: string[];
 	opened?: number;
 	said?: string[];
+	/** What it waits on before it reads the vault: the chain's names key (da-jwhg0). */
+	waits?: string[];
 }
 
 /** What `vaultPushArgv` answers: each bundle to put, its bytes base64, and what the push said. */
 export interface VaultPushed {
 	put: { name: string; bytes: string }[];
 	said: string[];
+	waits?: string[];
 }
 
 /** Every device this install's databases know of, against every chain they are in (da-n0uj1.3). */

@@ -275,7 +275,7 @@ impl Chain {
     }
 
     /// What `key` holds at `hlc`, if it holds anything.
-    fn held(&self, key: &str, hlc: &str) -> Option<Held> {
+    pub(super) fn held(&self, key: &str, hlc: &str) -> Option<Held> {
         match self.vault_member(key) {
             true => Some(Held::Every),
             false => self.audience_of(key, hlc).map(Held::One),
@@ -322,6 +322,10 @@ impl Chain {
             .filter(|k| k.saw(&op.endpoint, op.seq) && !self.vault_member(&k.by))
             .map(|k| (k.by.clone(), k.seq))
             .collect();
+        let names = (self.vault_names.iter())
+            .filter(|n| n.saw(&op.endpoint, op.seq) && !self.vault_member(&n.by))
+            .map(|n| (n.by.clone(), n.seq));
+        let late: Vec<(String, i64)> = late.into_iter().chain(names.collect::<Vec<_>>()).collect();
         for k in late {
             self.deps_late.entry(k).or_insert_with(|| {
                 "its writer says it saw a record after which it was no full member".into()

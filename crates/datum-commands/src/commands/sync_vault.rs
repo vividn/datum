@@ -1,8 +1,10 @@
 //! `datum sync vault …` (da-ogywr, da-yvq9g): the sync vault's store as
 //! this copy connected it, Dropbox's app folder or an S3-compatible bucket
 //! (docs/sync-vault.md §3). Its grant is kept in the database
-//! (`Db::vault_store`), on this device alone: the chain carries it sealed
-//! only once a later bead builds that (§3.4). Nothing here prints a secret
+//! (`Db::vault_store`), on this device alone: the chain carries the vault's
+//! names key and pins its store (`vault_names`, da-jwhg0), so each device
+//! connects a grant of its own; grants through the chain are a later bead's
+//! (§3.4). Nothing here prints a secret
 //! but the hidden `forget` and `grant`, which hand datum.day the grant to
 //! revoke and to reach the store with.
 //!
@@ -20,6 +22,26 @@ use serde_json::{json, Value};
 
 use crate::args::{ShowFlag, SyncVaultAct};
 
+/// What a Dropbox grant's end cannot do yet (da-jwhg0; ístina, 12-07):
+/// until the grants are escrowed (docs/sync-vault.md §3.3, §3.4), one ends
+/// alone only by its own token.
+#[cfg(feature = "net")]
+pub(super) const ENDS: &str = "A Dropbox grant ends alone only by its own token, and Dropbox's Connected apps offers only Disconnect, which ends every device's: \
+     so an expelled or lost device keeps listing, reading, deleting and overwriting the vault's files through its grant, though it opens nothing sealed after it went. \
+     To cut it off, disconnect the app at Dropbox and connect each remaining device again";
+
+/// Sets the vault's pin in a locked chain, where none is set and this copy is
+/// a full member: the records `kept`'s store and names key make, signed by an
+/// admin (`sign_all`: the key file `admin_key`, the account signed in, or a
+/// passkey's approval) before they are written (ístina, on #2426). An open
+/// chain's pin is set by [`channel::names_key`], unsigned.
+pub(super) fn approve_pin(db: &Db, kept: &mut Value, admin_key: Option<&str>) -> Result<()> {
+    if let Some(records) = channel::pin_records(db, kept)? {
+        super::sync::sign_all(db, records, &db.sync_chain()?, admin_key)?;
+    }
+    Ok(())
+}
+
 pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
     match act {
         SyncVaultAct::Status { show } => {
@@ -29,7 +51,7 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
                 false => println!("{}", said(kept.as_ref())),
             }
         }
-        SyncVaultAct::Keep => {
+        SyncVaultAct::Keep { admin_key } => {
             let mut text = String::new();
             std::io::stdin().read_to_string(&mut text)?;
             let mut grant: Value = serde_json::from_str(text.trim())?;
@@ -53,17 +75,30 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
                 "not a store's grant: {{\"store\": \"dropbox\", \"client_id\", \"refresh_token\", …}}"
             );
             // A names key carried by hand is the folder's: refused unless it
-            // reads, never replaced, and kept lowercase (vremya, #2391).
+            // reads, never replaced, and kept lowercase (vremya, #2391); and
+            // refused unless it is the chain's, whose store it must be too
+            // (da-jwhg0).
             channel::check_names_key(&mut grant)?;
+            channel::check_chains_key(db, &grant)?;
+            // Only a key file approves here: stdin was the grant.
+            if admin_key.is_some() {
+                approve_pin(db, &mut grant, admin_key.as_deref())?;
+            }
+            let names = channel::names_key(db, &mut grant)?;
             grant["connected"] = chrono::Utc::now().to_rfc3339().into();
             db.vault_store_keep(&grant)?;
             println!("{}", shown(Some(&grant)));
+            #[cfg(feature = "net")]
+            checked(db, &grant, names);
+            #[cfg(not(feature = "net"))]
+            let _ = names;
         }
         SyncVaultAct::Forget => println!("{}", db.vault_store_forget()?.unwrap_or(Value::Null)),
         SyncVaultAct::Grant => {
             let mut kept = db.vault_store()?;
             if let Some(k) = kept.as_mut() {
                 channel::names_key(db, k)?;
+                db.vault_store_keep(k)?;
             }
             println!("{}", kept.unwrap_or(Value::Null))
         }
@@ -71,14 +106,35 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
             let mut kept = db
                 .vault_store()?
                 .ok_or_else(|| anyhow!("no vault connected"))?;
-            let names = channel::names_key(db, &mut kept)?;
             let mut text = String::new();
             std::io::stdin().read_to_string(&mut text)?;
             let given = channel::Given::read(&serde_json::from_str(&text)?)?;
-            let out = match act {
+            let names = match channel::names_key(db, &mut kept)? {
+                channel::Names::Key(k) => k,
+                channel::Names::Waits(w) => {
+                    let w = channel::waiting(db, w)?.waits;
+                    println!("{}", json!({"want": [], "put": [], "said": [], "waits": w}));
+                    return Ok(());
+                }
+            };
+            let mut out = match act {
                 SyncVaultAct::Apply => channel::apply_given(db, &given, names)?,
                 _ => channel::push_given(db, &given, names)?,
             };
+            // The page's connect lists nothing: its first pull checks the
+            // folder is the chain's vault (da-jwhg0).
+            if kept["checked"].is_null()
+                && matches!(act, SyncVaultAct::Apply)
+                && out["want"] == json!([])
+            {
+                if let Some(why) = channel::folder_check(db, &given, names)? {
+                    if let Some(said) = out["said"].as_array_mut() {
+                        said.push(format!("⚠ {why}").into());
+                    }
+                }
+                kept["checked"] = true.into();
+            }
+            db.vault_store_keep(&kept)?;
             println!("{out}");
         }
         #[cfg(feature = "net")]
@@ -104,6 +160,21 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Checks the folder `kept` reaches is its chain's vault, saying on stderr
+/// why where it is not: an empty folder, or another vault (da-jwhg0).
+#[cfg(feature = "net")]
+fn checked(db: &Db, kept: &Value, names: channel::Names) {
+    let channel::Names::Key(k) = names else {
+        return;
+    };
+    let why = channel::store_of(kept).and_then(|s| channel::folder_check(db, &*s, k));
+    match why {
+        Ok(Some(why)) => eprintln!("⚠ {why}"),
+        Ok(None) => {}
+        Err(e) => eprintln!("⚠ the vault's folder could not be checked: {e:#}"),
+    }
 }
 
 /// The vault's last exchange as `sync status --json` carries it: when it
@@ -265,6 +336,7 @@ mod dropbox {
 
     use anyhow::{bail, Context, Result};
     use datum_core::db::Db;
+    use datum_sync::vault::channel;
     use datum_sync::vault::dropbox::{self, DropboxStore, Grant, Hosts, Pkce};
     use datum_sync::vault::{VaultError, VaultStore};
     use serde_json::Value;
@@ -307,21 +379,29 @@ mod dropbox {
             .context("Dropbox gave a grant, and refused it the app folder")?;
         let before = db.vault_store()?;
         let mut kept = grant.to_json();
+        let names = match super::approve_pin(db, &mut kept, None)
+            .and_then(|()| channel::names_key(db, &mut kept))
+        {
+            Ok(n) => n,
+            Err(e) => {
+                // Refused: the grant just made is ended, never left alive.
+                let _ = store.revoke();
+                return Err(
+                    e.context("nothing connected, and the grant Dropbox just gave is ended")
+                );
+            }
+        };
         kept["connected"] = chrono::Utc::now().to_rfc3339().into();
         db.vault_store_keep(&kept)?;
         println!(
             "connected: Dropbox's app folder, account {}. Its grant is kept in this database on this device alone",
             grant.account_id
         );
-        println!("{SHARED}");
+        println!("{}", channel::joined(names));
+        println!("{}", super::ENDS);
+        super::checked(db, &kept, names);
         end_replaced(before.as_ref(), &kept)
     }
-
-    /// How another copy reaches the same folder until the chain carries the
-    /// grant (§3.4): a copy that connects on its own makes a names key of its
-    /// own, and reads nothing the others put.
-    pub(super) const SHARED: &str = "Another copy of this database reads this vault only with this grant and its names key: \
-         `datum sync vault grant` here, its output to `datum sync vault keep` there, never connecting there itself";
 
     /// Ends the grant `before` that `now` replaces, so none is left alive and
     /// unkept: a Dropbox grant at Dropbox; an S3 key, which nothing here can
@@ -382,6 +462,7 @@ pub(crate) mod s3 {
 
     use anyhow::{bail, Context, Result};
     use datum_core::db::Db;
+    use datum_sync::vault::channel;
     use datum_sync::vault::s3::{Grant, S3Store};
     use datum_sync::vault::VaultStore;
     use serde_json::Value;
@@ -411,22 +492,30 @@ pub(crate) mod s3 {
         .map_err(anyhow::Error::msg)?;
         let mut kept = grant.to_json();
         kept["connected"] = chrono::Utc::now().to_rfc3339().into();
-        let before = keep(db, &kept, &S3Store::new(grant)).with_context(|| {
-            format!("could not list {bucket} with the key {id}, so it is not kept")
-        })?;
+        let (before, names) = keep(db, &mut kept, &S3Store::new(grant))
+            .with_context(|| format!("{bucket} with the key {id} is not kept"))?;
         println!("connected: {}", super::said(Some(&kept)));
         println!("The key ends only when it is rotated at the provider");
-        println!("{}", super::dropbox::SHARED);
+        println!("{}", channel::joined(names));
+        super::checked(db, &kept, names);
         super::dropbox::end_replaced(before.as_ref(), &kept)
     }
 
-    /// Keeps `kept` once `store`, the store it reaches, lists: a key that
-    /// cannot list the vault is not kept. The store it replaces, if any.
-    pub(super) fn keep(db: &Db, kept: &Value, store: &impl VaultStore) -> Result<Option<Value>> {
+    /// Keeps `kept` once `store`, the store it reaches, lists and the chain's
+    /// vault is in it: a key that cannot list the vault, or reaches another
+    /// store than the chain pins, is not kept. The store it replaces, if any,
+    /// and its names key.
+    pub(super) fn keep(
+        db: &Db,
+        kept: &mut Value,
+        store: &impl VaultStore,
+    ) -> Result<(Option<Value>, channel::Names)> {
         store.list(None)?;
+        super::approve_pin(db, kept, None)?;
+        let names = channel::names_key(db, kept)?;
         let before = db.vault_store()?;
         db.vault_store_keep(kept)?;
-        Ok(before)
+        Ok((before, names))
     }
 
     /// Forgets the key: nothing here can end it at the provider (§3.7).
@@ -546,11 +635,11 @@ pub(crate) mod s3 {
             .unwrap();
             let reached = LocalStore::new(dir.path()).unwrap();
             reached.revoke().unwrap();
-            assert!(keep(&db, &grant.to_json(), &reached).is_err());
+            assert!(keep(&db, &mut grant.to_json(), &reached).is_err());
             assert_eq!(db.vault_store().unwrap(), None, "a key refused is not kept");
 
             let reached = LocalStore::new(dir.path()).unwrap();
-            keep(&db, &grant.to_json(), &reached).unwrap();
+            keep(&db, &mut grant.to_json(), &reached).unwrap();
             let kept = db.vault_store().unwrap().unwrap();
             assert_eq!(Grant::from_json(&kept).unwrap(), grant);
             let shown = super::super::shown(Some(&kept));

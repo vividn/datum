@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use super::{check_name, private_file, quote, VaultError, VaultStore};
 
 #[cfg(test)]
-mod fake;
+pub(crate) mod fake;
 
 /// What a device keeps to reach its bucket: `{"store": "s3", …}`.
 #[derive(Clone, PartialEq)]
