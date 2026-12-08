@@ -200,5 +200,29 @@ fn a_copy_of_a_key_the_record_lacks_refuses_unless_optional() {
     env.ok(&["note", "iss", r"note=\%::x", r"z=50\% \%::x"]);
     let record = env.record("iss");
     assert_eq!(record["note"], json!("%::x"), "escaped, it copies nothing");
-    assert_eq!(record["z"], json!(r"50\% %::x"), r"only \%:: is unescaped");
+    assert_eq!(record["z"], json!("50% %::x"));
+}
+
+/// Every `\%` a value is given with stores as `%` (da-ws2hs2vx), through `-k`
+/// and an alias's positional alike, so a text written with each `%` escaped
+/// reads back as it was; a real copy beside an escaped one still copies.
+#[test]
+fn every_escaped_percent_stores_as_a_percent() {
+    let env = Env::new();
+    env.ok(&["note", "iss", "title=T"]);
+    env.ok(&["alias", "set", "inote", "note iss -k text"]);
+    for text in ["a %x% b", "%::key%", "step %hid:8% copy", "50% off", "%%"] {
+        let escaped = text.replace('%', r"\%");
+        env.ok(&["note", "iss", "-k", &format!("text={escaped}")]);
+        assert_eq!(env.record("iss")["text"], json!(text), "-k {escaped}");
+        env.ok(&["inote", &escaped]);
+        assert_eq!(env.record("iss")["text"], json!(text), "alias {escaped}");
+    }
+    env.ok(&["note", "iss", "-k", r"text=\%::title\% is %::title%"]);
+    assert_eq!(env.record("iss")["text"], json!("%::title% is T"));
+    let out = env.out(&["note", "iss", "-k", "text=%::key%"]);
+    assert!(
+        !out.status.success(),
+        "an unescaped copy still reads the record"
+    );
 }

@@ -1525,7 +1525,7 @@ pub const TOPICS: &[TopicSpec] = &[
                 `was=%::title%` stores the record's title, `%::a.b%` is a path into\n\
                 a key, and `%::%` the key's own, so `blocked_by=%::% blocked_by+=x`\n\
                 adds to the record's list. A key the record lacks refuses, naming\n\
-                it, unless written `%?::key%`, and `\\%::` is a literal `%::`.\n\
+                it, unless written `%?::key%`, and `\\%` is a literal `%`.\n\
                 \n\
                 Every form -t, -d and a duration take: `datum help time`.\n",
     },

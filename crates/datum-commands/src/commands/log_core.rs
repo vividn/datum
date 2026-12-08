@@ -2142,6 +2142,16 @@ impl StateEdit {
     }
 }
 
+/// Every `\%` in `v`'s strings made `%`, as a template reads it (da-ws2hs2vx).
+fn unescape_percents(v: &mut JsonValue) {
+    match v {
+        JsonValue::String(s) if s.contains("\\%") => *s = s.replace("\\%", "%"),
+        JsonValue::Array(a) => a.iter_mut().for_each(unescape_percents),
+        JsonValue::Object(m) => m.values_mut().for_each(unescape_percents),
+        _ => {}
+    }
+}
+
 /// da-p9gf5: a key's operators, `key+=x` / `key-=x` or a slot named `key+` /
 /// `key-`: what the line adds to the key and takes out of it. Beside the key
 /// on the line (`key=a key+=b`) they change that value; otherwise the
@@ -2178,12 +2188,8 @@ impl KeyEdit {
                 remove: Vec::new(),
             })
             .collect();
-        // `\%::` is how a value says `%::` and copies nothing.
-        for v in map.values_mut() {
-            if let Some(text) = v.as_str().filter(|t| t.contains("\\%::")) {
-                *v = text.replace("\\%::", "%::").into();
-            }
-        }
+        // `\%` is how a value says `%` and copies nothing, wherever it stands.
+        map.values_mut().for_each(unescape_percents);
         let ops: Vec<String> = map
             .keys()
             .filter(|k| k.len() > 1 && k.ends_with(['+', '-']))
