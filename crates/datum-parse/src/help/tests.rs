@@ -1490,6 +1490,7 @@ fn every_subcommand_usage_is_on_its_page_and_said_of() {
 /// connect`). Hidden words are in neither.
 #[test]
 fn every_group_expects_the_words_its_usage_gives() {
+    use std::collections::BTreeSet;
     const ODD: &str = "zzzz";
     let refusal = |line: &str| -> Option<String> {
         let argv: Vec<String> = std::iter::once("datum")
@@ -1501,7 +1502,7 @@ fn every_group_expects_the_words_its_usage_gives() {
             _ => None,
         }
     };
-    let expected = |group: &str| -> Option<std::collections::BTreeSet<String>> {
+    let expected = |group: &str| -> Option<BTreeSet<String>> {
         let m = refusal(&format!("{group} {ODD}"))?;
         let head = format!("unknown {group} subcommand: '{ODD}' (expected ");
         let set = m.strip_prefix(&head)?.strip_suffix(')')?;
@@ -1526,18 +1527,9 @@ fn every_group_expects_the_words_its_usage_gives() {
                 .map(|s| format!("{} {}", cmd.name, s.name)),
         );
     }
-    let mut checked = Vec::new();
-    while let Some(group) = groups.pop() {
-        let Some(mut said) = expected(&group) else {
-            // da-rerr2: a group that refuses its word names what it takes.
-            let m = refusal(&format!("{group} {ODD}")).unwrap_or_default();
-            let unread = m.contains(&format!(" subcommand: '{ODD}'"));
-            assert!(!unread, "`datum {group} {ODD}` names no set: {m}");
-            continue;
-        };
-        if checked.contains(&group) {
-            continue;
-        }
+    // The words an entry's own usage lines put directly after `datum {group}`,
+    // and whether one puts a placeholder there (`datum meta <FIELD> …`).
+    let usage_gives = |group: &str| -> (BTreeSet<String>, bool) {
         let mut words = group.split(' ');
         let (cmd, _) = super::find_command(words.next().unwrap()).unwrap();
         let usage = match words
@@ -1547,17 +1539,32 @@ fn every_group_expects_the_words_its_usage_gives() {
             Some(sub) => sub.usage,
             None => cmd.usage,
         };
-        let given: std::collections::BTreeSet<String> = usage
+        let rests: Vec<&str> = usage
             .iter()
             .filter_map(|u| u.strip_prefix(&format!("datum {group} ")))
+            .collect();
+        let placeholder = rests.iter().any(|rest| {
+            let first = rest.split(' ').next().unwrap_or_default();
+            let name = first
+                .trim_start_matches(['[', '<'])
+                .trim_end_matches([']', '>', '.']);
+            name.chars().any(|c| c.is_ascii_uppercase())
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_' || c == '-')
+        });
+        let words = rests
+            .iter()
             .flat_map(|rest| {
                 // A leading choice is each of its words: `<zsh|bash|fish>`,
-                // `[run | status | edit]`.
+                // `[run | status | edit]`; one that begins with a flag is
+                // that flag's values (`[--shell zsh|bash|fish]`), none.
                 let first = match rest.chars().next() {
                     Some('[') => rest[1..].split(']').next(),
                     Some('<') => rest[1..].split('>').next(),
                     _ => rest.split(' ').next(),
-                };
+                }
+                .filter(|f| !f.starts_with('-'));
                 first
                     .unwrap_or_default()
                     .split('|')
@@ -1572,6 +1579,44 @@ fn every_group_expects_the_words_its_usage_gives() {
                     .collect::<Vec<_>>()
             })
             .collect();
+        (words, placeholder)
+    };
+    // da-bq7l1: an entry that names no set is sorted: it takes the word as an
+    // argument, it is a leaf (its usage gives no next word), or its refusal
+    // names one of the words its usage gives. Any other is a failure.
+    let (mut argument, mut leaf, mut names) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    let mut unsorted = BTreeSet::new();
+    let mut checked = Vec::new();
+    while let Some(group) = groups.pop() {
+        let (given, placeholder) = usage_gives(&group);
+        let Some(mut said) = expected(&group) else {
+            // da-rerr2: a group that refuses its word names what it takes.
+            let argv: Vec<String> = std::iter::once("datum")
+                .chain(group.split(' '))
+                .chain([ODD])
+                .map(String::from)
+                .collect();
+            let m = match crate::parse_argv(&argv) {
+                Ok(_) => None,
+                Err(crate::ParseError::InvalidArg(m)) => Some(m),
+                Err(e) => Some(e.to_string()),
+            };
+            let unread = m
+                .as_deref()
+                .is_some_and(|m| m.contains(&format!(" subcommand: '{ODD}'")));
+            assert!(!unread, "`datum {group} {ODD}` names no set: {m:?}");
+            match m {
+                _ if placeholder => argument.insert(group),
+                None => argument.insert(group),
+                Some(_) if given.is_empty() => leaf.insert(group),
+                Some(m) if given.iter().any(|w| m.contains(w.as_str())) => names.insert(group),
+                Some(m) => unsorted.insert(format!("`datum {group} {ODD}` ({given:?}): {m}")),
+            };
+            continue;
+        };
+        if checked.contains(&group) {
+            continue;
+        }
         // An expected word is one the parser takes, wherever it routes it.
         for w in &said {
             let m = refusal(&format!("{group} {w} {ODD}")).unwrap_or_default();
@@ -1591,6 +1636,18 @@ fn every_group_expects_the_words_its_usage_gives() {
             checked.iter().any(|g| g == group),
             "{group} unchecked: {checked:?}"
         );
+    }
+    assert!(
+        unsorted.is_empty(),
+        "names no set and is no leaf: {unsorted:#?}"
+    );
+    // Each kind is met, so the sort is read and not skipped whole.
+    for (kind, set) in [
+        ("argument", &argument),
+        ("leaf", &leaf),
+        ("names a set", &names),
+    ] {
+        assert!(!set.is_empty(), "no entry sorted as {kind}");
     }
 }
 

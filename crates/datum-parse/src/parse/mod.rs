@@ -692,6 +692,10 @@ mod tests {
         ));
         assert!(e(&["upgrade", "--auto", "--check"]).contains("unexpected argument: '--check'"));
         assert!(e(&["upgrade", "--check", "x"]).contains("unexpected argument: 'x'"));
+        assert!(e(&["upgrade", "status", "x"]).contains("unexpected argument: 'x'"));
+        // da-bq7l1: a word before `status` is a subcommand, named with the one it takes.
+        assert!(e(&["upgrade", "statsu"])
+            .ends_with("unknown upgrade subcommand: 'statsu' (expected status)"));
         assert!(e(&["upgrade", "--nope"]).contains("unexpected flag: --nope"));
     }
 

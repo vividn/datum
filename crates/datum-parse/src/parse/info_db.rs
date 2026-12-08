@@ -249,6 +249,10 @@ pub(crate) fn parse_upgrade_args(tail: &[&str]) -> Result<Command> {
                 )
             })?,
             FlagSplit::LongAttached("to", v) => v,
+            // Before `status` a word is a subcommand it does not take (da-bq7l1).
+            FlagSplit::Positional(word) if !check => {
+                return Err(unknown("upgrade", word, "status"))
+            }
             FlagSplit::Positional(extra) => {
                 return Err(ParseError::InvalidArg(format!(
                     "unexpected argument: '{extra}'"
