@@ -108,7 +108,7 @@ database` has a toggle, on by default, that makes the new one your account's
 as it is created. Your account's databases are what a device signing in to the
 account finds and joins: before it joins any, it asks this device's name,
 offering the one it was given or its browser and platform («Firefox on
-Android»), and joins as the name given. A join link's card offers the same
+Android»), and joins as the name given. Opening a join link offers the same
 name; emptied, the chain makes one up from what the device runs on.
 The CLI takes the account key alone, `datum sync admin add '{"account":"ed25519:<hex>"}'`,
 only where it is the account signed in there (`DATUM_ACCOUNT`, else `datum sync login`'s): another
