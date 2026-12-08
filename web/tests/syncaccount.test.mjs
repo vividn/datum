@@ -17,6 +17,10 @@ import { countOf, relayed, startRelay, verifyOf, withWallClock } from './support
 import { AT_DATUM_DAY, WIDGET, authenticator } from './support/syncactions.mjs';
 import { pkarrRelay } from './support/pkarr.mjs';
 import { until } from './support/until.mjs';
+import { resolveLibAsSource } from './support/libhook.mjs';
+
+resolveLibAsSource();
+const { REFUSED } = await import('../src/lib/passkey.ts');
 
 /** The PRF output whose account key `chain.rs`'s derivation test names: the web's is the same CLI's. */
 const PRF = '07'.repeat(32);
@@ -861,6 +865,20 @@ describe('signing in to sync with a passkey', () => {
 			assert.equal(logged.filter((l) => l.includes(WEBKIT_REFUSAL)).length, 2);
 			assert.equal(await page.locator(`${WIDGET} .account[data-signed="out"]`).count(), 1);
 		}, AT_DATUM_DAY);
+	});
+
+	test('a browser with no navigator.credentials, signing in from the welcome, says passkeys can’t run here in the refusal’s words, not the script’s error; the detail goes to the console (da-txrat)', async () => {
+		await withWallClock(async (app) => {
+			const { page } = app;
+			const logged = [];
+			page.on('console', (m) => logged.push(m.text()));
+			const welcome = page.locator('.host.welcome');
+			await welcome.getByRole('button', { name: 'Sign in with a passkey' }).click();
+			const failure = welcome.locator('.failure[role="alert"]');
+			await failure.waitFor();
+			assert.equal(await failure.innerText(), REFUSED.NotSupportedError);
+			assert.ok(logged.some((l) => l.includes('NotSupportedError') && l.includes('navigator.credentials undefined')), logged.join('\n'));
+		}, { ...AT_DATUM_DAY, home: null, prepare: (context) => context.addInitScript(() => delete Navigator.prototype.credentials) });
 	});
 
 	test('the welcome signs in with the Sync widget’s sign-in: offered while signed out, gone once in, and the Sync widget then signed in to the same account; the relay listing no chain of it, it says so, naming the Sync widget’s two remedies, though this device publishes its own chain then (da-zkmjo, da-hapmy)', async () => {

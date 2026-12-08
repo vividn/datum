@@ -251,7 +251,7 @@ export const NO_PRF =
 	'This browser or passkey can’t sign in to sync (it gives no WebAuthn PRF). Passkeys in iCloud Keychain (iOS 18.4, macOS 15.4 and later) and Google Password Manager can; Windows Hello’s stay on one device. Add a device with an invite instead.';
 
 /** What a refused passkey says, by its DOMException's name: in words, never the browser's own text. */
-const REFUSED: Record<string, string> = {
+export const REFUSED: Record<string, string> = {
 	NotAllowedError: 'The passkey wasn’t used: it was cancelled, or this browser needs one more tap. Try again.',
 	SecurityError: 'This page can’t use passkeys here: open it at datum.day.',
 	NotSupportedError: 'This browser or passkey can’t do this: try another browser or passkey.'
@@ -259,10 +259,26 @@ const REFUSED: Record<string, string> = {
 const PASSKEY_FAILED = 'The passkey didn’t answer. Try again, or use another browser or passkey.';
 
 /**
+ * Why passkeys can't run here at all, as a DOMException's name, or null: a page that is no secure context, a
+ * browser with no `navigator.credentials` or no `PublicKeyCredential` (da-txrat).
+ */
+function cannot(): string | null {
+	if (globalThis.isSecureContext === false) return 'SecurityError';
+	if (!globalThis.navigator?.credentials || typeof PublicKeyCredential === 'undefined') return 'NotSupportedError';
+	return null;
+}
+
+/**
  * A WebAuthn call, `call` run at once, so a tap's handler that calls this starts the ceremony in its own
- * activation. A refusal stays a DOMException of its name, its text in words; the browser's goes to the console.
+ * activation: what `cannot` says is checked first, with no await. A refusal stays a DOMException of its name, its
+ * text in words; the browser's goes to the console.
  */
 async function ceremony<T>(call: () => Promise<T>): Promise<T> {
+	const not = cannot();
+	if (not) {
+		console.warn(`passkey: ${not}: secure context ${globalThis.isSecureContext}, navigator.credentials ${typeof globalThis.navigator?.credentials}, PublicKeyCredential ${typeof PublicKeyCredential}`);
+		throw new DOMException(REFUSED[not], not);
+	}
 	try {
 		return await call();
 	} catch (e) {
@@ -289,8 +305,8 @@ let offered: Promise<boolean> | undefined;
  */
 export function prfOffered(): Promise<boolean> {
 	return (offered ??= (async () => {
-		const caps = await (PublicKeyCredential as unknown as { getClientCapabilities?: () => Promise<Record<string, boolean>> })
-			.getClientCapabilities?.()
+		const caps = await (globalThis.PublicKeyCredential as unknown as { getClientCapabilities?: () => Promise<Record<string, boolean>> } | undefined)
+			?.getClientCapabilities?.()
 			.catch(() => undefined);
 		return caps?.['extension:prf'] !== false;
 	})());

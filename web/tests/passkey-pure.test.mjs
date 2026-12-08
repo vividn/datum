@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import { resolveLibAsSource } from './support/libhook.mjs';
 
 resolveLibAsSource();
-const { signedBy, signIn } = await import('../src/lib/passkey.ts');
+const { signedBy, signIn, REFUSED } = await import('../src/lib/passkey.ts');
+/** Node has no WebAuthn: a stand-in, so `signIn` reaches the ceremony (da-txrat). */
+globalThis.PublicKeyCredential ??= class {};
 
 const { subtle } = crypto;
 const b64url = (b) => Buffer.from(b).toString('base64url');
@@ -84,3 +86,39 @@ for (const kind of Object.keys(KINDS))
 			assert.equal(await signedBy(pk.key, proof), true);
 		});
 	});
+
+// da-txrat: where passkeys can't run at all, the refusal's words, before any ceremony, never the script's error.
+describe('a browser that cannot run passkeys', () => {
+	const refusal = async (name) => {
+		const e = await signIn().then(
+			() => assert.fail('signed in'),
+			(e) => e
+		);
+		assert.ok(e instanceof DOMException, String(e));
+		assert.equal(e.name, name);
+		assert.equal(e.message, REFUSED[name]);
+	};
+	test('no navigator.credentials: NotSupportedError', async () => {
+		Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
+		await refusal('NotSupportedError');
+	});
+	test('no PublicKeyCredential: NotSupportedError, and get is never called', async () => {
+		const held = globalThis.PublicKeyCredential;
+		delete globalThis.PublicKeyCredential;
+		const get = () => assert.fail('get was called');
+		Object.defineProperty(globalThis, 'navigator', { value: { credentials: { get } }, configurable: true });
+		try {
+			await refusal('NotSupportedError');
+		} finally {
+			globalThis.PublicKeyCredential = held;
+		}
+	});
+	test('not a secure context: SecurityError', async () => {
+		Object.defineProperty(globalThis, 'isSecureContext', { value: false, configurable: true });
+		try {
+			await refusal('SecurityError');
+		} finally {
+			delete globalThis.isSecureContext;
+		}
+	});
+});
