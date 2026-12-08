@@ -26,8 +26,8 @@
 // every test file;
 // every test the map does not know runs. A crate's file selects nothing:
 // staging's full run tests what it does to the web. A migration selects
-// UPGRADE_TESTS, a change to datum.day's sync store SYNC_TESTS (da-33tn8),
-// and beside nothing else the web reads, only them, with no need of the map
+// UPGRADE_TESTS, a change to datum.day's sync store SYNC_TESTS (da-33tn8), a
+// doc DOC_READERS (da-ptjm7), and beside nothing else the web reads, only them, with no need of the map
 // (da-ako1r). A `use:act` line added or taken out under web/src runs the
 // double-outline sweep's files, the sweep live (da-isvl4), listed in
 // OUT_DIR/SWEEP, beside FULL too. Everything runs for any
@@ -105,10 +105,27 @@ export const SYNC_TESTS = [
 	'tests/tabmenu.test.mjs',
 	'tests/welcome.test.mjs'
 ];
-/** A crate's paths that reach the browser past the map, and the web tests each runs (da-ako1r, da-33tn8). */
+/**
+ * The docs a web test reads, which no coverage sees (da-ptjm7): #2442 changed docs/sync.md, and only
+ * staging's guides-pure caught its retired word. Some read them with fs as they run, the rest through the
+ * docs widget, which bundles docs/ (`?raw`, the svg and png beside them) into the app.
+ */
+const DOCS = /^(docs\/.*\.(md|svg|png)|AGENTS\.md)$/;
+/** The web test files that read DOCS. `testmap-pure.test.mjs` holds any test naming a doc's path or a `data-doc` to this list. */
+export const DOC_READERS = [
+	'tests/demos.test.mjs',
+	'tests/docs.test.mjs',
+	'tests/guides-pure.test.mjs',
+	'tests/markdown-pure.test.mjs',
+	'tests/themed-buttons.test.mjs',
+	'tests/welcome.test.mjs',
+	'tests/widget-tour.test.mjs'
+];
+/** The paths that reach a web test past the map, and the web tests each runs (da-ako1r, da-33tn8, da-ptjm7). */
 const REACHES = [
 	[MIGRATION, UPGRADE_TESTS, 'a migration'],
-	[SYNC, SYNC_TESTS, "datum.day's sync store"]
+	[SYNC, SYNC_TESTS, "datum.day's sync store"],
+	[DOCS, DOC_READERS, 'a doc a web test reads']
 ];
 /** The double-outline sweep's files (`tests/support/taps.mjs`): staging's alone, and a PR's that changes a `use:act` (da-isvl4). */
 export const SWEEP = /^tests\/act-taps-[^/]*\.test\.mjs$/;

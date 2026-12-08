@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+	DOC_READERS,
 	MAX_BEHIND,
 	READS_TESTS,
 	READS_TREE,
@@ -103,6 +104,29 @@ test('a migration runs the upgrade tests: alone with no map, stale or not, and b
 	assert.match(run([migration, 'kits/sample.toml'], { tests }).full?.join() ?? '', /can reach the web/);
 	assert.match(run([migration, 'web/src/lib/fields.ts'], { tests, map: null }).full?.join() ?? '', /no web test map/);
 	assert.deepEqual(picked(run(['web/src/lib/DayStrip.svelte', 'crates/datum-core/src/db.rs'], { tests, map: known })), ['tests/strip.test.mjs']);
+});
+
+test('a doc runs the web tests that read the docs as they run: #2442 changed docs/sync.md and ran no guides-pure (da-ptjm7)', () => {
+	const tests = [...TESTS, ...DOC_READERS];
+	const known = { ...MAP, files: { ...MAP.files, ...Object.fromEntries(DOC_READERS.map((t) => [t, []])) } };
+	for (const opts of [{ map: known }, { map: null }, { behind: null }]) {
+		assert.deepEqual(picked(run(['docs/sync.md'], { tests, ...opts })), [...DOC_READERS].sort());
+		assert.deepEqual(picked(run(['AGENTS.md'], { tests, ...opts })), [...DOC_READERS].sort());
+	}
+	assert.equal(run(['docs/sync.md'], { tests }).picked.get('tests/guides-pure.test.mjs'), 'docs/sync.md: a doc a web test reads');
+	assert.deepEqual(picked(run(['docs/sync.md', 'web/src/lib/DayStrip.svelte'], { tests, map: known })), ['tests/strip.test.mjs', ...DOC_READERS].sort());
+	// A picture the docs widget bundles is a doc too.
+	assert.deepEqual(picked(run(['docs/basics/moment.svg'], { tests, map: known })), [...DOC_READERS].sort());
+	// The control: no doc, none of them.
+	assert.deepEqual(picked(run(['web/src/lib/DayStrip.svelte', 'README.md', 'docs/notes.txt'], { tests, map: known })), ['tests/strip.test.mjs']);
+});
+
+test('every test that reads docs/ or AGENTS.md, or opens a doc in the docs widget, is a doc reader, so a doc changed runs it', () => {
+	const dir = new URL('.', import.meta.url);
+	const reading = readdirSync(dir, { recursive: true, encoding: 'utf8' })
+		.filter((f) => f.endsWith('.test.mjs') && f !== 'testmap-pure.test.mjs' && /['`](\.\.\/\.\.\/)?(docs\/|AGENTS\.md)|data-doc=/.test(readFileSync(new URL(f, dir), 'utf8')))
+		.map((f) => `tests/${f}`);
+	assert.deepEqual(reading.sort(), [...DOC_READERS].sort());
 });
 
 test('every test moving a file back a schema is an upgrade test, so a migration runs it', () => {
