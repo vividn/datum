@@ -231,6 +231,7 @@ const SYNC_SUBCOMMANDS: &[SubcommandSpec] = &[
         &[
             "datum sync vault [status] [--json]",
             "datum sync vault connect dropbox [--app-key <KEY>]",
+            "datum sync vault connect s3 --endpoint <URL> --bucket <B> [--prefix <P>] [--region <R>] [--access-key-id <ID>]",
             "datum sync vault disconnect",
         ],
     ),
@@ -3252,6 +3253,7 @@ pub const COMMANDS: &[CommandSpec] = &[
             "datum sync admin remove <KEY|LABEL> [--allow-unlock] [--admin-key <FILE>]",
             "datum sync vault [status] [--json]",
             "datum sync vault connect dropbox [--app-key <KEY>]",
+            "datum sync vault connect s3 --endpoint <URL> --bucket <B> [--prefix <P>] [--region <R>] [--access-key-id <ID>]",
             "datum sync vault disconnect",
             "datum sync --auto | --no-auto",
             "datum sync daemon status",

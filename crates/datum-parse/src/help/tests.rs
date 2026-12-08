@@ -1466,7 +1466,9 @@ fn every_subcommand_usage_is_on_its_page_and_said_of() {
                 let mut words: Vec<&str> = rest
                     .split(' ')
                     .take_while(|w| {
-                        !w.starts_with('-') && w.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+                        !w.starts_with('-')
+                            && w.chars()
+                                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
                     })
                     .collect();
                 if words.is_empty() {
