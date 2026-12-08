@@ -180,6 +180,36 @@ pub fn fold_issues(db: &Db, hids: Option<&[String]>) -> Result<(FoldCheck, Vec<I
         );
         out.push(issue(Severity::Error, "sync_unfoldable", message, &of));
     }
+    if !found.chained.is_empty() {
+        let lines: Vec<String> = found
+            .chained
+            .iter()
+            .map(|e| format!("  {} ({})", e.slug, short(&e.hid)))
+            .collect();
+        let of: Vec<FlaggedEntry> = found
+            .chained
+            .iter()
+            .map(|e| FlaggedEntry {
+                hid: e.hid.clone(),
+                field: e.field.clone(),
+                state: "merged, with rows merged into it".into(),
+            })
+            .collect();
+        let message = format!(
+            "{} merged into another entry and {} rows merged into {}: an entry reads the \
+             rows merged into it one step down, so what those hold may show in no entry. No \
+             merge datum writes leaves this, so it is a bug in datum: report it with these \
+             lines.\n{}",
+            match of.len() {
+                1 => "1 row is".into(),
+                n => format!("{n} rows are"),
+            },
+            if of.len() == 1 { "has" } else { "have" },
+            if of.len() == 1 { "it" } else { "them" },
+            lines.join("\n"),
+        );
+        out.push(issue(Severity::Error, "sync_chained_merge", message, &of));
+    }
     if !found.uncovered.is_empty() {
         let count = found.uncovered.len();
         let names: Vec<String> = found

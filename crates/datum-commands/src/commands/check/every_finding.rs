@@ -293,6 +293,21 @@ fn plant(category: &str) -> Plant {
                 db.conn().execute(sql, [e.hid.as_str()]).unwrap();
             })
         }),
+        "sync_chained_merge" => Two(|db| {
+            two(|field| {
+                let rows = [1, 2, 3].map(|h| {
+                    let mut e = log(field, "x");
+                    e.at = Some(DatumTime::from_utc_and_tz(hour(h), "UTC").unwrap());
+                    db.insert_entry(&e).unwrap();
+                    e
+                });
+                let sql = "UPDATE entries SET superseded_by = ?2 WHERE hid = ?1";
+                for pair in rows.windows(2) {
+                    let (below, above) = (pair[0].hid.as_str(), pair[1].hid.as_str());
+                    db.conn().execute(sql, [below, above]).unwrap();
+                }
+            })
+        }),
         "sync_no_op" => Two(|db| {
             let genesis = json!({"type": "genesis", "chain": "c1", "admins": [], "label": "a"});
             db.sync_chain_write(genesis, true).unwrap();

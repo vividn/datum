@@ -66,6 +66,7 @@ pub const CATEGORIES: &[(&str, &[&str])] = &[
             "sync_orphan_ops",
             "sync_stale_row",
             "sync_unfoldable",
+            "sync_chained_merge",
             "sync_no_op",
             "sync_refused",
             "sync_unwritten",

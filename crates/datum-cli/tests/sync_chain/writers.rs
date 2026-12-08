@@ -1878,6 +1878,89 @@ fn a_restore_ends_on_one_survivor_in_every_order() {
     );
 }
 
+/// A row merged into an entry stays in it when the entry goes under
+/// another (da-rglep): `b` and `a` each log 10:00, one entry under `b`'s,
+/// which is moved to 10:05; `c` logged 10:05 first, not having seen the
+/// move, so all three are one entry under `c`'s. The move is `a`'s, having
+/// seen both rows, or `b`'s, having seen only its own, so that `a`'s row can
+/// arrive last. Each copy, in every order, shows all three rows' data in one
+/// entry, with one hash. Before, `a`'s row went under `c`'s and was merged
+/// by nothing: its data showed nowhere, in every order.
+fn a_row_merged_into_an_entry_goes_with_it_under_another(by_a: bool) {
+    let a = Copy::new();
+    let (b, c) = (Copy::new(), Copy::new());
+    admit(&a, &b, "b", None);
+    admit(&a, &c, "c", None);
+    let orders = every_order(3);
+    let copies: Vec<Copy> = (0..orders.len())
+        .map(|i| {
+            let x = Copy::new();
+            admit(&a, &x, &format!("x{i}"), None);
+            x
+        })
+        .collect();
+    for x in [&b, &c].into_iter().chain(&copies) {
+        assert!(a.send(x).0, "holds the chain");
+    }
+    let head = |x: &Copy| {
+        x.query(&format!(
+            "SELECT COALESCE(MAX(seq), 0) FROM ops WHERE endpoint = '{}'",
+            x.id()
+        ))
+    };
+    // What `x` signed for `args`, in seq order.
+    let step = |x: &Copy, args: &[&str]| {
+        let from = head(x);
+        x.ok(args);
+        x.query(&format!(
+            "SELECT group_concat(body, char(10)) FROM
+               (SELECT body FROM ops WHERE endpoint = '{}' AND seq > {from} ORDER BY seq)",
+            x.id()
+        ))
+    };
+    let mut units = vec![
+        step(&c, &["occur", "held", "-y", "-t", "10:05", "theirs=1"]),
+        step(&b, &["occur", "held", "-y", "-t", "10:00", "mine=1"]),
+    ];
+    let first = b.query("SELECT hid FROM entries WHERE field = 'held'");
+    let moved = ["retime", &first, "-y", "-t", "10:05"];
+    // A copy's later op waits on its earlier by seq: each copy's ops are
+    // one unit.
+    if !by_a {
+        units[1] = format!("{}\n{}", units[1], step(&b, &moved));
+    }
+    units.push(step(&a, &["occur", "held", "-y", "-t", "10:00", "also=1"]));
+    assert!(b.send(&a).0);
+    if by_a {
+        units[2] = format!("{}\n{}", units[2], step(&a, &moved));
+    }
+    assert!(c.send(&a).0);
+
+    let live = "SELECT data FROM entries WHERE field = 'held' AND superseded_by IS NULL";
+    let hash = a.hash();
+    let mut wrong = Vec::new();
+    for (x, order) in std::iter::once((&a, &vec![])).chain(copies.iter().zip(&orders)) {
+        for &i in order {
+            x.ok_in(&["sync", "pipe", "apply"], &units[i]);
+        }
+        let ends = (x.query(live), x.hash() == hash);
+        if ends != (r#"{"also":1,"mine":1,"theirs":1}"#.to_string(), true) {
+            wrong.push(format!("{order:?}: {ends:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "(shown, hash):\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_row_merged_into_an_entry_goes_with_it_under_another_moved_having_seen_it() {
+    a_row_merged_into_an_entry_goes_with_it_under_another(true);
+}
+
+#[test]
+fn a_row_merged_into_an_entry_goes_with_it_under_another_moved_not_having_seen_it() {
+    a_row_merged_into_an_entry_goes_with_it_under_another(false);
+}
+
 /// A state word two fields list (da-wsvvv, vividn, 2026-12-02: «First set up
 /// wins, by the spec's own timestamp so every synced copy agrees; changing it
 /// is a member's act, never a co-writer's»): it changes the field whose spec

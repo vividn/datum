@@ -954,7 +954,8 @@ fn a_purge_carried_out_again_leaves_nothing_that_showed_what_it_took() {
 /// one entry to 10:05, then d's row, made earlier at 10:05, takes the
 /// identity. The escaped row and c's now both point at d's, so one hop
 /// from the escaped row misses c's, whose history showed the escaped data
-/// at 10:05, a slug no op of the escaped entry wrote.
+/// at 10:05, a slug no op of the escaped entry wrote. d's row shows it too,
+/// merged with the entry it went with (da-rglep).
 #[test]
 fn a_purge_carried_out_again_clears_a_survivor_demoted_since() {
     let (a, b) = chained();
@@ -992,7 +993,8 @@ fn a_purge_carried_out_again_clears_a_survivor_demoted_since() {
     let elsewhere = "SELECT COUNT(*) FROM entry_history h JOIN entries e ON e.hid = h.entry_hid
                      WHERE e.data ->> '$.mine' = 1 AND h.snapshot LIKE '%escaped123%'
                        AND h.snapshot ->> '$.slug' NOT IN (SELECT o.slug FROM ops o
-                         JOIN entries x ON x.hid = o.hid WHERE x.data ->> '$.secret' IS NOT NULL)";
+                         JOIN entries x ON x.hid = o.hid
+                         WHERE x.data ->> '$.secret' IS NOT NULL AND x.superseded_by IS NOT NULL)";
     assert_ne!(a.query(elsewhere), "0");
     // The build before da-v89hn wrote no stamp.
     db().execute_batch("DELETE FROM _meta WHERE key = 'sync_wiped_made'")

@@ -1238,7 +1238,8 @@ pub(super) fn made_seeing(conn: &Connection, a: &str, b: &str) -> Result<Option<
 /// 4: da-vwyug. A create with no deps meets every entry that held its slug.
 /// 5: da-m81r5. Entries are met both ways, and all a create meets are one.
 /// 6: da-oeeus. A restore's `deps` order its apply and are not what it saw.
-pub(crate) const FOLD_RULE: u32 = 6;
+/// 7: da-rglep. A row merged into one merged into an entry is merged into it.
+pub(crate) const FOLD_RULE: u32 = 7;
 
 /// The row an entry's ops make, folded in [`Op::order`]. `base` is
 /// the row to start from when the first op is not a create.
@@ -1679,16 +1680,23 @@ const TAKEN_BACK: &str = "e.deleted_at IS NOT NULL AND EXISTS (SELECT 1 FROM ops
     WHERE r.hid = e.hid AND r.kind = 'restore' AND r.applied = 1)";
 
 /// The rows merged into `s`: superseded by it, and holding or having held
-/// a slug `s` holds or held, so the merge follows a retime of either
-/// (da-yose2). A row superseded under another slug alone — one state at one
-/// instant, which an id template declared two events — is not merged.
+/// a slug `s` or a row merged into it holds or held, so the merge follows a
+/// retime of any of them (da-yose2), and a row merged into an entry goes
+/// with it under another (da-rglep). A row superseded under another slug
+/// alone — one state at one instant, which an id template declared two
+/// events — is not merged.
 fn merged_into(conn: &Connection, s: &Entry) -> Result<Vec<Entry>> {
     conn.prepare_cached(&format!(
-        "WITH held(slug) AS (SELECT ?2 UNION SELECT slug FROM ops WHERE hid = ?1 AND applied = 1)
-         SELECT * FROM entries e WHERE superseded_by = ?1 AND NOT ({TAKEN_BACK})
-           AND (slug IN (SELECT slug FROM held)
-             OR EXISTS (SELECT 1 FROM ops o WHERE o.hid = e.hid AND o.applied = 1
-                          AND o.slug IN (SELECT slug FROM held)))",
+        "WITH RECURSIVE
+           rows(hid) AS (SELECT ?1 UNION SELECT hid FROM entries e
+                          WHERE superseded_by = ?1 AND NOT ({TAKEN_BACK})),
+           held(hid, slug) AS (SELECT ?1, ?2 UNION SELECT hid, slug FROM entries
+                                 WHERE hid IN rows AND hid != ?1
+                               UNION SELECT hid, slug FROM ops
+                                 WHERE hid IN rows AND applied = 1),
+           merged(hid) AS (SELECT ?1 UNION SELECT h.hid FROM merged m
+                             JOIN held k ON k.hid = m.hid JOIN held h ON h.slug = k.slug)
+         SELECT * FROM entries WHERE hid IN merged AND hid != ?1",
     ))?
     .query_map(params![s.hid, s.slug], row_to_entry)?
     .collect::<rusqlite::Result<_>>()

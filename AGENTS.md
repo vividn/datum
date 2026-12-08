@@ -1354,7 +1354,10 @@ that is not what its ops fold to (`sync_stale_row`, an error: `derived` as
 storage writes it, which derives `verb` and `content_hash` itself, and the
 `conflicts` column), each with its columns and both values, an entry whose ops
 fold to no row storage takes (`sync_unfoldable`, an error naming it and why,
-which the check reads on past), and in a chain a row no op covers (`sync_no_op`,
+which the check reads on past), a row merged into another with rows merged into
+it (`sync_chained_merge`, an error: a survivor reads its merged rows one step down,
+and every merge points a row and what it supersedes at one survivor, da-rglep, so
+it is a bug in datum), and in a chain a row no op covers (`sync_no_op`,
 a warning: the next sync signs it). `datum sync refold` writes each stale row
 again from its ops and signs none, so a correct copy is unchanged; orphans it
 leaves as found, and `datum sync check --fix` deletes each (da-53whj): its row

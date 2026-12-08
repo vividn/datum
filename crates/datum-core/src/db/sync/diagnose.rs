@@ -100,6 +100,15 @@ pub struct FoldCheck {
     /// Rows no op covers, on a copy in a chain. No other copy holds them
     /// until one is signed.
     pub uncovered: Vec<Named>,
+    /// Rows superseded by another with rows superseded by them: a merge
+    /// reads one step down from a survivor ([`super::merged_into`]), so what
+    /// the rows under them hold may show in no entry. Every merge points a
+    /// row and what it supersedes at one survivor (da-rglep). A row a
+    /// restore brought in and `undo` took back is named too: a restored row
+    /// ranks after every other, so it goes under one with what it
+    /// supersedes, and `undo` deletes it without moving a row, so no restore
+    /// leaves one either.
+    pub chained: Vec<Named>,
     /// This copy signs nothing in its chain: a reader, or a member that
     /// signed its departure (da-dsob1).
     pub reader: bool,
@@ -256,6 +265,23 @@ fn fold_check(conn: &Connection, only: Option<&[String]>) -> Result<FoldCheck> {
             });
         }
     }
+    let middles: Vec<Entry> = conn
+        .prepare(
+            "SELECT DISTINCT m.* FROM entries m JOIN entries c ON c.superseded_by = m.hid
+             WHERE m.superseded_by IS NOT NULL
+               AND (?1 IS NULL OR m.hid IN (SELECT value FROM json_each(?1)))
+             ORDER BY m.slug, m.hid",
+        )?
+        .query_map(params![only], row_to_entry)?
+        .collect::<rusqlite::Result<_>>()?;
+    out.chained = middles
+        .into_iter()
+        .map(|m| Named {
+            hid: m.hid.0,
+            slug: m.slug.0,
+            field: m.field,
+        })
+        .collect();
     // Applied ops alone: a refused op's entry is gone on purpose (a purged
     // device's), and a waiting op's is not here yet.
     let rowless: Vec<String> = conn

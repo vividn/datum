@@ -14,9 +14,9 @@ use super::*;
 #[test]
 fn the_fold_rule_is_fingerprinted() {
     const RECORDED: (u32, &str) = (
-        6,
-        // da-oeeus: a restore's deps order its apply and are not what it saw.
-        "cb9fb6a4c5d0f6f0ed42911cdf611bb3fafe743f45dfd791d3e77d6038816c87",
+        7,
+        // da-rglep: a row merged into one merged into an entry is merged into it.
+        "e98acce02c4721e13e3c1abeba02507c397202059dc88d78cfb651935796a53b",
     );
     const ITEMS: &[&str] = &[
         "fn fold_into",
