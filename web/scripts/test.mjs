@@ -128,7 +128,7 @@
 // — runs inside its first test and counts as that test's. The run prints the
 // files where that is largest, and the lane's memory beside its cores.
 
-import { availableParallelism, loadavg, tmpdir, totalmem } from 'node:os';
+import { availableParallelism, cpus, loadavg, tmpdir, totalmem } from 'node:os';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { run } from 'node:test';
@@ -162,6 +162,17 @@ const cpuStat = () =>
 			.map((l) => l.split(' '))
 			.map(([k, v]) => [k, Number(v)])
 	);
+// The box's own ticks, `/proc/stat`'s `cpu` line, which no container hides:
+// on a VM ship a lane is never throttled, so a slow suite is the hypervisor's
+// STEAL (vCPU time another guest ran) or the box busy with more than the suite
+// (da-ywyu5): user nice system idle iowait irq softirq steal.
+const boxTicks = () => {
+	try {
+		return /^cpu +(.*)$/m.exec(readFileSync('/proc/stat', 'utf8'))[1].split(' ').map(Number);
+	} catch {
+		return []; // no /proc: not Linux
+	}
+};
 // No `cpu.max` is the host's root cgroup, whose `cpu.stat` is every process's.
 const max = cgroup('cpu.max');
 const [quota, period] = (max ?? 'max').trim().split(' ');
@@ -181,7 +192,7 @@ const override = process.env.DATUM_TEST_CONCURRENCY ? Number(process.env.DATUM_T
 let others = 0;
 const concurrency = claim(join(tmpdir(), 'datum-web-suites'), (n) => filesAtOnce(cores, Math.max(load, 2 * (others = n)), 6, override));
 console.log(
-	`test: ${cores} cores${lane ? ` (cgroup cpu.max ${lane})` : ''}, ${memory}${pidsMax ? `, pids.max ${pidsMax} (pids.current ${cgroup('pids.current')?.trim()})` : ''}, load ${load.toFixed(1)}${others && !override ? `, ${others} file${others === 1 ? '' : 's'} of other runs` : ''} → ${concurrency} file${concurrency === 1 ? '' : 's'} at once${override ? ` (override ${override}${concurrency < Math.floor(override) ? ', capped by cores' : ''})` : ''}`
+	`test: ${cores} cores${lane ? ` (cgroup cpu.max ${lane})` : ''} of ${cpus()[0]?.model.trim() ?? 'an unnamed CPU'}, ${memory}${pidsMax ? `, pids.max ${pidsMax} (pids.current ${cgroup('pids.current')?.trim()})` : ''}, load ${load.toFixed(1)}${others && !override ? `, ${others} file${others === 1 ? '' : 's'} of other runs` : ''} → ${concurrency} file${concurrency === 1 ? '' : 's'} at once${override ? ` (override ${override}${concurrency < Math.floor(override) ? ', capped by cores' : ''})` : ''}`
 );
 if (Number(process.versions.node.split('.')[0]) < 24)
 	console.log(`test: node ${process.versions.node} cuts each FILE at 300 s, not each test; node 24 budgets the test (da-l5k9e)`);
@@ -225,6 +236,7 @@ if (shard) {
 }
 
 const before = cpuStat();
+const boxBefore = boxTicks();
 // `memory.peak` counts the page cache, which grows into whatever the box has
 // (16.7 GiB of the staging ship's 32 at four files, run 7051), so what the
 // files themselves hold, anonymous memory, is sampled each second (da-7u6ig).
@@ -392,6 +404,10 @@ out.on('end', async () => {
 				(pidsPeak ? `, pids peak ${pidsPeak} of ${pidsMax}, ${refused} fork${refused === 1 ? '' : 's'} refused` : '')
 		);
 	}
+	const box = boxTicks().map((t, i) => t - boxBefore[i]);
+	const ticks = box.slice(0, 8).reduce((a, b) => a + b, 0);
+	const pct = (t) => `${((100 * t) / ticks).toFixed(1)}%`;
+	if (ticks > 0) console.log(`test: the box's ${cpus().length} CPUs over the run: busy ${pct(ticks - box[3] - box[4])}, iowait ${pct(box[4])}, steal ${pct(box[7])}`);
 	if (process.env.DATUM_TEST_RECORD && !shard && !notRun && ran.length === all.length) {
 		// A failed file's time is a lower bound: it keeps the larger of that and
 		// what it took before, so a cut sorts first and an early failure stays put.
