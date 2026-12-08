@@ -172,10 +172,37 @@ fn relay_is_this_copys_and_status_names_it() {
     b.send(&a);
     a.send(&b);
     assert!(!relay(&b));
-    for bad in ["r.example", "https://", "https:///x", "https://r .example"] {
+    // Refused as typed exactly where the endpoint's parser (iroh's
+    // `RelayUrl`, a `url::Url`) could not bind it, and only there (da-3id8q).
+    for (bad, why) in [
+        ("r.example", "an http or https URL"),
+        ("notaurl", "an http or https URL"),
+        ("ftp://x/", "an http or https URL"),
+        ("", "an http or https URL"),
+        (" ", "an http or https URL"),
+        ("https://", "names its host"),
+        ("https://:443/", "names its host"),
+        ("https://r .example", "not a relay URL"),
+        ("https://r.example:99999/", "not a relay URL"),
+    ] {
+        let said = a.fails(&["sync", "relay", bad], "");
         assert!(
-            a.fails(&["sync", "relay", bad], "").contains("http(s) URL"),
-            "{bad}"
+            said.contains(why) && said.contains(&format!("'{bad}'")),
+            "{bad}: {said}"
+        );
+    }
+    assert_eq!(a.ok(&["sync", "relay"]).trim(), "relay https://r.example/");
+    // A scheme is any case, a special URL's extra slashes are skipped, and
+    // what is kept is the URL the endpoint binds.
+    for (typed, kept) in [
+        ("Https://relay.example", "https://relay.example/"),
+        ("https:///x", "https://x/"),
+        (" http://127.0.0.1:9/ ", "http://127.0.0.1:9/"),
+        ("https://[::1]:3340/", "https://[::1]:3340/"),
+    ] {
+        assert_eq!(
+            a.ok(&["sync", "relay", typed]).trim(),
+            format!("relay {kept}")
         );
     }
     assert_eq!(

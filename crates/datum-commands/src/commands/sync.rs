@@ -198,6 +198,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
         }
         SyncCommand::Relay { set } => {
             if let Some(url) = set {
+                let url = url.as_deref().map(relay_bound).transpose()?;
                 db.sync_set_relay(url.as_deref())?;
             }
             match db.sync_relay()? {
@@ -3297,6 +3298,21 @@ pub fn notice_issues(db: &Db) -> Result<Vec<Issue>> {
         });
     }
     Ok(out)
+}
+
+/// The relay the endpoint binds for `u`, refusing one it could not bind, and
+/// only that (da-3id8q): it parses the URL as iroh's `RelayUrl`, a `url::Url`,
+/// so this parses it with the same parser and takes http and https alone. The
+/// parsed form is what is kept and shown, the relay that will be used.
+fn relay_bound(u: &str) -> Result<String> {
+    match url::Url::parse(u) {
+        Ok(p) if matches!(p.scheme(), "http" | "https") => Ok(p.into()),
+        Ok(_) | Err(url::ParseError::RelativeUrlWithoutBase) => {
+            bail!("a relay is an http or https URL, got '{u}'")
+        }
+        Err(url::ParseError::EmptyHost) => bail!("a relay URL names its host, got '{u}'"),
+        Err(e) => bail!("not a relay URL, '{u}': {e}"),
+    }
 }
 
 #[cfg(test)]

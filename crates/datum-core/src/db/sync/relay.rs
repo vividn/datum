@@ -6,7 +6,7 @@
 use rusqlite::{params, OptionalExtension};
 
 use crate::db::Db;
-use crate::error::{DatumError, Result};
+use crate::error::Result;
 
 impl Db {
     /// The relay set for this copy, if one is.
@@ -21,22 +21,11 @@ impl Db {
             .optional()?)
     }
 
-    /// Set this copy's relay, or with `None` go back to n0's. Only an
-    /// http(s) URL naming a host is taken: the endpoint parses it again as
-    /// it binds.
+    /// Set this copy's relay, or with `None` go back to n0's. The caller
+    /// takes only a URL the endpoint binds (`sync relay` parses it as the
+    /// endpoint does, da-3id8q): core has no URL parser of its own.
     pub fn sync_set_relay(&self, url: Option<&str>) -> Result<()> {
-        let host = |u: &str| {
-            let rest = u
-                .strip_prefix("https://")
-                .or_else(|| u.strip_prefix("http://"));
-            rest.is_some_and(|r| {
-                !r.split('/').next().unwrap_or("").is_empty() && !r.contains(char::is_whitespace)
-            })
-        };
         match url {
-            Some(u) if !host(u) => Err(DatumError::Other(format!(
-                "a relay is an http(s) URL naming its host, got '{u}'"
-            ))),
             Some(u) => {
                 self.conn.execute(
                     "INSERT OR REPLACE INTO _meta (key, value) VALUES ('sync_relay', ?1)",

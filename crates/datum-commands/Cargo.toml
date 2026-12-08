@@ -47,6 +47,9 @@ chrono = { workspace = true }
 chrono-tz = { workspace = true }
 regex-lite = { workspace = true }
 unicode-width = { workspace = true }
+# `sync relay` refuses a URL the endpoint cannot bind (da-3id8q): iroh's
+# `RelayUrl` is a `url::Url`, already in the lock, so this is its parser.
+url = "2.5"
 # Vets a field's custom SVG icon (da-45wgz) before it is stored.
 roxmltree = "0.21"
 # `sync qr`: the invite ticket datum.day shows as a QR (da-bjxts).
