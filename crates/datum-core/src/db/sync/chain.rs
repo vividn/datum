@@ -185,6 +185,8 @@ use crate::error::{DatumError, Refusal, Result};
 
 mod assertion;
 use assertion::verify_assertion;
+mod forked;
+pub(super) use forked::forks;
 mod redeemer;
 mod roles;
 mod seal;
@@ -1037,6 +1039,8 @@ pub struct Chain {
     /// The vault keys whose writer says it saw a record after which it was
     /// no full member, and why: refused by the next pass ([`Chain::judged`]).
     deps_late: BTreeMap<(String, i64), String>,
+    /// Each endpoint that signed two ops at one seq, and the lowest (da-nfzam).
+    pub forks: BTreeMap<String, i64>,
 }
 
 /// The wall time of an HLC, as RFC 3339.
@@ -1120,6 +1124,7 @@ impl Chain {
 
     /// Why `endpoint` could not write its op at `hlc` and `seq`, reader or not.
     fn live(&self, endpoint: &str, hlc: &str, seq: i64) -> std::result::Result<(), String> {
+        self.forked(endpoint, seq)?;
         match self.member(endpoint) {
             _ if !self.exists() => Ok(()),
             None => Err("not a member of the sync chain".into()),
@@ -1173,7 +1178,7 @@ impl Chain {
     /// gets a session and what it is sent are read from here; which ops
     /// apply, from [`Chain::load`] alone.
     pub(super) fn served(conn: &Connection) -> Result<Chain> {
-        Ok(Self::fold(Self::served_records(conn)?))
+        Ok(Self::fold_forked(Self::served_records(conn)?, forks(conn)?))
     }
 
     /// In no chain, the records a copy holds while it joins one (da-52vdj):
@@ -1200,7 +1205,8 @@ impl Chain {
     /// session it could send such a record in.
     pub(super) fn load_with(conn: &Connection, lines: &str) -> Result<(Chain, String)> {
         let mut ops = Self::served_records(conn)?;
-        let held = Self::fold(ops.clone());
+        let forks = forks(conn)?;
+        let held = Self::fold_forked(ops.clone(), forks.clone());
         let shown = lines.lines().filter_map(|line| {
             let op = Op::parse(line).ok()?;
             let out = held
@@ -1213,11 +1219,14 @@ impl Chain {
         let lines: Vec<&str> = read.iter().map(|op| op.body.as_str()).collect();
         let lines = lines.join("\n");
         ops.extend(read);
-        Ok((Self::fold(ops), lines))
+        Ok((Self::fold_forked(ops, forks), lines))
     }
 
     fn load_where(conn: &Connection, applied: &str) -> Result<Chain> {
-        Ok(Self::fold(Self::records(conn, applied)?))
+        Ok(Self::fold_forked(
+            Self::records(conn, applied)?,
+            forks(conn)?,
+        ))
     }
 
     fn records(conn: &Connection, applied: &str) -> Result<Vec<Op>> {
@@ -1228,9 +1237,8 @@ impl Chain {
             .collect()
     }
 
-    fn fold(mut ops: Vec<Op>) -> Chain {
-        ops.sort_by(|a, b| (&a.hlc, &a.endpoint).cmp(&(&b.hlc, &b.endpoint)));
-        Self::judged(&ops)
+    fn fold(ops: Vec<Op>) -> Chain {
+        Self::fold_forked(ops, BTreeMap::new())
     }
 
     /// One pass over `ops`, sorted, onto this chain.
@@ -1306,6 +1314,7 @@ impl Chain {
     }
 
     fn check(&mut self, op: &Op) -> std::result::Result<(), String> {
+        self.forked(&op.endpoint, op.seq)?;
         let r = &op.effect;
         let s = |k: &str| r[k].as_str().unwrap_or_default().to_string();
         let kind = s("type");
@@ -1849,8 +1858,8 @@ impl Notice {
 /// filtered reader's marks). Every entry stays.
 fn forget_chain(conn: &Connection) -> Result<()> {
     conn.execute_batch(
-        "DELETE FROM ops; DELETE FROM purge_floors; DELETE FROM sync_notices;
-         DELETE FROM sync_caught_up;",
+        "DELETE FROM ops; DELETE FROM purge_floors; DELETE FROM sync_forks;
+         DELETE FROM sync_notices; DELETE FROM sync_caught_up;",
     )?;
     Ok(())
 }

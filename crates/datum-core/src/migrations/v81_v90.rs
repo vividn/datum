@@ -166,3 +166,20 @@ pub(super) fn down_86_to_85_purge_floors(conn: &Connection) -> Result<()> {
     }
     Ok(())
 }
+
+/// da-nfzam: `sync_forks`, laid empty. A copy that held two ops at one seq
+/// before it kept the first alone, so it has none to lay.
+pub(super) fn m86_to_87_sync_forks(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS sync_forks
+            (endpoint TEXT NOT NULL, seq INTEGER NOT NULL, body TEXT NOT NULL,
+             PRIMARY KEY (endpoint, seq));",
+    )?;
+    Ok(())
+}
+
+/// Reverse v86→v87: the second ops go, and each copy keeps the op it had.
+pub(super) fn down_87_to_86_sync_forks(conn: &Connection) -> Result<()> {
+    conn.execute_batch("DROP TABLE IF EXISTS sync_forks;")?;
+    Ok(())
+}

@@ -215,12 +215,13 @@ impl Chain {
     /// refused stays refused, so they end. A `role` or `revoke` is judged
     /// as before: two that cut each other's writer need a tie rule
     /// (da-ag3ir), and the first pass's outcome is today's.
-    pub(super) fn judged(ops: &[Op]) -> Chain {
+    pub(super) fn judged(ops: &[Op], forks: BTreeMap<String, i64>) -> Chain {
         let key = |op: &Op| (op.endpoint.clone(), op.seq);
         let mut late = BTreeMap::new();
         loop {
             let chain = Chain {
                 late,
+                forks: forks.clone(),
                 ..Chain::default()
             }
             .fold_once(ops);

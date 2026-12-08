@@ -841,7 +841,11 @@ never warns, as a lone member never does.
 
 A copy of the file at another path mints its own key (`sync_local.path`, v44);
 two copies found signing with one key are refused by name, and `sync chain
-rekey` gives one a new key.
+rekey` gives one a new key. Two different ops one endpoint signed at one seq
+are both kept, the second in `sync_forks`, sent every session, and every copy
+holding both refuses that endpoint from the seq on, whichever it got first
+(`Chain::forks`, da-nfzam); a `rekey` signs again with the new key what its
+copy signed from there on.
 
 `sig_pq` is reserved for an op's post-quantum signature, inside what `sig`
 signs (da-mc16v). An endpoint's own `describe` carrying `sig_pq_key`, and

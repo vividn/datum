@@ -102,6 +102,7 @@ mod purge_floor;
 mod refold;
 mod refused;
 mod rejoin;
+mod rekey;
 mod relay;
 mod rewipe;
 mod spooled;
@@ -269,8 +270,9 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Lowercase hex alone, two digits a byte: one spelling of a value (da-nfzam).
 fn unhex<const N: usize>(s: &str) -> Option<[u8; N]> {
-    if s.len() != 2 * N {
+    if s.len() != 2 * N || !s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
         return None;
     }
     let mut out = [0u8; N];
@@ -461,7 +463,8 @@ fn standing(conn: &Connection, ep: &Endpoint) -> Result<Standing> {
 
 /// Said wherever two copies are found signing with one key (da-p79vq).
 const SHARED_KEY: &str = "these are two copies of one database sharing an endpoint key; \
-     run `datum sync chain rekey` on one of them";
+     run `datum sync chain rekey` on each of them: each signs again, with its new key, \
+     what it made from where the two part, and joins the chain again";
 
 /// This copy's endpoint id, and the highest seq it has signed: held, or
 /// signed before a `db purge --rejoin` and not back yet.
@@ -2186,7 +2189,7 @@ fn reconsider(conn: &Connection, chain: &Chain, s: &mut ApplySummary) -> Result<
     allow_again(conn, chain)?;
     // A revoked endpoint's applied ops from its revoke on, and a reader's
     // from when it became one, by HLC or by seq (da-l0as8): its own, by key.
-    let mut hids = BTreeSet::new();
+    let mut hids = ops_io::refuse_forked(conn, chain, s)?;
     for m in &chain.members {
         let Some((from, past)) = m.refused_from() else {
             continue;
@@ -2372,6 +2375,7 @@ fn apply_in(tx: &Connection, lines: &str) -> Result<ApplySummary> {
     let mut s = ApplySummary::default();
     let (mut got, mut words) = (Vec::new(), Vec::new());
     let (mut each, mut chains) = (Vec::new(), BTreeSet::new());
+    let mut forked_now = false;
     for line in lines.lines().map(str::trim).filter(|l| !l.is_empty()) {
         if is_word(line) {
             match serde_json::from_str::<Value>(line) {
@@ -2441,9 +2445,15 @@ fn apply_in(tx: &Connection, lines: &str) -> Result<ApplySummary> {
                 got.push((op.endpoint, op.seq, op.hid));
             }
             // A stub is an op a purge order took (da-qzrj9).
-            Some((body, _)) if body == op.body || body.is_empty() => s.already_had += 1,
-            _ => s.refused.push(ops_io::second_at_seq(&chain, &op, &mine)),
+            Some((b, _)) if b.is_empty() || ops_io::same_signed(&b, &op.body) => s.already_had += 1,
+            Some(_) => forked_now |= ops_io::keep_fork(tx, &chain, &op, &mine, &mut s)?,
+            None => s.refused.push(ops_io::second_at_seq(&chain, &op, &mine)),
         }
+    }
+    // The ops a fork refuses that this copy applied go, before what waits
+    // is judged by the same chain.
+    if forked_now {
+        reconsider(tx, &Chain::load(tx)?, &mut s)?;
     }
     provisional::take_purged(tx, &words)?;
     // A chain `db ops import` brought the records of, this copy now joins.
@@ -3003,19 +3013,6 @@ impl Db {
         Ok(endpoint(&self.conn)?.key.to_bytes())
     }
 
-    /// Mint a new endpoint key for this copy — one of two copies found
-    /// sharing a key (da-p79vq). Its ops so far stay signed by the old key;
-    /// new ones use the new, which is also a new iroh endpoint id and no
-    /// member of the chain: the copy joins it again. Returns the new id.
-    /// Refused, as a session's copy is, it changes nothing (da-otz0d).
-    pub fn sync_rekey(&self) -> Result<String> {
-        self.write_with(|tx| {
-            // Blanked, not deleted: the pause is this copy's, whatever its key.
-            tx.execute("UPDATE sync_local SET endpoint_secret = ''", [])?;
-            Ok(endpoint(tx)?.id)
-        })
-    }
-
     /// This copy's version vector: per endpoint, the highest seq applied.
     /// Ops apply only in seq order, so that seq is also the highest
     /// contiguous one. A filtered reader's holds gaps, so its vector is its
@@ -3235,6 +3232,10 @@ impl Db {
             }
             if !purged.is_empty() {
                 lines.insert(after, json!({ "purged": purged }).to_string());
+            }
+            // Both sides of each fork, every session (da-nfzam).
+            if !dissolved {
+                lines.extend(ops_io::forks(tx, own_only.then_some(mine.as_str()))?);
             }
             // Held dormant where they came (da-tllzg), and so where they go.
             if !dormant.is_empty() {

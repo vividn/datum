@@ -190,7 +190,10 @@ and `datum sync refold` writes again a row that is not what its ops fold to.
 A copy of the file at another path mints its own key the first time it
 signs, so `cp a.db b.db` gives two copies that sync. Two copies found
 signing with one key are refused by name; `datum sync chain rekey` gives one of
-them a new key (and it joins the chain again).
+them a new key (and it joins the chain again). Where the two signed different
+changes at the same place, every copy that holds both refuses the old key from
+there on, whichever it got first: run `rekey` on each, and each signs again,
+with its new key, what it made since.
 
 A copy a newer datum migrated while the rest of its chain stayed behind is
 brought back by the chain's datum with `datum sync chain reenter`: it keeps

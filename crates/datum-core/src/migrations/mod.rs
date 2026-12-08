@@ -64,7 +64,7 @@ use v81_v90::*;
 /// lifts the previous version to the new one. The invariant is that a DB
 /// at any version in `[1, CURRENT_SCHEMA_VERSION]` can be migrated to the
 /// current shape by walking [`MIGRATIONS`] in order.
-pub const CURRENT_SCHEMA_VERSION: u32 = 86;
+pub const CURRENT_SCHEMA_VERSION: u32 = 87;
 
 /// The migrations, each by its `to`, past which a copy below their schema
 /// can no longer sync (da-ryhmi): one that changes the shape of what syncs,
@@ -730,5 +730,12 @@ pub const MIGRATIONS: &[Migration] = &[
         summary: "purge_floors: a purge's taken seqs as one purge floor per endpoint, not a stub row per seq (da-ub1p8). Local",
         apply: m85_to_86_purge_floors,
         down: down_86_to_85_purge_floors,
+    },
+    Migration {
+        from: 86,
+        to: 87,
+        summary: "sync_forks: a second op one endpoint signed at a seq held, which refuses its ops from that seq on (da-nfzam)",
+        apply: m86_to_87_sync_forks,
+        down: down_87_to_86_sync_forks,
     },
 ];

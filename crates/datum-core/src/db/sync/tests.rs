@@ -685,25 +685,36 @@ fn a_chained_copy_at_another_path_refolds_as_it_opens() {
     assert_eq!(db.get_entry(&hid).unwrap().state, Some(json!(2)));
 }
 
-/// da-3eomk: a member leaves, and a copy of its file taken before, holding
-/// its key, signs ops dated before the leave. Every copy refuses them: one
-/// holding the leave, and one sent the leave after them. The ops the member
-/// signed before it stand, and an op at a seq a copy holds, the leave's,
-/// is refused as a second op at that seq, so nothing fills in under the cut.
-#[test]
-fn a_departed_keys_op_dated_before_its_leave_is_refused_on_every_copy() {
-    let all = |db: &Db| db.sync_ops_since(&BTreeMap::new(), false, None).unwrap();
-    let key = |l: &String, k: &str| serde_json::from_str::<Value>(l).unwrap()[k].clone();
-    let seq = |l: &String| key(l, "seq").as_i64().unwrap();
-    let has = |db: &Db, field: &str| -> i64 {
-        let sql = "SELECT COUNT(*) FROM entries WHERE field = ?1";
-        db.conn.query_row(sql, [field], |r| r.get(0)).unwrap()
-    };
-    let (a, m, c) = (
-        Db::open_in_memory().unwrap(),
-        Db::open_in_memory().unwrap(),
-        Db::open_in_memory().unwrap(),
-    );
+fn count(db: &Db, field: &str) -> i64 {
+    let sql = "SELECT COUNT(*) FROM entries WHERE field = ?1";
+    db.conn.query_row(sql, [field], |r| r.get(0)).unwrap()
+}
+
+fn every_op(db: &Db) -> Vec<String> {
+    db.sync_ops_since(&BTreeMap::new(), false, None).unwrap()
+}
+
+fn line_key(l: &str, k: &str) -> Value {
+    serde_json::from_str::<Value>(l).unwrap()[k].clone()
+}
+
+/// A member `m` of `a`'s chain logs `before` and leaves; a copy of its file
+/// taken before, holding its key, signs ops dated before the leave from the
+/// leave's seq on (da-3eomk). `forged` begins with the op at that seq;
+/// `before` is what `m` serves short of its leave, its own ops alone.
+struct Departed {
+    a: Db,
+    records: Vec<String>,
+    from_m: Vec<String>,
+    before: Vec<String>,
+    forged: Vec<String>,
+    leave: i64,
+    me: String,
+}
+
+fn departed() -> Departed {
+    let seq = |l: &String| line_key(l, "seq").as_i64().unwrap();
+    let (a, m) = (Db::open_in_memory().unwrap(), Db::open_in_memory().unwrap());
     a.sync_chain_write(
         json!({"type": "genesis", "chain": "c1", "admins": [], "label": "a"}),
         true,
@@ -713,10 +724,10 @@ fn a_departed_keys_op_dated_before_its_leave_is_refused_on_every_copy() {
         "secret_hash": sha256_hex("s"), "expires": "2099-01-01T00:00:00Z", "caps": {}});
     a.sync_chain_write(invite, true).unwrap();
     let me = m.sync_endpoint_id().unwrap();
-    let mine = |l: &String| key(l, "endpoint") == me.as_str();
+    let mine = |l: &String| line_key(l, "endpoint") == me.as_str();
     let admit = json!({"type": "admit", "chain": "c1", "endpoint": me, "label": "m", "via": "i", "secret": "s"});
     a.sync_chain_write(admit, true).unwrap();
-    let records = all(&a);
+    let records = every_op(&a);
     apply_at(&m, 0, &records);
     log_at(&m, 0, "before");
 
@@ -735,37 +746,210 @@ fn a_departed_keys_op_dated_before_its_leave_is_refused_on_every_copy() {
     SKEW.with(|s| s.set(60_000));
     assert!(m.sync_depart().unwrap().is_some());
     SKEW.with(|s| s.set(0));
-    let from_m = all(&m);
+    let from_m = every_op(&m);
     let leave = from_m.iter().filter(|l| mine(l)).map(seq).max().unwrap();
     log_at(&twin, -3_600_000, "forged");
     let forged: Vec<String> = log_at(&twin, -3_600_000, "forged")
         .into_iter()
         .filter(|l| mine(l) && seq(l) >= leave)
         .collect();
+    assert_eq!(seq(&forged[0]), leave);
     assert!(forged.iter().any(|l| seq(l) > leave), "{forged:?}");
-    let hlc = |l: &String| key(l, "hlc").as_str().unwrap().to_string();
+    let hlc = |l: &String| line_key(l, "hlc").as_str().unwrap().to_string();
     let left = hlc(from_m.iter().find(|l| mine(l) && seq(l) == leave).unwrap());
     assert!(
         forged.iter().all(|l| hlc(l) < left),
         "dated before the leave"
     );
+    let before = from_m
+        .iter()
+        .filter(|l| !mine(l) || seq(l) < leave)
+        .cloned()
+        .collect();
+    Departed {
+        a,
+        records,
+        from_m,
+        before,
+        forged,
+        leave,
+        me,
+    }
+}
+
+/// da-3eomk: a member leaves, and a copy of its file taken before, holding
+/// its key, signs ops dated before the leave. Every copy refuses them: one
+/// holding the leave, and one sent the leave after them. The ops the member
+/// signed before it stand, and an op at a seq a copy holds, the leave's,
+/// is refused as a second op at that seq, so nothing fills in under the cut.
+#[test]
+fn a_departed_keys_op_dated_before_its_leave_is_refused_on_every_copy() {
+    let Departed {
+        a,
+        records,
+        from_m,
+        forged,
+        leave,
+        me,
+        ..
+    } = departed();
+    let c = Db::open_in_memory().unwrap();
 
     // a holds the leave, then is sent the forged ops.
     apply_at(&a, 0, &from_m);
     let s = apply_at(&a, 0, &forged);
     let second = format!("{me}/{leave}: m signed two different ops at seq {leave}");
     assert!(s.refused.iter().any(|r| r.starts_with(&second)), "{s:?}");
-    assert_eq!((has(&a, "before"), has(&a, "forged")), (1, 0));
+    assert_eq!((count(&a, "before"), count(&a, "forged")), (1, 0));
 
     // c is sent the forged ops first, and the leave after them.
     apply_at(&c, 0, &records);
     apply_at(&c, 0, &forged[1..]);
     apply_at(&c, 0, &from_m);
-    assert_eq!((has(&c, "before"), has(&c, "forged")), (1, 0));
+    assert_eq!((count(&c, "before"), count(&c, "forged")), (1, 0));
     assert_eq!(
         a.sync_state_hash(None).unwrap(),
         c.sync_state_hash(None).unwrap()
     );
+}
+
+/// da-nfzam: two different ops one endpoint signed at one seq end the same
+/// on every copy, whichever it got first. `a` holds the leave and is sent the
+/// forged op at its seq after it; `c` is sent the forged ops first, that one
+/// among them, and applies them, and the leave after. Each keeps the second
+/// op it got and refuses the endpoint from that seq on: the forged entries go
+/// on both, the member's entry from before stands, and the hashes agree.
+#[test]
+fn two_ops_at_one_seq_end_the_same_whichever_a_copy_got_first() {
+    let Departed {
+        a,
+        records,
+        from_m,
+        before,
+        forged,
+        leave,
+        me,
+        ..
+    } = departed();
+    let c = Db::open_in_memory().unwrap();
+    apply_at(&a, 0, &from_m);
+    apply_at(&a, 0, &forged);
+
+    apply_at(&c, 0, &records);
+    apply_at(&c, 0, &before);
+    apply_at(&c, 0, &forged);
+    assert_eq!(count(&c, "forged"), 2, "applied before the leave came");
+    let s = apply_at(&c, 0, &from_m);
+    let second = format!("{me}/{leave}: m signed two different ops at seq {leave}");
+    assert!(s.refused.iter().any(|r| r.starts_with(&second)), "{s:?}");
+
+    for db in [&a, &c] {
+        assert_eq!((count(db, "before"), count(db, "forged")), (1, 0));
+        let forks = chain::forks(&db.conn).unwrap();
+        assert_eq!(forks.get(&me), Some(&leave));
+    }
+    assert_eq!(
+        a.sync_state_hash(None).unwrap(),
+        c.sync_state_hash(None).unwrap()
+    );
+}
+
+/// da-nfzam: a copy that kept the forged op and never got the leave learns
+/// of the fork from any copy holding it, whatever its vector says: every
+/// session sends both sides of each fork, so the copy that kept the other
+/// op refuses the endpoint from there on too.
+#[test]
+fn a_fork_is_sent_to_a_copy_that_kept_the_other_op() {
+    let Departed {
+        a,
+        records,
+        from_m,
+        before,
+        forged,
+        leave,
+        me,
+        ..
+    } = departed();
+    apply_at(&a, 0, &from_m);
+    apply_at(&a, 0, &forged);
+    let d = Db::open_in_memory().unwrap();
+    apply_at(&d, 0, &records);
+    apply_at(&d, 0, &before);
+    apply_at(&d, 0, &forged);
+    assert_eq!(count(&d, "forged"), 2);
+    let since = d.sync_vector().unwrap();
+    assert!(since[&me] > leave, "d holds past the leave's seq");
+    let sent = a.sync_ops_since(&since, false, None).unwrap();
+    apply_at(&d, 0, &sent);
+    assert_eq!((count(&d, "before"), count(&d, "forged")), (1, 0));
+    assert_eq!(chain::forks(&d.conn).unwrap().get(&me), Some(&leave));
+    assert_eq!(
+        a.sync_state_hash(None).unwrap(),
+        d.sync_state_hash(None).unwrap()
+    );
+    // Sent again, the fork is no news.
+    let again = apply_at(&d, 0, &a.sync_ops_since(&since, false, None).unwrap());
+    assert!(again.refused.is_empty(), "{again:?}");
+}
+
+/// da-nfzam, the honest fork: two copies of one database sharing a key each
+/// log after the copy is made, at the same seq. A third copy holding both
+/// refuses that key from the seq on, and so does each of the two once it
+/// holds the other's op: all three agree. What each entered after the fork
+/// is not lost: `sync chain rekey` signs it again with the new key, and a
+/// copy taking those ops holds it again.
+#[test]
+fn a_shared_key_fork_ends_the_same_everywhere_and_rekey_keeps_what_each_made() {
+    let x = Db::open_in_memory().unwrap();
+    log_at(&x, 0, "coffee");
+    x.conn
+        .execute("UPDATE sync_local SET path = ''", [])
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("y.db");
+    x.conn
+        .execute("VACUUM INTO ?1", [path.to_str().unwrap()])
+        .unwrap();
+    let y = Db::open(path.to_str().unwrap()).unwrap();
+    let k = x.sync_endpoint_id().unwrap();
+    assert_eq!(y.sync_endpoint_id().unwrap(), k);
+    let from_x = log_at(&x, 0, "tea");
+    let from_y = log_at(&y, 0, "juice");
+    let z = Db::open_in_memory().unwrap();
+    apply_at(&z, 0, &from_x);
+    apply_at(&z, 0, &from_y);
+    let s = apply_at(&x, 0, &from_y);
+    assert!(
+        s.refused
+            .iter()
+            .any(|r| r.contains("datum sync chain rekey")),
+        "{s:?}"
+    );
+    apply_at(&y, 0, &from_x);
+    let hash = z.sync_state_hash(None).unwrap();
+    for db in [&x, &y, &z] {
+        let made = ["coffee", "tea", "juice"].map(|f| count(db, f));
+        assert_eq!(made, [1, 0, 0]);
+        assert_eq!(db.sync_state_hash(None).unwrap(), hash);
+    }
+
+    let new_x = x.sync_rekey().unwrap();
+    let new_y = y.sync_rekey().unwrap();
+    assert!(new_x != k && new_y != k && new_x != new_y);
+    assert_eq!(count(&x, "tea"), 1, "x keeps what it made");
+    assert_eq!(count(&y, "juice"), 1, "y keeps what it made");
+    for from in [&x, &y] {
+        apply_at(&z, 0, &every_op(from));
+    }
+    for (to, from) in [(&x, &y), (&y, &x), (&x, &z), (&y, &z)] {
+        apply_at(to, 0, &every_op(from));
+    }
+    let hash = z.sync_state_hash(None).unwrap();
+    for db in [&x, &y, &z] {
+        let made = ["coffee", "tea", "juice"].map(|f| count(db, f));
+        assert_eq!(made, [1, 1, 1]);
+        assert_eq!(db.sync_state_hash(None).unwrap(), hash);
+    }
 }
 
 /// da-mc16v: once a member has published its post-quantum key, in its own
@@ -835,4 +1019,69 @@ fn an_entry_op_stripped_of_its_post_quantum_signature_is_refused() {
             .any(|r| r.contains("no post-quantum signature")),
         "{s:?}"
     );
+}
+
+/// da-nfzam (ístina's review): a fork is two different signed contents,
+/// never two spellings of one signature. `sig` reads as lowercase hex alone,
+/// so the same bytes spelled in uppercase, or with a `+` for a leading zero,
+/// are no signature: the op held stands, no fork is kept, no op of the
+/// endpoint is refused, and the state is as it was.
+#[test]
+fn an_op_in_another_spelling_of_its_signature_is_no_fork() {
+    let (a, b) = (Db::open_in_memory().unwrap(), Db::open_in_memory().unwrap());
+    let lines = log_at(&a, 0, "coffee");
+    apply_at(&b, 0, &lines);
+    let hash = b.sync_state_hash(None).unwrap();
+    let respell = |line: &String, f: &dyn Fn(&str) -> String| {
+        let mut v: Value = serde_json::from_str(line).unwrap();
+        let sig = v["sig"].as_str().unwrap().to_string();
+        let other = f(&sig);
+        assert_ne!(other, sig);
+        v["sig"] = other.into();
+        v.to_string()
+    };
+    let upper = |s: &str| s.to_uppercase();
+    let plus = |s: &str| {
+        let i = (0..s.len()).step_by(2).find(|&i| &s[i..=i] == "0");
+        let i = i.expect("a byte below 0x10");
+        format!("{}+{}", &s[..i], &s[i + 1..])
+    };
+    let mut respelled: Vec<String> = lines.iter().map(|l| respell(l, &upper)).collect();
+    respelled.extend(lines.iter().map(|l| respell(l, &plus)));
+    let s = apply_at(&b, 0, &respelled);
+    assert_eq!(s.refused.len(), respelled.len(), "{s:?}");
+    assert!(
+        s.refused
+            .iter()
+            .all(|r| r.ends_with("sig is not an Ed25519 signature")),
+        "{s:?}"
+    );
+    assert!(chain::forks(&b.conn).unwrap().is_empty());
+    let refused: i64 = b
+        .conn
+        .query_row("SELECT COUNT(*) FROM ops WHERE applied = 2", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!((refused, count(&b, "coffee")), (0, 1));
+    assert_eq!(b.sync_state_hash(None).unwrap(), hash);
+}
+
+/// da-nfzam: two bodies of one signed content, a second signature of it,
+/// are one op, no fork; a change to anything the signature covers is two.
+#[test]
+fn one_signed_content_under_two_signatures_is_one_op() {
+    let a = Db::open_in_memory().unwrap();
+    let line = log_at(&a, 0, "coffee").pop().unwrap();
+    let with = |k: &str, v: Value| {
+        let mut op: Value = serde_json::from_str(&line).unwrap();
+        op[k] = v;
+        op.to_string()
+    };
+    let other_sig = with("sig", "ab".repeat(64).into());
+    assert!(ops_io::same_signed(&line, &other_sig));
+    assert!(!ops_io::same_signed(
+        &line,
+        &with("hlc", "2000-01-01T00:00:00.000Z/0000".into())
+    ));
 }

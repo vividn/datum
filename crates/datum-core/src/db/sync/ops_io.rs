@@ -12,7 +12,7 @@
 //! named on one `{"skipped": {endpoint: [[from, to], …]}}` line, and held
 //! as the purge's stubs.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rusqlite::{params, types::Value as Sql, Connection};
 use serde_json::{json, Map, Value};
@@ -316,7 +316,8 @@ pub(super) fn wake_dormant<'a>(
 /// Why a received op at a seq this copy holds another op at, or of its own
 /// endpoint past what it signed, is refused. Of this copy's own endpoint, a
 /// copy shares its key; of another's, that endpoint signed two different
-/// ops at the seq, and this copy shares no key (da-hdd9w).
+/// ops at the seq, and this copy shares no key (da-hdd9w). Either way every
+/// copy holding both refuses the endpoint's ops from the seq on (da-nfzam).
 pub(super) fn second_at_seq(chain: &Chain, op: &Op, mine: &str) -> String {
     let (e, n) = (&op.endpoint, op.seq);
     if e == mine {
@@ -324,5 +325,88 @@ pub(super) fn second_at_seq(chain: &Chain, op: &Op, mine: &str) -> String {
     }
     let label = chain.member(e).map(|m| m.label.as_str());
     let who = label.filter(|l| !l.is_empty()).unwrap_or(e);
-    format!("{e}/{n}: {who} signed two different ops at seq {n}; this copy keeps the one it had")
+    format!(
+        "{e}/{n}: {who} signed two different ops at seq {n}; its ops from there on are refused \
+         on every copy holding both"
+    )
+}
+
+/// Whether two op bodies are one signed content: equal but for `sig`, the
+/// one key outside what it signs. A second signature of one content is no
+/// second op, and no fork (da-nfzam).
+pub(super) fn same_signed(a: &str, b: &str) -> bool {
+    let content = |body: &str| {
+        let mut v = serde_json::from_str::<Value>(body).ok()?;
+        v.as_object_mut()?.remove("sig");
+        Some(super::canonical_json(&v))
+    };
+    a == b || content(a).is_some_and(|c| content(b) == Some(c))
+}
+
+/// Keep `op`, a second op at a seq `ops` holds another at, as the fork it
+/// shows (da-nfzam): its key is in two hands, so every copy holding both
+/// refuses the endpoint from this seq on, whichever it got first. Whether it
+/// is new here: one kept already, or a third op at a seq already forked, is
+/// no news.
+pub(super) fn keep_fork(
+    conn: &Connection,
+    chain: &Chain,
+    op: &Op,
+    mine: &str,
+    s: &mut ApplySummary,
+) -> Result<bool> {
+    let kept = conn
+        .prepare_cached(
+            "INSERT OR IGNORE INTO sync_forks (endpoint, seq, body) VALUES (?1, ?2, ?3)",
+        )?
+        .execute(params![op.endpoint, op.seq, op.body])?;
+    match kept > 0 {
+        true => s.refused.push(second_at_seq(chain, op, mine)),
+        false => s.already_had += 1,
+    }
+    Ok(kept > 0)
+}
+
+/// Refuse each applied op of an endpoint `chain` holds forked, from the seq
+/// of its fork on, member or not (da-nfzam); the hids whose entries to fold
+/// again without them.
+pub(super) fn refuse_forked(
+    conn: &Connection,
+    chain: &Chain,
+    s: &mut ApplySummary,
+) -> Result<BTreeSet<String>> {
+    let mut hids = BTreeSet::new();
+    let mut stmt = conn.prepare_cached(
+        "SELECT body FROM ops WHERE endpoint = ?1 AND applied = 1 AND seq >= ?2 AND hid != ?3",
+    )?;
+    for (e, n) in &chain.forks {
+        let bodies = stmt
+            .query_map(params![e, n, CHAIN_HID], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for body in bodies {
+            let op = Op::parse(&body)?;
+            if let Err(why) = super::writer::allowed(conn, chain, &op)? {
+                super::refused::refuse(conn, chain, &op, &why, "refused", s)?;
+                hids.insert(op.hid);
+            }
+        }
+    }
+    Ok(hids)
+}
+
+/// Both sides of each fork this copy holds, each op its line, for every
+/// session to send (da-nfzam): a copy that kept either learns of the other,
+/// whatever its vector says. `only`, a copy that relays nothing, its own.
+pub(super) fn forks(conn: &Connection, only: Option<&str>) -> Result<Vec<String>> {
+    let mut lines = Vec::new();
+    let mut stmt = conn.prepare_cached(
+        "SELECT f.body, o.body FROM sync_forks f JOIN ops o USING (endpoint, seq)
+         WHERE ?1 IS NULL OR f.endpoint = ?1 ORDER BY f.endpoint, f.seq",
+    )?;
+    for row in stmt.query_map(params![only], |r| Ok((r.get(0)?, r.get(1)?)))? {
+        let (kept, held): (String, String) = row?;
+        // A stub's seq a purge took: its op goes nowhere.
+        lines.extend([kept, held].into_iter().filter(|b| !b.is_empty()));
+    }
+    Ok(lines)
 }

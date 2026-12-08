@@ -91,6 +91,7 @@ fn fresh_db_matches_schema_sql_shape() {
         "stats_cache_dirty",
         "stats_cache_through",
         "sync_caught_up",
+        "sync_forks",
         "sync_local",
         "sync_notices",
         "sync_peers",

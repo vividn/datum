@@ -2045,7 +2045,8 @@ fn a_fork_of_one_endpoint_is_refused_not_merged() {
 }
 
 /// A third copy sent both sides of `m`'s fork shares no key: it names the
-/// endpoint that signed twice and keeps what it had (da-hdd9w).
+/// endpoint that signed twice (da-hdd9w), and refuses its ops from that seq
+/// on, the one it had too, as every copy holding both does (da-nfzam).
 #[test]
 fn a_fork_of_another_endpoint_names_it_and_asks_no_rekey() {
     let a = Copy::new();
@@ -2061,11 +2062,16 @@ fn a_fork_of_another_endpoint_names_it_and_asks_no_rekey() {
     let out = third.run(&["sync", "pipe", "apply"], &copy.ops_for(&third));
     assert!(!out.status.success());
     let err = String::from_utf8_lossy(&out.stderr);
-    let said = format!("{m}/{n}: {m} signed two different ops at seq {n}; this copy keeps");
+    let said = format!("{m}/{n}: {m} signed two different ops at seq {n}; its ops from there on");
     assert!(err.contains(&said) && !err.contains(SHARED), "{err}");
     assert!(!err.contains("rekey"), "{err}");
-    assert_eq!(live(&third, "tea"), 1, "the op it had stands");
+    assert_eq!(live(&third, "coffee"), 1, "what it signed before stands");
     assert_eq!(live(&third, "juice"), 0);
+    let at = |sql: &str| third.query(sql, &m);
+    let refused = at(&format!(
+        "SELECT applied FROM ops WHERE endpoint = ?1 AND seq = {n}"
+    ));
+    assert_eq!(refused, "2", "the op it had at that seq is refused too");
 }
 
 /// A keep-both pair on B: A's `habit` kept, B's own superseded under the

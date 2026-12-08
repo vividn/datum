@@ -499,7 +499,9 @@ mod tests {
 
     /// The writes that still run a closure under the lock (da-8i7f0). Each
     /// one reduced to a [`WriteBatch`] lowers this, and nothing raises it.
-    const UNBATCHED: usize = 32;
+    /// 33 is `sync_rekey`'s, moved out of `db/sync.rs` (da-nfzam), where the
+    /// count stops at a `#[cfg(test)]` import near the top and never saw it.
+    const UNBATCHED: usize = 33;
 
     #[test]
     fn unbatched_writes_only_shrink() {
