@@ -774,9 +774,17 @@ fn a_row_no_log_wrote_records_its_line_and_is_not_replayed() {
 #[test]
 fn reparse_takes_the_field_over_a_hid_it_starts() {
     let db = fresh_db();
-    run_cli(&["occur", "coffee"], &db).unwrap();
-    let hid = datum_core::test_util::logged_all(&db)[0].hid.to_string();
-    let field = crate::field_prefix::a_field_starting(&hid);
+    // A new random hid each time, until one has a start kept as a name.
+    let (_, field) = crate::field_prefix::a_hid_with_a_field_starting(|| {
+        for old in db.entries_for_field("coffee", None).unwrap() {
+            run_cli(&["delete", old.hid.as_ref()], &db).unwrap();
+        }
+        run_cli(&["occur", "coffee"], &db).unwrap();
+        db.entries_for_field("coffee", Some(1)).unwrap()[0]
+            .hid
+            .to_string()
+    });
+    let field = field.as_str();
     for t in ["9:00", "11:00"] {
         run_cli(&["switch", field, "happy", "-y", "-t", t], &db).unwrap();
     }

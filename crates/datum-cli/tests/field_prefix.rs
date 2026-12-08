@@ -10,18 +10,29 @@ use datum_core::db::Db;
 use datum_core::entry::SHORT_HID_LEN;
 use datum_core::test_util::fresh_db;
 
-/// The shortest start of `hid`, three characters or more, that a log keeps
-/// as a field's name. A word read as a number or a literal is not kept, as
-/// in v2: `occur 0e3` logs on `0.0`, `occur inf` on `Infinity` (da-34e01).
-/// So a test logging on a field that only starts a hid names it from here.
-/// Never the short hid itself, which names the entry as much as the field
-/// (da-p7tgp).
-pub(crate) fn a_field_starting(hid: &str) -> &str {
-    (3..hid.len())
-        .filter(|&n| n != SHORT_HID_LEN)
+/// The shortest start of `hid` of three or four characters that a log keeps
+/// as a field's name, if one is. A word read as a number or a literal is not
+/// kept, as in v2: `occur 0e3` logs on `0.0`, `occur inf` on `Infinity`
+/// (da-34e01). Never a start of `SHORT_HID_LEN` or more, which names the
+/// entry as much as the field (da-p7tgp, da_42ehhfbt).
+pub(crate) fn a_field_starting(hid: &str) -> Option<&str> {
+    (3..SHORT_HID_LEN)
         .map(|n| &hid[..n])
         .find(|p| kept_as_a_name(p))
-        .unwrap_or_else(|| panic!("no start of {hid} is kept as a field's name"))
+}
+
+/// Runs `log`, which logs an entry and returns its hid, until that hid has a
+/// start `a_field_starting` gives: `(hid, field)`. Each run is a new random
+/// hid, so a test naming a field by a hid's start does not flake.
+pub(crate) fn a_hid_with_a_field_starting(mut log: impl FnMut() -> String) -> (String, String) {
+    for _ in 0..50 {
+        let hid = log();
+        if let Some(field) = a_field_starting(&hid) {
+            let field = field.to_owned();
+            return (hid, field);
+        }
+    }
+    panic!("no hid logged had a start of 3 or 4 kept as a field's name")
 }
 
 /// Does a log keep `p` as a field's name?
@@ -222,9 +233,17 @@ fn in_an_entrys_place_a_field_wins_over_a_hid() {
 fn a_write_takes_the_field_over_a_hid_it_starts() {
     let dir = tempfile::tempdir().unwrap();
     let db = seeded(dir.path());
-    let (_, hid, _) = datum(&db, &["get", "coffee::hid"]);
-    let hid = hid.trim();
-    let field = a_field_starting(hid);
+    // coffee's one live entry, logged again until its hid has a start.
+    let mut hid = datum(&db, &["get", "coffee::hid"]).1.trim().to_owned();
+    let (hid, field) = a_hid_with_a_field_starting(|| {
+        if a_field_starting(&hid).is_none() {
+            assert!(datum(&db, &["delete", &hid]).0);
+            assert!(datum(&db, &["occur", "coffee"]).0);
+            hid = datum(&db, &["get", "coffee::hid"]).1.trim().to_owned();
+        }
+        hid.clone()
+    });
+    let (hid, field) = (hid.as_str(), field.as_str());
     assert!(datum(&db, &["occur", field, "-y", "-t", "9:00"]).0);
 
     let (ok, out, err) = datum(&db, &["retime", field, "-y", "-t", "9:30"]);
@@ -289,15 +308,20 @@ fn a_field_starting_a_hid_is_a_name_a_log_keeps() {
     let db = fresh_db();
     for (hid, field) in [
         ("0e3m68hotnz6", "0e3m"),
-        ("1e23abcdefgh", "1e23ab"),
+        ("1e2xabcdefgh", "1e2x"),
         ("infq0aaaaaaa", "infq"),
         ("nanq0aaaaaaa", "nanq"),
         ("123abcdefghi", "123"),
         ("coffee000000", "cof"),
     ] {
-        assert_eq!(a_field_starting(hid), field, "{hid}");
+        assert_eq!(a_field_starting(hid), Some(field), "{hid}");
         run_cli(&["occur", field, "-y", "-t", "9:00"], &db).unwrap();
         assert!(db.field_has_entries(field).unwrap(), "{field}");
+    }
+    // No start under a short hid is kept: never a longer one, which
+    // names the entry too (da_42ehhfbt: 0e8279g77eob gave 0e8279g).
+    for hid in ["0e8279g77eob", "1e23abcdefgh"] {
+        assert_eq!(a_field_starting(hid), None, "{hid}");
     }
 }
 

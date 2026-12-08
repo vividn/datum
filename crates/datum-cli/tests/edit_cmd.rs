@@ -262,17 +262,28 @@ fn opened_field(dir: &Path) -> serde_json::Value {
 #[test]
 fn a_field_wins_over_a_hid_it_only_starts() {
     let tmp = tempfile::tempdir().unwrap();
-    assert!(run_bin(tmp.path(), &["occur", "coffee"], "")
-        .status
-        .success());
-    let hid: String = Db::open(tmp.path().join("e.db").to_str().unwrap())
-        .unwrap()
-        .conn()
-        .query_row("SELECT hid FROM entries WHERE field = 'coffee'", [], |r| {
-            r.get(0)
-        })
-        .unwrap();
-    let short = crate::field_prefix::a_field_starting(&hid);
+    // coffee's one live entry, logged again until its hid has a start.
+    let (hid, short) = crate::field_prefix::a_hid_with_a_field_starting(|| {
+        let db = || Db::open(tmp.path().join("e.db").to_str().unwrap()).unwrap();
+        if let Ok(old) = db().conn().query_row(
+            "SELECT hid FROM entries WHERE field = 'coffee' AND deleted_at IS NULL",
+            [],
+            |r| r.get::<_, String>(0),
+        ) {
+            assert!(run_bin(tmp.path(), &["delete", &old], "").status.success());
+        }
+        assert!(run_bin(tmp.path(), &["occur", "coffee"], "")
+            .status
+            .success());
+        db().conn()
+            .query_row(
+                "SELECT hid FROM entries WHERE field = 'coffee' AND deleted_at IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    });
+    let short = short.as_str();
     let longer = format!("{hid}x");
     for field in [short, &longer] {
         let out = run_bin(tmp.path(), &["occur", field], "");
