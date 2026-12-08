@@ -1482,6 +1482,100 @@ fn every_subcommand_usage_is_on_its_page_and_said_of() {
     }
 }
 
+/// da-l7ppx: a group's «unknown … subcommand» error expects the words its
+/// usage lines give after it, both ways: a word only the error names is
+/// undocumented, one only the usage names is withheld from the person who
+/// mistyped it. A group's lines are its subcommand's own where it names one
+/// (`sync vault connect`, vault's), else its command's (`sync`, `backup
+/// connect`). Hidden words are in neither.
+#[test]
+fn every_group_expects_the_words_its_usage_gives() {
+    const ODD: &str = "zzzz";
+    let refusal = |line: &str| -> Option<String> {
+        let argv: Vec<String> = std::iter::once("datum")
+            .chain(line.split(' '))
+            .map(String::from)
+            .collect();
+        match crate::parse_argv(&argv) {
+            Err(crate::ParseError::InvalidArg(m)) => Some(m),
+            _ => None,
+        }
+    };
+    let expected = |group: &str| -> Option<std::collections::BTreeSet<String>> {
+        let m = refusal(&format!("{group} {ODD}"))?;
+        let head = format!("unknown {group} subcommand: '{ODD}' (expected ");
+        let set = m.strip_prefix(&head)?.strip_suffix(')')?;
+        Some(set.split('|').map(String::from).collect())
+    };
+    // `backup connect` no walk reaches: `backup <word>` is a file.
+    const MUST: [&str; 7] = [
+        "sync",
+        "sync vault",
+        "sync vault connect",
+        "sync chain",
+        "sync admin",
+        "sync daemon",
+        "backup connect",
+    ];
+    let mut groups: Vec<String> = MUST.map(String::from).to_vec();
+    for cmd in super::COMMANDS {
+        groups.push(cmd.name.into());
+        groups.extend(
+            cmd.subcommands
+                .iter()
+                .map(|s| format!("{} {}", cmd.name, s.name)),
+        );
+    }
+    let mut checked = Vec::new();
+    while let Some(group) = groups.pop() {
+        let Some(mut said) = expected(&group) else {
+            continue;
+        };
+        if checked.contains(&group) {
+            continue;
+        }
+        let mut words = group.split(' ');
+        let (cmd, _) = super::find_command(words.next().unwrap()).unwrap();
+        let usage = match words
+            .next()
+            .and_then(|w| cmd.subcommands.iter().find(|s| s.name == w))
+        {
+            Some(sub) => sub.usage,
+            None => cmd.usage,
+        };
+        let given: std::collections::BTreeSet<String> = usage
+            .iter()
+            .filter_map(|u| u.strip_prefix(&format!("datum {group} ")))
+            .filter_map(|rest| {
+                let w = rest.split(' ').next()?.trim_matches(['[', ']', '(', ')']);
+                let word = !w.is_empty()
+                    && w.chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+                (word && !w.starts_with('-')).then(|| w.to_string())
+            })
+            .collect();
+        // An expected word is one the parser takes, wherever it routes it.
+        for w in &said {
+            let m = refusal(&format!("{group} {w} {ODD}")).unwrap_or_default();
+            let unknown = format!("unknown {group} subcommand: '{w}'");
+            assert!(!m.starts_with(&unknown), "`datum {group}` expects {w}: {m}");
+        }
+        groups.extend(said.iter().map(|w| format!("{group} {w}")));
+        said.remove("help");
+        assert_eq!(
+            said, given,
+            "`datum {group} {ODD}` expects ≠ its usage lines"
+        );
+        checked.push(group);
+    }
+    for group in MUST {
+        assert!(
+            checked.iter().any(|g| g == group),
+            "{group} unchecked: {checked:?}"
+        );
+    }
+}
+
 /// da-fdu1l: help says «color», never «colour» — on every page, the
 /// top level, each command, subcommand and topic, and `help --json`.
 #[test]

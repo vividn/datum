@@ -93,9 +93,10 @@ pub(crate) fn parse_sync_cmd(tail: &[&str]) -> Result<SyncCommand> {
         "chain" => parse_chain(&mut rest)?,
         "admin" => parse_admin(&mut rest)?,
         "daemon" => SyncCommand::Daemon(match rest.next().copied() {
+            Some("status") => SyncDaemonAct::Status,
+            // `--auto` and `--no-auto`'s older names, unadvertised.
             Some("install") => SyncDaemonAct::Install,
             Some("uninstall") => SyncDaemonAct::Uninstall,
-            Some("status") => SyncDaemonAct::Status,
             // Hidden: what the service runs.
             Some("run") => SyncDaemonAct::Run,
             Some(other) => return Err(unknown("sync daemon", other, DAEMON)),
@@ -251,7 +252,7 @@ pub(crate) fn parse_sync_cmd(tail: &[&str]) -> Result<SyncCommand> {
         other => return Err(unknown(
             "sync",
             other,
-            "status|grid|diff|refold|chain|admin|daemon|vault|pause|resume|pin|unpin|restore|login|logout|help",
+            "status|grid|diff|check|refold|chain|admin|daemon|vault|pause|resume|relay|pin|unpin|restore|login|logout|help",
         )),
     };
     match rest.next() {
@@ -260,7 +261,7 @@ pub(crate) fn parse_sync_cmd(tail: &[&str]) -> Result<SyncCommand> {
     }
 }
 
-const DAEMON: &str = "install|uninstall|status";
+const DAEMON: &str = "status";
 
 /// `datum sync vault …` (da-ogywr): the sync vault's store on this copy.
 fn parse_vault(rest: &mut Rest) -> Result<SyncVaultAct> {
