@@ -157,9 +157,9 @@ describe('parseShard', () => {
 // The retry (da-8bmqe), through the real runner: a temp dir holding a file
 // that fails once and then passes, and one that always fails.
 
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 /** `scripts/test.mjs` run over `files` alone; cut, with no exit code, a minute on. */
@@ -193,6 +193,47 @@ after(() => {
 	const { code, out } = suite({ 'held.test.mjs': held }, '');
 	assert.match(out, /stopApp gave up with Chromium open/);
 	assert.equal(code, 1, out);
+});
+
+// da_iy6sxy2g: what a file orphans (a browser's helper, a peer, a reaper)
+// outlived the run, and under a CI container's PID 1 stayed a zombie for good.
+// Two files each leave a process running and take a tmpdir that an orphan
+// writes on into for 1.5 s: once the run exits none is alive, and the tmpdir
+// reaper had its time to remove both.
+test('a run ends what its files leave running, and its tmpdirs are gone', { skip: process.platform !== 'linux' && 'reap.py is Linux\'s' }, () => {
+	const mark = `datum-orphan-${process.pid}-${Date.now()}`;
+	const dirs = join(mkdtempSync(join(tmpdir(), 'datum-orphan-')), 'dirs');
+	const leaves = `import '${new URL('./support/tmpdir.mjs', import.meta.url).pathname}';
+import { spawn } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
+import test from 'node:test';
+test('leaves one running', () => {
+	appendFileSync('${dirs}', process.env.TMPDIR + '\\n');
+	spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600_000)', '${mark}'], { detached: true, stdio: 'ignore' }).unref();
+	// A browser orphaned by a SIGKILL, writing on into the tmpdir for a while.
+	const writes = \`const d = process.argv[1]; setInterval(() => require('node:fs').mkdirSync(d, { recursive: true }), 100); setTimeout(() => process.exit(), 1500);\`;
+	spawn(process.execPath, ['-e', writes, process.env.TMPDIR], { detached: true, stdio: 'ignore' }).unref();
+});
+`;
+	const alive = () =>
+		readdirSync('/proc').filter((p) => {
+			try {
+				return /^\d+$/.test(p) && readFileSync(`/proc/${p}/cmdline`, 'utf8').includes(mark);
+			} catch {
+				return false;
+			}
+		});
+	// '': this run, under its own reaper, ends them only when it ends.
+	const { code, out } = suite({ 'a.test.mjs': leaves, 'b.test.mjs': leaves }, '', { DATUM_TEST_REAPED: '' });
+	const left = alive();
+	for (const p of left) process.kill(Number(p), 'SIGKILL');
+	const taken = readFileSync(dirs, 'utf8').split('\n').filter(Boolean);
+	rmSync(dirname(dirs), { recursive: true, force: true });
+	assert.equal(code, 0, out);
+	assert.doesNotMatch(out, /no python3/, 'the box this runs on has python3');
+	assert.deepEqual(left, [], 'still running after the run exited');
+	assert.equal(taken.length, 2, out);
+	assert.deepEqual(taken.filter(existsSync), [], 'tmpdirs left after the run exited');
 });
 
 // da-schm5: node passes the file whose top-level hook failed, and names the

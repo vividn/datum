@@ -128,13 +128,32 @@
 // — runs inside its first test and counts as that test's. The run prints the
 // files where that is largest, and the lane's memory beside its cores.
 
-import { availableParallelism, cpus, loadavg, tmpdir, totalmem } from 'node:os';
+import { availableParallelism, constants, cpus, loadavg, tmpdir, totalmem } from 'node:os';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { run } from 'node:test';
 import { spec as Spec, tap } from 'node:test/reporters';
 import { claim, filesAtOnce } from './concurrency.mjs';
 import { parseShard, shardFiles } from './shard.mjs';
+
+// On Linux the run is a child of scripts/reap.py, which reaps what the files
+// orphan and ends what the run leaves (da_iy6sxy2g): in a CI job container
+// each was a zombie for good, three a file. Without python3 it runs as it is.
+if (process.platform === 'linux' && !process.env.DATUM_TEST_REAPED) {
+	const reaped = spawn('python3', [fileURLToPath(new URL('reap.py', import.meta.url)), process.execPath, ...process.execArgv, ...process.argv.slice(1)], {
+		stdio: 'inherit',
+		env: { ...process.env, DATUM_TEST_REAPED: '1' }
+	});
+	for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => reaped.kill(s));
+	const code = await new Promise((resolve) => {
+		reaped.on('error', () => resolve(null)); // no python3: the run goes on unreaped, below
+		reaped.on('exit', (code, signal) => resolve(code ?? 128 + constants.signals[signal]));
+	});
+	if (code !== null) process.exit(code);
+	console.log('test: no python3, so what the files orphan is not reaped here (da_iy6sxy2g)');
+}
 
 const args = process.argv.slice(2);
 const flag = args.indexOf('--shard');
