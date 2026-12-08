@@ -134,7 +134,7 @@
 	import { adminKeyOf, approve, approveRecords, createPasskey, NO_PRF, ONE_MORE_TAP, prfOffered, type Tap } from '#lib/passkey.ts';
 	import { account, accountPasskey, provenPasskey, setAccount } from '#lib/account.ts';
 	import { APP_KEY, connectDropbox, disconnectDropbox, finishDropbox, readVault, type Vault } from '#lib/dropbox.ts';
-	import { ask, confirm } from '#lib/confirm.ts';
+	import { ask, askDeviceName, confirm } from '#lib/confirm.ts';
 	import { cliError, QUIET_MS, settled, type RunResult } from '#lib/run.ts';
 	import {
 		adminAddArgv,
@@ -153,7 +153,7 @@
 		userArgv,
 		wipeArgv
 	} from '#lib/calls.ts';
-	import { deviceName, setDeviceName, setUsername, username } from '#lib/clientId.ts';
+	import { browserDeviceName, deviceName, setDeviceName, setUsername, username } from '#lib/clientId.ts';
 	import { act } from '#lib/act.ts';
 	import { now } from '#lib/clock.ts';
 	import { explainGuide } from '#lib/help.ts';
@@ -227,8 +227,8 @@
 	 * The join card (da-l9kdr): the ticket of the link the page was opened
 	 * on and what it says of itself, the database it joins — one of this
 	 * browser's (`target`) or a new one named `fresh` (da-bedyz), each with its
-	 * chain and whether it may leave it — and the name it joins as, none
-	 * typed being the suggestion (da-uyyyg). Not a join link: `refused`.
+	 * chain and whether it may leave it — and the name it joins as, as typed
+	 * over the one offered (da-ec397). Not a join link: `refused`.
 	 */
 	let join = $state<{
 		ticket: string;
@@ -244,13 +244,12 @@
 	/** The database the card joins, as chosen. */
 	const into = $derived(join ? (join.target ?? join.fresh.trim()) : '');
 	/**
-	 * The name the card offers (da-l341o): the one `into` names this device by, what the CLI says its chain will
-	 * assemble or its chain's, else the page's database's. Untouched, the chain it joins assembles one.
+	 * The name the card offers (da-ec397): the one `into`'s chain names this device by, else the one kept here or
+	 * the page's chain's, else the browser and its platform's. The name in the field is the label it joins as;
+	 * emptied, the chain assembles one (da-xijlw).
 	 */
-	const offered = (j: NonNullable<typeof join>, into: string): string => {
-		const by = (d?: DbSync) => d?.label ?? d?.this?.label;
-		return by(j.dbs.find((c) => c.db === into)?.d) ?? by(cur) ?? '';
-	};
+	const offered = (j: NonNullable<typeof join>, into: string): string =>
+		j.dbs.find((c) => c.db === into)?.d.this?.label ?? (kept.name || cur.this?.label || browserDeviceName());
 	/** What joining `into` does, or why it cannot, in words, before anything is dialed. */
 	const joinSaid = $derived.by((): { words: string[]; refused?: string; other?: boolean } => {
 		if (!join?.about) return { words: [], refused: join?.refused };
@@ -506,11 +505,12 @@
 
 	const joinHere = (j: NonNullable<typeof join>, into: string) =>
 		doing(async () => {
-			// A name typed is kept as typed; the suggestion, untouched, grows a
-			// short id on a collision. Either is refused before the join as
-			// `--label` is.
-			const typed = j.named?.trim() && j.named !== offered(j, into) ? j.named : undefined;
+			// The name in the field is kept as typed, and refused before the join
+			// as `--label` is; emptied, none: the chain assembles one.
+			const typed = (j.named ?? offered(j, into)).trim() || undefined;
 			ok(await syncAct(into, labelCheckArgv(typed ?? suggestedLabel(into))));
+			if (typed) setDeviceName(typed);
+			kept = { ...kept, name: deviceName() };
 			// The username is this browser's, which every chain it enters is told (da-xza37).
 			setUsername(j.user);
 			const r = await syncConnect(into, j.ticket, typed);
@@ -803,7 +803,7 @@
 	const signInHere = (make: boolean) =>
 		doing(async () => {
 			signSaid = '';
-			const r = await passkeySignIn(make ? () => ask('Name the passkey', 'make', 'datum') : undefined, tap);
+			const r = await passkeySignIn(make ? () => ask('Name the passkey', 'make', 'datum') : undefined, tap, askDeviceName);
 			if (r && !make) [failure, signSaid] = r.ok ? ['', r.said] : [r.said, ''];
 		});
 	let signSaid = $state('');

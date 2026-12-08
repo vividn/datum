@@ -106,3 +106,11 @@ export function askSwitch(text: string, action: string, toggle: (on: boolean) =>
 		});
 	});
 }
+
+/**
+ * This device's name, asked as a sign-in joins its account's chains (da-ec397), `offered` in the field: what
+ * was typed, empty for the name the chain assembles, or null for Escape or cancel, which joins none now. Asked
+ * again, it says why the last was `refused`.
+ */
+export const askDeviceName = (offered: string, refused?: string): Promise<string | null> =>
+	ask(`${refused ? `${refused}. ` : ''}This device’s name, which your other devices show:`, 'join', offered, true);

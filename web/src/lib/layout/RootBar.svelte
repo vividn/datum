@@ -169,7 +169,7 @@
 	import { act } from '#lib/act.ts';
 	import { storageSentence } from '#lib/storageState.ts';
 	import { openBackups } from '#lib/backups.ts';
-	import { ask, choose as chooseAnswer, confirm } from '#lib/confirm.ts';
+	import { ask, askDeviceName, choose as chooseAnswer, confirm } from '#lib/confirm.ts';
 	import { ARMED, arm, helping, helpsOf } from '#lib/help.ts';
 	import { upgrade } from '#lib/upgrade.ts';
 	import { updated } from '$app/state';
@@ -202,7 +202,7 @@
 	let signSaid = $state('');
 	async function signInHere(): Promise<void> {
 		signSaid = '';
-		const r = await passkeySignIn();
+		const r = await passkeySignIn(undefined, undefined, askDeviceName);
 		if (r) [error, signSaid] = r.ok ? ['', r.said] : [r.said, ''];
 	}
 	/** The active save's versions, newest first, while the list is open. */

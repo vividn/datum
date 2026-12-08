@@ -964,9 +964,9 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             println!("{out}");
         }
         #[cfg(feature = "net")]
-        SyncCommand::Login => login(db)?,
+        SyncCommand::Login { label, user } => login(db, label, user)?,
         #[cfg(not(feature = "net"))]
-        SyncCommand::Login => bail!(NO_NET),
+        SyncCommand::Login { .. } => bail!(NO_NET),
         SyncCommand::Logout => {
             let path = crate::config::account_path()?;
             match crate::config::forget_account()? {
@@ -1753,8 +1753,10 @@ fn hexed(bytes: &[u8]) -> String {
 /// it can, where a passkey signs in and the page sends the account sealed to
 /// this install's device key, with the link's nonce; kept as `account` in the
 /// data directory, and then each chain the account's record lists that this
-/// install holds no copy of joined, as datum.day's sign-in does.
-fn login(db: &Db) -> Result<()> {
+/// install holds no copy of joined, as datum.day's sign-in does: named
+/// `label`, else asked on a terminal before the link is shown (da-ec397).
+fn login(db: &Db, label: Option<String>, user: Option<String>) -> Result<()> {
+    let label = entering(label, user)?;
     let device =
         chain::read_admin_secret(&crate::config::device_key()?).context("no device key")?;
     // 16 random bytes as hex: a fresh secret's first half.
@@ -1837,6 +1839,7 @@ fn login(db: &Db) -> Result<()> {
             name: name.into(),
             ticket: datum_sync::account_ticket(&members, &secret, id)?,
             from: "your account".into(),
+            label: label.clone(),
         };
         println!("joining «{name}», a chain of the account's");
         match super::sync_grant::join(&g, false) {

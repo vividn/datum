@@ -21,6 +21,7 @@ import { resolveLibAsSource } from './support/libhook.mjs';
 
 resolveLibAsSource();
 const { REFUSED } = await import('../src/lib/passkey.ts');
+const { browserDeviceName } = await import('../src/lib/clientId.ts');
 
 /** The PRF output whose account key `chain.rs`'s derivation test names: the web's is the same CLI's. */
 const PRF = '07'.repeat(32);
@@ -666,6 +667,68 @@ describe('signing in to sync with a passkey', () => {
 				}
 			});
 		}, { ...AT_DATUM_DAY, prepare: pkarr.prepare });
+	});
+
+	test('signing in asks this device’s name before it joins the account’s chains, offering its browser and platform, asks again in its words where the check refuses one, and joins as the name given (da-ec397)', async () => {
+		const pkarr = pkarrRelay();
+		const opts = {
+			prepare: async (context) => {
+				await relayed(relay)(context);
+				await pkarr.prepare(context);
+			}
+		};
+		await withWallClock(async (b) => {
+			const { page } = b;
+			// This device's passkey, made and signed out of: the account another device's chain is then made in.
+			await authenticator(page, { hasPrf: true });
+			await b.goto('/sync');
+			const prf = await prfs(page);
+			await newPasskey(page);
+			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
+			await account(page).getByRole('button', { name: 'Sign out' }).click();
+			await withWallClock(async (a) => {
+				await signIn(a, await prf());
+				assert.equal((await withPrf(a, ['sync', 'new-invite'], await prf())).code, 0);
+				await until(() => a.page.evaluate(() => window.datum.sync.states().datum?.endpoint), Boolean);
+				await a.page.evaluate((p) => window.datum.sync.accountRecord(p), await prf());
+				assert.equal(pkarr.held.size, 1);
+				const { chain } = await chainOf(a);
+
+				const dialog = page.locator('dialog.ask');
+				const name = dialog.locator('input');
+				const said = () => until(() => page.locator(`${WIDGET} .sign-said, ${WIDGET} .failure`).first().innerText().catch(() => ''), Boolean, 90000);
+				// Cancelled, signed in all the same, and nothing joined: a sign-in again asks again.
+				await account(page).getByRole('button', { name: 'Sign in with a passkey' }).click();
+				await name.waitFor();
+				await dialog.getByRole('button', { name: 'cancel' }).click();
+				assert.match(await said(), /datum was not joined/);
+				assert.equal((await chainOf(b)).pending_join ?? null, null);
+				await account(page).getByRole('button', { name: 'Sign out' }).click();
+
+				await account(page).getByRole('button', { name: 'Sign in with a passkey' }).click();
+				await name.waitFor();
+				assert.equal(await name.inputValue(), browserDeviceName(await page.evaluate(() => navigator.userAgent)));
+				// A name the check refuses is asked again in the refusal's words, the tap not spent, and nothing joined.
+				const long = 'x'.repeat(65);
+				await name.fill(long);
+				await dialog.getByRole('button', { name: 'join' }).click();
+				await until(() => dialog.innerText().catch(() => ''), (t) => /at most 64 characters/.test(t));
+				assert.equal(await name.inputValue(), long);
+				assert.equal((await chainOf(b)).pending_join ?? null, null);
+				await name.fill('kitchen');
+				await dialog.getByRole('button', { name: 'join' }).click();
+				// Its join kept where no member answers at once, as a page at https://datum.day reaches no plain-http relay.
+				const joined = await until(said, (t) => /: joined /.test(t), 90000);
+				const [, into] = /: joined ([^\s.;]+)/.exec(joined);
+				const list = JSON.parse((await b.run(['--db', into, 'sync', 'chain', 'list', '--json'])).stdout);
+				assert.equal(list.chain ?? list.pending_join?.chain, chain, JSON.stringify(list));
+				const label = list.chain
+					? JSON.parse((await b.run(['--db', into, 'sync', 'status', '--json'])).stdout).this.label
+					: JSON.parse((await b.run(['--db', into, 'sync', 'pending-join'])).stdout).label;
+				assert.equal(label, 'kitchen');
+				assert.equal(await page.evaluate(() => localStorage.getItem('datum-device-name')), 'kitchen');
+			}, opts);
+		}, { ...AT_DATUM_DAY, ...opts });
 	});
 
 	test('signed in, `new database` with its switch off is local and listed nowhere; «make one your account’s» in the logo’s menu takes one in a chain with no admin, as «Use login key as admin» does, and publishes it (da-wfa65)', async () => {

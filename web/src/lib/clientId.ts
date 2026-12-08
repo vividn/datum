@@ -92,3 +92,20 @@ export const setUsername = (name: string): void => keep(USERNAME_KEY, name);
 export const deviceName = (): string => kept(DEVICE_NAME_KEY);
 
 export const setDeviceName = (name: string): void => keep(DEVICE_NAME_KEY, name);
+
+/** The first of `pairs` whose key `ua` holds: its name. */
+const first = (ua: string, pairs: [string, string][]): string | undefined => pairs.find(([k]) => ua.includes(k))?.[1];
+
+/**
+ * What a device is offered as its name as it joins a chain (da-ec397): the browser and the platform its user
+ * agent names, «Firefox on Android». A page is told no host name. Each test reads past the agents that also
+ * carry its word: Edge's and Opera's say Chrome, and Chrome's Safari.
+ */
+export function browserDeviceName(ua = typeof navigator === 'undefined' ? '' : navigator.userAgent): string {
+	const browser = first(ua, [['Edg', 'Edge'], ['OPR/', 'Opera'], ['Firefox/', 'Firefox'], ['FxiOS/', 'Firefox'], ['CriOS/', 'Chrome'], ['Chrome/', 'Chrome'], ['Safari/', 'Safari']]);
+	const platform = first(ua, [['Android', 'Android'], ['iPhone', 'iPhone'], ['iPad', 'iPad'], ['CrOS', 'ChromeOS'], ['Mac OS X', 'macOS'], ['Windows', 'Windows'], ['Linux', 'Linux']]);
+	return [browser, platform].filter(Boolean).join(' on ') || 'datum.day';
+}
+
+/** The name this device is offered as it joins: the one its person gave it, else the browser's. */
+export const offeredDeviceName = (): string => deviceName() || browserDeviceName();

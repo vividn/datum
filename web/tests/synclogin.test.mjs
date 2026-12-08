@@ -50,7 +50,7 @@ function renonced(code) {
 }
 
 describe('datum sync login', () => {
-	test('a page signed in sends the account to the waiting CLI, which keeps it, joins the account’s chain and syncs; another nonce is refused; logout forgets it', async () => {
+	test('a page signed in sends the account to the waiting CLI, which keeps it, joins the account’s chain as its --label (da-ec397) and syncs; another nonce is refused; logout forgets it', async () => {
 		const pkarr = pkarrRelay();
 		const door = await pkarr.serve();
 		const native = await nativeCopy(relay);
@@ -72,7 +72,7 @@ describe('datum sync login', () => {
 				await page.evaluate((p) => window.datum.sync.accountRecord(p), PRF);
 				assert.equal(pkarr.held.size, 1);
 
-				const login = native.spawn(['sync', 'login'], { DATUM_SYNC_PKARR: door });
+				const login = native.spawn(['sync', 'login', '--label', 'desk'], { DATUM_SYNC_PKARR: door });
 				const [, code] = await until(() => /https:\/\/datum\.day\/sync\/login#([A-Za-z2-7]+)/.exec(login.stdout), Boolean, 30000);
 
 				// A link with another nonce reaches the CLI and is refused, and the CLI waits on.
@@ -108,6 +108,7 @@ describe('datum sync login', () => {
 				await until(async () => (await native.verify()) === (await verifyOf(app)), Boolean, 30000);
 				const status = JSON.parse((await native.run(['sync', 'status', '--json'])).stdout);
 				assert.equal(status.this.account, KEY);
+				assert.equal(status.this.label, 'desk');
 				assert.equal(existsSync(join(native.home, 'account')), true);
 				assert.equal(status.chain, JSON.parse((await app.run(['sync', 'chain', 'list', '--json'])).stdout).chain);
 

@@ -243,7 +243,13 @@ pub(crate) fn parse_sync_cmd(tail: &[&str]) -> Result<SyncCommand> {
         "restore" => SyncCommand::Restore {
             code: opts(&mut rest, &[], &[], 0..=1)?.positional.pop(),
         },
-        "login" => SyncCommand::Login,
+        "login" => {
+            let o = opts(&mut rest, &["label", "user"], &[], 0..=0)?;
+            SyncCommand::Login {
+                label: o.get("label"),
+                user: o.get("user"),
+            }
+        }
         "logout" => SyncCommand::Logout,
         "vault" => SyncCommand::Vault(parse_vault(&mut rest)?),
         "qr" => SyncCommand::Qr {
@@ -1250,7 +1256,20 @@ mod tests {
             }
         );
         assert_eq!(p(&["pause"]), SyncCommand::Pause);
-        assert_eq!(p(&["login"]), SyncCommand::Login);
+        assert_eq!(
+            p(&["login"]),
+            SyncCommand::Login {
+                label: None,
+                user: None
+            }
+        );
+        assert_eq!(
+            p(&["login", "--label", "desk", "--user", "bea"]),
+            SyncCommand::Login {
+                label: Some("desk".into()),
+                user: Some("bea".into())
+            }
+        );
         assert_eq!(p(&["logout"]), SyncCommand::Logout);
         assert_eq!(p(&["resume"]), SyncCommand::Resume);
         let relay = |set| SyncCommand::Relay { set };

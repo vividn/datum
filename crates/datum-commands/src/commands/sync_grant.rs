@@ -564,6 +564,8 @@ pub(super) struct Granted {
     pub(super) name: String,
     pub(super) ticket: String,
     pub(super) from: String,
+    /// The label it joins as (`login`'s), else the one its chain assembles.
+    pub(super) label: Option<String>,
 }
 
 #[cfg(feature = "net")]
@@ -617,6 +619,7 @@ fn pending(db: &Db, say_expired: bool) -> Result<Vec<Granted>> {
             name: free_name(&s("db"), &s("chain"))?,
             ticket: datum_sync::ticket_also(&s("ticket"), &also)?,
             from,
+            label: None,
         });
     }
     Ok(out)
@@ -662,6 +665,10 @@ pub(super) fn join(g: &Granted, quiet: bool) -> Result<String> {
     let mut c = Command::new(super::sync_daemon::unit_exe()?);
     c.args(["--db", &g.name, "sync", "chain", "join"])
         .stdin(Stdio::piped());
+    // Attached, so a label beginning with `-` is never read as a flag.
+    if let Some(label) = &g.label {
+        c.arg(format!("--label={label}"));
+    }
     if let Ok(at) = std::env::var("DATUM_SYNC_BIND") {
         let ip = at
             .parse::<std::net::SocketAddr>()

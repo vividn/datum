@@ -15,6 +15,10 @@ import { until } from './support/until.mjs';
 import { PHONE } from './support/layout.mjs';
 import { SHAPES } from './support/iphone.mjs';
 import { WIDGET, drawn } from './support/syncactions.mjs';
+import { resolveLibAsSource } from './support/libhook.mjs';
+
+resolveLibAsSource();
+const { browserDeviceName } = await import('../src/lib/clientId.ts');
 
 let relay;
 before(async () => {
@@ -176,15 +180,18 @@ describe('a browser joins a chain (da-l9kdr)', () => {
 	});
 });
 
-describe('the name a browser joins as (da-uyyyg)', () => {
+describe('the name a browser joins as (da-uyyyg, da-ec397)', () => {
 	/** `app`'s own label and endpoint, as its `sync status` has them. */
 	const self = async (app) => JSON.parse((await app.run(['sync', 'status', '--json'])).stdout).this;
+	/** The name `app`'s browser offers itself as, read from its user agent. */
+	const ua = async (app) => browserDeviceName(await app.page.evaluate(() => navigator.userAgent));
 
 	/**
 	 * Open a join link to `native`'s chain in `app`, the card's name field filled in as it comes:
-	 * `offered`, the name the chain its database is in names it by, or will (da-l341o).
+	 * `offered`, the name the chain its database is in names it by, else the browser's (da-ec397).
 	 */
-	async function card(app, native, offered = 'datum.day') {
+	async function card(app, native, offered) {
+		offered ??= await ua(app);
 		const serving = native.spawn(['sync', 'chain', 'invite']);
 		const [, link] = await until(() => /datum sync chain join '([^']+)'/.exec(serving.stdout), Boolean);
 		await app.goto(`/sync/join#${link.split('#').pop()}`);
@@ -219,17 +226,39 @@ describe('the name a browser joins as (da-uyyyg)', () => {
 		}
 	});
 
-	test('two browsers joining one chain, neither typing a name, are named apart alike on every copy: the chain assembles both (da-xijlw)', async () => {
+	test('a browser joins as the name its card offers, its browser and platform, and keeps it as this device’s (da-ec397)', async () => {
+		const native = await nativeCopy(relay);
+		try {
+			await withWallClock(
+				async (app) => {
+					const offered = await ua(app);
+					assert.match(offered, /^Chrome on \w+$/);
+					const { card: c, join } = await card(app, native);
+					await join.click();
+					await c.locator('.done').waitFor();
+					assert.equal((await self(app)).label, offered);
+					assert.equal(await app.page.evaluate(() => localStorage.getItem('datum-device-name')), offered);
+				},
+				{ prepare: relayed(relay) }
+			);
+		} finally {
+			await native.close();
+		}
+	});
+
+	test('two browsers joining one chain, each emptying the name offered, are named apart alike on every copy: the chain assembles both (da-xijlw)', async () => {
 		const native = await nativeCopy(relay);
 		try {
 			await twoBrowsers(async (a, b) => {
 				const first = await card(a, native);
+				await first.name.fill('');
 				await first.join.click();
 				await first.card.locator('.done').waitFor();
 				// Alone on its host, a browser is its host: datum.day.
 				assert.equal((await self(a)).label, 'datum.day');
 
 				const second = await card(b, native);
+				await second.name.fill('');
 				await second.join.click();
 				await second.card.locator('.done').waitFor();
 				// Two on one host and one database: each its database and short id,

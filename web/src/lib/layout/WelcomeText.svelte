@@ -15,6 +15,7 @@
 	import { browser } from '$app/env';
 	import { account } from '#lib/account.ts';
 	import { act } from '#lib/act.ts';
+	import { askDeviceName } from '#lib/confirm.ts';
 	import { labelCheckArgv, renameArgv } from '#lib/calls.ts';
 	import { deviceName } from '#lib/clientId.ts';
 	import { currentDb } from '#lib/database.ts';
@@ -44,7 +45,7 @@
 		signing = true;
 		signFailure = '';
 		try {
-			signSaid = (await passkeySignIn())?.said ?? '';
+			signSaid = (await passkeySignIn(undefined, undefined, askDeviceName))?.said ?? '';
 		} catch (e) {
 			signFailure = (e as Error).message;
 		} finally {

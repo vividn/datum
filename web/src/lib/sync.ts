@@ -52,7 +52,7 @@
 // production reads none, so nothing planted on the origin moves its sync.
 
 import { get, writable, type Readable } from 'svelte/store';
-import { accountArgv, accountReadArgv, accountRecordArgv, accountSealArgv, chainListArgv, endpointKeyArgv, newInviteArgv, renameArgv, syncStatusArgv, unsetRenameArgv, vectorArgv } from './calls.js';
+import { accountArgv, accountReadArgv, accountRecordArgv, accountSealArgv, chainListArgv, endpointKeyArgv, labelCheckArgv, newInviteArgv, renameArgv, syncStatusArgv, unsetRenameArgv, vectorArgv } from './calls.js';
 import { announceHere, onAnyChange } from './changes.js';
 import type { SyncEvent, SyncReport, SyncRequest, TicketAbout } from './syncProtocol.js';
 import { cliError, dbOf, run, type RunResult } from './run.js';
@@ -61,6 +61,7 @@ import { shellSplit } from './shellSplit.js';
 import { account, accountEnv, accountPasskey, keepPasskey, prove, provenPasskey, setAccount } from './account.js';
 import { adminKeyOf, adminPasskey, NO_PRF, prfOffered, signedBy, signIn, type Proof, type Tap } from './passkey.js';
 import { listDatabases } from './databases.js';
+import { offeredDeviceName, setDeviceName } from './clientId.js';
 import { exchangeVault } from './vaultSync.js';
 
 const PULL_MS = 30_000;
@@ -977,15 +978,27 @@ export async function proveSignIn(admins: { key: string; label: string }[]): Pro
  * nothing keeps it after (da-k04lr). The Sync widget's, the welcome's and
  * the gear's, so they say the same (da-zkmjo): what the account record
  * listed and what became of each chain, in one line (da-0u543), and `ok`
- * where each is here or on its way. `tap` as `signedIn` takes it.
+ * where each is here or on its way. `tap` as `signedIn` takes it, and
+ * `device` as `syncAccountRecord` does: asked this device's name before a
+ * chain is joined (da-ec397).
  */
-export async function passkeySignIn(name?: () => Promise<string | null | undefined>, tap?: Tap): Promise<{ said: string; ok: boolean } | null> {
+export async function passkeySignIn(
+	name?: () => Promise<string | null | undefined>,
+	tap?: Tap,
+	device?: DeviceNamer
+): Promise<{ said: string; ok: boolean } | null> {
 	if (!(await prfOffered())) throw new Error(NO_PRF);
 	const label = name && (await name());
 	if (name && !label) return null;
 	const { prf } = await signedIn(label || undefined, undefined, tap);
-	return signInWords(await syncAccountRecord(prf));
+	return signInWords(await syncAccountRecord(prf, device));
 }
+
+/**
+ * What asks this device's name, offering one, and why the last was `refused`: the name typed, empty for none, or
+ * null to join nothing now.
+ */
+export type DeviceNamer = (offered: string, refused?: string) => Promise<string | null>;
 
 /** What a sign-in says of the account record it read (da-0u543). */
 export function signInWords(r: AccountRead): { said: string; ok: boolean } {
@@ -1022,10 +1035,10 @@ export const NO_CHAIN_LIST =
  * admit this copy. No member online, the join is kept and redeemed once one
  * is (da-4qpwf).
  */
-export async function accountJoin(db: string, chain: string, members: string[], prf: string): Promise<SyncReport> {
+export async function accountJoin(db: string, chain: string, members: string[], prf: string, label?: string): Promise<SyncReport> {
 	const invite = JSON.parse(await ran(['--db', db, ...accountArgv(chain)], [`DATUM_ACCOUNT=${prf}`])) as Invite;
 	const ticket = await call<string>(db, { op: 'offer', invite, chain, also: `[${members.join(',')}]` });
-	return syncConnect(db, ticket);
+	return syncConnect(db, ticket, label);
 }
 
 /**
@@ -1088,15 +1101,18 @@ function pkarr(): string {
  * da-6vmak): only signing again keeps the record. `recordSigned` is when the
  * record held was, which the Sync widget offers to renew. What it found
  * (`AccountRead`), read before this device published its own (da-hapmy):
- * a join refused is said there, and the rest go on.
+ * a join refused is said there, and the rest go on. Where it joins any,
+ * `device` asks this device's name first, offering the one kept or the
+ * browser's, and the name it gives is kept and joined as (da-ec397); with
+ * none, the chain assembles one, and cancelled, none is joined.
  */
-export function syncAccountRecord(prf: string): Promise<AccountRead> {
-	const next = recording.then(() => accountRecord(prf));
+export function syncAccountRecord(prf: string, device?: DeviceNamer): Promise<AccountRead> {
+	const next = recording.then(() => accountRecord(prf, device));
 	recording = next.catch(() => {});
 	return next;
 }
 
-async function accountRecord(prf: string): Promise<AccountRead> {
+async function accountRecord(prf: string, device?: DeviceNamer): Promise<AccountRead> {
 	const env = [`DATUM_ACCOUNT=${prf}`];
 	const { name } = JSON.parse(await ran(accountArgv(), env)) as { name: string };
 	const url = `${pkarr()}/${name}`;
@@ -1118,8 +1134,10 @@ async function accountRecord(prf: string): Promise<AccountRead> {
 	if (held) {
 		const read = JSON.parse(await ran(accountReadArgv(held), env)) as { listed: AccountRead['listed']; joins: { chain: string; db: string; members: string[] }[] };
 		found.listed = read.listed;
-		for (const { chain, db, members } of read.joins) {
-			const joined = await accountJoin(db, chain, members, prf).then(
+		const label = device && read.joins.length ? await named(read.joins[0].db, device) : undefined;
+		// Cancelled: none is joined now, and the sign-in says so of each.
+		for (const { chain, db, members } of label === null ? [] : read.joins) {
+			const joined = await accountJoin(db, chain, members, prf, label ?? undefined).then(
 				(report) => ({ report }),
 				(e) => ({ refused: (e as Error).message })
 			);
@@ -1133,6 +1151,26 @@ async function accountRecord(prf: string): Promise<AccountRead> {
 	if (!put.ok) throw new Error(`the account record could not be published (${put.status})`);
 	signedAt.set(signedOf(body));
 	return found;
+}
+
+/**
+ * The name `device` gives: checked as `--label` is, which reads no chain, so once for every join, and kept as
+ * this device's. One the check refuses is asked again with the refusal's words, the passkey's answer still in
+ * hand. Empty is none, the chain assembling one, and keeps the name kept; null is cancelled.
+ */
+async function named(db: string, device: DeviceNamer): Promise<string | undefined | null> {
+	let [offered, refused] = [offeredDeviceName(), undefined as string | undefined];
+	for (;;) {
+		const label = (await device(offered, refused))?.trim();
+		if (label === undefined) return null;
+		if (!label) return undefined;
+		const checked = await run(['--db', db, ...labelCheckArgv(label)]);
+		if (checked.code === 0) {
+			setDeviceName(label);
+			return label;
+		}
+		[offered, refused] = [label, cliError(checked.stderr).message];
+	}
 }
 
 /**
@@ -1235,7 +1273,7 @@ export function suggestedLabel(db: string): string {
 	return `datum.day (${db})`;
 }
 
-/** Redeem `ticket` and sync (`datum sync chain join [--label]`): `label`, or `suggestedLabel`. */
+/** Redeem `ticket` and sync (`datum sync chain join [--label]`): as `label`, or with none as the name the chain assembles (da-xijlw). */
 export function syncConnect(db: string, ticket: string, label?: string): Promise<SyncReport> {
 	return call(db, { op: 'connect', ticket, label });
 }

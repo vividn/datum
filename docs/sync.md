@@ -106,7 +106,10 @@ account's, local, or shared in another chain. «make one your account's» does
 the same for a local database or one in a chain with no admin, and `new
 database` has a toggle, on by default, that makes the new one your account's
 as it is created. Your account's databases are what a device signing in to the
-account finds and joins.
+account finds and joins: before it joins any, it asks this device's name,
+offering the one it was given or its browser and platform («Firefox on
+Android»), and joins as the name given. A join link's card offers the same
+name; emptied, the chain makes one up from what the device runs on.
 The CLI takes the account key alone, `datum sync admin add '{"account":"ed25519:<hex>"}'`,
 only where it is the account signed in there (`DATUM_ACCOUNT`, else `datum sync login`'s): another
 account's is refused while `DATUM_ACCOUNT` names one, and one it cannot prove would lock an open chain
@@ -147,8 +150,11 @@ A terminal signs in by `datum sync login`: it prints a datum.day link, and
 opens it where it can. Open it on this computer or on a phone, sign in with
 the passkey there, and the page sends the account to the waiting CLI over
 the sync relays, sealed to this install's device key, so a CLI on a server
-signs in from a phone's browser. The CLI joins the account's chains as a
-browser does, and keeps in `account` in its data directory, readable by its
+signs in from a phone's browser. On a terminal it asks first for this
+device's name and your username, as `chain join` does, Enter keeping the
+host's name (`--label` and `--user` give them, and a script is asked
+nothing). The CLI joins the account's chains as a browser does, under that
+name, and keeps in `account` in its data directory, readable by its
 user alone, what reads the account's record and nothing that signs: an admin
 act there prints a link for the passkey to approve. `datum sync status` says
 which account it is signed in to, and `datum sync logout` forgets it. Only

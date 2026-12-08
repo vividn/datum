@@ -1547,8 +1547,12 @@ pub enum SyncCommand {
     /// `datum sync login` (da-mzqs4): print, and open where it can, a
     /// datum.day link where a passkey signs in, and wait for the account it
     /// sends sealed to this install's device key; keep it, and join the
-    /// account's chains.
-    Login,
+    /// account's chains, as `label` and `user` where given, else asked on a
+    /// terminal as `chain join` asks (da-ec397).
+    Login {
+        label: Option<String>,
+        user: Option<String>,
+    },
     /// `datum sync logout`: forget the account `login` kept.
     Logout,
     /// Hidden: `datum sync qr <TEXT>` — `TEXT` as a QR code, SVG: the
