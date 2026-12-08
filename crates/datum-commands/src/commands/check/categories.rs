@@ -96,5 +96,5 @@ pub const CATEGORIES: &[(&str, &[&str])] = &[
             "backup_daemon_failed",
         ],
     ),
-    ("db", &["db_malformed"]),
+    ("db", &["db_index", "db_malformed"]),
 ];

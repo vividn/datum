@@ -167,7 +167,7 @@ fn print_info_block(name: Option<&str>, path: &std::path::Path, db: Option<&Db>)
         }
         Ok(Some(c)) => {
             println!(
-                "  file:     {} (check db, {}): SQLite's quick_check found it malformed:",
+                "  file:     {} (check db, {}): SQLite found it malformed:",
                 paint("\x1b[31m", "✗"),
                 at(&c)
             );

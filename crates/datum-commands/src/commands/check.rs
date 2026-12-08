@@ -259,7 +259,7 @@ fn report(args: &CheckArgs, db: &Db) -> Result<(Report, Vec<FixReport>)> {
     }
     // Last, as it reads every page of the file whatever changed.
     if start("db") {
-        checks.push(Check::of("db", db::collect_db(db)));
+        checks.push(Check::of("db", db::collect_db(db, args.fix)));
     }
     examined.checkers = checks.iter().map(|c| c.name).collect();
     // Counted from the slice the last checkers walked, after any `--fix`

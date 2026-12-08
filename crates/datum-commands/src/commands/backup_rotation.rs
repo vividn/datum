@@ -369,7 +369,7 @@ fn rotate(
     // A backup of a file SQLite finds malformed is worth nothing, and its
     // slot would take a good one's place: `check db` first, every page
     // (da-gscd8), and a step that fails it writes nothing.
-    let checked = crate::commands::check::db::check_db(db);
+    let checked = crate::commands::check::db::check_db(db, false);
     anyhow::ensure!(
         checked.said.is_empty(),
         "check db: SQLite's quick_check finds {source_db} malformed, so no backup is written and \

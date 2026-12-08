@@ -1,5 +1,5 @@
 //! da-6dv66, da-rryi4, da-gscd8: `datum check db` asks SQLite of the file. A
-//! page no command's table holds, spoiled, is found by `PRAGMA quick_check`,
+//! page no command's table holds, spoiled, is found by `PRAGMA integrity_check`,
 //! named, and fails it; the same file before the damage is whole. A bare
 //! `datum check` runs every checker, `db` last, each saying as it starts that
 //! it runs, on a terminal alone. `datum db info` shows `check db`'s last
@@ -256,4 +256,56 @@ fn a_readers_check_db_is_said_and_not_kept() {
         "{}",
         said(&info)
     );
+}
+
+/// da-8gztv: an index missing a row passes `quick_check`. `check db` runs
+/// `integrity_check`, names the index and how to rebuild it, and after
+/// `--fix` the next `check db` is clean; the file before the damage is whole.
+#[test]
+fn check_db_names_an_index_missing_a_row_and_fix_rebuilds_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("index.db");
+    assert!(datum(&db, &["occur", "coffee", "-y"]).status.success());
+    assert!(datum(&db, &["check", "db"]).status.success());
+
+    // The index out of the schema while a row changes, then back in.
+    let index = "entries_modify_time_ms";
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let sql = "SELECT rootpage, tbl_name, sql FROM sqlite_schema WHERE name = ?1";
+    let row: (i64, String, String) = conn
+        .query_row(sql, [index], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap();
+    let bump = || {
+        let v: i64 = (conn.query_row("PRAGMA schema_version", [], |r| r.get(0))).unwrap();
+        (conn.execute_batch(&format!("PRAGMA schema_version = {}", v + 1))).unwrap();
+    };
+    conn.execute_batch("PRAGMA writable_schema = ON").unwrap();
+    (conn.execute("DELETE FROM sqlite_schema WHERE name = ?1", [index])).unwrap();
+    bump();
+    conn.execute_batch("UPDATE entries SET modify_time = '2001-01-01T00:00:00Z'")
+        .unwrap();
+    let put = "INSERT INTO sqlite_schema VALUES ('index', ?1, ?2, ?3, ?4)";
+    conn.execute(put, (index, &row.1, row.0, &row.2)).unwrap();
+    bump();
+    conn.execute_batch("PRAGMA writable_schema = OFF").unwrap();
+    let integrity: String = (conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))).unwrap();
+    assert!(
+        integrity.contains(&format!("missing from index {index}")),
+        "{integrity}"
+    );
+    let quick: String = (conn.query_row("PRAGMA quick_check", [], |r| r.get(0))).unwrap();
+    assert_eq!(quick, "ok");
+    drop(conn);
+
+    let found = datum(&db, &["check", "db"]);
+    let text = said(&found);
+    assert!(!found.status.success(), "{text}");
+    assert!(text.contains("db_index"), "{text}");
+    assert!(text.contains(&format!("REINDEX {index}")), "{text}");
+
+    let fixed = datum(&db, &["check", "db", "--fix"]);
+    assert!(fixed.status.success(), "{}", said(&fixed));
+    let again = datum(&db, &["check", "db"]);
+    assert!(again.status.success(), "{}", said(&again));
+    assert!(said(&datum(&db, &["db"])).contains("file:     ✓ (check db, "));
 }
