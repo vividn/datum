@@ -457,9 +457,17 @@ mod tests {
                     && !path.ends_with("tests.rs")
                 {
                     let text = std::fs::read_to_string(&path).unwrap();
-                    // Up to a file's test module.
-                    let text = text.split("#[cfg(test)]").next().unwrap().to_string();
-                    out.push((path, text));
+                    // Up to a file's test module, an inline `mod … {`: not a
+                    // test-only import, fn or `mod tests;` above it (da-tkf3k).
+                    let cut = text
+                        .match_indices("#[cfg(test)]")
+                        .map(|(i, a)| (i, text[i + a.len()..].trim_start()))
+                        .find(|(_, rest)| {
+                            let line = rest.lines().next().unwrap_or("").trim_end();
+                            line.split_whitespace().any(|w| w == "mod") && line.ends_with('{')
+                        })
+                        .map_or(text.len(), |(i, _)| i);
+                    out.push((path, text[..cut].to_string()));
                 }
             }
         }
@@ -499,9 +507,9 @@ mod tests {
 
     /// The writes that still run a closure under the lock (da-8i7f0). Each
     /// one reduced to a [`WriteBatch`] lowers this, and nothing raises it.
-    /// 33 is `sync_rekey`'s, moved out of `db/sync.rs` (da-nfzam), where the
-    /// count stops at a `#[cfg(test)]` import near the top and never saw it.
-    const UNBATCHED: usize = 33;
+    /// 36 counts `db/sync.rs`'s three, which the count missed while it
+    /// stopped at that file's `#[cfg(test)]` import (da-tkf3k).
+    const UNBATCHED: usize = 36;
 
     #[test]
     fn unbatched_writes_only_shrink() {
