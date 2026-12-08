@@ -739,12 +739,6 @@ fn refuse(o: &Opts, flags: &[&str], why: &str) -> Result<()> {
     }
 }
 
-fn unknown(group: &str, word: &str, set: &str) -> ParseError {
-    ParseError::InvalidArg(format!(
-        "unknown {group} subcommand: '{word}' (expected {set})"
-    ))
-}
-
 fn missing(group: &str, set: &str) -> ParseError {
     ParseError::InvalidArg(format!("missing {group} subcommand ({set})"))
 }

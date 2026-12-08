@@ -254,6 +254,13 @@ pub(crate) fn looks_like_flag(tok: &str) -> bool {
     }
 }
 
+/// A group's refusal of a word it does not take, naming the words it does.
+pub(crate) fn unknown(group: &str, word: &str, set: &str) -> ParseError {
+    ParseError::InvalidArg(format!(
+        "unknown {group} subcommand: '{word}' (expected {set})"
+    ))
+}
+
 pub(crate) fn unknown_flag(f: FlagSplit<'_>) -> ParseError {
     match f {
         FlagSplit::Long(n) | FlagSplit::LongAttached(n, _) => {

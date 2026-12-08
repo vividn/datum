@@ -83,9 +83,11 @@ pub(crate) fn parse_db_cmd(tail: &[&str]) -> Result<DbCommand> {
         "import" => Err(ParseError::InvalidArg(
             "unknown db subcommand: 'import' (the legacy import is `db v2import`)".into(),
         )),
-        other => Err(ParseError::InvalidArg(format!(
-            "unknown db subcommand: '{other}'"
-        ))),
+        other => Err(unknown(
+            "db",
+            other,
+            "info|purge|backup|restore|migrate|v2import|config|attachment|rename|ops",
+        )),
     }
 }
 
@@ -172,9 +174,7 @@ pub(crate) fn parse_completions_cmd(tail: &[&str]) -> Result<CompletionsCommand>
         "uninstall" => Ok(CompletionsCommand::Uninstall(chosen)),
         name if chosen.is_none() && tail.len() == 1 => {
             Ok(CompletionsCommand::Script(shell(name).map_err(|_| {
-                ParseError::InvalidArg(format!(
-                    "unknown completions subcommand: '{name}' ({shells}|install|uninstall)"
-                ))
+                unknown("completions", name, &format!("{shells}|install|uninstall"))
             })?))
         }
         _ => Err(unknown_flag(split_flag(tail[1]))),
@@ -313,8 +313,6 @@ pub(crate) fn parse_config_cmd(tail: &[&str]) -> Result<ConfigCommand> {
             }
             Ok(ConfigCommand::Show(args))
         }
-        other => Err(ParseError::InvalidArg(format!(
-            "unknown config subcommand: '{other}'"
-        ))),
+        other => Err(unknown("config", other, "show")),
     }
 }

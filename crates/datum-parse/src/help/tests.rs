@@ -1529,6 +1529,10 @@ fn every_group_expects_the_words_its_usage_gives() {
     let mut checked = Vec::new();
     while let Some(group) = groups.pop() {
         let Some(mut said) = expected(&group) else {
+            // da-rerr2: a group that refuses its word names what it takes.
+            let m = refusal(&format!("{group} {ODD}")).unwrap_or_default();
+            let unread = m.contains(&format!(" subcommand: '{ODD}'"));
+            assert!(!unread, "`datum {group} {ODD}` names no set: {m}");
             continue;
         };
         if checked.contains(&group) {
@@ -1546,12 +1550,26 @@ fn every_group_expects_the_words_its_usage_gives() {
         let given: std::collections::BTreeSet<String> = usage
             .iter()
             .filter_map(|u| u.strip_prefix(&format!("datum {group} ")))
-            .filter_map(|rest| {
-                let w = rest.split(' ').next()?.trim_matches(['[', ']', '(', ')']);
-                let word = !w.is_empty()
-                    && w.chars()
-                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-                (word && !w.starts_with('-')).then(|| w.to_string())
+            .flat_map(|rest| {
+                // A leading choice is each of its words: `<zsh|bash|fish>`,
+                // `[run | status | edit]`.
+                let first = match rest.chars().next() {
+                    Some('[') => rest[1..].split(']').next(),
+                    Some('<') => rest[1..].split('>').next(),
+                    _ => rest.split(' ').next(),
+                };
+                first
+                    .unwrap_or_default()
+                    .split('|')
+                    .map(|w| w.trim().trim_matches(['[', ']', '(', ')']))
+                    .filter(|w| {
+                        !w.is_empty()
+                            && !w.starts_with('-')
+                            && w.chars()
+                                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+                    })
+                    .map(String::from)
+                    .collect::<Vec<_>>()
             })
             .collect();
         // An expected word is one the parser takes, wherever it routes it.

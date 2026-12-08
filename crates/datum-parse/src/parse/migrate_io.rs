@@ -11,9 +11,7 @@ pub(crate) fn parse_migrate_cmd(tail: &[&str]) -> Result<MigrateCommand> {
         "run" => Ok(MigrateCommand::Run),
         "status" => Ok(MigrateCommand::Status),
         "edit" => Ok(MigrateCommand::Edit),
-        other => Err(ParseError::InvalidArg(format!(
-            "unknown migrate subcommand: '{other}'"
-        ))),
+        other => Err(unknown("db migrate", other, "run|status|edit")),
     }
 }
 

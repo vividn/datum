@@ -66,8 +66,10 @@ pub(crate) fn parse_alias_cmd(tail: &[&str]) -> Result<AliasCommand> {
                 _ => AliasCommand::Uninstall { shell },
             })
         }
-        other => Err(ParseError::InvalidArg(format!(
-            "unknown alias subcommand: '{other}'"
-        ))),
+        other => Err(unknown(
+            "alias",
+            other,
+            "show|set|list|remove|install|uninstall",
+        )),
     }
 }

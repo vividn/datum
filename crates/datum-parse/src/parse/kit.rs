@@ -72,8 +72,6 @@ pub(crate) fn parse_kit_cmd(tail: &[&str]) -> Result<KitCommand> {
             let name = require_pos(&positionals(rest)?, "<NAME>")?;
             Ok(KitCommand::Show { name })
         }
-        other => Err(ParseError::InvalidArg(format!(
-            "unknown kit subcommand: '{other}'"
-        ))),
+        other => Err(unknown("kit", other, "install|export|list|uninstall|show")),
     }
 }
