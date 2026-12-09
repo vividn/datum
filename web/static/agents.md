@@ -65,13 +65,16 @@ curl -fsSL https://datum.day/install.sh | sh
 
 Elsewhere, build it from a checkout with Rust's `cargo`: `git clone https://github.com/vividn/datum && cd datum &&
 scripts/install.sh`. Skip the installer's `datum alias install bash >> ~/.bashrc`: that is for a person's shell.
+Both put `datum` in `~/.local/bin` (`DATUM_INSTALL_DIR` for another). If `datum` is then not found, that directory
+is not on your `PATH`: `export PATH="$HOME/.local/bin:$PATH"`, in every new shell if each command starts one.
 
 **Connect to your person's record with an agent code they make you.** Their record lives on their own devices, so
 they let you in; don't make a sync link yourself. Ask them to open datum.day, then **Sync**, **Add agent**: a name for
 you, **read access** (below), then **make read/write code** if you will set up fields and log for them, or **make
 read-only code** if you will only read, and **Copy code**, and to paste you the code. Restore the whole code,
-`datum-agent:` and all, in single quotes, into a database named for them (their first name, as `alex` here, if they gave none; the label the restore prints is your name, not
-the database's), and sync after writing:
+`datum-agent:` and all, in single quotes, into a database named for them: their first name in lowercase, `alex` here. If you don't know it, ask; if they
+would rather not say, name it `person`. Never leave out `--db`, and never use the label the restore prints: that is
+your name, not theirs. Sync after writing:
 
 ```bash,no_run
 datum --db alex sync restore '<CODE>'   # or DATUM_AGENT_CODE=<CODE> in the env, and `datum --db alex sync restore`
@@ -178,6 +181,12 @@ datum --db alex on sleep -d 2026-10-14 -t 00:30   # older notes: -d names the da
 datum --db alex mood 6 tired anxious -d 2026-10-14 -t 21:00   # rating=6, then every word left to words
 ```
 
+Name a field as one lowercase word (`morning_walk`), never a command's name (`stats`, `tail`, `now`): the name alone
+logs it, and a command's name runs the command instead. Before logging, `datum --db alex fields` lists the fields
+they have. A word that is no field yet becomes one the moment it is logged, kind and all, with a button on their
+collect pane: so a typo is a new field. Something they mention with no field yet: ask before making it, then `setup`
+it and log.
+
 Importing a person's notes is one command per entry. `-t` is read in the timezone of the machine running datum;
 if your person lives in another, set theirs for each command (`TZ=America/New_York datum …`). If a note gives no
 time, pick one and tell them which.
@@ -190,7 +199,7 @@ non-zero saying what went wrong.
 ```bash,no_run
 datum --db alex stats coffee --since 2026-10-14 --until 2026-10-20   # a total and a rate over those days
 datum --db alex tail mood -n 200 --json   # {"columns": […], "rows": [{"time": "2026-10-21T19:42:15.829343830+02:00", "field": "mood", "data": {"rating": 6}, …}]}
-datum --db alex tail sleep -n 200 --json  # an on/off field's rows have "state": true (on) or false (off)
+datum --db alex tail sleep -n 200 --json  # an on/off field's rows have "state": true (on) or false (off); a row with a "dur" is a whole stretch
 ```
 
 `stats` gives a total and a rate for a window, not a list per day, and `--week` and `--month` mean the calendar week
@@ -239,14 +248,18 @@ alternative. The **collection** tab has what they need: a **collect** pane with 
 
 ## Times, mistakes, help
 
-- `-t` gives a time (`-t 07:10`, or `-t -20` for twenty minutes ago), `-y` means yesterday, `-d` a day (`-d -1`, or
-  `-d 2026-10-20`). They work on aliases too: `c -t -20`.
+- `-t` gives a time (`-t 07:10`, or `-t -20` or `-t -20m` for twenty minutes ago), `-y` means yesterday, `-d` a day
+  (`-d -1`, or `-d 2026-10-20`). They work on aliases too: `c -t -20`.
+- A length after the field (`20m`, `1h30m`, `8h`) logs a whole stretch that **ends** at the entry's time:
+  `on walk 20m` is the last twenty minutes, and `on sleep -y -t 23:40 8h` is 15:40 to 23:40. To start at the time,
+  put a `+` on it: `on sleep -y -t 23:40 +8h` is 23:40 to 07:40.
 - Each command prints what it wrote: a first line with what it wrote, a new entry by its kind, and the entry's
   id in UTC (`ON/OFF 8ykoo sleep:2026-10-20T21:40:00.000Z`), then the same entry in local time (`-1d 23:40:00+2  sleep  on`, a day back).
 - In `tail` and `now`, `∅●` is a moment whose field was untracked (absent or `IGNORED`) just before it, `●` one
   whose field was tracked. `--json`'s `verb` is the stored shape: `point` a moment, `point-switch` a moment that
   also sets the field's state, `switch` a change, `block` a stretch,
-  `block-switch` a stretch that ends in a new state.
+  `block-switch` a stretch that ends in a new state. A stretch is one row: its `time` is its **end**, `dur` its
+  length (`PT20M`), `state` what held during it (`true` for on), and `following_state` what holds after it.
 - `undo` takes back the last write. `now` shows every field's state, `tail` the latest entries, `help` every
   command (`help setup` for one).
 - A refusal is one line: what failed, why, and the fix. Relay it to your person verbatim, not a summary of it.
