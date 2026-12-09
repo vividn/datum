@@ -179,6 +179,20 @@ pub(super) fn infer_typed_value(
         return Ok(None);
     }
 
+    // `at` is the entry's time whatever a spec declares of a key by that name.
+    let declared = compat
+        .types
+        .filter(|_| path != "at")
+        .and_then(|t| t.get(path))
+        .copied()
+        .or_else(|| KeyType::of_suffix(path));
+    // Free text after `--`, joined by `-S`/`-I`, is stored as typed: no comma
+    // splits it, no word is a number or a literal (da_99ngjevn). A typed key
+    // still reads as its type.
+    if compat.verbatim && declared.is_none() {
+        return Ok(Some(Value::String(value.to_string())));
+    }
+
     // Literal null pass-through: a JSON null, as in v2 (da-revva). The
     // string is `'"null"'`, the JSON-quote escape.
     if value.eq_ignore_ascii_case("null") {
@@ -202,13 +216,7 @@ pub(super) fn infer_typed_value(
         return state.map(Some);
     }
 
-    // `at` is the entry's time whatever a spec declares of a key by that name.
-    let declared = compat
-        .types
-        .filter(|_| path != "at")
-        .and_then(|t| t.get(path))
-        .copied();
-    let Some(ty) = declared.or_else(|| KeyType::of_suffix(path)) else {
+    let Some(ty) = declared else {
         if state_key.is_some() && !compat.string_state {
             return Ok(state_value(value));
         }

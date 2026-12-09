@@ -176,6 +176,41 @@ fn dash_sr_bundle_joins_remainder_into_named_bucket() {
     assert_eq!(extra["notes"], json!("all the rest is one string"));
 }
 
+/// da_99ngjevn: a description after `--` is free text, stored as typed
+/// whatever its punctuation, through an alias as `datum issue … -- …` is
+/// typed; a comment after `--` likewise.
+#[test]
+fn free_text_after_double_dash_round_trips_as_one_string() {
+    let db = fresh_db();
+    run_cli(
+        &[
+            "alias",
+            "set",
+            "issue",
+            "moment issue -k title -SR description",
+        ],
+        &db,
+    )
+    .expect("alias set");
+    let texts = [
+        "about 1,389 rows",
+        "red,blue",
+        "see https://x.io/a?b=1,2,3 now",
+    ];
+    for text in texts {
+        run_cli(&["issue", "t", "--", text], &db).expect("issue -- text");
+        run_cli(&["comment", "issue:_", "--", text], &db).expect("comment -- text");
+    }
+    let entries = datum_core::test_util::logged_entries(&db, "issue");
+    for text in texts {
+        let entry = entries
+            .iter()
+            .find(|e| e.data.as_ref().unwrap()["description"] == json!(text))
+            .unwrap_or_else(|| panic!("no entry describes {text:?}: {entries:#?}"));
+        assert_eq!(entry.data.as_ref().unwrap()["comment"], json!([text]));
+    }
+}
+
 /// `-S` without `-R`/`-C` (da-tcr8): "string the rest" — the user
 /// asked to stringify the remainder, so "the rest" defaults to the
 /// `extra_data` bucket (joined into one string) rather than erroring. This

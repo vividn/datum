@@ -431,7 +431,7 @@ const LOG_FLAGS: &[FlagSpec] = &[
         takes_value: false,
         value_hint: None,
         value_optional: false,
-        summary: "Join remainder positionals into one string (not array)",
+        summary: "Join remainder positionals into one string (not array); after `--`, as typed",
         long_description: None,
         left_override: None,
     },

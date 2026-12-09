@@ -238,6 +238,9 @@ pub(crate) struct Compat<'a> {
     pub(crate) later: Option<&'a BTreeMap<String, bool>>,
     /// See [`DataArgs::string_state`]: a state's words stay as typed.
     pub(crate) string_state: bool,
+    /// A joined remainder holding words after `--`: an untyped key stores it
+    /// as the text typed.
+    pub(crate) verbatim: bool,
 }
 
 /// Resolve `DataArgs` into the final `DatumData` object.
@@ -271,6 +274,7 @@ pub fn handle_log_data_args(args: &DataArgs) -> Result<(DatumData, Option<String
         literal: args.literal,
         later: args.later.as_ref(),
         string_state: args.string_state,
+        verbatim: false,
     };
 
     // Clone the bits we mutate; the input bag is treated as read-only.
@@ -508,7 +512,10 @@ pub fn handle_log_data_args(args: &DataArgs) -> Result<(DatumData, Option<String
                 None,
                 true,
                 false,
-                compat,
+                Compat {
+                    verbatim: verbatim_left > 0,
+                    ..compat
+                },
             )?;
         } else {
             for rem in &remainder_data {
@@ -950,6 +957,53 @@ mod tests {
                 .as_object()
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn joined_words_after_double_dash_are_text_as_typed() {
+        // da_99ngjevn: no comma splits free text after `--`, nor is a word
+        // of it a number; before `--` the comma rule stands.
+        let joined = |key: Option<&str>, words: &[&str], after_dashes: bool| {
+            let mut a = args();
+            a.string_remainder = key.is_some();
+            a.string_state = key.is_none();
+            a.remainder = key.map(Into::into);
+            let words = words.iter().map(|w| w.to_string()).collect();
+            *if after_dashes {
+                &mut a.verbatim
+            } else {
+                &mut a.data
+            } = words;
+            run(a)
+        };
+        let d = Some("description");
+        for (words, text) in [
+            (&["about", "1,389", "rows"][..], "about 1,389 rows"),
+            (&["1,389"], "1,389"),
+            (&["red,blue"], "red,blue"),
+            (
+                &["see", "https://x.io/a?b=1,2,3"],
+                "see https://x.io/a?b=1,2,3",
+            ),
+            (&["null"], "null"),
+        ] {
+            assert_eq!(joined(d, words, true)["description"], json!(text));
+        }
+        assert_eq!(
+            joined(None, &["red,blue"], true)["state"],
+            json!({"id": "red,blue"})
+        );
+        assert_eq!(
+            joined(d, &["red,blue"], false)["description"],
+            json!(["red", "blue"])
+        );
+        // A key that has a type still reads as it.
+        let mut a = args();
+        a.string_remainder = true;
+        a.remainder = Some("count".into());
+        a.types.insert("count".into(), KeyType::Number);
+        a.verbatim = vec!["12".into()];
+        assert_eq!(run(a)["count"], json!(12));
     }
 
     // ── -I / --string-state (da-vo0y Feature 1) ─────────────────────────
