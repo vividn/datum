@@ -897,7 +897,8 @@ pub(crate) fn parse_update_payload(
 /// sends them, a record's or a remark's into its state, any other's nowhere: `update
 /// environment:outside:_ inside 4` is `state=inside dur=4`. Each slot is
 /// optional, so an update sets only what it is given. With no bare word
-/// nothing changes.
+/// nothing changes. Under `-C` (and so `comment`) every bare word is the
+/// comment's, and no slot takes one (da_l6pswzr1).
 fn by_layout(
     data_args: &mut datum_parse::input::data_args::DataArgs,
     spec: &datum_core::field_spec::FieldSpec,
@@ -906,6 +907,9 @@ fn by_layout(
     use datum_core::action::Action;
     use datum_parse::input::split_key_value;
     use datum_parse::spec_keys::{parse_key_decl, KeyKind};
+    if comment_remainder {
+        return;
+    }
     let mut bare = data_args
         .data
         .iter()
@@ -934,9 +938,6 @@ fn by_layout(
     }
     if crate::commands::log_core::dur_bearing(spec.verb) && !named.iter().any(|k| k == "dur") {
         data_args.keys.push("dur=".to_string());
-    }
-    if comment_remainder {
-        return;
     }
     let remainder = spec.spec_remainder();
     if remainder.key.is_some() {

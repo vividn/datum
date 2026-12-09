@@ -272,3 +272,28 @@ fn words_after_a_bare_double_dash_are_as_typed() {
         (Some(json!(-5)), Some(json!("end")))
     );
 }
+
+/// `comment`'s words are the comment on a field with states too, never
+/// its state or duration slots (da_l6pswzr1).
+#[test]
+fn comment_on_a_change_takes_every_word() {
+    let db = fresh_db();
+    run_cli(
+        &[
+            "setup",
+            "lamp",
+            "--add-state",
+            "lit",
+            "--add-state",
+            "dark",
+            "--only-listed-states",
+        ],
+        &db,
+    )
+    .unwrap();
+    run_cli(&["change", "lamp", "lit", "-y"], &db).unwrap();
+    run_cli(&["comment", "lamp:_", "the", "bulb", "flickered"], &db).unwrap();
+    assert_eq!(comments(&db, "lamp"), [json!(["the bulb flickered"])]);
+    let e = &logged_entries(&db, "lamp")[0];
+    assert_eq!(e.state, Some(json!("lit")));
+}
