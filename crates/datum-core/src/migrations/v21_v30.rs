@@ -12,11 +12,11 @@ use crate::error::{DatumError, Result};
 /// SQL expression deriving epoch-ms from the RFC3339 `modify_time` string.
 /// Kept in one place so the generated column (migration + schema.sql) and any
 /// future reader agree on the metric. `unixepoch(.., 'subsec')` returns
-/// fractional seconds; ×1000 + truncating CAST yields milliseconds. The push
-/// pipeline uses this metric for BOTH the watermark filter and the watermark
-/// it advances to, so the (sub-millisecond) float deviation from chrono's
-/// `timestamp_millis` is self-consistent and cannot skip a row.
-const MODIFY_TIME_MS_EXPR: &str = "CAST(unixepoch(modify_time, 'subsec') * 1000 AS INTEGER)";
+/// fractional seconds; ×1000 + truncating CAST yields milliseconds. A float,
+/// which SQLite builds rounded differently: v87→v88 replaces it
+/// ([`super::v81_v90::MODIFY_TIME_MS_INT`], da-gnaow1t0).
+pub(super) const MODIFY_TIME_MS_EXPR: &str =
+    "CAST(unixepoch(modify_time, 'subsec') * 1000 AS INTEGER)";
 
 /// da-8y2q.5: drop the materialized-derived-alias scheme. The
 /// `aliases.derived_from_field` column tagged rows that mirrored a

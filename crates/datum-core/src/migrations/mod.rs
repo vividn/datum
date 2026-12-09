@@ -64,7 +64,7 @@ use v81_v90::*;
 /// lifts the previous version to the new one. The invariant is that a DB
 /// at any version in `[1, CURRENT_SCHEMA_VERSION]` can be migrated to the
 /// current shape by walking [`MIGRATIONS`] in order.
-pub const CURRENT_SCHEMA_VERSION: u32 = 87;
+pub const CURRENT_SCHEMA_VERSION: u32 = 88;
 
 /// The migrations, each by its `to`, past which a copy below their schema
 /// can no longer sync (da-ryhmi): one that changes the shape of what syncs,
@@ -737,5 +737,12 @@ pub const MIGRATIONS: &[Migration] = &[
         summary: "sync_forks: a second op one endpoint signed at a seq held, which refuses its ops from that seq on (da-nfzam)",
         apply: m86_to_87_sync_forks,
         down: down_87_to_86_sync_forks,
+    },
+    Migration {
+        from: 87,
+        to: 88,
+        summary: "entries.modify_time_ms in integer arithmetic, so every SQLite build indexes one value (da-gnaow1t0). Local",
+        apply: m87_to_88_modify_time_ms_int,
+        down: down_88_to_87_modify_time_ms_int,
     },
 ];

@@ -129,13 +129,21 @@ CREATE TABLE IF NOT EXISTS entries (
     extra_metadata TEXT,
 
     -- da-x3da: epoch-ms of `modify_time`, derived (not stored input) so it
-    -- always tracks the RFC3339 source. VIRTUAL + the index below let sync
-    -- push filter `WHERE modify_time_ms > ?` instead of scanning every row.
-    -- `unixepoch(.., 'subsec')` gives fractional seconds; ×1000 + truncating
-    -- CAST yields ms. The push watermark uses this same metric on both ends,
-    -- so its sub-ms float deviation from chrono is self-consistent.
+    -- always tracks the RFC3339 source. VIRTUAL + the index below let a
+    -- reader seek the recently touched rows (field frecency and recency,
+    -- completion's order) instead of scanning every row.
+    -- Integer arithmetic alone (da-gnaow1t0): the whole seconds of the
+    -- time with its fraction cut out, ×1000, plus the fraction's first three
+    -- digits, so every SQLite build indexes the value chrono's
+    -- `timestamp_millis` gives. A float (unixepoch's subsec) rounded differently
+    -- across builds, and an index read as missing rows after an upgrade.
     modify_time_ms INTEGER GENERATED ALWAYS AS
-        (CAST(unixepoch(modify_time, 'subsec') * 1000 AS INTEGER)) VIRTUAL,
+        ((unixepoch(substr(modify_time, 1, instr(modify_time || '.', '.') - 1)
+        || ltrim(substr(modify_time, instr(modify_time || '.', '.') + 1), '0123456789')) * 1000
+        + CAST(substr(substr(modify_time, instr(modify_time || '.', '.') + 1,
+        (length(modify_time) - instr(modify_time || '.', '.')
+        - length(ltrim(substr(modify_time, instr(modify_time || '.', '.') + 1), '0123456789'))))
+        || '00', 1, 3) AS INTEGER))) VIRTUAL,
 
     -- da-05rkv: what the entry's ops leave contested (JSON, per key each
     -- side's value, device, HLC and op), derived by the sync fold so every
@@ -289,9 +297,8 @@ CREATE INDEX IF NOT EXISTS entries_content_hash
 -- Filter by stored verb (e.g. "only switch events in this window").
 CREATE INDEX IF NOT EXISTS entries_verb ON entries (verb);
 
--- da-x3da: sync push filters `WHERE modify_time_ms > <watermark>`. Indexing
--- the virtual generated column materializes the computed epoch-ms so the
--- range filter is a b-tree seek instead of a full-table scan.
+-- da-x3da: `WHERE modify_time_ms >= <horizon>` (field frecency and recency)
+-- is a b-tree seek on the computed epoch-ms instead of a full-table scan.
 CREATE INDEX IF NOT EXISTS entries_modify_time_ms
     ON entries (modify_time_ms);
 

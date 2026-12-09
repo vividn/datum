@@ -373,8 +373,9 @@ mod tests {
     /// Extracts column names from the `CREATE TABLE ... entries (...)`
     /// body: one column definition per line, skipping comments,
     /// continuation lines, table-level constraints, and generated columns
-    /// (`modify_time_ms` is a VIRTUAL derivation of `modify_time` for sync
-    /// filtering — derived data, not part of the engineering dump).
+    /// (`modify_time_ms` is a VIRTUAL derivation of `modify_time` for the
+    /// frecency, recency and completion readers — derived data, not part of
+    /// the engineering dump).
     fn entries_table_columns() -> Vec<String> {
         let sql = include_str!("../../../datum-core/src/schema.sql");
         const HEADER: &str = "CREATE TABLE IF NOT EXISTS entries (";

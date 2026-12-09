@@ -3,7 +3,7 @@
 //! New migrations land here. When `CURRENT_SCHEMA_VERSION` crosses 90,
 //! start `v91_v100.rs` rather than growing this file.
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 use super::support::{has_column, table_exists};
 
@@ -182,4 +182,74 @@ pub(super) fn m86_to_87_sync_forks(conn: &Connection) -> Result<()> {
 pub(super) fn down_87_to_86_sync_forks(conn: &Connection) -> Result<()> {
     conn.execute_batch("DROP TABLE IF EXISTS sync_forks;")?;
     Ok(())
+}
+
+/// `modify_time_ms` in integer arithmetic alone (da-gnaow1t0): the whole
+/// seconds of `modify_time` with its fraction cut out, ×1000, plus the
+/// fraction's first three digits. schema.sql spells it byte for byte.
+pub(super) const MODIFY_TIME_MS_INT: &str =
+    "(unixepoch(substr(modify_time, 1, instr(modify_time || '.', '.') - 1)
+        || ltrim(substr(modify_time, instr(modify_time || '.', '.') + 1), '0123456789')) * 1000
+        + CAST(substr(substr(modify_time, instr(modify_time || '.', '.') + 1,
+        (length(modify_time) - instr(modify_time || '.', '.')
+        - length(ltrim(substr(modify_time, instr(modify_time || '.', '.') + 1), '0123456789'))))
+        || '00', 1, 3) AS INTEGER))";
+
+/// Swap `modify_time_ms`'s expression `from` → `to` in the stored `entries`
+/// DDL and build its index again. The column is VIRTUAL, so no row holds
+/// it: only the index does, which the REINDEX writes under the new one.
+fn swap_modify_time_ms(conn: &Connection, from: &str, to: &str) -> Result<()> {
+    let sql: Option<String> = conn
+        .query_row(
+            "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'entries'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(sql) = sql.filter(|s| s.contains(from)) else {
+        return Ok(());
+    };
+    let v: i64 = conn.query_row("PRAGMA schema_version", [], |r| r.get(0))?;
+    conn.execute_batch("PRAGMA writable_schema = 1;")?;
+    conn.execute(
+        "UPDATE sqlite_schema SET sql = ?1 WHERE type = 'table' AND name = 'entries'",
+        [sql.replace(from, to)],
+    )?;
+    conn.execute_batch(&format!(
+        "PRAGMA schema_version = {}; PRAGMA writable_schema = 0;",
+        v + 1
+    ))?;
+    if conn
+        .query_row(
+            "SELECT 1 FROM sqlite_schema WHERE name = 'entries_modify_time_ms'",
+            [],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some()
+    {
+        conn.execute_batch("REINDEX entries_modify_time_ms;")?;
+    }
+    Ok(())
+}
+
+/// da-gnaow1t0: `modify_time_ms` went through a float, which SQLite builds
+/// rounded differently (`…05.999696599` was 1780617005999 under one and
+/// …006000 under another), so an index one build wrote read as missing rows
+/// to the next. Local: the column is derived and never synced.
+pub(super) fn m87_to_88_modify_time_ms_int(conn: &Connection) -> Result<()> {
+    swap_modify_time_ms(
+        conn,
+        super::v21_v30::MODIFY_TIME_MS_EXPR,
+        MODIFY_TIME_MS_INT,
+    )
+}
+
+/// Reverse v87→v88: the float expression again.
+pub(super) fn down_88_to_87_modify_time_ms_int(conn: &Connection) -> Result<()> {
+    swap_modify_time_ms(
+        conn,
+        MODIFY_TIME_MS_INT,
+        super::v21_v30::MODIFY_TIME_MS_EXPR,
+    )
 }
