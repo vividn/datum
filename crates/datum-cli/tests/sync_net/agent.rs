@@ -683,3 +683,26 @@ fn a_restore_below_a_sync_floor_names_the_datum_the_member_runs() {
     assert!(!out.status.success(), "{said}");
     assert!(!said.contains("restore the code again"), "{said}");
 }
+
+/// A copy in no chain starts one for its code, saying so in a line, as
+/// datum.day does (da_lopbl2e3): `chain invite`, the only way in before,
+/// serves until redeemed.
+#[test]
+fn a_code_on_a_copy_in_no_chain_starts_its_chain() {
+    let a = Copy::new();
+    a.ok(&["occur", "coffee"]);
+    let out = a.run(&["sync", "chain", "agent", "--level", "full", "--write"]);
+    let (said, told) = (
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    assert!(out.status.success(), "{told}");
+    assert!(
+        said.lines().any(|l| l.starts_with("datum-agent:")),
+        "{said}"
+    );
+    assert!(told.contains("started sync chain"), "{told}");
+    let chain: serde_json::Value =
+        serde_json::from_str(&a.ok(&["sync", "chain", "list", "--json"])).unwrap();
+    assert!(!chain["chain"].is_null(), "{chain}");
+}

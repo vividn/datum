@@ -9,8 +9,9 @@ use datum_core::db::chain::{self, Role};
 use datum_core::db::Db;
 use serde_json::json;
 
-use super::sync::{caps, checked, local, sign_all, NO_CHAIN};
+use super::sync::{caps, checked, invite, local, sign_all};
 use crate::args::SyncFilter;
+use std::time::Duration;
 
 /// What a restored copy's last line says, since its sandbox keeps nothing.
 const AFTER: &str =
@@ -36,8 +37,17 @@ pub(super) fn agent(
     admin_key: Option<&str>,
     json_out: bool,
 ) -> Result<()> {
-    let chain = db.sync_chain()?;
-    ensure!(chain.exists() && chain.dissolved().is_none(), NO_CHAIN);
+    let mut chain = db.sync_chain()?;
+    // A code needs a chain: a copy in none starts one, as datum.day does
+    // (da_lopbl2e3). Only an invite starts one, and this one is never shown,
+    // so it admits no one: a reader's, lapsing at once (da-ca5r3).
+    if !chain.exists() || chain.dissolved().is_some() {
+        let reader = caps(db, Role::Reader, None)?;
+        invite(db, Duration::ZERO, admin_key, reader, None, false)?;
+        #[cfg(feature = "net")]
+        super::sync_daemon::auto_install(db);
+        chain = db.sync_chain()?;
+    }
     let label = checked(label.trim().into())?;
     ensure!(
         !label.is_empty(),
