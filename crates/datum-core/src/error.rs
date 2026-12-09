@@ -85,6 +85,15 @@ pub enum DatumError {
     #[error("No previous documents to refer to — touch a document first")]
     NoLastDocsRef,
 
+    /// `_LAST` names entries, none of them live: the last write was undone
+    /// or deleted since (da_c4qp7gec). A bare command defaults to `_LAST`,
+    /// so the message says what it is and the way out.
+    #[error(
+        "nothing to act on: the last write (_LAST) was undone or deleted; \
+         name an entry: _ (the newest), a hid, or field:time"
+    )]
+    LastDocsGone,
+
     /// A replace pinned to the live set its counts were taken from
     /// (`Db::replace_entries`' `if_unchanged`) found a different one.
     #[error("the database changed since its fingerprint was taken")]

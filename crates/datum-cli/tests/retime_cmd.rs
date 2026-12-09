@@ -613,3 +613,27 @@ fn retime_a_day_back_keeps_the_entrys_clock_and_d_makes_it_all_day() {
     assert_eq!(after.utc, utc("2026-10-24T22:00:00Z"));
     assert_eq!(after.uncertainty.as_deref(), Some("P1D"));
 }
+
+/// da_c4qp7gec: after an undo `_LAST` names only the undone entry, so a bare
+/// command, which defaults to it, says so and how to name one instead.
+#[test]
+fn bare_commands_after_an_undo_say_the_last_write_was_undone() {
+    let db = fresh_db();
+    run_cli(&["switch", "mood", "calm", "-y", "-t", "09:00"], &db).unwrap();
+    run_cli(&["switch", "mood", "tired", "-y", "-t", "15:00"], &db).unwrap();
+    run_cli(&["undo"], &db).unwrap();
+    for argv in [
+        &["retime", "-y"][..],
+        &["rekey", "a=b"],
+        &["update", "a=1"],
+        &["get"],
+        &["comment", "_LAST", "hi"],
+    ] {
+        let msg = run_cli(argv, &db).unwrap_err().to_string();
+        assert!(
+            msg.contains("the last write (_LAST) was undone"),
+            "{argv:?}: {msg}"
+        );
+        assert!(msg.contains("name an entry"), "{argv:?}: {msg}");
+    }
+}

@@ -150,6 +150,9 @@ pub fn resolve_quickid(db: &Db, pattern: &str) -> Result<Vec<Entry>> {
                 out.push(entry);
             }
         }
+        if out.is_empty() && !reference.hids.is_empty() {
+            return Err(DatumError::LastDocsGone);
+        }
         return Ok(out);
     }
 
