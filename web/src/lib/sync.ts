@@ -159,12 +159,18 @@ function reportLine(r: SyncReport): string {
 	return r.floor ?? `${r.label}: sent ${r.sent}${ofThem(r)}, got ${r.got}, conflicts ${r.conflicts}, ${r.verify}`;
 }
 
-/** What of `sent` is no entry's change, as the wire crate's `of_them` says it: ` (1 spec, 2 chain records)`. */
+/** What `sent` is, where any of it is no entry's change, as the wire crate's `of_them` says it: ` (1 entry, 1 spec, 2 chain records)` (da_bde7c0bb). */
 function ofThem(r: SyncReport): string {
-	const said = ([[r.sent_specs ?? 0, 'spec'], [r.sent_records ?? 0, 'chain record']] as const)
-		.filter(([n]) => n > 0)
-		.map(([n, what]) => `${n} ${what}${n === 1 ? '' : 's'}`);
-	return said.length ? ` (${said.join(', ')})` : '';
+	const specs = r.sent_specs ?? 0;
+	const records = r.sent_records ?? 0;
+	if (specs + records === 0) return '';
+	const kinds = [
+		[Math.max(0, r.sent - specs - records), 'entry', 'entries'],
+		[specs, 'spec', 'specs'],
+		[records, 'chain record', 'chain records']
+	] as const;
+	const said = kinds.filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+	return ` (${said.join(', ')})`;
 }
 
 const states = writable<Record<string, SyncState>>({});

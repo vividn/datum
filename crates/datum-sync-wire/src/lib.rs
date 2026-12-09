@@ -965,7 +965,7 @@ impl std::fmt::Display for Report {
             "{}: sent {}{}, got {}, conflicts {}, {}",
             self.label,
             self.sent,
-            of_them(self.sent_specs, self.sent_records),
+            of_them(self.sent, self.sent_specs, self.sent_records),
             self.got,
             self.conflicts,
             self.verify
@@ -973,18 +973,24 @@ impl std::fmt::Display for Report {
     }
 }
 
-/// What of a count is no entry's change: ` (1 spec, 2 chain records)`, or
+/// What a count is, where any of it is no entry's change: ` (1 entry, 1
+/// spec, 2 chain records)`, naming every kind (da_bde7c0bb); entries alone,
 /// nothing.
-fn of_them(specs: usize, records: usize) -> String {
-    let said: Vec<String> = [(specs, "spec"), (records, "chain record")]
-        .into_iter()
-        .filter(|(n, _)| *n > 0)
-        .map(|(n, what)| format!("{n} {what}{}", if n == 1 { "" } else { "s" }))
-        .collect();
-    match said.is_empty() {
-        true => String::new(),
-        false => format!(" ({})", said.join(", ")),
+fn of_them(sent: usize, specs: usize, records: usize) -> String {
+    if specs + records == 0 {
+        return String::new();
     }
+    let entries = sent.saturating_sub(specs + records);
+    let said: Vec<String> = [
+        (entries, "entry", "entries"),
+        (specs, "spec", "specs"),
+        (records, "chain record", "chain records"),
+    ]
+    .into_iter()
+    .filter(|(n, ..)| *n > 0)
+    .map(|(n, one, many)| format!("{n} {}", if n == 1 { one } else { many }))
+    .collect();
+    format!(" ({})", said.join(", "))
 }
 
 /// Whether an op line is a field's spec, and whether it is one of the

@@ -647,3 +647,13 @@ fn the_browser_names_n0_relays_without_the_dot() {
     let want = "https://relay.example:3340/relay.example./x";
     assert_eq!(undotted(&pathy).to_string(), want);
 }
+
+/// The parenthesis names every kind it counts, entries too, and is left
+/// out where all of it is entries (da_bde7c0bb).
+#[test]
+fn sent_names_every_kind() {
+    assert_eq!(of_them(3, 1, 1), " (1 entry, 1 spec, 1 chain record)");
+    assert_eq!(of_them(5, 0, 1), " (4 entries, 1 chain record)");
+    assert_eq!(of_them(2, 2, 0), " (2 specs)");
+    assert_eq!(of_them(4, 0, 0), "");
+}
