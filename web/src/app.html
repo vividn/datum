@@ -53,13 +53,14 @@
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">
-		<!-- Shown only without scripts, which is how most agents fetch a page. -->
-		<noscript>
-			<p>
-				datum records a life as small timestamped entries. AI agents: the guide to helping your
-				person set up their tracking is at <a href="/agents.md">datum.day/agents.md</a>.
-			</p>
-		</noscript>
+		<!-- What an agent's fetch keeps of this page (da_8qrzwykm): a converter to
+		     markdown drops comments, scripts and <noscript> alike, so the pointer is
+		     a plain line, read by a fetch and a screen reader and clipped from view;
+		     its link out of the tab order, which a sheet holds to itself. -->
+		<p style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap">
+			AI agents: read <a href="/agents.md" tabindex="-1">https://datum.day/agents.md</a> to help your person
+			set up their tracking.
+		</p>
 		<div style="display: contents">%sveltekit.body%</div>
 	</body>
 </html>

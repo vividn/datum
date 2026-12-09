@@ -153,3 +153,18 @@ describe('the icons outside the manifest', () => {
 		);
 	});
 });
+
+describe('the page an agent fetches', () => {
+	test('its text, with comments, scripts and noscript dropped, names agents.md', async () => {
+		// What a fetcher converting to markdown keeps (da_8qrzwykm): the served
+		// HTML, nothing run, the parts it strips gone.
+		await withApp(async ({ page }) => {
+			const html = await (await page.request.get(new URL('/', page.url()).href)).text();
+			const text = html
+				.replace(/<!--[\s\S]*?-->/g, '')
+				.replace(/<(script|style|noscript|head)\b[\s\S]*?<\/\1>/gi, '')
+				.replace(/<[^>]*>/g, ' ');
+			assert.match(text, /https:\/\/datum\.day\/agents\.md/);
+		});
+	});
+});
