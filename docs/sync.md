@@ -126,7 +126,8 @@ admin's before it admits the device. Like any join, it waits until a member is
 online. Without PRF, invites are the way in.
 
 Which chains to join, a device signed in learns from the account's record:
-a small record published under the account key to n0's pkarr relay, which
+a small record published under the account key to two pkarr relays, datum's
+own and n0's, so either being down loses nothing, which
 anyone can fetch and only the account's devices can read, since it is
 encrypted with a second key derived from the passkey's secret. It lists each
 chain the account is an admin of, the database it is in and a member or a few
@@ -134,10 +135,11 @@ to reach it through. Signing in reads it and joins each chain this device is
 not in, into a database of the same name (or `<name>-2` where that one holds
 data of its own); a device publishes it again with its own chains whenever
 the passkey is asked: at a sign-in, and at each approval, a chain's start
-among them. It holds about ten chains. The relay keeps it for 7 days after
-it was signed, and sending it again does not extend that: only signing it
-again does. So from day 5 the Sync widget of a signed-in tab says when the
-record lapses, with a button that asks your passkey once and signs it again.
+among them. It holds about ten chains. datum's relay keeps it for a year
+after it was signed and n0's for 7 days, and sending it again does not extend
+that: only signing it again does. So two days before it lapses the Sync widget
+of a signed-in tab says when, with a button that asks your passkey once and
+signs it again.
 Once it has lapsed, the widget says so wherever a chain on this device is
 your account's, and the same button publishes it again, as does the next
 sign-in or approval on any device of the account. A terminal's `datum sync

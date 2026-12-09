@@ -808,9 +808,10 @@ fn next_look(refused: bool, again: &mut Duration) -> Duration {
 }
 
 /// How often the daemon renews the account's chain list on the relay: a
-/// day, so a daemon down for days still renews before the relay's week.
+/// day, so a daemon down for days still renews before n0's relay's week
+/// (ours keeps it a year, da-7rvvleun).
 const RENEW_EVERY: Duration = Duration::from_secs(24 * 3600);
-const _: () = assert!(RENEW_EVERY.as_secs() * 5 <= super::sync::RECORD_KEPT_SECS);
+const _: () = assert!(RENEW_EVERY.as_secs() * 5 <= datum_core::db::account::WEEK_SECS);
 
 /// The account's chain list renewed, `path` the database to list from
 /// first; signed in to no account, nothing. What it did goes to the log.
@@ -844,7 +845,7 @@ fn run() -> Result<()> {
     loop {
         let (found, refused) = looked();
         // The account's chain list, re-signed daily where this process holds
-        // the PRF output, well inside the relay's 7 days (da-j4e60).
+        // the PRF output, well inside n0's relay's 7 days (da-j4e60, da-7rvvleun).
         if renewed.is_none_or(|t| t.elapsed() >= RENEW_EVERY) {
             if let Some((_, path)) = found.first() {
                 renewed = Some(std::time::Instant::now());

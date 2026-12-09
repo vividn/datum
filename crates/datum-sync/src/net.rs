@@ -906,7 +906,8 @@ impl Agent {
 /// link to open first; each message to `opens`, whose refusal the page is
 /// told, until one is taken or `limit` passes. Then the account record, by
 /// the account's public key `record_of` gives, from the pkarr relay
-/// (`DATUM_SYNC_PKARR`, else n0's): the relay's body, or why none was read.
+/// (`DATUM_SYNC_PKARR`, else ours then n0's, the newest): the relay's body,
+/// or why none was read.
 pub fn login<T>(
     secret: [u8; 32],
     nonce: &str,
@@ -926,16 +927,36 @@ pub fn login<T>(
             .await
             .map_err(|_| anyhow!("no sign-in came within {} minutes", limit.as_secs() / 60))??;
         let record = async {
-            use iroh::address_lookup::{PkarrRelayClient, N0_DNS_PKARR_RELAY_PROD};
-            let url = std::env::var("DATUM_SYNC_PKARR")
-                .unwrap_or_else(|_| N0_DNS_PKARR_RELAY_PROD.into());
-            let client = PkarrRelayClient::new(
-                url.parse().context("DATUM_SYNC_PKARR")?,
-                ep.tls_config().clone(),
-                ep.dns_resolver()?.clone(),
-            );
+            use iroh::address_lookup::PkarrRelayClient;
             let key = iroh::PublicKey::from_bytes(&record_of(&taken))?;
-            Ok(client.resolve(key).await?.to_relay_payload())
+            // Every relay, ours first (da-7rvvleun): the newest the account
+            // signed wins, one that fails is passed over, and an error only
+            // where all did.
+            let (mut newest, mut failed) = (None::<(u64, Vec<u8>)>, None);
+            for r in datum_core::db::account::pkarr_relays() {
+                let client = PkarrRelayClient::new(
+                    r.url.parse().context("DATUM_SYNC_PKARR")?,
+                    ep.tls_config().clone(),
+                    ep.dns_resolver()?.clone(),
+                );
+                match client.resolve(key).await {
+                    Ok(p) => {
+                        let body = p.to_relay_payload().to_vec();
+                        let Some(at) = datum_core::db::account::verified(&body, key.as_bytes())
+                        else {
+                            continue;
+                        };
+                        if newest.as_ref().is_none_or(|(n, _)| *n < at) {
+                            newest = Some((at, body));
+                        }
+                    }
+                    Err(e) => failed = failed.or(Some(anyhow::Error::from(e))),
+                }
+            }
+            newest.map(|(_, body)| body).ok_or_else(|| {
+                failed
+                    .unwrap_or_else(|| anyhow!("no pkarr relay holds a record the account signed"))
+            })
         }
         .await;
         ep.close().await;

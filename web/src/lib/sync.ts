@@ -1023,10 +1023,10 @@ export const NO_CHAINS_LISTED =
 
 /**
  * A sign-in that found no chain list on the relay (da-hapmy), its two causes: a chain is listed only once the
- * account is its admin, and the list lapses 7 days after its signing (vividn's was the first, 2026-12-02).
+ * account is its admin, and the list lapses after its signing: a year on datum's relay, 7 days on n0's (vividn's was the first, 2026-12-02; da-7rvvleun).
  */
 export const NO_CHAIN_LIST =
-	'Signed in, but the relay listed no chains of this account, so none from another device was joined. A chain is listed once this account is its admin («Use login key as admin» in Sync on a device that has it), and the list lapses 7 days after it was last renewed («Renew with passkey» there). Then sign in here again.';
+	'Signed in, but the relay listed no chains of this account, so none from another device was joined. A chain is listed once this account is its admin («Use login key as admin» in Sync on a device that has it), and the list lapses a year after it was last renewed («Renew with passkey» there). Then sign in here again.';
 
 /**
  * Join `chain`, the signed-in account's, into `db` with no other device's
@@ -1066,24 +1066,77 @@ export interface AccountRead {
 	joined: { chain: string; db: string; report?: SyncReport; refused?: string }[];
 }
 
-/** n0's pkarr relay (iroh's `N0_DNS_PKARR_RELAY_PROD`); a test names its own as `datum.pkarrRelay`. */
-const PKARR = 'https://dns.iroh.link/pkarr';
+/**
+ * The pkarr relays, read in this order (da-7rvvleun): datum's own, which keeps a record a year past its
+ * signing, then n0's (iroh's `N0_DNS_PKARR_RELAY_PROD`), which keeps it 7 days (iroh-dns-server's
+ * `eviction`). Spelled as `DATUM_SYNC_PKARR` is, `URL[#days],…`, 7 days where unsaid; a test names its own
+ * as `datum.pkarrRelay`.
+ */
+const PKARR = 'https://pkarr.datum.day/pkarr#365,https://dns.iroh.link/pkarr';
 let recording: Promise<unknown> = Promise.resolve();
-/** How long n0's relay keeps the record past its signing (iroh-dns-server's `eviction`, 7 days). */
-export const RECORD_KEPT_MS = 7 * 86_400_000;
-const signedAt = writable<number | null | undefined>(undefined);
-/** When the account record the relay holds was signed (ms); null where it holds none, undefined until read. */
-export const recordSigned: Readable<number | null | undefined> = signedAt;
+const lapsesAt = writable<number | null | undefined>(undefined);
+/** When the account record the relays hold lapses on the last of them (ms); null where none holds one, undefined until read. */
+export const recordLapses: Readable<number | null | undefined> = lapsesAt;
 /** A relay body's signed time, ms: `sig ‖ time ‖ packet`, the time 8 bytes of µs. */
 const signedOf = (hex: string): number => Number(BigInt(`0x${hex.slice(128, 144)}`) / 1000n);
 
-function pkarr(): string {
-	if (!__DATUM_TEST_LEVERS__) return PKARR;
+function pkarrs(): { url: string; keptMs: number }[] {
+	let list = PKARR;
 	try {
-		return localStorage.getItem('datum.pkarrRelay') ?? PKARR;
+		if (__DATUM_TEST_LEVERS__) list = localStorage.getItem('datum.pkarrRelay') ?? PKARR;
 	} catch {
-		return PKARR;
+		/* the default */
 	}
+	return list
+		.split(',')
+		.map((r) => r.trim().split('#'))
+		.filter(([url]) => url)
+		.map(([url, days]) => ({ url, keptMs: (days && /^\d+$/.test(days) ? Number(days) : 7) * 86_400_000 }));
+}
+
+/**
+ * When a relay body was signed (ms), where the key `name` (z-base-32) signed it as BEP44 has it (`sig ‖ seq ‖
+ * packet`, the signature over `3:seqi<seq>e1:v<n>:<packet>`); else -1, ranking it below any that verifies.
+ */
+async function pkarrSigned(name: string, bytes: ArrayBuffer): Promise<number> {
+	const body = new Uint8Array(bytes);
+	const bits = [...name].map((c) => 'ybndrfg8ejkmcpqxot1uwisza345h769'.indexOf(c).toString(2).padStart(5, '0')).join('');
+	if (body.length < 72 || bits.length < 256 || bits.includes('-')) return -1;
+	const key = Uint8Array.from(bits.slice(0, 256).match(/.{8}/g) ?? [], (b) => parseInt(b, 2));
+	const seq = new DataView(body.buffer, body.byteOffset).getBigUint64(64);
+	const packet = body.subarray(72);
+	const signed = new Uint8Array([...new TextEncoder().encode(`3:seqi${seq}e1:v${packet.length}:`), ...packet]);
+	try {
+		const k = await crypto.subtle.importKey('raw', key, { name: 'Ed25519' }, false, ['verify']);
+		return (await crypto.subtle.verify('Ed25519', k, body.subarray(0, 64), signed)) ? Number(seq / 1000n) : -1;
+	} catch {
+		return -1;
+	}
+}
+
+/**
+ * The account record (`name`) the relays hold, all asked at once: the newest the account signed (one that does not
+ * verify ranks last), hex, and the longest a relay holding it keeps it; null where none holds one. Throws only
+ * where none answered.
+ */
+export async function relayRecord(name: string): Promise<{ held: string; keptMs: number } | null> {
+	const relays = pkarrs();
+	const got = await Promise.allSettled(relays.map((r) => fetch(`${r.url}/${name}`)));
+	let [best, answered, failed] = [null as { held: string; keptMs: number; at: number } | null, false, undefined as unknown];
+	for (const [i, g] of got.entries()) {
+		if (g.status === 'rejected' || (!g.value.ok && g.value.status !== 404)) {
+			failed ??= g.status === 'rejected' ? g.reason : new Error(`the account record could not be read (${g.value.status})`);
+			continue;
+		}
+		answered = true;
+		if (!g.value.ok) continue;
+		const bytes = await g.value.arrayBuffer();
+		const [held, at, keptMs] = [hexOf(bytes), await pkarrSigned(name, bytes), relays[i].keptMs];
+		if (best?.held === held) best.keptMs = Math.max(best.keptMs, keptMs);
+		else if (!best || at > best.at) best = { held, keptMs, at };
+	}
+	if (!answered) throw failed;
+	return best && { held: best.held, keptMs: best.keptMs };
 }
 
 /**
@@ -1096,10 +1149,11 @@ function pkarr(): string {
  * output, which signs it: so it is done as a passkey is asked, at a sign-in
  * and an approval, and not on a timer (da-k04lr); one at a time.
  *
- * n0's relay drops a packet 7 days after the time it was signed at, and a
- * PUT of the same bytes keeps that time (iroh-dns-server's eviction,
- * da-6vmak): only signing again keeps the record. `recordSigned` is when the
- * record held was, which the Sync widget offers to renew. What it found
+ * It goes to every relay, best effort (da-7rvvleun): datum's own drops a
+ * packet a year after the time it was signed at, n0's 7 days, and a PUT of
+ * the same bytes keeps that time (iroh-dns-server's eviction, da-6vmak):
+ * only signing again keeps the record. `recordLapses` is when the record
+ * held lapses, which the Sync widget offers to renew. What it found
  * (`AccountRead`), read before this device published its own (da-hapmy):
  * a join refused is said there, and the rest go on. Where it joins any,
  * `device` asks this device's name first, offering the one kept or the
@@ -1115,11 +1169,9 @@ export function syncAccountRecord(prf: string, device?: DeviceNamer): Promise<Ac
 async function accountRecord(prf: string, device?: DeviceNamer): Promise<AccountRead> {
 	const env = [`DATUM_ACCOUNT=${prf}`];
 	const { name } = JSON.parse(await ran(accountArgv(), env)) as { name: string };
-	const url = `${pkarr()}/${name}`;
-	const got = await fetch(url);
-	if (!got.ok && got.status !== 404) throw new Error(`the account record could not be read (${got.status})`);
-	const held = got.ok ? hexOf(await got.arrayBuffer()) : undefined;
-	signedAt.set(held ? signedOf(held) : null);
+	const read = await relayRecord(name);
+	const held = read?.held;
+	lapsesAt.set(read ? signedOf(read.held) + read.keptMs : null);
 	// The CLI lists every database it can see, and a database is seen once a
 	// command names it: so each is named once, and the last run (and `--read`)
 	// holds them all. Each run's record is the next one's `--with`.
@@ -1147,10 +1199,27 @@ async function accountRecord(prf: string, device?: DeviceNamer): Promise<Account
 	// Past what one packet holds, the joins still happen; the record stays as it was.
 	if (refused) throw refused;
 	if (!body || body === held) return found;
-	const put = await fetch(url, { method: 'PUT', body: Uint8Array.from(body.match(/../g) ?? [], (h) => parseInt(h, 16)) });
-	if (!put.ok) throw new Error(`the account record could not be published (${put.status})`);
-	signedAt.set(signedOf(body));
+	lapsesAt.set(await putRecord(name, body));
 	return found;
+}
+
+/**
+ * Put the account record `body` (hex) under `name` on every relay at once, best effort: when it lapses on the
+ * last that took it. Throws only where none did.
+ */
+export async function putRecord(name: string, body: string): Promise<number> {
+	const bytes = Uint8Array.from(body.match(/../g) ?? [], (h) => parseInt(h, 16));
+	const put = await Promise.all(
+		pkarrs().map((r) =>
+			fetch(`${r.url}/${name}`, { method: 'PUT', body: bytes }).then(
+				(p) => ({ keptMs: r.keptMs, ok: p.ok, status: p.status }),
+				() => ({ keptMs: r.keptMs, ok: false, status: 0 })
+			)
+		)
+	);
+	const took = put.filter((p) => p.ok);
+	if (!took.length) throw new Error(`the account record could not be published (${put.find((p) => p.status)?.status ?? 'no relay answered'})`);
+	return signedOf(body) + Math.max(...took.map((p) => p.keptMs));
 }
 
 /**
@@ -1174,15 +1243,15 @@ async function named(db: string, device: DeviceNamer): Promise<string | undefine
 }
 
 /**
- * Read when the relay's account record was signed, into `recordSigned`: the
+ * Read when the relays' account record lapses, into `recordLapses`: the
  * kept form names it, no passkey asked. After any publish under way, so it
  * never sets an older time over a newer.
  */
 export function readRecordSigned(): Promise<void> {
 	const next = recording.then(async () => {
 		const { name } = JSON.parse(await ran(accountArgv())) as { name: string };
-		const got = await fetch(`${pkarr()}/${name}`);
-		signedAt.set(got.ok ? signedOf(hexOf(await got.arrayBuffer())) : null);
+		const read = await relayRecord(name);
+		lapsesAt.set(read ? signedOf(read.held) + read.keptMs : null);
 	});
 	recording = next.catch(() => {});
 	return next;

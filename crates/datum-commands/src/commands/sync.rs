@@ -1562,20 +1562,6 @@ fn record_body(
 }
 
 #[cfg(feature = "net")]
-/// How long n0's pkarr relay keeps the account record past its signing
-/// (iroh-dns-server's eviction, measured in da-6vmak): a PUT of the same
-/// bytes keeps it no longer, so only signing again does.
-pub(super) const RECORD_KEPT_SECS: u64 = 7 * 86_400;
-
-#[cfg(feature = "net")]
-/// The account record's URL on the pkarr relay, `DATUM_SYNC_PKARR` or n0's.
-fn record_url(public: &[u8; 32]) -> String {
-    let relay =
-        std::env::var("DATUM_SYNC_PKARR").unwrap_or_else(|_| "https://dns.iroh.link/pkarr".into());
-    format!("{}/{}", relay.trim_end_matches('/'), account::z32(public))
-}
-
-#[cfg(feature = "net")]
 /// `curl` to `url` (as `datum upgrade` fetches), `put` the body of a PUT,
 /// waiting `secs` at most: the HTTP status and what came back.
 fn relay_call(url: &str, put: Option<&[u8]>, secs: u32) -> Result<(u16, Vec<u8>)> {
@@ -1623,25 +1609,46 @@ fn relay_call(url: &str, put: Option<&[u8]>, secs: u32) -> Result<(u16, Vec<u8>)
 }
 
 #[cfg(feature = "net")]
-/// The record the relay holds for the account, hex; None where it holds none.
-/// `secs` the most it waits: `sync status` waits less than a renewal does.
-fn relay_record(public: &[u8; 32], secs: u32) -> Result<Option<String>> {
-    match relay_call(&record_url(public), None, secs)? {
-        (200, body) => Ok(Some(hexed(&body))),
-        (404, _) => Ok(None),
-        (code, _) => bail!("the pkarr relay answered {code}"),
+/// The account record on the pkarr relays (`account::pkarr_relays`: ours,
+/// then n0's, da-7rvvleun), hex: the newest the account signed, and the
+/// longest any relay holding it keeps it past its signing. None where none
+/// holds one; an error only where none answered. `secs` the most it waits
+/// on each: `sync status` waits less than a renewal does.
+fn relay_record(public: &[u8; 32], secs: u32) -> Result<Option<(String, u64)>> {
+    let (mut best, mut answered, mut failed) = (None::<(Option<u64>, Vec<u8>, u64)>, false, None);
+    for r in account::pkarr_relays() {
+        match relay_call(&r.url_of(public), None, secs) {
+            Ok((200, body)) => {
+                answered = true;
+                let at = account::verified(&body, public);
+                match &mut best {
+                    Some((_, b, kept)) if *b == body => *kept = (*kept).max(r.kept_secs),
+                    Some((s, _, _)) if *s >= at => {}
+                    _ => best = Some((at, body, r.kept_secs)),
+                }
+            }
+            Ok((404, _)) => answered = true,
+            Ok((code, _)) => failed = failed.or(Some(anyhow::anyhow!("{} answered {code}", r.url))),
+            Err(e) => failed = failed.or(Some(e)),
+        }
+    }
+    match (best, answered, failed) {
+        (Some((_, body, kept)), ..) => Ok(Some((hexed(&body), kept))),
+        (None, false, Some(e)) => Err(e.context("no pkarr relay answered")),
+        _ => Ok(None),
     }
 }
 
 #[cfg(feature = "net")]
-/// When the account record the relay holds (`held`, hex) lapses there, in
-/// words: its signed time, the seq, and the relay's 7 days.
-fn lapses(held: &str) -> Option<String> {
+/// When the account record the relays hold (`held`, hex) lapses there, in
+/// words: its signed time, the seq, and the `kept` seconds of the relay
+/// that keeps it longest.
+fn lapses(held: &str, kept: u64) -> Option<String> {
     // `sig ‖ seq ‖ packet`: the seq, a u64, after the 64 bytes of signature
     // (account.rs's `SIG..SEQ`; the tests' `common/pkarr.rs` `seq` reads it too).
     let micros = u64::from_str_radix(held.get(128..144)?, 16).ok()?;
     let at = chrono::DateTime::from_timestamp_micros(micros as i64)?
-        + chrono::Duration::seconds(RECORD_KEPT_SECS as i64);
+        + chrono::Duration::seconds(kept as i64);
     Some(on_readers_clock(&at.to_rfc3339(), "%Y-%m-%d %H:%M"))
 }
 
@@ -1652,14 +1659,16 @@ const RENEW_HOW: &str = "this copy keeps no key that signs it, so only your pass
 #[cfg(feature = "net")]
 /// The account's chain list on the relay (da-j4e60), re-signed where `a`
 /// holds the PRF output: the account's chains this install is in and what
-/// the relay held besides, put on the relay so it lapses 7 days on. Where
+/// the relays held besides, put on each, best effort, so it lapses a year on
+/// ours and 7 days on n0's (da-7rvvleun). Where
 /// `a` signs nothing, it says when the list lapses and how to renew it.
 /// What `sync daemon run` does daily and `sync login` as it signs in.
 pub(super) fn renew_record(db: &Db, a: &Account) -> Result<String> {
     let held = relay_record(&a.public, 10)?;
     if !a.signs() {
-        return Ok(record_said(held.as_deref(), false));
+        return Ok(record_said(held.as_ref(), false));
     }
+    let held = held.map(|(body, _)| body);
     // One that does not open here (an empty answer, a newer datum's format)
     // would be dropped from the union: its chains are left as they are.
     let opens = |h: &str| account::open(h, &a.public, &a.seal).is_some();
@@ -1678,23 +1687,34 @@ pub(super) fn renew_record(db: &Db, a: &Account) -> Result<String> {
         .step_by(2)
         .map(|i| u8::from_str_radix(&body[i..i + 2], 16))
         .collect::<Result<_, _>>()?;
-    match relay_call(&record_url(&a.public), Some(&bytes), 10)? {
-        (200..=299, _) => Ok(format!(
+    let (mut kept, mut refused) = (None, vec![]);
+    for r in account::pkarr_relays() {
+        match relay_call(&r.url_of(&a.public), Some(&bytes), 10) {
+            Ok((200..=299, _)) => kept = kept.max(Some(r.kept_secs)),
+            Ok((code, _)) => refused.push(format!("{} answered {code}", r.url)),
+            Err(e) => refused.push(e.to_string()),
+        }
+    }
+    match kept {
+        Some(kept) => Ok(format!(
             "the account's chain list re-signed on the relay: it lapses {}",
-            lapses(&body).unwrap_or_default()
+            lapses(&body, kept).unwrap_or_default()
         )),
-        (code, _) => bail!("the pkarr relay refused the account's chain list: {code}"),
+        None => bail!(
+            "no pkarr relay took the account's chain list: {}",
+            refused.join("; ")
+        ),
     }
 }
 
 #[cfg(feature = "net")]
 /// The account's chain list on the relay (`held`), for `sync status`.
-fn record_said(held: Option<&str>, signs: bool) -> String {
+fn record_said(held: Option<&(String, u64)>, signs: bool) -> String {
     let how = match signs {
         true => "a sync daemon holding the PRF output (`DATUM_ACCOUNT`) re-signs it daily",
         false => RENEW_HOW,
     };
-    match held.and_then(lapses) {
+    match held.and_then(|(body, kept)| lapses(body, *kept)) {
         Some(at) => format!("the account's chain list on the relay lapses {at}: {how}"),
         None => format!(
             "⚠ the relay holds no chain list of the account's, so a device signing in finds none of its chains: {how}"
@@ -2938,7 +2958,7 @@ fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -> Result<()
     #[cfg(feature = "net")]
     if let Some(a) = &signed_in {
         below.push(match relay_record(&a.public, 3) {
-            Ok(held) => record_said(held.as_deref(), a.signs()),
+            Ok(held) => record_said(held.as_ref(), a.signs()),
             Err(e) => format!("⚠ the account's chain list on the relay was not read: {e:#}"),
         });
     }

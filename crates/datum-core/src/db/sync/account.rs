@@ -1,7 +1,7 @@
 //! The account record (da-rnxp4): which chains a passkey's account is in,
-//! and a member of each to dial, so a device newly signed in joins them with
-//! no server of ours. It is a pkarr packet (BEP44, as n0's pkarr relay
-//! takes it) under the account key, one TXT record `_datum` holding the
+//! and a member of each to dial, so a device newly signed in joins them. It
+//! is a pkarr packet (BEP44, as a pkarr relay takes it, ours and n0's) under
+//! the account key, one TXT record `_datum` holding the
 //! list sealed with the account's encryption key: anyone may fetch it, only
 //! the account's devices read it, and only its key writes it.
 //!
@@ -300,13 +300,8 @@ pub fn open(body: &str, public: &[u8; 32], seal: &[u8; 32]) -> Option<Record> {
     let body = &data_encoding::HEXLOWER_PERMISSIVE
         .decode(body.as_bytes())
         .ok()?;
-    let sig = ed25519_dalek::Signature::from_slice(body.get(..SIG)?).ok()?;
-    let micros = seq(body)?;
+    verified(body, public)?;
     let p = body.get(SEQ..)?;
-    VerifyingKey::from_bytes(public)
-        .ok()?
-        .verify(&signable(micros, p), &sig)
-        .ok()?;
     // Our own packet's one answer: skip the header and the name, then the
     // type, class, TTL and length, to its strings.
     let mut at = 12;
@@ -326,6 +321,73 @@ pub fn open(body: &str, public: &[u8; 32], seal: &[u8; 32]) -> Option<Record> {
         .decrypt(nonce.into(), sealed)
         .ok()?;
     decode(&plain)
+}
+
+/// A relay body's seq, where `public` signed it as BEP44 has it and its
+/// packet is within the 1000 bytes: what a pkarr relay takes.
+pub fn verified(body: &[u8], public: &[u8; 32]) -> Option<u64> {
+    let sig = ed25519_dalek::Signature::from_slice(body.get(..SIG)?).ok()?;
+    let (micros, p) = (seq(body)?, body.get(SEQ..)?);
+    // BEP44's limit on the packet, as a relay holds it.
+    (p.len() <= MAX_DNS).then_some(())?;
+    VerifyingKey::from_bytes(public)
+        .ok()?
+        .verify(&signable(micros, p), &sig)
+        .ok()?;
+    Some(micros)
+}
+
+/// datum's own pkarr relay (da-7rvvleun, iroh-dns-server), which keeps a
+/// record a year past its signing (vividn, 2026-12-09: «cap it to a year»).
+pub const DATUM_PKARR: &str = "https://pkarr.datum.day/pkarr";
+/// n0's pkarr relay (iroh's `N0_DNS_PKARR_RELAY_PROD`).
+pub const N0_PKARR: &str = "https://dns.iroh.link/pkarr";
+/// How long datum's relay keeps a record past its signing.
+pub const YEAR_SECS: u64 = 365 * 86_400;
+/// How long n0's does (iroh-dns-server's eviction, measured in da-6vmak),
+/// and any relay a list names with no days.
+pub const WEEK_SECS: u64 = 7 * 86_400;
+
+/// A pkarr relay the account record goes to, and how long it keeps one
+/// past its signing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PkarrRelay {
+    pub url: String,
+    pub kept_secs: u64,
+}
+
+impl PkarrRelay {
+    /// The record's URL on it, under the account key `public`.
+    pub fn url_of(&self, public: &[u8; 32]) -> String {
+        format!("{}/{}", self.url.trim_end_matches('/'), z32(public))
+    }
+}
+
+/// The relays a list names, in reading order: comma-separated, each `URL`
+/// or `URL#<days>`, the days it keeps a record (7 where unsaid, as n0's).
+pub fn pkarr_relays_of(list: &str) -> Vec<PkarrRelay> {
+    let each = list.split(',').map(str::trim).filter(|r| !r.is_empty());
+    each.map(|r| match r.split_once('#') {
+        Some((url, days)) => PkarrRelay {
+            url: url.into(),
+            kept_secs: days
+                .parse::<u64>()
+                .map_or(WEEK_SECS, |d| d.saturating_mul(86_400)),
+        },
+        None => PkarrRelay {
+            url: r.into(),
+            kept_secs: WEEK_SECS,
+        },
+    })
+    .collect()
+}
+
+/// The relays the account record is published to and read from, ours then
+/// n0's (da-7rvvleun): `DATUM_SYNC_PKARR`'s list where set.
+pub fn pkarr_relays() -> Vec<PkarrRelay> {
+    let list = std::env::var("DATUM_SYNC_PKARR")
+        .unwrap_or_else(|_| format!("{DATUM_PKARR}#365,{N0_PKARR}"));
+    pkarr_relays_of(&list)
 }
 
 /// The sequence number a publish signs: `now`, or past the record it read
@@ -432,6 +494,19 @@ mod tests {
         // The name a relay keys it by is pkarr's: z-base-32 of the public key.
         assert_eq!(name(&a.sign).len(), 52);
         assert_eq!(z32(&[0; 32]), "y".repeat(52));
+        assert_eq!(
+            pkarr_relays_of("http://a/pkarr#365, http://b/pkarr"),
+            [
+                PkarrRelay {
+                    url: "http://a/pkarr".into(),
+                    kept_secs: YEAR_SECS
+                },
+                PkarrRelay {
+                    url: "http://b/pkarr".into(),
+                    kept_secs: WEEK_SECS
+                }
+            ]
+        );
     }
 
     /// The most chains a record holds: each trimmed to its most recently

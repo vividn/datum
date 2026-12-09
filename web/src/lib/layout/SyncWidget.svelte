@@ -87,7 +87,7 @@
 	import { currentDb, INTERNAL_DB, withDb } from '#lib/database.ts';
 	import { leave as load } from '#lib/back.ts';
 	import { listDatabases } from '#lib/databases.ts';
-	import { deliverMs, inviting, joinLink, pendingWords, suggestedLabel, syncConnect, syncedSince, syncNow, syncOffer, syncAccountRecord, passkeySignIn, readRecordSigned, recognise, signedInWith, recordSigned, RECORD_KEPT_MS, signedIn, syncLogin, syncStates, ticketAbout, type Invite, type SyncState } from '#lib/sync.ts';
+	import { deliverMs, inviting, joinLink, pendingWords, suggestedLabel, syncConnect, syncedSince, syncNow, syncOffer, syncAccountRecord, passkeySignIn, readRecordSigned, recognise, signedInWith, recordLapses, signedIn, syncLogin, syncStates, ticketAbout, type Invite, type SyncState } from '#lib/sync.ts';
 	import {
 		ackNotice,
 		approvalWords,
@@ -829,15 +829,15 @@
 		const timer = setInterval(() => void readRecordSigned().catch(() => {}), 30 * 60_000);
 		return () => clearInterval(timer);
 	});
-	/** What the record's notice says: once 5 days have passed since its signing, when it lapses; else null. */
+	/** What the record's notice says: within 2 days of its lapsing on the last relay, when; else null. */
 	const lapsing = $derived.by(() => {
-		const at = $recordSigned;
+		const at = $recordLapses;
 		if (!$account || at === undefined) return null;
 		// None on the relay (lapsed, or never published): said only where a chain here is the account's.
 		if (at === null)
 			return dbs.some((d) => d.admins?.some((a) => a.key === $account.key)) ? 'Your account’s chain list isn’t on the relay: a device signing in won’t find these chains' : null;
-		if ($now.getTime() - at <= 5 * 86_400_000) return null;
-		const days = Math.max(1, Math.ceil((at + RECORD_KEPT_MS - $now.getTime()) / 86_400_000));
+		if (at - $now.getTime() >= 2 * 86_400_000) return null;
+		const days = Math.max(1, Math.ceil((at - $now.getTime()) / 86_400_000));
 		return `Your account’s chain list on the relay lapses in ${days} ${days === 1 ? 'day' : 'days'}`;
 	});
 	/** Sign the record again, the passkey asked once: only on the press. */

@@ -613,3 +613,83 @@ fn the_prf_renews_the_chain_list_and_a_device_without_it_says_when_it_lapses() {
     assert!(err.contains("does not open here"), "{err}");
     assert_eq!(relay.held(&name), Some(Vec::new()));
 }
+
+/// datum's own relay and n0's (da-7rvvleun): a renewal puts the chain list
+/// on each, so it lapses a year on; with either unreachable it still goes to
+/// the other and is read from it; and of two lists, the newer is read,
+/// whichever relay holds it.
+#[test]
+fn the_chain_list_goes_to_both_relays_and_either_one_serves() {
+    use crate::common::pkarr;
+    use datum_core::db::{account, chain::account_keys};
+    let (ours, n0) = (pkarr::Relay::start(), pkarr::Relay::start());
+    // The discard port, where nothing listens.
+    let down = "http://127.0.0.1:9/pkarr";
+    let a = Copy::new();
+    signed_in(&a, &["sync", "new-invite"]);
+    let name = json(&signed_in(&a, &["sync", "account"]))["name"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let renew = |ours: &str, n0: &str| {
+        let out = a
+            .cmd(&["sync", "account", "--renew"])
+            .env("DATUM_SYNC_PKARR", format!("{ours}#365,{n0}"))
+            .env("DATUM_ACCOUNT", PRF)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{ours}, {n0}: {err}");
+        let said = json(&String::from_utf8(out.stdout).unwrap())["renew"].clone();
+        let at = said.as_str().unwrap().split("lapses ").nth(1).unwrap()[..10].to_string();
+        let at = chrono::NaiveDate::parse_from_str(&at, "%Y-%m-%d").unwrap();
+        (at - chrono::Utc::now().date_naive()).num_days()
+    };
+    let keys = account_keys(&[7; 32]);
+    // A list of `chain` signed at `at`, as another device of the account's.
+    let list = |chain: &str, at: u64| {
+        let r = account::Record {
+            relay: None,
+            chains: vec![account::Listed {
+                chain: chain.into(),
+                db: "other".into(),
+                members: vec!["09".repeat(32)],
+            }],
+        };
+        let hex = account::publish(&r, &keys.sign, &keys.seal, at).unwrap();
+        data_encoding::HEXLOWER.decode(hex.as_bytes()).unwrap()
+    };
+    let lists = |body: Vec<u8>| -> Vec<String> {
+        let hex = data_encoding::HEXLOWER.encode(&body);
+        let r = account::open(&hex, &account::public(&keys.sign), &keys.seal).unwrap();
+        r.chains.into_iter().map(|c| c.chain).collect()
+    };
+    let now = chrono::Utc::now().timestamp_micros() as u64;
+
+    // Both up: each holds it, and it lapses a year on, ours's horizon.
+    assert!(renew(&ours.url, &n0.url) >= 364);
+    assert!(ours.held(&name).is_some());
+    assert_eq!(ours.held(&name), n0.held(&name));
+
+    // Ours down: n0's list is read, and the renewal goes to n0's alone,
+    // lapsing a week on.
+    n0.put(&name, list("01kbfromn0", now - 1));
+    assert!(renew(down, &n0.url) <= 7);
+    assert!(lists(n0.held(&name).unwrap()).contains(&"01kbfromn0".into()));
+    assert!(!lists(ours.held(&name).unwrap()).contains(&"01kbfromn0".into()));
+
+    // n0's down: ours's list is read, and the renewal goes to ours.
+    ours.put(&name, list("01kbfromours", now - 1));
+    assert!(renew(&ours.url, down) >= 364);
+    assert!(lists(ours.held(&name).unwrap()).contains(&"01kbfromours".into()));
+
+    // Both up, n0's holding the newer list: it is the one read.
+    let at = pkarr::seq(&ours.held(&name).unwrap()) + 1;
+    ours.put(&name, list("01kbolder", at - 2));
+    n0.put(&name, list("01kbnewer", at));
+    renew(&ours.url, &n0.url);
+    let read = lists(ours.held(&name).unwrap());
+    assert!(read.contains(&"01kbnewer".into()), "{read:?}");
+    assert!(!read.contains(&"01kbolder".into()), "{read:?}");
+}

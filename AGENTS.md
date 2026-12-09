@@ -1000,19 +1000,23 @@ with the members' addresses (`accountJoin` in `#lib/sync.ts`) and joins as any p
 join does (da-4qpwf). Which chains and members: the account record.
 
 The account record (da-rnxp4, `db/sync/account.rs`) is a pkarr packet under the
-account key, published to n0's pkarr relay (`https://dns.iroh.link/pkarr`; a test's is
-`datum.pkarrRelay`): one TXT record `_datum`, AES-256-GCM under `seal`, listing each of
+account key, published to two pkarr relays (da-7rvvleun, `account::pkarr_relays`): datum's
+own, `https://pkarr.datum.day/pkarr`, and n0's, `https://dns.iroh.link/pkarr`, each best
+effort, one taking it enough; read from both, the newest the account signed winning, so
+either down or lapsed loses nothing. `DATUM_SYNC_PKARR` (a test's `datum.pkarrRelay`)
+replaces the list: `URL[#days],…`, the days each keeps a packet, 7 where unsaid. One TXT record `_datum`, AES-256-GCM under `seal`, listing each of
 the account's chains, its database's name, up to three members' endpoint ids (this copy
 first, then the most recently seen; full members alone, since a joiner sends its secret to
 each, da-omsdk) and the relay when not n0's. The CLI builds, signs
 and opens it (hidden `sync account --record [--relay] [--with <HEX>]` and `--read
 <HEX>`), so the account's secret never leaves it; the page only GETs and PUTs the bytes
 (`syncAccountRecord` in `#lib/sync.ts`), at sign-in and after each approval: it signs
-with the account key, so only while the passkey's answer is in hand (da-k04lr). The relay
-keeps a packet 7 days past the time it was signed at, and a PUT of the same bytes keeps
-that time (iroh-dns-server's `eviction`, measured on n0's relay, da-6vmak), so only signing
-again keeps the record: a signed-in tab reads when the relay's was signed (`recordSigned`,
-no passkey), and past 5 days the Sync widget says when it lapses, with a button that asks
+with the account key, so only while the passkey's answer is in hand (da-k04lr). A relay
+keeps a packet a while past the time it was signed at, a year on ours (vividn, 2026-12-09:
+«cap it to a year»), 7 days on n0's, and a PUT of the same bytes keeps that time
+(iroh-dns-server's `eviction`, measured on n0's relay, da-6vmak), so only signing again
+keeps the record: a signed-in tab reads when it lapses on the last relay holding it
+(`recordLapses`, no passkey), and within 2 days of that the Sync widget says when, with a button that asks
 the passkey once and signs it again; with none on the relay and a chain here whose admins
 include the account, it says a device signing in won't find them, the same button
 publishing it. Nothing asks unpressed. Natively (da-j4e60), `sync login` signs it again
@@ -1037,7 +1041,7 @@ PRF output and the nonce to the device key the link names (hidden `sync account 
 of the moment (`login` in the wire crate's `web`). The CLI answers every message: one
 sealed to another key or naming another nonce is refused, and the page told, and it waits
 on. Taken, it reads the account record from the pkarr relay over the same endpoint
-(`DATUM_SYNC_PKARR`, else n0's) and joins each chain it lists as a grant is joined, with
+(`DATUM_SYNC_PKARR`, else ours and n0's, the newest) and joins each chain it lists as a grant is joined, with
 an invite the account signs, and keeps the kept form, never the PRF output, in `account`
 in the data directory, beside `device_key`, mode 0600, which `account()` reads when
 `DATUM_ACCOUNT` is unset (da-k04lr). A PRF output kept there by an older datum is

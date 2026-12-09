@@ -1531,8 +1531,9 @@ pub enum SyncCommand {
     /// device keeps of the account signs nothing.
     ///
     /// `--renew` (da-j4e60) does what `sync daemon run` does daily: reads the
-    /// record on the pkarr relay (`DATUM_SYNC_PKARR`, else n0's) and, with
-    /// the PRF output, signs it again and puts it there; its `renew` says
+    /// record on the pkarr relays (`DATUM_SYNC_PKARR`, else datum's and
+    /// n0's, the newest) and, with the PRF output, signs it again and puts
+    /// it on each; its `renew` says
     /// what it did, or when the record lapses and how to renew it.
     Account {
         invite: Option<String>,
