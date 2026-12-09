@@ -86,7 +86,7 @@
 			const r = await syncAct(db, agentArgv({ ...ask, window, fields, write, anyEntry: write && changes === 'any', expires, label: ask.label.trim() || undefined }));
 			if (r.code !== 0) throw cliError(r.stderr);
 			const a: AgentCode = JSON.parse(r.stdout.split('\n')[0]);
-			const ticket = await syncOffer(db, { secret: a.secret, expires: a.expires ?? '', id: '', role: a.role, agent: a.agent });
+			const ticket = await syncOffer(db, { secret: a.secret, expires: a.expires ?? '', id: '', role: a.role, agent: a.agent, fields: a.fields ?? undefined, reads: a.reads });
 			const until = a.expires ? new Date(a.expires).toLocaleDateString([], { dateStyle: 'medium' }) : null;
 			made = { label: a.agent, code: `datum-agent:${ticket}`, until, can: can(a, window) };
 		} catch (e) {

@@ -50,6 +50,45 @@ fn a_restore_names_the_database_it_restores_into() {
     );
 }
 
+/// A restore says what its copy reads beside what it writes, and until when
+/// its code holds (da_jevdt48z): an agent seeing three entries could not tell
+/// the whole record from a window.
+#[test]
+fn a_restore_says_what_its_copy_reads_and_when_its_code_expires() {
+    let a = alone();
+    for (args, said) in [
+        (
+            &["--level", "full", "--write", "--expires", "never"][..],
+            "as a writer: it writes its own entries, of any field, and reads everything; \
+             the code never expires",
+        ),
+        (
+            &["--level", "light", "--write", "--window", "1d"],
+            "as a writer: it writes its own entries, of any field, and reads the last 1d, \
+             every spec and alias; the code expires ",
+        ),
+        (
+            &["--level", "write", "--fields", ""],
+            "as a writer: it writes its own entries, of any field, and reads nothing but \
+             the chain; the code expires ",
+        ),
+        (
+            &["--level", "full", "--write", "--any-entry"],
+            "as a member: it reads and writes everything; the code expires ",
+        ),
+        (
+            &["--level", "light", "--fields", "coffee"],
+            "as a reader: it reads «coffee» of the last 1d, every spec and alias; the code expires ",
+        ),
+    ] {
+        let mut agent = Copy::new();
+        agent.env = vec![("DATUM_SYNC_DIAL_TIMEOUT_S", "1")];
+        let out = agent.run(&["sync", "restore", &code(&a, args)]);
+        let told = String::from_utf8_lossy(&out.stderr);
+        assert!(told.contains(said), "{args:?}: {told}");
+    }
+}
+
 /// A restore with no member online installs no daemon, so it says nothing
 /// here keeps trying and names `datum sync`, and that the sandbox keeps
 /// nothing (da-a2lxa).

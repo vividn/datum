@@ -532,6 +532,10 @@ pub struct About {
     /// An agent's code (da-bdyor): the label its copies join as.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    /// An agent's code (da_jevdt48z): what its copies are sent, a sync
+    /// filter's JSON, `{}` for everything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reads: Option<serde_json::Value>,
 }
 
 /// A pasted code or link with every whitespace character taken out

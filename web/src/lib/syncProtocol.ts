@@ -49,6 +49,8 @@ export interface TicketAbout {
 	fields?: string[];
 	/** An agent's code (da-bdyor): the label its copies join as. */
 	agent?: string;
+	/** An agent's code (da_jevdt48z): what its copies are sent, a sync filter's JSON, `{}` everything. */
+	reads?: Record<string, unknown>;
 	/** Read, never written: whether the inviter's address names its relay, without which no other device reaches it. */
 	relay?: boolean;
 }

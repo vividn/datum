@@ -67,6 +67,8 @@ pub(super) fn agent(
         f.filter_map(|f| f.as_str().map(Into::into)).collect()
     });
     let until = expires.map(|e| e.timestamp() as u64);
+    // What its copy is sent, which its code says (da_jevdt48z): `{}` everything.
+    let reads = chain::Filter::from_json(&caps).map_or(json!({}), |f| f.to_json());
     #[cfg(feature = "net")]
     let code = Some(datum_sync::agent_code(
         db,
@@ -74,6 +76,7 @@ pub(super) fn agent(
         &label,
         role.as_str(),
         fields.clone(),
+        reads.clone(),
         until,
     )?);
     #[cfg(not(feature = "net"))]
@@ -81,7 +84,7 @@ pub(super) fn agent(
     if json_out {
         let out = json!({
             "secret": secret, "device": device, "agent": label, "level": level,
-            "role": role.as_str(), "fields": fields, "code": code, "any_entry": any_entry,
+            "role": role.as_str(), "fields": fields, "reads": reads, "code": code, "any_entry": any_entry,
             "expires": expires.map(|e| e.to_rfc3339()),
         });
         println!("{out}");

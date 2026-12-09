@@ -868,6 +868,27 @@ impl Filter {
         }
         said
     }
+
+    /// What a copy this filter sends to reads (da_jevdt48z): «everything»,
+    /// «the last 1d, every spec and alias», «nothing but the chain».
+    pub fn reads(&self) -> String {
+        let entries = match (&self.fields, self.window) {
+            (None, None) => return "everything".into(),
+            (None, Some(w)) => Some(format!("the last {}", span(w))),
+            (Some(f), _) if f.is_empty() => None,
+            (Some(f), w) => {
+                let f: Vec<_> = f.iter().map(|f| format!("«{f}»")).collect();
+                let w = w.map(|w| format!(" of the last {}", span(w)));
+                Some(f.join(", ") + &w.unwrap_or_default())
+            }
+        };
+        let specs = self.specs.then(|| "every spec and alias".to_string());
+        let said: Vec<_> = entries.into_iter().chain(specs).collect();
+        match said.is_empty() {
+            true => "nothing but the chain".into(),
+            false => said.join(", "),
+        }
+    }
 }
 
 /// A window's length as it was likely typed: `1d`, `36h`, `90m`, `45s`.

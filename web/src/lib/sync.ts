@@ -139,6 +139,9 @@ export interface Invite {
 	role?: 'member' | 'reader' | 'writer';
 	/** An agent's code (da-bdyor): the label its copies join as; its secret is the device's. */
 	agent?: string;
+	/** An agent's fields and what its copy reads, said in its code (da_jevdt48z). */
+	fields?: string[];
+	reads?: Record<string, unknown>;
 }
 
 /** An offer of `chain`, the account's, through `also`: a ticket this copy redeems itself (da-nf1p4). */
@@ -724,7 +727,7 @@ export class Leader {
 		// An agent's code may never expire (da-bdyor): its `expires` is empty, and the ticket says none.
 		const expires = invite.expires ? Math.floor(Date.parse(invite.expires) / 1000) : undefined;
 		const from = c.chain ? 'a device of your account' : this.label;
-		const about = JSON.stringify({ from, chain: c.chain ?? this.chainId, expires, db: this.db, role: invite.role, agent: invite.agent } satisfies TicketAbout);
+		const about = JSON.stringify({ from, chain: c.chain ?? this.chainId, expires, db: this.db, role: invite.role, agent: invite.agent, fields: invite.fields, reads: invite.reads } satisfies TicketAbout);
 		return ask<string>(this.db, { op: 'ticket', secret: invite.secret, also, about });
 	}
 

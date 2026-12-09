@@ -256,6 +256,8 @@ export interface AgentCode {
 	role: 'member' | 'reader' | 'writer';
 	/** The fields it reads or writes; null for every one. */
 	fields: string[] | null;
+	/** What its copy is sent, a sync filter's JSON: `{}` everything (da_jevdt48z). */
+	reads: Record<string, unknown>;
 	/** It changes any entry of its fields, not only those it made (da-10145). */
 	any_entry: boolean;
 	/** RFC 3339, or null for a code that never expires. */
@@ -682,8 +684,8 @@ export interface Reads {
 	 * no seeded database holds any of them. `sync_chain::labels` holds `label` natively.
 	 */
 	chainListArgv: Omit<ChainList, 'joining' | 'dissolved' | 'label'>;
-	/** `agent` is an agent's code's alone (da-bdyor), which the page sets. */
-	newInviteArgv: Omit<Invite, 'agent'>;
+	/** `agent`, `fields` and `reads` are an agent's code's alone (da-bdyor, da_jevdt48z), which the page sets. */
+	newInviteArgv: Omit<Invite, 'agent' | 'fields' | 'reads'>;
 	agentArgv: AgentCode;
 	gridArgv: Grid;
 	vaultArgv: Vault;

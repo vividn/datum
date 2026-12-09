@@ -852,11 +852,13 @@ pub fn agent_code(
     label: &str,
     role: &str,
     fields: Option<Vec<String>>,
+    reads: serde_json::Value,
     expires: Option<u64>,
 ) -> Result<String> {
     let mut t = Ticket::decode(&grant_link(db, device, Duration::ZERO)?)?;
     let about = &mut t.about;
     (about.agent, about.role, about.fields) = (Some(label.into()), Some(role.into()), fields);
+    about.reads = Some(reads);
     about.expires = expires;
     Ok(format!("{AGENT}{}", t.encode()?))
 }
@@ -1023,16 +1025,37 @@ fn joins_as(t: &Ticket, here: &Db) -> String {
         .and_then(|p| p.file_stem())
         .map(|d| format!(" into this install's database «{}»", d.to_string_lossy()));
     let db = theirs.unwrap_or_default() + &ours.unwrap_or_default();
-    let role = t.about.role.as_ref().map(|r| match &t.about.fields {
-        _ if r == "writer" => format!(
-            ", as a writer: it writes {}",
-            datum_core::db::writer::writes_said(t.about.fields.iter().flatten())
-        ),
-        Some(f) if f.is_empty() => format!(", as a {r} of no field"),
-        Some(f) => format!(", as a {r} of {}", f.join(", ")),
-        None => format!(", as a {r}"),
-    });
-    db + &role.unwrap_or_default()
+    // An agent's code says what its copy reads too (da_jevdt48z), and until when.
+    let reads = t.about.reads.as_ref().and_then(chain::Filter::from_json);
+    let reads = reads.map(|f| f.reads());
+    let role = t
+        .about
+        .role
+        .as_ref()
+        .map(|r| match (&t.about.fields, &reads) {
+            _ if r == "writer" => format!(
+                ", as a writer: it writes {}{}",
+                datum_core::db::writer::writes_said(t.about.fields.iter().flatten()),
+                reads
+                    .as_ref()
+                    .map(|w| format!(", and reads {w}"))
+                    .unwrap_or_default()
+            ),
+            (_, Some(_)) if r == "member" => ", as a member: it reads and writes everything".into(),
+            (_, Some(w)) => format!(", as a {r}: it reads {w}"),
+            (Some(f), _) if f.is_empty() => format!(", as a {r} of no field"),
+            (Some(f), _) => format!(", as a {r} of {}", f.join(", ")),
+            (None, _) => format!(", as a {r}"),
+        });
+    let code = t
+        .about
+        .agent
+        .as_ref()
+        .map(|_| match until(t.about.expires) {
+            Some(at) => format!("; the code expires {at}"),
+            None => "; the code never expires".into(),
+        });
+    db + &role.unwrap_or_default() + &code.unwrap_or_default()
 }
 
 /// Until when a ticket's invite holds, on the reader's clock.
