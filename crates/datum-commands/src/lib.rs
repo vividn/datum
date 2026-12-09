@@ -23,6 +23,19 @@ pub mod interrupt;
 pub mod progress;
 pub mod render;
 
+/// After the person's command has answered, a few chunks of a refold under
+/// this version's fold rule, quietly: the next command goes on where it
+/// stopped (da_c0irki57). A refold that failed, here or in a comparison
+/// the command ran, is said once, as it is stamped.
+pub fn refold_after(db: &datum_core::db::Db) {
+    let _ = db.refold_for_rule(Some(datum_core::db::REFOLD_AFTER_A_COMMAND));
+    if let Some(why) = db.refold_failed() {
+        eprintln!(
+            "⚠ refolding this database's rows under the current fold rule failed: {why} — `datum sync check` names what is left, and `datum sync refold` tries again"
+        );
+    }
+}
+
 /// Tell the user, on stderr, that opening the database migrated it.
 ///
 /// Migrations are automatic and invisible: any command that opens the DB
@@ -39,11 +52,6 @@ pub mod render;
 /// report — so covering all the open sites cannot double-print, while
 /// missing one loses the notice entirely.
 pub fn announce_migration(db: &datum_core::db::Db) {
-    if let Some(why) = db.refold_failed() {
-        eprintln!(
-            "⚠ refolding this database's rows under the current fold rule failed: {why} — `datum sync check` names what is left, and `datum sync refold` tries again"
-        );
-    }
     let left = db.create_time_ids_left();
     if let Some(first) = left.first() {
         eprintln!(

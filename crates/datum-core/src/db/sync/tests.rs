@@ -649,11 +649,10 @@ fn only_the_moments_failure_aborts_a_receive() {
     }
 }
 
-/// A chained file copied to another path refolds its rows as it opens
-/// (da-j50sn): the refold's check asks whether this copy is a reader by the
+/// A chained file copied to another path refolds its rows (da-j50sn): the refold's check asks whether this copy is a reader by the
 /// key it holds, minting none, since the read it runs in writes nothing.
 #[test]
-fn a_chained_copy_at_another_path_refolds_as_it_opens() {
+fn a_chained_copy_at_another_path_refolds() {
     let dir = tempfile::tempdir().unwrap();
     let (from, to) = (dir.path().join("a.db"), dir.path().join("b.db"));
     let hid = {
@@ -681,6 +680,7 @@ fn a_chained_copy_at_another_path_refolds_as_it_opens() {
         ))
         .unwrap();
     let db = Db::open(to.to_str().unwrap()).unwrap();
+    db.refold_for_rule(None).unwrap();
     assert_eq!(db.refold_failed(), None);
     assert_eq!(db.get_entry(&hid).unwrap().state, Some(json!(2)));
 }
@@ -1149,9 +1149,9 @@ fn a_fold_rule_refold_reads_only_the_rows_a_rule_reaches() {
                  UPDATE _meta SET value = '{stamp}' WHERE key = 'fold_rule'"
             ))
             .unwrap();
-        assert_ne!(b.sync_state_hash(None).unwrap(), right);
+        // The refold first: a state hash would run it itself (da_c0irki57).
         (
-            b.refold_for_rule().unwrap(),
+            b.refold_for_rule(None).unwrap(),
             b.sync_state_hash(None).unwrap(),
         )
     };

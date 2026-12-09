@@ -30,15 +30,9 @@ use crate::history::ChangeKind;
 /// another's between them (da-8i7f0).
 const REFOLD_CHUNK: usize = 256;
 
-/// Run as an open begins refolding its rows under a new [`FOLD_RULE`]
-/// ([`Db::refold_for_rule`]), which takes minutes on a phone with a big
-/// history (da-qlgwc): core never prints, so the CLI says so here.
-static REFOLDING: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
-
-/// Set what [`REFOLDING`] runs, once a process.
-pub fn on_refold(heard: fn()) {
-    let _ = REFOLDING.set(heard);
-}
+/// How many [`REFOLD_CHUNK`]s a command refolds after its own work
+/// (da_c0irki57): a short-lived process leaves the rest to the next.
+pub const REFOLD_AFTER_A_COMMAND: usize = 2;
 
 /// The rule [`CANDIDATES`] was last read against: a bump of [`FOLD_RULE`]
 /// past it refolds every row until someone reads the bump and widens the
@@ -348,7 +342,9 @@ impl Db {
 
     /// [`Db::sync_fold_check`] of the entries `hids` names alone, rows and
     /// ops: what `datum sync check` reads again (da-3zq6g). `None` is every one.
+    /// A refold under this version's rule finishes first (da_c0irki57).
     pub fn sync_fold_check_of(&self, hids: Option<&[String]>) -> Result<FoldCheck> {
+        self.refold_for_rule(None)?;
         fold_check(&self.conn, hids)
     }
 
@@ -421,32 +417,20 @@ impl Db {
         Ok(())
     }
 
-    /// On open (da-sqpjt): a copy whose rows were folded under an older
-    /// [`FOLD_RULE`], or before there was one — no stamp, or one that is no
-    /// number — writes again every row that is not what its ops fold to now,
-    /// as `sync refold` does, and stamps the rule in `_meta` `fold_rule`; a
-    /// copy on it reads that one row. A stamp newer than this build's is a
-    /// newer build's rule, which this one does not fold back to its own; but
-    /// a row this connection writes is folded by its rule, so each write
-    /// lowers such a stamp to it (da-w13ei, a trigger of this connection's
-    /// alone: a daemon or REPL opened before the newer build stamped is
-    /// covered too), and the newer build's next open refolds.
-    /// It goes by hid, [`REFOLD_CHUNK`] rows a transaction, and each stamps
-    /// how far it got, `<rule>:<hid>` (da-qlgwc): a phone that stops it, a
-    /// reload or the lock another's, goes on from there at its next open, and
-    /// not from the first row. That stamp is no number, so a build of another
-    /// rule refolds from scratch, and its leading number is this rule, so an
-    /// older build's write lowers it as it does a newer rule's (da-w13ei):
-    /// what an older build wrote behind the mark is read again.
-    /// A refold that fails otherwise is stamped all the same, and why
-    /// is [`Db::refold_failed`], for the CLI to say: what it left is
-    /// `datum sync check`'s to name, which a database no command could open
-    /// would not let it do.
-    /// From a numbered stamp of rule 1 on, it reads only [`CANDIDATES`], and
-    /// its marks say so in `_meta` [`NARROW`], so a pass resumed stays narrow
-    /// (da-iy7q3ir1). A mark of another rule is no number, and reads whole.
-    /// How many rows it read.
-    pub(crate) fn refold_for_rule(&self) -> Result<usize> {
+    /// On open: this connection's triggers lowering a newer build's stamp
+    /// (da-w13ei, below), and a file with no entries stamped with this rule,
+    /// having none to refold. The refold itself is [`Db::refold_for_rule`],
+    /// run after the command (da_c0irki57).
+    pub(crate) fn fold_rule_at_open(&self) -> Result<()> {
+        let unstamped: bool = self.conn.query_row(
+            "SELECT NOT EXISTS (SELECT 1 FROM entries)
+                AND (SELECT value FROM _meta WHERE key = 'fold_rule') IS NOT ?1",
+            [FOLD_RULE.to_string()],
+            |r| r.get(0),
+        )?;
+        if unstamped {
+            self.stamp_whole()?;
+        }
         for on in ["INSERT", "UPDATE", "DELETE"] {
             self.conn.execute_batch(&format!(
                 "CREATE TEMP TRIGGER IF NOT EXISTS fold_rule_on_{on} AFTER {on} ON main.entries
@@ -456,6 +440,43 @@ impl Db {
                  END;"
             ))?;
         }
+        Ok(())
+    }
+
+    /// (da-sqpjt) A copy whose rows were folded under an older
+    /// [`FOLD_RULE`], or before there was one — no stamp, or one that is no
+    /// number — writes again every row that is not what its ops fold to now,
+    /// as `sync refold` does, and stamps the rule in `_meta` `fold_rule`; a
+    /// copy on it reads that one row. A stamp newer than this build's is a
+    /// newer build's rule, which this one does not fold back to its own; but
+    /// a row this connection writes is folded by its rule, so each write
+    /// lowers such a stamp to it (da-w13ei, a trigger of this connection's
+    /// alone: a daemon or REPL opened before the newer build stamped is
+    /// covered too), and the newer build's next refold reads it again.
+    /// It goes by hid, [`REFOLD_CHUNK`] rows a transaction, and each stamps
+    /// how far it got, `<rule>:<hid>` (da-qlgwc), so it stops anywhere:
+    /// `chunks` of them, or with `None` all. That stamp is no number, so a
+    /// build of another rule refolds from scratch, and its leading number is
+    /// this rule, so an older build's write lowers it as it does a newer
+    /// rule's (da-w13ei): what an older build wrote behind the mark is read
+    /// again.
+    /// It never runs before a person's command (da_c0irki57): the CLI runs
+    /// [`REFOLD_AFTER_A_COMMAND`] chunks after it, and what compares this
+    /// copy with another (the state hashes, [`Db::sync_digest`],
+    /// [`Db::sync_fold_check_of`]) all of it first, since a row not yet
+    /// refolded differs from a copy's that is. A row not yet refolded is
+    /// what this copy showed before the upgrade.
+    /// A refold that fails otherwise is stamped all the same, and why
+    /// is [`Db::refold_failed`], for the CLI to say: what it left is
+    /// `datum sync check`'s to name. A lock another holds is no failure and
+    /// stamps nothing: with `Some(n)` it stops quietly, to go on at the
+    /// next call; with `None` it is the caller's error, since what it was to
+    /// compare is not yet refolded, and a retry goes on from the mark.
+    /// From a numbered stamp of rule 1 on, it reads only [`CANDIDATES`], and
+    /// its marks say so in `_meta` [`NARROW`], so a pass resumed stays narrow
+    /// (da-iy7q3ir1). A mark of another rule is no number, and reads whole.
+    /// How many rows it read.
+    pub fn refold_for_rule(&self, chunks: Option<usize>) -> Result<usize> {
         let stamped: Option<String> = self
             .conn
             .query_row("SELECT value FROM _meta WHERE key = 'fold_rule'", [], |r| {
@@ -467,9 +488,14 @@ impl Db {
             return Ok(0);
         }
         // The check reads every row (~3 s for 20k on a laptop): not paid
-        // by an open that could not write what it finds.
+        // by a connection that could not write what it finds.
         if !self.can_write(std::time::Duration::from_millis(100))? {
-            return Ok(0);
+            return match chunks {
+                Some(_) => Ok(0),
+                None => Err(DatumError::Other(
+                    "the database is locked: its rows could not be refolded under this version's fold rule before comparing them".into(),
+                )),
+            };
         }
         let mark =
             stamped.and_then(|v| Some(v.strip_prefix(&format!("{FOLD_RULE}:"))?.to_string()));
@@ -482,9 +508,9 @@ impl Db {
                     .exists([NARROW])?,
                 None => was >= Some(1),
             };
-        let (mut said, mut read) = (false, 0);
+        let mut read = 0;
         let mut from = mark.unwrap_or_default();
-        loop {
+        for _ in 0..chunks.unwrap_or(usize::MAX) {
             let refolded = self
                 .read(|view| {
                     let hids: Vec<String> = view
@@ -503,12 +529,6 @@ impl Db {
                     let Some(last) = last else {
                         return Ok(None);
                     };
-                    // Said once there is a row to read: a new file is stamped quietly.
-                    if !std::mem::replace(&mut said, true) {
-                        if let Some(heard) = REFOLDING.get() {
-                            heard();
-                        }
-                    }
                     // The rows, then the mark: one stopped between them
                     // reads this chunk again, and finds it right.
                     self.refold_rows(&stale)?;
@@ -526,17 +546,23 @@ impl Db {
                 });
             match refolded {
                 Ok(Some(last)) => from = last,
-                Ok(None) => break,
-                Err(e) if busy(&e) => return Ok(read),
+                Ok(None) => return self.stamp_whole().map(|_| read),
+                Err(e) if busy(&e) && chunks.is_some() => return Ok(read),
+                Err(e) if busy(&e) => return Err(e),
                 Err(e) => {
                     *self.refold_failed.borrow_mut() = Some(e.to_string());
-                    break;
+                    return self.stamp_whole().map(|_| read);
                 }
             }
         }
+        Ok(read)
+    }
+
+    /// `_meta` `fold_rule` stamped with this rule, whole.
+    fn stamp_whole(&self) -> Result<()> {
         match self.write(&stamp_rule(FOLD_RULE.into())) {
-            Err(e) if busy(&e) => Ok(read),
-            r => r.map(|_| read),
+            Err(e) if busy(&e) => Ok(()),
+            r => r.map(drop),
         }
     }
 
@@ -544,6 +570,7 @@ impl Db {
     /// own by hid: two copies whose state hashes differ find the entries
     /// that differ by comparing these.
     pub fn sync_digest(&self, peer: Option<&str>) -> Result<(String, BTreeMap<String, String>)> {
+        self.refold_for_rule(None)?;
         let (rows, _) = shared_rows(&self.conn, None, peer)?;
         let mut sum = [0; 32];
         let digest = rows

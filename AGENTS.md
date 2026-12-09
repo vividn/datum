@@ -1381,17 +1381,21 @@ stays manual, since a row a write left without its op holds
 the newer data and loses it: `--dry-run` names each row it would write, every
 column old → new, and writes nothing (da-g8wj9).
 
-A copy does the same as it opens when its rows were folded under an older fold
-rule (da-sqpjt): `FOLD_RULE` in `db/sync.rs`, stamped in `_meta` `fold_rule` and
+A copy does the same when its rows were folded under an older fold rule
+(da-sqpjt): `FOLD_RULE` in `db/sync.rs`, stamped in `_meta` `fold_rule` and
 bumped by any change to what the same ops fold to, schema change or not —
 `the_fold_rule_is_fingerprinted` fails on a change to that code until it is
 bumped or recorded as none. A copy on the current rule reads one row. The
 refold goes by hid, 256 rows a transaction, each stamping how far it got
-(`<rule>:<hid>`), so an open stopped part way, a phone's reload, goes on from
-there, and says so on stderr, which datum.day shows as an upgrade (da-qlgwc). A build
-older than the stamp does not fold back as it opens, but each row it writes
+(`<rule>:<hid>`), and never before the person's command (da_c0irki57): the CLI
+runs two of those chunks after the command has answered, quietly, the next
+command going on from the mark (`Db::refold_for_rule`,
+`REFOLD_AFTER_A_COMMAND`). A row not yet refolded is what the copy showed before
+the upgrade; what compares it with another copy (the state hashes, `sync_digest`,
+`datum sync check`) refolds the rest first. A failure is said once, as it is
+stamped. A build older than the stamp does not fold back, but each row it writes
 lowers the stamp to its rule (a trigger of its connection's, so a daemon or REPL
-opened before the newer build stamped too), and the newer build's next open
+opened before the newer build stamped too), and the newer build's next command
 refolds (da-w13ei). From a numbered stamp it reads only the rows a rule can
 reach (`CANDIDATES` in `db/sync/diagnose.rs`: superseded or superseding, more
 than one create, a restore, a slug another hid's ops hold), its marks saying so

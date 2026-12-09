@@ -143,9 +143,10 @@ pub use spool::{busy, Drained, Spool};
 pub use stats_cache::{CachedDay, CachedState, CachedSum, Dirty, Refill};
 pub(crate) use sync::derive_all_conflicts;
 pub use sync::{
-    account, canonical_json, chain, device_id, forget_invocation, on_refold, peers, row_diff,
+    account, canonical_json, chain, device_id, forget_invocation, peers, row_diff,
     set_client_source, set_device_source, set_invocation, vault_round, writer, Apart, ApplySummary,
     DebugConflicts, FoldCheck, Named, Orphan, PendingJoin, Reentry, Runs, Stale, Version,
+    REFOLD_AFTER_A_COMMAND,
 };
 pub use tombstone::{revert_in_tx, soft_delete_in_tx, take_back_in_tx};
 pub use types::{
@@ -646,10 +647,11 @@ impl Db {
         self.last_migration.as_ref()
     }
 
-    /// Why the refold this open ran under a newer fold rule failed, if it
-    /// did: the open went on, stamped (da-sqpjt).
+    /// Why a refold under a newer fold rule ([`Db::refold_for_rule`]) on
+    /// this connection failed, if one did since this was last asked: it was
+    /// stamped all the same (da-sqpjt), so it is said once.
     pub fn refold_failed(&self) -> Option<String> {
-        self.refold_failed.borrow().clone()
+        self.refold_failed.take()
     }
 
     /// Bring the schema to [`crate::migrations::CURRENT_SCHEMA_VERSION`],
@@ -684,7 +686,7 @@ impl Db {
         // file holds (da-fwwtn). One that will not build is no reason not
         // to open: it is only an index.
         let _ = self.derive_kit_indices();
-        self.refold_for_rule()?;
+        self.fold_rule_at_open()?;
         self.rewrite_create_time_ids()?;
         self.rename_symbol_keys()?;
         // Retention runs only after the migration succeeded — we never

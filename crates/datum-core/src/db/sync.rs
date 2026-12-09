@@ -117,7 +117,7 @@ use super::alias::ALIAS_FIELD;
 pub(super) use carried::carrying;
 use chain::{Chain, Filter, CHAIN_HID};
 pub use debug::DebugConflicts;
-pub use diagnose::{on_refold, row_diff, FoldCheck, Named, Orphan, Stale};
+pub use diagnose::{row_diff, FoldCheck, Named, Orphan, Stale, REFOLD_AFTER_A_COMMAND};
 pub use join::PendingJoin;
 pub use provisional::Runs;
 use provisional::{holds, spans};
@@ -3375,6 +3375,7 @@ impl Db {
     /// the session sends (da-0mwws), cannot tell it. Its endpoint is the
     /// invocation's, and there it would be another copy's.
     pub fn sync_state_hash_as(&self, me: Option<&str>, peer: Option<&str>) -> Result<String> {
+        self.refold_for_rule(None)?;
         let Some(filters) = shared_filters(&self.conn, me, peer)? else {
             return Ok(hex(&[0; 32]));
         };
@@ -3410,6 +3411,7 @@ impl Db {
         me: Option<&str>,
         peer: Option<&str>,
     ) -> Result<(String, BTreeMap<String, String>)> {
+        self.refold_for_rule(None)?;
         let Some(filters) = shared_filters(&self.conn, me, peer)? else {
             return Ok(state_hash(Vec::new()));
         };

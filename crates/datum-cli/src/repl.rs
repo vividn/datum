@@ -687,15 +687,20 @@ fn run_argv(argv: Vec<String>, line: &str, db: &Db, path: Option<&str>) -> Resul
     }
     match parse(argv.clone()) {
         Ok(invocation) => match path {
+            // A copy, dropped after it: no refold of it lasts (da_c0irki57).
             None => {
                 let color = crate::sides(&invocation).first().and_then(|c| c.color);
                 let _color = color.map(crate::output::colors::ColorOverride::set);
                 datum_commands::cmd::dispatch_invocation(invocation, db)
             }
-            Some(path) => match crate::run_on(db, path, invocation) {
-                Err(e) if e.is::<crate::Locked>() => crate::queue(path, parse(argv)?),
-                r => r,
-            },
+            Some(path) => {
+                let r = match crate::run_on(db, path, invocation) {
+                    Err(e) if e.is::<crate::Locked>() => crate::queue(path, parse(argv)?),
+                    r => r,
+                };
+                datum_commands::refold_after(db);
+                r
+            }
         },
         Err(e) => {
             // The REPL deliberately omits the kit-level-2 fallback that

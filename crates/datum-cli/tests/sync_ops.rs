@@ -2671,9 +2671,9 @@ fn refold_dry_run_says_what_each_row_loses_and_writes_nothing() {
     assert_eq!(a.hash(), b.hash());
 }
 
-/// A copy whose rows were folded under an older fold rule refolds them as
-/// it opens (da-sqpjt): the row an older build's rule left — stood in for
-/// by one set by hand — is written again from its ops by the next command,
+/// A copy whose rows were folded under an older fold rule refolds them
+/// (da-sqpjt): the row an older build's rule left — stood in for by one set
+/// by hand — is written again from its ops after the next command,
 /// whatever it is, signing nothing, and the copy verifies with one that
 /// never held it. On the current rule an open refolds nothing.
 #[test]
@@ -2700,7 +2700,7 @@ fn a_copy_folded_under_an_older_rule_refolds_as_it_opens() {
     assert_eq!(
         b.data(&hid)["cups"],
         2,
-        "the open under `sync pipe ops` refolded it"
+        "`sync pipe ops` refolded it after its own work"
     );
     assert_eq!(b.query(rule, "fold_rule"), current);
     assert_eq!(b.ops().len(), ops, "a refold signs no op");
@@ -2740,10 +2740,10 @@ fn a_copy_folded_under_an_older_rule_refolds_as_it_opens() {
     assert_eq!(b.query(rule, "fold_rule"), current);
 }
 
-/// A refold on open stamps how far it got (da-qlgwc): one stopped part way,
+/// A refold stamps how far it got (da-qlgwc): one stopped part way,
 /// stood in for by a stamp naming the current rule and a hid, goes on after
-/// that hid and never reads the rows before it again, saying so on stderr
-/// as it starts. A stamp naming another rule is read from the first row.
+/// that hid and never reads the rows before it again, saying nothing
+/// (da_c0irki57). A stamp naming another rule is read from the first row.
 #[test]
 fn an_interrupted_refold_goes_on_where_it_stopped() {
     let (a, b) = (Copy::new(), Copy::new());
@@ -2764,10 +2764,7 @@ fn an_interrupted_refold_goes_on_where_it_stopped() {
     let out = b.run(&["tail"], "");
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{said}");
-    assert!(
-        said.contains("note: refolding this database's rows"),
-        "{said}"
-    );
+    assert!(said.is_empty(), "a refold is quiet: {said}");
     assert_eq!(
         b.data(done)["cups"],
         5,
@@ -2811,6 +2808,55 @@ fn a_write_under_an_older_rule_lowers_a_newer_stamp() {
     assert_eq!(b.query(rule, "fold_rule"), newer, "a read leaves it");
     b.ok(&["occur", "tea"]);
     assert_eq!(b.query(rule, "fold_rule"), current.to_string());
+}
+
+/// A refold under a new fold rule never runs before the person's command
+/// (da_c0irki57): after it, [`REFOLD_AFTER_A_COMMAND`] chunks of 256 rows,
+/// quietly, the next command going on from the mark. What compares this copy
+/// with another finishes it first, so a half-refolded copy verifies with a
+/// copy that holds the same ops.
+#[test]
+fn a_refold_runs_after_the_command_a_few_chunks_at_a_time() {
+    let (a, b) = (Copy::new(), Copy::new());
+    // 300 entries and their 300 specs: three chunks.
+    let fields: Vec<String> = (0..300).map(|i| format!("f{i}")).collect();
+    a.ok(&["occur", &fields.join(","), "cups=2"]);
+    converged(&a, &b);
+    let rule = "SELECT value FROM _meta WHERE key = ?1";
+    let current = b.query(rule, "fold_rule");
+    let stale = "SELECT COUNT(*) FROM entries WHERE json_extract(data, '$.cups') = 5 AND ?1 = ?1";
+    let older = "UPDATE entries SET data = '{\"cups\":5}' WHERE field LIKE 'f%';
+                 UPDATE _meta SET value = '0' WHERE key = 'fold_rule'";
+    let half = |b: &Copy| {
+        let left: usize = b.query(stale, "").parse().unwrap();
+        assert!(left > 0 && left < 300, "refolded in part: {left} left");
+        assert!(b
+            .query(rule, "fold_rule")
+            .starts_with(&format!("{current}:")));
+    };
+
+    b.sql(older);
+    let out = b.run(&["occur", "coffee"], "");
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("coffee"));
+    half(&b);
+    b.ok(&["tail"]);
+    assert_eq!(
+        b.query(stale, ""),
+        "0",
+        "the next command went on from the mark"
+    );
+    assert_eq!(b.query(rule, "fold_rule"), current);
+
+    // A half-refolded copy verifies with one holding the same ops: the
+    // verify refolds the rest before it hashes.
+    converged(&a, &b);
+    b.sql(older);
+    b.ok(&["tail"]);
+    half(&b);
+    assert_eq!(a.hash(), b.hash());
+    assert_eq!(b.query(stale, ""), "0");
+    assert_eq!(b.query(rule, "fold_rule"), current);
 }
 
 /// The `conflicts` column is the fold's as well: one this copy lost is

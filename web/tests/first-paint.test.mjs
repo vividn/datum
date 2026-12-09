@@ -262,25 +262,23 @@ describe('before the CLI answers', () => {
 		);
 	});
 
-	// da-qlgwc: a refold for a new fold rule, minutes on a phone, said as an
-	// upgrade that keeps no copy, and that a reload does not start over.
-	test('a refold on open says so until it is over', async () => {
+	// da_c0irki57: a refold for a new fold rule runs after each command,
+	// quietly, so the page never says it waits on one, and goes on from its
+	// mark at the next.
+	test('a refold on open is quiet and waits for no command', async () => {
 		await withApp(
 			async (app) => {
 				await app.run(['occur', 'coffee']);
 				await edited(app.page, "UPDATE _meta SET value = '0' WHERE key = 'fold_rule'");
 				await app.reload();
 				const lines = (await marksOf(app.page)).said.map(([, line]) => line);
-				const from = lines.findIndex((line) => line.startsWith('Upgrading'));
-				assert.ok(from >= 0, `the refold was never named: ${lines.join(' | ')}`);
-				assert.ok(
-					lines.slice(from).every((line) => /^Upgrading\b.*goes on where it stopped.* \d s$/.test(line)),
-					lines.join(' | ')
-				);
+				assert.ok(!lines.some((line) => line.startsWith('Upgrading')), lines.join(' | '));
+				await app.run(['tail', '-n', '1']);
+				await app.idle();
 				// Stamped whole: a number, not `0`, and no mark of a refold part done.
 				assert.match(await foldRule(app.page), /^[1-9]\d*$/);
 			},
-			{ prepare: async (context) => (await inWorker(held('upgrade'))(context), await watch(context)) }
+			{ prepare: watch }
 		);
 	});
 

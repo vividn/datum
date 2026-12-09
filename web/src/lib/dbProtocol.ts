@@ -81,20 +81,12 @@ export type DbRequest = DbCommand & { id: number };
  * An unsolicited word from the worker: a tab that fell to memory got the
  * file after all and moved its entries across — or request `id`'s process
  * wrote `text` to stderr while it is still running (da-h9vj) — or the
- * running process began upgrading a database's schema (da-bhudz), or
- * refolding its rows, `refold` (da-qlgwc) — or
+ * running process began upgrading a database's schema (da-bhudz) — or
  * another tab has held the files past a second, `waited` ms so far, and
  * then let go, `null` (da-89kom).
  */
-/**
- * The note the CLI prints as an open begins refolding its rows under a new
- * fold rule, minutes on a phone with a big history (da-qlgwc): the worker
- * hears it as an upgrade, `refold`.
- */
-export const REFOLDING = /^note: refolding /m;
-
 export type DbNotice =
-	| { notice: 'upgrading'; refold?: true }
+	| { notice: 'upgrading' }
 	| { notice: 'blocked'; waited: number | null }
 	/** `said`, after a try from memory got the files: `moved`, or why the move did not complete (da-lwz1m). */
 	| { notice: 'storage'; storage: StorageKind; said?: string }
