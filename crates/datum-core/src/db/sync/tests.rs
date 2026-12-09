@@ -1085,3 +1085,84 @@ fn one_signed_content_under_two_signatures_is_one_op() {
         &with("hlc", "2000-01-01T00:00:00.000Z/0000".into())
     ));
 }
+
+/// A bump of [`FOLD_RULE`] says whether it reaches past the rows a refold
+/// narrows to (da-iy7q3ir1): until it is read against [`CANDIDATES`], every
+/// open refolds every row.
+#[test]
+fn the_refold_candidates_are_reviewed() {
+    assert_eq!(
+        super::diagnose::CANDIDATES_REVIEWED,
+        FOLD_RULE,
+        "FOLD_RULE was bumped: if the rule can fold an entry outside diagnose.rs's CANDIDATES \
+         differently, widen them, then say why in their comment and set CANDIDATES_REVIEWED"
+    );
+}
+
+/// A refold after a bump reads the merged rows alone, and leaves what a
+/// whole refold would (da-iy7q3ir1).
+#[test]
+fn a_fold_rule_refold_reads_only_the_rows_a_rule_reaches() {
+    let (a, b) = (Db::open_in_memory().unwrap(), Db::open_in_memory().unwrap());
+    let at = crate::time::DatumTime::now();
+    let mine = Entry::new(
+        "x",
+        crate::entry::Verb::Point,
+        Some(json!(1)),
+        None,
+        Some(at),
+        None,
+        "t",
+    );
+    let mut theirs = mine.clone();
+    theirs.hid = crate::entry::new_hid();
+    theirs.state = Some(json!(2));
+    a.insert_entry(&mine).unwrap();
+    b.insert_entry(&theirs).unwrap();
+    for i in 0..20 {
+        log_at(&b, 0, &format!("plain{i}"));
+    }
+    apply_at(&b, 0, &every_op(&a));
+    // A backup's copy of a plain entry, brought in beside it.
+    let plain = b.conn.query_row(
+        "SELECT * FROM entries WHERE field = 'plain0'",
+        [],
+        crate::db::row_mapper::row_to_entry,
+    );
+    let mut restored = plain.unwrap();
+    restored.hid = crate::entry::new_hid();
+    restored.state = Some(json!(3));
+    restore_row(&b.conn, &restored).unwrap();
+    let merged = "SELECT COUNT(*) FROM entries WHERE superseded_by IS NOT NULL";
+    assert_eq!(
+        b.conn
+            .query_row(merged, [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    let right = b.sync_state_hash(None).unwrap();
+    // Each pass from a merged row gone stale, as an older rule left it.
+    let refold_from = |stamp: &str| {
+        b.conn
+            .execute_batch(&format!(
+                "UPDATE entries SET state = '9' WHERE field = 'x' AND superseded_by IS NULL;
+                 UPDATE _meta SET value = '{stamp}' WHERE key = 'fold_rule'"
+            ))
+            .unwrap();
+        assert_ne!(b.sync_state_hash(None).unwrap(), right);
+        (
+            b.refold_for_rule().unwrap(),
+            b.sync_state_hash(None).unwrap(),
+        )
+    };
+    // 23 is every row; 4 the candidates: the merged pair, and the restored
+    // row with the plain entry it went under. A filter widened reads more.
+    assert_eq!(refold_from("0"), (23, right.clone()));
+    assert_eq!(refold_from("6"), (4, right.clone()));
+    // A narrow pass stopped part way goes on narrow, a whole one whole.
+    for (narrow, read) in [("1", 4), ("0", 23)] {
+        let sql = "INSERT OR REPLACE INTO _meta (key, value) VALUES ('fold_rule_narrow', ?1)";
+        b.conn.execute(sql, [narrow]).unwrap();
+        assert_eq!(refold_from(&format!("{FOLD_RULE}:")), (read, right.clone()));
+    }
+}

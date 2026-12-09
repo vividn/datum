@@ -1388,7 +1388,12 @@ there, and says so on stderr, which datum.day shows as an upgrade (da-qlgwc). A 
 older than the stamp does not fold back as it opens, but each row it writes
 lowers the stamp to its rule (a trigger of its connection's, so a daemon or REPL
 opened before the newer build stamped too), and the newer build's next open
-refolds (da-w13ei).
+refolds (da-w13ei). From a numbered stamp it reads only the rows a rule can
+reach (`CANDIDATES` in `db/sync/diagnose.rs`: superseded or superseding, more
+than one create, a restore, a slug another hid's ops hold), its marks saying so
+(`_meta` `fold_rule_narrow`) so a resumed pass stays narrow, and
+`the_refold_candidates_are_reviewed` fails on a bump until the bump is read against
+them; an unstamped copy reads every row (da-iy7q3ir1).
 
 `datum sync diff <WHO>` asks one member over a second ALPN, `datum/sync-diff/1`,
 which `serve` answers after the same handshake and a copy before it refuses:

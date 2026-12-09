@@ -40,6 +40,37 @@ pub fn on_refold(heard: fn()) {
     let _ = REFOLDING.set(heard);
 }
 
+/// The rule [`CANDIDATES`] was last read against: a bump of [`FOLD_RULE`]
+/// past it refolds every row until someone reads the bump and widens the
+/// filter or says it needs none (`the_refold_candidates_are_reviewed`).
+pub(super) const CANDIDATES_REVIEWED: u32 = 7;
+
+/// The rows a fold-rule refold reads, after `?1` in hid order, `?2` of them
+/// (da-iy7q3ir1): a row superseded or superseding, one with more than one
+/// create (a body naming `"create":` at all: a data key so named only widens
+/// it), one with a `restore`, one sharing a slug with another hid in `ops`.
+/// Any other entry is one row of a create and plain edits, with no row
+/// merged into it, which [`fold_check`] reads as `fold` of its own ops and
+/// their `contention`. Rule by rule, why such a row folds the same:
+/// A copy stamped before rule 1, or not at all, may have merged a kit's spec
+/// otherwise: read whole, never narrowed; one stamped 1 or later is. 2: two creates' agreeing value, and a merged entry's slug.
+/// 3, 4, 5: which rows a create meets (`met`, `Presence::meets`), rows that
+/// held one slug. 6: what a `restore` saw. 7: rows merged into a merged row.
+/// None changed `fold_into`, nor `contention` over one create and its edits.
+const CANDIDATES: &str = "SELECT hid FROM entries WHERE hid > ?1 AND hid IN (
+     SELECT hid FROM entries WHERE superseded_by IS NOT NULL
+     UNION SELECT superseded_by FROM entries
+     UNION SELECT hid FROM ops WHERE applied = 1 AND kind = 'restore'
+     UNION SELECT hid FROM ops WHERE applied = 1 AND instr(body, '\"create\":')
+            GROUP BY hid HAVING COUNT(*) > 1
+     UNION SELECT o.hid FROM ops o JOIN ops p ON p.slug = o.slug AND p.hid != o.hid
+            WHERE o.applied = 1 AND p.applied = 1)
+   ORDER BY hid LIMIT ?2";
+
+/// The `_meta` key saying a refold's `<rule>:<hid>` mark is of a pass
+/// reading [`CANDIDATES`] alone (`1`) or every row (`0`).
+const NARROW: &str = "fold_rule_narrow";
+
 /// `_meta` `fold_rule` set to `value`.
 fn stamp_rule(value: rusqlite::types::Value) -> WriteBatch {
     let mut stamp = WriteBatch::default();
@@ -411,7 +442,11 @@ impl Db {
     /// is [`Db::refold_failed`], for the CLI to say: what it left is
     /// `datum sync check`'s to name, which a database no command could open
     /// would not let it do.
-    pub(crate) fn refold_for_rule(&self) -> Result<()> {
+    /// From a numbered stamp of rule 1 on, it reads only [`CANDIDATES`], and
+    /// its marks say so in `_meta` [`NARROW`], so a pass resumed stays narrow
+    /// (da-iy7q3ir1). A mark of another rule is no number, and reads whole.
+    /// How many rows it read.
+    pub(crate) fn refold_for_rule(&self) -> Result<usize> {
         for on in ["INSERT", "UPDATE", "DELETE"] {
             self.conn.execute_batch(&format!(
                 "CREATE TEMP TRIGGER IF NOT EXISTS fold_rule_on_{on} AFTER {on} ON main.entries
@@ -427,26 +462,40 @@ impl Db {
                 r.get(0)
             })
             .optional()?;
-        if stamped.as_ref().and_then(|v| v.parse::<u32>().ok()) >= Some(FOLD_RULE) {
-            return Ok(());
+        let was = stamped.as_ref().and_then(|v| v.parse::<u32>().ok());
+        if was >= Some(FOLD_RULE) {
+            return Ok(0);
         }
         // The check reads every row (~3 s for 20k on a laptop): not paid
         // by an open that could not write what it finds.
         if !self.can_write(std::time::Duration::from_millis(100))? {
-            return Ok(());
+            return Ok(0);
         }
-        let mut said = false;
-        let mut from = stamped
-            .and_then(|v| Some(v.strip_prefix(&format!("{FOLD_RULE}:"))?.to_string()))
-            .unwrap_or_default();
+        let mark =
+            stamped.and_then(|v| Some(v.strip_prefix(&format!("{FOLD_RULE}:"))?.to_string()));
+        // A pass resumed from its mark is as narrow as it began.
+        let narrow = CANDIDATES_REVIEWED == FOLD_RULE
+            && match mark {
+                Some(_) => self
+                    .conn
+                    .prepare("SELECT 1 FROM _meta WHERE key = ?1 AND value = '1'")?
+                    .exists([NARROW])?,
+                None => was >= Some(1),
+            };
+        let (mut said, mut read) = (false, 0);
+        let mut from = mark.unwrap_or_default();
         loop {
             let refolded = self
                 .read(|view| {
                     let hids: Vec<String> = view
                         .conn()
-                        .prepare("SELECT hid FROM entries WHERE hid > ?1 ORDER BY hid LIMIT ?2")?
+                        .prepare(match narrow {
+                            true => CANDIDATES,
+                            false => "SELECT hid FROM entries WHERE hid > ?1 ORDER BY hid LIMIT ?2",
+                        })?
                         .query_map(params![from, REFOLD_CHUNK], |r| r.get(0))?
                         .collect::<rusqlite::Result<_>>()?;
+                    read += hids.len();
                     let found = fold_check(view.conn(), Some(&hids))?;
                     Ok::<_, DatumError>((hids.last().cloned(), found.stale))
                 })
@@ -463,13 +512,22 @@ impl Db {
                     // The rows, then the mark: one stopped between them
                     // reads this chunk again, and finds it right.
                     self.refold_rows(&stale)?;
-                    self.write(&stamp_rule(format!("{FOLD_RULE}:{last}").into()))?;
+                    let mut stamp = stamp_rule(format!("{FOLD_RULE}:{last}").into());
+                    stamp.push(
+                        "INSERT INTO _meta (key, value) VALUES (?1, ?2)
+                         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                        vec![
+                            NARROW.to_string().into(),
+                            (narrow as i64).to_string().into(),
+                        ],
+                    );
+                    self.write(&stamp)?;
                     Ok(Some(last))
                 });
             match refolded {
                 Ok(Some(last)) => from = last,
                 Ok(None) => break,
-                Err(e) if busy(&e) => return Ok(()),
+                Err(e) if busy(&e) => return Ok(read),
                 Err(e) => {
                     *self.refold_failed.borrow_mut() = Some(e.to_string());
                     break;
@@ -477,8 +535,8 @@ impl Db {
             }
         }
         match self.write(&stamp_rule(FOLD_RULE.into())) {
-            Err(e) if busy(&e) => Ok(()),
-            r => r.map(drop),
+            Err(e) if busy(&e) => Ok(read),
+            r => r.map(|_| read),
         }
     }
 
