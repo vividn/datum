@@ -898,7 +898,10 @@ pub(crate) fn parse_update_payload(
 /// environment:outside:_ inside 4` is `state=inside dur=4`. Each slot is
 /// optional, so an update sets only what it is given. With no bare word
 /// nothing changes. Under `-C` (and so `comment`) every bare word is the
-/// comment's, and no slot takes one (da_l6pswzr1).
+/// comment's, and no slot takes one (da_l6pswzr1). A line naming slots of its
+/// own (`-k KEY`, an alias's `iblock <id> <blocker>`) is read by them, not the
+/// field's: on a change the layout's state would take the first word
+/// (da_3uhjtinc).
 fn by_layout(
     data_args: &mut datum_parse::input::data_args::DataArgs,
     spec: &datum_core::field_spec::FieldSpec,
@@ -907,7 +910,7 @@ fn by_layout(
     use datum_core::action::Action;
     use datum_parse::input::split_key_value;
     use datum_parse::spec_keys::{parse_key_decl, KeyKind};
-    if comment_remainder {
+    if comment_remainder || !data_args.keys.is_empty() {
         return;
     }
     let mut bare = data_args

@@ -94,3 +94,35 @@ fn update_and_merge_aliases_fill_the_entry_template() {
         "{err}"
     );
 }
+
+/// da_3uhjtinc: the tracker's `iblock <id> <blocker-id>`, its help's own
+/// form, on an issue `iqueue` made a change: the alias's `-k` slots take the
+/// words, not the field's state slot, which left `blocked_by` missing.
+#[test]
+fn an_alias_slots_read_before_the_fields_layout() {
+    let tmp = tempfile::tempdir().unwrap();
+    let doc = "issue__abcd1234:doc";
+    ok(
+        &tmp,
+        &["alias", "set", "iqueue", "switch issue -F issue_id queued"],
+    );
+    ok(
+        &tmp,
+        &[
+            "alias",
+            "set",
+            "iblock",
+            "update issue__%issue_id%:doc --strategy merge -k issue_id -k blocked_by",
+        ],
+    );
+    ok(&tmp, &["iqueue", "abcd1234", "-y"]);
+    ok(
+        &tmp,
+        &["add", "issue__abcd1234", "--id", "doc", "-k", "title=first"],
+    );
+    ok(&tmp, &["iblock", "abcd1234", "x"]);
+    ok(&tmp, &["iblock", "abcd1234", "y"]);
+    let got = ok(&tmp, &["get", doc]);
+    assert!(got.contains(r#"blocked_by: ["x","y"]"#), "{got}");
+    assert!(got.contains(r#"title: "first""#), "{got}");
+}
