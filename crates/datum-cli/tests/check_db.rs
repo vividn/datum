@@ -127,8 +127,9 @@ fn bare_check_runs_every_checker_db_last_and_a_pipe_hears_no_progress() {
 }
 
 /// On a terminal, each checker says it runs as it starts, on one line of
-/// stderr that the next overwrites, cleared before the report prints; stdout
-/// is the report alone.
+/// stderr that the next overwrites, and once done leaves a line that stays,
+/// `tz .......... ok`, in run order (da_ak6algwz); the in-place line is
+/// cleared before the report prints; stdout is the report alone.
 #[cfg(unix)]
 #[test]
 fn on_a_terminal_each_checker_says_it_runs_as_it_starts() {
@@ -185,8 +186,9 @@ fn on_a_terminal_each_checker_says_it_runs_as_it_starts() {
     );
     assert!(!said(&out).contains("datum check:"), "{}", said(&out));
     let shown = reader.join().unwrap();
+    // The in-place lines, each written over by what follows it.
     let says: Vec<&str> = (shown.split("\r\x1b[2K"))
-        .filter(|s| !s.is_empty() && !s.starts_with("tip:"))
+        .filter(|s| s.starts_with("datum check:"))
         .collect();
     assert_eq!(
         says.first(),
@@ -199,7 +201,7 @@ fn on_a_terminal_each_checker_says_it_runs_as_it_starts() {
         "{shown:?}"
     );
     assert_eq!(says.last(), Some(&"datum check: checking db…"), "{shown:?}");
-    // Each checker it says it runs is one the report names as run.
+    // The lines that stay: one per checker the report names, in its order.
     let ran = said(&out);
     let ran = ran
         .split("(checkers: ")
@@ -209,17 +211,94 @@ fn on_a_terminal_each_checker_says_it_runs_as_it_starts() {
         .next()
         .unwrap();
     let ran: Vec<&str> = ran.split(", ").collect();
+    let stayed: Vec<&str> = (shown.split("\r\x1b[2K"))
+        .filter_map(|s| s.strip_suffix(" ok\r\n"))
+        .collect();
+    let names: Vec<&str> = stayed
+        .iter()
+        .map(|s| s.split(' ').next().unwrap())
+        .collect();
+    assert_eq!(names, ran, "{shown:?}");
+    assert!(stayed.contains(&"tz .........."), "{shown:?}");
+    assert!(stayed.contains(&"integrity ..."), "{shown:?}");
+    // Each checker it says it runs is one that left its line.
     for say in &says[1..] {
         let name = say.strip_prefix("datum check: checking ").unwrap();
-        assert!(
-            ran.contains(&name.trim_end_matches('…')),
-            "{name} not in {ran:?}"
-        );
+        assert!(names.contains(&name.trim_end_matches('…')), "{name}");
     }
     assert!(
         shown.split("tip:").next().unwrap().ends_with("\r\x1b[2K"),
         "cleared before the report: {shown:?}"
     );
+}
+
+/// Named, only the checkers named leave a line, and what one found is
+/// counted on it.
+#[cfg(unix)]
+#[test]
+fn on_a_terminal_a_named_checker_alone_leaves_its_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("whole.db");
+    assert!(datum(&db, &["occur", "coffee", "-y"]).status.success());
+    let shown = on_a_terminal(&db, &["check", "tz", "slugs"]);
+    let stayed: Vec<&str> = (shown.split("\r\x1b[2K"))
+        .filter(|s| s.ends_with(" ok\r\n"))
+        .collect();
+    assert_eq!(
+        stayed,
+        ["slugs ....... ok\r\n", "tz .......... ok\r\n"],
+        "{shown:?}"
+    );
+}
+
+/// What `datum args` writes to a terminal's stderr.
+#[cfg(unix)]
+fn on_a_terminal(db: &std::path::Path, args: &[&str]) -> String {
+    use std::io::Read;
+    use std::os::fd::FromRawFd;
+    let (mut master, mut slave) = (0, 0);
+    // SAFETY: openpty writes two fresh descriptors, each owned once below.
+    let opened = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    assert_eq!(opened, 0, "openpty");
+    let (mut master, slave) = unsafe {
+        (
+            std::fs::File::from_raw_fd(master),
+            std::fs::File::from_raw_fd(slave),
+        )
+    };
+    let dir = db.parent().unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_datum"));
+    command
+        .env("DATUM_DB", db)
+        .env("DATUM_HOME", dir)
+        .env("DATUM_CONFIG_HOME", dir)
+        .env("DATUM_SYNC_NO_DAEMON", "1")
+        .env("NO_COLOR", "1")
+        .args(args)
+        .stderr(slave);
+    let reader = std::thread::spawn(move || {
+        let mut seen = Vec::new();
+        let mut buf = [0; 4096];
+        while let Ok(n) = master.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            seen.extend_from_slice(&buf[..n]);
+        }
+        String::from_utf8_lossy(&seen).into_owned()
+    });
+    let out = command.output().unwrap();
+    drop(command);
+    assert!(out.status.success(), "{}", said(&out));
+    reader.join().unwrap()
 }
 
 /// A process that opens the database read-only runs `check db` and says its
