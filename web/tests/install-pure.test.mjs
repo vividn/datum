@@ -226,6 +226,7 @@ describe('install.sh checks SHA256SUMS is signed by the release key, with minisi
 		const box = scratch();
 		const run = install(box, 'Linux', 'x86_64', { PATH: `${box.bin}:${process.env.PATH}` });
 		assert.equal(run.status, 0, run.stderr);
+		assert.match(run.stderr, /checksum checked, release signature not checked/, `it says what was checked and what was not: ${run.stderr}`);
 		assert.ok(run.stderr.includes(`minisign -Vm SHA256SUMS -x SHA256SUMS-0123abc.minisig -P ${KEY}`), `the command to check it by hand: ${run.stderr}`);
 		assert.equal(existsSync(run.installed), true);
 	});

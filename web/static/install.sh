@@ -9,7 +9,8 @@
 # release.yml publishes on every push to main, and refuses a binary whose
 # checksum does not match. With minisign on PATH it also checks that
 # SHA256SUMS is signed by the release key below (release/minisign.pub),
-# and refuses it if not; without, it says so and goes on. It installs to
+# and refuses it if not; without, it says that only the checksum
+# was checked, and goes on. It installs to
 # ~/.local/bin, or $DATUM_INSTALL_DIR, and says if that is not on your
 # PATH. Then, as scripts/install.sh does after its build, the binary sets
 # itself up: `datum install`, which takes this script's arguments (`curl
@@ -70,8 +71,6 @@ if command -v minisign > /dev/null; then
     fail "SHA256SUMS is not signed: could not download $release/$sig; nothing installed"
   minisign -Vq -m "$tmp/SHA256SUMS" -P "$key" ||
     fail "SHA256SUMS's signature does not verify with the release key; nothing installed"
-else
-  echo "minisign is not installed, so SHA256SUMS's signature was not checked (by hand: minisign -Vm SHA256SUMS -x $sig -P $key)" >&2
 fi
 
 curl -fsSL --retry 5 -o "$tmp/$asset" "$release/$asset" || fail "could not download $release/$asset"
@@ -83,6 +82,8 @@ fi
 got=${got%% *}
 [ "$got" = "$want" ] ||
   fail "$asset does not match SHA256SUMS (sha256 $got, expected $want); nothing installed"
+command -v minisign > /dev/null ||
+  echo "minisign not found: checksum checked, release signature not checked (by hand: minisign -Vm SHA256SUMS -x $sig -P $key)" >&2
 
 mkdir -p "$dir"
 chmod +x "$tmp/$asset"
