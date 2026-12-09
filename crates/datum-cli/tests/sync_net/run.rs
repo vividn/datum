@@ -12,7 +12,7 @@ fn run_serves_members_and_pushes_new_ops() {
     // The walk, the spec its first log declares, and the describe b wrote
     // of itself once admitted.
     assert!(
-        now.contains("sent 3, got 0, conflicts 0, verify ok"),
+        now.contains("sent 3 (1 spec, 1 chain record), got 0, conflicts 0, verify ok"),
         "{now}"
     );
     assert!(a.has("walk"));

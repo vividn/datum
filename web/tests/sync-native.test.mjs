@@ -167,7 +167,7 @@ describe('datum.day and a native copy', () => {
 					await app.submit('sync');
 					const said = await until(() => app.stdouts(), (s) => s.at(-1)?.includes(`${label}: sent`));
 					const named = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-					assert.match(said.at(-1), new RegExp(`^syncing with ${named}\\n${named}: sent \\d+, got [1-9]\\d*, conflicts 0, verify ok$`));
+					assert.match(said.at(-1), new RegExp(`^syncing with ${named}\\n${named}: sent \\d+(?: \\([^)]*\\))?, got [1-9]\\d*, conflicts 0, verify ok$`));
 					assert.equal(await countOf(app, 'pulled'), 1);
 					assert.equal(await app.page.locator('.host[data-widget="sync"]').count(), 0);
 				},

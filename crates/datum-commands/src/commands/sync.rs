@@ -3095,10 +3095,20 @@ fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -> Result<()
             println!("  {line}");
         }
     }
+    // What the count is, where one waits (da_0b5g04v9): a copy that just
+    // joined holds one already, its own `describe`.
+    if shown.iter().any(|p| p.to_send > 0) {
+        below.insert(0, TO_SEND.into());
+    }
     below.extend(hidden_line(hidden.len()));
     print_below(&below);
     Ok(())
 }
+
+/// What `sync status`'s TO SEND counts.
+const TO_SEND: &str = "TO SEND counts the changes this copy holds that the member lacks: \
+     to entries, to fields' specs (a field's first entry writes one), and to the chain's own \
+     records (this copy's name, an admission)";
 
 /// The warnings (da-odwc7): once, on the first command after the chain
 /// admits an endpoint or an admin, since each can read and write

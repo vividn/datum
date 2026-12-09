@@ -21,7 +21,7 @@ after(async () => {
 const sessions = (run) =>
 	run.stdout
 		.split('\n')
-		.filter((l) => /: sent \d+, got \d+/.test(l))
+		.filter((l) => /: sent \d+(?: \([^)]*\))?, got \d+/.test(l))
 		.map((line) => ({ line, kept: line.endsWith('(on the connection kept)') }));
 
 /** The first session `run` printed past its `from`th that sent something. A

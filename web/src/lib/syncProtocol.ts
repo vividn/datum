@@ -7,6 +7,9 @@ export interface SyncReport {
 	added: boolean;
 	redeemed: boolean;
 	sent: number;
+	/** Of `sent`, the fields' specs and the chain's own records (da_0b5g04v9); absent from a worker before them. */
+	sent_specs?: number;
+	sent_records?: number;
 	got: number;
 	conflicts: number;
 	/** Whether the state hashes agree; null with one copy ahead of the other (da-t3ey2). */

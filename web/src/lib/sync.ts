@@ -156,7 +156,15 @@ interface Said {
 
 /** A session's report in `datum sync`'s words: across a sync floor, the floor's (da-52vdj). */
 function reportLine(r: SyncReport): string {
-	return r.floor ?? `${r.label}: sent ${r.sent}, got ${r.got}, conflicts ${r.conflicts}, ${r.verify}`;
+	return r.floor ?? `${r.label}: sent ${r.sent}${ofThem(r)}, got ${r.got}, conflicts ${r.conflicts}, ${r.verify}`;
+}
+
+/** What of `sent` is no entry's change, as the wire crate's `of_them` says it: ` (1 spec, 2 chain records)`. */
+function ofThem(r: SyncReport): string {
+	const said = ([[r.sent_specs ?? 0, 'spec'], [r.sent_records ?? 0, 'chain record']] as const)
+		.filter(([n]) => n > 0)
+		.map(([n, what]) => `${n} ${what}${n === 1 ? '' : 's'}`);
+	return said.length ? ` (${said.join(', ')})` : '';
 }
 
 const states = writable<Record<string, SyncState>>({});

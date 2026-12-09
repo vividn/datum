@@ -865,6 +865,11 @@ pub struct Report {
     /// The session redeemed an invite.
     pub redeemed: bool,
     pub sent: usize,
+    /// Of `sent`, the fields' specs and the chain's own records, which a
+    /// person who logged one entry does not expect to count (da_0b5g04v9):
+    /// what is left is entries' changes.
+    pub sent_specs: usize,
+    pub sent_records: usize,
     pub got: usize,
     pub conflicts: usize,
     /// Whether the two state hashes agree. None when they differ and one
@@ -923,6 +928,8 @@ impl Report {
             redeemed,
             met,
             sent: 0,
+            sent_specs: 0,
+            sent_records: 0,
             got: 0,
             conflicts: 0,
             verified: None,
@@ -955,10 +962,42 @@ impl std::fmt::Display for Report {
         }
         write!(
             f,
-            "{}: sent {}, got {}, conflicts {}, {}",
-            self.label, self.sent, self.got, self.conflicts, self.verify
+            "{}: sent {}{}, got {}, conflicts {}, {}",
+            self.label,
+            self.sent,
+            of_them(self.sent_specs, self.sent_records),
+            self.got,
+            self.conflicts,
+            self.verify
         )
     }
+}
+
+/// What of a count is no entry's change: ` (1 spec, 2 chain records)`, or
+/// nothing.
+fn of_them(specs: usize, records: usize) -> String {
+    let said: Vec<String> = [(specs, "spec"), (records, "chain record")]
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, what)| format!("{n} {what}{}", if n == 1 { "" } else { "s" }))
+        .collect();
+    match said.is_empty() {
+        true => String::new(),
+        false => format!(" ({})", said.join(", ")),
+    }
+}
+
+/// Whether an op line is a field's spec, and whether it is one of the
+/// chain's records. A line that does not read is neither.
+fn spec_and_record(op: &str) -> (bool, bool) {
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct Line {
+        kind: String,
+        slug: String,
+    }
+    let l: Line = serde_json::from_str(op).unwrap_or_default();
+    (l.slug.starts_with("spec:"), l.kind == "chain")
 }
 
 /// A session that failed after the handshake, and what it had moved by then.
@@ -1268,7 +1307,8 @@ async fn exchange(
         );
         n += 1;
         // Counted as each goes, so a session cut short says what it cost.
-        let (id, waits, sent) = (&rep.id, rep.waits, &mut rep.sent);
+        let (id, waits) = (&rep.id, rep.waits);
+        let (sent, specs, records) = (&mut rep.sent, &mut rep.sent_specs, &mut rep.sent_records);
         let theirs = &round.1;
         let send = async {
             store.preparing(n, 0);
@@ -1294,6 +1334,9 @@ async fn exchange(
             for (i, op) in ops.iter().enumerate() {
                 put(s, op.as_bytes()).await?;
                 *sent += 1;
+                let (spec, record) = spec_and_record(op);
+                *specs += spec as usize;
+                *records += record as usize;
                 store.sent(i + 1, ops.len());
             }
             put(s, b"").await?;
