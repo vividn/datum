@@ -9,7 +9,8 @@ AI agents helping someone track their life, or keeping a record of their own, st
 - [datum.day for AI agents](https://datum.day/agents.md): the four kinds of entry, how to interview your person and
   hand them a setup to paste into datum.day's prompt, connecting to their record from the CLI, and keeping your own
   record. To reach your person's record, ask them for an agent code (datum.day: Sync, Add agent, make read/write
-  code) and run `datum --db <their-name> sync restore '<CODE>'`; don't make a sync link yourself. A join link
+  code) and run `datum --db <their-name> sync restore '<CODE>'`, the whole `datum-agent:…` code in quotes, the
+  database named for them (`alex`), not for the code's label; don't make a sync link yourself. A join link
   (`sync chain invite`) only shares an agent's own record beside theirs, with `?db=<name>` before its `#`:
   `https://datum.day/sync/join?db=claude#<ticket>`.
 

@@ -42,8 +42,8 @@ twenty they won't.
    always in exactly one of a few states, like home, office, café (change)? Is it a thing to remember rather than an
    event, like a book (record)?
 3. **What details belong on each entry?** A rating and its scale (say the scale out loud, «1 to 10»), an amount and
-   its unit, a name. These are keys. A key is required unless set up with `=` (`-k note=`); a required key left
-   out is refused. **Several words at once**, like the feelings of an evening, go to a remainder key: with
+   its unit, a name. These are keys. One they didn't name (water's `ml`): ask before adding it, and log bare until
+   then. A key is required unless set up with `=` (`-k note=`); a required key left out is refused. **Several words at once**, like the feelings of an evening, go to a remainder key: with
    `-R words`, `mood 6 tired anxious` keeps the rating and both words. Each entry can hold as many as they name. One
    word is stored as a string, several as a list. `-S` joins them into one string instead, for a phrase.
 4. **How will they log, and how often?** On datum.day, mostly by tapping (*Logging on datum.day*, below). For
@@ -64,13 +64,14 @@ curl -fsSL https://datum.day/install.sh | sh
 ```
 
 Elsewhere, build it from a checkout with Rust's `cargo`: `git clone https://github.com/vividn/datum && cd datum &&
-scripts/install.sh`.
+scripts/install.sh`. Skip the installer's `datum alias install bash >> ~/.bashrc`: that is for a person's shell.
 
 **Connect to your person's record with an agent code they make you.** Their record lives on their own devices, so
 they let you in; don't make a sync link yourself. Ask them to open datum.day, then **Sync**, **Add agent**: a name for
 you, **read access** (below), then **make read/write code** if you will set up fields and log for them, or **make
-read-only code** if you will only read, and **Copy code**, and to paste you the code. Restore it into a database named
-for them, and sync after writing:
+read-only code** if you will only read, and **Copy code**, and to paste you the code. Restore the whole code,
+`datum-agent:` and all, in single quotes, into a database named for them (their first name, as `alex` here, if they gave none; the label the restore prints is your name, not
+the database's), and sync after writing:
 
 ```bash,no_run
 datum --db alex sync restore '<CODE>'   # or DATUM_AGENT_CODE=<CODE> in the env, and `datum --db alex sync restore`
@@ -106,7 +107,8 @@ export DATUM_HOME=/persistent/datum DATUM_CONFIG_HOME=/persistent/datum-config
 ```
 
 To check it held, `datum --db alex sync status --json` prints your device key as `this.device`: the next session
-should print the same.
+should print the same. The notices `sync status` prints («no admin: …», «you joined this sync chain …») are your
+person's to act on: leave them.
 
 **Offer them an always-on device.** No server holds their record: two copies sync only while both are running. So
 what you log reaches them only while one of their devices is online with you, and a restore waits until one is there
@@ -241,6 +243,10 @@ alternative. The **collection** tab has what they need: a **collect** pane with 
   `-d 2026-10-20`). They work on aliases too: `c -t -20`.
 - Each command prints what it wrote: a first line with what it wrote, a new entry by its kind, and the entry's
   id in UTC (`ON/OFF 8ykoo sleep:2026-10-20T21:40:00.000Z`), then the same entry in local time (`-1d 23:40:00+2  sleep  on`, a day back).
+- In `tail` and `now`, `∅●` is a moment whose field was untracked (absent or `IGNORED`) just before it, `●` one
+  whose field was tracked. `--json`'s `verb` is the stored shape: `point` a moment, `point-switch` a moment that
+  also sets the field's state, `switch` a change, `block` a stretch,
+  `block-switch` a stretch that ends in a new state.
 - `undo` takes back the last write. `now` shows every field's state, `tail` the latest entries, `help` every
   command (`help setup` for one).
 - A refusal is one line: what failed, why, and the fix. Relay it to your person verbatim, not a summary of it.
