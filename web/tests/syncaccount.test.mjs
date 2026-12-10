@@ -14,7 +14,7 @@ import test, { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { inWorker, startApp, stopApp, withApp } from './support/app.mjs';
 import { countOf, relayed, startRelay, verifyOf, withWallClock } from './support/sync.mjs';
-import { AT_DATUM_DAY, WIDGET, authenticator } from './support/syncactions.mjs';
+import { AT_DATUM_DAY, WIDGET, authenticator, manage } from './support/syncactions.mjs';
 import { pkarrRelay } from './support/pkarr.mjs';
 import { until } from './support/until.mjs';
 import { resolveLibAsSource } from './support/libhook.mjs';
@@ -316,7 +316,7 @@ describe('signing in to sync with a passkey', () => {
 			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
 			const key = await page.locator(`${WIDGET} .signed-in`).getAttribute('title');
 			assert.equal((await credentials(passkey)).length, 1);
-			const chain = page.locator(`${WIDGET} .chain[data-db="datum"]`);
+			const chain = await manage(page, 'datum');
 			await chain.getByRole('button', { name: 'Use login key as admin' }).click();
 			await chain.locator('.admin').first().waitFor();
 			assert.equal((await credentials(passkey)).length, 1);
@@ -350,7 +350,7 @@ describe('signing in to sync with a passkey', () => {
 				assert.equal((await app.run(['sync', 'new-invite'])).code, 0);
 				await newPasskey(page);
 				await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
-				const chain = page.locator(`${WIDGET} .chain[data-db="datum"]`);
+				const chain = await manage(page, 'datum');
 				await chain.getByRole('button', { name: 'Use login key as admin' }).click();
 				await chain.locator('.admin').first().waitFor();
 				const admins = (await chainOf(app)).admins.map((a) => a.key);
@@ -366,6 +366,7 @@ describe('signing in to sync with a passkey', () => {
 				await app.reload();
 				await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
 				const calls = await countCalls(page);
+				await manage(page, 'datum');
 				await chain.getByRole('button', { name: 'Use login key as admin' }).click();
 				await chain.locator('.admin').first().waitFor();
 				assert.deepEqual(
@@ -390,7 +391,7 @@ describe('signing in to sync with a passkey', () => {
 			// As a passkey made before da-wsx4k, or on a device that never told this one its public key.
 			await page.evaluate((k) => localStorage.removeItem(k), PASSKEYS);
 			await app.reload();
-			const chain = page.locator(`${WIDGET} .chain[data-db="datum"]`);
+			const chain = await manage(page, 'datum');
 			const use = chain.getByRole('button', { name: 'Use login key as admin' });
 			await use.waitFor();
 			const calls = await countCalls(page);
@@ -431,7 +432,7 @@ describe('signing in to sync with a passkey', () => {
 			await app.reload();
 			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
 			assert.equal(await page.locator(`${WIDGET} .signed-in`).getAttribute('title'), JSON.parse(kept).key);
-			const chain = page.locator(`${WIDGET} .chain[data-db="datum"]`);
+			const chain = await manage(page, 'datum');
 			const calls = await countCalls(page);
 			await chain.getByRole('button', { name: 'Use login key as admin' }).click();
 			const failure = page.locator(`${WIDGET} .failure`);
@@ -451,7 +452,8 @@ describe('signing in to sync with a passkey', () => {
 			await newPasskey(page);
 			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
 			assert.equal((await act(app, ['sync', 'new-invite'])).code, 0);
-			await until(() => page.locator(`${WIDGET} .chain[data-db="datum"] .admin`).count(), (n) => n === 2);
+			await until(async () => (await chainOf(app)).admins.length, (n) => n === 2);
+			await page.locator(`${WIDGET} .protect[data-db="datum"][data-protected="yes"]`).waitFor();
 			// As a device it was synced to: the passkey's public key never known here.
 			const made = await page.evaluate((k) => localStorage.getItem(k), PASSKEYS);
 			await page.evaluate((k) => localStorage.removeItem(k), PASSKEYS);
@@ -484,7 +486,7 @@ describe('signing in to sync with a passkey', () => {
 				(await chainOf(app)).admins.map((a) => a.key),
 				[old]
 			);
-			await page.locator(`${WIDGET} .chain[data-db="datum"] .admin`).waitFor();
+			await page.locator(`${WIDGET} .protect[data-db="datum"][data-protected="yes"]`).waitFor();
 			const [{ credentialId: older }] = await credentials(passkey);
 			const make = account(page).locator('.make-one');
 			await make.click();
@@ -529,7 +531,7 @@ describe('signing in to sync with a passkey', () => {
 			await account(page).getByRole('button', { name: 'Sign out' }).click();
 			await account(page).getByRole('button', { name: 'Sign in with a passkey' }).click();
 			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
-			await page.locator(`${WIDGET} .chain[data-db="datum"] .admin`).waitFor();
+			await page.locator(`${WIDGET} .protect[data-db="datum"][data-protected="yes"]`).waitFor();
 			assert.equal(await make.count(), 0);
 		}, { ...AT_DATUM_DAY, prepare: pkarrRelay().prepare });
 	});
@@ -545,8 +547,7 @@ describe('signing in to sync with a passkey', () => {
 			const old = await page.locator(`${WIDGET} .signed-in`).getAttribute('title');
 			await page.evaluate((k) => localStorage.removeItem(k), PASSKEYS);
 			assert.equal((await act(app, ['sync', 'new-invite'])).code, 0);
-			const chain = page.locator(`${WIDGET} .chain[data-db="datum"]`);
-			await chain.locator('.admin').first().waitFor();
+			await page.locator(`${WIDGET} .protect[data-db="datum"][data-protected="yes"]`).waitFor();
 			// The older passkey away as the move asks it: the chain is not moved, and the widget says so.
 			const [older] = await credentials(passkey);
 			await cdp.send('WebAuthn.removeCredential', { authenticatorId, credentialId: older.credentialId });
@@ -588,8 +589,8 @@ describe('signing in to sync with a passkey', () => {
 			assert.equal((await act(app, ['sync', 'new-invite'])).code, 0);
 			assert.deepEqual(await admins(), [[key, 'account']]);
 			// «Add passkey» is approved by the true passkey, which is not the key stored: refused, nothing written.
-			const chain = page.locator(`${WIDGET} .chain[data-db="datum"]`);
-			await chain.locator('.admin').first().waitFor();
+			await page.locator(`${WIDGET} .protect[data-db="datum"][data-protected="yes"]`).waitFor();
+			const chain = await manage(page, 'datum');
 			await chain.getByRole('button', { name: 'Add passkey' }).click();
 			await page.locator(`${WIDGET} .failure`).waitFor();
 			assert.match(await page.locator(`${WIDGET} .failure`).innerText(), /not the one kept for your account/);
@@ -597,7 +598,8 @@ describe('signing in to sync with a passkey', () => {
 			// The true key, unproven after a reload, is proven by the approval and added.
 			await write(made);
 			await app.reload();
-			await chain.locator('.admin').first().waitFor();
+			await page.locator(`${WIDGET} .protect[data-db="datum"][data-protected="yes"]`).waitFor();
+			await manage(page, 'datum');
 			await chain.getByRole('button', { name: 'Add passkey' }).click();
 			await until(() => chain.locator('.admin').count(), (n) => n === 2);
 			assert.equal(await page.locator(`${WIDGET} .failure`).count(), 0);

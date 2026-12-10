@@ -875,12 +875,14 @@ The gear at the top of the page, then **Sync**; or type \`sync\` in the bar. [Op
 
 ## Connect a second device
 
-1. On the device that has your data, open Sync. At the top is this device's name: press **⚙** beside it to give it one you will recognize, and your username if you like, which every device you sync names you by, then **Save**. Press **Share write access**.
-2. A QR code appears. Scan it with the other device's camera, or press **Copy URL** and open the link in the other device's browser, or press **Copy code** and paste it into the other device's **Enter code**.
+1. On the device that has your data, open Sync. At the top is this device's name: press **⚙** beside it to give it one you will recognize, and your username if you like, which every device you sync names you by, then **Save**. Under the grid press **Add device**, then **Read and write**.
+2. A QR code appears. Scan it with the other device's camera, or press **Copy URL** and open the link in the other device's browser, or press **Copy code** and paste it into the other device's **Add device**, under **Or join another device’s**, and press **Open**.
 3. The other device asks **Join a sync chain?** Under **Join with**, choose the database it joins: one of its own, or a new one, which is chosen already where its own holds entries, so the two are not mixed. Give the device a name you will recognize, and your username if you like, and press **Join**.
 4. Each device now lists the other. Press **Done** on the first to put the QR away.
 
-A link adds one device, once, and only until the time it says. For the next device, share again: above the grid, or under **+ add device** at its foot. **Share read access** shares the database with a device that reads it and writes nothing. On a computer with the datum command, press **Copy CLI command** and run it there, or open **join from a terminal** under the QR.
+A link adds one device, once, and only until the time it says. For the next device, press **Add device** again. **Read only** shares the database with a device that reads it and writes nothing. On a computer with the datum command, open **join from a terminal** under the QR and copy the command there with the copy icon in its box.
+
+An AI can help with your data too: **Integrate with AI**, beside **Add device**, makes it a code of its own.
 
 A database already syncing with other devices cannot join a second group of them: the other device's question offers to join with a new database instead.
 
@@ -903,11 +905,13 @@ Give this device a name you will know it by in its settings, the **⚙** beside 
 
 At the top, this device's name and your @username, with a wifi mark left of them, green while the device has a network and red while it has none. Its ? opens this guide. Under them, how this database reaches its other devices: its **iroh relay**, connected or not, and how many devices are online through it, a green dot, or an empty red circle at none; how many are reached by a **direct connection** (none from a browser, which goes through the relay); and, once a vault is connected, its sync relays.
 
-Under them, **Devices × databases**: every device syncing this database, each CLI install and browser, a row each, this one first. A cell says how its last sync went, ✓ synced, ↻ syncing, ◔ pending, ○ offline, ! error, gray where the device is not reachable now, — where it is not in that database, 🔒 for a device that only reads, ✉ for an invite waiting; and how long ago it last synced, 2m, 3h, 4d. Tap it for its details and what may be done to that device in that database: share it, change whether it writes, or remove it. **other dbs ›** shows your other databases beside this one, and **‹ fewer** folds them again.`,
+Under them, **Devices × databases**: every device syncing this database, each CLI install and browser, a row each, this one first. A cell says how its last sync went, ✓ synced, ↻ syncing, ◔ pending, ○ offline, ! error, gray where the device is not reachable now, — where it is not in that database, 🔒 for a device that only reads, ✉ for an invite waiting; and how long ago it last synced, 2m, 3h, 4d. Tap it for its details and what may be done to that device in that database: share it, change whether it writes, or remove it. **other dbs ›** shows your other databases beside this one, and **‹ fewer** folds them again; the ▾ marks this page's database.
+
+At the bottom, a line says whether the chain is protected with your passkey: while it has no admin, any device of it can add devices. **Manage** lists its admins, adds and removes them, and protects a chain with none with your passkey.`,
 		commands: 'sync',
 		tour: [
 			{ at: WHOLE, say: 'Sync keeps the same data on each of your devices, sent from one to another directly, encrypted end to end.' },
-			{ at: '.ways button.command', say: 'Share write access, here, to connect a second device: it shows a QR code for the other to scan, and a code and a link to copy.' },
+			{ at: '.actions.add button.command', say: 'Add device, here, to connect a second device: it shows a QR code for the other to scan, and a code and a link to copy.' },
 			{ at: 'button.guide', say: 'Its ? opens the guide to syncing, step by step.' }
 		],
 		legible: { width: 140, height: 100 }

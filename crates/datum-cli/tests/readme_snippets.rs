@@ -421,7 +421,7 @@ fn markdown_bash_snippets_run_against_datum_binary() {
     }
 }
 
-/// An agent reaches its person's record by the code they make it (Add agent,
+/// An agent reaches its person's record by the code they make it (Integrate with AI,
 /// then `sync restore`), and `sync chain invite` only shares its own record
 /// (da-3nmtv; vividn, 2026-12-03: «AI should be prompted for the user to
 /// generate an AI code for it»): each agent-facing doc names the code's way
@@ -436,7 +436,7 @@ fn an_agent_doc_names_the_code_before_any_invite() {
         "docs/agents.md",
     ] {
         let doc = std::fs::read_to_string(workspace_root().join(rel)).unwrap();
-        for way in ["Add agent", "sync restore"] {
+        for way in ["Integrate with AI", "sync restore"] {
             let at = doc
                 .find(way)
                 .unwrap_or_else(|| panic!("{rel} never says {way}"));

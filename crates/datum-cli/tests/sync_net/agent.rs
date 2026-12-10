@@ -285,7 +285,7 @@ fn a_revoked_or_expired_code_restores_nothing() {
     a.ok(&["sync", "chain", "expel", &copy.id()]);
 
     std::thread::sleep(Duration::from_millis(1100));
-    let new = "its person makes a new one in datum.day's Sync, Add agent";
+    let new = "its person makes a new one in datum.day's Sync, Integrate with AI";
     for (code, why) in [
         (&expiring, "this agent's code expired"),
         (&revoked, "standing admission was revoked"),

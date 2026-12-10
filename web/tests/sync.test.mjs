@@ -354,10 +354,10 @@ describe('a share redeemed', () => {
 						await a.run(['occur', 'left', '-y', '-t', '0800']);
 						await a.goto('/sync');
 						const widget = a.page.locator(WIDGET);
-						const ways = widget.locator('.ways[data-db="datum"]');
-						/** The join link the share `button` offers, its panel closed again. */
+						/** The join link «Add device»'s `button` offers, its panel closed again (da_jo4qko08). */
 						const share = async (button) => {
-							await ways.getByRole('button', { name: button, exact: true }).click();
+							await widget.locator('.actions.add[data-db="datum"]').getByRole('button', { name: 'Add device' }).click();
+							await widget.locator('dialog[data-add-device]').getByRole('button', { name: button, exact: true }).click();
 							const offer = widget.locator('.offer');
 							await drawn(widget, 60_000);
 							const [, link] = /datum sync chain join '([^']+)'/.exec(await offer.locator('.ticket').textContent());
@@ -365,7 +365,7 @@ describe('a share redeemed', () => {
 							return link;
 						};
 
-						const link = await share('Share write access');
+						const link = await share('Read and write');
 						await withWallClock(
 							async (b) => {
 								await b.goto(`/sync/join#${link.split('#').pop()}`);
@@ -380,7 +380,7 @@ describe('a share redeemed', () => {
 							{ prepare: relayed(relay), home: null, ...options }
 						);
 
-						const joined = await reader.run(['sync', 'chain', 'join', await share('Share read access')]);
+						const joined = await reader.run(['sync', 'chain', 'join', await share('Read only')]);
 						assert.equal(joined.code, 0, joined.stderr);
 						// Kept, if the page was busy: `datum sync` again, as it says, until the reader holds what b wrote.
 						await until(async () => (await reader.run(['sync']), reader.count('right')), (n) => n === 1, 60_000);

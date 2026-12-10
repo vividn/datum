@@ -43,20 +43,26 @@
 	lock. vividn, 2026-11-10: «Clicking on a device should let you rename,
 	remove, and sync all (which then adds all the databases for syncing).»
 
-	Above the grid, three ways in (da-48kc3): [Share write access], [Share
-	read access] (a reader's invite) and [Enter code], and the same three
-	under «+ add device ▾» at the grid's foot. vividn, 2026-11-10: «above the
-	grid, maybe we have three buttons "Share write access" "Share read
-	access" "enter code"». A share opens its panel under them: the QR, Copy
-	code (the ticket), Copy URL (the join link), Copy CLI command, and until
-	when it works. Enter code takes a code, a link or that command and opens
-	the join card; a database in another chain is offered a new database to
-	join with, merging two chains being to come.
+	The page's database's column wears a small ▾ over its name, so every
+	database's name sits on one line (da_jo4qko08). Under the grid, two
+	buttons, each a modal: [Add device], which shares the page's database,
+	read and write or read only (da-48kc3), or takes another device's code, a
+	link or the CLI command carrying one, and opens the join card; and
+	[Integrate with AI], the welcome's own sheet (AiSheet.svelte). vividn,
+	2026-12-07: «have "Add device" "Integrate with AI" "Add Sync Vault" buttons
+	that appear below the sync grid, each of which open a modal». «Add Sync
+	Vault» waits on how datum.day joins a vault, and Dropbox's place in the
+	pane with it. A share's panel, in the Add device modal: the QR, Copy code
+	(the ticket), Copy URL (the join link), the CLI command in its box with
+	the copy icon, and until when it works. A database in another chain is
+	offered a new database to join with, merging two chains being to come.
 
-	Bottom, for a database in a chain, the admins (da-bjxts). Under them, in every state, the
-	passkey account (da-nf1p4): [Sign in with a passkey] and [New passkey], or
-	«Signed in» and [Sign out]. The header's `?` opens the guide to all of it
-	(da-oyvsz).
+	Bottom, the passkey account (da-nf1p4): [Sign in with a passkey] and [New
+	passkey], or «Signed in» and [Sign out]; and for a database in a chain,
+	«✓ sync chain protected with your passkey», or «⚠ not protected: any
+	device can add devices», and [Manage]: its admins (da-bjxts), added and
+	removed, or, with none, protecting it with the passkey. The header's `?`
+	opens the guide to all of it (da-oyvsz).
 	A share, or `sync chain invite` typed on the page (da-5g0nk), opens one panel — the QR, until when it works,
 	and its own buttons at its bottom — with the command under a closed
 	«join from a terminal». Once the invite is used, or expired, the QR and
@@ -82,7 +88,8 @@
 	import { get } from 'svelte/store';
 	import Pane from '#lib/Pane.svelte';
 	import Sheet from '#lib/Sheet.svelte';
-	import AgentForm from './AgentForm.svelte';
+	import AiSheet from './AiSheet.svelte';
+	import Copyable from '#lib/Copyable.svelte';
 	import { onAnyChange } from '#lib/changes.ts';
 	import { currentDb, INTERNAL_DB, withDb } from '#lib/database.ts';
 	import { leave as load } from '#lib/back.ts';
@@ -133,7 +140,7 @@
 	import type { TicketAbout } from '#lib/syncProtocol.ts';
 	import { adminKeyOf, approve, approveRecords, createPasskey, NO_PRF, ONE_MORE_TAP, prfOffered, type Tap } from '#lib/passkey.ts';
 	import { account, accountPasskey, provenPasskey, setAccount } from '#lib/account.ts';
-	import { APP_KEY, connectDropbox, disconnectStore, finishDropbox, readVault, vaultIs, type Vault } from '#lib/dropbox.ts';
+	import { disconnectStore, finishDropbox, readVault, vaultIs, type Vault } from '#lib/dropbox.ts';
 	import { ask, askDeviceName, confirm } from '#lib/confirm.ts';
 	import { cliError, QUIET_MS, settled, type RunResult } from '#lib/run.ts';
 	import {
@@ -206,14 +213,13 @@
 	let offer = $state<{ db: string; ticket: string; link: string; svg: string; until: string; expires: number; id: string; relay: boolean; reader: boolean } | null>(
 		null
 	);
-	/** What the share panel copied last, in words; and Enter code's field, open where its button was pressed, as typed. */
+	/** What the share panel copied last, in words; and the code field of «Add device», as typed. */
 	let copied = $state('');
-	let entering = $state<{ at: Where; typed: string } | null>(null);
-	type Where = 'top' | 'foot';
-	/** «+ add device ▾» unfolded, at the grid's foot. */
+	let typed = $state('');
+	/** «Add device», «Integrate with AI» and «Manage» open, each a modal (da_jo4qko08). */
 	let adding = $state(false);
-	/** «Add agent ▾» unfolded (da-bdyor): its form, then the code it made. */
-	let agentOpen = $state(false);
+	let aiOpen = $state(false);
+	let managing = $state(false);
 	/** The approval card's outcome: written here, or the code to paste. */
 	let approval: { done?: string; code?: string } = $state({});
 	/**
@@ -274,7 +280,7 @@
 		const asked = $joining;
 		if (browser) untrack(() => void resolveJoin(asked));
 	});
-	// `sync chain invite` typed on the page (da-5g0nk): the offer [Share write access] makes.
+	// `sync chain invite` typed on the page (da-5g0nk): the offer «Add device»'s Read and write makes.
 	$effect.pre(() => {
 		const asked = $inviting;
 		if (browser && asked)
@@ -550,7 +556,7 @@
 	// A declaration, hoisted: the effect above runs as it is created, before this line.
 	function addDevice(db: string, named?: string, reader = false): Promise<void> {
 		return doing(async () => {
-			adding = false;
+			adding = true;
 			copied = '';
 			if (named) ok(await syncAct(db, labelCheckArgv(named)));
 			// The ticket waits for this device to reach its relay, up to 30 s (da-kfhty).
@@ -585,12 +591,19 @@
 			() => (copied = `This browser did not let the page copy the ${what}.`)
 		);
 
-	/** Enter code given: the join card for its ticket, with its database choice (da-bedyz). */
+	/** «Add device» closed, by Done or any road the sheet closes by: its share and its code field go with it. */
+	function closeAdding(): void {
+		adding = false;
+		offer = null;
+		copied = '';
+		typed = '';
+	}
+
+	/** A code given in «Add device»: the join card for its ticket, with its database choice (da-bedyz). */
 	function enter(typed: string): void {
 		const ticket = ticketOf(typed);
 		if (!ticket) return;
-		entering = null;
-		adding = false;
+		closeAdding();
 		joining.set(ticket);
 	}
 
@@ -863,12 +876,14 @@
 			loginSaid = 'The CLI is signed in to your account, and joins its chains.';
 		});
 
-	/** The sync vault's store this database keeps (da-ogywr), what connecting or disconnecting said, and an app key typed where the build names none. */
+	/**
+	 * The sync vault's store this database keeps (da-ogywr), and what a Dropbox answer said. Connecting one waits for
+	 * «Add Sync Vault» (vividn, 2026-12-07: «while the sync vault is on hold, remove the dropbox thing in the sync meny then»).
+	 */
 	let vault = $state<Vault | null>(null);
 	/** The sync vault is this database's one sync relay: its ops kept for devices not online together (da-ogywr). */
 	const syncRelays = $derived(vault?.store ? 1 : 0);
 	let vaultSaid = $state('');
-	let appKey = $state('');
 	const readVaultHere = () =>
 		void readVault(db)
 			.then((v) => (vault = v))
@@ -888,7 +903,6 @@
 			})
 		);
 	});
-	const connectVault = () => doing(() => connectDropbox(db, APP_KEY || appKey));
 	const disconnectVault = () =>
 		doing(async () => {
 			const dropbox = vault?.store === 'dropbox';
@@ -999,7 +1013,7 @@
 					If someone sent you this link, close it.
 				</p>
 				<div class="actions">
-					<button type="button" class="command" use:act={$account ? 'run' : 'open'} disabled={busy} onclick={() => $loggingIn && loginHere($loggingIn)}
+					<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => $loggingIn && loginHere($loggingIn)}
 						>{$account ? 'Sign in the CLI' : 'Sign in with a passkey'}</button
 					>
 					<button type="button" class="command close" use:act={'show'} onclick={() => loggingIn.set(null)}>Dismiss</button>
@@ -1155,86 +1169,6 @@
 				<p class="notice clock" data-db={d.db}>⚠ {d.db}: {c.text}</p>
 			{/each}
 		{/each}
-		<!-- The three ways in, above the grid and at its foot (da-48kc3). vividn, 2026-11-10: «above the grid, maybe we have three buttons "Share write access" "Share read access" "enter code"». -->
-		{#snippet ways(at: Where)}
-			{#if !(!cur.chain && cur.pending && !cur.pending.refused)}
-				<!-- Waiting for its first sync: nothing to share yet (da-4qpwf). -->
-				<button type="button" class="command" data-share="write" use:act={'run'} disabled={busy} onclick={() => shareDb(false)}>Share write access</button>
-				<button type="button" class="command" data-share="read" use:act={'run'} disabled={busy} onclick={() => shareDb(true)}>Share read access</button>
-			{/if}
-			<button
-				type="button"
-				class="command"
-				data-share="enter"
-				use:act={'show'}
-				disabled={busy}
-				aria-expanded={entering?.at === at}
-				onclick={() => (entering = entering?.at === at ? null : { at, typed: '' })}>Enter code</button
-			>
-		{/snippet}
-		<!-- A code or a link, or the CLI command carrying one, opens the join card (da-48kc3); its field opens under the button pressed. -->
-		{#snippet enterField(field: { typed: string })}
-			<form
-				class="card enter"
-				onsubmit={(e) => {
-					e.preventDefault();
-					enter(field.typed);
-				}}
-			>
-				<label class="name"
-					>Code or link <input
-						type="text"
-						bind:value={field.typed}
-						onkeydown={(e) => e.key === 'Escape' && (entering = null)}
-						spellcheck="false"
-						autocomplete="off"
-						placeholder="paste what the other device shares"
-					/></label
-				>
-				<div class="actions">
-					<button type="submit" class="command" use:act={'show'} disabled={!ticketOf(field.typed)}>Open</button>
-					<button type="button" class="command close" use:act={'show'} onclick={() => (entering = null)}>Cancel</button>
-				</div>
-			</form>
-		{/snippet}
-		<div class="actions ways" data-db={db}>{@render ways('top')}</div>
-		{#if entering?.at === 'top'}{@render enterField(entering)}{/if}
-		{#if offer}
-			<section class="card offer" data-db={offer.db} data-role={offer.reader ? 'reader' : 'member'}>
-				{#if joined}
-					<p class="head joined">{joined.label} joined at {hm(Date.parse(joined.at))}.</p>
-				{:else if expired}
-					<p class="head expired">This invite expired at {offer.until}, unused.</p>
-				{:else if !offer.relay}
-					<p class="head unreachable">This device has not reached its relay yet, so no other device can reach this invite. Check the connection and try again.</p>
-				{:else}
-					<p class="head">
-						{offer.reader ? `Share read access to ${offer.db}: the other device reads it, writing nothing.` : `Share write access to ${offer.db}: the other device reads and writes it.`}
-						Scan this with it, or give it the code or the URL. It works once, until {offer.until}.
-					</p>
-					<div class="qr">{@html offer.svg}</div>
-					<details class="terminal">
-						<summary>join from a terminal</summary>
-						<code class="code ticket">datum sync chain join '{offer.link}'</code>
-					</details>
-				{/if}
-				<div class="actions">
-					{#if joined || expired}
-						<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => offer && addDevice(offer.db, undefined, offer.reader)}>Add another device</button>
-					{:else if !offer.relay}
-						<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => offer && addDevice(offer.db, undefined, offer.reader)}>Try again</button>
-					{:else}
-						<!-- vividn: «the share links should let you copy code, copy url, copy cli command, and show qr code». -->
-						<button type="button" class="command" use:act={'copy'} onclick={() => offer && copy('code', offer.ticket)}>Copy code</button>
-						<button type="button" class="command" use:act={'copy'} onclick={() => offer && copy('URL', offer.link)}>Copy URL</button>
-						<button type="button" class="command" use:act={'copy'} onclick={() => offer && copy('CLI command', `datum sync chain join '${offer.link}'`)}>Copy CLI command</button>
-						{#if canShare}<button type="button" class="command" use:act={'open'} onclick={() => offer && share(offer.link)}>Share</button>{/if}
-					{/if}
-					<button type="button" class="command" use:act={'show'} onclick={() => (offer = null)}>Done</button>
-				</div>
-				{#if copied}<p class="quiet copied" role="status">{copied}</p>{/if}
-			</section>
-		{/if}
 		{#if grid && drawn.length}
 			<section class="grid">
 				<p class="label">Devices × databases</p>
@@ -1245,7 +1179,7 @@
 								<th></th>
 								{#each drawn as col (col.chain ?? col.db)}
 									<th data-db={col.db} class:here={here.includes(col)}
-										><button
+										>{#if here.includes(col)}<span class="at" role="img" aria-label="this page’s database" title="this page’s database">▾</span>{/if}<button
 											type="button"
 											class="name"
 											use:act={'show'}
@@ -1253,7 +1187,7 @@
 											aria-expanded={!!menu && menu.col === col}
 											title="pause, resume or stop syncing {col.db}"
 											onclick={() => toggle({ col: colKey(col) })}>{col.db}</button
-										>{#if here.includes(col)}<span class="kind">this db</span>{/if}</th
+										></th
 									>
 								{/each}
 								{#if columns.length > here.length}
@@ -1307,24 +1241,6 @@
 								</tr>
 							{/each}
 						</tbody>
-						<tfoot>
-							<!-- vividn: «on the device side of the grid, it should be easy to just +add device at the bottom, which has a drop down with basically the same three options». -->
-							<tr class="add">
-								<td colspan={drawn.length + (columns.length > here.length ? 2 : 1)}
-									><button type="button" class="cell add" use:act={'show'} aria-expanded={adding} onclick={() => (adding = !adding)}>+ add device ▾</button>
-									{#if cur.chain}<button
-											type="button"
-											class="cell agent"
-											use:act={'show'}
-											aria-expanded={agentOpen}
-											onclick={() => (agentOpen = !agentOpen)}>Add agent ▾</button
-										>{/if}
-									{#if adding}<div class="actions">{@render ways('foot')}</div>
-										{#if entering?.at === 'foot'}{@render enterField(entering)}{/if}{/if}
-									{#if agentOpen}<AgentForm {db} disabled={busy} ondone={() => void read()} onclose={() => (agentOpen = false)} />{/if}</td
-								>
-							</tr>
-						</tfoot>
 					</table>
 				</div>
 				{#if pair}
@@ -1409,35 +1325,96 @@
 				{#if said}<p class="quiet said" role="status">{said}</p>{/if}
 			</section>
 		{/if}
-		<!-- While the settings are open the failure is theirs, said in the sheet over the page. -->
-		{#if failure && !edit}<p class="failure" role="alert">{failure}</p>{/if}
-		{#if waiting}<p class="quiet waiting" role="status">{waiting}</p>{/if}
-
-		{#if cur.chain}
-			<div class="actions chain" data-db={db}>
-				{#if cur.admins?.length}
-					<span>locked by</span>
-					{#each cur.admins as a (a.key)}
-						<button type="button" class="command admin" use:act={cur.admins.length === 1 ? 'open' : 'run'} disabled={busy} aria-label="remove {a.label}" onclick={() => removeAdmin(cur, a)}
-							>{a.label} ×</button
-						>
-					{/each}
-					<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => addAdmin(cur)}>Add passkey</button>
+		<div class="actions add" data-db={db}>
+			<button type="button" class="command" data-add="device" use:act={'open'} disabled={busy} onclick={() => (adding = true)}>Add device</button>
+			<button type="button" class="command" data-add="ai" use:act={'open'} onclick={() => (aiOpen = true)}>Integrate with AI</button>
+		</div>
+		<!-- «Add device» (da_jo4qko08): this device shares the page's database, read and write or read only (da-48kc3), or
+		     joins another device's chain by its code. vividn, 2026-12-07: «have "Add device" "Integrate with AI" "Add Sync
+		     Vault" buttons that appear below the sync grid, each of which open a modal and walk the user through doing
+		     this». -->
+		{#if adding}
+			<Sheet title="Add device" open data-add-device onclose={closeAdding}>
+				{#if offer}
+					<section class="card offer" data-db={offer.db} data-role={offer.reader ? 'reader' : 'member'}>
+						{#if joined}
+							<p class="head joined">{joined.label} joined at {hm(Date.parse(joined.at))}.</p>
+						{:else if expired}
+							<p class="head expired">This invite expired at {offer.until}, unused.</p>
+						{:else if !offer.relay}
+							<p class="head unreachable">This device has not reached its relay yet, so no other device can reach this invite. Check the connection and try again.</p>
+						{:else}
+							<p class="head">
+								{offer.reader ? `Share read access to ${offer.db}: the other device reads it, writing nothing.` : `Share write access to ${offer.db}: the other device reads and writes it.`}
+								Scan this with it, or give it the code or the URL. It works once, until {offer.until}.
+							</p>
+							<div class="qr">{@html offer.svg}</div>
+							<details class="terminal">
+								<summary>join from a terminal</summary>
+								<div class="code ticket"><Copyable text={`datum sync chain join '${offer.link}'`} label="Copy CLI command" /></div>
+							</details>
+						{/if}
+						<div class="actions">
+							{#if joined || expired}
+								<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => offer && addDevice(offer.db, undefined, offer.reader)}>Add another device</button>
+							{:else if !offer.relay}
+								<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => offer && addDevice(offer.db, undefined, offer.reader)}>Try again</button>
+							{:else}
+								<!-- vividn: «the share links should let you copy code, copy url, copy cli command, and show qr code». -->
+								<button type="button" class="command" use:act={'copy'} onclick={() => offer && copy('code', offer.ticket)}>Copy code</button>
+								<button type="button" class="command" use:act={'copy'} onclick={() => offer && copy('URL', offer.link)}>Copy URL</button>
+								{#if canShare}<button type="button" class="command" use:act={'open'} onclick={() => offer && share(offer.link)}>Share</button>{/if}
+							{/if}
+							<button type="button" class="command" use:act={'show'} onclick={closeAdding}>Done</button>
+						</div>
+						{#if copied}<p class="quiet copied" role="status">{copied}</p>{/if}
+					</section>
 				{:else}
-					<span>no admin: any device can add devices</span>
-					{#if $account}
-						<button type="button" class="command login-key" use:act={'open'} disabled={busy} onclick={() => useLoginKey(cur)}>Use login key as admin</button>
-					{:else}
-						<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => addAdmin(cur)}>Add admin</button>
+					{#if !(!cur.chain && cur.pending && !cur.pending.refused)}
+						<!-- Waiting for its first sync: nothing to share yet (da-4qpwf). -->
+						<p>Share {db} with another device: this device makes a code the other scans or pastes.</p>
+						<div class="actions ways" data-db={db}>
+							<button type="button" class="command" data-share="write" use:act={'run'} disabled={busy} onclick={() => shareDb(false)}>Read and write</button>
+							<button type="button" class="command" data-share="read" use:act={'run'} disabled={busy} onclick={() => shareDb(true)}>Read only</button>
+						</div>
 					{/if}
+					<!-- A code or a link, or the CLI command carrying one, opens the join card (da-48kc3). -->
+					<form
+						class="enter"
+						onsubmit={(e) => {
+							e.preventDefault();
+							enter(typed);
+						}}
+					>
+						<label class="name"
+							>Or join another device’s: its code or link <input
+								type="text"
+								bind:value={typed}
+								spellcheck="false"
+								autocomplete="off"
+								placeholder="paste what the other device shares"
+							/></label
+						>
+						<div class="actions">
+							<button type="submit" class="command" data-share="enter" use:act={'show'} disabled={!ticketOf(typed)}>Open</button>
+						</div>
+					</form>
 				{/if}
-			</div>
+				{#if waiting}<p class="quiet waiting" role="status">{waiting}</p>{/if}
+				{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+			</Sheet>
 		{/if}
+		<AiSheet {db} bind:open={aiOpen} ondone={() => void read()} />
+		<!-- While a sheet is open the failure is its own, said in it over the page. -->
+		{#if failure && !edit && !adding && !managing}<p class="failure" role="alert">{failure}</p>{/if}
+		{#if waiting && !adding}<p class="quiet waiting" role="status">{waiting}</p>{/if}
+		{#if vaultSaid}<p class="quiet vault-said" role="status">{vaultSaid}</p>{/if}
+
 		<!-- The account a passkey signs in to (da-nf1p4): kept in this browser until «Sign out» (da-wsx4k). -->
 		<div class="actions account" data-signed={$account ? 'in' : 'out'}>
 			{#if oneTap}
 				<span class="one-tap" role="status">{ONE_MORE_TAP}</span>
-				<button type="button" class="command one-tap" use:act={'run'} onclick={oneTap.run}>Sign in with it</button>
+				<button type="button" class="command one-tap" use:act={'open'} onclick={oneTap.run}>Sign in with it</button>
 				<button type="button" class="command" use:act={'show'} onclick={oneTap.cancel}>cancel</button>
 			{:else if $account}
 				<span class="signed-in" title={$account.key}>Signed in: chains started here are your account’s, and its devices join them</span>
@@ -1458,19 +1435,46 @@
 				<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => signInHere(true)}>New passkey</button>
 			{/if}
 		</div>
-		<!-- The sync vault's store (da-ogywr), named by its kind (da_71y0a87k), its grant kept in this browser alone. -->
-		<div class="actions vault" data-store={vault?.store ?? 'none'}>
-			{#if vault?.store}
+		<!-- The sync vault's store (da-ogywr), named by its kind (da_71y0a87k), while one is kept: connecting one waits for
+		     «Add Sync Vault» (da_jo4qko08). -->
+		{#if vault?.store}
+			<div class="actions vault" data-store={vault.store}>
 				<span class="vault-is">Vault: {vaultIs(vault)}</span>
 				<button type="button" class="command disconnect-vault" use:act={'open'} disabled={busy} onclick={disconnectVault}>Disconnect {vault.store === 'dropbox' ? 'Dropbox' : 'vault'}</button>
-			{:else}
-				{#if !APP_KEY}
-					<label class="name app-key">Dropbox app key <input type="text" bind:value={appKey} disabled={busy} spellcheck="false" autocomplete="off" /></label>
-				{/if}
-				<button type="button" class="command connect-vault" use:act={'open'} disabled={busy || !(APP_KEY || appKey.trim())} onclick={connectVault}>Connect Dropbox</button>
+			</div>
+		{/if}
+		<!-- vividn, 2026-12-07: «at the bottom put "<check> sync chain protected with your passkey" and a <manage> button
+		     which let's you do admin operations» (da_jo4qko08); with no admin, Manage offers to protect it. -->
+		{#if cur.chain}
+			<div class="actions protect" data-db={db} data-protected={cur.admins?.length ? 'yes' : 'no'}>
+				<span>{cur.admins?.length ? '✓ sync chain protected with your passkey' : '⚠ not protected: any device can add devices'}</span>
+				<button type="button" class="command" use:act={'open'} onclick={() => (managing = true)}>Manage</button>
+			</div>
+			{#if managing}
+				<Sheet title="Manage sync chain" open data-manage onclose={() => (managing = false)}>
+					<div class="actions chain" data-db={db}>
+						{#if cur.admins?.length}
+							<span>Its admins: only they add, expel or rename devices, each act asking a passkey of theirs.</span>
+							{#each cur.admins as a (a.key)}
+								<button type="button" class="command admin" use:act={cur.admins.length === 1 ? 'open' : 'run'} disabled={busy} aria-label="remove {a.label}" onclick={() => removeAdmin(cur, a)}
+									>{a.label} ×</button
+								>
+							{/each}
+							<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => addAdmin(cur)}>Add passkey</button>
+						{:else}
+							<span>Not protected: any device of the chain can add, expel or rename devices. Protect it with your passkey, and each of those acts asks it.</span>
+							{#if $account}
+								<button type="button" class="command login-key" use:act={'open'} disabled={busy} onclick={() => useLoginKey(cur)}>Use login key as admin</button>
+							{:else}
+								<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => addAdmin(cur)}>Add admin</button>
+							{/if}
+						{/if}
+					</div>
+					<p class="quiet">Remove a device, change what it may do or rename it: tap its name or its cell in the grid.</p>
+					{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+				</Sheet>
 			{/if}
-			{#if vaultSaid}<span class="quiet vault-said" role="status">{vaultSaid}</span>{/if}
-		</div>
+		{/if}
 	</div>
 </Pane>
 
@@ -1778,12 +1782,12 @@
 	.failure-text {
 		color: var(--error);
 	}
-	.grid tfoot td {
-		border-bottom: 0;
-		white-space: normal;
-	}
-	.grid tfoot .actions {
-		margin-top: 0.3rem;
+	/* Over the page's database's name, so every name sits on one line. */
+	.grid thead .at {
+		display: block;
+		font-size: 0.7em;
+		line-height: 1;
+		color: var(--muted);
 	}
 	.grid .fold {
 		padding: 0.1rem 0.3rem;

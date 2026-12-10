@@ -712,7 +712,7 @@ meets a restore only as it meets one today, within one sandbox.
 1. **Connect.** On a member's device the person connects Dropbox once (datum.day: Sync widget, «Connect Dropbox»;
    CLI: `datum sync vault connect`, the code pasted). The device writes its own grant's `vault_store`, which pins the
    account, and the first epoch of `all`, and pushes. Each other device gets its grant as §3.3 says.
-2. **The code.** «Add agent» / `datum sync chain agent` on a member's device where the account holder clicks Allow:
+2. **The code.** «Integrate with AI» / `datum sync chain agent` on a member's device where the account holder clicks Allow:
    it makes the agent's grant (one Allow), the standing, a key record for the agent's audience sealed to the
    agent's device key (and, for a filtered agent, a first epoch of its own audience), pushes them, and prints the
    code, now holding the grant.

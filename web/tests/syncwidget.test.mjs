@@ -181,7 +181,9 @@ describe('the sync widget', () => {
 						['relay', '⤷ iroh relay off → 0 online devices', 'false'],
 						['direct', '⤷ 0 devices (direct connection)', 'false']
 					]);
-					assert.deepEqual(await page.locator(`${WIDGET} .actions[data-db="datum"] button`).allInnerTexts(), ['Share write access', 'Share read access', 'Enter code']);
+					assert.deepEqual(await page.locator(`${WIDGET} .actions.add[data-db="datum"] button`).allInnerTexts(), ['Add device', 'Integrate with AI']);
+					// No chain, so no line saying whether it is protected (da_jo4qko08).
+					assert.equal(await page.locator(`${WIDGET} .protect`).count(), 0);
 					await noneOfTheOld(page);
 				},
 				{ viewport }
@@ -596,6 +598,12 @@ describe('the sync widget', () => {
 					assert.equal((await heads())[0], 'home');
 					assert.deepEqual((await heads()).toSorted(), ['datum', 'home', 'notes']);
 					assert.equal(await fold.innerText(), '‹ fewer');
+					// Every database's name on one line, the page's marked by a ▾ over it, never «this db» (da_jo4qko08).
+					const tops = await page.locator(`${WIDGET} .grid thead th[data-db] button.name`).evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)));
+					assert.equal(new Set(tops).size, 1, `the names' tops: ${tops}`);
+					assert.deepEqual(await page.locator(`${WIDGET} .grid thead .at`).allInnerTexts(), ['▾']);
+					assert.equal(await page.locator(`${WIDGET} .grid thead th.here .at`).count(), 1);
+					assert.doesNotMatch(await page.locator(`${WIDGET} .grid thead`).innerText(), /this db/);
 
 					// Another database first, chained or not, whichever is open; the fold folds again.
 					await opened('notes');

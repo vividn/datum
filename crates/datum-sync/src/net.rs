@@ -879,7 +879,7 @@ impl Agent {
     pub fn decode(code: &str) -> Result<Agent> {
         let code = datum_sync_wire::unwrapped(code);
         let Some(code) = code.strip_prefix(AGENT) else {
-            bail!("not an agent's code (one starts {AGENT}): its person makes one in datum.day's Sync, Add agent");
+            bail!("not an agent's code (one starts {AGENT}): its person makes one in datum.day's Sync, Integrate with AI");
         };
         let cut = || {
             anyhow!("this agent's code is cut short or altered: paste it whole, from {AGENT} to its last character")

@@ -1,4 +1,4 @@
-// «Add agent» in the Sync widget (da-bdyor): the code it makes restores a
+// «Integrate with AI» in the Sync widget (da-bdyor, da_jo4qko08): the code it makes restores a
 // native copy of the agent from nothing, at the level chosen, and the
 // agent's device row is marked as one.
 
@@ -6,7 +6,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp } from './support/app.mjs';
 import { nativeCopy, relayed, startRelay, withWallClock } from './support/sync.mjs';
-import { DESKTOP, WIDGET, drawn } from './support/syncactions.mjs';
+import { DESKTOP, WIDGET, drawn, share } from './support/syncactions.mjs';
 import { until } from './support/until.mjs';
 import { SHAPES } from './support/iphone.mjs';
 
@@ -21,7 +21,7 @@ after(async () => {
 });
 
 for (const { name, options, skip } of SHAPES)
-test(`${name}: «Add agent» makes a code a fresh native copy restores from, and marks the agent’s row`, { skip }, async () => {
+test(`${name}: «Integrate with AI» makes a code a fresh native copy restores from, and marks the agent’s row`, { skip }, async () => {
 	await withWallClock(
 		async (app) => {
 			// One native copy a code: the writer's, and the reader's.
@@ -33,13 +33,20 @@ test(`${name}: «Add agent» makes a code a fresh native copy restores from, and
 				await app.goto('/sync');
 				const widget = app.page.locator(WIDGET);
 				// Shared once, the database is in a chain, which an agent's code needs.
-				await widget.locator('.ways[data-db="datum"]').getByRole('button', { name: 'Share write access' }).click();
+				await share(widget);
 				await drawn(widget);
+				await widget.locator('.offer').getByRole('button', { name: 'Done' }).click();
 				const card = widget.locator('.card.agent');
 				const make = (name) => card.getByRole('button', { name, exact: true });
-				/** «Add agent» unfolded, named, at `level`, of `fields` alone where any, its code made by `button`: the code. */
+				/** «Integrate with AI» opened, and its code's kind chosen: the button the form makes it by says which. */
+				async function opened(button) {
+					const sheet = widget.locator('dialog[data-ai]');
+					if (!(await sheet.count())) await widget.locator('.actions.add').getByRole('button', { name: 'Integrate with AI' }).click();
+					await sheet.getByRole('button', { name: button === 'make read-only code' ? 'AI read-only code' : 'AI read/write code' }).click();
+				}
+				/** The form opened, named, at `level`, of `fields` alone where any, its code made by `button`: the code. */
 				async function code(name, level, button, fields = []) {
-					await widget.getByRole('button', { name: 'Add agent ▾' }).click();
+					await opened(button);
 					await card.getByLabel('Name').fill(name);
 					await card.getByLabel('read access:').selectOption(level);
 					if (fields.length) {
@@ -48,12 +55,12 @@ test(`${name}: «Add agent» makes a code a fresh native copy restores from, and
 						assert.equal((await card.locator('button.filter').textContent()).trim(), fields.join(', '));
 					}
 					await make(button).click();
-					return (await widget.locator('.agentcode .ticket').textContent()).trim();
+					return (await widget.locator('.agentcode .ticket pre').textContent()).trim();
 				}
 
 				// Two buttons make the code, no checkbox (da-de9rp, vividn, 2026-11-30); what it changes is a line of
 				// its own, its own entries unless any is chosen, the words saying what that allows (da-10145).
-				await widget.getByRole('button', { name: 'Add agent ▾' }).click();
+				await opened('make read/write code');
 				assert.equal(await card.getByRole('checkbox').count(), 0);
 				const changes = card.getByLabel('write access:');
 				assert.equal(await changes.inputValue(), 'own');
@@ -62,7 +69,8 @@ test(`${name}: «Add agent» makes a code a fresh native copy restores from, and
 				const access = card.getByLabel('read access:');
 				assert.deepEqual(await access.locator('option').allTextContents(), ['all time', 'recent', 'write only']);
 				assert.equal(await access.inputValue(), 'full');
-				assert.equal(await make('make read-only code').isEnabled(), true);
+				// The modal chose its kind: one button (da-ozti7).
+				assert.equal(await make('make read-only code').count(), 0);
 				assert.equal(await make('make read/write code').isEnabled(), true);
 				assert.equal(await card.getByText('it needs an admin first').count(), 0);
 				// At write only, one button, and it writes.
@@ -97,7 +105,7 @@ test(`${name}: «Add agent» makes a code a fresh native copy restores from, and
 				assert.equal((await widget.locator('.agentcode .can').textContent()).trim(), 'A reader: it reads the last 1 day of coffee and field setups and writes nothing.');
 				await widget.locator('.agentcode').getByRole('button', { name: 'Done' }).click();
 				// «any entry» grants it the person's entries too, and its code says so.
-				await widget.getByRole('button', { name: 'Add agent ▾' }).click();
+				await opened('make write-only code');
 				await card.getByLabel('Name').fill('mover');
 				await card.getByLabel('read access:').selectOption('write');
 				await card.getByLabel('write access:').selectOption('any');
@@ -127,6 +135,7 @@ test(`${name}: «Add agent» makes a code a fresh native copy restores from, and
 				const theirs = await writer.run(['delete', 'coffee']);
 				assert.match(theirs.stderr, /it changes only the entries it created/);
 
+				await widget.locator('dialog[data-ai] button.close').click();
 				const row = widget.locator('.grid tbody tr', { hasText: 'claude' });
 				await until(() => row.locator('.kind').allInnerTexts(), (k) => k.includes('agent') && k.includes('own entries'));
 			} finally {

@@ -138,8 +138,8 @@ datum dayview -o day.svg --days 3   # render days as a timeline (.svg / .png / .
   durations take, with examples.
 - **Connect to your person's record with an agent code they make you**, never
   a sync link of your own. Ask them for one: datum.day's **Sync** widget,
-  **Add agent**, **make read/write code** to set up fields and log for them
-  (**make read-only code** to only read), **Copy code**; or on a device of
+  **Integrate with AI**, **AI read/write code**, **make read/write code** to set up fields and log for them
+  (**AI read-only code**, **make read-only code** to only read), and the copy icon on the code; or on a device of
   theirs `datum sync chain agent --level <full|light|write> [--write] --label
   <you>`. At the start of every session run `datum --db <their-name> sync
   restore '<CODE>'` (or set `DATUM_AGENT_CODE` and run `datum --db <their-name>

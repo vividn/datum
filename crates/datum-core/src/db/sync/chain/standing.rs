@@ -50,7 +50,7 @@ pub const STANDING: &str = "standing:";
 
 /// The fix said where an agent's code is refused as revoked or expired, or
 /// is no code (da-esct2): only its person makes another.
-pub const NEW_CODE: &str = "its person makes a new one in datum.day's Sync, Add agent";
+pub const NEW_CODE: &str = "its person makes a new one in datum.day's Sync, Integrate with AI";
 
 /// Why another endpoint's copy of a claim is refused (da-tkbtu).
 const NOT_OWN: &str = "a standing claim is its endpoint's own op";

@@ -11,8 +11,8 @@ A refusal is one line: what failed, why, and the fix. Relay it to your person ve
 
 ## Connect to your person's record with a code
 
-An agent reaches its person's record by a code the person makes it, never by a sync link of its own: **Add agent** in
-datum.day's Sync widget (**make read/write code** to set up fields and log, **make read-only code** to only read), or
+An agent reaches its person's record by a code the person makes it, never by a sync link of its own: **Integrate with AI** in
+datum.day's Sync widget (**AI read/write code**, then **make read/write code**, to set up fields and log; **AI read-only code**, then **make read-only code**, to only read), or
 `datum --db <name> sync chain agent --level full --write --label claude` on one of their devices in the chain. The
 agent runs `datum sync restore` at the start of every session (a copy already restored only syncs), and `datum sync`
 after writing, since an entry not yet synced is lost with a sandbox:
@@ -44,7 +44,7 @@ agent has it again. Neither kind is ever an admin.
 
 The code is the agent's identity: whoever holds it is that agent, so keep it secret, out of a repository and out of a
 log. It expires in 30 days unless `--expires` says otherwise (`60d`, `90d`, `6mo`, `1y`, `never`, or any duration;
-the same choices in **Add agent**), and **Remove** on the agent's row of the Sync widget's grid (`datum sync chain expel
+the same choices in **Integrate with AI**), and **Remove** on the agent's row of the Sync widget's grid (`datum sync chain expel
 <LABEL>`) revokes it sooner: after either the code admits nothing. An agent never holds admin rights.
 
 ## Keep datum's home in persistent storage
@@ -115,7 +115,7 @@ The step-by-step guide for an agent helping its person, from the interview throu
 over sync to looking for patterns together, is **https://datum.day/agents.md**, where an agent sent to datum.day
 finds it; its source is [web/static/agents.md](../web/static/agents.md). In short: the agent installs the CLI
 (`curl -fsSL https://datum.day/install.sh | sh`, [install.md](install.md)), asks its person for an agent code (Sync,
-**Add agent**, **make read/write code**), runs `datum --db their-name sync restore '<CODE>'`, and then sets up fields
+**Integrate with AI**, **AI read/write code**, **make read/write code**), runs `datum --db their-name sync restore '<CODE>'`, and then sets up fields
 and logs for them, syncing after each write.
 [sync.md](sync.md) covers chains, admins and conflicts.
 

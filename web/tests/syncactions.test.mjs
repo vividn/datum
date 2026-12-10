@@ -21,7 +21,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { startApp, stopApp } from './support/app.mjs';
 import { nativeCopy, pairWith, relayed, startRelay, withWallClock } from './support/sync.mjs';
-import { AT_DATUM_DAY, DESKTOP, WIDGET, addAdmin, authenticator, cli, endpointId, cellAct, dbMenu, gridLabels, members, openChain, runIn } from './support/syncactions.mjs';
+import { AT_DATUM_DAY, DESKTOP, WIDGET, addAdmin, authenticator, cli, closeManage, endpointId, cellAct, dbMenu, gridLabels, manage, members, openChain, runIn, share } from './support/syncactions.mjs';
 import { until } from './support/until.mjs';
 
 let relay;
@@ -52,7 +52,6 @@ describe('the sync widget’s actions', () => {
 				async (app) => {
 					const { page } = app;
 					await app.goto('/sync');
-					const actions = page.locator(`${WIDGET} .actions[data-db="datum"]`);
 					// No chain yet, and no «Turn on sync»: the name and the username are the settings' (da-5wlnr, da-xza37, da-yts41).
 					await page.locator(`${WIDGET} header button.settings`).click();
 					const edit = page.locator('dialog[data-sync-settings]');
@@ -61,8 +60,7 @@ describe('the sync widget’s actions', () => {
 					await edit.getByLabel('Your username (optional)').fill('bea');
 					await edit.getByRole('button', { name: 'Save' }).click();
 					await page.locator(`${WIDGET} header .user`).filter({ hasText: /^@bea$/ }).waitFor();
-					await actions.getByRole('button', { name: 'Share write access' }).click();
-					const offer = page.locator(`${WIDGET} .offer[data-db="datum"]`);
+					const offer = await share(page.locator(WIDGET));
 					await offer.locator('.qr svg').waitFor();
 					await offer.locator('summary', { hasText: 'join from a terminal' }).click();
 					const ticket = /datum sync chain join '([^']+)'/.exec(await offer.locator('.ticket').innerText())[1];
@@ -80,10 +78,11 @@ describe('the sync widget’s actions', () => {
 					await until(async () => (await page.locator(`${WIDGET} .grid tbody tr`).count()) === 2, Boolean);
 					await offer.getByRole('button', { name: 'Done' }).click();
 					// Pause and stop syncing are the database's, in the menu its name opens (da-dxng1).
-					assert.deepEqual(await actions.first().locator('button').allInnerTexts(), ['Share write access', 'Share read access', 'Enter code']);
+					assert.deepEqual(await page.locator(`${WIDGET} .actions.add[data-db="datum"] button`).allInnerTexts(), ['Add device', 'Integrate with AI']);
 					assert.deepEqual(await (await dbMenu(page, 'datum')).locator('button').allInnerTexts(), ['Pause sync', 'Stop syncing']);
-					// Open: no admin to remove, and one to add.
-					const row = page.locator(`${WIDGET} .chain[data-db="datum"]`);
+					// Open: no admin to remove, and one to add, under Manage (da_jo4qko08).
+					assert.match(await page.locator(`${WIDGET} .protect[data-db="datum"]`).innerText(), /⚠ not protected: any device can add devices/);
+					const row = await manage(page, 'datum');
 					assert.equal(await row.locator('button.admin').count(), 0);
 					assert.equal(await row.getByRole('button', { name: 'Add admin' }).count(), 1);
 				},
@@ -205,7 +204,9 @@ describe('the sync widget’s actions', () => {
 			await openChain(app);
 			await app.goto('/sync?db=home');
 			await addAdmin(page);
-			const remove = page.locator(`${WIDGET} .chain[data-db="home"]`).getByRole('button', { name: 'remove my phone' });
+			assert.match(await page.locator(`${WIDGET} .protect[data-db="home"]`).innerText(), /✓ sync chain protected with your passkey/);
+			const chain = await manage(page);
+			const remove = chain.getByRole('button', { name: 'remove my phone' });
 
 			await remove.click();
 			const dialog = page.locator('dialog.confirm');
@@ -215,8 +216,10 @@ describe('the sync widget’s actions', () => {
 
 			await remove.click();
 			await dialog.getByRole('button', { name: 'unlock' }).click();
-			await page.locator(`${WIDGET} .chain[data-db="home"]`).getByRole('button', { name: 'Add admin' }).waitFor();
+			await chain.getByRole('button', { name: 'Add admin' }).waitFor();
 			assert.deepEqual((await members(app)).admins, []);
+			await closeManage(page);
+			assert.match(await page.locator(`${WIDGET} .protect[data-db="home"]`).innerText(), /⚠ not protected/);
 			// Every copy keeps the notice until it is acknowledged.
 			const notice = page.locator(`${WIDGET} .notice[data-db="home"]`, { hasText: 'unlocked' });
 			await notice.waitFor();

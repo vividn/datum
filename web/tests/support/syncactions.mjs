@@ -58,12 +58,37 @@ export async function authenticator(page, more = {}) {
 	return { cdp, authenticatorId };
 }
 
-/** Lock `home`'s chain with a new passkey, under the widget's grid. */
+/**
+ * The Sync widget `widget`'s share of its database (da_jo4qko08): «Add device», then «Read and write», or «Read only»
+ * where `reader`. Its panel, in the modal.
+ */
+export async function share(widget, reader = false) {
+	if (!(await widget.locator('dialog[data-add-device]').count())) await widget.locator('.actions.add button[data-add="device"]').click();
+	await widget.locator(`dialog[data-add-device] button[data-share="${reader ? 'read' : 'write'}"]`).click();
+	return widget.locator('dialog[data-add-device] .offer');
+}
+
+/** `db`'s admins in the Manage modal under the widget (da_jo4qko08), opened by the line at its foot. */
+export async function manage(page, db = 'home') {
+	if (!(await page.locator(`${WIDGET} dialog[data-manage]`).count())) await page.locator(`${WIDGET} .protect[data-db="${db}"]`).getByRole('button', { name: 'Manage' }).click();
+	return page.locator(`${WIDGET} dialog[data-manage] .chain[data-db="${db}"]`);
+}
+
+/** The Manage modal closed, by its ×, and gone: a `manage` right after must not find it closing. */
+export async function closeManage(page) {
+	const sheet = page.locator(`${WIDGET} dialog[data-manage]`);
+	await sheet.locator('button.close').click();
+	await sheet.waitFor({ state: 'detached' });
+}
+
+/** Lock `home`'s chain with a new passkey, in the widget's Manage modal, closed again once it is locked. */
 export async function addAdmin(page) {
-	await page.locator(`${WIDGET} .chain[data-db="home"]`).getByRole('button', { name: 'add admin' }).click();
+	const chain = await manage(page);
+	await chain.getByRole('button', { name: 'add admin' }).click();
 	await page.locator('dialog.ask input').fill('my phone');
 	await page.locator('dialog.ask').getByRole('button', { name: 'add' }).click();
-	await page.locator(`${WIDGET} .chain[data-db="home"] .admin`).waitFor();
+	await chain.locator('.admin').waitFor();
+	await closeManage(page);
 }
 
 /** `act` chosen in the dropdown of `label`'s grid cell in `db` (da-5wlnr: the grid is the one list of devices). */

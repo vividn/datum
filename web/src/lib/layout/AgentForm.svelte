@@ -1,11 +1,11 @@
 <!--
-	«Add agent» (da-bdyor): the form an agent's code is chosen in, and the code
-	it makes, with what the code lets the agent do and until when (da-4cw3v).
-	One component for the Sync widget and the welcome's «Integrate with AI»
-	modal (da-f7orx), so the two never drift: `before` is the modal's chain,
-	started where there is none, as a first share starts one. The modal's two
-	buttons say the kind of code, `write` (da-ozti7): read-only has no write
-	line and no «write only»; unset, the Sync widget's, it offers both.
+	An agent's code (da-bdyor): the form it is chosen in, and the code it
+	makes, with what the code lets the agent do and until when (da-4cw3v).
+	«Integrate with AI»'s (AiSheet.svelte), which the welcome and the Sync
+	widget both open (da-f7orx, da_jo4qko08): `before` is its chain, started
+	where there is none, as a first share starts one. Its two buttons say the
+	kind of code, `write` (da-ozti7): read-only has no write line and no
+	«write only»; unset, it offers both.
 -->
 <script lang="ts">
 	import { act } from '#lib/act.ts';

@@ -7,7 +7,7 @@ import test, { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
 import { relayed, startRelay, withWallClock } from './support/sync.mjs';
-import { DESKTOP, WIDGET } from './support/syncactions.mjs';
+import { DESKTOP, WIDGET, share } from './support/syncactions.mjs';
 import { until } from './support/until.mjs';
 
 let relay;
@@ -20,11 +20,10 @@ after(async () => {
 	await stopApp();
 });
 
-/** Share write access in `app`'s widget, its database in no chain yet (da-5wlnr): its invite panel, and the join link it offers. */
+/** Read and write shared in `app`'s widget's «Add device», its database in no chain yet (da-5wlnr): its invite panel, and the join link it offers. */
 async function invite(app) {
 	await app.goto('/sync');
-	await app.page.locator(`${WIDGET} .ways[data-db="datum"]`).getByRole('button', { name: 'Share write access' }).click();
-	const offer = app.page.locator(`${WIDGET} .offer[data-db="datum"]`);
+	const offer = await share(app.page.locator(WIDGET));
 	await offer.locator('.qr svg').waitFor();
 	const [, link] = /datum sync chain join '([^']+)'/.exec(await offer.locator('.ticket').textContent());
 	return { offer, link };
@@ -101,7 +100,8 @@ describe('the invite panel (da-2bvxq)', () => {
 			async (app) => {
 				await app.goto('/sync');
 				const widget = app.page.locator(WIDGET);
-				const start = widget.locator('.ways[data-db="datum"]').getByRole('button', { name: 'Share write access' });
+				await widget.locator('.actions.add').getByRole('button', { name: 'Add device' }).click();
+				const start = widget.locator('dialog[data-add-device] .ways[data-db="datum"]').getByRole('button', { name: 'Read and write' });
 				await start.click();
 				assert.notEqual(await widget.locator('.waiting').innerText(), '');
 				assert.equal(await start.isDisabled(), true);

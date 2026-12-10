@@ -69,12 +69,12 @@ describe('the sync guide opens from', () => {
 	test('the Help button, then the Sync widget: its tour, and nothing in the widget runs', async () => {
 		await shared.solo(async ({ page }) => {
 			await page.locator('.root-bar button.help[data-command="help"]').click();
-			await page.locator(`${WIDGET} .ways`).getByRole('button', { name: 'Share write access' }).click();
+			await page.locator(`${WIDGET} .actions.add`).getByRole('button', { name: 'Add device' }).click();
 			await page.locator('.tour .say').waitFor();
 			assert.equal(await page.locator('.tour').getAttribute('data-do'), null, 'it opened on a step that invites');
 			await page.keyboard.press('Escape');
 			await page.locator('.tour').waitFor({ state: 'detached' });
-			assert.equal(await page.locator(`${WIDGET} .offer`).count(), 0, 'the share ran');
+			assert.equal(await page.locator(`${WIDGET} dialog[data-add-device]`).count(), 0, 'the modal opened');
 		}, PAGE);
 	});
 
@@ -133,7 +133,11 @@ test('every control the guide names is one the widget shows, walked as a person 
 				await look(edit);
 				await edit.getByRole('button', { name: 'Save' }).click();
 				await until(() => widget.locator('header .device').innerText(), (t) => t === 'desk');
-				await widget.locator('.ways[data-db="datum"]').getByRole('button', { name: 'Share write access' }).click();
+				await widget.locator('.actions.add').getByRole('button', { name: 'Add device' }).click();
+				const adding = widget.locator('dialog[data-add-device]');
+				await adding.locator('form.enter input').waitFor();
+				await look(adding);
+				await adding.getByRole('button', { name: 'Read and write' }).click();
 				const offer = widget.locator('.offer[data-db="datum"]');
 				await offer.locator('.qr svg').waitFor();
 				await offer.locator('summary', { hasText: 'join from a terminal' }).click();
@@ -149,7 +153,7 @@ test('every control the guide names is one the widget shows, walked as a person 
 				await page.locator('.root-bar').getByRole('button', { name: 'sync notices' }).waitFor();
 				await look(widget);
 				await offer.getByRole('button', { name: 'Done' }).click();
-				await widget.locator('.actions.chain').waitFor();
+				await widget.locator('.actions.protect').waitFor();
 				await look(widget);
 				// The grid: datum's column first, a database in no chain folded behind «other dbs ›» (da-opbpa).
 				await app.run(['--db', 'notes', 'occur', 'jot']);

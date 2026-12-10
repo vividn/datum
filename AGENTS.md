@@ -869,7 +869,7 @@ starts afresh as `chain leave` does, and signs every entry again as its own
 Removing the last admin takes `--allow-unlock` and reopens it; every copy keeps
 a notice of the unlock until `sync chain ack unlock`. The chain keeps the admins
 it removed (`removed_admins` in `chain list --json`): on a chain with no admin,
-datum.day's «Use login key as admin», shown whenever a tab is signed in, asks the
+datum.day's «Use login key as admin», under Sync's Manage whenever a tab is signed in, asks the
 passkey once and adds it where the assertion is the account's and proves the passkey
 kept in this browser or one of them (da-eyxgc); where none names its public key, which
 an assertion does not say, it adds the account key that assertion is (`admin add

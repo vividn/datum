@@ -44,8 +44,8 @@ async function admit(app, label, ...how) {
 }
 
 /** What the bead measures, in the page: the overflow, what stands outside the widget, and each button's contrast. */
-const measure = (page) =>
-	page.locator(`${WIDGET} .sync`).evaluate((sync) => {
+const measure = (page, at) =>
+	page.locator(at).evaluate((sync) => {
 		const parse = (color) => (color.match(/[\d.]+/g) ?? []).map(Number);
 		const channel = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 		const luminance = ([r, g, b]) => 0.2126 * channel(r / 255) + 0.7152 * channel(g / 255) + 0.0722 * channel(b / 255);
@@ -79,12 +79,14 @@ const measure = (page) =>
 		};
 	});
 
-async function fits(page, state, screen) {
-	const m = await measure(page);
+/** `at`, the widget or a modal of its, fits its box legibly in `state`. */
+async function fits(page, state, screen, at = `${WIDGET} .sync`) {
+	const m = await measure(page, at);
 	assert.equal(m.scroll[0], m.scroll[1], `${state}: the page scrolls sideways`);
 	assert.deepEqual(m.outside, [], `${state}: past the widget's box`);
 	assert.ok(m.buttons.length, `${state}: no button measured`);
-	const faint = m.buttons.filter((b) => b.contrast < 4.5);
+	// Text to read: an icon alone, as Copyable's copy (da-2bhpz), has none.
+	const faint = m.buttons.filter((b) => b.label && b.contrast < 4.5);
 	assert.deepEqual(faint, [], `${state}: a button under 4.5`);
 	if (process.env.SYNC_SHOTS) await page.screenshot({ path: join(process.env.SYNC_SHOTS, `${screen}-${state}.png`) });
 	return m;
@@ -98,26 +100,26 @@ describe('the sync widget fits its screen, legibly', () => {
 				await cli(app, ['--db', 'work', 'occur', 'tea']);
 				await app.goto('/sync');
 				const widget = page.locator(WIDGET);
-				const add = widget.locator('.ways').getByRole('button', { name: 'Share write access' });
+				const add = widget.locator('.actions.add').getByRole('button', { name: 'Add device' });
 				await add.waitFor();
 				// Drawn before the databases are read: measure what it settles to, the grid's fold for `work`.
 				await widget.locator('.grid button.fold').waitFor();
 				const off = await fits(page, 'off', screen.name);
-				// The three ways in above the grid and at its foot (da-48kc3), and the account's sign-in under it (da-nf1p4):
-				// signed in first, the chain it starts is the account's. The database's name opens its menu, and this device's
-				// cell its details (da-dxng1).
+				// The database's name opens its menu, and this device's cell its details (da-dxng1); under the grid, the two
+				// modals (da_jo4qko08), and the account's sign-in (da-nf1p4): signed in first, the chain it starts is the
+				// account's. No share above the grid, no «+ add device ▾» at its foot, no Dropbox while the vault waits.
 				assert.deepEqual(
 					off.buttons.map((b) => b.label),
-					['⚙', '?', 'Share write access', 'Share read access', 'Enter code', 'datum', 'other dbs ›', '—', '+ add device ▾', 'Sign in with a passkey', 'New passkey', 'Connect Dropbox'],
-					'off: the settings’ ⚙ (da-yts41), the guide (da-oyvsz), the three ways in, the database’s name, the grid’s fold, this device’s cell, its foot, the sign-in, and the vault’s store (da-ogywr)'
+					['⚙', '?', 'datum', 'other dbs ›', '—', 'Add device', 'Integrate with AI', 'Sign in with a passkey', 'New passkey'],
+					'off: the settings’ ⚙ (da-yts41), the guide (da-oyvsz), the database’s name, the grid’s fold, this device’s cell, the two modals and the sign-in'
 				);
-				await widget.locator('.grid tfoot button.add').click();
-				await widget.locator('.grid tfoot .actions button').first().waitFor();
-				await fits(page, 'foot', screen.name);
-				await widget.locator('.ways').getByRole('button', { name: 'Enter code' }).click();
-				await widget.locator('form.enter input').waitFor();
-				await fits(page, 'entering', screen.name);
-				await widget.locator('form.enter').getByRole('button', { name: 'Cancel' }).click();
+				await add.click();
+				const sheet = page.locator('dialog[data-add-device]');
+				await sheet.locator('form.enter input').waitFor();
+				assert.deepEqual(await sheet.locator('.sheet-body button').allInnerTexts(), ['Read and write', 'Read only', 'Open']);
+				await fits(page, 'choosing', screen.name, 'dialog[data-add-device] .sheet-body');
+				await page.keyboard.press('Escape');
+				await sheet.waitFor({ state: 'detached' });
 
 				// Naming it is the settings’ sheet (da-yts41): on the screen whole, never wider than it.
 				await widget.locator('header button.settings').click();
@@ -129,22 +131,25 @@ describe('the sync widget fits its screen, legibly', () => {
 				await settings.waitFor({ state: 'detached' });
 
 				await add.click();
-				const offer = widget.locator('.offer');
+				await sheet.getByRole('button', { name: 'Read and write' }).click();
+				const offer = sheet.locator('.offer');
 				await offer.locator('.qr svg').waitFor();
-				// The ticket is behind its disclosure; the panel's acts are at its bottom.
+				// The ticket is behind its disclosure, copied by the icon in its box (da-2bhpz); the panel's acts are at its bottom.
 				assert.equal(await offer.locator('.ticket').isVisible(), false);
-				await fits(page, 'adding', screen.name);
+				await fits(page, 'adding', screen.name, 'dialog[data-add-device] .sheet-body');
 				const own = await offer.locator('.actions button').allInnerTexts();
-				assert.deepEqual(own.filter((l) => l !== 'Share'), ['Copy code', 'Copy URL', 'Copy CLI command', 'Done']);
+				assert.deepEqual(own.filter((l) => l !== 'Share'), ['Copy code', 'Copy URL', 'Done']);
 				await offer.locator('summary').click();
-				assert.match(await offer.locator('.ticket').innerText(), /^datum sync chain join 'https?:\/\/[^\s']+\/sync\/join#[^\s']+'$/);
-				await fits(page, 'terminal', screen.name);
+				assert.match(await offer.locator('.ticket pre').innerText(), /^datum sync chain join 'https?:\/\/[^\s']+\/sync\/join#[^\s']+'$/);
+				assert.equal(await offer.locator('.ticket').getByRole('button', { name: 'Copy CLI command' }).getAttribute('data-act'), 'copy');
+				await fits(page, 'terminal', screen.name, 'dialog[data-add-device] .sheet-body');
 				await offer.getByRole('button', { name: 'Done' }).click();
+				await sheet.waitFor({ state: 'detached' });
 
 				await admit(app, 'laptop', '--vector', '{}');
 				await admit(app, 'tablet', '--error', 'connection refused by the relay');
 				await widget.locator('.grid tbody tr').nth(2).waitFor();
-				await widget.locator('.actions.chain').waitFor();
+				await widget.locator('.actions.protect').waitFor();
 				await fits(page, 'on', screen.name);
 			}, screen.options);
 		});
@@ -159,10 +164,11 @@ describe('the sync widget fits its screen, legibly', () => {
 				await cli(app, ['sync', 'new-invite']);
 				await app.goto('/sync');
 				const widget = page.locator(WIDGET);
-				await widget.locator('.ways').getByRole('button', { name: 'Share write access' }).click();
+				await widget.locator('.actions.add').getByRole('button', { name: 'Add device' }).click();
+				await widget.locator('dialog[data-add-device]').getByRole('button', { name: 'Read and write' }).click();
 				const offer = widget.locator('.offer');
 				await offer.locator('.qr svg').waitFor();
-				assert.deepEqual(await offer.locator('.actions button').allInnerTexts(), ['Copy code', 'Copy URL', 'Copy CLI command', 'Share', 'Done']);
+				assert.deepEqual(await offer.locator('.actions button').allInnerTexts(), ['Copy code', 'Copy URL', 'Share', 'Done']);
 				assert.match(await offer.locator('.head').innerText(), /\b\d\d:\d\d\b/, 'the expiry time');
 				await offer.getByRole('button', { name: 'Share' }).click();
 				const shared = await page.waitForFunction(() => window.__shared);
@@ -191,7 +197,7 @@ describe('the sync widget fits its screen, legibly', () => {
 				});
 				const focused = (l, prop) =>
 					l.evaluate((e, prop) => (e.focus(), e.matches(':focus-visible') && getComputedStyle(e)[prop]), prop);
-				const add = widget.locator('.ways').getByRole('button', { name: 'Share write access' });
+				const add = widget.locator('.actions.add').getByRole('button', { name: 'Add device' });
 				await add.waitFor();
 				assert.equal(await focused(add, 'borderTopColor'), accent);
 				assert.equal(await focused(widget.locator('header button.settings'), 'outlineColor'), accent);

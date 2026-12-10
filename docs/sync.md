@@ -50,7 +50,7 @@ again at every sync: an entry that aged out is dropped from the filtered
 copy, unless it holds an op of the copy's own.
 
 An agent with no persistent storage comes back from a code. `datum sync
-chain agent --level full|light|write` (datum.day's «Add agent») makes a new
+chain agent --level full|light|write` (datum.day's «Integrate with AI») makes a new
 device key and a standing admission for it, an admin act in a locked chain,
 and prints `datum-agent:…`, which holds that key and a member to dial.
 `datum sync restore <CODE>` in a fresh home makes it this install's device

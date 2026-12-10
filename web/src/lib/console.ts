@@ -21,6 +21,7 @@
 
 import { run, runLine, setRunner, type CommandRunner, type RunResult } from './run.js';
 import { syncAct } from './syncView.js';
+import { connectDropbox } from './dropbox.js';
 import { press } from './layout/engine.js';
 import { storedEntries, type StoredEntry } from './backup.js';
 import { tailListing, type TailColumn, type TailRow } from './tail.js';
@@ -89,6 +90,8 @@ export interface DatumConsole {
 		recordSigned(): Promise<void>;
 		/** `datum --db <db> <argv>`, a `sync` act, approved with a passkey when the chain is locked (`syncAct`). */
 		act(db: string, argv: string[]): Promise<RunResult>;
+		/** Connect the sync vault's Dropbox (da-ogywr), out of the Sync widget until «Add Sync Vault» (da_jo4qko08). */
+		vault: { connect: typeof connectDropbox };
 	};
 	/**
 	 * The live tree (da-jdop): what is on screen, and the one way to change
@@ -176,7 +179,7 @@ export function installConsole(target: Record<string, unknown>): void {
 		shell,
 		history: { settled },
 		mode: { on: () => get(editing) !== null, enter: mode.enter, accept: mode.accept, discard: mode.discard },
-		sync: { states: () => get(syncStates), leads: syncLeads, offer: syncOffer, connect: syncConnect, signIn: syncSignIn, login: syncLogin, accountJoin, accountRecord: syncAccountRecord, recordSigned: readRecordSigned, act: syncAct },
+		sync: { states: () => get(syncStates), leads: syncLeads, offer: syncOffer, connect: syncConnect, signIn: syncSignIn, login: syncLogin, accountJoin, accountRecord: syncAccountRecord, recordSigned: readRecordSigned, act: syncAct, vault: { connect: connectDropbox } },
 		bar: { pills: () => get(pills), setPills, removePill, last: () => get(last) },
 		cursor: { at: () => get(cursor)?.at ?? null, set: setCursor, of: () => get(cursor), point: pointAt },
 		field: openField,

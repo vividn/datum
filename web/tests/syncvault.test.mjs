@@ -1,5 +1,7 @@
-// The sync vault's Dropbox, connected from datum.day's Sync (da-ogywr): the
-// page leaves for Dropbox's Allow screen with a PKCE challenge, comes back to
+// The sync vault's Dropbox (da-ogywr), out of the Sync widget until «Add Sync
+// Vault» comes (da_jo4qko08; vividn, 2026-12-07: «while the sync vault is on
+// hold, remove the dropbox thing in the sync meny then»), so connected here by
+// the console's `datum.sync.vault`: the page leaves for Dropbox's Allow screen with a PKCE challenge, comes back to
 // /sync/dropbox, exchanges the code by its own fetch and hands the grant to
 // the CLI, which keeps it (`sync vault keep`) and never shows its secret; a
 // disconnect revokes it at Dropbox and forgets it. Dropbox here is the
@@ -57,26 +59,29 @@ const vault = async (app) => JSON.parse((await app.run(['sync', 'vault', '--json
 const vaultSoon = (app) => vault(app).catch(() => ({}));
 
 describe('the sync vault on datum.day', () => {
-	test('Connect Dropbox runs the Allow screen by PKCE and keeps the grant in the CLI; Disconnect revokes it', async () => {
+	test('the Sync widget offers no connect while the vault waits; a connect runs the Allow screen by PKCE and keeps the grant in the CLI, and the widget’s Disconnect revokes it', async () => {
 		const box = dropbox();
 		await withApp(
 			async (app) => {
 				const { page } = app;
 				await app.goto('/sync');
-				const row = page.locator(`${WIDGET} .actions.vault`);
+				await page.locator(`${WIDGET} .actions.add`).waitFor();
+				// No vault kept, so no row; and no app key or Connect Dropbox while «Add Sync Vault» waits (da_jo4qko08).
+				assert.equal(await page.locator(`${WIDGET} .actions.vault, ${WIDGET} .app-key`).count(), 0);
+				assert.equal(await page.locator(WIDGET).getByRole('button', { name: /Dropbox/ }).count(), 0);
 				// The sync relays' line under the name is there only while a vault is (da-yts41).
 				const relays = page.locator(`${WIDGET} .links li.relays`);
 				await page.locator(`${WIDGET} .links li.direct`).waitFor();
 				assert.equal(await relays.count(), 0);
-				await row.locator('.app-key input').fill('the-app-key');
-				await row.locator('button.connect-vault').click();
+				await page.evaluate(() => void window.datum.sync.vault.connect('datum', 'the-app-key'));
 
 				// Back on the page, the widget has exchanged the code and the CLI keeps the grant.
 				await until(() => vaultSoon(app), (v) => v.store === 'dropbox');
 				const v = await vault(app);
 				assert.equal(v.account_id, 'dbid:vault-test');
 				assert.ok(!JSON.stringify(v).includes('THE-REFRESH-TOKEN'), 'status shows no secret');
-				await page.locator(`${WIDGET} .actions.vault[data-store="dropbox"]`).waitFor();
+				const row = page.locator(`${WIDGET} .actions.vault[data-store="dropbox"]`);
+				await row.waitFor();
 				assert.match(await page.locator(`${WIDGET} .vault-said`).innerText(), /dbid:vault-test/);
 				assert.equal((await relays.innerText()).trim(), '⤷ 1 sync relay');
 				assert.equal(await relays.locator('.dot').getAttribute('data-on'), 'true');
@@ -98,7 +103,7 @@ describe('the sync vault on datum.day', () => {
 				await row.locator('button.disconnect-vault').click();
 				await page.locator('dialog.confirm').getByRole('button', { name: 'disconnect' }).click();
 				await until(() => box.seen.revoked, (n) => n === 1);
-				await page.locator(`${WIDGET} .actions.vault[data-store="none"]`).waitFor();
+				await row.waitFor({ state: 'detached' });
 				assert.equal((await vault(app)).store, null);
 				await relays.waitFor({ state: 'detached' });
 				assert.equal(box.seen.revokedWith, 'Bearer a2');
@@ -124,7 +129,7 @@ describe('the sync vault on datum.day', () => {
 				const dialog = page.locator('dialog.confirm');
 				assert.match(await dialog.innerText(), /forgotten in this browser, not ended: delete it at the provider/);
 				await dialog.getByRole('button', { name: 'disconnect' }).click();
-				await page.locator(`${WIDGET} .actions.vault[data-store="none"]`).waitFor();
+				await row.waitFor({ state: 'detached' });
 				assert.equal((await vault(app)).store, null);
 				assert.equal(box.seen.tokens.length + box.seen.revoked, 0);
 			},

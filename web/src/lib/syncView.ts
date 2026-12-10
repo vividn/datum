@@ -311,7 +311,7 @@ const writeOnly = (fields?: string[]): string =>
 	' You change only the entries you log.';
 
 /**
- * The ticket in what Enter code was given: a bare code, a join link, or the
+ * The ticket in what «Add device» was given to join: a bare code, a join link, or the
  * CLI command that carries one. None for a link with no ticket in its
  * fragment: a ticket holds no «/».
  */
