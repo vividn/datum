@@ -4,10 +4,8 @@
 
 use chrono::Utc;
 
-use crate::entry::Entry;
 use crate::error::{DatumError, Result};
 
-use super::insert::rewrite_entry_to_snapshot;
 use super::Db;
 
 impl Db {
@@ -33,17 +31,6 @@ impl Db {
     /// Side-effect matrix:
     /// - `CloseOlder` / `AutoCloseOlder`: end the older ongoing entry at
     ///   `local_entry.at` (no-op if no `remote_entry`).
-    /// - `TakeLocal`: rewrite the row in `entries` matching
-    ///   `local_entry.slug` to the local snapshot. For sync-pull rows
-    ///   where the local entry was overwritten by a pulled remote, this
-    ///   restores the user's local version. Skipped silently if no row
-    ///   matches the slug.
-    /// - `TakeRemote`: same, but using `remote_entry`. No-op when
-    ///   `remote_entry IS NULL`.
-    /// - `Edit`: caller is expected to have already committed the merged
-    ///   version via [`Db::resolve_integrity_warning_with_edited`]. This
-    ///   direct form just records the resolution — useful when the caller
-    ///   has already mutated entries through another channel.
     /// - `KeepBoth`: no entry mutation.
     pub fn resolve_integrity_warning(
         &self,
@@ -66,46 +53,9 @@ impl Db {
                             )?;
                         }
                     }
-                    crate::integrity::Resolution::TakeLocal => {
-                        rewrite_entry_to_snapshot(tx, &warning.local_entry)?;
-                    }
-                    crate::integrity::Resolution::TakeRemote => {
-                        if let Some(remote) = warning.remote_entry.as_ref() {
-                            rewrite_entry_to_snapshot(tx, remote)?;
-                        }
-                    }
-                    crate::integrity::Resolution::Edit | crate::integrity::Resolution::KeepBoth => {
-                        // Edit: caller wrote the merged entry separately (see
-                        // resolve_integrity_warning_with_edited); KeepBoth: no DB mutation.
-                    }
+                    crate::integrity::Resolution::KeepBoth => {}
                 }
                 crate::integrity::mark_resolved(tx, &warning.id, resolution, Utc::now())?;
-                Ok(warning)
-            },
-        )?;
-        Ok(self
-            .get_integrity_warning(&warning.id)?
-            .expect("just-resolved warning vanished"))
-    }
-
-    /// Resolve via `--edit`: replace the row in `entries` matching
-    /// `edited.slug` with the supplied snapshot, and mark the warning
-    /// `Edit`. Both mutations land in one transaction.
-    pub fn resolve_integrity_warning_with_edited(
-        &self,
-        token: &str,
-        edited: &Entry,
-    ) -> Result<crate::integrity::IntegrityWarning> {
-        let warning = self.compute_then_write_with(
-            |_| self.pending_warning(token),
-            |tx, warning| {
-                rewrite_entry_to_snapshot(tx, edited)?;
-                crate::integrity::mark_resolved(
-                    tx,
-                    &warning.id,
-                    crate::integrity::Resolution::Edit,
-                    Utc::now(),
-                )?;
                 Ok(warning)
             },
         )?;

@@ -1660,33 +1660,6 @@ pub(crate) fn try_insert(conn: &Connection, slug: &Slug, hid: &Hid, entry: &Entr
     Ok(())
 }
 
-/// Rewrite the live, unsuperseded row at `snapshot.slug` (addressed by its
-/// hid) to match the supplied snapshot. Used by conflict resolution paths
-/// (`take_local`, `take_remote`, `edit`) to apply the user's chosen
-/// version. Records a `user_edit` history row before the overwrite.
-///
-/// Lenient: if no row matches the slug (e.g., the snapshot describes an
-/// entry that was never written locally), this returns `Ok(())` without
-/// touching the table. That keeps the conflict-resolution surface usable
-/// even in the rare case where the queue's local/remote snapshots
-/// reference a deleted or never-applied row.
-pub(super) fn rewrite_entry_to_snapshot(conn: &Connection, snapshot: &Entry) -> Result<()> {
-    let pre: Option<Entry> = conn
-        .query_row(
-            "SELECT * FROM entries WHERE slug = ?1 \
-             AND deleted_at IS NULL AND superseded_by IS NULL",
-            params![snapshot.slug],
-            row_to_entry,
-        )
-        .optional()?;
-    let Some(pre) = pre else {
-        return Ok(());
-    };
-    history::record(conn, &pre, ChangeKind::UserEdit)?;
-    raw_overwrite_mutables(conn, &pre.hid, &pre.slug, snapshot, None)?;
-    super::sync::emit(conn, Some(&pre), &pre.hid, ChangeKind::UserEdit)
-}
-
 /// Overwrite the row `hid` (whose slug is `slug`) with the mutable fields
 /// from `entry`. By hid, as a keep-both pair shares one slug. When
 /// `override_data` is `Some`, it replaces the stored `data`; otherwise the
