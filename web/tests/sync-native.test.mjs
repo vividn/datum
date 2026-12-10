@@ -440,6 +440,45 @@ describe('datum.day and a native copy', () => {
 		}
 	});
 
+	// vividn, 2026-12-07: «`sync` by itself does nothing, nothing appears in the
+	// output», and `sync -v` said «not in this build» (da_n1n0lfj4). A session
+	// the native copy dialed is held at its apply, so the page's `sync` gives
+	// way to it (da-221fe): what it waits for shows while it waits, and `-v`
+	// goes to the page's sync and keeps those lines in its answer.
+	test('a typed `sync -v` says what it waits for while a peer\'s session is held, then how it went (da_n1n0lfj4)', async () => {
+		const native = await nativeCopy(relay);
+		try {
+			await withWallClock(
+				async (app) => {
+					await pairWith(app, native);
+					const { label } = JSON.parse((await native.run(['sync', 'status', '--json'])).stdout).this;
+					await app.page.evaluate(() => localStorage.setItem('datum.syncGateApplyAfter', '0'));
+					native.spawn(['sync', 'run']);
+					assert.equal((await native.run(['occur', 'held'])).code, 0);
+					const reach = () => app.page.evaluate(() => Object.values(window.datum.sync.states().datum.peers).map((p) => p.reach));
+					await until(reach, (r) => r[0] === 'online');
+					const input = app.page.locator('.prompt-bar input');
+					await input.fill('sync -v');
+					await input.press('Enter');
+					const progress = app.page.locator('.prompt-bar .progress');
+					// Which wait it is depends on who dialed first: the page's own dial held at
+					// its apply («dialing …; applying 0 of 2 ops»), or given way to the native's.
+					await until(() => progress.allInnerTexts(), (t) => t.some((l) => /^(waiting for |dialing )/.test(l)));
+					await app.page.evaluate(() => localStorage.removeItem('datum.syncGateApplyAfter'));
+					const said = await until(() => app.stdouts(), (s) => s.at(-1)?.includes(`${label}: sent`));
+					assert.ok(said.at(-1).startsWith(`syncing with ${label}\n`), said.at(-1));
+					assert.match(said.at(-1), /\n(waiting for |dialing )/);
+					assert.doesNotMatch(said.at(-1), /not in this build/);
+					assert.equal(await progress.count(), 0, 'the progress line goes with the answer');
+					assert.equal(await countOf(app, 'held'), 1);
+				},
+				{ prepare: relayed(relay) }
+			);
+		} finally {
+			await native.close();
+		}
+	});
+
 	// An agent with no daemon runs each `datum sync` as a process of its own,
 	// which dials and serves nothing (da-jr2gp). The page dials it at every
 	// write and pull, and a dial to a copy that is not there waits its whole

@@ -104,6 +104,7 @@
 	import { ACTION_MS, ERROR_MS, commandsOpen, focusLine, marks, peel, pills, prefill, text } from '#lib/bar.ts';
 	import CommandPane from '#lib/layout/CommandPane.svelte';
 	import { epoch } from '#lib/layout/engine.ts';
+	import { progress } from '#lib/dbio.ts';
 	import { clockSecondsLabel, now } from '#lib/clock.ts';
 	import { closeLog, inLog, lifted, lowering, openOutput, output, outputless, raise, shown } from '#lib/log.ts';
 	import { editing, layout } from '#lib/layout/current.ts';
@@ -623,6 +624,11 @@
 					</div>
 				</div>
 			</div>
+			<!-- A command still running says what it is doing, over the strip: a
+			     bare `sync`, what it waits for (da_n1n0lfj4); an upload, how far. -->
+			{#if $progress}
+				<p class="progress" role="status">{$progress}</p>
+			{/if}
 		</div>
 	{/if}
 
@@ -888,6 +894,7 @@
 		flex-direction: column;
 		align-items: stretch;
 		justify-content: flex-end;
+		position: relative;
 		height: var(--shown, 0px);
 		overflow: hidden;
 		border-bottom: 1px solid var(--tint);
@@ -990,6 +997,19 @@
 		background: var(--output-ground);
 		/* What stands on a frame's border hides it with the ground under it (CliEntry.svelte). */
 		--ground: var(--output-ground);
+	}
+
+	.progress {
+		position: absolute;
+		inset: auto 0 0 0;
+		margin: 0;
+		padding: 0.2rem 0.5rem;
+		background: var(--output-ground);
+		color: var(--muted);
+		font-size: var(--output-font);
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
 	}
 
 	/* What the section is, while it holds nothing: quiet, and legible. */

@@ -110,6 +110,8 @@ export interface PeerState {
 	trying?: boolean;
 	/** How the last session with it failed, if it did. */
 	error?: string;
+	/** What a `sync` asked for waits on with it, in words, while it waits (da_n1n0lfj4). */
+	waiting?: string;
 }
 
 /** One database's sync, as its leader sees it. */
@@ -418,6 +420,8 @@ export class Leader {
 	carried = new Map<string, number>();
 	/** Per peer: who waits for this endpoint to stop serving it. */
 	unserved = new Map<string, (() => void)[]>();
+	/** What `syncNow` waits on with each peer, in words, while it waits (da_n1n0lfj4). */
+	waits = new Map<string, string>();
 	again = new Set<string>();
 	/** The post due as the first reachable peer's window lapses (da-cn3qz). */
 	lapse?: ReturnType<typeof setTimeout>;
@@ -589,16 +593,25 @@ export class Leader {
 				// The wait is bounded, and the next dial is what says the session
 				// is over: an end never heard (a dead worker, a rekey) is found
 				// out by a dial that no longer gives way.
+				// Each wait is said as it begins (`waits`), for a bare `sync` to show (da_n1n0lfj4).
 				const endpoint = this.endpoint;
-				for (;;) {
-					await this.busy.get(p.endpoint);
-					await (this.busy.get(p.endpoint) ?? this.dial(p, true));
-					if (this.paused || this.endpoint !== endpoint || !this.errors.get(p.endpoint)?.endsWith(CARRIED)) return;
-					const served = this.serves.has(p.endpoint);
-					await new Promise<void>((r) => {
-						setTimeout(r, served ? PULL_MS : RETRY_MS);
-						if (served) this.unserved.set(p.endpoint, [...(this.unserved.get(p.endpoint) ?? []), r]);
-					});
+				const wait = (words?: string) => (words ? this.waits.set(p.endpoint, words) : this.waits.delete(p.endpoint), this.post());
+				try {
+					for (;;) {
+						if (this.busy.has(p.endpoint)) wait(`waiting for the sync with ${p.label} under way to end`);
+						await this.busy.get(p.endpoint);
+						wait(this.busy.has(p.endpoint) ? undefined : `dialing ${p.label}`);
+						await (this.busy.get(p.endpoint) ?? this.dial(p, true));
+						if (this.paused || this.endpoint !== endpoint || !this.errors.get(p.endpoint)?.endsWith(CARRIED)) return;
+						const served = this.serves.has(p.endpoint);
+						wait(served ? `waiting for ${p.label}'s session with this copy to end` : `${p.label} ${CARRIED}: dialing again in ${RETRY_MS / 1000} s`);
+						await new Promise<void>((r) => {
+							setTimeout(r, served ? PULL_MS : RETRY_MS);
+							if (served) this.unserved.set(p.endpoint, [...(this.unserved.get(p.endpoint) ?? []), r]);
+						});
+					}
+				} finally {
+					wait();
 				}
 			})
 		);
@@ -794,7 +807,7 @@ export class Leader {
 					: 'offline';
 			// Busy and not open: a dial in flight that its peer has not answered yet.
 			const trying = !open && this.busy.has(p.endpoint) ? true : undefined;
-			peers[p.endpoint] = { label: p.label, reach, lastSeen, trying, error: this.errors.get(p.endpoint) };
+			peers[p.endpoint] = { label: p.label, reach, lastSeen, trying, error: this.errors.get(p.endpoint), waiting: this.waits.get(p.endpoint) };
 		}
 		const { db, endpoint, paused, applying, notices, relayed, unrelayed, broken, failed } = this;
 		return { db, endpoint, paused, applying, notices, relayed, unrelayed, broken, failed, peers };
@@ -1336,7 +1349,9 @@ export const inviting = writable<string | null>(null);
  * anything else — `--help` and an invite's flags too — which runs as typed.
  */
 export function syncCommand(argv: string[]): Promise<RunResult> | null {
-	if (words(argv).join(' ') === 'sync') return syncHere(argv);
+	const said = words(argv);
+	// `-v` too (da_n1n0lfj4): the page's CLI has no network, so it would refuse it.
+	if (said[0] === 'sync' && said.slice(1).every((w) => w === '-v' || w === '--verbose')) return syncHere(argv, said.length > 1);
 	if (chainArgs(argv, 'invite')?.length === 0) return inviteHere(argv);
 	const [ticket, ...rest] = chainArgs(argv, 'join') ?? [];
 	if (!ticket || ticket.startsWith('-') || rest.length) return null;
@@ -1367,17 +1382,33 @@ export function syncCommand(argv: string[]): Promise<RunResult> | null {
  * syncs with every member now on the leader and says how each went, as
  * `datum sync` does, failing where none synced (da-9d6uy). In no chain, or
  * paused, the CLI answers as typed: it says so, and how to start one.
+ * While it runs, the progress line says what it waits for, as the leader
+ * posts it (da_n1n0lfj4); `verbose`, the answer keeps each of those lines.
  */
-async function syncHere(argv: string[]): Promise<RunResult> {
+async function syncHere(argv: string[], verbose = false): Promise<RunResult> {
+	const db = dbOf(argv);
+	const { progress } = await import('./dbio.js');
+	const steps: string[] = [];
+	const off = states.subscribe((all) => {
+		const s = all[db];
+		const peers = Object.values(s?.peers ?? {});
+		const step = [...peers.flatMap((p) => p.waiting ?? []), ...(s?.applying ? [`applying ${s.applying.done} of ${s.applying.of} ops`] : [])].join('; ');
+		if (step && steps.at(-1) !== step) steps.push(step);
+		progress.set(step || `syncing${peers.length ? ` with ${peers.map((p) => p.label).join(', ')}` : ''}…`);
+	});
 	let said: Said | null;
 	try {
-		said = await call<Said | null>(dbOf(argv), { op: 'said' });
+		said = await call<Said | null>(db, { op: 'said' });
 	} catch (e) {
 		return { argv, code: 1, stdout: '', stderr: `error: ${(e as Error).message}` };
+	} finally {
+		off();
+		progress.set('');
 	}
 	if (!said) return run(argv);
 	const stderr = said.ok ? '' : `error: none of ${said.lines.length - 1} peer(s) synced`;
-	return { argv, code: said.ok ? 0 : 1, stdout: said.lines.join('\n'), stderr };
+	const [head, ...each] = said.lines;
+	return { argv, code: said.ok ? 0 : 1, stdout: [head, ...(verbose ? steps : []), ...each].join('\n'), stderr };
 }
 
 async function inviteHere(argv: string[]): Promise<RunResult> {
