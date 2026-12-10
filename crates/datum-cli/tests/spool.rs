@@ -1138,3 +1138,56 @@ fn an_atomic_script_under_a_held_lock_says_queued() {
     assert_eq!(out.matches("MOMENT").count(), 2, "{out}");
     assert!(!out.contains("QUEUED"), "{out}");
 }
+
+/// The tracker kit's `issue` line, `add issue__da_%hid:8% --id doc --setup`
+/// on a template closed to new fields, beside another writer (da_kbt1cyo7):
+/// a brief hold is waited out and the issue written once; a long one queues
+/// it, writing nothing until it lands. Either way it exits 0, so a retry on
+/// failure never makes a second issue.
+#[test]
+fn an_issue_beside_another_writer_waits_or_queues_and_is_written_once() {
+    let env = Env::new();
+    env.ok(&[
+        "setup",
+        "issue__da_%hid:8%",
+        "--kind",
+        "record",
+        "--auto-setup",
+        "false",
+    ]);
+    let issue = [
+        "add",
+        "issue__da_%hid:8%",
+        "--id",
+        "doc",
+        "--setup",
+        "-k",
+        "title",
+        "-k",
+        "priority=2",
+    ];
+    let issues = |env: &Env| {
+        env.query("SELECT CAST(COUNT(*) AS TEXT) FROM entries WHERE field GLOB 'issue__*'")
+    };
+
+    let holder = env.hold();
+    let let_go = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        drop(holder);
+    });
+    let out = env.ok(&[&issue[..], &["brief"]].concat());
+    let_go.join().unwrap();
+    assert!(!out.contains("QUEUED"), "a brief hold is waited out: {out}");
+    assert_eq!(issues(&env).as_deref(), Some("1"));
+
+    let holder = env.hold();
+    env.queued(&[&issue[..], &["long"]].concat());
+    assert_eq!(
+        issues(&env).as_deref(),
+        Some("1"),
+        "nothing lands while the lock is held"
+    );
+    drop(holder);
+    env.ok(&["tail"]);
+    assert_eq!(issues(&env).as_deref(), Some("2"));
+}
