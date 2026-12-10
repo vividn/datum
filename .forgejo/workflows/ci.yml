@@ -26,7 +26,8 @@
 # CI box still serves jobs, in 6-core lanes, until vividn retires it. So each
 # step sizes itself by the cores it finds (da-7u6ig): cargo's jobs and
 # nextest's threads are the cores (Rust reads a lane's cgroup quota), and the
-# web suite runs four files for every five cores, held to 4 (see `pnpm test`).
+# web suite runs four files for every five cores, held to 4, 8 on the staging
+# ship (see `pnpm test`).
 #
 # One job, sequential steps, on purpose: one job keeps the two memory peaks
 # (linking the workspace's test binaries; the browser suite) from ever
@@ -591,7 +592,7 @@ jobs:
           echo "DATUM_TEST_WEBKIT=1" >> "$GITHUB_ENV"
 
       # Last, so the browser peak never overlaps the link peak. Four files for
-      # every five cores, held to 4 (da-7u6ig, da-rf5em, at the end below). History: at 1, run 800's pnpm test was 46:47,
+      # every five cores, held to 4, 8 on staging (da-7u6ig, da-rf5em, da_y6f0b626, at the end below). History: at 1, run 800's pnpm test was 46:47,
       # green. At 3, runs 832 and 838 (2026-09-24) were ~35 min and both RED on
       # timing, not
       # code — a TAU throw, a cut tests/shell.test.mjs, four reachable.test.mjs
@@ -636,6 +637,14 @@ jobs:
       # pids limit with CPU and memory to spare. 4 is the one count green on
       # both ships (7051, 7081). test.mjs prints `pids.max` and the suite's
       # pids peak, which is what lifts the hold or sizes the ships' limit.
+      # RAISED TO 8 ON STAGING (da_y6f0b626, vividn 2026-12-10): staging run
+      # 21705 at 4 files printed «pids peak 1064 of max, 0 forks refused», so
+      # the staging ship has no pids limit now; at 4 it used 535% of 16 cores,
+      # 0 throttled periods, 19.1 GiB peak, 1385 s. PR ships stay at 4 (`HOLD`
+      # below). The step prints nproc and pids.max first, naming the ship and
+      # its limit. Kept if the wall drops beyond ci-compare's noise with no new
+      # flake over three staging runs; a flake or a refused fork at 8 means
+      # back to 4, naming the runs.
       - name: pnpm test
         if: ${{ steps.browser.outcome == 'success' }}
         working-directory: web
@@ -663,10 +672,14 @@ jobs:
             echo "the double-outline sweep runs live: this diff adds or takes out a use:act line (da-isvl4), the selection step names it"
             export DATUM_TEST_SWEEP=1
           fi
+          echo "ship: nproc $(nproc), pids.max $(cat /sys/fs/cgroup/pids.max 2>/dev/null || echo unread), hold $HOLD"
           n=$(( $(nproc) * 4 / 5 ))
-          export DATUM_TEST_CONCURRENCY=$(( n < 4 ? n : 4 ))
+          export DATUM_TEST_CONCURRENCY=$(( n < HOLD ? n : HOLD ))
           /usr/bin/time -v pnpm test
         env:
+          # The hold (da-rf5em, da_y6f0b626): 8 on the staging ship, by the
+          # same test as the job's `runs-on`; 4 on every PR ship.
+          HOLD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/staging' && '8' || '4' }}
           # A PR skips the staging-only tests, which name the reason in its
           # log; every push and dispatch runs them (da-v7y8x, vividn
           # 2026-10-19: «staging only»). Today that is the double-outline
@@ -893,5 +906,5 @@ jobs:
           [ -s "$RUNNER_TEMP/web.tests" ] || { echo "no web test is listed for this branch"; exit 0; }
           while read -r t; do [ -f "$t" ] || { echo "::error::$t is listed in the permit file and does not exist"; exit 1; }; done < "$RUNNER_TEMP/web.tests"
           pnpm exec playwright install --with-deps --only-shell chromium
-          n=$(( $(nproc) * 4 / 5 )) # held to 4 as the full job's is (da-rf5em)
+          n=$(( $(nproc) * 4 / 5 )) # held to 4, as the full job's is on a PR ship (da-rf5em, da_y6f0b626)
           DATUM_TEST_CONCURRENCY=$(( n < 4 ? n : 4 )) DATUM_TEST_ONLY="$RUNNER_TEMP/web.tests" pnpm test
