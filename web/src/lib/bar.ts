@@ -82,6 +82,11 @@ export interface Pill {
 	 * date and its time). Absent, the pill is one section saying `text`.
 	 */
 	sections?: PillSection[];
+	/**
+	 * A relative time the nowview picked: now − its minutes, where its dotted
+	 * line is, so `retime` takes it from now and not with `-r` (da_z1pd5t35).
+	 */
+	fromNow?: boolean;
 }
 
 /**

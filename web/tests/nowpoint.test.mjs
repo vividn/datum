@@ -1878,6 +1878,59 @@ const selectedUnder = async (page, x) => {
 	return seen.c.span;
 };
 
+// da_z1pd5t35. vividn, 2026-12-10: «Say an alcohol dot and then -t -4 relative to now, and then hit retime,
+// the alcohol dot moves -rt -4 rather than -t -4, which isn't where the dotted line actually is».
+describe('a time held on the nowview retimes a selected entry to that time, not by it', () => {
+	for (const order of ['entry first', 'time first']) {
+		test(`${order}: retime lands the entry on the dotted line, seven minutes before now`, async () => {
+			await withBand(async (app) => {
+				const { page } = app;
+				assert.equal((await app.run(['moment', 'alcohol', '-t', '14:47'])).code, 0);
+				await app.redraw();
+				await app.idle();
+				const [drink] = (await app.entries()).filter((e) => e.field === 'alcohol');
+				await page.evaluate(() => window.datum.cursor.set(null));
+				await saysPills(page, []);
+				// Its dot on the nowview; after a time, its row in the tail, since a tap on a mark
+				// picks the entry in place of the time (`inspectMark`).
+				const pickEntry = async () => {
+					if (order === 'time first') await page.locator(`section[data-title="tail"] tbody tr[data-hid^="${drink.hid.slice(0, 5)}"]`).click();
+					else {
+						const box = await page.locator(`${BAND} svg.svg [data-id="${drink.hid}"]`).first().boundingBox();
+						await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+					}
+					await until(
+						() => pillsOf(page),
+						(seen) => seen.includes(`hid:${drink.hid}`)
+					);
+				};
+				const holdTime = async () => {
+					const p = await pointer(page, false);
+					const there = at(await geometry(page), 7);
+					await p.down(there);
+					await longPressed(page);
+					await p.up();
+					await until(
+						() => pillsOf(page),
+						(seen) => seen.includes('time:-t -7')
+					);
+				};
+				for (const step of order === 'entry first' ? [pickEntry, holdTime] : [holdTime, pickEntry]) await step();
+				await until(
+					() => pillsOf(page),
+					(seen) => seen.length === 2 && seen.includes(`hid:${drink.hid}`) && seen.includes('time:-t -7')
+				);
+				const seen = await app.spyOnRunner();
+				await barRun(page, 'retime');
+				assert.deepEqual((await seen()).find((a) => a[0] === 'retime' && !a.includes('--dry-run')), ['retime', drink.hid, '-t', '-7']);
+				const [moved] = (await app.entries()).filter((e) => e.field === 'alcohol');
+				assert.equal(moved.hid, drink.hid);
+				assert.equal(new Date(Date.parse(moved.at.utc)).toISOString(), new Date(app.clock.at() - 7 * MINUTE).toISOString());
+			});
+		});
+	}
+});
+
 // vividn, 2026-12-01: «long press and drag should scrub the selected time
 // rather than creating a selected duration. To select a duration, let's do
 // double tap and drag instead», and «yeah, let's have the same behavior on nowview».

@@ -164,8 +164,9 @@ export function withPills(
 	const ids = hid ? [hid.text] : [];
 	// da-1f9d5: retime reads a time flag from now, so a time that is a shift
 	// (`-q`, `-t -7`: collect's −5m, a relative selection) goes with `-r`,
-	// and moves each entry from its own time.
-	const shift = takes === grammar?.get('retime') && used.some((p) => p.kind === 'time' && /^-(q+|t [+-]\S+)$/.test(p.text));
+	// and moves each entry from its own time. A nowview's relative time is
+	// its dotted line, now − rel, and stays read from now (da_z1pd5t35).
+	const shift = takes === grammar?.get('retime') && used.some((p) => p.kind === 'time' && !p.fromNow && /^-(q+|t [+-]\S+)$/.test(p.text));
 	// A state is the word after its field, so a press's head is one its state's alias runs (da-9frv2).
 	const after = used.filter((p) => p !== hid && p !== field).sort((a, b) => +(b.kind === 'state') - +(a.kind === 'state'));
 	const rest = [...(shift ? ['-r'] : []), ...after.flatMap((p) => shellSplit(pillWord(p)))];

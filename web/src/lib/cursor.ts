@@ -243,7 +243,8 @@ function cursorPills(c: Cursor, now: Date): Pill[] {
 						// A relative pill is one short word already, and a keyed
 						// one says which edge it is in the word itself; only the
 						// bare absolute pill wants dividing (da-ui4i).
-						...(c.rel === undefined && !edged(c) ? { sections: pillSections(c.at, now) } : {})
+						...(c.rel === undefined && !edged(c) ? { sections: pillSections(c.at, now) } : {}),
+						...(c.rel !== undefined && c.from === 'nowview' ? { fromNow: true } : {})
 					}
 				];
 	const span = c.span ? [{ id: SPAN_ID, kind: 'dur', text: spanArg(c, now) }] : [];

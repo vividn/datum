@@ -177,6 +177,9 @@ describe('what a press runs with the pills', () => {
 		for (const text of ['-t 14:30', '-y', '-D'])
 			assert.deepEqual(withPills(GRAMMAR, ['retime'], [one, pill(text)]).argv, ['retime', 'abcde12345xy', ...text.split(' ')], text);
 		assert.deepEqual(withPills(GRAMMAR, ['tail'], [pill('-q')]).argv, ['tail', '-q'], 'only retime');
+		// da_z1pd5t35: the nowview's relative time is its dotted line, read from now.
+		for (const text of rels)
+			assert.deepEqual(withPills(GRAMMAR, ['retime'], [one, { ...pill(text), fromNow: true }]).argv, ['retime', 'abcde12345xy', ...text.split(' ')], text);
 	});
 
 	// `update A B note=x` takes B as a STATE (measured, vremya 09-17): several
