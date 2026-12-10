@@ -80,6 +80,15 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
             // (da-jwhg0).
             channel::check_names_key(&mut grant)?;
             channel::check_chains_key(db, &grant)?;
+            // datum.day's connect (da_v9x8za8k): an S3 grant in the one form
+            // `connect s3` keeps, so its pin is the same store's.
+            if grant["store"] == "s3" {
+                let s3 = datum_sync::vault::s3_grant::Grant::from_json(&grant)
+                    .map_err(anyhow::Error::msg)?;
+                for (k, v) in s3.to_json().as_object().into_iter().flatten() {
+                    grant[k] = v.clone();
+                }
+            }
             // Only a key file approves here: stdin was the grant.
             if admin_key.is_some() {
                 approve_pin(db, &mut grant, admin_key.as_deref())?;
@@ -87,7 +96,9 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
             let names = channel::names_key(db, &mut grant)?;
             grant["connected"] = chrono::Utc::now().to_rfc3339().into();
             db.vault_store_keep(&grant)?;
-            println!("{}", shown(Some(&grant)));
+            let mut out = shown(Some(&grant));
+            out["joined"] = channel::joined(names).into();
+            println!("{out}");
             #[cfg(feature = "net")]
             checked(db, &grant, names);
             #[cfg(not(feature = "net"))]

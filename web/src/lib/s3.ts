@@ -27,15 +27,18 @@ export const DEFAULT_PREFIX = 'datum-backups/';
 
 const region = (c: S3Config) => c.region?.trim() || 'us-east-1';
 
-const base = (c: S3Config) =>
+export const base = (c: S3Config) =>
 	`${(c.endpoint?.trim() || `https://s3.${region(c)}.amazonaws.com`).replace(/\/+$/, '')}/${encodeURIComponent(c.bucket?.trim() ?? '')}`;
 
-const objectUrl = (c: S3Config, file: string) =>
+export const objectUrl = (c: S3Config, file: string) =>
 	`${base(c)}/${`${c.prefix ?? ''}${file}`.split('/').map(encodeURIComponent).join('/')}`;
 
 /** A request for `url`, signed with `c`'s key — `headers` and `datetime` are for the test vectors. */
 export const sign = (c: S3Config, url: string, init: { method?: string; headers?: Record<string, string>; datetime?: string } = {}) =>
 	signV4({ ...init, url, key: c.key?.trim() ?? '', secret: c.secret?.trim() ?? '', region: region(c) });
+
+/** The browser hides WHY a cross-origin request got no response. */
+const CORS = 'CORS: the bucket does not allow this page — paste the CORS rules below — or the endpoint URL is wrong, or this device is offline';
 
 /** An S3 refusal, with what it most likely means. */
 export class S3Error extends Error {
@@ -57,25 +60,32 @@ function explain(c: S3Config, status: number, code: string, message: string): st
 	return `${status} ${code}${message ? `: ${message}` : ''}`.trim();
 }
 
-/** Send one signed request; a refusal throws an `S3Error` naming its likely cause. */
-async function send(c: S3Config, method: string, url: string, body?: Uint8Array): Promise<Response> {
+/**
+ * Send one signed request; a refusal throws an `S3Error` naming its likely cause, but a status in `more.ok`. `more.fetch`
+ * and `more.headers` are the sync vault's (#lib/vaultSync.ts): a fetch node can stand in for, and `If-None-Match`.
+ */
+export async function send(
+	c: S3Config,
+	method: string,
+	url: string,
+	body?: Uint8Array,
+	more: { fetch?: typeof fetch; headers?: Record<string, string>; ok?: number[] } = {}
+): Promise<Response> {
 	let response: Response;
 	try {
-		const signed = await sign(c, url, { method });
+		const signed = await sign(c, url, { method, headers: more.headers });
 		// Never the browser's HTTP cache: S3 sends `Last-Modified` and no
 		// `Cache-Control`, so a GET is held as fresh for a tenth of the object's
 		// age, and a run's re-read of the index would not see another device's put.
-		response = await fetch(signed.url, { ...signed, body: body as BodyInit | undefined, cache: 'no-store' });
+		response = await (more.fetch ?? fetch)(signed.url, { ...signed, body: body as BodyInit | undefined, cache: 'no-store' });
 	} catch {
-		// The browser hides WHY a cross-origin request got no response.
-		throw new S3Error('', 'CORS: the bucket does not allow this page — paste the CORS rules below — or the endpoint URL is wrong, or this device is offline');
+		throw new S3Error('', CORS);
 	}
-	if (response.ok) return response;
+	if (response.ok || more.ok?.includes(response.status)) return response;
 	const xml = await response.text();
 	const tag = (name: string) => xml.match(new RegExp(`<${name}>([^<]*)</${name}>`))?.[1] ?? '';
 	throw new S3Error(tag('Code'), explain(c, response.status, tag('Code'), tag('Message')));
 }
-
 /** The destination: `get`, `put`, `remove`, `size` on files under the prefix, and its devices' `folders`. */
 export function s3(c: S3Config) {
 	return {

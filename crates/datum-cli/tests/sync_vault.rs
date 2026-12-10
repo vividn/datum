@@ -237,3 +237,44 @@ fn keep_takes_an_s3_grant_as_another_copy_prints_it() {
     let o = datum(d, &["sync", "vault", "keep"], &short.to_string(), &[]);
     assert!(!o.status.success());
 }
+
+/// datum.day's connect keeps an S3 grant as typed in the one form `connect
+/// s3` keeps, so both pin the same store; and says what it waits on
+/// (da_v9x8za8k).
+#[test]
+fn keep_puts_an_s3_grant_in_connects_form() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let grant = serde_json::json!({
+        "store": "s3", "endpoint": "https://s3.example.test/", "region": "auto",
+        "bucket": "b", "prefix": "/v/", "access_key_id": "K", "secret_access_key": "SECRET",
+    });
+    let said: serde_json::Value = serde_json::from_str(&out(&datum(
+        d,
+        &["sync", "vault", "keep"],
+        &grant.to_string(),
+        &[],
+    )))
+    .unwrap();
+    assert!(
+        said["joined"]
+            .as_str()
+            .unwrap()
+            .contains("waits for a sync chain"),
+        "{said}"
+    );
+    assert!(!said.to_string().contains("SECRET"));
+    let kept: serde_json::Value =
+        serde_json::from_str(&out(&datum(d, &["sync", "vault", "grant"], "", &[]))).unwrap();
+    assert_eq!(
+        (kept["endpoint"].as_str(), kept["prefix"].as_str()),
+        (Some("https://s3.example.test"), Some("v/"))
+    );
+    let mut plain = grant.clone();
+    plain["endpoint"] = "http://s3.example.test".into();
+    assert!(
+        !datum(d, &["sync", "vault", "keep"], &plain.to_string(), &[])
+            .status
+            .success()
+    );
+}

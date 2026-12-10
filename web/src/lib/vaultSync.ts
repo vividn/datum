@@ -1,13 +1,15 @@
 /**
  * The sync vault, from datum.day's sync leader (da-zi3ix, docs/sync-vault.md
- * §1.6): the page does the HTTP, to Dropbox's app folder, and the CLI does
+ * §1.6): the page does the HTTP, to Dropbox's app folder or an S3-compatible
+ * bucket (§3.7, da_v9x8za8k), and the CLI does
  * the rest — which names it wants, opening and applying them
  * (`sync vault apply`), and the bundles to put (`sync vault push --stdout`) —
  * so the bundle format lives in Rust alone. A pull before a push, as natively.
  *
  * `run` and `fetch` are passed in, so node drives it against the real CLI and
- * a Dropbox of its own (`tests/vaultsync-pure.test.mjs`).
+ * a store of its own (`tests/vaultsync-pure.test.mjs`).
  */
+import { base, objectUrl, send, type S3Config } from './s3.js';
 import { vaultApplyArgv, vaultGrantArgv, vaultPushArgv, type VaultApplied, type VaultGrant, type VaultPushed } from './calls.js';
 
 export const DROPBOX_API = 'https://api.dropboxapi.com';
@@ -29,8 +31,15 @@ const bytesToBase64 = (bytes: Uint8Array): string => {
 };
 const base64ToBytes = (b64: string): Uint8Array => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 
+/** A store's three calls the exchange makes: names relative to the vault, and a put that never overwrites. */
+interface Store {
+	list(): Promise<string[]>;
+	get(name: string): Promise<Uint8Array | null>;
+	put(name: string, bytes: Uint8Array): Promise<void>;
+}
+
 /** Dropbox's app folder under one grant: list, get and put, as the CLI's `DropboxStore` does. */
-class Dropbox {
+class Dropbox implements Store {
 	private token: string | null = null;
 	private grant: VaultGrant;
 	private io: VaultIo;
@@ -94,9 +103,61 @@ class Dropbox {
 	}
 }
 
+/** An S3-compatible bucket under one key, the vault its prefix: as the CLI's `S3Store` does (§3.7). */
+export class Bucket implements Store {
+	private c: S3Config;
+	private io: VaultIo;
+	constructor(grant: VaultGrant, io: VaultIo) {
+		const prefix = (grant.prefix ?? '').replace(/^\/+|\/+$/g, '');
+		this.c = { endpoint: grant.endpoint, region: grant.region, bucket: grant.bucket, prefix: prefix && `${prefix}/`, key: grant.access_key_id, secret: grant.secret_access_key };
+		this.io = io;
+	}
+
+	/** ListObjectsV2 under the prefix, page by page. */
+	async list(): Promise<string[]> {
+		const names: string[] = [];
+		const prefix = this.c.prefix ?? '';
+		let token = '';
+		for (;;) {
+			const q = new URLSearchParams({ 'list-type': '2', prefix, ...(token ? { 'continuation-token': token } : {}) });
+			const xml = await (await send(this.c, 'GET', `${base(this.c)}?${q}`, undefined, { fetch: this.io.fetch })).text();
+			// A 200 that is no listing (a proxy's page) would read as an empty vault: a failure instead.
+			if (!xml.includes('<ListBucketResult')) throw new Error(`the bucket answered its listing with no ListBucketResult: ${xml.slice(0, 80)}`);
+			for (const [, key] of xml.matchAll(/<Key>([^<]*)<\/Key>/g)) names.push(unxml(key).slice(prefix.length));
+			token = unxml(xml.match(/<NextContinuationToken>([^<]*)</)?.[1] ?? '');
+			if (!/<IsTruncated>true</.test(xml) || !token) return names;
+		}
+	}
+
+	async get(name: string): Promise<Uint8Array | null> {
+		const r = await send(this.c, 'GET', objectUrl(this.c, name), undefined, { fetch: this.io.fetch, ok: [404] });
+		return r.status === 404 ? null : new Uint8Array(await r.arrayBuffer());
+	}
+
+	/**
+	 * Put `bytes` as `name`, never over an object there: `If-None-Match: *`, its 412 a name held, as Dropbox's 409 is.
+	 * S3's 409 is a conflicting upload, tried once more as AWS says; a second fails the push, to be tried at the next.
+	 */
+	async put(name: string, bytes: Uint8Array): Promise<void> {
+		const put = () => send(this.c, 'PUT', objectUrl(this.c, name), bytes, { fetch: this.io.fetch, headers: { 'if-none-match': '*' }, ok: [409, 412] });
+		if ((await put()).status === 409 && (await put()).status === 409) throw new Error(`S3 upload ${name}: 409, twice`);
+	}
+}
+
+/** XML's five escapes, as a key or token is listed. */
+const XML: Record<string, string> = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
+const unxml = (s: string): string => s.replace(/&(lt|gt|quot|apos|amp);/g, (_, e: string) => XML[e]);
+
+/** The store `grant` reaches, or none where the page reaches no such store. */
+function vaultStore(grant: VaultGrant | null, io: VaultIo): Store | null {
+	if (grant?.store === 'dropbox') return new Dropbox(grant, io);
+	if (grant?.store === 's3') return new Bucket(grant, io);
+	return null;
+}
+
 /**
- * Pull `db`'s vault, then push to it: nothing where it keeps no Dropbox
- * grant. What the push put, by name.
+ * Pull `db`'s vault, then push to it: nothing where it keeps no grant to a
+ * store the page reaches. What the push put, by name.
  */
 export async function exchangeVault(db: string, io: VaultIo): Promise<string[]> {
 	const cli = async <T>(argv: string[], stdin?: string): Promise<T> => {
@@ -104,9 +165,8 @@ export async function exchangeVault(db: string, io: VaultIo): Promise<string[]> 
 		if (r.code !== 0) throw new Error(r.stderr.trim() || `datum ${argv.join(' ')} failed`);
 		return JSON.parse(r.stdout) as T;
 	};
-	const grant = await cli<VaultGrant | null>(vaultGrantArgv());
-	if (grant?.store !== 'dropbox') return [];
-	const box = new Dropbox(grant, io);
+	const box = vaultStore(await cli<VaultGrant | null>(vaultGrantArgv()), io);
+	if (!box) return [];
 	const listing = await box.list();
 	const got: Record<string, string> = {};
 	for (let ask = 0; ask < ASKS; ask++) {
