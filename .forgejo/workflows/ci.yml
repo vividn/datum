@@ -312,25 +312,38 @@ jobs:
           python3 scripts/name-guard.py "origin/$BASE" "$RUNNER_TEMP/pr.json"
 
       # A PR run tests the PR as it would LAND (da-kz73u): its head merged with
-      # its base's tip as fetched just above, not on the old base it was cut
-      # from. Two PRs each green on their own base and textually clean together
+      # its base as fetched just above, not on the old base it was cut from.
+      # Two PRs each green on their own base and textually clean together
       # still broke staging twice on 10-07 (#495 x #497, #508 x #515). After
-      # the step above, so the web decision stays the PR's own diff. A verdict
-      # is (head, base@sha): this logs the sha and the last step posts it as a
-      # `ci/base` status on the head. A conflict is the one case for a rebase
-      # (ct-tahc). It narrows the window, it does not close it: something can
+      # the step above, so the web decision stays the PR's own diff. The base
+      # is its NEWEST GREEN commit, not its tip (da_c7q5vn7r,
+      # scripts/green-base.sh): a red staging failed every PR behind it on a
+      # breakage not its own until someone ran it again. A PR cut from a commit
+      # past that one keeps its own fork point, which it carries anyway. A
+      # verdict is (head, base@sha): this logs the newest base commit in the
+      # tree tested and the last step posts it as a `ci/base` status on the
+      # head. A conflict is the one case for a rebase (ct-tahc), and the status
+      # says so. It narrows the window, it does not close it: something can
       # still land on the base after this run and before the merge.
-      - name: Merge the PR with its base's tip
+      - name: Merge the PR with its base's newest green commit
         if: env.TRAIN != '1' && github.event_name == 'pull_request'
         env:
           BASE: ${{ github.base_ref }}
+          TOKEN: ${{ github.token }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          sha=$(git rev-parse "origin/$BASE")
+          green=$(scripts/green-base.sh "origin/$BASE")
+          # Before the merge so a conflict's status names the commit; a clean
+          # merge writes the base the tree tested over it, below.
+          echo "BASE_SHA=$green" >> "$GITHUB_ENV"
+          git -c user.name=ci -c user.email=ci@localhost merge -q --no-edit "$green" ||
+            { git diff --name-only --diff-filter=U; echo "BASE_WORDS=conflicts" >> "$GITHUB_ENV"
+              echo "::error::conflicts with $BASE at $green: rebase"; exit 1; }
+          sha=$(git merge-base HEAD "origin/$BASE")
           echo "BASE_SHA=$sha" >> "$GITHUB_ENV"
           echo "testing ${{ github.event.pull_request.head.sha }} merged with $BASE at $sha"
-          git -c user.name=ci -c user.email=ci@localhost merge -q --no-edit "origin/$BASE" ||
-            { git diff --name-only --diff-filter=U; echo "::error::conflicts with $BASE at $sha: rebase"; exit 1; }
 
       - name: System tools the image lacks (time, for max RSS per step)
         if: env.TRAIN != '1'
@@ -714,7 +727,7 @@ jobs:
         run: |
           case "$STATE" in success|failure) ;; *) echo "job $STATE: no status posted"; exit 0 ;; esac
           printf '{"state":"%s","context":"ci/base","description":"%s with %s@%s","target_url":"%s"}' \
-            "$STATE" "$STATE" "$BASE" "${BASE_SHA:0:12}" "${SERVER%/}/${{ github.repository }}/actions/runs/${{ github.run_number }}" > /tmp/status.json
+            "$STATE" "${BASE_WORDS:-$STATE}" "$BASE" "${BASE_SHA:0:12}" "${SERVER%/}/${{ github.repository }}/actions/runs/${{ github.run_number }}" > /tmp/status.json
           printf 'header = "Authorization: token %s"\n' "$TOKEN" |
             curl -sSf -K - -H 'Content-Type: application/json' --data @/tmp/status.json \
               "${SERVER%/}/api/v1/repos/${{ github.repository }}/statuses/${{ github.event.pull_request.head.sha }}" >/dev/null ||
