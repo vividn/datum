@@ -15,8 +15,8 @@ use sha2::{Digest, Sha256};
 use super::chain::{Chain, CHAIN_HID};
 use super::{
     add, blockers, canonical_json, conflicts_of, derived, device, entry_from, fetch_by_hid, fold,
-    has_ops, held, hex, met, ops_of, read_only, rederive, refold, refresh_conflicts, row,
-    shared_rows, Op, FOLD_RULE,
+    has_ops, held, hex, hidden_by, met, ops_of, read_only, rederive, refold, refresh_conflicts,
+    release, row, shared_rows, Op, FOLD_RULE,
 };
 use crate::db::insert::as_stored;
 use crate::db::row_mapper::row_to_entry;
@@ -37,7 +37,7 @@ pub const REFOLD_AFTER_A_COMMAND: usize = 2;
 /// The rule [`CANDIDATES`] was last read against: a bump of [`FOLD_RULE`]
 /// past it refolds every row until someone reads the bump and widens the
 /// filter or says it needs none (`the_refold_candidates_are_reviewed`).
-pub(super) const CANDIDATES_REVIEWED: u32 = 7;
+pub(super) const CANDIDATES_REVIEWED: u32 = 8;
 
 /// The rows a fold-rule refold reads, after `?1` in hid order, `?2` of them
 /// (da-iy7q3ir1): a row superseded or superseding, one with more than one
@@ -50,6 +50,7 @@ pub(super) const CANDIDATES_REVIEWED: u32 = 7;
 /// otherwise: read whole, never narrowed; one stamped 1 or later is. 2: two creates' agreeing value, and a merged entry's slug.
 /// 3, 4, 5: which rows a create meets (`met`, `Presence::meets`), rows that
 /// held one slug. 6: what a `restore` saw. 7: rows merged into a merged row.
+/// 8: a row superseded by a tombstone, its instant alone shared.
 /// None changed `fold_into`, nor `contention` over one create and its edits.
 const CANDIDATES: &str = "SELECT hid FROM entries WHERE hid > ?1 AND hid IN (
      SELECT hid FROM entries WHERE superseded_by IS NOT NULL
@@ -280,7 +281,13 @@ fn fold_check(conn: &Connection, only: Option<&[String]>) -> Result<FoldCheck> {
                 continue;
             }
         };
-        let columns = row_diff(&with(e, e.conflicts.clone()), &folded);
+        let mut columns = row_diff(&with(e, e.conflicts.clone()), &folded);
+        if hidden_by(conn, e)?.is_some() {
+            columns.insert(
+                "superseded_by".into(),
+                (json!(e.superseded_by), Value::Null),
+            );
+        }
         if !columns.is_empty() {
             out.stale.push(Stale {
                 hid: e.hid.0.clone(),
@@ -371,6 +378,15 @@ impl Db {
         self.in_chunks(stale, |tx, s| {
             rederive(tx, &s.hid, ChangeKind::SyncMerge)
                 .and_then(|()| refresh_conflicts(tx, &s.hid).map(drop))
+                // A stale row hidden under a tombstone: rederiving it
+                // leaves the tombstone, which frees it, untouched.
+                .and_then(|()| match fetch_by_hid(tx, &s.hid)? {
+                    Some(e) => match hidden_by(tx, &e)? {
+                        Some(w) => release(tx, &w, ChangeKind::SyncMerge),
+                        None => Ok(()),
+                    },
+                    None => Ok(()),
+                })
                 .map_err(|e| DatumError::Other(format!("refolding {} ({}): {e}", s.slug, s.hid)))
         })
     }

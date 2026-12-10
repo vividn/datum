@@ -1,6 +1,7 @@
 //! Refusing ops already applied, and folding their entries again without
 //! them: a membership that moved ([`super::reconsider`]), or a create that
-//! came to an entry a writer's ops were judged on (da-lgvu8).
+//! came to an entry a writer's ops were judged on (da-lgvu8). And rows set
+//! aside under one that is gone or deleted, standing on their own again.
 
 use std::collections::BTreeSet;
 
@@ -73,22 +74,7 @@ pub(super) fn without(conn: &Connection, hids: BTreeSet<String>) -> Result<BTree
                     .query_map(params![hid], row_to_entry)?
                     .collect::<rusqlite::Result<_>>()?;
                 conn.execute("DELETE FROM entries WHERE hid = ?1", params![hid])?;
-                // One at a time, each still pointing at the gone row — out of
-                // the identity indexes — while `write_merged` decides it: two
-                // freed rows may share an identity, and the later merges into
-                // the earlier. One that stands alone points at nothing after.
-                for mut f in freed {
-                    touched.push(f.hid.0.clone());
-                    f.superseded_by = None;
-                    let own = own(conn, &f)?;
-                    write_merged(conn, Some(&f), own, ChangeKind::SyncMerge)?;
-                    super::super::past_kit_indexes(conn, || {
-                        conn.execute(
-                            "UPDATE entries SET superseded_by = NULL WHERE hid = ?1 AND superseded_by = ?2",
-                            params![f.hid, hid],
-                        )
-                    })?;
-                }
+                touched.extend(free(conn, &hid, freed, ChangeKind::SyncMerge)?);
                 if let Some(kept) = &pre.superseded_by {
                     touched.push(kept.0.clone());
                     rederive(conn, kept.as_str(), ChangeKind::SyncMerge)?;
@@ -100,4 +86,69 @@ pub(super) fn without(conn: &Connection, hids: BTreeSet<String>) -> Result<BTree
         refresh_conflicts(conn, hid)?;
     }
     Ok(touched.into_iter().collect())
+}
+
+/// Each of `rows`, superseded by `hid`, stands on its own again: one at a
+/// time, each still pointing at `hid` — out of the identity indexes — while
+/// [`write_merged`] decides it, since two freed rows may share an identity
+/// and the later merges into the earlier. One that stands alone points at
+/// nothing after. Every hid it wrote.
+pub(super) fn free(
+    conn: &Connection,
+    hid: &str,
+    rows: Vec<Entry>,
+    kind: ChangeKind,
+) -> Result<Vec<String>> {
+    let mut touched = Vec::new();
+    for mut f in rows {
+        touched.push(f.hid.0.clone());
+        f.superseded_by = None;
+        let own = own(conn, &f)?;
+        write_merged(conn, Some(&f), own, kind)?;
+        past_kit_indexes(conn, || {
+            conn.execute(
+                "UPDATE entries SET superseded_by = NULL WHERE hid = ?1 AND superseded_by = ?2",
+                params![f.hid, hid],
+            )
+        })?;
+    }
+    Ok(touched)
+}
+
+/// A deleted survivor hides no entry that only shared its instant
+/// (da_smo44x5e): such a row is an entry of its own, set aside because a
+/// timeline holds one live state at an instant ([`blockers`]), and with the
+/// survivor a tombstone it stands again. A row merged into the survivor is
+/// part of the entry deleted, and stays under it. Decided from the rows
+/// alone, so every copy holding the delete frees the same rows.
+pub(super) fn release(conn: &Connection, s: &Entry, kind: ChangeKind) -> Result<()> {
+    if s.deleted_at.is_none() || s.superseded_by.is_some() {
+        return Ok(());
+    }
+    let mut aside: Vec<Entry> = conn
+        .prepare_cached("SELECT * FROM entries WHERE superseded_by = ?1 AND deleted_at IS NULL")?
+        .query_map(params![s.hid], row_to_entry)?
+        .collect::<rusqlite::Result<_>>()?;
+    if aside.is_empty() {
+        return Ok(());
+    }
+    let merged: Vec<Hid> = merged_into(conn, s)?.into_iter().map(|e| e.hid).collect();
+    aside.retain(|e| !merged.contains(&e.hid));
+    for hid in free(conn, s.hid.as_str(), aside, kind)? {
+        refresh_conflicts(conn, &hid)?;
+    }
+    refresh_conflicts(conn, s.hid.as_str()).map(drop)
+}
+
+/// The tombstone `e` is set aside under though only its instant is theirs,
+/// which [`release`] frees it from: a row left so by a build before it.
+pub(super) fn hidden_by(conn: &Connection, e: &Entry) -> Result<Option<Entry>> {
+    let Some(s) = e.superseded_by.as_ref().filter(|_| e.deleted_at.is_none()) else {
+        return Ok(None);
+    };
+    let Some(s) = fetch_by_hid(conn, s.as_str())?.filter(|s| s.deleted_at.is_some()) else {
+        return Ok(None);
+    };
+    let merged = merged_into(conn, &s)?.iter().any(|m| m.hid == e.hid);
+    Ok((!merged).then_some(s))
 }

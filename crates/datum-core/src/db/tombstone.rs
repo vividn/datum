@@ -201,14 +201,32 @@ fn make_room(conn: &Connection, current: &Entry, target: &Entry, kind: ChangeKin
         return Ok(());
     }
     let held = super::sync::blockers(conn, target)?;
-    if let Some(live) = held.iter().find(|h| h.deleted_at.is_none()) {
-        return Err(DatumError::Duplicate(format!(
-            "cannot put {} back at {}: entry {} holds it now; delete or retime that one first",
-            target.hid, target.slug, live.hid
-        )));
+    for live in held.iter().filter(|h| h.deleted_at.is_none()) {
+        // One sharing only the instant, which the fold sets aside under it
+        // on every copy, it sets aside here first (da_smo44x5e): a pointer,
+        // no content, so no history; `emit`'s refold of `target` refreshes
+        // the conflicts of every row under it.
+        let under = live.slug != target.slug
+            && super::sync::rank(conn, target)? < super::sync::rank(conn, live)?;
+        if !under {
+            return Err(DatumError::Duplicate(format!(
+                "cannot put {} back at {}: entry {} holds it now; delete or retime that one first",
+                target.hid, target.slug, live.hid
+            )));
+        }
     }
     for held in held {
-        move_aside(conn, &held, kind)?;
+        match held.deleted_at {
+            Some(_) => move_aside(conn, &held, kind)?,
+            None => {
+                super::past_kit_indexes(conn, || {
+                    conn.execute(
+                        "UPDATE entries SET superseded_by = ?2 WHERE hid = ?1",
+                        rusqlite::params![held.hid, target.hid],
+                    )
+                })?;
+            }
+        }
     }
     Ok(())
 }

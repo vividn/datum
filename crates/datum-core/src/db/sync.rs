@@ -100,6 +100,7 @@ pub mod peers;
 mod provisional;
 mod purge_floor;
 mod refold;
+use refold::{hidden_by, release};
 mod refused;
 mod rejoin;
 mod rekey;
@@ -1155,8 +1156,16 @@ pub(super) fn emit(
         (ChangeKind::UserEdit, None) => "update",
         (k, _) => k.as_str(),
     };
+    let flipped = effect.get("deleted").is_some();
     push_entry(conn, &ep, &post, kind, effect)?;
     crate::integrity::moved(pre, Some(&post));
+    // A delete or undelete of an entry shown frees the rows that only shared
+    // its instant ([`release`]), or sets them aside again, as its op does on
+    // every other copy. An undelete made room for itself first (the identity
+    // indexes refuse it otherwise: `make_room` in tombstone.rs).
+    if flipped && post.superseded_by.is_none() {
+        refold(conn, hid.as_str(), change)?;
+    }
     // An edit of a row merged into another moves the entry it shows, as the
     // op does on every other copy. An edit of the entry shown needs nothing:
     // its row was the merge, and is the merge with the edit.
@@ -1242,7 +1251,8 @@ pub(super) fn made_seeing(conn: &Connection, a: &str, b: &str) -> Result<Option<
 /// 5: da-m81r5. Entries are met both ways, and all a create meets are one.
 /// 6: da-oeeus. A restore's `deps` order its apply and are not what it saw.
 /// 7: da-rglep. A row merged into one merged into an entry is merged into it.
-pub(crate) const FOLD_RULE: u32 = 7;
+/// 8: da_smo44x5e. A deleted entry hides none that only shared its instant.
+pub(crate) const FOLD_RULE: u32 = 8;
 
 /// The row an entry's ops make, folded in [`Op::order`]. `base` is
 /// the row to start from when the first op is not a create.
@@ -1864,6 +1874,13 @@ pub(super) fn differences(a: &Entry, b: &Entry) -> Vec<String> {
         .collect()
 }
 
+/// Where `e` stands among rows claiming one identity, the first keeping it
+/// ([`write_merged`]): a row a restore brought in after any that is not,
+/// then by creation, then by hid.
+pub(super) fn rank(conn: &Connection, e: &Entry) -> Result<(bool, DateTime<Utc>, String)> {
+    Ok((restored(conn, &e.hid)?, e.create_time, e.hid.0.clone()))
+}
+
 /// Write the row an entry's ops fold to. Two distinct entries claiming one
 /// identity decide it from the rows alone, so every copy reaches the same
 /// answer: the earlier-created keeps it and the other is superseded
@@ -1885,9 +1902,7 @@ fn write_merged(
         // What a row loses its identity with goes over to the row that
         // took it, so a pair's rows point at one survivor on every copy.
         let repoint = "UPDATE entries SET superseded_by = ?2 WHERE hid = ?1 OR superseded_by = ?1";
-        let rank = |e: &Entry| {
-            Ok::<_, DatumError>((restored(conn, &e.hid)?, e.create_time, e.hid.0.clone()))
-        };
+        let rank = |e: &Entry| rank(conn, e);
         let mut found = blockers(conn, &next)?;
         for m in met(conn, &next)? {
             if found.iter().all(|b| b.hid != m.hid) {
@@ -1963,7 +1978,7 @@ fn write_merged(
     {
         rederive(conn, hid, kind)?;
     }
-    Ok(())
+    release(conn, &next, kind)
 }
 
 /// Apply one op that is ready: refold its entry.

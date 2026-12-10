@@ -534,3 +534,83 @@ fn a_view_naming_the_old_field_is_listed_dry_run_and_real() {
         assert!(!out.contains("view other"), "{out}");
     }
 }
+
+/// Deleting the entry shown at the instant frees the one set aside there
+/// (da_smo44x5e): two entries, not one, so the other is no part of the
+/// delete. `undo` sets it aside again, `redo` frees it, and a copy synced
+/// at each step holds the same rows.
+#[test]
+fn deleting_the_entry_shown_at_an_instant_surfaces_the_one_set_aside() {
+    let env = Env::new();
+    env.ok("a", &["switch", "mood", "good", "-t", T, "--id", "one"]);
+    env.ok("a", &["switch", "moood", "bad", "-t", T, "--id", "two"]);
+    env.ok("a", &["rename", "moood", "mood", "--merge"]);
+    let sync = || {
+        let vector = env.ok("b", &["sync", "pipe", "vector"]);
+        let ops = env.ok("a", &["sync", "pipe", "ops", "--since", vector.trim()]);
+        assert!(env
+            .run("b", &["sync", "pipe", "apply"], &ops)
+            .status
+            .success());
+    };
+    let shown = |db: &str| {
+        env.query(
+            db,
+            "SELECT slug || ' ' || json_extract(state, '$') FROM entries
+               WHERE field = 'mood' AND deleted_at IS NULL AND superseded_by IS NULL",
+        )
+    };
+    let rows = |db: &str| {
+        env.query(
+            db,
+            "SELECT hid || ' ' || coalesce(superseded_by, '-') || ' ' || (deleted_at IS NULL)
+               FROM entries WHERE field = 'mood' ORDER BY hid",
+        )
+    };
+    sync();
+    assert_eq!(shown("b"), ["mood:one good"]);
+    env.ok("a", &["delete", "mood:one"]);
+    for (step, want) in [
+        ("delete", "mood:two bad"),
+        ("undo", "mood:one good"),
+        ("redo", "mood:two bad"),
+    ] {
+        if step != "delete" {
+            env.ok("a", &[step]);
+        }
+        assert_eq!(shown("a"), [want], "{step}");
+        sync();
+        assert_eq!(rows("b"), rows("a"), "{step}: b holds a's rows");
+        assert!(
+            env.ok("a", &["tail", "mood"]).contains(&want[9..]),
+            "{step}"
+        );
+        assert!(
+            !env.ok("a", &["sync", "check"]).contains("sync_stale_row"),
+            "{step}"
+        );
+    }
+}
+
+/// A copy a build before rule 8 left with the row set aside under the
+/// tombstone is repaired by the fold rule's refold after the next command.
+#[test]
+fn a_row_left_under_a_tombstone_is_freed_by_the_rule_refold() {
+    let env = Env::new();
+    env.ok("a", &["switch", "mood", "good", "-t", T, "--id", "one"]);
+    env.ok("a", &["switch", "moood", "bad", "-t", T, "--id", "two"]);
+    env.ok("a", &["rename", "moood", "mood", "--merge"]);
+    env.ok("a", &["delete", "mood:one"]);
+    let one = env.query("a", "SELECT hid FROM entries WHERE slug = 'mood:one'");
+    rusqlite::Connection::open(env.path("a"))
+        .unwrap()
+        .execute_batch(&format!(
+            "UPDATE entries SET superseded_by = '{}' WHERE slug = 'mood:two' AND deleted_at IS NULL;
+             UPDATE _meta SET value = '7' WHERE key = 'fold_rule';",
+            one[0]
+        ))
+        .unwrap();
+    assert!(!env.ok("a", &["tail", "mood"]).contains("bad"), "hidden");
+    assert!(env.ok("a", &["tail", "mood"]).contains("bad"));
+    assert!(!env.ok("a", &["sync", "check"]).contains("sync_stale_row"));
+}
