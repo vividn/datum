@@ -157,14 +157,27 @@ export function moveShell(from: string, to: string): void {
 	set(SHELL + from, null);
 }
 
-/** JSON with every object's keys sorted, so key order is never a change. */
-function canonical(value: unknown): string {
+/**
+ * JSON with every object's keys sorted, so key order is never a change;
+ * `viewing` keeps each pane's open tab (`active`), which is otherwise left out.
+ */
+function canonical(value: unknown, viewing: boolean): string {
 	return JSON.stringify(value, (_, v) =>
 		v && typeof v === 'object' && !Array.isArray(v)
-			? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]]))
+			? Object.fromEntries(
+					Object.keys(v)
+						.sort()
+						.filter((k) => viewing || k !== 'active' || !Array.isArray(v.tabs))
+						.map((k) => [k, v[k]])
+				)
 			: v
 	);
 }
 
-/** Whether the draft differs from the save — ids included: a new id is a change. */
-export const isModified = (draft: Layout, saved: Layout) => canonical(draft) !== canonical(saved);
+/**
+ * Whether the draft differs from the save — ids included: a new id is a
+ * change. Which tab a pane has open is viewing, not an edit (da_gx4w2m32),
+ * so it counts only under `viewing`: what a draft keeps for a reload.
+ */
+export const isModified = (draft: Layout, saved: Layout, viewing = false) =>
+	canonical(draft, viewing) !== canonical(saved, viewing);

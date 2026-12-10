@@ -467,7 +467,7 @@
 	 * OVERRIDES the default name and never replaces it as the source of one.
 	 *
 	 * It edits the tree, so it dirties the layout like any other edit
-	 * (`isModified`, draft.ts, which compares everything but the lock).
+	 * (`isModified`, draft.ts, which compares everything but which tab is open).
 	 */
 	function rename(tab: Tab): () => void {
 		return () =>

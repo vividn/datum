@@ -576,6 +576,29 @@ describe('the acts', () => {
 		// by hand: what this checks is that a saved `main` shadows the built-in.)
 	});
 
+	// da_gx4w2m32, vividn: «switching between tabs on a pane in a layout causes the layout to be marked as changed
+	// when it is not on the default tab, that doesn't seem right». The open tab is viewing; moving one is an edit.
+	test('switching a pane’s tab leaves a saved layout unmodified; moving a tab out modifies it', async () => {
+		await shared.room('act-tabs', async (app, room) => {
+			const { page } = app;
+			await addTab(page, 'tail', 'aliases');
+			await leaveLayoutMode(page);
+			await act(page, 'save');
+			await until(() => dotted(page), (d) => d.length === 0);
+			const strip = page.locator('section.pane [role="tablist"] [role="tab"]');
+			for (const name of ['aliases', 'tail', 'aliases']) {
+				await strip.filter({ hasText: exactly(name) }).click();
+				await until(() => strip.filter({ hasText: exactly(name) }).getAttribute('aria-selected'), (s) => s === 'true');
+				assert.deepEqual(await dotted(page), [], `on ${name}, the layout reads modified`);
+				const labels = (await rootItems(page)).map((i) => i.label);
+				for (const no of ['Save', 'Reset']) assert.ok(!labels.includes(no), `on ${name}, ${no} is offered`);
+			}
+			await manage(page, 'aliases', 'break out: this widget below');
+			await leaveLayoutMode(page);
+			await until(() => dotted(page), (d) => d.includes(room));
+		});
+	});
+
 	test('save as renames this copy to mine and leaves the layout it came from alone', async () => {
 		// The room stands in for what `main` was here: `save as` moves THIS
 		// copy to the new name, and the layout it was a copy of keeps its own.

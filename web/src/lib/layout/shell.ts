@@ -477,8 +477,8 @@ const baselineOf = (saved: Layout): Layout => extract(inline(normalize(saved), n
  * LIFTED (nested, of one widget: `inline`) kept neither its pane's id nor
  * its bar, so it is held to the save lifted the same way.
  */
-const differs = (tab: Tab, base: Layout): boolean =>
-	isModified(extract(tab), isSplit(tab.content) ? base : extract(inline(base, new Set(), true)));
+const differs = (tab: Tab, base: Layout, viewing = false): boolean =>
+	isModified(extract(tab), isSplit(tab.content) ? base : extract(inline(base, new Set(), true)), viewing);
 
 // ---- expanding nested layouts ------------------------------------------
 
@@ -857,7 +857,8 @@ function settle(): void {
 		const name = tab.layout as string;
 		const base = bases[name];
 		if (!base || drafted.has(name) || shown.has(name)) continue;
-		if (differs(tab, base)) {
+		// The open tabs too: a reload opens each pane on the tab it showed.
+		if (differs(tab, base, true)) {
 			drafted.add(name);
 			saveDraft(extract(tab));
 		} else clean.add(name);
