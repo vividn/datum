@@ -329,10 +329,14 @@ fn a_join_killed_at_its_first_sync_left_the_daemon_which_finishes_it() {
     // Installed as the join is kept (da-4qpwf); once admitted, with the
     // first sync still to finish, the daemon leaves the database to the
     // `join` meanwhile.
+    // Joining, or a member already: a join holds the chain's records before
+    // the first round (da_baqj2fba), and `a` signed its entries after them.
+    let joined =
+        |s: &str| s.contains("joining a sync chain through") || s.starts_with("sync chain ");
     let start = std::time::Instant::now();
     let status = loop {
         let status = b.ok(&["sync", "status"]);
-        if status.contains("joining a sync chain through") {
+        if joined(&status) {
             break status;
         }
         assert!(start.elapsed().as_secs() < 10, "{status}");
@@ -350,7 +354,7 @@ fn a_join_killed_at_its_first_sync_left_the_daemon_which_finishes_it() {
         .log()
         .contains("systemctl --user restart datum-sync.service"));
     let status = b.ok(&["sync", "status"]);
-    assert!(status.contains("joining a sync chain through"), "{status}");
+    assert!(joined(&status), "{status}");
     let daemon = b.ok(&["sync", "daemon", "status"]);
     assert!(daemon.contains("1 chained database(s): data"), "{daemon}");
 

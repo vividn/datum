@@ -245,7 +245,8 @@ function syncWorker(): Worker {
 					// once the session's verify, a hash of every row on both
 					// sides, is over too: seconds on a big history (da-ajk4z).
 					// The other tabs heard it from the process already.
-					if (r.changed?.length && data.argv.includes('apply')) announceHere([dbOf(data.argv)]);
+					// So are the chain's records a join holds before any of them (da_baqj2fba): the device list.
+					if (r.changed?.length && (data.argv.includes('apply') || data.argv.includes('hold'))) announceHere([dbOf(data.argv)]);
 				},
 				// A run the database worker failed (a trap, its death) fails the
 				// session with its error, which would otherwise wait for good (da-16qzm).
@@ -395,6 +396,8 @@ export class Leader {
 	chainId?: string;
 	/** In no chain yet, joining one through `peers`: a join cut short (da-idw54), or one kept until a member answers (da-4qpwf). */
 	joining = false;
+	/** Its admission is held, not yet applied (da_baqj2fba), as the last refresh read. */
+	admitting = false;
 	/** A join kept until a member admits it, which `redeem` tries (da-4qpwf). */
 	pendingJoin?: PendingJoin;
 	/** A redeem under way, and what it answers: a session's report once a member admitted this copy. */
@@ -472,7 +475,11 @@ export class Leader {
 		this.pendingJoin = list.code === 0 ? ((JSON.parse(list.stdout) as ChainList).pending_join ?? undefined) : undefined;
 		const status = listed ? (JSON.parse(await must(['--db', this.db, ...syncStatusArgv()])) as SyncStatus) : undefined;
 		const chain = Boolean(status?.chain);
-		const joined = this.joining && chain;
+		// Joined, or its admission first seen held (da_baqj2fba): the chain shows at once, and
+		// the name is kept and written as the admission applies. A connect names it itself.
+		const admitting = Boolean(status?.this.admitting);
+		const joined = (this.joining && chain) || (admitting && !this.admitting && !this.connecting);
+		this.admitting = admitting;
 		this.joining = listed && !chain;
 		this.chain = chain;
 		this.chainId = status?.chain ?? undefined;
@@ -748,7 +755,9 @@ export class Leader {
 				// session until the dial timed out (da-qlffb).
 				await this.refresh();
 				const named = c.label ? renameArgv(c.label) : unsetRenameArgv();
-				if (this.chain) await cli(['--db', this.db, ...named], undefined, true);
+				// A name given while its admission waited (da_baqj2fba) stands: the CLI kept
+				// it and wrote it as the admission applied, so the refresh above read it.
+				if (this.chain && this.label === label) await cli(['--db', this.db, ...named], undefined, true);
 				return report;
 			} finally {
 				this.connecting = false;

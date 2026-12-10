@@ -2092,6 +2092,9 @@ impl Db {
         user: Option<&str>,
         host: &str,
     ) -> Result<()> {
+        if self.sync_describe_keeps(label, kind, user, host)? {
+            return Ok(());
+        }
         let (user, host, db) = self.describe_pieces(user, host);
         let (user, host) = (user.as_deref(), host.as_str());
         let (chain, me) = (self.sync_chain()?.id, self.sync_endpoint_id()?);

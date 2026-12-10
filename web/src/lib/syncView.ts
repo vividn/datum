@@ -158,6 +158,8 @@ export interface DbSync {
 		/** @shallow as a member's. */
 		filter?: Filter | null;
 		revoked?: string | null;
+		/** Its admission is here and waits on the history before it (da_baqj2fba). */
+		admitting?: boolean;
 	};
 	members: Member[];
 	admins?: Admin[];

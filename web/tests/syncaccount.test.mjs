@@ -13,7 +13,7 @@
 import test, { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { inWorker, startApp, stopApp, withApp } from './support/app.mjs';
-import { countOf, relayed, startRelay, verifyOf, withWallClock } from './support/sync.mjs';
+import { backup, countOf, nativeCopy, relayed, startRelay, verifyOf, withWallClock } from './support/sync.mjs';
 import { AT_DATUM_DAY, WIDGET, authenticator, manage } from './support/syncactions.mjs';
 import { pkarrRelay } from './support/pkarr.mjs';
 import { until } from './support/until.mjs';
@@ -1088,6 +1088,56 @@ describe('signing in to sync with a passkey', () => {
 				}, opts),
 			opts
 		);
+	});
+
+	test('signing in to a chain whose member holds a long history: the members and this copy’s admission are held before any data applies, the widget says it waits to be admitted, and a rename then is its name once admitted (da_baqj2fba)', async () => {
+		const N = 900;
+		const native = await nativeCopy(relay);
+		try {
+			const restored = await native.run(['db', 'restore', '-', '--yes'], backup(N));
+			assert.equal(restored.code, 0, restored.stderr);
+			// The native copy signed in: the chain it starts is the account's, which a sign-in joins.
+			const made = await native.run(['sync', 'new-invite'], undefined, { DATUM_ACCOUNT: PRF });
+			assert.equal(made.code, 0, made.stderr);
+			const { chain } = JSON.parse((await native.run(['sync', 'chain', 'list', '--json'])).stdout);
+			const inviter = JSON.parse((await native.run(['sync', 'status', '--json'])).stdout).this.endpoint;
+			native.spawn(['sync', 'run']);
+			const member = JSON.stringify({ id: inviter, addrs: [{ Relay: relay.url }] });
+			await withWallClock(
+				async (app) => {
+					const { page } = app;
+					await app.goto('/sync');
+					assert.equal(await signIn(app, PRF), KEY);
+					// No data round ends: every apply waits on the lever.
+					await page.evaluate(() => localStorage.setItem('datum.syncGateApplyAfter', '0'));
+					const joining = page.evaluate(([c, m, p]) => window.datum.sync.accountJoin('datum', c, [m], p), [chain, member, PRF]);
+					const status = async () => {
+						const r = await app.run(['sync', 'status', '--json']);
+						return r.code === 0 ? JSON.parse(r.stdout) : null;
+					};
+					const held = await until(status, (s) => s?.this?.admitting === true && s.members.some((m) => m.endpoint === inviter), 60_000);
+					assert.equal(held.chain, chain);
+					assert.equal(await countOf(app, 'tea'), 0, 'an entry applied before the members were held');
+					await page.locator(`${WIDGET} [data-pending="admitting"]`).waitFor();
+					const renamed = await app.run(['sync', 'chain', 'rename', 'Firefox phone pwa']);
+					assert.equal(renamed.code, 0, renamed.stderr);
+
+					await page.evaluate(() => localStorage.removeItem('datum.syncGateApplyAfter'));
+					const report = await joining;
+					assert.ok(!report.pending, JSON.stringify(report));
+					assert.equal(await countOf(app, 'tea'), N / 3);
+					const admitted = await until(status, (s) => s?.this?.admitting === false);
+					assert.equal(admitted.this.label, 'Firefox phone pwa');
+					await page.locator(`${WIDGET} [data-pending="admitting"]`).waitFor({ state: 'detached' });
+					// The name reaches the member that admitted it.
+					const label = async () => JSON.parse((await native.run(['sync', 'chain', 'list', '--json'])).stdout).members.find((m) => m.endpoint === admitted.this.endpoint)?.label;
+					await until(label, (l) => l === 'Firefox phone pwa', 60_000);
+				},
+				{ prepare: relayed(relay) }
+			);
+		} finally {
+			await native.close();
+		}
 	});
 
 	test('the account record: a device signed in publishes its chains, a second of the account reads it and joins each with no invite, and another account reads nothing of it', async () => {

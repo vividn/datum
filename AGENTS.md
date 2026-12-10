@@ -1236,6 +1236,13 @@ cut short (a reload, a lost connection) leaves the joiner in no chain holding
 part of it, or none (`sync_peers.redeemed_at`, da-38eye): `sync chain list` /
 `status` then name the copy it is JOINING through, which counts as its peer, and
 bare `sync` or datum.day's leader resumes there (da-idw54).
+Where both handshakes say `leads`, a redeemer is sent the chain's records before
+the first round and holds them (`lead` in the wire crate, da_baqj2fba), so its
+device list and its own admission show within seconds; each record still applies
+only once the ops before it have, so nothing is admitted sooner. Meanwhile
+`sync status` says «waiting for a device to admit this one» (`this.admitting`),
+and the copy's own `rename` is kept in `_meta` `sync_describe_waits`, written
+as its `describe` by the apply that admits it.
 
 ### Admission by the dialer's records
 

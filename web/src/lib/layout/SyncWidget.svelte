@@ -1160,6 +1160,10 @@
 			<!-- A join kept until a member admits this device: waiting, never an error (da-4qpwf). -->
 			<p class="quiet pending" class:failure={!!cur.pending.refused} data-pending={cur.pending.refused ? 'refused' : 'waiting'}>{pendingWords(cur.pending)}</p>
 		{/if}
+		{#if cur.this?.admitting}
+			<!-- Its admission came first and applies once the history before it has (da_baqj2fba). -->
+			<p class="quiet pending" data-pending="admitting">Waiting for a device to admit this one: it is listed, and its name is written once it is admitted.</p>
+		{/if}
 
 		{#each dbs as d (d.db)}
 			{#each d.notices ?? [] as n (n.subject + n.kind)}

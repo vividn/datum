@@ -706,6 +706,10 @@ struct Hello {
     /// asks for one (da-vvwzl); a copy before it sends a [`ROUND`].
     #[serde(default)]
     sizes: bool,
+    /// A redeemer reads the chain's records before the first round
+    /// ([`lead`], da_baqj2fba); a copy before it is sent none.
+    #[serde(default)]
+    leads: bool,
     #[serde(flatten)]
     version: Version,
 }
@@ -745,6 +749,9 @@ enum Reply {
         /// As [`Hello`]'s.
         #[serde(default)]
         sizes: bool,
+        /// As [`Hello`]'s.
+        #[serde(default)]
+        leads: bool,
         #[serde(flatten)]
         version: Version,
     },
@@ -1460,6 +1467,27 @@ async fn members(
     store.hold(&theirs).await
 }
 
+/// A redeemer is sent the chain's records before the first round
+/// (da_baqj2fba), and holds them as a join across a floor does
+/// ([`Store::hold`]): its admission, and every member, are its chain to show
+/// at once, where they came after the whole history. Each still applies once
+/// the ops before it are here: nothing is admitted sooner, only told sooner.
+/// The acceptor (`dialer` false) sends its records and reads nothing; the
+/// dialer reads them and holds them under the apply gate, as an apply does.
+async fn lead(
+    store: &impl Store,
+    s: &mut SendStream,
+    r: &mut RecvStream,
+    dialer: bool,
+) -> Result<()> {
+    if !dialer {
+        return put_json(s, &store.records().await?).await;
+    }
+    let records: Vec<String> = get_json(r, MAX_RECORDS).await?;
+    let _gate = store.apply_gate().await?;
+    store.hold(&records).await
+}
+
 /// How many ops `a` holds past `of`, by their vectors.
 fn ahead(a: &Vector, of: &Vector) -> i64 {
     a.iter()
@@ -1778,6 +1806,7 @@ async fn session(
         crosses: true,
         boot: boot().into(),
         sizes: true,
+        leads: true,
         version: store.version(),
     };
     // The connection kept from an earlier session with the peer, while it
@@ -1871,7 +1900,7 @@ async fn session(
         )
         .into());
     }
-    let (carried, _running);
+    let (carried, _running, leads);
     let (label, added, met, round, waits, ends, sums, asks, keeps, crossing, sizes) = match reply {
         Reply::Welcome {
             label,
@@ -1886,8 +1915,10 @@ async fn session(
             crosses,
             boot: theirs,
             sizes,
+            leads: led,
             version,
         } => {
+            leads = led;
             // Across a sync floor no entry op moves either way (da-ryhmi),
             // and membership does (da-52vdj): this copy's handshake records
             // the peer, a redeemer as joining through it, and then the two
@@ -2006,7 +2037,13 @@ async fn session(
         rep.floor = Some(crossed(&why));
         return Ok(rep);
     }
-    let done = exchange(store, &mut s, &mut r, true, &mut rep).await;
+    let done = async {
+        if invite.is_some() && leads {
+            lead(store, &mut s, &mut r, true).await?;
+        }
+        exchange(store, &mut s, &mut r, true, &mut rep).await
+    }
+    .await;
     let gave = done.as_ref().is_err_and(|e| store.gives_way(e));
     match &done {
         Err(_) if gave => end(&mut s, &mut r, CLOSED_BUSY),
@@ -2271,6 +2308,7 @@ pub async fn diff(store: &impl Store, ep: &Endpoint, addr: EndpointAddr) -> Resu
         crosses: false,
         boot: String::new(),
         sizes: false,
+        leads: false,
         version: store.version(),
     };
     put_json(&mut s, &hello).await?;
@@ -2568,6 +2606,7 @@ async fn answer(
         crosses: !before,
         boot: boot().into(),
         sizes: true,
+        leads: true,
         version: store.version(),
     };
     put_json(&mut s, &welcome).await?;
@@ -2606,7 +2645,13 @@ async fn answer(
         record(store, &id, &done).await;
         return done;
     }
-    let done = match exchange(store, &mut s, &mut r, false, &mut rep).await {
+    let led = async {
+        if redeemed && hello.leads {
+            lead(store, &mut s, &mut r, false).await?;
+        }
+        exchange(store, &mut s, &mut r, false, &mut rep).await
+    };
+    let done = match led.await {
         Ok(()) => {
             // The dialer reads last: it closes once it has, or, keeping the
             // connection, ends its stream.

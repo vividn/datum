@@ -54,6 +54,7 @@
       }
     ],
     "label": "laptop",
+    "leads": true,
     "obeys": true,
     "proves": true,
     "round": 8192,
@@ -143,6 +144,7 @@
         }
       ],
       "label": "phone",
+      "leads": true,
       "round": 8192,
       "schema": 57,
       "sizes": true,

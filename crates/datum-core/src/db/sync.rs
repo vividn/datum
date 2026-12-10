@@ -89,6 +89,7 @@ use super::spec::{SPEC_FIELD, SPEC_KIT_KEY};
 use super::{past_kit_indexes, Db, WriteBatch};
 
 pub mod account;
+mod admitting;
 mod carried;
 pub mod chain;
 mod debug;
@@ -3328,6 +3329,7 @@ impl Db {
         if s.wiped {
             self.after_wipe()?;
         }
+        self.sync_describe_kept();
         Ok(s)
     }
 

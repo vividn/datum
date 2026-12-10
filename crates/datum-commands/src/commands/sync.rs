@@ -667,14 +667,26 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             if check {
                 return Ok(());
             }
-            let chain = db.sync_chain()?;
+            // Its admission held, not yet applied, a copy names itself
+            // all the same: the name is written once it applies (da_baqj2fba).
+            let chain = db.sync_chain_served()?;
             ensure!(chain.exists(), NO_CHAIN);
             let mine = db.sync_endpoint_id()?;
             let target = match &who {
                 Some(who) => member(&chain, who)?,
                 None => mine.clone(),
             };
-            let m = chain.member(&target).context("this copy is not a member")?;
+            // Another device is named by an admitted copy alone: what this
+            // copy signs before its admission applies, the chain refuses.
+            if target != mine && db.sync_admission_waits()? {
+                bail!("{ADMITTING}: rename other devices once it is admitted");
+            }
+            let m = chain.member(&target).context(
+                match target == mine && !db.sync_chain()?.exists() {
+                    true => ADMITTING,
+                    false => "this copy is not a member",
+                },
+            )?;
             // `--user` alone keeps the label (da-xza37).
             let label = label.unwrap_or_else(|| (!m.auto).then(|| m.label.clone()));
             if let Some(user) = &user {
@@ -690,6 +702,11 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             if target == mine {
                 let kind = m.kind.as_deref().unwrap_or(kind());
                 describe_as(db, label.as_deref(), kind, user.as_deref())?;
+                if db.sync_admission_waits()? {
+                    let name = label.as_deref().unwrap_or("its assembled name");
+                    println!("{ADMITTING}: it is named {name} once admitted");
+                    return Ok(());
+                }
             } else {
                 let record = json!({
                     "type": "describe", "chain": chain.id, "endpoint": target,
@@ -1908,6 +1925,9 @@ pub(super) fn invite_record(
     (secret, expires_at, id, record)
 }
 
+/// A copy whose admission is held, not yet applied (da_baqj2fba).
+const ADMITTING: &str = "waiting for a device to admit this one";
+
 /// Write this copy's `describe`: `label`, or one assembled from what it
 /// runs on (da-xijlw) — a browser, datum.day, has no user or host but that.
 /// Its user is this install's username (da-xza37), else natively the one it
@@ -2879,6 +2899,7 @@ fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -> Result<()
         Err(e) => (None, Some(format!("{e:#}"))),
     };
     let signed = signed_in.as_ref().map(|a| a.key.clone());
+    let admitting = db.sync_admission_waits()?;
     if json {
         let path = db.conn().path().unwrap_or_default();
         let name = std::path::Path::new(path)
@@ -2922,6 +2943,7 @@ fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -> Result<()
                 "role": chain.member(&mine).map(|m| m.role().as_str()),
                 "revoked": chain.member(&mine).and_then(|m| m.revoked.as_deref()).map(chain::hlc_time),
                 "filter": filter_json(chain.filter(&mine)),
+                "admitting": admitting,
             },
             "members": members,
             "notices": said(db, notices.clone()).into_iter().map(|(n, text)| json!({
@@ -2977,6 +2999,9 @@ fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -> Result<()
     }
     if let Some(j) = &pending {
         println!("{}", pending_words(j));
+    }
+    if admitting {
+        below.push(format!("{ADMITTING}: its admission is here, and applies once the chain's history before it has"));
     }
     if !chain.exists() {
         match peers.is_empty() {

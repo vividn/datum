@@ -118,8 +118,9 @@ test('a browser reloaded after its handshake, holding nothing yet, resumes it by
 			const r = await b.run(['sync', 'chain', 'list', '--json']);
 			return r.code === 0 ? JSON.parse(r.stdout) : null;
 		};
-		const joining = (await until(list, (l) => l?.joining?.length > 0)).joining;
-		assert.equal(joining[0].endpoint, inviter.this.endpoint);
+		// Joining through the inviter, or holding its chain's records already, which a join is sent first (da_baqj2fba).
+		const listed = await until(list, (l) => l?.joining?.length > 0 || l?.chain === inviter.chain);
+		if (listed.joining?.length) assert.equal(listed.joining[0].endpoint, inviter.this.endpoint);
 		assert.equal(await countOf(b, 'seed'), 0, 'an op applied before the reload: the cut is not before the first one');
 		await b.page.evaluate(() => localStorage.removeItem('datum.syncHoldApply'));
 		await b.reload();
