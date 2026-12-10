@@ -1423,7 +1423,7 @@ fn sync_vault_says_it_syncs_and_how_a_copy_joins() {
         "grant of its own to the same store",
         "the chain carries the vault's names key",
         "nothing is pasted",
-        "refusing a\n              names key that is not the chain's",
+        "datum.day keeps a grant its page made the same\n              way, refusing a names key that is not the chain's",
         "disconnect the app at Dropbox",
     ] {
         assert!(vault.contains(said), "{said:?} in {vault}");
