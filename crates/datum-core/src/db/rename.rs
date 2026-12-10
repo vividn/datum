@@ -16,6 +16,9 @@
 //! be moved out by an `undo`, while a restored row is taken back whole. The
 //! fold then merges the two and names their conflicts, on every copy.
 
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::Value;
+
 use crate::entry::Entry;
 use crate::error::{DatumError, Result};
 use crate::field_spec::{interpolate, Alias, InterpolationContext, DEFAULT_ID_DELIMITER};
@@ -345,6 +348,65 @@ fn sql_names(sql: &str, field: &str) -> bool {
     ['\'', ':']
         .iter()
         .any(|end| sql.contains(&format!("{open}{end}")))
+}
+
+/// `rows` as `conflicts` lists them: a side the fold names `backup` that a
+/// `rename --merge` brought in named `rename` (da_oa0nan1q).
+pub(super) fn name_renamed_sides(conn: &Connection, mut rows: Vec<Entry>) -> Result<Vec<Entry>> {
+    for side in rows
+        .iter_mut()
+        .filter_map(|e| e.conflicts.as_mut()?.as_object_mut())
+        .flat_map(|keys| keys.values_mut().filter_map(Value::as_array_mut).flatten())
+    {
+        if side["device"] == "backup" && renamed_in(conn, &side["op"])? {
+            side["device"] = "rename".into();
+        }
+    }
+    Ok(rows)
+}
+
+/// Whether the side `op` (`endpoint/seq`) is a restore `rename --merge`
+/// signed (da_oa0nan1q): the rename deletes the old row, noting the new
+/// row's hid, just before it signs that row's restore, only baselines
+/// between. Read as the list is shown, never folded: the column keeps
+/// `backup`, since another word there is a FOLD_RULE bump, and copies of
+/// two builds would hash the same ops to different rows.
+fn renamed_in(conn: &Connection, op: &Value) -> Result<bool> {
+    let parsed = op.as_str().and_then(|o| o.rsplit_once('/'));
+    let Some((ep, Ok(seq))) = parsed.map(|(ep, seq)| (ep, seq.parse::<i64>())) else {
+        return Ok(false);
+    };
+    let restored: Option<String> = conn
+        .query_row(
+            "SELECT hid FROM ops WHERE endpoint = ?1 AND seq = ?2 AND kind = 'restore'",
+            params![ep, seq],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(hid) = restored else {
+        return Ok(false);
+    };
+    let before: Option<String> = conn
+        .query_row(
+            "SELECT body FROM ops WHERE endpoint = ?1 AND seq < ?2 AND kind != 'baseline'
+              ORDER BY seq DESC LIMIT 1",
+            params![ep, seq],
+            |r| r.get(0),
+        )
+        .optional()?;
+    // A string of its effect, whole: the note, never text that holds it.
+    fn says(v: &Value, hid: &str) -> bool {
+        match v {
+            Value::String(s) => {
+                s.starts_with("renamed into ") && s.ends_with(&format!(" as {hid}"))
+            }
+            Value::Array(a) => a.iter().any(|v| says(v, hid)),
+            Value::Object(o) => o.values().any(|v| says(v, hid)),
+            _ => false,
+        }
+    }
+    let body = before.and_then(|b| serde_json::from_str::<Value>(&b).ok());
+    Ok(body.is_some_and(|b| says(&b["effect"], &hid)))
 }
 
 #[cfg(test)]

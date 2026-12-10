@@ -215,6 +215,22 @@ fn entries_that_differ_at_one_instant_both_live_and_are_listed() {
         .collect();
     assert_eq!(sides.len(), 2, "{list}");
     assert!(sides.contains(&Value::from(1)) && sides.contains(&Value::from(2)));
+    // The side the rename brought in says so, though the column, which every
+    // build folds alike, keeps `backup` (da_oa0nan1q).
+    let devices: Vec<_> = list[0]["conflicts"]["data.cups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["device"].as_str().unwrap().to_string())
+        .collect();
+    assert!(devices.contains(&"rename".to_string()), "{devices:?}");
+    assert!(!devices.contains(&"backup".to_string()), "{devices:?}");
+    let stored = env.query(
+        "a",
+        &format!("SELECT conflicts FROM entries WHERE hid = '{onto}'"),
+    );
+    assert!(stored[0].contains("\"backup\""), "{stored:?}");
+    assert!(env.ok("a", &["conflicts", "list"]).contains("rename "));
     // The old row is a deletion the record keeps, saying where it went.
     let comment = env.query(
         "a",

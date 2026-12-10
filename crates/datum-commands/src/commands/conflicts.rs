@@ -9,7 +9,9 @@
 //! the column, so they are the same on every copy (da-07594).
 //!
 //! - `list` — each such entry, and per key each side: its letter, the
-//!   device that set it, when, and the value. `--json`: the column as stored.
+//!   device that set it, when, and the value. `--json`: the column as stored,
+//!   but for the side a `rename --merge` brought in, `rename` where the
+//!   column says `backup`.
 //! - `resolve <HID> [STRATEGY] [KEY=a|b|VALUE…]` — that edit: each contested
 //!   key the side or the value picked for it, the rest what the strategy
 //!   named makes of A and B ([`combine`]), or with none named the value the
