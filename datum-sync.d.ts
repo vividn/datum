@@ -89,11 +89,6 @@ export class Node {
      */
     redeemPending(): Promise<string>;
     /**
-     * Whether this endpoint holds a connection to its relay now: the sync
-     * grid's dot for this device (da-aw109).
-     */
-    relayed(): boolean;
-    /**
      * Serve `pending`; its report, as JSON.
      */
     serve(pending: Pending): Promise<string>;
@@ -106,6 +101,13 @@ export class Node {
      * without discovery (da-kfhty).
      */
     ticket(secret: string, also?: string | null, about?: string | null): Promise<string>;
+    /**
+     * Why this endpoint holds no connection to its relay now, in words, or
+     * `undefined` while it holds one: the sync grid's dot for this device
+     * (da-aw109), and what the Sync pane says beside «not connected»
+     * (da_r50fo0he).
+     */
+    unrelayed(): string | undefined;
 }
 
 /**
@@ -149,9 +151,9 @@ export interface InitOutput {
     readonly node_dial: (a: number, b: number, c: number, d: number) => number;
     readonly node_id: (a: number, b: number) => void;
     readonly node_redeemPending: (a: number) => number;
-    readonly node_relayed: (a: number) => number;
     readonly node_serve: (a: number, b: number) => number;
     readonly node_ticket: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
+    readonly node_unrelayed: (a: number, b: number) => void;
     readonly __wbg_intounderlyingbytesource_free: (a: number, b: number) => void;
     readonly __wbg_intounderlyingsink_free: (a: number, b: number) => void;
     readonly __wbg_intounderlyingsource_free: (a: number, b: number) => void;
@@ -166,15 +168,15 @@ export interface InitOutput {
     readonly intounderlyingsource_cancel: (a: number) => void;
     readonly intounderlyingsource_pull: (a: number, b: number) => number;
     readonly ring_core_0_17_14__bn_mul_mont: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly __wasm_bindgen_func_elem_15444: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_15446: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_6737: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_4222: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_8443: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_6536: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_7646: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_7707: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_15300: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_15449: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_15451: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_6742: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_4227: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_8448: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_6541: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_7651: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_7712: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_15305: (a: number, b: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number) => void;
