@@ -742,8 +742,8 @@
 	// information about this individual datum … no need to show by metadata
 	// here, just the data / put a -A button which toggles showing all the
 	// data». The bar's `hid` pill, each of its entries, while no field is open
-	// whatever surface it was tapped on (da-g5y5o). A field pill on
-	// the bar keeps the fields too, its hold being theirs (da-05oit):
+	// whatever surface it was tapped on (da-g5y5o), or selected after the field
+	// pill was set (`entryLater`):
 	// its field and time, then its data; `−A` adds every other column, as
 	// `get -A` prints them. Its actions are the command pane's (da-fg4w4).
 
@@ -791,8 +791,22 @@
 		const unhear = onAnyChange(() => void read(), currentDb());
 		return () => ((live = false), unhear());
 	});
+	/**
+	 * Whether the entries were selected since the field pill was set: the later
+	 * of the two is shown (da_3rz5cjnp, vividn, 2026-12-10: «if you have a field
+	 * selected and then you tap an entry in the tail, the collect widget should
+	 * change to show the entry view»). Back from the cards opens the field again.
+	 */
+	let entryLater = $state(false);
+	$effect.pre(() => {
+		void $fieldPill;
+		entryLater = false;
+	});
+	$effect.pre(() => {
+		entryLater = !!hids;
+	});
 	/** Whether the entries' cards are up, in place of the fields. */
-	const card = $derived(cards.length > 0 && !!hids && !$fieldPill);
+	const card = $derived(cards.length > 0 && !!hids && (!$fieldPill || entryLater));
 	/** The bar's hid pill, drawn over the cards it opened (da-dswuc). */
 	const hidOpener = $derived($pills.find((p) => p.kind === 'hid'));
 	/** What the now strip frames (da-xqae2): the entries the cards show, each `at − dur` to `at`, else the selected time and its length. */

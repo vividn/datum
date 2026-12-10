@@ -968,16 +968,21 @@ describe('a field pill under a selected hid is context', () => {
 	});
 
 	// da-05oit: «Only that field's pill goes. Other pills, and the typed
-	// line, stay.» The field open in collect (da-z45a6), Back is what takes it.
-	test('Back takes the field pill alone: the hid and the typed line stay', async () => {
+	// line, stay.» The entry tapped after the field shows its cards
+	// (da_3rz5cjnp), whose Back takes the hid and opens the field again
+	// (da-z45a6); the field's Back then takes its pill.
+	test('Back takes the hid, then the field pill alone: the typed line stays', async () => {
 		await seeded(async (app) => {
 			const { page } = app;
 			await pillThenSelect(app);
 			await page.locator(BOX).fill('hello');
 
+			await pane(page, 'bar').locator('[data-entry] [data-back]').click();
+			await hidPill(page).waitFor({ state: 'detached' });
+			assert.equal(await fieldPill(page).count(), 1, 'the field pill went with the hid');
+			await pane(page, 'bar').locator('[data-open-field="coffee"]').waitFor();
 			await pane(page, 'bar').locator('[data-back]').click();
 			await fieldPill(page).waitFor({ state: 'detached' });
-			assert.equal(await hidPill(page).count(), 1, 'the hid pill went with the field');
 			assert.equal(await page.locator(BOX).inputValue(), 'hello', 'the typed line went with the field');
 			assert.deepEqual(app.errors, []);
 		});

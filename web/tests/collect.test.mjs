@@ -701,6 +701,25 @@ describe('collect', () => {
 			});
 		});
 
+		// da_3rz5cjnp. vividn, 2026-12-10: «if you have a field selected and then you tap an entry in the tail,
+		// the collect widget should change to show the entry view, right now it stays on the field view».
+		test('with a field open, a tail row tapped shows its entry, and back from it the field again', async () => {
+			await collect(async (app) => {
+				const { page } = app;
+				assert.equal((await app.run(['switch', 'mood', 'good', 'why=tired', '-t', '14:00'])).code, 0);
+				await app.redraw();
+				const [{ hid }] = JSON.parse((await app.run(['tail', 'mood', '-n', '1', '--json'])).stdout).rows;
+				await page.locator(`${VIEW} [data-field="mood"]`).click();
+				await page.locator(`${VIEW} [data-open-field="mood"]`).waitFor();
+				await page.locator(`section[data-title="tail"] tbody tr[data-hid^="${hid.slice(0, 5)}"]`).click();
+				await page.locator(`${ENTRY} [data-card="${hid}"]`).waitFor();
+				assert.equal(await page.locator(`${VIEW} [data-open-field]`).count(), 0, 'the field view gave way');
+				assert.deepEqual((await barPills(page)).map((p) => p.split(':')[0]).sort(), ['field', 'hid']);
+				await page.locator(`${ENTRY} [data-back]`).click();
+				await page.locator(`${VIEW} [data-open-field="mood"]`).waitFor();
+			});
+		});
+
 		// da-ffwmw. vividn, 2026-11-07: «the occur time in the entry view of the
 		// collect widget should also be a link which adds that as a time pill. the
 		// field should also be a link which changes to the field pill».
