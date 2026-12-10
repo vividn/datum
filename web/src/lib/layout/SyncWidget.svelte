@@ -94,7 +94,7 @@
 	import { currentDb, INTERNAL_DB, withDb } from '#lib/database.ts';
 	import { leave as load } from '#lib/back.ts';
 	import { listDatabases } from '#lib/databases.ts';
-	import { deliverMs, inviting, joinLink, pendingWords, suggestedLabel, syncConnect, syncedSince, syncNow, syncOffer, syncAccountRecord, passkeySignIn, readRecordSigned, recognise, signedInWith, recordLapses, signedIn, syncLogin, syncStates, ticketAbout, type Invite, type SyncState } from '#lib/sync.ts';
+	import { deliverMs, unheld, inviting, joinLink, pendingWords, suggestedLabel, syncConnect, syncedSince, syncNow, syncOffer, syncAccountRecord, passkeySignIn, readRecordSigned, recognise, signedInWith, recordLapses, signedIn, syncLogin, syncStates, ticketAbout, type Invite, type SyncState } from '#lib/sync.ts';
 	import {
 		ackNotice,
 		approvalWords,
@@ -930,7 +930,6 @@
 		doing(async () => {
 			const words = `Stop syncing ${d.db} on this device? It leaves ${d.db}’s sync chain and sends and receives nothing more. This device keeps every entry, its own and those it received. The chain’s other devices keep their copies, with what this device wrote until now: nothing is deleted anywhere. Sharing ${d.db} again starts a new chain.`;
 			if (!(await confirm(words, 'stop syncing'))) return;
-			const refused = (r: RunResult) => r.code !== 0 && r.stderr.includes('no member holds');
 			// A departure leaves only once a member holds it (da-dsob1), which this page's sync
 			// delivers: each session it ends well is a reason to try again (da-2o19r).
 			const until = Date.now() + deliverMs();
@@ -938,7 +937,7 @@
 				for (;;) {
 					const since = Date.now();
 					const r = await syncAct(d.db, leaveArgv());
-					if (!refused(r)) return void ok(r);
+					if (!unheld(r)) return void ok(r);
 					waiting = 'Telling the chain’s other devices that this one is leaving…';
 					if (!(await syncedSince(d.db, since, until - Date.now()))) break;
 				}
@@ -950,7 +949,7 @@
 			// A member may have come up while the question was open (da-48g3o): one sync, and the leave again, which forces only if still unheard.
 			await syncNow(d.db);
 			const again = await syncAct(d.db, leaveArgv());
-			ok(refused(again) ? await syncAct(d.db, leaveArgv(true)) : again);
+			ok(unheld(again) ? await syncAct(d.db, leaveArgv(true)) : again);
 		});
 
 	const pause = (d: DbSync) => doing(async () => ok(await syncAct(d.db, pausedArgv(!d.paused))));

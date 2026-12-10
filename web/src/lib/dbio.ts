@@ -456,13 +456,12 @@ export async function purge(flags: string[] = []): Promise<RunResult> {
 	// A departure leaves only once a member holds it (da-dsob1), which this
 	// page's sync delivers: each session it ends well is a reason to run the
 	// purge again (da-a7kf7), as the sync widget's Leave does (da-2o19r).
-	const { deliverMs, syncedSince, syncNow } = await import('./sync.js');
-	const refused = (r: RunResult) => r.code !== 0 && r.stderr.includes('no member holds');
+	const { deliverMs, syncedSince, syncNow, unheld } = await import('./sync.js');
 	const until = Date.now() + deliverMs();
 	for (;;) {
 		const since = Date.now();
 		const r = await run(dbPurgeArgv(flags));
-		if (!refused(r)) return r;
+		if (!unheld(r)) return r;
 		progress.set('Telling the chain’s other devices that this copy is leaving…');
 		const synced = await syncedSince(db, since, until - Date.now()).finally(() => progress.set(''));
 		if (synced) continue;
@@ -472,7 +471,7 @@ export async function purge(flags: string[] = []): Promise<RunResult> {
 		// sync, and the purge again, which forces only if still unheard.
 		await syncNow(db);
 		const again = await run(dbPurgeArgv(flags));
-		return refused(again) ? run(dbPurgeArgv([...flags, '--force'])) : again;
+		return unheld(again) ? run(dbPurgeArgv([...flags, '--force'])) : again;
 	}
 }
 

@@ -1379,6 +1379,9 @@ export function deliverMs(): number {
 	return (shortTimeout() ?? 20) * 1000;
 }
 
+/** A leave or a purge the CLI refused because no member holds its departure yet (da-dsob1). */
+export const unheld = (r: RunResult): boolean => r.code !== 0 && r.stderr.includes('no member holds');
+
 /**
  * True once `db`'s leader, this tab or another, ends a session well after
  * `since` (ms since the epoch); false after `ms` with none, or at once when

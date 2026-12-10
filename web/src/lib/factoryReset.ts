@@ -17,7 +17,7 @@ import { wipeAll } from './damaged.js';
 import { INTERNAL_DB } from './database.js';
 import { listDatabases } from './databases.js';
 import { cliError, run, type RunResult } from './run.js';
-import { deliverMs, syncedSince } from './sync.js';
+import { deliverMs, syncedSince, unheld } from './sync.js';
 import { readSync, syncAct } from './syncView.js';
 
 interface Held {
@@ -55,8 +55,6 @@ function words(held: Held[], signedIn: boolean): string {
 	return `Reset datum.day in this browser to a first visit? Everything goes:\n${lines.join('\n')}`;
 }
 
-const refused = (r: RunResult) => r.code !== 0 && r.stderr.includes('no member holds');
-
 /** `db` out of its chain, and how: told a member, or forced with none reached. */
 async function leave(db: string): Promise<string> {
 	const until = Date.now() + deliverMs();
@@ -64,9 +62,9 @@ async function leave(db: string): Promise<string> {
 	for (;;) {
 		const since = Date.now();
 		r = await syncAct(db, leaveArgv());
-		if (!refused(r) || !(await syncedSince(db, since, until - Date.now()))) break;
+		if (!unheld(r) || !(await syncedSince(db, since, until - Date.now()))) break;
 	}
-	const forced = refused(r);
+	const forced = unheld(r);
 	if (forced) r = await syncAct(db, leaveArgv(true));
 	if (r.code !== 0) return `${db}: could not leave its chain: ${cliError(r.stderr).message}`;
 	return forced ? `${db}: left its chain, forced: no device of it was reached to hear the departure` : `${db}: left its chain cleanly`;
