@@ -2102,6 +2102,58 @@ fn a_writers_backdated_spec_takes_no_members_word() {
     }
 }
 
+/// A spec writers and members both created ranks no earlier than its
+/// earliest member create (da_v2z4bl1y, ístina on #2394): a writer's
+/// backdated `spec:out` and a member's own `setup out` are one entry at the
+/// slug, the writer's row surviving by its early date, and `out` still takes
+/// no word from `place`, set up before the member's create.
+#[test]
+fn a_spec_a_member_set_up_too_ranks_by_the_members_create() {
+    let (a, b) = chained();
+    a.ok(&[
+        "setup",
+        "place",
+        "--kind",
+        "change",
+        "--states",
+        "outside,home",
+    ]);
+    let w = Copy::new();
+    admit_writer(&a, &w, &["--fields", "out"]);
+    w.ok(&["setup", "out", "--kind", "change", "--states", "outside"]);
+    let sql = format!(
+        "SELECT body FROM ops WHERE kind = 'create' AND slug = 'spec:out' AND endpoint = '{}'",
+        w.id()
+    );
+    let mut create = json(&w.query(&sql));
+    create["deps"] = serde_json::json!({});
+    create["effect"]["create"]["create_time"] = "2020-01-01T00:00:00.000Z".into();
+    let then = chrono::DateTime::parse_from_rfc3339("2020-01-01T00:00:00Z")
+        .unwrap()
+        .with_timezone(&chrono::Utc);
+    let out = a.run(&["sync", "pipe", "apply"], &signed_at(&w, &a, create, then));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // The member's own `setup out`, on a copy that never saw the writer's.
+    b.ok(&["setup", "out", "--kind", "change", "--states", "outside"]);
+    assert!(b.send(&a).0);
+    assert_eq!(
+        a.query("SELECT COUNT(*) FROM entries WHERE slug = 'spec:out' AND superseded_by IS NULL"),
+        "1"
+    );
+    a.ok(&["outside", "-y", "-t", "8:00"]);
+    assert_eq!(
+        a.query(
+            "SELECT field FROM entries WHERE state = '\"outside\"'
+              AND field IN ('place', 'out')"
+        ),
+        "place"
+    );
+}
+
 /// A writer's create merged into a member's spec at its slug moves that
 /// spec in no order (da-wsvvv): an unfiltered writer's backdated create of
 /// `spec:place` is one entry with the member's, which may take the writer's

@@ -55,8 +55,9 @@ impl Db {
     /// The fields whose states take `name` as a word, the one whose word it
     /// is first (da-wsvvv), in two stages. First by when each spec was set
     /// up: its own `create_time`, or, where a writer created it, no earlier
-    /// than the writer's admission ([`set_up_floors`]), since a writer dates
-    /// its create as it likes; then its hid. Every copy holds those alike,
+    /// than the writer's admission, or than its earliest member create where
+    /// a member created it too ([`set_up_floors`]), since a writer dates its
+    /// create as it likes; then its hid. Every copy holds those alike,
     /// never the rowid, which is this copy's alone, and a time no one can
     /// read goes last. Then a stable sort lifts those whose spec names
     /// `name` in `takes_words` ahead of the rest, each group keeping that

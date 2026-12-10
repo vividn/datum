@@ -222,24 +222,46 @@ fn retakes(before: Option<&Map<String, Value>>, after: Option<&Map<String, Value
 /// writer writes its create's `create_time` and its HLC as it likes, and may
 /// date the HLC before its admission, which its first step then judges, so
 /// by either it would take a state word from a member's field set up before
-/// it joined. None where a member created it too, a writer's create merged
-/// into it at its slug included ([`entry_creates`], as [`owns`] judges), so
-/// no writer moves a member's spec, and for every row in no chain. Read from
-/// the ops and the chain, which every copy holding them holds alike.
+/// it joined. Where a member created it too, a writer's create merged into
+/// it at its slug included ([`entry_creates`], as [`owns`] judges), the
+/// earliest member create's `create_time` instead (da_v2z4bl1y, ístina on
+/// #2394): the merged row may be the writer's, dated as it likes, and no
+/// writer moves a member's spec either way. None for a row only members
+/// created, and for every row in no chain. Read from the ops and the chain,
+/// which every copy holding them holds alike.
 pub(crate) fn set_up_floors(conn: &Connection, hids: &[String]) -> Result<Vec<Option<String>>> {
     let chain = Chain::load(conn)?;
     if !chain.exists() {
         return Ok(vec![None; hids.len()]);
     }
+    // A writer's create: the HLC of the step it is judged by.
     let step = |o: &Op| {
         let s = chain.member(&o.endpoint)?.step_at(&o.hlc, o.seq)?;
         (s.role == Role::Writer).then(|| hlc_time(&s.hlc).to_owned())
     };
+    // A member's: its row's `create_time` in the HLC's spelling, or, where
+    // that is missing or unparseable, its HLC's time, so one member's
+    // `create_time` and another's HLC order as strings when the earliest is
+    // taken.
+    let made = |o: &Op| {
+        let at = o.effect.get("create")?.get("create_time")?.as_str()?;
+        let at = chrono::DateTime::parse_from_rfc3339(at).ok()?;
+        Some(at.to_utc().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
+    };
     hids.iter()
         .map(|hid| {
-            let creates = entry_creates(conn, hid)?;
-            let steps: Option<Vec<String>> = creates.iter().map(step).collect();
-            Ok(steps.and_then(|s| s.into_iter().max()))
+            let (mut writers, mut members) = (Vec::new(), Vec::new());
+            for o in entry_creates(conn, hid)? {
+                match step(&o) {
+                    Some(s) => writers.push(s),
+                    None => members.push(made(&o).unwrap_or_else(|| hlc_time(&o.hlc).to_owned())),
+                }
+            }
+            Ok(match (writers.is_empty(), members.into_iter().min()) {
+                (true, _) => None,
+                (false, Some(m)) => Some(m),
+                (false, None) => writers.into_iter().max(),
+            })
         })
         .collect()
 }
