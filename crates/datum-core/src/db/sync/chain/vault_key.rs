@@ -396,7 +396,7 @@ impl Db {
     /// fresh key pair, its secret sealed to each holder in a record of its
     /// own, written before any bundle uses it. Its id.
     pub fn vault_new_epoch(&self, audience: &str) -> Result<String> {
-        let secret = SigningKey::generate(&mut rand::rngs::OsRng);
+        let secret = SigningKey::from_bytes(&rand::random());
         let chain = self.sync_chain()?;
         for to in chain.vault_holders(audience) {
             self.vault_seal(&chain.id, audience, &secret, &to)?;

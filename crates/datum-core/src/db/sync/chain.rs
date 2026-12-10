@@ -308,7 +308,7 @@ pub fn sign_ed25519(record: &Value, secret: &[u8; 32]) -> String {
 
 /// A new Ed25519 admin secret, hex, for a key file.
 pub fn new_admin_secret() -> String {
-    hex(&SigningKey::generate(&mut rand::rngs::OsRng).to_bytes())
+    hex(&SigningKey::from_bytes(&rand::random()).to_bytes())
 }
 
 /// The secret a key file holds.

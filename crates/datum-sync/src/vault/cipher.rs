@@ -69,7 +69,7 @@ impl Seal {
     /// A new seal to the epoch `epoch`, whose public key is `public`, hex.
     pub fn to(epoch: &str, public: &str) -> Result<Seal, &'static str> {
         let to = key_of(public).ok_or("no epoch's public key")?;
-        let eph = SigningKey::generate(&mut rand::rngs::OsRng);
+        let eph = SigningKey::from_bytes(&rand::random());
         let shared = (to.to_montgomery() * eph.to_scalar()).to_bytes();
         let eph = eph.verifying_key().to_bytes();
         let key = bundle_key(shared, &eph, to.as_bytes()).map_err(|_| "a low-order epoch key")?;
@@ -122,7 +122,7 @@ mod tests {
     use datum_core::db::chain::key_id;
 
     fn epoch() -> (String, String, BTreeMap<String, VaultSecret>) {
-        let secret = SigningKey::generate(&mut rand::rngs::OsRng);
+        let secret = SigningKey::from_bytes(&rand::random());
         let public = secret.verifying_key().to_bytes();
         let id = key_id(&public);
         let held = VaultSecret {

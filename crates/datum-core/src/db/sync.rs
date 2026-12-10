@@ -352,7 +352,7 @@ fn endpoint(conn: &Connection) -> Result<Endpoint> {
         }
         return still(ep);
     }
-    let key = SigningKey::generate(&mut rand::rngs::OsRng);
+    let key = SigningKey::from_bytes(&rand::random());
     let id = hex(key.verifying_key().as_bytes());
     // A session's file holding no key was purged or rekeyed under it: the
     // new key is no session's, and is not stored.

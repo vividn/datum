@@ -1166,3 +1166,25 @@ fn a_fold_rule_refold_reads_only_the_rows_a_rule_reaches() {
         assert_eq!(refold_from(&format!("{FOLD_RULE}:")), (read, right.clone()));
     }
 }
+
+/// Ed25519 is deterministic, so a key signs a message to the same bytes
+/// whatever ed25519-dalek's version (da_oy82b1tx moved it 2 → 3): every
+/// signed op and chain record verifies as it was signed. RFC 8032 § 7.1,
+/// TEST 2.
+#[test]
+fn ed25519_signs_as_rfc_8032_says() {
+    let key = SigningKey::from_bytes(
+        &unhex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb").unwrap(),
+    );
+    assert_eq!(
+        hex(key.verifying_key().as_bytes()),
+        "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"
+    );
+    let sig = key.sign(&[0x72]);
+    assert_eq!(
+        hex(&sig.to_bytes()),
+        "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da\
+         085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"
+    );
+    assert!(key.verifying_key().verify_strict(&[0x72], &sig).is_ok());
+}

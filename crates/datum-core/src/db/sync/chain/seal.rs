@@ -58,7 +58,7 @@ pub(super) fn seal_under(
     if to_key.is_weak() {
         return Err("a small-order key, which anyone could open a seal to".into());
     }
-    let eph = SigningKey::generate(&mut rand::rngs::OsRng);
+    let eph = SigningKey::from_bytes(&rand::random());
     let shared = (to_key.to_montgomery() * eph.to_scalar()).to_bytes();
     let eph_key = eph.verifying_key().to_bytes();
     let sealed = aes_gcm::Aes256Gcm::new(&sealing_key(label, shared, &eph_key, &key))

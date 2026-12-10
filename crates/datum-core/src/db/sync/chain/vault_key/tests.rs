@@ -74,7 +74,7 @@ impl Log {
 
 /// A new epoch: its public key, its records' shared part.
 fn epoch() -> [u8; 32] {
-    let secret = SigningKey::generate(&mut rand::rngs::OsRng);
+    let secret = SigningKey::from_bytes(&rand::random());
     secret.verifying_key().to_bytes()
 }
 

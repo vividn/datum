@@ -97,8 +97,7 @@ impl Db {
                 chain.id
             )));
         }
-        let key =
-            device(&self.conn)?.unwrap_or_else(|| SigningKey::generate(&mut rand::rngs::OsRng));
+        let key = device(&self.conn)?.unwrap_or_else(|| SigningKey::from_bytes(&rand::random()));
         let device = hex(key.verifying_key().as_bytes());
         // Specs, layouts and kits are no one's data, and DEBUG's sample
         // seeder tags what it writes `sample=true` (web/src/lib/sample.ts).
