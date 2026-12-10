@@ -1572,6 +1572,18 @@ function app(page, errors, query, clean, internal) {
 				const stop = shell.modified.subscribe((m) => (dirty = !!day && m.has(day.id)));
 				stop();
 				if (dirty) await shell.restore(day.id);
+				// Which tab a pane has open is no edit (da_gx4w2m32), so `modified`
+				// does not see it: a pane left on another tab is put back by a reset.
+				else if (day) {
+					const open = (l) => {
+						const ids = {};
+						JSON.stringify(l, (_, v) => (v && Array.isArray(v.tabs) && v.id ? ((ids[v.id] = v.active ?? 0), v) : v));
+						return ids;
+					};
+					const now = open(shell.extract(day));
+					const shipped = open(shell.shippedTree('main'));
+					if (Object.keys(now).some((id) => id in shipped && now[id] !== shipped[id])) await shell.resetLayout(day.id);
+				}
 			}, wiped.includes('main'));
 			return self;
 		},
