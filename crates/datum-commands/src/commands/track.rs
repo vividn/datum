@@ -15,13 +15,14 @@ use datum_core::{
 };
 
 use super::log_core::zone_name;
-use crate::args::{SpecCommand, SpecSetArgs};
+use crate::args::{FinishArgs, SpecCommand, SpecSetArgs};
 use crate::config::client_id;
 use crate::render::{
     self,
     action::{RenderContext, Surface},
     show_action_with_context, Outcome, OutputArgs,
 };
+use datum_parse::input::data_args::DataArgs;
 use datum_parse::input::{Show, TimeArgs};
 
 /// `--verb V` read, or refused naming the four and where they are explained.
@@ -203,8 +204,9 @@ fn status_one(args: SpecSetArgs, db: &Db) -> Result<()> {
 /// place it. A field already finished there gets none, «no change»; a name
 /// no entry or spec holds is refused, as is `timezone`. A list is one write,
 /// so a list with one refused writes nothing (da-bidys).
-pub fn finish(args: SpecSetArgs, db: &Db) -> Result<()> {
+pub fn finish(args: FinishArgs, db: &Db) -> Result<()> {
     let now = status_time(&args.time)?;
+    let data = finish_data(&args, &now)?;
     let fields: Vec<&str> = args.field.split(',').collect();
     for field in &fields {
         anyhow::ensure!(
@@ -224,9 +226,11 @@ pub fn finish(args: SpecSetArgs, db: &Db) -> Result<()> {
                 .state_at(field, now.utc)?
                 .is_some_and(|s| is_finished_state(&s));
         let client = client_id()?;
-        rows.push(
-            (!finished).then(|| status_entry(field, FINISHED_STATE_VALUE, now.clone(), client)),
-        );
+        rows.push((!finished).then(|| {
+            let mut row = status_entry(field, FINISHED_STATE_VALUE, now.clone(), client);
+            row.data = data.clone();
+            row
+        }));
     }
     rows.iter_mut()
         .flatten()
@@ -243,6 +247,36 @@ pub fn finish(args: SpecSetArgs, db: &Db) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The data a FINISHED row carries (da_8fg82ovh): `-k` slots and `K=V`
+/// words read as a log reads them. A key that is a column of the row (its
+/// state, time, duration, field) is refused: the finish places those.
+fn finish_data(args: &FinishArgs, now: &DatumTime) -> Result<Option<serde_json::Value>> {
+    let data = datum_parse::input::data_args::handle_data_args(&DataArgs {
+        data: args.data.clone(),
+        keys: args.keys.clone(),
+        base: Some(now.clone()),
+        time_flags: Some(args.time.clone()),
+        ..DataArgs::default()
+    })?;
+    let mut held = Some(serde_json::Value::Object(data.clone()));
+    super::log_core::extract_reserved_columns(&mut held)?;
+    let kept = held.as_ref().and_then(|v| v.as_object());
+    let taken: Vec<&String> = data
+        .keys()
+        .filter(|k| !kept.is_some_and(|o| o.contains_key(*k)))
+        .collect();
+    anyhow::ensure!(
+        taken.is_empty(),
+        "finish sets its row's field, state, time and duration: {} is no data of it",
+        taken
+            .iter()
+            .map(|k| format!("{k}="))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    Ok((!data.is_empty()).then_some(serde_json::Value::Object(data)))
 }
 
 /// A status row's echo, as any log's (da-te4id): `TRACK` and the verb's glyph,

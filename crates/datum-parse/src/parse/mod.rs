@@ -585,10 +585,10 @@ fn apply_show(command: &mut Command, show: Show) -> bool {
             | SpecCommand::Delete { show: s, .. }
             | SpecCommand::Premade { show: s },
         ) => *s = show,
-        Command::Spec(SpecCommand::Set(a))
-        | Command::Track(a)
-        | Command::Ignore(a)
-        | Command::Finish(a) => a.show = show,
+        Command::Spec(SpecCommand::Set(a)) | Command::Track(a) | Command::Ignore(a) => {
+            a.show = show
+        }
+        Command::Finish(a) => a.show = show,
         Command::Alias(AliasCommand::List {
             show: s,
             names: false,

@@ -178,3 +178,38 @@ fn the_refusal_names_the_first_finish() {
     let err = run_cli(&["moment", "exp", "-y", "-t", "11:00"], &db).unwrap_err();
     assert!(format!("{err:#}").contains(&first), "{err:#}");
 }
+
+/// da_8fg82ovh: the FINISH row carries data as a log does, `KEY=VALUE` and
+/// `-k` slots, an alias's too; a list gets it on each row.
+#[test]
+fn a_finish_carries_data() {
+    let db = fresh_db();
+    for f in ["a", "b", "c", "d"] {
+        run_cli(&["moment", f, "-y"], &db).unwrap();
+    }
+    let data = |field: &str| {
+        let rows = db.entries_for_field(field, None).unwrap();
+        let row = rows
+            .iter()
+            .find(|e| e.state == Some(json!(FINISHED_STATE_VALUE)))
+            .expect("a FINISHED row");
+        row.data.clone()
+    };
+    run_cli(&["finish", "a", "comment=merged"], &db).unwrap();
+    assert_eq!(data("a"), Some(json!({"comment": ["merged"]})));
+
+    run_cli(&["alias", "set", "idone", "finish b -k comment"], &db).unwrap();
+    run_cli(&["idone", "merged"], &db).unwrap();
+    assert_eq!(data("b"), Some(json!({"comment": ["merged"]})));
+
+    run_cli(&["finish", "c,d", "-k", "why=done"], &db).unwrap();
+    assert_eq!(data("c"), Some(json!({"why": "done"})));
+    assert_eq!(data("d"), Some(json!({"why": "done"})));
+
+    // The row's state and time are the finish's own.
+    let db = fresh_db();
+    run_cli(&["moment", "e", "-y"], &db).unwrap();
+    let err = run_cli(&["finish", "e", "state=x"], &db).unwrap_err();
+    assert!(format!("{err:#}").contains("state="), "{err:#}");
+    assert_eq!(db.entries_for_field("e", None).unwrap().len(), 1);
+}

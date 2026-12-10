@@ -95,8 +95,9 @@ pub enum Command {
     /// [CHANGES] --track` / `--ignore`, with `track` or `ignore` set.
     Track(Box<SpecSetArgs>),
     Ignore(Box<SpecSetArgs>),
-    /// `finish F` (da-udkd3): the field and time flags alone, its FINISHED row.
-    Finish(Box<SpecSetArgs>),
+    /// `finish F [DATA]` (da-udkd3): its FINISHED row, carrying data as a
+    /// log's does (da_8fg82ovh).
+    Finish(Box<FinishArgs>),
 
     /// `datum meta <field> <text>` — record an out-of-band protocol
     /// note about how a field is being classified or interpreted.
@@ -1805,6 +1806,20 @@ pub enum MetaCommand {
 /// standard time-flag group (`-t`/`-d`/`-y`/`-q`/`-z`) places the
 /// flag at a specific moment, including back-dated. The optional
 /// comment becomes the flag's payload.
+/// `datum finish F[,…] [-k K]… [K=V | V]… [-y/-q/-d/-t/-z]`: the time
+/// flags place the FINISHED row, and `-k` slots and the words after the
+/// field are its data, as a log's (da_8fg82ovh).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct FinishArgs {
+    pub field: String,
+    pub show: Show,
+    pub time: TimeArgs,
+    /// `-k K` / `-k K=` / `-k K=DEFAULT`, in order.
+    pub keys: Vec<String>,
+    /// The words after the field: `K=V`, or a value filling a slot.
+    pub data: Vec<String>,
+}
+
 #[derive(Debug, Default)]
 pub struct FlagArgs {
     pub field: String,

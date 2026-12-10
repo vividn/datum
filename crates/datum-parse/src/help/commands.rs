@@ -2927,7 +2927,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         summary: "finish a field for good: no entry after it",
         intro: "",
         long_description: None,
-        usage: &["datum finish <FIELD>[,<FIELD>...] [-y / -q / -d / -t / -z]"],
+        usage: &["datum finish <FIELD>[,<FIELD>...] [-k <KEY>[=<DEFAULT>]]... [<KEY>=<VALUE> | <VALUE>]... [-y / -q / -d / -t / -z]"],
         args: NO_ARGS,
         flags: MOMENT_TIME_FLAGS,
         shared_flags: None,

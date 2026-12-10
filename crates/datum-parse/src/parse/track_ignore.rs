@@ -1,3 +1,4 @@
+use super::core::*;
 use crate::cli::*;
 use crate::error::{ParseError, Result};
 
@@ -25,24 +26,45 @@ pub(crate) fn parse_status(tail: &[&str], track: bool) -> Result<Box<SpecSetArgs
     Ok(Box::new(out))
 }
 
-/// `finish F`: the field, its time flags and `--json` alone (da-udkd3), a
-/// list as `ignore`'s.
-pub(crate) fn parse_finish(tail: &[&str]) -> Result<Box<SpecSetArgs>> {
-    let (out, _, named) = super::spec::parse_spec_set(tail, true)?;
-    if !named {
-        return Err(ParseError::MissingRequiredKey("<FIELD>".to_string()));
+/// `finish F`: the field, its time flags, and data as a log takes it,
+/// `-k` slots and the words after the field (da_8fg82ovh).
+pub(crate) fn parse_finish(tail: &[&str]) -> Result<Box<FinishArgs>> {
+    let times = super::flag::moment_time_flags(|t: &mut crate::input::TimeArgs| t);
+    let mut out = FinishArgs::default();
+    let mut pos: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < tail.len() {
+        if let Some(ni) = walk_registry(tail, i, &mut out.time, &times)? {
+            i = ni;
+            continue;
+        }
+        match split_flag(tail[i]) {
+            FlagSplit::Positional(s) => {
+                pos.push(s.to_string());
+                i += 1;
+            }
+            FlagSplit::Short('k') | FlagSplit::Long("key") => {
+                let (v, ni) = take_value(tail, i, None, "-k")?;
+                out.keys.push(v.to_string());
+                i = ni;
+            }
+            FlagSplit::ShortAttached('k', v) | FlagSplit::LongAttached("key", v) => {
+                out.keys.push(v.to_string());
+                i += 1;
+            }
+            _ => {
+                return Err(ParseError::InvalidArg(format!(
+                    "finish takes a field, time flags and data, not '{}': `datum setup` changes its spec",
+                    tail[i]
+                )))
+            }
+        }
     }
-    let bare = SpecSetArgs {
-        field: out.field.clone(),
-        show: out.show,
-        time: out.time.clone(),
-        ..Default::default()
-    };
-    if out != bare {
-        return Err(ParseError::InvalidArg(
-            "finish takes a field and time flags alone: `datum setup` changes its spec".into(),
-        ));
-    }
+    let mut pos = pos.into_iter();
+    out.field = pos
+        .next()
+        .ok_or_else(|| ParseError::MissingRequiredKey("<FIELD>".to_string()))?;
+    out.data = pos.collect();
     Ok(Box::new(out))
 }
 

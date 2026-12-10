@@ -42,11 +42,11 @@ pub use pcli::{
     ViewFormat, WhyArgs,
 };
 // Apart from the list above, which every added name reflows.
-pub use pcli::RenameArgs;
 pub use pcli::StatesArgs;
 pub use pcli::StatsWindowFlag;
 pub use pcli::UpdateStrategyArg;
 pub use pcli::{ExportArgs, ImportArgs};
+pub use pcli::{FinishArgs, RenameArgs};
 pub use pcli::{SyncVaultAct, VaultConnect};
 
 /// The `--show` level the shared layer swept out of argv (da-qt6z).
