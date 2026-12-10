@@ -1373,6 +1373,16 @@ mod tests {
         assert!(msg.contains("`datum get di91z,k3m0p`"), "got: {msg}");
     }
 
+    /// da_kffofprf: a state word after the field is offered the matcher
+    /// too, not only the comma list.
+    #[test]
+    fn get_field_and_word_offers_the_matcher_and_the_comma_list() {
+        let err = parse_argv(&argv(&["get", "sleep", "happy"])).unwrap_err();
+        let msg = format!("{err}");
+        assert!(msg.contains("`datum get sleep state=happy`"), "got: {msg}");
+        assert!(msg.contains("`datum get sleep,happy`"), "got: {msg}");
+    }
+
     // ─── da-dnnn: `datum flag` ─────────────────────────────────────────
 
     #[test]
