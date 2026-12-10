@@ -103,6 +103,7 @@
 	import PillChip from './Pill.svelte';
 	import TimePicker from './TimePicker.svelte';
 	import { act } from './act.js';
+	import { selected } from './bar.js';
 	import { now } from './clock.js';
 	import { CLICK_SLOP } from './inspect.js';
 	import { run } from './run.js';
@@ -497,6 +498,8 @@
 		jog.moved = true;
 		const by = Math.sign(dx) * Math.round((Math.abs(dx) / JOG_PX) ** 1.4);
 		const c = jog.was;
+		// An entry selected, a time from now or none stays a shift, `-r -t ±N`: retime moves it from its own time (da_gtrprfpc).
+		if (jog.kind === 'time' && c.rel !== undefined && get(selected).length) return pointAt({ rel: c.rel - by, ...lengthOf(c), from: c.from });
 		if (jog.kind === 'time') return pointAt({ at: new Date(+c.at + by * MINUTE), ...lengthOf(c), from: moved(c) });
 		setMoment(false);
 		// One axis through none: left a length back from the time, right one forward from it.

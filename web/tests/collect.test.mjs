@@ -793,6 +793,32 @@ describe('collect', () => {
 			});
 		});
 
+		// da_gtrprfpc. vividn, 2026-12-10: «if you have an entry selected, and then use the time nudger, it
+		// should then use a -rt pill so that the entry is adjusted according to its current placement».
+		test('time dragged beside the hid is a shift, and retime moves the entry by it from its own time', async () => {
+			await selected(async (app, hid) => {
+				const { page } = app;
+				const [was] = JSON.parse((await app.run(['tail', 'mood', '-n', '1', '--json'])).stdout).rows;
+				await openWhen(page);
+				const from = await center(page, `${WHEN} [data-part="time"]`);
+				await drag(page, from, { x: from.x - 40, y: from.y });
+				await whenPill(page, 'time').waitFor();
+				const by = await page.evaluate(() => window.datum.cursor.of().rel);
+				assert.ok(by > 0, `the drag left made no shift back: ${by}`);
+				const seen = await app.spyOnRunner();
+				const input = page.locator('.prompt-bar input');
+				await input.fill('retime');
+				await input.press('Enter');
+				await page.waitForFunction(() => window.__datumSeen.some((a) => a[0] === 'retime'));
+				const ran = (await seen()).find((a) => a[0] === 'retime' && !a.includes('--dry-run'));
+				assert.deepEqual(ran.slice(0, 3), ['retime', hid, '-r']);
+				await app.idle();
+				const [entry] = JSON.parse((await app.run(['tail', 'mood', '-n', '1', '--json'])).stdout).rows;
+				assert.equal(entry.hid, hid);
+				assert.equal(Date.parse(entry.time), Date.parse(was.time) - by * 60_000);
+			});
+		});
+
 		test('a field with no button of its own, as timezone, is named as text and no link', async () => {
 			await selected(async (app) => {
 				assert.equal((await app.run(['switch', 'timezone', 'Etc/UTC', '-t', '14:30'])).code, 0);
