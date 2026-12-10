@@ -48,11 +48,11 @@
 	buttons, each a modal: [Add device], which shares the page's database,
 	read and write or read only (da-48kc3), or takes another device's code, a
 	link or the CLI command carrying one, and opens the join card; and
-	[Integrate with AI], the welcome's own sheet (AiSheet.svelte); and, while
-	no vault is kept, [Add Sync Vault] (VaultSheet.svelte, da_v9x8za8k), which
-	connects this device's own grant to Dropbox or an S3-compatible bucket.
-	vividn, 2026-12-07: «have "Add device" "Integrate with AI" "Add Sync Vault"
-	buttons that appear below the sync grid, each of which open a modal». A share's panel, in the Add device modal: the QR, Copy code
+	[Integrate with AI], the welcome's own sheet (AiSheet.svelte). vividn,
+	2026-12-07: «have "Add device" "Integrate with AI" "Add Sync Vault" buttons
+	that appear below the sync grid, each of which open a modal». «Add Sync
+	Vault» waits on how datum.day joins a vault, and Dropbox's place in the
+	pane with it. A share's panel, in the Add device modal: the QR, Copy code
 	(the ticket), Copy URL (the join link), the CLI command in its box with
 	the copy icon, and until when it works. A database in another chain is
 	offered a new database to join with, merging two chains being to come.
@@ -89,7 +89,6 @@
 	import Pane from '#lib/Pane.svelte';
 	import Sheet from '#lib/Sheet.svelte';
 	import AiSheet from './AiSheet.svelte';
-	import VaultSheet from './VaultSheet.svelte';
 	import Copyable from '#lib/Copyable.svelte';
 	import { onAnyChange } from '#lib/changes.ts';
 	import { currentDb, INTERNAL_DB, withDb } from '#lib/database.ts';
@@ -217,10 +216,9 @@
 	/** What the share panel copied last, in words; and the code field of «Add device», as typed. */
 	let copied = $state('');
 	let typed = $state('');
-	/** «Add device», «Integrate with AI», «Add Sync Vault» and «Manage» open, each a modal (da_jo4qko08). */
+	/** «Add device», «Integrate with AI» and «Manage» open, each a modal (da_jo4qko08). */
 	let adding = $state(false);
 	let aiOpen = $state(false);
-	let vaultOpen = $state(false);
 	let managing = $state(false);
 	/** The approval card's outcome: written here, or the code to paste. */
 	let approval: { done?: string; code?: string } = $state({});
@@ -879,7 +877,8 @@
 		});
 
 	/**
-	 * The sync vault's store this database keeps (da-ogywr), and what its connect said: «Add Sync Vault» (da_v9x8za8k).
+	 * The sync vault's store this database keeps (da-ogywr), and what a Dropbox answer said. Connecting one waits for
+	 * «Add Sync Vault» (vividn, 2026-12-07: «while the sync vault is on hold, remove the dropbox thing in the sync meny then»).
 	 */
 	let vault = $state<Vault | null>(null);
 	/** The sync vault is this database's one sync relay: its ops kept for devices not online together (da-ogywr). */
@@ -1336,7 +1335,6 @@
 		<div class="actions add" data-db={db}>
 			<button type="button" class="command" data-add="device" use:act={'open'} disabled={busy} onclick={() => (adding = true)}>Add device</button>
 			<button type="button" class="command" data-add="ai" use:act={'open'} onclick={() => (aiOpen = true)}>Integrate with AI</button>
-			{#if vault && !vault.store}<button type="button" class="command" data-add="vault" use:act={'open'} disabled={busy} onclick={() => (vaultOpen = true)}>Add Sync Vault</button>{/if}
 		</div>
 		<!-- «Add device» (da_jo4qko08): this device shares the page's database, read and write or read only (da-48kc3), or
 		     joins another device's chain by its code. vividn, 2026-12-07: «have "Add device" "Integrate with AI" "Add Sync
@@ -1414,15 +1412,6 @@
 			</Sheet>
 		{/if}
 		<AiSheet {db} bind:open={aiOpen} ondone={() => void read()} />
-		<VaultSheet
-			{db}
-			chained={!!cur.chain}
-			bind:open={vaultOpen}
-			ondone={(s) => {
-				vaultSaid = s;
-				readVaultHere();
-			}}
-		/>
 		<!-- While a sheet is open the failure is its own, said in it over the page. -->
 		{#if failure && !edit && !adding && !managing}<p class="failure" role="alert">{failure}</p>{/if}
 		{#if waiting && !adding}<p class="quiet waiting" role="status">{waiting}</p>{/if}
@@ -1453,8 +1442,8 @@
 				<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => signInHere(true)}>New passkey</button>
 			{/if}
 		</div>
-		<!-- The sync vault's store (da-ogywr), named by its kind (da_71y0a87k), while one is kept: «Add Sync Vault» connects
-		     one (da_v9x8za8k). -->
+		<!-- The sync vault's store (da-ogywr), named by its kind (da_71y0a87k), while one is kept: connecting one waits for
+		     «Add Sync Vault» (da_jo4qko08). -->
 		{#if vault?.store}
 			<div class="actions vault" data-store={vault.store}>
 				<span class="vault-is">Vault: {vaultIs(vault)}</span>

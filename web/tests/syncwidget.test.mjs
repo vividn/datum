@@ -181,9 +181,7 @@ describe('the sync widget', () => {
 						['relay', '⤷ iroh relay off → 0 online devices', 'false'],
 						['direct', '⤷ 0 devices (direct connection)', 'false']
 					]);
-					// «Add Sync Vault» once the page has read that no vault is kept (da_v9x8za8k).
-					await page.locator(`${WIDGET} [data-add="vault"]`).waitFor();
-					assert.deepEqual(await page.locator(`${WIDGET} .actions.add[data-db="datum"] button`).allInnerTexts(), ['Add device', 'Integrate with AI', 'Add Sync Vault']);
+					assert.deepEqual(await page.locator(`${WIDGET} .actions.add[data-db="datum"] button`).allInnerTexts(), ['Add device', 'Integrate with AI']);
 					// No chain, so no line saying whether it is protected (da_jo4qko08).
 					assert.equal(await page.locator(`${WIDGET} .protect`).count(), 0);
 					await noneOfTheOld(page);

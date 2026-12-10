@@ -1,5 +1,7 @@
-// The sync vault's Dropbox (da-ogywr), connected by the Sync widget's «Add Sync
-// Vault» (da_v9x8za8k): the page leaves for Dropbox's Allow screen with a PKCE challenge, comes back to
+// The sync vault's Dropbox (da-ogywr), out of the Sync widget until «Add Sync
+// Vault» comes (da_jo4qko08; vividn, 2026-12-07: «while the sync vault is on
+// hold, remove the dropbox thing in the sync meny then»), so connected here by
+// the console's `datum.sync.vault`: the page leaves for Dropbox's Allow screen with a PKCE challenge, comes back to
 // /sync/dropbox, exchanges the code by its own fetch and hands the grant to
 // the CLI, which keeps it (`sync vault keep`) and never shows its secret; a
 // disconnect revokes it at Dropbox and forgets it. Dropbox here is the
@@ -57,25 +59,21 @@ const vault = async (app) => JSON.parse((await app.run(['sync', 'vault', '--json
 const vaultSoon = (app) => vault(app).catch(() => ({}));
 
 describe('the sync vault on datum.day', () => {
-	test('«Add Sync Vault» runs the Allow screen by PKCE and keeps the grant in the CLI, and the widget’s Disconnect revokes it', async () => {
+	test('the Sync widget offers no connect while the vault waits; a connect runs the Allow screen by PKCE and keeps the grant in the CLI, and the widget’s Disconnect revokes it', async () => {
 		const box = dropbox();
 		await withApp(
 			async (app) => {
 				const { page } = app;
 				await app.goto('/sync');
 				await page.locator(`${WIDGET} .actions.add`).waitFor();
-				// No vault kept, so no row.
-				assert.equal(await page.locator(`${WIDGET} .actions.vault`).count(), 0);
+				// No vault kept, so no row; and no app key or Connect Dropbox while «Add Sync Vault» waits (da_jo4qko08).
+				assert.equal(await page.locator(`${WIDGET} .actions.vault, ${WIDGET} .app-key`).count(), 0);
+				assert.equal(await page.locator(WIDGET).getByRole('button', { name: /Dropbox/ }).count(), 0);
 				// The sync relays' line under the name is there only while a vault is (da-yts41).
 				const relays = page.locator(`${WIDGET} .links li.relays`);
 				await page.locator(`${WIDGET} .links li.direct`).waitFor();
 				assert.equal(await relays.count(), 0);
-				// The modal offers each store; Dropbox, with no app key built in, asks for one.
-				await page.locator(`${WIDGET} [data-add="vault"]`).click();
-				const sheet = page.locator('[data-add-vault]');
-				await sheet.locator('[data-store="dropbox"]').click();
-				await sheet.getByLabel('Dropbox app key').fill('the-app-key');
-				await sheet.getByRole('button', { name: 'Continue to Dropbox' }).click();
+				await page.evaluate(() => void window.datum.sync.vault.connect('datum', 'the-app-key'));
 
 				// Back on the page, the widget has exchanged the code and the CLI keeps the grant.
 				await until(() => vaultSoon(app), (v) => v.store === 'dropbox');
@@ -84,8 +82,6 @@ describe('the sync vault on datum.day', () => {
 				assert.ok(!JSON.stringify(v).includes('THE-REFRESH-TOKEN'), 'status shows no secret');
 				const row = page.locator(`${WIDGET} .actions.vault[data-store="dropbox"]`);
 				await row.waitFor();
-				// A vault kept, «Add Sync Vault» goes: Disconnect is the way to another.
-				assert.equal(await page.locator(`${WIDGET} [data-add="vault"]`).count(), 0);
 				assert.match(await page.locator(`${WIDGET} .vault-said`).innerText(), /dbid:vault-test/);
 				assert.equal((await relays.innerText()).trim(), '⤷ 1 sync relay');
 				assert.equal(await relays.locator('.dot').getAttribute('data-on'), 'true');
@@ -138,45 +134,6 @@ describe('the sync vault on datum.day', () => {
 				assert.equal(box.seen.tokens.length + box.seen.revoked, 0);
 			},
 			{ origin: 'https://datum.day', viewport: DESKTOP, prepare: box.prepare }
-		);
-	});
-
-	test('«Add Sync Vault» connects a bucket once its key lists it, kept in the form `connect s3` keeps (da_v9x8za8k)', async () => {
-		const listed = [];
-		const prepare = async (context) => {
-			await context.route('https://s3.example.test/**', (route) => {
-				const req = route.request();
-				const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, PUT, HEAD, DELETE' };
-				if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-				const u = new URL(req.url());
-				listed.push(u.pathname + u.search);
-				if (u.searchParams.get('list-type') !== '2') return route.fulfill({ status: 404, headers: cors, body: '<Error><Code>NoSuchKey</Code></Error>' });
-				return route.fulfill({ status: 200, headers: cors, body: '<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>' });
-			});
-		};
-		await withApp(
-			async (app) => {
-				const { page } = app;
-				await app.goto('/sync');
-				await page.locator(`${WIDGET} [data-add="vault"]`).click();
-				const sheet = page.locator('[data-add-vault]');
-				await sheet.locator('[data-store="s3"]').click();
-				await sheet.getByLabel('Endpoint').fill('https://s3.example.test/');
-				await sheet.getByLabel('Bucket', { exact: true }).fill('the-bucket');
-				await sheet.getByLabel('Folder in the bucket').fill('/datum/');
-				await sheet.getByLabel('Access key id').fill('AKID');
-				await sheet.getByLabel('Secret access key').fill('THE-SECRET');
-				await sheet.getByRole('button', { name: 'Connect' }).click();
-				const row = page.locator(`${WIDGET} .actions.vault[data-store="s3"]`);
-				await row.waitFor();
-				assert.ok(listed.some((l) => l.startsWith('/the-bucket?') && l.includes('prefix=datum%2F')), listed.join('\n'));
-				const v = await vault(app);
-				assert.deepEqual([v.endpoint, v.region, v.bucket, v.prefix], ['https://s3.example.test', 'auto', 'the-bucket', 'datum/']);
-				assert.ok(!JSON.stringify(v).includes('THE-SECRET'), 'status shows no secret');
-				// It says where the key is kept, and that the vault waits for a chain to serve.
-				assert.match(await page.locator(`${WIDGET} .vault-said`).innerText(), /never synced[\s\S]*waits for a sync chain/);
-			},
-			{ origin: 'https://datum.day', viewport: DESKTOP, prepare }
 		);
 	});
 

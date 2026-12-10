@@ -56,10 +56,10 @@ describe('the sync widget’s Add device (da_jo4qko08)', () => {
 					await holdClipboard(page);
 					await app.goto('/sync');
 					const widget = page.locator(WIDGET);
-					// Under the grid, the three modals (da_v9x8za8k), and none of the old ways in.
+					// Under the grid, the two modals, and none of the old ways in.
 					const add = widget.locator('.actions.add[data-db="datum"]');
-					await add.locator('[data-add="vault"]').waitFor();
-					assert.deepEqual(await add.getByRole('button').allInnerTexts(), ['Add device', 'Integrate with AI', 'Add Sync Vault']);
+					await add.getByRole('button', { name: 'Add device' }).waitFor();
+					assert.deepEqual(await add.getByRole('button').allInnerTexts(), ['Add device', 'Integrate with AI']);
 					for (const gone of ['Share write access', 'Share read access', 'Enter code', '+ add device ▾', 'Add agent ▾'])
 						assert.equal(await widget.getByRole('button', { name: gone, exact: true }).count(), 0, gone);
 					await add.getByRole('button', { name: 'Add device' }).click();

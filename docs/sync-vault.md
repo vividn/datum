@@ -187,8 +187,7 @@ it answers no question and proves nothing. It uses the `Store` side of the wire 
   turn a session away as busy. Dropbox's
   `list_folder/longpoll` between ticks is not built: the store's listing offers no change feed (S3 has none), so
   each exchange relists.
-- **datum.day**: the page's sync leader does the HTTP to Dropbox or an S3-compatible bucket (`#lib/vaultSync.ts`, the
-  bucket signed by `#lib/s3.ts`, so it must allow the page's origin by CORS), at each pull and after a
+- **datum.day**: the page's sync leader does the HTTP to Dropbox (`#lib/vaultSync.ts`), at each pull and after a
   write; the CLI on wasm builds, encrypts, opens and applies bundles through hidden commands (`sync vault grant`,
   `sync vault apply`, `sync vault push --stdout`), so the format lives in Rust alone. datum-sync's vault builds
   without its iroh half (its `net` feature) for that.
@@ -238,18 +237,6 @@ The names key never rotates, and is sealed to every holder, filtered or not: so 
 nothing a filtered reader may not learn, and today's (the chain, an audience, an endpoint) do not. A future name
 that would takes a names key per audience instead (ístina's condition). It is never in the folder, a log, `sync
 status --json` or a backup's clear text.
-
-**Built (da_v9x8za8k): datum.day's «Add Sync Vault».** Under the Sync widget's grid, while the page's database keeps
-no store, a third button beside «Add device» and «Integrate with AI» opens a modal (`layout/VaultSheet.svelte`) that
-offers each store the page reaches, Dropbox and an S3-compatible bucket, and says at each step what is stored where:
-the store holds only sealed bundles; this device's grant or key is kept in this browser's copy of the database
-(`vault_store`), never synced or sent to another device; each other device connects its own, the chain carrying the
-names key, so nothing is pasted. Dropbox leaves for the Allow screen (§3.2), asking for an app key while none is built
-in. A bucket takes its endpoint, region (AWS's from its endpoint, else `auto`, as `connect s3` reads it), bucket,
-folder and key, shows the CORS rules the page needs, and is kept only once the key lists it; `keep` puts it in the one
-form `connect s3` keeps, so both pin the same store, and says, as `connect` does, whether the copy holds the names key
-or what it waits for (a chain, a full member, an admin's approval). A vault kept, the row under the grid names it, with
-Disconnect, in the button's place.
 
 `sync status` gains one line: the vault, when it was last pulled and pushed, and what it waits on (the account
 holder's Allow, a key, a member's admit); `--json` carries it as `vault`. A line for each grant not yet revoked
@@ -728,7 +715,7 @@ meets a restore only as it meets one today, within one sandbox.
 
 ### 4.3 The path
 
-1. **Connect.** On a member's device the person connects Dropbox once (datum.day: Sync widget, «Add Sync Vault»;
+1. **Connect.** On a member's device the person connects Dropbox once (datum.day: Sync widget, «Connect Dropbox»;
    CLI: `datum sync vault connect`, the code pasted). The device writes its own grant's `vault_store`, which pins the
    account, and the first epoch of `all`, and pushes. Each other device gets its grant as §3.3 says.
 2. **The code.** «Integrate with AI» / `datum sync chain agent` on a member's device where the account holder clicks Allow:
