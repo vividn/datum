@@ -276,6 +276,9 @@ pub fn edit(args: EditArgs, db: &Db) -> Result<()> {
 /// da-i35uc: a moved instant takes its zone's offset there, as a retime's does,
 /// and a bad zone left keeps the offset it has. A zone the edit changed is
 /// stated, so no guess (da-n79py).
+///
+/// da_y3u2ynto: an offset edited against a zone that resolves is refused, not
+/// stored as typed (`check tz`'s `tz_offset_mismatch`) nor silently replaced.
 #[cfg(feature = "native")]
 fn settle_edited_zone(existing: &Entry, updated: &mut Entry) -> Result<()> {
     let was = existing.at.as_ref();
@@ -287,8 +290,20 @@ fn settle_edited_zone(existing: &Entry, updated: &mut Entry) -> Result<()> {
                 t.timezone
                     .take_if(|zone| datum_parse::time::fixed_offset_minutes(zone).is_some());
             }
-        } else if Some(t.utc) != was.map(|w| w.utc) {
-            t.refresh_offset().ok();
+        } else {
+            let typed = t.offset_minutes;
+            let offset_edited = Some(typed) != was.map(|w| w.offset_minutes);
+            if offset_edited || Some(t.utc) != was.map(|w| w.utc) {
+                t.refresh_offset().ok();
+            }
+            if offset_edited && typed != t.offset_minutes {
+                anyhow::bail!(
+                    "offset_minutes {typed} is not {}'s at that instant ({}): the offset \
+                     follows the zone, so change the zone, or remove it to state an offset alone",
+                    t.timezone.as_deref().unwrap_or_default(),
+                    t.offset_minutes
+                );
+            }
         }
     }
     if updated.at.as_ref().map(|t| &t.timezone) != was.map(|w| &w.timezone) {

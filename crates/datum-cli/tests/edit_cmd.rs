@@ -198,6 +198,33 @@ fn a_moved_instant_takes_its_zones_offset_there() {
     assert_eq!((zone.as_deref(), offset), (Some("America/Chicago"), -300));
 }
 
+/// da_y3u2ynto: the offset follows a zone that resolves, so one edited alone
+/// against it is refused and nothing changes; a bad zone's is the person's.
+#[test]
+fn an_offset_edited_against_its_zone_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let utc = seed_tea(tmp.path());
+
+    let out = edit_tea(
+        tmp.path(),
+        "s|\"offset_minutes\": 120|\"offset_minutes\": 60|",
+    );
+    assert!(!out.status.success(), "{out:?}");
+    assert_eq!(
+        tea_time(tmp.path()),
+        (utc, Some("Europe/Berlin".into()), 120)
+    );
+
+    let tmp = tempfile::tempdir().unwrap();
+    import_tea_in_mars(tmp.path());
+    let out = edit_tea(
+        tmp.path(),
+        "s|\"offset_minutes\": 60|\"offset_minutes\": 120|",
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(tea_time(tmp.path()).2, 120);
+}
+
 /// A zone the edit left stays even where it cannot be read, so a row holding a
 /// bad one still takes a new instant, keeping the offset it has.
 #[test]
