@@ -612,6 +612,21 @@ jobs:
           pnpm exec playwright install --with-deps webkit
           echo "DATUM_TEST_WEBKIT=1" >> "$GITHUB_ENV"
 
+      # Firefox too, where this run reaches a test that launches it
+      # (support/firefox.mjs, da_r50fo0he: a Firefox PWA that never synced, and
+      # no test that ran Firefox). DATUM_TEST_FIREFOX then fails such a test
+      # that cannot launch it, rather than skipping it.
+      - name: Install Firefox, where a selected test launches it
+        if: ${{ steps.browser.outcome == 'success' }}
+        working-directory: web
+        run: |
+          set -euo pipefail
+          if [ -n "${WEBTESTS:-}" ] && [ ! -e "$WEBTESTS/FULL" ]; then
+            [ -s "$WEBTESTS/web.tests" ] && grep -qsE 'firefox' $(cat "$WEBTESTS/web.tests") || { echo "no selected test launches Firefox"; exit 0; }
+          fi
+          pnpm exec playwright install --with-deps firefox
+          echo "DATUM_TEST_FIREFOX=1" >> "$GITHUB_ENV"
+
       # Last, so the browser peak never overlaps the link peak. Four files for
       # every five cores, held to 4, 8 on staging (da-7u6ig, da-rf5em, da_y6f0b626, at the end below). History: at 1, run 800's pnpm test was 46:47,
       # green. At 3, runs 832 and 838 (2026-09-24) were ~35 min and both RED on

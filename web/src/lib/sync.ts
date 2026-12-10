@@ -91,6 +91,9 @@ const HOLD_VERIFY_KEY = 'datum.syncHoldVerify';
 /** While set, the worker's `sync pipe verify` rejects, as a run the database
  * worker failed does: a test's lever for a session that must fail (da-16qzm). */
 const FAIL_VERIFY_KEY = 'datum.syncFailVerify';
+/** While set, the worker's `sync pipe apply` rejects: a test's lever for an
+ * apply that fails, and what the Sync pane says of it (da_r50fo0he). */
+const FAIL_APPLY_KEY = 'datum.syncFailApply';
 const REACHABLE_MS = 60_000;
 /** A shorter `REACHABLE_MS`, in ms: a test's lever for a peer gone offline in seconds (da-aw109). */
 const REACHABLE_KEY = 'datum.syncReachableMs';
@@ -122,6 +125,12 @@ export interface SyncState {
 	notices?: Notice[];
 	/** Its endpoint holds its relay connection (da-aw109). */
 	relayed?: boolean;
+	/** Why it holds none, in words, while it does not (da_r50fo0he). */
+	unrelayed?: string;
+	/** Why its setup or endpoint could not start, while it cannot (da_r50fo0he). */
+	broken?: string;
+	/** How its last session failed, in a sentence, until one ends well (da_r50fo0he). */
+	failed?: string;
 	peers: Record<string, PeerState>;
 }
 
@@ -225,9 +234,10 @@ function syncWorker(): Worker {
 			if (data.argv.includes('apply') && held()) return;
 			if (__DATUM_TEST_LEVERS__ && data.argv.includes('verify') && lever(HOLD_VERIFY_KEY)) return;
 			const gate = data.argv.includes('apply') ? gated().then(() => slowed(data.stdin)) : Promise.resolve();
-			const failed = __DATUM_TEST_LEVERS__ && data.argv.includes('verify') && lever(FAIL_VERIFY_KEY);
+			const fails = data.argv.includes('verify') ? FAIL_VERIFY_KEY : data.argv.includes('apply') ? FAIL_APPLY_KEY : '';
+			const failed = __DATUM_TEST_LEVERS__ && fails && lever(fails);
 			const post = (result: { code: number; stdout: string; stderr: string }) => worker?.postMessage({ ran: data.run, result });
-			void gate.then(() => (failed ? Promise.reject(new Error('failed by datum.syncFailVerify')) : cli(data.argv, data.stdin, true))).then(
+			void gate.then(() => (failed ? Promise.reject(new Error(`failed by ${fails}`)) : cli(data.argv, data.stdin, true))).then(
 				(r) => {
 					// Answered first, so a listener that throws leaves no session waiting.
 					post({ code: r.code, stdout: r.stdout, stderr: r.stderr });
@@ -411,8 +421,13 @@ export class Leader {
 	/** A push that found the peer's own session served here: it goes again once that session ends (da-398aw). */
 	held = new Set<string>();
 	seen = new Map<string, number>();
-	/** Its endpoint held its relay connection when last asked (da-aw109). */
+	/** Its endpoint held its relay connection when last asked (da-aw109), and why not when it did not (da_r50fo0he). */
 	relayed = false;
+	unrelayed?: string;
+	/** Why the last read of its setup, or its endpoint's bind, failed. */
+	broken?: string;
+	/** How the last session failed, with whom. */
+	failed?: string;
 	/** The relay `sync relay` set for this copy, as last read (da-yts41); and the one its endpoint is bound through. */
 	relayUrl?: string;
 	through?: string;
@@ -492,7 +507,9 @@ export class Leader {
 
 	/** Ask whether its endpoint holds its relay connection, and post what it says. */
 	async checkRelay(): Promise<void> {
-		this.relayed = await ask<boolean>(this.db, { op: 'relayed' }).catch(() => false);
+		const why = await ask<string | null>(this.db, { op: 'relayed' }).catch((e: Error) => `its endpoint did not answer: ${e.message}`);
+		this.relayed = why === null;
+		this.unrelayed = why ?? undefined;
 		this.post();
 	}
 
@@ -534,6 +551,10 @@ export class Leader {
 		} catch (e) {
 			this.errors.set(p.endpoint, (e as Error).message);
 			this.erred.set(p.endpoint, Date.now());
+			// A member not reached is offline, as most are most of the time, and one busy or in a
+			// session with this copy already syncs it there: no alarm (da-yts41).
+			const m = (e as Error).message;
+			if (!m.startsWith('could not reach ') && !m.endsWith(CARRIED) && !m.includes('is busy applying')) this.failed = `last sync with ${p.label} failed: ${m}`;
 		} finally {
 			this.busy.delete(p.endpoint);
 			this.applying = undefined;
@@ -638,6 +659,7 @@ export class Leader {
 	done(id: string, report: SyncReport): void {
 		this.seen.set(id, Date.now());
 		this.errors.delete(id);
+		this.failed = undefined;
 		this.reports.set(id, report);
 		this.inStep.set(id, JSON.stringify(report.vector));
 		if (report.got) void this.push().catch(() => {});
@@ -685,7 +707,10 @@ export class Leader {
 		// whose first sync was cut short (da-idw54). It leaves another
 		// session's apply shown: a member refused as busy, mid-join, blanked
 		// the join's count until its next chunk (da-dwm2y).
-		else void this.refresh().catch(() => {});
+		else {
+			this.failed = `last sync failed: ${e.error}`;
+			void this.refresh().catch(() => {});
+		}
 		this.post();
 	}
 
@@ -762,8 +787,8 @@ export class Leader {
 			const trying = !open && this.busy.has(p.endpoint) ? true : undefined;
 			peers[p.endpoint] = { label: p.label, reach, lastSeen, trying, error: this.errors.get(p.endpoint) };
 		}
-		const { db, endpoint, paused, applying, notices, relayed } = this;
-		return { db, endpoint, paused, applying, notices, relayed, peers };
+		const { db, endpoint, paused, applying, notices, relayed, unrelayed, broken, failed } = this;
+		return { db, endpoint, paused, applying, notices, relayed, unrelayed, broken, failed, peers };
 	}
 
 	post(): void {
@@ -789,9 +814,12 @@ async function lead(db: string): Promise<void> {
 		try {
 			await (leader.reading = leader.refresh());
 			leader.read = true;
+			leader.broken = undefined;
 			break;
 		} catch (e) {
 			console.warn(`sync ${db}:`, e);
+			leader.broken = (e as Error).message ?? String(e);
+			leader.post();
 			await new Promise((r) => setTimeout(r, wait));
 		}
 	}

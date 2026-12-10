@@ -24,6 +24,7 @@ const KEYS = [
 	'datum.syncGateApplyAfter',
 	'datum.syncHoldVerify',
 	'datum.syncFailVerify',
+	'datum.syncFailApply',
 	'datum.syncTimeoutS',
 	'datum.syncReachableMs',
 	'datum.syncRelay',

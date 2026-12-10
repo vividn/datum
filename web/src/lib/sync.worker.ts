@@ -82,7 +82,7 @@ async function answer(request: Exclude<SyncRequest, { ran: number }>): Promise<u
 		case 'ticket':
 			return node.ticket(request.secret, request.also, request.about);
 		case 'relayed':
-			return node.relayed();
+			return node.unrelayed() ?? null;
 	}
 }
 

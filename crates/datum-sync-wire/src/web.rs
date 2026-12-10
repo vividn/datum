@@ -541,14 +541,22 @@ impl Node {
         self.ep.id().to_string()
     }
 
-    /// Whether this endpoint holds a connection to its relay now: the sync
-    /// grid's dot for this device (da-aw109).
-    pub fn relayed(&self) -> bool {
-        self.ep
-            .home_relay_status()
-            .get()
+    /// Why this endpoint holds no connection to its relay now, in words, or
+    /// `undefined` while it holds one: the sync grid's dot for this device
+    /// (da-aw109), and what the Sync pane says beside «not connected»
+    /// (da_r50fo0he).
+    pub fn unrelayed(&self) -> Option<String> {
+        let all = self.ep.home_relay_status().get();
+        if all.iter().any(|s| s.is_connected()) {
+            return None;
+        }
+        let failed = all
             .iter()
-            .any(|s| s.is_connected())
+            .find_map(|s| s.last_error().map(|e| format!("{}: {e:#}", s.url())));
+        Some(failed.unwrap_or_else(|| match all.first() {
+            Some(s) => format!("connecting to {}", s.url()),
+            None => "no relay reached yet".into(),
+        }))
     }
 
     /// Where a peer reaches this endpoint, as the JSON `sync_peers` keeps.

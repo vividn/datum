@@ -1120,6 +1120,10 @@
 			<li class="relay" data-relay={relayIs}>
 				⤷ iroh relay {relayIs} → <span class="dot" data-on={onlineNow > 0}></span>{plural(onlineNow, 'online device')}
 			</li>
+			<!-- Why, in words, beside «not connected» alone (da_r50fo0he): the endpoint's start, its relay, the last session. -->
+			{#if cur.chain && ours?.broken}<li class="failure-text" data-sync-trouble="broken">sync could not start: {ours.broken}</li>{/if}
+			{#if relayIs === 'not connected' && ours?.unrelayed}<li class="failure-text" data-sync-trouble="relay">relay: {ours.unrelayed}</li>{/if}
+			{#if cur.chain && ours?.failed}<li class="failure-text" data-sync-trouble="session">{ours.failed}</li>{/if}
 			<li class="direct">⤷ <span class="dot" data-on={DIRECT > 0}></span>{plural(DIRECT, 'device')} (direct connection)</li>
 			{#if syncRelays}<li class="relays">⤷ <span class="dot" data-on="true"></span>{plural(syncRelays, 'sync relay')}</li>{/if}
 		</ul>
