@@ -1365,6 +1365,14 @@ mod tests {
         assert!(msg.contains("not a matcher"), "got: {msg}");
     }
 
+    /// da_ojl950r0: two ids with a space point at the comma list.
+    #[test]
+    fn get_two_ids_with_a_space_points_at_the_comma_list() {
+        let err = parse_argv(&argv(&["get", "di91z", "k3m0p"])).unwrap_err();
+        let msg = format!("{err}");
+        assert!(msg.contains("`datum get di91z,k3m0p`"), "got: {msg}");
+    }
+
     // ─── da-dnnn: `datum flag` ─────────────────────────────────────────
 
     #[test]

@@ -48,8 +48,11 @@ pub(crate) fn parse_get_args(tail: &[&str]) -> Result<GetArgs> {
         match crate::input::parse_matcher_token(tok).map_err(ParseError::InvalidArg)? {
             Some(m) => matchers.push(m),
             None => {
+                // da_ojl950r0: two ids with a space are the likely slip.
+                let first = id_or_slug.as_deref().unwrap_or_default();
                 return Err(ParseError::InvalidArg(format!(
-                    "`datum get` positional '{tok}' is not a matcher (expected k=v, k>v, k~v, or named forms like k=gt=v)"
+                    "`datum get` positional '{tok}' is not a matcher (expected k=v, k>v, k~v, or named forms like k=gt=v); \
+                     for several entries, join them with a comma, no space: `datum get {first},{tok}`"
                 )));
             }
         }
