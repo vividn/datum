@@ -109,6 +109,29 @@ describe('the sync vault on datum.day', () => {
 		);
 	});
 
+	test('an S3 vault is named as its bucket, and Disconnect forgets its key and tells no Dropbox (da_71y0a87k)', async () => {
+		const box = dropbox();
+		await withApp(
+			async (app) => {
+				const { page } = app;
+				const grant = { store: 's3', endpoint: 'https://s3.example.test', region: 'us-east-1', bucket: 'the-bucket', prefix: 'datum/', access_key_id: 'AKID', secret_access_key: 'THE-SECRET' };
+				assert.equal((await app.run(['sync', 'vault', 'keep'], JSON.stringify(grant))).code, 0);
+				await app.goto('/sync');
+				const row = page.locator(`${WIDGET} .actions.vault[data-store="s3"]`);
+				await row.waitFor();
+				assert.equal((await row.locator('.vault-is').innerText()).trim(), 'Vault: S3 bucket the-bucket at https://s3.example.test, under datum/');
+				await row.locator('button.disconnect-vault').click();
+				const dialog = page.locator('dialog.confirm');
+				assert.match(await dialog.innerText(), /forgotten in this browser, not ended: delete it at the provider/);
+				await dialog.getByRole('button', { name: 'disconnect' }).click();
+				await page.locator(`${WIDGET} .actions.vault[data-store="none"]`).waitFor();
+				assert.equal((await vault(app)).store, null);
+				assert.equal(box.seen.tokens.length + box.seen.revoked, 0);
+			},
+			{ origin: 'https://datum.day', viewport: DESKTOP, prepare: box.prepare }
+		);
+	});
+
 	test('an answer this tab did not ask for connects nothing', async () => {
 		await withApp(
 			async (app) => {

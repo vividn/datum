@@ -32,6 +32,16 @@ export interface Vault {
 	store: string | null;
 	account_id?: string;
 	connected?: string;
+	endpoint?: string;
+	bucket?: string;
+	prefix?: string | null;
+}
+
+/** What the vault is, by its store's kind, as the CLI's `sync vault` says it (da_71y0a87k). */
+export function vaultIs(v: Vault): string {
+	if (v.store === 's3') return `S3 bucket ${v.bucket} at ${v.endpoint}${v.prefix ? `, under ${v.prefix}` : ''}`;
+	if (v.store === 'dropbox') return `Dropbox’s app folder${v.account_id ? `, account ${v.account_id}` : ''}`;
+	return v.store ?? '';
 }
 
 const b64url = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -153,10 +163,10 @@ async function revoke(grant: Grant): Promise<void> {
 	if (!ended.ok && ended.status !== 401) throw new Error(`Dropbox could not be told (${ended.status})`);
 }
 
-/** End `db`'s grant at Dropbox and forget it; kept again if Dropbox could not be told. */
-export async function disconnectDropbox(db: string): Promise<void> {
+/** Forget `db`'s grant, a Dropbox one ended there first; kept again if Dropbox could not be told. Any other store's key is only forgotten. */
+export async function disconnectStore(db: string): Promise<void> {
 	const grant = await forgetVault(db);
-	if (!grant) return;
+	if (grant?.store !== 'dropbox') return;
 	try {
 		await revoke(grant);
 	} catch (e) {

@@ -133,7 +133,7 @@
 	import type { TicketAbout } from '#lib/syncProtocol.ts';
 	import { adminKeyOf, approve, approveRecords, createPasskey, NO_PRF, ONE_MORE_TAP, prfOffered, type Tap } from '#lib/passkey.ts';
 	import { account, accountPasskey, provenPasskey, setAccount } from '#lib/account.ts';
-	import { APP_KEY, connectDropbox, disconnectDropbox, finishDropbox, readVault, type Vault } from '#lib/dropbox.ts';
+	import { APP_KEY, connectDropbox, disconnectStore, finishDropbox, readVault, vaultIs, type Vault } from '#lib/dropbox.ts';
 	import { ask, askDeviceName, confirm } from '#lib/confirm.ts';
 	import { cliError, QUIET_MS, settled, type RunResult } from '#lib/run.ts';
 	import {
@@ -891,10 +891,13 @@
 	const connectVault = () => doing(() => connectDropbox(db, APP_KEY || appKey));
 	const disconnectVault = () =>
 		doing(async () => {
-			const words = `Disconnect ${db}’s vault from Dropbox? Its grant is ended at Dropbox and forgotten in this browser. The vault’s files stay in the app folder.`;
+			const dropbox = vault?.store === 'dropbox';
+			const words = dropbox
+				? `Disconnect ${db}’s vault from Dropbox? Its grant is ended at Dropbox and forgotten in this browser. The vault’s files stay in the app folder.`
+				: `Disconnect ${db}’s vault from ${vault ? vaultIs(vault) : 'its store'}? Its key is forgotten in this browser, not ended: delete it at the provider. The vault’s files stay.`;
 			if (!(await confirm(words, 'disconnect'))) return;
-			await disconnectDropbox(db);
-			vaultSaid = 'Disconnected: the grant is ended at Dropbox.';
+			await disconnectStore(db);
+			vaultSaid = dropbox ? 'Disconnected: the grant is ended at Dropbox.' : 'Disconnected: the key is forgotten here; delete it at the provider.';
 			readVaultHere();
 		});
 
@@ -1455,11 +1458,11 @@
 				<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => signInHere(true)}>New passkey</button>
 			{/if}
 		</div>
-		<!-- The sync vault's store (da-ogywr): Dropbox's app folder, its grant kept in this browser alone. -->
+		<!-- The sync vault's store (da-ogywr), named by its kind (da_71y0a87k), its grant kept in this browser alone. -->
 		<div class="actions vault" data-store={vault?.store ?? 'none'}>
 			{#if vault?.store}
-				<span class="vault-is">Vault: Dropbox’s app folder{vault.account_id ? `, account ${vault.account_id}` : ''}</span>
-				<button type="button" class="command disconnect-vault" use:act={'open'} disabled={busy} onclick={disconnectVault}>Disconnect Dropbox</button>
+				<span class="vault-is">Vault: {vaultIs(vault)}</span>
+				<button type="button" class="command disconnect-vault" use:act={'open'} disabled={busy} onclick={disconnectVault}>Disconnect {vault.store === 'dropbox' ? 'Dropbox' : 'vault'}</button>
 			{:else}
 				{#if !APP_KEY}
 					<label class="name app-key">Dropbox app key <input type="text" bind:value={appKey} disabled={busy} spellcheck="false" autocomplete="off" /></label>
