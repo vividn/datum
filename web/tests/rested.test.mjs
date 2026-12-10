@@ -109,3 +109,15 @@ test('rested names the condition that never held', () =>
 		const app = { idle: () => Promise.reject(new Error('never idle')) };
 		await assert.rejects(rested(page, box, { app }), /the CLI never went idle/);
 	}));
+
+// da_c2fftfgf: under held timers a frame never comes, and the read waited on
+// it to node:test's 300 s timeout. The deadline is raced against it.
+test('rested times out when the page\'s frames are held', () =>
+	onPage(async (page, box) => {
+		await page.clock.install();
+		await page.clock.pauseAt(Date.now() + 60_000);
+		const t0 = Date.now();
+		const err = await rested(page, box, { timeout: 1000 }).catch((e) => e);
+		assert.match(String(err), /not at rest after 1000 ms: no animation frame came/);
+		assert.ok(Date.now() - t0 < 5000, `threw ${Date.now() - t0} ms in`);
+	}));

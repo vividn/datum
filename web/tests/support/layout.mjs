@@ -441,6 +441,9 @@ export async function swipe(page, x, y, dx, dy, steps = 6, every, hold = 0) {
 export const PAST_THE_WINDOW_MS = 1500;
 export const pastTheWindow = (page) => page.waitForTimeout(PAST_THE_WINDOW_MS);
 
+/** What `rested`'s read is raced against: the deadline came first. */
+const HELD = Symbol('held');
+
 /**
  * Wait until the page is AT REST (da-otqfq), which is four things:
  * - nothing is moving, for four frames running: at each, no animation runs
@@ -480,7 +483,15 @@ export async function rested(page, locator, { tapped = false, app, timeout = 300
 			await app.idle().catch((e) => {
 				throw new Error(`rested: the CLI never went idle: ${e.message}`);
 			});
-		last = await (locator ? locator.evaluate(still) : page.evaluate(still, null));
+		// Raced against the deadline: under `holdTimers` a frame is a held
+		// timer, and the read would wait on it for good (da_c2fftfgf).
+		let left;
+		const read = locator ? locator.evaluate(still) : page.evaluate(still, null);
+		last = await Promise.race([
+			read,
+			new Promise((resolve) => (left = setTimeout(resolve, Math.max(0, deadline - Date.now()), HELD)))
+		]).finally(() => clearTimeout(left));
+		if (last === HELD) throw new Error(`rested: not at rest after ${timeout} ms: no animation frame came; under holdTimers, drive the page's clock (page.clock.runFor) instead`);
 		if (last === null) return;
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
