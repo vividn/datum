@@ -1095,7 +1095,9 @@ so (da-59hwx), or drained before the order came signs again with the HLC it was
 queued at (`queued`), which the wipe compares (da-m6c4j); a build before that
 reads `hlc` alone and keeps such an op, so its rows differ from a newer copy's
 (`verify MISMATCH`, `sync check` clean on both) until the next wipe, updating or
-not (da-371m8) — and a sender's `{"purged": …}` line after the order filling the
+not (da-371m8); such a build is schema 61 or older, under the sync floor, so no
+current copy sends it an entry op, and only one that took the op before the floor
+rose holds it (da_aw4ij9p8) — and a sender's `{"purged": …}` line after the order filling the
 gaps of a copy behind, below an op it holds of that device or up to the highest seq
 a held op of a chain restore's names in its `deps`, an op its order's signer wrote
 after it that the chain allows: those name a member's scrubbed ops, and a copy
