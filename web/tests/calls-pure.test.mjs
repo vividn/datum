@@ -248,9 +248,10 @@ const SAMPLES = {
 		]
 	],
 	specArgv: [[{ field: 'coffee', verb: 'occur', color: '#123456', description: 'beans', allowed_states: null, state_colors: {} }]],
-	renameArgv: [['phone'], ['phone', MEMBER]],
+	// A label may begin with `-`, as `chain join --label=-desk` takes it (da_jgkauo9e).
+	renameArgv: [['phone'], ['phone', MEMBER], ['-desk']],
 	unsetRenameArgv: [[]],
-	labelCheckArgv: [['kitchen']],
+	labelCheckArgv: [['kitchen'], ['-desk']],
 	userArgv: [['bea'], ['']],
 	expelArgv: [[MEMBER]],
 	newInviteArgv: [[], [true]],

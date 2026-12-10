@@ -397,7 +397,7 @@ export function relayArgv(url: string | null): string[] {
 
 /** This copy's own label, or — given its endpoint — another member's. */
 export function renameArgv(label: string, endpoint?: string): string[] {
-	return ['sync', 'chain', 'rename', ...(endpoint ? [endpoint] : []), label];
+	return ['sync', 'chain', 'rename', '--', ...(endpoint ? [endpoint] : []), label];
 }
 
 /** No label for this copy: every member shows the one assembled from what it runs on (da-xijlw). */
@@ -412,7 +412,7 @@ export function userArgv(user: string): string[] {
 
 /** Whether `label` is one a member may carry, asked before a join: it writes nothing. */
 export function labelCheckArgv(label: string): string[] {
-	return ['sync', 'chain', 'rename', '--check', label];
+	return ['sync', 'chain', 'rename', '--check', '--', label];
 }
 
 /** The device stops syncing; it keeps its copy, and what it wrote stays (da-n0uj1.1). */

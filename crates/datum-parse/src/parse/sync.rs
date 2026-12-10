@@ -898,7 +898,20 @@ fn opts<'a>(
         switches: Vec::new(),
         positional: Vec::new(),
     };
+    // After `--`, every word is a positional: a label may begin with `-` (da_jgkauo9e).
+    let mut ended = false;
     while let Some(t) = rest.next() {
+        if !ended && *t == "--" {
+            ended = true;
+            continue;
+        }
+        if ended {
+            if o.positional.len() == *positionals.end() {
+                return Err(ParseError::InvalidArg(format!("unexpected argument: {t}")));
+            }
+            o.positional.push(t.to_string());
+            continue;
+        }
         let (name, value) = match split_flag(t) {
             FlagSplit::Long(n) if switches.contains(&n) => {
                 o.switches.push(n.to_string());
@@ -1525,6 +1538,24 @@ mod tests {
         assert!(parse_sync_cmd(&["chain", "rename", "abcd", "desk", "--user", "ann"]).is_err());
         assert!(parse_sync_cmd(&["chain", "rename", "abcd", "--unset", "--user", "ann"]).is_err());
         assert!(parse_sync_cmd(&["chain", "rename"]).is_err());
+        // After `--` a label may begin with `-`, as `chain join --label=-desk` takes it (da_jgkauo9e).
+        let check = |argv: &[&str]| match p(argv) {
+            SyncCommand::Rename {
+                who, label, check, ..
+            } => (who, label, check),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            check(&["chain", "rename", "--check", "--", "-desk"]),
+            (None, Some(some("-desk")), true)
+        );
+        assert_eq!(
+            check(&["chain", "rename", "--", "abcd", "-desk"]),
+            (some("abcd"), Some(some("-desk")), false)
+        );
+        assert!(parse_sync_cmd(&["chain", "rename", "--check", "-desk"]).is_err());
+        assert!(parse_sync_cmd(&["chain", "rename", "--", "a", "b", "c"]).is_err());
+        assert!(parse_sync_cmd(&["chain", "rename", "--", "a", "b", "--check"]).is_err());
         assert_eq!(
             p(&["refold", "--dry-run"]),
             SyncCommand::Refold {
