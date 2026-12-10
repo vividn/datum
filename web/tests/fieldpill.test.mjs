@@ -1002,7 +1002,13 @@ describe('a field pill under a selected hid is context', () => {
 			await page.keyboard.press('Escape');
 			await fieldPill(page).waitFor({ state: 'detached' });
 			assert.equal(await hidPill(page).count(), 1, 'the first Escape took the hid too');
-			await page.keyboard.press('Escape');
+			// The refs landing between the key and its peel relabel the hid pill,
+			// a new object saying the same line: the key still peels (da_zttv8pu7).
+			await page.evaluate((box) => {
+				document.querySelector(box).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+				const { bar } = window.datum;
+				bar.setPills(bar.pills().map((p) => ({ ...p, sections: p.sections?.map((s) => ({ ...s, text: '_1' })) })));
+			}, BOX);
 			await hidPill(page).waitFor({ state: 'detached' });
 			assert.deepEqual(app.errors, []);
 		});

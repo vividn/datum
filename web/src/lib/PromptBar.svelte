@@ -397,9 +397,12 @@
 			return;
 		}
 		if (document.querySelector('dialog:modal')) return;
-		const was = [$pills, $text];
+		// What the line SAYS, not its objects: the refs landing relabel the hid
+		// pill as a new one, and a peel skipped for that left the key unheard.
+		const line = () => JSON.stringify([$pills.map((p) => [p.id, p.text, !!p.locked]), $text]);
+		const was = line();
 		setTimeout(() => {
-			if (!event.defaultPrevented && was[0] === $pills && was[1] === $text) peel();
+			if (!event.defaultPrevented && was === line()) peel();
 		});
 	}
 
