@@ -847,9 +847,12 @@
 	/**
 	 * The entry's time tapped: the cursor pointed at its `at`, to the second,
 	 * so the bar holds its absolute time pill. A period's `at` is its END.
+	 * The entry is let go and the time alone kept, unless its pill is locked
+	 * (da_bmvqth5y).
 	 */
 	function toTime(e: Record<string, unknown>) {
 		pointAt({ at: new Date((e.at as { utc: string }).utc), step: 1 });
+		if (!hidOpener?.locked) unselect();
 	}
 
 	// ---- a field OPEN, in collect's rows (da-r48y9) ------------------------

@@ -743,14 +743,27 @@ describe('collect', () => {
 				// Its own card: the box takes the new hid at once, and draws mood's card until work's is read (da-uznbv).
 				await page.locator(`${ENTRY} [data-card="${work.hid}"] [data-entry-time]`).click();
 				await page.waitForFunction(() => document.querySelector('.prompt-bar .pill.time')?.innerText.includes('14:20:30'));
-				// Back takes the entry's pill and leaves the time's; a coffee tap logs at once with it.
-				await page.locator(`${ENTRY} [data-back]`).click();
+				// da_bmvqth5y: the entry is let go, the time alone kept; a coffee tap logs at once with it.
+				await page.locator(ENTRY).waitFor({ state: 'detached' });
+				assert.deepEqual((await barPills(page)).map((p) => p.split(':')[0]), ['time']);
 				await page.locator(`${VIEW} [data-field="coffee"]`).click();
 				await page.waitForFunction(() => document.querySelectorAll('.prompt-bar .pill').length === 0);
 				await app.idle();
 				const [coffee] = JSON.parse((await app.run(['tail', 'coffee', '-n', '1', '--json'])).stdout).rows;
 				assert.equal(typeof work.time, 'string', 'a tail row carries its instant as time');
 				assert.equal(coffee.time, work.time);
+			});
+		});
+
+		// da_bmvqth5y. vividn, 2026-12-10: «deselect the entry and switch to just having the time (unless the entry pill is locked)».
+		test('its time tapped with the entry pill locked keeps the entry selected beside the time', async () => {
+			await selected(async ({ page }, hid) => {
+				await page.locator('.prompt-bar .pill.hid button.lock').click();
+				await page.waitForFunction(() => window.datum.bar.pills().find((p) => p.kind === 'hid')?.locked);
+				await page.locator(`${ENTRY} [data-entry-time]`).click();
+				await page.locator('.prompt-bar .pill.time').waitFor();
+				assert.deepEqual((await barPills(page)).map((p) => p.split(':')[0]).sort(), ['hid', 'time']);
+				assert.equal(await page.locator(`${ENTRY} [data-card="${hid}"]`).count(), 1, 'the card still shows');
 			});
 		});
 
