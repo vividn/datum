@@ -24,6 +24,7 @@ use crate::render::{
 };
 use datum_parse::input::data_args::DataArgs;
 use datum_parse::input::{Show, TimeArgs};
+use datum_parse::spec_keys::parse_key_decl;
 
 /// `--verb V` read, or refused naming the four and where they are explained.
 pub(crate) fn parse_verb(raw: &str) -> Result<Action> {
@@ -206,8 +207,13 @@ fn status_one(args: SpecSetArgs, db: &Db) -> Result<()> {
 /// so a list with one refused writes nothing (da-bidys).
 pub fn finish(args: FinishArgs, db: &Db) -> Result<()> {
     let now = status_time(&args.time)?;
-    let data = finish_data(&args, &now)?;
-    let fields: Vec<&str> = args.field.split(',').collect();
+    let (data, values) = finish_data(&args, &now)?;
+    let fields = args
+        .field
+        .split(',')
+        .map(|f| super::log_core::compound_field(f.to_string(), &args.field_keys, &values))
+        .collect::<Result<Vec<String>>>()?;
+    let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
     for field in &fields {
         anyhow::ensure!(
             *field != TIMEZONE_FIELD,
@@ -252,14 +258,33 @@ pub fn finish(args: FinishArgs, db: &Db) -> Result<()> {
 /// The data a FINISHED row carries (da_8fg82ovh): `-k` slots and `K=V`
 /// words read as a log reads them. A key that is a column of the row (its
 /// state, time, duration, field) is refused: the finish places those.
-fn finish_data(args: &FinishArgs, now: &DatumTime) -> Result<Option<serde_json::Value>> {
-    let data = datum_parse::input::data_args::handle_data_args(&DataArgs {
+/// An `-F` key's value names the field and leaves the data, as a log's
+/// does (da_ozl2v3x6); returned beside it for [`compound_field`].
+///
+/// [`compound_field`]: super::log_core::compound_field
+type FieldValues = Vec<(String, Option<String>)>;
+fn finish_data(
+    args: &FinishArgs,
+    now: &DatumTime,
+) -> Result<(Option<serde_json::Value>, FieldValues)> {
+    let mut data = datum_parse::input::data_args::handle_data_args(&DataArgs {
         data: args.data.clone(),
-        keys: args.keys.clone(),
+        keys: args.field_keys.iter().chain(&args.keys).cloned().collect(),
         base: Some(now.clone()),
         time_flags: Some(args.time.clone()),
         ..DataArgs::default()
     })?;
+    let kept: Vec<&str> = args.keys.iter().map(|k| parse_key_decl(k).0).collect();
+    let values = args
+        .field_keys
+        .iter()
+        .map(|k| parse_key_decl(k).0)
+        .filter(|k| !kept.contains(k))
+        .map(|k| {
+            let v = super::log_core::datum_value_to_slug_string(data.remove(k).as_ref());
+            (k.to_string(), (!v.is_empty()).then_some(v))
+        })
+        .collect();
     let mut held = Some(serde_json::Value::Object(data.clone()));
     super::log_core::extract_reserved_columns(&mut held)?;
     let kept = held.as_ref().and_then(|v| v.as_object());
@@ -276,7 +301,10 @@ fn finish_data(args: &FinishArgs, now: &DatumTime) -> Result<Option<serde_json::
             .collect::<Vec<_>>()
             .join(", ")
     );
-    Ok((!data.is_empty()).then_some(serde_json::Value::Object(data)))
+    Ok((
+        (!data.is_empty()).then_some(serde_json::Value::Object(data)),
+        values,
+    ))
 }
 
 /// A status row's echo, as any log's (da-te4id): `TRACK` and the verb's glyph,

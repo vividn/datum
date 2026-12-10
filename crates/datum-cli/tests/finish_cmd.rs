@@ -213,3 +213,32 @@ fn a_finish_carries_data() {
     assert!(format!("{err:#}").contains("state="), "{err:#}");
     assert_eq!(db.entries_for_field("e", None).unwrap().len(), 1);
 }
+
+/// da_ozl2v3x6: `-F K` names the field as a log's does, `<field>__<K's
+/// value>`, so an alias finishes the field its argument names; the value
+/// names the field and is no data, and an unknown field is still refused.
+#[test]
+fn a_finish_takes_a_field_key() {
+    let db = fresh_db();
+    run_cli(&["moment", "issue__x", "-y"], &db).unwrap();
+    run_cli(
+        &[
+            "alias",
+            "set",
+            "idone",
+            "finish issue -F issue_id -k comment=",
+        ],
+        &db,
+    )
+    .unwrap();
+    run_cli(&["idone", "x", "merged"], &db).unwrap();
+    let rows = db.entries_for_field("issue__x", None).unwrap();
+    let row = rows
+        .iter()
+        .find(|e| e.state == Some(json!(FINISHED_STATE_VALUE)))
+        .expect("a FINISHED row");
+    assert_eq!(row.data, Some(json!({"comment": ["merged"]})));
+
+    let err = run_cli(&["idone", "y"], &db).unwrap_err();
+    assert!(format!("{err:#}").contains("issue__y"), "{err:#}");
+}

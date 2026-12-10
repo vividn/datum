@@ -27,7 +27,8 @@ pub(crate) fn parse_status(tail: &[&str], track: bool) -> Result<Box<SpecSetArgs
 }
 
 /// `finish F`: the field, its time flags, and data as a log takes it,
-/// `-k` slots and the words after the field (da_8fg82ovh).
+/// `-k` slots and the words after the field (da_8fg82ovh), and `-F` as a
+/// log's (da_ozl2v3x6).
 pub(crate) fn parse_finish(tail: &[&str]) -> Result<Box<FinishArgs>> {
     let times = super::flag::moment_time_flags(|t: &mut crate::input::TimeArgs| t);
     let mut out = FinishArgs::default();
@@ -52,9 +53,18 @@ pub(crate) fn parse_finish(tail: &[&str]) -> Result<Box<FinishArgs>> {
                 out.keys.push(v.to_string());
                 i += 1;
             }
+            FlagSplit::Short('F') | FlagSplit::Long("field-key") => {
+                let (v, ni) = take_value(tail, i, None, "-F")?;
+                out.field_keys.push(v.to_string());
+                i = ni;
+            }
+            FlagSplit::ShortAttached('F', v) | FlagSplit::LongAttached("field-key", v) => {
+                out.field_keys.push(v.to_string());
+                i += 1;
+            }
             _ => {
                 return Err(ParseError::InvalidArg(format!(
-                    "finish takes a field, time flags and data, not '{}': `datum setup` changes its spec",
+                    "finish takes a field, -F, time flags and data, not '{}': `datum setup` changes its spec",
                     tail[i]
                 )))
             }

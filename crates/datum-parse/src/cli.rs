@@ -1806,7 +1806,7 @@ pub enum MetaCommand {
 /// standard time-flag group (`-t`/`-d`/`-y`/`-q`/`-z`) places the
 /// flag at a specific moment, including back-dated. The optional
 /// comment becomes the flag's payload.
-/// `datum finish F[,…] [-k K]… [K=V | V]… [-y/-q/-d/-t/-z]`: the time
+/// `datum finish F[,…] [-F K]… [-k K]… [K=V | V]… [-y/-q/-d/-t/-z]`: the time
 /// flags place the FINISHED row, and `-k` slots and the words after the
 /// field are its data, as a log's (da_8fg82ovh).
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -1816,6 +1816,9 @@ pub struct FinishArgs {
     pub time: TimeArgs,
     /// `-k K` / `-k K=` / `-k K=DEFAULT`, in order.
     pub keys: Vec<String>,
+    /// `-F K`: a slot whose value appends `__<value>` to the field, as on a
+    /// log (da_ozl2v3x6). Its slots come before `-k`'s.
+    pub field_keys: Vec<String>,
     /// The words after the field: `K=V`, or a value filling a slot.
     pub data: Vec<String>,
 }
