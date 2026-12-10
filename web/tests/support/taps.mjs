@@ -489,7 +489,9 @@ const SKIP = {
 	'page: settings › page: Sign in with a passkey':
 		"the gear's door to the same sign-in: the browser's passkey sheet, no modal of the page's (syncaccount.test.mjs signs in by it)",
 	'page: settings › page: Reset default layouts › page: reset':
-		'writes over a saved layout of a name datum ships, and the seeded page has saved none'
+		'writes over a saved layout of a name datum ships, and the seeded page has saved none',
+	'page: settings › page: Settings › settings: Factory reset… › page: Reset everything':
+		'acts only with `reset` typed, and then deletes every database the walk runs on (factoryreset.test.mjs types it)'
 };
 
 /**

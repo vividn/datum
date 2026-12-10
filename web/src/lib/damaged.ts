@@ -84,3 +84,25 @@ export function reset(db: string): Promise<void> {
 		}
 	});
 }
+
+/**
+ * Everything datum.day keeps in this browser gone — OPFS whole, local and
+ * session storage, IndexedDB — and the page loaded at `home`, a first visit
+ * (da_ojmb8d8s). The files' lock is held until the page goes, so no command
+ * here makes a file again; the service worker's cache stays, the app installed.
+ */
+export function wipeAll(home: string): Promise<void> {
+	return withDir(async () => {
+		const root = await navigator.storage.getDirectory();
+		for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true });
+		localStorage.clear();
+		sessionStorage.clear();
+		const idb = (await indexedDB.databases?.().catch(() => [])) ?? [];
+		// Blocked by this tab's own connection, it is deleted as the page goes.
+		await Promise.all(
+			idb.map(({ name }) => name && new Promise((done) => Object.assign(indexedDB.deleteDatabase(name), { onsuccess: done, onerror: done, onblocked: done })))
+		);
+		location.replace(home);
+		await new Promise(() => {});
+	});
+}

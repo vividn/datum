@@ -216,6 +216,11 @@ export function canLeaveArgv(): string[] {
 	return ['sync', 'chain', 'leave', '--alone', '--dry-run'];
 }
 
+/** A database's live entries, meta left out: one number. */
+export function countArgv(): string[] {
+	return ['count'];
+}
+
 export function leaveArgv(force = false): string[] {
 	return ['sync', 'chain', 'leave', ...(force ? ['--force'] : [])];
 }

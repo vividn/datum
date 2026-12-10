@@ -11,7 +11,9 @@
 	import { untrack } from 'svelte';
 	import { browser } from '$app/env';
 	import Pane from '#lib/Pane.svelte';
+	import { resolve } from '$app/paths';
 	import { act } from '#lib/act.ts';
+	import { factoryReset } from '#lib/factoryReset.ts';
 	import { fieldArgv } from '#lib/calls.ts';
 	import { run } from '#lib/run.ts';
 	import { press } from './engine.js';
@@ -45,6 +47,13 @@
 			// Not the JSON asked for (a process killed mid-write): the button stays as it was.
 		}
 	}
+
+	/** Why the last factory reset stopped short (another tab holding the files), until the next press. */
+	let failed = $state('');
+	const reset = () => {
+		failed = '';
+		factoryReset(resolve('/')).catch((e: Error) => (failed = e.message));
+	};
 </script>
 
 <Pane title="settings">
@@ -64,11 +73,24 @@
 		<label><input type="checkbox" data-setting="wrap" bind:checked={$wrapTabs} /> Wrap tabs when swiping</label>
 		<p>On this device, a swipe past the last tab goes to the first, and past the first to the last.</p>
 	</section>
+	<section class="setting reset">
+		<button type="button" class="command" data-setting="reset" use:act={'open'} onclick={reset}>Factory reset…</button>
+		<p>Leaves every sync chain, signs out, and deletes every database and all datum.day keeps in this browser: a first visit again. Asks first, naming what goes.</p>
+		{#if failed}<p class="failure">{failed}</p>{/if}
+	</section>
 </Pane>
 
 <style>
 	.setting {
 		margin: 0 0 1rem;
+	}
+	.reset {
+		margin-top: 2.5rem;
+		padding-top: 1rem;
+		border-top: 1px solid var(--rule);
+	}
+	.reset .failure {
+		color: var(--error);
 	}
 	.setting p {
 		margin: 0.3rem 0 0;
