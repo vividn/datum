@@ -332,7 +332,7 @@
 					<details class="cors">
 						<summary>{cors.summary}</summary>
 						<p class="quiet">{cors.note}</p>
-						<pre data-cors>{cors.rules(location.origin)}</pre>
+						<pre class="selectable" data-cors>{cors.rules(location.origin)}</pre>
 					</details>
 				{/if}
 				<fieldset>

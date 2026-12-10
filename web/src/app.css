@@ -140,6 +140,39 @@ body {
 	overscroll-behavior: none;
 }
 
+/* NOTHING SELECTS BUT WHAT IS READ (da_i9dumalo). vividn, 2026-12-06: «the
+   sane default of almost everything should be not to allow selecting text.
+   Only text input boxes, or longer text widgets (like welcome screen, or
+   text widgets) should have selectable text». So a long press on a button,
+   a pill or a picture selects nothing and raises no iOS callout, and what
+   is read opts back in with `.selectable`: the welcome, a text widget, the
+   docs, help and the tutorial's prose, the CLI's output and history, the
+   tail table. A field to type in says `text` itself, not by inheriting it:
+   iOS Safari has refused typing into an input under an unselectable
+   ancestor. A button stays unselectable inside a selectable region: it is
+   pressed and held, never read, so a hold in the output takes no word of it.
+   An element that selects as a whole (`user-select: all`, a code to copy)
+   wears `.selectable` too: its own rule outranks the class's `text`, and
+   the class gives it back the iOS callout that carries Copy. */
+:root {
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+}
+input,
+textarea,
+[contenteditable]:not([contenteditable='false']),
+.selectable {
+	user-select: text;
+	-webkit-user-select: text;
+	-webkit-touch-callout: default;
+}
+button {
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+}
+
 body {
 	margin: 0;
 	font-family: monospace;
@@ -258,8 +291,6 @@ button.command {
 	min-height: 24px;
 	white-space: nowrap;
 	cursor: pointer;
-	user-select: none;
-	-webkit-user-select: none;
 	touch-action: manipulation;
 }
 /* The double outline: a tap that changes the database (#lib/act.ts). A

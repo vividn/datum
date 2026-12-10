@@ -39,7 +39,7 @@
 	});
 </script>
 
-<div class="guide" data-guide={name} use:wireActions={lead + rest}>
+<div class="guide selectable" data-guide={name} use:wireActions={lead + rest}>
 	{@html lead}
 	{#if name === PAGE}
 		<p class="commands">

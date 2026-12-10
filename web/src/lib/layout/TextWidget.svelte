@@ -143,7 +143,7 @@
 	{:else if text.trim()}
 		<!-- The click is a «tap to keep» button's, which a key presses as any button's. -->
 		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-		<div class="text" use:wireActions={html} onclick={tapped}>{@html html}</div>
+		<div class="text selectable" use:wireActions={html} onclick={tapped}>{@html html}</div>
 		{#if refused}<p class="refused" role="alert">Not kept: {refused}</p>{/if}
 	{:else}
 		<p class="quiet">A text widget: Modify, in its menu, to write its markdown.</p>

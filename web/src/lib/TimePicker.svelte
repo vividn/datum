@@ -236,7 +236,6 @@
 		width: 100%;
 		max-width: 14rem;
 		touch-action: none;
-		user-select: none;
 		cursor: pointer;
 	}
 

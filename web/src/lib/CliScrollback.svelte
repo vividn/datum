@@ -216,7 +216,7 @@
 	     Keyed by the entry itself, not its position: newest-first puts every
 	     new command at position 0, and a key by index rebuilt the whole
 	     scrollback on each one (review on #33). -->
-	<div class="entries" data-columns={columns} style:--columns={columns} style:--gap="{GAP}px">
+	<div class="entries selectable" data-columns={columns} style:--columns={columns} style:--gap="{GAP}px">
 		{#each entries as entry, i (entry)}
 			<div class="entry" class:ruled={ruled[i]} class:whole={wide[i]} data-ran={entry.ranAt}>
 				<!-- The row itself is `CliEntry.svelte`, which the bar's

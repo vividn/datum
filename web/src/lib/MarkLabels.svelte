@@ -274,7 +274,6 @@
 
 	.sample-label {
 		cursor: grab;
-		user-select: none;
 		paint-order: stroke;
 		stroke: #000;
 		stroke-width: 2;

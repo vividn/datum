@@ -3349,8 +3349,6 @@
 		pointer-events: auto;
 		touch-action: none;
 		cursor: pointer;
-		user-select: none;
-		-webkit-user-select: none;
 	}
 
 	.nowview-handles {
@@ -3383,8 +3381,6 @@
 		background: none;
 		cursor: grab;
 		touch-action: none;
-		user-select: none;
-		-webkit-user-select: none;
 		z-index: 2;
 	}
 	.vertical .handle {
@@ -3437,8 +3433,6 @@
 		height: 0;
 		z-index: 12;
 		touch-action: none;
-		user-select: none;
-		-webkit-user-select: none;
 	}
 	.notch {
 		position: absolute;

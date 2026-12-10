@@ -160,7 +160,7 @@
 	{/if}
 	<!-- The clicks are its links', which a key reaches as a link. -->
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-	<article class="doc" data-doc={path} onclick={clicked}>{@html html}</article>
+	<article class="doc selectable" data-doc={path} onclick={clicked}>{@html html}</article>
 </Pane>
 
 <style>

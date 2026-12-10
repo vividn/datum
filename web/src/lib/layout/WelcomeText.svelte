@@ -42,7 +42,7 @@
 	};
 </script>
 
-<div class="welcome">
+<div class="welcome selectable">
 	<h1 class="name">datum</h1>
 	<p class="motto">Record your life, cultivate awareness, and confront the truth.</p>
 	<p>Track what matters to you. Pay attention, record it here, and see your days as they really were.</p>

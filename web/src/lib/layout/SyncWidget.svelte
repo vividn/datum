@@ -993,7 +993,7 @@
 					<p class="done">{approval.done}</p>
 				{:else if approval.code}
 					<p>This browser holds no copy of that chain’s database. Paste this at the prompt that asked:</p>
-					<code class="code">{approval.code}</code>
+					<code class="code selectable">{approval.code}</code>
 				{/if}
 				<div class="actions">
 					{#if !approval.done && !approval.code}
@@ -1009,7 +1009,7 @@
 				<p class="head">Sign in a datum CLI?</p>
 				<p>The CLI that printed this link gets your account: it joins your account’s chains and reads which they are. It keeps no key that signs for the account: adding or expelling a device asks your passkey each time.</p>
 				<p class="only">
-					Only if you ran <code>datum sync login</code> yourself, just now, and it shows the code <code class="code">{loginCode($loggingIn)}</code>.
+					Only if you ran <code>datum sync login</code> yourself, just now, and it shows the code <code class="code selectable">{loginCode($loggingIn)}</code>.
 					If someone sent you this link, close it.
 				</p>
 				<div class="actions">

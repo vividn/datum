@@ -101,7 +101,7 @@
 </div>
 
 <p class="report">
-	<code class="pair">{pair}</code>
+	<code class="pair selectable">{pair}</code>
 	{#if canCopy}
 		<button type="button" class="tool" use:act={'copy'} onclick={copy}>{copied ? 'copied' : 'copy'}</button>
 	{/if}

@@ -23,7 +23,7 @@
 </script>
 
 <div class="copyable">
-	<pre>{text}</pre>
+	<pre class="selectable">{text}</pre>
 	<button type="button" use:act={'copy'} aria-label={label} title={label} onclick={copy}
 		><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"
 			><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 3.5V3a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5" /></svg

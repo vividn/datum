@@ -545,7 +545,7 @@
 		     is the swipe strip's reach, `data-strip-reach` (da-2rk14,
 		     PaneFrame.svelte): a swipe there that goes across first moves the
 		     root's tab. -->
-		<div class="section output" class:unseen={$shown === 0} data-strip-reach>
+		<div class="section output selectable" class:unseen={$shown === 0} data-strip-reach>
 			<!-- The × and the strip, with ONE right edge: the section's padding
 			     is outside it, so nothing of the × shows past the strip at rest. -->
 			<div class="pull">

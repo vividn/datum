@@ -62,7 +62,7 @@
 
 <Pane title="help">
 	{#if $explained}
-		<div bind:this={box} bind:clientWidth={width}>
+		<div class="selectable" bind:this={box} bind:clientWidth={width}>
 			<button type="button" class="front" onclick={() => explained.set(null)}>← front page</button>
 			<h3 class="asked">{$explained.title}</h3>
 			{#if $explained.guide}

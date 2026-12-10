@@ -81,11 +81,6 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		/* A held press must not also select the label or raise the platform's
-		   text callout, on touch least of all. */
-		user-select: none;
-		-webkit-user-select: none;
-		-webkit-touch-callout: none;
 		touch-action: manipulation;
 		min-height: 24px;
 		font: inherit;

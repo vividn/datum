@@ -1527,18 +1527,6 @@
 		pointer-events: auto;
 	}
 
-	/* The title and the tabs are HELD, not read (da-efr4i): a long press on
-	   one must not also select its words or raise the platform's text
-	   callout. The collect widget says the same of its buttons, for the same
-	   gesture. The pane's CONTENT is untouched — selecting and copying what
-	   a pane shows is the whole reason the web re-renders at all. */
-	.titlebox,
-	.tabs {
-		user-select: none;
-		-webkit-user-select: none;
-		-webkit-touch-callout: none;
-	}
-
 	/* «I want it to be fully in the corner so it is aligned with both the
 	   horizontal and vertical borders» (vividn, 2026-09-22, da-lihui,
 	   overruling da-fphjw's «push it into the corner more», which left it
@@ -2025,7 +2013,6 @@
 		font-size: 0.78rem;
 		line-height: 1;
 		white-space: nowrap;
-		user-select: none;
 		touch-action: none;
 		transition: background-position var(--slide) ease-out;
 	}

@@ -1218,7 +1218,7 @@
 			<button type="button" class="home" title="back to now" style:top="{headPx}px" onclick={jump}>now ↑</button>
 		</div>
 	{/if}
-	<table class:held={widths !== null} style:width={widths ? `${widthsIn}px` : null} data-keeps-place>
+	<table class="selectable" class:held={widths !== null} style:width={widths ? `${widthsIn}px` : null} data-keeps-place>
 		<colgroup>
 			{#each cols as key (key)}
 				<col style:width={widths && key !== 'state' ? `${widths[key]}px` : null} />

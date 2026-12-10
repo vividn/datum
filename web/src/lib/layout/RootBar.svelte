@@ -751,12 +751,6 @@
 	/* A tab being dragged (da-w19ny) rides over the others, and the tab it
 	   would land beside wears an accent line on that side. Inset, because
 	   the strip clips: the first tab's outer edge is the strip's. */
-	.tabs {
-		-webkit-user-select: none;
-		user-select: none;
-		-webkit-touch-callout: none;
-	}
-
 	.tabs :global([data-dragging]) {
 		position: relative;
 		z-index: 1;
