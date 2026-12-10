@@ -503,10 +503,18 @@ jobs:
       # staging's full run tests the rest. A migration selects the tests that
       # upgrade a file (da-ako1r), and beside nothing else the web reads, only
       # them, with no need of the map. A push runs everything.
+      #
+      # Unless asked, the map is not what a PR runs (da-6akb0qt1): the narrow
+      # rule runs the test files it adds or edits, those naming a changed
+      # web/src or support file (one hop) or a module importing it (two), and leaves the rest to
+      # staging's full run (vividn, 2026-12-10: «staging can catch the full run
+      # a lot more gracefully»). The `web-tests/all` label, or a `Web-Tests: all`
+      # trailer on a commit, selects by the map as above.
       - name: Which web tests can this change reach?
         if: env.WEB == '1' && github.event_name == 'pull_request'
         env:
           BASE: ${{ github.base_ref }}
+          DATUM_WEB_TESTS: ${{ contains(github.event.pull_request.labels.*.name, 'web-tests/all') && 'all' || '' }}
         run: |
           set -uo pipefail
           sel="$RUNNER_TEMP/web-tests" map="$RUNNER_TEMP/testmap-web.json"

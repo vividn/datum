@@ -25,8 +25,12 @@ import {
 	hunksOf,
 	linesOf,
 	linesThatCount,
+	importersOf,
+	importsOf,
+	namedBy,
 	narrowing,
 	ours,
+	readersOf,
 	sourceAt,
 	toMapLines
 } from '../scripts/testmap.mjs';
@@ -409,12 +413,15 @@ test('the skip rule takes the innermost function, the whole file outside any, an
 	assert.deepEqual(narrowing(map, () => [])('tests/support/s.mjs', ['tests/deep.test.mjs']), ['tests/deep.test.mjs']);
 });
 
-/** `select` run in a throwaway repository whose PR branch makes `edit` to a.ts: its web.tests and stdout, for a map holding `functions` or none. */
-function selected(t, edit) {
+/**
+ * `select` run in a throwaway repository whose PR branch makes `edit` to a.ts: its web.tests and stdout, for a map
+ * holding `functions` or none. By the map unless `narrow`; `texts` the test files' own, `trailer` a line ending the PR's commit.
+ */
+function selected(t, edit, { narrow = false, texts = {}, trailer = '' } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), 'datum-skip-'));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const work = join(dir, 'work');
-	const env = { ...process.env, GIT_DIR: undefined, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', CI: '1' };
+	const env = { ...process.env, GIT_DIR: undefined, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', CI: '1', DATUM_WEB_TESTS: undefined, ...(!narrow && { DATUM_WEB_TESTS: 'all' }) };
 	const git = (...a) => execFileSync('git', a, { cwd: work, env, encoding: 'utf8' }).trim();
 	const put = (path, text) => {
 		mkdirSync(dirname(join(work, path)), { recursive: true });
@@ -425,13 +432,13 @@ function selected(t, edit) {
 	mkdirSync(join(work, 'web/scripts'), { recursive: true });
 	copyFileSync(fileURLToPath(new URL('../scripts/testmap.mjs', import.meta.url)), join(work, 'web/scripts/testmap.mjs'));
 	put(`web/${SOURCE}`, TEXT);
-	for (const f of Object.keys(FILES)) put(`web/${f}`, '');
+	for (const f of Object.keys(FILES)) put(`web/${f}`, texts[f] ?? '');
 	git('add', '.');
 	git('commit', '-q', '-m', 'base');
 	const commit = git('rev-parse', 'HEAD');
 	git('checkout', '-q', '-b', 'pr');
 	put(`web/${SOURCE}`, edit(TEXT));
-	git('commit', '-qam', 'pr');
+	git('commit', '-qam', `pr${trailer && `\n\n${trailer}`}`);
 	return (functions = FUNCTIONS) => {
 		const mapPath = join(dir, 'map.json');
 		writeFileSync(mapPath, JSON.stringify({ commit, files: FILES, always: [], ...(functions && { functions }) }));
@@ -462,4 +469,96 @@ test('a skip rule that fails selects by file and says so', (t) => {
 	const { tests, stdout } = selected(t, (s) => s.replace('return x;', 'return x + 1;'))({});
 	assert.deepEqual(tests, BY_FILE);
 	assert.match(stdout, /::warning::the skip rule failed, so this selects by file/);
+});
+
+// The narrow rule (da-6akb0qt1): #2474 changed draft.ts and shell.ts, which nearly every test reaches, and its PR ran
+// 271 of 317 web test files. A PR runs what it adds or edits, what names a changed file, and what names a file importing
+// it (vividn, 2026-12-10: two of twelve staging reds were two hops out); staging, the rest.
+const NEAR = {
+	'tests/near.test.mjs': "import { mount } from '../src/lib/a.ts';\nimport { x } from '#lib/b.ts';",
+	'tests/far.test.mjs': "import { s } from './support/s.mjs';",
+	'tests/reads.test.mjs': "const at = new URL('../src/lib/c.svelte', import.meta.url);\nconst t = readFileSync(at, 'utf8');",
+	'tests/tree.test.mjs': "for (const f of readdirSync(src)) readFileSync(join(src, f), 'utf8');"
+};
+/** far.test.mjs → s.mjs → t.mjs → a.ts, and near.test.mjs → b.ts → d.ts → e.svelte. */
+const MODULES = {
+	'tests/support/s.mjs': "import { t } from './t.mjs';",
+	'tests/support/t.mjs': "import { a } from '../../src/lib/a.ts';",
+	'src/lib/a.ts': '',
+	'src/lib/b.ts': "import { d } from './d.js';",
+	'src/lib/d.ts': "import E from './e';",
+	'src/lib/e.svelte': ''
+};
+const NEAR_TESTS = [...Object.keys(NEAR), ...READS_TESTS].sort();
+const near = (changed) =>
+	choose({ changed, tests: NEAR_TESTS, readers: readersOf(NEAR_TESTS, (t) => NEAR[t] ?? ''), importers: importersOf(Object.keys(MODULES), (f) => MODULES[f]) });
+
+test('a test names what it imports, by path or #lib, and what it reads by its string; a crate or a built string names nothing', () => {
+	assert.deepEqual([...namedBy(NEAR['tests/near.test.mjs'])], ['src/lib/a.ts', 'src/lib/b.ts']);
+	assert.deepEqual([...namedBy(NEAR['tests/far.test.mjs'])], ['tests/support/s.mjs']);
+	assert.deepEqual([...namedBy("'web/src/lib/Bar.svelte' `support/x.mjs` 'crates/datum-core/src/db.rs' `${src}/a.ts`")], ['src/lib/Bar.svelte', 'tests/support/x.mjs']);
+});
+
+test('a module imports what Vite resolves: .js to .ts, no extension, .svelte, an index, #lib and $lib; a package nothing', () => {
+	const files = new Set(['src/lib/a.ts', 'src/lib/b.svelte', 'src/lib/c/index.ts', 'src/lib/layout/d.ts', 'tests/support/u.mjs']);
+	const text = "import a from './a.js';\nimport B from './b';\nimport { c } from './c';\nconst d = await import('#lib/layout/d.ts');\nimport x from '$lib/a.ts';\nimport { writable } from 'svelte/store';";
+	assert.deepEqual([...importsOf(text, 'src/lib/x.ts', files)].sort(), ['src/lib/a.ts', 'src/lib/b.svelte', 'src/lib/c/index.ts', 'src/lib/layout/d.ts']);
+	assert.deepEqual([...importsOf("import u from './u.mjs';\nimport a from '../../src/lib/a.ts';", 'tests/support/s.mjs', files)], ['tests/support/u.mjs', 'src/lib/a.ts']);
+});
+
+test('the narrow rule runs a direct reader, one hop, and a reader of an importer, two hops, and not three (da-6akb0qt1)', () => {
+	const r = near(['web/src/lib/a.ts']);
+	// far.test.mjs reaches a.ts through s.mjs and t.mjs, three hops: staging's.
+	assert.deepEqual(picked(r), ['tests/near.test.mjs', 'tests/tree.test.mjs']);
+	const two = near(['web/src/lib/d.ts']);
+	assert.deepEqual(picked(two), ['tests/near.test.mjs', 'tests/tree.test.mjs']);
+	assert.equal(two.picked.get('tests/near.test.mjs'), 'web/src/lib/d.ts: names src/lib/b.ts, which imports it (2 hops)');
+	assert.deepEqual(picked(near(['web/src/lib/e.svelte'])), ['tests/tree.test.mjs']);
+	assert.equal(near(['web/tests/support/t.mjs']).picked.get('tests/far.test.mjs'), 'web/tests/support/t.mjs: names tests/support/s.mjs, which imports it (2 hops)');
+	// The nearest reason wins, and a hop beats a list's reason.
+	assert.equal(near(['web/src/lib/d.ts', 'web/src/lib/b.ts']).picked.get('tests/near.test.mjs'), 'web/src/lib/b.ts: names it (1 hop)');
+	assert.equal(r.picked.get('tests/near.test.mjs'), 'web/src/lib/a.ts: names it (1 hop)');
+	assert.equal(r.picked.get('tests/tree.test.mjs'), 'reads src/ or the build as data');
+	assert.deepEqual(picked(near(['web/src/lib/c.svelte'])), ['tests/reads.test.mjs', 'tests/tree.test.mjs']);
+	assert.deepEqual(picked(near(['web/tests/support/s.mjs'])), ['tests/far.test.mjs', ...READS_TESTS, 'tests/tree.test.mjs'].sort());
+	// One nothing names is a note, not the whole suite, and needs no map.
+	const none = near(['web/src/lib/layout/draft.ts']);
+	assert.deepEqual(picked(none), ['tests/tree.test.mjs']);
+	assert.match(none.notes.join(), /draft\.ts: no test names it or a file importing it; staging's full run tests it/);
+});
+
+test("staging's two-hop reds (vremya, 2026-12-10): 2d05f4f1's and 613f925c's web files run guides-pure at two hops, read from this tree", () => {
+	const web = fileURLToPath(new URL('..', import.meta.url));
+	const tests = readdirSync(join(web, 'tests')).filter((f) => f.endsWith('.test.mjs')).map((f) => `tests/${f}`);
+	const modules = ['src', 'tests/support'].flatMap((d) => readdirSync(join(web, d), { recursive: true, encoding: 'utf8' }).filter((f) => /\.(ts|js|mjs|svelte)$/.test(f)).map((f) => `${d}/${f}`));
+	const read = (f) => readFileSync(join(web, f), 'utf8');
+	const readers = readersOf(tests, read);
+	const importers = importersOf(modules, read);
+	for (const changed of [
+		['web/src/lib/Ask.svelte', 'web/src/lib/Brand.svelte', 'web/src/lib/confirm.ts', 'web/src/lib/layout/PaneMenu.svelte', 'web/src/lib/layout/SyncWidget.svelte', 'web/src/lib/layout/menu.ts', 'web/src/lib/sync.ts', 'web/src/lib/syncView.ts'],
+		['web/src/lib/clientId.ts', 'web/src/lib/confirm.ts', 'web/src/lib/layout/RootBar.svelte', 'web/src/lib/layout/SyncWidget.svelte', 'web/src/lib/layout/WelcomeText.svelte', 'web/src/lib/sync.ts']
+	]) {
+		assert.match(choose({ changed, tests, readers, importers }).picked.get('tests/guides-pure.test.mjs') ?? 'not picked', /\(2 hops\)$/, changed.join());
+	}
+});
+
+test('the narrow rule runs a changed test file itself, zero hops, with the rules over every test file', () => {
+	const r = near(['web/tests/far.test.mjs']);
+	assert.deepEqual(picked(r), ['tests/far.test.mjs', ...READS_TESTS, 'tests/tree.test.mjs'].sort());
+	assert.equal(r.picked.get('tests/far.test.mjs'), 'web/tests/far.test.mjs: added or edited (0 hops)');
+	// What reaches the web past any import still runs everything.
+	assert.match(near(['web/package.json']).full?.join() ?? '', /the web suite reads it/);
+});
+
+test('select runs the narrow rule unless a Web-Tests: all trailer or DATUM_WEB_TESTS=all asks for the map', (t) => {
+	const texts = { 'tests/deep.test.mjs': "import { deep } from '../src/lib/a.ts';" };
+	const edit = (s) => s.replace('return x;', 'return x + 1;');
+	const narrow = selected(t, edit, { narrow: true, texts })();
+	assert.deepEqual(narrow.tests, ['tests/deep.test.mjs']);
+	assert.match(narrow.stdout, /tests\/deep\.test\.mjs ← web\/src\/lib\/a\.ts: names it \(1 hop\)/);
+	assert.match(narrow.stdout, /1 of \d+ web test files run/);
+	const asked = selected(t, edit, { narrow: true, texts, trailer: 'Web-Tests: all' })();
+	assert.deepEqual(asked.tests, BOOTS);
+	assert.match(asked.stdout, /by the map, as asked \(a Web-Tests: all trailer\)/);
+	assert.match(selected(t, edit, { texts })().stdout, /by the map, as asked \(DATUM_WEB_TESTS=all\)/);
 });

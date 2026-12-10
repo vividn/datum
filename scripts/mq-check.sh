@@ -227,7 +227,7 @@ web_selection() {
       echo "mq-check: web tests: the PR's own new and edited files; CI runs the rest"
       : >"$list"
     else
-      echo "mq-check: web tests: the test map's selection, as CI"
+      echo "mq-check: web tests: the selection, as CI"
     fi
   fi
   [ -e "$list" ] || : >"$list"

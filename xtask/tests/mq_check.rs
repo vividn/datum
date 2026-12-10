@@ -31,7 +31,9 @@ impl Drop for Repo {
 
 impl Repo {
     /// The fixture, with `reaching` web test files besides a.test.mjs all
-    /// reaching web/src/a.ts in the web map, checked out on `pr` at `base`.
+    /// reaching web/src/a.ts in the web map and importing it, checked out on
+    /// `pr` at `base`. tree.test.mjs reaches it through two support modules,
+    /// s.mjs and t.mjs, three hops, and reaches only b.ts in the map.
     fn new(case: &str, reaching: usize) -> Repo {
         let dir = std::env::temp_dir().join(format!("mq-check-{}-{case}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -61,9 +63,19 @@ impl Repo {
         let mut reached = vec!["tests/a.test.mjs".to_string()];
         reached.extend((0..reaching).map(|i| format!("tests/many{i}.test.mjs")));
         let others = ["tree", "tutorial", "b"].map(|t| format!("tests/{t}.test.mjs"));
-        for t in reached.iter().chain(&others) {
-            repo.write(&format!("web/{t}"), "// a test\n");
+        for t in &reached {
+            repo.write(&format!("web/{t}"), "import '../src/a.ts';\n");
         }
+        for t in &others {
+            let text = if t.contains("tree") {
+                "import './support/s.mjs';\n"
+            } else {
+                "// a test\n"
+            };
+            repo.write(&format!("web/{t}"), text);
+        }
+        repo.write("web/tests/support/s.mjs", "import './t.mjs';\n");
+        repo.write("web/tests/support/t.mjs", "import '../../src/a.ts';\n");
         repo.base = repo.commit("base");
         repo.write("web/src/b.ts", "two\n");
         repo.moved = repo.commit("moved");
@@ -191,13 +203,81 @@ fn a_selection_runs_what_the_map_picks_though_the_map_is_newer_than_the_fork() {
     repo.write("crates/a/src/lib.rs", "pub fn a() -> u8 {\n    2\n}\n");
     repo.commit("the change");
     let plan = repo.can_plan();
-    assert!(plan.contains("the test map's selection, as CI"), "{plan}");
+    assert!(plan.contains("the selection, as CI"), "{plan}");
     assert_eq!(listed(&plan), ["a.test.mjs"], "{plan}");
     assert!(
         plan.contains("Rust tests (workspace): cargo nextest run --workspace --no-fail-fast --no-tests=pass -- --exact reaches_a"),
         "{plan}"
     );
     assert!(plan.contains("(e2e-full): no test reaches"), "{plan}");
+}
+
+/// A PR runs the narrow rule (da-6akb0qt1): a test naming the changed file, one
+/// hop, and not one reaching it through two support modules, three.
+#[test]
+fn a_pr_runs_the_direct_reader_of_a_change_and_not_a_three_hop_one() {
+    let repo = Repo::new("narrow", 0);
+    repo.write("web/src/a.ts", "changed\n");
+    repo.commit("the change");
+    let plan = repo.can_plan();
+    assert!(
+        plan.contains("tests/a.test.mjs ← web/src/a.ts: names it (1 hop)"),
+        "{plan}"
+    );
+    assert_eq!(listed(&plan), ["a.test.mjs"], "{plan}");
+    assert!(plan.contains("1 of 4 web test files run"), "{plan}");
+}
+
+/// Two hops: tree.test.mjs names s.mjs, which imports the changed t.mjs.
+#[test]
+fn a_pr_runs_a_reader_of_a_module_importing_the_change_at_two_hops() {
+    let repo = Repo::new("two-hops", 0);
+    repo.write(
+        "web/tests/support/t.mjs",
+        "import '../../src/a.ts';\n// changed\n",
+    );
+    repo.commit("the change");
+    let plan = repo.can_plan();
+    assert!(
+        plan.contains("tests/tree.test.mjs ← web/tests/support/t.mjs: names tests/support/s.mjs, which imports it (2 hops)"),
+        "{plan}"
+    );
+    assert!(listed(&plan).contains(&"tree.test.mjs"), "{plan}");
+}
+
+#[test]
+fn a_pr_runs_a_test_file_it_edits_at_zero_hops() {
+    let repo = Repo::new("edited", 0);
+    repo.write("web/tests/b.test.mjs", "// a test, edited\n");
+    repo.commit("the change");
+    let plan = repo.can_plan();
+    assert!(
+        plan.contains("tests/b.test.mjs ← web/tests/b.test.mjs: added or edited (0 hops)"),
+        "{plan}"
+    );
+    assert_eq!(listed(&plan), ["b.test.mjs"], "{plan}");
+}
+
+/// The escape: a `Web-Tests: all` trailer selects by the map, which reaches
+/// b.ts from three tests no import names it in.
+#[test]
+fn a_web_tests_all_trailer_selects_by_the_map() {
+    let repo = Repo::new("escape", 0);
+    repo.write("web/src/b.ts", "changed\n");
+    repo.commit("the change");
+    assert_eq!(listed(&repo.can_plan()), Vec::<&str>::new());
+    repo.write("web/src/b.ts", "changed again\n");
+    repo.commit("again\n\nWeb-Tests: all");
+    let plan = repo.can_plan();
+    assert!(
+        plan.contains("by the map, as asked (a Web-Tests: all trailer)"),
+        "{plan}"
+    );
+    assert_eq!(
+        listed(&plan),
+        ["b.test.mjs", "tree.test.mjs", "tutorial.test.mjs"],
+        "{plan}"
+    );
 }
 
 /// `reads_the_tree` reaches no function of the change, as a guard reading the
