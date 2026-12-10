@@ -121,3 +121,14 @@ test('rested times out when the page\'s frames are held', () =>
 		assert.match(String(err), /not at rest after 1000 ms: no animation frame came/);
 		assert.ok(Date.now() - t0 < 5000, `threw ${Date.now() - t0} ms in`);
 	}));
+
+// da_8m2in6f1: on a loaded runner no frame came in time, and the deadline said
+// so of a box plainly animating. Frames starved, it names what is true then.
+test('rested names an animation when no frame came in time', () =>
+	onPage(async (page, box) => {
+		await box.evaluate((el) => el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, iterations: Infinity }));
+		await page.clock.install();
+		await page.clock.pauseAt(Date.now() + 60_000);
+		const err = await rested(page, box, { timeout: 1000 }).catch((e) => e);
+		assert.match(String(err), /not at rest after 1000 ms: animating/);
+	}));

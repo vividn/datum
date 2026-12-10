@@ -463,12 +463,13 @@ export async function rested(page, locator, { tapped = false, app, timeout = 300
 	const deadline = Date.now() + timeout;
 	if (locator) await locator.waitFor({ state: 'attached', timeout });
 	if (tapped) await pastTheWindow(page);
-	const still = async (el) => {
+	// Over `frames` frames; with none, what is true now, needing no frame.
+	const still = async (el, frames) => {
 		const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 		const box = () => (el ? JSON.stringify(el.getBoundingClientRect()) : '');
 		const was = box();
-		for (let i = 0; i < 4; i++) {
-			await frame();
+		for (let i = 0; i <= frames; i++) {
+			if (i) await frame();
 			const moving = (el ? el.getAnimations({ subtree: true }) : document.getAnimations()).filter(
 				(a) => a.playState === 'running' || a.pending
 			);
@@ -477,6 +478,7 @@ export async function rested(page, locator, { tapped = false, app, timeout = 300
 		}
 		return null;
 	};
+	const readOver = (frames) => (locator ? locator.evaluate(still, frames) : page.evaluate(`(${still})(null, ${frames})`));
 	for (let last = 'never read'; ; ) {
 		if (Date.now() > deadline) throw new Error(`rested: not at rest after ${timeout} ms: ${last}`);
 		if (app)
@@ -486,12 +488,16 @@ export async function rested(page, locator, { tapped = false, app, timeout = 300
 		// Raced against the deadline: under `holdTimers` a frame is a held
 		// timer, and the read would wait on it for good (da_c2fftfgf).
 		let left;
-		const read = locator ? locator.evaluate(still) : page.evaluate(still, null);
 		last = await Promise.race([
-			read,
+			readOver(4),
 			new Promise((resolve) => (left = setTimeout(resolve, Math.max(0, deadline - Date.now()), HELD)))
 		]).finally(() => clearTimeout(left));
-		if (last === HELD) throw new Error(`rested: not at rest after ${timeout} ms: no animation frame came; under holdTimers, drive the page's clock (page.clock.runFor) instead`);
+		// No frame in time: a loaded runner's, or held timers'. Name what is
+		// true at the deadline, which a read with no frame can tell (da_8m2in6f1).
+		if (last === HELD)
+			throw new Error(
+				`rested: not at rest after ${timeout} ms: ${(await readOver(0)) ?? "no animation frame came; under holdTimers, drive the page's clock (page.clock.runFor) instead"}`
+			);
 		if (last === null) return;
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
