@@ -1,0 +1,96 @@
+# Mutation testing of one PR, started by hand (da_ce8s3xgu). cargo-mutants
+# mutates the lines the PR changed against its base and runs the tests on each
+# mutant; a mutant no test catches is a line no test holds.
+#
+# It runs here, on a runner, and not in a hero's home: running a PR's build.rs,
+# proc-macros and tests as a hero hands that code the hero's credentials (the
+# mayor, 2026-12-09). For the same reason the job token is not left in
+# .git/config, and the step that runs the PR's code has no token in its env.
+#
+# workflow_dispatch only, with the PR's number: no schedule, no push or PR
+# trigger, never a gate, never in a loop (the conditions of 2026-10-09). Its
+# artifact, mutants.out, is what vremya's tools/mutants.sh --summarise reads.
+# A run that generated no mutant says so (NOTHING_EXAMINED in the artifact, a
+# warning, and a red run): nothing examined is not a pass.
+name: Mutants
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The PR number whose changed lines to mutate
+        required: true
+        type: string
+
+concurrency:
+  group: mutants
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  PR: ${{ inputs.pr }}
+
+jobs:
+  mutants:
+    runs-on: ubuntu-latest
+    # The runner's own cap is 3 h.
+    timeout-minutes: 180
+    steps:
+      - name: Find the PR's base
+        env:
+          TOKEN: ${{ github.token }}
+          SERVER: ${{ github.server_url }}
+        run: |
+          set -euo pipefail
+          [[ "$PR" =~ ^[1-9][0-9]*$ ]] || { echo "::error::not a PR number: $PR"; exit 1; }
+          printf 'header = "Authorization: token %s"\n' "$TOKEN" |
+            curl -sSf -K - "${SERVER%/}/api/v1/repos/${{ github.repository }}/pulls/$PR" |
+            node -e 'const p = JSON.parse(require("fs").readFileSync(0)); console.log(`BASE=${p.base.ref}`)' >> "$GITHUB_ENV"
+
+      - uses: https://github.com/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: refs/pull/${{ inputs.pr }}/head
+          fetch-depth: 0
+          persist-credentials: false
+
+      # As ci.yml: rust-toolchain.toml is the version, and the shared
+      # /root/.cargo is written only under .ci-install.lock (da-nmf83).
+      - name: Install rustup, the pinned toolchain and cargo-mutants 27.1.0
+        run: |
+          set -euo pipefail
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:$PATH"
+          mkdir -p "$HOME/.cargo" && exec 9>"$HOME/.cargo/.ci-install.lock" && flock 9
+          RUSTUP_AUTO_INSTALL=0 rustup --version >/dev/null 2>&1 ||
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none --profile minimal --no-modify-path
+          rustup toolchain install --no-self-update
+          [ "$(cargo mutants --version 2>/dev/null)" = "cargo-mutants 27.1.0" ] ||
+            cargo install --locked cargo-mutants --version 27.1.0
+
+      # cargo-mutants exits 2 for a missed mutant, 3 for a timeout, 4 for a
+      # failing baseline; the exit is kept beside its output and is the run's.
+      - name: cargo mutants --in-diff on the PR's changed lines
+        run: |
+          set -uo pipefail
+          git diff "$(git merge-base "origin/$BASE" HEAD)" HEAD > "$RUNNER_TEMP/pr.diff"
+          echo "PR #$PR at $(git rev-parse HEAD) against $BASE: $(grep -c '^+++ ' "$RUNNER_TEMP/pr.diff") files changed"
+          nice -n 19 cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" -j1
+          code=$?
+          mkdir -p mutants.out
+          echo "$code" > mutants.out/exit-code
+          # Only a run cargo-mutants calls clean can have examined nothing
+          # unseen: any other exit is already red and says why itself.
+          if [ "$code" = 0 ] && { [ ! -s mutants.out/mutants.json ] || [ "$(node -p 'JSON.parse(require("fs").readFileSync("mutants.out/mutants.json")).length')" = 0 ]; }; then
+            echo "PR #$PR at $(git rev-parse HEAD): no mutant generated, nothing examined" > mutants.out/NOTHING_EXAMINED
+            echo "::warning::no mutant generated from PR #$PR's changed lines: nothing examined, not a pass"
+            code=1
+          fi
+          exit "$code"
+
+      - uses: https://code.forgejo.org/forgejo/upload-artifact@5d5d22a31266ced268874388b861e4b58bb5c2f3 # v4.3.1
+        if: always()
+        with:
+          name: mutants-pr-${{ inputs.pr }}
+          path: mutants.out
+          if-no-files-found: error
