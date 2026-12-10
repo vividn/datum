@@ -990,19 +990,18 @@ describe('a field pill under a selected hid is context', () => {
 
 	// The field open in collect (da-z45a6), the first Escape is collect's Back, as
 	// for a field tapped open (da-al892): the field goes, and the hid stays; then
-	// the commands the pills opened over the output (da-lnirx), then the hid.
-	test('Escape is Back first: the field goes and the hid stays; then the commands, then the hid', async () => {
+	// the hid. The pills opened no commands over the output: this page shows a
+	// command pane of its own (da_0flbontc).
+	test('Escape is Back first: the field goes and the hid stays; then the hid', async () => {
 		await seeded(async (app) => {
 			const { page } = app;
 			await pillThenSelect(app);
 			await page.locator(BOX).focus();
-			await page.locator('#bar-commands').waitFor();
+			assert.equal(await page.locator('.prompt-bar button.prompt').getAttribute('aria-expanded'), 'false', 'a pill opened the commands beside the pane');
 
 			await page.keyboard.press('Escape');
 			await fieldPill(page).waitFor({ state: 'detached' });
 			assert.equal(await hidPill(page).count(), 1, 'the first Escape took the hid too');
-			await page.keyboard.press('Escape');
-			await page.locator('#bar-commands').waitFor({ state: 'detached' });
 			await page.keyboard.press('Escape');
 			await hidPill(page).waitFor({ state: 'detached' });
 			assert.deepEqual(app.errors, []);

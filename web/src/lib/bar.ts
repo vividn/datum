@@ -43,6 +43,7 @@ import { currentDb } from './database.js';
 import { parseEcho } from './echo.js';
 import type { SetupCommand } from './fieldWidget.js';
 import { layout } from './layout/current.js';
+import { isSplit, type Split, type Widget } from './layout/types.js';
 import { pressWithPills } from './layout/engine.js';
 import { run, type RunResult } from './run.js';
 import { hidPill, pickOf, picked, same, type Refs } from './selection.js';
@@ -521,12 +522,18 @@ commandsOpen.subscribe((open) => {
 // set», and at 17:39: «all pills and filters open it, clearing the last pill
 // closes it». Added is an id the pills did not hold: a pill rewritten in
 // place (the time cursor moved, a selection grown) is not added, and the
-// locked pills a load brings back are what the pills start as.
+// locked pills a load brings back are what the pills start as. Not where the
+// root tab in front shows a command pane of its own (da_0flbontc): it lists
+// them already, and the `❯` still opens the palette by hand.
+const commandPane = (c: Widget | Split | undefined): boolean =>
+	!!c && (isSplit(c) ? c.children.some((p) => commandPane(p.tabs[p.active]?.content)) : c.kind === 'command');
 let held = new Set(get(pills).map((p) => p.id));
 pills.subscribe((all) => {
 	const ids = new Set(all.map((p) => p.id));
-	if (all.some((p) => !held.has(p.id))) commandsOpen.set(true);
-	else if (!all.length && held.size) commandsOpen.set(false);
+	const front = get(layout).root;
+	if (all.some((p) => !held.has(p.id))) {
+		if (!commandPane(front.tabs[front.active]?.content)) commandsOpen.set(true);
+	} else if (!all.length && held.size) commandsOpen.set(false);
 	held = ids;
 });
 

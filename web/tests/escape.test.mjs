@@ -35,9 +35,15 @@ const LOCKED = { id: 'k', kind: 'note', text: '-c two', locked: true };
 async function load(page, text, pills) {
 	await page.evaluate((all) => window.datum.bar.setPills(all), pills);
 	await page.locator(BOX).fill(text);
-	// A pill opens the commands over the output (da-lnirx), and they are the
-	// first Escape's, which leaves the line as it was.
 	if (!pills.length) return;
+	// A pill opens no commands over the output where the tab shows its own
+	// command pane, as PAGE does (da_0flbontc), so no Escape is theirs.
+	if (await page.locator('main section.pane[data-title="command"]').count()) {
+		assert.equal(await page.locator('.prompt-bar button.prompt').getAttribute('aria-expanded'), 'false');
+		return;
+	}
+	// Elsewhere it opens them (da-lnirx), and they are the first Escape's,
+	// which leaves the line as it was.
 	await page.locator('#bar-commands').waitFor();
 	await page.keyboard.press('Escape');
 	await page.locator('#bar-commands').waitFor({ state: 'detached' });
