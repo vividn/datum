@@ -1787,14 +1787,17 @@ pub(super) fn note(conn: &Connection, chain: &Chain, quiet: bool) -> Result<()> 
             ])?;
         }
     }
+    // An admin added before this copy was admitted, or heard of while it is
+    // none yet, it found on joining as it does an unlock: no ⚠ (da-odmuvu3l).
     for a in &chain.admins {
+        let found = joined.is_none_or(|j| a.added.as_str() < j);
         stmt.execute(params![
             a.key,
             "admin",
             a.label,
             hlc_time(&a.added),
             "admin",
-            quiet
+            quiet || found
         ])?;
     }
     // An unlock stays until acknowledged on the copy that did it too: every

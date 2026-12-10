@@ -244,7 +244,14 @@ fn an_unlock_from_before_a_copy_joined_asks_it_nothing() {
         let removed = &json(&late.ok(&["sync", "chain", "list", "--json"]))["removed_admins"];
         assert_eq!(removed[0]["label"], "admin.key", "{removed}");
     }
-    // The control: b was a member at the unlock.
+    // So is an admin added before it joined, removed since or not
+    // (da-odmuvu3l).
+    for late in [&c, &d] {
+        let check = late.ok(&["sync", "check"]);
+        assert!(!check.contains("new sync admin"), "{check}");
+    }
+    // The control: b was a member at the unlock and at the add.
     let check = b.ok(&["sync", "check"]);
     assert!(check.contains(&format!("⚠ {unlocked}")), "{check}");
+    assert!(check.contains("new sync admin"), "{check}");
 }
