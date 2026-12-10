@@ -136,6 +136,9 @@ jobs:
       - name: Build and upload
         env:
           DATUM_DAY_BUCKET: ${{ vars.DATUM_DAY_BUCKET }}
+          # The sync vault's Dropbox app key, public configuration that
+          # datum.day reads at build time (web/src/lib/dropbox.ts).
+          VITE_DROPBOX_APP_KEY: ${{ vars.VITE_DROPBOX_APP_KEY }}
           DATUM_DAY_ENDPOINT: ${{ vars.DATUM_DAY_ENDPOINT }}
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}

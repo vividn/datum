@@ -380,6 +380,12 @@ name names the folder (`Apps/datum`, say), and «once your app has production st
 Every authorization names its scopes with `scope=`: asked without it, Dropbox added `account_info.read` to the
 three (tested, §3.2).
 
+**Built.** The app is registered («datum-sync-vault», redirect `https://datum.day/sync/dropbox`). Its app key is public
+configuration, never in the source: datum.day reads `VITE_DROPBOX_APP_KEY` at build time (`web/src/lib/dropbox.ts`),
+which the deploy takes from the `production` environment's variable `VITE_DROPBOX_APP_KEY` (`.github/workflows/deploy.yml`,
+every build it makes, a kept `/v/…` one too). A self-hosted build sets `VITE_DROPBOX_APP_KEY` itself, its own app's
+key; a build with none asks for a key in the Sync widget.
+
 ### 3.2 OAuth with no server secret: what Dropbox's docs say
 
 Read on 2026-12-03 at docs.dropboxapi.com (`developers.dropbox.com/oauth-guide` now redirects there): the OAuth guide
