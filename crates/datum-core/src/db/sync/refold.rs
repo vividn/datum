@@ -56,6 +56,26 @@ pub(super) fn rejudge(
     without(conn, refused).map(drop)
 }
 
+/// The refused ops `chain` allows wait again, of entry `hid` or of any.
+pub(super) fn allow_again(conn: &Connection, chain: &Chain, hid: Option<&str>) -> Result<()> {
+    let refused: Vec<Op> = match hid {
+        Some(_) => conn.prepare_cached("SELECT body FROM ops WHERE hid = ?1 AND applied = 2")?,
+        None => conn.prepare_cached("SELECT body FROM ops WHERE applied = 2 AND ?1 IS NULL")?,
+    }
+    .query_map([hid], |r| r.get::<_, String>(0))?
+    .map(|b| Op::parse(&b?))
+    .collect::<Result<_>>()?;
+    for op in refused {
+        if writer::allowed(conn, chain, &op)?.is_ok() {
+            conn.execute(
+                "UPDATE ops SET applied = 0 WHERE endpoint = ?1 AND seq = ?2",
+                params![op.endpoint, op.seq],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// Each of `hids` folded again from the ops still applied, after some were
 /// refused. An entry left with no create is gone, and the rows merged into
 /// it stand on their own again. Every hid it wrote.

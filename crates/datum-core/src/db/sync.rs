@@ -2022,7 +2022,7 @@ fn settle(conn: &Connection, s: &mut ApplySummary) -> Result<()> {
         params![UNWRITTEN_BY, crate::migrations::said_build()],
     )? > 0
     {
-        allow_again(conn, &chain)?;
+        refold::allow_again(conn, &chain, None)?;
     }
     rewipe::wipe_made(conn)?;
     let mut vector = floored_vector(conn)?;
@@ -2077,6 +2077,13 @@ fn settle(conn: &Connection, s: &mut ApplySummary) -> Result<()> {
                                 s.applied += 1;
                                 let post = fetch_by_hid(conn, &op.hid)?;
                                 crate::integrity::moved(pre.as_ref(), post.as_ref());
+                                // A filtered copy applies an op before
+                                // those it saw, so its entry's refused ops
+                                // are judged again by what is now held
+                                // (da_k3wbws8d): the next pass applies them.
+                                if filtered {
+                                    refold::allow_again(conn, &chain, Some(&op.hid))?;
+                                }
                             }
                             // The moment's failure (the lock, the disk)
                             // aborts, for the receive to be tried again whole.
@@ -2153,10 +2160,11 @@ fn settle(conn: &Connection, s: &mut ApplySummary) -> Result<()> {
     }
     s.refused.extend(kept);
     // A device none of whose ops this copy refuses has nothing left to warn
-    // of: one written, or gone (a purge's order, a leave) and never coming.
+    // of: one written, or gone (a purge's order, a leave) and never coming,
+    // or one a filtered copy judged again (da_k3wbws8d).
     conn.execute(
-        "DELETE FROM sync_notices WHERE kind = ?1 AND NOT EXISTS
-           (SELECT 1 FROM ops WHERE endpoint = substr(subject, length(?1 || ':') + 1)
+        "DELETE FROM sync_notices WHERE kind IN (?1, 'refused') AND NOT EXISTS
+           (SELECT 1 FROM ops WHERE endpoint = substr(subject, length(sync_notices.kind || ':') + 1)
                                 AND applied = 2)",
         [UNWRITTEN],
     )?;
@@ -2168,24 +2176,6 @@ fn waiting_ops(conn: &Connection) -> Result<Vec<Op>> {
         .query_map([], |r| r.get::<_, String>(0))?
         .map(|b| Op::parse(&b?))
         .collect()
-}
-
-/// The refused ops `chain` allows wait again.
-fn allow_again(conn: &Connection, chain: &Chain) -> Result<()> {
-    let refused: Vec<Op> = conn
-        .prepare_cached("SELECT body FROM ops WHERE applied = 2")?
-        .query_map([], |r| r.get::<_, String>(0))?
-        .map(|b| Op::parse(&b?))
-        .collect::<Result<_>>()?;
-    for op in refused {
-        if writer::allowed(conn, chain, &op)?.is_ok() {
-            conn.execute(
-                "UPDATE ops SET applied = 0 WHERE endpoint = ?1 AND seq = ?2",
-                params![op.endpoint, op.seq],
-            )?;
-        }
-    }
-    Ok(())
 }
 
 /// The membership moved: refused ops it now allows wait again, and applied
@@ -2201,7 +2191,7 @@ fn reconsider(conn: &Connection, chain: &Chain, s: &mut ApplySummary) -> Result<
             .map(|b| Op::parse(&b?))
             .collect()
     };
-    allow_again(conn, chain)?;
+    refold::allow_again(conn, chain, None)?;
     // A revoked endpoint's applied ops from its revoke on, and a reader's
     // from when it became one, by HLC or by seq (da-l0as8): its own, by key.
     let mut hids = ops_io::refuse_forked(conn, chain, s)?;

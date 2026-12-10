@@ -283,3 +283,49 @@ fn an_any_entry_writer_moves_no_members_spec_in_a_words_order() {
         assert_eq!(owner("8:10"), "place", "{time}");
     }
 }
+
+/// ístina on #2274 (da_k3wbws8d): a filtered copy waits on no dep, so it
+/// may hold an any-entry writer's edit before the member's move it saw,
+/// from the writer itself. Judged on the ops it held, the edit has no row;
+/// once the entry arrives it is judged again, and lands as on every member.
+#[test]
+fn a_filtered_copy_judges_a_writers_edit_again_once_the_move_it_saw_arrives() {
+    let (a, _b) = chained();
+    let caps = serde_json::json!({"role": "writer", "fields": ["coffee"], "of": 1,
+        "any_entry": true});
+    let rec = serde_json::json!({"type": "standing", "device": device_key(),
+        "caps": caps, "label": "agent"});
+    let out = approve(&a, rec, "");
+    assert!(out.status.success(), "{}", stderr(&out));
+    let w = Copy::new();
+    let out = hello(&a, &w, &DEVICE, &w);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let r = Copy::new();
+    admit_filtered(&a, &r, "coffee");
+    a.ok(&["occur", "tea", "-y", "-t", "8:00"]);
+    let hid = a.query("SELECT hid FROM entries WHERE field = 'tea'");
+    a.ok(&["update", &hid, "field=coffee"]);
+    // Refusing what falls outside its filter, as a writer of coffee.
+    a.send(&w);
+    w.ok(&["update", &hid, "x=1"]);
+    assert!(w.send(&a).0);
+    let shown = |c: &Copy| {
+        c.query(&format!(
+            "SELECT field || ' ' || COALESCE(json_extract(data, '$.x'), '-') \
+             FROM entries WHERE hid = '{hid}'"
+        ))
+    };
+    assert_eq!(shown(&a), "coffee 1");
+    // r hears from w first, its own ops alone, then from a.
+    feed(&w, &r);
+    let refused = format!("SELECT COUNT(*) FROM ops WHERE hid = '{hid}' AND applied = 2");
+    assert_eq!(r.query(&refused), "1", "no row to judge it by");
+    feed(&a, &r);
+    assert_eq!(shown(&r), "coffee 1");
+    assert_eq!(r.query(&refused), "0");
+    let notices = &format!(
+        "SELECT COUNT(*) FROM sync_notices WHERE subject = 'refused:{}'",
+        w.id()
+    );
+    assert_eq!(r.query(notices), "0", "nothing refused is left to warn of");
+}
