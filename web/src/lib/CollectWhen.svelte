@@ -132,8 +132,8 @@
 	/**
 	 * Open: the setting, until the clock is tapped (a widget with no session to
 	 * keep it, the tutorial's, keeps it here). A `$derived` assigned to holds
-	 * the value assigned until `shown` changes (Svelte 5.25's overridable
-	 * derived; this is 5.57).
+	 * the value assigned until `shown` changes (overridable deriveds, added in
+	 * Svelte 5.25; this is 5.57).
 	 */
 	let expanded = $derived(shown);
 	/** Tapped once: from then it opens and closes over time, as it does not when it first draws. */

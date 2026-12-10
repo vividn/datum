@@ -38,6 +38,8 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { ON_COLLECT, startApp, stopApp, todayAt, withApp } from './support/app.mjs';
 import { until } from './support/until.mjs';
+import { PHONE } from './support/layout.mjs';
+import { lessonTab } from './support/tutorial.mjs';
 
 before(startApp);
 after(stopApp);
@@ -424,6 +426,24 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 			});
 		});
 
+		// Canary 60879 on #1796, the mayor on da_dzpz17s7: the clock's tap is its ×, the one clear; its drag only sizes the
+		// section, so a drag that closes it keeps the time and the length, the page's cursor the now view shares.
+		test('dragged closed, the section keeps a time and a length chosen: only the clock’s tap clears them', async () => {
+			await at(async ({ page }) => {
+				const way = (await page.locator(WHEN).evaluate((w) => w.classList.contains('right'))) ? -1 : 1;
+				await dragClock(page, 80, way);
+				assert.equal(await page.locator(CLOCK).getAttribute('aria-expanded'), 'true');
+				await page.locator(`${WHEN} [data-earlier="1"]`).click();
+				await page.locator(`${WHEN} [data-longer="5"]`).click();
+				const chosen = (await pills(page)).sort();
+				assert.equal(chosen.length, 2, `a time and a length: ${chosen}`);
+				await dragClock(page, -400, way);
+				assert.equal(await page.locator(CLOCK).getAttribute('aria-expanded'), 'false', 'dragged back, it did not close');
+				assert.deepEqual((await pills(page)).sort(), chosen, 'closed by its drag, the time and the length went');
+				assert.equal(await page.locator(`${WHEN} [data-when-clear]`).count(), 1, 'closed with them chosen, the clock is not their ×');
+			});
+		});
+
 		// vremya on da-fp5e5: a drag's own click told from a tap by its time, 300 ms, toggled the section on a device
 		// busy between the lift and the click. A busy device here: each lift holds the main thread 400 ms after its
 		// pointerup and mouseup, before the click.
@@ -626,3 +646,37 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 		});
 	});
 }
+
+// A collect with no session to keep its clock's open (canary 60878 on #1796): the
+// `tutorial` kind's `part: 'fields'`, a tab saved before the tutorial's collect was
+// the collect widget's own pane, which hands no `onchange`. The section keeps it, an
+// overridable `$derived` over `shown`.
+test('a collect with no session opens and closes by its clock', async () => {
+	await withApp(
+		async (app) => {
+			const { page } = app;
+			const old = await page.evaluate(() => {
+				const tree = window.datum.layouts.kitLayout('moment');
+				const walk = (node) => {
+					if (node.content?.id === 'moment-fields-widget') Object.assign(node.content, { kind: 'tutorial', settings: { lesson: 'moment', part: 'fields' } });
+					for (const child of Object.values(node)) if (child && typeof child === 'object') walk(child);
+				};
+				walk(tree);
+				return tree;
+			});
+			assert.match(JSON.stringify(old), /"part":"fields"/, 'no moment-fields-widget to make sessionless');
+			await page.evaluate((l) => window.datum.layouts.saveLayout(l), old);
+			await app.reload();
+			await lessonTab(page, 'moment').click();
+			const clock = page.locator('[data-pane="moment-fields"] .tutorial [data-when-clock]');
+			await clock.waitFor();
+			assert.equal(await clock.getAttribute('aria-expanded'), 'false');
+			await clock.click();
+			await until(() => clock.getAttribute('aria-expanded'), (e) => e === 'true');
+			await clock.click();
+			await until(() => clock.getAttribute('aria-expanded'), (e) => e === 'false');
+			assert.deepEqual(app.errors, []);
+		},
+		{ ...PHONE, query: '?db=tutorial' }
+	);
+});
