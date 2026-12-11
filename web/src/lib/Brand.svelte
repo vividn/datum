@@ -79,10 +79,6 @@
 	import { chainLists, kindOf, makeAccounts, takeable, type ChainList, type Unread } from '#lib/syncView.ts';
 	import { page } from '$app/state';
 	import { toStore } from 'svelte/store';
-	import { flies, type Where } from '#lib/homeName.ts';
-
-	/** Which of the two it is: the bar's, or Home's big one in the middle (da_2gugwb0d), the same chooser. */
-	let { where = 'bar' }: { where?: Where } = $props();
 
 	const url = toStore(() => page.url);
 	const db = $derived($url ? currentDb() : DEFAULT_DB);
@@ -206,7 +202,7 @@
 	}
 </script>
 
-<div class="brand-menu" class:big={where === 'home'} use:flies={where}>
+<div class="brand-menu">
 	<PaneMenu
 		{items}
 		look="plain"
@@ -326,20 +322,6 @@
 		font-size: 0.6em;
 		opacity: 0;
 		transition: opacity 120ms ease-out;
-	}
-
-	/* Home's (da_2gugwb0d): big, its ▾ always drawn and in the flow, in a button's outline, so it reads as the
-	   chooser it is (vividn: «with the ▾ "and maybe a button outline"»). */
-	.big :global(.brand) {
-		font-size: clamp(2rem, 80cqi / (var(--len) * 0.46), 4rem);
-		padding: 0.1em 0.3em;
-		border: 1px solid var(--accent);
-		border-radius: 0.2em;
-	}
-	.big :global(.brand::after) {
-		position: static;
-		transform: none;
-		opacity: 1;
 	}
 
 	.brand-menu :global(.brand:hover::after),

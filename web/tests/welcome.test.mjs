@@ -56,6 +56,8 @@ const front = (page) =>
 		return [tabs[active].layout, content.kind ?? only?.content.kind];
 	});
 
+/** The welcome widget's own text. */
+const words = (page) => page.locator('.host.welcome').innerText();
 
 describe('a first visit', () => {
 	for (const [what, device, collect] of [
@@ -145,129 +147,109 @@ describe('a first visit', () => {
 	// of useless»): the copy is his to change without a test following it.
 	// The docs are a button since da-0d8l6, opening the docs place: `docs.test.mjs`.
 	// The guide for agents is in the «Integrate with AI» modal since da-rlxux.
-	// Home (da_2gugwb0d), vividn's design session, 2026-12-11: the database's name big in the middle, the chooser it is,
-	// and «big clickable sections each with their own icon», «start tracking ->» filled on the right, in the middle.
-	const SECTIONS = ['Tutorial', 'Account', 'Docs', 'Start tracking', 'Integrate with AI', 'Why track?'];
+	/** A fresh tab is signed out, so the welcome offers the Sync widget's sign-in (da-zkmjo). */
+	const BUTTONS = ['Track something', 'Tutorial', 'Read the docs', 'Integrate with AI', 'Sign in with a passkey', 'Account'];
 	const LINKS = ['https://github.com/vividn/datum'];
-	const home = (page) => page.locator('.host.welcome .home');
-	const section = (page, name) => home(page).getByRole('button', { name, exact: true });
 
+	test('what it has: the name, local first, Track something, the Tutorial button, the docs, Integrate with AI, Sign in with a passkey while signed out, Account, and the repo, and no button of its own to close it', async () => {
+		await withApp(async ({ page }) => {
+			const host = page.locator('.host.welcome');
+			assert.equal(await host.getByRole('heading', { level: 1 }).innerText(), 'datum');
+			// Back from the Introduction (da-uzyih.4869, vividn, 2026-10-27).
+			assert.match(await words(page), /local first/i);
+			const controls = await host.locator('div.welcome').locator('button, a').evaluateAll((all) =>
+				all.map((e) => (e.tagName === 'A' ? e.getAttribute('href') : e.textContent.trim()))
+			);
+			assert.deepEqual(controls, [...BUTTONS, ...LINKS]);
+			// No worded button outside them: no «Close welcome» (da-6tk9t). The frame's own are icons.
+			const worded = (await host.getByRole('button').allInnerTexts()).map((t) => t.trim()).filter(Boolean);
+			assert.deepEqual(worded, BUTTONS);
+			for (const link of await host.getByRole('link').all()) assert.equal(await link.getAttribute('target'), '_blank');
+		}, FRESH_DESKTOP);
+	});
+
+	test('what it does: its Tutorial button opens the tutorial database', async () => {
+		await withApp(async ({ page }) => {
+			await Promise.all([
+				page.waitForURL((url) => url.searchParams.get('db') === 'tutorial'),
+				page.locator('.host.welcome').getByRole('button', { name: 'Tutorial', exact: true }).click()
+			]);
+		}, FRESH_DESKTOP);
+	});
+
+	// da-a6xba, vividn, 2026-11-10: «Let's move the local first paragraph down beneath the AI paragraph (so right above
+	// the open source section). Above the Tutorial, let's add a filled in button. "track something" that redirects you to
+	// the setup tab.»
 	for (const [what, device] of [
 		['a phone', FRESH_PHONE],
 		['a desktop', FRESH_DESKTOP]
 	])
-		test(`on ${what}, Home is the database's name, the chooser, over six sections two abreast, Start tracking filled on the right in the middle, local first and the repo at the foot, all on the first screen`, async () => {
+		test(`on ${what}, Track something stands filled above Tutorial and opens setup; local first comes after the AI button, before open source`, async () => {
 			await withApp(async (app) => {
 				const { page } = app;
-				await home(page).waitFor();
-				assert.equal(await home(page).locator('.brand .name').innerText(), 'datum');
-				assert.equal(await home(page).locator('.brand').getAttribute('aria-haspopup'), 'menu');
-				assert.deepEqual(await home(page).locator('nav button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label'))), SECTIONS);
-				// Each with its icon.
-				assert.equal(await home(page).locator('nav button svg path').count(), SECTIONS.length);
-				const box = async (name) => section(page, name).boundingBox();
-				const [account, track, docs, ai] = await Promise.all(['Account', 'Start tracking', 'Docs', 'Integrate with AI'].map(box));
-				assert.ok(track.x > docs.x && Math.abs(track.y - docs.y) < 2 && track.y > account.y && track.y < ai.y, 'Start tracking is not right, middle');
-				const [filled, ground, accent] = await section(page, 'Start tracking').evaluate((button) => {
-					const probe = button.parentElement.appendChild(document.createElement('div'));
+				const welcome = page.locator('.host.welcome div.welcome');
+				const track = welcome.getByRole('button', { name: 'Track something', exact: true });
+				const tutorial = welcome.getByRole('button', { name: 'Tutorial', exact: true });
+				// Above Tutorial, drawn filled in the accent where Tutorial is the page's ground.
+				assert.ok((await track.boundingBox()).y < (await tutorial.boundingBox()).y, 'Track something is not above Tutorial');
+				const [filled, ground, accent] = await track.evaluate((button) => {
+					const probe = document.createElement('div');
 					probe.style.color = 'var(--accent)';
+					button.parentElement.append(probe);
 					const accent = getComputedStyle(probe).color;
 					probe.remove();
-					return [getComputedStyle(button).backgroundColor, getComputedStyle(button.previousElementSibling).backgroundColor, accent];
+					const tutorial = [...button.closest('div.welcome').querySelectorAll('button')].find((b) => b.textContent.trim() === 'Tutorial');
+					return [getComputedStyle(button).backgroundColor, getComputedStyle(tutorial).backgroundColor, accent];
 				});
 				assert.equal(filled, accent);
 				assert.notEqual(ground, accent);
-				assert.match(await home(page).locator('footer').innerText(), /local first/i);
-				assert.deepEqual(await home(page).getByRole('link').evaluateAll((all) => all.map((a) => [a.getAttribute('href'), a.target])), LINKS.map((l) => [l, '_blank']));
-				// No worded button but the sections: no «Close welcome» (da-6tk9t), no sign-in of its own (Account's).
-				const worded = await home(page).getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label') ?? b.textContent.trim()));
-				assert.deepEqual(worded, ['database: datum — choose a database', ...SECTIONS]);
-				// The first screen: nothing scrolls.
-				const fit = await page.locator('.host.welcome').evaluate((host) => {
-					let el = host.querySelector('.home');
-					while (el && getComputedStyle(el).overflowY === 'visible') el = el.parentElement;
-					return { tall: el.scrollHeight - el.clientHeight, wide: el.scrollWidth - el.clientWidth };
-				});
-				assert.deepEqual(fit, { tall: 0, wide: 0 });
+
+				// The paragraphs' order: the AI button, then local first, then open source, last.
+				const order = await welcome.locator('p').evaluateAll((all) =>
+					all.map((p) => p.textContent).flatMap((t) => (/Integrate with AI/.test(t) ? ['ai'] : /local first/i.test(t) ? ['local'] : /open source/i.test(t) ? ['source'] : []))
+				);
+				assert.deepEqual(order, ['ai', 'local', 'source']);
+
+				await track.click();
+				await until(() => front(page), ([name]) => name === 'setup');
+				assert.deepEqual(await front(page), ['setup', 'setup']);
+				await page.locator('.host.setup h3', { hasText: 'What do you want to track?' }).waitFor();
+				assert.deepEqual(await rootNames(page), FIRST);
 				assert.deepEqual(app.errors, []);
 			}, device);
 		});
 
-	test('each section opens its place: Start tracking setup, Docs the docs, Integrate with AI and Account and Why track? their sheets, Tutorial the tutorial database', async () => {
-		await withApp(async (app) => {
-			const { page } = app;
-			await section(page, 'Start tracking').click();
-			await until(() => front(page), ([name]) => name === 'setup');
-			await page.locator('.host.setup h3', { hasText: 'What do you want to track?' }).waitFor();
-			await page.evaluate(() => window.datum.shell.open('welcome'));
-			await section(page, 'Docs').click();
-			await page.locator('dialog.sheet[open][data-place="docs"]').waitFor();
-			await page.keyboard.press('Escape');
-			await page.locator('dialog.sheet[data-place="docs"]').waitFor({ state: 'detached' });
-			for (const [name, sheet] of [
-				['Integrate with AI', 'dialog[data-ai]'],
-				['Account', 'dialog[data-account-sheet]'],
-				['Why track?', 'dialog[data-why]']
-			]) {
-				await section(page, name).click();
-				await page.locator(sheet).waitFor();
-				await page.keyboard.press('Escape');
-				await page.locator(sheet).waitFor({ state: 'detached' });
-			}
-			await Promise.all([page.waitForURL((url) => url.searchParams.get('db') === 'tutorial'), section(page, 'Tutorial').click()]);
-		}, FRESH_DESKTOP);
-	});
-
-	test('Account says sign in while signed out, and signed in once signed in, its icon filled', async () => {
-		await withApp(async (app) => {
-			const { page } = app;
-			const account = section(page, 'Account');
-			const said = async () => [await account.locator('span').innerText(), await account.locator('svg').evaluate((s) => getComputedStyle(s).fill)];
-			const [out, hollow] = await said();
-			assert.equal(out, 'Sign in to sync between devices');
-			assert.equal(hollow, 'none');
-			await page.evaluate(() => {
-				localStorage.setItem('datum.account', JSON.stringify({ held: '{}', key: 'a'.repeat(64) }));
-				window.dispatchEvent(new StorageEvent('storage', { key: 'datum.account' }));
-			});
-			await until(said, ([words]) => words === 'Signed in');
-			assert.notEqual((await said())[1], 'none');
-			assert.deepEqual(app.errors, []);
-		}, FRESH_DESKTOP);
-	});
-
-	// vividn: «When switching to a different tab, please animate it going down into the input bar» (and back up), never
-	// under reduced motion.
-	for (const motion of ['no-preference', 'reduce'])
-		test(`the name ${motion === 'reduce' ? 'stays still under reduced motion' : 'flies into the input bar leaving Home, and back up returning'}`, async () => {
-			await withApp(
-				async (app) => {
-					const { page } = app;
-					await home(page).waitFor();
-					await page.emulateMedia({ reducedMotion: motion });
-					const flights = (where) => page.locator(where).evaluate((el) => el.closest('.brand-menu').getAnimations().length);
-					await page.evaluate(() => window.datum.shell.open('setup'));
-					await page.waitForTimeout(50);
-					assert.equal(await flights(`${BAR} .brand`), motion === 'reduce' ? 0 : 1);
-					await page.evaluate(() => window.datum.shell.open('welcome'));
-					await page.waitForTimeout(50);
-					assert.equal(await flights('.host.welcome .brand'), motion === 'reduce' ? 0 : 1);
-					assert.deepEqual(app.errors, []);
-				},
-				FRESH_DESKTOP
-			);
-		});
-
-	// Help has its own front page (da_2gugwb0d): Home's sections are Home's alone.
-	test("Help's front page is its own line and what datum is, none of Home's sections", async () => {
+	// The Help place's front page is the same short welcome, under its own line (da-uzyih.19): no full copy is kept.
+	test('Help\'s front page is the short welcome under its own line', async () => {
 		await withApp(async ({ page }) => {
 			await page.evaluate(() => window.datum.shell.open('help'));
 			const help = page.locator('.host[data-widget="help"]');
-			await help.locator('p.quiet + p.about').waitFor();
-			assert.equal(await help.locator('nav, button[data-open]').count(), 0);
-			assert.match(await help.innerText(), /Track what matters to you/);
+			assert.equal(await help.locator('p.quiet + div.welcome').count(), 1);
+			const links = await help.locator('div.welcome').getByRole('link').evaluateAll((all) => all.map((a) => a.getAttribute('href')));
+			assert.deepEqual(links, LINKS);
+			const text = await help.innerText();
+			for (const gone of ['Field shapes', 'The input bar', 'Tabs and widgets', 'How to track', 'Learn more'])
+				assert.ok(!text.includes(gone), `still says ${gone}: ${text}`);
 		}, DESKTOP);
 	});
+
+	// da-s1ek1, vividn, 2026-10-21: «It should be clear on the front page of datum.day that you can point your agent
+	// there to help you get setup with your data.» A button since da-rlxux, on a phone's first screen.
+	test('its Integrate with AI button is on a phone\'s first screen', async () => {
+		await withApp(async ({ page }) => {
+			const line = page.locator('.host.welcome p', { has: page.getByRole('button', { name: 'Integrate with AI', exact: true }) });
+			assert.equal(await line.count(), 1);
+			// Read before any scrolling: the line ends inside the pane that scrolls the welcome, which is at its top.
+			const at = await line.evaluate((p) => {
+				let el = p.parentElement;
+				while (el && getComputedStyle(el).overflowY === 'visible') el = el.parentElement;
+				return { bottom: p.getBoundingClientRect().bottom, within: el.getBoundingClientRect().bottom, scrolled: el.scrollTop };
+			});
+			assert.equal(at.scrolled, 0);
+			assert.ok(at.bottom <= at.within, `the line ends at ${at.bottom}, below the pane's ${at.within}`);
+		}, FRESH_PHONE);
+	});
+
 	// da-rlxux, vividn, 2026-11-12: «an "integrate with AI" button that pops up a modal with an explanation as well
 	// as … a copyable prompt to paste into a chat ai», and since da-ozti7, vividn, 2026-12-07: «It is much too wordy»:
 	// his lines, two prompts each with its Copy, and two code buttons. A prompt names datum.day, whose head points an
@@ -364,6 +346,37 @@ describe('a first visit', () => {
 			}, device);
 		});
 
+	// «fits a phone screen without scrolling» again (da-uzyih.19), as it was until 2026-10-14.
+	test('on a phone it fits the screen without scrolling', async () => {
+		await withApp(async ({ page }) => {
+			const box = await page.locator('.host.welcome').evaluate((host) => {
+				let el = host.querySelector('div.welcome');
+				const bottom = Math.max(...[...host.querySelectorAll('div.welcome')].map((e) => e.getBoundingClientRect().bottom));
+				while (el && getComputedStyle(el).overflowY === 'visible') el = el.parentElement;
+				return { bottom, within: el.getBoundingClientRect().bottom, tall: el.scrollHeight - el.clientHeight, wide: el.scrollWidth - el.clientWidth };
+			});
+			assert.ok(box.bottom <= box.within, `the welcome ends at ${box.bottom}, below its pane's ${box.within}`);
+			assert.equal(box.tall, 0, 'the widget scrolls down');
+			assert.equal(box.wide, 0, 'the widget scrolls sideways');
+		}, FRESH_PHONE);
+	});
+
+	// vividn, 2026-10-14: «make the track button on the welcome page more visible like make the outline colored»; the
+	// Tutorial button is the one thing to do next now.
+	test('its Tutorial button is outlined in the accent at rest, not only when pointed at', async () => {
+		await withApp(async ({ page }) => {
+			const [border, accent] = await page.locator('.host.welcome div.welcome button.command', { hasText: 'Tutorial' }).evaluate((button) => {
+				const probe = document.createElement('div');
+				probe.style.color = 'var(--accent)';
+				button.parentElement.append(probe);
+				const accent = getComputedStyle(probe).color;
+				probe.remove();
+				return [getComputedStyle(button).borderTopColor, accent];
+			});
+			assert.equal(border, accent);
+		}, FRESH_PHONE);
+	});
+
 	test('welcome closes from layout mode: its tab held, Close tab; setup and collect stay, and the + brings it back', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
@@ -378,7 +391,7 @@ describe('a first visit', () => {
 			await page.locator('.root-bar button.add').first().click();
 			await chooser(page).locator('button', { hasText: exactly('welcome') }).click();
 			await until(() => rootNames(page), (names) => names.join() === 'setup,collect,dayview,welcome');
-			await page.locator('.host.welcome .home nav').waitFor();
+			assert.ok((await words(page)).includes('Record your life'));
 
 			// And collect, which is no widget kind, comes back from it too.
 			await rootMenuButton(page).waitFor();
@@ -454,7 +467,7 @@ describe('a device that has been here', () => {
 
 // da-rgyq8, vividn: an early user «suggested we call it "setup" widget and I would
 // agree». What the app ships says «Track» nowhere but as the verb of the
-// sentence that says what datum is (Help's front page, HelpWidget.svelte) and of the gear's «Track timezone» (da-yw6o2,
+// sentence that says what a field is (WelcomeText.svelte), of its «Track something» button and of the gear's «Track timezone» (da-yw6o2,
 // vividn's word for it): no title, button, tab or help of the widget. The docs the
 // docs widget bundles (da-0d8l6) are the repo's `docs/` as written, not the app's
 // words, so a chunk that is one (it holds a doc's title line) is not read.
@@ -468,7 +481,7 @@ test('the built app says «Track» only as a verb', () => {
 		.filter((f) => /\.(js|html)$/.test(f))
 		.map((f) => readFileSync(join(build, f), 'utf8'))
 		.filter((text) => !titles.some((title) => text.includes(title)))
-		.flatMap((text) => text.match(/\bTrack\b(?! timezone).{0,20}/g) ?? []);
+		.flatMap((text) => text.match(/\bTrack\b(?! timezone| something).{0,20}/g) ?? []);
 	assert.deepEqual([...new Set(said)], ['Track what matters to you']);
 });
 

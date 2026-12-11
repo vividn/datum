@@ -2,7 +2,7 @@
 	The docs widget (da-0d8l6), a place: datum's docs read inside the page.
 	vividn, 2026-11-05: «you should be able to explore the docs without leaving
 	the app, so make "read the docs" a button that opens some documentation
-	widget that let's you explore». Home's «Docs» opens it
+	widget that let's you explore». The welcome's «Read the docs» opens it
 	(`openPlace('docs')`), a modal on a desktop and a tab on a phone.
 
 	The pages are the repo's `docs/` as written, bundled at build (each its own

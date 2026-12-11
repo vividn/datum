@@ -16,9 +16,9 @@
 	by options … the command line options can be in expandable menus for the
 	curious or the keyboarders out there».
 
-	With nothing explained it shows its front page, and «← front page» goes
-	back to it. That was the welcome's words (vividn, 2026-10-14); since Home
-	became sections (da_2gugwb0d) it is its own line and what datum is.
+	With nothing explained it shows the welcome's words as its front page,
+	and «← front page» goes back to them (vividn, 2026-10-14: «this welcome
+	screen could just be the front page of the help widget in general»).
 -->
 <script lang="ts">
 	import { untrack } from 'svelte';
@@ -28,6 +28,7 @@
 	import { charactersIn } from '#lib/panes.ts';
 	import Pane from '#lib/Pane.svelte';
 	import Guide from './Guide.svelte';
+	import WelcomeText from './WelcomeText.svelte';
 
 	/** The headings of the folds this device keeps open: a per-viewer convenience. */
 	const KEY = 'datum-help-open';
@@ -94,20 +95,13 @@
 			{/if}
 		</div>
 	{:else}
-		<!-- Its own front page (da_2gugwb0d): the welcome's words were it until Home became sections of its own. -->
+		<!-- The front page is the welcome's own words (vividn, 2026-10-14), the short welcome since da-uzyih.19. -->
 		<p class="quiet">Press Help, then tap a command, a widget or a pill: it is explained here.</p>
-		<p class="about">
-			datum: record your life, cultivate awareness, and confront the truth. Track what matters to you, record it here, and see
-			your days as they really were.
-		</p>
+		<WelcomeText />
 	{/if}
 </Pane>
 
 <style>
-	.about {
-		max-inline-size: 34rem;
-		line-height: 1.45;
-	}
 	h3 {
 		margin: 0 0 0.4rem;
 		font-size: 0.8rem;

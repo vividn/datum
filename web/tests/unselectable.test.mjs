@@ -68,7 +68,7 @@ describe('what selects', () => {
 		await withApp(
 			async (app) => {
 				const { page } = app;
-				const welcome = page.locator('.host.welcome .home footer');
+				const welcome = page.locator('.host.welcome .welcome');
 				await welcome.waitFor();
 				assert.notEqual(await taken(welcome), '', 'the welcome');
 
