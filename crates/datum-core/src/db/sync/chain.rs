@@ -1757,22 +1757,25 @@ fn admin_signed(admins: &[Admin], digest: &[u8; 32], sig: &str) -> std::result::
 /// aside. `quiet` notes them as seen: an act done here, by the person here.
 pub(super) fn note(conn: &Connection, chain: &Chain, quiet: bool) -> Result<()> {
     let mine = endpoint(conn)?.id;
-    // A member admitted before this copy was, or heard of while it is none
-    // yet, is one it found on joining (da-o9xdd): named, not news.
-    let joined = chain.member(&mine).map(|m| m.admitted.as_str());
+    // What came before this copy's admission is history it joined into, not
+    // news (da-o9xdd, da_431qgzkr): kept, acknowledged. Until its admission
+    // applies it notes nothing, so nothing after it is taken for history.
+    let Some(joined) = chain.member(&mine).map(|m| m.admitted.as_str()) else {
+        return Ok(());
+    };
     let mut stmt = conn.prepare_cached(
         "INSERT OR IGNORE INTO sync_notices (subject, kind, label, at, via, announced, acked)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
     )?;
     for m in chain.members.iter().filter(|m| m.endpoint != mine) {
-        let found = joined.is_none_or(|j| m.admitted.as_str() < j);
+        let found = m.admitted.as_str() < joined;
         stmt.execute(params![
             m.endpoint,
             if found { "member" } else { "endpoint" },
             m.label,
             hlc_time(&m.admitted),
             m.via,
-            quiet || m.returned
+            quiet || found || m.returned
         ])?;
         // A rejoin vouches for what it brings, as an admission does: told
         // once per re-admission (da-j8c4l).
@@ -1783,14 +1786,14 @@ pub(super) fn note(conn: &Connection, chain: &Chain, quiet: bool) -> Result<()> 
                 m.label,
                 hlc_time(at),
                 m.via,
-                quiet
+                quiet || at.as_str() < joined
             ])?;
         }
     }
-    // An admin added before this copy was admitted, or heard of while it is
-    // none yet, it found on joining as it does an unlock: no ⚠ (da-odmuvu3l).
+    // An admin added before this copy was admitted it found on joining as it
+    // does an unlock: no ⚠ (da-odmuvu3l).
     for a in &chain.admins {
-        let found = joined.is_none_or(|j| a.added.as_str() < j);
+        let found = a.added.as_str() < joined;
         stmt.execute(params![
             a.key,
             "admin",
@@ -1805,7 +1808,7 @@ pub(super) fn note(conn: &Connection, chain: &Chain, quiet: bool) -> Result<()> 
     // before this copy was admitted it could not have: found on joining,
     // kept in the chain's history and no ⚠ (da-jld21).
     for (label, hlc) in &chain.unlocks {
-        let found = joined.is_none_or(|j| hlc.as_str() < j);
+        let found = hlc.as_str() < joined;
         conn.execute(
             "INSERT OR IGNORE INTO sync_notices (subject, kind, label, at, via, announced, acked)
              VALUES (?1, 'unlock', ?2, ?3, 'unlock', ?4, ?5)",
@@ -1838,7 +1841,7 @@ pub struct PurgePreview {
 #[derive(Debug, Clone)]
 pub struct Notice {
     pub subject: String,
-    /// `endpoint`, `member` (one found on joining), `rejoin`, `admin`,
+    /// `endpoint`, `member` (one found on joining: history, never shown), `rejoin`, `admin`,
     /// `unlock`, `wipe`, `refused` (an endpoint whose ops the chain
     /// refused, `refused:<endpoint>`, `via` saying why; gone once it allows
     /// them, da-0c2ne), or [`TWO_PLACES`] (an agent's code, `label`, whose
@@ -1850,12 +1853,11 @@ pub struct Notice {
 }
 
 impl Notice {
-    /// What `datum sync chain ack` takes to acknowledge it: `unlock`,
-    /// `joined` (every member found on joining), or the id its line shows.
+    /// What `datum sync chain ack` takes to acknowledge it: `unlock`, or
+    /// the id its line shows.
     pub fn who(&self) -> &str {
         match self.kind.as_str() {
             "unlock" => "unlock",
-            "member" => "joined",
             "wipe" => &self.subject,
             TWO_PLACES => &self.label,
             _ => {
@@ -1868,7 +1870,7 @@ impl Notice {
     /// The device it is about.
     pub fn endpoint(&self) -> Option<&str> {
         match self.kind.as_str() {
-            "endpoint" | "member" => Some(&self.subject),
+            "endpoint" => Some(&self.subject),
             "rejoin" => self.subject.split(':').nth(1),
             "refused" | "unwritten" => self.subject.split_once(':').map(|(_, e)| e),
             _ => None,
@@ -2357,11 +2359,14 @@ impl Db {
         self.sync_notices("acked = 0")
     }
 
+    /// A `member` row, one found on joining, is history and never shown: an
+    /// older build left them unacknowledged (da_431qgzkr).
     fn sync_notices(&self, filter: &str) -> Result<Vec<Notice>> {
         let rows = self
             .conn
             .prepare(&format!(
-                "SELECT subject, kind, label, at, via FROM sync_notices WHERE {filter} ORDER BY at"
+                "SELECT subject, kind, label, at, via FROM sync_notices
+                 WHERE {filter} AND kind != 'member' ORDER BY at"
             ))?
             .query_map([], |r| {
                 Ok(Notice {
@@ -2382,10 +2387,10 @@ impl Db {
     /// unlock (`unlock`). How many notices it settled.
     pub fn sync_ack(&self, who: &str) -> Result<usize> {
         let prefix = |id: &str| who.len() >= MIN_PREFIX && id.starts_with(who);
-        // `unlock` and `joined` are words of their own: neither names a
-        // member or admin that happens to carry that label.
+        // `unlock` is a word of its own: it names no member or admin that
+        // happens to carry that label.
         let named = |n: &Notice| match who {
-            "unlock" | "joined" => n.who() == who,
+            "unlock" => n.who() == who,
             _ => n.label == who,
         };
         let hits: Vec<Notice> = self
@@ -2393,7 +2398,7 @@ impl Db {
             .into_iter()
             .filter(|n| {
                 named(n)
-                    || !matches!(who, "unlock" | "joined")
+                    || who != "unlock"
                         && (prefix(&n.subject)
                             || n.subject.split_once(':').is_some_and(|(_, k)| prefix(k)))
             })

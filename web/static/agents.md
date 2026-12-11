@@ -110,7 +110,7 @@ export DATUM_HOME=/persistent/datum DATUM_CONFIG_HOME=/persistent/datum-config
 ```
 
 To check it held, `datum --db alex sync status --json` prints your device key as `this.device`: the next session
-should print the same. The notices `sync status` prints («no admin: …», «you joined this sync chain …») are your
+should print the same. The notices `sync status` prints («no admin: …», «⚠ another device joined: …») are your
 person's to act on: leave them.
 
 **Offer them an always-on device.** No server holds their record: two copies sync only while both are running. So

@@ -1029,11 +1029,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                 "{} to acknowledge; name one, or `datum sync chain ack --all`:\n{}",
                 many.len(),
                 many.iter()
-                    .map(|(n, text)| format!(
-                        "  {}{text} — `datum sync chain ack {}`",
-                        warns(n),
-                        n.who()
-                    ))
+                    .map(|(n, text)| format!("  ⚠ {text} — `datum sync chain ack {}`", n.who()))
                     .collect::<Vec<_>>()
                     .join("\n")
             ),
@@ -2948,7 +2944,7 @@ fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -> Result<()
             "members": members,
             "notices": said(db, notices.clone()).into_iter().map(|(n, text)| json!({
                 "subject": n.subject, "kind": n.kind, "label": n.label, "at": n.at, "via": n.via,
-                "who": n.who(), "endpoint": (n.kind != "member").then(|| n.endpoint()).flatten(),
+                "who": n.who(), "endpoint": n.endpoint(),
                 "text": text,
             })).collect::<Vec<_>>(),
             "clock": clock.iter().map(|w| json!({
@@ -3158,9 +3154,7 @@ pub fn warn_new_members(db: &Db, before: &[Notice]) {
 }
 
 /// The notices in words (da-o9xdd), in this reader's local time and by
-/// the label the chain gives each device now, each with its text: the
-/// members a copy found on joining as one line, which `joined`
-/// acknowledges, every other notice alone.
+/// the label the chain gives each device now, each with its text.
 fn said(db: &Db, mut notices: Vec<Notice>) -> Vec<(Notice, String)> {
     if let Ok(chain) = db.sync_chain() {
         for n in &mut notices {
@@ -3169,8 +3163,7 @@ fn said(db: &Db, mut notices: Vec<Notice>) -> Vec<(Notice, String)> {
             }
         }
     }
-    let (found, rest): (Vec<_>, Vec<_>) = notices.into_iter().partition(|n| n.kind == "member");
-    let mut out: Vec<_> = rest
+    notices
         .into_iter()
         .map(|n| {
             let at = local(&n.at);
@@ -3204,30 +3197,7 @@ fn said(db: &Db, mut notices: Vec<Notice>) -> Vec<(Notice, String)> {
             };
             (n, text)
         })
-        .collect();
-    if let Some(first) = found.first() {
-        let members: Vec<_> = found
-            .iter()
-            .map(|n| format!("{} (since {})", n.label, local(&n.at)))
-            .collect();
-        let text = format!(
-            "you joined this sync chain; its members: {}",
-            members.join(", ")
-        );
-        let labels: Vec<_> = found.iter().map(|n| n.label.as_str()).collect();
-        let label = labels.join(", ");
-        out.insert(
-            0,
-            (
-                Notice {
-                    label,
-                    ..first.clone()
-                },
-                text,
-            ),
-        );
-    }
-    out
+        .collect()
 }
 
 /// An RFC 3339 instant on this reader's clock: the time alone today.
@@ -3235,20 +3205,10 @@ pub(super) fn local(at: &str) -> String {
     on_readers_clock(at, "%H:%M")
 }
 
-/// The ⚠ a notice wears: none for the members found on joining, which are
-/// not news (da-o9xdd).
-fn warns(n: &Notice) -> &'static str {
-    if n.kind == "member" {
-        ""
-    } else {
-        "⚠ "
-    }
-}
-
 /// A notice as a warning, with what clears it: a device's, what revokes
 /// it, should it not be the reader's.
 fn notice_line(n: &Notice, text: &str) -> String {
-    let (warn, who) = (warns(n), n.who());
+    let who = n.who();
     match n.kind.as_str() {
         "unlock" => format!("⚠ {text} — {UNLOCK_HINT}"),
         "wipe" => format!("⚠ {text}; `datum sync chain ack {who}` to acknowledge"),
@@ -3269,7 +3229,7 @@ fn notice_line(n: &Notice, text: &str) -> String {
              a new code; `datum sync chain ack {who}` to acknowledge"
         ),
         _ => format!(
-            "{warn}{text} — `datum sync chain list` to review, `datum sync chain ack {who}` to acknowledge"
+            "⚠ {text} — `datum sync chain list` to review, `datum sync chain ack {who}` to acknowledge"
         ),
     }
 }
@@ -3298,7 +3258,6 @@ pub fn notice_issues(db: &Db) -> Result<Vec<Issue>> {
     for notices in groups {
         let (domain, category) = section(&notices[0].0);
         let head = match notices[0].0.kind.as_str() {
-            "member" => "this copy joined a sync chain".into(),
             "unlock" => format!("the sync chain was unlocked: {UNLOCK_HINT}"),
             "wipe" => "a restore or purge of the sync chain dropped what this copy held, which \
                        a backup keeps; `datum sync chain ack` once it is back or not wanted"

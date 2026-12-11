@@ -321,9 +321,6 @@ fn plant(category: &str) -> Plant {
         }),
         "sync_refused" => Two(|db| notices(db, "refused")),
         "sync_unwritten" => Two(|db| notices(db, "unwritten")),
-        "sync_joined" => {
-            Cannot("a copy joins one chain: every `member` notice is said as one line, its joining")
-        }
         "sync_unlocked" => Two(|db| notices(db, "unlock")),
         "sync_wiped" => Two(|db| notices(db, "wipe")),
         "sync_two_places" => Two(|db| notices(db, "two_places")),

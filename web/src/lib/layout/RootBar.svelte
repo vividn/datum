@@ -237,8 +237,6 @@
 	 * again when it is opened.
 	 */
 	const noticed = $derived(Object.values($syncStates).flatMap((s) => (s.notices ?? []).map((n) => ({ db: s.db, n }))));
-	/** The members a copy found on joining are not news (da-o9xdd): an ⓘ, unless something else is. */
-	const alarming = $derived(noticed.some(({ n }) => n.kind !== 'member'));
 
 	/**
 	 * The widget's own options, inline (da-vhwq), for a root tab that IS a
@@ -679,7 +677,7 @@
 			aria-label="sync notices"
 			title="a device joined, or the sync chain changed: tap to read"
 			data-help="Something changed in a sync chain: a device joined, an admin was added, or the chain was unlocked. Tap to read it and acknowledge it."
-			onclick={doNotices}>{alarming ? '⚠' : 'ⓘ'}</button
+			onclick={doNotices}>⚠</button
 		>
 	{/if}
 	</span>

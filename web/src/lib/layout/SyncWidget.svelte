@@ -1168,7 +1168,7 @@
 		{#each dbs as d (d.db)}
 			{#each d.notices ?? [] as n (n.subject + n.kind)}
 				<p class="notice" data-db={d.db}>
-					{n.kind === 'member' ? '' : '⚠ '}{d.db}: {n.text}
+					⚠ {d.db}: {n.text}
 					<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => ack(d.db, n)}>OK</button>
 				</p>
 			{/each}

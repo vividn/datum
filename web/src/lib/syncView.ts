@@ -120,12 +120,12 @@ export interface Listed {
 
 /**
  * A new member or admin, an unlock, or a device whose ops were refused, not
- * yet acknowledged (`sync chain ack`). `member` is every member a copy found
- * on joining, as one (da-o9xdd); `refused` goes once the device is admitted.
+ * yet acknowledged (`sync chain ack`). `refused` goes once the device is
+ * admitted. What came before this copy's admission is none (da_431qgzkr).
  */
 export interface Notice {
 	subject: string;
-	kind: 'endpoint' | 'member' | 'rejoin' | 'admin' | 'unlock' | 'wipe' | 'refused' | 'unwritten';
+	kind: 'endpoint' | 'rejoin' | 'admin' | 'unlock' | 'wipe' | 'refused' | 'unwritten';
 	label: string;
 	/** What `sync chain ack` takes for it. */
 	who: string;

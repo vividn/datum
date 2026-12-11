@@ -876,7 +876,9 @@ an assertion does not say, it adds the account key that assertion is (`admin add
 '{"account":…}'`), and it never makes a passkey (da-3y39q). A notice — a new device, a
 new admin, an unlock — not yet acknowledged is a ⚠ in datum.day's root bar, in
 every tab, for each database a tab is on: its sync leader reads them with its
-setup and carries them in its state (da-8fucg).
+setup and carries them in its state (da-8fucg). What came before a copy's own
+admission is history it joined into, never a notice: it notes nothing until its
+admission applies, and stores what came before acknowledged (da_431qgzkr).
 
 A warning is stored once, shown wherever its question is asked, and cleared in
 one place (da-nq07y): the notices, a member's newer schema and changes no other

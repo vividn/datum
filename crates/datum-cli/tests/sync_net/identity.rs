@@ -89,18 +89,15 @@ fn an_unset_label_is_assembled_alike_on_every_copy() {
 fn a_new_member_is_announced_once() {
     let (a, b) = paired();
     // The inviter is told a device joined, and what revokes it; the joiner
-    // only who was in the chain it joined, plainly (da-o9xdd).
-    let told = [
-        "⚠ another device joined: ",
-        "you joined this sync chain; its members: ",
-    ];
-    for (copy, told) in [(&a, told[0]), (&b, told[1])] {
-        let first = String::from_utf8(copy.run(&["tail"]).stderr).unwrap();
-        assert!(first.starts_with(told), "{first}");
-        assert_eq!(first.lines().count(), 1, "{first}");
-        let second = String::from_utf8(copy.run(&["tail"]).stderr).unwrap();
-        assert!(!second.contains(told), "{second}");
-    }
+    // nothing: the chain it joined is history (da_431qgzkr).
+    let told = "⚠ another device joined: ";
+    let first = String::from_utf8(a.run(&["tail"]).stderr).unwrap();
+    assert!(first.starts_with(told), "{first}");
+    assert_eq!(first.lines().count(), 1, "{first}");
+    let second = String::from_utf8(a.run(&["tail"]).stderr).unwrap();
+    assert!(!second.contains(told), "{second}");
+    let joiner = String::from_utf8(b.run(&["tail"]).stderr).unwrap();
+    assert!(!joiner.contains("joined"), "{joiner}");
     let first = a.ok(&["sync", "status"]);
     assert!(
         first.contains("not yours? `datum sync chain expel "),

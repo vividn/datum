@@ -873,7 +873,12 @@ fn relative_time_beside_a_named_day_needs_a_clock() {
     assert_eq!(logged().len(), 4);
     assert!(logged().iter().any(|e| at(e) == "2026-10-05 18:24"));
 
-    let hid = logged()[0].hid.clone();
+    // The entry at 18:24, so `-r -y -q` crosses no midnight whenever it runs.
+    let hid = logged()
+        .into_iter()
+        .find(|e| at(e) == "2026-10-05 18:24")
+        .unwrap()
+        .hid;
     // retime's flags read from now, as a log's (da-1f9d5), so the rule is theirs;
     // from the entry's own time, under `-r`, they have its clock.
     let err = run_cli(&["retime", &hid, "-d", "2026-10-01", "-t", "+5"], &db).unwrap_err();

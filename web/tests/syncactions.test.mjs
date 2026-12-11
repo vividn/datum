@@ -281,10 +281,9 @@ describe('the sync widget’s actions', () => {
 		}, { viewport: DESKTOP });
 	});
 
-	// The joiner's side (da-o9xdd): the members it found in the chain it
-	// joined were there before it, so they are no news of a device joining.
-	// vremya: «on the joiner, one plain line in place of a ⚠ per member».
-	test('a database that joins a chain is told its members once, plainly, under an ⓘ and not a ⚠ per member', async () => {
+	// The joiner's side (da_431qgzkr): the members it found in the chain it
+	// joined were there before it, history it arrived into: no notice at all.
+	test('a database that joins a chain is shown no notice of the members admitted before it', async () => {
 		await withWallClock(async (app) => {
 			const { page } = app;
 			await openChain(app);
@@ -293,20 +292,15 @@ describe('the sync widget’s actions', () => {
 			await cli(app, ['--db', 'home', 'sync', 'handshake', away, '--label', 'away', '--addr', '{}', '--invite', secret, '--chain', '']);
 			const vector = (await cli(app, ['--db', 'away', 'sync', 'pipe', 'vector'])).trim();
 			await cli(app, ['--db', 'away', 'sync', 'pipe', 'apply'], await cli(app, ['--db', 'home', 'sync', 'pipe', 'ops', '--since', vector]));
-			const notices = async () => JSON.parse(await cli(app, ['--db', 'away', 'sync', 'status', '--json'])).notices;
-			assert.deepEqual((await notices()).map((n) => [n.kind, n.who]), [['member', 'joined']]);
+			const status = JSON.parse(await cli(app, ['--db', 'away', 'sync', 'status', '--json']));
+			assert.ok(status.members.length > 0);
+			assert.deepEqual(status.notices, []);
 
 			await app.goto('/repl?db=away');
-			const told = page.locator('.root-bar').getByRole('button', { name: 'sync notices' });
-			assert.equal(await told.innerText(), 'ⓘ');
-			await told.click();
-			const dialog = page.locator('dialog.confirm');
-			const said = await dialog.innerText();
-			assert.match(said, /«away».*\bphone\b.*\b\d\d:\d\d\b/);
-			assert.equal(await dialog.getByRole('button', { name: /^expel/ }).count(), 0);
-			await dialog.getByRole('button', { name: 'OK' }).click();
-			await until(() => told.count(), (n) => n === 0);
-			assert.deepEqual(await notices(), []);
+			// Its leader has read the status once it holds the endpoint.
+			const held = await until(() => page.evaluate(() => window.datum.sync.states().away), (st) => st?.endpoint !== undefined);
+			assert.deepEqual(held.notices, []);
+			assert.equal(await page.locator('.root-bar').getByRole('button', { name: 'sync notices' }).count(), 0);
 		}, { viewport: DESKTOP });
 	});
 

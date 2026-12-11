@@ -48,17 +48,11 @@ fn a_new_endpoint_is_announced_once_and_stays_in_check_until_acked() {
     assert!(first.contains("⚠ new sync admin"), "{first}");
     assert!(!b.stderr_of(&["tail"]).contains("new sync"));
 
-    // a was a member before b joined: named once, plainly, with no ⚠ — not
-    // news of a device joining (da-o9xdd).
+    // a was a member before b joined: history b arrived into, no notice
+    // (da_431qgzkr).
     let check = b.ok(&["sync", "check"]);
-    assert!(check.contains("[WARN ] sync_joined (x1)"), "{check}");
-    let a_label = member_of(&b, &a.id())["label"].as_str().unwrap().to_owned();
-    let joined = format!("  you joined this sync chain; its members: {a_label} (since ");
-    assert!(check.contains(&joined), "{check}");
-    assert!(!check.contains("another device joined"), "{check}");
+    assert!(!check.contains("joined"), "{check}");
     assert!(check.contains("new to the sync chain"), "{check}");
-    b.ok(&["sync", "chain", "ack", "joined"]);
-    assert!(!b.ok(&["sync", "check"]).contains("you joined"));
     b.ok(&["sync", "chain", "ack", "ed25519:"]);
     assert!(!b.ok(&["sync", "check"]).contains("new to the sync chain"));
     let none = b.fails(&["sync", "chain", "ack", "nobody"], "");
@@ -89,14 +83,15 @@ fn the_warning_names_its_ack_and_a_bare_ack_takes_the_only_notice() {
     run(&a, command);
     assert!(!a.ok(&["sync", "check"]).contains("new to the sync chain"));
 
-    let (_a, b, _) = locked();
+    let (_a, b, admin) = locked();
     // b heard of the admin key after it joined: the one it is warned of.
     let warned = b.stderr_of(&["tail"]);
     let commands = acks(&warned);
     assert_eq!(commands.len(), 1, "{warned}");
 
-    // With a's endpoint, two are pending: a bare ack lists both, each with
-    // its command, and takes neither.
+    // With a device admitted after b joined, two are pending: a bare ack
+    // lists both, each with its command, and takes neither.
+    admit(&b, &Copy::new(), "c", Some(&admin));
     let pending = |copy: &Copy| {
         copy.ok(&["sync", "check"])
             .matches("`datum sync chain ack ")
@@ -118,7 +113,7 @@ fn the_warning_names_its_ack_and_a_bare_ack_takes_the_only_notice() {
 
     let one = b.ok(&["sync", "chain", "ack"]);
     assert!(
-        one.starts_with("acknowledged you joined this sync chain; its members: "),
+        one.starts_with("acknowledged another device joined: c, at "),
         "{one}"
     );
     assert!(both.contains(one.trim_start_matches("acknowledged ").trim()));
@@ -135,32 +130,28 @@ fn ack_all_acknowledges_every_notice_and_names_each() {
     let c = Copy::new();
     admit(&a, &c, "c", None);
     assert!(a.send(&b).0);
-    // d joins a chain of three: its members named in one line (da-o9xdd),
-    // and a device that joins after it is news.
+    // d joins a chain of three: its members were there before it, no notice
+    // (da_431qgzkr), and each device that joins after it is news.
     let d = Copy::new();
     admit(&b, &d, "d", None);
     admit(&b, &Copy::new(), "e", None);
+    admit(&b, &Copy::new(), "f", None);
     assert!(b.send(&d).0);
     let check = d.ok(&["sync", "check"]);
-    assert_eq!(
-        check.matches("you joined this sync chain").count(),
-        1,
-        "{check}"
-    );
-    assert!(check.contains("⚠ another device joined: e, at "), "{check}");
-
-    let acked = d.ok(&["sync", "chain", "ack", "--all"]);
-    let lines: Vec<&str> = acked.lines().collect();
-    assert_eq!(lines.len(), 2, "{acked}");
-    assert!(lines[0].starts_with("acknowledged you joined this sync chain; its members: "));
-    assert!(lines[1].starts_with("acknowledged another device joined: e, at "));
     for copy in [&a, &b, &c] {
         let label = member_of(&d, &copy.id())["label"]
             .as_str()
             .unwrap()
             .to_owned();
-        assert!(lines[0].contains(&format!("{label} (since ")), "{acked}");
+        assert!(!check.contains(&format!("joined: {label},")), "{check}");
     }
+    assert!(!check.contains("you joined"), "{check}");
+
+    let acked = d.ok(&["sync", "chain", "ack", "--all"]);
+    let lines: Vec<&str> = acked.lines().collect();
+    assert_eq!(lines.len(), 2, "{acked}");
+    assert!(lines[0].starts_with("acknowledged another device joined: e, at "));
+    assert!(lines[1].starts_with("acknowledged another device joined: f, at "));
     assert!(!d.ok(&["sync", "check"]).contains("sync chain ack"));
     assert_eq!(
         d.ok(&["sync", "chain", "ack", "--all"]).trim(),
