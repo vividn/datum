@@ -934,30 +934,31 @@ A command's page leads with what it does; its usage and options are folded under
 		],
 		legible: { width: 200, height: 72 }
 	},
-	// The welcome widget (da-u7vz8): what datum is, the tutorial, and where
-	// to read more — the first tab of a first visit (short since
-	// da-uzyih.19). Legible at its title and the two sentences under it
-	// (20px a line) plus padding; the rest scrolls.
+	// The welcome widget (da-u7vz8), Home since da_2gugwb0d: the database's
+	// name, big, the chooser it is, and a section for each place to start.
+	// Legible at the name and a row of sections plus padding; the rest scrolls.
 	welcome: {
 		meta: meta('welcome', 'welcome'),
 		component: WelcomeWidget,
-		guide: `What datum is, in a line, and where to start: the first tab of a first visit, and the Help place's front page.
+		guide: `Home: this database's name, which opens the database chooser, and where to start.
 
-## Its buttons
+## Its sections
 
-- **Track something** opens setup, to pick a field to track.
+- **Start tracking** opens setup, to pick a field to track.
 - **Tutorial** opens the tutorial, in a database of its own: fields, their kinds, the bar and tabs, taught by small games.
-- **Read the docs** opens datum's docs here, in the page.
-- The links point an AI agent at datum.day, and open datum's source.`,
+- **Docs** opens datum's docs here, in the page.
+- **Integrate with AI** gives a prompt and a code for an AI agent to help with your data, or to track itself.
+- **Account** signs in, to sync between your devices, or out.
+- **Why track?** says what logging by hand gives you.`,
 		tour: [
-			{ at: WHOLE, say: 'What datum is, and where to start.' },
-			{ at: '[data-open="setup"]', say: 'Track something opens setup, to pick what to track first.' },
+			{ at: WHOLE, say: 'Home: this database, and where to start.' },
+			{ at: '[data-open="setup"]', say: 'Start tracking opens setup, to pick what to track first.' },
 			{ at: '[data-open="tutorial"]', say: 'Tutorial teaches fields, their kinds and the bar by small games, in a database of its own.' },
-			{ at: '[data-open="docs"]', say: "Read the docs opens datum's docs, here in the page." }
+			{ at: '[data-open="docs"]', say: "Docs opens datum's docs, here in the page." }
 		],
 		legible: { width: 200, height: 100 }
 	},
-	// The docs widget (da-0d8l6), a place: the welcome's «Read the docs» opens
+	// The docs widget (da-0d8l6), a place: Home's «Docs» opens
 	// it. Legible at its back row and two lines of a page (about 20px each,
 	// estimated) plus padding; the rest scrolls.
 	docs: {

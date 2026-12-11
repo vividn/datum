@@ -44,7 +44,7 @@
 	import { act } from '#lib/act.ts';
 	import Pane from '#lib/Pane.svelte';
 	import { lessonNamed } from '#lib/tutorial.ts';
-	import { leaveTutorial } from '#lib/tour.ts';
+	import { leaveTutorial, SWITCHER } from '#lib/tour.ts';
 	import { LESSONS, lessonText } from './defaults.js';
 	import { open, resetTutorial } from './shell.js';
 	import GameWidget from './GameWidget.svelte';
@@ -86,7 +86,7 @@
 		unpoint();
 		document.documentElement.dataset.pointAt = 'switcher';
 		pointing = setTimeout(unpoint, 2400);
-		const brand = document.querySelector('.brand-menu .brand');
+		const brand = document.querySelector(SWITCHER);
 		if (!brand || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 		const from = (event.currentTarget as Element).getBoundingClientRect();
 		const to = brand.getBoundingClientRect();

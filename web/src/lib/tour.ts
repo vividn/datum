@@ -216,7 +216,8 @@ export function invited(stop: Stop, done: () => void): () => void {
 // it loads, each time the button is pressed.
 
 const NEXT = 'datum.tour.next';
-export const SWITCHER = '.brand-menu .brand';
+/** The bar's chooser, never Home's big one (da_68dhq5vo). */
+export const SWITCHER = '.brand-menu:not(.big) .brand';
 
 /** «Leave tutorial»: back to the database this tab came from, `datum` where none, and the switcher's tour there. */
 export function leaveTutorial(): void {

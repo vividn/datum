@@ -58,7 +58,7 @@ test('no button draws the browser default background, or white, in the shell, th
 			await look('the shell');
 
 			// The docs, from the welcome: at the contents «← back» is disabled; on a doc «contents» is drawn too.
-			await page.locator('button[data-open="docs"]', { hasText: 'Read the docs' }).click();
+			await page.locator('button[data-open="docs"]').click();
 			const docs = page.locator('article.doc[data-doc="README.md"] h1');
 			await docs.waitFor();
 			await look('the docs, at the contents');
