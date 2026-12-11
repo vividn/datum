@@ -181,6 +181,10 @@ export interface DbSync {
 	pending?: PendingJoin;
 	/** In no chain: what its chain will name this device, `ChainList`'s `label`. */
 	label?: string;
+	/** Its entries no other member, nor the vault, is known to hold: what deleting this copy loses (da_2k5n0l1i). */
+	unheld?: number;
+	/** The sync vault, where one is kept or waits. */
+	vault?: { store?: string | null } | null;
 }
 
 /**
@@ -371,7 +375,7 @@ export function readSync(dbs: string[]): Promise<DbSync[]> {
 			if (status.code !== 0) return { db, chain: null, members: [] };
 			const s = JSON.parse(status.stdout) as SyncStatus;
 			const { admins, removed_admins: removed, members: listed } = JSON.parse(members.stdout) as ChainList;
-			return { db, chain: s.chain, this: s.this, members: s.members, admins, removed, listed, paused: s.paused, relay: s.relay, notices: s.notices, clock: s.clock, pending };
+			return { db, chain: s.chain, this: s.this, members: s.members, admins, removed, listed, paused: s.paused, relay: s.relay, notices: s.notices, clock: s.clock, pending, unheld: s.unheld, vault: s.vault };
 		})
 	);
 }

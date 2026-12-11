@@ -128,3 +128,24 @@ fn a_copy_whose_only_other_is_a_filtered_reader_never_warns() {
     let out = a.stderr_of(&["occur", "tea"]);
     assert!(!out.contains("reached no other device"), "{out}");
 }
+
+/// `sync status --json`'s `unheld` counts the entries here no other member
+/// is known to hold (da_2k5n0l1i): none once a session carried them, one
+/// per entry written or edited since, and every entry once the only other
+/// member is expelled.
+#[test]
+fn unheld_counts_the_entries_no_other_member_holds() {
+    let (a, b) = chained();
+    let unheld = |c: &Copy| json(&c.ok(&["sync", "status", "--json"]))["unheld"].clone();
+    a.ok(&["occur", "tea"]);
+    a.ok(&["occur", "coffee"]);
+    assert_eq!(unheld(&a), 2, "b has seen none of them");
+    session(&a, &b);
+    assert_eq!(unheld(&a), 0);
+    assert_eq!(unheld(&b), 0, "a holds what b got from it");
+    a.ok(&["occur", "water"]);
+    a.ok(&["update", "tea:_", "cups=2"]);
+    assert_eq!(unheld(&a), 2, "a new entry and an edited one");
+    a.ok(&["sync", "chain", "expel", &b.id()[..10]]);
+    assert_eq!(unheld(&a), 3, "an expelled member holds nothing for anyone");
+}

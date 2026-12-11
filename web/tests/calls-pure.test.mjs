@@ -427,6 +427,8 @@ describe('every call the page sends', () => {
 				if (READS[name] && r.code === 0) answers.push(parse(r.stdout));
 			}
 			if (name === 'vaultArgv') answers.push(parse(datum(copy(S3_VAULTED), value()).stdout));
+			// The account sheet reads whether a vault keeps a copy (da_2k5n0l1i), which only a copy with one says.
+			if (name === 'syncStatusArgv') answers.push(parse(datum(copy(VAULTED), value()).stdout));
 			const missing = (READS[name] ?? []).filter((path) => !answers.some((answer) => has(answer, path.split('.'))));
 			assert.deepEqual(missing, [], `${at}: no answer has these keys, which the page reads`);
 		});

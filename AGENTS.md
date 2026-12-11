@@ -1033,6 +1033,11 @@ record held, so a device with none of its own publishes nothing. A packet's DNS 
 database here holds or is joining, each into a grant's `free_name`. Not yet: the
 mainline DHT (a new dependency, da-le3ee), and a record past the limit (da-c7cpm).
 
+Signing out is the account sheet's (`layout/AccountSheet.svelte`, the welcome's and Sync's «Account»,
+da_2k5n0l1i): signed out syncs nothing, so both ways out leave each chain the account is an admin of
+(`chain leave`), keeping the data or deleting those databases, never one in no such chain; what would be lost
+is `sync status --json`'s `unheld`, the entries no other live full member's last vector, nor the vault's, holds.
+
 `datum sync login` (da-mzqs4) signs a CLI in with no browser of its own: it binds an
 endpoint under the install's device key on ALPN `datum/login/1` (`bind_login` in the wire
 crate), prints and opens where it can a link, `https://datum.day/sync/login#<Login>` (its

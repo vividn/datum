@@ -47,6 +47,20 @@ const act = (app, argv) => app.page.evaluate((a) => window.datum.sync.act('datum
 const asked = async ({ cdp, authenticatorId }) =>
 	(await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials.reduce((n, c) => n + c.signCount, 0);
 const account = (page) => page.locator(`${WIDGET} .account`);
+/** Signed out through the account sheet, keeping the data: Sync's account line opens it (da_2k5n0l1i). */
+async function signOut(page) {
+	await account(page).getByRole('button', { name: 'Account', exact: true }).click();
+	const sheet = page.locator('dialog[data-account-sheet]');
+	await sheet.locator('[data-out="keep"]').click();
+	await sheet.getByRole('button', { name: 'Create an account' }).waitFor();
+	await sheet.locator('button.close').click();
+}
+/** The account forgotten alone, as another tab's sign-out reaches this one, every chain kept: for a test about signing in again. */
+const forget = (page) =>
+	page.evaluate(() => {
+		localStorage.removeItem('datum.account');
+		window.dispatchEvent(new StorageEvent('storage', { key: 'datum.account' }));
+	});
 /**
  * Every account record publish under way done, then the relay's signed time read
  * (`readRecordSigned`, which waits on them). A sign-in and an act each publish,
@@ -157,7 +171,7 @@ describe('signing in to sync with a passkey', () => {
 				assert.equal(await signIn(app, PRF), KEY);
 				await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
 				assert.equal(await page.locator(`${WIDGET} .signed-in`).getAttribute('title'), KEY);
-				await account(page).getByRole('button', { name: 'Sign out' }).click();
+				await signOut(page);
 				await account(page).getByRole('button', { name: 'Sign in with a passkey' }).waitFor();
 				// Signed out, nothing is signed in for the CLI either.
 				assert.notEqual((await app.run(['sync', 'account'])).code, 0);
@@ -297,7 +311,7 @@ describe('signing in to sync with a passkey', () => {
 				all.filter(([, v]) => v.includes(PRF)).map(([k]) => k),
 				[]
 			);
-			await account(page).getByRole('button', { name: 'Sign out' }).click();
+			await signOut(page);
 			await app.reload();
 			await page.locator(`${WIDGET} .account[data-signed="out"]`).waitFor();
 			assert.notEqual((await app.run(['sync', 'account'])).code, 0);
@@ -424,7 +438,7 @@ describe('signing in to sync with a passkey', () => {
 			const kept = await page.evaluate(() => localStorage.getItem('datum.account'));
 			const [mine] = await credentials(passkey);
 			// Another account's passkey, the only one the authenticator offers, and this tab signed in to the first.
-			await account(page).getByRole('button', { name: 'Sign out' }).click();
+			await forget(page);
 			await newPasskey(page);
 			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
 			await passkey.cdp.send('WebAuthn.removeCredential', { authenticatorId: passkey.authenticatorId, credentialId: mine.credentialId });
@@ -457,7 +471,7 @@ describe('signing in to sync with a passkey', () => {
 			// As a device it was synced to: the passkey's public key never known here.
 			const made = await page.evaluate((k) => localStorage.getItem(k), PASSKEYS);
 			await page.evaluate((k) => localStorage.removeItem(k), PASSKEYS);
-			await account(page).getByRole('button', { name: 'Sign out' }).click();
+			await forget(page);
 			await account(page).getByRole('button', { name: 'Sign in with a passkey' }).click();
 			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
 			assert.equal(await until(() => page.evaluate((k) => localStorage.getItem(k), PASSKEYS), (v) => v !== null), made);
@@ -528,7 +542,7 @@ describe('signing in to sync with a passkey', () => {
 			await make.waitFor();
 			await account(page).getByRole('button', { name: 'Not now' }).click();
 			await make.waitFor({ state: 'detached' });
-			await account(page).getByRole('button', { name: 'Sign out' }).click();
+			await forget(page);
 			await account(page).getByRole('button', { name: 'Sign in with a passkey' }).click();
 			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
 			await page.locator(`${WIDGET} .protect[data-db="datum"][data-protected="yes"]`).waitFor();
@@ -687,7 +701,7 @@ describe('signing in to sync with a passkey', () => {
 			const prf = await prfs(page);
 			await newPasskey(page);
 			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
-			await account(page).getByRole('button', { name: 'Sign out' }).click();
+			await forget(page);
 			await withWallClock(async (a) => {
 				await signIn(a, await prf());
 				assert.equal((await withPrf(a, ['sync', 'new-invite'], await prf())).code, 0);
@@ -705,7 +719,7 @@ describe('signing in to sync with a passkey', () => {
 				await dialog.getByRole('button', { name: 'cancel' }).click();
 				assert.match(await said(), /datum was not joined/);
 				assert.equal((await chainOf(b)).pending_join ?? null, null);
-				await account(page).getByRole('button', { name: 'Sign out' }).click();
+				await forget(page);
 
 				await account(page).getByRole('button', { name: 'Sign in with a passkey' }).click();
 				await name.waitFor();
@@ -964,7 +978,7 @@ describe('signing in to sync with a passkey', () => {
 			await settled(app);
 			assert.equal(pkarr.held.size, 1);
 			pkarr.held.clear();
-			await account(page).getByRole('button', { name: 'Sign out' }).click();
+			await forget(page);
 			await page.evaluate(() => window.datum.shell.open('welcome'));
 			await button.click();
 			await button.waitFor({ state: 'detached' });
@@ -996,7 +1010,7 @@ describe('signing in to sync with a passkey', () => {
 			await newPasskey(page);
 			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
 			const key = await page.locator(`${WIDGET} .signed-in`).getAttribute('title');
-			await account(page).getByRole('button', { name: 'Sign out' }).click();
+			await forget(page);
 			await page.evaluate(() => window.datum.shell.open('welcome'));
 			const calls = await countCalls(page);
 			await gear();
@@ -1021,7 +1035,7 @@ describe('signing in to sync with a passkey', () => {
 			await settled(app);
 			assert.equal(pkarr.held.size, 1);
 			const here = 'Your account lists 1 chain: datum is already here.';
-			await account(page).getByRole('button', { name: 'Sign out' }).click();
+			await forget(page);
 			// The Sync place is a sheet over the bar: the gear is reached from the welcome.
 			await page.evaluate(() => window.datum.shell.open('welcome'));
 			await gear();
@@ -1029,7 +1043,7 @@ describe('signing in to sync with a passkey', () => {
 			await until(() => page.locator('.root-bar .said').innerText().catch(() => ''), (t) => t === here);
 			assert.equal(await page.locator('.root-bar .error').count(), 0);
 			await page.evaluate(() => window.datum.shell.openPlace('sync'));
-			await account(page).getByRole('button', { name: 'Sign out' }).click();
+			await forget(page);
 			await account(page).getByRole('button', { name: 'Sign in with a passkey' }).click();
 			await until(() => page.locator(`${WIDGET} .sign-said`).innerText().catch(() => ''), (t) => t === here);
 			assert.equal(await page.locator(`${WIDGET} .failure`).count(), 0);

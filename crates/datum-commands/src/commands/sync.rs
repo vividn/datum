@@ -2952,6 +2952,7 @@ fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -> Result<()
                 "ahead_ms": w.ahead_ms, "text": w.to_string(),
             })).collect::<Vec<_>>(),
             "upgrade": upgrade, "unsent": unsent, "spool": spool,
+            "unheld": db.sync_unheld()?,
             "pin": asked_json["pin"], "asked": asked_json["asked"],
             "grants": grants.iter().map(|g| g.json()).collect::<Vec<_>>(),
             "pending_join": pending.as_ref().map(pending_json),

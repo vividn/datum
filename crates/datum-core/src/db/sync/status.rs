@@ -419,6 +419,73 @@ impl Db {
             .then(|| upgrade(&label, datum, schema)))
     }
 
+    /// How many entries here no other copy is known to hold (da_2k5n0l1i):
+    /// live life data with an op past what every other live full member's
+    /// last vector here, and the vault's, covers, or with no op at all. An
+    /// op such a member signed is its own. What a person deleting this copy
+    /// loses. A vector is the member's at its last session here, so stale
+    /// knowledge only counts more.
+    pub fn sync_unheld(&self) -> Result<i64> {
+        let chain = self.sync_chain()?;
+        let mine = self.sync_endpoint_id()?;
+        let mut known = self.vault_vector()?;
+        let mut held = |e: String, s: i64| {
+            let k = known.entry(e).or_default();
+            *k = (*k).max(s);
+        };
+        let full = chain.members.iter().filter(|m| {
+            m.endpoint != mine
+                && m.revoked.is_none()
+                && m.left.is_none()
+                && m.role().relays()
+                && chain.filter(&m.endpoint).is_none()
+        });
+        for m in full {
+            // What it signed it holds: none of its own ops counts.
+            held(m.endpoint.clone(), i64::MAX);
+            let vector: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT last_vector FROM sync_peers WHERE endpoint_id = ?1",
+                    [&m.endpoint],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .flatten();
+            let theirs: BTreeMap<String, i64> = vector
+                .and_then(|v| serde_json::from_str(&v).ok())
+                .unwrap_or_default();
+            for (e, s) in theirs {
+                held(e, s);
+            }
+        }
+        // Read from the ops past what is held and the uncovered alone, never every entry.
+        let life = format!(
+            "{} AND {}",
+            crate::db::types::LIVE_SQL,
+            crate::db::spec::NOT_META_FIELD_SQL
+        );
+        let mut hids = std::collections::BTreeSet::new();
+        let mut past = self.conn.prepare(&format!(
+            "SELECT hid FROM entries WHERE {life} AND hid IN
+                 (SELECT hid FROM ops WHERE endpoint = ?1 AND seq > ?2)"
+        ))?;
+        for e in self.sync_vector()?.into_keys() {
+            let from = known.get(&e).copied().unwrap_or(0);
+            for hid in past.query_map(params![e, from], |r| r.get::<_, String>(0))? {
+                hids.insert(hid?);
+            }
+        }
+        let mut bare = self.conn.prepare(&format!(
+            "SELECT hid FROM entries WHERE {life} AND hid IN (SELECT hid FROM sync_uncovered)
+                 AND NOT EXISTS (SELECT 1 FROM ops WHERE ops.hid = entries.hid)"
+        ))?;
+        for hid in bare.query_map([], |r| r.get::<_, String>(0))? {
+            hids.insert(hid?);
+        }
+        Ok(hids.len() as i64)
+    }
+
     /// What each peer last said it runs, by endpoint: its build and schema.
     pub fn sync_versions(&self) -> Result<BTreeMap<String, (String, u32)>> {
         let mut stmt = self.conn.prepare(

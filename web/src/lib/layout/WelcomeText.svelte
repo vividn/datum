@@ -19,11 +19,13 @@
 	import { currentDb } from '#lib/database.ts';
 	import { passkeySignIn } from '#lib/sync.ts';
 	import { openTutorial } from '#lib/tutorial.ts';
+	import AccountSheet from './AccountSheet.svelte';
 	import AiSheet from './AiSheet.svelte';
 	import { open, openPlace } from './shell.js';
 
 	const REPO = 'https://github.com/vividn/datum';
 	let ai = $state(false);
+	let accountOpen = $state(false);
 	const db = browser ? currentDb() : '';
 	/** Signing in with a passkey (da-zkmjo): the Sync widget's sign-in, what it says of a failure, and of the chains it found (da-hapmy, da-0u543). */
 	let signing = $state(false);
@@ -79,6 +81,11 @@
 		</p>
 		{#if signFailure}<p class="failure" role="alert">{signFailure}</p>{/if}
 	{/if}
+	<!-- The account, signed in or not (da_2k5n0l1i): create one, sign in, or sign out. -->
+	<p>
+		<button type="button" class="command" data-open="account" use:act={'open'} onclick={() => (accountOpen = true)}>Account</button>
+	</p>
+	<AccountSheet bind:open={accountOpen} />
 	<!-- Signed in by then, so outside the sign-in's block; gone once signed out. -->
 	{#if signSaid && $account}<p class="said" role="status">{signSaid}</p>{/if}
 	<p>Datum is open source! (AGPL-3.0): <a href={REPO} target="_blank" rel="noopener">github.com/vividn/datum</a></p>

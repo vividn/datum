@@ -58,7 +58,7 @@
 	offered a new database to join with, merging two chains being to come.
 
 	Bottom, the passkey account (da-nf1p4): [Sign in with a passkey] and [New
-	passkey], or «Signed in» and [Sign out]; and for a database in a chain,
+	passkey], or «Signed in» and [Account], the account sheet; and for a database in a chain,
 	«✓ sync chain protected with your passkey», or «⚠ not protected: any
 	device can add devices», and [Manage]: its admins (da-bjxts), added and
 	removed, or, with none, protecting it with the passkey. The header's `?`
@@ -88,6 +88,7 @@
 	import { get } from 'svelte/store';
 	import Pane from '#lib/Pane.svelte';
 	import Sheet from '#lib/Sheet.svelte';
+	import AccountSheet from './AccountSheet.svelte';
 	import AiSheet from './AiSheet.svelte';
 	import Copyable from '#lib/Copyable.svelte';
 	import { onAnyChange } from '#lib/changes.ts';
@@ -139,7 +140,7 @@
 	} from '#lib/syncView.ts';
 	import type { TicketAbout } from '#lib/syncProtocol.ts';
 	import { adminKeyOf, approve, approveRecords, createPasskey, NO_PRF, ONE_MORE_TAP, prfOffered, type Tap } from '#lib/passkey.ts';
-	import { account, accountPasskey, provenPasskey, setAccount } from '#lib/account.ts';
+	import { account, accountPasskey, provenPasskey } from '#lib/account.ts';
 	import { disconnectStore, finishDropbox, readVault, vaultIs, type Vault } from '#lib/dropbox.ts';
 	import { ask, askDeviceName, confirm } from '#lib/confirm.ts';
 	import { cliError, QUIET_MS, settled, type RunResult } from '#lib/run.ts';
@@ -219,6 +220,7 @@
 	/** «Add device», «Integrate with AI» and «Manage» open, each a modal (da_jo4qko08). */
 	let adding = $state(false);
 	let aiOpen = $state(false);
+	let accountOpen = $state(false);
 	let managing = $state(false);
 	/** The approval card's outcome: written here, or the code to paste. */
 	let approval: { done?: string; code?: string } = $state({});
@@ -1412,6 +1414,7 @@
 			</Sheet>
 		{/if}
 		<AiSheet {db} bind:open={aiOpen} ondone={() => void read()} />
+		<AccountSheet bind:open={accountOpen} />
 		<!-- While a sheet is open the failure is its own, said in it over the page. -->
 		{#if failure && !edit && !adding && !managing}<p class="failure" role="alert">{failure}</p>{/if}
 		{#if waiting && !adding}<p class="quiet waiting" role="status">{waiting}</p>{/if}
@@ -1425,7 +1428,8 @@
 				<button type="button" class="command" use:act={'show'} onclick={oneTap.cancel}>cancel</button>
 			{:else if $account}
 				<span class="signed-in" title={$account.key}>Signed in: chains started here are your account’s, and its devices join them</span>
-				<button type="button" class="command" use:act={'show'} disabled={busy} onclick={() => setAccount(null)}>Sign out</button>
+				<!-- Signing out leaves the account's chains, or clears them: the account sheet's alone (da_2k5n0l1i). -->
+				<button type="button" class="command" data-open="account" use:act={'open'} disabled={busy} onclick={() => (accountOpen = true)}>Account</button>
 				{#if offerOne}
 					<span class="one">Your sign-in passkey isn’t an admin passkey here: one passkey can do both</span>
 					<button type="button" class="command make-one" use:act={'open'} disabled={busy} onclick={() => doing(movedToOne)}>Make one passkey for signing in and admin</button>

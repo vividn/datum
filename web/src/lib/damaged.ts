@@ -86,6 +86,21 @@ export function reset(db: string): Promise<void> {
 }
 
 /**
+ * Every file of each of `dbs` removed, and the page loaded at `home` (da_2k5n0l1i): the account sheet's
+ * «Sign out and clear this device». The files' lock is held until the page goes, as `wipeAll`'s is, so no
+ * command makes one again and no worker reads one it kept.
+ */
+export function removeAll(dbs: string[], home: string): Promise<void> {
+	return withDir(async (dir) => {
+		const names: string[] = [];
+		for await (const name of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) if (dbs.some((db) => ofDb(db, name))) names.push(name);
+		for (const name of names) await dir.removeEntry(name);
+		location.replace(home);
+		await new Promise(() => {});
+	});
+}
+
+/**
  * Everything datum.day keeps in this browser gone — OPFS whole, local and
  * session storage, IndexedDB — and the page loaded at `home`, a first visit
  * (da_ojmb8d8s). The files' lock is held until the page goes, so no command
