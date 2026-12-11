@@ -37,7 +37,6 @@ import {
 	manageRoot,
 	menuLines,
 	pane,
-	pickFrom,
 	rootMenuButton,
 	settled,
 	titles,
@@ -74,7 +73,7 @@ const copy = (page, innerId = 'm-a') =>
 const inside = (holder) => holder.locator('section.pane').evaluateAll((all) => all.map((p) => p.dataset.title));
 
 /** Whether a copy wears the modified dot. */
-const dotted = async (holder) => (await holder.locator('> .titlebar .dot').count()) > 0;
+const dotted = async (holder) => (await holder.locator(':scope > :is(.titlebar, button.maximize) .dot').count()) > 0;
 
 /** Whether the root bar's tab for `name` wears it. */
 const rootDotted = async (page, name) =>
@@ -82,7 +81,7 @@ const rootDotted = async (page, name) =>
 
 /** Open a copy's own menu and choose an item by its words, in either mode. */
 async function act(page, label, holder = copy(page)) {
-	await pickFrom(page, holder.locator('> .titlebar button.title, > .titlebar [role="tab"][aria-selected="true"]').first(), label);
+	await choose(page, await holder.getAttribute('data-pane'), label);
 	await settled(page);
 }
 

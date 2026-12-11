@@ -37,7 +37,6 @@ import {
 	titles,
 	widgetPane,
 	leaveLayoutMode,
-	HELP
 } from './support/layout.mjs';
 
 before(startApp);
@@ -128,7 +127,7 @@ describe('the draft', () => {
 			await app.reload();
 			assert.deepEqual(await titles(page), arranged);
 			assert.equal(
-				await pane(page, 'strip').locator('h2').evaluate((el) => getComputedStyle(el).writingMode),
+				await pane(page, 'strip').locator('> .titlebar').evaluate((el) => getComputedStyle(el).writingMode),
 				'vertical-rl'
 			);
 		}, DESKTOP);
@@ -268,11 +267,10 @@ describe('holders', () => {
 			const side = page.locator('section.holder[data-pane="side"]');
 			assert.equal(await side.count(), 1);
 			assert.equal(await side.locator('> .titlebar').count(), 0);
-			assert.equal(await side.locator('> .titlebar button.title, > .titlebar button.add').count(), 0);
-			// The control: the tail, inside it, has its title and its badge.
+			assert.equal(await side.locator('> .titlebar button.menu, > .titlebar button.add').count(), 0);
+			// The control: the tail, inside it, has its menu and its badge.
 			const tail = pane(page, 'tail');
-			assert.equal(await tail.locator('> .titlebar h2').count(), 1);
-			assert.equal(await tail.locator('> .titlebar button.title').count(), 1);
+			assert.equal(await tail.locator('> .titlebar button.menu').count(), 1);
 			assert.equal(await tail.locator('> .titlebar button.add').count(), 1);
 			// And the holder's box is its split's box: no row above it.
 			const [holder, split] = await Promise.all([boxOf(side), boxOf(side.locator('> .content > .tab-body > .split'))]);
@@ -289,13 +287,7 @@ describe('holders', () => {
 				assert.deepEqual(await holder.locator('> .titlebar [role="tab"]').allInnerTexts(), ['tail | nowview', 'aliases']);
 				// Its children's titles hang into room kept under the strip (da-cesj).
 				assert.deepEqual(await overStrip(page, 'tabbed'), { titles: 2, overlaps: [] });
-				await menuButton(page, 'tabbed').click();
-				// The NAME's slice: the split it holds is nobody's layout
-				// until Save as layout is asked.
-				assert.deepEqual(await menuLines(page), ['Modify', 'Save as layout']);
-				await page.keyboard.press('Escape');
-				await page.locator('[role="menu"]').waitFor({ state: 'detached' });
-				// Layout mode's: in a strip, Split splits the tab in front,
+				// No menu out of edit mode (da_vmp1152r). In it: in a strip, Split splits the tab in front,
 				// one level deeper (da-6ji5), and Break out takes it out of
 				// the strip.
 				await enterLayoutMode(page);
@@ -308,6 +300,9 @@ describe('holders', () => {
 					'Widget options',
 					'× Close tab'
 				]);
+				// The split it holds is nobody's layout until Save as layout is asked.
+				await page.getByRole('menuitem', { name: 'Widget options', exact: true }).click();
+				assert.deepEqual(await menuLines(page), ['Save as layout']);
 				await page.keyboard.press('Escape');
 			},
 			JSON.stringify(tabbedHolder())
@@ -395,7 +390,6 @@ describe('a tab that holds a layout', () => {
 			const mine = page.locator('section.pane[data-title="mine"]');
 			assert.equal(await mine.count(), 1, 'the layout drew no frame of its own');
 			assert.equal(await page.locator('section.holder[data-title="mine"]').count(), 0, 'the layout is still a holder');
-			assert.equal(await mine.locator('> .titlebar h2').innerText(), 'mine');
 			// A frame, which is an outline and a ground of its own.
 			const drawn = await mine.evaluate((el) => {
 				const s = getComputedStyle(el);
@@ -404,7 +398,7 @@ describe('a tab that holds a layout', () => {
 			assert.equal(drawn.border, '1px');
 			assert.notEqual(drawn.ground, 'rgba(0, 0, 0, 0)', 'the layout has no ground of its own');
 
-			// Its two panes are inside it, and its title is not lain on by
+			// Its two panes are inside it, and its maximize is not lain on by
 			// theirs: the inset (the gap all round, the whole row on the
 			// bar's edge) is what keeps the two outlines two.
 			assert.deepEqual(await titles(page), ['dayview', 'cli', 'nowview', 'tail', 'mine', 'nowview', 'stats', 'custom', 'collect']);
@@ -413,9 +407,9 @@ describe('a tab that holds a layout', () => {
 			assert.equal(inside.length, 2);
 			for (const p of inside)
 				assert.ok(p.x > frame.x && p.y > frame.y && p.right < frame.right && p.bottom < frame.bottom, `a pane of the layout is not inside its frame: ${JSON.stringify(p)} in ${JSON.stringify(frame)}`);
-			const [outer] = await boxes(mine.locator('> .titlebar h2'));
-			const [first] = await boxes(mine.locator(':scope > .content h2'));
-			assert.ok(outer.bottom <= first.y, `the layout's title (${outer.y}–${outer.bottom}) lies on its first pane's (${first.y}–${first.bottom})`);
+			const [outer] = await boxes(mine.locator('> button.maximize'));
+			const [first] = await boxes(mine.locator(':scope > .content button.maximize'));
+			assert.ok(outer.bottom <= first.y, `the layout's maximize (${outer.y}–${outer.bottom}) lies on its first pane's (${first.y}–${first.bottom})`);
 			assert.deepEqual(app.errors, []);
 		});
 	});
@@ -490,15 +484,8 @@ describe('normal mode', () => {
 				assert.deepEqual(await titles(page), ['cli', 'tail']);
 				assert.equal(await page.locator('[role="separator"]').count(), 0);
 				assert.equal(await page.locator('section.root button.add').count(), 0);
-				// A menu is left only where a widget has options (da-gvdc, and
-				// the options are its ITEMS since da-vhwq): the repl's, which
-				// reads its reset and its one switch — no Change Widget. The
-				// tabbed pane shows `tail`, which declares none.
-				assert.equal(await page.locator('section.root button.title').count(), 1);
-				await pane(page, 'repl').locator('button.title').click();
-				assert.deepEqual(await menuLines(page), ['Modify', 'Reset widget', 'newest first', ...HELP]);
-				await page.keyboard.press('Escape');
-				await page.locator('[role="menu"]').waitFor({ state: 'detached' });
+				// No pane has a menu out of edit mode (da_vmp1152r).
+				assert.equal(await page.locator('section.root .titlebar button.menu').count(), 0);
 				// The gap is still there, as a static border, and dragging across it moves nothing.
 				const gap = page.locator('.split.row > .border.static');
 				assert.equal(await gap.count(), 1);
@@ -528,11 +515,8 @@ describe('normal mode', () => {
 				// are two.
 				await enterLayoutMode(page);
 				assert.equal(await page.locator('.split.row > [role="separator"]').count(), 1);
-				assert.equal(await pane(page, 'repl').locator('button.title').count(), 1);
-				assert.equal(
-					await pane(page, 'tabbed').locator('[role="tab"][aria-selected="true"][aria-haspopup="menu"]').count(),
-					1
-				);
+				assert.equal(await pane(page, 'repl').locator('.edits button.menu').count(), 1);
+				assert.equal(await pane(page, 'tabbed').locator('.edits button.menu').count(), 1);
 				assert.equal(await page.locator('section.root button.add').count(), 2);
 			},
 			{ ...DESKTOP, prepare: (context) => context.addInitScript(draftOnce, JSON.stringify(lockable())) }

@@ -81,10 +81,10 @@ export const pane = (page, id) => page.locator(`section[data-pane="${id}"]`);
 export const titledPane = (page, title) => page.locator(`section.pane[data-title="${title}"]`);
 
 /** What opens a titled pane's menu: its title, or — with several tabs — the tab in front. */
-export const titledMenuButton = (page, title) =>
-	titledPane(page, title)
-		.locator('> .titlebar button.title, > .titlebar [role="tab"][aria-selected="true"]')
-		.first();
+export const titledMenuButton = (page, title) => titledPane(page, title).locator('> .titlebar .edits button.menu');
+
+/** The id of the pane wearing `title`, for the helpers that take one. */
+export const idOfTitled = (page, title) => titledPane(page, title).first().getAttribute('data-pane');
 
 export const boxOf = (locator) => locator.boundingBox();
 
@@ -164,14 +164,10 @@ export const settled = (page) =>
 	);
 
 /**
- * What opens a pane's menu (da-9vtw): its title, or — with several tabs —
- * the tab in front. The `…` badge is gone; the `+` beside it adds a tab.
- *
- * Every pane with a bar has one, in either mode: normal mode's menu starts
- * with Modify, the door to that widget's modify mode (da-k5hu5).
+ * What opens a pane's menu: the `⋯` among its edit mode's buttons
+ * (da_vmp1152r). A pane not being edited has no menu: `editPane` first.
  */
-export const menuButton = (page, id) =>
-	pane(page, id).locator('.titlebar button.title, .titlebar [role="tab"][aria-selected="true"]').first();
+export const menuButton = (page, id) => pane(page, id).locator('> .titlebar .edits button.menu');
 
 /** A pane's `+`: the badge where the `…` was. */
 export const addButton = (page, id) => pane(page, id).locator('.titlebar button.add').first();
@@ -203,11 +199,23 @@ export async function leaveLayoutMode(page, how = 'apply') {
 	await page.locator('.frame[data-layout-mode]').waitFor({ state: 'detached' });
 }
 
-/** Into one widget's modify mode (da-k5hu5) by Modify, first in its menu. */
+/**
+ * Into one pane's edit mode (da-k5hu5) by a right click on its maximize, the
+ * desktop's twin of the hold (da_vmp1152r). True where this entered it; a
+ * pane already being edited, by itself or the page, is left as it is.
+ */
 export async function modifyWidget(page, id) {
-	await menuButton(page, id).click();
-	await page.getByRole('menuitem', { name: 'Modify', exact: true }).click();
-	await pane(page, id).and(page.locator('.editing')).waitFor();
+	const editing = pane(page, id).and(page.locator('.editing'));
+	if (await editing.count()) return false;
+	await maximizeButton(page, id).click({ button: 'right' });
+	await editing.waitFor();
+	return true;
+}
+export const editPane = modifyWidget;
+
+/** Out of the edit mode `modifyWidget` entered, if it did and it still stands. */
+async function unedit(page, id, entered) {
+	if (entered && (await pane(page, id).locator('> .titlebar .way-out').count())) await leaveWidget(page, id);
 }
 
 /** Out of a widget's modify mode by its own ✓ (`apply`) or ↺ (`reset`). */
@@ -218,10 +226,10 @@ export async function leaveWidget(page, id, how = 'apply') {
 }
 
 /**
- * A pane's maximize badge (da-00am): before the tab names (da-bzhq). Its
- * own, not a child's. In layout mode it is the bar's HANDLE (da-vvcxc).
+ * A pane's maximize badge (da-00am), at its upper right. Its own, not a
+ * child's. Its hold enters the pane's edit mode (da_vmp1152r).
  */
-export const maximizeButton = (page, id) => pane(page, id).locator('> .titlebar button.maximize');
+export const maximizeButton = (page, id) => pane(page, id).locator('> button.maximize');
 
 /**
  * What opens the PAGE's menu (da-wjob): the active root tab's name. The
@@ -270,17 +278,35 @@ export const saveOpenTab = (page) =>
 /** Open the root menu and choose an item by its name — `Save`, `split: a new pane to the left`. */
 export const chooseRoot = (page, label) => pickFrom(page, rootMenuButton(page), label);
 
-/** Open a pane's NAME menu and choose an item by its name — `Save layout`, `Reset widget`. */
-export const choose = (page, id, label) => pickFrom(page, menuButton(page, id), label);
+/**
+ * Open a pane's menu, in its edit mode, and choose an item by its name —
+ * `Save layout`, `Reset widget` — leaving the mode again where this entered it.
+ */
+export async function choose(page, id, label) {
+	const entered = await modifyWidget(page, id);
+	await pickFrom(page, menuButton(page, id), label);
+	if (!(await page.locator('dialog[open]').count())) await unedit(page, id, entered);
+}
 
-/** What opens a widget's own options: a pane's name, or the root tab's. */
-const optionMenu = (page, id) => (id === null ? rootMenuButton(page) : menuButton(page, id));
-
-/** The menu holding a widget's options open, in either mode (da-vvcxc): see `pickFrom`. */
-async function openOptions(page, id) {
-	if (id === null) await leaveLayoutMode(page);
-	await optionMenu(page, id).click();
-	if (id !== null && (await inLayoutMode(page))) await page.getByRole('menuitem', { name: 'Widget options', exact: true }).click();
+/**
+ * The menu holding a widget's options open (da-vvcxc): the root tab's out of
+ * layout mode, a pane's in its edit mode (da_vmp1152r). True where this
+ * entered that mode, for `unedit`.
+ */
+export async function openOptions(page, id) {
+	if (id === null) {
+		await leaveLayoutMode(page);
+		await rootMenuButton(page).click();
+		return false;
+	}
+	const entered = await modifyWidget(page, id);
+	await menuButton(page, id).click();
+	// By the keyboard, the pointer parked out of the way: on a narrow pane
+	// the submenu opens where a click would leave it resting, and the hover
+	// there opens an option's own list over the one asked for.
+	await page.mouse.move(0, 0);
+	await page.getByRole('menuitem', { name: 'Widget options', exact: true }).press('Enter');
+	return entered;
 }
 
 /**
@@ -292,7 +318,7 @@ export const switchItem = (page, label, on) =>
 	page.getByRole('menuitemcheckbox', { name: label, exact: true, ...(on === undefined ? {} : { checked: on }) });
 
 export async function toggleOption(page, id, label) {
-	await openOptions(page, id);
+	const entered = await openOptions(page, id);
 	const was = (await switchItem(page, label).getAttribute('aria-checked')) === 'true';
 	await switchItem(page, label).click();
 	// The item stays, and says it went the other way: a switch does not
@@ -300,11 +326,12 @@ export async function toggleOption(page, id, label) {
 	await switchItem(page, label, !was).waitFor();
 	await page.keyboard.press('Escape');
 	await page.locator('[role="menu"]').waitFor({ state: 'detached' });
+	await unedit(page, id, entered);
 }
 
 /** One of a widget's CHOICES, from the submenu its item opens; both menus close. */
 export async function pickOption(page, id, label, value) {
-	await openOptions(page, id);
+	const entered = await openOptions(page, id);
 	await page.locator('[role="menu"] > button').filter({ hasText: exactly(label) }).click();
 	await page.locator('[role="menu"][aria-orientation="vertical"]').waitFor();
 	await page
@@ -312,20 +339,22 @@ export async function pickOption(page, id, label, value) {
 		.filter({ hasText: new RegExp(`^\\s*${value}(\\s·\\sdefault)?\\s*$`) })
 		.click();
 	await page.waitForFunction(() => !document.querySelector('[role="menu"]'));
+	await unedit(page, id, entered);
 }
 
 /** Whether a widget's switch reads ON, without changing it. */
 export async function optionChecked(page, id, label) {
-	await openOptions(page, id);
+	const entered = await openOptions(page, id);
 	const on = await switchItem(page, label).getAttribute('aria-checked');
 	await page.keyboard.press('Escape');
 	await page.locator('[role="menu"]').waitFor({ state: 'detached' });
+	await unedit(page, id, entered);
 	return on === 'true';
 }
 
 /** The values a widget's CHOICE offers, and which is in force. */
 export async function choiceLines(page, id, label) {
-	await openOptions(page, id);
+	const entered = await openOptions(page, id);
 	await page.locator('[role="menu"] > button').filter({ hasText: exactly(label) }).click();
 	const list = page.locator('[role="menu"][aria-orientation="vertical"]');
 	await list.waitFor();
@@ -335,6 +364,7 @@ export async function choiceLines(page, id, label) {
 	await page.keyboard.press('Escape');
 	await page.keyboard.press('Escape');
 	await page.waitForFunction(() => !document.querySelector('[role="menu"]'));
+	await unedit(page, id, entered);
 	return lines;
 }
 
@@ -376,6 +406,26 @@ export const menuLines = (page) =>
 				: el.textContent.trim()
 		)
 	);
+
+/**
+ * What a pane's `Widget options ›` holds, in its edit mode: Reset widget, its
+ * own options, its help, its layout's acts — what its title opened in normal
+ * mode until the title went (da_vmp1152r). The mode is left again where this
+ * entered it.
+ */
+export async function optionLines(page, id) {
+	const entered = await openOptions(page, id);
+	const lines = await menuLines(page);
+	await closeOptions(page, id, entered);
+	return lines;
+}
+
+/** Close what `openOptions` opened, submenu and all, and leave the mode it entered. */
+export async function closeOptions(page, id, entered) {
+	for (let i = 0; i < 3 && (await page.locator('[role="menu"]').count()); i++) await page.keyboard.press('Escape');
+	await page.waitForFunction(() => !document.querySelector('[role="menu"]'));
+	await unedit(page, id, entered);
+}
 
 /** A menu item's whole label. */
 export const exactly = (label) => new RegExp(`^\\s*${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`);
@@ -569,43 +619,31 @@ export const atRest = (locator) =>
 	);
 
 /**
- * Move a pane's bar to `edge` — `top`, `bottom`, `left`, `right` — and,
- * given one, `align` along it, by dragging its handle (da-vvcxc): the
- * maximize badge in layout mode, dropped on that edge, at the third of it
- * the alignment names as the eye reads it (the left-hand bar runs bottom
- * to top). The handle is let go a few pixels inside the pane's edge.
+ * Put a pane's bar on `edge`, gathered at `align`. Nothing in the page moves
+ * a bar since its handle went (da_vmp1152r): a stored layout may still carry
+ * one on another edge, which this writes into the tree the way one would be.
  */
 export async function moveBar(page, id, edge, align = 'center') {
-	await enterLayoutMode(page);
-	const box = await pane(page, id).boundingBox();
-	const handle = await maximizeButton(page, id).boundingBox();
-	const along = { start: 1 / 6, center: 1 / 2, end: 5 / 6 }[align];
-	const inset = 3;
-	const at = {
-		top: { x: box.x + box.width * along, y: box.y + inset },
-		bottom: { x: box.x + box.width * along, y: box.y + box.height - inset },
-		left: { x: box.x + inset, y: box.y + box.height * (1 - along) },
-		right: { x: box.x + box.width - inset, y: box.y + box.height * along }
-	}[edge];
-	await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
-	await page.mouse.down();
-	await page.mouse.move(at.x, at.y, { steps: 8 });
-	await page.mouse.up();
-	await pane(page, id).and(page.locator(`.edge-${edge}`)).locator(`> .titlebar > .along.align-${align}`).waitFor();
+	await page.evaluate(
+		({ id, bar }) => {
+			const walk = (p) => ({
+				...p,
+				bar: p.id === id ? bar : p.bar,
+				tabs: p.tabs.map((t) => (t.content.children ? { ...t, content: { ...t.content, children: t.content.children.map(walk) } } : t))
+			});
+			window.datum.layout.apply((l) => ({ ...l, root: walk(l.root) }));
+		},
+		{ id, bar: { edge, align } }
+	);
+	await pane(page, id).and(page.locator(`.edge-${edge}`)).locator(`> .titlebar > .along.align-${align}`).waitFor({ state: 'attached' });
 }
 
-/**
- * Put a pane's bar on `word` — an edge (`left`) or an alignment (`end`),
- * the other kept as it is — by its handle, and leave the page in the mode
- * it was in: what the `Bar ▸` submenu's icons did (da-vvcxc).
- */
+/** Put a pane's bar on `word` — an edge (`left`) or an alignment (`end`), the other kept as it is. */
 export async function placeBar(page, id, word) {
-	const was = await inLayoutMode(page);
 	const edge = (await pane(page, id).getAttribute('class')).match(/\bedge-(\w+)/)[1];
 	const align = (await pane(page, id).locator('> .titlebar > .along').getAttribute('class')).match(/\balign-(\w+)/)[1];
 	const edges = ['top', 'bottom', 'left', 'right'];
 	await moveBar(page, id, edges.includes(word) ? word : edge, edges.includes(word) ? align : word);
-	if (!was) await leaveLayoutMode(page);
 }
 
 /** The box of a pane's picture, as the picture says it (its `width`). */
@@ -658,11 +696,23 @@ export async function dragFor(page, border, dx, dy, ms) {
 	return Date.now() - t0;
 }
 
-/** Press the pointer on the middle of `border`, in layout mode (da-vvcxc); the point pressed. */
+/**
+ * Press the pointer on `border`, in layout mode (da-vvcxc): its middle, or
+ * the nearest point along it that the border takes, where a pane's edit
+ * buttons straddling its outline lie over the middle (da_vmp1152r); the
+ * point pressed.
+ */
 export async function grab(page, border) {
 	await enterLayoutMode(page);
-	const box = await border.boundingBox();
-	const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+	const at = await border.evaluate((el) => {
+		const b = el.getBoundingClientRect();
+		const across = b.width > b.height;
+		for (const f of [0.5, 0.6, 0.4, 0.7, 0.3, 0.8, 0.2, 0.9, 0.1]) {
+			const p = across ? { x: b.x + b.width * f, y: b.y + b.height / 2 } : { x: b.x + b.width / 2, y: b.y + b.height * f };
+			if (el.contains(document.elementFromPoint(p.x, p.y))) return p;
+		}
+		return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+	});
 	await page.mouse.move(at.x, at.y);
 	await page.mouse.down();
 	return at;

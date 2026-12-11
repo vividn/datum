@@ -6,7 +6,6 @@ import { everyLayer } from './support/taps.mjs';
 import { DESKTOP } from './support/layout.mjs';
 
 everyLayer('desktop', { ...DESKTOP, desk: null }, 'menu', [
-	'nowview: nowview',
-	'nowview: nowview › page: history',
+	'nowview: menu of the nowview tab',
 	'collect: menu of the collect pane'
 ]);

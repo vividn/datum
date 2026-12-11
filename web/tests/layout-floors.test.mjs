@@ -381,11 +381,12 @@ describe('a tabbed holder shrinks to its strip and its panes\' frames', () => {
 		active: 0,
 		bar: { edge: 'top', align: 'start' }
 	};
-	for (const [pointer, strip, options] of [
-		['fine', 16, DESKTOP],
-		['coarse', 24, { viewport: { width: 390, height: 844 }, device: { hasTouch: true, isMobile: true } }]
+	// The strip is the maximize's height, 24px (da_vmp1152r); under it half a badge.
+	for (const [pointer, strip, under, options] of [
+		['fine', 24, 8, DESKTOP],
+		['coarse', 24, 12, { viewport: { width: 390, height: 844 }, device: { hasTouch: true, isMobile: true } }]
 	]) {
-		test(`under a ${pointer} pointer: a ${strip}px strip, ${strip / 2}px under it, and a pane's frame`, async () => {
+		test(`under a ${pointer} pointer: a ${strip}px strip, ${under}px under it, and a pane's frame`, async () => {
 			await withApp(async (app) => {
 				const { page } = await app.solo(JSON.stringify(along('column', tabbed, widgetPane('b', 'cli'))));
 				const at = await grab(page, page.locator('.split.column > [role="separator"]').first());
@@ -400,10 +401,10 @@ describe('a tabbed holder shrinks to its strip and its panes\' frames', () => {
 				}));
 				assert.deepEqual(
 					{ strip: seen.strip, under: seen.under, inner: Math.round(seen.inner) },
-					{ strip, under: strip / 2, inner: CHROME.height },
+					{ strip, under, inner: CHROME.height },
 					`what is drawn: ${JSON.stringify(seen)}`
 				);
-				assert.ok(Math.abs(seen.holder - (strip + strip / 2 + CHROME.height)) <= 1, `the holder's floor is ${seen.holder}px: ${JSON.stringify(seen)}`);
+				assert.ok(Math.abs(seen.holder - (strip + under + CHROME.height)) <= 1, `the holder's floor is ${seen.holder}px: ${JSON.stringify(seen)}`);
 			}, options);
 		});
 	}

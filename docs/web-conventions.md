@@ -242,12 +242,12 @@ writing it down.
     to an SVG attribute or parsed as hex from TypeScript — `var()` reaches neither —
     and `ansi.ts`'s sixteen, which are a terminal's slots and not this app's looks.
 12. **A control a finger can hit is at least 24px** (`reachable.test.mjs` holds every button that opens a
-    menu — a pane's title and the root bar's active tab (da-9vtw, da-wjob) — every badge beside
-    one (the `+`, the maximize, and the `×` that closes what the title names — da-efr4i),
+    menu — a pane's `⋯` and the root bar's active tab (da-9vtw, da-wjob) — every badge beside
+    one (the `+`, the maximize, and the `×` that closes the pane — da-efr4i),
     every submenu icon and every root-bar button to it). `.control` in `app.css` is the rule set that
     makes one — the box, the 6px radius, the pane ground, the 1px rule, the muted ink — and
-    `.control.badge` the square of them, sized by `--badge` (a pane's title row, a fingertip's
-    24px under a coarse pointer, which is what the box round a pane's title is sized by too).
+    `.control.badge` the square of them, sized by `--badge` (a pane's bar row, a fingertip's
+    24px under a coarse pointer).
     24 is a FLOOR, not a value (da-kc5cr): the day strip's grip and freeze are 26 on either
     pointer, because a strip control floats inside a drawn picture with no neighbour to reach
     over. A pane badge cannot follow it: it is centered on its pane's outline and hangs half its

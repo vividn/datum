@@ -26,7 +26,7 @@ after(stopApp);
 const shared = sharedApp();
 
 /** The custom pane: the one with an edit affordance or an open editor. */
-const PANE = 'section.pane:has(h2 button.edit, h2 input.command)';
+const PANE = 'section.pane:has(.own button.edit, .own input.command)';
 
 /** Type `line` into the pane's editor, as a reader does. */
 async function setCommand(page, line) {
@@ -34,7 +34,7 @@ async function setCommand(page, line) {
 	const input = page.locator(`${PANE} input.command`);
 	await input.fill(line);
 	await input.press('Enter');
-	await page.locator(`${PANE} h2`, { hasText: line }).waitFor();
+	await page.locator(`${PANE} .own`, { hasText: line }).waitFor();
 }
 
 /** Wait until the pane's body matches `re`, and return its text. */
@@ -167,7 +167,7 @@ describe('the custom pane', () => {
 			// Escape still leaves the command be, and still unrun.
 			await app.page.locator(`${PANE} button.edit`).click();
 			await app.page.locator(`${PANE} input.command`).press('Escape');
-			await app.page.locator(`${PANE} h2`, { hasText: 'occur kettle' }).waitFor();
+			await app.page.locator(`${PANE} .own`, { hasText: 'occur kettle' }).waitFor();
 			await app.idle();
 			assert.equal(await count(app, 'kettle'), 1);
 		});
@@ -180,7 +180,7 @@ describe('the custom pane', () => {
 			await shows(app.page, /coffee/);
 
 			await app.reload();
-			await app.page.locator(`${PANE} h2`, { hasText: 'tail -n 1' }).waitFor();
+			await app.page.locator(`${PANE} .own`, { hasText: 'tail -n 1' }).waitFor();
 			assert.match(await shows(app.page, /coffee/), /coffee/);
 		});
 	});
@@ -200,7 +200,7 @@ describe('the custom pane', () => {
 			// Written by a build that called the widget `command`, read by this one.
 			await app.page.evaluate(() => localStorage.setItem('datum.command-pane.v1', 'tail -n 2'));
 			await app.reload();
-			await app.page.locator(`${PANE} h2`, { hasText: 'tail -n 2' }).waitFor();
+			await app.page.locator(`${PANE} .own`, { hasText: 'tail -n 2' }).waitFor();
 		});
 	});
 
@@ -219,7 +219,7 @@ describe('the custom pane', () => {
 
 				await app.reload();
 				await app.toCollect();
-				await app.page.locator(`${PANE} h2`, { hasText: 'custom' }).waitFor();
+				await app.page.locator(`${PANE} .own`, { hasText: 'custom' }).waitFor();
 				await app.page.locator(`${PANE} .body p.quiet`).waitFor(); // its empty state: nothing remembered, nothing broken
 				assert.deepEqual(app.errors, [], `the blocked store threw at the page: ${app.errors[0]}`);
 				assert.deepEqual(logged, [], `the blocked store logged an error: ${logged[0]}`);
@@ -305,7 +305,7 @@ describe('the custom pane', () => {
 			await app.page.locator('section.pane td', { hasText: 'coffee' }).first().waitFor();
 			assert.equal(await app.page.locator('section.pane pre.error').count(), 1);
 			await app.page
-				.locator('section.pane', { has: app.page.locator('h2', { hasText: 'nowview' }) })
+				.locator('section.pane[data-title="nowview"]')
 				.locator('svg.svg')
 				.waitFor();
 

@@ -91,7 +91,7 @@ async function measure(img) {
  */
 function paneImage({ page }, title) {
 	return page
-		.locator('section.pane', { has: page.locator('h2', { hasText: title }) })
+		.locator(`section.pane[data-title="${title}"]`)
 		.locator('svg.svg')
 		.last();
 }

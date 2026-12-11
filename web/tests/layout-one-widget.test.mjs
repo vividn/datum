@@ -33,7 +33,7 @@ import {
 	pickOption,
 	rootMenuButton,
 	rootSettled,
-	titledMenuButton,
+	optionLines,
 	titledPane,
 	toggleOption,
 	HELP
@@ -68,7 +68,11 @@ async function linesFrom(page, button) {
 }
 
 const rootLines = (page) => linesFrom(page, rootMenuButton(page));
-const paneLines = (page, title) => linesFrom(page, titledMenuButton(page, title));
+/** What the titled pane's `Widget options ›` holds, in its edit mode (da_vmp1152r). */
+const paneLines = async (page, title) => {
+	await rootSettled(page);
+	return optionLines(page, await page.locator(`section.pane[data-title="${title}"]`).first().getAttribute('data-pane'));
+};
 
 /** Open `/<name>` and wait for the root tab to be it. */
 async function openPage(app, name) {
@@ -122,7 +126,7 @@ describe('a root tab whose layout is one widget', () => {
 					assert.equal(at.bottom, 'solid', 'no bottom edge');
 					assert.ok(at.bottomWidth >= 1, 'no bottom edge');
 					assert.ok(at.pane.bottom <= at.root.bottom, `the bottom edge is cut off: ${at.pane.bottom} > ${at.root.bottom}`);
-					assert.equal((await titledPane(page, 'dayview').locator('> .titlebar h2').innerText()).trim(), 'dayview');
+					assert.equal(await titledPane(page, 'dayview').locator('> .titlebar h2').count(), 0, 'a title on the frame');
 
 					const pane = await paneLines(page, 'dayview');
 					assert.ok(pane.includes(RESET_WIDGET), `the pane reads ${pane.join(' | ')}`);
@@ -165,7 +169,7 @@ describe('a root tab whose layout is one widget', () => {
 		await shared.wipe(async (app) => {
 			const { page } = app;
 			await openPage(app, 'cli');
-			assert.deepEqual(await paneLines(page, 'cli'), ['Modify', RESET_WIDGET, NEWEST, ...HELP]);
+			assert.deepEqual(await paneLines(page, 'cli'), [RESET_WIDGET, NEWEST, ...HELP]);
 			assert.deepEqual(await rootLines(page), ACTS);
 			await enterLayoutMode(page);
 			assert.deepEqual(await rootLines(page), MANAGE);
@@ -246,7 +250,7 @@ describe('a root tab whose layout is one widget', () => {
 			await chooseRoot(page, 'Save layout as');
 			await rootMenuButton(page).filter({ hasText: 'mine' }).waitFor();
 
-			assert.deepEqual(await paneLines(page, 'cli'), ['Modify', RESET_WIDGET, NEWEST, ...HELP]);
+			assert.deepEqual(await paneLines(page, 'cli'), [RESET_WIDGET, NEWEST, ...HELP]);
 			// Nothing shipped under this name, so there is no shipped tree to
 			// go back to (da-luwe), and it has a save behind it: Revert.
 			assert.deepEqual(await rootLines(page), ['Choose another…', 'Modify', 'Revert', 'Save layout as', 'Reorder ← →', '× Close']);

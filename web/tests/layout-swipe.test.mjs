@@ -1219,7 +1219,7 @@ describe('a maximize keeps every layout mounted', () => {
 				const unkept = () => page.evaluate(() => [...document.querySelectorAll('section.pane')].filter((p) => !p.__kept).length);
 				await mark();
 				await maximizeButton(page, 'side').click();
-				await page.locator('section[data-pane="side"] > .titlebar button.maximize[aria-pressed="true"]').waitFor();
+				await page.locator('section[data-pane="side"] > button.maximize[aria-pressed="true"]').waitFor();
 				assert.equal(await bodies(), 2, 'the maximize let the kept layout go');
 				await maximizeButton(page, 'side').click();
 				await until(() => titles(page), (seen) => seen.join() === 'dayview,cli,tail,collect');

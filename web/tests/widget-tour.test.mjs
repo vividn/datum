@@ -17,7 +17,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { seedLines, sharedApp, startApp, stopApp } from './support/app.mjs';
-import { DESKTOP, menuLines } from './support/layout.mjs';
+import { DESKTOP, menuLines, openOptions } from './support/layout.mjs';
 import { resolveLibAsSource } from './support/libhook.mjs';
 import { until } from './support/until.mjs';
 
@@ -37,8 +37,10 @@ const SEED = ['moment coffee -t 1400', 'switch mood happy -t 1410', 'start work 
 /** The built-in layout that is a kind alone, where its name is not the kind's. */
 const LAYOUT = { daystrip: 'dayview', widgetbar: 'fields' };
 
-/** The menu button of the drawn widget of `kind`, not one in a root tab behind (clipped, not hidden): its pane's name. */
-const nameOf = (page, kind) => page.locator(`.host[data-widget="${kind}"]:not(.tab-body.behind .host) > section button.title`).first();
+/** The frame of the drawn widget of `kind`, not one in a root tab behind (clipped, not hidden). */
+const frameOf = (page, kind) => page.locator(`.host[data-widget="${kind}"]:not(.tab-body.behind .host) > section`).first();
+/** What the widget of `kind` IS, open: its pane's `⋯` in edit mode, then `Widget options` (da_vmp1152r). */
+const openMenu = async (page, kind) => openOptions(page, await frameOf(page, kind).getAttribute('data-pane'));
 
 /** The stop on screen: its sentence, what it invites, whether «read more» is there, and the box of `at` in the drawn widget of `kind` and whether the ring stands round it. */
 const onScreen = (page, kind, at) =>
@@ -108,7 +110,7 @@ async function walk(page, kind) {
 		...KINDS[kind].tour.filter((s) => !s.with || beside.includes(s.with)),
 		{ at: WHOLE, say: null, more: true }
 	];
-	await nameOf(page, kind).click();
+	await openMenu(page, kind);
 	await page.getByRole('menuitem', { name: '? help', exact: true }).click();
 	for (const [i, step] of steps.entries()) {
 		const where = `${kind}'s step ${i} (${step.at}${step.with ? ` on ${step.with}` : ''})`;
@@ -152,7 +154,7 @@ describe('a widget\'s tour', () => {
 			const logged = (await app.allEntries()).length;
 			for (const kind of alone) {
 				await page.evaluate((name) => window.datum.shell.open(name), LAYOUT[kind] ?? kind);
-				await nameOf(page, kind).waitFor();
+				await frameOf(page, kind).locator('> button.maximize').waitFor();
 				// Drawn from its answer: a step on a part its data draws is in the tour once that has landed.
 				await app.idle();
 				const toured = await walk(page, kind).catch((e) => assert.fail(`${kind}: ${e.message}`));
@@ -183,8 +185,8 @@ describe('a widget\'s tour', () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
 			await page.evaluate(() => window.datum.shell.open('aliases'));
-			await nameOf(page, 'aliases').click();
-			assert.deepEqual((await menuLines(page)).slice(0, 3), ['Modify', '? help', 'Documentation']);
+			await openMenu(page, 'aliases');
+			assert.deepEqual((await menuLines(page)).slice(0, 2), ['? help', 'Documentation']);
 			await page.getByRole('menuitem', { name: 'Documentation', exact: true }).click();
 			await page.locator('article.doc[data-doc="widgets/aliases.md"]').waitFor();
 			// «← back» goes to the contents.
@@ -193,8 +195,8 @@ describe('a widget\'s tour', () => {
 			await closeDocs(page);
 
 			await page.evaluate(() => window.datum.shell.open('tail'));
-			await nameOf(page, 'tail').click();
-			assert.deepEqual((await menuLines(page)).slice(0, 5), ['Modify', 'Reset widget', 'type', '? help', 'Documentation']);
+			await openMenu(page, 'tail');
+			assert.deepEqual((await menuLines(page)).slice(0, 4), ['Reset widget', 'type', '? help', 'Documentation']);
 			await page.getByRole('menuitem', { name: '? help', exact: true }).click();
 			await page.locator('.tour .say').waitFor();
 			await page.locator('.tour button.leave').click();

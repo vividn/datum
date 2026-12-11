@@ -1659,38 +1659,42 @@ laid out the same way.
   service worker could and could not do here)
 - The page is a LAYOUT TREE, not a grid (`web/src/lib/layout/`):
   panes hold widgets or splits of panes, each pane has tabs and draggable
-  borders, and its bar reads maximize · title-or-tabs · `+` · `×`. Two
-  MODES (da-vvcxc, `mode.ts`). In normal mode nothing moves the tree: no
-  border is a handle, no `+` or `×` is drawn, and the NAME opens what the
-  pane IS and what it is saved as (Reset widget, the widget's OWN OPTIONS
-  one item each, the layout's acts). LAYOUT MODE is entered by a hold let
-  go where it was, or a right click, the menu key or Shift+F10, on the
-  OPEN root tab (a hold that moves still reorders, `reorder.ts`), and is
-  drawn loud: the page hatched, every outline the accent, a big handle in
-  every gap. There a pane's name opens what is DONE to it — Change Widget,
-  Rename, Split, Break out, `Widget options ▸` (the normal-mode list, one
-  step in), Close — the `+` and `×` are back, the maximize is the bar's
-  HANDLE (dragged to an edge and a third of it; the arrows move it), and
-  the open tab's name opens Change Widget, Split, Close tab. Its ways out
+  borders, and its bar reads maximize · tabs · edit buttons. No pane wears
+  a title (da_vmp1152r). Two MODES (da-vvcxc, `mode.ts`). In normal mode
+  nothing moves the tree: no border is a handle, no edit button is drawn,
+  and a pane has no menu; a tap on the open tab renames it. LAYOUT MODE is
+  entered by a hold let go where it was, or a right click, the menu key or
+  Shift+F10, on the OPEN root tab (a hold that moves still reorders,
+  `reorder.ts`), and is drawn loud: the page hatched, every outline the
+  accent, a big handle in every gap. There every pane draws its edit
+  buttons along the top of its frame — Change Widget, Split, Break out, a
+  `⋯` holding the whole list (`arranged`: Rename, `Widget options ▸` with
+  Reset widget, the widget's OWN OPTIONS and the layout's acts), `+`, `×` —
+  and the open tab's name opens Change Widget, Split, Close tab. Nothing
+  moves a pane's bar: a stored one on another edge stays there. Its ways out
   are the modified tab's ↺ (left) and ✓ (right), and the same two around
   the input bar's «modify mode» pill (da-00c29): ✓ or Enter applies (the
   draft this device keeps, a reload too, the tab's dot until its Save),
   ↺ or Escape resets. Every widget is `inert` and dimmed meanwhile
   (TabBody's `still`), as are the bar but for its pill and the other
   tabs, the `+` and the gear, which only drag. A pane of several tabs has
-  no `×`: its menu's Close tab closes one (da-k5hu5). ONE MODE AT TWO
-  SCOPES (da-k5hu5): a hold on a pane's title in normal mode, or Modify
-  first in its menu, enters the mode at that widget's scope
-  (`editing.pane`): that pane alone is unlocked (`fixed` in Layout.svelte)
-  and wears ↺ and ✓ either side of its name, every other pane's bar and
-  widget, and the root tabs, dimmed and inert; the pill, Escape and Enter
-  as at the tab's. A scope whose pane goes widens to the tab's. There is no `▾` and no lock. One builder, `menu.ts`,
-  one order, two ways to draw it — `named` and `arranged`. A HOLD on a
-  pane's title in layout mode — the app's one hold, `web/src/lib/hold.ts`
-  — is a second door on Change Widget, and in normal mode the door to its widget's scope; the `contextmenu` is eaten on the
-  title alone, so a reader still gets the browser's menu over a pane's
-  content, where text is selected and copied. The root's `+` is drawn in
-  either mode.
+  no `×`: its `⋯`'s Close tab closes one (da-k5hu5). ONE MODE AT TWO
+  SCOPES (da-k5hu5): a hold on a pane's MAXIMIZE in normal mode — the app's
+  one hold, `web/src/lib/hold.ts`, a right click its desktop twin — enters
+  the mode at that widget's scope (`editing.pane`): that pane alone is
+  unlocked (`fixed` in Layout.svelte) and wears ↺ and ✓ either end of its
+  buttons, every other pane's bar and widget, and the root tabs, dimmed and
+  inert; the pill, Escape and Enter as at the tab's. A scope whose pane goes
+  widens to the tab's. The `contextmenu` is eaten on the maximize alone, so
+  a reader still gets the browser's menu over a pane's content, where text
+  is selected and copied. One builder, `menu.ts`, one order, two ways to
+  draw it — `named` (the root tab's) and `arranged`. The root's `+` is drawn
+  in either mode. The maximize is the frame's one mark, 24px (`BIG`), at
+  the pane's upper right whatever edge its bar is on, hanging 7.5px out of the
+  outline and 16.5px over the content's corner, which `--under-top` tells a
+  widget to keep its own controls clear of; a pane of several tabs has a row
+  of its own on its bar's edge instead, its tabs sharing the width, ruled
+  apart. `chromeOf` counts either.
   A WIDGET OPTION IS SESSION STATE (`session.ts` + `options.ts`):
   the kind declares it in the registry, the menu draws it inline — a
   switch is a `menuitemcheckbox` that turns over without closing the menu,

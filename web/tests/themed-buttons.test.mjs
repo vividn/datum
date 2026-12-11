@@ -13,7 +13,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { ready, startApp, stopApp, withApp } from './support/app.mjs';
-import { PHONE, exactly } from './support/layout.mjs';
+import { PHONE, exactly, leaveWidget, menuButton, modifyWidget } from './support/layout.mjs';
 
 before(startApp);
 after(stopApp);
@@ -88,11 +88,16 @@ test('no button draws the browser default background, or white, in the shell, th
 			await look('the page menu');
 			await page.keyboard.press('Escape');
 			await page.locator('[role="menu"]').waitFor({ state: 'detached' });
-			await page.locator('section.pane[data-title="collect"] .titlebar button.title').first().click();
+			// A pane's menu is its `⋯`, in its edit mode (da_vmp1152r).
+			const collect = await page.locator('section.pane[data-title="collect"]').first().getAttribute('data-pane');
+			await modifyWidget(page, collect);
+			await look('collect in edit mode');
+			await menuButton(page, collect).click();
 			await page.locator('[role="menu"]').first().waitFor();
 			await look('collect’s menu');
 			await page.keyboard.press('Escape');
 			await page.locator('[role="menu"]').waitFor({ state: 'detached' });
+			await leaveWidget(page, collect);
 
 			// The setup widget.
 			await rootTab(page, 'setup').click();

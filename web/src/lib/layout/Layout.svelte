@@ -72,7 +72,7 @@
 	import Pane from '#lib/Pane.svelte';
 	import { act } from '#lib/act.ts';
 	import { failure } from '#lib/failure.ts';
-	import PaneFrame, { ROW, badge, lands } from './PaneFrame.svelte';
+	import PaneFrame, { BIG, ROW, badge, lands } from './PaneFrame.svelte';
 	import TabBody, { refuse } from './TabBody.svelte';
 	import Stale from './Stale.svelte';
 	import { ready } from './engine.js';
@@ -220,8 +220,7 @@
 	 *
 	 * A tab carrying a LAYOUT draws the frame too, however its content is
 	 * shaped (da-9puz), and insets its panes from it — the gap all round
-	 * and the whole row on the bar's edge, which is where the title's own
-	 * half-row already lies. The root's chrome cancels itself in
+	 * and the maximize's whole box on the bar's edge (`BIG`, da_vmp1152r). The root's chrome cancels itself in
 	 * `rootFloorOf`, so neither test need except it.
 	 */
 	const chromeOf = $derived((p: PaneNode) => {
@@ -230,15 +229,24 @@
 		const widget = !isSplit(tab.content);
 		const outline = widget || nested ? OUTLINE : 0;
 		// The inset already holds the title's half-row: only a widget pane's
-		// title lies over its content. A tabbed holder's strip is a row, and
-		// the half-row its children's titles hang above them is kept clear
-		// under it (da-cesj). Both are the badge's box, which is a finger's
-		// under a coarse pointer and the row under a fine one (da-kpjn).
-		const bar = widget ? ROW / 2 : nested ? ROW + BORDER : p.tabs.length > 1 ? $badge + $badge / 2 : 0;
+		// bar lies over its content. One of several tabs has a row of its own
+		// on the bar's edge instead, ruled off from the content (da_vmp1152r).
+		// A tabbed holder's
+		// strip is a row, and the half-row its children's titles hang above
+		// them is kept clear under it (da-cesj): the badge's box, which is a
+		// finger's under a coarse pointer and the row under a fine one
+		// (da-kpjn). The strip is as tall as the maximize in it (`BIG`).
+		const vertical = p.bar.edge === 'left' || p.bar.edge === 'right';
 		const across = nested ? 2 * BORDER : 0;
-		return p.bar.edge === 'left' || p.bar.edge === 'right'
-			? { width: outline + bar, height: outline + across }
-			: { width: outline + across, height: outline + bar };
+		if (widget) {
+			const row = p.tabs.length > 1 ? BIG + 1 : 0;
+			const over = row ? 0 : ROW / 2;
+			return vertical ? { width: outline + (row || over), height: outline } : { width: outline, height: outline + (row || over) };
+		}
+		// A layout frame keeps its top clear of its own maximize too.
+		if (nested) return { width: outline + (vertical ? BIG + BORDER : across), height: outline + BIG + (p.bar.edge === 'bottom' ? BIG : BORDER) };
+		const bar = p.tabs.length > 1 ? Math.max(BIG, $badge) + $badge / 2 : 0;
+		return vertical ? { width: outline + bar, height: outline + across } : { width: outline + across, height: outline + bar };
 	});
 	/**
 	 * The settings a tab's widget is DRAWN from (da-vhwq): the tree's with

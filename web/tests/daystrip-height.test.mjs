@@ -17,7 +17,7 @@ import {
 	todayAt
 } from './support/app.mjs';
 import { pageWait } from './support/press.mjs';
-import { rested } from './support/layout.mjs';
+import { menuButton, modifyWidget, rested } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 import { HOLD_MS } from '../src/lib/hold.ts';
 import {
@@ -925,11 +925,10 @@ describe("the day strip's day height and its pin", () => {
 			await sizeFor(app, 5);
 			// The switch held open in its menu, so the scroll and the press
 			// land in one frame.
-			await app.page
-				.locator('section.pane[data-title="dayview"]')
-				.locator('.titlebar button.title, .titlebar [role="tab"][aria-selected="true"]')
-				.first()
-				.click();
+			const id = await app.page.locator('section.pane[data-title="dayview"]').getAttribute('data-pane');
+			await modifyWidget(app.page, id);
+			await menuButton(app.page, id).click();
+			await app.page.getByRole('menuitem', { name: 'Widget options', exact: true }).click();
 			await app.page.getByRole('menuitemcheckbox', { name: FREEZE, exact: true }).waitFor();
 			await app.page.locator('.stack').evaluate((el, name) => {
 				el.scrollTop = 0;

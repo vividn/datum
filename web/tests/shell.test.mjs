@@ -44,6 +44,7 @@ import { chromium, devices } from 'playwright';
 import { inWorker, sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { until } from './support/until.mjs';
 import {
+	choose as chooseIn,
 	chooseRoot,
 	chooser,
 	enterLayoutMode,
@@ -51,11 +52,11 @@ import {
 	leaveLayoutMode,
 	offers,
 	openChooser,
-	pickFrom,
+	idOfTitled,
+	modifyWidget,
 	rootMenuButton,
 	saveOpenTab,
 	settled,
-	titledMenuButton,
 	titledPane,
 	withBar
 } from './support/layout.mjs';
@@ -139,7 +140,7 @@ async function offered(page) {
  * pane is `tail@<room>` (shell.ts re-mints a second copy's ids) and its
  * title is `tail` in both.
  */
-const choose = (page, title, label) => pickFrom(page, titledMenuButton(page, title), label);
+const choose = async (page, title, label) => chooseIn(page, await idOfTitled(page, title), label);
 
 /**
  * The same in layout mode (da-vvcxc): Split, Break out, Rename tab, Close.
@@ -586,7 +587,8 @@ describe('the acts', () => {
 			await act(page, 'save');
 			await until(() => dotted(page), (d) => d.length === 0);
 			const strip = page.locator('section.pane [role="tablist"] [role="tab"]');
-			for (const name of ['aliases', 'tail', 'aliases']) {
+			// The open tab's own tap renames it (da_vmp1152r): start from the other.
+			for (const name of ['tail', 'aliases']) {
 				await strip.filter({ hasText: exactly(name) }).click();
 				await until(() => strip.filter({ hasText: exactly(name) }).getAttribute('aria-selected'), (s) => s === 'true');
 				assert.deepEqual(await dotted(page), [], `on ${name}, the layout reads modified`);
@@ -1106,7 +1108,7 @@ describe('a layout saved with the day height the defaults used to write', () => 
 		page.locator('.dayview .today-line').getAttribute('aria-valuenow').then(Number);
 	/** `act` in the strip's modify mode (da-1tmd1), where its lines are handles, then ✓. */
 	async function modifying(page, act) {
-		await pickFrom(page, titledMenuButton(page, 'dayview'), 'Modify');
+		await modifyWidget(page, await idOfTitled(page, 'dayview'));
 		await act();
 		await titledPane(page, 'dayview').locator('> .titlebar .way-out').last().click();
 		await page.locator('.frame[data-layout-mode]').waitFor({ state: 'detached' });

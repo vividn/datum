@@ -129,7 +129,8 @@ const logADay = (app) => seedLines(app, A_DAY);
 async function show(app, title) {
 	const tab = app.page.locator('[role="tab"]', { hasText: title });
 	if ((await tab.count()) === 0) return;
-	await tab.click();
+	// A tap on the open tab renames it (da_vmp1152r).
+	if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
 	await app.page.locator(`section.pane[data-title="${title}"] svg.svg`).waitFor();
 }
 

@@ -416,7 +416,7 @@ describe('the root bar (?)', () => {
 	const asks = (page) => page.locator('.root-bar button.help[data-command="help"]');
 	const bare = JSON.stringify(along('column', widgetPane('welcome', 'welcome'), widgetPane('bar', 'widgetbar')));
 
-	test("with no commands widget: pressed it reads «(click on something)» until Escape disarms; then a pane's title explains its widget, and twice the general help", async () => {
+	test("with no commands widget: pressed it reads «(click on something)» until Escape disarms; then a pane's frame explains its widget, and twice the general help", async () => {
 		await onPage(async ({ page }) => {
 			assert.equal(await page.locator('.bar.commands').count(), 0, 'a commands widget is on the page');
 			const q = asks(page);
@@ -432,9 +432,10 @@ describe('the root bar (?)', () => {
 			await page.keyboard.press('Escape');
 			assert.equal(await q.getAttribute('aria-pressed'), 'false');
 			assert.equal(await says(), '?');
-			// A tap on a pane's title tours its widget (da-7dflk), and disarms it.
+			// A tap on a pane's frame tours its widget (da-7dflk), and disarms it:
+			// its maximize, since the title went (da_vmp1152r).
 			await q.click();
-			await page.locator('section.pane[data-title="welcome"] .titlebox').click();
+			await page.locator('section.pane[data-title="welcome"] > button.maximize').click();
 			await until(() => ringRound(page, 'section.pane[data-title="welcome"]'), Boolean);
 			assert.equal(await says(), '?');
 			await page.keyboard.press('Escape');

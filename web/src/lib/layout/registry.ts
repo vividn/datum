@@ -332,7 +332,7 @@ Drag up and down, or the wheel, to scroll back through the days. Pinch sideways,
 
 ## In modify mode
 
-Hold the widget's title, or choose **Modify** in its menu, and the days are still, their lines handles:
+Hold the widget's maximize, or right-click it, and the days are still, their lines handles:
 
 - Drag a day's **line** where it crosses the dates to make every day taller or shorter.
 - Drag the **line beside the dates** to widen them.
@@ -648,7 +648,7 @@ It runs \`stats\`, and its table is the CLI's own.`,
 
 ## Choosing what it draws
 
-It starts empty: tap its name, and choose in its menu.
+It starts empty: hold its maximize, or right-click it, then choose under **⋯ › Widget options**.
 
 - **fields**: the fields drawn, as many as you like.
 - **key**: the key drawn, the first number a field holds unless you choose one; the fields' state is a key too.
@@ -660,7 +660,7 @@ It reads each field's entries with \`tail F --json\`.`,
 		props: (settings) => ({ settings: chartSettings(settings) }),
 		tour: [
 			{ at: WHOLE, say: 'One key of the fields you choose, over time: points and a line of their mean, or counts stacked.' },
-			{ at: 'button.title', say: 'It starts empty: tap its name, and choose its fields and key in the menu.' }
+			{ at: 'button.maximize', say: 'It starts empty: hold its maximize, then choose its fields and key under ⋯, in Widget options.' }
 		],
 		legible: { width: 200, height: 120 }
 	},
@@ -751,7 +751,7 @@ The fields stand in rows. At the left edge is the last half second of today, a n
 
 ## In modify mode
 
-Hold the widget's title, or choose **Modify** in its menu, and collect shows its own controls, the fields still:
+Hold the widget's maximize, or right-click it, and collect shows its own controls, the fields still:
 
 - Drag the **handle** on the line between the now section and the fields to make the now section wider or narrower.
 - **⇄** puts the now section on the other side.

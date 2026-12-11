@@ -130,9 +130,12 @@ bothWays((vertical) => {
 				const cdp = await page.context().newCDPSession(page);
 				const said = [];
 				const at = (p) => pt(g, p, g[row]);
-				await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at(lo + 0.6 * (hi - lo))] });
+				// From the axis, not its handle: a press there is the handle's drag.
+				const clear = (f) => g.handles.every(({ span: [a, b] }) => lo + f * (hi - lo) < a || lo + f * (hi - lo) > b);
+				const from = [0.6, 0.55, 0.65, 0.5].find(clear) ?? 0.6;
+				await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at(lo + from * (hi - lo))] });
 				for (let i = 0; i <= 10; i++) {
-					await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at(lo + (0.6 + (0.38 * i) / 10) * (hi - lo))] });
+					await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at(lo + (from + ((0.98 - from) * i) / 10) * (hi - lo))] });
 					// A frame, for the page to have read the move.
 					await page.evaluate(() => new Promise(requestAnimationFrame));
 					said.push(await page.evaluate(() => window.datum.cursor.at()?.getTime() ?? null));

@@ -8,5 +8,5 @@ import { DESKTOP } from './support/layout.mjs';
 
 everyLayer('desktop', { ...DESKTOP, desk: null }, 'pane', [
 	'dayview: add a tab to the dayview pane',
-	'dayview: menu of the dayview pane'
+	'dayview: Split'
 ]);

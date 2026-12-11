@@ -14,7 +14,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp, withApp as withAnyApp } from './support/app.mjs';
-import { pickFrom, titledMenuButton, widgetPane } from './support/layout.mjs';
+import { choose, idOfTitled, widgetPane } from './support/layout.mjs';
 import { fold as foldBar } from './support/bar.mjs';
 
 before(startApp);
@@ -356,7 +356,7 @@ describe('/stats', () => {
 
 			// `/stats` is one widget, in a pane of its own whose menu has its
 			// acts (da-7nh4l).
-			await pickFrom(app.page, titledMenuButton(app.page, 'stats'), 'Save options with layout');
+			await choose(app.page, await idOfTitled(app.page, 'stats'), 'Save options with layout');
 			await app.page.waitForFunction(() => document.querySelector('.root-bar [role="tab"].modified'));
 			await reloaded();
 			await expectStats(app, ['stats', '--week']);

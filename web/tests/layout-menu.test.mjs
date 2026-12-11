@@ -30,6 +30,7 @@ import {
 	moveBar,
 	offers,
 	openChooser,
+	optionLines,
 	overStrip,
 	pane,
 	rootMenuButton,
@@ -74,23 +75,21 @@ describe('the menu the title opens', () => {
 	 * modal (da-vhwq): a choice is a submenu of its values, opened from the
 	 * row that names the setting.
 	 */
-	const TAIL_MENU = ['Modify', 'Reset widget', 'type', ...HELP];
+	const TAIL_MENU = ['Reset widget', 'type', ...HELP];
 	const TAIL_MANAGE = ['Change Widget', 'Rename pane', 'Split ← ↓ ↑ →', 'Break out ← ↓ ↑ →', 'Widget options', '× Close pane'];
 
-	test('the title is the button: what the pane IS in normal mode, what is done to it in layout mode', async () => {
+	// No title since da_vmp1152r: out of edit mode a pane has no menu, and in
+	// it the `⋯` is the list the title opened in layout mode, what the pane IS
+	// one step in under `Widget options`.
+	test('the ⋯ is edit mode\'s menu: what is done to the pane, and what it IS one step in', async () => {
 		await shared.solo(async ({ page }) => {
-			const title = menuButton(page, 'tail');
-			assert.match(await title.getAttribute('class'), /\btitle\b/);
-			assert.match(await title.getAttribute('aria-label'), /\btail\b/);
-			assert.equal(await pane(page, 'tail').locator('.titlebar button.more, .titlebar button.manage').count(), 0, 'a … or ▾ badge is still there');
-
-			await title.click();
-			assert.deepEqual(await menuLines(page), TAIL_MENU);
-			await page.keyboard.press('Escape');
-			await page.locator('[role="menu"]').waitFor({ state: 'detached' });
+			const menu = menuButton(page, 'tail');
+			assert.equal(await menu.count(), 0, 'a menu out of edit mode');
+			assert.deepEqual(await optionLines(page, 'tail'), TAIL_MENU);
 
 			await enterLayoutMode(page);
-			await title.click();
+			assert.match(await menu.getAttribute('aria-label'), /\btail\b/);
+			await menu.click();
 			assert.deepEqual(await menuLines(page), TAIL_MANAGE);
 			assert.match(await page.locator('[role="menu"]').getAttribute('aria-label'), /\btail\b/);
 			// Change Widget fills this tab from the one modal (da-uyx1): the
@@ -141,28 +140,24 @@ describe('the menu the title opens', () => {
 	// (da-qk2k, z-index 3), which took the pointer and left the title
 	// unclickable there; the handles went with the root menu (da-wjob),
 	// and this holds the margin clear for the half-row the bars hang into.
-	test("a title hanging into the page's margin still takes the pointer", async () => {
+	test("a maximize hanging into the page's margin still takes the pointer", async () => {
 		await shared.solo(async ({ page }) => {
 			await moveBar(page, 'tail', 'right', 'start');
-			await leaveLayoutMode(page);
 			await settled(page);
 			const [title, inner] = await Promise.all([
-				boxOf(menuButton(page, 'tail')),
+				boxOf(maximizeButton(page, 'tail')),
 				page
 					.locator('main > .frame')
 					.evaluate((m) => m.getBoundingClientRect().right - parseFloat(getComputedStyle(m).paddingRight))
 			]);
 			const x = title.x + title.width - 1;
 			const y = title.y + title.height / 2;
-			assert.ok(x > inner, `the title's outer edge (${x}) does not reach the page's margin (past ${inner})`);
+			assert.ok(x > inner, `the maximize's outer edge (${x}) does not reach the page's margin (past ${inner})`);
 			const over = await page.evaluate(
 				([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.className ?? 'nothing',
 				[x, y]
 			);
-			assert.match(over, /\btitle\b/, `what lies over the title's outer half is ${over}`);
-			await page.mouse.click(x, y);
-			assert.deepEqual(await menuLines(page), TAIL_MENU);
-			await page.keyboard.press('Escape');
+			assert.match(over, /\bmaximize\b/, `what lies over the maximize's outer half is ${over}`);
 		});
 	});
 
@@ -293,7 +288,7 @@ describe('the menu the title opens', () => {
 			await manage(page, 'side', 'split: a new pane to the right');
 			await until(labels, (l) => l[0] === 'tail | empty');
 			assert.deepEqual(await labels(), ['tail | empty', 'nowview', 'custom'], 'the other tabs left the strip');
-			assert.equal(await strip().first().getAttribute('title'), 'tail | empty');
+			assert.equal(await strip().first().getAttribute('title'), 'tail | empty: tap to rename');
 			const [tail, empty] = await Promise.all([titledPane(page, 'tail'), titledPane(page, 'empty')].map(boxOf));
 			assert.ok(empty.x >= tail.x + tail.width - 1 && Math.abs(empty.y - tail.y) < 2, 'the empty half is not right of the tail');
 			const kept = await page.evaluate((id) => JSON.stringify(window.datum.layout.current()).includes(`"id":"${id}","kind":"tail"`), tailId);
@@ -367,7 +362,6 @@ describe('the menu the title opens', () => {
 			// button that opens its menu.
 			await titledPane(page, 'sleep tail').waitFor();
 			assert.deepEqual(await titles(page), ['dayview', 'cli', 'nowview', 'sleep tail', 'custom', 'collect']);
-			assert.equal(await pane(page, 'tail').locator('h2').innerText(), 'sleep tail');
 			assert.match(await menuButton(page, 'tail').getAttribute('aria-label'), /\bsleep tail\b/);
 			// It EDITS the tree, so it dirties the layout like any other edit.
 			assert.equal(await dots(), 1, 'a rename did not dirty the layout');
@@ -385,12 +379,8 @@ describe('the menu the title opens', () => {
 			await titledPane(page, 'tail').waitFor();
 			assert.equal(Object.hasOwn(await tabOf(), 'title'), false, 'the emptied title left its key behind');
 
-			// Outside layout mode nothing is renamed: the name opens what the
-			// pane IS, and that has no Rename in it.
-			await leaveLayoutMode(page);
-			await menuButton(page, 'tail').click();
-			assert.equal(await page.getByRole('menuitem', { name: 'Rename pane', exact: true }).count(), 0);
-			await page.keyboard.press('Escape');
+			// What the pane IS has no Rename in it.
+			assert.ok(!(await optionLines(page, 'tail')).includes('Rename pane'));
 		});
 	});
 
@@ -437,36 +427,23 @@ describe('the menu the title opens', () => {
 			const tabs = pane(page, 'tail').locator('[role="tab"]');
 			assert.deepEqual(await tabs.allInnerTexts(), ['tail', 'aliases']);
 			assert.equal(await activeTab(page, 'tail'), 'aliases');
-			assert.equal(await pane(page, 'tail').locator('h2').count(), 0, 'a tabbed pane has no h2');
 			assert.equal(await pane(page, 'tail').getAttribute('data-title'), 'aliases', 'the tab is not what was chosen');
 		});
 	});
 
-	test('the tab in front opens the menu; an inactive tab just switches', async () => {
+	// The tab in front renames (da_vmp1152r; layout-maximize.test.mjs taps it),
+	// an inactive tab switches, and the menu is edit mode's `⋯`.
+	test('an inactive tab just switches, and opens no menu', async () => {
 		await shared.solo(async ({ page }) => {
 			await addTab(page, 'tail', 'aliases');
 			await leaveLayoutMode(page);
 			const tabs = pane(page, 'tail').locator('[role="tab"]');
-			// `aliases` declares neither defaults nor options and holds no
-			// layout, so in normal mode its slice is its tour and guide alone
-			// (da-z8klv, da-7dflk): the tab in front carries the menu.
-			assert.equal(await tabs.nth(1).getAttribute('aria-haspopup'), 'menu');
 			await tabs.nth(0).click();
 			assert.equal(await page.locator('[role="menu"]').count(), 0, 'switching opened the menu');
+			assert.equal(await page.locator('dialog.ask[open]').count(), 0, 'switching asked for a name');
 			assert.equal(await activeTab(page, 'tail'), 'tail');
-			// The tab in front carries the menu, and its name is still its words.
-			assert.equal(await tabs.nth(0).getAttribute('aria-haspopup'), 'menu');
-			assert.equal(await tabs.nth(0).getAttribute('aria-label'), null);
-			// Now the tail is the tab in front: the same click opens the menu,
-			// and it is the TAIL's — the tab in front is what the name slice
-			// is about, so the tail's declared `type` (da-hkjp) puts its two
-			// widget items in it while `aliases`, which declares nothing,
-			// would not.
-			await tabs.nth(0).click();
-			await page.locator('[role="menu"]').waitFor();
-			assert.deepEqual(await menuLines(page), TAIL_MENU);
-			await page.keyboard.press('Escape');
-			await page.locator('[role="menu"]').waitFor({ state: 'detached' });
+			// The tab in front is what the options are about: the tail's.
+			assert.deepEqual(await optionLines(page, 'tail'), TAIL_MENU);
 			// With tabs it is the TAB that closes, and Break out gives the
 			// tab in front a pane of its own — both layout mode's (da-vvcxc).
 			await enterLayoutMode(page);
@@ -488,15 +465,15 @@ describe('the menu the title opens', () => {
 
 	// The root frame, which used to grey the last pane's close, draws no bar
 	// of its own (da-2a5y): its tabs are the shell's top bar. A lone widget
-	// is a pane inside it, with the title and menu any pane has (da-7nh4l).
-	test('the root frame draws no bar: a lone root widget is a pane of its own, titled', async () => {
+	// is a pane inside it, with the bar any pane has (da-7nh4l).
+	test('the root frame draws no bar: a lone root widget is a pane of its own', async () => {
 		await shared.solo(async ({ page }) => {
 			assert.deepEqual(await titles(page), ['cli']);
 			const root = page.locator('section.root');
 			assert.equal(await root.locator('> .titlebar').count(), 0);
 			const lone = root.locator('section.pane[data-title="cli"]');
-			assert.equal((await lone.locator('> .titlebar h2').innerText()).trim(), 'cli');
-			assert.equal(await lone.locator('> .titlebar button.title').count(), 1);
+			// No title since da_vmp1152r; its maximize, as any pane's.
+			assert.equal(await lone.locator('> button.maximize').count(), 1);
 		}, ONE_PANE);
 	});
 
@@ -610,11 +587,11 @@ describe("the root bar's menu", () => {
 			const done = paneManage.filter((l) => l !== NO_BREAK && l !== NO_OPTIONS && l !== CLOSE);
 			assert.deepEqual(rootManage, [...done, ...ROOT_ONLY, CLOSE]);
 
-			// Normal mode, the NAME: what the tab shows and what it is saved as.
+			// What the tab IS: what it shows and what it is saved as, under
+			// `Widget options` (da_vmp1152r).
 			await leaveLayoutMode(page);
-			const paneLines = await linesOf(page, () => menuButton(page, 'tail').click());
+			const paneLines = await optionLines(page, 'tail');
 			assert.deepEqual(paneLines, [
-				'Modify',
 				'Save layout',
 				'Restore layout',
 				// This tab holds `main`, which ships with datum (da-luwe).
@@ -659,64 +636,25 @@ describe("the root bar's menu", () => {
 	});
 });
 
-// THE BAR'S HANDLE (da-vvcxc), which replaced the `Bar ▸` submenu: vividn,
-// 2026-10-14, «rather than a bar menu, the maximaize button becomes a
-// handle where you can drag the bar to different positions on the pane».
-// Read through the frame's classes, never "the bar looks different".
+// THE BAR'S HANDLE (da-vvcxc) is gone (da_vmp1152r): vividn, 2026-12-11,
+// «Let's remove the drag handle, once the title goes, there doesn't really
+// need to be that.» The maximize is the maximize in either mode.
 describe("the bar's handle", () => {
-	test('in normal mode it is the maximize; in layout mode a handle, named for the bar, and no Bar item anywhere', async () => {
+	test('is gone: the maximize is the maximize in layout mode too, and no Bar item anywhere', async () => {
 		await shared.solo(async ({ page }) => {
 			const badge = maximizeButton(page, 'tail');
-			const said = async () => [/\bhandle\b/.test(await badge.getAttribute('class')), await badge.getAttribute('aria-pressed')];
-			assert.deepEqual(await said(), [false, 'false'], 'not the maximize toggle');
 			await enterLayoutMode(page);
-			assert.deepEqual(await said(), [true, null], 'not the handle');
-			assert.match(await badge.getAttribute('aria-label'), /\btail\b/);
+			assert.doesNotMatch(await badge.getAttribute('class'), /\bhandle\b/);
+			assert.equal(await badge.getAttribute('aria-pressed'), 'false');
+			assert.match(await badge.getAttribute('aria-label'), /\bmaximize the tail pane\b/);
 			await menuButton(page, 'tail').click();
 			assert.equal(await page.getByRole('menuitem', { name: 'Bar', exact: true }).count(), 0);
 			await page.keyboard.press('Escape');
-		});
-	});
-
-	test('dragged to the right, the frame\'s bar goes there, gathered where it was let go', async () => {
-		await shared.solo(async ({ page }) => {
-			await moveBar(page, 'tail', 'right', 'end');
-			assert.match(await pane(page, 'tail').getAttribute('class'), /\bedge-right\b/);
-			assert.match(await pane(page, 'tail').locator('> .titlebar > .along').getAttribute('class'), /\balign-end\b/);
-			await moveBar(page, 'tail', 'top', 'center');
-			assert.match(await pane(page, 'tail').locator('> .titlebar > .along').getAttribute('class'), /\balign-center\b/);
-		});
-	});
-
-	// The left-hand bar is turned round (it reads up), so its start is at
-	// the BOTTOM: let go at the bottom of the left edge, it is `start`.
-	//
-	// The handle is the first thing along the bar, so on an upside-down
-	// bar it is BELOW the title; what says the row starts at the bottom is
-	// that order, plus the title reaching into the bottom half of the pane.
-	test('on a left bar, let go at the bottom, the bar starts there and the title is at the bottom', async () => {
-		await shared.solo(async ({ page }) => {
-			await moveBar(page, 'tail', 'left', 'start');
-			assert.match(await pane(page, 'tail').locator('> .titlebar > .along').getAttribute('class'), /\balign-start\b/);
-			const [frame, h2, max] = await Promise.all([
-				boxOf(pane(page, 'tail')),
-				boxOf(pane(page, 'tail').locator('h2')),
-				boxOf(maximizeButton(page, 'tail'))
-			]);
-			assert.ok(max.y > h2.y, `the handle (y=${max.y}) is not below the title (y=${h2.y})`);
-			assert.ok(h2.y + h2.height > frame.y + frame.height / 2, 'align start on a left bar is not at the bottom');
-		});
-	});
-
-	test('by keyboard: an arrow on the handle moves the bar to that edge', async () => {
-		await shared.solo(async ({ page }) => {
-			await enterLayoutMode(page);
-			await maximizeButton(page, 'tail').focus();
+			await page.locator('[role="menu"]').waitFor({ state: 'detached' });
+			await badge.focus();
 			await page.keyboard.press('ArrowRight');
-			await pane(page, 'tail').and(page.locator('.edge-right')).waitFor();
-			await maximizeButton(page, 'tail').focus();
-			await page.keyboard.press('ArrowDown');
-			await pane(page, 'tail').and(page.locator('.edge-bottom')).waitFor();
+			await settled(page);
+			assert.match(await pane(page, 'tail').getAttribute('class'), /\bedge-top\b/, 'an arrow moved the bar');
 		});
 	});
 });

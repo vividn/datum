@@ -571,21 +571,24 @@ async function tapIn(app, path, key, layout) {
  * reshape the layout, since every split, tab or layout they make is a `solo`
  * to put back: the root bar's (`layout`) and a pane's (`pane`) are a share
  * each, walked IN MODIFY MODE (da-vvcxc), where those menus are — the open
- * root tab's name is the root's, a pane's name and its `+` the pane's. The
- * root's `+` is still there (da-00c29), so its chooser is `rest`'s. A
- * widget's own options menu (`menu`) is a share too, since the rest alone
- * reached the cap on a loaded lane (da-4j2hw), and every other layer is
- * `rest`; both are walked in normal mode.
+ * root tab's name is the root's, a pane's edit buttons the pane's. The
+ * root's `+` is still there (da-00c29), so its chooser is `rest`'s. A pane's
+ * `⋯` (`menu`), which holds its widget's options, is a share too, walked in
+ * modify mode since a pane has no menu outside it (da_vmp1152r), since the
+ * rest alone reached the cap on a loaded lane (da-4j2hw); every other layer
+ * is `rest`, walked in normal mode.
  */
 const ROOT_LAYOUT = /^page: main$/;
-const PANE_LAYOUT = /: (add a tab to|menu of) the .* pane$/;
-// A tabbed pane's menu is its front tab, named by its words (`PaneMenu`'s
-// `children`), which are the pane's `data-title`: so its key is `X: X`.
-const PANE_MENU = /: menu of the .* pane$|^(.+): \1$/;
+// A pane's edit-mode buttons (da_vmp1152r) but its `⋯`: the `+`, and the
+// Split and Break out rows. Change Widget opens the `+`'s chooser, walked there.
+const PANE_LAYOUT = /: (add a tab to the .* pane|Split|Break out)$/;
+// A pane's `⋯`, which holds its widget's options one step in.
+const PANE_MENU = /: menu of the .* (pane|tab)$/;
 export const SHARES = {
 	layout: { layout: true, test: (key) => ROOT_LAYOUT.test(key) },
 	pane: { layout: true, test: (key) => PANE_LAYOUT.test(key) },
-	menu: { layout: false, test: (key) => PANE_MENU.test(key) },
+	// Every pane's `⋯` lists the same acts; what differs is its widget's options, one step in: each is walked.
+	menu: { layout: true, each: true, test: (key) => PANE_MENU.test(key) },
 	rest: { layout: false, test: (key) => !PANE_MENU.test(key) }
 };
 
@@ -618,7 +621,7 @@ async function walk(app, share, depth = 3) {
 					`${named} (${t.kind ?? 'no kind'}): ${t.double ? 'double, and did nothing' : `single, and ${t.wrote ? 'wrote' : 'ran'}`}`
 				);
 			if (chevronWrong(t)) wrong.push(`${named}: ${chevronWrong(t)}`);
-			const kind = t.opened?.join('\n');
+			const kind = t.opened?.join('\n') && [...(share.each && path.length === 0 ? [b.key] : []), ...t.opened].join('\n');
 			if (kind !== undefined && ELSEWHERE[named]) skipped.push(named);
 			else if (kind !== undefined && !t.acted && path.length < depth && !seen.has(kind)) {
 				seen.add(kind);

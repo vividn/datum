@@ -12,7 +12,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { HELD_AT, seedLines, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, along, draft, menuButton, pickOption, widgetPane } from './support/layout.mjs';
+import { DESKTOP, along, closeOptions, draft, openOptions, pickOption, widgetPane } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -45,15 +45,13 @@ test('two fields with a number key draw both series and their means; a categoric
 			assert.equal(await chart.locator('.head').count(), 0);
 
 			// The fields: a set, each a switch that leaves the submenu open.
-			await menuButton(page, 'chart').click();
+			const entered = await openOptions(page, 'chart');
 			await page.getByRole('menuitem', { name: 'fields', exact: true }).click();
 			for (const field of ['apple', 'pear']) {
 				await page.getByRole('menuitemcheckbox', { name: field, exact: true }).click();
 				await page.getByRole('menuitemcheckbox', { name: field, exact: true, checked: true }).waitFor();
 			}
-			await page.keyboard.press('Escape');
-			await page.keyboard.press('Escape');
-			await page.waitForFunction(() => !document.querySelector('[role="menu"]'));
+			await closeOptions(page, 'chart', entered);
 
 			const series = () =>
 				chart.locator('g.series').evaluateAll((gs) =>
@@ -96,13 +94,11 @@ test('two fields with a number key draw both series and their means; a categoric
 
 			// A start/stop field's state is a boolean, which reads on / off (#949).
 			await seedLines(app, ['start walk -d -2 -t 10:00', 'stop walk -d -2 -t 11:00', 'start walk -d -1 -t 09:00']);
-			await menuButton(page, 'chart').click();
+			const again = await openOptions(page, 'chart');
 			await page.getByRole('menuitem', { name: 'fields', exact: true }).click();
 			for (const field of ['apple', 'pear', 'walk']) await page.getByRole('menuitemcheckbox', { name: field, exact: true }).click();
 			await page.getByRole('menuitemcheckbox', { name: 'walk', exact: true, checked: true }).waitFor();
-			await page.keyboard.press('Escape');
-			await page.keyboard.press('Escape');
-			await page.waitForFunction(() => !document.querySelector('[role="menu"]'));
+			await closeOptions(page, 'chart', again);
 			await pickOption(page, 'chart', 'key', 'state');
 			await until(() => chart.locator('.legend li').allTextContents(), (l) => JSON.stringify(l) === '["off","on"]');
 			const walk = await chart.locator('g.stack[data-field="walk"] rect').evaluateAll((rs) => rs.map((r) => `${r.dataset.name} ${r.dataset.count}`));

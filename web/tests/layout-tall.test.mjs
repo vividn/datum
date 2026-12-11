@@ -10,7 +10,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, PHONE, enterLayoutMode, leaveLayoutMode, rootMenuButton, settled, swipe, switchItem } from './support/layout.mjs';
+import { DESKTOP, PHONE, enterLayoutMode, grab, leaveLayoutMode, rootMenuButton, settled, swipe, switchItem } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -49,11 +49,9 @@ const scrolls = (page) =>
 
 /** Drag a split's `index`th border down `dy` pixels, in steps. */
 async function dragDown(page, split, index, dy) {
-	const box = await page.locator(`[data-split="${split}"] > [role="separator"]`).nth(index).boundingBox();
-	const x = box.x + box.width / 2;
-	const y = box.y + box.height / 2;
-	await page.mouse.move(x, y);
-	await page.mouse.down();
+	// Where the border itself takes the pointer: edit mode's buttons hang
+	// over part of the gap (da_vmp1152r).
+	const { x, y } = await grab(page, page.locator(`[data-split="${split}"] > [role="separator"]`).nth(index));
 	for (let i = 1; i <= 5; i++) await page.mouse.move(x, y + (i * dy) / 5);
 	await page.mouse.up();
 	await settled(page);

@@ -32,8 +32,10 @@ import {
 	applyButton,
 	enterLayoutMode,
 	leaveLayoutMode,
+	maximizeButton,
 	menuButton,
 	moveBar,
+	optionLines,
 	pane,
 	resetButton,
 	rested,
@@ -100,10 +102,8 @@ describe('normal mode', () => {
 				0,
 				'a ▾ is drawn'
 			);
-			// A pane's name opens what it IS, as before.
-			await menuButton(page, 'tail').click();
-			assert.ok(!(await menuNames(page)).includes('Change Widget'));
-			await closeMenu(page);
+			// And no pane has a menu, its name gone with its title (da_vmp1152r).
+			assert.equal(await page.locator('section.pane .titlebar button.menu').count(), 0);
 			assert.deepEqual(errors, []);
 		}, DESKTOP);
 	});
@@ -266,11 +266,8 @@ describe('the ways in', () => {
 describe('the menus in layout mode', () => {
 	test('a pane: Change Widget, Rename pane, Split, Break out, Widget options › what normal mode opens, Close pane', async () => {
 		await withApp(async ({ page }) => {
-			await menuButton(page, 'tail').click();
-			// Less its Modify (da-k5hu5): in the mode, that is where the page is.
-			const [modify, ...normal] = await menuNames(page);
-			assert.equal(modify, 'Modify');
-			await closeMenu(page);
+			// What the pane IS, read in its own edit mode (da_vmp1152r).
+			const normal = await optionLines(page, 'tail');
 			await enterLayoutMode(page);
 			await menuButton(page, 'tail').click();
 			const names = await menuNames(page);
@@ -511,10 +508,10 @@ describe('a widget’s modify mode', () => {
 		assert.deepEqual(await scoped(page).evaluateAll((all) => all.map((p) => p.dataset.pane)), ['bar'], 'not the one pane worked');
 		assert.deepEqual(
 			await pane(page, 'bar').locator('> .titlebar .along').evaluate((el) =>
-				[...el.children].filter((c) => c.matches('.way-out, .titlebox, .tabs')).map((c) => (c.matches('.way-out') ? c.textContent.trim() : 'name'))
+				[...el.children].filter((c) => c.matches('.way-out, .edits')).map((c) => (c.matches('.way-out') ? c.textContent.trim() : 'buttons'))
 			),
-			['↺', 'name', '✓'],
-			'not ↺ before the name and ✓ after it'
+			['↺', 'buttons', '✓'],
+			'not ↺ before the buttons and ✓ after them'
 		);
 		assert.equal(await page.locator('.root-bar .way-out').count(), 0, 'the root tab wears a way out');
 		assert.equal(await page.locator('.root-bar .tabs').evaluate((el) => el.inert && Number(getComputedStyle(el).opacity) < 1), true, 'the root tabs are live');
@@ -539,20 +536,18 @@ describe('a widget’s modify mode', () => {
 		['desktop', DESKTOP, false],
 		['phone', PHONE, true]
 	]) {
-		test(`${name}: a long press on a widget’s title enters it at that widget: ↺ and ✓ about its name, the rest dimmed and inert`, async () => {
+		test(`${name}: a long press on a widget’s maximize enters it at that widget: ↺ and ✓ about its buttons, the rest dimmed and inert`, async () => {
 			await withApp(async ({ page, errors }) => {
-				await hold(page, menuButton(page, 'bar'), finger);
+				await hold(page, maximizeButton(page, 'bar'), finger);
 				await atBar(page, finger);
 				assert.equal(await page.locator('[role="menu"], dialog.chooser[open]').count(), 0, 'the hold opened something');
 				assert.deepEqual(errors, []);
 			}, device);
 		});
 
-		test(`${name}: Modify, first in a widget’s menu, enters it at that widget`, async () => {
+		test(`${name}: a right click on a widget’s maximize enters it at that widget`, async () => {
 			await withApp(async ({ page }) => {
-				await menuButton(page, 'bar').click();
-				assert.equal((await menuNames(page))[0], 'Modify');
-				await page.getByRole('menuitem', { name: 'Modify', exact: true }).click();
+				await maximizeButton(page, 'bar').click({ button: 'right' });
 				await atBar(page);
 			}, device);
 		});
@@ -560,7 +555,7 @@ describe('a widget’s modify mode', () => {
 
 	const dotted = (page) => rootMenuButton(page).locator('.dot').count().then((n) => n > 0);
 	const into = async (page) => {
-		await menuButton(page, 'bar').click({ button: 'right' });
+		await maximizeButton(page, 'bar').click({ button: 'right' });
 		await mode(page).waitFor();
 		await moveBar(page, 'bar', 'bottom');
 	};
@@ -587,7 +582,7 @@ describe('a widget’s modify mode', () => {
 
 	test('a widget scope whose pane closes widens to the tab’s', async () => {
 		await withApp(async ({ page }) => {
-			await menuButton(page, 'bar').click({ button: 'right' });
+			await maximizeButton(page, 'bar').click({ button: 'right' });
 			await mode(page).waitFor();
 			await pane(page, 'bar').locator('> .titlebar button.close').click();
 			await until(() => titles(page), (t) => !t.includes('widgetbar'));
@@ -615,13 +610,3 @@ describe('a widget’s modify mode', () => {
 		});
 });
 
-describe('the bar handle', () => {
-	test('in layout mode the maximize is a handle: dragged to the bottom right, the bar goes there', async () => {
-		await withApp(async ({ page }) => {
-			await moveBar(page, 'tail', 'bottom', 'end');
-			assert.equal(await pane(page, 'tail').locator('> .titlebar > .along').getAttribute('class').then((c) => c.includes('align-end')), true);
-			await page.locator(`section[data-pane="tail"] .maximize`).press('ArrowLeft');
-			await pane(page, 'tail').and(page.locator('.edge-left')).waitFor();
-		}, DESKTOP);
-	});
-});

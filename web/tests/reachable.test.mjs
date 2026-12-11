@@ -426,7 +426,7 @@ describe('by keyboard', () => {
 
 	test("the custom pane's ✎ and ▶ are reachable", async () => {
 		await plain.room('keys', async ({ page, clock }, room) => {
-			await page.locator(`section[data-pane="${inRoom(room, 'repl')}"] .titlebar button.title`).focus();
+			await page.locator(`section[data-pane="${inRoom(room, 'repl')}"] > button.maximize`).focus();
 			await tabTo(page, 'button.edit');
 			await page.keyboard.press('Enter');
 			await page.keyboard.type('occur tea');
@@ -496,13 +496,13 @@ describe('the layout engine, by keyboard', () => {
 			const controls = await page.evaluate(() =>
 				[
 					...document.querySelectorAll(
-						'button.title, button.add, button.maximize, [role="separator"], .nowview-handles .handle, .root-bar [role="tab"][aria-selected="true"], .root-bar .way-out, .root-bar button.gear, .prompt-bar .brand, .prompt-bar .modify button'
+						'.titlebar button.menu, button.add, button.maximize, [role="separator"], .nowview-handles .handle, .root-bar [role="tab"][aria-selected="true"], .root-bar .way-out, .root-bar button.gear, .prompt-bar .brand, .prompt-bar .modify button'
 					)
 				]
 					.filter((el) => el.getClientRects().length > 0 && !el.closest('[inert]') && !el.disabled)
 					.map((el) => ({
 						walk: el.dataset.walk ?? null,
-						what: el.matches('button.title')
+						what: el.matches('.titlebar button.menu')
 							? `menu of ${el.closest('section')?.dataset.title}`
 							: el.matches('.root-bar button.gear')
 								? 'the gear'
@@ -513,7 +513,7 @@ describe('the layout engine, by keyboard', () => {
 										: el.matches('button.add')
 											? `the + of ${el.closest('section')?.dataset.title ?? 'the root bar'}`
 											: el.matches('button.maximize')
-												? `the handle of ${el.closest('section')?.dataset.title}`
+												? `the maximize of ${el.closest('section')?.dataset.title}`
 													: el.matches('.nowview-handles .handle')
 													? el.getAttribute('aria-label')
 													: el.matches('.brand')
@@ -542,7 +542,7 @@ describe('the layout engine, by keyboard', () => {
 			// A pane's title, and the root bar's active tab (da-wjob) and gear:
 			// in normal mode what each thing IS, in layout mode what is done
 			// to it (da-vvcxc).
-			const openers = page.locator('button.title:visible, .root-bar [role="tab"][aria-selected="true"], .root-bar button.gear:not(:disabled)');
+			const openers = page.locator('.titlebar button.menu:visible, .root-bar [role="tab"][aria-selected="true"], .root-bar button.gear:not(:disabled)');
 			/** Every label the arrows reached, across all the menus. */
 			const seen = new Set();
 			for (const layoutMode of [false, true]) {
@@ -629,7 +629,7 @@ describe('the layout engine, by keyboard', () => {
 							coarse: matchMedia('(pointer: coarse)').matches,
 							borders: shown('[role="separator"]').map((el) => Math.min(...box(el))),
 							panes: shown(
-								'section button.title, section button.add, section button.maximize, section button.close'
+								'section button.menu, section button.add, section button.maximize, section button.close'
 							).map(box),
 							root: shown('.root-bar button.add, .root-bar .way-out, .root-bar button.gear, .root-bar [role="tab"]').map(box)
 						};
@@ -650,18 +650,18 @@ describe('the layout engine, by keyboard', () => {
 	// only where a widget has options (da-gvdc), and what is left — the tabs
 	// — is still walked to. The way into layout mode is the open root tab,
 	// which the walk above reaches.
-	test('normal mode has no `+` and no border, a menu only for options, and its tabs are still in the Tab order', async () => {
+	test('normal mode has no `+` and no border, no pane menu, and its tabs are still in the Tab order', async () => {
 		await withApp(
 			async ({ page }) => {
 				const reached = await tabWalk(page);
 				const controls = await page.evaluate(() => ({
 					hidden: document.querySelectorAll('section.root button.add, section.root [role="separator"]').length,
-					// A menu is left only where a widget has options (da-gvdc): the CLI's.
-					titles: [...document.querySelectorAll('section.root button.title')].map((b) => b.closest('section.pane')?.dataset.title),
+					// No pane has a menu outside edit mode (da_vmp1152r).
+					titles: [...document.querySelectorAll('section.root button.menu')].map((b) => b.closest('section.pane')?.dataset.title),
 					tabs: [...document.querySelectorAll('section.root [role="tab"]')].map((el) => el.dataset.walk ?? null)
 				}));
 				assert.equal(controls.hidden, 0, 'normal mode still offers a `+` or a border');
-				assert.deepEqual(controls.titles, ['cli'], 'normal mode offers a menu beyond a widget’s options');
+				assert.deepEqual(controls.titles, [], 'normal mode offers a pane menu');
 				assert.equal(controls.tabs.length, 2);
 				// The active tab is the strip's one stop; the arrows walk the rest.
 				assert.ok(controls.tabs.some((walk) => walk && reached.has(walk)), 'the tab strip is not in the Tab order');

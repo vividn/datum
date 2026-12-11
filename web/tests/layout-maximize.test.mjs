@@ -38,6 +38,7 @@ import {
 	leaveLayoutMode,
 	manage,
 	maximizeButton,
+	moveBar,
 	pane,
 	settled,
 	titles
@@ -335,35 +336,83 @@ describe('the maximize badge', () => {
 			);
 			assert.deepEqual(stray, []);
 			// The badge is on the panes that DO draw a bar, all six of them.
-			assert.equal(await page.locator('section.pane > .titlebar button.maximize').count(), SIX.length);
+			assert.equal(await page.locator('section.pane > button.maximize').count(), SIX.length);
 		});
 	});
 
-	// The DOM order is the KEYBOARD's and, since da-bzhq, the drawn order
-	// too — no `order` and no auto margin deal a badge out to a corner any
-	// more. vividn: «move the maximize button to be before the tab names,
-	// rather than on the opposite side of the bar», so: maximize (in layout
-	// mode, the handle in its place), then the title or the tabs, then `+`
-	// — and since da-efr4i the `×` after it, the one destructive badge at
-	// the far end from the `+`.
-	test('the maximize comes first, before the title, and the `+` and `×` after it', async () => {
+	// The DOM order is the KEYBOARD's (da-bzhq): the maximize first, then
+	// along the bar the tabs and edit mode's buttons (da_vmp1152r), the `×`
+	// last, the one destructive badge at the far end from the `+`.
+	test('the maximize comes first, the tabs after it, and edit mode\'s buttons last', async () => {
 		await shared.solo(async ({ page }) => {
 			await enterLayoutMode(page);
 			const names = (id) =>
-				pane(page, id)
-					.locator('> .titlebar > .along')
-					.evaluate((el) =>
-						[...el.children].map(
-							(c) =>
-								['titlebox', 'tabs', 'add', 'maximize', 'close'].find((name) => c.classList.contains(name)) ??
-								c.className
-						)
-					);
-			assert.deepEqual(await names('repl'), ['maximize', 'titlebox', 'add', 'close']);
-			// And with a strip in place of the title, the same order.
+				pane(page, id).evaluate((el) =>
+					[el.querySelector(':scope > button.maximize'), ...el.querySelector(':scope > .titlebar > .along').children].map(
+						(c) => ['tabs', 'maximize', 'edits'].find((name) => c.classList.contains(name)) ?? c.className
+					)
+				);
+			const edits = (id) => pane(page, id).locator('> .titlebar .edits > *').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? el.textContent.trim()));
+			assert.deepEqual(await names('repl'), ['maximize', 'edits']);
+			assert.deepEqual(await edits('repl'), ['Change Widget', 'Split', 'Break out', 'menu of the cli pane', 'add a tab to the cli pane', 'close the cli pane']);
 			await addTab(page, 'repl', 'aliases');
 			// With several tabs, no `×` (da-k5hu5): the menu's Close tab closes one.
-			assert.deepEqual(await names('repl'), ['maximize', 'tabs', 'add']);
+			assert.deepEqual(await names('repl'), ['maximize', 'tabs', 'edits']);
+			assert.equal(await pane(page, 'repl').locator('> .titlebar button.close').count(), 0);
+		});
+	});
+});
+
+// THE FRAME WITHOUT A TITLE (da_vmp1152r), vividn's design session,
+// 2026-12-11: «we remove the titles of the widget»; the maximize «right now
+// it is almost invisible», so it is big, and its hold enters the pane's edit
+// mode; and «tapping on a tab name while it is already open could rename it».
+describe('the frame without a title', () => {
+	test('no pane draws its title in normal mode', async () => {
+		await shared.solo(async ({ page }) => {
+			assert.equal(await page.locator('section.pane > .titlebar :is(h2, .titlebox)').count(), 0);
+			// The cli pane's bar holds the maximize and nothing that reads.
+			assert.equal((await pane(page, 'repl').locator('> .titlebar').innerText()).trim(), '');
+			assert.equal(await page.locator('section.pane > .titlebar .edits').count(), 0, 'normal mode drew edit buttons');
+		});
+	});
+
+	// The hold on the maximize, which enters the pane's edit mode, is
+	// layout-title.test.mjs's, with that file's real finger.
+
+	// vividn, 2026-12-11: «when there are tabs, actually section off the top
+	// part of the pane to have the tabs, simple vertical lines between them».
+	test('a pane of several tabs sections off its top for them: inside the outline, a line between, the content below', async () => {
+		await shared.solo(async ({ page }) => {
+			await addTab(page, 'repl', 'aliases');
+			await leaveLayoutMode(page);
+			const repl = pane(page, 'repl');
+			const [frame, bar, content] = await Promise.all([boxOf(repl), boxOf(repl.locator('> .titlebar')), boxOf(repl.locator('> .content'))]);
+			assert.ok(bar.y >= frame.y && bar.y + bar.height <= frame.y + frame.height, `the row ${JSON.stringify(bar)} is not inside ${JSON.stringify(frame)}`);
+			assert.ok(content.y >= bar.y + bar.height - 0.5, `the content (${content.y}) starts under the row's foot (${bar.y + bar.height})`);
+			const lines = await repl.locator('> .titlebar [role="tab"]').evaluateAll((tabs) =>
+				tabs.map((t) => [getComputedStyle(t).borderInlineStartWidth, getComputedStyle(t).borderTopWidth])
+			);
+			assert.deepEqual(lines, [['0px', '0px'], ['1px', '0px']], 'not a plain line between the tabs, and no box round them');
+			// One tab: no row, the content off the maximize's reach.
+			assert.equal(await pane(page, 'tail').evaluate((el) => el.classList.contains('tabbed')), false);
+		});
+	});
+
+	test('a tap on the open tab renames it, and on another switches to it', async () => {
+		await shared.solo(async ({ page }) => {
+			await addTab(page, 'repl', 'aliases');
+			await leaveLayoutMode(page);
+			const tabs = pane(page, 'repl').locator('> .titlebar [role="tab"]');
+			await tabs.first().click();
+			await pane(page, 'repl').locator('> .titlebar [role="tab"][aria-selected="true"]').filter({ hasText: 'cli' }).waitFor();
+			assert.equal(await page.locator('dialog.ask[open]').count(), 0, 'switching asked for a name');
+			await tabs.first().click();
+			const field = page.locator('dialog.ask input');
+			assert.equal(await field.inputValue(), 'cli');
+			await field.fill('mine');
+			await page.locator('dialog.ask').getByRole('button', { name: 'rename' }).click();
+			await tabs.filter({ hasText: exactly('mine') }).waitFor();
 		});
 	});
 });
@@ -427,231 +476,72 @@ describe('the maximize badge, drawn and placed', () => {
 		});
 	});
 
-	/**
-	 * Where each of the bar's items sits ALONG the bar, reading the way the
-	 * bar reads: the distance from the end the alignment calls `start`.
-	 * Measured in screen coordinates and turned round on a left-hand bar,
-	 * which is drawn upside down so that it reads bottom-to-top
-	 * (PaneFrame.svelte, `rotate(180deg)`).
-	 */
-	async function along(page, id, flip) {
-		const [row, max, title, add] = await Promise.all([
-			boxOf(pane(page, id).locator('> .titlebar > .along')),
-			boxOf(maximizeButton(page, id)),
-			boxOf(pane(page, id).locator('> .titlebar .titlebox')),
-			boxOf(pane(page, id).locator('> .titlebar button.add'))
-		]);
-		// The bar runs along its longer side, whichever edge it is on.
-		const axis = row.width >= row.height ? 'x' : 'y';
-		const size = axis === 'x' ? 'width' : 'height';
-		const lead = (b) => (flip ? row[axis] + row[size] - (b[axis] + b[size]) : b[axis] - row[axis]);
-		return { max: lead(max), title: lead(title), add: lead(add) };
-	}
-
-	/**
-	 * How far the button's centre is from the NEAREST corner point of the
-	 * pane's outline, on each axis — the outline being the rectangle
-	 * through the middle of the 1px border, so half a pixel inside the
-	 * border box on every side.
-	 *
-	 * Read as a distance from the nearest corner rather than from a named
-	 * one, because «fully in the corner» is the same claim whichever edge
-	 * the bar is on and whichever way it is turned, and a rule written
-	 * that way cannot be satisfied by a badge that found some OTHER
-	 * corner: the tests below pin which corner separately, by the order
-	 * along the row.
-	 */
-	async function offCorner(page, id) {
-		const [pane_, button] = await Promise.all([boxOf(pane(page, id)), boxOf(maximizeButton(page, id))]);
-		const at = { x: button.x + button.width / 2, y: button.y + button.height / 2 };
-		const xs = [pane_.x + 0.5, pane_.x + pane_.width - 0.5];
-		const ys = [pane_.y + 0.5, pane_.y + pane_.height - 0.5];
-		return {
-			x: Math.min(...xs.map((x) => Math.abs(at.x - x))),
-			y: Math.min(...ys.map((y) => Math.abs(at.y - y)))
-		};
-	}
-
-	// vividn, 2026-09-22 (da-lihui), on what da-fphjw shipped: «yes it is
-	// already aligned to this border, but I want it to be fully in the
-	// corner so it is aligned with both the horizontal and vertical
-	// borders», and «the maximize button didn't actually seem to get
-	// smaller […] it can still be a bit smaller than it is (reduce padding
-	// some)».
-	//
-	// So there are two measurements here, and BOTH of them were got wrong
-	// once. The badge straddles the border it runs along and now the other
-	// one too, which puts its centre on the corner point — as much of it
-	// outside the pane as in, on either axis. And what got smaller is the
-	// box you can SEE: the hit area is a fingertip, a fixed size, so the
-	// drawn box comes off `--mark` while the button stays on the 16px/24px
-	// floor `reachable.test.mjs` holds every badge to. Read on a rotated
-	// bar as well as a top one, `start` being the same corner to the
-	// alignment either way.
-	//
-	// UNDER BOTH POINTERS since da-wyofs, and that is the point of it.
-	// Both measurements below came off `--badge` — which is 16 under a
-	// cursor and 24 under a finger — and both have only ever run on
-	// `DESKTOP`, so they pinned the drawing at the one size where it
-	// already looked right. Under a finger the drawn box had reached 20px
-	// and the glyph SIXTEEN, twice what a cursor saw, with this file
-	// green throughout. They read `--mark` now: the size of the DRAWING,
-	// one value whatever the pointer is.
-	for (const [pointer, where, floor] of [['a cursor', shared, 16], ['a finger', phone, 24]])
-		for (const edge of ['top', 'left']) {
-			test(`under ${pointer}, on a ${edge} bar its centre is on the pane's corner, and the box it draws is smaller than the box it offers a finger`, async () => {
-				await where.solo(async ({ page }) => {
-					if (edge !== 'top') {
-						await placeBar(page, 'repl', edge);
-						await settled(page);
-					}
-					const flip = edge === 'left';
-					// The `+` the row is read against is layout mode's (da-vvcxc).
-					await enterLayoutMode(page);
-
-					// FULLY IN THE CORNER, on both axes at once.
-					const off = await offCorner(page, 'repl');
-					assert.ok(off.x <= 1, `the badge's centre is ${off.x.toFixed(1)}px off the corner across the pane`);
-					assert.ok(off.y <= 1, `the badge's centre is ${off.y.toFixed(1)}px off the corner down the pane`);
-
-					// And only it moved: the title keeps the clearance that holds
-					// the rest of the row off the rounded corner.
-					const start = await along(page, 'repl', flip);
-					assert.ok(start.title - start.max >= 6, 'the whole row moved, not the badge');
-
-					// A BIT SMALLER, and the HIT AREA is not what shrank. The
-					// button paints nothing itself; the box on the screen is the
-					// `::before` inside it, two pixels off `--mark` (four until
-					// da-33ves: «too small, make a little bigger») — so the
-					// glyph, eight pixels off the same mark, has three pixels of
-					// padding a side.
-					const { box, svg } = await drawn(page, 'repl');
-					const seen = await maximizeButton(page, 'repl').evaluate((el) => {
-						const own = getComputedStyle(el);
-						const drawn_ = getComputedStyle(el, '::before');
-						return {
-							badge: parseFloat(own.getPropertyValue('--badge')),
-							mark: parseFloat(own.getPropertyValue('--mark')),
-							width: parseFloat(drawn_.width),
-							height: parseFloat(drawn_.height),
-							ground: own.backgroundColor,
-							ownEdge: own.borderTopColor
-						};
-					});
-					assert.equal(seen.badge, floor, `--badge is ${seen.badge} under ${pointer}`);
-					for (const side of ['width', 'height']) {
-						assert.ok(
-							Math.abs(seen.mark - svg[side] - 8) <= 0.5,
-							`the glyph is ${svg[side].toFixed(1)} on a ${seen.mark}px mark`
-						);
-						assert.ok(
-							Math.abs(seen[side] - (seen.mark - 2)) <= 0.5,
-							`the drawn box is ${seen[side]}, not ${seen.mark - 2}`
-						);
-						assert.ok(seen[side] < box[side], `the drawn box is ${seen[side]} in a ${box[side]}px button`);
-						assert.ok(seen[side] > svg[side], `the drawn box (${seen[side]}) does not clear the glyph (${svg[side]})`);
-					}
-					// Nothing is drawn by the button itself, or there would be two
-					// boxes on the screen and the smaller one would not be it.
-					for (const [what, colour] of [['ground', seen.ground], ['outline', seen.ownEdge]])
-						assert.match(colour, /^rgba\(.*,\s*0\)$/, `the button draws its own ${what} (${colour})`);
-					assert.ok(
-						box.width >= floor && box.height >= floor,
-						`the hit area is ${box.width}x${box.height} under ${pointer}, not ${floor}`
-					);
+	// BIG (da_vmp1152r): vividn, 2026-12-11, of the 14px mark: «right now it
+	// is almost invisible», then «move the maximize button to the upper right
+	// side of the pane». Drawn at 22px under either pointer, a finger's box
+	// at least that, at the pane's upper right, hanging out of the outline
+	// less than the 8px gap, so nothing of it lies over a neighbour.
+	for (const [pointer, where, floor] of [['a cursor', shared, 24], ['a finger', phone, 24]])
+		test(`under ${pointer} the maximize is drawn big, at the upper right, clear of the neighbour`, async () => {
+			await where.solo(async ({ page }) => {
+				const [outline, box] = await Promise.all([boxOf(pane(page, 'repl')), boxOf(maximizeButton(page, 'repl'))]);
+				const seen = await maximizeButton(page, 'repl').evaluate((el) => {
+					const before = getComputedStyle(el, '::before');
+					return { width: parseFloat(before.width), height: parseFloat(before.height), ground: getComputedStyle(el).backgroundColor };
 				});
+				assert.equal(seen.width, 22);
+				assert.equal(seen.height, 22);
+				assert.match(seen.ground, /^rgba\(.*,\s*0\)$/, `the button draws its own ground (${seen.ground})`);
+				assert.ok(box.width >= floor && box.height >= floor, `the hit area is ${box.width}x${box.height}, not ${floor}`);
+				const drawn = { right: box.x + (box.width + 22) / 2, y: box.y + (box.height - 22) / 2 };
+				for (const [axis, out] of [['x', drawn.right - (outline.x + outline.width)], ['y', outline.y - drawn.y]]) {
+					assert.ok(out > 0, `the mark is not over the outline across ${axis} (${out.toFixed(1)}px out)`);
+					assert.ok(out < 8, `the mark hangs ${out.toFixed(1)}px out across ${axis}, into the neighbour`);
+				}
 			});
-		}
+		});
 
-	// Acceptance, read straight (da-wyofs): the SAME app under the two
-	// pointers, so that «the drawing is one size and the target is two» is
-	// asserted as the comparison it is, and not as two numbers written
-	// down in two runs. A cursor's reading is the one that was already
-	// right, so a regression that moved BOTH pointers together — which is
-	// exactly what the single token did — still fails here.
-	// THE SAME CLAIM FOR THE WHOLE ROW (da-wyofs, da-efr4i): the maximize
-	// (the handle, in layout mode), the `+` and the `×` draw a `::before`
-	// inside a button that is the finger's box. One drawn size under either pointer, and no
-	// badge drawing on the button itself — the four are one mechanism, so
-	// a new badge that misses it is caught here rather than by eye on a
-	// phone. And one size AMONG them (da-33ves): the maximize drew 12
-	// beside three 14s, and was the one vividn called too small.
+	// THE SAME CLAIM FOR THE REST OF THE ROW (da-wyofs, da-efr4i): the `+` and
+	// the `×` draw a `::before` inside a button that is the finger's box, one
+	// drawn size under either pointer, and the maximize its own one size.
 	test('every badge on the row draws one box, at one size under either pointer', async () => {
 		const read = async (where) => {
 			let out;
 			await where.solo(async ({ page }) => {
 				await enterLayoutMode(page);
 				out = await page.evaluate(() => {
-					const row = document.querySelector('section[data-pane="repl"] > .titlebar > .along');
+					const row = document.querySelector('section[data-pane="repl"]');
 					const seen = {};
 					for (const [name, sel] of [['maximize', 'button.maximize'], ['+', 'button.add'], ['×', 'button.close']]) {
 						const el = row.querySelector(sel);
-						if (!el) { seen[name] = null; continue; }
 						const own = getComputedStyle(el);
-						const before = getComputedStyle(el, '::before');
 						seen[name] = {
 							button: Math.round(el.getBoundingClientRect().width),
-							// The drawn box is the `::before`'s border box, which
-							// is its computed `width` under `box-sizing:
-							// border-box` (app.css). It was read as that plus 2,
-							// which put the three at 16 while they painted 14
-							// (counted in pixels, da-33ves).
-							drawn: parseFloat(before.width),
+							drawn: parseFloat(getComputedStyle(el, '::before').width),
 							ownEdge: own.borderTopColor,
 							ownGround: own.backgroundColor
 						};
 					}
-					return { coarse: matchMedia('(pointer: coarse)').matches, seen };
+					return seen;
 				});
 			});
 			return out;
 		};
 		const [fine, coarse] = [await read(shared), await read(phone)];
-		assert.equal(fine.coarse, false);
-		assert.equal(coarse.coarse, true);
 		for (const name of ['maximize', '+', '×']) {
-			const [a, b] = [fine.seen[name], coarse.seen[name]];
-			assert.ok(a && b, `the ${name} was not on the row`);
-			// The hit area is the one thing that differs, which is what says
-			// the two arms really were two pointers.
-			assert.equal(a.button, 16, `the ${name}'s cursor hit area is ${a.button}`);
-			assert.equal(b.button, 24, `the ${name}'s finger hit area is ${b.button}`);
-			assert.equal(
-				b.drawn,
-				a.drawn,
-				`the ${name} draws ${a.drawn} under a cursor and ${b.drawn} under a finger`
-			);
-			for (const [when, seen] of [['under a cursor', a], ['under a finger', b]]) {
-				assert.match(seen.ownEdge, /^rgba\(.*,\s*0\)$/, `${when} the ${name} draws on its button (edge ${seen.ownEdge})`);
-				assert.match(seen.ownGround, /^rgba\(.*,\s*0\)$/, `${when} the ${name} grounds its button (${seen.ownGround})`);
+			const [a, b] = [fine[name], coarse[name]];
+			assert.equal(b.drawn, a.drawn, `the ${name} draws ${a.drawn} under a cursor and ${b.drawn} under a finger`);
+			for (const seen of [a, b]) {
+				assert.match(seen.ownEdge, /^rgba\(.*,\s*0\)$/, `the ${name} draws on its button (edge ${seen.ownEdge})`);
+				assert.match(seen.ownGround, /^rgba\(.*,\s*0\)$/, `the ${name} grounds its button (${seen.ownGround})`);
 			}
 		}
-		// And all three draw the SAME box as each other, which is what
-		// «one mechanism» means and what the eye actually reads on the row.
-		const sizes = ['maximize', '+', '×'].map((n) => fine.seen[n].drawn);
-		assert.equal(new Set(sizes).size, 1, `the row's badges draw ${sizes.join(', ')}`);
-	});
-
-	test('the drawing is the same under a cursor and under a finger; the target is not', async () => {
-		const read = async (where) => {
-			let out;
-			await where.solo(async ({ page }) => {
-				const { box, svg } = await drawn(page, 'repl');
-				const seen = await maximizeButton(page, 'repl').evaluate((el) => {
-					const d = getComputedStyle(el, '::before');
-					return { coarse: matchMedia('(pointer: coarse)').matches, drawn: parseFloat(d.width) };
-				});
-				out = { ...seen, button: box.width, glyph: svg.width };
-			});
-			return out;
-		};
-		const [fine, coarse] = [await read(shared), await read(phone)];
-		assert.equal(fine.coarse, false);
-		assert.equal(coarse.coarse, true);
-		assert.equal(coarse.drawn, fine.drawn, `the drawn box is ${fine.drawn} under a cursor and ${coarse.drawn} under a finger`);
-		assert.equal(coarse.glyph, fine.glyph, `the glyph is ${fine.glyph} under a cursor and ${coarse.glyph} under a finger`);
-		assert.equal(fine.button, 16, `the cursor's hit area is ${fine.button}`);
-		assert.equal(coarse.button, 24, `the finger's hit area is ${coarse.button}`);
+		for (const name of ['+', '×']) {
+			assert.equal(fine[name].button, 16, `the ${name}'s cursor hit area is ${fine[name].button}`);
+			assert.equal(coarse[name].button, 24, `the ${name}'s finger hit area is ${coarse[name].button}`);
+		}
+		assert.equal(fine['+'].drawn, fine['×'].drawn);
+		assert.ok(fine.maximize.drawn > fine['+'].drawn, 'the maximize is no bigger than the `+`');
 	});
 
 	// Pointed at, the badge still draws ONE box. `.control.badge`'s hover
@@ -682,7 +572,7 @@ describe('the maximize badge, drawn and placed', () => {
 		test(`pointing at the ${what} moves the drawn edge, and does not give the button one`, async () => {
 			await shared.solo(async ({ page }) => {
 				if (what !== 'maximize') await enterLayoutMode(page);
-				const badge = pane(page, 'repl').locator(`> .titlebar ${selector}`);
+				const badge = pane(page, 'repl').locator(`:scope > ${selector}, :scope > .titlebar ${selector}`);
 				const look = () =>
 					badge.evaluate((el) => {
 						const own = getComputedStyle(el);
@@ -697,7 +587,7 @@ describe('the maximize badge, drawn and placed', () => {
 				const rest = await look();
 				await badge.hover();
 				await page.waitForFunction(
-					(selector) => document.querySelector(`section[data-pane="repl"] > .titlebar ${selector}`).matches(':hover'),
+					(selector) => document.querySelector(`section[data-pane="repl"] > ${selector}, section[data-pane="repl"] > .titlebar ${selector}`).matches(':hover'),
 					selector
 				);
 				const on = await look();
@@ -711,53 +601,21 @@ describe('the maximize badge, drawn and placed', () => {
 			});
 		});
 
-	// The other end of the row is untouched: at `align: end` the last badge
-	// keeps the 0.5rem that holds it off the rounded corner there.
-	test('the badges at the row\'s other end keep their clearance', async () => {
-		await shared.solo(async ({ page }) => {
-			await placeBar(page, 'repl', 'end');
-			await enterLayoutMode(page);
-			await settled(page);
-			const trail = await page.evaluate(() => {
-				const row = document.querySelector('section[data-pane="repl"] > .titlebar > .along');
-				const last = row.lastElementChild.getBoundingClientRect();
-				const at = row.getBoundingClientRect();
-				return at.right - last.right;
-			});
-			assert.ok(trail >= 6, `the last badge is ${trail.toFixed(1)}px from the row's end`);
-		});
-	});
-
-	// vividn, 2026-09-21 (da-bzhq): «move the maximize button to be before
-	// the tab names, rather than on the opposite side of the bar». So it is
-	// the FIRST thing along the bar at either alignment and on a rotated
-	// bar too — which is the old far-corner rule (da-jlgp) withdrawn.
+	// The maximize is the SECTION's (da_vmp1152r): at the upper right
+	// whatever edge a stored bar is on, and pressing it there maximizes.
 	for (const edge of ['top', 'left']) {
-		test(`on a ${edge} bar the badge is before the tab names, at either alignment`, async () => {
+		test(`on a ${edge} bar the badge is at the pane's upper right`, async () => {
 			await shared.solo(async ({ page }) => {
-				if (edge !== 'top') {
-					await placeBar(page, 'repl', edge);
-					await settled(page);
-				}
-
-				const flip = edge === 'left';
-
-				await enterLayoutMode(page);
-				const start = await along(page, 'repl', flip);
-				assert.ok(start.max < start.title, `align start: the badge (${start.max.toFixed(1)}) is not before the title (${start.title.toFixed(1)})`);
-				assert.ok(start.title < start.add, 'align start: the `+` did not stay after the title');
-
-				await placeBar(page, 'repl', 'end');
-				await settled(page);
-				const done = await along(page, 'repl', flip);
-				assert.ok(done.max < done.title, `align end: the badge (${done.max.toFixed(1)}) is not before the title (${done.title.toFixed(1)})`);
-				assert.ok(done.title < done.add, 'align end: the `+` did not stay after the title');
-
-				// Pressing it there still maximizes: the place is all that moved.
+				await addTab(page, 'repl', 'aliases');
 				await leaveLayoutMode(page);
+				await moveBar(page, 'repl', edge, 'start');
+				await settled(page);
+				const [max, frame] = await Promise.all([boxOf(maximizeButton(page, 'repl')), boxOf(pane(page, 'repl'))]);
+				assert.ok(max.x + max.width > frame.x + frame.width && max.y < frame.y, `the badge ${JSON.stringify(max)} is not at the upper right of ${JSON.stringify(frame)}`);
 				await press(page, 'repl');
-				assert.deepEqual(await titles(page), ['cli']);
+				assert.deepEqual(await titles(page), ['aliases']);
 			});
 		});
 	}
+
 });

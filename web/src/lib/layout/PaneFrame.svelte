@@ -1,39 +1,48 @@
 <!--
-	The frame of one pane: its bar, its tabs, the menu its TITLE opens, and
-	the swipe.
+	The frame of one pane: its bar — the maximize, its tabs, edit mode's
+	buttons — and the swipe.
 
-	A PANE is the holder (vividn's word); what it holds is in the slot. With
-	one tab there is no bar at all: the title sits ON the frame's outline,
-	small and quiet, straddling the line the way a legend does, and the
-	`+` is a badge right after it, on the same line (vividn, 17:56 — "just
-	overlay the title on the frame, with the nice ... button visible next
-	to it", da-jgrn). With more tabs the tab strip sits there instead and
-	the badges follow the LAST tab. The row reads maximize, title or tabs,
-	`+`, `×` (da-bzhq, da-efr4i): the maximize BEFORE the names, and after
-	them the badges that add a tab and close what the title names — the
-	destructive one last, at the far end from the `+`, the way `Close` is
-	the far end of the menu.
+	A PANE is the holder (vividn's word); what it holds is in the slot. NO
+	PANE WEARS A TITLE (da_vmp1152r, vividn's design session, 2026-12-11:
+	«we remove the titles of the widget»). Its bar is the maximize, the tab
+	strip where it has several tabs, and in edit mode a row of buttons.
 
-	TWO MODES (da-vvcxc). In normal mode a press on the title — or on the
-	tab in front — opens what the pane IS (`named`, menu.ts), there is no
-	`+` and no `×`, and nothing moves the tree. In LAYOUT MODE (`mode.ts`,
-	entered from the open root tab) the same press opens what is DONE to
-	the pane (`arranged`): Change Widget, Rename, Split, Break out, `Widget
-	options ▸` holding what normal mode opens, and Close; the outline is
-	the accent, the `+` and `×` are back, and the maximize is the bar's
-	HANDLE, dragged to the edge the bar should be on. A HOLD on the name
-	in layout mode opens `Change Widget` (da-efr4i, vividn: «Long pressing or
-	right clicking on a widget title opens the change widget menu»). It is
-	the app's ONE hold (#lib/hold.ts), and the `contextmenu` it swallows
-	is the title's alone: a reader right-clicking a pane's CONTENT still
-	gets the browser's menu, which is where text is selected and copied.
+	The MAXIMIZE is big (vividn: «right now it is almost invisible»), at the
+	pane's upper right whatever edge its bar is on («Let's move the maximize
+	button to the upper right side of the pane»), and wears the modified dot
+	the title wore. A tap maximizes; a HOLD — the
+	app's ONE hold (#lib/hold.ts), and its desktop twin, a right click —
+	enters THIS pane's edit mode (`enter(pane.id)`, da-k5hu5), the door the
+	title's hold and the menu's «Modify» were. The `contextmenu` the hold
+	swallows is the maximize's alone: a right click on a pane's CONTENT
+	still gets the browser's menu, which is where text is selected and
+	copied.
+
+	The TABS have a row of their own inside the frame, on the bar's edge,
+	sharing its width with a plain line between them (vividn: «when there
+	are tabs, actually section off the top part of the pane to have the tabs,
+	simple vertical lines between them», «have the tabs take up the full
+	width of the pane too, distributed»), and a tap on the open one
+	renames it (vividn: «tapping on a tab name while it is already open could
+	rename it maybe? We can start with that»).
+
+	EDIT MODE — the pane's own, or the page's layout mode (`mode.ts`, da-vvcxc)
+	— draws its acts as buttons along the top of the frame (vividn: «we can
+	put buttons along the top of the widget frame»): Change Widget, Split,
+	Break out, a `⋯` holding the whole list (`arranged`, menu.ts: Rename,
+	`Widget options ▸` with what the pane IS — Reset widget, its own options,
+	its layout's acts — and the rest), the `+` and the `×`, with ↺ and ✓ at
+	either end in the pane's own edit mode. A pane not being edited has no
+	menu at all. The bar's drag handle is gone (vividn: «once the title goes,
+	there doesn't really need to be that»): nothing moves a bar, and one a
+	stored layout put on another edge is drawn there still.
 
 	The line is the edge the pane's `bar`
 	names — top or bottom running across, left or right running DOWN with
 	the words rotated (`writing-mode: vertical-rl`), and on the left turned
 	round so it reads bottom-to-top like a book's spine (vividn, 15:39) —
-	with the title or the tabs gathered along it by `bar.align`. The title,
-	the tabs and the badge are centred ON the outline, half out and half
+	with what is on it gathered by `bar.align`. Edit mode's buttons are
+	centred ON the outline, half out and half
 	in, and the content is padded by nothing: the row lies over the top
 	strip of what is underneath (vividn's third look, da-13bc — "just overlay
 	it directly on the frame […] it can overlap slightly with the underlying
@@ -45,25 +54,17 @@
 	still reach over. The bar itself takes no pointer, so the border
 	between two panes is still grabbed right beside it.
 
-	The MAXIMIZE is the one item that straddles BOTH borders: its centre
-	is on the corner point itself, as much of it outside the pane as in on
-	either axis (da-lihui). And it is the one whose drawn box is smaller
-	than the box a finger lands on — the old beta ⓘ's pattern, so that «a bit
-	smaller» could be answered without taking the fingertip down with it.
+	The maximize hangs over BOTH borders at the upper right, a little of it
+	outside the pane on either axis and the rest over the content.
 
 	A widget with title controls of its OWN — the custom pane's ✎ and the
 	editor it opens, which is the only place its command can be written —
-	draws them here: `Pane.svelte` moves them into the h2. With tabs there
-	is no h2, the strip carrying the names, so the bar keeps a box of the
-	same shape — `.own`, a heading of nothing, so not a heading — for the
-	ACTIVE widget's controls right after the strip (da-ndjo).
-	A widget with no controls of its own hosts nothing and is named by the
-	frame, which is what keeps a renamed tab renamed and its modified dot
-	drawn.
+	draws them here: `Pane.svelte` moves them into `.own`, a box on the
+	line after the tabs (da-ndjo).
 
 	A pane whose tab holds a split rather than a widget is a HOLDER: no
 	border, no background, and — with one tab — no bar at all: a box that
-	is not there, since the children's own titles can split them (vividn's
+	is not there, since the children's own bars can split them (vividn's
 	second look, da-2a5y: "they have their own ... button floating there,
 	but aren't really necessary"). With two or more tabs it keeps its tab
 	strip, as a row of its own, and the `+` after the last tab. It is
@@ -87,8 +88,8 @@
 	A layout tab's frame is also where that layout's identity is worked
 	(da-crp5): the acts the root bar draws for a root tab — save, restore,
 	save as, and `Reset layout` where the layout is one that SHIPPED with
-	datum (da-luwe) — are in this menu when the tab holds a layout,
-	whatever its depth, and the orange modified dot follows the title or
+	datum (da-luwe) — are in its `⋯` when the tab holds a layout,
+	whatever its depth, and the orange modified dot is on the maximize or
 	the tab.
 
 	Swiping across the content moves between tabs along the bar's axis:
@@ -149,7 +150,7 @@
 -->
 <script lang="ts" module>
 	import { readable } from 'svelte/store';
-	import type { BarAlign, BarEdge, Pane, Tab } from './types.js';
+	import type { Pane, Tab } from './types.js';
 	import { isSplit } from './types.js';
 	import { helpsOf } from '#lib/help.ts';
 
@@ -161,6 +162,9 @@
 	 * (Layout.svelte's `BORDER`).
 	 */
 	export const ROW = 16;
+
+	/** The maximize's box (da_vmp1152r): the frame's one mark, a finger's under either pointer. */
+	export const BIG = 24;
 
 	/**
 	 * The badge's box, in pixels — the frame's `--badge`: the row where the
@@ -211,10 +215,10 @@
 	import { APPLY, RESET, accept, discard, enter } from './mode.js';
 	import { choose, fillTab, put } from './chooser.js';
 	import { ancestorsOf, modified, resetLayout, resetWidget, restore, save, saveAs, shippedTree, sliding, wrapTabs } from './shell.js';
-	import { addTab, breakOut, canBreakOut, closeTab, newTab, setActive, setBar, setTitle, splitPane, splitTab } from './tree.js';
+	import { addTab, breakOut, canBreakOut, closeTab, newTab, setActive, setTitle, splitPane, splitTab } from './tree.js';
 	import { inForce, toggleMaximize } from './maximize.js';
 	import { labelOf, titleOf } from './registry.js';
-	import { CLOSE, arranged, menuItems, named } from './menu.js';
+	import { CHANGE, CLOSE, arranged, menuItems, type Helps } from './menu.js';
 	import { offers, widgetOptions } from './options.js';
 	import { keyOf, session } from './session.js';
 	import PaneMenu from './PaneMenu.svelte';
@@ -295,16 +299,15 @@
 	const alarm = writable(false);
 	/**
 	 * Where a widget that draws its own title puts it (the custom pane's
-	 * ✎): the h2 with one tab, and the box after the strip with more
-	 * (da-ndjo). Null while there is nothing hosting, which is what keeps
+	 * ✎): the box on the line after the tabs, if any (da-ndjo). Null while there is nothing hosting, which is what keeps
 	 * those controls out of the content.
 	 */
 	const titleHost = writable<HTMLElement | null>(null);
 	const hosted = writable(false);
 	setContext('layout-frame', { alarm, titleHost, hosted });
-	let h2: HTMLElement | null = $state(null);
+	let hostBox: HTMLElement | null = $state(null);
 	$effect.pre(() => {
-		const host = h2;
+		const host = hostBox;
 		untrack(() => titleHost.set(host));
 	});
 
@@ -397,13 +400,16 @@
 	 * `Widget options` (vividn: «Widget Options > (rather than being the
 	 * primary menu, this goes in a secondary menu when in layout mode»).
 	 */
+	const leaving = (h: Helps): Helps => ({ tour: () => (accept(), h.tour()), docs: () => (accept(), h.docs()) });
 	const all = $derived(menuItems({
 		choose: () => void fillTab(active.id),
 		// About the widget in front.
 		reset: resetWidget(active),
 		options,
-		// Its tour and its guide (da-7dflk), on this pane's widget.
-		help: isSplit(active.content) ? undefined : helpsOf(active.content.kind, () => section?.parentElement),
+		// Its tour and its guide (da-7dflk), on this pane's widget. Only edit
+		// mode's `⋯` offers them (da_vmp1152r), whose widgets are inert, so
+		// each leaves the mode first (✓, keeping what was done).
+		help: isSplit(active.content) ? undefined : leaving(helpsOf(active.content.kind, () => section?.parentElement)),
 		// A PANE IS RENAMEABLE TOO (da-s7sdm), not just a tab of a
 		// strip: with one tab the tab IS the pane, and the name on the
 		// frame is that tab's. Named after whichever it is, as `close`
@@ -425,7 +431,8 @@
 		acts,
 		saveAs: holder && !root ? saveAsLayout(active.id) : undefined
 	}));
-	const own = $derived(locked ? ($editing ? named(all) : [{ label: 'Modify', run: () => enter(pane.id) }, ...named(all)]) : arranged(all));
+	/** Edit mode's menu, the `⋯` among the frame's buttons; a pane not being edited has none (da_vmp1152r). */
+	const own = $derived(locked ? [] : arranged(all));
 
 	/**
 	 * A WIDGET'S MODIFY MODE (da-k5hu5). vividn, 2026-11-10: «individual
@@ -444,20 +451,15 @@
 	});
 
 	/**
-	 * THE SECOND DOOR ON `Change Widget` (da-efr4i). vividn, 2026-09-22:
-	 * «Long pressing or right clicking on a widget title opens the change
-	 * widget menu.» A hold on the title with one tab, on the tab in front
-	 * with more.
-	 *
-	 * In modify mode, like the item itself (da-vvcxc). In normal mode the
-	 * hold enters this widget's modify mode (da-k5hu5); on a pane another
-	 * widget's modify mode dims it does nothing (#lib/hold.ts). The
-	 * gesture is the app's ONE hold — the same 450ms, the same right click,
-	 * the same menu key — and it is `preventDefault`ed only here: a reader
-	 * right-clicking a pane's CONTENT still gets the browser's own menu,
-	 * which is where text is selected and copied.
+	 * THE HOLD ON THE MAXIMIZE (da_vmp1152r): a long press, or the right
+	 * click that is its desktop twin, enters THIS pane's edit mode, as the
+	 * title's hold did before the title went (da-k5hu5). vividn,
+	 * 2026-12-11. The app's one hold (#lib/hold.ts), so its `contextmenu`
+	 * is the maximize's alone: a right click on a pane's CONTENT still gets
+	 * the browser's menu. Off while the pane is already being edited, or
+	 * dimmed under another's edit.
 	 */
-	const changeWidget = $derived(locked ? ($editing ? undefined : () => enter(pane.id)) : () => void fillTab(active.id));
+	const editThis = $derived(locked && !$editing ? () => enter(pane.id) : undefined);
 
 	/**
 	 * `Rename tab` / `Rename pane` (da-6ji5, da-s7sdm): the answer is the
@@ -499,62 +501,7 @@
 
 	const activate = (index: number) => apply((l) => setActive(l, pane.id, index));
 
-	// ---- the bar's handle (da-vvcxc) ------------------------------------
-
-	/**
-	 * In layout mode the maximize badge is the BAR'S HANDLE. vividn,
-	 * 2026-10-14: «rather than a bar menu, the maximaize button becomes a
-	 * handle where you can drag the bar to different positions on the
-	 * pane». Dropped, the bar goes to the edge of the pane nearest the
-	 * pointer, gathered at the third of that edge it is over (`bar.align`,
-	 * read the way the eye reads it: the left-hand bar runs bottom to top).
-	 * The arrows move it to an edge from the keyboard. A tap does nothing.
-	 */
 	let section: HTMLElement;
-	let handle: { id: number; x: number; y: number } | null = $state(null);
-	/** Where a drop would put the bar now, drawn on that edge while the handle is held. */
-	let dropAt: { edge: BarEdge; align: BarAlign } | null = $state(null);
-
-	function placeAt(x: number, y: number): { edge: BarEdge; align: BarAlign } {
-		const r = section.getBoundingClientRect();
-		const gap = { top: y - r.top, bottom: r.bottom - y, left: x - r.left, right: r.right - x };
-		const edge = (Object.keys(gap) as BarEdge[]).reduce((a, b) => (gap[b] < gap[a] ? b : a));
-		const along =
-			edge === 'top' || edge === 'bottom'
-				? (x - r.left) / r.width
-				: edge === 'right'
-					? (y - r.top) / r.height
-					: (r.bottom - y) / r.height;
-		return { edge, align: along < 1 / 3 ? 'start' : along < 2 / 3 ? 'center' : 'end' };
-	}
-
-	function grabBar(event: PointerEvent) {
-		if (locked) return;
-		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-		handle = { id: event.pointerId, x: event.clientX, y: event.clientY };
-	}
-
-	function dragBar(event: PointerEvent) {
-		if (!handle || event.pointerId !== handle.id) return;
-		if (!dropAt && Math.hypot(event.clientX - handle.x, event.clientY - handle.y) < 4) return;
-		dropAt = placeAt(event.clientX, event.clientY);
-	}
-
-	function dropBar() {
-		const to = dropAt;
-		handle = null;
-		dropAt = null;
-		if (to) apply((l) => setBar(l, pane.id, to));
-	}
-
-	const ARROW: Record<string, BarEdge> = { ArrowUp: 'top', ArrowDown: 'bottom', ArrowLeft: 'left', ArrowRight: 'right' };
-
-	function keyBar(event: KeyboardEvent) {
-		const edge = ARROW[event.key];
-		if (locked || !edge) return;
-		event.preventDefault();
-		apply((l) => setBar(l, pane.id, { ...pane.bar, edge }));
-	}
 
 	/** The tab strip, to put the focus back on the tab switched to. */
 	let strip: HTMLElement | null = $state(null);
@@ -1013,146 +960,125 @@
 	class:vertical
 	class:root
 	class:nested
+	class:tabbed={many && kind !== undefined}
 	class:bare
 	class:big
 	class:stripped
 	class:clip={!root && !lone && kind !== undefined}
 	class:lone
 	class:editing={!locked}
-	data-bar-drop={dropAt?.edge}
 	data-pane={pane.id}
 	data-swipes={swipes ? axis : undefined}
 	data-title={title}
 	style:--row="{ROW}px"
+	style:--big="{BIG}px"
 	style:--badge="{$badge}px"
 >
 	{#if !bare}
+	<!-- The maximize (da-00am), big and at the pane's UPPER RIGHT (vividn,
+	     2026-12-11: «right now it is almost invisible», then «Let's move the
+	     maximize button to the upper right side of the pane»), whatever edge
+	     the bar is on. First in the DOM, so first for the keyboard. It wears
+	     the modified dot the title wore, and its hold enters this pane's
+	     edit mode (`editThis`). -->
+	<button
+		type="button"
+		class="control badge maximize"
+		class:dim
+		inert={dim}
+		aria-label="{big ? 'restore' : 'maximize'} the {title} pane"
+		title={big ? 'restore' : editThis ? 'maximize; hold to edit' : 'maximize'}
+		aria-pressed={big}
+		use:holds={{ run: editThis }}
+		onclick={() => toggleMaximize(pane.id)}
+	>
+		<!-- No `width`/`height` of its own: the CSS insets it inside
+		     the button, which a fixed 16px could not be. -->
+		<svg viewBox="0 0 16 16" aria-hidden="true">
+			{#if big}
+				<!-- Two offset boxes: this one comes back among the others. -->
+				<path d="M5.5 5.5h7v7h-7z" />
+				<path d="M3.5 10.5v-7h7" />
+			{:else}
+				<!-- Four corner ticks: the box opens out to the page's. -->
+				<path d="M2.5 6v-3.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />
+			{/if}
+		</svg>
+		{#if $modified.has(active.id)}<span class="dot" title="modified"></span>{/if}
+	</button>
 	<div class="titlebar" class:dim inert={dim}>
 		<div class="along align-{pane.bar.align}">
-			<!-- Maximize (da-00am) FIRST, before the tab names (da-bzhq).
-			     vividn, 2026-09-21: «move the maximize button to be before the
-			     tab names, rather than on the opposite side of the bar» —
-			     which retires the far-corner placement da-jlgp asked for, so
-			     the CSS that dealt it out to a corner is gone and the DOM
-			     order is the drawn order again. In normal mode, since it
-			     changes nothing saved; in layout mode it is the bar's HANDLE
-			     (da-vvcxc, `grabBar` above). -->
-			{#if locked}
-			<button
-				type="button"
-				class="control badge maximize"
-				aria-label="{big ? 'restore' : 'maximize'} the {title} pane"
-				title={big ? 'restore' : 'maximize'}
-				aria-pressed={big}
-				onclick={() => toggleMaximize(pane.id)}
-			>
-				<!-- No `width`/`height` of its own: the CSS insets it inside
-				     the button, which a fixed 16px could not be. -->
-				<svg viewBox="0 0 16 16" aria-hidden="true">
-					{#if big}
-						<!-- Two offset boxes: this one comes back among the others. -->
-						<path d="M5.5 5.5h7v7h-7z" />
-						<path d="M3.5 10.5v-7h7" />
-					{:else}
-						<!-- Four corner ticks: the box opens out to the page's. -->
-						<path d="M2.5 6v-3.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />
-					{/if}
-				</svg>
-			</button>
-			{:else}
-			<button
-				type="button"
-				class="control badge maximize handle"
-				aria-label="move the {title} pane's bar"
-				title="drag to another edge to move the bar"
-				onpointerdown={grabBar}
-				onpointermove={dragBar}
-				onpointerup={dropBar}
-				onpointercancel={() => ((handle = null), (dropAt = null))}
-				onkeydown={keyBar}
-			>
-				<!-- Four arrows out of the middle: this moves. -->
-				<svg viewBox="0 0 16 16" aria-hidden="true">
-					<path d="M8 1.5v13M1.5 8h13M8 1.5 6 3.5M8 1.5l2 2M8 14.5l-2-2M8 14.5l2-2M1.5 8l2-2M1.5 8l2 2M14.5 8l-2-2M14.5 8l-2 2" />
-				</svg>
-			</button>
-			{/if}
-			<!-- This widget's modify mode (da-k5hu5): ↺ before its name and ✓ after,
-			     as the root tab wears them at the tab's scope. -->
+			<!-- This widget's modify mode (da-k5hu5): ↺ before the rest and ✓
+			     after, as the root tab wears them at the tab's scope. -->
 			{#if scoped}
 				<button type="button" class="control badge way-out reset" aria-label="reset the changes" title="reset the changes (Escape)" onclick={discard}
 					>{RESET}</button
 				>
 			{/if}
 			{#if many}
-				<div
-					class="tabs"
-					role="tablist"
-					aria-orientation={vertical ? 'vertical' : 'horizontal'}
-					bind:this={strip}
-					use:holds={{ within: '[role="tab"][aria-selected="true"]', run: changeWidget }}
-				>
+				<!-- A tap on the tab already open renames it (vividn, 2026-12-11:
+				     «tapping on a tab name while it is already open could rename
+				     it maybe? We can start with that»); a tab holding a layout
+				     wears that layout's name, and a tap on it does nothing. -->
+				<div class="tabs" role="tablist" aria-orientation={vertical ? 'vertical' : 'horizontal'} bind:this={strip}>
 					{#each pane.tabs as tab, i (tab.id)}
-						{#if i === pane.active && own.length > 0}
-							<!-- The tab in front is the menu's button; the others switch. -->
-							<PaneMenu
-								items={own}
-								look="tab"
-								label="menu of the {labelOf(tab)} tab"
-								title={labelOf(tab)}
-								role="tab"
-								aria-selected="true"
-								tabindex="0"
-								onkeydown={(e: KeyboardEvent) => onTabKey(e, i)}
-								>{labelOf(tab)}{#if $modified.has(tab.id)}<span class="dot" title="modified">•</span>{/if}</PaneMenu
-							>
-						{:else}
-							<button
-								type="button"
-								role="tab"
-								class="control tab"
-								class:modified={$modified.has(tab.id)}
-								title={labelOf(tab)}
-								aria-selected={i === pane.active}
-								tabindex={i === pane.active ? 0 : -1}
-								onclick={() => activate(i)}
-								onkeydown={(e) => onTabKey(e, i)}
-								>{labelOf(tab)}{#if $modified.has(tab.id)}<span class="dot" title="modified">•</span>{/if}</button
-							>
-						{/if}
+						<button
+							type="button"
+							role="tab"
+							class="control tab"
+							class:modified={$modified.has(tab.id)}
+							use:act={i === pane.active && tab.layout === undefined ? 'open' : undefined}
+							title={i === pane.active && tab.layout === undefined ? `${labelOf(tab)}: tap to rename` : labelOf(tab)}
+							aria-selected={i === pane.active}
+							tabindex={i === pane.active ? 0 : -1}
+							onclick={() => (i !== pane.active ? activate(i) : tab.layout === undefined && rename(tab)())}
+							onkeydown={(e) => onTabKey(e, i)}
+							>{labelOf(tab)}{#if $modified.has(tab.id)}<span class="dot" title="modified">•</span>{/if}</button
+						>
 					{/each}
 				</div>
-				{#if $hosted}
-					<!-- A widget's OWN title controls — the custom pane's ✎ and
-					     its editor — with no h2 of the frame's to be moved into
-					     (da-ndjo): the strip carries the names, so the bar keeps
-					     a box of the title's shape for the ACTIVE widget's
-					     controls right after it. In a tabbed pane it is the only
-					     place they can be. Not an h2: the tab is this pane's
-					     heading, and this box has no words of its own. -->
-					<div class="own" bind:this={h2}></div>
-				{/if}
-			{:else}
-				<!-- The title's own box, and the menu's button laid over the
-				     whole of it — beside the h2 rather than inside it, so that
-				     the words may be clipped to their box and the button not. -->
-				<div class="titlebox" use:holds={{ run: changeWidget }}>
-					<h2 bind:this={h2}>{#if !$hosted}{title}{#if $modified.has(active.id)}<span class="dot" title="modified">•</span>{/if}{/if}</h2>
-					{#if own.length > 0}
-						<PaneMenu items={own} look="title" label="menu of the {title} pane" />
+			{/if}
+			{#if $hosted}
+				<!-- A widget's OWN title controls — the custom pane's ✎ and its
+				     editor, the only place its command is written (da-ndjo). -->
+				<div class="own" bind:this={hostBox}></div>
+			{/if}
+			<!-- EDIT MODE'S BUTTONS, along the top of the frame (vividn,
+			     2026-12-11: «we can put buttons along the top of the widget frame
+			     for doing some of the other actions»). The `⋯` holds the whole
+			     list, as the name opened it in layout mode, the buttons beside it
+			     being its most wanted. The DOM order is the drawn order and the
+			     keyboard's both. -->
+			{#if !locked}
+				<div class="edits">
+					<button type="button" class="control badge word" use:act={'open'} onclick={() => void fillTab(active.id)}>{CHANGE}</button>
+					{#each all.filter((item) => item.row) as item (item.label)}
+						<PaneMenu items={[item]} look="badge" class="word" label="{item.label} the {title} {thing}">{item.label}</PaneMenu>
+					{/each}
+					<PaneMenu items={own} look="badge" class="menu" label="menu of the {title} {thing}" aria-label="menu of the {title} {thing}">⋯</PaneMenu>
+					<button
+						type="button"
+						class="control badge add"
+						use:act={'open'}
+						aria-label="add a tab to the {title} pane"
+						title="add a tab"
+						onclick={() => void addChosen()}>+</button
+					>
+					<!-- The `×` that closes what the frame holds (da-efr4i), last,
+					     the far end from the `+`; not on a pane of several tabs
+					     (da-k5hu5), whose `⋯` holds `Close tab`. -->
+					{#if !many}
+						<button
+							type="button"
+							class="control badge close"
+							disabled={!canClose}
+							aria-label="close the {title} {thing}"
+							title="close this {thing}"
+							onclick={() => apply((l) => closeTab(l, pane.id, pane.active))}>{CLOSE}</button
+						>
 					{/if}
 				</div>
 			{/if}
-			<!-- Inside `.along`, after the title or the last tab: the `+`
-			     and the `×`. The DOM order is the drawn order and the
-			     keyboard's both — handle, title/tabs, `+`, `×` — so it is
-			     asserted rather than assumed (layout-maximize.test.mjs).
-
-			     Layout mode's alone (da-vvcxc): outside it nothing can be
-			     split, tabbed or closed, and these two are how it would be.
-			     There is no `▾` any more — vividn, 2026-10-14: «no more down
-			     arrow button at all» — what it held is the name's menu in
-			     layout mode. -->
 			{#if scoped}
 				<button
 					type="button"
@@ -1162,44 +1088,6 @@
 					bind:this={applyButton}
 					onclick={accept}>{APPLY}</button
 				>
-			{/if}
-			{#if !locked}
-				<button
-					type="button"
-					class="control badge add"
-					use:act={'open'}
-					aria-label="add a tab to the {title} pane"
-					title="add a tab"
-					onclick={() => void addChosen()}>+</button
-				>
-				<!-- And the × that closes what the title names (da-efr4i).
-				     vividn, 2026-09-22: «in unlocked mode, add an x to the
-				     widget titles that let's you close it.» The same act as
-				     the menu's Close, wearing the same `×` (da-ygc9) — so a
-				     frequently-wanted act has two routes, as `Change Widget`
-				     now does — greyed exactly where that item is greyed, on
-				     the root's own last tab, which is the layout itself.
-				     LAST on the row: the one destructive badge, at the far
-				     end from the `+`, the way Close is the far end of the
-				     list. What a mis-tap costs is what `Close` costs and no
-				     more: the DRAFT is what it writes, the save is untouched
-				     and `Restore layout` is the way back, and the last pane
-				     of a layout closes to an EMPTY pane whose one button is
-				     `Change Widget` — never to nothing.
-				     Not on a pane of several tabs (da-k5hu5), vividn, 2026-11-10:
-				     «remove the (x) button to remove tabs on multi tab panes,
-				     instead we can do that through the widget menu»: its
-				     menu's `Close tab` closes the tab in front. -->
-				{#if !many}
-				<button
-					type="button"
-					class="control badge close"
-					disabled={!canClose}
-					aria-label="close the {title} {thing}"
-					title="close this {thing}"
-					onclick={() => apply((l) => closeTab(l, pane.id, pane.active))}>{CLOSE}</button
-				>
-				{/if}
 			{/if}
 		</div>
 	</div>
@@ -1274,6 +1162,7 @@
 	}
 
 	section {
+		container: pane / inline-size;
 		position: relative;
 		display: flex;
 		flex-direction: column;
@@ -1312,13 +1201,16 @@
 	   The bar's edge is the flex direction: the bar is always first in the
 	   DOM (so it is first for the keyboard) and the direction puts it on
 	   the edge asked for. */
-	.holder.edge-bottom {
+	.holder.edge-bottom,
+	.tabbed.edge-bottom {
 		flex-direction: column-reverse;
 	}
-	.holder.edge-left {
+	.holder.edge-left,
+	.tabbed.edge-left {
 		flex-direction: row;
 	}
-	.holder.edge-right {
+	.holder.edge-right,
+	.tabbed.edge-right {
 		flex-direction: row-reverse;
 	}
 
@@ -1337,6 +1229,8 @@
 	.holder > .titlebar {
 		position: relative;
 		z-index: 3;
+		/* As tall as the maximize at its end (da_vmp1152r). */
+		min-block-size: max(var(--big), var(--badge));
 	}
 
 	/* On a pane the bar is a LINE, not a box: zero thick, laid down the
@@ -1374,14 +1268,92 @@
 		width: 0;
 	}
 
-	/* How far the title lies over the content on its edge, for a widget
-	   whose own controls sit in that corner to keep clear of it (the
-	   nowview's steps). The display underneath is not moved. */
-	.pane.edge-top:not(.bare) {
-		--under-top: calc(var(--row) / 2);
+	/* A PANE OF SEVERAL TABS SECTIONS OFF ITS TOP for them (da_vmp1152r;
+	   vividn, 2026-12-11: «when there are tabs, actually section off the top
+	   part of the pane to have the tabs, simple vertical lines between
+	   them»): the bar is a row inside the outline, ruled off from the
+	   content, not a line laid on it, and the content starts below it. Its
+	   far end is kept for the maximize in the corner. */
+	.pane.tabbed > .titlebar {
+		position: relative;
+		inset: auto;
+		block-size: var(--big);
+		inline-size: auto;
+		border-block-end: 1px solid var(--rule);
 	}
-	.pane.edge-left:not(.bare) {
+	.pane.tabbed.edge-bottom > .titlebar {
+		border-block-end: 0;
+		border-block-start: 1px solid var(--rule);
+	}
+	.pane.tabbed > .titlebar > .along {
+		align-self: stretch;
+		padding-inline-start: 0;
+	}
+	/* «have the tabs take up the full width of the pane too, distributed»
+	   (vividn, 2026-12-11): the row's width, less the maximize's corner and
+	   edit mode's buttons, shared evenly, a long name cut inside its share. */
+	.pane.tabbed .tabs {
+		flex: 1 1 0;
+		align-self: stretch;
+		gap: 0;
+		/* Edit mode's buttons scroll before they squeeze the tabs out. */
+		min-inline-size: 45%;
+	}
+	.pane.tabbed .tabs :global(.tab) {
+		flex: 1 1 0;
+		min-inline-size: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		padding-inline: 0.4rem;
+		block-size: auto;
+		border: 0;
+		border-radius: 0;
+		background: none;
+	}
+	.pane.tabbed .tabs :global(.tab + .tab) {
+		border-inline-start: 1px solid var(--rule);
+	}
+	.pane.tabbed .tabs :global(.tab[aria-selected='true']) {
+		background: none;
+		color: var(--accent);
+		box-shadow: inset 0 -2px var(--accent);
+	}
+	.pane.tabbed .tabs :global(.tab[aria-selected='true']) :global(.dot) {
+		color: var(--warn);
+	}
+
+	/* How far a left-hand bar lies over the content, for a widget whose own
+	   controls sit in that corner to keep clear of it (the nowview's steps,
+	   the tail's header); a top bar's half row lies in the strip kept clear
+	   of the maximize. The display underneath is not moved. */
+	.pane.edge-left:not(.bare, .tabbed) {
 		--under-left: calc(var(--row) / 2);
+	}
+
+	/* The maximize hangs 7.5px out of the outline and the rest of its 24px
+	   in, at the upper right (da_vmp1152r). Over a pane with no tab row on
+	   top it lies on the content's corner, as the title lay on the other
+	   one, and says how far in (`--under-top`) for a widget whose own
+	   controls run along its top to keep clear of it (the tail's header,
+	   the stats' table, the nowview's steps). The display underneath is not
+	   moved: a strip as deep across every pane cost collect its last row at
+	   the foot of a laptop's page. `chromeOf` counts it. */
+	.pane:not(.nested, .bare):not(.tabbed.edge-top) {
+		--under-top: calc(var(--big) - 7.5px);
+	}
+	/* A widget's quiet line — a placeholder, «nothing yet» — wraps short of
+	   it: on a phone the first one ran under it (da_vmp1152r). */
+	.content :global(.quiet) {
+		padding-inline-end: var(--under-top, 0px);
+	}
+	/* And the bar's own buttons stop short of it: the end of a top bar and
+	   the start of a right-hand one, which reads top to bottom. */
+	.edge-top > .titlebar > .along {
+		padding-inline-end: var(--big);
+	}
+	.edge-right > .titlebar > .along {
+		padding-inline-start: var(--big);
 	}
 
 	/* Along the left and the right the words are rotated. `vertical-rl`
@@ -1408,7 +1380,7 @@
 		padding-inline: 0.5rem;
 	}
 	.holder > .titlebar > .along {
-		padding-inline: 0;
+		padding-inline-start: 0;
 	}
 	.align-start {
 		justify-content: flex-start;
@@ -1419,67 +1391,27 @@
 	.align-end {
 		justify-content: flex-end;
 	}
-	/* The box the title is in: the words, and over the whole of them the
-	   button that opens the menu (`.title`, PaneMenu.svelte). It is what
-	   positions that button, and is exactly the h2 — which is why the
-	   button is not inside the h2, whose overflow is hidden to clip the
-	   words and would clip the button's outer pixels with them. */
-	.titlebox {
-		position: relative;
-		display: flex;
-		/* The BOX A FINGER LANDS ON (da-wyofs). The button over it is
-		   `inset: 0` of this, so the touch floor `reachable.test.mjs`
-		   holds every pane control to lives here — and the h2 inside is
-		   the smaller thing that is drawn, centred on the same line. */
-		align-items: center;
-		block-size: var(--badge);
-		flex: 0 1 auto;
-		min-inline-size: 0;
-		min-block-size: 0;
-	}
-
-	/* The words and a line round them, the frame's own: nothing across
-	   the bar but the outline, whichever way the bar runs. A widget's own
-	   controls in here (the custom pane's ✎) are lifted above the button
-	   laid over them, and are `:global` because the widget draws them. */
-	h2,
+	/* The hosted box (da-ndjo): a widget's own controls, the custom pane's
+	   ✎ and its command, drawn on the line as the title was. */
 	.own {
 		box-sizing: border-box;
 		margin: 0;
-		padding-block: 0;
-		/* «too much padding on these widget titles» (vividn, 2026-09-22,
-		   da-lihui) — 0.4rem until then. The font-size below is right and
-		   does not move: what was too much was the room around the words,
-		   not the words. The box does not GROW by this; it is the one
-		   thing on the bar that can still give room back. */
 		padding-inline: 0.25rem;
-		/* The DRAWN height, one value under either pointer (da-wyofs).
-		   It was `--badge` — the touch floor — until then, so a phone got
-		   a 24px title with the same 12px words in it and the extra eight
-		   pixels landed as padding: «too padded and wide on mobile and
-		   overlap with other panes» (vividn, 2026-09-22). The title is still
-		   a button (da-9vtw) and still on that floor; the floor is
-		   `.titlebox` above, which this is centred in. */
 		block-size: var(--mark);
 		line-height: calc(var(--mark) - 2px);
 		min-inline-size: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		font-size: 0.75rem;
-		font-weight: normal;
 		letter-spacing: 0.06em;
 		color: var(--accent);
 		white-space: nowrap;
 		pointer-events: auto;
-		/* Its own ground, so the outline stops at the words rather than
-		   running through them. */
 		background: var(--ground);
 		border: 1px solid var(--rule);
 		border-radius: 4px;
 	}
 
-	h2 :global(button),
-	h2 :global(input),
 	.own :global(button),
 	.own :global(input) {
 		position: relative;
@@ -1496,19 +1428,8 @@
 		color: var(--warn);
 	}
 
-	/* The hosted box (da-ndjo) is the widget's controls and nothing else —
-	   no words of its own, so not a heading, and no menu laid over it:
-	   the tab in front is that. It gives its room back before the tabs do,
-	   and it does not say it can be pressed. */
 	.own {
 		flex: 0 1 auto;
-		min-inline-size: 0;
-	}
-
-	/* The whole title says it can be pressed. */
-	h2:hover {
-		color: var(--accent-bright);
-		border-color: var(--accent);
 	}
 
 	/* The three badges do not stretch, and take the pointer where the line
@@ -1527,35 +1448,39 @@
 		pointer-events: auto;
 	}
 
-	/* «I want it to be fully in the corner so it is aligned with both the
-	   horizontal and vertical borders» (vividn, 2026-09-22, da-lihui,
-	   overruling da-fphjw's «push it into the corner more», which left it
-	   2px short). Everything on this bar straddles the line the bar IS,
-	   so the maximize already straddles the border it runs along. To
-	   straddle the other one too its CENTRE must land on the corner
-	   POINT — where the two straight edges would meet if the 6px radius
-	   did not round them off, which is not a point on the arc.
-
-	   The row's box starts at the pane's padding box, half a pixel inside
-	   that point, and `.along` holds it 0.5rem further in. So the badge
-	   gives back the 8px, that 0.5px, and half its own width. It alone:
-	   `.along`'s padding still holds the `+` and the `×` off the curve at
-	   the other end, and they still want that. Logical, so it is the same
-	   corner whichever edge the bar is on and on the left-hand bar's half
-	   turn too — the corner the alignment calls `start`. A holder's row
-	   is not laid on an outline at all, so the rule is the pane's alone. */
-	.pane > .titlebar > .along > .maximize {
-		margin-inline-start: calc(-8.5px - var(--badge) / 2);
+	/* BIG AND AT THE UPPER RIGHT (da_vmp1152r). vividn, 2026-12-11, of the
+	   14px mark: «right now it is almost invisible», and after seeing it big:
+	   «Let's move the maximize button to the upper right side of the pane».
+	   With the title gone it is the frame's one mark, so its box is `--big`,
+	   24px, a finger's under either pointer, and the mark drawn in it 22px.
+	   It is the SECTION's, not the bar's: the upper right whatever edge a
+	   stored bar is on. It does not centre on the corner point, which would
+	   put 12px of it in an 8px gap: it hangs 7.5px out of the outline on
+	   both axes, short of the neighbour, and the rest lies inside, which the
+	   content's padding or the tab row keeps clear. */
+	.maximize {
+		--mark: var(--big);
+		position: absolute;
+		z-index: 3;
+		inset-block-start: calc(-7.5px - (max(var(--big), var(--badge)) - var(--big)) / 2);
+		right: calc(-7.5px - (max(var(--big), var(--badge)) - var(--big)) / 2);
+		inline-size: max(var(--big), var(--badge));
+		block-size: max(var(--big), var(--badge));
+	}
+	/* The modified dot (da-crp5), which the title wore: on the mark's corner. */
+	.maximize .dot {
+		position: absolute;
+		inset-block-start: 1px;
+		inset-inline-end: 1px;
+		inline-size: 6px;
+		block-size: 6px;
+		margin: 0;
+		border-radius: 50%;
+		background: var(--warn);
 	}
 
-	/* «reduce the distance between maximize and tabnames and then between
-	   tabnames and the + and downarrow» (vividn, 2026-09-23, da-33ves).
-	   `.along`'s gap is EVERY distance on the row, so the two he named are
-	   taken in at their ends instead, and `+` and `×` keep theirs.
-	   Two pixels, which still leaves two between the hit areas. */
-	.along > .maximize {
-		margin-inline-end: -2px;
-	}
+	/* «reduce the distance […] between tabnames and the + and downarrow»
+	   (vividn, 2026-09-23, da-33ves): taken in at the `+`'s end. */
 	.along > .add {
 		margin-inline-start: -2px;
 	}
@@ -1642,7 +1567,8 @@
 		color: var(--page);
 		font-weight: 700;
 	}
-	.titlebar.dim {
+	.titlebar.dim,
+	.maximize.dim {
 		opacity: 0.4;
 	}
 	.maximize::before {
@@ -1682,37 +1608,12 @@
 		--edge: var(--accent);
 	}
 
-	/* LAYOUT MODE (da-vvcxc) is very visibly a mode: every pane's outline
-	   is the accent and twice as heavy, the maximize is a HANDLE in the
-	   accent (four arrows: this moves), and while it is held the edge a
-	   drop would put the bar on is drawn. */
+	/* Edit mode, a pane's or the page's (da-vvcxc), is very visibly a mode:
+	   every pane's outline is the accent and twice as heavy. */
 	.pane.editing {
 		border-color: var(--accent);
 		box-shadow: 0 0 0 1px var(--accent);
 	}
-	/* Repeated to outweigh the badge's hover colour in app.css, as above. */
-	.handle.handle.handle.handle {
-		--edge: var(--accent);
-		color: var(--accent);
-		cursor: grab;
-		touch-action: none;
-	}
-	.handle.handle.handle.handle:active {
-		cursor: grabbing;
-	}
-	.editing[data-bar-drop='top'] {
-		box-shadow: 0 0 0 1px var(--accent), inset 0 4px 0 var(--accent-bright);
-	}
-	.editing[data-bar-drop='bottom'] {
-		box-shadow: 0 0 0 1px var(--accent), inset 0 -4px 0 var(--accent-bright);
-	}
-	.editing[data-bar-drop='left'] {
-		box-shadow: 0 0 0 1px var(--accent), inset 4px 0 0 var(--accent-bright);
-	}
-	.editing[data-bar-drop='right'] {
-		box-shadow: 0 0 0 1px var(--accent), inset -4px 0 0 var(--accent-bright);
-	}
-
 	/* A flat mono-colour mark in `currentColor` (da-tnv3's rule for the
 	   lock): strokes, so the two states are the same weight, and `block`
 	   so a rotated bar does not give the box a baseline's slack.
@@ -1802,6 +1703,80 @@
 		border-color: var(--accent);
 	}
 
+	/* CLEARER TABS (da_vmp1152r), vividn, 2026-12-11: «a wider tab bar with
+	   clearer tab buttons». More room for each name, and the tab in front
+	   filled, so which one is open reads at a glance. */
+	.tabs {
+		flex: 0 1 auto;
+		gap: 6px;
+	}
+	.tabs :global(.tab) {
+		padding-inline: 0.9rem;
+	}
+	.tabs :global(.tab[aria-selected='true']) {
+		background: var(--accent);
+		color: var(--page);
+	}
+	.tabs :global(.tab[aria-selected='true']) :global(.dot) {
+		color: var(--page);
+	}
+
+	/* EDIT MODE'S BUTTONS (da_vmp1152r): on the line, as the tabs are, and
+	   scrolled along it where a narrow pane has no room for them all. A word
+	   keeps the finger's box and draws the row's inside it, as the `+` does.
+	   The `⋯` holds the whole list, so it never scrolls away and the row
+	   never gives way past it: a phone's pane of three tabs had none left.
+	   Short of room the buttons give way before the tabs do, which say what
+	   is being edited (vremya, #2515: «the tab names stop being readable in
+	   the mode where you'd most want to know which tab you're editing»). */
+	.edits {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		flex: 0 10 auto;
+		min-inline-size: calc(var(--badge) + 0.8rem);
+		overflow: auto hidden;
+		scrollbar-width: none;
+		pointer-events: auto;
+	}
+	.edits > :global(*) {
+		flex: none;
+	}
+	.edits :global(.word),
+	.edits :global(.menu) {
+		/* In a row, so an `act` chevron stands after the words (a grid stacked it under them). */
+		display: inline-flex;
+		align-items: center;
+		position: relative;
+		isolation: isolate;
+		inline-size: auto;
+		min-inline-size: var(--badge);
+		padding-inline: 0.4rem;
+		font-size: 0.75rem;
+		letter-spacing: 0.06em;
+		white-space: nowrap;
+		color: var(--accent);
+		background: none;
+		border-color: transparent;
+	}
+	/* Too narrow for them, the word buttons go and the `⋯`, which holds the
+	   whole list, stays: nothing on the row lies over another, and the gap's
+	   grip stays clear (da_vmp1152r, vremya on a phone's edit row). */
+	@container pane (inline-size < 560px) {
+		.edits :global(.word) {
+			display: none;
+		}
+	}
+	.edits :global(:is(.word, .menu))::before {
+		content: '';
+		position: absolute;
+		z-index: -1;
+		inset: calc((var(--badge) - var(--mark)) / 2) 0;
+		background: var(--ground);
+		border: 1px solid var(--accent);
+		border-radius: 4px;
+	}
+
 	.tabs :global(.tab:hover),
 	.tabs :global(.tab:focus-visible) {
 		color: var(--accent-bright);
@@ -1815,14 +1790,6 @@
 		border-color: var(--alarm);
 		box-shadow: 0 0 0 1px var(--alarm) inset;
 	}
-	.pane.alarm h2 {
-		background: var(--alarm);
-		border-color: var(--alarm);
-		/* Not a token: the almost-black the alarm's orange is legible on,
-		   and nothing else in the app is painted on orange. */
-		color: #1a1000;
-	}
-
 	/* The content box: `Pane.svelte` inside a frame is `display:
 	   contents`, so its scrolling body is this box's own flex item and
 	   takes the room. */
@@ -1898,25 +1865,25 @@
 	}
 	/* A layout's panes are inset from its frame: the page's own gap all
 	   round (`BORDER`, Layout.svelte — half a row), so the two outlines
-	   read as two rather than as one thick line, and the WHOLE row on the
-	   bar's edge, where both the layout's title and its first pane's
-	   straddle their own outline and each reaches half a row over the
-	   other's. Without it they land on each other and the layout's name is
-	   not there at all (da-9puz). `chromeOf` counts this. */
+	   read as two rather than as one thick line, and the maximize's whole
+	   box along the top and on the bar's edge (`--big`, da_vmp1152r): the
+	   layout's maximize reaches 16.5px in at the upper right and its pane's
+	   there 7.5px out, which without it land on each other (da-9puz).
+	   `chromeOf` counts this. */
 	.pane.nested > .content {
 		padding: calc(var(--row) / 2);
 	}
-	.pane.nested.edge-top > .content {
-		padding-top: var(--row);
+	.pane.nested > .content {
+		padding-top: var(--big);
 	}
 	.pane.nested.edge-bottom > .content {
-		padding-bottom: var(--row);
+		padding-bottom: var(--big);
 	}
 	.pane.nested.edge-left > .content {
-		padding-left: var(--row);
+		padding-left: var(--big);
 	}
 	.pane.nested.edge-right > .content {
-		padding-right: var(--row);
+		padding-right: var(--big);
 	}
 
 	/* A holder's strip is a row of its own, and the panes under it hang

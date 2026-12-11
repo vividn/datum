@@ -23,7 +23,7 @@ const read = (page) =>
 			rows: body.querySelectorAll('tbody tr').length,
 			scrollTop: body.scrollTop,
 			head: h.top,
-			badge: pane.querySelector('.titlebar .maximize').getBoundingClientRect().bottom,
+			badge: pane.querySelector(':scope > button.maximize').getBoundingClientRect().bottom,
 			onTop: th.contains(top) ? 'th' : top?.className
 		};
 	});

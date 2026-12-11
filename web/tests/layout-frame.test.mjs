@@ -14,6 +14,7 @@ import {
 	addTab,
 	boxOf,
 	enterLayoutMode,
+	leaveLayoutMode,
 	placeBar,
 	pane
 } from './support/layout.mjs';
@@ -34,39 +35,35 @@ describe('the title on the frame', () => {
 	/** Does `inner` straddle the top edge of `outer`? */
 	const straddlesTop = (inner, outer) => inner.y < outer.y && inner.y + inner.height > outer.y;
 
-	test('one tab: no tab strip, the title on the outline, the + right after it, on the keyboard', async () => {
+	// No title since da_vmp1152r: the maximize, and in edit mode its buttons.
+	test('one tab: no tab strip and no title, edit mode\'s buttons on the outline, its ⋯ on the keyboard', async () => {
 		await shared.solo(async ({ page }) => {
-			// The `+` is layout mode's (da-vvcxc).
 			await enterLayoutMode(page);
 			const tail = pane(page, 'tail');
 			assert.equal(await tail.locator('[role="tablist"]').count(), 0);
-			const [frame, h2, add] = await Promise.all([boxOf(tail), boxOf(tail.locator('h2')), boxOf(tail.locator('button.add'))]);
-			assert.ok(straddlesTop(h2, frame), `the title ${JSON.stringify(h2)} is not on the outline of ${JSON.stringify(frame)}`);
+			assert.equal(await tail.locator('> .titlebar h2').count(), 0);
+			const [frame, max, add] = await Promise.all([boxOf(tail), boxOf(tail.locator('button.maximize')), boxOf(tail.locator('button.add'))]);
+			assert.ok(straddlesTop(max, frame), `the maximize ${JSON.stringify(max)} is not on the outline of ${JSON.stringify(frame)}`);
 			assert.ok(straddlesTop(add, frame), `the badge ${JSON.stringify(add)} is not on the outline`);
-			const apart = add.x - (h2.x + h2.width);
-			assert.ok(apart >= 0 && apart <= 8, `the badge is ${apart}px from the title`);
-			assert.equal(add.height, h2.height, `the badge is ${add.width}x${add.height}, the title ${h2.height} tall`);
-			// The title IS the menu's button (da-9vtw), and it fills the box.
-			const title = await boxOf(tail.locator('button.title'));
-			assert.deepEqual([title.width, title.height], [h2.width, h2.height], 'the button does not fill the title');
-			await tail.locator('button.title').focus();
+			await tail.locator('.edits button.menu').focus();
 			await page.keyboard.press('Enter');
 			await page.locator('[role="menu"]').waitFor();
 			await page.keyboard.press('Escape');
 		});
 	});
 
-	test('two tabs: the strip, and the + right after the last tab', async () => {
+	test('two tabs: the strip, and edit mode\'s buttons right after the last tab', async () => {
 		await shared.solo(async ({ page }) => {
 			await addTab(page, 'tail', 'aliases');
 			const tail = pane(page, 'tail');
 			const tabs = tail.locator('[role="tablist"] [role="tab"]');
 			assert.equal(await tabs.count(), 2);
-			const [frame, last, more] = await Promise.all([boxOf(tail), boxOf(tabs.last()), boxOf(tail.locator('button.add'))]);
-			assert.ok(straddlesTop(last, frame), 'the tabs are not on the outline');
+			const [frame, last, more] = await Promise.all([boxOf(tail), boxOf(tabs.last()), boxOf(tail.locator('.edits'))]);
+			// Inside the frame, in a row of their own (da_vmp1152r).
+			assert.ok(last.y >= frame.y && !straddlesTop(last, frame), 'the tabs are on the outline, not in a row inside it');
 			const apart = more.x - (last.x + last.width);
-			assert.ok(apart >= 0 && apart <= 8, `the badge is ${apart}px from the last tab`);
-			// No h2 to carry the widget's own title, so it is nowhere: not a
+			assert.ok(apart >= 0 && apart <= 8, `the buttons are ${apart}px from the last tab`);
+			// No title anywhere: not a
 			// stray line at the top of the content, under the tabs (da-13bc).
 			await tail.locator('[role="tab"]', { hasText: 'tail' }).click();
 			const shown = await tail.locator('> .content').evaluate((el) =>
@@ -85,6 +82,8 @@ describe('the title on the frame', () => {
 	test('two tabs: the active widget’s own controls are on the bar, and work there', async () => {
 		await shared.solo(async ({ page }) => {
 			await addTab(page, 'custom', 'aliases');
+			// The ✎ is the reader's, out of edit mode (da_vmp1152r).
+			await leaveLayoutMode(page);
 			const custom = pane(page, 'custom');
 			await custom.locator('[role="tab"]', { hasText: 'custom' }).click();
 			const own = custom.locator('> .titlebar .own');
@@ -105,29 +104,27 @@ describe('the title on the frame', () => {
 		});
 	});
 
-	// A widget with no controls of its own is named by the FRAME: the name
-	// it was passing through (`CliPane`'s `spec.title`) was the same word,
-	// and it silenced the frame's own — the modified dot among it.
-	test('one tab: a widget with no controls of its own leaves the frame to name it', async () => {
+	// No name on the frame (da_vmp1152r), and none in the content either.
+	test('one tab: a widget with no controls of its own wears no name', async () => {
 		await shared.solo(async ({ page }) => {
 			const tail = pane(page, 'tail');
-			assert.equal(await tail.locator('> .titlebar h2').innerText(), 'tail');
+			assert.equal((await tail.locator('> .titlebar').innerText()).trim(), '');
 			assert.equal(await tail.locator('.hosted-title').count(), 0, 'the tail pane hosts a title');
 		});
 	});
 
-	test('on a vertical bar the badge follows the title along it', async () => {
+	// The maximize stays at the upper right (da_vmp1152r): a right-hand bar,
+	// reading down, starts below it.
+	test('on a vertical bar the buttons keep clear of the maximize', async () => {
 		await shared.solo(async ({ page }) => {
 			await enterLayoutMode(page);
 			const tail = pane(page, 'tail');
-			await placeBar(page, 'tail', 'right');
-			let [h2, more] = await Promise.all([boxOf(tail.locator('h2')), boxOf(tail.locator('button.add'))]);
-			let apart = more.y - (h2.y + h2.height);
-			assert.ok(apart >= 0 && apart <= 8, `right bar, reading down: the badge is ${apart}px below the title`);
-			await placeBar(page, 'tail', 'left');
-			[h2, more] = await Promise.all([boxOf(tail.locator('h2')), boxOf(tail.locator('button.add'))]);
-			apart = h2.y - (more.y + more.height);
-			assert.ok(apart >= 0 && apart <= 8, `left bar, reading up: the badge is ${apart}px above the title`);
+			for (const edge of ['right', 'left']) {
+				await placeBar(page, 'tail', edge);
+				const [max, edits] = await Promise.all([boxOf(tail.locator('button.maximize')), boxOf(tail.locator('.edits'))]);
+				const apart = edits.y >= max.y + max.height || edits.x + edits.width <= max.x;
+				assert.ok(apart, `${edge} bar: the buttons ${JSON.stringify(edits)} are under the maximize ${JSON.stringify(max)}`);
+			}
 		});
 	});
 });
@@ -138,10 +135,10 @@ describe('the title on the frame', () => {
 // a pane's bar lies inside a neighbour's border box, whichever edge the
 // bars are on. Measured in screen coordinates, since the left bar is
 // turned round.
-describe('the title row, as tall as its words', () => {
+describe('the bar\'s row', () => {
 	/** What sits on a pane's bar, or over its corner, that could reach a neighbour. */
 	const ON_BAR =
-		':scope > .titlebar :is(h2, .own, [role="tab"], button.maximize, button.add, button.close), [role="slider"], .nowview-handles .handle';
+		':scope > :is(.titlebar :is(.own, [role="tab"], .edits > *), button.maximize), [role="slider"], .nowview-handles .handle';
 
 	/** Every piece of `ON_BAR` whose DRAWING is inside another pane's border box.
 	 *
@@ -228,88 +225,13 @@ describe('the title row, as tall as its words', () => {
 			}, where);
 		});
 
-	// vividn, 2026-09-22: «I like how the pane titles are compact on desktop —
-	// they are too padded and wide on mobile and overlap with other panes.»
-	// The title's box was `--badge`, so a phone got a 24px title with the
-	// same 12px words in it and the eight pixels landed as padding above
-	// and below them. It is `--mark` now — one value under either pointer —
-	// and the finger's box that the menu's button needs is the `.titlebox`
-	// around it (da-wyofs). Both halves, because either alone is a
-	// regression: the words back to compact but the button off the touch
-	// floor, or the floor kept by growing the title again.
-	test('the title draws the same height under a cursor and under a finger, and its button keeps the touch floor', async () => {
-		const read = async (open) => {
-			let out;
-			await open(async ({ page }) => {
-				// `repl`, which both trees carry with a title of its own:
-				// the phone's `main` drops `nowview` and `custom` and tabs
-				// `tail` into a pane whose heading is the tab in front.
-				out = await pane(page, 'repl').evaluate((p) => {
-					const h2 = p.querySelector(':scope > .titlebar h2');
-					const button = p.querySelector(':scope > .titlebar button.title');
-					const s = getComputedStyle(h2);
-					return {
-						coarse: matchMedia('(pointer: coarse)').matches,
-						drawn: h2.getBoundingClientRect().height,
-						font: s.fontSize,
-						padding: [s.paddingTop, s.paddingBottom],
-						button: button.getBoundingClientRect().height
-					};
-				});
-			});
-			return out;
-		};
-		const [fine, coarse] = [await read(shared.solo), await read((fn) => withApp(fn, PHONE))];
-		assert.equal(fine.coarse, false);
-		assert.equal(coarse.coarse, true);
-		assert.equal(coarse.drawn, fine.drawn, `the title is ${fine.drawn}px under a cursor and ${coarse.drawn}px under a finger`);
-		assert.equal(coarse.font, fine.font, `the words are ${fine.font} under a cursor and ${coarse.font} under a finger`);
-		// The padding was always nothing; what grew was the box round it.
-		for (const [what, seen] of [['a cursor', fine], ['a finger', coarse]])
-			assert.deepEqual(seen.padding, ['0px', '0px'], `under ${what} the title is padded ${seen.padding}`);
-		assert.equal(fine.button, 16, `the cursor's title button is ${fine.button}px tall`);
-		assert.equal(coarse.button, 24, `the finger's title button is ${coarse.button}px tall`);
-	});
-
-	test('the title is its words and a 1px outline in the frame’s colour; its cross padding is nothing on a left bar', async () => {
-		await shared.solo(async ({ page }) => {
-			const tail = pane(page, 'tail');
-			const seen = () =>
-				tail.evaluate((p) => {
-					const h2 = p.querySelector(':scope > .titlebar h2');
-					const s = getComputedStyle(h2);
-					const b = h2.getBoundingClientRect();
-					return {
-						font: s.fontSize,
-						rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
-						box: [b.width, b.height],
-						border: [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth],
-						colours: [s.borderTopColor, s.borderRightColor, s.borderBottomColor, s.borderLeftColor],
-						frame: getComputedStyle(p).borderTopColor,
-						padding: { top: s.paddingTop, bottom: s.paddingBottom, left: s.paddingLeft, right: s.paddingRight }
-					};
-				});
-			const top = await seen();
-			assert.equal(parseFloat(top.font), 0.75 * top.rem);
-			assert.ok(top.box[1] <= 18, `the title is ${top.box[1]}px tall`);
-			assert.deepEqual(top.border, ['1px', '1px', '1px', '1px']);
-			assert.deepEqual(new Set(top.colours), new Set([top.frame]), `the outline is ${top.colours}, the frame ${top.frame}`);
-			assert.deepEqual([top.padding.top, top.padding.bottom], ['0px', '0px']);
-
-			await placeBar(page, 'tail', 'left');
-			const left = await seen();
-			assert.ok(left.box[0] <= 18, `the left bar's title is ${left.box[0]}px across`);
-			for (const side of ['left', 'right']) assert.ok(parseFloat(left.padding[side]) <= 1, `padding-${side} ${left.padding[side]}`);
-		});
-	});
-
 	test('the custom pane’s ✎ and its editor fit inside the row, uncut', async () => {
 		await shared.solo(async ({ page }) => {
 			const custom = page.locator('section.pane[data-title="custom"]');
 			const fits = () =>
 				custom.evaluate((p) => {
-					const h2 = p.querySelector(':scope > .titlebar h2');
-					return { box: h2.getBoundingClientRect().height, inner: h2.clientHeight, needs: h2.scrollHeight };
+					const own = p.querySelector(':scope > .titlebar .own');
+					return { box: own.getBoundingClientRect().height, inner: own.clientHeight, needs: own.scrollHeight };
 				});
 			const shown = await fits();
 			await custom.locator('button.edit').click();
@@ -322,7 +244,7 @@ describe('the title row, as tall as its words', () => {
 		});
 	});
 
-	test('alarmed, the title’s outline turns orange with the frame', async () => {
+	test('alarmed, the frame’s outline turns orange', async () => {
 		// A sync access handle that never answers: the database is held in
 		// memory, and the CLI widget's frame is alarmed (see storage.test.mjs).
 		const NEVER = `FileSystemFileHandle.prototype.createSyncAccessHandle = () => new Promise(() => {});`;
@@ -331,7 +253,7 @@ describe('the title row, as tall as its words', () => {
 				const frame = page.locator('section.pane.alarm');
 				await frame.first().waitFor();
 				const colours = await frame.first().evaluate((p) => {
-					const s = getComputedStyle(p.querySelector(':scope > .titlebar h2'));
+					const s = getComputedStyle(p);
 					return [s.borderTopColor, s.borderRightColor, s.borderBottomColor, s.borderLeftColor];
 				});
 				assert.deepEqual(new Set(colours), new Set(['rgb(232, 130, 12)']));
@@ -404,8 +326,9 @@ describe('scrollbars', () => {
 describe('the title on the line', () => {
 	// One app for the four edges: `placeBar` walks the tail pane's bar
 	// round the frame, which is what a reader does to it (da-x6ea).
-	test('the content has no padding and the title is centred on the outline, on every edge', async (t) => {
+	test('the content has no padding and edit mode\'s buttons are centred on the outline, on every edge', async (t) => {
 		await shared.solo(async ({ page }) => {
+			await enterLayoutMode(page);
 			for (const edge of ['top', 'bottom', 'left', 'right']) {
 				await t.test(`bar on the ${edge}`, async () => {
 					if (edge !== 'top') await placeBar(page, 'tail', edge);
@@ -413,7 +336,7 @@ describe('the title on the line', () => {
 					const seen = await tail.evaluate((section) => {
 						const s = getComputedStyle(section.querySelector(':scope > .content'));
 						const f = section.getBoundingClientRect();
-						const h = section.querySelector('h2').getBoundingClientRect();
+						const h = section.querySelector(':scope > .titlebar .edits').getBoundingClientRect();
 						return {
 							padding: [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft],
 							// The 1px outline's own middle, on each edge.
@@ -423,13 +346,13 @@ describe('the title on the line', () => {
 					});
 					assert.deepEqual(seen.padding, ['0px', '0px', '0px', '0px']);
 					const at = edge === 'top' || edge === 'bottom' ? seen.middle.y : seen.middle.x;
-					assert.ok(Math.abs(at - seen.line[edge]) <= 1, `the title's middle is at ${at}, the ${edge} line at ${seen.line[edge]}`);
+					assert.ok(Math.abs(at - seen.line[edge]) <= 1, `the buttons' middle is at ${at}, the ${edge} line at ${seen.line[edge]}`);
 				});
 			}
 		});
 	});
 
-	test("a title on the page's top edge is whole, and the panes start where the page's margin ends", async () => {
+	test("a maximize on the page's top edge is whole, and the panes start where the page's margin ends", async () => {
 		await shared.solo(async ({ page }) => {
 			const seen = await page.evaluate(() => {
 				// The page's air is `.frame`'s, not `main`'s (da-ckw3): a padded
@@ -437,21 +360,19 @@ describe('the title on the line', () => {
 				// able to reach zero when the bar's log is pulled to its tallest.
 				// So the margin a pane starts after is measured where it now is.
 				const main = document.querySelector('main > .frame');
-				const h2 = document.querySelector('section[data-pane="strip"] h2');
-				const box = h2.closest('.titlebox');
-				const h = h2.getBoundingClientRect();
+				const box = document.querySelector('section[data-pane="strip"] button.maximize');
+				const h = box.getBoundingClientRect();
 				return {
 					clip: document.querySelector('section.root > .content').getBoundingClientRect().top,
 					title: h.top,
-					// The title's topmost row of pixels is the title's, not cut
-					// away — the button laid over it (da-9vtw) is the title too.
+					// The maximize's topmost row of pixels is its own, not cut away.
 					hit: box.contains(document.elementFromPoint(h.left + h.width / 2, h.top + 1)),
 					pane: document.querySelector('section[data-pane="strip"]').getBoundingClientRect().top,
 					margin: main.getBoundingClientRect().top + parseFloat(getComputedStyle(main).paddingTop)
 				};
 			});
-			assert.ok(seen.title >= seen.clip, `the title starts at ${seen.title}, the scroller cuts at ${seen.clip}`);
-			assert.ok(seen.hit, 'the top of the title is covered');
+			assert.ok(seen.title >= seen.clip, `the maximize starts at ${seen.title}, the scroller cuts at ${seen.clip}`);
+			assert.ok(seen.hit, 'the top of the maximize is covered');
 			assert.equal(seen.pane, seen.margin);
 		});
 	});
