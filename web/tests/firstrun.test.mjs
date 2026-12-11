@@ -25,14 +25,14 @@ const front = (page) =>
 		return tabs[active].layout;
 	});
 
-test('a never-visited phone: Track something, a field named and tracked, the tour tapped through, one tap on its chip, and the entry shown', async () => {
+test('a never-visited phone: Start tracking, a field named and tracked, the tour tapped through, one tap on its chip, and the entry shown', async () => {
 	await withApp(async (app) => {
 		const { page } = app;
 		const rows = async () => JSON.parse((await app.run(['tail', 'water', '--json'])).stdout).rows;
 
-		// 1. Welcome in front; Track something brings setup, at its question.
+		// 1. Home in front; Start tracking brings setup, at its question.
 		await until(() => front(page), (name) => name === 'welcome');
-		await page.locator('.host.welcome').getByRole('button', { name: 'Track something', exact: true }).tap();
+		await page.locator('.host.welcome').getByRole('button', { name: 'Start tracking', exact: true }).tap();
 		await until(() => front(page), (name) => name === 'setup');
 		await page.locator('.host.setup h3', { hasText: 'What do you want to track?' }).waitFor();
 

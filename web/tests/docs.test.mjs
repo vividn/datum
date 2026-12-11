@@ -3,7 +3,7 @@
 // so make "read the docs" a button that opens some documentation widget that
 // let's you explore».
 //
-// So the welcome's «Read the docs» opens the docs place on the contents (a
+// So Home's «Docs» opens the docs place on the contents (a
 // modal on a desktop), a link to another doc opens it there and «← back»
 // returns, a link out of the docs opens in a new tab, and every doc the
 // contents names opens, the widgets' guides under them among them.
@@ -24,12 +24,12 @@ const doc = (page, name) => modal(page).locator(`article.doc[data-doc="${name}"]
 
 /** Open the docs from the welcome, on their contents. */
 async function readTheDocs(page) {
-	await page.locator('button[data-open="docs"]', { hasText: 'Read the docs' }).click();
+	await page.locator('button[data-open="docs"]').click();
 	await doc(page, 'README.md').locator('h1').waitFor();
 }
 
 describe('the docs place', () => {
-	test('«Read the docs» opens it on the contents; a link to basics.md opens it there, and back returns', async () => {
+	test('Home’s Docs opens it on the contents; a link to basics.md opens it there, and back returns', async () => {
 		await onWelcome(async ({ page, errors }) => {
 			await readTheDocs(page);
 			assert.equal(await doc(page, 'README.md').locator('h1').innerText(), "datum's docs");

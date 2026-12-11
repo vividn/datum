@@ -3,10 +3,9 @@
 	2026-10-08: «a welcome widget as first tab that explains what datum is,
 	some basic ideas to be aware of, and a basic user flow».
 
-	Since da-uzyih.19 it is short (WelcomeText.svelte): the name, its
-	tagline, the tutorial, the docs, the «Integrate with AI» button and the
-	source, on a phone's screen without scrolling. What it taught (fields,
-	shapes, the input bar, tabs and widgets) is the tutorial's first tabs.
+	Since da_2gugwb0d it is Home (WelcomeText.svelte): the database's name,
+	big, and sections to tap. What it taught (fields, shapes, the input bar,
+	tabs and widgets) is the tutorial's first tabs.
 
 	It closes as any tab does: its «Close welcome» button went (da-6tk9t,
 	vividn, 2026-11-09: «let's remove the "close welcome" button on the

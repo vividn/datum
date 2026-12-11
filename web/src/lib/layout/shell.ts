@@ -81,6 +81,7 @@
 // takes `<id>@<name>` again on every load instead of drifting to a fresh
 // id and reporting the outer layout as modified.
 
+import { shellBooted } from '#lib/homeName.ts';
 import { derived, get, writable } from 'svelte/store';
 import { onExternalChange } from '#lib/changes.ts';
 import { choose } from '#lib/confirm.ts';
@@ -786,6 +787,7 @@ export function boot(): Promise<void> {
 		await shipLayouts();
 		await fillRoot(withShipped(stored ?? fresh()));
 		booted = true;
+		shellBooted();
 		// A fresh device's tabs are written now, and so is a change made to
 		// the tree drawn early (da-bhudz), rather than at the next change
 		// after it. The list is the same on every device (da-u7vz8): what
