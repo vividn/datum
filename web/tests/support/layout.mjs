@@ -301,11 +301,7 @@ export async function openOptions(page, id) {
 	}
 	const entered = await modifyWidget(page, id);
 	await menuButton(page, id).click();
-	// By the keyboard, the pointer parked out of the way: on a narrow pane
-	// the submenu opens where a click would leave it resting, and the hover
-	// there opens an option's own list over the one asked for.
-	await page.mouse.move(0, 0);
-	await page.getByRole('menuitem', { name: 'Widget options', exact: true }).press('Enter');
+	await page.getByRole('menuitem', { name: 'Widget options', exact: true }).click();
 	return entered;
 }
 

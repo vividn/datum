@@ -141,9 +141,14 @@
 	 */
 	const picks = $derived(sub ? (shown.find((item) => item.label === sub?.item.label) ?? sub.item).list ?? [] : []);
 
+	/** Where the pointer was last seen, and where it rested as the menu stepped in or out. */
+	let pointer: { x: number; y: number } | null = null;
+	let rested: { x: number; y: number } | null = null;
+
 	/** One step in, or back out with null: the menu's first item takes the focus. */
 	async function step(to: string | null) {
 		within = to;
+		rested = pointer;
 		sub = null;
 		await tick();
 		focusItem(enabled(menu), 0);
@@ -225,6 +230,12 @@
 	/** The pointer on an item: a `sub` opens, anything else closes the open one. */
 	function hover(event: PointerEvent, item?: (typeof items)[number]) {
 		if (event.pointerType === 'touch') return;
+		// A step redraws the items under a pointer that has not moved, and
+		// the browser hears it entering whichever is there now: on a narrow
+		// pane, an option's list opened over the menu asked for (da_59rxsjnr).
+		// Only a pointer that moved means it.
+		if (rested?.x === event.clientX && rested.y === event.clientY) return;
+		rested = null;
 		if (opens(item)) {
 			if (sub?.item.label !== item?.label) showSub(item!, event.currentTarget as HTMLButtonElement, false);
 		} else if (sub) closeSub(!!subMenu?.contains(document.activeElement));
@@ -332,7 +343,12 @@
 		item.run?.();
 	}
 
+	function onWindowPointer(event: PointerEvent) {
+		pointer = { x: event.clientX, y: event.clientY };
+	}
+
 	function onWindowPointerDown(event: PointerEvent) {
+		onWindowPointer(event);
 		const target = event.target as Node;
 		const inside = [button, menu, subMenu].some((el) => el?.contains(target));
 		if (open && !inside) close(false);
@@ -354,7 +370,7 @@
 	}
 </script>
 
-<svelte:window onpointerdown={onWindowPointerDown} onkeydowncapture={onWindowKey} />
+<svelte:window onpointermove={onWindowPointer} onpointerdown={onWindowPointerDown} onkeydowncapture={onWindowKey} />
 
 <button
 	{...rest}
