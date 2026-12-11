@@ -126,3 +126,66 @@ test('a wanted name Dropbox no longer holds takes no other name out of the listi
 	assert.deepEqual(await exchangeVault('datum', { run, fetch: box.fetch }), []);
 	assert.deepEqual(sent.at(-1), ['kept.dmb']);
 });
+
+/** An S3 bucket in a Map, answering what `vaultSync.ts` asks: ListObjectsV2 two keys a page, GET, and a PUT `If-None-Match: *` refuses over a key held (da_v9x8za8k). */
+function bucket(endpoint) {
+	const objects = new Map();
+	const calls = [];
+	const fetch = async (url, init) => {
+		const u = new URL(url);
+		const headers = new Headers(init.headers);
+		assert.match(headers.get('authorization') ?? '', /^AWS4-HMAC-SHA256 Credential=AKID\//, 'signed with the key');
+		calls.push(`${init.method} ${u.pathname}${u.search}`);
+		assert.equal(u.origin, endpoint);
+		assert.match(u.pathname, /^\/b(\/|$)/, 'the bucket by path');
+		const key = decodeURIComponent(u.pathname.slice('/b/'.length));
+		if (init.method === 'GET' && u.searchParams.get('list-type') === '2') {
+			const keys = [...objects.keys()].filter((k) => k.startsWith(u.searchParams.get('prefix'))).sort();
+			const from = Number(u.searchParams.get('continuation-token') || 0);
+			const page = keys.slice(from, from + 2);
+			const more = from + 2 < keys.length;
+			const xml = `<ListBucketResult>${page.map((k) => `<Contents><Key>${k.replace(/&/g, '&amp;')}</Key></Contents>`).join('')}<IsTruncated>${more}</IsTruncated>${more ? `<NextContinuationToken>${from + 2}</NextContinuationToken>` : ''}</ListBucketResult>`;
+			return new Response(xml);
+		}
+		if (init.method === 'GET') return objects.has(key) ? new Response(objects.get(key)) : new Response('<Error><Code>NoSuchKey</Code></Error>', { status: 404 });
+		if (init.method === 'PUT') {
+			assert.equal(headers.get('if-none-match'), '*');
+			if (objects.has(key)) return new Response('<Error><Code>PreconditionFailed</Code></Error>', { status: 412 });
+			objects.set(key, new Uint8Array(init.body));
+			return new Response('');
+		}
+		throw new Error(`no such call: ${init.method} ${url}`);
+	};
+	return { objects, calls, fetch };
+}
+
+test('an S3 vault: listed page by page under its prefix, wanted names got, bundles put never over one held', async () => {
+	const endpoint = 'https://s3.example.test';
+	const box = bucket(endpoint);
+	for (const k of ['v/a&b.dmb', 'v/c.dmb', 'v/d.dmb', 'other/x.dmb']) box.objects.set(k, new Uint8Array([1]));
+	const grant = { store: 's3', endpoint, region: 'auto', bucket: 'b', prefix: 'v/', access_key_id: 'AKID', secret_access_key: 'S', names_key: '00' };
+	const sent = [];
+	const run = async (argv, stdin) => {
+		const act = argv.slice(2).join(' ');
+		if (act === calls.vaultGrantArgv().join(' ')) return { code: 0, stdout: JSON.stringify(grant), stderr: '' };
+		sent.push(JSON.parse(stdin));
+		if (act === calls.vaultApplyArgv().join(' ')) return { code: 0, stdout: JSON.stringify({ want: sent.length === 1 ? ['c.dmb', 'gone.dmb'] : [] }), stderr: '' };
+		const bytes = Buffer.from([2]).toString('base64');
+		return { code: 0, stdout: JSON.stringify({ put: [{ name: 'e/new.dmb', bytes }, { name: 'd.dmb', bytes }], said: [] }), stderr: '' };
+	};
+	const put = await exchangeVault('datum', { run, fetch: box.fetch });
+	// The listing is the prefix's alone, every page, names relative to it.
+	assert.deepEqual(sent[0].listing, ['a&b.dmb', 'c.dmb', 'd.dmb']);
+	assert.deepEqual(Object.keys(sent.at(-1).got), ['c.dmb']);
+	assert.deepEqual(put, ['e/new.dmb', 'd.dmb']);
+	assert.deepEqual([...box.objects.get('v/e/new.dmb')], [2]);
+	// A name held stays as it was: the put's 412 is no failure.
+	assert.deepEqual([...box.objects.get('v/d.dmb')], [1]);
+});
+
+test('an S3 listing that is no ListBucketResult fails the exchange, never reads as an empty vault', async () => {
+	const grant = { store: 's3', endpoint: 'https://s3.example.test', region: 'auto', bucket: 'b', prefix: '', access_key_id: 'AKID', secret_access_key: 'S' };
+	const run = async () => ({ code: 0, stdout: JSON.stringify(grant), stderr: '' });
+	const fetch = async () => new Response('<html>a proxy</html>');
+	await assert.rejects(exchangeVault('datum', { run, fetch }), /no ListBucketResult/);
+});

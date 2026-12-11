@@ -304,6 +304,13 @@ export interface VaultGrant {
 	store: string;
 	client_id?: string;
 	refresh_token?: string;
+	/** An S3-compatible bucket's (§3.7). */
+	endpoint?: string;
+	region?: string;
+	bucket?: string;
+	prefix?: string;
+	access_key_id?: string;
+	secret_access_key?: string;
 }
 
 /** What `vaultApplyArgv` answers: the names to get first, or the pull done, `opened` bundles read. */

@@ -19,6 +19,7 @@ pub mod dropbox;
 mod local;
 #[cfg(feature = "net")]
 pub mod s3;
+pub mod s3_grant;
 
 #[cfg(feature = "net")]
 pub use dropbox::DropboxStore;

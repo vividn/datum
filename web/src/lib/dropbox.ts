@@ -9,11 +9,15 @@
  *
  * The app key is configuration, the app's own: `VITE_DROPBOX_APP_KEY` at the
  * build, else one typed in Sync.
+ *
+ * An S3-compatible bucket (§3.7) is connected here too, from «Add Sync
+ * Vault» (da_v9x8za8k): the page lists it with the key typed, and the CLI
+ * keeps it as it keeps a Dropbox grant.
  */
 import { resolve } from '$app/paths';
 import { cliError, run } from '#lib/run.ts';
 import { vaultArgv, vaultForgetArgv, vaultKeepArgv } from '#lib/calls.ts';
-import { DROPBOX_API } from '#lib/vaultSync.ts';
+import { Bucket, DROPBOX_API } from '#lib/vaultSync.ts';
 export const SCOPES = 'files.metadata.read files.content.read files.content.write';
 /** The build's app key, if it names one. */
 export const APP_KEY: string = import.meta.env.VITE_DROPBOX_APP_KEY ?? '';
@@ -108,15 +112,56 @@ export async function finishDropbox(search: string): Promise<string> {
 	const got = await token.json().catch(() => ({}));
 	if (!token.ok || !got.refresh_token) throw new Error(`Dropbox refused the code (${got.error_description ?? got.error ?? token.status}): connect again.`);
 	const grant = { store: 'dropbox', client_id: pending.appKey, refresh_token: got.refresh_token, account_id: got.account_id ?? '', scope: got.scope ?? SCOPES };
-	const before = await forgetVault(pending.db);
-	const kept = await run(['--db', pending.db, ...vaultKeepArgv()], JSON.stringify(grant));
+	return keep(pending.db, grant, `${pending.db}’s vault: Dropbox’s app folder, account ${grant.account_id}. Its grant is kept in this browser’s copy of ${pending.db} alone, never synced.`);
+}
+
+/** What «Add Sync Vault» takes for a bucket: the key's secret typed, never stored by the page. */
+export interface S3Typed {
+	endpoint: string;
+	region: string;
+	bucket: string;
+	prefix: string;
+	access_key_id: string;
+	secret_access_key: string;
+}
+
+/** AWS's region from its endpoint, else `auto`, R2's: the CLI's `region_of`. */
+export function regionOf(endpoint: string): string {
+	const host = endpoint.trim().split('://').at(-1)?.replace(/\/+$/, '') ?? '';
+	if (host === 's3.amazonaws.com') return 'us-east-1';
+	return host.match(/^s3\.([^.]+)\.amazonaws\.com$/)?.[1] ?? 'auto';
+}
+
+/** Connect `db`'s vault to a bucket: kept once the key lists it, as `datum sync vault connect s3` does. What to say. */
+export async function connectS3(db: string, typed: S3Typed): Promise<string> {
+	const grant = { store: 's3', ...typed, region: typed.region.trim() || regionOf(typed.endpoint) };
+	// Plain http carries a signed request in the clear: only to this machine, as the CLI's `Grant::new` says, and said before one is sent.
+	const host = typed.endpoint.trim().match(/^http:\/\/(\[::1\]|[^/:]+)/)?.[1];
+	if (!/^https:\/\//.test(typed.endpoint.trim()) && !['localhost', '127.0.0.1', '[::1]'].includes(host ?? ''))
+		throw new Error(`The endpoint must be https (plain http only to localhost): ${typed.endpoint}`);
+	// Throws unless the key lists the bucket: nothing is kept that cannot.
+	await new Bucket(grant, { run, fetch: (...a) => fetch(...a) }).list();
+	const where = grant.prefix.trim() ? `, under ${grant.prefix.trim()}` : '';
+	return keep(db, grant, `${db}’s vault: S3 bucket ${grant.bucket}${where}. Its key is kept in this browser’s copy of ${db} alone, never synced.`);
+}
+
+/**
+ * Keep `grant` as `db`'s store, the one it replaces forgotten, and ended where it is a Dropbox grant: what to say, and
+ * what the CLI says of the chain's names key (da-jwhg0). The one it replaced is kept again where the CLI refuses this.
+ */
+async function keep(db: string, grant: Record<string, string>, said: string): Promise<string> {
+	const before = await forgetVault(db);
+	const kept = await run(['--db', db, ...vaultKeepArgv()], JSON.stringify(grant));
 	if (kept.code !== 0) {
-		if (before) await run(['--db', pending.db, ...vaultKeepArgv()], JSON.stringify(before));
+		if (before) await run(['--db', db, ...vaultKeepArgv()], JSON.stringify(before));
 		throw cliError(kept.stderr);
 	}
-	const said = `${pending.db}’s vault: Dropbox’s app folder, account ${grant.account_id}. Its grant is kept in this browser alone.`;
+	const joined = (JSON.parse(kept.stdout) as { joined?: string }).joined;
+	said = joined ? `${said} ${joined}.` : said;
+	if (before?.store === 's3' && before.access_key_id !== grant.access_key_id)
+		return `${said} The S3 key it replaces, ${before.access_key_id} for bucket ${before.bucket}, goes on working at the provider: delete it there.`;
 	// The grant it replaces ends, so none is left alive and unkept; where it could not, the page says so, as the CLI does.
-	if (before?.refresh_token && before.refresh_token !== grant.refresh_token) {
+	if (before?.store === 'dropbox' && before.refresh_token !== grant.refresh_token) {
 		const unended = await revoke(before).then(
 			() => null,
 			(e: Error) => e.message
@@ -137,6 +182,8 @@ interface Grant {
 	store: string;
 	client_id: string;
 	refresh_token: string;
+	access_key_id?: string;
+	bucket?: string;
 }
 
 /** Forget `db`'s grant: what it was, for the page to revoke. */

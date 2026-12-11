@@ -345,7 +345,7 @@ const ON_OPENED = new Set(['agentArgv']);
 const VAULTED = copy(OPENED);
 assert.equal(datum(VAULTED, calls.vaultKeepArgv(), { stdin: GRANT }).code, 0);
 const ON_VAULTED = new Set(['vaultArgv', 'vaultForgetArgv', 'vaultGrantArgv', 'vaultApplyArgv']);
-/** The same with an S3 grant, whose answer names its bucket (da_71y0a87k): `vaultArgv` is read on both. */
+/** The same with an S3 grant, whose answer names its bucket (da_71y0a87k): `vaultArgv` and `vaultGrantArgv` are read on both. */
 const S3_VAULTED = copy(OPENED);
 const S3_GRANT = '{"store":"s3","endpoint":"https://s3.example.test","region":"r","bucket":"b","prefix":"p/","access_key_id":"k","secret_access_key":"s"}';
 assert.equal(datum(S3_VAULTED, calls.vaultKeepArgv(), { stdin: S3_GRANT }).code, 0);
@@ -426,7 +426,7 @@ describe('every call the page sends', () => {
 				// Some answer JSON unasked (`sync new-invite`), and some samples do not (a purge's `--yes`).
 				if (READS[name] && r.code === 0) answers.push(parse(r.stdout));
 			}
-			if (name === 'vaultArgv') answers.push(parse(datum(copy(S3_VAULTED), value()).stdout));
+			if (name === 'vaultArgv' || name === 'vaultGrantArgv') answers.push(parse(datum(copy(S3_VAULTED), value()).stdout));
 			// The account sheet reads whether a vault keeps a copy (da_2k5n0l1i), which only a copy with one says.
 			if (name === 'syncStatusArgv') answers.push(parse(datum(copy(VAULTED), value()).stdout));
 			const missing = (READS[name] ?? []).filter((path) => !answers.some((answer) => has(answer, path.split('.'))));

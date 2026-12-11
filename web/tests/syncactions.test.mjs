@@ -78,7 +78,9 @@ describe('the sync widget’s actions', () => {
 					await until(async () => (await page.locator(`${WIDGET} .grid tbody tr`).count()) === 2, Boolean);
 					await offer.getByRole('button', { name: 'Done' }).click();
 					// Pause and stop syncing are the database's, in the menu its name opens (da-dxng1).
-					assert.deepEqual(await page.locator(`${WIDGET} .actions.add[data-db="datum"] button`).allInnerTexts(), ['Add device', 'Integrate with AI']);
+					// «Add Sync Vault» once the page has read that no vault is kept (da_v9x8za8k).
+					await page.locator(`${WIDGET} [data-add="vault"]`).waitFor();
+					assert.deepEqual(await page.locator(`${WIDGET} .actions.add[data-db="datum"] button`).allInnerTexts(), ['Add device', 'Integrate with AI', 'Add Sync Vault']);
 					assert.deepEqual(await (await dbMenu(page, 'datum')).locator('button').allInnerTexts(), ['Pause sync', 'Stop syncing']);
 					// Open: no admin to remove, and one to add, under Manage (da_jo4qko08).
 					assert.match(await page.locator(`${WIDGET} .protect[data-db="datum"]`).innerText(), /⚠ not protected: any device can add devices/);

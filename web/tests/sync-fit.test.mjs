@@ -106,12 +106,12 @@ describe('the sync widget fits its screen, legibly', () => {
 				await widget.locator('.grid button.fold').waitFor();
 				const off = await fits(page, 'off', screen.name);
 				// The database's name opens its menu, and this device's cell its details (da-dxng1); under the grid, the two
-				// modals (da_jo4qko08), and the account's sign-in (da-nf1p4): signed in first, the chain it starts is the
-				// account's. No share above the grid, no «+ add device ▾» at its foot, no Dropbox while the vault waits.
+				// modals and «Add Sync Vault» while no vault is kept (da_jo4qko08, da_v9x8za8k), and the account's sign-in
+				// (da-nf1p4): signed in first, the chain it starts is the account's. No share above the grid, no «+ add device ▾».
 				assert.deepEqual(
 					off.buttons.map((b) => b.label),
-					['⚙', '?', 'datum', 'other dbs ›', '—', 'Add device', 'Integrate with AI', 'Sign in with a passkey', 'New passkey'],
-					'off: the settings’ ⚙ (da-yts41), the guide (da-oyvsz), the database’s name, the grid’s fold, this device’s cell, the two modals and the sign-in'
+					['⚙', '?', 'datum', 'other dbs ›', '—', 'Add device', 'Integrate with AI', 'Add Sync Vault', 'Sign in with a passkey', 'New passkey'],
+					'off: the settings’ ⚙ (da-yts41), the guide (da-oyvsz), the database’s name, the grid’s fold, this device’s cell, the modals and the sign-in'
 				);
 				await add.click();
 				const sheet = page.locator('dialog[data-add-device]');
