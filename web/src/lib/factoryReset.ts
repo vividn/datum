@@ -10,10 +10,10 @@
 // itself», `chain.rs`).
 
 import { get } from 'svelte/store';
-import { account, setAccount } from './account.js';
+import { account } from './account.js';
 import { countArgv, leaveArgv } from './calls.js';
 import { confirm } from './confirm.js';
-import { wipeAll } from './damaged.js';
+import { HELD, wipeAll } from './damaged.js';
 import { INTERNAL_DB } from './database.js';
 import { listDatabases } from './databases.js';
 import { cliError, run, type RunResult } from './run.js';
@@ -55,31 +55,45 @@ function words(held: Held[], signedIn: boolean): string {
 	return `Reset datum.day in this browser to a first visit? Everything goes:\n${lines.join('\n')}`;
 }
 
+/** `db`'s `argv`, or a failure once `ms` pass unanswered: a command stuck behind the files never holds the reset (da_fxx3ky6v). */
+function within(db: string, argv: string[], ms: number): Promise<RunResult> {
+	const silent = { argv, code: -1, stdout: '', stderr: `error: no answer in ${Math.round(ms / 1000)} s` } as RunResult;
+	return Promise.race([syncAct(db, argv), new Promise<RunResult>((done) => setTimeout(() => done(silent), Math.max(ms, 0)))]);
+}
+
 /** `db` out of its chain, and how: told a member, or forced with none reached. */
 async function leave(db: string): Promise<string> {
 	const until = Date.now() + deliverMs();
 	let r: RunResult;
 	for (;;) {
 		const since = Date.now();
-		r = await syncAct(db, leaveArgv());
+		r = await within(db, leaveArgv(), until - Date.now());
 		if (!unheld(r) || !(await syncedSince(db, since, until - Date.now()))) break;
 	}
 	const forced = unheld(r);
-	if (forced) r = await syncAct(db, leaveArgv(true));
+	if (forced) r = await within(db, leaveArgv(true), deliverMs());
 	if (r.code !== 0) return `${db}: could not leave its chain: ${cliError(r.stderr).message}`;
 	return forced ? `${db}: left its chain, forced: no device of it was reached to hear the departure` : `${db}: left its chain cleanly`;
 }
 
-/** Ask, leave every chain, then delete everything and load `home`. */
-export async function factoryReset(home: string): Promise<void> {
+/** Ask, leave every chain, then delete everything and load `home`, telling `say` each step; a failure rejects, saying what was deleted. */
+export async function factoryReset(home: string, say: (step: string) => void): Promise<void> {
 	const held = await inventory();
 	if (!(await confirm(words(held, !!get(account)), 'Reset everything', 'reset'))) return;
 	const said: string[] = [];
-	for (const h of held) if (h.chain) said.push(await leave(h.db));
+	for (const h of held) {
+		if (!h.chain) continue;
+		say(`Leaving ${h.db}'s sync chain ${h.chain.slice(0, 8)}… (up to ${Math.round((2 * deliverMs()) / 1000)} s in all)`);
+		said.push(await leave(h.db));
+	}
+	say('');
 	// A chain not left at all never hears this copy went: deleting it then is its own, explicit choice.
 	const stuck = said.some((s) => s.includes('could not leave'));
 	const then = stuck ? 'A chain above was not left: its other devices will not know this one is gone. Delete anyway?' : 'Delete everything now?';
 	if (said.length && !(await confirm(`${said.join('\n')}\n\n${then}`, stuck ? 'delete anyway' : 'delete everything', '', 'keep the data'))) return;
-	setAccount(null);
-	await wipeAll(home);
+	say('Deleting everything…');
+	// Signed out with the rest: `wipeAll` clears the storage the account is kept in.
+	await wipeAll(home).catch((e: Error) => {
+		throw e.message === HELD ? new Error(`The reset stopped, nothing deleted: ${HELD}`) : e;
+	});
 }

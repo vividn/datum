@@ -85,6 +85,13 @@ export function reset(db: string): Promise<void> {
 	});
 }
 
+/** The names in `dir`, read whole before any is removed. */
+async function names(dir: FileSystemDirectoryHandle): Promise<string[]> {
+	const all: string[] = [];
+	for await (const name of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) all.push(name);
+	return all;
+}
+
 /**
  * Every file of each of `dbs` removed, and the page loaded at `home` (da_2k5n0l1i): the account sheet's
  * «Sign out and clear this device». The files' lock is held until the page goes, as `wipeAll`'s is, so no
@@ -105,11 +112,26 @@ export function removeAll(dbs: string[], home: string): Promise<void> {
  * session storage, IndexedDB — and the page loaded at `home`, a first visit
  * (da_ojmb8d8s). The files' lock is held until the page goes, so no command
  * here makes a file again; the service worker's cache stays, the app installed.
+ * A file that will not go stops it before the storage is touched, rejecting
+ * with what was deleted and what was not (da_fxx3ky6v).
  */
 export function wipeAll(home: string): Promise<void> {
-	return withDir(async () => {
+	return withDir(async (dir) => {
 		const root = await navigator.storage.getDirectory();
-		for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true });
+		const gone: string[] = [];
+		const kept: string[] = [];
+		const remove = (from: FileSystemDirectoryHandle, name: string) =>
+			from.removeEntry(name, { recursive: true }).then(
+				() => gone.push(name),
+				(e: { name?: string }) => kept.push(`${name} (${e?.name ?? e})`)
+			);
+		// The databases one by one, so a failure names its file.
+		for (const name of await names(dir)) await remove(dir, name);
+		if (!kept.length) for (const name of await names(root)) await remove(root, name);
+		if (kept.length)
+			throw new Error(
+				`The reset stopped. Not deleted: ${kept.join(', ')}. Deleted: ${gone.join(', ') || 'nothing'}. Settings, layouts and the account are kept. Close every other datum.day tab and window, then try again.`
+			);
 		localStorage.clear();
 		sessionStorage.clear();
 		const idb = (await indexedDB.databases?.().catch(() => [])) ?? [];

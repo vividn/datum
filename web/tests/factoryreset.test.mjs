@@ -106,3 +106,64 @@ test('a reset whose only peer is offline leaves its chain forced, and does not w
 		await native.close();
 	}
 });
+
+/** Open Settings and answer the first dialog; the reset then goes on by itself. */
+async function begin(page, before = async () => {}) {
+	await page.locator('.root-bar button.gear').click();
+	await page.locator('[role="menu"][aria-label="settings"] button').filter({ hasText: /^Settings$/ }).click();
+	await page.locator('button[data-setting="reset"]').click();
+	const dialog = page.locator(DIALOG);
+	await dialog.locator('input').fill('reset');
+	await before();
+	await dialog.getByRole('button', { name: 'Reset everything' }).click();
+}
+
+test('a reset whose CLI never answers says what it is doing, and ends in an error naming what was not deleted (da_fxx3ky6v)', async () => {
+	const native = await nativeCopy(relay);
+	try {
+		await withWallClock(
+			async (app) => {
+				const { page } = app;
+				const serving = native.spawn(['sync', 'chain', 'invite']);
+				const ticket = (await until(() => /datum sync chain join '([^']+)'/.exec(serving.stdout), Boolean))[1];
+				await page.evaluate((t) => window.datum.sync.connect('datum', t), ticket);
+				serving.child.kill();
+				await cli(app, ['occur', 'coffee']);
+
+				// The files held for good, as a worker that never lets go: every command waits.
+				await begin(page, () => page.evaluate(() => void navigator.locks.request('datum-cli-files', () => new Promise(() => {}))));
+				await until(() => page.locator('.reset [role="status"]').innerText(), (s) => /Leaving datum's sync chain/.test(s));
+				const dialog = page.locator(DIALOG);
+				const anyway = dialog.getByRole('button', { name: 'delete anyway' });
+				await anyway.waitFor({ timeout: 30_000 });
+				assert.match(await dialog.innerText(), /datum: could not leave its chain: no answer in \d+ s/);
+				await anyway.click();
+				const failed = page.locator('.reset .failure');
+				await failed.waitFor({ timeout: 30_000 });
+				assert.match(await failed.innerText(), /The reset stopped, nothing deleted/);
+				assert.ok((await files(page)).includes('datum.db'));
+			},
+			{ prepare: relayed(relay), viewport: DESKTOP, home: null }
+		);
+	} finally {
+		await native.close();
+	}
+});
+
+test('a reset with no chain asks once, deletes everything and opens on the welcome (da_fxx3ky6v)', async () => {
+	await withWallClock(
+		async (app) => {
+			const { page } = app;
+			await cli(app, ['occur', 'coffee']);
+			await cli(app, ['--db', 'other', 'occur', 'tea']);
+			const loaded = page.waitForEvent('load', { timeout: 60_000 });
+			await begin(page);
+			await loaded;
+			await ready(page);
+			assert.ok(!(await files(page)).some((f) => f.startsWith('other.db')));
+			assert.doesNotMatch(await cli(app, ['tail']), /coffee/);
+			assert.deepEqual(await rootNames(page), ['welcome', 'setup', 'collect', 'dayview']);
+		},
+		{ viewport: DESKTOP, home: null }
+	);
+});

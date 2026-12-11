@@ -50,9 +50,13 @@
 
 	/** Why the last factory reset stopped short (another tab holding the files), until the next press. */
 	let failed = $state('');
+	/** What the reset is doing now, so a chain's leave is never a page doing nothing (da_fxx3ky6v). */
+	let step = $state('');
 	const reset = () => {
 		failed = '';
-		factoryReset(resolve('/')).catch((e: Error) => (failed = e.message));
+		factoryReset(resolve('/'), (s) => (step = s))
+			.catch((e: Error) => (failed = e.message))
+			.finally(() => (step = ''));
 	};
 </script>
 
@@ -74,9 +78,10 @@
 		<p>On this device, a swipe past the last tab goes to the first, and past the first to the last.</p>
 	</section>
 	<section class="setting reset">
-		<button type="button" class="command" data-setting="reset" use:act={'open'} onclick={reset}>Factory reset…</button>
+		<button type="button" class="command" data-setting="reset" use:act={'open'} disabled={!!step} onclick={reset}>Factory reset…</button>
 		<p>Leaves every sync chain, signs out, and deletes every database and all datum.day keeps in this browser: a first visit again. Asks first, naming what goes.</p>
-		{#if failed}<p class="failure">{failed}</p>{/if}
+		<p class="step" role="status">{step}</p>
+		{#if failed}<p class="failure" role="alert">{failed}</p>{/if}
 	</section>
 </Pane>
 
