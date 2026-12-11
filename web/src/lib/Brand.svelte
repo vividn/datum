@@ -87,7 +87,7 @@
 	const url = toStore(() => page.url);
 	const db = $derived($url ? currentDb() : DEFAULT_DB);
 	/** Each its own name, so a locator by the bar's finds one chooser (da_68dhq5vo). */
-	const label = $derived(where === 'home' ? `database: ${db} — switch database` : `database: ${db} — choose a database`);
+	const label = $derived(where === 'home' ? `database: ${db} — pick a database` : `database: ${db} — choose a database`);
 
 	/** The pool, as the menu last read it. */
 	let pool: string[] = $state([]);

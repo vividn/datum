@@ -181,7 +181,7 @@ describe('a first visit', () => {
 				assert.deepEqual(await home(page).getByRole('link').evaluateAll((all) => all.map((a) => [a.getAttribute('href'), a.target])), LINKS.map((l) => [l, '_blank']));
 				// No worded button but the sections: no «Close welcome» (da-6tk9t), no sign-in of its own (Account's).
 				const worded = await home(page).getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label') ?? b.textContent.trim()));
-				assert.deepEqual(worded, ['database: datum — switch database', ...SECTIONS]);
+				assert.deepEqual(worded, ['database: datum — pick a database', ...SECTIONS]);
 				// The bar's chooser is still the one its name finds (da_68dhq5vo).
 				assert.equal(await page.getByRole('button', { name: /choose a database/ }).count(), 1);
 				// The first screen: nothing scrolls.
