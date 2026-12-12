@@ -562,6 +562,8 @@ expel and purge, grants, joining, diagnosing a mismatch, and datum.day's sync wo
 [docs/sync-architecture.md](docs/sync-architecture.md). Read it before any change under
 `crates/datum-sync-wire/`, `crates/datum-sync/` or `crates/datum-core/src/db/sync/`, or to the vault,
 and change it in the same commit as the behavior it describes.
+Every `docs/**/*.md` ships in datum.day's bundle (the docs widget), so none names a test lever's
+`localStorage` key: `web/tests/prodlevers.test.mjs` fails on one in the production build.
 
 ## Web app (PWA)
 

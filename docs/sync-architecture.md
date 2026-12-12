@@ -453,7 +453,7 @@ The account record (da-rnxp4, `db/sync/account.rs`) is a pkarr packet under the
 account key, published to two pkarr relays (da-7rvvleun, `account::pkarr_relays`): datum's
 own, `https://pkarr.datum.day/pkarr`, and n0's, `https://dns.iroh.link/pkarr`, each best
 effort, one taking it enough; read from both, the newest the account signed winning, so
-either down or lapsed loses nothing. `DATUM_SYNC_PKARR` (a test's `datum.pkarrRelay`)
+either down or lapsed loses nothing. `DATUM_SYNC_PKARR` (in a test, a relay override: see `web/tests/prodlevers.test.mjs`)
 replaces the list: `URL[#days],…`, the days each keeps a packet, 7 where unsaid. One TXT record `_datum`, AES-256-GCM under `seal`, listing each of
 the account's chains, its database's name, up to three members' endpoint ids (this copy
 first, then the most recently seen; full members alone, since a joiner sends its secret to
