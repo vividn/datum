@@ -16,4 +16,4 @@ For using datum:
 Design notes, kept for the reasons behind the code: [alias-system-design.md](alias-system-design.md),
 [trailing-and-slots.md](trailing-and-slots.md), [tracking-protocol.md](tracking-protocol.md),
 [visual-parity-analysis.md](visual-parity-analysis.md), [web-conventions.md](web-conventions.md),
-[cold-test-triage.md](cold-test-triage.md), [parity-audit/](parity-audit/README.md).
+[sync-architecture.md](sync-architecture.md), [cold-test-triage.md](cold-test-triage.md), [parity-audit/](parity-audit/README.md).
