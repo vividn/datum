@@ -280,9 +280,8 @@ fn escaped_dot_through_an_alias_matches_the_direct_command() {
 
 /// A key slot's `\.` reaches the side escaped, as a positional word for the
 /// slot, which stores a literal dot as `-k a= \.` typed out does; unescaped
-/// first it was `a=.`, no value (da_nsttr54m). Not as `a=\.`: under `-k a=`
-/// that stores no a, or the key's default (da_hi28afha). A bare `.` is
-/// still the skip, and each form stores what it does typed out.
+/// first it was `a=.`, no value (da_nsttr54m). A bare `.` is still the
+/// skip, and each form stores what it does typed out.
 #[test]
 fn escaped_dot_in_a_key_slot_through_an_alias() {
     for (tail, a) in [
@@ -302,5 +301,33 @@ fn escaped_dot_in_a_key_slot_through_an_alias() {
         let direct = ["occur", "note", "-k", "a="];
         let direct = stored(direct.into_iter().chain(tail.iter().copied()).collect());
         assert_eq!(direct, a, "typed out {tail:?}");
+    }
+}
+
+/// An explicit `a=\.` stores a literal dot whatever `-k` declares a with; the
+/// unfilled-keys pass read the stored "." as a skip and put the key's default
+/// in its place, as v2 does (da_hi28afha). A bare `.`, as `a=.` or in the
+/// slot, is still the skip to the default.
+#[test]
+fn explicit_escaped_dot_beats_a_declared_default() {
+    for (argv, a) in [
+        (&[r"a=\."][..], Some(json!("."))),
+        (&["-k", "a=", r"a=\."], Some(json!("."))),
+        (&["-k", "a=x", r"a=\."], Some(json!("."))),
+        (&["-k", "a=x", "a=."], Some(json!("x"))),
+        (&["-k", "a=x", "."], Some(json!("x"))),
+    ] {
+        let db = fresh_db();
+        let argv: Vec<&str> = ["occur", "note"]
+            .into_iter()
+            .chain(argv.iter().copied())
+            .collect();
+        run_cli(&argv, &db).expect("log");
+        let e = &datum_core::test_util::logged_entries(&db, "note")[0];
+        assert_eq!(
+            e.data.as_ref().and_then(|d| d.get("a").cloned()),
+            a,
+            "{argv:?}"
+        );
     }
 }

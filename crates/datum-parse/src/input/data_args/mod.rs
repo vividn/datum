@@ -47,9 +47,7 @@ use crate::time::DatumTime;
 
 use accumulate::alter_datum_data;
 pub use classify::split_key_value;
-use classify::{
-    datum_path, find_default_for_path, inferred_value_for_default, is_dot_scalar, split_first_eq,
-};
+use classify::{datum_path, find_default_for_path, inferred_value_for_default, split_first_eq};
 
 pub use coerce::{bracket_value, comma_items, infer_type, state_word, typed_value, KeyType};
 
@@ -417,9 +415,10 @@ pub fn handle_log_data_args(args: &DataArgs) -> Result<(DatumData, Option<String
             let path = datum_path(raw_path);
             let is_required = default_value.is_none();
 
-            match accumulate::get_path(&datum_data, &path) {
-                Some(existing) if !is_dot_scalar(existing) => continue,
-                _ => {}
+            // Filled already, by a word or a `key=`. A stored "." is a typed
+            // `\.`, never a skip (v2 reads it as one: da_hi28afha).
+            if accumulate::get_path(&datum_data, &path).is_some() {
+                continue;
             }
             alter_datum_data(
                 &mut datum_data,

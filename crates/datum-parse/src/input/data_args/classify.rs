@@ -65,13 +65,6 @@ pub(super) fn path_segs(path: &str) -> Vec<&str> {
     path.split('.').collect()
 }
 
-/// Does the value at `existing` equal the literal string `"."`? Used to
-/// treat a user-placed `"."` as "hasn't filled this key yet" when the
-/// trailing key-default loop runs.
-pub(super) fn is_dot_scalar(v: &Value) -> bool {
-    matches!(v, Value::String(s) if s == ".")
-}
-
 /// A default-from-existing-value: when an explicit `path=.` happens and
 /// the value already exists in `datumData`, the TS code treats the
 /// existing value as the default so `"."` round-trips to it.
