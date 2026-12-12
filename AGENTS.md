@@ -1099,7 +1099,9 @@ net for what a scoped run cannot reach.
 A PR's web tests are the NARROW rule's (da-6akb0qt1; vividn, 2026-12-10: «staging can catch the full run a lot more
 gracefully»): the test files it adds or edits (0 hops), those naming a changed `web/src/` or `tests/support/` file
 by an import or a path (1 hop) or naming a module that imports it (2 hops; vividn, 2026-12-10, two of twelve
-staging reds were two hops out), those reading src/ or the build as data, and the lists and rules above; three
+staging reds were two hops out), those reading src/ or the build as data, the whole-page tests for any `web/src/`
+change, and those reading the whole build for a `docs/` one too (`WHOLE_PAGE`: every word a page draws, every
+file a build emits, which no import shows, da_0m700k3c), and the lists and rules above; three
 hops or more is staging's. `select` prints each file's hops. A `Web-Tests: all` commit trailer, or the
 `web-tests/all` label as of the PR's next run, selects by the map instead, below.
 By the map, a `web/src/` file selects by its changed lines (the skip rule, da-9msgc, measured in shadow by da-17v3h on the

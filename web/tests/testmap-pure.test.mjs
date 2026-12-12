@@ -17,6 +17,9 @@ import {
 	READS_TREE,
 	SYNC_TESTS,
 	UPGRADE_TESTS,
+	READS_BUILD,
+	READS_PAGE,
+	WHOLE_PAGE,
 	actLines,
 	choose,
 	decodeMappings,
@@ -131,6 +134,39 @@ test('every test that reads docs/ or AGENTS.md, or opens a doc in the docs widge
 		.filter((f) => f.endsWith('.test.mjs') && f !== 'testmap-pure.test.mjs' && /['`](\.\.\/\.\.\/)?(docs\/|AGENTS\.md)|data-doc=/.test(readFileSync(new URL(f, dir), 'utf8')))
 		.map((f) => `tests/${f}`);
 	assert.deepEqual(reading.sort(), [...DOC_READERS].sort());
+});
+
+test('a web/src change runs the whole-page tests, by the map and by the narrow rule: #2519 changed a label and ran no vocabulary (da_0m700k3c)', () => {
+	const tests = [...TESTS, ...WHOLE_PAGE];
+	const label = ['web/src/lib/DayStrip.svelte'];
+	const known = { ...MAP, files: { ...MAP.files, ...Object.fromEntries(WHOLE_PAGE.map((t) => [t, []])) } };
+	assert.deepEqual(picked(run(label, { tests, map: known })), ['tests/strip.test.mjs', ...WHOLE_PAGE].sort());
+	const narrow = choose({ changed: label, tests, readers: new Map() });
+	assert.deepEqual(picked(narrow), [...WHOLE_PAGE].sort());
+	assert.equal(narrow.picked.get(READS_PAGE[0]), 'web/src/lib/DayStrip.svelte: a whole-page test reads every word it draws');
+	// The control: nothing under web/src or docs/, none of them.
+	for (const changed of [['web/tests/support/app.mjs'], ['crates/datum-cli/src/lib.rs'], ['README.md']])
+		for (const t of WHOLE_PAGE) assert.ok(!choose({ changed, tests, readers: new Map() }).picked?.has(t), `${changed}: ${t}`);
+});
+
+test('a docs/ change runs the tests reading the whole build, which bundles docs: #2523, docs alone, turned prodlevers red (da_0m700k3c)', () => {
+	const tests = [...TESTS, ...WHOLE_PAGE, ...DOC_READERS];
+	for (const opts of [{ readers: new Map() }, { map: MAP }, { map: null }]) {
+		const r = choose({ behind: 0, changed: ['docs/sync-architecture.md'], tests, ...opts });
+		for (const t of READS_BUILD) assert.equal(r.picked.get(t), 'docs/sync-architecture.md: a whole-page test reads the whole production build');
+		for (const t of READS_PAGE) assert.ok(!r.picked.has(t), t);
+	}
+});
+
+test("every test that reads the page's text and its titles, or all a production build emits, is a whole-page test", () => {
+	const dir = new URL('.', import.meta.url);
+	const sources = readdirSync(dir, { recursive: true, encoding: 'utf8' })
+		.filter((f) => f.endsWith('.test.mjs') && f !== 'testmap-pure.test.mjs')
+		.map((f) => [`tests/${f}`, readFileSync(new URL(f, dir), 'utf8')]);
+	const page = sources.filter(([, s]) => /body\.innerText/.test(s) && /\[title\]/.test(s)).map(([t]) => t);
+	const build = sources.filter(([, s]) => /\['build'/.test(s) && /readdirSync\([^)]*recursive: true/.test(s)).map(([t]) => t);
+	assert.deepEqual(page.sort(), [...READS_PAGE].sort());
+	assert.deepEqual(build.sort(), [...READS_BUILD].sort());
 });
 
 test('every test moving a file back a schema is an upgrade test, so a migration runs it', () => {

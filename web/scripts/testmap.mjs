@@ -28,7 +28,7 @@
 // staging's full run tests what it does to the web. A migration selects
 // UPGRADE_TESTS, a change to datum.day's sync store SYNC_TESTS (da-33tn8), a
 // doc DOC_READERS (da-ptjm7), and beside nothing else the web reads, only them, with no need of the map
-// (da-ako1r). A `use:act` line added or taken out under web/src runs the
+// (da-ako1r). Any `web/src/` change runs WHOLE_PAGE beside its selection, a `docs/` one READS_BUILD. A `use:act` line added or taken out under web/src runs the
 // double-outline sweep's files, the sweep live (da-isvl4), listed in
 // OUT_DIR/SWEEP, beside FULL too. Everything runs for any
 // other change that can reach the web, a `web/src/` or support file no set
@@ -135,11 +135,24 @@ export const DOC_READERS = [
 	'tests/welcome.test.mjs',
 	'tests/widget-tour.test.mjs'
 ];
+/**
+ * The whole-page tests (da_0m700k3c), which no import reaches. READS_PAGE reads every word, title, label and
+ * placeholder a page draws, so any component's text can break it: #2519 changed a label, ran green, and staging's
+ * vocabulary.test.mjs went red. READS_BUILD reads every file of a production build, which bundles docs/ too
+ * (DocsWidget.svelte): #2523, docs alone, turned staging's prodlevers red. `testmap-pure.test.mjs` holds any test
+ * reading the page's text and its `[title]`s to READS_PAGE, and any building the app and reading all it emits to
+ * READS_BUILD.
+ */
+export const READS_PAGE = ['tests/vocabulary.test.mjs'];
+export const READS_BUILD = ['tests/prodlevers.test.mjs'];
+export const WHOLE_PAGE = [...READS_PAGE, ...READS_BUILD];
 /** The paths that reach a web test past the map, and the web tests each runs (da-ako1r, da-33tn8, da-ptjm7). */
 const REACHES = [
 	[MIGRATION, UPGRADE_TESTS, 'a migration'],
 	[SYNC, SYNC_TESTS, "datum.day's sync store"],
-	[DOCS, DOC_READERS, 'a doc a web test reads']
+	[DOCS, DOC_READERS, 'a doc a web test reads'],
+	[/^web\/src\//, READS_PAGE, 'a whole-page test reads every word it draws'],
+	[/^(web\/src|docs)\//, READS_BUILD, 'a whole-page test reads the whole production build']
 ];
 /** The double-outline sweep's files (`tests/support/taps.mjs`): staging's alone, and a PR's that changes a `use:act` (da-isvl4). */
 export const SWEEP = /^tests\/act-taps-[^/]*\.test\.mjs$/;
@@ -667,6 +680,8 @@ function select(mapPath, base, out) {
 		return;
 	}
 	for (const n of notes) console.log(n);
+	const whole = WHOLE_PAGE.filter((t) => picked.has(t));
+	if (whole.length) console.log(`whole-page tests (WHOLE_PAGE), run for any web/src change (READS_BUILD for docs/ too): ${whole.join(' ')}`);
 	for (const [t, why] of picked) console.log(`  ${t} ← ${why}`);
 	console.log(`${picked.size} of ${tests.length} web test files run, ${tests.length - picked.size} skipped`);
 	writeFileSync(join(out, 'web.tests'), [...picked.keys()].map((t) => `${t}\n`).join(''));
