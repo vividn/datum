@@ -600,10 +600,12 @@ enum Fill {
         sides: Vec<usize>,
         value: String,
     },
-    /// A `.` that skipped a key: the side's parser sees the key's slot
-    /// open too, so it gets the `.` back to skip it there (da-ryjnc).
-    SkipKey {
+    /// A word for a key the side's parser sees open too, so it fills it
+    /// there: a `.` that skipped it (da-ryjnc), or a value typed after
+    /// `--`, which a `key=value` before it would read again (da_mdz0t5sl).
+    KeyWord {
         sides: Vec<usize>,
+        word: String,
     },
     Window {
         sides: Vec<usize>,
@@ -915,17 +917,25 @@ fn field_and_state(side: &[String]) -> (Option<&String>, Option<String>) {
 fn push_skip(fills: &mut Vec<Fill>, kind: &SlotKind, open_sides: Vec<usize>) {
     match kind {
         SlotKind::State => push_fill(fills, kind, open_sides, ".".to_string()),
-        SlotKind::Key { .. } => fills.push(Fill::SkipKey { sides: open_sides }),
+        SlotKind::Key { .. } => fills.push(Fill::KeyWord {
+            sides: open_sides,
+            word: ".".to_string(),
+        }),
         _ => {}
     }
 }
 
 fn push_fill(fills: &mut Vec<Fill>, kind: &SlotKind, open_sides: Vec<usize>, value: String) {
     match kind {
-        // A field and a key's value stand before any `--`, as typed.
+        // A field and a key's value stand before any `--`, as typed; a key's
+        // typed after one stays after it.
         SlotKind::Field { side } => fills.push(Fill::Field {
             side: *side,
             value: untyped(&value).0,
+        }),
+        SlotKind::Key { .. } if untyped(&value).1 => fills.push(Fill::KeyWord {
+            sides: open_sides,
+            word: value,
         }),
         SlotKind::Key { name } => fills.push(Fill::Key {
             sides: open_sides,
@@ -971,7 +981,7 @@ pub(super) fn apply_regions(sides: Vec<Vec<String>>) -> Result<Vec<Vec<String>>>
     let mut blanket_kv: Vec<Vec<String>> = vec![Vec::new(); n];
     let mut key_fills: Vec<Vec<String>> = vec![Vec::new(); n];
     let mut state_fills: Vec<Vec<String>> = vec![Vec::new(); n];
-    let mut key_skips: Vec<Vec<String>> = vec![Vec::new(); n];
+    let mut key_words: Vec<Vec<String>> = vec![Vec::new(); n];
     let mut dur_fills: Vec<Vec<String>> = vec![Vec::new(); n];
     let mut window_fills: Vec<Vec<String>> = vec![Vec::new(); n];
     // A trailing command, its scope's sides and its words; a later region
@@ -1036,9 +1046,9 @@ pub(super) fn apply_regions(sides: Vec<Vec<String>>) -> Result<Vec<Vec<String>>>
                         dur_fills[s].push(value.clone());
                     }
                 }
-                Fill::SkipKey { sides } => {
+                Fill::KeyWord { sides, word } => {
                     for s in sides {
-                        key_skips[s].push(".".to_string());
+                        key_words[s].push(word.clone());
                     }
                 }
                 Fill::Window { sides, tokens } => {
@@ -1092,7 +1102,7 @@ pub(super) fn apply_regions(sides: Vec<Vec<String>>) -> Result<Vec<Vec<String>>>
         let mut side = with_flags(&local, &blanket);
         let fills: Vec<(String, bool)> = [
             &state_fills[i],
-            &key_skips[i],
+            &key_words[i],
             &dur_fills[i],
             &window_fills[i],
         ]
@@ -1439,7 +1449,8 @@ mod tests {
     #[test]
     fn region_dash_dash_makes_flags_positional() {
         let out = apply(&[&["occur", "f", "-k", "cmd", ",,", "--", "--verbose"]]).unwrap();
-        assert!(has_seq(&out[0], &["cmd=--verbose"]));
+        // The key's value stays after the `--`, as typed (da_mdz0t5sl).
+        assert!(has_seq(&out[0], &["--", "--verbose"]), "{:?}", out[0]);
     }
 
     #[test]

@@ -273,6 +273,75 @@ fn words_after_a_bare_double_dash_are_as_typed() {
     );
 }
 
+/// Through an alias, a key slot's word after `--` is as typed, as on the
+/// line typed out: no comma splits it, a spaced one stays text and `-5`
+/// a number, for occur, start and switch alike, `-k text` or `-k text=`
+/// (da_mdz0t5sl).
+#[test]
+fn an_alias_key_after_a_double_dash_is_as_typed() {
+    let db = fresh_db();
+    let text = |field: &str| logged_entries(&db, field)[0].data.as_ref().unwrap()["text"].clone();
+    let bodies = [
+        ("o", "occur o -k text="),
+        ("s", "start s -k text="),
+        ("w", "switch w good -k text="),
+        ("k", "occur k -k text"),
+    ];
+    for (field, body) in bodies {
+        let name = format!("a{field}");
+        run_cli(&["alias", "set", &name, body], &db).unwrap();
+        for (word, want) in [
+            ("x,y", json!("x,y")),
+            ("x, y", json!("x, y")),
+            ("-5", json!(-5)),
+        ] {
+            run_cli(&[&name, "-y", "--", word], &db).unwrap();
+            assert_eq!(text(field), want, "{body} -- {word}");
+        }
+    }
+}
+
+/// With two keys, a word after `--` and one before it fill the keys in
+/// their `-k` order, as typed out. A key after `-C` is not held back for
+/// the last word: the keys fill in order and the comment takes the rest,
+/// typed out or through an alias (da_mdz0t5sl).
+#[test]
+fn an_alias_fills_two_keys_in_order_across_a_double_dash() {
+    let cases: [(&str, &[&str], serde_json::Value); 3] = [
+        (
+            "occur t -k a= -k b=",
+            &["A", "--", "x,y"],
+            json!({"a": "A", "b": "x,y"}),
+        ),
+        (
+            "occur t -k a= -k b=",
+            &["--", "x,y", "z"],
+            json!({"a": "x,y", "b": "z"}),
+        ),
+        (
+            "occur t -k a= -C -k b=",
+            &["--", "x,y", "words", "z"],
+            json!({"a": "x,y", "b": "words", "comment": ["z"]}),
+        ),
+    ];
+    for (body, words, want) in cases {
+        let db = fresh_db();
+        run_cli(&["alias", "set", "al", body], &db).unwrap();
+        run_cli(&[&["al", "-y"][..], words].concat(), &db).unwrap();
+        let typed: Vec<&str> = body
+            .split(' ')
+            .chain(["-yy"])
+            .chain(words.iter().copied())
+            .collect();
+        run_cli(&typed, &db).unwrap();
+        let rows = logged_entries(&db, "t");
+        assert_eq!(rows.len(), 2, "{body} {words:?}");
+        for e in rows {
+            assert_eq!(e.data, Some(want.clone()), "{body} {words:?}");
+        }
+    }
+}
+
 /// `comment`'s words are the comment on a field with states too, never
 /// its state or duration slots (da_l6pswzr1).
 #[test]
