@@ -601,8 +601,9 @@ enum Fill {
         value: String,
     },
     /// A word for a key the side's parser sees open too, so it fills it
-    /// there: a `.` that skipped it (da-ryjnc), or a value typed after
-    /// `--`, which a `key=value` before it would read again (da_mdz0t5sl).
+    /// there: a `.` that skipped it (da-ryjnc), a `\.` it unescapes
+    /// (da_nsttr54m), or a value typed after `--`, which a `key=value`
+    /// before it would read again (da_mdz0t5sl).
     KeyWord {
         sides: Vec<usize>,
         word: String,
@@ -653,9 +654,11 @@ fn walk_slots(
         return Ok(fills);
     }
 
-    let unesc = |v: &str| -> String {
-        // `\.` escapes a literal dot (only as the whole token).
-        if v == "\\." {
+    let unesc = |kind: &SlotKind, v: &str| -> String {
+        // `\.` escapes a literal dot (only as the whole token). A key's
+        // goes on as typed, a word for its slot, as `-k a= \.` reads it:
+        // `a=.` is no value there (da_nsttr54m).
+        if v == "\\." && !matches!(kind, SlotKind::Key { .. }) {
             ".".to_string()
         } else {
             v.to_string()
@@ -686,7 +689,7 @@ fn walk_slots(
                 push_skip(&mut fills, &slot.kind, open); // explicit skip
                 continue;
             }
-            push_fill(&mut fills, &slot.kind, open, unesc(&value));
+            push_fill(&mut fills, &slot.kind, open, unesc(&slot.kind, &value));
         }
         let mut rest: Vec<String> = queue.split_off(qi);
         // Reservation: peel from the END for the unfilled non-greedy
@@ -745,9 +748,8 @@ fn walk_slots(
                 push_skip(&mut fills, &slots[si].kind, open);
                 continue;
             }
-            let v = unesc(&value);
             let kind = slots[si].kind.clone();
-            push_fill(&mut fills, &kind, open, v);
+            push_fill(&mut fills, &kind, open, unesc(&kind, &value));
         }
         // The window feeds the greedy's still-open declaring sides. Its
         // `\.` goes on as typed: the side unescapes it where the direct
@@ -786,7 +788,7 @@ fn walk_slots(
             push_skip(&mut fills, &slot.kind, open);
             continue;
         }
-        push_fill(&mut fills, &slot.kind, open, unesc(&value));
+        push_fill(&mut fills, &slot.kind, open, unesc(&slot.kind, &value));
     }
     if qi < queue.len() {
         return trailing(fills, &queue, qi, scope);
@@ -933,7 +935,7 @@ fn push_fill(fills: &mut Vec<Fill>, kind: &SlotKind, open_sides: Vec<usize>, val
             side: *side,
             value: untyped(&value).0,
         }),
-        SlotKind::Key { .. } if untyped(&value).1 => fills.push(Fill::KeyWord {
+        SlotKind::Key { .. } if untyped(&value).1 || value == r"\." => fills.push(Fill::KeyWord {
             sides: open_sides,
             word: value,
         }),

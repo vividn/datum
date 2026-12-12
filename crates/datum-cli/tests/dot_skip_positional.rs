@@ -277,3 +277,30 @@ fn escaped_dot_through_an_alias_matches_the_direct_command() {
         }
     }
 }
+
+/// A key slot's `\.` reaches the side escaped, as a positional word for the
+/// slot, which stores a literal dot as `-k a= \.` typed out does; unescaped
+/// first it was `a=.`, no value (da_nsttr54m). Not as `a=\.`: under `-k a=`
+/// that stores no a, or the key's default (da_hi28afha). A bare `.` is
+/// still the skip, and each form stores what it does typed out.
+#[test]
+fn escaped_dot_in_a_key_slot_through_an_alias() {
+    for (tail, a) in [
+        (&[r"\."][..], Some(json!("."))),
+        (&["--", r"\."], Some(json!("."))),
+        (&["."], None),
+    ] {
+        let stored = |argv: Vec<&str>| {
+            let db = fresh_db();
+            run_cli(&["alias", "set", "one", "occur note -k a="], &db).unwrap();
+            run_cli(&argv, &db).expect("log");
+            let e = &datum_core::test_util::logged_entries(&db, "note")[0];
+            e.data.as_ref().and_then(|d| d.get("a").cloned())
+        };
+        let aliased = stored(["one"].into_iter().chain(tail.iter().copied()).collect());
+        assert_eq!(aliased, a, "one {tail:?}");
+        let direct = ["occur", "note", "-k", "a="];
+        let direct = stored(direct.into_iter().chain(tail.iter().copied()).collect());
+        assert_eq!(direct, a, "typed out {tail:?}");
+    }
+}
