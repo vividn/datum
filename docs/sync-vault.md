@@ -611,6 +611,10 @@ operations», «API tokens» and «temporary credentials» pages.
   bead's (§3.4), and they are never in the bucket, a log or `sync status --json`. `datum sync vault connect s3` takes
   the secret from `AWS_SECRET_ACCESS_KEY` or stdin, never an argument, which any user of the machine can read, and
   keeps nothing the bucket refuses to list.
+  The secret, and a Dropbox token, sit in that file unencrypted: whoever reads the `.db` (a copy, a backup made
+  outside `db backup`, another user of the machine) holds the bucket's write key, so the file is guarded as the key
+  is. If one leaks, `datum sync vault disconnect` ends the Dropbox grant at Dropbox, and an S3 key is deleted at the
+  provider and a new one connected (below).
 - **The five calls.** `list(cursor)` is ListObjectsV2 under the prefix, its continuation token the cursor. `get` is
   GetObject. `delete` is HeadObject then DeleteObject, since DeleteObject answers 204 whether or not the key was
   there. `revoke` forgets the key on this device and changes nothing at the provider (below). `put_new` is PutObject
