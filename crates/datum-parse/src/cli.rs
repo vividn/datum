@@ -1821,6 +1821,8 @@ pub struct FinishArgs {
     pub field_keys: Vec<String>,
     /// The words after the field: `K=V`, or a value filling a slot.
     pub data: Vec<String>,
+    /// The words after `--`, taken as typed, as a log's (da_b8ct5cp6).
+    pub verbatim: Vec<String>,
 }
 
 #[derive(Debug, Default)]

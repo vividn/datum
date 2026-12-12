@@ -392,9 +392,11 @@ pub fn handle_log_data_args(args: &DataArgs) -> Result<(DatumData, Option<String
                     default_value,
                     false,
                     is_required,
-                    // A word after `--` is as typed, a state word too.
+                    // A word after `--` is as typed, a state word too, and
+                    // no comma splits it (da_b8ct5cp6); `-- -5` is still -5.
                     Compat {
                         string_state: compat.string_state || as_typed,
+                        verbatim: compat.verbatim || (as_typed && data_value.contains(',')),
                         ..compat
                     },
                 )?;

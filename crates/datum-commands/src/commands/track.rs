@@ -269,6 +269,7 @@ fn finish_data(
 ) -> Result<(Option<serde_json::Value>, FieldValues)> {
     let mut data = datum_parse::input::data_args::handle_data_args(&DataArgs {
         data: args.data.clone(),
+        verbatim: args.verbatim.clone(),
         keys: args.field_keys.iter().chain(&args.keys).cloned().collect(),
         base: Some(now.clone()),
         time_flags: Some(args.time.clone()),

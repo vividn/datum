@@ -28,13 +28,18 @@ pub(crate) fn parse_status(tail: &[&str], track: bool) -> Result<Box<SpecSetArgs
 
 /// `finish F`: the field, its time flags, and data as a log takes it,
 /// `-k` slots and the words after the field (da_8fg82ovh), and `-F` as a
-/// log's (da_ozl2v3x6).
+/// log's (da_ozl2v3x6). After `--` every word is data as typed, as on a
+/// log, the field too if none came before it (da_b8ct5cp6).
 pub(crate) fn parse_finish(tail: &[&str]) -> Result<Box<FinishArgs>> {
     let times = super::flag::moment_time_flags(|t: &mut crate::input::TimeArgs| t);
     let mut out = FinishArgs::default();
     let mut pos: Vec<String> = Vec::new();
     let mut i = 0;
     while i < tail.len() {
+        if tail[i] == "--" {
+            out.verbatim = tail[i + 1..].iter().map(|s| s.to_string()).collect();
+            break;
+        }
         if let Some(ni) = walk_registry(tail, i, &mut out.time, &times)? {
             i = ni;
             continue;
@@ -69,6 +74,9 @@ pub(crate) fn parse_finish(tail: &[&str]) -> Result<Box<FinishArgs>> {
                 )))
             }
         }
+    }
+    if pos.is_empty() && !out.verbatim.is_empty() {
+        pos.push(out.verbatim.remove(0));
     }
     let mut pos = pos.into_iter();
     out.field = pos

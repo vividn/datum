@@ -242,3 +242,45 @@ fn a_finish_takes_a_field_key() {
     let err = run_cli(&["idone", "y"], &db).unwrap_err();
     assert!(format!("{err:#}").contains("issue__y"), "{err:#}");
 }
+
+/// da_b8ct5cp6: the engine closes an issue as `idone -- <id> <why>`. A `--`
+/// before the alias's `-F` value is read as a log reads it, and the reason
+/// is the comment's one element as typed, a glued comma too, from any
+/// state (a comment is always a list, da-ult68); under `-k comment=` it may
+/// be left out.
+#[test]
+fn a_finish_through_an_alias_takes_a_double_dash() {
+    for alias in [
+        "finish issue -F issue_id -k comment",
+        "finish issue -F issue_id -k comment=",
+    ] {
+        let db = fresh_db();
+        run_cli(&["alias", "set", "idone", alias], &db).unwrap();
+        let comment = |id: &str| {
+            let rows = db.entries_for_field(&format!("issue__{id}"), None).unwrap();
+            let row = rows
+                .iter()
+                .find(|e| e.state == Some(json!(FINISHED_STATE_VALUE)))
+                .expect("a FINISHED row");
+            row.data.as_ref().and_then(|d| d.get("comment")).cloned()
+        };
+        let cases: [(&str, &str, &[&str]); 4] = [
+            ("a", "in_review", &["merged"]),
+            ("b", "in_review", &[]),
+            ("c", "on_staging", &["Promoted to main at 25fdc43f4"]),
+            ("e", "in_review", &["a flake at 0,0 then 1,5"]),
+        ];
+        for (id, state, why) in cases {
+            if why.is_empty() && !alias.ends_with('=') {
+                continue;
+            }
+            let field = format!("issue__{id}");
+            run_cli(&["switch", &field, state, "-y"], &db).unwrap();
+            let mut argv = vec!["idone", "--", id];
+            argv.extend_from_slice(why);
+            run_cli(&argv, &db).unwrap_or_else(|e| panic!("{alias}: {argv:?}: {e:#}"));
+            let want = (!why.is_empty()).then(|| why.join(" "));
+            assert_eq!(comment(id), want.map(|w| json!([w])), "{alias}: {argv:?}");
+        }
+    }
+}
