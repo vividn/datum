@@ -1536,8 +1536,11 @@
 	}
 
 	/* An empty listing says what the widget is for, in the middle of it
-	   both ways and larger (vividn, 2026-12-06, da-k6kz5). */
-	.empty {
+	   both ways and larger (vividn, 2026-12-06, da-k6kz5): of the content
+	   box, so not short of the maximize as a top line is, which it never
+	   lies under (da_0a91rrny). */
+	p.quiet.empty {
+		padding-inline-end: 0;
 		display: flex;
 		align-items: center;
 		justify-content: center;

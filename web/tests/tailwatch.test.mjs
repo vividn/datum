@@ -294,10 +294,13 @@ describe('rows from height', () => {
 				const { page } = app;
 				await seed(app, 40);
 				let hair = Infinity;
-				// To 870: while the bar's output was a share of the page (da-mwp4m
-				// to da-7xp82) the box moved 15% less a step, and 60 steps did not
-				// cross a row.
-				for (let height = 790; height <= 870; height++) {
+				let from = null;
+				let crossed = false;
+				// Until a row is crossed and an edge hit, not to a fixed height: the
+				// box moves a share of each step, which the bar and the pane chrome
+				// change (da-mwp4m, da-7xp82, da_vmp1152r each left 790 to 870 short
+				// of a row).
+				for (let height = 790; height <= 1000 && !(crossed && hair < 0.5); height++) {
 					await page.setViewportSize({ width: 1280, height });
 					// Two frames: the box is laid out at the new size, so the
 					// pane is not found at rest in the box it is leaving.
@@ -307,7 +310,10 @@ describe('rows from height', () => {
 					const g = await geometry(page);
 					assertFits(g, `1280x${height}`, 40);
 					hair = Math.min(hair, g.box - g.head - g.n * g.row);
+					from ??= g.box;
+					crossed = g.box - from > g.row;
 				}
+				assert.ok(crossed, `the sweep did not cross a row`);
 				assert.ok(hair < 0.5, `no step landed within half a pixel past an edge (closest ${hair}px)`);
 			},
 			{ viewport: { width: 1280, height: 790 } }
