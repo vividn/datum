@@ -35,7 +35,7 @@ use std::path::Path;
 use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context, Result};
-use datum_core::db::{validate_command, Db};
+use datum_core::db::{validate_command, Db, ALIAS_FIELD, COMMAND_FIELD, VIEW_FIELD};
 use datum_core::field_spec::{detect_anchor_cycles, format_cycle, shadow_warning, FieldSpec};
 use datum_core::kit::{
     validate_layout_entry, validate_widget_entry, FieldEntry, IndexEntry, KitMeta, KitToml,
@@ -541,7 +541,8 @@ fn install_toml(
             views_skipped.len()
         );
         for v in &views_skipped {
-            println!("  - {v}");
+            let kits = kit.views.iter().find(|k| k.name == *v);
+            println!("  - {v}{}", differs(db, VIEW_FIELD, v, kits)?);
         }
     }
     if !aliases_installed.is_empty() {
@@ -559,7 +560,8 @@ fn install_toml(
             aliases_skipped.len()
         );
         for a in &aliases_skipped {
-            println!("  - {a}");
+            let kits = aliases.iter().find(|k| k.name == *a);
+            println!("  - {a}{}", differs(db, ALIAS_FIELD, a, kits)?);
         }
     }
     if !report.indices_dropped.is_empty() {
@@ -590,7 +592,8 @@ fn install_toml(
             cmds_skipped.len()
         );
         for c in &cmds_skipped {
-            println!("  - {c}");
+            let kits = commands.iter().find(|k| k.name == *c);
+            println!("  - {c}{}", differs(db, COMMAND_FIELD, c, kits)?);
         }
     }
     if !layouts_installed.is_empty() {
@@ -624,6 +627,29 @@ fn install_toml(
         }
     }
     Ok(())
+}
+
+/// What a skipped view, command or alias's line adds: the keys in which
+/// yours differs from the kit's `def`, or nothing where they agree or it
+/// was skipped for a clash (`def` none).
+fn differs<T: serde::Serialize>(
+    db: &Db,
+    field: &str,
+    name: &str,
+    def: Option<&T>,
+) -> Result<String> {
+    let keys = match def {
+        Some(def) => db.definition_differs(field, name, def)?,
+        None => Vec::new(),
+    };
+    Ok(if keys.is_empty() {
+        String::new()
+    } else {
+        format!(
+            ": differs from the kit's (its {}); kept yours, --force takes the kit's",
+            keys.join(", ")
+        )
+    })
 }
 
 /// Each key a skipped field's spec in the database gives differently from

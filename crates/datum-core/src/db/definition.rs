@@ -328,6 +328,38 @@ pub(crate) fn check_definition_entry(
 }
 
 impl Db {
+    /// The keys in which the live `field` definition `name` (a view, a
+    /// command, an alias) differs from `def`, its kit and shadow marks
+    /// aside: what a `kit install` that skips it says (da_w1gmow9v).
+    pub fn definition_differs<T: serde::Serialize>(
+        &self,
+        field: &str,
+        name: &str,
+        def: &T,
+    ) -> Result<Vec<String>> {
+        let Some(mut stored) = self
+            .definition_entry(&format!("{field}:{name}"))?
+            .and_then(|e| e.data)
+        else {
+            return Ok(Vec::new());
+        };
+        if let Some(obj) = stored.as_object_mut() {
+            obj.remove(KIT_KEY);
+            obj.remove(super::alias::ALIAS_SHADOW_KEY);
+        }
+        // An alias is written uncompacted (`write_alias_entry`), a view or a command compacted.
+        let (yours, kits) = (compact(stored), definition_data(def, None)?);
+        let mut keys: Vec<String> = [&yours, &kits]
+            .into_iter()
+            .filter_map(|v| v.as_object())
+            .flat_map(|o| o.keys().cloned())
+            .filter(|k| yours.get(k) != kits.get(k))
+            .collect();
+        keys.sort();
+        keys.dedup();
+        Ok(keys)
+    }
+
     /// The live `field` entry at `slug`, if there is one.
     pub(super) fn definition_entry(&self, slug: &str) -> Result<Option<Entry>> {
         Ok(self

@@ -67,3 +67,35 @@ fn a_changed_state_list_is_one_difference() {
     );
     assert_eq!(edited.matches("differs").count(), 1, "{edited}");
 }
+
+/// A skipped view, command or alias says so too where it differs from the
+/// kit's, naming the keys, and nothing where it does not (da_w1gmow9v).
+#[test]
+fn a_skipped_view_command_or_alias_says_where_it_differs() {
+    let kit = |columns: &str, to: &str| {
+        format!(
+            "[kit]\nname = \"clocks\"\n\n\
+             [[view]]\nname = \"clocks_v\"\nsql = \"SELECT 1 AS entries\"\n\n\
+             [[command]]\nname = \"clocks\"\nview = \"clocks_v\"\ncolumns = [\"{columns}\"]\n\n\
+             [[alias]]\nname = \"cl\"\nexpands_to = \"{to}\"\n"
+        )
+    };
+    let dir = TempDir::new().unwrap();
+    install(&dir, &kit("entries", "moment clock"));
+    let same = install(&dir, &kit("entries", "moment clock"));
+    for name in ["clocks_v", "clocks", "cl"] {
+        assert!(same.contains(&format!("  - {name}\n")), "{same}");
+    }
+    assert!(!same.contains("differs"), "nothing edited: {same}");
+
+    let edited = install(&dir, &kit("n_entries", "moment clocks"));
+    assert!(edited.contains("  - clocks_v\n"), "{edited}");
+    for (name, key) in [("clocks", "columns"), ("cl", "expands_to")] {
+        assert!(
+            edited.contains(&format!(
+                "  - {name}: differs from the kit's (its {key}); kept yours, --force takes the kit's\n"
+            )),
+            "{edited}"
+        );
+    }
+}

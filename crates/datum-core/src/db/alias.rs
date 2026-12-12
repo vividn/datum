@@ -37,7 +37,7 @@ const ALIAS_KIT_KEY: &str = "kit_id";
 /// that runs in the command's place, set by `alias set` once the person
 /// confirms it (vividn, 2026-12-03). It is data, so it syncs and restores:
 /// `datum check aliases` lists every alias it puts above a command.
-const ALIAS_SHADOW_KEY: &str = "shadows";
+pub(crate) const ALIAS_SHADOW_KEY: &str = "shadows";
 
 /// An alias entry as stored: the alias, the kit that shipped it (`None`:
 /// the person's own) and its shadow mark.
