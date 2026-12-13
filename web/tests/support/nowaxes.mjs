@@ -55,11 +55,12 @@ export async function withAxes(vertical, fn) {
 				await pickOption(page, 'side', 'orientation', 'vertical');
 				await maximizeButton(page, 'side').click();
 			}
-			// The picture of the box it is in: a maximized one is tall.
+			// The picture of the box it is in: a maximized one is tall (366 on the phone under
+			// its destination bar), the side pane's short (95).
 			await page.waitForFunction(
 				([sel, y]) => {
 					const svg = document.querySelector(sel);
-					return svg?.querySelector(`[data-lo][data-axis="${y ? 'y' : 'x'}"]`) && (!y || svg.viewBox.baseVal.height > 400);
+					return svg?.querySelector(`[data-lo][data-axis="${y ? 'y' : 'x'}"]`) && (!y || svg.viewBox.baseVal.height > 300);
 				},
 				[`${NOWVIEW} svg.svg`, vertical]
 			);

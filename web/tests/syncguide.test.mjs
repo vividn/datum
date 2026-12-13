@@ -5,7 +5,7 @@
 // The widget's own `?` opens it; the Help button on the Sync widget tours the
 // widget instead (da-7dflk), the tour ending in the guide. The welcome's «Syncing your
 // devices» was a third until the welcome became short (da-uzyih.19). Then
-// a walk through the widget as a person takes it — the gear's Sync, Turn on
+// a walk through the widget as a person takes it — the bar's Sync, Turn on
 // sync, a device connecting, its notice, More, and a join link opened in a
 // browser — and every control the guide names (in bold) is one the walk
 // saw, in those words. The guide is the sync kind's, in its registry entry
@@ -14,7 +14,7 @@
 import test, { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp } from './support/app.mjs';
-import { DESKTOP, along, widgetPane } from './support/layout.mjs';
+import { DESKTOP, along, rootTab, widgetPane } from './support/layout.mjs';
 import { nativeCopy, relayed, startRelay, withWallClock } from './support/sync.mjs';
 import { WIDGET } from './support/syncactions.mjs';
 import { until } from './support/until.mjs';
@@ -68,7 +68,7 @@ describe('the sync guide opens from', () => {
 	// Since da-7dflk the Help button, then the widget, tours it, and the tour's «read more» is its guide in the docs.
 	test('the Help button, then the Sync widget: its tour, and nothing in the widget runs', async () => {
 		await shared.solo(async ({ page }) => {
-			await page.locator('.root-bar button.help[data-command="help"]').click();
+			await page.locator('.top-bar button.help[data-command="help"]').click();
 			await page.locator(`${WIDGET} .actions.add`).getByRole('button', { name: 'Add device' }).click();
 			await page.locator('.tour .say').waitFor();
 			assert.equal(await page.locator('.tour').getAttribute('data-do'), null, 'it opened on a step that invites');
@@ -109,9 +109,8 @@ test('every control the guide names is one the widget shows, walked as a person 
 			async (app) => {
 				const { page } = app;
 				await app.goto('/');
-				// Where it is: the gear, then Sync.
-				await page.locator('.root-bar button.gear').click();
-				const sync = page.getByRole('menuitem', { name: 'Sync', exact: true });
+				// Where it is: Sync, a destination on a fresh device's bar (da_ny50xf4t).
+				const sync = rootTab(page, 'sync');
 				await look(sync);
 				await sync.click();
 				const widget = page.locator(WIDGET);
@@ -123,8 +122,6 @@ test('every control the guide names is one the widget shows, walked as a person 
 				named = await place(page).locator('.guide strong').allInnerTexts();
 				await page.keyboard.press('Escape');
 				await place(page).waitFor({ state: 'detached' });
-				await page.locator('.root-bar button.gear').click();
-				await sync.click();
 
 				// Connect a second device: this one named in its settings (da-5wlnr, da-yts41), the QR, and the other device redeeming it.
 				await widget.locator('header button.settings').click();
@@ -150,7 +147,7 @@ test('every control the guide names is one the widget shows, walked as a person 
 				assert.equal(JSON.parse((await app.run(['sync', 'status', '--json'])).stdout).this.label, 'desk');
 				// It joined: the ⚠, and Sync's line with OK.
 				await widget.locator('.notice').getByRole('button', { name: 'OK' }).waitFor();
-				await page.locator('.root-bar').getByRole('button', { name: 'sync notices' }).waitFor();
+				await page.locator('.top-bar').getByRole('button', { name: 'sync notices' }).waitFor();
 				await look(widget);
 				await offer.getByRole('button', { name: 'Done' }).click();
 				await widget.locator('.actions.protect').waitFor();
@@ -184,7 +181,7 @@ test('every control the guide names is one the widget shows, walked as a person 
 				// Each device now lists the other.
 				await until(() => page.locator(`${WIDGET} .grid tbody tr`).count(), (n) => n >= 2);
 			},
-			{ prepare: relayed(relay), viewport: DESKTOP.viewport }
+			{ prepare: relayed(relay), viewport: DESKTOP.viewport, home: null }
 		);
 	} finally {
 		await native.close();

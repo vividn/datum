@@ -24,6 +24,7 @@ import {
 	menuLines,
 	offers,
 	rootMenuButton,
+	rootTab,
 	leaveLayoutMode,
 	saveOpenTab,
 	titles
@@ -379,7 +380,7 @@ describe('the controls', () => {
 			await until(() => isModified(app), (m) => m === false);
 			assert.deepEqual(await layouts(app, 'loadLayout', 'phone'), { ...edited, name: 'phone' });
 			assert.deepEqual(
-				await app.page.locator('.root-bar [role="tab"]').allInnerTexts(),
+				await app.page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((t) => t.dataset.layout)),
 				['phone']
 			);
 			assert.deepEqual(
@@ -531,7 +532,7 @@ describe('Reset layout', () => {
 			// go back to, changed or not.
 			page.once('dialog', (dialog) => dialog.accept('mine'));
 			await chooseRoot(page, 'Save layout as');
-			await page.locator('.root-bar [role="tab"]', { hasText: 'mine' }).waitFor();
+			await rootTab(page, 'mine').waitFor();
 			await manageRoot(page, 'split: a new pane to the left');
 			await leaveLayoutMode(page);
 			const mine = await lines();

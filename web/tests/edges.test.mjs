@@ -140,7 +140,7 @@ describe('extending the dashboard from its edges', () => {
 			await rootMenuButton(page).click();
 			// Unmodified and as it shipped: no Save, Reset or Factory default
 			// (da-bfqw4).
-			assert.deepEqual(await menuLines(page), ['Choose another…', 'Modify', 'Save layout as', 'Reorder ← →', '× Close']);
+			assert.deepEqual(await menuLines(page), ['Choose another…', 'Modify', 'Save layout as', 'Layout settings', 'Reorder ← →', '× Close']);
 			await page.keyboard.press('Escape');
 		});
 	});

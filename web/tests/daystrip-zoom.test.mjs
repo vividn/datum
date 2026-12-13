@@ -269,14 +269,17 @@ const offAxis = (app) =>
 			});
 	});
 
+/** A day short enough that yesterday shows over today on a phone, under its destination bar, and so is drawn. */
+const SELECTED_DAY = 48;
+
 /**
  * The two days' blocks, and today's tea at 11:00, tapped: selected, and focused
  * as a tap focuses. Past a window on the morning, where a box can scroll to it:
  * a mark before the window lies at a negative scroll, which none reaches.
  */
 async function selectTea(app) {
-	await say(app, { dayHeight: 60 });
-	await settledAt(app, 60);
+	await say(app, { dayHeight: SELECTED_DAY });
+	await settledAt(app, SELECTED_DAY);
 	await seedLines(app, [
 		'start work -d -1 -t 2:00',
 		'end work -d -1 -t 4:00',
@@ -344,7 +347,7 @@ test('a pinch down the strip with an entry selected leaves its day where the day
 	await settledRoom(phone, 'selected tall', async (app) => {
 		const box = await selectTea(app);
 		await pinch(app.page, box, 30, 60, undefined, 'y');
-		await settledAt(app, 120);
+		await settledAt(app, SELECTED_DAY * 2);
 		await app.idle();
 		const days = await offAxis(app);
 		assert.equal(days.length, 2, JSON.stringify(days));

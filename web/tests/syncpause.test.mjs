@@ -1,5 +1,5 @@
 // `datum sync pause` in datum.day (da-wlbyx): vividn calls a paused sync
-// risky, so the root bar says so in every tab, and a tap on it resumes.
+// risky, so the top bar says so in every tab, and a tap on it resumes.
 // The database's leader reads the pause with the rest of its sync state and
 // broadcasts it; the tabs draw what they hear.
 
@@ -18,11 +18,11 @@ after(async () => {
 	await stopApp();
 });
 
-const PAUSED = 'nav.root-bar button.paused';
+const PAUSED = 'header.top-bar button.paused';
 
 const run = (tab, argv) => tab.page.evaluate((a) => window.datum.runQuiet(a), argv);
 
-test('a paused sync shows in every tab’s root bar, and a tap resumes it', async () => {
+test('a paused sync shows in every tab’s top bar, and a tap resumes it', async () => {
 	await withApp(
 		async (first) => {
 			// An open chain with this copy its first member: a copy that syncs.

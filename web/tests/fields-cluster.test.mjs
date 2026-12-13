@@ -86,7 +86,8 @@ const offsets = (t) => Object.fromEntries(t.buttons.map((b) => [b.name, [Math.ro
 /** The pills on the input bar, by id. */
 const pills = (page) => page.locator('.prompt-bar .pill').evaluateAll((ps) => ps.map((p) => p.dataset.pill));
 
-const options = (width = 390) => ({ viewport: { width, height: 640 }, clock: todayAt(15), prepare: (context) => context.addInitScript(draft, PAGE) });
+/** 640px of page, and at a phone's width the destination bar's room under it too (da_ny50xf4t). */
+const options = (width = 390) => ({ viewport: { width, height: width <= 720 ? 700 : 640 }, clock: todayAt(15), prepare: (context) => context.addInitScript(draft, PAGE) });
 
 // da-r48y9: a field opened in collect stands its states in the room between
 // its time and its keys, in the rows the fields stand in at rest — vividn,

@@ -31,15 +31,16 @@ import {
 	PHONE,
 	addTab,
 	placeBar,
-	chooser,
 	enterLayoutMode,
 	exactly,
 	fill,
 	leaveLayoutMode,
 	manage,
 	maximizeButton,
+	more,
 	moveBar,
 	pane,
+	rootTab,
 	settled,
 	titles
 } from './support/layout.mjs';
@@ -147,13 +148,10 @@ describe('the maximize badge', () => {
 			await press(page, 'repl');
 			assert.deepEqual(await titles(page), ['cli']);
 
-			await page.locator('.root-bar button[aria-label="open a layout"]').click();
-			await chooser(page).waitFor();
-			await chooser(page).locator('button').filter({ hasText: exactly('stats') }).click();
-			await chooser(page).waitFor({ state: 'detached' });
-			await page.locator('.root-bar [role="tab"][aria-selected="true"]').filter({ hasText: 'stats' }).waitFor();
+			await more(page, 'stats');
+			await rootTab(page, 'stats').and(page.locator('[aria-selected="true"]')).waitFor();
 
-			await page.locator('.root-bar [role="tab"]').filter({ hasText: exactly('main') }).click();
+			await rootTab(page, 'main').click();
 			await settled(page);
 			assert.deepEqual(await titles(page), SIX);
 			assert.equal(await pressed(page), 0);

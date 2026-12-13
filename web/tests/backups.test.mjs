@@ -1,5 +1,5 @@
 // «Backups» (da-9ow8m, #lib/backups.ts, layout/BackupsWidget.svelte): the
-// gear's place of Tower of Hanoi plans (da-ea5q2), driven here against `memory` — a
+// settings' place of Tower of Hanoi plans (da-ea5q2), driven here against `memory` — a
 // bucket in the tab, offered on the DEBUG database alone (vremya on #217),
 // which is why the plan tests open `?db=DEBUG`. The S3 destination is
 // s3.test.mjs's. Every number the widget shows is the CLI's, so what is asserted
@@ -8,7 +8,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, PHONE } from './support/layout.mjs';
+import { DESKTOP, PHONE, settingsDoor } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -23,10 +23,9 @@ const DEBUG = { ...PHONE, query: '?db=DEBUG' };
 const rootTabs = (page) =>
 	page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((b) => b.textContent.replace('•', '').trim()));
 
-/** The gear's «Backups»: its place, as a tab. */
+/** Settings' «Backups» (the gear's until da_ny50xf4t): its place, as a tab. */
 async function openSheet(page) {
-	await page.locator('.root-bar button.gear').click();
-	await page.getByRole('menuitem', { name: 'Backups', exact: true }).click();
+	await settingsDoor(page, 'Backups');
 	const sheet = page.locator('section.pane[data-title="backups"]');
 	await sheet.locator('.backups').waitFor();
 	// In front and at rest: a tab's pane is drawn titled as it slides in
@@ -58,7 +57,7 @@ async function addPlan(sheet, name, bucket) {
 const ageOf = (plan, n) => plan.locator(`li[data-slot="${n}"] .age`).innerText();
 
 describe('«Backups»', () => {
-	test('is the gear’s, a place: a tab beside this one, which back closes; the root tab menu has no export backup…', async () => {
+	test('is settings’, a place: a tab beside this one, which back closes; the root tab menu has no export backup…', async () => {
 		await withApp(async ({ page, errors }) => {
 			const [first, ...rest] = await rootTabs(page);
 			const sheet = await openSheet(page);

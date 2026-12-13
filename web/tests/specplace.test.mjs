@@ -7,18 +7,17 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { ON_COLLECT, sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, PHONE } from './support/layout.mjs';
+import { DESKTOP, PHONE, rootTab } from './support/layout.mjs';
 import { FIELD_FORM, NAMING, leaveField, openField, pickImage, setupCommand, setupCommands } from './support/field.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
 after(stopApp);
 
-const rootTabs = (page) =>
-	page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((b) => b.textContent.replace('•', '').trim()));
+/** The root tabs' layouts, in order: a tab's word is its destination's (da_ny50xf4t), setup's «Fields». */
+const rootTabs = (page) => page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((b) => b.dataset.layout));
 
-const shown = (page) =>
-	page.locator('.root-bar [role="tab"][aria-selected="true"]').evaluate((b) => b.textContent.replace('•', '').trim());
+const shown = (page) => page.locator('.root-bar [role="tab"][aria-selected="true"]').evaluate((b) => b.dataset.layout);
 
 const described = async (app, field) => JSON.parse((await app.run(['setup', field, '--json'])).stdout).description;
 
@@ -124,11 +123,10 @@ describe('a typed `setup F`', () => {
 			async (app) => {
 				const { page } = app;
 				await app.run(['track', 'tea', '--verb', 'occur']);
-				const tab = (name) => page.locator('.root-bar [role="tab"]', { hasText: name });
-				await tab('setup').click();
+				await rootTab(page, 'setup').click();
 				await until(() => shown(page), (t) => t === 'setup');
-				await tab('collection').click();
-				await until(() => shown(page), (t) => t === 'collection');
+				await rootTab(page, 'collect').click();
+				await until(() => shown(page), (t) => t === 'collect');
 				// A root tab that is the widget alone has no pane host around it: the form is what is kept.
 				await page.locator(`.tab-body.behind ${FIELD_FORM}`).waitFor({ state: 'attached' });
 				// Typed in the bar, which collect's page has; its CLI widget, where `submit` waits for the echo, it has not.

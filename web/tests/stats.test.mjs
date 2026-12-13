@@ -472,10 +472,11 @@ describe('/stats', () => {
 				assert.ok(fit.headRows <= 2, `the head is ${fit.headRows} lines`);
 				assert.deepEqual(app.errors, []);
 			},
-			// 300px, and the 18px the pane's frame takes since a tab of one
-			// widget draws it in a pane of its own (da-7nh4l): the claim is the
-			// widget's, in the box it is given.
-			{ viewport: { width: 390, height: 318 } }
+			// 300px, the 18px the pane's frame takes since a tab of one widget
+			// draws it in a pane of its own (da-7nh4l), and the destination bar
+			// under the input (da_ny50xf4t): the claim is the widget's, in the
+			// box it is given.
+			{ viewport: { width: 390, height: 373 } }
 		);
 	});
 });

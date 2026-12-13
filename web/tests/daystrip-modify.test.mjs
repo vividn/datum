@@ -15,7 +15,7 @@ import { finger } from './support/press.mjs';
 import { DESKTOP, PHONE, chooseRoot, leaveWidget, modifyWidget, pane, rootMenuButton } from './support/layout.mjs';
 import { pillsOf } from './support/nowaxes.mjs';
 import { until } from './support/until.mjs';
-import { following, heard, modifyingStrip, settledAt, stripPane, toggleFreeze, valueOf, widthOf } from './support/daystrip.mjs';
+import { heard, modifyingStrip, settledAt, stripPane, toggleFreeze, valueOf, widthOf } from './support/daystrip.mjs';
 
 before(startApp);
 after(stopApp);
@@ -226,7 +226,9 @@ describe('the dayview in modify mode', () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			const id = await opened(app);
-			const free = await following(app);
+			// What the strip follows at, read off it: `following` rounds the strip's clientHeight, a pixel off
+			// where the box is a fraction of one (the top bar is, da_ny50xf4t).
+			const free = await valueOf(app);
 			await modifyingStrip(app, async () => {
 				await pull(page, '.today-line', 0, -30, false);
 				await until(() => valueOf(app), (v) => v === free + 30);

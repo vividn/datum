@@ -41,13 +41,13 @@ const PAGE_GUIDE = `datum.day is a page of widgets: each draws something of your
 
 ## Tabs
 
-The tabs along the top are your pages. Tap one to open it; on a phone, swipe sideways anywhere on the page to go to the next. With **Wrap tabs when swiping** in the gear's **Settings**, a swipe past the last tab goes to the first. Drag a tab sideways to move it (on a phone, hold it still first). A tab in italics was opened by a link and closes when you leave it; its menu's **Keep tab** keeps it. An orange dot on a tab says its layout changed and is not saved.
+The bar of tabs, at the foot of a phone and down the left of a wider screen, holds your pages: Home, Fields, Collect, Analyze, Sync and any you keep. Tap one to open it; tap the one open for its menu, where its **Layout settings** name it, give it an icon and hide the command line on it. On a phone, swipe sideways anywhere on the page to go to the next. With **Wrap tabs when swiping** in **Settings**, a swipe past the last tab goes to the first. Drag a tab along the bar to move it (on a phone, hold it still first). A tab in italics is not kept and closes when you leave it; its menu's **Keep on bottom** keeps it. An orange dot on a tab says its layout changed and is not saved.
 
-**+** at the end adds a tab: a widget on its own, a layout you saved, or **New layout**, which asks for a name and starts empty.
+**More**, always last, opens everything else: **Settings**, the docs, the backups, a widget on its own, a layout you saved, or **New layout**, which asks for a name and starts empty.
 
-## The gear and Help
+## Settings and Help
 
-The gear holds **Backups**, **Sync** and **Settings**, each opening a place of its own (a modal on a desktop, a tab on a phone), then **Reset default layouts**, which puts datum's own tabs back as they shipped and leaves the layouts you saved alone, and the version.
+**Settings**, under More, holds **Backups** and **Sync**, each opening a place of its own (a modal on a desktop, a tab on a phone), signing in, **Reset default layouts**, which puts datum's own tabs back as they shipped and leaves the layouts you saved alone, and the version.
 
 **(?)** is Help. Press it, then tap anything: a command, a pill or a control is explained instead of used, here, and a widget starts its tour. Press it twice for this page. Escape lets it go.
 

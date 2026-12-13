@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
 import { type } from './support/fields.mjs';
 import { until } from './support/until.mjs';
+import { settingsDoor } from './support/layout.mjs';
 import { devices } from 'playwright';
 
 before(startApp);
@@ -14,20 +15,12 @@ after(stopApp);
 
 const BERLIN = { timezone: 'Europe/Berlin', viewport: { width: 1280, height: 900 } };
 const PHONE = { timezone: 'Asia/Tokyo', clock: Date.parse('2026-06-01T03:00:00Z'), device: devices['iPhone 12'] };
-const GEAR = '.root-bar button.gear';
-const ITEM = '[role="menu"][aria-label="settings"] button';
-const PLACE = 'dialog.sheet[data-place="settings"]';
-
 const held = async (app) => JSON.parse((await app.run(['fields', 'timezone', '--json'])).stdout)[0].zone;
 
-/** The settings place's timezone button: the gear's «Settings» opens it, a modal on a desktop (da-99g5q). */
+/** The settings place's timezone button: More's «settings» opens it, a tab on a desktop too (da_ny50xf4t). */
 async function item(page) {
-	await page.locator(GEAR).click();
-	await page.locator(ITEM).first().waitFor();
-	const setting = (await page.locator(ITEM).allInnerTexts()).find((t) => /timezone|Wrap tabs/.test(t));
-	assert.equal(setting, undefined, 'the gear still holds a setting');
-	await page.locator(ITEM).filter({ hasText: /^Settings$/ }).click();
-	const it = page.locator(`${PLACE} button[data-setting="timezone"]`);
+	await settingsDoor(page);
+	const it = page.locator('section.pane[data-title="settings"] button[data-setting="timezone"]');
 	await it.waitFor();
 	return it;
 }
@@ -49,8 +42,6 @@ test("Settings' timezone button logs the device's zone, and again IGNORED, and s
 		const state = JSON.parse((await app.run(['fields', 'timezone', '--json'])).stdout)[0];
 		assert.equal(state.ignored, true);
 		await until(() => it.textContent(), (label) => label.trim() === 'Track timezone (Europe/Berlin)');
-		await page.keyboard.press('Escape');
-		await page.locator(PLACE).waitFor({ state: 'detached' });
 	}, BERLIN);
 });
 

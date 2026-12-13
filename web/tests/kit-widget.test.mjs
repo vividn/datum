@@ -63,8 +63,8 @@ test('the chores kit’s chorelist: drawn as the CLI answers, a tap logs the cho
 		// Offered here, in the open database's Change Widget.
 		assert.deepEqual(await kitOffers(page), ['kit:chores chore list']);
 
-		// The kit's layout places it; chosen from the root bar's `+`.
-		await page.locator('.root-bar button.add').first().click();
+		// The kit's layout places it; chosen from the root bar's More.
+		await page.locator('nav.root-bar button.more').click();
 		await chooser(page).locator('button.layout[data-source="kit:chores"]').click();
 		await chooser(page).waitFor({ state: 'detached' });
 		const row = page.locator('.kit-widget[data-widget="chorelist"] button.row', { hasText: 'vacuum' });

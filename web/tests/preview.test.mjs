@@ -12,7 +12,7 @@
 //
 // So a preview is a tab that is none of this device's business. It is drawn
 // in italics, it is written NOWHERE — not the open list, not a draft, not
-// the store — and a reload has never heard of it. `Keep tab` in its menu is
+// the store — and a reload has never heard of it. `Keep on bottom` in its menu is
 // the one door out, and it is a save under the name.
 //
 // Every assertion here is about a WRITE: what this device's layout storage
@@ -31,6 +31,7 @@ import {
 	layoutStorage,
 	leaveLayoutMode,
 	manageRoot,
+	rootTab,
 	settled,
 	takeRoom,
 	titles
@@ -44,15 +45,16 @@ const DESKTOP = { viewport: { width: 1280, height: 900 } };
 /** The day frame's panes, which is what a room seeded from `main` draws. */
 const DAY = ['dayview', 'cli', 'nowview', 'tail', 'custom', 'collect'];
 
+// By the layout each holds, which a destination's word is not (da_ny50xf4t).
 const rootTabs = (page) =>
 	page
 		.locator('.root-bar [role="tab"]')
-		.evaluateAll((all) => all.map((b) => b.textContent.replace('•', '').trim()));
+		.evaluateAll((all) => all.map((b) => b.dataset.layout));
 
 const activeRootTab = (page) =>
 	page
 		.locator('.root-bar [role="tab"][aria-selected="true"]')
-		.evaluate((b) => b.textContent.replace('•', '').trim());
+		.evaluate((b) => b.dataset.layout);
 
 /** The root tabs drawn in ITALICS, as the browser resolves the style. */
 const italic = (page) =>
@@ -61,7 +63,7 @@ const italic = (page) =>
 		.evaluateAll((all) =>
 			all
 				.filter((b) => getComputedStyle(b).fontStyle === 'italic')
-				.map((b) => b.textContent.replace('•', '').trim())
+				.map((b) => b.dataset.layout)
 		);
 
 const layouts = (app, fn, ...args) =>
@@ -126,7 +128,7 @@ describe('a preview tab', () => {
 		// app has no preview to find.
 		await a.goto('/t-2?from=main');
 		assert.deepEqual(await rootTabs(page), ['main', 't-2']);
-		await page.locator('.root-bar [role="tab"]', { hasText: 'main' }).click();
+		await rootTab(page, 'main').click();
 		await until(() => activeRootTab(page), (t) => t === 'main');
 		assert.equal(await page.evaluate(() => window.datum.shell.openPreview('t-2', 'main')), null);
 		assert.deepEqual(await rootTabs(page), ['main', 't-2']);
@@ -178,7 +180,7 @@ describe('a preview tab', () => {
 		assert.notDeepEqual(moved, day, 'the drag moved nothing');
 
 		// `main` itself, behind the other tab, is the tree it always was.
-		await page.locator('.root-bar [role="tab"]', { hasText: 'main' }).click();
+		await rootTab(page, 'main').click();
 		await until(() => activeRootTab(page), (t) => t === 'main');
 		assert.deepEqual(await titles(page), DAY);
 		assert.deepEqual(await cellExtents(page, 'column'), day, 'the drag moved main’s own border');
@@ -190,7 +192,7 @@ describe('a preview tab', () => {
 		);
 
 		// The preview still holds the edit — it lives as long as the page does.
-		await page.locator('.root-bar [role="tab"]', { hasText: 't-4' }).click();
+		await rootTab(page, 't-4').click();
 		await until(() => activeRootTab(page), (t) => t === 't-4');
 		assert.deepEqual(await cellExtents(page, 'column'), moved);
 		await clean();
@@ -260,7 +262,7 @@ describe('a preview tab', () => {
 	});
 });
 
-describe('Keep tab', () => {
+describe('Keep on bottom', () => {
 	test('makes the preview real: a layout of the reader’s own, in the open list, past a reload, and the italics go', async () => {
 		const a = await app();
 		await a.solo();
@@ -268,7 +270,7 @@ describe('Keep tab', () => {
 		await a.room('t-6');
 		assert.deepEqual(await italic(page), ['t-6']);
 
-		await chooseRoot(page, 'Keep tab');
+		await chooseRoot(page, 'Keep on bottom');
 		await until(() => italic(page), (i) => i.length === 0);
 
 		const listed = (await layouts(a, 'listLayouts')).filter((l) => l.name === 't-6');
@@ -307,17 +309,18 @@ describe('Keep tab', () => {
 			await page.evaluate(() => window.datum.mode.accept());
 			return seen;
 		};
-		assert.ok(!(await items()).includes('Keep tab'), 'main is offered Keep tab');
+		assert.ok(!(await items()).includes('Keep on bottom'), 'main is offered Keep on bottom');
 
 		await a.room('t-7');
 		const menu = await items();
-		assert.ok(menu.includes('Keep tab'), `the preview is not offered Keep tab: ${menu}`);
-		// `Keep tab` WRITES the tab down, so it stays with the other acts
-		// that write, after the layout's acts; then the tab's Reorder and
+		assert.ok(menu.includes('Keep on bottom'), `the preview is not offered Keep on bottom: ${menu}`);
+		// `Keep on bottom` WRITES the tab down, so it stays with the other acts
+		// that write, after the layout's acts and its settings; then the tab's Reorder and
 		// Close, the preview's other answer (da-xamd), last in the name's
 		// menu since da-bfqw4 as in layout mode's.
-		assert.equal(menu.at(-4), 'Save layout as', `${menu}`);
-		assert.equal(menu.at(-3), 'Keep tab', `${menu}`);
+		assert.equal(menu.at(-5), 'Save layout as', `${menu}`);
+		assert.match(menu.at(-4), /^Layout settings/, `${menu}`);
+		assert.equal(menu.at(-3), 'Keep on bottom', `${menu}`);
 		assert.match(menu.at(-2), /^Reorder/, `${menu}`);
 		assert.match(menu.at(-1), /Close$/, `${menu}`);
 		assert.match((await manage()).at(-1), /Close tab$/);

@@ -10,7 +10,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
-import { ONE_PANE } from './support/layout.mjs';
+import { ONE_PANE, settingsDoor } from './support/layout.mjs';
 
 before(startApp);
 after(stopApp);
@@ -119,15 +119,14 @@ describe('the wasi CLI', () => {
 
 	// Insurance before sync (vividn, 2026-09-10): the one copy of the data that
 	// is not in this browser. One command, handed over as a file — from the
-	// gear's «Backups» since da-9ow8m, and as a download where the browser
+	// gear's «Backups» since da-9ow8m, the settings widget's since da_ny50xf4t, and as a download where the browser
 	// has no SAVE picker (which this one is made not to have).
 	test('«Save a backup file» hands over `db backup -` as a file `db restore` reads', async () => {
 		await onSeam(async (app) => {
 			assert.equal((await app.run(['occur', 'coffee', '-t', '0700'])).code, 0);
 			// An own property over the prototype's, taken away again below.
 			await app.page.evaluate(() => (window.showSaveFilePicker = undefined));
-			await app.page.locator('.root-bar button.gear').click();
-			await app.page.getByRole('menuitem', { name: 'Backups', exact: true }).click();
+			await settingsDoor(app.page, 'Backups');
 			const [download] = await Promise.all([
 				app.page.waitForEvent('download'),
 				app.page.locator('section.pane[data-title="backups"] button[data-backup="save"]').click()

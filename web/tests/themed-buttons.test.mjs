@@ -13,7 +13,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { ready, startApp, stopApp, withApp } from './support/app.mjs';
-import { PHONE, exactly, leaveWidget, menuButton, modifyWidget } from './support/layout.mjs';
+import { PHONE, leaveWidget, menuButton, modifyWidget, rootTab } from './support/layout.mjs';
 
 before(startApp);
 after(stopApp);
@@ -42,8 +42,6 @@ const unthemed = (page) =>
 			.map(({ b, bg }) => `${b.closest('[data-title]')?.dataset.title ?? 'page'}: ${b.getAttribute('aria-label') ?? b.textContent.trim()} (${bg})`);
 	});
 
-const rootTab = (page, name) => page.locator('.root-bar [role="tab"]').filter({ hasText: exactly(name) });
-
 test('no button draws the browser default background, or white, in the shell, the docs, collect, setup and the menus', async () => {
 	await withApp(
 		async (app) => {
@@ -68,7 +66,7 @@ test('no button draws the browser default background, or white, in the shell, th
 			await look('the docs, on basics.md');
 
 			// Collect at rest, its time section open, and each of its options out.
-			await rootTab(page, 'collection').click();
+			await rootTab(page, 'collect').click();
 			await page.locator('article.doc').waitFor({ state: 'hidden' });
 			const when = page.locator('section.pane[data-title="collect"] [data-when]');
 			await page.locator('section.pane[data-title="collect"] [data-when-clock]').waitFor();
@@ -102,7 +100,7 @@ test('no button draws the browser default background, or white, in the shell, th
 			// The setup widget.
 			await rootTab(page, 'setup').click();
 			await page.locator('section.pane[data-title="setup"]').waitFor();
-			await page.locator('.root-bar [role="tab"][aria-selected="true"]').filter({ hasText: exactly('setup') }).waitFor();
+			await page.locator('.root-bar [role="tab"][aria-selected="true"][data-layout="setup"]').waitFor();
 			await look('setup');
 
 			assert.deepEqual(found, []);

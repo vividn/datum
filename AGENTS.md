@@ -254,7 +254,7 @@ or `edit` does (da-h8k9q). It changes no
 other entry. Its band defaults to very thin at the top of the day, over every
 lane, in dayview and nowview alike (`PresentationSpec::resolve_position`), until
 its spec places it; `fields` hides it `IGNORED` as any field, says `never_false`,
-so its picker draws no `end`, and says the `zone` it holds, which datum.day's Settings place's «Track timezone» (the gear's «Settings») reads: opt in, a click
+so its picker draws no `end`, and says the `zone` it holds, which datum.day's Settings place's «Track timezone» (More's «settings») reads: opt in, a click
 logs the device's zone, the next logs `IGNORED`.
 
 Where it holds a zone, an entry is in the field's zone at its instant, past or
@@ -593,7 +593,7 @@ laid out the same way.
   or renderer in TypeScript — every pane, the widget bar (`fields --json`),
   the tail table (`tail --json`'s `columns` and, for its state cell alone,
   that row's three state values), /now (`now --bare`) and the
-  gear's «Backups» (`db backup -`, and plans' `db backup --to` into a
+  Settings' «Backups» (`db backup -`, and plans' `db backup --to` into a
   process's `/data/stage`, whose files a `run` hands in and gets back)
   are CLI commands through `run(argv)`. The CLI decides what is drawn, and
   the page may draw what it decided (vividn agreed, 2026-10-26, da-0e06p):
@@ -653,8 +653,10 @@ laid out the same way.
   which a stored layout still opens as it) is that history as a pane, and
   a root tab that is the CLI alone (`/cli`, `/repl`) draws no output
   section at all: the widget is the output there.
-- The root tab bar (`#lib/layout/RootBar.svelte`, da-mt32t) is the top of the screen, over the
-  page: from the left the gear, help, the tabs and `+`, and what sync says on the right.
+- The root tabs are a bar of destinations (`#lib/layout/RootBar.svelte`, da_ny50xf4t): at a phone's foot,
+  under the input bar, a rail down a wide screen's left, More always last (the chooser; what it opens is a
+  place until «Keep on bottom»). Over the page a top bar: «datum v…», beta, help, and status on the right.
+  A layout's `icon` and `input: false` (no input bar, Home's) are root keys, saved as `tall` is.
 - THE SCROLLBACK STANDS IN COLUMNS (`#lib/scrollback.ts`) in the CLI
   widget; the bar's log is one command a line (CliScrollback's `lines`, da-0b2vy) — the aim:
   "the output of a single entry should be narrow enough to comfortably fit
@@ -790,7 +792,7 @@ laid out the same way.
   draft this device keeps, a reload too, the tab's dot until its Save),
   ↺ or Escape resets. Every widget is `inert` and dimmed meanwhile
   (TabBody's `still`), as are the bar but for its pill and the other
-  tabs, the `+` and the gear, which only drag. A pane of several tabs has
+  tabs and More, which only drag. A pane of several tabs has
   no `×`: its `⋯`'s Close tab closes one (da-k5hu5). ONE MODE AT TWO
   SCOPES (da-k5hu5): a hold on a pane's MAXIMIZE in normal mode — the app's
   one hold, `web/src/lib/hold.ts`, a right click its desktop twin — enters
