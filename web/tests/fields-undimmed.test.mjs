@@ -20,7 +20,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { inWorker, seedLines, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP } from './support/layout.mjs';
+import { DESKTOP, rootTab } from './support/layout.mjs';
 
 before(startApp);
 after(stopApp);
@@ -92,7 +92,6 @@ function watchDim() {
 const dimmed = (page) => page.evaluate(() => ((window.__dimStop = true), [...new Set(window.__dim)]));
 
 const button = (page, field) => page.locator(`section.pane[data-title="collect"] button[data-field="${field}"]`);
-const rootTab = (page, name) => page.locator('.root-bar [role="tab"]', { hasText: name });
 /** Whether the press on tea was taken: one click logs a moment on its tap (da-gra0z), tea's second entry. */
 const taken = async (app) => JSON.parse((await app.run(['tail', 'tea', '--json'])).stdout).rows.length === 2;
 

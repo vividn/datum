@@ -43,6 +43,8 @@ export interface Reordering {
 	 * to the browser.
 	 */
 	hold?: (tab: HTMLElement) => boolean;
+	/** The tabs run down the strip (the side rail) rather than across it: a drag reads and moves along y, not x. */
+	vertical?: boolean;
 }
 
 export function reorders(node: HTMLElement, spec: Reordering) {
@@ -63,13 +65,17 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 	let to = -1;
 
 	const all = () => [...node.querySelectorAll<HTMLElement>(held.tabs)];
+	/** Along the strip: the pointer's coordinate, the strip's scroll, a box's start and length. */
+	const along = (e: PointerEvent) => (held.vertical ? e.clientY : e.clientX);
+	const scrolled = () => (held.vertical ? node.scrollTop : node.scrollLeft);
+	const span = (r: DOMRect) => (held.vertical ? [r.top, r.height] : [r.left, r.width]);
 
 	function down(event: PointerEvent) {
 		if (press || event.button !== 0) return;
 		const tab = (event.target as Element).closest<HTMLElement>(held.tabs);
 		if (!tab || !node.contains(tab)) return;
-		x = event.clientX;
-		press = { id: event.pointerId, x, y: event.clientY, scroll: node.scrollLeft, tab, from: all().indexOf(tab) };
+		x = along(event);
+		press = { id: event.pointerId, x: event.clientX, y: event.clientY, scroll: scrolled(), tab, from: all().indexOf(tab) };
 		to = press.from;
 		const touch = event.pointerType === 'touch';
 		timer = setTimeout(() => {
@@ -96,8 +102,8 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 
 	function move(event: PointerEvent) {
 		if (!press || event.pointerId !== press.id) return;
-		x = event.clientX;
-		const far = Math.hypot(x - press.x, event.clientY - press.y) > SLOP;
+		x = along(event);
+		const far = Math.hypot(event.clientX - press.x, event.clientY - press.y) > SLOP;
 		wandered ||= far;
 		if (!dragging) {
 			if (!far) return;
@@ -111,11 +117,12 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 	/** The tab under the pointer, and where it would land: past the middle of each other tab. */
 	function track() {
 		if (!press) return;
-		press.tab.style.transform = `translateX(${x - press.x + node.scrollLeft - press.scroll}px)`;
+		const from = held.vertical ? press.y : press.x;
+		press.tab.style.transform = `translate${held.vertical ? 'Y' : 'X'}(${x - from + scrolled() - press.scroll}px)`;
 		const others = all().filter((t) => t !== press?.tab);
 		to = others.filter((t) => {
-			const r = t.getBoundingClientRect();
-			return r.left + r.width / 2 < x;
+			const [start, length] = span(t.getBoundingClientRect());
+			return start + length / 2 < x;
 		}).length;
 		const still = to === press.from;
 		others.forEach((t, i) => {
@@ -127,10 +134,11 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 
 	/** Near an end of the strip, it scrolls that way, a frame at a time. */
 	function edge() {
-		const r = node.getBoundingClientRect();
-		const by = x < r.left + EDGE ? -STEP : x > r.right - EDGE ? STEP : 0;
+		const [start, length] = span(node.getBoundingClientRect());
+		const by = x < start + EDGE ? -STEP : x > start + length - EDGE ? STEP : 0;
 		if (by) {
-			node.scrollLeft += by;
+			if (held.vertical) node.scrollTop += by;
+			else node.scrollLeft += by;
 			track();
 		}
 		frame = requestAnimationFrame(edge);

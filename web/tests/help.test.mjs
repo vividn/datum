@@ -131,7 +131,7 @@ describe('the Help button', () => {
 			// Armed, the bar is its base row again, for the next tap to find.
 			await help(page).click();
 			await commands(page).locator('button[data-menu="settings"]').waitFor();
-			assert.equal(await page.locator('.root-bar button.help[aria-pressed="true"]').count(), 1, 'Help is not armed');
+			assert.equal(await page.locator('.top-bar button.help[aria-pressed="true"]').count(), 1, 'Help is not armed');
 			// A submenu opened while armed is no question: the tap passes, and Help stays armed.
 			await commands(page).locator('button[data-menu="settings"]').click();
 			assert.equal(await help(page).getAttribute('aria-pressed'), 'true');
@@ -232,15 +232,14 @@ describe('the Help button', () => {
 		});
 	});
 
-	// da-ftj39: the top bar's controls carry their own `data-help`, read
+	// da-ftj39: the root bar's controls carry their own `data-help`, read
 	// before the general help a tap on anything unknown gets.
-	test('then a top bar control: its own help, not `datum help`', async () => {
+	test('then a root bar control: its own help, not `datum help`', async () => {
 		await onPage(async ({ page }) => {
 			const bar = page.locator('.root-bar');
 			for (const control of [
 				bar.locator('[role="tab"][aria-selected="true"]'),
-				bar.locator('button.add'),
-				bar.locator('button.gear')
+				bar.locator('button.more')
 			]) {
 				const title = await control.getAttribute('title');
 				const lines = await explain(page, control, title);
@@ -413,7 +412,7 @@ describe('a help page', () => {
 // button on every page, one with no commands widget too. vividn, 2026-10-14:
 // «even when the command widget is not visible».
 describe('the root bar (?)', () => {
-	const asks = (page) => page.locator('.root-bar button.help[data-command="help"]');
+	const asks = (page) => page.locator('.top-bar button.help[data-command="help"]');
 	const bare = JSON.stringify(along('column', widgetPane('welcome', 'welcome'), widgetPane('bar', 'widgetbar')));
 
 	test("with no commands widget: pressed it reads «(click on something)» until Escape disarms; then a pane's frame explains its widget, and twice the general help", async () => {

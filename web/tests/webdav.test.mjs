@@ -5,6 +5,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
+import { settingsDoor } from './support/layout.mjs';
 import { LOGIN, startWebDav } from './support/webdav.mjs';
 
 let dav;
@@ -18,8 +19,7 @@ after(async () => {
 });
 
 async function openSheet(page) {
-	await page.locator('.root-bar button.gear').click();
-	await page.getByRole('menuitem', { name: 'Backups', exact: true }).click();
+	await settingsDoor(page, 'Backups');
 	const sheet = page.locator('section.pane[data-title="backups"]');
 	await sheet.locator('.backups').waitFor();
 	await sheet.locator('select[data-plan-field="kind"]').selectOption('webdav');

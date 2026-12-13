@@ -16,6 +16,7 @@ import { inWorker, startApp, stopApp, withApp } from './support/app.mjs';
 import { backup, countOf, nativeCopy, relayed, startRelay, verifyOf, withWallClock } from './support/sync.mjs';
 import { AT_DATUM_DAY, WIDGET, authenticator, manage } from './support/syncactions.mjs';
 import { pkarrRelay } from './support/pkarr.mjs';
+import { settingsDoor } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 import { resolveLibAsSource } from './support/libhook.mjs';
 
@@ -1005,15 +1006,13 @@ describe('signing in to sync with a passkey', () => {
 		}, { ...AT_DATUM_DAY, home: null, prepare: pkarr.prepare });
 	});
 
-	test('the gear signs in with the welcome’s sign-in: «Sign in with a passkey» while signed out, asking the passkey once, then «Signed in», which opens Sync signed in to the same account; the relay listing no chain of it, the bar says so as the welcome does, and listing one held here, the bar and the Sync widget say so (da-bdoxu, da-g98tf, da-0u543)', async () => {
+	test('Settings signs in with the welcome’s sign-in: «Sign in with a passkey» while signed out, asking the passkey once, then «Signed in», which opens Sync signed in to the same account; the relay listing no chain of it, Settings says so as the welcome does, and listing one held here, Settings and the Sync widget say so (da-bdoxu, da-g98tf, da-0u543)', async () => {
 		const pkarr = pkarrRelay();
 		await withWallClock(async (app) => {
 			const { page } = app;
-			const gear = async () => {
-				await page.locator('.root-bar button.gear').click();
-				await page.locator('[role="menu"]').waitFor();
-			};
-			const item = (name) => page.locator('[role="menu"]').getByRole('menuitem', { name, exact: true });
+			// The gear's doors are the settings widget's (da_ny50xf4t).
+			const settings = page.locator('section.pane[data-title="settings"]');
+			const door = (name) => settings.getByRole('button', { name, exact: true });
 			// The account's passkey, made in Sync, then signed out of.
 			await authenticator(page, { hasPrf: true });
 			await page.evaluate(() => window.datum.shell.openPlace('sync'));
@@ -1023,35 +1022,32 @@ describe('signing in to sync with a passkey', () => {
 			await forget(page);
 			await page.evaluate(() => window.datum.shell.open('welcome'));
 			const calls = await countCalls(page);
-			await gear();
-			assert.equal(await item('Signed in').count(), 0);
-			await item('Sign in with a passkey').click();
-			await page.locator('[role="menu"]').waitFor({ state: 'detached' });
+			await settingsDoor(page);
+			assert.equal(await door('Signed in').count(), 0);
+			await door('Sign in with a passkey').click();
 			await until(() => page.evaluate(() => localStorage.getItem('datum.account')), Boolean);
 			assert.deepEqual(await calls(), { get: 1, create: 0 });
-			// Signed in, the item says so and offers no sign-in.
-			await gear();
-			assert.equal(await item('Sign in with a passkey').count(), 0);
-			await item('Signed in').click();
+			// The relay listed no chain of the account's: Settings says so, as the welcome does (da-g98tf).
+			const said = await settings.locator('.doors .failure').innerText();
+			assert.ok(said.includes('Use login key as admin') && said.includes('Renew with passkey'), said);
+			// Signed in, the door says so and offers no sign-in.
+			await door('Signed in').waitFor();
+			assert.equal(await door('Sign in with a passkey').count(), 0);
+			await door('Signed in').click();
 			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
 			assert.equal(await page.locator(`${WIDGET} .signed-in`).getAttribute('title'), key);
-			// The relay listed no chain of the account's: the bar's line says so, as the welcome does (da-g98tf).
-			const said = await page.locator('.root-bar .error').innerText();
-			assert.ok(said.includes('Use login key as admin') && said.includes('Renew with passkey'), said);
 
-			// A chain of the account's here, listed on the relay: signing in again says what it listed, the bar
+			// A chain of the account's here, listed on the relay: signing in again says what it listed, Settings
 			// and the Sync widget alike, and no error (da-0u543).
 			assert.equal((await act(app, ['sync', 'new-invite'])).code, 0);
 			await settled(app);
 			assert.equal(pkarr.held.size, 1);
 			const here = 'Your account lists 1 chain: datum is already here.';
 			await forget(page);
-			// The Sync place is a sheet over the bar: the gear is reached from the welcome.
 			await page.evaluate(() => window.datum.shell.open('welcome'));
-			await gear();
-			await item('Sign in with a passkey').click();
-			await until(() => page.locator('.root-bar .said').innerText().catch(() => ''), (t) => t === here);
-			assert.equal(await page.locator('.root-bar .error').count(), 0);
+			await settingsDoor(page, 'Sign in with a passkey');
+			await until(() => settings.locator('.doors [role="status"]').innerText().catch(() => ''), (t) => t === here);
+			assert.equal(await settings.locator('.doors .failure').count(), 0);
 			await page.evaluate(() => window.datum.shell.openPlace('sync'));
 			await forget(page);
 			await account(page).getByRole('button', { name: 'Sign in with a passkey' }).click();

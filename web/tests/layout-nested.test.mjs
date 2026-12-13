@@ -36,8 +36,10 @@ import {
 	menuButton,
 	manageRoot,
 	menuLines,
+	more,
 	pane,
 	rootMenuButton,
+	rootTab,
 	settled,
 	titles,
 	widgetPane
@@ -77,7 +79,7 @@ const dotted = async (holder) => (await holder.locator(':scope > :is(.titlebar, 
 
 /** Whether the root bar's tab for `name` wears it. */
 const rootDotted = async (page, name) =>
-	(await page.locator(`.root-bar [role="tab"].modified`).filter({ hasText: name }).count()) > 0;
+	(await page.locator(`.root-bar [role="tab"].modified[data-layout="${name}"]`).count()) > 0;
 
 /** Open a copy's own menu and choose an item by its words, in either mode. */
 async function act(page, label, holder = copy(page)) {
@@ -332,11 +334,11 @@ describe('a widget chosen for a tab that holds a layout', () => {
 			await layouts(app, 'saveLayout', MINE);
 			const before = await layouts(app, 'loadLayout', 'mine');
 
-			// The root bar's `+`: `mine` as a second root tab.
-			await page.locator('.root-bar button[aria-label="open a layout"]').click();
-			await chooser(page).locator('button').filter({ hasText: exactly('mine') }).click();
-			await chooser(page).waitFor({ state: 'detached' });
-			await page.locator('.root-bar [role="tab"]', { hasText: 'mine' }).waitFor();
+			// More, and its «Keep on bottom»: `mine` as a second root tab.
+			await more(page, 'mine');
+			await rootTab(page, 'mine').and(page.locator('[aria-selected="true"]')).waitFor();
+			await settled(page);
+			await chooseRoot(page, 'Keep on bottom');
 			await settled(page);
 
 			// `mine` is the name open above the tab, and `tail` is not it:
@@ -352,7 +354,7 @@ describe('a widget chosen for a tab that holds a layout', () => {
 			await chooser(page).waitFor({ state: 'detached' });
 			// The built-in is READ before it lands (`resolve`), so the tab
 			// changes a beat after the modal closes.
-			await page.locator('.root-bar [role="tab"]', { hasText: 'tail' }).waitFor();
+			await rootTab(page, 'tail').waitFor();
 			await settled(page);
 
 			const tab = await activeTabOf(page, 'shell');
@@ -360,7 +362,7 @@ describe('a widget chosen for a tab that holds a layout', () => {
 			// The widget in a pane of its own (da-7nh4l).
 			assert.equal(tab.content.children[0].tabs[0].content.kind, 'tail');
 			assert.deepEqual(await titles(page), ['tail']);
-			assert.deepEqual(await page.locator('.root-bar [role="tab"]').allInnerTexts(), ['main', 'tail']);
+			assert.deepEqual(await page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((t) => t.dataset.layout)), ['main', 'tail']);
 			assert.equal(await page.locator('.root-bar [role="tab"] .dot').count(), 0, 'the built-in came up modified');
 			assert.equal(await page.locator('section.pane[data-title="mine"]').count(), 0);
 
@@ -375,9 +377,9 @@ describe('a widget chosen for a tab that holds a layout', () => {
 
 			// The name is what the device writes down, so the tab comes back.
 			await app.reload();
-			await page.locator('.root-bar [role="tab"]', { hasText: 'tail' }).waitFor();
+			await rootTab(page, 'tail').waitFor();
 			await settled(page);
-			assert.deepEqual(await page.locator('.root-bar [role="tab"]').allInnerTexts(), ['main', 'tail']);
+			assert.deepEqual(await page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((t) => t.dataset.layout)), ['main', 'tail']);
 			assert.equal((await activeTabOf(page, 'shell')).layout, 'tail');
 			assert.deepEqual(await titles(page), ['tail']);
 
@@ -501,19 +503,18 @@ describe('a pane holding a sublayout', () => {
 
 	// vividn, asked and answered: «yes, the + should always stay on the root
 	// layout, so that you can always add new layouts and views». The root's
-	// tabs are the page's LAYOUTS (da-0a5o).
-	test('the root’s + is drawn in either mode', async () => {
+	// tabs are the page's LAYOUTS (da-0a5o). The + is More now (da_ny50xf4t),
+	// dimmed in modify mode with the other tabs, but drawn.
+	test('the root’s More is drawn in either mode', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
-			const add = page.locator('.root-bar button[aria-label="open a layout"]');
-			assert.equal(await add.count(), 1, 'normal mode took the root’s +');
+			const add = page.locator('.root-bar button.more');
+			assert.equal(await add.count(), 1, 'normal mode took the root’s More');
 			await enterLayoutMode(page);
-			assert.equal(await add.count(), 1, 'layout mode took the root’s +');
+			assert.equal(await add.count(), 1, 'layout mode took the root’s More');
 			await leaveLayoutMode(page);
-			await add.click();
-			await chooser(page).locator('button').filter({ hasText: exactly('stats') }).click();
-			await chooser(page).waitFor({ state: 'detached' });
-			await page.locator('.root-bar [role="tab"]', { hasText: 'stats' }).waitFor();
+			await more(page, 'stats');
+			await rootTab(page, 'stats').waitFor();
 			assert.deepEqual(app.errors, []);
 		});
 	});

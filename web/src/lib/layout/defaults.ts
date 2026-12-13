@@ -268,6 +268,9 @@ const only = (name: string, kind: string, settings: Record<string, unknown> = {}
 /** `layout` with its root tab's command (da-339ec). */
 const commanding = (layout: Layout, command: string): Layout => ({ ...layout, root: { ...layout.root, command } });
 
+/** `layout` drawn with no input bar (da_ny50xf4t). */
+const inputless = (layout: Layout): Layout => ({ ...layout, root: { ...layout.root, input: false } });
+
 /** The built-ins by name; `main` is looked up through `builtinLayout`, since it depends on the device. */
 export const BUILTIN: Record<string, (phone: boolean) => Layout> = {
 	main: (phone) => ({ ...defaultLayoutFor(phone), name: 'main' }),
@@ -288,7 +291,8 @@ export const BUILTIN: Record<string, (phone: boolean) => Layout> = {
 	aliases: () => only('aliases', 'aliases'),
 	sync: () => commanding(only('sync', 'sync'), 'sync'),
 	help: () => only('help', 'help'),
-	welcome: () => only('welcome', 'welcome'),
+	// Home: no input bar (da_ny50xf4t, vividn: «some of the "tabs", like the home screen would not have the input bar at all»).
+	welcome: () => inputless(only('welcome', 'welcome')),
 	docs: () => only('docs', 'docs'),
 	backups: () => only('backups', 'backups'),
 	settings: () => only('settings', 'settings'),
@@ -412,6 +416,10 @@ const NEW_DEFAULTS: NewDefault[] = [
 	{
 		tabs: ['collect'],
 		text: "collect's nowview has a dayview tab beside it, showing the last three days in the pane's height."
+	},
+	{
+		tabs: ['welcome', 'sync'],
+		text: 'The tabs are a bar of destinations now, at the foot of a phone and down the side of a wider screen: Home, Fields, Collect, Analyze and a new one, Sync, then More, which opens everything else. Home has no command line. The gear is gone: what it held is in Settings, under More.'
 	}
 ];
 

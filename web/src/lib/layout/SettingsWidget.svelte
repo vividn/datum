@@ -6,6 +6,11 @@
 	settings option in there that opens the settings tab or modal». The gear
 	keeps its doors and its facts; a setting added later goes here, a line
 	saying what it does under it.
+
+	The gear went with the destination bar (da_ny50xf4t), and its doors and facts came here (vividn,
+	2026-12-11: «there can be a dedicated settings tab/widget (which already exists, but should contain
+	more)»): Backups (da-9ow8m), Sync (da-s9r58), signing in (da-bdoxu), «Reset default layouts» (da-jbcv),
+	and the build with the word on the beta (da-eue7y).
 -->
 <script lang="ts">
 	import { untrack } from 'svelte';
@@ -16,8 +21,13 @@
 	import { factoryReset } from '#lib/factoryReset.ts';
 	import { fieldArgv } from '#lib/calls.ts';
 	import { run } from '#lib/run.ts';
+	import { openBackups } from '#lib/backups.ts';
+	import { account } from '#lib/account.ts';
+	import { passkeySignIn } from '#lib/sync.ts';
+	import { askDeviceName, confirm } from '#lib/confirm.ts';
+	import { storageSentence } from '#lib/storageState.ts';
 	import { press } from './engine.js';
-	import { wrapTabs } from './shell.js';
+	import { openPlace, resetDefaults, wrapTabs } from './shell.js';
 
 	let { epoch = 0 }: { epoch?: number } = $props();
 
@@ -48,6 +58,26 @@
 		}
 	}
 
+	/** What signing in found of the account's chains (da-g98tf, da-0u543), or why it failed. */
+	let signed = $state({ said: '', ok: true });
+	async function signIn() {
+		const r = await passkeySignIn(undefined, undefined, askDeviceName);
+		if (r) signed = { said: r.said, ok: r.ok };
+	}
+
+	/**
+	 * «Reset default layouts» (da-jbcv), behind a confirm: it writes, and what it writes over is the
+	 * reader's own save of a name datum ships. Its narrow aim is the whole of what it says (da-luwe).
+	 */
+	async function resetLayouts() {
+		const yes = await confirm(
+			'Every layout that ships with datum goes back to the way it comes, one you changed included, and the tabs on the bar go back to the ones a first visit opens.\n\n' +
+				'Layouts you saved under a name of your own, and layouts a kit installed, are not touched — they stay in More.',
+			'reset'
+		);
+		if (yes) await resetDefaults();
+	}
+
 	/** Why the last factory reset stopped short (another tab holding the files), until the next press. */
 	let failed = $state('');
 	/** What the reset is doing now, so a chain's leave is never a page doing nothing (da_fxx3ky6v). */
@@ -61,6 +91,17 @@
 </script>
 
 <Pane title="settings">
+	<section class="setting doors">
+		<button type="button" class="command" data-setting="backups" use:act={'open'} onclick={() => void openBackups()}>Backups</button>
+		<button type="button" class="command" data-setting="sync" use:act={'open'} onclick={() => void openPlace('sync')}>Sync</button>
+		{#if $account}
+			<button type="button" class="command" data-setting="signed-in" use:act={'open'} onclick={() => void openPlace('sync')}>Signed in</button>
+		{:else}
+			<button type="button" class="command" data-setting="sign-in" use:act={'open'} onclick={signIn}>Sign in with a passkey</button>
+		{/if}
+		<p>Backups: where backups are planned, made and restored. Sync: this page's devices and how each stands. Signing in is the account sync joins your devices by.</p>
+		{#if signed.said}<p class:failure={!signed.ok} role={signed.ok ? 'status' : 'alert'}>{signed.said}</p>{/if}
+	</section>
 	<section class="setting">
 		{#if zone}
 			<button type="button" class="command" data-setting="timezone" use:act={'run'} onclick={() => void press(['timezone', 'IGNORED'])}
@@ -77,11 +118,19 @@
 		<label><input type="checkbox" data-setting="wrap" bind:checked={$wrapTabs} /> Wrap tabs when swiping</label>
 		<p>On this device, a swipe past the last tab goes to the first, and past the first to the last.</p>
 	</section>
+	<section class="setting">
+		<button type="button" class="command" data-setting="layouts" use:act={'open'} onclick={resetLayouts}>Reset default layouts</button>
+		<p>Puts back the layouts datum ships with, and the tabs on the bar a first visit opens. Your own layouts stay in More.</p>
+	</section>
 	<section class="setting reset">
 		<button type="button" class="command" data-setting="reset" use:act={'open'} disabled={!!step} onclick={reset}>Factory reset…</button>
 		<p>Leaves every sync chain, signs out, and deletes every database and all datum.day keeps in this browser: a first visit again. Asks first, naming what goes.</p>
 		<p class="step" role="status">{step}</p>
 		{#if failed}<p class="failure" role="alert">{failed}</p>{/if}
+	</section>
+	<section class="setting about">
+		<p class="stamp">{__DATUM_VERSION__} · {__DATUM_COMMIT__}</p>
+		<p>datum.day is early software. {$storageSentence}</p>
 	</section>
 </Pane>
 
@@ -94,8 +143,11 @@
 		padding-top: 1rem;
 		border-top: 1px solid var(--rule);
 	}
-	.reset .failure {
+	.setting .failure {
 		color: var(--error);
+	}
+	.doors button + button {
+		margin-left: 0.4rem;
 	}
 	.setting p {
 		margin: 0.3rem 0 0;

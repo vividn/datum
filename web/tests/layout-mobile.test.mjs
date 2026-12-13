@@ -22,7 +22,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { ON_COLLECT, sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { fold as foldBar } from './support/bar.mjs';
-import { DESKTOP, enterLayoutMode, leaveLayoutMode, pane, pickOption, titles, toggleOption } from './support/layout.mjs';
+import { DESKTOP, enterLayoutMode, leaveLayoutMode, pane, pickOption, rootTab, settingsDoor, titles, toggleOption } from './support/layout.mjs';
 import { FREEZE } from './support/daystrip.mjs';
 import { until } from './support/until.mjs';
 import { farIs } from './support/nowview.mjs';
@@ -37,8 +37,10 @@ const phone = (width = 390, height = 844) => ({
 	home: ON_COLLECT
 });
 
-/** The tabs a first visit opens (da-u7vz8, da-uzi5x). */
+/** The tabs a first visit opened (da-u7vz8, da-uzi5x): `ON_COLLECT`'s, a device from before `sync` (da_ny50xf4t). */
 const FIRST = ['welcome', 'setup', 'collect', 'dayview'];
+/** The tabs a first visit, and a reset, opens now. */
+const SHIPPED = [...FIRST, 'sync'];
 
 /** A phone one tap further on, the dayview tab in front. */
 const onDayview = (width, height) => ({ ...phone(width, height), home: { names: FIRST, active: 3 } });
@@ -419,8 +421,7 @@ describe('who gets it', () => {
 			await page.setViewportSize({ width: 1200, height: 900 });
 			await app.reload();
 			assert.deepEqual(await titles(page), MOBILE_TREE);
-			await page.locator('.root-bar button.gear').click();
-			await page.getByRole('menuitem', { name: 'Reset default layouts', exact: true }).click();
+			await settingsDoor(page, 'Reset default layouts');
 			await page.locator('dialog.confirm').getByRole('button', { name: 'reset', exact: true }).click();
 			await page.locator('dialog.confirm').waitFor({ state: 'detached' });
 			// A reset lands on `welcome`, some time after its dialog goes;
@@ -438,15 +439,14 @@ describe('who gets it', () => {
 		for (const device of [phone(), FRESH_DESKTOP])
 			await withApp(async ({ page }) => {
 				await page.evaluate(() => window.datum.shell.open('tail'));
-				await until(() => rootNames(page), (names) => names.join() === [...FIRST, 'tail'].join());
-				for (const _ of FIRST) await page.evaluate(() => window.datum.shell.close(0));
+				const opened = await until(() => rootNames(page), (names) => names.at(-1) === 'tail');
+				for (const _ of opened.slice(1)) await page.evaluate(() => window.datum.shell.close(0));
 				assert.deepEqual(await rootNames(page), ['tail']);
-				await page.locator('.root-bar button.gear').click();
-				await page.getByRole('menuitem', { name: 'Reset default layouts', exact: true }).click();
+				await settingsDoor(page, 'Reset default layouts');
 				const dialog = page.locator('dialog.confirm');
 				await dialog.getByRole('button', { name: 'reset', exact: true }).click();
 				await dialog.waitFor({ state: 'detached' });
-				await until(() => rootNames(page), (names) => names.join() === FIRST.join());
+				await until(() => rootNames(page), (names) => names.join() === SHIPPED.join());
 			}, device);
 	});
 
@@ -454,7 +454,7 @@ describe('who gets it', () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			await app.goto('/mobile?db=x');
-			await page.locator('.root-bar [role="tab"][aria-selected="true"]', { hasText: 'mobile' }).waitFor();
+			await rootTab(page, 'mobile').and(page.locator('[aria-selected="true"]')).waitFor();
 			assert.equal(await page.locator('main .notice').count(), 0);
 			assert.deepEqual(await titles(page), MOBILE_TREE);
 			assert.match(await page.evaluate(() => location.search), /db=x/);

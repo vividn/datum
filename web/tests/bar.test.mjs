@@ -34,7 +34,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { atEachScreen, sharedApp, startApp, stopApp, todayAt, withApp } from './support/app.mjs';
 import { fold as foldBar, unfold as openBar, DESKTOP, PHONE, DAY, BAR, OUT, DOC, repl, barHeight, section, cliDoc } from './support/bar.mjs';
-import { withBar } from './support/layout.mjs';
+import { rootTab, withBar } from './support/layout.mjs';
 
 before(startApp);
 after(stopApp);
@@ -666,11 +666,15 @@ describe('the arrow folds the output, and a drag does too', () => {
 	const output = (page) => page.locator(`${BAR} .section.output`);
 
 	// Every screen starts open now (da-mwp4m). vividn, 2026-10-27: «make the
-	// output section open by default, always above the input bar»: welcome,
-	// where a first visit lands, too (da-qu9j8).
+	// output section open by default, always above the input bar» (da-qu9j8).
+	// Home, where a first visit lands, shows no input bar since da_ny50xf4t, so
+	// a fresh device goes to Collect first, as a first visit's next tap does.
+	const toCollect = (page) => rootTab(page, 'collect').click();
+
 	test('a fresh phone starts open, and the fold it chooses survives a reload', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
+			await toCollect(page);
 			await output(page).waitFor();
 
 			await foldBar(page);
@@ -685,6 +689,7 @@ describe('the arrow folds the output, and a drag does too', () => {
 	test('a fresh desktop starts open, and folds', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
+			await toCollect(page);
 			await output(page).waitFor();
 			await foldBar(page);
 			await app.reload();

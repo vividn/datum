@@ -87,9 +87,9 @@ export async function press(page, name, to) {
 	await ready(page);
 }
 
-/** Choose `name` in the database switcher, the bottom bar's name, and wait for its page. */
+/** Choose `name` in the database switcher, the bottom bar's name or Home's (which has no bar), and wait for its page. */
 export async function viaSwitcher(page, name, to) {
-	await page.getByRole('button', { name: /choose a database/ }).click();
+	await page.getByRole('button', { name: /(choose|pick) a database/ }).click();
 	await Promise.all([
 		page.waitForURL((url) => url.searchParams.get('db') === to),
 		page.getByRole('menuitemradio', { name, exact: true }).click()

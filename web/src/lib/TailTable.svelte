@@ -1459,8 +1459,9 @@
 		--now-mark: linear-gradient(to right, #ffcc00 50%, transparent 0) 3px 0 / 6px 1px repeat-x;
 	}
 
+	/* A pixel up from the row's foot: the last row can end a fraction past its scroll box, which clips it. */
 	.now-under {
-		--now-mark: linear-gradient(to right, #ffcc00 50%, transparent 0) 3px 100% / 6px 1px repeat-x;
+		--now-mark: linear-gradient(to right, #ffcc00 50%, transparent 0) 3px calc(100% - 1px) / 6px 1px repeat-x;
 	}
 
 	/* Past an end of the log (da-c3oqn): the rows give, and spring back. */

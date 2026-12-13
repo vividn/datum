@@ -52,9 +52,8 @@ const bare = (page) =>
 		throw new Error('no bare body to swipe on');
 	});
 
-/** The root tab in front, less the dot a changed layout wears. */
-const rootShown = (page) =>
-	page.locator('.root-bar [role="tab"][aria-selected="true"]').evaluate((b) => b.textContent.replace('•', '').trim());
+/** The layout the root tab in front holds: its word is a destination's (da_ny50xf4t). */
+const rootShown = (page) => page.locator('.root-bar [role="tab"][aria-selected="true"]').getAttribute('data-layout');
 
 test('on a phone a swipe across the setup widget, on any of its tabs, changes the super tab and never the setup tab', async () => {
 	await withApp(async (app) => {

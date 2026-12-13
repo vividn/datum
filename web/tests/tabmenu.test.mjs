@@ -51,13 +51,14 @@ async function lines(page) {
 	return all;
 }
 
-/** The labels of the root tabs, in order. */
-const tabs = (page) => page.locator('.root-bar [role="tab"]').allInnerTexts().then((all) => all.map((t) => t.replace('•', '').trim()));
+/** The layouts of the root tabs, in order: a destination's word is not its name (da_ny50xf4t). */
+const tabs = (page) => page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((t) => t.dataset.layout));
 
 /** The items marked, as the orange dot's meaning: label only. */
 const marked = (page) => page.locator('[role="menu"] [role="menuitem"].marked').allInnerTexts();
 
-const AROUND = ['Save layout as', 'Reorder ← →', '× Close'];
+// Layout settings (da_ny50xf4t): its name, its icon, whether the input bar shows.
+const AROUND = ['Save layout as', 'Layout settings', 'Reorder ← →', '× Close'];
 
 for (const [name, size] of SIZES) {
 	describe(name, () => {

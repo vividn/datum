@@ -23,7 +23,8 @@ const PHONE = { device: devices['iPhone SE (3rd gen)'], home: null };
 const PAGE = 'section.root > .content';
 const TEXT = '[data-title="welcome"] .body';
 
-const front = (page) => page.evaluate(() => document.querySelector('.root-bar [role="tab"][aria-selected="true"]')?.textContent?.trim());
+/** The layout the root tab in front holds: its word is a destination's (da_ny50xf4t). */
+const front = (page) => page.evaluate(() => document.querySelector('.root-bar [role="tab"][aria-selected="true"]')?.dataset.layout);
 
 /** The welcome's text: its scroll, and how far it goes. */
 const scrolled = (page) => page.locator(TEXT).first().evaluate((el) => ({ at: el.scrollTop, most: el.scrollHeight - el.clientHeight }));

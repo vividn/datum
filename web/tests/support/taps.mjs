@@ -190,7 +190,7 @@ async function reset(app, line, layout = false) {
 	// Escape disarms it. Armed from the commands widget's Help or from the
 	// root bar's (?), which is the one a page without the commands pane has
 	// (collect, da-mwp4m).
-	if ((await page.locator('.command.help.armed, .root-bar .help.armed').count()) > 0) await page.keyboard.press('Escape');
+	if ((await page.locator('.command.help.armed, .top-bar .help.armed').count()) > 0) await page.keyboard.press('Escape');
 	// The `❯` leaves the commands over the output (da-xw655), the top layer,
 	// which Escape takes before the history under it.
 	if ((await page.locator('#bar-commands').count()) > 0) {
@@ -450,8 +450,8 @@ export function everyButton(screen, options, must) {
 // and follows each one that OPENS a layer — a `<dialog>`, a `role=dialog`
 // card, a `role=menu` — surveying the buttons within it under the page's
 // rule, and deeper where a button there opens another: three layers at
-// most, which is the gear's menu, its Backups sheet and the confirm behind
-// «Delete plan». "Wrote" counts `_internal` too, where plans and saved
+// most: settings' Backups sheet and the confirm behind «Delete plan» are
+// two (the gear's menu was the third until da_ny50xf4t). "Wrote" counts `_internal` too, where plans and saved
 // layouts live.
 //
 // A layer is surveyed once per kind: two openers whose layers hold the same
@@ -481,16 +481,16 @@ const INTERNAL = [
  * Each must be met, so the list cannot outlive its buttons.
  */
 const SKIP = {
-	'page: settings › page: Backups › backups: Back up now': "writes the plan's destination, the tab's memory bucket, which no counter reads",
-	'page: settings › page: Backups › backups: Test connection': "needs the network, an S3 endpoint (s3.test.mjs stubs it)",
-	'page: settings › page: Backups › backups: Add plan': 'acts on a filled form only, which backups.test.mjs fills',
-	'page: settings › page: Sync › sync: Sign in with a passkey':
+	'settings: Backups › backups: Back up now': "writes the plan's destination, the tab's memory bucket, which no counter reads",
+	'settings: Backups › backups: Test connection': "needs the network, an S3 endpoint (s3.test.mjs stubs it)",
+	'settings: Backups › backups: Add plan': 'acts on a filled form only, which backups.test.mjs fills',
+	'settings: Sync › sync: Sign in with a passkey':
 		"opens the browser's passkey sheet, no modal of the page's, and needs an authenticator (syncaccount.test.mjs adds one)",
-	'page: settings › page: Sign in with a passkey':
-		"the gear's door to the same sign-in: the browser's passkey sheet, no modal of the page's (syncaccount.test.mjs signs in by it)",
-	'page: settings › page: Reset default layouts › page: reset':
+	'settings: Sign in with a passkey':
+		"settings' door to the same sign-in: the browser's passkey sheet, no modal of the page's (syncaccount.test.mjs signs in by it)",
+	'settings: Reset default layouts › page: reset':
 		'writes over a saved layout of a name datum ships, and the seeded page has saved none',
-	'page: settings › page: Settings › settings: Factory reset… › page: Reset everything':
+	'settings: Factory reset… › page: Reset everything':
 		'acts only with `reset` typed, and then deletes every database the walk runs on (factoryreset.test.mjs types it)'
 };
 
@@ -572,8 +572,8 @@ async function tapIn(app, path, key, layout) {
  * to put back: the root bar's (`layout`) and a pane's (`pane`) are a share
  * each, walked IN MODIFY MODE (da-vvcxc), where those menus are — the open
  * root tab's name is the root's, a pane's edit buttons the pane's. The
- * root's `+` is still there (da-00c29), so its chooser is `rest`'s. A pane's
- * `⋯` (`menu`), which holds its widget's options, is a share too, walked in
+ * root's More is still in normal mode alone (da_ny50xf4t), so its chooser is
+ * `rest`'s. A pane's `⋯` (`menu`), which holds its widget's options, is a share too, walked in
  * modify mode since a pane has no menu outside it (da_vmp1152r), since the
  * rest alone reached the cap on a loaded lane (da-4j2hw); every other layer
  * is `rest`, walked in normal mode.

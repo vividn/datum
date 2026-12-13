@@ -871,7 +871,7 @@ It lists them and changes nothing. Type \`alias set <word> "<command>"\` in the 
 
 ## Where it is
 
-The gear at the top of the page, then **Sync**; or type \`sync\` in the bar. [Open Sync](act:place/sync)
+**Sync** on the bar of tabs; or type \`sync\` in the bar. [Open Sync](act:place/sync)
 
 ## Connect a second device
 
@@ -1228,7 +1228,7 @@ Tap a row to do what the kit says a tap does: the chores kit's logs that chore d
 
 ## What to do
 
-It says what was wrong. Change the tab's widget, or close it, in layout mode; or **Reset default layouts** in the gear puts datum's own tabs back.`,
+It says what was wrong. Change the tab's widget, or close it, in layout mode; or **Reset default layouts** in Settings puts datum's own tabs back.`,
 		tour: [
 			{ at: WHOLE, say: 'A tab whose layout could not be drawn here, and why.' }
 		],

@@ -249,8 +249,12 @@ describe('the custom pane', () => {
 						const src = body.querySelector('svg.svg')?.outerHTML ?? '';
 						return {
 							svg: Number(src.match(/<svg[^>]*\swidth="([\d.]+)"/)?.[1]),
+							// From the box's own fractional width, as the pane floors it: `clientWidth` rounds, and the rail beside
+							// the page (da_ny50xf4t) leaves the pane a fraction wide.
 							box: Math.floor(
-								body.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+								body.getBoundingClientRect().width -
+									['borderLeftWidth', 'borderRightWidth', 'paddingLeft', 'paddingRight'].reduce((sum, k) => sum + parseFloat(style[k]), 0) -
+									(body.offsetWidth - body.clientWidth - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth))
 							)
 						};
 					}, PANE);

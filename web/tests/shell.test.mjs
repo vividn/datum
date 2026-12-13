@@ -55,7 +55,10 @@ import {
 	idOfTitled,
 	modifyWidget,
 	rootMenuButton,
+	rootSettled,
+	rootTab,
 	saveOpenTab,
+	settingsDoor,
 	settled,
 	titledPane,
 	withBar
@@ -113,17 +116,26 @@ const titles = (page) =>
 const exactly = (label) =>
 	new RegExp(`^\\s*✓?\\s*${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`);
 
-/** Open the root bar's `+` — the one chooser (da-uyx1). */
-const add = (page) => page.locator('.root-bar button[aria-label="open a layout"]');
+/** The root bar's More — the one chooser (da-uyx1), the `+` until da_ny50xf4t. */
+const add = (page) => page.locator('.root-bar button.more');
 
-/** Open the `+` and pick `name`. */
+/** Open More and pick `name`: a place, on the bar until it is left (da_ny50xf4t). */
 async function pick(page, name) {
 	await add(page).click();
 	await chooser(page).locator('button').filter({ hasText: exactly(name) }).click();
 	await chooser(page).waitFor({ state: 'detached' });
+	// A place slides in, the tab it left drawn beside it until it lands.
+	if (name !== 'New layout') await landed(page, name);
 }
 
-/** What the `+` offers, in order. */
+/** The root tab of layout `name` in front, and the root's slide over. */
+const landed = (page, name) =>
+	page.waitForFunction((name) => {
+		const { root } = window.datum.layout.current();
+		return root.tabs[root.active]?.layout === name && !document.querySelector('section.root > .content.moving');
+	}, name);
+
+/** What More offers, in order. */
 async function offered(page) {
 	await add(page).click();
 	await chooser(page).waitFor();
@@ -207,15 +219,17 @@ async function openItems(page, open) {
 	return seen;
 }
 
-/** The gear's menu — the page's settings (da-pp1a) — open: label and whether it is disabled. */
-async function gearItems(page) {
-	await page.locator('.root-bar button.gear').click();
-	const seen = await page
-		.locator('[role="menu"]')
-		.evaluate((menu) => [...menu.children].map((el) => ({ label: el.textContent.trim(), disabled: el.disabled === true })));
-	await page.keyboard.press('Escape');
-	await page.locator('[role="menu"]').waitFor({ state: 'detached' });
-	return seen;
+/**
+ * The settings widget's buttons — the page's settings, the gear's until
+ * da_ny50xf4t — opened from More: label and whether it is disabled; and its
+ * facts, the build stamp and the beta note.
+ */
+async function settingsItems(page) {
+	await settingsDoor(page);
+	return page.locator('section.pane[data-title="settings"]').evaluate((pane) => ({
+		buttons: [...pane.querySelectorAll('button')].map((el) => ({ label: el.textContent.trim(), disabled: el.disabled })),
+		facts: [...pane.querySelectorAll('.about p')].map((el) => el.textContent.trim())
+	}));
 }
 
 /** One root menu item, as `rootItems` reports it. */
@@ -244,9 +258,10 @@ const rawResult = (page) => page.locator('.prompt-bar .group:last-child .raw');
 const PRONOUNCED = 'rgb(255, 209, 102)';
 
 describe('the shell', () => {
-	test('no header; the root bar shows day active; the bottom bar has the brand, beta, the prompt, an empty result area', async () => {
+	test('the top bar; the root bar shows day active; the bottom bar has the brand, the prompt, an empty result area', async () => {
 		await shared.solo(async ({ page, errors }) => {
-			assert.equal(await page.locator('header').count(), 0, 'the header is still there');
+			// One header, the top bar (da_ny50xf4t): the brand, the beta badge, the (?) and the status.
+			assert.deepEqual(await page.locator('header').evaluateAll((all) => all.map((h) => h.className.split(' ')[0])), ['top-bar']);
 			assert.equal(await page.locator('aside.beta').count(), 0, 'the beta banner is still there');
 			assert.deepEqual(await rootTabs(page), ['main']);
 			assert.equal(await activeRootTab(page), 'main');
@@ -255,38 +270,41 @@ describe('the shell', () => {
 			const bar = page.locator('.prompt-bar');
 			// The mark is the database's NAME since da-y992, and this page is
 			// on the default database, which is called `datum`. The `beta`
-			// mark went up to the root bar (da-y992), and is a banner on the
-			// gear now (da-eue7y).
+			// mark went up to the root bar (da-y992), onto the gear (da-eue7y),
+			// and is the top bar's badge now (da_ny50xf4t).
 			assert.equal(await bar.locator('.brand').innerText(), 'datum');
-			assert.equal(await page.locator('.root-bar .gear .beta').evaluate((el) => el.textContent), 'beta');
+			assert.equal(await page.locator('.top-bar .brand .beta').evaluate((el) => el.textContent), 'beta');
 			assert.equal(await bar.locator('.tag').count(), 0, 'the beta mark is still on the bottom bar');
 			assert.equal(await bar.locator('input').count(), 1);
 			// Nothing has run, so the result area has nothing to draw.
 			assert.equal(await receipt(page).count(), 0);
 			assert.equal(await rawResult(page).count(), 0);
-			// The build stamp is in the GEAR's menu now (da-pp1a): version ·
-			// sha, disabled, with the word on the beta under it (da-eue7y),
-			// which is words and not an item at all. It was the bottom bar's
-			// until da-wjob and the root bar's until that bead; neither bar
-			// draws it any more.
+			// The build stamp is in settings now (da_ny50xf4t), the gear's menu's
+			// before it (da-pp1a): version · sha, with the word on the beta under
+			// it (da-eue7y). It was the bottom bar's until da-wjob and the root
+			// bar's until da-pp1a; neither bar draws it any more.
 			assert.equal(await bar.locator('.build').count(), 0, 'the build stamp is still on the bottom bar');
 			assert.equal(await page.locator('.root-bar .build').count(), 0, 'the build stamp is still on the root bar');
-			// Above it, the gear's doors: «Backups» (da-9ow8m), «Sync»
-			// (da-s9r58), signing in, signed out here (da-bdoxu),
-			// «Settings» (da-99g5q), which holds the settings
-			// the gear held, and the act «Reset
-			// default layouts» (da-jbcv), which is the narrow half of the
+			// The gear's doors, in settings: «Backups» (da-9ow8m), «Sync»
+			// (da-s9r58), signing in, signed out here (da-bdoxu), and the act
+			// «Reset default layouts» (da-jbcv), which is the narrow half of the
 			// «Reset all layouts…» that deleted every saved layout on every
-			// device and went for it (da-luwe).
-			const gear = await gearItems(page);
-			assert.deepEqual(
-				gear.map((i) => i.label.replace(/^\S+ · \S+$/, 'the build stamp').replace(/^datum\.day is early software\. .+/, 'the beta note')),
-				['Backups', 'Sync', 'Sign in with a passkey', 'Settings', 'Reset default layouts', 'the build stamp', 'the beta note']
-			);
-			assert.deepEqual(gear.map((i) => i.disabled), [false, false, false, false, false, true, false]);
+			// device and went for it (da-luwe); among the settings that were
+			// always the widget's (da-99g5q).
+			await rootSettled(page);
+			const settings = await settingsItems(page);
+			const labels = settings.buttons.map((i) => i.label);
+			for (const door of ['Backups', 'Sync', 'Sign in with a passkey', 'Reset default layouts'])
+				assert.ok(labels.includes(door), `settings has no «${door}»: ${labels.join(' | ')}`);
+			assert.deepEqual(settings.buttons.filter((i) => i.disabled), [], 'a settings button is disabled');
 			// The stamp is the web's build, `<major>.<minor>.<height>-beta · <sha7>`, and
 			// patch 0 where a shallow CI checkout cannot count (da-5172a, da-cv118).
-			assert.match(gear[5].label, /^\d+\.\d+\.\d+-beta · ([0-9a-f]{7}\+?|unknown)$/);
+			assert.match(settings.facts[0], /^\d+\.\d+\.\d+-beta · ([0-9a-f]{7}\+?|unknown)$/);
+			assert.match(settings.facts[1], /^datum\.day is early software\./);
+			// Settings is a place: leaving it, once it has slid in, closes it.
+			await landed(page, 'settings');
+			await rootTab(page, 'main').click();
+			await until(() => rootTabs(page), (t) => t.join() === 'main');
 			// The acts are in the active tab's own menu, no icon row.
 			assert.equal(await page.locator('.root-bar .act').count(), 0, 'the icon row is still there');
 			// The tab's own menu in normal mode (da-bfqw4): unmodified and as it
@@ -294,7 +312,7 @@ describe('the shell', () => {
 			// it, so no Revert.
 			assert.deepEqual(
 				(await rootItems(page)).map((i) => i.label),
-				['Choose another…', 'Modify', 'Save layout as', 'Reorder ← →', '× Close']
+				['Choose another…', 'Modify', 'Save layout as', 'Layout settings', 'Reorder ← →', '× Close']
 			);
 			// Modify mode's: what is DONE to the page, Close last and wearing its
 			// × (da-ygc9); the ways out are the tab's ↺ and ✓ (da-00c29). The
@@ -307,7 +325,7 @@ describe('the shell', () => {
 		});
 	});
 
-	test('+ lists day, the widget kinds and the saved layouts; nowview opens a tab; a reload keeps it, another device starts fresh', async () => {
+	test('More lists day, the widget kinds and the saved layouts; nowview opens a place; kept, a reload keeps it, another device starts fresh', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
 			assert.deepEqual(await offered(page), ['New layout', 'main', 'collection', 'dayview', 'cli', 'nowview', 'tail', 'custom', 'command', 'stats', 'chart', 'collect', 'aliases', 'sync', 'help', 'welcome', 'docs', 'backups', 'settings', 'conflicts', 'setup', 'input', 'text']);
@@ -321,6 +339,8 @@ describe('the shell', () => {
 			// Two root tabs are the root bar's alone: the root pane draws no strip of its own.
 			assert.equal(await page.locator('section.root > .titlebar').count(), 0, 'the root drew a second strip');
 
+			// A place until its menu's «Keep on bottom» keeps it (da_ny50xf4t).
+			await chooseRoot(page, 'Keep on bottom');
 			await app.reload();
 			assert.deepEqual(await rootTabs(page), ['main', 'nowview']);
 			assert.equal(await activeRootTab(page), 'nowview');
@@ -1291,7 +1311,7 @@ describe('a layout naming the widget that went and came back', () => {
 });
 
 describe('on a phone', () => {
-	test('the bottom bar is on screen and the root bar scrolls sideways rather than wrapping', async () => {
+	test('the bottom bar is on screen over the root bar, which scrolls sideways rather than wrapping', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			const screen = await page.evaluate(() => document.documentElement.clientHeight);
@@ -1317,15 +1337,16 @@ describe('on a phone', () => {
 			await page.evaluate(() => window.datum.bar.removePill('when'));
 
 			// Six through the shell's own door in one go rather than six trips
-			// through the `+`, each drawing a widget the next hides: what this
+			// through More, each drawing a widget the next hides: what this
 			// reads is the strip holding eight, not how they came. The last
-			// through the `+`, so the chooser is still driven at phone width
-			// (canary-deepseek-v4-pro on PR #239).
+			// through More, so the chooser is still driven at phone width
+			// (canary-deepseek-v4-pro on PR #239); dayview's word is «Analyze»
+			// (da_ny50xf4t).
 			const names = ['nowview', 'tail', 'stats', 'custom', 'cli', 'fields'];
 			await page.evaluate((all) => Promise.all(all.map((n) => window.datum.shell.open(n))), names);
 			await until(() => rootTabs(page), (t) => names.every((n) => t.includes(n)));
 			await pick(page, 'dayview');
-			await until(() => rootTabs(page), (t) => t.includes('dayview'));
+			await until(() => rootTabs(page), (t) => t.includes('Analyze'));
 			await app.idle();
 			const row = await page.locator('.root-bar').evaluate((el) => {
 				const strip = el.querySelector('.tabs');
@@ -1334,14 +1355,18 @@ describe('on a phone', () => {
 					height: el.getBoundingClientRect().height,
 					scrolls: strip.scrollWidth > strip.clientWidth,
 					tabs: [...el.querySelectorAll('[role="tab"]')].map((t) => Math.round(t.getBoundingClientRect().top)),
-					// The `+` stays on screen whatever the strip holds.
-					acts: [box('button[aria-label="open a layout"]').right],
+					// More stays on screen whatever the strip holds.
+					acts: [box('button.more').right],
+					top: el.getBoundingClientRect().top,
 					screen: document.documentElement.clientWidth
 				};
 			});
 			assert.ok(row.scrolls, 'eight tabs did not overflow a phone');
 			assert.equal(new Set(row.tabs).size, 1, `the tabs wrapped: ${JSON.stringify(row.tabs)}`);
-			assert.ok(row.height < 48, `the root bar is ${row.height}px tall`);
+			// One row of destinations, an icon over a word, at the foot under the bottom bar (da_ny50xf4t).
+			assert.ok(row.height < 64, `the root bar is ${row.height}px tall`);
+			const under = await page.locator('.prompt-bar').boundingBox();
+			assert.ok(under.y + under.height <= row.top + 1, `the bottom bar ends at ${under.y + under.height}, under the root bar's top ${row.top}`);
 			for (const right of row.acts) assert.ok(right <= row.screen, `a control is off-screen at ${right}`);
 		}, { viewport: { width: 390, height: 844 }, resize: true, device: devices['iPhone 12'] });
 	});

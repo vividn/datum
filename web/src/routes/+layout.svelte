@@ -1,7 +1,8 @@
 <!--
 	The app shell.
 
-	The root tab bar at the top of the screen (da-mt32t), and under it the
+	The top bar over the page, and the root tabs a bar of destinations under it at a phone's foot or a
+	rail down a wide screen's left (da_ny50xf4t, RootBar.svelte). The
 	PAGE: a scroller holding three boxes — the dashboard, the log, and
 	the bottom bar, which is the output over the input (da-ckw3, da-mwp4m). The document itself still never scrolls, and neither does
 	this box under any gesture of the browser's: it is `overflow: hidden`
@@ -40,6 +41,7 @@
 	import Tour from '#lib/Tour.svelte';
 	import { boot as bootEngine } from '#lib/layout/engine.ts';
 	import { besideBar, boot as bootShell, openPlace } from '#lib/layout/shell.ts';
+	import { layout } from '#lib/layout/current.ts';
 	import { approving, joining } from '#lib/syncView.ts';
 	import { get, toStore } from 'svelte/store';
 	import { colorOf, currentDb, DEFAULT_DB, INTERNAL_DB, refusedDb } from '#lib/database.ts';
@@ -60,6 +62,8 @@
 	const refused = $derived($url ? refusedDb() : null);
 	/** A widget's demo (da-2fxiz): its page alone, which boots what it needs itself (DemoPlayer.svelte). */
 	const demo = page.route.id === '/demo';
+	/** The root tab in front shows no input bar (Home's, da_ny50xf4t): the bar and its log are not drawn, and take no room. */
+	const inputless = $derived($layout.root.tabs[$layout.root.active]?.input === false);
 
 	// The page's base color says which database it is (da-y992): a hue, a
 	// saturation and a lightness derived from the name (da-wikou), and every
@@ -181,7 +185,8 @@
 {:else}
 <div
 	class="shell"
-	style="--shown: {$shown}px; --log-height: {$logHeight}px; --palette-room: {$commandsOpen && $setupCommands ? 1 : 0}"
+	class:inputless
+	style="--shown: {$shown}px; --log-height: {inputless ? 0 : $logHeight}px; --palette-room: {$commandsOpen && $setupCommands ? 1 : 0}"
 	data-glide-ends={$glideEnds}
 >
 	<!-- Behind a sheet beside the bar, all but the bar is inert (da-njt0f). -->
@@ -211,8 +216,8 @@
 			{/if}
 		</main>
 
-		<div class="veiled" inert={$besideBar}><BarLog /></div>
-		<PromptBar />
+		<div class="veiled" class:gone={inputless} inert={$besideBar}><BarLog /></div>
+		<div class="veiled" class:gone={inputless}><PromptBar /></div>
 	</div>
 	<PlaceModal />
 </div>
@@ -244,6 +249,8 @@
 		   four raw lines and the two-line document it has to hold
 		   (BarResult.svelte), and it is not the row's to shrink. */
 		--input-height: 2.9rem;
+		/* The destination bar's height where it is under the page (a phone's), else none: RootBar.svelte. */
+		--nav-room: 0px;
 		/* ONE ENTRY TALL (da-7xp82). vividn, 2026-10-28: «it is too tall right
 		   now, it should be wide enough for a single entry to fit nicely (+
 		   maybe space for one line for extra data) / let's make the font size
@@ -276,7 +283,9 @@
 		--output-entry: calc(
 			2 * var(--output-line) + 3.24 * var(--output-font) + 2 * var(--output-pad) + 4px + 1px
 		);
-		--output-height: clamp(var(--output-entry), 15cqh, calc(var(--output-entry) + var(--output-line)));
+		/* Of the page with the destination bar's room given back (`--nav-room`), so a phone gets the lines it
+		   had before the bar moved to its foot (da_ny50xf4t). */
+		--output-height: clamp(var(--output-entry), 15cqh + 0.15 * var(--nav-room), calc(var(--output-entry) + var(--output-line)));
 		/* The hairline that separates the bar from the dashboard is part of
 		   the bar's box, so it belongs in the sum: without it the sections
 		   add up to a pixel more than the bar they are in, and the output's
@@ -296,12 +305,28 @@
 		top: var(--viewport-top, 0px);
 		left: 0;
 		right: 0;
-		display: flex;
-		flex-direction: column;
+		/* The top bar over the rail and the page on a wide screen; on a phone the destinations under the
+		   page (RootBar.svelte places itself by `grid-area`). */
+		display: grid;
+		grid-template: 'top top' auto 'rail pages' minmax(0, 1fr) / auto minmax(0, 1fr);
 		height: min(100%, var(--viewport-height, 100%));
 		padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
 			max(0px, env(safe-area-inset-bottom, 0px) - var(--below-page, 0px)) env(safe-area-inset-left, 0px);
 		container-type: size;
+	}
+
+	/* PHONE_WIDTH (defaults.ts), which RootBar reads to draw the rail: change the two together. */
+	@media (max-width: 720px) {
+		.shell {
+			--nav-room: 3.6rem;
+			grid-template: 'top' auto 'pages' minmax(0, 1fr) 'rail' auto / minmax(0, 1fr);
+		}
+	}
+
+	/* No input bar (`inputless`): the dashboard is the whole page. */
+	.shell.inputless {
+		--bar-height: 0px;
+		--palette-over: 0px;
 	}
 
 	/* The page: the dashboard, the log, the bar. `overflow: hidden` and a
@@ -319,7 +344,7 @@
 	   dashboard is the page less the bar. The shell keeps its own container
 	   because it is what a box measured against the WHOLE window wants. */
 	.pages {
-		flex: 1;
+		grid-area: pages;
 		min-height: 0;
 		display: flex;
 		flex-direction: column;
@@ -331,6 +356,10 @@
 	/* A box of no box of its own, there only to carry `inert`. */
 	.veiled {
 		display: contents;
+	}
+
+	.veiled.gone {
+		display: none;
 	}
 
 	.notice {

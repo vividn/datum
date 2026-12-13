@@ -1300,8 +1300,13 @@ describe('what the bands take, and what they leave', () => {
 				assert.equal((await app.run(['start', 'walk', '-y', '-t', '12:00', '3h'])).code, 0);
 				await app.redraw();
 				await page.locator(`${YESTERDAY} svg.svg [data-id]`).waitFor();
-				const { x, y } = await markAt(page, YESTERDAY);
 				const at = () => page.locator('.stack').evaluate((el) => el.scrollTop);
+				// Under the destination bar a phone's strip shows too little of yesterday for its mark
+				// (da_ny50xf4t): the stack scrolled back to it whole first, as a reader would.
+				const shown = await at();
+				await page.locator(YESTERDAY).evaluate((band) => band.scrollIntoView({ block: 'end' }));
+				await until(at, (top) => top < shown);
+				const { x, y } = await markAt(page, YESTERDAY);
 				const rest = await at();
 				await swipeNoWait(page, x, y, 0, 200, 10);
 				await until(at, (top) => top <= rest - 100);

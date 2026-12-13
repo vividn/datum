@@ -35,6 +35,8 @@ import {
 	pane,
 	pastTheWindow,
 	rested,
+	rootTab,
+	settingsDoor,
 	scrollX,
 	settled,
 	swipe,
@@ -61,13 +63,8 @@ const twoLayouts = (context) =>
 		JSON.stringify({ names: ['main', 'tail'], active: 0 })
 	);
 
-/**
- * The layout in front, as the root bar says it — less the orange dot it
- * wears while the copy differs from its save, which a swipe between tabs
- * is enough to earn.
- */
-const shown = async (page) =>
-	(await page.locator('.root-bar [role="tab"][aria-selected="true"]').innerText()).replace(/\s*•\s*$/, '');
+/** The layout in front, as the root bar holds it: by its name, which a destination's word is not (da_ny50xf4t). */
+const shown = (page) => page.locator('.root-bar [role="tab"][aria-selected="true"]').getAttribute('data-layout');
 
 /**
  * Report every transform the strip in the content box `locator` takes
@@ -333,9 +330,11 @@ describe('the swipe strip', () => {
 				await onStrip(page, [[0, 12], [0, 38]]);
 				assert.equal(await page.locator(PULL).count(), 0, 'a short pull left its mark');
 
+				// Closed on a phone, the input and the destinations under it leave the
+				// whole 80px for the line (da_ny50xf4t).
 				const bright = [];
 				const words = [];
-				await onStrip(page, [[0, 30], [0, 50], [0, 30], [0, 50]], async () => {
+				await onStrip(page, [[0, 30], [0, 84], [0, 30], [0, 84]], async () => {
 					await brightAt(page, bright)();
 					words.push(await page.locator(PULL).innerText());
 				});
@@ -352,7 +351,7 @@ describe('the swipe strip', () => {
 				const texture = () => page.locator(STRIP).evaluate((el) => el.style.backgroundPosition);
 				const before = await texture();
 				const moved = [];
-				await onStrip(page, [[0, 30], [0, 50]], async () => moved.push(await texture()));
+				await onStrip(page, [[0, 30], [0, 84]], async () => moved.push(await texture()));
 				assert.deepEqual(moved, [before, before], 'a pull moved the texture');
 				await stillHere(app, 'a pull reloaded');
 			},
@@ -525,7 +524,7 @@ describe('the root swipes between layouts', () => {
 		await withApp(
 			async (app) => {
 				const { page } = app;
-				assert.deepEqual(await page.locator('.root-bar [role="tab"]').allInnerTexts(), ['main', 'tail']);
+				assert.deepEqual(await page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((t) => t.dataset.layout)), ['main', 'tail']);
 				// Over a widget, not the page's margin: the pane under the
 				// finger has one tab and no swipe of its own, so the gesture is
 				// the root's — and its body is at its end, so it has nowhere to
@@ -958,7 +957,7 @@ describe('the strip: never a blank between two tabs', () => {
 			async (app) => {
 				const { page } = app;
 				const root = async (name) => {
-					await page.locator('.root-bar [role="tab"]', { hasText: name }).click();
+					await rootTab(page, name).click();
 					await until(() => shown(page), (shownName) => shownName === name);
 					await app.idle();
 				};
@@ -990,7 +989,7 @@ describe('the strip: never a blank between two tabs', () => {
 			async (app) => {
 				const { page } = app;
 				const root = async (name) => {
-					await page.locator('.root-bar [role="tab"]', { hasText: name }).click();
+					await rootTab(page, name).click();
 					await until(() => shown(page), (shownName) => shownName === name);
 					await app.idle();
 				};
@@ -1035,7 +1034,7 @@ describe('the strip: never a blank between two tabs', () => {
 				});
 				assert.ok(held, 'no control in main took focus to begin with');
 				await page.evaluate(() =>
-					[...document.querySelectorAll('.root-bar [role="tab"]')].find((t) => t.textContent.includes('tail')).click()
+					[...document.querySelectorAll('.root-bar [role="tab"]')].find((t) => t.dataset.layout === 'tail').click()
 				);
 				await until(() => shown(page), (shownName) => shownName === 'tail');
 				assert.equal(
@@ -1057,7 +1056,7 @@ describe('the strip: never a blank between two tabs', () => {
 			async (app) => {
 				const { page } = app;
 				const root = async (name) => {
-					await page.locator('.root-bar [role="tab"]', { hasText: name }).click();
+					await rootTab(page, name).click();
 					await until(() => shown(page), (shownName) => shownName === name);
 					await app.idle();
 				};
@@ -1095,7 +1094,7 @@ describe('the strip: never a blank between two tabs', () => {
 				const { page } = app;
 				await page.setViewportSize({ width: 300, height: 300 });
 				for (const name of ['tail', 'main']) {
-					await page.locator('.root-bar [role="tab"]', { hasText: name }).click();
+					await rootTab(page, name).click();
 					await until(() => shown(page), (shownName) => shownName === name);
 				}
 				await app.idle();
@@ -1138,7 +1137,7 @@ describe('the strip: never a blank between two tabs', () => {
 			async (app) => {
 				const { page } = app;
 				const root = async (name) => {
-					await page.locator('.root-bar [role="tab"]', { hasText: name }).click();
+					await rootTab(page, name).click();
 					await until(() => shown(page), (shownName) => shownName === name);
 					await app.idle();
 				};
@@ -1169,14 +1168,14 @@ describe('a layout left in the moment after a write', () => {
 			async (app) => {
 				const { page } = app;
 				for (const name of ['tail', 'main']) {
-					await page.locator('.root-bar [role="tab"]', { hasText: name }).click();
+					await rootTab(page, name).click();
 					await until(() => shown(page), (shownName) => shownName === name);
 					await app.idle();
 				}
 				const seen = await app.spyOnRunner();
 				await app.submit('occur coffee');
 				await page.evaluate(() =>
-					[...document.querySelectorAll('.root-bar [role="tab"]')].find((t) => t.textContent.trim() === 'tail').click()
+					[...document.querySelectorAll('.root-bar [role="tab"]')].find((t) => t.dataset.layout === 'tail').click()
 				);
 				await until(() => shown(page), (shownName) => shownName === 'tail');
 				await app.idle();
@@ -1210,7 +1209,7 @@ describe('a maximize keeps every layout mounted', () => {
 				const { page } = app;
 				const bodies = () => page.locator('section.root > .content > .tab-body').count();
 				for (const name of ['tail', 'main']) {
-					await page.locator('.root-bar [role="tab"]', { hasText: name }).click();
+					await rootTab(page, name).click();
 					await until(() => shown(page), (shownName) => shownName === name);
 					await app.idle();
 				}
@@ -1421,7 +1420,7 @@ describe('a run of swipes: the window after a switch', () => {
 	test('after a layout switch a swipe over a tabbed pane moves the layout; after the window, the pane’s tab', async () => {
 		await withApp(
 			async ({ page }) => {
-				const root = (name) => page.locator('.root-bar [role="tab"]', { hasText: name }).click();
+				const root = (name) => rootTab(page, name).click();
 				const body = () => pane(page, 'side').locator('.body:not(.behind .body)');
 				await root('tail');
 				await until(() => shown(page), (name) => name === 'tail');
@@ -1487,16 +1486,15 @@ describe('past the first or last tab', () => {
 		return box.y + box.height / 2;
 	};
 	/** The root tabs' names, in order. */
-	const tabNames = async (page) => (await page.locator('.root-bar [role="tab"]').allInnerTexts()).map((t) => t.replace(/\s*•\s*$/, ''));
+	const tabNames = (page) => page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((t) => t.dataset.layout));
 	/**
-	 * Turn «Wrap tabs when swiping» over where it lives (da-99g5q): the gear's
-	 * «Settings» opens the settings place, on a phone a tab beside this one,
+	 * Turn «Wrap tabs when swiping» over where it lives (da-99g5q): More's
+	 * «settings» opens the settings place, a tab beside this one,
 	 * which back closes again. Resolves with whether it was on before.
 	 */
 	const wrap = async (page) => {
 		const before = await tabNames(page);
-		await page.locator('.root-bar button.gear').click();
-		await page.locator('[role="menu"][aria-label="settings"] button', { hasText: /^Settings$/ }).click();
+		await settingsDoor(page);
 		const box = page.locator('section.pane[data-title="settings"]').getByRole('checkbox', { name: 'Wrap tabs when swiping' });
 		await box.waitFor();
 		await until(() => shown(page), (name) => name === 'settings');
@@ -1731,7 +1729,7 @@ describe('past the first or last tab', () => {
 	test('wrapping among three, each end goes to the other, not to the tab beside it', async () => {
 		await withApp(
 			async ({ page }) => {
-				assert.deepEqual(await page.locator('.root-bar [role="tab"]').allInnerTexts(), ['main', 'tail', 'dayview']);
+				assert.deepEqual(await page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((t) => t.dataset.layout)), ['main', 'tail', 'dayview']);
 				await wrap(page);
 				const y = await stripMiddle(page);
 				await swipe(page, 60, y, 220, 0);
@@ -1761,7 +1759,7 @@ describe('past the first or last tab', () => {
 				await swipeOver(page, body, 120, 0, { x: 0.2, y: 0.5 });
 				await until(() => shown(page), (name) => name === 'tail');
 				await pastTheWindow(page);
-				await page.locator('.root-bar [role="tab"]', { hasText: 'main' }).click();
+				await rootTab(page, 'main').click();
 				assert.equal(await activeTab(page, 'side'), tab, 'the pane wrapped as well as the root');
 			},
 			{ ...PHONE, prepare: twoLayouts }
