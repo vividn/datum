@@ -600,6 +600,11 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
         // mismatch detector.
         if args.last_state.is_some() && matches!(action, Action::Stop) {
             match db.find_open_block(&field, base_time.utc)? {
+                // Each names the flag typed: -L in the shape of its other refusals.
+                None if args.ensure_last_state => anyhow::bail!(
+                    "-L {}: {field} has no open block, so nothing is written",
+                    args.last_state.as_deref().unwrap_or_default()
+                ),
                 None => anyhow::bail!("No open block for '{field}' to close with --last-state"),
                 Some(block) => {
                     let last_state = block.state.clone().unwrap_or(JsonValue::Bool(true));

@@ -136,7 +136,10 @@ fn of_two_processes_racing_one_claim_exactly_one_lands() {
 fn the_refusals_the_tutorials_reset_passes_over_keep_their_words() {
     let db = fresh_db();
     let err = run_cli(&["end", "lamp", "-L", "true"], &db).expect_err("nothing open");
-    assert!(format!("{err:#}").contains("No open block"), "{err:#}");
+    assert!(
+        format!("{err:#}").contains("-L true: lamp has no open block, so nothing is written"),
+        "{err:#}"
+    );
 
     run_cli(&["switch", "lamp", "red", "-t", "-5"], &db).unwrap();
     let err = run_cli(&["end", "lamp", "-L", "blue"], &db).expect_err("changed since the read");
@@ -188,4 +191,30 @@ fn an_on_off_field_takes_on_and_off() {
         &db,
     )
     .expect("change -L happy");
+}
+
+/// da_msgy0wto: `end -L` with nothing open names -L, the flag typed, and
+/// writes nothing; `-l` keeps naming --last-state.
+#[test]
+fn end_with_nothing_open_names_the_flag_typed() {
+    let db = fresh_db();
+    run_cli(&["start", "work", "-y", "-t", "9:00"], &db).unwrap();
+    run_cli(&["end", "work", "-y", "-t", "10:00"], &db).unwrap();
+    let before = logged_entries(&db, "work").len();
+
+    let err = run_cli(&["end", "work", "-L", "on"], &db).expect_err("nothing open");
+    let err = format!("{err:#}");
+    assert!(err.contains("-L on: work has no open block"), "{err}");
+    assert!(!err.contains("--last-state"), "{err}");
+
+    let err = run_cli(&["end", "work", "-l", "on"], &db).expect_err("nothing open");
+    assert!(
+        format!("{err:#}").contains("to close with --last-state"),
+        "{err:#}"
+    );
+    assert_eq!(
+        logged_entries(&db, "work").len(),
+        before,
+        "nothing is written"
+    );
 }

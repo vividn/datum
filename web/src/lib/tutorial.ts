@@ -109,10 +109,10 @@ export async function startOver(fields: string[]): Promise<void> {
 			continue;
 		}
 		// Ended only from the state read (da-v2d29): one the reader changed since stands, and none is ended twice.
-		// The CLI's refusals for either: `-L S: F is in T, so nothing is written` (changed since) and `No open
-		// block for 'F'` (ended since); `ensure_last_state.rs` pins both words.
+		// The CLI's refusals for either: `-L S: F is in T, so nothing is written` (changed since) and `-L S: F has
+		// no open block, so nothing is written` (ended since); `ensure_last_state.rs` pins the words.
 		const { code, stderr } = await loudly(endArgv(field, state));
-		if (code !== 0 && !/so nothing is written|No open block/.test(stderr)) throw cliError(stderr, `datum off exited ${code}`);
+		if (code !== 0 && !/so nothing is written/.test(stderr)) throw cliError(stderr, `datum off exited ${code}`);
 	}
 }
 
