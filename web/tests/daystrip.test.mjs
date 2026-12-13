@@ -1224,10 +1224,8 @@ describe('the day strip zooms onto an hour range', () => {
 				const away = [];
 				for (let i = 0; i <= 4; i++)
 					for (let j = 0; j <= 4; j++) {
-						// 1.5px in: a corner's 3px rounding leaves a point 1px in on both sides a fifth of a pixel
-						// inside its arc, which a box at a fraction of a pixel (the top bar's, da_ny50xf4t) tips out.
-						const x = r.left + 1.5 + ((r.width - 3) * i) / 4;
-						const y = r.top + 1.5 + ((r.height - 3) * j) / 4;
+						const x = r.left + 1 + ((r.width - 2) * i) / 4;
+						const y = r.top + 1 + ((r.height - 2) * j) / 4;
 						const at = document.elementFromPoint(x, y);
 						if (!el.contains(at))
 							away.push(`${Math.round(x - r.left)},${Math.round(y - r.top)}: ${at?.tagName}${at?.closest('[data-id]') ? ' (a mark)' : ''}`);

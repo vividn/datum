@@ -12,7 +12,7 @@
 
 	`?from=<layout>` (da-xamd) seeds a name nothing answers to yet: the
 	tab opens as a PREVIEW of that layout's tree, italic in the strip and
-	written nowhere, and `Keep on bottom` in its menu is what makes it real. An
+	written nowhere, and `Keep tab` in its menu is what makes it real. An
 	existing name wins and `?from=` is simply ignored, so a link can never
 	seed over a layout somebody has; a `from` that is nothing is the same
 	notice as any other missing name, naming the one that is missing.

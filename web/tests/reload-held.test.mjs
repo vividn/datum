@@ -21,7 +21,6 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, devices, webkit } from 'playwright';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { settingsDoor } from './support/layout.mjs';
 
 async function launchable(engine) {
 	try {
@@ -35,13 +34,6 @@ async function launchable(engine) {
 
 before(startApp);
 after(stopApp);
-
-/** The beta note's sentence about the data, which Settings says since da_ny50xf4t (`app.bannerText` still reads the gear). */
-async function bannerText(page) {
-	const note = page.locator('section.pane[data-title="settings"] .about p:not(.stamp)');
-	if ((await note.count()) === 0) await settingsDoor(page);
-	return note.innerText();
-}
 
 /** How long the page gone keeps the file into the reload: well inside the worker's 5 s for a turn. */
 const HELD_MS = 1500;
@@ -86,7 +78,7 @@ for (const engine of [webkit, chromium]) {
 
 				// On the file, and saying so: no line over the bar, the note not «memory».
 				assert.equal((await app.run(['count', 'coffee'])).stdout.trim(), '1');
-				assert.doesNotMatch(await bannerText(app.page), /\bmemory\b/);
+				assert.doesNotMatch(await app.bannerText(), /\bmemory\b/);
 				assert.equal(await app.page.locator('.prompt-bar .unsaved').count(), 0);
 
 				// And what is typed now outlives the next reload.

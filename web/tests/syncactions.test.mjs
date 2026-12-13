@@ -230,19 +230,19 @@ describe('the sync widget’s actions', () => {
 		}, AT_DATUM_DAY);
 	});
 
-	// The top bar's ⚠ (da-8fucg). vividn: «a little warning icon in the upper
+	// The root bar's ⚠ (da-8fucg). vividn: «a little warning icon in the upper
 	// bar next to the gear … If you click on it it displays a message box
 	// saying that another device joined. ok to dismiss. tells user to go to
 	// sync to manage». The Sync widget's own line was the only place a notice
 	// showed, so this page has none.
-	test('an unacknowledged notice is a ⚠ in the top bar with no Sync widget on the page: its dialog names the device and Sync, OK acknowledges it, the next device brings it back, and its revoke revokes it', async () => {
+	test('an unacknowledged notice is a ⚠ in the root bar with no Sync widget on the page: its dialog names the device and the Sync widget, OK acknowledges it, the next device brings it back, and its revoke revokes it', async () => {
 		await withWallClock(async (app) => {
 			const { page } = app;
 			const notices = async () => JSON.parse(await cli(app, ['--db', 'home', 'sync', 'status', '--json'])).notices;
 			await openChain(app);
 			await app.goto('/repl?db=home');
 			assert.equal(await page.locator(WIDGET).count(), 0);
-			const warn = page.locator('.top-bar').getByRole('button', { name: 'sync notices' });
+			const warn = page.locator('.root-bar').getByRole('button', { name: 'sync notices' });
 			const dialog = page.locator('dialog.confirm');
 
 			await warn.click();
@@ -250,7 +250,7 @@ describe('the sync widget’s actions', () => {
 			// By label, on this page's clock, with an expel one step away (da-o9xdd).
 			assert.match(said, /«home».*\bphone\b.*\b\d\d:\d\d\b/);
 			assert.doesNotMatch(said, /via|Z\b|[0-9a-f]{10}/);
-			assert.match(said, /\bSync\b/, 'it names where devices are managed');
+			assert.match(said, /Sync widget/);
 			assert.equal(await warn.innerText(), '⚠');
 			await dialog.getByRole('button', { name: 'expel phone' }).waitFor();
 			// Closed without an OK, nothing is acknowledged.
@@ -302,7 +302,7 @@ describe('the sync widget’s actions', () => {
 			// Its leader has read the status once it holds the endpoint.
 			const held = await until(() => page.evaluate(() => window.datum.sync.states().away), (st) => st?.endpoint !== undefined);
 			assert.deepEqual(held.notices, []);
-			assert.equal(await page.locator('.top-bar').getByRole('button', { name: 'sync notices' }).count(), 0);
+			assert.equal(await page.locator('.root-bar').getByRole('button', { name: 'sync notices' }).count(), 0);
 		}, { viewport: DESKTOP });
 	});
 
@@ -321,7 +321,7 @@ describe('the sync widget’s actions', () => {
 					native.spawn(['sync', 'run']);
 					const said = () => page.evaluate(() => (window.datum.sync.states().datum?.notices ?? []).map((n) => n.label));
 					await until(said, (labels) => labels.includes('tablet'));
-					await page.locator('.top-bar').getByRole('button', { name: 'sync notices' }).click();
+					await page.locator('.root-bar').getByRole('button', { name: 'sync notices' }).click();
 					assert.match(await page.locator('dialog.confirm').innerText(), /«datum».*\btablet\b/);
 				},
 				{ prepare: relayed(relay), viewport: DESKTOP }

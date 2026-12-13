@@ -1,6 +1,6 @@
 // A sync's apply outside the join card (da-a7oa4): a page holding a chain
 // pulls a few thousand ops from a native copy, and while the apply runs the
-// top bar says how far it is — each step holds the database, so a command
+// root bar says how far it is — each step holds the database, so a command
 // typed meanwhile waits, and nothing else on the page would say why.
 
 import test, { after, before } from 'node:test';
@@ -20,7 +20,7 @@ after(async () => {
 	await stopApp();
 });
 
-test(`a page pulling ${ENTRIES} ops shows how far the apply is in its top bar`, async () => {
+test(`a page pulling ${ENTRIES} ops shows how far the apply is in its root bar`, async () => {
 	const native = await nativeCopy(relay);
 	try {
 		await withWallClock(
@@ -33,7 +33,7 @@ test(`a page pulling ${ENTRIES} ops shows how far the apply is in its top bar`, 
 				assert.equal(first.code, 0, first.stdout);
 				const restored = await native.run(['db', 'restore', '-', '--merge', '--yes'], backup(ENTRIES));
 				assert.equal(restored.code, 0, restored.stderr);
-				const status = app.page.locator('header.top-bar .syncing');
+				const status = app.page.locator('nav.root-bar .syncing');
 				assert.equal(await status.count(), 0, 'no apply, nothing shown');
 
 				const said = new Set();

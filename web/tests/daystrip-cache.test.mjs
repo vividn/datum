@@ -37,8 +37,8 @@ const twoLayouts = (context, next = 'tail') =>
 		[JSON.stringify({ names: ['main', next], active: 0 })]
 	);
 
-/** The layout in front, by the one its root tab holds: its word is the destination's (da_ny50xf4t). */
-const shown = (page) => page.locator('.root-bar [role="tab"][aria-selected="true"]').getAttribute('data-layout');
+const shown = async (page) =>
+	(await page.locator('.root-bar [role="tab"][aria-selected="true"]').innerText()).replace(/\s*•\s*$/, '');
 
 /** Every band of the strip, once each has a picture: its SVG by days back. */
 async function pictures({ page }) {
@@ -250,7 +250,7 @@ describe('the day strip across a swipe', () => {
 				await pictures(app);
 				await app.idle();
 				// Back from over its tail: the nowview in collect's middle pans under a finger.
-				await awayAndBack(app, () => app.page.setViewportSize({ width: 360, height: 700 }), 'collect', { x: 0.5, y: 0.15 });
+				await awayAndBack(app, () => app.page.setViewportSize({ width: 360, height: 700 }), 'collection', { x: 0.5, y: 0.15 });
 				const today = app.page.locator('section[data-pane] .band[data-days-ago="0"]').first();
 				await until(
 					async () => [

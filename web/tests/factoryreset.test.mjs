@@ -9,7 +9,6 @@ import { ready, startApp, stopApp } from './support/app.mjs';
 import { nativeCopy, pairWith, relayed, startRelay, withWallClock } from './support/sync.mjs';
 import { DESKTOP, cli } from './support/syncactions.mjs';
 import { until } from './support/until.mjs';
-import { settingsDoor } from './support/layout.mjs';
 
 let relay;
 before(async () => {
@@ -33,7 +32,8 @@ const files = (page) =>
 
 /** Press «Factory reset…», answer the first dialog, and return both dialogs' words; the page is a fresh boot after. */
 async function reset(page) {
-	await settingsDoor(page);
+	await page.locator('.root-bar button.gear').click();
+	await page.locator('[role="menu"][aria-label="settings"] button').filter({ hasText: /^Settings$/ }).click();
 	await page.locator('button[data-setting="reset"]').click();
 	const dialog = page.locator(DIALOG);
 	const asked = await dialog.innerText();
@@ -72,7 +72,7 @@ test('a reset leaves the chain the peer hears of, signs out, deletes both databa
 				assert.ok(!(await files(page)).some((f) => f.startsWith('other.db')));
 				assert.doesNotMatch(await cli(app, ['tail']), /coffee/);
 				assert.equal(await page.evaluate(() => localStorage.getItem('datum.account')), null);
-				assert.deepEqual(await rootNames(page), ['welcome', 'setup', 'collect', 'dayview', 'sync']);
+				assert.deepEqual(await rootNames(page), ['welcome', 'setup', 'collect', 'dayview']);
 				const { members } = JSON.parse((await native.run(['sync', 'chain', 'list', '--json'])).stdout);
 				assert.ok(members.find((m) => m.endpoint === me).left);
 			},
@@ -109,7 +109,8 @@ test('a reset whose only peer is offline leaves its chain forced, and does not w
 
 /** Open Settings and answer the first dialog; the reset then goes on by itself. */
 async function begin(page, before = async () => {}) {
-	await settingsDoor(page);
+	await page.locator('.root-bar button.gear').click();
+	await page.locator('[role="menu"][aria-label="settings"] button').filter({ hasText: /^Settings$/ }).click();
 	await page.locator('button[data-setting="reset"]').click();
 	const dialog = page.locator(DIALOG);
 	await dialog.locator('input').fill('reset');
@@ -161,7 +162,7 @@ test('a reset with no chain asks once, deletes everything and opens on the welco
 			await ready(page);
 			assert.ok(!(await files(page)).some((f) => f.startsWith('other.db')));
 			assert.doesNotMatch(await cli(app, ['tail']), /coffee/);
-			assert.deepEqual(await rootNames(page), ['welcome', 'setup', 'collect', 'dayview', 'sync']);
+			assert.deepEqual(await rootNames(page), ['welcome', 'setup', 'collect', 'dayview']);
 		},
 		{ viewport: DESKTOP, home: null }
 	);

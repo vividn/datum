@@ -7,7 +7,7 @@
 // can then swipe back». So `openPlace(kind)` brings forward the root tab
 // already holding the kind, or opens a TRANSIENT one right of the tab you
 // are on and slides onto it; leaving it by any road closes it, and `Keep
-// on bottom` keeps it. Sync is its first user: the commands widget's one `Sync`
+// tab` keeps it. Sync is its first user: the commands widget's one `Sync`
 // button, and `/sync/approve#…`.
 //
 // That is a PHONE's (da-jozgv). vividn, 2026-09-29: «I think this is good on
@@ -18,8 +18,8 @@
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { ON_COLLECT, sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, PHONE, along, atRest, chooseRoot, rootTab, settingsDoor, swipeOver, widgetPane } from './support/layout.mjs';
+import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
+import { DESKTOP, PHONE, along, atRest, chooseRoot, swipeOver, widgetPane } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 import { reach } from './support/commands.mjs';
 import { unfold } from './support/bar.mjs';
@@ -27,16 +27,17 @@ import { unfold } from './support/bar.mjs';
 before(startApp);
 after(stopApp);
 
-// The root tabs by the layout each holds: a destination's word is not its name (da_ny50xf4t).
-const rootTabs = (page) => page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((b) => b.dataset.layout));
+const rootTabs = (page) =>
+	page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((b) => b.textContent.replace('•', '').trim()));
 
-const shown = (page) => page.locator('.root-bar [role="tab"][aria-selected="true"]').evaluate((b) => b.dataset.layout);
+const shown = (page) =>
+	page.locator('.root-bar [role="tab"][aria-selected="true"]').evaluate((b) => b.textContent.replace('•', '').trim());
 
 const italic = (page) =>
 	page
 		.locator('.root-bar [role="tab"]')
 		.evaluateAll((all) =>
-			all.filter((b) => getComputedStyle(b).fontStyle === 'italic').map((b) => b.dataset.layout)
+			all.filter((b) => getComputedStyle(b).fontStyle === 'italic').map((b) => b.textContent.replace('•', '').trim())
 		);
 
 /** This device's open layouts, as the shell wrote them. */
@@ -206,8 +207,8 @@ describe('a place on a desktop', () => {
 			const { page } = app;
 			await page.evaluate(() => window.datum.shell.openPlace('sync', true));
 			await until(() => shown(page), (t) => t === 'sync');
-			await chooseRoot(page, 'Keep on bottom');
-			await rootTab(page, 'main').click();
+			await chooseRoot(page, 'Keep tab');
+			await page.locator('.root-bar [role="tab"]', { hasText: 'main' }).click();
 			await until(() => shown(page), (t) => t === 'main');
 			await page.locator('.bar.commands [data-command="sync"]').click();
 			await until(() => shown(page), (t) => t === 'sync');
@@ -268,7 +269,7 @@ describe('a place on a phone', () => {
 				await openPlace(page, 'sync');
 				assert.deepEqual(await rootTabs(page), ['main', 'sync', 'tail', 'cli']);
 				await watch(page);
-				await rootTab(page, 'main').click();
+				await page.locator('.root-bar [role="tab"]', { hasText: 'main' }).click();
 				await until(() => rootTabs(page), (t) => t.join() === 'main,tail,cli');
 				assert.equal(await shown(page), 'main');
 				assert.ok(
@@ -276,11 +277,11 @@ describe('a place on a phone', () => {
 					`the view did not slide back: ${JSON.stringify(await strip(page))}`
 				);
 
-				await rootTab(page, 'tail').click();
+				await page.locator('.root-bar [role="tab"]', { hasText: 'tail' }).click();
 				await openPlace(page, 'sync');
 				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'sync', 'cli']);
 				// Leaving it for a tab that is not the one it came from closes it too.
-				await rootTab(page, 'cli').click();
+				await page.locator('.root-bar [role="tab"]', { hasText: 'cli' }).click();
 				await until(() => rootTabs(page), (t) => t.join() === 'main,tail,cli');
 				assert.equal(await shown(page), 'cli');
 				assert.deepEqual(errors, []);
@@ -358,15 +359,15 @@ describe('a place on a phone', () => {
 		});
 	});
 
-	test('Keep on bottom keeps it, across a reload', async () => {
+	test('Keep tab keeps it, across a reload', async () => {
 		await phone.solo(async (app) => {
 			const { page } = app;
 			await openPlace(page, 'sync');
-			await chooseRoot(page, 'Keep on bottom');
+			await chooseRoot(page, 'Keep tab');
 			assert.deepEqual(await italic(page), []);
 			assert.deepEqual(await openList(page), { names: ['main', 'sync'], active: 1 });
 			// Kept, it is a tab like any other: leaving it leaves it where it is.
-			await rootTab(page, 'main').click();
+			await page.locator('.root-bar [role="tab"]', { hasText: 'main' }).click();
 			await app.reload();
 			assert.deepEqual(await rootTabs(page), ['main', 'sync']);
 			await openPlace(page, 'sync');
@@ -413,7 +414,7 @@ describe('a place on a phone', () => {
 	async function roundTrip(page) {
 		const bar = await commands(page).elementHandle();
 		await openPlace(page, 'sync');
-		await rootTab(page, 'command').click();
+		await page.locator('.root-bar [role="tab"]', { hasText: 'command' }).click();
 		await until(() => rootTabs(page), (t) => t.join() === 'command');
 		await commands(page).waitFor();
 		assert.equal(await bar.evaluate((el) => el.isConnected), false, 'the place did not unmount the bar');
@@ -522,7 +523,7 @@ describe('a place on a phone', () => {
 				await watch(page);
 				await openPlace(page, 'sync');
 				assert.equal(await shown(page), 'sync');
-				await rootTab(page, 'main').click();
+				await page.locator('.root-bar [role="tab"]', { hasText: 'main' }).click();
 				await until(() => rootTabs(page), (t) => t.join() === 'main');
 				const { moved, faded } = await strip(page);
 				assert.deepEqual(moved, [], 'a transform moved the strip');
@@ -533,13 +534,11 @@ describe('a place on a phone', () => {
 	});
 });
 
-// vividn, 2026-10-15: «also add a sync menu in the gear» (da-s9r58), whose items are settings's now. A typed
+// vividn, 2026-10-15: «also add a sync menu in the gear» (da-s9r58). A typed
 // `sync` opened the Sync place too, until vividn, 2026-11-05: «It should
 // instead do `sync run`» (da-5lpeg): it syncs, as `datum sync` does.
 describe('the ways into Sync, on a fresh phone', () => {
 	const fresh = { ...PHONE, home: null };
-	// A fresh phone opens on Home, which shows no input bar (da_ny50xf4t): what is typed is typed one tap later.
-	const typing = { ...PHONE, home: ON_COLLECT };
 
 	test('a typed bare `sync` in no chain says so, and how to start one, and opens nothing (da-5lpeg)', async () => {
 		await withApp(async ({ page, errors }) => {
@@ -555,7 +554,7 @@ describe('the ways into Sync, on a fresh phone', () => {
 			assert.notEqual(await shown(page), 'sync');
 			assert.equal(await page.locator('.host[data-widget="sync"]').count(), 0);
 			assert.deepEqual(errors, []);
-		}, typing);
+		}, fresh);
 	});
 
 	// da-6kddf: the tutorial's input-bar lesson names sync and backups side by side.
@@ -572,13 +571,13 @@ describe('the ways into Sync, on a fresh phone', () => {
 				(t) => /backups are in the backups widget/.test(t)
 			);
 			assert.deepEqual(errors, []);
-		}, typing);
+		}, fresh);
 	});
 
-	// The gear's items are the settings widget's since da_ny50xf4t.
-	test('settings lists Sync, which opens it', async () => {
+	test('the gear lists Sync, which opens it', async () => {
 		await withApp(async ({ page, errors }) => {
-			await settingsDoor(page, 'Sync');
+			await page.locator('.root-bar button.gear').click();
+			await page.getByRole('menuitem', { name: 'Sync', exact: true }).click();
 			await until(() => shown(page), (t) => t === 'sync');
 			await page.locator('.host[data-widget="sync"] .sync header').waitFor();
 			assert.deepEqual(errors, []);

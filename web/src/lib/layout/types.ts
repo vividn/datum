@@ -100,17 +100,10 @@ export interface Tab {
 	 * from other tabs, for now. Saved on the layout's root pane, as `tall`.
 	 */
 	command?: string;
-	/**
-	 * A root tab's ICON on the destination bar (da_ny50xf4t): a name in `ICONS` (#lib/layout/icons.ts),
-	 * which a layout's settings pick. Absent: its destination's, or the generic layout's. Saved as `tall`.
-	 */
-	icon?: string;
-	/** `false`: the input bar is not shown while this root tab is in front (Home's, da_ny50xf4t). Saved as `tall`. */
-	input?: false;
 }
 
 /** What a root tab keeps on its layout's root pane, and the pane gives back (shell.ts). */
-export const ROOT_KEYS = ['tall', 'command', 'icon', 'input'] as const;
+export const ROOT_KEYS = ['tall', 'command'] as const;
 
 /**
  * A pane: the holder. Always at least one tab. The bar carries the title
@@ -123,11 +116,9 @@ export interface Pane {
 	/** Index into `tabs`. */
 	active: number;
 	bar: Bar;
-	/** On a saved layout's root pane only: its tab's `ROOT_KEYS`. */
+	/** On a saved layout's root pane only: its tab's `tall` and `command`. */
 	tall?: number;
 	command?: string;
-	icon?: string;
-	input?: false;
 	/**
 	 * An older save's (da-339ec): its root tab's output started closed. Read by nothing and dropped as it
 	 * loads, since the output section is open or closed for the whole app now (da-qu9j8).

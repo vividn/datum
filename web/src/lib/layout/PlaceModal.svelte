@@ -9,7 +9,7 @@
 	widget and one set of tests and only the frame differs. A place is a
 	NAME, not a kind: `dayview` is a `daystrip`. The frame is #lib/Sheet.svelte:
 	Escape, the backdrop and the × close it, and `Open as tab` hands it to
-	the transient tab a phone gets, from where `Keep on bottom` keeps it.
+	the transient tab a phone gets, from where `Keep tab` keeps it.
 
 	The setup widget's commands are the bar's palette's (da-r674m), which a
 	modal makes inert, so the setup place's sheet is no modal: it stands

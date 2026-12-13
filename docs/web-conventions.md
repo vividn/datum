@@ -505,7 +505,7 @@ rule is decided but not yet everywhere, it names the bead.
     and after `Open as tab`, it is a TRANSIENT tab immediately right of the tab you are on, slid
     onto (a fade under `prefers-reduced-motion`). A transient tab is italic and written nowhere,
     like a preview; leaving it by any road — a swipe back, the browser's back, a tap on another
-    tab — closes it, and `Keep on bottom` keeps it in this device's open list. Either host pushes one
+    tab — closes it, and `Keep tab` keeps it in this device's open list. Either host pushes one
     history entry, so the browser's back closes the modal as it closes the tab, and `Open as tab`
     hands the modal's entry on rather than pushing a second. The body is the kind's own
     component in both, so there is one widget and one set of tests, and the same place dropped

@@ -1,7 +1,5 @@
-// Dragging a root tab along the bar of destinations reorders the root tabs (da-w19ny).
-// vividn: «Let's allow dragging to reorder root level tabs». On a desktop the
-// bar is a rail down the left (da_ny50xf4t), so a tab is dragged up and down it;
-// on a phone, along the bar at the foot.
+// Dragging a root tab along the top bar reorders the root tabs (da-w19ny).
+// vividn: «Let's allow dragging to reorder root level tabs».
 //
 // A mouse picks a tab up by moving it; a finger by holding it, because a
 // sideways finger on the phone's strip is a scroll. Either way the tab in
@@ -55,7 +53,7 @@ async function carry(page, from, x, y) {
 
 const THREE = opened(['main', 'tail', 'cli'], 1);
 
-describe('a root tab dragged down the rail on a desktop', () => {
+describe('a root tab dragged on a desktop', () => {
 	test('the third dropped before the first moves there, the tab in front stays in front, and a reload keeps it', async () => {
 		await withApp(
 			async (app) => {
@@ -66,8 +64,8 @@ describe('a root tab dragged down the rail on a desktop', () => {
 				await page.evaluate(() =>
 					addEventListener('gotpointercapture', (e) => (window.__captured = e.target.textContent.trim()), true)
 				);
-				await carry(page, tab(page, 'cli'), first.x + first.width / 2, first.y + 3);
-				// The drop position is drawn: the line on `main`'s leading side, its top.
+				await carry(page, tab(page, 'cli'), first.x + 3, first.y + first.height / 2);
+				// The drop position is drawn: the line on `main`'s leading side.
 				assert.deepEqual(await marked(page), [['main', 'before']]);
 				// And the tab holds the pointer, so a release outside the window still lands.
 				assert.equal(await page.evaluate(() => window.__captured), 'cli');
@@ -95,7 +93,7 @@ describe('a root tab dragged down the rail on a desktop', () => {
 
 				// The tab in front is its menu's button: dragged, it moves and opens nothing.
 				const last = await boxOf(tab(page, 'cli'));
-				await carry(page, tab(page, 'main'), last.x + last.width / 2, last.y + last.height - 3);
+				await carry(page, tab(page, 'main'), last.x + last.width - 3, last.y + last.height / 2);
 				assert.deepEqual(await marked(page), [['cli', 'after']]);
 				await page.mouse.up();
 				assert.deepEqual(await rootTabs(page), ['tail', 'cli', 'main']);
@@ -104,7 +102,7 @@ describe('a root tab dragged down the rail on a desktop', () => {
 
 				// Escape: nothing moves, nothing switches, and the line goes.
 				const first = await boxOf(tab(page, 'tail'));
-				await carry(page, tab(page, 'cli'), first.x + first.width / 2, first.y + 3);
+				await carry(page, tab(page, 'cli'), first.x + 3, first.y + first.height / 2);
 				assert.deepEqual(await marked(page), [['tail', 'before']]);
 				await page.keyboard.press('Escape');
 				assert.deepEqual(await marked(page), []);

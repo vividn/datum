@@ -13,7 +13,6 @@ import assert from 'node:assert/strict';
 import { ON_COLLECT, startApp, stopApp, withApp } from './support/app.mjs';
 import { BAR } from './support/bar.mjs';
 import { IPHONE, noWebkit } from './support/iphone.mjs';
-import { rootTab } from './support/layout.mjs';
 
 before(startApp);
 after(stopApp);
@@ -73,8 +72,6 @@ describe('what selects', () => {
 				await welcome.waitFor();
 				assert.notEqual(await taken(welcome), '', 'the welcome');
 
-				// Home draws no input bar (da_ny50xf4t): Collect does.
-				await rootTab(page, 'collect').click();
 				const input = page.locator(INPUT);
 				await input.fill('tail coffee');
 				assert.equal(await input.evaluate((i) => getComputedStyle(i).userSelect), 'text');

@@ -148,10 +148,10 @@
 					command's full output.
 				</p>
 			{:else if lesson.name === 'tabs'}
-				<p>Tabs run along a bar, at the foot of a phone and down the side of a wider screen; each is a page of widgets. In layout mode you can rearrange a page or build your own.</p>
+				<p>Tabs run across the top of the page; each is a page of widgets. In layout mode you can rearrange a page or build your own.</p>
 				<ul>
 					<li>Move a tab: drag it. On a phone, hold it first.</li>
-					<li>Open a widget, or a tab you closed: More, the bar's last.</li>
+					<li>Open a widget, or a tab you closed: the + beside the tabs.</li>
 					<li>Change a page: hold its tab, or right-click it, for modify mode.</li>
 					<li>In modify mode a pane's name splits, changes or closes it.</li>
 					<li>Leave by the tab's ✓, which applies, or its ↺, which resets; Save in its menu reaches every device.</li>

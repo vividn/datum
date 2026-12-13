@@ -4,7 +4,7 @@
 // add new fields, edit existing fields». The premade tab had been the
 // examples' own (da-36whg) since 11-05.
 //
-// So: a first visit's tabs read Home · Fields · Collect · Analyze · Sync; setup
+// So: a first visit's tabs read welcome · setup · collection · dayview; setup
 // with no field is «manual setup», the fields touched last beside it, and
 // every example under its theme; a click opens its preview (the right half
 // on a desktop, a sheet on a phone): its options, a day of it drawn by the
@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { File as MemFile, OpenFile, WASI } from '../src/lib/vendor/browser_wasi_shim/index.js';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, PHONE, rootTab } from './support/layout.mjs';
+import { DESKTOP, PHONE, exactly } from './support/layout.mjs';
 import { FIELD_FORM, NAMING, PANEL, declared, fieldNamed, leaveField, nameField, setupCommand } from './support/field.mjs';
 import { resolveLibAsSource } from './support/libhook.mjs';
 import { exec } from './support/process.mjs';
@@ -45,6 +45,7 @@ const SETUP = '.host.setup';
 const row = (page, field) => page.locator(`${SETUP} button.row[data-example="${field}"]`);
 /** The preview, inline on a desktop or in its sheet on a phone. */
 const PREVIEW = '.preview:has([data-preview])';
+const rootTab = (page, name) => page.locator('.root-bar [role="tab"]', { hasText: exactly(name) });
 const front = (page) => page.evaluate(() => window.datum.layout.current().root.tabs[window.datum.layout.current().root.active].layout);
 /** Whether a text box has the focus: on a phone, the keyboard up. */
 const typing = (page) => page.evaluate(() => !!document.activeElement?.matches('input, textarea, [contenteditable]'));
@@ -141,10 +142,10 @@ describe('a first visit', () => {
 		});
 	}
 
-	test('opens Home · Fields · Collect · Analyze · Sync, and setup lists every example under its theme, icon and name', async () => {
+	test('opens welcome · setup · collection · dayview, and setup lists every example under its theme, icon and name', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
-			assert.deepEqual(await page.locator('.root-bar [role="tab"]').allInnerTexts(), ['Home', 'Fields', 'Collect', 'Analyze', 'Sync']);
+			assert.deepEqual(await page.locator('.root-bar [role="tab"]').allInnerTexts(), ['welcome', 'setup', 'collection', 'dayview']);
 			await toSetup(page);
 			// «manual setup» is over the catalog.
 			assert.equal(await page.locator(`${SETUP} button.track-something`).innerText(), 'manual setup');
@@ -296,7 +297,7 @@ describe('a first visit', () => {
 			await app.redraw();
 			await toSetup(page);
 			await page.locator(`${SETUP} [data-recent="coffee"]`).waitFor();
-			await rootTab(page, 'collect').click();
+			await rootTab(page, 'collection').click();
 			await until(() => front(page), (name) => name === 'collect');
 			const seen = await app.spyOnRunner();
 			const touched = async () => (await seen()).filter((argv) => argv[0] === 'tail' && argv.includes('modify')).length;

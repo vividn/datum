@@ -128,24 +128,37 @@ describe('on a phone-sized screen', () => {
 		});
 	});
 
-	// More (da_ny50xf4t) is the root bar's last button, outside the strip that
-	// scrolls: the one way to everything not on the bar, settings among it. So
-	// a crowded strip of tabs on a narrow screen must not push it off.
-	test('More is on screen, and offers settings', async (t) => {
+	// The gear (da-pp1a) is the root bar's left end: the global settings
+	// menu, holding «Backups» (da-9ow8m), «Sync» (da-s9r58), signing in (da-bdoxu), «Settings» (da-99g5q), «Reset default layouts»
+	// (da-jbcv) and the build stamp. The bar is one row that never wraps, so the thing that can
+	// push the gear off is a crowded strip of tabs on a narrow screen —
+	// and its menu, which opens down from the top, has to land on the
+	// screen as well.
+	test('the gear and its menu are on screen', async (t) => {
 		await phone.solo(async ({ page }) => {
 			await atEachScreen(t, page, [...SCREENS, { width: 320, height: 480 }], async () => {
-				const more = page.locator('.root-bar button.more');
-				await assertOnScreen(page, '.root-bar button.more', 'More');
-				const box = await more.boundingBox();
+				await assertOnScreen(page, '.root-bar button.gear', 'the gear');
+				const box = await page.locator('.root-bar button.gear').boundingBox();
 				const width = await page.evaluate(() => document.documentElement.clientWidth);
-				assert.ok(box.width >= 24 && box.height >= 24, `More is ${box.width}x${box.height}`);
-				assert.ok(box.x >= 0 && box.x + box.width <= width + 1, `More is ${box.x}–${box.x + box.width} on ${width}px`);
+				assert.ok(box.width >= 24 && box.height >= 24, `the gear is ${box.width}x${box.height}`);
+				assert.ok(box.x >= 0 && box.x + box.width <= width + 1, `the gear is ${box.x}–${box.x + box.width} on ${width}px`);
 
-				// What it opens, the chooser, fits too: «the chooser fits» below.
-				await more.click();
-				await page.locator('dialog.chooser button').filter({ hasText: /^\s*settings\s*$/ }).waitFor();
+				await page.locator('.root-bar button.gear').click();
+				const items = page.locator('[role="menu"][aria-label="settings"] button');
+				// The five acts (da-9ow8m, da-s9r58, da-bdoxu, da-99g5q, da-jbcv)
+				// and the build stamp, which is a fact and so disabled.
+				assert.equal(await items.count(), 6);
+				assert.equal(await items.evaluateAll((all) => all.filter((b) => !b.disabled).length), 5);
+				const menu = await page.locator('[role="menu"][aria-label="settings"]').boundingBox();
+				const screen = await page.evaluate(() => ({
+					width: document.documentElement.clientWidth,
+					height: document.documentElement.clientHeight
+				}));
+				assert.ok(menu.x >= 0 && menu.x + menu.width <= screen.width + 1, `the settings menu is ${menu.x}–${menu.x + menu.width}`);
+				assert.ok(menu.y >= 0 && menu.y + menu.height <= screen.height + 1, 'the settings menu is taller than the screen');
+				// Closed again: the next screen opens it for itself.
 				await page.keyboard.press('Escape');
-				await page.locator('dialog.chooser').waitFor({ state: 'detached' });
+				await page.locator('[role="menu"][aria-label="settings"]').waitFor({ state: 'detached' });
 			});
 		});
 	});
@@ -180,7 +193,7 @@ describe('on a phone-sized screen', () => {
 
 	test('the chooser fits, with 24px items', async (t) => {
 		await withApp(async ({ page }) => {
-			await page.locator('.root-bar button.more').click();
+			await page.locator('.root-bar button[aria-label="open a layout"]').click();
 			await chooser(page).waitFor();
 			await atEachScreen(t, page, [NARROW, TINY], async () => {
 				const box = await chooser(page).boundingBox();
@@ -473,17 +486,17 @@ describe('the layout engine, by keyboard', () => {
 			// Modify mode (da-vvcxc) draws every control of the layout there is:
 			// the borders, each pane's `+`, `×` and handle, and the open tab's
 			// ↺ and ✓ (da-00c29); a widget's own are inert, as are the bar's
-			// but for its pill, and More is still.
+			// but for its pill, and the gear is still.
 			await enterLayoutMode(page);
 			const reached = await tabWalk(page);
-			// The root bar's active tab — which is the page's own
+			// The root bar's `+` and its active tab — which is the page's own
 			// menu button (da-wjob) — and the logo,
 			// which is the database menu (da-y992), are walked too, and each
 			// pane's title and `+` (da-9vtw).
 			const controls = await page.evaluate(() =>
 				[
 					...document.querySelectorAll(
-						'.titlebar button.menu, button.add, button.maximize, [role="separator"], .nowview-handles .handle, .root-bar [role="tab"][aria-selected="true"], .root-bar .way-out, .prompt-bar .brand, .prompt-bar .modify button'
+						'.titlebar button.menu, button.add, button.maximize, [role="separator"], .nowview-handles .handle, .root-bar [role="tab"][aria-selected="true"], .root-bar .way-out, .root-bar button.gear, .prompt-bar .brand, .prompt-bar .modify button'
 					)
 				]
 					.filter((el) => el.getClientRects().length > 0 && !el.closest('[inert]') && !el.disabled)
@@ -491,7 +504,9 @@ describe('the layout engine, by keyboard', () => {
 						walk: el.dataset.walk ?? null,
 						what: el.matches('.titlebar button.menu')
 							? `menu of ${el.closest('section')?.dataset.title}`
-							: el.matches('.way-out')
+							: el.matches('.root-bar button.gear')
+								? 'the gear'
+								: el.matches('.way-out')
 									? `the ${el.textContent.trim()} of ${el.closest('.root-bar') ? 'the open tab' : 'the bar'}`
 									: el.matches('.root-bar [role="tab"]')
 										? 'menu of the root bar'
@@ -509,7 +524,7 @@ describe('the layout engine, by keyboard', () => {
 			assert.equal(controls.filter((c) => c.what.startsWith('window handle')).length, 0, 'a widget’s own control is live in modify mode');
 			assert.ok((await page.locator('.nowview-handles .handle').count()) >= 1, 'no nowview handles to be inert');
 			assert.equal(controls.filter((c) => c.what === 'menu of the root bar').length, 1, 'the root bar has no menu button');
-			assert.equal(await page.locator('.root-bar button.more:disabled').count(), 1, 'More is live in modify mode');
+			assert.equal(await page.locator('.root-bar button.gear:disabled').count(), 1, 'the gear is live in modify mode');
 			assert.deepEqual(
 				controls.filter((c) => c.what.startsWith('the ↺') || c.what.startsWith('the ✓')).map((c) => c.what),
 				['the ↺ of the open tab', 'the ✓ of the open tab', 'the ↺ of the bar', 'the ✓ of the bar']
@@ -524,10 +539,10 @@ describe('the layout engine, by keyboard', () => {
 
 	test('every menu item is on screen and reachable by the arrows, in either mode', async () => {
 		await desktop.solo(async ({ page }) => {
-			// A pane's title, and the root bar's active tab (da-wjob):
+			// A pane's title, and the root bar's active tab (da-wjob) and gear:
 			// in normal mode what each thing IS, in layout mode what is done
 			// to it (da-vvcxc).
-			const openers = page.locator('.titlebar button.menu:visible, .root-bar [role="tab"][aria-selected="true"]');
+			const openers = page.locator('.titlebar button.menu:visible, .root-bar [role="tab"][aria-selected="true"], .root-bar button.gear:not(:disabled)');
 			/** Every label the arrows reached, across all the menus. */
 			const seen = new Set();
 			for (const layoutMode of [false, true]) {
@@ -616,7 +631,7 @@ describe('the layout engine, by keyboard', () => {
 							panes: shown(
 								'section button.menu, section button.add, section button.maximize, section button.close'
 							).map(box),
-							root: shown('.root-bar .way-out, .root-bar button.more, .root-bar [role="tab"]').map(box)
+							root: shown('.root-bar button.add, .root-bar .way-out, .root-bar button.gear, .root-bar [role="tab"]').map(box)
 						};
 					});
 					assert.equal(sizes.coarse, name.endsWith('finger'));

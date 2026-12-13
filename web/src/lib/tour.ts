@@ -218,8 +218,6 @@ export function invited(stop: Stop, done: () => void): () => void {
 const NEXT = 'datum.tour.next';
 /** The bar's chooser, never Home's big one (da_68dhq5vo). */
 export const SWITCHER = '.brand-menu:not(.big) .brand';
-/** Home's big chooser: the switcher where no bar is drawn. */
-const HOME_SWITCHER = '.brand-menu.big .brand';
 
 /** «Leave tutorial»: back to the database this tab came from, `datum` where none, and the switcher's tour there. */
 export function leaveTutorial(): void {
@@ -237,8 +235,6 @@ export async function arrived(): Promise<void> {
 	} catch {
 		return;
 	}
-	// Home draws no bar (da_ny50xf4t), so there its own chooser is the switcher.
-	if (!(await drawn(`${SWITCHER}, ${HOME_SWITCHER}`))) return;
-	const at = shown(SWITCHER) ? SWITCHER : HOME_SWITCHER;
-	tour.set([{ at, say: "This is your database's name: a tap on it switches databases, to the tutorial too." }]);
+	if (await drawn(SWITCHER))
+		tour.set([{ at: SWITCHER, say: "This is your database's name: a tap on it switches databases, to the tutorial too." }]);
 }

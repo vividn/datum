@@ -24,8 +24,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
-import { until } from './support/until.mjs';
-import { DESKTOP, PHONE, chooser, rootMenuButton, rootTab, titles } from './support/layout.mjs';
+import { DESKTOP, PHONE, chooser, rootMenuButton } from './support/layout.mjs';
 
 before(startApp);
 after(stopApp);
@@ -71,9 +70,9 @@ const layouts = (app, fn, ...args) =>
 const shell = (app, fn, ...args) =>
 	app.page.evaluate(([fn, args]) => window.datum.shell[fn](...args), [fn, args]);
 
-/** Open the chooser from the root bar's More. */
+/** Open the chooser from the root bar's `+`. */
 async function openChooser(page) {
-	await page.locator('.root-bar button.more').click();
+	await page.locator('.root-bar button.add').first().click();
 	await chooser(page).waitFor();
 }
 
@@ -109,9 +108,13 @@ describe('a kit ships a layout', () => {
 			// Chosen, it draws the kit's tree — one nowview, filling the tab.
 			await chooser(app.page).locator('button.layout[data-source="kit:focus"]').click();
 			await chooser(app.page).waitFor({ state: 'detached' });
-			await rootTab(app.page, 'focus-day').waitFor();
-			// The layout in front's: `main` stays mounted behind it (da-tajsm).
-			await until(() => titles(app.page), (t) => t.join() === 'nowview');
+			await app.page.locator('.root-bar [role="tab"]', { hasText: 'focus-day' }).waitFor();
+			assert.deepEqual(
+				await app.page.evaluate(() =>
+					[...document.querySelectorAll('section.pane')].map((p) => p.dataset.title)
+				),
+				['nowview']
+			);
 		});
 	});
 
@@ -142,7 +145,7 @@ describe('a kit ships a layout', () => {
 
 			// The reset itself, through the root menu, on the open tab.
 			assert.equal(await shell(app, 'open', 'focus-day'), true);
-			await rootTab(app.page, 'focus-day').waitFor();
+			await app.page.locator('.root-bar [role="tab"]', { hasText: 'focus-day' }).waitFor();
 			await rootMenuButton(app.page).click();
 			await app.page.getByRole('menuitem', { name: 'Factory default', exact: true }).click();
 			await app.page.locator('[role="menu"]').waitFor({ state: 'detached' });

@@ -62,12 +62,12 @@
 // exactly as long as the page does. `previews` holds those names, and
 // `settle` reads it at the moment it writes, which is the only place the
 // exclusion can be honest: every change to the tree comes back through
-// there. `Keep on bottom` is the door out, and it is a save under the name.
+// there. `Keep tab` is the door out, and it is a save under the name.
 //
 // A PLACE (da-6du3o) is a preview of a name that already means something:
 // on a phone, and from a desktop's modal by `Open as tab` (da-jozgv),
 // `openPlace` puts a widget kind's built-in layout beside the tab you were
-// on, and it closes itself when you leave it. `Keep on bottom` keeps it, and
+// on, and it closes itself when you leave it. `Keep tab` keeps it, and
 // that is no save — the name is the built-in's already — only the tab
 // joining this device's open list. «A modal asks; a place is a widget»
 // (docs/web-conventions.md).
@@ -182,14 +182,12 @@ const withLessons = ({ names, active }: RootState): RootState => {
  * under it (da-asgtm), `collect`, the page
  * to log on — which is what a first visit opened alone before, as `mobile`
  * on a phone (da-shzs) and `main` elsewhere — and `dayview`, the day strip
- * alone (da-uzi5x), and `sync` (da_ny50xf4t): the destinations Home, Fields, Collect, Analyze and Sync. A
- * device with tabs of its own keeps them, each a destination kept on the bar, and is given `sync` after
- * `dayview` (`offerDefaults`). The tutorial's is its lessons (da-6cvrd).
+ * alone (da-uzi5x). The tutorial's is its lessons (da-6cvrd).
  */
 const fresh = (): RootState =>
 	currentDb() === TUTORIAL_DB
 		? { names: lessons(), active: 0 }
-		: { names: ['welcome', 'setup', 'collect', 'dayview', 'sync'], active: 0 };
+		: { names: ['welcome', 'setup', 'collect', 'dayview'], active: 0 };
 
 /**
  * This DEVICE, in the word a layout's `designedFor` uses: decided ONCE, by
@@ -421,7 +419,7 @@ export function inline(saved: Layout, taken: Set<NodeId>, lift = false): Tab {
 		return { id: root.id, ...(only.title === undefined ? {} : { title: only.title }), content: only.content, layout: name, ...own };
 	const [tab, split] = only ? [`${saved.root.id}-layout`, `${saved.root.id}-split`] : [newId(), newId()];
 	// Drawn now, the pane needs the bar an older save may not carry.
-	const { tall: _tall, command: _command, icon: _icon, input: _input, output: _output, ...bare } = root;
+	const { tall: _tall, command: _command, output: _output, ...bare } = root;
 	const pane = { ...bare, bar: root.bar ?? BAR };
 	return { id: mint(tab), content: { id: mint(split), direction: 'column', ratios: [1], children: [pane] }, layout: name, ...own };
 }
@@ -532,7 +530,7 @@ const baselines = writable<Record<string, Layout>>({});
  * The names open as a PREVIEW (da-xamd): a root tab seeded from another
  * layout by `/<name>?from=<layout>` and WRITTEN NOWHERE — not this
  * device's open list, not a draft, not the store. A reload has never heard
- * of it, and `Keep on bottom` is what makes one real.
+ * of it, and `Keep tab` is what makes one real.
  *
  * A store rather than a plain set, because `settle` has to run again when
  * a name joins or leaves it — that is the whole of what "written nowhere"
@@ -540,7 +538,7 @@ const baselines = writable<Record<string, Layout>>({});
  */
 export const previews = writable<Set<string>>(new Set());
 
-/** Whether `name` is open as a preview: what the italics and `Keep on bottom` read. */
+/** Whether `name` is open as a preview: what the italics and `Keep tab` read. */
 export const isPreview = (name: string): boolean => get(previews).has(name);
 
 /** The previews that are PLACES (`openPlace`): closed when left, kept without a save. */
@@ -1013,7 +1011,7 @@ export async function openPreview(name: string, from: string): Promise<string | 
 }
 
 /**
- * `Keep on bottom` (da-xamd): the preview becomes real — its tree saved as a
+ * `Keep tab` (da-xamd): the preview becomes real — its tree saved as a
  * layout of the reader's own under the name it was opened with, and the
  * tab in this device's open list, where every later act finds it like any
  * other. Which is a SAVE, and `save` is where a saved name stops being a
@@ -1090,7 +1088,7 @@ export const besideBar = derived(modalPlace, (place) => place?.name === 'setup')
  * it; else, on a desktop, the widget in a modal (`modalPlace`); else, or
  * with `asTab`, a TRANSIENT tab — its built-in layout, italic, written
  * nowhere — put immediately right of the tab you are on, and slid onto.
- * Leaving it closes it (below); `Keep on bottom` keeps it. The browser's back is
+ * Leaving it closes it (below); `Keep tab` keeps it. The browser's back is
  * the way back from either (#lib/back.ts): the modal's sheet is a step, and
  * so is the tab, pushed before it slides in.
  */
@@ -1349,7 +1347,7 @@ export async function resetLayout(tabId: NodeId): Promise<void> {
  * This one WRITES, which is what separates it from `resetLayout`: a batch
  * that only moved the drafts would leave every save still shadowing its
  * built-in, and the next reload would undo the whole act. The confirm on
- * Settings is what stands in for the undo (SettingsWidget.svelte).
+ * the gear's menu is what stands in for the undo (RootBar.svelte).
  */
 export async function resetDefaults(): Promise<void> {
 	unmaximize();
@@ -1440,7 +1438,7 @@ async function offerDefaults(stored: RootState | null): Promise<void> {
 			? UPDATE
 			: await choose(
 					`The ${name} tab has a new default layout. ${about(name).map((n) => n.text).join(' ')}\n\n` +
-						`You changed this tab. «${UPDATE}» gives it the new layout and keeps yours as the layout «${aside}», which More opens. ` +
+						`You changed this tab. «${UPDATE}» gives it the new layout and keeps yours as the layout «${aside}», which the + opens. ` +
 						'«Keep mine» keeps yours here, and this is not asked again.',
 					i < changed.length - 1 ? [UPDATE, UPDATE_ALL] : [UPDATE],
 					'Keep mine',

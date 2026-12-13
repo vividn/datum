@@ -1301,7 +1301,7 @@ describe('the commands by how the person came', () => {
 	test('on a phone, brought from the main tab, Save and Cancel go back to it', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
-			const front = () => page.locator('.root-bar [role="tab"][aria-selected="true"]').getAttribute('data-layout');
+			const front = () => page.locator('.root-bar [role="tab"][aria-selected="true"]').evaluate((b) => b.textContent.replace('•', '').trim());
 			await app.run(['track', 'tea', '--verb', 'occur']);
 			await app.redraw();
 			const home = await front();

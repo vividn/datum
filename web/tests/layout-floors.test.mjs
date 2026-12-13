@@ -61,10 +61,10 @@ describe('a border', () => {
 			// picture asked at the FINAL box, `fits`' width: the first narrower
 			// one could be a tick's, asked one 20px move before the drop and
 			// held scaled until the drop's run answered (da-ompb5, 321 vs 301).
-			await measuring(page);
 			const narrower = await page.waitForFunction((was) => {
 				const body = document.querySelector('section[data-pane="nowview"] .body');
-				const final = window.__contentWidth(body);
+				const s = getComputedStyle(body);
+				const final = Math.floor(body.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight));
 				const el = body.querySelector('.picture svg.svg');
 				const natural = el?.width.baseVal.value;
 				return natural < was && natural === final && { natural, box: el.getBoundingClientRect().width };
@@ -94,25 +94,14 @@ describe('a border', () => {
 	});
 });
 
-/**
- * A drawn pane's content box, whole pixels down, as `paneArgv` asks for it: from its box to the
- * fraction, as a ResizeObserver reads it. `clientWidth` rounds first, and a pane's width is
- * fractional beside the desktop's rail (da_ny50xf4t): 389.67px floored is 376 of content, 390 is 377.
- */
-const contentWidth = async (page, id) => {
-	await measuring(page);
-	return pane(page, id).locator('.body').evaluate((el) => window.__contentWidth(el));
-};
-
-/** Put `__contentWidth` on the page, for the measurements made inside `waitForFunction`. */
-const measuring = (page) =>
-	page.evaluate(() => {
-		window.__contentWidth = (el) => {
+/** A drawn pane's content box, whole pixels down, as `paneArgv` asks for it. */
+const contentWidth = (page, id) =>
+	pane(page, id)
+		.locator('.body')
+		.evaluate((el) => {
 			const s = getComputedStyle(el);
-			const less = ['borderLeftWidth', 'borderRightWidth', 'paddingLeft', 'paddingRight'].reduce((sum, k) => sum + parseFloat(s[k]), 0);
-			return Math.floor(el.getBoundingClientRect().width - less);
-		};
-	});
+			return Math.floor(el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight));
+		});
 
 /**
  * Wait for the page's next rendering step to have reported its resizes. A
@@ -132,13 +121,13 @@ const rendered = (page) =>
 	);
 
 /** Wait until `id`'s picture is drawn at its pane's content box, `contentWidth`'s. */
-const fits = async (page, id) =>
-	(await measuring(page),
+const fits = (page, id) =>
 	page.waitForFunction((of) => {
 		const body = document.querySelector(`section[data-pane="${of}"] .body`);
-		const box = window.__contentWidth(body);
+		const s = getComputedStyle(body);
+		const box = Math.floor(body.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight));
 		return body.querySelector('svg.svg')?.width.baseVal.value === box;
-	}, id));
+	}, id);
 
 // vividn's first look (da-jgrn): dragging a border was jittery, because every
 // drawn pane re-ran its CLI command at every size it passed through. His

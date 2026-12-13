@@ -56,8 +56,7 @@ async function everyTab(page) {
 	for (let i = 0; i < count; i++) {
 		const tab = tabs(page).nth(i);
 		const name = await tab.innerText();
-		// The tab in front is its menu's button (da_ny50xf4t): a tap there opens the menu, over the bar.
-		if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+		await tab.click();
 		await ready(page);
 		found.push(...(await oldWords(page, name)));
 	}
@@ -70,8 +69,7 @@ test('a fresh datum.day, its commands and its tutorial say no old word', async (
 			const { page } = app;
 			const found = await everyTab(page);
 
-			// The commands, and their write submenu, where the log commands are: on collect, as Sync's are sync's.
-			await tabs(page).and(page.locator('[data-layout="collect"]')).click();
+			// The commands, and their write submenu, where the log commands are.
 			const bar = page.locator('.prompt-bar');
 			await bar.locator('button.prompt').click();
 			await bar.locator('button[data-menu="write"]').click();
@@ -80,7 +78,7 @@ test('a fresh datum.day, its commands and its tutorial say no old word', async (
 			found.push(...(await oldWords(page, 'commands')));
 			await bar.locator('button.prompt').click();
 
-			await tabs(page).and(page.locator('[data-layout="welcome"]')).click();
+			await tabs(page).filter({ hasText: 'welcome' }).click();
 			await Promise.all([page.waitForURL((url) => url.searchParams.get('db') === 'tutorial'), page.getByRole('button', { name: 'Tutorial', exact: true }).click()]);
 			await ready(page);
 			assert.deepEqual(

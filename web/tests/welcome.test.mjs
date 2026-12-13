@@ -10,7 +10,7 @@
 //
 // So: a device that has never been here opens the three, `welcome` in
 // front; `setup` is the next tab; it closes the way it says it does,
-// leaving the others, and More brings it back; and a device that has
+// leaving the other two, and the `+` brings it back; and a device that has
 // been here keeps the tabs it had. What the WORDS claim about the page is
 // done to the page here, by the controls they name.
 //
@@ -29,7 +29,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ON_COLLECT, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, manage, manageRoot, more, pane, pickFrom, rootMenuButton, rootTab, settled, titledPane, titles } from './support/layout.mjs';
+import { DESKTOP, chooser, exactly, manage, manageRoot, pane, rootMenuButton, titledPane, titles } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 import { BAR, fold, unfold } from './support/bar.mjs';
 import { relayed, startRelay, withWallClock } from './support/sync.mjs';
@@ -37,9 +37,9 @@ import { relayed, startRelay, withWallClock } from './support/sync.mjs';
 before(startApp);
 after(stopApp);
 
-const FIRST = ['welcome', 'setup', 'collect', 'dayview', 'sync'];
-/** What those tabs read: each a destination's word (da_ny50xf4t). */
-const SHOWN = ['Home', 'Fields', 'Collect', 'Analyze', 'Sync'];
+const FIRST = ['welcome', 'setup', 'collect', 'dayview'];
+/** What those tabs read: `collect` is called «collection» (da-jzica). */
+const SHOWN = ['welcome', 'setup', 'collection', 'dayview'];
 const FRESH_DESKTOP = { ...DESKTOP, home: null, desk: null };
 const FRESH_PHONE = { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true }, home: null };
 
@@ -73,14 +73,14 @@ describe('a first visit', () => {
 				assert.equal(await page.locator('.root-bar [role="tab"].modified').count(), 0);
 				assert.equal(await page.locator('dialog.confirm').count(), 0);
 
-				await rootTab(page, 'setup').click();
+				await page.locator('.root-bar [role="tab"]', { hasText: exactly('setup') }).click();
 				await until(() => front(page), ([name]) => name === 'setup');
 				assert.deepEqual(await front(page), ['setup', 'setup']);
 				// The setup widget, on a new field.
 				await page.locator('.host.setup .field-form button.track-something').waitFor();
 				assert.deepEqual(await rootNames(page), FIRST);
 
-				await rootTab(page, 'collect').click();
+				await page.locator('.root-bar [role="tab"]', { hasText: exactly('collection') }).click();
 				await until(() => front(page), ([name]) => name === 'collect');
 				await app.idle();
 				assert.deepEqual(await titles(page), collect);
@@ -91,25 +91,22 @@ describe('a first visit', () => {
 	// ONE STATE FOR EVERY TAB (da-qu9j8), open on a first visit. vividn, 2026-11-11: «we should keep the output section
 	// consistently open or closed (open by default) even on setup and welcome. That will prevent awkward resizes as
 	// you switch tabs». It reversed setup's (da-339ec) and welcome's (da-djys5), which each shut it on arriving.
-	// Home has no input bar at all since da_ny50xf4t, so neither is drawn there, and leaving it finds the fold as it was.
 	for (const [what, device] of [
 		['a desktop', FRESH_DESKTOP],
 		['a phone', FRESH_PHONE]
 	])
-		test(`on ${what}, the output section starts open, Home draws no bar, and switching tabs never opens or closes it`, async () => {
+		test(`on ${what}, the output section opens on welcome and switching tabs never opens or closes it`, async () => {
 			await withApp(async (app) => {
 				const { page } = app;
 				const output = page.locator(`${BAR} .section.output`);
 				await page.locator('.host.welcome').waitFor();
-				await output.waitFor({ state: 'attached' });
-				assert.equal(await page.locator(BAR).isVisible(), false, 'Home draws the input bar');
+				await output.waitFor();
 				const tour = async (open) => {
 					for (const name of ['setup', 'collect', 'welcome', 'setup', 'collect']) {
 						await page.evaluate((n) => window.datum.shell.open(n), name);
 						await until(() => front(page), ([n]) => n === name);
 						await app.idle();
-						if (name === 'welcome') assert.equal(await page.locator(BAR).isVisible(), false, 'Home draws the input bar');
-						else assert.equal(await output.count(), open ? 1 : 0, `on ${name} the output section is ${open ? 'closed' : 'open'}`);
+						assert.equal(await output.count(), open ? 1 : 0, `on ${name} the output section is ${open ? 'closed' : 'open'}`);
 					}
 				};
 				await tour(true);
@@ -127,8 +124,6 @@ describe('a first visit', () => {
 	test("an empty output section says what it is until the first command, on a ground of its own", async () => {
 		await withApp(async (app) => {
 			const { page } = app;
-			// Home has no bar (da_ny50xf4t): the next tab has.
-			await page.evaluate(() => window.datum.shell.open('setup'));
 			const empty = page.locator(`${BAR} .section.output .empty`);
 			await empty.waitFor();
 			assert.match(await empty.innerText(), /output section/i);
@@ -187,8 +182,8 @@ describe('a first visit', () => {
 				// No worded button but the sections: no «Close welcome» (da-6tk9t), no sign-in of its own (Account's).
 				const worded = await home(page).getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label') ?? b.textContent.trim()));
 				assert.deepEqual(worded, ['database: datum — pick a database', ...SECTIONS]);
-				// The bar's chooser is still the one its name finds (da_68dhq5vo), hidden with the bar under Home (da_ny50xf4t).
-				assert.equal(await page.getByRole('button', { name: /choose a database/, includeHidden: true }).count(), 1);
+				// The bar's chooser is still the one its name finds (da_68dhq5vo).
+				assert.equal(await page.getByRole('button', { name: /choose a database/ }).count(), 1);
 				// The first screen: nothing scrolls.
 				const fit = await page.locator('.host.welcome').evaluate((host) => {
 					let el = host.querySelector('.home');
@@ -371,31 +366,29 @@ describe('a first visit', () => {
 			}, device);
 		});
 
-	test('welcome closes from layout mode: its tab held, Close tab; the others stay, and More brings it back, kept by Keep on bottom', async () => {
+	test('welcome closes from layout mode: its tab held, Close tab; setup and collect stay, and the + brings it back', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			await manageRoot(page, 'Close tab');
-			await until(() => rootNames(page), (names) => names.join() === 'setup,collect,dayview,sync');
+			await until(() => rootNames(page), (names) => names.join() === 'setup,collect,dayview');
 			assert.deepEqual(await front(page), ['setup', 'setup']);
 
 			await app.reload();
-			assert.deepEqual(await rootNames(page), ['setup', 'collect', 'dayview', 'sync']);
+			assert.deepEqual(await rootNames(page), ['setup', 'collect', 'dayview']);
 
-			// More opens it as a place beside the tab in front (da_ny50xf4t), and its menu's «Keep on bottom» keeps it.
-			await more(page, 'welcome');
-			await until(() => rootNames(page), (names) => names.join() === 'setup,welcome,collect,dayview,sync');
+			// «Open a widget, or a tab you closed: the + beside the tabs.»
+			await page.locator('.root-bar button.add').first().click();
+			await chooser(page).locator('button', { hasText: exactly('welcome') }).click();
+			await until(() => rootNames(page), (names) => names.join() === 'setup,collect,dayview,welcome');
 			await page.locator('.host.welcome .home nav').waitFor();
-			await settled(page);
-			await pickFrom(page, rootMenuButton(page), 'Keep on bottom');
-			await page.evaluate(() => window.datum.shell.open('setup'));
-			await until(() => front(page), ([name]) => name === 'setup');
-			assert.deepEqual(await rootNames(page), ['setup', 'welcome', 'collect', 'dayview', 'sync']);
 
 			// And collect, which is no widget kind, comes back from it too.
-			await page.evaluate(() => window.datum.shell.close(2));
-			await until(() => rootNames(page), (names) => names.join() === 'setup,welcome,dayview,sync');
-			await more(page, 'collection');
-			await until(() => rootNames(page), (names) => names.join() === 'setup,collect,welcome,dayview,sync');
+			await rootMenuButton(page).waitFor();
+			await page.evaluate(() => window.datum.shell.close(1));
+			await until(() => rootNames(page), (names) => names.join() === 'setup,dayview,welcome');
+			await page.locator('.root-bar button.add').first().click();
+			await chooser(page).locator('button.layout', { hasText: exactly('collection') }).click();
+			await until(() => rootNames(page), (names) => names.join() === 'setup,dayview,welcome,collect');
 			assert.deepEqual(app.errors, []);
 		}, FRESH_DESKTOP);
 	});
@@ -439,7 +432,7 @@ describe('a device that has been here', () => {
 	// the harness otherwise empties for a device with a stored list. A device
 	// from before the record of shipped tabs it was given counts as given every
 	// tab shipped now (da-3eegv, vividn: «sure»), so an early device on `main`
-	// alone is asked nothing and keeps it: the tabs are in More.
+	// alone is asked nothing and keeps it: the tabs are in the `+`.
 	test('a device from before the welcome tab keeps its own tabs, unasked', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
@@ -463,7 +456,7 @@ describe('a device that has been here', () => {
 
 // da-rgyq8, vividn: an early user «suggested we call it "setup" widget and I would
 // agree». What the app ships says «Track» nowhere but as the verb of the
-// sentence that says what datum is (Help's front page, HelpWidget.svelte) and of Settings' «Track timezone» (da-yw6o2,
+// sentence that says what datum is (Help's front page, HelpWidget.svelte) and of the gear's «Track timezone» (da-yw6o2,
 // vividn's word for it): no title, button, tab or help of the widget. The docs the
 // docs widget bundles (da-0d8l6) are the repo's `docs/` as written, not the app's
 // words, so a chunk that is one (it holds a doc's title line) is not read.

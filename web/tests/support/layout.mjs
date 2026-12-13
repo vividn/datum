@@ -240,31 +240,6 @@ export const maximizeButton = (page, id) => pane(page, id).locator('> button.max
 export const rootMenuButton = (page) => page.locator('.root-bar [role="tab"][aria-selected="true"]');
 
 /**
- * A root tab, a destination on the bar (da_ny50xf4t), by the LAYOUT it holds: its word is the destination's
- * (`welcome` reads «Home»), so a test names it by `data-layout`.
- */
-export const rootTab = (page, layout) => page.locator(`.root-bar [role="tab"][data-layout="${layout}"]`);
-
-/** More, the bar's last (da_ny50xf4t): the chooser, and `name` picked in it, which opens as a place on the bar. */
-export async function more(page, name) {
-	await page.locator('nav.root-bar button.more').click();
-	await chooser(page).waitFor();
-	await chooser(page).locator('button').filter({ hasText: exactly(name) }).click();
-	await chooser(page).waitFor({ state: 'detached' });
-}
-
-/**
- * What the gear held (da_ny50xf4t moved it into the settings widget): More's «settings», in front, then the
- * button named `label` in it — «Backups», «Sync», «Sign in with a passkey», «Reset default layouts» — if any.
- */
-export async function settingsDoor(page, label) {
-	await more(page, 'settings');
-	const settings = page.locator('section.pane[data-title="settings"]');
-	await settings.waitFor();
-	if (label) await settings.getByRole('button', { name: label, exact: true }).click();
-}
-
-/**
  * Open the menu `button` opens and choose `label` from it, in whichever
  * mode the page is (da-vvcxc). In layout mode a pane's normal-mode items
  * are one step in, under `Widget options`; the root tab's are not in its

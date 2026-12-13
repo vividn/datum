@@ -911,9 +911,8 @@ export async function ready(page) {
 	// A prompt says it is starting until `initDb()` resolves (it takes input
 	// all the same, da-xlbte), so one that does not is the app's own
 	// statement that the database is open. The bottom bar's
-	// (da-0a5o): it is on every page, whatever layout is in front, though
-	// hidden under one with no input bar (Home's, da_ny50xf4t).
-	await page.locator('.prompt-bar input:not([data-starting])').waitFor({ state: 'attached' });
+	// (da-0a5o): it is on every page, whatever layout is in front.
+	await page.locator('.prompt-bar input:not([data-starting])').waitFor();
 	// And the shell has filled the tree: the root bar names a tab.
 	await page.locator('.root-bar [role="tab"]').first().waitFor();
 	await page.waitForFunction(() => typeof window.datum?.run === 'function');
@@ -1022,15 +1021,15 @@ function app(page, errors, query, clean, internal) {
 
 		/**
 		 * The beta note's sentence about the data (da-0a5o: the banner's
-		 * text, in the settings widget under the version since da_ny50xf4t).
+		 * text, in the gear's menu under the version since da-eue7y).
 		 *
 		 * The note reads the storage that actually opened, so this is the
 		 * app's own on-screen claim about whether entries survive a reload.
 		 * Opened if it is not, and left open: a poll reads it again.
 		 */
 		async bannerText() {
-			const note = page.locator('section.pane[data-title="settings"] .about p:not(.stamp)');
-			if ((await note.count()) === 0) await (await import('./layout.mjs')).settingsDoor(page);
+			const note = page.locator('[role="menu"] .note');
+			if ((await note.count()) === 0) await page.locator('.root-bar button.gear').click();
 			return note.innerText();
 		},
 

@@ -563,7 +563,7 @@ describe('the nowview widget', () => {
 				// Under the finger, with no words, and the picture scaled.
 				assert.equal(await page.locator('.handle.dragged').textContent(), '');
 				await page.mouse.up();
-				await askedAbout(page, 60);
+				await asked(page, '60m');
 				await farIs(page, '-60m');
 
 				// And to anywhere: three quarters of the way back is about 80m, off
@@ -730,7 +730,7 @@ describe('the nowview widget', () => {
 						await page.mouse.move((x + now) / 2, y, { steps: 6 });
 						await page.mouse.up();
 					}
-					await askedAbout(page, 60);
+					await asked(page, '60m');
 					await farIs(page, '-60m');
 					assert.equal(await page.evaluate(() => window.getSelection().toString()), '');
 					// And none of a handle's words can be taken, whatever the drag.
@@ -843,19 +843,6 @@ const anchorX = (page) =>
 		const at = new DOMPoint(Number(line.getAttribute('data-now')), 0).matrixTransform(line.ownerSVGElement.getScreenCTM());
 		return at.x;
 	});
-
-/**
- * Wait for a window of about `m` minutes, to a percent: a drag lands where the
- * mouse let go, which can be a fraction of a pixel off a whole minute (3599s for
- * 60m, with the destination rail left of the pane on a desktop, da_ny50xf4t).
- */
-const askedAbout = (page, m) =>
-	page.waitForFunction((m) => {
-		const argv = window.__datumSeen.filter((a) => a[0] === 'nowview').at(-1);
-		const h = argv?.[argv.indexOf('--history') + 1] ?? '';
-		const parts = [...h.matchAll(/(\d+(?:\.\d+)?)([hms])/g)];
-		return parts.length > 0 && Math.abs(parts.reduce((t, [, n, u]) => t + Number(n) * { h: 60, m: 1, s: 1 / 60 }[u], 0) - m) < m / 100;
-	}, m);
 
 // ── off the picture (da-ndzl) ────────────────────────────────────────
 //

@@ -510,8 +510,7 @@ describe('the tail sizes its columns by the rows on screen, and breaks no word',
 	}
 
 	for (const [name, options, ratio] of [
-		// About 180 px of the page beside the destination rail (da_ny50xf4t).
-		['desktop 1000x800', { viewport: { width: 1000, height: 800 } }, 0.2],
+		['desktop 1000x800', { viewport: { width: 1000, height: 800 } }, 0.18],
 		['phone 390x844', { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true } }, 0.5]
 	])
 		test(`${name}: a field too long for a narrow pane is one line, cut with an ellipsis`, async () => {

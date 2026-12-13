@@ -743,10 +743,9 @@ describe('asking the browser to keep it', () => {
 		);
 	});
 
-	// An app of its own, whose settings are never opened: the request is the
-	// page's, not the settings widget's, which reads the sentence only while
-	// it is drawn, as the gear's menu did (da-u9a6i), and the store that asks
-	// was subscribed through it alone.
+	// An app of its own, whose gear menu is never opened: the request is the
+	// page's, not the menu's. The menu reads its items only while it is open
+	// (da-u9a6i), and the store that asks was subscribed through them alone.
 	test('the first durable write asks with nothing on the page reading the sentence', async () => {
 		await withApp(
 			async (app) => {

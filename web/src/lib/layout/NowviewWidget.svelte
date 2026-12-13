@@ -2310,9 +2310,6 @@
 
 	/** The sized argv the window a gesture would land on is asked with: as `spec`, once it has. */
 	function landingArgv(z: NonNullable<typeof zoom>): string[] | null {
-		// Measured now, as the release measures: a pane maximized or resized since the last ask holds a band
-		// of another length, and the drag would ask for another `--surround`, so other labels, than it lands on.
-		measure();
 		const { next, centre: to } = landing(z);
 		// The size `paneArgv` put on the picture on screen: its last words, from `--width` on.
 		const size = drewFor.lastIndexOf('--width');

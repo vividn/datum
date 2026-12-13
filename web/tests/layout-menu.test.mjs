@@ -27,7 +27,6 @@ import {
 	maximizeButton,
 	menuButton,
 	menuLines,
-	more,
 	moveBar,
 	offers,
 	openChooser,
@@ -35,7 +34,6 @@ import {
 	overStrip,
 	pane,
 	rootMenuButton,
-	rootTab,
 	settled,
 	titledPane,
 	titles,
@@ -537,8 +535,7 @@ describe("the root bar's menu", () => {
 			assert.equal(await name.innerText(), 'main');
 			assert.equal(await name.getAttribute('aria-haspopup'), 'menu');
 			assert.equal(await name.getAttribute('title'), 'layout menu');
-			// The name is the bar's one menu: the old … badge is gone (More, since da_ny50xf4t, opens the chooser).
-			assert.equal(await page.locator('.root-bar [aria-haspopup="menu"]').count(), 1, 'the … badge is still there');
+			assert.equal(await page.locator('.root-bar button.more').count(), 0, 'the … badge is still there');
 			await name.click();
 			assert.match(await page.locator('[role="menu"]').getAttribute('aria-label'), /\bmain\b/);
 			// Change Widget is layout mode's (da-z8klv, da-vvcxc); in normal
@@ -552,15 +549,16 @@ describe("the root bar's menu", () => {
 	test('an inactive root tab just switches; the one it switches to opens the menu', async () => {
 		await shared.solo(async ({ page }) => {
 			const tabs = page.locator('.root-bar [role="tab"]');
-			await more(page, 'stats');
-			await rootTab(page, 'stats').and(page.locator('[aria-selected="true"]')).waitFor();
-			await chooseRoot(page, 'Keep on bottom');
-			assert.deepEqual(await tabs.evaluateAll((all) => all.map((t) => t.dataset.layout)), ['main', 'stats']);
+			await page.locator('.root-bar button[aria-label="open a layout"]').click();
+			await chooser(page).locator('button').filter({ hasText: exactly('stats') }).click();
+			await chooser(page).waitFor({ state: 'detached' });
+			await page.locator('.root-bar [role="tab"]').nth(1).waitFor();
+			assert.deepEqual(await tabs.allInnerTexts(), ['main', 'stats']);
 			// The one behind carries no menu: a click on it switches.
 			assert.equal(await tabs.nth(0).getAttribute('aria-haspopup'), null);
 			await tabs.nth(0).click();
 			assert.equal(await page.locator('[role="menu"]').count(), 0, 'switching opened the menu');
-			await rootTab(page, 'main').and(page.locator('[aria-selected="true"]')).waitFor();
+			await page.locator('.root-bar [role="tab"][aria-selected="true"]', { hasText: 'main' }).waitFor();
 			await tabs.nth(0).click();
 			await page.locator('[role="menu"]').waitFor();
 			await page.keyboard.press('Escape');
@@ -575,7 +573,7 @@ describe("the root bar's menu", () => {
 			// da-crp5). `main` is only choosable once the root tab is `mine`.
 			page.once('dialog', (dialog) => dialog.accept('mine'));
 			await chooseRoot(page, 'Save layout as');
-			await rootTab(page, 'mine').waitFor();
+			await page.locator('.root-bar [role="tab"]', { hasText: 'mine' }).waitFor();
 			await addTab(page, 'tail', 'main');
 			// The chooser closes before the layout is inlined; the tab wears
 			// its name once it is.
@@ -603,10 +601,10 @@ describe("the root bar's menu", () => {
 			// The root tab's own menu is no longer the pane's (vividn,
 			// 2026-11-10, da-bfqw4): what a TAB of the top bar does — choose
 			// another in its place, modify, reorder — beside what its layout
-			// is saved as, and its settings (da_ny50xf4t). `mine` has changed since its save, the tab added.
+			// is saved as. `mine` has changed since its save, the tab added.
 			await page.locator('nav.root-bar[aria-busy="false"]').waitFor();
 			const rootLines = await linesOf(page, () => rootMenuButton(page).click());
-			assert.deepEqual(rootLines, ['Choose another…', 'Modify', 'Save', 'Reset', 'Save layout as', 'Layout settings', 'Reorder ← →', '× Close']);
+			assert.deepEqual(rootLines, ['Choose another…', 'Modify', 'Save', 'Reset', 'Save layout as', 'Reorder ← →', '× Close']);
 		}, DESKTOP);
 	});
 
@@ -624,7 +622,7 @@ describe("the root bar's menu", () => {
 			await page.locator('section.pane[data-title="stats"]').waitFor();
 			assert.deepEqual(await titles(page), ['stats']);
 			const names = () =>
-				page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((b) => b.dataset.layout));
+				page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((b) => b.textContent.replace('•', '').trim()));
 			assert.deepEqual(await names(), ['stats']);
 
 			// At the root the widget is its built-in layout (da-y2f6), so the

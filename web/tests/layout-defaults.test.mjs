@@ -1,5 +1,4 @@
-// «Reset default layouts» and the door that opens it (da-jbcv): the gear, and since da_ny50xf4t the
-// settings widget More opens.
+// «Reset default layouts» and the gear that opens it (da-jbcv).
 //
 // vividn, 2026-09-16 18:16: "Lets readd the 'Reset default layouts' in the
 // global settings menu. Make the gear icon much bigger, it's almost
@@ -7,25 +6,25 @@
 // well as the tabs shown on the root. Other layouts are still accessible
 // to be added with the + though, and are not reset."
 //
-// So there are two rules, and one fence. The rules: the door (More now) is drawn big
+// So there are two rules, and one fence. The rules: the gear is drawn big
 // enough to press and to SEE, and the act puts every layout datum ships
 // back to the tree it ships with and the root bar back to the one tab a
 // fresh install shows. The fence is what the act it replaces got wrong —
 // «Reset all layouts…» deleted every saved layout (da-luwe), so each test
 // below that resets has a layout of the reader's own and a layout a kit
 // installed standing beside the built-in, and says they came through it
-// untouched and still offered by More.
+// untouched and still offered by the `+`.
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, chooseRoot, chooser, exactly, leaveWidget, modifyWidget, rootTab, settingsDoor } from './support/layout.mjs';
+import { DESKTOP, PHONE, chooseRoot, chooser, exactly, leaveWidget, modifyWidget } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
 after(stopApp);
 
-/** The button, as it reads in the settings widget. */
+/** The item, as it reads in the gear's menu. */
 const RESET = 'Reset default layouts';
 
 /** `window.datum.layouts[fn](...args)` — the store itself. */
@@ -70,6 +69,11 @@ async function dragBy(page, selector, dy) {
 	await page.mouse.up();
 }
 
+/** Open the gear's menu and choose an item by its name. */
+async function chooseSettings(page, label) {
+	await page.locator('.root-bar button.gear').click();
+	await page.getByRole('menuitem', { name: label, exact: true }).click();
+}
 
 /** Press `button` in the confirm the act opens, and wait for it to go. */
 async function answer(page, button) {
@@ -79,9 +83,9 @@ async function answer(page, button) {
 	await dialog.waitFor({ state: 'detached' });
 }
 
-/** Open layout `name` as a root tab, through More and the one chooser, and keep it there. */
+/** Open layout `name` as a root tab, through the `+` and the one chooser. */
 async function openRoot(page, name) {
-	await page.locator('.root-bar button.more').click();
+	await page.locator('.root-bar button.add').first().click();
 	await chooser(page).waitFor();
 	// By the NAME span: a kit's layout wears its kit's name beside its own
 	// (Chooser.svelte), so the button's whole text is not the layout's name.
@@ -90,13 +94,12 @@ async function openRoot(page, name) {
 		.filter({ has: page.locator('span.name', { hasText: exactly(name) }) })
 		.click();
 	await chooser(page).waitFor({ state: 'detached' });
-	await rootTab(page, name).and(page.locator('[aria-selected="true"]')).waitFor();
-	await chooseRoot(page, 'Keep on bottom');
+	await page.locator('.root-bar [role="tab"]', { hasText: name }).first().waitFor();
 }
 
 /** What the chooser offers as layouts: name and source, in order. */
 async function layoutOffers(page) {
-	await page.locator('.root-bar button.more').click();
+	await page.locator('.root-bar button.add').first().click();
 	await chooser(page).waitFor();
 	const offered = await chooser(page)
 		.locator('button.layout')
@@ -170,19 +173,24 @@ async function stage(app) {
 	return { shipped, fallback, grown, mine: JSON.stringify(await layouts(page, 'loadLayout', 'mine')) };
 }
 
-describe('More', () => {
-	// vividn: "Make the gear icon much bigger, it's almost invisible." What
-	// was invisible was the MARK inside the button — the `⚙` character's ink
-	// is a scratch a third the width of the box. The gear went into the
-	// settings widget (da_ny50xf4t), which More opens, so More is held to it.
-	test('is as tall as the bar’s tabs, and its mark is big enough to see', async () => {
+describe('the gear', () => {
+	// vividn: "Make the gear icon much bigger, it's almost invisible." The
+	// button was already the `+`'s 24px box; what was invisible was the
+	// MARK inside it — the `⚙` character's ink is a scratch a third the
+	// width of the box. So both are measured, and the mark is the half
+	// that fails on the version this bead was written against.
+	test('is at least the size of the bar’s other controls, and its mark is big enough to see', async () => {
 		await withApp(async ({ page }) => {
-			const more = await page.locator('.root-bar button.more').boundingBox();
-			const tab = await page.locator('.root-bar [role="tab"]').first().boundingBox();
-			assert.ok(more.height >= tab.height, `More is ${more.height} tall and a tab ${tab.height}`);
+			await page.locator('.root-bar button.gear').waitFor();
+			const gear = await page.locator('.root-bar button.gear').boundingBox();
+			const add = await page.locator('.root-bar button.add').boundingBox();
+			assert.ok(
+				gear.width >= add.width && gear.height >= add.height,
+				`the gear is ${gear.width}x${gear.height} and the + is ${add.width}x${add.height}`
+			);
 
-			const mark = await page.locator('.root-bar button.more > svg').boundingBox();
-			assert.ok(mark.width >= 16 && mark.height >= 16, `More's mark is ${mark.width}x${mark.height}`);
+			const mark = await page.locator('.root-bar button.gear > svg').boundingBox();
+			assert.ok(mark.width >= 16 && mark.height >= 16, `the gear's mark is ${mark.width}x${mark.height}`);
 		}, DESKTOP);
 	});
 });
@@ -193,13 +201,13 @@ describe('Reset default layouts', () => {
 			const { page } = app;
 			const { shipped, fallback, mine } = await stage(app);
 
-			await settingsDoor(page, RESET);
+			await chooseSettings(page, RESET);
 			await answer(page, 'reset');
 
-			// The root's tabs are the shipped set: the five a fresh install
-			// shows (da-u7vz8, da-uzi5x, da_ny50xf4t). `main` is no longer among them, so it is
+			// The root's tabs are the shipped set: the four a fresh install
+			// shows (da-u7vz8, da-uzi5x). `main` is no longer among them, so it is
 			// opened again to be read.
-			await until(() => rootNames(page), (names) => names.join() === 'welcome,setup,collect,dayview,sync');
+			await until(() => rootNames(page), (names) => names.join() === 'welcome,setup,collect,dayview');
 			await page.evaluate(() => window.datum.shell.open('main'));
 
 			// And the built-in is the tree it shipped with — the same tree,
@@ -214,7 +222,7 @@ describe('Reset default layouts', () => {
 			await assert.rejects(() => layouts(page, 'loadLayout', 'tail'));
 
 			// The fence (da-luwe): neither of the other two was touched, and
-			// both are still offered by More.
+			// both are still one press of the `+` away.
 			assert.equal(JSON.stringify(await layouts(page, 'loadLayout', 'mine')), mine);
 			assert.deepEqual(
 				(await layouts(page, 'listLayouts')).map((l) => `${l.name} ${l.source}`),
@@ -238,11 +246,10 @@ describe('Reset default layouts', () => {
 			const { grown, mine } = await stage(app);
 			const before = await treeOf(page, 'main');
 
-			await settingsDoor(page, RESET);
+			await chooseSettings(page, RESET);
 			await answer(page, 'cancel');
 
-			// Settings, where the act was asked, is a place beside them until it is left.
-			assert.deepEqual(await rootNames(page), ['main', 'mine', 'settings']);
+			assert.deepEqual(await rootNames(page), ['main', 'mine']);
 			assert.equal(await treeOf(page, 'main'), before);
 			assert.equal(JSON.stringify(await layouts(page, 'loadLayout', 'mine')), mine);
 			// The save the act would have removed is still there, taller day

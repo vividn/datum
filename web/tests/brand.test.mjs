@@ -10,7 +10,7 @@
 // database name"; "when hovering over the "datum" word make a little down
 // arrow appear next to it, but only show when hovering over it"; "change the
 // subtle background color too, not just the accent color"; the beta marker
-// up to the top bar by the gear (on 10-14 onto the gear itself, and under the version since da_ny50xf4t); "let's
+// up to the top bar by the gear (and on 10-14 onto the gear itself); "let's
 // use Gemunu Libre"; and then "Let's increase the font weight to 300".
 //
 // Every claim is read off the PAGE: what the mark says and in what face,
@@ -22,7 +22,6 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { focusTop, sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { until } from './support/until.mjs';
-import { settingsDoor } from './support/layout.mjs';
 import { resolveLibAsSource } from './support/libhook.mjs';
 
 resolveLibAsSource();
@@ -645,56 +644,66 @@ describe('a name gives its color', () => {
 });
 
 describe('the beta mark', () => {
-	// A badge under the version in the top bar (da_ny50xf4t). vividn,
-	// 2026-12-11: «datum v3.2.xxxx with the [beta] badge below it». It was a
-	// banner on the gear (da-eue7y), and a mark and an ⓘ of its own before that
-	// (da-y992).
-	test('is a badge under the version in the top bar, on the screen at every width', async () => {
+	// A little banner ON the gear (da-eue7y). vividn, 2026-10-14: "let's move
+	// the "beta" tag to just be a little banner on the gear button? Right
+	// now on mobile it takes up way too much space in the header bar. move
+	// the beta info message into the gear icon by the version number". It
+	// was a `beta` mark and an ⓘ of their own before the gear (da-y992).
+	test('is a little banner on the gear, with no width of its own in the root bar, and taps go through it', async () => {
 		for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 640 }, { width: 320, height: 664 }]) {
 			const open = viewport.width === 390 ? phone.solo : (fn) => withApp(fn, { viewport });
 			await open(async ({ page }) => {
 				const at = await page.evaluate(() => {
 					const box = (s) => document.querySelector(s)?.getBoundingClientRect().toJSON() ?? null;
+					const banner = box('.root-bar .gear .beta');
+					const hit = banner && document.elementFromPoint(banner.x + banner.width / 2, banner.y + banner.height / 2);
 					return {
-						badge: box('.top-bar .brand .beta'),
-						words: document.querySelector('.top-bar .brand .beta')?.textContent,
-						version: box('.top-bar .brand .version'),
-						end: box('.top-bar .end'),
-						pair: document.querySelectorAll('.top-bar .tag, .top-bar .hint-button, .root-bar .beta').length,
+						banner,
+						words: document.querySelector('.root-bar .gear .beta')?.textContent,
+						gear: box('.root-bar .gear'),
+						end: box('.root-bar .end'),
+						pair: document.querySelectorAll('.root-bar .tag, .root-bar .hint-button').length,
+						tapped: hit?.closest('.root-bar button.gear') !== null,
 						screen: document.documentElement.clientWidth
 					};
 				});
 				const size = `${viewport.width}x${viewport.height}`;
-				assert.equal(at.words, 'beta', `${size}: the top bar wears no beta badge`);
-				assert.equal(at.pair, 0, `${size}: a beta mark is still somewhere else`);
-				// Small, and under the version.
-				assert.ok(at.badge.height <= 12, `${size}: the badge is ${at.badge.width}x${at.badge.height}`);
-				assert.ok(at.badge.top >= at.version.bottom - 1, `${size}: the badge is not under the version`);
+				assert.equal(at.words, 'beta', `${size}: the gear wears no beta banner`);
+				assert.equal(at.pair, 0, `${size}: the beta pair is still in the root bar`);
+				// Small, and on the gear: across its foot, inside its width.
+				assert.ok(at.banner.width <= at.gear.width && at.banner.height <= 12, `${size}: the banner is ${at.banner.width}x${at.banner.height}`);
+				assert.ok(at.banner.left >= at.gear.left && at.banner.right <= at.gear.right, `${size}: the banner is off the gear's sides`);
+				assert.ok(at.banner.top > at.gear.top + at.gear.height / 2 && at.banner.top < at.gear.bottom, `${size}: the banner is not on the gear's foot`);
+				assert.ok(at.tapped, `${size}: a tap on the banner does not reach the gear`);
 				// The bar's right end holds nothing while sync and the acts have
-				// nothing to say (da-6no9e); the badge on the screen at the narrowest.
+				// nothing to say (da-6no9e); the gear on the screen at the narrowest.
 				assert.ok(at.end.width <= 0.5, `${size}: the bar's end is ${at.end.width}px wide`);
-				assert.ok(at.badge.left >= 0 && at.badge.right <= at.screen, `${size}: the badge is off the screen`);
+				assert.ok(at.gear.right <= at.screen, `${size}: the gear is off the screen`);
 			});
 		}
 	});
 
-	test('its word is in settings, under the version, and whole on a phone', async () => {
+	test("its word is in the gear's menu, under the version, and whole on a phone", async () => {
 		await phone.solo(async ({ page }) => {
-			await settingsDoor(page);
-			const at = await page.locator('section.pane[data-title="settings"] .about').evaluate((about) => {
-				const stamp = about.querySelector('.stamp');
-				const note = stamp.nextElementSibling;
-				note.scrollIntoView();
-				return {
-					stamp: stamp.textContent.trim(),
-					note: note.textContent.trim(),
-					box: note.getBoundingClientRect().toJSON(),
-					width: document.documentElement.clientWidth
-				};
-			});
-			assert.match(at.stamp, /^\d+\.\d+\.\d+-beta · /);
-			assert.ok(at.note, 'the note says nothing');
-			assert.ok(at.box.left >= 0 && at.box.right <= at.width, `the note is off the side: ${at.box.left}..${at.box.right}`);
+			await page.locator('.root-bar button.gear').click();
+			const at = await page.locator('[role="menu"]').evaluate((menu) => ({
+				items: [...menu.children].map((el) => el.textContent.trim()),
+				noteAt: [...menu.children].indexOf(menu.querySelector('.note')),
+				note: menu.querySelector('.note').getBoundingClientRect().toJSON(),
+				// An item of the menu as the version is: disabled, not walked to.
+				role: [menu.querySelector('.note').getAttribute('role'), menu.querySelector('.note').getAttribute('aria-disabled')],
+				width: document.documentElement.clientWidth,
+				height: document.documentElement.clientHeight
+			}));
+			const stamp = at.items.findIndex((t) => /^\d+\.\d+\.\d+-beta · /.test(t));
+			assert.ok(stamp >= 0, `no version in ${at.items}`);
+			assert.equal(at.noteAt, stamp + 1, `the note is not under the version: ${at.items}`);
+			assert.ok(at.items[at.noteAt], 'the note says nothing');
+			assert.deepEqual(at.role, ['menuitem', 'true']);
+			assert.ok(at.note.left >= 0 && at.note.right <= at.width, `the note is off the side: ${at.note.left}..${at.note.right}`);
+			assert.ok(at.note.bottom <= at.height, 'the note is off the bottom');
+			await page.keyboard.press('Escape');
+			await page.locator('[role="menu"]').waitFor({ state: 'detached' });
 		});
 	});
 });

@@ -439,10 +439,8 @@ for (const [size, device] of [['phone', PHONE], ['desktop', DESKTOP]])
 						names
 					};
 				}, PLAN);
-				// It fills the stage along the side that bounds it: under the destination bar a phone's stage is
-				// height-bound (da_ny50xf4t), a wide one width-bound.
-				const fill = Math.max(m.house.width / m.room.width, m.house.height / m.room.height);
-				assert.ok(fill >= 0.9, `the house ${m.house.width}×${m.house.height} of the stage's ${m.room.width}×${m.room.height} px`);
+				for (const side of ['width', 'height'])
+					assert.ok(m.house[side] >= 0.9 * m.room[side], `the house ${m.house[side]} of the stage's ${m.room[side]} px ${side}`);
 
 				const bounds = (s) => (s.length === 3 ? [s[0] - s[2], s[1] - s[2], s[0] + s[2], s[1] + s[2]] : [s[0], s[1], s[0] + s[2], s[1] + s[3]]);
 				const meets = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];

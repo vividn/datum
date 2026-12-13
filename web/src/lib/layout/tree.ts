@@ -517,19 +517,15 @@ export function setRatios(layout: Layout, splitId: NodeId, ratios: number[], flo
 	);
 }
 
-/** One of a root tab's `ROOT_KEYS` set, or gone: its icon, its input bar (da_ny50xf4t). */
-export function setRootKey<K extends 'tall' | 'icon' | 'input'>(layout: Layout, tabId: NodeId, key: K, value: Tab[K] | undefined): Layout {
-	const tabs = layout.root.tabs.map((tab): Tab => {
+/** A root tab's `tall` (da-py6pl): set, or gone, which fits the layout back into one screen. */
+export function setTall(layout: Layout, tabId: NodeId, tall: number | undefined): Layout {
+	const tabs = layout.root.tabs.map((tab) => {
 		if (tab.id !== tabId) return tab;
-		const rest = { ...tab };
-		delete rest[key];
-		return value === undefined ? rest : { ...rest, [key]: value };
+		const { tall: _, ...rest } = tab;
+		return tall === undefined ? rest : { ...rest, tall };
 	});
 	return withRoot(layout, { ...layout.root, tabs });
 }
-
-/** A root tab's `tall` (da-py6pl), through `setRootKey`: set, or gone, which fits the layout back into one screen. */
-export const setTall = (layout: Layout, tabId: NodeId, tall: number | undefined): Layout => setRootKey(layout, tabId, 'tall', tall);
 
 function clamped(ratios: number[], split: Split, floors: number[] | undefined): number[] {
 	const count = split.children.length;

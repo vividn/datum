@@ -259,9 +259,7 @@ describe("collect's time options as pills, phone", () => {
 	});
 
 	// da-kjnbj: `-yy` and a time with seconds grew the handle to three lines, and its «time» over the seconds.
-	// A KNOWN GAP: under the destination bar (da_ny50xf4t) a 390×844 phone's time column is short of the room its
-	// «time» needs, until da_21v1tzdi; the assertion stands, and is held again once that lands.
-	test('a -y, a -yy and a time with seconds: the handle and its buttons keep their size, and the «time» over it overlaps nothing', { todo: 'da_21v1tzdi: the «time» overlaps the handle on a 390×844 phone under the destination bar' }, async () => {
+	test('a -y, a -yy and a time with seconds: the handle and its buttons keep their size, and the «time» over it overlaps nothing', async () => {
 		await at(async ({ page }) => {
 			await fullyOpen(page);
 			await page.evaluate((at) => window.datum.cursor.point({ at: new Date(at), step: 1 }), todayAt(14, 31) + 7000);

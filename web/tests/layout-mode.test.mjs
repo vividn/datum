@@ -71,11 +71,8 @@ const pressMiddle = async (page, locator) => {
 };
 const TWO = { home: { names: ['main', 'cli'], active: 0 } };
 
-/**
- * A finger's long press through CDP, `move`d by (dx, 0) before the lift when given — by (0, dx) `down`
- * a desktop's rail (da_ny50xf4t).
- */
-async function fingerHold(page, locator, dx = 0, back = false, down = false) {
+/** A finger's long press through CDP, `move`d by (dx, 0) before the lift when given. */
+async function fingerHold(page, locator, dx = 0, back = false) {
 	const box = await locator.boundingBox();
 	const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
 	const cdp = await page.context().newCDPSession(page);
@@ -83,9 +80,10 @@ async function fingerHold(page, locator, dx = 0, back = false, down = false) {
 		await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
 		// Held until the hold has fired, which picks a finger's tab up.
 		await page.waitForFunction(() => !!document.querySelector('.root-bar [data-dragging]'));
-		const at = (i) => (down ? { x, y: y + (dx * i) / 8 } : { x: x + (dx * i) / 8, y });
-		for (let i = 1; dx && i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at(i)] });
-		for (let i = 7; back && i >= 0; i--) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at(i)] });
+		for (let i = 1; dx && i <= 8; i++)
+			await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + (dx * i) / 8, y }] });
+		for (let i = 7; back && i >= 0; i--)
+			await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + (dx * i) / 8, y }] });
 		await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 	} finally {
 		await cdp.detach();
@@ -120,13 +118,12 @@ describe('normal mode', () => {
 
 // vremya on #764 (da-hibn3): the (?) took the bar's last 13px and put
 // `collect`'s × half under the `+`. The strip scrolls once a first visit's
-// tabs pass a phone's width, with the open one's ↺ and ✓ in layout mode
-// (da-uzi5x, vividn's dayview tab; five destinations and More since
-// da_ny50xf4t): at 390 wide, and 360, a common Android width, each is
-// reachable and none stands under More.
+// tabs, each with its ×, pass a phone's width, as its four do in layout mode
+// (da-uzi5x, vividn's dayview tab): at 390 wide, and 360, a common Android
+// width, every × is reachable and none stands under the `+`.
 describe('on a phone', () => {
 	for (const width of [390, 360]) {
-		test(`${width} wide: a first visit's five tabs and the modified one's ↺ and ✓ are all reached in the strip in modify mode`, async (t) => {
+		test(`${width} wide: a first visit's four tabs and the modified one's ↺ and ✓ are all reached in the strip in modify mode`, async (t) => {
 			await withApp(async ({ page }) => {
 				const rest = await page.locator('.root-bar .tabs').evaluate((el) => [el.scrollWidth, el.clientWidth]);
 				t.diagnostic(`${width} wide, out of layout mode: the strip is ${rest[0]} of ${rest[1]}px`);
@@ -141,7 +138,7 @@ describe('on a phone', () => {
 						})
 						.map((b) => b.getAttribute('aria-label') ?? b.textContent.trim());
 					return {
-						names: [...el.querySelectorAll('[role="tab"]')].map((t) => t.dataset.layout),
+						names: [...el.querySelectorAll('[role="tab"]')].map((t) => t.textContent.replace('•', '').trim()),
 						ways: [...el.querySelectorAll('.way-out')].map((b) => b.textContent.trim()),
 						order: [...el.children].map((b) => (b.matches('.way-out') ? b.textContent.trim() : b.getAttribute('aria-selected'))),
 						out,
@@ -149,7 +146,7 @@ describe('on a phone', () => {
 						client: el.clientWidth
 					};
 				});
-				assert.deepEqual(at.names, ['welcome', 'setup', 'collect', 'dayview', 'sync']);
+				assert.deepEqual(at.names, ['welcome', 'setup', 'collection', 'dayview']);
 				assert.deepEqual(at.ways, ['↺', '✓'], 'the ways out on the tab');
 				assert.deepEqual(at.order.slice(0, 3), ['↺', 'true', '✓'], 'not ↺ before and ✓ after the open tab');
 				assert.deepEqual(at.out, [], `out of reach of the strip's ${at.client}px`);
@@ -231,12 +228,12 @@ describe('the ways in', () => {
 	test('a finger held and let go enters it; held and MOVED it reorders instead', async () => {
 		await withApp(
 			async ({ page }) => {
-				const order = () => page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((b) => b.dataset.layout));
+				const order = () =>
+					page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((b) => b.textContent.replace('•', '').trim()));
 				const first = await order();
 				const other = page.locator('.root-bar [role="tab"][aria-selected="false"]');
-				// Down the desktop's rail.
-				const gap = (await other.boundingBox()).y - (await rootMenuButton(page).boundingBox()).y;
-				await fingerHold(page, rootMenuButton(page), gap + 20, false, true);
+				const gap = (await other.boundingBox()).x - (await rootMenuButton(page).boundingBox()).x;
+				await fingerHold(page, rootMenuButton(page), gap + 20);
 				await until(order, (now) => now[0] !== first[0]);
 				assert.equal(await isOn(page), false, 'a hold that moved entered layout mode');
 				await fingerHold(page, rootMenuButton(page));
@@ -249,7 +246,8 @@ describe('the ways in', () => {
 	test('a finger held, dragged away and brought back to where it started moves nothing and enters nothing (da-y8ccu)', async () => {
 		await withApp(
 			async ({ page }) => {
-				const order = () => page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((b) => b.dataset.layout));
+				const order = () =>
+					page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((b) => b.textContent.replace('•', '').trim()));
 				const first = await order();
 				await fingerHold(page, rootMenuButton(page), 120, true);
 				// The lift decides at once (reorder.ts's `up`), so an entry or a

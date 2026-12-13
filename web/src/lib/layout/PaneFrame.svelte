@@ -282,9 +282,9 @@
 	/**
 	 * How far down the swipe strip a finger goes before a lift syncs, read
 	 * from the room under the strip as the pull begins (`pullLine`): 80 where
-	 * there is room, with the output open, and with the bar closed what the
-	 * room left to the screen's foot allows, at least 44, still past a swipe's
-	 * 40: a phone's destination bar under the input (da_ny50xf4t) leaves 80. vividn, 2026-10-31: «When the output bar is open, let's
+	 * there is room, with the output open, and with the bar closed 44, what the
+	 * input's height leaves from the strip's foot on every screen, and still
+	 * past a swipe's 40. vividn, 2026-10-31: «When the output bar is open, let's
 	 * increase the distance to refresh to be more normal. When it is closed it
 	 * can be reduced out of necessity.»
 	 */

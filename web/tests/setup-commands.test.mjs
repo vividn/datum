@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { DESKTOP, PHONE, fold, unfold } from './support/bar.mjs';
 import { FIELD_FORM, PANEL, SETUP, fieldNamed, nameField, openField, openPalette, setupCommand, setupCommands } from './support/field.mjs';
-import { rootTab } from './support/layout.mjs';
+import { exactly } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -252,6 +252,7 @@ describe('the palette while a setup form is in front', () => {
 			.locator('#bar-commands button:not(.probe *)')
 			.evaluateAll((all) => all.map((b) => b.dataset.setup ?? b.dataset.command ?? b.dataset.menu ?? b.textContent.trim()));
 	/** The setup tab, a premade's preview, its Configure: the form filled and nothing pressed after. */
+	const rootTab = (page, name) => page.locator('.root-bar [role="tab"]', { hasText: exactly(name) });
 	async function configure(page, example) {
 		await rootTab(page, 'setup').click();
 		await page.locator(`.host.setup button.row[data-example="${example}"]`).click();
@@ -291,7 +292,7 @@ describe('the palette while a setup form is in front', () => {
 			await app.idle();
 			assert.equal(await toggle(page).getAttribute('aria-expanded'), 'true', 'a tap on the form closed it');
 			await page.locator(SETUP()).waitFor();
-			await rootTab(page, 'collect').click();
+			await rootTab(page, 'collection').click();
 			await until(() => toggle(page).getAttribute('aria-expanded'), (open) => open === 'false');
 			assert.deepEqual(app.errors, []);
 		}, FRESH);

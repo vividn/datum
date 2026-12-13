@@ -43,8 +43,7 @@ const days = (page) =>
 const threeWhole = (d) => d.slice(0, 3).every((x) => x.seen === x.of && x.of === d[0].of) && d[3].seen < 4;
 
 for (const [at, options, taller] of [
-	// Shorter, but not so short that three days meet the day's floor under the destination bar.
-	['a phone', PHONE, { width: 390, height: 744 }],
+	['a phone', PHONE, { width: 390, height: 664 }],
 	// The pane is half of two thirds of the screen: at 2600 px tall, over 720.
 	['a desktop', FRESH_DESKTOP, { width: 1280, height: 2600 }]
 ])

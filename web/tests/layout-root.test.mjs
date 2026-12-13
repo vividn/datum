@@ -94,19 +94,19 @@ describe('the default layout', () => {
 
 // da-pmmgm: a `+` face says what opens already, so it wears no `›` (vividn:
 // «that looks rather ugly, I would make an exception for the + button»),
-// and every other button that opens a modal still does: the root bar's More
-// too, which took the root's + over (da_ny50xf4t).
+// and every other button that opens a modal still does.
 describe('the chevron', () => {
-	test('a pane\'s + wears none; More and Change Widget still do', async () => {
+	test('the root bar\'s + and a pane\'s + wear none; Change Widget still does', async () => {
 		await shared.solo(async ({ page }) => {
 			await enterLayoutMode(page);
 			const after = (locator) => locator.evaluate((b) => getComputedStyle(b, '::after').content);
-			const plus = page.locator('button[aria-label^="add a tab to the"]').first();
-			assert.equal(await plus.getAttribute('data-act'), 'open', 'the + no longer says open');
-			assert.equal(await after(plus), 'none', `${await plus.textContent()} wears a chevron`);
-			const more = page.locator('.root-bar button.more');
-			assert.equal(await more.getAttribute('data-act'), 'open');
-			assert.match(await after(more), /›/, 'More lost its chevron');
+			for (const plus of [
+				page.locator('button[aria-label="open a layout"]'),
+				page.locator('button[aria-label^="add a tab to the"]').first()
+			]) {
+				assert.equal(await plus.getAttribute('data-act'), 'open', 'the + no longer says open');
+				assert.equal(await after(plus), 'none', `${await plus.textContent()} wears a chevron`);
+			}
 			await menuButton(page, 'tail').click();
 			const change = page.getByRole('menuitem', { name: 'Change Widget', exact: true });
 			assert.equal(await change.getAttribute('data-act'), 'open');

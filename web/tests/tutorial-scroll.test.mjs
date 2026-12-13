@@ -119,10 +119,7 @@ for (const [screen, device] of [
 	['1280×900 desktop', { viewport: { width: 1280, height: 900 } }],
 	['iPhone SE (375×667)', { device: devices['iPhone SE (3rd gen)'] }]
 ]) {
-	// A KNOWN GAP on the SE: under the destination bar (da_ny50xf4t) a folded lesson tab is 46px past its screen,
-	// until da_enphdctq gives the room back; the assertion stands, and is held again once that lands.
-	const gap = screen.startsWith('iPhone SE') ? { todo: 'da_enphdctq: a lesson tab does not fit an iPhone SE folded under the destination bar' } : {};
-	test(`on a ${screen}, output open and shut, each game's intro and discussion are their text's height, and its game and collect in sight at once`, gap, async () => {
+	test(`on a ${screen}, output open and shut, each game's intro and discussion are their text's height, and its game and collect in sight at once`, async () => {
 		await withApp(
 			async (app) => {
 				const { page } = app;

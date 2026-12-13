@@ -53,7 +53,7 @@ const RESET_WIDGET = 'Reset widget';
 const PHONE = { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true } };
 
 /** The root tab's menu, unmodified, as it shipped and with no save behind it (`tabItems`, da-bfqw4). */
-const ACTS = ['Choose another…', 'Modify', 'Save layout as', 'Layout settings', 'Reorder ← →', '× Close'];
+const ACTS = ['Choose another…', 'Modify', 'Save layout as', 'Reorder ← →', '× Close'];
 
 /** The root's modify-mode menu: what is done to the page; the ways out are the tab's ↺ and ✓ (da-00c29). */
 const MANAGE = ['Change Widget', 'Split ← ↓ ↑ →', 'Taller than the screen', '× Close tab'];
@@ -77,7 +77,7 @@ const paneLines = async (page, title) => {
 /** Open `/<name>` and wait for the root tab to be it. */
 async function openPage(app, name) {
 	await app.goto(`/${name}`);
-	await rootMenuButton(app.page).and(app.page.locator(`[data-layout="${name}"]`)).waitFor();
+	await rootMenuButton(app.page).filter({ hasText: name }).waitFor();
 }
 
 /** The one pane the root tab in front holds: in the tree, and its id. */
@@ -92,7 +92,7 @@ const lonePane = (page) =>
 const loneSettings = (page) => lonePane(page).then((p) => p.tabs[0].content.settings);
 
 const dotted = (page, name) =>
-	page.locator(`.root-bar [role="tab"].modified[data-layout="${name}"]`).count().then((n) => n > 0);
+	page.locator('.root-bar [role="tab"].modified').filter({ hasText: name }).count().then((n) => n > 0);
 
 /** The root tab in front's frame, and its one pane's: both boxes, and the pane's bottom border. */
 const frames = (page, title) =>
@@ -248,12 +248,12 @@ describe('a root tab whose layout is one widget', () => {
 			await openPage(app, 'cli');
 			page.once('dialog', (dialog) => dialog.accept('mine'));
 			await chooseRoot(page, 'Save layout as');
-			await rootMenuButton(page).and(page.locator('[data-layout="mine"]')).waitFor();
+			await rootMenuButton(page).filter({ hasText: 'mine' }).waitFor();
 
 			assert.deepEqual(await paneLines(page, 'cli'), [RESET_WIDGET, NEWEST, ...HELP]);
 			// Nothing shipped under this name, so there is no shipped tree to
 			// go back to (da-luwe), and it has a save behind it: Revert.
-			assert.deepEqual(await rootLines(page), ['Choose another…', 'Modify', 'Revert', 'Save layout as', 'Layout settings', 'Reorder ← →', '× Close']);
+			assert.deepEqual(await rootLines(page), ['Choose another…', 'Modify', 'Revert', 'Save layout as', 'Reorder ← →', '× Close']);
 			assert.deepEqual(app.errors, []);
 		});
 	});

@@ -9,7 +9,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { PHONE, rootTab, swipeOver } from './support/layout.mjs';
+import { PHONE, swipeOver } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -30,8 +30,7 @@ const opened = (names, active) => ({
 const MANY = ['main', 'tail', 'cli', 'aliases', 'stats', 'sync', 'setup', 'welcome'];
 
 /**
- * Which tabs lie wholly inside the strip's visible box, by the layout each holds
- * (a destination's word is not its name, da_ny50xf4t), with the
+ * Which tabs lie wholly inside the strip's visible box, by name, with the
  * one in front and the strip's scroll.
  */
 const inView = (page) =>
@@ -44,9 +43,9 @@ const inView = (page) =>
 					const r = t.getBoundingClientRect();
 					return r.left >= s.left - 0.5 && r.right <= s.right + 0.5;
 				})
-				.map((t) => t.dataset.layout),
+				.map((t) => t.textContent.replace('•', '').trim()),
 			front: all.findIndex((t) => t.getAttribute('aria-selected') === 'true'),
-			names: all.map((t) => t.dataset.layout),
+			names: all.map((t) => t.textContent.replace('•', '').trim()),
 			// Each tab's edges, from the strip's left, scrolled as it is.
 			edges: all.map((t) => {
 				const r = t.getBoundingClientRect();
@@ -89,7 +88,7 @@ describe('the root bar scrolls the tab in front into view', () => {
 			// A click on the last tab that shows: the strip moves on to show
 			// the one after it.
 			const edge = start.shown.at(-1);
-			await rootTab(page, edge).click();
+			await page.locator('.root-bar [role="tab"]', { hasText: edge }).click();
 			const clicked = await framed(page, MANY.indexOf(edge));
 			assert.ok(clicked.scroll > 0, 'the strip did not scroll');
 
@@ -108,18 +107,17 @@ describe('the root bar scrolls the tab in front into view', () => {
 		}, opened(MANY, 0));
 	});
 
-	// A first visit's four tabs passed a phone's width at the top (da-uzi5x, da-asgtm); its five
-	// destinations fit the bar at the foot (da_ny50xf4t), which scrolls only once there are more.
-	test('a first visit’s tabs fit a phone: each in view as the page opens and at each change', async () => {
-		const FIRST = ['welcome', 'setup', 'collect', 'dayview', 'sync'];
+	// A first visit's four tabs pass a phone's width (da-uzi5x, da-asgtm).
+	test('a first visit’s tabs: the one in front is in view as the page opens and at each change', async () => {
+		const FIRST = ['welcome', 'setup', 'collect', 'dayview'];
 		for (const width of [390, 360])
-			for (const open of [4, 2]) {
+			for (const open of [3, 2]) {
 				await withApp(async (app) => {
 					const { page } = app;
 					const start = await framed(page, open);
-					assert.ok(!start.overflows, `the five destinations overflow ${width}px`);
-					for (const at of [0, 4, 1, 2]) {
-						await rootTab(page, FIRST[at]).click();
+					assert.ok(start.overflows, `the four tabs fit ${width}px: this case needs them not to`);
+					for (const at of [0, 3, 1, 2]) {
+						await page.locator('.root-bar [role="tab"]', { hasText: FIRST[at] }).click();
 						await framed(page, at);
 					}
 				}, { ...opened(FIRST, open), viewport: { width, height: 844 }, resize: true });
@@ -130,7 +128,7 @@ describe('the root bar scrolls the tab in front into view', () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			assert.ok(!(await inView(page)).overflows, 'two tabs overflow the strip');
-			await rootTab(page, 'tail').click();
+			await page.locator('.root-bar [role="tab"]', { hasText: 'tail' }).click();
 			await framed(page, 1);
 			assert.equal((await inView(page)).scroll, 0);
 		}, opened(['main', 'tail'], 0));

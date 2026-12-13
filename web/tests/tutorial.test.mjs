@@ -30,7 +30,7 @@ test('the Tutorial button opens the tutorial database, and the way back leaves d
 			const { page } = app;
 			const home = await tabs(page);
 			const datumHue = await hue(page);
-			assert.deepEqual(home, ['Home', 'Fields', 'Collect', 'Analyze', 'Sync'], 'a fresh datum.day opens on the welcome');
+			assert.deepEqual(home, ['welcome', 'setup', 'collection', 'dayview'], 'a fresh datum.day opens on the welcome');
 
 			await press(page, 'Tutorial', 'tutorial');
 			assert.equal(await db(page), 'tutorial');
@@ -66,7 +66,7 @@ test('the Tutorial button opens the tutorial database, and the way back leaves d
 			// Each database's open tabs are its own, both ways and over a reload (vividn, 19:13: «tabs
 			// should be per database»).
 			assert.deepEqual(await tabs(page), home, "datum's tabs, not the tutorial's");
-			assert.equal(await front(page), 'Home');
+			assert.equal(await front(page), 'welcome');
 			await app.reload();
 			assert.deepEqual(await tabs(page), home, "a reload keeps datum's");
 
@@ -155,8 +155,7 @@ test('the Introduction says how to leave, and «where?» rings the switcher for 
 test('«Leave tutorial», in sight on a phone, goes back to the database it came from and rings the switcher, each time', async () => {
 	await withApp(
 		async ({ page }) => {
-			// The bar's switcher, or Home's own where the bar is not drawn (da_ny50xf4t).
-			const brand = page.getByRole('button', { name: /(choose|pick) a database/ });
+			const brand = page.getByRole('button', { name: /choose a database/ });
 			/** The tour's sentence, and whether its ring stands round the switcher. */
 			const stop = () =>
 				brand.evaluate((b) => {

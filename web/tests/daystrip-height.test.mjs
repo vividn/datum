@@ -565,8 +565,7 @@ describe("the day strip's day height and its pin", () => {
 			const want = Math.min(MAX_DAY, set * 2);
 			assert.notEqual(want, set, `the strip sets ${set}px, which a pinch cannot grow`);
 
-			// Twice as far apart, both fingers inside the stack: a phone's is ~58 px under its destination bar.
-			await pinch(app.page, box, 25, 50, undefined, 'y');
+			await pinch(app.page, box, 60, 120, undefined, 'y');
 			await until(() => valueOf(app), (v) => v === want);
 			assert.equal(await heard(app), kept, 'a pinch stored the day height');
 
@@ -584,10 +583,7 @@ describe("the day strip's day height and its pin", () => {
 	test("a line let go over a layout's day height still follows after a reload", async () => {
 		await withApp(async (app) => { // own app: it reloads
 			await app.page.locator('.band[data-days-ago="0"] svg.svg').waitFor();
-			await app.idle();
-			// What the strip follows at, read off it: `following` rounds the strip's clientHeight, a pixel off
-			// where the box is a fraction of one (the top bar is, da_ny50xf4t).
-			const free = await valueOf(app);
+			const free = await following(app);
 			assert.ok(free - 30 >= FILL_MIN_DAY, `the box derives ${free}, too short to hold less`);
 			const laid = free - 30;
 			await say(app, { dayHeight: laid });

@@ -33,19 +33,13 @@ const onPhone = (engine) => ({
 	device: engine === chromium ? { isMobile: true, hasTouch: true } : devices['iPhone 13']
 });
 
-/** What stands at the shell's foot on a phone: the destination bar, under the input bar (da_ny50xf4t). */
-const FOOT = 'nav.root-bar';
-
-/** The bottoms of the shell and of its foot, and the visible height. */
+/** The bottoms of the shell and of the bottom bar, and the visible height. */
 const edges = (page) =>
-	page.evaluate(
-		(foot) => ({
-			shell: Math.round(document.querySelector('.shell').getBoundingClientRect().bottom),
-			bar: Math.round(document.querySelector(foot).getBoundingClientRect().bottom),
-			visible: Math.round(visualViewport.height)
-		}),
-		FOOT
-	);
+	page.evaluate(() => ({
+		shell: Math.round(document.querySelector('.shell').getBoundingClientRect().bottom),
+		bar: Math.round(document.querySelector('.prompt-bar').getBoundingClientRect().bottom),
+		visible: Math.round(visualViewport.height)
+	}));
 
 /** Wait until both bottoms sit on the visible viewport's bottom, `height`. */
 async function fitsTo(page, height) {
@@ -83,19 +77,18 @@ const moveVisible = (page, height, offsetTop) =>
 		[height, offsetTop]
 	);
 
-/** The top of the shell and the bottom of its foot, after `moveVisible` has been heard. */
+/** The tops of the shell and of the bottom bar's foot, after `moveVisible` has been heard. */
 const placed = (page) =>
 	page.evaluate(
-		(foot) =>
+		() =>
 			new Promise((done) =>
 				requestAnimationFrame(() =>
 					done({
 						top: Math.round(document.querySelector('.shell').getBoundingClientRect().top),
-						bar: Math.round(document.querySelector(foot).getBoundingClientRect().bottom)
+						bar: Math.round(document.querySelector('.prompt-bar').getBoundingClientRect().bottom)
 					})
 				)
-			),
-		FOOT
+			)
 	);
 
 // CI launches chromium only; a webkit leg that cannot launch is skipped with

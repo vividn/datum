@@ -32,7 +32,7 @@
 //   widget, any kind, after its options: its tour, and its guide in the
 //   docs widget (`helpItems`). vividn, 2026-11-05: «In the widget menu for
 //   every widget there should be a "? help" and a documentation line».
-// - `Keep on bottom` (da-xamd) is the root's alone: only a root tab can be a
+// - `Keep tab` (da-xamd) is the root's alone: only a root tab can be a
 //   PREVIEW, and only a preview has a keeping left to do. (`export
 //   backup…` rode here once; it is the gear's «Backups» now, da-9ow8m.)
 //
@@ -207,9 +207,7 @@ export type TabActs = {
 	/** A layout that shipped, while it differs from how it shipped. */
 	factory?: () => void;
 	saveAs?: () => void;
-	/** The layout's settings (da_ny50xf4t): its name, its icon, whether the input bar shows. */
-	settings?: Item[];
-	/** The root's own, before Reorder: `Keep on bottom`. */
+	/** The root's own, before Reorder: `Keep tab`. */
 	extra?: Item[];
 	/** One place left or right; absent at that end. */
 	left?: () => void;
@@ -231,7 +229,7 @@ export const CHOOSE_ANOTHER = 'Choose another…';
  * Close». Save and Reset are marked: they are what the orange dot means.
  *
  * Beyond his list, kept so that nothing goes: a bare widget's own items
- * after Modify, `Save layout as`, `Layout settings` and a preview's `Keep on bottom` before Reorder.
+ * after Modify, `Save layout as` and a preview's `Keep tab` before Reorder.
  * A pane's menu is still `menuItems`.
  */
 export const tabItems = (t: TabActs): Item[] => [
@@ -242,7 +240,6 @@ export const tabItems = (t: TabActs): Item[] => [
 	...(t.reset ? [{ label: 'Reset', marked: true, run: t.reset }] : t.revert ? [{ label: 'Revert', run: t.revert }] : []),
 	...(t.factory ? [{ label: 'Factory default', run: t.factory }] : []),
 	...(t.saveAs ? [{ label: 'Save layout as', act: 'open' as const, run: t.saveAs }] : []),
-	...(t.settings ? [{ label: 'Layout settings', items: t.settings }] : []),
 	...(t.extra ?? []),
 	{
 		label: 'Reorder',
@@ -326,7 +323,7 @@ export function menuItems(spec: {
 	acts?: Acts;
 	/** `Save as layout` (da-6ji5): a tab holding a split that is nobody's layout yet. */
 	saveAs?: () => void;
-	/** The root's own, appended: `Keep on bottom`. */
+	/** The root's own, appended: `Keep tab`. */
 	extra?: Item[];
 }): Item[] {
 	return [
@@ -349,7 +346,7 @@ export function menuItems(spec: {
 /**
  * What the thing's NAME opens in normal mode: what it IS and what it is
  * SAVED as — `Reset widget`, the widget's own options, the layout's own
- * acts, the root's `Keep on bottom`. A pane whose widget declares neither
+ * acts, the root's `Keep tab`. A pane whose widget declares neither
  * defaults nor options, holds nothing in this session and holds no layout,
  * has none of them and wears no title menu at all (da-z8klv).
  */
