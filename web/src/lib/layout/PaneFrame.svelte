@@ -1002,6 +1002,14 @@
 			{:else}
 				<!-- Four corner ticks: the box opens out to the page's. -->
 				<path d="M2.5 6v-3.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />
+				{#if editThis}
+					<!-- A small gear: a hold here edits this pane (da_9ck3jqor). -->
+					<path
+						class="gear"
+						fill-rule="evenodd"
+						d="M10.16 7.21L11.13 7.33L11.13 8.67L10.16 8.79L9.76 9.48L10.14 10.38L8.99 11.04L8.4 10.27L7.6 10.27L7.01 11.04L5.86 10.38L6.24 9.48L5.84 8.79L4.87 8.67L4.87 7.33L5.84 7.21L6.24 6.52L5.86 5.62L7.01 4.96L7.6 5.73L8.4 5.73L8.99 4.96L10.14 5.62L9.76 6.52zM9 8a1 1 0 1 0-2 0a1 1 0 1 0 2 0z"
+					/>
+				{/if}
 			{/if}
 		</svg>
 		{#if $modified.has(active.id)}<span class="dot" title="modified"></span>{/if}
@@ -1543,19 +1551,24 @@
 	   ones, and one more of the bleeds da-wyofs removed. The tests read
 	   every badge now, and read both pointers, which is what makes the
 	   next one arrive noisily instead of quietly. */
+	.maximize,
 	.add,
 	.close {
 		--edge: var(--rule);
 	}
-	/* Outlined in the accent at rest, to be seen (vividn, 2026-12-14: «give
-	   the maximize buttons a colored outline to make them a bit more
-	   visible»). */
-	.maximize {
-		--edge: var(--accent);
+	/* The maximize's glyph in the bright ink at rest, not the muted one, and
+	   no accent outline (vividn, 2026-12-14: «I don't like the highlighted
+	   borders actually […] make the font of the maximize icon white instead
+	   of dimmed», da_9ck3jqor). Twice, to outweigh `.control`'s muted ink
+	   and stay under the badge's hover in app.css. */
+	.maximize.maximize {
+		color: var(--ink-bright);
 	}
-	.maximize.maximize:hover:not(:disabled),
-	.maximize.maximize:focus-visible {
-		--edge: var(--accent-bright);
+	/* The gear says a hold edits this pane (`editThis`), so it is drawn only
+	   where one does, filled where the ticks are stroked. */
+	.maximize svg .gear {
+		fill: currentColor;
+		stroke: none;
 	}
 	.maximize.maximize.maximize.maximize,
 	.add.add.add.add,

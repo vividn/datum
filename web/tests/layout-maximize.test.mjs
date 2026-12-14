@@ -487,14 +487,26 @@ describe('the maximize badge, drawn and placed', () => {
 				const [outline, box] = await Promise.all([boxOf(pane(page, 'repl')), boxOf(maximizeButton(page, 'repl'))]);
 				const seen = await maximizeButton(page, 'repl').evaluate((el) => {
 					const before = getComputedStyle(el, '::before');
-					const probe = el.appendChild(document.createElement('i'));
-					probe.style.color = 'var(--accent)';
-					const accent = getComputedStyle(probe).color;
-					probe.remove();
-					return { width: parseFloat(before.width), height: parseFloat(before.height), ground: getComputedStyle(el).backgroundColor, edge: before.borderTopColor, accent };
+					const token = (name) => {
+						const probe = el.appendChild(document.createElement('i'));
+						probe.style.color = `var(${name})`;
+						const color = getComputedStyle(probe).color;
+						probe.remove();
+						return color;
+					};
+					return {
+						width: parseFloat(before.width),
+						height: parseFloat(before.height),
+						ground: getComputedStyle(el).backgroundColor,
+						edge: before.borderTopColor,
+						rule: token('--rule'),
+						ink: getComputedStyle(el).color,
+						bright: token('--ink-bright')
+					};
 				});
-				// Outlined in the accent at rest, to be seen (da_yxqjzm1x).
-				assert.equal(seen.edge, seen.accent, 'the maximize is not outlined in the accent');
+				// No accent outline, and the glyph in the bright ink (da_9ck3jqor).
+				assert.equal(seen.edge, seen.rule, 'the maximize is outlined in something other than the rule');
+				assert.equal(seen.ink, seen.bright, 'the maximize glyph is not the bright ink');
 				assert.equal(seen.width, 22);
 				assert.equal(seen.height, 22);
 				assert.match(seen.ground, /^rgba\(.*,\s*0\)$/, `the button draws its own ground (${seen.ground})`);
@@ -506,6 +518,22 @@ describe('the maximize badge, drawn and placed', () => {
 				}
 			});
 		});
+
+	// A GEAR WHERE A HOLD EDITS (da_9ck3jqor): inside the corner ticks while a
+	// hold on the maximize enters the pane's edit mode, gone in layout mode,
+	// where the hold does nothing, and on the restore glyph.
+	test('the maximize wears a gear only where a hold edits the pane', async () => {
+		await phone.solo(async ({ page }) => {
+			const gear = maximizeButton(page, 'repl').locator('svg .gear');
+			assert.equal(await gear.count(), 1, 'no gear where the hold edits');
+			await maximizeButton(page, 'repl').click();
+			assert.equal(await gear.count(), 0, 'a gear on the restore glyph');
+			await maximizeButton(page, 'repl').click();
+			assert.equal(await gear.count(), 1, 'no gear back after the restore');
+			await enterLayoutMode(page);
+			assert.equal(await gear.count(), 0, 'a gear in layout mode, where the hold edits nothing');
+		});
+	});
 
 	// THE SAME CLAIM FOR THE REST OF THE ROW (da-wyofs, da-efr4i): the `+` and
 	// the `×` draw a `::before` inside a button that is the finger's box, one
