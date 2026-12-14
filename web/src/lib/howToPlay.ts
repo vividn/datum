@@ -35,6 +35,9 @@ const SAY: Record<string, [game: string, collect: string, nowview: string, start
 	]
 };
 
+/** The lessons with a «How to play». */
+export const LESSON_TOURS = Object.keys(SAY);
+
 /** Start `lesson`'s tour, its game the box `game`: each stop whose element is drawn. */
 export async function howToPlay(lesson: string, game: Element): Promise<void> {
 	const say = SAY[lesson];

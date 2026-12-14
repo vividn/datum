@@ -33,7 +33,9 @@ import { HOLD_MS } from './hold.js';
 import { fields } from './layout/engine.js';
 import { KINDS, WHOLE, titleOf, type Invite } from './layout/registry.js';
 import { leavePlace, open } from './layout/shell.js';
-import { withDb } from './database.js';
+import { currentDb, withDb } from './database.js';
+import { TUTORIAL_DB } from './layout/defaults.js';
+import { howToPlay, LESSON_TOURS } from './howToPlay.js';
 import { leave } from './back.js';
 import { cameFrom } from './tutorial.js';
 
@@ -241,4 +243,45 @@ export async function arrived(): Promise<void> {
 	if (!(await drawn(`${SWITCHER}, ${HOME_SWITCHER}`))) return;
 	const at = shown(SWITCHER) ? SWITCHER : HOME_SWITCHER;
 	tour.set([{ at, say: "This is your database's name: a tap on it switches databases, to the tutorial too." }]);
+}
+
+// THE TUTORIAL'S OWN TOURS (da_px5cnwy5). vividn, 2026-12-14: «when you first
+// enter the tutorial, start a tour that welcomes the user and explains a few
+// things … the first time you enter a tutorial tab, let's have the "how to
+// play" tour automatically start». So Home's front shows the welcome, and a
+// game's tab its «How to play», each once per browser, marked as it starts and
+// never over another tour, which leaves it for the next visit.
+
+const WELCOME = 'datum.tour.welcome';
+/** The key of a lesson's «How to play», had once it has started by itself. */
+export const playKey = (lesson: string) => `datum.tour.play.${lesson}`;
+
+/** Whether this browser has not had the tour `key`, marking it had; one that keeps nothing has not. */
+function first(key: string): boolean {
+	try {
+		if (localStorage.getItem(key) !== null) return false;
+		localStorage.setItem(key, 'seen');
+	} catch {}
+	return true;
+}
+
+const free = () => get(tour).length === 0;
+
+/** The root tab `name` came to the front: in the tutorial, its tour, the first time. */
+export async function greet(name: string | undefined): Promise<void> {
+	if (!name || !free() || currentDb() !== TUTORIAL_DB) return;
+	if (name === 'home') {
+		if (!(await drawn(HOME_SWITCHER)) || !free() || !first(WELCOME)) return;
+		tour.set(
+			[
+				{ at: HOME_SWITCHER, say: "Welcome to datum's tutorial. It is a practice database of its own: nothing you log here reaches your own data. Its name is the database picker." },
+				{ at: '.home [data-open="moment"]', say: 'Start here: the first lesson is a short game in a café.' },
+				{ at: '.root-bar .tabs', say: 'Each lesson has a tab on this bar. Take them in order, or come back to any.' },
+				{ at: '.home [data-open="leave"]', say: 'Back to datum takes you to your own data whenever you are done.' }
+			].filter((s) => shown(s.at))
+		);
+	} else if (LESSON_TOURS.includes(name)) {
+		const game = await drawn('section.game');
+		if (game && free() && first(playKey(name))) await howToPlay(name, game);
+	}
 }

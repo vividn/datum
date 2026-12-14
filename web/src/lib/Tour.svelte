@@ -11,7 +11,8 @@
 -->
 <script lang="ts">
 	import { onDestroy, onMount, untrack } from 'svelte';
-	import { arrived, invited, shown, tour } from '#lib/tour.ts';
+	import { arrived, greet, invited, shown, tour } from '#lib/tour.ts';
+	import { layout, loaded } from '#lib/layout/current.ts';
 	import { openGuide } from '#lib/help.ts';
 
 	/** Where the stop's element is drawn, read every frame: a pane may still be settling. */
@@ -59,6 +60,9 @@
 	}
 	onDestroy(() => cancelAnimationFrame(frame));
 	onMount(() => void arrived());
+	// The tutorial's tab in front, the first time: its tour (`greet`).
+	const front = $derived($loaded ? $layout.root.tabs[$layout.root.active]?.layout : undefined);
+	$effect(() => void greet(front));
 
 	const onward = () => tour.update((t) => t.slice(1));
 	const end = () => tour.set([]);

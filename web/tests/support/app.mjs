@@ -547,11 +547,14 @@ async function openApp({
 						localStorage.setItem(key, JSON.stringify(name ? { names: [name], active: 0 } : home));
 				} catch {}
 			}, home);
-		// The first field's tour (da-ii8lo) would stand over every test that
-		// saves a field: this browser has had it, but where a test asks for it.
+		// The first field's tour (da-ii8lo), and the tutorial's welcome and each
+		// lesson's «How to play» (da_px5cnwy5), would stand over every test that
+		// saves a field or enters the tutorial: this browser has had them, but
+		// where a test asks for them.
 		if (!tour) await context.addInitScript(() => {
 			try {
-				localStorage.setItem('datum.tour', 'seen');
+				for (const key of ['datum.tour', 'datum.tour.welcome', 'datum.tour.play.moment', 'datum.tour.play.on-off', 'datum.tour.play.change'])
+					localStorage.setItem(key, 'seen');
 			} catch {}
 		});
 		if (syncTimeout !== null)
