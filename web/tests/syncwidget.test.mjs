@@ -123,7 +123,7 @@ const ROWS = `${WIDGET} .grid tbody tr`;
 
 /** The lines under this device's name (da-yts41), each as its text and its dot's state. */
 const links = (page) =>
-	page.locator(`${WIDGET} .links li`).evaluateAll((lis) => lis.map((li) => [li.classList[0], li.textContent.replace(/\s+/g, ' ').trim(), li.querySelector('.dot[data-on]')?.dataset.on]));
+	page.locator(`${WIDGET} .links li`).evaluateAll((lis) => lis.map((li) => [li.className, li.textContent.replace(/\s+/g, ' ').trim(), li.querySelector('.dot')?.dataset.on]));
 
 /** Each device's row in `db`'s column as `[label, mark]`, top to bottom. */
 const lines = (page, db = 'home') =>
@@ -178,7 +178,7 @@ describe('the sync widget', () => {
 					assert.equal(await page.locator(`${WIDGET} .grid thead th.here .name`).innerText(), 'datum');
 					// No endpoint, so no relay; nothing online, nothing direct, no sync relay (da-yts41).
 					assert.deepEqual(await links(page), [
-						['relay', 'relay off → 0 online devices', 'false'],
+						['relay', '⤷ iroh relay off → 0 online devices', 'false'],
 						['direct', '⤷ 0 devices (direct connection)', 'false']
 					]);
 					// «Add Sync Vault» once the page has read that no vault is kept (da_v9x8za8k).
@@ -409,64 +409,6 @@ describe('the sync widget', () => {
 		}, DESKTOP);
 	});
 
-	test('the order: this device, the connectivity, the account, the grid, the buttons; no «Devices × databases» (da_xjct6cm1)', async () => {
-		for (const viewport of [{ width: 390, height: 844 }, DESKTOP.viewport])
-			await withWallClock(
-				async (app) => {
-					const { page } = app;
-					await app.goto('/sync');
-					await rowsDrawn(page, 1);
-					const order = await page.locator(`${WIDGET} .sync`).evaluate((el) =>
-						['header', '.links', '.account', '.grid', '.actions.add'].map((sel) => [...el.querySelectorAll('*')].indexOf(el.querySelector(sel)))
-					);
-					assert.ok(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])), `in order: ${order}`);
-					assert.doesNotMatch(await page.locator(WIDGET).innerText(), /Devices × databases/);
-					await page.locator(`${WIDGET} .account svg.head-icon`).waitFor();
-				},
-				{ viewport }
-			);
-	});
-
-	test('sync logs: a session, what it refused or left waiting, and a failure, newest first; a red «!» while an error is under 15 minutes old; Back returns (da_xjct6cm1)', async () => {
-		await withWallClock(async (app) => {
-			const { page } = app;
-			await app.goto('/sync');
-			await rowsDrawn(page, 1);
-			const button = page.locator(`${WIDGET} header`).getByRole('button', { name: /^sync logs/ });
-			const tell = (said) => page.evaluate((said) => new BroadcastChannel('datum-sync').postMessage({ state: { db: 'datum', peers: {}, said } }), said);
-			// A relay lost an hour ago, heard only now: logged at its own time, so the «!» below still goes.
-			const lost = Date.now() - 3_600_000;
-			await page.evaluate((lost) => new BroadcastChannel('datum-sync').postMessage({ state: { db: 'datum', peers: {}, unrelayed: 'gone', unrelayedAt: lost } }), lost);
-			// Fifteen minutes old but for two seconds: the «!» shows, and goes as it passes.
-			await tell({ at: Date.now() - 15 * 60_000 + 2000, line: 'last sync failed: connection lost', error: true });
-			await page.locator(`${WIDGET} header [data-alarm] .alarm`).waitFor();
-			await page.locator(`${WIDGET} header [data-alarm]`).waitFor({ state: 'detached' });
-			// A session's report is no error; what it refused, and a fresh failure, bring it back.
-			const at = Date.now();
-			await tell({ at, line: 'sent 2, got 1, conflicts 0, verified', who: 'phone' });
-			assert.equal(await page.locator(`${WIDGET} header [data-alarm]`).count(), 0);
-			await tell({ at: at + 1, line: 'sent 0, got 0, conflicts 0, refused 1 (first: no such field), verified', who: 'tablet', error: true });
-			await tell({ at: at + 2, line: 'last sync with phone failed: apply failed', who: 'phone', error: true });
-			await page.locator(`${WIDGET} header [data-alarm]`).waitFor();
-
-			await button.click();
-			const logs = page.locator(`${WIDGET} .logs`);
-			const rows = await logs.locator('li').evaluateAll((lis) => lis.map((li) => [li.dataset.syncTrouble ?? null, li.querySelector('.line').textContent]));
-			assert.deepEqual(rows, [
-				['session', 'last sync with phone failed: apply failed'],
-				['session', 'sent 0, got 0, conflicts 0, refused 1 (first: no such field), verified'],
-				[null, 'sent 2, got 1, conflicts 0, verified'],
-				['session', 'last sync failed: connection lost'],
-				['relay', 'relay: gone']
-			]);
-			assert.match(await logs.locator('li').nth(2).innerText(), /^\d\d:\d\d:\d\d phone sent 2/);
-			// The widget is the logs alone meanwhile.
-			assert.equal(await page.locator(`${WIDGET} .grid`).count(), 0);
-			await logs.getByRole('button', { name: '‹ Back' }).click();
-			await page.locator(`${WIDGET} .grid`).waitFor();
-		}, DESKTOP);
-	});
-
 	test('under the name: the network, the iroh relay and the devices online through it, none direct; the settings set the relay and pause (da-yts41)', async () => {
 		await withWallClock(async (app) => {
 			const { page } = app;
@@ -483,20 +425,9 @@ describe('the sync widget', () => {
 					},
 					([, text]) => text === want
 				);
-			// The relay's own dot (da_xjct6cm1): red not connected, green connected, the words «relay» alone.
-			const dot = () => page.locator(`${WIDGET} .links li.relay .dot.state`).evaluate((el) => getComputedStyle(el).backgroundColor);
-			const tone = (name) => page.locator(WIDGET).evaluate((el, name) => {
-				const probe = Object.assign(document.createElement('span'), { style: `color: var(--${name})` });
-				el.querySelector('.sync').append(probe);
-				const c = getComputedStyle(probe).color;
-				probe.remove();
-				return c;
-			}, name);
-			assert.equal((await said(false, ['offline', 'offline'], 'relay → 0 online devices'))[2], 'false');
-			assert.equal(await dot(), await tone('error'));
-			assert.equal((await said(true, ['online', 'reachable'], 'relay → 2 online devices'))[2], 'true');
-			assert.equal(await dot(), await tone('synced'));
-			assert.equal((await said(true, ['online', 'offline'], 'relay → 1 online device'))[2], 'true');
+			assert.equal((await said(false, ['offline', 'offline'], '⤷ iroh relay not connected → 0 online devices'))[2], 'false');
+			assert.equal((await said(true, ['online', 'reachable'], '⤷ iroh relay connected → 2 online devices'))[2], 'true');
+			assert.equal((await said(true, ['online', 'offline'], '⤷ iroh relay connected → 1 online device'))[2], 'true');
 			// A browser's iroh is relay-only: none direct. No vault, so no sync relay line.
 			assert.deepEqual((await links(page)).slice(1), [['direct', '⤷ 0 devices (direct connection)', 'false']]);
 

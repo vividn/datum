@@ -1215,9 +1215,6 @@ pnpm test                              # the seam suite (builds first)
 pnpm run test:fixtures                 # recapture the CLI-parity fixtures
 ```
 
-`web/` has no formatter: `npx prettier` fetches one with its defaults and rewrites a `.ts` file whole (tabs to
-spaces). Match the file's style by hand.
-
 The browser runs `datum-cli` itself, compiled to wasm32-wasip1 by
 `pnpm run build:cli-wasm` (pinned wasi-sdk and binaryen, fetched into
 `target/toolchains/`) and loaded through the WASI shim vendored in `web/src/lib/vendor/`. What

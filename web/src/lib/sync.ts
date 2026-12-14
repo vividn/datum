@@ -133,21 +133,7 @@ export interface SyncState {
 	broken?: string;
 	/** How its last session failed, or what it refused or left waiting, in a sentence, until one ends well (da_r50fo0he). */
 	failed?: string;
-	/** When the leader first saw `broken` and `unrelayed` as they are: their log lines' times (da_xjct6cm1). */
-	brokenAt?: number;
-	unrelayedAt?: number;
-	/** The leader's latest session line, a new `at` each (da_xjct6cm1): a report, or a failure (`error`). */
-	said?: { at: number; line: string; who?: string; error?: boolean };
 	peers: Record<string, PeerState>;
-}
-
-/** A line of a database's sync log (da_xjct6cm1): `who` the device it concerns, none for this one; `trouble` what the Sync pane said of it before. */
-export interface SyncLogLine {
-	at: number;
-	line: string;
-	who?: string;
-	error?: boolean;
-	trouble?: 'broken' | 'relay' | 'session';
 }
 
 /** A member that can be dialled: seen somewhere. */
@@ -181,15 +167,10 @@ interface Said {
 
 /** A session's report in `datum sync`'s words: across a sync floor, the floor's (da-52vdj). */
 function reportLine(r: SyncReport): string {
-	return r.floor ?? `${r.label}: ${reportBody(r)}`;
-}
-
-/** A report's words after its peer's label. */
-function reportBody(r: SyncReport): string {
 	if (r.floor) return r.floor;
 	const refused = r.refused_why ? `refused ${r.refused} (first: ${r.refused_why}), ` : '';
 	const held = r.held_why ? `${r.held} waiting (first: ${r.held_why}), ` : '';
-	return `sent ${r.sent}${ofThem(r)}, got ${r.got}, conflicts ${r.conflicts}, ${refused}${held}${r.verify}`;
+	return `${r.label}: sent ${r.sent}${ofThem(r)}, got ${r.got}, conflicts ${r.conflicts}, ${refused}${held}${r.verify}`;
 }
 
 /** What `sent` is, where any of it is no entry's change, as the wire crate's `of_them` says it: ` (1 entry, 1 spec, 2 chain records)` (da_bde7c0bb). */
@@ -209,26 +190,6 @@ function ofThem(r: SyncReport): string {
 const states = writable<Record<string, SyncState>>({});
 /** Every database's sync state this tab has heard, from its leader. */
 export const syncStates: Readable<Record<string, SyncState>> = states;
-
-/** How many lines a database's sync log keeps. */
-const LOG_LINES = 200;
-const logs = writable<Record<string, SyncLogLine[]>>({});
-/** Each database's sync log for this page's life, newest first (da_xjct6cm1): what its states said as they changed. */
-export const syncLogs: Readable<Record<string, SyncLogLine[]>> = logs;
-
-/** A state heard: kept, and what it says anew logged. */
-function take(state: SyncState): void {
-	const was = get(states)[state.db];
-	const at = Date.now();
-	const lines: SyncLogLine[] = [];
-	if (state.broken && state.broken !== was?.broken) lines.push({ at: state.brokenAt ?? at, line: `sync could not start: ${state.broken}`, error: true, trouble: 'broken' });
-	if (state.unrelayed && state.unrelayed !== was?.unrelayed) lines.push({ at: state.unrelayedAt ?? at, line: `relay: ${state.unrelayed}`, error: true, trouble: 'relay' });
-	if (state.relayed && was && !was.relayed) lines.push({ at, line: 'relay connected' });
-	const said = state.said;
-	if (said && said.at !== was?.said?.at) lines.push({ ...said, trouble: said.error ? 'session' : undefined });
-	states.update((all) => ({ ...all, [state.db]: state }));
-	if (lines.length) logs.update((all) => ({ ...all, [state.db]: [...lines.reverse(), ...(all[state.db] ?? [])].slice(0, LOG_LINES) }));
-}
 
 let channel: BroadcastChannel | null = null;
 /** The databases this tab leads, and what leading one holds. */
@@ -477,10 +438,6 @@ export class Leader {
 	broken?: string;
 	/** How the last session failed, with whom. */
 	failed?: string;
-	/** Its latest session line, for the log (da_xjct6cm1). */
-	logLine?: SyncState['said'];
-	/** Each of `broken` and `unrelayed` as last stamped, and when it took that value. */
-	stamps: Record<string, [string | undefined, number]> = {};
 	/** The relay `sync relay` set for this copy, as last read (da-yts41); and the one its endpoint is bound through. */
 	relayUrl?: string;
 	through?: string;
@@ -611,10 +568,7 @@ export class Leader {
 			// A member not reached is offline, as most are most of the time, and one busy or in a
 			// session with this copy already syncs it there: no alarm (da-yts41).
 			const m = (e as Error).message;
-			if (!m.startsWith('could not reach ') && !m.endsWith(CARRIED) && !m.includes('is busy applying')) {
-				this.failed = `last sync with ${p.label} failed: ${m}`;
-				this.say(this.failed, p.label, true);
-			}
+			if (!m.startsWith('could not reach ') && !m.endsWith(CARRIED) && !m.includes('is busy applying')) this.failed = `last sync with ${p.label} failed: ${m}`;
 		} finally {
 			this.busy.delete(p.endpoint);
 			this.applying = undefined;
@@ -730,7 +684,6 @@ export class Leader {
 		this.errors.delete(id);
 		// One that refused ops or left some waiting kept them back, which the pane says (da_immyclv1).
 		this.failed = report.refused_why || report.held_why ? `last sync: ${reportLine(report)}` : undefined;
-		this.say(reportBody(report), report.label, !!this.failed);
 		this.reports.set(id, report);
 		this.inStep.set(id, JSON.stringify(report.vector));
 		if (report.got) void this.push().catch(() => {});
@@ -780,7 +733,7 @@ export class Leader {
 		// the join's count until its next chunk (da-dwm2y). One refused as busy
 		// is no failure: `failed` keeps what stopped the session it waits on (da_immyclv1).
 		else {
-			if (!e.busy) this.say((this.failed = `last sync failed: ${e.error}`), undefined, true);
+			if (!e.busy) this.failed = `last sync failed: ${e.error}`;
 			void this.refresh().catch(() => {});
 		}
 		this.post();
@@ -844,11 +797,6 @@ export class Leader {
 		return ask<string>(this.db, { op: 'ticket', secret: invite.secret, also, about });
 	}
 
-	/** A session line for the log, posted with the next state. */
-	say(line: string, who: string | undefined, error: boolean): void {
-		this.logLine = { at: Date.now(), line, who, error: error || undefined };
-	}
-
 	state(): SyncState {
 		const now = Date.now();
 		const peers: Record<string, PeerState> = {};
@@ -866,18 +814,13 @@ export class Leader {
 			const trying = !open && this.busy.has(p.endpoint) ? true : undefined;
 			peers[p.endpoint] = { label: p.label, reach, lastSeen, trying, error: this.errors.get(p.endpoint), waiting: this.waits.get(p.endpoint) };
 		}
-		const { db, endpoint, paused, applying, notices, relayed, unrelayed, broken, failed, logLine: said } = this;
-		const since = (k: string, v?: string) => {
-			if (this.stamps[k]?.[0] !== v) this.stamps[k] = [v, now];
-			return v ? this.stamps[k][1] : undefined;
-		};
-		const [brokenAt, unrelayedAt] = [since('broken', broken), since('unrelayed', unrelayed)];
-		return { db, endpoint, paused, applying, notices, relayed, unrelayed, unrelayedAt, broken, brokenAt, failed, said, peers };
+		const { db, endpoint, paused, applying, notices, relayed, unrelayed, broken, failed } = this;
+		return { db, endpoint, paused, applying, notices, relayed, unrelayed, broken, failed, peers };
 	}
 
 	post(): void {
 		const state = this.state();
-		take(state);
+		states.update((all) => ({ ...all, [this.db]: state }));
 		channel?.postMessage({ state });
 		// A reach ages without anything else posting (a dial waiting, say): post again as the first one lapses (da-cn3qz).
 		clearTimeout(this.lapse);
@@ -947,7 +890,7 @@ function listen(): BroadcastChannel {
 	if (channel) return channel;
 	channel = new BroadcastChannel(CHANNEL);
 	channel.onmessage = ({ data }) => {
-		if (data.state) take(data.state);
+		if (data.state) states.update((all) => ({ ...all, [data.state.db]: data.state }));
 		const leader = led.get(data.db);
 		if (!leader) return;
 		if (data.ask) leader.post();

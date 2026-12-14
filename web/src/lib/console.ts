@@ -32,7 +32,7 @@ import { last, pills, removePill, setPills, type LastRun, type Pill } from './ba
 import { cursor, pointAt, setCursor, type Cursor } from './cursor.js';
 import { shellSplit } from './shellSplit.js';
 import { openField } from './fieldWidget.js';
-import { explainCommand, explainGuide } from './help.js';
+import { explainCommand } from './help.js';
 import type { Example, Verb } from './track.js';
 import { get } from 'svelte/store';
 import { apply, editing, layout } from './layout/current.js';
@@ -143,8 +143,6 @@ export interface DatumConsole {
 	backupKinds: Record<string, DestinationKind>;
 	/** `datum help <name>` in the Help place, as the Help button opens it (da-efruz). */
 	help(name?: string): Promise<void>;
-	/** A kind's guide in the Help place: the Sync widget's `?` until its «sync logs» took the place (da_xjct6cm1). */
-	guide(name: string): void;
 	/**
 	 * The tutorial's lessons (da-6cvrd), the very objects its tabs read, a game's Reset, which ends the active states of the fields it is given (da-uzyih.4864), and Home's reset, refused outside the tutorial (da-uzyih.4893).
 	 * `cafe` is the occur lesson's scene (da-nl1co) and `house` the switch lesson's (da-uzyih.4867), each: `round.seed` its next round (null, a fresh one each), `scene` what a seed scripts. `den` is «On and off»'s round, which a test shortens (da-rru2t).
@@ -187,7 +185,6 @@ export function installConsole(target: Record<string, unknown>): void {
 		field: openField,
 		backupKinds: BACKUP_KINDS,
 		help: explainCommand,
-		guide: explainGuide,
 		tutorial: { lessons: LESSONS, startOver, reset: shell.resetTutorial, cafe, house, den: DEN }
 	};
 	target.datum = handle;

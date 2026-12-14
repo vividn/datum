@@ -921,16 +921,16 @@ Give this device a name you will know it by in its settings, the **⚙** beside 
 
 ## Reading the widget
 
-At the top, this device's name and your @username, with a wifi mark left of them, green while the device has a network and red while it has none. **sync logs**, beside them, opens what this page's sync said recently, newest first: each session, each failure, why the relay was lost and when it came back; a red ! on it says an error came in the last 15 minutes, and Back returns. Under them, how this database reaches its other devices: the **relay**, a green dot while it is connected and red while not, and how many devices are online through it, a green dot, or an empty red circle at none; how many are reached by a **direct connection** (none from a browser, which goes through the relay); and, once a vault is connected, its sync relays.
+At the top, your account. Under it, this device's name and your @username, with a wifi mark left of them, green while the device has a network and red while it has none. Its ? opens this guide. Under them, how this database reaches its other devices: its **iroh relay**, connected or not, and how many devices are online through it, a green dot, or an empty red circle at none; how many are reached by a **direct connection** (none from a browser, which goes through the relay); and, once a vault is connected, its sync relays.
 
-Under them, your account: sign in or create one, or, signed in, Sign out, which asks first whether to keep this device's data. Under it, the grid: every device syncing this database, each CLI install and browser, a row each, this one first. A cell says how its last sync went, ✓ synced, ↻ syncing, ◔ pending, ○ offline, ! error, gray where the device is not reachable now, — where it is not in that database, 🔒 for a device that only reads, ✉ for an invite waiting; and how long ago it last synced, 2m, 3h, 4d. Tap it for its details and what may be done to that device in that database: share it, change whether it writes, or remove it. **other dbs ›** shows your other databases beside this one, and **‹ fewer** folds them again; the ▾ marks this page's database.
+Under them, **Devices × databases**: every device syncing this database, each CLI install and browser, a row each, this one first. A cell says how its last sync went, ✓ synced, ↻ syncing, ◔ pending, ○ offline, ! error, gray where the device is not reachable now, — where it is not in that database, 🔒 for a device that only reads, ✉ for an invite waiting; and how long ago it last synced, 2m, 3h, 4d. Tap it for its details and what may be done to that device in that database: share it, change whether it writes, or remove it. **other dbs ›** shows your other databases beside this one, and **‹ fewer** folds them again; the ▾ marks this page's database.
 
 At the bottom, a line says whether the chain is protected with your passkey: while it has no admin, any device of it can add devices. **Manage** lists its admins, adds and removes them, and protects a chain with none with your passkey.`,
 		commands: 'sync',
 		tour: [
 			{ at: WHOLE, say: 'Sync keeps the same data on each of your devices, sent from one to another directly, encrypted end to end.' },
 			{ at: '.actions.add button.command', say: 'Add device, here, to connect a second device: it shows a QR code for the other to scan, and a code and a link to copy.' },
-			{ at: 'button.logs-button', say: 'Sync logs: what the sync said recently, a red ! when something went wrong.' }
+			{ at: 'button.guide', say: 'Its ? opens the guide to syncing, step by step.' }
 		],
 		legible: { width: 140, height: 100 }
 	},
