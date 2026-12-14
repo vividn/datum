@@ -92,7 +92,8 @@ export function tailArgv(page: TailPage = {}): string[] {
 		...(page.below !== undefined ? ['--below', page.below] : []),
 		...(page.since !== undefined ? ['--since', page.since] : []),
 		...(page.until !== undefined ? ['-t', page.until] : []),
-		...(page.state !== undefined ? ['--state', page.state] : [])
+		...(page.state !== undefined ? ['--state', page.state] : []),
+		...(page.metric ? ['-m', page.metric] : [])
 	];
 }
 

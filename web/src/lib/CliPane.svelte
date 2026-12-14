@@ -68,7 +68,10 @@
 		 */
 		standby = undefined,
 		/** The caller's title controls, forwarded as the pane's `heading`. */
-		title: titled
+		title: titled,
+		/** The tail table's buttons (da_1xef1n3k), and where a press of one goes. */
+		tail = undefined,
+		onchange = undefined
 	}: {
 		spec: PaneSpec;
 		epoch?: number;
@@ -78,6 +81,8 @@
 		compose?: (stdout: string, argv: string[]) => SVGSVGElement | string;
 		standby?: { spec: PaneSpec; every: number; epoch?: number };
 		title?: Snippet;
+		tail?: { filter: boolean; follow: boolean; metric: string };
+		onchange?: (moved: unknown) => void;
 	} = $props();
 
 	let result = $state.raw<RunResult | null>(null);
@@ -283,7 +288,7 @@
 		     showing the padding a terminal would need (da-6ec2). -->
 		<!-- The box says how many rows fit and the body is where the reader
 		     scrolls: `tail -w` in a pane (da-lan0). -->
-		<TailTable {epoch} empty={spec.empty ?? ''} {box} scroller={body} />
+		<TailTable {epoch} empty={spec.empty ?? ''} {box} scroller={body} {...tail} {onchange} />
 	{:else if !result}
 		<p class="quiet">…</p>
 	{:else if result.stdout}

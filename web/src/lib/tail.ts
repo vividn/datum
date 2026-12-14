@@ -11,6 +11,13 @@
 import { tailArgv } from './calls.js';
 import { cliError, run } from './run.js';
 
+/** The times the tail pane lists by (da_1xef1n3k): `at` is `-m hybrid`, the CLI's default. */
+export const TAIL_METRICS = [
+	{ value: 'at', label: 'at' },
+	{ value: 'modify', label: 'modify time' },
+	{ value: 'create', label: 'create time' }
+];
+
 /** One column of the CLI's table: its header word and one cell per row. */
 export interface TailColumn {
 	/** `_n` | `action` | `time` | `field` | `state` | `dur` | `hid`. */
@@ -106,6 +113,8 @@ export interface TailPage {
 	field?: string;
 	/** Only the entries in this state, an array any of its states (`--state`, da-w48r3): the bar's state pill. */
 	state?: string;
+	/** The order and the time shown (`-m`): absent is `hybrid`, the stamp a row is at. */
+	metric?: 'modify' | 'create';
 }
 
 /**

@@ -249,10 +249,19 @@ const STRIP_PADDING = 16;
  * nowhere. What it sets is `Pane`'s `scale`, since the 0.85rem is one rule
  * over every pane's body and not the tail's to override from inside.
  */
+import { TAIL_METRICS } from '#lib/tail.ts';
+
 const TAIL_TYPE: Record<string, number> = { normal: 1, small: 0.85 };
 
 const tailScale = ({ type }: Record<string, unknown>): number =>
 	TAIL_TYPE[typeof type === 'string' ? type : 'normal'] ?? 1;
+
+/** The tail's column of buttons (da_1xef1n3k): whether the pill and the selection move it, and the time it lists by. */
+const tailTools = ({ filter, follow, metric }: Record<string, unknown>) => ({
+	filter: filter !== false,
+	follow: follow !== false,
+	metric: TAIL_METRICS.some((m) => m.value === metric) ? (metric as string) : 'at'
+});
 
 /**
  * One whole day at the height the strip's days are DRAWN — today's band
@@ -487,7 +496,7 @@ Each axis has a diamond: tap or hold it for the lengths it can show, and tap one
 	// the text inside it is what shrinks, so smaller type is legible in a
 	// shorter, narrower box rather than merely fitting more into the old one.
 	tail: {
-		meta: meta('tail', 'tail', { type: 'normal' }, [
+		meta: meta('tail', 'tail', { type: 'normal', filter: true, follow: true, metric: 'at' }, [
 			{
 				key: 'type',
 				label: 'type',
@@ -510,8 +519,13 @@ It follows what is chosen elsewhere: a field shows that field alone, an entry se
 
 ## Its options
 
-- **type**: **normal**, or **small**, more rows in the same room.`,
-		props: (settings) => ({ spec: TAIL, scale: tailScale(settings) }),
+- **type**: **normal**, or **small**, more rows in the same room.
+
+## Its buttons
+
+Down its right edge: the **filter**, lit while a field pill narrows the tail, which a tap turns off and on, and with no pill opens the fields to pick one; the **target**, lit while the selection moves it; and the time it lists by, **at**, **modify time** or **create time**, a tap to choose.`,
+		props: (settings) => ({ spec: TAIL, scale: tailScale(settings), tail: tailTools(settings) }),
+		onChange: (settings, moved) => ({ ...settings, ...(moved as Record<string, unknown>) }),
 		tour: [
 			{ at: WHOLE, say: 'The newest entries, a row each, the newest at the bottom.' },
 			{ at: 'tbody tr', say: 'Tap a row to select it: an id pill on the bar. Shift adds a run of rows, ctrl or ⌘ one more.', do: 'tap' },

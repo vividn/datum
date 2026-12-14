@@ -1,6 +1,6 @@
-// The tail's header row stands wholly under the strip the pane's title lies
-// over, at rest and scrolled, as the other panes' content does: «ref time»
-// was cut in half under the label and the maximize badge (da-ly53l).
+// The tail's header row is never under the maximize badge, at rest and
+// scrolled: «ref time» was cut in half under it (da-ly53l). It is the body's
+// top line, the badge over the column of buttons beside it (da_1xef1n3k).
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,7 +23,8 @@ const read = (page) =>
 			rows: body.querySelectorAll('tbody tr').length,
 			scrollTop: body.scrollTop,
 			head: h.top,
-			badge: pane.querySelector(':scope > button.maximize').getBoundingClientRect().bottom,
+			right: body.querySelector('thead th:last-child').getBoundingClientRect().right,
+			badge: pane.querySelector(':scope > button.maximize').getBoundingClientRect().left,
 			onTop: th.contains(top) ? 'th' : top?.className
 		};
 	});
@@ -36,10 +37,10 @@ const log = async (app, line) => {
 
 const below = (r) => {
 	assert.equal(r.onTop, 'th', `the header's top-left is covered: ${JSON.stringify(r)}`);
-	assert.ok(r.head >= r.badge - 0.5, `the header starts under the maximize badge: ${JSON.stringify(r)}`);
+	assert.ok(r.right <= r.badge + 0.5, `the header runs under the maximize badge: ${JSON.stringify(r)}`);
 };
 
-test('390x844: the tail header stands under the pane title strip, at rest and scrolled', async () => {
+test('390x844: the tail header stands clear of the maximize badge, at rest and scrolled', async () => {
 	await withApp(
 		async (app) => {
 			const { page } = app;

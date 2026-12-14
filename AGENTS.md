@@ -825,6 +825,8 @@ laid out the same way.
   pruned when a tab closes or its widget is changed, and kept across a
   reload on this device's `localStorage`, never synced (da-ray91);
   `Reset widget` drops it along with writing the kind's defaults.
+  A setting a widget's own buttons move needs no `options` entry: one declared
+  there joins every menu `layout-menu` and `widget-tour` list item by item.
   The contract is `types.ts`; the pure operations and the canon (no
   single-child split, no empty pane, ratios sum to 1) are `tree.ts` (`tests/tree.test.mjs`, node); the
   widget kinds and their components,

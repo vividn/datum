@@ -115,13 +115,24 @@
 	the selected time») — a body at the end stays at the end, the selected
 	time's line on screen stays at the same share of the body's height, and
 	otherwise the row in the middle stays in the middle (`resized`).
+
+	Down its right edge, under the pane's maximize, a column of buttons
+	(da_1xef1n3k, vividn), each off struck through and none lit: the FILTER, whether the field pill (and its state
+	pill) narrows it, which with no pill opens the fields to pick one; the
+	TARGET, whether the selection moves it (an entry, an instant, a range);
+	and the time it lists by, «at» (`hybrid`, as ever), «modify time» or
+	«create time» (`-m`), whose stamp the time column shows. Each is the
+	pane's setting, said with `onchange`. The column is what keeps the
+	maximize off the table, so the header is the body's top line.
 -->
 <script lang="ts">
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { ansiSpans, type AnsiSpan } from './ansi.js';
 	import AnsiText from './AnsiText.svelte';
 	import StateCell from './StateCell.svelte';
-	import { fieldPill, select, selected, selectHeld, statePill } from './bar.js';
+	import { fieldPill, select, selected, selectHeld, setFieldPill, statePill } from './bar.js';
+	import { fields } from './layout/engine.js';
+	import { ICONS } from './layout/icons.js';
 	import { cursor, reach, timeArg, type Cursor } from './cursor.js';
 	import { now } from './clock.js';
 	import { HOLD_MS, swallowTail } from './hold.js';
@@ -131,7 +142,7 @@
 	import { tapped } from './tap.js';
 	import type { PaneBox } from './panes.js';
 	import { runKey } from './run.js';
-	import { tailListing, type TailColumn, type TailRow } from './tail.js';
+	import { TAIL_METRICS, tailListing, type TailColumn, type TailRow } from './tail.js';
 
 	interface Props {
 		/** Any change re-reads the listing. The pane bumps it after each run. */
@@ -142,9 +153,26 @@
 		box?: PaneBox | null;
 		/** The pane's scrolling body: where the reader is, and what is pinned. */
 		scroller?: HTMLElement | undefined;
+		/** The field pill narrows the listing (da_1xef1n3k). */
+		filter?: boolean;
+		/** The selection moves the listing. */
+		follow?: boolean;
+		/** The time it lists by: `at` (hybrid), `modify` or `create`. */
+		metric?: string;
+		/** A button pressed: the settings it moved. */
+		onchange?: (moved: Record<string, unknown>) => void;
 	}
 
-	let { epoch = 0, empty = '', box = null, scroller = undefined }: Props = $props();
+	let {
+		epoch = 0,
+		empty = '',
+		box = null,
+		scroller = undefined,
+		filter = true,
+		follow: following = true,
+		metric = 'at',
+		onchange = undefined
+	}: Props = $props();
 
 	/** Most rows the table holds. Past it, the rows paged in replace the far end. */
 	const CAP = 300;
@@ -227,8 +255,15 @@
 	let inState: string | null = null;
 	/** The range selected (da-lqz3j), which narrows the listing as the field does. */
 	let range: { since: string; until?: string } | null = null;
-	/** Every listing's bounds: the field, its state and the range. */
-	const bounds = () => ({ ...(field ? { field } : {}), ...(inState !== null ? { state: inState } : {}), ...range });
+	/** The time listed by, as `-m` says it; null for `hybrid`. */
+	let by: 'modify' | 'create' | null = null;
+	/** Every listing's bounds: the field, its state, the range and the metric. */
+	const bounds = () => ({
+		...(field ? { field } : {}),
+		...(inState !== null ? { state: inState } : {}),
+		...range,
+		...(by ? { metric: by } : {})
+	});
 	/** The newest row held is the listing's newest: false below a jump, until paging down reaches it. */
 	let live = $state(true);
 	/** The selection moved the tail, so clearing it gives the live end back. */
@@ -396,8 +431,10 @@
 	 * them — a narrowed listing wraps differently and is measured again.
 	 */
 	$effect.pre(() => {
-		const next = $fieldPill, held = $statePill, within = rangeOf($cursor);
-		untrack(() => narrow(next, held, within));
+		const next = filter ? $fieldPill : null, held = filter ? $statePill : null;
+		const within = following ? rangeOf($cursor) : null;
+		const order = metric === 'modify' || metric === 'create' ? metric : null;
+		untrack(() => narrow(next, held, within, order));
 	});
 
 	/**
@@ -412,8 +449,9 @@
 		return { since: dated(new Date(Math.min(+c.at, far))), ...(c.rel === 0 && !c.ahead ? {} : { until: dated(new Date(Math.max(+c.at, far))) }) };
 	}
 
-	function narrow(next: string | null, held: string | null, within: typeof range): void {
-		if (next === field && held === inState && JSON.stringify(within) === JSON.stringify(range)) return;
+	function narrow(next: string | null, held: string | null, within: typeof range, order: typeof by): void {
+		if (next === field && held === inState && order === by && JSON.stringify(within) === JSON.stringify(range)) return;
+		by = order;
 		field = next;
 		inState = held;
 		range = within;
@@ -875,7 +913,7 @@
 	 */
 	$effect.pre(() => {
 		const c = $cursor, hids = $selected;
-		if (n !== null) untrack(() => follow(c, hids));
+		if (n !== null && following) untrack(() => follow(c, hids));
 	});
 
 	function follow(c: Cursor | null, hids: string[]): void {
@@ -1167,6 +1205,15 @@
 	onDestroy(unpress);
 	onDestroy(() => clearTimeout(settling));
 
+	/** Off is the same icon struck through, in the same quiet color: nothing lights up (vividn, 2026-12-14). */
+	const SLASH = 'M3 3l18 18';
+	/** The column's menu open: the fields to pick a pill from, the metrics, or none. */
+	let menu = $state<'' | 'fields' | 'metric'>('');
+	let tools: HTMLDivElement | undefined = $state();
+	const metricLabel = $derived(TAIL_METRICS.find((m) => m.value === metric)?.label ?? 'at');
+	/** The button's word, down the narrow column where it is longer than «at». */
+	const metricWord = $derived(metric === 'modify' || metric === 'create' ? metric : 'at');
+
 	/** A cell cut short says its whole text on hover (da-kg026). */
 	function titled(e: Event): void {
 		const td = (e.target as Element | null)?.closest?.('td');
@@ -1206,6 +1253,67 @@
 		</div>
 	{/each}
 </div>
+<!-- The column (da_1xef1n3k): no height of its own, stuck to the body's top,
+     beside the table in the room the body's padding keeps for it. -->
+<div class="tools" bind:this={tools}>
+	<div class="column">
+		<button
+			type="button"
+			class="tool"
+			aria-pressed={$fieldPill ? filter : undefined}
+			aria-label={$fieldPill ? 'filter by the field pill' : 'pick a field to filter by'}
+			title={$fieldPill ? (filter ? `only ${$fieldPill}: tap for every field` : `every field: tap for only ${$fieldPill}`) : 'pick a field'}
+			onclick={() => ($fieldPill ? onchange?.({ filter: !filter }) : (menu = menu === 'fields' ? '' : 'fields'))}
+			><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS.filter} />{#if $fieldPill && !filter}<path d={SLASH} />{/if}</svg></button
+		>
+		<button
+			type="button"
+			class="tool"
+			aria-pressed={following}
+			aria-label="follow the selection"
+			title={following ? 'the selection moves the tail: tap to stop' : 'the selection leaves the tail: tap to follow it'}
+			onclick={() => onchange?.({ follow: !following })}
+			><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS.target} />{#if !following}<path d={SLASH} />{/if}</svg></button
+		>
+		<button
+			type="button"
+			class="tool word"
+			class:down={metricWord !== 'at'}
+			aria-haspopup="menu"
+			aria-expanded={menu === 'metric'}
+			aria-label="time: {metricLabel}"
+			title="listed by {metricLabel}"
+			onclick={() => (menu = menu === 'metric' ? '' : 'metric')}>{metricWord}</button
+		>
+	</div>
+	{#if menu === 'fields'}
+		<div class="menu" role="menu" aria-label="pick a field">
+			{#each $fields.filter((f) => !f.ignored) as f (f.field)}
+				<button type="button" role="menuitem" style:color={f.color} onclick={() => ((menu = ''), setFieldPill(f.field, f.color), filter || onchange?.({ filter: true }))}
+					>{f.field}</button
+				>
+			{:else}
+				<p class="quiet">no fields yet</p>
+			{/each}
+		</div>
+	{:else if menu === 'metric'}
+		<div class="menu" role="menu" aria-label="time">
+			{#each TAIL_METRICS as m (m.value)}
+				<button
+					type="button"
+					role="menuitemradio"
+					aria-checked={m.value === metric}
+					onclick={() => ((menu = ''), onchange?.({ metric: m.value }))}>{m.label}</button
+				>
+			{/each}
+		</div>
+	{/if}
+</div>
+<!-- A menu open closes on Escape, and on a press anywhere outside the column and it. -->
+<svelte:window
+	onkeydown={(e) => e.key === 'Escape' && (menu = '')}
+	onpointerdown={(e) => menu && !tools?.contains(e.target as Node) && (menu = '')}
+/>
 {#if shown < 0}
 	<p class="quiet">…</p>
 {:else if error}
@@ -1353,8 +1461,8 @@
 		padding-right: 0;
 	}
 
-	/* Pinned, as `tail -w` pins its header, under the strip the pane's
-	   title lies over (the body's padding, `--under-top`, da-ly53l). */
+	/* Pinned, as `tail -w` pins its header, at the body's top: the
+	   maximize lies over the button column beside it (da_1xef1n3k). */
 	thead {
 		position: sticky;
 		top: 0;
@@ -1370,11 +1478,7 @@
 		/* Not `--rule`: one hair off it (#2a2a44 against #2a2a4a), and the
 		   two are not the same pixel. Making them one is a visual change,
 		   which this is not. */
-		/* And the ground carried up over that strip, so the rows scrolled
-		   under the header do not show through it either. */
-		box-shadow:
-			inset 0 -1px 0 #2a2a44,
-			0 calc(-1 * var(--under-top, 0px)) 0 var(--ground);
+		box-shadow: inset 0 -1px 0 #2a2a44;
 		padding-bottom: calc(0.15em + 1px);
 		/* One line, whatever the rows hold (da-1o33i): `.field`'s
 		   `overflow-wrap: anywhere` let a long state squeeze the column to a
@@ -1476,12 +1580,94 @@
 	}
 
 	/* The last row ends at the body's bottom edge (da-cizxo): its padding
-	   under the rows goes too, and over them, which the pinned header
-	   covered, so the rows the box holds are the rows drawn — all but the
-	   strip the pane's title lies over, which the header stands under. */
+	   under the rows goes too, and over them, so the header is the body's
+	   top line (da_1xef1n3k); the right keeps the button column's room,
+	   under the maximize, which so lies over no column of the table. */
 	:global(.body:has(> table.tail-probe)) {
-		padding-top: var(--under-top, 0px);
+		--tools: 1.4rem;
+		padding-top: 0;
 		padding-bottom: 0;
+		padding-right: calc(var(--tools) + 0.4rem);
+	}
+
+	/* The column: no height in the flow, stuck to the body's top, and drawn
+	   in the padding at its right, under the maximize's corner. */
+	.tools {
+		position: sticky;
+		top: 0;
+		height: 0;
+		z-index: 2;
+	}
+
+	.column {
+		position: absolute;
+		left: calc(100% + 0.3rem);
+		top: var(--under-top, 0px);
+		width: var(--tools);
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.tool {
+		width: var(--tools);
+		min-height: var(--tools);
+		padding: 2px;
+		display: grid;
+		place-items: center;
+		border: 1px solid var(--rule);
+		border-radius: 4px;
+		background: var(--ground);
+		color: var(--quiet);
+		font: inherit;
+		font-size: 0.7rem;
+		line-height: 1;
+		cursor: pointer;
+	}
+
+	.tool svg {
+		width: 100%;
+		height: 100%;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+
+	.tool.down {
+		writing-mode: vertical-rl;
+		padding: 4px 0;
+	}
+
+	/* A choice: beside the column, over the table's right. */
+	.menu {
+		position: absolute;
+		right: 0;
+		top: var(--under-top, 0px);
+		max-height: 12rem;
+		overflow: auto;
+		display: flex;
+		flex-direction: column;
+		padding: 2px;
+		border: 1px solid var(--rule);
+		border-radius: 4px;
+		background: var(--ground);
+	}
+
+	.menu button {
+		padding: 2px 8px;
+		border: none;
+		background: none;
+		color: var(--ink);
+		font: inherit;
+		text-align: left;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+
+	.menu button[aria-checked='true'] {
+		color: var(--accent);
 	}
 
 	/* Room a kept place needs past the end: under a page, what the
