@@ -167,6 +167,9 @@ describe('a first visit', () => {
 				await home(page).waitFor();
 				assert.equal(await home(page).locator('.brand .name').innerText(), 'datum');
 				assert.equal(await home(page).locator('.brand').getAttribute('aria-haspopup'), 'menu');
+				// The clock under the name, over the motto (da_u9bp5gq9).
+				const [brand, clock, motto] = await Promise.all(['.brand', '.clock', '.motto'].map((at) => home(page).locator(at).boundingBox()));
+				assert.ok(brand.y + brand.height <= clock.y && clock.y + clock.height <= motto.y, 'the clock is not between the name and the motto');
 				assert.deepEqual(await home(page).locator('nav button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label'))), SECTIONS);
 				// Each with its icon.
 				assert.equal(await home(page).locator('nav button svg path').count(), SECTIONS.length);

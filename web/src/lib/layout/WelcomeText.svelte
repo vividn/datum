@@ -92,8 +92,8 @@
 
 <div class="home selectable">
 	<div class="name">
-		<span class="clock">{clockSecondsLabel($now)}</span>
 		<Brand where="home" />
+		<span class="clock">{clockSecondsLabel($now)}</span>
 		<p class="motto">
 			{inTutorial ? 'Learn datum by playing. Nothing you log here reaches your own data, and it never syncs.' : 'Record your life, cultivate awareness, and confront the truth.'}
 		</p>
@@ -151,7 +151,7 @@
 		max-width: 100%;
 	}
 
-	/* Over the name, half again the text's size (vividn, 2026-12-14). */
+	/* Under the name, over the motto, half again the text's size (vividn, 2026-12-14: «below the db/title»). */
 	.clock {
 		font-size: 1.5em;
 		color: var(--ink);
