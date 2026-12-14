@@ -678,6 +678,25 @@ describe('the beta mark', () => {
 		}
 	});
 
+	// The logo's face is the header's «datum» alone: a tab's word and More's stay in the page's
+	// monospace (da_bpaamh7y; vividn, 2026-12-14: «Let's not use the logo font on the tab names»).
+	test('datum wears Gemunu Libre, and the tab names and More do not', async () => {
+		await withApp(async ({ page }) => {
+			const faces = await page.evaluate(() =>
+				['.top-bar .brand .word', '.root-bar .tab .word', '.root-bar .more .word'].map((s) => {
+					const el = document.querySelector(s);
+					return el && getComputedStyle(el).fontFamily;
+				})
+			);
+			const [brand, tab, more] = faces;
+			assert.match(brand, /Gemunu Libre/, 'the header lost its face');
+			for (const face of [tab, more]) {
+				assert.ok(face, `a tab word is missing: ${JSON.stringify(faces)}`);
+				assert.doesNotMatch(face, /Gemunu Libre/, `a tab word wears the logo face: ${face}`);
+			}
+		});
+	});
+
 	test('its word is in settings, under the version, and whole on a phone', async () => {
 		await phone.solo(async ({ page }) => {
 			await settingsDoor(page);

@@ -603,7 +603,7 @@
 
 	/* In the database picker's face (vividn, 2026-12-14: «let's use the same font for datum that is used in
 	   the db picker», Brand.svelte), at the weight it is vendored at. */
-	.word {
+	.brand .word {
 		font-family: 'Gemunu Libre', ui-rounded, 'Trebuchet MS', Verdana, sans-serif;
 		font-weight: 300;
 		font-size: 1.15rem;
