@@ -2,7 +2,8 @@
 // the Help place. vividn, 2026-10-15: «a nice sync widget web help text should
 // be made as well to describe how to use it».
 //
-// The widget's own `?` opens it; the Help button on the Sync widget tours the
+// The widget's own `?` opened it until «sync logs» took its place (da_xjct6cm1): a test opens it with
+// `window.datum.guide`. The Help button on the Sync widget tours the
 // widget instead (da-7dflk), the tour ending in the guide. The welcome's «Syncing your
 // devices» was a third until the welcome became short (da-uzyih.19). Then
 // a walk through the widget as a person takes it — the bar's Sync, Turn on
@@ -78,9 +79,9 @@ describe('the sync guide opens from', () => {
 		}, PAGE);
 	});
 
-	test('the Sync widget’s own ?', async () => {
+	test('the Help place, asked for it', async () => {
 		await shared.solo(async ({ page }) => {
-			await page.locator(`${WIDGET} header`).getByRole('button', { name: 'how to sync' }).click();
+			await page.evaluate(() => window.datum.guide('sync'));
 			isTheGuide(await guide(page));
 		}, PAGE);
 	});
@@ -90,7 +91,7 @@ describe('the sync guide opens from', () => {
 // guide lost when it became Markdown.
 test('the guide’s Open Account & Sync opens the sync place', async () => {
 	await shared.solo(async ({ page }) => {
-		await page.locator(`${WIDGET} header`).getByRole('button', { name: 'how to sync' }).click();
+		await page.evaluate(() => window.datum.guide('sync'));
 		const open = place(page).locator('.guide[data-guide="sync"] p').getByRole('button', { name: 'Open Account & Sync', exact: true });
 		assert.equal(await open.getAttribute('data-act'), 'open', 'Open Account & Sync wears no ›');
 		await open.click();
@@ -116,8 +117,8 @@ test('every control the guide names is one the widget shows, walked as a person 
 				const widget = page.locator(WIDGET);
 				await look(widget);
 
-				// The guide, from the widget it is about.
-				await widget.getByRole('button', { name: 'how to sync' }).click();
+				// The guide, in the Help place.
+				await page.evaluate(() => window.datum.guide('sync'));
 				await place(page).locator('.guide').waitFor();
 				named = await place(page).locator('.guide strong').allInnerTexts();
 				await page.keyboard.press('Escape');

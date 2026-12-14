@@ -7,8 +7,10 @@
 	smaller, its person's @username; left of them a wifi icon, green while the
 	device has a network, red and struck through while it has none; right, ⚙,
 	the settings sheet: rename, this copy's iroh relay (`sync relay`) and
-	pause. Under them three lines of the page's database: its iroh relay and
-	how many devices are online through it, how many are reached directly
+	pause; and «sync logs», the widget's other view (da_xjct6cm1): what the
+	page's sync said, newest first, a red «!» on the button while an error is
+	under 15 minutes old. Under them three lines of the page's database: «●
+	relay», green connected and red not, and how many devices are online through it, how many are reached directly
 	(none in a browser, whose iroh is relay-only), and its sync relays (its
 	vault), only where one is set. vividn, 2026-12-07: «show the current
 	devices name in a bigger font (and remove the pencil icon)», and «remove
@@ -57,11 +59,11 @@
 	the copy icon, and until when it works. A database in another chain is
 	offered a new database to join with, merging two chains being to come.
 
-	Top, over this device, the passkey account (da-nf1p4, da_k4l1qvkr): [Sign in with a passkey] and [Create an
-	account], or «Signed in» and [Sign out], which unfolds SignOut.svelte under it. Bottom, for a database in a chain,
+	Over the grid, the passkey account (da-nf1p4, da_k4l1qvkr, da_xjct6cm1): [Sign in with a passkey] and [Create an
+	account], or «Signed in» and [Sign out], which opens SignOut.svelte in a modal. Bottom, for a database in a chain,
 	«✓ sync chain protected with your passkey», or «⚠ not protected: any
 	device can add devices», and [Manage]: its admins (da-bjxts), added and
-	removed, or, with none, protecting it with the passkey. The header's `?`
+	removed, or, with none, protecting it with the passkey. The Help place
 	opens the guide to all of it (da-oyvsz).
 	A share, or `sync chain invite` typed on the page (da-5g0nk), opens one panel — the QR, until when it works,
 	and its own buttons at its bottom — with the command under a closed
@@ -96,7 +98,7 @@
 	import { currentDb, INTERNAL_DB, withDb } from '#lib/database.ts';
 	import { leave as load } from '#lib/back.ts';
 	import { listDatabases } from '#lib/databases.ts';
-	import { deliverMs, unheld, inviting, joinLink, pendingWords, suggestedLabel, syncConnect, syncedSince, syncNow, syncOffer, syncAccountRecord, passkeySignIn, readRecordSigned, recognise, signedInWith, recordLapses, signedIn, syncLogin, syncStates, ticketAbout, type Invite, type SyncState } from '#lib/sync.ts';
+	import { deliverMs, unheld, inviting, joinLink, pendingWords, suggestedLabel, syncConnect, syncedSince, syncNow, syncOffer, syncAccountRecord, passkeySignIn, readRecordSigned, recognise, signedInWith, recordLapses, signedIn, syncLogin, syncLogs, syncStates, ticketAbout, type Invite, type SyncState } from '#lib/sync.ts';
 	import {
 		ackNotice,
 		approvalWords,
@@ -164,8 +166,7 @@
 	} from '#lib/calls.ts';
 	import { browserDeviceName, deviceName, setDeviceName, setUsername, username } from '#lib/clientId.ts';
 	import { act } from '#lib/act.ts';
-	import { now } from '#lib/clock.ts';
-	import { explainGuide } from '#lib/help.ts';
+	import { clockSecondsLabel, now } from '#lib/clock.ts';
 
 	let {
 		epoch = 0,
@@ -317,6 +318,14 @@
 	 * information is unnecessarily alarming».
 	 */
 	const ours = $derived($syncStates[db]);
+	/**
+	 * The sync logs view (da_xjct6cm1), in the widget's place while open: the page's database's log, newest first.
+	 * vividn, 2026-12-14: «If there has been an error in the sync logs in the last 15 minutes, show a red exclamation
+	 * point on this button.»
+	 */
+	let logsOpen = $state(false);
+	const log = $derived($syncLogs[db] ?? []);
+	const alarm = $derived(log.some((l) => l.error && +$now - l.at < 15 * 60_000));
 	const relayIs = $derived(!cur.chain ? 'off' : cur.paused ? 'paused' : ours?.relayed ? 'connected' : 'not connected');
 	const onlineNow = $derived(Object.values(ours?.peers ?? {}).filter((p) => p.reach !== 'offline').length);
 	/** A browser's iroh is relay-only (the wire crate's header): no connection of datum.day's is direct. */
@@ -975,6 +984,7 @@
 		approval = {};
 	}
 
+	const hms = (at: number) => clockSecondsLabel(new Date(at));
 	const hm = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 	/** `at` as a link's «until»: the time today, the date and time on another day — an invite lasts days (da-4qpwf). */
 	const when = (at: number) =>
@@ -1098,407 +1108,424 @@
 			</section>
 		{/if}
 
-		<!-- The account a passkey signs in to (da-nf1p4): kept in this browser until «Sign out» (da-wsx4k), at the pane's top
-		     (da_k4l1qvkr: «combine these two widgets into one interface because they are getting at the same idea»). -->
-		<div class="actions account" data-signed={$account ? 'in' : 'out'}>
-			{#if oneTap}
-				<span class="one-tap" role="status">{ONE_MORE_TAP}</span>
-				<button type="button" class="command one-tap" use:act={'open'} onclick={oneTap.run}>Sign in with it</button>
-				<button type="button" class="command" use:act={'show'} onclick={oneTap.cancel}>cancel</button>
-			{:else if $account}
-				<span class="signed-in" title={$account.key}>Signed in: chains started here are your account’s, and its devices join them</span>
-				<!-- Signing out leaves the account's chains, or clears them: SignOut's alone, unfolded under this line (da_2k5n0l1i). -->
-				<button type="button" class="command" use:act={'open'} aria-expanded={signingOut} disabled={busy} onclick={() => (signingOut = !signingOut)}>Sign out</button>
-				{#if offerOne}
-					<span class="one">Your sign-in passkey isn’t an admin passkey here: one passkey can do both</span>
-					<button type="button" class="command make-one" use:act={'open'} disabled={busy} onclick={() => doing(movedToOne)}>Make one passkey for signing in and admin</button>
-					<button type="button" class="command" use:act={'show'} disabled={busy} onclick={notNowOne}>Not now</button>
+		{#if logsOpen}
+			<section class="logs" data-db={db}>
+				<div class="actions"><button type="button" class="command back" use:act={'show'} onclick={() => (logsOpen = false)}>‹ Back</button><span class="head">sync logs · {db}</span></div>
+				{#if log.length}
+					<ul>
+						{#each log as l (l)}
+							<li class:failure-text={l.error} data-sync-trouble={l.trouble}><span class="quiet">{hms(l.at)} {l.who ?? named}</span> <span class="line">{l.line}</span></li>
+						{/each}
+					</ul>
+				{:else}
+					<p class="quiet">Nothing yet: this page logs its sync as it runs.</p>
 				{/if}
-				{#if signSaid}<span class="quiet sign-said" role="status">{signSaid}</span>{/if}
-				{#if oneSaid}<span class="quiet one-said" role="status">{oneSaid}</span>{/if}
-				{#if lapsing}
-					<span class="lapsing">{lapsing}</span>
-					<button type="button" class="command renew" use:act={'open'} disabled={busy} onclick={renewRecord}>Renew with passkey</button>
-				{/if}
-			{:else}
-				<span class="intro">An account joins your devices: sign in on each with the same passkey, and they sync.</span>
-				<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => signInHere(false)}>Sign in with a passkey</button>
-				<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => signInHere(true)}>Create an account</button>
-			{/if}
-		</div>
-		{#if $account && signingOut}<SignOut />{/if}
-		<header data-db={db}>
-			<!-- This device's network now (da-yts41): green wifi, or a red one struck through. -->
-			<svg class="net" data-net={network ? 'online' : 'offline'} viewBox="0 0 24 24" role="img" aria-label={network ? 'online' : 'no network'}
-				><title>{network ? 'online' : 'no network'}</title><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0" /><circle
-					cx="12"
-					cy="19.5"
-					r="1.2"
-				/>{#if !network}<path d="M3 3l18 18" />{/if}</svg
-			>
-			<span class="me"><span class="device">{named}</span>{#if kept.user}<span class="user">@{kept.user}</span>{/if}</span>
-			<!-- Rename, the relay and pause, in one sheet (da-yts41). -->
-			<button
-				type="button"
-				class="info settings"
-				use:act={'open'}
-				disabled={busy}
-				aria-label="sync settings"
-				title="sync settings"
-				onclick={() => (edit = { name: named, user: kept.user, was: named, relay: cur.relay ?? '' })}>⚙</button
-			>
-			<!-- The guide to all of this, in plain words (da-oyvsz): the Help place opens it. -->
-			<button type="button" class="info guide" use:act={'show'} aria-label="how to sync" title="how to sync" onclick={() => explainGuide('sync')}>?</button>
-		</header>
-		<ul class="links" data-db={db}>
-			<li class="relay" data-relay={relayIs}>
-				⤷ iroh relay {relayIs} → <span class="dot" data-on={onlineNow > 0}></span>{plural(onlineNow, 'online device')}
-			</li>
-			<!-- Why, in words, beside «not connected» alone (da_r50fo0he): the endpoint's start, its relay, the last session. -->
-			{#if cur.chain && ours?.broken}<li class="failure-text" data-sync-trouble="broken">sync could not start: {ours.broken}</li>{/if}
-			{#if relayIs === 'not connected' && ours?.unrelayed}<li class="failure-text" data-sync-trouble="relay">relay: {ours.unrelayed}</li>{/if}
-			{#if cur.chain && ours?.failed}<li class="failure-text" data-sync-trouble="session">{ours.failed}</li>{/if}
-			<li class="direct">⤷ <span class="dot" data-on={DIRECT > 0}></span>{plural(DIRECT, 'device')} (direct connection)</li>
-			{#if syncRelays}<li class="relays">⤷ <span class="dot" data-on="true"></span>{plural(syncRelays, 'sync relay')}</li>{/if}
-		</ul>
-		{#if edit}
-			<Sheet title="Sync settings" open data-sync-settings onclose={() => (edit = null)}>
-				<form
-					class="settings"
-					onsubmit={(e) => {
-						e.preventDefault();
-						if (edit) void saveSettings(edit);
-					}}
+			</section>
+		{:else}
+			<header data-db={db}>
+				<!-- This device's network now (da-yts41): green wifi, or a red one struck through. -->
+				<svg class="net" data-net={network ? 'online' : 'offline'} viewBox="0 0 24 24" role="img" aria-label={network ? 'online' : 'no network'}
+					><title>{network ? 'online' : 'no network'}</title><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0" /><circle
+						cx="12"
+						cy="19.5"
+						r="1.2"
+					/>{#if !network}<path d="M3 3l18 18" />{/if}</svg
 				>
-					<label class="name">This device’s name <input type="text" bind:value={edit.name} disabled={busy} spellcheck="false" autocomplete="off" /></label>
-					<label class="name user"
-						>Your username (optional) <input type="text" bind:value={edit.user} disabled={busy} spellcheck="false" autocomplete="username" /></label
+				<span class="me"><span class="device">{named}</span>{#if kept.user}<span class="user">@{kept.user}</span>{/if}</span>
+				<!-- Rename, the relay and pause, in one sheet (da-yts41). -->
+				<button
+					type="button"
+					class="info settings"
+					use:act={'open'}
+					disabled={busy}
+					aria-label="sync settings"
+					title="sync settings"
+					onclick={() => (edit = { name: named, user: kept.user, was: named, relay: cur.relay ?? '' })}>⚙</button
+				>
+				<!-- The guide moved to the Help place alone (da-oyvsz); here the log, a red «!» while an error is recent (da_xjct6cm1). -->
+				<button type="button" class="command logs-button" use:act={'show'} data-alarm={alarm || undefined} onclick={() => (logsOpen = true)}
+					>sync logs{#if alarm}<span class="alarm" role="img" aria-label="an error in the last 15 minutes">!</span>{/if}</button
+				>
+			</header>
+			<ul class="links" data-db={db}>
+				<li class="relay" data-relay={relayIs}>
+					<span class="dot state"></span>{relayIs === 'off' || relayIs === 'paused' ? `relay ${relayIs}` : 'relay'} → <span class="dot" data-on={onlineNow > 0}></span>{plural(onlineNow, 'online device')}
+				</li>
+				<!-- Why it is not connected, and how sessions went, are the sync logs' (da_xjct6cm1). -->
+				<li class="direct">⤷ <span class="dot" data-on={DIRECT > 0}></span>{plural(DIRECT, 'device')} (direct connection)</li>
+				{#if syncRelays}<li class="relays">⤷ <span class="dot" data-on="true"></span>{plural(syncRelays, 'sync relay')}</li>{/if}
+			</ul>
+			{#if edit}
+				<Sheet title="Sync settings" open data-sync-settings onclose={() => (edit = null)}>
+					<form
+						class="settings"
+						onsubmit={(e) => {
+							e.preventDefault();
+							if (edit) void saveSettings(edit);
+						}}
 					>
-					<!-- A database in no chain runs no endpoint, and its status is not read: its relay is set once it syncs. -->
-					{#if cur.chain}
-						<label class="name relay"
-							>iroh relay (this database) <input type="url" bind:value={edit.relay} disabled={busy} placeholder="n0’s relays (default)" spellcheck="false" autocomplete="off" /></label
+						<label class="name">This device’s name <input type="text" bind:value={edit.name} disabled={busy} spellcheck="false" autocomplete="off" /></label>
+						<label class="name user"
+							>Your username (optional) <input type="text" bind:value={edit.user} disabled={busy} spellcheck="false" autocomplete="username" /></label
 						>
-					{/if}
-					<div class="actions">
-						<button type="submit" class="command" use:act={'run'} disabled={busy || !unsaved}>Save</button>
+						<!-- A database in no chain runs no endpoint, and its status is not read: its relay is set once it syncs. -->
 						{#if cur.chain}
-							<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => pause(cur as DbSync)}>{cur.paused ? 'Resume sync' : 'Pause sync'}</button>
+							<label class="name relay"
+								>iroh relay (this database) <input type="url" bind:value={edit.relay} disabled={busy} placeholder="n0’s relays (default)" spellcheck="false" autocomplete="off" /></label
+							>
 						{/if}
-					</div>
-					{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
-				</form>
-			</Sheet>
-		{/if}
-		{#if !cur.chain && cur.pending}
-			<!-- A join kept until a member admits this device: waiting, never an error (da-4qpwf). -->
-			<p class="quiet pending" class:failure={!!cur.pending.refused} data-pending={cur.pending.refused ? 'refused' : 'waiting'}>{pendingWords(cur.pending)}</p>
-		{/if}
-		{#if cur.this?.admitting}
-			<!-- Its admission came first and applies once the history before it has (da_baqj2fba). -->
-			<p class="quiet pending" data-pending="admitting">Waiting for a device to admit this one: it is listed, and its name is written once it is admitted.</p>
-		{/if}
+						<div class="actions">
+							<button type="submit" class="command" use:act={'run'} disabled={busy || !unsaved}>Save</button>
+							{#if cur.chain}
+								<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => pause(cur as DbSync)}>{cur.paused ? 'Resume sync' : 'Pause sync'}</button>
+							{/if}
+						</div>
+						{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+					</form>
+				</Sheet>
+			{/if}
+			{#if !cur.chain && cur.pending}
+				<!-- A join kept until a member admits this device: waiting, never an error (da-4qpwf). -->
+				<p class="quiet pending" class:failure={!!cur.pending.refused} data-pending={cur.pending.refused ? 'refused' : 'waiting'}>{pendingWords(cur.pending)}</p>
+			{/if}
+			{#if cur.this?.admitting}
+				<!-- Its admission came first and applies once the history before it has (da_baqj2fba). -->
+				<p class="quiet pending" data-pending="admitting">Waiting for a device to admit this one: it is listed, and its name is written once it is admitted.</p>
+			{/if}
 
-		{#each dbs as d (d.db)}
-			{#each d.notices ?? [] as n (n.subject + n.kind)}
-				<p class="notice" data-db={d.db}>
-					⚠ {d.db}: {n.text}
-					<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => ack(d.db, n)}>OK</button>
-				</p>
+			{#each dbs as d (d.db)}
+				{#each d.notices ?? [] as n (n.subject + n.kind)}
+					<p class="notice" data-db={d.db}>
+						⚠ {d.db}: {n.text}
+						<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => ack(d.db, n)}>OK</button>
+					</p>
+				{/each}
+				{#each d.clock ?? [] as c (c.endpoint)}
+					<p class="notice clock" data-db={d.db}>⚠ {d.db}: {c.text}</p>
+				{/each}
 			{/each}
-			{#each d.clock ?? [] as c (c.endpoint)}
-				<p class="notice clock" data-db={d.db}>⚠ {d.db}: {c.text}</p>
-			{/each}
-		{/each}
-		{#if grid && drawn.length}
-			<section class="grid">
-				<p class="label">Devices × databases</p>
-				<div class="scroll">
-					<table>
-						<thead>
-							<tr>
-								<th></th>
-								{#each drawn as col (col.chain ?? col.db)}
-									<th data-db={col.db} class:here={here.includes(col)}
-										>{#if here.includes(col)}<span class="at" role="img" aria-label="this page’s database" title="this page’s database">▾</span>{/if}<button
-											type="button"
-											class="name"
-											use:act={'show'}
-											aria-haspopup="true"
-											aria-expanded={!!menu && menu.col === col}
-											title="pause, resume or stop syncing {col.db}"
-											onclick={() => toggle({ col: colKey(col) })}>{col.db}</button
-										></th
-									>
-								{/each}
-								{#if columns.length > here.length}
-									<th
-										><button type="button" class="command fold" use:act={'show'} aria-expanded={otherDbs} onclick={() => onchange?.(!otherDbs)}
-											>{otherDbs ? '‹ fewer' : 'other dbs ›'}</button
-										></th
-									>
-								{/if}
-							</tr>
-						</thead>
-						<tbody>
-							{#each devices as row (row.device ?? row.endpoint)}
-								{@const l = link(row, $syncStates)}
-								<tr data-device={row.device ?? row.endpoint} class:here={row.this}>
-									<th
-										data-sealed={row.sealed?.length || undefined}
-										title={[row.this ? `${row.label}: this device` : row.label, ...(row.sealed ?? []).map((g) => g.text)].join('\n')}
-										><span class="link" data-link={l.reach} role="img" aria-label={l.words} title={l.words}></span
-										>{#if row.this}{row.label}{:else}<button
+			<!-- The account a passkey signs in to (da-nf1p4): kept in this browser until «Sign out» (da-wsx4k), at the pane's top
+			     (da_k4l1qvkr: «combine these two widgets into one interface because they are getting at the same idea»); over the grid,
+			     where «Devices × databases» stood (da_xjct6cm1). -->
+			<div class="actions account" data-signed={$account ? 'in' : 'out'}>
+				<svg class="head-icon" viewBox="0 0 24 24" role="img" aria-label="account"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
+				{#if oneTap}
+					<span class="one-tap" role="status">{ONE_MORE_TAP}</span>
+					<button type="button" class="command one-tap" use:act={'open'} onclick={oneTap.run}>Sign in with it</button>
+					<button type="button" class="command" use:act={'show'} onclick={oneTap.cancel}>cancel</button>
+				{:else if $account}
+					<span class="signed-in" title={$account.key}>Signed in</span>
+					<!-- Signing out leaves the account's chains, or clears them: SignOut's alone (da_2k5n0l1i), in a modal (da_xjct6cm1). -->
+					<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => (signingOut = true)}>Sign out</button>
+					{#if offerOne}
+						<span class="one">Your sign-in passkey isn’t an admin passkey here: one passkey can do both</span>
+						<button type="button" class="command make-one" use:act={'open'} disabled={busy} onclick={() => doing(movedToOne)}>Make one passkey for signing in and admin</button>
+						<button type="button" class="command" use:act={'show'} disabled={busy} onclick={notNowOne}>Not now</button>
+					{/if}
+					{#if signSaid}<span class="quiet sign-said" role="status">{signSaid}</span>{/if}
+					{#if oneSaid}<span class="quiet one-said" role="status">{oneSaid}</span>{/if}
+					{#if lapsing}
+						<span class="lapsing">{lapsing}</span>
+						<button type="button" class="command renew" use:act={'open'} disabled={busy} onclick={renewRecord}>Renew with passkey</button>
+					{/if}
+				{:else}
+					<span class="intro">An account joins your devices: sign in on each with the same passkey, and they sync.</span>
+					<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => signInHere(false)}>Sign in with a passkey</button>
+					<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => signInHere(true)}>Create an account</button>
+				{/if}
+			</div>
+			{#if $account && signingOut}
+				<Sheet title="Sign out" open data-sign-out-sheet onclose={() => (signingOut = false)}><SignOut /></Sheet>
+			{/if}
+			{#if grid && drawn.length}
+				<section class="grid">
+					<div class="scroll">
+						<table>
+							<thead>
+								<tr>
+									<th></th>
+									{#each drawn as col (col.chain ?? col.db)}
+										<th data-db={col.db} class:here={here.includes(col)}
+											>{#if here.includes(col)}<span class="at" role="img" aria-label="this page’s database" title="this page’s database">▾</span>{/if}<button
 												type="button"
 												class="name"
 												use:act={'show'}
 												aria-haspopup="true"
-												aria-expanded={device?.row === row}
-												onclick={() => toggle({ row: rowKey(row) })}>{row.label}</button
-											>{/if}{#if row.agent}<span class="kind">agent</span>{#if row.scope}<span class="kind scope" title={row.scope === 'any' ? 'It may change and delete any entry, yours too' : 'It changes and deletes only the entries it made'}>{row.scope === 'any' ? 'any entry' : 'own entries'}</span>{/if}{/if}</th
-									>
-									{#each drawn as col (col.chain ?? col.db)}
-										{@const g = glance(row, col, +$now)}
-										<td
-											data-db={col.db}
-											data-state={g.cell?.state ?? 'none'}
-											data-mark={g.last?.mark}
-											data-grant={g.grant?.state}
-											data-apart={g.cell?.apart?.updates}
-											title={[g.last?.title, g.grant?.text, g.cell?.apart?.words].filter(Boolean).join('\n') || undefined}
+												aria-expanded={!!menu && menu.col === col}
+												title="pause, resume or stop syncing {col.db}"
+												onclick={() => toggle({ col: colKey(col) })}>{col.db}</button
+											></th
 										>
-											<button
-												type="button"
-												class="cell"
-												aria-label="{row.label} in {col.db}: {g.said}"
-												aria-expanded={pair?.row === row && pair.col === col}
-												onclick={() => toggle({ col: colKey(col), row: rowKey(row) })}
-												><span class="{g.last ? 'mark' : 'glyph'} {g.tone}">{g.symbol}</span>{#if g.reader}<span class="ro" title="read-only">🔒&#xFE0E;</span>{/if}{#if g.when}<span
-														class="ago">{g.when}</span
-													>{/if}{#if g.cell?.apart}<span class="apart">⚠</span>{/if}</button
-											>
-										</td>
 									{/each}
+									{#if columns.length > here.length}
+										<th
+											><button type="button" class="command fold" use:act={'show'} aria-expanded={otherDbs} onclick={() => onchange?.(!otherDbs)}
+												>{otherDbs ? '‹ fewer' : 'other dbs ›'}</button
+											></th
+										>
+									{/if}
 								</tr>
-							{/each}
-						</tbody>
-					</table>
-				</div>
-				{#if pair}
-					{@const { row, col, g } = pair}
-					<!-- What is known of that device × database, and the acts for that pair alone (da-dxng1). -->
-					<div class="card pair" data-device={rowKey(row)} data-db={col.db}>
-						<p class="head">{row.this ? `${row.label} (this device)` : row.label} × {col.db}</p>
-						<ul class="what">
-							<li class="standing">
-								{#if !col.held}not on this device
-								{:else if row.this && !col.chain}only on this device: no other device has it yet
-								{:else if g.cell}{g.cell.state === 'reader' ? 'reads it, writing nothing' : g.cell.state === 'writer' ? 'writes it, passing on nothing of others’' : 'reads and writes it'}{#if g.last}: {g.last.title}{/if}
-								{:else}not in it{/if}
-							</li>
-							{#if g.cell}<li class="last">{g.last?.synced ? `last synced ${when(g.last.synced)}, ${g.when === 'now' ? 'just now' : `${g.when} ago`}` : 'never synced'}</li>{/if}
-							{#if g.last?.error}<li class="failure-text">{g.last.error}</li>{/if}
-							{#if g.grant}<li>{g.grant.text}</li>{/if}
-							{#if g.cell?.apart}<li>⚠ {g.cell.apart.words}</li>{/if}
-						</ul>
-						{#if pair.acts.length}
-							<div class="actions">
-								{#each pair.acts as a (a)}
-									<button
-										type="button"
-										class="command"
-										data-do={a}
-										use:act={['member', 'reader'].includes(a) ? 'run' : 'open'}
-										disabled={busy || !!pair.why}
-										title={pair.why || undefined}
-										onclick={() => cellAct(row, col, a)}>{ACT[a][g.cell ? 1 : 0]}</button
-									>
+							</thead>
+							<tbody>
+								{#each devices as row (row.device ?? row.endpoint)}
+									{@const l = link(row, $syncStates)}
+									<tr data-device={row.device ?? row.endpoint} class:here={row.this}>
+										<th
+											data-sealed={row.sealed?.length || undefined}
+											title={[row.this ? `${row.label}: this device` : row.label, ...(row.sealed ?? []).map((g) => g.text)].join('\n')}
+											><span class="link" data-link={l.reach} role="img" aria-label={l.words} title={l.words}></span
+											>{#if row.this}{row.label}{:else}<button
+													type="button"
+													class="name"
+													use:act={'show'}
+													aria-haspopup="true"
+													aria-expanded={device?.row === row}
+													onclick={() => toggle({ row: rowKey(row) })}>{row.label}</button
+												>{/if}{#if row.agent}<span class="kind">agent</span>{#if row.scope}<span class="kind scope" title={row.scope === 'any' ? 'It may change and delete any entry, yours too' : 'It changes and deletes only the entries it made'}>{row.scope === 'any' ? 'any entry' : 'own entries'}</span>{/if}{/if}</th
+										>
+										{#each drawn as col (col.chain ?? col.db)}
+											{@const g = glance(row, col, +$now)}
+											<td
+												data-db={col.db}
+												data-state={g.cell?.state ?? 'none'}
+												data-mark={g.last?.mark}
+												data-grant={g.grant?.state}
+												data-apart={g.cell?.apart?.updates}
+												title={[g.last?.title, g.grant?.text, g.cell?.apart?.words].filter(Boolean).join('\n') || undefined}
+											>
+												<button
+													type="button"
+													class="cell"
+													aria-label="{row.label} in {col.db}: {g.said}"
+													aria-expanded={pair?.row === row && pair.col === col}
+													onclick={() => toggle({ col: colKey(col), row: rowKey(row) })}
+													><span class="{g.last ? 'mark' : 'glyph'} {g.tone}">{g.symbol}</span>{#if g.reader}<span class="ro" title="read-only">🔒&#xFE0E;</span>{/if}{#if g.when}<span
+															class="ago">{g.when}</span
+														>{/if}{#if g.cell?.apart}<span class="apart">⚠</span>{/if}</button
+												>
+											</td>
+										{/each}
+									</tr>
 								{/each}
-							</div>
-							{#if pair.why}<p class="quiet why">{pair.why}</p>{/if}
-						{/if}
+							</tbody>
+						</table>
 					</div>
-				{/if}
-				{#if menu}
-					{@const { col, d } = menu}
-					<!-- A database's menu (da-dxng1): pause or resume, and stop syncing, which asks first. -->
-					<div class="card dbmenu" data-db={col.db}>
-						<p class="head">{col.db}</p>
-						{#if !col.held}
-							<p class="quiet">Not on this device: it was shared with it, and arrives as it next syncs.</p>
-						{:else if !d}
-							<p class="quiet">Only on this device: sharing it with a device starts its sync.</p>
-						{:else}
-							<p class="quiet">{d.paused ? 'Paused: this device sends and receives nothing for it until resumed.' : 'Syncing with its chain’s other devices.'}</p>
-							<div class="actions">
-								<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => pause(d)}>{d.paused ? 'Resume sync' : 'Pause sync'}</button>
-								<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => leave(d)}>Stop syncing</button>
-							</div>
-						{/if}
-					</div>
-				{/if}
-				{#if device}
-					{@const { row, change, changeWhy, add, addWhy } = device}
-					<!-- A device's menu (da-jlyyr): what it does reaches the databases named, and a grayed act says why. -->
-					<div class="card devmenu" data-device={rowKey(row)}>
-						<p class="head">{row.label}</p>
-						<div class="actions">
-							<button type="button" class="command" data-do="rename" use:act={'open'} disabled={busy || !change.length} title={changeWhy || undefined} onclick={() => renameDevice(row.label, change)}
-								>Rename</button
-							>
-							<button type="button" class="command" data-do="remove" use:act={'open'} disabled={busy || !change.length} title={changeWhy || undefined} onclick={() => removeDevice(row.label, change)}
-								>Remove</button
-							>
-							<button
-								type="button"
-								class="command"
-								data-do="all"
-								use:act={'run'}
-								disabled={busy || !add.length || !row.device}
-								title={addWhy || undefined}
-								onclick={() => row.device && syncAll(row.device, add)}>Sync all</button
-							>
-						</div>
-						{#if changeWhy}<p class="quiet why" data-for="change">{change.length ? `Rename and Remove reach ${change.map((x) => x.db).join(', ')} alone. ` : 'Rename and Remove: '}{changeWhy}</p>{/if}
-						{#if addWhy}<p class="quiet why" data-for="all">{add.length ? `Sync all adds ${add.map((x) => x.db).join(', ')} alone. ` : 'Sync all: '}{addWhy}</p>{/if}
-					</div>
-				{/if}
-				{#if said}<p class="quiet said" role="status">{said}</p>{/if}
-			</section>
-		{/if}
-		<div class="actions add" data-db={db}>
-			<button type="button" class="command" data-add="device" use:act={'open'} disabled={busy} onclick={() => (adding = true)}>Add device</button>
-			<button type="button" class="command" data-add="ai" use:act={'open'} onclick={() => (aiOpen = true)}>Integrate with AI</button>
-			{#if vault && !vault.store}<button type="button" class="command" data-add="vault" use:act={'open'} disabled={busy} onclick={() => (vaultOpen = true)}>Add Sync Vault</button>{/if}
-		</div>
-		<!-- «Add device» (da_jo4qko08): this device shares the page's database, read and write or read only (da-48kc3), or
-		     joins another device's chain by its code. vividn, 2026-12-07: «have "Add device" "Integrate with AI" "Add Sync
-		     Vault" buttons that appear below the sync grid, each of which open a modal and walk the user through doing
-		     this». -->
-		{#if adding}
-			<Sheet title="Add device" open data-add-device onclose={closeAdding}>
-				{#if offer}
-					<section class="card offer" data-db={offer.db} data-role={offer.reader ? 'reader' : 'member'}>
-						{#if joined}
-							<p class="head joined">{joined.label} joined at {hm(Date.parse(joined.at))}.</p>
-						{:else if expired}
-							<p class="head expired">This invite expired at {offer.until}, unused.</p>
-						{:else if !offer.relay}
-							<p class="head unreachable">This device has not reached its relay yet, so no other device can reach this invite. Check the connection and try again.</p>
-						{:else}
-							<p class="head">
-								{offer.reader ? `Share read access to ${offer.db}: the other device reads it, writing nothing.` : `Share write access to ${offer.db}: the other device reads and writes it.`}
-								Scan this with it, or give it the code or the URL. It works once, until {offer.until}.
-							</p>
-							<div class="qr">{@html offer.svg}</div>
-							<details class="terminal">
-								<summary>join from a terminal</summary>
-								<div class="code ticket"><Copyable text={`datum sync chain join '${offer.link}'`} label="Copy CLI command" /></div>
-							</details>
-						{/if}
-						<div class="actions">
-							{#if joined || expired}
-								<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => offer && addDevice(offer.db, undefined, offer.reader)}>Add another device</button>
-							{:else if !offer.relay}
-								<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => offer && addDevice(offer.db, undefined, offer.reader)}>Try again</button>
-							{:else}
-								<!-- vividn: «the share links should let you copy code, copy url, copy cli command, and show qr code». -->
-								<button type="button" class="command" use:act={'copy'} onclick={() => offer && copy('code', offer.ticket)}>Copy code</button>
-								<button type="button" class="command" use:act={'copy'} onclick={() => offer && copy('URL', offer.link)}>Copy URL</button>
-								{#if canShare}<button type="button" class="command" use:act={'open'} onclick={() => offer && share(offer.link)}>Share</button>{/if}
+					{#if pair}
+						{@const { row, col, g } = pair}
+						<!-- What is known of that device × database, and the acts for that pair alone (da-dxng1). -->
+						<div class="card pair" data-device={rowKey(row)} data-db={col.db}>
+							<p class="head">{row.this ? `${row.label} (this device)` : row.label} × {col.db}</p>
+							<ul class="what">
+								<li class="standing">
+									{#if !col.held}not on this device
+									{:else if row.this && !col.chain}only on this device: no other device has it yet
+									{:else if g.cell}{g.cell.state === 'reader' ? 'reads it, writing nothing' : g.cell.state === 'writer' ? 'writes it, passing on nothing of others’' : 'reads and writes it'}{#if g.last}: {g.last.title}{/if}
+									{:else}not in it{/if}
+								</li>
+								{#if g.cell}<li class="last">{g.last?.synced ? `last synced ${when(g.last.synced)}, ${g.when === 'now' ? 'just now' : `${g.when} ago`}` : 'never synced'}</li>{/if}
+								{#if g.last?.error}<li class="failure-text">{g.last.error}</li>{/if}
+								{#if g.grant}<li>{g.grant.text}</li>{/if}
+								{#if g.cell?.apart}<li>⚠ {g.cell.apart.words}</li>{/if}
+							</ul>
+							{#if pair.acts.length}
+								<div class="actions">
+									{#each pair.acts as a (a)}
+										<button
+											type="button"
+											class="command"
+											data-do={a}
+											use:act={['member', 'reader'].includes(a) ? 'run' : 'open'}
+											disabled={busy || !!pair.why}
+											title={pair.why || undefined}
+											onclick={() => cellAct(row, col, a)}>{ACT[a][g.cell ? 1 : 0]}</button
+										>
+									{/each}
+								</div>
+								{#if pair.why}<p class="quiet why">{pair.why}</p>{/if}
 							{/if}
-							<button type="button" class="command" use:act={'show'} onclick={closeAdding}>Done</button>
-						</div>
-						{#if copied}<p class="quiet copied" role="status">{copied}</p>{/if}
-					</section>
-				{:else}
-					{#if !(!cur.chain && cur.pending && !cur.pending.refused)}
-						<!-- Waiting for its first sync: nothing to share yet (da-4qpwf). -->
-						<p>Share {db} with another device: this device makes a code the other scans or pastes.</p>
-						<div class="actions ways" data-db={db}>
-							<button type="button" class="command" data-share="write" use:act={'run'} disabled={busy} onclick={() => shareDb(false)}>Read and write</button>
-							<button type="button" class="command" data-share="read" use:act={'run'} disabled={busy} onclick={() => shareDb(true)}>Read only</button>
 						</div>
 					{/if}
-					<!-- A code or a link, or the CLI command carrying one, opens the join card (da-48kc3). -->
-					<form
-						class="enter"
-						onsubmit={(e) => {
-							e.preventDefault();
-							enter(typed);
-						}}
-					>
-						<label class="name"
-							>Or join another device’s: its code or link <input
-								type="text"
-								bind:value={typed}
-								spellcheck="false"
-								autocomplete="off"
-								placeholder="paste what the other device shares"
-							/></label
-						>
-						<div class="actions">
-							<button type="submit" class="command" data-share="enter" use:act={'show'} disabled={!ticketOf(typed)}>Open</button>
-						</div>
-					</form>
-				{/if}
-				{#if waiting}<p class="quiet waiting" role="status">{waiting}</p>{/if}
-				{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
-			</Sheet>
-		{/if}
-		<AiSheet {db} bind:open={aiOpen} ondone={() => void read()} />
-		<VaultSheet
-			{db}
-			chained={!!cur.chain}
-			bind:open={vaultOpen}
-			ondone={(s) => {
-				vaultSaid = s;
-				readVaultHere();
-			}}
-		/>
-		<!-- While a sheet is open the failure is its own, said in it over the page. -->
-		{#if failure && !edit && !adding && !managing}<p class="failure" role="alert">{failure}</p>{/if}
-		{#if waiting && !adding}<p class="quiet waiting" role="status">{waiting}</p>{/if}
-		{#if vaultSaid}<p class="quiet vault-said" role="status">{vaultSaid}</p>{/if}
-
-		<!-- The sync vault's store (da-ogywr), named by its kind (da_71y0a87k), while one is kept: «Add Sync Vault» connects
-		     one (da_v9x8za8k). -->
-		{#if vault?.store}
-			<div class="actions vault" data-store={vault.store}>
-				<span class="vault-is">Vault: {vaultIs(vault)}</span>
-				<button type="button" class="command disconnect-vault" use:act={'open'} disabled={busy} onclick={disconnectVault}>Disconnect {vault.store === 'dropbox' ? 'Dropbox' : 'vault'}</button>
-			</div>
-		{/if}
-		<!-- vividn, 2026-12-07: «at the bottom put "<check> sync chain protected with your passkey" and a <manage> button
-		     which let's you do admin operations» (da_jo4qko08); with no admin, Manage offers to protect it. -->
-		{#if cur.chain}
-			<div class="actions protect" data-db={db} data-protected={cur.admins?.length ? 'yes' : 'no'}>
-				<span>{cur.admins?.length ? '✓ sync chain protected with your passkey' : '⚠ not protected: any device can add devices'}</span>
-				<button type="button" class="command" use:act={'open'} onclick={() => (managing = true)}>Manage</button>
-			</div>
-			{#if managing}
-				<Sheet title="Manage sync chain" open data-manage onclose={() => (managing = false)}>
-					<div class="actions chain" data-db={db}>
-						{#if cur.admins?.length}
-							<span>Its admins: only they add, expel or rename devices, each act asking a passkey of theirs.</span>
-							{#each cur.admins as a (a.key)}
-								<button type="button" class="command admin" use:act={cur.admins.length === 1 ? 'open' : 'run'} disabled={busy} aria-label="remove {a.label}" onclick={() => removeAdmin(cur, a)}
-									>{a.label} ×</button
-								>
-							{/each}
-							<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => addAdmin(cur)}>Add passkey</button>
-						{:else}
-							<span>Not protected: any device of the chain can add, expel or rename devices. Protect it with your passkey, and each of those acts asks it.</span>
-							{#if $account}
-								<button type="button" class="command login-key" use:act={'open'} disabled={busy} onclick={() => useLoginKey(cur)}>Use login key as admin</button>
+					{#if menu}
+						{@const { col, d } = menu}
+						<!-- A database's menu (da-dxng1): pause or resume, and stop syncing, which asks first. -->
+						<div class="card dbmenu" data-db={col.db}>
+							<p class="head">{col.db}</p>
+							{#if !col.held}
+								<p class="quiet">Not on this device: it was shared with it, and arrives as it next syncs.</p>
+							{:else if !d}
+								<p class="quiet">Only on this device: sharing it with a device starts its sync.</p>
 							{:else}
-								<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => addAdmin(cur)}>Add admin</button>
+								<p class="quiet">{d.paused ? 'Paused: this device sends and receives nothing for it until resumed.' : 'Syncing with its chain’s other devices.'}</p>
+								<div class="actions">
+									<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => pause(d)}>{d.paused ? 'Resume sync' : 'Pause sync'}</button>
+									<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => leave(d)}>Stop syncing</button>
+								</div>
 							{/if}
+						</div>
+					{/if}
+					{#if device}
+						{@const { row, change, changeWhy, add, addWhy } = device}
+						<!-- A device's menu (da-jlyyr): what it does reaches the databases named, and a grayed act says why. -->
+						<div class="card devmenu" data-device={rowKey(row)}>
+							<p class="head">{row.label}</p>
+							<div class="actions">
+								<button type="button" class="command" data-do="rename" use:act={'open'} disabled={busy || !change.length} title={changeWhy || undefined} onclick={() => renameDevice(row.label, change)}
+									>Rename</button
+								>
+								<button type="button" class="command" data-do="remove" use:act={'open'} disabled={busy || !change.length} title={changeWhy || undefined} onclick={() => removeDevice(row.label, change)}
+									>Remove</button
+								>
+								<button
+									type="button"
+									class="command"
+									data-do="all"
+									use:act={'run'}
+									disabled={busy || !add.length || !row.device}
+									title={addWhy || undefined}
+									onclick={() => row.device && syncAll(row.device, add)}>Sync all</button
+								>
+							</div>
+							{#if changeWhy}<p class="quiet why" data-for="change">{change.length ? `Rename and Remove reach ${change.map((x) => x.db).join(', ')} alone. ` : 'Rename and Remove: '}{changeWhy}</p>{/if}
+							{#if addWhy}<p class="quiet why" data-for="all">{add.length ? `Sync all adds ${add.map((x) => x.db).join(', ')} alone. ` : 'Sync all: '}{addWhy}</p>{/if}
+						</div>
+					{/if}
+					{#if said}<p class="quiet said" role="status">{said}</p>{/if}
+				</section>
+			{/if}
+			<div class="actions add" data-db={db}>
+				<button type="button" class="command" data-add="device" use:act={'open'} disabled={busy} onclick={() => (adding = true)}>Add device</button>
+				<button type="button" class="command" data-add="ai" use:act={'open'} onclick={() => (aiOpen = true)}>Integrate with AI</button>
+				{#if vault && !vault.store}<button type="button" class="command" data-add="vault" use:act={'open'} disabled={busy} onclick={() => (vaultOpen = true)}>Add Sync Vault</button>{/if}
+			</div>
+			<!-- «Add device» (da_jo4qko08): this device shares the page's database, read and write or read only (da-48kc3), or
+			     joins another device's chain by its code. vividn, 2026-12-07: «have "Add device" "Integrate with AI" "Add Sync
+			     Vault" buttons that appear below the sync grid, each of which open a modal and walk the user through doing
+			     this». -->
+			{#if adding}
+				<Sheet title="Add device" open data-add-device onclose={closeAdding}>
+					{#if offer}
+						<section class="card offer" data-db={offer.db} data-role={offer.reader ? 'reader' : 'member'}>
+							{#if joined}
+								<p class="head joined">{joined.label} joined at {hm(Date.parse(joined.at))}.</p>
+							{:else if expired}
+								<p class="head expired">This invite expired at {offer.until}, unused.</p>
+							{:else if !offer.relay}
+								<p class="head unreachable">This device has not reached its relay yet, so no other device can reach this invite. Check the connection and try again.</p>
+							{:else}
+								<p class="head">
+									{offer.reader ? `Share read access to ${offer.db}: the other device reads it, writing nothing.` : `Share write access to ${offer.db}: the other device reads and writes it.`}
+									Scan this with it, or give it the code or the URL. It works once, until {offer.until}.
+								</p>
+								<div class="qr">{@html offer.svg}</div>
+								<details class="terminal">
+									<summary>join from a terminal</summary>
+									<div class="code ticket"><Copyable text={`datum sync chain join '${offer.link}'`} label="Copy CLI command" /></div>
+								</details>
+							{/if}
+							<div class="actions">
+								{#if joined || expired}
+									<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => offer && addDevice(offer.db, undefined, offer.reader)}>Add another device</button>
+								{:else if !offer.relay}
+									<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => offer && addDevice(offer.db, undefined, offer.reader)}>Try again</button>
+								{:else}
+									<!-- vividn: «the share links should let you copy code, copy url, copy cli command, and show qr code». -->
+									<button type="button" class="command" use:act={'copy'} onclick={() => offer && copy('code', offer.ticket)}>Copy code</button>
+									<button type="button" class="command" use:act={'copy'} onclick={() => offer && copy('URL', offer.link)}>Copy URL</button>
+									{#if canShare}<button type="button" class="command" use:act={'open'} onclick={() => offer && share(offer.link)}>Share</button>{/if}
+								{/if}
+								<button type="button" class="command" use:act={'show'} onclick={closeAdding}>Done</button>
+							</div>
+							{#if copied}<p class="quiet copied" role="status">{copied}</p>{/if}
+						</section>
+					{:else}
+						{#if !(!cur.chain && cur.pending && !cur.pending.refused)}
+							<!-- Waiting for its first sync: nothing to share yet (da-4qpwf). -->
+							<p>Share {db} with another device: this device makes a code the other scans or pastes.</p>
+							<div class="actions ways" data-db={db}>
+								<button type="button" class="command" data-share="write" use:act={'run'} disabled={busy} onclick={() => shareDb(false)}>Read and write</button>
+								<button type="button" class="command" data-share="read" use:act={'run'} disabled={busy} onclick={() => shareDb(true)}>Read only</button>
+							</div>
 						{/if}
-					</div>
-					<p class="quiet">Remove a device, change what it may do or rename it: tap its name or its cell in the grid.</p>
+						<!-- A code or a link, or the CLI command carrying one, opens the join card (da-48kc3). -->
+						<form
+							class="enter"
+							onsubmit={(e) => {
+								e.preventDefault();
+								enter(typed);
+							}}
+						>
+							<label class="name"
+								>Or join another device’s: its code or link <input
+									type="text"
+									bind:value={typed}
+									spellcheck="false"
+									autocomplete="off"
+									placeholder="paste what the other device shares"
+								/></label
+							>
+							<div class="actions">
+								<button type="submit" class="command" data-share="enter" use:act={'show'} disabled={!ticketOf(typed)}>Open</button>
+							</div>
+						</form>
+					{/if}
+					{#if waiting}<p class="quiet waiting" role="status">{waiting}</p>{/if}
 					{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
 				</Sheet>
+			{/if}
+			<AiSheet {db} bind:open={aiOpen} ondone={() => void read()} />
+			<VaultSheet
+				{db}
+				chained={!!cur.chain}
+				bind:open={vaultOpen}
+				ondone={(s) => {
+					vaultSaid = s;
+					readVaultHere();
+				}}
+			/>
+			<!-- While a sheet is open the failure is its own, said in it over the page. -->
+			{#if failure && !edit && !adding && !managing}<p class="failure" role="alert">{failure}</p>{/if}
+			{#if waiting && !adding}<p class="quiet waiting" role="status">{waiting}</p>{/if}
+			{#if vaultSaid}<p class="quiet vault-said" role="status">{vaultSaid}</p>{/if}
+
+			<!-- The sync vault's store (da-ogywr), named by its kind (da_71y0a87k), while one is kept: «Add Sync Vault» connects
+			     one (da_v9x8za8k). -->
+			{#if vault?.store}
+				<div class="actions vault" data-store={vault.store}>
+					<span class="vault-is">Vault: {vaultIs(vault)}</span>
+					<button type="button" class="command disconnect-vault" use:act={'open'} disabled={busy} onclick={disconnectVault}>Disconnect {vault.store === 'dropbox' ? 'Dropbox' : 'vault'}</button>
+				</div>
+			{/if}
+			<!-- vividn, 2026-12-07: «at the bottom put "<check> sync chain protected with your passkey" and a <manage> button
+			     which let's you do admin operations» (da_jo4qko08); with no admin, Manage offers to protect it. -->
+			{#if cur.chain}
+				<div class="actions protect" data-db={db} data-protected={cur.admins?.length ? 'yes' : 'no'}>
+					<span>{cur.admins?.length ? '✓ sync chain protected with your passkey' : '⚠ not protected: any device can add devices'}</span>
+					<button type="button" class="command" use:act={'open'} onclick={() => (managing = true)}>Manage</button>
+				</div>
+				{#if managing}
+					<Sheet title="Manage sync chain" open data-manage onclose={() => (managing = false)}>
+						<div class="actions chain" data-db={db}>
+							{#if cur.admins?.length}
+								<span>Its admins: only they add, expel or rename devices, each act asking a passkey of theirs.</span>
+								{#each cur.admins as a (a.key)}
+									<button type="button" class="command admin" use:act={cur.admins.length === 1 ? 'open' : 'run'} disabled={busy} aria-label="remove {a.label}" onclick={() => removeAdmin(cur, a)}
+										>{a.label} ×</button
+									>
+								{/each}
+								<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => addAdmin(cur)}>Add passkey</button>
+							{:else}
+								<span>Not protected: any device of the chain can add, expel or rename devices. Protect it with your passkey, and each of those acts asks it.</span>
+								{#if $account}
+									<button type="button" class="command login-key" use:act={'open'} disabled={busy} onclick={() => useLoginKey(cur)}>Use login key as admin</button>
+								{:else}
+									<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => addAdmin(cur)}>Add admin</button>
+								{/if}
+							{/if}
+						</div>
+						<p class="quiet">Remove a device, change what it may do or rename it: tap its name or its cell in the grid.</p>
+						{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+					</Sheet>
+				{/if}
 			{/if}
 		{/if}
 	</div>
@@ -1559,9 +1586,37 @@
 		border: 2px solid var(--error);
 		border-radius: 50%;
 	}
-	.links .dot[data-on='true'] {
+	.links .dot[data-on='true'],
+	.links [data-relay='connected'] .dot.state {
 		background: var(--synced);
 		border-color: var(--synced);
+	}
+	/* The relay's own dot: green connected, red not, gray paused or off (da_xjct6cm1). */
+	.links .dot.state {
+		background: var(--error);
+	}
+	.links :is([data-relay='paused'], [data-relay='off']) .dot.state {
+		background: var(--muted);
+		border-color: var(--muted);
+	}
+	.logs-button {
+		position: relative;
+	}
+	.logs-button .alarm {
+		margin-left: 0.3em;
+		color: var(--error);
+		font-weight: bold;
+	}
+	.account .head-icon {
+		width: 1.3em;
+		height: 1.3em;
+		fill: none;
+		stroke: var(--ink);
+		stroke-width: 2;
+	}
+	.logs li {
+		padding: 0.15rem 0;
+		border-bottom: 1px solid var(--rule);
 	}
 	form.settings .name {
 		display: flex;
@@ -1584,14 +1639,10 @@
 	.state {
 		white-space: nowrap;
 	}
-	.kind,
-	.label {
+	.kind {
 		margin-left: 0.4rem;
 		font-size: 0.8em;
 		color: var(--muted);
-	}
-	.label {
-		margin: 0.6rem 0 0;
 	}
 	.synced {
 		color: var(--synced);
@@ -1621,10 +1672,11 @@
 		margin-top: 0.6rem;
 	}
 	.account {
-		margin: 0 0 0.6rem;
+		margin: 0.6rem 0;
 	}
+	/* Beside the head icon, the buttons under them. */
 	.account .intro {
-		flex: 1 1 100%;
+		flex: 1 1 calc(100% - 2em);
 	}
 	.chain span {
 		flex: 1 1 100%;

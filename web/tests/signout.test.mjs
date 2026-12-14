@@ -47,12 +47,13 @@ async function signedInAsAdmin(app) {
 	}, key);
 }
 
-/** Home's «Account» pressed, which opens Account & Sync, and its «Sign out» there: what unfolds. */
+/** Home's «Account» pressed, which opens Account & Sync, and its «Sign out» there: the modal it opens. */
 async function openSheet(app) {
 	await app.page.evaluate(() => window.datum.shell.open('welcome'));
 	await app.page.locator('.host.welcome').getByRole('button', { name: 'Account', exact: true }).click();
 	await app.page.locator(ACCOUNT).getByRole('button', { name: 'Sign out', exact: true }).click();
-	const sheet = app.page.locator(`${WIDGET} [data-sign-out]`);
+	// In a modal of its own (da_xjct6cm1), both ways out in it.
+	const sheet = app.page.locator(`${WIDGET} dialog[data-sign-out-sheet][open] [data-sign-out]`);
 	await sheet.locator('[data-out="keep"]').waitFor();
 	return sheet;
 }
