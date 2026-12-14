@@ -89,7 +89,8 @@ export class Node {
      */
     redeemPending(): Promise<string>;
     /**
-     * Serve `pending`; its report, as JSON.
+     * Serve `pending`; its report, as JSON. A session refused as busy
+     * fails with `busy` set on its error: no failure (da_immyclv1).
      */
     serve(pending: Pending): Promise<string>;
     /**
@@ -168,15 +169,15 @@ export interface InitOutput {
     readonly intounderlyingsource_cancel: (a: number) => void;
     readonly intounderlyingsource_pull: (a: number, b: number) => number;
     readonly ring_core_0_17_14__bn_mul_mont: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly __wasm_bindgen_func_elem_15449: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_15451: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_6742: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_4227: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_8448: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_6541: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_7651: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_7712: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_15305: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_15457: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_15459: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_6747: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_4232: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_8456: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_6546: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_7656: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_7717: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_15313: (a: number, b: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number) => void;
