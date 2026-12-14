@@ -329,8 +329,10 @@ export const ALIASES: Record<string, string> = {
 	track: 'setup',
 	// The premade tab was setup's catalog for a while (da-36whg), and is again (da-asgtm).
 	premade: 'setup',
-	// The tutorial's first tab was `introduction` until da-uzyih.4898 (vividn: «make the name of the tab intro»).
-	introduction: 'intro'
+	// The tutorial's first tab was `introduction` until da-uzyih.4898 (vividn: «make the name of the tab intro»), and
+	// `intro` until da_26ge15ui made it Home.
+	introduction: 'home',
+	intro: 'home'
 };
 
 /**
@@ -485,6 +487,8 @@ export interface Lesson {
 	title: string;
 	/** A game's field kind, as the setup widget names it (`VERBS`' `what`), and its tab's name (`gameTitle`). */
 	shape?: string;
+	/** Its tab's name where it is no game's shape (`gameTitle`). */
+	tab?: string;
 	/** The fields its game's Reset ends the active states of: the lesson's own, by name (`coffee` …). */
 	fields: string[];
 	/** What a game's shape of data is, after its glyph and name (`lessonText`). */
@@ -504,7 +508,9 @@ export interface Lesson {
  * scene logs (da-uzyih.4865, .4866, .4867).
  */
 export const LESSONS: Lesson[] = [
-	{ name: 'intro', title: 'Introduction', fields: [] },
+	// Home, laid out as datum's (da_26ge15ui, vividn, 2026-12-14: «change the tutorial introduction to be similar to the
+	// main home screen»): datum's Home widget, which in this database offers `TUTORIAL_SECTIONS`.
+	{ name: 'home', title: 'Home', tab: 'Home', fields: [] },
 	// Each game's heading is its scene (da-83y6w, vividn, 2026-11-09: «let's title the first tab "Moments in a
 	// Café"», «let's retitle the other's too: "turn the TV off" "change of scenery"»), its tab its shape (`gameTitle`).
 	{
@@ -610,9 +616,23 @@ const withNowview = (lesson: Lesson, { name, fields } = lesson): Layout => ({
  * tab titles in the tutorial (so what appears on the tabs, leave the headings as they are): moment, on/off, change»);
  * none for another lesson, whose tab is its layout's name.
  */
-export const gameTitle = (name: string): string | undefined => LESSONS.find((l) => l.name === name && l.fields.length)?.shape;
+export const gameTitle = (name: string): string | undefined => {
+	const lesson = LESSONS.find((l) => l.name === name);
+	return lesson?.tab ?? (lesson?.fields.length ? lesson.shape : undefined);
+};
+
+/**
+ * The tutorial Home's sections, each a big button opening its first lesson, in the place and style of datum's «Start
+ * tracking» (da_26ge15ui, vividn, 2026-12-14: «as we develop the tutorial further, we can have separate sections, which
+ * have their own bigger buttons for now the main CTA button can be "Lesson 1: Moments in a Café"»).
+ */
+export const TUTORIAL_SECTIONS: { title: string; opens: string }[] = [{ title: 'Lesson 1: Moments in a Café', opens: 'moment' }];
 
 /** Each lesson's tab: the `tutorial` widget on its page, alone but for the games, five panes, their words `text` widgets (da-s80xg), the game the `game` kind's (the moment lesson's, da-nl1co, «On and off»'s, da-rru2t, and the change lesson's, da-6xeqy). */
 export const TUTORIAL_LAYOUTS: Layout[] = LESSONS.map((lesson) =>
-	lesson.fields.length ? withNowview(lesson) : only(lesson.name, 'tutorial', { lesson: lesson.name })
+	lesson.fields.length
+		? withNowview(lesson)
+		: lesson === LESSONS[0]
+			? inputless(only(lesson.name, 'welcome'))
+			: only(lesson.name, 'tutorial', { lesson: lesson.name })
 );

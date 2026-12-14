@@ -184,7 +184,7 @@ test('«Reset the tutorial» purges it, clears the CLI, and sets it up as a firs
 			const layouts = JSON.parse((await app.run(['tail', 'layout', '--json', '-n', '50'])).stdout).rows;
 			assert.deepEqual(layouts.map((r) => r.data.name).sort(), [...LESSON_NAMES].sort(), 'each tab installed once');
 			assert.deepEqual(await tabs(page), LESSON_NAMES);
-			assert.equal(await front(page), 'intro');
+			assert.equal(await front(page), 'home');
 
 			// Anywhere else, the reset is refused and purges nothing.
 			await viaSwitcher(page, 'datum', null);
@@ -200,7 +200,7 @@ test('«Reset the tutorial» purges it, clears the CLI, and sets it up as a firs
 });
 
 // da-uzyih.4913: a reset that fails says why under its button, and the tutorial is left as it was. The refusal
-// made before any command runs shows nowhere else: here the query names another database under a mounted Introduction.
+// made before any command runs shows nowhere else: here the query names another database under a mounted Home.
 test('a «Reset the tutorial» that is refused says so under the button and purges nothing', async () => {
 	await withApp(
 		async (app) => {
@@ -212,7 +212,7 @@ test('a «Reset the tutorial» that is refused says so under the button and purg
 			await page.evaluate(() => history.replaceState(history.state, '', '?db=datum'));
 			const button = page.getByRole('button', { name: 'Reset the tutorial', exact: true });
 			await button.click();
-			const alert = page.locator('.tutorial [role="alert"]');
+			const alert = page.locator('.home [role="alert"]');
 			await alert.waitFor();
 			assert.match(await alert.innerText(), /not reset: Only the tutorial database is reset/);
 			await button.and(page.locator(':enabled')).waitFor();

@@ -85,7 +85,7 @@ test('a fresh datum.day, its commands and its tutorial say no old word', async (
 			await ready(page);
 			assert.deepEqual(
 				await tabs(page).allInnerTexts(),
-				['intro', 'moment', 'on/off', 'change', 'input-bar', 'tabs'],
+				['Home', 'moment', 'on/off', 'change', 'input-bar', 'tabs'],
 				'the lessons, each game named by its shape (da-je8ju)'
 			);
 			found.push(...(await everyTab(page)));

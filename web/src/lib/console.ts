@@ -144,7 +144,7 @@ export interface DatumConsole {
 	/** `datum help <name>` in the Help place, as the Help button opens it (da-efruz). */
 	help(name?: string): Promise<void>;
 	/**
-	 * The tutorial's lessons (da-6cvrd), the very objects its tabs read, a game's Reset, which ends the active states of the fields it is given (da-uzyih.4864), and the Introduction's reset, refused outside the tutorial (da-uzyih.4893).
+	 * The tutorial's lessons (da-6cvrd), the very objects its tabs read, a game's Reset, which ends the active states of the fields it is given (da-uzyih.4864), and Home's reset, refused outside the tutorial (da-uzyih.4893).
 	 * `cafe` is the occur lesson's scene (da-nl1co) and `house` the switch lesson's (da-uzyih.4867), each: `round.seed` its next round (null, a fresh one each), `scene` what a seed scripts. `den` is «On and off»'s round, which a test shortens (da-rru2t).
 	 */
 	tutorial: { lessons: Lesson[]; startOver(fields: string[]): Promise<void>; reset(): Promise<void>; cafe: typeof cafe; house: typeof house; den: Round };

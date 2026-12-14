@@ -953,7 +953,9 @@ A command's page leads with what it does; its usage and options are folded under
 - **Docs** opens datum's docs here, in the page.
 - **Integrate with AI** gives a prompt and a code for an AI agent to help with your data, or to track itself.
 - **Account** signs in, to sync between your devices, or out.
-- **Why track?** says what logging by hand gives you.`,
+- **Why track?** says what logging by hand gives you.
+
+In the tutorial's database it is the tutorial's Home: **Back to datum**, a button for each lesson to start at, and **Reset the tutorial**.`,
 		tour: [
 			{ at: WHOLE, say: 'Home: this database, and where to start.' },
 			{ at: '[data-open="setup"]', say: 'Start tracking opens setup, to pick what to track first.' },
@@ -1173,13 +1175,13 @@ A run takes the logging commands alone; any other line, \`delete\` or \`db\` amo
 	// where its tabs carry one each. Legible at a heading and two lines; its
 	// fields part draws the collect widget, and is legible where that is.
 	tutorial: {
-		meta: meta('tutorial', 'tutorial', { lesson: 'intro' }),
+		meta: meta('tutorial', 'tutorial', { lesson: 'home' }),
 		component: TutorialWidget,
 		guide: `A lesson of the tutorial, which has a database of its own: its text, or, in a game's tab, the game itself. A game's title and what its kind of data is, over its nowview, and what just happened, under its collect, are text widgets.
 
 ## The lessons
 
-The Introduction, then a game for a moment, for on/off, and for a change, then the bar and tabs. **Next** at the foot of each goes to the next. The Introduction's **Leave tutorial** goes back to the database you came from and shows you its switcher; its **where?** shows where to go back to your own database, datum; **Reset the tutorial** empties the tutorial's database and puts its tabs back, to start again.`,
+Home, then a game for a moment, for on/off, and for a change, then the bar and tabs. **Next** at the foot of each goes to the next. Home is datum's Home in the tutorial's database: its **Lesson 1** opens the first game, **Back to datum** goes back to the database you came from and shows you its switcher, and **Reset the tutorial** empties the tutorial's database and puts its tabs back, to start again.`,
 		db: TUTORIAL_DB,
 		tour: [
 			{ at: WHOLE, say: 'A lesson of the tutorial, in a database of its own.' }

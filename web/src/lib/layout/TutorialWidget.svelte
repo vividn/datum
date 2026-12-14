@@ -4,21 +4,10 @@
 	logs stays: its box's Reset ends the game's states and deletes
 	nothing.
 
-	The Introduction says what the tutorial is and, plainly, how to
-	get back (vividn, 2026-10-19: «make sure to indicate on the first page how
-	to switch back to the "datum" database»): the switcher is the database's
-	name in the bottom bar. Its first paragraph says so, and its «where?»
-	sends an arrow down to it and POINTS AT it for a moment — a ring
-	(`data-point-at` on the root, Brand.svelte's style) — and nothing rings
-	it until asked (da-uzyih.4869, vividn, 2026-10-27: «It doesn't need to be
-	constantly flashing like right now»). Its end goes on, to the next tab
-	(da-uzyih.4871, vividn, 2026-10-27: «a button to continue to the next tab
-	rather than go back to datum»), as every lesson's does but the last's
-	(da-uzyih.4892, vividn, 2026-10-28: «advancement buttons at the bottom of
-	every page on the tutorial like there is on the introduction»). Under
-	that, the Introduction's last button resets the tutorial
-	(`resetTutorial`, shell.ts; da-uzyih.4893, vividn, 2026-10-28: «add a
-	button at the bottom of the introduction page "reset the tutorial"»).
+	The first lesson, Home, is datum's Home widget in the tutorial's database
+	(WelcomeText.svelte, da_26ge15ui), which this kind still draws for a tab saved
+	before, whose lesson was the Introduction. Each other lesson ends on a button
+	to the next (da-uzyih.4892), but the last.
 
 	A lesson with no fields is a page of text, with nothing to start over.
 
@@ -32,108 +21,38 @@
 	`'discuss'` (`lessonText`), a tab a reader saved before shadowing the
 	shipped one. The game scores what is logged, whatever logged it
 	(`roundOf`).
-
-	Under its heading, «Leave tutorial» (da-vlok0, vividn, 2026-12-06: «let's
-	add a leave tutorial button on the welcome screen of the tutorial, and
-	also make it more obvious that you can change dbs»): back to the database
-	this tab came from, and a tour there ringing the switcher (`leaveTutorial`,
-	tour.ts).
 -->
 <script lang="ts">
-	import { onDestroy } from 'svelte';
 	import { act } from '#lib/act.ts';
 	import Pane from '#lib/Pane.svelte';
 	import { lessonNamed } from '#lib/tutorial.ts';
-	import { leaveTutorial, SWITCHER } from '#lib/tour.ts';
 	import { LESSONS, lessonText } from './defaults.js';
-	import { open, resetTutorial } from './shell.js';
+	import { open } from './shell.js';
 	import GameWidget from './GameWidget.svelte';
 	import CollectPane from './CollectPane.svelte';
 	import TextWidget from './TextWidget.svelte';
+	import WelcomeText from './WelcomeText.svelte';
 
 	let { settings = {} }: { settings?: Record<string, unknown> } = $props();
 
 	const lesson = $derived(lessonNamed(settings.lesson) ?? LESSONS[0]);
-	const intro = $derived(lesson === LESSONS[0]);
 	const next = $derived(LESSONS[LESSONS.indexOf(lesson) + 1]);
 
 	/** A game's pane: its fields, its words as a tab saved before had them, or the game itself. */
 	const part = $derived(lesson.fields.length ? settings.part : undefined);
-
-	let resetting = $state(false);
-	/** Why the last reset failed, said under its button: a refusal before any command runs shows nowhere else (da-uzyih.4913). */
-	let failed = $state('');
-	const reset = (): void => {
-		resetting = true;
-		failed = '';
-		resetTutorial()
-			.catch((e) => (failed = e instanceof Error ? e.message : String(e)))
-			.finally(() => (resetting = false));
-	};
-
-	let pointing: ReturnType<typeof setTimeout> | undefined;
-	/** The arrow in flight, on `document.body`, outside the component: gone with it, or with the next «where?». */
-	let falling: HTMLElement | undefined;
-	const unpoint = (): void => {
-		clearTimeout(pointing);
-		falling?.remove();
-		delete document.documentElement.dataset.pointAt;
-	};
-	onDestroy(unpoint);
-
-	/** «where?»: ring the switcher for a moment, an arrow falling to it first where motion is welcome. */
-	function where(event: MouseEvent): void {
-		unpoint();
-		document.documentElement.dataset.pointAt = 'switcher';
-		pointing = setTimeout(unpoint, 2400);
-		const brand = document.querySelector(SWITCHER);
-		if (!brand || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-		const from = (event.currentTarget as Element).getBoundingClientRect();
-		const to = brand.getBoundingClientRect();
-		const arrow = (falling = document.body.appendChild(document.createElement('span')));
-		arrow.className = 'point-arrow';
-		arrow.textContent = '↓';
-		arrow.setAttribute('aria-hidden', 'true');
-		const x = to.left + to.width / 2;
-		arrow
-			.animate(
-				[
-					{ transform: `translate(${x}px, ${from.bottom}px) translate(-50%, 0)`, opacity: 0 },
-					{ opacity: 1, offset: 0.15 },
-					{ transform: `translate(${x}px, ${to.top}px) translate(-50%, -100%)`, opacity: 1, offset: 0.8 },
-					{ transform: `translate(${x}px, ${to.top}px) translate(-50%, -100%)`, opacity: 0 }
-				],
-				{ duration: 1100, easing: 'ease-in' }
-			)
-			.finished.finally(() => arrow.remove());
-	}
 </script>
 
 {#if lesson.fields.length && !part}
 	<GameWidget {settings} />
 {:else if part === 'about' || part === 'discuss'}
 	<TextWidget text={lessonText(lesson, part)} />
+{:else if lesson === LESSONS[0]}
+	<WelcomeText />
 {:else}
 <Pane title={lesson.title}>
 	<div class="tutorial" class:fill={part === 'fields'}>
 		{#if part === 'fields'}
 			<CollectPane only={lesson.fields} showIgnored />
-		{:else if intro}
-			<h1>The tutorial</h1>
-			<button type="button" class="command leave" use:act={'open'} onclick={leaveTutorial}>Leave tutorial</button>
-			<p>
-				Welcome to datum's tutorial. This is a practice database of its own. Nothing you log here reaches your own data, and it never syncs.
-				Notice how the page changed colors? Different dbs have different background colors so you always know where you are.
-			</p>
-			<p>
-				Move through the tutorial by swiping between its tabs, or tapping them above. Each tab teaches you how to use datum to collect
-				and analyze data on your life.
-			</p>
-			<p>
-				To leave the tutorial, use the menu at the bottom to go to another database
-				(<button type="button" class="where" onclick={where}>where?</button>): tap its name, <b>tutorial</b>, and
-				choose <b>datum</b>, your own. You can also make new databases as you like. Come back the same way; what you did here is kept.
-			</p>
 		{:else if !lesson.fields.length}
 			<h1>{lesson.title}</h1>
 			{#if lesson.name === 'input-bar'}
@@ -163,10 +82,6 @@
 				>Next: {next.title}</button
 			>
 		{/if}
-		{#if intro}
-			<button type="button" class="command reset" use:act={'run'} disabled={resetting} onclick={reset}>Reset the tutorial</button>
-			{#if failed}<p class="error" role="alert">The tutorial was not reset: {failed}</p>{/if}
-		{/if}
 	</div>
 </Pane>
 {/if}
@@ -193,7 +108,6 @@
 		font-size: 1.4rem;
 	}
 
-	b,
 	code {
 		color: var(--ink-bright);
 	}
@@ -202,49 +116,12 @@
 		padding-inline-start: 1.4rem;
 	}
 
-	/* «where?» reads as a link in the sentence; it acts on this page, so it is a button. */
-	button.where {
-		padding: 0;
-		border: none;
-		background: none;
-		color: var(--accent-bright);
-		font: inherit;
-		text-decoration: underline;
-		cursor: pointer;
-	}
-
-	/* The arrow «where?» drops, on the body: no pane's box clips or offsets it. */
-	:global(.point-arrow) {
-		position: fixed;
-		inset: 0 auto auto 0;
-		z-index: 1000;
-		color: var(--accent-bright);
-		font-size: 1.6rem;
-		line-height: 1;
-		pointer-events: none;
-	}
-
 	button.command {
 		border-color: var(--accent);
 		color: var(--ink-bright);
 	}
 
-	button.leave {
-		display: block;
-		margin-block: 0.2rem 0.6rem;
-	}
-
 	button.next {
 		margin-block: 0.8rem 0.5rem;
-	}
-
-	button.reset {
-		display: block;
-		margin-block: 1.6rem 0.5rem;
-	}
-
-	/* A line of words, so the bar's lighter red rather than `--error` (RootBar.svelte). */
-	.error {
-		color: #ff7b7b;
 	}
 </style>

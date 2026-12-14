@@ -959,11 +959,12 @@ describe('PICKABLE ⊆ BUILTIN', () => {
 		// it, da-6xeqy), and a game's about over the nowview, its game the game
 		// widget (da-2chdp), and under it the collect widget filtered to its
 		// fields, the ignored shown (da-uzyih.4908, da-2s9im), at three rows (da-je8ju), then its discussion (da-zb1dr),
-		// none a built-in's name. A game's about and discussion are text widgets of its words (da-s80xg).
+		// none a built-in's name. A game's about and discussion are text widgets of its words (da-s80xg). The first, Home,
+		// is datum's Home widget, the welcome kind (da_26ge15ui).
 		const lessonsIn = (node) =>
 			!node || typeof node !== 'object'
 				? []
-				: ['tutorial', 'game', 'widgetbar', 'text'].includes(node.kind)
+				: ['tutorial', 'game', 'widgetbar', 'text', 'welcome'].includes(node.kind)
 					? [{ kind: node.kind, ...node.settings }]
 					: Object.values(node).flatMap(lessonsIn);
 		assert.deepEqual(TUTORIAL_LAYOUTS.map((l) => l.name), LESSONS.map((l) => l.name));
@@ -981,7 +982,9 @@ describe('PICKABLE ⊆ BUILTIN', () => {
 						{ kind: 'widgetbar', fields, showIgnored: true, rows: 3 },
 						{ kind: 'text', text: lessonText(of, 'discuss') }
 					]
-				: [lesson];
+				: tree === TUTORIAL_LAYOUTS[0]
+					? [{ kind: 'welcome' }]
+					: [lesson];
 			assert.deepEqual(lessonsIn(tree.root), lessons);
 			// A game's tab is taller than the screen (da-zb1dr), a page of text fits one: a game's play fills the screen
 			// but where the discussion's top shows (da-44yfo), the intro in it and the discussion under it their text's

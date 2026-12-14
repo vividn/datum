@@ -833,7 +833,7 @@ laid out the same way.
   the third of four root tabs (da-u7vz8, da-uzi5x, `fresh` in `shell.ts`):
   `welcome`, a widget saying what datum is in a line and pointing at the
   tutorial, the docs and the source (short since da-uzyih.19; what it taught
-  is the tutorial's Introduction, `Basics.svelte`), `setup`, the setup
+  was the tutorial's Introduction, its Home since da_26ge15ui), `setup`, the setup
   widget (da-rgyq8; `track` and `field` open it), `collect`, that page, and
   `dayview`, the day strip alone; the one live store is
   `current.ts` (`layout` + `apply`), which the header's save/restore

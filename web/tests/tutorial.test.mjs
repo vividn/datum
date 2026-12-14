@@ -2,7 +2,7 @@
 // the welcome's «Tutorial» button switches to.
 //
 // The bead's own «done when», on a phone and a fresh datum.day: the tap
-// recolors the app, the Introduction shows the way back, going back lands
+// recolors the app, Home shows the way back, going back lands
 // on «datum» untouched — no tutorial entry in it, and its own tabs — and a
 // second visit to «tutorial» keeps what was there. `sync` there is refused.
 //
@@ -30,7 +30,8 @@ test('the Tutorial button opens the tutorial database, and the way back leaves d
 			const { page } = app;
 			const home = await tabs(page);
 			const datumHue = await hue(page);
-			assert.deepEqual(home, ['Home', 'Fields', 'Collect', 'Analyze', 'Account & Sync'], 'a fresh datum.day opens on the welcome');
+			// `tabs` reads «Home» as the tutorial's `home`, whose tab says it too.
+			assert.deepEqual(home, ['home', 'Fields', 'Collect', 'Analyze', 'Account & Sync'], 'a fresh datum.day opens on the welcome');
 
 			await press(page, 'Tutorial', 'tutorial');
 			assert.equal(await db(page), 'tutorial');
@@ -40,15 +41,16 @@ test('the Tutorial button opens the tutorial database, and the way back leaves d
 			// tutorial (so what appears on the tabs, leave the headings as they are): moment, on/off, change»).
 			assert.deepEqual(
 				await page.locator('.root-bar [role="tab"]').allInnerTexts(),
-				['intro', 'moment', 'on/off', 'change', 'input-bar', 'tabs']
+				['Home', 'moment', 'on/off', 'change', 'input-bar', 'tabs']
 			);
 			for (const [tab, heading] of [['moment', 'Moments in a Café'], ['on-off', 'Turn the TV off'], ['change', 'Change of scenery']]) {
 				await lessonTab(page, tab).click();
 				await page.locator(`[data-pane="${tab}-about"] .text h4`, { hasText: heading }).waitFor();
 			}
-			await lessonTab(page, 'intro').click();
-			const named = await page.locator('section.pane').first().locator('p b').allInnerTexts();
-			assert.ok(named.includes('datum'), `the Introduction names the database to go back to: ${named}`);
+			// Home is datum's (da_26ge15ui): the database picker, naming this one, and no input bar.
+			await lessonTab(page, 'home').click();
+			await page.getByRole('button', { name: 'database: tutorial — pick a database', exact: true }).waitFor();
+			assert.equal(await page.locator('.prompt-bar').isVisible(), false, 'no input bar on Home');
 
 			// Practice, and the refusal: the kit says the database never syncs.
 			assert.equal((await app.run(['occur', 'practice'])).code, 0);
@@ -66,7 +68,7 @@ test('the Tutorial button opens the tutorial database, and the way back leaves d
 			// Each database's open tabs are its own, both ways and over a reload (vividn, 19:13: «tabs
 			// should be per database»).
 			assert.deepEqual(await tabs(page), home, "datum's tabs, not the tutorial's");
-			assert.equal(await front(page), 'Home');
+			assert.equal(await front(page), 'home');
 			await app.reload();
 			assert.deepEqual(await tabs(page), home, "a reload keeps datum's");
 
@@ -86,7 +88,7 @@ test('the Tutorial button opens the tutorial database, and the way back leaves d
 			assert.deepEqual(await tabs(page), LESSON_NAMES, "a reload keeps the tutorial's");
 			assert.equal(await front(page), 'moment');
 
-			// And the way the Introduction teaches, the switcher, there and back.
+			// And the way Home's picker shows, the switcher, there and back.
 			await viaSwitcher(page, 'datum', null);
 			assert.deepEqual(await tabs(page), home);
 			await viaSwitcher(page, 'tutorial', 'tutorial');
@@ -119,40 +121,10 @@ test('a tutorial whose tabs are current still gets a kit field it lacks, at the 
 	);
 });
 
-// da-uzyih.4869, vividn, 2026-10-27: «the first paragraph should mention how to switch back to the main database.
-// Like: ues the menu at the bottom to switch databases to leave the tutorial (where?) where is a link that animates
-// an arrow to the bottom and highlights the switching menu. It doesn't need to be constantly flashing like right now».
-// vividn's own rewording (da-uzyih.4898) puts it after the welcome and how to move through the tabs.
-test('the Introduction says how to leave, and «where?» rings the switcher for a moment, not before', async () => {
-	await withApp(
-		async ({ page }) => {
-			await press(page, 'Tutorial', 'tutorial');
-			const leave = page.locator('section.pane').first().locator('p', { has: page.getByRole('button', { name: 'where?' }) });
-			// It names the database to leave and the one to choose, and holds «where?», clicked below.
-			assert.deepEqual(await leave.locator('b').allInnerTexts(), ['tutorial', 'datum']);
-			const brand = page.getByRole('button', { name: /choose a database/ });
-			const ring = () => brand.evaluate((b) => getComputedStyle(b).outlineStyle);
-			assert.equal(await ring(), 'none', 'nothing rings the switcher before «where?»');
-			assert.equal(await page.evaluate(() => document.documentElement.dataset.pointAt), undefined);
-
-			await leave.getByRole('button', { name: 'where?', exact: true }).click();
-			assert.equal(await page.evaluate(() => document.documentElement.dataset.pointAt), 'switcher');
-			assert.equal(await ring(), 'solid', 'the switcher is ringed after «where?»');
-			// The arrow falls to it, and is gone after.
-			await page.locator('.point-arrow').waitFor({ state: 'attached' });
-			await page.locator('.point-arrow').waitFor({ state: 'detached' });
-			// For a moment: the page's held clock does not hold timers.
-			await page.waitForFunction(() => document.documentElement.dataset.pointAt === undefined);
-			assert.equal(await ring(), 'none');
-		},
-		{ ...PHONE, home: null }
-	);
-});
-
 // da-vlok0, vividn, 2026-12-06, after watching a newcomer: «let's add a leave tutorial button on the welcome screen of the
 // tutorial, and also make it more obvious that you can change dbs … Maybe the leave tutorial button starts a little tour
-// about switching databases, that highlights the database switcher».
-test('«Leave tutorial», in sight on a phone, goes back to the database it came from and rings the switcher, each time', async () => {
+// about switching databases, that highlights the database switcher». da_26ge15ui made it Home's «Back to datum».
+test('«Back to datum», in sight on a phone, goes back to the database it came from and rings the switcher, each time', async () => {
 	await withApp(
 		async ({ page }) => {
 			// The bar's switcher, or Home's own where the bar is not drawn (da_ny50xf4t).
@@ -167,14 +139,14 @@ test('«Leave tutorial», in sight on a phone, goes back to the database it came
 				});
 			/** Leave by the button, in sight with nothing scrolled, landing on `to`; the switcher's tour there, gone on «done». */
 			const leave = async (to) => {
-				const button = page.getByRole('button', { name: 'Leave tutorial', exact: true });
+				const button = page.getByRole('button', { name: 'Back to datum', exact: true });
 				await button.waitFor();
 				const inSight = await button.evaluate((b) => {
 					const r = b.getBoundingClientRect();
-					return r.bottom <= innerHeight && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b;
+					return r.bottom <= innerHeight && b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
 				});
 				assert.ok(inSight, 'the button is in sight, not under the bar or past the fold');
-				await press(page, 'Leave tutorial', to);
+				await press(page, 'Back to datum', to);
 				const { say } = await until(stop, (s) => s.round);
 				assert.match(say, /database/);
 				assert.match(say, /tutorial/);
@@ -194,29 +166,26 @@ test('«Leave tutorial», in sight on a phone, goes back to the database it came
 	);
 });
 
-test('«Leave tutorial» from a tutorial opened by its address goes to datum', async () => {
+test('«Back to datum» from a tutorial opened by its address goes to datum', async () => {
 	await withApp(
 		async ({ page }) => {
-			await press(page, 'Leave tutorial', null);
+			await press(page, 'Back to datum', null);
 			await page.locator('.tour .ring').waitFor();
 		},
 		{ ...PHONE, query: '?db=tutorial' }
 	);
 });
 
-// da-uzyih.4871, vividn, 2026-10-27: «on the introduction at the bottom, but a button to continue to the next tab
-// rather than go back to datum, maybe with a little let's learn a bit more about each shape line».
-// da-uzyih.4908: the next tab is the café; the shapes are docs/basics.md.
-test('the Introduction ends on the next tab, the café, and not on the way back to datum', async () => {
+// da_26ge15ui, vividn, 2026-12-14: «for now the main CTA button can be "Lesson 1: Moments in a Café"», in the place and
+// style of datum's «Start tracking».
+test('Home\'s «Lesson 1: Moments in a Café» opens the moment lesson', async () => {
 	await withApp(
 		async ({ page }) => {
 			await press(page, 'Tutorial', 'tutorial');
-			assert.equal(await front(page), 'intro');
-			const intro = page.locator('section.pane').first();
-			// Its one way on is the next tab: no way back.
-			await intro.getByRole('button', { name: 'where?', exact: true }).waitFor();
-			assert.equal(await intro.locator('.tutorial').getByRole('button', { name: /back/i }).count(), 0);
-			await intro.getByRole('button', { name: 'Next: Moments in a Café', exact: true }).click();
+			assert.equal(await front(page), 'home');
+			const lesson = page.getByRole('button', { name: 'Lesson 1: Moments in a Café', exact: true });
+			assert.ok(await lesson.evaluate((b) => b.classList.contains('track')), "in Start tracking's style");
+			await lesson.click();
 			await until(() => front(page), (f) => f === 'moment');
 			await page.locator('[data-pane="moment-lesson"] .game').waitFor();
 			assert.equal(await db(page), 'tutorial', 'the same database, another tab');
@@ -228,25 +197,22 @@ test('the Introduction ends on the next tab, the café, and not on the way back 
 
 // da-uzyih.4892, vividn, 2026-10-28: «add advancement buttons at the bottom of every page on the tutorial like there
 // is on the introduction. "Next: on/off"». Each names the next lesson as its tab does (da-83y6w).
-test('every lesson ends on a button to the next, from the Introduction to the last, which has none', async () => {
+test('every lesson after Home ends on a button to the next, to the last, which has none', async () => {
 	await withApp(
 		async ({ page }) => {
 			await press(page, 'Tutorial', 'tutorial');
-			const labels = ['Moments in a Café', 'Turn the TV off', 'Change of scenery', 'The input bar', 'Tabs and widgets'];
+			await page.getByRole('button', { name: 'Lesson 1: Moments in a Café', exact: true }).click();
+			const labels = ['Turn the TV off', 'Change of scenery', 'The input bar', 'Tabs and widgets'];
 			for (const [i, label] of labels.entries()) {
-				assert.equal(await front(page), LESSON_NAMES[i]);
+				await until(() => front(page), (f) => f === LESSON_NAMES[i + 1]);
 				const next = page.getByRole('button', { name: `Next: ${label}`, exact: true });
-				// The Introduction's Next has its reset under it (da-uzyih.4893), and nothing after that. A game's is the last
-				// line of its discussion's text, an action link there (da-s80xg).
-				const atEnd = await next.evaluate((b, intro) => {
-					if (intro) return b.parentElement.classList.contains('tutorial') && b.nextElementSibling?.textContent === 'Reset the tutorial' && !b.nextElementSibling.nextElementSibling;
-					return !b.nextElementSibling && !!b.closest('.tutorial, .text')?.lastElementChild.contains(b);
-				}, i === 0);
-				assert.ok(atEnd, `${LESSON_NAMES[i]} ends on the next lesson, ${label}`);
+				// A game's is the last line of its discussion's text, an action link there (da-s80xg).
+				const atEnd = await next.evaluate((b) => !b.nextElementSibling && !!b.closest('.tutorial, .text')?.lastElementChild.contains(b));
+				assert.ok(atEnd, `${LESSON_NAMES[i + 1]} ends on the next lesson, ${label}`);
 				await next.click();
 				await page.waitForFunction(
 					(name) => document.querySelector('.root-bar [role="tab"][aria-selected="true"]')?.textContent.trim() === name,
-					tabLabel(LESSON_NAMES[i + 1])
+					tabLabel(LESSON_NAMES[i + 2])
 				);
 			}
 			assert.equal(await front(page), 'tabs');
@@ -256,39 +222,15 @@ test('every lesson ends on a button to the next, from the Introduction to the la
 	);
 });
 
-// Under reduced motion the ring comes alone, without the arrow, and does not pulse.
-test('«where?» under reduced motion rings the switcher with no arrow', async () => {
-	await withApp(
-		async ({ page }) => {
-			await press(page, 'Tutorial', 'tutorial');
-			await page.getByRole('button', { name: 'where?', exact: true }).click();
-			const brand = page.getByRole('button', { name: /choose a database/ });
-			assert.deepEqual(await brand.evaluate((b) => [getComputedStyle(b).outlineStyle, getComputedStyle(b).animationName]), [
-				'solid',
-				'none'
-			]);
-			assert.equal(await page.locator('.point-arrow').count(), 0);
-			// And it clears, as with motion.
-			await page.waitForFunction(() => document.documentElement.dataset.pointAt === undefined);
-			assert.equal(await brand.evaluate((b) => getComputedStyle(b).outlineStyle), 'none');
-		},
-		{ ...PHONE, home: null, reducedMotion: 'reduce' }
-	);
-});
-
 // da-uzyih.19, vividn, 2026-10-22: «A lot of the information on the welcome screen should go inside the tutorial
 // welcome screen instead». da-uzyih.4908, vividn, 2026-10-29: «Let's remove the "first of all" section … The first 3
 // paragraphs are fine, but then we should transition to the cafe»: why keep data, the terms and the shapes are
 // docs/basics.md, and no tab holds them.
-test('the Introduction is its three paragraphs and its way on; no tab holds why keep data, the terms or the shapes', async () => {
+test('no lesson holds why keep data, the terms or the shapes', async () => {
 	await withApp(
 		async ({ page }) => {
 			await press(page, 'Tutorial', 'tutorial');
-			const intro = page.locator('section.pane').first().locator('.tutorial');
-			await intro.getByRole('button', { name: 'Next: Moments in a Café', exact: true }).waitFor();
-			const parts = await intro.evaluate((root) => [...root.children].map((el) => (el.tagName === 'BUTTON' ? el.textContent.trim() : el.tagName)));
-			assert.deepEqual(parts, ['H1', 'Leave tutorial', 'P', 'P', 'P', 'Next: Moments in a Café', 'Reset the tutorial']);
-			for (const tab of LESSON_NAMES) {
+			for (const tab of LESSON_NAMES.slice(1)) {
 				await lessonTab(page, tab).click();
 				await until(() => front(page), (f) => f === tab);
 				// A game's words are text widgets (da-s80xg), its heading a small one.
@@ -306,9 +248,9 @@ test('the Introduction is its three paragraphs and its way on; no tab holds why 
 	);
 });
 
-// da-uzyih.4898: a tutorial opened before keeps its first tab, renamed; the tab it was on stays in front. da-uzyih.4908:
+// da-uzyih.4898: a tutorial opened before keeps its first tab, renamed (Home since da_26ge15ui); the tab it was on stays in front. da-uzyih.4908:
 // its shapes tab goes, and if it was in front, the café comes to the front. da-uzyih.4930: its occur tab is moment.
-test('a tutorial opened before: «introduction» is «intro», «occur» is «moment», «shapes» goes, and its front tab stays, the café for the shapes', async () => {
+test('a tutorial opened before: «introduction» and «intro» are «home», «occur» is «moment», «shapes» goes, and its front tab stays, the café for the shapes', async () => {
 	await withApp(
 		async ({ page }) => {
 			await press(page, 'Tutorial', 'tutorial');
@@ -316,7 +258,8 @@ test('a tutorial opened before: «introduction» is «intro», «occur» is «mo
 				[['introduction', 'occur', 'on-off', 'switch', 'input-bar', 'tabs'], 2, 'on-off'],
 				[['intro', 'shapes', 'occur', 'on-off', 'switch', 'input-bar', 'tabs'], 3, 'on-off'],
 				[['intro', 'shapes', 'occur', 'on-off', 'switch', 'input-bar', 'tabs'], 1, 'moment'],
-				[['intro', 'occur', 'on-off', 'switch', 'input-bar', 'tabs'], 1, 'moment']
+				[['intro', 'occur', 'on-off', 'switch', 'input-bar', 'tabs'], 1, 'moment'],
+				[['intro', 'occur', 'on-off', 'switch', 'input-bar', 'tabs'], 0, 'home']
 			]) {
 				await page.evaluate(
 					([names, active]) => localStorage.setItem('datum.layout.root.v1.tutorial', JSON.stringify({ names, active })),

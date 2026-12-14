@@ -10,6 +10,13 @@
 
 	Help's front page was these words until then; it has its own now
 	(HelpWidget.svelte), so Home's sections are Home's alone.
+
+	In the tutorial's database it is the tutorial's Home, its first tab
+	(da_26ge15ui, vividn, 2026-12-14: «rename intro to be "home" … just like
+	datum show the db picker … a "back to datum" button where the tutorial
+	button was»): «Back to datum» leaves it for the database this tab came
+	from, each of `TUTORIAL_SECTIONS` is a button where «Start tracking» is,
+	and «Reset the tutorial» starts it again (`resetTutorial`, shell.ts).
 -->
 <script lang="ts">
 	import { browser } from '$app/env';
@@ -19,13 +26,15 @@
 	import { act } from '#lib/act.ts';
 	import { clockSecondsLabel, now } from '#lib/clock.ts';
 	import { colorOf, currentDb } from '#lib/database.ts';
+	import { leaveTutorial } from '#lib/tour.ts';
 	import { openTutorial } from '#lib/tutorial.ts';
-	import { TUTORIAL_DB } from './defaults.js';
+	import { TUTORIAL_DB, TUTORIAL_SECTIONS } from './defaults.js';
 	import AiSheet from './AiSheet.svelte';
-	import { open, openPlace } from './shell.js';
+	import { open, openPlace, resetTutorial } from './shell.js';
 
 	const REPO = 'https://github.com/vividn/datum';
 	const db = browser ? currentDb() : '';
+	const inTutorial = db === TUTORIAL_DB;
 	let ai = $state(false);
 	let why = $state(false);
 	/** Each section's line describes it to a reader of names alone; a page may hold two Homes. */
@@ -40,45 +49,73 @@
 		ai: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',
 		account: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0z',
 		setup: 'M4 12h16M14 6l6 6-6 6',
+		leave: 'M20 12H4M10 6l-6 6 6 6',
+		reset: 'M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4',
 		why: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.5'
 	};
+
+	let resetting = $state(false);
+	/** Why the last reset failed, said under the sections: a refusal before any command runs shows nowhere else (da-uzyih.4913). */
+	let failed = $state('');
+	const reset = (): void => {
+		resetting = true;
+		failed = '';
+		resetTutorial()
+			.catch((e) => (failed = e instanceof Error ? e.message : String(e)))
+			.finally(() => (resetting = false));
+	};
+
+	type Section = { open: string; title: string; line?: string; filled?: boolean; main?: boolean; run: () => void };
 
 	/**
 	 * The sections, row by row: «Integrate with AI» is the modal it was since da-rlxux (vividn, 2026-10-21: «It should
 	 * be clear on the front page of datum.day that you can point your agent there»); Account opens the Account & Sync
 	 * tab (da_k4l1qvkr), its icon filled once signed in («for now it can just say signed in until the usernames are ready»).
 	 */
-	const sections: { open: string; title: string; line?: string; filled?: boolean; run: () => void }[] = $derived([
-		{ open: 'tutorial', title: 'Tutorial', line: 'Learn by playing', run: openTutorial },
-		{ open: 'account', title: 'Account', line: $account ? 'Signed in' : 'Sign in to sync between devices', filled: !!$account, run: () => void open('sync') },
-		{ open: 'docs', title: 'Docs', line: 'Read how it works', run: () => void openPlace('docs') },
-		{ open: 'setup', title: 'Start tracking', run: () => void open('setup') },
-		{ open: 'ai', title: 'Integrate with AI', line: 'Let an agent help', run: () => void (ai = true) },
-		{ open: 'why', title: 'Why track?', line: 'What it gives you', run: () => void (why = true) }
-	]);
+	const sections: Section[] = $derived(
+		inTutorial
+			? [
+					{ open: 'leave', title: 'Back to datum', line: 'Your own data', run: leaveTutorial },
+					...TUTORIAL_SECTIONS.map((s) => ({ open: s.opens, title: s.title, main: true, run: () => void open(s.opens) })),
+					{ open: 'reset', title: 'Reset the tutorial', line: 'Start again', run: reset }
+				]
+			: [
+					{ open: 'tutorial', title: 'Tutorial', line: 'Learn by playing', run: openTutorial },
+					{ open: 'account', title: 'Account', line: $account ? 'Signed in' : 'Sign in to sync between devices', filled: !!$account, run: () => void open('sync') },
+					{ open: 'docs', title: 'Docs', line: 'Read how it works', run: () => void openPlace('docs') },
+					{ open: 'setup', title: 'Start tracking', main: true, run: () => void open('setup') },
+					{ open: 'ai', title: 'Integrate with AI', line: 'Let an agent help', run: () => void (ai = true) },
+					{ open: 'why', title: 'Why track?', line: 'What it gives you', run: () => void (why = true) }
+				]
+	);
 </script>
 
 <div class="home selectable">
 	<div class="name">
 		<span class="clock">{clockSecondsLabel($now)}</span>
 		<Brand where="home" />
-		<p class="motto">Record your life, cultivate awareness, and confront the truth.</p>
+		<p class="motto">
+			{inTutorial ? 'Learn datum by playing. Nothing you log here reaches your own data, and it never syncs.' : 'Record your life, cultivate awareness, and confront the truth.'}
+		</p>
 	</div>
 	<!-- Row by row, two abreast at every width, «start tracking» on the right in the middle. -->
 	<nav class="sections" aria-label="home">
 		{#each sections as s (s.open)}
-			<!-- Each opens something, and wears the `›` that says so, but Start tracking: its arrow says it, with no line under its name. -->
-			<button type="button" class="command" data-open={s.open} aria-label={s.title} aria-describedby={s.line ? `${uid}-${s.open}` : undefined} class:track={s.open === 'setup'} use:act={s.open === 'setup' ? undefined : 'open'} onclick={s.run}>
-				<svg viewBox="0 0 24 24" aria-hidden="true" class:filled={s.filled} class:own={s.open === 'tutorial'} style:--hue={s.open === 'tutorial' ? tutorial.hue : undefined} style:--sat={s.open === 'tutorial' ? tutorial.sat : undefined}><path d={ICON[s.open]} /></svg><b
+			<!-- Each opens something, and wears the `›` that says so, but the main one, Start tracking: its arrow says it, with no line under its name. Reset runs. -->
+			<button type="button" class="command" data-open={s.open} aria-label={s.title} aria-describedby={s.line ? `${uid}-${s.open}` : undefined} class:track={s.main} use:act={s.main ? undefined : s.open === 'reset' ? 'run' : 'open'} disabled={s.open === 'reset' && resetting} onclick={s.run}>
+				<svg viewBox="0 0 24 24" aria-hidden="true" class:filled={s.filled} class:own={s.open === 'tutorial'} style:--hue={s.open === 'tutorial' ? tutorial.hue : undefined} style:--sat={s.open === 'tutorial' ? tutorial.sat : undefined}><path d={ICON[s.main ? 'setup' : s.open]} /></svg><b
 					>{s.title}</b
 				>{#if s.line}<span id="{uid}-{s.open}">{s.line}</span>{/if}
 			</button>
 		{/each}
 	</nav>
+	{#if failed}<p class="error" role="alert">The tutorial was not reset: {failed}</p>{/if}
+	{#if !inTutorial}
 	<footer>
 		<p>Local first. You own your data. Seamless sync between your devices. No one else sees or can access your data.</p>
 		<p>Datum is open source! (AGPL-3.0): <a href={REPO} target="_blank" rel="noopener">github.com/vividn/datum</a></p>
 	</footer>
+	{/if}
 </div>
 <AiSheet {db} bind:open={ai} />
 <!-- DRAFT, vividn's to write (da_2gugwb0d): «might talk about the benefits of manually tracking data on yourself, or
@@ -205,5 +242,11 @@
 
 	a {
 		color: var(--accent-bright);
+	}
+
+	/* A line of words, so the bar's lighter red rather than `--error` (RootBar.svelte). */
+	.error {
+		margin: 0;
+		color: #ff7b7b;
 	}
 </style>
