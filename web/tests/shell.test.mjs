@@ -1364,7 +1364,7 @@ describe('on a phone', () => {
 			assert.ok(row.scrolls, 'eight tabs did not overflow a phone');
 			assert.equal(new Set(row.tabs).size, 1, `the tabs wrapped: ${JSON.stringify(row.tabs)}`);
 			// One row of destinations, an icon over a word, at the foot under the bottom bar (da_ny50xf4t).
-			assert.ok(row.height < 96, `the root bar is ${row.height}px tall`);
+			assert.ok(row.height < 64, `the root bar is ${row.height}px tall`);
 			const under = await page.locator('.prompt-bar').boundingBox();
 			assert.ok(under.y + under.height <= row.top + 1, `the bottom bar ends at ${under.y + under.height}, under the root bar's top ${row.top}`);
 			for (const right of row.acts) assert.ok(right <= row.screen, `a control is off-screen at ${right}`);

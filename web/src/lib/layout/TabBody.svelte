@@ -89,11 +89,6 @@
 		 * lays out the box and not the layout in it again (da-1acrc).
 		 */
 		least?: { width: number; height: number } | undefined;
-		/**
-		 * A root tab with the input bar behind one without it (Home): it keeps the bar's room at its foot, so
-		 * it lands drawn at its height and the bar slides into the room (da_fnhwvum4).
-		 */
-		reserve?: boolean;
 		/** A root tab: behind, it is clipped rather than hidden or inert. */
 		kept?: boolean;
 		/** A root tab taller than the screen (da-py6pl): this many screens, the page scrolling. */
@@ -117,7 +112,6 @@
 		shy = 0,
 		least = undefined,
 		kept = false,
-		reserve = false,
 		tall = undefined,
 		still = false,
 		lit = false,
@@ -176,7 +170,6 @@
 	class:beside
 	class:grown={!active && shy < 0}
 	class:kept
-	class:reserve={!active && reserve}
 	class:still={still && !lit}
 	bind:this={body}
 	inert={(!active && !kept) || still}
@@ -208,9 +201,6 @@
 		position: absolute;
 		inset: 0;
 		padding: inherit;
-	}
-	.reserve {
-		bottom: var(--bar-room);
 	}
 	.behind:not(.kept) {
 		visibility: hidden;

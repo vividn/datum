@@ -599,7 +599,6 @@
 			{least}
 			{tall}
 			kept={pane.id === rootId}
-			reserve={pane.id === rootId && tab.input !== false && active.input === false}
 			still={!!$editing && !isSplit(content) && (content.kind !== EMPTY_KIND || fixed) && !(KINDS[content.kind]?.modifies && !fixed)}
 			lit={!fixed && !!$editing?.pane}
 		>

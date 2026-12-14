@@ -143,8 +143,6 @@ describe('the swipe strip', () => {
 		await withApp(
 			async ({ page }) => {
 				assert.equal(await shown(page), 'main');
-				// At its end: the taller root bar (da_fnhwvum4) leaves an iPhone 12 short of `main`'s floors.
-				await page.locator('.root > .content').evaluate((el) => (el.scrollTop = el.scrollHeight));
 				const [strip, bottom, main] = await Promise.all([
 					box(page, STRIP),
 					page.locator('.cell.collect .pane').first().boundingBox(),

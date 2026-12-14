@@ -216,11 +216,8 @@
 			{/if}
 		</main>
 
-		<!-- Slides up into the room a tab with it keeps, and down off Home (da_fnhwvum4). -->
-		<div class="foot-bar" class:gone={inputless} inert={inputless}>
-			<div class="veiled" inert={$besideBar}><BarLog /></div>
-			<div class="veiled"><PromptBar /></div>
-		</div>
+		<div class="veiled" class:gone={inputless} inert={$besideBar}><BarLog /></div>
+		<div class="veiled" class:gone={inputless}><PromptBar /></div>
 	</div>
 	<PlaceModal />
 </div>
@@ -299,8 +296,7 @@
 		   which is 0 shut and `--output-height` at the notch (#lib/log.ts).
 		   The dashboard is the page less the bar and less the log, so all
 		   three follow one number and none of them can disagree. */
-		--bar-room: calc(var(--input-height) + var(--shown, 0px) + var(--bar-rule));
-		--bar-height: var(--bar-room);
+		--bar-height: calc(var(--input-height) + var(--shown, 0px) + var(--bar-rule));
 		/* The palette's room over the bar where the output section does not give it (`main`, below), and
 		   so how far up the bar reaches: a sheet beside the bar stays over it (da-njt0f, Sheet.svelte). */
 		--palette-over: max(0px, var(--output-height) * var(--palette-room, 0) - var(--shown, 0px) - var(--log-height, 0px));
@@ -322,46 +318,15 @@
 	/* PHONE_WIDTH (defaults.ts), which RootBar reads to draw the rail: change the two together. */
 	@media (max-width: 720px) {
 		.shell {
-			--nav-room: 5.35rem;
+			--nav-room: 3.6rem;
 			grid-template: 'top' auto 'pages' minmax(0, 1fr) 'rail' auto / minmax(0, 1fr);
 		}
 	}
 
-	/* No input bar (`inputless`): the dashboard is the whole page. A tab with it keeps `--bar-room`
-	   (TabBody.svelte), so it lands at its height. */
+	/* No input bar (`inputless`): the dashboard is the whole page. */
 	.shell.inputless {
 		--bar-height: 0px;
 		--palette-over: 0px;
-	}
-
-	/* The log and the input bar. vividn, 2026-12-14: «a nice animation where the input bar slides up into
-	   place (quickly 200ms but with some nice easing)»; leaving it, Home is drawn whole at once and the bar
-	   slides down over its foot, out of the page's clip. */
-	.foot-bar {
-		display: flex;
-		flex-direction: column;
-		flex: none;
-		min-width: 0;
-		transition: translate 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
-	}
-
-	.foot-bar.gone {
-		/* Not redundant: `.shell.inputless` zeroes `--bar-height`, and the bar keeps its height to slide away. */
-		--bar-height: var(--bar-room);
-		/* Over the page's foot, where it stood, and moved off it: the page's clip hides it. */
-		margin-block-start: calc(-1 * var(--bar-room));
-		translate: 0 100%;
-		visibility: hidden;
-		transition:
-			translate 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
-			visibility 0s 200ms;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.foot-bar,
-		.foot-bar.gone {
-			transition: none;
-		}
 	}
 
 	/* The page: the dashboard, the log, the bar. `overflow: hidden` and a
@@ -391,6 +356,10 @@
 	/* A box of no box of its own, there only to carry `inert`. */
 	.veiled {
 		display: contents;
+	}
+
+	.veiled.gone {
+		display: none;
 	}
 
 	.notice {

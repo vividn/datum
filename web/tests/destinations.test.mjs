@@ -5,7 +5,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { ready, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, PHONE, more, pickFrom, rested, rootMenuButton, rootTab } from './support/layout.mjs';
+import { DESKTOP, PHONE, more, pickFrom, rootMenuButton, rootTab } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -65,29 +65,6 @@ test('Home shows no input bar; Collect does', () =>
 			await input.waitFor();
 			await rootTab(page, 'welcome').click();
 			await input.waitFor({ state: 'hidden' });
-		},
-		{ ...PHONE, home: null }
-	));
-
-// da_fnhwvum4: a tab with the input bar is drawn behind Home with the bar's room kept, so a swipe in lands
-// at the height it was drawn at, the bar sliding into the room.
-test('swiped in from Home, Fields is drawn at the height it lands at', () =>
-	withApp(
-		async ({ page }) => {
-			const bottom = (sel) => page.locator(sel).first().evaluate((el) => el.getBoundingClientRect().bottom);
-			const cdp = await page.context().newCDPSession(page);
-			const at = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
-			await at('touchStart', [{ x: 300, y: 400 }]);
-			for (const dx of [-20, -60, -120]) await at('touchMove', [{ x: 300 + dx, y: 400 }]);
-			const drawn = await bottom('.tab-body.kept.beside > *');
-			await at('touchMove', [{ x: 80, y: 400 }]);
-			await at('touchEnd', []);
-			await cdp.detach();
-			await rootTab(page, 'setup').and(page.locator('[aria-selected="true"]')).waitFor();
-			await rested(page, page.locator('.prompt-bar'));
-			const landed = await bottom('.tab-body.kept:not(.behind) > *');
-			assert.ok(Math.abs(landed - drawn) <= 1.5, `drawn to ${drawn}px behind Home, landed at ${landed}px`);
-			assert.equal(await page.locator('.prompt-bar input').isVisible(), true);
 		},
 		{ ...PHONE, home: null }
 	));

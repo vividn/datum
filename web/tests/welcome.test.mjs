@@ -108,8 +108,7 @@ describe('a first visit', () => {
 						await page.evaluate((n) => window.datum.shell.open(n), name);
 						await until(() => front(page), ([n]) => n === name);
 						await app.idle();
-						// It slides off Home in 200ms, then is hidden (da_fnhwvum4).
-						if (name === 'welcome') await page.locator(BAR).waitFor({ state: 'hidden' });
+						if (name === 'welcome') assert.equal(await page.locator(BAR).isVisible(), false, 'Home draws the input bar');
 						else assert.equal(await output.count(), open ? 1 : 0, `on ${name} the output section is ${open ? 'closed' : 'open'}`);
 					}
 				};
