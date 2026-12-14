@@ -5,7 +5,7 @@
 	at the top since da-mt32t (vividn, 2026-10-31: «let's move the tab bar back to the top, i don't like it
 	at the bottom»), which this supersedes, vividn, 2026-12-11: «it didn't feel right then, though I think
 	with the wider icon based tabs it will be nicer and more intuitive». A first visit's are Home, Fields,
-	Collect, Analyze and Sync (`DESTINATIONS`, icons.ts); a device's own tabs stay, each a destination.
+	Collect, Analyze and Account & Sync (`DESTINATIONS`, icons.ts); a device's own tabs stay, each a destination.
 
 	MORE is always last, outside the strip that scrolls: the one chooser (da-uyx1), everything else —
 	settings, docs, backups, the person's own layouts, «New layout». What it opens is a PLACE (shell.ts):
@@ -344,7 +344,7 @@
 			const text =
 				shown.map(({ db, n }) => noticeWords(db, n)).join('\n\n') +
 				(devices.length ? '\n\nNot yours? Expel it, and it syncs no more.' : '') +
-				'\n\nTo manage devices, open Sync on the bar. OK acknowledges this.';
+				'\n\nTo manage devices, open Account & Sync on the bar. OK acknowledges this.';
 			const picked = await chooseAnswer(text, ['OK', ...expels], 'not now', 'run');
 			if (picked === null) return;
 			const expelled = devices[expels.indexOf(picked)];
@@ -700,10 +700,17 @@
 		white-space: nowrap;
 	}
 
+	/* Two lines at most, so «Account & Sync» (da_k4l1qvkr) reads whole on a phone's tab and in the rail. */
 	.root-bar :global(.tab .word) {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
 		max-inline-size: 100%;
 		overflow: hidden;
-		text-overflow: ellipsis;
+		white-space: normal;
+		text-align: center;
+		line-height: 1.1;
 	}
 
 	.root-bar :global(.tab .icon) {

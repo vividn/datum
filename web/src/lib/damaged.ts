@@ -93,7 +93,7 @@ async function names(dir: FileSystemDirectoryHandle): Promise<string[]> {
 }
 
 /**
- * Every file of each of `dbs` removed, and the page loaded at `home` (da_2k5n0l1i): the account sheet's
+ * Every file of each of `dbs` removed, and the page loaded at `home` (da_2k5n0l1i): SignOut.svelte's
  * «Sign out and clear this device». The files' lock is held until the page goes, as `wipeAll`'s is, so no
  * command makes one again and no worker reads one it kept.
  */

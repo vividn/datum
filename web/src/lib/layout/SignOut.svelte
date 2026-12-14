@@ -1,7 +1,8 @@
 <!--
-	The account sheet (da_2k5n0l1i), opened from the welcome and from the Sync
-	widget's account line. vividn, 2026-12-07: «if not signed in, then it offers
-	to make new account/sign in with passkey; if signed in, then it offers to:
+	Signing out (da_2k5n0l1i), unfolded under the Account & Sync widget's
+	account line by its «Sign out» (da_k4l1qvkr: one pane for the account and
+	sync; a sheet of its own until then). vividn, 2026-12-07: «if not signed in, then it offers
+	to make new account/sign in with passkey [the widget's line]; if signed in, then it offers to:
 	"sign out, keep data on device" … "sign out, clear account's data" if any
 	data on device is not synced into the chain, a warning should be here».
 
@@ -15,16 +16,13 @@
 	import { account, setAccount } from '#lib/account.ts';
 	import { act } from '#lib/act.ts';
 	import { leaveArgv } from '#lib/calls.ts';
-	import { ask, askDeviceName, confirm } from '#lib/confirm.ts';
+	import { confirm } from '#lib/confirm.ts';
 	import { removeAll } from '#lib/damaged.ts';
 	import { currentDb, INTERNAL_DB } from '#lib/database.ts';
 	import { listDatabases } from '#lib/databases.ts';
 	import { cliError, type RunResult } from '#lib/run.ts';
-	import Sheet from '#lib/Sheet.svelte';
-	import { deliverMs, passkeySignIn, syncedSince, unheld } from '#lib/sync.ts';
+	import { deliverMs, syncedSince, unheld } from '#lib/sync.ts';
 	import { readSync, syncAct } from '#lib/syncView.ts';
-
-	let { open = $bindable(false) }: { open?: boolean } = $props();
 
 	/** Each database of the account's here: no other member in its chain, what only it holds, and whether a vault keeps it. */
 	interface Mine {
@@ -36,13 +34,12 @@
 	let plan = $state<{ mine: Mine[]; local: string[] } | null>(null);
 	let busy = $state(false);
 	let failure = $state('');
-	let said = $state('');
 	/** The databases whose leave reached no member, and whether the sign-out clears this device. */
 	let stuck = $state<{ dbs: string[]; clear: boolean } | null>(null);
 
 	$effect(() => {
 		const key = $account?.key;
-		if (open && key) void survey(key).then((p) => (plan = p), (e: Error) => (failure = e.message));
+		if (key) void survey(key).then((p) => (plan = p), (e: Error) => (failure = e.message));
 	});
 
 	async function survey(key: string): Promise<{ mine: Mine[]; local: string[] }> {
@@ -78,12 +75,6 @@
 		}
 	};
 
-	const signIn = (make: boolean) =>
-		doing(async () => {
-			const r = await passkeySignIn(make ? () => ask('Name the passkey', 'make', 'datum') : undefined, undefined, askDeviceName);
-			said = r?.said ?? '';
-		});
-
 	/** `db` out of its chain, its departure delivered by this page's sync for as long as `deliverMs` (da-dsob1). */
 	async function leave(db: string): Promise<RunResult> {
 		const until = Date.now() + deliverMs();
@@ -114,16 +105,8 @@
 		});
 </script>
 
-<Sheet title="Account" bind:open onclose={() => ((stuck = null), (failure = ''))} data-account-sheet>
-	{#if !$account}
-		<p>An account joins your devices: sign in on each with the same passkey, and they sync.</p>
-		<p>
-			<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => signIn(true)}>Create an account</button>
-			<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => signIn(false)}>Sign in with a passkey</button>
-		</p>
-	{:else}
-		<p class="who">Signed in to account <code title={$account.key}>{$account.key.slice(0, 16)}…</code></p>
-		{#if said}<p class="quiet said" role="status">{said}</p>{/if}
+<section class="sign-out" data-sign-out>
+	{#if $account}
 		{#if !plan}
 			<p class="quiet">Reading this device’s databases…</p>
 		{:else if stuck}
@@ -175,7 +158,7 @@
 		{/if}
 	{/if}
 	{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
-</Sheet>
+</section>
 
 <style>
 	p {

@@ -400,7 +400,7 @@ describe('a share redeemed', () => {
 describe('on an iPhone (WebKit), not driven', () => {
 	for (const [what, why] of [
 		['a passkey sign-in (syncaccount.test.mjs)', 'Playwright’s virtual authenticator is chromium’s (CDP WebAuthn)'],
-		['«New passkey», a passkey admin and its approvals (syncactions.test.mjs, syncactions-purge.test.mjs)', 'Playwright’s virtual authenticator is chromium’s (CDP WebAuthn)'],
+		['«Create an account», a passkey admin and its approvals (syncactions.test.mjs, syncactions-purge.test.mjs)', 'Playwright’s virtual authenticator is chromium’s (CDP WebAuthn)'],
 		['n0’s relays, their hosts ending in «.» (da-fbx2s)', 'the tests sync through a local relay: checked live after a deploy']
 	])
 		test(what, { todo: why });

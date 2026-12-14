@@ -21,7 +21,6 @@ import { until } from './support/until.mjs';
 import { resolveLibAsSource } from './support/libhook.mjs';
 
 resolveLibAsSource();
-const { REFUSED } = await import('../src/lib/passkey.ts');
 const { browserDeviceName } = await import('../src/lib/clientId.ts');
 
 /** The PRF output whose account key `chain.rs`'s derivation test names: the web's is the same CLI's. */
@@ -48,23 +47,11 @@ const act = (app, argv) => app.page.evaluate((a) => window.datum.sync.act('datum
 const asked = async ({ cdp, authenticatorId }) =>
 	(await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials.reduce((n, c) => n + c.signCount, 0);
 const account = (page) => page.locator(`${WIDGET} .account`);
-const ACCOUNT_SHEET = 'dialog[data-account-sheet]';
-/** The account sheet, opened from Home's Account section (da_2gugwb0d). */
-async function accountSheet(page) {
-	await page.locator('.host.welcome').getByRole('button', { name: 'Account', exact: true }).click();
-	const sheet = page.locator(ACCOUNT_SHEET);
-	await sheet.waitFor();
-	return sheet;
-}
-/** Signed out through the account sheet, keeping the data: Sync's account line opens it (da_2k5n0l1i). */
+/** Signed out, keeping the data: the account line's «Sign out» unfolds the ways out (da_2k5n0l1i, da_k4l1qvkr). */
 async function signOut(page) {
-	await account(page).getByRole('button', { name: 'Account', exact: true }).click();
-	const sheet = page.locator('dialog[data-account-sheet]');
-	await sheet.locator('[data-out="keep"]').click();
-	await sheet.getByRole('button', { name: 'Create an account' }).waitFor();
-	await sheet.locator('button.close').click();
-	// The sheet's close is a back (#lib/back.ts): a reload before it lands is cancelled by it, and never loads.
-	await page.evaluate(() => window.datum.history.settled());
+	await account(page).getByRole('button', { name: 'Sign out', exact: true }).click();
+	await page.locator(`${WIDGET} [data-sign-out] [data-out="keep"]`).click();
+	await account(page).getByRole('button', { name: 'Create an account' }).waitFor();
 }
 /** The account forgotten alone, as another tab's sign-out reaches this one, every chain kept: for a test about signing in again. */
 const forget = (page) =>
@@ -109,13 +96,13 @@ async function countCalls(page) {
 }
 
 /**
- * Make a passkey from the widget, which signs the tab in. Once the widget's grid has landed: it lands above
- * the account row, moving the button 108 px down, and Playwright checks a click's target on the press alone,
+ * Make a passkey from the widget, which signs the tab in. Once the widget's grid has landed: it once landed above
+ * the account row, moving the button 108 px down, and a card still may, and Playwright checks a click's target on the press alone,
  * so a press before it and a release after it click nothing (da-843s9).
  */
 async function newPasskey(page) {
 	await page.locator(`${WIDGET} section.grid`).waitFor();
-	await account(page).getByRole('button', { name: 'New passkey' }).click();
+	await account(page).getByRole('button', { name: 'Create an account' }).click();
 	await page.locator('dialog.ask input').fill('my phone');
 	await page.locator('dialog.ask').getByRole('button', { name: 'make' }).click();
 }
@@ -957,55 +944,6 @@ describe('signing in to sync with a passkey', () => {
 		}, AT_DATUM_DAY);
 	});
 
-	test('a browser with no navigator.credentials, signing in from Home’s Account, says passkeys can’t run here in the refusal’s words, not the script’s error; the detail goes to the console (da-txrat)', async () => {
-		await withWallClock(async (app) => {
-			const { page } = app;
-			const logged = [];
-			page.on('console', (m) => logged.push(m.text()));
-			const welcome = await accountSheet(page);
-			await welcome.getByRole('button', { name: 'Sign in with a passkey' }).click();
-			const failure = welcome.locator('.failure[role="alert"]');
-			await failure.waitFor();
-			assert.equal(await failure.innerText(), REFUSED.NotSupportedError);
-			assert.ok(logged.some((l) => l.includes('NotSupportedError') && l.includes('navigator.credentials undefined')), logged.join('\n'));
-		}, { ...AT_DATUM_DAY, home: null, prepare: (context) => context.addInitScript(() => delete Navigator.prototype.credentials) });
-	});
-
-	test('Home’s Account signs in with the Sync widget’s sign-in: offered while signed out, gone once in, and the Sync widget then signed in to the same account; the relay listing no chain of it, it says so, naming the Sync widget’s two remedies, though this device publishes its own chain then (da-zkmjo, da-hapmy)', async () => {
-		const pkarr = pkarrRelay();
-		await withWallClock(async (app) => {
-			const { page } = app;
-			const welcome = page.locator(ACCOUNT_SHEET);
-			const button = welcome.getByRole('button', { name: 'Sign in with a passkey' });
-			// The account's passkey, made in Sync, then signed out of.
-			await authenticator(page, { hasPrf: true });
-			await page.evaluate(() => window.datum.shell.openPlace('sync'));
-			await newPasskey(page);
-			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
-			const key = await page.locator(`${WIDGET} .signed-in`).getAttribute('title');
-			// A chain of the account's here, and its list lapsed off the relay.
-			assert.equal((await act(app, ['sync', 'new-invite'])).code, 0);
-			await settled(app);
-			assert.equal(pkarr.held.size, 1);
-			pkarr.held.clear();
-			await forget(page);
-			await page.evaluate(() => window.datum.shell.open('welcome'));
-			await accountSheet(page);
-			await button.click();
-			await button.waitFor({ state: 'detached' });
-			// Signed in, the sheet offers no sign-in at all.
-			assert.equal(await welcome.getByRole('button', { name: /sign in|passkey/i }).count(), 0);
-			assert.equal(await welcome.locator('.failure').count(), 0);
-			// The relay listed no chain of the account's: said, with what lists one, though this device lists its own now.
-			const said = await welcome.locator('[role="status"].said').innerText();
-			assert.ok(said.includes('Use login key as admin') && said.includes('Renew with passkey'), said);
-			assert.equal(pkarr.held.size, 1);
-			await page.evaluate(() => window.datum.shell.openPlace('sync'));
-			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
-			assert.equal(await page.locator(`${WIDGET} .signed-in`).getAttribute('title'), key);
-		}, { ...AT_DATUM_DAY, home: null, prepare: pkarr.prepare });
-	});
-
 	test('Settings signs in with the welcome’s sign-in: «Sign in with a passkey» while signed out, asking the passkey once, then «Signed in», which opens Sync signed in to the same account; the relay listing no chain of it, Settings says so as the welcome does, and listing one held here, Settings and the Sync widget say so (da-bdoxu, da-g98tf, da-0u543)', async () => {
 		const pkarr = pkarrRelay();
 		await withWallClock(async (app) => {
@@ -1054,24 +992,6 @@ describe('signing in to sync with a passkey', () => {
 			await until(() => page.locator(`${WIDGET} .sign-said`).innerText().catch(() => ''), (t) => t === here);
 			assert.equal(await page.locator(`${WIDGET} .failure`).count(), 0);
 		}, { ...AT_DATUM_DAY, home: null, prepare: pkarr.prepare });
-	});
-
-	test('Home’s Account says what the Sync widget says of a passkey with no PRF, and stays signed out (da-zkmjo)', async () => {
-		await withWallClock(async (app) => {
-			const { page } = app;
-			await authenticator(page);
-			// No passkey here: the welcome's sign-in makes none, so the one it asks for is the widget's.
-			await page.evaluate(() => window.datum.shell.openPlace('sync'));
-			await newPasskey(page);
-			const said = await page.locator(`${WIDGET} .failure`).innerText();
-			await page.evaluate(() => window.datum.shell.open('welcome'));
-			const welcome = await accountSheet(page);
-			await welcome.getByRole('button', { name: 'Sign in with a passkey' }).click();
-			const failure = welcome.locator('.failure');
-			await failure.waitFor();
-			assert.equal(await failure.innerText(), said);
-			assert.equal(await welcome.getByRole('button', { name: 'Sign in with a passkey' }).count(), 1);
-		}, { ...AT_DATUM_DAY, home: null });
 	});
 
 	test('a second device signed in to the same account joins its chain with no invite, and syncs once the first is online', async () => {

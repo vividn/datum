@@ -7,6 +7,8 @@ export const ICONS: Record<string, string> = {
 	collect: 'M12 7v10M7 12h10M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18',
 	analyze: 'M4 20h16M7 16v-5M12 16V6M17 16v-8',
 	sync: 'M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5',
+	// A person and the sync arrows side by side (da_k4l1qvkr): the Account & Sync tab.
+	account: 'M5.5 11a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM1 18a4.5 4.5 0 0 1 9 0zM13.2 12a4.8 4.8 0 0 1 8.4-3.18l1.2 1.38M22.8 7.2v3h-3M22.8 12a4.8 4.8 0 0 1-8.4 3.18l-1.2-1.38M13.2 16.8v-3h3',
 	more: 'M4 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M10.5 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M17 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0',
 	layout: 'M4 4h16v16H4zM4 10h16M10 10v10',
 	star: 'M12 3l2.8 5.8 6.2.9-4.5 4.4 1 6.2-5.5-3-5.5 3 1-6.2L3 9.7l6.2-.9z',
@@ -26,7 +28,7 @@ export const DESTINATIONS: Record<string, { label: string; icon: string }> = {
 	setup: { label: 'Fields', icon: 'fields' },
 	collect: { label: 'Collect', icon: 'collect' },
 	dayview: { label: 'Analyze', icon: 'analyze' },
-	sync: { label: 'Sync', icon: 'sync' }
+	sync: { label: 'Account & Sync', icon: 'account' }
 };
 
 /** The icon a root tab is drawn with: its own, its destination's, else a layout's. */

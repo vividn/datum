@@ -1,4 +1,4 @@
-// The account sheet the welcome opens (da_2k5n0l1i). vividn, 2026-12-07: «if not
+// Signing out, unfolded under the Account & Sync tab's account line (da_2k5n0l1i, da_k4l1qvkr). vividn, 2026-12-07: «if not
 // signed in, then it offers to make new account/sign in with passkey; if signed
 // in, then it offers to: "sign out, keep data on device" … "sing out, clear
 // account's data" if any data on device is not synced into the chain, a warning
@@ -13,7 +13,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { ready, startApp, stopApp, withApp } from './support/app.mjs';
 import { nativeCopy, pairWith, relayed, startRelay, withWallClock } from './support/sync.mjs';
-import { DESKTOP, cli } from './support/syncactions.mjs';
+import { DESKTOP, WIDGET, cli } from './support/syncactions.mjs';
 import { until } from './support/until.mjs';
 
 let relay;
@@ -27,7 +27,7 @@ after(async () => {
 });
 
 const FRESH = { viewport: DESKTOP, home: null };
-const SHEET = 'dialog[data-account-sheet]';
+const ACCOUNT = `${WIDGET} .actions.account`;
 const chainOf = async (app, db = 'datum') => JSON.parse(await cli(app, ['--db', db, 'sync', 'chain', 'list', '--json'])).chain;
 const files = (page) =>
 	page.evaluate(async () => {
@@ -47,20 +47,25 @@ async function signedInAsAdmin(app) {
 	}, key);
 }
 
-/** The welcome's «Account» pressed, its sheet read once it has. */
+/** Home's «Account» pressed, which opens Account & Sync, and its «Sign out» there: what unfolds. */
 async function openSheet(app) {
 	await app.page.evaluate(() => window.datum.shell.open('welcome'));
 	await app.page.locator('.host.welcome').getByRole('button', { name: 'Account', exact: true }).click();
-	const sheet = app.page.locator(SHEET);
-	await sheet.locator('[data-out="keep"], button:has-text("Create an account")').first().waitFor();
+	await app.page.locator(ACCOUNT).getByRole('button', { name: 'Sign out', exact: true }).click();
+	const sheet = app.page.locator(`${WIDGET} [data-sign-out]`);
+	await sheet.locator('[data-out="keep"]').waitFor();
 	return sheet;
 }
+/** Signed out: the account line offers the sign-in again. */
+const signedOut = (app, timeout) => app.page.locator(ACCOUNT).getByRole('button', { name: 'Create an account' }).waitFor({ timeout });
 
-test('signed out, the welcome’s Account offers to create an account and to sign in', async () => {
+test('signed out, Home’s Account opens Account & Sync, which offers to create an account and to sign in, and no way out', async () => {
 	await withApp(async (app) => {
-		const sheet = await openSheet(app);
-		for (const name of ['Create an account', 'Sign in with a passkey']) assert.equal(await sheet.getByRole('button', { name, exact: true }).count(), 1);
-		assert.equal(await sheet.locator('[data-out]').count(), 0);
+		await app.page.evaluate(() => window.datum.shell.open('welcome'));
+		await app.page.locator('.host.welcome').getByRole('button', { name: 'Account', exact: true }).click();
+		const account = app.page.locator(ACCOUNT);
+		for (const name of ['Create an account', 'Sign in with a passkey']) await account.getByRole('button', { name, exact: true }).waitFor();
+		assert.equal(await app.page.locator(`${WIDGET} [data-out]`).count(), 0);
 	}, FRESH);
 });
 
@@ -84,7 +89,7 @@ test('with a member holding everything, no warning; keeping the data leaves the 
 				assert.match(await sheet.locator('.keep-words').innerText(), /leaves the account’s sync chains/);
 				assert.equal(await sheet.locator('.warning').count(), 0);
 				await sheet.locator('[data-out="keep"]').click();
-				await sheet.getByRole('button', { name: 'Create an account' }).waitFor({ timeout: 60_000 });
+				await signedOut(app, 60_000);
 
 				assert.equal(await app.page.evaluate(() => localStorage.getItem('datum.account')), null);
 				assert.equal(await chainOf(app), null);
@@ -145,7 +150,7 @@ test('the only device: its own words, and clearing asks a second time before del
 		assert.notEqual(await chainOf(app), null, 'nothing done once cancelled');
 
 		await sheet.locator('[data-out="keep"]').click();
-		await sheet.getByRole('button', { name: 'Create an account' }).waitFor({ timeout: 30_000 });
+		await signedOut(app, 30_000);
 		assert.equal(await chainOf(app), null);
 		assert.match(await cli(app, ['tail']), /coffee/);
 	}, FRESH);

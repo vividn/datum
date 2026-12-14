@@ -57,8 +57,8 @@
 	the copy icon, and until when it works. A database in another chain is
 	offered a new database to join with, merging two chains being to come.
 
-	Bottom, the passkey account (da-nf1p4): [Sign in with a passkey] and [New
-	passkey], or «Signed in» and [Account], the account sheet; and for a database in a chain,
+	Top, over this device, the passkey account (da-nf1p4, da_k4l1qvkr): [Sign in with a passkey] and [Create an
+	account], or «Signed in» and [Sign out], which unfolds SignOut.svelte under it. Bottom, for a database in a chain,
 	«✓ sync chain protected with your passkey», or «⚠ not protected: any
 	device can add devices», and [Manage]: its admins (da-bjxts), added and
 	removed, or, with none, protecting it with the passkey. The header's `?`
@@ -88,7 +88,7 @@
 	import { get } from 'svelte/store';
 	import Pane from '#lib/Pane.svelte';
 	import Sheet from '#lib/Sheet.svelte';
-	import AccountSheet from './AccountSheet.svelte';
+	import SignOut from './SignOut.svelte';
 	import AiSheet from './AiSheet.svelte';
 	import VaultSheet from './VaultSheet.svelte';
 	import Copyable from '#lib/Copyable.svelte';
@@ -221,7 +221,9 @@
 	/** «Add device», «Integrate with AI», «Add Sync Vault» and «Manage» open, each a modal (da_jo4qko08). */
 	let adding = $state(false);
 	let aiOpen = $state(false);
-	let accountOpen = $state(false);
+	let signingOut = $state(false);
+	// Signed out, folded again for the next sign-in.
+	$effect(() => void (!$account && (signingOut = false)));
 	let vaultOpen = $state(false);
 	let managing = $state(false);
 	/** The approval card's outcome: written here, or the code to paste. */
@@ -1096,6 +1098,35 @@
 			</section>
 		{/if}
 
+		<!-- The account a passkey signs in to (da-nf1p4): kept in this browser until «Sign out» (da-wsx4k), at the pane's top
+		     (da_k4l1qvkr: «combine these two widgets into one interface because they are getting at the same idea»). -->
+		<div class="actions account" data-signed={$account ? 'in' : 'out'}>
+			{#if oneTap}
+				<span class="one-tap" role="status">{ONE_MORE_TAP}</span>
+				<button type="button" class="command one-tap" use:act={'open'} onclick={oneTap.run}>Sign in with it</button>
+				<button type="button" class="command" use:act={'show'} onclick={oneTap.cancel}>cancel</button>
+			{:else if $account}
+				<span class="signed-in" title={$account.key}>Signed in: chains started here are your account’s, and its devices join them</span>
+				<!-- Signing out leaves the account's chains, or clears them: SignOut's alone, unfolded under this line (da_2k5n0l1i). -->
+				<button type="button" class="command" use:act={'open'} aria-expanded={signingOut} disabled={busy} onclick={() => (signingOut = !signingOut)}>Sign out</button>
+				{#if offerOne}
+					<span class="one">Your sign-in passkey isn’t an admin passkey here: one passkey can do both</span>
+					<button type="button" class="command make-one" use:act={'open'} disabled={busy} onclick={() => doing(movedToOne)}>Make one passkey for signing in and admin</button>
+					<button type="button" class="command" use:act={'show'} disabled={busy} onclick={notNowOne}>Not now</button>
+				{/if}
+				{#if signSaid}<span class="quiet sign-said" role="status">{signSaid}</span>{/if}
+				{#if oneSaid}<span class="quiet one-said" role="status">{oneSaid}</span>{/if}
+				{#if lapsing}
+					<span class="lapsing">{lapsing}</span>
+					<button type="button" class="command renew" use:act={'open'} disabled={busy} onclick={renewRecord}>Renew with passkey</button>
+				{/if}
+			{:else}
+				<span class="intro">An account joins your devices: sign in on each with the same passkey, and they sync.</span>
+				<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => signInHere(false)}>Sign in with a passkey</button>
+				<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => signInHere(true)}>Create an account</button>
+			{/if}
+		</div>
+		{#if $account && signingOut}<SignOut />{/if}
 		<header data-db={db}>
 			<!-- This device's network now (da-yts41): green wifi, or a red one struck through. -->
 			<svg class="net" data-net={network ? 'online' : 'offline'} viewBox="0 0 24 24" role="img" aria-label={network ? 'online' : 'no network'}
@@ -1416,7 +1447,6 @@
 			</Sheet>
 		{/if}
 		<AiSheet {db} bind:open={aiOpen} ondone={() => void read()} />
-		<AccountSheet bind:open={accountOpen} />
 		<VaultSheet
 			{db}
 			chained={!!cur.chain}
@@ -1431,32 +1461,6 @@
 		{#if waiting && !adding}<p class="quiet waiting" role="status">{waiting}</p>{/if}
 		{#if vaultSaid}<p class="quiet vault-said" role="status">{vaultSaid}</p>{/if}
 
-		<!-- The account a passkey signs in to (da-nf1p4): kept in this browser until «Sign out» (da-wsx4k). -->
-		<div class="actions account" data-signed={$account ? 'in' : 'out'}>
-			{#if oneTap}
-				<span class="one-tap" role="status">{ONE_MORE_TAP}</span>
-				<button type="button" class="command one-tap" use:act={'open'} onclick={oneTap.run}>Sign in with it</button>
-				<button type="button" class="command" use:act={'show'} onclick={oneTap.cancel}>cancel</button>
-			{:else if $account}
-				<span class="signed-in" title={$account.key}>Signed in: chains started here are your account’s, and its devices join them</span>
-				<!-- Signing out leaves the account's chains, or clears them: the account sheet's alone (da_2k5n0l1i). -->
-				<button type="button" class="command" data-open="account" use:act={'open'} disabled={busy} onclick={() => (accountOpen = true)}>Account</button>
-				{#if offerOne}
-					<span class="one">Your sign-in passkey isn’t an admin passkey here: one passkey can do both</span>
-					<button type="button" class="command make-one" use:act={'open'} disabled={busy} onclick={() => doing(movedToOne)}>Make one passkey for signing in and admin</button>
-					<button type="button" class="command" use:act={'show'} disabled={busy} onclick={notNowOne}>Not now</button>
-				{/if}
-				{#if signSaid}<span class="quiet sign-said" role="status">{signSaid}</span>{/if}
-				{#if oneSaid}<span class="quiet one-said" role="status">{oneSaid}</span>{/if}
-				{#if lapsing}
-					<span class="lapsing">{lapsing}</span>
-					<button type="button" class="command renew" use:act={'open'} disabled={busy} onclick={renewRecord}>Renew with passkey</button>
-				{/if}
-			{:else}
-				<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => signInHere(false)}>Sign in with a passkey</button>
-				<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => signInHere(true)}>New passkey</button>
-			{/if}
-		</div>
 		<!-- The sync vault's store (da-ogywr), named by its kind (da_71y0a87k), while one is kept: «Add Sync Vault» connects
 		     one (da_v9x8za8k). -->
 		{#if vault?.store}
@@ -1615,6 +1619,12 @@
 		align-items: center;
 		gap: 0.4rem;
 		margin-top: 0.6rem;
+	}
+	.account {
+		margin: 0 0 0.6rem;
+	}
+	.account .intro {
+		flex: 1 1 100%;
 	}
 	.chain span {
 		flex: 1 1 100%;

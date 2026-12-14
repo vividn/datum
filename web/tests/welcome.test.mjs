@@ -39,7 +39,7 @@ after(stopApp);
 
 const FIRST = ['welcome', 'setup', 'collect', 'dayview', 'sync'];
 /** What those tabs read: each a destination's word (da_ny50xf4t). */
-const SHOWN = ['Home', 'Fields', 'Collect', 'Analyze', 'Sync'];
+const SHOWN = ['Home', 'Fields', 'Collect', 'Analyze', 'Account & Sync'];
 const FRESH_DESKTOP = { ...DESKTOP, home: null, desk: null };
 const FRESH_PHONE = { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true }, home: null };
 
@@ -200,12 +200,16 @@ describe('a first visit', () => {
 			}, device);
 		});
 
-	test('each section opens its place: Start tracking setup, Docs the docs, Integrate with AI and Account and Why track? their sheets, Tutorial the tutorial database', async () => {
+	test('each section opens its place: Start tracking setup, Account the Account & Sync tab, Docs the docs, Integrate with AI and Why track? their sheets, Tutorial the tutorial database', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			await section(page, 'Start tracking').click();
 			await until(() => front(page), ([name]) => name === 'setup');
 			await page.locator('.host.setup h3', { hasText: 'What do you want to track?' }).waitFor();
+			await page.evaluate(() => window.datum.shell.open('welcome'));
+			await section(page, 'Account').click();
+			await until(() => front(page), ([name]) => name === 'sync');
+			await page.locator('section.pane[data-title="sync"] .actions.account').waitFor();
 			await page.evaluate(() => window.datum.shell.open('welcome'));
 			await section(page, 'Docs').click();
 			await page.locator('dialog.sheet[open][data-place="docs"]').waitFor();
@@ -213,7 +217,6 @@ describe('a first visit', () => {
 			await page.locator('dialog.sheet[data-place="docs"]').waitFor({ state: 'detached' });
 			for (const [name, sheet] of [
 				['Integrate with AI', 'dialog[data-ai]'],
-				['Account', 'dialog[data-account-sheet]'],
 				['Why track?', 'dialog[data-why]']
 			]) {
 				await section(page, name).click();

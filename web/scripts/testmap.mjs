@@ -83,13 +83,13 @@ export const UPGRADE_TESTS = ['tests/first-paint.test.mjs'];
 const SYNC = /^crates\/(datum-sync-wire\/src\/|datum-core\/src\/db\/sync|datum-commands\/src\/commands\/sync)/;
 /** The web test files that start a relay (`startRelay`, tests/support/sync.mjs), so sync through the store. `testmap-pure.test.mjs` holds any test starting one to this list. */
 export const SYNC_TESTS = [
-	'tests/accountsheet.test.mjs',
 	'tests/dbrename.test.mjs',
 	'tests/factoryreset.test.mjs',
 	'tests/joinchoice.test.mjs',
 	'tests/purgescrollback.test.mjs',
 	'tests/purgewords-cli.test.mjs',
 	'tests/reopen.test.mjs',
+	'tests/signout.test.mjs',
 	'tests/sync-kept.test.mjs',
 	'tests/sync-legs.test.mjs',
 	'tests/sync-native.test.mjs',

@@ -871,11 +871,15 @@ It lists them and changes nothing. Type \`alias set <word> "<command>"\` in the 
 
 ## Where it is
 
-**Sync** on the bar of tabs; or type \`sync\` in the bar. [Open Sync](act:place/sync)
+**Account & Sync** on the bar of tabs; or type \`sync\` in the bar. So does Home's Account. [Open Account & Sync](act:place/sync)
+
+## Your account
+
+At the top: **Sign in with a passkey**, or **Create an account**, which makes one. An account joins your devices: sign in on each with the same passkey, and they sync. Signed in, «Sign out» unfolds the two ways out, keeping this device's data or clearing the account's databases from it, and says what no other device holds.
 
 ## Connect a second device
 
-1. On the device that has your data, open Sync. At the top is this device's name: press **⚙** beside it to give it one you will recognize, and your username if you like, which every device you sync names you by, then **Save**. Under the grid press **Add device**, then **Read and write**.
+1. On the device that has your data, open Account & Sync. At the top is this device's name: press **⚙** beside it to give it one you will recognize, and your username if you like, which every device you sync names you by, then **Save**. Under the grid press **Add device**, then **Read and write**.
 2. A QR code appears. Scan it with the other device's camera, or press **Copy URL** and open the link in the other device's browser, or press **Copy code** and paste it into the other device's **Add device**, under **Or join another device’s**, and press **Open**.
 3. The other device asks **Join a sync chain?** Under **Join with**, choose the database it joins: one of its own, or a new one, which is chosen already where its own holds entries, so the two are not mixed. Give the device a name you will recognize, and your username if you like, and press **Join**.
 4. Each device now lists the other. Press **Done** on the first to put the QR away.
@@ -903,7 +907,7 @@ Give this device a name you will know it by in its settings, the **⚙** beside 
 
 ## Reading the widget
 
-At the top, this device's name and your @username, with a wifi mark left of them, green while the device has a network and red while it has none. Its ? opens this guide. Under them, how this database reaches its other devices: its **iroh relay**, connected or not, and how many devices are online through it, a green dot, or an empty red circle at none; how many are reached by a **direct connection** (none from a browser, which goes through the relay); and, once a vault is connected, its sync relays.
+At the top, your account. Under it, this device's name and your @username, with a wifi mark left of them, green while the device has a network and red while it has none. Its ? opens this guide. Under them, how this database reaches its other devices: its **iroh relay**, connected or not, and how many devices are online through it, a green dot, or an empty red circle at none; how many are reached by a **direct connection** (none from a browser, which goes through the relay); and, once a vault is connected, its sync relays.
 
 Under them, **Devices × databases**: every device syncing this database, each CLI install and browser, a row each, this one first. A cell says how its last sync went, ✓ synced, ↻ syncing, ◔ pending, ○ offline, ! error, gray where the device is not reachable now, — where it is not in that database, 🔒 for a device that only reads, ✉ for an invite waiting; and how long ago it last synced, 2m, 3h, 4d. Tap it for its details and what may be done to that device in that database: share it, change whether it writes, or remove it. **other dbs ›** shows your other databases beside this one, and **‹ fewer** folds them again; the ▾ marks this page's database.
 

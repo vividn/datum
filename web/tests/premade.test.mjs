@@ -144,7 +144,7 @@ describe('a first visit', () => {
 	test('opens Home · Fields · Collect · Analyze · Sync, and setup lists every example under its theme, icon and name', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
-			assert.deepEqual(await page.locator('.root-bar [role="tab"]').allInnerTexts(), ['Home', 'Fields', 'Collect', 'Analyze', 'Sync']);
+			assert.deepEqual(await page.locator('.root-bar [role="tab"]').allInnerTexts(), ['Home', 'Fields', 'Collect', 'Analyze', 'Account & Sync']);
 			await toSetup(page);
 			// «manual setup» is over the catalog.
 			assert.equal(await page.locator(`${SETUP} button.track-something`).innerText(), 'manual setup');

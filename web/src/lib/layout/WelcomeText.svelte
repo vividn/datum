@@ -21,14 +21,12 @@
 	import { colorOf, currentDb } from '#lib/database.ts';
 	import { openTutorial } from '#lib/tutorial.ts';
 	import { TUTORIAL_DB } from './defaults.js';
-	import AccountSheet from './AccountSheet.svelte';
 	import AiSheet from './AiSheet.svelte';
 	import { open, openPlace } from './shell.js';
 
 	const REPO = 'https://github.com/vividn/datum';
 	const db = browser ? currentDb() : '';
 	let ai = $state(false);
-	let accountOpen = $state(false);
 	let why = $state(false);
 	/** Each section's line describes it to a reader of names alone; a page may hold two Homes. */
 	const uid = $props.id();
@@ -47,12 +45,12 @@
 
 	/**
 	 * The sections, row by row: «Integrate with AI» is the modal it was since da-rlxux (vividn, 2026-10-21: «It should
-	 * be clear on the front page of datum.day that you can point your agent there»); the account's icon fills once
-	 * signed in («for now it can just say signed in until the usernames are ready»).
+	 * be clear on the front page of datum.day that you can point your agent there»); Account opens the Account & Sync
+	 * tab (da_k4l1qvkr), its icon filled once signed in («for now it can just say signed in until the usernames are ready»).
 	 */
 	const sections: { open: string; title: string; line?: string; filled?: boolean; run: () => void }[] = $derived([
 		{ open: 'tutorial', title: 'Tutorial', line: 'Learn by playing', run: openTutorial },
-		{ open: 'account', title: 'Account', line: $account ? 'Signed in' : 'Sign in to sync between devices', filled: !!$account, run: () => void (accountOpen = true) },
+		{ open: 'account', title: 'Account', line: $account ? 'Signed in' : 'Sign in to sync between devices', filled: !!$account, run: () => void open('sync') },
 		{ open: 'docs', title: 'Docs', line: 'Read how it works', run: () => void openPlace('docs') },
 		{ open: 'setup', title: 'Start tracking', run: () => void open('setup') },
 		{ open: 'ai', title: 'Integrate with AI', line: 'Let an agent help', run: () => void (ai = true) },
@@ -83,7 +81,6 @@
 	</footer>
 </div>
 <AiSheet {db} bind:open={ai} />
-<AccountSheet bind:open={accountOpen} />
 <!-- DRAFT, vividn's to write (da_2gugwb0d): «might talk about the benefits of manually tracking data on yourself, or
      letting your agents track data on themselves». -->
 <Sheet title="Why track?" bind:open={why} data-why>
