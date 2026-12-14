@@ -1070,11 +1070,11 @@ Tap a side to keep it for that key, or type a side's letter or what the key shou
 
 ## Choosing a field
 
-With no field, it says **manual setup**, with the three fields you touched last beside it under **recent:**. Its sheet asks for a field name: Enter, or ⏎, opens that field, or a new one by that name; under it are the fields there are, narrowed as you type. A chosen field is a pill, whose **×** starts over, and **rename** renames it (asking first to merge it into another of that name).
+With no field, **manual setup** stands at its foot. Its sheet asks for a field name: Enter, or ⏎, opens that field, or a new one by that name; under it are the fields there are, narrowed as you type. A chosen field is a pill, whose **×** starts over, and **rename** renames it (asking first to merge it into another of that name).
 
 ## What do you want to track?
 
-Under it, fields ready to set up, by theme. Tap one for its preview: its kind, what it shows, a day of it as the day pictures draw it, and its options (another kind, **lbs** or **kg**, **show label**). **Configure** opens setup with it filled in, nothing saved until you save it there; **Start tracking** sets it up as shown and goes to the collection. A field you have already says so, and **Configure** opens it.
+Over it, fields ready to set up, by theme, in a list that scrolls on its own. Tap one and manual setup, at the foot, becomes its preview; tap it again, or another, to close or swap it: its kind, what it shows, a day of it as the day pictures draw it, and its options (another kind, **lbs** or **kg**, **show label**). **Configure** opens setup with it filled in, nothing saved until you save it there; **Start tracking** sets it up as shown and goes to the collection. A field you have already says so, and **Configure** opens it.
 
 Under home & chores, **Install the chores kit** adds chores on a schedule; it says what it installs, and **install** installs it and opens its chores tab.
 

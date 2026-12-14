@@ -25,9 +25,8 @@
 	jarring».
 
 	The `field:` line is first, over the shapes (da-4ta1k, vividn,
-	2026-11-05). With no field it holds «manual setup ›» and the `pick` slot,
-	the setup widget's recent fields (da-asgtm), and nothing else of the form
-	is drawn: a press opens a modal that says what a field is, takes a name
+	2026-11-05). With no field it holds «manual setup ›», and nothing else of
+	the form is drawn: a press opens a modal that says what a field is, takes a name
 	in a plain box (vividn, 2026-12-06: «don't color in the text box with the
 	hash color»), and lists the fields there are,
 	narrowed by it, to edit one instead. A field entered or chosen is a pill
@@ -159,7 +158,7 @@
 		away = false,
 		/** The CLI's undo of the widget's save, while that save is the last thing it did; else null. */
 		unsave = null,
-		/** Beside the field's pill, or «manual setup ›» with none: the widget's own buttons. */
+		/** Beside the field's pill: the widget's own buttons. */
 		pick,
 		/** Hand a save up to run, or null to run nothing and leave. */
 		onclose,
@@ -518,7 +517,7 @@
 		     everything else» (da-uz2td): the shapes, name and tab in front scroll as one, over the tabs. -->
 		<div class="scroll">
 			{#if blank}
-				<!-- vividn, 2026-11-10 (da-thlic): «more like in the design»: a card, its heading, what it is for, the button, the recent fields. -->
+				<!-- vividn, 2026-11-10 (da-thlic): «more like in the design»: a card, its heading, what it is for, the button. -->
 				<div class="manual">
 					<div class="row name-line">
 						<h3>manual setup</h3>
@@ -526,7 +525,6 @@
 						<button type="button" class="track-something" use:act={'open'} aria-haspopup="dialog" onclick={() => ((typed = ''), (asking = true))}
 							>manual setup</button
 						>
-						{@render pick?.()}
 					</div>
 				</div>
 			{:else}
@@ -1483,7 +1481,7 @@
 		padding: 0.2rem 0.45rem;
 	}
 
-	/* With no field the form is its one line, over the setup widget's catalog (da-asgtm). */
+	/* With no field the form is its one line, under the setup widget's catalog (da-asgtm, da_jc24mw53). */
 	.field-form.empty,
 	.empty .scroll {
 		flex: none;

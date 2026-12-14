@@ -1,14 +1,19 @@
 <!--
-	The setup widget with no field chosen (da-asgtm): under «manual setup»,
-	the premade examples, «What do you want to track?», by theme. vividn,
+	The setup widget with no field chosen (da-asgtm): the premade examples,
+	«What do you want to track?», by theme, in a box that scrolls over the
+	widget's foot (da_jc24mw53), where «manual setup» stands. vividn,
 	2026-11-09: «combine the premade and setup tabs back into one tab, which
 	makes it easy for new people to get going, but also experienced users to
 	add new fields, edit existing fields». It was the premade widget's
 	catalog (da-36whg), whose examples are premade.toml's, compiled into the
 	CLI and read once a session with `setup --premade --json` (da-rky8h).
 
-	A row is an example's icon and name; a click opens its preview, the right
-	half on a wide pane and a sheet on a narrow one: its kind and what it
+	A row is an example's icon and name; a click presses it and turns the foot
+	into its preview, in place of manual setup, up to two-thirds of the widget,
+	and a second click, or another row, closes or swaps it. vividn,
+	2026-12-14: «if you select a preset, the manual setup section turns into
+	preset dialog, rather than a modal popping up … Tapping it again close the
+	preset dialog, revealing the manual setup section again». It holds its kind and what it
 	shows, its options in one row (another kind, weight's lbs or kg, and «show
 	label» where it names a key to print by its dots), and «A day of it», its
 	example day drawn by the CLI (`dayview F --sample`, da-8l6ol), or for a
@@ -44,7 +49,6 @@
 </script>
 
 <script lang="ts">
-	import Sheet from '#lib/Sheet.svelte';
 	import { act } from '#lib/act.ts';
 	import { confirm } from '#lib/confirm.ts';
 	import { openField } from '#lib/fieldWidget.ts';
@@ -56,24 +60,25 @@
 	import { open, taken as named } from './shell.js';
 	import { refreshKits } from './store.js';
 
+	/** Whether a preview has the foot: the setup widget hides manual setup meanwhile. */
+	let { open: previewing = $bindable(false) }: { open?: boolean } = $props();
 	let premade = $state<Premade | null>(null);
 	let failed = $state(false);
 	read().then((p) => (p ? (premade = p) : (failed = true)));
 	const themes = $derived((premade?.themes ?? []).map((theme) => ({ theme, examples: premade!.examples.filter((e) => e.theme === theme) })));
 	const taken = $derived(new Set($fields.map((f) => f.field)));
 
-	/** Wide, the preview is the right half; narrow, a sheet. */
-	let width = $state(0);
-	const wide = $derived(width >= 720);
 	let picked = $state(kept);
 	/** The options: a choice (lbs or kg), the kind (0 the example's own, i its `as[i - 1]`), its labels shown. */
 	let choice: string | undefined = $state();
 	let variant = $state(0);
 	let labelled = $state(true);
-	const shown = $derived(premade?.examples.find((e) => e.field === picked) ?? (wide ? premade?.examples[0] : undefined));
+	const shown = $derived(premade?.examples.find((e) => e.field === picked));
+	$effect.pre(() => void (previewing = !!shown));
 
+	/** `e`'s preview opened, or closed when it is the one open. */
 	function pick(e: Example): void {
-		[picked, kept] = [e.field, e.field];
+		picked = kept = picked === e.field ? null : e.field;
 		[choice, variant, labelled] = [undefined, 0, true];
 	}
 	/** The choice made, or the file's first, its default. */
@@ -104,7 +109,7 @@
 	$effect(() => {
 		const [e, w, at] = [now, Math.floor(bandWidth), ++asked];
 		if (!e || e.kind === 'add' || !band || w <= 0) return;
-		const argv = [...bandArgv(w, wide ? 140 : 110), e.field, '--sample', JSON.stringify({ ...e.spec, day: e.day })];
+		const argv = [...bandArgv(w, 110), e.field, '--sample', JSON.stringify({ ...e.spec, day: e.day })];
 		void run(argv).then((r) => {
 			if (at !== asked || !band) return;
 			// A refused draw empties the band rather than leave another example's day under this one's name.
@@ -124,8 +129,8 @@
 		const first = $fields.every((f) => f.ignored);
 		const result = await press([...specArgv(shaped(e).spec), '--track']);
 		if (result.code !== 0) return;
-		// The sheet goes with it: setup stays mounted behind collect (da-ebz6k).
-		if (!wide) picked = kept = null;
+		// The preview goes with it: setup stays mounted behind collect (da-ebz6k).
+		picked = kept = null;
 		await open('collect');
 		if (first) void begin(e.field);
 	}
@@ -151,56 +156,44 @@
 	}
 </script>
 
-<div class="home" class:wide bind:clientWidth={width}>
-	<h3 class="ask">What do you want to track?</h3>
-	{#if failed}
-		<p class="quiet">The examples could not be read.</p>
-	{/if}
-	<div class="split">
-		<div class="catalog">
-			{#each themes as { theme, examples } (theme)}
-				<section data-theme={theme}>
-					<h4>{theme}</h4>
-					<div class="rows">
-						{#each examples as e (e.field)}
-							<button
-								type="button"
-								class="row"
-								use:act={wide ? 'show' : 'open'}
-								data-example={e.field}
-								data-taken={taken.has(e.field) || undefined}
-								aria-pressed={shown?.field === e.field}
-								onclick={() => pick(e)}><span class="icon" style:color={e.color}>{e.symbol}</span> {e.field}</button
-							>
-						{/each}
-					</div>
-					{#if theme === 'home & chores'}
-						<p class="kit">
-							Chores on a schedule, each due again some days after it is done: the chores kit adds
-							<code>newchore</code> and <code>chorelist</code>.
-							<button type="button" class="install" use:act={'open'} onclick={chores}
-								>{chored ? 'Open the chores tab' : 'Install the chores kit'}</button
-							>
-						</p>
-					{/if}
-				</section>
-			{/each}
-		</div>
-		{#if wide && now}
-			<aside class="preview" aria-label="preview">{@render preview(now)}</aside>
+<div class="home">
+	<div class="catalog">
+		<h3 class="ask">What do you want to track?</h3>
+		{#if failed}
+			<p class="quiet">The examples could not be read.</p>
 		{/if}
+		{#each themes as { theme, examples } (theme)}
+			<section data-theme={theme}>
+				<h4>{theme}</h4>
+				<div class="rows">
+					{#each examples as e (e.field)}
+						<button
+							type="button"
+							class="row"
+							use:act={'show'}
+							data-example={e.field}
+							data-taken={taken.has(e.field) || undefined}
+							aria-pressed={shown?.field === e.field}
+							onclick={() => pick(e)}><span class="icon" style:color={e.color}>{e.symbol}</span> {e.field}</button
+						>
+					{/each}
+				</div>
+				{#if theme === 'home & chores'}
+					<p class="kit">
+						Chores on a schedule, each due again some days after it is done: the chores kit adds
+						<code>newchore</code> and <code>chorelist</code>.
+						<button type="button" class="install" use:act={'open'} onclick={chores}
+							>{chored ? 'Open the chores tab' : 'Install the chores kit'}</button
+						>
+					</p>
+				{/if}
+			</section>
+		{/each}
 	</div>
+	{#if now}
+		<aside class="preview" aria-label="preview">{@render preview(now)}</aside>
+	{/if}
 </div>
-
-<!-- Measured first: a sheet opened before the width is known would close, and forget the pick, as it is. -->
-{#if width && !wide}
-	<Sheet title={now?.field ?? ''} open={!!now} onclose={() => (picked = kept = null)}>
-		{#snippet head()}
-			<button type="button" class="back" onclick={() => (picked = kept = null)}>‹ back</button>
-		{/snippet}
-		{#if now}<div class="preview">{@render preview(now)}</div>{/if}
-	</Sheet>
-{/if}
 
 {#snippet preview(e: Example)}
 	{@const base = shown!}
@@ -245,7 +238,7 @@
 		<p class="quiet">A record has no time, so it isn't on the day. One looks like:</p>
 		<code class="record">{((e.spec.keys ?? []) as { name: string }[]).map((key) => `${key.name}=…`).join('  ')}</code>
 	{:else}
-		<div class="band" style:--h="{wide ? 140 : 110}px" bind:clientWidth={bandWidth}>
+		<div class="band" style:--h="110px" bind:clientWidth={bandWidth}>
 			<div class="svg" bind:this={band}></div>
 			{#if lane}<span class="lane" style:top="{lane.top * 100}%" style:height="{lane.h * 100}%"></span>{/if}
 		</div>
@@ -259,7 +252,10 @@
 {/snippet}
 
 <style>
+	/* The widget less its foot: the catalog scrolls in what the preview, up to two-thirds, leaves it. */
 	.home {
+		flex: 1 1 0;
+		min-block-size: 0;
 		display: flex;
 		flex-direction: column;
 		gap: 0.5rem;
@@ -281,17 +277,10 @@
 		color: var(--quiet);
 	}
 
-	.split {
-		display: grid;
-		gap: 1rem;
-		align-items: start;
-	}
-
-	.wide .split {
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-	}
-
 	.catalog {
+		flex: 1 1 auto;
+		min-block-size: 0;
+		overflow-y: auto;
 		display: flex;
 		flex-direction: column;
 		gap: 0.75rem;
@@ -334,6 +323,7 @@
 
 	.row[aria-pressed='true'] {
 		border-color: var(--accent);
+		background: color-mix(in srgb, var(--accent) 18%, transparent);
 	}
 
 	.icon {
@@ -343,8 +333,7 @@
 
 	.install,
 	.chip,
-	.configure,
-	.back {
+	.configure {
 		box-sizing: border-box;
 		min-block-size: 32px;
 		background: var(--raised);
@@ -361,20 +350,24 @@
 		margin-block-start: 0.35rem;
 	}
 
-	/* Sticky beside the catalog, so it stays in view while the list scrolls. */
-	.wide .preview {
-		position: sticky;
-		top: 0;
-		padding: 1rem;
+	/* The foot, manual setup's card turned preview: as tall as it needs, up to two-thirds. */
+	.preview {
+		flex: none;
+		max-block-size: 66%;
+		overflow-y: auto;
+		box-sizing: border-box;
+		display: flex;
+		flex-direction: column;
+		gap: 0.6rem;
+		padding: 12px 16px;
 		background: var(--raised);
 		border: 1px solid var(--rule);
 		border-radius: 6px;
 	}
 
-	.preview {
-		display: flex;
-		flex-direction: column;
-		gap: 0.6rem;
+	/* Past two-thirds the foot scrolls: nothing in it is squeezed. */
+	.preview > * {
+		flex-shrink: 0;
 	}
 
 	.preview p {
@@ -453,9 +446,15 @@
 		overflow-wrap: anywhere;
 	}
 
+	/* Held at the foot's bottom while the rest of a tall preview scrolls under it, the padding covered. */
 	.acts {
+		position: sticky;
+		bottom: -12px;
 		display: flex;
 		gap: 0.6rem;
+		margin-block-end: -12px;
+		padding-block: 0.4rem 12px;
+		background: var(--raised);
 	}
 
 	.acts button {

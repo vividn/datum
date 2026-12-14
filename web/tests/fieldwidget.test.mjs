@@ -5,11 +5,11 @@
 // editing inside of it more easy and intuitive … It should also be clearer
 // what "field" actually is and means.»
 //
-// So what is held here is what a newcomer meets: «manual setup» and the fields
-// touched last, alone of the form, whose modal says what a field is, takes a
+// So what is held here is what a newcomer meets: «manual setup», alone of the
+// form, whose modal says what a field is, takes a
 // name and lists the fields there are (da-4ta1k); a field's pill, whose ×
 // starts over; its status line, NOT SET UP, TRACKED or IGNORED; the examples
-// under the form, which premade.test.mjs holds (da-asgtm); and a save that
+// over the form, which premade.test.mjs holds (da-asgtm); and a save that
 // leaves a field the bar can log.
 // The form's own tabs are `track.test.mjs`'s, the place's coming and going
 // `specplace.test.mjs`'s.
@@ -80,12 +80,12 @@ describe('the field widget', () => {
 	const shared = sharedApp(DESKTOP);
 
 	// vividn, 2026-11-05 (da-4ta1k): «the widget is empty but for its top line, field:, and a track something button»;
-	// 2026-11-09 (da-asgtm): «manual setup», the three fields touched last beside it, the examples under it;
+	// 2026-11-09 (da-asgtm): «manual setup» and the examples, which since da_jc24mw53 are over it, its recent fields gone;
 	// 2026-12-06 (da-r7n7q): «don't color in the text box with the hash color … change the "enter" icon to be a stnadard arrow submit type button».
-	test('with no field: «manual setup» and the fields touched last alone; its modal has a plain name box and narrows the fields there are', async () => {
+	test('with no field: «manual setup» alone; its modal has a plain name box and narrows the fields there are', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
-			// A second apart, as the page's clock is held: the fields touched last are by time.
+			// Three fields, which the modal lists.
 			for (const [name, verb] of [['tea', 'occur'], ['team', 'occur'], ['nap', 'start']]) {
 				await app.clock.forward(1000);
 				await app.run(['track', name, '--verb', verb]);
@@ -96,8 +96,8 @@ describe('the field widget', () => {
 			await line.waitFor();
 			assert.equal(await line.locator('.label').count(), 0);
 			// Its buttons, and none of the rest: no shapes, tabs, status or buttons.
-			const buttons = () => page.locator(`${FIELD_FORM} button`).evaluateAll((all) => all.map((b) => b.dataset.recent ?? b.className.split(' ')[0]));
-			await until(buttons, (b) => b.join() === 'track-something,nap,team,tea');
+			const buttons = () => page.locator(`${FIELD_FORM} button`).evaluateAll((all) => all.map((b) => b.className.split(' ')[0]));
+			await until(buttons, (b) => b.join() === 'track-something');
 			assert.equal(await line.locator('button.track-something').innerText(), 'manual setup');
 			for (const gone of ['.verbs', '[role="tab"]', '[data-status]', '.buttons', '.body']) assert.equal(await page.locator(`${FIELD_FORM} ${gone}`).count(), 0, gone);
 			// The examples are under the form, not in it.

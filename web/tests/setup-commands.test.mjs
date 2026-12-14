@@ -255,7 +255,7 @@ describe('the palette while a setup form is in front', () => {
 	async function configure(page, example) {
 		await rootTab(page, 'setup').click();
 		await page.locator(`.host.setup button.row[data-example="${example}"]`).click();
-		await page.locator('dialog .preview:has([data-preview]) button.configure').click();
+		await page.locator('.preview:has([data-preview]) button.configure').click();
 		await until(() => fieldNamed(page), (v) => v === example);
 	}
 

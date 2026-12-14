@@ -5,9 +5,9 @@
 // examples' own (da-36whg) since 11-05.
 //
 // So: a first visit's tabs read Home · Fields · Collect · Analyze · Sync; setup
-// with no field is «manual setup», the fields touched last beside it, and
-// every example under its theme; a click opens its preview (the right half
-// on a desktop, a sheet on a phone): its options, a day of it drawn by the
+// with no field is every example under its theme, scrolling on its own, over
+// «manual setup» at the widget's foot; a click presses its row and turns the
+// foot into its preview, a second click turning it back (da_jc24mw53): its options, a day of it drawn by the
 // CLI, Configure, which fills the form and writes nothing, and Start
 // tracking, which sets it up as shown and goes to the collection. Each
 // example, saved from the form, is a field the bar logs.
@@ -43,7 +43,7 @@ after(stopApp);
 
 const SETUP = '.host.setup';
 const row = (page, field) => page.locator(`${SETUP} button.row[data-example="${field}"]`);
-/** The preview, inline on a desktop or in its sheet on a phone. */
+/** The preview, in the widget's foot. */
 const PREVIEW = '.preview:has([data-preview])';
 const front = (page) => page.evaluate(() => window.datum.layout.current().root.tabs[window.datum.layout.current().root.active].layout);
 /** Whether a text box has the focus: on a phone, the keyboard up. */
@@ -71,7 +71,7 @@ async function toSetup(page) {
 describe('a first visit', () => {
 	// vividn, 2026-11-10 (da-thlic): «can we get that "manual setup" section more like in the design? Right now it is just a lone button».
 	for (const [device, size] of [['desktop', DESKTOP], ['phone', PHONE]]) {
-		test(`on a ${device}, manual setup is a card: its heading, what it is for, the button, and the fields touched last once there are any`, async () => {
+		test(`on a ${device}, manual setup is a card at the widget's foot: its heading, what it is for, the button, and no recent fields`, async () => {
 			await withApp(async (app) => {
 				const { page } = app;
 				await toSetup(page);
@@ -94,15 +94,12 @@ describe('a first visit', () => {
 				assert.equal(await card.locator('.name-line').evaluate((el) => getComputedStyle(el).flexDirection), device === 'phone' ? 'column' : 'row');
 				if (device === 'phone') assert.ok(button.top >= line.bottom, `the button is not under the line: ${button.top} < ${line.bottom}`);
 				else assert.ok(button.top < line.bottom, `the button is not beside the line: ${button.top} >= ${line.bottom}`);
-				// Two fields logged, a second apart as the page's clock is held: both are recent, newest first.
-				for (const name of ['tea', 'nap']) {
-					await app.clock.forward(1000);
-					await app.run(['moment', name]);
-				}
+				// vividn, 2026-12-14 (da_jc24mw53): «Let's remove recents on the manual setup»; and the card is under the catalog.
+				await app.run(['moment', 'tea']);
 				await app.redraw();
-				const recent = () => card.locator('[data-recent]').evaluateAll((all) => all.map((b) => b.dataset.recent));
-				await until(recent, (r) => r.join() === 'nap,tea');
-				if (device === 'phone') assert.ok((await box('.recent')).top >= (await box('button.track-something')).bottom, 'the recent row is not under the button');
+				await app.idle();
+				assert.equal(await page.locator(`${SETUP} [data-recent], ${SETUP} .recent`).count(), 0);
+				assert.ok((await card.evaluate((el) => el.getBoundingClientRect().top)) >= (await page.locator(`${SETUP} .catalog`).evaluate((el) => el.getBoundingClientRect().bottom)), 'the card is not under the catalog');
 				// The button still opens manual setup.
 				await card.locator('button.track-something').click();
 				await page.locator(`${NAMING} input.field`).waitFor();
@@ -111,19 +108,17 @@ describe('a first visit', () => {
 		});
 
 		// vividn, 2026-11-10 (da-gnba1): «When you're doing manual setup the premade ones don't currently disappear, leaving the entire setup widget cramped up at the top».
-		test(`on a ${device}, a new name typed in manual setup takes the catalog and the recent fields away, and its × brings them back`, async () => {
+		test(`on a ${device}, a new name typed in manual setup takes the catalog away, and its × brings it back`, async () => {
 			await withApp(async (app) => {
 				const { page } = app;
 				await app.run(['moment', 'tea']);
 				await app.redraw();
 				await toSetup(page);
-				const [catalog, recent] = [page.locator(`${SETUP} .home h3.ask`), page.locator(`${SETUP} [data-recent]`)];
-				await recent.first().waitFor();
+				const catalog = page.locator(`${SETUP} .home h3.ask`);
 				assert.equal(await catalog.innerText(), 'What do you want to track?');
 				await nameField(page, 'hike');
 				assert.equal(await fieldNamed(page), 'hike');
 				assert.equal(await page.locator(`${SETUP} .home`).count(), 0);
-				assert.equal(await recent.count(), 0);
 				// The form has the pane: its foot is the pane's.
 				const [form, pane] = await page
 					.locator(`${SETUP} ${FIELD_FORM}`)
@@ -131,7 +126,6 @@ describe('a first visit', () => {
 				assert.ok(form >= pane - 1, `the form's foot ${form} is above the pane's ${pane}`);
 				await page.locator(`${FIELD_FORM} .name-line .pill button.clear`).click();
 				await catalog.waitFor();
-				await recent.first().waitFor();
 				// A name there is opens that field, as it did.
 				await nameField(page, 'tea');
 				await until(() => page.locator(`${FIELD_FORM} h2`).innerText(), (t) => t.trim() === 'tea');
@@ -141,12 +135,64 @@ describe('a first visit', () => {
 		});
 	}
 
+	// vividn, 2026-12-14 (da_jc24mw53): «move the manual setup section to the bottom of the screen, the list of presets
+	// scrolls independently. if you select a preset, the manual setup section turns into preset dialog, rather than a
+	// modal popping up. It can get bigger to do this. The preset in the list get highlighted. Tapping it again close
+	// the preset dialog, revealing the manual setup section again».
+	for (const [device, size] of [['desktop', DESKTOP], ['phone', PHONE]])
+		test(`on a ${device}, the catalog scrolls over a foot that stays put; a preset tap presses its row and opens its preview there, a second tap gives manual setup back`, async () => {
+			await withApp(async (app) => {
+				const { page } = app;
+				await toSetup(page);
+				const [catalog, card, preview] = [page.locator(`${SETUP} .catalog`), page.locator(`${SETUP} ${FIELD_FORM} .manual`), page.locator(PREVIEW)];
+				const rect = (loc) => loc.evaluate((el) => el.getBoundingClientRect().toJSON());
+				const body = page.locator(SETUP).locator('.body').first();
+				// The page and the pane stay; the catalog scrolls, the card with its foot at the widget's.
+				const [before, bodyBox] = [await rect(card), await rect(body)];
+				assert.ok(Math.abs(before.bottom - bodyBox.bottom) < 12, `the card's foot ${before.bottom} is not the widget's ${bodyBox.bottom}`);
+				assert.ok(await catalog.evaluate((el) => el.scrollHeight > el.clientHeight), 'the catalog does not overflow its box');
+				await catalog.evaluate((el) => (el.scrollTop = el.scrollHeight));
+				assert.ok((await catalog.evaluate((el) => el.scrollTop)) > 0, 'the catalog did not scroll');
+				assert.equal(await body.evaluate((el) => el.scrollTop), 0, 'the pane scrolled, not the catalog');
+				assert.deepEqual(await rect(card), before, 'the card moved as the catalog scrolled');
+				await catalog.evaluate((el) => (el.scrollTop = 0));
+
+				// No preview before a tap; a tap presses the row and the foot is its preview, no dialog, no manual card.
+				assert.equal(await preview.count(), 0);
+				await row(page, 'weight').click();
+				await page.locator(`${PREVIEW} [data-preview="weight"]`).waitFor();
+				assert.equal(await row(page, 'weight').getAttribute('aria-pressed'), 'true');
+				assert.equal(await page.locator('dialog[open]').count(), 0);
+				assert.equal(await card.isVisible(), false);
+				const [shown, catalogBox] = [await rect(preview), await rect(catalog)];
+				assert.ok(shown.top >= catalogBox.bottom - 1, 'the preview is not under the catalog');
+				assert.ok(Math.abs(shown.bottom - bodyBox.bottom) < 12, `the preview's foot ${shown.bottom} is not the widget's ${bodyBox.bottom}`);
+				assert.ok(shown.height <= (bodyBox.height * 2) / 3 + 1, `the preview takes ${shown.height} of ${bodyBox.height}`);
+				assert.ok(await catalog.isVisible());
+				// Past two-thirds the foot scrolls: the day is drawn at its height, not squeezed.
+				await drawn(page, 'weight').waitFor();
+				assert.equal(Math.round((await rect(page.locator(`${PREVIEW} .band`))).height), 110);
+				// And its buttons stay in it, whatever scrolls.
+				assert.ok((await rect(page.locator(`${PREVIEW} button.start`))).bottom <= shown.bottom, 'Start tracking is below the foot');
+				// Another row swaps it; the same row again closes it, and manual setup is back.
+				await row(page, 'medication').click();
+				await page.locator(`${PREVIEW} [data-preview="medication"]`).waitFor();
+				assert.equal(await row(page, 'weight').getAttribute('aria-pressed'), 'false');
+				await row(page, 'medication').click();
+				await preview.waitFor({ state: 'detached' });
+				assert.equal(await row(page, 'medication').getAttribute('aria-pressed'), 'false');
+				await card.waitFor();
+				assert.deepEqual(await rect(card), before);
+				assert.deepEqual(app.errors, []);
+			}, { ...size, home: null, desk: null });
+		});
+
 	test('opens Home · Fields · Collect · Analyze · Sync, and setup lists every example under its theme, icon and name', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			assert.deepEqual(await page.locator('.root-bar [role="tab"]').allInnerTexts(), ['Home', 'Fields', 'Collect', 'Analyze', 'Account & Sync']);
 			await toSetup(page);
-			// «manual setup» is over the catalog.
+			// «manual setup» is under the catalog.
 			assert.equal(await page.locator(`${SETUP} button.track-something`).innerText(), 'manual setup');
 			const shown = await page.locator(`${SETUP} section[data-theme]`).evaluateAll((all) =>
 				all.map((s) => [s.dataset.theme, [...s.querySelectorAll('[data-example]')].map((e) => e.dataset.example)])
@@ -159,9 +205,10 @@ describe('a first visit', () => {
 			);
 			const listed = THEMES.flatMap((theme) => EXAMPLES.filter((e) => e.theme === theme));
 			assert.deepEqual(rows, listed.map((e) => [e.symbol, rgb(e.color), `${e.symbol} ${e.field}`]));
-			// On a desktop the first one's preview stands beside the list before any click.
+			// No preview until a click; one draws its day.
+			assert.equal(await page.locator(PREVIEW).count(), 0);
+			await row(page, listed[0].field).click();
 			await drawn(page, listed[0].field).waitFor();
-			assert.equal(await page.locator(`${PREVIEW} [data-preview]`).getAttribute('data-preview'), listed[0].field);
 			// The chores kit is offered beside the chores.
 			assert.equal(await page.locator(`${SETUP} section[data-theme="home & chores"] button.install`).count(), 1);
 			assert.deepEqual(app.errors, []);
@@ -201,7 +248,7 @@ describe('a first visit', () => {
 		}, { ...DESKTOP, home: null, desk: null });
 	});
 
-	test('on a phone a tap opens the preview as a sheet with ‹ back, and Configure opens the form filled, no keyboard, nothing written', async () => {
+	test('on a phone a tap opens the preview in the foot, and Configure opens the form filled, no keyboard, nothing written', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			await toSetup(page);
@@ -210,11 +257,11 @@ describe('a first visit', () => {
 			assert.equal(lefts, 2);
 			assert.equal(await page.locator(`${PREVIEW}`).count(), 0);
 			await row(page, 'medication').click();
-			await page.locator(`dialog ${PREVIEW} [data-preview="medication"]`).waitFor();
-			await page.locator('dialog button.back').click();
+			await page.locator(`${PREVIEW} [data-preview="medication"]`).waitFor();
+			await row(page, 'medication').click();
 			await page.locator(`${PREVIEW}`).waitFor({ state: 'detached' });
 			await row(page, 'medication').click();
-			await page.locator(`dialog ${PREVIEW} button.configure`).click();
+			await page.locator(`${PREVIEW} button.configure`).click();
 			await until(() => fieldNamed(page), (v) => v === 'medication');
 			assert.equal(await typing(page), false, 'the example opened the keyboard');
 			assert.equal(await page.locator(`${FIELD_FORM} .verb[aria-checked="true"]`).getAttribute('data-verb'), 'occur');
@@ -262,7 +309,7 @@ describe('a first visit', () => {
 		}, { ...DESKTOP, home: null, desk: null });
 	});
 
-	test('a field there is says so, Configure opens it, and the fields touched last are recent, newest first', async () => {
+	test('a field there is says so, Configure opens it, and its × gives the catalog back on it', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			// A second apart, as the page's clock is held.
@@ -272,8 +319,6 @@ describe('a first visit', () => {
 			}
 			await app.redraw();
 			await toSetup(page);
-			const recent = () => page.locator(`${SETUP} [data-recent]`).evaluateAll((all) => all.map((b) => b.dataset.recent));
-			await until(recent, (r) => r.join() === 'coffee,tea,sleep');
 			await row(page, 'coffee').click();
 			assert.equal(await row(page, 'coffee').getAttribute('data-taken'), 'true');
 			assert.match(await page.locator(`${PREVIEW} .taken`).innerText(), /You track this already/);
@@ -281,36 +326,7 @@ describe('a first visit', () => {
 			await page.locator(`${PREVIEW} button.configure`).click();
 			await until(() => page.locator(`${FIELD_FORM} h2`).innerText(), (t) => t.trim() === 'coffee');
 			await page.locator(`${FIELD_FORM} .name-line .pill button.clear`).click();
-			await page.locator(`${SETUP} [data-recent="sleep"]`).click();
-			await until(() => page.locator(`${FIELD_FORM} h2`).innerText(), (t) => t.trim() === 'sleep');
-			assert.deepEqual(app.errors, []);
-		}, { ...DESKTOP, home: null, desk: null });
-	});
-
-	// vremya on #1873: setup kept behind collection reads at the layout's epoch,
-	// so a write on collection does not also run its read of the fields touched last.
-	test('kept behind collection, the recent fields are read again once the page is quiet, not with the write', async () => {
-		await withApp(async (app) => {
-			const { page } = app;
-			await app.run(['track', 'coffee', '--verb', 'occur']);
-			await app.redraw();
-			await toSetup(page);
-			await page.locator(`${SETUP} [data-recent="coffee"]`).waitFor();
-			await rootTab(page, 'collect').click();
-			await until(() => front(page), (name) => name === 'collect');
-			const seen = await app.spyOnRunner();
-			const touched = async () => (await seen()).filter((argv) => argv[0] === 'tail' && argv.includes('modify')).length;
-			await app.clock.forward(1000);
-			// Typed on the bar, which echoes nowhere here: collection has no CLI widget.
-			const input = page.locator('.prompt-bar input');
-			await input.fill('moment coffee');
-			await input.press('Enter');
-			await until(async () => (await app.entries()).filter((e) => e.field === 'coffee').length, (n) => n === 1);
-			await app.idle();
-			assert.equal(await touched(), 0, 'the write ran the recent fields read at once');
-			// And once the page is quiet, it does.
-			await app.clock.forward(1500);
-			await until(touched, (n) => n === 1);
+			await page.locator(`${PREVIEW} [data-preview="coffee"]`).waitFor();
 			assert.deepEqual(app.errors, []);
 		}, { ...DESKTOP, home: null, desk: null });
 	});
@@ -398,10 +414,10 @@ async function openExample(page, example) {
 }
 
 // vividn, 2026-11-11 (da-ebz6k): «hitting "start tracking" on a premade thing ends up switching to collection
-// which is good, but it leaves the modal open, which it should close». On a phone the preview's sheet, on a
-// desktop the setup modal: whatever is open goes as collect comes to the front, with the new field's button on it.
+// which is good, but it leaves the modal open, which it should close». On a desktop the setup modal: whatever is
+// open goes as collect comes to the front, with the new field's button on it.
 describe('start tracking lands on collect with nothing open over it', () => {
-	/** The dialogs open, but the tour's sentence: a sheet, the setup modal, the form's naming modal. */
+	/** The dialogs open, but the tour's sentence: the setup modal, the form's naming modal. */
 	const open = (page) => page.locator('dialog[open], [role="dialog"]:not(.tour *)').count();
 	/** Whether `field`'s button is drawn on the collect widget in front. */
 	const button = (page, field) =>
@@ -421,7 +437,6 @@ describe('start tracking lands on collect with nothing open over it', () => {
 				const { page } = app;
 				await toSetup(page);
 				await row(page, 'weight').click();
-				if (device === 'phone') await page.locator('dialog[open] [data-preview="weight"]').waitFor();
 				await page.locator(`${PREVIEW} button.start`).click();
 				await landed(page, 'weight');
 				assert.deepEqual(app.errors, []);

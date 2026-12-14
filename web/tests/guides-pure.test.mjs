@@ -159,6 +159,9 @@ test("the setup widget's guide is in the words its form uses", () => {
 	assert.ok(text.includes('setup F --track'), "it names the command a new field's Save runs");
 	// A field's kind is the glossary's word (da-kjkpx), the old «shape» gone; its keys are its data.
 	assert.doesNotMatch(text, /\bshapes?\b|\bkeys\b/);
+	// The widget has no recent fields since da_jc24mw53, and its catalog is over manual setup, a preview in its place.
+	assert.doesNotMatch(text, /\brecent\b/);
+	assert.match(text, /manual setup, at the foot, becomes its preview/);
 });
 
 // da-7dflk: every kind has a tour, each step a sentence on one part of it,
