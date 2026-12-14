@@ -149,7 +149,7 @@
 	gesture is in hand (`peek`).
 -->
 <script lang="ts" module>
-	import { readable } from 'svelte/store';
+	import { readable, writable } from 'svelte/store';
 	import type { Pane, Tab } from './types.js';
 	import { isSplit } from './types.js';
 	import { helpsOf } from '#lib/help.ts';
@@ -194,6 +194,20 @@
 	 */
 	export const lands = (tab: Tab | undefined) => (tab && !isSplit(tab.content) ? 1 : 0);
 
+	/**
+	 * How long the strip takes to finish the swipe the finger started. The
+	 * transition reads it as `--slide`, so the wait after the transform and
+	 * the transition itself are the one number.
+	 */
+	export const SLIDE_MS = 150;
+
+	/**
+	 * Where the root's tab has carried the rough texture (`worn + offset`, as
+	 * the swipe strip's), for the page behind the panes (routes/+page.svelte,
+	 * da_hq80exnz), and whether it glides there as the tab does.
+	 */
+	export const rough = writable({ at: '0 0', gliding: false });
+
 	/** The strip's transforms while it moves: the tab in front's, and its neighbour's. */
 	export interface Strip {
 		front: string;
@@ -210,7 +224,6 @@
 	import { holds } from '#lib/hold.ts';
 	import { pannersUnder, takes } from '#lib/pans.ts';
 	import { syncNow, syncStates } from '#lib/sync.ts';
-	import { writable } from 'svelte/store';
 	import { apply, editing, layout } from './current.js';
 	import { APPLY, RESET, accept, discard, enter } from './mode.js';
 	import { choose, fillTab, put } from './chooser.js';
@@ -261,12 +274,6 @@
 
 	/** A swipe shorter than this is a touch, not a swipe. */
 	const SWIPE_PX = 40;
-	/**
-	 * How long the strip takes to finish the swipe the finger started. The
-	 * transition reads it as `--slide`, so the wait after the transform and
-	 * the transition itself are the one number.
-	 */
-	const SLIDE_MS = 150;
 	/**
 	 * How long after this frame's tab switch lands a swipe along its axis is
 	 * its own wherever it starts — over a scroller, a panner or a tabbed
@@ -652,6 +659,9 @@
 	 * offset goes back to 0, so the texture does not move there.
 	 */
 	let worn = $state(0);
+	$effect(() => {
+		if (root) rough.set({ at: vertical ? `0 ${worn + offset}px` : `${worn + offset}px 0`, gliding });
+	});
 
 	/** The line for a pull begun on `strip`, whose room stops at the safe area's edge. */
 	function pullLine(strip: HTMLElement): number {

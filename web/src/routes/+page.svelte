@@ -19,6 +19,7 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import Layout from '#lib/layout/Layout.svelte';
+	import { SLIDE_MS, rough } from '#lib/layout/PaneFrame.svelte';
 	import { editing, layout, loaded } from '#lib/layout/current.ts';
 	import { epoch, ran } from '#lib/layout/engine.ts';
 	import { onExternalChange } from '#lib/changes.ts';
@@ -51,7 +52,14 @@
 <!-- Layout mode (da-vvcxc, `mode.ts`) is the one state in which the tree
      moves; outside it every pane is `locked`, and at a widget's scope every
      pane but that one (da-k5hu5, Layout.svelte). -->
-<div class="frame" data-layout-mode={$editing ? '' : undefined}>
+<!-- The rough texture moves with the root tab, as the swipe strip's does (da_hq80exnz). -->
+<div
+	class="frame"
+	class:gliding={$rough.gliding}
+	data-layout-mode={$editing ? '' : undefined}
+	style:--slide="{SLIDE_MS}ms"
+	style:background-position={$rough.at}
+>
 	{#if $loaded}
 		<Layout pane={$layout.root} epoch={$epoch} rootId={$layout.root.id} locked={!$editing || !!$editing.pane} />
 	{/if}
@@ -71,6 +79,9 @@
 		   in the gaps (da_yppurfd8). vividn, 2026-12-14: «let's see what that
 		   looks like, I might change my mind later»: this line alone undoes it. */
 		background: var(--rough), var(--strip-ground);
+	}
+	.frame.gliding {
+		transition: background-position var(--slide) ease-out;
 	}
 
 	/* Layout mode is VERY visibly a mode (vividn, da-vvcxc): the page behind

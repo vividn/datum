@@ -400,20 +400,24 @@ describe('the swipe strip', () => {
 					page.locator(STRIP).evaluate((el) => {
 						const tab = el.parentElement.querySelector(':scope > .content > .tab-body:not(.beside):not(.behind)');
 						const [x, y] = getComputedStyle(el).backgroundPosition.split(', ').at(-1).split(' ').map(parseFloat);
-						return { tab: new DOMMatrix(getComputedStyle(tab).transform).m41, x, y };
+						// The page's texture behind the panes too (da_hq80exnz).
+						const [px, py] = getComputedStyle(document.querySelector('.frame')).backgroundPosition.split(', ').at(-1).split(' ').map(parseFloat);
+						return { tab: new DOMMatrix(getComputedStyle(tab).transform).m41, x, y, px, py };
 					});
 				// No tab on this side: the tab gives, and the texture with it, and both go back.
 				const gave = [];
 				await onStrip(page, [[60, 0], [150, 0]], async () => gave.push(await read()));
 				assert.ok(gave[0].tab > 0 && gave[1].tab > gave[0].tab, `the tab did not give: ${JSON.stringify(gave)}`);
 				assert.ok(gave.every((s) => Math.abs(s.x - s.tab) < 0.01 && s.y === 0), `the texture left the tab: ${JSON.stringify(gave)}`);
+				assert.ok(gave.every((s) => Math.abs(s.px - s.tab) < 0.01 && s.py === 0), `the page's texture left the tab: ${JSON.stringify(gave)}`);
 				await atRest(page.locator('section.root > .content'));
-				assert.deepEqual(await read(), { tab: 0, x: 0, y: 0 }, 'they did not go back');
+				assert.deepEqual(await read(), { tab: 0, x: 0, y: 0, px: 0, py: 0 }, 'they did not go back');
 				const seen = [];
 				const look = async () => seen.push(await read());
 				await onStrip(page, [[-30, 0], [-60, 0], [-150, 0], [-60, 0], [-60, 30], [-20, 0]], look);
 				assert.deepEqual(seen.map((s) => s.tab), [0, -20, -110, -20, -20, 0], 'the tab did not move as this test takes it to');
 				assert.deepEqual(seen.map((s) => s.x), seen.map((s) => s.tab), 'the texture left the tab');
+				assert.deepEqual(seen.map((s) => s.px), seen.map((s) => s.tab), "the page's texture left the tab");
 				assert.ok(seen.every((s) => s.y === 0), 'the texture moved up or down');
 
 				// The lift glides the tab the rest of the way, the texture on it frame by frame.
@@ -425,9 +429,10 @@ describe('the swipe strip', () => {
 							const frames = (window.__frames = []);
 							const frame = () => {
 								const x = parseFloat(getComputedStyle(el).backgroundPosition.split(', ').at(-1));
+								const px = parseFloat(getComputedStyle(document.querySelector('.frame')).backgroundPosition.split(', ').at(-1));
 								const t = new DOMMatrix(getComputedStyle(tab).transform).m41;
 								if (t > -110 || frames.length > 600) return;
-								if (t < -110 && t > -innerWidth) frames.push({ t, gap: Math.abs(x - t) });
+								if (t < -110 && t > -innerWidth) frames.push({ t, gap: Math.max(Math.abs(x - t), Math.abs(px - t)) });
 								if (t > -innerWidth) requestAnimationFrame(frame);
 							};
 							frame();
@@ -438,6 +443,7 @@ describe('the swipe strip', () => {
 				assert.ok(frames.length >= 2, `the glide was not seen: ${frames.length} frames`);
 				assert.ok(frames.every((f) => f.gap < 1), `the texture left the tab in its glide: ${JSON.stringify(frames)}`);
 				assert.equal((await read()).x, -main.width, 'it did not go the whole way with the tab');
+				assert.equal((await read()).px, -main.width, "the page's texture did not go the whole way with the tab");
 				assert.ok(await page.locator(STRIP).evaluate((el) => !el.classList.contains('gripped')));
 			},
 			{ ...PHONE, prepare: twoLayouts }
