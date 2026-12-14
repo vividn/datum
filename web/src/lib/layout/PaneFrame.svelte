@@ -1963,11 +1963,10 @@
 	.stripped {
 		padding-bottom: var(--strip-rise);
 	}
-	/* Tiny scattered dots, the one rule that says what the strip looks like.
-	   vividn, 2026-10-30: «I like scattered the best». */
+	/* Tiny scattered dots (`--rough`, app.css). vividn, 2026-10-30: «I like
+	   scattered the best». */
 	.swipe-strip {
 		--safe-foot: env(safe-area-inset-bottom, 0px);
-		--strip-ground: color-mix(in srgb, var(--quiet) 10%, var(--ground));
 		position: absolute;
 		left: -0.75rem;
 		right: -0.75rem;
@@ -1977,14 +1976,7 @@
 		display: grid;
 		place-items: center;
 		overflow: hidden;
-		background:
-			radial-gradient(circle at 2px 3px, var(--quiet) 0.5px, transparent 0.75px) 0 0 / 15px 15px,
-			radial-gradient(circle at 5px 9px, var(--quiet) 0.4px, transparent 0.65px) 0 0 / 15px 15px,
-			radial-gradient(circle at 9px 1px, var(--quiet) 0.45px, transparent 0.7px) 0 0 / 15px 15px,
-			radial-gradient(circle at 12px 6px, var(--quiet) 0.55px, transparent 0.8px) 0 0 / 15px 15px,
-			radial-gradient(circle at 3px 12px, var(--quiet) 0.4px, transparent 0.65px) 0 0 / 15px 15px,
-			radial-gradient(circle at 8px 13px, var(--quiet) 0.5px, transparent 0.75px) 0 0 / 15px 15px,
-			var(--strip-ground);
+		background: var(--rough), var(--strip-ground);
 		color: white;
 		font-size: 0.78rem;
 		line-height: 1;

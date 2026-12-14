@@ -67,6 +67,10 @@
 		flex-direction: column;
 		height: 100%;
 		padding: 0.75rem;
+		/* The swipe strip's rough patch behind every pane, so they stand out
+		   in the gaps (da_yppurfd8). vividn, 2026-12-14: «let's see what that
+		   looks like, I might change my mind later»: this line alone undoes it. */
+		background: var(--rough), var(--strip-ground);
 	}
 
 	/* Layout mode is VERY visibly a mode (vividn, da-vvcxc): the page behind
