@@ -108,6 +108,7 @@ export const SYNC_TESTS = [
 	'tests/syncfirst.test.mjs',
 	'tests/syncgrid.test.mjs',
 	'tests/syncguide.test.mjs',
+	'tests/syncstall.test.mjs',
 	'tests/syncjoin.test.mjs',
 	'tests/synclogin.test.mjs',
 	'tests/syncoffer.test.mjs',

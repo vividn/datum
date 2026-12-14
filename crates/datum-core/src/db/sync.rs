@@ -1196,6 +1196,9 @@ pub struct ApplySummary {
     /// Ops still waiting for an op before them, or for this clock to catch
     /// up with theirs ([`MAX_CLOCK_AHEAD`]) — held, not dropped.
     pub held: usize,
+    /// What the first of them waits for: a seq of its endpoint's (a gap),
+    /// another endpoint's ops (a dep), or this clock (da_immyclv1).
+    pub held_why: Option<String>,
     pub conflicts: usize,
     /// Ops refused, each named with the reason.
     pub refused: Vec<String>,
@@ -2146,6 +2149,9 @@ fn settle(conn: &Connection, s: &mut ApplySummary) -> Result<()> {
         }
     };
     s.held = waiting.len();
+    s.held_why = waiting
+        .first()
+        .map(|op| refused::waits_for(op, &vector, now));
     crate::integrity::detect_moved(conn, crate::integrity::DetectedBy::SyncPull)?;
     // What a later record allowed again — a re-admission (da-j8c4l), whose
     // deps were the very ops its revoke refused — is not refused.
@@ -3308,6 +3314,7 @@ impl Db {
             s.already_had += c.already_had;
             // What waits in the whole copy, so the last chunk's.
             s.held = c.held;
+            s.held_why = c.held_why;
             s.conflicts += c.conflicts;
             s.refused.extend(c.refused);
             s.wiped |= c.wiped;

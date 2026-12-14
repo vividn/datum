@@ -131,7 +131,7 @@ export interface SyncState {
 	unrelayed?: string;
 	/** Why its setup or endpoint could not start, while it cannot (da_r50fo0he). */
 	broken?: string;
-	/** How its last session failed, in a sentence, until one ends well (da_r50fo0he). */
+	/** How its last session failed, or what it refused or left waiting, in a sentence, until one ends well (da_r50fo0he). */
 	failed?: string;
 	peers: Record<string, PeerState>;
 }
@@ -167,7 +167,10 @@ interface Said {
 
 /** A session's report in `datum sync`'s words: across a sync floor, the floor's (da-52vdj). */
 function reportLine(r: SyncReport): string {
-	return r.floor ?? `${r.label}: sent ${r.sent}${ofThem(r)}, got ${r.got}, conflicts ${r.conflicts}, ${r.verify}`;
+	if (r.floor) return r.floor;
+	const refused = r.refused_why ? `refused ${r.refused} (first: ${r.refused_why}), ` : '';
+	const held = r.held_why ? `${r.held} waiting (first: ${r.held_why}), ` : '';
+	return `${r.label}: sent ${r.sent}${ofThem(r)}, got ${r.got}, conflicts ${r.conflicts}, ${refused}${held}${r.verify}`;
 }
 
 /** What `sent` is, where any of it is no entry's change, as the wire crate's `of_them` says it: ` (1 entry, 1 spec, 2 chain records)` (da_bde7c0bb). */
@@ -679,7 +682,8 @@ export class Leader {
 	done(id: string, report: SyncReport): void {
 		this.seen.set(id, Date.now());
 		this.errors.delete(id);
-		this.failed = undefined;
+		// One that refused ops or left some waiting kept them back, which the pane says (da_immyclv1).
+		this.failed = report.refused_why || report.held_why ? `last sync: ${reportLine(report)}` : undefined;
 		this.reports.set(id, report);
 		this.inStep.set(id, JSON.stringify(report.vector));
 		if (report.got) void this.push().catch(() => {});
@@ -726,9 +730,10 @@ export class Leader {
 		// One that failed may have admitted its peer all the same: a join
 		// whose first sync was cut short (da-idw54). It leaves another
 		// session's apply shown: a member refused as busy, mid-join, blanked
-		// the join's count until its next chunk (da-dwm2y).
+		// the join's count until its next chunk (da-dwm2y). One refused as busy
+		// is no failure: `failed` keeps what stopped the session it waits on (da_immyclv1).
 		else {
-			this.failed = `last sync failed: ${e.error}`;
+			if (!e.busy) this.failed = `last sync failed: ${e.error}`;
 			void this.refresh().catch(() => {});
 		}
 		this.post();

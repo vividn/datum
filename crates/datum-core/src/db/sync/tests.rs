@@ -208,6 +208,36 @@ fn own_latest(db: &Db) -> i64 {
     parse_hlc(&hlc).unwrap().0
 }
 
+/// What the first op held waits for, named (da_immyclv1): a seq of its own
+/// endpoint's before it, or an op of another's its deps name.
+#[test]
+fn an_op_held_says_whether_it_waits_on_a_gap_or_a_dep() {
+    let (a, b, c) = (
+        Db::open_in_memory().unwrap(),
+        Db::open_in_memory().unwrap(),
+        Db::open_in_memory().unwrap(),
+    );
+    let first = log_at(&a, 0, "coffee");
+    let all = log_at(&a, 0, "tea");
+    let later: Vec<String> = all.iter().filter(|l| !first.contains(l)).cloned().collect();
+    let s = apply_at(&b, 0, &later);
+    assert_eq!((s.applied, s.held), (0, later.len()));
+    assert!(s
+        .held_why
+        .unwrap()
+        .contains(": a gap, this copy holds its endpoint's ops to 0"));
+    assert_eq!(apply_at(&b, 0, &first).held_why, None);
+
+    let mine = own_head(&b.conn).unwrap().0;
+    let own: Vec<String> = log_at(&b, 0, "water")
+        .into_iter()
+        .filter(|l| Op::parse(l).unwrap().endpoint == mine)
+        .collect();
+    let s = apply_at(&c, 0, &own);
+    assert!(s.held > 0, "{s:?}");
+    assert!(s.held_why.unwrap().contains(": a dep, "));
+}
+
 #[test]
 fn an_op_from_a_clock_a_year_ahead_waits_and_does_not_pin_this_clock() {
     let (a, b, c) = (
@@ -218,6 +248,7 @@ fn an_op_from_a_clock_a_year_ahead_waits_and_does_not_pin_this_clock() {
     let from_a = log_at(&a, YEAR, "coffee");
     let s = apply_at(&b, 0, &from_a);
     assert_eq!((s.applied, s.held), (0, from_a.len()));
+    assert!(s.held_why.unwrap().contains("its clock is"));
     let waits = b.sync_clock_waits().unwrap();
     assert_eq!(waits.len(), 1);
     assert_eq!(waits[0].endpoint, own_head(&a.conn).unwrap().0);

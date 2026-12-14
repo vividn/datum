@@ -44,7 +44,7 @@ async function serve(db: string, node: Node): Promise<void> {
 	for (let p: Pending | undefined; (p = await node.accept()); ) {
 		node.serve(p).then(
 			(report) => ctx.postMessage({ served: db, report: JSON.parse(report) }),
-			(e) => ctx.postMessage({ served: db, error: said(e) })
+			(e) => ctx.postMessage({ served: db, error: said(e), busy: (e as { busy?: boolean })?.busy === true })
 		);
 	}
 }

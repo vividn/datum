@@ -250,6 +250,18 @@ has reached the other: one still connecting gives way, since a `datum sync`
 with no daemon serves nothing and was refused at every sync (da-jr2gp). A join
 holds its turn, and one refused as busy (two pages each holding a turn refuse
 each other) gives up its turn and tries again, jittered, for 30 s (da-tqg19).
+A page's session refused as busy is no failure there either: the error carries `busy`, and the Sync
+pane's «last sync failed» keeps what stopped the session it waited on. A CLI process a page's session
+waits on gets five idle limits, five minutes, its peer hearing BUSYs meanwhile; past them the session
+ends `stalled in round N, <step>: … ops received, … of … applied`, so it frees the turn (da_immyclv1). The
+process it gave up on is not cancelled: the database worker runs one process at a time, so it runs
+before or after the next session's, never beside it, and an apply that lands late finds what it
+brings held already.
+A session's line, on every client and in the pane's, names what its applies refused, with the
+first one's why, and the ops left waiting, with what the first waits for: a seq of its own endpoint's
+(a gap), another endpoint's op its deps name (a dep), or this clock. A refused op counts in the
+vector and a waiting one does not, so a round whose ops all wait is asked for again and kept again
+by no one, the session ending on «got 0» (da_immyclv1).
 
 A round's apply goes on at the chunk size the session's last round ended at, and
 says how far the session is in all, of what the peer's vector holds past this

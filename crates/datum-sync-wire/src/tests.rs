@@ -659,3 +659,25 @@ fn sent_names_every_kind() {
     assert_eq!(of_them(2, 2, 0), " (2 specs)");
     assert_eq!(of_them(4, 0, 0), "");
 }
+
+/// A session's line says what it refused and what waits (da_immyclv1): on a
+/// page, stderr reaches no one, and a round that kept nothing read «got 0».
+#[test]
+fn a_report_says_what_it_refused_and_what_waits() {
+    let mut rep = Report::new("laptop".into(), "e51e".into(), false, false, vec![]);
+    rep.verify = "verify ok".into();
+    assert_eq!(
+        rep.to_string(),
+        "laptop: sent 0, got 0, conflicts 0, verify ok"
+    );
+    (rep.refused, rep.refused_why) = (257, Some("ab/3: not a member".into()));
+    (rep.held, rep.held_why) = (
+        9,
+        Some("cd/7: a gap, this copy holds its endpoint's ops to 5".into()),
+    );
+    assert_eq!(
+        rep.to_string(),
+        "laptop: sent 0, got 0, conflicts 0, refused 257 (first: ab/3: not a member), \
+         9 waiting (first: cd/7: a gap, this copy holds its endpoint's ops to 5), verify ok"
+    );
+}

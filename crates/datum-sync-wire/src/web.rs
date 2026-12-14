@@ -43,7 +43,16 @@ struct Cli {
     open: Rc<Cell<usize>>,
     /// The page's own dial ([`Node::dial`]), while there is one.
     dialing: RefCell<Option<Dialing>>,
+    /// Where the session is, for a stall to say ([`Cli::run`]): its round,
+    /// the ops received in it, and the ops applied of those it brings.
+    at: Cell<(usize, usize, usize, usize)>,
 }
+
+/// A process the page's session waits on may take this many [`idle`]s, five
+/// minutes, before the session ends as stalled (da_immyclv1): its peer hears
+/// a BUSY meanwhile and never times out, and every later session was refused
+/// as busy. A big history's verify, one process, takes minutes (da-0mwws).
+const STALL_IDLES: u32 = 5;
 
 /// The page's own dial, holding its turn. Until it is past its handshake a
 /// session served takes the turn from it (da-gvia0): a dial arriving is a
@@ -94,6 +103,7 @@ impl Cli {
     /// purged or rekeyed under an open session it fails, and writes nothing
     /// (da-otz0d).
     async fn run(&self, argv: &[&str], stdin: Option<&str>) -> Result<String> {
+        let whole = argv;
         let as_me = ["--as", self.id.as_str()];
         let (head, tail) = argv.split_at(1.min(argv.len()));
         let as_me = if head == ["sync"] { &as_me[..] } else { &[] };
@@ -104,9 +114,21 @@ impl Cli {
             .run
             .call2(&JsValue::NULL, &args, &stdin)
             .map_err(|e| anyhow!("{e:?}"))?;
-        let out = JsFuture::from(Promise::from(done))
-            .await
-            .map_err(|e| anyhow!("{e:?}"))?;
+        let limit = STALL_IDLES * idle();
+        let Ok(out) = timeout(limit, JsFuture::from(Promise::from(done))).await else {
+            let step = match whole {
+                ["sync", "pipe", step, ..] => step.to_string(),
+                _ => whole.join(" "),
+            };
+            let (round, got, applied, of) = self.at.get();
+            let why = format!(
+                "stalled in round {round}, {step}: {got} ops received, {applied} of {of} applied; \
+                 nothing moved for {:.0}s",
+                limit.as_secs_f32()
+            );
+            return Err(Failed(Failure::TimedOut, why).into());
+        };
+        let out = out.map_err(|e| anyhow!("{e:?}"))?;
         let code = Reflect::get(&out, &"code".into())
             .ok()
             .and_then(|c| c.as_f64());
@@ -133,6 +155,10 @@ struct Summary {
     applied: usize,
     #[serde(default)]
     already_had: usize,
+    #[serde(default)]
+    held: usize,
+    #[serde(default)]
+    held_why: Option<String>,
     conflicts: usize,
     refused: Vec<String>,
 }
@@ -220,6 +246,8 @@ impl Store for Cli {
             already_had: s.already_had,
             conflicts: s.conflicts,
             refused: s.refused,
+            held: s.held,
+            held_why: s.held_why,
         })
     }
 
@@ -253,6 +281,10 @@ impl Store for Cli {
     fn serving(&self, peer: &str, on: bool) {
         let open = self.open.get();
         self.open.set(if on { open + 1 } else { open - 1 });
+        // The one session open now: a stall names its place, not the last one's.
+        if on && open == 0 {
+            self.at.take();
+        }
         let gives_way = |d: &Dialing| !self.goes_on(d, peer);
         if on && self.dialing.borrow().as_ref().is_some_and(gives_way) {
             let d = self.dialing.take().expect("a dial");
@@ -295,7 +327,22 @@ impl Store for Cli {
         }
     }
 
+    fn preparing(&self, n: usize, _signed: usize) {
+        let (_, got, applied, of) = self.at.get();
+        self.at.set(match n {
+            1 => (1, 0, 0, 0),
+            _ => (n, got, applied, of),
+        });
+    }
+
+    fn got(&self, n: usize) {
+        let (round, _, applied, of) = self.at.get();
+        self.at.set((round, n, applied, of));
+    }
+
     fn progress(&self, done: usize, of: usize) {
+        let (round, got, _, _) = self.at.get();
+        self.at.set((round, got, done, of));
         let _ = self
             .progress
             .call2(&JsValue::NULL, &(done as u32).into(), &(of as u32).into());
@@ -532,6 +579,7 @@ impl Node {
                 },
                 open: Rc::default(),
                 dialing: RefCell::default(),
+                at: Cell::default(),
             },
             ep,
         })
@@ -570,9 +618,16 @@ impl Node {
         accept(&self.ep).await.map(Pending)
     }
 
-    /// Serve `pending`; its report, as JSON.
-    pub async fn serve(&self, pending: Pending) -> Result<String, JsError> {
-        report(serve(&self.cli, &self.ep, pending.0).await)
+    /// Serve `pending`; its report, as JSON. A session refused as busy
+    /// fails with `busy` set on its error: no failure (da_immyclv1).
+    pub async fn serve(&self, pending: Pending) -> Result<String, JsValue> {
+        let rep = serve(&self.cli, &self.ep, pending.0).await;
+        let busy = rep.as_ref().err().and_then(failure) == Some(Failure::Refused(Why::Busy));
+        report(rep).map_err(|e| {
+            let e = JsValue::from(e);
+            let _ = Reflect::set(&e, &"busy".into(), &busy.into());
+            e
+        })
     }
 
     /// Sync with the peer at `addr` (the JSON `sync_peers` keeps); the
@@ -743,6 +798,7 @@ impl Node {
             n0_future::time::sleep(Duration::from_millis(100)).await;
         }
         self.cli.open.set(self.cli.open.get() + 1);
+        self.cli.at.take();
         Turn(self.cli.open.clone())
     }
 

@@ -367,6 +367,8 @@ impl Store for DbStore<'_> {
             already_had: s.already_had,
             conflicts: s.conflicts,
             refused: s.refused,
+            held: s.held,
+            held_why: s.held_why,
         })
     }
 

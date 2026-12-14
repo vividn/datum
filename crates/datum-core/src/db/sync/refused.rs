@@ -98,3 +98,27 @@ pub(super) fn refuse(
     ])?;
     Ok(())
 }
+
+/// What `op`, held, waits for, by `vector` and the clock at `now`
+/// (da_immyclv1): this clock, a seq of its own endpoint's (a gap), or an op
+/// of another's its deps name (a dep).
+pub(super) fn waits_for(op: &Op, vector: &BTreeMap<String, i64>, now: i64) -> String {
+    let have = |e: &str| vector.get(e).copied().unwrap_or(0);
+    let at = format!("{}/{}", op.endpoint, op.seq);
+    if let Some(ahead) = clock_ahead(&op.hlc, now) {
+        return format!("{at}: its clock is {}s ahead of this copy's", ahead / 1000);
+    }
+    if op.seq > have(&op.endpoint) + 1 {
+        return format!(
+            "{at}: a gap, this copy holds its endpoint's ops to {}",
+            have(&op.endpoint)
+        );
+    }
+    match op.deps.iter().find(|(e, n)| have(e) < **n) {
+        Some((e, n)) => format!(
+            "{at}: a dep, {e}/{n}, where this copy holds {e}'s to {}",
+            have(e)
+        ),
+        None => format!("{at}: waits"),
+    }
+}

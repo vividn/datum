@@ -62,6 +62,8 @@ test('a member dialing a page whose join is applying is refused as busy (da-dwm2
 				await new Promise((r) => setTimeout(r, 6000));
 				const applying = await app.page.evaluate(() => window.datum.sync.states().datum?.applying);
 				assert.equal(applying?.done, 64, JSON.stringify(applying));
+				// The page, too, records no failure: the refusal is matched as busy (da_immyclv1).
+				assert.equal(await app.page.evaluate(() => window.datum.sync.states().datum?.failed), undefined);
 				void joining;
 			},
 			{ prepare: relayed(relay) }

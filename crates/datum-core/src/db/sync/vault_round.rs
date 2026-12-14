@@ -83,6 +83,7 @@ impl VaultApplied {
         self.summary.applied += s.applied;
         self.summary.already_had += s.already_had;
         self.summary.held = s.held;
+        self.summary.held_why = s.held_why;
         self.summary.conflicts += s.conflicts;
         self.summary.refused.extend(s.refused);
         self.summary.wiped |= s.wiped;

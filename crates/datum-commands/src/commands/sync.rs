@@ -273,7 +273,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             // the summary's, as the native session reports them, not a failure.
             if show == ShowFlag::Json {
                 let out = json!({
-                    "applied": s.applied, "already_had": s.already_had, "held": s.held,
+                    "applied": s.applied, "already_had": s.already_had, "held": s.held, "held_why": s.held_why,
                     "conflicts": s.conflicts, "refused": s.refused,
                 });
                 println!("{out}");

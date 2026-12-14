@@ -12,6 +12,12 @@ export interface SyncReport {
 	sent_records?: number;
 	got: number;
 	conflicts: number;
+	/** Ops received and refused, and the first one's why (da_immyclv1); absent from a worker before them. */
+	refused?: number;
+	refused_why?: string | null;
+	/** Ops held waiting for an op before them, as the last apply left them, and what the first waits for. */
+	held?: number;
+	held_why?: string | null;
 	/** Whether the state hashes agree; null with one copy ahead of the other (da-t3ey2). */
 	verified: boolean | null;
 	/** The verify in words. */
@@ -84,7 +90,7 @@ export type SyncEvent =
 	| { run: number; argv: string[]; stdin?: string }
 	/** A session a peer dialed, which this endpoint served. */
 	| { served: string; report: SyncReport }
-	| { served: string; error: string }
+	| { served: string; error: string; busy?: boolean }
 	/** `done` of the `of` ops a session of `db`'s received are applied (da-89ujs). */
 	| { progress: string; done: number; of: number }
 	/**

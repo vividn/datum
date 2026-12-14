@@ -220,6 +220,10 @@ pub struct Applied {
     pub conflicts: usize,
     /// Ops refused, each named with the reason.
     pub refused: Vec<String>,
+    /// Ops this copy holds waiting for an op before them, after this chunk,
+    /// and what the first waits for.
+    pub held: usize,
+    pub held_why: Option<String>,
 }
 
 /// Where a copy's ops live, and its local record of peers and sessions.
@@ -879,6 +883,16 @@ pub struct Report {
     pub sent_records: usize,
     pub got: usize,
     pub conflicts: usize,
+    /// Ops received that this copy refused, and the first one's why: on a
+    /// page, where stderr reaches no one, the line is what says it
+    /// (da_immyclv1).
+    pub refused: usize,
+    pub refused_why: Option<String>,
+    /// Ops this copy holds waiting for an op before them, as its last apply
+    /// left them, and what the first waits for: a round that keeps nothing
+    /// is asked for again.
+    pub held: usize,
+    pub held_why: Option<String>,
     /// Whether the two state hashes agree. None when they differ and one
     /// copy is ahead of the other: no verdict (da-t3ey2).
     pub verified: Option<bool>,
@@ -939,6 +953,10 @@ impl Report {
             sent_records: 0,
             got: 0,
             conflicts: 0,
+            refused: 0,
+            refused_why: None,
+            held: 0,
+            held_why: None,
             verified: None,
             verify: String::new(),
             diffed: false,
@@ -969,14 +987,20 @@ impl std::fmt::Display for Report {
         }
         write!(
             f,
-            "{}: sent {}{}, got {}, conflicts {}, {}",
+            "{}: sent {}{}, got {}, conflicts {}, ",
             self.label,
             self.sent,
             of_them(self.sent, self.sent_specs, self.sent_records),
             self.got,
             self.conflicts,
-            self.verify
-        )
+        )?;
+        if let Some(why) = &self.refused_why {
+            write!(f, "refused {} (first: {why}), ", self.refused)?;
+        }
+        if let Some(why) = &self.held_why {
+            write!(f, "{} waiting (first: {why}), ", self.held)?;
+        }
+        f.write_str(&self.verify)
     }
 }
 
@@ -1194,6 +1218,11 @@ async fn apply(
         for why in &applied.refused {
             eprintln!("refused from {}: {why}", rep.label);
         }
+        rep.refused += applied.refused.len();
+        if rep.refused_why.is_none() {
+            rep.refused_why = applied.refused.into_iter().next();
+        }
+        (rep.held, rep.held_why) = (applied.held, applied.held_why);
         rep.got += applied.applied;
         rep.already_had += applied.already_had;
         rep.conflicts += applied.conflicts;
