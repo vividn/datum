@@ -42,6 +42,8 @@ test(`${name}: «Integrate with AI» makes a code a fresh native copy restores f
 				async function opened(button) {
 					const sheet = widget.locator('dialog[data-ai]');
 					if (!(await sheet.count())) await widget.locator('.actions.add').getByRole('button', { name: 'Integrate with AI' }).click();
+					await sheet.locator('.pick button, button.command').first().waitFor();
+					if (await sheet.locator('.pick').count()) await sheet.getByRole('button', { name: 'AI helps with your data' }).click();
 					await sheet.getByRole('button', { name: button === 'make read-only code' ? 'AI read-only code' : 'AI read/write code' }).click();
 				}
 				/** The form opened, named, at `level`, of `fields` alone where any, its code made by `button`: the code. */

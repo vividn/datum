@@ -279,13 +279,14 @@ describe('a first visit', () => {
 	// as … a copyable prompt to paste into a chat ai», and since da-ozti7, vividn, 2026-12-07: «It is much too wordy»:
 	// his lines, two prompts each with its Copy, and two code buttons. A prompt names datum.day, whose head points an
 	// agent at the guide. Since da-2bhpz (vividn, 2026-12-07): «just be a copy icon and put inside the code block on
-	// the righthand side», with no double outline (the rule itself is da-1azds's), and the two sections get a header each,
-	// space and a line between them, the second prompt with its please.
+	// the righthand side», with no double outline (the rule itself is da-1azds's), the second prompt with its please. Since
+	// da_lbzk9v11 (vividn, 2026-12-14: «first be two buttons side by side for the two sections, each with their own
+	// icon»), it opens on the two, an icon over each title, and each shows its section with a way back.
 	for (const [what, device] of [
 		['a phone', FRESH_PHONE],
 		['a desktop', FRESH_DESKTOP]
 	])
-		test(`on ${what}, Integrate with AI opens a modal of two sections, each prompt copied by the icon in its box, and two code buttons; ×, Escape and the backdrop close it`, async () => {
+		test(`on ${what}, Integrate with AI opens on two section buttons side by side, each showing its section, its prompt copied by the icon in its box; back, ×, Escape and the backdrop`, async () => {
 			await withApp(async (app) => {
 				const { page } = app;
 				await page.evaluate(() => {
@@ -294,6 +295,7 @@ describe('a first visit', () => {
 				});
 				const button = page.locator('.host.welcome').getByRole('button', { name: 'Integrate with AI', exact: true });
 				const sheet = page.locator('dialog[data-ai]');
+				const picks = sheet.locator('.pick button');
 				const opened = async () => {
 					await button.click();
 					await sheet.waitFor();
@@ -301,41 +303,45 @@ describe('a first visit', () => {
 				};
 				const HELP = 'Please help me collect and analyze data on myself using datum.day';
 				const SELF = 'Please start collecting data on yourself using datum.day, and share it with me';
+				/** The section's lines, as a reader sees them. */
+				const shown = () => sheet.locator('h2, p, pre').evaluateAll((els) => els.map((e) => e.innerText.trim()));
 
 				// It opens a sheet, so wears the `›`; a copy does not change the database, so carries no `run`.
 				assert.equal(await button.getAttribute('data-act'), 'open');
 				await opened();
-				assert.deepEqual(
-					await sheet.locator('h2, p, pre, hr').evaluateAll((els) => els.map((e) => (e.localName === 'hr' ? '---' : e.innerText.trim()))),
+				// Two buttons, side by side, each an icon over its title, and nothing of either section yet.
+				assert.deepEqual(await picks.allInnerTexts(), ['AI helps with your data', 'AI collects data on itself']);
+				const [l, r] = await picks.evaluateAll((bs) =>
+					bs.map((b) => {
+						const box = b.getBoundingClientRect();
+						const icon = b.querySelector('svg').getBoundingClientRect();
+						const title = b.querySelector('span').getBoundingClientRect();
+						return { top: box.top, left: box.left, right: box.right, over: icon.bottom <= title.top, wide: icon.width };
+					})
+				);
+				assert.ok(l.top === r.top && l.right < r.left && l.over && r.over && l.wide >= 48, JSON.stringify([l, r]));
+				assert.deepEqual(await shown(), []);
+
+				const copy = sheet.getByRole('button', { name: 'Copy the prompt', exact: true });
+				for (const [title, lines, text] of [
 					[
 						'AI helps with your data',
-						'An AI can help you get set up, analyze your data, or build connectors to other data sources.',
-						HELP,
-						'',
-						'And give them a code to access your data:',
-						'AI read-only code AI read/write code',
-						'---',
-						'AI collects data on itself',
-						'AI agents love collecting data on themselves too!',
-						SELF,
-						''
-					]
-				);
-				// Space, then the line in the box's own colour, then the second header.
-				const apart = await sheet.locator('hr').evaluate((hr) => {
-					const codes = hr.previousElementSibling.getBoundingClientRect();
-					const line = hr.getBoundingClientRect();
-					const head = hr.nextElementSibling.getBoundingClientRect();
-					const pre = getComputedStyle(hr.parentElement.querySelector('pre'));
-					return { above: line.top - codes.bottom, below: head.top - line.bottom, color: getComputedStyle(hr).borderTopColor === pre.borderTopColor };
-				});
-				assert.ok(apart.above >= 12 && apart.below >= 8, JSON.stringify(apart));
-				assert.equal(apart.color, true);
-				assert.equal(await page.locator('link[rel="alternate"][type="text/markdown"]').getAttribute('href'), '/agents.md');
-				const copies = sheet.getByRole('button', { name: 'Copy the prompt', exact: true });
-				// Each icon inside its box at the right, the text wrapping short of it.
-				for (const n of [0, 1]) {
-					const at = await copies.nth(n).evaluate((b) => {
+						[
+							'AI helps with your data',
+							'An AI can help you get set up, analyze your data, or build connectors to other data sources.',
+							HELP,
+							'',
+							'And give them a code to access your data:',
+							'AI read-only code AI read/write code'
+						],
+						HELP
+					],
+					['AI collects data on itself', ['AI collects data on itself', 'AI agents love collecting data on themselves too!', SELF, ''], SELF]
+				]) {
+					await picks.filter({ hasText: title }).click();
+					await until(shown, (s) => JSON.stringify(s) === JSON.stringify(lines));
+					// The icon inside its box at the right, the text wrapping short of it.
+					const at = await copy.evaluate((b) => {
 						const pre = b.parentElement.querySelector('pre');
 						const range = document.createRange();
 						range.selectNodeContents(pre);
@@ -345,23 +351,21 @@ describe('a first visit', () => {
 						return { inside: icon.top >= box.top && icon.bottom <= box.bottom && icon.right <= box.right, right: box.right - icon.right, short: icon.left - text };
 					});
 					assert.ok(at.inside && at.right < 12 && at.short >= 0, JSON.stringify(at));
-				}
-				for (const [n, text] of [
-					[1, SELF],
-					[0, HELP]
-				]) {
-					assert.equal(await copies.nth(n).getAttribute('data-act'), 'copy');
-					await copies.nth(n).click();
+					assert.equal(await copy.getAttribute('data-act'), 'copy');
+					await copy.click();
 					await until(() => page.evaluate(() => window.__copied.at(-1)), (c) => c === text);
-					// Said beside the prompt copied, and not the other.
-					await until(() => sheet.getByRole('status').allTextContents(), (s) => s.map((t) => t.trim()).join('|') === (n ? '|Copied.' : 'Copied.|'));
+					await until(() => sheet.getByRole('status').allTextContents(), (s) => s.map((t) => t.trim()).join('|') === 'Copied.');
+					// Back to the two.
+					await sheet.getByRole('button', { name: '‹ back', exact: true }).click();
+					await until(() => picks.count(), (n) => n === 2);
 				}
+				await picks.first().click();
 
 				await sheet.getByRole('button', { name: 'close' }).click();
 				await sheet.waitFor({ state: 'detached' });
 				await opened();
-				// Said once copied, and not again on the next open.
-				assert.deepEqual((await sheet.getByRole('status').allTextContents()).map((t) => t.trim()), ['', '']);
+				// It opens on the two again, whichever section was shown.
+				assert.equal(await picks.count(), 2);
 				await page.keyboard.press('Escape');
 				await sheet.waitFor({ state: 'detached' });
 				await opened();
@@ -500,6 +504,7 @@ describe('AI read-only code and AI read/write code', () => {
 	async function generate(page, fresh, write = false) {
 		await page.locator('.host.welcome').getByRole('button', { name: 'Integrate with AI', exact: true }).click();
 		const sheet = page.locator('dialog[data-ai]');
+		await sheet.getByRole('button', { name: 'AI helps with your data', exact: true }).click();
 		await sheet.getByRole('button', { name: write ? 'AI read/write code' : 'AI read-only code', exact: true }).click();
 		const form = sheet.locator('form.card.agent');
 		await form.waitFor();
@@ -594,6 +599,7 @@ describe('AI read-only code and AI read/write code', () => {
 			const { page } = app;
 			await page.locator('.host.welcome').getByRole('button', { name: 'Integrate with AI', exact: true }).click();
 			const sheet = page.locator('dialog[data-ai]');
+			await sheet.getByRole('button', { name: 'AI helps with your data', exact: true }).click();
 			await sheet.getByRole('button', { name: 'AI read/write code', exact: true }).click();
 			const form = sheet.locator('form.card.agent');
 			await form.getByRole('button', { name: 'all fields' }).click();
