@@ -29,7 +29,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ON_COLLECT, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, manage, manageRoot, more, pane, pickFrom, rootMenuButton, rootTab, settled, titledPane, titles } from './support/layout.mjs';
+import { DESKTOP, keepRoot, manage, manageRoot, more, pane, rootTab, settled, titledPane, titles } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 import { BAR, fold, unfold } from './support/bar.mjs';
 import { relayed, startRelay, withWallClock } from './support/sync.mjs';
@@ -381,7 +381,7 @@ describe('a first visit', () => {
 			}, device);
 		});
 
-	test('welcome closes from layout mode: its tab held, Close tab; the others stay, and More brings it back, kept by Keep on bottom', async () => {
+	test('welcome closes from layout mode: its tab held, Close tab; the others stay, and More brings it back, kept by a tap on it', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			await manageRoot(page, 'Close tab');
@@ -391,21 +391,21 @@ describe('a first visit', () => {
 			await app.reload();
 			assert.deepEqual(await rootNames(page), ['setup', 'collect', 'dayview', 'sync']);
 
-			// More opens it as a place beside the tab in front (da_ny50xf4t), and its menu's «Keep on bottom» keeps it.
+			// More opens it as a place, last on the bar (da_ny50xf4t, da_1519fev6), and a tap on it there keeps it.
 			await more(page, 'welcome');
-			await until(() => rootNames(page), (names) => names.join() === 'setup,welcome,collect,dayview,sync');
+			await until(() => rootNames(page), (names) => names.join() === 'setup,collect,dayview,sync,welcome');
 			await page.locator('.host.welcome .home nav').waitFor();
 			await settled(page);
-			await pickFrom(page, rootMenuButton(page), 'Keep on bottom');
+			await keepRoot(page);
 			await page.evaluate(() => window.datum.shell.open('setup'));
 			await until(() => front(page), ([name]) => name === 'setup');
-			assert.deepEqual(await rootNames(page), ['setup', 'welcome', 'collect', 'dayview', 'sync']);
+			assert.deepEqual(await rootNames(page), ['setup', 'collect', 'dayview', 'sync', 'welcome']);
 
 			// And collect, which is no widget kind, comes back from it too.
-			await page.evaluate(() => window.datum.shell.close(2));
-			await until(() => rootNames(page), (names) => names.join() === 'setup,welcome,dayview,sync');
+			await page.evaluate(() => window.datum.shell.close(1));
+			await until(() => rootNames(page), (names) => names.join() === 'setup,dayview,sync,welcome');
 			await more(page, 'collection');
-			await until(() => rootNames(page), (names) => names.join() === 'setup,collect,welcome,dayview,sync');
+			await until(() => rootNames(page), (names) => names.join() === 'setup,dayview,sync,welcome,collect');
 			assert.deepEqual(app.errors, []);
 		}, FRESH_DESKTOP);
 	});

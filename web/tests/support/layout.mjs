@@ -11,7 +11,6 @@
 // `data-title`, which is the h2 with one tab and the active tab's label
 // with more.
 
-import assert from 'node:assert/strict';
 import { devices } from 'playwright';
 import { until } from './until.mjs';
 
@@ -38,24 +37,6 @@ export const layoutStorage = (page) =>
 				.map((k) => [k, localStorage.getItem(k)])
 		)
 	);
-
-/**
- * Take a room in a shared app, and hand back the assertion that it left no
- * trace (da-xamd).
- *
- * A preview is written NOWHERE, so this device's layout storage at the end
- * of the test is what it was the moment the room opened, byte for byte,
- * and the room's own name is in none of it. The `clean()` a test calls
- * last is the whole of what makes one app safe for the next test.
- */
-export async function takeRoom(app, name) {
-	await app.room(name);
-	const before = await layoutStorage(app.page);
-	assert.ok(!JSON.stringify(before).includes(name), `the room “${name}” was written on the way in`);
-	return async () => {
-		assert.deepEqual(await layoutStorage(app.page), before, `the room “${name}” wrote to this device`);
-	};
-}
 
 /**
  * The widget panes' titles, in DOM order: the layout in front's. The root
@@ -299,6 +280,12 @@ export const saveOpenTab = (page) =>
 		const { root } = window.datum.layout.current();
 		return window.datum.shell.save(root.tabs[root.active].id);
 	});
+
+/** Keep the open root tab, a preview or a place: a tap on it (da_1519fev6), and it is upright. */
+export async function keepRoot(page) {
+	await rootMenuButton(page).click();
+	await page.locator('.root-bar [role="tab"][aria-selected="true"]:not(.preview)').waitFor();
+}
 
 /** Open the root menu and choose an item by its name — `Save`, `split: a new pane to the left`. */
 export const chooseRoot = (page, label) => pickFrom(page, rootMenuButton(page), label);

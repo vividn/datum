@@ -36,8 +36,14 @@ const FIELD = 'setup';
  */
 export const editing = writable<{ field: string; verb?: Verb | null; example?: Example }>({ field: '' });
 
-/** Whether the widget's place is open: the desktop's modal, or a root tab (da-jozgv). */
-const placeOpen = derived([layout, modalPlace], ([l, m]) => m?.name === FIELD || l.root.tabs.some((t) => t.layout === FIELD));
+/**
+ * Where the widget's place stands: `front` in the desktop's modal or the root tab in front, `open` on the
+ * bar at all (da-jozgv). A place left stays on the bar (da_1519fev6), so leaving is its going from the front.
+ */
+const place = derived([layout, modalPlace], ([l, m]) => ({
+	open: m?.name === FIELD || l.root.tabs.some((t) => t.layout === FIELD),
+	front: m?.name === FIELD || l.root.tabs[l.root.active]?.layout === FIELD
+}));
 
 /**
  * Whether the person was BROUGHT to the widget from another pane (da-wz84y):
@@ -49,7 +55,11 @@ const placeOpen = derived([layout, modalPlace], ([l, m]) => m?.name === FIELD ||
  * you got there?». The place left, or a pick in its own list, it is false again.
  */
 export const away = writable(false);
-placeOpen.subscribe((here) => here || away.set(false));
+let wasFront = false;
+place.subscribe((here) => {
+	if (wasFront && !here.front) away.set(false);
+	wasFront = here.front;
+});
 
 /** Who waits on the place: answered once, by a save or by its leaving. */
 let waiting: ((result: RunResult | null) => void) | null = null;
@@ -95,13 +105,16 @@ export async function openField(
 	let answer!: (result: RunResult | null) => void;
 	const left = new Promise<RunResult | null>((resolve) => (answer = resolve));
 	waiting = answer;
-	// Left is the place gone from both hosts — not a widget unmounting,
-	// which the copy a tab slides in as does when it lands (da-6du3o).
+	// Left is the place gone from the front once it was there, or from the
+	// bar — not a widget unmounting, which the copy a tab slides in as does
+	// when it lands (da-6du3o), nor the slide in, before it is in front.
 	// `Open as tab` is a leaving too: the modal closes before the tab is
 	// built. Only this open's own waiter, since a later open answers this
 	// one itself.
-	const stop = placeOpen.subscribe((here) => {
-		if (!here && waiting === answer) answerField(null);
+	let seen = false;
+	const stop = place.subscribe((here) => {
+		seen ||= here.front;
+		if ((!here.open || (seen && !here.front)) && waiting === answer) answerField(null);
 	});
 	return left.finally(stop);
 }

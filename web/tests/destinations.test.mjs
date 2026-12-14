@@ -1,11 +1,11 @@
 // The root tabs are a bar of destinations (da_ny50xf4t): at the foot of a phone, a rail down a wide screen,
-// More always last. What More opens is on the bar until it is left, and «Keep on bottom» keeps it there over a
+// More always last. What More opens is on the bar until it is left, and a tap on it there keeps it over a
 // reload. Home shows no input bar. A device's own root tabs stay, and it is given Sync.
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { ready, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, PHONE, more, pickFrom, rootMenuButton, rootTab } from './support/layout.mjs';
+import { DESKTOP, PHONE, keepRoot, more, rootMenuButton, rootTab } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -23,7 +23,7 @@ for (const [screen, device] of [
 	['phone', PHONE],
 	['desktop', DESKTOP]
 ])
-	test(`a first visit's destinations, More last, and Keep on bottom kept over a reload (${screen})`, () =>
+	test(`a first visit's destinations, More last, and a tap keeping one over a reload (${screen})`, () =>
 		withApp(
 			async ({ page }) => {
 				await until(() => bar(page), (b) => b.length === 6);
@@ -44,7 +44,7 @@ for (const [screen, device] of [
 				assert.equal((await bar(page)).at(-1), 'More', 'More is last');
 				assert.ok(!(await openList(page)).includes('settings'), 'not kept until asked');
 				await rootMenuButton(page).filter({ hasText: 'settings' }).waitFor();
-				await pickFrom(page, rootMenuButton(page), 'Keep on bottom');
+				await keepRoot(page);
 				await until(() => openList(page), (names) => names.includes('settings'));
 				await page.reload();
 				await ready(page);

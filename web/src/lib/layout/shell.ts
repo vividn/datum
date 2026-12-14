@@ -58,16 +58,17 @@
 // A PREVIEW is a root tab that is none of this device's business
 // (da-xamd). `/<name>?from=<layout>` seeds one with another layout's tree
 // under a name of its own; it is drawn in italics and nothing about it is
-// written down — not the open list, not a draft, not a save — so it lives
-// exactly as long as the page does. `previews` holds those names, and
+// written down — not the open list, not a draft, not a save — but its name,
+// when it is in front as the app is left, so a reload or the app reopened
+// opens it again (da_1519fev6). One at a time: a new one takes its place, at the end of the bar. `previews` holds those names, and
 // `settle` reads it at the moment it writes, which is the only place the
 // exclusion can be honest: every change to the tree comes back through
-// there. `Keep on bottom` is the door out, and it is a save under the name.
+// there. A tap on its open tab is the door out, and it is a save under the name.
 //
 // A PLACE (da-6du3o) is a preview of a name that already means something:
 // on a phone, and from a desktop's modal by `Open as tab` (da-jozgv),
-// `openPlace` puts a widget kind's built-in layout beside the tab you were
-// on, and it closes itself when you leave it. `Keep on bottom` keeps it, and
+// `openPlace` puts a widget kind's built-in layout last, just left of More
+// (da_1519fev6), and it stays there when left, as a link's preview does. A tap on its open tab keeps it, and
 // that is no save — the name is the built-in's already — only the tab
 // joining this device's open list. «A modal asks; a place is a widget»
 // (docs/web-conventions.md).
@@ -115,6 +116,7 @@ import {
 	loadGiven,
 	loadDevice,
 	loadDraft,
+	loadFront,
 	loadRoot,
 	loadShell,
 	loadWrap,
@@ -122,6 +124,7 @@ import {
 	saveGiven,
 	saveDevice,
 	saveDraft,
+	saveFront,
 	saveRoot,
 	saveShell,
 	saveWrap,
@@ -532,7 +535,7 @@ const baselines = writable<Record<string, Layout>>({});
  * The names open as a PREVIEW (da-xamd): a root tab seeded from another
  * layout by `/<name>?from=<layout>` and WRITTEN NOWHERE — not this
  * device's open list, not a draft, not the store. A reload has never heard
- * of it, and `Keep on bottom` is what makes one real.
+ * of it, and a tap on its open tab is what makes one real.
  *
  * A store rather than a plain set, because `settle` has to run again when
  * a name joins or leaves it — that is the whole of what "written nowhere"
@@ -540,14 +543,21 @@ const baselines = writable<Record<string, Layout>>({});
  */
 export const previews = writable<Set<string>>(new Set());
 
-/** Whether `name` is open as a preview: what the italics and `Keep on bottom` read. */
+/** Whether `name` is open as a preview: what the italics and the keeping tap read. */
 export const isPreview = (name: string): boolean => get(previews).has(name);
 
-/** The previews that are PLACES (`openPlace`): closed when left, kept without a save. */
+/** The previews that are PLACES (`openPlace`): kept without a save. */
 const places = new Set<string>();
+
+/** The layout each link's preview was seeded from (`openPreview`): what a reload seeds it from again. */
+const seeds = new Map<string, string>();
+
+/** The tab a place was opened from, by id: where leaving it goes back to (`leavePlace`). */
+let cameFrom: NodeId | undefined;
 
 const forget = (name: string) => {
 	places.delete(name);
+	seeds.delete(name);
 	previews.update((open) => {
 		const rest = new Set(open);
 		rest.delete(name);
@@ -769,6 +779,8 @@ export function boot(): Promise<void> {
 		// on the reader's — but the tutorial, on its lessons (`fresh`).
 		const db = currentDb();
 		const stored = loadRoot(db) ?? (db === TUTORIAL_DB ? null : loadRoot(DEFAULT_DB));
+		// Read before the first `settle` writes over it (da_1519fev6).
+		const again = loadFront(db);
 		// Drawn before the CLI is asked anything (da-bhudz, vividn: «none of
 		// the tabs are even there in header bar»): the tree as this device
 		// last drew it, else what it can build without the database. The
@@ -795,6 +807,10 @@ export function boot(): Promise<void> {
 		// after it. The list is the same on every device (da-u7vz8): what
 		// follows the device is `collect`'s tree (`device`, da-lsjs9).
 		settle();
+		// The preview in front when the app was left, in front again (da_1519fev6): inside the boot, so a
+		// link's door, which waits for it, opens its own name after and in front. A name that means nothing
+		// any more opens nothing.
+		if (again) await (again.from === undefined ? openPlace(again.name, true) : openPreview(again.name, again.from)).catch(() => null);
 		onExternalChange(followSaves, '_internal');
 		// A kit installed in another tab — into the data db — changes what
 		// the names mean here too. This page's data db (da-vk1x): under
@@ -830,6 +846,7 @@ function settle(): void {
 	// list, and passed over by `followSaves`.
 	const carried = new Set(layoutTabs($layout).map((t) => t.layout as string));
 	for (const name of places) if (!carried.has(name)) places.delete(name);
+	for (const name of seeds.keys()) if (!carried.has(name)) seeds.delete(name);
 	if ([...shown].some((name) => !carried.has(name))) {
 		// That write runs this again, with the set it leaves behind.
 		previews.set(new Set([...shown].filter((name) => carried.has(name))));
@@ -851,7 +868,10 @@ function settle(): void {
 	const front = names.indexOf(tabs[$layout.root.active]);
 	const before = tabs.slice(0, $layout.root.active).filter(kept).length;
 	const active = front >= 0 ? front : Math.max(0, before - 1);
+	// A preview in front is opened again by a reload (da_1519fev6); one behind is not.
+	const ahead = tabs[$layout.root.active]?.layout;
 	saveRoot(currentDb(), { names: names.map((t) => t.layout as string), active });
+	saveFront(currentDb(), ahead !== undefined && shown.has(ahead) ? { name: ahead, from: seeds.get(ahead) } : null);
 	// What the next load draws before the CLI answers: the tree as written.
 	saveShell(currentDb(), { ...$layout, root: { ...$layout.root, tabs: names, active } });
 	const bases = get(baselines);
@@ -971,8 +991,8 @@ export async function openBlank(name: string): Promise<void> {
 /**
  * `/<name>?from=<layout>` (da-xamd): `name` as a PREVIEW root tab, seeded
  * with `<layout>`'s tree — anything `open` answers to, saved, shipped or a
- * widget kind. It is drawn in italics and written nowhere, so a reload has
- * never heard of it and `keepTab` is what makes it real.
+ * widget kind. It is drawn in italics and written nowhere but as the preview
+ * in front (`saveFront`), and `keepTab` is what makes it real.
  *
  * AN EXISTING NAME WINS. Whatever `name` already means here — a tab in
  * front of you, a save, a built-in, a kind — opens exactly as it does
@@ -984,7 +1004,8 @@ export async function openBlank(name: string): Promise<void> {
  * did not, which is what the page's notice says out loud.
  */
 export async function openPreview(name: string, from: string): Promise<string | null> {
-	await boot();
+	// From inside the boot, which reopens a preview (da_1519fev6), not waiting on itself.
+	if (!booted) await boot();
 	const n = canonicalName(name);
 	// Anything the name already MEANS wins — a tab in front of you (a
 	// preview of it included, which is brought forward), a save, a kit's, a
@@ -1005,15 +1026,28 @@ export async function openPreview(name: string, from: string): Promise<string | 
 	// or write the tab into this device's open list.
 	quiet(() => {
 		previews.update((shown) => new Set(shown).add(n));
+		seeds.set(n, canonicalName(from));
 		baselines.update((b) => ({ ...b, [n]: baselineOf({ ...seed, name: n }) }));
-		apply((l) => normalize({ ...l, root: { ...l.root, tabs: [...l.root.tabs, tab], active: l.root.tabs.length } }));
+		apply((l) => {
+			const tabs = [...unpreviewed(l), tab];
+			return normalize({ ...l, root: { ...l.root, tabs, active: tabs.length - 1 } });
+		});
 	});
 	settle();
 	return null;
 }
 
 /**
- * `Keep on bottom` (da-xamd): the preview becomes real — its tree saved as a
+ * The root tabs without the preview: one at a time, so a new one takes the old one's place, at the end
+ * of the bar (da_1519fev6). What it carried is pruned by `settle`, the tab no longer carrying it.
+ */
+const unpreviewed = (l: Layout): Tab[] => {
+	const shown = get(previews);
+	return l.root.tabs.filter((t) => t.layout === undefined || !shown.has(t.layout));
+};
+
+/**
+ * The keeping tap (da-xamd, da_1519fev6): the preview becomes real — its tree saved as a
  * layout of the reader's own under the name it was opened with, and the
  * tab in this device's open list, where every later act finds it like any
  * other. Which is a SAVE, and `save` is where a saved name stops being a
@@ -1029,8 +1063,7 @@ export async function keepTab(tabId: NodeId): Promise<void> {
 
 /**
  * Bring root tab `index` to the front. From a PLACE (da-6du3o) it is not
- * immediate: the root frame slides there, as a swipe back does, and the
- * place closes when the slide lands.
+ * immediate: the root frame slides there, as a swipe back does.
  */
 export const activate = (index: number) => {
 	// «coming back should unmaximize the pane» (vividn, da-00am): leaving the
@@ -1093,13 +1126,14 @@ export const placeAt = (kind: string): number =>
  * Open the place `kind` is: its root tab brought to the front if one holds
  * it; else, on a desktop, the widget in a modal (`modalPlace`); else, or
  * with `asTab`, a TRANSIENT tab — its built-in layout, italic, written
- * nowhere — put immediately right of the tab you are on, and slid onto.
- * Leaving it closes it (below); `Keep on bottom` keeps it. The browser's back is
+ * nowhere — put last, just left of More (da_1519fev6), and slid onto.
+ * Left, it stays, italic (da_1519fev6); a tap on its open tab keeps it. The browser's back is
  * the way back from either (#lib/back.ts): the modal's sheet is a step, and
  * so is the tab, pushed before it slides in.
  */
 export async function openPlace(kind: string, asTab = false): Promise<void> {
-	await boot();
+	// From inside the boot, which reopens a preview (da_1519fev6), not waiting on itself.
+	if (!booted) await boot();
 	unmaximize();
 	const name = canonicalName(kind);
 	const at = placeAt(kind);
@@ -1115,14 +1149,17 @@ export async function openPlace(kind: string, asTab = false): Promise<void> {
 	modalPlace.set(null);
 	const tab = await openTab(name, new Set(allIds(get(layout))));
 	if (!tab) return;
-	const from = get(layout).root.active;
-	// The name and its tab land together, as `openPreview`'s do.
+	cameFrom = get(layout).root.tabs[get(layout).root.active]?.id;
+	// The name and its tab land together, as `openPreview`'s do: last, just left of More (da_1519fev6).
 	quiet(() => {
 		places.add(name);
 		previews.update((shown) => new Set(shown).add(name));
 		apply((l) => {
-			const tabs = [...l.root.tabs.slice(0, from + 1), tab, ...l.root.tabs.slice(from + 1)];
-			return normalize({ ...l, root: { ...l.root, tabs } });
+			const tabs = [...unpreviewed(l), tab];
+			// The tab in front, found again by its id: a preview closed before it moved it.
+			const at = tabs.findIndex((t) => t.id === cameFrom);
+			const active = at >= 0 ? at : Math.max(0, tabs.length - 2);
+			return normalize({ ...l, root: { ...l.root, tabs, active } });
 		});
 	});
 	settle();
@@ -1148,26 +1185,24 @@ function soleWidget(l: Layout | null): Widget | null {
 	return content && isWidget(content) && KINDS[content.kind] ? content : null;
 }
 
-// A root tab switched to is a step back undoes (da-iw3j8), and a place
-// closes when it is left, however: a swipe, a tap on another tab, the
-// browser's back. The history entry it pushed goes with it. A tab closed,
-// or the tree built again, leaves none to go back to.
+// A root tab switched to is a step back undoes (da-iw3j8). A preview, a
+// place or a link's, stays when it is left, italic at the end of the bar
+// (da_1519fev6, vividn), until it is kept, another preview takes its place,
+// or the app closes with another tab in front. A tab closed, or the tree built again, leaves no step
+// to go back to.
 let front: NodeId | undefined;
 layout.subscribe(($layout) => {
 	const was = front;
 	front = $layout.root.tabs[$layout.root.active]?.id;
 	if (front === undefined || was === front) return;
 	const left = $layout.root.tabs.findIndex((t) => t.id === was);
-	const name = $layout.root.tabs[left]?.layout;
-	const place = name !== undefined && places.has(name);
-	if (place) apply((l) => closeTab(l, l.root.id, left));
 	// A page reached by its own URL (routes/[name]) is its load's entry, which
 	// the route then gives to the root: a tab it opens is no step of its own.
-	void switched(front, place ? 'leave' : left >= 0 && page.route.id === '/' ? 'step' : 'stand');
+	void switched(front, left >= 0 && page.route.id === '/' ? 'step' : 'stand');
 });
 
 // A back brings its entry's tab forward, sliding as a swipe back does: after
-// a place still sliding in, if it is (da-hoqfg), which then closes as it is left.
+// a place still sliding in, if it is (da-hoqfg).
 showTabs((id) => {
 	if (!get(layout).root.tabs.some((t) => t.id === id)) return false;
 	if (id !== front) unmaximize();
@@ -1178,11 +1213,15 @@ showTabs((id) => {
 /**
  * Leave the place in front (da-hbrfg: the setup widget's Done and Cancel):
  * the modal, closed as its × closes it, or else a place tab, for the tab it
- * opened beside, as a tap on that tab would. Anywhere else, nothing.
+ * was opened from (else the one before it), as a tap on that tab would. Anywhere else, nothing.
  */
 export function leavePlace(): void {
 	if (get(modalPlace) !== null) closeModalPlace();
-	else if (inPlace()) activate(Math.max(0, get(layout).root.active - 1));
+	else if (inPlace()) {
+		const { tabs, active } = get(layout).root;
+		const from = tabs.findIndex((t) => t.id === cameFrom);
+		activate(from >= 0 && from !== active ? from : Math.max(0, active - 1));
+	}
 }
 
 /**

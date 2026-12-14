@@ -26,6 +26,7 @@
 
 import { get } from 'svelte/store';
 import { apply, editing, layout } from './current.js';
+import { isPreview, keepTab } from './shell.js';
 import { findPane, findTab, setWidget } from './tree.js';
 import { isWidget, type NodeId } from './types.js';
 import { dropSession, overlay, restoreSession, type Taken } from './session.js';
@@ -34,11 +35,21 @@ import { dropSession, overlay, restoreSession, type Taken } from './session.js';
 export const APPLY = '✓';
 export const RESET = '↺';
 
-/** Enter modify mode on the root tab in front, or on one widget's pane of it. */
+/**
+ * Enter modify mode on the root tab in front, or on one widget's pane of it. A PREVIEW is kept first, as
+ * the tap keeps it (da_1519fev6, vividn): one is never modified while still a preview, and a keep that
+ * fails enters nothing.
+ */
 export function enter(pane?: NodeId): void {
 	if (get(editing)) return;
 	const now = get(layout);
 	const tab = now.root.tabs[now.root.active];
+	const name = tab?.layout;
+	if (tab && name !== undefined && isPreview(name))
+		return void keepTab(tab.id).then(
+			() => !isPreview(name) && enter(pane),
+			() => {}
+		);
 	if (tab) editing.set({ tab: tab.id, before: now, ...(pane && { pane }) });
 }
 

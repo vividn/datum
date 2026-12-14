@@ -585,9 +585,10 @@ async function openApp({
  * the layout state a test mutates on its way through.
  *
  * `app().room('acts')` is the answer: `/acts?from=main` opens `main`'s tree
- * as a PREVIEW tab under a name of the test's own, written nowhere
- * (shell.ts), so the test may split it, drag it and save it
- * without the next test ever meeting any of it. The room is taken fresh:
+ * as a PREVIEW tab under a name of the test's own (shell.ts), so the test
+ * may split it, drag it and save it without the next test ever meeting any
+ * of it: entering modify mode keeps it first (da_1519fev6), a save under its
+ * name, which the next room's or solo's `wipe` deletes. The room is taken fresh:
  * every root tab but `main` is closed, every layout the reader saved is
  * deleted and every draft this device kept is dropped, so what a
  * test opens onto is the layout world a fresh install has.

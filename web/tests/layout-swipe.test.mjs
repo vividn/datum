@@ -1495,8 +1495,9 @@ describe('past the first or last tab', () => {
 	const tabNames = (page) => page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((t) => t.dataset.layout));
 	/**
 	 * Turn «Wrap tabs when swiping» over where it lives (da-99g5q): More's
-	 * «settings» opens the settings place, a tab beside this one,
-	 * which back closes again. Resolves with whether it was on before.
+	 * «settings» opens the settings place, a tab at the end of the bar,
+	 * which back leaves and this closes, so the swipes meet only the tabs
+	 * they had (da_1519fev6). Resolves with whether it was on before.
 	 */
 	const wrap = async (page) => {
 		const before = await tabNames(page);
@@ -1507,6 +1508,8 @@ describe('past the first or last tab', () => {
 		const was = await box.isChecked();
 		await box.click();
 		await page.goBack();
+		await until(() => shown(page), (name) => name !== 'settings');
+		await page.evaluate(() => window.datum.shell.close(window.datum.layout.current().root.tabs.findIndex((t) => t.layout === 'settings')));
 		await until(() => tabNames(page), (t) => t.join() === before.join());
 		await atRest(page.locator(ROOT));
 		return was;

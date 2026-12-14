@@ -133,6 +133,30 @@ export function loadRoot(db: string): RootState | null {
 export const saveRoot = (db: string, state: RootState) => set(rootKey(db), JSON.stringify(state));
 
 /**
+ * The PREVIEW in front as the page was left, which the app opens again, after a reload or a close
+ * (da_1519fev6, vividn: «unless you're currently viewing the preview tab, in which case you should still
+ * be looking at it when you reopen the app»): its name, and the layout a link seeded it from, none for a
+ * place. Written only while one is in front, so one behind is gone with the page.
+ */
+export interface Front {
+	name: string;
+	from?: string;
+}
+
+const frontKey = (db: string) => `${PREFIX}preview.v1.${db}`;
+
+export function loadFront(db: string): Front | null {
+	try {
+		const p = JSON.parse(get(frontKey(db)) ?? 'null');
+		return typeof p?.name === 'string' && (p.from === undefined || typeof p.from === 'string') ? p : null;
+	} catch {
+		return null;
+	}
+}
+
+export const saveFront = (db: string, front: Front | null): void => set(frontKey(db), front && JSON.stringify(front));
+
+/**
  * The whole tree as this device last drew it on database `db` (da-bhudz):
  * what the page draws at once, before the CLI has answered anything — a
  * schema upgrade after a deploy can hold the first answer for a minute.

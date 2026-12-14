@@ -27,6 +27,7 @@ import {
 	addTab,
 	choose,
 	chooseRoot,
+	keepRoot,
 	chooser,
 	enterLayoutMode,
 	exactly,
@@ -334,11 +335,11 @@ describe('a widget chosen for a tab that holds a layout', () => {
 			await layouts(app, 'saveLayout', MINE);
 			const before = await layouts(app, 'loadLayout', 'mine');
 
-			// More, and its «Keep on bottom»: `mine` as a second root tab.
+			// More, and a tap on its tab keeps it: `mine` as a second root tab.
 			await more(page, 'mine');
 			await rootTab(page, 'mine').and(page.locator('[aria-selected="true"]')).waitFor();
 			await settled(page);
-			await chooseRoot(page, 'Keep on bottom');
+			await keepRoot(page);
 			await settled(page);
 
 			// `mine` is the name open above the tab, and `tail` is not it:

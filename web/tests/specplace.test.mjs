@@ -30,11 +30,11 @@ describe('the spec place, on a phone', () => {
 			await app.run(['track', 'mood', '--verb', 'switch']);
 			await app.run(['track', 'tea', '--verb', 'occur']);
 			const was = await rootTabs(page);
-			const from = was.indexOf(await shown(page));
 
 			await openField(page, 'mood');
 			await until(() => shown(page), (t) => t === 'setup');
-			const beside = [...was.slice(0, from + 1), 'setup', ...was.slice(from + 1)];
+			// Last, just left of More (da_1519fev6).
+			const beside = [...was, 'setup'];
 			assert.deepEqual(await rootTabs(page), beside);
 			assert.equal((await page.locator(`${FIELD_FORM} h2`).innerText()).trim(), 'mood');
 
@@ -53,7 +53,8 @@ describe('the spec place, on a phone', () => {
 			assert.deepEqual(await rootTabs(page), beside, 'a second field made a second tab');
 
 			await page.goBack();
-			await until(() => rootTabs(page), (t) => t.join() === was.join());
+			await until(() => shown(page), (t) => t !== 'setup');
+			assert.deepEqual(await rootTabs(page), [...was, 'setup'], 'left, the place stays (da_1519fev6)');
 			assert.equal(await page.locator(FIELD_FORM).count(), 0);
 		});
 	});
@@ -80,7 +81,8 @@ describe('the spec place, on a phone', () => {
 
 			await page.locator(`${FIELD_FORM} input.description`).fill('black');
 			await leaveField(page);
-			await until(() => rootTabs(page), (t) => t.join() === was.join());
+			await until(() => shown(page), (t) => t !== 'setup');
+			assert.deepEqual(await rootTabs(page), [...was, 'setup'], 'left, the place stays (da_1519fev6)');
 			await until(() => described(app, 'tea'), (d) => d === 'black');
 		});
 	});
@@ -114,7 +116,8 @@ describe('a typed `setup F`', () => {
 			await until(() => shown(page), (t) => t === 'setup');
 			await saveStays(app, 'green');
 			await leaveField(page);
-			await until(() => rootTabs(page), (t) => t.join() === was.join());
+			await until(() => shown(page), (t) => t !== 'setup');
+			assert.deepEqual(await rootTabs(page), [...was, 'setup'], 'left, the place stays (da_1519fev6)');
 		}, PHONE);
 	});
 
@@ -128,7 +131,7 @@ describe('a typed `setup F`', () => {
 				await rootTab(page, 'collect').click();
 				await until(() => shown(page), (t) => t === 'collect');
 				// A root tab that is the widget alone has no pane host around it: the form is what is kept.
-				await page.locator(`.tab-body.behind ${FIELD_FORM}`).waitFor({ state: 'attached' });
+				await page.locator('.tab-body.behind .field-form').waitFor({ state: 'attached' });
 				// Typed in the bar, which collect's page has; its CLI widget, where `submit` waits for the echo, it has not.
 				await page.locator('.prompt-bar input').fill('setup tea');
 				await page.locator('.prompt-bar input').press('Enter');
@@ -167,7 +170,8 @@ describe('a refused save', () => {
 			assert.equal(await described(app, 'tea'), null, 'the refusal wrote');
 
 			await leaveField(page);
-			await until(() => rootTabs(page), (t) => t.join() === was.join());
+			await until(() => shown(page), (t) => t !== 'setup');
+			assert.deepEqual(await rootTabs(page), [...was, 'setup'], 'left, the place stays (da_1519fev6)');
 			assert.equal(await described(app, 'tea'), null, 'a refused save was written on leaving');
 		});
 	});

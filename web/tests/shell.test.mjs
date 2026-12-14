@@ -15,7 +15,8 @@
 // shell that state is the LAYOUT: what a test splits, saves and locks is
 // what the next test opens onto. So a test that mutates takes a ROOM —
 // `app.room('acts')` is `main`'s tree as a preview tab under a name of its
-// own, written nowhere — and `app.solo()` puts the world back to `main`
+// own, kept (a save under that name) once modify mode is entered on it
+// (da_1519fev6), which the next room's wipe takes away — and `app.solo()` puts the world back to `main`
 // alone before each one. A room's panes carry the room's name (`inRoom`),
 // because a second copy of one layout has its ids re-minted (shell.ts).
 //
@@ -46,6 +47,7 @@ import { until } from './support/until.mjs';
 import {
 	choose as chooseIn,
 	chooseRoot,
+	keepRoot,
 	chooser,
 	enterLayoutMode,
 	fill,
@@ -301,10 +303,11 @@ describe('the shell', () => {
 			// patch 0 where a shallow CI checkout cannot count (da-5172a, da-cv118).
 			assert.match(settings.facts[0], /^\d+\.\d+\.\d+-beta · ([0-9a-f]{7}\+?|unknown)$/);
 			assert.match(settings.facts[1], /^datum\.day is early software\./);
-			// Settings is a place: leaving it, once it has slid in, closes it.
+			// Settings is a place: left, once it has slid in, it stays, italic at the end (da_1519fev6).
 			await landed(page, 'settings');
 			await rootTab(page, 'main').click();
-			await until(() => rootTabs(page), (t) => t.join() === 'main');
+			await until(() => activeRootTab(page), (t) => t === 'main');
+			assert.deepEqual(await rootTabs(page), ['main', 'settings']);
 			// The acts are in the active tab's own menu, no icon row.
 			assert.equal(await page.locator('.root-bar .act').count(), 0, 'the icon row is still there');
 			// The tab's own menu in normal mode (da-bfqw4): unmodified and as it
@@ -339,8 +342,8 @@ describe('the shell', () => {
 			// Two root tabs are the root bar's alone: the root pane draws no strip of its own.
 			assert.equal(await page.locator('section.root > .titlebar').count(), 0, 'the root drew a second strip');
 
-			// A place until its menu's «Keep on bottom» keeps it (da_ny50xf4t).
-			await chooseRoot(page, 'Keep on bottom');
+			// A place until a tap on it in front keeps it (da_ny50xf4t, da_1519fev6).
+			await keepRoot(page);
 			await app.reload();
 			assert.deepEqual(await rootTabs(page), ['main', 'nowview']);
 			assert.equal(await activeRootTab(page), 'nowview');
@@ -555,6 +558,8 @@ describe('the acts', () => {
 		// and the save this makes is nobody else's to meet.
 		await shared.room('act-split', async (app, room) => {
 			const { page } = app;
+			// Kept first: a tap on a preview keeps it, and a preview has no menu (da_1519fev6).
+			await keepRoot(page);
 			assert.deepEqual(await dotted(page), []);
 			// `Save layout as` and not the first item: a menu opens on its first
 			// item, and once the keyboard has been used the browser paints that
@@ -633,9 +638,10 @@ describe('the acts', () => {
 			assert.deepEqual(await rootTabs(page), ['main', 'mine']);
 			assert.deepEqual(await dotted(page), []);
 			assert.deepEqual(await titles(page), ['dayview', 'cli', 'nowview', 'tail', 'empty', 'custom', 'collect']);
+			// The room's own save is the keep that modify mode made on the way in (da_1519fev6).
 			assert.deepEqual(
-				(await layouts(app, 'listLayouts')).map((l) => l.name),
-				['mine']
+				(await layouts(app, 'listLayouts')).map((l) => l.name).sort(),
+				['act-as', 'mine']
 			);
 			// day was never saved and keeps no draft of the edit; it is the
 			// default still.
@@ -667,15 +673,16 @@ describe('the acts', () => {
 			assert.deepEqual(await titles(page), ['dayview', 'cli', 'tail', 'collect']);
 
 			// Nothing to discard and saves behind it, so Revert offers the
-			// save's versions under the bar (da-bfqw4).
+			// save's versions under the bar (da-bfqw4); v1 is the keep that
+			// modify mode made on the way in (da_1519fev6).
 			await act(page, 'revert');
 			const items = page.locator('.root-bar .versions button');
 			await items.first().waitFor();
 			assert.deepEqual(
 				(await items.allInnerTexts()).map((t) => t.split(' ·')[0]),
-				['→ forward', 'v2', 'v1']
+				['→ forward', 'v3', 'v2', 'v1']
 			);
-			await items.filter({ hasText: /^v1 / }).click();
+			await items.filter({ hasText: /^v2 / }).click();
 			await until(() => titles(page), (t) => t.length === 5);
 			assert.deepEqual(await titles(page), ['dayview', 'cli', 'nowview', 'tail', 'collect']);
 			assert.deepEqual(await dotted(page), []);

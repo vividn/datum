@@ -12,8 +12,8 @@
 //
 // So a preview is a tab that is none of this device's business. It is drawn
 // in italics, it is written NOWHERE — not the open list, not a draft, not
-// the store — and a reload has never heard of it. `Keep on bottom` in its menu is
-// the one door out, and it is a save under the name.
+// the store — and a reload has never heard of it. A tap on its open tab
+// (da_1519fev6) is the one door out, and it is a save under the name.
 //
 // Every assertion here is about a WRITE: what this device's layout storage
 // holds, byte for byte, and what the layout store lists. The italics are
@@ -26,14 +26,12 @@ import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { until } from './support/until.mjs';
 import {
 	cellExtents,
-	chooseRoot,
 	grab,
+	keepRoot,
 	layoutStorage,
 	leaveLayoutMode,
-	manageRoot,
 	rootTab,
 	settled,
-	takeRoom,
 	titles
 } from './support/layout.mjs';
 
@@ -96,12 +94,31 @@ describe('a preview tab', () => {
 			[],
 			'the preview was saved'
 		);
-		assert.ok(
-			!JSON.stringify(await layoutStorage(page)).includes('t-1'),
-			'the preview is written on this device somewhere'
-		);
+		// Nowhere but as the preview in front, which the app opens again (da_1519fev6).
+		const { 'datum.layout.preview.v1.datum': front, ...rest } = await layoutStorage(page);
+		assert.deepEqual(JSON.parse(front), { name: 't-1', from: 'main' });
+		assert.ok(!JSON.stringify(rest).includes('t-1'), 'the preview is written on this device somewhere');
 
-		// A reload has never heard of it.
+		// A reload opens it again, as it was in front (da_1519fev6), still italic and still written nowhere.
+		await a.reload();
+		await until(() => rootTabs(page), (t) => t.join() === 'main,t-1');
+		assert.equal(await activeRootTab(page), 't-1');
+		assert.deepEqual(await italic(page), ['t-1']);
+		assert.deepEqual(await openList(page), { names: ['main'], active: 0 });
+
+		// And so does the app closed and opened again: a new page of the same device (vividn: «you should
+		// still be looking at it when you reopen the app»).
+		const reopened = await a.newTab();
+		try {
+			await until(() => rootTabs(reopened.page), (t) => t.join() === 'main,t-1');
+			assert.equal(await activeRootTab(reopened.page), 't-1');
+		} finally {
+			await reopened.page.close();
+		}
+
+		// Behind, it is gone with the page.
+		await rootTab(page, 'main').click();
+		await until(() => activeRootTab(page), (t) => t === 'main');
 		await a.reload();
 		assert.deepEqual(await rootTabs(page), ['main']);
 		assert.deepEqual(await italic(page), []);
@@ -121,24 +138,24 @@ describe('a preview tab', () => {
 		assert.deepEqual(await italic(page), []);
 		assert.deepEqual(await titles(page), DAY);
 
-		// A link to a name nothing answers to, twice: the second brings the
-		// preview to the front rather than opening a second copy of it. The
+		// A link to a name nothing answers to, twice: the second finds the
+		// preview rather than opening a second copy of it. The
 		// second one is followed WITHOUT a navigation, which is the only way
 		// to ask the question — a real one boots the app afresh, and a fresh
 		// app has no preview to find.
 		await a.goto('/t-2?from=main');
 		assert.deepEqual(await rootTabs(page), ['main', 't-2']);
-		await rootTab(page, 'main').click();
-		await until(() => activeRootTab(page), (t) => t === 'main');
 		assert.equal(await page.evaluate(() => window.datum.shell.openPreview('t-2', 'main')), null);
 		assert.deepEqual(await rootTabs(page), ['main', 't-2']);
 		assert.equal(await activeRootTab(page), 't-2');
 
 		// An EMPTY `?from=` is no `from`: the name opens plainly, so a name
-		// that means something opens as itself and nothing is seeded.
+		// that means something opens as itself and nothing is seeded. (The app
+		// opened again reopens `t-2`, in front as it was left, da_1519fev6.)
 		await a.goto('/main?from=');
-		assert.deepEqual(await rootTabs(page), ['main']);
-		assert.deepEqual(await italic(page), []);
+		assert.deepEqual(await rootTabs(page), ['main', 't-2']);
+		assert.equal(await activeRootTab(page), 'main');
+		assert.deepEqual(await italic(page), ['t-2']);
 		assert.deepEqual(await titles(page), DAY);
 
 		// A `from` that is nothing is the notice every other missing name
@@ -163,13 +180,13 @@ describe('a preview tab', () => {
 		assert.deepEqual(a.errors, []);
 	});
 
-	test('an edit inside the preview is the preview’s alone: main, and main’s save, are untouched', async () => {
+	test('modifying a preview keeps it first (da_1519fev6): the edit is that layout’s, and main is untouched', async () => {
 		const a = await app();
 		await a.solo();
 		const { page } = a;
 		const day = await cellExtents(page, 'column');
 
-		const clean = await takeRoom(a, 't-4');
+		await a.room('t-4');
 		// Drag the border under the room's day strip, a good way down.
 		const at = await grab(page, page.locator('.split.column > [role="separator"]').first());
 		await page.mouse.move(at.x, at.y + 120);
@@ -178,24 +195,26 @@ describe('a preview tab', () => {
 		await settled(page);
 		const moved = await cellExtents(page, 'column');
 		assert.notDeepEqual(moved, day, 'the drag moved nothing');
+		// Modify mode kept it on the way in, as the tap does: never modified while a preview.
+		assert.deepEqual(await italic(page), []);
+		assert.deepEqual(await openList(page), { names: ['main', 't-4'], active: 1 });
 
 		// `main` itself, behind the other tab, is the tree it always was.
 		await rootTab(page, 'main').click();
 		await until(() => activeRootTab(page), (t) => t === 'main');
 		assert.deepEqual(await titles(page), DAY);
 		assert.deepEqual(await cellExtents(page, 'column'), day, 'the drag moved main’s own border');
-		// Nor is there a save of `main` to have moved: the room's edit is the
-		// room's, and nobody's layout was written.
+		// Nor is there a save of `main` to have moved: the one save is the kept `t-4`'s.
 		assert.deepEqual(
 			(await layouts(a, 'listLayouts')).map((l) => l.name),
-			[]
+			['t-4']
 		);
 
-		// The preview still holds the edit — it lives as long as the page does.
+		// The kept tab still holds the edit.
 		await rootTab(page, 't-4').click();
 		await until(() => activeRootTab(page), (t) => t === 't-4');
 		assert.deepEqual(await cellExtents(page, 'column'), moved);
-		await clean();
+		await a.solo();
 	});
 
 	// kimi-k3, reviewing #23: `saveAs` renames the copy and the chooser
@@ -208,8 +227,11 @@ describe('a preview tab', () => {
 		const { page } = a;
 		await a.room('t-9');
 
-		page.once('dialog', (dialog) => dialog.accept('mine'));
-		await chooseRoot(page, 'Save layout as');
+		// Through the shell: a tap on a preview keeps it, so no menu offers this on one (da_1519fev6).
+		await page.evaluate(() => {
+			const { root } = window.datum.layout.current();
+			return window.datum.shell.saveAs(root.tabs[root.active].id, 'mine');
+		});
 		await until(() => rootTabs(page), (t) => t.includes('mine'));
 		// The copy moved to the new name, and it is real: italic nowhere, and
 		// in this device's open list.
@@ -247,11 +269,8 @@ describe('a preview tab', () => {
 
 		await a.room('t-5');
 		assert.deepEqual(await rootTabs(page), ['main', 't-5']);
-		// An edit first, so what is thrown away is a tree somebody changed.
-		await manageRoot(page, 'split: a new pane to the right');
-		await until(() => titles(page), (t) => t.includes('empty'));
-
-		await manageRoot(page, 'Close tab');
+		// Closed from the shell: modify mode, where Close tab is, would keep it first (da_1519fev6).
+		await page.evaluate(() => window.datum.shell.close(1));
 		await until(() => rootTabs(page), (t) => !t.includes('t-5'));
 		assert.deepEqual(await layoutStorage(page), before, 'closing a preview wrote to this device');
 		assert.deepEqual(
@@ -262,7 +281,7 @@ describe('a preview tab', () => {
 	});
 });
 
-describe('Keep on bottom', () => {
+describe('keeping a preview', () => {
 	test('makes the preview real: a layout of the reader’s own, in the open list, past a reload, and the italics go', async () => {
 		const a = await app();
 		await a.solo();
@@ -270,8 +289,8 @@ describe('Keep on bottom', () => {
 		await a.room('t-6');
 		assert.deepEqual(await italic(page), ['t-6']);
 
-		await chooseRoot(page, 'Keep on bottom');
-		await until(() => italic(page), (i) => i.length === 0);
+		await keepRoot(page);
+		assert.deepEqual(await italic(page), []);
 
 		const listed = (await layouts(a, 'listLayouts')).filter((l) => l.name === 't-6');
 		assert.deepEqual(listed.map((l) => l.source), ['user']);
@@ -288,42 +307,45 @@ describe('Keep on bottom', () => {
 		await a.solo();
 	});
 
-	test('is offered to a preview and to nobody else, after the layout’s acts in the name menu, with Close last in either mode', async () => {
+	test('a tap on the open preview keeps it with no menu, the next opens its menu, and one at a time, staying when left (da_1519fev6)', async () => {
 		const a = await app();
 		await a.solo();
 		const { page } = a;
-		const from = async (open) => {
-			await open();
-			const seen = await page
-				.locator('[role="menu"]')
-				.evaluate((menu) => [...menu.children].map((el) => el.textContent.trim()));
-			await page.keyboard.press('Escape');
-			await page.locator('[role="menu"]').waitFor({ state: 'detached' });
-			return seen;
-		};
-		const items = () => from(() => page.locator('.root-bar [role="tab"][aria-selected="true"]').click());
-		const manage = async () => {
-			await page.locator('.root-bar [role="tab"][aria-selected="true"]').click({ button: 'right' });
-			await page.locator('.frame[data-layout-mode]').waitFor();
-			const seen = await items();
-			await page.evaluate(() => window.datum.mode.accept());
-			return seen;
-		};
-		assert.ok(!(await items()).includes('Keep on bottom'), 'main is offered Keep on bottom');
+		const menus = () => page.locator('[role="menu"]').count();
+		const tab = (name) => page.locator(`.root-bar [role="tab"][data-layout="${name}"]`);
 
-		await a.room('t-7');
-		const menu = await items();
-		assert.ok(menu.includes('Keep on bottom'), `the preview is not offered Keep on bottom: ${menu}`);
-		// `Keep on bottom` WRITES the tab down, so it stays with the other acts
-		// that write, after the layout's acts and its settings; then the tab's Reorder and
-		// Close, the preview's other answer (da-xamd), last in the name's
-		// menu since da-bfqw4 as in layout mode's.
-		assert.equal(menu.at(-5), 'Save layout as', `${menu}`);
-		assert.match(menu.at(-4), /^Layout settings/, `${menu}`);
-		assert.equal(menu.at(-3), 'Keep on bottom', `${menu}`);
+		// Left, a preview stays, italic at the end of the bar; a tap on it behind only brings it forward.
+		await a.room('t-8');
+		await tab('main').click();
+		await until(() => activeRootTab(page), (t) => t === 'main');
+		assert.deepEqual(await rootTabs(page), ['main', 't-8']);
+		await tab('t-8').click();
+		await until(() => activeRootTab(page), (t) => t === 't-8');
+		assert.deepEqual(await italic(page), ['t-8']);
+		assert.equal(await menus(), 0);
+
+		// One at a time: the next takes its place.
+		await page.evaluate(() => window.datum.shell.openPreview('t-7', 'main'));
+		await until(() => rootTabs(page), (t) => t.join() === 'main,t-7');
+
+		// In front: a tap keeps it, upright, and opens no menu.
+		await tab('t-7').click();
+		await until(() => italic(page), (i) => i.length === 0);
+		assert.equal(await menus(), 0, 'the keeping tap opened a menu');
+		assert.deepEqual(await openList(page), { names: ['main', 't-7'], active: 1 });
+
+		// Kept, the next tap opens its menu, with no keeping left in it.
+		await tab('t-7').click();
+		const menu = await page
+			.locator('[role="menu"]')
+			.evaluate((m) => [...m.children].map((el) => el.textContent.trim()));
+		assert.ok(!menu.some((item) => /keep/i.test(item)), `${menu}`);
+		// The layout's acts and its settings, then Reorder and Close, last (da-bfqw4).
+		assert.equal(menu.at(-4), 'Save layout as', `${menu}`);
+		assert.match(menu.at(-3), /^Layout settings/, `${menu}`);
 		assert.match(menu.at(-2), /^Reorder/, `${menu}`);
 		assert.match(menu.at(-1), /Close$/, `${menu}`);
-		assert.match((await manage()).at(-1), /Close tab$/);
+		assert.deepEqual(a.errors, []);
 		await a.solo();
 	});
 });

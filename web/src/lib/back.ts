@@ -107,13 +107,11 @@ export function landed(state: App.PageState): void {
 
 /**
  * The root tab in front is now `tab`. A `step` pushes an entry, unless this one is the tab's already: a back
- * landed there, or a place pushed it before sliding in. A place `leave`s by closing, so its entry goes: back to
- * the tab under it, else the new tab's. To `stand` is no step: a tab closed, the tree built again.
+ * landed there, or a place pushed it before sliding in. To `stand` is no step: a tab closed, the tree built again.
  */
-export const switched = (tab: string, how: 'step' | 'leave' | 'stand'): Promise<void> =>
+export const switched = (tab: string, how: 'step' | 'stand'): Promise<void> =>
 	queue(() => {
 		if (entries[at]?.tab === tab) return;
-		if (how === 'leave' && entries[at - 1]?.tab === tab) return step();
 		if (how === 'step') return push({ tab });
 		entries[at].tab = tab;
 	});

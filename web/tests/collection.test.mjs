@@ -60,8 +60,9 @@ test('More lists «collection» under layouts and «collect» under widgets, eac
 		assert.deepEqual(await titles(page), main);
 
 		await pick(page, 'Widgets', 'collect');
-		await until(() => rootIds(page), (ids) => ids.length === 3);
-		assert.deepEqual(await rootIds(page), ['main', 'collect', 'fields']);
+		// One place at a time (da_1519fev6): the widget's replaces the layout's.
+		await until(() => rootIds(page), (ids) => ids.includes('fields'));
+		assert.deepEqual(await rootIds(page), ['main', 'fields']);
 		await until(() => titles(page), (t) => t.join() === 'collect');
 	}, DESKTOP);
 });

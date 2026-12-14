@@ -66,30 +66,29 @@ async function read(page, title) {
 /**
  * Press Help (`button`, the widget's own where none is given), then `target`
  * (a locator, or what gives one once Help is armed): the answer in the Help place, a transient tab
- * right of this one and in front. Back (the browser's, or a tap on the tab it
- * left) returns and closes it; then, nothing was run, echoed or output.
+ * last on the bar and in front. Back (the browser's, or a tap on the tab it
+ * left) returns, leaving it there (da_1519fev6); then, nothing was run, echoed or output.
  */
 async function explain(page, target, title, back = () => page.goBack(), button) {
 	const output = () => page.locator('.prompt-bar .roll').allInnerTexts();
 	const [echoes, said, tabs, from] = [
 		await page.locator('.cli .echo').count(),
 		await output(),
-		await rootTabs(page),
+		(await rootTabs(page)).filter((t) => t !== 'help'),
 		await shown(page)
 	];
 	await (button ? button.click() : armHelp(page));
 	await (typeof target === 'function' ? await target() : target).click();
 	await until(() => shown(page), (t) => t === 'help');
-	const at = tabs.indexOf(from) + 1;
-	assert.deepEqual(await rootTabs(page), [...tabs.slice(0, at), 'help', ...tabs.slice(at)]);
+	assert.deepEqual(await rootTabs(page), [...tabs, 'help']);
 	const style = await page.locator('.root-bar [role="tab"][aria-selected="true"]').evaluate((b) => getComputedStyle(b).fontStyle);
-	assert.equal(style, 'italic', 'the place is not transient');
+	assert.equal(style, 'italic', 'the place is transient');
 	// The lines it leads with, and (`text`) all it holds, its folds' too.
 	const lines = Object.defineProperty(await read(page, title), 'text', { value: await place(page).textContent() });
 	await atRest(page.locator('section.root > .content'));
 	await back();
-	await until(() => rootTabs(page), (t) => t.join() === tabs.join());
-	assert.equal(await shown(page), from);
+	await until(() => shown(page), (t) => t === from);
+	assert.deepEqual(await rootTabs(page), [...tabs, 'help']);
 	// Not in the bar's output section, and not in the CLI widget.
 	assert.deepEqual(await output(), said, 'the explanation went to the output');
 	assert.equal(await page.locator('.cli .echo').count(), echoes, 'the explanation was recorded');
@@ -213,7 +212,7 @@ describe('the Help button', () => {
 	});
 
 	// da-oefd0: the general help leads with the page, `datum help` one line down.
-	test('then Help again: general help, the page\'s guide, with `datum help` one line down; a tap back on the tab it left closes it too', async () => {
+	test('then Help again: general help, the page\'s guide, with `datum help` one line down; a tap back on the tab it left leaves it too', async () => {
 		await onPage(async ({ page }) => {
 			const from = await shown(page);
 			const tap = () => page.locator('.root-bar [role="tab"]', { hasText: from }).click();

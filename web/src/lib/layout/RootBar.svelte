@@ -9,8 +9,8 @@
 
 	MORE is always last, outside the strip that scrolls: the one chooser (da-uyx1), everything else —
 	settings, docs, backups, the person's own layouts, «New layout». What it opens is a PLACE (shell.ts):
-	on the bar, in italics, until it is left, and tapping it again opens its menu, whose «Keep on bottom»
-	keeps it there. vividn: «When you open one that is not on the bottom bar, tapping it again opens the
+	last on the bar, in italics, one at a time, staying when left, and tapping it in front keeps it there
+	(da_1519fev6, as VS Code keeps a preview); a tap on it kept opens its menu. vividn: «When you open one that is not on the bottom bar, tapping it again opens the
 	menu, and one of the options is "keep on bottom", after which it stays / if there are enough on the
 	bottom eventually it starts scrolling, the last is always "more"».
 
@@ -23,14 +23,15 @@
 	the save's versions beside the bar, and `→ forward` undoes the last restore.
 
 	MODIFY MODE (da-vvcxc, `mode.ts`) is entered HERE: a long press on the open tab let go where it was,
-	its context menu — a right click, the menu key, Shift+F10 — or its menu's Modify. The bar is hatched
+	its context menu — a right click, the menu key, Shift+F10 — or its menu's Modify; a preview is kept first
+	(da_1519fev6), never modified while still one. The bar is hatched
 	in the accent, the tab being modified wears ↺ and ✓ either side (da-00c29), the other tabs and More are
 	dimmed and only drag, and the open tab opens `Change Widget`, `Split` (at the root a side of the whole
 	layout, `addEdge`, da-a642), «Taller than the screen» (da-py6pl) and `Close tab`.
 
 	A root tab is one COPY of its layout and has no privilege over a copy nested in a pane (da-crp5): the
-	acts ask by the copy's TAB ID. A PREVIEW (da-xamd), and a place, is drawn in italics, and its menu has
-	«Keep on bottom», which keeps it (a save, for a link's preview). A tab DRAGGED along the bar moves there
+	acts ask by the copy's TAB ID. A PREVIEW (da-xamd), and a place, is drawn in italics, and a tap on it in
+	front keeps it (a save, for a link's preview). A tab DRAGGED along the bar moves there
 	(da-w19ny, `reorder.ts`), down the rail too.
 
 	THE TOP BAR, over the page: at its left «datum [beta]» over its version, and «? help» beside
@@ -95,7 +96,7 @@
 	/**
 	 * A PREVIEW (da-xamd): seeded from a link and italic, and written
 	 * NOWHERE yet — not this device's open list, not a draft, not the layout
-	 * store — so it is gone on a reload. `Keep on bottom` below is what writes it.
+	 * store — so it is gone on a reload. A tap on it in front (`keep` below) is what writes it.
 	 */
 	const preview = $derived(name !== undefined && $previews.has(name));
 	/** When this database's sync was paused, while it is (da-wlbyx). */
@@ -224,14 +225,15 @@
 	const holds = $derived(name !== undefined && id !== undefined);
 
 	/**
-	 * `Keep on bottom` (da-xamd): only a preview has it, because only a preview is
-	 * not kept already. Keeping writes nothing into the tree.
+	 * A tap on the open tab while it is a preview keeps it (da_1519fev6, vividn, 2026-12-14: «for an unkept
+	 * layout, a single tap on it should keep it, just like vs code»): it turns upright, and the next tap opens
+	 * its menu. Keeping writes nothing into the tree.
 	 */
-	const keep = $derived(preview ? [{ label: 'Keep on bottom', run: () => void attempt(async () => id !== undefined && keepTab(id)) }] : []);
+	const keep = () => void attempt(async () => id !== undefined && keepTab(id));
 
 	/**
 	 * What the open tab's name opens. In NORMAL MODE, what the tab is saved
-	 * as: the layout's acts, and `Keep on bottom` on a preview — and on a tab that
+	 * as: the layout's acts — and on a tab that
 	 * is a bare widget, that widget's reset and options first (da-ze1x).
 	 *
 	 * In MODIFY MODE (da-vvcxc), «all the down arrow actions» (vividn) — what
@@ -302,7 +304,6 @@
 					factory: holds && active !== undefined && unlikeShipped(active, $session) ? doReset : undefined,
 					saveAs: holds ? doSaveAs : undefined,
 					settings: layoutSettings,
-					extra: keep,
 					left: bump(-1),
 					right: bump(1),
 					close: { disabled: tabs.length < 2, run: () => close($layout.root.active) }
@@ -497,15 +498,15 @@
 					>{RESET}</button
 				>
 			{/if}
-			{#if i === $layout.root.active && items.length > 0}
-				<!-- The tab in front is the menu's button; the others switch. -->
+			{#if i === $layout.root.active && items.length > 0 && !(preview && !$editing)}
+				<!-- The tab in front is the menu's button, a preview's a tap that keeps it; the others switch. -->
 				<PaneMenu
 					{items}
 					onshow={countSaves}
 					look="tab"
 					label="menu of the {labelOf(tab)} layout"
 					title="layout menu"
-					data-help="The layout in front: choose another in its place, modify it, save it, reset it to its last save or revert to an earlier one, put it back to how it shipped, name it, give it an icon, hide the input bar on it, keep it on the bar, move it along the bar, or close it. Long press or right-click it to modify it too, where its panes are split, moved, resized and closed."
+					data-help="The layout in front: choose another in its place, modify it, save it, reset it to its last save or revert to an earlier one, put it back to how it shipped, name it, give it an icon, hide the input bar on it, move it along the bar, or close it. Long press or right-click it to modify it too, where its panes are split, moved, resized and closed."
 					role="tab"
 					aria-selected="true"
 					data-layout={tab.layout}
@@ -525,7 +526,7 @@
 					aria-disabled={$editing ? 'true' : undefined}
 					aria-selected={i === $layout.root.active}
 					tabindex={i === $layout.root.active ? 0 : -1}
-					onclick={() => go(i)}
+					onclick={() => (i === $layout.root.active && preview && !$editing ? keep() : go(i))}
 					onkeydown={(e) => onTabKey(e, i)}
 				>
 					{@render face(tab)}
@@ -545,7 +546,7 @@
 	</div>
 	<!-- More, always last (da_ny50xf4t). -->
 	<button type="button" class="control tab more" use:act={'open'} aria-label="more" title="more" disabled={!!$editing}
-		data-help="Everything that is not on the bar: settings, docs, backups, the tutorial, your own layouts, a new blank one you name, or a single widget on its own. What it opens shows on the bar until you leave it; its menu's «Keep on bottom» keeps it there."
+		data-help="Everything that is not on the bar: settings, docs, backups, the tutorial, your own layouts, a new blank one you name, or a single widget on its own. What it opens shows in italics at the end of the bar until something else opens there; a tap on it in front keeps it."
 		onclick={more}>{@render icon('more')}<span class="word">More</span></button
 	>
 	{#if trail && !dirty}
@@ -823,7 +824,7 @@
 	}
 
 	/* A PREVIEW, and a place not kept, is italic (da-xamd): nothing about it is written down yet, and
-	   `Keep on bottom` in its menu is what writes it. */
+	   A tap on it in front is what writes it. */
 	.tabs :global(.preview) {
 		font-style: italic;
 	}

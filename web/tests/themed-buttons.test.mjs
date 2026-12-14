@@ -67,7 +67,8 @@ test('no button draws the browser default background, or white, in the shell, th
 
 			// Collect at rest, its time section open, and each of its options out.
 			await rootTab(page, 'collect').click();
-			await page.locator('article.doc').waitFor({ state: 'hidden' });
+			// The docs place stays on the bar once left, behind (da_1519fev6).
+			await page.locator('.tab-body.behind article.doc').waitFor({ state: 'attached' });
 			const when = page.locator('section.pane[data-title="collect"] [data-when]');
 			await page.locator('section.pane[data-title="collect"] [data-when-clock]').waitFor();
 			await look('collect, at rest');

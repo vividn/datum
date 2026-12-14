@@ -1,7 +1,7 @@
 <!--
 	`datum.day/sync/approve#<record>` (da-6du3o): the link `sync invite`
 	prints for a passkey to approve (`chain::approve_link`). It opens the
-	Sync PLACE beside the tab the page lands on, and the page is `/` again.
+	Sync PLACE, last on the bar, from the tab the page lands on, and the page is `/` again.
 	The record rides in the `#`, which the `goto` drops: it is read first,
 	and the Sync widget draws its approval card (da-bjxts).
 -->

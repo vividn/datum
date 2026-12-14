@@ -5,9 +5,9 @@
 // (which would then close this temporary tab.) There will be a nice
 // animation sliding to the right too … That makes it obvious that the user
 // can then swipe back». So `openPlace(kind)` brings forward the root tab
-// already holding the kind, or opens a TRANSIENT one right of the tab you
-// are on and slides onto it; leaving it by any road closes it, and `Keep
-// on bottom` keeps it. Sync is its first user: the commands widget's one `Sync`
+// already holding the kind, or opens a TRANSIENT one and slides onto it.
+// Since da_1519fev6 (vividn) it opens last, just left of More, stays there
+// italic when left, one at a time, and a tap on it in front keeps it. Sync is its first user: the commands widget's one `Sync`
 // button, and `/sync/approve#…`.
 //
 // That is a PHONE's (da-jozgv). vividn, 2026-09-29: «I think this is good on
@@ -19,7 +19,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { ON_COLLECT, sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, PHONE, along, atRest, chooseRoot, rootTab, settingsDoor, swipeOver, widgetPane } from './support/layout.mjs';
+import { DESKTOP, PHONE, along, atRest, keepRoot, rootTab, settingsDoor, swipeOver, widgetPane } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 import { reach } from './support/commands.mjs';
 import { unfold } from './support/bar.mjs';
@@ -135,7 +135,7 @@ describe('a place on a desktop', () => {
 		});
 	}
 
-	test('Open as tab puts it in a transient tab beside the current one, which the back closes', async () => {
+	test('Open as tab puts it in a transient tab last on the bar, which the back leaves', async () => {
 		await withApp(
 			async ({ page }) => {
 				await page.evaluate(() => window.datum.shell.openPlace('sync'));
@@ -145,12 +145,13 @@ describe('a place on a desktop', () => {
 				await modal(page).waitFor({ state: 'detached' });
 				await until(() => shown(page), (t) => t === 'sync');
 				await atRest(rootContent(page));
-				assert.deepEqual(await rootTabs(page), ['main', 'sync', 'tail']);
+				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'sync']);
 				assert.deepEqual(await italic(page), ['sync'], 'the place is transient');
 				await page.locator('.host[data-widget="sync"] .sync header').waitFor();
 				// The modal's entry was handed on, not a second one pushed: one back is the way home.
 				await page.goBack();
-				await until(() => rootTabs(page), (t) => t.join() === 'main,tail');
+				await until(() => shown(page), (t) => t === 'main');
+				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'sync']);
 				assert.equal(await depth(page), 0);
 			},
 			{ ...DESKTOP, ...opened('main', 'tail') }
@@ -206,7 +207,7 @@ describe('a place on a desktop', () => {
 			const { page } = app;
 			await page.evaluate(() => window.datum.shell.openPlace('sync', true));
 			await until(() => shown(page), (t) => t === 'sync');
-			await chooseRoot(page, 'Keep on bottom');
+			await keepRoot(page);
 			await rootTab(page, 'main').click();
 			await until(() => shown(page), (t) => t === 'main');
 			await page.locator('.bar.commands [data-command="sync"]').click();
@@ -262,27 +263,28 @@ describe('a place on a phone', () => {
 			assert.deepEqual(errors, []);
 		});
 	});
-	test('opens right of whichever tab you are on; a tap back slides back and closes it', async () => {
+	test('opens last, just left of More, from whichever tab you are on (da_1519fev6); a tap back slides back and leaves it there', async () => {
 		await withApp(
 			async ({ page, errors }) => {
 				await openPlace(page, 'sync');
-				assert.deepEqual(await rootTabs(page), ['main', 'sync', 'tail', 'cli']);
+				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'cli', 'sync']);
 				await watch(page);
 				await rootTab(page, 'main').click();
-				await until(() => rootTabs(page), (t) => t.join() === 'main,tail,cli');
-				assert.equal(await shown(page), 'main');
+				await until(() => shown(page), (t) => t === 'main');
+				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'cli', 'sync']);
+				assert.deepEqual(await italic(page), ['sync'], 'left, the place is not italic');
 				assert.ok(
 					(await strip(page)).moved.some((t) => /translateX\(\d/.test(t)),
 					`the view did not slide back: ${JSON.stringify(await strip(page))}`
 				);
 
+				// One at a time: another place takes its place at the end of the bar.
 				await rootTab(page, 'tail').click();
-				await openPlace(page, 'sync');
-				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'sync', 'cli']);
-				// Leaving it for a tab that is not the one it came from closes it too.
+				await openPlace(page, 'aliases');
+				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'cli', 'aliases']);
 				await rootTab(page, 'cli').click();
-				await until(() => rootTabs(page), (t) => t.join() === 'main,tail,cli');
-				assert.equal(await shown(page), 'cli');
+				await until(() => shown(page), (t) => t === 'cli');
+				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'cli', 'aliases']);
 				assert.deepEqual(errors, []);
 			},
 			{ ...PHONE, ...opened('main', 'tail', 'cli') }
@@ -290,41 +292,40 @@ describe('a place on a phone', () => {
 	});
 
 	// canary-kimi-k3 on #349 (13440, 13491): a tab asked for while a slide is
-	// landing waits for it and is found by its id, after the slide's own
-	// close has moved every index right of the place.
+	// landing waits for it and is found by its id.
 	test('a tap during the slide back lands on the tab tapped', async () => {
 		await withApp(
 			async ({ page }) => {
 				await openPlace(page, 'sync');
-				assert.deepEqual(await rootTabs(page), ['main', 'sync', 'tail', 'cli']);
+				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'cli', 'sync']);
 				await page.evaluate(async () => {
 					const { shell } = window.datum;
 					shell.activate(0);
 					// Two frames in: the 150 ms slide back is under way.
 					for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
-					shell.activate(3);
+					shell.activate(2);
 				});
 				await until(() => shown(page), (t) => t === 'cli');
 				await atRest(rootContent(page));
-				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'cli']);
+				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'cli', 'sync']);
 				assert.equal(await shown(page), 'cli');
 			},
 			{ ...PHONE, ...opened('main', 'tail', 'cli') }
 		);
 	});
 
-	test('the browser’s back returns to the tab it opened beside, and closes it', async () => {
+	test('the browser’s back returns to the tab it was opened from, and leaves it there', async () => {
 		await phone.solo(async ({ page }) => {
 			await openPlace(page, 'sync');
 			await page.goBack();
-			await until(() => rootTabs(page), (t) => t.join() === 'main');
-			assert.equal(await shown(page), 'main');
+			await until(() => shown(page), (t) => t === 'main');
+			assert.deepEqual(await rootTabs(page), ['main', 'sync']);
 		});
 	});
 
 	// da-hoqfg: the tab in front is the one opened from until the slide lands,
 	// so a back pressed meanwhile found no place in front and was dropped.
-	test('a back pressed while it slides in still returns, and closes it', async () => {
+	test('a back pressed while it slides in still returns', async () => {
 		await phone.solo(async ({ page }) => {
 			const during = await page.evaluate(async () => {
 				const { shell, layout } = window.datum;
@@ -336,10 +337,9 @@ describe('a place on a phone', () => {
 				return tabs[active].layout;
 			});
 			assert.notEqual(during, 'sync', 'the back was pressed after the slide landed');
-			await until(() => rootTabs(page), (t) => t.join() === 'main');
+			await until(() => shown(page), (t) => t === 'main');
 			await atRest(rootContent(page));
-			assert.deepEqual(await rootTabs(page), ['main']);
-			assert.equal(await shown(page), 'main');
+			assert.deepEqual(await rootTabs(page), ['main', 'sync']);
 		});
 	});
 
@@ -353,16 +353,18 @@ describe('a place on a phone', () => {
 			await until(() => rootTabs(page), (t) => t.join() === 'main,aliases');
 			await atRest(rootContent(page));
 			assert.equal(await shown(page), 'aliases');
+			// Back past the first, which is gone, to where it came from; the second stays.
 			await page.goBack();
-			await until(() => rootTabs(page), (t) => t.join() === 'main');
+			await until(() => shown(page), (t) => t === 'main');
+			assert.deepEqual(await rootTabs(page), ['main', 'aliases']);
 		});
 	});
 
-	test('Keep on bottom keeps it, across a reload', async () => {
+	test('a tap on it in front keeps it, across a reload', async () => {
 		await phone.solo(async (app) => {
 			const { page } = app;
 			await openPlace(page, 'sync');
-			await chooseRoot(page, 'Keep on bottom');
+			await keepRoot(page);
 			assert.deepEqual(await italic(page), []);
 			assert.deepEqual(await openList(page), { names: ['main', 'sync'], active: 1 });
 			// Kept, it is a tab like any other: leaving it leaves it where it is.
@@ -414,7 +416,7 @@ describe('a place on a phone', () => {
 		const bar = await commands(page).elementHandle();
 		await openPlace(page, 'sync');
 		await rootTab(page, 'command').click();
-		await until(() => rootTabs(page), (t) => t.join() === 'command');
+		await until(() => shown(page), (t) => t === 'command');
 		await commands(page).waitFor();
 		assert.equal(await bar.evaluate((el) => el.isConnected), false, 'the place did not unmount the bar');
 	}
@@ -487,15 +489,15 @@ describe('a place on a phone', () => {
 		);
 	});
 
-	test('a swipe back returns to the tab it opened beside, and closes it', async () => {
+	test('a swipe back returns to the tab left of it, and leaves it there', async () => {
 		await withApp(
 			async ({ page }) => {
 				await openPlace(page, 'sync');
 				await atRest(rootContent(page));
-				assert.deepEqual(await rootTabs(page), ['main', 'sync', 'tail']);
+				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'sync']);
 				await swipeOver(page, rootContent(page), 150, 0);
-				await until(() => rootTabs(page), (t) => t.join() === 'main,tail');
-				assert.equal(await shown(page), 'main');
+				await until(() => shown(page), (t) => t === 'tail');
+				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'sync']);
 			},
 			{ ...PHONE, ...opened('main', 'tail') }
 		);
@@ -510,7 +512,8 @@ describe('a place on a phone', () => {
 				await openPlace(page, 'aliases');
 				await until(() => rootTabs(page), (t) => t.join() === 'main,aliases');
 				await page.goBack();
-				await until(() => rootTabs(page), (t) => t.join() === 'main');
+				await until(() => shown(page), (t) => t === 'main');
+				assert.deepEqual(await rootTabs(page), ['main', 'aliases']);
 			},
 			{ ...PHONE, reducedMotion: 'reduce' }
 		);
@@ -523,7 +526,7 @@ describe('a place on a phone', () => {
 				await openPlace(page, 'sync');
 				assert.equal(await shown(page), 'sync');
 				await rootTab(page, 'main').click();
-				await until(() => rootTabs(page), (t) => t.join() === 'main');
+				await until(() => shown(page), (t) => t === 'main');
 				const { moved, faded } = await strip(page);
 				assert.deepEqual(moved, [], 'a transform moved the strip');
 				assert.ok(faded, 'it did not fade');

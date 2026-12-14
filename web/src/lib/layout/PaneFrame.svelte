@@ -903,7 +903,7 @@
 
 	/**
 	 * A slide the SHELL asks for (`sliding`, da-6du3o) — a place coming in
-	 * from the right, or going back to the tab it opened beside — is a
+	 * from the right, or going back to the tab it was opened from — is a
 	 * swipe's release without the finger: the neighbour is set a box away
 	 * first, so the glide starts from there. Under reduced motion, a fade.
 	 * One at a time: a request during a slide waits for it, and is found by
@@ -932,7 +932,7 @@
 		void contentEl?.offsetWidth;
 		await slide(index, index > pane.active ? -1 : 1);
 		arriving = false;
-		// After the tick that closes a place left behind, so the id is found where it now is.
+		// After the tick, so the id is found where it now is.
 		await tick();
 		const next = queued;
 		queued = null;

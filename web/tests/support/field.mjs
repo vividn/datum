@@ -2,11 +2,12 @@
 // a tab, or on a desktop the same widget in the place modal (da-jozgv) — or
 // in a pane someone put it in. FIELD_FORM finds its form, and not the copy a
 // tab slides in as (`.beside`), which is thrown away when it lands
-// (da-6du3o): what is typed there is lost.
+// (da-6du3o): what is typed there is lost; nor one in a tab behind
+// (`.behind`), as a place left stays on the bar (da_1519fev6).
 
 import { shellSplit } from '../../src/lib/shellSplit.ts';
 
-export const FIELD_FORM = '.field-form:not(.beside *)';
+export const FIELD_FORM = '.field-form:not(.beside *, .behind *)';
 
 /** The panel of the tab in front, the one there is: a tap or a key changes it, never a swipe (da-ooflv). */
 export const PANEL = `${FIELD_FORM} [data-panel]`;
@@ -26,7 +27,7 @@ export function declared(text) {
  * Open the field widget on `field` as the console does — none is a new
  * field, `verb` its kind — once any place before it has gone: a form still
  * open in one, as Save leaves it (da-hda4j), is left first, and the place,
- * the modal or the place tab, waited out: not its form, which a save may
+ * the modal or the place tab, waited out (closed, or behind): not its form, which a save may
  * remount while the tab slides back before it closes. A pane's form stays,
  * and is never waited for (da-35ns4). `saved` is `datum.field`'s answer, what the
  * place's next save ran or null when left, BOXED: awaiting this must not
@@ -43,7 +44,8 @@ export async function openField(page, field, verb, brought = false) {
 		shell.leavePlace();
 		return place;
 	}, FIELD_FORM);
-	await page.waitForFunction((place) => !place?.isConnected, left);
+	// Gone, or behind: a place left stays on the bar (da_1519fev6), its tab kept mounted where layouts are.
+	await page.waitForFunction((place) => !place?.isConnected || place.matches('.behind'), left);
 	const saved = page.evaluate(([f, v, b]) => window.datum.field(f, v, { brought: b }), [field, verb ?? null, brought]);
 	saved.catch(() => {});
 	return { saved };

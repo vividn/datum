@@ -18,6 +18,7 @@ import {
 	boxOf,
 	choose,
 	chooseRoot,
+	keepRoot,
 	chooser,
 	enterLayoutMode,
 	exactly,
@@ -555,7 +556,7 @@ describe("the root bar's menu", () => {
 			await more(page, 'stats');
 			await rootTab(page, 'stats').and(page.locator('[aria-selected="true"]')).waitFor();
 			await settled(page);
-			await chooseRoot(page, 'Keep on bottom');
+			await keepRoot(page);
 			assert.deepEqual(await tabs.evaluateAll((all) => all.map((t) => t.dataset.layout)), ['main', 'stats']);
 			// The one behind carries no menu: a click on it switches.
 			assert.equal(await tabs.nth(0).getAttribute('aria-haspopup'), null);

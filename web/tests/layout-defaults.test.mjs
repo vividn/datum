@@ -19,7 +19,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, chooseRoot, chooser, exactly, leaveWidget, modifyWidget, rootTab, settingsDoor, settled } from './support/layout.mjs';
+import { DESKTOP, chooseRoot, chooser, exactly, keepRoot, leaveWidget, modifyWidget, rootTab, settingsDoor, settled } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -92,7 +92,7 @@ async function openRoot(page, name) {
 	await chooser(page).waitFor({ state: 'detached' });
 	await rootTab(page, name).and(page.locator('[aria-selected="true"]')).waitFor();
 	await settled(page);
-	await chooseRoot(page, 'Keep on bottom');
+	await keepRoot(page);
 }
 
 /** What the chooser offers as layouts: name and source, in order. */
@@ -242,7 +242,7 @@ describe('Reset default layouts', () => {
 			await settingsDoor(page, RESET);
 			await answer(page, 'cancel');
 
-			// Settings, where the act was asked, is a place beside them until it is left.
+			// Settings, where the act was asked, is a place at the end of the bar.
 			assert.deepEqual(await rootNames(page), ['main', 'mine', 'settings']);
 			assert.equal(await treeOf(page, 'main'), before);
 			assert.equal(JSON.stringify(await layouts(page, 'loadLayout', 'mine')), mine);
