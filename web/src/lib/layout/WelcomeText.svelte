@@ -18,8 +18,9 @@
 	import { account } from '#lib/account.ts';
 	import { act } from '#lib/act.ts';
 	import { clockSecondsLabel, now } from '#lib/clock.ts';
-	import { currentDb } from '#lib/database.ts';
+	import { colorOf, currentDb } from '#lib/database.ts';
 	import { openTutorial } from '#lib/tutorial.ts';
+	import { TUTORIAL_DB } from './defaults.js';
 	import AccountSheet from './AccountSheet.svelte';
 	import AiSheet from './AiSheet.svelte';
 	import { open, openPlace } from './shell.js';
@@ -31,14 +32,16 @@
 	let why = $state(false);
 	/** Each section's line describes it to a reader of names alone; a page may hold two Homes. */
 	const uid = $props.id();
+	/** The tutorial's cap is drawn in the tutorial database's own accent (vividn, 2026-12-14). */
+	const tutorial = colorOf(TUTORIAL_DB);
 
 	/** Each section's icon, a 24-unit stroke drawing, by what it opens. */
 	const ICON: Record<string, string> = {
-		tutorial: 'M8 5v14l11-7z',
+		tutorial: 'M2 9l10-5 10 5-10 5zM6 11v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5M22 9v6',
 		docs: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h7',
 		ai: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',
 		account: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0z',
-		setup: 'M12 4v16M4 12h16',
+		setup: 'M4 12h16M14 6l6 6-6 6',
 		why: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.5'
 	};
 
@@ -47,11 +50,11 @@
 	 * be clear on the front page of datum.day that you can point your agent there»); the account's icon fills once
 	 * signed in («for now it can just say signed in until the usernames are ready»).
 	 */
-	const sections: { open: string; title: string; line: string; filled?: boolean; run: () => void }[] = $derived([
+	const sections: { open: string; title: string; line?: string; filled?: boolean; run: () => void }[] = $derived([
 		{ open: 'tutorial', title: 'Tutorial', line: 'Learn by playing', run: openTutorial },
 		{ open: 'account', title: 'Account', line: $account ? 'Signed in' : 'Sign in to sync between devices', filled: !!$account, run: () => void (accountOpen = true) },
 		{ open: 'docs', title: 'Docs', line: 'Read how it works', run: () => void openPlace('docs') },
-		{ open: 'setup', title: 'Start tracking', line: 'Pick what to track', run: () => void open('setup') },
+		{ open: 'setup', title: 'Start tracking', run: () => void open('setup') },
 		{ open: 'ai', title: 'Integrate with AI', line: 'Let an agent help', run: () => void (ai = true) },
 		{ open: 'why', title: 'Why track?', line: 'What it gives you', run: () => void (why = true) }
 	]);
@@ -59,18 +62,18 @@
 
 <div class="home selectable">
 	<div class="name">
-		<Brand where="home" />
 		<span class="clock">{clockSecondsLabel($now)}</span>
+		<Brand where="home" />
 		<p class="motto">Record your life, cultivate awareness, and confront the truth.</p>
 	</div>
 	<!-- Row by row, two abreast at every width, «start tracking» on the right in the middle. -->
 	<nav class="sections" aria-label="home">
 		{#each sections as s (s.open)}
-			<!-- Each opens something, and wears the `›` that says so, but Start tracking: its → says it. -->
-			<button type="button" class="command" data-open={s.open} aria-label={s.title} aria-describedby="{uid}-{s.open}" class:track={s.open === 'setup'} use:act={s.open === 'setup' ? undefined : 'open'} onclick={s.run}>
-				<svg viewBox="0 0 24 24" aria-hidden="true" class:filled={s.filled}><path d={ICON[s.open]} /></svg><b
-					>{s.title}{s.open === 'setup' ? ' →' : ''}</b
-				><span id="{uid}-{s.open}">{s.line}</span>
+			<!-- Each opens something, and wears the `›` that says so, but Start tracking: its arrow says it, with no line under its name. -->
+			<button type="button" class="command" data-open={s.open} aria-label={s.title} aria-describedby={s.line ? `${uid}-${s.open}` : undefined} class:track={s.open === 'setup'} use:act={s.open === 'setup' ? undefined : 'open'} onclick={s.run}>
+				<svg viewBox="0 0 24 24" aria-hidden="true" class:filled={s.filled} class:own={s.open === 'tutorial'} style:--hue={s.open === 'tutorial' ? tutorial.hue : undefined} style:--sat={s.open === 'tutorial' ? tutorial.sat : undefined}><path d={ICON[s.open]} /></svg><b
+					>{s.title}</b
+				>{#if s.line}<span id="{uid}-{s.open}">{s.line}</span>{/if}
 			</button>
 		{/each}
 	</nav>
@@ -114,7 +117,9 @@
 		max-width: 100%;
 	}
 
+	/* Over the name, half again the text's size (vividn, 2026-12-14). */
 	.clock {
+		font-size: 1.5em;
 		color: var(--ink);
 		font-variant-numeric: tabular-nums;
 	}
@@ -162,6 +167,10 @@
 		stroke-width: 1.6;
 		stroke-linecap: round;
 		stroke-linejoin: round;
+	}
+	/* Its database's accent, app.css's `--accent` over the `--hue` and `--sat` set on it. */
+	.sections svg.own {
+		stroke: hsl(var(--hue) calc(100% * max(var(--sat), 0.6)) 74.3%);
 	}
 	.sections svg.filled {
 		fill: var(--accent);
