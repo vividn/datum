@@ -994,6 +994,9 @@ A test logs at a day other than today: `cargo test` refuses `-t 10:00`, `-d toda
 lies ahead of now or behind it by the hour CI runs at, and an entry ahead echoes FUTURE. Write `-y -t
 10:00`; a test whose clock is the point sets the variable to `0` and holds the hour itself (`future_echo.rs`).
 
+A web test that something draws at once counts animation frames from the press, not ms: one frame's cost is
+the runner's, and a loaded CI runner took 107 ms over a first-frame draw (`undo-instant.test.mjs`, da_tfuz42zy).
+
 ## Integration branches
 
 Work too big for one PR, many beads under one epic that should land on staging together, is built on a branch of

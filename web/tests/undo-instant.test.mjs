@@ -75,22 +75,26 @@ function undo(page, how, { held = false, ms = 5000, stay = false } = {}) {
 				);
 			}
 			const at = {};
+			const frames = {};
 			const moved = {};
+			let n = 0;
 			const t0 = performance.now();
 			let answered = null;
 			const sent = how === 'typed' ? window.datum.run(['undo']) : (document.querySelector(`${OUT} .step button.undo`).click(), null);
 			sent?.then(() => (answered = performance.now() - t0));
 			while (performance.now() - t0 < ms) {
 				await frame();
+				n++;
 				const now = window.__panes();
 				for (const [title, html] of Object.entries(window.__before)) {
-					if (at[title] === undefined && now[title] === html) at[title] = Math.round(performance.now() - t0);
+					if (at[title] === undefined && now[title] === html) [at[title], frames[title]] = [Math.round(performance.now() - t0), n];
 					if (moved[title] === undefined && now[title] !== html) moved[title] = Math.round(performance.now() - t0);
 				}
 				if (!stay && Object.keys(window.__before).every((t) => at[t] !== undefined)) break;
 			}
 			release();
-			return { at: Object.fromEntries(Object.keys(window.__before).map((t) => [t, at[t] ?? null])), moved, answered: answered && Math.round(answered) };
+			const each = (of) => Object.fromEntries(Object.keys(window.__before).map((t) => [t, of[t] ?? null]));
+			return { at: each(at), frames: each(frames), moved, answered: answered && Math.round(answered) };
 		},
 		[how, held, ms, stay, OUT]
 	);
@@ -108,9 +112,11 @@ for (const [name, screen] of SCREENS)
 				const changed = await page.evaluate(() => Object.keys(window.__before).filter((t) => window.__panes()[t] !== window.__before[t]));
 				assert.ok(changed.length >= 2, `the write changes panes: ${changed}`);
 
-				const { at } = await undo(page, how, { held: true, ms: 1500 });
-				t.diagnostic(`${name}, ${how}, files held: ${JSON.stringify(at)}`);
-				for (const title of titles) assert.ok(at[title] !== null && at[title] < 100, `${title} drawn as before the write while datum is held: ${JSON.stringify(at)}`);
+				const { at, frames } = await undo(page, how, { held: true, ms: 1500 });
+				t.diagnostic(`${name}, ${how}, files held: ms ${JSON.stringify(at)}, frames ${JSON.stringify(frames)}`);
+				// By frames, not ms: the first frame after the press draws it, and what that one frame
+				// costs is the runner's (101 and 107 ms on loaded CI, 28 to 78 alone, da_tfuz42zy).
+				for (const title of titles) assert.equal(frames[title], 1, `${title} drawn as before the write in the first frame while datum is held: frames ${JSON.stringify(frames)}, ms ${JSON.stringify(at)}`);
 
 				// Datum's own answer, once the files are free, draws them the same.
 				await settle(app);
