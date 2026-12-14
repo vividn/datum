@@ -9,7 +9,9 @@
 	before, whose lesson was the Introduction. Each other lesson ends on a button
 	to the next (da-uzyih.4892), but the last.
 
-	A lesson with no fields is a page of text, with nothing to start over.
+	A lesson with no fields is a page of text, with nothing to start over: the
+	Conclusion, the last, says more are coming and goes back to datum as Home's
+	«Back to datum» does (da_68h3ifgo).
 
 	A game's tab is five panes, taller than the screen (da-zb1dr), its
 	words `text` widgets holding each lesson's markdown (da-s80xg,
@@ -26,6 +28,7 @@
 	import { act } from '#lib/act.ts';
 	import Pane from '#lib/Pane.svelte';
 	import { lessonNamed } from '#lib/tutorial.ts';
+	import { leaveTutorial } from '#lib/tour.ts';
 	import { LESSONS, lessonText } from './defaults.js';
 	import { open } from './shell.js';
 	import GameWidget from './GameWidget.svelte';
@@ -55,27 +58,8 @@
 			<CollectPane only={lesson.fields} showIgnored />
 		{:else if !lesson.fields.length}
 			<h1>{lesson.title}</h1>
-			{#if lesson.name === 'input-bar'}
-				<p>It rests at the bottom of the screen, always there. Everything datum does, you can type into it:</p>
-				<ul>
-					<li>log data: <code>coffee</code>, or an alias of your own</li>
-					<li>manage your databases: sync, backups, <code>db</code></li>
-					<li>get help: <code>help</code>, or <code>help</code> and a topic</li>
-				</ul>
-				<p>
-					Every tap shows the command it ran, so the bar teaches you as you go. Swipe up on it for the history and each
-					command's full output.
-				</p>
-			{:else if lesson.name === 'tabs'}
-				<p>Tabs run along a bar, at the foot of a phone and down the side of a wider screen; each is a page of widgets. In layout mode you can rearrange a page or build your own.</p>
-				<ul>
-					<li>Move a tab: drag it. On a phone, hold it first.</li>
-					<li>Open a widget, or a tab you closed: More, the bar's last.</li>
-					<li>Change a page: hold its tab, or right-click it, for modify mode.</li>
-					<li>In modify mode a pane's name splits, changes or closes it.</li>
-					<li>Leave by the tab's ✓, which applies, or its ↺, which resets; Save in its menu reaches every device.</li>
-				</ul>
-			{/if}
+			<p>More tutorials are coming soon.</p>
+			<button type="button" class="command next" use:act={'open'} onclick={leaveTutorial}>Back to datum</button>
 		{/if}
 		{#if next && !part}
 			<button type="button" class="command next" use:act={'open'} onclick={() => void open(next.name)}
@@ -106,14 +90,6 @@
 		margin: 0 0 0.3rem;
 		color: var(--ink-bright);
 		font-size: 1.4rem;
-	}
-
-	code {
-		color: var(--ink-bright);
-	}
-
-	ul {
-		padding-inline-start: 1.4rem;
 	}
 
 	button.command {

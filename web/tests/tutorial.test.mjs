@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import { ready, startApp, stopApp, withApp } from './support/app.mjs';
 import { PHONE } from './support/layout.mjs';
 import { until } from './support/until.mjs';
+import { ICONS } from '../src/lib/layout/icons.ts';
 import { LESSON_NAMES, tabs, front, press, viaSwitcher, lessonTab, tabLabel } from './support/tutorial.mjs';
 
 before(startApp);
@@ -41,8 +42,14 @@ test('the Tutorial button opens the tutorial database, and the way back leaves d
 			// tutorial (so what appears on the tabs, leave the headings as they are): moment, on/off, change»).
 			assert.deepEqual(
 				await page.locator('.root-bar [role="tab"]').allInnerTexts(),
-				['Home', 'moment', 'on/off', 'change', 'input-bar', 'tabs']
+				['Home', 'moment', 'on/off', 'change', 'Conclusion']
 			);
+			// Each game's tab wears its scene (da_68h3ifgo, vividn, 2026-12-14: «a coffee cup for the moment page, a tv for
+			// on/off and a house for change»).
+			const icons = await page.locator('.root-bar [role="tab"]').evaluateAll((tabs) =>
+				tabs.map((t) => t.querySelector('.icon path')?.getAttribute('d'))
+			);
+			assert.deepEqual(icons.slice(1, 4), [ICONS.cup, ICONS.tv, ICONS.home]);
 			for (const [tab, heading] of [['moment', 'Moments in a Café'], ['on-off', 'Turn the TV off'], ['change', 'Change of scenery']]) {
 				await lessonTab(page, tab).click();
 				await page.locator(`[data-pane="${tab}-about"] .text h4`, { hasText: heading }).waitFor();
@@ -202,7 +209,7 @@ test('every lesson after Home ends on a button to the next, to the last, which h
 		async ({ page }) => {
 			await press(page, 'Tutorial', 'tutorial');
 			await page.getByRole('button', { name: 'Lesson 1: Moments in a Café', exact: true }).click();
-			const labels = ['Turn the TV off', 'Change of scenery', 'The input bar', 'Tabs and widgets'];
+			const labels = ['Turn the TV off', 'Change of scenery', 'Conclusion'];
 			for (const [i, label] of labels.entries()) {
 				await until(() => front(page), (f) => f === LESSON_NAMES[i + 1]);
 				const next = page.getByRole('button', { name: `Next: ${label}`, exact: true });
@@ -215,7 +222,7 @@ test('every lesson after Home ends on a button to the next, to the last, which h
 					tabLabel(LESSON_NAMES[i + 2])
 				);
 			}
-			assert.equal(await front(page), 'tabs');
+			assert.equal(await front(page), 'conclusion');
 			await until(() => page.getByRole('button', { name: /^Next:/ }).count(), (n) => n === 0);
 		},
 		{ ...PHONE, home: null }
@@ -250,7 +257,8 @@ test('no lesson holds why keep data, the terms or the shapes', async () => {
 
 // da-uzyih.4898: a tutorial opened before keeps its first tab, renamed (Home since da_26ge15ui); the tab it was on stays in front. da-uzyih.4908:
 // its shapes tab goes, and if it was in front, the café comes to the front. da-uzyih.4930: its occur tab is moment.
-test('a tutorial opened before: «introduction» and «intro» are «home», «occur» is «moment», «shapes» goes, and its front tab stays, the café for the shapes', async () => {
+// da_68h3ifgo: its input-bar and tabs tabs are the Conclusion.
+test('a tutorial opened before: «introduction» and «intro» are «home», «occur» is «moment», «shapes» goes, and its front tab stays, the café for the shapes, the Conclusion for the bar and tabs', async () => {
 	await withApp(
 		async ({ page }) => {
 			await press(page, 'Tutorial', 'tutorial');
@@ -259,7 +267,8 @@ test('a tutorial opened before: «introduction» and «intro» are «home», «o
 				[['intro', 'shapes', 'occur', 'on-off', 'switch', 'input-bar', 'tabs'], 3, 'on-off'],
 				[['intro', 'shapes', 'occur', 'on-off', 'switch', 'input-bar', 'tabs'], 1, 'moment'],
 				[['intro', 'occur', 'on-off', 'switch', 'input-bar', 'tabs'], 1, 'moment'],
-				[['intro', 'occur', 'on-off', 'switch', 'input-bar', 'tabs'], 0, 'home']
+				[['intro', 'occur', 'on-off', 'switch', 'input-bar', 'tabs'], 0, 'home'],
+				[['intro', 'occur', 'on-off', 'switch', 'input-bar', 'tabs'], 5, 'conclusion']
 			]) {
 				await page.evaluate(
 					([names, active]) => localStorage.setItem('datum.layout.root.v1.tutorial', JSON.stringify({ names, active })),
@@ -275,22 +284,23 @@ test('a tutorial opened before: «introduction» and «intro» are «home», «o
 	);
 });
 
-test('the two text tabs after the switch lesson: the input bar, then tabs and widgets, with nothing to start over', async () => {
+// da_68h3ifgo, vividn, 2026-12-14: «Maybe we just have a "Conclusion" tab that tells that more tutorials are coming soon,
+// and a button to get back to datum».
+test('the Conclusion, the last tab, says more are coming and its «Back to datum» leaves the tutorial', async () => {
 	await withApp(
 		async ({ page }) => {
 			await press(page, 'Tutorial', 'tutorial');
-			const tabNames = await tabs(page);
-			assert.deepEqual(tabNames.slice(tabNames.indexOf('change')), ['change', 'input-bar', 'tabs']);
-			for (const [tab, title] of [
-				['input-bar', 'The input bar'],
-				['tabs', 'Tabs and widgets']
-			]) {
-				await lessonTab(page, tab).click();
-				const pane = page.locator('.host[data-widget="tutorial"]:visible');
-				await pane.locator('h1', { hasText: title }).waitFor();
-				assert.ok(await pane.locator('ul li').count(), `${tab} lists what it teaches`);
-				assert.equal(await pane.getByRole('button', { name: 'Start this tab over' }).count(), 0);
-			}
+			assert.equal((await tabs(page)).at(-1), 'conclusion');
+			await lessonTab(page, 'conclusion').click();
+			const pane = page.locator('.host[data-widget="tutorial"]:visible');
+			await pane.locator('h1', { hasText: 'Conclusion' }).waitFor();
+			await pane.getByText('More tutorials are coming soon.').waitFor();
+			await Promise.all([
+				page.waitForURL((url) => url.searchParams.get('db') === null),
+				pane.getByRole('button', { name: 'Back to datum', exact: true }).click()
+			]);
+			await ready(page);
+			await page.locator('.tour .ring').waitFor();
 		},
 		{ ...PHONE, home: null }
 	);

@@ -558,7 +558,7 @@ describe('the ways into Sync, on a fresh phone', () => {
 		}, typing);
 	});
 
-	// da-6kddf: the tutorial's input-bar lesson names sync and backups side by side.
+	// da-6kddf: `backups` typed alone, beside `sync`.
 	test('a typed bare `backups` opens the Backups place, and says so', async () => {
 		await withApp(async ({ page, errors }) => {
 			const input = page.locator('.prompt-bar input');

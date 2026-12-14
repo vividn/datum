@@ -22,7 +22,7 @@ after(stopApp);
 
 const GAMES = ['moment', 'on-off', 'change'];
 /** The next lesson's heading, which Next names: its title, not its tab's word (da-je8ju). */
-const NEXT = { moment: 'Turn the TV off', 'on-off': 'Change of scenery', change: 'The input bar' };
+const NEXT = { moment: 'Turn the TV off', 'on-off': 'Change of scenery', change: 'Conclusion' };
 
 /** The rects that matter, against the page's scroller: the part of the screen the tab is drawn in. */
 const measure = (page, tab) =>

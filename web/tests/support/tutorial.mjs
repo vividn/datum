@@ -56,10 +56,10 @@ export async function statuses(app, fields) {
 // The tutorial*.test.mjs files' lessons, tabs and ways between databases (da-5rpcr).
 
 // The lessons' layouts, by name, which their tabs say: the change lesson's is `change`, the glossary's word (da-e3rdf).
-export const LESSON_NAMES = ['home', 'moment', 'on-off', 'change', 'input-bar', 'tabs'];
+export const LESSON_NAMES = ['home', 'moment', 'on-off', 'change', 'conclusion'];
 
-/** What a game's tab says, its shape (da-je8ju), and Home's, Home (da_26ge15ui); another lesson's tab says its layout's name. */
-export const GAME_TITLES = { home: 'Home', moment: 'moment', 'on-off': 'on/off', change: 'change' };
+/** What a game's tab says, its shape (da-je8ju), Home's, Home (da_26ge15ui), and the Conclusion's, Conclusion (da_68h3ifgo). */
+export const GAME_TITLES = { home: 'Home', moment: 'moment', 'on-off': 'on/off', change: 'change', conclusion: 'Conclusion' };
 
 /** The words on a lesson's tab. */
 export const tabLabel = (name) => GAME_TITLES[name] ?? name;

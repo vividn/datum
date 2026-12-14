@@ -489,6 +489,8 @@ export interface Lesson {
 	shape?: string;
 	/** Its tab's name where it is no game's shape (`gameTitle`). */
 	tab?: string;
+	/** Its tab's icon, a name in `ICONS` (da_68h3ifgo). */
+	icon?: string;
 	/** The fields its game's Reset ends the active states of: the lesson's own, by name (`coffee` …). */
 	fields: string[];
 	/** What a game's shape of data is, after its glyph and name (`lessonText`). */
@@ -499,8 +501,8 @@ export interface Lesson {
 
 /**
  * The lessons in order, which is the tabs' order: the Introduction, the three
- * that collect data (TU2 da-nl1co, TU3 da-rru2t, TU4 da-6xeqy), then pages of
- * text with no fields, what a user needs only once they log (da-uzyih.4869).
+ * that collect data (TU2 da-nl1co, TU3 da-rru2t, TU4 da-6xeqy), then the
+ * Conclusion, a page with no fields (da_68h3ifgo).
  * The field shapes were a tab of their own after the Introduction (da-uzyih.4898)
  * until the tutorial went to playing first (da-uzyih.4908): their words are
  * `docs/basics.md`, and each game says what its shape is.
@@ -517,6 +519,7 @@ export const LESSONS: Lesson[] = [
 		name: 'moment',
 		title: 'Moments in a Café',
 		shape: 'moment',
+		icon: 'cup',
 		fields: ['croissant', 'cake', 'bagel', 'coffee', 'tea'],
 		about: 'a dot on the timeline.',
 		discuss: `Each tap logged an **entry** of its field at that instant, a dot on the timeline. A moment has no state and no duration: it says that something happened, and when.
@@ -527,6 +530,7 @@ Later, datum counts them: how often, at what hours, how many a day. Ex. medicati
 		name: 'on-off',
 		title: 'Turn the TV off',
 		shape: 'on/off',
+		icon: 'tv',
 		fields: ['tv', 'phone', 'reading'],
 		about: 'a period of time.',
 		discuss: `Each tap turned its field on or off. While on, its **state** is true and its period grows on the timeline, so the period's length is how long it lasted. You log only the changes, and several fields can be on at once.
@@ -537,14 +541,17 @@ Later, datum adds the periods up: how long, how often, at what hours. Ex. sleep,
 		name: 'change',
 		title: 'Change of scenery',
 		shape: 'change',
+		icon: 'home',
 		fields: ['room'],
 		about: 'a color per state.',
 		discuss: `Each tap changed the field to a **state** you named, and its period changed color. It is in one state at a time, until the next entry: entering a room leaves the last, so you log only the changes.
 
 Later, datum says how long you spent in each state, and when. Ex. where you are, your project.`
 	},
-	{ name: 'input-bar', title: 'The input bar', fields: [] },
-	{ name: 'tabs', title: 'Tabs and widgets', fields: [] }
+	// The bar's and the tabs' lessons went (da_68h3ifgo, vividn, 2026-12-14: «they're not really ready for production yet
+	// any way … Maybe we just have a "Conclusion" tab that tells that more tutorials are coming soon, and a button to get
+	// back to datum»).
+	{ name: 'conclusion', title: 'Conclusion', tab: 'Conclusion', fields: [] }
 ];
 
 /**
@@ -607,7 +614,8 @@ const withNowview = (lesson: Lesson, { name, fields } = lesson): Layout => ({
 				{ ...widgetPane(`${name}-discuss`, 'text', { text: lessonText(lesson, 'discuss') }), fit: true }
 			])
 		),
-		tall: 1
+		tall: 1,
+		icon: lesson.icon
 	}
 });
 
