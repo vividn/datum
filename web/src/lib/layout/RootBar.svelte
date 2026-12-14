@@ -679,6 +679,7 @@
 	.root-bar.rail :global(.tab) {
 		flex: none;
 		inline-size: 4.25rem;
+		block-size: 3.25rem;
 	}
 
 	/* A destination: an icon over its word, larger and squarer than a pill. The active one is a
@@ -691,7 +692,10 @@
 		gap: 2px;
 		flex: 1 0 3.5rem;
 		max-inline-size: 5rem;
-		block-size: 3.25rem;
+		/* At a phone's foot half as tall again as it was, the icon and word kept: the rest is touch target
+		   (vividn, 2026-12-14: «make the bottom tab bar maybe like 50% taller»). `--nav-room` on the shell
+		   is this bar's height. */
+		block-size: 5rem;
 		padding: 0 2px;
 		border-color: transparent;
 		border-radius: 10px;

@@ -657,6 +657,8 @@ laid out the same way.
   under the input bar, a rail down a wide screen's left, More always last (the chooser; what it opens is a
   place until «Keep on bottom»). Over the page a top bar: «datum [beta]» over its version, «? help», and status on the right.
   A layout's `icon` and `input: false` (no input bar, Home's) are root keys, saved as `tall` is.
+  A tab with the input bar is laid out behind Home with the bar's room kept (TabBody's `reserve`), so it lands
+  at the height it was drawn at and the bar slides into the room, 200ms (da_fnhwvum4).
 - THE SCROLLBACK STANDS IN COLUMNS (`#lib/scrollback.ts`) in the CLI
   widget; the bar's log is one command a line (CliScrollback's `lines`, da-0b2vy) — the aim:
   "the output of a single entry should be narrow enough to comfortably fit
