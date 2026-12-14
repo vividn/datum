@@ -1543,10 +1543,19 @@
 	   ones, and one more of the bleeds da-wyofs removed. The tests read
 	   every badge now, and read both pointers, which is what makes the
 	   next one arrive noisily instead of quietly. */
-	.maximize,
 	.add,
 	.close {
 		--edge: var(--rule);
+	}
+	/* Outlined in the accent at rest, to be seen (vividn, 2026-12-14: «give
+	   the maximize buttons a colored outline to make them a bit more
+	   visible»). */
+	.maximize {
+		--edge: var(--accent);
+	}
+	.maximize.maximize:hover:not(:disabled),
+	.maximize.maximize:focus-visible {
+		--edge: var(--accent-bright);
 	}
 	.maximize.maximize.maximize.maximize,
 	.add.add.add.add,

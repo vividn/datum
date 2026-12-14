@@ -487,8 +487,14 @@ describe('the maximize badge, drawn and placed', () => {
 				const [outline, box] = await Promise.all([boxOf(pane(page, 'repl')), boxOf(maximizeButton(page, 'repl'))]);
 				const seen = await maximizeButton(page, 'repl').evaluate((el) => {
 					const before = getComputedStyle(el, '::before');
-					return { width: parseFloat(before.width), height: parseFloat(before.height), ground: getComputedStyle(el).backgroundColor };
+					const probe = el.appendChild(document.createElement('i'));
+					probe.style.color = 'var(--accent)';
+					const accent = getComputedStyle(probe).color;
+					probe.remove();
+					return { width: parseFloat(before.width), height: parseFloat(before.height), ground: getComputedStyle(el).backgroundColor, edge: before.borderTopColor, accent };
 				});
+				// Outlined in the accent at rest, to be seen (da_yxqjzm1x).
+				assert.equal(seen.edge, seen.accent, 'the maximize is not outlined in the accent');
 				assert.equal(seen.width, 22);
 				assert.equal(seen.height, 22);
 				assert.match(seen.ground, /^rgba\(.*,\s*0\)$/, `the button draws its own ground (${seen.ground})`);

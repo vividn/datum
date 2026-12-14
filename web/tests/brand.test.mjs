@@ -645,11 +645,11 @@ describe('a name gives its color', () => {
 });
 
 describe('the beta mark', () => {
-	// A badge under the version in the top bar (da_ny50xf4t). vividn,
-	// 2026-12-11: «datum v3.2.xxxx with the [beta] badge below it». It was a
+	// A badge beside «datum», the version under them both, in the top bar (da_yxqjzm1x). vividn,
+	// 2026-12-14: «datum [beta] on the first line, and the version number on the second line». It was a
 	// banner on the gear (da-eue7y), and a mark and an ⓘ of its own before that
 	// (da-y992).
-	test('is a badge under the version in the top bar, on the screen at every width', async () => {
+	test('is a badge beside datum, over the version, in the top bar, on the screen at every width', async () => {
 		for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 640 }, { width: 320, height: 664 }]) {
 			const open = viewport.width === 390 ? phone.solo : (fn) => withApp(fn, { viewport });
 			await open(async ({ page }) => {
@@ -667,9 +667,9 @@ describe('the beta mark', () => {
 				const size = `${viewport.width}x${viewport.height}`;
 				assert.equal(at.words, 'beta', `${size}: the top bar wears no beta badge`);
 				assert.equal(at.pair, 0, `${size}: a beta mark is still somewhere else`);
-				// Small, and under the version.
+				// Small, and over the version.
 				assert.ok(at.badge.height <= 12, `${size}: the badge is ${at.badge.width}x${at.badge.height}`);
-				assert.ok(at.badge.top >= at.version.bottom - 1, `${size}: the badge is not under the version`);
+				assert.ok(at.version.top >= at.badge.bottom - 1, `${size}: the version is not under the badge`);
 				// The bar's right end holds nothing while sync and the acts have
 				// nothing to say (da-6no9e); the badge on the screen at the narrowest.
 				assert.ok(at.end.width <= 0.5, `${size}: the bar's end is ${at.end.width}px wide`);

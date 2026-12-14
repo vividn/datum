@@ -421,7 +421,7 @@ describe('the root bar (?)', () => {
 			const q = asks(page);
 			const says = async () => (await q.innerText()).trim();
 			assert.equal(await q.getAttribute('aria-pressed'), 'false');
-			assert.equal(await says(), '?');
+			assert.equal(await says(), '? help');
 			await q.click();
 			assert.equal(await q.getAttribute('aria-pressed'), 'true');
 			// da-okj8i: armed, it says so, in the words the commands widget's Help uses.
@@ -430,13 +430,13 @@ describe('the root bar (?)', () => {
 			assert.ok(fits, 'the words overflow the (?)');
 			await page.keyboard.press('Escape');
 			assert.equal(await q.getAttribute('aria-pressed'), 'false');
-			assert.equal(await says(), '?');
+			assert.equal(await says(), '? help');
 			// A tap on a pane's frame tours its widget (da-7dflk), and disarms it:
 			// its maximize, since the title went (da_vmp1152r).
 			await q.click();
 			await page.locator('section.pane[data-title="welcome"] > button.maximize').click();
 			await until(() => ringRound(page, 'section.pane[data-title="welcome"]'), Boolean);
-			assert.equal(await says(), '?');
+			assert.equal(await says(), '? help');
 			await page.keyboard.press('Escape');
 			await page.locator('.tour').waitFor({ state: 'detached' });
 			const general = await explain(page, q, 'Using datum.day', undefined, q);

@@ -655,7 +655,7 @@ laid out the same way.
   section at all: the widget is the output there.
 - The root tabs are a bar of destinations (`#lib/layout/RootBar.svelte`, da_ny50xf4t): at a phone's foot,
   under the input bar, a rail down a wide screen's left, More always last (the chooser; what it opens is a
-  place until «Keep on bottom»). Over the page a top bar: «datum v…», beta, help, and status on the right.
+  place until «Keep on bottom»). Over the page a top bar: «datum [beta]» over its version, «? help», and status on the right.
   A layout's `icon` and `input: false` (no input bar, Home's) are root keys, saved as `tall` is.
 - THE SCROLLBACK STANDS IN COLUMNS (`#lib/scrollback.ts`) in the CLI
   widget; the bar's log is one command a line (CliScrollback's `lines`, da-0b2vy) — the aim:

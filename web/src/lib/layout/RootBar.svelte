@@ -33,10 +33,11 @@
 	«Keep on bottom», which keeps it (a save, for a link's preview). A tab DRAGGED along the bar moves there
 	(da-w19ny, `reorder.ts`), down the rail too.
 
-	THE TOP BAR, over the page: at its left «datum v3.2.xxxx», the beta badge under it, and the (?) beside
+	THE TOP BAR, over the page: at its left «datum [beta]» over its version, and «? help» beside
 	(da-hibn3: the commands widget's Help, so a page with no commands widget explains its next tap too;
 	armed it reads «(click on something)», da-okj8i). vividn, 2026-12-11: «datum v3.2.xxxx with the [beta]
-	badge below it / then put the help button next to it». The gear went: what it held is the Settings
+	badge below it / then put the help button next to it», and 2026-12-14: «datum [beta] on the first line, and
+	the version number on the second line / the help button should say "? help"». The gear went: what it held is the Settings
 	widget's (vividn: «there can be a dedicated settings tab/widget … but should contain more»). Its right
 	side is the page's status: «↑ new» once a newer build is deployed (da-ylkin, da-qob64), an act's error,
 	«sync paused» (da-wlbyx), a session's apply (da-a7oa4), and the ⚠ of a sync notice (da-8fucg).
@@ -403,7 +404,7 @@
 
 <header class="top-bar">
 	<span class="brand" title="{__DATUM_VERSION__} · {__DATUM_COMMIT__}"
-		><span>datum <span class="version">v{__DATUM_VERSION__.replace(/-beta$/, '')}</span></span><span class="beta">beta</span></span
+		><span><span class="word">datum</span> <span class="beta">beta</span></span><span class="version">v{__DATUM_VERSION__.replace(/-beta$/, '')}</span></span
 	>
 	{#if !$editing}
 	<button
@@ -414,7 +415,7 @@
 		aria-pressed={$helping}
 		aria-label="help"
 		title={$helping ? 'tap anything to have it explained; Help again for general help' : 'explain the next thing you tap'}
-		onclick={arm}>{$helping ? ARMED : '?'}</button
+		onclick={arm}>{$helping ? ARMED : '? help'}</button
 	>
 	{/if}
 	<span class="end">
@@ -589,7 +590,7 @@
 		border-bottom: 1px solid var(--rule);
 	}
 
-	/* «datum v3.2.xxxx», the beta badge under it (vividn, 2026-12-11). */
+	/* «datum [beta]», the version under it (vividn, 2026-12-14). */
 	.brand {
 		display: flex;
 		flex-direction: column;
@@ -598,6 +599,16 @@
 		font-weight: 700;
 		line-height: 1.1;
 		white-space: nowrap;
+	}
+
+	/* In the database picker's face (vividn, 2026-12-14: «let's use the same font for datum that is used in
+	   the db picker», Brand.svelte), at the weight it is vendored at. */
+	.word {
+		font-family: 'Gemunu Libre', ui-rounded, 'Trebuchet MS', Verdana, sans-serif;
+		font-weight: 300;
+		font-size: 1.15rem;
+		line-height: 1;
+		letter-spacing: 0.02em;
 	}
 
 	.version {
@@ -810,9 +821,9 @@
 		font-style: italic;
 	}
 
-	/* The (?) is round and filled with the accent (da-ylkin), its glyph the
+	/* «? help» is a pill filled with the accent (da-ylkin), its words the
 	   page's ground on it, hovered too. Armed it is the brighter accent, with
-	   a ring of it round the bar's ground, and a pill wide as its words. */
+	   a ring of it round the bar's ground. */
 	.top-bar .help,
 	.top-bar .help:hover:not(:disabled),
 	.top-bar .help:focus-visible {
@@ -822,15 +833,15 @@
 		border-color: var(--accent);
 		color: var(--page);
 		font-weight: 700;
+		inline-size: auto;
+		padding-inline: 0.5rem;
+		white-space: nowrap;
 	}
 
 	.top-bar .help.armed {
 		background: var(--accent-bright);
 		border-color: var(--accent-bright);
 		box-shadow: 0 0 0 2px var(--ground), 0 0 0 3px var(--accent-bright);
-		inline-size: auto;
-		padding-inline: 0.5rem;
-		white-space: nowrap;
 	}
 
 	/* «↑ new» (da-ylkin, da-qob64, da-jq1g1): orange, vividn's color for it, which is the
