@@ -41,6 +41,8 @@
 	import { onMount } from 'svelte';
 	import { act } from '#lib/act.ts';
 	import { CHANGE } from './menu.js';
+	import { ALIASES } from './defaults.js';
+	import { placeAt } from './shell.js';
 	import { currentDb } from '#lib/database.ts';
 	import { blurbOf, calledHere, pickableIn, titleOf } from './registry.js';
 	import type { Choice, Offer } from './chooser.js';
@@ -57,6 +59,10 @@
 	}
 
 	let { layouts = [], widgets = [], blank = false, onclose }: Props = $props();
+
+	// From the root bar (`blank`) a pick opens a place (`openPlace`), so it wears the `›`, as a settings
+	// door does, unless that place is already a root tab, which it goes to; a pane's pick fills its tab.
+	const place = (to: string) => (blank && placeAt(to) < 0 ? ('open' as const) : undefined);
 
 	let dialog: HTMLDialogElement;
 	let chosen = $state.raw<Choice | null>(null);
@@ -94,6 +100,7 @@
 					type="button"
 					class="layout"
 					data-source={source}
+					use:act={place(name)}
 					onclick={() => pick({ layout: name })}
 				>
 					<span class="name">{calledHere(name)}</span>{#if source.startsWith('kit:')}<span class="from"
@@ -106,7 +113,7 @@
 	<h3>Widgets</h3>
 	<div class="group" role="group" aria-label="Widgets">
 		{#each pickableIn(currentDb()) as kind (kind)}
-			<button type="button" class="widget" title={blurbOf(kind)} onclick={() => pick({ kind })}>{titleOf(kind)}</button>
+			<button type="button" class="widget" title={blurbOf(kind)} use:act={place(ALIASES[kind] ?? kind)} onclick={() => pick({ kind })}>{titleOf(kind)}</button>
 		{/each}
 		{#each widgets as { kit, name, title } (`${kit}/${name}`)}
 			<button

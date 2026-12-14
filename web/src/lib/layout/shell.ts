@@ -1085,6 +1085,10 @@ export const modalPlace = writable<{ name: string; widget: Widget } | null>(null
  */
 export const besideBar = derived(modalPlace, (place) => place?.name === 'setup');
 
+/** The root tab `kind`'s place already is, which `openPlace` goes to and opens nothing; else -1. */
+export const placeAt = (kind: string): number =>
+	rootTabs(get(layout)).findIndex((t) => t.layout === canonicalName(kind) || soleWidgetOf(t)?.widget.kind === kind);
+
 /**
  * Open the place `kind` is: its root tab brought to the front if one holds
  * it; else, on a desktop, the widget in a modal (`modalPlace`); else, or
@@ -1098,8 +1102,7 @@ export async function openPlace(kind: string, asTab = false): Promise<void> {
 	await boot();
 	unmaximize();
 	const name = canonicalName(kind);
-	const tabs = rootTabs(get(layout));
-	const at = tabs.findIndex((t) => t.layout === name || soleWidgetOf(t)?.widget.kind === kind);
+	const at = placeAt(kind);
 	if (at >= 0) {
 		closeModalPlace();
 		return activate(at);
