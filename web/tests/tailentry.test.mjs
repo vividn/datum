@@ -1,5 +1,5 @@
 // The tail's `⋯` for a selected entry (da_q4pvbwkd, vividn): «retime to» the
-// time pill, or to now without one, delete, and view and edit/history, the
+// time pill, or to now without one, and then «retime to…», the retime widget (da_q24weo8n), delete, and view and edit/history, the
 // entry modal on that tab. A reader's copy (#lib/readonly.ts) is offered view alone.
 
 import test, { before, after } from 'node:test';
@@ -54,7 +54,7 @@ test('retime to now, delete and view each do what they say', async () => {
 	await withApp(async (app) => {
 		const { page } = app;
 		const entry = await selectOne(app);
-		assert.deepEqual(await until(() => labels(page), (l) => l.length === 4), ['retime to now', 'delete', 'view', 'edit/history']);
+		assert.deepEqual(await until(() => labels(page), (l) => l.length === 5), ['retime to now', 'retime to…', 'delete', 'view', 'edit/history']);
 
 		await items(page).filter({ hasText: 'retime to now' }).click();
 		// Now on the page's clock, which a test may hold still.
@@ -91,6 +91,7 @@ test('a time pill makes it «retime to <time>», which moves the entry there', a
 		});
 		const [first] = await until(() => labels(page), (l) => l[0] !== 'retime to now');
 		assert.equal(first, `retime to ${said}`);
+		assert.ok(!(await labels(page)).includes('retime to…'), 'retime to… offered beside a time pill');
 		await items(page).first().click();
 		await until(() => at(app, entry.hid), (t) => Date.parse(t) === target);
 	}, DESKTOP);
@@ -105,6 +106,21 @@ test('a shift pill makes it «retime by», which moves the entry from its own ti
 		assert.equal(first, 'retime by -60');
 		await items(page).first().click();
 		await until(() => at(app, entry.hid), (t) => Date.parse(entry.at.utc) - Date.parse(t) === 3_600_000);
+	}, DESKTOP);
+});
+
+test('retime to… opens the retime widget on the entry, and its confirm moves it', async () => {
+	await withApp(async (app) => {
+		const { page } = app;
+		const entry = await selectOne(app);
+		await until(() => labels(page), (l) => l.includes('retime to…'));
+		await items(page).filter({ hasText: 'retime to…' }).click();
+		const sheet = page.locator(`dialog[data-retime="${entry.hid}"]`);
+		await until(() => sheet.locator('[data-confirm]').innerText(), (t) => /10:00/.test(t));
+		await sheet.locator('[data-earlier="5"]').click();
+		await sheet.locator('[data-confirm]').click();
+		await sheet.waitFor({ state: 'detached' });
+		await until(() => at(app, entry.hid), (t) => Date.parse(entry.at.utc) - Date.parse(t) === 300_000);
 	}, DESKTOP);
 });
 

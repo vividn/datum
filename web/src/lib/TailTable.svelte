@@ -124,7 +124,7 @@
 	«create time» (`-m`), whose stamp the time column shows. Each is the
 	pane's setting, said with `onchange`. With an entry selected, a `⋯`
 	under them opens its commands (da_q4pvbwkd): «retime to» the time
-	pill or now, delete, and view and edit/history, the entry modal
+	pill or now, «retime to…» the retime widget with no pill, delete, and view and edit/history, the entry modal
 	(EntrySheet.svelte, da_0ruluai2) on that tab; a reader's copy (#lib/readonly.ts) view alone. The column is what keeps the
 	maximize off the table, so the header is the body's top line.
 -->
@@ -134,6 +134,7 @@
 	import AnsiText from './AnsiText.svelte';
 	import StateCell from './StateCell.svelte';
 	import EntrySheet from './EntrySheet.svelte';
+	import { openRetime } from './layout/RetimeSheet.svelte';
 	import { fieldPill, pills, sectionsOf, select, selected, selectHeld, setFieldPill, statePill } from './bar.js';
 	import { fields, pressWithPills } from './layout/engine.js';
 	import { knowReadOnly, readOnly } from './readonly.js';
@@ -1243,6 +1244,8 @@
 			? []
 			: [
 					{ key: 'retime', label: `retime ${retimeTo}`, run: pressed(['retime']) },
+					// No time pill and one entry: the retime widget picks the time (da_q24weo8n).
+					...(!timePill && $selected.length === 1 ? [{ key: 'retime-to', label: 'retime to…', run: () => openRetime($selected[0]) }] : []),
 					{ key: 'delete', label: 'delete', run: pressed(['delete']) }
 				]),
 		// The entry modal (da_0ruluai2): view, and its edit and history tabs.
