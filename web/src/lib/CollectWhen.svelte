@@ -76,7 +76,8 @@
 <script module lang="ts">
 	import { get } from 'svelte/store';
 	import { pills, selected } from './bar.js';
-	import { cursor, pointAt, type Cursor } from './cursor.js';
+	import { cursor, pointAt, pointed, type Cursor } from './cursor.js';
+	import { CLICK_SLOP } from './inspect.js';
 
 	const MINUTE = 60_000;
 
@@ -138,6 +139,28 @@
 		const axis = (c.ahead ? -1 : 1) * (c.span ?? 0) - by;
 		pointAt({ ...where(c), span: Math.abs(axis), ahead: axis < 0 });
 	}
+
+	/** A nudger pressed: dragged, it moves the time or the length; a tap with no drag calls `tapped` (the field page's, the retime widget's). */
+	export function jog(which: 'time' | 'dur', down: PointerEvent, tapped?: () => void): void {
+		const was = get(pointed) ?? { at: new Date(), rel: 0 };
+		let moved = false;
+		const move = (e: PointerEvent) => {
+			const dx = e.clientX - down.clientX;
+			if (e.pointerId !== down.pointerId || (!moved && Math.abs(dx) < CLICK_SLOP)) return;
+			moved = true;
+			nudge(which, was, jogBy(dx));
+		};
+		const end = (e: PointerEvent) => {
+			if (e.pointerId !== down.pointerId) return;
+			removeEventListener('pointermove', move);
+			removeEventListener('pointerup', end);
+			removeEventListener('pointercancel', end);
+			if (!moved && e.type === 'pointerup') tapped?.();
+		};
+		addEventListener('pointermove', move);
+		addEventListener('pointerup', end);
+		addEventListener('pointercancel', end);
+	}
 </script>
 
 <script lang="ts">
@@ -148,10 +171,9 @@
 	import TimePicker from './TimePicker.svelte';
 	import { act } from './act.js';
 	import { now } from './clock.js';
-	import { CLICK_SLOP } from './inspect.js';
 	import { run } from './run.js';
 	import { lengthReadArgv, type Reads } from './calls.js';
-	import { SPAN_ID, lengthArg, pillSections, pointed } from './cursor.js';
+	import { SPAN_ID, lengthArg, pillSections } from './cursor.js';
 
 	let {
 		disabled = false,

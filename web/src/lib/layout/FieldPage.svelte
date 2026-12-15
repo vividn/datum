@@ -16,10 +16,9 @@
 	import { onDestroy, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import CliPane from '#lib/CliPane.svelte';
-	import CollectWhen, { earlier, jogBy, longer, nudge } from '#lib/CollectWhen.svelte';
+	import CollectWhen, { earlier, jog, longer } from '#lib/CollectWhen.svelte';
 	import { act } from '#lib/act.ts';
 	import { fieldPill, setFieldPill } from '#lib/bar.ts';
-	import { CLICK_SLOP } from '#lib/inspect.ts';
 	import { cursor, lengthArg, pointed } from '#lib/cursor.ts';
 	import { openField } from '#lib/fieldWidget.ts';
 	import { pressArgv, typedState, type FieldButton } from '#lib/fields.ts';
@@ -47,28 +46,6 @@
 	});
 	const durLabel = $derived($cursor?.span ? `${$cursor.ahead ? '+' : ''}${lengthArg($cursor.span)}` : 'none');
 	const now = $derived(button.current === true ? 'on' : (button.current ?? (kind === 'moment' ? '' : 'off')));
-
-	/** A nudger: dragged, it moves the time or the length; tapped, it opens the section. */
-	function jog(which: 'time' | 'dur', down: PointerEvent) {
-		const was = get(pointed) ?? { at: new Date(), rel: 0 };
-		let moved = false;
-		const move = (e: PointerEvent) => {
-			const dx = e.clientX - down.clientX;
-			if (e.pointerId !== down.pointerId || (!moved && Math.abs(dx) < CLICK_SLOP)) return;
-			moved = true;
-			nudge(which, was, jogBy(dx));
-		};
-		const end = (e: PointerEvent) => {
-			if (e.pointerId !== down.pointerId) return;
-			removeEventListener('pointermove', move);
-			removeEventListener('pointerup', end);
-			removeEventListener('pointercancel', end);
-			if (!moved && e.type === 'pointerup') open = true;
-		};
-		addEventListener('pointermove', move);
-		addEventListener('pointerup', end);
-		addEventListener('pointercancel', end);
-	}
 
 	/** What each button logs: a moment's MOMENT, ON and OFF, a change's every state. */
 	const logs = $derived.by((): { label: string; argv: string[]; color?: string }[] => {
@@ -103,7 +80,7 @@
 			<button type="button" use:act={'arm'} data-longer="1" onclick={() => longer(1)}>1m</button>
 			<button type="button" use:act={'arm'} data-longer="5" onclick={() => longer(5)}>5m</button>
 		{/if}
-		<button type="button" class="nudger" data-nudger={name} data-pans="x" aria-label="{name} {label}: drag to nudge" onpointerdown={(e) => jog(name === 'at' ? 'time' : 'dur', e)}
+		<button type="button" class="nudger" data-nudger={name} data-pans="x" aria-label="{name} {label}: drag to nudge" onpointerdown={(e) => jog(name === 'at' ? 'time' : 'dur', e, () => (open = true))}
 			>‹ {label} ›</button
 		>
 		<button type="button" class="clock" use:act={'show'} data-clock={name} aria-expanded={open} aria-label="more time options" onclick={() => (open = !open)}>⏲</button>

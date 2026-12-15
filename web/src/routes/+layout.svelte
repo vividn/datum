@@ -38,6 +38,7 @@
 	import { damaged } from '#lib/damaged.ts';
 	import RootBar from '#lib/layout/RootBar.svelte';
 	import PlaceModal from '#lib/layout/PlaceModal.svelte';
+	import RetimeSheet from '#lib/layout/RetimeSheet.svelte';
 	import Tour from '#lib/Tour.svelte';
 	import { boot as bootEngine } from '#lib/layout/engine.ts';
 	import { besideBar, boot as bootShell, openPlace } from '#lib/layout/shell.ts';
@@ -220,6 +221,7 @@
 		<div class="veiled" class:gone={inputless}><PromptBar /></div>
 	</div>
 	<PlaceModal />
+	<RetimeSheet />
 </div>
 <!-- Outside the shell, a size container, which would be its fixed boxes' frame. -->
 <Tour />
