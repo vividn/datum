@@ -29,6 +29,25 @@
 		     meta tag is read before any stylesheet, so no token can reach it. -->
 		<meta name="theme-color" content="#1a1a2e" />
 		<link rel="manifest" href="%sveltekit.assets%/manifest.json" />
+		<!-- A browser that cannot run datum.day reads one plain line, not a blank
+		     page (da_mwfz0vvk). ES5, so it runs where the app's own JavaScript
+		     cannot even parse (oldbrowser-pure.test.mjs holds it to that), and
+		     first, so its `<plaintext>` swallows the rest of the page: no script
+		     after it starts. No OPFS is no reason: the app then keeps its data
+		     in memory (#lib/cli.ts). -->
+		<script>
+			(function () {
+				var missing = [];
+				if (typeof WebAssembly !== 'object') missing.push('WebAssembly');
+				if (!('noModule' in document.createElement('script'))) missing.push('JavaScript modules');
+				if (!missing.length) return;
+				document.write(
+					'<p id="old-browser" style="font: 1rem/1.5 sans-serif; margin: 2rem 1rem">' +
+						"datum.day needs a newer browser: this one can't run " + missing.join(' or ') + '.</p>' +
+						'<plaintext style="display: none">'
+				);
+			})();
+		</script>
 		<!-- A boot whose modules did not load reloads, once (da-13r7d). SvelteKit's
 		     start is an `import()` in the body's script: a chunk it needs that fails
 		     (a service worker stopped as it answered, a dropped connection) rejects
@@ -53,6 +72,7 @@
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">
+		<noscript><p>datum.day needs JavaScript, which this browser has turned off.</p></noscript>
 		<!-- What an agent's fetch keeps of this page (da_8qrzwykm): a converter to
 		     markdown drops comments, scripts and <noscript> alike, so the pointer is
 		     a plain line, read by a fetch and a screen reader and clipped from view;

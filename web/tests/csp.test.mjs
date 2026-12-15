@@ -44,8 +44,8 @@ test('the shell is served under the policy, and its meta names the hash of each 
 	);
 	const html = readFileSync(fileURLToPath(new URL('../build/index.html', import.meta.url)), 'utf8');
 	const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-	// kit's bootstrap and app.html's boot retry (da-13r7d).
-	assert.equal(scripts.length, 2);
+	// kit's bootstrap, and app.html's old-browser line (da_mwfz0vvk) and boot retry (da-13r7d).
+	assert.equal(scripts.length, 3);
 	const meta = html.match(/<meta http-equiv="content-security-policy" content="([^"]*)"/)?.[1];
 	assert.ok(meta, 'a CSP meta tag in the shell');
 	for (const script of scripts) assert.ok(meta.includes(`'sha256-${createHash('sha256').update(script).digest('base64')}'`), meta);
