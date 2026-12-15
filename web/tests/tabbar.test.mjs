@@ -11,7 +11,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { ON_COLLECT, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, chooseRoot, enterLayoutMode, rootMenuButton, saveOpenTab } from './support/layout.mjs';
+import { DESKTOP, chooseRoot, enterLayoutMode, layoutMenu, rootMenuButton, saveOpenTab } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -106,7 +106,7 @@ for (const [name, size, rail] of SIZES) {
 				await page.locator(`${BAR} .versions`).waitFor({ state: 'detached' });
 
 				await enterLayoutMode(page);
-				await rootMenuButton(page).click();
+				await (await layoutMenu(page)).click();
 				await onScreen(page, '[role="menu"]', 'the layout-mode menu');
 			}, size);
 		});

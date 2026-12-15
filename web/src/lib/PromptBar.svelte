@@ -516,7 +516,7 @@
      PageDown, Escape — is a control or a key of its own. The same action is on the log
      (#lib/BarLog.svelte): one handle, one gesture, one number. -->
 <!-- In MODIFY MODE (da-00c29) everything here is inert but the «modify mode»
-     pill and its ↺ and ✓, which are the tab's two ways out again. vividn,
+     pill and its ↺ and ✓, at a widget's scope its two ways out again (the tab's are the modify toolbar's, RootBar.svelte). vividn,
      2026-11-10: «we can put a "modify mode" pill along with (:arrow: revert)
      and (:check: accept) buttons down in the input bar, which should
      otherwise be disabled during modify mode». `data-own-gestures` stills
@@ -531,7 +531,7 @@
 	use:grip
 	use:stack
 >
-	{#if $editing}
+	{#if $editing?.pane}
 		<div class="modify" role="group" aria-label="modify mode">
 			<button type="button" class="control way-out" aria-label="reset the changes" title="reset the changes (Escape)" onclick={discard}>{RESET}</button>
 			<span>modify mode</span>

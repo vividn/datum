@@ -11,7 +11,8 @@
 // (shell.ts) has been writing all along, so a reload keeps it, the tab wears
 // the orange dot, and its menu's Save is what writes it into the database.
 // RESET (↺, Escape) puts the page back as it was when the mode was entered.
-// Both are on the modified tab and in the input bar's «modify mode» pill.
+// At a widget's scope both are on its pane and in the input bar's «modify mode» pill; at the tab's, the
+// modify toolbar's Save, Cancel and Back write it, or put it back (da_ivka0y1y, RootBar.svelte).
 //
 // ⚑ The draft is written as the edit is made, as it always was, so a reload
 // in the middle of the mode keeps the edit, as Apply would.
@@ -31,9 +32,12 @@ import { findPane, findTab, setWidget } from './tree.js';
 import { isWidget, type NodeId } from './types.js';
 import { dropSession, overlay, restoreSession, type Taken } from './session.js';
 
-/** The two ways out, drawn the same on the tab and in the bar. */
+/** A widget's two ways out, drawn the same on its pane and in the bar. */
 export const APPLY = '✓';
 export const RESET = '↺';
+
+/** The tab's way out by Enter: the modify toolbar's Save, or its Back with nothing changed (RootBar.svelte). */
+export const exits: { save?: () => void } = {};
 
 /**
  * Enter modify mode on the root tab in front, or on one widget's pane of it. A PREVIEW is kept first, as
@@ -128,6 +132,7 @@ export function onKey(event: KeyboardEvent): void {
 		if (event.defaultPrevented || !get(editing)) return;
 		event.preventDefault();
 		if (event.key === 'Escape') discard();
+		else if (!get(editing)?.pane && exits.save) exits.save();
 		else accept();
 	});
 }

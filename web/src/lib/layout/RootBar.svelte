@@ -59,7 +59,7 @@
 	import { choose, fillTab } from './chooser.js';
 	import { apply, editing, layout, loaded } from './current.js';
 	import { CHANGE, CLOSE, aimed, helpItems, tabItems, type Item } from './menu.js';
-	import { APPLY, RESET, accept, discard, enter, onKey as onModeKey } from './mode.js';
+	import { accept, discard, enter, exits, onKey as onModeKey } from './mode.js';
 	import { offers, widgetOptions } from './options.js';
 	import { keyOf, session } from './session.js';
 	import PaneMenu from './PaneMenu.svelte';
@@ -261,24 +261,29 @@
 	 * bar shows while it is in front («some of the "tabs", like the home screen would not have the input
 	 * bar at all»). Icon and input bar are the tree's, as «Taller than the screen» is: Save writes them.
 	 */
+	const icons = $derived(
+		active !== undefined && id !== undefined
+			? // `default` is no key: the destination's icon, or the layout's, followed if that changes.
+				['default', ...Object.keys(ICONS)].map((icon) => ({
+					label: icon,
+					checked: (active.icon ?? 'default') === icon,
+					run: () => apply((l) => setRootKey(l, id, 'icon', icon === 'default' ? undefined : icon))
+				}))
+			: []
+	);
+	const inputBar = $derived({
+		label: 'Input bar',
+		toggled: active?.input !== false,
+		run: (): void => {
+			if (id !== undefined) apply((l) => setRootKey(l, id, 'input', active?.input === false ? undefined : false));
+		}
+	});
 	const layoutSettings = $derived(
 		holds && active !== undefined && id !== undefined
 			? [
-					{ label: 'Name…', act: 'open' as const, run: () => void named('Name this layout:', 'save', name ?? '', (to) => saveAs(id, to)) },
-					{
-						label: 'Icon',
-						// `default` is no key: the destination's icon, or the layout's, followed if that changes.
-						list: ['default', ...Object.keys(ICONS)].map((icon) => ({
-							label: icon,
-							checked: (active.icon ?? 'default') === icon,
-							run: () => apply((l) => setRootKey(l, id, 'icon', icon === 'default' ? undefined : icon))
-						}))
-					},
-					{
-						label: 'Input bar',
-						toggled: active.input !== false,
-						run: () => apply((l) => setRootKey(l, id, 'input', active.input === false ? undefined : false))
-					}
+					{ label: 'Name…', act: 'open' as const, run: (): void => void named('Name this layout:', 'save', name ?? '', (to) => saveAs(id, to)) },
+					{ label: 'Icon', list: icons },
+					inputBar
 				]
 			: undefined
 	);
@@ -291,13 +296,21 @@
 		const [from, to] = [$layout.root.active, $layout.root.active + by];
 		return to < 0 || to >= tabs.length ? undefined : () => apply((l) => moveTab(l, l.root.id, from, to));
 	};
+	const widgetItems = $derived([...(reset ? [{ label: 'Reset widget', run: reset }] : []), ...options, ...helps]);
+	const reorder = $derived({
+		label: 'Reorder',
+		row: [
+			{ text: '←', title: 'move this tab left', disabled: !bump(-1), stays: true as const, run: () => bump(-1)?.() },
+			{ text: '→', title: 'move this tab right', disabled: !bump(1), stays: true as const, run: () => bump(1)?.() }
+		]
+	});
 	const items = $derived(
 		$editing
 			? arrange
 			: tabItems({
 					choose: () => id !== undefined && void fillTab(id),
 					modify: enter,
-					widget: [...(reset ? [{ label: 'Reset widget', run: reset }] : []), ...options, ...helps],
+					widget: widgetItems,
 					save: holds && dirty ? { run: doSave, sync: chained } : undefined,
 					reset: holds && dirty ? doRestore : undefined,
 					revert: holds && (saves[name ?? ''] ?? 0) > 0 ? doRestore : undefined,
@@ -316,10 +329,41 @@
 		activate(index);
 	}
 
-	/** The tab's ✓, focused as the mode is entered, so Enter applies and a keyboard is where the way out is. */
-	let applyButton: HTMLButtonElement | null = $state(null);
+	/**
+	 * MODIFY MODE'S TOOLBAR (da_ivka0y1y), over the tab bar and the input bar, neither in use then. vividn,
+	 * 2026-12-14: «the layout being modified can slide over to the left side … put boxes around the icon and
+	 * the name of the layout (maybe with a small pencil icon in the corner) which you can tap to rename or change
+	 * the icon», «on the right side … a green "save" button, and a red "cancel" button. If nothing has been
+	 * changed then just have one button "Back" … Using the back button, should exit modify mode and discard
+	 * changes». Its `⋯` holds the rest of the layout's settings and what the tab's menu held, so a phone, whose
+	 * tabs it covers, loses no door. A rename waits for Save, which saves under the new name, the old save kept.
+	 */
+	let renamed: string | null = $state(null);
 	$effect(() => {
-		if ($editing && !$editing.pane) void tick().then(() => applyButton?.focus({ preventScroll: true }));
+		if (!$editing) renamed = null;
+	});
+	const changed = $derived(renamed !== null || ($editing !== null && JSON.stringify($layout) !== JSON.stringify($editing.before)));
+	const doLeave = () =>
+		attempt(async () => {
+			if (holds && id !== undefined) await (renamed !== null && renamed !== name ? saveAs(id, renamed) : save(id));
+			accept();
+		});
+	const tools = $derived([
+		...arrange.slice(0, -1),
+		inputBar,
+		...(holds ? [{ label: 'Save layout as', act: 'open' as const, run: doSaveAs }, reorder] : [reorder]),
+		...widgetItems,
+		...arrange.slice(-1)
+	] satisfies Item[]);
+	/** Enter is the toolbar's Save, or Back with nothing changed (mode.ts). */
+	$effect(() => {
+		exits.save = changed ? doLeave : discard;
+		return () => (exits.save = undefined);
+	});
+	/** Save or Back, focused as the mode is entered, so a keyboard is where the way out is. */
+	let exitButton: HTMLButtonElement | null = $state(null);
+	$effect(() => {
+		if ($editing && !$editing.pane) void tick().then(() => exitButton?.focus({ preventScroll: true }));
 	});
 
 	/**
@@ -492,12 +536,6 @@
 		}}
 	>
 		{#each $loaded ? tabs : [] as tab, i (tab.id)}
-			<!-- The tab being modified wears ↺ before it and ✓ after it (da-00c29); the others none. -->
-			{#if $editing && !$editing.pane && i === $layout.root.active}
-				<button type="button" class="control way-out reset" aria-label="reset the changes" title="reset the changes (Escape)" onclick={discard}
-					>{RESET}</button
-				>
-			{/if}
 			{#if i === $layout.root.active && items.length > 0 && !(preview && !$editing)}
 				<!-- The tab in front is the menu's button, a preview's a tap that keeps it; the others switch. -->
 				<PaneMenu
@@ -532,16 +570,6 @@
 					{@render face(tab)}
 				</button>
 			{/if}
-			{#if $editing && !$editing.pane && i === $layout.root.active}
-				<button
-					type="button"
-					class="control way-out apply"
-					aria-label="apply the changes"
-					title="apply the changes (Enter): kept on this device, Save in the tab's menu writes them"
-					bind:this={applyButton}
-					onclick={accept}>{APPLY}</button
-				>
-			{/if}
 		{/each}
 	</div>
 	<!-- More, always last (da_ny50xf4t). -->
@@ -566,6 +594,29 @@
 		</ul>
 	{/if}
 </nav>
+
+{#if $loaded && $editing && !$editing.pane && active}
+	<div class="modify-bar" class:rail={wide.current} role="toolbar" aria-label="modify layout">
+		<PaneMenu items={icons} look="plain" label="icon of the layout" title="change the icon" class="box icon-box" aria-label="change the icon"
+			>{@render icon(iconOf(active))}<span class="pencil" aria-hidden="true">✎</span></PaneMenu
+		>
+		<button type="button" class="box name-box" use:act={'open'} disabled={!holds} aria-label="rename the layout" title="rename the layout"
+			onclick={() => named('Name this layout:', 'rename', renamed ?? name ?? '', async (to) => void (renamed = to))}
+			><span class="name">{renamed ?? wordOf(active)}</span><span class="pencil" aria-hidden="true">✎</span></button
+		>
+		<PaneMenu items={tools} look="badge" label="layout settings" title="layout settings" aria-label="layout settings">⋯</PaneMenu>
+		<span class="exits">
+			{#if changed}
+				<button type="button" class="control exit save" use:act={'run'} bind:this={exitButton} title={holds ? 'save the changes (Enter)' : 'keep the changes on this device (Enter): a tab of no layout has nothing to save'} onclick={doLeave}
+					>{holds ? 'Save' : 'Done'}</button
+				>
+				<button type="button" class="control exit cancel" title="discard the changes (Escape)" onclick={discard}>Cancel</button>
+			{:else}
+				<button type="button" class="control exit back" bind:this={exitButton} title="out of modify mode (Escape)" onclick={discard}>Back</button>
+			{/if}
+		</span>
+	</div>
+{/if}
 
 {#snippet icon(name: string)}
 	<svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d={ICONS[name]} /></svg>
@@ -801,21 +852,107 @@
 		opacity: 0.4;
 	}
 
-	/* The modified tab's ↺ and ✓, either side of it. */
-	.way-out {
+	/* Modify mode's toolbar (da_ivka0y1y): over the input bar at the page's foot, and on a phone over the
+	   destinations under it too, by a negative margin up its row, so the page under it does not move. */
+	.modify-bar {
+		grid-area: pages;
+		align-self: end;
+		z-index: 5;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+		block-size: max(var(--input-height), calc(var(--bar-height) + var(--log-height, 0px)));
+		padding: 4px 8px;
+		background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--accent) 16%, var(--ground)) 0 6px, var(--ground) 6px 14px);
+		border-top: 1px solid var(--accent);
+	}
+
+	.modify-bar:not(.rail) {
+		grid-area: rail;
+		align-self: stretch;
+		block-size: auto;
+		margin-block-start: calc(-1 * (var(--bar-height) + var(--log-height, 0px)));
+	}
+
+	/* The layout's icon and name, each a box with a pencil in its corner. */
+	.modify-bar :global(.box) {
+		position: relative;
+		display: flex;
+		align-items: center;
 		flex: none;
-		align-self: center;
-		block-size: 24px;
-		min-inline-size: 24px;
-		padding: 0 0.3rem;
+		block-size: min(3rem, 100%);
+		padding: 0 0.6rem;
+		color: var(--accent);
+		background: var(--ground);
+		border: 1px solid var(--accent);
+		border-radius: 8px;
+		font: inherit;
+		cursor: pointer;
+	}
+
+	.modify-bar :global(.icon-box .icon) {
+		inline-size: 28px;
+		block-size: 28px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.8;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+
+	.name-box {
+		flex: 0 1 auto;
+		min-width: 0;
+		font-size: 1.1rem;
+		font-weight: 600;
+	}
+
+	.name-box .name {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.name-box:disabled {
+		cursor: default;
+		opacity: 0.6;
+	}
+
+	.modify-bar :global(.pencil) {
+		position: absolute;
+		inset-block-start: 1px;
+		inset-inline-end: 2px;
+		font-size: 0.6rem;
+		line-height: 1;
+	}
+
+	/* Save and Cancel, or Back, at its right. */
+	.exits {
+		display: flex;
+		gap: 6px;
+		margin-inline-start: auto;
+	}
+
+	.exit {
+		flex: none;
+		block-size: 2rem;
+		padding: 0 0.8rem;
+		font-weight: 700;
 		color: var(--accent);
 		border-color: var(--accent);
 	}
 
-	.way-out.apply {
-		background: var(--accent);
+	.exit.save {
+		background: var(--track);
+		border-color: var(--track);
 		color: var(--page);
-		font-weight: 700;
+	}
+
+	.exit.cancel {
+		background: var(--error);
+		border-color: var(--error);
+		color: var(--page);
 	}
 
 	.dot {

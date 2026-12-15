@@ -787,19 +787,22 @@ laid out the same way.
   Reset widget, the widget's OWN OPTIONS and the layout's acts), `+`, `×` —
   and the open tab's name opens Change Widget, Split, Close tab. Nothing
   moves a pane's bar: a stored one on another edge stays there. Its ways out
-  are the modified tab's ↺ (left) and ✓ (right), and the same two around
-  the input bar's «modify mode» pill (da-00c29): ✓ or Enter applies (the
-  draft this device keeps, a reload too, the tab's dot until its Save),
-  ↺ or Escape resets. Every widget is `inert` and dimmed meanwhile
-  (TabBody's `still`), as are the bar but for its pill and the other
-  tabs and More, which only drag. A pane of several tabs has
+  are its TOOLBAR's (da_ivka0y1y, RootBar.svelte), laid over the input bar
+  and, on a phone, the tabs: the layout's icon and name boxes at its left,
+  a `⋯` with the rest of its settings, and Save and Cancel while something
+  changed, Back alone while nothing has. Save or Enter writes the layout
+  (a rename too, under the new name), Cancel, Back or Escape put it back.
+  Every widget is `inert` and dimmed meanwhile
+  (TabBody's `still`), as are the other tabs and More, which only drag. A pane of several tabs has
   no `×`: its `⋯`'s Close tab closes one (da-k5hu5). ONE MODE AT TWO
   SCOPES (da-k5hu5): a hold on a pane's MAXIMIZE in normal mode — the app's
   one hold, `web/src/lib/hold.ts`, a right click its desktop twin — enters
   the mode at that widget's scope (`editing.pane`): that pane alone is
   unlocked (`fixed` in Layout.svelte) and wears ↺ and ✓ either end of its
   buttons, every other pane's bar and widget, and the root tabs, dimmed and
-  inert; the pill, Escape and Enter as at the tab's. A scope whose pane goes
+  inert; the input bar shows a «modify mode» pill between ↺ and ✓ too
+  (da-00c29): ✓ or Enter applies (the draft this device keeps, the tab's
+  dot until its Save), ↺ or Escape resets. A scope whose pane goes
   widens to the tab's. The `contextmenu` is eaten on the maximize alone, so
   a reader still gets the browser's menu over a pane's content, where text
   is selected and copied. One builder, `menu.ts`, one order, two ways to

@@ -468,11 +468,11 @@ describe('the layout engine, by keyboard', () => {
 		return seen;
 	}
 
-	test('a Tab walk reaches every menu button, every border and the open tab’s ↺ and ✓, in modify mode', async () => {
+	test('a Tab walk reaches every menu button, every border and the modify toolbar’s buttons, in modify mode', async () => {
 		await desktop.solo(async ({ page }) => {
 			// Modify mode (da-vvcxc) draws every control of the layout there is:
-			// the borders, each pane's `+`, `×` and handle, and the open tab's
-			// ↺ and ✓ (da-00c29); a widget's own are inert, as are the bar's
+			// the borders, each pane's `+`, `×` and handle, and the toolbar's
+			// (da_ivka0y1y); a widget's own are inert, as are the bar's
 			// but for its pill, and More is still.
 			await enterLayoutMode(page);
 			const reached = await tabWalk(page);
@@ -483,7 +483,7 @@ describe('the layout engine, by keyboard', () => {
 			const controls = await page.evaluate(() =>
 				[
 					...document.querySelectorAll(
-						'.titlebar button.menu, button.add, button.maximize, [role="separator"], .nowview-handles .handle, .root-bar [role="tab"][aria-selected="true"], .root-bar .way-out, .prompt-bar .brand, .prompt-bar .modify button'
+						'.titlebar button.menu, button.add, button.maximize, [role="separator"], .nowview-handles .handle, .root-bar [role="tab"][aria-selected="true"], .modify-bar button, .prompt-bar .brand, .prompt-bar .modify button'
 					)
 				]
 					.filter((el) => el.getClientRects().length > 0 && !el.closest('[inert]') && !el.disabled)
@@ -491,8 +491,10 @@ describe('the layout engine, by keyboard', () => {
 						walk: el.dataset.walk ?? null,
 						what: el.matches('.titlebar button.menu')
 							? `menu of ${el.closest('section')?.dataset.title}`
-							: el.matches('.way-out')
-									? `the ${el.textContent.trim()} of ${el.closest('.root-bar') ? 'the open tab' : 'the bar'}`
+							: el.matches('.modify-bar button')
+									? `the ${el.getAttribute('aria-label') ?? el.textContent.trim()} of the toolbar`
+									: el.matches('.way-out')
+										? `the ${el.textContent.trim()} of the bar`
 									: el.matches('.root-bar [role="tab"]')
 										? 'menu of the root bar'
 										: el.matches('button.add')
@@ -511,8 +513,8 @@ describe('the layout engine, by keyboard', () => {
 			assert.equal(controls.filter((c) => c.what === 'menu of the root bar').length, 1, 'the root bar has no menu button');
 			assert.equal(await page.locator('.root-bar button.more:disabled').count(), 1, 'More is live in modify mode');
 			assert.deepEqual(
-				controls.filter((c) => c.what.startsWith('the ↺') || c.what.startsWith('the ✓')).map((c) => c.what),
-				['the ↺ of the open tab', 'the ✓ of the open tab', 'the ↺ of the bar', 'the ✓ of the bar']
+				controls.filter((c) => c.what.endsWith('of the toolbar') || c.what.endsWith('of the bar')).map((c) => c.what),
+				['the change the icon of the toolbar', 'the rename the layout of the toolbar', 'the layout settings of the toolbar', 'the Back of the toolbar']
 			);
 			assert.equal(await page.locator('button.faint').count(), 0, 'the margin handles are back (da-wjob)');
 			assert.ok(controls.some((c) => c.what === 'border'), 'the default layout has no draggable border');

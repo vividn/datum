@@ -10,7 +10,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, PHONE, enterLayoutMode, grab, leaveLayoutMode, rootMenuButton, settled, swipe, switchItem } from './support/layout.mjs';
+import { DESKTOP, PHONE, enterLayoutMode, grab, layoutMenu, leaveLayoutMode, settled, swipe, switchItem } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -22,7 +22,7 @@ const TALL = 'Taller than the screen';
 /** The root tab's switch, pressed in layout mode; the menu closed again. */
 async function toggleTall(page, on) {
 	await enterLayoutMode(page);
-	await rootMenuButton(page).click();
+	await (await layoutMenu(page)).click();
 	await switchItem(page, TALL, !on).click();
 	await switchItem(page, TALL, on).waitFor();
 	await page.keyboard.press('Escape');

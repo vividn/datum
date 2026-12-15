@@ -166,17 +166,24 @@ export async function enterLayoutMode(page) {
 	await page.locator('.frame[data-layout-mode]').waitFor();
 }
 
-/** The modified root tab's ways out of modify mode (da-00c29): ↺ on its left, ✓ on its right. */
-export const applyButton = (page) => page.locator('.root-bar .tabs button.apply');
-export const resetButton = (page) => page.locator('.root-bar .tabs button.reset');
+/**
+ * Modify mode's toolbar (da_ivka0y1y), over the tab bar and the input bar: the layout's icon and name boxes at
+ * its left, Save and Cancel at its right while something changed, Back alone while nothing has.
+ */
+export const modifyBar = (page) => page.locator('.modify-bar');
+export const applyButton = (page) => modifyBar(page).locator('button.exit.save, button.exit.back');
+export const resetButton = (page) => modifyBar(page).locator('button.exit.cancel, button.exit.back');
 
 /**
- * Out of modify mode by the open tab's ✓ (`apply`) or ↺ (`reset`), and
- * wait for the page to say so.
+ * Out of modify mode, and wait for the page to say so: by the toolbar's Save (`save`, which writes the layout)
+ * or Cancel (`reset`), Back where nothing changed; or `keep`, the change kept on this device and unsaved, the
+ * tab wearing its dot, as a widget's ✓ keeps it (`mode.accept`, which the toolbar's ways out do not take: a test
+ * of what a modified tab offers starts there).
  */
-export async function leaveLayoutMode(page, how = 'apply') {
+export async function leaveLayoutMode(page, how = 'keep') {
 	if (!(await inLayoutMode(page))) return;
-	await (how === 'reset' ? resetButton(page) : applyButton(page)).click();
+	if (how === 'keep') await page.evaluate(() => window.datum.mode.accept());
+	else await (how === 'reset' ? resetButton(page) : applyButton(page)).click();
 	await page.locator('.frame[data-layout-mode]').waitFor({ state: 'detached' });
 }
 
@@ -252,7 +259,9 @@ export async function settingsDoor(page, label) {
  * layout-mode menu at all, so the mode is left (✓) to reach them.
  */
 export async function pickFrom(page, button, label) {
-	await button.click();
+	// A function picks the button again at each press: leaving the mode can take the one pressed first away.
+	const press = () => (typeof button === 'function' ? button() : Promise.resolve(button)).then((b) => b.click());
+	await press();
 	const item = page.getByRole('menuitem', { name: label, exact: true });
 	if ((await item.count()) === 0 && (await inLayoutMode(page))) {
 		const options = page.getByRole('menuitem', { name: 'Widget options', exact: true });
@@ -260,7 +269,7 @@ export async function pickFrom(page, button, label) {
 		else {
 			await page.keyboard.press('Escape');
 			await leaveLayoutMode(page);
-			await button.click();
+			await press();
 		}
 	}
 	await item.click();
@@ -287,8 +296,21 @@ export async function keepRoot(page) {
 	await page.locator('.root-bar [role="tab"][aria-selected="true"]:not(.preview)').waitFor();
 }
 
+/**
+ * The button opening the layout's menu: in the tab's modify mode the toolbar's `⋯` (da_ivka0y1y), which holds
+ * what the open tab's menu does there and stands over the tabs on a phone; otherwise, at a widget's scope too,
+ * the open tab.
+ */
+export const layoutMenu = async (page) =>
+	(await modifyBar(page).count()) ? modifyBar(page).getByRole('button', { name: 'layout settings' }) : rootMenuButton(page);
+
 /** Open the root menu and choose an item by its name — `Save`, `split: a new pane to the left`. */
-export const chooseRoot = (page, label) => pickFrom(page, rootMenuButton(page), label);
+export const chooseRoot = (page, label) =>
+	pickFrom(
+		page,
+		() => layoutMenu(page),
+		label
+	);
 
 /**
  * Open a pane's menu, in its edit mode, and choose an item by its name —

@@ -16,10 +16,8 @@
 // when in modify mode, disable all normal functionality of widgets», and «yes
 // to esc and enter», «a "modify mode" pill along with (:arrow: revert) and
 // (:check: accept) buttons down in the input bar, which should otherwise be
-// disabled». So: no × on a tab, ↺ and ✓ on the modified one, the others dim
-// and still; ✓ and Enter apply (the dot, no layout entry, a reload keeps it),
-// ↺ and Escape reset; the bar's pill does the same with the rest of the bar
-// inert; and a widget does nothing.
+// disabled». So: no × on a tab, the others dim and still; a widget's mode has the bar's pill, with the rest
+// of the bar inert; and a widget does nothing. The tab's ways out are its toolbar's (da_ivka0y1y, below).
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,6 +32,8 @@ import {
 	leaveLayoutMode,
 	maximizeButton,
 	menuButton,
+	modifyBar,
+	modifyWidget,
 	moveBar,
 	optionLines,
 	pane,
@@ -126,41 +126,25 @@ describe('normal mode', () => {
 // reachable and none stands under More.
 describe('on a phone', () => {
 	for (const width of [390, 360]) {
-		test(`${width} wide: a first visit's five tabs and the modified one's ↺ and ✓ are all reached in the strip in modify mode`, async (t) => {
+		test(`${width} wide: the modify toolbar's boxes, its ⋯ and its ways out are all on the screen`, async () => {
 			await withApp(async ({ page }) => {
-				const rest = await page.locator('.root-bar .tabs').evaluate((el) => [el.scrollWidth, el.clientWidth]);
-				t.diagnostic(`${width} wide, out of layout mode: the strip is ${rest[0]} of ${rest[1]}px`);
 				await enterLayoutMode(page);
-				const at = await page.locator('.root-bar .tabs').evaluate((el) => {
-					const strip = el.getBoundingClientRect();
-					const out = [...el.querySelectorAll('[role="tab"], .way-out')]
+				const out = await modifyBar(page).evaluate((bar) =>
+					[...bar.querySelectorAll('button')]
 						.filter((b) => {
-							b.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'instant' });
 							const r = b.getBoundingClientRect();
-							return r.left < strip.left - 0.5 || r.right > strip.right + 0.5;
+							return r.left < -0.5 || r.right > innerWidth + 0.5 || r.top < -0.5 || r.bottom > innerHeight + 0.5;
 						})
-						.map((b) => b.getAttribute('aria-label') ?? b.textContent.trim());
-					return {
-						names: [...el.querySelectorAll('[role="tab"]')].map((t) => t.dataset.layout),
-						ways: [...el.querySelectorAll('.way-out')].map((b) => b.textContent.trim()),
-						order: [...el.children].map((b) => (b.matches('.way-out') ? b.textContent.trim() : b.getAttribute('aria-selected'))),
-						out,
-						scroll: el.scrollWidth,
-						client: el.clientWidth
-					};
-				});
-				assert.deepEqual(at.names, ['welcome', 'fieldlist', 'collect', 'dayview', 'sync']);
-				assert.deepEqual(at.ways, ['↺', '✓'], 'the ways out on the tab');
-				assert.deepEqual(at.order.slice(0, 3), ['↺', 'true', '✓'], 'not ↺ before and ✓ after the open tab');
-				assert.deepEqual(at.out, [], `out of reach of the strip's ${at.client}px`);
-				t.diagnostic(`${width} wide: the strip is ${at.scroll} of ${at.client}px`);
+						.map((b) => b.getAttribute('aria-label') ?? b.textContent.trim())
+				);
+				assert.deepEqual(out, []);
 			}, { ...PHONE, viewport: { width, height: 640 }, resize: true, home: null });
 		});
 	}
 });
 
 describe('the ways in', () => {
-	test('a right click on the open tab enters it, visibly: accent panes, handles in the gaps, no × on a tab, ↺ and ✓ on the open one, the others dim; ✓ leaves it', async () => {
+	test('a right click on the open tab enters it, visibly: accent panes, handles in the gaps, no × on a tab, the toolbar, the others dim; Back leaves it', async () => {
 		await withApp(async ({ page, errors }) => {
 			await rootMenuButton(page).click({ button: 'right' });
 			await mode(page).waitFor();
@@ -170,12 +154,13 @@ describe('the ways in', () => {
 			assert.equal(await page.locator('section.pane.editing').count(), panes, 'a pane not drawn in the mode');
 			assert.ok((await page.locator('[role="separator"]').count()) > 0, 'no handle between the panes');
 			assert.equal(await page.locator('.root-bar .tabs button').evaluateAll((all) => all.filter((b) => b.textContent.includes('×')).length), 0, 'a tab wears a ×');
-			assert.equal(await page.locator('.root-bar .tabs .way-out').count(), 2);
+			assert.equal(await page.locator('.root-bar .tabs .way-out').count(), 0, 'a tab wears a way out');
+			assert.equal(await modifyBar(page).count(), 1, 'no modify toolbar');
 			const other = page.locator('.root-bar [role="tab"][aria-selected="false"]');
 			assert.ok(Number(await other.evaluate((el) => getComputedStyle(el).opacity)) < 1, 'the other tab is not dimmed');
 			assert.ok(Number(await rootMenuButton(page).evaluate((el) => getComputedStyle(el).opacity)) === 1, 'the open tab is dimmed');
 			assert.ok(await addButton(page, 'tail').isVisible());
-			await leaveLayoutMode(page, 'apply');
+			await leaveLayoutMode(page, 'save');
 			assert.equal(await page.locator('[role="separator"]').count(), 0);
 			assert.deepEqual(errors, []);
 		}, { ...DESKTOP, ...TWO });
@@ -187,7 +172,7 @@ describe('the ways in', () => {
 				await rootMenuButton(page).click();
 				await page.getByRole('menuitem', { name: 'Modify', exact: true }).click();
 				await mode(page).waitFor();
-				assert.equal(await page.locator('.root-bar .tabs .way-out').count(), 2);
+				await modifyBar(page).waitFor();
 			}, device);
 	});
 
@@ -302,7 +287,12 @@ describe('the menus in layout mode', () => {
 	});
 });
 
-describe('the ways out', () => {
+// MODIFY MODE'S TOOLBAR (da_ivka0y1y), vividn, 2026-12-14: «modify mode's toolbar can take up the whole tabbar
+// and input bar area», «the layout being modified can slide over to the left side … put boxes around the icon and
+// the name of the layout … which you can tap to rename or change the icon», «a green "save" button, and a red
+// "cancel" button. If nothing has been changed then just have one button "Back"». Back and Cancel discard, Save
+// writes the layout entry; Escape is Cancel or Back, Enter Save or Back.
+describe('the toolbar', () => {
 	/** Into the mode with custom closed. */
 	const closeCustom = async (page) => {
 		await enterLayoutMode(page);
@@ -310,59 +300,131 @@ describe('the ways out', () => {
 		await until(() => titles(page), (t) => !t.includes('custom'));
 	};
 	const dotted = (page) => rootMenuButton(page).locator('.dot').count().then((n) => n > 0);
+	const exitsOf = (page) => modifyBar(page).locator('.exits button').allTextContents();
+	const box = (locator) => locator.boundingBox();
+	/** Whether `outer` covers `inner`'s box, to half a pixel. */
+	const covers = (outer, inner) =>
+		outer.x <= inner.x + 0.5 && outer.y <= inner.y + 0.5 && outer.x + outer.width >= inner.x + inner.width - 0.5 && outer.y + outer.height >= inner.y + inner.height - 0.5;
+
+	for (const [name, device] of [
+		['desktop', DESKTOP],
+		['phone', PHONE]
+	])
+		test(`${name}: it stands where the input bar was${name === 'phone' ? ' and the tabs were' : ''}, the page under it unmoved, the layout's icon and name at its left and Back at its right`, async () => {
+			await withApp(async ({ page, errors }) => {
+				const frame = page.locator('.frame');
+				const [bar, nav, page0] = [await box(page.locator('.prompt-bar')), await box(page.locator('nav.root-bar')), await box(frame)];
+				await enterLayoutMode(page);
+				const tool = await box(modifyBar(page));
+				assert.ok(covers(tool, bar), `the toolbar ${JSON.stringify(tool)} leaves the input bar ${JSON.stringify(bar)} showing`);
+				if (name === 'phone') assert.ok(covers(tool, nav), `the toolbar ${JSON.stringify(tool)} leaves the tabs ${JSON.stringify(nav)} showing`);
+				assert.deepEqual(await box(frame), page0, 'the page moved');
+				assert.equal(await modifyBar(page).locator('.icon-box svg').count(), 1);
+				assert.equal((await modifyBar(page).locator('.name-box .name').textContent()).trim(), 'main');
+				assert.deepEqual(await exitsOf(page), ['Back']);
+				assert.ok(await applyButton(page).evaluate((b) => b === document.activeElement), 'Back has not the focus');
+				await resetButton(page).click();
+				await mode(page).waitFor({ state: 'detached' });
+				assert.equal(await modifyBar(page).count(), 0);
+				assert.deepEqual(errors, []);
+			}, device);
+		});
+
+	test('Back with no change leaves the layout as saved, nothing written', async () => {
+		await withApp(async ({ page }) => {
+			const before = await titles(page);
+			await enterLayoutMode(page);
+			await modifyBar(page).getByRole('button', { name: 'Back', exact: true }).click();
+			await mode(page).waitFor({ state: 'detached' });
+			assert.deepEqual(await titles(page), before);
+			assert.equal(await dotted(page), false);
+			assert.deepEqual(await userLayouts(page), []);
+		}, DESKTOP);
+	});
 
 	for (const [how, out] of [
-		['the tab’s ✓', (page) => applyButton(page).click()],
-		['the bar’s ✓', (page) => page.locator('.prompt-bar .modify button.apply').click()],
-		['Enter', (page) => page.keyboard.press('Enter')]
+		['Cancel', (page) => modifyBar(page).getByRole('button', { name: 'Cancel', exact: true }).click()],
+		['Escape', (page) => page.keyboard.press('Escape')]
 	])
-		test(`${how} applies: out of the mode, the tab modified (the dot), no layout entry written, and a reload keeps it`, async () => {
+		test(`a change makes it Save and Cancel; ${how} puts the layout back as saved, asking nothing and writing nothing`, async () => {
+			await withApp(async ({ page, errors }) => {
+				const before = await titles(page);
+				await closeCustom(page);
+				assert.deepEqual(await exitsOf(page), ['Save', 'Cancel']);
+				await out(page);
+				await mode(page).waitFor({ state: 'detached' });
+				assert.equal(await asking(page).count(), 0, 'leaving asked');
+				await until(() => titles(page), (t) => JSON.stringify(t) === JSON.stringify(before));
+				assert.equal(await dotted(page), false, 'the tab is marked modified');
+				assert.deepEqual(await userLayouts(page), [], 'a layout entry was written');
+				assert.deepEqual(errors, []);
+			}, DESKTOP);
+		});
+
+	for (const [how, out] of [
+		['Save', (page) => modifyBar(page).getByRole('button', { name: 'Save', exact: true }).click()],
+		['Enter', (page) => page.evaluate(() => document.activeElement?.blur()).then(() => page.keyboard.press('Enter'))]
+	])
+		test(`${how} keeps it: the layout entry written, no dot, and a reload keeps it`, async () => {
 			await withApp(async (app) => {
 				const { page, errors } = app;
 				await closeCustom(page);
 				await out(page);
 				await mode(page).waitFor({ state: 'detached' });
-				assert.equal(await asking(page).count(), 0, 'leaving asked');
-				assert.ok(!(await titles(page)).includes('custom'));
-				assert.ok(await dotted(page), 'the tab is not marked modified');
-				assert.deepEqual(await userLayouts(page), [], 'applying wrote a layout entry');
+				await until(() => userLayouts(page), (names) => names.includes('main'));
+				assert.equal(await dotted(page), false, 'the tab is marked modified');
 				await app.reload();
-				assert.ok(!(await titles(page)).includes('custom'), 'a reload lost what ✓ kept');
+				assert.ok(!(await titles(page)).includes('custom'), 'a reload lost what Save kept');
 				assert.equal(await isOn(page), false);
 				assert.deepEqual(errors, []);
 			}, DESKTOP);
 		});
 
-	for (const [how, out] of [
-		['the tab’s ↺', (page) => resetButton(page).click()],
-		['the bar’s ↺', (page) => page.locator('.prompt-bar .modify button:not(.apply)').click()],
-		['Escape', (page) => page.keyboard.press('Escape')]
-	])
-		test(`${how} resets: out of the mode, the layout as it was, and nothing asked`, async () => {
-			await withApp(async ({ page, errors }) => {
-				const before = await titles(page);
-				await closeCustom(page);
-				await out(page);
-				await mode(page).waitFor({ state: 'detached' });
-				assert.equal(await asking(page).count(), 0, 'leaving asked');
-				await until(() => titles(page), (t) => JSON.stringify(t) === JSON.stringify(before));
-				assert.equal(await dotted(page), false, 'the tab is still marked modified');
-				assert.deepEqual(errors, []);
-			}, DESKTOP);
-		});
+	test('the name box renames it, as Save saves it: under the new name, the old save kept; Cancel drops the rename', async () => {
+		await withApp(async ({ page }) => {
+			const rename = async (to) => {
+				await modifyBar(page).locator('.name-box').click();
+				const ask = page.locator('dialog.ask');
+				await ask.locator('input').fill(to);
+				await ask.getByRole('button', { name: 'rename' }).click();
+				await until(() => modifyBar(page).locator('.name-box .name').textContent(), (t) => t.trim() === to);
+			};
+			await enterLayoutMode(page);
+			await rename('dropped');
+			assert.deepEqual(await exitsOf(page), ['Save', 'Cancel']);
+			await resetButton(page).click();
+			await mode(page).waitFor({ state: 'detached' });
+			assert.ok((await rootMenuButton(page).textContent()).includes('main'), 'Cancel kept the rename');
+			assert.deepEqual(await userLayouts(page), []);
 
-	test('the ✓ has the focus as the mode is entered, and Enter on a control is that control’s', async () => {
+			await enterLayoutMode(page);
+			await rename('mine');
+			await applyButton(page).click();
+			await mode(page).waitFor({ state: 'detached' });
+			await until(() => userLayouts(page), (names) => names.includes('mine'));
+			await until(() => rootMenuButton(page).textContent(), (t) => t.includes('mine'));
+		}, DESKTOP);
+	});
+
+	test('the icon box changes the icon, a change Cancel takes back', async () => {
+		await withApp(async ({ page }) => {
+			const icon = () => page.evaluate(() => window.datum.layout.current().root.tabs[0].icon);
+			await enterLayoutMode(page);
+			await modifyBar(page).locator('.icon-box').click();
+			await page.getByRole('menuitemradio', { name: 'star', exact: true }).click();
+			await until(icon, (i) => i === 'star');
+			assert.deepEqual(await exitsOf(page), ['Save', 'Cancel']);
+			await leaveLayoutMode(page, 'reset');
+			assert.equal(await icon(), undefined);
+		}, DESKTOP);
+	});
+
+	test('its ⋯ holds the rest: the tab’s modify acts, the input bar, Save layout as, Reorder, and Close tab last', async () => {
 		await withApp(async ({ page }) => {
 			await enterLayoutMode(page);
-			await until(() => applyButton(page).evaluate((b) => b === document.activeElement), Boolean);
-			await rootMenuButton(page).focus();
-			await page.keyboard.press('Enter');
-			await page.locator('[role="menu"]').waitFor();
-			await rested(page);
-			assert.equal(await isOn(page), true, 'Enter on the tab’s name left the mode');
+			await modifyBar(page).getByRole('button', { name: 'layout settings' }).click();
+			assert.deepEqual(await menuNames(page), ['Change Widget', 'Split', 'Taller than the screen', 'Input bar', 'Save layout as', 'Reorder', 'Close tab']);
 			await closeMenu(page);
-			await rested(page);
-			assert.equal(await isOn(page), true, 'the menu’s Escape left the mode');
 		}, DESKTOP);
 	});
 
@@ -380,18 +442,7 @@ describe('the ways out', () => {
 		}, DESKTOP);
 	});
 
-	test('after ✓ the tab menu’s Save writes the layout entry and the dot goes', async () => {
-		await withApp(async ({ page }) => {
-			await closeCustom(page);
-			await leaveLayoutMode(page, 'apply');
-			await rootMenuButton(page).click();
-			await page.getByRole('menuitem', { name: 'Save', exact: true }).click();
-			await until(() => userLayouts(page), (names) => names.includes('main'));
-			await until(() => dotted(page), (d) => !d);
-		}, DESKTOP);
-	});
-
-	test('the other tabs are still: a press on one moves nothing, and they bear no button', async () => {
+	test('the other tabs are still: a press on one moves nothing', async () => {
 		await withApp(async ({ page }) => {
 			await closeCustom(page);
 			const other = page.locator('.root-bar [role="tab"][aria-selected="false"]');
@@ -402,19 +453,18 @@ describe('the ways out', () => {
 			assert.equal(await isOn(page), true);
 			assert.equal(await asking(page).count(), 0);
 			assert.ok((await rootMenuButton(page).textContent()).includes('main'), 'the press moved to another tab');
-			assert.equal(await page.locator('.root-bar .tabs .way-out').count(), 2, 'a way out on another tab');
 		}, { ...DESKTOP, ...TWO });
 	});
 });
 
-describe('the bar in modify mode', () => {
+describe('the bar in a widget’s modify mode', () => {
 	for (const [name, device] of [
 		['desktop', DESKTOP],
 		['phone', PHONE]
 	])
 		test(`${name}: a «modify mode» pill between ↺ and ✓, and the rest of the bar inert and dimmed`, async () => {
 			await withApp(async ({ page }) => {
-				await enterLayoutMode(page);
+				await modifyWidget(page, device === PHONE ? 'side' : 'tail');
 				const pill = page.locator('.prompt-bar .modify');
 				assert.deepEqual(
 					await pill.evaluate((el) => [...el.children].map((c) => c.textContent.trim())),
@@ -435,7 +485,8 @@ describe('the bar in modify mode', () => {
 				assert.equal(under, false, 'the ❯ shows under the ↺');
 				await input.focus();
 				assert.equal(await input.evaluate((el) => el === document.activeElement), false, 'the box took the focus');
-				await leaveLayoutMode(page, 'apply');
+				await pill.locator('button.apply').click();
+				await mode(page).waitFor({ state: 'detached' });
 				assert.equal(await pill.count(), 0);
 				assert.equal(await input.evaluate((el) => el.closest('[inert]') === null), true, 'the box is still inert');
 				assert.equal(await chevron.evaluate((el) => getComputedStyle(el).visibility), 'visible', 'the ❯ did not come back');
@@ -589,7 +640,7 @@ describe('a widget’s modify mode', () => {
 			await pane(page, 'bar').locator('> .titlebar button.close').click();
 			await until(() => titles(page), (t) => !t.includes('widgetbar'));
 			assert.equal(await isOn(page), true, 'closing its pane left the mode');
-			assert.equal(await page.locator('.root-bar .tabs .way-out').count(), 2, 'not at the tab’s scope');
+			await modifyBar(page).waitFor();
 			assert.equal(await scoped(page).count(), await page.locator('section.pane').count());
 		}, DESKTOP);
 	});
