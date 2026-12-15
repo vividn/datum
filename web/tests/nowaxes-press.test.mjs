@@ -140,18 +140,14 @@ bothWays((vertical) => {
 				return Math.min(5, Math.min(...others.map((q) => Math.abs(q - p))) / 2 - 0.5);
 			};
 
-			// The first relative gridline ten, fifteen or twenty minutes back that no handle stands on
-			// (its reach runs into the band, da_fnhwvum4), which says -qq, -qqq or -qqqq.
+			// The relative gridline ten minutes back, which says -qq.
 			const [a, b] = g.clock;
-			const at = (q) => {
-				const back = a.p + ((NOW - q * 5 * 60_000 - a.at) * (b.p - a.p)) / (b.at - a.at);
-				return { q, back, grid: g.grid.reduce((x, y) => (Math.abs(y - back) < Math.abs(x - back) ? y : x)) };
-			};
-			const { q, back, grid } = [2, 3, 4].map(at).find(({ grid }) => clear(g, grid)) ?? {};
-			assert.ok(grid !== undefined && Math.abs(grid - back) < 2, `no gridline at −10, −15 or −20m clear of the handles: ${JSON.stringify(g)}`);
-			assert.ok(reach(g, grid) >= 1.5, `the −${q * 5}m gridline has a mark ${reach(g, grid)}px off`);
+			const back10 = a.p + ((NOW - 10 * 60_000 - a.at) * (b.p - a.p)) / (b.at - a.at);
+			const grid = g.grid.reduce((x, y) => (Math.abs(y - back10) < Math.abs(x - back10) ? y : x));
+			assert.ok(Math.abs(grid - back10) < 2, `no gridline at −10m: ${grid} ${back10}`);
+			assert.ok(reach(g, grid) >= 1.5, `the −10m gridline has a mark ${reach(g, grid)}px off`);
 			await finger(page, pt(g, grid + reach(g, grid), g.empty));
-			await timePill(page, `-${'q'.repeat(q)}`);
+			await timePill(page, '-qq');
 
 			// And the clock mark with the most room around it, back on now.
 			await drewPill(app);

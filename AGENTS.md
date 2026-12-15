@@ -656,8 +656,7 @@ laid out the same way.
 - The root tabs are a bar of destinations (`#lib/layout/RootBar.svelte`, da_ny50xf4t): at a phone's foot,
   under the input bar, a rail down a wide screen's left, More always last (the chooser; what it opens is a
   place, put last just left of it, one at a time, until a tap on it in front keeps it, da_1519fev6). Over the page a top bar: «datum [beta]» over its version, «? help», and status on the right.
-  A layout's `icon` and `input: false` (no input bar, Home's) are root keys, saved as `tall` is. A tab with the bar,
-  behind one without, is laid out short by the bar's room (`--input-spare`), so it lands with no jump (da_fnhwvum4).
+  A layout's `icon` and `input: false` (no input bar, Home's) are root keys, saved as `tall` is.
 - THE SCROLLBACK STANDS IN COLUMNS (`#lib/scrollback.ts`) in the CLI
   widget; the bar's log is one command a line (CliScrollback's `lines`, da-0b2vy) — the aim:
   "the output of a single entry should be narrow enough to comfortably fit

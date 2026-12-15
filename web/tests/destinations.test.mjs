@@ -5,7 +5,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { ready, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, PHONE, keepRoot, more, rootMenuButton, rootTab, swipe } from './support/layout.mjs';
+import { DESKTOP, PHONE, keepRoot, more, rootMenuButton, rootTab } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -65,32 +65,6 @@ test('Home shows no input bar; Collect does', () =>
 			await input.waitFor();
 			await rootTab(page, 'welcome').click();
 			await input.waitFor({ state: 'hidden' });
-		},
-		{ ...PHONE, home: null }
-	));
-
-// da_fnhwvum4: Fields is laid out behind Home short by the input bar's room, so it lands without a jump, and
-// the bar slides up into that room.
-test('a swipe from Home to Fields moves nothing in Fields up or down once it is on', () =>
-	withApp(
-		async ({ page }) => {
-			await page.evaluate(() => {
-				const seen = (window.__fieldsBoxes = []);
-				const look = () => {
-					const box = document.querySelector('[data-widget="setup"]')?.closest('.tab-body.kept > *')?.getBoundingClientRect();
-					if (box) seen.push([Math.round(box.top), Math.round(box.height)]);
-					if (!window.__fieldsDone) requestAnimationFrame(look);
-				};
-				look();
-			});
-			const frame = await page.locator('main').boundingBox();
-			await swipe(page, frame.x + frame.width * 0.8, frame.y + frame.height / 2, -frame.width * 0.6, 0);
-			await rootTab(page, 'setup').and(page.locator('[aria-selected="true"]')).waitFor();
-			await page.locator('.prompt-bar input').waitFor();
-			await page.waitForTimeout(400);
-			const seen = await page.evaluate(() => ((window.__fieldsDone = true), window.__fieldsBoxes));
-			assert.ok(seen.length > 0, 'Fields was drawn');
-			assert.deepEqual([...new Set(seen.map(String))], [String(seen[0])], 'one top and one height from its first frame');
 		},
 		{ ...PHONE, home: null }
 	));

@@ -91,11 +91,6 @@
 		least?: { width: number; height: number } | undefined;
 		/** A root tab: behind, it is clipped rather than hidden or inert. */
 		kept?: boolean;
-		/**
-		 * A root tab with the input bar (da_fnhwvum4): behind a tab without one, Home's, it is laid out short
-		 * by the bar's room (`--input-spare`, routes/+layout.svelte), so it lands at the height it was drawn.
-		 */
-		barred?: boolean;
 		/** A root tab taller than the screen (da-py6pl): this many screens, the page scrolling. */
 		tall?: number;
 		/**
@@ -117,7 +112,6 @@
 		shy = 0,
 		least = undefined,
 		kept = false,
-		barred = false,
 		tall = undefined,
 		still = false,
 		lit = false,
@@ -176,7 +170,6 @@
 	class:beside
 	class:grown={!active && shy < 0}
 	class:kept
-	class:barred
 	class:still={still && !lit}
 	bind:this={body}
 	inert={(!active && !kept) || still}
@@ -208,9 +201,6 @@
 		position: absolute;
 		inset: 0;
 		padding: inherit;
-	}
-	.behind.barred {
-		bottom: var(--input-spare, 0px);
 	}
 	.behind:not(.kept) {
 		visibility: hidden;

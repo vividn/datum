@@ -19,16 +19,7 @@ bothWays((vertical) => {
 		await withAxes(vertical, async (app) => {
 			const { page } = app;
 			const before = await page.locator(`${NOWVIEW} .handle[data-axis="rel"]`).boundingBox();
-			// The one in the picture: the overlay draws copies of its labels far outside it (da_fnhwvum4).
-			const labels = page.locator(`${NOWVIEW} svg.svg .clock-label`, { hasText: /^14:50$|^14:45$/ });
-			const shown = await labels.evaluateAll((ls) => {
-				const frame = ls[0].closest('.picture').getBoundingClientRect();
-				return ls.findIndex((l) => {
-					const b = l.getBoundingClientRect();
-					return b.top >= frame.top && b.bottom <= frame.bottom && b.left >= frame.left && b.right <= frame.right;
-				});
-			});
-			const l = labels.nth(shown);
+			const l = await page.locator(`${NOWVIEW} svg.svg .clock-label`, { hasText: /^14:50$|^14:45$/ }).first();
 			const b = await l.boundingBox();
 			const word = await l.textContent();
 			await finger(page, { x: b.x + b.width / 2, y: b.y + b.height / 2 });
