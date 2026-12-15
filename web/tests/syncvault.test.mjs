@@ -9,7 +9,8 @@ import test, { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, WIDGET, dragged, taken } from './support/syncactions.mjs';
+import { AT_DATUM_DAY, DESKTOP, WIDGET, addAdmin, authenticator, cli, dragged, openChain, taken } from './support/syncactions.mjs';
+import { withWallClock } from './support/sync.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -126,7 +127,7 @@ describe('the sync vault on datum.day', () => {
 				await app.goto('/sync');
 				const row = page.locator(`${WIDGET} .actions.vault[data-store="s3"]`);
 				await row.waitFor();
-				assert.equal((await row.locator('.vault-is').innerText()).trim(), 'Vault: S3 bucket the-bucket at https://s3.example.test, under datum/');
+				assert.equal((await row.locator('.vault-is').innerText()).trim(), 'Vault: S3 bucket the-bucket at https://s3.example.test, under datum/, waits for a sync chain');
 				// The vault's status selects; its Disconnect does not (da_m8g7devf).
 				const is = row.locator('.vault-is');
 				assert.match(await dragged(page, is, is), /Vault: S3 bucket the-bucket/);
@@ -181,6 +182,30 @@ describe('the sync vault on datum.day', () => {
 			},
 			{ origin: 'https://datum.day', viewport: DESKTOP, prepare }
 		);
+	});
+
+	test('a locked chain’s vault with no pin says it waits, and its passkey approves the pin (da_0p5824qz)', async () => {
+		await withWallClock(async (app) => {
+			const { page } = app;
+			await authenticator(page);
+			await openChain(app);
+			await app.goto('/sync?db=home');
+			await addAdmin(page);
+			// Kept as a vault connected before the page signed its pin was: the chain locked, no pin written.
+			const grant = { store: 's3', endpoint: 'https://s3.example.test', region: 'auto', bucket: 'the-bucket', prefix: '', access_key_id: 'AKID', secret_access_key: 'S' };
+			await cli(app, ['--db', 'home', 'sync', 'vault', 'keep'], JSON.stringify(grant));
+			await app.goto('/sync?db=home');
+			const row = page.locator(`${WIDGET} .actions.vault`);
+			await row.locator('.vault-waits').waitFor();
+			assert.match(await row.locator('.vault-is').innerText(), /, waits for an admin to approve the vault's pin/);
+			await row.getByRole('button', { name: 'Approve with passkey' }).click();
+			// Pinned: the chain carries the names key, and the line reads as a working vault.
+			await row.locator('.approve-pin').waitFor({ state: 'detached' });
+			assert.equal(await row.locator('.vault-waits').count(), 0);
+			assert.match(await page.locator(`${WIDGET} .vault-said`).innerText(), /The chain carries this vault's names key/);
+			const v = JSON.parse(await cli(app, ['--db', 'home', 'sync', 'vault', '--json']));
+			assert.deepEqual([v.approve, v.waits], [false, []]);
+		}, AT_DATUM_DAY);
 	});
 
 	test('an answer this tab did not ask for connects nothing', async () => {

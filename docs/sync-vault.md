@@ -218,7 +218,7 @@ The first record sets the vault's **pin**, its two commitments. In a locked chai
 other acts are: `sync vault connect` on a full member signs its records with the key file, the account signed in,
 or a passkey's approval, and the hidden `keep` with `--admin-key`; until one is signed, every copy waits, saying
 so. datum.day's «Add Sync Vault» keeps the grant, then runs the hidden `sync vault pin` as any sync act, so its
-passkey approves the pin (da_3jzb5m1x): `keep` alone, its stdin the grant, could not ask, and every copy waited. A later record sealing the pin set to a holder admitted since is a message, as a key record is (ístina, on
+passkey approves the pin (da_3jzb5m1x): `keep` alone, its stdin the grant, could not ask, and every copy waited. A vault kept with no pin, refused or connected before, says on its line in Account & Sync what it waits for, and offers «Approve with passkey», the same `pin` (`sync vault --json`'s `waits` and `approve`, da_0p5824qz). A later record sealing the pin set to a holder admitted since is a message, as a key record is (ístina, on
 #2426). The pin does not move once set: a copy remembers the pin it first opened (`_meta` `vault_pin`, local), and
 refuses, loudly, a chain whose pin differs later, as when a full member's record dated before the first folds
 before it. `sync vault disconnect` forgets it, so a person who wants the move connects again.

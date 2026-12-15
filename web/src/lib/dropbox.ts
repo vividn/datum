@@ -39,6 +39,10 @@ export interface Vault {
 	endpoint?: string;
 	bucket?: string;
 	prefix?: string | null;
+	/** What its last pass waits on, in the CLI's words (da_0p5824qz). */
+	waits?: string[] | null;
+	/** Whether that is a locked chain's pin, which a passkey approves. */
+	approve?: boolean;
 }
 
 /** What the vault is, by its store's kind, as the CLI's `sync vault` says it (da_71y0a87k). */
@@ -146,6 +150,19 @@ export async function connectS3(db: string, typed: S3Typed): Promise<string> {
 }
 
 /**
+ * A locked chain's vault pin, an admin's act: approved with the passkey as any sync act (da_3jzb5m1x), nothing asked
+ * where none is wanted. What the CLI says of the names key; throws the refusal.
+ */
+export async function approvePin(db: string): Promise<string> {
+	const { syncAct } = await import('./syncView.js');
+	let pinned = await syncAct(db, vaultPinArgv());
+	// Approved, `pin` again: what printed was `sync approve`'s, and the pin's own keep of the names key had not run.
+	if (pinned.code === 0) pinned = await run(['--db', db, ...vaultPinArgv()]);
+	if (pinned.code !== 0) throw cliError(pinned.stderr);
+	return pinned.stdout.trim();
+}
+
+/**
  * Keep `grant` as `db`'s store, the one it replaces forgotten, and ended where it is a Dropbox grant: what to say, and
  * what the CLI says of the chain's names key (da-jwhg0). The one it replaced is kept again where the CLI refuses this.
  */
@@ -157,15 +174,8 @@ async function keep(db: string, grant: Record<string, string>, said: string): Pr
 		throw cliError(kept.stderr);
 	}
 	let joined = (JSON.parse(kept.stdout) as { joined?: string }).joined;
-	// A locked chain's pin is an admin's act: approved with the passkey as any sync act (da_3jzb5m1x).
-	const { syncAct } = await import('./syncView.js');
-	const failed = (e: Error) => ({ code: 1, stdout: '', stderr: e.message });
-	let pinned = await syncAct(db, vaultPinArgv()).catch(failed);
-	// Approved, `pin` again: what printed was `sync approve`'s, and the pin's own keep of the names key had not run.
-	if (pinned.code === 0) pinned = await run(['--db', db, ...vaultPinArgv()]).catch(failed);
-	const why = `The pin was not approved (${cliError(pinned.stderr).message.split('\n')[0]}): connect again to approve it`;
-	if (pinned.code === 0) joined = pinned.stdout.trim();
-	else joined = joined ? `${joined}. ${why}` : why;
+	const why = (e: Error) => `The pin was not approved (${e.message.split('\n')[0]}): the vault’s line offers it again`;
+	joined = await approvePin(db).catch((e: Error) => (joined ? `${joined}. ${why(e)}` : why(e)));
 	said = joined ? `${said} ${joined}.` : said;
 	if (before?.store === 's3' && before.access_key_id !== grant.access_key_id)
 		return `${said} The S3 key it replaces, ${before.access_key_id} for bucket ${before.bucket}, goes on working at the provider: delete it there.`;

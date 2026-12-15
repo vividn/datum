@@ -47,7 +47,7 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
         SyncVaultAct::Status { show } => {
             let kept = db.vault_store()?;
             match show == ShowFlag::Json {
-                true => println!("{}", shown(kept.as_ref())),
+                true => println!("{}", shown(db, kept.as_ref())?),
                 false => println!("{}", said(kept.as_ref())),
             }
         }
@@ -96,7 +96,8 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
             let names = channel::names_key(db, &mut grant)?;
             grant["connected"] = chrono::Utc::now().to_rfc3339().into();
             db.vault_store_keep(&grant)?;
-            let mut out = shown(Some(&grant));
+            channel::note_names(db, names)?;
+            let mut out = shown(db, Some(&grant))?;
             out["joined"] = channel::joined(names).into();
             println!("{out}");
             #[cfg(feature = "net")]
@@ -111,6 +112,7 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
             approve_pin(db, &mut kept, admin_key.as_deref())?;
             let names = channel::names_key(db, &mut kept)?;
             db.vault_store_keep(&kept)?;
+            channel::note_names(db, names)?;
             println!("{}", channel::joined(names));
         }
         SyncVaultAct::Forget => println!("{}", db.vault_store_forget()?.unwrap_or(Value::Null)),
@@ -296,9 +298,10 @@ fn stamp() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
-/// The store kept, as `--json` says it: never its secret.
-fn shown(kept: Option<&Value>) -> Value {
-    match kept {
+/// The store kept, never its secret, with what its last pass waits on, and
+/// `approve` where that is a locked chain's pin (da_0p5824qz).
+fn shown(db: &Db, kept: Option<&Value>) -> Result<Value> {
+    let mut v = match kept {
         None => json!({"store": null}),
         Some(k) if k["store"] == "s3" => json!({
             "store": "s3", "endpoint": k["endpoint"], "region": k["region"],
@@ -309,7 +312,17 @@ fn shown(kept: Option<&Value>) -> Value {
             "store": k["store"], "account_id": k["account_id"],
             "scope": k["scope"], "connected": k["connected"],
         }),
+    };
+    if kept.is_some() {
+        let waits = db
+            .vault_noted()?
+            .map_or(Value::Null, |n| n["waits"].clone());
+        v["approve"] = (waits.as_array().into_iter().flatten())
+            .any(|w| w == channel::APPROVAL)
+            .into();
+        v["waits"] = waits;
     }
+    Ok(v)
 }
 
 fn said(kept: Option<&Value>) -> String {
@@ -657,7 +670,7 @@ pub(crate) mod s3 {
             keep(&db, &mut grant.to_json(), &reached).unwrap();
             let kept = db.vault_store().unwrap().unwrap();
             assert_eq!(Grant::from_json(&kept).unwrap(), grant);
-            let shown = super::super::shown(Some(&kept));
+            let shown = super::super::shown(&db, Some(&kept)).unwrap();
             assert_eq!(shown["bucket"], "b");
             assert_eq!(shown["access_key_id"], "id");
             assert!(!shown.to_string().contains("s3cret"), "{shown}");

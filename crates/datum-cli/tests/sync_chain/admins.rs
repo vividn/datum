@@ -240,6 +240,16 @@ fn a_locked_chains_vault_pin_is_approved_as_any_sync_act() {
         kept.contains("an admin to approve the vault's pin"),
         "{kept}"
     );
+    // The vault line waits, offering the approval (da_0p5824qz).
+    let shown = || -> serde_json::Value {
+        serde_json::from_str(&a.ok(&["sync", "vault", "--json"])).unwrap()
+    };
+    let before = shown();
+    assert_eq!(before["approve"], true, "{before}");
+    assert!(before["waits"][0]
+        .as_str()
+        .unwrap()
+        .contains("approve the vault's pin"));
     let out = a.run(&["sync", "vault", "pin"], "");
     assert!(!out.status.success());
     let err = String::from_utf8_lossy(&out.stderr);
@@ -257,6 +267,14 @@ fn a_locked_chains_vault_pin_is_approved_as_any_sync_act() {
         .collect();
     let challenge = Sha256::digest(serde_json::to_string(&digests).unwrap().as_bytes());
     a.ok_in(&["sync", "approve", link], &approval_code(&challenge));
+    // `pin` again, as the page does after an approval: it waits no more.
+    a.ok_in(&["sync", "vault", "pin"], "");
+    let after = shown();
+    assert_eq!(
+        (&after["approve"], &after["waits"]),
+        (&false.into(), &serde_json::json!([])),
+        "{after}"
+    );
     let kept = a.ok_in(&["sync", "vault", "keep"], &grant);
     assert!(kept.contains("The chain carries"), "{kept}");
     // Pinned, it asks nothing more.

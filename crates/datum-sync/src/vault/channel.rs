@@ -157,6 +157,17 @@ fn named(id: &Value) -> String {
     }
 }
 
+/// Notes what `names` leaves the vault waiting on, as an exchange would:
+/// a pin approved is no wait any more (da_0p5824qz).
+pub fn note_names(db: &Db, names: Names) -> Result<()> {
+    let mut v = db.vault_noted()?.unwrap_or_else(|| json!({}));
+    v["waits"] = match names {
+        Names::Key(_) => json!([]),
+        Names::Waits(w) => json!([w]),
+    };
+    Ok(db.vault_note(&v)?)
+}
+
 /// What a copy the chain has sealed no names key to yet waits on.
 const SEAL: &str = "a member to seal it the vault's names key";
 
