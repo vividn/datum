@@ -6,6 +6,7 @@
 // layouts and only appears if different) / Reorder <- ->, menu should stay
 // open and in the same place so that you can quickly bump over a few / x
 // Close», and of Choose another, «replace in place».
+// Since da_lir27l76 the layout's «Synchronize changes to this layout» names Save «Save & sync», not the chain.
 
 import test, { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,11 +16,13 @@ import {
 	PHONE,
 	chooseRoot,
 	chooser,
+	enterLayoutMode,
 	exactly,
 	inLayoutMode,
 	leaveLayoutMode,
 	manageRoot,
 	menuLines,
+	modifyBar,
 	rootMenuButton,
 	rootSettled
 } from './support/layout.mjs';
@@ -147,7 +150,8 @@ for (const [name, size] of SIZES) {
 	});
 }
 
-test('in a database in a sync chain, Save reads «Save & sync»', async () => {
+// Not the chain any more (da_lir27l76): the layout's «Synchronize changes to this layout» alone, which a copy in a chain offers.
+test('in a database in a sync chain, Save reads «Save & sync» once the layout’s changes synchronize', async () => {
 	await withApp(
 		async ({ page }) => {
 			await manageRoot(page, 'split: a new pane to the left');
@@ -155,6 +159,14 @@ test('in a database in a sync chain, Save reads «Save & sync»', async () => {
 			assert.ok((await lines(page)).includes('Save'));
 			// An open chain with this copy its first member: a copy that syncs.
 			assert.equal((await page.evaluate(() => window.datum.runQuiet(['sync', 'new-invite']))).code, 0);
+			await enterLayoutMode(page);
+			await modifyBar(page).getByRole('button', { name: 'layout settings' }).click();
+			const item = page.getByRole('menuitemcheckbox', { name: 'Synchronize changes to this layout' });
+			assert.equal(await item.getAttribute('aria-checked'), 'false');
+			await item.click();
+			await until(() => item.getAttribute('aria-checked'), (on) => on === 'true');
+			await page.keyboard.press('Escape');
+			await leaveLayoutMode(page);
 			await until(() => lines(page), (l) => l.includes('Save & sync'));
 			assert.ok(!(await lines(page)).includes('Save'));
 		},

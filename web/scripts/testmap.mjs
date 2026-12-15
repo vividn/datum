@@ -86,6 +86,7 @@ export const SYNC_TESTS = [
 	'tests/dbrename.test.mjs',
 	'tests/factoryreset.test.mjs',
 	'tests/joinchoice.test.mjs',
+	'tests/layoutsync.test.mjs',
 	'tests/purgescrollback.test.mjs',
 	'tests/purgewords-cli.test.mjs',
 	'tests/reopen.test.mjs',

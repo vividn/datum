@@ -48,8 +48,8 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import { currentDb } from '#lib/database.ts';
 	import { run } from '#lib/run.ts';
-	import { pausedArgv } from '#lib/calls.ts';
-	import { syncStates } from '#lib/sync.ts';
+	import { chainListArgv, pausedArgv } from '#lib/calls.ts';
+	import { syncStates, syncs } from '#lib/sync.ts';
 	import { ackNotice, expelDevice, noticeWords } from '#lib/syncView.ts';
 	import { act } from '#lib/act.ts';
 	import { ask, choose as chooseAnswer } from '#lib/confirm.ts';
@@ -66,7 +66,8 @@
 	import { ALIASES, PHONE_WIDTH } from './defaults.js';
 	import { DESTINATIONS, ICONS, iconOf } from './icons.js';
 	import { labelOf } from './registry.js';
-	import { activate, close, keepTab, modified, openBlank, openPlace, previews, resetLayout, resetWidget, restore, save, saveAs, shippedTree, showVersion, taken, unlikeShipped, versions } from './shell.js';
+	import { kitOf } from './store.js';
+	import { activate, close, keepTab, modified, openBlank, openPlace, previews, resetLayout, resetWidget, restore, save, saveAs, shippedTree, showVersion, syncLayout, synced, taken, unlikeShipped, versions } from './shell.js';
 	import { reorders } from './reorder.js';
 	import { addEdge, moveTab, setRootKey, setTall } from './tree.js';
 	import type { BarEdge, Tab } from './types.js';
@@ -101,8 +102,43 @@
 	const preview = $derived(name !== undefined && $previews.has(name));
 	/** When this database's sync was paused, while it is (da-wlbyx). */
 	const paused = $derived($syncStates[currentDb()]?.paused);
-	/** In a sync chain, so a save reaches the other devices: «Save & sync» (da-bfqw4). */
-	const chained = $derived($syncStates[currentDb()]?.endpoint !== undefined);
+	/** This database's sync endpoint. */
+	const endpoint = $derived($syncStates[currentDb()]?.endpoint);
+	/**
+	 * «Synchronize changes to this layout» (da_lir27l76): whether this layout's saves go into the database and
+	 * so to its chain, or `null` where it is not offered: sync not set up here, or a layout a kit installed,
+	 * which the database holds already. It alone names Save «Save & sync» (da-bfqw4).
+	 */
+	let sharing: boolean | null = $state(null);
+	/** What was last read, by layout: a tab switch runs no command (layout-swipe.test.mjs), so it reads this. */
+	const known = new Map<string, boolean | null>();
+	$effect(() => {
+		const of = holds && !preview && name !== undefined && kitOf(name) === null ? name : undefined;
+		// Asked as the mode is entered, and once a tab is modified, where Save may say «Save & sync».
+		const mode = $editing !== null && !$editing.pane;
+		void endpoint;
+		sharing = of === undefined ? null : (known.get(of) ?? null);
+		if (of === undefined || !(mode || dirty) || (!mode && known.has(of))) return;
+		void (async () => {
+			const on = syncs(await run(chainListArgv())) ? await synced(of) : null;
+			known.set(of, on);
+			if (name === of) sharing = on;
+		})().catch(() => {});
+	});
+	const shareItem = $derived(
+		sharing === null || name === undefined
+			? []
+			: [
+					{
+						label: 'Synchronize changes to this layout',
+						toggled: sharing,
+						run: (): void => {
+							const [of, on] = [name, !sharing];
+							void attempt(async () => (await syncLayout(of, on), known.set(of, on), name === of && (sharing = on)));
+						}
+					}
+				]
+	);
 	/** How far a sync session's apply is, while one runs (da-a7oa4). */
 	const applying = $derived($syncStates[currentDb()]?.applying);
 	/**
@@ -311,7 +347,7 @@
 					choose: () => id !== undefined && void fillTab(id),
 					modify: enter,
 					widget: widgetItems,
-					save: holds && dirty ? { run: doSave, sync: chained } : undefined,
+					save: holds && dirty ? { run: doSave, sync: sharing === true } : undefined,
 					reset: holds && dirty ? doRestore : undefined,
 					revert: holds && (saves[name ?? ''] ?? 0) > 0 ? doRestore : undefined,
 					factory: holds && active !== undefined && unlikeShipped(active, $session) ? doReset : undefined,
@@ -383,6 +419,7 @@
 	const tools = $derived([
 		...arrange.slice(0, -1),
 		inputBar,
+		...shareItem,
 		...(holds ? [{ label: 'Save layout as', act: 'open' as const, run: doSaveAs }, reorder] : [reorder]),
 		...widgetItems,
 		...arrange.slice(-1)

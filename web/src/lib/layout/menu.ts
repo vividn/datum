@@ -198,7 +198,7 @@ export type TabActs = {
 	modify: () => void;
 	/** A tab that is one bare widget: its reset, options and help, the only door to them. */
 	widget?: Item[];
-	/** While modified; `sync` where the database is in a sync chain, which names it «Save & sync». */
+	/** While modified; `sync` where the layout's «Synchronize changes» is on (da_lir27l76), which names it «Save & sync». */
 	save?: { run: () => void; sync: boolean };
 	/** While modified: back to the last save. */
 	reset?: () => void;

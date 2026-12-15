@@ -141,6 +141,8 @@ import {
 	restore as restoreSaved,
 	saveAs as saveAsSaved,
 	saveLayout,
+	setSynced,
+	synced,
 	versions
 } from './store.js';
 import { EMPTY_KIND, allIds, closeTab, findTab, newId, newPane, newWidget, normalize, scopes, setActive, setWidget, shedLayout, soleWidgetOf } from './tree.js';
@@ -148,7 +150,7 @@ import { unmaximize } from './maximize.js';
 import { KINDS, defaultsOfKind } from './registry.js';
 import { clearSession, keyOf, session } from './session.js';
 
-export { versions };
+export { synced, versions };
 
 /** The widget kind a refused or missing layout is shown as. */
 export const NOTICE_KIND = 'notice';
@@ -1283,6 +1285,17 @@ export async function restore(tabId: NodeId, version?: number): Promise<void> {
 	unmaximize();
 	baselines.update((b) => ({ ...b, [name]: baselineOf(saved) }));
 	await replaceCopies(name, saved);
+}
+
+/**
+ * «Synchronize changes to this layout» on or off (da_lir27l76): the layout as saved, or as it shipped, moved to
+ * where its saves now go. The tree on screen is not saved by it: that is Save's.
+ */
+export async function syncLayout(name: string, on: boolean): Promise<void> {
+	// A kit's layout the database holds already; one installed since the switch was drawn is refused here.
+	if (kitLayout(name)) throw new Error(`«${name}» is a kit's layout: the database holds it already`);
+	const tree = await resolve(name);
+	if (tree) await setSynced({ ...tree, name }, on);
 }
 
 /**

@@ -483,6 +483,8 @@ describe('the toolbar', () => {
 			await modifyBar(page).locator('.name-box').click();
 			await page.locator('dialog.ask input').fill('mine');
 			await page.locator('dialog.ask').getByRole('button', { name: 'rename' }).click();
+			// The rename lands once `taken` has read the stores: until then the way out is Back, which discards.
+			await until(() => exitsOf(page), (e) => e[0] === 'Save');
 			await leaveLayoutMode(page, 'save');
 			await until(() => rootMenuButton(page).textContent(), (t) => t.includes('mine'));
 			await enterLayoutMode(page);

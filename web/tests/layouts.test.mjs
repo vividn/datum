@@ -96,6 +96,8 @@ const setDraft = (app, layout) =>
 
 /** Every argv that went to `_internal` — the controls re-reading the saves. */
 const internal = (argv) => argv[0] === '--db' && argv[1] === '_internal';
+/** The store reading the saves, the synced ones in datum.db too (da_lir27l76): no pane. */
+const store = (argv) => internal(argv) || (argv[0] === 'tail' && argv[1] === 'layout');
 
 before(startApp);
 after(stopApp);
@@ -216,7 +218,7 @@ describe('the internal database', () => {
 			// that re-read has answered, a pane that was going to re-run has.
 			await second.idle();
 			assert.deepEqual(
-				(await seen()).filter((argv) => !internal(argv)),
+				(await seen()).filter((argv) => !store(argv)),
 				[],
 				'a layout save re-ran a pane on datum.db'
 			);

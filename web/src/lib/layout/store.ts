@@ -16,8 +16,16 @@
 // whatever a kit installed there (`crates/datum-core/src/db/kit_layout.rs`
 // writes exactly the rows this file reads). A kit layout is db-specific by
 // construction and reaches every device of that database, because the data
-// syncs. Everything WRITTEN here still goes to `_internal`: a save of a kit
-// layout's name is the person's own copy, and it shadows the kit's.
+// syncs. A save of a kit layout's name is the person's own copy, and it
+// shadows the kit's.
+//
+// WHERE A SAVE GOES is the layout's «Synchronize changes to this layout»
+// alone (da_lir27l76; vividn, 2026-12-14: «this setting alone determines if
+// changes are synchronized»): off, `_internal`, which no chain carries; on,
+// the data database, a row with no `kit_id`, which its chain does. A name
+// `_internal` holds is off, so turning it off there shadows the synced row
+// on this device alone; one only the data database holds as the person's
+// is on.
 //
 // The kit half is CACHED rather than read on demand, because `shippedTree`
 // (shell.ts, the reset's target) has to answer synchronously while a menu
@@ -57,9 +65,14 @@ export interface LayoutListing {
 
 const slug = (name: string) => `layout:${name}`;
 
+/** Where a person's layout is kept: `--db _internal`, or the data database (none). */
+type Home = string[];
+const LOCAL: Home = ['--db', '_internal'];
+const SYNCED: Home = [];
+
 /** `datum --db _internal <argv>`; its stdout, or a rejection with its stderr. */
 function datum(...argv: string[]): Promise<string> {
-	return stdoutOf(['--db', '_internal', ...argv]);
+	return stdoutOf([...LOCAL, ...argv]);
 }
 
 /** `datum <argv>` against the DATA database — where a kit installs. */
@@ -95,10 +108,33 @@ export interface LayoutVersion {
  * the `layout` field (da-c8mh). That row carries no data, and it is not a
  * layout — a saved one always has a name.
  */
-async function rows(): Promise<LayoutRow[]> {
-	const listed = (JSON.parse(await datum(...layoutsArgv())) as { rows: LayoutRow[] }).rows;
-	return listed.filter((r) => r.data?.name !== undefined);
+async function rows(home: Home = LOCAL): Promise<LayoutRow[]> {
+	const listed = (JSON.parse(await stdoutOf([...home, ...layoutsArgv()])) as { rows: LayoutRow[] }).rows;
+	return listed.filter((r) => r.data?.name !== undefined && (home === LOCAL || r.data.kit_id === undefined));
 }
+
+/**
+ * The person's synced layouts: the data database's rows no kit installed. A database not made yet holds none;
+ * any other failure to read it is one only where `lenient`, for a listing: where the answer decides where a
+ * write goes, a failed read would send a synced layout's save to this device for good, so it fails the write.
+ */
+const syncedRows = (lenient = false): Promise<LayoutRow[]> =>
+	rows(SYNCED).catch((e: Error) => {
+		if (lenient || /no database at/.test(e.message)) return [];
+		throw e;
+	});
+
+/** Where `name`'s save is, or goes, and its row: the data database only where it alone holds the person's. */
+async function found(name: string): Promise<{ home: Home; row?: LayoutRow }> {
+	const local = (await rows()).find((r) => r.slug === slug(name));
+	if (local) return { home: LOCAL, row: local };
+	const row = (await syncedRows()).find((r) => r.slug === slug(name));
+	return row ? { home: SYNCED, row } : { home: LOCAL };
+}
+const homeOf = async (name: string): Promise<Home> => (await found(name)).home;
+
+/** Whether changes to `name` synchronize: its save is in the data database. */
+export const synced = async (name: string): Promise<boolean> => (await homeOf(name)) === SYNCED;
 
 /** A row's data as a `Layout` — the two stores hold the same shape. */
 const layoutOf = ({ data: d }: LayoutRow): Layout => ({
@@ -209,9 +245,9 @@ export async function installKitLayout(
 }
 
 async function row(name: string): Promise<LayoutRow> {
-	const found = (await rows()).find((r) => r.slug === slug(name));
-	if (!found) throw new Error(`no saved layout named ${name}`);
-	return found;
+	const { row } = await found(name);
+	if (!row) throw new Error(`no saved layout named ${name}`);
+	return row;
 }
 
 /**
@@ -223,7 +259,10 @@ async function row(name: string): Promise<LayoutRow> {
  * not listed twice.
  */
 export async function listLayouts(): Promise<LayoutListing[]> {
-	const mine: LayoutListing[] = (await rows()).map(({ data, modify_time }) => ({
+	const local = await rows();
+	const held = new Set(local.map((r) => r.slug));
+	const own = [...local, ...(await syncedRows(true)).filter((r) => !held.has(r.slug))];
+	const mine: LayoutListing[] = own.map(({ data, modify_time }) => ({
 		name: data.name,
 		...(data.designedFor ? { designedFor: data.designedFor } : {}),
 		savedAt: modify_time,
@@ -250,40 +289,60 @@ export async function loadLayout(name: string): Promise<Layout> {
 	return layoutOf(await row(name));
 }
 
-/** A layout under a name no entry has yet. Rejects if the name is taken. */
-function create(layout: Layout): Promise<string> {
-	return datum(...newLayoutArgv(layout));
+/** A layout under a name no entry has yet, where `home` keeps it. Rejects if the name is taken. */
+function create(layout: Layout, home: Home = LOCAL): Promise<string> {
+	return stdoutOf([...home, ...newLayoutArgv(layout)]);
 }
 
-/** Save in place — a new version of the entry — or create it if absent. */
-export async function saveLayout(layout: Layout): Promise<void> {
-	const updated = await run(['--db', '_internal', ...updateLayoutArgv(layout)]);
+/** Save in place — a new version of the entry — or create it if absent, where its switch keeps it. */
+export async function saveLayout(layout: Layout, home?: Home): Promise<void> {
+	const at = home ?? (await homeOf(layout.name));
+	const updated = await run([...at, ...updateLayoutArgv(layout)]);
 	if (updated.code === 0) return;
-	await create(layout).catch((e: Error) => {
+	await create(layout, at).catch((e: Error) => {
 		throw new Error(`${cliError(updated.stderr).message}\n${e.message}`);
 	});
 }
 
-/** A new layout under `newName`, leaving the original as it was. */
+/**
+ * Turn «Synchronize changes to this layout» on or off, `tree` the layout as saved (da_lir27l76). On, its
+ * local saves are written into the data database oldest first, each a version there, so ← still reaches
+ * them, then `tree`, and this device's local save goes; off, it is saved locally, where it shadows the
+ * synced row, which stays as the other devices have it.
+ */
+export async function setSynced(tree: Layout, on: boolean): Promise<void> {
+	if (!on) return saveLayout(tree, LOCAL);
+	const local = (await rows()).find((r) => r.slug === slug(tree.name));
+	const trail = local ? await versionsIn(LOCAL, tree.name) : [];
+	for (const { version } of trail.reverse()) await saveLayout(await versionIn(LOCAL, tree.name, version), SYNCED);
+	// The synced rows first, then the local one goes: a failure between leaves both, the switch off, and loses nothing.
+	await saveLayout(tree, SYNCED);
+	if (local) await datum(...deleteLayoutArgv(local.hid));
+}
+
+/** A new layout under `newName`, leaving the original as it was; it keeps the original's switch. */
 export async function saveAs(layout: Layout, newName: string): Promise<Layout> {
 	const copy = { ...layout, name: newName };
-	await create(copy);
+	await create(copy, await homeOf(layout.name));
 	return copy;
 }
 
-/** The entry's versions, newest first, as `history --json` lists them. */
-export async function versions(name: string): Promise<{ version: number; modifyTime: string }[]> {
-	const trail = JSON.parse(await datum(...layoutHistoryArgv(name))) as LayoutVersion[];
+async function versionsIn(home: Home, name: string): Promise<{ version: number; modifyTime: string }[]> {
+	const trail = JSON.parse(await stdoutOf([...home, ...layoutHistoryArgv(name)])) as LayoutVersion[];
 	return trail.map((v) => ({
 		version: v.version,
 		modifyTime: v.time
 	}));
 }
 
+const versionIn = async (home: Home, name: string, version: number): Promise<Layout> =>
+	({ ...layoutOf(JSON.parse(await stdoutOf([...home, ...layoutHistoryArgv(name), '--version', String(version)]))), name });
+
+/** The entry's versions, newest first, as `history --json` lists them. */
+export const versions = async (name: string) => versionsIn(await homeOf(name), name);
+
 /** The tree `version` of the save held, read and written nowhere: modify mode's version selector. */
-export async function loadVersion(name: string, version: number): Promise<Layout> {
-	return layoutOf(JSON.parse(await datum(...layoutHistoryArgv(name), '--version', String(version))));
-}
+export const loadVersion = async (name: string, version: number): Promise<Layout> => versionIn(await homeOf(name), name, version);
 
 /**
  * Back to `version`, or — without one — undo the last change, which after a
@@ -291,11 +350,13 @@ export async function loadVersion(name: string, version: number): Promise<Layout
  * nothing is lost by restoring. Resolves with the tree now saved.
  */
 export async function restore(name: string, version?: number): Promise<Layout> {
-	await datum(...layoutRevertArgv(name, version));
+	await stdoutOf([...(await homeOf(name)), ...layoutRevertArgv(name, version)]);
 	return loadLayout(name);
 }
 
 /** By hid, since `del` splits its argument at commas and a name may have one. */
 export async function deleteLayout(name: string): Promise<void> {
-	await datum(...deleteLayoutArgv((await row(name)).hid));
+	const { home, row } = await found(name);
+	if (!row) throw new Error(`no saved layout named ${name}`);
+	await stdoutOf([...home, ...deleteLayoutArgv(row.hid)]);
 }

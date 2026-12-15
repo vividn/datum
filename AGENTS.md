@@ -853,7 +853,10 @@ laid out the same way.
   A saved layout lives in one of TWO stores (`store.ts`): the
   person's own in `_internal`, and whatever a `[[layout]]` block in a kit
   installed into the DATA db — an ordinary `layout` entry carrying its
-  `kit_id`, so it syncs to every device of that database. A listing says
+  `kit_id`, so it syncs to every device of that database. The person's
+  own goes to the DATA db too, with no `kit_id`, while its «Synchronize
+  changes to this layout» is on, which alone decides it (`homeOf`,
+  da_lir27l76): a row in `_internal` is off and shadows it. A listing says
   which (`builtin` | `user` | `kit:<name>`); a save shadows a kit's or a
   built-in's name, `Reset layout` goes back to the kit's tree, and
   `designedFor` decides which of two same-named layouts wins on THIS
