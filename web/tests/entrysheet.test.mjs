@@ -19,10 +19,12 @@ test('view, edit as one update, and revert to a past version', async () => {
 			const { page } = app;
 			assert.equal((await app.runLine('moment coffee -y -t 10:00 cups=2 kind=latte')).code, 0);
 			await app.reload();
-			const opener = page.locator(`${PANE} .tools button[aria-label="open the entry"]`);
-			await until(() => opener.isDisabled(), (d) => d === true, 30000);
-			await page.locator(`${PANE} tbody tr`).first().click();
-			await opener.click();
+			// Opened on «view» from tail's ⋯ (da_q4pvbwkd).
+			const row = page.locator(`${PANE} tbody tr`).first();
+			await until(() => row.count(), (n) => n === 1, 30000);
+			await row.click();
+			await page.locator(`${PANE} .tools button[aria-label="the selected entry's commands"]`).click();
+			await page.locator(`${PANE} .menu [role="menuitem"]`, { hasText: 'view' }).click();
 
 			const sheet = page.locator(SHEET);
 			await until(() => sheet.locator('.keys').innerText(), (t) => t.includes('latte'), 30000);

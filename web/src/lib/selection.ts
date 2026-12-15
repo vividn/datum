@@ -133,6 +133,9 @@ function positionals(takes: Takes, argv: string[]): number {
 	return n;
 }
 
+/** A time pill that is a shift (`-q`, `-t -7`), which `retime` takes as `-r`: by that much, from each entry's own time (da-1f9d5). */
+export const shifts = (p: Pill): boolean => p.kind === 'time' && !p.fromNow && /^-(q+|t [+-]\S+)$/.test(p.text);
+
 /**
  * The argv a press runs with the pills, and the pills it spent.
  *
@@ -166,7 +169,7 @@ export function withPills(
 	// (`-q`, `-t -7`: collect's −5m, a relative selection) goes with `-r`,
 	// and moves each entry from its own time. A nowview's relative time is
 	// its dotted line, now − rel, and stays read from now (da_z1pd5t35).
-	const shift = takes === grammar?.get('retime') && used.some((p) => p.kind === 'time' && !p.fromNow && /^-(q+|t [+-]\S+)$/.test(p.text));
+	const shift = takes === grammar?.get('retime') && used.some(shifts);
 	// A state is the word after its field, so a press's head is one its state's alias runs (da-9frv2).
 	const after = used.filter((p) => p !== hid && p !== field).sort((a, b) => +(b.kind === 'state') - +(a.kind === 'state'));
 	const rest = [...(shift ? ['-r'] : []), ...after.flatMap((p) => shellSplit(pillWord(p)))];

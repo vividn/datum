@@ -122,8 +122,10 @@
 	TARGET, whether the selection moves it (an entry, an instant, a range);
 	and the time it lists by, «at» (`hybrid`, as ever), «modify time» or
 	«create time» (`-m`), whose stamp the time column shows. Each is the
-	pane's setting, said with `onchange`. Last, the entry selected opened in
-	the entry modal (EntrySheet.svelte, da_0ruluai2). The column is what keeps the
+	pane's setting, said with `onchange`. With an entry selected, a `⋯`
+	under them opens its commands (da_q4pvbwkd): «retime to» the time
+	pill or now, delete, and view and edit/history, the entry modal
+	(EntrySheet.svelte, da_0ruluai2) on that tab; a reader's copy (#lib/readonly.ts) view alone. The column is what keeps the
 	maximize off the table, so the header is the body's top line.
 -->
 <script lang="ts">
@@ -132,15 +134,15 @@
 	import AnsiText from './AnsiText.svelte';
 	import StateCell from './StateCell.svelte';
 	import EntrySheet from './EntrySheet.svelte';
-	import { act } from './act.js';
-	import { fieldPill, select, selected, selectHeld, setFieldPill, statePill } from './bar.js';
-	import { fields } from './layout/engine.js';
+	import { fieldPill, pills, sectionsOf, select, selected, selectHeld, setFieldPill, statePill } from './bar.js';
+	import { fields, pressWithPills } from './layout/engine.js';
+	import { knowReadOnly, readOnly } from './readonly.js';
 	import { ICONS } from './layout/icons.js';
 	import { cursor, reach, timeArg, type Cursor } from './cursor.js';
 	import { now } from './clock.js';
 	import { HOLD_MS, swallowTail } from './hold.js';
 	import { pressTraveled } from './inspect.js';
-	import { isSelected, same } from './selection.js';
+	import { isSelected, same, shifts } from './selection.js';
 	import { carried } from './layout/Stale.svelte';
 	import { tapped } from './tap.js';
 	import type { PaneBox } from './panes.js';
@@ -1211,7 +1213,7 @@
 	/** Off is the same icon struck through, in the same quiet color: nothing lights up (vividn, 2026-12-14). */
 	const SLASH = 'M3 3l18 18';
 	/** The column's menu open: the fields to pick a pill from, the metrics, or none. */
-	let menu = $state<'' | 'fields' | 'metric'>('');
+	let menu = $state<'' | 'fields' | 'metric' | 'entry'>('');
 	let tools: HTMLDivElement | undefined = $state();
 	const metricLabel = $derived(TAIL_METRICS.find((m) => m.value === metric)?.label ?? 'at');
 	/** The button's word, down the narrow column where it is longer than «at». */
@@ -1220,6 +1222,37 @@
 	let entryOpen = $state(false);
 	/** The entry it opened on, held so a selection cleared under it leaves it open. */
 	let entryHid = $state('');
+
+	/**
+	 * The selected entries' commands (da_q4pvbwkd), under the column's `⋯`:
+	 * each is a press with the pills, so the hids and any time pill go in as
+	 * they would on the line. A reader's copy is offered `get` alone, and so
+	 * is a copy not yet known to be none. A shift pill (`-t -7`) moves the
+	 * entry by that much, as `retime -r`, so it says «by».
+	 */
+	const timePill = $derived($pills.find((p) => p.kind === 'time'));
+	const retimeTo = $derived(
+		!timePill ? 'to now' : `${shifts(timePill) ? 'by' : 'to'} ${sectionsOf(timePill).map((s) => s.text).join(' ').replace(/^-t /, '')}`
+	);
+	/** The entry modal, on the first entry selected and that tab. */
+	let entryTab = $state<'view' | 'edit'>('view');
+	const opens = (tab: 'view' | 'edit') => ((entryHid = $selected[0]), (entryTab = tab), (entryOpen = true));
+	const pressed = (argv: string[]) => () => void pressWithPills(argv);
+	const entryActs = $derived([
+		...($readOnly !== false
+			? []
+			: [
+					{ key: 'retime', label: `retime ${retimeTo}`, run: pressed(['retime']) },
+					{ key: 'delete', label: 'delete', run: pressed(['delete']) }
+				]),
+		// The entry modal (da_0ruluai2): view, and its edit and history tabs.
+		{ key: 'view', label: 'view', run: () => opens('view') },
+		...($readOnly !== false ? [] : [{ key: 'edit', label: 'edit/history', run: () => opens('edit') }])
+	]);
+	$effect(() => {
+		if ($selected.length) knowReadOnly();
+		else if (menu === 'entry') menu = '';
+	});
 
 	/** A cell cut short says its whole text on hover (da-kg026). */
 	function titled(e: Event): void {
@@ -1292,15 +1325,17 @@
 			title="listed by {metricLabel}"
 			onclick={() => (menu = menu === 'metric' ? '' : 'metric')}>{metricWord}</button
 		>
-		<button
-			type="button"
-			class="tool"
-			use:act={'open'}
-			disabled={!$selected.length}
-			aria-label="open the entry"
-			title={$selected.length ? 'the entry selected: view, edit, history' : 'select an entry to open it'}
-			onclick={() => ((entryHid = $selected[0]), (entryOpen = true))}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS.entry} /></svg></button
-		>
+		{#if $selected.length}
+			<button
+				type="button"
+				class="tool"
+				aria-haspopup="menu"
+				aria-expanded={menu === 'entry'}
+				aria-label="the selected entry's commands"
+				title="the selected entry's commands"
+				onclick={() => (menu = menu === 'entry' ? '' : 'entry')}>⋯</button
+			>
+		{/if}
 	</div>
 	{#if menu === 'fields'}
 		<div class="menu" role="menu" aria-label="pick a field">
@@ -1323,9 +1358,15 @@
 				>
 			{/each}
 		</div>
+	{:else if menu === 'entry'}
+		<div class="menu" role="menu" aria-label="the selected entry">
+			{#each entryActs as a (a.key)}
+				<button type="button" role="menuitem" data-command={a.key} onclick={() => ((menu = ''), a.run())}>{a.label}</button>
+			{/each}
+		</div>
 	{/if}
 </div>
-{#if entryOpen && entryHid}<EntrySheet hid={entryHid} bind:open={entryOpen} />{/if}
+{#if entryOpen && entryHid}<EntrySheet hid={entryHid} bind:open={entryOpen} writes={$readOnly === false} start={entryTab} />{/if}
 <!-- A menu open closes on Escape, and on a press anywhere outside the column and it. -->
 <svelte:window
 	onkeydown={(e) => e.key === 'Escape' && (menu = '')}

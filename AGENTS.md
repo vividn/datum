@@ -929,6 +929,8 @@ laid out the same way.
   load-bearing: the CLI's slot is a painted SPACE, and a lone space in a
   `<td>` collapses to zero width with its background set and nothing drawn.
   `web/tests/statecell.test.mjs`.
+- A widget's commands for what is selected draw no write action while `readOnly` (`#lib/readonly.ts`, this
+  copy a sync reader) is not known `false`: not disabled, absent (vividn, 2026-12-15). One store, read once a database.
 - The chart widget (`layout/ChartWidget.svelte`, `#lib/chart.ts`, da-xv7ti)
   draws one key of the fields chosen over time, from `tail F --json` a
   field: a number key as a series a field, points and a line of their mean

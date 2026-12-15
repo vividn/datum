@@ -20,7 +20,6 @@ export const ICONS: Record<string, string> = {
 	filter: 'M4 5h16l-6 7.5V19l-4-2v-4.5z',
 	target: 'M12 3v4M12 17v4M3 12h4M17 12h4M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10',
 	// The entry selected, opened in the entry modal (da_0ruluai2): a page with lines.
-	entry: 'M6 3h9l3 3v15H6zM9 10h6M9 14h6M9 18h4',
 	list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
 	// The tutorial's lessons (da_68h3ifgo): a coffee cup for the moment, a TV for on/off; the change's is `home`.
 	cup: 'M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10.5h1.5a2.5 2.5 0 0 1 0 5H16M8 3v3M12 3v3',

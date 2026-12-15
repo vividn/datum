@@ -14,6 +14,7 @@
 	`press`, so they echo there and the bar's undo takes them back.
 -->
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import Sheet from './Sheet.svelte';
 	import { act } from './act.js';
 	import { entriesHistoryArgv, entryArgv, revertToVersionArgv } from './calls.js';
@@ -28,13 +29,15 @@
 		open?: boolean;
 		/** Write actions offered: false on a read-only page or database. */
 		writes?: boolean;
+		/** The tab it opens on: tail's ⋯ opens «view» or «edit/history» (da_q4pvbwkd). */
+		start?: 'view' | 'edit' | 'history';
 	}
 
-	let { hid, open = $bindable(false), writes = true }: Props = $props();
+	let { hid, open = $bindable(false), writes = true, start = 'view' }: Props = $props();
 
 	type Entry = { hid: string; field: string; state: unknown; dur: unknown; data: Record<string, unknown> | null; at: { utc: string; timezone?: string } | null };
 
-	let tab = $state<'view' | 'edit' | 'history'>('view');
+	let tab = $state<'view' | 'edit' | 'history'>(untrack(() => (start === 'view' || writes ? start : 'view')));
 	let entry = $state.raw<Entry | null>(null);
 	let versions = $state.raw<Version[]>([]);
 	let error = $state('');
