@@ -30,6 +30,7 @@ import {
 	keepRoot,
 	chooser,
 	enterLayoutMode,
+	modifyBar,
 	exactly,
 	fill,
 	leaveLayoutMode,
@@ -367,14 +368,14 @@ describe('a widget chosen for a tab that holds a layout', () => {
 			assert.equal(await page.locator('.root-bar [role="tab"] .dot').count(), 0, 'the built-in came up modified');
 			assert.equal(await page.locator('section.pane[data-title="mine"]').count(), 0);
 
-			// A named tab keeps the acts.
-			await leaveLayoutMode(page);
-			await rootMenuButton(page).click();
+			// A named tab keeps the acts, in modify mode's `⋯` (da_xn5ocdjl).
+			await enterLayoutMode(page);
+			await modifyBar(page).getByRole('button', { name: 'layout settings' }).click();
 			const lines = await menuLines(page);
-			for (const act of ['Choose another…', 'Modify', 'Save layout as'])
-				assert.ok(lines.includes(act), `${act} is missing: ${lines.join(' | ')}`);
+			assert.ok(lines.includes('Save layout as'), `Save layout as is missing: ${lines.join(' | ')}`);
 			await page.keyboard.press('Escape');
 			await page.locator('[role="menu"]').waitFor({ state: 'detached' });
+			await leaveLayoutMode(page);
 
 			// The name is what the device writes down, so the tab comes back.
 			await app.reload();

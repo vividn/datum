@@ -520,8 +520,7 @@ describe('collect in modify mode', () => {
 			const rowsNow = (await inTree(page, id)).rows;
 			assert.ok(rowsNow > 1);
 			await leaveWidget(page, id, 'apply');
-			await rootMenuButton(page).click();
-			await page.getByRole('menuitem', { name: 'Save', exact: true }).click();
+			await chooseRoot(page, 'Save');
 			// The layout entry the Save wrote, whatever the tab is named.
 			const saved = await until(
 				() =>

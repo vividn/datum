@@ -166,11 +166,11 @@ describe('the ways in', () => {
 		}, { ...DESKTOP, ...TWO });
 	});
 
-	test('the open tab menu’s Modify enters it, on a phone too', async () => {
+	test('the open tab menu’s Modify layout enters it, on a phone too', async () => {
 		for (const device of [DESKTOP, PHONE])
 			await withApp(async ({ page }) => {
 				await rootMenuButton(page).click();
-				await page.getByRole('menuitem', { name: 'Modify', exact: true }).click();
+				await page.getByRole('menuitem', { name: 'Modify layout', exact: true }).click();
 				await mode(page).waitFor();
 				await modifyBar(page).waitFor();
 			}, device);

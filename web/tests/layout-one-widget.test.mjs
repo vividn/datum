@@ -27,6 +27,7 @@ import {
 	choose,
 	chooseRoot,
 	enterLayoutMode,
+	modifyBar,
 	leaveLayoutMode,
 	menuLines,
 	optionChecked,
@@ -52,8 +53,8 @@ const SAVE = 'Save options with layout';
 const RESET_WIDGET = 'Reset widget';
 const PHONE = { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true } };
 
-/** The root tab's menu, unmodified, as it shipped and with no save behind it (`tabItems`, da-bfqw4). */
-const ACTS = ['Choose another…', 'Modify', 'Save layout as', 'Layout settings', 'Reorder ← →', '× Close'];
+/** The root tab's menu in normal mode (`tabItems`, da_xn5ocdjl). */
+const ACTS = ['Modify layout', '× Close'];
 
 /** The root's modify-mode menu: what is done to the page; the ways out are the tab's ↺ and ✓ (da-00c29). */
 const MANAGE = ['Change Widget', 'Split ← ↓ ↑ →', 'Taller than the screen', '× Close tab'];
@@ -213,7 +214,8 @@ describe('a root tab whose layout is one widget', () => {
 			await app.reload();
 			await until(() => loneSettings(page), (s) => s.reversed === true);
 
-			await chooseRoot(page, 'Reset');
+			// Never saved, its last save is how it shipped: modify mode's Factory default (da_xn5ocdjl).
+			await chooseRoot(page, 'Factory default');
 			await until(() => loneSettings(page), (s) => s.reversed !== true);
 			assert.equal(await dotted(page, 'cli'), false);
 			assert.deepEqual(app.errors, []);
@@ -251,9 +253,12 @@ describe('a root tab whose layout is one widget', () => {
 			await rootMenuButton(page).and(page.locator('[data-layout="mine"]')).waitFor();
 
 			assert.deepEqual(await paneLines(page, 'cli'), [RESET_WIDGET, NEWEST, ...HELP]);
-			// Nothing shipped under this name, so there is no shipped tree to
-			// go back to (da-luwe), and it has a save behind it: Revert.
-			assert.deepEqual(await rootLines(page), ['Choose another…', 'Modify', 'Revert', 'Save layout as', 'Layout settings', 'Reorder ← →', '× Close']);
+			// Nothing shipped under this name, so there is no shipped tree to go back to (da-luwe).
+			assert.deepEqual(await rootLines(page), ACTS);
+			await enterLayoutMode(page);
+			await modifyBar(page).getByRole('button', { name: 'Back' }).waitFor();
+			assert.equal(await modifyBar(page).getByRole('button', { name: 'Factory default' }).count(), 0);
+			await leaveLayoutMode(page, 'reset');
 			assert.deepEqual(app.errors, []);
 		});
 	});

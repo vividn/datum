@@ -17,13 +17,10 @@
 	It is the pane title bar, formatted as a bar of the page (da-wjob): the ACTIVE tab is the button of
 	the same `PaneMenu` a pane's title opens, from the same builder (`menu.ts`); an inactive tab just
 	switches, and the arrow keys walk them. In normal mode its menu is the tab's own (da-bfqw4, `tabItems`):
-	Choose another (in place), Modify, Save (Save & sync in a chain), Reset or Revert, Factory default, Save
-	layout as, Layout settings (da_ny50xf4t: its name, its icon, whether the input bar shows), Reorder, Close.
-	Save and Reset are marked while the tab is modified, which is what its orange dot points at. Revert opens
-	the save's versions beside the bar, and `→ forward` undoes the last restore.
+	«Modify layout» and «Close» alone (da_xn5ocdjl); the rest is modify mode's toolbar, choosing another More's.
 
 	MODIFY MODE (da-vvcxc, `mode.ts`) is entered HERE: a long press on the open tab let go where it was,
-	its context menu — a right click, the menu key, Shift+F10 — or its menu's Modify; a preview is kept first
+	its context menu — a right click, the menu key, Shift+F10 — or its menu's «Modify layout»; a preview is kept first
 	(da_1519fev6), never modified while still one. The bar is hatched
 	in the accent, the tab being modified wears ↺ and ✓ either side (da-00c29), the other tabs and More are
 	dimmed and only drag, and the open tab opens `Change Widget`, `Split` (at the root a side of the whole
@@ -67,7 +64,7 @@
 	import { DESTINATIONS, ICONS, iconOf } from './icons.js';
 	import { labelOf } from './registry.js';
 	import { kitOf } from './store.js';
-	import { activate, close, keepTab, modified, openBlank, openPlace, previews, resetLayout, resetWidget, restore, save, saveAs, shippedTree, showVersion, syncLayout, synced, taken, unlikeShipped, versions } from './shell.js';
+	import { activate, close, keepTab, modified, openBlank, openPlace, previews, resetLayout, resetWidget, save, saveAs, shippedTree, showVersion, syncLayout, synced, taken, versions } from './shell.js';
 	import { reorders } from './reorder.js';
 	import { addEdge, moveTab, setRootKey, setTall } from './tree.js';
 	import type { BarEdge, Tab } from './types.js';
@@ -75,15 +72,9 @@
 	import type { Toward } from './tree.js';
 
 	let busy = $state(false);
-	/** How many saves each layout has behind it, by name, as last read (`countSaves`). */
-	let saves: Record<string, number> = $state({});
-	/** Reads of them under way, which keep the bar `aria-busy`: the menu's Revert waits on them. */
-	let counting = $state(0);
 	let error = $state('');
 	/** A wide screen, where the destinations are a rail down the side rather than a bar at the foot. */
 	const wide = new MediaQuery(`(min-width: ${PHONE_WIDTH + 1}px)`);
-	/** The active save's versions, newest first, while the list is open. */
-	let trail: { version: number; modifyTime: string }[] | null = $state(null);
 
 	/** The root's `Split`: an arrow is a side of the whole layout (`addEdge`). */
 	const SIDE: Record<Toward, BarEdge> = { left: 'left', right: 'right', up: 'top', down: 'bottom' };
@@ -107,18 +98,18 @@
 	/**
 	 * «Synchronize changes to this layout» (da_lir27l76): whether this layout's saves go into the database and
 	 * so to its chain, or `null` where it is not offered: sync not set up here, or a layout a kit installed,
-	 * which the database holds already. It alone names Save «Save & sync» (da-bfqw4).
+	 * which the database holds already.
 	 */
 	let sharing: boolean | null = $state(null);
 	/** What was last read, by layout: a tab switch runs no command (layout-swipe.test.mjs), so it reads this. */
 	const known = new Map<string, boolean | null>();
 	$effect(() => {
 		const of = holds && !preview && name !== undefined && kitOf(name) === null ? name : undefined;
-		// Asked as the mode is entered, and once a tab is modified, where Save may say «Save & sync».
+		// Asked as the mode is entered, whose `⋯` offers it.
 		const mode = $editing !== null && !$editing.pane;
 		void endpoint;
 		sharing = of === undefined ? null : (known.get(of) ?? null);
-		if (of === undefined || !(mode || dirty) || (!mode && known.has(of))) return;
+		if (of === undefined || !mode) return;
 		void (async () => {
 			const on = syncs(await run(chainListArgv())) ? await synced(of) : null;
 			known.set(of, on);
@@ -161,7 +152,7 @@
 	const held = $derived($session[sessionOf] ?? {});
 	const options = $derived(widgetOptions(active, held, sessionOf, $offers));
 	/** Loaded, and no act in flight: what a test waits for before pressing. */
-	const ready = $derived($loaded && !busy && counting === 0 && active !== undefined);
+	const ready = $derived($loaded && !busy && active !== undefined);
 
 	/**
 	 * MORE: the chooser, and what it came back with, opened as a place on the bar (`openPlace`) until it is
@@ -201,28 +192,7 @@
 		} finally {
 			busy = false;
 		}
-		// What it did may have added a save, or moved the tab to a name that has some.
-		void countSaves();
 	}
-
-	const doSave = () => attempt(async () => id !== undefined && save(id));
-
-	/** Modified: back to the last save. Clean: the versions, to pick one. */
-	const doRestore = () =>
-		attempt(async () => {
-			if (name === undefined || id === undefined) return;
-			if (dirty) return restore(id);
-			trail = trail ? null : await versions(name).catch(() => []);
-		});
-
-	const pick = (version?: number) =>
-		attempt(async () => {
-			if (id !== undefined) await restore(id, version);
-			trail = null;
-		});
-
-	/** Back to the tree that shipped: the draft alone, so Restore is the way back (da-luwe). */
-	const doReset = () => attempt(async () => id !== undefined && resetLayout(id));
 
 	const doSaveAs = () =>
 		attempt(async () => {
@@ -231,25 +201,6 @@
 			if (!to) return;
 			await saveAs(id, to);
 		});
-
-	/**
-	 * How many saves the open layout has behind it: Revert is offered where
-	 * there is one (da-bfqw4). A read is a CLI command, so it is made as the
-	 * menu opens and after this bar's own acts, and never as a tab is
-	 * switched to, which runs nothing (da-tajsm): a layout not read yet
-	 * counts none until its menu opens.
-	 */
-	async function countSaves(): Promise<void> {
-		const of = name;
-		if (of === undefined) return;
-		counting++;
-		try {
-			const trail = preview ? [] : await versions(of).catch(() => []);
-			saves = { ...saves, [of]: trail.length };
-		} finally {
-			counting--;
-		}
-	}
 
 	/**
 	 * The layout's acts belong to the layout the active tab HOLDS — and a
@@ -268,9 +219,7 @@
 	const keep = () => void attempt(async () => id !== undefined && keepTab(id));
 
 	/**
-	 * What the open tab's name opens. In NORMAL MODE, what the tab is saved
-	 * as: the layout's acts — and on a tab that
-	 * is a bare widget, that widget's reset and options first (da-ze1x).
+	 * What the open tab's name opens. In NORMAL MODE «Modify layout» and «Close» (`tabItems`, da_xn5ocdjl).
 	 *
 	 * In MODIFY MODE (da-vvcxc), «all the down arrow actions» (vividn) — what
 	 * the root `▾` held: `Change Widget`, `Split`, which at the root is a side
@@ -314,16 +263,6 @@
 			if (id !== undefined) apply((l) => setRootKey(l, id, 'input', active?.input === false ? undefined : false));
 		}
 	});
-	const layoutSettings = $derived(
-		holds && active !== undefined && id !== undefined
-			? [
-					{ label: 'Name…', act: 'open' as const, run: (): void => void named('Name this layout:', 'save', name ?? '', (to) => saveAs(id, to)) },
-					{ label: 'Icon', list: icons },
-					inputBar
-				]
-			: undefined
-	);
-
 	const reset = $derived(resetWidget(active));
 	/** A bare widget's tour and guide (da-7dflk), after its options, as a pane's menu has them. */
 	const helps = $derived(active && !isSplit(active.content) ? helpItems(helpsOf(active.content.kind)) : []);
@@ -343,20 +282,7 @@
 	const items = $derived(
 		$editing
 			? arrange
-			: tabItems({
-					choose: () => id !== undefined && void fillTab(id),
-					modify: enter,
-					widget: widgetItems,
-					save: holds && dirty ? { run: doSave, sync: sharing === true } : undefined,
-					reset: holds && dirty ? doRestore : undefined,
-					revert: holds && (saves[name ?? ''] ?? 0) > 0 ? doRestore : undefined,
-					factory: holds && active !== undefined && unlikeShipped(active, $session) ? doReset : undefined,
-					saveAs: holds ? doSaveAs : undefined,
-					settings: layoutSettings,
-					left: bump(-1),
-					right: bump(1),
-					close: { disabled: tabs.length < 2, run: () => close($layout.root.active) }
-				})
+			: tabItems({ modify: enter, close: { disabled: tabs.length < 2, run: () => close($layout.root.active) } })
 	);
 
 	/** Another root tab; none in modify mode, whose other tabs are dimmed and still. */
@@ -378,7 +304,7 @@
 	$effect(() => {
 		if (!$editing) renamed = null;
 	});
-	const changed = $derived(renamed !== null || ($editing !== null && JSON.stringify($layout) !== JSON.stringify($editing.before)));
+	const changed = $derived(renamed !== null || dirty || ($editing !== null && JSON.stringify($layout) !== JSON.stringify($editing.before)));
 	const doLeave = () =>
 		attempt(async () => {
 			if (holds && id !== undefined) await (renamed !== null && renamed !== name ? saveAs(id, renamed) : save(id));
@@ -609,11 +535,10 @@
 				<!-- The tab in front is the menu's button, a preview's a tap that keeps it; the others switch. -->
 				<PaneMenu
 					{items}
-					onshow={countSaves}
 					look="tab"
 					label="menu of the {labelOf(tab)} layout"
 					title="layout menu"
-					data-help="The layout in front: choose another in its place, modify it, save it, reset it to its last save or revert to an earlier one, put it back to how it shipped, name it, give it an icon, hide the input bar on it, move it along the bar, or close it. Long press or right-click it to modify it too, where its panes are split, moved, resized and closed."
+					data-help="The layout in front: modify it, or close it. Long press or right-click it to modify it too. Modifying it is where its panes are split, moved, resized and closed, and where it is saved, renamed, given an icon, moved along the bar, or put back to an earlier version."
 					role="tab"
 					aria-selected="true"
 					data-layout={tab.layout}
@@ -646,22 +571,6 @@
 		data-help="Everything that is not on the bar: settings, docs, backups, the tutorial, your own layouts, a new blank one you name, or a single widget on its own. What it opens shows in italics at the end of the bar until something else opens there; a tap on it in front keeps it."
 		onclick={more}>{@render icon('more')}<span class="word">More</span></button
 	>
-	{#if trail && !dirty}
-		<ul class="versions">
-			{#if trail.length}
-				<li><button type="button" onclick={() => pick()}>→ forward</button></li>
-			{:else}
-				<li>not saved yet</li>
-			{/if}
-			{#each trail as v (v.version)}
-				<li>
-					<button type="button" onclick={() => pick(v.version)}
-						>v{v.version} · {new Date(v.modifyTime).toLocaleString()}</button
-					>
-				</li>
-			{/each}
-		</ul>
-	{/if}
 </nav>
 
 {#if $loaded && $editing && !$editing.pane && active}
@@ -679,7 +588,7 @@
 				<span class="steps">
 					<button type="button" class="control step" disabled={!saved[at + 1]} aria-label="an earlier version" title="lay out the version saved before" onclick={() => step(1)}>←</button>
 					<span class="version" title="the saved version laid out">{factory ? 'factory' : `v${saved[at].version}`}</span>
-					{#if at > 0 || factory}<button type="button" class="control step" aria-label="a later version" title="lay out the version saved after" onclick={() => step(-1)}>→</button>{/if}
+					{#if at > 0 || factory || dirty}<button type="button" class="control step" aria-label={at > 0 || factory ? 'a later version' : 'the last save'} title={at > 0 || factory ? 'lay out the version saved after' : 'lay out the last save, without the changes kept on this device'} onclick={() => step(-1)}>→</button>{/if}
 				</span>
 			{/if}
 			{#if shipped}
@@ -938,7 +847,8 @@
 	.modify-bar {
 		grid-area: pages;
 		align-self: end;
-		z-index: 5;
+		/* Over a widget's own cover in modify mode (Collect's, z-index 5), which a layout with no input bar puts under it. */
+		z-index: 15;
 		display: flex;
 		align-items: center;
 		gap: 8px;
@@ -1129,45 +1039,6 @@
 		color: var(--warn);
 		border-color: var(--warn);
 		white-space: nowrap;
-	}
-
-	/* The save's versions, over the bar at a phone's foot, beside the rail on a wide screen. */
-	.versions {
-		position: absolute;
-		bottom: 100%;
-		left: 0;
-		z-index: 10;
-		margin: 0 0 0.3rem;
-		max-block-size: calc(100cqh - 6rem);
-		overflow-y: auto;
-		padding: 0.3rem 0.6rem;
-		list-style: none;
-		background: var(--ground);
-		border: 1px solid var(--rule);
-		border-radius: 6px;
-		white-space: nowrap;
-		font-size: 0.85rem;
-		color: var(--muted);
-	}
-
-	.rail .versions {
-		bottom: auto;
-		top: 0;
-		left: 100%;
-		margin: 0 0 0 0.3rem;
-	}
-
-	.versions button {
-		background: none;
-		border: none;
-		padding: 0;
-		font: inherit;
-		color: var(--accent);
-		cursor: pointer;
-	}
-
-	.versions button:hover {
-		color: var(--accent-bright);
 	}
 
 	.paused {

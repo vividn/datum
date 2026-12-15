@@ -25,7 +25,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { until } from './support/until.mjs';
-import { DESKTOP, PHONE, chooser, rootMenuButton, rootTab, titles } from './support/layout.mjs';
+import { DESKTOP, PHONE, chooseRoot, chooser, rootMenuButton, rootTab, titles } from './support/layout.mjs';
 
 before(startApp);
 after(stopApp);
@@ -140,12 +140,10 @@ describe('a kit ships a layout', () => {
 				[{ name: 'focus-day', source: 'user' }]
 			);
 
-			// The reset itself, through the root menu, on the open tab.
+			// The reset itself, through modify mode's toolbar, on the open tab.
 			assert.equal(await shell(app, 'open', 'focus-day'), true);
 			await rootTab(app.page, 'focus-day').waitFor();
-			await rootMenuButton(app.page).click();
-			await app.page.getByRole('menuitem', { name: 'Factory default', exact: true }).click();
-			await app.page.locator('[role="menu"]').waitFor({ state: 'detached' });
+			await chooseRoot(app.page, 'Factory default');
 			// The layout in front's: `main` stays mounted behind it (da-tajsm).
 			await app.page.locator('section.pane[data-title="nowview"]:not(.tab-body.behind *)').waitFor();
 			// A draft, not a write (da-luwe): the save still holds the

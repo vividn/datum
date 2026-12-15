@@ -68,14 +68,6 @@ const answered = (app) => rested(app.page, null, { app });
 
 const closeButton = (page, id) => pane(page, id).locator('> .titlebar button.close');
 
-/** The page menu's items, opened and closed again. */
-async function rootMenuLines(page) {
-	await rootMenuButton(page).click();
-	const lines = await menuLines(page);
-	await page.keyboard.press('Escape');
-	await page.locator('[role="menu"]').waitFor({ state: 'detached' });
-	return lines;
-}
 const content = (page, id) => pane(page, id).locator('> .content');
 
 /**
@@ -136,8 +128,8 @@ describe('the × on the widget title', () => {
 
 			// A MIS-TAP IS NOT A LOSS. The × writes the DRAFT and only the
 			// draft, as every other layout act does: whatever this device has
-			// SAVED is byte for byte what it was, so `Reset` — which
-			// the menu still offers — is the way back, and the database was
+			// SAVED is byte for byte what it was, so the tab wears its dot and
+			// modify mode's way back to the save stands, and the database was
 			// never touched at all, a widget being a view of it. (Nor is the
 			// copy of the tree the next load draws first a save, da-bhudz.)
 			const after = await layoutStorage(page);
@@ -145,7 +137,7 @@ describe('the × on the widget title', () => {
 			assert.deepEqual(saves(after), saves(before), 'the × wrote something other than the draft');
 			assert.notDeepEqual(after, before, 'the × did not write the draft either');
 			await leaveLayoutMode(page);
-			assert.ok((await rootMenuLines(page)).includes('Reset'));
+			assert.equal(await rootMenuButton(page).locator('.dot').count(), 1, 'the tab does not read modified');
 		});
 	});
 

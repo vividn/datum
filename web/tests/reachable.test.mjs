@@ -578,7 +578,7 @@ describe('the layout engine, by keyboard', () => {
 				assert.ok(seen.has(act), `${act} was never walked: ${[...seen].join(' | ')}`);
 			// The root tab's own (da-bfqw4), in the menu of `main`, the root
 			// tab this page opens with.
-			for (const act of ['Choose another…', 'Modify'])
+			for (const act of ['Modify layout'])
 				assert.ok(seen.has(act), `${act} was never walked: ${[...seen].join(' | ')}`);
 		});
 	});

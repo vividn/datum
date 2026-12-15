@@ -203,6 +203,7 @@ export const editPane = modifyWidget;
 
 /** Out of the edit mode `modifyWidget` entered, if it did and it still stands. */
 async function unedit(page, id, entered) {
+	if (id === null) return void (entered && (await leaveLayoutMode(page)));
 	if (entered && (await pane(page, id).locator('> .titlebar .way-out').count())) await leaveWidget(page, id);
 }
 
@@ -304,13 +305,31 @@ export async function keepRoot(page) {
 export const layoutMenu = async (page) =>
 	(await modifyBar(page).count()) ? modifyBar(page).getByRole('button', { name: 'layout settings' }) : rootMenuButton(page);
 
-/** Open the root menu and choose an item by its name — `Save`, `split: a new pane to the left`. */
-export const chooseRoot = (page, label) =>
-	pickFrom(
-		page,
-		() => layoutMenu(page),
-		label
-	);
+/** What the open root tab's menu holds out of modify mode (da_xn5ocdjl). */
+export const TAB_MENU = ['Modify layout', 'Close'];
+
+/**
+ * The toolbar's buttons a test names as it named the tab's menu items before da_xn5ocdjl: Save writes and
+ * leaves; Factory default lays out the shipped tree, and Reset the last save (the version selector's →).
+ */
+const TOOLBAR = {
+	Save: (page) => applyButton(page),
+	'Factory default': (page) => modifyBar(page).getByRole('button', { name: 'Factory default' }),
+	Reset: (page) => modifyBar(page).getByRole('button', { name: 'the last save' })
+};
+
+/**
+ * Choose an act on the open root tab by its name — `Modify layout`, `Save`, `Save layout as`, `split: a new
+ * pane to the left`. One the tab's menu no longer holds is modify mode's: entered for it and left again with
+ * the tree kept on this device (`keep`), where this entered it.
+ */
+export async function chooseRoot(page, label) {
+	const entered = !TAB_MENU.includes(label) && !(await inLayoutMode(page));
+	if (entered) await enterLayoutMode(page);
+	if (TOOLBAR[label] && (await modifyBar(page).count())) await TOOLBAR[label](page).click();
+	else await pickFrom(page, () => layoutMenu(page), label);
+	if (entered && !(await page.locator('dialog[open]').count())) await leaveLayoutMode(page);
+}
 
 /**
  * Open a pane's menu, in its edit mode, and choose an item by its name —
@@ -323,15 +342,16 @@ export async function choose(page, id, label) {
 }
 
 /**
- * The menu holding a widget's options open (da-vvcxc): the root tab's out of
- * layout mode, a pane's in its edit mode (da_vmp1152r). True where this
+ * The menu holding a widget's options open (da-vvcxc): the root tab's in modify mode's `⋯` (da_xn5ocdjl),
+ * a pane's in its edit mode (da_vmp1152r). True where this
  * entered that mode, for `unedit`.
  */
 export async function openOptions(page, id) {
 	if (id === null) {
-		await leaveLayoutMode(page);
-		await rootMenuButton(page).click();
-		return false;
+		const entered = !(await inLayoutMode(page));
+		await enterLayoutMode(page);
+		await (await layoutMenu(page)).click();
+		return entered;
 	}
 	const entered = await modifyWidget(page, id);
 	await menuButton(page, id).click();

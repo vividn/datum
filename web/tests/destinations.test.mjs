@@ -5,7 +5,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { ready, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, PHONE, keepRoot, more, rootMenuButton, rootTab } from './support/layout.mjs';
+import { DESKTOP, PHONE, applyButton, enterLayoutMode, keepRoot, modifyBar, more, rootMenuButton, rootTab } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -84,10 +84,12 @@ test("a device's own root tabs stay on the bar, and it is given Sync after dayvi
 		}
 	));
 
-/** The open tab's «Layout settings», stepped into. */
-async function layoutSettings(page) {
-	await rootMenuButton(page).click();
-	await page.getByRole('menuitem', { name: 'Layout settings', exact: true }).click();
+/** In modify mode, a setting changed on its toolbar (da_ivka0y1y), then saved. */
+async function modifying(page, change) {
+	await enterLayoutMode(page);
+	await change(modifyBar(page));
+	await applyButton(page).click();
+	await page.locator('.frame[data-layout-mode]').waitFor({ state: 'detached' });
 }
 
 const openTab = (page) =>
@@ -98,17 +100,17 @@ const openTab = (page) =>
 
 const saved = (page, name) => page.evaluate((name) => window.datum.layouts.loadLayout(name).then(() => true, () => false), name);
 
-test("Layout settings: Name… saves under the new name and keeps the old save; an icon and the input bar held over a reload", () =>
+test("modify mode's toolbar: a new name saves under it and keeps the old save; an icon and the input bar held over a reload", () =>
 	withApp(
 		async ({ page }) => {
-			const rename = async (to) => {
-				await layoutSettings(page);
-				await page.getByRole('menuitem', { name: 'Name…', exact: true }).click();
-				const ask = page.locator('dialog.ask');
-				await ask.locator('input').fill(to);
-				await ask.getByRole('button', { name: 'save' }).click();
-				await rootTab(page, to).waitFor();
-			};
+			const rename = (to) =>
+				modifying(page, async (bar) => {
+					await bar.getByRole('button', { name: 'rename the layout' }).click();
+					const ask = page.locator('dialog.ask');
+					await ask.locator('input').fill(to);
+					await ask.getByRole('button', { name: 'rename' }).click();
+					await bar.locator('.name-box .name', { hasText: to }).waitFor();
+				}).then(() => rootTab(page, to).waitFor());
 			// A built-in's name: a save of the reader's own, the built-in still in More.
 			await rootTab(page, 'collect').click();
 			await rootTab(page, 'collect').and(page.locator('[aria-selected="true"]')).waitFor();
@@ -118,16 +120,22 @@ test("Layout settings: Name… saves under the new name and keeps the old save; 
 			await rename('ours');
 			assert.deepEqual([await saved(page, 'mine'), await saved(page, 'ours')], [true, true]);
 
-			await layoutSettings(page);
-			await page.getByRole('menuitem', { name: 'Icon', exact: true }).click();
-			assert.equal(await page.getByRole('menuitemradio', { name: 'default', exact: true }).getAttribute('aria-checked'), 'true');
-			await page.getByRole('menuitemradio', { name: 'star', exact: true }).click();
-			await until(() => openTab(page), (t) => t.icon === 'star');
+			await modifying(page, async (bar) => {
+				await bar.getByRole('button', { name: 'change the icon' }).click();
+				assert.equal(await page.getByRole('menuitemradio', { name: 'default', exact: true }).getAttribute('aria-checked'), 'true');
+				await page.getByRole('menuitemradio', { name: 'star', exact: true }).click();
+				await until(() => openTab(page), (t) => t.icon === 'star');
+				if (await page.locator('[role="menu"]').count()) await page.keyboard.press('Escape');
+			});
 
 			const input = page.locator('.prompt-bar input');
-			await layoutSettings(page);
-			await page.getByRole('menuitemcheckbox', { name: 'Input bar', exact: true }).click();
-			await page.keyboard.press('Escape');
+			const inputBar = (bar) =>
+				bar
+					.getByRole('button', { name: 'layout settings' })
+					.click()
+					.then(() => page.getByRole('menuitemcheckbox', { name: 'Input bar', exact: true }).click())
+					.then(() => page.keyboard.press('Escape'));
+			await modifying(page, inputBar);
 			await input.waitFor({ state: 'hidden' });
 
 			await page.reload();
@@ -136,9 +144,7 @@ test("Layout settings: Name… saves under the new name and keeps the old save; 
 			assert.deepEqual([kept.layout, kept.icon, kept.input], ['ours', 'star', false]);
 			assert.equal(await input.isVisible(), false, 'the input bar is still off');
 
-			await layoutSettings(page);
-			await page.getByRole('menuitemcheckbox', { name: 'Input bar', exact: true }).click();
-			await page.keyboard.press('Escape');
+			await modifying(page, inputBar);
 			await input.waitFor();
 			assert.equal((await openTab(page)).input, undefined);
 		},

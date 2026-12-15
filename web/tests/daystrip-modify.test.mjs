@@ -173,8 +173,7 @@ describe('the dayview in modify mode', () => {
 				await pull(page, '.today-line', 0, -30, false);
 				await until(() => valueOf(app), (v) => v === 120);
 			});
-			await rootMenuButton(page).click();
-			await page.getByRole('menuitem', { name: 'Save', exact: true }).click();
+			await chooseRoot(page, 'Save');
 			const saved = await until(
 				() =>
 					page.evaluate(async () => {

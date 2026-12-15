@@ -533,7 +533,7 @@ describe("the root bar's menu", () => {
 		return lines;
 	}
 
-	test('the active layout name is the button, and Choose another… is the first item', async () => {
+	test('the active layout name is the button, and Modify layout is the first item', async () => {
 		await shared.solo(async ({ page }) => {
 			const name = rootMenuButton(page);
 			assert.equal(await name.innerText(), 'main');
@@ -544,9 +544,8 @@ describe("the root bar's menu", () => {
 			await name.click();
 			assert.match(await page.locator('[role="menu"]').getAttribute('aria-label'), /\bmain\b/);
 			// Change Widget is layout mode's (da-z8klv, da-vvcxc); in normal
-			// mode the tab's own menu opens on the chooser that replaces it
-			// (da-bfqw4).
-			assert.equal((await menuLines(page))[0], 'Choose another…');
+			// mode the tab's own menu is Modify layout and Close (da_xn5ocdjl).
+			assert.equal((await menuLines(page))[0], 'Modify layout');
 			await page.keyboard.press('Escape');
 		});
 	});
@@ -603,13 +602,10 @@ describe("the root bar's menu", () => {
 				'Reset layout',
 				'Save layout as'
 			]);
-			// The root tab's own menu is no longer the pane's (vividn,
-			// 2026-11-10, da-bfqw4): what a TAB of the top bar does — choose
-			// another in its place, modify, reorder — beside what its layout
-			// is saved as, and its settings (da_ny50xf4t). `mine` has changed since its save, the tab added.
+			// The root tab's own menu is no longer the pane's (da-bfqw4): Modify layout and Close (da_xn5ocdjl).
 			await page.locator('nav.root-bar[aria-busy="false"]').waitFor();
 			const rootLines = await linesOf(page, () => rootMenuButton(page).click());
-			assert.deepEqual(rootLines, ['Choose another…', 'Modify', 'Save', 'Reset', 'Save layout as', 'Layout settings', 'Reorder ← →', '× Close']);
+			assert.deepEqual(rootLines, ['Modify layout', '× Close']);
 		}, DESKTOP);
 	});
 

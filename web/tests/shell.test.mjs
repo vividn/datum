@@ -182,10 +182,10 @@ async function front(page, label) {
 	await until(() => activeRootTab(page), (t) => t === label);
 }
 
-/** The acts, as the root menu names them (da-wjob). */
-const ACT = { save: 'Save', restore: 'Reset', revert: 'Revert', 'save-as': 'Save layout as' };
+/** The acts, as modify mode's toolbar names them (da_xn5ocdjl). */
+const ACT = { save: 'Save', 'save-as': 'Save layout as' };
 
-/** Run one of the layout's acts from the root menu. */
+/** Run one of the layout's acts. */
 const act = (page, name) => chooseRoot(page, ACT[name]);
 
 /** The root menu's items in normal mode, open: label, whether it is marked, and its colour. */
@@ -234,9 +234,6 @@ async function settingsItems(page) {
 	}));
 }
 
-/** One root menu item, as `rootItems` reports it. */
-const rootItem = async (page, label) => (await rootItems(page)).find((i) => i.label === label);
-
 const layouts = (app, fn, ...args) =>
 	app.page.evaluate(([fn, args]) => window.datum.layouts[fn](...args), [fn, args]);
 
@@ -256,8 +253,6 @@ const receipt = (page) => page.locator('.prompt-bar .group:last-child .doc .rece
  * widget's receipt still has the wrapper, because it is still a `BarResult`.
  */
 const rawResult = (page) => page.locator('.prompt-bar .group:last-child .raw');
-
-const PRONOUNCED = 'rgb(255, 209, 102)';
 
 describe('the shell', () => {
 	test('the top bar; the root bar shows day active; the bottom bar has the brand, the prompt, an empty result area', async () => {
@@ -310,12 +305,10 @@ describe('the shell', () => {
 			assert.deepEqual(await rootTabs(page), ['main', 'settings']);
 			// The acts are in the active tab's own menu, no icon row.
 			assert.equal(await page.locator('.root-bar .act').count(), 0, 'the icon row is still there');
-			// The tab's own menu in normal mode (da-bfqw4): unmodified and as it
-			// shipped, so no Save, Reset or Factory default, and no save behind
-			// it, so no Revert.
+			// The tab's own menu in normal mode: Modify layout and Close alone (da_xn5ocdjl).
 			assert.deepEqual(
 				(await rootItems(page)).map((i) => i.label),
-				['Choose another…', 'Modify', 'Save layout as', 'Layout settings', 'Reorder ← →', '× Close']
+				['Modify layout', '× Close']
 			);
 			// Modify mode's: what is DONE to the page, Close last and wearing its
 			// × (da-ygc9); the ways out are the tab's ↺ and ✓ (da-00c29). The
@@ -553,33 +546,22 @@ describe('a URL', () => {
 });
 
 describe('the acts', () => {
-	test('a split shows the dot and marks Save and Restore; restore undoes it; save keeps it', async () => {
+	test('a split shows the dot; Cancel undoes it; Save keeps it', async () => {
 		// In a ROOM (da-xamd): the tree is `main`'s, the name is this test's,
 		// and the save this makes is nobody else's to meet.
 		await shared.room('act-split', async (app, room) => {
 			const { page } = app;
-			// Kept first: a tap on a preview keeps it, and a preview has no menu (da_1519fev6).
+			// Kept first: a tap on a preview keeps it (da_1519fev6).
 			await keepRoot(page);
 			assert.deepEqual(await dotted(page), []);
-			// `Save layout as` and not the first item: a menu opens on its first
-			// item, and once the keyboard has been used the browser paints that
-			// focus, so the first item's colour is not the same fact read twice.
-			const quiet = (await rootItem(page, 'Save layout as')).color;
 
 			await manage(page, 'tail', 'split: a new pane to the right');
 			assert.deepEqual(await titles(page), ['dayview', 'cli', 'nowview', 'tail', 'empty', 'custom', 'collect']);
 			assert.deepEqual(await dotted(page), [room]);
-			// The dot's meaning, in the menu beside it: exactly the two acts
-			// that answer it are marked, and in the dot's own amber.
-			const marked = await rootItems(page);
-			assert.deepEqual(marked.filter((i) => i.marked).map((i) => i.label), ['Save', 'Reset']);
-			for (const i of marked.filter((i) => i.marked)) assert.equal(i.color, PRONOUNCED, `${i.label} is ${i.color}`);
 
-			await act(page, 'restore');
+			await leaveLayoutMode(page, 'reset');
 			await until(() => dotted(page), (d) => d.length === 0);
 			assert.deepEqual(await titles(page), ['dayview', 'cli', 'nowview', 'tail', 'custom', 'collect']);
-			assert.deepEqual((await rootItems(page)).filter((i) => i.marked), []);
-			assert.equal((await rootItem(page, 'Save layout as')).color, quiet);
 
 			await manage(page, 'tail', 'split: a new pane to the right');
 			await fill(page, 'nowview');
@@ -617,8 +599,6 @@ describe('the acts', () => {
 				await strip.filter({ hasText: exactly(name) }).click();
 				await until(() => strip.filter({ hasText: exactly(name) }).getAttribute('aria-selected'), (s) => s === 'true');
 				assert.deepEqual(await dotted(page), [], `on ${name}, the layout reads modified`);
-				const labels = (await rootItems(page)).map((i) => i.label);
-				for (const no of ['Save', 'Reset']) assert.ok(!labels.includes(no), `on ${name}, ${no} is offered`);
 			}
 			await manage(page, 'aliases', 'break out: this widget below');
 			await leaveLayoutMode(page);
@@ -661,34 +641,7 @@ describe('the acts', () => {
 		});
 	});
 
-	test('an unmodified restore lists the versions, and one of them can be picked', async () => {
-		await shared.room('act-trail', async (app) => {
-			const { page } = app;
-			await manage(page, 'custom', 'Close pane');
-			await act(page, 'save');
-			await until(() => dotted(page), (d) => d.length === 0);
-			await manage(page, 'nowview', 'Close pane');
-			await act(page, 'save');
-			await until(() => dotted(page), (d) => d.length === 0);
-			assert.deepEqual(await titles(page), ['dayview', 'cli', 'tail', 'collect']);
-
-			// Nothing to discard and saves behind it, so Revert offers the
-			// save's versions under the bar (da-bfqw4); v1 is the keep that
-			// modify mode made on the way in (da_1519fev6).
-			await act(page, 'revert');
-			const items = page.locator('.root-bar .versions button');
-			await items.first().waitFor();
-			assert.deepEqual(
-				(await items.allInnerTexts()).map((t) => t.split(' ·')[0]),
-				['→ forward', 'v3', 'v2', 'v1']
-			);
-			await items.filter({ hasText: /^v2 / }).click();
-			await until(() => titles(page), (t) => t.length === 5);
-			assert.deepEqual(await titles(page), ['dayview', 'cli', 'nowview', 'tail', 'collect']);
-			assert.deepEqual(await dotted(page), []);
-		});
-	});
-
+	// Its versions are modify mode's version selector (da_wvwkgi0q), layout-mode.test.mjs.
 	test('a saved day is what another device opens', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;

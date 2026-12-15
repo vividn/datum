@@ -118,7 +118,6 @@ export const SYNC_TESTS = [
 	'tests/syncreload.test.mjs',
 	'tests/syncshare.test.mjs',
 	'tests/syncunsynced.test.mjs',
-	'tests/tabmenu.test.mjs',
 	'tests/welcome.test.mjs'
 ];
 /**

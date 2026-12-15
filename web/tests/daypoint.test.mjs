@@ -21,7 +21,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp, sharedApp, todayAt } from './support/app.mjs';
-import { PHONE, leaveWidget, maximizeButton, modifyWidget, rested, rootMenuButton, settled, swipe, titles } from './support/layout.mjs';
+import { PHONE, chooseRoot, leaveWidget, maximizeButton, modifyWidget, rested, rootMenuButton, settled, swipe, titles } from './support/layout.mjs';
 import { stripPane } from './support/daystrip.mjs';
 import { drag, finger, lateMove, longPressed, noWait, pointer, swipeNoWait } from './support/press.mjs';
 import { until } from './support/until.mjs';
@@ -117,8 +117,7 @@ const stackOfDays = async (page) => {
 		if (await reads40()) break;
 	}
 	await leaveWidget(page, id);
-	await rootMenuButton(page).click();
-	await page.getByRole('menuitem', { name: 'Save', exact: true }).click();
+	await chooseRoot(page, 'Save');
 	await page.locator('.band[data-days-ago="1"] svg.svg').waitFor();
 };
 

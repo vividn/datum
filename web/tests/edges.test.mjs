@@ -138,9 +138,8 @@ describe('extending the dashboard from its edges', () => {
 		await desk.solo(async ({ page }) => {
 			await page.locator('nav.root-bar[aria-busy="false"]').waitFor();
 			await rootMenuButton(page).click();
-			// Unmodified and as it shipped: no Save, Reset or Factory default
-			// (da-bfqw4).
-			assert.deepEqual(await menuLines(page), ['Choose another…', 'Modify', 'Save layout as', 'Layout settings', 'Reorder ← →', '× Close']);
+			// Modify layout and Close alone (da_xn5ocdjl).
+			assert.deepEqual(await menuLines(page), ['Modify layout', '× Close']);
 			await page.keyboard.press('Escape');
 		});
 	});

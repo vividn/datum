@@ -340,10 +340,8 @@ describe('keeping a preview', () => {
 			.locator('[role="menu"]')
 			.evaluate((m) => [...m.children].map((el) => el.textContent.trim()));
 		assert.ok(!menu.some((item) => /keep/i.test(item)), `${menu}`);
-		// The layout's acts and its settings, then Reorder and Close, last (da-bfqw4).
-		assert.equal(menu.at(-4), 'Save layout as', `${menu}`);
-		assert.match(menu.at(-3), /^Layout settings/, `${menu}`);
-		assert.match(menu.at(-2), /^Reorder/, `${menu}`);
+		// Modify layout and Close (da_xn5ocdjl).
+		assert.equal(menu[0], 'Modify layout', `${menu}`);
 		assert.match(menu.at(-1), /Close$/, `${menu}`);
 		assert.deepEqual(a.errors, []);
 		await a.solo();

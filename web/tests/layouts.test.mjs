@@ -344,31 +344,7 @@ describe('the draft', () => {
 });
 
 describe('the controls', () => {
-	test('an unmodified Restore lists the versions, and one of them can be picked', async () => {
-		await shared.solo(async (app) => {
-			await controlsReady(app);
-			const first = shellTree('main', 'daystrip');
-			await layouts(app, 'saveLayout', first);
-			await layouts(app, 'saveLayout', shellTree('main', 'nowview'));
-
-			await chooseRoot(app.page, 'Revert');
-			const items = app.page.locator('.root-bar .versions button');
-			await items.first().waitFor();
-			assert.deepEqual(
-				(await items.allInnerTexts()).map((t) => t.split(' ·')[0]),
-				['→ forward', 'v2', 'v1']
-			);
-			await items.filter({ hasText: /^v1 / }).click();
-			await until(() => layouts(app, 'loadLayout', 'main'), (l) => isDeepStrictEqual(l, first));
-			assert.equal(await isModified(app), false);
-			// And the tab shows it: the strip alone, titled by the draft's tab.
-			await until(
-				() => app.page.evaluate(() => [...document.querySelectorAll('section.pane')].map((p) => p.dataset.title)),
-				(t) => isDeepStrictEqual(t, ['dayview', 'cli'])
-			);
-		});
-	});
-
+	// Its versions and its factory default are modify mode's (da_wvwkgi0q, da_xn5ocdjl): layout-mode.test.mjs.
 	test('Save as makes a new layout and shows it as the tab', async () => {
 		await withApp(async (app) => {
 			await controlsReady(app);
@@ -509,38 +485,6 @@ describe('Reset layout', () => {
 			await until(() => draft(app), (d) => d === null);
 			await until(() => isModified(app), (m) => m === false);
 			await assert.rejects(layouts(app, 'loadLayout', 'main'));
-			assert.deepEqual(app.errors, []);
-		});
-	});
-
-	test('Factory default is a built-in’s alone, and only once it differs from how it shipped', async () => {
-		await withApp(async (app) => {
-			const { page } = app;
-			await controlsReady(app);
-			const lines = async () => {
-				await rootMenuButton(page).click();
-				const all = await menuLines(page);
-				await page.keyboard.press('Escape');
-				await page.locator('[role="menu"]').waitFor({ state: 'detached' });
-				return all;
-			};
-			// `main`, which ships, as it shipped: nothing to go back to.
-			assert.ok(!(await lines()).includes('Factory default'));
-			await manageRoot(page, 'split: a new pane to the left');
-			await leaveLayoutMode(page);
-			assert.ok((await lines()).includes('Factory default'));
-
-			// `mine`, which the reader just made, has nothing that shipped to
-			// go back to, changed or not.
-			page.once('dialog', (dialog) => dialog.accept('mine'));
-			await chooseRoot(page, 'Save layout as');
-			await rootTab(page, 'mine').waitFor();
-			await manageRoot(page, 'split: a new pane to the left');
-			await leaveLayoutMode(page);
-			const mine = await lines();
-			assert.ok(!mine.includes('Factory default'), mine.join(' | '));
-			for (const act of ['Save', 'Reset', 'Save layout as'])
-				assert.ok(mine.includes(act), `${act} is missing: ${mine.join(' | ')}`);
 			assert.deepEqual(app.errors, []);
 		});
 	});

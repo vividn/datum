@@ -41,7 +41,7 @@ const PAGE_GUIDE = `datum.day is a page of widgets: each draws something of your
 
 ## Tabs
 
-The bar of tabs, at the foot of a phone and down the left of a wider screen, holds your pages: Home, Fields, Collect, Analyze, Sync and any you keep. Tap one to open it; tap the one open for its menu, where its **Layout settings** name it, give it an icon and hide the command line on it. On a phone, swipe sideways anywhere on the page to go to the next. With **Wrap tabs when swiping** in **Settings**, a swipe past the last tab goes to the first. Drag a tab along the bar to move it (on a phone, hold it still first). A tab in italics is not kept: it stays at the end of the bar until another takes its place or you close the app on another tab; tap it while it is open to keep it. An orange dot on a tab says its layout changed and is not saved.
+The bar of tabs, at the foot of a phone and down the left of a wider screen, holds your pages: Home, Fields, Collect, Analyze, Sync and any you keep. Tap one to open it; tap the one open for its menu: **Modify layout** and **Close**. On a phone, swipe sideways anywhere on the page to go to the next. With **Wrap tabs when swiping** in **Settings**, a swipe past the last tab goes to the first. Drag a tab along the bar to move it (on a phone, hold it still first). A tab in italics is not kept: it stays at the end of the bar until another takes its place or you close the app on another tab; tap it while it is open to keep it. An orange dot on a tab says its layout changed and is not saved.
 
 **More**, always last, opens everything else: **Settings**, the docs, the backups, a widget on its own, a layout you saved, or **New layout**, which asks for a name and starts empty.
 
@@ -59,16 +59,16 @@ Each pane shows a widget, named in its title bar. Tap the name for its menu: **M
 
 ## Modify mode
 
-To change a layout, hold its open tab and let go without moving (or right-click it, press the menu key, or choose **Modify** in its menu). The page turns hatched and the widgets go dim and still: nothing logs or edits while you arrange. Every border is a handle to drag, each pane has **+** again, and **×** where it has one tab (a pane of several closes the tab in front from its menu), and the maximize square becomes a handle to move its bar to another edge. A pane's name now opens **Change Widget**, **Rename pane**, **Split** (an arrow each way), **Break out** (into a pane down a whole side), **Widget options ▸** and **Close pane**; holding a pane's name opens Change Widget too. The open tab's name opens **Change Widget**, **Split**, **Taller than the screen** and **Close tab**.
+To change a layout, hold its open tab and let go without moving (or right-click it, press the menu key, or choose **Modify layout** in its menu). The page turns hatched and the widgets go dim and still: nothing logs or edits while you arrange. Every border is a handle to drag, each pane has **+** again, and **×** where it has one tab (a pane of several closes the tab in front from its menu), and the maximize square becomes a handle to move its bar to another edge. A pane's name now opens **Change Widget**, **Rename pane**, **Split** (an arrow each way), **Break out** (into a pane down a whole side), **Widget options ▸** and **Close pane**; holding a pane's name opens Change Widget too. The open tab's name opens **Change Widget**, **Split**, **Taller than the screen** and **Close tab**.
 
 The tab you are changing has **↺** on its left and **✓** on its right, and the bar at the foot says **modify mode** between the same two:
 
-- **✓** (or Enter) applies the change on this device, across reloads. The tab wears an orange dot until its menu's **Save** writes it into the database, so every device you sync has it.
+- **✓** (or Enter) applies the change on this device, across reloads. The tab wears an orange dot until **Save** in modify mode writes it into the database, so every device you sync has it.
 - **↺** (or Escape) resets the page to how it was.
 
 To change one widget's pane alone, hold its name, or choose **Modify** in its menu. That pane wears **↺** and **✓** either side of its name, and everything else goes dim and still until you choose one.
 
-Outside modify mode, the open tab's menu holds **Save**, **Reset** or **Revert** (the versions saved before), **Factory default** for one datum ships, and **Save layout as**.
+Modify mode's toolbar, over the tabs and the command line, holds the rest: the layout's icon and name, a tap each to change them; its **⋯**, with **Input bar**, **Save layout as** and the tab's place on the bar; the version laid out, with an arrow back to the ones saved before, and **Factory default** for one datum ships; and **Save** and **Cancel**, or **Back** while nothing changed.
 
 ## The bar
 
