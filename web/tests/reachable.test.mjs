@@ -514,7 +514,7 @@ describe('the layout engine, by keyboard', () => {
 			assert.equal(await page.locator('.root-bar button.more:disabled').count(), 1, 'More is live in modify mode');
 			assert.deepEqual(
 				controls.filter((c) => c.what.endsWith('of the toolbar') || c.what.endsWith('of the bar')).map((c) => c.what),
-				['the change the icon of the toolbar', 'the rename the layout of the toolbar', 'the layout settings of the toolbar', 'the Back of the toolbar']
+				['the change the icon of the toolbar', 'the rename the layout of the toolbar', 'the layout settings of the toolbar', 'the Factory default of the toolbar', 'the Back of the toolbar']
 			);
 			assert.equal(await page.locator('button.faint').count(), 0, 'the margin handles are back (da-wjob)');
 			assert.ok(controls.some((c) => c.what === 'border'), 'the default layout has no draggable border');

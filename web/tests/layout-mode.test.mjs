@@ -419,6 +419,79 @@ describe('the toolbar', () => {
 		}, DESKTOP);
 	});
 
+	const shownVersion = (page) => modifyBar(page).locator('.pick .version').textContent();
+
+	// THE VERSION SELECTOR (da_wvwkgi0q), vividn, 2026-12-14: «show which version of the layout it is, with an
+	// arrow on the left side that lets you go back to previously saved versions … lay out the version for you to
+	// inspect above, and also changes the "save" button to be "revert"», and «a "factory default" button (only
+	// there for non custom layouts), that restores the default version for you to see without exiting modify mode».
+	test('← lays out the version saved before and Save reads Revert; Revert makes it the newest save', async () => {
+		await withApp(async ({ page, errors }) => {
+			await closeCustom(page);
+			await leaveLayoutMode(page, 'save');
+			const older = await titles(page);
+			await enterLayoutMode(page);
+			await page.getByRole('button', { name: 'close the tail pane' }).click();
+			await until(() => titles(page), (t) => JSON.stringify(t) !== JSON.stringify(older));
+			await leaveLayoutMode(page, 'save');
+			const newer = await titles(page);
+
+			await enterLayoutMode(page);
+			const newest = await until(() => shownVersion(page), (v) => /^v\d+$/.test(v ?? ''));
+			await modifyBar(page).getByRole('button', { name: 'an earlier version' }).click();
+			await until(() => titles(page), (t) => JSON.stringify(t) === JSON.stringify(older));
+			assert.notEqual(await shownVersion(page), newest);
+			assert.deepEqual(await exitsOf(page), ['Revert', 'Cancel']);
+			await modifyBar(page).getByRole('button', { name: 'a later version' }).click();
+			await until(() => titles(page), (t) => JSON.stringify(t) === JSON.stringify(newer));
+			assert.equal(await shownVersion(page), newest);
+
+			await modifyBar(page).getByRole('button', { name: 'an earlier version' }).click();
+			await until(() => exitsOf(page), (e) => e[0] === 'Revert');
+			await applyButton(page).click();
+			await mode(page).waitFor({ state: 'detached' });
+			assert.deepEqual(await titles(page), older);
+			const saved = await page.evaluate(async () => (await window.datum.layouts.loadLayout('main')).root);
+			const shown = await page.evaluate(() => window.datum.layout.current().root.tabs[0].content);
+			assert.equal(JSON.stringify(saved.tabs[0].content), JSON.stringify(shown), 'Revert did not save the version shown');
+			await enterLayoutMode(page);
+			await until(() => shownVersion(page), (v) => v !== null && v !== newest);
+			assert.deepEqual(errors, []);
+		}, DESKTOP);
+	});
+
+	test('Factory default lays out the shipped tree and stays in the mode, for Save to keep; a custom layout has none', async () => {
+		await withApp(async ({ page, errors }) => {
+			const shipped = await titles(page);
+			await closeCustom(page);
+			await leaveLayoutMode(page, 'save');
+			await enterLayoutMode(page);
+			await modifyBar(page).getByRole('button', { name: 'Factory default' }).click();
+			await until(() => titles(page), (t) => JSON.stringify(t) === JSON.stringify(shipped));
+			assert.equal(await isOn(page), true, 'it left the mode');
+			assert.equal(await shownVersion(page), 'factory');
+			await modifyBar(page).getByRole('button', { name: 'a later version' }).click();
+			await until(() => titles(page), (t) => !t.includes('custom'));
+			assert.match(await shownVersion(page), /^v\d+$/);
+			await modifyBar(page).getByRole('button', { name: 'Factory default' }).click();
+			await until(() => titles(page), (t) => JSON.stringify(t) === JSON.stringify(shipped));
+			assert.deepEqual(await exitsOf(page), ['Save', 'Cancel']);
+			await leaveLayoutMode(page, 'reset');
+			assert.ok(!(await titles(page)).includes('custom'), 'Cancel kept the factory default');
+
+			await enterLayoutMode(page);
+			await modifyBar(page).locator('.name-box').click();
+			await page.locator('dialog.ask input').fill('mine');
+			await page.locator('dialog.ask').getByRole('button', { name: 'rename' }).click();
+			await leaveLayoutMode(page, 'save');
+			await until(() => rootMenuButton(page).textContent(), (t) => t.includes('mine'));
+			await enterLayoutMode(page);
+			await until(() => shownVersion(page), (v) => /^v\d+$/.test(v ?? ''));
+			assert.equal(await modifyBar(page).getByRole('button', { name: 'Factory default' }).count(), 0);
+			assert.deepEqual(errors, []);
+		}, DESKTOP);
+	});
+
 	test('its ⋯ holds the rest: the tab’s modify acts, the input bar, Save layout as, Reorder, and Close tab last', async () => {
 		await withApp(async ({ page }) => {
 			await enterLayoutMode(page);

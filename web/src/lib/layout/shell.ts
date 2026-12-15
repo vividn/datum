@@ -136,6 +136,7 @@ import {
 	kitLayout,
 	listLayouts,
 	loadLayout,
+	loadVersion,
 	refreshKits,
 	restore as restoreSaved,
 	saveAs as saveAsSaved,
@@ -1282,6 +1283,19 @@ export async function restore(tabId: NodeId, version?: number): Promise<void> {
 	unmaximize();
 	baselines.update((b) => ({ ...b, [name]: baselineOf(saved) }));
 	await replaceCopies(name, saved);
+}
+
+/**
+ * `version` of the save laid out in every copy, or the newest save without one, and NOTHING written
+ * (da_wvwkgi0q): modify mode's version selector, to inspect. The baseline stays, so the copy differs
+ * from the save and Save, «Revert» there, makes it the newest.
+ */
+export async function showVersion(tabId: NodeId, version?: number): Promise<void> {
+	const name = copyOf(tabId)?.layout;
+	if (name === undefined) return;
+	const tree = await (version === undefined ? loadLayout(name) : loadVersion(name, version));
+	unmaximize();
+	await replaceCopies(name, tree);
 }
 
 /**

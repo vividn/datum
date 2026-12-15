@@ -280,6 +280,11 @@ export async function versions(name: string): Promise<{ version: number; modifyT
 	}));
 }
 
+/** The tree `version` of the save held, read and written nowhere: modify mode's version selector. */
+export async function loadVersion(name: string, version: number): Promise<Layout> {
+	return layoutOf(JSON.parse(await datum(...layoutHistoryArgv(name), '--version', String(version))));
+}
+
 /**
  * Back to `version`, or — without one — undo the last change, which after a
  * restore is the way forward again. Either way it is a new version, so

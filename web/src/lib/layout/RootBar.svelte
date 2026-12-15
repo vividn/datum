@@ -66,7 +66,7 @@
 	import { ALIASES, PHONE_WIDTH } from './defaults.js';
 	import { DESTINATIONS, ICONS, iconOf } from './icons.js';
 	import { labelOf } from './registry.js';
-	import { activate, close, keepTab, modified, openBlank, openPlace, previews, resetLayout, resetWidget, restore, save, saveAs, taken, unlikeShipped, versions } from './shell.js';
+	import { activate, close, keepTab, modified, openBlank, openPlace, previews, resetLayout, resetWidget, restore, save, saveAs, shippedTree, showVersion, taken, unlikeShipped, versions } from './shell.js';
 	import { reorders } from './reorder.js';
 	import { addEdge, moveTab, setRootKey, setTall } from './tree.js';
 	import type { BarEdge, Tab } from './types.js';
@@ -348,6 +348,38 @@
 			if (holds && id !== undefined) await (renamed !== null && renamed !== name ? saveAs(id, renamed) : save(id));
 			accept();
 		});
+
+	/**
+	 * THE VERSION SELECTOR (da_wvwkgi0q), left of the exits. vividn, 2026-12-14: «show which version of the
+	 * layout it is, with an arrow on the left side that lets you go back to previously saved versions. This
+	 * should lay out the version for you to inspect above, and also changes the "save" button to be
+	 * "revert"», and under it «a "factory default" button (only there for non custom layouts), that restores
+	 * the default version for you to see without exiting modify mode». Each is laid out and written nowhere
+	 * (`showVersion`, `resetLayout`): Save or Revert makes it the newest save, Cancel puts back what was.
+	 */
+	let saved: { version: number }[] = $state([]);
+	/** Which of `saved` is laid out: 0 the newest, or what the mode was entered on. */
+	let at = $state(0);
+	/** Factory default laid out, which is no saved version. */
+	let factory = $state(false);
+	$effect(() => {
+		const of = $editing && !$editing.pane && holds ? name : undefined;
+		at = 0;
+		factory = false;
+		saved = [];
+		if (of !== undefined) void versions(of).then((t) => void (name === of && (saved = t)), () => {});
+	});
+	const step = (by: number) =>
+		attempt(async () => {
+			const to = Math.max(at + by, 0);
+			if (id === undefined || !saved[to]) return;
+			await showVersion(id, to === 0 ? undefined : saved[to].version);
+			at = to;
+			factory = false;
+		});
+	const shipped = $derived(holds && name !== undefined && shippedTree(name) !== null);
+	const doFactory = () => attempt(async () => id !== undefined && (await resetLayout(id), (at = 0), (factory = true)));
+
 	const tools = $derived([
 		...arrange.slice(0, -1),
 		inputBar,
@@ -605,10 +637,22 @@
 			><span class="name">{renamed ?? wordOf(active)}</span><span class="pencil" aria-hidden="true">✎</span></button
 		>
 		<PaneMenu items={tools} look="badge" label="layout settings" title="layout settings" aria-label="layout settings">⋯</PaneMenu>
+		<span class="pick">
+			{#if saved.length}
+				<span class="steps">
+					<button type="button" class="control step" disabled={!saved[at + 1]} aria-label="an earlier version" title="lay out the version saved before" onclick={() => step(1)}>←</button>
+					<span class="version" title="the saved version laid out">{factory ? 'factory' : `v${saved[at].version}`}</span>
+					{#if at > 0 || factory}<button type="button" class="control step" aria-label="a later version" title="lay out the version saved after" onclick={() => step(-1)}>→</button>{/if}
+				</span>
+			{/if}
+			{#if shipped}
+				<button type="button" class="control factory" title="lay out the layout as datum ships it, to keep with Save" onclick={doFactory}>Factory default</button>
+			{/if}
+		</span>
 		<span class="exits">
 			{#if changed}
 				<button type="button" class="control exit save" use:act={'run'} bind:this={exitButton} title={holds ? 'save the changes (Enter)' : 'keep the changes on this device (Enter): a tab of no layout has nothing to save'} onclick={doLeave}
-					>{holds ? 'Save' : 'Done'}</button
+					>{!holds ? 'Done' : at > 0 ? 'Revert' : 'Save'}</button
 				>
 				<button type="button" class="control exit cancel" title="discard the changes (Escape)" onclick={discard}>Cancel</button>
 			{:else}
@@ -927,11 +971,37 @@
 		line-height: 1;
 	}
 
+	/* The version selector over Factory default, just left of the exits. */
+	.pick {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 2px;
+		margin-inline-start: auto;
+		font-size: 0.8rem;
+	}
+
+	.steps {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+
+	.step,
+	.factory {
+		padding: 0 0.4rem;
+		font-size: inherit;
+	}
+
+	.pick .version {
+		font-weight: 700;
+		color: var(--accent);
+	}
+
 	/* Save and Cancel, or Back, at its right. */
 	.exits {
 		display: flex;
 		gap: 6px;
-		margin-inline-start: auto;
 	}
 
 	.exit {

@@ -792,6 +792,9 @@ laid out the same way.
   a `⋯` with the rest of its settings, and Save and Cancel while something
   changed, Back alone while nothing has. Save or Enter writes the layout
   (a rename too, under the new name), Cancel, Back or Escape put it back.
+  Left of them the save's version: ← lays an earlier one out, Save reading
+  Revert, and «Factory default» under it a shipped tree, each written
+  nowhere until Save (`showVersion`, da_wvwkgi0q).
   Every widget is `inert` and dimmed meanwhile
   (TabBody's `still`), as are the other tabs and More, which only drag. A pane of several tabs has
   no `×`: its `⋯`'s Close tab closes one (da-k5hu5). ONE MODE AT TWO
