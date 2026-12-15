@@ -64,6 +64,11 @@
 	const demo = page.route.id === '/demo';
 	/** The root tab in front shows no input bar (Home's, da_ny50xf4t): the bar and its log are not drawn, and take no room. */
 	const inputless = $derived($layout.root.tabs[$layout.root.active]?.input === false);
+	/** A tab without the input bar has been in front: leaving it, the bar slides up into place (da_fnhwvum4). */
+	let rises = $state(false);
+	$effect(() => {
+		if (inputless) rises = true;
+	});
 
 	// The page's base color says which database it is (da-y992): a hue, a
 	// saturation and a lightness derived from the name (da-wikou), and every
@@ -186,7 +191,7 @@
 <div
 	class="shell"
 	class:inputless
-	style="--shown: {$shown}px; --log-height: {inputless ? 0 : $logHeight}px; --palette-room: {$commandsOpen && $setupCommands ? 1 : 0}"
+	style="--shown: {$shown}px; --log-height: {inputless ? 0 : $logHeight}px; --log-held: {$logHeight}px; --palette-room: {$commandsOpen && $setupCommands ? 1 : 0}"
 	data-glide-ends={$glideEnds}
 >
 	<!-- Behind a sheet beside the bar, all but the bar is inert (da-njt0f). -->
@@ -216,8 +221,8 @@
 			{/if}
 		</main>
 
-		<div class="veiled" class:gone={inputless} inert={$besideBar}><BarLog /></div>
-		<div class="veiled" class:gone={inputless}><PromptBar /></div>
+		<div class="veiled" class:gone={inputless} class:rises inert={$besideBar}><BarLog /></div>
+		<div class="veiled" class:gone={inputless} class:rises><PromptBar /></div>
 	</div>
 	<PlaceModal />
 </div>
@@ -323,10 +328,28 @@
 		}
 	}
 
-	/* No input bar (`inputless`): the dashboard is the whole page. */
+	/* No input bar (`inputless`): the dashboard is the whole page. A tab with the bar, behind it, is laid out
+	   short by the bar's room (`--input-spare`, TabBody.svelte), so it does not jump as it lands
+	   (da_fnhwvum4). */
 	.shell.inputless {
 		--bar-height: 0px;
 		--palette-over: 0px;
+		--input-spare: calc(var(--input-height) + var(--shown, 0px) + var(--bar-rule) + var(--log-held, 0px));
+	}
+
+	/* Leaving such a tab, the bar slides up into the room left for it, from under the page's foot (`.pages`
+	   clips it). vividn, 2026-12-14: «quickly 200ms but with some nice easing». A box out of `display: none`
+	   starts its animation, so this runs as the bar comes back and at no other time. */
+	@media (prefers-reduced-motion: no-preference) {
+		.veiled.rises > :global(*) {
+			animation: rise 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+		}
+	}
+
+	@keyframes rise {
+		from {
+			translate: 0 calc(var(--bar-height) + var(--log-height, 0px));
+		}
 	}
 
 	/* The page: the dashboard, the log, the bar. `overflow: hidden` and a
