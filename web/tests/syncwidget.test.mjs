@@ -26,6 +26,7 @@ import { startApp, stopApp, withApp } from './support/app.mjs';
 import { nativeCopy, withWallClock } from './support/sync.mjs';
 import { OPFS_DIR } from '../src/lib/databases.ts';
 import { until } from './support/until.mjs';
+import { dragged, taken } from './support/syncactions.mjs';
 
 before(startApp);
 after(stopApp);
@@ -210,9 +211,19 @@ describe('the sync widget', () => {
 					);
 					assert.match(await lines.nth(0).innerText(), /phone: sent 3/);
 					assert.match(await lines.nth(1).innerText(), /refused 1 .*1 waiting/);
+					// Two log lines select as one, a drag from the first's time to the second's text, and Back's label not at all (da_m8g7devf).
+					const two = await dragged(page, lines.nth(0).locator('time'), lines.nth(1).locator('span'));
+					assert.match(two, /phone: sent 3[\s\S]*refused 1/);
+					const backButton = page.locator(`${WIDGET} .logs`).getByRole('button', { name: 'Back' });
+					assert.equal(await taken(backButton), '', 'a button selects nothing');
 					assert.equal(await page.locator(`${WIDGET} .grid`).count(), 0, 'the logs are the whole widget');
 					await page.locator(`${WIDGET} .logs`).getByRole('button', { name: 'Back' }).click();
 					await page.locator(`${WIDGET} .grid`).waitFor();
+					// The connectivity lines and the device name select too (da_m8g7devf).
+					const linked = page.locator(`${WIDGET} .links li`);
+					assert.match(await dragged(page, linked.first(), linked.nth(1)), /online devic[\s\S]*direct connection/);
+					const name = page.locator(`${WIDGET} header .device`);
+					assert.equal((await dragged(page, name, name)).trim(), (await name.innerText()).trim());
 
 					// Fifteen minutes on, the newest error is older: no «!».
 					await app.clock.forward(15 * 60_000);

@@ -9,7 +9,7 @@ import test, { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, WIDGET } from './support/syncactions.mjs';
+import { DESKTOP, WIDGET, dragged, taken } from './support/syncactions.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -127,6 +127,11 @@ describe('the sync vault on datum.day', () => {
 				const row = page.locator(`${WIDGET} .actions.vault[data-store="s3"]`);
 				await row.waitFor();
 				assert.equal((await row.locator('.vault-is').innerText()).trim(), 'Vault: S3 bucket the-bucket at https://s3.example.test, under datum/');
+				// The vault's status selects; its Disconnect does not (da_m8g7devf).
+				const is = row.locator('.vault-is');
+				assert.match(await dragged(page, is, is), /Vault: S3 bucket the-bucket/);
+				const off = row.locator('button.disconnect-vault');
+				assert.equal(await taken(off), '');
 				await row.locator('button.disconnect-vault').click();
 				const dialog = page.locator('dialog.confirm');
 				assert.match(await dialog.innerText(), /forgotten in this browser, not ended: delete it at the provider/);

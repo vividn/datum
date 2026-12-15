@@ -1006,6 +1006,10 @@ lies ahead of now or behind it by the hour CI runs at, and an entry ahead echoes
 A web test that something draws at once counts animation frames from the press, not ms: one frame's cost is
 the runner's, and a loaded CI runner took 107 ms over a first-frame draw (`undo-instant.test.mjs`, da_tfuz42zy).
 
+A web test that drags to select text starts the drag on the text itself (`dragged` in `tests/support/syncactions.mjs`):
+one starting in a box's padding selected nothing, and one over a button presses it, so a label's unselectability is
+read as Ctrl+A reads it (`taken`, da_m8g7devf).
+
 ## Integration branches
 
 Work too big for one PR, many beads under one epic that should land on staging together, is built on a branch of

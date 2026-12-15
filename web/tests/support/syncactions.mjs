@@ -114,3 +114,26 @@ export async function deviceMenu(page, label) {
 	if ((await name.getAttribute('aria-expanded')) !== 'true') await name.click();
 	return page.locator(`${WIDGET} .grid .devmenu`);
 }
+
+/** What a mouse drag from the start of `from` to the end of `to` selects (da_m8g7devf); the selection cleared after. */
+export async function dragged(page, from, to) {
+	const [a, b] = [await from.boundingBox(), await to.boundingBox()];
+	await page.mouse.move(a.x + 1, a.y + a.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(b.x + b.width - 1, b.y + b.height / 2, { steps: 5 });
+	await page.mouse.up();
+	return page.evaluate(() => {
+		const text = String(getSelection());
+		getSelection().removeAllRanges();
+		return text;
+	});
+}
+
+/** What selecting all of `el` takes, as Ctrl+A would: nothing for a button (a drag over one would press it). */
+export const taken = (el) =>
+	el.evaluate((el) => {
+		getSelection().selectAllChildren(el);
+		const text = String(getSelection());
+		getSelection().removeAllRanges();
+		return text;
+	});

@@ -998,10 +998,10 @@
 						{#each card.words as line}<li>{line}</li>{/each}
 					</ul>
 				{:else if !approveRecords($approving)}
-					<p class="failure">Not an approve link: it carries no record.</p>
+					<p class="failure selectable">Not an approve link: it carries no record.</p>
 				{/if}
 				{#if approval.done}
-					<p class="done">{approval.done}</p>
+					<p class="done selectable">{approval.done}</p>
 				{:else if approval.code}
 					<p>This browser holds no copy of that chain’s database. Paste this at the prompt that asked:</p>
 					<code class="code selectable">{approval.code}</code>
@@ -1033,7 +1033,7 @@
 		{/if}
 		{#if loginSaid}
 			<section class="card login">
-				<p class="done">{loginSaid}</p>
+				<p class="done selectable">{loginSaid}</p>
 				<div class="actions">
 					<button type="button" class="command close" use:act={'show'} onclick={() => (loginSaid = null)}>Dismiss</button>
 				</div>
@@ -1042,7 +1042,7 @@
 		{#if joinedSaid && !$joining}
 			<section class="card join" data-db={db}>
 				<p class="head">Joined a sync chain</p>
-				<p class="done">{joinedSaid}</p>
+				<p class="done selectable">{joinedSaid}</p>
 				<div class="actions">
 					<button type="button" class="command close" use:act={'show'} onclick={() => (joinedSaid = null)}>Dismiss</button>
 				</div>
@@ -1075,12 +1075,12 @@
 						{#each joinSaid.words as line}<li>{line}</li>{/each}
 					</ul>
 					{#if join.done}
-						<p class="done">{join.done}</p>
+						<p class="done selectable">{join.done}</p>
 					{:else if busy}
 						<!-- A first join of years of history takes a while: it says how far it is (da-89ujs). -->
-						<p class="quiet joining" role="status">{joinProgress($syncStates[into]?.applying)}</p>
+						<p class="quiet joining selectable" role="status">{joinProgress($syncStates[into]?.applying)}</p>
 					{:else if joinSaid.refused}
-						<p class="failure">{joinSaid.refused}</p>
+						<p class="failure selectable">{joinSaid.refused}</p>
 					{:else if !joinSaid.other}
 						<label class="name"
 							>This device’s name <input
@@ -1109,7 +1109,7 @@
 			<!-- The sync logs (da_xjct6cm1): the whole widget, newest first, until Back. -->
 			<section class="logs" data-db={db}>
 				<div class="actions"><button type="button" class="command" use:act={'show'} onclick={() => (logsOpen = false)}>Back</button></div>
-				<ul>
+				<ul class="selectable">
 					{#each [...(ours?.log ?? [])].reverse() as l (l.at + l.text)}
 						<li class:failure-text={l.error}><time>{clockSecondsLabel(new Date(l.at))}</time> <span data-sync-trouble={l.trouble}>{l.text}</span></li>
 					{:else}
@@ -1127,7 +1127,7 @@
 					r="1.2"
 				/>{#if !network}<path d="M3 3l18 18" />{/if}</svg
 			>
-			<span class="me"><span class="device">{named}</span>{#if kept.user}<span class="user">@{kept.user}</span>{/if}</span>
+			<span class="me selectable"><span class="device">{named}</span>{#if kept.user}<span class="user">@{kept.user}</span>{/if}</span>
 			<!-- Rename, the relay and pause, in one sheet (da-yts41). -->
 			<button
 				type="button"
@@ -1143,7 +1143,7 @@
 				>sync logs{#if alarm}<span class="alarm" role="img" aria-label="an error in the last 15 minutes" title="an error in the last 15 minutes">!</span>{/if}</button
 			>
 		</header>
-		<ul class="links" data-db={db}>
+		<ul class="links selectable" data-db={db}>
 			<li class="relay" data-relay={relayIs}>
 				<!-- Green connected, red not, grey paused or off (da_xjct6cm1); why it is not is in the sync logs. -->
 				⤷ <span class="dot" role="img" aria-label="relay {relayIs}" title="relay {relayIs}" data-on={relayIs === 'connected' ? 'true' : relayIs === 'not connected' ? 'false' : 'idle'}></span>relay{relayIs === 'paused' || relayIs === 'off' ? ` ${relayIs}` : ''} →
@@ -1157,7 +1157,7 @@
 		<div class="actions account" data-signed={$account ? 'in' : 'out'}>
 			<svg class="head" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0z" /></svg>
 			{#if oneTap}
-				<span class="one-tap" role="status">{ONE_MORE_TAP}</span>
+				<span class="one-tap selectable" role="status">{ONE_MORE_TAP}</span>
 				<button type="button" class="command one-tap" use:act={'open'} onclick={oneTap.run}>Sign in with it</button>
 				<button type="button" class="command" use:act={'show'} onclick={oneTap.cancel}>cancel</button>
 			{:else if $account}
@@ -1165,14 +1165,14 @@
 				<!-- Signing out leaves the account's chains, or clears them: SignOut's alone, in a modal (da_2k5n0l1i, da_xjct6cm1). -->
 				<button type="button" class="command" use:act={'open'} aria-haspopup="dialog" disabled={busy} onclick={() => (signingOut = true)}>Sign out</button>
 				{#if offerOne}
-					<span class="one">Your sign-in passkey isn’t an admin passkey here: one passkey can do both</span>
+					<span class="one selectable">Your sign-in passkey isn’t an admin passkey here: one passkey can do both</span>
 					<button type="button" class="command make-one" use:act={'open'} disabled={busy} onclick={() => doing(movedToOne)}>Make one passkey for signing in and admin</button>
 					<button type="button" class="command" use:act={'show'} disabled={busy} onclick={notNowOne}>Not now</button>
 				{/if}
-				{#if signSaid}<span class="quiet sign-said" role="status">{signSaid}</span>{/if}
-				{#if oneSaid}<span class="quiet one-said" role="status">{oneSaid}</span>{/if}
+				{#if signSaid}<span class="quiet sign-said selectable" role="status">{signSaid}</span>{/if}
+				{#if oneSaid}<span class="quiet one-said selectable" role="status">{oneSaid}</span>{/if}
 				{#if lapsing}
-					<span class="lapsing">{lapsing}</span>
+					<span class="lapsing selectable">{lapsing}</span>
 					<button type="button" class="command renew" use:act={'open'} disabled={busy} onclick={renewRecord}>Renew with passkey</button>
 				{/if}
 			{:else}
@@ -1208,28 +1208,28 @@
 							<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => pause(cur as DbSync)}>{cur.paused ? 'Resume sync' : 'Pause sync'}</button>
 						{/if}
 					</div>
-					{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+					{#if failure}<p class="failure selectable" role="alert">{failure}</p>{/if}
 				</form>
 			</Sheet>
 		{/if}
 		{#if !cur.chain && cur.pending}
 			<!-- A join kept until a member admits this device: waiting, never an error (da-4qpwf). -->
-			<p class="quiet pending" class:failure={!!cur.pending.refused} data-pending={cur.pending.refused ? 'refused' : 'waiting'}>{pendingWords(cur.pending)}</p>
+			<p class="quiet pending selectable" class:failure={!!cur.pending.refused} data-pending={cur.pending.refused ? 'refused' : 'waiting'}>{pendingWords(cur.pending)}</p>
 		{/if}
 		{#if cur.this?.admitting}
 			<!-- Its admission came first and applies once the history before it has (da_baqj2fba). -->
-			<p class="quiet pending" data-pending="admitting">Waiting for a device to admit this one: it is listed, and its name is written once it is admitted.</p>
+			<p class="quiet pending selectable" data-pending="admitting">Waiting for a device to admit this one: it is listed, and its name is written once it is admitted.</p>
 		{/if}
 
 		{#each dbs as d (d.db)}
 			{#each d.notices ?? [] as n (n.subject + n.kind)}
-				<p class="notice" data-db={d.db}>
+				<p class="notice selectable" data-db={d.db}>
 					⚠ {d.db}: {n.text}
 					<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => ack(d.db, n)}>OK</button>
 				</p>
 			{/each}
 			{#each d.clock ?? [] as c (c.endpoint)}
-				<p class="notice clock" data-db={d.db}>⚠ {d.db}: {c.text}</p>
+				<p class="notice clock selectable" data-db={d.db}>⚠ {d.db}: {c.text}</p>
 			{/each}
 		{/each}
 		{#if grid && drawn.length}
@@ -1318,7 +1318,7 @@
 								{:else}not in it{/if}
 							</li>
 							{#if g.cell}<li class="last">{g.last?.synced ? `last synced ${when(g.last.synced)}, ${g.when === 'now' ? 'just now' : `${g.when} ago`}` : 'never synced'}</li>{/if}
-							{#if g.last?.error}<li class="failure-text">{g.last.error}</li>{/if}
+							{#if g.last?.error}<li class="failure-text selectable">{g.last.error}</li>{/if}
 							{#if g.grant}<li>{g.grant.text}</li>{/if}
 							{#if g.cell?.apart}<li>⚠ {g.cell.apart.words}</li>{/if}
 						</ul>
@@ -1336,7 +1336,7 @@
 									>
 								{/each}
 							</div>
-							{#if pair.why}<p class="quiet why">{pair.why}</p>{/if}
+							{#if pair.why}<p class="quiet why selectable">{pair.why}</p>{/if}
 						{/if}
 					</div>
 				{/if}
@@ -1380,11 +1380,11 @@
 								onclick={() => row.device && syncAll(row.device, add)}>Sync all</button
 							>
 						</div>
-						{#if changeWhy}<p class="quiet why" data-for="change">{change.length ? `Rename and Remove reach ${change.map((x) => x.db).join(', ')} alone. ` : 'Rename and Remove: '}{changeWhy}</p>{/if}
-						{#if addWhy}<p class="quiet why" data-for="all">{add.length ? `Sync all adds ${add.map((x) => x.db).join(', ')} alone. ` : 'Sync all: '}{addWhy}</p>{/if}
+						{#if changeWhy}<p class="quiet why selectable" data-for="change">{change.length ? `Rename and Remove reach ${change.map((x) => x.db).join(', ')} alone. ` : 'Rename and Remove: '}{changeWhy}</p>{/if}
+						{#if addWhy}<p class="quiet why selectable" data-for="all">{add.length ? `Sync all adds ${add.map((x) => x.db).join(', ')} alone. ` : 'Sync all: '}{addWhy}</p>{/if}
 					</div>
 				{/if}
-				{#if said}<p class="quiet said" role="status">{said}</p>{/if}
+				{#if said}<p class="quiet said selectable" role="status">{said}</p>{/if}
 			</section>
 		{/if}
 		<div class="actions add" data-db={db}>
@@ -1403,9 +1403,9 @@
 						{#if joined}
 							<p class="head joined">{joined.label} joined at {hm(Date.parse(joined.at))}.</p>
 						{:else if expired}
-							<p class="head expired">This invite expired at {offer.until}, unused.</p>
+							<p class="head expired selectable">This invite expired at {offer.until}, unused.</p>
 						{:else if !offer.relay}
-							<p class="head unreachable">This device has not reached its relay yet, so no other device can reach this invite. Check the connection and try again.</p>
+							<p class="head unreachable selectable">This device has not reached its relay yet, so no other device can reach this invite. Check the connection and try again.</p>
 						{:else}
 							<p class="head">
 								{offer.reader ? `Share read access to ${offer.db}: the other device reads it, writing nothing.` : `Share write access to ${offer.db}: the other device reads and writes it.`}
@@ -1463,8 +1463,8 @@
 						</div>
 					</form>
 				{/if}
-				{#if waiting}<p class="quiet waiting" role="status">{waiting}</p>{/if}
-				{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+				{#if waiting}<p class="quiet waiting selectable" role="status">{waiting}</p>{/if}
+				{#if failure}<p class="failure selectable" role="alert">{failure}</p>{/if}
 			</Sheet>
 		{/if}
 		<AiSheet {db} bind:open={aiOpen} ondone={() => void read()} />
@@ -1478,15 +1478,15 @@
 			}}
 		/>
 		<!-- While a sheet is open the failure is its own, said in it over the page. -->
-		{#if failure && !edit && !adding && !managing}<p class="failure" role="alert">{failure}</p>{/if}
-		{#if waiting && !adding}<p class="quiet waiting" role="status">{waiting}</p>{/if}
-		{#if vaultSaid}<p class="quiet vault-said" role="status">{vaultSaid}</p>{/if}
+		{#if failure && !edit && !adding && !managing}<p class="failure selectable" role="alert">{failure}</p>{/if}
+		{#if waiting && !adding}<p class="quiet waiting selectable" role="status">{waiting}</p>{/if}
+		{#if vaultSaid}<p class="quiet vault-said selectable" role="status">{vaultSaid}</p>{/if}
 
 		<!-- The sync vault's store (da-ogywr), named by its kind (da_71y0a87k), while one is kept: «Add Sync Vault» connects
 		     one (da_v9x8za8k). -->
 		{#if vault?.store}
 			<div class="actions vault" data-store={vault.store}>
-				<span class="vault-is">Vault: {vaultIs(vault)}</span>
+				<span class="vault-is selectable">Vault: {vaultIs(vault)}</span>
 				<button type="button" class="command disconnect-vault" use:act={'open'} disabled={busy} onclick={disconnectVault}>Disconnect {vault.store === 'dropbox' ? 'Dropbox' : 'vault'}</button>
 			</div>
 		{/if}
@@ -1494,7 +1494,7 @@
 		     which let's you do admin operations» (da_jo4qko08); with no admin, Manage offers to protect it. -->
 		{#if cur.chain}
 			<div class="actions protect" data-db={db} data-protected={cur.admins?.length ? 'yes' : 'no'}>
-				<span>{cur.admins?.length ? '✓ sync chain protected with your passkey' : '⚠ not protected: any device can add devices'}</span>
+				<span class="selectable">{cur.admins?.length ? '✓ sync chain protected with your passkey' : '⚠ not protected: any device can add devices'}</span>
 				<button type="button" class="command" use:act={'open'} onclick={() => (managing = true)}>Manage</button>
 			</div>
 			{#if managing}
@@ -1518,7 +1518,7 @@
 						{/if}
 					</div>
 					<p class="quiet">Remove a device, change what it may do or rename it: tap its name or its cell in the grid.</p>
-					{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+					{#if failure}<p class="failure selectable" role="alert">{failure}</p>{/if}
 				</Sheet>
 			{/if}
 		{/if}

@@ -110,7 +110,7 @@
 		{#if !plan}
 			<p class="quiet">Reading this device’s databases…</p>
 		{:else if stuck}
-			<p class="stuck" role="alert">
+			<p class="stuck selectable" role="alert">
 				No device of {stuck.dbs.join(', ')}’s sync chain could be reached to hear this one leave. Signing out anyway leaves without telling
 				them: the chain’s other devices keep listing this one as a member.
 			</p>
@@ -148,7 +148,7 @@
 							: 'This is the only device holding this account’s data: the vault keeps a copy'}
 					</p>
 				{/if}
-				{#if warned}<p class="warning" role="alert">WARNING: {many(warned)} {warned === 1 ? 'is' : 'are'} not synced and will be lost</p>{/if}
+				{#if warned}<p class="warning selectable" role="alert">WARNING: {many(warned)} {warned === 1 ? 'is' : 'are'} not synced and will be lost</p>{/if}
 				<p>
 					<button type="button" class="command" data-out="clear" use:act={'show'} disabled={busy} onclick={() => out(true, plan!.mine.map((m) => m.db))}
 						>Sign out and clear this device</button
@@ -157,7 +157,7 @@
 			{/if}
 		{/if}
 	{/if}
-	{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+	{#if failure}<p class="failure selectable" role="alert">{failure}</p>{/if}
 </section>
 
 <style>

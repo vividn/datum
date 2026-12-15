@@ -62,7 +62,7 @@
 		copied from one device to another. Where another of your devices has connected a vault, connect the same one here; any other
 		is refused.
 	</p>
-	{#if !chained}<p class="quiet unchained">{db} syncs with no other device yet: the vault serves its sync chain, so it waits until {db} is shared.</p>{/if}
+	{#if !chained}<p class="quiet unchained selectable">{db} syncs with no other device yet: the vault serves its sync chain, so it waits until {db} is shared.</p>{/if}
 	{#if !store}
 		<div class="actions stores">
 			<button type="button" class="command" data-store="dropbox" use:act={'show'} onclick={() => (store = 'dropbox')}>Dropbox</button>
@@ -106,7 +106,7 @@
 			</div>
 		</form>
 	{/if}
-	{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+	{#if failure}<p class="failure selectable" role="alert">{failure}</p>{/if}
 </Sheet>
 
 <style>
