@@ -53,8 +53,6 @@ function dropbox() {
 }
 
 const vault = async (app) => JSON.parse((await app.run(['sync', 'vault', '--json'])).stdout);
-/** The same, read across the page's leaving for Dropbox and coming back, when there is no page to ask yet. */
-const vaultSoon = (app) => vault(app).catch(() => ({}));
 
 describe('the sync vault on datum.day', () => {
 	test('«Add Sync Vault» runs the Allow screen by PKCE and keeps the grant in the CLI, and the widget’s Disconnect revokes it', async () => {
@@ -75,10 +73,10 @@ describe('the sync vault on datum.day', () => {
 				const sheet = page.locator('[data-add-vault]');
 				await sheet.locator('[data-store="dropbox"]').click();
 				await sheet.getByLabel('Dropbox app key').fill('the-app-key');
-				await sheet.getByRole('button', { name: 'Continue to Dropbox' }).click();
+				await app.returns(/\/sync\/dropbox\?/, () => sheet.getByRole('button', { name: 'Continue to Dropbox' }).click());
 
 				// Back on the page, the widget has exchanged the code and the CLI keeps the grant.
-				await until(() => vaultSoon(app), (v) => v.store === 'dropbox');
+				await until(() => vault(app), (v) => v.store === 'dropbox');
 				const v = await vault(app);
 				assert.equal(v.account_id, 'dbid:vault-test');
 				assert.ok(!JSON.stringify(v).includes('THE-REFRESH-TOKEN'), 'status shows no secret');

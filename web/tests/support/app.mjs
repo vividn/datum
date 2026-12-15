@@ -1671,6 +1671,16 @@ function app(page, errors, query, clean, internal) {
 		},
 
 		/**
+		 * A load the page starts itself (a click that leaves for another site and
+		 * comes back at `url`), waited for as a reload is: a return whose boot
+		 * sticks names what it waited on, where a poll saw only a page with no seam.
+		 */
+		async returns(url, act) {
+			await boot(page, () => Promise.all([page.waitForURL(url), act()]));
+			await countRuns(page);
+		},
+
+		/**
 		 * Bring `collect` to the front, and wait for its panes: the page a
 		 * first visit has behind `welcome` (da-u7vz8) — which every load is
 		 * for a browser that blocks the store.
