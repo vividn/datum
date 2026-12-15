@@ -281,6 +281,7 @@
 					{spec}
 					fields={$fields}
 					example={readFor.example ?? null}
+					opensOn={readFor.tab}
 					bind:dirty
 					bind:pending
 					bind:empty

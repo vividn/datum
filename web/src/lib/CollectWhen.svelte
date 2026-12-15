@@ -74,7 +74,11 @@
 	own glide, so its edge and the rows move together.
 -->
 <script module lang="ts">
-	import { pills } from './bar.js';
+	import { get } from 'svelte/store';
+	import { pills, selected } from './bar.js';
+	import { cursor, pointAt, type Cursor } from './cursor.js';
+
+	const MINUTE = 60_000;
 
 	export const MOMENT_ID = 'moment';
 	/**
@@ -93,22 +97,61 @@
 	function setAllday(on: boolean): void {
 		pills.update((all) => [...all.filter((p) => p.id !== ALLDAY_ID), ...(on ? [{ id: ALLDAY_ID, kind: 'allday', text: '-D' }] : [])]);
 	}
+
+	/**
+	 * What made a time once this section has moved it: a range keeps it, its
+	 * spelling, and an instant is no longer the dayview's click, which alone
+	 * the nowview centres on (da-nwf1h).
+	 */
+	const moved = (c: Cursor) => (c.span ? c.from : undefined);
+	/** A selection's length, which way it runs included. */
+	const lengthOf = (c: Cursor | null) => ({ span: c?.span, ahead: c?.ahead });
+	/** Where a selection is, without its length. */
+	const where = (c: Cursor) => (c.rel !== undefined ? { rel: c.rel, from: moved(c) } : { at: c.at, step: 1, from: moved(c) });
+
+	/** `−1m`, `−5m`: that much earlier, summing. */
+	export function earlier(by: number) {
+		const c = get(cursor);
+		if (c && c.rel === undefined) return pointAt({ at: new Date(+c.at - by * MINUTE), step: 1, ...lengthOf(c), from: moved(c) });
+		pointAt({ rel: (c?.rel ?? 0) + by, ...lengthOf(c), from: c?.from });
+	}
+	/** `1m`, `5m`: that much longer, summing, in place of `-m`. */
+	export function longer(by: number) {
+		setMoment(false);
+		const c = get(cursor);
+		pointAt({ ...(c ? where(c) : { rel: 0 }), span: (c?.span ?? 0) + by, ahead: c?.ahead });
+	}
+	/** Px of drag for the first minute. */
+	const JOG_PX = 6;
+	/** The minutes a drag of `dx` px is: a minute for every few pixels, faster the further it goes (da-axrdv). */
+	export const jogBy = (dx: number) => Math.sign(dx) * Math.round((Math.abs(dx) / JOG_PX) ** 1.4);
+	/**
+	 * A time or length dragged `by` minutes from where it was when the drag began (`was`, a time from now with
+	 * nothing chosen): collect's nudgers and the field page's (da_27n2qu6u).
+	 */
+	export function nudge(kind: 'time' | 'dur', c: Cursor, by: number): void {
+		// An entry selected, a time from now or none stays a shift, `-r -t ±N`: retime moves it from its own time (da_gtrprfpc).
+		if (kind === 'time' && c.rel !== undefined && get(selected).length) return pointAt({ rel: c.rel - by, ...lengthOf(c), from: c.from });
+		if (kind === 'time') return pointAt({ at: new Date(+c.at + by * MINUTE), ...lengthOf(c), from: moved(c) });
+		setMoment(false);
+		// One axis through none: left a length back from the time, right one forward from it.
+		const axis = (c.ahead ? -1 : 1) * (c.span ?? 0) - by;
+		pointAt({ ...where(c), span: Math.abs(axis), ahead: axis < 0 });
+	}
 </script>
 
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { get } from 'svelte/store';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import LengthArrow from './LengthArrow.svelte';
 	import PillChip from './Pill.svelte';
 	import TimePicker from './TimePicker.svelte';
 	import { act } from './act.js';
-	import { selected } from './bar.js';
 	import { now } from './clock.js';
 	import { CLICK_SLOP } from './inspect.js';
 	import { run } from './run.js';
 	import { lengthReadArgv, type Reads } from './calls.js';
-	import { SPAN_ID, cursor, lengthArg, pillSections, pointAt, pointed, type Cursor } from './cursor.js';
+	import { SPAN_ID, lengthArg, pillSections, pointed } from './cursor.js';
 
 	let {
 		disabled = false,
@@ -125,8 +168,10 @@
 		/** Open, or a clock alone (da-iunoo): the session's, as collect's zoom is. */
 		shown = false,
 		/** The clock tapped: whether it is open now, for the session to keep. */
-		onshown
-	}: { disabled?: boolean; side?: 'left' | 'right'; offset?: number; width?: number; reach?: number; noLength?: boolean; shown?: boolean; onshown?: (shown: boolean) => void } = $props();
+		onshown,
+		/** Opened with its options out beside the column: the field page's (da_27n2qu6u). */
+		wide = false
+	}: { disabled?: boolean; side?: 'left' | 'right'; offset?: number; width?: number; reach?: number; noLength?: boolean; shown?: boolean; onshown?: (shown: boolean) => void; wide?: boolean } = $props();
 	const lengthOff = $derived(disabled || noLength);
 
 	/**
@@ -147,7 +192,6 @@
 	}
 	const toggleShown = () => ((openedFor = false), setShown(!expanded));
 
-	const MINUTE = 60_000;
 	/**
 	 * The column's height, a little over its buttons' packed (da-3bm9x: 211px
 	 * measured; a phone's collect tab is 233px). A shorter section scrolls the
@@ -198,7 +242,7 @@
 	const OPTIONS_PX = 140;
 	const OPTIONS_DRAG_PX = 120;
 	/** Fully open: the time's and the dur's options out beside the column, each by its own button. */
-	let full = $state(false);
+	let full = $state(untrack(() => wide));
 	/** The options' buttons, as wide as both parts' (a grid's column): columned, the second column. */
 	let quickW = $state(0);
 	/** The options' padding and their columns' gap, as `.columned .options`'s. */
@@ -277,29 +321,6 @@
 		});
 	});
 
-	/**
-	 * What made a time once this section has moved it: a range keeps it, its
-	 * spelling, and an instant is no longer the dayview's click, which alone
-	 * the nowview centres on (da-nwf1h).
-	 */
-	const moved = (c: Cursor) => (c.span ? c.from : undefined);
-	/** A selection's length, which way it runs included. */
-	const lengthOf = (c: Cursor | null) => ({ span: c?.span, ahead: c?.ahead });
-	/** Where a selection is, without its length. */
-	const where = (c: Cursor) => (c.rel !== undefined ? { rel: c.rel, from: moved(c) } : { at: c.at, step: 1, from: moved(c) });
-
-	/** `−1m`, `−5m`: that much earlier, summing. */
-	function earlier(by: number) {
-		const c = get(cursor);
-		if (c && c.rel === undefined) return pointAt({ at: new Date(+c.at - by * MINUTE), step: 1, ...lengthOf(c), from: moved(c) });
-		pointAt({ rel: (c?.rel ?? 0) + by, ...lengthOf(c), from: c?.from });
-	}
-	/** `1m`, `5m`: that much longer, summing, in place of `-m`. */
-	function longer(by: number) {
-		setMoment(false);
-		const c = get(cursor);
-		pointAt({ ...(c ? where(c) : { rel: 0 }), span: (c?.span ?? 0) + by, ahead: c?.ahead });
-	}
 	/** No length: `-m`'s other face. */
 	function clearDur() {
 		setMoment(false);
@@ -456,8 +477,6 @@
 
 	// ---- a pill DRAGGED (da-axrdv) --------------------------------------
 
-	/** Px of drag for the first minute. */
-	const JOG_PX = 6;
 	let jog: { kind: 'time' | 'dur'; x: number; was: Cursor; moved: boolean } | null = null;
 	/**
 	 * The next click is the drag's own: set by a drag's lift, taken by that
@@ -496,15 +515,7 @@
 		const dx = e.clientX - jog.x;
 		if (!jog.moved && Math.abs(dx) < CLICK_SLOP) return;
 		jog.moved = true;
-		const by = Math.sign(dx) * Math.round((Math.abs(dx) / JOG_PX) ** 1.4);
-		const c = jog.was;
-		// An entry selected, a time from now or none stays a shift, `-r -t ±N`: retime moves it from its own time (da_gtrprfpc).
-		if (jog.kind === 'time' && c.rel !== undefined && get(selected).length) return pointAt({ rel: c.rel - by, ...lengthOf(c), from: c.from });
-		if (jog.kind === 'time') return pointAt({ at: new Date(+c.at + by * MINUTE), ...lengthOf(c), from: moved(c) });
-		setMoment(false);
-		// One axis through none: left a length back from the time, right one forward from it.
-		const axis = (c.ahead ? -1 : 1) * (c.span ?? 0) - by;
-		pointAt({ ...where(c), span: Math.abs(axis), ahead: axis < 0 });
+		nudge(jog.kind, jog.was, jogBy(dx));
 	}
 	function jogUp() {
 		jogged = !!jog?.moved;

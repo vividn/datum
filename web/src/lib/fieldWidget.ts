@@ -34,7 +34,7 @@ const FIELD = 'setup';
  * da-asgtm). Every set is a new object, which is what draws the form
  * afresh: a new field opened twice is an empty form twice.
  */
-export const editing = writable<{ field: string; verb?: Verb | null; example?: Example }>({ field: '' });
+export const editing = writable<{ field: string; verb?: Verb | null; example?: Example; tab?: 'basics' | 'data' | 'aliases' }>({ field: '' });
 
 /** The premade example whose preview has the setup widget's foot (SetupHome.svelte): kept across its mounts, and set by the fields widget's presets. */
 export const previewed = writable<string | null>(null);
@@ -92,13 +92,13 @@ export function answerField(result: RunResult | null): void {
 export async function openField(
 	field = '',
 	verb: Verb | null = null,
-	{ brought = false, example }: { brought?: boolean; example?: Example } = {}
+	{ brought = false, example, tab }: { brought?: boolean; example?: Example; tab?: 'basics' | 'data' | 'aliases' } = {}
 ): Promise<RunResult | null> {
 	answerField(null);
 	away.set(false);
 	// The bar's field pill is the widget's field (da-upig4): one naming another goes, and the widget mints its own once read.
 	if (get(fieldPill) !== (field || null)) setFieldPill(null);
-	editing.set({ field, verb, ...(example && { example }) });
+	editing.set({ field, verb, ...(example && { example }), ...(tab && { tab }) });
 	// A pane's tabs behind the front one stay mounted, hidden (TabBody.svelte): not in view.
 	const hosts = [...document.querySelectorAll(`.host[data-widget="${FIELD}"]`)];
 	if (hosts.some((host) => !host.closest('.tab-body.behind'))) return null;

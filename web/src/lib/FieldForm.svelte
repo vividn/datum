@@ -145,6 +145,8 @@
 		spec = null,
 		/** The example a new field's form opens filled with (the catalog's Configure), or none. */
 		example = null,
+		/** The tab it opens on (the field page's configure rows, da_27n2qu6u). */
+		opensOn = 'basics',
 		/** Whether it differs from what it opened as: what leaving it now would lose. */
 		dirty = $bindable(false),
 		/** A spec's edits as the save leaving it runs (da-hda4j), or null while there are none. */
@@ -176,6 +178,7 @@
 		fields?: FieldButton[];
 		spec?: Spec | null;
 		example?: Example | null;
+		opensOn?: 'basics' | 'data' | 'aliases';
 		dirty?: boolean;
 		pending?: Save | null;
 		empty?: boolean;
@@ -214,7 +217,7 @@
 	/** The field a bare state names an entry of (`state_lookup_field`), or none. */
 	let lookup = $state(opening?.state_lookup_field ?? '');
 	type Tab = 'basics' | 'data' | 'aliases';
-	let tab: Tab = $state('basics');
+	let tab: Tab = $state(untrack(() => opensOn));
 	let bar: HTMLElement | undefined = $state();
 	verb = opening?.verb ?? verb ?? 'occur';
 	// A record's data is on basics: it has no data tab (da-eh4dl).

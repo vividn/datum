@@ -8,9 +8,9 @@
 	a prebuilt thing exists while you're searching, we can show that in the list too. Under presets
 	header».
 
-	The line runs nothing: it narrows the list, and Enter presses the button. Every door is the setup
-	widget's (`openField`): none chosen, a name typed for manual setup, a field, or a preset's preview
-	(`previewed`). Nothing guesses a kind: vividn, «I wouldn't let the first log decide».
+	The line runs nothing: it narrows the list, and Enter presses the button. A field's row opens its own
+	page (FieldPage.svelte, da_27n2qu6u); every other door is the setup widget's (`openField`): none
+	chosen, a name typed for manual setup, an exact name, or a preset's preview (`previewed`). Nothing guesses a kind: vividn, «I wouldn't let the first log decide».
 -->
 <script lang="ts">
 	import { untrack } from 'svelte';
@@ -23,11 +23,19 @@
 	import { run } from '#lib/run.ts';
 	import { VERBS, type Example } from '#lib/track.ts';
 	import { fields } from './engine.js';
+	import FieldPage from './FieldPage.svelte';
 	import { read } from './SetupHome.svelte';
 
 	let { epoch = 0 }: { epoch?: number } = $props();
 
 	let typed = $state('');
+	/** The field whose own page is open (FieldPage.svelte, da_27n2qu6u), or none: the list. */
+	let page = $state<string | null>(null);
+	const paged = $derived(page === null ? undefined : $fields.find((f) => f.field === page));
+	// Its field gone (deleted, renamed), the list again, so a field of that name made later does not reopen it.
+	$effect(() => {
+		if (page !== null && !paged && $fields.length) page = null;
+	});
 	let tallies = $state.raw(new Map<string, Reads['tallyArgv'][number]>());
 	let examples = $state.raw<Example[]>([]);
 	read().then((p) => (examples = p?.examples ?? []));
@@ -48,14 +56,15 @@
 	/** The field the text names, whatever its case: its own spelling first. */
 	const exact = $derived(taken.has(q) ? q : all.find((f) => f.field.toLowerCase() === q.toLowerCase())?.field);
 
-	/** «on/off · 12 entries · 3 h ago»: the kind alone until the tally has read the field. */
-	function about(field: string, kind: string): string {
+	/** «12 entries · 3 h ago», or nothing until the tally has read the field. */
+	function counted(field: string): string {
 		const t = tallies.get(field);
 		const at = Date.parse(t?.last ?? '');
 		const last = Number.isNaN(at) ? '' : ` · ${ago(Math.max(0, (Date.now() - at) / 1000))} ago`;
-		const counted = t ? ` · ${t.count} ${t.count === 1 ? 'entry' : 'entries'}${last}` : '';
-		return `${kind === 'allday' ? 'all day' : kind}${counted}`;
+		return t ? `${t.count} ${t.count === 1 ? 'entry' : 'entries'}${last}` : '';
 	}
+	/** «on/off · 12 entries · 3 h ago»: the kind alone until the tally has read the field. */
+	const about = (field: string, kind: string) => [kind === 'allday' ? 'all day' : kind, counted(field)].filter(Boolean).join(' · ');
 	const verbOf = (e: Example) => VERBS.find((v) => v.verb === e.kind) ?? VERBS[0];
 
 	function track(): void {
@@ -69,37 +78,41 @@
 </script>
 
 <Pane title="fields">
-	<div class="fields">
-		<div class="list">
-			{#if q}<h4>your fields · {mine.length} of {all.length}</h4>{/if}
-			{#each mine as f (f.field)}
-				<button type="button" class="row" use:act={'open'} data-field={f.field} onclick={() => openField(f.field)}>
-					<span class="dot" style:background={f.color}></span>
-					<span><span class="name">{f.field}</span><span class="about">{about(f.field, f.shape.kind)}</span></span>
-				</button>
-			{/each}
-			{#if presets.length}
-				<h4>presets · {presets.length}</h4>
-				{#each presets as e (e.field)}
-					<button type="button" class="row" use:act={'open'} data-preset={e.field} onclick={() => preset(e)}>
-						<span class="dot glyph" style:color={e.color}>{e.symbol}</span>
-						<span><span class="name">{e.field}</span><span class="about">{verbOf(e).what} · {e.shows}</span></span>
+	{#if paged}
+		<FieldPage button={paged} about={counted(paged.field)} {epoch} onback={() => (page = null)} />
+	{:else}
+		<div class="fields">
+			<div class="list">
+				{#if q}<h4>your fields · {mine.length} of {all.length}</h4>{/if}
+				{#each mine as f (f.field)}
+					<button type="button" class="row" use:act={'show'} data-field={f.field} onclick={() => (page = f.field)}>
+						<span class="dot" style:background={f.color}></span>
+						<span><span class="name">{f.field}</span><span class="about">{about(f.field, f.shape.kind)}</span></span>
 					</button>
 				{/each}
-			{/if}
+				{#if presets.length}
+					<h4>presets · {presets.length}</h4>
+					{#each presets as e (e.field)}
+						<button type="button" class="row" use:act={'open'} data-preset={e.field} onclick={() => preset(e)}>
+							<span class="dot glyph" style:color={e.color}>{e.symbol}</span>
+							<span><span class="name">{e.field}</span><span class="about">{verbOf(e).what} · {e.shows}</span></span>
+						</button>
+					{/each}
+				{/if}
+			</div>
+			<button type="button" class="track" use:act={'open'} data-edit={exact} onclick={track}
+				>{!q ? 'Track something new' : exact ? `Edit ${exact}` : `Track ${q}`}</button
+			>
+			<input
+				class="filter"
+				type="search"
+				placeholder="or type what you want to track"
+				aria-label="filter fields"
+				bind:value={typed}
+				onkeydown={(e) => e.key === 'Enter' && track()}
+			/>
 		</div>
-		<button type="button" class="track" use:act={'open'} data-edit={exact} onclick={track}
-			>{!q ? 'Track something new' : exact ? `Edit ${exact}` : `Track ${q}`}</button
-		>
-		<input
-			class="filter"
-			type="search"
-			placeholder="or type what you want to track"
-			aria-label="filter fields"
-			bind:value={typed}
-			onkeydown={(e) => e.key === 'Enter' && track()}
-		/>
-	</div>
+	{/if}
 </Pane>
 
 <style>
