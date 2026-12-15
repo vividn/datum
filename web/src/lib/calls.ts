@@ -217,6 +217,11 @@ export function countArgv(): string[] {
 	return ['count'];
 }
 
+/** Each field's entries counted, with its latest `at` (the fields widget, da_efcuavj2). */
+export function tallyArgv(): string[] {
+	return ['count', '--group-by', 'field', '--json'];
+}
+
 export function leaveArgv(force = false): string[] {
 	return ['sync', 'chain', 'leave', ...(force ? ['--force'] : [])];
 }
@@ -683,6 +688,8 @@ export interface Reads {
 	showAllArgv: AllFieldsStats | FieldStats;
 	specShowArgv: Spec;
 	premadeArgv: Premade;
+	/** `last` is null where the field's entries are all timeless. */
+	tallyArgv: { key: string; count: number; last: string | null }[];
 	specHistoryArgv: SpecVersion[];
 	entriesHistoryArgv: EntryVersion[] | { versions: EntryVersion[] }[];
 	syncStatusArgv: SyncStatus;

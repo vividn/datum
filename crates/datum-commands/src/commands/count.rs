@@ -11,7 +11,7 @@ use crate::commands::time_bounds::parse_since;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CountResult {
     Total(usize),
-    Grouped(Vec<(String, usize)>),
+    Grouped(Vec<(String, usize, Option<String>)>),
 }
 
 pub fn compute_count(args: &CountArgs, db: &Db) -> Result<CountResult> {
@@ -22,7 +22,7 @@ pub fn compute_count(args: &CountArgs, db: &Db) -> Result<CountResult> {
         let mut rows = db.count_entries_grouped(&args.fields, col, since_utc)?;
         if col == GroupColumn::Client {
             let label = crate::commands::sync::client_labeller(db)?;
-            rows.iter_mut().for_each(|(k, _)| *k = label(k));
+            rows.iter_mut().for_each(|(k, ..)| *k = label(k));
         }
         return Ok(CountResult::Grouped(rows));
     }
@@ -42,14 +42,14 @@ pub fn count(args: CountArgs, db: &Db) -> Result<()> {
             println!("{}", serde_json::json!({ "count": n }));
         }
         (CountResult::Grouped(rows), false) => {
-            for (k, n) in rows {
+            for (k, n, _) in rows {
                 println!("{n}\t{k}");
             }
         }
         (CountResult::Grouped(rows), true) => {
             let arr: Vec<_> = rows
                 .iter()
-                .map(|(k, n)| serde_json::json!({ "key": k, "count": n }))
+                .map(|(k, n, last)| serde_json::json!({ "key": k, "count": n, "last": last }))
                 .collect();
             println!("{}", serde_json::Value::Array(arr));
         }

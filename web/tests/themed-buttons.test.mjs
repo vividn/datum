@@ -99,7 +99,7 @@ test('no button draws the browser default background, or white, in the shell, th
 			await leaveWidget(page, collect);
 
 			// The setup widget.
-			await rootTab(page, 'setup').click();
+			await page.evaluate(() => window.datum.shell.open('setup'));
 			await page.locator('section.pane[data-title="setup"]').waitFor();
 			await page.locator('.root-bar [role="tab"][aria-selected="true"][data-layout="setup"]').waitFor();
 			await look('setup');

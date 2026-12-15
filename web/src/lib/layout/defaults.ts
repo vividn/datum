@@ -288,6 +288,8 @@ export const BUILTIN: Record<string, (phone: boolean) => Layout> = {
 	stats: () => only('stats', 'stats'),
 	chart: () => only('chart', 'chart'),
 	fields: () => only('fields', 'widgetbar'),
+	// The Fields destination (da_efcuavj2): its widget has a line of its own, which runs nothing.
+	fieldlist: () => inputless(only('fieldlist', 'fieldlist')),
 	aliases: () => only('aliases', 'aliases'),
 	sync: () => commanding(only('sync', 'sync'), 'sync'),
 	help: () => only('help', 'help'),
@@ -422,6 +424,10 @@ const NEW_DEFAULTS: NewDefault[] = [
 	{
 		tabs: ['welcome', 'sync'],
 		text: 'The tabs are a bar of destinations now, at the foot of a phone and down the side of a wider screen: Home, Fields, Collect, Analyze and a new one, Sync, then More, which opens everything else. Home has no command line. The gear is gone: what it held is in Settings, under More.'
+	},
+	{
+		tabs: ['fieldlist'],
+		text: 'Fields lists every field, alphabetical, with how many entries each has and when the last was. Track something new, at its foot, opens setup; type under it to find a field or a preset.'
 	}
 ];
 

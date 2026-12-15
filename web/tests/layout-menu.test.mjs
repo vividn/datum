@@ -188,6 +188,7 @@ describe('the menu the title opens', () => {
 				'stats',
 				'chart',
 				'collect',
+				'fields',
 				'aliases',
 				'sync',
 				'help',

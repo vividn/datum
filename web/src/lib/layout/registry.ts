@@ -65,6 +65,7 @@ import { currentDb } from '#lib/database.ts';
 import { DEFAULT_STATS, type StatsRange } from '#lib/stats.ts';
 import { BUCKETS, DEFAULT_CHART, FIELDS_OFFER, RANGES, SHOWS, chartSettings, keysOffer } from '#lib/chart.ts';
 import AliasesWidget from './AliasesWidget.svelte';
+import FieldsWidget from './FieldsWidget.svelte';
 import ChartWidget from './ChartWidget.svelte';
 import BackupsWidget from './BackupsWidget.svelte';
 import ConflictsWidget from './ConflictsWidget.svelte';
@@ -857,6 +858,21 @@ Each tap runs a command, said the shortest way the field's aliases allow: \`F\` 
 		legible: FIELDS_LEGIBLE
 	},
 	// The aliases widget (da-x6yj): every alias, listed.
+	// The fields widget (da_efcuavj2), the Fields destination. Legible at two rows, the button and the line.
+	fieldlist: {
+		meta: meta('fieldlist', 'fields'),
+		component: FieldsWidget,
+		guide: `Every field, alphabetical: its color, its name, its kind, how many entries it has and when the last was. Tap one to open it in setup.
+
+## Tracking something new
+
+**Track something new**, at the foot, opens setup to choose what to track. Type in the line under it and the list narrows to the fields whose names hold what you typed, with the presets that do under **presets**; the button reads **Track** and what you typed, which opens setup on a new field of that name, or **Edit** where it is a field's name. Tap a preset to see it in setup. The line runs no command.`,
+		tour: [
+			{ at: WHOLE, say: 'Every field, alphabetical, with how many entries it has and when the last was. Tap one to open it.' },
+			{ at: 'button.track', say: 'Track something new opens setup. Type under it to narrow the list, or to name the field.' }
+		],
+		legible: { width: 200, height: 190 }
+	},
 	aliases: {
 		meta: meta('aliases', 'aliases'),
 		component: AliasesWidget,

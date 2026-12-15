@@ -35,7 +35,7 @@ async function pick(page, label, name) {
 
 test('a first visit’s third tab reads «Collect», holding the layout `collect` and its collect widget', async () => {
 	await withApp(async ({ page }) => {
-		await until(() => rootTabs(page), (t) => t.join() === 'Home,Fields,Collect,Analyze');
+		await until(() => rootTabs(page), (t) => t.join() === 'Home,setup,Collect,Analyze');
 		assert.deepEqual(await rootIds(page), ['welcome', 'setup', 'collect', 'dayview']);
 		assert.ok((await titles(page)).includes('collect'), 'the widget is still titled collect');
 	}, { ...DESKTOP, home: ON_COLLECT, desk: null });

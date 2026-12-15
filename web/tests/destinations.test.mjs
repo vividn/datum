@@ -73,7 +73,7 @@ test("a device's own root tabs stay on the bar, and it is given Sync after dayvi
 	withApp(
 		async ({ page }) => {
 			await until(() => openList(page), (names) => names?.includes('sync'));
-			assert.deepEqual(await openList(page), ['main', 'welcome', 'setup', 'collect', 'dayview', 'sync', 'nowview']);
+			assert.deepEqual(await openList(page), ['main', 'welcome', 'fieldlist', 'setup', 'collect', 'dayview', 'sync', 'nowview']);
 			assert.equal((await bar(page)).at(-1), 'More');
 		},
 		{

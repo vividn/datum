@@ -181,8 +181,8 @@ const withLessons = ({ names, active }: RootState): RootState => {
 
 /**
  * The root bar a fresh install shows (da-u7vz8), `welcome` in front: what
- * datum is, the setup widget to choose what to track in, its examples
- * under it (da-asgtm), `collect`, the page
+ * datum is, the fields widget, every field and the door to setup
+ * (da_efcuavj2), `collect`, the page
  * to log on — which is what a first visit opened alone before, as `mobile`
  * on a phone (da-shzs) and `main` elsewhere — and `dayview`, the day strip
  * alone (da-uzi5x), and `sync` (da_ny50xf4t): the destinations Home, Fields, Collect, Analyze and Sync. A
@@ -192,7 +192,7 @@ const withLessons = ({ names, active }: RootState): RootState => {
 const fresh = (): RootState =>
 	currentDb() === TUTORIAL_DB
 		? { names: lessons(), active: 0 }
-		: { names: ['welcome', 'setup', 'collect', 'dayview', 'sync'], active: 0 };
+		: { names: ['welcome', 'fieldlist', 'collect', 'dayview', 'sync'], active: 0 };
 
 /**
  * This DEVICE, in the word a layout's `designedFor` uses: decided ONCE, by

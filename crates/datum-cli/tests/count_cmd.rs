@@ -76,8 +76,8 @@ fn count_group_by_state_aggregates_per_value() {
         other => panic!("expected Grouped, got {other:?}"),
     };
     // Ordered by count DESC, then key ASC.
-    assert_eq!(rows[0], ("\"good\"".to_string(), 2));
-    assert_eq!(rows[1], ("\"bad\"".to_string(), 1));
+    assert_eq!((&rows[0].0, rows[0].1), (&"\"good\"".to_string(), 2));
+    assert_eq!((&rows[1].0, rows[1].1), (&"\"bad\"".to_string(), 1));
 }
 
 #[test]
@@ -216,6 +216,32 @@ fn count_since_accepts_rfc3339_datetime() {
     assert_eq!(result, CountResult::Total(1));
 }
 
+/// Each group carries its latest `at`, which datum.day's fields widget
+/// shows as a field's last entry; a timeless group has none.
+#[test]
+fn count_group_by_field_carries_each_latest_at() {
+    let db = fresh_db();
+    let [older, newer] = [3, 1].map(|d| Utc::now() - Duration::days(d));
+    for at in [newer, older] {
+        entry_builder("coffee")
+            .state(json!(1))
+            .time_start_utc(at)
+            .insert(&db);
+    }
+    run_cli(&["record", "book", "dune"], &db).unwrap();
+    let args = CountArgs {
+        group_by: Some("field".to_string()),
+        ..CountArgs::default()
+    };
+    let CountResult::Grouped(rows) = compute_count(&args, &db).unwrap() else {
+        panic!("expected Grouped");
+    };
+    let last = |f: &str| rows.iter().find(|r| r.0 == f).unwrap().2.clone();
+    let coffee = chrono::DateTime::parse_from_rfc3339(&last("coffee").unwrap()).unwrap();
+    assert_eq!(coffee.timestamp(), newer.timestamp());
+    assert_eq!(last("book"), None);
+}
+
 #[test]
 fn count_cli_dispatch_smoke_test() {
     // The string-level dispatch path must accept `datum count [field]`.
@@ -256,9 +282,10 @@ fn count_leaves_flag_markers_and_meta_notes_out() {
             group_by: Some("state".to_string()),
             ..CountArgs::default()
         };
-        assert_eq!(
-            compute_count(&by_state, db).unwrap(),
-            CountResult::Grouped(vec![("\"good\"".into(), 1), ("\"tired\"".into(), 1)])
-        );
+        let CountResult::Grouped(rows) = compute_count(&by_state, db).unwrap() else {
+            panic!("expected Grouped");
+        };
+        let keys: Vec<_> = rows.into_iter().map(|(k, n, _)| (k, n)).collect();
+        assert_eq!(keys, vec![("\"good\"".into(), 1), ("\"tired\"".into(), 1)]);
     }
 }

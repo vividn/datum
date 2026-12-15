@@ -1261,5 +1261,7 @@ against what the native `datum` binary stored for the same argv, and
 after masking hids and write times. Both are hard assertions: the browser
 runs the CLI, so there is nothing for an exemption to excuse. No other test
 quotes copy: it checks what the words do, and a refusal for the fact it names
-(`docs/web-conventions.md` rule 22, da-cqhk5). Needs a headless browser once: `npx
+(`docs/web-conventions.md` rule 22, da-cqhk5). A widget's `.host` is classed by its TITLE (`titleOf`) and
+`data-widget` names its kind: find one titled like another kind (`fieldlist`, titled fields) by
+`.host[data-widget="<kind>"]`. Needs a headless browser once: `npx
 playwright install --only-shell chromium`.

@@ -37,7 +37,7 @@ import { relayed, startRelay, withWallClock } from './support/sync.mjs';
 before(startApp);
 after(stopApp);
 
-const FIRST = ['welcome', 'setup', 'collect', 'dayview', 'sync'];
+const FIRST = ['welcome', 'fieldlist', 'collect', 'dayview', 'sync'];
 /** What those tabs read: each a destination's word (da_ny50xf4t). */
 const SHOWN = ['Home', 'Fields', 'Collect', 'Analyze', 'Account & Sync'];
 const FRESH_DESKTOP = { ...DESKTOP, home: null, desk: null };
@@ -62,7 +62,7 @@ describe('a first visit', () => {
 		['a desktop', FRESH_DESKTOP, ['dayview', 'tail', 'collect', 'nowview', 'stats']],
 		['a phone', FRESH_PHONE, ['tail', 'nowview', 'collect']]
 	])
-		test(`${what} opens welcome · setup · collect on welcome; setup is the setup widget; collect is the page it opened before`, async () => {
+		test(`${what} opens welcome · fields · collect on welcome; fields opens the setup widget; collect is the page it opened before`, async () => {
 			await withApp(async (app) => {
 				const { page } = app;
 				assert.deepEqual(await rootNames(page), FIRST);
@@ -73,12 +73,15 @@ describe('a first visit', () => {
 				assert.equal(await page.locator('.root-bar [role="tab"].modified').count(), 0);
 				assert.equal(await page.locator('dialog.confirm').count(), 0);
 
-				await rootTab(page, 'setup').click();
-				await until(() => front(page), ([name]) => name === 'setup');
-				assert.deepEqual(await front(page), ['setup', 'setup']);
-				// The setup widget, on a new field.
-				await page.locator('.host.setup .field-form button.track-something').waitFor();
-				assert.deepEqual(await rootNames(page), FIRST);
+				await rootTab(page, 'fieldlist').click();
+				await until(() => front(page), ([name]) => name === 'fieldlist');
+				// Its button opens the setup widget, on a new field.
+				await page.locator('.host[data-widget="fieldlist"] button.track').click();
+				await page.locator(':is(dialog.sheet[data-place="setup"], section.pane[data-title="setup"]) .field-form button.track-something').waitFor();
+				// Left, as a phone's place or a desktop's modal: its tab once the strip has landed on it.
+				await settled(page);
+				await page.evaluate(() => window.datum.shell.leavePlace());
+				await until(() => front(page), ([name]) => name === 'fieldlist');
 
 				await rootTab(page, 'collect').click();
 				await until(() => front(page), ([name]) => name === 'collect');
@@ -385,27 +388,27 @@ describe('a first visit', () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			await manageRoot(page, 'Close tab');
-			await until(() => rootNames(page), (names) => names.join() === 'setup,collect,dayview,sync');
-			assert.deepEqual(await front(page), ['setup', 'setup']);
+			await until(() => rootNames(page), (names) => names.join() === 'fieldlist,collect,dayview,sync');
+			assert.deepEqual(await front(page), ['fieldlist', 'fieldlist']);
 
 			await app.reload();
-			assert.deepEqual(await rootNames(page), ['setup', 'collect', 'dayview', 'sync']);
+			assert.deepEqual(await rootNames(page), ['fieldlist', 'collect', 'dayview', 'sync']);
 
 			// More opens it as a place, last on the bar (da_ny50xf4t, da_1519fev6), and a tap on it there keeps it.
 			await more(page, 'welcome');
-			await until(() => rootNames(page), (names) => names.join() === 'setup,collect,dayview,sync,welcome');
+			await until(() => rootNames(page), (names) => names.join() === 'fieldlist,collect,dayview,sync,welcome');
 			await page.locator('.host.welcome .home nav').waitFor();
 			await settled(page);
 			await keepRoot(page);
-			await page.evaluate(() => window.datum.shell.open('setup'));
-			await until(() => front(page), ([name]) => name === 'setup');
-			assert.deepEqual(await rootNames(page), ['setup', 'collect', 'dayview', 'sync', 'welcome']);
+			await page.evaluate(() => window.datum.shell.open('fieldlist'));
+			await until(() => front(page), ([name]) => name === 'fieldlist');
+			assert.deepEqual(await rootNames(page), ['fieldlist', 'collect', 'dayview', 'sync', 'welcome']);
 
 			// And collect, which is no widget kind, comes back from it too.
 			await page.evaluate(() => window.datum.shell.close(1));
-			await until(() => rootNames(page), (names) => names.join() === 'setup,dayview,sync,welcome');
+			await until(() => rootNames(page), (names) => names.join() === 'fieldlist,dayview,sync,welcome');
 			await more(page, 'collection');
-			await until(() => rootNames(page), (names) => names.join() === 'setup,dayview,sync,welcome,collect');
+			await until(() => rootNames(page), (names) => names.join() === 'fieldlist,dayview,sync,welcome,collect');
 			assert.deepEqual(app.errors, []);
 		}, FRESH_DESKTOP);
 	});
@@ -473,8 +476,9 @@ describe('a device that has been here', () => {
 
 // da-rgyq8, vividn: an early user «suggested we call it "setup" widget and I would
 // agree». What the app ships says «Track» nowhere but as the verb of the
-// sentence that says what datum is (Help's front page, HelpWidget.svelte) and of Settings' «Track timezone» (da-yw6o2,
-// vividn's word for it): no title, button, tab or help of the widget. The docs the
+// sentence that says what datum is (Help's front page, HelpWidget.svelte), of Settings' «Track timezone» (da-yw6o2,
+// vividn's word for it) and of the fields widget's button, «Track something new» and «Track <typed>» (da_efcuavj2, vividn's
+// words for it): no title, button, tab or help of the widget. The docs the
 // docs widget bundles (da-0d8l6) are the repo's `docs/` as written, not the app's
 // words, so a chunk that is one (it holds a doc's title line) is not read.
 test('the built app says «Track» only as a verb', () => {
@@ -487,7 +491,7 @@ test('the built app says «Track» only as a verb', () => {
 		.filter((f) => /\.(js|html)$/.test(f))
 		.map((f) => readFileSync(join(build, f), 'utf8'))
 		.filter((text) => !titles.some((title) => text.includes(title)))
-		.flatMap((text) => text.match(/\bTrack\b(?! timezone).{0,20}/g) ?? []);
+		.flatMap((text) => text.match(/\bTrack\b(?! timezone| something new|\*\*| \$\{).{0,20}/g) ?? []);
 	assert.deepEqual([...new Set(said)], ['Track what matters to you']);
 });
 

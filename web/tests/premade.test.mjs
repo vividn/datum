@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { File as MemFile, OpenFile, WASI } from '../src/lib/vendor/browser_wasi_shim/index.js';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, PHONE, rootTab } from './support/layout.mjs';
+import { DESKTOP, PHONE } from './support/layout.mjs';
 import { FIELD_FORM, NAMING, PANEL, declared, fieldNamed, leaveField, nameField, setupCommand } from './support/field.mjs';
 import { resolveLibAsSource } from './support/libhook.mjs';
 import { exec } from './support/process.mjs';
@@ -63,7 +63,7 @@ const drawn = (page, field) => page.locator(`${PREVIEW} .band svg g.field[data-f
 
 /** The setup tab, from a first visit's welcome, its catalog read. */
 async function toSetup(page) {
-	await rootTab(page, 'setup').click();
+	await page.evaluate(() => window.datum.shell.open('setup'));
 	await until(() => front(page), (name) => name === 'setup');
 	await page.locator(`${SETUP} [data-example]`).first().waitFor();
 }

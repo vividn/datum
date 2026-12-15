@@ -35,7 +35,7 @@
 
 	/** premade.toml, read once a session; a refusal is read again by the next mount. */
 	let catalog: Promise<Premade | null> | undefined;
-	function read(): Promise<Premade | null> {
+	export function read(): Promise<Premade | null> {
 		catalog ??= run(premadeArgv())
 			.then((r) => (r.code === 0 ? (JSON.parse(r.stdout) as Premade) : null))
 			.catch(() => null);
@@ -44,14 +44,13 @@
 			return premade;
 		});
 	}
-	/** The example the preview was on, for the way back from Configure: the session's, whatever the database, as the catalog is. */
-	let kept: string | null = null;
 </script>
 
 <script lang="ts">
 	import { act } from '#lib/act.ts';
 	import { confirm } from '#lib/confirm.ts';
-	import { openField } from '#lib/fieldWidget.ts';
+	import { untrack } from 'svelte';
+	import { openField, previewed } from '#lib/fieldWidget.ts';
 	import { inlineSvg } from '#lib/svgSafe.ts';
 	import { begin } from '#lib/tour.ts';
 	import { bandArgv } from '#lib/calls.ts';
@@ -68,18 +67,21 @@
 	const themes = $derived((premade?.themes ?? []).map((theme) => ({ theme, examples: premade!.examples.filter((e) => e.theme === theme) })));
 	const taken = $derived(new Set($fields.map((f) => f.field)));
 
-	let picked = $state(kept);
 	/** The options: a choice (lbs or kg), the kind (0 the example's own, i its `as[i - 1]`), its labels shown. */
 	let choice: string | undefined = $state();
 	let variant = $state(0);
 	let labelled = $state(true);
-	const shown = $derived(premade?.examples.find((e) => e.field === picked));
+	const shown = $derived(premade?.examples.find((e) => e.field === $previewed));
+	// Each example opens on its own options, picked here or by the fields widget.
+	$effect.pre(() => {
+		void $previewed;
+		untrack(() => ([choice, variant, labelled] = [undefined, 0, true]));
+	});
 	$effect.pre(() => void (previewing = !!shown));
 
 	/** `e`'s preview opened, or closed when it is the one open. */
 	function pick(e: Example): void {
-		picked = kept = picked === e.field ? null : e.field;
-		[choice, variant, labelled] = [undefined, 0, true];
+		$previewed = $previewed === e.field ? null : e.field;
 	}
 	/** The choice made, or the file's first, its default. */
 	const choiceOf = (e: Example) => choice ?? Object.keys(e.choices ?? {})[0];
@@ -130,7 +132,7 @@
 		const result = await press([...specArgv(shaped(e).spec), '--track']);
 		if (result.code !== 0) return;
 		// The preview goes with it: setup stays mounted behind collect (da-ebz6k).
-		picked = kept = null;
+		$previewed = null;
 		await open('collect');
 		if (first) void begin(e.field);
 	}

@@ -1,0 +1,104 @@
+// The fields widget (da_efcuavj2), the Fields destination: every field alphabetical with its count and
+// last entry, a line that filters and runs nothing, presets under their header, and the one button at the
+// foot, each of whose words opens the setup widget its own way.
+
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { startApp, stopApp, withApp } from './support/app.mjs';
+import { fieldNamed, leaveField } from './support/field.mjs';
+import { PHONE, settled } from './support/layout.mjs';
+import { until } from './support/until.mjs';
+
+before(startApp);
+after(stopApp);
+
+const W = '.host[data-widget="fieldlist"]';
+
+test('every field alphabetical, its count and last entry; the line filters and runs nothing; each button opens setup', async () => {
+	await withApp(
+		async (app) => {
+			const { page } = app;
+			// The tally held: until it answers, a row claims no count.
+			await page.evaluate(async () => {
+				await window.datum.runQuiet(['tail']);
+				window.__tally = new Promise((r) => (window.__releaseTally = r));
+				const previous = window.datum.setRunner((argv, ...rest) =>
+					argv[0] === 'count' ? window.__tally.then(() => previous(argv, ...rest)) : previous(argv, ...rest)
+				);
+			});
+			for (const argv of [
+				['switch', 'mood', 'happy', '-y', '-t', '08:00'],
+				['moment', 'coffee', '-yy', '-t', '09:00'],
+				['moment', 'coffee', '-y', '-t', '09:00'],
+				['start', 'reading', '-y', '-t', '20:00']
+			])
+				await app.run(argv);
+			await app.redraw();
+			const rows = page.locator(`${W} button.row[data-field]`);
+			await page.locator(`${W} button.row[data-field="reading"]`).waitFor();
+			assert.deepEqual(await rows.evaluateAll((all) => all.map((b) => b.dataset.field)), ['coffee', 'mood', 'reading']);
+			const about = (f) => page.locator(`${W} button.row[data-field="${f}"] .about`).innerText();
+			assert.equal(await about('coffee'), 'moment', 'a count shown before the tally read it');
+			await page.evaluate(() => window.__releaseTally());
+			await until(() => about('coffee'), (t) => /\d/.test(t));
+			// The kind, the count and how long ago the last was (a day and some hours, at the held clock).
+			assert.deepEqual((await about('coffee')).match(/^moment\D+(\d+)\D+(\d+)/)?.slice(1), ['2', '1']);
+			assert.deepEqual((await about('mood')).match(/^change\D+(\d+)\D+(\d+)/)?.slice(1), ['1', '1']);
+
+			const front = () => page.evaluate(() => window.datum.layout.current().root.tabs[window.datum.layout.current().root.active].layout);
+			// Left once the strip has landed on setup: a leave mid-slide is undone by the slide's end.
+			const back = async () => {
+				await settled(page);
+				await leaveField(page);
+				await until(front, (name) => name === 'fieldlist');
+			};
+			const button = page.locator(`${W} button.track`);
+			const line = page.locator(`${W} input.filter`);
+			const empty = await button.innerText();
+
+			// Typing narrows, under its header, and lists the presets holding it that are not tracked.
+			const seen = await app.spyOnRunner();
+			await line.fill('co');
+			assert.deepEqual(await rows.evaluateAll((all) => all.map((b) => b.dataset.field)), ['coffee']);
+			assert.deepEqual(await page.locator(`${W} h4`).allInnerTexts().then((h) => h.map((t) => t.match(/\d+/g).join())), ['1,3', '1']);
+			assert.deepEqual(await page.locator(`${W} [data-preset]`).evaluateAll((all) => all.map((b) => b.dataset.preset)), ['alcohol']);
+			assert.match(await button.innerText(), /\bco$/);
+			assert.equal(await button.getAttribute('data-edit'), null);
+			await line.press('Escape');
+			await app.idle();
+			assert.deepEqual(await seen(), [], 'the line ran a command');
+
+			// An exact name edits it, whatever its case.
+			await line.fill('Mood');
+			assert.match(await button.innerText(), /\bmood$/);
+			assert.equal(await button.getAttribute('data-edit'), 'mood');
+			await button.click();
+			await until(() => fieldNamed(page), (f) => f === 'mood');
+			await back();
+
+			// A name of no field: manual setup, the name filled in, nothing written.
+			await line.fill('sleep');
+			assert.match(await button.innerText(), /\bsleep$/);
+			assert.equal(await button.getAttribute('data-edit'), null);
+			await button.click();
+			await until(() => fieldNamed(page), (f) => f === 'sleep');
+			assert.equal(JSON.parse((await app.run(['fields', '--json'])).stdout).some((f) => f.field === 'sleep'), false, 'sleep was made');
+			await back();
+
+			// A preset: setup with its preview in the foot.
+			await line.fill('slee');
+			await page.locator(`${W} [data-preset="sleep"]`).click();
+			await page.locator('.host.setup [data-preview="sleep"]').waitFor();
+			await back();
+
+			// Nothing typed: setup with nothing chosen.
+			await line.fill('');
+			assert.equal(await button.innerText(), empty);
+			await button.click();
+			await page.locator('.host.setup h3', { hasText: 'What do you want to track?' }).waitFor();
+			assert.equal(await page.locator('.host.setup [data-preview]').count(), 0);
+			assert.deepEqual(app.errors, []);
+		},
+		{ ...PHONE, home: 'fieldlist' }
+	);
+});

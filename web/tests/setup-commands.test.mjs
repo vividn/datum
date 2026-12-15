@@ -253,7 +253,7 @@ describe('the palette while a setup form is in front', () => {
 			.evaluateAll((all) => all.map((b) => b.dataset.setup ?? b.dataset.command ?? b.dataset.menu ?? b.textContent.trim()));
 	/** The setup tab, a premade's preview, its Configure: the form filled and nothing pressed after. */
 	async function configure(page, example) {
-		await rootTab(page, 'setup').click();
+		await page.evaluate(() => window.datum.shell.open('setup'));
 		await page.locator(`.host.setup button.row[data-example="${example}"]`).click();
 		await page.locator('.preview:has([data-preview]) button.configure').click();
 		await until(() => fieldNamed(page), (v) => v === example);

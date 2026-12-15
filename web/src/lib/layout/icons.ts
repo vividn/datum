@@ -27,11 +27,12 @@ export const ICONS: Record<string, string> = {
 
 /**
  * The destinations a first visit's bar holds, by layout name (vividn, 2026-12-11: «Home → welcome · Fields →
- * setup · Collect → collect · Analyze → dayview · Account/Sync → sync · More»): the word under its icon.
+ * setup · Collect → collect · Analyze → dayview · Account/Sync → sync · More»), Fields its own widget since da_efcuavj2,
+ * whose «Track something new» opens setup: the word under its icon.
  */
 export const DESTINATIONS: Record<string, { label: string; icon: string }> = {
 	welcome: { label: 'Home', icon: 'home' },
-	setup: { label: 'Fields', icon: 'fields' },
+	fieldlist: { label: 'Fields', icon: 'fields' },
 	collect: { label: 'Collect', icon: 'collect' },
 	dayview: { label: 'Analyze', icon: 'analyze' },
 	sync: { label: 'Account & Sync', icon: 'account' }

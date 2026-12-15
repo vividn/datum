@@ -67,6 +67,14 @@ fn a_field_template_puts_each_client_in_its_own_field() {
     assert_eq!(c.ok("aaaa", &["count", "phone_bbbb"]), "1\n");
 }
 
+/// `count --group-by`'s rows without each group's `last`, a time of the run's.
+fn keyed(mut rows: serde_json::Value) -> serde_json::Value {
+    for row in rows.as_array_mut().unwrap() {
+        row.as_object_mut().unwrap().remove("last");
+    }
+    rows
+}
+
 /// Two clients log one field; `count` and `stats` split it by client, and a
 /// rename of the chain's label relabels the same rows.
 #[test]
@@ -76,7 +84,7 @@ fn group_by_client_splits_a_field_and_follows_a_rename() {
         c.ok(client, &["occur", "battery", "-q"]);
     }
     let count = |label_a: &str| {
-        let rows = c.json("aaaa", &["count", "battery", "--group-by", "client"]);
+        let rows = keyed(c.json("aaaa", &["count", "battery", "--group-by", "client"]));
         let want = serde_json::json!([
             {"key": label_a, "count": 2},
             {"key": "client bbbb", "count": 1},
@@ -169,7 +177,7 @@ fn stats_by_client_splits_a_fields_time() {
 fn an_entry_with_no_client_is_labelled_so() {
     let c = Copy::new();
     c.ok("aaaa", &["occur", "battery", "-M"]);
-    let rows = c.json("aaaa", &["count", "battery", "--group-by", "client"]);
+    let rows = keyed(c.json("aaaa", &["count", "battery", "--group-by", "client"]));
     assert_eq!(rows, serde_json::json!([{"key": "no client", "count": 1}]));
     let r = c.json("aaaa", &["stats", "battery", "--group-by", "client"]);
     assert_eq!(r["clients"][0]["label"], "no client", "{r}");

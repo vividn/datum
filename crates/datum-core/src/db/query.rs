@@ -65,7 +65,8 @@ impl Db {
     }
 
     /// Group live entries by one of {`value`, `verb`, `field`} and return
-    /// `(group_key, count)` pairs ordered by count DESC, key ASC. NULL
+    /// `(group_key, count, latest at)` triples ordered by count DESC, key ASC,
+    /// the latest `at` None where the group's entries are all timeless. NULL
     /// group keys are emitted as the literal string `"null"`. The entries
     /// are [`Self::count_entries_filtered`]'s.
     pub fn count_entries_grouped(
@@ -73,11 +74,11 @@ impl Db {
         fields: &[String],
         group_col: GroupColumn,
         since: Option<DateTime<Utc>>,
-    ) -> Result<Vec<(String, usize)>> {
+    ) -> Result<Vec<(String, usize, Option<String>)>> {
         let col = group_col.as_sql();
         let (where_clause, bindings) = filtered_where(fields, since);
         let sql = format!(
-            "SELECT {col} AS g, COUNT(*) AS n FROM entries \
+            "SELECT {col} AS g, COUNT(*) AS n, MAX(at) FROM entries \
              WHERE {where_clause} AND {NOT_FLAG_OR_META_SQL} \
              GROUP BY {col} ORDER BY n DESC, g ASC"
         );
@@ -85,7 +86,11 @@ impl Db {
         let rows = stmt.query_map(rusqlite::params_from_iter(bindings.iter()), |row| {
             let key: Option<String> = row.get(0)?;
             let n: i64 = row.get(1)?;
-            Ok((key.unwrap_or_else(|| "null".to_string()), n as usize))
+            Ok((
+                key.unwrap_or_else(|| "null".to_string()),
+                n as usize,
+                row.get(2)?,
+            ))
         })?;
         rows.map(|r| r.map_err(DatumError::Db)).collect()
     }

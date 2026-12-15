@@ -61,7 +61,8 @@ const FIRST_VISIT = [
 	['welcome', 'premade', 'setup', 'collect', 'dayview'],
 	['welcome', 'setup', 'collect', 'dayview'],
 	['welcome', 'setup', 'collect', 'dayview'],
-	['welcome', 'setup', 'collect', 'dayview', 'sync']
+	['welcome', 'setup', 'collect', 'dayview', 'sync'],
+	['welcome', 'fieldlist', 'collect', 'dayview', 'sync']
 ];
 
 /** A layout of a single stats pane: the reader's own version of `name`. */
@@ -124,15 +125,15 @@ describe('a new default, tab by tab', () => {
 	test('an unchanged tab takes it unasked, a new shipped tab is added at its place, a closed one stays closed, and the order is kept', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
-			// `sync` ships since da_ny50xf4t, and this device was never given it either.
-			await until(() => rootNames(page), (names) => names.join() === 'collect,dayview,sync,welcome');
+			// `sync` ships since da_ny50xf4t and `fieldlist` since da_efcuavj2, and this device was never given them either.
+			await until(() => rootNames(page), (names) => names.join() === 'collect,dayview,sync,welcome,fieldlist');
 			assert.equal(await offer(page).count(), 0);
 			assert.deepEqual(await titles(page), COLLECT);
 			assert.equal(await seen(page), '1');
 
 			await app.reload();
 			assert.equal(await offer(page).count(), 0);
-			assert.deepEqual(await rootNames(page), ['collect', 'dayview', 'sync', 'welcome']);
+			assert.deepEqual(await rootNames(page), ['collect', 'dayview', 'sync', 'welcome', 'fieldlist']);
 		}, here({ news: [{ tabs: ['collect', 'dayview'], text: ON_COLLECT }], tabs: ['collect', 'welcome'], given: ['welcome', 'setup', 'collect'] }));
 	});
 
@@ -154,7 +155,7 @@ describe('a new default, tab by tab', () => {
 			assert.deepEqual(await offer(page).getByRole('button').allInnerTexts(), [UPDATE, KEEP]);
 			await answer(page, UPDATE);
 			// The tabs a device that changed collect had never been given are added too.
-			await until(() => rootNames(page), (names) => names.join() === 'welcome,collect,dayview,sync');
+			await until(() => rootNames(page), (names) => names.join() === 'welcome,fieldlist,collect,dayview,sync');
 			await shows(page, 'collect', COLLECT);
 			assert.ok((await saved(page)).includes('collect (mine)'));
 			await shows(page, 'collect (mine)', ['stats']);

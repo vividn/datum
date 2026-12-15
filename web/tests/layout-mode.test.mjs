@@ -149,7 +149,7 @@ describe('on a phone', () => {
 						client: el.clientWidth
 					};
 				});
-				assert.deepEqual(at.names, ['welcome', 'setup', 'collect', 'dayview', 'sync']);
+				assert.deepEqual(at.names, ['welcome', 'fieldlist', 'collect', 'dayview', 'sync']);
 				assert.deepEqual(at.ways, ['↺', '✓'], 'the ways out on the tab');
 				assert.deepEqual(at.order.slice(0, 3), ['↺', 'true', '✓'], 'not ↺ before and ✓ after the open tab');
 				assert.deepEqual(at.out, [], `out of reach of the strip's ${at.client}px`);

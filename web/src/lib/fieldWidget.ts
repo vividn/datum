@@ -36,6 +36,9 @@ const FIELD = 'setup';
  */
 export const editing = writable<{ field: string; verb?: Verb | null; example?: Example }>({ field: '' });
 
+/** The premade example whose preview has the setup widget's foot (SetupHome.svelte): kept across its mounts, and set by the fields widget's presets. */
+export const previewed = writable<string | null>(null);
+
 /**
  * Where the widget's place stands: `front` in the desktop's modal or the root tab in front, `open` on the
  * bar at all (da-jozgv). A place left stays on the bar (da_1519fev6), so leaving is its going from the front.
