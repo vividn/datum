@@ -53,7 +53,7 @@ export interface Offer {
  * The kit half is re-read here rather than trusted from boot, so a kit
  * installed at the prompt a moment ago is in the list.
  */
-export async function layoutsFor(ancestors: string[]): Promise<Offer[]> {
+async function layoutsFor(ancestors: string[]): Promise<Offer[]> {
 	await refreshKits();
 	const listed = (await listLayouts().catch(() => [])).filter(
 		(l) => !BUILTIN_NAMES.includes(l.name)

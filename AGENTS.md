@@ -654,8 +654,7 @@ laid out the same way.
   a root tab that is the CLI alone (`/cli`, `/repl`) draws no output
   section at all: the widget is the output there.
 - The root tabs are a bar of destinations (`#lib/layout/RootBar.svelte`, da_ny50xf4t): at a phone's foot,
-  under the input bar, a rail down a wide screen's left, More always last (a menu above it of the layouts
-  not on the bar, `DESTINATIONS` and the saved, no single widget, da_fm0azkyp; what it opens is a
+  under the input bar, a rail down a wide screen's left, More always last (the chooser; what it opens is a
   place, put last just left of it, one at a time, until a tap on it in front keeps it, da_1519fev6). Over the page a top bar: «datum [beta]» over its version, «? help», and status on the right.
   A layout's `icon` and `input: false` (no input bar, Home's) are root keys, saved as `tall` is.
 - THE SCROLLBACK STANDS IN COLUMNS (`#lib/scrollback.ts`) in the CLI

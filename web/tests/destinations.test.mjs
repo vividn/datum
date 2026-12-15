@@ -39,17 +39,17 @@ for (const [screen, device] of [
 				await rootTab(page, 'collect').click();
 				await rootTab(page, 'collect').and(page.locator('[aria-selected="true"]')).waitFor();
 				await shoot('collect');
-				await more(page, 'Settings');
-				await until(() => bar(page), (b) => b.includes('Settings'));
+				await more(page, 'settings');
+				await until(() => bar(page), (b) => b.includes('settings'));
 				assert.equal((await bar(page)).at(-1), 'More', 'More is last');
 				assert.ok(!(await openList(page)).includes('settings'), 'not kept until asked');
-				await rootMenuButton(page).filter({ hasText: 'Settings' }).waitFor();
+				await rootMenuButton(page).filter({ hasText: 'settings' }).waitFor();
 				await keepRoot(page);
 				await until(() => openList(page), (names) => names.includes('settings'));
 				await page.reload();
 				await ready(page);
 				const after = await bar(page);
-				assert.ok(after.includes('Settings'), `kept over a reload: ${after}`);
+				assert.ok(after.includes('settings'), `kept over a reload: ${after}`);
 				assert.equal(after.at(-1), 'More', 'More is still last');
 				await shoot('settings-kept');
 			},
@@ -144,55 +144,3 @@ test("Layout settings: Name… saves under the new name and keeps the old save; 
 		},
 		{ ...DESKTOP, home: null }
 	));
-
-// da_fm0azkyp, vividn, 2026-12-14: «rather than opening the widget box have it open a menu right above. Show available
-// layouts … (but not those that already exist in the bar), each one should show its icon and name».
-for (const [screen, device] of [
-	['phone', PHONE],
-	['desktop', DESKTOP]
-])
-	test(`More opens a menu right above it of the layouts not on the bar, each with its icon; one picked opens as a preview (${screen})`, () =>
-		withApp(
-			async ({ page }) => {
-				await until(() => bar(page), (b) => b.length === 6);
-				const items = async () => {
-					await page.locator('nav.root-bar[aria-busy="false"] button.more').click();
-					const menu = page.getByRole('menu');
-					await menu.waitFor();
-					// The saved layouts are read as it opens.
-					await page.locator('nav.root-bar[aria-busy="false"]').waitFor();
-					const [box, more] = [await menu.boundingBox(), await page.locator('nav.root-bar button.more').boundingBox()];
-					assert.ok(box.y + box.height <= more.y + 1, `the menu ends at ${box.y + box.height}, More starts at ${more.y}`);
-					assert.equal(await page.locator('dialog.chooser').count(), 0, 'More opened the chooser');
-					const rows = await menu.getByRole('menuitem').evaluateAll((all) =>
-						all.map((b) => ({ word: b.textContent.trim(), icon: !!b.querySelector('svg.icon path')?.getAttribute('d') }))
-					);
-					await page.keyboard.press('Escape');
-					await menu.waitFor({ state: 'detached' });
-					return rows;
-				};
-				const layouts = ['CLI', 'Docs', 'Backups', 'Settings'].map((word) => ({ word, icon: true }));
-				assert.deepEqual(await items(), [...layouts, { word: '+ New layout', icon: false }]);
-
-				// Analyze and Account & Sync, closed, are offered again, in their place.
-				for (const layout of ['dayview', 'sync']) {
-					const at = await page.evaluate((l) => window.datum.shell.rootTabs(window.datum.layout.current()).findIndex((t) => t.layout === l), layout);
-					await page.evaluate((at) => window.datum.shell.close(at), at);
-				}
-				await until(() => bar(page), (b) => b.length === 4);
-				assert.deepEqual((await items()).map((r) => r.word), ['Analyze', 'Account & Sync', 'CLI', 'Docs', 'Backups', 'Settings', '+ New layout']);
-
-				// A saved layout whose word is a shipped one's is listed too, saying it is saved.
-				await page.evaluate(() =>
-					window.datum.layouts.saveLayout({ version: 1, name: 'Docs', root: { id: 'd', tabs: [{ id: 'd-tab', content: { id: 'd-w', kind: 'tail', settings: {} } }], active: 0, bar: { edge: 'top', align: 'start' } } })
-				);
-				assert.deepEqual((await items()).slice(-3), [{ word: 'Settings', icon: true }, { word: 'Docs (saved)', icon: true }, { word: '+ New layout', icon: false }]);
-
-				await more(page, 'Docs');
-				await rootTab(page, 'docs').and(page.locator('[aria-selected="true"]')).waitFor();
-				assert.match(await rootTab(page, 'docs').getAttribute('class'), /\bpreview\b/);
-				assert.ok(!(await openList(page))?.includes('docs'), 'a preview is kept nowhere');
-				assert.ok(!(await items()).some((r) => r.word === 'Docs'), 'More offers the layout on the bar');
-			},
-			{ ...device, home: null }
-		));

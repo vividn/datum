@@ -395,7 +395,7 @@ describe('a first visit', () => {
 			assert.deepEqual(await rootNames(page), ['fieldlist', 'collect', 'dayview', 'sync']);
 
 			// More opens it as a place, last on the bar (da_ny50xf4t, da_1519fev6), and a tap on it there keeps it.
-			await more(page, 'Home');
+			await more(page, 'welcome');
 			await until(() => rootNames(page), (names) => names.join() === 'fieldlist,collect,dayview,sync,welcome');
 			await page.locator('.host.welcome .home nav').waitFor();
 			await settled(page);
@@ -407,7 +407,7 @@ describe('a first visit', () => {
 			// And collect, which is no widget kind, comes back from it too.
 			await page.evaluate(() => window.datum.shell.close(1));
 			await until(() => rootNames(page), (names) => names.join() === 'fieldlist,dayview,sync,welcome');
-			await more(page, 'Collect');
+			await more(page, 'collection');
 			await until(() => rootNames(page), (names) => names.join() === 'fieldlist,dayview,sync,welcome,collect');
 			assert.deepEqual(app.errors, []);
 		}, FRESH_DESKTOP);

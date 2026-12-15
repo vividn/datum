@@ -63,7 +63,6 @@
 	import { tick, type Snippet } from 'svelte';
 	import { act } from '../act.js';
 	import type { Item } from './menu.js';
-	import { ICONS } from './icons.js';
 
 	interface Props {
 		/** The items, from the one builder both menus use (`menu.ts`). */
@@ -92,8 +91,6 @@
 		look?: 'title' | 'tab' | 'badge' | 'plain';
 		/** Called as the menu opens, for a caller with a fact to read for it. */
 		onshow?: () => void;
-		/** Opens above the button wherever there is room below too: More's (da_fm0azkyp). */
-		above?: boolean;
 		children?: Snippet;
 		[key: string]: any;
 	}
@@ -104,7 +101,6 @@
 		title = 'pane menu',
 		look = 'title',
 		onshow,
-		above = false,
 		children,
 		...rest
 	}: Props = $props();
@@ -172,23 +168,15 @@
 	// that fitted under a bottom bar as two items hung half off the screen
 	// as four. Placement follows the size, rather than a size measured
 	// once.
-	let placedHeight = 0;
 	function place() {
 		if (!open || !button) return;
 		const box = button.getBoundingClientRect();
 		const width = menu?.offsetWidth ?? 0;
-		const height = (placedHeight = menu?.offsetHeight ?? 0);
+		const height = menu?.offsetHeight ?? 0;
 		const below = box.bottom + 2;
-		const top = !above && below + height <= window.innerHeight ? below : Math.max(4, box.top - 2 - height);
+		const top = below + height <= window.innerHeight ? below : Math.max(4, box.top - 2 - height);
 		at = { top, left: fit(box.left, width, window.innerWidth) };
 	}
-
-	// Items that change the menu's height are placed for as the DOM changes, as the observer below does a frame
-	// later, which a read in between saw over More (da_fm0azkyp); the same height keeps the menu still.
-	$effect(() => {
-		void items;
-		if (menu && menu.offsetHeight !== placedHeight) place();
-	});
 
 	async function show() {
 		onshow?.();
@@ -451,7 +439,7 @@
 								: item.toggled !== undefined
 									? item.run?.()
 									: choose(item)}
-				>{#if item.icon}<svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d={ICONS[item.icon]} /></svg>{' '}{/if}{#if item.glyph}<span class="glyph" aria-hidden="true">{item.glyph}</span>{' '}{/if}{item.label}{#if item.aside}{' '}<span class="aside">{item.aside}</span>{/if}</button
+				>{#if item.glyph}<span class="glyph" aria-hidden="true">{item.glyph}</span>{' '}{/if}{item.label}{#if item.aside}{' '}<span class="aside">{item.aside}</span>{/if}</button
 				>
 			{/if}
 		{/each}
@@ -584,17 +572,6 @@
 	.menu button .glyph {
 		inline-size: 0.8em;
 		color: var(--muted);
-	}
-
-	/* A layout's icon before its name (da_fm0azkyp), stroked as the bar's are. */
-	.menu button .icon {
-		flex: none;
-		vertical-align: middle;
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 1.8;
-		stroke-linecap: round;
-		stroke-linejoin: round;
 	}
 
 	.menu button .aside {

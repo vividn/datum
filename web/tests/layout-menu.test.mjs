@@ -539,8 +539,8 @@ describe("the root bar's menu", () => {
 			assert.equal(await name.innerText(), 'main');
 			assert.equal(await name.getAttribute('aria-haspopup'), 'menu');
 			assert.equal(await name.getAttribute('title'), 'layout menu');
-			// The name is the bar's one menu besides More's (da_fm0azkyp): the old … badge is gone.
-			assert.equal(await page.locator('.root-bar [aria-haspopup="menu"]:not(.more)').count(), 1, 'the … badge is still there');
+			// The name is the bar's one menu: the old … badge is gone (More, since da_ny50xf4t, opens the chooser).
+			assert.equal(await page.locator('.root-bar [aria-haspopup="menu"]').count(), 1, 'the … badge is still there');
 			await name.click();
 			assert.match(await page.locator('[role="menu"]').getAttribute('aria-label'), /\bmain\b/);
 			// Change Widget is layout mode's (da-z8klv, da-vvcxc); in normal
@@ -554,11 +554,11 @@ describe("the root bar's menu", () => {
 	test('an inactive root tab just switches; the one it switches to opens the menu', async () => {
 		await shared.solo(async ({ page }) => {
 			const tabs = page.locator('.root-bar [role="tab"]');
-			await more(page, 'Docs');
-			await rootTab(page, 'docs').and(page.locator('[aria-selected="true"]')).waitFor();
+			await more(page, 'stats');
+			await rootTab(page, 'stats').and(page.locator('[aria-selected="true"]')).waitFor();
 			await settled(page);
 			await keepRoot(page);
-			assert.deepEqual(await tabs.evaluateAll((all) => all.map((t) => t.dataset.layout)), ['main', 'docs']);
+			assert.deepEqual(await tabs.evaluateAll((all) => all.map((t) => t.dataset.layout)), ['main', 'stats']);
 			// The one behind carries no menu: a click on it switches.
 			assert.equal(await tabs.nth(0).getAttribute('aria-haspopup'), null);
 			await tabs.nth(0).click();

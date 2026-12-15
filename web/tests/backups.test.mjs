@@ -64,11 +64,11 @@ describe('«Backups»', () => {
 			const [first, ...rest] = await rootTabs(page);
 			const sheet = await openSheet(page);
 			assert.match(await sheet.locator('.about .warn').innerText(), /unencrypted|not encrypted/, 'the about section warns that backups are unencrypted');
-			assert.deepEqual(await rootTabs(page), [first, ...rest, 'Backups']);
+			assert.deepEqual(await rootTabs(page), [first, ...rest, 'backups']);
 			assert.equal(await page.locator('dialog.sheet').count(), 0, 'a modal opened as well');
 			await page.goBack();
 			await until(() => shown(page), (t) => t === first);
-			assert.deepEqual(await rootTabs(page), [first, ...rest, 'Backups']);
+			assert.deepEqual(await rootTabs(page), [first, ...rest, 'backups']);
 			await page.locator('.root-bar [role="tab"][aria-selected="true"]').click();
 			const items = await page.locator('[role="menu"] button').allInnerTexts();
 			assert.ok(items.length > 0);
@@ -111,7 +111,7 @@ describe('«Backups»', () => {
 			// The first open reads the plans from `_internal`, so by the second it is in the pool.
 			await openSheet(page);
 			await page.goBack();
-			await until(() => shown(page), (t) => t !== 'Backups');
+			await until(() => shown(page), (t) => t !== 'backups');
 			const sheet = await openSheet(page);
 			const offered = sheet.locator('.add fieldset label');
 			await offered.first().waitFor();

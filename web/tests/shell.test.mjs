@@ -56,8 +56,6 @@ import {
 	openChooser,
 	idOfTitled,
 	modifyWidget,
-	more,
-	moreOffers,
 	rootMenuButton,
 	rootSettled,
 	rootTab,
@@ -120,11 +118,16 @@ const titles = (page) =>
 const exactly = (label) =>
 	new RegExp(`^\\s*✓?\\s*${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`);
 
-/** Open More's menu (da_fm0azkyp) and pick the layout called `word`, `name`: a place, on the bar until it is left (da_ny50xf4t). */
-async function pick(page, word, name = word) {
-	await more(page, word);
+/** The root bar's More — the one chooser (da-uyx1), the `+` until da_ny50xf4t. */
+const add = (page) => page.locator('.root-bar button.more');
+
+/** Open More and pick `name`: a place, on the bar until it is left (da_ny50xf4t). */
+async function pick(page, name) {
+	await add(page).click();
+	await chooser(page).locator('button').filter({ hasText: exactly(name) }).click();
+	await chooser(page).waitFor({ state: 'detached' });
 	// A place slides in, the tab it left drawn beside it until it lands.
-	if (word !== '+ New layout') await landed(page, name);
+	if (name !== 'New layout') await landed(page, name);
 }
 
 /** The root tab of layout `name` in front, and the root's slide over. */
@@ -134,9 +137,9 @@ const landed = (page, name) =>
 		return root.tabs[root.active]?.layout === name && !document.querySelector('section.root > .content.moving');
 	}, name);
 
-/** What the chooser offers in the root tab's place, its «Choose another…», in order. */
+/** What More offers, in order. */
 async function offered(page) {
-	await chooseRoot(page, 'Choose another…');
+	await add(page).click();
 	await chooser(page).waitFor();
 	const items = await offers(page);
 	await page.keyboard.press('Escape');
@@ -304,7 +307,7 @@ describe('the shell', () => {
 			await landed(page, 'settings');
 			await rootTab(page, 'main').click();
 			await until(() => activeRootTab(page), (t) => t === 'main');
-			assert.deepEqual(await rootTabs(page), ['main', 'Settings']);
+			assert.deepEqual(await rootTabs(page), ['main', 'settings']);
 			// The acts are in the active tab's own menu, no icon row.
 			assert.equal(await page.locator('.root-bar .act').count(), 0, 'the icon row is still there');
 			// The tab's own menu in normal mode (da-bfqw4): unmodified and as it
@@ -325,36 +328,33 @@ describe('the shell', () => {
 		});
 	});
 
-	test('More lists the layouts not on the bar; CLI opens a place; kept, a reload keeps it, another device starts fresh', async () => {
+	test('More lists day, the widget kinds and the saved layouts; nowview opens a place; kept, a reload keeps it, another device starts fresh', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
-			const shipped = ['Home', 'Fields', 'Collect', 'Analyze', 'Account & Sync', 'CLI', 'Docs', 'Backups', 'Settings', '+ New layout'];
-			assert.deepEqual(await moreOffers(page), shipped);
+			assert.deepEqual(await offered(page), ['New layout', 'main', 'collection', 'dayview', 'cli', 'nowview', 'tail', 'custom', 'command', 'stats', 'chart', 'collect', 'fields', 'aliases', 'sync', 'help', 'welcome', 'docs', 'backups', 'settings', 'conflicts', 'setup', 'input', 'text']);
 
-			await pick(page, 'CLI', 'cli');
-			assert.deepEqual(await rootTabs(page), ['main', 'CLI']);
-			assert.equal(await activeRootTab(page), 'CLI');
-			assert.deepEqual(await titles(page), ['cli']);
-			// On the bar, so not in More.
-			assert.ok(!(await moreOffers(page)).includes('CLI'), 'More offers a layout on the bar');
+			await pick(page, 'nowview');
+			await until(() => rootTabs(page), (t) => t.includes('nowview'));
+			assert.deepEqual(await rootTabs(page), ['main', 'nowview']);
+			assert.equal(await activeRootTab(page), 'nowview');
+			await page.locator('section.pane[data-title="nowview"] svg.svg').waitFor();
+			assert.deepEqual(await titles(page), ['nowview']);
 			// Two root tabs are the root bar's alone: the root pane draws no strip of its own.
 			assert.equal(await page.locator('section.root > .titlebar').count(), 0, 'the root drew a second strip');
 
 			// A place until a tap on it in front keeps it (da_ny50xf4t, da_1519fev6).
 			await keepRoot(page);
 			await app.reload();
-			assert.deepEqual(await rootTabs(page), ['main', 'CLI']);
-			assert.equal(await activeRootTab(page), 'CLI');
+			assert.deepEqual(await rootTabs(page), ['main', 'nowview']);
+			assert.equal(await activeRootTab(page), 'nowview');
 
-			// Saved as another name, the tab is `mine`, so CLI is offered again and `mine`, on the bar, is not.
+			// A saved layout is offered by name, after day and before the kinds.
 			page.once('dialog', (dialog) => dialog.accept('mine'));
 			await act(page, 'save-as');
 			await until(() => rootTabs(page), (t) => t.includes('mine'));
-			assert.deepEqual(await moreOffers(page), shipped);
-			// Closed, it is offered by name after the shipped ones: More reads the saved layouts each time it opens.
-			await chooseRoot(page, 'Close');
-			await until(() => rootTabs(page), (t) => !t.includes('mine'));
-			assert.deepEqual(await moreOffers(page), [...shipped.slice(0, -1), 'mine', '+ New layout']);
+			// The chooser reads the saved layouts each time it opens, so the
+			// save is on the list the first time it is asked.
+			assert.deepEqual(await offered(page), ['New layout', 'main', 'collection', 'mine', 'dayview', 'cli', 'nowview', 'tail', 'custom', 'command', 'stats', 'chart', 'collect', 'fields', 'aliases', 'sync', 'help', 'welcome', 'docs', 'backups', 'settings', 'conflicts', 'setup', 'input', 'text']);
 		});
 
 		// Which tabs are open is per device (vividn: the selection is not synced).
@@ -377,7 +377,7 @@ describe('a new layout', () => {
 				await ask.getByRole('button', { name: 'create' }).click();
 			};
 
-			await pick(page, '+ New layout');
+			await pick(page, 'New layout');
 			await ask.getByRole('button', { name: 'cancel' }).click();
 			await ask.waitFor({ state: 'detached' });
 			await settled(page);
@@ -386,7 +386,7 @@ describe('a new layout', () => {
 
 			// A name the `+` already opens — a widget kind's, an open tab's — is
 			// said to be taken and asked again, holding what was typed.
-			await pick(page, '+ New layout');
+			await pick(page, 'New layout');
 			for (const name of ['nowview', 'main']) {
 				await answer(name);
 				await until(() => ask.locator('label span').textContent(), (t) => t === `«${name}» is taken. Name the new layout:`);
@@ -514,7 +514,7 @@ describe('a URL', () => {
 				name: 'a-command',
 				root: { id: 'c', tabs: [{ id: 'c-tab', content: { id: 'c-w', kind: 'command', settings: {} } }], active: 0, bar: { edge: 'top', align: 'start' } }
 			});
-			// Through More, not a third boot: which kind the saved id
+			// Through the `+`, not a third boot: which kind the saved id
 			// draws is the claim, and both doors open a layout by its name.
 			await pick(page, 'a-command');
 			await until(() => activeRootTab(page), (t) => t === 'a-command');
@@ -1060,30 +1060,31 @@ describe('the cycle guard', () => {
 });
 
 describe('the one chooser', () => {
-	// da-uyx1: the empty pane's button and the root tab's «Choose another…» open the SAME
+	// da-uyx1: the empty pane's button and the root bar's `+` open the SAME
 	// modal, so what they offer cannot drift apart — one list, one order.
-	test("the root tab and an empty pane offer the same items in the same order, minus the pane's ancestors", async () => {
+	test("the root + and an empty pane offer the same items in the same order, minus the pane's ancestors", async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
 			// A saved layout, so the Layouts section holds more than `main`.
 			await layouts(app, 'saveLayout', { version: 1, name: 'mine', root: { id: 'm', tabs: [{ id: 'm-tab', content: { id: 'm-w', kind: 'nowview', settings: {} } }], active: 0, bar: { edge: 'top', align: 'start' } } });
 			const fromRoot = await offered(page);
-			assert.deepEqual(fromRoot, ['collection', 'mine', 'dayview', 'cli', 'nowview', 'tail', 'custom', 'command', 'stats', 'chart', 'collect', 'fields', 'aliases', 'sync', 'help', 'welcome', 'docs', 'backups', 'settings', 'conflicts', 'setup', 'input', 'text']);
+			assert.deepEqual(fromRoot, ['New layout', 'main', 'collection', 'mine', 'dayview', 'cli', 'nowview', 'tail', 'custom', 'command', 'stats', 'chart', 'collect', 'fields', 'aliases', 'sync', 'help', 'welcome', 'docs', 'backups', 'settings', 'conflicts', 'setup', 'input', 'text']);
 
 			await manage(page, 'tail', 'split: a new pane to the right');
 			assert.deepEqual(await titles(page), ['dayview', 'cli', 'nowview', 'tail', 'empty', 'custom', 'collect']);
 			await openChooser(page);
-			// The same list, in the same order — both less `main`, which is open
-			// above them and may not be offered inside itself.
-			assert.deepEqual(await offers(page), fromRoot);
+			// The same list, in the same order — less `main`, which is open
+			// above this pane and may not be offered inside itself, and less
+			// «New layout», which names a root tab (da-1a9fh).
+			assert.deepEqual(await offers(page), fromRoot.filter((n) => n !== 'main' && n !== 'New layout'));
 
 			// The keyboard is inside the dialog, on its first item, and Tab
 			// walks the rest in the order they are listed.
 			const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim());
 			assert.equal(await page.evaluate(() => document.activeElement?.closest('dialog.chooser') !== null), true);
-			assert.equal(await focused(), fromRoot[0]);
+			assert.equal(await focused(), fromRoot[2]);
 			await page.keyboard.press('Tab');
-			assert.equal(await focused(), fromRoot[1]);
+			assert.equal(await focused(), fromRoot[3]);
 
 			// Escape closes it, hands focus back to the button that opened
 			// it, and changes nothing: the pane is still empty.
@@ -1348,10 +1349,10 @@ describe('on a phone', () => {
 			// through More, so the chooser is still driven at phone width
 			// (canary-deepseek-v4-pro on PR #239); dayview's word is «Analyze»
 			// (da_ny50xf4t).
-			const names = ['nowview', 'tail', 'stats', 'custom', 'chart', 'fields'];
+			const names = ['nowview', 'tail', 'stats', 'custom', 'cli', 'fields'];
 			await page.evaluate((all) => Promise.all(all.map((n) => window.datum.shell.open(n))), names);
 			await until(() => rootTabs(page), (t) => names.every((n) => t.includes(n)));
-			await pick(page, 'Analyze', 'dayview');
+			await pick(page, 'dayview');
 			await until(() => rootTabs(page), (t) => t.includes('Analyze'));
 			await app.idle();
 			const row = await page.locator('.root-bar').evaluate((el) => {
