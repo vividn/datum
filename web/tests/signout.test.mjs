@@ -52,7 +52,8 @@ async function openSheet(app) {
 	await app.page.evaluate(() => window.datum.shell.open('welcome'));
 	await app.page.locator('.host.welcome').getByRole('button', { name: 'Account', exact: true }).click();
 	await app.page.locator(ACCOUNT).getByRole('button', { name: 'Sign out', exact: true }).click();
-	const sheet = app.page.locator(`${WIDGET} [data-sign-out]`);
+	// In a modal of its own (da_xjct6cm1), no longer unfolded under the account line.
+	const sheet = app.page.locator(`${WIDGET} dialog[data-sign-out-sheet][open] [data-sign-out]`);
 	await sheet.locator('[data-out="keep"]').waitFor();
 	return sheet;
 }

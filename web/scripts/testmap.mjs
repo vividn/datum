@@ -132,6 +132,7 @@ export const DOC_READERS = [
 	'tests/docs.test.mjs',
 	'tests/guides-pure.test.mjs',
 	'tests/markdown-pure.test.mjs',
+	'tests/syncguide.test.mjs',
 	'tests/themed-buttons.test.mjs',
 	'tests/welcome.test.mjs',
 	'tests/widget-tour.test.mjs'

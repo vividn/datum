@@ -15,7 +15,14 @@ import { until } from './support/until.mjs';
 
 const ENTRIES = 3000;
 const PANE = 'section.pane[data-title="sync"]';
-const trouble = (app, what) => app.page.locator(`${PANE} .links [data-sync-trouble="${what}"]`);
+/** The sync logs' newest line of trouble `what` (da_xjct6cm1): the logs opened, if they are not. */
+async function trouble(app, what) {
+	const logs = app.page.locator(`${PANE} .logs`);
+	if (!(await logs.count())) await app.page.locator(`${PANE} header`).getByRole('button', { name: /^sync logs/ }).click();
+	return logs.locator(`[data-sync-trouble="${what}"]`).first();
+}
+/** The logs closed again, on the widget. */
+const back = (app) => app.page.locator(`${PANE} .logs`).getByRole('button', { name: 'Back' }).click();
 
 let relay;
 before(async () => {
@@ -59,26 +66,29 @@ for (const [name, engine] of [['chromium', {}], ['Firefox', FIREFOX]])
 					assert.equal((await pairWith(app, native)).verified, true);
 					await app.goto('/sync?db=datum');
 					await app.page.locator(`${PANE} .links li.relay[data-relay="connected"]`).waitFor();
-					assert.equal(await app.page.locator(`${PANE} [data-sync-trouble]`).count(), 0, 'nothing wrong, nothing said');
+					assert.equal(await app.page.locator(`${PANE} header .alarm`).count(), 0, 'nothing wrong, no «!»');
 
-					// A session's apply fails, as a phone's might: the session it ends says why.
+					// A session's apply fails, as a phone's might: the session it ends says why, in the logs, and the «!» says to look.
 					native.spawn(['sync', 'run']);
 					await app.page.evaluate(() => localStorage.setItem('datum.syncFailApply', ''));
 					await native.run(['occur', 'tea', '-y', '-t', '0800']);
-					await trouble(app, 'session').waitFor({ timeout: 60_000 });
-					assert.match(await trouble(app, 'session').innerText(), /^last sync (with \S+ )?failed: .*failed by datum\.syncFailApply/);
+					await app.page.locator(`${PANE} header .alarm`).waitFor({ timeout: 60_000 });
+					const failed = await trouble(app, 'session');
+					assert.match(await failed.innerText(), /^last sync (with \S+ )?failed: .*failed by datum\.syncFailApply/);
 					assert.equal(await countOf(app, 'tea'), 0);
 
-					// It goes once a session ends well: the page's write pushes.
+					// A session that ends well is the newest line then: the page's write pushes.
 					await app.page.evaluate(() => localStorage.removeItem('datum.syncFailApply'));
 					await app.run(['occur', 'coffee', '-y', '-t', '0900']);
-					await trouble(app, 'session').waitFor({ state: 'detached', timeout: 60_000 });
+					await until(() => app.page.locator(`${PANE} .logs li`).first().innerText(), (t) => / sent \d+.*, got \d+/.test(t), 60_000);
 					await until(() => countOf(app, 'tea'), (n) => n === 1);
+					await back(app);
 
 					await own.stop();
 					await app.page.locator(`${PANE} .links li.relay[data-relay="not connected"]`).waitFor({ timeout: 60_000 });
-					await trouble(app, 'relay').waitFor({ timeout: 60_000 });
-					const said = await trouble(app, 'relay').innerText();
+					const relayLine = await trouble(app, 'relay');
+					await relayLine.waitFor({ timeout: 60_000 });
+					const said = await relayLine.innerText();
 					console.log(`# ${name}: ${said}`);
 					assert.match(said, /^relay: \S/);
 				},

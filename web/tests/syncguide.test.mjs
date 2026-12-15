@@ -1,9 +1,10 @@
 // The sync guide (da-oyvsz): how to use the Sync widget, in plain words, in
-// the Help place. vividn, 2026-10-15: «a nice sync widget web help text should
+// the docs widget as `widgets/sync.md`. vividn, 2026-10-15: «a nice sync widget web help text should
 // be made as well to describe how to use it».
 //
-// The widget's own `?` opens it; the Help button on the Sync widget tours the
-// widget instead (da-7dflk), the tour ending in the guide. The welcome's «Syncing your
+// The Help button on the Sync widget tours the widget (da-7dflk), the tour
+// ending in the guide, which the docs list too: the widget's own `?` became its
+// «sync logs» (da_xjct6cm1). The welcome's «Syncing your
 // devices» was a third until the welcome became short (da-uzyih.19). Then
 // a walk through the widget as a person takes it — the bar's Sync, Turn on
 // sync, a device connecting, its notice, More, and a join link opened in a
@@ -32,36 +33,13 @@ after(async () => {
 const shared = sharedApp({ ...DESKTOP });
 const PAGE = JSON.stringify(along('column', widgetPane('welcome', 'welcome'), widgetPane('sync', 'sync')));
 
-/** The Help place's modal, on a desktop. */
-const place = (page) => page.locator('dialog.sheet[open][data-place="help"]');
-
-/** The guide, once the Help place shows it: its words outside the reference, and the reference. */
-async function guide(page) {
-	const modal = place(page);
-	await until(() => modal.locator('h3.asked').innerText().catch(() => ''), (t) => t.trim() === 'sync');
-	const body = modal.locator('.guide[data-guide="sync"]');
-	const words = await body.evaluate((el) => {
-		const copy = el.cloneNode(true);
-		copy.querySelector('details')?.remove();
-		return copy.textContent;
-	});
-	const sections = await body.locator('h2').count();
-	const widget = await body.locator('h2', { hasText: 'Reading the widget' }).count();
-	const details = body.locator('details.reference');
-	assert.equal(await details.getAttribute('open'), null, 'the reference is open');
-	await details.locator('summary').click();
-	const reference = await until(() => details.locator('pre').innerText(), (t) => t.includes('sync chain invite'));
-	await page.keyboard.press('Escape');
-	await modal.waitFor({ state: 'detached' });
-	return { words, sections, widget, reference };
-}
-
-/** What every entrance must open: the guide's own words, how to read the widget among them, the subcommands only folded. */
-function isTheGuide({ words, sections, widget, reference }) {
-	assert.ok(sections > 1, `${sections} sections`);
-	assert.equal(widget, 1, 'how to read the widget');
-	assert.doesNotMatch(words, /datum sync|sync chain (invite|connect|list|leave)|sync (status|pause|resume|admin|diff|refold)\b/, 'a subcommand in the body');
-	assert.match(reference, /^datum sync/m);
+/** The sync guide in the docs, opened from Home's Docs, as a person reads it. */
+async function docsGuide(page) {
+	await page.locator('button[data-open="docs"]').click();
+	await page.locator('dialog.sheet[open][data-place="docs"] a[data-doc="widgets/sync.md"]').first().click();
+	const article = page.locator('dialog.sheet[open][data-place="docs"] article.doc[data-doc="widgets/sync.md"]');
+	await article.locator('h1').waitFor();
+	return article;
 }
 
 describe('the sync guide opens from', () => {
@@ -77,26 +55,6 @@ describe('the sync guide opens from', () => {
 			assert.equal(await page.locator(`${WIDGET} dialog[data-add-device]`).count(), 0, 'the modal opened');
 		}, PAGE);
 	});
-
-	test('the Sync widget’s own ?', async () => {
-		await shared.solo(async ({ page }) => {
-			await page.locator(`${WIDGET} header`).getByRole('button', { name: 'how to sync' }).click();
-			isTheGuide(await guide(page));
-		}, PAGE);
-	});
-});
-
-// «Where it is» ends in Open Account & Sync, a link to the place (da-7s7xc), which the
-// guide lost when it became Markdown.
-test('the guide’s Open Account & Sync opens the sync place', async () => {
-	await shared.solo(async ({ page }) => {
-		await page.locator(`${WIDGET} header`).getByRole('button', { name: 'how to sync' }).click();
-		const open = place(page).locator('.guide[data-guide="sync"] p').getByRole('button', { name: 'Open Account & Sync', exact: true });
-		assert.equal(await open.getAttribute('data-act'), 'open', 'Open Account & Sync wears no ›');
-		await open.click();
-		await page.locator('dialog.sheet[open][data-place="sync"]').waitFor();
-		await place(page).waitFor({ state: 'detached' });
-	}, PAGE);
 });
 
 test('every control the guide names is one the widget shows, walked as a person walks it', async () => {
@@ -109,19 +67,18 @@ test('every control the guide names is one the widget shows, walked as a person 
 			async (app) => {
 				const { page } = app;
 				await app.goto('/');
+				// The guide, in the docs, from Home.
+				await page.evaluate(() => window.datum.shell.open('welcome'));
+				named = await (await docsGuide(page)).locator('strong').allInnerTexts();
+				await page.keyboard.press('Escape');
+				await page.locator('dialog.sheet[open][data-place="docs"]').waitFor({ state: 'detached' });
+
 				// Where it is: Sync, a destination on a fresh device's bar (da_ny50xf4t).
 				const sync = rootTab(page, 'sync');
 				await look(sync);
 				await sync.click();
 				const widget = page.locator(WIDGET);
 				await look(widget);
-
-				// The guide, from the widget it is about.
-				await widget.getByRole('button', { name: 'how to sync' }).click();
-				await place(page).locator('.guide').waitFor();
-				named = await place(page).locator('.guide strong').allInnerTexts();
-				await page.keyboard.press('Escape');
-				await place(page).waitFor({ state: 'detached' });
 
 				// Connect a second device: this one named in its settings (da-5wlnr, da-yts41), the QR, and the other device redeeming it.
 				await widget.locator('header button.settings').click();

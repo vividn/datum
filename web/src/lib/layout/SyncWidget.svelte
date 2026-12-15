@@ -57,12 +57,17 @@
 	the copy icon, and until when it works. A database in another chain is
 	offered a new database to join with, merging two chains being to come.
 
-	Top, over this device, the passkey account (da-nf1p4, da_k4l1qvkr): [Sign in with a passkey] and [Create an
-	account], or «Signed in» and [Sign out], which unfolds SignOut.svelte under it. Bottom, for a database in a chain,
+	Under the lines, over the grid, the passkey account (da-nf1p4, da_k4l1qvkr, da_xjct6cm1): its head, [Sign in
+	with a passkey] and [Create an account], or «Signed in» and [Sign out], which opens SignOut.svelte in a modal.
+	The device line's «sync logs» turns the widget into what the sync said, newest first: each session's report,
+	each failure, the relay's changes and why, the endpoint's start failing (`SyncState.log`), a red «!» on the
+	button while an error is under 15 minutes old. vividn, 2026-12-14: «remove showing logs about relay etc, in
+	the relay connectivity section». Bottom, for a database in a chain,
 	«✓ sync chain protected with your passkey», or «⚠ not protected: any
 	device can add devices», and [Manage]: its admins (da-bjxts), added and
-	removed, or, with none, protecting it with the passkey. The header's `?`
-	opens the guide to all of it (da-oyvsz).
+	removed, or, with none, protecting it with the passkey. The guide to all
+	of it (da-oyvsz) is the docs widget's `widgets/sync.md`, which the tour's
+	«read more» opens.
 	A share, or `sync chain invite` typed on the page (da-5g0nk), opens one panel — the QR, until when it works,
 	and its own buttons at its bottom — with the command under a closed
 	«join from a terminal». Once the invite is used, or expired, the QR and
@@ -164,8 +169,7 @@
 	} from '#lib/calls.ts';
 	import { browserDeviceName, deviceName, setDeviceName, setUsername, username } from '#lib/clientId.ts';
 	import { act } from '#lib/act.ts';
-	import { now } from '#lib/clock.ts';
-	import { explainGuide } from '#lib/help.ts';
+	import { clockSecondsLabel, now } from '#lib/clock.ts';
 
 	let {
 		epoch = 0,
@@ -318,6 +322,9 @@
 	 */
 	const ours = $derived($syncStates[db]);
 	const relayIs = $derived(!cur.chain ? 'off' : cur.paused ? 'paused' : ours?.relayed ? 'connected' : 'not connected');
+	/** The sync logs open in place of the widget, and an error in them under 15 minutes old (da_xjct6cm1). */
+	let logsOpen = $state(false);
+	const alarm = $derived(!!ours?.log?.some((l) => l.error && +$now - l.at < 15 * 60_000));
 	const onlineNow = $derived(Object.values(ours?.peers ?? {}).filter((p) => p.reach !== 'offline').length);
 	/** A browser's iroh is relay-only (the wire crate's header): no connection of datum.day's is direct. */
 	const DIRECT = 0;
@@ -1098,35 +1105,19 @@
 			</section>
 		{/if}
 
-		<!-- The account a passkey signs in to (da-nf1p4): kept in this browser until «Sign out» (da-wsx4k), at the pane's top
-		     (da_k4l1qvkr: «combine these two widgets into one interface because they are getting at the same idea»). -->
-		<div class="actions account" data-signed={$account ? 'in' : 'out'}>
-			{#if oneTap}
-				<span class="one-tap" role="status">{ONE_MORE_TAP}</span>
-				<button type="button" class="command one-tap" use:act={'open'} onclick={oneTap.run}>Sign in with it</button>
-				<button type="button" class="command" use:act={'show'} onclick={oneTap.cancel}>cancel</button>
-			{:else if $account}
-				<span class="signed-in" title={$account.key}>Signed in: chains started here are your account’s, and its devices join them</span>
-				<!-- Signing out leaves the account's chains, or clears them: SignOut's alone, unfolded under this line (da_2k5n0l1i). -->
-				<button type="button" class="command" use:act={'open'} aria-expanded={signingOut} disabled={busy} onclick={() => (signingOut = !signingOut)}>Sign out</button>
-				{#if offerOne}
-					<span class="one">Your sign-in passkey isn’t an admin passkey here: one passkey can do both</span>
-					<button type="button" class="command make-one" use:act={'open'} disabled={busy} onclick={() => doing(movedToOne)}>Make one passkey for signing in and admin</button>
-					<button type="button" class="command" use:act={'show'} disabled={busy} onclick={notNowOne}>Not now</button>
-				{/if}
-				{#if signSaid}<span class="quiet sign-said" role="status">{signSaid}</span>{/if}
-				{#if oneSaid}<span class="quiet one-said" role="status">{oneSaid}</span>{/if}
-				{#if lapsing}
-					<span class="lapsing">{lapsing}</span>
-					<button type="button" class="command renew" use:act={'open'} disabled={busy} onclick={renewRecord}>Renew with passkey</button>
-				{/if}
-			{:else}
-				<span class="intro">An account joins your devices: sign in on each with the same passkey, and they sync.</span>
-				<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => signInHere(false)}>Sign in with a passkey</button>
-				<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => signInHere(true)}>Create an account</button>
-			{/if}
-		</div>
-		{#if $account && signingOut}<SignOut />{/if}
+		{#if logsOpen}
+			<!-- The sync logs (da_xjct6cm1): the whole widget, newest first, until Back. -->
+			<section class="logs" data-db={db}>
+				<div class="actions"><button type="button" class="command" use:act={'show'} onclick={() => (logsOpen = false)}>Back</button></div>
+				<ul>
+					{#each [...(ours?.log ?? [])].reverse() as l (l.at + l.text)}
+						<li class:failure-text={l.error}><time>{clockSecondsLabel(new Date(l.at))}</time> <span data-sync-trouble={l.trouble}>{l.text}</span></li>
+					{:else}
+						<li class="quiet">Nothing said yet.</li>
+					{/each}
+				</ul>
+			</section>
+		{:else}
 		<header data-db={db}>
 			<!-- This device's network now (da-yts41): green wifi, or a red one struck through. -->
 			<svg class="net" data-net={network ? 'online' : 'offline'} viewBox="0 0 24 24" role="img" aria-label={network ? 'online' : 'no network'}
@@ -1147,20 +1138,51 @@
 				title="sync settings"
 				onclick={() => (edit = { name: named, user: kept.user, was: named, relay: cur.relay ?? '' })}>⚙</button
 			>
-			<!-- The guide to all of this, in plain words (da-oyvsz): the Help place opens it. -->
-			<button type="button" class="info guide" use:act={'show'} aria-label="how to sync" title="how to sync" onclick={() => explainGuide('sync')}>?</button>
+			<!-- What the sync said (da_xjct6cm1), a red «!» while an error is under 15 minutes old; the guide is the Help place's. -->
+			<button type="button" class="info open-logs" use:act={'show'} onclick={() => (logsOpen = true)}
+				>sync logs{#if alarm}<span class="alarm" role="img" aria-label="an error in the last 15 minutes" title="an error in the last 15 minutes">!</span>{/if}</button
+			>
 		</header>
 		<ul class="links" data-db={db}>
 			<li class="relay" data-relay={relayIs}>
-				⤷ iroh relay {relayIs} → <span class="dot" data-on={onlineNow > 0}></span>{plural(onlineNow, 'online device')}
+				<!-- Green connected, red not, grey paused or off (da_xjct6cm1); why it is not is in the sync logs. -->
+				⤷ <span class="dot" role="img" aria-label="relay {relayIs}" title="relay {relayIs}" data-on={relayIs === 'connected' ? 'true' : relayIs === 'not connected' ? 'false' : 'idle'}></span>relay{relayIs === 'paused' || relayIs === 'off' ? ` ${relayIs}` : ''} →
+				<span class="dot" data-on={onlineNow > 0}></span>{plural(onlineNow, 'online device')}
 			</li>
-			<!-- Why, in words, beside «not connected» alone (da_r50fo0he): the endpoint's start, its relay, the last session. -->
-			{#if cur.chain && ours?.broken}<li class="failure-text" data-sync-trouble="broken">sync could not start: {ours.broken}</li>{/if}
-			{#if relayIs === 'not connected' && ours?.unrelayed}<li class="failure-text" data-sync-trouble="relay">relay: {ours.unrelayed}</li>{/if}
-			{#if cur.chain && ours?.failed}<li class="failure-text" data-sync-trouble="session">{ours.failed}</li>{/if}
 			<li class="direct">⤷ <span class="dot" data-on={DIRECT > 0}></span>{plural(DIRECT, 'device')} (direct connection)</li>
 			{#if syncRelays}<li class="relays">⤷ <span class="dot" data-on="true"></span>{plural(syncRelays, 'sync relay')}</li>{/if}
 		</ul>
+		<!-- The account a passkey signs in to (da-nf1p4): kept in this browser until «Sign out» (da-wsx4k), at the pane's top
+		     (da_k4l1qvkr: «combine these two widgets into one interface because they are getting at the same idea»). -->
+		<div class="actions account" data-signed={$account ? 'in' : 'out'}>
+			<svg class="head" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0z" /></svg>
+			{#if oneTap}
+				<span class="one-tap" role="status">{ONE_MORE_TAP}</span>
+				<button type="button" class="command one-tap" use:act={'open'} onclick={oneTap.run}>Sign in with it</button>
+				<button type="button" class="command" use:act={'show'} onclick={oneTap.cancel}>cancel</button>
+			{:else if $account}
+				<span class="signed-in" title={$account.key}>Signed in</span>
+				<!-- Signing out leaves the account's chains, or clears them: SignOut's alone, in a modal (da_2k5n0l1i, da_xjct6cm1). -->
+				<button type="button" class="command" use:act={'open'} aria-haspopup="dialog" disabled={busy} onclick={() => (signingOut = true)}>Sign out</button>
+				{#if offerOne}
+					<span class="one">Your sign-in passkey isn’t an admin passkey here: one passkey can do both</span>
+					<button type="button" class="command make-one" use:act={'open'} disabled={busy} onclick={() => doing(movedToOne)}>Make one passkey for signing in and admin</button>
+					<button type="button" class="command" use:act={'show'} disabled={busy} onclick={notNowOne}>Not now</button>
+				{/if}
+				{#if signSaid}<span class="quiet sign-said" role="status">{signSaid}</span>{/if}
+				{#if oneSaid}<span class="quiet one-said" role="status">{oneSaid}</span>{/if}
+				{#if lapsing}
+					<span class="lapsing">{lapsing}</span>
+					<button type="button" class="command renew" use:act={'open'} disabled={busy} onclick={renewRecord}>Renew with passkey</button>
+				{/if}
+			{:else}
+				<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => signInHere(false)}>Sign in with a passkey</button>
+				<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => signInHere(true)}>Create an account</button>
+			{/if}
+		</div>
+		{#if $account && signingOut}
+			<Sheet title="Sign out" open data-sign-out-sheet onclose={() => (signingOut = false)}><SignOut /></Sheet>
+		{/if}
 		{#if edit}
 			<Sheet title="Sync settings" open data-sync-settings onclose={() => (edit = null)}>
 				<form
@@ -1212,7 +1234,6 @@
 		{/each}
 		{#if grid && drawn.length}
 			<section class="grid">
-				<p class="label">Devices × databases</p>
 				<div class="scroll">
 					<table>
 						<thead>
@@ -1501,6 +1522,7 @@
 				</Sheet>
 			{/if}
 		{/if}
+		{/if}
 	</div>
 </Pane>
 
@@ -1563,6 +1585,24 @@
 		background: var(--synced);
 		border-color: var(--synced);
 	}
+	.links .dot[data-on='idle'] {
+		border-color: var(--muted);
+	}
+	.alarm {
+		margin-left: 0.2em;
+		font-weight: bold;
+		color: var(--error);
+	}
+	.account .head {
+		width: 1.4em;
+		height: 1.4em;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.8;
+	}
+	.logs time {
+		color: var(--muted);
+	}
 	form.settings .name {
 		display: flex;
 		flex-wrap: wrap;
@@ -1584,14 +1624,10 @@
 	.state {
 		white-space: nowrap;
 	}
-	.kind,
-	.label {
+	.kind {
 		margin-left: 0.4rem;
 		font-size: 0.8em;
 		color: var(--muted);
-	}
-	.label {
-		margin: 0.6rem 0 0;
 	}
 	.synced {
 		color: var(--synced);
@@ -1622,9 +1658,6 @@
 	}
 	.account {
 		margin: 0 0 0.6rem;
-	}
-	.account .intro {
-		flex: 1 1 100%;
 	}
 	.chain span {
 		flex: 1 1 100%;

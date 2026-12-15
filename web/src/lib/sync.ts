@@ -133,8 +133,23 @@ export interface SyncState {
 	broken?: string;
 	/** How its last session failed, or what it refused or left waiting, in a sentence, until one ends well (da_r50fo0he). */
 	failed?: string;
+	/** What its sync said, oldest first, for the Sync widget's logs (da_xjct6cm1). */
+	log?: SyncLogLine[];
 	peers: Record<string, PeerState>;
 }
+
+/**
+ * A line of a database's sync logs (da_xjct6cm1): when, in words, whether it is an error, and which of the
+ * Sync widget's troubles it is (`data-sync-trouble`): the endpoint's start, the relay, a session.
+ */
+export interface SyncLogLine {
+	at: number;
+	text: string;
+	error?: boolean;
+	trouble?: 'broken' | 'relay' | 'session';
+}
+/** The lines a database's logs keep, for the page's life. */
+const LOG_LINES = 200;
 
 /** A member that can be dialled: seen somewhere. */
 type Peer = Member & { addr: string };
@@ -438,6 +453,9 @@ export class Leader {
 	broken?: string;
 	/** How the last session failed, with whom. */
 	failed?: string;
+	log: SyncLogLine[] = [];
+	/** The peers whose last session failed: their next is logged, quiet or not. */
+	failedLast = new Set<string>();
 	/** The relay `sync relay` set for this copy, as last read (da-yts41); and the one its endpoint is bound through. */
 	relayUrl?: string;
 	through?: string;
@@ -522,6 +540,7 @@ export class Leader {
 	/** Ask whether its endpoint holds its relay connection, and post what it says. */
 	async checkRelay(): Promise<void> {
 		const why = await ask<string | null>(this.db, { op: 'relayed' }).catch((e: Error) => `its endpoint did not answer: ${e.message}`);
+		if ((why ?? undefined) !== this.unrelayed || this.relayed !== (why === null)) this.note(why === null ? 'relay connected' : `relay: ${why}`, why !== null, 'relay');
 		this.relayed = why === null;
 		this.unrelayed = why ?? undefined;
 		this.post();
@@ -568,7 +587,10 @@ export class Leader {
 			// A member not reached is offline, as most are most of the time, and one busy or in a
 			// session with this copy already syncs it there: no alarm (da-yts41).
 			const m = (e as Error).message;
-			if (!m.startsWith('could not reach ') && !m.endsWith(CARRIED) && !m.includes('is busy applying')) this.failed = `last sync with ${p.label} failed: ${m}`;
+			const alarm = !m.startsWith('could not reach ') && !m.endsWith(CARRIED) && !m.includes('is busy applying');
+			if (alarm) this.failed = `last sync with ${p.label} failed: ${m}`;
+			this.note(`last sync with ${p.label} failed: ${m}`, alarm, 'session');
+			this.failedLast.add(p.endpoint);
 		} finally {
 			this.busy.delete(p.endpoint);
 			this.applying = undefined;
@@ -672,6 +694,14 @@ export class Leader {
 		})());
 	}
 
+	/** A line for the logs: the same line again only moves its time, so a peer offline at every push is one line. */
+	note(text: string, error = false, trouble?: SyncLogLine['trouble']): void {
+		const last = this.log.at(-1);
+		const line = { at: Date.now(), text, error: error || undefined, trouble: error ? trouble : undefined };
+		this.log = last?.text === text ? [...this.log.slice(0, -1), line] : [...this.log, line].slice(-LOG_LINES);
+		this.post();
+	}
+
 	/** A session's apply moved on; undefined once it is over. */
 	progress(applying?: { done: number; of: number }): void {
 		this.applying = applying && { done: applying.done, of: applying.of };
@@ -683,7 +713,13 @@ export class Leader {
 		this.seen.set(id, Date.now());
 		this.errors.delete(id);
 		// One that refused ops or left some waiting kept them back, which the pane says (da_immyclv1).
-		this.failed = report.refused_why || report.held_why ? `last sync: ${reportLine(report)}` : undefined;
+		const kept = !!(report.refused_why || report.held_why);
+		this.failed = kept ? `last sync: ${reportLine(report)}` : undefined;
+		// A session that moved nothing after one that moved nothing is no news: the dials every pull would fill the log.
+		const quiet = (r?: SyncReport) => !!r && !r.sent && !r.got && !r.conflicts && !r.refused_why && !r.held_why && !r.floor;
+		// The session after a failure is logged, quiet or not: the log ends on the recovery.
+		const recovered = this.failedLast.delete(id);
+		if (recovered || !(quiet(report) && quiet(this.reports.get(id)))) this.note(reportLine(report), kept, 'session');
 		this.reports.set(id, report);
 		this.inStep.set(id, JSON.stringify(report.vector));
 		if (report.got) void this.push().catch(() => {});
@@ -734,6 +770,9 @@ export class Leader {
 		// is no failure: `failed` keeps what stopped the session it waits on (da_immyclv1).
 		else {
 			if (!e.busy) this.failed = `last sync failed: ${e.error}`;
+			this.note(`last sync failed: ${e.error}`, !e.busy, 'session');
+			// Which peer's session failed the worker does not say: every peer's next is logged.
+			for (const p of this.peers) this.failedLast.add(p.endpoint);
 			void this.refresh().catch(() => {});
 		}
 		this.post();
@@ -814,8 +853,8 @@ export class Leader {
 			const trying = !open && this.busy.has(p.endpoint) ? true : undefined;
 			peers[p.endpoint] = { label: p.label, reach, lastSeen, trying, error: this.errors.get(p.endpoint), waiting: this.waits.get(p.endpoint) };
 		}
-		const { db, endpoint, paused, applying, notices, relayed, unrelayed, broken, failed } = this;
-		return { db, endpoint, paused, applying, notices, relayed, unrelayed, broken, failed, peers };
+		const { db, endpoint, paused, applying, notices, relayed, unrelayed, broken, failed, log } = this;
+		return { db, endpoint, paused, applying, notices, relayed, unrelayed, broken, failed, log, peers };
 	}
 
 	post(): void {
@@ -846,7 +885,7 @@ async function lead(db: string): Promise<void> {
 		} catch (e) {
 			console.warn(`sync ${db}:`, e);
 			leader.broken = (e as Error).message ?? String(e);
-			leader.post();
+			leader.note(`sync could not start: ${leader.broken}`, true, 'broken');
 			await new Promise((r) => setTimeout(r, wait));
 		}
 	}
