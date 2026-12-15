@@ -100,14 +100,13 @@
 
 {#if made}
 	<section class="card agentcode" data-db={db}>
-		<p class="head">Code for {made.label}: the agent runs <code>datum sync restore '…'</code> with it.</p>
+		<p class="head">Code for {made.label}</p>
 		<p class="head">
 			<span class="can">{made.can}</span>
 			{#if made.until}Anyone with it is this agent until {made.until}; Remove in Sync revokes it.{:else}Anyone with it is this agent until you Remove it in Sync.{/if}
 		</p>
 		<!-- Copied by the icon in its box, as the AI sheet's prompts are: one modal copies one way (da-2bhpz). -->
 		<div class="code ticket"><Copyable text={made.code} label="Copy the code" /></div>
-		<div class="code command"><Copyable text={`datum sync restore '${made.code}'`} label="Copy the CLI command" /></div>
 		<div class="actions">
 			<button type="button" class="command" use:act={'show'} onclick={() => onclose?.()}>Done</button>
 		</div>

@@ -363,7 +363,7 @@ describe('a first visit', () => {
 					assert.equal(await copy.getAttribute('data-act'), 'copy');
 					await copy.click();
 					await until(() => page.evaluate(() => window.__copied.at(-1)), (c) => c === text);
-					await until(() => sheet.getByRole('status').allTextContents(), (s) => s.map((t) => t.trim()).join('|') === 'Copied.');
+					await until(() => sheet.getByRole('status').allTextContents(), (s) => s.map((t) => t.trim()).join('|') === 'Copied ✓|');
 					// Back to the two.
 					await sheet.getByRole('button', { name: '‹ back', exact: true }).click();
 					await until(() => picks.count(), (n) => n === 2);
@@ -554,23 +554,22 @@ describe('AI read-only code and AI read/write code', () => {
 		assert.ok((await card.textContent()).includes(on), on);
 		// The chain started, the line saying it would goes.
 		assert.equal(await sheet.getByText('starts its sync chain first').count(), 0);
-		// The code and its CLI command each copied by the icon in its box, as the prompts are (da-2bhpz).
+		// The code alone, no CLI command beside it (da_z6l4j335), copied by the icon in its box, as the prompts are (da-2bhpz).
+		assert.equal(await card.locator('pre').count(), 1);
+		assert.ok(!(await card.textContent()).includes('datum sync restore'));
 		const code = (await card.locator('.ticket pre').textContent()).trim();
 		await page.evaluate(() => {
 			window.__copied = [];
 			Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t) => (window.__copied.push(t), Promise.resolve()) } });
 		});
-		for (const [name, text] of [
-			['Copy the code', code],
-			['Copy the CLI command', `datum sync restore '${code}'`]
-		]) {
-			const icon = card.getByRole('button', { name, exact: true });
-			assert.equal(await icon.getAttribute('data-act'), 'copy');
-			await icon.click();
-			await until(() => page.evaluate(() => window.__copied.at(-1)), (c) => c === text);
-		}
-		// Said beside the one copied last, and not the other.
-		assert.deepEqual((await card.getByRole('status').allTextContents()).map((t) => t.trim()), ['', 'Copied.']);
+		const icon = card.getByRole('button', { name: 'Copy the code', exact: true });
+		assert.equal(await icon.getAttribute('data-act'), 'copy');
+		await icon.click();
+		await until(() => page.evaluate(() => window.__copied.at(-1)), (c) => c === code);
+		// Said on the button pressed, for about two seconds, and not on the prompt's above it.
+		const said = () => sheet.locator('.copyable button').evaluateAll((bs) => bs.map((b) => b.innerText.trim()));
+		await until(said, (s) => s.join('|') === '|Copied ✓');
+		await until(said, (s) => s.join('|') === '|');
 	}
 
 	test('on a database in no chain, it starts one, says so, and makes a read-only code; 90 days preselected', async () => {
