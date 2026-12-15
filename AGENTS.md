@@ -904,6 +904,10 @@ laid out the same way.
   reader scrolls down; a range narrows it, `--since` and `-t`, as the field
   pill does; cleared, it goes back to the live end
   (`web/tests/tailfollow.test.mjs`).
+  The ENTRY MODAL (`#lib/EntrySheet.svelte`, da_0ruluai2) is the one way to
+  view, edit and step back one entry: its edits save as ONE `update` (`key=`
+  takes a key out), its History reverts with `revert <hid> --to-version N`,
+  and a `writes` of false offers neither.
   Its STATE cell is the one cell not taken whole from `columns` (`web/src/lib/StateCell.svelte`), and the reason is NOT that the page
   renders it differently — it renders it the SAME. A state transition is
   THREE values in the row — `previous_state`, `state`, `following_state` —

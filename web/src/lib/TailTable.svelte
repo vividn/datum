@@ -122,7 +122,8 @@
 	TARGET, whether the selection moves it (an entry, an instant, a range);
 	and the time it lists by, «at» (`hybrid`, as ever), «modify time» or
 	«create time» (`-m`), whose stamp the time column shows. Each is the
-	pane's setting, said with `onchange`. The column is what keeps the
+	pane's setting, said with `onchange`. Last, the entry selected opened in
+	the entry modal (EntrySheet.svelte, da_0ruluai2). The column is what keeps the
 	maximize off the table, so the header is the body's top line.
 -->
 <script lang="ts">
@@ -130,6 +131,8 @@
 	import { ansiSpans, type AnsiSpan } from './ansi.js';
 	import AnsiText from './AnsiText.svelte';
 	import StateCell from './StateCell.svelte';
+	import EntrySheet from './EntrySheet.svelte';
+	import { act } from './act.js';
 	import { fieldPill, select, selected, selectHeld, setFieldPill, statePill } from './bar.js';
 	import { fields } from './layout/engine.js';
 	import { ICONS } from './layout/icons.js';
@@ -1213,6 +1216,10 @@
 	const metricLabel = $derived(TAIL_METRICS.find((m) => m.value === metric)?.label ?? 'at');
 	/** The button's word, down the narrow column where it is longer than «at». */
 	const metricWord = $derived(metric === 'modify' || metric === 'create' ? metric : 'at');
+	/** The entry modal (da_0ruluai2), on the first entry selected. */
+	let entryOpen = $state(false);
+	/** The entry it opened on, held so a selection cleared under it leaves it open. */
+	let entryHid = $state('');
 
 	/** A cell cut short says its whole text on hover (da-kg026). */
 	function titled(e: Event): void {
@@ -1285,6 +1292,15 @@
 			title="listed by {metricLabel}"
 			onclick={() => (menu = menu === 'metric' ? '' : 'metric')}>{metricWord}</button
 		>
+		<button
+			type="button"
+			class="tool"
+			use:act={'open'}
+			disabled={!$selected.length}
+			aria-label="open the entry"
+			title={$selected.length ? 'the entry selected: view, edit, history' : 'select an entry to open it'}
+			onclick={() => ((entryHid = $selected[0]), (entryOpen = true))}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS.entry} /></svg></button
+		>
 	</div>
 	{#if menu === 'fields'}
 		<div class="menu" role="menu" aria-label="pick a field">
@@ -1309,6 +1325,7 @@
 		</div>
 	{/if}
 </div>
+{#if entryOpen && entryHid}<EntrySheet hid={entryHid} bind:open={entryOpen} />{/if}
 <!-- A menu open closes on Escape, and on a press anywhere outside the column and it. -->
 <svelte:window
 	onkeydown={(e) => e.key === 'Escape' && (menu = '')}
@@ -1633,6 +1650,16 @@
 		stroke-width: 2;
 		stroke-linecap: round;
 		stroke-linejoin: round;
+	}
+
+	/* An icon in a narrow column has no room for an opener's `›`. */
+	.tool:global([data-act='open'])::after {
+		content: none;
+	}
+
+	.tool:disabled {
+		opacity: 0.4;
+		cursor: default;
 	}
 
 	.tool.down {
