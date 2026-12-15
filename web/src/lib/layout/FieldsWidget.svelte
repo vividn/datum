@@ -19,7 +19,7 @@
 	import { act } from '#lib/act.ts';
 	import { ago } from '#lib/backups.ts';
 	import { tallyArgv, type Reads } from '#lib/calls.ts';
-	import { openField, previewed } from '#lib/fieldWidget.ts';
+	import { openField, pageAsked, previewed } from '#lib/fieldWidget.ts';
 	import { run } from '#lib/run.ts';
 	import { VERBS, type Example } from '#lib/track.ts';
 	import { fields } from './engine.js';
@@ -32,6 +32,12 @@
 	/** The field whose own page is open (FieldPage.svelte, da_27n2qu6u), or none: the list. */
 	let page = $state<string | null>(null);
 	const paged = $derived(page === null ? undefined : $fields.find((f) => f.field === page));
+	// Asked from elsewhere (collect's «properties»): that field's page, the ask taken.
+	$effect.pre(() => {
+		if ($pageAsked === null) return;
+		page = $pageAsked;
+		$pageAsked = null;
+	});
 	// Its field gone (deleted, renamed), the list again, so a field of that name made later does not reopen it.
 	$effect(() => {
 		if (page !== null && !paged && $fields.length) page = null;
@@ -79,7 +85,7 @@
 
 <Pane title="fields">
 	{#if paged}
-		<FieldPage button={paged} about={counted(paged.field)} {epoch} onback={() => (page = null)} />
+		{#key paged.field}<FieldPage button={paged} about={counted(paged.field)} {epoch} onback={() => (page = null)} />{/key}
 	{:else}
 		<div class="fields">
 			<div class="list">

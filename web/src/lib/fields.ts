@@ -573,6 +573,8 @@ export function atRest(items: Shelved[], o: { height: number; rowH: number; gap:
 /** One item of an open field's view (`opened`): its width as drawn, and whether a dotted outline goes round it. */
 export interface Opening {
 	w: number;
+	/** The first item's height, where it wrapped past `rowH`. */
+	h?: number;
 	outlined?: boolean;
 }
 
@@ -595,18 +597,23 @@ export interface Opened {
  * left, the top one of a tie, so they fill column by column and a row fallen
  * behind takes two narrow ones. An outlined item keeps `gap` clear inside its
  * outline on each side, as the active section does. `end` is the right edge of
- * the furthest.
+ * the furthest. A first item taller than `rowH` (`h`, its words wrapped) takes
+ * that much more height at the top.
  */
 export function opened(items: Opening[], o: { height: number; rowH: number; gap: number }): { stands: Opened[]; end: number } {
-	const n = Math.max(1, Math.floor((o.height + o.gap) / (o.rowH + o.gap)));
-	const pitch = o.height / n;
+	// A first item wrapped onto more lines (da_l7v7psqb) is that much taller, and every other item stands that much lower.
+	const over = Math.max(0, (items[0]?.h ?? o.rowH) - o.rowH);
+	const height = o.height - over;
+	const n = Math.max(1, Math.floor((height + o.gap) / (o.rowH + o.gap)));
+	const pitch = height / n;
 	const ends: number[] = Array(n).fill(o.gap);
 	const stands = items.map((item, i): Opened => {
 		const row = i === 0 ? 0 : ends.indexOf(Math.min(...ends));
 		const [left, pad] = [ends[row], item.outlined ? o.gap : 0];
-		const top = row * pitch + (pitch - o.rowH) / 2;
+		const top = row * pitch + (pitch - o.rowH) / 2 + (i === 0 ? 0 : over);
+		const h = o.rowH + (i === 0 ? over : 0);
 		ends[row] = left + item.w + 2 * pad + o.gap;
-		const outline = item.outlined ? `M${left} ${top - o.gap / 2}H${left + item.w + 2 * pad}V${top + o.rowH + o.gap / 2}H${left}Z` : null;
+		const outline = item.outlined ? `M${left} ${top - o.gap / 2}H${left + item.w + 2 * pad}V${top + h + o.gap / 2}H${left}Z` : null;
 		return { x: left + pad, top, row, outline };
 	});
 	return { stands, end: Math.max(...ends) - o.gap };

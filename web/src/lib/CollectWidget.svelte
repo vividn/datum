@@ -88,6 +88,13 @@
 	Back, a press on that pill in the view, takes it and every pill made since the tap, and puts
 	back the time and `-m` there were before it; Escape is Back.
 
+	THE FIELD'S ACTIONS (da_l7v7psqb) stand in a column on the far edge, inside
+	the data drawer's handle, while a moment field is open or a hold gathers a
+	change's states: the primary (moment, or the change gathered), filled with
+	the accent, then properties (the field's page in Fields), flag, remark and
+	analyze, all one size, those that do not fit under `⋯`. A read-only copy
+	(`readOnly`), or one not yet known to write, gets properties and analyze alone.
+
 	Ignored fields get no button: the setup widget's «track something» lists
 	them, and its start tracking runs `track <field>` (da-4ta1k). `showIgnored` (da-xhio) is the way to SEE them
 	without the setup widget — a switch in the menu the pane's NAME
@@ -182,7 +189,10 @@
 	} from './fields.js';
 	import { on } from 'svelte/events';
 	import { get } from 'svelte/store';
-	import { act } from './act.js';
+	import { act, type ActKind } from './act.js';
+	import { openFieldPage } from './fieldWidget.js';
+	import { knowReadOnly, readOnly } from './readonly.js';
+	import { openPlace } from './layout/shell.js';
 	import { holds } from './hold.js';
 	import { FIELD_ID, fieldPill, focusLine, pills, prefill, refs, selected, setFieldPill, text, type Pill } from './bar.js';
 	import { onAnyChange } from './changes.js';
@@ -933,12 +943,13 @@
 	const laid = $derived.by(() => {
 		// The first row's key is `open`, with no colon, so no state's `o:` key can be it.
 		const keys = picking ? ['open', ...stated.map((s) => `o:${s}`)] : [];
-		const rowH = Math.max(24, ...keys.map((k) => sizes.get(k)?.h ?? 0));
+		// The first row may wrap where the room is narrow (da_l7v7psqb): its height is its own, and the states' rows are theirs.
+		const rowH = Math.max(24, ...keys.slice(1).map((k) => sizes.get(k)?.h ?? 0));
 		const on = (i: number) => i === 0 || (!!picking && isIn(picking, stated[i - 1]));
 		// The items measured, from the first: each stands where those before it put it, and one not yet where a width of 0 does, hidden.
 		const unmeasured = keys.findIndex((k) => !sizes.has(k));
 		const ready = unmeasured < 0 ? keys.length : unmeasured;
-		return { keys, ready, ...opened(keys.map((k, i) => ({ w: sizes.get(k)?.w ?? 0, outlined: on(i) })), { height: paneH, rowH, gap: GAP }) };
+		return { keys, ready, ...opened(keys.map((k, i) => ({ w: sizes.get(k)?.w ?? 0, h: i ? undefined : sizes.get(k)?.h, outlined: on(i) })), { height: paneH, rowH, gap: GAP }) };
 	});
 	/** Where an open item stands across the room: mirrored on the right. */
 	const openAt = (x: number, key: string) => (side === 'right' ? paneW - x - (sizes.get(key)?.w ?? 0) : x) + shift.x;
@@ -1044,6 +1055,63 @@
 		void run.finally(() => leavingRun === run && (leaving = null));
 		close(true);
 	}
+
+	/**
+	 * THE FIELD'S ACTIONS (da_l7v7psqb, vividn, 2026-12-15: «primary collect
+	 * action (e.g. moment), properites, flag, remark, analyze»): a column on
+	 * the far edge, inside the data drawer's handle, while a moment field is
+	 * open or a hold is gathering a change's states, which it ends on an
+	 * action or as the last state goes. The primary is filled with the
+	 * accent; where the column is too short the rest go under `⋯`. A
+	 * read-only copy, or one `sync status` has not yet answered for, is
+	 * offered no write (`readOnly`, as tail): properties and
+	 * analyze alone.
+	 */
+	const acting = $derived(picking && !pending && (picking.shape.kind === 'moment' || together !== null) ? picking : null);
+	onMount(knowReadOnly);
+	interface Action {
+		name: string;
+		kind: ActKind;
+		primary?: boolean;
+		run: () => void;
+	}
+	const actions = $derived.by((): Action[] => {
+		const b = acting;
+		if (!b) return [];
+		const states = together;
+		/** Out of multi-select first: no state pill rides into another command. */
+		const drop = () => ((together = null), place(b, []));
+		/** The line left in the prompt, the view closed, as a field with keys to type is. */
+		const spill = (argv: string[]) => (drop(), setFieldPill(null), close(), onfill(argv));
+		const main: Action = states
+			? { name: 'change', kind: typesKeys('change', b) ? 'fill' : 'run', primary: true, run: () => transit(b, states) }
+			: typesKeys('moment', b)
+				? { name: 'moment', kind: 'fill', primary: true, run: () => spill(pressArgv(b)) }
+				: { name: 'moment', kind: 'run', primary: true, run: () => leave(b, ['moment']) };
+		const writes: Action[] = [
+			main,
+			// The field named, its pill taken: a field pill is no argument of a command that is not a log.
+			{ name: 'flag', kind: 'run', run: () => (drop(), setFieldPill(null), close(), void onrun(['flag', b.field])) },
+			{ name: 'remark', kind: 'fill', run: () => spill(['remark', b.field]) }
+		];
+		return [
+			...($readOnly !== false ? [] : writes.slice(0, 1)),
+			{ name: 'properties', kind: 'show', run: () => (drop(), openFieldPage(b.field)) },
+			...($readOnly !== false ? [] : writes.slice(1)),
+			{ name: 'analyze', kind: 'show', run: () => (drop(), setFieldPill(b.field, b.color), void openPlace('dayview')) }
+		];
+	});
+	/** The column's height and one button's, which say how many fit; the rest go under `⋯`. The primary stays out, however short the column. */
+	let actsH = $state(0);
+	let actH = $state(0);
+	const ACT_GAP = 6;
+	const fit = $derived(actsH && actH ? Math.max(2, Math.floor((actsH + ACT_GAP) / (actH + ACT_GAP))) : actions.length);
+	const inColumn = $derived(fit >= actions.length ? actions : actions.slice(0, fit - 1));
+	const underMore = $derived(fit >= actions.length ? [] : actions.slice(fit - 1));
+	let moreOpen = $state(false);
+	$effect.pre(() => {
+		if (!underMore.length) moreOpen = false;
+	});
 
 	/** A key's chip: `key=` on the line, the caret after it. */
 	function putKey(key: string) {
@@ -1562,7 +1630,13 @@
 		<!-- The fields' place (da-w6437): at rest the fields in their rows
 		     (da-lw7ue); a field tapped, its name at the top, its states in the
 		     middle, its keys in the drawer, the fields hidden under it. -->
-		<div class="collect" class:open={!!here} style:left={here && resting && side === 'left' ? `${edge}px` : null} style:right={here && resting && side === 'right' ? `${edge}px` : null}>
+		<div
+			class="collect"
+			class:open={!!here}
+			class:acting={!!acting}
+			style:left={here && resting && side === 'left' ? `${edge}px` : acting ? 'var(--acts-room)' : null}
+			style:right={here && resting && side === 'right' ? `${edge}px` : acting ? 'var(--acts-room)' : null}
+		>
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<div
 				class="room"
@@ -1595,6 +1669,7 @@
 							data-row={stand?.row}
 							style:left="{openAt(stand?.x ?? 0, key)}px"
 							style:top="{stand?.top ?? 0}px"
+							style:max-width={i ? null : `${paneW - 4 * GAP}px`}
 							style:visibility={i < laid.ready ? null : 'hidden'}
 							use:sized={key}
 						>
@@ -1690,6 +1765,24 @@
 				{/if}
 			</div>
 		</div>
+		{#if acting}
+			<!-- Its actions (da_l7v7psqb): a column on the far edge, inside the drawer's handle; what does not fit, under ⋯. -->
+			<div class="acts" class:left={side === 'right'} data-actions={acting.field} bind:clientHeight={actsH}>
+				{#each inColumn as a (a.name)}
+					<button class="action" class:primary={a.primary} use:act={a.kind} data-action={a.name} {disabled} bind:offsetHeight={actH} onclick={a.run}>{a.name}</button>
+				{/each}
+				{#if underMore.length}
+					<button class="action" use:act={'show'} data-actions-more aria-haspopup="menu" aria-expanded={moreOpen} title="more actions" bind:offsetHeight={actH} onclick={() => (moreOpen = !moreOpen)}>⋯</button>
+					{#if moreOpen}
+						<div class="more-acts" role="menu">
+							{#each underMore as a (a.name)}
+								<button class="action" class:primary={a.primary} role="menuitem" use:act={a.kind} data-action={a.name} {disabled} onclick={() => ((moreOpen = false), a.run())}>{a.name}</button>
+							{/each}
+						</div>
+					{/if}
+				{/if}
+			</div>
+		{/if}
 		<!-- Its data, a drawer on the far edge (da-igqs2): one per field, so it opens again for a field with a required key. -->
 		{#if here}
 			{#key here.field}<CollectDrawer keys={here.keys} {disabled} edge={side === 'right' ? 'left' : 'right'} onkey={putKey} onmore={() => focusLine(true)} />{/key}
@@ -1841,6 +1934,9 @@
 		display: flex;
 		/* The empty hint's measure (`100cqw` below). */
 		container-type: inline-size;
+		--acts-width: 6.5rem;
+		--acts-inset: 1.6rem;
+		--acts-room: calc(var(--acts-width) + var(--acts-inset) + 0.3rem);
 	}
 
 	/* A pinch on the bar is the widget's, not the page's; its sideways
@@ -2098,6 +2194,69 @@
 	}
 
 	/* The cluster's room: placed by `around` and panned by a drag. */
+	/* The field's actions (da_l7v7psqb): a column clear of the data drawer's handle, the room beside it (`--acts-*` on `.fields`). */
+	.acts {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		right: var(--acts-inset);
+		width: var(--acts-width);
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		z-index: 4; /* over the now strip and the when rail (CollectWhen's 3), under modify mode's cover */
+	}
+
+	.acts.left {
+		right: auto;
+		left: var(--acts-inset);
+	}
+
+	.action {
+		flex: none;
+		height: 2.2rem;
+		padding: 0 0.5rem;
+		border: 1px solid var(--accent);
+		border-radius: 999px;
+		background: var(--ground);
+		color: var(--ink-bright);
+		font: inherit;
+		font-size: 0.8rem;
+		cursor: pointer;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.action.primary {
+		background: var(--accent);
+		color: var(--ground);
+	}
+
+	/* Inside the pane, no taller than the column: what does not fit one column of it goes in the next. */
+	.more-acts {
+		position: absolute;
+		top: 0;
+		right: calc(100% + 6px);
+		max-height: 100%;
+		box-sizing: border-box;
+		display: grid;
+		grid-auto-flow: column;
+		grid-template-rows: repeat(auto-fill, 2.2rem);
+		grid-auto-columns: var(--acts-width);
+		gap: 6px;
+		padding: 6px;
+		background: var(--ground);
+		border: 1px solid var(--rule);
+		border-radius: 8px;
+		box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+	}
+
+	.acts.left .more-acts {
+		right: auto;
+		left: calc(100% + 6px);
+	}
+
 	.room {
 		position: relative;
 		flex: 1;
@@ -2251,6 +2410,16 @@
 
 	.spot.open > * {
 		zoom: var(--zoom);
+	}
+
+	/* The first row wraps rather than run under the action column (da_l7v7psqb): the pill, then the transition, then its legs.
+	   Its own width, never where it stands: on the right where it stands is read from its width (da-tbtt7). */
+	.spot.open[data-role='head'],
+	.spot.open[data-role='head'] .transition {
+		flex-wrap: wrap;
+	}
+	.spot.open[data-role='head'] {
+		width: max-content;
 	}
 
 	/* The state it is in, painted as the CLI paints a state: its colour, the CLI's ink over it. */

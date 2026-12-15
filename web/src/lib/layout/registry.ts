@@ -797,6 +797,7 @@ An open field shows its name, then its states, its time and length being the sec
 
 - A state logs the change at once (in 2-click mode, it is chosen, and the commands' larger button logs it).
 - Its data is a drawer on the far edge, away from the strip, closed unless the field has a key you must give: tap or drag its **data** handle to open or close it. In it, **key=** puts that key on the bar for you to type; **+ data** goes to the bar.
+- A moment field, or a change field once a hold on a state has begun choosing several, has a column of actions beside the data handle: **moment** (or **change**, logging the states chosen), **properties** (the field's page in Fields), **flag**, **remark** (on the bar for you to type) and **analyze** (the Analyze tab on the field). Those that do not fit are under **⋯**. A copy that only reads has properties and analyze alone.
 - **‹ back**, or Escape, closes it, and takes away the pills it made.
 
 ## Its options
