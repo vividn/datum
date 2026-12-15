@@ -218,3 +218,47 @@ fn removing_the_last_admin_unlocks_the_chain_only_on_purpose() {
         "{check}"
     );
 }
+
+/// datum.day's «Add Sync Vault» on a locked chain (da_3jzb5m1x): `keep`,
+/// stdin the grant, signs no pin, so it waits for an admin's approval and no
+/// copy holds the names key. `sync vault pin`, run as a sync act is, stops
+/// at the approve link, and `sync approve` writes the pin.
+#[test]
+fn a_locked_chains_vault_pin_is_approved_as_any_sync_act() {
+    let a = Copy::new();
+    a.ok(&["sync", "new-invite"]);
+    a.ok(&["sync", "admin", "add", &passkey_json()]);
+    // An agent too, so the pin is a batch: one record to each holder.
+    let agent = [
+        "sync", "chain", "agent", "--level", "write", "--label", "bot",
+    ];
+    assert!(approve(&a, &agent).status.success());
+    let dir = tempfile::tempdir().unwrap();
+    let grant = serde_json::json!({"store": "local", "path": dir.path()}).to_string();
+    let kept = a.ok_in(&["sync", "vault", "keep"], &grant);
+    assert!(
+        kept.contains("an admin to approve the vault's pin"),
+        "{kept}"
+    );
+    let out = a.run(&["sync", "vault", "pin"], "");
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    let link = err
+        .split_whitespace()
+        .find(|w| w.contains("/sync/approve#"))
+        .unwrap_or_else(|| panic!("{err}"));
+    // A batch's challenge (`chain::batch`): the digest of its records' digests.
+    let fragment = link.rsplit('#').next().unwrap().as_bytes();
+    let texts: Vec<String> =
+        serde_json::from_slice(&BASE64URL_NOPAD.decode(fragment).unwrap()).unwrap();
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    let digests: Vec<String> = (texts.iter())
+        .map(|t| data_encoding::HEXLOWER.encode(&Sha256::digest(t.as_bytes())))
+        .collect();
+    let challenge = Sha256::digest(serde_json::to_string(&digests).unwrap().as_bytes());
+    a.ok_in(&["sync", "approve", link], &approval_code(&challenge));
+    let kept = a.ok_in(&["sync", "vault", "keep"], &grant);
+    assert!(kept.contains("The chain carries"), "{kept}");
+    // Pinned, it asks nothing more.
+    a.ok_in(&["sync", "vault", "pin"], "");
+}

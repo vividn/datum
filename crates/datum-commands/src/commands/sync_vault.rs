@@ -104,6 +104,15 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
             #[cfg(not(feature = "net"))]
             let _ = names;
         }
+        SyncVaultAct::Pin { admin_key } => {
+            let mut kept = db
+                .vault_store()?
+                .ok_or_else(|| anyhow!("no vault connected"))?;
+            approve_pin(db, &mut kept, admin_key.as_deref())?;
+            let names = channel::names_key(db, &mut kept)?;
+            db.vault_store_keep(&kept)?;
+            println!("{}", channel::joined(names));
+        }
         SyncVaultAct::Forget => println!("{}", db.vault_store_forget()?.unwrap_or(Value::Null)),
         // Writes nothing, to the chain or the grant: the names key is the
         // exchange's to resolve, `apply` and `push` (da-hftu5).

@@ -1583,6 +1583,11 @@ pub enum SyncVaultAct {
     /// chain seals it to this copy: only the seal says the store the pin
     /// names (da-hftu5).
     Keep { admin_key: Option<String> },
+    /// Hidden: `datum sync vault pin [--admin-key <FILE>]` — sign the pin of
+    /// a locked chain's vault for the grant kept, as any sync act is signed:
+    /// datum.day's `syncAct` approves it with the passkey (da_3jzb5m1x).
+    /// Nothing where the chain is open, has its pin, or no grant is kept.
+    Pin { admin_key: Option<String> },
     /// Hidden: `datum sync vault forget` — forget the grant and print it,
     /// for datum.day to revoke, which has the network the CLI lacks there.
     Forget,

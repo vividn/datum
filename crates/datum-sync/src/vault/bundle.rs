@@ -72,7 +72,8 @@
 //! or a crash between the file and the record), and it pushes again to the
 //! key it holds, saying that too. Any other record there stops nothing, and is
 //! named, unverified. A full member seals each epoch it holds to a new
-//! holder, and puts every record the fold took in `keys/`.
+//! holder, puts every record the fold took in `keys/`, and each live
+//! standing's door (core's `vault_names`), outside the chain's folder.
 //!
 //! **Sizes.** At most one round (8,192 ops) and 4 MiB of plaintext a
 //! bundle. A bundle over 16 MiB is not read, and a pull stops once its new
@@ -585,6 +586,13 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
             for (digest, line) in db.vault_key_lines()? {
                 let name = format!("{}{digest}.json", self.keys());
                 match self.store.put_new(&name, line.as_bytes()) {
+                    Ok(()) | Err(VaultError::Exists(_)) => {}
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            // An agent's door, so it finds the folder with no session (§1.7).
+            for (name, bytes) in db.vault_doors(&listed)? {
+                match self.store.put_new(&name, &bytes) {
                     Ok(()) | Err(VaultError::Exists(_)) => {}
                     Err(e) => return Err(e.into()),
                 }

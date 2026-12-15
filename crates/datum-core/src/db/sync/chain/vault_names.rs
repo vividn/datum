@@ -31,6 +31,14 @@
 //! local) and refuses, loudly, a chain whose pin differs later: a full
 //! member's record dated before the first folds before it, so the fold alone
 //! would move the pin. Forgetting the store forgets it.
+//!
+//! **The door** (docs/sync-vault.md §1.7, da_3jzb5m1x). An agent finds the
+//! folder only by the names key, which reaches it in the chain, so a seal
+//! written after its last session never would. A full member's push puts,
+//! for each live standing a record is sealed to, that record's signed op
+//! line sealed again to the standing's device at [`door_name`], outside the
+//! chain's folder; the agent opens it with its device key and reaches the
+//! folder, whose bundles then bring the record itself.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -39,13 +47,30 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::SEAL_V;
-use super::{device_secret, endpoint, hex, open_under, seal_under, unhex, unread_seal, Chain, Op};
+use super::{
+    check_signature, device_secret, endpoint, hex, open_under, seal_under, unhex, unread_seal,
+    Chain, Op, CHAIN_HID,
+};
 use crate::db::sync::{canonical_json, format_hlc, now_ms};
 use crate::db::Db;
 use crate::error::{DatumError, Result};
 
 /// The label the names key is sealed under.
 const SEALED: &[u8] = b"datum vault names\n";
+
+/// The label a door is sealed under.
+const DOOR: &[u8] = b"datum vault door\n";
+
+/// Where the folder keeps the door of the device `device`, its public key,
+/// hex: under `doors/`, the first 16 bytes, hex, of SHA-256 of a tag and the
+/// key, so a name says no key to one who does not hold it already.
+pub fn door_name(device: &str) -> String {
+    let d = Sha256::new()
+        .chain_update(b"datum vault door name\n")
+        .chain_update(device.as_bytes())
+        .finalize();
+    format!("doors/{}.json", hex(&d[..16]))
+}
 
 /// The commitment to a names key, hex.
 pub fn names_commit(key: &[u8; 32]) -> String {
@@ -320,6 +345,105 @@ impl Db {
             }
         }
         Ok(n)
+    }
+
+    /// The doors this copy, a live full member, puts that `listed` lacks:
+    /// for each live standing a record the fold took is sealed to, its name
+    /// and that record's signed op line sealed to the standing's device.
+    pub fn vault_doors(&self, listed: &BTreeSet<String>) -> Result<Vec<(String, Vec<u8>)>> {
+        let chain = self.sync_chain()?;
+        if !chain.vault_member(&self.sync_endpoint_id()?) {
+            return Ok(Vec::new());
+        }
+        let now = format_hlc(now_ms(), 0);
+        let sql = "SELECT body FROM ops WHERE hid = ?1 AND applied = 1";
+        let mut stmt = self.conn.prepare(sql)?;
+        let bodies = stmt.query_map(rusqlite::params![CHAIN_HID], |r| r.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for body in bodies {
+            let op = Op::parse(&body?)?;
+            let to = op.effect["to"].as_str().unwrap_or_default();
+            let door = door_name(to);
+            let standing = chain.standings.contains_key(to) && chain.held(to, &now).is_some();
+            let taken = chain
+                .vault_names
+                .iter()
+                .any(|n| n.by == op.endpoint && n.seq == op.seq);
+            if op.effect["type"] != "vault_names" || !standing || !taken || listed.contains(&door) {
+                continue;
+            }
+            let (eph, sealed) =
+                seal_under(DOOR, to, op.body.as_bytes()).map_err(DatumError::Other)?;
+            out.push((
+                door,
+                json!({"eph": eph, "sealed": sealed})
+                    .to_string()
+                    .into_bytes(),
+            ));
+        }
+        Ok(out)
+    }
+
+    /// This install's device's door, if it has a device.
+    pub fn vault_door_name(&self) -> Option<String> {
+        crate::db::sync::device_id().map(|d| door_name(&d))
+    }
+
+    /// What `door`, the file at this device's door, opens to: none where it
+    /// does not open to this device; an error where it opens to anything but
+    /// a `vault_names` record of this chain sealed to this device, signed by
+    /// a live full member, committing to the chain's key and store if it has
+    /// them and opening to them. Anyone holding the store's token can put a
+    /// door, so nothing in it is believed that a member did not sign.
+    pub fn vault_door_open(&self, door: &[u8]) -> Result<Option<Names>> {
+        let Some(device) = device_secret().map(|d| SigningKey::from_bytes(&d)) else {
+            return Ok(None);
+        };
+        let v: Value = serde_json::from_slice(door).unwrap_or_default();
+        let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+        let Some(line) = open_under(DOOR, &device, &s("eph"), &s("sealed")) else {
+            return Ok(None);
+        };
+        let refused = |why: &str| {
+            DatumError::Other(format!("the vault's door to this device is refused: {why}"))
+        };
+        let line = String::from_utf8(line).map_err(|_| refused("it is no op"))?;
+        let op = Op::parse(&line).map_err(|_| refused("it is no op"))?;
+        check_signature(&line, &op).map_err(|_| refused("its signature does not verify"))?;
+        let chain = self.sync_chain()?;
+        let r = &op.effect;
+        let str_of = |k: &str| r[k].as_str().unwrap_or_default().to_string();
+        if !op.is_chain() || r["type"] != "vault_names" || r["chain"] != chain.id.as_str() {
+            return Err(refused("it is no vault names record of this chain"));
+        }
+        if !chain.vault_member(&op.endpoint) {
+            return Err(refused("its writer is no live full member"));
+        }
+        if str_of("to") != hex(device.verifying_key().as_bytes()) {
+            return Err(refused("it is sealed to another device"));
+        }
+        if let Some((key, store)) = chain.vault_names_commit() {
+            if key != str_of("key") || store != str_of("store") {
+                return Err(refused(
+                    "it commits to another key or store than the chain's",
+                ));
+            }
+        }
+        let n = VaultNames {
+            to: str_of("to"),
+            eph: str_of("eph"),
+            sealed: str_of("sealed"),
+            key: str_of("key"),
+            store: str_of("store"),
+            by: op.endpoint.clone(),
+            seq: op.seq,
+            deps: op.deps.clone(),
+        };
+        match n.open(&device) {
+            Ok(Some(names)) => Ok(Some(names)),
+            Ok(None) => Err(refused("its record does not open to this device")),
+            Err(why) => Err(refused(&why)),
+        }
     }
 }
 

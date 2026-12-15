@@ -280,6 +280,11 @@ export function vaultKeepArgv(): string[] {
 	return ['sync', 'vault', 'keep'];
 }
 
+/** A locked chain's vault pin for the grant kept, signed as a sync act is (`syncAct`); nothing where none is wanted (da_3jzb5m1x). */
+export function vaultPinArgv(): string[] {
+	return ['sync', 'vault', 'pin'];
+}
+
 /** The grant kept, forgotten and printed, for the page to revoke (da-ogywr). */
 export function vaultForgetArgv(): string[] {
 	return ['sync', 'vault', 'forget'];

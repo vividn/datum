@@ -104,6 +104,10 @@ pub(super) fn agent(
     // approval refused leaves a secret no standing record names, which
     // admits no one.
     sign_all(db, vec![record], &chain, admin_key)?;
+    // The vault's names key and epochs, sealed to the standing now, so the
+    // restore's one session carries them (docs/sync-vault.md §1.7).
+    db.vault_names_seal_new_holders()?;
+    db.vault_seal_new_holders()?;
     if json_out {
         return Ok(());
     }

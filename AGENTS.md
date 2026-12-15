@@ -550,6 +550,9 @@ taken: the question is one `DATUM_ASK=<json>` line on stderr, and `asking` in
 `web/src/lib/dbio.ts` shows it as a dialog and runs the line again with every
 answer so far on stdin, so a command that asks needs no page code.
 It asks before its transaction opens, so a person reading holds no lock.
+A locked chain's admin act from datum.day goes through `syncAct` (`syncView.ts`): run with empty stdin, the
+approve link read off stderr, the passkey's code to `sync approve`. A command whose stdin carries data cannot ask so:
+give its signing a command of its own, as `sync vault pin` is `keep`'s (da_3jzb5m1x).
 `asks()` in `datum-cli` names the commands that ask about an entry they found
 and so run on a snapshot from the start (`ask_first`); a command that asks only
 sometimes, a log, stays out of it and pays nothing when it does not ask.

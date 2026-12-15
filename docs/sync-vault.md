@@ -67,6 +67,7 @@ learns a chain id, an endpoint or an audience from a name:
   keys/<record digest>.json            the chain's vault_key records, copied out (§2.2), so a copy can read before it holds the chain
   N(audience)/N(endpoint)/<ulid>.dmb   bundles: the audience `all`, or a filtered reader's, writer's or agent's own (§2.1), each under the endpoint that wrote it
   snap/N(audience)/<ulid>.dmb          compacted snapshots (§1.5)
+/doors/<D(device key)>.json            an agent's door: the names key's record, sealed to its device (§1.7)
 ```
 
 Every copy writes only under its own endpoint and never overwrites a bundle: an upload uses Dropbox's `add` mode with
@@ -216,7 +217,8 @@ refuses it: one writer cannot hand two holders two keys.
 The first record sets the vault's **pin**, its two commitments. In a locked chain setting it is an admin's act, as
 other acts are: `sync vault connect` on a full member signs its records with the key file, the account signed in,
 or a passkey's approval, and the hidden `keep` with `--admin-key`; until one is signed, every copy waits, saying
-so. A later record sealing the pin set to a holder admitted since is a message, as a key record is (ístina, on
+so. datum.day's «Add Sync Vault» keeps the grant, then runs the hidden `sync vault pin` as any sync act, so its
+passkey approves the pin (da_3jzb5m1x): `keep` alone, its stdin the grant, could not ask, and every copy waited. A later record sealing the pin set to a holder admitted since is a message, as a key record is (ístina, on
 #2426). The pin does not move once set: a copy remembers the pin it first opened (`_meta` `vault_pin`, local), and
 refuses, loudly, a chain whose pin differs later, as when a full member's record dated before the first folds
 before it. `sync vault disconnect` forgets it, so a person who wants the move connects again.
@@ -254,6 +256,36 @@ Disconnect, in the button's place.
 `sync status` gains one line: the vault, when it was last pulled and pushed, and what it waits on (the account
 holder's Allow, a key, a member's admit); `--json` carries it as `vault`. A line for each grant not yet revoked
 (§3.5) comes with the grants.
+
+### 1.7 An agent's door: the names key with no member online
+
+**Built (da_3jzb5m1x).** vividn, 2026-12-15, of an agent that had synced once and then waited on every pass for «a
+full member to connect the vault»: «shouldn't the oauth flow be enough». The names key reaches a copy only in its
+chain, and a `vault_names` record sealed to an agent's standing after its last session reaches it only through the
+folder, which it cannot find without that key. Its epoch keys were never the gap: `keys/` holds them sealed to its
+device (§2.2), readable once it has the folder's name.
+
+- **What is stored where.** A full member's push puts, beside `keys/`, one **door** per live standing that a
+  `vault_names` record the fold took is sealed to: `doors/<D>.json` at the store's root, outside every chain's
+  folder, `D` the first 16 bytes, as hex, of SHA-256 of a tag and the device key. It holds that record's signed op
+  line, sealed again to the device key under a label of its own (`{eph, sealed}`), put once and never overwritten.
+  `sync chain agent` also seals the names key and every epoch to the new standing as it writes it, so the restore's
+  one session carries them.
+- **How the agent reads it.** A copy whose chain gives it no names key gets its own device's door, opens it, and
+  believes it only as a record of its chain sealed to that device, signed by an endpoint it holds as a live full
+  member, committing to the chain's key and store where it holds them, and opening to what they commit to; its store
+  must be the grant's own. The key reaches the folder for that pull and is not kept: the bundles bring the record,
+  and from then on the chain says it. Anyone with the token can put a door, but only a member's signature makes it
+  read.
+- **What a store reader learns.** How many standings have doors, and, for one who already holds a device key (a
+  member, reading the chain), which door is that agent's. Not the chain, the key, a member or an audience: the
+  content is sealed.
+- **A revoked standing** gets no new door, and keeps the one it had, which opens to the names key it already held:
+  that key never rotates (§1.6). What stops it is §2.4: no epoch made after the revoke is sealed to its device, in
+  the chain or in `keys/`, and its grant is revoked (§3.5).
+
+Restore itself still dials a member (§4.1): a code made after the vault, restored, writes through the vault with no
+member online after that session, and §4.2 would take the session away.
 
 ---
 

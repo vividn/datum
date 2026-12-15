@@ -282,6 +282,9 @@ fn parse_vault(rest: &mut Rest) -> Result<SyncVaultAct> {
         Some("keep") => SyncVaultAct::Keep {
             admin_key: opts(rest, &["admin-key"], &[], 0..=0)?.get("admin-key"),
         },
+        Some("pin") => SyncVaultAct::Pin {
+            admin_key: opts(rest, &["admin-key"], &[], 0..=0)?.get("admin-key"),
+        },
         Some("forget") => SyncVaultAct::Forget,
         Some("grant") => SyncVaultAct::Grant,
         Some("apply") => SyncVaultAct::Apply,
@@ -1194,7 +1197,8 @@ mod tests {
             })
         );
         for (argv, act) in [
-            (&["vault", "grant"][..], SyncVaultAct::Grant),
+            (&["vault", "pin"][..], SyncVaultAct::Pin { admin_key: None }),
+            (&["vault", "grant"], SyncVaultAct::Grant),
             (&["vault", "apply"], SyncVaultAct::Apply),
             (&["vault", "push", "--stdout"], SyncVaultAct::Push),
         ] {

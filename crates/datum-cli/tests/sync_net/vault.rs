@@ -192,3 +192,136 @@ fn a_member_joins_the_vault_by_its_own_grant_with_nothing_pasted() {
         assert!(said.contains(path.to_str().unwrap()), "{said}");
     }
 }
+
+/// `copy` keeps a grant of its own to `dir`, with no names key: the chain
+/// carries it.
+fn keeps_own(copy: &Copy, dir: &Path) -> String {
+    let grant = serde_json::json!({"store": "local", "path": dir});
+    let out = copy.run_in(&["sync", "vault", "keep"], &grant.to_string());
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// `copy`'s whole vault exchange, every audience, by a bare `datum sync`:
+/// a `sync run` stopped at its first bundle may not have put the rest.
+fn exchanges(copy: &Copy) {
+    let said = String::from_utf8_lossy(&copy.run(&["sync"]).stdout).into_owned();
+    assert!(
+        said.contains("the vault: ") && !said.contains("0 bundle(s) put"),
+        "{said}"
+    );
+}
+
+/// An agent's code, made on `a`.
+fn agent_code(a: &Copy, fields: &str) -> String {
+    let out = a.ok(&[
+        "sync", "chain", "agent", "--level", "write", "--fields", fields, "--label", "bot",
+    ]);
+    let code = out.lines().find(|l| l.starts_with("datum-agent:"));
+    code.unwrap().to_string()
+}
+
+/// A fresh copy restored from `code` while `a` serves: its one session.
+fn restored(a: &Copy, code: &str) -> Copy {
+    let a_runs = a.serve(&["sync", "run"]);
+    let mut w = Copy::new();
+    w.env.push(("DATUM_SYNC_DIAL_TIMEOUT_S", "2"));
+    w.ok(&["sync", "restore", code]);
+    drop(a_runs);
+    w
+}
+
+/// The regression (da_3jzb5m1x): an agent restored before the vault was set
+/// up, and never in a session since, gets the names key from the door its
+/// member left in the folder, so its write reaches the member through the
+/// vault with no session between them.
+#[test]
+fn an_agent_restored_before_the_vault_reaches_it_with_no_member_online() {
+    let a = Copy::new();
+    a.ok(&["occur", "coffee", "-y"]);
+    drop(a.invite(&[]).0);
+    let w = restored(&a, &agent_code(&a, "tea"));
+    let dir = tempfile::tempdir().unwrap();
+    keeps_own(&a, dir.path());
+    exchanges(&a);
+    // `a` is down from here on.
+    keeps_own(&w, dir.path());
+    w.ok(&["occur", "tea", "-y"]);
+    let out = w.run(&["sync"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        said.contains("the vault: ") && !said.contains("0 bundle(s) put"),
+        "{said}"
+    );
+    assert!(!said.contains("full member to connect"), "{said}");
+    assert!(!a.has("tea"));
+    let _a_runs = a.serve(&["sync", "run"]);
+    eventually("a holds the agent's tea", || a.has("tea"));
+}
+
+/// A code made after the vault: the restore's one session carries the
+/// seals, and the agent writes through the vault with no member online
+/// since. A restore itself still dials a member (§4.1).
+#[test]
+fn an_agent_coded_after_the_vault_writes_through_it_with_no_member_online() {
+    let a = Copy::new();
+    a.ok(&["occur", "coffee", "-y"]);
+    drop(a.invite(&[]).0);
+    let dir = tempfile::tempdir().unwrap();
+    keeps_own(&a, dir.path());
+    exchanges(&a);
+    let w = restored(&a, &agent_code(&a, "tea"));
+    let kept = keeps_own(&w, dir.path());
+    assert!(kept.contains("The chain carries"), "{kept}");
+    w.ok(&["occur", "tea", "-y"]);
+    let said = String::from_utf8_lossy(&w.run(&["sync"]).stdout).into_owned();
+    assert!(!said.contains("0 bundle(s) put"), "{said}");
+    let _a_runs = a.serve(&["sync", "run"]);
+    eventually("a holds the agent's tea", || a.has("tea"));
+}
+
+/// A revoked standing (§1.7, §2.4): its door stays, opening to the names
+/// key it held already, but no epoch made after the revoke is sealed to its
+/// device, in the chain or in `keys/`.
+#[test]
+fn a_revoked_standing_finds_no_seal_of_a_later_epoch() {
+    let a = Copy::new();
+    drop(a.invite(&[]).0);
+    drop(agent_code(&a, "tea"));
+    let standing = "json_extract(body, '$.effect.type') = 'standing'";
+    let device = a.query(&format!(
+        "SELECT json_extract(body, '$.effect.device') FROM ops WHERE {standing}"
+    ));
+    assert_eq!(device.len(), 64, "{device}");
+    let dir = tempfile::tempdir().unwrap();
+    keeps_own(&a, dir.path());
+    exchanges(&a);
+    assert!(dir.path().join("doors").is_dir());
+    let epochs = |to: &str| {
+        a.query(&format!(
+            "SELECT COUNT(DISTINCT json_extract(body, '$.effect.epoch')) FROM ops \
+             WHERE json_extract(body, '$.effect.type') = 'vault_key'{to}"
+        ))
+    };
+    let sealed_to = format!(" AND json_extract(body, '$.effect.to') = '{device}'");
+    assert_eq!(epochs(&sealed_to), "1");
+    a.ok(&["sync", "chain", "expel", "bot", "--yes"]);
+    a.ok(&["occur", "coffee", "-y"]);
+    a.ok(&["sync"]);
+    // The expel made a new epoch at the next push, sealed to the member alone.
+    assert_eq!(epochs(""), "2");
+    assert_eq!(epochs(&sealed_to), "1");
+    let folder = std::fs::read_dir(dir.path()).unwrap().flatten();
+    let keys = folder.map(|e| e.path().join("keys")).find(|p| p.is_dir());
+    let files = std::fs::read_dir(keys.unwrap()).unwrap().flatten();
+    // Its audience is named by its device too: the seal is what counts.
+    let to = format!("\"to\":\"{device}\"");
+    let to_device = files
+        .filter(|f| std::fs::read_to_string(f.path()).unwrap().contains(&to))
+        .count();
+    assert_eq!(to_device, 1);
+}

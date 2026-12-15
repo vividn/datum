@@ -22,7 +22,8 @@
 //! seals it to every holder with the store the vault is pinned to, so a device
 //! joins the vault by connecting a grant of its own ([`names_key`]). A full
 //! member's first connect, or first exchange, makes it; any other copy waits
-//! for one. The kept grant keeps a copy as `names_key`, which datum.day's
+//! for one, and an agent the chain has sealed none yet reads its door
+//! ([`door`], docs/sync-vault.md §1.7). The kept grant keeps a copy as `names_key`, which datum.day's
 //! leader reads, and a grant pasted with one other than the chain's is
 //! refused.
 
@@ -414,7 +415,14 @@ pub fn exchange_kept(db: &Db) -> Result<Option<Exchanged>> {
     let before = kept.clone();
     let reached = names_key(db, &mut kept).and_then(|n| Ok((n, store_of(&kept)?)));
     let (names, store) = match reached {
-        Ok((Names::Waits(w), _)) => return waiting(db, w).map(Some),
+        Ok((Names::Waits(w), store)) => match door(db, &*store, &kept) {
+            Ok(Some(k)) => (k, store),
+            Ok(None) => return waiting(db, w).map(Some),
+            Err(e) => {
+                note(db, None, Some(&e), false, false)?;
+                return Err(e);
+            }
+        },
         Ok((Names::Key(k), store)) => (k, store),
         Err(e) => {
             note(db, None, Some(&e), false, false)?;
@@ -425,6 +433,32 @@ pub fn exchange_kept(db: &Db) -> Result<Option<Exchanged>> {
         db.vault_store_keep(&kept)?;
     }
     exchange(db, &*store, names)
+}
+
+/// The names key this device's door in `store` opens to (docs/sync-vault.md
+/// §1.7): an agent's way to the folder while the chain has sealed it none,
+/// refused where the store it names is not `kept`'s. Never kept: the next
+/// pull brings the record itself, and from then on the chain says it.
+pub fn door<S: VaultStore + ?Sized>(db: &Db, store: &S, kept: &Value) -> Result<Option<[u8; 32]>> {
+    let Some(name) = db.vault_door_name() else {
+        return Ok(None);
+    };
+    let bytes = match store.get(&name) {
+        Ok(b) => b,
+        Err(VaultError::NotFound(_)) => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let Some(n) = db.vault_door_open(&bytes)? else {
+        return Ok(None);
+    };
+    let ours = store_identity(kept);
+    ensure!(
+        ours == n.store,
+        "{} is not the store this chain's vault is in, {}: this grant is refused",
+        named(&ours),
+        named(&n.store)
+    );
+    Ok(Some(n.key))
 }
 
 /// A store as datum.day hands it over: the listing it read, the blobs it

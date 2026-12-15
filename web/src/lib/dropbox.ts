@@ -16,7 +16,7 @@
  */
 import { resolve } from '$app/paths';
 import { cliError, run } from '#lib/run.ts';
-import { vaultArgv, vaultForgetArgv, vaultKeepArgv } from '#lib/calls.ts';
+import { vaultArgv, vaultForgetArgv, vaultKeepArgv, vaultPinArgv } from '#lib/calls.ts';
 import { Bucket, DROPBOX_API } from '#lib/vaultSync.ts';
 export const SCOPES = 'files.metadata.read files.content.read files.content.write';
 /** The build's app key, if it names one. */
@@ -156,7 +156,16 @@ async function keep(db: string, grant: Record<string, string>, said: string): Pr
 		if (before) await run(['--db', db, ...vaultKeepArgv()], JSON.stringify(before));
 		throw cliError(kept.stderr);
 	}
-	const joined = (JSON.parse(kept.stdout) as { joined?: string }).joined;
+	let joined = (JSON.parse(kept.stdout) as { joined?: string }).joined;
+	// A locked chain's pin is an admin's act: approved with the passkey as any sync act (da_3jzb5m1x).
+	const { syncAct } = await import('./syncView.js');
+	const failed = (e: Error) => ({ code: 1, stdout: '', stderr: e.message });
+	let pinned = await syncAct(db, vaultPinArgv()).catch(failed);
+	// Approved, `pin` again: what printed was `sync approve`'s, and the pin's own keep of the names key had not run.
+	if (pinned.code === 0) pinned = await run(['--db', db, ...vaultPinArgv()]).catch(failed);
+	const why = `The pin was not approved (${cliError(pinned.stderr).message.split('\n')[0]}): connect again to approve it`;
+	if (pinned.code === 0) joined = pinned.stdout.trim();
+	else joined = joined ? `${joined}. ${why}` : why;
 	said = joined ? `${said} ${joined}.` : said;
 	if (before?.store === 's3' && before.access_key_id !== grant.access_key_id)
 		return `${said} The S3 key it replaces, ${before.access_key_id} for bucket ${before.bucket}, goes on working at the provider: delete it there.`;
