@@ -514,8 +514,8 @@ describe('a pane holding a sublayout', () => {
 			await enterLayoutMode(page);
 			assert.equal(await add.count(), 1, 'layout mode took the root’s More');
 			await leaveLayoutMode(page);
-			await more(page, 'stats');
-			await rootTab(page, 'stats').waitFor();
+			await more(page, 'Docs');
+			await rootTab(page, 'docs').waitFor();
 			assert.deepEqual(app.errors, []);
 		});
 	});

@@ -34,7 +34,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { atEachScreen, focusTop, seedLines, sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { fold, unfold } from './support/bar.mjs';
-import { chooser, draft, enterLayoutMode, inRoom } from './support/layout.mjs';
+import { chooser, draft, enterLayoutMode, inRoom, rootMenuButton } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 import { FIELD_FORM, openField } from './support/field.mjs';
 
@@ -141,11 +141,12 @@ describe('on a phone-sized screen', () => {
 				assert.ok(box.width >= 24 && box.height >= 24, `More is ${box.width}x${box.height}`);
 				assert.ok(box.x >= 0 && box.x + box.width <= width + 1, `More is ${box.x}–${box.x + box.width} on ${width}px`);
 
-				// What it opens, the chooser, fits too: «the chooser fits» below.
+				// What it opens, its menu (da_fm0azkyp), is on screen too.
 				await more.click();
-				await page.locator('dialog.chooser button').filter({ hasText: /^\s*settings\s*$/ }).waitFor();
+				await page.getByRole('menuitem', { name: 'Settings', exact: true }).waitFor();
+				await assertOnScreen(page, '[role="menu"]', "More's menu");
 				await page.keyboard.press('Escape');
-				await page.locator('dialog.chooser').waitFor({ state: 'detached' });
+				await page.getByRole('menu').waitFor({ state: 'detached' });
 			});
 		});
 	});
@@ -180,7 +181,8 @@ describe('on a phone-sized screen', () => {
 
 	test('the chooser fits, with 24px items', async (t) => {
 		await withApp(async ({ page }) => {
-			await page.locator('.root-bar button.more').click();
+			await rootMenuButton(page).click();
+			await page.getByRole('menuitem', { name: 'Choose another…', exact: true }).click();
 			await chooser(page).waitFor();
 			await atEachScreen(t, page, [NARROW, TINY], async () => {
 				const box = await chooser(page).boundingBox();

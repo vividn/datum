@@ -15,7 +15,7 @@
 //   - `designedFor` decides who wins a name on THIS device (18:01: "load a
 //     different set of layouts by default when the device is detected to be
 //     mobile, but still let them both load each other's custom layouts"),
-//     and the order the chooser lists them in. It never hides one.
+//     and the order More and the chooser list them in. It never hides one.
 //
 // The kit is installed through the seam, as a person would: `kit install -`
 // with the TOML on stdin, which is the door the browser has (it has no
@@ -25,7 +25,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { until } from './support/until.mjs';
-import { DESKTOP, PHONE, chooser, rootMenuButton, rootTab, titles } from './support/layout.mjs';
+import { DESKTOP, PHONE, chooser, more, moreOffers, rootMenuButton, rootTab, titles } from './support/layout.mjs';
 
 before(startApp);
 after(stopApp);
@@ -71,9 +71,10 @@ const layouts = (app, fn, ...args) =>
 const shell = (app, fn, ...args) =>
 	app.page.evaluate(([fn, args]) => window.datum.shell[fn](...args), [fn, args]);
 
-/** Open the chooser from the root bar's More. */
+/** Open the chooser from the root tab's «Choose another…», which offers every layout but the tab's own. */
 async function openChooser(page) {
-	await page.locator('.root-bar button.more').click();
+	await rootMenuButton(page).click();
+	await page.getByRole('menuitem', { name: 'Choose another…', exact: true }).click();
 	await chooser(page).waitFor();
 }
 
@@ -101,14 +102,15 @@ describe('a kit ships a layout', () => {
 
 			await openChooser(app.page);
 			assert.deepEqual(await layoutOffers(app.page), [
-				{ name: 'main', source: 'builtin' },
 				{ name: 'collection', source: 'builtin' },
 				{ name: 'focus-day', source: 'kit:focus' }
 			]);
-
-			// Chosen, it draws the kit's tree — one nowview, filling the tab.
-			await chooser(app.page).locator('button.layout[data-source="kit:focus"]').click();
+			await app.page.keyboard.press('Escape');
 			await chooser(app.page).waitFor({ state: 'detached' });
+
+			// More lists it after the shipped layouts (da_fm0azkyp); chosen, it draws the kit's tree — one nowview, filling the tab.
+			assert.deepEqual((await moreOffers(app.page)).slice(-2), ['focus-day', '+ New layout']);
+			await more(app.page, 'focus-day');
 			await rootTab(app.page, 'focus-day').waitFor();
 			// The layout in front's: `main` stays mounted behind it (da-tajsm).
 			await until(() => titles(app.page), (t) => t.join() === 'nowview');
@@ -191,13 +193,12 @@ describe('the device a layout was designed for', () => {
 					{ name: 'deskish', designedFor: 'desktop', root: root('d', 'tail') },
 					{ name: 'phonish', designedFor: 'mobile', root: root('p', 'tail') }
 				]);
-				await openChooser(app.page);
-				names = (await layoutOffers(app.page)).map((o) => o.name);
+				names = (await moreOffers(app.page)).filter((w) => w.endsWith('ish'));
 			});
 			return names;
 		}
 
-		assert.deepEqual(await order(shared.solo), ['main', 'collection', 'deskish', 'phonish']);
-		assert.deepEqual(await order((fn) => withApp(fn, PHONE)), ['main', 'collection', 'phonish', 'deskish']);
+		assert.deepEqual(await order(shared.solo), ['deskish', 'phonish']);
+		assert.deepEqual(await order((fn) => withApp(fn, PHONE)), ['phonish', 'deskish']);
 	});
 });

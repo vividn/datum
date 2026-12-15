@@ -22,20 +22,29 @@ export const ICONS: Record<string, string> = {
 	list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
 	// The tutorial's lessons (da_68h3ifgo): a coffee cup for the moment, a TV for on/off; the change's is `home`.
 	cup: 'M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10.5h1.5a2.5 2.5 0 0 1 0 5H16M8 3v3M12 3v3',
-	tv: 'M3 7h18v12H3zM8 3l4 4 4-4M8 22h8'
+	tv: 'M3 7h18v12H3zM8 3l4 4 4-4M8 22h8',
+	// More's prebuilt layouts (da_fm0azkyp): a prompt for the CLI, a box for the backups.
+	prompt: 'M4 6l5 6-5 6M12 18h8',
+	box: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4'
 };
 
 /**
- * The destinations a first visit's bar holds, by layout name (vividn, 2026-12-11: «Home → welcome · Fields →
- * setup · Collect → collect · Analyze → dayview · Account/Sync → sync · More»), Fields its own widget since da_efcuavj2,
- * whose «Track something new» opens setup: the word under its icon.
+ * The shipped destinations by layout name, the word under each one's icon, in More's order (da_fm0azkyp). A first
+ * visit's bar holds the first five (vividn, 2026-12-11: «Home → welcome · Fields → setup · Collect → collect · Analyze
+ * → dayview · Account/Sync → sync · More»), Fields its own widget since da_efcuavj2, whose «Track something new» opens
+ * setup; the rest are standalone widgets shipped as layouts (vividn, 2026-12-14: «put some of the standalone widgets
+ * as prebuilt layouts instead: so dayview, cli, sync, docs, backups, settings»).
  */
 export const DESTINATIONS: Record<string, { label: string; icon: string }> = {
 	welcome: { label: 'Home', icon: 'home' },
 	fieldlist: { label: 'Fields', icon: 'fields' },
 	collect: { label: 'Collect', icon: 'collect' },
 	dayview: { label: 'Analyze', icon: 'analyze' },
-	sync: { label: 'Account & Sync', icon: 'account' }
+	sync: { label: 'Account & Sync', icon: 'account' },
+	cli: { label: 'CLI', icon: 'prompt' },
+	docs: { label: 'Docs', icon: 'book' },
+	backups: { label: 'Backups', icon: 'box' },
+	settings: { label: 'Settings', icon: 'settings' }
 };
 
 /** The icon a root tab is drawn with: its own, its destination's, else a layout's. */

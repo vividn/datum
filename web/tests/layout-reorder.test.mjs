@@ -60,24 +60,24 @@ describe('a root tab dragged down the rail on a desktop', () => {
 		await withApp(
 			async (app) => {
 				const { page, errors } = app;
-				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'cli']);
+				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'CLI']);
 				assert.equal(await shown(page), 'tail');
 				const first = await boxOf(tab(page, 'main'));
 				await page.evaluate(() =>
 					addEventListener('gotpointercapture', (e) => (window.__captured = e.target.textContent.trim()), true)
 				);
-				await carry(page, tab(page, 'cli'), first.x + first.width / 2, first.y + 3);
+				await carry(page, tab(page, 'CLI'), first.x + first.width / 2, first.y + 3);
 				// The drop position is drawn: the line on `main`'s leading side, its top.
 				assert.deepEqual(await marked(page), [['main', 'before']]);
 				// And the tab holds the pointer, so a release outside the window still lands.
-				assert.equal(await page.evaluate(() => window.__captured), 'cli');
+				assert.equal(await page.evaluate(() => window.__captured), 'CLI');
 				await page.mouse.up();
-				assert.deepEqual(await rootTabs(page), ['cli', 'main', 'tail']);
+				assert.deepEqual(await rootTabs(page), ['CLI', 'main', 'tail']);
 				assert.equal(await shown(page), 'tail');
 				assert.equal(await menuOpen(page), 0, 'the drag opened a menu');
 				assert.deepEqual(await marked(page), []);
 				await app.reload();
-				assert.deepEqual(await rootTabs(page), ['cli', 'main', 'tail']);
+				assert.deepEqual(await rootTabs(page), ['CLI', 'main', 'tail']);
 				assert.equal(await shown(page), 'tail');
 				assert.deepEqual(errors, []);
 			},
@@ -91,25 +91,25 @@ describe('a root tab dragged down the rail on a desktop', () => {
 				await tab(page, 'main').click();
 				await front(page, 'main');
 				assert.equal(await shown(page), 'main');
-				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'cli']);
+				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'CLI']);
 
 				// The tab in front is its menu's button: dragged, it moves and opens nothing.
-				const last = await boxOf(tab(page, 'cli'));
+				const last = await boxOf(tab(page, 'CLI'));
 				await carry(page, tab(page, 'main'), last.x + last.width / 2, last.y + last.height - 3);
-				assert.deepEqual(await marked(page), [['cli', 'after']]);
+				assert.deepEqual(await marked(page), [['CLI', 'after']]);
 				await page.mouse.up();
-				assert.deepEqual(await rootTabs(page), ['tail', 'cli', 'main']);
+				assert.deepEqual(await rootTabs(page), ['tail', 'CLI', 'main']);
 				assert.equal(await shown(page), 'main');
 				assert.equal(await menuOpen(page), 0, 'dragging the tab in front opened its menu');
 
 				// Escape: nothing moves, nothing switches, and the line goes.
 				const first = await boxOf(tab(page, 'tail'));
-				await carry(page, tab(page, 'cli'), first.x + first.width / 2, first.y + 3);
+				await carry(page, tab(page, 'CLI'), first.x + first.width / 2, first.y + 3);
 				assert.deepEqual(await marked(page), [['tail', 'before']]);
 				await page.keyboard.press('Escape');
 				assert.deepEqual(await marked(page), []);
 				await page.mouse.up();
-				assert.deepEqual(await rootTabs(page), ['tail', 'cli', 'main']);
+				assert.deepEqual(await rootTabs(page), ['tail', 'CLI', 'main']);
 				assert.equal(await shown(page), 'main');
 				assert.deepEqual(errors, []);
 			},
@@ -123,7 +123,7 @@ describe('a root tab dragged on a phone', () => {
 		await withApp(
 			async (app) => {
 				const { page, errors } = app;
-				const from = await boxOf(tab(page, 'cli'));
+				const from = await boxOf(tab(page, 'CLI'));
 				const first = await boxOf(tab(page, 'main'));
 				const [x, y] = [from.x + from.width / 2, from.y + from.height / 2];
 				const cdp = await page.context().newCDPSession(page);
@@ -137,11 +137,11 @@ describe('a root tab dragged on a phone', () => {
 				assert.deepEqual(await marked(page), [['main', 'before']]);
 				await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 				await cdp.detach();
-				assert.deepEqual(await rootTabs(page), ['cli', 'main', 'tail']);
+				assert.deepEqual(await rootTabs(page), ['CLI', 'main', 'tail']);
 				assert.equal(await shown(page), 'tail');
 				assert.equal(await menuOpen(page), 0, 'the drag opened a menu');
 				await app.reload();
-				assert.deepEqual(await rootTabs(page), ['cli', 'main', 'tail']);
+				assert.deepEqual(await rootTabs(page), ['CLI', 'main', 'tail']);
 				assert.equal(await shown(page), 'tail');
 				assert.deepEqual(errors, []);
 			},
@@ -150,7 +150,7 @@ describe('a root tab dragged on a phone', () => {
 	});
 
 	test('a sideways swipe on the strip scrolls it and reorders nothing; a tap still switches', async () => {
-		const names = ['main', 'tail', 'cli', 'nowview', 'custom', 'command', 'stats', 'fields', 'aliases', 'help'];
+		const names = ['main', 'tail', 'chart', 'nowview', 'custom', 'command', 'stats', 'fields', 'aliases', 'help'];
 		await withApp(
 			async ({ page, errors }) => {
 				const strip = page.locator('.root-bar .tabs');

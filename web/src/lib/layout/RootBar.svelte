@@ -7,8 +7,9 @@
 	with the wider icon based tabs it will be nicer and more intuitive». A first visit's are Home, Fields,
 	Collect, Analyze and Account & Sync (`DESTINATIONS`, icons.ts); a device's own tabs stay, each a destination.
 
-	MORE is always last, outside the strip that scrolls: the one chooser (da-uyx1), everything else —
-	settings, docs, backups, the person's own layouts, «New layout». What it opens is a PLACE (shell.ts):
+	MORE is always last, outside the strip that scrolls: a menu right above it of every layout not on the bar
+	(da_fm0azkyp), each its icon and name — settings, docs, backups, the CLI, the person's own — and «+ New
+	layout». What it opens is a PLACE (shell.ts):
 	last on the bar, in italics, one at a time, staying when left, and tapping it in front keeps it there
 	(da_1519fev6, as VS Code keeps a preview); a tap on it kept opens its menu. vividn: «When you open one that is not on the bottom bar, tapping it again opens the
 	menu, and one of the options is "keep on bottom", after which it stays / if there are enough on the
@@ -56,14 +57,14 @@
 	import { ARMED, arm, helping, helpsOf } from '#lib/help.ts';
 	import { upgrade } from '#lib/upgrade.ts';
 	import { updated } from '$app/state';
-	import { choose, fillTab } from './chooser.js';
+	import { fillTab, layoutsFor } from './chooser.js';
 	import { apply, editing, layout, loaded } from './current.js';
 	import { CHANGE, CLOSE, aimed, helpItems, tabItems, type Item } from './menu.js';
 	import { accept, discard, enter, exits, onKey as onModeKey } from './mode.js';
 	import { offers, widgetOptions } from './options.js';
 	import { keyOf, session } from './session.js';
 	import PaneMenu from './PaneMenu.svelte';
-	import { ALIASES, PHONE_WIDTH } from './defaults.js';
+	import { PHONE_WIDTH } from './defaults.js';
 	import { DESTINATIONS, ICONS, iconOf } from './icons.js';
 	import { labelOf } from './registry.js';
 	import { activate, close, keepTab, modified, openBlank, openPlace, previews, resetLayout, resetWidget, restore, save, saveAs, shippedTree, showVersion, taken, unlikeShipped, versions } from './shell.js';
@@ -127,18 +128,43 @@
 	/** Loaded, and no act in flight: what a test waits for before pressing. */
 	const ready = $derived($loaded && !busy && counting === 0 && active !== undefined);
 
+	/** A tab's word under its icon: its destination's, else what the tab is called. */
+	const wordOf = (tab: Tab) => DESTINATIONS[tab.layout ?? '']?.label ?? labelOf(tab);
+
 	/**
-	 * MORE: the chooser, and what it came back with, opened as a place on the bar (`openPlace`) until it is
-	 * kept. A widget kind opens its built-in one-widget layout, by the name `widgetInto` reaches it by
-	 * (`ALIASES` in defaults.ts: `collect`, the widget, is not `collect`, the page); «New layout» is named
-	 * first, and kept. Nothing is above a root tab, so nothing is refused here.
+	 * The person's own layouts and the kits', read as More opens (`layoutsFor`), the shipped ones being `DESTINATIONS`:
+	 * kept from the last opening, so only a first one, or a save made since, adds rows under an open menu.
 	 */
-	async function more(): Promise<void> {
-		const picked = await choose([], true);
-		if (!picked) return;
-		if ('blank' in picked) return named();
-		await attempt(() => openPlace('layout' in picked ? picked.layout : (ALIASES[picked.kind] ?? picked.kind), true));
+	let saved: string[] = $state([]);
+
+	async function readSaved(): Promise<void> {
+		counting++;
+		try {
+			saved = (await layoutsFor([])).filter((o) => o.source !== 'builtin').map((o) => o.name);
+		} finally {
+			counting--;
+		}
 	}
+
+	/**
+	 * MORE (da_fm0azkyp): a menu right above it, a row for each layout not on the bar, its icon and its name — the
+	 * shipped ones (`DESTINATIONS`), then the person's and the kits' — and «+ New layout», named first, last. vividn,
+	 * 2026-12-14: «Show available layouts … (but not those that already exist in the bar), each one should show its
+	 * icon and name». A row opens as a place, last on the bar until it is kept (`openPlace`); no single widget is
+	 * offered, a pane's Change Widget being where one is chosen.
+	 */
+	const moreItems = $derived([
+		// One row a NAME (a save named `docs` shadows the shipped one, which opens it); a saved layout whose word is a
+		// shipped one's («Docs») says it is saved, as a menu's labels are its keys.
+		...[...new Set([...Object.keys(DESTINATIONS), ...saved])]
+			.filter((layout) => !tabs.some((t) => t.layout === layout))
+			.map((layout) => {
+				const word = wordOf({ layout } as Tab);
+				const label = !(layout in DESTINATIONS) && Object.values(DESTINATIONS).some((d) => d.label === word) ? `${word} (saved)` : word;
+				return { label, icon: iconOf({ layout }), act: 'open' as const, run: () => void attempt(() => openPlace(layout, true)) };
+			}),
+		{ label: '+ New layout', act: 'open' as const, run: () => void named() }
+	] satisfies Item[]);
 
 	/**
 	 * «New layout» (da-1a9fh): asked for a name until it is one nothing
@@ -473,8 +499,6 @@
 	/** Pressed «↑ new», waiting for the CLI to be idle to reload; false again if it failed. */
 	let upgrading = $state(false);
 
-	/** A tab's word under its icon: its destination's, else what the tab is called. */
-	const wordOf = (tab: Tab) => DESTINATIONS[tab.layout ?? '']?.label ?? labelOf(tab);
 </script>
 
 <svelte:window onkeydown={onModeKey} />
@@ -605,9 +629,18 @@
 		{/each}
 	</div>
 	<!-- More, always last (da_ny50xf4t). -->
-	<button type="button" class="control tab more" use:act={'open'} aria-label="more" title="more" disabled={!!$editing}
-		data-help="Everything that is not on the bar: settings, docs, backups, the tutorial, your own layouts, a new blank one you name, or a single widget on its own. What it opens shows in italics at the end of the bar until something else opens there; a tap on it in front keeps it."
-		onclick={more}>{@render icon('more')}<span class="word">More</span></button
+	<PaneMenu
+		items={moreItems}
+		onshow={readSaved}
+		above
+		look="tab"
+		class="more"
+		label="more layouts"
+		title="more"
+		aria-label="more"
+		disabled={!!$editing}
+		data-help="The layouts that are not on the bar: settings, docs, backups, the CLI, your own layouts, and a new blank one you name. What it opens shows in italics at the end of the bar until something else opens there; a tap on it in front keeps it."
+		>{@render icon('more')}<span class="word">More</span></PaneMenu
 	>
 	{#if trail && !dirty}
 		<ul class="versions">
@@ -829,20 +862,13 @@
 	}
 
 	/* More is always last: after the strip, at the bar's end. */
-	.more {
+	.root-bar :global(.more) {
 		position: relative;
 		flex: none;
 		inline-size: 3.5rem;
 	}
 
-	/* Its `›` (#lib/act.ts: it opens the chooser) beside the icon, not a line of its own. */
-	.more:global([data-act='open'])::after {
-		position: absolute;
-		inset-block-start: 0.6rem;
-		inset-inline-end: 0.2rem;
-	}
-
-	.rail .more {
+	.rail :global(.more) {
 		margin: auto 0 0;
 	}
 
@@ -888,7 +914,7 @@
 
 	/* What modify mode cannot change is dimmed (da-00c29): the other tabs and More. */
 	.root-bar[data-layout-mode] .tabs :global(.tab[aria-selected='false']),
-	.root-bar[data-layout-mode] .more {
+	.root-bar[data-layout-mode] :global(.more) {
 		opacity: 0.4;
 	}
 

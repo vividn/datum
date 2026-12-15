@@ -35,7 +35,7 @@ const desk = {
 
 // What the walk has to reach: the sheet «Delete plan» slipped through in
 // (#241), its confirm, the root tab's menu, whose «Save layout» writes and
-// so is double (da-kk0vr), and More's chooser.
+// so is double (da-kk0vr), and More's menu, each layout a › (da_fm0azkyp).
 everyLayer('desktop', { ...DESKTOP, desk }, 'rest', [
 	'page: main',
 	'page: more',

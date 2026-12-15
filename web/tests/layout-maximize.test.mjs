@@ -148,8 +148,8 @@ describe('the maximize badge', () => {
 			await press(page, 'repl');
 			assert.deepEqual(await titles(page), ['cli']);
 
-			await more(page, 'stats');
-			await rootTab(page, 'stats').and(page.locator('[aria-selected="true"]')).waitFor();
+			await more(page, 'Docs');
+			await rootTab(page, 'docs').and(page.locator('[aria-selected="true"]')).waitFor();
 			// The bar scrolls to the selected place after it is selected: a click mid-scroll misses main (da_ossteglr).
 			await settled(page);
 

@@ -95,8 +95,8 @@ for (const [name, size, rail] of SIZES) {
 				await close(page, '[role="menu"]');
 
 				await page.locator(`${BAR} button.more`).click();
-				await onScreen(page, 'dialog.chooser[open]', 'More’s chooser');
-				await close(page, 'dialog.chooser');
+				await onScreen(page, '[role="menu"]', 'More’s menu');
+				await close(page, '[role="menu"]');
 
 				// Revert is there once a save is (da-bfqw4).
 				await saveOpenTab(page);
