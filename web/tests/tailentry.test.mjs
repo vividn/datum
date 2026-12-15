@@ -6,11 +6,14 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
 import { until } from './support/until.mjs';
+import { DESK } from './support/desk.mjs';
 
 before(startApp);
 after(stopApp);
 
 const DESKTOP = { viewport: { width: 1280, height: 1200 } };
+// The tail alone: Collect asks `sync status` as it mounts, before `spy` can answer it (da_mn7qoa2c).
+const TAIL_ALONE = { ...DESK, root: { id: 'tail', tabs: [{ id: 'tail-tab', content: { id: 'tail-widget', kind: 'tail', settings: {} } }], active: 0, bar: { edge: 'top', align: 'start' } } };
 const PANE = 'section.pane[data-title="tail"]';
 const dots = (page) => page.locator(`${PANE} .tools button[aria-label="the selected entry's commands"]`);
 const SHEET = 'dialog[data-entry-sheet]';
@@ -140,5 +143,5 @@ test('a reader’s copy is offered view alone', async () => {
 		const { page } = app;
 		await selectOne(app, true);
 		await until(() => labels(page), (l) => l.join() === 'view');
-	}, DESKTOP);
+	}, { ...DESKTOP, desk: TAIL_ALONE });
 });

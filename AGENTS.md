@@ -1019,6 +1019,9 @@ A web test that drags to select text starts the drag on the text itself (`dragge
 one starting in a box's padding selected nothing, and one over a button presses it, so a label's unselectability is
 read as Ctrl+A reads it (`taken`, da_m8g7devf).
 
+A web test that answers a read through `setRunner` after a reload loses to a widget that asks it as it mounts: `readOnly`
+(`sync status`) is asked once a database, and Collect asks on mount. Boot on a `desk` without that widget (da_mn7qoa2c).
+
 ## Integration branches
 
 Work too big for one PR, many beads under one epic that should land on staging together, is built on a branch of
