@@ -49,7 +49,7 @@
 
 import { browser } from '$app/env';
 import { derived, get, writable } from 'svelte/store';
-import { holdsBar } from './back.js';
+import { follow, holdsBar } from './back.js';
 import { pills, type Pill, type PillSection } from './bar.js';
 import { minute, now as clockNow } from './clock.js';
 import { relArg } from './nowpoint.js';
@@ -375,13 +375,28 @@ pills.subscribe((all) => {
 	else cursor.set(null);
 });
 
-// A history entry holds the bar (da_ui2o5pfc): `pills`, its one value (the URL's #fragment's next, da_gb8m39zo),
-// with the cursor they are the face of, so a back puts both as they were. The cursor first: setting it writes
-// its own time pills, which the pills then say as they were.
+// A history entry holds the bar (da_ui2o5pfc), and the URL's #fragment too (da_gb8m39zo): `pills`, its one
+// value, with the cursor they are the face of, so a back or a reload puts both as they were. The cursor first:
+// setting it writes its own time pills, which the pills then say as they were. A fragment's is JSON, its instant
+// a string, and what is no pill goes. At load the fragment only fills what storage did not bring back: a locked
+// pill is storage's alone (one the fragment holds and storage not was cleared), and the locked set is unchanged,
+// so the load writes nothing.
 holdsBar(
 	() => ({ pills: get(pills), cursor: get(cursor) }),
-	(held) => {
-		cursor.set(held.cursor);
-		pills.set(held.pills);
+	(held, loading) => {
+		const valid = held.pills.filter((p) => typeof p?.id === 'string' && typeof p.kind === 'string' && typeof p.text === 'string');
+		const kept = loading ? get(pills) : [];
+		const added = loading ? valid.filter((p) => !p.locked && !kept.some((k) => k.id === p.id)) : valid;
+		const c = held.cursor && { ...held.cursor, at: new Date(held.cursor.at) };
+		if (!loading || added.some((p) => p.kind === 'time')) cursor.set(c && !isNaN(+c.at) ? c : null);
+		pills.set([...kept, ...added]);
 	}
 );
+// The fragment follows the pills, at once where one went.
+let ids: string[] = [];
+if (browser)
+	pills.subscribe((all) => {
+		const gone = ids.some((id) => !all.some((p) => p.id === id));
+		ids = all.map((p) => p.id);
+		follow(gone);
+	});
