@@ -13,24 +13,34 @@
  * face of, and the field whose page the Fields tab has open, which a field picked there opens as a step of its
  * own (`openPage`). A landing puts its entry's back, so a back undoes the selection whole, the pill with its page.
  *
+ * The bar as it is now is in the URL's #fragment too (da_gb8m39zo), replaced as it changes, never a step of its own,
+ * and read once as the page loads, so a reload, a bookmark or a copied link keeps it. The fragment, never the
+ * query: a browser sends no fragment to the host, and a field's name is the person's data.
+ *
  * An entry's `page.state` is its index here. A back lands where the state says: every modal above it closes,
  * and its tab comes forward. Each change to the history waits for the one before: a push before a back has
  * landed would be the entry that back takes.
  */
 import { browser } from '$app/env';
 import { pushState, replaceState } from '$app/navigation';
+import { page } from '$app/state';
 import { get, writable } from 'svelte/store';
 
 /** The field whose own page the Fields tab has open (FieldPage.svelte), or none: its list. */
 export const fieldPage = writable<string | null>(null);
 
+/** The bar as an entry and the fragment hold it: its pills, and whatever else puts them back. */
+type Bar = { pills: readonly unknown[] };
 /** How the bar is taken and put back, the cursor's (#lib/cursor.ts): this module imports none of it, which imports this. */
-let bar: { take: () => unknown; put: (held: unknown) => void } = { take: () => undefined, put: () => {} };
-export const holdsBar = <T>(take: () => T, put: (held: T) => void): void => void (bar = { take, put: put as (held: unknown) => void });
+let bar: { take: () => Bar | undefined; put: (held: Bar) => void } = { take: () => undefined, put: () => {} };
+export function holdsBar<T extends Bar>(take: () => T, put: (held: T) => void): void {
+	bar = { take, put: put as (held: Bar) => void };
+	if (browser) restore(fromFragment());
+}
 
 /** What a landing puts back beside its tab. */
 interface Held {
-	bar: unknown;
+	bar: Bar | undefined;
 	page: string | null;
 }
 const held = (): Held => ({ bar: bar.take(), page: get(fieldPage) });
@@ -39,6 +49,22 @@ function restore(h: Held | undefined): void {
 	if (h.bar !== undefined) bar.put(h.bar);
 	fieldPage.set(h.page);
 }
+
+/** The fragment saying `h`: none for a bare bar and no page. */
+const fragment = (h: Held): string => (h.page !== null || h.bar?.pills.length ? `#${encodeURIComponent(JSON.stringify(h))}` : '');
+
+/** What the URL's fragment holds; one that does not parse is none, and the next write replaces it. */
+function fromFragment(): Held | undefined {
+	try {
+		const h = JSON.parse(decodeURIComponent(location.hash.slice(1)));
+		if ((typeof h.page === 'string' || h.page === null) && Array.isArray(h.bar?.pills)) return h;
+	} catch {
+		// None, or not ours.
+	}
+}
+
+/** This URL with the bar's fragment: what every entry is pushed and replaced as. */
+const here = (h = held()): string => location.pathname + location.search + fragment(h);
 
 interface Entry {
 	/** The root tab in front at this entry. */
@@ -101,13 +127,13 @@ async function push(entry: Entry, left: Held): Promise<void> {
 	if (entry.modal && !entry.close) return;
 	entries[at].held = left;
 	// The entry the page loaded on may hold an earlier load's state (a reload): it is this load's base.
-	if (!based) await replaceState('', {});
+	if (!based) await replaceState(here(left), {});
 	based = true;
 	entry.tab ??= entries[at].tab;
 	entries.length = at + 1;
 	entries.push(entry);
 	at++;
-	await pushState('', { back: at, load: LOAD });
+	await pushState(here(), { back: at, load: LOAD });
 }
 
 const shut = (entry: Entry | undefined): void => {
@@ -127,8 +153,34 @@ function land(to: number): void {
 	if (!live && to > 0) void queue(async () => (await step(), land(at)));
 }
 
+/**
+ * The fragment follows the bar, once the router can take a replace: a task after the layout first lands, which
+ * is after SvelteKit's start. At most every quarter second, read when it runs, so a drag is a few writes (Safari
+ * refuses a page's hundred and first replace in 30 s), and none where the fragment says it already.
+ */
+let begin: (() => void) | undefined;
+const begun = new Promise<void>((done) => (begin = () => setTimeout(done)));
+let due = false;
+export function follow(): void {
+	if (due) return;
+	due = true;
+	setTimeout(
+		() =>
+			void queue(async () => {
+				due = false;
+				await begun;
+				const url = here();
+				if (url !== location.pathname + location.search + location.hash) await replaceState(url, page.state);
+			}),
+		250
+	);
+}
+if (browser) fieldPage.subscribe(follow);
+
 /** `page.state` changed (routes/+layout.svelte): after a traversal, the entry it landed on. */
 export function landed(state: App.PageState): void {
+	begin?.();
+	begin = undefined;
 	if (!traversed) return;
 	traversed = false;
 	const to = state.back ?? 0;
