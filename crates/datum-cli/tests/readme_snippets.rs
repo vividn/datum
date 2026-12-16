@@ -448,9 +448,9 @@ fn an_agent_doc_names_the_code_before_any_invite() {
     }
 }
 
-/// Two copies sync only while both run, so each agent-facing text offers an
-/// always-on copy, the three ways in one order and by the same commands
-/// (da-246uc; vividn, 2026-12-07: «instructs the agent to help the user get
+/// Two copies sync only while both run, so each agent-facing text leads with a
+/// sync vault, then offers an always-on copy, the three ways in one order and
+/// by the same commands (da-246uc; vividn, 2026-12-07: «instructs the agent to help the user get
 /// setup with an always on copy if the agent itself is not persistent»).
 #[test]
 fn an_agent_doc_offers_an_always_on_copy_by_the_same_commands() {
@@ -475,7 +475,9 @@ fn an_agent_doc_offers_an_always_on_copy_by_the_same_commands() {
         for way in ways {
             at(way);
         }
-        // Its own environment first, then their computer, then a server.
+        // A sync vault first (vividn, 2026-12-15: «the agent should probably
+        // lead with the vault»), then its own environment, their computer, a server.
+        assert!(at("sync vault connect") < at("datum sync --auto"), "{rel}");
         assert!(at("datum sync --auto") < at("datum sync login"), "{rel}");
         assert!(at("datum sync login") < at("provider's disk"), "{rel}");
     }

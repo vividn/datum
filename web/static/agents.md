@@ -113,12 +113,37 @@ To check it held, `datum --db alex sync status --json` prints your device key as
 should print the same. The notices `sync status` prints («no admin: …», «⚠ another device joined: …») are your
 person's to act on: leave them.
 
-**Offer them an always-on device.** No server holds their record: two copies sync only while both are running. So
-what you log reaches them only while one of their devices is online with you, and a restore waits until one is there
-to admit you. Their phone sleeps and their laptop closes: an entry you log at night waits for the morning, and if your
-sandbox is gone by then, so is the entry. A copy that never goes offline ends the wait, and that is what to tell them:
-**what their agent logs arrives even while their phone and laptop are closed**, and is there when they open them. Three
-ways to have one, in this order:
+**Lead with a sync vault.** No server holds their record: copies sync directly only while two are online at once. If
+they have Dropbox or an S3 bucket, a **sync vault** there is an offline relay for their data, and it stays encrypted:
+what you log waits in it until a device of theirs comes online and takes it, so nothing has to stay open. Ask whether
+they have one (datum.day, **Account & Sync**, **Add Sync Vault**), and if not, offer to walk them through it. Then
+connect your copy to the same vault with a grant of its own:
+
+```bash,no_run
+datum --db alex sync vault connect dropbox   # prints a link: they click Allow, and paste you the code Dropbox shows
+datum --db alex sync vault connect s3 --endpoint <URL> --bucket <BUCKET> [--prefix <FOLDER>] --access-key-id <ID>
+datum --db alex sync vault                   # what it holds, or what it waits for
+```
+
+`connect dropbox` waits on stdin for the code, so start it where you can write to its stdin later. For S3, the
+endpoint, bucket and folder in the bucket (if any) they gave datum.day, a key for that bucket, and its secret in
+`AWS_SECRET_ACCESS_KEY`. From then on every `datum --db alex sync` also reads and writes the vault. A code made
+after the vault carries its keys. One made before the vault was added, or by an older datum, waits for the vault's
+key until any device of theirs next syncs with the vault, once. The grant is kept in this database, so a sandbox that
+keeps nothing connects again each session.
+
+**Your restore still needs one of their devices online, once for each fresh copy.** A vault carries data, but a
+member of their chain admits you, over the network: datum.day open in a tab on any device of theirs, or datum running
+on a computer of theirs. With one online it takes seconds; a restore tries for about a minute, and
+`datum --db alex sync` tries again later. This is the one time to ask them to keep datum.day open, and only until
+your restore says it is restored: a tab admits you only while it runs. A copy whose home persists (above) is restored
+once and never asks again; in a sandbox that keeps nothing, every session's restore does.
+
+**The other answer: an always-on device.** With no vault, what you log reaches them only while one of their
+devices is online with you. Their phone sleeps and their laptop closes: an entry you log at night waits for the
+morning, and if your sandbox is gone by then, so is the entry. A copy that never goes offline ends the wait, and that
+is what to tell them: **what their agent logs arrives even while their phone and laptop are closed**, and is there
+when they open them. Three ways to have one, in this order:
 
 1. **You, if you run somewhere persistent.** If your environment keeps its files and keeps running between sessions
    (a server, a virtual machine, a container that stays up), you can be that device. Keep datum's home in persistent

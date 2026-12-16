@@ -62,12 +62,27 @@ export DATUM_HOME=/persistent/datum DATUM_CONFIG_HOME=/persistent/datum-config
 To check it held, `datum --db <name> sync status --json` prints this install's device key as `this.device`: the
 next session should print the same.
 
-## An always-on device makes sync work
+## A sync vault makes sync work
 
-No server holds a record: two copies sync only while both run. So what an agent logs reaches its person's devices
-only while one of them is online with it, and a restore waits for one to admit it. A copy that never goes offline
-removes the wait: what the agent logs arrives even while its person's phone and laptop are closed. Three ways to have
-one, in this order:
+No server holds a record: copies sync directly only while two are online at once. If the person has Dropbox or an S3
+bucket, a **sync vault** there is an offline relay for their data, and it stays encrypted: what the agent logs waits
+in it until one of their devices comes online and takes it, so nothing has to stay open. They add it on datum.day
+(**Account & Sync**, **Add Sync Vault**), and the agent's copy connects to the same vault with a grant of its own:
+`datum sync vault connect dropbox` (it prints a link; they click Allow and paste the agent the code) or `datum sync
+vault connect s3 --endpoint <URL> --bucket <B> [--prefix <P>] --access-key-id <ID>`, the secret in
+`AWS_SECRET_ACCESS_KEY`. Each `datum sync` then also reads and writes the vault; `datum sync vault` says what it waits
+for. A code made after the vault carries its keys; one made before it, or by an older datum, waits for the vault's key
+until a member's next sync with the vault, once. The grant is kept in the database, so a sandbox that keeps nothing connects again each session.
+
+The vault carries data, not admission: each fresh copy a restore makes is admitted by a member online, datum.day open
+in a tab or datum on a computer of theirs. With one online it takes seconds, and that is the one time datum.day must
+stay open. A copy whose home persists is restored once.
+
+## Or an always-on device
+
+With no vault, what an agent logs reaches its person's devices only while one of them is online with it. A copy that
+never goes offline removes the wait: what the agent logs arrives even while its person's phone and laptop are closed.
+Three ways to have one, in this order:
 
 1. **The agent's own environment, if it persists.** With datum's home in persistent storage (above), keep the
    restored copy syncing: `datum sync --auto` installs a systemd user service or launchd agent that syncs every

@@ -166,11 +166,23 @@ datum dayview -o day.svg --days 3   # render days as a timeline (.svg / .png / .
   (`export DATUM_HOME=/persistent/datum DATUM_CONFIG_HOME=/persistent/datum-config`),
   and check it held: `datum --db <name> sync status --json` prints the same
   `this.device` in the next session.
-- **Offer your person an always-on device.** No server holds their record: two
-  copies sync only while both run, so what you log reaches them only while one
-  of their devices is online with you, and a restore waits for one to admit
-  you. A copy that never goes offline ends the wait: what you log arrives even
-  while their phone and laptop are closed. Three ways, in this order:
+- **Lead with a sync vault.** No server holds their record: copies sync
+  directly only while two are online at once. If they have Dropbox or an S3
+  bucket, a sync vault there (datum.day, **Account & Sync**, **Add Sync Vault**)
+  is an offline relay for their data, and it stays encrypted: what you log waits
+  in it until a device of theirs comes online, so nothing has to stay open.
+  Connect your copy with a grant of its own: `datum --db <their-name> sync vault
+  connect dropbox` (they click Allow on its link and paste you the code) or
+  `datum --db <their-name> sync vault connect s3 --endpoint <URL> --bucket <B>
+  [--prefix <P>] --access-key-id <ID>` (secret in `AWS_SECRET_ACCESS_KEY`); `datum sync` then
+  reads and writes it, and `datum sync vault` says what it waits for. The vault
+  carries data, not admission: each fresh copy's restore needs one of their
+  devices online (datum.day open in a tab, or datum on a computer) for the
+  seconds it takes to admit you, the one time datum.day must stay open.
+- **Or offer an always-on device.** With no vault, what you log reaches them
+  only while one of their devices is online with you. A copy that never goes
+  offline ends the wait: what you log arrives even while their phone and laptop
+  are closed. Three ways, in this order:
   1. **You, if your environment persists** (files kept, still running between
      sessions): keep datum's home there (above) and `datum sync --auto` (a
      systemd user service or launchd agent), or with neither, start
