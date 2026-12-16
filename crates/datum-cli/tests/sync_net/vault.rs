@@ -325,3 +325,93 @@ fn a_revoked_standing_finds_no_seal_of_a_later_epoch() {
         .count();
     assert_eq!(to_device, 1);
 }
+
+/// What `copy`'s bare `datum sync` printed, both streams: its peer is down,
+/// so the vault is all it syncs by.
+fn vault_sync(copy: &Copy) -> String {
+    let out = copy.run(&["sync"]);
+    let (o, e) = (out.stdout, out.stderr);
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&o),
+        String::from_utf8_lossy(&e)
+    )
+}
+
+/// Two copies on either side of a sync floor share a vault (da_t3jtoxki):
+/// as a session does (da-ryhmi), neither applies the other's entry ops,
+/// membership crosses, the older is told to update, the newer that the
+/// older must, and once the older updates both hold everything and verify.
+#[test]
+fn copies_across_a_sync_floor_hold_each_others_vault_ops_until_both_update() {
+    // `a` connects the vault first, and `b` holds its pin before it connects.
+    let (a, mut b) = paired();
+    let dir = tempfile::tempdir().unwrap();
+    keeps(&a, dir.path());
+    vault_sync(&a);
+    {
+        let _a_runs = a.serve(&["sync", "run"]);
+        let verified = || String::from_utf8_lossy(&b.run(&["sync"]).stdout).contains("verify ok");
+        eventually("b holds a's chain records", verified);
+    }
+    keeps(&b, dir.path());
+    vault_sync(&b);
+    vault_sync(&a);
+    b.env.extend(super::schema::OVER);
+    a.ok(&["occur", "coffee", "-y"]);
+    b.ok(&["occur", "tea", "-y"]);
+    let a_said = vault_sync(&a);
+    assert!(a_said.contains("1 bundle(s) put"), "{a_said}");
+    // The newer copy reads the older's bundle and applies none of its entries.
+    let b_said = vault_sync(&b);
+    assert!(
+        !b.has("coffee"),
+        "the newer applied the older's entry: {b_said}"
+    );
+    assert!(
+        b_said.contains("below this copy's sync floor 999: it must update datum"),
+        "{b_said}"
+    );
+    assert!(
+        b_said.contains("Only the chain's membership crossed"),
+        "{b_said}"
+    );
+    // The older copy reads the newer's and is told to update, as a session tells it.
+    let a_said = vault_sync(&a);
+    assert!(
+        !a.has("tea"),
+        "the older applied the newer's entry: {a_said}"
+    );
+    assert!(
+        a_said.contains("update datum to sync with") && a_said.contains("it needs schema 999"),
+        "{a_said}"
+    );
+    assert!(
+        a_said.contains("Only the chain's membership crossed"),
+        "{a_said}"
+    );
+    // Each records what the other's bundle said it runs, as a handshake does,
+    // so the older is asked to update (`follow`) and its grid says so.
+    let apart = |c: &Copy, of: &Copy| super::schema::grid_cell(c, &of.id())["apart"].clone();
+    assert_eq!(apart(&a, &b)["updates"], "this", "{a_said}");
+    assert_eq!(apart(&a, &b)["floor"], 999);
+    assert_eq!(apart(&b, &a)["updates"], "it");
+    // Not read again by this build, and still waiting on its upgrade.
+    let a_said = vault_sync(&a);
+    assert!(a_said.contains("waits for an upgrade of datum"), "{a_said}");
+    assert!(!a.has("tea"));
+    // The older updates: its next pull reads the held bundle and applies it.
+    let mut a = a;
+    a.env.extend(super::schema::OVER);
+    a.env.push(("DATUM_SYNC_TEST_BUILD", "999.0.0"));
+    let a_said = vault_sync(&a);
+    assert!(a.has("tea"), "{a_said}");
+    assert!(!a_said.contains("schema 999"), "{a_said}");
+    // The newer reads the older's held bundle again once that copy writes past it.
+    a.ok(&["occur", "walk", "-y"]);
+    vault_sync(&a);
+    let b_said = vault_sync(&b);
+    assert!(b.has("walk") && b.has("coffee"), "{b_said}");
+    assert!(apart(&a, &b).is_null() && apart(&b, &a).is_null());
+    assert_eq!(a.hash(), b.hash());
+}

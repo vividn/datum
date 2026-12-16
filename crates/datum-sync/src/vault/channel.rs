@@ -54,7 +54,8 @@ impl Exchanged {
         self.pulled.opened > 0 || !self.pushed.put.is_empty()
     }
 
-    /// One line: what it read and wrote, and what it waits on.
+    /// One line: what it read and wrote, and what it waits on; then one for
+    /// each writer across a sync floor, what it was told.
     pub fn line(&self) -> String {
         let s = &self.pulled.applied.summary;
         let mut line = format!(
@@ -65,6 +66,9 @@ impl Exchanged {
         );
         if !self.waits.is_empty() {
             line.push_str(&format!("; waits for {}", self.waits.join(", ")));
+        }
+        for why in &self.pulled.across {
+            line.push_str(&format!("\nthe vault: {why}"));
         }
         line
     }
@@ -333,6 +337,7 @@ fn waits(db: &Db, pulled: &Pulled, pushed: &Pushed) -> Result<Vec<String>> {
                 Wait::Key => "a member to seal it a key",
                 Wait::NewerKey => "a newer key's record to reach its chain",
                 Wait::Build => "an upgrade of datum, to read a newer bundle",
+                Wait::Behind => "a member's upgrade of datum, below this copy's sync floor",
             }
             .to_string(),
         );

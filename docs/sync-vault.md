@@ -83,10 +83,15 @@ a name no other copy makes, a ULID, so writers never contend.
    other than 1 is a newer datum's format: a pull keeps that bundle unread and reads it again once another build
    runs the copy, and never refuses it for good (da-mc16v).
 2. The body: AES-256-GCM (§2.6) of a gzip of JSON lines, the header as associated data. Its first line is
-   `{"covers": {<endpoint>: [<from seq>, <to seq>], …}, "made": <hlc>}`, a hint for reading and never believed
-   (§1.3), and the rest are ops exactly as `sync pipe ops` and `db ops export` print them, envelope and signature
+   `{"covers": {<endpoint>: [<from seq>, <to seq>], …}, "made": <hlc>, "schema": N, "floor": F, "datum": <build>}`,
+   a hint for reading and never believed (§1.3), and the rest are ops exactly as `sync pipe ops` and `db ops export` print them, envelope and signature
    whole. A filtered audience's bundle holds the lines a filtered reader is sent today: an entry's ops on one line,
    `{"remove": hid}`, and a `caught_up` mark.
+   `schema` and `floor` are what the writer says in a session's handshake, and a pull holds a bundle across a sync
+   floor as a session does (da_t3jtoxki): it takes the chain's records alone (`Db::sync_hold_records`) and keeps
+   the bundle, said in the session's words. Below the writer's floor, it is read again once another build runs the
+   copy, as a `v` it does not know; past the writer's schema, once a bundle of that writer's says it is past the
+   floor too (`Db::vault_lift`). A first line saying no schema is a build's from before, schema 76 at least.
 
 **Anyone may encrypt to an audience** (§2.1), so a bundle that opens says nothing of who made it. Only what is signed
 is believed: an op by its endpoint's signature, as always. A line that is no op (a `purged` or `skipped` line naming

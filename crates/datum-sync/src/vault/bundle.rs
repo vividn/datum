@@ -15,6 +15,9 @@
 //! associated data (§2.6). The first
 //! line names the chain, the audience and the writer, and hints at what the
 //! bundle covers, per endpoint its first and last seq; it is never believed.
+//! It says the writer's schema and sync floor too: a copy across a floor
+//! from it takes the chain's records alone and keeps the bundle, to be read
+//! whole once both are past the floor, as a session holds (da_t3jtoxki).
 //! The rest are ops as `db ops export` prints them, signature whole, and the
 //! lines that are no op signed by the writer (core's `vault_round`).
 //!
@@ -134,8 +137,11 @@ pub(crate) enum Wait {
     Key,
     /// A newer key in `keys/` whose record its chain does not hold yet.
     NewerKey,
-    /// A bundle of a newer datum's format: this copy's upgrade (da-zxh1c).
+    /// A bundle of a newer datum's format, or of a writer past this copy's
+    /// sync floor: this copy's upgrade (da-zxh1c, da_t3jtoxki).
     Build,
+    /// A bundle of a writer below this copy's sync floor: its upgrade.
+    Behind,
 }
 
 /// Why a bundle is not opened yet: what it waits on.
@@ -145,6 +151,44 @@ enum Unread {
     Key(String),
     /// Its header's `v`, a newer datum's (da-mc16v): another build.
     Version(String),
+    /// Opened, its writer and this copy across a sync floor (da_t3jtoxki):
+    /// whether this copy is the one below, and the words for it.
+    Floor(Opened, bool, String),
+}
+
+/// The schema a bundle's writer runs where it says none: a build before
+/// bundles said theirs (da_t3jtoxki), so at least the sync floor of then.
+const UNSAID_SCHEMA: u32 = 76;
+
+/// Said, as a session says it, of a bundle across a floor: its records alone
+/// were taken. Byte for byte datum-sync-wire's `CROSSED`; change both.
+const CROSSED: &str =
+    "Only the chain's membership crossed: no entry was sent or written, and no data is at risk.";
+
+/// Whether this copy and the writer of a bundle whose first line is `first`
+/// are across a sync floor, in a session's words (datum-sync-wire's
+/// `below_floor`, da-ryhmi): whether this copy is the one below, and why.
+fn across(first: &Value, writer: &str) -> Option<(bool, String)> {
+    let (mine, floor) = datum_core::migrations::said_version();
+    let said = |k: &str, or: u32| {
+        first[k]
+            .as_u64()
+            .map_or(or, |n| n.try_into().unwrap_or(u32::MAX))
+    };
+    let (theirs, their_floor) = (said("schema", UNSAID_SCHEMA), said("floor", 0));
+    let who = &writer[..writer.len().min(10)];
+    if their_floor > mine {
+        let datum = first["datum"]
+            .as_str()
+            .and_then(|d| d.split_whitespace().next());
+        let datum = datum.map_or(String::new(), |d| format!(" ({who} runs datum {d})"));
+        return Some((true, format!(
+            "update datum to sync with {who}: it needs schema {their_floor}, this copy runs {mine}{datum}. {CROSSED}"
+        )));
+    }
+    (floor > theirs).then(|| (false, format!(
+        "{who} runs schema {theirs}, below this copy's sync floor {floor}: it must update datum to sync. {CROSSED}"
+    )))
 }
 
 /// What a pull did.
@@ -155,6 +199,9 @@ pub(crate) struct Pulled {
     /// Each bundle not read, and a pull cut short, in words.
     pub refused: Vec<String>,
     pub waits: BTreeSet<Wait>,
+    /// What a writer across a sync floor was told, and a writer's newer
+    /// schema warned of, once each.
+    pub across: BTreeSet<String>,
 }
 
 /// What a push did: the names put, and in words each audience it pushed
@@ -307,6 +354,13 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
         loop {
             new.extend(db.vault_again(&secrets.keys().cloned().collect())?);
             if new.is_empty() || !self.round(db, &new, &secrets, &mut got, &mut p)? {
+                let (build, below) = db.vault_kept_for_builds()?;
+                if build {
+                    p.waits.insert(Wait::Build);
+                }
+                if below {
+                    p.waits.insert(Wait::Behind);
+                }
                 return Ok(p);
             }
             new.clear();
@@ -346,6 +400,10 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
     ) -> Result<bool> {
         let mut opened = Vec::new();
         let mut whole = true;
+        // Kept below the floor, their writer since past it: read whole.
+        let lifted = db.vault_lifted()?;
+        let mut past = BTreeSet::new();
+        let mut versions = BTreeMap::new();
         for (i, name) in names.iter().enumerate() {
             let bytes = match self.store.get(name) {
                 Ok(b) => b,
@@ -379,8 +437,29 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
                 break;
             }
             *got += bytes.len();
-            match self.open(name, &bytes, secrets) {
-                Ok(Ok(o)) => opened.push(o),
+            match self.open(name, &bytes, secrets, &mut versions) {
+                // A floor only rises with a build, so a writer once past it
+                // never goes back below: a lift is never stale.
+                Ok(Err(Unread::Floor(o, _, _))) if lifted.contains(name) => opened.push(o),
+                Ok(Ok(o)) => {
+                    past.insert(o.writer.clone());
+                    opened.push(o);
+                }
+                // As a session across it: the chain's records alone, the
+                // bundle kept to be read whole once both are past it.
+                Ok(Err(Unread::Floor(o, below, why))) => {
+                    p.refused.push(format!("{name}: {why}"));
+                    p.across.insert(why);
+                    let _gate = super::channel::gate(db);
+                    db.sync_hold_records(&o.lines.join("\n"))?;
+                    if below {
+                        p.waits.insert(Wait::Build);
+                        db.vault_wait_build(name)?;
+                    } else {
+                        p.waits.insert(Wait::Behind);
+                        db.vault_wait_writer(name, &o.writer)?;
+                    }
+                }
                 // Its key may yet come, in a record the chain brings.
                 Ok(Err(Unread::Key(epoch))) => {
                     p.refused.push(format!(
@@ -409,6 +488,21 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
             let _gate = super::channel::gate(db);
             p.applied.add(db.vault_apply(&opened)?);
         }
+        for writer in &past {
+            db.vault_lift(writer)?;
+        }
+        // What each writer said it runs, as a handshake records it, so
+        // `follow` asks this copy to update (da_t3jtoxki). A bundle read
+        // again is older than its writer: it lowers nothing recorded.
+        let known = db.sync_versions()?;
+        for (writer, (schema, floor, datum)) in versions {
+            if known.get(&writer).is_some_and(|(_, was)| *was > schema) {
+                continue;
+            }
+            if let Some(warn) = db.sync_record_version(&writer, &datum, schema, Some(floor))? {
+                p.across.insert(warn);
+            }
+        }
         Ok(whole)
     }
 
@@ -419,6 +513,7 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
         name: &str,
         bytes: &[u8],
         secrets: &BTreeMap<String, VaultSecret>,
+        versions: &mut BTreeMap<String, (u32, u32, String)>,
     ) -> Result<std::result::Result<Opened, Unread>> {
         let (folder, by, ulid) = self
             .parts(name)
@@ -481,12 +576,30 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
         {
             bail!("its body names another chain, audience or writer than its header");
         }
-        Ok(Ok(Opened {
+        // What it says it runs, the newest of the round's bundles by it.
+        if let (Some(schema), Some(floor)) = (first["schema"].as_u64(), first["floor"].as_u64()) {
+            let said = (
+                schema.try_into().unwrap_or(u32::MAX),
+                floor.try_into().unwrap_or(u32::MAX),
+                first["datum"].as_str().unwrap_or_default().to_string(),
+            );
+            let held = versions
+                .entry(writer.to_string())
+                .or_insert_with(|| said.clone());
+            if said > *held {
+                *held = said;
+            }
+        }
+        let o = Opened {
             name: name.to_string(),
             chain: self.chain.clone(),
             writer: writer.to_string(),
             lines: lines.map(String::from).collect(),
-        }))
+        };
+        Ok(match across(&first, writer) {
+            Some((below, why)) => Err(Unread::Floor(o, below, why)),
+            None => Ok(o),
+        })
     }
 
     /// Push what the vault lacks, as far as the last pull read it, to every
@@ -688,8 +801,12 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
                     .map(String::from)
             })
             .max();
+        // What it runs, sealed with the ops: a reader across a sync floor
+        // takes the chain's records alone (da_t3jtoxki).
+        let (schema, floor) = datum_core::migrations::said_version();
         let first = json!({
             "covers": hint, "made": made, "chain": self.chain, "audience": audience, "by": me,
+            "schema": schema, "floor": floor, "datum": datum_core::migrations::said_build(),
         });
         std::iter::once(first.to_string())
             .chain(lines.iter().cloned())

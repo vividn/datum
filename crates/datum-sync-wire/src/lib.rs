@@ -628,7 +628,8 @@ fn below_floor(mine: (&Version, &str), theirs: (&Version, &str)) -> Option<(Stri
 }
 
 /// Said in place of [`NO_RISK`] of a session across a floor that moved the
-/// chain's records alone ([`members`]).
+/// chain's records alone ([`members`]). The vault says it too, byte for
+/// byte (datum-sync's `vault::bundle::CROSSED`): change both.
 const CROSSED: &str =
     "Only the chain's membership crossed: no entry was sent or written, and no data is at risk.";
 

@@ -57,6 +57,7 @@ pub type Covers = BTreeMap<String, BTreeSet<i64>>;
 
 /// A bundle a pull opened: its name in the store, the endpoint its body
 /// says wrote it, and its lines after the `covers` hint.
+#[derive(Debug)]
 pub struct Opened {
     pub name: String,
     /// The chain the bundle's folder is: its words are signed for it.
@@ -534,9 +535,52 @@ impl Db {
         Ok(())
     }
 
+    /// Keep `name` covering nothing, its writer below this copy's sync floor
+    /// (da_t3jtoxki): read again, its entries applied, once a bundle of
+    /// `writer`'s says it runs past the floor ([`Db::vault_lift`]).
+    pub fn vault_wait_writer(&self, name: &str, writer: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO vault_seen (name, covers, waits) VALUES (?1, '{}', ?2)",
+            params![name, json!({ "below": writer }).to_string()],
+        )?;
+        Ok(())
+    }
+
+    /// `writer` runs past this copy's sync floor now: the bundles of its kept
+    /// below it are read again, as a session takes every op of a copy updated.
+    pub fn vault_lift(&self, writer: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE vault_seen SET waits = json_object('lifted', ?1)
+             WHERE json_extract(waits, '$.below') = ?1",
+            params![writer],
+        )?;
+        Ok(())
+    }
+
+    /// The names kept below the floor whose writer has since passed it.
+    pub fn vault_lifted(&self) -> Result<BTreeSet<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT name FROM vault_seen WHERE json_extract(waits, '$.lifted') IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Whether a name is kept for another build to read, and whether one is
+    /// kept for its writer to pass this copy's sync floor: what a pull that
+    /// read neither still waits on.
+    pub fn vault_kept_for_builds(&self) -> Result<(bool, bool)> {
+        let kept = |path: &str| -> Result<bool> {
+            let sql = "SELECT EXISTS (SELECT 1 FROM vault_seen WHERE json_extract(waits, ?1) IS NOT NULL)";
+            Ok(self.conn.query_row(sql, [path], |r| r.get(0))?)
+        };
+        Ok((kept("$.build")?, kept("$.below")?))
+    }
+
     /// The names a pull reads again, holding the keys of the epochs `keys`:
-    /// each waits on what has moved since it was kept, on a key now here, or
-    /// on a build other than the one that kept it.
+    /// each waits on what has moved since it was kept, on a key now here, on
+    /// a build other than the one that kept it, or on a writer now past this
+    /// copy's sync floor.
     pub fn vault_again(&self, keys: &BTreeSet<String>) -> Result<BTreeSet<String>> {
         let mut stmt = self
             .conn
@@ -548,6 +592,12 @@ impl Db {
             let kept: Value = serde_json::from_str(&waits)?;
             if let Some(build) = kept["build"].as_str() {
                 if build != crate::migrations::said_build() {
+                    again.insert(name);
+                }
+                continue;
+            }
+            if kept["below"].is_string() || kept["lifted"].is_string() {
+                if kept["lifted"].is_string() {
                     again.insert(name);
                 }
                 continue;

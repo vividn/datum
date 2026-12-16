@@ -97,7 +97,7 @@ fn listed(copy: &Copy) -> serde_json::Value {
 }
 
 /// The cell `copy`'s grid draws for endpoint `id`, in its one column.
-fn grid_cell(copy: &Copy, id: &str) -> serde_json::Value {
+pub(super) fn grid_cell(copy: &Copy, id: &str) -> serde_json::Value {
     let grid: serde_json::Value =
         serde_json::from_str(&copy.ok(&["sync", "grid", "--json"])).unwrap();
     let chain = grid["chains"][0]["chain"].as_str().unwrap().to_string();

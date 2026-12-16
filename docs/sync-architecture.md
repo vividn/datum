@@ -122,7 +122,9 @@ its error, so `sync status` says who must update and `datum sync` fails, while a
 `status`, `grid`) reads those waiting records, and a copy joining reads them
 too, so a joiner is a member at once; a member shown a dialer's records keeps
 them, so a third copy hears of the joiner in its first session with it, before
-any entry op. `sync grid` marks a member across a floor on its cell (`apart`:
+any entry op. A vault bundle says its writer's schema and floor inside its seal,
+and a pull across a floor holds it as a session does (docs/sync-vault.md §1.2,
+da_t3jtoxki). `sync grid` marks a member across a floor on its cell (`apart`:
 which must update, the two schemas, the floor; `Db::sync_floors_apart`). A
 dialer that does not say `crosses` is still refused before the handshake; an
 acceptor that does not (a copy from before floors, which welcomes into a sync)

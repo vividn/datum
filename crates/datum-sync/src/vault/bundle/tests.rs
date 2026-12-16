@@ -625,7 +625,12 @@ fn a_push_cuts_its_bundles_at_the_round_and_the_plaintext() {
         assert!(put.len() > 1, "{put:?}");
         let secrets = a.vault_secrets(&[]).unwrap();
         for name in &put {
-            let o = v.open(name, &store.get(name).unwrap(), &secrets);
+            let o = v.open(
+                name,
+                &store.get(name).unwrap(),
+                &secrets,
+                &mut BTreeMap::new(),
+            );
             let o = o.unwrap().unwrap();
             assert!(o.lines.len() <= round);
             assert!(o.lines.iter().map(|l| l.len() + 1).sum::<usize>() <= plain);
@@ -778,7 +783,14 @@ fn a_filtered_agents_key_opens_its_own_audience_alone() {
         "{secrets:?}"
     );
     for name in put.iter().filter(|n| n.starts_with(&all)) {
-        let opened = v.open(name, &store.get(name).unwrap(), &secrets).unwrap();
+        let opened = v
+            .open(
+                name,
+                &store.get(name).unwrap(),
+                &secrets,
+                &mut BTreeMap::new(),
+            )
+            .unwrap();
         assert!(opened.is_err(), "{name} opened for the agent");
     }
 }
@@ -808,7 +820,7 @@ fn an_agent_writes_into_another_agents_audience_without_reading_it() {
     assert!(ys.values().all(|s| s.audience == device(22)), "{ys:?}");
     for name in into_x {
         assert!(v
-            .open(name, &store.get(name).unwrap(), &ys)
+            .open(name, &store.get(name).unwrap(), &ys, &mut BTreeMap::new())
             .unwrap()
             .is_err());
     }
