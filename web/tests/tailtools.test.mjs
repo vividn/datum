@@ -204,3 +204,53 @@ test('the time: «at», «modify time» and «create time» each list in their o
 		await until(() => rows(page), (r) => r.inflight === 0 && ends(r).join() === [seedHid(COUNT - 2), seedHid(COUNT - 1)].join());
 	}, DESKTOP);
 });
+
+// da_eabc9xz9 (vividn): the four fill the tail's height and are wide enough to tap; `⋯` is always
+// there, disabled until a selection, then filled with the accent.
+test('390x844: the buttons fill the body, 44px wide, over no cell; the ⋯ disabled, then filled', async () => {
+	await withApp(
+		async (app) => {
+			const { page } = app;
+			assert.equal((await app.runLine('moment coffee -y -t 10:00')).code, 0);
+			await app.reload();
+			const box = () =>
+				page.evaluate((pane) => {
+					const body = document.querySelector(pane)?.querySelector('.body:not(.behind .body)');
+					const tools = [...(body?.querySelectorAll('.tools .column .tool') ?? [])].map((b) => b.getBoundingClientRect());
+					const cells = [...(body?.querySelectorAll('thead th, tbody td') ?? [])].map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0);
+					if (tools.length !== 4 || !cells.length) return null;
+					const b = body.getBoundingClientRect();
+					const under = parseFloat(getComputedStyle(body.querySelector('.tools .column')).top) || 0;
+					return {
+						top: b.top + body.clientTop + under,
+						bottom: b.top + body.clientTop + body.clientHeight,
+						first: tools[0].top,
+						last: tools[3].bottom,
+						widths: tools.map((t) => t.width),
+						left: tools[0].left,
+						cellsRight: Math.max(...cells.map((c) => c.right))
+					};
+				}, PANE);
+			const b = await until(box, (b) => b !== null, 30000);
+			assert.ok(Math.abs(b.first - b.top) <= 3 && Math.abs(b.last - b.bottom) <= 3, `the buttons do not span the body: ${JSON.stringify(b)}`);
+			assert.ok(b.widths.every((w) => w >= 44), `a button is narrower than 44px: ${JSON.stringify(b)}`);
+			assert.ok(b.cellsRight <= b.left + 0.5, `the column lies over a cell: ${JSON.stringify(b)}`);
+
+			const dots = page.locator(`${PANE} .tools button[aria-label="the selected entry's commands"]`);
+			assert.ok(await dots.isDisabled(), 'the ⋯ is enabled with nothing selected');
+			assert.equal(await dots.getAttribute('title'), 'select an entry for its commands');
+			await page.locator(`${PANE} tbody tr[data-hid]`).first().click();
+			await until(() => dots.isEnabled(), (e) => e);
+			const [bg, accent] = await dots.evaluate((el) => {
+				const probe = document.createElement('i');
+				probe.style.color = 'var(--accent)';
+				el.append(probe);
+				const accent = getComputedStyle(probe).color;
+				probe.remove();
+				return [getComputedStyle(el).backgroundColor, accent];
+			});
+			assert.equal(bg, accent, 'the ⋯ is not filled with the accent once an entry is selected');
+		},
+		{ viewport: { width: 390, height: 844 }, home: ON_COLLECT }
+	);
+});

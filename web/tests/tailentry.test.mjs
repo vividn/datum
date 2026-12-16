@@ -36,7 +36,7 @@ async function selectOne(app, reader = false) {
 	await app.reload();
 	await spy(app.page, reader);
 	const [entry] = await app.allEntries(1);
-	assert.equal(await dots(app.page).count(), 0, 'the ⋯ is drawn with nothing selected');
+	assert.ok(await dots(app.page).isDisabled(), 'the ⋯ is enabled with nothing selected');
 	await open(app.page, entry.hid);
 	return entry;
 }
@@ -75,7 +75,7 @@ test('retime to now, delete and view each do what they say', async () => {
 		await open(page, entry.hid);
 		await items(page).filter({ hasText: 'delete' }).click();
 		await until(() => app.allEntries(5), (all) => !all.some((e) => e.hid === entry.hid));
-		assert.equal(await dots(page).count(), 0, 'the ⋯ outlived the entry it deleted');
+		assert.ok(await until(() => dots(page).isDisabled(), (d) => d), 'the ⋯ stayed enabled past the entry it deleted');
 	}, DESKTOP);
 });
 

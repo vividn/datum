@@ -1010,7 +1010,7 @@
 	// cannot be scrolled at all, so a wheel or a finger pulling down at the
 	// top asks the same way.
 	/** The body's height as last observed, and how many times it has changed. */
-	let height = 0;
+	let height = $state(0);
 	let resizes = 0;
 	let sizes: ResizeObserver | undefined;
 
@@ -1298,7 +1298,7 @@
 </div>
 <!-- The column (da_1xef1n3k): no height of its own, stuck to the body's top,
      beside the table in the room the body's padding keeps for it. -->
-<div class="tools" bind:this={tools}>
+<div class="tools" bind:this={tools} style:--body="{height}px">
 	<div class="column">
 		<button
 			type="button"
@@ -1328,17 +1328,17 @@
 			title="listed by {metricLabel}"
 			onclick={() => (menu = menu === 'metric' ? '' : 'metric')}>{metricWord}</button
 		>
-		{#if $selected.length}
-			<button
-				type="button"
-				class="tool"
-				aria-haspopup="menu"
-				aria-expanded={menu === 'entry'}
-				aria-label="the selected entry's commands"
-				title="the selected entry's commands"
-				onclick={() => (menu = menu === 'entry' ? '' : 'entry')}>⋯</button
-			>
-		{/if}
+		<!-- Always there (da_eabc9xz9): disabled with nothing selected, filled with the accent once a selection is its. -->
+		<button
+			type="button"
+			class="tool more"
+			disabled={!$selected.length}
+			aria-haspopup="menu"
+			aria-expanded={menu === 'entry'}
+			aria-label="the selected entry's commands"
+			title={$selected.length ? "the selected entry's commands" : 'select an entry for its commands'}
+			onclick={() => (menu = menu === 'entry' ? '' : 'entry')}>⋯</button
+		>
 	</div>
 	{#if menu === 'fields'}
 		<div class="menu" role="menu" aria-label="pick a field">
@@ -1645,7 +1645,7 @@
 	   top line (da_1xef1n3k); the right keeps the button column's room,
 	   under the maximize, which so lies over no column of the table. */
 	:global(.body:has(> table.tail-probe)) {
-		--tools: 1.4rem;
+		--tools: 2.75rem;
 		padding-top: 0;
 		padding-bottom: 0;
 		padding-right: calc(var(--tools) + 0.4rem);
@@ -1665,12 +1665,15 @@
 		left: calc(100% + 0.3rem);
 		top: var(--under-top, 0px);
 		width: var(--tools);
+		/* The body's height under the maximize, the four sharing it (da_eabc9xz9). */
+		height: calc(var(--body) - var(--under-top, 0px));
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
 	}
 
 	.tool {
+		flex: 1 1 0;
 		width: var(--tools);
 		min-height: var(--tools);
 		padding: 2px;
@@ -1681,14 +1684,14 @@
 		background: var(--ground);
 		color: var(--quiet);
 		font: inherit;
-		font-size: 0.7rem;
+		font-size: 0.9rem;
 		line-height: 1;
 		cursor: pointer;
 	}
 
 	.tool svg {
-		width: 100%;
-		height: 100%;
+		width: 1.5rem;
+		height: 1.5rem;
 		fill: none;
 		stroke: currentColor;
 		stroke-width: 2;
@@ -1704,6 +1707,16 @@
 	.tool:disabled {
 		opacity: 0.4;
 		cursor: default;
+	}
+
+	.tool.more {
+		font-size: 1.5rem;
+	}
+
+	.tool.more:not(:disabled) {
+		background: var(--accent);
+		border-color: var(--accent);
+		color: var(--page);
 	}
 
 	.tool.down {
