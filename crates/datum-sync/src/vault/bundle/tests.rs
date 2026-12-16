@@ -1078,6 +1078,38 @@ fn a_filtered_writer_puts_its_history_into_all_once() {
     assert!(has(&a, "coffee"));
 }
 
+/// A filtered audience's push moves past the ops its filter leaves out, so
+/// an entry that stops passing reaches a vault-only reader as a removal, and
+/// a push with nothing new puts nothing (da_ksqyy7de).
+#[test]
+fn an_entry_leaving_a_filtered_audience_is_removed_from_its_reader() {
+    let (_dir, store) = store();
+    let v = vault(&store);
+    let [a] = members();
+    let x = db();
+    agent(&a, &x, 21, coffee());
+    log(&a, "tea");
+    log(&a, "coffee");
+    v.push(&a).unwrap();
+    on(d21, || v.pull(&x)).unwrap();
+    assert!(has(&x, "coffee") && !has(&x, "tea"));
+    let own = v.folder(&device(21));
+    let into_x = |put: &[String]| put.iter().filter(|n| n.starts_with(&own)).count();
+    assert_eq!(
+        into_x(&v.push(&a).unwrap().put),
+        0,
+        "nothing new, nothing put"
+    );
+    let sql = "SELECT hid FROM entries WHERE field = 'coffee'";
+    let hid: String = a.conn().query_row(sql, [], |r| r.get(0)).unwrap();
+    let mut e = a.get_entry(&hid).unwrap();
+    e.field = "tea".into();
+    a.save_existing_entry(&e).unwrap();
+    assert_eq!(into_x(&v.push(&a).unwrap().put), 1);
+    on(d21, || v.pull(&x)).unwrap();
+    assert!(!has(&x, "coffee"), "the entry that left the filter is gone");
+}
+
 /// ístina: the apply judges each op by its signer, not by the channel. A
 /// filtered writer's op outside its fields, carried into `all` by the
 /// vault, is refused as from that writer's session.

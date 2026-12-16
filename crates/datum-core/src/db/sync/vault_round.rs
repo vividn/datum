@@ -96,10 +96,20 @@ impl VaultApplied {
 #[derive(Debug, Default)]
 pub struct Held(BTreeMap<String, Vec<[i64; 2]>>);
 
+/// A key of covers naming the seqs a filtered round's mark read past, not
+/// ops the vault holds: `past:<endpoint>`. Only a push's own vector reads
+/// them (da_ksqyy7de).
+const PAST: &str = "past:";
+
 impl Held {
-    fn add(&mut self, v: &Value) {
+    fn add(&mut self, v: &Value, past: bool) {
         for (e, runs) in v.as_object().into_iter().flatten() {
-            let held = self.0.entry(e.clone()).or_default();
+            let e = match e.strip_prefix(PAST) {
+                Some(e) if past => e,
+                Some(_) => continue,
+                None => e,
+            };
+            let held = self.0.entry(e.to_string()).or_default();
             for run in runs.as_array().into_iter().flatten() {
                 if let (Some(a), Some(b)) = (run[0].as_i64(), run[1].as_i64()) {
                     held.push([a, b]);
@@ -134,6 +144,7 @@ impl Held {
     /// Whether every seq `covers` names is held.
     pub fn holds(&self, covers: &Covers) -> bool {
         covers.iter().all(|(e, seqs)| {
+            let e = e.strip_prefix(PAST).unwrap_or(e);
             let runs = self.0.get(e).map(Vec::as_slice).unwrap_or_default();
             seqs.iter().all(|s| {
                 let i = runs.partition_point(|r| r[1] < *s);
@@ -489,6 +500,16 @@ impl Db {
         let mut r = read(writer, &chain.id, lines);
         believe(&chain, writer, &mut r);
         filled(&self.conn, &mut r)?;
+        // A filtered round's mark covers what the round read past, the ops
+        // its filter left out too, so the next push starts after them
+        // (da_ksqyy7de).
+        for (_, word) in &r.words {
+            for (e, to) in word["caught_up"].as_object().into_iter().flatten() {
+                let from = word["since"][e].as_i64().unwrap_or(0);
+                let covers = r.covers.entry(format!("{PAST}{e}")).or_default();
+                covers.extend(from + 1..=to.as_i64().unwrap_or(0));
+            }
+        }
         Ok(r.covers)
     }
 
@@ -623,14 +644,19 @@ impl Db {
         Ok(names.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// What the names kept under `folder` (a prefix: `""` for all) cover.
+    /// What the names kept under `folder` (a prefix: `""` for all) cover,
+    /// with what a push's filtered rounds read past: a push's vector.
     pub fn vault_held(&self, folder: &str) -> Result<Held> {
+        self.held(folder, true)
+    }
+
+    fn held(&self, folder: &str, past: bool) -> Result<Held> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT covers FROM vault_seen WHERE substr(name, 1, length(?1)) = ?1",
         )?;
         let mut held = Held::default();
         for covers in stmt.query_map([folder], |r| r.get::<_, String>(0))? {
-            held.add(&serde_json::from_str(&covers?)?);
+            held.add(&serde_json::from_str(&covers?)?, past);
         }
         Ok(held.merged())
     }
@@ -662,7 +688,7 @@ impl Db {
     /// seq from 1 with none missing in the covers of every name kept. A
     /// gap, a deleted bundle's, ends it there, so a push sends from it.
     pub fn vault_vector(&self) -> Result<BTreeMap<String, i64>> {
-        Ok(self.vault_held("")?.vector())
+        Ok(self.held("", false)?.vector())
     }
 }
 
@@ -713,6 +739,20 @@ mod tests {
         assert!(!f.holds(&c("e", &[6])), "under another folder");
         assert!(!f.holds(&c("x", &[1])));
         assert_eq!(db.vault_held("").unwrap().vector()["e"], 7);
+    }
+
+    /// What a filtered round read past moves a push's vector, never what
+    /// the vault is said to hold (da_ksqyy7de).
+    #[test]
+    fn what_a_round_read_past_is_the_pushs_alone() {
+        let db = Db::open_in_memory().unwrap();
+        let c = |e: &str, s: &[i64]| Covers::from([(e.to_string(), s.iter().copied().collect())]);
+        db.vault_keep("f/a", &c("e", &[1])).unwrap();
+        db.vault_keep("f/b", &c("past:e", &[2, 3])).unwrap();
+        let f = db.vault_held("f/").unwrap();
+        assert_eq!(f.vector()["e"], 3);
+        assert!(f.holds(&c("past:e", &[3])) && !f.holds(&c("past:e", &[4])));
+        assert_eq!(db.vault_vector().unwrap()["e"], 1);
     }
 
     #[test]

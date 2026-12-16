@@ -126,7 +126,11 @@ admission, revoke and key.
   holds (deleted by compaction, by a token holder, or lost) drops its covers, so whatever the copy holds of them it
   pushes again. A push is
   `ops_since(<the audience>, <that vector>, ROUND)`, the same query a session answers, encrypted and uploaded as
-  one bundle, and repeated while a round comes back full.
+  one bundle, and repeated while a round comes back full. A filtered audience's push keeps, beside each bundle
+  it puts, the seqs its `caught_up` mark read past (after the mark's `since`, up to its `caught_up`), the ops its
+  filter left out too, so its next push starts after them as a session's next round does, and an entry that leaves
+  the filter reaches the vault as a `remove` (da_ksqyy7de). Those seqs move that push's vector alone, never what the
+  vault is said to hold.
 
 A copy pulls before it pushes, so it sends only what the vault lacks as far as it knows. Two copies pushing at
 once may both send a third copy's ops: the apply is idempotent and compaction drops the duplicate (§1.5).
