@@ -134,16 +134,16 @@
 	import AnsiText from './AnsiText.svelte';
 	import StateCell from './StateCell.svelte';
 	import EntrySheet from './EntrySheet.svelte';
-	import { openRetime } from './layout/RetimeSheet.svelte';
-	import { fieldPill, pills, sectionsOf, select, selected, selectHeld, setFieldPill, statePill } from './bar.js';
-	import { fields, pressWithPills } from './layout/engine.js';
+	import { entryActs } from './entryActs.js';
+	import { fieldPill, pills, select, selected, selectHeld, setFieldPill, statePill } from './bar.js';
+	import { fields } from './layout/engine.js';
 	import { knowReadOnly, readOnly } from './readonly.js';
 	import { ICONS } from './layout/icons.js';
 	import { cursor, reach, timeArg, type Cursor } from './cursor.js';
 	import { now } from './clock.js';
 	import { HOLD_MS, swallowTail } from './hold.js';
 	import { pressTraveled } from './inspect.js';
-	import { isSelected, same, shifts } from './selection.js';
+	import { isSelected, same } from './selection.js';
 	import { carried } from './layout/Stale.svelte';
 	import { tapped } from './tap.js';
 	import type { PaneBox } from './panes.js';
@@ -1224,34 +1224,11 @@
 	/** The entry it opened on, held so a selection cleared under it leaves it open. */
 	let entryHid = $state('');
 
-	/**
-	 * The selected entries' commands (da_q4pvbwkd), under the column's `⋯`:
-	 * each is a press with the pills, so the hids and any time pill go in as
-	 * they would on the line. A reader's copy is offered `get` alone, and so
-	 * is a copy not yet known to be none. A shift pill (`-t -7`) moves the
-	 * entry by that much, as `retime -r`, so it says «by».
-	 */
-	const timePill = $derived($pills.find((p) => p.kind === 'time'));
-	const retimeTo = $derived(
-		!timePill ? 'to now' : `${shifts(timePill) ? 'by' : 'to'} ${sectionsOf(timePill).map((s) => s.text).join(' ').replace(/^-t /, '')}`
-	);
 	/** The entry modal, on the first entry selected and that tab. */
 	let entryTab = $state<'view' | 'edit'>('view');
 	const opens = (tab: 'view' | 'edit') => ((entryHid = $selected[0]), (entryTab = tab), (entryOpen = true));
-	const pressed = (argv: string[]) => () => void pressWithPills(argv);
-	const entryActs = $derived([
-		...($readOnly !== false
-			? []
-			: [
-					{ key: 'retime', label: `retime ${retimeTo}`, run: pressed(['retime']) },
-					// No time pill and one entry: the retime widget picks the time (da_q24weo8n).
-					...(!timePill && $selected.length === 1 ? [{ key: 'retime-to', label: 'retime to…', run: () => openRetime($selected[0]) }] : []),
-					{ key: 'delete', label: 'delete', run: pressed(['delete']) }
-				]),
-		// The entry modal (da_0ruluai2): view, and its edit and history tabs.
-		{ key: 'view', label: 'view', run: () => opens('view') },
-		...($readOnly !== false ? [] : [{ key: 'edit', label: 'edit/history', run: () => opens('edit') }])
-	]);
+	/** The selected entries' commands under the column's `⋯` (da_q4pvbwkd, #lib/entryActs.ts). */
+	const acts = $derived(entryActs($selected, $pills, $readOnly, opens));
 	$effect(() => {
 		if ($selected.length) knowReadOnly();
 		else if (menu === 'entry') menu = '';
@@ -1363,7 +1340,7 @@
 		</div>
 	{:else if menu === 'entry'}
 		<div class="menu" role="menu" aria-label="the selected entry">
-			{#each entryActs as a (a.key)}
+			{#each acts as a (a.key)}
 				<button type="button" role="menuitem" data-command={a.key} onclick={() => ((menu = ''), a.run())}>{a.label}</button>
 			{/each}
 		</div>

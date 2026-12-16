@@ -1,6 +1,7 @@
-// A field's own page (da_27n2qu6u), a field of the fields widget opened: its kind's log buttons, the AT
-// row's −5m and −1m moving the time a press logs at, the dayview tab drawn for the field alone, and
-// Analyze opening on the field's pill.
+// A field's own page (da_27n2qu6u), laid out by da_8g2p3r0q: the tail alone, no time section; under it the
+// field's log buttons, its kind's word and «+» (Collect on the field, its time section open), «analyze», and one
+// button per alias of the person's that logs to it; with a tail row selected, the entry's commands instead; at
+// the foot Appearance, Data and Aliases, each opening setup at its tab.
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,17 +15,22 @@ after(stopApp);
 
 const W = '.host[data-widget="fieldlist"]';
 
-test("a field's page: its kind's buttons, a press at the time shown, the dayview of it alone, Analyze on its pill", async () => {
+test("a field's page: the tail, its log, alias and entry buttons, «moment+», and the three foot buttons", async () => {
 	await withApp(
 		async (app) => {
 			const { page } = app;
-			for (const argv of [
-				['change', 'mood', 'happy', '-y', '-t', '08:00'],
-				['change', 'mood', 'sad', '-y', '-t', '09:00'],
-				['moment', 'coffee', '-y', '-t', '09:00'],
-				['on', 'sleep', '-y', '-t', '22:00']
+			for (const line of [
+				'change mood happy -y -t 08:00',
+				'change mood sad -y -t 09:00',
+				'moment coffee -y -t 09:00',
+				'on sleep -y -t 22:00',
+				// Its own time: the page's clock is held still, and a second coffee at the first's instant is the same entry.
+				'alias set cof "moment coffee -y -t 11:00"',
+				'alias set nap "on sleep"',
+				// A flag before its field: the field is the first word after the command that is one.
+				'alias set early "moment -y -t 07:00 coffee"'
 			])
-				await app.run(argv);
+				assert.equal((await app.runLine(line)).code, 0, line);
 			await app.redraw();
 			const open = async (field) => {
 				const back = page.locator(`${W} [data-field-page] .back`);
@@ -32,55 +38,63 @@ test("a field's page: its kind's buttons, a press at the time shown, the dayview
 				await page.locator(`${W} button.row[data-field="${field}"]`).click();
 				await page.locator(`${W} [data-field-page="${field}"]`).waitFor();
 			};
-			const logs = () => page.locator(`${W} [data-log]`).evaluateAll((all) => all.map((b) => b.dataset.log));
-			const dur = () => page.locator(`${W} [data-row="dur"]`).count();
+			const listed = (attr) => page.locator(`${W} [data-acts] [${attr}]`).evaluateAll((all, attr) => all.map((b) => b.getAttribute(attr)), attr);
+			const aliases = () => until(() => listed('data-alias'), (a) => a.length > 0).catch(() => listed('data-alias'));
 
 			await open('sleep');
-			assert.deepEqual(await logs(), ['ON', 'OFF']);
-			assert.equal(await dur(), 1);
+			assert.deepEqual(await listed('data-log'), ['on', 'off']);
+			assert.deepEqual(await aliases(), ['nap']);
 			await open('mood');
-			assert.deepEqual(await logs(), ['happy', 'sad']);
-			assert.equal(await dur(), 1);
+			assert.deepEqual(await listed('data-log'), ['happy', 'sad']);
 			await open('coffee');
-			assert.deepEqual(await logs(), ['MOMENT']);
-			assert.equal(await dur(), 0, 'a moment has no length');
+			assert.deepEqual(await listed('data-log'), ['moment']);
+			assert.equal(await page.locator(`${W} [data-log-more] .name`).innerText(), 'moment+');
+			assert.equal(await page.locator(`${W} [data-analyze]`).count(), 1);
+			assert.deepEqual(await aliases(), ['cof', 'early'], "one button per alias of coffee's, none of sleep's");
+			// The tail alone, and no time section.
+			assert.equal(await page.locator(`${W} [data-view], ${W} [data-more-time], ${W} [data-nudger]`).count(), 0);
 
-			// −5m and −1m sum, and the press logs there.
-			const nudger = page.locator(`${W} [data-nudger="at"]`);
-			await page.locator(`${W} [data-earlier="5"]`).click();
-			await page.locator(`${W} [data-earlier="1"]`).click();
-			assert.match(await nudger.innerText(), /−6m/);
-			const pressed = await page.evaluate(() => Date.now());
-			await page.locator(`${W} [data-log="MOMENT"]`).click();
-			await app.idle();
-			const rows = JSON.parse((await app.run(['tail', 'coffee', '--json'])).stdout).rows ?? [];
-			const last = rows.at(-1);
-			assert.ok(last, 'nothing logged');
-			assert.ok(Math.abs(pressed - 6 * 60_000 - Date.parse(last.time)) < 60_000, `logged at ${last.time}`);
+			// «moment» and the alias each log one coffee.
+			const coffees = async () => (JSON.parse((await app.run(['tail', 'coffee', '--json'])).stdout).rows ?? []).length;
+			const before = await coffees();
+			await page.locator(`${W} [data-log="moment"] button`).click();
+			await until(coffees, (n) => n === before + 1);
+			await page.locator(`${W} [data-alias="cof"] button`).click();
+			await until(coffees, (n) => n === before + 2);
 
-			// The dayview tab: `dayview coffee`, drawn of coffee alone.
-			const seen = await app.spyOnRunner();
-			await page.locator(`${W} [data-view="dayview"]`).click();
-			await page.locator(`${W} [data-shows="dayview"] svg`).first().waitFor();
-			assert.ok(
-				(await seen()).some((argv) => argv[0] === 'dayview' && argv[1] === 'coffee'),
-				'the dayview was not asked for coffee'
-			);
-			const drawn = await page.locator(`${W} [data-shows="dayview"]`).innerHTML();
-			assert.equal(/\bmood\b|\bsleep\b/.test(drawn), false, 'another field drawn');
+			// «moment+»: a sheet holding Collect on coffee alone, its time section open.
+			await page.locator(`${W} [data-log-more] button`).click();
+			const sheet = page.locator('dialog[data-log-sheet="coffee"]');
+			await sheet.locator('[data-when]').first().waitFor();
+			await sheet.locator('[data-when-more], [data-earlier]').first().waitFor();
+			await sheet.locator('.close').first().click();
+			await until(() => sheet.count(), (n) => n === 0);
 
-			// A configure row: setup on that field, at its tab; left, the field's page again.
+			// A row selected: the entry's commands; cleared, the log buttons again.
+			const row = page.locator(`${W} tbody tr[data-hid]`).first();
+			await row.click();
+			await until(() => page.locator(`${W} [data-acts="entry"]`).count(), (n) => n === 1);
+			assert.deepEqual(await until(() => listed('data-command'), (c) => c.includes('delete')), ['retime', 'retime-to', 'delete', 'view', 'edit']);
+			await row.click();
+			await until(() => listed('data-log'), (l) => l.length === 1);
+
+			// The foot: Appearance's placement, Data's {}, Aliases' @; Aliases opens setup on its tab.
+			assert.equal(await page.locator(`${W} [data-configure="basics"] svg[data-placement]`).count(), 1);
+			assert.equal(await page.locator(`${W} [data-configure="data"] .mark`).innerText(), '{}');
+			assert.equal(await page.locator(`${W} [data-configure="aliases"] .mark`).innerText(), '@');
 			const front = () => page.evaluate(() => window.datum.layout.current().root.tabs[window.datum.layout.current().root.active].layout);
-			await page.locator(`${W} [data-configure="aliases"]`).click();
-			await until(() => fieldNamed(page), (f) => f === 'coffee');
-			await page.locator('.host.setup [data-tab="aliases"][aria-selected="true"]').waitFor();
-			await settled(page);
-			await leaveField(page);
-			await until(front, (name) => name === 'fieldlist');
-			await page.locator(`${W} [data-field-page="coffee"]`).waitFor();
+			for (const tab of ['aliases', 'data']) {
+				await page.locator(`${W} [data-configure="${tab}"]`).click();
+				await until(() => fieldNamed(page), (f) => f === 'coffee');
+				await page.locator(`.host.setup [data-tab="${tab}"][aria-selected="true"]`).waitFor();
+				await settled(page);
+				await leaveField(page);
+				await until(front, (name) => name === 'fieldlist');
+				await page.locator(`${W} [data-field-page="coffee"]`).waitFor();
+			}
 
-			// Analyze: the field's pill, on the Analyze tab.
-			await page.locator(`${W} [data-analyze]`).click();
+			// «analyze»: the field's pill, on the Analyze tab.
+			await page.locator(`${W} [data-analyze] button`).click();
 			await until(front, (name) => name === 'dayview');
 			await until(() => page.locator('.prompt-bar .pill.field .label').innerText(), (t) => t === 'coffee');
 			assert.deepEqual(app.errors, []);
