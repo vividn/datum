@@ -39,7 +39,7 @@ after(stopApp);
 
 const FIRST = ['welcome', 'fieldlist', 'collect', 'dayview', 'sync'];
 /** What those tabs read: each a destination's word (da_ny50xf4t). */
-const SHOWN = ['Home', 'Fields', 'Collect', 'Analyze', 'Account & Sync'];
+const SHOWN = ['Home', 'Fields', 'Collect', 'Analyze', 'Sync'];
 const FRESH_DESKTOP = { ...DESKTOP, home: null, desk: null };
 const FRESH_PHONE = { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true }, home: null };
 
@@ -159,7 +159,7 @@ describe('a first visit', () => {
 	// The guide for agents is in the «Integrate with AI» modal since da-rlxux.
 	// Home (da_2gugwb0d), vividn's design session, 2026-12-11: the database's name big in the middle, the chooser it is,
 	// and «big clickable sections each with their own icon», «start tracking ->» filled on the right, in the middle.
-	const SECTIONS = ['Tutorial', 'Account', 'Docs', 'Start tracking', 'Integrate with AI', 'Why track?'];
+	const SECTIONS = ['Tutorial', 'Account & Sync', 'Docs', 'Start tracking', 'Integrate with AI', 'Why track?'];
 	const LINKS = ['https://github.com/vividn/datum'];
 	const home = (page) => page.locator('.host.welcome .home');
 	const section = (page, name) => home(page).getByRole('button', { name, exact: true });
@@ -181,7 +181,7 @@ describe('a first visit', () => {
 				// Each with its icon.
 				assert.equal(await home(page).locator('nav button svg path').count(), SECTIONS.length);
 				const box = async (name) => section(page, name).boundingBox();
-				const [account, track, docs, ai] = await Promise.all(['Account', 'Start tracking', 'Docs', 'Integrate with AI'].map(box));
+				const [account, track, docs, ai] = await Promise.all(['Account & Sync', 'Start tracking', 'Docs', 'Integrate with AI'].map(box));
 				assert.ok(track.x > docs.x && Math.abs(track.y - docs.y) < 2 && track.y > account.y && track.y < ai.y, 'Start tracking is not right, middle');
 				const [filled, ground, accent] = await section(page, 'Start tracking').evaluate((button) => {
 					const probe = button.parentElement.appendChild(document.createElement('div'));
@@ -210,14 +210,14 @@ describe('a first visit', () => {
 			}, device);
 		});
 
-	test('each section opens its place: Start tracking setup, Account the Account & Sync tab, Docs the docs, Integrate with AI and Why track? their sheets, Tutorial the tutorial database', async () => {
+	test('each section opens its place: Start tracking setup, Account & Sync the Sync tab, Docs the docs, Integrate with AI and Why track? their sheets, Tutorial the tutorial database', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			await section(page, 'Start tracking').click();
 			await until(() => front(page), ([name]) => name === 'setup');
 			await page.locator('.host.setup h3', { hasText: 'What do you want to track?' }).waitFor();
 			await page.evaluate(() => window.datum.shell.open('welcome'));
-			await section(page, 'Account').click();
+			await section(page, 'Account & Sync').click();
 			await until(() => front(page), ([name]) => name === 'sync');
 			await page.locator('section.pane[data-title="sync"] .actions.account').waitFor();
 			await page.evaluate(() => window.datum.shell.open('welcome'));
@@ -241,7 +241,7 @@ describe('a first visit', () => {
 	test('Account says sign in while signed out, and signed in once signed in, its icon filled', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
-			const account = section(page, 'Account');
+			const account = section(page, 'Account & Sync');
 			const said = async () => [await account.locator('span').innerText(), await account.locator('svg').evaluate((s) => getComputedStyle(s).fill)];
 			const [out, hollow] = await said();
 			assert.equal(out, 'Sign in to sync between devices');

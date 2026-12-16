@@ -67,7 +67,7 @@ next session should print the same.
 No server holds a record: copies sync directly only while two are online at once. If the person has Dropbox or an S3
 bucket, a **sync vault** there is an offline relay for their data, and it stays encrypted: what the agent logs waits
 in it until one of their devices comes online and takes it, so nothing has to stay open. They add it on datum.day
-(**Account & Sync**, **Add Sync Vault**), and the agent's copy connects to the same vault with a grant of its own:
+(**Sync**, **Add Sync Vault**), and the agent's copy connects to the same vault with a grant of its own:
 `datum sync vault connect dropbox` (it prints a link; they click Allow and paste the agent the code) or `datum sync
 vault connect s3 --endpoint <URL> --bucket <B> [--prefix <P>] --access-key-id <ID>`, the secret in
 `AWS_SECRET_ACCESS_KEY`. Each `datum sync` then also reads and writes the vault; `datum sync vault` says what it waits

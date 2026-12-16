@@ -69,7 +69,7 @@ Both put `datum` in `~/.local/bin` (`DATUM_INSTALL_DIR` for another). If `datum`
 is not on your `PATH`: `export PATH="$HOME/.local/bin:$PATH"`, in every new shell if each command starts one.
 
 **Connect to your person's record with an agent code they make you.** Their record lives on their own devices, so
-they let you in; don't make a sync link yourself. Ask them to open datum.day, then **Account & Sync**, **Integrate with AI**, **AI read/write code** if you will set up fields and log for them, or **AI read-only
+they let you in; don't make a sync link yourself. Ask them to open datum.day, then **Sync**, **Integrate with AI**, **AI read/write code** if you will set up fields and log for them, or **AI read-only
 code** if you will only read: a name for you, **read access** (below), then **make read/write code** (or **make
 read-only code**), and the copy icon on the code, and to paste you the code. Restore the whole code,
 `datum-agent:` and all, in single quotes, into a database named for them: their first name in lowercase, `alex` here. If you don't know it, ask; if they
@@ -116,7 +116,7 @@ person's to act on: leave them.
 **Lead with a sync vault.** No server holds their record: copies sync directly only while two are online at once. If
 they have Dropbox or an S3 bucket, a **sync vault** there is an offline relay for their data, and it stays encrypted:
 what you log waits in it until a device of theirs comes online and takes it, so nothing has to stay open. Ask whether
-they have one (datum.day, **Account & Sync**, **Add Sync Vault**), and if not, offer to walk them through it. Then
+they have one (datum.day, **Sync**, **Add Sync Vault**), and if not, offer to walk them through it. Then
 connect your copy to the same vault with a grant of its own:
 
 ```bash,no_run

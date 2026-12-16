@@ -168,7 +168,7 @@ datum dayview -o day.svg --days 3   # render days as a timeline (.svg / .png / .
   `this.device` in the next session.
 - **Lead with a sync vault.** No server holds their record: copies sync
   directly only while two are online at once. If they have Dropbox or an S3
-  bucket, a sync vault there (datum.day, **Account & Sync**, **Add Sync Vault**)
+  bucket, a sync vault there (datum.day, **Sync**, **Add Sync Vault**)
   is an offline relay for their data, and it stays encrypted: what you log waits
   in it until a device of theirs comes online, so nothing has to stay open.
   Connect your copy with a grant of its own: `datum --db <their-name> sync vault

@@ -27,7 +27,7 @@ for (const [screen, device] of [
 		withApp(
 			async ({ page }) => {
 				await until(() => bar(page), (b) => b.length === 6);
-				assert.deepEqual(await bar(page), ['Home', 'Fields', 'Collect', 'Analyze', 'Account & Sync', 'More']);
+				assert.deepEqual(await bar(page), ['Home', 'Fields', 'Collect', 'Analyze', 'Sync', 'More']);
 				assert.equal(
 					await page.locator('nav.root-bar').evaluate((nav) => getComputedStyle(nav).flexDirection),
 					screen === 'phone' ? 'row' : 'column'

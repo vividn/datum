@@ -69,7 +69,7 @@
 
 	/**
 	 * The sections, row by row: «Integrate with AI» is the modal it was since da-rlxux (vividn, 2026-10-21: «It should
-	 * be clear on the front page of datum.day that you can point your agent there»); Account opens the Account & Sync
+	 * be clear on the front page of datum.day that you can point your agent there»); Account & Sync opens the Sync
 	 * tab (da_k4l1qvkr), its icon filled once signed in («for now it can just say signed in until the usernames are ready»).
 	 */
 	const sections: Section[] = $derived(
@@ -81,7 +81,7 @@
 				]
 			: [
 					{ open: 'tutorial', title: 'Tutorial', line: 'Learn by playing', run: openTutorial },
-					{ open: 'account', title: 'Account', line: $account ? 'Signed in' : 'Sign in to sync between devices', filled: !!$account, run: () => void open('sync') },
+					{ open: 'account', title: 'Account & Sync', line: $account ? 'Signed in' : 'Sign in to sync between devices', filled: !!$account, run: () => void open('sync') },
 					{ open: 'docs', title: 'Docs', line: 'Read how it works', run: () => void openPlace('docs') },
 					{ open: 'setup', title: 'Start tracking', main: true, run: () => void open('setup') },
 					{ open: 'ai', title: 'Integrate with AI', line: 'Let an agent help', run: () => void (ai = true) },

@@ -506,7 +506,7 @@ in hand, and `--devices` opens them onto the pending join, which `sync status` s
 database here holds or is joining, each into a grant's `free_name`. Not yet: the
 mainline DHT (a new dependency, da-le3ee), and a record past the limit (da-c7cpm).
 
-Signing out is `layout/SignOut.svelte`'s, unfolded by «Sign out» at the top of the Account & Sync tab
+Signing out is `layout/SignOut.svelte`'s, unfolded by «Sign out» at the top of the Sync tab
 (da_2k5n0l1i, da_k4l1qvkr): signed out syncs nothing, so both ways out leave each chain the account is an admin of
 (`chain leave`), keeping the data or deleting those databases, never one in no such chain; what would be lost
 is `sync status --json`'s `unheld`, the entries no other live full member's last vector, nor the vault's, holds.

@@ -902,7 +902,7 @@ It lists them and changes nothing. Type \`alias set <word> "<command>"\` in the 
 
 ## Where it is
 
-**Account & Sync** on the bar of tabs; or type \`sync\` in the bar. So does Home's Account. [Open Account & Sync](act:place/sync)
+**Sync** on the bar of tabs; or type \`sync\` in the bar. So does Home's Account & Sync. [Open Sync](act:place/sync)
 
 ## Your account
 
@@ -910,7 +910,7 @@ Under this device's name and its connections: **Sign in with a passkey**, or **C
 
 ## Connect a second device
 
-1. On the device that has your data, open Account & Sync. At the top is this device's name: press **⚙** beside it to give it one you will recognize, and your username if you like, which every device you sync names you by, then **Save**. Under the grid press **Add device**, then **Read and write**.
+1. On the device that has your data, open Sync. At the top is this device's name: press **⚙** beside it to give it one you will recognize, and your username if you like, which every device you sync names you by, then **Save**. Under the grid press **Add device**, then **Read and write**.
 2. A QR code appears. Scan it with the other device's camera, or press **Copy URL** and open the link in the other device's browser, or press **Copy code** and paste it into the other device's **Add device**, under **Or join another device’s**, and press **Open**.
 3. The other device asks **Join a sync chain?** Under **Join with**, choose the database it joins: one of its own, or a new one, which is chosen already where its own holds entries, so the two are not mixed. Give the device a name you will recognize, and your username if you like, and press **Join**.
 4. Each device now lists the other. Press **Done** on the first to put the QR away.

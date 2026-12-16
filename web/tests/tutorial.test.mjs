@@ -32,7 +32,7 @@ test('the Tutorial button opens the tutorial database, and the way back leaves d
 			const home = await tabs(page);
 			const datumHue = await hue(page);
 			// `tabs` reads «Home» as the tutorial's `home`, whose tab says it too.
-			assert.deepEqual(home, ['home', 'Fields', 'Collect', 'Analyze', 'Account & Sync'], 'a fresh datum.day opens on the welcome');
+			assert.deepEqual(home, ['home', 'Fields', 'Collect', 'Analyze', 'Sync'], 'a fresh datum.day opens on the welcome');
 
 			await press(page, 'Tutorial', 'tutorial');
 			assert.equal(await db(page), 'tutorial');

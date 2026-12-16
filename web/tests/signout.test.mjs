@@ -1,4 +1,4 @@
-// Signing out, unfolded under the Account & Sync tab's account line (da_2k5n0l1i, da_k4l1qvkr). vividn, 2026-12-07: «if not
+// Signing out, unfolded under the Sync tab's account line (da_2k5n0l1i, da_k4l1qvkr). vividn, 2026-12-07: «if not
 // signed in, then it offers to make new account/sign in with passkey; if signed
 // in, then it offers to: "sign out, keep data on device" … "sing out, clear
 // account's data" if any data on device is not synced into the chain, a warning
@@ -47,10 +47,10 @@ async function signedInAsAdmin(app) {
 	}, key);
 }
 
-/** Home's «Account» pressed, which opens Account & Sync, and its «Sign out» there: what unfolds. */
+/** Home's «Account & Sync» pressed, which opens Sync, and its «Sign out» there: what unfolds. */
 async function openSheet(app) {
 	await app.page.evaluate(() => window.datum.shell.open('welcome'));
-	await app.page.locator('.host.welcome').getByRole('button', { name: 'Account', exact: true }).click();
+	await app.page.locator('.host.welcome').getByRole('button', { name: 'Account & Sync', exact: true }).click();
 	await app.page.locator(ACCOUNT).getByRole('button', { name: 'Sign out', exact: true }).click();
 	// In a modal of its own (da_xjct6cm1), no longer unfolded under the account line.
 	const sheet = app.page.locator(`${WIDGET} dialog[data-sign-out-sheet][open] [data-sign-out]`);
@@ -60,10 +60,10 @@ async function openSheet(app) {
 /** Signed out: the account line offers the sign-in again. */
 const signedOut = (app, timeout) => app.page.locator(ACCOUNT).getByRole('button', { name: 'Create an account' }).waitFor({ timeout });
 
-test('signed out, Home’s Account opens Account & Sync, which offers to create an account and to sign in, and no way out', async () => {
+test('signed out, Home’s Account & Sync opens Sync, which offers to create an account and to sign in, and no way out', async () => {
 	await withApp(async (app) => {
 		await app.page.evaluate(() => window.datum.shell.open('welcome'));
-		await app.page.locator('.host.welcome').getByRole('button', { name: 'Account', exact: true }).click();
+		await app.page.locator('.host.welcome').getByRole('button', { name: 'Account & Sync', exact: true }).click();
 		const account = app.page.locator(ACCOUNT);
 		for (const name of ['Create an account', 'Sign in with a passkey']) await account.getByRole('button', { name, exact: true }).waitFor();
 		assert.equal(await app.page.locator(`${WIDGET} [data-out]`).count(), 0);

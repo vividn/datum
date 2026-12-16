@@ -1,5 +1,5 @@
 <!--
-	Signing out (da_2k5n0l1i), unfolded under the Account & Sync widget's
+	Signing out (da_2k5n0l1i), unfolded under the Sync widget's
 	account line by its «Sign out» (da_k4l1qvkr: one pane for the account and
 	sync; a sheet of its own until then). vividn, 2026-12-07: «if not signed in, then it offers
 	to make new account/sign in with passkey [the widget's line]; if signed in, then it offers to:
