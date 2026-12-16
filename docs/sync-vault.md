@@ -379,6 +379,9 @@ member that writes it, so a snapshot or bundle not yet compacted opens for it to
 `role` that filters it out of an audience. A copy holding that record makes no further bundle under an epoch sealed to
 the removed holder: the next push of any full member makes a new epoch first (§2.3). The remover is a member, holds
 the record first, and so replaces the key at its own next push, which `expel` triggers at once.
+An expiry is no record and no copy but a full member can replace the key, so a reader, writer or agent reads a
+standing's expiry at each key record's own time and goes on writing under the epoch: one agent's code lapsing stops
+no other copy until a member is online, as the expiry itself is soft until then (§4.2; da_gy8x7eg0).
 
 A copy that has not yet heard of the removal (offline since) may push one more bundle under the old epoch. The
 removed holder could read that bundle only with access to the folder, which §3.5 takes away once its grant's revoke

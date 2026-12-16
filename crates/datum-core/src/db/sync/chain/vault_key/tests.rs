@@ -175,11 +175,14 @@ fn an_epoch_written_before_a_removal_is_not_chosen_after_it_whatever_its_hlc() {
     for to in [&a, &b] {
         log.at(80_000, &b, vk(&far, ALL, to), json!({}));
     }
-    assert_eq!(log.chain().vault_epoch(ALL).unwrap().epoch, key_id(&far));
+    assert_eq!(
+        log.chain().vault_epoch(ALL, true).unwrap().epoch,
+        key_id(&far)
+    );
     // The reader goes: the far epoch, though not sealed to it, was written
     // before it went, and sorts after by its HLC.
     let gone = log.add(&a, json!({"type": "revoke", "endpoint": r}));
-    assert!(log.chain().vault_epoch(ALL).is_none());
+    assert!(log.chain().vault_epoch(ALL, true).is_none());
     // A member's epoch that saw the removal is chosen, though older by HLC.
     let next = epoch();
     let deps = json!({ (gone.0): gone.1 });
@@ -187,12 +190,53 @@ fn an_epoch_written_before_a_removal_is_not_chosen_after_it_whatever_its_hlc() {
         let t = log.ops.len() as u32 + 1;
         log.at(t, &a, vk(&next, ALL, to), deps.clone());
     }
-    assert_eq!(log.chain().vault_epoch(ALL).unwrap().epoch, key_id(&next));
+    assert_eq!(
+        log.chain().vault_epoch(ALL, true).unwrap().epoch,
+        key_id(&next)
+    );
     // Its writer removed, the far epoch is refused outright.
     log.add(&a, json!({"type": "revoke", "endpoint": b}));
     let chain = log.chain();
     assert!(chain.vault_keys.iter().all(|k| k.epoch != key_id(&far)));
-    assert!(chain.vault_epoch(ALL).is_none(), "the next was sealed to b");
+    assert!(
+        chain.vault_epoch(ALL, true).is_none(),
+        "the next was sealed to b"
+    );
+}
+
+/// da_gy8x7eg0: one agent's code expiring stops no other copy that is no
+/// full member, which cannot make the next epoch: the expiry is soft until a
+/// member is online (§4.2), who makes one, as a revoke makes every copy wait.
+#[test]
+fn an_expired_standing_stops_no_copy_but_a_members_from_writing_its_epoch() {
+    let (mut log, [a, b, ..]) = base();
+    let (dz, z) = (key(23), key(7));
+    let lapsing = json!({"type": "standing", "device": dz, "caps": {}, "label": "old",
+        "expires": "2026-11-12T01:00:00Z"});
+    log.add(&a, lapsing);
+    let (device_key, device_sig) = bind_device(&[23; 32], "c1", &z);
+    let claim =
+        json!({"type": "claim", "endpoint": z, "device_key": device_key, "device_sig": device_sig});
+    log.add(&z, claim);
+    log.add(
+        &a,
+        json!({"type": "admit", "endpoint": z, "label": "old", "via": "standing"}),
+    );
+    let e = epoch();
+    for to in [&a, &b, &key(3), &key(22), &dz] {
+        let at = log.add(&a, vk(&e, ALL, to));
+        assert_eq!(log.refused(&at), None, "{to}");
+    }
+    // Past the expiry now: agent y still writes, a member makes the next.
+    let chosen = |log: &Log, member| {
+        log.chain()
+            .vault_epoch(ALL, member)
+            .map(|k| k.epoch.clone())
+    };
+    assert_eq!(chosen(&log, false), Some(key_id(&e)));
+    assert_eq!(chosen(&log, true), None);
+    log.add(&a, json!({"type": "revoke_standing", "device": dz}));
+    assert_eq!(chosen(&log, false), None, "a revoke is a removal");
 }
 
 /// ístina: deps are their writer's claim. A member expecting its removal
@@ -225,7 +269,7 @@ fn a_vault_key_whose_deps_name_its_writers_removal_is_refused() {
                 .unwrap()
                 .contains("saw a record after which it was no full member"));
         }
-        assert!(chain.vault_epoch(ALL).is_none());
+        assert!(chain.vault_epoch(ALL, true).is_none());
     }
 }
 
@@ -263,8 +307,11 @@ fn a_role_change_removes_only_the_audiences_it_takes_away() {
     for to in [&a, &dx] {
         log.add(&a, vk(&own, &dx, to));
     }
-    let chosen =
-        |log: &Log, audience: &str| log.chain().vault_epoch(audience).map(|k| k.epoch.clone());
+    let chosen = |log: &Log, audience: &str| {
+        log.chain()
+            .vault_epoch(audience, true)
+            .map(|k| k.epoch.clone())
+    };
     assert_eq!(chosen(&log, ALL), Some(key_id(&all)));
     assert_eq!(chosen(&log, &dx), Some(key_id(&own)));
     log.add(&a, json!({"type": "role", "endpoint": b, "role": "reader"}));

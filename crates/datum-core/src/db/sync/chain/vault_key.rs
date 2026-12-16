@@ -200,7 +200,12 @@ impl Chain {
     /// the newest whose every record saw every removal of a holder of the
     /// audience, and whose every holder holds it still. None: a full member
     /// makes one ([`Db::vault_new_epoch`]), any other copy waits.
-    pub fn vault_epoch(&self, audience: &str) -> Option<&VaultKey> {
+    ///
+    /// A copy that is no full `member` reads a standing's expiry at each
+    /// record's own time: it cannot make the next epoch, and an expiry is
+    /// soft until a member is online (§4.2 of docs/sync-vault.md), so one
+    /// holder's lapsed code stops no other copy (da_gy8x7eg0).
+    pub fn vault_epoch(&self, audience: &str, member: bool) -> Option<&VaultKey> {
         let now = now();
         let removals: Vec<&Removal> = (self.removals.iter()).filter(|r| r.of(audience)).collect();
         let mut epochs: BTreeMap<&str, Vec<&VaultKey>> = BTreeMap::new();
@@ -208,7 +213,8 @@ impl Chain {
             epochs.entry(&k.epoch).or_default().push(k);
         }
         let fits = |k: &&VaultKey| {
-            removals.iter().all(|r| k.saw(&r.at.0, r.at.1)) && self.holder(audience, &k.to, &now)
+            removals.iter().all(|r| k.saw(&r.at.0, r.at.1))
+                && self.holder(audience, &k.to, if member { &now } else { &k.hlc })
         };
         let fit = epochs.into_values().filter(|ks| ks.iter().all(fits));
         fit.map(|ks| ks[0]).max_by(|a, b| a.place().cmp(&b.place()))

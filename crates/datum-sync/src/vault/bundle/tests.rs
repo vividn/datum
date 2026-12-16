@@ -86,7 +86,12 @@ fn admit(by: &Db, who: &Db, name: &str, caps: Value) {
 /// The epoch `db` writes `all`'s bundles to, as `put` takes it: its id and
 /// public key.
 fn epoch(db: &Db) -> (String, String) {
-    let k = db.sync_chain().unwrap().vault_epoch(ALL).cloned().unwrap();
+    let k = db
+        .sync_chain()
+        .unwrap()
+        .vault_epoch(ALL, true)
+        .cloned()
+        .unwrap();
     (k.epoch, k.public)
 }
 

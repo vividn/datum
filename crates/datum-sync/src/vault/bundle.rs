@@ -677,11 +677,11 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
                     &k.endpoint[..10]
                 ));
             }
-            let epoch = match chain.vault_epoch(&audience) {
+            let epoch = match chain.vault_epoch(&audience, member) {
                 Some(k) => k.clone(),
                 None if member => {
                     db.vault_new_epoch(&audience)?;
-                    let made = db.sync_chain()?.vault_epoch(&audience).cloned();
+                    let made = db.sync_chain()?.vault_epoch(&audience, true).cloned();
                     made.ok_or_else(|| anyhow!("the epoch made for {audience} is not chosen"))?
                 }
                 None => {
