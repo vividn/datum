@@ -19,7 +19,8 @@
 	import { act } from '#lib/act.ts';
 	import { ago } from '#lib/backups.ts';
 	import { tallyArgv, type Reads } from '#lib/calls.ts';
-	import { openField, pageAsked, previewed } from '#lib/fieldWidget.ts';
+	import { closePage, fieldPage, openPage } from '#lib/back.ts';
+	import { openField, previewed } from '#lib/fieldWidget.ts';
 	import { run } from '#lib/run.ts';
 	import { VERBS, type Example } from '#lib/track.ts';
 	import { fields } from './engine.js';
@@ -29,18 +30,11 @@
 	let { epoch = 0 }: { epoch?: number } = $props();
 
 	let typed = $state('');
-	/** The field whose own page is open (FieldPage.svelte, da_27n2qu6u), or none: the list. */
-	let page = $state<string | null>(null);
-	const paged = $derived(page === null ? undefined : $fields.find((f) => f.field === page));
-	// Asked from elsewhere (collect's «properties»): that field's page, the ask taken.
-	$effect.pre(() => {
-		if ($pageAsked === null) return;
-		page = $pageAsked;
-		$pageAsked = null;
-	});
+	/** The field whose own page is open (FieldPage.svelte, da_27n2qu6u), or none: the list. A back's, as its pill is (da_ui2o5pfc). */
+	const paged = $derived($fieldPage === null ? undefined : $fields.find((f) => f.field === $fieldPage));
 	// Its field gone (deleted, renamed), the list again, so a field of that name made later does not reopen it.
 	$effect(() => {
-		if (page !== null && !paged && $fields.length) page = null;
+		if ($fieldPage !== null && !paged && $fields.length) $fieldPage = null;
 	});
 	let tallies = $state.raw(new Map<string, Reads['tallyArgv'][number]>());
 	let examples = $state.raw<Example[]>([]);
@@ -85,13 +79,13 @@
 
 <Pane title="fields">
 	{#if paged}
-		{#key paged.field}<FieldPage button={paged} about={counted(paged.field)} {epoch} onback={() => (page = null)} />{/key}
+		{#key paged.field}<FieldPage button={paged} about={counted(paged.field)} {epoch} onback={closePage} />{/key}
 	{:else}
 		<div class="fields">
 			<div class="list">
 				{#if q}<h4>your fields · {mine.length} of {all.length}</h4>{/if}
 				{#each mine as f (f.field)}
-					<button type="button" class="row" use:act={'show'} data-field={f.field} onclick={() => (page = f.field)}>
+					<button type="button" class="row" use:act={'show'} data-field={f.field} onclick={() => openPage(f.field)}>
 						<span class="dot" style:background={f.color}></span>
 						<span><span class="name">{f.field}</span><span class="about">{about(f.field, f.shape.kind)}</span></span>
 					</button>

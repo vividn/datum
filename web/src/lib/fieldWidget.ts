@@ -19,6 +19,7 @@
 // it and hold the glyphs to the CLI's render.
 
 import { derived, get, writable } from 'svelte/store';
+import { fieldPage } from './back.js';
 import { fieldPill, setFieldPill } from './bar.js';
 import { layout } from './layout/current.js';
 import { isPreview, modalPlace, openPlace } from './layout/shell.js';
@@ -36,13 +37,10 @@ const FIELD = 'setup';
  */
 export const editing = writable<{ field: string; verb?: Verb | null; example?: Example; tab?: 'basics' | 'data' | 'aliases' }>({ field: '' });
 
-/** The field whose own page the Fields widget is asked to open (FieldPage.svelte), taken by the widget as it reads it. */
-export const pageAsked = writable<string | null>(null);
-
 /** Open `field`'s own page in the Fields place (da_l7v7psqb): collect's «properties». */
 export function openFieldPage(field: string): void {
-	pageAsked.set(field);
-	void openPlace('fieldlist');
+	// Once its tab is in front, so the entry left behind does not hold the page.
+	void openPlace('fieldlist').then(() => fieldPage.set(field));
 }
 
 /** The premade example whose preview has the setup widget's foot (SetupHome.svelte): kept across its mounts, and set by the fields widget's presets. */

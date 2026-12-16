@@ -134,3 +134,41 @@ test('a back the browser never answers holds nothing up: a database switch after
 		{ ...PHONE, ...opened('main', 'tail') }
 	);
 });
+
+// da_ui2o5pfc, vividn on his phone: «selecting a field in fields, and then using the back button doesn't really
+// go back, because the field pill isn't cleared». A field picked is a step: back takes its page and its pill
+// together, and forward brings both again.
+test('a field picked in Fields, back is the list with no field pill, forward the page and its pill again', async () => {
+	await withApp(
+		async (app) => {
+			const { page, errors } = app;
+			await app.run(['moment', 'coffee', '-y', '-t', '09:00']);
+			await app.redraw();
+			const W = '.host[data-widget="fieldlist"]';
+			const pill = () => page.locator('.prompt-bar .pill.field').count();
+			const tab = await shown(page);
+			await page.locator(`${W} button.row[data-field="coffee"]`).click();
+			await page.locator(`${W} [data-field-page="coffee"]`).waitFor();
+			await until(pill, (n) => n === 1);
+			await settled(page);
+
+			await page.goBack();
+			await page.locator(`${W} button.row[data-field="coffee"]`).waitFor();
+			await until(pill, (n) => n === 0);
+			assert.equal(await shown(page), tab);
+
+			await page.goForward();
+			await page.locator(`${W} [data-field-page="coffee"]`).waitFor();
+			await until(pill, (n) => n === 1);
+
+			// The page's own back is the same step.
+			await page.locator(`${W} [data-field-page] .back`).click();
+			await page.locator(`${W} button.row[data-field="coffee"]`).waitFor();
+			await until(pill, (n) => n === 0);
+			await settled(page);
+			await leaves(page);
+			assert.deepEqual(errors, []);
+		},
+		{ ...PHONE, ...opened('fieldlist') }
+	);
+});

@@ -49,6 +49,7 @@
 
 import { browser } from '$app/env';
 import { derived, get, writable } from 'svelte/store';
+import { holdsBar } from './back.js';
 import { pills, type Pill, type PillSection } from './bar.js';
 import { minute, now as clockNow } from './clock.js';
 import { relArg } from './nowpoint.js';
@@ -373,3 +374,14 @@ pills.subscribe((all) => {
 	if (at) pointAt({ ...c, at, rel: undefined, step: 1 });
 	else cursor.set(null);
 });
+
+// A history entry holds the bar (da_ui2o5pfc): `pills`, its one value (the URL's #fragment's next, da_gb8m39zo),
+// with the cursor they are the face of, so a back puts both as they were. The cursor first: setting it writes
+// its own time pills, which the pills then say as they were.
+holdsBar(
+	() => ({ pills: get(pills), cursor: get(cursor) }),
+	(held) => {
+		cursor.set(held.cursor);
+		pills.set(held.pills);
+	}
+);

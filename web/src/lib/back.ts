@@ -9,12 +9,36 @@
  * never lands on one closed already; an entry landed on anyway (a forward, a tab closed since) is passed over.
  * A database is a page of its own, and goes back as any page does.
  *
+ * An entry also holds the bar as it was when it was left (da_ui2o5pfc): its pills, the time cursor they are the
+ * face of, and the field whose page the Fields tab has open, which a field picked there opens as a step of its
+ * own (`openPage`). A landing puts its entry's back, so a back undoes the selection whole, the pill with its page.
+ *
  * An entry's `page.state` is its index here. A back lands where the state says: every modal above it closes,
  * and its tab comes forward. Each change to the history waits for the one before: a push before a back has
  * landed would be the entry that back takes.
  */
 import { browser } from '$app/env';
 import { pushState, replaceState } from '$app/navigation';
+import { get, writable } from 'svelte/store';
+
+/** The field whose own page the Fields tab has open (FieldPage.svelte), or none: its list. */
+export const fieldPage = writable<string | null>(null);
+
+/** How the bar is taken and put back, the cursor's (#lib/cursor.ts): this module imports none of it, which imports this. */
+let bar: { take: () => unknown; put: (held: unknown) => void } = { take: () => undefined, put: () => {} };
+export const holdsBar = <T>(take: () => T, put: (held: T) => void): void => void (bar = { take, put: put as (held: unknown) => void });
+
+/** What a landing puts back beside its tab. */
+interface Held {
+	bar: unknown;
+	page: string | null;
+}
+const held = (): Held => ({ bar: bar.take(), page: get(fieldPage) });
+function restore(h: Held | undefined): void {
+	if (!h) return;
+	if (h.bar !== undefined) bar.put(h.bar);
+	fieldPage.set(h.page);
+}
 
 interface Entry {
 	/** The root tab in front at this entry. */
@@ -22,6 +46,10 @@ interface Entry {
 	/** A modal's entry, and how a back closes it: gone once it is closed. */
 	modal?: boolean;
 	close?: () => void;
+	/** The bar as it was when this entry was last left. */
+	held?: Held;
+	/** A field's page this entry opened (`openPage`), which its page's own back takes. */
+	page?: string;
 }
 
 /** This load's: an entry an earlier load of the page pushed is none of these. */
@@ -69,8 +97,9 @@ const step = (): Promise<void> =>
 				history.back();
 			});
 
-async function push(entry: Entry): Promise<void> {
+async function push(entry: Entry, left: Held): Promise<void> {
 	if (entry.modal && !entry.close) return;
+	entries[at].held = left;
 	// The entry the page loaded on may hold an earlier load's state (a reload): it is this load's base.
 	if (!based) await replaceState('', {});
 	based = true;
@@ -88,9 +117,12 @@ const shut = (entry: Entry | undefined): void => {
 };
 
 function land(to: number): void {
+	// What is left, before a modal's close can change it.
+	if (entries[at]) entries[at].held = held();
 	for (let k = at; k > to; k--) shut(entries[k]);
 	at = to;
 	const entry = entries[to];
+	restore(entries[to]?.held);
 	const live = entry !== undefined && (entry.modal ? !!entry.close : entry.tab === undefined || show(entry.tab));
 	if (!live && to > 0) void queue(async () => (await step(), land(at)));
 }
@@ -109,17 +141,36 @@ export function landed(state: App.PageState): void {
  * The root tab in front is now `tab`. A `step` pushes an entry, unless this one is the tab's already: a back
  * landed there, or a place pushed it before sliding in. To `stand` is no step: a tab closed, the tree built again.
  */
-export const switched = (tab: string, how: 'step' | 'stand'): Promise<void> =>
-	queue(() => {
+export const switched = (tab: string, how: 'step' | 'stand'): Promise<void> => {
+	const left = held();
+	return queue(() => {
 		if (entries[at]?.tab === tab) return;
-		if (how === 'step') return push({ tab });
+		if (how === 'step') return push({ tab }, left);
 		entries[at].tab = tab;
+	});
+};
+
+/** A field picked in the Fields tab: its page opens, a step, so a back takes it and the pill it sets (da_ui2o5pfc). */
+export function openPage(field: string): void {
+	const left = held();
+	fieldPage.set(field);
+	void queue(() => push({ page: field }, left));
+}
+
+/** The page's own back (‹ Fields): a back where this entry opened it, else the list with nothing to go back over. */
+export const closePage = (): Promise<void> =>
+	queue(async () => {
+		if (!entries[at].page || entries[at].page !== get(fieldPage)) return fieldPage.set(null);
+		entries[at].held = held();
+		await step();
+		restore(entries[at].held);
 	});
 
 /** On a modal `<dialog>` (`{@attach stepped}`): mounted open, it is a step; closed or unmounted, the step goes. */
 export function stepped(dialog: HTMLDialogElement): () => void {
 	const entry: Entry = { modal: true, close: () => dialog.close() };
-	void queue(() => push(entry));
+	const left = held();
+	void queue(() => push(entry, left));
 	const release = () => {
 		if (!entry.close) return;
 		entry.close = undefined;
