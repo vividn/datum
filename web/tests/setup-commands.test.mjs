@@ -20,10 +20,13 @@ after(stopApp);
 const described = async (app, field) => JSON.parse((await app.run(['setup', field, '--json'])).stdout).description ?? null;
 const description = (page) => page.locator(`${FIELD_FORM} input.description`);
 const undo = (page) => page.locator('#bar-commands [data-setup="undo"]');
-/** How many versions the spec has, and how many commands the output section has said: what running one moves. */
+/**
+ * How many versions the spec has, and when the bar last recorded a command: what running one moves. Not the output
+ * section's groups, which a press outside the bar takes away as it glides shut (da_j4ryvtb0).
+ */
 const ran = async (app, field) => [
 	JSON.parse((await app.run(['history', `spec:${field}`, '--json'])).stdout).length,
-	await app.page.locator('.prompt-bar .group').count()
+	await app.page.evaluate(() => window.datum.bar.last()?.ranAt ?? null)
 ];
 
 describe('setup in the palette', () => {
