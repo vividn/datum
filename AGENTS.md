@@ -661,6 +661,8 @@ laid out the same way.
   under the input bar, a rail down a wide screen's left, More always last (the chooser; what it opens is a
   place, put last just left of it, one at a time, until a tap on it in front keeps it, da_1519fev6). Over the page a top bar: «datum [beta]» over its version, «? help», and status on the right.
   A layout's `icon` and `input: false` (no input bar, Home's) are root keys, saved as `tall` is.
+  A root tab behind one with `input: false` that shows the bar is drawn already short of it (TabBody's `barred`),
+  so it comes in front without a jump, and the bar slides up 200ms (`leaving` in `routes/+layout.svelte`, da_fnhwvum4).
 - THE SCROLLBACK STANDS IN COLUMNS (`#lib/scrollback.ts`) in the CLI
   widget; the bar's log is one command a line (CliScrollback's `lines`, da-0b2vy) — the aim:
   "the output of a single entry should be narrow enough to comfortably fit

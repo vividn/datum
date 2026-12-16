@@ -239,9 +239,10 @@ export async function arrived(): Promise<void> {
 	} catch {
 		return;
 	}
-	// Home draws no bar (da_ny50xf4t), so there its own chooser is the switcher.
-	if (!(await drawn(`${SWITCHER}, ${HOME_SWITCHER}`))) return;
-	const at = shown(SWITCHER) ? SWITCHER : HOME_SWITCHER;
+	// Home draws no bar (da_ny50xf4t), so there its own chooser is the switcher. Either, as each frame finds it: the
+	// bar's is drawn for its slide down to Home too (da_fnhwvum4), and Home's comes first.
+	const at = `${HOME_SWITCHER}, ${SWITCHER}`;
+	if (!(await drawn(at))) return;
 	tour.set([{ at, say: "This is your database's name: a tap on it switches databases, to the tutorial too." }]);
 }
 

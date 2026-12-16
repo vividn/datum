@@ -726,6 +726,13 @@
 		inline-size: 4.25rem;
 	}
 
+	/* At a phone's foot half as tall again as the rail's (da_fnhwvum4, vividn, 2026-12-14: «make the bottom tab bar
+	   maybe like 50% taller»): the icon and the word keep their size, and the rest is room for a thumb. `--nav-room`
+	   (routes/+layout.svelte) is the bar's height with it. */
+	.root-bar:not(.rail) :global(.tab) {
+		block-size: 5rem;
+	}
+
 	/* A destination: an icon over its word, larger and squarer than a pill. The active one is a
 	   PaneMenu's button, which carries `.control.tab` from its `look` too, so both are the same. */
 	.root-bar :global(.tab) {

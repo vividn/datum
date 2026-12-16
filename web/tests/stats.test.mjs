@@ -474,9 +474,9 @@ describe('/stats', () => {
 			},
 			// 300px, the 18px the pane's frame takes since a tab of one widget
 			// draws it in a pane of its own (da-7nh4l), and the destination bar
-			// under the input (da_ny50xf4t): the claim is the widget's, in the
-			// box it is given.
-			{ viewport: { width: 390, height: 373 } }
+			// under the input (da_ny50xf4t), 29px taller since da_fnhwvum4: the
+			// claim is the widget's, in the box it is given.
+			{ viewport: { width: 390, height: 402 } }
 		);
 	});
 });

@@ -250,6 +250,9 @@ export async function settingsDoor(page, label) {
 	await more(page, 'settings');
 	const settings = page.locator('section.pane[data-title="settings"]');
 	await settings.waitFor();
+	// In front, and not still sliding there.
+	await rootTab(page, 'settings').and(page.locator('[aria-selected="true"]')).waitFor();
+	await rested(page, settings);
 	if (label) await settings.getByRole('button', { name: label, exact: true }).click();
 }
 

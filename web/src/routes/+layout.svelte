@@ -22,7 +22,7 @@
 	viewport change and once more after load.
 -->
 <script lang="ts">
-	import { onMount, type Snippet } from 'svelte';
+	import { onMount, tick, type Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
 	import '../app.css';
 	import { schedule } from '#lib/backups.ts';
@@ -65,6 +65,35 @@
 	const demo = page.route.id === '/demo';
 	/** The root tab in front shows no input bar (Home's, da_ny50xf4t): the bar and its log are not drawn, and take no room. */
 	const inputless = $derived($layout.root.tabs[$layout.root.active]?.input === false);
+
+	// The input bar slides up into place as a tab that shows it comes in front, and down out of sight as one that
+	// does not (da_fnhwvum4), vividn, 2026-12-14: «the input bar slides up into place (quickly 200ms but with some
+	// nice easing)». Going, it stands over the page for the slide (`leaving`); the page is already its new height.
+	const SLIDE_MS = 200;
+	let pages: HTMLElement | undefined = $state();
+	let leaving = $state(false);
+	let sliding: Animation | undefined;
+	let showed: boolean | undefined;
+	let turn = 0;
+	$effect(() => {
+		const shows = !inputless;
+		const was = showed;
+		showed = shows;
+		if (was === undefined || was === shows) return;
+		const mine = ++turn;
+		sliding?.cancel();
+		const slides = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+		leaving = !shows && slides;
+		if (!slides) return;
+		void tick().then(() => {
+			const below = { transform: 'translateY(100%)' };
+			const placed = { transform: 'none' };
+			const bar = mine === turn ? pages?.querySelector('.prompt-bar') : null;
+			sliding = bar?.animate(shows ? [below, placed] : [placed, below], { duration: SLIDE_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+			// On a clock and not the animation's end: a bar remounted meanwhile (a database switched) never slid.
+			if (!shows) setTimeout(() => mine === turn && (leaving = false), SLIDE_MS);
+		});
+	});
 
 	// The page's base color says which database it is (da-y992): a hue, a
 	// saturation and a lightness derived from the name (da-wikou), and every
@@ -195,7 +224,7 @@
 	{#if $damaged !== null}<Damaged db={$damaged} />{:else}<Waiting />{/if}
 
 	<!-- The page. Moved by the bar and by nothing else: see the header. -->
-	<div class="pages" use:page_scroller>
+	<div class="pages" use:page_scroller bind:this={pages}>
 		<main inert={$besideBar}>
 			{#if refused !== null}
 				<!--
@@ -218,7 +247,7 @@
 		</main>
 
 		<div class="veiled" class:gone={inputless} inert={$besideBar}><BarLog /></div>
-		<div class="veiled" class:gone={inputless}><PromptBar /></div>
+		<div class="veiled" class:gone={inputless && !leaving} class:leaving inert={leaving}><PromptBar /></div>
 	</div>
 	<PlaceModal />
 	<RetimeSheet />
@@ -297,7 +326,8 @@
 		   open OVER the dashboard and never shrink it (da_u6ng35af), vividn,
 		   2026-12-14: «when it opens it does not shrink the page … it just pops
 		   over». */
-		--bar-height: calc(var(--input-height) + var(--bar-rule));
+		--bar-room: calc(var(--input-height) + var(--bar-rule));
+		--bar-height: var(--bar-room);
 		/* The palette's room over the bar where the output section does not give it (`main`, below), and
 		   so how far up the bar reaches: a sheet beside the bar stays over it (da-njt0f, Sheet.svelte). */
 		--palette-over: calc(var(--output-height) * var(--palette-room, 0));
@@ -319,7 +349,7 @@
 	/* PHONE_WIDTH (defaults.ts), which RootBar reads to draw the rail: change the two together. */
 	@media (max-width: 720px) {
 		.shell {
-			--nav-room: 3.6rem;
+			--nav-room: 5.4rem;
 			grid-template: 'top' auto 'pages' minmax(0, 1fr) 'rail' auto / minmax(0, 1fr);
 		}
 	}
@@ -363,6 +393,13 @@
 
 	.veiled.gone {
 		display: none;
+	}
+
+	/* Sliding away over a page that shows no input bar: at its foot, at its own height. */
+	.veiled.leaving > :global(.prompt-bar) {
+		--bar-height: var(--bar-room);
+		position: absolute;
+		inset: auto 0 0;
 	}
 
 	.notice {
