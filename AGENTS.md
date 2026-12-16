@@ -734,8 +734,6 @@ laid out the same way.
   out of argv and env as the CLI does and opens a handle for `<name>.db` — and the
   cross-tab refresh is keyed by it, on the names `announceChange` already
   carries.
-- The bar's pills and the Fields tab's open page are the URL's `#fragment` (`back.ts`, da_gb8m39zo), read once
-  at load: a `pushState`/`replaceState` given `''` drops it, so `back.ts` passes `here()`.
 - A burst takes the database files for itself (sync access handles) under
   the `datum-cli-files` Web Lock, so tabs take turns fairly and none is the
   owner. Back-to-back commands share one acquisition: the handles

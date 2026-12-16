@@ -16,7 +16,7 @@
 
 import { tick } from 'svelte';
 import { get, writable } from 'svelte/store';
-import { clearUnlockedPills, commandsOpen, dropHids, fieldPill, focusLine, pills, setFieldPill, showGhost, text, type Pill } from '#lib/bar.ts';
+import { clearUnlockedPills, commandsOpen, dropHids, focusLine, pills, showGhost, text, type Pill } from '#lib/bar.ts';
 import { grammarOf, pillWord, type Grammar, type GrammarEntry } from '#lib/commands.ts';
 import { withPills } from '#lib/selection.ts';
 import { shellJoin, shellSplit } from '#lib/shellSplit.ts';
@@ -32,7 +32,6 @@ import { conflictsArgv, entriesHistoryArgv, fieldsArgv, grammarArgv, nowArgv, re
 import { listsConflicts, type Conflicted } from '#lib/conflicts.ts';
 import { kindAsked } from '#lib/track.ts';
 import { openField, specOpens } from '#lib/fieldWidget.ts';
-import { fieldPage } from '#lib/back.ts';
 import { openPlace, settledTree } from './shell.js';
 import { FIELDS } from './draft.js';
 import {
@@ -228,22 +227,7 @@ export async function refresh(): Promise<void> {
 		fields.set(buttonsFor(JSON.parse(listed.stdout) as FieldListing[], activeOf(now)));
 	} catch {
 		// The bar stays as it was.
-		return;
 	}
-	if (!listedOnce) known(new Set(get(fields).map((b) => b.field)));
-	listedOnce = true;
-}
-
-/**
- * The first listing (da_gb8m39zo): a field pill or a field's page the load put back (the URL's fragment, a locked
- * pill) naming no field this database has, a link from another or a field since deleted, goes quietly.
- */
-let listedOnce = false;
-function known(names: Set<string>): void {
-	const pill = get(fieldPill);
-	if (pill !== null && !names.has(pill)) setFieldPill(null);
-	const paged = get(fieldPage);
-	if (paged !== null && !names.has(paged)) fieldPage.set(null);
 }
 
 /** `now --json`'s active fields; none when it failed, so every field is drawn off rather than lost. */
