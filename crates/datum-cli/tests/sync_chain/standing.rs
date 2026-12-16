@@ -329,3 +329,31 @@ fn a_filtered_copy_judges_a_writers_edit_again_once_the_move_it_saw_arrives() {
     );
     assert_eq!(r.query(notices), "0", "nothing refused is left to warn of");
 }
+
+/// Each fresh copy of a device adds its claim to the chain's records, and the
+/// admit after it names every earlier claim's endpoint in its `deps`: the
+/// records grow as the square of the restores, about 127 filling a mebibyte
+/// (da_spjeo5t4, measured: 94 KB at 20, 531 KB at 80; da_p9aq3gyb). Hence an admitted
+/// peer's records frame is read to `MAX_FRAME`. Changed, say so there.
+#[test]
+fn an_admit_names_every_earlier_claim_in_its_deps() {
+    let (a, _b) = chained();
+    assert!(approve(&a, standing(None), "").status.success());
+    let deps = || {
+        a.query(
+            "SELECT (SELECT COUNT(*) FROM json_each(body, '$.deps')) FROM ops
+             WHERE hid = '~chain' AND json_extract(body, '$.effect.type') = 'admit'
+             ORDER BY rowid DESC LIMIT 1",
+        )
+        .parse::<usize>()
+        .unwrap()
+    };
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        let copy = Copy::new();
+        let out = hello(&a, &copy, &DEVICE, &copy);
+        assert!(out.status.success(), "{}", stderr(&out));
+        seen.push(deps());
+    }
+    assert_eq!(seen, [seen[0], seen[0] + 1, seen[0] + 2], "{seen:?}");
+}

@@ -602,6 +602,11 @@ impl Store for DbStore<'_> {
         Ok(self.0.sync_wipe_order(peer)?)
     }
 
+    async fn admitted(&self, peer: &str) -> Result<bool> {
+        let chain = self.0.sync_chain()?;
+        Ok(chain.member(peer).is_some_and(|m| m.revoked.is_none()))
+    }
+
     async fn wipe(&self, _peer: &str, records: &[String]) -> Result<Option<String>> {
         Ok(self.0.sync_wipe_obey(records)?)
     }

@@ -741,6 +741,14 @@ one held for its clock (`MAX_CLOCK_AHEAD`) as well as one held for a missing op,
 so a member's admission dated far ahead opens a session before it applies and a
 held revoke stops one (da-zo8ak): no hole, since a member is trusted to admit.
 
+The records a dialer proves itself by, and its `Hello`, are read to 1 MiB
+(`MAX_RECORDS`), a stranger's bound; every other records frame, and the hello
+of a live member of the acceptor's chain (`Store::admitted`, a wipe order's),
+to 64 MiB (`MAX_FRAME`, da_spjeo5t4). The records grow as the square of an
+agent's restores, each admit naming every earlier claim in its `deps`: about
+127 restores fill a mebibyte, so a long-standing member past that proves
+itself to no copy that has not synced since.
+
 A dialer still refused is told so by name, with what fixes it: sync the refusing
 copy with the copy that invited the other. datum.day's store does the same
 through the hidden `sync pipe records` and `sync handshake --records`.

@@ -132,8 +132,11 @@ pub const ALPN: &[u8] = b"datum/sync/2";
 const DIFF: &[u8] = b"datum/sync-diff/1";
 const MAX_FRAME: usize = 64 << 20;
 const MAX_HELLO: usize = 64 << 10;
-/// A chain's records, from a dialer not yet admitted, or in an order to
-/// delete a copy.
+/// A frame from a dialer this copy has not admitted: its hello, and the
+/// chain's records it proves itself a member by. Every other records frame,
+/// from an admitted peer or one this copy dialed, is read to [`MAX_FRAME`]:
+/// the records grow with each restore of an agent, about 127 of them filling
+/// a mebibyte (da_spjeo5t4).
 const MAX_RECORDS: usize = 1 << 20;
 /// A session in which both sides keep writing still ends: after this many
 /// rounds that were not full.
@@ -402,6 +405,10 @@ pub trait Store {
     /// own chain takes, and say what it did; none when they hold none.
     async fn wipe(&self, _peer: &str, _records: &[String]) -> Result<Option<String>> {
         Ok(None)
+    }
+    /// Whether `peer` is a live member of this copy's chain.
+    async fn admitted(&self, _peer: &str) -> Result<bool> {
+        Ok(false)
     }
     /// `peer` said it carried out the order this copy brought it.
     async fn wiped(&self, _peer: &str) -> Result<()> {
@@ -1484,10 +1491,10 @@ async fn members(
     let theirs: Vec<String> = match dialer {
         true => {
             put_json(s, &store.records().await?).await?;
-            get_json(r, MAX_RECORDS).await?
+            get_json(r, MAX_FRAME).await?
         }
         false => {
-            let theirs = get_json(r, MAX_RECORDS).await?;
+            let theirs = get_json(r, MAX_FRAME).await?;
             put_json(s, &store.records().await?).await?;
             theirs
         }
@@ -1513,7 +1520,7 @@ async fn lead(
     if !dialer {
         return put_json(s, &store.records().await?).await;
     }
-    let records: Vec<String> = get_json(r, MAX_RECORDS).await?;
+    let records: Vec<String> = get_json(r, MAX_FRAME).await?;
     let _gate = store.apply_gate().await?;
     store.hold(&records).await
 }
@@ -1875,7 +1882,7 @@ async fn session(
         let opened = async {
             let (mut s, mut r) = conn.open_bi().await?;
             put_json(&mut s, &hello).await?;
-            let reply: Reply = get_json(&mut r, MAX_RECORDS).await?;
+            let reply: Reply = get_json(&mut r, MAX_FRAME).await?;
             Ok::<_, anyhow::Error>((s, r, reply))
         };
         // A kept connection's first reply is how the peer is reached: one
@@ -1903,7 +1910,7 @@ async fn session(
     if hello.proves && matches!(reply, Reply::Prove) {
         let proved = async {
             put_json(&mut s, &store.records().await?).await?;
-            get_json(&mut r, MAX_RECORDS).await
+            get_json(&mut r, MAX_FRAME).await
         }
         .await;
         reply = match proved {
@@ -2497,7 +2504,13 @@ async fn answer(
             (None, s, r)
         }
     };
-    let hello: Hello = get_json(&mut r, MAX_RECORDS).await?;
+    // A member's hello may carry an order to delete this copy, as the
+    // chain's records.
+    let max = match store.admitted(&id).await? {
+        true => MAX_FRAME,
+        false => MAX_RECORDS,
+    };
+    let hello: Hello = get_json(&mut r, max).await?;
     // A session the dialer's process before this one left open here, dialed
     // or served, ends first (da-vvwzl): a page reloaded dials again long
     // before that connection times out, and was refused as carried until it
