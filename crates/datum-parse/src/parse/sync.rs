@@ -225,7 +225,7 @@ pub(crate) fn parse_sync_cmd(tail: &[&str]) -> Result<SyncCommand> {
         "account" => {
             let o = opts(
                 &mut rest,
-                &["invite", "relay", "with", "read", "seal", "approve"],
+                &["invite", "relay", "with", "read", "devices", "seal", "approve"],
                 &["record", "renew"],
                 0..=0,
             )?;
@@ -235,6 +235,7 @@ pub(crate) fn parse_sync_cmd(tail: &[&str]) -> Result<SyncCommand> {
                 relay: o.get("relay"),
                 with: o.get("with"),
                 read: o.get("read"),
+                devices: o.get("devices"),
                 seal: o.get("seal"),
                 approve: o.get("approve"),
                 renew: o.on("renew"),

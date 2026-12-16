@@ -1441,7 +1441,8 @@ pub enum SyncCommand {
     /// Hidden: `datum sync pending-join [--hold <TICKET> --about <JSON>
     /// [--label <L>] [--user <U>] | --refused <WHY> | --gave-way | --clear]`
     /// — this copy's pending join (da-4qpwf), for datum.day's store, which
-    /// decodes the ticket (`--about` is what it says of itself): kept,
+    /// decodes the ticket (`--about` is what it says of itself, and may
+    /// carry the account's `devices` and `vault` of it, da_buol0ko5): kept,
     /// refused for good, given way on once a member was reached (da-6ziyj),
     /// or ended; printed as JSON, its ticket too, or `null`.
     PendingJoin {
@@ -1519,7 +1520,11 @@ pub enum SyncCommand {
     /// account's chains this install is in, and those `--with` (the record
     /// a relay held, hex) lists besides, reached by `--relay` when not n0's.
     /// `--read <HEX>` prints the chains a record lists that this install
-    /// holds no copy of, each with the database to join it into.
+    /// holds no copy of, each with the database to join it into, and, with
+    /// the PRF output, the pkarr names of its pages of devices (da_buol0ko5).
+    /// `--devices <JSON>`, `{"chain", "vault", "pages": [HEX]}`, opens those
+    /// pages with the PRF output, prints their devices, and keeps them on
+    /// this copy's pending join of that chain, for `sync status` to show.
     ///
     /// `--seal <LINK>` (da-mzqs4) prints the `message` a waiting `datum
     /// sync login` takes: the account sealed to the device key its link
@@ -1542,6 +1547,7 @@ pub enum SyncCommand {
         relay: Option<String>,
         with: Option<String>,
         read: Option<String>,
+        devices: Option<String>,
         seal: Option<String>,
         approve: Option<String>,
         renew: bool,

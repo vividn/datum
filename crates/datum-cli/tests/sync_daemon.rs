@@ -761,9 +761,15 @@ fn the_daemon_renews_the_accounts_chain_list_and_a_copy_signed_out_asks_nothing(
         match signed {
             true => {
                 says("the account's chain list re-signed on the relay: it lapses");
+                // The record read, the chain's page of devices put, then the record (da_buol0ko5).
                 let asked = relay.asked();
-                assert_eq!(asked.len(), 2, "{asked:?}");
-                let name = asked[1].strip_prefix("PUT ").unwrap();
+                assert_eq!(asked.len(), 3, "{asked:?}");
+                let name = asked[2].strip_prefix("PUT ").unwrap();
+                assert_eq!(asked[0], format!("GET {name}"));
+                assert!(
+                    asked[1].starts_with("PUT ") && asked[1] != asked[2],
+                    "{asked:?}"
+                );
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap()

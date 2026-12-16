@@ -190,7 +190,9 @@ seed(['vacuum']);
 seed(['newchore', 'dishes', '7']);
 seed(['occur', 'dishes', '-T', 'next_date=2000-01-01']);
 // A join it was handed and a member refused (da-4qpwf): `chain list` and `status` say it.
-seed(['sync', 'pending-join', '--hold', 'ticket', '--about', JSON.stringify({ from: 'laptop', chain: 'c0ffee', expires: 1 })]);
+// With the chain's devices and vault, as a passkey's sign-in reads them from the account's pages (da_buol0ko5).
+const LISTED = [{ id: 'ab'.repeat(32), label: 'laptop', kind: 'member' }];
+seed(['sync', 'pending-join', '--hold', 'ticket', '--about', JSON.stringify({ from: 'laptop', chain: 'c0ffee', expires: 1, devices: LISTED, vault: 'dropbox' })]);
 seed(['sync', 'pending-join', '--refused', 'invite already used']);
 const MEMBER = JSON.parse(seed(calls.syncStatusArgv()).stdout).members[0].endpoint;
 const HID = JSON.parse(seed(calls.layoutsArgv()).stdout).rows.find((r) => r.data?.name).hid;
@@ -273,6 +275,7 @@ const SAMPLES = {
 	accountArgv: [[], ['c1']],
 	accountRecordArgv: [[], ['http://127.0.0.1:1/', 'ab']],
 	accountReadArgv: [['ab']],
+	accountDevicesArgv: [[{ chain: 'c0ffee', vault: null, pages: [] }]],
 	accountSealArgv: [['https://datum.day/sync/login#nothing']],
 	accountApproveArgv: [['https://datum.day/sync/approve#e30']],
 	grantArgv: [[MEMBER, 'member', 'ticket', 'invite'], [MEMBER, 'reader', 'ticket', 'invite', 'work']],

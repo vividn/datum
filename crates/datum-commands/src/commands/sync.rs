@@ -18,6 +18,11 @@ use datum_core::migrations::CURRENT_SCHEMA_VERSION;
 use datum_core::time::on_readers_clock;
 use serde_json::{json, Value};
 
+#[cfg(feature = "net")]
+use super::sync_account::login_devices;
+use super::sync_account::{
+    account_held, account_joins, keep_devices, listed_words, pages_json, record_body, vault_words,
+};
 use crate::args::{ShowFlag, SyncAdminAct, SyncCommand, SyncFields, SyncFilter};
 use crate::commands::check::{Domain, Issue, Severity, Source};
 use crate::render::colors::{paint, BOLD, GREY_FG};
@@ -60,13 +65,16 @@ fn pending_words(j: &datum_core::db::PendingJoin) -> String {
         .unwrap_or_default();
     format!(
         "waiting for its first sync: joined {from}'s sync chain from its link; syncing starts \
-         when {from} or another device in the chain is online{until}"
+         when {from} or another device in the chain is online{until}{}{}",
+        listed_words(&j.devices),
+        vault_words(j.vault.as_deref()),
     )
 }
 
 /// A pending join in `--json`: what it says of itself, never its ticket.
 fn pending_json(j: &datum_core::db::PendingJoin) -> Value {
-    json!({"from": j.from, "chain": j.chain, "expires": j.expires, "since": j.since, "refused": j.refused})
+    json!({"from": j.from, "chain": j.chain, "expires": j.expires, "since": j.since, "refused": j.refused,
+        "devices": j.devices, "vault": j.vault})
 }
 
 /// What an open chain says beside its members.
@@ -763,6 +771,9 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                     expires: about["expires"].as_u64(),
                     role: about["role"].as_str().map(Into::into),
                     fields: serde_json::from_value(about["fields"].clone()).ok(),
+                    // The account's list of the chain's devices, and its vault (da_buol0ko5).
+                    devices: serde_json::from_value(about["devices"].clone()).unwrap_or_default(),
+                    vault: about["vault"].as_str().map(Into::into),
                     ..Default::default()
                 })?;
             }
@@ -910,6 +921,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             relay,
             with,
             read,
+            devices,
             seal,
             approve,
             renew,
@@ -925,7 +937,9 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                     Some(url) => Some(url),
                     None => db.sync_relay()?,
                 };
-                out["body"] = record_body(db, &a, relay, with.as_deref())?.into();
+                let made = record_body(db, &a, relay, with.as_deref())?;
+                out["pages"] = made.as_ref().map_or(json!([]), |(_, p)| pages_json(p));
+                out["body"] = made.map(|(body, _)| body).into();
             }
             if renew {
                 #[cfg(feature = "net")]
@@ -945,13 +959,30 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                         .find(|(c, _)| c == chain)
                         .map(|(_, n)| n.clone())
                 };
+                // Each chain's pages of devices by their pkarr names, which only
+                // the PRF output derives (da_buol0ko5), and its vault's store.
+                let names = |c: &account::Listed| -> Vec<String> {
+                    let prf = a.prf.as_ref();
+                    let each = prf.into_iter().flat_map(|p| {
+                        (0..c.pages).map(|n| {
+                            account::z32(&account::public(&account::page_key(p, &c.chain, n)))
+                        })
+                    });
+                    each.collect()
+                };
                 out["listed"] = r
                     .chains
                     .iter()
-                    .map(|c| json!({"chain": c.chain, "db": c.db, "here": here(&c.chain)}))
+                    .map(|c| {
+                        json!({"chain": c.chain, "db": c.db, "here": here(&c.chain),
+                            "vault": c.vault, "pages": names(c)})
+                    })
                     .collect::<Vec<_>>()
                     .into();
                 out["joins"] = account_joins(&held, r)?.into();
+            }
+            if let Some(given) = devices {
+                out["devices"] = keep_devices(db, &a, &given)?;
             }
             if let Some(link) = seal {
                 let prf = a.prf.context(ASK_PASSKEY)?;
@@ -1430,50 +1461,6 @@ pub(super) fn invite(
 /// An account admin's label (da-nf1p4).
 const ACCOUNT: &str = "account";
 
-/// Each chain this install holds a copy of or is joining (da-rnxp4), with the database it is in.
-fn account_held(db: &Db) -> Result<Vec<(String, String)>> {
-    let mut held: Vec<(String, String)> = super::sync_grid::chains(db)?
-        .into_iter()
-        .map(|(name, _, c)| (c.id, name))
-        .collect();
-    for (name, path) in crate::config::known_dbs() {
-        if !path.exists() {
-            continue;
-        }
-        let join = Db::open_read_only(&path.to_string_lossy()).and_then(|d| d.sync_join_pending());
-        held.extend(join.ok().flatten().and_then(|j| j.chain).map(|c| (c, name)));
-    }
-    let name = db
-        .path()
-        .and_then(|p| p.file_stem())
-        .map(|s| s.to_string_lossy().into_owned());
-    held.extend(
-        db.sync_join_pending()?
-            .and_then(|j| j.chain)
-            .map(|c| (c, name.unwrap_or_default())),
-    );
-    Ok(held)
-}
-
-/// The chains record `r` lists that `held` (`account_held`) does not name (da-rnxp4): each with the
-/// database to join it into, as a grant's (`free_name`), and its members' addresses, by the record's relay.
-fn account_joins(held: &[(String, String)], r: account::Record) -> Result<Vec<Value>> {
-    let addrs: Vec<Value> = r.relay.iter().map(|url| json!({"Relay": url})).collect();
-    r.chains
-        .into_iter()
-        .filter(|c| held.iter().all(|(h, _)| *h != c.chain))
-        .map(|c| {
-            let members: Vec<String> = c
-                .members
-                .iter()
-                .map(|id| json!({"id": id, "addrs": addrs}).to_string())
-                .collect();
-            let db = super::sync_grant::free_name(&c.db, &c.chain)?;
-            Ok(json!({"chain": c.chain, "db": db, "members": members}))
-        })
-        .collect()
-}
-
 const NOT_SIGNED_IN: &str = "not signed in: `datum sync login` signs in with a passkey";
 
 /// The account this process is signed in to (da-nf1p4): its key, its public
@@ -1483,10 +1470,10 @@ const NOT_SIGNED_IN: &str = "not signed in: `datum sync login` signs in with a p
 /// (da-wsx4k): its public key, as `admin add` takes it, which a chain
 /// started signed in lists as an admin beside the account key.
 pub(crate) struct Account {
-    key: String,
-    public: [u8; 32],
-    seal: [u8; 32],
-    prf: Option<[u8; 32]>,
+    pub(super) key: String,
+    pub(super) public: [u8; 32],
+    pub(super) seal: [u8; 32],
+    pub(super) prf: Option<[u8; 32]>,
     passkey: Option<Value>,
 }
 
@@ -1527,51 +1514,13 @@ impl Account {
     }
 
     /// The account key's secret: only from a PRF output in hand.
-    fn sign(&self) -> Option<[u8; 32]> {
+    pub(super) fn sign(&self) -> Option<[u8; 32]> {
         self.prf.map(|p| chain::account_keys(&p).sign)
     }
 
     pub(super) fn signs(&self) -> bool {
         self.prf.is_some()
     }
-}
-
-/// The account record to publish (da-rnxp4), as a pkarr relay's body, hex:
-/// the account's chains this install is in, reached by `relay` when not
-/// n0's, and those the record the relay held (`held`, hex) lists besides;
-/// None with no chain to list. It signs, so only with the PRF output.
-fn record_body(
-    db: &Db,
-    a: &Account,
-    relay: Option<String>,
-    held: Option<&str>,
-) -> Result<Option<String>> {
-    let mut mine = account::Record {
-        relay,
-        chains: Vec::new(),
-    };
-    for (name, path, _) in super::sync_grid::chains(db)? {
-        let listed = match db
-            .path()
-            .is_some_and(|p| p.canonicalize().ok() == Some(path.clone()))
-        {
-            true => db.sync_account_listed(&a.key, &name)?,
-            false => {
-                Db::open_read_only(&path.to_string_lossy())?.sync_account_listed(&a.key, &name)?
-            }
-        };
-        mine.chains.extend(listed);
-    }
-    let opened = |body: &str| account::open(body, &a.public, &a.seal);
-    let held = held.filter(|w| opened(w).is_some());
-    let mine = account::union(mine, held.and_then(opened));
-    if mine.chains.is_empty() {
-        return Ok(None);
-    }
-    let now = chrono::Utc::now().timestamp_micros() as u64;
-    let sign = a.sign().context(ASK_PASSKEY)?;
-    let body = account::publish(&mine, &sign, &a.seal, account::stamp(now, held));
-    Ok(Some(body.map_err(anyhow::Error::msg)?))
 }
 
 #[cfg(feature = "net")]
@@ -1627,7 +1576,7 @@ fn relay_call(url: &str, put: Option<&[u8]>, secs: u32) -> Result<(u16, Vec<u8>)
 /// longest any relay holding it keeps it past its signing. None where none
 /// holds one; an error only where none answered. `secs` the most it waits
 /// on each: `sync status` waits less than a renewal does.
-fn relay_record(public: &[u8; 32], secs: u32) -> Result<Option<(String, u64)>> {
+pub(super) fn relay_record(public: &[u8; 32], secs: u32) -> Result<Option<(String, u64)>> {
     let (mut best, mut answered, mut failed) = (None::<(Option<u64>, Vec<u8>, u64)>, false, None);
     for r in account::pkarr_relays() {
         match relay_call(&r.url_of(public), None, secs) {
@@ -1693,13 +1642,30 @@ pub(super) fn renew_record(db: &Db, a: &Account) -> Result<String> {
         Ok(url) => Some(url),
         Err(_) => db.sync_relay()?,
     };
-    let Some(body) = record_body(db, a, relay, held.as_deref())? else {
+    let Some((body, pages)) = record_body(db, a, relay, held.as_deref())? else {
         return Ok("the account's chain list: no chain of the account's to list".into());
     };
-    let bytes: Vec<u8> = (0..body.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&body[i..i + 2], 16))
-        .collect::<Result<_, _>>()?;
+    let unhexed = |h: &str| -> Result<Vec<u8>> {
+        (0..h.len())
+            .step_by(2)
+            .map(|i| Ok(u8::from_str_radix(h.get(i..i + 2).unwrap_or("x"), 16)?))
+            .collect()
+    };
+    let bytes = unhexed(&body)?;
+    // The pages of devices first, best effort: a record naming a page no
+    // relay holds lists that chain's devices as none (da_buol0ko5).
+    for (name, page) in &pages {
+        let page = unhexed(page)?;
+        for r in account::pkarr_relays() {
+            let url = format!("{}/{name}", r.url.trim_end_matches('/'));
+            if let Err(e) = relay_call(&url, Some(&page), 10) {
+                eprintln!(
+                    "⚠ a page of the account's devices was not put on {}: {e:#}",
+                    r.url
+                );
+            }
+        }
+    }
     let (mut kept, mut refused) = (None, vec![]);
     for r in account::pkarr_relays() {
         match relay_call(&r.url_of(&a.public), Some(&bytes), 10) {
@@ -1736,7 +1702,7 @@ fn record_said(held: Option<&(String, u64)>, signs: bool) -> String {
 }
 
 /// Said where an act needs the account key and holds no PRF output.
-const ASK_PASSKEY: &str = "this needs your passkey: a device signed in keeps no key that signs for the account, so datum.day asks the passkey for it (`DATUM_ACCOUNT` set to its PRF output, hex, signs too)";
+pub(super) const ASK_PASSKEY: &str = "this needs your passkey: a device signed in keeps no key that signs for the account, so datum.day asks the passkey for it (`DATUM_ACCOUNT` set to its PRF output, hex, signs too)";
 
 /// The account this process is signed in to: `DATUM_ACCOUNT`, which
 /// datum.day hands each command while a tab is signed in, its kept form or,
@@ -1846,6 +1812,7 @@ fn login(db: &Db, label: Option<String>, user: Option<String>) -> Result<()> {
     };
     let r = account::open(&hexed(&body), &public(&prf), &keys.seal)
         .context("the account's record does not open with its key")?;
+    let listed = r.chains.clone();
     let joins = account_joins(&account_held(db)?, r)?;
     if joins.is_empty() {
         println!("every chain of the account's is on this device already");
@@ -1876,7 +1843,12 @@ fn login(db: &Db, label: Option<String>, user: Option<String>) -> Result<()> {
         };
         println!("joining «{name}», a chain of the account's");
         match super::sync_grant::join(&g, false) {
-            Ok(said) => println!("{said}"),
+            Ok(said) => {
+                println!("{said}");
+                if let Some(c) = listed.iter().find(|c| c.chain == id) {
+                    login_devices(&path.to_string_lossy(), &kept, &prf, c);
+                }
+            }
             Err(e) => eprintln!(
                 "⚠ {e:#}; signed in all the same: `datum sync login` again joins what is left"
             ),

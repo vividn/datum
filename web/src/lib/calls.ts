@@ -373,6 +373,11 @@ export function accountReadArgv(body: string): string[] {
 	return ['sync', 'account', '--read', body];
 }
 
+/** Open the pages of `chain`'s devices, as the relays held them, and keep them on this database's pending join (da_buol0ko5). */
+export function accountDevicesArgv(given: { chain: string; vault: string | null; pages: (string | null)[] }): string[] {
+	return ['sync', 'account', '--devices', JSON.stringify(given)];
+}
+
 /** What a waiting `datum sync login` takes (da-mzqs4): the account sealed to the device key `link` names, with its nonce. */
 export function accountSealArgv(link: string): string[] {
 	return ['sync', 'account', '--seal', link];

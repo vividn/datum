@@ -107,6 +107,10 @@ export interface PendingJoin {
 	since: string;
 	/** A member's refusal no retry changes: the words, and then the join waits no more. */
 	refused?: string | null;
+	/** The chain's devices as the account's pages listed them at the sign-in (da_buol0ko5). */
+	devices?: { id: string; label: string; kind: string }[];
+	/** Its vault's store, as the account's record names it: `dropbox`, `s3` or `local`. */
+	vault?: string | null;
 }
 
 /** A member as `sync chain list` has it: what admitted it, and when (da-2bvxq). */

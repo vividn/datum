@@ -300,6 +300,43 @@ device (§2.2), readable once it has the folder's name.
 Restore itself still dials a member (§4.1): a code made after the vault, restored, writes through the vault with no
 member online after that session, and §4.2 would take the session away.
 
+### 1.8 A passkey's fresh device: the device list with nothing else online
+
+vividn, 2026-12-16: «You log on with a passkey, and regardless if anyone else is online or not, you should be able to
+see the whole member list, see any sync vaults you're connected to (with a very visible, "OAuth Login", if it is
+needed (such as for dropbox)). If there are no other members online and no sync vault active: Put a visible waiting
+for other devices to be online to sync.»
+
+Before it (da_buol0ko5), a device signed in by passkey learned only the account record (docs/sync.md): per chain its
+id, its database and up to three members' endpoint ids, unlabeled. The device list is the chain's records, which reach
+a copy only from a member online, and the vault's keys are sealed to endpoints and standings (§1.6, §2.2), never to
+the account.
+
+- **Built: the device list on pkarr, paged** (vividn, 2026-12-16: «can we do multi step record search? … with
+  possible pagination to get to all the devices», and of one passkey touch: «great, that should be a much nicer user
+  experience»). Each chain's devices (live members that are no agent's copy, and agents' standings, never a restore's
+  sessions) go in pages, each its own pkarr packet, TXT `_devices`, under a **page key**: HKDF of the PRF output with
+  `info` «datum account devices <chain> <n>», sealed under `seal`, about a dozen devices a page with their labels. The
+  account record, in its version 2, gives each chain its page count and its vault's store (`dropbox`, `s3`, `local`).
+  A page count, not each page's public key: 32 bytes a page would cut the record from about ten chains to about six,
+  and a page is read at sign-in, with the PRF output that derives its key in hand; what a device keeps afterwards is
+  the list stored on its pending join. Writing needs the PRF too, so a device that keeps `seal`, a stolen one included,
+  cannot rewrite the list. Pages are signed with the record (`sync account --record`, `--renew`, the daemon's daily
+  renewal) and lapse with it. They are a display the account signs; the chain's records stay the authority on who is
+  a member. A datum before version 2 reads the record as none.
+- **At sign-in**, datum.day's and `sync login`, each chain joined fetches its pages from the relays at once and keeps
+  their devices and the vault's store on its pending join (hidden `sync account --devices`), still at ONE passkey
+  touch. `sync status` and the Sync widget list them until a member admits this copy, with the wait, and where the
+  chain has a vault this device holds no grant to, datum.day shows «OAuth Login» (Dropbox: this device's own grant,
+  §3.3) or «Connect vault» (S3: a key of its own, §3.4), and the CLI names `sync vault connect`. A grant kept, the
+  vault is listed as this device's.
+- **Not built: reading the vault before a member admits it** (da_ir81dq4s). A full member's push would write an
+  account door, `doors/<A>/<key id>.json`, sealed to the account's signing key (not to `seal`, which a signed-out or
+  expelled device keeps), holding the names key and each `all` epoch, so the device reads the bundles with no member
+  online. It needs a pull path for a copy holding only a pending join, costs a second passkey touch after Dropbox's
+  OAuth redirect (which drops the PRF held in memory), and waits on vividn's question: may the device write before a
+  member admits it (an admission the account key signs through the vault, a fold rule and a sync floor)?
+
 ---
 
 ## 2. Encryption

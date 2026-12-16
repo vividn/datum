@@ -147,7 +147,7 @@
 	import type { TicketAbout } from '#lib/syncProtocol.ts';
 	import { adminKeyOf, approve, approveRecords, createPasskey, NO_PRF, ONE_MORE_TAP, prfOffered, type Tap } from '#lib/passkey.ts';
 	import { account, accountPasskey, provenPasskey } from '#lib/account.ts';
-	import { approvePin, disconnectStore, finishDropbox, readVault, vaultIs, type Vault } from '#lib/dropbox.ts';
+	import { APP_KEY, approvePin, connectDropbox, disconnectStore, finishDropbox, readVault, vaultIs, type Vault } from '#lib/dropbox.ts';
 	import { ask, askDeviceName, confirm } from '#lib/confirm.ts';
 	import { cliError, QUIET_MS, settled, type RunResult } from '#lib/run.ts';
 	import {
@@ -1218,6 +1218,28 @@
 				</form>
 			</Sheet>
 		{/if}
+		{#if !cur.chain && cur.pending?.devices?.length}
+			<!-- The chain's devices as the account's pages listed them at the sign-in, before any is online (da_buol0ko5). -->
+			<section class="listed" data-listed>
+				<p class="head">Your account lists {cur.pending.devices.length} {cur.pending.devices.length === 1 ? 'device' : 'devices'} in this chain:</p>
+				<ul>
+					{#each cur.pending.devices as d (d.id)}<li class="selectable" data-kind={d.kind}>{d.label}{d.kind === 'member' ? '' : ` (${d.kind})`}</li>{/each}
+				</ul>
+			</section>
+		{/if}
+		{#if !cur.chain && cur.pending?.vault && vault && !vault.store}
+			<!-- Its vault, which this device reaches with a grant of its own (docs/sync-vault.md §3.3): vividn, 2026-12-16, a
+			     very visible «OAuth Login». -->
+			<div class="listed-vault" data-vault={cur.pending.vault}>
+				{#if cur.pending.vault === 'dropbox'}
+					<p>This chain has a sync vault in Dropbox. Log in to give this device its own access to it:</p>
+					<button type="button" class="command oauth" use:act={'run'} disabled={busy} onclick={() => (APP_KEY ? void connectDropbox(db, APP_KEY) : (vaultOpen = true))}>OAuth Login</button>
+				{:else}
+					<p>This chain has a sync vault{cur.pending.vault === 's3' ? ' in an S3 bucket' : ''}. Connect this device to it with a key of its own:</p>
+					<button type="button" class="command oauth" use:act={'open'} disabled={busy} onclick={() => (vaultOpen = true)}>Connect vault</button>
+				{/if}
+			</div>
+		{/if}
 		{#if !cur.chain && cur.pending}
 			<!-- A join kept until a member admits this device: waiting, never an error (da-4qpwf). -->
 			<p class="quiet pending selectable" class:failure={!!cur.pending.refused} data-pending={cur.pending.refused ? 'refused' : 'waiting'}>{pendingWords(cur.pending)}</p>
@@ -1644,6 +1666,19 @@
 	}
 	.pending {
 		color: var(--warn);
+	}
+	.listed ul {
+		margin: 0.25rem 0;
+		padding-left: 1.25rem;
+	}
+	.listed-vault {
+		border: 2px solid var(--accent);
+		border-radius: 6px;
+		padding: 0.5rem 0.75rem;
+	}
+	.listed-vault .oauth {
+		font-size: 1.1em;
+		font-weight: 600;
 	}
 	.error {
 		color: var(--error);

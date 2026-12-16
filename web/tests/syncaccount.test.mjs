@@ -745,6 +745,58 @@ describe('signing in to sync with a passkey', () => {
 		}, { ...AT_DATUM_DAY, ...opts });
 	});
 
+	test('a device signed in with nothing else of the account online lists the chain’s devices from the account’s pages and offers its vault’s «OAuth Login», at one passkey tap; a grant kept, the vault is listed in its place (da_buol0ko5)', async () => {
+		const pkarr = pkarrRelay();
+		const opts = {
+			prepare: async (context) => {
+				await relayed(relay)(context);
+				await pkarr.prepare(context);
+			}
+		};
+		await withWallClock(async (b) => {
+			const { page } = b;
+			await authenticator(page, { hasPrf: true });
+			await b.goto('/sync');
+			const prf = await prfs(page);
+			await newPasskey(page);
+			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
+			await forget(page);
+			await withWallClock(async (a) => {
+				// a's chain, its name, an agent and a vault in Dropbox, published with its pages of devices.
+				await signIn(a, await prf());
+				assert.equal((await withPrf(a, ['sync', 'new-invite'], await prf())).code, 0);
+				assert.equal((await a.run(['sync', 'chain', 'rename', 'the laptop'])).code, 0);
+				assert.equal((await withPrf(a, ['sync', 'chain', 'agent', '--level', 'write', '--label', 'bot'], await prf())).code, 0);
+				const grant = { store: 'dropbox', client_id: 'k', refresh_token: 'R', account_id: 'dbid:a', scope: 's' };
+				assert.equal((await a.run(['sync', 'vault', 'keep'], JSON.stringify(grant))).code, 0);
+				await until(() => a.page.evaluate(() => window.datum.sync.states().datum?.endpoint), Boolean);
+				await a.page.evaluate((p) => window.datum.sync.accountRecord(p), await prf());
+				assert.equal(pkarr.held.size, 1);
+				assert.equal(pkarr.pages.size, 1);
+
+				// b signs in: a page at https://datum.day reaches no plain-http relay, so nothing of the account answers.
+				const calls = await countCalls(page);
+				await account(page).getByRole('button', { name: 'Sign in with a passkey' }).click();
+				await page.locator('dialog.ask input').fill('kitchen');
+				await page.locator('dialog.ask').getByRole('button', { name: 'join' }).click();
+				const listed = page.locator(`${WIDGET} [data-listed] li`);
+				await until(() => listed.allInnerTexts(), (t) => t.join('|') === 'the laptop|bot (agent)', 90000);
+				assert.deepEqual(await calls(), { get: 1, create: 0 });
+				await page.locator(`${WIDGET} [data-pending="waiting"]`).waitFor();
+				const vault = page.locator(`${WIDGET} .listed-vault[data-vault="dropbox"]`);
+				await vault.getByRole('button', { name: 'OAuth Login' }).waitFor();
+
+				// Its own grant kept, as Dropbox's Allow returns it: the vault is this device's, and no login is offered.
+				assert.equal((await b.run(['sync', 'vault', 'keep'], JSON.stringify({ ...grant, refresh_token: 'B' }))).code, 0);
+				await b.goto('/sync');
+				await page.locator(`${WIDGET} .actions.vault[data-store="dropbox"]`).waitFor();
+				// The list is drawn from `sync status`, read apart from the vault's row: waited for, not counted at once.
+				await until(() => listed.allInnerTexts(), (t) => t.join('|') === 'the laptop|bot (agent)');
+				assert.equal(await vault.count(), 0);
+			}, opts);
+		}, { ...AT_DATUM_DAY, ...opts });
+	});
+
 	test('signed in, `new database` with its switch off is local and listed nowhere; «make one your account’s» in the logo’s menu takes one in a chain with no admin, as «Use login key as admin» does, and publishes it (da-wfa65)', async () => {
 		const pkarr = pkarrRelay();
 		await withWallClock(async (app) => {
@@ -776,9 +828,11 @@ describe('signing in to sync with a passkey', () => {
 
 			// The open chain made the account's from the menu, one passkey tap; the relay refusing the first publish,
 			// «try again» adds no admin twice and publishes.
+			// The record's first PUT, its TXT `_datum`: a page of devices put before it is best effort (da_buol0ko5).
 			let refused = 0;
+			const isRecord = (r) => r.method() === 'PUT' && r.postDataBuffer()?.subarray(85, 91).toString() === '_datum';
 			await page.context().route('https://pkarr.test/pkarr/*', (route) =>
-				route.request().method() === 'PUT' && !refused++ ? route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' } }) : route.fallback()
+				isRecord(route.request()) && !refused++ ? route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' } }) : route.fallback()
 			);
 			await page.locator(`${DBS} button`, { hasText: 'make one your account’s' }).click();
 			const takes = page.locator('[role="menu"][aria-label="make one your account’s"]');
@@ -1118,14 +1172,14 @@ describe('signing in to sync with a passkey', () => {
 					assert.equal(await signIn(b, PRF), KEY);
 					assert.equal((await a.run(['sync', 'pause'])).code, 0);
 					const found = await record(b);
-					assert.deepEqual(found.listed, [{ chain, db: 'datum', here: null }]);
+					assert.deepEqual(found.listed.map(({ chain, db, here }) => ({ chain, db, here })), [{ chain, db: 'datum', here: null }]);
 					assert.equal(found.joined[0].report?.pending, true, JSON.stringify(found));
 					assert.equal((await a.run(['sync', 'resume'])).code, 0);
 					await until(() => countOf(b, 'tea'), (n) => n === 1, 75000);
 					assert.equal((await chainOf(b)).chain, chain);
 					await until(async () => (await verifyOf(a)) === (await verifyOf(b)), Boolean, 30000);
 					// In the chain now, b publishes it too, finding it here, and a reads nothing new to join.
-					assert.deepEqual((await record(b)).listed, [{ chain, db: 'datum', here: 'datum' }]);
+					assert.deepEqual((await record(b)).listed.map(({ chain, db, here }) => ({ chain, db, here })), [{ chain, db: 'datum', here: 'datum' }]);
 					const [again] = pkarr.held.values();
 					assert.notDeepEqual(again, body);
 					const read = JSON.parse((await a.run(['sync', 'account', '--read', again.toString('hex')])).stdout);

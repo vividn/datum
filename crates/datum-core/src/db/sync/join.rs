@@ -49,6 +49,13 @@ pub struct PendingJoin {
     /// admitted it: «invite already used» then dials plainly (da-6ziyj).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub gave_way: bool,
+    /// The chain's devices as the account's pages list them, and its vault's
+    /// store, read as a passkey signed in (da_buol0ko5): what this copy shows
+    /// of the chain until a member admits it and the chain's records say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub devices: Vec<crate::db::sync::account::Device>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault: Option<String>,
 }
 
 /// The pending join on `conn`, if any.

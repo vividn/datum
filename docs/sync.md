@@ -135,7 +135,10 @@ to reach it through. Signing in reads it and joins each chain this device is
 not in, into a database of the same name (or `<name>-2` where that one holds
 data of its own); a device publishes it again with its own chains whenever
 the passkey is asked: at a sign-in, and at each approval, a chain's start
-among them. It holds about ten chains. datum's relay keeps it for a year
+among them. It holds about ten chains, and beside it, for each chain, its
+devices with their names and whether it has a sync vault, so a device
+signing in shows them before any of them is online: «OAuth Login» where the
+vault is in Dropbox, and that it waits for your other devices to sync. datum's relay keeps it for a year
 after it was signed and n0's for 7 days, and sending it again does not extend
 that: only signing it again does. So two days before it lapses the Sync widget
 of a signed-in tab says when, with a button that asks your passkey once and

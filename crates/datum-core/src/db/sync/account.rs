@@ -114,6 +114,9 @@ pub fn account_keys(prf: &[u8; 32]) -> AccountKeys {
 
 /// The TXT record's name, under the account key's zone.
 const NAME: &str = "_datum";
+/// A page of devices' TXT record's name, under its page key's zone: no
+/// record of the account's (da_buol0ko5).
+const PAGE: &str = "_devices";
 /// BEP44's limit on a pkarr packet's DNS part.
 const MAX_DNS: usize = 1000;
 /// The members a chain lists while they fit.
@@ -138,6 +141,22 @@ pub struct Listed {
     pub db: String,
     /// Endpoint ids, hex, the most recently seen first.
     pub members: Vec<String>,
+    /// Its sync vault's store, `dropbox`, `s3` or `local`, where it has one
+    /// (da_buol0ko5): so a device signing in offers this device's grant.
+    pub vault: Option<String>,
+    /// How many pages its device list takes (`publish_pages`), each under
+    /// a key derived from the PRF and the chain ([`page_key`]).
+    pub pages: u8,
+}
+
+/// One device of a chain, as its pages list it (da_buol0ko5): its endpoint
+/// id, or an agent's standing device key, hex; its label; and `member`,
+/// `reader`, `writer` or `agent`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Device {
+    pub id: String,
+    pub label: String,
+    pub kind: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -170,7 +189,7 @@ fn put(out: &mut Vec<u8>, s: &[u8]) {
 }
 
 fn encode(r: &Record) -> Vec<u8> {
-    let mut out = vec![1];
+    let mut out = vec![2];
     put(&mut out, r.relay.as_deref().unwrap_or("").as_bytes());
     for c in &r.chains {
         put(&mut out, c.chain.as_bytes());
@@ -178,6 +197,8 @@ fn encode(r: &Record) -> Vec<u8> {
         let members: Vec<[u8; 32]> = c.members.iter().filter_map(|m| unhex(m)).collect();
         out.push(members.len() as u8);
         members.iter().for_each(|m| out.extend_from_slice(m));
+        put(&mut out, c.vault.as_deref().unwrap_or("").as_bytes());
+        out.push(c.pages);
     }
     out
 }
@@ -193,8 +214,10 @@ fn text(b: &mut &[u8]) -> Option<String> {
     String::from_utf8(take(b, n)?.to_vec()).ok()
 }
 
+/// Version 1, before da_buol0ko5, holds no vault and no pages.
 fn decode(mut b: &[u8]) -> Option<Record> {
-    (take(&mut b, 1)? == [1]).then_some(())?;
+    let v = take(&mut b, 1)?[0];
+    (v == 1 || v == 2).then_some(())?;
     let relay = Some(text(&mut b)?).filter(|r| !r.is_empty());
     let mut chains = Vec::new();
     while !b.is_empty() {
@@ -203,16 +226,29 @@ fn decode(mut b: &[u8]) -> Option<Record> {
         let members = (0..n)
             .map(|_| take(&mut b, 32).map(hex))
             .collect::<Option<_>>()?;
-        chains.push(Listed { chain, db, members });
+        let (vault, pages) = match v {
+            1 => (None, 0),
+            _ => (
+                Some(text(&mut b)?).filter(|v| !v.is_empty()),
+                take(&mut b, 1)?[0],
+            ),
+        };
+        chains.push(Listed {
+            chain,
+            db,
+            members,
+            vault,
+            pages,
+        });
     }
     Some(Record { relay, chains })
 }
 
 /// The DNS packet: one answer, `_datum.<zone>` TXT, `text` in strings of
 /// 255 bytes at most, a TTL of two hours.
-fn packet(zone: &str, text: &str) -> Vec<u8> {
+fn packet(name: &str, zone: &str, text: &str) -> Vec<u8> {
     let mut p = vec![0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0];
-    for label in [NAME, zone] {
+    for label in [name, zone] {
         put(&mut p, label.as_bytes());
     }
     p.push(0);
@@ -255,9 +291,6 @@ pub fn publish(
     if let Some(m) = members.into_iter().find(|m| unhex::<32>(m).is_none()) {
         return Err(format!("{m:?} is no endpoint id"));
     }
-    let key = SigningKey::from_bytes(sign);
-    let zone = z32(key.verifying_key().as_bytes());
-    // A nonce is the same size whichever, so each try seals with its own.
     let fits = |r: &Record| {
         (1..=FEW).rev().find_map(|few| {
             let mut trimmed = r.clone();
@@ -265,17 +298,11 @@ pub fn publish(
                 .chains
                 .iter_mut()
                 .for_each(|c| c.members.truncate(few));
-            let nonce: [u8; NONCE] = rand::random();
-            let sealed = aes_gcm::Aes256Gcm::new(seal.into())
-                .encrypt(&nonce.into(), encode(&trimmed).as_slice())
-                .ok()?;
-            let text = data_encoding::BASE64URL_NOPAD.encode(&[&nonce[..], &sealed].concat());
-            Some(packet(&zone, &text)).filter(|p| p.len() <= MAX_DNS)
+            sealed_packet(NAME, sign, seal, &encode(&trimmed))
         })
     };
     if let Some(p) = fits(r) {
-        let sig = key.sign(&signable(micros, &p)).to_bytes();
-        return Ok(hex(&[&sig[..], &micros.to_be_bytes(), &p].concat()));
+        return Ok(signed(sign, micros, &p));
     }
     // The longest run of the chains that fits, each at one member.
     let most = (1..r.chains.len()).rev().find(|&n| {
@@ -297,6 +324,32 @@ pub fn publish(
 /// The record a relay's `body` (hex) holds, if the account `public` signed
 /// it and `seal` opens it.
 pub fn open(body: &str, public: &[u8; 32], seal: &[u8; 32]) -> Option<Record> {
+    decode(&unseal(body, public, seal)?)
+}
+
+/// `plain` sealed with `seal` in the DNS packet under `sign`'s zone, where
+/// it fits a pkarr packet. A nonce is the same size whichever, so each try
+/// seals with its own.
+fn sealed_packet(name: &str, sign: &[u8; 32], seal: &[u8; 32], plain: &[u8]) -> Option<Vec<u8>> {
+    let zone = z32(&public(sign));
+    let nonce: [u8; NONCE] = rand::random();
+    let sealed = aes_gcm::Aes256Gcm::new(seal.into())
+        .encrypt(&nonce.into(), plain)
+        .ok()?;
+    let text = data_encoding::BASE64URL_NOPAD.encode(&[&nonce[..], &sealed].concat());
+    Some(packet(name, &zone, &text)).filter(|p| p.len() <= MAX_DNS)
+}
+
+/// The relay's body, hex, of packet `p` signed by `sign` at `micros`.
+fn signed(sign: &[u8; 32], micros: u64, p: &[u8]) -> String {
+    let sig = SigningKey::from_bytes(sign)
+        .sign(&signable(micros, p))
+        .to_bytes();
+    hex(&[&sig[..], &micros.to_be_bytes(), p].concat())
+}
+
+/// What a relay body (hex) seals, where `public` signed it and `seal` opens it.
+fn unseal(body: &str, public: &[u8; 32], seal: &[u8; 32]) -> Option<Vec<u8>> {
     let body = &data_encoding::HEXLOWER_PERMISSIVE
         .decode(body.as_bytes())
         .ok()?;
@@ -317,10 +370,103 @@ pub fn open(body: &str, public: &[u8; 32], seal: &[u8; 32]) -> Option<Record> {
     }
     let bytes = data_encoding::BASE64URL_NOPAD.decode(&text).ok()?;
     let (nonce, sealed) = (bytes.get(..NONCE)?, bytes.get(NONCE..)?);
-    let plain = aes_gcm::Aes256Gcm::new(seal.into())
+    aes_gcm::Aes256Gcm::new(seal.into())
         .decrypt(nonce.into(), sealed)
-        .ok()?;
-    decode(&plain)
+        .ok()
+}
+
+/// The signing key of page `n` of `chain`'s device list (da_buol0ko5): from
+/// the PRF output, so only a passkey's answer writes or finds it, and a
+/// device that keeps `seal` alone neither.
+pub fn page_key(prf: &[u8; 32], chain: &str, n: u8) -> [u8; 32] {
+    hkdf32(
+        &[],
+        prf,
+        format!("datum account devices {chain} {n}").as_bytes(),
+    )
+}
+
+const KINDS: [(&str, u8); 4] = [
+    ("member", b'm'),
+    ("reader", b'r'),
+    ("writer", b'w'),
+    ("agent", b'a'),
+];
+
+fn encode_page(chain: &str, n: u8, devices: &[Device]) -> Vec<u8> {
+    let mut out = vec![b'p'];
+    put(&mut out, chain.as_bytes());
+    out.push(n);
+    for d in devices {
+        let kind = KINDS
+            .iter()
+            .find(|(k, _)| *k == d.kind)
+            .map_or(b'm', |k| k.1);
+        out.push(kind);
+        out.extend_from_slice(&unhex::<32>(&d.id).unwrap_or_default());
+        put(&mut out, d.label.as_bytes());
+    }
+    out
+}
+
+/// `chain`'s devices as pages, each a relay body (hex) under its page key
+/// with that key's pkarr name, signed at `micros`: as many devices a page as
+/// fit its 1000 bytes, in order, at most 255 pages. None for no device.
+pub fn publish_pages(
+    prf: &[u8; 32],
+    seal: &[u8; 32],
+    chain: &str,
+    devices: &[Device],
+    micros: u64,
+) -> Result<Vec<(String, String)>, String> {
+    if let Some(d) = devices.iter().find(|d| unhex::<32>(&d.id).is_none()) {
+        return Err(format!("{:?} is no device id", d.id));
+    }
+    let (mut pages, mut rest) = (Vec::new(), devices);
+    while !rest.is_empty() {
+        let n = u8::try_from(pages.len()).map_err(|_| "more devices than 255 pages hold")?;
+        let key = page_key(prf, chain, n);
+        // The most of the rest that fit, at least one.
+        let (p, took) = (1..=rest.len())
+            .rev()
+            .find_map(|i| {
+                Some((
+                    sealed_packet(PAGE, &key, seal, &encode_page(chain, n, &rest[..i]))?,
+                    i,
+                ))
+            })
+            .ok_or_else(|| format!("{:?} does not fit a page", rest[0].label))?;
+        pages.push((z32(&public(&key)), signed(&key, micros, &p)));
+        rest = &rest[took..];
+    }
+    Ok(pages)
+}
+
+/// The devices page `n` of `chain` lists, where `body` (hex) is that page:
+/// signed by its page key and sealed with `seal`.
+pub fn open_page(
+    body: &str,
+    prf: &[u8; 32],
+    seal: &[u8; 32],
+    chain: &str,
+    n: u8,
+) -> Option<Vec<Device>> {
+    let plain = unseal(body, &public(&page_key(prf, chain, n)), seal)?;
+    let mut b = plain.as_slice();
+    (take(&mut b, 1)? == b"p").then_some(())?;
+    (text(&mut b)? == chain && take(&mut b, 1)?[0] == n).then_some(())?;
+    let mut devices = Vec::new();
+    while !b.is_empty() {
+        let kind = take(&mut b, 1)?[0];
+        let kind = KINDS.iter().find(|k| k.1 == kind)?.0;
+        let id = hex(take(&mut b, 32)?);
+        devices.push(Device {
+            id,
+            label: text(&mut b)?,
+            kind: kind.into(),
+        });
+    }
+    Some(devices)
 }
 
 /// A relay body's seq, where `public` signed it as BEP44 has it and its
@@ -437,11 +583,50 @@ impl crate::db::Db {
             .collect();
         members.sort_by_key(|e| seen(e));
         members.insert(0, me);
+        let vault = self.vault_store()?;
+        let vault = vault
+            .as_ref()
+            .and_then(|v| v["store"].as_str())
+            .map(String::from);
         Ok(Some(Listed {
             chain: chain.id,
             db: db.to_string(),
             members,
+            vault,
+            pages: 0,
         }))
+    }
+
+    /// This copy's chain's devices, as its pages list them (da_buol0ko5):
+    /// each live member that is no agent's copy, then each agent's standing
+    /// not revoked, by its device key, never an agent's copies.
+    pub fn sync_account_devices(&self) -> crate::error::Result<Vec<Device>> {
+        let chain = self.sync_chain_served()?;
+        let live = chain
+            .members
+            .iter()
+            .filter(|m| m.revoked.is_none() && m.purged.is_none() && m.left.is_none())
+            .filter(|m| chain.agent(&m.endpoint).is_none())
+            .map(|m| Device {
+                id: m.endpoint.clone(),
+                label: m.label.clone(),
+                kind: match m.role() {
+                    Role::Member => "member",
+                    Role::Reader => "reader",
+                    Role::Writer => "writer",
+                }
+                .into(),
+            });
+        let agents = chain
+            .standings
+            .iter()
+            .filter(|(_, st)| st.revoked.is_none())
+            .map(|(device, st)| Device {
+                id: device.clone(),
+                label: st.label.clone(),
+                kind: "agent".into(),
+            });
+        Ok(live.chain(agents).collect())
     }
 }
 
@@ -463,6 +648,8 @@ mod tests {
             members: (0..members)
                 .map(|m| hex(&[(i * 8 + m) as u8; 32]))
                 .collect(),
+            vault: Some("dropbox".into()),
+            pages: 1,
         };
         Record {
             relay: None,
@@ -592,5 +779,69 @@ mod tests {
         assert_eq!(both.chains.len(), 2);
         assert_eq!(both.chains[0], mine.chains[0]);
         assert_eq!(both.chains[1], held.chains[1]);
+    }
+
+    /// A record a datum before da_buol0ko5 signed, version 1, still opens:
+    /// no vault, no pages.
+    #[test]
+    fn a_version_one_record_opens_with_no_vault_and_no_pages() {
+        let a = keys(7);
+        let mut v1 = vec![1, 0];
+        put(&mut v1, b"01kb");
+        put(&mut v1, b"datum");
+        v1.push(1);
+        v1.extend_from_slice(&[5; 32]);
+        let p = sealed_packet(NAME, &a.sign, &a.seal, &v1).unwrap();
+        let r = open(&signed(&a.sign, NOW, &p), &public(&a.sign), &a.seal).unwrap();
+        assert_eq!(r.chains[0].vault, None);
+        assert_eq!(r.chains[0].pages, 0);
+        assert_eq!(r.chains[0].members, [hex(&[5; 32])]);
+    }
+
+    fn devices(n: usize) -> Vec<Device> {
+        (0..n)
+            .map(|i| Device {
+                id: hex(&[i as u8; 32]),
+                label: format!("laptop number {i} of the household"),
+                kind: KINDS[i % 4].0.into(),
+            })
+            .collect()
+    }
+
+    /// A chain's devices take as many pages as they need, each under its own
+    /// key from the PRF, and read back whole and in order; another chain's
+    /// page, another page number or another account's keys read nothing.
+    #[test]
+    fn a_chains_devices_page_and_read_back_whole() {
+        let prf = [3; 32];
+        let k = crate::db::sync::chain::account_keys(&prf);
+        let all = devices(40);
+        let pages = publish_pages(&prf, &k.seal, "01kbchain", &all, NOW).unwrap();
+        assert!(pages.len() > 2, "{}", pages.len());
+        let mut read = Vec::new();
+        for (n, (name, body)) in pages.iter().enumerate() {
+            assert_eq!(*name, z32(&public(&page_key(&prf, "01kbchain", n as u8))));
+            read.extend(open_page(body, &prf, &k.seal, "01kbchain", n as u8).unwrap());
+        }
+        assert_eq!(read, all);
+        let (_, first) = &pages[0];
+        assert_eq!(open_page(first, &prf, &k.seal, "01kbother", 0), None);
+        assert_eq!(open_page(first, &prf, &k.seal, "01kbchain", 1), None);
+        let other = crate::db::sync::chain::account_keys(&[4; 32]);
+        assert_eq!(
+            open_page(first, &[4; 32], &other.seal, "01kbchain", 0),
+            None
+        );
+        assert_eq!(open_page(first, &prf, &other.seal, "01kbchain", 0), None);
+        assert!(publish_pages(&prf, &k.seal, "c", &[], NOW)
+            .unwrap()
+            .is_empty());
+        let bad = Device {
+            id: "zz".into(),
+            ..devices(1)[0].clone()
+        };
+        assert!(publish_pages(&prf, &k.seal, "c", &[bad], NOW)
+            .unwrap_err()
+            .contains("no device id"));
     }
 }

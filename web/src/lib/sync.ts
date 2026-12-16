@@ -52,7 +52,7 @@
 // production reads none, so nothing planted on the origin moves its sync.
 
 import { get, writable, type Readable } from 'svelte/store';
-import { accountArgv, accountReadArgv, accountRecordArgv, accountSealArgv, chainListArgv, endpointKeyArgv, labelCheckArgv, newInviteArgv, renameArgv, syncStatusArgv, unsetRenameArgv, vectorArgv } from './calls.js';
+import { accountArgv, accountDevicesArgv, accountReadArgv, accountRecordArgv, accountSealArgv, chainListArgv, endpointKeyArgv, labelCheckArgv, newInviteArgv, renameArgv, syncStatusArgv, unsetRenameArgv, vectorArgv } from './calls.js';
 import { announceHere, onAnyChange } from './changes.js';
 import type { SyncEvent, SyncReport, SyncRequest, TicketAbout } from './syncProtocol.js';
 import { cliError, dbOf, run, type RunResult } from './run.js';
@@ -1289,13 +1289,20 @@ async function accountRecord(prf: string, device?: DeviceNamer): Promise<Account
 	const dbs = (await listDatabases()).filter((d) => d !== '_internal');
 	let body = held;
 	let refused: unknown;
+	// Each chain's pages of devices (da_buol0ko5), by name: a later run's wins.
+	const pages = new Map<string, string>();
 	for (const db of dbs.length ? dbs.map((d) => ['--db', d]) : [[]]) {
 		const made = await ran([...db, ...accountRecordArgv(relay(), body)], env).catch((e) => void (refused = e));
-		body = made ? ((JSON.parse(made) as { body: string | null }).body ?? body) : body;
+		const out = made ? (JSON.parse(made) as { body: string | null; pages?: { name: string; body: string }[] }) : null;
+		body = out?.body ?? body;
+		for (const p of out?.pages ?? []) pages.set(p.name, p.body);
 	}
 	const found: AccountRead = { held: !!held, listed: [], joined: [] };
 	if (held) {
-		const read = JSON.parse(await ran(accountReadArgv(held), env)) as { listed: AccountRead['listed']; joins: { chain: string; db: string; members: string[] }[] };
+		const read = JSON.parse(await ran(accountReadArgv(held), env)) as {
+			listed: (AccountRead['listed'][number] & { vault?: string | null; pages?: string[] })[];
+			joins: { chain: string; db: string; members: string[] }[];
+		};
 		found.listed = read.listed;
 		const label = device && read.joins.length ? await named(read.joins[0].db, device) : undefined;
 		// Cancelled: none is joined now, and the sign-in says so of each.
@@ -1305,13 +1312,27 @@ async function accountRecord(prf: string, device?: DeviceNamer): Promise<Account
 				(e) => ({ refused: (e as Error).message })
 			);
 			found.joined.push({ chain, db, ...joined });
+			const l = read.listed.find((l) => l.chain === chain);
+			if ('report' in joined) await joinedDevices(db, chain, l?.vault ?? null, l?.pages ?? [], env).catch(() => {});
 		}
 	}
 	// Past what one packet holds, the joins still happen; the record stays as it was.
 	if (refused) throw refused;
 	if (!body || body === held) return found;
+	// The pages before the record that names them, best effort: a page no relay took lists no devices.
+	await Promise.all([...pages].map(([n, b]) => putRecord(n, b).catch(() => {})));
 	lapsesAt.set(await putRecord(name, body));
 	return found;
+}
+
+/**
+ * The devices the account's pages list for `chain` (da_buol0ko5), read from the relays at once and kept on `db`'s
+ * pending join by the CLI, which opens them with the PRF output in `env`: so the Sync widget lists the chain's
+ * devices, and its vault, before any of them is online. A page no relay holds ends the list there.
+ */
+async function joinedDevices(db: string, chain: string, vault: string | null, names: string[], env: string[]): Promise<void> {
+	const pages = await Promise.all(names.map((n) => relayRecord(n).then((r) => r?.held ?? null, () => null)));
+	await ran(['--db', db, ...accountDevicesArgv({ chain, vault, pages })], env);
 }
 
 /**

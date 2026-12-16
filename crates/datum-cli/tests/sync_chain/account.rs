@@ -132,7 +132,7 @@ fn the_account_record_says_which_chains_a_new_device_joins_and_through_whom() {
     // Every chain it lists, held here or not, so a sign-in says what it found (da-0u543).
     assert_eq!(
         read["listed"],
-        serde_json::json!([{"chain": chain, "db": "data", "here": null}])
+        serde_json::json!([{"chain": chain, "db": "data", "here": null, "vault": null, "pages": [made["pages"][0]["name"]]}])
     );
     let member = json(joins[0]["members"][0].as_str().unwrap());
     assert_eq!(
@@ -144,7 +144,7 @@ fn the_account_record_says_which_chains_a_new_device_joins_and_through_whom() {
     assert_eq!(held["joins"], serde_json::json!([]));
     assert_eq!(
         held["listed"],
-        serde_json::json!([{"chain": chain, "db": "data", "here": "data"}])
+        serde_json::json!([{"chain": chain, "db": "data", "here": "data", "vault": null, "pages": [made["pages"][0]["name"]]}])
     );
 
     // b, in no chain yet, publishes what the record held.
@@ -560,6 +560,8 @@ fn the_prf_renews_the_chain_list_and_a_device_without_it_says_when_it_lapses() {
         chain: "01kbother".into(),
         db: "other".into(),
         members: vec!["09".repeat(32)],
+        vault: None,
+        pages: 0,
     };
     let six_days_ago = chrono::Utc::now().timestamp_micros() as u64 - 6 * 86_400_000_000;
     let r = account::Record {
@@ -655,6 +657,8 @@ fn the_chain_list_goes_to_both_relays_and_either_one_serves() {
                 chain: chain.into(),
                 db: "other".into(),
                 members: vec!["09".repeat(32)],
+                vault: None,
+                pages: 0,
             }],
         };
         let hex = account::publish(&r, &keys.sign, &keys.seal, at).unwrap();
@@ -692,4 +696,72 @@ fn the_chain_list_goes_to_both_relays_and_either_one_serves() {
     let read = lists(ours.held(&name).unwrap());
     assert!(read.contains(&"01kbnewer".into()), "{read:?}");
     assert!(!read.contains(&"01kbolder".into()), "{read:?}");
+}
+
+/// A chain's devices on the account's pages, and its vault on its record
+/// (da_buol0ko5): a device signed in with no member online reads both at the
+/// sign-in, keeps them on its pending join, and says them, with what reaches
+/// the vault from here, or that it waits where there is none.
+#[test]
+fn a_device_signed_in_lists_the_chains_devices_and_vault_with_no_member_online() {
+    let (a, b) = (Copy::new(), Copy::new());
+    signed_in(&a, &["sync", "new-invite"]);
+    a.ok(&["sync", "chain", "rename", "the laptop"]);
+    let agent = [
+        "sync", "chain", "agent", "--level", "write", "--label", "bot",
+    ];
+    signed_in(&a, &agent);
+    let chain = json(&a.ok(&["sync", "chain", "list", "--json"]))["chain"].clone();
+    let about = serde_json::json!({"chain": chain, "from": "your account"}).to_string();
+    b.ok(&["sync", "pending-join", "--hold", "t", "--about", &about]);
+
+    // What b reads of a's record and pages, signed in, a offline.
+    let read_at_sign_in = || {
+        let made = json(&signed_in(&a, &["sync", "account", "--record"]));
+        let pages = made["pages"].as_array().unwrap().clone();
+        let body = made["body"].as_str().unwrap();
+        let read = json(&signed_in(&b, &["sync", "account", "--read", body]));
+        let listed = read["listed"][0].clone();
+        let names: Vec<_> = pages.iter().map(|p| p["name"].clone()).collect();
+        assert_eq!(listed["pages"], serde_json::json!(names), "{read}");
+        let bodies: Vec<_> = pages.iter().map(|p| p["body"].clone()).collect();
+        let given = serde_json::json!({"chain": chain, "vault": listed["vault"], "pages": bodies});
+        signed_in(&b, &["sync", "account", "--devices", &given.to_string()]);
+        let status = json(&b.ok(&["sync", "status", "--json"]));
+        let said = b.ok(&["sync", "status"]);
+        (
+            listed["vault"].clone(),
+            status["pending_join"].clone(),
+            said,
+        )
+    };
+
+    // No vault: every device, labeled, and the wait.
+    let (vault, join, said) = read_at_sign_in();
+    assert!(vault.is_null(), "{vault}");
+    let devices: Vec<(&str, &str)> = join["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| (d["label"].as_str().unwrap(), d["kind"].as_str().unwrap()))
+        .collect();
+    assert_eq!(devices, [("the laptop", "member"), ("bot", "agent")]);
+    assert!(said.contains("waiting for its first sync"), "{said}");
+    assert!(said.contains("the laptop, bot (agent)"), "{said}");
+    assert!(!said.contains("sync vault"), "{said}");
+
+    // A vault in a's Dropbox: this device is told to connect its own grant.
+    let grant = r#"{"store":"dropbox","client_id":"k","refresh_token":"R","account_id":"dbid:a","scope":"s"}"#;
+    a.ok_in(&["sync", "vault", "keep"], grant);
+    let (vault, join, said) = read_at_sign_in();
+    assert_eq!(vault, "dropbox");
+    assert_eq!(join["vault"], "dropbox");
+    assert_eq!(join["devices"].as_array().unwrap().len(), 2);
+    assert!(said.contains("datum sync vault connect dropbox"), "{said}");
+
+    // Only the PRF output opens the pages: what a device keeps does not.
+    keep(&b);
+    let given = serde_json::json!({"chain": chain, "pages": []}).to_string();
+    let why = b.fails(&["sync", "account", "--devices", &given], "");
+    assert!(why.contains("needs your passkey"), "{why}");
 }

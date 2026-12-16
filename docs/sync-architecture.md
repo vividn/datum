@@ -498,7 +498,11 @@ the passkey renews it (`renew_record` in `commands/sync.rs`, the hidden `sync ac
 the relay by `curl`, as `datum upgrade` fetches). A publish is what this install holds united with what the
 record held, so a device with none of its own publishes nothing. A packet's DNS part is
 1000 bytes: over it each chain keeps fewer members, down to one, and past one each
-(about ten chains) `--record` is refused, naming the most. `--read` lists the chains no
+(about ten chains) `--record` is refused, naming the most. Version 2 of the record gives each chain its vault's
+store and how many pages its device list takes (da_buol0ko5, docs/sync-vault.md §1.8): each page is a
+packet of its own, TXT `_devices`, under a key HKDF derives from the PRF and the chain, sealed under
+`seal`; `--record` prints them as `pages`, put before the record, `--read` names them with the PRF
+in hand, and `--devices` opens them onto the pending join, which `sync status` shows. `--read` lists the chains no
 database here holds or is joining, each into a grant's `free_name`. Not yet: the
 mainline DHT (a new dependency, da-le3ee), and a record past the limit (da-c7cpm).
 
