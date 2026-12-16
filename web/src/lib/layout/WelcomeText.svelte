@@ -118,12 +118,10 @@
 	{/if}
 </div>
 <AiSheet {db} bind:open={ai} />
-<!-- DRAFT, vividn's to write (da_2gugwb0d): «might talk about the benefits of manually tracking data on yourself, or
-     letting your agents track data on themselves». -->
 <Sheet title="Why track?" bind:open={why} data-why>
-	<p>Writing something down makes you notice it. Each entry is a moment of attention, and the habit of logging becomes a habit of awareness.</p>
-	<p>Over weeks the record shows your days as they really were, not as you remember them: how you slept, what you spent your time on, what came before a good day.</p>
-	<p>An agent can keep the same kind of record of itself: what it did, how long it took, what went wrong. Its history is then something you and it can both read back.</p>
+	<p>Data are the path to truth. Memory by itself is error-prone. It keeps what stood out and smooths over the rest. It also degrades over time, and is heavily influenced by biases and how you feel right now. Instead, by logging things as they happen, you maintain a record that persists. Later, in review, you can understand where the time goes, how things <i>actually</i> were, and the patterns that drive your life.</p>
+	<p>Beyond just the data, however, is the practice. The act of actively tracking data trains you to pay attention, which builds understanding and acceptance. Develop this practice of noticing and tracking, and what follows is mindful insight ~ both in this moment and long after it.</p>
+	<p>Datum is a power tool for collecting and analyzing your life data. Track anything you care about, at whatever level of detail suits you: a cup of coffee in the morning, or caffeine to the milligram. Hours spent in the office, or the projects you were working on to the minute. Your day rated 1 to 5, or an hourly palette of emotions that color your world. The choice and the data stay yours.</p>
 </Sheet>
 
 <style>

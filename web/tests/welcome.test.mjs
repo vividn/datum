@@ -231,6 +231,12 @@ describe('a first visit', () => {
 			]) {
 				await section(page, name).click();
 				await page.locator(sheet).waitFor();
+				if (name === 'Why track?') {
+					// vividn's own words (da_2n47nbjj): his first sentence and his last
+					const words = await page.locator(sheet).innerText();
+					assert.ok(words.includes('Data are the path to truth.'), words);
+					assert.ok(words.includes('The choice and the data stay yours.'), words);
+				}
 				await page.keyboard.press('Escape');
 				await page.locator(sheet).waitFor({ state: 'detached' });
 			}
@@ -495,7 +501,7 @@ test('the built app says «Track» only as a verb', () => {
 		.filter((f) => /\.(js|html)$/.test(f))
 		.map((f) => readFileSync(join(build, f), 'utf8'))
 		.filter((text) => !titles.some((title) => text.includes(title)))
-		.flatMap((text) => text.match(/\bTrack\b(?! timezone| something new|\*\*| \$\{).{0,20}/g) ?? []);
+		.flatMap((text) => text.match(/\bTrack\b(?! timezone| something new| anything you care|\*\*| \$\{).{0,20}/g) ?? []);
 	assert.deepEqual([...new Set(said)], ['Track what matters to you']);
 });
 
