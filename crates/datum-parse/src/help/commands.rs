@@ -1981,6 +1981,11 @@ pub const ENV_VARS: &[EnvVarSpec] = &[
         summary: "The username sync describes this install by, in place of `username` in the data directory.",
     },
     EnvVarSpec {
+        name: "DATUM_DEVICE_NAME",
+        key: "",
+        summary: "The name sync calls this device by until a chain or a join names it.",
+    },
+    EnvVarSpec {
         name: "DATUM_DEFAULT_FIELD",
         key: "default_field",
         summary: "Field used when one is omitted from the argv.",

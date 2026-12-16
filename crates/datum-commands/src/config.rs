@@ -460,6 +460,14 @@ pub fn username() -> Option<String> {
     Some(given.trim().to_string()).filter(|u| !u.is_empty())
 }
 
+/// The name this device's person gave it, before any chain names it
+/// (da_ctt4sco0): `DATUM_DEVICE_NAME`, which datum.day hands over from its own
+/// storage. Empty is none.
+pub fn device_name() -> Option<String> {
+    let given = std::env::var("DATUM_DEVICE_NAME").ok()?;
+    Some(given.trim().to_string()).filter(|n| !n.is_empty())
+}
+
 /// Keep `name` as [`username`], empty for none. A host that hands it over as
 /// `DATUM_USERNAME` keeps it itself, so nothing is written.
 pub fn set_username(name: &str) -> Result<()> {

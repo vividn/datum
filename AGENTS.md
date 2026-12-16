@@ -1265,7 +1265,8 @@ The browser runs `datum-cli` itself, compiled to wasm32-wasip1 by
 `pnpm run build:cli-wasm` (pinned wasi-sdk and binaryen, fetched into
 `target/toolchains/`) and loaded through the WASI shim vendored in `web/src/lib/vendor/`. What
 the page supplies is what a shell would: argv, stdin, `TZ`, a client id,
-`FORCE_COLOR=1` (there is no tty), and `HOME`/`DATUM_DB` inside the
+the person's username and device name (`DATUM_USERNAME`, `DATUM_DEVICE_NAME`, from
+`localStorage`, which a chain's name for the copy overrides), `FORCE_COLOR=1` (there is no tty), and `HOME`/`DATUM_DB` inside the
 preopened `/data`. The module is NOT committed: a binary cannot
 merge, and every CLI merge conflicted every other open CLI PR on it. A
 push to main whose crates no `wasm` commit has yet builds one onto the `wasm`

@@ -740,7 +740,14 @@ describe('signing in to sync with a passkey', () => {
 					? JSON.parse((await b.run(['--db', into, 'sync', 'status', '--json'])).stdout).this.label
 					: JSON.parse((await b.run(['--db', into, 'sync', 'pending-join'])).stdout).label;
 				assert.equal(label, 'kitchen');
+				// The widget's own row says it too, waiting or joined, never «datum.day» (da_ctt4sco0).
+				await until(() => page.locator(`${WIDGET} tr.here th`).innerText().catch(() => ''), (t) => t.includes('kitchen'));
 				assert.equal(await page.evaluate(() => localStorage.getItem('datum-device-name')), 'kitchen');
+				// A reload keeps it, and a database in no chain or join is called by it too.
+				await b.reload();
+				await until(() => page.locator(`${WIDGET} tr.here th`).innerText().catch(() => ''), (t) => t.includes('kitchen'));
+				assert.equal((await b.run(['--db', 'spare', 'occur', 'tea'])).code, 0);
+				assert.equal(JSON.parse((await b.run(['--db', 'spare', 'sync', 'chain', 'list', '--json'])).stdout).label, 'kitchen');
 			}, opts);
 		}, { ...AT_DATUM_DAY, ...opts });
 	});

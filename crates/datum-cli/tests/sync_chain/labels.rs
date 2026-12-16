@@ -345,3 +345,47 @@ fn a_copy_in_no_chain_says_the_label_its_first_invite_assembles() {
     a.ok(&["sync", "new-invite"]);
     assert_eq!(member_of(&a, &a.id())["label"], before);
 }
+
+/// A name its person gave the device (`DATUM_DEVICE_NAME`, datum.day's) is
+/// what it is called before any chain or join names it (da_ctt4sco0; vividn:
+/// «the device should always remember it's own name after assigned»).
+#[test]
+fn a_device_named_before_any_chain_is_called_by_that_name() {
+    let a = Copy::new();
+    a.ok(&["occur", "tea"]);
+    let run = |args: &[&str], name: &str| {
+        let out = a.cmd(args).env("DATUM_DEVICE_NAME", name).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        json(&String::from_utf8(out.stdout).unwrap())
+    };
+    assert_eq!(
+        run(&["sync", "status", "--json"], "kitchen")["this"]["label"],
+        "kitchen"
+    );
+    assert_eq!(
+        run(&["sync", "chain", "list", "--json"], "kitchen")["label"],
+        "kitchen"
+    );
+    // Empty is none: the label assembled as before.
+    let before = json(&a.ok(&["sync", "chain", "list", "--json"]))["label"].clone();
+    assert_eq!(
+        run(&["sync", "chain", "list", "--json"], " ")["label"],
+        before
+    );
+    // The chain its first share starts names it so, with no `--label`.
+    let out = a
+        .cmd(&["sync", "new-invite"])
+        .env("DATUM_DEVICE_NAME", "kitchen")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(member_of(&a, &a.id())["label"], "kitchen");
+}

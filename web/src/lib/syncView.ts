@@ -99,6 +99,8 @@ export interface ChainList extends Admins {
 
 /** A join this copy waits on a member to admit (`pending_join`, da-4qpwf). */
 export interface PendingJoin {
+	/** The label it joins as (`--label`), else none: the one assembled. */
+	label?: string | null;
 	/** The inviting device's label, as its link names it. */
 	from?: string | null;
 	chain?: string | null;

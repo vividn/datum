@@ -323,11 +323,15 @@ fn a_join_with_the_inviter_offline_returns_at_once_and_syncs_once_it_is_up() {
     );
     let status = c.ok(&["sync", "status"]);
     assert!(status.contains("waiting for its first sync"), "{status}");
+    // Before it is admitted, it is named as it will join (da_ctt4sco0).
+    let status: serde_json::Value =
+        serde_json::from_str(&c.ok(&["sync", "status", "--json"])).unwrap();
+    assert_eq!(status["this"]["label"], "phone", "{status}");
     let listed: serde_json::Value =
         serde_json::from_str(&c.ok(&["sync", "chain", "list", "--json"])).unwrap();
     let pending = &listed["pending_join"];
     assert!(
-        pending["expires"].is_u64() && pending["refused"].is_null(),
+        pending["expires"].is_u64() && pending["refused"].is_null() && pending["label"] == "phone",
         "{listed}"
     );
     // The secret stays in the ticket, which no listing prints.

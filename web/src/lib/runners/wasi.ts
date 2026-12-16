@@ -8,7 +8,7 @@
 // question (da-f5pg2, `asking` in #lib/dbio.ts).
 
 import { runCli } from '../db.js';
-import { clientId, deviceKey, username } from '../clientId.js';
+import { clientId, deviceKey, deviceName, username } from '../clientId.js';
 import type { Stage } from '../dbProtocol.js';
 import type { RunResult } from '../run.js';
 
@@ -30,6 +30,8 @@ export async function wasiRun(
 		// The month a table names a date this year in (`Nov 6`, da-9rda8).
 		`LANG=${navigator.language}`,
 		`DATUM_USERNAME=${username()}`,
+		// The name its person gave this device, before a chain names it (da_ctt4sco0).
+		`DATUM_DEVICE_NAME=${deviceName()}`,
 		'FORCE_COLOR=1',
 		'DATUM_NO_DEFAULT_ANSWER=1',
 		...extra

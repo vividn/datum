@@ -73,7 +73,7 @@ fn pending_words(j: &datum_core::db::PendingJoin) -> String {
 
 /// A pending join in `--json`: what it says of itself, never its ticket.
 fn pending_json(j: &datum_core::db::PendingJoin) -> Value {
-    json!({"from": j.from, "chain": j.chain, "expires": j.expires, "since": j.since, "refused": j.refused,
+    json!({"label": j.label, "from": j.from, "chain": j.chain, "expires": j.expires, "since": j.since, "refused": j.refused,
         "devices": j.devices, "vault": j.vault})
 }
 
@@ -1910,6 +1910,9 @@ fn describe_as(db: &Db, label: Option<&str>, kind: &str, user: Option<&str>) -> 
         .filter(|u| !u.is_empty())
         .map(String::from)
         .or_else(crate::config::username);
+    // The name its person gave the device, as `label_alone` promised (da_ctt4sco0).
+    let label = label.map(String::from).or_else(crate::config::device_name);
+    let label = label.as_deref();
     #[cfg(feature = "net")]
     return datum_sync::describe_self(db, label, kind, user.as_deref());
     #[cfg(not(feature = "net"))]
@@ -1920,6 +1923,9 @@ fn describe_as(db: &Db, label: Option<&str>, kind: &str, user: Option<&str>) -> 
 /// label a first share's `describe` is assembled to, as `describe_self`
 /// writes it.
 fn label_alone(db: &Db) -> String {
+    if let Some(name) = crate::config::device_name() {
+        return name;
+    }
     let user = crate::config::username();
     #[cfg(feature = "net")]
     return datum_sync::label_alone(db, user.as_deref());
@@ -1929,6 +1935,9 @@ fn label_alone(db: &Db) -> String {
 
 /// How this copy names itself in the chain.
 pub(super) fn copy_label() -> String {
+    if let Some(name) = crate::config::device_name() {
+        return name;
+    }
     #[cfg(feature = "net")]
     return datum_sync::label(crate::config::username().as_deref());
     #[cfg(not(feature = "net"))]
@@ -2832,9 +2841,17 @@ fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -> Result<()
     // What its handshake says it runs, a test's knobs too.
     let runs = datum_core::migrations::said_version();
     let mine = db.sync_endpoint_id()?;
+    let pending = db.sync_join_pending()?;
+    // Before a member admits it, the name its pending join joins as (da_ctt4sco0).
     let label = chain
         .member(&mine)
-        .map_or_else(copy_label, |m| m.label.clone());
+        .map(|m| m.label.clone())
+        .unwrap_or_else(|| {
+            pending
+                .as_ref()
+                .and_then(|j| j.label.clone())
+                .unwrap_or_else(copy_label)
+        });
     let peers = db.sync_status()?;
     let paused = db.sync_paused()?;
     let notices = db.sync_notices_unacked()?;
@@ -2843,7 +2860,6 @@ fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -> Result<()
     let upgrade = db.sync_upgrade_warnings()?;
     let (asked, asked_json) = super::sync_upgrade::shown(db, &chain)?;
     let unsent = db.sync_unsent()?;
-    let pending = db.sync_join_pending()?;
     // A grant this database carries or grants (da-pofki): only with one
     // possible are the install's other databases opened to read them.
     let grants = match no_grants || (chain.grants.is_empty() && !chain.has_unused_invite()) {
