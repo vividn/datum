@@ -1318,12 +1318,25 @@ fn answer(p: &Peer, rep: &Result<Report>, took: Duration) -> String {
 
 /// How `datum sync` ends, of `of` sessions: an error when one failed, or
 /// when none synced — every member offline or busy (da-9d6uy, vividn: «a bare
-/// `datum sync` should fail if no sync is successful»).
+/// `datum sync` should fail if no sync is successful»). That one is
+/// [`NoneSynced`], which a vault's exchange answers (da_4b9wpna5).
 fn ended(failed: usize, synced: usize, of: usize) -> Result<()> {
     ensure!(failed == 0, "{failed} of {of} peer(s) failed");
-    ensure!(synced > 0, "none of {of} peer(s) synced");
+    ensure!(synced > 0, NoneSynced(of));
     Ok(())
 }
+
+/// No session failed and none synced: every member offline or busy.
+#[derive(Debug)]
+pub struct NoneSynced(pub usize);
+
+impl std::fmt::Display for NoneSynced {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "none of {} peer(s) synced", self.0)
+    }
+}
+
+impl std::error::Error for NoneSynced {}
 
 /// After the dials: one of them may have passed its address on.
 fn print_no_address(db: &Db) -> Result<()> {

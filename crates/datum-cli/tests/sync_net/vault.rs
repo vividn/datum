@@ -94,16 +94,34 @@ fn a_p2p_session_after_a_vault_exchange_verifies() {
     let (a, b, _dir) = vaulted();
     a.ok(&["occur", "coffee", "-y"]);
     runs_once(&a);
-    // `a` is down, so the session fails, and the vault brings it all.
+    // `a` is down, so no session syncs, and the vault brings it all: a sync,
+    // so `a` offline is no failure (da_4b9wpna5).
     let out = b.run(&["sync"]);
-    assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stdout).contains("the vault: 1 bundle(s) read"));
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{said}");
+    assert!(said.contains(": offline, "), "{said}");
+    assert!(said.contains("the vault: 1 bundle(s) read"), "{said}");
     assert!(b.has("coffee"));
     let _a_runs = a.serve(&["sync", "run"]);
     // A run applying as it starts refuses a session as busy, to be tried again.
     let verified = || String::from_utf8_lossy(&b.run(&["sync"]).stdout).contains("verify ok");
     eventually("a session that verifies", verified);
     assert_eq!(a.hash(), b.hash());
+}
+
+/// A vault whose exchange fails syncs nothing: its only peer offline, bare
+/// `datum sync` fails as it does with no vault (da_4b9wpna5).
+#[test]
+fn a_failed_vault_exchange_with_its_only_peer_offline_fails() {
+    let (_a, b, dir) = vaulted();
+    std::fs::remove_dir_all(dir.path()).unwrap();
+    std::fs::write(dir.path(), "not a folder").unwrap();
+    let out = b.run(&["sync"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{said}{err}");
+    assert!(said.contains(": offline, "), "{said}");
+    assert!(said.contains("the vault: failed: "), "{said}{err}");
 }
 
 /// An agent writes while no member is online: its bare `datum sync` puts

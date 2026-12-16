@@ -194,7 +194,8 @@ Nothing in the folder expires by time alone: the ops it holds are the person's d
 it answers no question and proves nothing. It uses the `Store` side of the wire crate (`vector`, `ops_since`,
 `apply`) with the vault standing in for the peer, from a module of its own in `datum-sync`, beside iroh:
 
-- **Native**: bare `datum sync` pulls and pushes it after the p2p sessions, whichever failed; `sync run` and the
+- **Native**: bare `datum sync` pulls and pushes it after the p2p sessions, whichever failed. An exchange waiting on
+  nothing is a sync: with it, every member offline exits 0, the offline lines kept (da_4b9wpna5). `sync run` and the
   sync daemon do on a thread beside them, at once, then each minute (`DATUM_SYNC_VAULT_EVERY_MS`) and within half a
   second of a write, with no added dependency: HTTP through `curl`, as `datum upgrade` and the account record's
   renewal already do. A pull's apply, and only the apply, takes the `<db>.applying` gate a session's takes, so listing and getting never

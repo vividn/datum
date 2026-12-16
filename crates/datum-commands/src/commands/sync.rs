@@ -169,14 +169,26 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             let synced = datum_sync::now_all(db, verbose);
             #[cfg(not(feature = "net"))]
             let synced: Result<()> = Err(anyhow::anyhow!(NO_NET));
-            // The vault after the sessions, whichever failed (da-zi3ix).
+            // The vault after the sessions, whichever failed (da-zi3ix). Its
+            // exchange is a sync: with it, every member offline is no failure
+            // (da_4b9wpna5).
             #[cfg(feature = "net")]
             let synced = match super::sync_vault::now(db) {
-                Ok(line) => {
-                    line.into_iter().for_each(|l| println!("{l}"));
-                    synced
+                Ok(x) => {
+                    let exchanged = x.as_ref().is_some_and(|(_, done)| *done);
+                    x.into_iter().for_each(|(l, _)| println!("{l}"));
+                    match synced {
+                        Err(e) if exchanged && e.is::<datum_sync::NoneSynced>() => Ok(()),
+                        synced => synced,
+                    }
                 }
-                Err(e) => synced.and(Err(e.context("the vault"))),
+                // Said where the sessions' error is the one returned.
+                Err(e) => {
+                    if synced.is_err() {
+                        println!("the vault: failed: {e:#}");
+                    }
+                    synced.and(Err(e.context("the vault")))
+                }
             };
             if let Some(line) = summary(db)? {
                 println!("{line}");

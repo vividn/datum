@@ -238,10 +238,11 @@ pub(super) fn status_line(db: &Db) -> Result<Option<String>> {
     Ok(Some(line))
 }
 
-/// Bare `datum sync`'s exchange, after its sessions: its line, if it ran.
+/// Bare `datum sync`'s exchange, after its sessions: its line, if it ran,
+/// and whether it exchanged, waiting on nothing.
 #[cfg(feature = "net")]
-pub(super) fn now(db: &Db) -> Result<Option<String>> {
-    Ok(channel::exchange_kept(db)?.map(|x| x.line()))
+pub(super) fn now(db: &Db) -> Result<Option<(String, bool)>> {
+    Ok(channel::exchange_kept(db)?.map(|x| (x.line(), x.waits.is_empty())))
 }
 
 /// How often [`beside`] pulls when nothing was written here.
