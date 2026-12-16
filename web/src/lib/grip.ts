@@ -110,9 +110,11 @@ let swallowUntil = -Infinity;
  *
  * The bar and the log are one handle but they are two boxes, and a click on
  * one is never the tail of a drag on the other: a drag on the bar followed
- * inside 300ms by a press of `close history` down in the log is two acts,
- * and swallowing the second one left the log open with its own way out
- * pressed and ignored.
+ * inside 300ms by a press of a button down in the log is two acts,
+ * and swallowing the second one left it pressed and ignored. So is a new
+ * press on the bar itself, its Close CLI just after a pull up
+ * (da_cbk4t21n): a drag's own click comes before any next press, and
+ * the press ends the window.
  */
 let swallowOn: HTMLElement | null = null;
 
@@ -153,6 +155,7 @@ function unpause(): void {
 }
 
 function onPointerDown(event: PointerEvent): void {
+	swallowUntil = -Infinity;
 	if ((event.pointerType === 'mouse' && event.button !== 0) || theirs(event)) return;
 	// A FINGER ALWAYS WINS OVER AN ANIMATION, so a press stops whatever
 	// glide is in flight — and then it owes the bar a resting place, which

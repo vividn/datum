@@ -709,13 +709,14 @@ laid out the same way.
   ease-out cubic leaving at the finger's own speed, and a thrown one lasts
   140–200ms, so a swipe is done within 250ms of the lift (vividn,
   2026-10-29: «With a swipe this should happen all in 200-250 ms»); a
-  pull to clear starts only on a touch whose first 8px go across, not up or
-  down. Every load starts closed; the output and the log open OVER the
+  touch on the strip whose first 8px go across scrolls it, up or down moves
+  the bar. Every load starts closed; the output and the log open OVER the
   dashboard, never shrinking it, and a press outside them closes both
-  (da_u6ng35af). Full, `close history`
-  (pinned at the foot of the log), Escape, and at the top of the history a
-  wheel up or a finger swiping down that starts there each collapse it to the
-  row. NB `touch-action: pan-x` is on `.field` as well as the bar: the
+  (da_u6ng35af). At the input row's right end, always there, one column:
+  Open CLI, which opens the log full and reads Close CLI while it is open,
+  over Clear, which clears the scrollback (da_cbk4t21n); no swipe clears.
+  Close CLI, Escape, and at the top of the history a wheel up or a finger
+  swiping down that starts there each collapse it to the row. NB `touch-action: pan-x` is on `.field` as well as the bar: the
   value resolves only up to the nearest scroll container, so without it the
   browser claims every drag that starts on the box.
 - `?db=<name>` names the DATABASE the page runs against (`web/src/lib/database.ts`): the name becomes the CLI's `DATUM_DB` at the

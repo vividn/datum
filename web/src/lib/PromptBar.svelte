@@ -63,7 +63,7 @@
 	tab there too when the output section is open so that you can close and open
 	the output section consistently». So it stands on the bar's top edge whatever
 	the output's height, in the strip: a press toggles the output, and a drag on
-	it is the bar's, as anywhere on the bar. The full log has `close history`.
+	it is the bar's, as anywhere on the bar.
 
 	FOLDED, A COMMAND STILL ANSWERS, in the tab: «ACTION time field state»
 	(#lib/tabWord.ts), up to 80% of the bar wide, the field and state cut
@@ -108,7 +108,7 @@
 	import { epoch } from '#lib/layout/engine.ts';
 	import { progress } from '#lib/dbio.ts';
 	import { clockSecondsLabel, now } from '#lib/clock.ts';
-	import { closeLog, inLog, lifted, lowering, openOutput, output, outputless, raise, shown, shut } from '#lib/log.ts';
+	import { closeLog, inLog, lifted, lowering, openLog, openOutput, output, outputless, raise, shown, shut } from '#lib/log.ts';
 	import { editing, layout } from '#lib/layout/current.ts';
 	import { APPLY, RESET, accept, discard } from '#lib/layout/mode.ts';
 	import { soleWidgetOf } from '#lib/layout/tree.ts';
@@ -409,102 +409,30 @@
 	}
 
 	/**
-	 * THE × PAST THE NEWEST (da-3eczg). vividn, 2026-10-28: «dragging the
-	 * collapsed view further to the left should eventually show an x icon
-	 * with clear written under it which clears the scrollback». A finger
-	 * going on left once the strip stands at its newest end pulls the strip
-	 * off the × behind it, ever less as it goes (the nowview's stop at now,
-	 * #1288), and short of the threshold, let go, it springs back and
-	 * nothing happens. No dialog: the gesture is the act. Focused, the × is
-	 * shown, so a keyboard reaches it.
-	 *
-	 * A PULL TO REFRESH (da-uqx7n). vividn, 2026-10-29: «it is much too
-	 * easy to clear currently. It should be similar to the browser pull down
-	 * to refresh action, where an X in a circle slowly comes out until a
-	 * certain threshold after which the circle becomes bright and then it
-	 * clears on let go». So only a touch that STARTS with the strip at rest
-	 * at its newest end arms; a swipe that only arrives there stretches it
-	 * and arms nothing. Armed, the circle grows and fades in with the
-	 * finger's travel, turns bright at `PULL_PX`, dims again back under it,
-	 * and a lift clears only while it is bright.
-	 *
-	 * Read from TOUCH events: the strip scrolls natively, and the browser
-	 * cancels the pointer it pans with but goes on telling the page where
-	 * the finger is.
-	 *
-	 * SIDEWAYS ONLY (da-6lqa6): a touch whose first `SLOP` px go more up or
-	 * down than across is the bar's swipe, and pulls nothing for the rest of
-	 * it. It read every touch, so a swipe up drifting left dragged the strip
-	 * along and grew the ×.
-	 *
-	 * BACK THE WAY IT CAME (da-t4gsy). vividn, 2026-12-01: «The animation and
-	 * disappearance of the clear icon should directly mirror its emergence».
-	 * While the pull is out its moves are cancelled, so the strip does not
-	 * scroll under it: coming back right, the browser scrolled the strip by
-	 * the finger's travel as the pull gave it back, and told the page a frame
-	 * late. A move that ends back at its start is cancelled too, and under the
-	 * finger the strip follows it there, with no spring; from there a move
-	 * is not cancelled, and the strip scrolls as any swipe does.
+	 * ONE AXIS A TOUCH (da-6lqa6, da-868fq): a touch on the output strip whose
+	 * first `SLOP` px go more up or down than across is the bar's swipe, and
+	 * the strip does not scroll under it; one that goes across first is the
+	 * strip's, and the bar does not move. Read from TOUCH events: the strip
+	 * scrolls natively, and the browser cancels the pointer it pans with.
 	 */
-	const CLEAR_PX = 56;
-	/** The pull's limit: the strip comes off the × ever less, toward this. */
-	const STRETCH_PX = 2 * CLEAR_PX;
-	/** How far an armed finger travels past the end before a lift clears: more than one ordinary swipe. */
-	const PULL_PX = 200;
 	/** How far a finger goes before its axis is known: the bar's own `DRAG_START` (#lib/grip.ts). */
 	const SLOP = 8;
-	/** Where the touch began, and whether it went up or down first: then it is no pull. */
 	let began: { x: number; y: number } | null = null;
 	let upright = false;
-	/** Where the finger was as the strip stood at its end, or null; and how far left of it it is. */
-	let endAt: number | null = $state(null);
-	let over = $state(0);
-	/** The touch began with one finger and the strip at rest at its end, and has not left it. */
-	let armed = $state(false);
-	let focused = $state(false);
-	const bright = $derived(armed && over >= PULL_PX);
-	/** How far the circle has come out, 0 to 1. */
-	const grown = $derived(focused ? 1 : still() ? +bright : armed ? Math.min(over / PULL_PX, 1) : 0);
-	const pull = $derived(
-		focused ? CLEAR_PX : still() ? (bright ? CLEAR_PX : 0) : over / (1 + over / STRETCH_PX)
-	);
 
 	function onTouchStart(event: TouchEvent): void {
-		armed = event.touches.length === 1 && !!roll && atEnd(roll);
 		began = { x: event.touches[0].clientX, y: event.touches[0].clientY };
 		upright = false;
-		onTouchMove(event);
 	}
 
-	/** A second finger calls the pull off: what it pulled goes back, and a lift clears nothing. */
 	function onTouchMove(event: TouchEvent): void {
-		if (!roll) return;
 		const touch = event.touches[0];
 		if (began && touch && Math.hypot(touch.clientX - began.x, touch.clientY - began.y) >= SLOP) {
 			upright = Math.abs(touch.clientY - began.y) > Math.abs(touch.clientX - began.x);
 			began = null;
 			picked(upright);
 		}
-		const x = event.touches.length === 1 && !upright ? touch.clientX : null;
-		if (x === null || endAt === null || x > endAt) endAt = x !== null && atEnd(roll) ? x : null;
-		if (endAt === null) armed = false;
-		const was = over;
-		over = x === null || endAt === null ? 0 : endAt - x;
-		// Up or down, the strip does not scroll under the bar's drag (da-868fq).
-		if ((upright || was > 0 || over > 0) && event.cancelable) event.preventDefault();
-	}
-
-	function onTouchEnd(event: TouchEvent): void {
-		if (event.type === 'touchend' && !event.touches.length && bright) clearScrollback();
-		letGo();
-	}
-
-	/** No state outlives a touch but a clear: the × goes back to nothing. */
-	function letGo(): void {
-		armed = false;
-		began = null;
-		endAt = null;
-		over = 0;
+		if (upright && event.cancelable) event.preventDefault();
 	}
 
 	/**
@@ -536,7 +464,7 @@
 <svelte:window onkeydown={onKey} />
 
 <!-- `grip` is the DRAG, and a drag has no keyboard equivalent to offer:
-     everything it reaches — the box, the mark, `close history`, PageUp,
+     everything it reaches — the box, the mark, Open CLI, PageUp,
      PageDown, Escape — is a control or a key of its own. The same action is on the log
      (#lib/BarLog.svelte): one handle, one gesture, one number. -->
 <!-- In MODIFY MODE (da-00c29) everything here is inert but the «modify mode»
@@ -574,81 +502,49 @@
 		     PaneFrame.svelte): a swipe there that goes across first moves the
 		     root's tab. -->
 		<div class="section output selectable" class:unseen={$shown === 0} data-strip-reach>
-			<!-- The × and the strip, with ONE right edge: the section's padding
-			     is outside it, so nothing of the × shows past the strip at rest. -->
-			<div class="pull">
-				<!-- Behind the strip's right end, until a pull past the newest or a
-				     focus slides the strip off it (da-3eczg). The commands on
-				     screen go, never an entry. -->
-				{#if $cli.scrollback.length}
-					<button
-						type="button"
-						class="clear-strip"
-						aria-label="clear the scrollback"
-						class:bright
-						style:width="{CLEAR_PX}px"
-						style:right="{Math.min(0, pull - CLEAR_PX)}px"
-						style:opacity={grown}
-						style:--grown={grown}
-						title="clear the scrollback: the commands on screen, not your data"
-						onfocus={() => (focused = true)}
-						onblur={() => (focused = false)}
-						onclick={() => ((focused = false), clearScrollback(), focusLine(true))}
-						><span aria-hidden="true">×</span>clear</button
-					>
-				{/if}
-				<!-- The touch handlers only watch a scroll for its overscroll; the ×
-				     itself is the keyboard's way. -->
-				<!-- svelte-ignore a11y_no_static_element_interactions -->
-				<div
-					class="roll"
-					class:pulling={endAt !== null}
-					style:transform={pull ? `translateX(${-pull}px)` : undefined}
-					bind:this={roll}
-					onscroll={() => (reread(), fill())}
-					ontouchstart={onTouchStart}
-					data-picks-axis
-					{@attach (el) => {
-						const off = on(el, 'touchmove', onTouchMove, { passive: false });
-						return () => (off(), letGo());
-					}}
-					ontouchend={onTouchEnd}
-					ontouchcancel={onTouchEnd}
-				>
-					<div class="track" bind:this={track}>
-						<!-- Empty, it says what it is (da-qu9j8), in its own type, and goes with the first command. -->
-						{#if !strip.length}
-							<p class="empty">Output section: entries and actions appear here as you make them and can be undone.</p>
-						{/if}
-						<!-- ROWS OF THE HISTORY, not a second rendering of them.
-						     vividn, 2026-09-21: "the output section … should actually
-						     *be* the first line of the repl. … It should also have the
-						     same format as the rest of the repl." So each group mounts
-						     the same `CliEntry` the log does — stamp, echo line and
-						     all — and the log ends at the row before the newest
-						     (`skip={1}` in BarLog.svelte).
+			<!-- The touch handlers only watch a touch for its axis. -->
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<div
+				class="roll"
+				bind:this={roll}
+				onscroll={() => (reread(), fill())}
+				ontouchstart={onTouchStart}
+				data-picks-axis
+				{@attach (el) => on(el, 'touchmove', onTouchMove, { passive: false })}
+			>
+				<div class="track" bind:this={track}>
+					<!-- Empty, it says what it is (da-qu9j8), in its own type, and goes with the first command. -->
+					{#if !strip.length}
+						<p class="empty">Output section: entries and actions appear here as you make them and can be undone.</p>
+					{/if}
+					<!-- ROWS OF THE HISTORY, not a second rendering of them.
+					     vividn, 2026-09-21: "the output section … should actually
+					     *be* the first line of the repl. … It should also have the
+					     same format as the rest of the repl." So each group mounts
+					     the same `CliEntry` the log does — stamp, echo line and
+					     all — and the log ends at the row before the newest
+					     (`skip={1}` in BarLog.svelte).
 
-						     ONE GROUP A COMMAND, its documents side by side inside it
-						     and a rule between it and the next, under the command's
-						     own head: vividn, «make sure that it is clear where the
-						     boundaries between different commands are». A group is as
-						     wide as the documents it echoed (da-7xp82), never wider
-						     than the row, where `+N` holds the rest; a
-						     command whose answer is printed text — a table, a
-						     picture — takes the row's whole width, as it takes a
-						     whole row in the history (scrollback.ts); an error takes
-						     a document's (da-cjxpv). `cap`
-						     is more lines than the section holds: the raw output
-						     stands on the group's foot and the lines that do not fit
-						     are cut from the top, so a `tail` shows its newest rows. -->
-						{#each strip as entry (entry)}
-							{@const docs = parseEcho(entry.result.stdout)?.length ?? 0}
-							{@const failed = entry.result.code !== 0 && !entry.result.stdout.trim()}
-							<div class="group" class:wide={!docs && !failed} data-ran={entry.ranAt}>
-								<CliEntry {entry} cap={12} />
-							</div>
-						{/each}
-					</div>
+					     ONE GROUP A COMMAND, its documents side by side inside it
+					     and a rule between it and the next, under the command's
+					     own head: vividn, «make sure that it is clear where the
+					     boundaries between different commands are». A group is as
+					     wide as the documents it echoed (da-7xp82), never wider
+					     than the row, where `+N` holds the rest; a
+					     command whose answer is printed text — a table, a
+					     picture — takes the row's whole width, as it takes a
+					     whole row in the history (scrollback.ts); an error takes
+					     a document's (da-cjxpv). `cap`
+					     is more lines than the section holds: the raw output
+					     stands on the group's foot and the lines that do not fit
+					     are cut from the top, so a `tail` shows its newest rows. -->
+					{#each strip as entry (entry)}
+						{@const docs = parseEcho(entry.result.stdout)?.length ?? 0}
+						{@const failed = entry.result.code !== 0 && !entry.result.stdout.trim()}
+						<div class="group" class:wide={!docs && !failed} data-ran={entry.ranAt}>
+							<CliEntry {entry} cap={12} />
+						</div>
+					{/each}
 				</div>
 			</div>
 			<!-- A command still running says what it is doing, over the strip: a
@@ -692,6 +588,34 @@
 		     widths; inside the block that starts there, `left: 0` IS there. -->
 		<div class="prompt" bind:this={field}>
 			<Prompt />
+		</div>
+		<!-- THE CLI AND ITS CLEAR, one column at the row's right end, always
+		     there (da_cbk4t21n). vividn, 2026-12-14: «on the right hand side,
+		     always visible, let's have two buttons in a single column: Open CLI
+		     (with an up arrow icon), and Clear (with the X Icon) … With the REPL
+		     history open, keep these two buttons exactly where they were … change
+		     the "Open CLI" button to be "Close CLI" with a down arrow icon». The
+		     column is one width, so the change of word moves neither. Clear takes
+		     the commands on screen, never an entry. -->
+		<div class="ends">
+			{#if !$outputless}
+				<button
+					type="button"
+					class="end"
+					aria-label={$inLog ? 'Close CLI' : 'Open CLI'}
+					title={$inLog ? 'Close CLI' : 'Open CLI'}
+					onclick={$inLog ? closeLog : openLog}
+					><span aria-hidden="true">{$inLog ? '\u2193' : '\u2191'}</span><span class="word">{$inLog ? 'Close CLI' : 'Open CLI'}</span></button
+				>
+			{/if}
+			<button
+				type="button"
+				class="end"
+				aria-label="Clear"
+				title="clear the scrollback: the commands on screen, not your data"
+				disabled={!$cli.scrollback.length}
+				onclick={() => (clearScrollback(), focusLine(true))}><span aria-hidden="true">&times;</span><span class="word">Clear</span></button
+			>
 		</div>
 	</div>
 
@@ -920,6 +844,62 @@
 		height: var(--input-height);
 	}
 
+	/* Two small buttons stacked, as tall as the row together, at its right end. */
+	/* Two buttons stacked at the row's right end, each a 24px fingertip
+	   (WCAG 2.5.8), so the pair overruns the 2.9rem row by a hair. */
+	.ends {
+		display: flex;
+		flex: none;
+		flex-direction: column;
+		/* Fits «Close CLI» and its arrow, so neither word moves the column. */
+		width: calc(10.5ch + 0.8rem + 2px);
+		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		font-size: 0.7rem;
+	}
+
+	.end {
+		display: flex;
+		align-items: center;
+		gap: 0.5ch;
+		min-height: 24px;
+		padding: 0 0.4rem;
+		background: none;
+		border: 1px solid var(--rule);
+		border-radius: 4px;
+		color: var(--muted);
+		font: inherit;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+
+	/* A phone: the icons alone, so the box keeps its floors (bar.test.mjs, shell.test.mjs). */
+	@media (max-width: 479px) {
+		.ends {
+			width: 24px;
+			font-size: 0.85rem;
+		}
+
+		.end {
+			justify-content: center;
+			padding: 0;
+		}
+
+		.end .word {
+			display: none;
+		}
+	}
+
+	.end:hover:not(:disabled),
+	.end:focus-visible {
+		color: var(--ink-bright);
+		border-color: var(--accent);
+	}
+
+	.end:disabled {
+		opacity: 0.5;
+		cursor: default;
+	}
+
 	/* Output only, and the full width of the bar. */
 	/* As tall as the bar is open, not a fixed height: the first
 	   `--output-height` px of the pull ARE this section growing (`--shown`,
@@ -953,60 +933,6 @@
 		pointer-events: none;
 	}
 
-	.pull {
-		position: relative;
-		flex: none;
-	}
-
-	/* THE × PAST THE NEWEST (da-3eczg): at the strip's right edge, under
-	   it, and the strip is opaque, so it covers the × until it slides off. */
-	.clear-strip {
-		position: absolute;
-		right: 0;
-		bottom: 0;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		height: calc(var(--output-height) - 1px);
-		padding: 0;
-		background: none;
-		border: none;
-		color: var(--quiet);
-		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-		font-size: 0.7rem;
-		cursor: pointer;
-	}
-
-	/* The × in its circle, which comes out with the pull (da-uqx7n). */
-	.clear-strip span {
-		display: grid;
-		place-items: center;
-		box-sizing: border-box;
-		width: 1.6rem;
-		height: 1.6rem;
-		border: 1.5px solid currentColor;
-		border-radius: 50%;
-		font-size: 1.2rem;
-		line-height: 1;
-		scale: calc(0.4 + 0.6 * var(--grown));
-	}
-
-	.clear-strip:hover,
-	.clear-strip:focus-visible {
-		color: var(--ink-bright);
-	}
-
-	/* Past the threshold: let go now clears. */
-	.clear-strip.bright {
-		color: var(--accent);
-	}
-
-	.clear-strip.bright span {
-		background: var(--accent);
-		color: var(--ground);
-	}
-
 	/* THE STRIP (da-qua5g): one row of commands that scrolls sideways, the
 	   row's whole height — the section's, less the rule under it. A size
 	   container, so a group is sized in shares of the row (`cqw`) and
@@ -1024,7 +950,6 @@
 		line-height: 1.35;
 		overflow-x: auto;
 		overflow-y: hidden;
-		/* Past the end, the pull is the page's (da-3eczg), not the browser's stretch. */
 		overscroll-behavior-x: none;
 		scrollbar-width: thin;
 		container-type: inline-size;
@@ -1060,11 +985,6 @@
 		color: var(--muted);
 		white-space: normal;
 		text-align: center;
-	}
-
-	/* Let go short of the ×, the strip springs back over it; under a finger, it follows. */
-	.roll:not(.pulling) {
-		transition: transform 0.2s ease-out;
 	}
 
 	/* At least the row's width, and the groups at its RIGHT end while they
@@ -1396,9 +1316,6 @@
 	@media (prefers-reduced-motion: reduce) {
 		.said {
 			animation: none;
-		}
-		.roll:not(.pulling) {
-			transition: none;
 		}
 	}
 

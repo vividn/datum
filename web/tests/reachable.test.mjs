@@ -260,9 +260,8 @@ describe('on a phone-sized screen', () => {
 
 
 	// And the history itself: a phone reaches it by pulling the bar up
-	// (da-ckw3), and what it must find there is the bar at the top and
-	// `close history` on the screen — a control at the END of a history
-	// thousands of entries long would be no control at all.
+	// (da-ckw3), and what it must find there is the input and its Close CLI
+	// on the screen (da_cbk4t21n).
 	test('the log a pull on the bar opens, and its way back, are on screen', async (t) => {
 		await phone.solo(async (app) => {
 			const { page } = app;
@@ -301,12 +300,13 @@ describe('on a phone-sized screen', () => {
 						) > 0
 				);
 				await assertOnScreen(page, '.prompt-bar .section.input', 'the input section in the log');
-				await assertOnScreen(page, '.log .top', '`close history`');
-				const back = await page.locator('.log .top').boundingBox();
-				assert.ok(back.height >= 24, '`close history` is ' + back.height + 'px tall');
+				const close = '.prompt-bar .ends .end:first-child';
+				await assertOnScreen(page, close, 'Close CLI');
+				const back = await page.locator(close).boundingBox();
+				assert.ok(back.height >= 24 && back.width >= 24, 'Close CLI is ' + back.width + 'x' + back.height + 'px');
 
 				// Back to the dashboard, so the next screen pulls from rest.
-				await page.locator('.log .top').click();
+				await page.locator(close).click();
 				await page.waitForFunction(
 					() =>
 						parseFloat(
@@ -315,7 +315,7 @@ describe('on a phone-sized screen', () => {
 				);
 			});
 			assert.deepEqual(app.errors, []);
-			// `close history` leaves the output open at the notch; folded
+			// Close CLI leaves the output open at the notch; folded
 			// again, as a fresh phone has it, for the shared app's next test.
 			await fold(page);
 		});

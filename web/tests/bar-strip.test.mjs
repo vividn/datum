@@ -671,221 +671,44 @@ describe('the output is a strip of commands, the newest at the right', () => {
 		}, PHONE);
 	});
 
-	// vividn, 2026-10-28: «dragging the collapsed view further to the left
-	// should eventually show an x icon with clear written under it which
-	// clears the scrollback» (da-3eczg), and 2026-10-29: «It should be similar
-	// to the browser pull down to refresh action, where an X in a circle slowly
-	// comes out until a certain threshold after which the circle becomes bright
-	// and then it clears on let go» (da-uqx7n). A real finger, through CDP: the
-	// strip scrolls natively, and only a real touch is what the browser pans with.
-	test('a pull from rest at the newest brings out an × in a circle, bright past 200px, and a lift clears only then; a swipe that arrives at the end clears nothing', async () => {
-		await withApp(async (app) => {
-			const { page } = app;
-			const commands = async () => {
-				for (const line of ['occur coffee', 'occur water', 'occur tea', 'occur toast', 'occur juice']) await app.submit(line);
-				assert.ok((await strip(page)).atEnd, 'the strip is not at its newest end');
-			};
-			await commands();
-			const tail = (await app.run(['tail'])).stdout;
-			const echoes = await page.locator('.echo').count();
-			assert.ok(echoes >= 5, `only ${echoes} commands on the page`);
-
-			const roll = page.locator(`${BAR} .roll`);
-			const box = await roll.boundingBox();
-			const [x, y] = [box.x + box.width - 30, box.y + box.height / 2];
-			const cdp = await page.context().newCDPSession(page);
-			const touch = (type, dx) =>
-				cdp.send('Input.dispatchTouchEvent', { type, touchPoints: dx === undefined ? [] : [{ id: 0, x: x + dx, y }] });
-			/** One finger down at x, then moved left in ten steps to x + dx. */
-			const drag = async (dx) => {
-				await touch('touchStart', 0);
-				for (let i = 1; i <= 10; i += 1) await touch('touchMove', (dx * i) / 10);
-			};
-			/** Whether the strip has come off any of the ×, whether the × stands whole beside it, and its circle,
-			 *  two frames on: a touch reaches the page a frame after CDP has sent it. */
-			const shown = () =>
-				page.evaluate(async () => {
-					await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-					const button = document.querySelector('.prompt-bar .clear-strip');
-					const section = button.closest('.section').getBoundingClientRect();
-					const b = button.getBoundingClientRect();
-					const roll = button.parentElement.querySelector('.roll').getBoundingClientRect();
-					return {
-						pulled: roll.right < button.parentElement.getBoundingClientRect().right - 0.5,
-						whole: b.left >= section.left && b.right <= section.right + 0.5 && roll.right <= b.left + 0.5,
-						text: button.innerText,
-						bright: button.classList.contains('bright'),
-						opacity: Number(getComputedStyle(button).opacity),
-						size: button.querySelector('span').getBoundingClientRect().width
-					};
-				});
-			const sprungBack = () =>
-				page.waitForFunction(() => getComputedStyle(document.querySelector('.prompt-bar .roll')).transform === 'none');
-
-			assert.equal((await shown()).pulled, false, 'at rest, part of the × shows past the strip');
-
-			// 1. One swipe from short of the newest that reaches the end and goes on far past the threshold: nothing.
-			await roll.evaluate((el) => el.scrollTo({ left: el.scrollWidth - el.clientWidth - 100 }));
-			await page.waitForFunction(() => {
-				const el = document.querySelector('.prompt-bar .roll');
-				return el.scrollLeft + el.clientWidth < el.scrollWidth - 50;
-			});
-			await drag(-340);
-			assert.ok((await strip(page)).atEnd, 'the swipe did not reach the newest end');
-			assert.equal((await shown()).bright, false, 'a swipe that arrived at the end armed the pull');
-			await touch('touchEnd');
-			await sprungBack();
-			assert.equal(await page.locator('.echo').count(), echoes, 'a swipe that only arrived at the end cleared the scrollback');
-
-			// 4. From rest at the end, the circle grows and fades in with the pull, and turns bright exactly at 200px.
-			await touch('touchStart', 0);
-			const at = {};
-			for (const dx of [-40, -100, -160, -199, -200]) {
-				await touch('touchMove', dx);
-				at[dx] = await shown();
-			}
-			assert.ok(at[-40].pulled && !at[-40].whole, `a short pull: ${JSON.stringify(at[-40])}`);
-			assert.ok(at[-40].opacity < at[-100].opacity && at[-100].opacity < at[-160].opacity, `the circle does not fade in: ${JSON.stringify(at)}`);
-			assert.ok(at[-40].size < at[-100].size && at[-100].size < at[-160].size, `the circle does not grow: ${JSON.stringify(at)}`);
-			assert.equal(at[-199].bright, false, 'bright short of the threshold');
-			assert.ok(at[-200].bright && at[-200].whole && at[-200].opacity === 1, `not bright and whole at the threshold: ${JSON.stringify(at[-200])}`);
-			assert.match(at[-200].text, /×\s*clear/);
-
-			// 3. Brought back under the threshold before the lift, it dims, and the lift clears nothing.
-			await touch('touchMove', -260);
-			assert.ok((await shown()).bright, 'not bright past the threshold');
-			await touch('touchMove', -150);
-			assert.equal((await shown()).bright, false, 'still bright back under the threshold');
-			await touch('touchEnd');
-			await sprungBack();
-			assert.equal(await page.locator('.echo').count(), echoes, 'a pull let go under the threshold cleared something');
-
-			// A second finger landing mid-pull calls the gesture off, however far it had gone (canary on #1350).
-			await drag(-240);
-			const both = (type, dx) =>
-				cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [{ id: 0, x: x - 240 + dx, y }, { id: 1, x: x - 100 + dx, y: y - 10 }] });
-			await both('touchStart', 0);
-			await both('touchMove', -10);
-			await touch('touchEnd');
-			await sprungBack();
-			assert.equal(await page.locator('.echo').count(), echoes, 'a pull with a second finger on it cleared the scrollback');
-
-			// 2. From rest at the end, past the threshold: bright, and the lift clears the scrollback and not the data.
-			// The two fingers scrolled the strip off its end; a pull starts only from rest there.
-			await roll.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
-			await page.waitForFunction(() => {
-				const el = document.querySelector('.prompt-bar .roll');
-				return el.scrollLeft + el.clientWidth >= el.scrollWidth - 2;
-			});
-			await drag(-240);
-			assert.ok((await shown()).bright, 'not bright past the threshold');
-			await touch('touchEnd');
-			await page.waitForFunction(() => !document.querySelector('.echo'));
-			assert.equal(await page.locator(`${BAR} .group`).count(), 0, 'the strip still holds commands');
-			assert.equal((await app.run(['tail'])).stdout, tail, 'clearing the scrollback changed the data');
-			await sprungBack();
-
-			// Reduced motion: no spring, and the × is there, bright, at the threshold or not at all.
-			await page.emulateMedia({ reducedMotion: 'reduce' });
-			await commands();
-			await drag(-160);
-			assert.equal((await shown()).pulled, false, 'reduced motion pulled the strip short of the threshold');
-			await touch('touchEnd');
-			await drag(-240);
-			const still = await shown();
-			assert.ok(still.whole && still.bright, `reduced motion: the × is not shown bright past the threshold: ${JSON.stringify(still)}`);
-			await touch('touchEnd');
-			await page.waitForFunction(() => !document.querySelector('.echo'));
-
-			// A keyboard: focused, the × is shown, and pressed, it clears.
-			await commands();
-			await page.locator(`${BAR} .clear-strip`).focus();
-			assert.ok((await shown()).whole, 'focused, the × is not shown');
-			await page.keyboard.press('Enter');
-			await page.waitForFunction(() => !document.querySelector('.echo'));
-			await sprungBack();
-			await cdp.detach();
-			assert.deepEqual(app.errors, []);
-		}, PHONE);
-	});
-
-	// vividn, 2026-12-01: «cancelling that by dragging back to the right, does not
-	// behave well. The animation and disappearance of the clear icon should
-	// directly mirror its emergence» (da-t4gsy).
-	test('a pull brought back right goes back along the path it came out: at each distance the × and the strip stand as they did going out, and the strip scrolls only once it is back', async () => {
+	// vividn, 2026-12-14: «Let's change the swipe left to clear functionality … Instead on the right hand
+	// side, always visible, let's have two buttons in a single column: Open CLI … and Clear (with the X
+	// Icon)» (da_cbk4t21n). So a pull past the newest clears nothing, and Clear does, never the data.
+	test('Clear, under Open CLI at the input row\'s right end, clears the scrollback and not the data; a pull past the newest clears nothing', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			for (const line of ['occur coffee', 'occur water', 'occur tea', 'occur toast', 'occur juice']) await app.submit(line);
+			assert.ok((await strip(page)).atEnd, 'the strip is not at its newest end');
+			const tail = (await app.run(['tail'])).stdout;
 			const echoes = await page.locator('.echo').count();
+
 			const roll = page.locator(`${BAR} .roll`);
-			await page.waitForFunction(() => {
-				const el = document.querySelector('.prompt-bar .roll');
-				return el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 && !el.querySelector('.track').getAnimations().length;
-			});
 			const box = await roll.boundingBox();
 			const [x, y] = [box.x + box.width - 30, box.y + box.height / 2];
 			const cdp = await page.context().newCDPSession(page);
 			const touch = (type, dx) =>
 				cdp.send('Input.dispatchTouchEvent', { type, touchPoints: dx === undefined ? [] : [{ id: 0, x: x + dx, y }] });
-			/** The ×'s box and circle, the strip's offset and scroll, two frames on. */
-			const shown = () =>
-				page.evaluate(async () => {
-					await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-					const button = document.querySelector('.prompt-bar .clear-strip');
-					const pull = button.parentElement.getBoundingClientRect();
-					const b = button.getBoundingClientRect();
-					const el = button.parentElement.querySelector('.roll');
-					const r = el.getBoundingClientRect();
-					const round = (n) => Math.round(n * 10) / 10;
-					return {
-						left: round(b.left - pull.left),
-						right: round(b.right - pull.left),
-						size: round(button.querySelector('span').getBoundingClientRect().width),
-						opacity: round(Number(getComputedStyle(button).opacity) * 100) / 100,
-						bright: button.classList.contains('bright'),
-						offset: round(r.right - pull.right),
-						// Not covered by the strip, which is opaque over it.
-						clear: r.right <= b.left + 0.5,
-						scroll: Math.round(el.scrollLeft)
-					};
-				});
-			const steps = [-20, -40, -60, -80, -100, -120, -140, -160, -180, -200, -220, -240, -260];
 			await touch('touchStart', 0);
-			const start = await shown();
-			const out = {};
-			for (const dx of steps) {
-				await touch('touchMove', dx);
-				out[dx] = await shown();
-			}
-			assert.ok(out[-260].bright, `not bright past the threshold: ${JSON.stringify(out[-260])}`);
-			const near = (a, b) => Math.abs(a - b) <= 1;
-			// In the same touch, partway back and out again: it shrinks as it grew, then grows and brightens again.
-			for (const dx of [-160, -80]) await touch('touchMove', dx);
-			const partway = await shown();
-			assert.ok(near(partway.size, out[-80].size) && !partway.bright, `back at 80px it is not as it was: ${JSON.stringify(partway)}`);
-			for (const dx of [-160, -240, -260]) await touch('touchMove', dx);
-			const again = await shown();
-			assert.ok(again.bright && near(again.size, out[-260].size), `pulled out again past the threshold, not as it was: ${JSON.stringify(again)}`);
-			for (const dx of [...steps.slice(0, -1).reverse(), 0]) {
-				await touch('touchMove', dx);
-				const back = await shown();
-				const was = dx === 0 ? start : out[dx];
-				const same =
-					near(back.left, was.left) && near(back.right, was.right) && near(back.size, was.size) &&
-					Math.abs(back.opacity - was.opacity) <= 0.02 && back.bright === was.bright && near(back.offset, was.offset) && back.clear;
-				assert.ok(same, `at ${dx} coming back the × or the strip is not where it was going out: back ${JSON.stringify(back)}, out ${JSON.stringify(was)}`);
-				assert.equal(back.scroll, start.scroll, `the strip scrolled at ${dx}, before the pull was back`);
-			}
-			// Past where it began, the strip scrolls as any swipe does, and the pull is over.
-			for (const dx of [20, 60, 120]) await touch('touchMove', dx);
-			const past = await shown();
-			assert.ok(past.scroll < start.scroll - 40, `past where it began, the strip did not scroll: ${JSON.stringify(past)}`);
-			assert.ok(past.offset === 0 && past.opacity === 0, `past where it began, the pull is not over: ${JSON.stringify(past)}`);
-			// Brought back, a lift clears nothing.
+			for (let i = 1; i <= 10; i += 1) await touch('touchMove', -30 * i);
 			await touch('touchEnd');
-			await shown();
-			assert.ok((await page.locator('.echo').count()) >= echoes, 'a pull brought back cleared the scrollback');
 			await cdp.detach();
+			assert.equal(await page.locator('.echo').count(), echoes, 'a pull past the newest cleared the scrollback');
+
+			const ends = await page.locator(`${BAR} .section.input .ends .end`).evaluateAll((els) =>
+				els.map((el) => ({ name: el.getAttribute('aria-label'), text: el.innerText.replace(/\s+/g, ''), box: el.getBoundingClientRect().toJSON() }))
+			);
+			// A phone's row shows the icons alone, named by their labels (vremya on #2581).
+			assert.deepEqual(ends.map((e) => [e.name, e.text]), [['Open CLI', '\u2191'], ['Clear', '\u00d7']]);
+			for (const e of ends) assert.ok(e.box.width >= 24 && e.box.height >= 24, `${e.name} is not a 24px target: ${JSON.stringify(e.box)}`);
+			assert.ok(Math.abs(ends[0].box.left - ends[1].box.left) <= 0.5 && ends[0].box.bottom <= ends[1].box.top, `not one column: ${JSON.stringify(ends)}`);
+			const row = await page.locator(`${BAR} .section.input`).boundingBox();
+			assert.ok(row.x + row.width - ends[0].box.right < 20, `not at the row's right end: ${JSON.stringify([row, ends[0].box])}`);
+
+			await page.getByRole('button', { name: 'Clear' }).click();
+			await page.waitForFunction(() => !document.querySelector('.echo'));
+			assert.equal(await page.locator(`${BAR} .group`).count(), 0, 'the strip still holds commands');
+			assert.equal((await app.run(['tail'])).stdout, tail, 'clearing the scrollback changed the data');
+			assert.ok(await page.getByRole('button', { name: 'Clear' }).isDisabled(), 'Clear with nothing to clear is not disabled');
 			assert.deepEqual(app.errors, []);
 		}, PHONE);
 	});
@@ -894,13 +717,13 @@ describe('the output is a strip of commands, the newest at the right', () => {
 	// also do vertical type panning … THis also has a tendency to then freeze the clear thing into an unusable
 	// half state. The clear should always release back to nothing if it wasn't activated. please lock
 	// scrolling on the output section to one axis» (da-868fq).
-	test('one axis per touch on the output section: across never moves the bar, up or down never scrolls the strip or pulls, and every touch leaves the × at nothing', async () => {
+	test('one axis per touch on the output section: across never moves the bar, and up or down never scrolls the strip', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			for (const line of ['occur coffee', 'occur water', 'occur tea', 'occur toast', 'occur juice']) await app.submit(line);
 			const echoes = await page.locator('.echo').count();
 			const roll = page.locator(`${BAR} .roll`);
-			/** The strip at rest at its newest end, as a pull starts from, or `back` px short of it. */
+			/** The strip at rest at its newest end, or `back` px short of it. */
 			const place = async (back = 0) => {
 				await roll.evaluate((el, back) => el.scrollTo({ left: el.scrollWidth - el.clientWidth - back }), back);
 				await page.waitForFunction((back) => {
@@ -914,31 +737,21 @@ describe('the output is a strip of commands, the newest at the right', () => {
 			const cdp = await page.context().newCDPSession(page);
 			const touch = (type, dx = 0, dy = 0) =>
 				cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ id: 0, x: x + dx, y: y + dy }] });
-			/** Where the bar's top is, the strip's scroll and offset, and how far out the × is, two frames on. */
+			/** Where the bar's top is, and the strip's scroll, two frames on. */
 			const shown = () =>
 				page.evaluate(async () => {
 					await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
 					const bar = document.querySelector('.prompt-bar');
 					const el = bar.querySelector('.roll');
-					const button = bar.querySelector('.clear-strip');
-					return {
-						top: Math.round(bar.getBoundingClientRect().top),
-						scroll: el && Math.round(el.scrollLeft),
-						offset: el && getComputedStyle(el).transform,
-						opacity: button && Number(getComputedStyle(button).opacity),
-						bright: button?.classList.contains('bright')
-					};
+					return { top: Math.round(bar.getBoundingClientRect().top), scroll: el && Math.round(el.scrollLeft) };
 				});
-			const nothing = (s) => s.offset === 'none' && s.opacity === 0 && !s.bright;
 			const rest = await shown();
-			assert.ok(nothing(rest), `at rest the × is out: ${JSON.stringify(rest)}`);
-			/** The touch over, the page at rest: the bar where it began, and the × at nothing. */
+			/** The touch over, the page at rest: the bar where it began. */
 			const over = async (what) => {
 				await touch('touchEnd');
 				await rested(page, page.locator(BAR));
 				const s = await shown();
 				assert.equal(s.top, rest.top, `${what}: the bar moved: ${JSON.stringify(s)}`);
-				assert.ok(nothing(s), `${what}: the × is not back at nothing: ${JSON.stringify(s)}`);
 			};
 
 			// 1. Across, the strip scrolling, then down past SLOP and on: the bar stays.
@@ -949,18 +762,7 @@ describe('the output is a strip of commands, the newest at the right', () => {
 			assert.equal((await shown()).top, rest.top, 'a sideways drag drifting down moved the bar');
 			await over('across, then down');
 
-			// 2. A pull out, then the touch turning up or down: the bar stays, and the × goes back to nothing.
-			for (const dy of [60, -60]) {
-				await place();
-				await touch('touchStart');
-				for (const dx of [-12, -40, -80, -120]) await touch('touchMove', dx);
-				assert.ok((await shown()).opacity > 0, 'the pull did not come out');
-				for (const step of [12, 24, 40, 60]) await touch('touchMove', -120, Math.sign(dy) * step);
-				assert.equal((await shown()).top, rest.top, `a pull turning ${dy > 0 ? 'down' : 'up'} moved the bar`);
-				await over(`a pull turning ${dy > 0 ? 'down' : 'up'}`);
-			}
-
-			// 3. Down first, then across either way: the strip neither scrolls nor pulls. Down, since up lifts
+			// 2. Down first, then across either way: the strip does not scroll. Down, since up lifts
 			// the bar past the notch, where the log stands for the strip (da-6lqa6); by less than a detent,
 			// so the bar comes back to the row and the next touch starts where this one did.
 			await place();
@@ -971,21 +773,10 @@ describe('the output is a strip of commands, the newest at the right', () => {
 				await touch('touchMove', dx, 16);
 				const s = await shown();
 				assert.equal(s.scroll, before, `a downward drag drifting to ${dx} scrolled the strip: ${JSON.stringify(s)}`);
-				assert.ok(nothing(s), `a downward drag drifting to ${dx} pulled: ${JSON.stringify(s)}`);
 			}
 			await over('down, then across');
 
-			// 4. After all of them, the next pull starts from nothing, grows, and a lift short of bright clears nothing.
-			await place();
-			await touch('touchStart');
-			await touch('touchMove', -40);
-			const short = await shown();
-			await touch('touchMove', -120);
-			const further = await shown();
-			assert.ok(short.opacity > 0 && short.opacity < further.opacity && !further.bright, `the next pull did not start from nothing: ${JSON.stringify([short, further])}`);
-			await over('the next pull');
-			// At least as many: scrolled back, older commands mount (da-qua5g).
-			assert.ok((await page.locator('.echo').count()) >= echoes, 'a touch that never went bright cleared the scrollback');
+			assert.ok((await page.locator('.echo').count()) >= echoes, 'a touch cleared the scrollback');
 			await cdp.detach();
 			assert.deepEqual(app.errors, []);
 		}, PHONE);

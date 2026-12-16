@@ -147,42 +147,40 @@ test('a fling: the bar is at the full screen within 250ms of the lift', async ()
 	}, PHONE);
 });
 
-test('a swipe down drifting left moves the bar, and never pulls the strip off the ×', async () => {
+test('a swipe down drifting left moves the bar, and never slides the strip', async () => {
 	await withApp(async (app) => {
 		const { page } = app;
 		const at = await atTheRow(app);
 		const shown = () => page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.shell')).getPropertyValue('--shown')));
 		const row = await shown();
 		const cdp = await page.context().newCDPSession(page);
-		// Every frame of the drag: the strip's sideways offset, and the ×'s opacity.
+		// Every frame of the drag: the strip's sideways scroll from where it began.
 		await page.evaluate(() => {
-			const seen = (window.__drift = { slid: 0, opacity: 0 });
+			const from = document.querySelector('.prompt-bar .roll')?.scrollLeft ?? 0;
+			const seen = (window.__drift = { slid: 0 });
 			const frame = () => {
 				if (window.__drift !== seen) return;
 				const roll = document.querySelector('.prompt-bar .roll');
-				const clear = document.querySelector('.prompt-bar .clear-strip');
-				if (roll) seen.slid = Math.max(seen.slid, Math.abs(new DOMMatrix(getComputedStyle(roll).transform).m41));
-				if (clear) seen.opacity = Math.max(seen.opacity, Number(getComputedStyle(clear).opacity));
+				if (roll) seen.slid = Math.max(seen.slid, Math.abs(roll.scrollLeft - from));
 				requestAnimationFrame(frame);
 			};
 			requestAnimationFrame(frame);
 		});
 		await touchDrag(cdp, at, { x: -4, y: 6 }, 10, { lift: false });
 		// The bar where the held finger put it (46px open of the row's 106, so the
-		// strip is still drawn), and any slide of the strip or fade of its × the
-		// drag began run out: both in the strip's `.pull`. Not the whole bar, whose
-		// tab word fades for ACTION_MS after the last command (#lib/bar.ts).
-		await rested(page, page.locator('.prompt-bar .pull'));
+		// strip is still drawn), and anything the drag began in the strip run out.
+		// Not the whole bar, whose tab word fades for ACTION_MS after the last
+		// command (#lib/bar.ts).
+		await rested(page, page.locator('.prompt-bar .roll'));
 		const held = await shown();
 		const seen = await page.evaluate(() => {
-			const { slid, opacity } = window.__drift;
+			const { slid } = window.__drift;
 			window.__drift = null;
-			return { slid, opacity };
+			return { slid };
 		});
 		await liftFinger(cdp);
 		assert.ok(held < row - 20, `the swipe down did not move the bar: ${held}px of ${row}`);
 		assert.equal(seen.slid, 0, `the strip slid ${seen.slid}px sideways under a swipe down`);
-		assert.equal(seen.opacity, 0, 'the × came out under a swipe down');
 		assert.deepEqual(app.errors, []);
 	}, PHONE);
 });

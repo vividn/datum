@@ -74,7 +74,7 @@ Modify mode's toolbar, over the tabs and the command line, holds the rest: the l
 
 The bar's lower row is the command line: the database's mark, the clock, **❯**, and the box you type in. Enter runs what you typed; ↑ and ↓ walk back through what you ran. **❯** slides the commands up over the bar, a round button each, and again puts them away.
 
-Above the box is what the last command answered. Drag the bar up past it for the whole history, oldest first, and down to close it; the tab at its right edge opens and closes the answer, and PageUp and PageDown do the same from the box. **close history**, at the foot of the history, or a swipe down at its top, goes back to one row.
+Above the box is what the last command answered. Drag the bar up past it for the whole history, oldest first, and down to close it; the tab at its right edge opens and closes the answer, and PageUp and PageDown do the same from the box. At the row's right end, **Open CLI** opens the whole history and, open, reads **Close CLI** and goes back to one row, as a swipe down at its top does; **Clear** under it takes the commands off the screen, never your data.
 
 A widget you tap puts **pills** in the box: a time (the next entry is logged then, not now), a length, the entries you selected, or a field the widgets narrow to. Tap a pill to take it away; its lock keeps it for the next command, and after a reload. Escape takes away the pills, then the locked ones, then what you typed.
 

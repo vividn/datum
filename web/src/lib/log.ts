@@ -126,7 +126,7 @@ export const logHeight = derived([opened, lifted], ([r, l]) => (l ? r : 0));
 /** The output section is open. */
 export const output = derived([opened, outH], ([r, o]) => r >= o - 0.5 && o > 0);
 
-/** The log is showing at all: `close history` is up and Escape closes. */
+/** The log is showing at all: the bar's button reads Close CLI and Escape closes. */
 export const inLog = derived(logHeight, (h) => h > 0.5);
 
 /**
@@ -354,6 +354,9 @@ export function settle(up: boolean, speed = 0): void {
 
 /** PageUp on the box (da-pnxug): closed opens the row, the row goes full; `closeLog` is PageDown. */
 export const raise = (): void => glide(get(output) ? maxReveal() : out());
+
+/** The bar's Open CLI (da_cbk4t21n): the whole history, as a swipe up to the top. */
+export const openLog = (): void => glide(maxReveal());
 
 /** Open at least as far as the output — a tap on a failure's `ERROR`. */
 export const openOutput = (): void => {

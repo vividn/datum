@@ -16,8 +16,8 @@
 //    still at the foot of the page;
 // 2. no other gesture moves it: a wheel over a pane, a drag that starts on
 //    a pane, and a drag on the bar too small to be one;
-// 3. `close history` is pinned to the foot of the log, on screen however
-//    long the history is, and Escape does the same thing;
+// 3. the bar's Open CLI opens it and, in the same place, Close CLI closes
+//    it, and Escape does the same thing;
 // 4. the bar is still the bar with the log open: a tap on the box still
 //    focuses it, the mark's menu still opens, and a command run then lands
 //    at the FOOT of the history.
@@ -104,7 +104,8 @@ const where = (page) =>
 			input: box('.prompt-bar .section.input'),
 			out: box('.prompt-bar .section.output'),
 			log: box('.log'),
-			top: box('.log .top'),
+			cli: box('.prompt-bar .ends .end'),
+			clear: box('.prompt-bar .ends .end:last-child'),
 			main: box('main'),
 			shown: px('--shown'),
 			height: px('--log-height'),
@@ -232,7 +233,6 @@ describe('the bar is the way in', () => {
 
 			const rest = await where(page);
 			assert.equal(rest.height, 0, 'the log was open before anything pulled it');
-			assert.equal(rest.top, null, '`close history` shows while the dashboard does');
 
 			// Far enough to pass the notch: up past it is the full screen.
 			await dragBy(page, BAR, -900);
@@ -713,10 +713,12 @@ describe('a fling keeps going', () => {
 });
 
 describe('the way back', () => {
-	// At the foot of the LOG, just over the output section: the log is above
-	// the bar now (da-mwp4m), and its foot is the nearest the history comes
-	// to the input — on screen however long the history is.
-	test('`close history` is pinned to the foot of the log, and restores the bar’s place', async () => {
+	// vividn, 2026-12-14: «two buttons in a single column: Open CLI (with an up
+	// arrow icon), and Clear (with the X Icon). The Open CLI button opens the REPL
+	// history (like swiping up does). With the REPL history open, keep these two
+	// buttons exactly where they were when it was closed, but change the "Open
+	// CLI" button to be "Close CLI" with a down arrow icon» (da_cbk4t21n).
+	test('Open CLI opens the whole history, and Close CLI, where it stood, closes it', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			// A history long enough that its end is nowhere near the screen.
@@ -724,33 +726,30 @@ describe('the way back', () => {
 			await app.submit('occur coffee');
 			await app.idle();
 
-			await dragBy(page, BAR, -240);
+			const rest = await where(page);
+			const open = page.locator('.prompt-bar .ends .end').first();
+			assert.equal(await open.getAttribute('aria-label'), 'Open CLI');
+			assert.equal((await open.innerText()).trim(), '\u2191');
+			await open.click();
 			await settled(page);
-
 			const deep = await where(page);
-			assert.ok(deep.top, '`close history` is not on the page');
-			// ITS NAME, not only its box. vividn, 2026-09-21: "let's change
-			// 'return to top' with 'close history'". Every other claim in this
-			// file reaches the button by its class, so the words themselves
-			// were pinned nowhere and a rename back would have passed in
-			// silence — vremya, re-driving the head, could only confirm them by
-			// reading the source and asked for a test instead.
-			assert.equal(await page.locator('.log .top').innerText(), 'close history');
-			assert.ok(
-				deep.log.bottom - deep.top.bottom < 40 && deep.top.bottom <= deep.log.bottom,
-				`the button's foot is ${deep.log.bottom - deep.top.bottom}px over the log's`
-			);
-			assert.ok(deep.top.height >= 24, `the button is ${deep.top.height}px tall`);
+			assert.ok(deep.height > 0 && Math.abs(deep.log.top - deep.pages.top) <= 1, `Open CLI opened the log ${deep.height}px, to ${deep.log.top}`);
+			assert.equal(await open.getAttribute('aria-label'), 'Close CLI');
+			assert.equal((await open.innerText()).trim(), '\u2193');
+			for (const b of ['cli', 'clear'])
+				for (const side of ['top', 'left', 'bottom', 'right'])
+					assert.ok(Math.abs(deep[b][side] - rest[b][side]) <= 0.5, `the ${b} button's ${side} moved from ${rest[b][side]} to ${deep[b][side]}`);
 
-			await page.locator('.log .top').click();
+			await open.click();
 			await settled(page);
 			const back = await where(page);
-			// Its normal place: the foot of the bar on the foot of the page.
+			assert.equal(back.height, 0, 'Close CLI left the log open');
 			assert.ok(
 				Math.abs(back.bar.bottom - back.pages.bottom) <= 1,
 				`the bar's foot came back to ${back.bar.bottom}, the page ends at ${back.pages.bottom}`
 			);
-			assert.equal(back.top, null, 'the button stayed after the return');
+			assert.equal(await open.getAttribute('aria-label'), 'Open CLI');
+			assert.equal(await page.locator('.log .top').count(), 0, 'a `close history` is still drawn');
 			assert.deepEqual(app.errors, []);
 		}, PHONE);
 	});
@@ -1159,15 +1158,13 @@ describe('the three states and the full screen', () => {
 		});
 	});
 
-	test('the button between the history and the input collapses full to the row', async () => {
+	test('Close CLI collapses full to the row', async () => {
 		await phone(async (app) => {
 			const { page } = app;
 			await app.submit('occur coffee');
 			await dragBy(page, BAR, -900);
 			assert.equal(await state(page), 'full');
-			const { top, input } = await where(page);
-			assert.ok(top.bottom <= input.top && input.top - top.bottom < 40, `the button ends ${input.top - top.bottom}px over the input`);
-			await page.locator('.log .top').click();
+			await page.getByRole('button', { name: 'Close CLI' }).click();
 			assert.equal(await state(page), 'row');
 			assert.deepEqual(app.errors, []);
 		});
@@ -1283,7 +1280,7 @@ describe('the three states and the full screen', () => {
 	// The close is the open played backward (da-jzvrp). vividn, 2026-11-06:
 	// «The closing animation is not as nice. It should basically just be the
 	// reverse. Also as fast, and having the entires then reanimate themselves
-	// in a horizontal line». So each way of closing — `close history`, a wheel
+	// in a horizontal line». So each way of closing — Close CLI, a wheel
 	// up at the top, a finger swiping down from it — flows each command the log
 	// and the strip both show from its line to its place in the row, over
 	// `FLOW_MS` (#lib/log.ts), and the log stands on its foot as it shrinks:
@@ -1308,7 +1305,7 @@ describe('the three states and the full screen', () => {
 					return at;
 				}, boxes);
 			const ways = {
-				'close history': () => page.locator('.log .top').click(),
+				'Close CLI': () => page.getByRole('button', { name: 'Close CLI' }).click(),
 				'a wheel up at the top': () => wheelOver(page, '.log', -120),
 				'a swipe down from the top': async () => {
 					const box = await page.locator('.log').boundingBox();

@@ -36,10 +36,8 @@
 	boot: until then nobody has ever seen this box, and a scrollback
 	rendered twice on every command is a cost paid for nothing.
 
-	`close history` is PINNED TO THE BOTTOM OF THE BOX, just over the output
-	section — vividn, 16:25, of the name it had then: "yes, return to top is
-	pinned at the bottom". A history can be thousands of entries long, and a
-	control at the end of one is a control nobody can reach.
+	Its way back down is the bar's Close CLI (da_cbk4t21n), Escape, or one
+	more scroll up at its top.
 -->
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
@@ -110,18 +108,14 @@
 	});
 </script>
 
-<!-- `inert` is for the CLI widget inside: `close history` is already out of the
-     DOM until the log is reached, and a scrollback nobody can see must not
-     be in the Tab order either (canary on PR #46). -->
+<!-- `inert` is for the CLI widget inside: a scrollback nobody can see must
+     not be in the Tab order (canary on PR #46). -->
 <!-- The touch handlers only watch a scroll for its overscroll; Escape and
-     `close history` are the keyboard's way back. -->
+     the bar's Close CLI are the keyboard's way back. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="log" class:reached={$inLog} class:full={$full} inert={!$inLog} {onwheel} {ontouchstart} {ontouchmove}>
 	{#if $armed}
 		<CliScrollback bare skip={$lifted ? 0 : skip} lines bind:body />
-	{/if}
-	{#if $inLog}
-		<button type="button" class="top" onclick={closeLog}>close history</button>
 	{/if}
 </div>
 
@@ -143,14 +137,12 @@
 		background: var(--page);
 	}
 
-	/* And at the foot for `close history`, so the newest line is never under it.
-	   A history shorter than the box stands on that foot, as a terminal's last
+	/* A history shorter than the box stands on its foot, as a terminal's last
 	   answer stands on the prompt: the newest next to the input from the first
 	   pixel of a pull, and the rows before it over it (da-6lqa6). */
 	.log.reached :global(.body) {
 		display: flex;
 		flex-direction: column;
-		padding-bottom: 2.75rem;
 	}
 
 	.log.reached :global(.body > :first-child) {
@@ -160,27 +152,5 @@
 	.log :global(section.pane) {
 		flex: 1;
 		min-width: 0;
-	}
-
-	.top {
-		position: absolute;
-		left: 50%;
-		bottom: 0.6rem;
-		transform: translateX(-50%);
-		z-index: 2;
-		min-height: 24px;
-		padding: 0.25rem 0.9rem;
-		background: var(--ground);
-		border: 1px solid var(--accent);
-		border-radius: 999px;
-		color: var(--accent-bright);
-		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-		font-size: 0.8rem;
-		cursor: pointer;
-	}
-
-	.top:hover,
-	.top:focus-visible {
-		background: color-mix(in srgb, var(--accent) 18%, transparent);
 	}
 </style>
