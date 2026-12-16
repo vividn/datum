@@ -19,7 +19,14 @@ const LET_GO: Duration = Duration::from_secs(10);
 
 /// What lies beside a database and is no part of it: locks, held by what has
 /// it open, and the socket a `sync run` serves.
-const RUNTIME: &[&str] = &[".joining", ".writing", ".applying", ".sync", ".spool.lock"];
+const RUNTIME: &[&str] = &[
+    ".joining",
+    ".writing",
+    ".applying",
+    ".sync",
+    ".sync.lock",
+    ".spool.lock",
+];
 
 pub fn rename(new: &str, cli_db: Option<&str>) -> Result<()> {
     let from = config::locate_db(cli_db).context("Cannot determine data directory")?;

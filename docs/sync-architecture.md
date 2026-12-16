@@ -190,7 +190,9 @@ Bare `sync` on a copy a `sync run` serves dials nothing itself: it connects to
 the run's socket beside the database, `<db>.sync`, and the run dials every
 member at once and answers each session's line, so the endpoint key is bound
 once and the traffic is not doubled; with no run listening it dials as before
-(da-tltjj).
+(da-tltjj). A run holds `<db>.sync.lock` while it serves, so a second run on
+the copy is refused, and only a socket left with the lock free, a killed run's,
+is replaced (da_hzgdb4vp).
 
 A person waits on that bare `sync`, so either way its dial reaches a member in
 5 s or calls it offline (`Asked` in the wire crate, da-75rbi), counting from

@@ -1533,24 +1533,46 @@ fn push<'a>(
     })
 }
 
-/// `sync run`'s socket for [`asks`], gone with it. One left by a run that
-/// was killed refuses a connection, and is replaced.
-struct Asks(tokio::net::UnixListener, std::path::PathBuf);
+/// `sync run`'s socket for [`asks`], gone with it, and its lock on
+/// `<db>.sync.lock`, held while it runs: a second run on the copy is refused,
+/// and a socket found with the lock free is a killed run's, and is replaced.
+struct Asks {
+    listener: tokio::net::UnixListener,
+    path: std::path::PathBuf,
+    _lock: Option<File>,
+}
 
 impl Asks {
     /// Where it cannot listen, `datum sync` dials as it would without it.
-    fn listen(db: &Db) -> Option<Self> {
-        let path = asks(db)?;
+    fn listen(db: &Db) -> Result<Option<Self>> {
+        let Some(path) = asks(db) else {
+            return Ok(None);
+        };
+        let mut lock = path.clone().into_os_string();
+        lock.push(".lock");
+        // Where the filesystem has no locks, none is held.
+        let lock = File::options().create(true).append(true).open(lock).ok();
+        let lock = match lock.as_ref().map(File::try_lock) {
+            Some(Ok(())) => lock,
+            Some(Err(TryLockError::WouldBlock)) => {
+                bail!("another `datum sync run` serves this copy already")
+            }
+            _ => None,
+        };
         let _ = std::fs::remove_file(&path);
         match tokio::net::UnixListener::bind(&path) {
-            Ok(listener) => Some(Asks(listener, path)),
+            Ok(listener) => Ok(Some(Asks {
+                listener,
+                path,
+                _lock: lock,
+            })),
             Err(e) => {
                 eprintln!(
                     "{} not taking asks to sync at {}: {e}",
                     now(),
                     path.display()
                 );
-                None
+                Ok(None)
             }
         }
     }
@@ -1558,7 +1580,7 @@ impl Asks {
 
 impl Drop for Asks {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.1);
+        let _ = std::fs::remove_file(&self.path);
     }
 }
 
@@ -1567,7 +1589,7 @@ async fn ask(
     asks: &Option<Asks>,
 ) -> std::io::Result<(tokio::net::UnixStream, tokio::net::unix::SocketAddr)> {
     match asks {
-        Some(asks) => asks.0.accept().await,
+        Some(asks) => asks.listener.accept().await,
         None => std::future::pending().await,
     }
 }
@@ -1601,6 +1623,8 @@ const YIELD: Duration = Duration::from_millis(250);
 /// `up` is told the address it serves at (as JSON), once it has bound.
 pub fn run(db: &Db, up: impl Fn(String), stop: impl Fn() -> Result<()>) -> Result<()> {
     runtime()?.block_on(async {
+        // Before its bind: a second run would bind the same key (da_hzgdb4vp).
+        let asks = Asks::listen(db)?;
         let ep = bind(db).await?;
         up(serde_json::to_string(&ep.addr())?);
         db.conn().busy_timeout(YIELD)?;
@@ -1611,7 +1635,6 @@ pub fn run(db: &Db, up: impl Fn(String), stop: impl Fn() -> Result<()>) -> Resul
             eprintln!("{} held the write lock {:.1} s: {what}", now(), held.as_secs_f64())
         });
         let store = &DbStore::new(db);
-        let asks = Asks::listen(db);
         eprintln!("datum sync run: {} is up; Ctrl-C to stop", short(&ep.id().to_string()));
         let mut sessions: FuturesUnordered<Session> = FuturesUnordered::new();
         // Per peer, the vector last pushed to it, and when to retry a failed

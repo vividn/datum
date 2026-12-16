@@ -78,6 +78,30 @@ fn sync_asks_the_run_serving_its_copy_and_binds_nothing_of_its_own() {
     assert!(a.has("swim"));
 }
 
+/// A second `sync run` on a copy one serves is refused before it binds
+/// anything, and leaves the first's socket answering asks (da_hzgdb4vp).
+#[test]
+fn a_second_run_on_a_copy_is_refused_and_leaves_the_first_taking_asks() {
+    let (a, b) = paired();
+    let _a_runs = a.serve(&["sync", "run"]);
+    let _b_runs = b.serve(&["sync", "run"]);
+    let socket = PathBuf::from(format!("{}.sync", b.db().display()));
+    eventually("b's run taking asks", || socket.exists());
+
+    let said = b.fails(&["sync", "run"], "");
+    assert!(said.contains("serves this copy already"), "{said}");
+    assert!(socket.exists(), "the first run's socket stays");
+    b.ok(&["occur", "walk"]);
+    let out = b.run(&["sync"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(
+        err.contains("this copy's sync daemon is syncing it"),
+        "{err}"
+    );
+    assert!(a.has("walk"));
+}
+
 /// An ask the member refuses as busy applying a session the run dialed it
 /// waits that session out and dials again, so `datum sync` says this one
 /// verified, not that none synced (da-sdrol, as da-221fe for one served).
