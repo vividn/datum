@@ -207,7 +207,7 @@
 		<span class="big" style:color={e.color}>{e.symbol}</span>
 		<span>
 			<span class="name">{e.field}</span>
-			<span class="kind">{k.glyph} {k.what}: {k.line}</span>
+			<span class="kind">{k.glyph} {k.label}: {k.line}</span>
 		</span>
 	</div>
 	<p>{e.shows}</p>

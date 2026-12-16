@@ -25,6 +25,7 @@
 	import { TAIL } from '#lib/panes.ts';
 	import { pressWithPills } from './engine.js';
 	import { openPlace } from './shell.js';
+	import { verbOfKind } from '#lib/track.ts';
 
 	let { button, about, epoch = 0, onback }: { button: FieldButton; about: string; epoch?: number; onback: () => void } = $props();
 
@@ -51,7 +52,7 @@
 	const logs = $derived.by((): { label: string; argv: string[]; color?: string }[] => {
 		if (kind === 'on/off') return [{ label: 'ON', argv: ['on', field] }, { label: 'OFF', argv: ['off', field] }];
 		if (button.shape.kind === 'change') return button.shape.states.map((s) => ({ label: s, argv: ['change', field, typedState(button, s)], color: button.stateColors[s] }));
-		return [{ label: kind === 'allday' ? 'ALL DAY' : kind.toUpperCase(), argv: pressArgv(button) }];
+		return [{ label: verbOfKind(kind)?.label ?? kind, argv: pressArgv(button) }];
 	});
 
 	const CONFIGURE = [

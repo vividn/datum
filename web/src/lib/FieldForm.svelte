@@ -125,6 +125,7 @@
 		specArgv,
 		stateRows,
 		VERBS,
+		verbOfKind,
 		type Example,
 		type KeyRow,
 		type Place,
@@ -430,7 +431,7 @@
 	const draft = $derived(typed.trim());
 	const draftHint = $derived(draft === '' ? null : fieldNameHint(draft));
 	const draftFix = $derived(draftHint === null ? null : suggestFieldName(draft));
-	const glyphOf = (f: FieldButton) => f.glyph ?? VERBS.find((v) => v.what === f.shape.kind)?.glyph;
+	const glyphOf = (f: FieldButton) => f.glyph ?? verbOfKind(f.shape.kind)?.glyph;
 
 	/** A name entered: a field there is opens, a new one is this form's, and what it is is measured from it, so its × asks nothing. */
 	function enter(name = draft): void {
@@ -574,7 +575,7 @@
 						onclick={() => (verb = choice.verb)}
 					>
 						<span class="glyph">{choice.glyph}</span>
-						<span class="name">{choice.what}</span>
+						<span class="name">{choice.label}</span>
 						<span class="line">{choice.line}</span>
 					</button>
 				{/each}
@@ -822,7 +823,7 @@
 						<!-- The open tab says it in full above. -->
 					{:else if name === 'basics'}
 						<span class="mark" style:color={color || auto}>{symbol || kind?.glyph || '·'}</span>
-						{kind?.what ?? 'no kind yet'}{#if size}{' · '}{size}{/if}
+						{kind?.label ?? 'no kind yet'}{#if size}{' · '}{size}{/if}
 					{:else}
 						{summary[name]}
 					{/if}

@@ -38,12 +38,12 @@ test('every field alphabetical, its count and last entry; the line filters and r
 			await page.locator(`${W} button.row[data-field="reading"]`).waitFor();
 			assert.deepEqual(await rows.evaluateAll((all) => all.map((b) => b.dataset.field)), ['coffee', 'mood', 'reading']);
 			const about = (f) => page.locator(`${W} button.row[data-field="${f}"] .about`).innerText();
-			assert.equal(await about('coffee'), 'moment', 'a count shown before the tally read it');
+			assert.equal(await about('coffee'), 'MOMENT', 'a count shown before the tally read it');
 			await page.evaluate(() => window.__releaseTally());
 			await until(() => about('coffee'), (t) => /\d/.test(t));
 			// The kind, the count and how long ago the last was (a day and some hours, at the held clock).
-			assert.deepEqual((await about('coffee')).match(/^moment\D+(\d+)\D+(\d+)/)?.slice(1), ['2', '1']);
-			assert.deepEqual((await about('mood')).match(/^change\D+(\d+)\D+(\d+)/)?.slice(1), ['1', '1']);
+			assert.deepEqual((await about('coffee')).match(/^MOMENT\D+(\d+)\D+(\d+)/)?.slice(1), ['2', '1']);
+			assert.deepEqual((await about('mood')).match(/^CHANGE\D+(\d+)\D+(\d+)/)?.slice(1), ['1', '1']);
 
 			const front = () => page.evaluate(() => window.datum.layout.current().root.tabs[window.datum.layout.current().root.active].layout);
 			// Left once the strip has landed on setup: a leave mid-slide is undone by the slide's end.

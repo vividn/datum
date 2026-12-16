@@ -541,7 +541,7 @@ describe('the field widget', () => {
 				await tab(name).click();
 				assert.equal(await page.locator(PANEL).getAttribute('data-panel'), name);
 				assert.equal(await said(name), '');
-				assert.match(await said('basics'), /^▬\s*on\/off/);
+				assert.match(await said('basics'), /^▬\s*ON\/OFF/);
 				assert.equal(await summary('basics').locator('.mark').evaluate((m) => getComputedStyle(m).color), rgb('#3366cc'));
 			}
 
@@ -567,7 +567,7 @@ describe('the field widget', () => {
 			assert.deepEqual(await tabs(), ['basics', 'aliases']);
 			assert.deepEqual(await page.locator(`${PANEL} ul.data input.name`).evaluateAll((all) => all.map((i) => i.value)), ['title']);
 			await tab('aliases').click();
-			assert.match(await said('basics'), /^¢\s*record/);
+			assert.match(await said('basics'), /^¢\s*RECORD/);
 			await leaveField(page);
 			assert.deepEqual(app.errors, []);
 		});

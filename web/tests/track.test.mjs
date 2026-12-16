@@ -366,7 +366,7 @@ describe('in the app', () => {
 			const glyphs = await page.locator(`${MODAL} .verb .glyph`).allInnerTexts();
 			assert.deepEqual(glyphs.map((g) => g.trim()), VERBS.map((v) => v.glyph));
 			// Named as the tutorial's shapes tab names it, with its line beside it.
-			assert.deepEqual(await page.locator(`${MODAL} .verb .name`).allInnerTexts(), VERBS.map((v) => v.what));
+			assert.deepEqual(await page.locator(`${MODAL} .verb .name`).allInnerTexts(), VERBS.map((v) => v.label));
 			assert.deepEqual(await page.locator(`${MODAL} .verb .line`).allInnerTexts(), VERBS.map((v) => v.line));
 			// The states belong to the switch, and to nothing else.
 			assert.equal(await page.locator(`${MODAL} .states`).count(), 0);
@@ -464,7 +464,7 @@ describe('in the app', () => {
 			assert.equal(await page.locator(`${MODAL} .placement`).count(), 0, 'an all-day field has no lane to place');
 			// Nor a size beside its kind, which nothing here sets.
 			await page.locator(`${MODAL} [data-tab="data"]`).click();
-			assert.equal((await page.locator(`${MODAL} [data-summary="basics"]`).innerText()).trim(), '▤ all day');
+			assert.equal((await page.locator(`${MODAL} [data-summary="basics"]`).innerText()).trim(), '▤ ALL DAY');
 			await setupCommand(page);
 			await app.idle();
 			assert.equal(declared((await app.echoes()).at(-1)).spec.verb, 'allday');

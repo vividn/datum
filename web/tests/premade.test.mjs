@@ -222,7 +222,7 @@ describe('a first visit', () => {
 			await row(page, 'weight').click();
 			const weight = EXAMPLES.find((e) => e.field === 'weight');
 			await page.locator(`${PREVIEW} [data-preview="weight"]`).waitFor();
-			assert.match(await page.locator(`${PREVIEW} .kind`).innerText(), /● moment/);
+			assert.match(await page.locator(`${PREVIEW} .kind`).innerText(), /● MOMENT/);
 			assert.deepEqual(await page.locator(`${PREVIEW} [data-choice]`).allInnerTexts(), Object.keys(weight.choices));
 			// The day's weighing, its value printed above it while the label is shown.
 			const label = page.locator(`${PREVIEW} .band svg text.point-label`);

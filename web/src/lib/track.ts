@@ -32,6 +32,8 @@ export interface VerbChoice {
 	glyph: string;
 	/** The kind's name, the glossary's (AGENTS.md), the one a newcomer chooses by (da-fu29p), shared with the tutorial's games and docs/basics.md. */
 	what: string;
+	/** Its name as a label, in capitals wherever datum.day shows it (da_oixmsfvj); `what` stays the key. */
+	label: string;
 	/** What a field of this kind is, in a line, under its name: on the setup widget's kind buttons. */
 	line: string;
 }
@@ -41,12 +43,15 @@ export interface VerbChoice {
  * first, the smallest claim a field can make.
  */
 export const VERBS: VerbChoice[] = [
-	{ verb: 'occur', glyph: '●', what: 'moment', line: 'a single point in time (no state)' },
-	{ verb: 'start', glyph: '▬', what: 'on/off', line: 'on for a while, then off' },
-	{ verb: 'switch', glyph: '▨', what: 'change', line: 'one state until the next (custom states)' },
-	{ verb: 'add', glyph: '¢', what: 'record', line: 'keys and values, with no time' },
-	{ verb: 'allday', glyph: '▤', what: 'all day', line: 'one value for a whole day' }
+	{ verb: 'occur', glyph: '●', what: 'moment', label: 'MOMENT', line: 'a single point in time (no state)' },
+	{ verb: 'start', glyph: '▬', what: 'on/off', label: 'ON/OFF', line: 'on for a while, then off' },
+	{ verb: 'switch', glyph: '▨', what: 'change', label: 'CHANGE', line: 'one state until the next (custom states)' },
+	{ verb: 'add', glyph: '¢', what: 'record', label: 'RECORD', line: 'keys and values, with no time' },
+	{ verb: 'allday', glyph: '▤', what: 'all day', label: 'ALL DAY', line: 'one value for a whole day' }
 ];
+
+/** The kind a field's shape (`FieldKind['kind']`) or a stored verb names, by either spelling. */
+export const verbOfKind = (kind: string): VerbChoice | undefined => VERBS.find((v) => v.what === kind || v.verb === kind);
 
 /**
  * A field to start from (da-fu29p): one `[[example]]` of premade.toml, as

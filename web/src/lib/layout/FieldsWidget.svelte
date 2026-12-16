@@ -22,7 +22,7 @@
 	import { closePage, fieldPage, openPage } from '#lib/back.ts';
 	import { openField, previewed } from '#lib/fieldWidget.ts';
 	import { run } from '#lib/run.ts';
-	import { VERBS, type Example } from '#lib/track.ts';
+	import { VERBS, verbOfKind, type Example } from '#lib/track.ts';
 	import { fields } from './engine.js';
 	import FieldPage from './FieldPage.svelte';
 	import { read } from './SetupHome.svelte';
@@ -63,8 +63,8 @@
 		const last = Number.isNaN(at) ? '' : ` · ${ago(Math.max(0, (Date.now() - at) / 1000))} ago`;
 		return t ? `${t.count} ${t.count === 1 ? 'entry' : 'entries'}${last}` : '';
 	}
-	/** «on/off · 12 entries · 3 h ago»: the kind alone until the tally has read the field. */
-	const about = (field: string, kind: string) => [kind === 'allday' ? 'all day' : kind, counted(field)].filter(Boolean).join(' · ');
+	/** «ON/OFF · 12 entries · 3 h ago»: the kind alone until the tally has read the field. */
+	const about = (field: string, kind: string) => [verbOfKind(kind)?.label ?? kind, counted(field)].filter(Boolean).join(' · ');
 	const verbOf = (e: Example) => VERBS.find((v) => v.verb === e.kind) ?? VERBS[0];
 
 	function track(): void {
@@ -95,7 +95,7 @@
 					{#each presets as e (e.field)}
 						<button type="button" class="row" use:act={'open'} data-preset={e.field} onclick={() => preset(e)}>
 							<span class="dot glyph" style:color={e.color}>{e.symbol}</span>
-							<span><span class="name">{e.field}</span><span class="about">{verbOf(e).what} · {e.shows}</span></span>
+							<span><span class="name">{e.field}</span><span class="about">{verbOf(e).label} · {e.shows}</span></span>
 						</button>
 					{/each}
 				{/if}
