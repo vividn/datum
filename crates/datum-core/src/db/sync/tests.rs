@@ -1219,3 +1219,43 @@ fn ed25519_signs_as_rfc_8032_says() {
     );
     assert!(key.verifying_key().verify_strict(&[0x72], &sig).is_ok());
 }
+
+/// da_f98d2jed: two concurrent edits of one spec, each a valid spec alone and
+/// none together (`verb` and its old name `default_verb` both stated), end
+/// the same on a copy that got either first: the one later in fold order is
+/// refused on both, not whichever arrived second.
+#[test]
+fn edits_valid_alone_and_not_together_end_the_same_in_either_order() {
+    let (a, b) = (Db::open_in_memory().unwrap(), Db::open_in_memory().unwrap());
+    let spec = crate::field_spec::FieldSpec::new("mood", crate::action::Action::Occur);
+    a.save_field_spec(&spec).unwrap();
+    apply_at(&b, 0, &every_op(&a));
+    let edit = |db: &Db, f: &dyn Fn(&mut Map<String, Value>)| {
+        let mut e = db.spec_entry("mood").unwrap().unwrap();
+        f(e.data.as_mut().unwrap().as_object_mut().unwrap());
+        db.save_existing_entry(&e).unwrap();
+        every_op(db)
+    };
+    let w = edit(&a, &|d| {
+        d.remove("verb");
+        d.insert("default_verb".into(), json!("start"));
+    });
+    SKEW.with(|s| s.set(1000));
+    let x = edit(&b, &|d| {
+        d.insert("verb".into(), json!("switch"));
+    });
+    SKEW.with(|s| s.set(0));
+    apply_at(&a, 0, &x);
+    apply_at(&b, 0, &w);
+    let data = |db: &Db| db.spec_entry("mood").unwrap().unwrap().data;
+    assert_eq!(data(&a), data(&b));
+    assert_eq!(
+        data(&a).unwrap()["default_verb"],
+        json!("start"),
+        "the earlier edit kept"
+    );
+    assert_eq!(
+        a.sync_state_hash(None).unwrap(),
+        b.sync_state_hash(None).unwrap()
+    );
+}

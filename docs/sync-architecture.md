@@ -358,7 +358,12 @@ So is an op whose row this copy does not write (a spec it cannot read, an
 attachment whose bytes are not its name's, a following state with no duration):
 refused alone, the rest of its batch landing, one `unwritten:<endpoint>` naming
 why, and tried again once another build runs the copy (`_meta`
-`sync_unwritten_by`, da-xjfol). Only the moment's failure aborts the receive, to
+`sync_unwritten_by`, da-xjfol). Whether a row takes an op depends on the ops
+beside it, so each op landing on an entry judges that entry's row-refused ops
+again with its applied ones, each kept in fold order where the row it and those
+kept before it fold to passes the write's check (`by_rows` in `refold.rs`,
+da_f98d2jed): two edits valid alone and not together keep the earlier on every
+copy, whichever came first. Only the moment's failure aborts the receive, to
 be tried again whole: the lock, the disk, memory, the file (`of_the_moment` in
 `db/sync.rs`, da-tk8g3).
 

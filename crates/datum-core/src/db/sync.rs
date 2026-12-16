@@ -2120,6 +2120,7 @@ fn settle(conn: &Connection, s: &mut ApplySummary) -> Result<()> {
                     Err(why) => refuse(conn, &chain, op, &why, "refused", s)?,
                 }
                 if !wiped {
+                    refold::by_rows(conn, &chain, &op.hid, s)?;
                     refold::rejudge(conn, &chain, op, s)?;
                 }
                 let head = vector.entry(op.endpoint.clone()).or_default();

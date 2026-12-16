@@ -172,3 +172,90 @@ pub(super) fn hidden_by(conn: &Connection, e: &Entry) -> Result<Option<Entry>> {
     let merged = merged_into(conn, &s)?.iter().any(|m| m.hid == e.hid);
     Ok((!merged).then_some(s))
 }
+
+/// Op `op` of entry `hid` came, applied or refused for its row: a row
+/// refuses an op by the ops beside it, so the entry's ops the chain allows
+/// are judged again together, each kept in fold order where the row it
+/// and those kept before it fold to passes the write's check, and the rest
+/// refused (da_f98d2jed). The same ops so leave the same row on every
+/// copy, whichever came first. A refusal the check does not explain (a
+/// write that fails for another cause) stays as it was.
+pub(super) fn by_rows(
+    conn: &Connection,
+    chain: &Chain,
+    hid: &str,
+    s: &mut ApplySummary,
+) -> Result<()> {
+    let mut ops = Vec::new();
+    for b in conn
+        .prepare_cached("SELECT body FROM ops WHERE hid = ?1 AND applied = 2")?
+        .query_map([hid], |r| r.get::<_, String>(0))?
+    {
+        let op = Op::parse(&b?)?;
+        if writer::allowed(conn, chain, &op)?.is_ok() {
+            ops.push(op);
+        }
+    }
+    if ops.is_empty() {
+        return Ok(());
+    }
+    let applied = ops_of(conn, hid)?;
+    ops.extend(applied.iter().cloned());
+    ops.sort_by(|a, b| a.order().cmp(&b.order()));
+    let pre = fetch_by_hid(conn, hid)?;
+    let base = pre
+        .as_ref()
+        .filter(|_| ops.first().is_none_or(|o| o.effect.get("create").is_none()));
+    let takes = |row: Option<Map<String, Value>>| {
+        row.is_none_or(|r| {
+            entry_from(r).is_ok_and(|e| {
+                crate::db::spec::check_meta_entry(e.slug.as_str(), &e, e.data.as_ref()).is_ok()
+            })
+        })
+    };
+    let (mut kept, mut out) = (Vec::new(), Vec::new());
+    for op in ops {
+        kept.push(op);
+        if !takes(fold(&kept, base)) {
+            out.extend(kept.pop());
+        }
+    }
+    if kept.len() == applied.len() && kept.iter().zip(&applied).all(|(k, a)| k.same(a)) {
+        return Ok(());
+    }
+    conn.execute_batch("SAVEPOINT by_rows")?;
+    let set = "UPDATE ops SET applied = ?3 WHERE endpoint = ?1 AND seq = ?2";
+    let judged = (|| {
+        for op in &kept {
+            conn.execute(set, params![op.endpoint, op.seq, 1])?;
+        }
+        for op in &out {
+            conn.execute(set, params![op.endpoint, op.seq, 2])?;
+        }
+        refold(conn, hid, ChangeKind::SyncMerge)
+    })();
+    match judged {
+        Ok(n) => {
+            conn.execute_batch("RELEASE by_rows")?;
+            s.conflicts += n;
+            for op in out.iter().filter(|o| applied.iter().any(|a| a.same(o))) {
+                refuse(
+                    conn,
+                    chain,
+                    op,
+                    "its row, beside the ops before it",
+                    UNWRITTEN,
+                    s,
+                )?;
+            }
+            Ok(())
+        }
+        Err(e) => {
+            conn.execute_batch("ROLLBACK TO by_rows; RELEASE by_rows")?;
+            if of_the_moment(&e) {
+                return Err(e);
+            }
+            Ok(())
+        }
+    }
+}
