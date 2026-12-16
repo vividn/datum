@@ -136,8 +136,8 @@ for (const [screen, viewport, device] of [
 			await withApp(async (app) => {
 				const { page } = app;
 				await hold(page, 'hello');
-				// The pill opens the palette (da-lnirx), drawn a frame later: wait for it. Pressing `❯`
-				// meanwhile is its × with a pill held, which clears the line (the staging red, da-u8w5s).
+				// A pill opens no palette over a closed output (da_u6ng35af): the `❯` does.
+				await page.locator(`${BAR} button.prompt`).click();
 				await page.locator(`${BAR} #bar-commands button[data-command="tail"]`).click();
 				await until(() => shown(page), (l) => l.startsWith('tail'));
 				assert.equal(await shown(page), 'tail hello');

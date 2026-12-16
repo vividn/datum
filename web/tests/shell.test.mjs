@@ -44,6 +44,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices } from 'playwright';
 import { inWorker, sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { until } from './support/until.mjs';
+import { fold, unfold } from './support/bar.mjs';
 import {
 	choose as chooseIn,
 	chooseRoot,
@@ -713,6 +714,8 @@ describe('the bottom bar', () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
 			const echoed = (await app.echoes()).length;
+			// The receipt is the output's, which every load starts closed (da_u6ng35af).
+			await unfold(page);
 			const input = page.locator('.prompt-bar input');
 			// Tracked, so the collect widget has a button to press (da-c7u8).
 			await app.run(['setup', 'coffee', '--verb', 'occur']);
@@ -739,8 +742,11 @@ describe('the bottom bar', () => {
 			const saw = await app.watchGhosts();
 			// Under a pending verb: a bare tap only opens the field (da-w6437).
 			await input.fill('moment ');
+			// The open output pops over collect's foot (da_u6ng35af): put away for the press, and back to read.
+			await fold(page);
 			await page.locator('.bar button.widget[data-field="coffee"][data-act="run"]').click();
 			await saw('moment coffee');
+			await unfold(page);
 			assert.equal(await input.inputValue(), '', 'the press became the input\'s value');
 			await until(() => receipt(page).textContent(), (t) => t.startsWith('MOMENT · ') && t !== `MOMENT · ${hid}`);
 			await app.idle();
@@ -794,9 +800,12 @@ describe('the bottom bar', () => {
 			await page.setViewportSize({ width: 1280, height: 800 });
 			// Two frames, so the bar has measured the page it is a share of.
 			await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+			// Its output open, which every load starts closed (da_u6ng35af).
+			await unfold(page);
 			const echoed = (await app.echoes()).length;
+			// From the output's top to the bar's foot: the output pops over the page, outside the bar's own box (da_u6ng35af).
 			const { height, font, rem } = await page.evaluate(() => ({
-				height: document.querySelector('.prompt-bar').getBoundingClientRect().height,
+				height: document.querySelector('.prompt-bar').getBoundingClientRect().bottom - document.querySelector('.prompt-bar .section.output').getBoundingClientRect().top,
 				font: parseFloat(getComputedStyle(document.querySelector('.prompt-bar input')).fontSize),
 				rem: parseFloat(getComputedStyle(document.documentElement).fontSize)
 			}));
@@ -824,6 +833,8 @@ describe('the bottom bar', () => {
 				"the entry's shape is not in the scrollback"
 			);
 
+			// The open output pops over collect's foot (da_u6ng35af): put away for the press.
+			await fold(page);
 			await app.pressWidget('coffee');
 			assert.deepEqual((await app.echoes()).slice(echoed), ['occur coffee', 'moment coffee']);
 

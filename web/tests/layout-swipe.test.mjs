@@ -45,6 +45,7 @@ import {
 	widgetPane
 } from './support/layout.mjs';
 import { until } from './support/until.mjs';
+import { unfold } from './support/bar.mjs';
 
 before(startApp);
 after(stopApp);
@@ -154,7 +155,8 @@ describe('the swipe strip', () => {
 				assert.ok(Math.abs(bottom.y + bottom.height - strip.y) <= 1, `the bottom widget ends at ${bottom.y + bottom.height}, the strip starts at ${strip.y}`);
 				assert.equal((await page.locator(STRIP).textContent()).trim(), '', 'the strip has words at rest');
 				const y = strip.y + strip.height / 2;
-				await swipe(page, 300, y, -220, 0);
+				// Left of the output's tab, which stands in the strip's right end (da_u6ng35af).
+				await swipe(page, 230, y, -220, 0);
 				await until(() => shown(page), (name) => name === 'tail');
 				await pastTheWindow(page);
 				await swipe(page, 60, y, 220, 0);
@@ -183,25 +185,27 @@ describe('the swipe strip', () => {
 				await page.locator('.cell.collect').getByRole('button', { name: /^maximize/ }).click();
 				const big = await page.locator('section.big').boundingBox();
 				assert.ok(Math.abs(big.y + big.height - strip.y) <= 1, `the big pane ends at ${big.y + big.height}, the strip starts at ${strip.y}`);
-				await swipe(page, 300, strip.y + strip.height / 2, -220, 0);
+				await swipe(page, 230, strip.y + strip.height / 2, -220, 0);
 				await until(() => shown(page), (name) => name === 'tail');
 			},
 			{ ...PHONE, prepare: twoLayouts }
 		);
 	});
 
-	test('closed, a swipe beside the output tab moves the tab; one on it does not', async () => {
+	// vividn, 2026-12-15: «yes it should be on the swipe strip», «yes by axis sounds right» (da_u6ng35af).
+	test('closed, a swipe across the output tab moves the root tab, as beside it', async () => {
 		await withApp(
 			async ({ page, submit }) => {
 				await submit('occur coffee');
 				const handle = await closeBar(page);
 				const [strip, tab] = await Promise.all([box(page, STRIP), handle.boundingBox()]);
 				const y = strip.y + strip.height / 2;
-				await swipe(page, tab.x + tab.width / 2, y, -220, 0);
-				await rested(page, page.locator('section.root > .content'));
-				assert.equal(await shown(page), 'main', 'a swipe on the tab moved the root tab');
-				await swipe(page, tab.x - 4, y, -220, 0);
+				assert.ok(tab.x < 300 && 300 < tab.x + tab.width, `the tab spans ${tab.x}..${tab.x + tab.width}, not 300`);
+				await swipe(page, 300, y, -220, 0);
 				await until(() => shown(page), (name) => name === 'tail');
+				await pastTheWindow(page);
+				await swipe(page, tab.x - 4, y, 220, 0);
+				await until(() => shown(page), (name) => name === 'main');
 			},
 			{ ...PHONE, prepare: twoLayouts }
 		);
@@ -212,12 +216,11 @@ describe('the swipe strip', () => {
 			async ({ page, submit }) => {
 				await page.locator('.prompt-bar input').press('PageDown');
 				await submit('occur alfa , switch mood happy');
-				await page.waitForFunction(() => document.querySelector('.prompt-bar .reopen .said')?.textContent.trim() === 'MOM,CH');
+				await page.waitForFunction(() => /mood/.test(document.querySelector('.prompt-bar .reopen .said')?.textContent));
 				const seen = await page.evaluate(() => {
 					const tab = document.querySelector('.prompt-bar .reopen');
-					const range = document.createRange();
-					range.selectNodeContents(tab.querySelector('.said'));
-					const [t, w] = [tab.getBoundingClientRect(), range.getBoundingClientRect()];
+					// The line's own box, which cuts what does not fit (da_u6ng35af).
+					const [t, w] = [tab.getBoundingClientRect(), tab.querySelector('.said').getBoundingClientRect()];
 					return { height: t.height, font: parseFloat(getComputedStyle(tab).fontSize), inside: w.left >= t.left && w.right <= t.right && w.top >= t.top && w.bottom <= t.bottom };
 				});
 				assert.deepEqual(seen, { height: 18, font: 0.91 * 16, inside: true });
@@ -240,6 +243,7 @@ describe('the swipe strip', () => {
 				};
 				await swipe(page, ...(await from(show)), 0, -40);
 				await hide.waitFor();
+				assert.equal(await shown(page), 'main', 'a drag up the tab moved the root tab');
 				await until(() => page.locator('.prompt-bar .section.output').boundingBox(), (b) => b && b.height > 40);
 				await swipe(page, ...(await from(hide)), 0, 70);
 				await show.waitFor();
@@ -254,7 +258,7 @@ describe('the swipe strip', () => {
 			async ({ page }) => {
 				const strip = await box(page, STRIP);
 				assert.ok(Math.abs(strip.height - 12) <= 0.5, `the strip is ${strip.height}px tall at 412×563`);
-				await swipe(page, 330, strip.y + strip.height / 2, -220, 0);
+				await swipe(page, 250, strip.y + strip.height / 2, -220, 0);
 				await until(() => shown(page), (name) => name === 'tail');
 			},
 			{ ...PHONE, viewport: { width: 412, height: 563 }, resize: true, prepare: twoLayouts }
@@ -459,13 +463,14 @@ describe('the swipe strip', () => {
 		await withApp(
 			async ({ page, submit }) => {
 				for (const n of [1, 2, 3, 4, 5]) await submit(`occur reach${n}`);
+				await unfold(page);
 				const roll = page.locator('.prompt-bar .section.output .roll');
 				assert.ok(await roll.evaluate((el) => el.scrollWidth > el.clientWidth + 100), 'the output does not scroll sideways: this case needs more commands');
 				const open = async () => {
 					await page.getByRole('button', { name: 'hide the output' }).waitFor();
 					await rested(page, page.locator('.prompt-bar'));
-					const strip = await box(page, STRIP);
-					return strip.y + strip.height;
+					// It opens over the panes and their strip (da_u6ng35af): the strip's height down from the output's top.
+					return (await box(page, '.prompt-bar .section.output')).y + (await box(page, STRIP)).height;
 				};
 				let foot = await open();
 				const inReach = () => foot + 8;
@@ -503,7 +508,7 @@ describe('the swipe strip', () => {
 				assert.equal(await shown(page), 'main', 'a swipe under the reach moved the tab');
 
 				// In it, the same swipe the other way moves the tab, and the output stays where it was.
-				await swipe(page, 300, inReach(), -220, 0);
+				await swipe(page, 230, inReach(), -220, 0);
 				await until(() => shown(page), (name) => name === 'tail');
 				assert.equal(await left(), scrolled, 'the swipe in the reach scrolled the output too');
 				assert.equal(await groups(), 5, 'the swipe in the reach cleared the output');
@@ -1545,14 +1550,14 @@ describe('past the first or last tab', () => {
 				await gives(page, 60, 1, 'main');
 				// The open way, from the first tab: with no resistance.
 				const y = await stripMiddle(page);
-				let held = await finger(page, 290, y);
+				let held = await finger(page, 230, y);
 				await held.to(-140);
 				assert.equal(await offsetOf(page), -100, 'the open way has resistance');
 				await held.lift();
 				await until(() => shown(page), (name) => name === 'tail');
 				await pastTheWindow(page);
 
-				await gives(page, 290, -1, 'tail');
+				await gives(page, 230, -1, 'tail');
 				held = await finger(page, 60, y);
 				await held.to(140);
 				assert.equal(await offsetOf(page), 100, 'the open way has resistance');
@@ -1615,7 +1620,8 @@ describe('past the first or last tab', () => {
 					content: {
 						id: 'col',
 						direction: 'column',
-						ratios: [0.25, 0.25, 0.25, 0.25],
+						// Five, so the root scrolls with the output closed and taking no room (da_u6ng35af).
+						ratios: [0.2, 0.2, 0.2, 0.2, 0.2],
 						children: [
 							{
 								id: 'wide',
@@ -1636,7 +1642,8 @@ describe('past the first or last tab', () => {
 								]
 							},
 							widgetPane('one', 'tail'),
-							widgetPane('two', 'tail')
+							widgetPane('two', 'tail'),
+							widgetPane('three', 'tail')
 						]
 					}
 				}
@@ -1711,7 +1718,7 @@ describe('past the first or last tab', () => {
 				await pastTheWindow(page);
 
 				// Past the last, toward the left: the first comes on from the right.
-				held = await finger(page, 290, y);
+				held = await finger(page, 230, y);
 				await held.to(-140);
 				at = await beside();
 				assert.ok(at.nextLeft >= at.frontRight - 2 && at.nextLeft - at.frontRight < 20, `the first tab is not on the right: ${JSON.stringify(at)}`);
@@ -1726,7 +1733,7 @@ describe('past the first or last tab', () => {
 				// Off again: the same swipe stays.
 				await pastTheWindow(page);
 				assert.equal(await wrap(page), true, 'the reload lost it');
-				await swipe(page, 290, await stripMiddle(page), -220, 0);
+				await swipe(page, 230, await stripMiddle(page), -220, 0);
 				await atRest(page.locator(ROOT));
 				await rested(page, page.locator(ROOT));
 				assert.equal(await shown(page), 'tail', 'with it off a swipe past the end changed the tab');
@@ -1744,7 +1751,7 @@ describe('past the first or last tab', () => {
 				await swipe(page, 60, y, 220, 0);
 				await until(() => shown(page), (name) => name === 'dayview');
 				await pastTheWindow(page);
-				await swipe(page, 290, await stripMiddle(page), -220, 0);
+				await swipe(page, 230, await stripMiddle(page), -220, 0);
 				await until(() => shown(page), (name) => name === 'main');
 			},
 			{

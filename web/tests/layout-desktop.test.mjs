@@ -101,8 +101,8 @@ describe('a fresh desktop', () => {
 		assert.ok(p.tail.right <= p.bar.left + 1 && p.bar.right <= p.nowview.left + 1, 'the row is not tail, fields, nowview');
 		assert.ok(near(p.nowview.top, p.tail.top) && near(p.stats.bottom, p.tail.bottom), 'nowview over stats is not the row');
 		assert.ok(near(p.nowview.height, p.stats.height, 1) && p.nowview.bottom <= p.stats.top + 1, 'nowview is not half over stats');
-		// Its room is the bar's output, open over the input.
-		assert.equal(await page.locator('.prompt-bar .section.output').count(), 1, 'the output section is not open');
+		// The bar's output starts closed, and pops over the panes when opened (da_u6ng35af).
+		assert.equal(await page.locator('.prompt-bar .section.output').count(), 0, 'the output section started open');
 		assert.deepEqual(errors, []);
 	});
 

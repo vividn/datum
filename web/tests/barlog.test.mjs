@@ -250,7 +250,8 @@ describe('the bar is the way in', () => {
 			// tab bar is the app's own chrome and stands above it.
 			assert.ok(Math.abs(deep.log.top - deep.pages.top) <= 1, `the log starts at ${deep.log.top}`);
 			assert.ok(deep.log.bottom <= deep.bar.top + 1, `the log ends at ${deep.log.bottom}, under the bar's ${deep.bar.top}`);
-			assert.ok(deep.main.height <= 1, `the dashboard kept ${deep.main.height}px at the log's tallest`);
+			// Over the dashboard, which keeps its height (da_u6ng35af).
+			assert.ok(Math.abs(deep.main.height - rest.main.height) <= 1, `the dashboard went from ${rest.main.height}px to ${deep.main.height}px`);
 			// ONE LIST, and full it is all in the log (da-0b2vy): the strip is
 			// gone and the newest is the log's last line, just over the input.
 			assert.equal(deep.out, null, 'the strip stayed under the full screen');
@@ -641,7 +642,7 @@ describe('a fling keeps going', () => {
 			// The whole way: the bar's top is the top of the page, and the
 			// dashboard is gone. It went much further than the finger did.
 			assert.ok(seen.log.height > 400, `the log is ${seen.log.height}px`);
-			assert.ok(seen.main.height <= 1, `the dashboard is still ${seen.main.height}px`);
+			assert.ok(Math.abs(seen.log.top - seen.pages.top) <= 1, `the log's top is at ${seen.log.top}, not the page's ${seen.pages.top}`);
 			assert.deepEqual(app.errors, []);
 		});
 	});

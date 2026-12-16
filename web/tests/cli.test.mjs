@@ -28,7 +28,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { HELD_AT, startApp, stopApp, withApp } from './support/app.mjs';
-import { dragBar } from './support/bar.mjs';
+import { dragBar, unfold } from './support/bar.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -359,6 +359,7 @@ describe('the CLI, which was the REPL', () => {
 				await app.submit('occur coffee');
 				assert.deepEqual(await app.echoes(), ['occur coffee']);
 				// And the bar's output is drawn: the CLI is not alone here.
+				await unfold(page);
 				assert.equal(await page.locator('.prompt-bar .section.output').count(), 1);
 				assert.deepEqual(app.errors, []);
 			},
@@ -375,7 +376,7 @@ describe('the CLI, which was the REPL', () => {
 			await withApp(async (app) => {
 				const { page } = app;
 				const output = page.locator('.prompt-bar .section.output');
-				await output.waitFor();
+				await unfold(page);
 				await app.goto(`/${path}`);
 				await page.locator('.root-bar [role="tab"][aria-selected="true"]', { hasText: 'cli' }).waitFor();
 				assert.deepEqual(await kinds(page), ['cli']);
@@ -392,20 +393,16 @@ describe('the CLI, which was the REPL', () => {
 				await app.submit('occur');
 				assert.equal(await page.locator('.prompt-bar .reopen').count(), 0);
 
-				// A drag on the bar here moves nothing, nor does PageUp, and neither
-				// writes a fold for the pages that have an output (canary-qwen on #1256).
-				const fold = () => page.evaluate(() => localStorage.getItem('datum.bar.output.v1'));
-				const kept = await fold();
+				// A drag on the bar here moves nothing, nor does PageUp (canary-qwen on #1256).
 				await dragBar(page, 300);
 				await dragBar(page, -900);
 				await page.locator('.prompt-bar input').focus();
 				await page.keyboard.press('PageUp');
-				assert.equal(await fold(), kept, 'a drag or PageUp on the CLI page wrote the fold');
 				assert.equal(await page.locator('.log section.pane').count(), 0, 'a drag on the CLI page mounted the log');
 
-				// Another tab is drawn with it again, as it was: open, and no log.
+				// Another tab is drawn with no log: the load to /cli started the bar closed (da_u6ng35af).
 				await page.evaluate(() => window.datum.shell.activate(0));
-				await output.waitFor();
+				await page.locator('.prompt-bar .reopen').waitFor();
 				assert.equal(
 					await page.evaluate(() => getComputedStyle(document.querySelector('.shell')).getPropertyValue('--log-height').trim()),
 					'0px',

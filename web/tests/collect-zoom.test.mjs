@@ -24,8 +24,13 @@ after(stopApp);
 
 const COLLECT = 'section.pane[data-title="collect"] .bar .collect';
 const ROOM = `${COLLECT} .room`;
-/** A tall phone on collect, so its rows are many to begin with: 844 px over the destination bar (da_ny50xf4t). */
-const AT_REST = { ...PHONE, viewport: { width: 390, height: 898 }, resize: true, home: ON_COLLECT, clock: todayAt(15) };
+/**
+ * A tall phone on collect, so its rows are many to begin with: 739 px over the destination bar (da_ny50xf4t),
+ * its panes as tall as 844 px gave them under an open output, which now pops over (da_u6ng35af).
+ */
+const AT_REST = { ...PHONE, viewport: { width: 390, height: 793 }, resize: true, home: ON_COLLECT, clock: todayAt(15) };
+/** A desktop's panes as tall as 900 px gave them under an open output (da_u6ng35af): its rows with room for one more. */
+const ON_DESKTOP = { ...DESKTOP, viewport: { width: 1280, height: 795 }, resize: true, home: ON_COLLECT, clock: todayAt(15) };
 
 /** Thirty fields down the pictures' height, so every row the room holds has one. */
 const SEED = Array.from({ length: 30 }, (_, i) => {
@@ -358,7 +363,7 @@ describe('collect in modify mode', () => {
 	});
 
 	for (const [name, device, finger] of [
-		['desktop', { ...DESKTOP, home: ON_COLLECT, clock: todayAt(15) }, false],
+		['desktop', ON_DESKTOP, false],
 		['phone', AT_REST, true]
 	]) {
 		test(`${name}: + and − change the rows by one, the zoom fitting them; ✓ keeps the rows in the layout`, async () => {
@@ -531,7 +536,7 @@ describe('collect in modify mode', () => {
 				(all) => all.length > 0
 			);
 			assert.ok(saved.some((l) => l.includes(`"rows":${rowsNow}`)), `the layout entry lacks the rows: ${saved}`);
-		}, { ...DESKTOP, home: ON_COLLECT, clock: todayAt(15) });
+		}, ON_DESKTOP);
 	});
 
 	// vividn, 2026-11-11 (da-g9sp9): «resetting the layout should also reset some of the widget options, such as the

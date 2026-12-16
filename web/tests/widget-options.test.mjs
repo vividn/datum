@@ -59,6 +59,7 @@ import {
 	toggleOption,
 	HELP
 } from './support/layout.mjs';
+import { unfold } from './support/bar.mjs';
 
 before(startApp);
 after(stopApp);
@@ -254,6 +255,7 @@ describe('widget options', () => {
 			// where the log draws every row, the newest included — read once it
 			// is there: mid-glide it was still the row's, without the newest
 			// (da-brid8).
+			await unfold(page); // every load starts it closed (da_u6ng35af)
 			const bar = await page.locator('.prompt-bar').boundingBox();
 			await page.mouse.move(bar.x + bar.width / 2, bar.y + 10);
 			await page.mouse.wheel(0, 120);

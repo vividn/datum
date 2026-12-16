@@ -51,6 +51,8 @@ describe('setup in the palette', () => {
 		await phone.solo(async (app) => {
 			const { page } = app;
 			await openField(page);
+			// The output pops over the form's foot, «manual setup» with it (da_u6ng35af).
+			await fold(page);
 			await nameField(page, 'tea');
 			assert.deepEqual(await setupCommands(page), [['start tracking', true], ['save without tracking', true], ['cancel', true]]);
 			await page.locator(`${FIELD_FORM} button[data-verb="occur"]`).click();

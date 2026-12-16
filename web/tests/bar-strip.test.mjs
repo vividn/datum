@@ -7,7 +7,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, devices, webkit } from 'playwright';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, PHONE, BAR, OUT, DOC, repl, section, cliDoc } from './support/bar.mjs';
+import { DESKTOP, PHONE, BAR, OUT, DOC, repl, section, cliDoc, unfold } from './support/bar.mjs';
 import { rested } from './support/layout.mjs';
 
 before(startApp);
@@ -1004,6 +1004,7 @@ describe('the output is a strip of commands, the newest at the right', () => {
 			const group = (line) => page.locator(`${BAR} .group`).filter({ has: page.locator('.echo', { hasText: line }) });
 			const held = async () => (await app.run(['tail', 'tea', '--json'])).stdout;
 
+			await unfold(page);
 			await app.submit('ignore tea');
 			await group('ignore tea').getByRole('button', { name: 'undo' }).waitFor();
 			await app.clock.forward(1000);

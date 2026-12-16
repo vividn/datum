@@ -16,8 +16,7 @@
 // reads — `rest()` stays pure and takes its tuning as an argument, which
 // is what keeps `tests/detent.test.mjs` answerable in node.
 //
-// PER DEVICE, in localStorage, the way `OUTPUT_KEY` already keeps the
-// fold: "never synced: it is a screen's", and a feel is a screen's too.
+// PER DEVICE, in localStorage: "never synced: it is a screen's".
 // UNSET BY DEFAULT: an untouched install has nothing stored and uses the
 // exported constants exactly. And a blocked or throwing store costs the
 // visit and nothing more.

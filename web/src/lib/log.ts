@@ -57,9 +57,6 @@ import { derived, get, writable } from 'svelte/store';
 import { rest } from './detent.js';
 import { tuningNow } from './tuning.js';
 
-/** Where the fold is remembered, per device (never synced: it is a screen's). */
-export const OUTPUT_KEY = 'datum.bar.output.v1';
-
 /** How long a settle takes when nothing threw it — see `glide`. */
 const SETTLE_MS = 220;
 
@@ -126,7 +123,7 @@ export const shown = derived([opened, outH, lifted], ([r, o, l]) => (l ? 0 : Mat
 /** The log's height right now — the whole bar once it is past the notch, and nothing before. */
 export const logHeight = derived([opened, lifted], ([r, l]) => (l ? r : 0));
 
-/** The output section is open (the `^`'s state, and what is remembered). */
+/** The output section is open. */
 export const output = derived([opened, outH], ([r, o]) => r >= o - 0.5 && o > 0);
 
 /** The log is showing at all: `close history` is up and Escape closes. */
@@ -169,6 +166,7 @@ export const at = (): number => get(reveal);
 export function attach(el: HTMLElement): () => void {
 	const probe = document.createElement('div');
 	probe.style.cssText = 'position:absolute;visibility:hidden;height:var(--output-height)';
+	let opening = __DATUM_TEST_LEVERS__ && testOpen();
 	const remeasure = (): void => {
 		el.append(probe);
 		const height = probe.getBoundingClientRect().height;
@@ -187,13 +185,12 @@ export function attach(el: HTMLElement): () => void {
 		const input = bar?.querySelector('.section.input')?.getBoundingClientRect().height ?? 0;
 		ceilingH.set(Math.max(height, el.clientHeight - input - rule));
 		if (state) reveal.set(state === 'full' ? maxReveal() : height);
+		// Open, under a test's lever, for the suites about what the output shows (da-zl2xa).
+		else if (opening && height > 0) reveal.set(height);
+		if (height > 0) opening = false;
 	};
 	remeasure();
-	// The remembered fold, now that `out` is known. Before `observe`, which
-	// is safe because a ResizeObserver delivers a first observation of its
-	// own accord: a box that changed between these two lines is measured
-	// again by that callback, and `remeasure` clamps `reveal` to it.
-	reveal.set(remembered() ? out() : 0);
+	// Closed at every load (da_u6ng35af): vividn, 2026-12-14, «Let's make closed by default».
 	const observer = new ResizeObserver(remeasure);
 	observer.observe(el);
 	// Every observer this makes is disconnected by the teardown of the same
@@ -204,30 +201,13 @@ export function attach(el: HTMLElement): () => void {
 	return () => observer.disconnect();
 }
 
-/**
- * The fold this device last chose; open, on every screen, until it chose.
- *
- * A phone started folded until vividn, 2026-10-27: «make the output section
- * open by default, always above the input bar».
- */
-function remembered(): boolean {
+const testOpen = (): boolean => {
 	try {
-		const kept = localStorage.getItem(OUTPUT_KEY);
-		if (kept === 'open' || kept === 'folded') return kept === 'open';
+		return localStorage.getItem('datum.test.barOpen') === '1';
 	} catch {
-		// A browser with storage off gets the default, every visit.
+		return false;
 	}
-	return true;
-}
-
-/** Remember the fold, but only as the two states the `^` speaks of. */
-function remember(open: boolean): void {
-	try {
-		localStorage.setItem(OUTPUT_KEY, open ? 'open' : 'folded');
-	} catch {
-		// Unremembered is not unusable.
-	}
-}
+};
 
 /**
  * Set the bar, and when that moves it past the notch or back under it, let
@@ -383,6 +363,9 @@ export const openOutput = (): void => {
 /** Shut the log but leave the output where the `^` last put it. */
 export const closeLog = (): void => glide(get(reveal) > out() ? out() : 0);
 
+/** Shut it all: a press outside the bar (da_u6ng35af), «when you click off of it, it closes again». */
+export const shut = (): void => glide(0);
+
 let frame = 0;
 /**
  * Where the glide in flight was going, or null when none is.
@@ -433,12 +416,11 @@ export function stop(): void {
  * one that carries on from where the finger stopped instead of restarting
  * the motion. Clamped at both ends — see `GLIDE_MAX_MS`.
  */
-function glide(target: number, speed = 0, keep = true): void {
+function glide(target: number, speed = 0): void {
 	if (get(outputless)) return;
 	stop();
 	const from = get(reveal);
 	const to = Math.max(0, Math.min(maxReveal(), target));
-	if (keep) remember(to >= out() - 0.5);
 	const ms =
 		reduced() || from === to
 			? 0

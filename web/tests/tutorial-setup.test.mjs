@@ -11,6 +11,7 @@ import { ready, startApp, stopApp, withApp } from './support/app.mjs';
 import { PHONE } from './support/layout.mjs';
 import { settled, statuses, LESSON_NAMES, tabs, front, press, viaSwitcher, lessonTab } from './support/tutorial.mjs';
 import { until } from './support/until.mjs';
+import { dragBar, unfold } from './support/bar.mjs';
 
 before(startApp);
 after(stopApp);
@@ -56,6 +57,8 @@ test('a fresh tutorial’s output section holds one setup block, off the undo st
 			await press(page, 'Tutorial', 'tutorial');
 			await until(() => history(page), (h) => h.length === 1);
 			await lessonTab(page, 'moment').click();
+			// Every load starts the output closed (da_u6ng35af), and a press outside it closes it.
+			await unfold(page);
 			const groups = page.locator('.prompt-bar .section.output .group');
 			await groups.first().waitFor();
 			assert.equal(await groups.count(), 1, 'one block');
@@ -75,10 +78,12 @@ test('a fresh tutorial’s output section holds one setup block, off the undo st
 			assert.equal(await layouts(), LESSON_NAMES.length);
 
 			await page.locator('[data-pane] button', { hasText: 'coffee' }).first().click();
+			await unfold(page);
 			await until(() => groups.count(), (n) => n === 2);
-			const [before, tap] = await page.locator('.prompt-bar .section.output .group .echo').allInnerTexts();
+			const [before, tap] = await until(() => page.locator('.prompt-bar .section.output .group .echo').allInnerTexts(), (e) => e.length === 2);
 			assert.match(before, /setup-tutorial$/);
 			assert.match(tap, /coffee/);
+			await groups.nth(1).locator('.step').waitFor();
 			assert.equal(await groups.nth(1).locator('.step').count(), 1, "the tap's undo");
 			assert.equal((await app.run(['undo'])).code, 0, 'a bare undo takes the tap');
 			assert.deepEqual(JSON.parse((await app.run(['tail', 'coffee', '--json'])).stdout).rows, []);
@@ -99,6 +104,9 @@ test('the setup names the change lesson `change`, and a tutorial set up when it 
 			const { page } = app;
 			await press(page, 'Tutorial', 'tutorial');
 			await until(() => history(page), (h) => h.length === 1);
+			// Home draws no input bar (`input: false`), so the output opens unseen, to be read
+			// (da_u6ng35af): no rest to wait for.
+			await dragBar(page, -40);
 			const output = page.locator('.prompt-bar .section.output');
 			const setup = () => output.innerText();
 			await until(setup, (t) => /\+ change\b/.test(t));
@@ -154,6 +162,7 @@ test('a game’s start and end each show one line naming its fields, track then 
 			await settled(page, '[data-pane="on-off-lesson"]');
 			const reset = await until(() => history(page), (h) => h.length === before + 3);
 			assert.equal(reset.at(-1), 'off tv -L true');
+			await unfold(page);
 			const output = await until(
 				() => page.locator('.prompt-bar .section.output .echo').allInnerTexts(),
 				(o) => o.length > 0 && o.at(-1).includes('off tv')

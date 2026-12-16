@@ -34,7 +34,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { atEachScreen, sharedApp, startApp, stopApp, todayAt, withApp } from './support/app.mjs';
 import { fold as foldBar, unfold as openBar, DESKTOP, PHONE, DAY, BAR, OUT, DOC, repl, barHeight, section, cliDoc } from './support/bar.mjs';
-import { rootTab, withBar } from './support/layout.mjs';
+import { rootTab, withBar, withBarShut } from './support/layout.mjs';
 
 before(startApp);
 after(stopApp);
@@ -665,65 +665,42 @@ describe('the arrow folds the output, and a drag does too', () => {
 
 	const output = (page) => page.locator(`${BAR} .section.output`);
 
-	// Every screen starts open now (da-mwp4m). vividn, 2026-10-27: «make the
-	// output section open by default, always above the input bar» (da-qu9j8).
-	// Home, where a first visit lands, shows no input bar since da_ny50xf4t, so
-	// a fresh device goes to Collect first, as a first visit's next tap does.
+	// Every load starts closed, and the output pops over the page (da_u6ng35af). vividn, 2026-12-14:
+	// «Let's make closed by default, when it opens it does not shrink the page, when you click off of
+	// it, it closes again». Home shows no input bar (da_ny50xf4t), so a fresh device goes to Collect.
 	const toCollect = (page) => rootTab(page, 'collect').click();
 
-	test('a fresh phone starts open, and the fold it chooses survives a reload', async () => {
+	for (const [name, screen] of [['phone', PHONE.viewport], ['desktop', { width: 1280, height: 900 }]])
+		test(`a fresh ${name} starts closed, and a reload closes it again`, async () => {
+			await withApp(async (app) => {
+				const { page } = app;
+				await toCollect(page);
+				await page.locator(`${BAR} input:not([data-starting])`).waitFor();
+				assert.equal(await output(page).count(), 0, 'a fresh load opened the output');
+				await openBar(page);
+				await app.reload();
+				await page.locator(`${BAR} input:not([data-starting])`).waitFor();
+				assert.equal(await output(page).count(), 0, 'a reload kept the output open');
+				assert.deepEqual(app.errors, []);
+			}, { viewport: screen, home: null });
+		});
+
+	test('the dashboard never reflows, open or folded, and a press outside closes it', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
-			await toCollect(page);
-			await output(page).waitFor();
-
-			await foldBar(page);
-			await app.reload();
-			await page.locator(`${BAR} input:not([data-starting])`).waitFor();
-			assert.equal(await output(page).count(), 0, 'the reload forgot the fold');
+			const closed = { bar: await barHeight(page), main: await mainHeight(page) };
 			await openBar(page);
-			assert.deepEqual(app.errors, []);
-		}, { ...PHONE, home: null });
-	});
-
-	test('a fresh desktop starts open, and folds', async () => {
-		await withApp(async (app) => {
-			const { page } = app;
-			await toCollect(page);
-			await output(page).waitFor();
-			await foldBar(page);
-			await app.reload();
-			await page.locator(`${BAR} input:not([data-starting])`).waitFor();
-			assert.equal(await output(page).count(), 0, 'the reload forgot the fold');
-			assert.deepEqual(app.errors, []);
-		}, { viewport: { width: 1280, height: 900 }, home: null });
-	});
-
-	test('the dashboard reflows when a person folds, and never when a command answers', async () => {
-		await withApp(async (app) => { // its own: the fold is remembered by the device
-			const { page } = app;
-			const open = { bar: await barHeight(page), main: await mainHeight(page) };
-
-			await foldBar(page);
-			const folded = { bar: await barHeight(page), main: await mainHeight(page) };
-			assert.ok(folded.bar < open.bar, `folded the bar is ${folded.bar}px, open ${open.bar}px`);
-			assert.ok(
-				folded.main > open.main,
-				`folded the dashboard is ${folded.main}px, open ${open.main}px — it gained nothing`
-			);
-			// What it gained is exactly what the output section was.
-			assert.ok(
-				Math.abs(folded.main - open.main - (open.bar - folded.bar)) <= 1,
-				`the dashboard gained ${folded.main - open.main}px for a bar that lost ${open.bar - folded.bar}px`
-			);
-
-			// And now a command, folded and open alike, moves neither.
+			assert.deepEqual({ bar: await barHeight(page), main: await mainHeight(page) }, closed, 'opening it moved the page');
 			for (const line of ['occur water', 'occur brew a=1 b=2 c=3 d=4 e=5 f=6', 'tail']) {
 				await app.submit(line);
 				await app.idle();
-				assert.equal(await barHeight(page), folded.bar, `folded, the bar moved after \`${line}\``);
-				assert.equal(await mainHeight(page), folded.main, `folded, the dashboard reflowed after \`${line}\``);
+				assert.equal(await mainHeight(page), closed.main, `the dashboard reflowed after \`${line}\``);
 			}
+			// A press in the bar keeps it; one on the dashboard closes it.
+			await page.locator(`${BAR} input`).dispatchEvent('pointerdown');
+			assert.equal(await output(page).count(), 1, 'a press on the input closed the output');
+			await page.locator('main').dispatchEvent('pointerdown');
+			await output(page).waitFor({ state: 'detached' });
 			assert.deepEqual(app.errors, []);
 		}, DAY);
 	});
@@ -770,20 +747,8 @@ describe('folded, a command still answers', () => {
 	// failure: "red Error that opens on tap is enough I think, as long as
 	// the ERROR is prominent enough".
 
-	/**
-	 * The app with a clock the test holds, page and CLI together — and the
-	 * bar folded, as this device chose it: every screen starts open
-	 * (da-mwp4m), and these are about what a folded bar says.
-	 */
-	const held = (at) => ({
-		...PHONE,
-		clock: at,
-		holdTimers: true,
-		prepare: async (context) => {
-			await withBar(context);
-			await context.addInitScript(() => localStorage.setItem('datum.bar.output.v1', 'folded'));
-		}
-	});
+	/** The app with a clock the test holds, page and CLI together; every load starts folded (da_u6ng35af). */
+	const held = (at) => ({ ...PHONE, clock: at, holdTimers: true, prepare: withBarShut });
 
 	const marks = (page) => page.locator(`${BAR} .reopen .action`);
 	const LINE_OF_TWO = 'occur charlie , switch mood happy';
@@ -841,7 +806,10 @@ describe('folded, a command still answers', () => {
 			await marks(page).waitFor();
 			const one = await boxWidth(page);
 			await app.submit(LINE_OF_TWO);
-			await page.waitForFunction(() => document.querySelector('.prompt-bar .reopen .said')?.textContent.trim() === 'MOM,CH');
+			// One time for both, after the first action (da_u6ng35af).
+			await page.waitForFunction(() => /mood/.test(document.querySelector('.prompt-bar .reopen .said')?.innerText));
+			const line = await page.locator(`${BAR} .reopen .said`).innerText();
+			assert.match(line.replace(/\s+/g, ' '), /^MOMENT 12:00 ?charlie, CHANGE mood happy$/, line);
 			assert.ok(Math.abs((await boxWidth(page)) - one) <= 0.5, 'the word moved the box');
 			const colors = await marks(page).evaluateAll((els) => els.map((el) => getComputedStyle(el).color));
 			// Both new entries, the one green: no line of several echoes another action.
@@ -849,17 +817,17 @@ describe('folded, a command still answers', () => {
 
 			const fit = await page.evaluate(() => {
 				const tab = document.querySelector('.prompt-bar .reopen').getBoundingClientRect();
-				const range = document.createRange();
-				range.selectNodeContents(document.querySelector('.prompt-bar .reopen .said'));
-				const ink = range.getBoundingClientRect();
+				// The line's own box, which cuts what does not fit.
+				const ink = document.querySelector('.prompt-bar .reopen .said').getBoundingClientRect();
 				return { tab: [tab.left, tab.top, tab.right, tab.bottom], ink: [ink.left, ink.top, ink.right, ink.bottom] };
 			});
 			assert.ok(
 				fit.ink[0] >= fit.tab[0] && fit.ink[1] >= fit.tab[1] && fit.ink[2] <= fit.tab[2] && fit.ink[3] <= fit.tab[3],
 				`the word ${fit.ink} is out of the tab ${fit.tab}`
 			);
-			// «needs very small margins» (vividn): six characters and little else.
-			assert.ok(fit.tab[2] - fit.tab[0] - (fit.ink[2] - fit.ink[0]) <= 9, `margins of ${fit.tab[2] - fit.tab[0] - (fit.ink[2] - fit.ink[0])}px beside the word`);
+			// «allow this output section tab to expand up to 80% of the swipe bar» (da_u6ng35af).
+			const bar = await page.locator(BAR).boundingBox();
+			assert.ok(fit.tab[2] - fit.tab[0] <= 0.8 * bar.width + 0.5, `the tab is ${fit.tab[2] - fit.tab[0]}px of ${bar.width}px`);
 
 			await app.submit('occur bravo , occur nope --nonsense');
 			await page.waitForFunction(() => document.querySelector('.prompt-bar .reopen .said')?.textContent.trim() === 'ERROR!');

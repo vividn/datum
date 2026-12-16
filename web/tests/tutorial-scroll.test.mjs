@@ -263,16 +263,8 @@ test('a game’s collect opens at three rows, and a zoom moved by hand stands ov
 			await page.locator(`${room} .spot.shelf`).first().waitFor();
 			await app.idle();
 			assert.deepEqual(await shelved(), [0, 1, 2], 'three rows as it opens');
-			// With the bar's output shut the screen, and collect with it, is taller: at zoom 1 its box holds four rows
-			// (a second size, where three is the fit's and not the box's), and the fit grows the rows to keep three.
-			const open = await scale();
-			const tall = (await page.locator(room).boundingBox()).height;
-			await page.locator('.prompt-bar input').press('PageDown');
-			await page.waitForFunction(([sel, was]) => document.querySelector(sel).getBoundingClientRect().height > was + 10, [room, tall]);
-			await app.idle();
-			assert.deepEqual(await shelved(), [0, 1, 2], 'three rows with the output shut');
+			// The output opens over the page and never shrinks it (da_u6ng35af), so no other size to fit.
 			const fitted = await scale();
-			assert.ok(fitted > open, `the zoom grew with the box, ${open} to ${fitted}`);
 			// In the widget's modify mode, where alone the rows zoom (da-xi4up), kept by its ✓.
 			await modifyWidget(page, 'moment-fields');
 			const box = await page.locator(room).boundingBox();

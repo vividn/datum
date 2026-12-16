@@ -144,7 +144,7 @@ describe('the ❯ opens the commands over the output', () => {
 		});
 	});
 
-	test('a run closes them and the output shows it', async () => {
+	test('a run closes them, and the output open shows it', async () => {
 		await onPage(async ({ page, errors }) => {
 			await page.locator(CHEVRON).click();
 			await page.locator(OVER).waitFor();

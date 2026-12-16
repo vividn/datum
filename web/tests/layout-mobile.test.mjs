@@ -157,14 +157,14 @@ const typeSize = (page, id) =>
 	pane(page, id).evaluate((p) => parseFloat(getComputedStyle(p.querySelector('.body')).fontSize));
 
 describe('a fresh phone', () => {
-	test('`collect` is `mobile`: tail / nowview / fields, the output open over the input', async () => {
+	test('`collect` is `mobile`: tail / nowview / fields, the output closed', async () => {
 		await asOpened(async (app) => {
 			const { page } = app;
 			await app.spyOnRunner();
 			assert.deepEqual(await rootNames(page), FIRST);
 			assert.deepEqual(await titles(page), MOBILE_TREE);
-			// No command pane: the bar's output stands where it was, open.
-			assert.equal(await page.locator('.prompt-bar .section.output').count(), 1, 'the output is not open');
+			// No command pane, and the bar's output closed: every load starts it so (da_u6ng35af).
+			assert.equal(await page.locator('.prompt-bar .section.output').count(), 0, 'the output started open');
 			// The root bar's own tab is not the dashboard's: the nowview pane's
 			// dayview (da-jtqtg) is the one tab beside another.
 			assert.deepEqual(await page.locator('main [role="tab"]').allInnerTexts(), ['nowview', 'dayview']);
@@ -346,6 +346,8 @@ describe('a fresh phone', () => {
 			await pickOption(page, 'bar', 'a tap', 'opens and chooses, 2-click');
 			await app.reload();
 			await fieldsBar(page).locator('[data-field="coffee"]').click();
+			// Its pill opens no palette over the closed output (da_u6ng35af): the `❯` does.
+			await page.locator('.prompt-bar button.prompt').click();
 			await page.locator('#bar-commands [data-command="moment"]').click();
 			await until(() => app.entries(5), (es) => es.some((e) => e.field === 'coffee'));
 			await app.idle();

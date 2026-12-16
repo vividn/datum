@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { until } from './support/until.mjs';
 import { choose, chooser, exactly, inRoom, leaveLayoutMode, manage, toggleOption } from './support/layout.mjs';
-import { drawnLine } from './support/bar.mjs';
+import { drawnLine, unfold } from './support/bar.mjs';
 
 before(startApp);
 after(stopApp);
@@ -159,6 +159,8 @@ describe('the widget and the bar are two views of one command line', () => {
 			// CLI's own echo — only that the widget is showing the same one.
 			await page.locator('.input-widget .result .doc').first().waitFor();
 			const shown = await receipt(page, '.input-widget');
+			// The bar's is in its output, which every load starts closed (da_u6ng35af).
+			await unfold(page);
 			assert.equal(shown, await receipt(page, '.prompt-bar'), 'the two receipts differ');
 			assert.match(shown, /coffee/, `the receipt does not name the field: ${shown}`);
 			assert.deepEqual(app.errors, []);
@@ -179,6 +181,8 @@ describe('the widget and the bar are two views of one command line', () => {
 			await line.waitFor();
 			// What the command did is the label's title; its word is the entry's shape (da-hxjrk).
 			assert.deepEqual(await page.locator('.input-widget .result .doc .action').evaluateAll((els) => els.map((el) => el.title)), ['DELETE']);
+			// The bar's is in its output, which every load starts closed (da_u6ng35af).
+			await unfold(page);
 			assert.equal(await line.innerText(), await page.locator('.prompt-bar .group:last-child .raw.error p').innerText());
 			assert.match(await line.innerText(), /nope9/, 'the error names the hid it did not find');
 			const [inside, box] = await Promise.all([line.boundingBox(), page.locator('.input-widget > .receipt').boundingBox()]);

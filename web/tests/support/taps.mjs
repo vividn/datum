@@ -47,6 +47,7 @@ import { before, after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { changeCounter, ready, settled, sharedApp, startApp, stopApp } from './app.mjs';
 import { toggleOption } from './layout.mjs';
+import { fold } from './bar.mjs';
 import { FIXTURE, MOOD } from './fields.mjs';
 import { resolveLibAsSource } from './libhook.mjs';
 
@@ -268,6 +269,8 @@ async function reset(app, line, layout = false) {
 		app.internal = await changeCounter(page, '_internal');
 	}
 	app.layouts = await changeCounter(page, '_internal');
+	// The output as every load leaves it, closed, whatever the presses above did to it (da_u6ng35af).
+	await fold(page);
 	if (line) {
 		await page.locator('.prompt-bar input').fill(line);
 		await page.locator('.prompt-bar .send').waitFor();

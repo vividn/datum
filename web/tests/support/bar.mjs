@@ -92,17 +92,42 @@ const rests = async (page, open) => {
 	await page.evaluate(() => delete window.__rests);
 };
 
+/** Until a glide in flight has arrived: a press outside closes the output on one (da_u6ng35af). */
+const glided = (page) =>
+	page.waitForFunction(() => performance.now() > Number(document.querySelector('.shell')?.dataset.glideEnds ?? 0) + 50);
+
 /** The output section showing, whatever this screen's default is. */
 export async function unfold(page) {
-	if (await page.locator(`${BAR} .section.output`).count()) return;
-	await dragBar(page, -40);
+	await glided(page);
+	// The tab's word, not the section, which stays drawn through a glide closing it.
+	if (await page.locator(`${BAR} .reopen.open`).count()) return;
+	// By the output's own height, so the release lands where it rests and no glide is left for a
+	// held clock to stall (`glide` in log.ts): open as the page counts it at the lift.
+	const by = await page.locator(BAR).evaluate((bar) => {
+		const probe = bar.appendChild(document.createElement('div'));
+		probe.style.cssText = 'position:absolute;visibility:hidden;height:var(--output-height)';
+		const height = probe.getBoundingClientRect().height;
+		probe.remove();
+		return height;
+	});
+	await dragBar(page, -by);
+	// The drag swallows the one click it ends in (grip.ts): spent here, not on the test's next.
+	await page.locator(BAR).dispatchEvent('click');
 	await rests(page, true);
+	await page.locator(`${BAR} .reopen.open`).waitFor();
 }
 
 /** And away again. */
 export async function fold(page) {
+	await glided(page);
 	if (!(await page.locator(`${BAR} .section.output`).count())) return;
-	await dragBar(page, 40);
+	// By as far as it is open, so the release lands shut with no glide for a held clock to stall.
+	const by = await page.evaluate(() => {
+		const style = getComputedStyle(document.querySelector('.shell'));
+		return parseFloat(style.getPropertyValue('--shown')) + parseFloat(style.getPropertyValue('--log-height'));
+	});
+	await dragBar(page, by);
+	await page.locator(BAR).dispatchEvent('click');
 	await page.locator(`${BAR} .section.output`).waitFor({ state: 'detached' });
 	await rests(page, false);
 }

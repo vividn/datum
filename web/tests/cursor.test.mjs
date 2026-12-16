@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { devices } from 'playwright';
 import { startApp, stopApp, withApp, sharedApp } from './support/app.mjs';
 import { until } from './support/until.mjs';
+import { unfold } from './support/bar.mjs';
 import { following, settledAt } from './support/daystrip.mjs';
 
 before(startApp);
@@ -143,6 +144,8 @@ async function tallStrip(page) {
 const receiptNow = () => document.querySelector('.prompt-bar .group:last-child .doc .receipt')?.textContent ?? '';
 
 async function barRun(page, line) {
+	// The receipt is the output's, which every load starts closed and a press on the strip closes (da_u6ng35af).
+	await unfold(page);
 	const before = await page.evaluate(receiptNow);
 	await page.locator('.prompt-bar input').fill(line);
 	await page.locator('.prompt-bar input').press('Enter');

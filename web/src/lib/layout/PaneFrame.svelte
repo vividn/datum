@@ -717,7 +717,8 @@
 
 	/**
 	 * THE STRIP'S REACH (da-2rk14): how far under its drawn foot a swipe still
-	 * starts on it, over the top of the output section (`data-strip-reach`,
+	 * starts on it, over the top of the output section, which opens over the
+	 * strip itself, so measured from the output's top (`data-strip-reach`,
 	 * PromptBar.svelte). vividn, 2026-11-17: «Increase the swiping hit box of
 	 * the [swipe] strip downward a bit, when swiping in that region better to
 	 * switch tabs then scroll the output section». Only a touch whose first
@@ -731,9 +732,12 @@
 
 	function onReachStart(event: TouchEvent) {
 		const t = event.touches[0];
-		if (!stripEl || !(event.target as Element | null)?.closest?.('[data-strip-reach]')) return;
-		const { left, right, bottom } = stripEl.getBoundingClientRect();
-		if (t.clientX < left || t.clientX > right || t.clientY < bottom || t.clientY > bottom + STRIP_REACH_PX) return;
+		const over = (event.target as Element | null)?.closest?.('[data-strip-reach]');
+		if (!stripEl || !over) return;
+		// The output opens over the strip (da_u6ng35af): the strip's height and its reach, from the output's top.
+		const { left, right, height } = stripEl.getBoundingClientRect();
+		const top = over.getBoundingClientRect().top;
+		if (t.clientX < left || t.clientX > right || t.clientY < top || t.clientY > top + height + STRIP_REACH_PX) return;
 		touch = {
 			x: t.clientX,
 			y: t.clientY,

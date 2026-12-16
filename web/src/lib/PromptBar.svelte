@@ -42,11 +42,11 @@
 	other side of that sum. vividn: "we may have to play around with the
 	heights some" — they are two numbers in one place.
 
-	THE OUTPUT FOLDS AWAY, and the GESTURE is what folds it. Every screen
-	starts open, and after that it is whatever this device last chose
-	(#lib/log.ts). Each state's height is fixed, so the
-	dashboard reflows when a PERSON moves the bar and never because a command
-	answered something long.
+	THE OUTPUT POPS OVER (da_u6ng35af). vividn, 2026-12-14: «Let's make closed
+	by default, when it opens it does not shrink the page, when you click off
+	of it, it closes again». So every load starts closed, the output and the
+	log open over the dashboard and never reflow it, and a press anywhere
+	outside the bar, the log and a dialog closes them.
 
 	THREE STATES (da-0b2vy): CLOSED, the SINGLE ROW, and FULLSCREEN, where
 	the history fills the page one command a line and the strip gives way to
@@ -65,10 +65,12 @@
 	the output's height, in the strip: a press toggles the output, and a drag on
 	it is the bar's, as anywhere on the bar. The full log has `close history`.
 
-	FOLDED, A COMMAND STILL ANSWERS, in the tab: six characters (#lib/tabWord.ts),
-	each action in the color a document draws it in, fading over `ACTION_MS`
-	(#lib/bar.ts). A failed command says a red `ERROR!`, for `ERROR_MS`, and a
-	tap on it unfolds the output onto the error text. Nothing unfolds by itself.
+	FOLDED, A COMMAND STILL ANSWERS, in the tab: «ACTION time field state»
+	(#lib/tabWord.ts), up to 80% of the bar wide, the field and state cut
+	first, the action in the color a document draws it in, fading over `ACTION_MS`
+	(#lib/bar.ts), and «recent▴» once it has gone. A failed command says a red
+	`ERROR!`, for `ERROR_MS`, and a tap on it unfolds the output onto the error
+	text. Nothing unfolds by itself.
 
 	THE LOG IS REACHED THROUGH THE BAR. How far open the bar is, is ONE
 	number of pixels (#lib/log.ts has the arithmetic and the notch); the
@@ -83,8 +85,8 @@
 	(Prompt.svelte), and pressed it slides the command widget (CommandPane)
 	up over the output section, at the output's own height, over whatever
 	the bar shows there — the row, nothing, or the foot of the full log. It
-	slides away on the `❯` again, on Escape, on a run, which the output then
-	shows (`pressWithPills`), and on a choice that fills the line.
+	slides away on the `❯` again, on Escape, on a run (`pressWithPills`), whose
+	answer the tab says, and on a choice that fills the line.
 
 	Everything the bar already did it still does: the pills, the ghost and
 	`spent` are the PROMPT's (Prompt.svelte, one buffer shared with every
@@ -106,7 +108,7 @@
 	import { epoch } from '#lib/layout/engine.ts';
 	import { progress } from '#lib/dbio.ts';
 	import { clockSecondsLabel, now } from '#lib/clock.ts';
-	import { closeLog, inLog, lifted, lowering, openOutput, output, outputless, raise, shown } from '#lib/log.ts';
+	import { closeLog, inLog, lifted, lowering, openOutput, output, outputless, raise, shown, shut } from '#lib/log.ts';
 	import { editing, layout } from '#lib/layout/current.ts';
 	import { APPLY, RESET, accept, discard } from '#lib/layout/mode.ts';
 	import { soleWidgetOf } from '#lib/layout/tree.ts';
@@ -505,8 +507,30 @@
 		over = 0;
 	}
 
+	/**
+	 * THE TAB'S SWIPE BY AXIS (da_u6ng35af). vividn, 2026-12-15: «yes by axis
+	 * sounds right». Across is the swipe strip's, which hears it as its reach
+	 * (`data-strip-reach`, PaneFrame.svelte); up or down is the grip's, told
+	 * as the output strip tells it.
+	 */
+	let tabFrom: { x: number; y: number } | null = null;
+	function tabAxis(event: TouchEvent): void {
+		const t = event.touches[0];
+		if (!tabFrom || !t || Math.hypot(t.clientX - tabFrom.x, t.clientY - tabFrom.y) < SLOP) return;
+		picked(Math.abs(t.clientY - tabFrom.y) > Math.abs(t.clientX - tabFrom.x));
+		tabFrom = null;
+	}
+
 	/** What the tab says. */
 	const said = $derived($marks && tabWord($marks.words, $marks.failed));
+
+	/** Open, a press outside the bar, the log or a dialog closes it all (da_u6ng35af). */
+	$effect(() => {
+		if (!$output) return;
+		return on(window, 'pointerdown', (event) => {
+			if (!(event.target as Element).closest?.('.prompt-bar, .log, dialog')) shut();
+		}, { capture: true });
+	});
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -686,8 +710,9 @@
 		</div>
 	{/if}
 	<!-- THE TAB (da-d4tqt, da-k5kwu, da-sz4f6): a press opens the output or
-	     closes it, a swipe on it is the bar's own (`use:grip`), and closed, what
-	     the last command said stands in it. -->
+	     closes it, a swipe up or down on it is the bar's own (`use:grip`), one
+	     across the swipe strip's (`tabAxis`), and closed, what the last command
+	     said stands in it. -->
 	{#if !$outputless && !$inLog}
 		<button
 			type="button"
@@ -697,17 +722,26 @@
 			aria-label={$output ? 'hide the output' : 'show the output'}
 			title={$output ? 'hide the output' : 'show the output'}
 			onclick={$output ? closeLog : $marks?.failed ? openOutput : raise}
+			data-strip-reach
+			data-picks-axis
+			ontouchstart={(e) => (tabFrom = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
+			ontouchmove={tabAxis}
 		>
 			<!-- Keyed on the object, so a second command restarts the fade. -->
 			{#key $marks}
 				{#if $output || !said}
-					<svg viewBox="0 0 40 6" aria-hidden="true"><path d="M1 1 4 5h32l3-4" /></svg>
+					<span class="recent">recent{$output ? '▾' : '▴'}</span>
 				{:else}
 					<span class="said" style="--fade: {$marks?.failed ? ERROR_MS : ACTION_MS}ms">
-						{#each said.parts as part, i (i)}{#if i},{/if}<span
-								class={part.text === 'ERROR!' ? 'chip' : 'action'}
-								style:color={part.color}>{part.text}</span
-							>{/each}{#if said.more}+{/if}
+						{#if said.failed}<span class="chip">ERROR!</span>{:else}{#if said.action}<span
+									class="action"
+									style:color={said.action.color}>{said.action.text}</span
+								>{/if}{#if said.time}<span class="time">{said.time}</span>{/if}<span class="rest"
+								>{#each said.parts as part, i (i)}{#if i},{' '}{/if}{#if part.action}<span
+											class="action"
+											style:color={part.action.color}>{part.action.text}</span
+										>{' '}{/if}{#if part.time}{part.time}{' '}{/if}{part.what}{/each}</span
+							>{/if}
 					</span>
 				{/if}
 			{/key}
@@ -833,7 +867,7 @@
 	.moved {
 		position: absolute;
 		inset-inline: 0;
-		bottom: calc(100% + var(--bar-rule) + var(--strip-height, 0px));
+		bottom: calc(100% + var(--shown, 0px) + var(--bar-rule) + var(--strip-height, 0px));
 		z-index: 3;
 		margin: 0;
 		padding: 0.2rem 0.5rem;
@@ -893,11 +927,14 @@
 	   one shows the foot of what it says, next to the input, rather than
 	   squashing it. The rule under it is the seam to the input row. */
 	.section.output {
-		flex: none;
+		/* Over the dashboard's foot, never in the bar's height (da_u6ng35af). */
+		position: absolute;
+		inset-inline: 0;
+		bottom: var(--input-height);
+		z-index: 20;
 		flex-direction: column;
 		align-items: stretch;
 		justify-content: flex-end;
-		position: relative;
 		height: var(--shown, 0px);
 		overflow: hidden;
 		border-bottom: 1px solid var(--tint);
@@ -911,9 +948,6 @@
 
 	/* Where it rests at the notch, over the input, and not drawn. */
 	.section.output.unseen {
-		position: absolute;
-		inset-inline: 0;
-		bottom: var(--input-height);
 		height: var(--output-height);
 		visibility: hidden;
 		pointer-events: none;
@@ -1250,9 +1284,13 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		width: calc(6ch + 0.4rem + 1px);
+		/* Much wider at rest, and as wide as the action asks up to 80% of the
+		   bar (da_u6ng35af). */
+		min-width: 9rem;
+		max-width: 80%;
+		box-sizing: border-box;
 		height: 14px;
-		padding: 0;
+		padding: 0 0.4rem;
 		background: var(--ground);
 		border: 1px solid var(--rule);
 		border-width: 1px 0 0 1px;
@@ -1273,9 +1311,6 @@
 	.reopen.open::after {
 		inset: calc(-1 * var(--tab-reach)) 0 0;
 	}
-	.reopen.open svg {
-		transform: none;
-	}
 	/* vividn, 2026-10-31: «increase the size of the output section tab as well
 	   so that the text can be bigger and more readable»: 1.3×, with the swipe
 	   strip it stands in, and still a finger's 24px where it is pressed. */
@@ -1286,22 +1321,25 @@
 			font-size: 0.91rem;
 		}
 	}
-	.reopen svg {
-		width: 1.5rem;
-		height: 4px;
-		transform: rotate(180deg);
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 1.5;
-		stroke-linecap: round;
-		stroke-linejoin: round;
-	}
 	/* Held bright for most of its life and then gone: a word that fades
 	   evenly from the first second reads as unimportant for fourteen of
 	   them. */
 	.said {
+		display: flex;
+		gap: 1ch;
+		min-width: 0;
 		white-space: nowrap;
 		animation: mark-fade var(--fade) ease-out forwards;
+	}
+	/* The action and the time are never cut; the field and the state are, from the end. */
+	.said > :not(.rest) {
+		flex: none;
+	}
+	.rest {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		color: var(--ink);
 	}
 	@keyframes mark-fade {
 		0%,

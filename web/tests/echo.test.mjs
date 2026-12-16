@@ -27,6 +27,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp } from './support/app.mjs';
 import { CLI_BESIDE, ONE_PANE } from './support/layout.mjs';
+import { unfold } from './support/bar.mjs';
 import { echoEnv, parseEcho } from '../src/lib/echo.ts';
 
 before(startApp);
@@ -175,6 +176,8 @@ describe('the echo is painted in datum’s colours', () => {
 			await app.submit('occur coffee');
 			const [doc] = parseEcho((await app.run(['get', 'coffee', '--show', 'json'])).stdout);
 			assert.ok(doc.field_color, 'the CLI answered no field colour');
+			// The bar's echo is in its output, which every load starts closed (da_u6ng35af).
+			await unfold(app.page);
 
 			for (const root of ['.prompt-bar', '.cli']) {
 				const drawn = await runs(app.page, root);
@@ -235,6 +238,8 @@ describe('an entry after now is FUTURE (da-85b0d)', () => {
 		await shared.solo(async (app) => {
 			const labels = () =>
 				Promise.all(['.prompt-bar', '.cli'].map((root) => app.page.locator(`${root} .doc .action`).last().textContent()));
+			// The bar's echo is in its output, which every load starts closed (da_u6ng35af).
+			await unfold(app.page);
 			await app.submit('moment coffee -t +5');
 			assert.deepEqual(await labels(), ['FUTURE', 'FUTURE']);
 			await app.submit('moment tea');
@@ -248,6 +253,8 @@ describe('a setup echoes its summary', () => {
 	test('the bar and the CLI draw the field and its states, not 1970', async () => {
 		await shared.solo(async (app) => {
 			await app.submit('setup mood --kind change --states happy,sad');
+			// The bar's echo is in its output, which every load starts closed (da_u6ng35af).
+			await unfold(app.page);
 			for (const root of ['.prompt-bar', '.cli']) {
 				const text = await app.page.locator(`${root} .doc`).last().innerText();
 				assert.match(text, /mood\s+change\s+tracked/, `${root}: ${text}`);

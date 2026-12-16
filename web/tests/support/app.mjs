@@ -1528,8 +1528,14 @@ function app(page, errors, query, clean, internal) {
 			// on them followed them and flew back as `empty` dropped them, and
 			// could be handed to the test mid-fly (da-puz9x).
 			await unpoint();
+			// Open again after it only where the test's lever opens it at boot (`withBar`).
+			const open = await page.evaluate(() => localStorage.getItem('datum.test.barOpen') === '1');
 			await page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
 			await page.waitForFunction(() => !document.querySelector('[role="menu"]'));
+			// That press closes the bar's output too (da_u6ng35af): open again as the test began.
+			if (open && (await page.locator('.prompt-bar input').isVisible())) {
+				await (await import('./bar.mjs')).unfold(page);
+			}
 			// A modal left open (the Track form, the `+N` sheet) takes every
 			// pointer on the page: closed as a reader closes one, with Escape.
 			for (let i = 0; i < 3 && (await page.locator('dialog[open]').count()) > 0; i++) await page.keyboard.press('Escape');

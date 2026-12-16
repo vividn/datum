@@ -64,7 +64,6 @@
 	import { untrack } from 'svelte';
 	import CommandsWidget from '#lib/CommandsWidget.svelte';
 	import { clearUnlockedPills, commandsOpen, dropHids, fixed, pills, prefill, text, unfixed, type Pill } from '#lib/bar.ts';
-	import { openOutput } from '#lib/log.ts';
 	import { argumentsOf, opensField, withFlag, type Suggestion } from '#lib/commands.ts';
 	import { openField, setupCommands, type SetupCommand } from '#lib/fieldWidget.ts';
 	import { redoArgv } from '#lib/calls.ts';
@@ -120,21 +119,15 @@
 	 * it. Done, the field's pill goes, closing its screen; the time stays.
 	 */
 	async function deleteHere(argv: string[]): Promise<void> {
-		if ($commandsOpen) {
-			commandsOpen.set(false);
-			openOutput();
-		}
+		commandsOpen.set(false);
 		if ((await press(argv)).code !== 0) return;
 		dropHids(argv.slice(1));
 		clearUnlockedPills(argumentsOf($pills).filter((p) => p.kind === 'field'));
 	}
 
-	/** A setup widget's command (da-r674m): one that runs closes the palette onto the output, as a run does; a local one keeps it. */
+	/** A setup widget's command (da-r674m): one that runs closes the palette, as a run does; a local one keeps it. */
 	function setup(command: SetupCommand): void {
-		if (command.does !== 'local' && $commandsOpen) {
-			commandsOpen.set(false);
-			if (!command.does) openOutput();
-		}
+		if (command.does !== 'local') commandsOpen.set(false);
 		command.run();
 	}
 

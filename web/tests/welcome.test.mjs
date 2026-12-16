@@ -99,12 +99,13 @@ describe('a first visit', () => {
 		['a desktop', FRESH_DESKTOP],
 		['a phone', FRESH_PHONE]
 	])
-		test(`on ${what}, the output section starts open, Home draws no bar, and switching tabs never opens or closes it`, async () => {
+		test(`on ${what}, the output section starts closed, Home draws no bar, and switching tabs never opens or closes it`, async () => {
 			await withApp(async (app) => {
 				const { page } = app;
 				const output = page.locator(`${BAR} .section.output`);
 				await page.locator('.host.welcome').waitFor();
-				await output.waitFor({ state: 'attached' });
+				await page.locator(`${BAR} .reopen`).waitFor({ state: 'attached' });
+				assert.equal(await output.count(), 0, 'the output section started open (da_u6ng35af)');
 				assert.equal(await page.locator(BAR).isVisible(), false, 'Home draws the input bar');
 				const tour = async (open) => {
 					for (const name of ['setup', 'collect', 'welcome', 'setup', 'collect']) {
@@ -115,11 +116,11 @@ describe('a first visit', () => {
 						else assert.equal(await output.count(), open ? 1 : 0, `on ${name} the output section is ${open ? 'closed' : 'open'}`);
 					}
 				};
-				await tour(true);
-				await fold(page);
 				await tour(false);
 				await unfold(page);
 				await tour(true);
+				await fold(page);
+				await tour(false);
 				assert.deepEqual(app.errors, []);
 			}, device);
 		});
@@ -132,6 +133,8 @@ describe('a first visit', () => {
 			const { page } = app;
 			// Home has no bar (da_ny50xf4t): the next tab has.
 			await page.evaluate(() => window.datum.shell.open('setup'));
+			await page.locator(`${BAR} input:not([data-starting])`).waitFor();
+			await unfold(page);
 			const empty = page.locator(`${BAR} .section.output .empty`);
 			await empty.waitFor();
 			assert.match(await empty.innerText(), /output section/i);

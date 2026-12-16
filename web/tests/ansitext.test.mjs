@@ -19,6 +19,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { seedLines, sharedApp, startApp, stopApp, todayAt } from './support/app.mjs';
 import { stripAnsi } from './support/tail.mjs';
+import { unfold } from './support/bar.mjs';
 
 before(startApp);
 after(stopApp);
@@ -289,6 +290,8 @@ describe('the spans one component paints', () => {
  * to read on the ground under its own frame, which in the bar's output strip is lighter than a pane's (da-3m19p).
  */
 async function echoLifts(app, state) {
+	// The bar's frame is in its output, which every load starts closed (da_u6ng35af).
+	await unfold(app.page);
 	const frames = await app.page.evaluate(() => {
 		const read = (doc) => {
 			const probe = doc?.appendChild(document.createElement('i'));

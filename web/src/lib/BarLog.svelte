@@ -127,9 +127,12 @@
 
 <style>
 	.log {
-		position: relative;
+		/* Over the dashboard, standing on the bar (da_u6ng35af): the page is never shrunk. */
+		position: absolute;
+		inset-inline: 0;
+		bottom: var(--bar-height);
+		z-index: 20;
 		display: flex;
-		flex: none;
 		/* As tall as the bar has been pulled past the notch, and no taller
 		   than the page less the bar — vividn: "open the REPL section as far as
 		   you want, not to full screen". At its tallest the dashboard is gone

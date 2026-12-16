@@ -640,8 +640,9 @@ laid out the same way.
   command as wide as its documents and each document's time on a line under
   its field and state, cut where the CLI's `info_time` says (da-7xp82). The row's
   items are centered in the whole input section, and folded a command
-  answers in the tab at its far right, in six characters (`#lib/tabWord.ts`:
-  `UPD,SW`, `UP,S,C`, `U,S,C+`), each action in the color the CLI paints the
+  answers in the tab at its far right, «ACTION time field state», up to 80% of
+  the bar, a shared action or time said once, the field and state cut first
+  (`#lib/tabWord.ts`, da_u6ng35af), «recent▴» with none, each action in the color the CLI paints the
   tag (`Outcome::hex`, carried as `action_color` on `--show json`), fading, or
   a `FAILED` or a red `ERROR!` that opens the output on a tap. The `❯` is a button (`commandsOpen` in `#lib/bar.ts`,
   da-xw655): pressed, it turns a quarter, fills, and slides the command
@@ -649,7 +650,7 @@ laid out the same way.
   circles in one row scrolled sideways (da-qzzox), a swipe or a wheel on them
   theirs and never the bar's (`data-own-gestures` in `#lib/grip.ts`,
   da-m9zo7) nor a tab's (`data-pans="x"`); the `❯` again, Escape,
-  a run (`pressWithPills`, the output then showing it) or a choice that
+  a run (`pressWithPills`, its answer in the tab) or a choice that
   fills the line takes it away. OVER the bar is the history, oldest first and the
   newest nearest the input (`#lib/BarLog.svelte`), its rows scrolling as
   a terminal's do. The CLI widget (`cli`; the `repl` kind until da-mwp4m,
@@ -694,9 +695,10 @@ laid out the same way.
   `prefers-reduced-motion`. A drag
   anywhere on the bar, or a wheel over it, moves a state the way it went;
   the one handle (da-pnxug) is a tab at the far right, reaching up into the
-  swipe strip, closed or at the row, which opens the row or closes it (da-d4tqt, da-k5kwu, da-sz4f6), and on the box PageUp goes closed →
+  swipe strip, closed or at the row, which opens the row or closes it (da-d4tqt, da-k5kwu, da-sz4f6), a swipe
+  across it the strip's, up or down the bar's (da_u6ng35af), and on the box PageUp goes closed →
   row → full and PageDown back. HOW FAR OPEN the bar is, is ONE number of
-  pixels (`reveal` in `#lib/log.ts`) that three boxes are sized from — the
+  pixels (`reveal` in `#lib/log.ts`) that the output and the log are sized from — the
   page itself never scrolls; the NOTCH is `--output-height`, the CEILING the
   top of the page. A release glides by `speed * TAU` (`rest` in
   `#lib/detent.ts`, no fling threshold) and rests in a state: one within
@@ -708,8 +710,9 @@ laid out the same way.
   140–200ms, so a swipe is done within 250ms of the lift (vividn,
   2026-10-29: «With a swipe this should happen all in 200-250 ms»); a
   pull to clear starts only on a touch whose first 8px go across, not up or
-  down. Every screen starts at
-  the row, and the fold is remembered per device. Full, `close history`
+  down. Every load starts closed; the output and the log open OVER the
+  dashboard, never shrinking it, and a press outside them closes both
+  (da_u6ng35af). Full, `close history`
   (pinned at the foot of the log), Escape, and at the top of the history a
   wheel up or a finger swiping down that starts there each collapse it to the
   row. NB `touch-action: pan-x` is on `.field` as well as the bar: the

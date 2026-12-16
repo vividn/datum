@@ -24,6 +24,7 @@ import { startApp, stopApp, withApp, sharedApp } from './support/app.mjs';
 import { PHONE, activeTab, inRoom, maximizeButton, pane, pastTheWindow, pickOption, settled, swipe, toggleOption } from './support/layout.mjs';
 import { drag, finger, lateMove, longPressed, pointer, swipeNoWait } from './support/press.mjs';
 import { until } from './support/until.mjs';
+import { unfold } from './support/bar.mjs';
 
 before(startApp);
 after(stopApp);
@@ -235,6 +236,8 @@ const instantUnder = (page, px, read = geometry) =>
 const receiptNow = () => document.querySelector('.prompt-bar .group:last-child .doc .receipt')?.textContent ?? '';
 
 async function barRun(page, line) {
+	// The receipt is the output's, which every load starts closed and a press on the view closes (da_u6ng35af).
+	await unfold(page);
 	const before = await page.evaluate(receiptNow);
 	await page.locator('.prompt-bar input').fill(line);
 	await page.locator('.prompt-bar input').press('Enter');

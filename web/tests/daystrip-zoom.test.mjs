@@ -331,7 +331,13 @@ test('a redraw of the day holding the focus leaves a stack scrolled back where i
 		const top = () => page.locator('.stack').evaluate((stack) => stack.scrollTop);
 		const pinned = await top();
 		await wheelOverPast(app, -600);
-		const back = await until(top, (at) => at < pinned);
+		// Where the scroll rests once what it set off has landed: near the top it asks for the first entry, and its
+		// marker («first entry · …», 25 px) goes in above the reader, moving the stack by its height (`keepPlace`).
+		const marker = page.locator('.stack .first');
+		await until(top, (at) => at < pinned);
+		await app.idle();
+		await until(() => marker.count(), (n) => n === 1);
+		const back = await top();
 		await app.runLine('occur mate -t 11:30');
 		await app.redraw();
 		await app.idle();

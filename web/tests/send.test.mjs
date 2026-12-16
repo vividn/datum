@@ -62,7 +62,8 @@ describe('Send', () => {
 			// Pills alone are not a line: Enter runs nothing. Send holds its
 			// place there, but is not there to be pressed.
 			await load(page, '', [TIME]);
-			await page.locator(CLEAR).waitFor();
+			// The pill on the line: it opens no commands over the closed output, so no × (da_u6ng35af).
+			await page.locator('.prompt-bar .pill').waitFor();
 			await page.locator(SEND).waitFor({ state: 'hidden' });
 			assert.equal(await page.locator(SEND).count(), 1, 'Send left its place');
 			await load(page, '   ', [TIME]);

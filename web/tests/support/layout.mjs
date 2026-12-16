@@ -859,8 +859,14 @@ export const ONE_PANE = JSON.stringify({
  */
 export const CLI_BESIDE = JSON.stringify(along('column', widgetPane('repl', 'cli'), widgetPane('note', 'welcome')));
 
-/** `prepare` for an app opened on `CLI_BESIDE`. */
-export const withBar = (context) => context.addInitScript(draft, CLI_BESIDE);
+/** `prepare` for an app opened on `CLI_BESIDE`, its output closed, as every load starts it (da_u6ng35af). */
+export const withBarShut = (context) => context.addInitScript(draft, CLI_BESIDE);
+
+/** And with the output open (a test's lever), for a test of what it shows. */
+export const withBar = async (context) => {
+	await withBarShut(context);
+	await context.addInitScript(() => localStorage.setItem('datum.test.barOpen', '1'));
+};
 
 /** An init script: `json` as the `main` tab's draft. */
 export function draft(json) {

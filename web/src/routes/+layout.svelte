@@ -293,15 +293,14 @@
 		   add up to a pixel more than the bar they are in, and the output's
 		   foot hangs one pixel below the screen. */
 		--bar-rule: 1px;
-		/* The bar is the input row, the rule, and HOWEVER MUCH of the output
-		   section is open right now — `--shown`, which the drag moves and
-		   which is 0 shut and `--output-height` at the notch (#lib/log.ts).
-		   The dashboard is the page less the bar and less the log, so all
-		   three follow one number and none of them can disagree. */
-		--bar-height: calc(var(--input-height) + var(--shown, 0px) + var(--bar-rule));
+		/* The bar is the input row and the rule. The output section and the log
+		   open OVER the dashboard and never shrink it (da_u6ng35af), vividn,
+		   2026-12-14: «when it opens it does not shrink the page … it just pops
+		   over». */
+		--bar-height: calc(var(--input-height) + var(--bar-rule));
 		/* The palette's room over the bar where the output section does not give it (`main`, below), and
 		   so how far up the bar reaches: a sheet beside the bar stays over it (da-njt0f, Sheet.svelte). */
-		--palette-over: max(0px, var(--output-height) * var(--palette-room, 0) - var(--shown, 0px) - var(--log-height, 0px));
+		--palette-over: calc(var(--output-height) * var(--palette-room, 0));
 		--bar-reach: calc(var(--bar-height) + var(--palette-over));
 		position: fixed;
 		top: var(--viewport-top, 0px);
@@ -346,6 +345,8 @@
 	   dashboard is the page less the bar. The shell keeps its own container
 	   because it is what a box measured against the WHOLE window wants. */
 	.pages {
+		/* What the log stands in, over the dashboard (BarLog.svelte, da_u6ng35af). */
+		position: relative;
 		grid-area: pages;
 		min-height: 0;
 		display: flex;
@@ -379,11 +380,12 @@
 	   of the screen exactly when the scroll runs out (#lib/log.ts). */
 	main {
 		flex: none;
-		height: calc(100cqh - var(--bar-height) - var(--log-height, 0px) - var(--palette-over));
+		height: calc(100cqh - var(--bar-height) - var(--palette-over));
 		/* The palette's room while it holds the setup widget's commands (da-r674m), vividn, 2026-11-11: «even
 		   when the output section is closed, if the command pallete is open, the setup widget should adjust
-		   it's height so that you can still save stuff»: what of its height the bar does not already give,
-		   kept as a margin, so the bar stays where it stands (`--palette-over` on the shell). */
+		   it's height so that you can still save stuff», kept as a margin, so the bar stays where it stands
+		   (`--palette-over` on the shell). Any other pops over the output and takes no room: a pill opens
+		   it only while the output is open (bar.ts, da_u6ng35af). */
 		margin-block-end: var(--palette-over);
 		/* A flex item will not shrink under its content unless told, and this
 		   one has to reach ZERO: at the log's tallest the dashboard is gone

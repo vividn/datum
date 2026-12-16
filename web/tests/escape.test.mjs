@@ -11,7 +11,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { DESKTOP, along, widgetPane } from './support/layout.mjs';
-import { dragBar } from './support/bar.mjs';
+import { dragBar, unfold } from './support/bar.mjs';
 import { MOOD, seed } from './support/fields.mjs';
 import { reach } from './support/commands.mjs';
 
@@ -33,12 +33,15 @@ const LOCKED = { id: 'k', kind: 'note', text: '-c two', locked: true };
 
 /** Load the line: `text` typed, `pills` beside it. */
 async function load(page, text, pills) {
+	const pane = await page.locator('main section.pane[data-title="command"]').count();
+	// A pill opens the commands only over an open output (da_u6ng35af).
+	if (pills.length && !pane) await unfold(page);
 	await page.evaluate((all) => window.datum.bar.setPills(all), pills);
 	await page.locator(BOX).fill(text);
 	if (!pills.length) return;
 	// A pill opens no commands over the output where the tab shows its own
 	// command pane, as PAGE does (da_0flbontc), so no Escape is theirs.
-	if (await page.locator('main section.pane[data-title="command"]').count()) {
+	if (pane) {
 		assert.equal(await page.locator('.prompt-bar button.prompt').getAttribute('aria-expanded'), 'false');
 		return;
 	}

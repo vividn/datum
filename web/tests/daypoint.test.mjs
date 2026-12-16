@@ -21,6 +21,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp, sharedApp, todayAt } from './support/app.mjs';
+import { unfold } from './support/bar.mjs';
 import { PHONE, chooseRoot, leaveWidget, maximizeButton, modifyWidget, rested, rootMenuButton, settled, swipe, titles } from './support/layout.mjs';
 import { stripPane } from './support/daystrip.mjs';
 import { drag, finger, lateMove, longPressed, noWait, pointer, swipeNoWait } from './support/press.mjs';
@@ -238,6 +239,8 @@ const drawn = (page, scope) =>
 const receiptNow = () => document.querySelector('.prompt-bar .group:last-child .doc .receipt')?.textContent ?? '';
 
 async function barRun(page, line) {
+	// The receipt is the output's, which every load starts closed and a press on the strip closes (da_u6ng35af).
+	await unfold(page);
 	const before = await page.evaluate(() => {
 		window.__barRun = window.datum.bar.last();
 		return document.querySelector('.prompt-bar .group:last-child .doc .receipt')?.textContent ?? '';
@@ -681,6 +684,9 @@ async function midStack(page) {
 	const box = await page.locator('.stack').boundingBox();
 	const g = await geom(page);
 	const at = { x: Math.round(g.left + g.width / 2), y: Math.round(box.y + box.height / 2) };
+	const overDay = (p) => page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.stack .band')?.querySelector('svg.svg [data-lo]'), p);
+	// A pane whose middle falls on the day line between two bands: yesterday's, then.
+	if (!(await overDay(at))) at.y = Math.round((await geom(page, 1)).y);
 	assert.ok(
 		await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.stack .band')?.querySelector('svg.svg [data-lo]'), at),
 		'the spot is not over a day in the stack'

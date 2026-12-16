@@ -1,32 +1,35 @@
-// What the closed output's tab says: six characters, or the failure (da-k5kwu).
+// What the output's tab says about a command (da_u6ng35af): «ACTION time field state», an action or a
+// time every document shares said once, a failure first.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { tabWord } from '../src/lib/tabWord.ts';
 
-const w = (...texts) => texts.map((text) => ({ text, color: `#${text}` }));
-const said = ({ parts, more }) => parts.map((p) => p.text).join(',') + (more ? '+' : '');
+const w = (text, time, field, state) => ({ text, color: `#${text}`, time, field, state });
+/** The tab's words in order, as it draws them. */
+const said = (out) =>
+	out.failed
+		? 'ERROR!'
+		: [
+				out.action?.text,
+				out.time,
+				out.parts.map((p) => [p.action?.text, p.time, p.what].filter(Boolean).join(' ')).join(', ')
+			]
+				.filter(Boolean)
+				.join(' ');
 
-for (const [words, failed, want] of [
-	[[], false, ''],
-	[w('UPDATE'), false, 'UPDATE'],
-	[w('UPDATE', 'SWITCH'), false, 'UPD,SW'],
-	[w('UPDATE', 'SWITCH', 'CREATE'), false, 'UP,S,C'],
-	[w('UPDATE', 'SWITCH', 'CREATE', 'DELETE'), false, 'U,S,C+'],
-	[w('UPDATE', 'SWITCH', 'CREATE', 'DELETE', 'RETIME'), false, 'U,S,C+'],
-	[[], true, 'ERROR!'],
-	[w('UPDATE'), true, 'ERROR!'],
-	[w('UPDATE', 'FAILED', 'SWITCH'), false, 'FAILED'],
-	[w('UPDATE', 'FAILED'), true, 'FAILED']
+for (const [name, words, failed, want] of [
+	['nothing', [], false, ''],
+	['one', [w('MOMENT', '12:10', 'coffee')], false, 'MOMENT 12:10 coffee'],
+	['a state', [w('CHANGE', '12:10', 'mood', 'happy')], false, 'CHANGE 12:10 mood happy'],
+	['a shared action and time', [w('MOMENT', '12:10', 'coffee'), w('MOMENT', '12:10', 'tea')], false, 'MOMENT 12:10 coffee, tea'],
+	['a shared action, two times', [w('MOMENT', '12:10', 'coffee'), w('MOMENT', '12:15', 'tea')], false, 'MOMENT 12:10 coffee, 12:15 tea'],
+	['two actions, a shared time', [w('MOMENT', '12:10', 'coffee'), w('CHANGE', '12:10', 'mood', 'ok')], false, 'MOMENT 12:10 coffee, CHANGE mood ok'],
+	['a failure', [w('MOMENT', '12:10', 'coffee')], true, 'ERROR!'],
+	['a FAILED document goes first', [w('MOMENT', '12:10', 'coffee'), w('FAILED', '12:10', 'tea')], false, 'FAILED 12:10 tea, MOMENT coffee']
 ])
-	test(`${words.map((x) => x.text).join(' ') || 'nothing'}${failed ? ', failed,' : ''} says «${want}»`, () => {
-		const out = tabWord(words, failed);
-		assert.equal(said(out), want);
-		assert.ok(want === '' || want.length === 6, 'not six characters');
-	});
+	test(`${name} says «${want}»`, () => assert.equal(said(tabWord(words, failed)), want));
 
-test('each part keeps its own action\'s color', () => {
-	assert.deepEqual(
-		tabWord(w('UPDATE', 'SWITCH'), false).parts.map((p) => p.color),
-		['#UPDATE', '#SWITCH']
-	);
+test("each action keeps its own color", () => {
+	const out = tabWord([w('MOMENT', '1', 'a'), w('CHANGE', '1', 'b')], false);
+	assert.deepEqual(out.parts.map((p) => p.action?.color), ['#MOMENT', '#CHANGE']);
 });

@@ -13,6 +13,7 @@ import { createPrivateKey, createPublicKey } from 'node:crypto';
 import { startApp, stopApp } from './support/app.mjs';
 import { countOf, leadsOf, nativeCopy, pairWith, relayed, startRelay, verifyOf, withWallClock } from './support/sync.mjs';
 import { until } from './support/until.mjs';
+import { unfold } from './support/bar.mjs';
 
 let relay;
 before(async () => {
@@ -457,6 +458,8 @@ describe('datum.day and a native copy', () => {
 					assert.equal((await native.run(['occur', 'held'])).code, 0);
 					const reach = () => app.page.evaluate(() => Object.values(window.datum.sync.states().datum.peers).map((p) => p.reach));
 					await until(reach, (r) => r[0] === 'online');
+					// What it waits for is said in the output, which every load starts closed (da_u6ng35af).
+					await unfold(app.page);
 					const input = app.page.locator('.prompt-bar input');
 					await input.fill('sync -v');
 					await input.press('Enter');

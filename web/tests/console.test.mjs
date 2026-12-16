@@ -16,6 +16,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp } from './support/app.mjs';
 import { DESKTOP, along, widgetPane } from './support/layout.mjs';
+import { unfold } from './support/bar.mjs';
 
 before(startApp);
 after(stopApp);
@@ -76,6 +77,8 @@ describe('window.datum.run — the loud door', () => {
 			// The receipt is the entry's shape and its hid, the CLI's own
 			// (da-hxjrk), and the hid is the row's: the same assertion
 			// shell.test.mjs makes of a typed line.
+			// In the output, which every load starts closed (da_u6ng35af).
+			await unfold(page);
 			await page.waitForFunction(() =>
 				document.querySelector('.prompt-bar .group:last-child .receipt').textContent.startsWith('MOMENT')
 			);
@@ -127,6 +130,8 @@ describe('window.datum.run — the loud door', () => {
 			// receipts what ran.
 			await tailShows(page, 'cocoa');
 			assert.equal(await samePage(page), true, 'the page reloaded');
+			// In the output, which every load starts closed (da_u6ng35af).
+			await unfold(page);
 			await page.waitForFunction(() =>
 				document.querySelector('.prompt-bar .group:last-child .receipt .action').title === 'MOMENT'
 			);

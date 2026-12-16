@@ -8,6 +8,7 @@ import { startApp, stopApp, withApp } from './support/app.mjs';
 import { type } from './support/fields.mjs';
 import { until } from './support/until.mjs';
 import { settingsDoor } from './support/layout.mjs';
+import { unfold } from './support/bar.mjs';
 import { devices } from 'playwright';
 
 before(startApp);
@@ -174,6 +175,8 @@ test('with timezone_follow auto a load logs the switch with no question, and say
 		await page.reload();
 		await page.waitForFunction(() => window.datum);
 		await until(() => stored(app), (zones) => zones[0] === 'Europe/Berlin');
+		// Said in the output, which every load starts closed (da_u6ng35af).
+		await unfold(page);
 		await page.locator('.prompt-bar').getByText('Europe/Berlin').first().waitFor();
 		assert.equal(await dialogOf(page).count(), 0);
 		assert.deepEqual(app.errors, []);

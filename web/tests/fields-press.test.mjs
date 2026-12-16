@@ -25,6 +25,7 @@ import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { BLUE, CLEAR, FIXTURE, type, untilFieldStyle } from './support/fields.mjs';
 import { FIELD_FORM, declared, nameField, openField, setupCommand } from './support/field.mjs';
+import { fold, unfold } from './support/bar.mjs';
 
 describe('a press', () => {
 	before(startApp);
@@ -102,11 +103,15 @@ describe('a press', () => {
 			// for one passed before the press did, and said nothing of what
 			// stood there when it did not (da-v5ote).
 			await app.idle();
+			// The output, which every load starts closed and the press closes (da_u6ng35af).
+			await unfold(page);
 			const row = page.locator('.prompt-bar .group:last-child');
 			assert.match(await row.locator('.echo').innerText(), /❯ moment coffee$/);
 			assert.match(await row.locator('.receipt').textContent(), /^\s*MOMENT · \w+/);
 			assert.equal(await row.locator('.step button').count(), 1);
 			assert.equal((await app.tailRows()).rows.at(-1).field, 'coffee');
+			// Put away again: it pops over the fields the next presses are on.
+			await fold(page);
 
 			await type(page, 'start work');
 			await untilFieldStyle(page, 'work', 'backgroundColor', BLUE);

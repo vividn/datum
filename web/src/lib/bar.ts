@@ -42,7 +42,9 @@ import { argumentsOf, hidsOf, pendingCommand, pillWord, roleOf, type LogCommand 
 import { currentDb } from './database.js';
 import { parseEcho } from './echo.js';
 import type { SetupCommand } from './fieldWidget.js';
+import type { Word } from './tabWord.js';
 import { layout } from './layout/current.js';
+import { output } from './log.js';
 import { isSplit, type Split, type Widget } from './layout/types.js';
 import { pressWithPills } from './layout/engine.js';
 import { run, type RunResult } from './run.js';
@@ -524,7 +526,9 @@ commandsOpen.subscribe((open) => {
 // place (the time cursor moved, a selection grown) is not added, and the
 // locked pills a load brings back are what the pills start as. Not where the
 // root tab in front shows a command pane of its own (da_0flbontc): it lists
-// them already, and the `❯` still opens the palette by hand.
+// them already, and the `❯` still opens the palette by hand. Nor while the
+// output is closed (da_u6ng35af): the palette is going (vividn, 2026-12-15),
+// and over a closed output it would cover the page's foot, collect's lanes.
 const commandPane = (c: Widget | Split | undefined): boolean =>
 	!!c && (isSplit(c) ? c.children.some((p) => commandPane(p.tabs[p.active]?.content)) : c.kind === 'command');
 let held = new Set(get(pills).map((p) => p.id));
@@ -532,7 +536,7 @@ pills.subscribe((all) => {
 	const ids = new Set(all.map((p) => p.id));
 	const front = get(layout).root;
 	if (all.some((p) => !held.has(p.id))) {
-		if (!commandPane(front.tabs[front.active]?.content)) commandsOpen.set(true);
+		if (get(output) && !commandPane(front.tabs[front.active]?.content)) commandsOpen.set(true);
 	} else if (!all.length && held.size) commandsOpen.set(false);
 	held = ids;
 });
@@ -856,7 +860,7 @@ export const ERROR_MS = 60_000;
  * would start again every time the section it lives in came back.
  */
 export interface Marks {
-	words: { text: string; color?: string }[];
+	words: Word[];
 	failed: boolean;
 }
 
@@ -868,7 +872,12 @@ function mark(result: RunResult): void {
 	clearTimeout(fading);
 	const words = (parseEcho(result.stdout) ?? []).map((doc) => ({
 		text: doc.action,
-		color: doc.action_color
+		color: doc.action_color,
+		// The clock alone, «OCCUR 12:10» (vividn): no seconds, no offset, on each clock a retime's arrow joins.
+		time: doc.info_time?.replace(/(\d:\d\d):\d\d(\.\d+)?([+-]\S*)?/g, '$1'),
+		field: doc.field,
+		// A word or a number; a moment's `true` or an object says nothing in a tab.
+		state: typeof doc.state === 'string' || typeof doc.state === 'number' ? String(doc.state) : undefined
 	}));
 	// Exit 11 with an echoed document is datum's benign re-log, `EXISTS`
 	// (da-9sfm, da-97w7z); exit 11 echoing nothing is a slug collision.
