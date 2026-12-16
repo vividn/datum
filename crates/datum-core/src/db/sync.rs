@@ -2292,7 +2292,8 @@ fn wipe(conn: &Connection, chain: &Chain, s: &mut ApplySummary) -> Result<()> {
         refold(conn, &hid, ChangeKind::SyncMerge)?;
     }
     conn.execute(
-        "INSERT INTO _meta (key, value) VALUES ('sync_wiped', ?1), ('sync_wiped_made', ?1)
+        "INSERT INTO _meta (key, value) VALUES ('sync_wiped', ?1), ('sync_wiped_made', ?1),
+           ('sync_after_wipe', ?1)
          ON CONFLICT (key) DO UPDATE SET value = excluded.value",
         params![w.hlc],
     )?;
@@ -3339,29 +3340,6 @@ impl Db {
         }
         self.sync_describe_kept();
         Ok(s)
-    }
-
-    /// What a purge order took leaves no copy beside the file (da-qzrj9):
-    /// the pre-migration snapshots go, as `db purge` removes them. The file
-    /// is rewritten if it can be, another connection to it aside; what was
-    /// freed was overwritten already ([`wipe`]).
-    pub(crate) fn after_wipe(&self) -> Result<()> {
-        for snapshot in self
-            .path()
-            .map(crate::migrations::pre_migration_backups)
-            .unwrap_or_default()
-        {
-            std::fs::remove_file(&snapshot).map_err(|e| {
-                DatumError::Other(format!("{} is not removed: {e}", snapshot.display()))
-            })?;
-        }
-        // Each fails only while another connection holds the file, and the
-        // purge stands: SQLite checkpoints at the last close.
-        let _ = self.conn.execute_batch("VACUUM");
-        let _ = self
-            .conn
-            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
-        Ok(())
     }
 
     /// The state hash (da-9ln3s): the sum, mod 2^256, of each entry row's

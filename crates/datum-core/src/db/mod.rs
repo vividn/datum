@@ -408,6 +408,7 @@ impl Db {
             read_from: None,
         };
         db.last_migration = db.migrate(Some(std::path::Path::new(path)))?;
+        db.after_wipe_owed();
         Ok(db)
     }
 

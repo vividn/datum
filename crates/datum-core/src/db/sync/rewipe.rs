@@ -8,7 +8,7 @@ use serde_json::json;
 
 use super::chain::{Chain, CHAIN_HID};
 use super::{endpoint, refold, PURGED};
-use crate::error::Result;
+use crate::error::{DatumError, Result};
 
 /// The ops a purge order takes, `?3` its HLC, `?4` whether it dissolved the
 /// chain and `?5` this copy: every entry op made before it, a spooled one
@@ -122,4 +122,48 @@ pub(super) fn wipe_made(conn: &Connection) -> Result<()> {
         [&done],
     )?;
     Ok(())
+}
+
+impl crate::db::Db {
+    /// What a purge order took leaves no copy beside the file (da-qzrj9):
+    /// the pre-migration snapshots go, as `db purge` removes them. The file
+    /// is rewritten if it can be, another connection to it aside; what was
+    /// freed was overwritten already ([`super::wipe`]). Owed until it succeeds
+    /// (`_meta` `sync_after_wipe`, set in the wipe's transaction), so a
+    /// failure or a kill after that commit is made good at the next open
+    /// (da_9ro3w1bc).
+    pub(crate) fn after_wipe(&self) -> Result<()> {
+        for snapshot in self
+            .path()
+            .map(crate::migrations::pre_migration_backups)
+            .unwrap_or_default()
+        {
+            std::fs::remove_file(&snapshot).map_err(|e| {
+                DatumError::Other(format!("{} is not removed: {e}", snapshot.display()))
+            })?;
+        }
+        // Each fails only while another connection holds the file, and the
+        // purge stands: SQLite checkpoints at the last close.
+        let _ = self.conn.execute_batch("VACUUM");
+        let _ = self
+            .conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        self.conn
+            .execute("DELETE FROM _meta WHERE key = 'sync_after_wipe'", [])?;
+        Ok(())
+    }
+
+    /// [`Db::after_wipe`] where a purge left it owed. At open: a failure
+    /// is said on stderr and leaves it owed for the next, and the command
+    /// goes on.
+    pub(crate) fn after_wipe_owed(&self) {
+        let owed = self.conn.query_row(
+            "SELECT 1 FROM _meta WHERE key = 'sync_after_wipe'",
+            [],
+            |_| Ok(()),
+        );
+        if let Err(e) = owed.map(|()| self.after_wipe()).unwrap_or(Ok(())) {
+            eprintln!("a purge left a copy of what it took: {e} (tried again at the next open)");
+        }
+    }
 }

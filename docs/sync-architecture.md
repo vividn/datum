@@ -592,7 +592,10 @@ revoked members are past the purge»), one whose vector it never heard holding t
 back, and the device's highest row stays. `--all` dissolves the chain: the fold takes no record
 after it, a copy holding it serves only records and stubs and says «in no sync
 chain», and keeps its key and records to pass the order on until an invite or
-join starts it afresh.
+join starts it afresh. A copy carrying the order out then removes its pre-migration
+snapshots and rewrites the file, owed (`_meta` `sync_after_wipe`, in the wipe's
+transaction) until that succeeds, so a failure or a kill after the wipe commits is
+made good at the next open (da_9ro3w1bc).
 
 The ordering copy writes a backup, `<db>.purge-<time>.jsonl.gz`, before it
 purges, and every other copy it reaches one of its own, as a restore's does

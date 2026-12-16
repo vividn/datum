@@ -1095,3 +1095,29 @@ fn a_purged_run_fills_no_seq_past_what_the_copy_holds() {
     assert!(b.has("skipped"));
     assert_eq!(a.hash(), b.hash());
 }
+
+/// The snapshots a purge removes stay owed until they are gone (da_9ro3w1bc):
+/// one the wipe's apply cannot remove fails it after the wipe committed,
+/// and the next open removes it.
+#[test]
+fn a_purge_whose_snapshot_removal_fails_removes_it_at_the_next_open() {
+    let (a, b) = chained();
+    a.ok(&["occur", "tea"]);
+    assert!(a.send(&b).0);
+    a.ok(&["sync", "chain", "purge", "--data", "--yes"]);
+    let snapshot = b
+        .tmp
+        .path()
+        .join("data.db.pre-v1-to-v2-20260101T000000Z.bak");
+    // A directory: `remove_file` refuses it.
+    std::fs::create_dir(&snapshot).unwrap();
+    a.send(&b);
+    assert_eq!(data_of(&b), EMPTY);
+    let owed = "SELECT COUNT(*) FROM _meta WHERE key = 'sync_after_wipe'";
+    assert_eq!(b.query(owed), "1");
+    std::fs::remove_dir(&snapshot).unwrap();
+    std::fs::write(&snapshot, "tea").unwrap();
+    b.ok(&["tail"]);
+    assert!(!snapshot.exists());
+    assert_eq!(b.query(owed), "0");
+}
