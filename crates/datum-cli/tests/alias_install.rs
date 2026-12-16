@@ -15,7 +15,7 @@ fn install_prints_the_loop_and_writes_nothing() {
     std::fs::create_dir(&home).unwrap();
     for (db, datum) in [(None, "datum"), (Some("my db"), "datum --db 'my db'")] {
         for shell in ["zsh", "bash"] {
-            let mut cmd = Command::new(env!("CARGO_BIN_EXE_datum"));
+            let mut cmd = crate::common::datum();
             if let Some(db) = db {
                 cmd.args(["--db", db]);
             }
@@ -44,7 +44,7 @@ fn install_prints_the_loop_and_writes_nothing() {
     // A --db name the loop's quotes cannot hold is refused, a newline too:
     // in the alias's text it would end the command.
     for name in ["a\nb", "a$b"] {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .args(["--db", name, "alias", "install", "zsh"])
             .env("HOME", &home)
             .output()
@@ -79,7 +79,7 @@ fn an_installed_shell_runs_aliases_by_name() {
         cmd
     };
     let datum = |args: &[&str]| {
-        let out = with_env(Command::new(env!("CARGO_BIN_EXE_datum")))
+        let out = with_env(crate::common::datum())
             .args(args)
             .output()
             .expect("spawn datum");
@@ -143,7 +143,7 @@ fn an_installed_shell_runs_aliases_by_name() {
 fn list_names_leaves_out_unsayable_names() {
     let tmp = tempfile::tempdir().expect("create tmpdir");
     let datum = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .arg("--db")
             .arg(tmp.path().join("t.db"))
             .args(args)
@@ -183,7 +183,7 @@ fn list_names_leaves_out_unsayable_names() {
 #[test]
 fn alias_shell_is_gone() {
     let tmp = tempfile::tempdir().expect("create tmpdir");
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .arg("--db")
         .arg(tmp.path().join("t.db"))
         .args(["alias", "shell", "zsh"])
@@ -210,7 +210,7 @@ fn a_shell_before_the_first_write_starts_quietly() {
         std::env::var("PATH").unwrap_or_default()
     );
     for shell in ["zsh", "bash"] {
-        let block = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let block = crate::common::datum()
             .args(["alias", "install", shell])
             .env("HOME", p)
             .output()
@@ -261,7 +261,7 @@ fn uninstall_takes_an_older_builds_loop() {
         )
     };
     let datum = |db: Option<&str>| {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_datum"));
+        let mut cmd = crate::common::datum();
         if let Some(db) = db {
             cmd.args(["--db", db]);
         }
@@ -328,7 +328,7 @@ fn uninstall_takes_an_older_builds_loop() {
 fn the_help_names_the_loops_commands() {
     let tmp = tempfile::tempdir().expect("create tmpdir");
     let run = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .args(args)
             .env("HOME", tmp.path())
             .env("DATUM_HOME", tmp.path().join("data"))

@@ -161,10 +161,10 @@ fn the_default_database_is_confirmed_by_its_name() {
 #[cfg(unix)]
 fn purged_by_typing(dir: &tempfile::TempDir, db: Option<&std::path::Path>, token: &str) {
     use std::io::{Read, Write};
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
     let datum = |args: &[&str]| {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_datum"));
+        let mut cmd = crate::common::datum();
         cmd.args(args)
             .env("DATUM_HOME", dir.path())
             .env("DATUM_CONFIG_HOME", dir.path())

@@ -2,7 +2,7 @@
 //! everywhere, its entries and the field's setup, in one write. vividn,
 //! 2026-11-13: it «renames the state everywhere». The real binary.
 
-use std::process::{Command, Output};
+use std::process::Output;
 
 use tempfile::TempDir;
 
@@ -41,7 +41,7 @@ impl Env {
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .env("DATUM_HOME", self.tmp.path().join("home"))
             .env("DATUM_CONFIG_HOME", self.tmp.path().join("config"))
             .env("NO_COLOR", "1")

@@ -4,7 +4,7 @@
 //!
 //! The real binary, because what is asserted is what install PRINTS.
 
-use std::process::{Command, Output};
+use std::process::Output;
 
 use tempfile::TempDir;
 
@@ -13,7 +13,7 @@ const ALIAS_KIT: &str =
 const COMMAND_KIT: &str = "[kit]\nname = \"xc\"\n\n[[view]]\nname = \"spent_v\"\nsql = \"SELECT field FROM entries\"\n\n[[command]]\nname = \"spent\"\nview = \"spent_v\"\n";
 
 fn datum(dir: &TempDir, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_datum"))
+    crate::common::datum()
         .env("DATUM_DB", dir.path().join("k.db"))
         .env("DATUM_HOME", dir.path())
         .env("DATUM_CONFIG_HOME", dir.path().join("config"))

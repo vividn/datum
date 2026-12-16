@@ -14,15 +14,13 @@
 
 use datum_test_util::TmpDb;
 use std::path::PathBuf;
-use std::process::Command;
 
 fn tmp_db() -> TmpDb {
     TmpDb::new("datum-parity-repro")
 }
 
 fn run(db: &PathBuf, args: &[&str]) -> String {
-    let bin = env!("CARGO_BIN_EXE_datum");
-    let out = Command::new(bin)
+    let out = crate::common::datum()
         .env("DATUM_DB", db)
         .env("NO_COLOR", "1")
         .args(args)

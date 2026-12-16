@@ -3,7 +3,7 @@
 
 use std::io::Write;
 use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 use rusqlite::Connection;
 use tempfile::TempDir;
@@ -38,7 +38,7 @@ impl Env {
 
     /// `datum <args>` with `stdin`, then EOF.
     fn datum(&self, args: &[&str], stdin: &str) -> Output {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let mut child = crate::common::datum()
             .args(args)
             .env("DATUM_DB", &self.db)
             .env("DATUM_HOME", &self.home)

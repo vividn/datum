@@ -250,7 +250,7 @@ fn state_keys_round_trip() {
 fn text_view_lists_state_keys() {
     let tmp = tempfile::tempdir().unwrap();
     let run = |args: &[&str]| {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", tmp.path().join("t.db"))
             .env("HOME", tmp.path())
             .env("DATUM_HOME", tmp.path())

@@ -5,7 +5,6 @@
 //! naming both, and a new hid starts as no field does.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use crate::common;
 use datum_core::db::Db;
@@ -13,7 +12,7 @@ use datum_core::ids::Hid;
 use datum_core::test_util::{entry_builder, fresh_db, logged_entries};
 
 fn datum(db: &Path, args: &[&str]) -> (bool, String, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", db)
         .env("DATUM_HOME", db.parent().unwrap())
         .env("DATUM_CONFIG_HOME", db.parent().unwrap())

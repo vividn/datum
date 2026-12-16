@@ -10,7 +10,7 @@
 use crate::common;
 
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use chrono::{DateTime, Duration, Utc};
 use common::run_cli;
@@ -240,7 +240,7 @@ fn cached_stats_are_the_uncached_stats_through_every_kind_of_write() {
     drop(db);
     let other = dir.path().join("other.db");
     let datum = |db: &std::path::Path, home: &str, args: &[&str], stdin: &str| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let mut child = crate::common::datum()
             .env("DATUM_DB", db)
             .env("DATUM_HOME", dir.path().join(home))
             .env("DATUM_CONFIG_HOME", dir.path().join(home))

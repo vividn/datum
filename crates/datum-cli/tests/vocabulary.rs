@@ -5,8 +5,6 @@
 
 use crate::common;
 
-use std::process::Command;
-
 use common::run_cli;
 use datum_core::test_util::{fresh_db, logged_entries};
 use serde_json::Value;
@@ -158,7 +156,7 @@ fn kind_as_and_verb_store_the_same_spec() {
 
 fn datum(args: &[&str]) -> std::process::Output {
     let tmp = tempfile::tempdir().unwrap();
-    Command::new(env!("CARGO_BIN_EXE_datum"))
+    crate::common::datum()
         .env("DATUM_HOME", tmp.path())
         .env("DATUM_CONFIG_HOME", tmp.path())
         .env("DATUM_DB", tmp.path().join("v.db"))

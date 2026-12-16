@@ -7,10 +7,10 @@
 
 use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 fn datum(db: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_datum"))
+    crate::common::datum()
         .env("DATUM_DB", db)
         .env("DATUM_HOME", db.parent().unwrap())
         .env("DATUM_CONFIG_HOME", db.parent().unwrap())
@@ -156,7 +156,7 @@ fn on_a_terminal_each_checker_says_it_runs_as_it_starts() {
             std::fs::File::from_raw_fd(slave),
         )
     };
-    let mut command = Command::new(env!("CARGO_BIN_EXE_datum"));
+    let mut command = crate::common::datum();
     command
         .env("DATUM_DB", &db)
         .env("DATUM_HOME", dir.path())
@@ -275,7 +275,7 @@ fn on_a_terminal(db: &std::path::Path, args: &[&str]) -> String {
         )
     };
     let dir = db.parent().unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_datum"));
+    let mut command = crate::common::datum();
     command
         .env("DATUM_DB", db)
         .env("DATUM_HOME", dir)

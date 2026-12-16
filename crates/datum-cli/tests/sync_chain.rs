@@ -25,7 +25,7 @@ impl Copy {
     }
 
     fn cmd(&self, args: &[&str]) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_datum"));
+        let mut c = crate::common::datum();
         c.env("DATUM_DB", self.tmp.path().join(self.db.get()))
             .env("DATUM_HOME", self.tmp.path().join("home"))
             .env("DATUM_CONFIG_HOME", self.tmp.path().join("config"))

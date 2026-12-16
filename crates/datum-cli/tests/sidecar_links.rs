@@ -7,7 +7,7 @@
 #![cfg(unix)]
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 use tempfile::TempDir;
 
@@ -40,7 +40,7 @@ impl Env {
 
     fn run(&self, db: &Path, args: &[&str], env: &[(&str, &str)], stdin: &str) -> Output {
         use std::io::Write;
-        let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let mut child = crate::common::datum()
             .env("DATUM_DB", db)
             .env("DATUM_HOME", self.home())
             .env("DATUM_CONFIG_HOME", self.home())

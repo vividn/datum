@@ -3,7 +3,6 @@
 //! refusals that keep that device's ops from ever travelling.
 
 use std::path::PathBuf;
-use std::process::Command;
 
 use datum_core::db::Db;
 use serde_json::json;
@@ -28,7 +27,7 @@ impl Env {
 
     /// `datum <args...>` against this env's db: (ok, stdout+stderr).
     fn run(&self, args: &[&str]) -> (bool, String) {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", &self.path)
             .env("NO_COLOR", "1")
             .env("DATUM_SYNC_NO_DAEMON", "1")

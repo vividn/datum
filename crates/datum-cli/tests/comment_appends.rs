@@ -122,7 +122,7 @@ fn comma_batched_delete_c_appends_to_every_row() {
 fn one_comment_prints_bare_in_columns_and_format_strings() {
     let tmp = tempfile::tempdir().unwrap();
     let datum = |args: &[&str]| {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", tmp.path().join("t.db"))
             .env("DATUM_HOME", tmp.path())
             .env("DATUM_CONFIG_HOME", tmp.path())

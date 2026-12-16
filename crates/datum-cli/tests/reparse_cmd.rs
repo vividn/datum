@@ -733,7 +733,7 @@ fn reparse_replays_every_row_of_a_line_of_several_sides() {
 fn a_row_no_log_wrote_records_its_line_and_is_not_replayed() {
     let tmp = tempfile::tempdir().unwrap();
     let run = |args: &[&str]| {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .args(args)
             .env("DATUM_DB", tmp.path().join("datum.db"))
             .env("DATUM_SYNC_NO_DAEMON", "1")
@@ -808,7 +808,7 @@ fn reparse_takes_the_field_over_a_hid_it_starts() {
 fn reparse_does_not_undo_a_later_update() {
     let tmp = tempfile::tempdir().unwrap();
     let run = |args: &[&str]| {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", tmp.path().join("t.db"))
             .env("DATUM_HOME", tmp.path())
             .env("DATUM_CONFIG_HOME", tmp.path())

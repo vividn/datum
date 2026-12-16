@@ -3,12 +3,11 @@
 //! named it beside the `flagged_entry` warning that is the real finding.
 
 use std::path::Path;
-use std::process::Command;
 
 use tempfile::TempDir;
 
 fn datum(db: &Path, args: &[&str]) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", db)
         .env("DATUM_HOME", db.parent().unwrap())
         .env("DATUM_CONFIG_HOME", db.parent().unwrap())

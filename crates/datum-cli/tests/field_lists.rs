@@ -1,7 +1,6 @@
 //! `a,b` on the reading commands, and `stats a,b`'s pooled row (da-oqpsp).
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use datum_core::db::Db;
 use datum_core::entry::Verb;
@@ -9,7 +8,7 @@ use datum_core::test_util::entry_builder;
 use serde_json::{json, Value};
 
 fn datum(db: &Path, args: &[&str]) -> (bool, String, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", db)
         .env("DATUM_HOME", db.parent().unwrap())
         .env("DATUM_CONFIG_HOME", db.parent().unwrap())

@@ -5,11 +5,11 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 /// `datum <args>` with its database, home and config inside `dir`.
 fn datum(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_datum"))
+    crate::common::datum()
         .env("DATUM_DB", dir.join("t.db"))
         .env("HOME", dir)
         .env("XDG_CONFIG_HOME", dir.join(".config"))

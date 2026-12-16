@@ -2,12 +2,10 @@
 //! kit ls` should be aliased to `datum kit list`»): the parser's word, not a
 //! user alias, so help, completion and `help --json` all know it.
 
-use std::process::Command;
-
 use tempfile::TempDir;
 
 fn ok(dir: &TempDir, args: &[&str]) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", dir.path().join("k.db"))
         .env("DATUM_HOME", dir.path())
         .env("DATUM_CONFIG_HOME", dir.path().join("config"))

@@ -1,7 +1,7 @@
 //! `datum get <id>::<name>` (da-u7mgc): one value of an entry, alone on
 //! stdout, for scripts — and `::` refused in the ids it would split.
 
-use std::process::{Command, Output};
+use std::process::Output;
 
 use tempfile::TempDir;
 
@@ -18,7 +18,7 @@ impl Env {
 
     fn out(&self, args: &[&str]) -> Output {
         let p = self.tmp.path();
-        Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .env("DATUM_DB", p.join("t.db"))
             .env("DATUM_HOME", p)
             .env("DATUM_CONFIG_HOME", p)

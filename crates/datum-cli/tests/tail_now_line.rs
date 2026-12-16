@@ -4,14 +4,13 @@
 //! the past and future entries with a yellow dotted line»).
 
 use datum_commands::render::{strip_ansi, visible_width};
-use std::process::Command;
 use tempfile::TempDir;
 
 const DOTS: char = '┈';
 
 fn datum(dir: &TempDir, color: bool, args: &[&str]) -> String {
     let d = dir.path();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_datum"));
+    let mut cmd = crate::common::datum();
     cmd.args(args)
         .env("HOME", d)
         .env("DATUM_HOME", d.join("home"))

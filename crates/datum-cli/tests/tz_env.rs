@@ -2,12 +2,12 @@
 //! row runs the real binary, since chrono keeps its read of `TZ` for a second
 //! and in-process tests would read each other's.
 
-use std::process::{Command, Output};
+use std::process::Output;
 
 use chrono::{DateTime, FixedOffset, Utc};
 
 fn run(dir: &tempfile::TempDir, tz: Option<&str>, args: &[&str]) -> Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_datum"));
+    let mut cmd = crate::common::datum();
     cmd.args(["--db", dir.path().join("t.db").to_str().unwrap()])
         .args(args)
         .env("HOME", dir.path())

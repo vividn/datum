@@ -16,7 +16,6 @@
 
 use datum_test_util::TmpDb;
 use std::path::PathBuf;
-use std::process::Command;
 
 fn tmp_db() -> TmpDb {
     TmpDb::new("datum-render-state-group")
@@ -34,8 +33,7 @@ fn run_plain(db: &PathBuf, args: &[&str]) -> String {
 }
 
 fn run(db: &PathBuf, args: &[&str], color: bool) -> String {
-    let bin = env!("CARGO_BIN_EXE_datum");
-    let mut cmd = Command::new(bin);
+    let mut cmd = crate::common::datum();
     cmd.env("DATUM_DB", db);
     if color {
         cmd.env("FORCE_COLOR", "1").env_remove("NO_COLOR");

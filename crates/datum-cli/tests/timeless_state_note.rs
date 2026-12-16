@@ -7,7 +7,7 @@
 //! Runs the binary so the rendered lines carry their real SGR bytes.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::{json, Value};
 
@@ -20,7 +20,7 @@ fn tmp_db() -> (tempfile::TempDir, PathBuf) {
 }
 
 fn run(db: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_datum"))
+    crate::common::datum()
         .env("DATUM_DB", db)
         .env("FORCE_COLOR", "1")
         .env_remove("NO_COLOR")

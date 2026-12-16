@@ -1,12 +1,12 @@
 //! An alias name is a plain word (da-uqv4r): `alias set` and `kit install`
 //! refuse any other, saying which characters are allowed, and store nothing.
 
-use std::process::{Command, Output};
+use std::process::Output;
 
 use tempfile::TempDir;
 
 fn datum(dir: &TempDir, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_datum"))
+    crate::common::datum()
         .env("DATUM_DB", dir.path().join("a.db"))
         .env("DATUM_HOME", dir.path())
         .env("DATUM_CONFIG_HOME", dir.path().join("config"))

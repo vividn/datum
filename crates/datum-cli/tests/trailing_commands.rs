@@ -4,7 +4,6 @@
 //! `.` takes a slot's default, and `...` every slot's left.
 
 use std::path::PathBuf;
-use std::process::Command;
 
 use crate::common;
 
@@ -27,7 +26,7 @@ impl Env {
 
     /// `datum args…`'s stdout, which must succeed.
     fn run(&self, args: &[&str]) -> String {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", &self.db)
             .env("NO_COLOR", "1")
             .args(args)
@@ -250,7 +249,7 @@ fn retime_and_delete_after_an_alias_take_its_newest_entry_in_its_state() {
 
     let before = rows();
     for cmd in ["retime", "delete"] {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", &env.db)
             .env("NO_COLOR", "1")
             .args(["outdoors", cmd])

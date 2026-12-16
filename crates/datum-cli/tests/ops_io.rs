@@ -4,7 +4,7 @@
 //! no chain; a copy in a chain refuses the import, pointing to JSONL.
 
 use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 use tempfile::TempDir;
 
@@ -24,7 +24,7 @@ impl Env {
     /// `datum <args>` on database `db`, with `stdin`.
     fn datum(&self, db: &str, args: &[&str], stdin: &str) -> Output {
         use std::io::Write;
-        let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let mut child = crate::common::datum()
             .args(args)
             .env("DATUM_DB", self.tmp.path().join(format!("{db}.db")))
             .env("DATUM_HOME", &self.home)

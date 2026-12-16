@@ -3,12 +3,11 @@
 //! rewrites address the row by hid, never by the slug (da-3qvnq).
 
 use std::path::Path;
-use std::process::Command;
 
 /// Runs `datum`; `check --fix` exits 1 when it found drift, even drift it
 /// repaired, so only `ok` callers assert success.
 fn datum(db: &Path, args: &[&str], ok: bool) {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", db)
         .env("DATUM_HOME", db.with_extension("home"))
         .env("DATUM_CONFIG_HOME", db.with_extension("config"))

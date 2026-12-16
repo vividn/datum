@@ -2,12 +2,12 @@
 //! flag is read as the American one, and nothing datum prints says it —
 //! not help, not completion, not a refusal.
 
-use std::process::{Command, Output};
+use std::process::Output;
 
 use tempfile::TempDir;
 
 fn datum(dir: &TempDir, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_datum"))
+    crate::common::datum()
         .env("DATUM_DB", dir.path().join("c.db"))
         .env("DATUM_HOME", dir.path())
         .env("DATUM_CONFIG_HOME", dir.path().join("config"))

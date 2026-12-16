@@ -1,12 +1,12 @@
 //! da-rvvce: the all-day field kind. Its entries are always full-day, as
 //! `-D` makes them, on today or the day `-d` names, and `-t` is refused.
 
-use std::process::{Command, Output};
+use std::process::Output;
 
 use tempfile::TempDir;
 
 fn run(dir: &TempDir, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_datum"))
+    crate::common::datum()
         .env("DATUM_DB", dir.path().join("a.db"))
         .env("DATUM_HOME", dir.path())
         .env("DATUM_CONFIG_HOME", dir.path())

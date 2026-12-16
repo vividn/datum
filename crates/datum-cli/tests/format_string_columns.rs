@@ -5,7 +5,7 @@
 fn format_string_resolves_the_columns_an_id_does() {
     let tmp = tempfile::tempdir().unwrap();
     let datum = |args: &[&str]| {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", tmp.path().join("t.db"))
             .env("DATUM_HOME", tmp.path())
             .env("DATUM_CONFIG_HOME", tmp.path())

@@ -3,12 +3,12 @@
 //! backup and restore pipe JSONL through it.
 
 use std::io::Write;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 const N: usize = 3000;
 
 fn datum(db: &std::path::Path, args: &[&str], stdin: &[u8]) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let mut child = crate::common::datum()
         .env("DATUM_DB", db)
         .env("NO_COLOR", "1")
         .args(args)

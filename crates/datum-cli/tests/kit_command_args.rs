@@ -3,7 +3,7 @@
 //! prints the shown rows (da-7ramf). The real binary, so the words reach
 //! the command the way a person types them.
 
-use std::process::{Command, Output};
+use std::process::Output;
 
 use tempfile::TempDir;
 
@@ -57,7 +57,7 @@ impl Env {
     }
 
     fn run_with(&self, args: &[&str], vars: &[(&str, &str)]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .env("DATUM_DB", self.0.path().join("data.db"))
             .env("DATUM_HOME", self.0.path().join("home"))
             .env("DATUM_CONFIG_HOME", self.0.path().join("config"))

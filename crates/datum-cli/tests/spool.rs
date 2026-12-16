@@ -8,7 +8,7 @@
 //! entry it took back, a retime the time it moved to.
 
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::Output;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
@@ -48,7 +48,7 @@ impl Env {
     fn run_in(&self, args: &[&str], stdin: &str) -> Output {
         use std::io::Write;
         use std::process::Stdio;
-        let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let mut child = crate::common::datum()
             .env("DATUM_DB", &self.db)
             .env("DATUM_HOME", &self.home)
             .env("DATUM_CONFIG_HOME", &self.home)
@@ -331,7 +331,7 @@ fn a_spooled_edit_waiting_on_its_editor_holds_back_no_other_command() {
     std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let holder = env.hold();
-    let mut editing = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let mut editing = crate::common::datum()
         .env("DATUM_DB", &env.db)
         .env("DATUM_HOME", &env.home)
         .env("DATUM_CONFIG_HOME", &env.home)
@@ -349,7 +349,7 @@ fn a_spooled_edit_waiting_on_its_editor_holds_back_no_other_command() {
     // Past its wait for the lock and into the editor.
     std::thread::sleep(Duration::from_millis(1500));
     // Run against a deadline: the bug this guards is a wait on a person.
-    let mut tea = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let mut tea = crate::common::datum()
         .env("DATUM_DB", &env.db)
         .env("DATUM_HOME", &env.home)
         .env("DATUM_CONFIG_HOME", &env.home)
@@ -410,7 +410,7 @@ fn appears(path: &std::path::Path) {
 impl Env {
     fn spawn(&self, args: &[&str], editor: Option<&std::path::Path>) -> std::process::Child {
         use std::process::Stdio;
-        let mut c = Command::new(env!("CARGO_BIN_EXE_datum"));
+        let mut c = crate::common::datum();
         c.env("DATUM_DB", &self.db)
             .env("DATUM_HOME", &self.home)
             .env("DATUM_CONFIG_HOME", &self.home)
@@ -1015,7 +1015,7 @@ fn a_write_queued_with_its_stdout_closed_still_lands() {
     for args in [&["occur", "tea"][..], &["update", "size=large"]] {
         let (reader, writer) = std::io::pipe().unwrap();
         drop(reader);
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", &env.db)
             .env("DATUM_HOME", &env.home)
             .env("DATUM_CONFIG_HOME", &env.home)
@@ -1059,7 +1059,7 @@ fn an_atomic_script_with_its_stdout_closed_lands_every_line() {
         std::fs::write(&script, text).unwrap();
         let (reader, writer) = std::io::pipe().unwrap();
         drop(reader);
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", &env.db)
             .env("DATUM_HOME", &env.home)
             .env("DATUM_CONFIG_HOME", &env.home)

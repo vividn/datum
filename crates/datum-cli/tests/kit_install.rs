@@ -957,7 +957,7 @@ fn a_kits_parameters_fill_its_text() {
     std::fs::write(&path, kit("")).unwrap();
     let path = path.to_string_lossy().to_string();
     let datum = |args: &[&str]| {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", dir.path().join("data.db"))
             .env("DATUM_HOME", dir.path().join("home"))
             .env("DATUM_CONFIG_HOME", dir.path().join("config"))

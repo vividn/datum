@@ -7,13 +7,12 @@
 //! ran — counted from the walk the checkers made.
 
 use std::path::Path;
-use std::process::Command;
 
 use serde_json::Value;
 use tempfile::TempDir;
 
 fn datum(db: &Path, args: &[&str]) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", db)
         .env("DATUM_HOME", db.parent().unwrap())
         .env("DATUM_CONFIG_HOME", db.parent().unwrap())
@@ -131,7 +130,7 @@ fn check_stats_reads_again_what_changed_and_what_it_found() {
     datum(&db, &["stats"]);
     // A finding exits non-zero: read the report whatever the status.
     let check = |fix: &[&str]| -> Value {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", &db)
             .env("DATUM_HOME", dir.path())
             .env("DATUM_CONFIG_HOME", dir.path())
@@ -194,7 +193,7 @@ fn a_warning_row_that_does_not_decode_is_a_finding() {
         )
         .unwrap();
 
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", &db)
         .env("DATUM_HOME", dir.path())
         .env("DATUM_CONFIG_HOME", dir.path())

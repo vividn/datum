@@ -1346,7 +1346,7 @@ fn datum(home: &std::path::Path, args: &[&str]) -> String {
 
 /// [`datum`] with extra environment, e.g. `DATUM_WEEK_START`.
 fn datum_with(home: &std::path::Path, env: &[(&str, &str)], args: &[&str]) -> String {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .envs(env.iter().copied())
         .env_remove("DATUM_DB")
         .env("DATUM_HOME", home)

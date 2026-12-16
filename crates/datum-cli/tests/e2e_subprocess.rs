@@ -17,7 +17,7 @@
 //! outside the SQLite DB (kit install, db backup/restore, etc.).
 
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use rusqlite::Connection;
 use tempfile::TempDir;
@@ -46,8 +46,7 @@ impl Env {
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        let bin = env!("CARGO_BIN_EXE_datum");
-        Command::new(bin)
+        crate::common::datum()
             .env("DATUM_DB", &self.db)
             .env("DATUM_HOME", &self.home)
             .env("DATUM_CONFIG_HOME", &self.config_home)
@@ -68,8 +67,7 @@ impl Env {
     fn run_with_stdin_env(&self, args: &[&str], input: &str, vars: &[(&str, &str)]) -> Output {
         use std::io::Write;
         use std::process::Stdio;
-        let bin = env!("CARGO_BIN_EXE_datum");
-        let mut child = Command::new(bin)
+        let mut child = crate::common::datum()
             .envs(vars.iter().copied())
             .env("DATUM_DB", &self.db)
             .env("DATUM_HOME", &self.home)
@@ -944,7 +942,7 @@ fn subprocess_unwritable_backup_refuses_to_migrate() {
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&config_home).unwrap();
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .env("DATUM_DB", &db)
             .env("DATUM_HOME", &home)
             .env("DATUM_CONFIG_HOME", &config_home)
@@ -1458,7 +1456,7 @@ fn subprocess_start_time_key_row_equals_its_t_twin_in_tail_json() {
 fn subprocess_backup_header_names_the_db_it_backed_up() {
     let tmp = tempfile::tempdir().expect("create tmpdir");
     let run = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env_remove("DATUM_DB")
             .env("DATUM_HOME", tmp.path().join("home"))
             .env("DATUM_CONFIG_HOME", tmp.path().join("config"))
@@ -1593,7 +1591,7 @@ fn subprocess_stale_retime_on_a_terminal_reads_its_answer() {
             std::fs::File::from_raw_fd(slave),
         )
     };
-    let child = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let child = crate::common::datum()
         .env("DATUM_DB", &env.db)
         .env("DATUM_HOME", &env.home)
         .env("DATUM_CONFIG_HOME", &env.config_home)
@@ -1664,7 +1662,7 @@ fn subprocess_purge_removes_the_snapshots_of_a_database_named_by_a_bare_file_nam
     let env = Env::new();
     let dir = env.db.parent().unwrap();
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .current_dir(dir)
             .env_remove("DATUM_DB")
             .env("DATUM_HOME", &env.home)
@@ -1697,7 +1695,7 @@ fn subprocess_purge_removes_the_snapshots_of_a_database_named_by_a_bare_file_nam
 fn backup_plan_and_list_open_no_database() {
     let tmp = tempfile::tempdir().unwrap();
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .env_remove("DATUM_DB")
             .env("HOME", tmp.path())
             .env("XDG_DATA_HOME", tmp.path().join("xdg-data"))

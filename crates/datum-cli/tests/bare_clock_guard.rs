@@ -7,7 +7,7 @@ use std::process::Output;
 const SAYS: &str = "a clock today, so it passes or fails by the hour";
 
 fn log(dir: &std::path::Path, armed: &str, line: &[&str]) -> Output {
-    std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+    crate::common::datum()
         .env("DATUM_DB", dir.join("t.db"))
         .env("DATUM_HOME", dir)
         .env("DATUM_CONFIG_HOME", dir)

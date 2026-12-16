@@ -5,10 +5,9 @@
 //! log's `-u` (da-1uqij).
 
 use std::path::Path;
-use std::process::Command;
 
 fn datum(db: &Path, args: &[&str]) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", db)
         .env("DATUM_HOME", db.with_extension("home"))
         .env("DATUM_CONFIG_HOME", db.with_extension("config"))

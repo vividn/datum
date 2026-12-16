@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
 fn datum(dir: &TempDir) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_datum"));
+    let mut c = crate::common::datum();
     c.env("DATUM_DB", dir.path().join("data.db"))
         .env("DATUM_HOME", dir.path().join("home"))
         .env("DATUM_CONFIG_HOME", dir.path().join("config"))

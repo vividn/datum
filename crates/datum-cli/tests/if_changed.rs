@@ -20,7 +20,7 @@ impl Env {
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .env("DATUM_DB", self.tmp.path().join("t.db"))
             .env("DATUM_HOME", self.tmp.path())
             .env("DATUM_CONFIG_HOME", self.tmp.path())

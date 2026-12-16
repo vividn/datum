@@ -1016,6 +1016,10 @@ A test logs at a day other than today: `cargo test` refuses `-t 10:00`, `-d toda
 lies ahead of now or behind it by the hour CI runs at, and an entry ahead echoes FUTURE. Write `-y -t
 10:00`; a test whose clock is the point sets the variable to `0` and holds the hour itself (`future_echo.rs`).
 
+A datum-cli test spawns the binary through `common::datum()`, never a bare `Command::new`: it sets a scratch HOME,
+one per test, and unsets DATUM_DB and the other dirs that would reach the runner's own files
+(`every_spawn_has_a_scratch_home`, da_3gbkx9tn).
+
 A web test that something draws at once counts animation frames from the press, not ms: one frame's cost is
 the runner's, and a loaded CI runner took 107 ms over a first-frame draw (`undo-instant.test.mjs`, da_tfuz42zy).
 

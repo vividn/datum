@@ -5,10 +5,9 @@
 //! `unknown --show value: feel=3`.
 
 use std::path::Path;
-use std::process::Command;
 
 fn datum(db: &Path, args: &[&str]) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", db)
         .env("NO_COLOR", "1")
         .args(args)

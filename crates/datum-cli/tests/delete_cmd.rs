@@ -31,7 +31,6 @@ use datum_core::{assert_count, entry::Verb};
 use datum_test_util::TmpDb;
 use serde_json::json;
 use std::path::PathBuf;
-use std::process::Command;
 
 /// TS #1: "deletes a document based on first few letters of humanId"
 ///
@@ -472,8 +471,7 @@ fn tmp_db_path() -> TmpDb {
 }
 
 fn run_binary(db: &PathBuf, args: &[&str]) -> (String, String) {
-    let bin = env!("CARGO_BIN_EXE_datum");
-    let out = Command::new(bin)
+    let out = crate::common::datum()
         .env("DATUM_DB", db)
         .env("NO_COLOR", "1")
         .args(args)
@@ -620,7 +618,7 @@ fn an_extra_word_is_refused_by_name_and_nothing_is_deleted() {
         &["count", "coffee", "nope9"],
         &["ids", "coffee", "nope9"],
     ] {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", &path)
             .env("NO_COLOR", "1")
             .args(args)

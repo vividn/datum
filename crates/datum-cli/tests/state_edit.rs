@@ -189,7 +189,7 @@ fn a_backdated_edit_reads_its_own_time() {
 fn spawn_env(tmp: &std::path::Path) -> impl Fn(&[&str]) -> Command + '_ {
     move |args: &[&str]| {
         let home = tmp.join("home");
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_datum"));
+        let mut cmd = crate::common::datum();
         cmd.env("DATUM_DB", tmp.join("edit.db"))
             .env("DATUM_HOME", &home)
             .env("DATUM_CONFIG_HOME", &home)

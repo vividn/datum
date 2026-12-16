@@ -5,7 +5,7 @@ use chrono::{Duration, Utc};
 use datum_core::db::Db;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 /// `datum <args>` as a process on `dir/e.db`, with `input` on stdin and an
 /// editor that copies the file it is handed to `dir/opened.json`.
@@ -21,7 +21,7 @@ fn run_bin(dir: &Path, args: &[&str], input: &str) -> Output {
     )
     .unwrap();
     std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let mut child = crate::common::datum()
         .env("DATUM_DB", dir.join("e.db"))
         .env("DATUM_HOME", dir.join("home"))
         .env("DATUM_CONFIG_HOME", dir.join("home"))
@@ -53,7 +53,7 @@ fn edit_tea(dir: &Path, sed: &str) -> Output {
     let editor = dir.join("sed.sh");
     std::fs::write(&editor, format!("#!/bin/sh\nsed -i '{sed}' \"$1\"\n")).unwrap();
     std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).unwrap();
-    Command::new(env!("CARGO_BIN_EXE_datum"))
+    crate::common::datum()
         .env("DATUM_DB", dir.join("e.db"))
         .env("DATUM_HOME", dir.join("home"))
         .env("DATUM_CONFIG_HOME", dir.join("home"))

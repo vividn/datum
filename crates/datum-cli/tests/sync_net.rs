@@ -96,6 +96,7 @@ impl Copy {
         let exe = self.exe.clone();
         let mut c = Command::new(exe.unwrap_or(env!("CARGO_BIN_EXE_datum").into()));
         c.env("DATUM_DB", self.db())
+            .env("HOME", self.tmp.path().join("home"))
             .env("DATUM_HOME", self.tmp.path().join("home"))
             .env("DATUM_CONFIG_HOME", self.tmp.path().join("config"))
             .env("NO_COLOR", "1")

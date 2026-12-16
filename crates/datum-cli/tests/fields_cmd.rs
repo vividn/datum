@@ -5,7 +5,6 @@
 //! *stdout* — which line comes first, and which field names are on it.
 
 use std::path::PathBuf;
-use std::process::Command;
 
 use serde_json::Value;
 use tempfile::TempDir;
@@ -52,7 +51,7 @@ impl Env {
 
     /// Stdout and stderr of a command that succeeds.
     fn run_both(&self, args: &[&str]) -> (String, String) {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", &self.db)
             .env("DATUM_HOME", &self.home)
             .env("DATUM_CONFIG_HOME", &self.config_home)

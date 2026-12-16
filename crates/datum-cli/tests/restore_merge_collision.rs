@@ -8,7 +8,7 @@
 //! back. The real binary.
 
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -39,7 +39,7 @@ impl Env {
 
     /// [`Self::ok_in`] as the install whose data directory is `home`.
     fn ok_at(&self, home: &str, db: &str, args: &[&str], stdin: &str) -> String {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let mut child = crate::common::datum()
             .env("DATUM_HOME", self.tmp.path().join(home))
             .env("DATUM_CONFIG_HOME", self.tmp.path().join("config"))
             .env("NO_COLOR", "1")

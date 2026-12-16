@@ -12,7 +12,6 @@
 //! `auto_resolve_is_not_a_conflicts_subcommand` keeps it removed.
 
 use std::path::PathBuf;
-use std::process::Command;
 
 use datum_core::db::Db;
 use datum_core::integrity::{IntegrityKind, ListFilter};
@@ -45,7 +44,7 @@ impl Env {
 
     /// `run` with the reader's clock at `tz`.
     fn run_in(&self, tz: &str, args: &[&str]) -> (bool, String) {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", &self.path)
             .env("TZ", tz)
             .env("NO_COLOR", "1")

@@ -36,7 +36,6 @@ use datum_core::{assert_count, entry::Verb};
 use datum_test_util::TmpDb;
 use serde_json::json;
 use std::path::PathBuf;
-use std::process::Command;
 
 /// TS #1: "gets a document based on the first few letters of humanId"
 ///
@@ -235,8 +234,7 @@ fn get_not_found_exits_nonzero_with_clean_error() {
     // queried handle — rules out "empty DB" as the failure mode.
     run_binary(&db, &["occur", "coffee"]);
 
-    let bin = env!("CARGO_BIN_EXE_datum");
-    let out = Command::new(bin)
+    let out = crate::common::datum()
         .env("DATUM_DB", &db)
         .env("NO_COLOR", "1")
         .args(["get", "missing:handle"])
@@ -358,8 +356,7 @@ fn show_format_without_output_string_errors() {
 
     run_binary(&db, &["occur", "coffee"]);
 
-    let bin = env!("CARGO_BIN_EXE_datum");
-    let out = Command::new(bin)
+    let out = crate::common::datum()
         .env("DATUM_DB", &db)
         .env("NO_COLOR", "1")
         .args(["get", "--show", "format", "_LAST"])
@@ -451,8 +448,7 @@ fn bg_escape(name: &str) -> String {
 }
 
 fn run_binary_color(db: &PathBuf, args: &[&str]) -> (String, String) {
-    let bin = env!("CARGO_BIN_EXE_datum");
-    let out = Command::new(bin)
+    let out = crate::common::datum()
         .env("DATUM_DB", db)
         .env("FORCE_COLOR", "1")
         .env_remove("NO_COLOR")
@@ -475,8 +471,7 @@ fn tmp_db_path() -> TmpDb {
 }
 
 fn run_binary(db: &PathBuf, args: &[&str]) -> (String, String) {
-    let bin = env!("CARGO_BIN_EXE_datum");
-    let out = Command::new(bin)
+    let out = crate::common::datum()
         .env("DATUM_DB", db)
         .env("NO_COLOR", "1")
         .args(args)

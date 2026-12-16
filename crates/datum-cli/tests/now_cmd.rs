@@ -622,20 +622,18 @@ fn render_p1d_entry_keeps_its_date_past_a_dst_change() {
 #[test]
 fn now_json_emits_versioned_snapshot() {
     use std::path::PathBuf;
-    use std::process::Command;
 
     let db = datum_test_util::TmpDb::new("datum-now-json");
     let db_arg: PathBuf = db.to_path_buf();
 
-    let bin = env!("CARGO_BIN_EXE_datum");
-    Command::new(bin)
+    crate::common::datum()
         .env("DATUM_DB", &db_arg)
         .env("NO_COLOR", "1")
         .args(["switch", "activity", "writing"])
         .output()
         .expect("seed switch");
 
-    let out = Command::new(bin)
+    let out = crate::common::datum()
         .env("DATUM_DB", &db_arg)
         .env("NO_COLOR", "1")
         .args(["now", "--json"])
@@ -1112,12 +1110,12 @@ fn now_time_travel_excludes_fields_born_after_anchor() {
 /// still paints it.
 #[test]
 fn now_state_list_honours_the_colour_gate() {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
     let dir = tempfile::tempdir().expect("tempdir");
     let db = dir.path().join("now-colour.db");
     let run = |env: &[(&str, &str)], args: &[&str]| {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_datum"));
+        let mut cmd = crate::common::datum();
         cmd.env("DATUM_DB", &db)
             .env_remove("FORCE_COLOR")
             .env_remove("CLICOLOR_FORCE")
@@ -1165,8 +1163,8 @@ fn now_state_list_honours_the_colour_gate() {
 /// `HOME` beside the db and the given env on
 /// top — `datum now`'s width is only honest end to end (da-coi0m).
 fn run_datum(db: &std::path::Path, env: &[(&str, &str)], args: &[&str]) -> String {
-    use std::process::{Command, Stdio};
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_datum"));
+    use std::process::Stdio;
+    let mut cmd = crate::common::datum();
     cmd.env("DATUM_DB", db)
         .env("HOME", db.parent().expect("db dir"))
         .env("NO_COLOR", "1")
@@ -1483,7 +1481,7 @@ fn now_names_a_running_start_field_on() {
 fn now_w_redraws_in_place_on_a_terminal_and_appends_piped() {
     use std::io::Read;
     use std::os::fd::FromRawFd;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
@@ -1495,7 +1493,7 @@ fn now_w_redraws_in_place_on_a_terminal_and_appends_piped() {
     // What `now -w` drew, its stdout `out` and read from `from` (the pipe's
     // read end when `None`), until `reading` started under it showed.
     let drawn = |out: Stdio, from: Option<std::fs::File>| -> String {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let mut child = crate::common::datum()
             .env("DATUM_DB", &db)
             .env("HOME", dir.path())
             .env("NO_COLOR", "1")

@@ -22,3 +22,34 @@ pub fn run_cli(args: &[&str], db: &Db) -> anyhow::Result<()> {
         .collect();
     dispatch_argv(argv, db)
 }
+
+/// `datum` as a child process, kept off the runner's own files: HOME is a
+/// scratch dir of this test's own (by its thread, so a test's spawns share
+/// one identity), and DATUM_DB, DATUM_HOME, DATUM_CONFIG_HOME and the XDG
+/// dirs are unset, so they derive from it, or from a HOME the test sets. A
+/// test's own `.env()` after this wins. Every spawn of the binary goes
+/// through here; `main.rs`'s `every_spawn_has_a_scratch_home` refuses a
+/// bare one (da_3gbkx9tn).
+#[allow(dead_code)]
+pub fn datum() -> std::process::Command {
+    let thread = std::thread::current();
+    let name = thread
+        .name()
+        .map_or(format!("{:?}", thread.id()), |n| n.replace("::", "."));
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("home-{}", std::process::id()))
+        .join(name);
+    let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_datum"));
+    std::fs::create_dir_all(&home).unwrap();
+    c.env("HOME", home);
+    for key in [
+        "DATUM_DB",
+        "DATUM_HOME",
+        "DATUM_CONFIG_HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+    ] {
+        c.env_remove(key);
+    }
+    c
+}

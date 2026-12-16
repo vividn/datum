@@ -4,7 +4,7 @@
 
 use std::io::Write;
 use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 use serde_json::Value;
 use tempfile::TempDir;
@@ -31,7 +31,7 @@ impl Copy {
     }
 
     fn run_env(&self, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Output {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let mut child = crate::common::datum()
             .env_remove("DATUM_SCRIPT")
             .envs(env.iter().copied())
             .env("DATUM_DB", self.db())
@@ -1982,7 +1982,7 @@ fn a_moved_file_keeps_its_endpoint() {
 fn a_client_named_by_the_environment_keeps_its_endpoint() {
     let a = Copy::new();
     let key = || {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", a.db())
             .env("DATUM_HOME", a.tmp.path().join("home"))
             .env("DATUM_CONFIG_HOME", a.tmp.path().join("config"))

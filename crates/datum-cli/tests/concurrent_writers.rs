@@ -7,8 +7,6 @@
 //! another connection committed in between — so every write transaction
 //! opens IMMEDIATE (`db::write`, da-8i7f0).
 
-use std::process::Command;
-
 use rusqlite::Connection;
 
 const PROCS: usize = 4;
@@ -22,7 +20,7 @@ fn concurrent_writer_processes_lose_no_writes() {
     std::fs::create_dir_all(&home).unwrap();
 
     let spawn = |args: &[String]| {
-        Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .env("DATUM_DB", &db)
             .env("DATUM_HOME", &home)
             .env("DATUM_CONFIG_HOME", &home)
@@ -103,7 +101,7 @@ fn a_write_beside_a_large_sync_apply_waits_a_chunk() {
     let home = tmp.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let datum = |args: &[&str]| {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_datum"));
+        let mut c = crate::common::datum();
         c.env("DATUM_DB", &db)
             .env("DATUM_HOME", &home)
             .env("DATUM_CONFIG_HOME", &home)
@@ -209,7 +207,7 @@ fn a_write_timed_out_on_the_lock_names_the_holder() {
     let holder = datum_core::db::Db::open(path.to_str().unwrap()).unwrap();
     let out = holder
         .write_with(|_| {
-            let mut kit = Command::new(env!("CARGO_BIN_EXE_datum"))
+            let mut kit = crate::common::datum()
                 .env("DATUM_DB", &path)
                 .env("DATUM_HOME", tmp.path())
                 .env("DATUM_CONFIG_HOME", tmp.path())

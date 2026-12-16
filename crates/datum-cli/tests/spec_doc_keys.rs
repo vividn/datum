@@ -3,14 +3,12 @@
 //! key (da-yc5vi) is read as its new name and warns as deprecated; a known
 //! key never warns.
 
-use std::process::Command;
-
 use serde_json::Value;
 use tempfile::TempDir;
 
 /// Stdout and stderr of a line that must succeed.
 fn ok(dir: &TempDir, args: &[&str]) -> (String, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", dir.path().join("s.db"))
         .env("HOME", dir.path())
         .env("DATUM_HOME", dir.path())

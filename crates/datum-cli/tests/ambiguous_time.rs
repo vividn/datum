@@ -27,7 +27,7 @@ fn run(dir: &TempDir, line: &[&str]) -> Command {
 }
 
 fn bare(dir: &TempDir) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_datum"));
+    let mut cmd = crate::common::datum();
     cmd.env("DATUM_DB", dir.path().join("t.db"))
         .env("DATUM_HOME", dir.path())
         .env("DATUM_CONFIG_HOME", dir.path())

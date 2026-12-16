@@ -1912,7 +1912,7 @@ fn import_drops_v2s_literal_c_beside_create_time() {
         let db = datum_core::db::Db::open(path.to_str().unwrap()).unwrap();
         run_cli(&["db", "v2import", backup.path().to_str().unwrap()], &db).unwrap();
         let check = || {
-            let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+            let out = crate::common::datum()
                 .env("DATUM_DB", &path)
                 .env("DATUM_HOME", dir.path())
                 .env("DATUM_CONFIG_HOME", dir.path())
@@ -1993,7 +1993,7 @@ fn import_keeps_every_other_id_structure_beside_create_time() {
 
 /// `check` on the db at `dir`/t.db finds nothing.
 fn assert_check_clean(dir: &tempfile::TempDir, label: &str) {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", dir.path().join("t.db"))
         .env("DATUM_HOME", dir.path())
         .env("DATUM_CONFIG_HOME", dir.path())
@@ -2143,7 +2143,7 @@ fn a_structure_rendering_an_id_no_id_may_be_does_not_abort_the_import() {
         "%kind%::x"
     )]));
     let datum = |args: &[&str]| {
-        std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .env("DATUM_DB", dir.path().join("t.db"))
             .env("DATUM_HOME", dir.path())
             .env("DATUM_CONFIG_HOME", dir.path())
@@ -2191,7 +2191,7 @@ fn a_doc_with_its_fields_at_the_top_level_imports() {
     let f = write_backup(data_only_docs());
     let backup = f.path().to_str().unwrap();
     let datum = |args: &[&str]| {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", &path)
             .env("NO_COLOR", "1")
             .args(args)
@@ -2292,7 +2292,7 @@ fn holed_backup(state: serde_json::Value) -> tempfile::NamedTempFile {
 }
 
 fn field_tail_json(db: &std::path::Path) -> serde_json::Value {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", db)
         .args(["tail", "f", "--json"])
         .output()
@@ -2425,7 +2425,7 @@ fn a_field_name_storage_refuses_is_listed_and_the_rest_import() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("v2.db");
         let datum = |args: &[&str]| {
-            let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+            let out = crate::common::datum()
                 .env("DATUM_DB", &path)
                 .env("NO_COLOR", "1")
                 .args(args)

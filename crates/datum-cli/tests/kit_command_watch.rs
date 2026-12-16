@@ -24,7 +24,7 @@ impl Env {
     }
 
     fn cmd(&self, args: &[&str]) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_datum"));
+        let mut c = crate::common::datum();
         c.env("DATUM_DB", self.0.path().join("data.db"))
             .env("DATUM_HOME", self.0.path().join("home"))
             .env("DATUM_CONFIG_HOME", self.0.path().join("config"))

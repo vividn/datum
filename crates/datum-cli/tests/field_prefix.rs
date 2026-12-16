@@ -3,7 +3,6 @@
 //! place a field wins over a hid.
 
 use std::path::Path;
-use std::process::Command;
 
 use crate::common::run_cli;
 use datum_core::db::Db;
@@ -46,7 +45,7 @@ fn kept_as_a_name(p: &str) -> bool {
 
 /// The binary's stdout and stderr, and whether it succeeded.
 fn datum(db: &Path, args: &[&str]) -> (bool, String, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", db)
         .env("DATUM_HOME", db.parent().unwrap())
         .env("DATUM_CONFIG_HOME", db.parent().unwrap())

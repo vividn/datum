@@ -3,12 +3,12 @@
 
 use serde_json::{json, Value};
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 const TIME: &str = "2026-05-01T10:00:00Z";
 
 fn datum(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_datum"))
+    crate::common::datum()
         .args(args)
         .env("HOME", dir)
         .env("DATUM_HOME", dir.join("home"))
@@ -292,7 +292,7 @@ fn at_as_a_data_key_is_refused_on_a_new_write_saying_why() {
     )
     .unwrap();
     std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .args(["edit", "teapot"])
         .env("HOME", d)
         .env("DATUM_HOME", d.join("home"))

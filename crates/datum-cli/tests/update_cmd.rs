@@ -40,7 +40,7 @@ use common::run_cli;
 use datum_core::db::Db;
 use datum_core::test_util::{fresh_db, logged_all};
 use serde_json::{json, Value};
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 /// The stored `data` of the row `id` names.
 fn data(db: &Db, id: &str) -> Value {
@@ -63,7 +63,7 @@ fn versions(db: &Db, id: &str) -> i64 {
 fn run_bin(db_path: &std::path::Path, args: &[&str], input: &str) -> Output {
     use std::io::Write;
     let home = db_path.with_extension("home");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let mut child = crate::common::datum()
         .env("DATUM_DB", db_path)
         .env("DATUM_HOME", &home)
         .env("DATUM_CONFIG_HOME", &home)

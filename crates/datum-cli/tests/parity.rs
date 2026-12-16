@@ -22,7 +22,6 @@
 //! install (or md5 / daydumb itself) on demand.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
@@ -465,11 +464,10 @@ fn populate_dayview_fixture_db(dir: &Path) -> PathBuf {
 /// Run `datum dayview --json` against the fixture DB with TZ=UTC pinned,
 /// and return the parsed JSON.
 fn render_dayview_json(db_path: &Path) -> JsonValue {
-    let bin = env!("CARGO_BIN_EXE_datum");
     let tmp_out = tempfile::NamedTempFile::with_suffix(".json").expect("tempfile");
     let out_path = tmp_out.path().to_str().unwrap().to_string();
 
-    let out = Command::new(bin)
+    let out = crate::common::datum()
         .env("TZ", "UTC")
         .env("DATUM_DB", db_path)
         .env("NO_COLOR", "1")

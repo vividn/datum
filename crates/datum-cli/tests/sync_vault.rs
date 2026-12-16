@@ -5,11 +5,11 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 use std::sync::{Arc, Mutex};
 
 fn datum(dir: &Path, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let mut child = crate::common::datum()
         .env("DATUM_DB", dir.join("v.db"))
         .env("DATUM_HOME", dir.join("home"))
         .env("DATUM_CONFIG_HOME", dir.join("config"))

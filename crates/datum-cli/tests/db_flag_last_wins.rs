@@ -3,7 +3,7 @@
 //! opened or created for one that lost (da-qicfx).
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 use tempfile::TempDir;
 
@@ -15,7 +15,7 @@ impl Env {
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .env_remove("DATUM_DB")
             .env("HOME", self.0.path())
             .env("DATUM_HOME", self.home())

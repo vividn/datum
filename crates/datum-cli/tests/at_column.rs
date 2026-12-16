@@ -7,7 +7,7 @@
 use rusqlite::Connection;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 use std::io::Write;
 use tempfile::TempDir;
@@ -48,7 +48,7 @@ impl Copy {
 
     fn run(&self, args: &[&str], stdin: &str) -> Output {
         let d = self.dir();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let mut child = crate::common::datum()
             .args(args)
             .env("HOME", d)
             .env("DATUM_HOME", d.join("home"))

@@ -4,7 +4,6 @@
 #![allow(clippy::disallowed_types)] // native tests: `chrono::Local` is the host zone the binary reads too
 
 use std::path::Path;
-use std::process::Command;
 
 use chrono::{Local, NaiveDate};
 use datum_core::db::Db;
@@ -14,7 +13,7 @@ use serde_json::Value;
 use tempfile::TempDir;
 
 fn datum(db: &Path, args: &[&str]) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", db)
         .env("DATUM_HOME", db.parent().unwrap())
         .env("DATUM_CONFIG_HOME", db.parent().unwrap())
@@ -233,7 +232,7 @@ fn the_nowview_marks_what_the_dayview_does_in_its_window() {
 
 /// `datum` in Berlin, where 2026-10-25's 02:00–03:00 was lived twice.
 fn berlin(db: &Path, args: &[&str]) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("TZ", "Europe/Berlin")
         .env("DATUM_DB", db)
         .env("DATUM_HOME", db.parent().unwrap())

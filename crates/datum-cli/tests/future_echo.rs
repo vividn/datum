@@ -4,7 +4,7 @@
 //! under a fixed `TZ` offset that makes its clock read the time a test asks.
 
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use chrono::{DateTime, Duration, FixedOffset, NaiveTime, Timelike, Utc};
 
@@ -23,7 +23,7 @@ fn clock_reading(h: i64, m: i64) -> (String, FixedOffset) {
 }
 
 fn datum(db: &Path, tz: &str, args: &[&str]) -> Output {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .arg("--db")
         .arg(db)
         .args(args)

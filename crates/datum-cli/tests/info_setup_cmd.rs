@@ -61,7 +61,7 @@ fn bare_db_is_db_info() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("d.db");
     let run = |args: &[&str]| {
-        std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .env("DATUM_DB", &path)
             .env("DATUM_HOME", tmp.path())
             .env("DATUM_CONFIG_HOME", tmp.path().join("config"))
@@ -183,7 +183,7 @@ fn info_reports_without_rewriting() {
             vec![&new_row],
         ),
     ] {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env_remove("DATUM_DB")
             .env("DATUM_HOME", &home)
             .env("DATUM_CONFIG_HOME", tmp.path().join("config"))
@@ -220,7 +220,7 @@ fn info_last_write_reads_modify_time() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("w.db");
     let info = || {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env_remove("DATUM_DB")
             .env("DATUM_HOME", tmp.path())
             .env("DATUM_CONFIG_HOME", tmp.path().join("config"))
@@ -253,7 +253,7 @@ fn info_last_write_reads_modify_time() {
 
 /// `datum db info <path>` with colour forced `color`: (exit ok, stdout, stderr).
 fn info_on(tmp: &std::path::Path, path: &std::path::Path, color: &str) -> (bool, String, String) {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env_remove("DATUM_DB")
         .env("DATUM_HOME", tmp)
         .env("DATUM_CONFIG_HOME", tmp.join("config"))

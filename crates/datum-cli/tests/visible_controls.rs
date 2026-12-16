@@ -13,7 +13,7 @@ const VALUE: &str = "a\u{1b}]0;PWN\u{7}b\u{202E}c\nd\te";
 const DRAWN: [&str; 3] = ["\\u{1b}]0;PWN", "\\u{7}b", "\\u{202e}c"];
 
 fn datum(db: &Path, color: bool, args: &[&str]) -> String {
-    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_datum"));
+    let mut cmd = crate::common::datum();
     cmd.arg("--db")
         .arg(db)
         .args(args)

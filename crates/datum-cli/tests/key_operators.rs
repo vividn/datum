@@ -5,7 +5,7 @@
 //! history to. And `%::key%` / `%::%` (da-3se7a), which copy a value from the
 //! field's record into the line where the entry lands.
 
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -23,7 +23,7 @@ impl Env {
 
     fn out(&self, args: &[&str]) -> Output {
         let p = self.tmp.path();
-        Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .env("DATUM_DB", p.join("t.db"))
             .env("DATUM_HOME", p)
             .env("DATUM_CONFIG_HOME", p)

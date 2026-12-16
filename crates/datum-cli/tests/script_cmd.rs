@@ -4,7 +4,7 @@
 //! under `--dry-run`, and every «now» one instant under `--now`.
 
 use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 use rusqlite::Connection;
 use tempfile::TempDir;
@@ -27,7 +27,7 @@ impl Env {
     /// `datum <args>` with `stdin`.
     fn datum(&self, args: &[&str], stdin: &str) -> Output {
         use std::io::Write;
-        let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let mut child = crate::common::datum()
             .args(args)
             .env("DATUM_DB", &self.db)
             .env("DATUM_HOME", &self.home)
@@ -267,7 +267,7 @@ fn interrupted(env: &Env, flags: &[&str]) -> (Output, Option<i32>) {
     let lines: Vec<String> = (0..3000).map(|i| format!("moment imp i={i}")).collect();
     let file = env.tmp.path().join("long.txt");
     std::fs::write(&file, lines.join("\n")).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let mut child = crate::common::datum()
         .args([&["script", file.to_str().unwrap()][..], flags].concat())
         .env("DATUM_DB", &env.db)
         .env("DATUM_HOME", &env.home)
@@ -304,7 +304,7 @@ fn interrupted(env: &Env, flags: &[&str]) -> (Output, Option<i32>) {
 fn interrupted_atomic(env: &Env) -> (Output, Option<i32>) {
     use std::io::{BufRead, Write};
     use std::os::unix::process::ExitStatusExt;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let mut child = crate::common::datum()
         .args(["script", "-", "--atomic"])
         .env("DATUM_DB", &env.db)
         .env("DATUM_HOME", &env.home)

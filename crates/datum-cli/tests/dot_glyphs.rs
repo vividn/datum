@@ -4,8 +4,6 @@
 //! Runs the real binary so both surfaces are read off stdout, as a person
 //! reads them.
 
-use std::process::Command;
-
 struct Env {
     tmp: tempfile::TempDir,
 }
@@ -18,7 +16,7 @@ impl Env {
     }
 
     fn run(&self, args: &[&str]) -> String {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", self.tmp.path().join("g.db"))
             .env("HOME", self.tmp.path())
             .env("DATUM_HOME", self.tmp.path())
@@ -36,7 +34,7 @@ impl Env {
     }
 
     fn fails(&self, args: &[&str]) -> String {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", self.tmp.path().join("g.db"))
             .env("HOME", self.tmp.path())
             .args(args)

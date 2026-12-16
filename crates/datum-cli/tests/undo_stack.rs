@@ -32,7 +32,7 @@ fn hid_of(db: &Db, field: &str) -> String {
 fn a_command_under_datum_not_undoable_is_no_step_of_the_stack() {
     let dir = tempfile::tempdir().unwrap();
     let datum = |env: bool, args: &[&str]| {
-        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_datum"));
+        let mut command = crate::common::datum();
         command.args(args).env("DATUM_DB", dir.path().join("d.db"));
         if env {
             command.env("DATUM_NOT_UNDOABLE", "1");

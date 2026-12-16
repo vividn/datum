@@ -6,7 +6,7 @@
 //! which an un-stripped escape would leak into the JSON.
 
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use datum_cli::output::strip_ansi;
 use serde_json::Value;
@@ -37,7 +37,7 @@ impl Env {
 
     /// `datum <args...>`, with colour on (what the web passes).
     fn output(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .env("DATUM_DB", &self.db)
             .env("DATUM_HOME", &self.home)
             .env("DATUM_CONFIG_HOME", &self.config_home)

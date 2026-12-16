@@ -21,7 +21,7 @@ impl Env {
 
     /// Run and return stdout, asserting exit 0.
     fn ok(&self, args: &[&str]) -> String {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", self.tmp.path().join("t.db"))
             .env("DATUM_HOME", self.tmp.path())
             .env("DATUM_CONFIG_HOME", self.tmp.path())

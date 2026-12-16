@@ -4,7 +4,7 @@
 //! "revert" being a command that takes an/several hids». The real binary; the
 //! database is read back with SQLite itself.
 
-use std::process::{Command, Output};
+use std::process::Output;
 
 use tempfile::TempDir;
 
@@ -20,7 +20,7 @@ impl Env {
     }
 
     fn run(&self, line: &str) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .args(line.split_whitespace())
             .env("DATUM_DB", self.db())
             .env("DATUM_HOME", self.0.path().join("home"))

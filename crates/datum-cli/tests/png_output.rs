@@ -63,7 +63,7 @@ fn root_attr(svg: &str, name: &str) -> f64 {
 
 /// `args` with PATH as given, or inherited.
 fn datum(dir: &Path, path: Option<&Path>, args: &[&str]) -> Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_datum"));
+    let mut cmd = crate::common::datum();
     cmd.args(args)
         .env("HOME", dir)
         .env("DATUM_HOME", dir.join("home"))

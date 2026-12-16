@@ -2,10 +2,9 @@
 //! state or hid, offers the words near it, and `setup` to begin tracking it.
 
 use std::path::Path;
-use std::process::Command;
 
 fn datum(db: &Path, args: &[&str]) -> (bool, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", db)
         .env("DATUM_HOME", db.parent().unwrap())
         .env("DATUM_CONFIG_HOME", db.parent().unwrap())

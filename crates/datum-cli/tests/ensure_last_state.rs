@@ -2,8 +2,6 @@
 //! lands only if the field holds V from just before the entry on, checked in
 //! the transaction that writes it.
 
-use std::process::Command;
-
 use crate::common::run_cli;
 use datum_core::test_util::{fresh_db, logged_entries};
 use serde_json::json;
@@ -80,7 +78,7 @@ fn of_two_processes_racing_one_claim_exactly_one_lands() {
     let home = tmp.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .env("DATUM_DB", &db)
             .env("DATUM_HOME", &home)
             .env("DATUM_CONFIG_HOME", &home)

@@ -3,12 +3,11 @@
 //! use the hid … keep hid in the json and database»).
 
 use serde_json::Value;
-use std::process::Command;
 use tempfile::TempDir;
 
 fn datum(dir: &TempDir, args: &[&str]) -> String {
     let d = dir.path();
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .args(args)
         .env("HOME", d)
         .env("DATUM_HOME", d.join("home"))

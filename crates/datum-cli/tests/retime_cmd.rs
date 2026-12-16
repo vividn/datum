@@ -487,7 +487,7 @@ fn retime_echoes_the_header_then_the_moved_line() {
     let tmp = tempfile::tempdir().unwrap();
     let db = tmp.path().join("r.db");
     let datum = |args: &[&str]| {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", &db)
             .env("DATUM_HOME", tmp.path())
             .env("DATUM_CONFIG_HOME", tmp.path())

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 const N: usize = 5000;
 
 fn datum(dir: &Path) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_datum"));
+    let mut cmd = crate::common::datum();
     cmd.current_dir(dir)
         .env("DATUM_DB", dir.join("a.db"))
         .env("HOME", dir)

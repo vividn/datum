@@ -8,7 +8,7 @@ use std::process::Command;
 /// `datum` on `db`, with its home, config, `HOME` and `TZ` in the db's scratch dir.
 fn datum(db: &Path) -> Command {
     let dir = db.parent().unwrap();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_datum"));
+    let mut cmd = crate::common::datum();
     cmd.env("DATUM_DB", db)
         .env("DATUM_HOME", dir)
         .env("DATUM_CONFIG_HOME", dir)

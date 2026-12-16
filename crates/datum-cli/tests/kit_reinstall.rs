@@ -3,14 +3,12 @@
 //!
 //! The real binary, because what is asserted is what install PRINTS.
 
-use std::process::Command;
-
 use tempfile::TempDir;
 
 const KIT: &str = "[kit]\nname = \"habits\"\n\n[[field]]\nname = \"did\"\nverb = \"occur\"\nid_template = \"%at%_%habit%\"\n";
 
 fn ok(dir: &TempDir, args: &[&str]) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", dir.path().join("k.db"))
         .env("DATUM_HOME", dir.path())
         .env("DATUM_CONFIG_HOME", dir.path().join("config"))

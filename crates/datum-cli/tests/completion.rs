@@ -34,7 +34,7 @@ impl Env {
 
     fn cmd(&self) -> Command {
         let p = self.tmp.path();
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_datum"));
+        let mut cmd = crate::common::datum();
         cmd.env("DATUM_DB", self.db())
             .env("DATUM_HOME", p.join("data"))
             .env("DATUM_CONFIG_HOME", p.join("config"))
@@ -829,7 +829,7 @@ fn the_tip_prints_once_on_a_terminal() {
         return;
     };
     assert!(!quiet, "DATUM_NO_TIPS=1");
-    let mut piped = Command::new(env!("CARGO_BIN_EXE_datum"));
+    let mut piped = crate::common::datum();
     piped.arg("tail").env("SHELL", "/bin/fish");
     let piped = run(piped).unwrap();
     assert!(!String::from_utf8_lossy(&piped.stderr).contains("tab completion"));

@@ -4,11 +4,9 @@
 //!
 //! Through the real binary, because what is asserted is stdout.
 
-use std::process::Command;
-
 fn help(columns: Option<&str>, args: &[&str]) -> String {
     let tmp = tempfile::tempdir().unwrap();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_datum"));
+    let mut cmd = crate::common::datum();
     cmd.env("DATUM_HOME", tmp.path())
         .env("DATUM_CONFIG_HOME", tmp.path())
         .env("NO_COLOR", "1")

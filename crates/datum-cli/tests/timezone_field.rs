@@ -2,7 +2,7 @@
 //! states IANA zones or `IGNORED`, its own entry in the zone it names.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 use datum_core::db::Db;
 use datum_core::entry::Entry;
@@ -20,7 +20,7 @@ impl Env {
     }
 
     fn run_in(&self, tz: &str, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .args(["--db", self.path().to_str().unwrap()])
             .args(args)
             .env("TZ", tz)
@@ -209,7 +209,7 @@ mod moved {
     fn edit(env: &Env, hid: &str, sed: &str) -> Output {
         let script = env.0.path().join("editor.sh");
         std::fs::write(&script, format!("sed -i -E '{sed}' \"$1\"\n")).unwrap();
-        Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .args(["--db", env.path().to_str().unwrap(), "edit", hid])
             .env("TZ", "Europe/Berlin")
             .env("HOME", env.0.path())
@@ -719,7 +719,7 @@ mod follow {
 
     /// The line as datum.day runs it, `answers` its stdin.
     fn page(env: &Env, tz: &str, args: &[&str], answers: &str) -> Output {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let mut child = crate::common::datum()
             .args(["--db", env.path().to_str().unwrap()])
             .args(args)
             .env("TZ", tz)
@@ -1252,7 +1252,7 @@ mod follow {
     #[test]
     fn a_pipe_is_no_person() {
         let env = holding(BERLIN);
-        let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let mut child = crate::common::datum()
             .args(["--db", env.path().to_str().unwrap(), "occur", "coffee"])
             .env("TZ", PARIS)
             .env("HOME", env.0.path())
@@ -1289,7 +1289,7 @@ mod follow {
 
         let env = holding(BERLIN);
         let (mut master, slave) = pty();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let mut child = crate::common::datum()
             .args(["--db", env.path().to_str().unwrap(), "occur", "coffee"])
             .env("TZ", PARIS)
             .env("HOME", env.0.path())

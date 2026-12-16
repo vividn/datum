@@ -5,13 +5,12 @@
 //! scratch finds.
 
 use std::path::Path;
-use std::process::Command;
 
 use serde_json::Value;
 use tempfile::TempDir;
 
 fn datum(db: &Path, args: &[&str]) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", db)
         .env("DATUM_HOME", db.parent().unwrap())
         .env("DATUM_CONFIG_HOME", db.parent().unwrap())
@@ -330,7 +329,7 @@ fn a_mark_another_stamp_pruned_past_finds_what_it_dropped() {
     datum(&db, &["occur", "tea"]);
     datum(&db, &["check"]);
     spike(&db, "2026-03-02");
-    let other = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let other = crate::common::datum()
         .env("DATUM_DB", &db)
         .env("DATUM_HOME", dir.path())
         .env("DATUM_CONFIG_HOME", dir.path())

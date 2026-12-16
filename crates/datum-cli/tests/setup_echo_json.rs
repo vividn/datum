@@ -3,13 +3,11 @@
 //! spec entry under it is timed at 1970 and holds the spec's raw keys,
 //! which is what datum.day drew before.
 
-use std::process::Command;
-
 #[test]
 fn a_setup_echoes_its_summary_not_its_spec_entry() {
     let tmp = tempfile::TempDir::new().unwrap();
     let datum = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", tmp.path().join("t.db"))
             .env("DATUM_HOME", tmp.path())
             .env("DATUM_CONFIG_HOME", tmp.path())

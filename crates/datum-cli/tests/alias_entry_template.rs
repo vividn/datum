@@ -3,12 +3,12 @@
 //! names the doc its positional fills, and a template left unfilled is refused
 //! by name rather than read as an entry that is not there.
 
-use std::process::{Command, Output};
+use std::process::Output;
 
 use tempfile::TempDir;
 
 fn datum(tmp: &TempDir, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_datum"))
+    crate::common::datum()
         .env("DATUM_DB", tmp.path().join("data.db"))
         .env("DATUM_HOME", tmp.path().join("home"))
         .env("DATUM_CONFIG_HOME", tmp.path().join("config"))

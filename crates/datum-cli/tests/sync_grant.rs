@@ -44,7 +44,7 @@ impl Install {
     }
 
     fn cmd(&self, db: &'static str, args: &[&str]) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_datum"));
+        let mut c = crate::common::datum();
         c.env_remove("DATUM_DB")
             .env("DATUM_HOME", self.tmp.path().join("home"))
             .env("DATUM_CONFIG_HOME", self.tmp.path().join("config"))

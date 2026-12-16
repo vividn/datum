@@ -376,7 +376,7 @@ impl TestEnv {
 /// a clock today (`stop sleep -t 07:10`, the README's): only what is printed
 /// differs by the hour it runs at (da-5kpsw).
 fn run_command(args: &[String], env: &TestEnv, transcribed: bool) -> std::process::Output {
-    env.apply(&mut Command::new(env!("CARGO_BIN_EXE_datum")))
+    env.apply(&mut crate::common::datum())
         .env(
             "DATUM_TEST_REFUSE_BARE_CLOCK",
             if transcribed { "1" } else { "0" },
@@ -392,7 +392,7 @@ fn run_command(args: &[String], env: &TestEnv, transcribed: bool) -> std::proces
 fn a_block_writes_nothing_in_the_callers_home() {
     let caller = tempfile::tempdir().expect("tempdir for the caller's home");
     let env = TestEnv::new();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_datum"));
+    let mut cmd = crate::common::datum();
     for var in ["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "ZDOTDIR"] {
         cmd.env(var, caller.path());
     }

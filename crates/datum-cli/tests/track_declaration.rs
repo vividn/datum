@@ -16,7 +16,6 @@
 //! log brings back, and the import, which declares with specs alone.
 
 use std::path::PathBuf;
-use std::process::Command;
 
 use serde_json::Value;
 use tempfile::TempDir;
@@ -45,7 +44,7 @@ impl Env {
     }
 
     fn run(&self, args: &[&str]) -> String {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", &self.db)
             .env("DATUM_HOME", &self.home)
             .env("DATUM_CONFIG_HOME", &self.config_home)
@@ -66,7 +65,7 @@ impl Env {
     /// `args` through the binary without demanding success: the exit
     /// code and stdout, for the paths whose contract IS a non-zero exit.
     fn try_run(&self, args: &[&str]) -> (Option<i32>, String) {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", &self.db)
             .env("DATUM_HOME", &self.home)
             .env("DATUM_CONFIG_HOME", &self.config_home)

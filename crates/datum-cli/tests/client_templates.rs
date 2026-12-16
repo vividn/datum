@@ -3,8 +3,6 @@
 //! client, and a field's entries split by the client that wrote them,
 //! labelled by the chain's name for it when the output is printed.
 
-use std::process::Command;
-
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -21,7 +19,7 @@ impl Copy {
 
     /// `datum args` as `client`: its stdout, asserting it succeeded.
     fn ok(&self, client: &str, args: &[&str]) -> String {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", self.tmp.path().join("data.db"))
             .env("DATUM_HOME", self.tmp.path().join("home"))
             .env("DATUM_CONFIG_HOME", self.tmp.path().join("config"))

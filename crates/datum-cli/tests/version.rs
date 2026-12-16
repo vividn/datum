@@ -42,10 +42,7 @@ fn repo(n: usize) -> (tempfile::TempDir, String) {
 
 #[test]
 fn the_binary_prints_semver_whose_patch_is_the_height_and_the_sha7() {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
-        .arg("--version")
-        .output()
-        .unwrap();
+    let out = crate::common::datum().arg("--version").output().unwrap();
     assert!(out.status.success(), "{out:?}");
     let line = String::from_utf8(out.stdout).unwrap();
     let rest = line.strip_prefix("datum ").expect(&line);
@@ -80,10 +77,7 @@ fn the_binary_prints_semver_whose_patch_is_the_height_and_the_sha7() {
 #[test]
 fn every_man_page_names_the_version_the_binary_prints() {
     let datum = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
-            .args(args)
-            .output()
-            .unwrap();
+        let out = crate::common::datum().args(args).output().unwrap();
         assert!(out.status.success(), "{args:?}: {out:?}");
         String::from_utf8(out.stdout).unwrap()
     };

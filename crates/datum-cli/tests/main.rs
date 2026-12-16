@@ -270,3 +270,32 @@ fn every_test_file_is_declared() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+/// Every spawn of the binary goes through `common::datum()`, which points
+/// HOME and the rest at a scratch dir: a bare spawn reaches the runner's own
+/// home, and one migrated real databases (da_3gbkx9tn). A tripwire for the
+/// usual spelling only: binding the path first (`let bin = env!(...)`) slips by.
+#[test]
+fn every_spawn_has_a_scratch_home() {
+    fn walk(dir: &std::path::Path, bare: &str, wrong: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, bare, wrong);
+            } else if path.extension() == Some("rs".as_ref())
+                && !path.ends_with("common/mod.rs")
+                && std::fs::read_to_string(&path).unwrap().contains(bare)
+            {
+                wrong.push(format!("{}: spawn through common::datum()", path.display()));
+            }
+        }
+    }
+    let bare = concat!("Command::new(env!(\"CARGO_BIN_EXE_", "datum\")");
+    let mut wrong = Vec::new();
+    walk(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests"),
+        bare,
+        &mut wrong,
+    );
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

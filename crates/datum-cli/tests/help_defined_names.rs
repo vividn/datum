@@ -4,8 +4,6 @@
 //! or a kit command answers with its own page, and a miss says it is one.
 //! The real binary, as `help` is what a person's shell and the page run.
 
-use std::process::Command;
-
 use tempfile::TempDir;
 
 const KIT: &str = r#"
@@ -48,7 +46,7 @@ impl Env {
     }
 
     fn ok(&self, args: &[&str]) -> String {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", self.0.path().join("data.db"))
             .env("DATUM_HOME", self.0.path().join("home"))
             .env("DATUM_CONFIG_HOME", self.0.path().join("config"))
@@ -111,7 +109,7 @@ fn an_alias_a_kit_command_and_a_miss_each_answer_for_themselves() {
 fn the_db_named_by_db_is_the_one_asked() {
     let env = Env::new();
     let db = env.0.path().join("data.db");
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", env.0.path().join("other.db"))
         .env("DATUM_HOME", env.0.path().join("home"))
         .env("DATUM_CONFIG_HOME", env.0.path().join("config"))

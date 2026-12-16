@@ -335,8 +335,7 @@ fn db_import_synthetic_is_idempotent() {
 fn db_import_synthetic_summary_reports_correct_counts() {
     let db_path = datum_test_util::TmpDb::new("datum-db-import-regression");
 
-    let bin = env!("CARGO_BIN_EXE_datum");
-    let out = std::process::Command::new(bin)
+    let out = crate::common::datum()
         .env("DATUM_DB", &db_path)
         .env("NO_COLOR", "1")
         .args(["db", "v2import", FIXTURE])
@@ -369,7 +368,7 @@ fn db_import_synthetic_summary_reports_correct_counts() {
 fn datum_with_stdin(args: &[&str], stdin: &[u8]) -> std::process::Output {
     use std::io::Write;
     let dir = tempfile::tempdir().unwrap();
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+    let mut child = crate::common::datum()
         .env("DATUM_DB", dir.path().join("datum.db"))
         .env("NO_COLOR", "1")
         .args(args)

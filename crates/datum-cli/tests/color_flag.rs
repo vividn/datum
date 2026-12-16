@@ -3,12 +3,10 @@
 //! `CLICOLOR_FORCE` / `FORCE_COLOR`, then the terminal. Piped here, so the
 //! terminal always says no.
 
-use std::process::Command;
-
 use tempfile::TempDir;
 
 fn tail(dir: &TempDir, args: &[&str], vars: &[(&str, &str)]) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", dir.path().join("c.db"))
         .env("DATUM_HOME", dir.path())
         .env("DATUM_CONFIG_HOME", dir.path().join("config"))
@@ -65,7 +63,7 @@ fn color_follows_flag_then_no_color_then_force_then_tty() {
         );
     }
     // Nothing after `--` is the global flag.
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", dir.path().join("c.db"))
         .args(["--", "--color", "always", "tail"])
         .output()
@@ -75,7 +73,7 @@ fn color_follows_flag_then_no_color_then_force_then_tty() {
 
 #[test]
 fn color_takes_auto_always_or_never() {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .args(["--color", "yes", "tail"])
         .output()
         .unwrap();

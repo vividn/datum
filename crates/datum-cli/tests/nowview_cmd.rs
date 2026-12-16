@@ -282,7 +282,7 @@ fn nowview_refuses_the_terminal_flags_naming_now() {
 fn nowview_with_no_output_file_prints_the_svg() {
     let dir = tempfile::tempdir().unwrap();
     let datum = |args: &[&str]| {
-        std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .args(args)
             .env("DATUM_DB", dir.path().join("t.db"))
             .env("HOME", dir.path())
@@ -1441,7 +1441,7 @@ fn nowview_surround_draws_past_the_box() {
 fn nowview_overlay_draws_no_data_and_opens_no_database() {
     let tmp = tempfile::tempdir().unwrap();
     let datum = |db: &std::path::Path, args: &[&str]| {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .args(args)
             .env("DATUM_DB", db)
             .env("DATUM_HOME", tmp.path())

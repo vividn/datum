@@ -1,13 +1,11 @@
 //! `setup F --json` prints the same bytes in every process (da-l6950): a
 //! spec's maps are sorted by name, not in a process's hash order.
 
-use std::process::Command;
-
 #[test]
 fn spec_json_is_byte_identical_across_processes() {
     let dir = tempfile::tempdir().unwrap();
     let datum = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", dir.path().join("o.db"))
             .env("DATUM_HOME", dir.path())
             .env("DATUM_CONFIG_HOME", dir.path().join("config"))

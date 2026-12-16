@@ -24,7 +24,7 @@
 //! | `SKEW`, `WALKED` | not in the binary: `#[cfg(test)]` |
 
 use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 use rusqlite::Connection;
 use tempfile::TempDir;
@@ -51,7 +51,7 @@ impl Env {
     /// `lines` typed into one REPL.
     fn repl(&self, lines: &[&str]) -> Output {
         use std::io::Write;
-        let mut child = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let mut child = crate::common::datum()
             .args(["script", "--allow-partial", "-"])
             .env("DATUM_DB", &self.db)
             .env("DATUM_HOME", &self.home)

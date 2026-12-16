@@ -3,13 +3,12 @@
 //! the entry must come out with their sum — not whichever came last.
 
 use std::path::PathBuf;
-use std::process::Command;
 
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 
 fn run(db: &PathBuf, args: &[&str]) {
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .env("DATUM_DB", db)
         .env("NO_COLOR", "1")
         .args(args)

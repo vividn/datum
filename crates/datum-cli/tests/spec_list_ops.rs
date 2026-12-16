@@ -3,13 +3,13 @@
 //! as `track` does, and `--remove-key`. Adding what is there and removing
 //! what is not write nothing, the second saying so.
 
-use std::process::{Command, Output};
+use std::process::Output;
 
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
 fn datum(dir: &TempDir, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_datum"))
+    crate::common::datum()
         .env("DATUM_DB", dir.path().join("s.db"))
         .env("HOME", dir.path())
         .env("DATUM_HOME", dir.path())
@@ -271,7 +271,7 @@ fn archive_state_keeps_what_it_carries() {
     let dir = mood();
     ok(&dir, &["switch", "mood", "sad", "why=x", "-t", "-5"]);
     let tail = |dir: &TempDir| {
-        let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+        let out = crate::common::datum()
             .env("DATUM_DB", dir.path().join("s.db"))
             .env("HOME", dir.path())
             .env("DATUM_SYNC_NO_DAEMON", "1")

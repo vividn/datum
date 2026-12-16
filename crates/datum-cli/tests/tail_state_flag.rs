@@ -4,12 +4,11 @@
 //! of them, read as a state on the line is, and an array state is in each of
 //! its elements. `-n` counts the rows that match.
 
-use std::process::Command;
 use tempfile::TempDir;
 
 fn datum(dir: &TempDir, args: &[&str]) -> String {
     let d = dir.path();
-    let out = Command::new(env!("CARGO_BIN_EXE_datum"))
+    let out = crate::common::datum()
         .args(args)
         .env("HOME", d)
         .env("DATUM_HOME", d.join("home"))

@@ -2,12 +2,12 @@
 //! `setup F <changes>` changes, `setup F --delete` deletes. It was `spec`
 //! until da-a4ptr, and `spec` is now its alias (da-3ie71).
 
-use std::process::{Command, Output};
+use std::process::Output;
 
 use tempfile::TempDir;
 
 fn datum(dir: &TempDir, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_datum"))
+    crate::common::datum()
         .env("DATUM_DB", dir.path().join("s.db"))
         .env("HOME", dir.path())
         .env("DATUM_HOME", dir.path())

@@ -6,7 +6,7 @@
 //! Runs the real binary so both surfaces are read off stdout, as a person
 //! reads them.
 
-use std::process::{Command, Output};
+use std::process::Output;
 
 const BEANS: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="6" ry="9" fill="currentColor"/></svg>"#;
 
@@ -22,7 +22,7 @@ impl Env {
     }
 
     fn output(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_datum"))
+        crate::common::datum()
             .env("DATUM_DB", self.tmp.path().join("i.db"))
             .env("HOME", self.tmp.path())
             .env("DATUM_HOME", self.tmp.path())
