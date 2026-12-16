@@ -551,6 +551,60 @@ impl VaultStore for Torn<'_> {
     }
 }
 
+/// A store whose `get` of the name `fails` fails as a network would.
+struct Failing<'a> {
+    store: &'a LocalStore,
+    fails: String,
+}
+
+impl VaultStore for Failing<'_> {
+    fn list(&self, cursor: Option<&str>) -> Result<(Vec<String>, Option<String>), VaultError> {
+        self.store.list(cursor)
+    }
+    fn get(&self, name: &str) -> Result<Vec<u8>, VaultError> {
+        match name == self.fails {
+            true => Err(VaultError::Io(std::io::Error::other("429"))),
+            false => self.store.get(name),
+        }
+    }
+    fn put_new(&self, name: &str, bytes: &[u8]) -> Result<(), VaultError> {
+        self.store.put_new(name, bytes)
+    }
+    fn delete(&self, name: &str) -> Result<(), VaultError> {
+        self.store.delete(name)
+    }
+    fn revoke(&self) -> Result<(), VaultError> {
+        self.store.revoke()
+    }
+}
+
+/// An exchange whose pull fails a get partway applies the bundles got
+/// before it and still pushes its own writes; the next pull reads the rest.
+#[test]
+fn an_exchange_failing_a_get_applies_what_it_got_and_still_pushes() {
+    let (_dir, store) = store();
+    let v = vault(&store);
+    let [a, c] = members();
+    log(&a, "coffee");
+    v.push(&a).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    log(&a, "tea");
+    let second = v.push(&a).unwrap().put;
+    assert_eq!(second.len(), 1);
+    log(&c, "mine");
+    let failing = Failing {
+        store: &store,
+        fails: second[0].clone(),
+    };
+    let e = channel::exchange(&c, &failing, NAMES).unwrap_err();
+    assert!(e.to_string().contains("429"), "{e}");
+    assert!(has(&c, "coffee") && !has(&c, "tea"));
+    v.pull(&a).unwrap();
+    assert!(has(&a, "mine"), "c's own writes reached the vault");
+    channel::exchange(&c, &store, NAMES).unwrap();
+    assert!(has(&c, "tea"));
+}
+
 #[test]
 fn a_bundle_another_covers_deleted_mid_listing_costs_its_pull_no_cover() {
     let (_dir, store) = store();

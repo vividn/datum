@@ -319,15 +319,23 @@ impl DropboxStore {
     }
 
     /// A call on an access token, once more on a fresh one if Dropbox says
-    /// the token has expired or ended: Dropbox's body, or why not, `name`
-    /// the blob it was about.
+    /// the token has expired or ended, and again while Dropbox is busy or
+    /// failing ([`super::again`]): Dropbox's body, or why not, `name` the
+    /// blob it was about.
     fn call<'b>(&self, name: &str, req: impl Fn(&str) -> Req<'b>) -> Result<Vec<u8>, VaultError> {
         self.live()?;
-        let mut fresh = false;
+        let (mut fresh, mut tries) = (false, 0);
         loop {
             let token = self.access(fresh)?;
             let (status, body) = curl(&req(&token))?;
             let tag = tag(&body);
+            tries += 1;
+            let after = serde_json::from_slice::<Value>(&body).ok();
+            let after = after.and_then(|v| v["error"]["retry_after"].as_u64());
+            if let Some(wait) = super::again(status, tries, after) {
+                std::thread::sleep(wait);
+                continue;
+            }
             match status {
                 200 => return Ok(body),
                 401 if !fresh
@@ -336,7 +344,7 @@ impl DropboxStore {
                         "expired_access_token" | "invalid_access_token"
                     ) =>
                 {
-                    fresh = true
+                    (fresh, tries) = (true, 0)
                 }
                 _ => return Err(failed(status, &body, name)),
             }
@@ -718,6 +726,18 @@ mod tests {
         // The fresh token is held: the next call refreshes nothing.
         assert_eq!(all(&store), ["c/x"]);
         assert_eq!(fake.refreshes(), refreshes + 1);
+    }
+
+    #[test]
+    fn a_busy_dropbox_is_asked_again_three_times() {
+        let fake = Fake::start();
+        let store = fake.handle(1000);
+        store.put_new("c/x", b"x").unwrap();
+        fake.busy(3);
+        assert_eq!(store.get("c/x").unwrap(), b"x");
+        fake.busy(4);
+        let e = store.get("c/x").unwrap_err().to_string();
+        assert!(e.contains("too many requests"), "{e}");
     }
 
     #[test]

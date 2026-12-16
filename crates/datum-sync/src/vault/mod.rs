@@ -148,3 +148,14 @@ fn quote(value: &str) -> String {
     q.push('"');
     q
 }
+
+#[cfg(feature = "net")]
+/// Whether a call answered `status` goes again after its `tries`th try, and
+/// when: a provider busy (429) or failing (5xx) is asked three times more,
+/// after the wait it asks for (`after`, in seconds) or 1, 2, 4 s, at most 30.
+/// A write tried again after it landed meets its own name: `put_new`'s
+/// `Exists`, which a push takes as done.
+fn again(status: u16, tries: u32, after: Option<u64>) -> Option<std::time::Duration> {
+    (tries <= 3 && (status == 429 || (500..600).contains(&status)))
+        .then(|| std::time::Duration::from_secs(after.unwrap_or(1 << (tries - 1)).min(30)))
+}

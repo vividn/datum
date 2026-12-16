@@ -104,8 +104,29 @@ impl S3Store {
         Ok((keys, next.filter(|_| truncated)))
     }
 
-    /// Sends one signed request: the HTTP status and the body.
+    /// Sends one signed request, again while the provider is busy or
+    /// failing ([`super::again`]): the HTTP status and the body.
     fn call(
+        &self,
+        method: &str,
+        path: &str,
+        query: &[(&str, String)],
+        extra: &[(&str, &str)],
+        body: Option<&[u8]>,
+    ) -> Result<(u16, Vec<u8>), VaultError> {
+        let mut tries = 0;
+        loop {
+            let (status, got) = self.once(method, path, query, extra, body)?;
+            tries += 1;
+            match super::again(status, tries, None) {
+                Some(wait) => std::thread::sleep(wait),
+                None => return Ok((status, got)),
+            }
+        }
+    }
+
+    /// One signed request, signed at its own time.
+    fn once(
         &self,
         method: &str,
         path: &str,

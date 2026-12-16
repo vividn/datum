@@ -299,6 +299,8 @@ fn vault<'a, S: VaultStore + ?Sized>(
 }
 
 /// Pull, then push, through `store`, and keep what it did for `sync status`.
+/// A pull that fails still pushes: this copy's own writes reach the vault
+/// whatever the store refused it, and the pull's error is the exchange's.
 pub fn exchange<S: VaultStore + ?Sized>(
     db: &Db,
     store: &S,
@@ -308,8 +310,9 @@ pub fn exchange<S: VaultStore + ?Sized>(
         return Ok(None);
     };
     let done = (|| {
-        let pulled = v.pull(db)?;
-        let pushed = v.push(db)?;
+        let pulled = v.pull(db);
+        let pushed = v.push(db);
+        let (pulled, pushed) = (pulled?, pushed?);
         Ok(Exchanged {
             waits: waits(db, &pulled, &pushed)?,
             pulled,

@@ -130,6 +130,10 @@ admission, revoke and key.
 
 A copy pulls before it pushes, so it sends only what the vault lacks as far as it knows. Two copies pushing at
 once may both send a third copy's ops: the apply is idempotent and compaction drops the duplicate (§1.5).
+A pull the store fails partway applies the bundles it got before the failure, and the push goes on all the same,
+so a copy's own writes reach the vault whatever it could not read; the exchange then fails with the pull's error
+(da_rxnf0wkp). A store busy (429) or failing (5xx) is asked three times more, after the wait it asks for or 1, 2
+and 4 s.
 
 Who pushes what follows who relays today: a full member pushes everything the vault lacks, its own ops and
 every other copy's, while a writer and an agent that writes push only their own (`Role::relays`). A reader, and an

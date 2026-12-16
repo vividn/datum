@@ -29,6 +29,8 @@ struct State {
     codes: HashMap<String, String>,
     refreshes: u64,
     saw_bearer: bool,
+    /// Calls left to answer 429.
+    busy: u32,
 }
 
 const APP: &str = "fake-app";
@@ -90,6 +92,11 @@ impl Fake {
     pub(crate) fn disconnect(&self) {
         let mut s = self.state();
         s.grants.values_mut().for_each(|alive| *alive = false);
+    }
+
+    /// The next `n` calls on a token answer 429, asking no wait.
+    pub(crate) fn busy(&self, n: u32) {
+        self.state().busy = n;
     }
 
     pub(crate) fn refreshes(&self) -> u64 {
@@ -210,6 +217,11 @@ fn form(body: &[u8]) -> HashMap<String, String> {
 fn answer(req: &Request, s: &mut State) -> (u16, Vec<u8>) {
     if req.path == "/oauth2/token" {
         return token(&form(&req.body), s);
+    }
+    if s.busy > 0 {
+        s.busy -= 1;
+        let slow = json!({"error_summary": "too_many_requests/", "error": {"retry_after": 0}});
+        return js(429, slow);
     }
     // Every other call is on an access token.
     let Some(token) = req

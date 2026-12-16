@@ -399,7 +399,7 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
         p: &mut Pulled,
     ) -> Result<bool> {
         let mut opened = Vec::new();
-        let mut whole = true;
+        let (mut whole, mut failed) = (true, None);
         // Kept below the floor, their writer since past it: read whole.
         let lifted = db.vault_lifted()?;
         let mut past = BTreeSet::new();
@@ -412,7 +412,12 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
                     db.vault_forget(std::slice::from_ref(name))?;
                     continue;
                 }
-                Err(e) => return Err(e.into()),
+                // The store failed: what was got before it is applied, and
+                // the rest waits for the next pull.
+                Err(e) => {
+                    failed = Some(e);
+                    break;
+                }
             };
             if bytes.len() > self.limits.bundle {
                 p.refused.push(format!(
@@ -503,7 +508,10 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
                 p.across.insert(warn);
             }
         }
-        Ok(whole)
+        match failed {
+            Some(e) => Err(e.into()),
+            None => Ok(whole),
+        }
     }
 
     /// A bundle's lines, once its header, its body and its writer agree with
