@@ -584,10 +584,12 @@ describe('the tail sizes its columns by the rows on screen, and breaks no word',
 				const td = document.querySelector(`${sel} tbody tr:last-child td.state`);
 				const span = td.appendChild(document.createElement('span'));
 				span.style.whiteSpace = 'nowrap';
+				// From the cell's content edge: the lead (the state before, ` ●`) is on the line too.
+				const left = td.getBoundingClientRect().left + td.clientLeft + parseFloat(getComputedStyle(td).paddingLeft);
 				let words = 'order';
 				for (let i = 0; ; i++) {
 					span.textContent = `${words} w${i}`;
-					if (span.getBoundingClientRect().width > text - 4) break;
+					if (span.getBoundingClientRect().right - left > text - 4) break;
 					words = span.textContent;
 				}
 				span.remove();

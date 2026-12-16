@@ -23,7 +23,7 @@ test('view, edit as one update, and revert to a past version', async () => {
 			const row = page.locator(`${PANE} tbody tr`).first();
 			await until(() => row.count(), (n) => n === 1, 30000);
 			await row.click();
-			await page.locator(`${PANE} .tools button[aria-label="the selected entry's commands"]`).click();
+			await page.locator(`${PANE} .tools button.more`).click();
 			await page.locator(`${PANE} .menu [role="menuitem"]`, { hasText: 'view' }).click();
 
 			const sheet = page.locator(SHEET);
