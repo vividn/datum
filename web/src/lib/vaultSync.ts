@@ -31,6 +31,14 @@ const bytesToBase64 = (bytes: Uint8Array): string => {
 };
 const base64ToBytes = (b64: string): Uint8Array => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 
+/** A Dropbox refusal's `error_summary` (`path/conflict/file/..`), or ''. */
+const summaryOf = async (r: Response): Promise<string> => ((await r.json().catch(() => ({}))).error_summary as string) ?? '';
+/** Whether a summary names `what`, as `failed` in the CLI's `dropbox.rs` reads it. */
+const says = (summary: string, ...what: string[]): boolean => summary.split('/').some((part) => what.includes(part));
+/** A refusal the exchange fails on, in the CLI's words where it has some. */
+const refused = (what: string, status: number, summary: string): Error =>
+	new Error(says(summary, 'insufficient_space') ? 'the Dropbox is full: free some space in it, and the vault goes on' : `Dropbox ${what}: ${status} ${summary}`.trim());
+
 /** A store's three calls the exchange makes: names relative to the vault, and a put that never overwrites. */
 interface Store {
 	list(): Promise<string[]>;
@@ -65,8 +73,8 @@ class Dropbox implements Store {
 			headers: { Authorization: `Bearer ${await this.access()}`, 'Content-Type': 'application/json' },
 			body: JSON.stringify(arg)
 		});
-		if (r.status === 409 && path === 'files/list_folder') return { entries: [], has_more: false };
-		if (!r.ok) throw new Error(`Dropbox ${path}: ${r.status}`);
+		// A 409 is no empty folder: read as one, `pull` would forget every name it had seen (da_ns2ot0ni).
+		if (!r.ok) throw refused(path, r.status, await summaryOf(r));
 		return r.json();
 	}
 
@@ -91,15 +99,20 @@ class Dropbox implements Store {
 
 	async get(name: string): Promise<Uint8Array | null> {
 		const r = await this.content('files/download', { path: `/${name}` });
-		if (r.status === 409) return null;
-		if (!r.ok) throw new Error(`Dropbox download ${name}: ${r.status}`);
+		if (!r.ok) {
+			const summary = await summaryOf(r);
+			if (r.status === 409 && says(summary, 'not_found', 'not_file')) return null;
+			throw refused(`download ${name}`, r.status, summary);
+		}
 		return new Uint8Array(await r.arrayBuffer());
 	}
 
-	/** Put `bytes` as `name`, never over a file there: Dropbox's `add`, no rename. */
+	/** Put `bytes` as `name`, never over a file there: Dropbox's `add`, no rename; its 409 `conflict` a name held, any other a failure. */
 	async put(name: string, bytes: Uint8Array): Promise<void> {
 		const r = await this.content('files/upload', { path: `/${name}`, mode: 'add', autorename: false, mute: true }, bytes);
-		if (!r.ok && r.status !== 409) throw new Error(`Dropbox upload ${name}: ${r.status}`);
+		if (r.ok) return;
+		const summary = await summaryOf(r);
+		if (r.status !== 409 || !says(summary, 'conflict')) throw refused(`upload ${name}`, r.status, summary);
 	}
 }
 

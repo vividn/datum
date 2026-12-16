@@ -49,19 +49,22 @@ const copy = (handles) =>
 function dropbox() {
 	const files = new Map();
 	const calls = [];
+	/** A path's next answer, set by a test: Dropbox refusing it. */
+	const refuse = new Map();
 	const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 	const fetch = async (url, init) => {
 		const path = url.replace(DROPBOX_API, '').replace(DROPBOX_CONTENT, '');
 		calls.push(path);
 		if (path === '/oauth2/token') return json({ access_token: 'a1' });
 		assert.equal(init.headers.Authorization, 'Bearer a1', path);
+		if (refuse.has(path)) return json({ error_summary: refuse.get(path) }, 409);
 		if (path === '/2/files/list_folder') {
 			const entries = [...files.keys()].map((name) => ({ '.tag': 'file', path_display: `/${name}` }));
 			return json({ entries: [...entries, { '.tag': 'folder', path_display: '/x' }], cursor: 'c', has_more: false });
 		}
 		const arg = JSON.parse(init.headers['Dropbox-API-Arg']);
 		const name = arg.path.slice(1);
-		if (path === '/2/files/download') return files.has(name) ? new Response(files.get(name)) : json({}, 409);
+		if (path === '/2/files/download') return files.has(name) ? new Response(files.get(name)) : json({ error_summary: 'path/not_found/..' }, 409);
 		if (path === '/2/files/upload') {
 			assert.equal(arg.mode, 'add');
 			if (files.has(name)) return json({ error_summary: 'path/conflict/' }, 409);
@@ -70,7 +73,7 @@ function dropbox() {
 		}
 		throw new Error(`no such call: ${path}`);
 	};
-	return { files, calls, fetch };
+	return { files, calls, refuse, fetch };
 }
 
 const io = (handles, box) => ({ run: async (argv, stdin) => datum(handles, argv, stdin), fetch: box.fetch });
@@ -125,6 +128,27 @@ test('a wanted name Dropbox no longer holds takes no other name out of the listi
 	};
 	assert.deepEqual(await exchangeVault('datum', { run, fetch: box.fetch }), []);
 	assert.deepEqual(sent.at(-1), ['kept.dmb']);
+});
+
+test('a Dropbox 409 other than a name held fails the exchange: a full Dropbox, a listing refused', async () => {
+	const grant = '{"store":"dropbox","client_id":"k","refresh_token":"r","names_key":"00"}';
+	const put = [];
+	const run = async (argv, stdin) => {
+		const act = argv.slice(2).join(' ');
+		if (act === calls.vaultGrantArgv().join(' ')) return { code: 0, stdout: grant, stderr: '' };
+		if (act === calls.vaultApplyArgv().join(' ')) return { code: 0, stdout: '{"want":[]}', stderr: '' };
+		return { code: 0, stdout: JSON.stringify({ put: put.map((name) => ({ name, bytes: 'Ag==' })), said: [] }), stderr: '' };
+	};
+	const box = dropbox();
+	box.files.set('held.dmb', new Uint8Array([1]));
+	put.push('held.dmb');
+	assert.deepEqual(await exchangeVault('datum', { run, fetch: box.fetch }), ['held.dmb'], 'a name held is no failure');
+	assert.deepEqual([...box.files.get('held.dmb')], [1]);
+	put.push('new.dmb');
+	box.refuse.set('/2/files/upload', 'path/insufficient_space/..');
+	await assert.rejects(exchangeVault('datum', { run, fetch: box.fetch }), /Dropbox is full/);
+	box.refuse.set('/2/files/list_folder', 'path/not_found/..');
+	await assert.rejects(exchangeVault('datum', { run, fetch: box.fetch }), /list_folder: 409 path\/not_found/);
 });
 
 /** An S3 bucket in a Map, answering what `vaultSync.ts` asks: ListObjectsV2 two keys a page, GET, and a PUT `If-None-Match: *` refuses over a key held (da_v9x8za8k). */
