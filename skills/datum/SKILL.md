@@ -179,6 +179,14 @@ datum dayview -o day.svg --days 3   # render days as a timeline (.svg / .png / .
   carries data, not admission: each fresh copy's restore needs one of their
   devices online (datum.day open in a tab, or datum on a computer) for the
   seconds it takes to admit you, the one time datum.day must stay open.
+- **A sync floor: one side updates datum.** Copies across a sync floor refuse
+  to sync until the older updates, and the refusal says which: «update datum to
+  sync with <device>: it needs schema …» is your copy; «<device> runs schema …,
+  below this copy's sync floor …: it must update datum» is theirs. Nothing is
+  lost: what you logged waits in your copy (and the vault, if any). Tell them how: on
+  datum.day, **↑ new** in the top bar (or reload); on a computer, `datum
+  upgrade`. A persistent copy upgrades itself after that sync; where it says it
+  did not, run `datum upgrade` and sync again.
 - **Or offer an always-on device.** With no vault, what you log reaches them
   only while one of their devices is online with you. A copy that never goes
   offline ends the wait: what you log arrives even while their phone and laptop

@@ -139,6 +139,15 @@ on a computer of theirs. With one online it takes seconds; a restore tries for a
 your restore says it is restored: a tab admits you only while it runs. A copy whose home persists (above) is restored
 once and never asks again; in a sandbox that keeps nothing, every session's restore does.
 
+**A sync floor: one side updates datum.** A new datum can change its data in a way an older one cannot read, and
+then the two refuse to sync until the older updates. The refusal says which: «update datum to sync with <device>: it
+needs schema …» means **your** copy is behind; «<device> runs schema …, below this copy's sync floor …: it must update
+datum» means **theirs** is. Nothing was sent or written, and nothing is lost: what you logged waits in your copy (and
+the vault, if there is one) until both can read it. For their device, tell them how: on datum.day, press **↑ new** in the top bar
+(or reload the page); on a computer, run `datum upgrade`. For yours: a fresh sandbox's install is already the
+latest; a copy whose home persists upgrades itself after the sync that meets the floor, and where it says it did not,
+run `datum upgrade` and sync again.
+
 **The other answer: an always-on device.** With no vault, what you log reaches them only while one of their
 devices is online with you. Their phone sleeps and their laptop closes: an entry you log at night waits for the
 morning, and if your sandbox is gone by then, so is the entry. A copy that never goes offline ends the wait, and that

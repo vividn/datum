@@ -78,6 +78,16 @@ The vault carries data, not admission: each fresh copy a restore makes is admitt
 in a tab or datum on a computer of theirs. With one online it takes seconds, and that is the one time datum.day must
 stay open. A copy whose home persists is restored once.
 
+## A sync floor: one side updates datum
+
+A new datum can change its data in a way an older one cannot read, and then the two refuse to sync until the older
+updates. The refusal says which: «update datum to sync with <device>: it needs schema …» means the agent's copy is
+behind; «<device> runs schema …, below this copy's sync floor …: it must update datum» means the person's is. Nothing
+was sent or written: what the agent logged waits in its copy (and the vault, if there is one) until both can read it. The agent tells
+its person how: on datum.day, **↑ new** in the top bar (or a reload); on a computer, `datum upgrade`. A fresh
+sandbox's install is already the latest; a copy whose home persists upgrades itself after the sync that meets the
+floor, and where it says it did not, the agent runs `datum upgrade` and syncs again.
+
 ## Or an always-on device
 
 With no vault, what an agent logs reaches its person's devices only while one of them is online with it. A copy that
