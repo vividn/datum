@@ -429,7 +429,9 @@ three (tested, §3.2).
 configuration, never in the source: datum.day reads `VITE_DROPBOX_APP_KEY` at build time (`web/src/lib/dropbox.ts`),
 which the deploy takes from the `production` environment's variable `VITE_DROPBOX_APP_KEY` (`.github/workflows/deploy.yml`,
 every build it makes, a kept `/v/…` one too). A self-hosted build sets `VITE_DROPBOX_APP_KEY` itself, its own app's
-key; a build with none asks for a key in the Sync widget.
+key; a build with none asks for a key in the Sync widget. A release build of the CLI carries the same key, from the
+repository variable `DATUM_DROPBOX_APP_KEY` (`.github/workflows/release.yml`, read by `option_env!`), so `datum sync vault
+connect dropbox` needs none; `--app-key` and `DATUM_DROPBOX_APP_KEY` at run time win over it, and a build with none refuses.
 
 ### 3.2 OAuth with no server secret: what Dropbox's docs say
 

@@ -131,6 +131,10 @@ jobs:
           key: ${{ matrix.target }}
 
       - name: Build
+        # datum.day's public Dropbox client id, the default of `sync vault connect dropbox`: a
+        # repository variable, as `production`'s VITE_DROPBOX_APP_KEY does not reach this job.
+        env:
+          DATUM_DROPBOX_APP_KEY: ${{ vars.DATUM_DROPBOX_APP_KEY }}
         run: GITHUB_SHA=$BUILD_SHA cargo build --release --locked -p datum-cli --target ${{ matrix.target }}
 
       # Not the x86_64 macOS build, cross-compiled on an arm64 runner.

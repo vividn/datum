@@ -373,17 +373,40 @@ mod dropbox {
     /// configuration, the app's own (docs/sync-vault.md §3.1), never code's.
     const APP_KEY: &str = "DATUM_DROPBOX_APP_KEY";
 
+    /// The key a release build carries, datum.day's own public client id, set
+    /// by `DATUM_DROPBOX_APP_KEY` at build time (release.yml): the last resort.
+    const BUILT_IN: Option<&str> = option_env!("DATUM_DROPBOX_APP_KEY");
+
+    /// `--app-key`, then the environment's, then the build's: the first not blank.
+    fn key_of(flag: Option<String>, env: Option<String>, built_in: Option<&str>) -> Option<String> {
+        [flag, env, built_in.map(str::to_owned)]
+            .into_iter()
+            .flatten()
+            .map(|k| k.trim().to_owned())
+            .find(|k| !k.is_empty())
+    }
+
+    #[test]
+    fn the_flag_wins_then_the_environment_then_the_build() {
+        let s = |k: &str| Some(k.to_owned());
+        assert_eq!(key_of(s("f"), s("e"), Some("b")), s("f"));
+        assert_eq!(key_of(None, s("e"), Some("b")), s("e"));
+        assert_eq!(key_of(None, s(" "), Some(" b ")), s("b"));
+        assert_eq!(key_of(None, None, None), None);
+        assert_eq!(
+            key_of(None, None, Some("")),
+            None,
+            "a blank build key is none"
+        );
+    }
+
     /// The Allow screen by paste (§3.2): its link, the code Dropbox shows,
     /// exchanged by PKCE for an offline grant; the folder listed once to see
     /// the grant reaches it, then kept. A grant kept before is revoked.
     pub(super) fn connect(db: &Db, app_key: Option<String>) -> Result<()> {
-        let Some(client_id) = app_key
-            .or_else(|| std::env::var(APP_KEY).ok())
-            .filter(|k| !k.trim().is_empty())
-        else {
+        let Some(client_id) = key_of(app_key, std::env::var(APP_KEY).ok(), BUILT_IN) else {
             bail!("no Dropbox app key: --app-key <KEY>, or {APP_KEY} (the key on the app's page at dropbox.com/developers/apps)");
         };
-        let client_id = client_id.trim().to_owned();
         let pkce = Pkce::new();
         let link = dropbox::authorize_url(&client_id, &pkce.challenge, None);
         let stdin = std::io::stdin();

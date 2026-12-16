@@ -129,9 +129,12 @@ fn dropbox() -> (String, Arc<Mutex<Vec<String>>>) {
 fn connect_takes_the_pasted_code_keeps_the_grant_and_ends_the_one_it_replaces() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
-    let no_key = datum(d, &["sync", "vault", "connect", "dropbox"], "c1\n", &[]);
-    assert!(!no_key.status.success());
-    assert!(String::from_utf8_lossy(&no_key.stderr).contains("DATUM_DROPBOX_APP_KEY"));
+    // A build that carries a key (release.yml's) has no refusal to see.
+    if option_env!("DATUM_DROPBOX_APP_KEY").is_none_or(|k| k.trim().is_empty()) {
+        let no_key = datum(d, &["sync", "vault", "connect", "dropbox"], "c1\n", &[]);
+        assert!(!no_key.status.success());
+        assert!(String::from_utf8_lossy(&no_key.stderr).contains("DATUM_DROPBOX_APP_KEY"));
+    }
 
     let (url, seen) = dropbox();
     let env = [

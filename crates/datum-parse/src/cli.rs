@@ -1607,7 +1607,7 @@ pub enum SyncVaultAct {
 #[derive(Debug, PartialEq, Eq)]
 pub enum VaultConnect {
     /// `datum sync vault connect dropbox [--app-key <KEY>]`: Dropbox's
-    /// app folder, by PKCE; the app key `--app-key` or `DATUM_DROPBOX_APP_KEY`.
+    /// app folder, by PKCE; the app key `--app-key`, `DATUM_DROPBOX_APP_KEY`, or a release build's own.
     Dropbox { app_key: Option<String> },
     /// `datum sync vault connect s3 --endpoint <URL> --bucket <B> …`
     /// (da-yvq9g): an S3-compatible bucket (docs/sync-vault.md §3.7). The
