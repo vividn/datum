@@ -108,6 +108,33 @@ test('a moment field opened: moment filled, then properties, flag, remark, analy
 	});
 });
 
+/** Each action's shape (da_gmuc22iu): a circle, its name beneath it and centered on it, at the page's size. */
+const shapes = (page) =>
+	page.locator(`${ACTS} [data-action], ${ACTS} [data-actions-more]`).evaluateAll((bs) =>
+		bs.map((b) => {
+			const r = b.getBoundingClientRect();
+			const n = b.querySelector('.name')?.getBoundingClientRect();
+			return {
+				action: b.dataset.action ?? 'more',
+				round: Math.abs(r.width - r.height) < 1 && getComputedStyle(b).borderRadius === '50%',
+				under: !!n && n.top >= r.bottom - 1 && Math.abs(n.left + n.width / 2 - (r.left + r.width / 2)) < 1,
+				named: n ? b.querySelector('.name').textContent : null
+			};
+		})
+	);
+
+for (const viewport of [{ width: 360, height: 740 }, { width: 1280, height: 800 }])
+	test(`at ${viewport.width}px each action is a circle with its name beneath, as the commands widget's`, async () => {
+		await seeded(
+			async (app) => {
+				await openCoffee(app.page);
+				for (const s of await shapes(app.page)) assert.deepEqual(s, { action: s.action, round: true, under: true, named: s.action }, JSON.stringify(s));
+				assert.deepEqual(app.errors, []);
+			},
+			{ viewport }
+		);
+	});
+
 test('a change field: no column until a hold on a state; then change logs the states gathered, and the last one out ends it', async () => {
 	await seeded(async (app) => {
 		const { page } = app;

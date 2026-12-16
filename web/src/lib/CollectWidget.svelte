@@ -212,8 +212,10 @@
 		typesKeys,
 		pendingPress,
 		type PressKind,
-		type LogCommand
+		type LogCommand,
+		ICONS
 	} from './commands.js';
+	import { face } from './CommandsWidget.svelte';
 
 	let {
 		fields = [],
@@ -1104,6 +1106,10 @@
 	/** The column's height and one button's, which say how many fit; the rest go under `⋯`. The primary stays out, however short the column. */
 	let actsH = $state(0);
 	let actH = $state(0);
+	/** One circle's step down the column: the button and the margin its name hangs in. */
+	const measureAct = (el: HTMLElement) => void (actH = el.offsetHeight + parseFloat(getComputedStyle(el).marginBlockEnd));
+	/** Each action's mark, as the commands widget's circles wear theirs (da_gmuc22iu). */
+	const actIcon = (name: string) => ({ properties: ICONS.setup, analyze: ICONS.stats, more: '⋯' })[name] ?? ICONS[name] ?? '';
 	const ACT_GAP = 6;
 	const fit = $derived(actsH && actH ? Math.max(2, Math.floor((actsH + ACT_GAP) / (actH + ACT_GAP))) : actions.length);
 	const inColumn = $derived(fit >= actions.length ? actions : actions.slice(0, fit - 1));
@@ -1765,18 +1771,44 @@
 				{/if}
 			</div>
 		</div>
+		{#snippet action(a: Action, measure?: (el: HTMLElement) => void, item = false)}
+			{@const icon = actIcon(a.name)}
+			<!-- A circle with its mark and its name beneath, the commands widget's (da_gmuc22iu). -->
+			<button
+				class="command round action"
+				class:primary={a.primary}
+				role={item ? 'menuitem' : undefined}
+				use:act={a.kind}
+				data-action={a.name}
+				data-glyph={icon.length === 1 ? icon : undefined}
+				{disabled}
+				{@attach measure}
+				onclick={() => ((moreOpen = false), a.run())}>{@render face(icon, a.name)}</button
+			>
+		{/snippet}
 		{#if acting}
 			<!-- Its actions (da_l7v7psqb): a column on the far edge, inside the drawer's handle; what does not fit, under ⋯. -->
 			<div class="acts" class:left={side === 'right'} data-actions={acting.field} bind:clientHeight={actsH}>
 				{#each inColumn as a (a.name)}
-					<button class="action" class:primary={a.primary} use:act={a.kind} data-action={a.name} {disabled} bind:offsetHeight={actH} onclick={a.run}>{a.name}</button>
+					{@render action(a, measureAct)}
 				{/each}
 				{#if underMore.length}
-					<button class="action" use:act={'show'} data-actions-more aria-haspopup="menu" aria-expanded={moreOpen} title="more actions" bind:offsetHeight={actH} onclick={() => (moreOpen = !moreOpen)}>⋯</button>
+					<button
+						class="command round action"
+						use:act={'show'}
+						data-actions-more
+						data-glyph="⋯"
+						aria-haspopup="menu"
+						aria-expanded={moreOpen}
+						aria-label="more actions"
+						title="more actions"
+						{@attach measureAct}
+						onclick={() => (moreOpen = !moreOpen)}>{@render face('⋯', 'more')}</button
+					>
 					{#if moreOpen}
 						<div class="more-acts" role="menu">
 							{#each underMore as a (a.name)}
-								<button class="action" class:primary={a.primary} role="menuitem" use:act={a.kind} data-action={a.name} {disabled} onclick={() => ((moreOpen = false), a.run())}>{a.name}</button>
+								{@render action(a, undefined, true)}
 							{/each}
 						</div>
 					{/if}
@@ -1934,7 +1966,7 @@
 		display: flex;
 		/* The empty hint's measure (`100cqw` below). */
 		container-type: inline-size;
-		--acts-width: 6.5rem;
+		--acts-width: 3.4rem;
 		--acts-inset: 1.6rem;
 		--acts-room: calc(var(--acts-width) + var(--acts-inset) + 0.3rem);
 	}
@@ -2203,6 +2235,7 @@
 		width: var(--acts-width);
 		display: flex;
 		flex-direction: column;
+		align-items: center;
 		gap: 6px;
 		z-index: 4; /* over the now strip and the when rail (CollectWhen's 3), under modify mode's cover */
 	}
@@ -2212,25 +2245,20 @@
 		left: var(--acts-inset);
 	}
 
+	/* A circle, its name beneath: `button.command.round` (app.css), the commands widget's (da_gmuc22iu). */
 	.action {
 		flex: none;
-		height: 2.2rem;
-		padding: 0 0.5rem;
-		border: 1px solid var(--accent);
-		border-radius: 999px;
-		background: var(--ground);
-		color: var(--ink-bright);
-		font: inherit;
-		font-size: 0.8rem;
-		cursor: pointer;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
 	}
 
-	.action.primary {
+	/* The primary is filled, inside its outline, and its name stays legible on the page. Twice, to outweigh app.css's hover. */
+	.action.action.primary {
 		background: var(--accent);
+		background-clip: padding-box;
 		color: var(--ground);
+	}
+
+	.action.primary :global(.name) {
+		color: var(--ink-bright);
 	}
 
 	/* Inside the pane, no taller than the column: what does not fit one column of it goes in the next. */
@@ -2242,8 +2270,9 @@
 		box-sizing: border-box;
 		display: grid;
 		grid-auto-flow: column;
-		grid-template-rows: repeat(auto-fill, 2.2rem);
+		grid-template-rows: repeat(auto-fill, 2.95rem); /* a circle and its name's margin (app.css) */
 		grid-auto-columns: var(--acts-width);
+		justify-items: center;
 		gap: 6px;
 		padding: 6px;
 		background: var(--ground);

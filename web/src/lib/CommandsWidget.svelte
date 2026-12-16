@@ -123,6 +123,11 @@
 	a reload starts afresh.
 -->
 
+<script module lang="ts">
+	/** A circle's face: Collect's field actions draw it too (da_gmuc22iu). */
+	export { face };
+</script>
+
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import type { Pill } from './bar.js';
@@ -344,7 +349,7 @@
 
 <svelte:window onkeydown={onKeyDown} />
 
-<!-- What a circle holds: its line drawing, if its mark is one (a glyph is the button's `data-glyph`), and its name. -->
+<!-- What a circle holds: its line drawing, if its mark is one (a glyph is the button's `data-glyph`), and its name. Exported. -->
 {#snippet face(icon: string, name: string)}
 	{#if icon.length > 1}<svg viewBox="0 0 16 16" aria-hidden="true"><path d={icon} /></svg>{/if}<span class="name">{name}</span>
 {/snippet}
@@ -352,7 +357,7 @@
 {#if setup}
 	{@const primary = setup.commands[0]}
 	<button
-		class="lead"
+		class="lead round"
 		class:palette
 		class:ready={primary.enabled}
 		use:act={'run'}
@@ -370,7 +375,7 @@
 	{@const s = suggested}
 	{@const icon = ICONS[s.command]}
 	<button
-		class="lead"
+		class="lead round"
 		class:palette
 		class:ready={s.ready}
 		use:act={s.ready ? 'run' : 'fill'}
@@ -507,27 +512,11 @@
 
 <style>
 	/* The look of a plain one is `button.command`, shared with the Sync
-	   widget (da-yoef7): app.css. The circle is the bar's own.
-
-	   The button IS the circle (da-fg4w4), so its border is the outline
-	   `use:act` decides, and its name hangs beneath it in the margin it
-	   keeps below itself, which is what the rows are counted by (the
-	   probe's margin box). Eight, with the gap between them, fit a 360px
-	   phone's row; a long name spills into the gap rather than widen it. */
-	.command.round {
-		box-sizing: border-box;
-		position: relative;
-		inline-size: 2.1rem;
-		block-size: 2.1rem;
-		margin-block-end: 0.85rem;
-		padding: 0;
-		border-radius: 50%;
-		display: grid;
-		place-items: center;
-		font-size: 0.95rem;
-		line-height: 1;
-	}
-
+	   widget (da-yoef7), and of a circle `button.command.round`, shared with
+	   Collect's field actions (da_gmuc22iu): app.css. The rows are counted
+	   by the probe's margin box, the name's room included. Eight, with the
+	   gap between them, fit a 360px phone's row; a long name spills into
+	   the gap rather than widen it. */
 	/* The palette's are larger (da-qzzox): the output's height holds one
 	   row of them, names included, and the row scrolls sideways. */
 	:global(.bar.commands.palette) .command.round {
@@ -558,24 +547,6 @@
 		align-self: start;
 	}
 
-	.command.round[data-glyph]::before {
-		content: attr(data-glyph) / '';
-	}
-
-	.name {
-		position: absolute;
-		inset-block-start: calc(100% + 0.15rem);
-		inset-inline-start: 50%;
-		transform: translateX(-50%);
-		font-size: 0.55rem;
-		white-space: nowrap;
-	}
-
-	/* Placed from the padding box, which a 3px border starts 2px lower than a 1px one. */
-	.command.round:global([data-act='run']) .name {
-		inset-block-start: calc(100% + 0.15rem + 2px);
-	}
-
 	/* A tap that opens a modal wears its `›` (app.css) beside the circle,
 	   in the gap, so the circle's mark stays alone in it. */
 	.command.round::after {
@@ -585,16 +556,6 @@
 		transform: translateY(-50%);
 		margin: 0;
 		font-size: 0.6rem;
-	}
-
-	.command svg {
-		inline-size: 1.05rem;
-		block-size: 1.05rem;
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 1.5;
-		stroke-linecap: round;
-		stroke-linejoin: round;
 	}
 
 	/* Opens a place: once outlined, as Help is (below). */
@@ -655,18 +616,9 @@
 			0 0 0 3.5px var(--lead);
 	}
 
-	.lead[data-glyph]::before {
-		content: attr(data-glyph) / '';
-	}
-
 	.lead svg {
 		inline-size: 1.2rem;
 		block-size: 1.2rem;
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 1.5;
-		stroke-linecap: round;
-		stroke-linejoin: round;
 	}
 
 	.lead .name {

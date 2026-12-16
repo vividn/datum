@@ -942,6 +942,8 @@ laid out the same way.
   `web/tests/statecell.test.mjs`.
 - A widget's commands for what is selected draw no write action while `readOnly` (`#lib/readonly.ts`, this
   copy a sync reader) is not known `false`: not disabled, absent (vividn, 2026-12-15). One store, read once a database.
+- A command button is one look: `button.command.round` in `app.css` with `CommandsWidget.svelte`'s exported `face`
+  snippet, the commands widget's and Collect's field actions alike (da_gmuc22iu); a new one uses both.
 - The chart widget (`layout/ChartWidget.svelte`, `#lib/chart.ts`, da-xv7ti)
   draws one key of the fields chosen over time, from `tail F --json` a
   field: a number key as a series a field, points and a line of their mean
