@@ -23,7 +23,10 @@ export const ICONS: Record<string, string> = {
 	list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
 	// The tutorial's lessons (da_68h3ifgo): a coffee cup for the moment, a TV for on/off; the change's is `home`.
 	cup: 'M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10.5h1.5a2.5 2.5 0 0 1 0 5H16M8 3v3M12 3v3',
-	tv: 'M3 7h18v12H3zM8 3l4 4 4-4M8 22h8'
+	tv: 'M3 7h18v12H3zM8 3l4 4 4-4M8 22h8',
+	// A prompt, and a box of what was kept: the cli and backups layouts (da_fm0azkyp).
+	prompt: 'M4 7l5 5-5 5M12 18h8',
+	box: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4'
 };
 
 /**
@@ -39,6 +42,16 @@ export const DESTINATIONS: Record<string, { label: string; icon: string }> = {
 	sync: { label: 'Sync', icon: 'account' }
 };
 
-/** The icon a root tab is drawn with: its own, its destination's, else a layout's. */
+/**
+ * The layouts More lists as shipped (da_fm0azkyp), in its order: the destinations, then the standalone widgets
+ * vividn made prebuilt layouts (2026-12-14: «so dayview, cli, sync, docs, backups, settings»), each a layout of its
+ * one widget in `BUILTIN` (defaults.ts). Their icons, where the destinations' don't say.
+ */
+export const SHIPPED = [...Object.keys(DESTINATIONS), 'cli', 'docs', 'backups', 'settings'];
+const SHIPPED_ICONS: Record<string, string> = { cli: 'prompt', docs: 'book', backups: 'box', settings: 'settings' };
+
+/** The icon a root tab is drawn with: its own, its destination's or shipped layout's, else a layout's. */
 export const iconOf = (tab: { layout?: string; icon?: string }): string =>
-	ICONS[tab.icon ?? ''] ? (tab.icon as string) : (DESTINATIONS[tab.layout ?? '']?.icon ?? 'layout');
+	ICONS[tab.icon ?? '']
+		? (tab.icon as string)
+		: (DESTINATIONS[tab.layout ?? '']?.icon ?? SHIPPED_ICONS[tab.layout ?? ''] ?? 'layout');

@@ -59,6 +59,8 @@ export type LayoutSource = 'builtin' | 'user' | `kit:${string}`;
 export interface LayoutListing {
 	name: string;
 	designedFor?: Layout['designedFor'];
+	/** Its root tab's icon, if it chose one: what More draws it with. */
+	icon?: string;
 	savedAt: string;
 	source: LayoutSource;
 }
@@ -265,6 +267,7 @@ export async function listLayouts(): Promise<LayoutListing[]> {
 	const mine: LayoutListing[] = own.map(({ data, modify_time }) => ({
 		name: data.name,
 		...(data.designedFor ? { designedFor: data.designedFor } : {}),
+		...(data.root?.icon ? { icon: data.root.icon } : {}),
 		savedAt: modify_time,
 		source: 'user' as const
 	}));
@@ -276,6 +279,7 @@ export async function listLayouts(): Promise<LayoutListing[]> {
 					{
 						name,
 						...(layout.designedFor ? { designedFor: layout.designedFor } : {}),
+						...(layout.root.icon ? { icon: layout.root.icon } : {}),
 						savedAt: '',
 						source: `kit:${kit}` as const
 					}

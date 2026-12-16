@@ -65,8 +65,8 @@ test('the chores kit’s chorelist: drawn as the CLI answers, a tap logs the cho
 
 		// The kit's layout places it; chosen from the root bar's More.
 		await page.locator('nav.root-bar button.more').click();
-		await chooser(page).locator('button.layout[data-source="kit:chores"]').click();
-		await chooser(page).waitFor({ state: 'detached' });
+		await page.locator('[role="menu"] [role="menuitem"]').filter({ has: page.locator('.aside', { hasText: 'chores' }) }).click();
+		await page.locator('[role="menu"]').waitFor({ state: 'detached' });
 		const row = page.locator('.kit-widget[data-widget="chorelist"] button.row', { hasText: 'vacuum' });
 		await row.waitFor();
 		assert.deepEqual(await drawn(page), [{ cells: due.row_cells, color: 'rgb(255, 255, 255)', background: 'rgb(224, 27, 36)', weight: '700' }]);

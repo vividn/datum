@@ -97,16 +97,14 @@ describe('the default layout', () => {
 // and every other button that opens a modal still does: the root bar's More
 // too, which took the root's + over (da_ny50xf4t).
 describe('the chevron', () => {
-	test('a pane\'s + wears none; More and Change Widget still do', async () => {
+	// More opens a menu, not a modal, since da_fm0azkyp: it wears no chevron.
+	test('a pane\'s + wears none; Change Widget still does', async () => {
 		await shared.solo(async ({ page }) => {
 			await enterLayoutMode(page);
 			const after = (locator) => locator.evaluate((b) => getComputedStyle(b, '::after').content);
 			const plus = page.locator('button[aria-label^="add a tab to the"]').first();
 			assert.equal(await plus.getAttribute('data-act'), 'open', 'the + no longer says open');
 			assert.equal(await after(plus), 'none', `${await plus.textContent()} wears a chevron`);
-			const more = page.locator('.root-bar button.more');
-			assert.equal(await more.getAttribute('data-act'), 'open');
-			assert.match(await after(more), /›/, 'More lost its chevron');
 			await menuButton(page, 'tail').click();
 			const change = page.getByRole('menuitem', { name: 'Change Widget', exact: true });
 			assert.equal(await change.getAttribute('data-act'), 'open');

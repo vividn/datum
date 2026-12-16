@@ -25,7 +25,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { until } from './support/until.mjs';
-import { DESKTOP, PHONE, chooseRoot, chooser, rootMenuButton, rootTab, titles } from './support/layout.mjs';
+import { DESKTOP, PHONE, chooseRoot, rootMenuButton, rootTab, titles } from './support/layout.mjs';
 
 before(startApp);
 after(stopApp);
@@ -71,21 +71,24 @@ const layouts = (app, fn, ...args) =>
 const shell = (app, fn, ...args) =>
 	app.page.evaluate(([fn, args]) => window.datum.shell[fn](...args), [fn, args]);
 
-/** Open the chooser from the root bar's More. */
+/** Open the root bar's More: its menu of layouts (da_fm0azkyp). */
 async function openChooser(page) {
 	await page.locator('.root-bar button.more').click();
-	await chooser(page).waitFor();
+	await page.locator('[role="menu"] [role="menuitem"]').filter({ hasText: 'New layout' }).waitFor();
 }
 
-/** The layout buttons the chooser offers: name and source, in order. */
+/** A kit's row in More's menu: its kit's name beside its own. */
+const kitRow = (page, kit) => page.locator('[role="menu"] [role="menuitem"]').filter({ has: page.locator('.aside', { hasText: kit }) });
+
+/** The kits' layouts More offers: name and source, in order. */
 const layoutOffers = (page) =>
-	chooser(page)
-		.locator('button.layout')
+	page
+		.locator('[role="menu"] [role="menuitem"]:has(.aside)')
 		.evaluateAll((els) =>
-			els.map((el) => ({
-				name: el.querySelector('.name').textContent,
-				source: el.dataset.source
-			}))
+			els.map((el) => {
+				const kit = el.querySelector('.aside').textContent;
+				return { name: el.textContent.trim().slice(0, -kit.length).trim(), source: `kit:${kit}` };
+			})
 		);
 
 describe('a kit ships a layout', () => {
@@ -100,15 +103,11 @@ describe('a kit ships a layout', () => {
 			assert.deepEqual(JSON.parse(mine.stdout).rows, []);
 
 			await openChooser(app.page);
-			assert.deepEqual(await layoutOffers(app.page), [
-				{ name: 'main', source: 'builtin' },
-				{ name: 'collection', source: 'builtin' },
-				{ name: 'focus-day', source: 'kit:focus' }
-			]);
+			assert.deepEqual(await layoutOffers(app.page), [{ name: 'focus-day', source: 'kit:focus' }]);
 
 			// Chosen, it draws the kit's tree — one nowview, filling the tab.
-			await chooser(app.page).locator('button.layout[data-source="kit:focus"]').click();
-			await chooser(app.page).waitFor({ state: 'detached' });
+			await kitRow(app.page, 'focus').click();
+			await app.page.locator('[role="menu"]').waitFor({ state: 'detached' });
 			await rootTab(app.page, 'focus-day').waitFor();
 			// The layout in front's: `main` stays mounted behind it (da-tajsm).
 			await until(() => titles(app.page), (t) => t.join() === 'nowview');
@@ -195,7 +194,7 @@ describe('the device a layout was designed for', () => {
 			return names;
 		}
 
-		assert.deepEqual(await order(shared.solo), ['main', 'collection', 'deskish', 'phonish']);
-		assert.deepEqual(await order((fn) => withApp(fn, PHONE)), ['main', 'collection', 'phonish', 'deskish']);
+		assert.deepEqual(await order(shared.solo), ['deskish', 'phonish']);
+		assert.deepEqual(await order((fn) => withApp(fn, PHONE)), ['phonish', 'deskish']);
 	});
 });

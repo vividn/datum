@@ -234,20 +234,25 @@ export const rootMenuButton = (page) => page.locator('.root-bar [role="tab"][ari
  */
 export const rootTab = (page, layout) => page.locator(`.root-bar [role="tab"][data-layout="${layout}"]`);
 
-/** More, the bar's last (da_ny50xf4t): the chooser, and `name` picked in it, which opens as a place on the bar. */
-export async function more(page, name) {
+/**
+ * More, the bar's last (da_ny50xf4t): its menu (da_fm0azkyp), and the row named `label` picked in it — a
+ * layout's word (`Home` for `welcome`), which opens as a place on the bar.
+ */
+export async function more(page, label) {
 	await page.locator('nav.root-bar button.more').click();
-	await chooser(page).waitFor();
-	await chooser(page).locator('button').filter({ hasText: exactly(name) }).click();
-	await chooser(page).waitFor({ state: 'detached' });
+	await page.getByRole('menuitem', { name: label, exact: true }).click();
+	await page.locator('[role="menu"]').waitFor({ state: 'detached' });
 }
 
 /**
- * What the gear held (da_ny50xf4t moved it into the settings widget): More's «settings», in front, then the
+ * What the gear held (da_ny50xf4t moved it into the settings widget): More's «settings», or its tab where it is on the bar, in front, then the
  * button named `label` in it — «Backups», «Sync», «Sign in with a passkey», «Reset default layouts» — if any.
  */
 export async function settingsDoor(page, label) {
-	await more(page, 'settings');
+	// More lists no layout already on the bar (da_fm0azkyp): a settings place left there is its tab.
+	const tab = rootTab(page, 'settings');
+	if (await tab.count()) await tab.click();
+	else await more(page, 'settings');
 	const settings = page.locator('section.pane[data-title="settings"]');
 	await settings.waitFor();
 	// In front, and not still sliding there.

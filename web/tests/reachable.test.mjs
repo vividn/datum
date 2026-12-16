@@ -141,11 +141,11 @@ describe('on a phone-sized screen', () => {
 				assert.ok(box.width >= 24 && box.height >= 24, `More is ${box.width}x${box.height}`);
 				assert.ok(box.x >= 0 && box.x + box.width <= width + 1, `More is ${box.x}–${box.x + box.width} on ${width}px`);
 
-				// What it opens, the chooser, fits too: «the chooser fits» below.
+				// What it opens, its menu of layouts (da_fm0azkyp), lists settings.
 				await more.click();
-				await page.locator('dialog.chooser button').filter({ hasText: /^\s*settings\s*$/ }).waitFor();
+				await page.getByRole('menuitem', { name: 'settings', exact: true }).waitFor();
 				await page.keyboard.press('Escape');
-				await page.locator('dialog.chooser').waitFor({ state: 'detached' });
+				await page.locator('[role="menu"]').waitFor({ state: 'detached' });
 			});
 		});
 	});
@@ -180,7 +180,10 @@ describe('on a phone-sized screen', () => {
 
 	test('the chooser fits, with 24px items', async (t) => {
 		await withApp(async ({ page }) => {
+			// More's «New layout», then its empty pane's Change Widget (More is a menu of layouts, da_fm0azkyp).
 			await page.locator('.root-bar button.more').click();
+			await page.getByRole('menuitem', { name: 'New layout', exact: true }).click();
+			await page.locator('section.pane[data-title="empty"] .choose button').click();
 			await chooser(page).waitFor();
 			await atEachScreen(t, page, [NARROW, TINY], async () => {
 				const box = await chooser(page).boundingBox();

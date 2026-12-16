@@ -4,12 +4,12 @@
 // `widgetbar` (da-w6437): what it is CALLED is `layoutTitle` (defaults.ts),
 // so nothing saved or open migrates, and a layout saved under another name
 // is called that. On the root bar it is a destination since da_ny50xf4t, whose
-// word is «Collect»: «collection» is what More's chooser calls it.
+// word is «Collect», as More's menu calls it too (da_fm0azkyp).
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { ON_COLLECT, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, chooser, exactly, titles } from './support/layout.mjs';
+import { DESKTOP, titles } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -23,14 +23,21 @@ const rootTabs = (page) =>
 const rootIds = (page) =>
 	page.evaluate(() => window.datum.shell.rootTabs(window.datum.layout.current()).map((t) => t.layout));
 
-/** What one group of the open More lists. */
-const group = (page, label) => chooser(page).locator(`[role="group"][aria-label="${label}"] button`).allInnerTexts();
-
-/** Open More and pick `name` from the group `label`. */
-async function pick(page, label, name) {
+/** What More's menu lists (da_fm0azkyp): each row's name. */
+async function listed(page) {
 	await page.locator('nav.root-bar button.more').click();
-	await chooser(page).locator(`[role="group"][aria-label="${label}"] button`).filter({ hasText: exactly(name) }).click();
-	await chooser(page).waitFor({ state: 'detached' });
+	const items = page.locator('[role="menu"] [role="menuitem"]');
+	await items.filter({ hasText: 'New layout' }).waitFor();
+	const all = (await items.allInnerTexts()).map((t) => t.replace('+', '').trim());
+	await page.keyboard.press('Escape');
+	return all;
+}
+
+/** Open More and pick the row `name`. */
+async function pick(page, name) {
+	await page.locator('nav.root-bar button.more').click();
+	await page.getByRole('menuitem', { name, exact: true }).click();
+	await page.locator('[role="menu"]').waitFor({ state: 'detached' });
 }
 
 test('a first visit’s third tab reads «Collect», holding the layout `collect` and its collect widget', async () => {
@@ -41,29 +48,19 @@ test('a first visit’s third tab reads «Collect», holding the layout `collect
 	}, { ...DESKTOP, home: ON_COLLECT, desk: null });
 });
 
-test('More lists «collection» under layouts and «collect» under widgets, each opening its own', async () => {
+test('More lists the layout as «Collect», opening its own; the widget is not listed', async () => {
 	await withApp(async ({ page }) => {
 		// `collect` on a desktop is `main`'s tree (defaults.ts), here the suite's pinned one.
 		const main = await titles(page);
-		await page.locator('nav.root-bar button.more').click();
-		await chooser(page).waitFor();
-		const layouts = (await group(page, 'Layouts')).map((t) => t.trim());
-		const widgets = (await group(page, 'Widgets')).map((t) => t.trim());
-		await page.keyboard.press('Escape');
-		await chooser(page).waitFor({ state: 'detached' });
-		assert.ok(layouts.includes('collection') && !layouts.includes('collect'), `layouts: ${layouts}`);
-		assert.ok(widgets.includes('collect') && !widgets.includes('collection'), `widgets: ${widgets}`);
+		const rows = await listed(page);
+		assert.ok(rows.includes('Collect') && !rows.includes('collect') && !rows.includes('collection'), `rows: ${rows}`);
 
-		await pick(page, 'Layouts', 'collection');
+		await pick(page, 'Collect');
 		await until(() => rootIds(page), (ids) => ids.includes('collect'));
 		assert.deepEqual(await rootTabs(page), ['main', 'Collect']);
 		assert.deepEqual(await titles(page), main);
-
-		await pick(page, 'Widgets', 'collect');
-		// One place at a time (da_1519fev6): the widget's replaces the layout's.
-		await until(() => rootIds(page), (ids) => ids.includes('fields'));
-		assert.deepEqual(await rootIds(page), ['main', 'fields']);
-		await until(() => titles(page), (t) => t.join() === 'collect');
+		// On the bar, it is listed no more.
+		assert.ok(!(await listed(page)).includes('Collect'));
 	}, DESKTOP);
 });
 

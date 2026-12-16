@@ -63,6 +63,7 @@
 	import { tick, type Snippet } from 'svelte';
 	import { act } from '../act.js';
 	import type { Item } from './menu.js';
+	import { ICONS } from './icons.js';
 
 	interface Props {
 		/** The items, from the one builder both menus use (`menu.ts`). */
@@ -91,6 +92,8 @@
 		look?: 'title' | 'tab' | 'badge' | 'plain';
 		/** Called as the menu opens, for a caller with a fact to read for it. */
 		onshow?: () => void;
+		/** Opens right above its button where it fits, below only where it does not: More's (da_fm0azkyp). */
+		above?: boolean;
 		children?: Snippet;
 		[key: string]: any;
 	}
@@ -101,6 +104,7 @@
 		title = 'pane menu',
 		look = 'title',
 		onshow,
+		above = false,
 		children,
 		...rest
 	}: Props = $props();
@@ -174,7 +178,8 @@
 		const width = menu?.offsetWidth ?? 0;
 		const height = menu?.offsetHeight ?? 0;
 		const below = box.bottom + 2;
-		const top = below + height <= window.innerHeight ? below : Math.max(4, box.top - 2 - height);
+		const over = box.top - 2 - height;
+		const top = above && over >= 4 ? over : below + height <= window.innerHeight ? below : Math.max(4, over);
 		at = { top, left: fit(box.left, width, window.innerWidth) };
 	}
 
@@ -439,7 +444,7 @@
 								: item.toggled !== undefined
 									? item.run?.()
 									: choose(item)}
-				>{#if item.glyph}<span class="glyph" aria-hidden="true">{item.glyph}</span>{' '}{/if}{item.label}{#if item.aside}{' '}<span class="aside">{item.aside}</span>{/if}</button
+				>{#if item.icon}<svg class="icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d={ICONS[item.icon] ?? ICONS.layout} /></svg>{/if}{#if item.glyph}<span class="glyph" aria-hidden="true">{item.glyph}</span>{' '}{/if}{item.label}{#if item.aside}{' '}<span class="aside">{item.aside}</span>{/if}</button
 				>
 			{/if}
 		{/each}
@@ -549,6 +554,20 @@
 		.menu button {
 			min-height: 24px;
 		}
+	}
+
+	/* An item's icon, stroked as the bar's (RootBar.svelte), its label centered beside it. */
+	.menu button:has(> .icon) {
+		align-items: center;
+	}
+
+	.menu .icon {
+		flex: none;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.8;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 
 	.menu button:hover:not(:disabled),

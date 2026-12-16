@@ -19,7 +19,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, chooseRoot, chooser, exactly, keepRoot, leaveWidget, modifyWidget, rootTab, settingsDoor, settled } from './support/layout.mjs';
+import { DESKTOP, chooseRoot, keepRoot, leaveWidget, modifyWidget, rootTab, settingsDoor, settled } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -79,31 +79,24 @@ async function answer(page, button) {
 	await dialog.waitFor({ state: 'detached' });
 }
 
-/** Open layout `name` as a root tab, through More and the one chooser, and keep it there. */
+/** Open layout `name` as a root tab, through More's menu (da_fm0azkyp), and keep it there. */
 async function openRoot(page, name) {
 	await page.locator('.root-bar button.more').click();
-	await chooser(page).waitFor();
-	// By the NAME span: a kit's layout wears its kit's name beside its own
-	// (Chooser.svelte), so the button's whole text is not the layout's name.
-	await chooser(page)
-		.locator('button.layout')
-		.filter({ has: page.locator('span.name', { hasText: exactly(name) }) })
-		.click();
-	await chooser(page).waitFor({ state: 'detached' });
+	// By the label's start: a kit's layout wears its kit's name beside its own, part of the row's name.
+	await page.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).click();
+	await page.locator('[role="menu"]').waitFor({ state: 'detached' });
 	await rootTab(page, name).and(page.locator('[aria-selected="true"]')).waitFor();
 	await settled(page);
 	await keepRoot(page);
 }
 
-/** What the chooser offers as layouts: name and source, in order. */
+/** What More's menu offers, in order: each row's words, a kit's name after its layout's. */
 async function layoutOffers(page) {
 	await page.locator('.root-bar button.more').click();
-	await chooser(page).waitFor();
-	const offered = await chooser(page)
-		.locator('button.layout')
-		.evaluateAll((els) => els.map((el) => ({ name: el.querySelector('.name').textContent, source: el.dataset.source })));
+	const items = page.locator('[role="menu"] [role="menuitem"]');
+	await items.filter({ hasText: 'New layout' }).waitFor();
+	const offered = await items.evaluateAll((els) => els.map((el) => el.textContent.replace('+', '').replace(/\s+/g, ' ').trim()));
 	await page.keyboard.press('Escape');
-	await chooser(page).waitFor({ state: 'detached' });
 	return offered;
 }
 
@@ -221,15 +214,8 @@ describe('Reset default layouts', () => {
 				(await layouts(page, 'listLayouts')).map((l) => `${l.name} ${l.source}`),
 				['mine user', 'focus-day kit:focus']
 			);
-			// (`main` and `collect` are the built-ins the chooser lists as
-			// LAYOUTS: the others are each one widget, and are listed among
-			// the widgets.)
-			assert.deepEqual(await layoutOffers(page), [
-				{ name: 'main', source: 'builtin' },
-				{ name: 'collection', source: 'builtin' },
-				{ name: 'mine', source: 'user' },
-				{ name: 'focus-day', source: 'kit:focus' }
-			]);
+			// (After the shipped layouts not on the bar, da_fm0azkyp; a kit's wears its kit's name.)
+			assert.deepEqual(await layoutOffers(page), ['cli', 'docs', 'backups', 'settings', 'mine', 'focus-day focus', 'New layout']);
 		}, DESKTOP);
 	});
 

@@ -17,14 +17,8 @@
 	which is every kind but the ones another database gates (da-o2wm8:
 	"The DEBUG widget is only available from the DEBUG db"). After them,
 	the widgets this database's kits ship (da-gh37k), each wearing its kit's
-	name as a kit's layout does — none from the root bar's `+`, which opens
-	a named tab, and a kit's widget is named there by its kit's layout.
-
-	From the root bar's `+` alone, the Layouts group starts with «New layout»
-	(da-1a9fh): a blank layout of the reader's own, opened in modify mode, named there (da_xfvu699q). vividn,
-	2026-10-28: «hitting the + button to make a new tab should give the
-	option of creating a new layout, which you then name which starts out
-	blank». A pane's chooser fills a tab inside a layout, so it has none.
+	name as a kit's layout does. The root bar's More opened it too, with
+	«New layout», until it became a menu of layouts (da_fm0azkyp).
 
 	A layout says where it came from (da-gg0v): `data-source` is
 	`builtin`, `user` or `kit:<name>`, and a kit's layout wears the kit's
@@ -39,10 +33,7 @@
 <script lang="ts">
 	import { stepped } from '#lib/back.ts';
 	import { onMount } from 'svelte';
-	import { act } from '#lib/act.ts';
 	import { CHANGE } from './menu.js';
-	import { ALIASES } from './defaults.js';
-	import { placeAt } from './shell.js';
 	import { currentDb } from '#lib/database.ts';
 	import { blurbOf, calledHere, pickableIn, titleOf } from './registry.js';
 	import type { Choice, Offer } from './chooser.js';
@@ -53,16 +44,10 @@
 		layouts?: Offer[];
 		/** The widgets this database's kits ship (da-gh37k), each the `kit` kind. */
 		widgets?: (KitWidget & { kit: string })[];
-		/** Whether to offer «New layout» (da-1a9fh): the root bar's `+` alone. */
-		blank?: boolean;
 		onclose: (choice: Choice | null) => void;
 	}
 
-	let { layouts = [], widgets = [], blank = false, onclose }: Props = $props();
-
-	// From the root bar (`blank`) a pick opens a place (`openPlace`), so it wears the `›`, as a settings
-	// door does, unless that place is already a root tab, which it goes to; a pane's pick fills its tab.
-	const place = (to: string) => (blank && placeAt(to) < 0 ? ('open' as const) : undefined);
+	let { layouts = [], widgets = [], onclose }: Props = $props();
 
 	let dialog: HTMLDialogElement;
 	let chosen = $state.raw<Choice | null>(null);
@@ -89,18 +74,14 @@
 	<h2>{CHANGE}</h2>
 	<!-- Nothing to offer, nothing to head: inside `main`, with nothing else
 	     saved, the layouts section is empty and is not drawn. -->
-	{#if layouts.length || blank}
+	{#if layouts.length}
 		<h3>Layouts</h3>
 		<div class="group" role="group" aria-label="Layouts">
-			{#if blank}
-				<button type="button" class="new" use:act={'open'} onclick={() => pick({ blank: true })}>New layout</button>
-			{/if}
 			{#each layouts as { name, source } (name)}
 				<button
 					type="button"
 					class="layout"
 					data-source={source}
-					use:act={place(name)}
 					onclick={() => pick({ layout: name })}
 				>
 					<span class="name">{calledHere(name)}</span>{#if source.startsWith('kit:')}<span class="from"
@@ -113,7 +94,7 @@
 	<h3>Widgets</h3>
 	<div class="group" role="group" aria-label="Widgets">
 		{#each pickableIn(currentDb()) as kind (kind)}
-			<button type="button" class="widget" title={blurbOf(kind)} use:act={place(ALIASES[kind] ?? kind)} onclick={() => pick({ kind })}>{titleOf(kind)}</button>
+			<button type="button" class="widget" title={blurbOf(kind)} onclick={() => pick({ kind })}>{titleOf(kind)}</button>
 		{/each}
 		{#each widgets as { kit, name, title } (`${kit}/${name}`)}
 			<button
@@ -188,12 +169,6 @@
 	/* A layout reads as a layout: the root bar's own colour. */
 	.layout {
 		color: var(--accent);
-	}
-
-	/* A layout not yet made: a layout's colour, dashed. */
-	.new {
-		color: var(--accent);
-		border-style: dashed;
 	}
 
 	/* The kit a layout came in with, quieter than the name it goes by. */

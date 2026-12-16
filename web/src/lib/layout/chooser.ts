@@ -16,15 +16,14 @@ import Chooser from './Chooser.svelte';
 import { BUILTIN_NAMES } from './defaults.js';
 import { ancestorsOf, device, inlineInto, widgetInto } from './shell.js';
 import { kitWidgets, listLayouts, refreshKits } from './store.js';
-import type { LayoutSource } from './store.js';
+import type { LayoutListing, LayoutSource } from './store.js';
 import type { NodeId } from './types.js';
 
 /**
  * What the modal came back with: a layout to inline, or a widget kind to
- * fill with — a kit's widget with the settings that name it (da-gh37k) —
- * or, from the root bar's `+` alone, a blank layout (da-1a9fh, da_xfvu699q).
+ * fill with — a kit's widget with the settings that name it (da-gh37k).
  */
-export type Choice = { layout: string } | { kind: string; settings?: Record<string, unknown> } | { blank: true };
+export type Choice = { layout: string } | { kind: string; settings?: Record<string, unknown> };
 
 /** One line of the modal's layout list: the name, and where it came from. */
 export interface Offer {
@@ -53,35 +52,29 @@ export interface Offer {
  * installed at the prompt a moment ago is in the list.
  */
 async function layoutsFor(ancestors: string[]): Promise<Offer[]> {
-	await refreshKits();
-	const listed = (await listLayouts().catch(() => [])).filter(
-		(l) => !BUILTIN_NAMES.includes(l.name)
-	);
-	const here = device();
-	const mine = listed.filter((l) => l.designedFor === here);
-	const rest = listed.filter((l) => l.designedFor !== here);
-	return [...['main', 'collect'].map((name) => ({ name, source: 'builtin' as const })), ...mine, ...rest]
+	return [...['main', 'collect'].map((name) => ({ name, source: 'builtin' as const })), ...(await savedLayouts())]
 		.map(({ name, source }) => ({ name, source }))
 		.filter((o) => !ancestors.includes(o.name));
 }
 
-/**
- * Open the chooser; `ancestors` are the layout names it must not offer.
- * `root` is the root bar's `+`, which opens a NAMED tab: it offers
- * «New layout» (da-1a9fh), and no kit's widgets, since a kit's widget has
- * no name there but its kit's layout's, which the layouts above already
- * offer.
- */
-export async function choose(ancestors: string[] = [], root = false): Promise<Choice | null> {
+/** The saves and the kits' layouts, this device's first: the half of the list after the built-ins (More's too). */
+export async function savedLayouts(): Promise<LayoutListing[]> {
+	await refreshKits();
+	const listed = (await listLayouts().catch(() => [])).filter((l) => !BUILTIN_NAMES.includes(l.name));
+	const here = device();
+	return [...listed.filter((l) => l.designedFor === here), ...listed.filter((l) => l.designedFor !== here)];
+}
+
+/** Open the chooser; `ancestors` are the layout names it must not offer. */
+export async function choose(ancestors: string[] = []): Promise<Choice | null> {
 	const layouts = await layoutsFor(ancestors);
-	const widgets = root ? [] : kitWidgets();
+	const widgets = kitWidgets();
 	return new Promise((resolve) => {
 		const modal = mount(Chooser, {
 			target: document.body,
 			props: {
 				layouts,
 				widgets,
-				blank: root,
 				onclose: (choice) => {
 					unmount(modal);
 					resolve(choice);
@@ -103,7 +96,7 @@ export async function choose(ancestors: string[] = [], root = false): Promise<Ch
  */
 export async function put(tabId: NodeId, picked: Choice): Promise<void> {
 	if ('layout' in picked) await inlineInto(tabId, picked.layout);
-	else if ('kind' in picked) await widgetInto(tabId, picked.kind, picked.settings);
+	else await widgetInto(tabId, picked.kind, picked.settings);
 }
 
 /**

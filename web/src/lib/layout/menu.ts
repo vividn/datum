@@ -84,6 +84,8 @@ export type Short = { text: string; title: string; run: () => void; disabled?: b
 export type Item = {
 	label: string;
 	glyph?: string;
+	/** An `ICONS` name (icons.ts) drawn before its label, as the bar draws it: More's layouts (da_fm0azkyp). */
+	icon?: string;
 	run?: () => void;
 	/** Opens a submenu of words: `Pick` above. */
 	list?: Pick[];
