@@ -626,7 +626,8 @@ upgrade writes a unit from before it again with the flag. Its `upgrade {datum}` 
 a member's message) asks every member to upgrade now. After a bare `sync`, and
 in `sync run` as a chain record comes or once a minute, a copy behind the ask's
 version, or below a member's sync floor, runs `datum upgrade` itself
-(`commands/sync_upgrade.rs`), once per reason (`_meta` `upgrade_tried`); one
+(`commands/sync_upgrade.rs`), once per reason (`_meta` `upgrade_tried`), a floor
+before an ask, so an ask no release meets hides no floor (da_912lnrcc); one
 `datum install` did not set up warns. `sync status` shows the pin and who has
 followed, by the build each member last said in a handshake
 (`DATUM_SYNC_TEST_BUILD` says another, the tests'). A build before them holds

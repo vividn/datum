@@ -222,9 +222,21 @@ mod net {
     }
 
     /// Why this copy should upgrade now, if it should, with the key it is
-    /// tried once under: a member's ask it is behind, or a member's floor
-    /// above its schema.
+    /// tried once under: a member's floor above its schema, or a member's ask
+    /// it is behind.
     fn reason(db: &Db, chain: &Chain) -> Result<Option<(String, String)>> {
+        // A floor first: an ask already tried, one no release meets, must
+        // not hide a floor raised after it (da_912lnrcc).
+        let apart = db
+            .sync_floors_apart()?
+            .into_iter()
+            .find(|(_, a)| a.this_updates);
+        if let Some((ep, a)) = apart {
+            return Ok(Some((
+                format!("floor {}", a.floor),
+                a.words(&label(chain, &ep)),
+            )));
+        }
         let me = db.sync_endpoint_id()?;
         if let Some(a) = chain.upgrade.as_ref().filter(|a| a.by != me) {
             let behind = a
@@ -235,16 +247,6 @@ mod net {
                 let words = format!("{} asked every member to upgrade", label(chain, &a.by));
                 return Ok(Some((format!("ask {}", a.hlc), words)));
             }
-        }
-        let apart = db
-            .sync_floors_apart()?
-            .into_iter()
-            .find(|(_, a)| a.this_updates);
-        if let Some((ep, a)) = apart {
-            return Ok(Some((
-                format!("floor {}", a.floor),
-                a.words(&label(chain, &ep)),
-            )));
         }
         // A member that went past the pin with `datum upgrade --leave-behind`
         // (da-kf328), told to a copy held there, once per build it says: a

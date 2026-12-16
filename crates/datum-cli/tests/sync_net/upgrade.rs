@@ -243,3 +243,28 @@ fn leave_behind_upgrades_this_copy_and_the_member_held_is_told() {
     assert!(!told(&a).contains("upgraded past the pin"), "once");
     assert!(a.ok(&["sync", "status"]).contains("pinned at datum 3.2.5"));
 }
+
+/// An ask this copy can't meet (the asker ahead of the newest release) hides
+/// no sync floor raised after it: the floor's upgrade runs (da_912lnrcc).
+#[test]
+fn an_ask_that_cannot_be_met_hides_no_floor_raised_after_it() {
+    let (mut a, mut b) = paired();
+    a.installed(&datum());
+    b.installed(&datum());
+    b.env
+        .push(("DATUM_SYNC_TEST_BUILD", "3.1.0-beta (0000000)"));
+    a.ok(&["sync", "chain", "upgrade"]);
+    let (a_runs, _) = up(&a);
+    b.ok(&["sync"]);
+    assert!(b.exe_holds(&datum()), "the release moves it nowhere");
+    drop(a_runs);
+
+    a.env.extend(OVER);
+    let release = b.tmp.path().join("release");
+    write_release(&release, RELEASE, None);
+    sign_release(&release, &TEST_KEY);
+    let (_a_runs, _) = up(&a);
+    let said = String::from_utf8(b.run(&["sync"]).stdout).unwrap();
+    assert!(said.contains("→ datum 9.9.9-beta (abcdef1)"), "{said}");
+    assert!(b.exe_holds(RELEASE));
+}
