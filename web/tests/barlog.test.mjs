@@ -36,7 +36,7 @@ import { swipe, withBar } from './support/layout.mjs';
 // asserted is the POINTER contract the bar listens on — down, a run of
 // moves, up — and a test that sent two events could not tell a threshold
 // that works from one that never fires. With one stamp, so no speed.
-import { dragOn as dragBy } from './support/bar.mjs';
+import { dragOn as dragBy, unfold } from './support/bar.mjs';
 
 before(startApp);
 after(stopApp);
@@ -725,17 +725,19 @@ describe('the way back', () => {
 			for (let i = 0; i < 12; i += 1) await app.runLine(`occur field${i}`);
 			await app.submit('occur coffee');
 			await app.idle();
+			// On the output section, so open it first (da_1gl60w6z).
+			await unfold(page);
 
 			const rest = await where(page);
 			const open = page.locator('.prompt-bar .ends .end').first();
 			assert.equal(await open.getAttribute('aria-label'), 'Open CLI');
-			assert.equal((await open.innerText()).trim(), '\u2191');
+			assert.equal(await open.locator('.icon').innerText(), '\u2191');
 			await open.click();
 			await settled(page);
 			const deep = await where(page);
 			assert.ok(deep.height > 0 && Math.abs(deep.log.top - deep.pages.top) <= 1, `Open CLI opened the log ${deep.height}px, to ${deep.log.top}`);
 			assert.equal(await open.getAttribute('aria-label'), 'Close CLI');
-			assert.equal((await open.innerText()).trim(), '\u2193');
+			assert.equal(await open.locator('.icon').innerText(), '\u2193');
 			for (const b of ['cli', 'clear'])
 				for (const side of ['top', 'left', 'bottom', 'right'])
 					assert.ok(Math.abs(deep[b][side] - rest[b][side]) <= 0.5, `the ${b} button's ${side} moved from ${rest[b][side]} to ${deep[b][side]}`);

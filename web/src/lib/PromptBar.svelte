@@ -589,36 +589,37 @@
 		<div class="prompt" bind:this={field}>
 			<Prompt />
 		</div>
-		<!-- THE CLI AND ITS CLEAR, one column at the row's right end, always
-		     there (da_cbk4t21n). vividn, 2026-12-14: «on the right hand side,
-		     always visible, let's have two buttons in a single column: Open CLI
-		     (with an up arrow icon), and Clear (with the X Icon) … With the REPL
-		     history open, keep these two buttons exactly where they were … change
-		     the "Open CLI" button to be "Close CLI" with a down arrow icon». The
-		     column is one width, so the change of word moves neither. Clear takes
-		     the commands on screen, never an entry. -->
+	</div>
+
+	<!-- THE CLI AND ITS CLEAR, one column at the output section's right end,
+	     each half its height (da_1gl60w6z). vividn, 2026-12-16: «the up arrow
+	     and clear buttons somehow ended up on the the input bar rather than
+	     the expanded output section … They should also be much bigger»; on
+	     2026-12-14: «With the REPL history open, keep these two buttons exactly
+	     where they were … change the "Open CLI" button to be "Close CLI" with
+	     a down arrow icon». So it stands while the output is open, and at the
+	     same place over the log's foot while the log is. Clear takes the
+	     commands on screen, never an entry. -->
+	{#if $output}
 		<div class="ends">
-			{#if !$outputless}
-				<button
-					type="button"
-					class="end"
-					aria-label={$inLog ? 'Close CLI' : 'Open CLI'}
-					title={$inLog ? 'Close CLI' : 'Open CLI'}
-					onclick={$inLog ? closeLog : openLog}
-					><span aria-hidden="true">{$inLog ? '\u2193' : '\u2191'}</span><span class="word">{$inLog ? 'Close CLI' : 'Open CLI'}</span></button
-				>
-			{/if}
+			<button
+				type="button"
+				class="end"
+				aria-label={$inLog ? 'Close CLI' : 'Open CLI'}
+				title={$inLog ? 'Close CLI' : 'Open CLI'}
+				onclick={$inLog ? closeLog : openLog}
+				><span class="icon" aria-hidden="true">{$inLog ? '\u2193' : '\u2191'}</span><span class="word">{$inLog ? 'Close CLI' : 'Open CLI'}</span></button
+			>
 			<button
 				type="button"
 				class="end"
 				aria-label="Clear"
 				title="clear the scrollback: the commands on screen, not your data"
 				disabled={!$cli.scrollback.length}
-				onclick={() => (clearScrollback(), focusLine(true))}><span aria-hidden="true">&times;</span><span class="word">Clear</span></button
+				onclick={() => (clearScrollback(), focusLine(true))}><span class="icon" aria-hidden="true">&times;</span><span class="word">Clear</span></button
 			>
 		</div>
-	</div>
-
+	{/if}
 	{#if commandsShown}
 		<!-- Clipped at the input's top, so it slides out from behind it. Its
 		     buttons stand in one row scrolled sideways (da-qzzox), and a swipe
@@ -844,46 +845,49 @@
 		height: var(--input-height);
 	}
 
-	/* Two small buttons stacked, as tall as the row together, at its right end. */
-	/* Two buttons stacked at the row's right end, each a 24px fingertip
-	   (WCAG 2.5.8), so the pair overruns the 2.9rem row by a hair. */
+	/* Two big buttons stacked, each half the output section's height, at its
+	   right end, over the output and over the log's foot alike. */
 	.ends {
+		position: absolute;
+		right: 0;
+		bottom: var(--input-height);
+		z-index: 21;
 		display: flex;
-		flex: none;
 		flex-direction: column;
-		/* Fits «Close CLI» and its arrow, so neither word moves the column. */
-		width: calc(10.5ch + 0.8rem + 2px);
+		box-sizing: border-box;
+		width: var(--ends-width);
+		height: calc(var(--output-height) - 1px);
+		padding: 2px;
+		gap: 2px;
+		background: var(--output-ground);
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 		font-size: 0.7rem;
 	}
 
 	.end {
+		flex: 1;
 		display: flex;
+		flex-direction: column;
 		align-items: center;
-		gap: 0.5ch;
-		min-height: 24px;
-		padding: 0 0.4rem;
-		background: none;
+		justify-content: center;
+		min-height: 0;
+		padding: 0;
+		background: var(--ground);
 		border: 1px solid var(--rule);
 		border-radius: 4px;
 		color: var(--muted);
 		font: inherit;
+		line-height: 1;
 		white-space: nowrap;
 		cursor: pointer;
 	}
 
-	/* A phone: the icons alone, so the box keeps its floors (bar.test.mjs, shell.test.mjs). */
+	.end .icon {
+		font-size: 1.3rem;
+	}
+
+	/* A phone: the icons alone, in the narrow column (`--ends-width`). */
 	@media (max-width: 479px) {
-		.ends {
-			width: 24px;
-			font-size: 0.85rem;
-		}
-
-		.end {
-			justify-content: center;
-			padding: 0;
-		}
-
 		.end .word {
 			display: none;
 		}
@@ -943,6 +947,8 @@
 		flex: none;
 		box-sizing: border-box;
 		height: calc(var(--output-height) - 1px);
+		/* The newest stands clear of Open CLI and Clear (`.ends`). */
+		margin-right: var(--ends-width);
 		padding-block: var(--output-pad);
 		/* The strip's type, a step down from the input's (da-7xp82), and the
 		   line the section's height is counted in (routes/+layout.svelte). */

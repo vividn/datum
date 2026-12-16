@@ -65,6 +65,11 @@ async function framesOf(page, act) {
 				log: px('--log-height'),
 				strip: !!document.querySelector('.prompt-bar .roll'),
 				logBox: box(document.querySelector('.log')),
+				// Less the column of Open CLI and Clear at its right (da_1gl60w6z).
+				logInner: (() => {
+					const log = document.querySelector('.log');
+					return log ? log.clientWidth - parseFloat(getComputedStyle(log).paddingRight) : 0;
+				})(),
 				newest: box(by(stamps.at(-1))),
 				before: box(by(stamps.at(-2)))
 			});
@@ -103,8 +108,8 @@ test('a short pull: from the first frames the newest grows to the whole width at
 		for (const f of first) {
 			assert.equal(f.strip, false, `the strip is still drawn ${Math.round(f.t - frames[moved].t)}ms into the pull`);
 			assert.ok(
-				f.newest.width >= 0.9 * f.logBox.width,
-				`the newest is ${Math.round(f.newest.width)}px wide of the log's ${Math.round(f.logBox.width)}, ${Math.round(f.t - frames[moved].t)}ms into the pull`
+				f.newest.width >= 0.9 * f.logInner,
+				`the newest is ${Math.round(f.newest.width)}px wide of the log's ${Math.round(f.logInner)} beside the column, ${Math.round(f.t - frames[moved].t)}ms into the pull`
 			);
 		}
 		// It rises from where it stood in the strip, never under it, and is on its

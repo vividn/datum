@@ -714,9 +714,10 @@ laid out the same way.
   touch on the strip whose first 8px go across scrolls it, up or down moves
   the bar. Every load starts closed; the output and the log open OVER the
   dashboard, never shrinking it, and a press outside them closes both
-  (da_u6ng35af). At the input row's right end, always there, one column:
-  Open CLI, which opens the log full and reads Close CLI while it is open,
-  over Clear, which clears the scrollback (da_cbk4t21n); no swipe clears.
+  (da_u6ng35af). On the output section's right end while it or the
+  log is open, one column, each half the section's height: Open CLI, which opens
+  the log full and reads Close CLI, in the same place, while it is open, over
+  Clear, which clears the scrollback (da_cbk4t21n, da_1gl60w6z); no swipe clears.
   Close CLI, Escape, and at the top of the history a wheel up or a finger
   swiping down that starts there each collapse it to the row. NB `touch-action: pan-x` is on `.field` as well as the bar: the
   value resolves only up to the nearest scroll container, so without it the
@@ -1149,6 +1150,8 @@ change, and those reading the whole build for a `docs/` one too (`WHOLE_PAGE`: e
 file a build emits, which no import shows, da_0m700k3c), and the lists and rules above; three
 hops or more is staging's. `select` prints each file's hops. A `Web-Tests: all` commit trailer, or the
 `web-tests/all` label as of the PR's next run, selects by the map instead, below.
+The trailer is git's only in the message's last paragraph, beside `Co-Authored-By`: a line above a blank line is body
+text, and the narrow rule runs (#2582). A head the canaries read takes no second round, so the label runs only with a push.
 By the map, a `web/src/` file selects by its changed lines (the skip rule, da-9msgc, measured in shadow by da-17v3h on the
 `testmap-shadow` branch): a line selects the tests that ran the innermost function around it, the file's whole set
 outside every function, and nothing for a comment or an insert of definitions alone at a module's top level (da-wps2i). `select` names each

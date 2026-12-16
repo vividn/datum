@@ -671,47 +671,61 @@ describe('the output is a strip of commands, the newest at the right', () => {
 		}, PHONE);
 	});
 
-	// vividn, 2026-12-14: «Let's change the swipe left to clear functionality … Instead on the right hand
-	// side, always visible, let's have two buttons in a single column: Open CLI … and Clear (with the X
-	// Icon)» (da_cbk4t21n). So a pull past the newest clears nothing, and Clear does, never the data.
-	test('Clear, under Open CLI at the input row\'s right end, clears the scrollback and not the data; a pull past the newest clears nothing', async () => {
-		await withApp(async (app) => {
-			const { page } = app;
-			for (const line of ['occur coffee', 'occur water', 'occur tea', 'occur toast', 'occur juice']) await app.submit(line);
-			assert.ok((await strip(page)).atEnd, 'the strip is not at its newest end');
-			const tail = (await app.run(['tail'])).stdout;
-			const echoes = await page.locator('.echo').count();
+	// vividn, 2026-12-14: «Let's change the swipe left to clear functionality … two buttons in a single
+	// column: Open CLI … and Clear (with the X Icon)» (da_cbk4t21n); 2026-12-16: «the up arrow and clear
+	// buttons somehow ended up on the the input bar rather than the expanded output section … They should
+	// also be much bigger» (da_1gl60w6z). So they stand on the output section, each half its height, the
+	// input row carries neither, and Clear clears the scrollback, never the data; a pull clears nothing.
+	for (const [name, viewport] of [['a 360px phone', { width: 360, height: 740 }], ['a desktop', DESKTOP.viewport]]) {
+		test(`on ${name}, Open CLI over Clear, big, on the output section's right end; Clear clears the scrollback and not the data`, async () => {
+			await withApp(async (app) => {
+				const { page } = app;
+				for (const line of ['occur coffee', 'occur water', 'occur tea', 'occur toast', 'occur juice']) await app.submit(line);
+				await unfold(page);
+				assert.ok((await strip(page)).atEnd, 'the strip is not at its newest end');
+				const tail = (await app.run(['tail'])).stdout;
+				const echoes = await page.locator('.echo').count();
 
-			const roll = page.locator(`${BAR} .roll`);
-			const box = await roll.boundingBox();
-			const [x, y] = [box.x + box.width - 30, box.y + box.height / 2];
-			const cdp = await page.context().newCDPSession(page);
-			const touch = (type, dx) =>
-				cdp.send('Input.dispatchTouchEvent', { type, touchPoints: dx === undefined ? [] : [{ id: 0, x: x + dx, y }] });
-			await touch('touchStart', 0);
-			for (let i = 1; i <= 10; i += 1) await touch('touchMove', -30 * i);
-			await touch('touchEnd');
-			await cdp.detach();
-			assert.equal(await page.locator('.echo').count(), echoes, 'a pull past the newest cleared the scrollback');
+				if (viewport !== DESKTOP.viewport) {
+					const roll = page.locator(`${BAR} .roll`);
+					const box = await roll.boundingBox();
+					const [x, y] = [box.x + box.width - 30, box.y + box.height / 2];
+					const cdp = await page.context().newCDPSession(page);
+					const touch = (type, dx) =>
+						cdp.send('Input.dispatchTouchEvent', { type, touchPoints: dx === undefined ? [] : [{ id: 0, x: x + dx, y }] });
+					await touch('touchStart', 0);
+					for (let i = 1; i <= 10; i += 1) await touch('touchMove', -30 * i);
+					await touch('touchEnd');
+					await cdp.detach();
+					assert.equal(await page.locator('.echo').count(), echoes, 'a pull past the newest cleared the scrollback');
+				}
 
-			const ends = await page.locator(`${BAR} .section.input .ends .end`).evaluateAll((els) =>
-				els.map((el) => ({ name: el.getAttribute('aria-label'), text: el.innerText.replace(/\s+/g, ''), box: el.getBoundingClientRect().toJSON() }))
-			);
-			// A phone's row shows the icons alone, named by their labels (vremya on #2581).
-			assert.deepEqual(ends.map((e) => [e.name, e.text]), [['Open CLI', '\u2191'], ['Clear', '\u00d7']]);
-			for (const e of ends) assert.ok(e.box.width >= 24 && e.box.height >= 24, `${e.name} is not a 24px target: ${JSON.stringify(e.box)}`);
-			assert.ok(Math.abs(ends[0].box.left - ends[1].box.left) <= 0.5 && ends[0].box.bottom <= ends[1].box.top, `not one column: ${JSON.stringify(ends)}`);
-			const row = await page.locator(`${BAR} .section.input`).boundingBox();
-			assert.ok(row.x + row.width - ends[0].box.right < 20, `not at the row's right end: ${JSON.stringify([row, ends[0].box])}`);
+				assert.equal(await page.locator(`${BAR} .section.input .end`).count(), 0, 'the input row still carries them');
+				const ends = await page.locator(`${BAR} .ends .end`).evaluateAll((els) =>
+					els.map((el) => ({ name: el.getAttribute('aria-label'), text: el.innerText.replace(/\s+/g, ''), box: el.getBoundingClientRect().toJSON() }))
+				);
+				// A phone's are tall and narrow, the icons alone, so two commands stand whole beside them
+				// (vividn, 2026-12-16: «the buttons don't have to be square»).
+				const phone = viewport !== DESKTOP.viewport;
+				assert.deepEqual(ends.map((e) => [e.name, e.text]), phone ? [['Open CLI', '\u2191'], ['Clear', '\u00d7']] : [['Open CLI', '\u2191OpenCLI'], ['Clear', '\u00d7Clear']]);
+				for (const e of ends) assert.ok(e.box.width >= (phone ? 28 : 44) && e.box.height >= 44, `${e.name} is not a big target: ${JSON.stringify(e.box)}`);
+				assert.ok(Math.abs(ends[0].box.left - ends[1].box.left) <= 0.5 && ends[0].box.bottom <= ends[1].box.top, `not one column: ${JSON.stringify(ends)}`);
+				const out = await page.locator(`${BAR} .section.output`).boundingBox();
+				assert.ok(Math.abs(out.x + out.width - ends[0].box.right) < 4, `not at the output's right end: ${JSON.stringify([out, ends[0].box])}`);
+				assert.ok(ends[0].box.top >= out.y - 0.5 && ends[1].box.bottom <= out.y + out.height + 0.5, `not on the output section: ${JSON.stringify([out, ends])}`);
+				assert.ok(ends[0].box.height + ends[1].box.height > out.height - 10, `not half the section each: ${JSON.stringify([out, ends])}`);
+				const groups = await page.locator(`${BAR} .group`).evaluateAll((els) => els.map((el) => el.getBoundingClientRect().right));
+				assert.ok(Math.max(...groups) <= ends[0].box.left + 0.5, `the newest stands under them: ${groups} past ${ends[0].box.left}`);
 
-			await page.getByRole('button', { name: 'Clear' }).click();
-			await page.waitForFunction(() => !document.querySelector('.echo'));
-			assert.equal(await page.locator(`${BAR} .group`).count(), 0, 'the strip still holds commands');
-			assert.equal((await app.run(['tail'])).stdout, tail, 'clearing the scrollback changed the data');
-			assert.ok(await page.getByRole('button', { name: 'Clear' }).isDisabled(), 'Clear with nothing to clear is not disabled');
-			assert.deepEqual(app.errors, []);
-		}, PHONE);
-	});
+				await page.getByRole('button', { name: 'Clear' }).click();
+				await page.waitForFunction(() => !document.querySelector('.echo'));
+				assert.equal(await page.locator(`${BAR} .group`).count(), 0, 'the strip still holds commands');
+				assert.equal((await app.run(['tail'])).stdout, tail, 'clearing the scrollback changed the data');
+				assert.ok(await page.getByRole('button', { name: 'Clear' }).isDisabled(), 'Clear with nothing to clear is not disabled');
+				assert.deepEqual(app.errors, []);
+			}, { ...(viewport === DESKTOP.viewport ? DESKTOP : PHONE), viewport });
+		});
+	}
 
 	// vividn, 2026-12-01: «when dragging left and right on the output section now, it also has a tendency to
 	// also do vertical type panning … THis also has a tendency to then freeze the clear thing into an unusable

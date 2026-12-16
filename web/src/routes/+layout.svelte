@@ -280,6 +280,10 @@
 		   four raw lines and the two-line document it has to hold
 		   (BarResult.svelte), and it is not the row's to shrink. */
 		--input-height: 2.9rem;
+		/* The output section's column of Open CLI over Clear (PromptBar.svelte, da_1gl60w6z): narrow
+		   on a phone, so two commands stand whole beside it at 390px (vividn, 2026-12-16: «at least 2
+		   commands in view is nice, the buttons don't have to be square»), with their words wider. */
+		--ends-width: 2rem;
 		/* The destination bar's height where it is under the page (a phone's), else none: RootBar.svelte. */
 		--nav-room: 0px;
 		/* ONE ENTRY TALL (da-7xp82). vividn, 2026-10-28: «it is too tall right
@@ -347,6 +351,12 @@
 	}
 
 	/* PHONE_WIDTH (defaults.ts), which RootBar reads to draw the rail: change the two together. */
+	@media (min-width: 480px) {
+		.shell {
+			--ends-width: 4.5rem;
+		}
+	}
+
 	@media (max-width: 720px) {
 		.shell {
 			--nav-room: 5.4rem;

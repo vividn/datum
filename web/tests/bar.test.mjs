@@ -329,18 +329,29 @@ describe('a command with no echo', () => {
 	});
 
 	// Each raw line against the box that clips it (da-3d1ro): its line boxes
-	// up and down, its text across, wherever it wrapped. Not its text up and
+	// up and down, its words across, wherever it wrapped. Not its text up and
 	// down: the font's content area stands past a line of this line-height.
+	// Words and not spaces: the space a line wraps at hangs past the box's
+	// edge, and nothing of it is drawn (da_1gl60w6z).
 	const inBox = (raw) => {
 		const box = raw.getBoundingClientRect();
 		const range = document.createRange();
 		return [...raw.querySelectorAll('p')].map((p) => {
 			range.selectNodeContents(p);
-			const rects = [...range.getClientRects()];
+			const lineRects = [...range.getClientRects()];
+			const rects = [];
+			const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+			for (let node = walk.nextNode(); node; node = walk.nextNode())
+				for (const word of node.data.matchAll(/\S+/g)) {
+					const r = document.createRange();
+					r.setStart(node, word.index);
+					r.setEnd(node, word.index + word[0].length);
+					rects.push(...r.getClientRects());
+				}
 			const { top, bottom } = p.getBoundingClientRect();
 			return {
 				text: p.textContent,
-				lines: new Set(rects.map((r) => Math.round(r.top))).size,
+				lines: new Set(lineRects.map((r) => Math.round(r.top))).size,
 				start: top >= box.top - 0.5,
 				end: bottom <= box.bottom + 0.5,
 				across: rects.every((r) => r.left >= box.left - 0.5 && r.right <= box.right + 0.5)
