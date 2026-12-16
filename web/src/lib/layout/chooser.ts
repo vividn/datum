@@ -22,8 +22,7 @@ import type { NodeId } from './types.js';
 /**
  * What the modal came back with: a layout to inline, or a widget kind to
  * fill with — a kit's widget with the settings that name it (da-gh37k) —
- * or, from the root bar's `+` alone, a blank layout still to be named
- * (da-1a9fh).
+ * or, from the root bar's `+` alone, a blank layout (da-1a9fh, da_xfvu699q).
  */
 export type Choice = { layout: string } | { kind: string; settings?: Record<string, unknown> } | { blank: true };
 

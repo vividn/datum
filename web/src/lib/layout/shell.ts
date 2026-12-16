@@ -95,7 +95,7 @@ import { showTabs, switched } from '#lib/back.ts';
 import { page } from '$app/state';
 import type { Layout, NodeId, Pane, Split, Tab, Widget } from './types.js';
 import { LAYOUT_VERSION, ROOT_KEYS, isSplit, isWidget } from './types.js';
-import { apply, layout, loaded, replay } from './current.js';
+import { apply, editing, layout, loaded, replay } from './current.js';
 import {
 	ALIASES,
 	BUILTIN_NAMES,
@@ -982,14 +982,33 @@ export async function taken(name: string): Promise<boolean> {
 }
 
 /**
- * «New layout» (da-1a9fh): a BLANK layout — one pane holding one empty
- * tab, the tree's own empty shape — saved under `name` as any layout is,
- * then opened as a root tab. The store refuses a name a save already has.
+ * «+ New layout» (da-1a9fh, da_xfvu699q): a BLANK layout — one pane holding
+ * one empty tab — named «New layout» (or «New layout 2», …, the first free),
+ * opened as a preview, written nowhere, with modify mode entered on it at
+ * once. vividn, 2026-12-14: «It goes immediately into modify mode for making
+ * the new layout». The mode's `before` is the page without it, so Cancel
+ * takes the tab away and nothing is left; Save writes it as any layout.
  */
-export async function openBlank(name: string): Promise<void> {
-	await saveAsSaved({ version: LAYOUT_VERSION, name, root: newPane() }, name);
-	await open(name);
+export async function openBlank(): Promise<void> {
+	if (!booted) await boot();
+	unmaximize();
+	let name = 'New layout';
+	for (let n = 2; await taken(name); n++) name = `New layout ${n}`;
+	const before = get(layout);
+	const blank: Layout = { version: LAYOUT_VERSION, name, root: newPane() };
+	const tab = await tabHolding(name, blank, [name], new Set(allIds(before)));
+	quiet(() => {
+		previews.update((shown) => new Set(shown).add(name));
+		baselines.update((b) => ({ ...b, [name]: baselineOf(blank) }));
+		apply((l) => normalize({ ...l, root: { ...l.root, tabs: [...l.root.tabs, tab], active: l.root.tabs.length } }));
+	});
+	settle();
+	editing.set({ tab: tab.id, before });
 }
+
+/** Whether a tab holds a widget, anything but an empty tab: what a new layout needs before it can be saved. */
+export const holdsWidget = (tab: Tab): boolean =>
+	isSplit(tab.content) ? tab.content.children.some((p) => p.tabs.some(holdsWidget)) : tab.content.kind !== EMPTY_KIND;
 
 /**
  * `/<name>?from=<layout>` (da-xamd): `name` as a PREVIEW root tab, seeded

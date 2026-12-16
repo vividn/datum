@@ -64,7 +64,7 @@
 	import { DESTINATIONS, ICONS, iconOf } from './icons.js';
 	import { labelOf } from './registry.js';
 	import { kitOf } from './store.js';
-	import { activate, close, keepTab, modified, openBlank, openPlace, previews, resetLayout, resetWidget, save, saveAs, shippedTree, showVersion, syncLayout, synced, taken, versions } from './shell.js';
+	import { activate, close, holdsWidget, keepTab, modified, openBlank, openPlace, previews, resetLayout, resetWidget, save, saveAs, shippedTree, showVersion, syncLayout, synced, taken, versions } from './shell.js';
 	import { reorders } from './reorder.js';
 	import { addEdge, moveTab, setRootKey, setTall } from './tree.js';
 	import type { BarEdge, Tab } from './types.js';
@@ -157,22 +157,18 @@
 	/**
 	 * MORE: the chooser, and what it came back with, opened as a place on the bar (`openPlace`) until it is
 	 * kept. A widget kind opens its built-in one-widget layout, by the name `widgetInto` reaches it by
-	 * (`ALIASES` in defaults.ts: `collect`, the widget, is not `collect`, the page); «New layout» is named
-	 * first, and kept. Nothing is above a root tab, so nothing is refused here.
+	 * (`ALIASES` in defaults.ts: `collect`, the widget, is not `collect`, the page); «New layout» opens a blank
+	 * one in modify mode (`openBlank`). Nothing is above a root tab, so nothing is refused here.
 	 */
 	async function more(): Promise<void> {
 		const picked = await choose([], true);
 		if (!picked) return;
-		if ('blank' in picked) return named();
+		if ('blank' in picked) return attempt(openBlank);
 		await attempt(() => openPlace('layout' in picked ? picked.layout : (ALIASES[picked.kind] ?? picked.kind), true));
 	}
 
-	/**
-	 * «New layout» (da-1a9fh): asked for a name until it is one nothing
-	 * answers to yet — a taken one is said and asked again — then opened
-	 * blank. Cancel creates nothing.
-	 */
-	async function named(question = 'Name the new layout:', verb = 'create', first = '', then = openBlank): Promise<void> {
+	/** A layout's name, asked until it is one nothing answers to yet — a taken one is said and asked again. */
+	async function named(question: string, verb: string, first: string, then: (to: string) => Promise<unknown>): Promise<void> {
 		let [said, last] = [question, first];
 		for (;;) {
 			const to = await ask(said, verb, last);
@@ -304,6 +300,11 @@
 	$effect(() => {
 		if (!$editing) renamed = null;
 	});
+	/**
+	 * A new layout holding no widget yet (da_xfvu699q), vividn, 2026-12-14: «Until there is a widget in a layout,
+	 * do not allow "save", just "cancel"».
+	 */
+	const unfilled = $derived(preview && active !== undefined && !holdsWidget(active));
 	const changed = $derived(renamed !== null || dirty || ($editing !== null && JSON.stringify($layout) !== JSON.stringify($editing.before)));
 	const doLeave = () =>
 		attempt(async () => {
@@ -352,7 +353,7 @@
 	] satisfies Item[]);
 	/** Enter is the toolbar's Save, or Back with nothing changed (mode.ts). */
 	$effect(() => {
-		exits.save = changed ? doLeave : discard;
+		exits.save = unfilled ? () => {} : changed ? doLeave : discard;
 		return () => (exits.save = undefined);
 	});
 	/** Save or Back, focused as the mode is entered, so a keyboard is where the way out is. */
@@ -568,7 +569,7 @@
 	</div>
 	<!-- More, always last (da_ny50xf4t). -->
 	<button type="button" class="control tab more" use:act={'open'} aria-label="more" title="more" disabled={!!$editing}
-		data-help="Everything that is not on the bar: settings, docs, backups, the tutorial, your own layouts, a new blank one you name, or a single widget on its own. What it opens shows in italics at the end of the bar until something else opens there; a tap on it in front keeps it."
+		data-help="Everything that is not on the bar: settings, docs, backups, the tutorial, your own layouts, a new blank one, made in modify mode and saved once it holds a widget, or a single widget on its own. What it opens shows in italics at the end of the bar until something else opens there; a tap on it in front keeps it."
 		onclick={more}>{@render icon('more')}<span class="word">More</span></button
 	>
 </nav>
@@ -596,7 +597,9 @@
 			{/if}
 		</span>
 		<span class="exits">
-			{#if changed}
+			{#if unfilled}
+				<button type="button" class="control exit cancel" bind:this={exitButton} title="discard the new layout (Escape): it saves once it holds a widget" onclick={discard}>Cancel</button>
+			{:else if changed}
 				<button type="button" class="control exit save" use:act={'run'} bind:this={exitButton} title={holds ? 'save the changes (Enter)' : 'keep the changes on this device (Enter): a tab of no layout has nothing to save'} onclick={doLeave}
 					>{!holds ? 'Done' : at > 0 ? 'Revert' : 'Save'}</button
 				>

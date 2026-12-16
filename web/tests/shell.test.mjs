@@ -358,48 +358,48 @@ describe('the shell', () => {
 });
 
 describe('a new layout', () => {
-	// da-1a9fh, vividn 2026-10-28: «hitting the + button to make a new tab
-	// should give the option of creating a new layout, which you then name
-	// which starts out blank».
-	test('+ «New layout»: cancel makes nothing, a taken name is refused saying so, a free one opens blank and survives a reload', async () => {
+	// da-1a9fh, da_xfvu699q, vividn 2026-12-14: «+ new layout, which let's you define your own. It goes
+	// immediately into modify mode for making the new layout. Until there is a widget in a layout, do not
+	// allow "save", just "cancel"».
+	test('+ «New layout» opens a blank one in modify mode, Cancel alone: Cancel leaves nothing; a widget brings Save, which keeps it past a reload', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
-			const ask = page.locator('dialog.ask');
-			const answer = async (name) => {
-				await ask.locator('input').fill(name);
-				await ask.getByRole('button', { name: 'create' }).click();
-			};
+			const bar = page.locator('.modify-bar');
+			const exits = () => bar.locator('.exits button').allTextContents();
+			const mine = () => layouts(app, 'listLayouts').then((l) => l.filter((x) => x.source === 'user').map((x) => x.name));
 
 			await pick(page, 'New layout');
-			await ask.getByRole('button', { name: 'cancel' }).click();
-			await ask.waitFor({ state: 'detached' });
+			await bar.waitFor();
+			assert.deepEqual(await rootTabs(page), ['main', 'New layout']);
+			assert.equal((await bar.locator('.name-box .name').textContent()).trim(), 'New layout');
+			assert.deepEqual(await titles(page), ['empty']);
+			assert.deepEqual(await exits(), ['Cancel']);
+			// Enter saves nothing while it holds no widget.
+			await page.evaluate(() => document.activeElement?.blur());
+			await page.keyboard.press('Enter');
+			assert.deepEqual(await exits(), ['Cancel']);
+			await bar.getByRole('button', { name: 'Cancel', exact: true }).click();
+			await bar.waitFor({ state: 'detached' });
 			await settled(page);
 			assert.deepEqual(await rootTabs(page), ['main']);
-			assert.deepEqual(await layouts(app, 'listLayouts').then((l) => l.filter((x) => x.source === 'user')), []);
+			assert.deepEqual(await mine(), []);
 
-			// A name the `+` already opens — a widget kind's, an open tab's — is
-			// said to be taken and asked again, holding what was typed.
 			await pick(page, 'New layout');
-			for (const name of ['nowview', 'main']) {
-				await answer(name);
-				await until(() => ask.locator('label span').textContent(), (t) => t === `«${name}» is taken. Name the new layout:`);
-				assert.equal(await ask.locator('input').inputValue(), name);
-			}
-			assert.deepEqual(await rootTabs(page), ['main']);
-
-			await answer('blank');
-			await until(() => rootTabs(page), (t) => t.includes('blank'));
-			assert.deepEqual(await rootTabs(page), ['main', 'blank']);
-			assert.equal(await activeRootTab(page), 'blank');
-			// Blank: one pane holding nothing, not a copy of the tab it came from.
-			assert.deepEqual(await titles(page), ['empty']);
-			const saved = await layouts(app, 'loadLayout', 'blank');
-			assert.deepEqual(saved.root.tabs.map((t) => t.content.kind), ['empty']);
+			await bar.waitFor();
+			const empty = page.locator('section.pane[data-title="empty"]');
+			await empty.locator('> .titlebar .edits').getByRole('button', { name: 'Change Widget', exact: true }).click();
+			await chooser(page).waitFor();
+			await chooser(page).locator('button').filter({ hasText: exactly('nowview') }).click();
+			await chooser(page).waitFor({ state: 'detached' });
+			await until(exits, (e) => e.join() === 'Save,Cancel');
+			await bar.getByRole('button', { name: 'Save', exact: true }).click();
+			await bar.waitFor({ state: 'detached' });
+			await until(mine, (m) => m.includes('New layout'));
 
 			await app.reload();
-			assert.deepEqual(await rootTabs(page), ['main', 'blank']);
-			assert.equal(await activeRootTab(page), 'blank');
-			assert.deepEqual(await titles(page), ['empty']);
+			assert.deepEqual(await rootTabs(page), ['main', 'New layout']);
+			assert.equal(await activeRootTab(page), 'New layout');
+			assert.deepEqual(await titles(page), ['nowview']);
 			assert.deepEqual(app.errors, []);
 		});
 	});

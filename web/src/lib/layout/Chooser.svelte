@@ -21,7 +21,7 @@
 	a named tab, and a kit's widget is named there by its kit's layout.
 
 	From the root bar's `+` alone, the Layouts group starts with «New layout»
-	(da-1a9fh): a layout of the reader's own, named next and blank. vividn,
+	(da-1a9fh): a blank layout of the reader's own, opened in modify mode, named there (da_xfvu699q). vividn,
 	2026-10-28: «hitting the + button to make a new tab should give the
 	option of creating a new layout, which you then name which starts out
 	blank». A pane's chooser fills a tab inside a layout, so it has none.
