@@ -65,10 +65,12 @@ fn a_field_template_puts_each_client_in_its_own_field() {
     assert_eq!(c.ok("aaaa", &["count", "phone_bbbb"]), "1\n");
 }
 
-/// `count --group-by`'s rows without each group's `last`, a time of the run's.
+/// `count --group-by`'s rows without each group's `last` and `first`, times of the run's.
 fn keyed(mut rows: serde_json::Value) -> serde_json::Value {
     for row in rows.as_array_mut().unwrap() {
-        row.as_object_mut().unwrap().remove("last");
+        let row = row.as_object_mut().unwrap();
+        row.remove("last");
+        row.remove("first");
     }
     rows
 }

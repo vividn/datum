@@ -11,6 +11,10 @@
 	The line runs nothing: it narrows the list, and Enter presses the button. A field's row opens its own
 	page (FieldPage.svelte, da_27n2qu6u); every other door is the setup widget's (`openField`): none
 	chosen, a name typed for manual setup, an exact name, or a preset's preview (`previewed`). Nothing guesses a kind: vividn, «I wouldn't let the first log decide».
+
+	Over the unfiltered list a header (da_q28eczaw): «Fields», a sort and its reverse, list or pills (FieldChip,
+	as collect draws them), and a zoom. Each is a setting of the widget's own (`onchange`), this device's.
+	Frequency is entries a week since the field's first entry (a week at least); number of entries the total.
 -->
 <script lang="ts">
 	import { untrack } from 'svelte';
@@ -18,7 +22,9 @@
 	import Pane from '#lib/Pane.svelte';
 	import { act } from '#lib/act.ts';
 	import { ago } from '#lib/backups.ts';
-	import { tallyArgv, type Reads } from '#lib/calls.ts';
+	import FieldChip from '#lib/FieldChip.svelte';
+	import { lookOf } from '#lib/fields.ts';
+	import { frecencyArgv, tallyArgv, type Reads } from '#lib/calls.ts';
 	import { closePage, fieldPage, openPage } from '#lib/back.ts';
 	import { openField, previewed } from '#lib/fieldWidget.ts';
 	import { run } from '#lib/run.ts';
@@ -28,7 +34,29 @@
 	import FieldPage from './FieldPage.svelte';
 	import { read } from './SetupHome.svelte';
 
-	let { epoch = 0 }: { epoch?: number } = $props();
+	let {
+		epoch = 0,
+		settings = {},
+		onchange
+	}: { epoch?: number; settings?: Record<string, unknown>; onchange?: (moved: Record<string, unknown>) => void } = $props();
+
+	const SORTS = {
+		az: 'A–Z',
+		recency: 'recency',
+		frequency: 'frequency',
+		frecency: 'frecency',
+		entries: 'number of entries',
+		age: 'age',
+		position: 'position'
+	} as const;
+	type Sort = keyof typeof SORTS;
+	const ZOOMS = [0.75, 0.875, 1, 1.25, 1.5];
+	const sort = $derived<Sort>((settings.sort as Sort) in SORTS ? (settings.sort as Sort) : 'az');
+	const reverse = $derived(settings.reverse === true);
+	const pills = $derived(settings.view === 'pills');
+	const zoom = $derived(ZOOMS.includes(settings.zoom as number) ? (settings.zoom as number) : 1);
+	const zoomBy = (step: number) => onchange?.({ zoom: ZOOMS[ZOOMS.indexOf(zoom) + step] });
+	let sorting = $state(false);
 
 	// A field's basics a load before this held and never wrote (./basics.ts), written now.
 	if (browser) recover();
@@ -52,9 +80,42 @@
 		if (r.code === 0) tallies = new Map((JSON.parse(r.stdout) as Reads['tallyArgv']).map((t) => [t.key, t]));
 	}
 
+	let frecency = $state.raw(new Map<string, number>());
+	$effect.pre(() => {
+		void epoch;
+		if (browser && sort === 'frecency') untrack(score);
+	});
+	async function score(): Promise<void> {
+		const r = await run(frecencyArgv());
+		if (r.code === 0) frecency = new Map((JSON.parse(r.stdout) as Reads['frecencyArgv']).map((f) => [f.field, f.frecency]));
+	}
+
 	const all = $derived([...$fields].sort((a, b) => a.field.localeCompare(b.field)));
+	const ms = (t: string | null | undefined) => (t ? Date.parse(t) : NaN);
+	/** What each sort ranks a field by, highest first; a field with nothing to rank by goes last (the sort is stable, so ties stay A–Z). */
+	const rank: Record<Exclude<Sort, 'az'>, (f: (typeof all)[number]) => number> = {
+		recency: (f) => ms(tallies.get(f.field)?.last),
+		frequency: (f) => {
+			const t = tallies.get(f.field);
+			// All timeless (`first` null): NaN, last, as recency and age.
+			return t ? t.count / Math.max(1, (Date.now() - ms(t.first)) / 604_800_000) : NaN;
+		},
+		frecency: (f) => frecency.get(f.field) ?? 0,
+		entries: (f) => tallies.get(f.field)?.count ?? 0,
+		age: (f) => -ms(tallies.get(f.field)?.first),
+		position: (f) => -f.y
+	};
+	const sorted = $derived.by(() => {
+		const by = sort === 'az' ? undefined : rank[sort];
+		const key = (f: (typeof all)[number]) => {
+			const n = by!(f);
+			return Number.isNaN(n) ? -Infinity : n;
+		};
+		const out = by ? [...all].sort((a, b) => key(b) - key(a)) : [...all];
+		return reverse ? out.reverse() : out;
+	});
 	const q = $derived(typed.trim());
-	const mine = $derived(all.filter((f) => f.field.toLowerCase().includes(q.toLowerCase())));
+	const mine = $derived(sorted.filter((f) => f.field.toLowerCase().includes(q.toLowerCase())));
 	const taken = $derived(new Set(all.map((f) => f.field)));
 	const presets = $derived(q ? examples.filter((e) => !taken.has(e.field) && e.field.toLowerCase().includes(q.toLowerCase())) : []);
 	/** The field the text names, whatever its case: its own spelling first. */
@@ -86,14 +147,47 @@
 		{#key paged.field}<FieldPage button={paged} about={counted(paged.field)} {epoch} onback={closePage} />{/key}
 	{:else}
 		<div class="fields">
+			{#if !q}
+				<header>
+					<h3>Fields</h3>
+					<div class="sort">
+						<button type="button" class="control" aria-haspopup="menu" aria-expanded={sorting} onclick={() => (sorting = !sorting)}
+							>{SORTS[sort]}{reverse ? ' ↑' : ''} ▾</button
+						>
+						{#if sorting}
+							<div role="menu" aria-label="sort fields">
+								{#each Object.entries(SORTS) as [k, label] (k)}
+									<button type="button" role="menuitemradio" aria-checked={sort === k} data-sort={k}
+										onclick={() => ((sorting = false), onchange?.({ sort: k }))}>{label}</button
+									>
+								{/each}
+								<button type="button" role="menuitemcheckbox" aria-checked={reverse} data-sort="reverse"
+									onclick={() => onchange?.({ reverse: !reverse })}>reverse</button
+								>
+							</div>
+						{/if}
+					</div>
+					<button type="button" class="control" aria-label="view" aria-pressed={pills} onclick={() => onchange?.({ view: pills ? 'list' : 'pills' })}
+						>{pills ? 'pills' : 'list'}</button
+					>
+					<button type="button" class="control" aria-label="smaller" disabled={zoom === ZOOMS[0]} onclick={() => zoomBy(-1)}>−</button>
+					<button type="button" class="control" aria-label="bigger" disabled={zoom === ZOOMS.at(-1)} onclick={() => zoomBy(1)}>+</button>
+				</header>
+			{/if}
 			<div class="list">
 				{#if q}<h4>your fields · {mine.length} of {all.length}</h4>{/if}
-				{#each mine as f (f.field)}
-					<button type="button" class="row" use:act={'show'} data-field={f.field} onclick={() => openPage(f.field)}>
-						<span class="dot glyph" style:color={f.color}>{f.glyph}</span>
-						<span><span class="name">{f.field}</span><span class="about">{about(f.field, f.shape.kind)}</span></span>
-					</button>
-				{/each}
+				<div class="entries" class:pills style:zoom>
+					{#each mine as f (f.field)}
+						{#if pills}
+							<FieldChip button={f} look={lookOf(f)} kind="show" title={about(f.field, f.shape.kind)} onclick={() => openPage(f.field)} />
+						{:else}
+							<button type="button" class="row" use:act={'show'} data-field={f.field} onclick={() => openPage(f.field)}>
+								<span class="dot glyph" style:color={f.color}>{f.glyph}</span>
+								<span><span class="name">{f.field}</span><span class="about">{about(f.field, f.shape.kind)}</span></span>
+							</button>
+						{/if}
+					{/each}
+				</div>
 				{#if presets.length}
 					<h4>presets · {presets.length}</h4>
 					{#each presets as e (e.field)}
@@ -135,6 +229,83 @@
 		overflow-y: auto;
 		display: flex;
 		flex-direction: column;
+	}
+
+	/* Short of the pane's maximize, which lies on the content's upper right (PaneFrame's `--under-top`). */
+	header {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		padding-inline-end: var(--under-top, 0px);
+	}
+
+	h3 {
+		flex: 1;
+		margin: 0;
+		font-size: 1rem;
+	}
+
+	.control {
+		min-block-size: 32px;
+		min-inline-size: 32px;
+		background: var(--raised);
+		border: 1px solid var(--rule);
+		border-radius: 6px;
+		color: var(--ink-bright);
+		font: inherit;
+		cursor: pointer;
+	}
+
+	.control:disabled {
+		opacity: 0.4;
+		cursor: default;
+	}
+
+	.sort {
+		position: relative;
+	}
+
+	[role='menu'] {
+		position: absolute;
+		inset-inline-end: 0;
+		z-index: 1;
+		display: flex;
+		flex-direction: column;
+		min-inline-size: 10rem;
+		background: var(--raised);
+		border: 1px solid var(--rule);
+		border-radius: 6px;
+	}
+
+	[role='menu'] button {
+		min-block-size: 36px;
+		background: none;
+		border: none;
+		padding: 0 0.75rem;
+		color: var(--ink-bright);
+		font: inherit;
+		text-align: start;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+
+	[role='menu'] [aria-checked='true']::before {
+		content: '✓ ';
+	}
+
+	[role='menu'] [data-sort='reverse'] {
+		border-block-start: 1px solid var(--rule);
+	}
+
+	.entries {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.entries.pills {
+		flex-flow: row wrap;
+		gap: 0.4rem;
+		padding-block: 0.4rem;
 	}
 
 	h4 {

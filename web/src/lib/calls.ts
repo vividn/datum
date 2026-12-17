@@ -55,6 +55,11 @@ export function recencyArgv(): string[] {
 	return ['fields', '--json', '--sort', 'recency'];
 }
 
+/** Each field's `frecency` (da-xtkcp), which the fields widget sorts by (da_q28eczaw). */
+export function frecencyArgv(): string[] {
+	return ['fields', '--json', '--sort', 'frecency'];
+}
+
 export function grammarArgv(): string[] {
 	return ['help', '--json'];
 }
@@ -217,7 +222,7 @@ export function countArgv(): string[] {
 	return ['count'];
 }
 
-/** Each field's entries counted, with its latest `at` (the fields widget, da_efcuavj2). */
+/** Each field's entries counted, with its latest and earliest `at` (the fields widget, da_efcuavj2, da_q28eczaw). */
 export function tallyArgv(): string[] {
 	return ['count', '--group-by', 'field', '--json'];
 }
@@ -684,6 +689,7 @@ export interface Reads {
 	fieldsArgv: Omit<FieldListing, 'last_used'>[];
 	fieldArgv: Omit<FieldListing, 'last_used'>[];
 	recencyArgv: FieldListing[];
+	frecencyArgv: (Omit<FieldListing, 'last_used'> & { frecency: number })[];
 	grammarArgv: GrammarEntry[];
 	nowArgv: NowListing;
 	firstEntryArgv: TailListing;
@@ -698,8 +704,8 @@ export interface Reads {
 	showAllArgv: AllFieldsStats | FieldStats;
 	specShowArgv: Spec;
 	premadeArgv: Premade;
-	/** `last` is null where the field's entries are all timeless. */
-	tallyArgv: { key: string; count: number; last: string | null }[];
+	/** `last` and `first` are null where the field's entries are all timeless. */
+	tallyArgv: { key: string; count: number; last: string | null; first: string | null }[];
 	specHistoryArgv: SpecVersion[];
 	entriesHistoryArgv: EntryVersion[] | { versions: EntryVersion[] }[];
 	syncStatusArgv: SyncStatus;

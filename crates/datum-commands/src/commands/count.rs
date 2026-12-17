@@ -1,7 +1,7 @@
 //! `datum count` — count live entries, optionally grouped or time-bounded.
 
 use anyhow::Result;
-use datum_core::db::{Db, GroupColumn};
+use datum_core::db::{Db, GroupColumn, GroupCount};
 
 use crate::args::{CountArgs, ShowFlag};
 use crate::commands::time_bounds::parse_since;
@@ -11,7 +11,7 @@ use crate::commands::time_bounds::parse_since;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CountResult {
     Total(usize),
-    Grouped(Vec<(String, usize, Option<String>)>),
+    Grouped(Vec<GroupCount>),
 }
 
 pub fn compute_count(args: &CountArgs, db: &Db) -> Result<CountResult> {
@@ -42,14 +42,16 @@ pub fn count(args: CountArgs, db: &Db) -> Result<()> {
             println!("{}", serde_json::json!({ "count": n }));
         }
         (CountResult::Grouped(rows), false) => {
-            for (k, n, _) in rows {
+            for (k, n, ..) in rows {
                 println!("{n}\t{k}");
             }
         }
         (CountResult::Grouped(rows), true) => {
             let arr: Vec<_> = rows
                 .iter()
-                .map(|(k, n, last)| serde_json::json!({ "key": k, "count": n, "last": last }))
+                .map(|(k, n, last, first)| {
+                    serde_json::json!({ "key": k, "count": n, "last": last, "first": first })
+                })
                 .collect();
             println!("{}", serde_json::Value::Array(arr));
         }

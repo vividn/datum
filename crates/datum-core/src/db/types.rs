@@ -56,6 +56,10 @@ impl std::str::FromStr for TimeMetric {
     }
 }
 
+/// One group of [`super::Db::count_entries_grouped`]: its key, its count, and
+/// its latest and earliest `at`, each None where its entries are all timeless.
+pub type GroupCount = (String, usize, Option<String>, Option<String>);
+
 /// Column to group on in [`super::Db::count_entries_grouped`]. Restricted to
 /// columns that map cleanly to SQL identifiers so callers never pass raw
 /// strings into the query.

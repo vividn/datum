@@ -891,6 +891,8 @@ Each tap runs a command, said the shortest way the field's aliases allow: \`F\` 
 		component: FieldsWidget,
 		guide: `Every field, alphabetical: its color, its name, its kind, how many entries it has and when the last was. Tap one to open it in setup.
 
+Over the list, the **sort**: A–Z, recency (last entry first), frequency (entries a week since the first), frecency (recent use weighing more, halving each week), number of entries, age (oldest first) or position (top to bottom, as collect stands them), with **reverse** to flip it; **list** or **pills**, the fields as collect draws them; and **−** and **+** to make them smaller or bigger. This device keeps each.
+
 ## Tracking something new
 
 **Track something new**, at the foot, opens setup to choose what to track. Type in the line under it and the list narrows to the fields whose names hold what you typed, with the presets that do under **presets**; the button reads **Track** and what you typed, which opens setup on a new field of that name, or **Edit** where it is a field's name. Tap a preset to see it in setup. The line runs no command.`,
@@ -898,6 +900,7 @@ Each tap runs a command, said the shortest way the field's aliases allow: \`F\` 
 			{ at: WHOLE, say: 'Every field, alphabetical, with how many entries it has and when the last was. Tap one to open it.' },
 			{ at: 'button.track', say: 'Track something new opens setup. Type under it to narrow the list, or to name the field.' }
 		],
+		onChange: (settings, moved) => ({ ...settings, ...(moved as Record<string, unknown>) }),
 		legible: { width: 200, height: 190 }
 	},
 	aliases: {

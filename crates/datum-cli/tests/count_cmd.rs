@@ -216,8 +216,8 @@ fn count_since_accepts_rfc3339_datetime() {
     assert_eq!(result, CountResult::Total(1));
 }
 
-/// Each group carries its latest `at`, which datum.day's fields widget
-/// shows as a field's last entry; a timeless group has none.
+/// Each group carries its latest and earliest `at`, which datum.day's fields
+/// widget shows as a field's last entry and sorts its age by; a timeless group has none.
 #[test]
 fn count_group_by_field_carries_each_latest_at() {
     let db = fresh_db();
@@ -236,10 +236,15 @@ fn count_group_by_field_carries_each_latest_at() {
     let CountResult::Grouped(rows) = compute_count(&args, &db).unwrap() else {
         panic!("expected Grouped");
     };
-    let last = |f: &str| rows.iter().find(|r| r.0 == f).unwrap().2.clone();
-    let coffee = chrono::DateTime::parse_from_rfc3339(&last("coffee").unwrap()).unwrap();
-    assert_eq!(coffee.timestamp(), newer.timestamp());
-    assert_eq!(last("book"), None);
+    let row = |f: &str| rows.iter().find(|r| r.0 == f).unwrap().clone();
+    let at = |t: Option<String>| {
+        chrono::DateTime::parse_from_rfc3339(&t.unwrap())
+            .unwrap()
+            .timestamp()
+    };
+    assert_eq!(at(row("coffee").2), newer.timestamp());
+    assert_eq!(at(row("coffee").3), older.timestamp());
+    assert_eq!((row("book").2, row("book").3), (None, None));
 }
 
 #[test]
@@ -285,7 +290,7 @@ fn count_leaves_flag_markers_and_meta_notes_out() {
         let CountResult::Grouped(rows) = compute_count(&by_state, db).unwrap() else {
             panic!("expected Grouped");
         };
-        let keys: Vec<_> = rows.into_iter().map(|(k, n, _)| (k, n)).collect();
+        let keys: Vec<_> = rows.into_iter().map(|(k, n, ..)| (k, n)).collect();
         assert_eq!(keys, vec![("\"good\"".into(), 1), ("\"tired\"".into(), 1)]);
     }
 }
