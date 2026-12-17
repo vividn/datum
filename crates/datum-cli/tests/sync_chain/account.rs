@@ -765,3 +765,91 @@ fn a_device_signed_in_lists_the_chains_devices_and_vault_with_no_member_online()
     let why = b.fails(&["sync", "account", "--devices", &given], "");
     assert!(why.contains("needs your passkey"), "{why}");
 }
+
+/// The account door (da_ir81dq4s, docs/sync-vault.md §1.8): a device signed in
+/// by passkey, holding only a pending join, reads the vault's bundles with the
+/// member that pushed them offline, and writes nothing until a member admits it.
+#[test]
+fn a_device_signed_in_reads_the_vault_through_the_account_door_and_writes_nothing() {
+    let (a, b) = (Copy::new(), Copy::new());
+    signed_in(&a, &["sync", "new-invite"]);
+    a.ok(&["occur", "coffee", "-y"]);
+    let dir = tempfile::tempdir().unwrap();
+    let grant = serde_json::json!({"store": "local", "path": dir.path()}).to_string();
+    a.ok_in(&["sync", "vault", "keep"], &grant);
+    signed_in(&a, &["sync", "vault", "pin"]);
+    let pushed = a.cmd(&["sync"]).output().unwrap();
+    let said = String::from_utf8_lossy(&pushed.stdout);
+    assert!(
+        said.contains("bundle(s) put") && !said.contains(" 0 bundle(s) put"),
+        "{said}"
+    );
+    // `a` serves no session from here on, only pushing to the vault: `b`
+    // holds its pending join and the pages.
+    let chain = json(&a.ok(&["sync", "chain", "list", "--json"]))["chain"].clone();
+    let about = serde_json::json!({"chain": chain, "from": "your account"}).to_string();
+    b.ok(&["sync", "pending-join", "--hold", "t", "--about", &about]);
+    let made = json(&signed_in(&a, &["sync", "account", "--record"]));
+    let bodies: Vec<_> = (made["pages"].as_array().unwrap().iter())
+        .map(|p| p["body"].clone())
+        .collect();
+    let given = serde_json::json!({"chain": chain, "vault": "local", "pages": bodies});
+    signed_in(&b, &["sync", "account", "--devices", &given.to_string()]);
+    b.ok_in(&["sync", "vault", "keep"], &grant);
+    assert!(files(dir.path())
+        .iter()
+        .any(|p| p.starts_with(dir.path().join("doors"))));
+
+    // Without the passkey it waits, and reads nothing.
+    let sync = |prf: Option<&str>| {
+        let mut c = b.cmd(&["sync"]);
+        c.env("DATUM_SYNC_DIAL_TIMEOUT_S", "1");
+        if let Some(prf) = prf {
+            c.env("DATUM_ACCOUNT", prf);
+        }
+        String::from_utf8_lossy(&c.output().unwrap().stdout).into_owned()
+    };
+    let said = sync(None);
+    assert!(said.contains("your passkey"), "{said}");
+    assert!(!b.has("coffee"));
+
+    // With it, the door opens: a's coffee, and the wait for an admit.
+    let said = sync(Some(PRF));
+    assert!(!said.contains("a sync chain"), "{said}");
+    assert!(said.contains("a member to admit this copy"), "{said}");
+    assert!(b.has("coffee"), "{said}");
+    // Holding the chain now, it reads what a pushes next the same way.
+    a.ok(&["occur", "juice", "-y"]);
+    drop(a.cmd(&["sync"]).output().unwrap());
+    let said = sync(Some(PRF));
+    assert!(b.has("juice"), "{said}");
+    let before = files(dir.path());
+    // Another account's passkey opens nothing.
+    let other = Copy::new();
+    other.ok(&["sync", "pending-join", "--hold", "t", "--about", &about]);
+    other.ok_in(&["sync", "vault", "keep"], &grant);
+    let mut c = other.cmd(&["sync"]);
+    c.env("DATUM_SYNC_DIAL_TIMEOUT_S", "1")
+        .env("DATUM_ACCOUNT", "08".repeat(32));
+    drop(c.output().unwrap());
+    assert!(!other.has("coffee"));
+
+    // b writes nothing before a member admits it.
+    let why = b.fails(&["occur", "tea", "-y"], "");
+    assert!(why.contains("not admitted"), "{why}");
+    assert!(!b.has("tea"));
+    // Nor to the vault: the folder is as `a` left it.
+    assert_eq!(files(dir.path()), before);
+}
+
+/// Every file under `dir`, by path.
+fn files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut all: Vec<_> = (std::fs::read_dir(dir).unwrap().flatten())
+        .flat_map(|e| match e.path() {
+            p if p.is_dir() => files(&p),
+            p => vec![p],
+        })
+        .collect();
+    all.sort();
+    all
+}

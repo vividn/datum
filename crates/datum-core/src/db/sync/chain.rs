@@ -184,6 +184,7 @@ use super::{
 use crate::db::Db;
 use crate::error::{DatumError, Refusal, Result};
 
+mod account_door;
 mod assertion;
 use assertion::verify_assertion;
 mod forked;
@@ -194,6 +195,7 @@ mod seal;
 mod standing;
 mod vault_key;
 mod vault_names;
+pub use account_door::{account_doors, AccountDoor};
 use redeemer::admits_other;
 use roles::cut;
 pub use roles::Step;

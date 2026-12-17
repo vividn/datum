@@ -32,11 +32,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{anyhow, bail, ensure, Result};
 use data_encoding::{BASE64, HEXLOWER};
-use datum_core::db::chain::{names_commit, NamesHeld};
+use datum_core::db::chain::{
+    account_doors, ed25519_admin_key, names_commit, NamesHeld, VaultSecret,
+};
 use datum_core::db::Db;
 use serde_json::{json, Value};
 
-use super::bundle::{Pulled, Pushed, Vault, Wait, LIMITS};
+use super::bundle::{listed, Pulled, Pushed, Vault, Wait, LIMITS};
 use super::{VaultError, VaultStore};
 
 /// What one exchange did.
@@ -280,29 +282,30 @@ pub fn waiting(db: &Db, w: &str) -> Result<Exchanged> {
     Ok(x)
 }
 
-/// The chain's folder in `store`, as this copy reads it, if it is in one.
+/// The chain's folder in `store`, as this copy reads it, if it is in one
+/// or joining one.
 fn vault<'a, S: VaultStore + ?Sized>(
     db: &Db,
     store: &'a S,
     names: [u8; 32],
 ) -> Result<Option<Vault<'a, S>>> {
-    // In no chain yet, a restore's first pull (§4.2): the chain its join names.
-    let chain = match db.sync_chain()? {
-        c if c.exists() => c.id,
-        _ => db
-            .sync_join_pending()?
-            .and_then(|j| j.chain)
-            .unwrap_or_default(),
-    };
-    if chain.is_empty() {
-        return Ok(None);
-    }
-    Ok(Some(Vault {
+    Ok(chain_of(db)?.map(|chain| Vault {
         store,
         names,
         chain,
         limits: LIMITS,
+        doors: BTreeMap::new(),
     }))
+}
+
+/// The id of the chain this copy holds, else of the one its pending join
+/// names.
+fn chain_of(db: &Db) -> Result<Option<String>> {
+    let chain = db.sync_chain()?;
+    if chain.exists() {
+        return Ok(Some(chain.id));
+    }
+    Ok(db.sync_join_pending()?.and_then(|j| j.chain))
 }
 
 /// Pull, then push, through `store`, and keep what it did for `sync status`.
@@ -313,9 +316,20 @@ pub fn exchange<S: VaultStore + ?Sized>(
     store: &S,
     names: [u8; 32],
 ) -> Result<Option<Exchanged>> {
-    let Some(v) = vault(db, store, names)? else {
+    exchange_through(db, store, names, BTreeMap::new())
+}
+
+/// [`exchange`], reading too with the epochs' secrets `doors` opened.
+fn exchange_through<S: VaultStore + ?Sized>(
+    db: &Db,
+    store: &S,
+    names: [u8; 32],
+    doors: BTreeMap<String, VaultSecret>,
+) -> Result<Option<Exchanged>> {
+    let Some(mut v) = vault(db, store, names)? else {
         return Ok(None);
     };
+    v.doors = doors;
     let done = (|| {
         let pulled = v.pull(db);
         let pushed = v.push(db);
@@ -429,9 +443,11 @@ pub fn store_of(kept: &Value) -> Result<Box<dyn VaultStore>> {
 }
 
 /// [`exchange`] through the store this copy kept: none where it keeps none,
-/// is in no chain, or is paused.
+/// is in no chain and joining none, or is paused. `sign`, the account key's
+/// secret from a passkey's PRF output, opens the account's door where the
+/// chain seals this copy no names key (docs/sync-vault.md §1.8).
 #[cfg(feature = "net")]
-pub fn exchange_kept(db: &Db) -> Result<Option<Exchanged>> {
+pub fn exchange_kept(db: &Db, sign: Option<&[u8; 32]>) -> Result<Option<Exchanged>> {
     let Some(mut kept) = db.vault_store()? else {
         return Ok(None);
     };
@@ -440,21 +456,31 @@ pub fn exchange_kept(db: &Db) -> Result<Option<Exchanged>> {
         true => vec![],
         false => joining_through(db)?,
     };
-    if db.sync_paused()?.is_some() || !db.sync_chain()?.exists() && anchors.is_empty() {
+    if db.sync_paused()?.is_some() || chain_of(db)?.is_none() {
         return Ok(None);
     }
     let before = kept.clone();
     let reached = names_key(db, &mut kept).and_then(|n| Ok((n, store_of(&kept)?)));
-    let (names, store) = match reached {
-        Ok((Names::Waits(w), store)) => match door(db, &*store, &kept, &anchors) {
-            Ok(Some(k)) => (k, store),
-            Ok(None) => return waiting(db, w).map(Some),
-            Err(e) => {
-                note(db, None, Some(&e), false, false)?;
-                return Err(e);
+    let (names, store, doors) = match reached {
+        Ok((Names::Waits(w), store)) => {
+            let opened = door(db, &*store, &kept, &anchors).and_then(|d| match (d, sign) {
+                (Some(k), _) => Ok(Some((k, BTreeMap::new()))),
+                (None, Some(sign)) => account_door(db, &*store, &kept, sign),
+                (None, None) => Ok(None),
+            });
+            match opened {
+                Ok(Some((k, doors))) => (k, store, doors),
+                Ok(None) if sign.is_none() && account_joining(db)? => {
+                    return waiting(db, PASSKEY).map(Some)
+                }
+                Ok(None) => return waiting(db, w).map(Some),
+                Err(e) => {
+                    note(db, None, Some(&e), false, false)?;
+                    return Err(e);
+                }
             }
-        },
-        Ok((Names::Key(k), store)) => (k, store),
+        }
+        Ok((Names::Key(k), store)) => (k, store, BTreeMap::new()),
         Err(e) => {
             note(db, None, Some(&e), false, false)?;
             return Err(e);
@@ -463,7 +489,63 @@ pub fn exchange_kept(db: &Db) -> Result<Option<Exchanged>> {
     if kept != before {
         db.vault_store_keep(&kept)?;
     }
-    exchange(db, &*store, names)
+    exchange_through(db, &*store, names, doors)
+}
+
+/// Whether this copy, in no chain yet, joins one its account's record names
+/// a vault for (da_buol0ko5): the passkey opens that vault's account door.
+#[cfg(feature = "net")]
+fn account_joining(db: &Db) -> Result<bool> {
+    let joining = db.sync_join_pending()?.is_some_and(|j| j.vault.is_some());
+    Ok(joining && !db.sync_chain()?.exists())
+}
+
+/// The epochs' secrets account doors opened, by epoch: they read, and nothing more.
+type Doors = BTreeMap<String, VaultSecret>;
+
+/// What a copy joining by its account waits on before a member admits it.
+#[cfg(feature = "net")]
+const PASSKEY: &str =
+    "a member to admit this copy, or your passkey to read the vault before (`DATUM_ACCOUNT`)";
+
+/// The names key and the `all` epochs' secrets the account doors in `store`
+/// open to under the account key `sign` (docs/sync-vault.md §1.8): a device
+/// signed in by passkey reads the vault before a member admits it. Refused
+/// where the store a door names is not `kept`'s. Never kept: the chain
+/// says them once a member admits this copy.
+pub fn account_door<S: VaultStore + ?Sized>(
+    db: &Db,
+    store: &S,
+    kept: &Value,
+    sign: &[u8; 32],
+) -> Result<Option<([u8; 32], Doors)>> {
+    let Some(chain) = chain_of(db)? else {
+        return Ok(None);
+    };
+    let at = account_doors(&ed25519_admin_key(sign));
+    let ours = store_identity(kept);
+    let (mut names, mut secrets) = (None, BTreeMap::new());
+    for name in listed(store)?.iter().filter(|n| n.starts_with(&at)) {
+        let bytes = match store.get(name) {
+            Ok(b) => b,
+            Err(VaultError::NotFound(_)) => continue,
+            Err(e) => return Err(e.into()),
+        };
+        let Some(d) = db.vault_account_door_open(&bytes, sign, &chain)? else {
+            continue;
+        };
+        ensure!(
+            ours == d.store,
+            "{} is not the store this chain's vault is in, {}: this grant is refused",
+            named(&ours),
+            named(&d.store)
+        );
+        // The names key never rotates: a door naming another is not read.
+        if *names.get_or_insert(d.names) == d.names {
+            secrets.insert(d.secret.0, d.secret.1);
+        }
+    }
+    Ok(names.map(|n| (n, secrets)))
 }
 
 /// The endpoints the pending join's ticket names, the code's members: none

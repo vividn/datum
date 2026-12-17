@@ -502,7 +502,9 @@ record held, so a device with none of its own publishes nothing. A packet's DNS 
 store and how many pages its device list takes (da_buol0ko5, docs/sync-vault.md §1.8): each page is a
 packet of its own, TXT `_devices`, under a key HKDF derives from the PRF and the chain, sealed under
 `seal`; `--record` prints them as `pages`, put before the record, `--read` names them with the PRF
-in hand, and `--devices` opens them onto the pending join, which `sync status` shows. `--read` lists the chains no
+in hand, and `--devices` opens them onto the pending join, which `sync status` shows. With `DATUM_ACCOUNT`'s PRF output, the joining
+copy reads the chain's vault too, through the account door a full member's push puts (da_ir81dq4s,
+`chain/account_door.rs`), and signs nothing until a member admits it. `--read` lists the chains no
 database here holds or is joining, each into a grant's `free_name`. Not yet: the
 mainline DHT (a new dependency, da-le3ee), and a record past the limit (da-c7cpm).
 

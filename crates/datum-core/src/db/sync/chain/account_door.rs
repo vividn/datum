@@ -1,0 +1,148 @@
+//! The account door (docs/sync-vault.md §1.8, da_ir81dq4s): a device signed
+//! in by passkey, holding only a pending join, reads the chain's vault with
+//! no member online. A full member's push puts, for each Ed25519 admin key
+//! of its chain (the account key of a chain made signed in among them), one
+//! door per `all` epoch it holds, `doors/<A>/<epoch>.json`: the names key,
+//! the store, and that epoch's secret, signed by the member's endpoint and
+//! sealed to the admin key. Only the PRF output derives that key's secret,
+//! so a device keeping `seal` alone opens nothing.
+//!
+//! Anyone holding the store's token can put a door, so one is believed only
+//! signed by a live full member of the chain, or, before this copy holds
+//! the chain, by a member the account's pages list on its pending join. It
+//! reads and nothing more: no copy writes to an epoch it opened here (§2.2).
+
+use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+use super::{endpoint, hex, open_under, seal_under, unhex, VaultSecret, ALL};
+use crate::db::sync::canonical_json;
+use crate::db::Db;
+use crate::error::Result;
+
+/// The label a door is sealed under, and the tag its signature signs.
+const SEALED: &[u8] = b"datum vault account door\n";
+
+/// Where the doors sealed to the admin key `key` (`ed25519:<hex>`) are,
+/// ending in `/`: a name says no key to one who does not hold it already.
+pub fn account_doors(key: &str) -> String {
+    let d = Sha256::new()
+        .chain_update(b"datum vault account door name\n")
+        .chain_update(key.as_bytes())
+        .finalize();
+    format!("doors/{}/", hex(&d[..16]))
+}
+
+fn signed(payload: &Value) -> [u8; 32] {
+    Sha256::new()
+        .chain_update(SEALED)
+        .chain_update(canonical_json(payload).as_bytes())
+        .finalize()
+        .into()
+}
+
+/// What an account door opens to.
+pub struct AccountDoor {
+    pub names: [u8; 32],
+    pub store: Value,
+    pub secret: (String, VaultSecret),
+}
+
+impl Db {
+    /// The account doors this copy, a live full member holding the names
+    /// key, puts that `listed` lacks: each name and its sealed bytes.
+    pub fn vault_account_doors(
+        &self,
+        listed: &std::collections::BTreeSet<String>,
+    ) -> Result<Vec<(String, Vec<u8>)>> {
+        let chain = self.sync_chain()?;
+        let ep = endpoint(&self.conn)?;
+        // The record sealed to this endpoint, read as it stands: the pin is
+        // the exchange's to check, as it begins.
+        let names = (chain.vault_names.iter())
+            .filter(|n| n.to == ep.id)
+            .find_map(|n| n.open(&ep.key).ok().flatten());
+        let Some(names) = names.filter(|_| chain.vault_member(&ep.id)) else {
+            return Ok(Vec::new());
+        };
+        let secrets = self.vault_secrets(&[])?;
+        let mut out = Vec::new();
+        for admin in &chain.admins {
+            let Some(to) = admin.key.strip_prefix("ed25519:") else {
+                continue;
+            };
+            for (epoch, s) in secrets
+                .iter()
+                .filter(|(_, s)| s.accepted && s.audience == ALL)
+            {
+                let name = format!("{}{epoch}.json", account_doors(&admin.key));
+                if listed.contains(&name) {
+                    continue;
+                }
+                let payload = json!({
+                    "chain": chain.id, "by": ep.id, "names_key": hex(&names.key),
+                    "store": names.store, "epoch": epoch, "secret": hex(&s.secret),
+                });
+                let sig = hex(&ep.key.sign(&signed(&payload)).to_bytes());
+                let line = json!({"door": payload, "sig": sig}).to_string();
+                let Ok((eph, sealed)) = seal_under(SEALED, to, line.as_bytes()) else {
+                    continue;
+                };
+                let bytes = json!({"eph": eph, "sealed": sealed}).to_string();
+                out.push((name, bytes.into_bytes()));
+            }
+        }
+        Ok(out)
+    }
+
+    /// What `door` opens to under the account key `sign`, believed for the
+    /// chain `chain`: none where it does not open to the key, is another
+    /// chain's, or its signer is no member this copy knows of.
+    pub fn vault_account_door_open(
+        &self,
+        door: &[u8],
+        sign: &[u8; 32],
+        chain: &str,
+    ) -> Result<Option<AccountDoor>> {
+        let v: Value = serde_json::from_slice(door).unwrap_or_default();
+        let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+        let key = SigningKey::from_bytes(sign);
+        let Some(line) = open_under(SEALED, &key, &s("eph"), &s("sealed")) else {
+            return Ok(None);
+        };
+        let line: Value = serde_json::from_slice(&line).unwrap_or_default();
+        let d = &line["door"];
+        let str_of = |k: &str| d[k].as_str().unwrap_or_default();
+        let by = str_of("by");
+        let verified = (unhex::<32>(by).and_then(|k| VerifyingKey::from_bytes(&k).ok()))
+            .zip(unhex::<64>(line["sig"].as_str().unwrap_or_default()))
+            .is_some_and(|(k, sig)| k.verify(&signed(d), &Signature::from_bytes(&sig)).is_ok());
+        let held = self.sync_chain()?;
+        let member = match held.exists() {
+            true => held.vault_member(by),
+            false => self
+                .sync_join_pending()?
+                .is_some_and(|j| (j.devices.iter()).any(|m| m.kind == "member" && m.id == by)),
+        };
+        let (Some(names), Some(secret)) = (
+            unhex::<32>(str_of("names_key")),
+            unhex::<32>(str_of("secret")),
+        ) else {
+            return Ok(None);
+        };
+        if !verified || !member || str_of("chain") != chain {
+            return Ok(None);
+        }
+        let secret = VaultSecret {
+            audience: ALL.into(),
+            secret,
+            accepted: false,
+        };
+        Ok(Some(AccountDoor {
+            names,
+            store: d["store"].clone(),
+            secret: (str_of("epoch").to_string(), secret),
+        }))
+    }
+}

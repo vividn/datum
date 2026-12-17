@@ -204,7 +204,7 @@ impl VaultNames {
 
     /// What it opens to under `secret`, if it opens and matches its
     /// commitments: Err where it opens to a key or store they do not name.
-    fn open(&self, secret: &SigningKey) -> std::result::Result<Option<Names>, String> {
+    pub(super) fn open(&self, secret: &SigningKey) -> std::result::Result<Option<Names>, String> {
         let Some(opened) = open_under(SEALED, secret, &self.eph, &self.sealed) else {
             return Ok(None);
         };

@@ -19,6 +19,7 @@ fn vault<S: VaultStore>(store: &S) -> Vault<'_, S> {
         names: NAMES,
         chain: "c1".into(),
         limits: LIMITS,
+        doors: Default::default(),
     }
 }
 
@@ -1495,8 +1496,10 @@ fn of_two_first_connects_at_once_the_second_is_refused_until_it_connects_again()
     };
     assert_eq!(commit(first), chain::names_commit(&k));
     log(first, "coffee");
-    channel::exchange_kept(first).unwrap();
-    let e = channel::exchange_kept(second).unwrap_err().to_string();
+    channel::exchange_kept(first, None).unwrap();
+    let e = channel::exchange_kept(second, None)
+        .unwrap_err()
+        .to_string();
     for w in [
         "pin moved",
         "two connected first at once",
@@ -1507,7 +1510,7 @@ fn of_two_first_connects_at_once_the_second_is_refused_until_it_connects_again()
     assert!(!has(second, "coffee"), "refused, it read nothing");
     second.vault_store_forget().unwrap();
     assert_eq!(connects(second, &kept), k, "it holds the first's pin");
-    channel::exchange_kept(second).unwrap();
+    channel::exchange_kept(second, None).unwrap();
     assert!(has(second, "coffee"), "it reads the first's bundles");
 }
 

@@ -68,6 +68,7 @@ learns a chain id, an endpoint or an audience from a name:
   N(audience)/N(endpoint)/<ulid>.dmb   bundles: the audience `all`, or a filtered reader's, writer's or agent's own (§2.1), each under the endpoint that wrote it
   snap/N(audience)/<ulid>.dmb          compacted snapshots (§1.5)
 /doors/<D(device key)>.json            an agent's door: the names key's record, sealed to its device (§1.7)
+/doors/<A(admin key)>/<epoch>.json     an account's door: the names key and an `all` epoch, sealed to an admin key (§1.8)
 ```
 
 Every copy writes only under its own endpoint and never overwrites a bundle: an upload uses Dropbox's `add` mode with
@@ -331,12 +332,21 @@ the account.
   chain has a vault this device holds no grant to, datum.day shows «OAuth Login» (Dropbox: this device's own grant,
   §3.3) or «Connect vault» (S3: a key of its own, §3.4), and the CLI names `sync vault connect`. A grant kept, the
   vault is listed as this device's.
-- **Not built: reading the vault before a member admits it** (da_ir81dq4s). A full member's push would write an
-  account door, `doors/<A>/<key id>.json`, sealed to the account's signing key (not to `seal`, which a signed-out or
-  expelled device keeps), holding the names key and each `all` epoch, so the device reads the bundles with no member
-  online. It needs a pull path for a copy holding only a pending join, costs a second passkey touch after Dropbox's
-  OAuth redirect (which drops the PRF held in memory), and waits on vividn's question: may the device write before a
-  member admits it (an admission the account key signs through the vault, a fold rule and a sync floor)?
+- **Built: reading the vault before a member admits it** (da_ir81dq4s; vremya, 2026-12-17: read only, on vividn's «let's
+  focus on the vault functionality first»). A full member's push puts an **account door** for each Ed25519 admin key
+  of its chain, the account key of a chain made signed in among them, and each `all` epoch it holds:
+  `doors/<A>/<epoch>.json`, `A` the first 16 bytes, as hex, of SHA-256 of a tag and the key, never overwritten. It
+  holds the chain's id, the names key, the store's identity and that epoch's secret, signed by the member's endpoint,
+  sealed to the admin key (not to `seal`, which a signed-out or expelled device keeps). A device whose chain seals it
+  no names key, holding a pending join or a chain no member has admitted it to, opens its account's doors with the
+  account key's secret, `DATUM_ACCOUNT`'s PRF output, and believes one only signed by a live full member of the chain
+  it holds, or, holding none yet, by a member the account's pages list on its pending join, naming the store its
+  grant is to; the bundles then bring the chain. It reads and nothing more: the epochs open bundles and are never a
+  copy's to write to (§2.2), and from the chain read until a member admits it the copy signs nothing, a log refused
+  in words, so it puts nothing in the vault either. Without the PRF output an exchange waits, saying so. Whether the device may write
+  before an admit (an admission the account key signs through the vault, a fold rule and a sync floor) is vividn's
+  open question. Not built yet: datum.day's sign-in reading it, which costs a second passkey touch after Dropbox's
+  OAuth redirect drops the PRF held in memory.
 
 ---
 

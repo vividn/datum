@@ -419,6 +419,11 @@ thread_local! {
 const READ_ONLY: &str = "this copy is a reader in its sync chain: it receives, and can't write; \
      writing takes a writer's code or invite";
 
+/// Said when a copy that read its chain before a member admitted it is asked
+/// to write (da_ir81dq4s): whether it may is vividn's open question.
+const NOT_ADMITTED: &str = "this copy is not admitted to its sync chain yet: it reads what the \
+     vault holds, and writes once a member admits it";
+
 /// Said when a copy that signed its departure is asked to write (da-dsob1):
 /// every member holding the departure would refuse the op.
 const LEAVING: &str = "this copy signed its departure from its sync chain and writes nothing \
@@ -453,11 +458,21 @@ fn standing(conn: &Connection, ep: &Endpoint) -> Result<Standing> {
     }
     let chain = Chain::load(conn)?;
     let me = chain.member(&ep.id);
-    let why = me.and_then(|m| match () {
-        _ if m.left.is_some() => Some(LEAVING),
-        _ if !m.role().writes() => Some(READ_ONLY),
+    let why = match me {
+        Some(m) if m.left.is_some() => Some(LEAVING),
+        Some(m) if !m.role().writes() => Some(READ_ONLY),
+        // Its chain read from the vault through the account's door, no
+        // member having admitted it yet (docs/sync-vault.md §1.8): the chain
+        // held is the pending join's. A refused join counts too: refused, it
+        // is no more admitted. A chain the copy holds otherwise (a restored
+        // backup's) is no join's, and writes as before.
+        None if chain.exists()
+            && join::pending(conn)?.is_some_and(|p| p.chain.as_deref() == Some(&chain.id)) =>
+        {
+            Some(NOT_ADMITTED)
+        }
         _ => None,
-    });
+    };
     let standing = (why, me.is_none_or(|m| m.role().relays()));
     READER.with(|c| *c.borrow_mut() = Some((key, standing)));
     Ok(standing)

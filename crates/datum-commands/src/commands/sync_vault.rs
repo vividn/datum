@@ -242,7 +242,15 @@ pub(super) fn status_line(db: &Db) -> Result<Option<String>> {
 /// and whether it exchanged, waiting on nothing.
 #[cfg(feature = "net")]
 pub(super) fn now(db: &Db) -> Result<Option<(String, bool)>> {
-    Ok(channel::exchange_kept(db)?.map(|x| (x.line(), x.waits.is_empty())))
+    let x = channel::exchange_kept(db, signs()?.as_ref())?;
+    Ok(x.map(|x| (x.line(), x.waits.is_empty())))
+}
+
+/// The account key's secret, where this process holds the PRF output: it
+/// opens the account's door to the vault (docs/sync-vault.md §1.8).
+#[cfg(feature = "net")]
+fn signs() -> Result<Option<[u8; 32]>> {
+    Ok(super::sync::account()?.and_then(|a| a.sign()))
 }
 
 /// How often [`beside`] pulls when nothing was written here.
@@ -278,7 +286,7 @@ pub(super) fn beside<T>(path: Option<std::path::PathBuf>, run: impl FnOnce() -> 
                 .as_ref()
                 .is_none_or(|(at, v)| at.elapsed() >= every() || *v != vector);
             if due && !super::sync_daemon::in_first_sync(&path) {
-                match channel::exchange_kept(&db) {
+                match channel::exchange_kept(&db, signs().ok().flatten().as_ref()) {
                     Ok(Some(x)) if x.moved() => println!("{} {}", stamp(), x.line()),
                     Ok(_) => {}
                     Err(e) => eprintln!("{} the vault: {e:#}", stamp()),

@@ -126,6 +126,9 @@ pub(crate) struct Vault<'a, S: ?Sized> {
     pub names: [u8; 32],
     pub chain: String,
     pub limits: Limits,
+    /// The epochs' secrets an account door opened (docs/sync-vault.md §1.8):
+    /// they read, and nothing more.
+    pub doors: BTreeMap<String, VaultSecret>,
 }
 
 /// What a pull or a push waits on, beside the words that say it: so a
@@ -224,6 +227,25 @@ const MAX_PAGES: usize = 10_000;
 /// record never comes: then it pauses nothing.
 pub(crate) const LAPSE: u32 = 8;
 
+/// Every name `store` lists, from the first page to the last.
+pub(crate) fn listed<S: VaultStore + ?Sized>(store: &S) -> Result<BTreeSet<String>> {
+    let mut listed = BTreeSet::new();
+    let mut cursor = None;
+    for pages in 1.. {
+        // A store whose listing never ends stops the pull, not hangs it.
+        if pages > MAX_PAGES {
+            bail!("the vault's listing ran past {MAX_PAGES} pages: this pull stopped");
+        }
+        let (page, next) = store.list(cursor.as_deref())?;
+        listed.extend(page);
+        match next {
+            Some(c) => cursor = Some(c),
+            None => break,
+        }
+    }
+    Ok(listed)
+}
+
 impl<S: VaultStore + ?Sized> Vault<'_, S> {
     /// `N(x)`: the first 16 bytes, as hex, of HMAC-SHA-256 under the names key.
     fn n(&self, x: &str) -> String {
@@ -257,21 +279,7 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
 
     /// Every name the store lists, from the first page to the last.
     fn list(&self) -> Result<BTreeSet<String>> {
-        let mut listed = BTreeSet::new();
-        let mut cursor = None;
-        for pages in 1.. {
-            // A store whose listing never ends stops the pull, not hangs it.
-            if pages > MAX_PAGES {
-                bail!("the vault's listing ran past {MAX_PAGES} pages: this pull stopped");
-            }
-            let (page, next) = self.store.list(cursor.as_deref())?;
-            listed.extend(page);
-            match next {
-                Some(c) => cursor = Some(c),
-                None => break,
-            }
-        }
-        Ok(listed)
+        listed(self.store)
     }
 
     /// The `keys/` files `listed` names whose records this copy's chain has
@@ -325,7 +333,11 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
         files: &[(String, String)],
     ) -> Result<BTreeMap<String, VaultSecret>> {
         let lines: Vec<String> = files.iter().map(|(_, l)| l.clone()).collect();
-        Ok(db.vault_secrets(&lines)?)
+        let mut secrets = db.vault_secrets(&lines)?;
+        for (epoch, s) in &self.doors {
+            secrets.entry(epoch.clone()).or_insert_with(|| s.clone());
+        }
+        Ok(secrets)
     }
 
     pub fn pull(&self, db: &Db) -> Result<Pulled> {
@@ -713,7 +725,10 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
                 }
             }
             // An agent's door, so it finds the folder with no session (§1.7).
-            for (name, bytes) in db.vault_doors(&listed)? {
+            // An account's, so a device signed in by passkey reads the vault
+            // before a member admits it (§1.8).
+            let account = db.vault_account_doors(&listed)?;
+            for (name, bytes) in db.vault_doors(&listed)?.into_iter().chain(account) {
                 match self.store.put_new(&name, &bytes) {
                     Ok(()) | Err(VaultError::Exists(_)) => {}
                     Err(e) => return Err(e.into()),
