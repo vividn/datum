@@ -17,7 +17,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { seedLines, sharedApp, startApp, stopApp } from './support/app.mjs';
-import { DESKTOP, menuLines, openOptions } from './support/layout.mjs';
+import { DESKTOP, menuLines, openOptions, rested } from './support/layout.mjs';
 import { resolveLibAsSource } from './support/libhook.mjs';
 import { until } from './support/until.mjs';
 
@@ -155,8 +155,9 @@ describe('a widget\'s tour', () => {
 			for (const kind of alone) {
 				await page.evaluate((name) => window.datum.shell.open(name), LAYOUT[kind] ?? kind);
 				await frameOf(page, kind).locator('> button.maximize').waitFor();
-				// Drawn from its answer: a step on a part its data draws is in the tour once that has landed.
-				await app.idle();
+				// Drawn from its answer, and at rest: a step on a part its data draws is in the tour once that has
+				// landed, and the maximize the menu opens from is pressed where it stands, not mid-slide (da_9qrpxinb).
+				await rested(page, frameOf(page, kind), { app });
 				const toured = await walk(page, kind).catch((e) => assert.fail(`${kind}: ${e.message}`));
 				assert.deepEqual(toured, [], `${kind} alone toured another widget`);
 				await closeDocs(page);
