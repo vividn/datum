@@ -44,12 +44,25 @@ pub const NOT_A_DECLARATION_SQL: &str =
 /// day. Six characters wide,
 /// like `CREATE`, and each glyph is one display column.
 pub fn track_action_label(verb: Action) -> &'static str {
+    match kind_symbol(verb) {
+        "▬" => "TRACK▬",
+        "▨" => "TRACK▨",
+        "¢" => "TRACK¢",
+        "▤" => "TRACK▤",
+        _ => "TRACK●",
+    }
+}
+
+/// A field kind's glyph: what `TRACK` prints after it, and the symbol a
+/// field with none of its own draws (da_2phqitig, vividn, 2026-12-16: «use
+/// the data type symbol rather than always a dot»).
+pub fn kind_symbol(verb: Action) -> &'static str {
     match verb {
-        Action::Start | Action::Stop | Action::Block => "TRACK▬",
-        Action::Switch => "TRACK▨",
-        Action::Add | Action::Note => "TRACK¢",
-        Action::Occur => "TRACK●",
-        Action::AllDay => "TRACK▤",
+        Action::Start | Action::Stop | Action::Block => "▬",
+        Action::Switch => "▨",
+        Action::Add | Action::Note => "¢",
+        Action::Occur => "●",
+        Action::AllDay => "▤",
     }
 }
 

@@ -20,6 +20,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use datum_core::action::Action;
 use datum_core::entry::{Entry, Verb};
 use datum_core::field_spec::FieldSpec;
 use datum_core::shape::{is_block_verb, is_unrendered_switch_value, render_shape, RenderShape};
@@ -304,7 +305,15 @@ pub(crate) fn dot_of(
         id: Some(entry.hid.to_string()),
         title: None,
         created_ms: None,
-        glyph: dot_glyph(entry, spec),
+        // A moment's dotted line (da-lqo7x) gives way to a symbol set, not to the kind's.
+        glyph: dot_glyph(entry, spec).filter(|_| {
+            !moment
+                || spec.is_some_and(|s| {
+                    (s.presentation)
+                        .own_symbol(entry.state.as_ref(), entry.data.as_ref())
+                        .is_some()
+                })
+        }),
         icon: spec.is_some_and(|s| {
             (s.presentation)
                 .icon_for(entry.state.as_ref(), entry.data.as_ref())
@@ -348,11 +357,18 @@ pub(crate) fn mark_labels(
 
 /// The glyph an occur dot of `entry` draws (da-gzowt), `None` for the
 /// circle. One resolver for both timeline walks, the SVG and the terminal.
+/// A field with no symbol draws its kind's glyph (da_2phqitig), a moment's
+/// being the circle itself.
 pub(crate) fn dot_glyph(entry: &Entry, spec: Option<&FieldSpec>) -> Option<String> {
-    spec?
-        .presentation
-        .symbol_for(entry.state.as_ref(), entry.data.as_ref())
-        .map(str::to_string)
+    let (state, data) = (entry.state.as_ref(), entry.data.as_ref());
+    let spec = spec?;
+    let set = spec.presentation.own_symbol(state, data).is_some();
+    // A moment's kind glyph IS the circle, which `None` draws, so only a set symbol is text.
+    (set || spec.verb != Action::Occur).then(|| {
+        spec.presentation
+            .symbol_for(spec.verb, state, data)
+            .to_string()
+    })
 }
 
 /// True for the states that make a block a hole rather than a mark: the

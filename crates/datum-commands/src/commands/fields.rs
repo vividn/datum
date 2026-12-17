@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, HashMap};
 use anyhow::Result;
 use chrono::{DateTime, SecondsFormat, Utc};
 use datum_core::db::Db;
+use datum_core::field_spec::{verb_from_log, FieldSpec, PresentationSpec};
 use datum_core::shape::{is_finished_state, is_hidden_state, is_status_state};
 use datum_core::timezone_field::{state_zone, TIMEZONE_FIELD};
 use datum_core::visible::visible;
@@ -150,7 +151,7 @@ pub fn format_listing(listing: &JsonValue, include_ignored: bool) -> String {
     out
 }
 
-/// `[{"field", "spec", "states", "color", "state_colors", "ignored",
+/// `[{"field", "spec", "states", "color", "state_colors", "symbol", "ignored",
 /// "finished", "y", "height"}]`, alphabetical by
 /// field. `color` and `state_colors` are the RESOLVED colours (spec override
 /// → md5 fallback, ANSI-256 legacy numbers included) that
@@ -269,6 +270,7 @@ fn listing(db: &Db, by_field: &BTreeMap<String, Vec<JsonValue>>) -> Result<JsonV
                     "states": states,
                     "color": color,
                     "state_colors": state_colors,
+                    "symbol": field_symbol(spec, states),
                     "ignored": ignored,
                     "finished": finished,
                     "y": positions[field].y,
@@ -291,6 +293,15 @@ fn listing(db: &Db, by_field: &BTreeMap<String, Vec<JsonValue>>) -> Result<JsonV
             })
             .collect(),
     ))
+}
+
+/// The symbol `field` draws where nothing more is known of an entry: its
+/// spec's, else its kind's glyph (da_2phqitig), so datum.day decides none.
+fn field_symbol(spec: Option<&FieldSpec>, states: &[JsonValue]) -> String {
+    let kind = spec.map_or_else(|| verb_from_log(states), |s| s.verb);
+    let none = PresentationSpec::default();
+    let presentation = spec.map_or(&none, |s| &s.presentation);
+    presentation.symbol_for(kind, None, None).to_string()
 }
 
 /// The words that log to `field` by this database's aliases, each with the
@@ -653,6 +664,31 @@ mod tests {
         assert_eq!(row["height"], json!(0.1));
         assert_ne!(row["spec"], JsonValue::Null);
         assert_eq!(named[0], *row);
+    }
+
+    /// da_2phqitig: a field with no symbol lists its kind's glyph, and a
+    /// set one wins.
+    #[test]
+    fn a_field_lists_its_kinds_glyph_until_a_symbol_is_set() {
+        let db = fresh_db();
+        let kinds = [
+            ("a", Action::Occur, "●"),
+            ("b", Action::Start, "▬"),
+            ("c", Action::Switch, "▨"),
+            ("d", Action::Add, "¢"),
+            ("e", Action::AllDay, "▤"),
+        ];
+        for (field, kind, _) in kinds {
+            db.save_field_spec(&FieldSpec::new(field, kind)).unwrap();
+        }
+        let mut set = FieldSpec::new("f", Action::Start);
+        set.presentation.symbol = Some("◆".into());
+        db.save_field_spec(&set).unwrap();
+        let listing = compute_fields(&db).unwrap();
+        for (i, (_, _, glyph)) in kinds.iter().enumerate() {
+            assert_eq!(listing[i]["symbol"], *glyph, "{}", listing[i]);
+        }
+        assert_eq!(listing[5]["symbol"], "◆");
     }
 
     #[test]

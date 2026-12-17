@@ -24,7 +24,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
+use crate::action::Action;
 use crate::timezone_field::TIMEZONE_FIELD;
+use crate::track::kind_symbol;
 use std::collections::BTreeMap;
 
 /// Visual layout + visibility for a single field.
@@ -98,7 +100,7 @@ pub struct PresentationSpec {
 
     /// The character an occur dot of this field draws in place of the
     /// circle (da-gzowt). `None` draws the circle, byte for byte as before.
-    /// The field-level fallback of [`PresentationSpec::symbol_for`], as
+    /// The field-level fallback of [`PresentationSpec::own_symbol`], as
     /// `color` is `state_colors`' fallback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub symbol: Option<String>,
@@ -406,10 +408,23 @@ impl PresentationSpec {
             .unwrap_or(true)
     }
 
-    /// The symbol an occur dot draws for an entry with this `state` and
-    /// `data`, or `None` for the circle. Precedence: the state's own symbol,
+    /// The symbol an entry with this `state` and `data` draws: the one the
+    /// spec sets ([`PresentationSpec::own_symbol`]), else its field kind's
+    /// glyph ([`kind_symbol`]), the one default (da_2phqitig).
+    pub fn symbol_for(
+        &self,
+        kind: Action,
+        state: Option<&JsonValue>,
+        data: Option<&JsonValue>,
+    ) -> &str {
+        self.own_symbol(state, data)
+            .unwrap_or_else(|| kind_symbol(kind))
+    }
+
+    /// The symbol the spec sets for an entry with this `state` and `data`,
+    /// or `None` where it sets none. Precedence: the state's own symbol,
     /// then the `symbol_by` key's mapped value, then the field's symbol.
-    pub fn symbol_for(&self, state: Option<&JsonValue>, data: Option<&JsonValue>) -> Option<&str> {
+    pub fn own_symbol(&self, state: Option<&JsonValue>, data: Option<&JsonValue>) -> Option<&str> {
         self.symbol_override(state, data)
             .or(self.symbol.as_ref())
             .map(String::as_str)
@@ -716,10 +731,31 @@ mod tests {
     }
 
     #[test]
-    fn symbol_for_is_none_without_a_symbol() {
+    fn symbol_for_draws_the_kind_glyph_where_no_symbol_is_set() {
+        let bare = PresentationSpec::default();
+        let set = PresentationSpec {
+            symbol: Some("◆".into()),
+            ..coffee()
+        };
+        for (kind, glyph) in [
+            (Action::Occur, "●"),
+            (Action::Start, "▬"),
+            (Action::Switch, "▨"),
+            (Action::Add, "¢"),
+            (Action::AllDay, "▤"),
+        ] {
+            assert_eq!(bare.symbol_for(kind, None, None), glyph, "{kind:?}");
+            assert_eq!(set.symbol_for(kind, None, None), "◆", "{kind:?}");
+            let decaf = Some(&"decaf".into());
+            assert_eq!(set.symbol_for(kind, decaf, None), "○", "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn own_symbol_is_none_without_a_symbol() {
         let pres = PresentationSpec::default();
         assert_eq!(
-            pres.symbol_for(
+            pres.own_symbol(
                 Some(&"x".into()),
                 Some(&serde_json::json!({"size": "large"}))
             ),
@@ -728,43 +764,43 @@ mod tests {
     }
 
     #[test]
-    fn symbol_for_maps_the_named_key_and_an_unmapped_value_draws_the_field_symbol() {
+    fn own_symbol_maps_the_named_key_and_an_unmapped_value_draws_the_field_symbol() {
         let pres = coffee();
         let data = |v: JsonValue| serde_json::json!({ "size": v });
         assert_eq!(
-            pres.symbol_for(None, Some(&data("large".into()))),
+            pres.own_symbol(None, Some(&data("large".into()))),
             Some("☕")
         );
         assert_eq!(
-            pres.symbol_for(None, Some(&data("small".into()))),
+            pres.own_symbol(None, Some(&data("small".into()))),
             Some("•")
         );
         assert_eq!(
-            pres.symbol_for(None, Some(&data("medium".into()))),
+            pres.own_symbol(None, Some(&data("medium".into()))),
             Some("●")
         );
         assert_eq!(
-            pres.symbol_for(None, Some(&serde_json::json!({}))),
+            pres.own_symbol(None, Some(&serde_json::json!({}))),
             Some("●")
         );
-        assert_eq!(pres.symbol_for(None, None), Some("●"));
+        assert_eq!(pres.own_symbol(None, None), Some("●"));
         // With no field symbol, the unmapped value draws the circle.
         let bare = PresentationSpec {
             symbol: None,
             ..coffee()
         };
-        assert_eq!(bare.symbol_for(None, Some(&data("medium".into()))), None);
+        assert_eq!(bare.own_symbol(None, Some(&data("medium".into()))), None);
     }
 
     #[test]
-    fn symbol_for_state_override_wins_and_other_states_draw_the_field_symbol() {
+    fn own_symbol_state_override_wins_and_other_states_draw_the_field_symbol() {
         let pres = coffee();
         let large = serde_json::json!({ "size": "large" });
         assert_eq!(
-            pres.symbol_for(Some(&"decaf".into()), Some(&large)),
+            pres.own_symbol(Some(&"decaf".into()), Some(&large)),
             Some("○")
         );
-        assert_eq!(pres.symbol_for(Some(&"espresso".into()), None), Some("●"));
+        assert_eq!(pres.own_symbol(Some(&"espresso".into()), None), Some("●"));
     }
 
     #[test]
@@ -777,7 +813,7 @@ mod tests {
             pres
         );
         let old: PresentationSpec = serde_json::from_str(r#"{"y": 0.5}"#).unwrap();
-        assert_eq!(old.symbol_for(None, None), None);
+        assert_eq!(old.own_symbol(None, None), None);
         let back = serde_json::to_string(&old).unwrap();
         assert_eq!(
             back, r#"{"y":0.5}"#,

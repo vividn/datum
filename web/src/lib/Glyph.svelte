@@ -7,7 +7,8 @@
 
 	The set is a curated grid in groups (`GLYPHS` in #lib/track.ts), and a box that takes any one
 	character — one, because the CLI takes one (`check_symbol` in its
-	spec.rs). `none` stores nothing and draws the ordinary circle.
+	spec.rs). `none` stores nothing and draws what the CLI draws with none:
+	the field kind's glyph (da_2phqitig), which the form passes as `none`.
 
 	Where `icon` is bound (the field's own, not a state's), the set offers
 	«image (svg)» too (da-45wgz, da-rpfws — vividn: «what even is icon? …
@@ -23,8 +24,10 @@
 	import { GLYPHS, wide } from './track.js';
 
 	interface Props {
-		/** The glyph, one character; empty for the circle. */
+		/** The glyph, one character; empty for none of its own. */
 		value?: string;
+		/** What is drawn with none of its own: the field kind's glyph, a state's the field's symbol. */
+		none?: string;
 		/** The `<svg>` drawn instead, or null where an image is not offered. */
 		icon?: string | null;
 		/** What it is the symbol of, for a reader that cannot see it. */
@@ -37,6 +40,7 @@
 		value = $bindable(''),
 		icon = $bindable(null),
 		label,
+		none = '',
 		color = ''
 	}: Props = $props();
 
@@ -63,7 +67,7 @@
 	}
 
 	const src = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-	const two = (glyph: string) => (wide(glyph) ? `${glyph} — two columns wide: the band draws it ●` : null);
+	const two = (glyph: string) => (wide(glyph) ? `${glyph} — two columns wide: the band draws the circle` : null);
 </script>
 
 <button
@@ -79,7 +83,7 @@
 	title={two(value)}
 	use:act={'open'}
 	onclick={() => (open = true)}
-	>{#if icon}<img src={src(icon)} alt="" />{:else}{value || '●'}{/if}</button
+	>{#if icon}<img src={src(icon)} alt="" />{:else}{value || none}{/if}</button
 >
 <Sheet title={label} bind:open>
 	<span class="picker" role="listbox" aria-label="{label}, choose">
@@ -90,7 +94,7 @@
 			aria-selected={!value && !icon}
 			aria-label="none"
 			data-glyph=""
-			onclick={() => pick('')}>●</button
+			onclick={() => pick('')}>{none}</button
 		>
 		{#each GLYPHS as { group, glyphs } (group)}
 			<span class="group">{group}</span>

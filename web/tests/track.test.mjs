@@ -1188,7 +1188,7 @@ describe('in the app', () => {
 			// vividn, 2026-10-19: «remove the two columns wide line, that makes no sense». A tile's title still says it.
 			const picker = page.locator(`${MODAL} .picker`);
 			assert.doesNotMatch(await picker.innerText(), /two columns/);
-			assert.match(await picker.locator('[data-glyph="☕"]').getAttribute('title'), /●/, 'the title names what the band draws');
+			assert.match(await picker.locator('[data-glyph="☕"]').getAttribute('title'), /the circle/, 'the title names what the band draws');
 			await picker.locator('[data-glyph="▲"]').click();
 			assert.equal(await picker.count(), 0, 'a pick folds the set away');
 			assert.equal(await field.getAttribute('data-glyph'), '▲');

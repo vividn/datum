@@ -346,9 +346,10 @@ fn moment_state_renders_state_name_as_fg_text() {
         !line.contains(&format!("{bg}happy")),
         "moment-state must NOT render the state name as a bg chip; got:\n{line:?}"
     );
-    // The dot precedes the label (point shape, not a transition group).
+    // The dot precedes the label (point shape, not a transition group): a
+    // change field's mark, its kind's glyph (da_2phqitig).
     assert!(
-        line.contains('●'),
+        line.contains('▨'),
         "moment-state keeps its occur dot:\n{line:?}"
     );
 

@@ -222,7 +222,7 @@ function jsonForm(state: string): unknown[] | null {
 
 /**
  * What a press of `argv` at `at` adds to the strip before the database
- * answers: a moment's dot, its field's glyph where it has one (da-of2g9), an `on`'s block in the field's colour, a change's
+ * answers: a moment's dot, its field's glyph where it has one (da-of2g9; a moment's kind glyph ● is the circle itself, as `dot_glyph` draws it), an `on`'s block in the field's colour, a change's
  * in its state's, striped in each of its states' where it names several (`a,b`, a comma glued to what follows, or a JSON form:
  * `jsonForm`), an object state in its label's, an
  * `off`'s end, and a change to off's (da-kfc2z). An old word for each, `start` and
@@ -238,7 +238,7 @@ export function pendingOf(argv: string[], fields: FieldButton[], at: number): Ma
 	const bare = state === undefined;
 	// As datum sizes it: the standard dot times the field's scale, on its band's middle.
 	const dot = STANDARD_DOT * LAYER_HEIGHT * (button.dotScale ?? 1);
-	if (command === 'moment' && bare) return { ...band, to: at, y: band.y + (band.h - dot) / 2, h: dot, fill: button.color, dot: true, aspect: button.dotAspect, glyph: button.glyph };
+	if (command === 'moment' && bare) return { ...band, to: at, y: band.y + (band.h - dot) / 2, h: dot, fill: button.color, dot: true, aspect: button.dotAspect, glyph: button.glyph === '●' ? undefined : button.glyph };
 	if (command === 'on' && bare) return { ...band, fill: button.color };
 	if (command === 'off' && bare) return { ...band, fill: null };
 	if (command !== 'change' || !state) return null;

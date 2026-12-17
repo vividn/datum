@@ -57,7 +57,7 @@ export interface FieldButton {
 	color: string;
 	/** Every listed state's RESOLVED colour (`#rrggbb`) — `fields --json`'s `state_colors`. */
 	stateColors: Record<string, string>;
-	/** The spec's `symbol`: what an occur of the field draws instead of `●` (da-h2io6). */
+	/** The field's symbol as `fields --json` resolves it: its spec's, else its kind's glyph (da_2phqitig). */
 	glyph?: string;
 	/**
 	 * The spec says the field is never off (`never_false`, da-cwieh), and
@@ -244,6 +244,8 @@ export interface FieldListing {
 	color: string;
 	/** Every listed state's resolved colour (`#rrggbb`), keyed by state name. */
 	state_colors: Record<string, string>;
+	/** The field's resolved symbol: its spec's, else its kind's glyph (da_2phqitig). */
+	symbol: string;
 	/** The latest status hides the field: IGNORED or FINISHED (da-d08c). */
 	ignored: boolean;
 	/** The latest status is FINISHED (da-5n7zh). */
@@ -287,7 +289,7 @@ export function buttonsFor(listing: FieldListing[], active: NowActive[] = []): F
 	const now = new Map(active.map((a) => [a.field, a.state]));
 	return [...listing]
 		.sort((a, b) => a.y - b.y)
-		.map(({ field, spec, states, color, state_colors, ignored, finished, y, height, never_false, own, words }) => {
+		.map(({ field, spec, states, color, state_colors, symbol, ignored, finished, y, height, never_false, own, words }) => {
 			const shape = kindFor(spec ?? undefined, states);
 			// An object's key is painted as its label is, in its id's color (da-ze020).
 			const objects = shape.kind === 'change' ? Object.entries(shape.objects ?? {}) : [];
@@ -299,7 +301,7 @@ export function buttonsFor(listing: FieldListing[], active: NowActive[] = []): F
 				finished: !!finished,
 				color,
 				stateColors: { ...Object.fromEntries(keyed), ...state_colors },
-				glyph: spec?.symbol ?? undefined,
+				glyph: symbol,
 				neverFalse: never_false || (!!spec?.never_false && !spec.allowed_states?.includes('false')),
 				...(own ? { own } : {}),
 				...(words?.length ? { words } : {}),
@@ -704,7 +706,7 @@ export interface Look {
 /**
  * How a button is painted now (vividn's rules, da-c7u8): a point is an
  * empty outline with the mark an occur of it draws beside its name — the
- * spec's glyph, else the CLI's dot — in the field's colour, and the name
+ * symbol the CLI resolves (its spec's, else its kind's glyph) — in the field's colour, and the name
  * in the app's ink (da-h2io6: «Empty button, but with the occur symbol
  * glyph next to the field name»); a block is filled while it is on and
  * outlined otherwise; a switch in a state is filled with that state's
@@ -730,7 +732,7 @@ export function lookOf(button: FieldButton, variant: SwitchLabel = 'field'): Loo
 	const filled = (fill: string, label: string): Look => ({ fill, line: field, text: inkOver(fill), label });
 	// A moment there at the selected time is filled a little (da-0qdsp): «somehow filled in a bit more».
 	const tint = button.here ? `color-mix(in srgb, ${field} 35%, transparent)` : null;
-	if (shape.kind === 'moment' || shape.kind === 'allday') return { fill: tint, line: field, text: 'var(--ink)', label: button.field, glyph: button.glyph ?? '●' };
+	if (shape.kind === 'moment' || shape.kind === 'allday') return { fill: tint, line: field, text: 'var(--ink)', label: button.field, glyph: button.glyph };
 	// A multi-state (da-t1zna): its states' stripes, the ink read against every one of them.
 	const set = shape.kind === 'record' ? undefined : button.set;
 	if (set?.length) {

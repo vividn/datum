@@ -86,7 +86,7 @@
 				{#if q}<h4>your fields · {mine.length} of {all.length}</h4>{/if}
 				{#each mine as f (f.field)}
 					<button type="button" class="row" use:act={'show'} data-field={f.field} onclick={() => openPage(f.field)}>
-						<span class="dot" style:background={f.color}></span>
+						<span class="dot glyph" style:color={f.color}>{f.glyph}</span>
 						<span><span class="name">{f.field}</span><span class="about">{about(f.field, f.shape.kind)}</span></span>
 					</button>
 				{/each}

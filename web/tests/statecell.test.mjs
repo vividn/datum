@@ -175,11 +175,12 @@ describe('a state transition is three values, and the page draws them', () => {
 			await seedLines(app, ['switch coffee drinking -t 0900', 'occur coffee -t 0910', 'occur coffee -t 0920']);
 			await settled(page, 3);
 			const rows = await cells(page);
-			const occurs = rows.filter((r) => r.field === 'coffee' && r.state.includes('●'));
+			// A moment on a change field draws the field's kind glyph, ▨ (da_2phqitig).
+			const occurs = rows.filter((r) => r.field === 'coffee' && r.state.includes('▨'));
 			assert.equal(occurs.length, 2, `two occur rows: ${JSON.stringify(rows)}`);
 			for (const row of occurs) {
 				assert.deepEqual(row.edges, [], `an ordinary occur grew an edge: ${JSON.stringify(row)}`);
-				assert.equal(row.body, '●', `the dot alone: ${JSON.stringify(row)}`);
+				assert.equal(row.body, '▨', `the glyph alone: ${JSON.stringify(row)}`);
 			}
 			assert.deepEqual(app.errors, []);
 		});

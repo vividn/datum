@@ -621,7 +621,9 @@ fn a_moment_asks_the_state_the_field_holds_at_its_instant() {
                 .unwrap_or_else(|| panic!("{args:?}: no {field} lane\n{svg}"));
             let lane = &lane[..lane.find("</g>").unwrap()];
             let line = lane.contains(r#"<line class="point-fg moment""#);
-            let dot = lane.contains(r#"<circle class="point-fg""#);
+            // A dot is the field's kind glyph (da_2phqitig), a moment field's the circle.
+            let dot = lane.contains(r#"<circle class="point-fg""#)
+                || lane.contains(r#"<text class="point-fg""#);
             assert_ne!(line, dot, "{args:?} {field}: {lane}");
             (field, line)
         });

@@ -102,3 +102,20 @@ test('every field alphabetical, its count and last entry; the line filters and r
 		{ ...PHONE, home: 'fieldlist' }
 	);
 });
+
+test('a field with no symbol shows its kind’s glyph, the CLI’s; a symbol set wins (da_2phqitig)', async () => {
+	await withApp(
+		async (app) => {
+			const { page } = app;
+			const kinds = { a: ['moment', '●'], b: ['on/off', '▬'], c: ['change', '▨'], d: ['record', '¢'], e: ['allday', '▤'] };
+			for (const [field, [kind]] of Object.entries(kinds)) await app.run(['setup', field, '--kind', kind]);
+			await app.run(['setup', 'f', '--kind', 'on/off', '--symbol', '◆']);
+			await app.redraw();
+			await page.locator(`${W} button.row[data-field="f"]`).waitFor();
+			const glyphs = await page.locator(`${W} button.row[data-field] .glyph`).allInnerTexts();
+			assert.deepEqual(glyphs, [...Object.values(kinds).map(([, g]) => g), '◆']);
+			assert.deepEqual(app.errors, []);
+		},
+		{ ...PHONE, home: 'fieldlist' }
+	);
+});

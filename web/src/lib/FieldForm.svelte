@@ -125,7 +125,6 @@
 		specArgv,
 		stateRows,
 		VERBS,
-		verbOfKind,
 		type Example,
 		type KeyRow,
 		type Place,
@@ -431,7 +430,6 @@
 	const draft = $derived(typed.trim());
 	const draftHint = $derived(draft === '' ? null : fieldNameHint(draft));
 	const draftFix = $derived(draftHint === null ? null : suggestFieldName(draft));
-	const glyphOf = (f: FieldButton) => f.glyph ?? verbOfKind(f.shape.kind)?.glyph;
 
 	/** A name entered: a field there is opens, a new one is this form's, and what it is is measured from it, so its × asks nothing. */
 	function enter(name = draft): void {
@@ -597,7 +595,7 @@
 						<span class="label">color</span>
 						<Swatch bind:value={color} fallback={auto} label="the field's color" />
 						<span class="label near">symbol</span>
-						<Glyph bind:value={symbol} bind:icon color={color || (field.trim() && auto)} label="the field's symbol" />
+						<Glyph bind:value={symbol} bind:icon none={kind?.glyph} color={color || (field.trim() && auto)} label="the field's symbol" />
 						<!-- vividn, 2026-12-06: «next to color and symbol, move the eye button and put "visible", change it to
 						     "hidden" when the eye is closed» (da-rmzxy). -->
 						{#if drawn}
@@ -744,7 +742,7 @@
 											<span class="advanced">advanced</span>
 											<span class="row">
 												<span class="label">symbol</span>
-												<Glyph bind:value={state.glyph} color={state.color || color} label="the symbol of {which}" />
+												<Glyph bind:value={state.glyph} none={symbol || kind?.glyph} color={state.color || color} label="the symbol of {which}" />
 											</span>
 										</div>
 									{/if}
@@ -883,7 +881,7 @@
 			<div class="chips" role="group" aria-label="fields">
 				{#each fields.filter((f) => f.field.toLowerCase().includes(draft.toLowerCase())) as f (f.field)}
 					<button type="button" data-chip={f.field} data-ignored={f.ignored || undefined} style:--c={f.color} onclick={() => enter(f.field)}
-						><span aria-hidden="true">{glyphOf(f)}</span> {f.field}</button
+						><span aria-hidden="true">{f.glyph}</span> {f.field}</button
 					>
 				{/each}
 			</div>

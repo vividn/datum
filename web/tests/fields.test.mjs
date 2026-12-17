@@ -58,19 +58,20 @@ describe('the logic', () => {
 	test('every field, a spec or not; `ignored` is the CLI\'s; `now` says what is on', () => {
 		const widgets = buttonsFor(
 			[
-				{ field: 'a', spec: null, states: [true], color: '#111111', state_colors: {}, ignored: false, y: 0 },
-				{ field: 'b', spec: spec('b', { verb: 'start' }), states: [], color: '#222222', state_colors: {}, ignored: true, y: 0 },
-				{ field: 'c', spec: spec('c', { verb: 'switch' }), states: ['x'], color: '#333333', state_colors: { x: '#444444' }, ignored: false, y: 0 },
-				{ field: 'd', spec: spec('d', { verb: 'occur', symbol: '☕' }), states: [], color: '#555555', state_colors: {}, ignored: false, y: 1 }
+				{ field: 'a', spec: null, states: [true], color: '#111111', state_colors: {}, symbol: '▬', ignored: false, y: 0 },
+				{ field: 'b', spec: spec('b', { verb: 'start' }), states: [], color: '#222222', state_colors: {}, symbol: '▬', ignored: true, y: 0 },
+				{ field: 'c', spec: spec('c', { verb: 'switch' }), states: ['x'], color: '#333333', state_colors: { x: '#444444' }, symbol: '▨', ignored: false, y: 0 },
+				{ field: 'd', spec: spec('d', { verb: 'occur', symbol: '☕' }), states: [], color: '#555555', state_colors: {}, symbol: '☕', ignored: false, y: 1 }
 			],
 			// `now --json`'s active rows, which are only ever the truthy ones:
 			// a field it does not name — `a` — is off.
 			[{ field: 'b', state: true }, { field: 'c', state: 'x' }]
 		);
 		assert.deepEqual(widgets.map((w) => [w.field, w.shape.kind, w.ignored, w.current, w.glyph]), [
-			['a', 'on/off', false, undefined, undefined],
-			['b', 'on/off', true, true, undefined],
-			['c', 'change', false, 'x', undefined],
+			// The glyph is the CLI's `symbol`, its kind's where the spec sets none (da_2phqitig).
+			['a', 'on/off', false, undefined, '▬'],
+			['b', 'on/off', true, true, '▬'],
+			['c', 'change', false, 'x', '▨'],
 			['d', 'moment', false, undefined, '☕']
 		]);
 	});
@@ -266,8 +267,8 @@ describe('the logic', () => {
 	test('a point is an outline with its mark; a block fills while on; a switch takes its state colour inside the field outline; a filled label is always the fill’s ink', () => {
 		const w = (shape, rest = {}) => ({ field: 'f', shape, tracked: true, color: '#7c7cff', stateColors: {}, ...rest });
 		// da-h2io6: empty, the name in the app's ink, and beside it the mark
-		// an occur of it draws — the CLI's dot, or the spec's glyph.
-		assert.deepEqual(lookOf(w({ kind: 'moment' }, { color: '#ffff00' })), { fill: null, line: '#ffff00', text: 'var(--ink)', label: 'f', glyph: '●' });
+		// an occur of it draws — the CLI's symbol, the kind's dot where none is set.
+		assert.deepEqual(lookOf(w({ kind: 'moment' }, { color: '#ffff00', glyph: '●' })), { fill: null, line: '#ffff00', text: 'var(--ink)', label: 'f', glyph: '●' });
 		assert.equal(lookOf(w({ kind: 'moment' }, { glyph: '☕' })).glyph, '☕');
 		assert.equal(lookOf(w({ kind: 'moment' }, { color: '#ffff00', current: 'x' })).fill, null, 'never coloured by a state');
 		assert.equal(lookOf(w({ kind: 'on/off' })).glyph, undefined, 'a point\'s alone');
