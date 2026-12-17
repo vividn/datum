@@ -154,7 +154,7 @@ describe('parseShard', () => {
 	});
 });
 
-// The retry (da-8bmqe), through the real runner: a temp dir holding a file
+// The retry (da-8bmqe, da_bop9hspo), through the real runner: a temp dir holding a file
 // that fails once and then passes, and one that always fails.
 
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
@@ -164,11 +164,12 @@ import { spawnSync } from 'node:child_process';
 
 /** `scripts/test.mjs` run over `files` alone; cut, with no exit code, a minute on. */
 const runner = new URL('../scripts/test.mjs', import.meta.url).pathname;
-const suite = (files, retry, extra = {}) => {
+const suite = (files, flakes, extra = {}) => {
 	const dir = mkdtempSync(join(tmpdir(), 'datum-retry-'));
 	mkdirSync(join(dir, 'tests'));
 	for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, 'tests', name), body);
-	const env = { ...process.env, DATUM_TEST_RETRY: retry, DATUM_TEST_CONCURRENCY: '1', ...extra };
+	writeFileSync(join(dir, 'known-flakes.txt'), flakes);
+	const env = { ...process.env, DATUM_KNOWN_FLAKES: join(dir, 'known-flakes.txt'), DATUM_TEST_CONCURRENCY: '1', ...extra };
 	delete env.NODE_TEST_CONTEXT; // or the child reports to this runner instead of running
 	// The run this file is in sets its own: testmap.yml's `DATUM_TEST_BAIL=0` ran
 	// last.test.mjs past the three (da-c8ypa), and its `DATUM_TEST_RECORD=1`
@@ -317,7 +318,7 @@ test('passes', () => {
 	assert.ok(Date.now() - t0 < 25_000, `ended ${Date.now() - t0} ms on, not when the held stdout let go`);
 });
 
-describe('DATUM_TEST_RETRY', () => {
+describe('every failed file is retried once (scripts/known-flakes.txt)', () => {
 	const once = `import test from 'node:test';
 import { existsSync, writeFileSync } from 'node:fs';
 const mark = new URL(import.meta.url + '.ran');
@@ -331,36 +332,33 @@ test('fails the first time', () => {
 test('fails', () => { throw new Error('always'); });
 `;
 
-	test('a listed file that fails once is retried, and the suite passes', () => {
-		const { code, out } = suite({ 'flaky.test.mjs': once }, 'tests/flaky.test.mjs=da-x');
-		assert.match(out, /^RETRIED web\/tests\/flaky\.test\.mjs \(da-x\): first run failed, retry passed$/m);
+	test('a listed file that fails once is retried, logged, and the suite passes', () => {
+		const { code, out } = suite({ 'flaky.test.mjs': once }, '# a comment\nweb/tests/flaky.test.mjs:3 da-x\nsome::rust_test da-y\n');
+		assert.match(out, /^::warning::RETRIED web\/tests\/flaky\.test\.mjs \(da-x\)( in run \d+)?: failed once, passed its retry$/m);
 		assert.match(out, /^ +[\d.]+ s ↻ tests\/flaky\.test\.mjs$/m); // the tail says it healed, not ✗
 		assert.equal(code, 0, out);
 	});
 
-	test('a listed file whose retry fails is red, and says so', () => {
-		const { code, out } = suite({ 'flaky.test.mjs': always }, 'tests/flaky.test.mjs=da-x');
-		assert.match(out, /^RETRIED web\/tests\/flaky\.test\.mjs \(da-x\): first run failed, retry failed$/m);
+	test('an unlisted file that fails once is retried, marked flaky, and the suite stays red', () => {
+		const { code, out } = suite({ 'flaky.test.mjs': once, 'other.test.mjs': once }, 'web/tests/other.test.mjs da-x\n');
+		assert.match(out, /^flaky, unlisted: web\/tests\/flaky\.test\.mjs /m);
+		assert.match(out, /^::warning::RETRIED web\/tests\/other\.test\.mjs \(da-x\)/m);
 		assert.equal(code, 1, out);
 	});
 
-	test('an unlisted failing file is never retried', () => {
-		const { code, out } = suite({ 'flaky.test.mjs': once, 'other.test.mjs': once }, 'tests/other.test.mjs=da-x');
-		assert.doesNotMatch(out, /RETRIED web\/tests\/flaky/);
-		assert.match(out, /^RETRIED web\/tests\/other\.test\.mjs \(da-x\): first run failed, retry passed$/m);
-		assert.equal(code, 1, out);
+	test('a known-flakes line with no issue is refused', () => {
+		const { code, out } = suite({ 'flaky.test.mjs': once }, 'web/tests/flaky.test.mjs\n');
+		assert.match(out, /wants '<test> <issue>' lines; got: web\/tests\/flaky\.test\.mjs/);
+		assert.notEqual(code, 0, out);
 	});
 
-	test('a name that is not a test file is refused, not ignored', () => {
-		for (const retry of ['tests/gone.test.mjs=da-x', 'tests/flaky.test.mjs']) {
-			const { code, out } = suite({ 'flaky.test.mjs': once }, retry);
-			assert.match(out, /DATUM_TEST_RETRY wants tests\/<file>=<bead> naming a file this run has; got /, retry);
-			assert.notEqual(code, 0, retry);
+	test('a file that fails its retry too is red, listed or not', () => {
+		for (const flakes of ['web/tests/flaky.test.mjs da-x\n', '']) {
+			const { code, out } = suite({ 'flaky.test.mjs': always }, flakes);
+			assert.match(out, /^test: web\/tests\/flaky\.test\.mjs failed its retry too$/m);
+			assert.doesNotMatch(out, /RETRIED|flaky, unlisted/);
+			assert.equal(code, 1, out);
 		}
-		// A DEBUG file is a test file, but CI never runs it, so it is never retried.
-		const { code, out } = suite({ 'debug-x.test.mjs': once }, 'tests/debug-x.test.mjs=da-x', { CI: '1', DATUM_TEST_DEBUG: '' });
-		assert.match(out, /DATUM_TEST_RETRY wants .* got tests\/debug-x\.test\.mjs=da-x/);
-		assert.notEqual(code, 0);
 	});
 
 	// da-e0gtq: a PR's selection. Not passed on, or a run THIS file starts

@@ -1038,6 +1038,11 @@ lies ahead of now or behind it by the hour CI runs at, and an entry ahead echoes
 10:00`; a test whose clock is the point sets the variable to `0` and holds the hour itself (`future_echo.rs`).
 A bare `-y` (no `-t`) is a full-day entry: a second `occur f -y` is the same entry, NODIFF, so give each its own `-t`.
 
+CI is four jobs in `ci.yml`: a gate, then `CI (cargo)` and `CI (web)` side by side, each rerun alone, then
+`CI (cargo + web)`, the verdict the merge gate reads. Every failed test is retried once in its job; a retry that
+passes is green only for a test `scripts/known-flakes.txt` lists (`RETRIED <test> (<issue>)`), and any other stays
+red, marked `flaky, unlisted: <test>` (da_bop9hspo).
+
 A datum-cli test spawns the binary through `common::datum()`, never a bare `Command::new`: it sets a scratch HOME,
 one per test, and unsets DATUM_DB and the other dirs that would reach the runner's own files
 (`every_spawn_has_a_scratch_home`, da_3gbkx9tn).

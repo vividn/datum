@@ -99,12 +99,14 @@
 // named — vividn, 2026-09-24: "they are not important in userland". Locally,
 // or with `DATUM_TEST_DEBUG=1`, they run.
 //
-// RETRY ONCE, FOR NAMED FILES ONLY (da-8bmqe). `DATUM_TEST_RETRY` lists
-// `tests/<file>=<bead>` pairs: a listed file that fails is run once more
-// after the suite, and a retry that passes clears it. Its failure does not
-// count toward the fail-fast three. Every retry is logged as `RETRIED
-// web/tests/<file> (<bead>): …`, and an unlisted file is never retried. The
-// list lives in ci.yml, beside the beads whose fixes take each file off it.
+// EVERY FAILED FILE IS RETRIED ONCE, NEVER SILENTLY (da_bop9hspo). A file
+// that fails is run once more after the suite. One the known-flakes file
+// lists (`scripts/known-flakes.txt`, or `DATUM_KNOWN_FLAKES`: `<test> <issue>`
+// lines, a web test as `web/tests/<file>` with or without its `:line`) that
+// passes its retry is logged `::warning::RETRIED web/tests/<file>
+// (<issue>)`, leaving the run green; any other is logged `flaky, unlisted: web/tests/<file>` and
+// the run stays red. A listed file's failure does not count toward the
+// fail-fast three. A file whose retry fails is red as before.
 //
 // ONLY THE FILES A CHANGE REACHES, ON A PR (da-e0gtq). `DATUM_TEST_ONLY`
 // names a file listing test files, one per line — `testmap.mjs select`'s
@@ -226,14 +228,11 @@ const debug = (f) => /^tests\/debug[^/]*\.test\.mjs$/.test(f);
 const skipDebug = process.env.CI && process.env.DATUM_TEST_DEBUG !== '1';
 const all = skipDebug ? listed.filter((f) => !debug(f)) : listed;
 if (skipDebug) console.log(`test: skipped under CI (DEBUG widgets): ${listed.filter(debug).join(' ')}`);
-const retry = new Map(
-	(process.env.DATUM_TEST_RETRY ?? '')
-		.split(/\s+/)
-		.filter(Boolean)
-		.map((p) => p.split('='))
-);
-// `all`, not `listed`: a DEBUG file skipped under CI would never be retried.
-for (const [f, bead] of retry) if (!all.includes(f) || !bead) throw new Error(`DATUM_TEST_RETRY wants tests/<file>=<bead> naming a file this run has; got ${f}=${bead ?? ''}`);
+const flakesFile = process.env.DATUM_KNOWN_FLAKES || fileURLToPath(new URL('../../scripts/known-flakes.txt', import.meta.url));
+// `<test> <issue>`, the rule scripts/nextest-retry.sh holds the file to as well.
+const flakes = readFileSync(flakesFile, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => l.split(/\s+/));
+for (const l of flakes) if (l.length !== 2) throw new Error(`${flakesFile} wants '<test> <issue>' lines; got: ${l.join(' ')}`);
+const retry = new Map(flakes.filter(([t]) => t.startsWith('web/tests/')).map(([t, issue]) => [t.slice('web/'.length).split(':')[0], issue]));
 const record = new URL('durations.json', import.meta.url);
 const known = JSON.parse(readFileSync(record, 'utf8'));
 const onlyList = process.env.DATUM_TEST_ONLY;
@@ -378,7 +377,7 @@ out.on('end', async () => {
 	}
 	const red = Object.keys(took).filter((f) => !took[f].passed);
 	if (!notRun && !missing.length) {
-		for (const f of red.filter((f) => retry.has(f))) {
+		for (const f of red) {
 			let passed = false;
 			let whole = false;
 			const again = run({ files: [f], timeout: 300_000, forceExit: true, execArgv, testNamePatterns });
@@ -387,10 +386,12 @@ out.on('end', async () => {
 				else whole = true;
 			});
 			for await (const chunk of again.compose(reporter())) process.stdout.write(chunk);
-			console.log(`RETRIED web/${f} (${retry.get(f)}): first run failed, retry ${passed ? 'passed' : 'failed'}`);
+			if (!passed) console.log(`test: web/${f} failed its retry too`);
+			else if (retry.has(f)) console.log(`::warning::RETRIED web/${f} (${retry.get(f)})${process.env.GITHUB_RUN_NUMBER ? ` in run ${process.env.GITHUB_RUN_NUMBER}` : ''}: failed once, passed its retry`);
+			else console.log(`flaky, unlisted: web/${f} (failed once, passed its retry; not in ${relative(process.cwd(), flakesFile)}, so this run stays red)`);
 			if (passed) healed.add(f);
 		}
-		if (red.length && healed.size === red.length) process.exitCode = 0;
+		if (red.length && red.every((f) => healed.has(f) && retry.has(f))) process.exitCode = 0;
 	}
 	const ran = Object.entries(took).sort(([, a], [, b]) => b.duration_ms - a.duration_ms);
 	console.log(`test: ${ran.length} files, slowest first (✗ failed or cut, ↻ failed and then passed its retry):`);

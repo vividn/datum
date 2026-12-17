@@ -29,10 +29,10 @@
 # web suite runs four files for every five cores, held to 4, 8 on the staging
 # ship (see `pnpm test`).
 #
-# One job, sequential steps, on purpose: one job keeps the two memory peaks
-# (linking the workspace's test binaries; the browser suite) from ever
-# overlapping. Heavy steps run under /usr/bin/time -v so max RSS and wall time
-# land in the log — those numbers are what sizes each step to its box.
+# Cargo and web are jobs of their own since da_bop9hspo, each on its own ship,
+# so the two memory peaks (linking the workspace's test binaries; the browser
+# suite) still never share a box. Heavy steps run under /usr/bin/time -v so
+# max RSS and wall time land in the log — those numbers are what sizes each step to its box.
 name: CI
 
 on:
@@ -111,8 +111,19 @@ env:
   # build peaked at 1.2 GB max RSS (run 7051), a fraction of either ship.
 
 jobs:
-  ci:
-    name: CI (cargo + web)
+  # THREE JOBS AND A VERDICT (da_bop9hspo, vividn 2026-12-17: «breaking it down
+  # and being able to run them in parallel seems nice regardless, and being able
+  # to target reruns sounds good»). The gate decides, in a minute and with no
+  # build, whether and what this run tests; cargo and web then run side by side,
+  # each on a ship of its own, so a red one is rerun alone; and the last job,
+  # named as the one job was, is green only when both are, so the merge gate's
+  # required context is unchanged. Each failed test is retried once in its job,
+  # and only scripts/known-flakes.txt turns a retry green (scripts/nextest-retry.sh,
+  # web/scripts/test.mjs). The cost: a cargo failure no longer spares the web
+  # ship (da-9qm64's fail-fast), and the web job builds the CLI it captures and
+  # pairs with itself.
+  gate:
+    name: CI (gate)
     # A push to an integration branch, and a sync of one, are the `integration`
     # job's alone. A draft PR runs neither (see `on`).
     if: (github.event_name != 'push' || !startsWith(github.ref_name, 'integration/')) && (github.event_name != 'workflow_dispatch' || !startsWith(github.ref_name, 'sync/integration/')) && !github.event.pull_request.draft
@@ -122,11 +133,21 @@ jobs:
     # cancelled itself at the step below (run 2169: ~27 min waiting, then
     # that). Now it starts on the tip and finishes, and the runs queued behind
     # it cancel in seconds. With no runner carrying that label, a staging run
-    # waits forever.
-    runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/staging' && 'staging' || 'ubuntu-latest' }}
-    # At 3 threads and 4 files a run took 25 min on the staging ship and 31 on
-    # a PR ship (runs 7051, 7045). The runner's own cap is 3 h.
-    timeout-minutes: 150
+    # waits forever. That is cargo's and web's runner; this light job and the
+    # verdict run on ubuntu-latest (16 ships), never holding a 16-core staging
+    # ship, which takes one job at a time (the mayor, 2026-12-17: staging's
+    # max is the ships cargo and web need side by side, 2).
+    runs-on: ubuntu-latest
+    # The supersede step below waits ten minutes for the runner to kill it.
+    timeout-minutes: 30
+    # TRAIN=1 skips cargo and web, and the verdict is green; WEB and CRATES say
+    # what the web job tests; BASE_SHA is the base a PR was merged with.
+    outputs:
+      train: ${{ steps.out.outputs.train }}
+      web: ${{ steps.out.outputs.web }}
+      crates: ${{ steps.out.outputs.crates }}
+      base_sha: ${{ steps.out.outputs.base_sha }}
+      base_words: ${{ steps.out.outputs.base_words }}
     steps:
       # A push to main whose COMMIT a green ci.yml run already tested ends GREEN
       # here (da-7wmzo). Under the integration branch (ct-0eyz) cantown-bot
@@ -156,7 +177,7 @@ jobs:
             { echo "::warning::$url did not answer a run list; verifying ${{ github.sha }} in full"; exit 0; }
           if [ -n "$found" ]; then
             echo "TRAIN=1" >> "$GITHUB_ENV"
-            echo "inherited, every later step skipped: $found"
+            echo "inherited, cargo and web skipped: $found"
           else
             echo "no green ci.yml push or dispatched run on ${{ github.sha }}"
           fi
@@ -171,8 +192,8 @@ jobs:
       # `ci/train` success on main's commit (cantown ct-gvou) — AFTER the merge
       # push, so this polls for ~30 s. Only cantown-bot's counts: anyone with
       # write can post a status. Found, TRAIN=1 skips every later step (each
-      # tests `env.TRAIN != '1'`, which an unset TRAIN passes; the web chain
-      # needs WEB, set only by a gated step), so the job ends green — never a
+      # tests `env.TRAIN != '1'`, which an unset TRAIN passes), and the gate's
+      # `train` output skips the cargo and web jobs, so the verdict ends green — never a
       # cancel, which the forge maps to failure. Absent or unreadable — a
       # direct merge carries none — the run goes on in full.
       - name: Inherit the merge train's verdict for this tree
@@ -188,7 +209,7 @@ jobs:
               node -e 'const s = JSON.parse(require("fs").readFileSync(0)).find(s => s.context === "ci/train" && s.status === "success" && s.creator?.login === "cantown-bot"); if (s) console.log(s.description, s.target_url)' 2>/dev/null)
             if [ -n "$found" ]; then
               echo "TRAIN=1" >> "$GITHUB_ENV"
-              echo "inherited, every later step skipped: $found"
+              echo "inherited, cargo and web skipped: $found"
               exit 0
             fi
             [ "$i" = 7 ] || sleep 5
@@ -237,7 +258,7 @@ jobs:
 
       # A PR into a branch the integration permit lists runs the `integration`
       # job below instead (da-44xpb), so this one sets the same TRAIN=1 as an
-      # inherited verdict: every later step skips and the job ends green, with
+      # inherited verdict: cargo and web skip and the verdict is green, with
       # nothing judged. The full suites run once, on the epic's PR into staging.
       - name: Is the base an integration branch?
         if: env.TRAIN != '1' && github.event_name == 'pull_request'
@@ -246,7 +267,7 @@ jobs:
         run: |
           if python3 scripts/integration-permit.py "$BASE"; then
             echo "TRAIN=1" >> "$GITHUB_ENV"
-            echo "every later step skipped: CI (integration) is this PR's verdict"
+            echo "cargo and web skipped: CI (integration) is this PR's verdict"
           fi
 
       # A PR whose every changed file is under crates/, docs, markdown or
@@ -321,7 +342,7 @@ jobs:
       # breakage not its own until someone ran it again. A PR cut from a commit
       # past that one keeps its own fork point, which it carries anyway. A
       # verdict is (head, base@sha): this logs the newest base commit in the
-      # tree tested and the last step posts it as a `ci/base` status on the
+      # tree tested and the verdict job posts it as a `ci/base` status on the
       # head. A conflict is the one case for a rebase (ct-tahc), and the status
       # says so. It narrows the window, it does not close it: something can
       # still land on the base after this run and before the merge.
@@ -345,8 +366,37 @@ jobs:
           echo "BASE_SHA=$sha" >> "$GITHUB_ENV"
           echo "testing ${{ github.event.pull_request.head.sha }} merged with $BASE at $sha"
 
+      - name: Hand the decisions to the jobs after this one
+        id: out
+        if: always()
+        run: |
+          { echo "train=${TRAIN:-}"; echo "web=${WEB:-}"; echo "crates=${CRATES:-}"
+            echo "base_sha=${BASE_SHA:-}"; echo "base_words=${BASE_WORDS:-}"; } | tee -a "$GITHUB_OUTPUT"
+
+  cargo:
+    name: CI (cargo)
+    needs: gate
+    # Not after a failed or skipped gate (an integration push or sync), as testmap.yml's jobs.
+    if: needs.gate.result == 'success' && needs.gate.outputs.train != '1'
+    runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/staging' && 'staging' || 'ubuntu-latest' }}
+    timeout-minutes: 150
+    env:
+      BASE_SHA: ${{ needs.gate.outputs.base_sha }}
+    steps:
+      - uses: https://github.com/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # The tree the gate tested: the PR merged with the base it chose.
+      - name: Merge the PR with the base the gate chose
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git fetch -q --no-tags --unshallow origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
+          git -c user.name=ci -c user.email=ci@localhost merge -q --no-edit "$BASE_SHA"
+          echo "testing ${{ github.event.pull_request.head.sha }} merged with $BASE at $BASE_SHA"
+
       - name: System tools the image lacks (time, for max RSS per step)
-        if: env.TRAIN != '1'
         run: apt-get update -qq && apt-get install -y -qq --no-install-recommends time >/dev/null && /usr/bin/time --version 2>&1 | head -1
 
       # rust-toolchain.toml is the ONE place the version lives (channel,
@@ -362,7 +412,6 @@ jobs:
       # installer only when rustup does not run, and `toolchain install` is a
       # no-op once rust-toolchain.toml's toolchain is there.
       - name: Install rustup and the pinned toolchain
-        if: env.TRAIN != '1'
         run: |
           set -euo pipefail
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
@@ -382,7 +431,6 @@ jobs:
       # scripts/install-nextest.sh says how; testmap.yml and the integration
       # job run it too.
       - name: Install cargo-nextest (prebuilt)
-        if: env.TRAIN != '1'
         run: |
           set -euo pipefail
           exec 9>"$HOME/.cargo/.ci-install.lock" && flock 9
@@ -399,7 +447,7 @@ jobs:
       # push runs everything: staging's full run is what main is promoted
       # on. The doc tests and the lint gates always run in full.
       - name: Which Rust tests can this change reach?
-        if: env.TRAIN != '1' && github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.base_ref }}
         run: |
@@ -413,28 +461,16 @@ jobs:
 
       # ── the Rust battery, in scripts/check.sh's order ─────────────────────
       - name: cargo fmt --all -- --check
-        if: env.TRAIN != '1'
         run: cargo fmt --all -- --check
 
       - name: cargo clippy --workspace --all-targets -- -D warnings
-        if: env.TRAIN != '1'
         run: /usr/bin/time -v cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: cargo build --workspace --all-targets
-        if: env.TRAIN != '1'
         run: /usr/bin/time -v cargo build --locked --workspace --all-targets
 
+      # Each failed test retried once; scripts/known-flakes.txt says which retry may pass green (scripts/nextest-retry.sh).
       - name: cargo nextest run --workspace
-        if: env.TRAIN != '1'
-        env:
-          # Known flaky Rust tests get ONE retry, nextest's own, logged as
-          # `RETRIED <test> (<bead>): …`; no other test is ever retried
-          # (da-4q1wa, scripts/nextest-retry.sh). The rule is the web list's
-          # (DATUM_TEST_RETRY, da-8bmqe): an entry needs evidence that the TEST
-          # is at fault, not the diff, names its bead, and comes off when that
-          # bead's fix lands. One `<test> (<bead>)` line each, the test named
-          # as nextest names it, module path and all.
-          DATUM_CARGO_RETRY: |
         run: |
           set -euo pipefail
           run=(scripts/nextest-retry.sh /usr/bin/time -v cargo nextest run --locked --workspace --no-fail-fast --test-threads num-cpus --no-tests=pass)
@@ -445,14 +481,12 @@ jobs:
           else echo "no test reaches this change"; fi
 
       - name: cargo test --workspace --doc
-        if: env.TRAIN != '1'
         run: /usr/bin/time -v cargo test --locked --workspace --doc
 
       - name: cargo nextest run --features e2e-full (the full cohort, da-1wat)
-        if: env.TRAIN != '1'
         run: |
           set -euo pipefail
-          run=(/usr/bin/time -v cargo nextest run --locked -p datum-commands --test e2e --features e2e-full --no-fail-fast --test-threads num-cpus --no-tests=pass)
+          run=(scripts/nextest-retry.sh /usr/bin/time -v cargo nextest run --locked -p datum-commands --test e2e --features e2e-full --no-fail-fast --test-threads num-cpus --no-tests=pass)
           if [ -z "${TESTS:-}" ] || [ -e "$TESTS/FULL" ]; then "${run[@]}"
           elif [ -s "$TESTS/e2e-full.tests" ] || [ -s "$TESTS/new.tests" ]; then
             mapfile -t names < "$TESTS/e2e-full.tests"; mapfile -t new < "$TESTS/new.tests"
@@ -460,22 +494,66 @@ jobs:
           else echo "no test reaches this change"; fi
 
       - name: cargo xtask check lint (the honesty gates, da-8y2q.7)
-        if: env.TRAIN != '1'
         run: cargo run --locked -q -p xtask -- check lint
 
-      # A red step above SKIPS the web suite (da-9qm64). Until then the web
-      # chain ran after a cargo failure (da-vnebg: skipped reads as judged, and
-      # the web result at that commit would not exist), which held a lane ~40
-      # minutes for a run that was already red. vividn, 2026-09-24: «for
-      # blocking CI do we have some sort of fail-fast option so that the CI
-      # bails early rather than blocking a lane when it is going to fail
-      # anyway?», then «yes both of the options for failing faster sound
-      # good». da-vnebg's concern stays answered by a warning instead: the
-      # step before the web chain says plainly that the web was NOT judged.
-      # An `if:` with no status function means `success() && …`; the web
-      # steps still test the step before them because a SKIPPED step (WEB=0)
-      # is not a failure, and `success()` alone would run them.
+  web:
+    name: CI (web)
+    needs: gate
+    # Not after a failed or skipped gate (an integration push or sync), as testmap.yml's jobs.
+    if: needs.gate.result == 'success' && needs.gate.outputs.train != '1'
+    runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/staging' && 'staging' || 'ubuntu-latest' }}
+    timeout-minutes: 150
+    env:
+      WEB: ${{ needs.gate.outputs.web }}
+      CRATES: ${{ needs.gate.outputs.crates }}
+      BASE_SHA: ${{ needs.gate.outputs.base_sha }}
+    steps:
+      - uses: https://github.com/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # The tree the gate tested: the PR merged with the base it chose.
+      - name: Merge the PR with the base the gate chose
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git fetch -q --no-tags --unshallow origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
+          git -c user.name=ci -c user.email=ci@localhost merge -q --no-edit "$BASE_SHA"
+          echo "testing ${{ github.event.pull_request.head.sha }} merged with $BASE at $BASE_SHA"
+
+      - name: System tools the image lacks (time, for max RSS per step)
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends time >/dev/null && /usr/bin/time --version 2>&1 | head -1
+
+      # rust-toolchain.toml is the ONE place the version lives (channel,
+      # profile, components, wasm32-unknown-unknown). rustup with no default
+      # toolchain, then the bare install that reads the file — exactly the
+      # GitHub workflow's step, minus the runner's preinstalled rustup.
       #
+      # The runner shares /root/.cargo between concurrent jobs (da-nmf83), so
+      # an install here rewrites binaries another job may be running: job 1100
+      # (09-25) died on `cargo-nextest … Text file busy`, job 1470 (09-26) on
+      # `/root/.cargo/bin/rustup: Text file busy`. So every install takes
+      # .ci-install.lock (wasm.yml's too), and runs only when missing: the
+      # installer only when rustup does not run, and `toolchain install` is a
+      # no-op once rust-toolchain.toml's toolchain is there.
+      - name: Install rustup and the pinned toolchain
+        run: |
+          set -euo pipefail
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:$PATH"
+          mkdir -p "$HOME/.cargo" && exec 9>"$HOME/.cargo/.ci-install.lock" && flock 9
+          RUSTUP_AUTO_INSTALL=0 rustup --version >/dev/null 2>&1 ||
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none --profile minimal --no-modify-path
+          rustup toolchain install --no-self-update
+          rustup target add wasm32-wasip1
+          rustc --version && cargo --version
+
+      # The native datum the fixture capture, the version check and the sync
+      # tests run (web/tests/support/sync.mjs), which the cargo job builds on
+      # a ship of its own.
+      - name: cargo build -p datum-cli
+        run: /usr/bin/time -v cargo build --locked -p datum-cli
+
       # node 24 for the two capture scripts and the web suite: node 22's
       # `run()` cuts a whole FILE at test.mjs's 300 s budget, node 24's each
       # test, as test.mjs says (da-l5k9e). GitHub's job
@@ -483,7 +561,6 @@ jobs:
       # `cache:` — a cache that fails must not fail the gate.
       - uses: https://github.com/actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         id: node
-        if: env.TRAIN != '1'
         with:
           node-version: 24
 
@@ -527,7 +604,6 @@ jobs:
       # Same gate as GitHub's build-and-test: the committed CLI-parity
       # fixtures are re-captured from target/debug/datum and must not move.
       - name: Re-capture the CLI-parity fixtures and compare with the committed copy
-        if: env.TRAIN != '1'
         run: |
           set -euo pipefail
           git ls-files --error-unmatch web/tests/fixtures/cli-parity.json >/dev/null
@@ -541,7 +617,6 @@ jobs:
       # The CLI's build.rs and the web's build-id.mjs spell one version: the two
       # must name this checkout alike (da-cv118).
       - name: The CLI and datum.day give the same version for this checkout
-        if: env.TRAIN != '1'
         run: |
           cli=$(target/debug/datum --version); web=$(node web/scripts/build-id.mjs)
           echo "cli: $cli"; echo "web: $web"
@@ -724,29 +799,41 @@ jobs:
           # (da-isvl4): the selection writes SWEEP, and the step above sets
           # DATUM_TEST_SWEEP=1, which taps.mjs reads over this.
           DATUM_TEST_PR: ${{ github.event_name == 'pull_request' && '1' || '' }}
-          # Known flakes get ONE retry, logged as `RETRIED web/tests/<file>
-          # (<bead>): …`; no other file is ever retried (da-8bmqe). An entry
-          # needs evidence that the TEST is at fault, not the diff: a red on a
-          # staging run, or reds on three or more PRs whose diffs can't reach
-          # the test. Each entry names its bead, and comes off when that
-          # bead's fix lands. (daystrip-height, daystrip: the second kind,
-          # 2026-10-15.) It is one `tests/<file>=<bead>` line appended at the
-          # list's end (under `>-`), and taking it off is part of that bead's
-          # acceptance: a retry left behind a closed bead hides any regression
-          # in exactly that file (da-pzq4s emptied three, da-ehpe5 and
-          # da-i1ok's).
-          DATUM_TEST_RETRY: ""
+
+  # The verdict, under the name the one job had, so the required context the
+  # merge gate reads is unchanged: green when the gate passed and cargo and web
+  # each passed or were skipped by it (an inherited verdict, an integration
+  # base, an edit of a tested head). In a cancelled run this job does not
+  # run (`!cancelled()`), so it posts no ci/base, and the forge shows the context
+  # as it maps a cancel, a failure, never green.
+  ci:
+    name: CI (cargo + web)
+    needs: [gate, cargo, web]
+    if: ${{ !cancelled() && (github.event_name != 'push' || !startsWith(github.ref_name, 'integration/')) && (github.event_name != 'workflow_dispatch' || !startsWith(github.ref_name, 'sync/integration/')) && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Gate, cargo and web all passed
+        env:
+          GATE: ${{ needs.gate.result }}
+          CARGO: ${{ needs.cargo.result }}
+          WEB: ${{ needs.web.result }}
+        run: |
+          echo "gate $GATE, cargo $CARGO, web $WEB"
+          [ "$GATE" = success ] && [[ $CARGO =~ ^(success|skipped)$ ]] && [[ $WEB =~ ^(success|skipped)$ ]]
 
       # A PR's verdict names the base it was reached on (da-kz73u): the forge's
       # own status says only pass or fail, at the head. Mirrors the job's
       # outcome, so it never turns a red run green or a green one red.
       - name: Post the base this verdict was reached on
-        if: always() && env.BASE_SHA != ''
+        if: always() && needs.gate.outputs.base_sha != ''
         env:
           TOKEN: ${{ github.token }}
           SERVER: ${{ github.server_url }}
           STATE: ${{ job.status }}
           BASE: ${{ github.base_ref }}
+          BASE_SHA: ${{ needs.gate.outputs.base_sha }}
+          BASE_WORDS: ${{ needs.gate.outputs.base_words }}
         run: |
           case "$STATE" in success|failure) ;; *) echo "job $STATE: no status posted"; exit 0 ;; esac
           printf '{"state":"%s","context":"ci/base","description":"%s with %s@%s","target_url":"%s"}' \
@@ -887,8 +974,8 @@ jobs:
           cargo run --locked -q -p xtask -- testmap select "$map" "$DIFF" "$sel" ||
             { mkdir -p "$sel"; echo "the selection failed" > "$sel/FULL"; echo "::warning::the selection failed: every test runs"; }
           for cohort in workspace e2e-full; do
-            run=(cargo nextest run --locked --workspace --no-fail-fast --test-threads num-cpus --no-tests=pass)
-            [ "$cohort" = workspace ] || run=(cargo nextest run --locked -p datum-commands --test e2e --features e2e-full --no-fail-fast --test-threads num-cpus --no-tests=pass)
+            run=(scripts/nextest-retry.sh cargo nextest run --locked --workspace --no-fail-fast --test-threads num-cpus --no-tests=pass)
+            [ "$cohort" = workspace ] || run=(scripts/nextest-retry.sh cargo nextest run --locked -p datum-commands --test e2e --features e2e-full --no-fail-fast --test-threads num-cpus --no-tests=pass)
             if [ -e "$sel/FULL" ]; then "${run[@]}"
             elif [ -s "$sel/$cohort.tests" ] || [ -s "$sel/new.tests" ]; then
               mapfile -t names < "$sel/$cohort.tests"; mapfile -t new < "$sel/new.tests"

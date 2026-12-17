@@ -1,60 +1,49 @@
 #!/usr/bin/env bash
-# RETRY ONCE, FOR NAMED RUST TESTS ONLY (da-4q1wa): the cargo side of
-# da-8bmqe's web list. `DATUM_CARGO_RETRY` holds `<test> (<bead>)` lines
-# (ci.yml). This runs the `cargo nextest run …` it is given with each listed
-# test allowed ONE retry, nextest's own, set by a tool config, and after it
-# prints `RETRIED <test> (<bead>): retry passed|failed; first run: <its
-# panic>` for each listed test that failed once. An unlisted test is never
-# retried, and a listed one failing twice fails the run as before. The exit
-# status is nextest's.
+# EVERY FAILED RUST TEST RETRIED ONCE, NEVER SILENTLY (da_bop9hspo). Runs the
+# `cargo nextest run …` it is given with `--retries 1`, then for each test that
+# failed once and passed its retry (nextest's FLAKY) prints `RETRIED <test>
+# (<issue>)` as a warning when the known-flakes file lists it, or `flaky,
+# unlisted: <test>` and exits 1 when it does not. A test failing twice fails
+# nextest, as before. nextest itself exits 0 on a flake, so this fails closed:
+# a summary counting more flaky tests than FLAKY lines found is red.
 #
-#   DATUM_CARGO_RETRY='my_test (da-x)' scripts/nextest-retry.sh cargo nextest run … [-- …]
+#   [DATUM_KNOWN_FLAKES=<file>] scripts/nextest-retry.sh cargo nextest run … [-- …]
 set -uo pipefail
-
-names=() beads=() filter=
-while read -r line; do
-    [ -n "$line" ] || continue
-    [[ $line =~ ^([A-Za-z0-9_:]+)\ \(([a-z]+-[a-z0-9.]+)\)$ ]] ||
-        { echo "DATUM_CARGO_RETRY wants '<test> (<bead>)' lines; got: $line" >&2; exit 2; }
-    names+=("${BASH_REMATCH[1]}") beads+=("${BASH_REMATCH[2]}")
-    filter+="${filter:+ | }test(=${BASH_REMATCH[1]})"
-done <<< "${DATUM_CARGO_RETRY:-}"
-[ ${#names[@]} -gt 0 ] || exec "$@"
-
-# A name is nextest's, module path and all (`sync_net::…` in datum-cli's
-# `main`): one matching no test would retry nothing, silently.
-known=$(cargo nextest list --locked --workspace --color never --message-format oneline -E "$filter") || exit
-for t in "${names[@]}"; do
-    grep -q " $t\$" <<< "$known" || { echo "DATUM_CARGO_RETRY names $t, which is no test in the workspace" >&2; exit 2; }
-done
-
-dir=$(mktemp -d) && trap 'rm -rf "$dir"' EXIT
-printf "[[profile.default.overrides]]\nfilter = '%s'\nretries = 1\n" "$filter" > "$dir/retry.toml"
-# The flag goes before any `--`, past which the words are the test binary's.
+flakes=${DATUM_KNOWN_FLAKES:-$(dirname "$0")/known-flakes.txt}
+# `<test> <issue>`, the rule web/scripts/test.mjs holds the file to as well.
+bad=$(grep -vnE '^\s*(#|$)' "$flakes" | grep -vE '^[0-9]+:\s*\S+\s+\S+\s*$') &&
+    { echo "$flakes wants '<test> <issue>' lines; got: $bad" >&2; exit 2; }
+log=$(mktemp) && trap 'rm -f "$log"' EXIT
+# The flags go before any `--`, past which the words are the test binary's.
+retry=(--retries 1 --final-status-level flaky)
 args=() put=
 for a in "$@"; do
-    [ -z "$put" ] && [ "$a" = -- ] && args+=(--tool-config-file "datum-ci:$dir/retry.toml") put=1
+    [ -z "$put" ] && [ "$a" = -- ] && args+=("${retry[@]}") put=1
     args+=("$a")
 done
-[ -n "$put" ] || args+=(--tool-config-file "datum-ci:$dir/retry.toml")
-
-"${args[@]}" 2>&1 | tee "$dir/log"
+[ -n "$put" ] || args+=("${retry[@]}")
+"${args[@]}" 2>&1 | tee "$log"
 status=${PIPESTATUS[0]}
-
-# nextest's human output, its colours (CARGO_TERM_COLOR) taken off: `TRY 1
-# FAIL [ 1.2s] (2/4) crate::bin <test>`, the failure's output indented under
-# it, up to the next status line.
-sed 's/\x1b\[[0-9;]*m//g' "$dir/log" > "$dir/plain" && mv "$dir/plain" "$dir/log"
-for i in "${!names[@]}"; do
-    t=${names[$i]}
-    grep -Eq "^ *TRY 1 [A-Z]+ .* $t\$" "$dir/log" || continue
-    if grep -Eq "^ *TRY 2 PASS .* $t\$" "$dir/log"; then how=passed; else how=failed; fi
-    first=$(awk -v t=" $t" '
-        !on && /^ *TRY 1 [A-Z]+ / && substr($0, length($0) - length(t) + 1) == t { on = 1; next }
-        on && (/^ *[A-Z][A-Z0-9 \/]* \[ *[0-9.]+s\]/ || /^─/) { exit }
-        on { sub(/^ +/, ""); if (/panicked at/) p = 1; else if (/^(note: |stack backtrace:)/) p = 0; else if (p && $0 != "") m = m (m ? " / " : "") $0
-             if ($0 != "") { l3 = l2; l2 = l1; l1 = $0 } }
-        END { print (m ? m : l3 (l3 ? " / " : "") l2 (l2 ? " / " : "") l1) }' "$dir/log")
-    echo "RETRIED $t (${beads[$i]}): retry $how; first run: $first"
+# Real nextest 0.9.146: `   FLAKY 2/2 [   0.006s] (3/4) fl m::flaky_a` and the
+# summary `     Summary [   0.014s] 4 tests run: 3 passed (2 flaky), 1 failed`.
+sed -i 's/\x1b\[[0-9;]*m//g' "$log"
+found=$(awk '/^ *FLAKY [0-9]+\/[0-9]+ \[/ { print $NF }' "$log")
+counted=$(grep -oE '\(([0-9]+) flaky\)' "$log" | tail -1 | tr -dc 0-9)
+if [ "${counted:-0}" != "$(grep -c . <<< "$found")" ] && [ -n "$found$counted" ]; then
+    echo "::error::nextest counted ${counted:-0} flaky tests and this read $(grep -c . <<< "$found") FLAKY lines: red, since a flake it cannot name could be unlisted"
+    [ "$status" != 0 ] || status=1
+fi
+grep -qE '^ *Summary \[.*[0-9]+ tests? run:' "$log" || [ "$status" != 0 ] || {
+    echo "::error::nextest passed and this read no Summary line: red, since its flakes went unread"
+    status=1
+}
+for t in $found; do
+    issue=$(awk -v t="$t" '$1 == t { print $2; exit }' "$flakes")
+    if [ -n "$issue" ]; then
+        echo "::warning::RETRIED $t ($issue)${GITHUB_RUN_NUMBER:+ in run $GITHUB_RUN_NUMBER}: failed once, passed its retry"
+    else
+        echo "flaky, unlisted: $t (failed once, passed its retry; not in $flakes, so this run stays red)"
+        [ "$status" != 0 ] || status=1
+    fi
 done
 exit "$status"
