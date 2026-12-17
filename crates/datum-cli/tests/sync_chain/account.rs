@@ -813,17 +813,21 @@ fn a_device_signed_in_reads_the_vault_through_the_account_door_and_writes_nothin
     assert!(said.contains("your passkey"), "{said}");
     assert!(!b.has("coffee"));
 
-    // With it, the door opens: a's coffee, and the wait for an admit.
+    // With it, the door opens: a's coffee, and the wait for an admit. Each
+    // of b's syncs puts nothing in the vault.
+    let before = files(dir.path());
     let said = sync(Some(PRF));
+    assert_eq!(files(dir.path()), before);
     assert!(!said.contains("a sync chain"), "{said}");
     assert!(said.contains("a member to admit this copy"), "{said}");
     assert!(b.has("coffee"), "{said}");
     // Holding the chain now, it reads what a pushes next the same way.
     a.ok(&["occur", "juice", "-y"]);
     drop(a.cmd(&["sync"]).output().unwrap());
+    let before = files(dir.path());
     let said = sync(Some(PRF));
     assert!(b.has("juice"), "{said}");
-    let before = files(dir.path());
+    assert_eq!(files(dir.path()), before);
     // Another account's passkey opens nothing.
     let other = Copy::new();
     other.ok(&["sync", "pending-join", "--hold", "t", "--about", &about]);
@@ -838,8 +842,22 @@ fn a_device_signed_in_reads_the_vault_through_the_account_door_and_writes_nothin
     let why = b.fails(&["occur", "tea", "-y"], "");
     assert!(why.contains("not admitted"), "{why}");
     assert!(!b.has("tea"));
+    // Nor once its pending join is gone with no admit: it still holds a
+    // chain no member admitted it to (da_tqiuofrz).
+    b.ok(&["sync", "pending-join", "--clear"]);
+    let why = b.fails(&["occur", "tea", "-y"], "");
+    assert!(why.contains("not admitted"), "{why}");
+    assert!(!b.has("tea"));
     // Nor to the vault: the folder is as `a` left it.
     assert_eq!(files(dir.path()), before);
+    // The words name the ways out, and leaving the chain is one.
+    assert!(
+        why.contains("sync login") && why.contains("chain leave --force"),
+        "{why}"
+    );
+    b.ok(&["sync", "chain", "leave", "--force"]);
+    b.ok(&["occur", "tea", "-y"]);
+    assert!(b.has("tea") && b.has("coffee"));
 }
 
 /// Every file under `dir`, by path.
