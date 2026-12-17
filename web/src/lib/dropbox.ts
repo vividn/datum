@@ -47,9 +47,9 @@ export interface Vault {
 
 /** What the vault is, by its store's kind, as the CLI's `sync vault` says it (da_71y0a87k). */
 export function vaultIs(v: Vault): string {
-	if (v.store === 's3') return `S3 bucket ${v.bucket} at ${v.endpoint}${v.prefix ? `, under ${v.prefix}` : ''}`;
-	if (v.store === 'dropbox') return `Dropbox’s app folder${v.account_id ? `, account ${v.account_id}` : ''}`;
-	return v.store ?? '';
+	if (v.store === 's3') return `S3 bucket ${v.bucket}`;
+	// No account id: Dropbox's is an opaque one, never shown (da_dd64pysd).
+	return v.store === 'dropbox' ? 'Dropbox' : (v.store ?? '');
 }
 
 const b64url = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -93,7 +93,7 @@ export function pendingDb(): string | null {
  * The Allow screen's answer (`/sync/dropbox?code=…&state=…`, or `?error=…`),
  * exchanged and kept: what to say. Its state must be the one this tab sent.
  */
-export async function finishDropbox(search: string): Promise<string> {
+export async function finishDropbox(search: string, asking?: () => void): Promise<string> {
 	const q = new URLSearchParams(search);
 	const raw = sessionStorage.getItem(PENDING);
 	sessionStorage.removeItem(PENDING);
@@ -116,7 +116,7 @@ export async function finishDropbox(search: string): Promise<string> {
 	const got = await token.json().catch(() => ({}));
 	if (!token.ok || !got.refresh_token) throw new Error(`Dropbox refused the code (${got.error_description ?? got.error ?? token.status}): connect again.`);
 	const grant = { store: 'dropbox', client_id: pending.appKey, refresh_token: got.refresh_token, account_id: got.account_id ?? '', scope: got.scope ?? SCOPES };
-	return keep(pending.db, grant, `${pending.db}’s vault: Dropbox’s app folder, account ${grant.account_id}. Its grant is kept in this browser’s copy of ${pending.db} alone, never synced.`);
+	return keep(pending.db, grant, asking);
 }
 
 /** What «Add Sync Vault» takes for a bucket: the key's secret typed, never stored by the page. */
@@ -137,7 +137,7 @@ export function regionOf(endpoint: string): string {
 }
 
 /** Connect `db`'s vault to a bucket: kept once the key lists it, as `datum sync vault connect s3` does. What to say. */
-export async function connectS3(db: string, typed: S3Typed): Promise<string> {
+export async function connectS3(db: string, typed: S3Typed, asking?: () => void): Promise<string> {
 	const grant = { store: 's3', ...typed, region: typed.region.trim() || regionOf(typed.endpoint) };
 	// Plain http carries a signed request in the clear: only to this machine, as the CLI's `Grant::new` says, and said before one is sent.
 	const host = typed.endpoint.trim().match(/^http:\/\/(\[::1\]|[^/:]+)/)?.[1];
@@ -145,47 +145,52 @@ export async function connectS3(db: string, typed: S3Typed): Promise<string> {
 		throw new Error(`The endpoint must be https (plain http only to localhost): ${typed.endpoint}`);
 	// Throws unless the key lists the bucket: nothing is kept that cannot.
 	await new Bucket(grant, { run, fetch: (...a) => fetch(...a) }).list();
-	const where = grant.prefix.trim() ? `, under ${grant.prefix.trim()}` : '';
-	return keep(db, grant, `${db}’s vault: S3 bucket ${grant.bucket}${where}. Its key is kept in this browser’s copy of ${db} alone, never synced.`);
+	return keep(db, grant, asking);
 }
 
 /**
  * A locked chain's vault pin, an admin's act: approved with the passkey as any sync act (da_3jzb5m1x), nothing asked
  * where none is wanted. What the CLI says of the names key; throws the refusal.
  */
-export async function approvePin(db: string): Promise<string> {
+export async function approvePin(db: string, asking?: () => void): Promise<string> {
 	const { syncAct } = await import('./syncView.js');
-	let pinned = await syncAct(db, vaultPinArgv());
+	let pinned = await syncAct(db, vaultPinArgv(), undefined, undefined, asking);
 	// Approved, `pin` again: what printed was `sync approve`'s, and the pin's own keep of the names key had not run.
 	if (pinned.code === 0) pinned = await run(['--db', db, ...vaultPinArgv()]);
 	if (pinned.code !== 0) throw cliError(pinned.stderr);
 	return pinned.stdout.trim();
 }
 
+/** What the page says while the passkey is asked to add a vault to a locked chain (da_dd64pysd). */
+export const SIGNING = 'Sign with your passkey to add this vault to your chain, so your other devices find it.';
+/** What it says where that signing was cancelled or refused: the vault's row offers it again. */
+export const UNSIGNED = 'Vault connected on this device only. Sign later to share it with your devices.';
+
 /**
- * Keep `grant` as `db`'s store, the one it replaces forgotten, and ended where it is a Dropbox grant: what to say, and
- * what the CLI says of the chain's names key (da-jwhg0). The one it replaced is kept again where the CLI refuses this.
+ * Keep `grant` as `db`'s store, the one it replaces forgotten, and ended where it is a Dropbox grant: what to say
+ * beyond the vault's own line, which says it is connected and what it waits for (da_dd64pysd). The one it replaced is
+ * kept again where the CLI refuses this.
  */
-async function keep(db: string, grant: Record<string, string>, said: string): Promise<string> {
+async function keep(db: string, grant: Record<string, string>, asking?: () => void): Promise<string> {
 	const before = await forgetVault(db);
 	const kept = await run(['--db', db, ...vaultKeepArgv()], JSON.stringify(grant));
 	if (kept.code !== 0) {
 		if (before) await run(['--db', db, ...vaultKeepArgv()], JSON.stringify(before));
 		throw cliError(kept.stderr);
 	}
-	let joined = (JSON.parse(kept.stdout) as { joined?: string }).joined;
-	const why = (e: Error) => `The pin was not approved (${e.message.split('\n')[0]}): the vault’s line offers it again`;
-	joined = await approvePin(db).catch((e: Error) => (joined ? `${joined}. ${why(e)}` : why(e)));
-	said = joined ? `${said} ${joined}.` : said;
+	const said = await approvePin(db, asking).then(
+		() => '',
+		() => `${UNSIGNED} `
+	);
 	if (before?.store === 's3' && before.access_key_id !== grant.access_key_id)
-		return `${said} The S3 key it replaces, ${before.access_key_id} for bucket ${before.bucket}, goes on working at the provider: delete it there.`;
+		return `${said}The S3 key it replaces, ${before.access_key_id} for bucket ${before.bucket}, goes on working at the provider: delete it there.`;
 	// The grant it replaces ends, so none is left alive and unkept; where it could not, the page says so, as the CLI does.
 	if (before?.store === 'dropbox' && before.refresh_token !== grant.refresh_token) {
 		const unended = await revoke(before).then(
 			() => null,
 			(e: Error) => e.message
 		);
-		if (unended) return `${said} The grant it replaces could not be ended (${unended}): Disconnect in Dropbox’s Connected apps ends every grant.`;
+		if (unended) return `${said}The grant it replaces could not be ended (${unended}): Disconnect in Dropbox’s Connected apps ends every grant.`;
 	}
 	return said;
 }

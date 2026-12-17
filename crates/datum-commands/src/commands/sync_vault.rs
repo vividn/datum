@@ -22,14 +22,6 @@ use serde_json::{json, Value};
 
 use crate::args::{ShowFlag, SyncVaultAct};
 
-/// What a Dropbox grant's end cannot do yet (da-jwhg0; ístina, 12-07):
-/// until the grants are escrowed (docs/sync-vault.md §3.3, §3.4), one ends
-/// alone only by its own token.
-#[cfg(feature = "net")]
-pub(super) const ENDS: &str = "A Dropbox grant ends alone only by its own token, and Dropbox's Connected apps offers only Disconnect, which ends every device's: \
-     so an expelled or lost device keeps listing, reading, deleting and overwriting the vault's files through its grant, though it opens nothing sealed after it went. \
-     To cut it off, disconnect the app at Dropbox and connect each remaining device again";
-
 /// Sets the vault's pin in a locked chain, where none is set and this copy is
 /// a full member: the records `kept`'s store and names key make, signed by an
 /// admin (`sign_all`: the key file `admin_key`, the account signed in, or a
@@ -113,7 +105,7 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
             let names = channel::names_key(db, &mut kept)?;
             db.vault_store_keep(&kept)?;
             channel::note_names(db, names)?;
-            println!("{}", channel::joined(names));
+            println!("{}", channel::connected(&kept, names));
         }
         SyncVaultAct::Forget => println!("{}", db.vault_store_forget()?.unwrap_or(Value::Null)),
         // Writes nothing, to the chain or the grant: the names key is the
@@ -336,27 +328,20 @@ fn shown(db: &Db, kept: Option<&Value>) -> Result<Value> {
 
 fn said(kept: Option<&Value>) -> String {
     let Some(k) = kept else {
-        return "no vault connected: `datum sync vault connect dropbox` connects Dropbox's app folder, `connect s3` a bucket".into();
+        return "no vault connected: `datum sync vault connect dropbox` or `connect s3`".into();
     };
     let s = |key: &str| k[key].as_str().unwrap_or_default();
-    let mut words = match k["store"].as_str() {
-        Some("dropbox") => "the vault: Dropbox's app folder".to_string(),
-        Some("s3") => {
-            let under = match s("prefix") {
-                "" => String::new(),
-                p => format!(", under {p}"),
-            };
-            format!(
-                "the vault: S3 bucket {} at {}{under}, key {}",
-                s("bucket"),
-                s("endpoint"),
-                s("access_key_id")
-            )
-        }
-        other => format!("the vault: {}", other.unwrap_or("a store")),
-    };
-    if let Some(a) = k["account_id"].as_str().filter(|a| !a.is_empty()) {
-        words.push_str(&format!(", account {a}"));
+    let mut words = format!("vault: {}", channel::store_word(k));
+    if s("store") == "s3" {
+        let under = match s("prefix") {
+            "" => String::new(),
+            p => format!(", under {p}"),
+        };
+        words.push_str(&format!(
+            " at {}{under}, key {}",
+            s("endpoint"),
+            s("access_key_id")
+        ));
     }
     if let Some(at) = k["connected"].as_str() {
         words.push_str(&format!(
@@ -364,7 +349,7 @@ fn said(kept: Option<&Value>) -> String {
             datum_core::time::on_readers_clock(at, "%Y-%m-%d %H:%M")
         ));
     }
-    words + ". Its grant is kept in this database on this device alone"
+    words
 }
 
 #[cfg(feature = "net")]
@@ -453,12 +438,7 @@ mod dropbox {
         };
         kept["connected"] = chrono::Utc::now().to_rfc3339().into();
         db.vault_store_keep(&kept)?;
-        println!(
-            "connected: Dropbox's app folder, account {}. Its grant is kept in this database on this device alone",
-            grant.account_id
-        );
-        println!("{}", channel::joined(names));
-        println!("{}", super::ENDS);
+        println!("{}", channel::connected(&kept, names));
         super::checked(db, &kept, names);
         end_replaced(before.as_ref(), &kept)
     }
@@ -554,9 +534,7 @@ pub(crate) mod s3 {
         kept["connected"] = chrono::Utc::now().to_rfc3339().into();
         let (before, names) = keep(db, &mut kept, &S3Store::new(grant))
             .with_context(|| format!("{bucket} with the key {id} is not kept"))?;
-        println!("connected: {}", super::said(Some(&kept)));
-        println!("The key ends only when it is rotated at the provider");
-        println!("{}", channel::joined(names));
+        println!("{}", channel::connected(&kept, names));
         super::checked(db, &kept, names);
         super::dropbox::end_replaced(before.as_ref(), &kept)
     }

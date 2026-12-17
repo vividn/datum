@@ -49,7 +49,7 @@ fn a_grant_kept_is_shown_without_its_secret_and_forgotten() {
     assert!(!out(&datum(d, &["sync", "vault", "keep"], grant, &[])).contains("SECRET"));
     let said = out(&datum(d, &["sync", "vault"], "", &[]));
     assert!(
-        said.contains("Dropbox") && said.contains("dbid:a"),
+        said.contains("Dropbox") && !said.contains("dbid:"),
         "{said}"
     );
     assert!(!said.contains("SECRET"));
@@ -150,7 +150,7 @@ fn connect_takes_the_pasted_code_keeps_the_grant_and_ends_the_one_it_replaces() 
     ));
     assert!(first.contains("client_id=app&") && first.contains("token_access_type=offline"));
     assert!(
-        first.contains("connected") && first.contains("dbid:t"),
+        first.contains("Vault connected: Dropbox") && !first.contains("dbid:"),
         "{first}"
     );
     let exchanged = seen.lock().unwrap()[0].clone();

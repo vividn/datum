@@ -147,7 +147,7 @@
 	import type { TicketAbout } from '#lib/syncProtocol.ts';
 	import { adminKeyOf, approve, approveRecords, createPasskey, NO_PRF, ONE_MORE_TAP, prfOffered, type Tap } from '#lib/passkey.ts';
 	import { account, accountPasskey, provenPasskey } from '#lib/account.ts';
-	import { APP_KEY, approvePin, connectDropbox, disconnectStore, finishDropbox, readVault, vaultIs, type Vault } from '#lib/dropbox.ts';
+	import { APP_KEY, SIGNING, UNSIGNED, approvePin, connectDropbox, disconnectStore, finishDropbox, readVault, vaultIs, type Vault } from '#lib/dropbox.ts';
 	import { ask, askDeviceName, confirm } from '#lib/confirm.ts';
 	import { cliError, QUIET_MS, settled, type RunResult } from '#lib/run.ts';
 	import {
@@ -950,7 +950,7 @@
 		untrack(() =>
 			doing(async () => {
 				dropboxAnswer.set(null);
-				vaultSaid = await finishDropbox(answer);
+				vaultSaid = await finishDropbox(answer, () => (vaultSaid = SIGNING));
 				readVaultHere();
 			})
 		);
@@ -958,7 +958,10 @@
 	/** A locked chain's vault waiting for its pin (da_0p5824qz): the passkey approves it, as «Add Sync Vault» does. */
 	const approveVaultPin = () =>
 		doing(async () => {
-			vaultSaid = await approvePin(db).catch((e: Error) => `The pin was not approved: ${e.message.split('\n')[0]}`);
+			vaultSaid = await approvePin(db).then(
+				() => '',
+				() => UNSIGNED
+			);
 			readVaultHere();
 		});
 	const disconnectVault = () =>
@@ -1556,7 +1559,7 @@
 		     one (da_v9x8za8k). -->
 		{#if vault?.store}
 			<div class="actions vault" data-store={vault.store}>
-				<span class="vault-is selectable">Vault: {vaultIs(vault)}{#if vault.waits?.length}<span class="vault-waits">, waits for {vault.waits.join(', ')}</span>{/if}</span>
+				<span class="vault-is selectable">Vault connected: {vaultIs(vault)}{#if vault.waits?.length}<span class="vault-waits">, waits for {vault.waits.join(', ')}</span>{/if}</span>
 				{#if vault.approve}<button type="button" class="command approve-pin" use:act={'open'} disabled={busy} onclick={approveVaultPin}>Approve with passkey</button>{/if}
 				<button type="button" class="command disconnect-vault" use:act={'open'} disabled={busy} onclick={disconnectVault}>Disconnect {vault.store === 'dropbox' ? 'Dropbox' : 'vault'}</button>
 			</div>

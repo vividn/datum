@@ -54,6 +54,18 @@ function dropbox() {
 	return { seen, prepare };
 }
 
+/** An empty S3 bucket in the context's routes, each request's path noted in `listed`. */
+const bucket = (context, listed = []) =>
+	context.route('https://s3.example.test/**', (route) => {
+		const req = route.request();
+		const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, PUT, HEAD, DELETE' };
+		if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+		const u = new URL(req.url());
+		listed.push(u.pathname + u.search);
+		if (u.searchParams.get('list-type') !== '2') return route.fulfill({ status: 404, headers: cors, body: '<Error><Code>NoSuchKey</Code></Error>' });
+		return route.fulfill({ status: 200, headers: cors, body: '<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>' });
+	});
+
 const vault = async (app) => JSON.parse((await app.run(['sync', 'vault', '--json'])).stdout);
 
 describe('the sync vault on datum.day', () => {
@@ -86,7 +98,10 @@ describe('the sync vault on datum.day', () => {
 				await row.waitFor();
 				// A vault kept, «Add Sync Vault» goes: Disconnect is the way to another.
 				assert.equal(await page.locator(`${WIDGET} [data-add="vault"]`).count(), 0);
-				assert.match(await page.locator(`${WIDGET} .vault-said`).innerText(), /dbid:vault-test/);
+				// Connected, one line: the store, and no account id (da_dd64pysd).
+				assert.equal((await row.locator('.vault-is').innerText()).trim(), 'Vault connected: Dropbox, waits for a sync chain');
+				assert.equal(await page.locator(`${WIDGET} .vault-said`).count(), 0);
+				assert.ok(!(await page.locator(WIDGET).innerText()).includes('dbid:'), 'the widget shows no account id');
 				assert.equal((await relays.innerText()).trim(), '⤷ 1 sync relay');
 				assert.equal(await relays.locator('.dot').getAttribute('data-on'), 'true');
 
@@ -128,13 +143,13 @@ describe('the sync vault on datum.day', () => {
 				await app.goto('/sync');
 				const row = page.locator(`${WIDGET} .actions.vault[data-store="s3"]`);
 				await row.waitFor();
-				assert.equal((await row.locator('.vault-is').innerText()).trim(), 'Vault: S3 bucket the-bucket at https://s3.example.test, under datum/, waits for a sync chain');
+				assert.equal((await row.locator('.vault-is').innerText()).trim(), 'Vault connected: S3 bucket the-bucket, waits for a sync chain');
 				// The vault's status selects; its Disconnect does not (da_m8g7devf). Measured once the widget stands still and
 				// the CLI is idle: a line drawn above it after the measure moved the row, and the press landed on the line over it,
 				// which selects nothing (da_x74guktg).
 				const is = row.locator('.vault-is');
 				await rested(page, row, { app });
-				assert.match(await dragged(page, is, is), /Vault: S3 bucket the-bucket/);
+				assert.match(await dragged(page, is, is), /Vault connected: S3 bucket the-bucket/);
 				const off = row.locator('button.disconnect-vault');
 				assert.equal(await taken(off), '');
 				await row.locator('button.disconnect-vault').click();
@@ -151,17 +166,7 @@ describe('the sync vault on datum.day', () => {
 
 	test('«Add Sync Vault» connects a bucket once its key lists it, kept in the form `connect s3` keeps (da_v9x8za8k)', async () => {
 		const listed = [];
-		const prepare = async (context) => {
-			await context.route('https://s3.example.test/**', (route) => {
-				const req = route.request();
-				const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, PUT, HEAD, DELETE' };
-				if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-				const u = new URL(req.url());
-				listed.push(u.pathname + u.search);
-				if (u.searchParams.get('list-type') !== '2') return route.fulfill({ status: 404, headers: cors, body: '<Error><Code>NoSuchKey</Code></Error>' });
-				return route.fulfill({ status: 200, headers: cors, body: '<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>' });
-			});
-		};
+		const prepare = (context) => bucket(context, listed);
 		await withApp(
 			async (app) => {
 				const { page } = app;
@@ -181,8 +186,9 @@ describe('the sync vault on datum.day', () => {
 				const v = await vault(app);
 				assert.deepEqual([v.endpoint, v.region, v.bucket, v.prefix], ['https://s3.example.test', 'auto', 'the-bucket', 'datum/']);
 				assert.ok(!JSON.stringify(v).includes('THE-SECRET'), 'status shows no secret');
-				// It says where the key is kept, and that the vault waits for a chain to serve.
-				assert.match(await page.locator(`${WIDGET} .vault-said`).innerText(), /never synced[\s\S]*waits for a sync chain/);
+				// One line: connected, and that the vault waits for a chain to serve.
+				assert.equal((await row.locator('.vault-is').innerText()).trim(), 'Vault connected: S3 bucket the-bucket, waits for a sync chain');
+				assert.equal(await page.locator(`${WIDGET} .vault-said`).count(), 0);
 			},
 			{ origin: 'https://datum.day', viewport: DESKTOP, prepare }
 		);
@@ -206,10 +212,50 @@ describe('the sync vault on datum.day', () => {
 			// Pinned: the chain carries the names key, and the line reads as a working vault.
 			await row.locator('.approve-pin').waitFor({ state: 'detached' });
 			assert.equal(await row.locator('.vault-waits').count(), 0);
-			assert.match(await page.locator(`${WIDGET} .vault-said`).innerText(), /The chain carries this vault's names key/);
+			assert.equal((await row.locator('.vault-is').innerText()).trim(), 'Vault connected: S3 bucket the-bucket');
+			assert.equal(await page.locator(`${WIDGET} .vault-said`).count(), 0);
 			const v = JSON.parse(await cli(app, ['--db', 'home', 'sync', 'vault', '--json']));
 			assert.deepEqual([v.approve, v.waits], [false, []]);
 		}, AT_DATUM_DAY);
+	});
+
+	test('connecting a vault in a locked chain says why before the passkey is asked, and a cancel says it stays on this device (da_dd64pysd)', async () => {
+		// Each passkey request notes what the page said as it began, and refuses while `__cancel` is set, as a person's Cancel does.
+		const prepare = async (context) => {
+			await bucket(context);
+			await context.addInitScript(() => {
+				const get = navigator.credentials.get.bind(navigator.credentials);
+				window.__asked = [];
+				navigator.credentials.get = (o) => {
+					window.__asked.push(document.querySelector('[data-add-vault] .signing')?.textContent ?? '');
+					return window.__cancel ? Promise.reject(new DOMException('cancelled', 'NotAllowedError')) : get(o);
+				};
+			});
+		};
+		await withWallClock(
+			async (app) => {
+				const { page } = app;
+				await authenticator(page);
+				await openChain(app);
+				await app.goto('/sync?db=home');
+				await addAdmin(page);
+				await page.evaluate(() => ((window.__asked = []), (window.__cancel = true)));
+				await page.locator(`${WIDGET} [data-add="vault"]`).click();
+				const sheet = page.locator('[data-add-vault]');
+				await sheet.locator('[data-store="s3"]').click();
+				await sheet.getByLabel('Endpoint').fill('https://s3.example.test');
+				await sheet.getByLabel('Bucket', { exact: true }).fill('the-bucket');
+				await sheet.getByLabel('Access key id').fill('AKID');
+				await sheet.getByLabel('Secret access key').fill('S');
+				await sheet.getByRole('button', { name: 'Connect' }).click();
+				const said = page.locator(`${WIDGET} .vault-said`);
+				await said.waitFor();
+				assert.deepEqual(await page.evaluate(() => window.__asked), ['Sign with your passkey to add this vault to your chain, so your other devices find it.']);
+				assert.equal((await said.innerText()).trim(), 'Vault connected on this device only. Sign later to share it with your devices.');
+				await page.locator(`${WIDGET} .actions.vault .approve-pin`).waitFor();
+			},
+			{ ...AT_DATUM_DAY, prepare }
+		);
 	});
 
 	test('an answer this tab did not ask for connects nothing', async () => {

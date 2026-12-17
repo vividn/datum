@@ -294,7 +294,8 @@ fn an_agent_coded_after_the_vault_writes_through_it_with_no_member_online() {
     exchanges(&a);
     let w = restored(&a, &agent_code(&a, "tea"));
     let kept = keeps_own(&w, dir.path());
-    assert!(kept.contains("The chain carries"), "{kept}");
+    // The chain carries the names key: nothing waits.
+    assert!(kept.contains(r#""joined":"""#), "{kept}");
     w.ok(&["occur", "tea", "-y"]);
     let said = String::from_utf8_lossy(&w.run(&["sync"]).stdout).into_owned();
     assert!(!said.contains("0 bundle(s) put"), "{said}");

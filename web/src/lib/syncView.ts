@@ -698,10 +698,12 @@ export function unjoinWords(label: string, db: string, p: PurgePreview): string 
  * stored passkey, which must have approved, checked before the record is written: it proving itself (da-wsx4k). With
  * no `only`, both default to the account's passkey (`ours`).
  */
-export async function syncAct(db: string, argv: string[], only?: ArrayBuffer, expect?: string): Promise<RunResult> {
+export async function syncAct(db: string, argv: string[], only?: ArrayBuffer, expect?: string, asking?: () => void): Promise<RunResult> {
 	const r = await run(['--db', db, ...argv], '');
 	const link = r.code !== 0 && approveLink(r.stderr);
 	if (!link) return r;
+	// Said before the passkey is asked for, so its prompt never comes unexplained (da_dd64pysd).
+	asking?.();
 	if (!only) [only, expect] = await ours(db, expect);
 	const { code, prf, proof } = await approveAs(link, only);
 	const by = await heard(proof);

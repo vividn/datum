@@ -276,7 +276,8 @@ fn a_locked_chains_vault_pin_is_approved_as_any_sync_act() {
         "{after}"
     );
     let kept = a.ok_in(&["sync", "vault", "keep"], &grant);
-    assert!(kept.contains("The chain carries"), "{kept}");
+    // The chain carries the names key: nothing waits.
+    assert!(kept.contains(r#""joined":"""#), "{kept}");
     // Pinned, it asks nothing more.
     a.ok_in(&["sync", "vault", "pin"], "");
 }

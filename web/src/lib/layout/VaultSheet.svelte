@@ -14,7 +14,7 @@
 <script lang="ts">
 	import { act } from '#lib/act.ts';
 	import Copyable from '#lib/Copyable.svelte';
-	import { APP_KEY, connectDropbox, connectS3, regionOf } from '#lib/dropbox.ts';
+	import { APP_KEY, SIGNING, connectDropbox, connectS3, regionOf } from '#lib/dropbox.ts';
 	import { corsRules } from '#lib/s3.ts';
 	import Sheet from '#lib/Sheet.svelte';
 
@@ -26,6 +26,8 @@
 	let s3 = $state({ endpoint: '', region: '', bucket: '', prefix: '', access_key_id: '', secret_access_key: '' });
 	let busy = $state(false);
 	let failure = $state('');
+	/** Said while the passkey is asked: why it is (da_dd64pysd). */
+	let signing = $state('');
 
 	const reset = () => {
 		store = null;
@@ -40,7 +42,7 @@
 			// Dropbox leaves the page for its Allow screen: the widget finishes it on the way back (`finishDropbox`), so
 			// the sheet stays as it is. A bucket is kept here and now.
 			if (store === 'dropbox') return await connectDropbox(db, appKey);
-			const said = await connectS3(db, s3);
+			const said = await connectS3(db, s3, () => (signing = SIGNING));
 			open = false;
 			reset();
 			ondone(said);
@@ -48,25 +50,26 @@
 			failure = (e as Error).message;
 		} finally {
 			busy = false;
+			signing = '';
 		}
 	}
 </script>
 
 <Sheet title="Add Sync Vault" bind:open onclose={reset} data-add-vault>
-	<p>
-		A sync vault keeps {db}’s changes, encrypted, in storage you already have, so your devices sync even when they are never
-		online at the same time. The store holds only sealed bundles: it reads none of your data.
-	</p>
-	<p>
-		Each device connects its own access to the same store, and the sync chain carries the vault’s key between them: nothing is
-		copied from one device to another. Where another of your devices has connected a vault, connect the same one here; any other
-		is refused.
-	</p>
-	{#if !chained}<p class="quiet unchained selectable">{db} syncs with no other device yet: the vault serves its sync chain, so it waits until {db} is shared.</p>{/if}
+	<p>Sync your devices through storage you already have, even when they are never online together.</p>
+	<details class="how">
+		<summary>How this works</summary>
+		<p>
+			The store holds only encrypted bundles: it reads none of your data. Each device connects its own access to the same store,
+			kept in this browser’s copy of {db} and never synced; the sync chain carries the vault’s key between them, so nothing is
+			copied by hand. A store other than the one your other devices use is refused.
+		</p>
+	</details>
+	{#if !chained}<p class="quiet unchained selectable">It starts once {db} syncs with another device.</p>{/if}
 	{#if !store}
 		<div class="actions stores">
 			<button type="button" class="command" data-store="dropbox" use:act={'show'} onclick={() => (store = 'dropbox')}>Dropbox</button>
-			<button type="button" class="command" data-store="s3" use:act={'show'} onclick={() => (store = 's3')}>S3-compatible bucket</button>
+			<button type="button" class="command" data-store="s3" use:act={'show'} onclick={() => (store = 's3')}>S3</button>
 		</div>
 	{:else}
 		<form
@@ -78,20 +81,12 @@
 			}}
 		>
 			{#if store === 'dropbox'}
-				<ol>
-					<li>Dropbox asks you to allow datum.day into a folder of its own, under Apps, and nothing else in your Dropbox.</li>
-					<li>Back here, this device’s grant is kept in this browser’s copy of {db}: never synced, never sent to another device.</li>
-					<li>Each of your other devices allows once of its own, the same way.</li>
-				</ol>
+				<p>Dropbox asks you to allow datum.day one folder, under Apps.</p>
 				{#if !APP_KEY}<label>Dropbox app key <input type="text" bind:value={appKey} spellcheck="false" autocomplete="off" required /></label>{/if}
 			{:else}
 				<ol>
-					<li>Make a bucket (Amazon S3, Cloudflare R2 or any other S3-compatible store) and a key for this device that reaches only it.</li>
-					<li>Let this page reach the bucket: give it these CORS rules. <Copyable text={corsRules(location.origin)} label="Copy the CORS rules" /></li>
-					<li>
-						The key is kept in this browser’s copy of {db}: never synced, never sent to another device. Give each device a key of its
-						own, so one is deleted alone.
-					</li>
+					<li>Make a bucket (S3, R2 or any S3-compatible store) and a key for this device that reaches only it.</li>
+					<li>Give the bucket these CORS rules. <Copyable text={corsRules(location.origin)} label="Copy the CORS rules" /></li>
 				</ol>
 				<label>Endpoint <input type="url" bind:value={s3.endpoint} placeholder="https://<account>.r2.cloudflarestorage.com" required /></label>
 				<label>Region <input type="text" bind:value={s3.region} placeholder={s3.endpoint ? regionOf(s3.endpoint) : 'auto'} /></label>
@@ -106,6 +101,7 @@
 			</div>
 		</form>
 	{/if}
+	{#if signing}<p class="signing selectable" role="status">{signing}</p>{/if}
 	{#if failure}<p class="failure selectable" role="alert">{failure}</p>{/if}
 </Sheet>
 
@@ -121,6 +117,13 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.2rem;
+		margin: 0 0 0.5rem;
+	}
+	summary {
+		cursor: pointer;
+		color: var(--quiet);
+	}
+	.how {
 		margin: 0 0 0.5rem;
 	}
 	.quiet {

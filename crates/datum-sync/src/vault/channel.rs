@@ -251,12 +251,45 @@ pub fn names_key(db: &Db, kept: &mut Value) -> Result<Names> {
     Ok(Names::Key(key))
 }
 
-/// What `connect` says of the names key, one line.
+/// What `connect` says of the names key: nothing where the chain carries it,
+/// else what the vault waits for. Why is `datum help sync`'s.
 pub fn joined(names: Names) -> String {
     match names {
-        Names::Key(_) => "The chain carries this vault's names key: each other device of the chain connects a grant of its own to the same store, and nothing is pasted".into(),
-        Names::Waits(w) => format!("It reads and writes the vault once it holds the vault's names key: it waits for {w}"),
+        Names::Key(_) => String::new(),
+        Names::Waits(w) => format!("waits for {w}"),
     }
+}
+
+/// The store `kept` names, in a word or two: `Dropbox`, `S3 bucket <B>`.
+/// No account id: Dropbox's is an opaque one, never shown.
+pub fn store_word(kept: &Value) -> String {
+    match kept["store"].as_str() {
+        Some("dropbox") => "Dropbox".into(),
+        Some("s3") => format!("S3 bucket {}", kept["bucket"].as_str().unwrap_or_default()),
+        other => other.unwrap_or("a store").into(),
+    }
+}
+
+/// `connect`'s one line: `Vault connected: Dropbox`, and what it waits for.
+pub fn connected(kept: &Value, names: Names) -> String {
+    match joined(names) {
+        w if w.is_empty() => format!("Vault connected: {}", store_word(kept)),
+        w => format!("Vault connected: {}, {w}", store_word(kept)),
+    }
+}
+
+#[test]
+fn connect_says_one_line_and_no_account() {
+    let dropbox = json!({"store": "dropbox", "account_id": "dbid:x"});
+    assert_eq!(
+        connected(&dropbox, Names::Key([0; 32])),
+        "Vault connected: Dropbox"
+    );
+    let s3 = json!({"store": "s3", "bucket": "b"});
+    assert_eq!(
+        connected(&s3, Names::Waits("a sync chain")),
+        "Vault connected: S3 bucket b, waits for a sync chain"
+    );
 }
 
 /// Why `store`'s folder is not this chain's vault, if it is not: the chain
