@@ -433,3 +433,105 @@ fn copies_across_a_sync_floor_hold_each_others_vault_ops_until_both_update() {
     assert!(apart(&a, &b).is_null() && apart(&b, &a).is_null());
     assert_eq!(a.hash(), b.hash());
 }
+
+/// A fresh sandbox holding the code and the vault's grant, `dir`: it keeps
+/// the grant, restores with no member online, logs `field` yesterday at
+/// `at` and pushes.
+fn session(code: &str, dir: &Path, field: &str, at: &str) -> Copy {
+    let mut w = Copy::new();
+    w.env.push(("DATUM_SYNC_DIAL_TIMEOUT_S", "1"));
+    keeps_own(&w, dir);
+    let out = w.ok(&["sync", "restore", code]);
+    assert!(out.contains("lost with this sandbox"), "{out}");
+    w.ok(&["occur", field, "-y", "-t", at]);
+    let said = String::from_utf8_lossy(&w.run(&["sync"]).stdout).into_owned();
+    assert!(!said.contains("0 bundle(s) put"), "{said}");
+    w
+}
+
+/// The agent's path with no device online (docs/sync-vault.md §4.2,
+/// da_9p5pq5yl): each restore is a session its claim admits through the
+/// standing, so two fresh sandboxes in turn restore, log and push with no
+/// member online, the second reading the first's entry; a device coming
+/// online then holds both, each its session's, and one row for the agent.
+#[test]
+fn sessions_restore_log_and_push_with_no_member_online() {
+    let a = Copy::new();
+    a.ok(&["occur", "coffee", "-y"]);
+    drop(a.invite(&[]).0);
+    let dir = tempfile::tempdir().unwrap();
+    keeps_own(&a, dir.path());
+    let code = agent_code(&a, "tea");
+    exchanges(&a);
+    // `a` is down from here on.
+    let one = session(&code, dir.path(), "tea", "9:00");
+    let two = session(&code, dir.path(), "tea", "10:00");
+    assert_eq!(
+        count(&two, "tea"),
+        "2",
+        "the second session reads the first's"
+    );
+    let out = a.run(&["sync"]);
+    assert_eq!(
+        count(&a, "tea"),
+        "2",
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    for w in [&one, &two] {
+        let by = a.query(&format!(
+            "SELECT COUNT(*) FROM ops WHERE endpoint = '{}' AND applied = 1 \
+             AND hid IN (SELECT hid FROM entries WHERE field = 'tea')",
+            w.id()
+        ));
+        assert_eq!(by, "1", "its tea is its session's");
+    }
+    let list: serde_json::Value =
+        serde_json::from_str(&a.ok(&["sync", "chain", "list", "--json"])).unwrap();
+    let bots = list["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["label"] == "bot");
+    assert_eq!(bots.count(), 2, "{list}");
+}
+
+/// A revoked standing (§4.2): `expel` names each session the member holds,
+/// to its head, so what a session wrote before it stands, and what it wrote
+/// after, and a session restored after it, are applied nowhere. The revoke
+/// is sealed under the epoch the expel made, which no session reads (§2.4):
+/// the member's fold is what refuses them.
+#[test]
+fn a_session_after_its_standings_revoke_is_refused() {
+    let a = Copy::new();
+    drop(a.invite(&[]).0);
+    let dir = tempfile::tempdir().unwrap();
+    keeps_own(&a, dir.path());
+    let code = agent_code(&a, "tea");
+    exchanges(&a);
+    let one = session(&code, dir.path(), "tea", "8:00");
+    a.run(&["sync"]);
+    assert_eq!(count(&a, "tea"), "1");
+    let said = a.ok(&["sync", "chain", "expel", "bot", "--yes"]);
+    assert!(said.contains("its 1 session(s) sync no more"), "{said}");
+    exchanges(&a);
+    one.ok(&["occur", "tea", "-y", "-t", "9:00"]);
+    one.run(&["sync"]);
+    let late = session(&code, dir.path(), "tea", "10:00");
+    a.run(&["sync"]);
+    assert_eq!(count(&a, "tea"), "1", "nothing past the revoke");
+    let held = |w: &Copy| {
+        a.query(&format!(
+            "SELECT COUNT(*) FROM ops WHERE endpoint = '{}' AND applied = 1 AND hid != '~chain'",
+            w.id()
+        ))
+    };
+    // `one`'s spec and its 8:00 tea; the rest of its, and `late`'s, nowhere.
+    assert_eq!((held(&one), held(&late)), ("2".into(), "0".into()));
+}
+
+fn count(copy: &Copy, field: &str) -> String {
+    copy.query(&format!(
+        "SELECT COUNT(*) FROM entries WHERE field = '{field}'"
+    ))
+}

@@ -22,7 +22,9 @@ datum --db <name> sync restore '<CODE>'   # or DATUM_AGENT_CODE=<CODE> in the en
 datum --db <name> sync                    # after writing
 ```
 
-Each restore makes a fresh copy of the same device, one row in the person's grid, and retires the copy before it. The
+Each restore makes a fresh copy of the same device, a session, under one row in the person's grid; sessions retire
+none of each other, so two sandboxes may run at once. With the vault's grant kept first (`datum sync vault keep`), a
+restore needs none of the person's devices online. The
 code's level says what that copy holds:
 
 - **full**: every entry, to read and analyze. A reader, or with `--write` a writer.

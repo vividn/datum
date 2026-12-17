@@ -40,8 +40,9 @@
 //!     an open invite. Once the admit folds, the invite is used and the
 //!     secret admits no one.
 //!   - `standing {device, caps, label, expires?}` (da-zkwiu): a code's
-//!     admission, an admin act, its admits each its endpoint's own op
-//!     (da-tkbtu); `revoke_standing {device}` ends it. See `chain/standing.rs`.
+//!     admission, an admin act; each `claim`, its endpoint's own op
+//!     (da-tkbtu), admits a session of it (docs/sync-vault.md §4.2), and
+//!     `revoke_standing {device, sessions?}` ends it. See `chain/standing.rs`.
 //!   - `revoke {endpoint, seq?}`, `add_admin {key, label}`, `remove_admin {key}`
 //!     — the last only when the record says `unlock: true` (da-aam46),
 //!     which opens the chain again. Every act is judged at its own HLC, so
@@ -199,7 +200,6 @@ pub use roles::Step;
 pub use seal::SEAL_V;
 use seal::{open_under, seal_under, unread_seal, GRANT};
 use standing::reader_holds;
-pub(crate) use standing::{in_use_twice, two_places, TWO_PLACES};
 pub use standing::{Standing, NEW_CODE, STANDING};
 pub use vault_key::{key_id, vault_key_signed, SignedKey, VaultKey, VaultSecret, ALL};
 pub use vault_names::{names_commit, store_commit, Names, NamesHeld, VaultNames};
@@ -1443,11 +1443,12 @@ impl Chain {
                 false,
             );
         }
-        // An endpoint describes itself and leaves unsigned, and a grant, an erased or an upgrade
-        // is a message; anything else takes an admin, once there is one: its writer is a live
+        // An endpoint describes itself and leaves unsigned, and a grant, an erased, an upgrade
+        // or a revoke of a standing past its expiry (§4.2) is a message; anything else takes an admin, once there is one: its writer is a live
         // member already. A `vault_names` setting the pin is an admin act, sealing it a message.
         let message = matches!(kind.as_str(), "grant" | "erased" | "upgrade" | "vault_key")
-            || kind == "vault_names" && self.vault_names_commit().is_some();
+            || kind == "vault_names" && self.vault_names_commit().is_some()
+            || kind == "revoke_standing" && self.ends_expired(op);
         if !own {
             self.agent_refuses(op, &kind, message)?;
         }
@@ -1859,7 +1860,8 @@ impl Notice {
         match self.kind.as_str() {
             "unlock" => "unlock",
             "wipe" => &self.subject,
-            TWO_PLACES => &self.label,
+            // An old copy in use after a restore retired it (da-wtdw8), a notice from before sessions.
+            "two_places" => &self.label,
             _ => {
                 let id = self.endpoint().unwrap_or(&self.subject);
                 &id[..id.len().min(18)]

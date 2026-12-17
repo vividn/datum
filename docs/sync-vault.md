@@ -298,8 +298,8 @@ device (§2.2), readable once it has the folder's name.
   that key never rotates (§1.6). What stops it is §2.4: no epoch made after the revoke is sealed to its device, in
   the chain or in `keys/`, and its grant is revoked (§3.5).
 
-Restore itself still dials a member (§4.1): a code made after the vault, restored, writes through the vault with no
-member online after that session, and §4.2 would take the session away.
+Restore itself needs no member online since §4.2: kept before it, the grant reaches the door, which a copy in no chain
+yet believes as signed by an endpoint its code names.
 
 ### 1.8 A passkey's fresh device: the device list with nothing else online
 
@@ -756,16 +756,16 @@ operations», «API tokens» and «temporary credentials» pages.
 
 ## 4. The agent's path, end to end
 
-### 4.1 Today
+### 4.1 Before sessions
 
 `datum sync chain agent` writes a `standing` record for a new device key and prints the code: the device secret, the
-chain, the label, role, fields, expiry and the ticket's addresses. `datum sync restore` mints a fresh endpoint, writes
-its `claim` and dials the ticket's addresses, and a member that answers writes the `admit` at its own clock, retiring
-the copy before. With no member online the restore fails: «This sandbox keeps nothing: in a fresh one, restore the
-code again».
+chain, the label, role, fields, expiry and the ticket's addresses. Before §4.2 was built, `datum sync restore` minted a
+fresh endpoint, wrote its `claim` and dialed the ticket's addresses, and a member that answered wrote the `admit` at
+its own clock, retiring the copy before. With no member online the restore failed.
 
-The `admit` is a member's for a reason: the standing's expiry and revoke are judged at a clock the agent does not
+The `admit` was a member's for a reason: the standing's expiry and revoke were judged at a clock the agent does not
 control. A fresh endpoint admitted by its own claim could date that claim before a revoke, and the fold would take it.
+§4.2's revoke names its sessions instead, which no clock dates around.
 
 ### 4.2 Admission with no member online: sessions the code's device certifies
 
@@ -777,7 +777,7 @@ derived endpoint that resumes one seq run must learn its head from the folder, w
 from: delete its newest bundle and the next restore signs a seq twice, which `SHARED_KEY` refuses, killing the
 endpoint (ístina). A lease file is deletable too.
 
-**Proposed (vremya's shape).** Each restore is a **session**: a fresh endpoint, as today, so no seq is ever signed
+**Built (da_9p5pq5yl), vremya's shape.** Each restore is a **session**: a fresh endpoint, as today, so no seq is ever signed
 twice and nothing rests on what the folder lists. What changes is who admits it.
 
 - **The certificate is the claim that exists.** A restore's `claim {endpoint, device_key, device_sig}` is already
@@ -814,6 +814,38 @@ twice and nothing rests on what the folder lists. What changes is who admits it.
   written before the floor, keeps today's meaning: a session counts only where a member's `admit` of it precedes the
   revoke in the fold, which is how every agent copy was admitted before. Codes made before the floor keep working:
   their standing is the same record, and their next restore is a session.
+
+How it is built:
+
+- **The fold** (`chain/standing.rs`, `session` and `revoke_standing`): a claim of an endpoint not yet a member, its
+  device's standing live at the claim's HLC, admits it, labelled as the standing; a member's claim changes nothing. A
+  claim dated past the expiry admits no one, nor one dated past a revoke that does not name it. A member's `admit`,
+  from before sessions, vouches for a session the claim admitted and retires no one, so da-wtdw8's «in use in two
+  places» notice is no longer made. A `revoke_standing` naming a session that is not a number is refused.
+- **The expiry**: a full member writes the `revoke_standing` of each standing past its expiry, naming the sessions it
+  holds (`sync_end_expired_standings`): at its vault push, at its door before it judges a dialing claim, as a bare
+  `datum sync` starts, and once a minute in `sync run`. Unsigned in a locked chain too: the fold takes one naming
+  sessions as a message once it is dated past the expiry and only from a full member, so an agent's is refused.
+- **The member's door** writes no `admit`: a dial carrying a claim is judged by the claim alone, and applied.
+- **The restore with no member online**: kept before the restore (`datum sync vault keep`), the vault's grant lets the
+  restore pull, after its dial finds no one. In no chain yet, the copy opens its door (§1.7) believing a record of
+  the chain its code names, signed by an endpoint its code's ticket names, and reaches the folder under that chain's
+  id; the bundles bring the chain, its claim folds after the standing, and the push carries the claim and what it
+  writes. A claim signed before the pull is dated by the sandbox's clock, so one running behind the member that made
+  the code by more than the time between the code and the restore folds before the standing and admits no one.
+- **`expel`** of an agent, by its label, its device key or one session, writes one `revoke_standing` naming each of
+  its sessions to its head in this copy's vector. The revoke rides in the epoch the expel made (§2.4), which no
+  session reads, so a session after it does not learn it is refused: every member's fold refuses what it signs.
+- **`chain list`** prints one row per agent, `agent <device>, N session(s)`, its sessions under it; the grid already
+  shows one row per device.
+- **What one session adds**: one endpoint, its `claim` (one chain record, 1.5 KB as stored, with no `deps`), and one
+  entry in every copy's version vector and every handshake's, since §4.2 retires nothing. A `revoke_standing` names
+  every session, so its size grows with them. No more than before per restore: a retired copy kept its vector entry
+  too.
+- **Compatibility**: the sync floor is schema 89, a migration that changes no table, and `FOLD_RULE` 9. An op the
+  chain refused under the rule before (a retired copy's, a claim no member admitted) is judged again, as every refused
+  op is, when the next chain record lands (a session's claim, an expel, an expiry's revoke); a copy upgraded then
+  holds it as a new copy receiving it does.
 
 As each restore is a new endpoint, da-jr2gp (a copy refusing a second dial from a copy it holds a session with)
 meets a restore only as it meets one today, within one sandbox.

@@ -135,8 +135,8 @@ const MAX_HELLO: usize = 64 << 10;
 /// A frame from a dialer this copy has not admitted: its hello, and the
 /// chain's records it proves itself a member by. Every other records frame,
 /// from an admitted peer or one this copy dialed, is read to [`MAX_FRAME`]:
-/// the records grow with each restore of an agent, about 127 of them filling
-/// a mebibyte (da_spjeo5t4).
+/// the records grow with each session of an agent, its claim, about 680 of
+/// them filling a mebibyte (da_spjeo5t4, da_9p5pq5yl).
 const MAX_RECORDS: usize = 1 << 20;
 /// A session in which both sides keep writing still ends: after this many
 /// rounds that were not full.

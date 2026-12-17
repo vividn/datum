@@ -37,7 +37,7 @@ pub const REFOLD_AFTER_A_COMMAND: usize = 2;
 /// The rule [`CANDIDATES`] was last read against: a bump of [`FOLD_RULE`]
 /// past it refolds every row until someone reads the bump and widens the
 /// filter or says it needs none (`the_refold_candidates_are_reviewed`).
-pub(super) const CANDIDATES_REVIEWED: u32 = 8;
+pub(super) const CANDIDATES_REVIEWED: u32 = 9;
 
 /// The rows a fold-rule refold reads, after `?1` in hid order, `?2` of them
 /// (da-iy7q3ir1): a row superseded or superseding, one with more than one
@@ -51,6 +51,8 @@ pub(super) const CANDIDATES_REVIEWED: u32 = 8;
 /// 3, 4, 5: which rows a create meets (`met`, `Presence::meets`), rows that
 /// held one slug. 6: what a `restore` saw. 7: rows merged into a merged row.
 /// 8: a row superseded by a tombstone, its instant alone shared.
+/// 9: which ops the chain admits (sessions, §4.2), which no row's fold reads:
+/// a refused op is judged again as the next chain record lands.
 /// None changed `fold_into`, nor `contention` over one create and its edits.
 const CANDIDATES: &str = "SELECT hid FROM entries WHERE hid > ?1 AND hid IN (
      SELECT hid FROM entries WHERE superseded_by IS NOT NULL

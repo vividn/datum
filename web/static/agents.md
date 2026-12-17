@@ -82,7 +82,7 @@ datum --db alex sync                    # after writing: what you wrote reaches 
 ```
 
 Run the restore at the start of every session: a copy already restored only syncs, and in a fresh sandbox it makes a
-fresh copy of you, one row in their Sync widget's grid, retiring the copy before. (Without datum.day at hand, a device
+fresh copy of you, a session under one row in their Sync widget's grid; two sandboxes may run at once. (Without datum.day at hand, a device
 of theirs makes the same code: `datum sync chain agent --level full --write --label "Alex's agent"`.) The **read
 access** they choose says what you hold:
 

@@ -1358,6 +1358,10 @@ pub fn now_all(db: &Db, verbose: bool) -> Result<()> {
     if let Some(j) = db.sync_join_pending()? {
         return join_now(db, &j);
     }
+    // A member ends a lapsed agent code here too, not at the vault alone (§4.2).
+    if let Err(e) = db.sync_end_expired_standings() {
+        eprintln!("an expired agent code is not ended yet: {e:#}");
+    }
     let peers = synced_peers(db)?;
     if peers.is_empty() {
         println!("no sync peers: `datum sync chain invite` makes an invite");
@@ -1665,6 +1669,8 @@ pub fn run(db: &Db, up: impl Fn(String), stop: impl Fn() -> Result<()>) -> Resul
         let (mut mine, mut seen) = (ep.watch_addr(), ep.addr());
         let mut tick = tokio::time::interval(Duration::from_millis(500));
         let mut stopping = None;
+        // When it last ended the agent codes past their expiry (§4.2).
+        let mut ended: Option<Instant> = None;
         let ctrl_c = tokio::signal::ctrl_c();
         tokio::pin!(ctrl_c);
         loop {
@@ -1816,6 +1822,12 @@ pub fn run(db: &Db, up: impl Fn(String), stop: impl Fn() -> Result<()>) -> Resul
                         // one answered, past the 2 s above (da-n6rhn).
                         let _ = tokio::time::timeout(Duration::from_secs(1), ep.close()).await;
                         return Err(e);
+                    }
+                    if ended.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
+                        ended = Some(Instant::now());
+                        if let Err(e) = db.sync_end_expired_standings() {
+                            eprintln!("{} an expired agent code is not ended yet: {e:#}", now());
+                        }
                     }
                     // What a command spooled while another held the lock (da-9q3fr).
                     match db.drain_spool() {

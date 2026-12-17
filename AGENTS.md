@@ -1029,6 +1029,7 @@ A test logs at a day other than today: `cargo test` refuses `-t 10:00`, `-d toda
 `start_time=9am` (`DATUM_TEST_REFUSE_BARE_CLOCK` in `.cargo/config.toml`, da-5kpsw), since today's clock
 lies ahead of now or behind it by the hour CI runs at, and an entry ahead echoes FUTURE. Write `-y -t
 10:00`; a test whose clock is the point sets the variable to `0` and holds the hour itself (`future_echo.rs`).
+A bare `-y` (no `-t`) is a full-day entry: a second `occur f -y` is the same entry, NODIFF, so give each its own `-t`.
 
 A datum-cli test spawns the binary through `common::datum()`, never a bare `Command::new`: it sets a scratch HOME,
 one per test, and unsets DATUM_DB and the other dirs that would reach the runner's own files
@@ -1261,7 +1262,8 @@ of that tag, never pruned, and `deploy.yml` into datum.day at
 own. `datum upgrade --to 3.<minor>.<height>` installs one, verified as the latest is
 and refused unless it prints that version. Each floor raises the minor
 version (`Cargo.toml`'s minor is `SYNC_FLOORS.len()`, a test holds it), the
-patch staying the commit height. Where the minor moves, the build before is
+patch staying the commit height. The web fixtures name the minor they were captured
+with (`capturedWith`): a floor runs `pnpm run test:fixtures` too, or CI is red. Where the minor moves, the build before is
 also tagged `v3.<minor>`, its minor's last, so `datum upgrade --to 3.<minor>`
 reads that release, or the latest while that minor is the current one.
 

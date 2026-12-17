@@ -1,24 +1,24 @@
 //! The standing admission (da-zkwiu): a device's code, which admits each
-//! fresh copy of it by its device key, replacing the copies before.
+//! fresh copy of it by its device key, a session (docs/sync-vault.md §4.2).
 //!
 //! `standing {device, caps, label, expires?}` is an admin act as a revoke
-//! is, until `expires` or a `revoke_standing {device}`; a later one for the
-//! same device replaces it. A copy joins by it in two records (da-tkbtu):
+//! is, until `expires` or a `revoke_standing`; a later one for the same
+//! device replaces it. A copy joins by it in one record (da-tkbtu):
 //!
 //! - `claim {endpoint, device_key, device_sig}`, the endpoint's own op, so
 //!   its consent: the device's key signs for the endpoint ([`bind_device`]),
 //!   which the device's key does for any endpoint id it is shown, and the
 //!   endpoint's own signature says it agreed. Another's copy of it is
 //!   refused, and refused before it is seen, so a copy backdated before it
-//!   keeps it out neither.
-//! - `admit {endpoint, label, via: "standing"}`, a live member's, written at
-//!   the member's clock as an invite's admit is, which admits an endpoint
-//!   whose claim the chain holds, once, judging the standing's revoke and
-//!   expiry at the member's clock and not the joiner's. It retires the
-//!   device's other live endpoints in the chain, each revoked at the admit's
-//!   HLC, its ops before it standing. A copy made afresh needs a new endpoint
-//!   (two copies with one key would number their ops from one seq), and is
-//!   still one device.
+//!   keeps it out neither. It admits its endpoint as a session, with no
+//!   member online: sessions retire none of each other. A copy made afresh
+//!   needs a new endpoint (two copies with one key would number their ops
+//!   from one seq), and is still one device.
+//! - `revoke_standing {device, sessions: {endpoint: seq}}` names the
+//!   sessions it lets stand and to which seq, so no claim dated before it
+//!   escapes it; one with no `sessions` is from before them.
+//! - `admit {endpoint, label, via: "standing"}`, a live member's, from
+//!   before sessions: it vouches for a session, and admits none a claim did not.
 //!
 //! A standing admission makes its device an agent, and an agent is never
 //! an admin (`Chain.agents`, `Chain::agent_refuses`): one offered for a person's
@@ -31,15 +31,16 @@
 //! grants it, a member and no agent; it ends when that writer or the agent
 //! leaves or is expelled, and no re-admission brings it back.
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Utc};
-use rusqlite::types::Value as Sql;
-use rusqlite::{params, Connection};
+use rusqlite::params;
 use serde_json::{json, Value};
 
 use super::{bind_device, bound_device, expired, hlc_time, role_of};
-use super::{check_signature, Chain, Filter, Role, CHAIN_HID};
+use super::{check_signature, Chain, Filter, Member, Role};
 use crate::db::sync::Op;
-use crate::db::sync::{advance, clock_ahead, format_hlc, next_hlc, now_ms, parse_hlc, unhex};
+use crate::db::sync::{clock_ahead, format_hlc, now_ms, unhex};
 use crate::db::Db;
 use crate::error::{DatumError, Result};
 
@@ -91,6 +92,12 @@ pub struct Standing {
     pub expires: Option<String>,
     pub hlc: String,
     pub revoked: Option<String>,
+    /// Each session the revokes naming sessions all name, and the seq it
+    /// stands to (§4.2); none while no such revoke is held.
+    pub sessions: Option<BTreeMap<String, i64>>,
+    /// A revoke naming no sessions is held, from before them: no claim
+    /// admits a session after it, whatever else is held.
+    pub(super) whole: bool,
     /// It has admitted an endpoint: a notice of a new device is told once
     /// per standing record (da-w27bp).
     pub(super) admitted: bool,
@@ -110,6 +117,14 @@ impl Chain {
     /// copy (da-ebxg5).
     pub fn agent(&self, endpoint: &str) -> Option<&Standing> {
         self.standings.get(self.agents.get(endpoint)?)
+    }
+
+    /// Every endpoint `device`'s standing admitted, its sessions (§4.2).
+    pub fn sessions<'a>(&'a self, device: &'a str) -> impl Iterator<Item = &'a super::Member> {
+        let of = move |m: &&super::Member| {
+            self.agents.get(&m.endpoint).map(String::as_str) == Some(device)
+        };
+        self.members.iter().filter(of)
     }
 
     /// Why `op`, a record of `kind` not about its writer alone, is refused as
@@ -188,24 +203,74 @@ impl Chain {
             expires,
             hlc,
             revoked: None,
+            sessions: None,
+            whole: false,
             admitted: false,
         };
         self.standings.insert(device, st);
         Ok(())
     }
 
-    /// A `revoke_standing` record: its device's standing admission admits
-    /// no one from here on.
-    pub(super) fn revoke_standing(&mut self, op: &Op) -> std::result::Result<(), String> {
-        let s = |k: &str| op.effect[k].as_str().unwrap_or_default().to_string();
+    /// Whether `op`, a `revoke_standing` naming sessions, is dated past its
+    /// standing's expiry: any full member writes it then (§4.2).
+    pub(super) fn ends_expired(&self, op: &Op) -> bool {
         let st = self
             .standings
-            .get_mut(&s("device"))
-            .ok_or("no standing admission for that device")?;
-        if st.revoked.is_some() {
-            return Err("its standing admission is revoked already".into());
+            .get(op.effect["device"].as_str().unwrap_or_default());
+        let past = st
+            .and_then(|s| s.expires.as_deref())
+            .is_some_and(|e| expired(&op.hlc, e));
+        // A full member's alone: an agent's falls to the admin's rule.
+        past && op.effect["sessions"].is_object() && self.vault_member(&op.endpoint)
+    }
+
+    /// A `revoke_standing` record: its device's standing admission admits
+    /// no one from here on. One naming `sessions {endpoint: seq}` (§4.2) cuts
+    /// every session of the device: a named one past its seq, any other
+    /// whole. Of several, a session counts only where every one names it, to
+    /// the lowest seq any gives, whatever their order. One naming none, from
+    /// before sessions, cuts whole only the sessions no member's admit
+    /// vouched for before it, and no claim after it admits, whichever of the
+    /// two kinds is dated first.
+    pub(super) fn revoke_standing(&mut self, op: &Op) -> std::result::Result<(), String> {
+        let device = op.effect["device"].as_str().unwrap_or_default();
+        let st = (self.standings.get_mut(device)).ok_or("no standing admission for that device")?;
+        let named = match op.effect.get("sessions").filter(|s| !s.is_null()) {
+            None if st.whole => return Err("its standing admission is revoked already".into()),
+            None => {
+                st.whole = true;
+                None
+            }
+            Some(v) => {
+                let named = v
+                    .as_object()
+                    .ok_or("a revoke's sessions are {endpoint: seq}")?;
+                let named = named.iter().map(|(e, n)| Some((e.clone(), n.as_i64()?)));
+                let named: Option<BTreeMap<String, i64>> = named.collect();
+                Some(named.ok_or("a session's head is a count of its ops")?)
+            }
+        };
+        let at = st.revoked.get_or_insert_with(|| op.hlc.clone()).clone();
+        if let Some(named) = &named {
+            let cuts = match st.sessions.take() {
+                None => named.clone(),
+                Some(held) => (held.into_iter())
+                    .filter_map(|(e, n)| Some((e.clone(), n.min(*named.get(&e)?))))
+                    .collect(),
+            };
+            st.sessions = Some(cuts);
         }
-        st.revoked = Some(op.hlc.clone());
+        let cuts = st.sessions.clone();
+        let agents = &self.agents;
+        let sessions = (self.members.iter_mut())
+            .filter(|m| agents.get(&m.endpoint).map(String::as_str) == Some(device));
+        for m in sessions {
+            match (&cuts, &named) {
+                (Some(c), Some(_)) => m.cut_to(&at, c.get(&m.endpoint).copied().unwrap_or(0)),
+                (_, None) if m.via.starts_with("session ") => m.cut_to(&at, 0),
+                _ => {}
+            }
+        }
         Ok(())
     }
 
@@ -221,24 +286,74 @@ impl Chain {
             return Err("a claim of another sync chain".into());
         }
         let device = bound_device(r).ok_or("not signed for by its device's key")?;
-        self.claims.insert(endpoint.into(), device);
+        self.claims.insert(endpoint.into(), device.clone());
+        self.session(op, &device)
+    }
+
+    /// A claim's endpoint is a session of its device's agent (docs/sync-vault.md
+    /// §4.2): admitted by the standing, with its role, filter and any-entry
+    /// grant, and no member's admit. Sessions retire no one. A member already
+    /// is left as it is. A claim dated past the standing's expiry admits no
+    /// one; past a revoke, one that names no sessions admits no one, and
+    /// those that do admit only the sessions every one of them names, each
+    /// to its lowest head.
+    fn session(&mut self, op: &Op, device: &str) -> std::result::Result<(), String> {
+        if self.member(&op.endpoint).is_some() {
+            return Ok(());
+        }
+        let st = (self.standings.get(device)).ok_or("no standing admission for its device")?;
+        if let Some(e) = st.expires.as_deref().filter(|e| expired(&op.hlc, e)) {
+            return Err(format!("its device's standing admission expired ({e})"));
+        }
+        let cut = match (&st.revoked, &st.sessions) {
+            (Some(at), Some(named)) if !st.whole => match named.get(&op.endpoint) {
+                Some(seq) => Some((at.clone(), *seq)),
+                None => {
+                    return Err(format!(
+                        "its device's standing admission was revoked ({}), naming no such session",
+                        hlc_time(at)
+                    ))
+                }
+            },
+            (Some(at), _) => {
+                return Err(format!(
+                    "its device's standing admission was revoked ({})",
+                    hlc_time(at)
+                ))
+            }
+            (None, _) => None,
+        };
+        let (role, filter, any) = (st.role, st.filter.clone(), st.any_entry.is_some());
+        let label = st.label.clone();
+        let via = format!("session {}", &device[..8]);
+        self.agents.insert(op.endpoint.clone(), device.into());
+        self.admit(&op.endpoint, &label, &op.hlc, &via, role, filter, any)?;
+        let st = self.standings.get_mut(device).expect("judged above");
+        let returned = std::mem::replace(&mut st.admitted, true);
+        let m = (self.members.iter_mut().find(|m| m.endpoint == op.endpoint)).expect("admitted");
+        (m.device, m.claimed, m.returned) = (Some(device.into()), true, returned);
+        if let Some((at, seq)) = cut {
+            m.cut_to(&at, seq);
+        }
         Ok(())
     }
 
     /// An admit by its device's standing admission (da-zkwiu), a live
-    /// member's: of an endpoint whose own claim the chain holds (da-tkbtu)
-    /// and does not hold yet, at the member's clock. It retires the
-    /// device's other live endpoints from the admit on.
+    /// member's, from before sessions: of an endpoint whose own claim the
+    /// chain holds (da-tkbtu), at the member's clock. Of a session already
+    /// admitted, it vouches for it, which a revoke naming no sessions reads;
+    /// it retires no one (§4.2).
     pub(super) fn admit_standing(&mut self, op: &Op) -> std::result::Result<(), String> {
         let r = &op.effect;
         let endpoint = r["endpoint"].as_str().unwrap_or_default();
         let device = self.claims.get(endpoint).cloned();
         let device = device.ok_or("no standing claim of its own by that endpoint")?;
+        let via = format!("standing {}", &device[..8]);
         // Once: a retired or revoked endpoint, its key an old copy's, comes
-        // back by an invite, and retires no one again. A live one's again,
-        // a dial again, changes nothing.
-        if let Some(m) = self.member(endpoint) {
+        // back by an invite. A live one's again changes nothing but who vouched.
+        if let Some(m) = self.members.iter_mut().find(|m| m.endpoint == endpoint) {
             if m.revoked.is_none() && m.device.as_deref() == Some(device.as_str()) {
+                m.via = via;
                 return Ok(());
             }
             return Err(format!(
@@ -260,22 +375,14 @@ impl Chain {
             return Err(format!("its device's standing admission expired ({e})"));
         }
         let (role, filter, any) = (st.role, st.filter.clone(), st.any_entry.is_some());
-        // As `invite <id>` names its invite: the device's key is `device`.
-        let via = format!("standing {}", &device[..8]);
         let label = r["label"].as_str().unwrap_or_default();
         self.agents.insert(endpoint.into(), device.clone());
         self.admit(endpoint, label, &op.hlc, &via, role, filter, any)?;
         // Its first admit is news; one after it, the device again (da-w27bp).
         let st = self.standings.get_mut(&device).expect("judged above");
         let returned = std::mem::replace(&mut st.admitted, true);
-        for m in self.members.iter_mut() {
-            if m.endpoint == endpoint {
-                (m.device, m.claimed, m.returned) = (Some(device.clone()), true, returned);
-            } else if m.device.as_deref() == Some(device.as_str()) && m.revoked.is_none() {
-                m.revoked = Some(op.hlc.clone());
-                m.last_act = op.hlc.clone();
-            }
-        }
+        let m = (self.members.iter_mut().find(|m| m.endpoint == endpoint)).expect("admitted");
+        (m.device, m.claimed, m.returned) = (Some(device), true, returned);
         Ok(())
     }
 
@@ -346,60 +453,6 @@ impl Chain {
             m.roles.push(step);
         }
     }
-
-    /// The device and standing admission of `endpoint`, an agent's copy a
-    /// later restore of its code replaced, and when (da-wtdw8): retired,
-    /// not expelled nor departed.
-    pub(crate) fn replaced(&self, endpoint: &str) -> Option<(&str, &Standing, &str)> {
-        let device = self.agents.get(endpoint)?;
-        let at = self.member(endpoint)?.revoked.as_deref()?;
-        let by = |m: &super::Member| {
-            m.endpoint != endpoint
-                && m.admitted == at
-                && self.agents.get(&m.endpoint) == Some(device)
-        };
-        self.members.iter().any(by).then_some(())?;
-        Some((device, self.standings.get(device)?, at))
-    }
-}
-
-/// The notice kind of an agent's code in use in two places (da-wtdw8).
-pub(crate) const TWO_PLACES: &str = "two_places";
-
-/// Two places use one agent's code (da-wtdw8): `endpoint`, a copy a later
-/// restore replaced, was in use at `at`, after it.
-/// Told once per standing record. Whether `endpoint` is such a copy.
-pub(crate) fn in_use_twice(
-    conn: &Connection,
-    chain: &Chain,
-    endpoint: &str,
-    at: &str,
-) -> Result<bool> {
-    let Some((sql, values)) = two_places(chain, endpoint, at) else {
-        return Ok(false);
-    };
-    conn.prepare_cached(sql)?
-        .execute(rusqlite::params_from_iter(values))?;
-    Ok(true)
-}
-
-/// [`in_use_twice`]'s notice as a statement, for a write of its own.
-pub(crate) fn two_places(
-    chain: &Chain,
-    endpoint: &str,
-    at: &str,
-) -> Option<(&'static str, Vec<Sql>)> {
-    let (device, st, replaced) = chain.replaced(endpoint)?;
-    let values = [
-        format!("{TWO_PLACES}:{device}:{}", st.hlc),
-        TWO_PLACES.into(),
-        st.label.clone(),
-        hlc_time(replaced).into(),
-        at.into(),
-    ];
-    let sql = "INSERT OR IGNORE INTO sync_notices (subject, kind, label, at, via)
-               VALUES (?1, ?2, ?3, ?4, ?5)";
-    Some((sql, values.map(Sql::Text).into()))
 }
 
 impl Db {
@@ -425,12 +478,42 @@ impl Db {
         Ok(format!("{STANDING}{}", lines.join("\n")))
     }
 
+    /// As a live full member, end each standing past its expiry (§4.2): a
+    /// `revoke_standing` naming every session of its device this copy holds,
+    /// each to its head here. Unsigned, the fold takes it only dated past the
+    /// expiry. What the code wrote between the expiry and this stands.
+    pub fn sync_end_expired_standings(&self) -> Result<()> {
+        let chain = self.sync_chain()?;
+        if !chain.vault_member(&self.sync_endpoint_id()?) {
+            return Ok(());
+        }
+        let now = format_hlc(now_ms(), 0);
+        let heads = self.sync_vector()?;
+        for (device, st) in &chain.standings {
+            if st.revoked.is_some() || !st.expires.as_deref().is_some_and(|e| expired(&now, e)) {
+                continue;
+            }
+            let sessions: serde_json::Map<String, Value> = (chain.sessions(device))
+                .map(|m| {
+                    (
+                        m.endpoint.clone(),
+                        heads.get(&m.endpoint).copied().unwrap_or(0).into(),
+                    )
+                })
+                .collect();
+            let record = json!({"type": "revoke_standing", "chain": chain.id, "device": device,
+                "sessions": sessions, "created": Utc::now().to_rfc3339()});
+            self.sync_chain_write(record, true)?;
+        }
+        Ok(())
+    }
+
     /// Admit `endpoint` by the standing admission its own claim in `proof`
     /// names (da-zkwiu, da-tkbtu), `proof` a [`Db::sync_standing_claim`]'s
-    /// after its prefix: judge the claim and an admit at this copy's clock
-    /// against the chain it holds, then apply its lines and write the admit,
-    /// or say why the chain refuses it, holding nothing of the dial
-    /// (da-mmcbl): a claim kept would travel on with the chain.
+    /// after its prefix: the claim alone admits it as a session (§4.2), so
+    /// judge it at this copy's clock against the chain it holds, then apply
+    /// its lines, or say why the chain refuses it, holding nothing of the
+    /// dial (da-mmcbl): a claim kept would travel on with the chain.
     pub fn sync_admit_standing(
         &self,
         endpoint: &str,
@@ -449,8 +532,9 @@ impl Db {
             return refuse(format!("{label}'s standing claim: {why}"));
         }
         let device_key = r["device_key"].as_str().unwrap_or_default();
+        self.sync_end_expired_standings()?;
         let chain = self.sync_chain()?;
-        // A dial again of a copy its claim admitted: it is in, and nothing is written.
+        // A dial again of a session its claim admitted: it is in, and nothing is written.
         let live =
             |m: &super::Member| m.revoked.is_none() && m.device.as_deref() == Some(device_key);
         if chain.member(endpoint).is_some_and(live) {
@@ -460,11 +544,7 @@ impl Db {
             DatumError::Other("no standing admission for this device in the sync chain".into())
         })?;
         reader_holds(st.role, label, holds)?;
-        let record = json!({
-            "type": "admit", "chain": chain.id, "endpoint": endpoint, "label": label,
-            "via": "standing", "created": Utc::now().to_rfc3339(),
-        });
-        if let Some(why) = self.sync_standing_judged(&op, &record)? {
+        if let Some(why) = self.sync_standing_judged(&op)? {
             let now = format_hlc(now_ms(), 0);
             let lapsed =
                 st.revoked.is_some() || st.expires.as_deref().is_some_and(|e| expired(&now, e));
@@ -474,42 +554,39 @@ impl Db {
             };
             return refuse(format!("the sync chain refuses it: {why}{fix}"));
         }
-        self.sync_apply(proof)?;
-        self.sync_chain_write(record, false)
+        self.sync_apply(proof).map(|_| ())
     }
 
-    /// How the chain this copy holds would refuse `claim` and then `admit`,
-    /// this copy's next op, at the HLC its write takes once the claim has
-    /// applied. A claim dated past [`MAX_CLOCK_AHEAD`](crate::db::sync::MAX_CLOCK_AHEAD) would be held, not
-    /// applied, so the admit after it is refused.
-    fn sync_standing_judged(&self, claim: &Op, admit: &Value) -> Result<Option<String>> {
-        let now = now_ms();
-        if clock_ahead(&claim.hlc, now).is_some() {
+    /// How the chain this copy holds would refuse `claim`, or leave its
+    /// endpoint out, once it applied. A claim dated past
+    /// [`MAX_CLOCK_AHEAD`](crate::db::sync::MAX_CLOCK_AHEAD) would be held,
+    /// not applied, so it is refused.
+    fn sync_standing_judged(&self, claim: &Op) -> Result<Option<String>> {
+        if clock_ahead(&claim.hlc, now_ms()).is_some() {
             let at = hlc_time(&claim.hlc);
             return Ok(Some(format!(
                 "its claim is dated ahead of this copy's clock ({at})"
             )));
         }
-        let me = self.sync_endpoint_id()?;
-        let next = next_hlc(&self.conn)?;
-        let hlc = match parse_hlc(&claim.hlc).filter(|_| claim.hlc >= next) {
-            Some(c) => {
-                let (ms, counter) = advance(Some(c), now);
-                format_hlc(ms, counter)
-            }
-            None => next,
-        };
-        let op = json!({"endpoint": me, "seq": i64::MAX, "hlc": hlc,
-            "hid": CHAIN_HID, "slug": CHAIN_HID, "kind": "chain", "effect": admit, "sig": ""});
-        let admit = Op::parse(&op.to_string())?;
         let key = |o: &Op| (o.endpoint.clone(), o.seq);
         let mut ops = Chain::records(&self.conn, "applied = 1")?;
         ops.retain(|o| key(o) != key(claim));
-        ops.extend([claim.clone(), admit.clone()]);
-        let rejected = Chain::fold(ops).rejected;
-        Ok([claim, &admit]
-            .iter()
-            .find_map(|o| rejected.get(&key(o)).cloned()))
+        ops.push(claim.clone());
+        let chain = Chain::fold(ops);
+        if let Some(why) = chain.rejected.get(&key(claim)) {
+            return Ok(Some(why.clone()));
+        }
+        Ok(match chain.member(&claim.endpoint) {
+            Some(Member {
+                revoked: Some(at), ..
+            }) => Some(format!(
+                "{} was removed from it ({})",
+                claim.endpoint,
+                hlc_time(at)
+            )),
+            Some(_) => None,
+            None => Some("its claim admits no one".into()),
+        })
     }
 }
 
@@ -594,11 +671,13 @@ mod tests {
         signed
     }
 
-    /// A member admits by standing an endpoint whose own claim the chain
-    /// holds (da-tkbtu), once, retiring its device's other endpoints alone,
-    /// whose ops before it stand; the fold is the same in any order.
+    /// A claim admits its endpoint as a session of its device's agent, with
+    /// no member's admit (docs/sync-vault.md §4.2): sessions retire none of
+    /// each other, a member's claim leaves it a member, and another's copy
+    /// of a claim is refused. A revoke naming no sessions, from before them,
+    /// cuts whole each session no member's admit vouched for before it.
     #[test]
-    fn a_standing_admit_retires_its_own_devices_endpoints_alone() {
+    fn a_claim_admits_its_session_and_sessions_retire_none() {
         let [a, e1, e2] = [1, 2, 3].map(endpoint);
         let device = [7u8; 32];
         let key = bind_device(&device, "", "").0;
@@ -608,28 +687,95 @@ mod tests {
         early["created"] = "before its claim".into();
         refuses(add(ops, &a, early), "no standing claim of its own");
         assert_eq!(add(ops, &e1, claim(&device, 2)), None);
-        assert_eq!(add(ops, &a, admit(2)), None);
+        assert_eq!(add(ops, &a, admit(2)), None, "an admit vouches");
         refuses(add(ops, &a, claim(&device, 3)), "its endpoint's own op");
         assert_eq!(add(ops, &a, claim(&device, 1)), None, "a claims itself");
-        refuses(add(ops, &a, admit(1)), "in the chain already");
         assert_eq!(add(ops, &e2, claim(&device, 3)), None);
-        assert_eq!(add(ops, &a, admit(3)), None);
         let chain = Chain::fold(ops.clone());
         let at = |e: &str| chain.member(e).unwrap();
-        assert_eq!(at(&e1).revoked.as_deref(), Some(at(&e2).admitted.as_str()));
-        assert!(chain
-            .allows(&e1, "2026-11-12T00:00:05.000Z/0000", 1)
-            .is_ok());
-        assert!(chain.allows(&e1, &at(&e2).admitted, 1).is_err());
-        assert_eq!(at(&e2).device.as_deref(), Some(key.as_str()));
-        assert!(at(&a).revoked.is_none());
+        for e in [&e1, &e2] {
+            assert!(at(e).revoked.is_none(), "no session retires another");
+            assert_eq!(at(e).device.as_deref(), Some(key.as_str()));
+            assert!(chain.agent(e).is_some());
+        }
+        assert_eq!(at(&e2).label, "agent");
+        assert!(chain.agent(&a).is_none() && at(&a).role() == Role::Member);
         let shown = |c: &Chain| format!("{:?} {:?}", c.members, c.standings);
         let mut reversed = ops.clone();
         reversed.reverse();
         assert_eq!(shown(&Chain::fold(reversed)), shown(&chain));
         add(ops, &a, json!({"type": "revoke_standing", "device": key}));
-        assert_eq!(add(ops, &endpoint(4), claim(&device, 4)), None);
-        refuses(add(ops, &a, admit(4)), "standing admission was revoked");
+        refuses(
+            add(ops, &endpoint(4), claim(&device, 4)),
+            "standing admission was revoked",
+        );
+        let chain = Chain::fold(ops.clone());
+        let now = "2026-11-12T00:00:01.000Z/0000";
+        assert!(chain.allows(&e1, now, 1).is_ok(), "vouched for");
+        assert!(chain.allows(&e2, now, 1).is_err(), "cut whole");
+    }
+
+    /// Each `revoke_standing` naming sessions (§4.2) cuts a session it names
+    /// past its head and one it does not name whole; of two from different
+    /// pulls, a session counts only where both name it, to the lower head,
+    /// in either order, a session that described itself too. A claim after
+    /// them counts only where every one names it.
+    #[test]
+    fn several_revokes_cut_each_session_to_the_most_restrictive() {
+        let a = endpoint(1);
+        let [s1, s2, s3] = [2, 3, 4].map(endpoint);
+        let device = [7u8; 32];
+        let key = bind_device(&device, "", "").0;
+        let base = &mut Vec::new();
+        let _ = chain(base, &device, false);
+        for n in [2, 3] {
+            assert_eq!(add(base, &endpoint(n), claim(&device, n)), None);
+        }
+        // Its own describe binds a session again, and it stays a session.
+        let (_, sig) = bind_device(&device, "c1", &s1);
+        let describe = json!({"type": "describe", "endpoint": s1, "label": "s1",
+            "device_key": key, "device_sig": sig});
+        assert_eq!(add(base, &s1, describe), None);
+        let revoke =
+            |named: Value| json!({"type": "revoke_standing", "device": key, "sessions": named});
+        let first = revoke(json!({s1.clone(): 5, s2.clone(): 9, s3.clone(): 4}));
+        let second = revoke(json!({s1.clone(): 7, s3.clone(): 6}));
+        let fold = |order: [&Value; 2]| {
+            let ops = &mut base.clone();
+            for r in order {
+                assert_eq!(add(ops, &a, r.clone()), None);
+            }
+            refuses(
+                add(ops, &endpoint(5), claim(&device, 5)),
+                "naming no such session",
+            );
+            assert_eq!(add(ops, &s3, claim(&device, 4)), None);
+            let c = Chain::fold(ops.clone());
+            let now = "2099-01-01T00:00:00.000Z/0000";
+            [(&s1, 5), (&s1, 6), (&s2, 1), (&s3, 4), (&s3, 5)]
+                .map(|(e, seq)| c.allows(e, now, seq).is_ok())
+        };
+        let cut = [true, false, false, true, false];
+        assert_eq!(fold([&first, &second]), cut);
+        assert_eq!(fold([&first, &second]), fold([&second, &first]));
+        // One from before sessions with one naming them, either first: the
+        // unvouched sessions cut whole, and no claim after admits.
+        let whole = json!({"type": "revoke_standing", "device": key});
+        let mixed = |order: [&Value; 2]| {
+            let ops = &mut base.clone();
+            for r in order {
+                assert_eq!(add(ops, &a, r.clone()), None);
+            }
+            refuses(add(ops, &s3, claim(&device, 4)), "was revoked");
+            let c = Chain::fold(ops.clone());
+            let now = "2099-01-01T00:00:00.000Z/0000";
+            [(&s1, 1), (&s2, 1)].map(|(e, seq)| c.allows(e, now, seq).is_ok())
+        };
+        assert_eq!(mixed([&whole, &first]), [false, false]);
+        assert_eq!(mixed([&first, &whole]), [false, false]);
+        let mut bad = revoke(json!({s1.clone(): "five"}));
+        bad["created"] = "bad".into();
+        refuses(add(&mut base.clone(), &a, bad), "a count of its ops");
     }
 
     /// A standing record's first admit is news, and each after it its device
@@ -688,11 +834,10 @@ mod tests {
         assert_eq!(add(ops, &a, redeem(&v, "i")), None);
         assert_eq!(at(ops, &v).device, None);
 
-        // w is admitted by standing, retiring x; an invite re-admits it, and the tag goes.
+        // w is admitted by standing; an invite re-admits it, and the tag goes.
         add(ops, &w, claim(&device, 4));
         assert_eq!(add(ops, &a, admit(4)), None);
         assert_eq!(at(ops, &w).device, Some(key.clone()));
-        assert!(at(ops, &x).revoked.is_some());
         add(ops, &a, invite("j"));
         assert_eq!(add(ops, &a, redeem(&w, "j")), None);
         assert_eq!(at(ops, &w).device, None);
@@ -711,10 +856,10 @@ mod tests {
     }
 
     /// No copy of a claim or an admit undoes an admission (vremya's probe on
-    /// #2030): in a locked chain a member writing a retired endpoint's claim
-    /// or admit again, or a copy of a claim backdated before the original,
-    /// revokes no one, as its direct revoke is refused; nor does an admit
-    /// bring back a retired endpoint or one an admin revoked.
+    /// #2030): in a locked chain a member writing a session's claim or admit
+    /// again, or a copy of a claim backdated before the original, revokes no
+    /// one, as its direct revoke is refused; nor does an admit bring back an
+    /// endpoint an admin revoked.
     #[test]
     fn a_claim_or_an_admit_written_again_is_refused() {
         let [_, x, v, w] = [1, 2, 3, 4].map(endpoint);
@@ -732,15 +877,12 @@ mod tests {
         assert_eq!(add(ops, &a, redeem), None, "v joins by invite");
         let original = ops.len() + 1;
         assert_eq!(add(ops, &w, claim(&device, 4)), None);
-        assert_eq!(add(ops, &a, admit(4)), None, "w is admitted, retiring x");
+        assert_eq!(add(ops, &a, admit(4)), None, "w is admitted");
         let revoke = json!({"type": "revoke", "endpoint": w});
         assert!(add(ops, &v, revoke).is_some(), "an unsigned revoke");
         let mut replay = claim(&device, 2);
         replay["created"] = "again".into();
         refuses(add(ops, &v, replay), "its endpoint's own op");
-        let mut readmit = admit(2);
-        readmit["created"] = "again".into();
-        refuses(add(ops, &v, readmit.clone()), "in the chain already");
         // Backdated before w's own claim, v's copy of it would be the first seen.
         let backdated = claim(&device, 4);
         let before = format!("2026-11-12T00:00:{:02}.500Z/0000", original - 1);
@@ -749,10 +891,8 @@ mod tests {
             "its endpoint's own op",
         );
         add(ops, &x, claim(&device, 2));
-        readmit["created"] = "by an admin".into();
-        refuses(add(ops, &a, readmit), "in the chain already");
         assert!(at(ops, &w).revoked.is_none(), "w stays");
-        assert!(at(ops, &x).revoked.is_some(), "x stays retired");
+        assert!(at(ops, &x).revoked.is_none(), "x stays");
 
         let revoke = json!({"type": "revoke", "endpoint": w, "created": "the admin's"});
         assert_eq!(add(ops, &a, signed(revoke)), None, "an admin revokes w");
@@ -762,12 +902,13 @@ mod tests {
         assert!(at(ops, &w).revoked.is_some(), "w stays revoked");
     }
 
-    /// A joiner dates its own claim, and not its admission (vremya's, on
-    /// #2030): a claim dated before the standing's revoke or expiry is
-    /// admitted by no member's admit after it, and the claim taken before
-    /// the revoke stands.
+    /// A session dates its own claim (§4.2): one dated before a revoke
+    /// naming no sessions is cut whole, as no member's admit vouched for it,
+    /// and the vouched one before it stands. One dated before the standing's
+    /// expiry is admitted, the softer expiry vividn chose, until a member's
+    /// revoke; one dated after it admits no one.
     #[test]
-    fn a_claim_dated_before_its_standings_end_admits_no_one() {
+    fn a_claim_dated_before_its_standings_end_counts_as_the_end_says() {
         let a = endpoint(1);
         let device = [7u8; 32];
         let key = bind_device(&device, "", "").0;
@@ -778,8 +919,11 @@ mod tests {
         add(ops, &a, json!({"type": "revoke_standing", "device": key}));
         let dated = Some("2026-11-12T00:00:03.500Z/0000");
         assert_eq!(add_at(ops, &endpoint(6), claim(&device, 6), dated), None);
-        refuses(add(ops, &a, admit(6)), "standing admission was revoked");
-        assert!(at(ops, &endpoint(2)).revoked.is_none(), "x stands");
+        refuses(add(ops, &a, admit(6)), "in the chain already");
+        let now = "2026-11-12T00:00:59.000Z/0000";
+        let c = Chain::fold(ops.clone());
+        assert!(c.allows(&endpoint(6), now, 1).is_err(), "cut whole");
+        assert!(c.allows(&endpoint(2), now, 1).is_ok(), "x stands");
 
         let device = [8u8; 32];
         let key = bind_device(&device, "", "").0;
@@ -788,7 +932,28 @@ mod tests {
         add(ops, &a, standing);
         let dated = Some("2026-11-12T00:00:08.500Z/0000");
         assert_eq!(add_at(ops, &endpoint(9), claim(&device, 9), dated), None);
-        refuses(add(ops, &a, admit(9)), "standing admission expired");
+        refuses(
+            add(ops, &endpoint(10), claim(&device, 10)),
+            "standing admission expired",
+        );
+        let c = Chain::fold(ops.clone());
+        assert!(
+            c.allows(&endpoint(9), now, 1).is_ok(),
+            "until a member revokes"
+        );
+        // Unsigned past the expiry, a full member's ends it; an agent's,
+        // its own session's or another device's, is refused.
+        let ends = json!({"type": "revoke_standing", "device": key,
+            "sessions": {endpoint(9): 0}});
+        for agent in [9, 2] {
+            assert!(add(&mut ops.clone(), &endpoint(agent), ends.clone()).is_some());
+        }
+        assert_eq!(add(ops, &a, ends), None);
+        let c = Chain::fold(ops.clone());
+        assert!(
+            c.allows(&endpoint(9), now, 1).is_err(),
+            "a member revoked it"
+        );
     }
 
     /// An agent is never an admin (da-ebxg5; vividn, 2026-11-13): a

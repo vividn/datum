@@ -625,6 +625,7 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
         }
         if member {
             db.vault_seal_new_holders()?;
+            db.sync_end_expired_standings()?;
         }
         let listed = self.list()?;
         let files = self.key_files(db, &listed)?;

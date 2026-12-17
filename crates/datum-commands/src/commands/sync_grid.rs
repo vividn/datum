@@ -132,7 +132,8 @@ pub fn grid(db: &Db, json: bool) -> Result<()> {
                     rows.last_mut().unwrap()
                 }
             };
-            if row.cells[j].as_ref().is_none_or(|(c, _)| cell > *c) {
+            // Of two as strong, the later admitted: an agent's newest session (§4.2).
+            if row.cells[j].as_ref().is_none_or(|(c, _)| cell >= *c) {
                 row.cells[j] = Some((cell, m.endpoint.clone()));
             }
         }

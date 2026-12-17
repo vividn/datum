@@ -1,8 +1,9 @@
 //! An agent's code (da-bdyor): `datum sync chain agent` makes a device key
 //! and a standing admission for it (da-zkwiu), and prints the code that
 //! holds the key, the chain and where to dial; `datum sync restore <code>`,
-//! in a sandbox with nothing kept, makes a fresh copy of that device, which
-//! a member admits by its own claim (da-tkbtu), retiring the copy before.
+//! in a sandbox with nothing kept, makes a fresh copy of that device: a
+//! session its own claim admits through the standing (da-tkbtu,
+//! docs/sync-vault.md §4.2), from a member online or from the vault.
 
 use anyhow::{bail, ensure, Context, Result};
 use datum_core::db::chain::{self, Role};
@@ -122,7 +123,7 @@ pub(super) fn agent(
         };
     }
     println!("agent {label} ({level}): {what}");
-    println!("Its code makes a fresh copy of it each time, retiring the copy before.");
+    println!("Its code makes a fresh copy of it each time, a session of its own.");
     match expires {
         Some(e) => println!(
             "Anyone with this code is this agent until it expires or you remove it.\n\
@@ -196,6 +197,13 @@ pub(super) fn restore(db: &Db, code: Option<String>) -> Result<()> {
         &|| false,
         &|| {},
     )?;
+    // No member answered: the vault brings the chain, and this session's
+    // claim admits it through the standing (docs/sync-vault.md §4.2).
+    if db.sync_chain()?.member(&me).is_none() {
+        if let Some((line, _)) = super::sync_vault::now(db)? {
+            println!("{line}");
+        }
+    }
     if db.sync_chain()?.member(&me).is_some() {
         println!("{AFTER}");
     } else if !db.sync_floors_apart()?.is_empty() {
@@ -203,7 +211,10 @@ pub(super) fn restore(db: &Db, code: Option<String>) -> Result<()> {
         // again changes nothing until one datum updates, which its line says.
         bail!("not restored: a sync floor stands between this copy and the chain; update datum as said above");
     } else {
-        println!("This sandbox keeps nothing: in a fresh one, restore the code again");
+        println!(
+            "This sandbox keeps nothing: in a fresh one, restore the code again, its vault's grant \
+             kept first (`datum sync vault keep`) to restore with no member online"
+        );
     }
     Ok(())
 }

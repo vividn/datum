@@ -535,10 +535,10 @@ The command is `expel`, and its flags say how far it goes (da-zfss8, which cut
 `sync chain unjoin` and `wipe`, as da-n0uj1.1 did `revoke` and `revert`, with no
 alias); the chain records keep their types, `revoke`, `purge` and `erase`, on every
 copy and on the wire. `sync chain expel <WHO>` writes a `revoke`: the device stops
-syncing, keeping its copy, and what it wrote stays. An agent's label names its live
-copy, the copies its restores retired aside, and its standing admission is revoked
-with it; a code no copy has restored yet is its standing admission alone, which a
-plain expel revokes (da-vffi4). `--unjoin` (da-ry11c; `chain
+syncing, keeping its copy, and what it wrote stays. An agent's label names its
+standing: a plain expel writes one `revoke_standing` naming each of its sessions to
+its head here, and a code no copy has restored yet is the same record, naming none
+(da-vffi4; docs/sync-vault.md §4.2). `--unjoin` (da-ry11c; `chain
 purge <WHO>` is refused naming it) previews, and with `--yes` writes a `purge` record:
 every copy refuses every op that endpoint signed and folds its entries again
 without them — what it made goes, its edits and deletes are undone — and expels
@@ -751,10 +751,10 @@ held revoke stops one (da-zo8ak): no hole, since a member is trusted to admit.
 The records a dialer proves itself by, and its `Hello`, are read to 1 MiB
 (`MAX_RECORDS`), a stranger's bound; every other records frame, and the hello
 of a live member of the acceptor's chain (`Store::admitted`, a wipe order's),
-to 64 MiB (`MAX_FRAME`, da_spjeo5t4). The records grow as the square of an
-agent's restores, each admit naming every earlier claim in its `deps`: about
-127 restores fill a mebibyte, so a long-standing member past that proves
-itself to no copy that has not synced since.
+to 64 MiB (`MAX_FRAME`, da_spjeo5t4). The records grow with an agent's
+sessions, each its claim, with no `deps` and no member's admit (§4.2 of
+sync-vault.md): about 680 sessions fill a mebibyte, so a long-standing member
+past that proves itself to no copy that has not synced since.
 
 A dialer still refused is told so by name, with what fixes it: sync the refusing
 copy with the copy that invited the other. datum.day's store does the same

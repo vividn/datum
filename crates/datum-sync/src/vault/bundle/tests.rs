@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use datum_core::db::chain::{self, ALL};
 use datum_core::entry::{Entry, Verb};
+use datum_core::migrations::said_version;
 
 use super::super::channel::Names;
 use super::super::{LocalStore, VaultStore};
@@ -146,6 +147,7 @@ fn a_covers_line_claiming_every_seq_covers_only_the_ops_that_verify() {
     *lines.last_mut().unwrap() = forged.to_string();
     let hint = json!({
         "covers": {id(&a): [1, 1_000_000]}, "chain": "c1", "audience": "all", "by": id(&a),
+        "schema": said_version().0, "floor": said_version().1,
     });
     let text = [vec![hint.to_string()], lines].concat().join("\n");
     let (e, public) = epoch(&a);
@@ -178,7 +180,10 @@ fn wipe(db: &Db) {
 /// A bundle under `by`'s name holding `lines` after a hint claiming nothing,
 /// sealed to the epoch `to` writes to.
 fn put_as(v: &Vault<'_, LocalStore>, by: &Db, to: &Db, lines: Vec<String>) {
-    let hint = json!({"covers": {}, "chain": "c1", "audience": "all", "by": id(by)});
+    // As a bundle says what it runs (da_t3jtoxki): this build, so no floor holds it.
+    let (schema, floor) = said_version();
+    let hint = json!({"covers": {}, "chain": "c1", "audience": "all", "by": id(by),
+        "schema": schema, "floor": floor});
     let text = [vec![hint.to_string()], lines].concat().join("\n");
     let (e, public) = epoch(to);
     v.put(&id(by), ALL, (&e, &public), &text).unwrap();

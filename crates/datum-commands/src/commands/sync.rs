@@ -420,20 +420,27 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                     yes,
                     show,
                 } => {
-                    let m = match (member(&chain, &who), unused_standing(&chain, &who)) {
+                    // An agent's expel is one record naming each of its
+                    // sessions to its head here (docs/sync-vault.md §4.2).
+                    if let Some(device) = agent_named(&chain, &who).filter(|_| !unjoin && !wipe) {
+                        let sessions = sessions_of(db, &chain, &device)?;
+                        let n = sessions.as_object().map_or(0, |s| s.len());
+                        let r = json!({"type": "revoke_standing", "chain": chain.id,
+                            "device": device, "sessions": sessions,
+                            "created": chrono::Utc::now().to_rfc3339()});
+                        sign(db, r, &chain, admin_key.as_deref())?;
+                        println!(
+                            "expelled {who}: its code admits no new session, and its {n} \
+                             session(s) sync no more; what they wrote stays"
+                        );
+                        return Ok(());
+                    }
+                    let m = match (member(&chain, &who), agent_named(&chain, &who)) {
                         (Ok(m), _) => m,
-                        (Err(_), Some(device)) => {
-                            ensure!(
-                                !unjoin && !wipe,
-                                "{who} is an agent's code no copy has restored yet: \
-                                 a plain expel revokes it"
-                            );
-                            let r = json!({"type": "revoke_standing", "chain": chain.id,
-                                "device": device, "created": chrono::Utc::now().to_rfc3339()});
-                            sign(db, r, &chain, admin_key.as_deref())?;
-                            println!("revoked {who}'s standing admission: its code admits no copy");
-                            return Ok(());
-                        }
+                        (Err(_), Some(_)) => bail!(
+                            "{who} is an agent's code: a plain expel revokes it and its sessions; \
+                             name one session by its id to unjoin or wipe it"
+                        ),
                         (Err(e), None) => return Err(e),
                     };
                     let it = chain.member(&m);
@@ -515,7 +522,10 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                     if let Some(d) = device
                         .filter(|d| chain.standings.get(*d).is_some_and(|s| s.revoked.is_none()))
                     {
-                        first.push(json!({"type": "revoke_standing", "device": d}));
+                        let sessions = sessions_of(db, &chain, d)?;
+                        first.push(
+                            json!({"type": "revoke_standing", "device": d, "sessions": sessions}),
+                        );
                         done += "\nits device's standing admission is revoked: no new copy of it is admitted";
                     }
                     // What a signed-in device took with it (da-k04lr): nothing that signs.
@@ -2318,8 +2328,8 @@ fn unjoin_words(who: &str, endpoint: &str, p: &chain::PurgePreview) -> String {
 /// The chain member `who` names, by label or a prefix of its endpoint id;
 /// else by a prefix of the device key it is bound to (da-n0uj1.4), one that
 /// left aside: a device that left and joined again is its new endpoint.
-/// Of several, the one live: each restore of an agent's code admits a new
-/// endpoint under its label and device, retiring the one before (da-vffi4).
+/// Of several, the one live: an agent's sessions share its label and device,
+/// and [`agent_named`] names the agent (docs/sync-vault.md §4.2).
 fn member(chain: &Chain, who: &str) -> Result<String> {
     let by_device = |m: &chain::Member| {
         m.left.is_none() && m.device.as_deref().is_some_and(|d| names(who, "", d))
@@ -2342,18 +2352,32 @@ fn member(chain: &Chain, who: &str) -> Result<String> {
     }
 }
 
-/// The device of the live standing admission `who` names by its label or a
-/// prefix of its device key, where no member is bound to that device: an
-/// agent's code no copy has restored yet (da-vffi4).
-fn unused_standing(chain: &Chain, who: &str) -> Option<String> {
-    let bound = |d: &str| chain.members.iter().any(|m| m.device.as_deref() == Some(d));
+/// The device of the live standing admission `who` names, by its label or
+/// a prefix of its device key, or by one of its sessions (§4.2).
+fn agent_named(chain: &Chain, who: &str) -> Option<String> {
+    let session = |d: &str| chain.sessions(d).any(|m| names(who, &m.label, &m.endpoint));
     let hits: Vec<_> = (chain.standings.iter())
-        .filter(|(d, s)| s.revoked.is_none() && !bound(d) && names(who, &s.label, d))
+        .filter(|(d, s)| s.revoked.is_none() && (names(who, &s.label, d) || session(d)))
         .collect();
     match hits.as_slice() {
         [(d, _)] => Some(d.to_string()),
         _ => None,
     }
+}
+
+/// Each session of `device` this copy holds, to its head here: what a
+/// `revoke_standing` names (§4.2).
+fn sessions_of(db: &Db, chain: &Chain, device: &str) -> Result<Value> {
+    let heads = db.sync_vector()?;
+    let named: serde_json::Map<String, Value> = (chain.sessions(device))
+        .map(|m| {
+            (
+                m.endpoint.clone(),
+                heads.get(&m.endpoint).copied().unwrap_or(0).into(),
+            )
+        })
+        .collect();
+    Ok(named.into())
 }
 
 /// A passkey's admin key and label, from `{"alg", "publicKey", "label"}`.
@@ -2673,15 +2697,59 @@ fn members(db: &Db, json: bool, show_revoked: bool) -> Result<()> {
         .members
         .iter()
         .partition(|m| show_revoked || m.revoked.is_none() || m.endpoint == mine);
-    for m in shown {
+    // One row per agent, its sessions under it (docs/sync-vault.md §4.2).
+    let device_of = |m: &chain::Member| chain.agent(&m.endpoint).and(m.device.clone());
+    let (sessions, people): (Vec<_>, Vec<_>) =
+        shown.into_iter().partition(|m| device_of(m).is_some());
+    let mut agents: Vec<(String, Vec<&chain::Member>)> = Vec::new();
+    for m in sessions {
+        let d = device_of(m).expect("partitioned");
+        match agents.iter_mut().find(|(a, _)| *a == d) {
+            Some((_, ms)) => ms.push(m),
+            None => agents.push((d, vec![m])),
+        }
+    }
+    for m in people {
+        member_line(&chain, m, &mine, &versions, pending, "  ");
+    }
+    for (d, ms) in agents {
+        let st = chain.standings.get(&d);
+        let label = st.map_or(ms[0].label.as_str(), |s| s.label.as_str());
+        let ended = st.and_then(|s| s.revoked.as_deref()).map(chain::hlc_time);
+        let ended = ended
+            .map(|r| format!("  REVOKED {}", local(r)))
+            .unwrap_or_default();
+        println!(
+            "  {label}  agent {}, {} session(s){ended}",
+            &d[..10],
+            ms.len()
+        );
+        for m in ms {
+            member_line(&chain, m, &mine, &versions, pending, "    session ");
+        }
+    }
+    print_hidden(hidden.len());
+    Ok(())
+}
+
+/// One member's line of `chain list`, after `lead`.
+fn member_line(
+    chain: &Chain,
+    m: &chain::Member,
+    mine: &str,
+    versions: &std::collections::BTreeMap<String, (String, u32)>,
+    pending: bool,
+    lead: &str,
+) {
+    {
         let at = |hlc: &str| local(chain::hlc_time(hlc));
         let revoked = m.revoked.as_deref().map(at);
         let rejoined = m.rejoined.as_deref().map(at);
         println!(
-            "  {}  {}{}{}  {}{}  admitted {}{} via {}{}{}{}",
+            "{lead}{}  {}{}{}  {}{}  admitted {}{} via {}{}{}{}",
             m.label,
             m.role().as_str(),
-            match agent_scope(&chain, m) {
+            match agent_scope(chain, m) {
                 Some("any") => " (agent, any entry)",
                 Some(_) => " (agent, own entries)",
                 None if chain.agent(&m.endpoint).is_some() => " (agent)",
@@ -2732,8 +2800,6 @@ fn members(db: &Db, json: bool, show_revoked: bool) -> Result<()> {
             },
         );
     }
-    print_hidden(hidden.len());
-    Ok(())
 }
 
 /// Tell the chain this copy leaves (da-dsob1): sign its departure, and

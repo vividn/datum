@@ -64,7 +64,7 @@ use v81_v90::*;
 /// lifts the previous version to the new one. The invariant is that a DB
 /// at any version in `[1, CURRENT_SCHEMA_VERSION]` can be migrated to the
 /// current shape by walking [`MIGRATIONS`] in order.
-pub const CURRENT_SCHEMA_VERSION: u32 = 88;
+pub const CURRENT_SCHEMA_VERSION: u32 = 89;
 
 /// The migrations, each by its `to`, past which a copy below their schema
 /// can no longer sync (da-ryhmi): one that changes the shape of what syncs,
@@ -82,6 +82,10 @@ pub const SYNC_FLOORS: &[u32] = &[
     // da-95avu: a row's time is `at`. A copy before it would read a new op as
     // an entry with no time, and hash every row otherwise.
     76,
+    // da_9p5pq5yl: a claim admits its session through its standing
+    // (docs/sync-vault.md §4.2). A copy before it would fold a session's
+    // ops out, and the two would verify MISMATCH.
+    89,
 ];
 
 /// The lowest schema a copy syncs with: a peer below it is refused, and is
@@ -744,5 +748,12 @@ pub const MIGRATIONS: &[Migration] = &[
         summary: "entries.modify_time_ms in integer arithmetic, so every SQLite build indexes one value (da-gnaow1t0). Local",
         apply: m87_to_88_modify_time_ms_int,
         down: down_88_to_87_modify_time_ms_int,
+    },
+    Migration {
+        from: 88,
+        to: 89,
+        summary: "sessions: a claim admits its agent's session through its standing, a sync floor and no schema change (da_9p5pq5yl)",
+        apply: no_change,
+        down: no_change,
     },
 ];

@@ -1,6 +1,6 @@
 //! A standing admission (da-zkwiu): a device's fresh copies are each
-//! admitted by its key, each replacing the last, until it is revoked or
-//! expires.
+//! admitted by its key, each a session of its own (docs/sync-vault.md §4.2),
+//! until it is revoked or expires.
 
 use super::*;
 use datum_core::db::chain;
@@ -68,13 +68,13 @@ fn stderr(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
-/// Two fresh copies of one device are admitted by its standing record, the
-/// second's admit revoking the first, whose ops stand; a hello with another
-/// device's proof, another copy's admit, or one altered is refused; every copy
-/// folds the same membership; and an expel of the device's copy revokes the
-/// record, after which no copy of it is admitted.
+/// Two fresh copies of one device are admitted by its standing record, two
+/// sessions, neither retiring the other (§4.2); a hello with another
+/// device's proof, another copy's claim, or one altered is refused; every
+/// copy folds the same membership; and an expel of the agent names both
+/// sessions, after which no new copy of it is admitted.
 #[test]
-fn a_devices_fresh_copies_are_admitted_each_replacing_the_last_until_revoked() {
+fn a_devices_fresh_copies_are_admitted_each_a_session_until_revoked() {
     let (a, b) = chained();
     let out = approve(&a, standing(None), "");
     assert!(out.status.success(), "{}", stderr(&out));
@@ -98,7 +98,7 @@ fn a_devices_fresh_copies_are_admitted_each_replacing_the_last_until_revoked() {
     let out = hello(&a, &second, &DEVICE, &second);
     assert!(out.status.success(), "{}", stderr(&out));
     assert!(a.send(&second).0);
-    assert!(!member_of(&a, &first.id())["revoked"].is_null());
+    assert!(member_of(&a, &first.id())["revoked"].is_null());
     assert!(member_of(&a, &second.id())["revoked"].is_null());
     assert!(second.has("tea"), "the first copy's ops stand");
     second.ok(&["occur", "coffee"]);
@@ -127,38 +127,17 @@ fn a_devices_fresh_copies_are_admitted_each_replacing_the_last_until_revoked() {
         assert_eq!(member_of(&a, &id), member_of(&b, &id));
     }
 
-    // Retired, first's own claim admits it again by neither route
-    // (da-tkbtu): the fold refuses it, and as a record it is never read.
-    let again = proof(&b, &DEVICE, &first);
-    let out = hello_with(&b, &first, &again);
-    assert!(!out.status.success());
-    assert!(
-        stderr(&out).contains("in the chain already"),
-        "{}",
-        stderr(&out)
-    );
-    let id = first.id();
-    let records = [
-        "sync",
-        "handshake",
-        &id,
-        "--label",
-        "agent",
-        "--addr",
-        "{}",
-        "--records",
-    ];
-    let refused = b.fails(&records, again.strip_prefix(chain::STANDING).unwrap());
-    assert!(
-        refused.contains("not a member of this sync chain"),
-        "{refused}"
-    );
-    assert!(!member_of(&b, &id)["revoked"].is_null());
+    // The first session still writes.
+    first.ok(&["occur", "juice"]);
+    assert!(first.send(&b).0 && b.has("juice"));
 
-    // Both copies are labelled `agent`: the label names the live one (da-vffi4).
+    // Both sessions are labelled `agent`: the label names the agent (da-vffi4).
+    assert!(b.send(&a).0);
     let out = a.ok(&["sync", "chain", "expel", "agent"]);
-    assert!(out.contains("standing admission is revoked"), "{out}");
-    assert!(!member_of(&a, &second.id())["revoked"].is_null());
+    assert!(out.contains("its 2 session(s) sync no more"), "{out}");
+    for id in [first.id(), second.id()] {
+        assert!(!member_of(&a, &id)["revoked"].is_null());
+    }
     let third = Copy::new();
     let out = hello(&a, &third, &DEVICE, &third);
     assert!(!out.status.success());
@@ -179,9 +158,9 @@ fn an_unused_code_is_expelled_by_its_label_or_device() {
     let out = approve(&a, standing(None), "");
     assert!(out.status.success(), "{}", stderr(&out));
     let said = a.fails(&["sync", "chain", "expel", "agent", "--unjoin"], "");
-    assert!(said.contains("no copy has restored yet"), "{said}");
+    assert!(said.contains("a plain expel revokes it"), "{said}");
     let out = a.ok(&["sync", "chain", "expel", &device_key()[..8]]);
-    assert!(out.contains("its code admits no copy"), "{out}");
+    assert!(out.contains("its code admits no new session"), "{out}");
     let said = a.fails(&["sync", "chain", "expel", "agent"], "");
     assert!(said.contains("names 0 members"), "{said}");
     let copy = Copy::new();
@@ -330,30 +309,27 @@ fn a_filtered_copy_judges_a_writers_edit_again_once_the_move_it_saw_arrives() {
     assert_eq!(r.query(notices), "0", "nothing refused is left to warn of");
 }
 
-/// Each fresh copy of a device adds its claim to the chain's records, and the
-/// admit after it names every earlier claim's endpoint in its `deps`: the
-/// records grow as the square of the restores, about 127 filling a mebibyte
-/// (da_spjeo5t4, measured: 94 KB at 20, 531 KB at 80; da_p9aq3gyb). Hence an admitted
-/// peer's records frame is read to `MAX_FRAME`. Changed, say so there.
+/// Each fresh copy of a device adds its claim to the chain's records, and
+/// nothing more (§4.2): no member's admit, and a claim with no `deps`, so the
+/// records grow linearly with the restores, about 1.5 KB each, where an admit
+/// naming every earlier claim had grown them as the square (da_spjeo5t4).
+/// Hence an admitted peer's records frame is read to `MAX_FRAME`. Changed,
+/// say so there.
 #[test]
-fn an_admit_names_every_earlier_claim_in_its_deps() {
+fn a_session_adds_one_claim_and_no_admit_to_the_records() {
     let (a, _b) = chained();
     assert!(approve(&a, standing(None), "").status.success());
-    let deps = || {
-        a.query(
-            "SELECT (SELECT COUNT(*) FROM json_each(body, '$.deps')) FROM ops
-             WHERE hid = '~chain' AND json_extract(body, '$.effect.type') = 'admit'
-             ORDER BY rowid DESC LIMIT 1",
-        )
-        .parse::<usize>()
-        .unwrap()
+    let of = |kind: &str| {
+        a.query(&format!(
+            "SELECT COUNT(*) || ':' || ifnull(SUM((SELECT COUNT(*) FROM json_each(body, '$.deps'))), 0)
+             FROM ops WHERE hid = '~chain' AND json_extract(body, '$.effect.type') = '{kind}'"
+        ))
     };
-    let mut seen = Vec::new();
+    let admits = of("admit");
     for _ in 0..3 {
         let copy = Copy::new();
         let out = hello(&a, &copy, &DEVICE, &copy);
         assert!(out.status.success(), "{}", stderr(&out));
-        seen.push(deps());
     }
-    assert_eq!(seen, [seen[0], seen[0] + 1, seen[0] + 2], "{seen:?}");
+    assert_eq!((of("claim"), of("admit")), ("3:0".into(), admits));
 }

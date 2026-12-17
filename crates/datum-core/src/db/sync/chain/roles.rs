@@ -86,6 +86,17 @@ impl Member {
         }
     }
 
+    /// Cut at `hlc` to its ops up to `seq`, or lower where a cut stands
+    /// lower already (§4.2): of several revokes, the most restrictive.
+    pub(super) fn cut_to(&mut self, hlc: &str, seq: i64) {
+        match (&self.revoked, self.revoked_seq) {
+            (None, _) => (self.revoked, self.revoked_seq) = (Some(hlc.into()), Some(seq)),
+            (Some(_), Some(c)) => self.revoked_seq = Some(c.min(seq)),
+            (Some(_), None) => {}
+        }
+        self.last_act = hlc.into();
+    }
+
     /// Why an unpurge of it would be refused, if it would: it is not purged,
     /// or an act about it came after the purge.
     pub(super) fn unpurge_refused(&self) -> Option<&'static str> {

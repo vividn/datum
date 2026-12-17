@@ -43,7 +43,7 @@ pub(super) const RULES: &[(&str, u32)] = &[
     ("tz", 1),
     ("refs", 1),
     ("stats", 1),
-    ("sync", 3),
+    ("sync", 4),
 ];
 
 /// Which change this run reads through, and what each checker runs as. No
@@ -260,8 +260,8 @@ mod tests {
             ),
             (
                 "sync",
-                3,
-                "1c44ecda265cba360f156f02b869d0c06eaf0e761f34cc0f96dc69df23b3884d",
+                4,
+                "cd98d06681b2b83e725106168b3ab5780b9d77fefc4509dc4fec8d67d14c5da0",
             ),
         ];
         let code = |source: &str, items: &[&str]| -> String {

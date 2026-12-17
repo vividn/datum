@@ -1,6 +1,6 @@
 //! An agent's code (da-bdyor): `sync chain agent` makes it, and `sync
-//! restore <code>` in a fresh home rebuilds a copy at its level, each one
-//! retiring the copy before.
+//! restore <code>` in a fresh home rebuilds a copy at its level, each one a
+//! session of its own (docs/sync-vault.md §4.2).
 
 use super::*;
 
@@ -156,9 +156,10 @@ fn a_pending_read_restore_writes_nothing() {
 
 /// A full code restores everything into a fresh home, as a reader; a
 /// second fresh home from the same code is the same device, one row of the
-/// grid, its first copy retired; and the code in the env does the same.
+/// grid, and a second session, the first not retired (§4.2); and the code
+/// in the env does the same.
 #[test]
-fn a_full_code_restores_every_entry_and_a_second_restore_retires_the_first() {
+fn a_full_code_restores_every_entry_and_a_second_restore_is_a_second_session() {
     let a = alone();
     let code = code(&a, &["--level", "full", "--label", "claude"]);
     let _runs = a.serve(&["sync", "run"]);
@@ -200,7 +201,12 @@ fn a_full_code_restores_every_entry_and_a_second_restore_retires_the_first() {
         let m = list["members"].as_array().unwrap().iter();
         m.into_iter().find(|m| m["endpoint"] == id).unwrap()["revoked"].is_null()
     };
-    assert!(!revoked(&first.id()) && revoked(&second.id()), "{list}");
+    assert!(revoked(&first.id()) && revoked(&second.id()), "{list}");
+    let listed = a.ok(&["sync", "chain", "list"]);
+    assert!(
+        listed.contains("claude  agent ") && listed.contains("2 session(s)"),
+        "{listed}"
+    );
 }
 
 /// A light code holds a day of entries and the state at its start, every
@@ -435,12 +441,11 @@ fn back_to_back_sessions_restoring_one_code_tell_of_no_two_places() {
     assert_eq!(two_places(&a, "bot"), [0, 0]);
 }
 
-/// Two homes restoring from one code, the first logging after the
-/// second's restore: the first's sync tells the member, once, that the
-/// agent's code is in use in two places, naming the agent and how to
-/// remove it (da-wtdw8).
+/// Two homes restoring from one code are two sessions (§4.2): the first,
+/// logging after the second's restore, still writes, and the member is told
+/// of no code in use twice.
 #[test]
-fn a_replaced_copy_logging_after_tells_the_member_its_code_is_in_two_places() {
+fn a_first_session_logging_after_a_second_restore_still_writes() {
     let a = alone();
     let bot = code(
         &a,
@@ -450,18 +455,51 @@ fn a_replaced_copy_logging_after_tells_the_member_its_code_is_in_two_places() {
     let first = Copy::new();
     first.ok(&["sync", "restore", &bot]);
     Copy::new().ok(&["sync", "restore", &bot]);
-    assert_eq!(two_places(&a, "bot"), [0, 0], "a restore alone");
-
     first.ok(&["occur", "tea"]);
-    first.run(&["sync"]);
-    first.run(&["sync"]);
-    assert_eq!(two_places(&a, "bot"), [1, 1]);
-    let status = a.ok(&["sync", "status"]);
-    assert!(
-        status.contains("not yours? remove the agent, `datum sync chain expel bot`"),
-        "{status}"
+    first.ok(&["sync"]);
+    assert_eq!(count(&a, "tea"), "1");
+    assert_eq!(two_places(&a, "bot"), [0, 0]);
+}
+
+/// A code's session past its expiry syncs until a member sees it (§4.2):
+/// a bare `datum sync` on a member ends it, with no vault, and the session's
+/// next op is refused there.
+#[test]
+fn a_members_sync_ends_an_expired_codes_sessions() {
+    let a = alone();
+    let bot = code(
+        &a,
+        &[
+            "--level",
+            "write",
+            "--fields",
+            "tea",
+            "--label",
+            "bot",
+            "--expires",
+            "3s",
+        ],
     );
-    assert_eq!(count(&a, "tea"), "0");
+    let session = Copy::new();
+    {
+        let _runs = a.serve(&["sync", "run"]);
+        session.ok(&["sync", "restore", &bot]);
+        session.ok(&["occur", "tea", "-y", "-t", "9:00"]);
+        session.ok(&["sync"]);
+    }
+    std::thread::sleep(Duration::from_millis(3100));
+    a.run(&["sync"]);
+    let revokes =
+        "SELECT COUNT(*) FROM ops WHERE json_extract(body, '$.effect.type') = 'revoke_standing'";
+    assert_eq!(a.query(revokes), "1");
+    let _runs = a.serve(&["sync", "run"]);
+    session.ok(&["occur", "tea", "-y", "-t", "10:00"]);
+    session.run(&["sync"]);
+    assert_eq!(
+        count(&a, "tea"),
+        "1",
+        "what it wrote before stands, nothing after"
+    );
 }
 
 /// An agent is never an admin (da-ebxg5; vividn, 2026-11-13): a `full
@@ -620,11 +658,11 @@ fn a_refused_write_says_why_and_its_fix_in_one_line() {
     );
 }
 
-/// An agent's copy a member removed, or a later restore of its code retired,
-/// is told which as it syncs, not to sync the member with an inviter
-/// (da-esct2): no such sync admits it.
+/// An agent's copy a member removed is told so as it syncs, not to sync the
+/// member with an inviter (da-esct2): no such sync admits it. A later restore
+/// of its code retires no copy (§4.2).
 #[test]
-fn a_removed_or_retired_agent_is_told_which_as_it_syncs() {
+fn a_removed_agent_is_told_so_as_it_syncs() {
     let a = alone();
     let gone = code(
         &a,
@@ -641,22 +679,21 @@ fn a_removed_or_retired_agent_is_told_which_as_it_syncs() {
     let first = Copy::new();
     first.ok(&["sync", "restore", &bot]);
     Copy::new().ok(&["sync", "restore", &bot]);
+    assert!(
+        first.ok(&["sync"]).contains("verify ok"),
+        "a session retires none"
+    );
 
-    for (copy, why) in [
-        (&g, "gone was removed from it ("),
-        (&first, "a later restore of bot's code retired this copy ("),
-    ] {
-        let out = copy.run(&["sync"]);
-        let said = String::from_utf8_lossy(&out.stdout);
-        let line = said
-            .lines()
-            .find(|l| l.contains("refused: "))
-            .unwrap_or_else(|| panic!("{said}"));
-        assert!(
-            line.contains(why) && !line.contains("the copy that invited it"),
-            "{said}"
-        );
-    }
+    let out = g.run(&["sync"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    let line = said
+        .lines()
+        .find(|l| l.contains("refused: "))
+        .unwrap_or_else(|| panic!("{said}"));
+    assert!(
+        line.contains("gone was removed from it (") && !line.contains("the copy that invited it"),
+        "{said}"
+    );
 }
 
 /// A restore into a copy below a member's sync floor names the datum that

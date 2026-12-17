@@ -286,14 +286,21 @@ fn vault<'a, S: VaultStore + ?Sized>(
     store: &'a S,
     names: [u8; 32],
 ) -> Result<Option<Vault<'a, S>>> {
-    let chain = db.sync_chain()?;
-    if !chain.exists() {
+    // In no chain yet, a restore's first pull (§4.2): the chain its join names.
+    let chain = match db.sync_chain()? {
+        c if c.exists() => c.id,
+        _ => db
+            .sync_join_pending()?
+            .and_then(|j| j.chain)
+            .unwrap_or_default(),
+    };
+    if chain.is_empty() {
         return Ok(None);
     }
     Ok(Some(Vault {
         store,
         names,
-        chain: chain.id,
+        chain,
         limits: LIMITS,
     }))
 }
@@ -428,13 +435,18 @@ pub fn exchange_kept(db: &Db) -> Result<Option<Exchanged>> {
     let Some(mut kept) = db.vault_store()? else {
         return Ok(None);
     };
-    if db.sync_paused()?.is_some() || !db.sync_chain()?.exists() {
+    // A restore in no chain yet reads its door by its code's members (§4.2).
+    let anchors = match db.sync_chain()?.exists() {
+        true => vec![],
+        false => joining_through(db)?,
+    };
+    if db.sync_paused()?.is_some() || !db.sync_chain()?.exists() && anchors.is_empty() {
         return Ok(None);
     }
     let before = kept.clone();
     let reached = names_key(db, &mut kept).and_then(|n| Ok((n, store_of(&kept)?)));
     let (names, store) = match reached {
-        Ok((Names::Waits(w), store)) => match door(db, &*store, &kept) {
+        Ok((Names::Waits(w), store)) => match door(db, &*store, &kept, &anchors) {
             Ok(Some(k)) => (k, store),
             Ok(None) => return waiting(db, w).map(Some),
             Err(e) => {
@@ -454,11 +466,30 @@ pub fn exchange_kept(db: &Db) -> Result<Option<Exchanged>> {
     exchange(db, &*store, names)
 }
 
+/// The endpoints the pending join's ticket names, the code's members: none
+/// where it holds none.
+#[cfg(feature = "net")]
+fn joining_through(db: &Db) -> Result<Vec<String>> {
+    let pending = db.sync_join_pending()?;
+    let ticket = pending.and_then(|j| datum_sync_wire::Ticket::decode(&j.ticket).ok());
+    let addrs = ticket.map(|t| t.addrs).unwrap_or_default();
+    Ok(addrs
+        .iter()
+        .map(|a| HEXLOWER.encode(a.id.as_bytes()))
+        .collect())
+}
+
 /// The names key this device's door in `store` opens to (docs/sync-vault.md
 /// §1.7): an agent's way to the folder while the chain has sealed it none,
 /// refused where the store it names is not `kept`'s. Never kept: the next
 /// pull brings the record itself, and from then on the chain says it.
-pub fn door<S: VaultStore + ?Sized>(db: &Db, store: &S, kept: &Value) -> Result<Option<[u8; 32]>> {
+/// `anchors`, the endpoints a copy in no chain trusts to have signed it.
+pub fn door<S: VaultStore + ?Sized>(
+    db: &Db,
+    store: &S,
+    kept: &Value,
+    anchors: &[String],
+) -> Result<Option<[u8; 32]>> {
     let Some(name) = db.vault_door_name() else {
         return Ok(None);
     };
@@ -467,7 +498,7 @@ pub fn door<S: VaultStore + ?Sized>(db: &Db, store: &S, kept: &Value) -> Result<
         Err(VaultError::NotFound(_)) => return Ok(None),
         Err(e) => return Err(e.into()),
     };
-    let Some(n) = db.vault_door_open(&bytes)? else {
+    let Some(n) = db.vault_door_open(&bytes, anchors)? else {
         return Ok(None);
     };
     let ours = store_identity(kept);

@@ -14,8 +14,8 @@ use super::*;
 #[test]
 fn the_fold_rule_is_fingerprinted() {
     const RECORDED: (u32, &str) = (
-        8,
-        // da_smo44x5e: a deleted entry hides none that only shared its instant.
+        9,
+        // da_9p5pq5yl: no row folds otherwise; the chain admits sessions (§4.2).
         "e0d02fc1e2b477cab861d30dfee58bcd8b00ed6bf29e17b63e0bf51d8d0ac7eb",
     );
     const ITEMS: &[&str] = &[

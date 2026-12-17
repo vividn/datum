@@ -1256,7 +1256,9 @@ pub(super) fn made_seeing(conn: &Connection, a: &str, b: &str) -> Result<Option<
 /// 6: da-oeeus. A restore's `deps` order its apply and are not what it saw.
 /// 7: da-rglep. A row merged into one merged into an entry is merged into it.
 /// 8: da_smo44x5e. A deleted entry hides none that only shared its instant.
-pub(crate) const FOLD_RULE: u32 = 8;
+/// 9: da_9p5pq5yl. A claim admits its session, retiring none (sync-vault.md
+/// §4.2); an op refused before is judged again at the next chain record.
+pub(crate) const FOLD_RULE: u32 = 9;
 
 /// The row an entry's ops make, folded in [`Op::order`]. `base` is
 /// the row to start from when the first op is not a create.

@@ -253,3 +253,9 @@ pub(super) fn down_88_to_87_modify_time_ms_int(conn: &Connection) -> Result<()> 
         super::v21_v30::MODIFY_TIME_MS_EXPR,
     )
 }
+
+/// A migration that changes no table: v88→v89 raises the sync floor alone
+/// (da_9p5pq5yl), as the fold admits sessions, so both ways are nothing.
+pub(super) fn no_change(_: &Connection) -> Result<()> {
+    Ok(())
+}

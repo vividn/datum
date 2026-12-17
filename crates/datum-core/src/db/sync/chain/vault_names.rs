@@ -395,7 +395,7 @@ impl Db {
     /// a live full member, committing to the chain's key and store if it has
     /// them and opening to them. Anyone holding the store's token can put a
     /// door, so nothing in it is believed that a member did not sign.
-    pub fn vault_door_open(&self, door: &[u8]) -> Result<Option<Names>> {
+    pub fn vault_door_open(&self, door: &[u8], anchors: &[String]) -> Result<Option<Names>> {
         let Some(device) = device_secret().map(|d| SigningKey::from_bytes(&d)) else {
             return Ok(None);
         };
@@ -410,13 +410,34 @@ impl Db {
         let line = String::from_utf8(line).map_err(|_| refused("it is no op"))?;
         let op = Op::parse(&line).map_err(|_| refused("it is no op"))?;
         check_signature(&line, &op).map_err(|_| refused("its signature does not verify"))?;
+        // Before its chain is held, a restore's first pull (§4.2): the
+        // chain its join names, signed by an endpoint its code names. The
+        // code is the restore's whole root of trust: its holder is the agent
+        // already, and its ticket names the members that made it, so those
+        // may vouch for the door. `anchors` comes from that ticket alone,
+        // never from the store, the door, or anything a dial hears.
         let chain = self.sync_chain()?;
+        let joining = (!chain.exists())
+            .then(|| self.sync_join_pending())
+            .transpose()?;
+        let id = match &joining {
+            Some(j) => j.as_ref().and_then(|j| j.chain.clone()).unwrap_or_default(),
+            None => chain.id.clone(),
+        };
         let r = &op.effect;
         let str_of = |k: &str| r[k].as_str().unwrap_or_default().to_string();
-        if !op.is_chain() || r["type"] != "vault_names" || r["chain"] != chain.id.as_str() {
+        if !op.is_chain()
+            || r["type"] != "vault_names"
+            || id.is_empty()
+            || r["chain"] != id.as_str()
+        {
             return Err(refused("it is no vault names record of this chain"));
         }
-        if !chain.vault_member(&op.endpoint) {
+        let signer = match joining {
+            Some(_) => anchors.contains(&op.endpoint),
+            None => chain.vault_member(&op.endpoint),
+        };
+        if !signer {
             return Err(refused("its writer is no live full member"));
         }
         if str_of("to") != hex(device.verifying_key().as_bytes()) {
