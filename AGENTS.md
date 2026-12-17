@@ -1129,6 +1129,8 @@ A can's gate runs six web files at nice 10, whatever the caller pinned, and adds
 line to `$TMPDIR/datum-gates.log`. So run the gate, `--full` if you need the whole
 suite, rather than `pnpm test` with `DATUM_TEST_CONCURRENCY` pinned, which that log
 never sees.
+Run one web run at a time in a worktree: the gate and a `pnpm test` beside it both build into
+`web/.svelte-kit/output`, and each fails the other's build.
 
 It runs what CI would run for this PR, by the same selections (da-678rb), and
 prints which tests and why, so a PR description can say so. For Rust: `cargo

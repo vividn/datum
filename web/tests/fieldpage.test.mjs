@@ -59,8 +59,8 @@ test("a field's page: the tail, its log, alias and entry buttons, «moment+», a
 			assert.ok(sizes.every(([p, w]) => p || w < big) && big >= 64, `the default the largest, a thumb's: ${JSON.stringify(sizes)}`);
 			assert.deepEqual(await aliases(), ['nap']);
 			await open('mood');
-			assert.deepEqual(await listed('data-log'), ['happy', 'sad']);
-			assert.equal((await listed('data-primary')).length, 0, "a change's states are equals");
+			assert.deepEqual(await listed('data-log'), ['change']);
+			assert.equal(await page.locator(`${W} [data-primary]`).getAttribute('data-log'), 'change', "a change's primary opens its list (da_b3t3m5cp)");
 			await open('coffee');
 			assert.deepEqual(await listed('data-log'), ['moment']);
 			assert.equal(await page.locator(`${W} [data-primary]`).getAttribute('data-log'), 'moment');
@@ -113,6 +113,76 @@ test("a field's page: the tail, its log, alias and entry buttons, «moment+», a
 			await page.locator(`${W} [data-analyze] button`).click();
 			await until(front, (name) => name === 'analyze');
 			await until(() => page.locator('.prompt-bar .pill.field .label').innerText(), (t) => t === 'coffee');
+			assert.deepEqual(app.errors, []);
+		},
+		{ ...PHONE, home: 'fieldlist' }
+	);
+});
+
+
+// da_b3t3m5cp: a change field's «change» opens its states: the defined in order, a + row, then the others seen, the
+// latest first, none archived; a seen state's + defines it, the + row logs a new one and defines it, and Edit states
+// renames and reorders, writing the spec.
+test("a change field's list: defined, the + row, seen by recency; + defines; Edit states renames and reorders", async () => {
+	await withApp(
+		async (app) => {
+			const { page } = app;
+			for (const line of [
+				'change mood happy -y -t 08:00',
+				'change mood sad -y -t 09:00',
+				'change mood zen -y -t 10:00',
+				'change mood calm -y -t 11:00',
+				'change mood gone -y -t 12:00',
+				'setup mood --states happy,sad,gone',
+				'setup mood --archive-state gone'
+			])
+				assert.equal((await app.runLine(line)).code, 0, line);
+			await app.redraw();
+			await page.locator(`${W} button.row[data-field="mood"]`).click();
+			await page.locator(`${W} [data-log="change"] button`).click();
+			const sheet = page.locator('dialog[data-change-sheet="mood"]');
+			const rows = () =>
+				sheet.locator('li').evaluateAll((all) =>
+					all.map((li) => (li.dataset.defined ? `d:${li.dataset.defined}` : li.dataset.seen ? `s:${li.dataset.seen}` : li.dataset.archived ? `a:${li.dataset.archived}` : 'new'))
+				);
+			const states = async () => JSON.parse((await app.run(['setup', 'mood', '--json'])).stdout).allowed_states;
+			await until(rows, (r) => r.length === 5);
+			assert.deepEqual(await rows(), ['d:happy', 'd:sad', 'new', 's:calm', 's:zen']);
+
+			// A seen state's +: the last of the defined.
+			await sheet.locator('[data-seen="zen"] .plus').click();
+			await until(states, (s) => s?.join() === 'happy,sad,zen');
+			await until(rows, (r) => r.join() === 'd:happy,d:sad,d:zen,new,s:calm');
+
+			// The + row: the change logged, the state defined, the list closed.
+			await sheet.locator('[data-new] input').fill('bored');
+			await sheet.locator('[data-new] input').press('Enter');
+			await until(() => sheet.count(), (n) => n === 0);
+			await until(states, (s) => s?.join() === 'happy,sad,zen,bored');
+			const last = async () => JSON.parse((await app.run(['tail', 'mood', '--json'])).stdout).rows.at(-1).state;
+			assert.equal(await until(last, (s) => s === 'bored'), 'bored');
+
+			// Edit states: the archived listed, unticked; a rename, and a move up, each written.
+			await page.locator(`${W} [data-log="change"] button`).click();
+			await sheet.locator('.edit').click();
+			await until(rows, (r) => r.join() === 'd:happy,d:sad,d:zen,d:bored,new,s:calm,a:gone');
+			await sheet.locator('[data-defined="sad"] input.name').fill('blue');
+			await sheet.locator('[data-defined="sad"] input.name').press('Enter');
+			await until(states, (s) => s?.join() === 'happy,blue,zen,bored');
+			await until(rows, (r) => r.includes('d:blue'));
+			await sheet.locator('[data-defined="bored"] .handle').focus();
+			await page.keyboard.press('ArrowUp');
+			await until(states, (s) => s?.join() === 'happy,blue,bored,zen');
+
+			// The order kept: the list opened again draws it.
+			await sheet.locator('.close').first().click();
+			await until(() => sheet.count(), (n) => n === 0);
+			await page.locator(`${W} [data-log="change"] button`).click();
+			await until(rows, (r) => r.join() === 'd:happy,d:blue,d:bored,d:zen,new,s:calm');
+
+			// A tap on a state changes the field to it.
+			await sheet.locator('[data-defined="zen"] .pick').click();
+			await until(last, (s) => s === 'zen');
 			assert.deepEqual(app.errors, []);
 		},
 		{ ...PHONE, home: 'fieldlist' }

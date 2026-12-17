@@ -166,6 +166,8 @@ export interface StateUse {
 	archived: boolean;
 	count: number;
 	last_used: string | null;
+	/** The color the CLI paints it with. */
+	color?: string;
 }
 
 /** Entries, `a,b,…`, every column, one document each, as collect's entry cards read them (da-xdz73, da-ug56t). */

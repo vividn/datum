@@ -15,7 +15,7 @@
 	the bottom / make the action/command buttons much bigger, especially the default one, that should be the primary
 	thing». So the circles are larger here than the commands widget's, and the one a press of the field's button in
 	Collect logs (`pressArgv`: a moment's moment, on/off's toggle) is larger still, filled, on a row of its own. A
-	change has no default: its states are equals.
+	change's is «change», which opens its list of states (ChangeList.svelte, da_b3t3m5cp).
 
 	Its field is the bar's field pill while it is open, which is what filters the tail and what Analyze
 	opens on. A press logs with the bar's pills, as a collect press does (`pressWithPills`).
@@ -33,13 +33,14 @@
 	import { ICONS, type Alias } from '#lib/commands.ts';
 	import { entryActs } from '#lib/entryActs.ts';
 	import { openField } from '#lib/fieldWidget.ts';
-	import { pressArgv, typedState, type FieldButton } from '#lib/fields.ts';
+	import { pressArgv, type FieldButton } from '#lib/fields.ts';
 	import { TAIL } from '#lib/panes.ts';
 	import { VERBS, verbOfKind } from '#lib/track.ts';
 	import FieldBasics from './FieldBasics.svelte';
 	import { knowReadOnly, readOnly } from '#lib/readonly.ts';
 	import { run } from '#lib/run.ts';
 	import { shellSplit } from '#lib/shellSplit.ts';
+	import ChangeList from './ChangeList.svelte';
 	import CollectPane from './CollectPane.svelte';
 	import { fields, pressWithPills } from './engine.js';
 	import { openPlace } from './shell.js';
@@ -60,7 +61,9 @@
 	/** The kind's word, as its command is typed. */
 	const word = $derived(kind === 'on/off' ? 'on/off' : kind);
 
-	/** What each button logs: a moment's moment, on and off, a change's every state. */
+	/** A change's list of states, open. */
+	let changing = $state(false);
+	/** What each button logs: a moment's moment, on and off; a change's opens its list. */
 	const logs = $derived.by((): { label: string; argv: string[]; icon: string; color?: string; primary?: boolean }[] => {
 		if (kind === 'on/off')
 			return [
@@ -68,7 +71,7 @@
 				{ label: 'off', argv: ['off', field], icon: ICONS.off, primary: !!button.current }
 			];
 		if (button.shape.kind === 'change')
-			return button.shape.states.map((s) => ({ label: s, argv: ['change', field, typedState(button, s)], icon: ICONS.change, color: button.stateColors[s] }));
+			return [{ label: 'change', argv: [], icon: ICONS.change, primary: true }];
 		return [{ label: word, argv: pressArgv(button), primary: true, icon: kind === 'moment' ? (button.glyph?.length === 1 ? button.glyph : ICONS.moment) : (ICONS[kind] ?? '') }];
 	});
 
@@ -171,7 +174,7 @@
 		{:else}
 			{#each logs as l (l.label)}
 				<span data-log={l.label} data-primary={l.primary || undefined}
-					>{@render round(l.label, l.icon, () => void pressWithPills(l.argv, undefined, [], true), 'run', l.color ?? button.color, l.primary)}</span
+					>{@render round(l.label, l.icon, l.argv.length ? () => void pressWithPills(l.argv, undefined, [], true) : () => (changing = true), l.argv.length ? 'run' : 'open', l.color ?? button.color, l.primary)}</span
 				>
 			{/each}
 			<span data-log-more>
@@ -219,6 +222,11 @@
 {#if more}
 	<Sheet title="{word} {field}" bind:open={more} widget beside data-log-sheet={field}>
 		<CollectPane only={[field]} {timeOpen} {epoch} onchange={(m) => m.timeOpen !== undefined && (timeOpen = m.timeOpen)} />
+	</Sheet>
+{/if}
+{#if changing}
+	<Sheet title="change {field}" bind:open={changing} data-change-sheet={field}>
+		<ChangeList {button} {epoch} ondone={() => (changing = false)} />
 	</Sheet>
 {/if}
 {#if entryOpen && entryHid}<EntrySheet hid={entryHid} bind:open={entryOpen} writes={$readOnly === false} start={entryTab} />{/if}
