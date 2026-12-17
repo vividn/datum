@@ -891,12 +891,18 @@ async function lead(db: string): Promise<void> {
 	}
 	// The sync vault (da-zi3ix): pulled and pushed at each pull, and after a
 	// write, one exchange at a time, a call meanwhile making one more after it.
-	// Its own writes are a session's, so none asks for another exchange.
+	// Its own writes are a session's, so none asks for another exchange; what
+	// its apply wrote is this tab's to show, as a session's is (da_0ln86829).
 	let vaulting: Promise<void> | null = null;
 	let again = false;
+	const run = async (argv: string[], stdin?: string) => {
+		const r = await cli(argv, stdin, true);
+		if (r.changed?.length && argv.includes('apply')) announceHere([db]);
+		return r;
+	};
 	const vault = (): void => {
 		if (vaulting) return void (again = true);
-		vaulting = exchangeVault(db, { run: (argv, stdin) => cli(argv, stdin, true), fetch: (...a) => fetch(...a) })
+		vaulting = exchangeVault(db, { run, fetch: (...a) => fetch(...a) })
 			.then(
 				() => {},
 				(e) => console.warn(`sync vault ${db}:`, e)

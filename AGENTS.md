@@ -749,7 +749,9 @@ laid out the same way.
   holds SQLite's lock for a connection's life on wasm — a private window
   pays ~1 ms an OPFS call, and a command made hundreds (da-o3sns). The SQLite header's change
   counter (offset 24) decides whether a process wrote, which is what
-  `web/src/lib/changes.ts` tells the other tabs. A browser that refuses the
+  `web/src/lib/changes.ts` tells the other tabs. The tab whose sync wrote is told only by
+  `announceHere`: a session's or a vault pull's apply calls it, or its panes never redraw (da_0ln86829).
+  A browser that refuses the
   handles gets a database in memory for the tab, which keeps going back for
   the file and moves its rows and their history across with `db backup -` and `db ops
   export --vouch` / `db restore - --merge` (da-fx82w) (a bare restore REPLACES, tombstoning what the backup lacks).

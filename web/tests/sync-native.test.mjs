@@ -531,4 +531,58 @@ describe('datum.day and a native copy', () => {
 			await native?.close();
 		}
 	});
+
+	// The page's own vault pull redraws it, as a session's apply does: the
+	// agent's entry reaches it through the vault alone, the native copy
+	// serving nothing, and its listing held until the tail drew without it
+	// (da_0ln86829). The bucket is the context's routes, from one map.
+	test('what the page pulls from its vault shows on it without a reload (da_0ln86829)', async () => {
+		const native = await nativeCopy(relay);
+		const vault = new Map();
+		let held = null;
+		const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, PUT, HEAD' };
+		const bucket = async (context) => {
+			await relayed(relay)(context);
+			await context.route('http://127.0.0.1:9/**', async (route) => {
+				const req = route.request();
+				if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+				const u = new URL(req.url());
+				const key = decodeURIComponent(u.pathname.slice('/vault/'.length));
+				if (req.method() === 'PUT') return vault.set(key, req.postDataBuffer()), route.fulfill({ status: 200, headers: cors });
+				if (u.searchParams.get('list-type') === '2') {
+					if (held) await held.released;
+					const keys = [...vault.keys()].map((k) => `<Contents><Key>${k}</Key></Contents>`).join('');
+					return route.fulfill({ status: 200, headers: cors, body: `<ListBucketResult><IsTruncated>false</IsTruncated>${keys}</ListBucketResult>` });
+				}
+				return vault.has(key) ? route.fulfill({ status: 200, headers: cors, body: vault.get(key) }) : route.fulfill({ status: 404, headers: cors });
+			});
+		};
+		const grant = JSON.stringify({ store: 's3', endpoint: 'http://127.0.0.1:9', region: 'auto', bucket: 'vault', prefix: '', access_key_id: 'AKID', secret_access_key: 'S' });
+		try {
+			await withWallClock(
+				async (app) => {
+					await pairWith(app, native);
+					// The native copy makes the names key, and one session carries it to the page.
+					assert.equal((await native.run(['sync', 'vault', 'keep'], grant)).code, 0);
+					await native.run(['sync']);
+					assert.equal((await native.run(['occur', 'agent'])).code, 0);
+					const { put } = JSON.parse((await native.run(['sync', 'vault', 'push', '--stdout'], JSON.stringify({ listing: [], got: {} }))).stdout);
+					assert.ok(put.length);
+					for (const { name, bytes } of put) vault.set(name, Buffer.from(bytes, 'base64'));
+					held = {};
+					held.released = new Promise((r) => (held.release = r));
+					await until(() => app.run(['sync', 'vault', 'keep'], grant), (r) => r.code === 0);
+					await until(() => app.paneText('tail'), (text) => text !== undefined && text.length > 0);
+					assert.doesNotMatch(await app.paneText('tail'), /agent/);
+					held.release();
+					// Pulled into the page's database first, then drawn: the redraw is what is tested.
+					await until(() => countOf(app, 'agent'), (n) => n === 1);
+					await until(() => app.paneText('tail'), (text) => text.includes('agent'));
+				},
+				{ prepare: bucket }
+			);
+		} finally {
+			await native.close();
+		}
+	});
 });
