@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { startApp, stopApp, withApp } from './support/app.mjs';
 import { AT_DATUM_DAY, DESKTOP, WIDGET, addAdmin, authenticator, cli, dragged, openChain, taken } from './support/syncactions.mjs';
+import { rested } from './support/layout.mjs';
 import { withWallClock } from './support/sync.mjs';
 import { until } from './support/until.mjs';
 
@@ -128,8 +129,11 @@ describe('the sync vault on datum.day', () => {
 				const row = page.locator(`${WIDGET} .actions.vault[data-store="s3"]`);
 				await row.waitFor();
 				assert.equal((await row.locator('.vault-is').innerText()).trim(), 'Vault: S3 bucket the-bucket at https://s3.example.test, under datum/, waits for a sync chain');
-				// The vault's status selects; its Disconnect does not (da_m8g7devf).
+				// The vault's status selects; its Disconnect does not (da_m8g7devf). Measured once the widget stands still and
+				// the CLI is idle: a line drawn above it after the measure moved the row, and the press landed on the line over it,
+				// which selects nothing (da_x74guktg).
 				const is = row.locator('.vault-is');
+				await rested(page, row, { app });
 				assert.match(await dragged(page, is, is), /Vault: S3 bucket the-bucket/);
 				const off = row.locator('button.disconnect-vault');
 				assert.equal(await taken(off), '');

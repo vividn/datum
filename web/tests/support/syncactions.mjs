@@ -122,11 +122,26 @@ export async function dragged(page, from, to) {
 	await page.mouse.down();
 	await page.mouse.move(b.x + b.width - 1, b.y + b.height / 2, { steps: 5 });
 	await page.mouse.up();
-	return page.evaluate(() => {
+	const text = await page.evaluate(() => {
 		const text = String(getSelection());
 		getSelection().removeAllRanges();
 		return text;
 	});
+	if (text) return text;
+	// Nothing taken: say what each end met, and where the boxes stand now (da_x74guktg).
+	const met = await page.evaluate(
+		([p, q]) =>
+			[p, q].map(([x, y]) => {
+				const el = document.elementFromPoint(x, y);
+				return el ? `${el.tagName.toLowerCase()}.${[...el.classList].join('.')} «${el.textContent.slice(0, 40)}» (${getComputedStyle(el).userSelect})` : 'nothing';
+			}),
+		[
+			[a.x + 1, a.y + a.height / 2],
+			[b.x + b.width - 1, b.y + b.height / 2]
+		]
+	);
+	const box = (r) => JSON.stringify(r && { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) });
+	throw new Error(`dragged: the drag selected nothing: it began on ${met[0]} and ended on ${met[1]}; from ${box(a)} now ${box(await from.boundingBox())}, to ${box(b)} now ${box(await to.boundingBox())}`);
 }
 
 /** What selecting all of `el` takes, as Ctrl+A would: nothing for a button (a drag over one would press it). */
