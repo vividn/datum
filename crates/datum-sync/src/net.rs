@@ -1358,12 +1358,11 @@ pub fn now_all(db: &Db, verbose: bool) -> Result<()> {
     if let Some(j) = db.sync_join_pending()? {
         return join_now(db, &j);
     }
-    // A member ends a lapsed agent code here too, not at the vault alone (§4.2).
-    if let Err(e) = db.sync_end_expired_standings() {
-        eprintln!("an expired agent code is not ended yet: {e:#}");
-    }
     let peers = synced_peers(db)?;
     if peers.is_empty() {
+        if let Err(e) = db.sync_end_expired_standings() {
+            eprintln!("an expired agent code is not ended yet: {e:#}");
+        }
         println!("no sync peers: `datum sync chain invite` makes an invite");
         return Ok(());
     }
@@ -1422,6 +1421,11 @@ pub fn now_all(db: &Db, verbose: bool) -> Result<()> {
             }
         }
         print_no_address(db)?;
+        // A member ends a lapsed agent code here too, not at the vault alone
+        // (§4.2): after the sessions, so it names what they brought (da_lxjorzhv).
+        if let Err(e) = db.sync_end_expired_standings() {
+            eprintln!("an expired agent code is not ended yet: {e:#}");
+        }
         // Long enough to say goodbye to a live member (0.7 s measured), and
         // not the 3 s it drains a dial no one answered for (da-75rbi).
         let _ = tokio::time::timeout(Duration::from_secs(1), ep.close()).await;

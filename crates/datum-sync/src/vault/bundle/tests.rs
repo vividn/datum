@@ -1614,3 +1614,45 @@ fn an_exchange_says_what_it_waits_on() {
         .waits;
     assert!(waits.is_empty(), "{waits:?}");
 }
+
+/// A member that has not pulled what a session pushed before its code's
+/// expiry writes no revoke from what it holds (da_lxjorzhv): the fold keeps
+/// the lowest head any revoke names, so one written before the pull cut the
+/// session's pushed entries on every copy. Written by the exchange's push,
+/// after its pull, the entries stand everywhere.
+#[test]
+fn an_expiry_revoke_waits_for_a_pull_and_cuts_nothing_pushed_before_it() {
+    let (_dir, store) = store();
+    let v = vault(&store);
+    let [a, b] = members();
+    let x = db();
+    let expires = chrono::Utc::now() + chrono::Duration::seconds(1);
+    let standing = json!({
+        "type": "standing", "chain": "c1", "device": device(21), "caps": coffee(),
+        "label": "agent", "expires": expires.to_rfc3339(),
+    });
+    a.sync_chain_write(standing, true).unwrap();
+    let proof = x.sync_standing_claim(&[21; 32], "c1").unwrap();
+    let proof = proof.strip_prefix(chain::STANDING).unwrap();
+    a.sync_admit_standing(&id(&x), "agent", proof, 0).unwrap();
+    channel::exchange(&a, &store, NAMES).unwrap();
+    channel::exchange(&b, &store, NAMES).unwrap();
+    on(d21, || v.pull(&x)).unwrap();
+    log(&x, "coffee");
+    on(d21, || v.push(&x)).unwrap();
+    std::thread::sleep((expires - chrono::Utc::now()).to_std().unwrap_or_default());
+    std::thread::sleep(std::time::Duration::from_millis(50));
+
+    b.sync_end_expired_standings().unwrap();
+    channel::exchange(&b, &store, NAMES).unwrap();
+    channel::exchange(&a, &store, NAMES).unwrap();
+    let revokes =
+        "SELECT COUNT(*) FROM ops WHERE json_extract(body, '$.effect.type') = 'revoke_standing'";
+    let count = |db: &Db| {
+        db.conn()
+            .query_row(revokes, [], |r| r.get::<_, i64>(0))
+            .unwrap()
+    };
+    assert_eq!((count(&a), count(&b)), (1, 1));
+    assert!(has(&a, "coffee") && has(&b, "coffee"));
+}

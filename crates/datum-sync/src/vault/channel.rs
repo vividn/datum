@@ -278,7 +278,7 @@ pub fn waiting(db: &Db, w: &str) -> Result<Exchanged> {
         waits: vec![w.to_string()],
         ..Default::default()
     };
-    note(db, Some(&x), None, false, false)?;
+    note(db, Some(&x), None, None, false)?;
     Ok(x)
 }
 
@@ -330,8 +330,15 @@ fn exchange_through<S: VaultStore + ?Sized>(
         return Ok(None);
     };
     v.doors = doors;
+    let began = stamp();
     let done = (|| {
         let pulled = v.pull(db);
+        // Kept before the push, whose expiry revoke reads it.
+        if pulled.is_ok() {
+            let mut noted = db.vault_noted()?.unwrap_or_else(|| json!({}));
+            noted["pulled"] = began.as_str().into();
+            db.vault_note(&noted)?;
+        }
         let pushed = v.push(db);
         let (pulled, pushed) = (pulled?, pushed?);
         Ok(Exchanged {
@@ -340,7 +347,13 @@ fn exchange_through<S: VaultStore + ?Sized>(
             pushed,
         })
     })();
-    note(db, done.as_ref().ok(), done.as_ref().err(), true, true)?;
+    note(
+        db,
+        done.as_ref().ok(),
+        done.as_ref().err(),
+        Some(&began),
+        true,
+    )?;
     done.map(Some)
 }
 
@@ -375,18 +388,17 @@ fn note(
     db: &Db,
     done: Option<&Exchanged>,
     failed: Option<&anyhow::Error>,
-    pulled: bool,
+    pulled: Option<&str>,
     pushed: bool,
 ) -> Result<()> {
-    let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let mut v = db.vault_noted()?.unwrap_or_else(|| json!({}));
     match (done, failed) {
         (Some(x), _) => {
-            if pulled {
-                v["pulled"] = now.clone().into();
+            if let Some(began) = pulled {
+                v["pulled"] = began.into();
             }
             if pushed {
-                v["pushed"] = now.into();
+                v["pushed"] = stamp().into();
             }
             v["waits"] = json!(x.waits);
             v["error"] = Value::Null;
@@ -395,6 +407,12 @@ fn note(
         (None, None) => return Ok(()),
     }
     Ok(db.vault_note(&v)?)
+}
+
+/// Now, as `vault_last` keeps it. A pull is kept as the time it began, so an
+/// expiry's revoke never names less than what was pushed before it (da_lxjorzhv).
+fn stamp() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
 /// The lock a session's apply takes, so a pull's apply takes its turn. None
@@ -475,14 +493,14 @@ pub fn exchange_kept(db: &Db, sign: Option<&[u8; 32]>) -> Result<Option<Exchange
                 }
                 Ok(None) => return waiting(db, w).map(Some),
                 Err(e) => {
-                    note(db, None, Some(&e), false, false)?;
+                    note(db, None, Some(&e), None, false)?;
                     return Err(e);
                 }
             }
         }
         Ok((Names::Key(k), store)) => (k, store, BTreeMap::new()),
         Err(e) => {
-            note(db, None, Some(&e), false, false)?;
+            note(db, None, Some(&e), None, false)?;
             return Err(e);
         }
     };
@@ -682,12 +700,13 @@ pub fn apply_given(db: &Db, given: &Given, names: [u8; 32]) -> Result<Value> {
     if !want.is_empty() {
         return Ok(json!({"want": want}));
     }
+    let began = stamp();
     let pulled = v.pull(db);
     let x = pulled.map(|pulled| Exchanged {
         pulled,
         ..Default::default()
     });
-    note(db, x.as_ref().ok(), x.as_ref().err(), true, false)?;
+    note(db, x.as_ref().ok(), x.as_ref().err(), Some(&began), false)?;
     let x = x?;
     let said: Vec<&String> = x.said().collect();
     Ok(json!({
@@ -712,7 +731,7 @@ pub fn push_given(db: &Db, given: &Given, names: [u8; 32]) -> Result<Value> {
             pushed,
         })
     });
-    note(db, x.as_ref().ok(), x.as_ref().err(), false, true)?;
+    note(db, x.as_ref().ok(), x.as_ref().err(), None, true)?;
     let x = x?;
     let put: Vec<Value> = (given.put.take().into_iter())
         .map(|(name, b)| json!({"name": name, "bytes": BASE64.encode(&b)}))

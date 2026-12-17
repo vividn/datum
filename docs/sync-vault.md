@@ -835,8 +835,15 @@ How it is built:
   reads the copies it superseded), so da-wtdw8's «in use in two
   places» notice is no longer made. A `revoke_standing` naming a session that is not a number is refused.
 - **The expiry**: a full member writes the `revoke_standing` of each standing past its expiry, naming the sessions it
-  holds (`sync_end_expired_standings`): at its vault push, at its door before it judges a dialing claim, as a bare
-  `datum sync` starts, and once a minute in `sync run`. Unsigned in a locked chain too: the fold takes one naming
+  holds (`sync_end_expired_standings`), each to its head there or the vault's, whichever is higher: at its vault push,
+  after a bare `datum sync`'s sessions, and once a minute in `sync run`, never before an exchange (da_lxjorzhv). The fold
+  keeps the lowest head any revoke names, so in a chain with a vault a member writes it only once a pull of its began
+  past the expiry: one written from what it held before cut what a session pushed before the expiry, on every copy.
+  Past the expiry by its clock, revoke written or not, no session of the code syncs with it: its door refuses a new
+  claim whatever its date, and a session it admitted before, dialing or dialed, so a member whose pulls fail still
+  ends the code where it stands. A claim made after the expiry but dated before it, pushed to the vault before that
+  first pull, is named like any session the pull brings: no record dates it, so it is what the code wrote between
+  the expiry and the member seeing it. Unsigned in a locked chain too: the fold takes one naming
   sessions as a message once it is dated past the expiry and only from a full member, so an agent's is refused.
 - **The member's door** writes no `admit`: a dial carrying a claim is judged by the claim alone, and applied.
 - **The restore with no member online**: kept before the restore (`datum sync vault keep`), the vault's grant lets the

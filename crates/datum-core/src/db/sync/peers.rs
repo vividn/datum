@@ -274,6 +274,15 @@ impl Db {
         if id == self.sync_endpoint_id()? {
             return refuse(COPY.into());
         }
+        // Past its code's expiry, no session of it syncs with this copy, the
+        // revoke written or not: one waits for a pull past the expiry, which
+        // may not come (§4.2, da_lxjorzhv).
+        if let Some(e) = self.sync_chain()?.lapsed(id) {
+            return refuse(format!(
+                "{label}'s agent code expired ({e}); {}",
+                chain::NEW_CODE
+            ));
+        }
         let known = self.sync_is_peer(id)?;
         if !dialed {
             match invite {
@@ -438,6 +447,36 @@ mod tests {
             .is_some());
     }
 
+    /// A member in a chain with a vault that no pull of its has reached past
+    /// a code's expiry writes no revoke (da_lxjorzhv), and its door still
+    /// ends the code: a session admitted before the expiry, dialing after it,
+    /// is refused, so none of its later ops lands here (vremya, on #2638).
+    #[test]
+    fn a_session_past_its_expiry_is_refused_with_no_pull_and_no_revoke() {
+        let [a, x] = [(); 2].map(|()| Db::open_in_memory().unwrap());
+        genesis(&a, "a");
+        a.vault_new_epoch(chain::ALL).unwrap();
+        let device = [8u8; 32];
+        let soon = chrono::Utc::now() + chrono::Duration::milliseconds(300);
+        standing(&a, &device, json!({"expires": soon.to_rfc3339()}));
+        let proof = x.sync_standing_claim(&device, "c1").unwrap();
+        knock(&a, &x, Some(&proof), None).unwrap();
+        assert!(
+            knock(&a, &x, None, None).is_ok(),
+            "a session before the expiry"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        a.sync_end_expired_standings().unwrap();
+        let revokes = "SELECT COUNT(*) FROM ops WHERE body LIKE '%revoke_standing%'";
+        let revokes: i64 = a.conn.query_row(revokes, [], |r| r.get(0)).unwrap();
+        assert_eq!(revokes, 0, "no pull past the expiry");
+        let refused = knock(&a, &x, None, None).unwrap_err().to_string();
+        assert!(
+            refused.contains("agent code expired") && refused.ends_with(chain::NEW_CODE),
+            "{refused}"
+        );
+    }
+
     /// A claim dated past how far a received op may run ahead of the
     /// member's clock is refused at the door, which holds nothing of it
     /// (da-mmcbl): applied, it would be held, and the admit after it refused.
@@ -475,9 +514,9 @@ mod tests {
     /// A revoke and an expiry converge (vremya's, on #2030): a member that
     /// has not heard of the revoke admits a copy, and once the revoke reaches
     /// it, every copy folds the copy's claim after it and refuses it; past
-    /// `expires` by the member's clock, the member ends the standing (§4.2)
-    /// before its door judges a claim, so the door admits no one, whenever
-    /// the claim says it was made.
+    /// `expires` by the member's clock, its door admits no new session,
+    /// whenever the claim says it was made, and writes no revoke before the
+    /// exchanges (da_lxjorzhv).
     #[test]
     fn a_standing_admit_after_its_revoke_or_expiry_admits_no_one() {
         let [a, b, x, y] = [(); 4].map(|()| Db::open_in_memory().unwrap());
@@ -521,11 +560,10 @@ mod tests {
         standing(&a, &device, json!({"expires": soon.to_rfc3339()}));
         let proof = x.sync_standing_claim(&device, "c1").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(400));
-        // Dated before the expiry, it would stand (§4.2), but the member ends
-        // the standing first, naming no session of x.
+        // Dated before the expiry, it would stand (§4.2), but the door is past it.
         let refused = knock(&a, &x, Some(&proof), None).unwrap_err().to_string();
         assert!(
-            refused.contains("was removed") && refused.ends_with(&fix),
+            refused.contains("standing admission expired") && refused.ends_with(&fix),
             "{refused}"
         );
         let claim = y.sync_standing_claim(&device, "c1").unwrap();

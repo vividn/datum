@@ -119,6 +119,13 @@ impl Chain {
         self.standings.get(self.agents.get(endpoint)?)
     }
 
+    /// When the standing `endpoint` is a session of expired, if it has by this
+    /// copy's clock.
+    pub fn lapsed(&self, endpoint: &str) -> Option<&str> {
+        let e = self.agent(endpoint)?.expires.as_deref()?;
+        expired(&format_hlc(now_ms(), 0), e).then_some(e)
+    }
+
     /// Every endpoint `device`'s standing admitted, its sessions (§4.2).
     pub fn sessions<'a>(&'a self, device: &'a str) -> impl Iterator<Item = &'a super::Member> {
         let of = move |m: &&super::Member| {
@@ -497,17 +504,35 @@ impl Db {
 
     /// As a live full member, end each standing past its expiry (§4.2): a
     /// `revoke_standing` naming every session of its device this copy holds,
-    /// each to its head here. Unsigned, the fold takes it only dated past the
-    /// expiry. What the code wrote between the expiry and this stands.
+    /// each to its head here or the vault's, whichever is higher. Unsigned,
+    /// the fold takes it only dated past the expiry. What the code wrote
+    /// between the expiry and this stands. In a chain with a vault, only
+    /// once this copy's pull began past the expiry (`vault_last` `pulled`):
+    /// the fold keeps the lowest head any revoke names, so one written before
+    /// that pull would cut what the sessions pushed before the expiry
+    /// (da_lxjorzhv). The caller writes it after its exchanges, never before.
     pub fn sync_end_expired_standings(&self) -> Result<()> {
         let chain = self.sync_chain()?;
         if !chain.vault_member(&self.sync_endpoint_id()?) {
             return Ok(());
         }
         let now = format_hlc(now_ms(), 0);
-        let heads = self.sync_vector()?;
+        let pulled = match chain.vault_keys.is_empty() {
+            true => Some(now.clone()),
+            false => (self.vault_noted()?)
+                .and_then(|v| v["pulled"].as_str()?.parse::<DateTime<Utc>>().ok())
+                .map(|t| format_hlc(t.timestamp_millis(), 0)),
+        };
+        let Some(pulled) = pulled else {
+            return Ok(());
+        };
+        let (mut heads, vault) = (self.sync_vector()?, self.vault_vector()?);
+        for (e, n) in vault {
+            let h = heads.entry(e).or_insert(0);
+            *h = (*h).max(n);
+        }
         for (device, st) in &chain.standings {
-            if st.revoked.is_some() || !st.expires.as_deref().is_some_and(|e| expired(&now, e)) {
+            if st.revoked.is_some() || !st.expires.as_deref().is_some_and(|e| expired(&pulled, e)) {
                 continue;
             }
             let sessions: serde_json::Map<String, Value> = (chain.sessions(device))
@@ -549,7 +574,6 @@ impl Db {
             return refuse(format!("{label}'s standing claim: {why}"));
         }
         let device_key = r["device_key"].as_str().unwrap_or_default();
-        self.sync_end_expired_standings()?;
         let chain = self.sync_chain()?;
         // A dial again of a session its claim admitted: it is in, and nothing is written.
         let live =
@@ -561,17 +585,22 @@ impl Db {
             DatumError::Other("no standing admission for this device in the sync chain".into())
         })?;
         reader_holds(st.role, label, holds)?;
-        if let Some(why) = self.sync_standing_judged(&op)? {
-            let now = format_hlc(now_ms(), 0);
-            let lapsed =
-                st.revoked.is_some() || st.expires.as_deref().is_some_and(|e| expired(&now, e));
-            let fix = match lapsed {
-                true => format!("; {NEW_CODE}"),
-                false => String::new(),
-            };
-            return refuse(format!("the sync chain refuses it: {why}{fix}"));
-        }
-        self.sync_apply(proof).map(|_| ())
+        let now = format_hlc(now_ms(), 0);
+        let lapsed = st.expires.as_deref().filter(|e| expired(&now, e));
+        // Past the expiry no new session is admitted, its claim dated as it likes;
+        // the revoke waits for the exchanges (da_lxjorzhv).
+        let why = match self.sync_standing_judged(&op)? {
+            Some(why) => why,
+            None if let Some(e) = lapsed => {
+                format!("its device's standing admission expired ({e})")
+            }
+            None => return self.sync_apply(proof).map(|_| ()),
+        };
+        let fix = match st.revoked.is_some() || lapsed.is_some() {
+            true => format!("; {NEW_CODE}"),
+            false => String::new(),
+        };
+        refuse(format!("the sync chain refuses it: {why}{fix}"))
     }
 
     /// How the chain this copy holds would refuse `claim`, or leave its
