@@ -89,7 +89,10 @@ export async function press(page, name, to) {
 
 /** Choose `name` in the database switcher, the bottom bar's name or Home's (which has no bar), and wait for its page. */
 export async function viaSwitcher(page, name, to) {
-	await page.getByRole('button', { name: /(choose|pick) a database/ }).click();
+	// One: a bar sliding out (inert, 200ms, da_fnhwvum4) still holds its picker beside Home's (da_55xd3i8m).
+	const picker = page.getByRole('button', { name: /(choose|pick) a database/ });
+	await until(() => picker.count(), (n) => n === 1);
+	await picker.click();
 	await Promise.all([
 		page.waitForURL((url) => url.searchParams.get('db') === to),
 		page.getByRole('menuitemradio', { name, exact: true }).click()
