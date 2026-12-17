@@ -112,8 +112,36 @@ test('a field with no symbol shows its kind’s glyph, the CLI’s; a symbol set
 			await app.run(['setup', 'f', '--kind', 'on/off', '--symbol', '◆']);
 			await app.redraw();
 			await page.locator(`${W} button.row[data-field="f"]`).waitFor();
-			const glyphs = await page.locator(`${W} button.row[data-field] .glyph`).allInnerTexts();
+			// A change's ▨ is drawn, its label the character (da_1ktj8m9m).
+			const glyphs = await page.locator(`${W} button.row[data-field] .glyph`).evaluateAll((els) => els.map((e) => e.querySelector('svg')?.getAttribute('aria-label') ?? e.textContent));
 			assert.deepEqual(glyphs, [...Object.values(kinds).map(([, g]) => g), '◆']);
+			assert.deepEqual(app.errors, []);
+		},
+		{ ...PHONE, home: 'fieldlist' }
+	);
+});
+
+test('a change with no symbol draws ▨ outlined in its color, striped in its states’ in order; a symbol set draws itself (da_1ktj8m9m)', async () => {
+	await withApp(
+		async (app) => {
+			const { page } = app;
+			await app.run(['setup', 'c', '--kind', 'change', '--states', 'r,g,b', '--color', '#808080', '--state-color', 'r=#ff0000', '--state-color', 'g=#00ff00', '--state-color', 'b=#0000ff']);
+			await app.run(['setup', 's', '--kind', 'change', '--states', 'r,g', '--symbol', '◆']);
+			await app.redraw();
+			const mark = page.locator(`${W} button.row[data-field="c"] .glyph > svg`);
+			const drawn = () =>
+				mark.evaluate((svg) => ({
+					outline: getComputedStyle(svg.querySelector('[data-outline]')).stroke,
+					stripes: [...svg.querySelectorAll('[data-stripe]')].map((r) => r.getAttribute('fill'))
+				}));
+			await mark.waitFor();
+			assert.deepEqual(await drawn(), { outline: 'rgb(128, 128, 128)', stripes: ['#ff0000', '#00ff00', '#0000ff'] });
+			await app.run(['setup', 'c', '--state-color', 'g=#ffff00']);
+			await app.redraw();
+			await until(drawn, (d) => d.stripes[1] === '#ffff00');
+			const own = page.locator(`${W} button.row[data-field="s"] .glyph`);
+			assert.equal(await own.locator('svg').count(), 0);
+			assert.equal(await own.innerText(), '◆');
 			assert.deepEqual(app.errors, []);
 		},
 		{ ...PHONE, home: 'fieldlist' }

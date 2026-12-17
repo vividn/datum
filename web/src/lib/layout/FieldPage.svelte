@@ -25,6 +25,7 @@
 	import { get } from 'svelte/store';
 	import CliPane from '#lib/CliPane.svelte';
 	import EntrySheet from '#lib/EntrySheet.svelte';
+	import Mark from '#lib/Mark.svelte';
 	import Sheet from '#lib/Sheet.svelte';
 	import { act, type ActKind } from '#lib/act.ts';
 	import { fieldPill, pills, selected, setFieldPill } from '#lib/bar.ts';
@@ -150,7 +151,7 @@
 	<button type="button" class="back" use:act={'show'} onclick={onback}>‹ Fields</button>
 	<header>
 		<button type="button" class="square" use:act={'open'} aria-haspopup="dialog" aria-label="{field}'s basics" data-square style:--c={button.color} onclick={() => (basics = true)}
-			>{button.glyph || shape.glyph}</button
+			><Mark glyph={button.glyph || shape.glyph} stripes={button.stripes} small={false} /></button
 		>
 		<div class="named">
 			<h3>{field}</h3>

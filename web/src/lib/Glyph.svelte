@@ -20,6 +20,7 @@
 -->
 <script lang="ts">
 	import { act } from './act.js';
+	import Mark from './Mark.svelte';
 	import Sheet from './Sheet.svelte';
 	import { GLYPHS, wide } from './track.js';
 
@@ -28,6 +29,8 @@
 		value?: string;
 		/** What is drawn with none of its own: the field kind's glyph, a state's the field's symbol. */
 		none?: string;
+		/** Where `none` is a change's ▨: its stripes' colors (`Mark.svelte`, da_1ktj8m9m). */
+		stripes?: string[] | null;
 		/** The `<svg>` drawn instead, or null where an image is not offered. */
 		icon?: string | null;
 		/** What it is the symbol of, for a reader that cannot see it. */
@@ -41,6 +44,7 @@
 		icon = $bindable(null),
 		label,
 		none = '',
+		stripes = null,
 		color = ''
 	}: Props = $props();
 
@@ -83,7 +87,7 @@
 	title={two(value)}
 	use:act={'open'}
 	onclick={() => (open = true)}
-	>{#if icon}<img src={src(icon)} alt="" />{:else}{value || none}{/if}</button
+	>{#if icon}<img src={src(icon)} alt="" />{:else}{value}{#if !value}<Mark glyph={none} {stripes} />{/if}{/if}</button
 >
 <Sheet title={label} bind:open>
 	<span class="picker" role="listbox" aria-label="{label}, choose">
@@ -94,7 +98,7 @@
 			aria-selected={!value && !icon}
 			aria-label="none"
 			data-glyph=""
-			onclick={() => pick('')}>{none}</button
+			onclick={() => pick('')}><Mark glyph={none} {stripes} /></button
 		>
 		{#each GLYPHS as { group, glyphs } (group)}
 			<span class="group">{group}</span>

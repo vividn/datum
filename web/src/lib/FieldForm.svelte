@@ -109,6 +109,7 @@
 	import { fieldNameHint, suggestFieldName } from './fieldName.js';
 	import { defaultColor, type FieldButton } from './fields.js';
 	import Glyph from './Glyph.svelte';
+	import Mark from './Mark.svelte';
 	import Placement from './Placement.svelte';
 	import { run, type RunResult } from './run.js';
 	import Sheet from './Sheet.svelte';
@@ -275,6 +276,10 @@
 	/** Five names, and how many more. */
 	const five = (names: string[]) => names.slice(0, 5).join(', ') + (names.length > 5 ? ` +${names.length - 5} more` : '');
 	const kind = $derived(VERBS.find((v) => v.verb === verb));
+	/** A change with no symbol of its own draws ▨ striped with its states' colors, as saved it will (`Mark.svelte`, da_1ktj8m9m). */
+	const stripes = $derived(
+		verb === 'switch' && !symbol ? states.filter((s) => s.name.trim()).map((s) => s.color || defaultColor(s.name.trim())) : null
+	);
 	const size = $derived(
 		verb === 'add' || verb === 'allday'
 			? ''
@@ -595,7 +600,7 @@
 						<span class="label">color</span>
 						<Swatch bind:value={color} fallback={auto} label="the field's color" />
 						<span class="label near">symbol</span>
-						<Glyph bind:value={symbol} bind:icon none={kind?.glyph} color={color || (field.trim() && auto)} label="the field's symbol" />
+						<Glyph bind:value={symbol} bind:icon none={kind?.glyph} {stripes} color={color || (field.trim() && auto)} label="the field's symbol" />
 						<!-- vividn, 2026-12-06: «next to color and symbol, move the eye button and put "visible", change it to
 						     "hidden" when the eye is closed» (da-rmzxy). -->
 						{#if drawn}
@@ -820,7 +825,7 @@
 					{#if name === tab}
 						<!-- The open tab says it in full above. -->
 					{:else if name === 'basics'}
-						<span class="mark" style:color={color || auto}>{symbol || kind?.glyph || '·'}</span>
+						<span class="mark" style:color={color || auto}><Mark glyph={symbol || kind?.glyph || '·'} {stripes} /></span>
 						{kind?.label ?? 'no kind yet'}{#if size}{' · '}{size}{/if}
 					{:else}
 						{summary[name]}
@@ -881,7 +886,7 @@
 			<div class="chips" role="group" aria-label="fields">
 				{#each fields.filter((f) => f.field.toLowerCase().includes(draft.toLowerCase())) as f (f.field)}
 					<button type="button" data-chip={f.field} data-ignored={f.ignored || undefined} style:--c={f.color} onclick={() => enter(f.field)}
-						><span aria-hidden="true">{f.glyph}</span> {f.field}</button
+						><span aria-hidden="true"><Mark glyph={f.glyph ?? ''} stripes={f.stripes} /></span> {f.field}</button
 					>
 				{/each}
 			</div>

@@ -20,6 +20,7 @@
 	import { untrack } from 'svelte';
 	import { browser } from '$app/env';
 	import Pane from '#lib/Pane.svelte';
+	import Mark from '#lib/Mark.svelte';
 	import { act } from '#lib/act.ts';
 	import { ago } from '#lib/backups.ts';
 	import FieldChip from '#lib/FieldChip.svelte';
@@ -182,7 +183,7 @@
 							<FieldChip button={f} look={lookOf(f)} kind="show" title={about(f.field, f.shape.kind)} onclick={() => openPage(f.field)} />
 						{:else}
 							<button type="button" class="row" use:act={'show'} data-field={f.field} onclick={() => openPage(f.field)}>
-								<span class="dot glyph" style:color={f.color}>{f.glyph}</span>
+								<span class="dot glyph" style:color={f.color}><Mark glyph={f.glyph ?? ''} stripes={f.stripes} /></span>
 								<span><span class="name">{f.field}</span><span class="about">{about(f.field, f.shape.kind)}</span></span>
 							</button>
 						{/if}

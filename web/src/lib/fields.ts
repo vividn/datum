@@ -59,6 +59,8 @@ export interface FieldButton {
 	stateColors: Record<string, string>;
 	/** The field's symbol as `fields --json` resolves it: its spec's, else its kind's glyph (da_2phqitig). */
 	glyph?: string;
+	/** A change field with no symbol of its own: its ▨'s stripe colors, its states' in order (`Mark.svelte`, da_1ktj8m9m). */
+	stripes?: string[];
 	/**
 	 * The spec says the field is never off (`never_false`, da-cwieh), and
 	 * its `allowed_states` do not list `false`: its ring leaves a gap where
@@ -302,6 +304,7 @@ export function buttonsFor(listing: FieldListing[], active: NowActive[] = []): F
 				color,
 				stateColors: { ...Object.fromEntries(keyed), ...state_colors },
 				glyph: symbol,
+				...(shape.kind === 'change' && symbol === '▨' && !spec?.symbol ? { stripes: shape.states.map((s) => state_colors[s] ?? color) } : {}),
 				neverFalse: never_false || (!!spec?.never_false && !spec.allowed_states?.includes('false')),
 				...(own ? { own } : {}),
 				...(words?.length ? { words } : {}),

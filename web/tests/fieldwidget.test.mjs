@@ -33,7 +33,9 @@ const WIDGET = ':is(dialog.sheet[data-place="setup"], section.pane[data-title="s
 /** The modal «track something» opens, and the fields in it. */
 const PICKER = NAMING;
 const chips = (page) => page.locator(`${PICKER} .chips button`);
-const chipTexts = async (page) => (await chips(page).allInnerTexts()).map((t) => t.trim());
+/** A chip's glyph and name; a change's drawn ▨ read by its label (da_1ktj8m9m). */
+const chipTexts = async (page) =>
+	(await chips(page).evaluateAll((els) => els.map((e) => (e.querySelector('svg[role="img"]')?.getAttribute('aria-label') ?? '') + e.innerText))).map((t) => t.trim());
 /** The status line: its word, and its button's, or none. */
 const status = async (page) => {
 	const line = page.locator(`${FIELD_FORM} [data-status]`);
