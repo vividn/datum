@@ -682,6 +682,10 @@ pub struct Member {
     /// Admitted by a standing record that had admitted another endpoint
     /// before: its device coming back, which is no news (da-w27bp).
     pub(super) returned: bool,
+    /// The HLC of a member's admit, from before the floor, vouching for
+    /// another copy of its device: the old rule retired it there, and a
+    /// `revoke_standing` from before the floor still does (da_z6h7cw1d).
+    pub(super) superseded: Option<String>,
     /// The HLC of the revoke: its ops from then on are refused.
     pub revoked: Option<String>,
     /// The seq of its ops the revoke stands to (da-l0as8): where it carries

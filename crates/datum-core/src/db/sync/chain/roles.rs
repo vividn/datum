@@ -201,6 +201,7 @@ impl Chain {
             device: None,
             claimed: false,
             returned: false,
+            superseded: None,
             roles: vec![Step {
                 hlc: hlc.into(),
                 seq: None,

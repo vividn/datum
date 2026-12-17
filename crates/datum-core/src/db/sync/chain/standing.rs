@@ -230,8 +230,9 @@ impl Chain {
     /// whole. Of several, a session counts only where every one names it, to
     /// the lowest seq any gives, whatever their order. One naming none, from
     /// before sessions, cuts whole only the sessions no member's admit
-    /// vouched for before it, and no claim after it admits, whichever of the
-    /// two kinds is dated first.
+    /// vouched for before it, retires each vouched one another's vouch
+    /// superseded where that vouch was dated (the old rule, da_z6h7cw1d),
+    /// and no claim after it admits, whichever of the two kinds is dated first.
     pub(super) fn revoke_standing(&mut self, op: &Op) -> std::result::Result<(), String> {
         let device = op.effect["device"].as_str().unwrap_or_default();
         let st = (self.standings.get_mut(device)).ok_or("no standing admission for that device")?;
@@ -268,6 +269,11 @@ impl Chain {
             match (&cuts, &named) {
                 (Some(c), Some(_)) => m.cut_to(&at, c.get(&m.endpoint).copied().unwrap_or(0)),
                 (_, None) if m.via.starts_with("session ") => m.cut_to(&at, 0),
+                (_, None) => {
+                    if let Some(h) = m.superseded.clone() {
+                        m.revoke(&h, None);
+                    }
+                }
                 _ => {}
             }
         }
@@ -341,8 +347,9 @@ impl Chain {
     /// An admit by its device's standing admission (da-zkwiu), a live
     /// member's, from before sessions: of an endpoint whose own claim the
     /// chain holds (da-tkbtu), at the member's clock. Of a session already
-    /// admitted, it vouches for it, which a revoke naming no sessions reads;
-    /// it retires no one (§4.2).
+    /// admitted, it vouches for it, which a revoke naming no sessions reads,
+    /// and marks the device's other vouched sessions superseded, which only
+    /// such a revoke reads; it retires no one (§4.2).
     pub(super) fn admit_standing(&mut self, op: &Op) -> std::result::Result<(), String> {
         let r = &op.effect;
         let endpoint = r["endpoint"].as_str().unwrap_or_default();
@@ -351,15 +358,25 @@ impl Chain {
         let via = format!("standing {}", &device[..8]);
         // Once: a retired or revoked endpoint, its key an old copy's, comes
         // back by an invite. A live one's again changes nothing but who vouched.
-        if let Some(m) = self.members.iter_mut().find(|m| m.endpoint == endpoint) {
-            if m.revoked.is_none() && m.device.as_deref() == Some(device.as_str()) {
-                m.via = via;
-                return Ok(());
+        if let Some(m) = self.members.iter().find(|m| m.endpoint == endpoint) {
+            if m.revoked.is_some() || m.device.as_deref() != Some(device.as_str()) {
+                return Err(format!(
+                    "{endpoint} is in the chain already: a standing admission admits an \
+                     endpoint once, and one retired comes back by an invite"
+                ));
             }
-            return Err(format!(
-                "{endpoint} is in the chain already: a standing admission admits an \
-                 endpoint once, and one retired comes back by an invite"
-            ));
+            // The old rule retired the device's other copies here: only those a
+            // member vouched for, since this op predates the floor and its sessions.
+            for m in self.members.iter_mut() {
+                if m.endpoint == endpoint {
+                    m.via = via.clone();
+                } else if m.via.starts_with("standing ")
+                    && self.agents.get(&m.endpoint) == Some(&device)
+                {
+                    m.superseded.get_or_insert_with(|| op.hlc.clone());
+                }
+            }
+            return Ok(());
         }
         let st = self
             .standings
@@ -713,6 +730,42 @@ mod tests {
         let now = "2026-11-12T00:00:01.000Z/0000";
         assert!(chain.allows(&e1, now, 1).is_ok(), "vouched for");
         assert!(chain.allows(&e2, now, 1).is_err(), "cut whole");
+    }
+
+    /// A chain from before the floor (da_z6h7cw1d): code K restored as A, then
+    /// as B, each vouched for by a member's admit, then B expelled the old way
+    /// (`revoke {B}` and a `revoke_standing` naming no sessions). The re-fold
+    /// retires A where B's admit did under the old rule: its ops before it
+    /// stand, and none after it, whatever its seq.
+    #[test]
+    fn an_old_expel_retires_the_copy_an_old_admit_superseded() {
+        let [a, ea, eb] = [1, 2, 3].map(endpoint);
+        let device = [7u8; 32];
+        let key = bind_device(&device, "", "").0;
+        let ops = &mut Vec::new();
+        let _ = chain(ops, &device, false);
+        assert_eq!(add(ops, &ea, claim(&device, 2)), None);
+        assert_eq!(add(ops, &a, admit(2)), None);
+        assert_eq!(add(ops, &eb, claim(&device, 3)), None);
+        let vouched = format!("2026-11-12T00:00:{:02}.000Z/0000", ops.len() + 1);
+        assert_eq!(add(ops, &a, admit(3)), None);
+        let live = Chain::fold(ops.clone());
+        assert!(
+            live.allows(&ea, "2099-01-01T00:00:00.000Z/0000", 9).is_ok(),
+            "a live code's"
+        );
+        let revoke = json!({"type": "revoke", "endpoint": eb, "seq": 1});
+        assert_eq!(add(ops, &a, revoke), None);
+        assert_eq!(
+            add(ops, &a, json!({"type": "revoke_standing", "device": key})),
+            None
+        );
+        let c = Chain::fold(ops.clone());
+        assert!(c.allows(&ea, "2026-11-12T00:00:04.000Z/0000", 1).is_ok());
+        assert!(c.allows(&ea, &vouched, 2).is_err(), "retired at B's admit");
+        assert!(c.allows(&ea, "2099-01-01T00:00:00.000Z/0000", 2).is_err());
+        assert!(c.allows(&eb, "2099-01-01T00:00:00.000Z/0000", 1).is_ok());
+        assert!(c.allows(&eb, "2099-01-01T00:00:00.000Z/0000", 2).is_err());
     }
 
     /// Each `revoke_standing` naming sessions (§4.2) cuts a session it names

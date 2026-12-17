@@ -812,7 +812,8 @@ twice and nothing rests on what the folder lists. What changes is who admits it.
   ways: a build before reads a `revoke_standing` by its `device` and leaves `sessions` alone, and holds the new
   `vault_key` and `vault_store` records as any record it cannot read. A `revoke_standing` with no `sessions`,
   written before the floor, keeps today's meaning: a session counts only where a member's `admit` of it precedes the
-  revoke in the fold, which is how every agent copy was admitted before. Codes made before the floor keep working:
+  revoke in the fold, which is how every agent copy was admitted before, and a session another's `admit` followed is
+  retired where that admit was dated, as the old rule retired it (da_z6h7cw1d). Codes made before the floor keep working:
   their standing is the same record, and their next restore is a session.
 
 How it is built:
@@ -820,7 +821,8 @@ How it is built:
 - **The fold** (`chain/standing.rs`, `session` and `revoke_standing`): a claim of an endpoint not yet a member, its
   device's standing live at the claim's HLC, admits it, labelled as the standing; a member's claim changes nothing. A
   claim dated past the expiry admits no one, nor one dated past a revoke that does not name it. A member's `admit`,
-  from before sessions, vouches for a session the claim admitted and retires no one, so da-wtdw8's «in use in two
+  from before sessions, vouches for a session the claim admitted and retires no one (only an old `revoke_standing`
+  reads the copies it superseded), so da-wtdw8's «in use in two
   places» notice is no longer made. A `revoke_standing` naming a session that is not a number is refused.
 - **The expiry**: a full member writes the `revoke_standing` of each standing past its expiry, naming the sessions it
   holds (`sync_end_expired_standings`): at its vault push, at its door before it judges a dialing claim, as a bare
