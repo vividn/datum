@@ -685,13 +685,10 @@ async function midStack(page) {
 	const g = await geom(page);
 	const at = { x: Math.round(g.left + g.width / 2), y: Math.round(box.y + box.height / 2) };
 	const overDay = (p) => page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.stack .band')?.querySelector('svg.svg [data-lo]'), p);
-	// A pane whose middle falls on the day line between two bands: yesterday's, then.
-	if (!(await overDay(at))) at.y = Math.round((await geom(page, 1)).y);
-	assert.ok(
-		await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.stack .band')?.querySelector('svg.svg [data-lo]'), at),
-		'the spot is not over a day in the stack'
-	);
-	return at;
+	// A middle on the 1px line between two rows, where a stack scrolled to one in 41 places (a fling's stop, da_h8wo0s43):
+	// a few px off it, which is a band, scrolled or not.
+	for (const dy of [0, 4, -4]) if (await overDay({ ...at, y: at.y + dy })) return { ...at, y: at.y + dy };
+	assert.fail('the spot is not over a day in the stack');
 }
 
 /**
