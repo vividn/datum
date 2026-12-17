@@ -72,7 +72,7 @@ test('a reset leaves the chain the peer hears of, signs out, deletes both databa
 				assert.ok(!(await files(page)).some((f) => f.startsWith('other.db')));
 				assert.doesNotMatch(await cli(app, ['tail']), /coffee/);
 				assert.equal(await page.evaluate(() => localStorage.getItem('datum.account')), null);
-				assert.deepEqual(await rootNames(page), ['welcome', 'fieldlist', 'collect', 'dayview', 'sync']);
+				assert.deepEqual(await rootNames(page), ['welcome', 'fieldlist', 'collect', 'analyze', 'sync']);
 				const { members } = JSON.parse((await native.run(['sync', 'chain', 'list', '--json'])).stdout);
 				assert.ok(members.find((m) => m.endpoint === me).left);
 			},
@@ -161,7 +161,7 @@ test('a reset with no chain asks once, deletes everything and opens on the welco
 			await ready(page);
 			assert.ok(!(await files(page)).some((f) => f.startsWith('other.db')));
 			assert.doesNotMatch(await cli(app, ['tail']), /coffee/);
-			assert.deepEqual(await rootNames(page), ['welcome', 'fieldlist', 'collect', 'dayview', 'sync']);
+			assert.deepEqual(await rootNames(page), ['welcome', 'fieldlist', 'collect', 'analyze', 'sync']);
 		},
 		{ viewport: DESKTOP, home: null }
 	);

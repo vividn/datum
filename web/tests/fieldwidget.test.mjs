@@ -1310,6 +1310,9 @@ describe('the commands by how the person came', () => {
 				await description(page).waitFor();
 				await until(front, (t) => t === 'setup');
 				assert.deepEqual(await row(page), BROUGHT);
+				// The form is drawn afresh once its spec is read, dropping an edit typed before it (da_aegz2a1k):
+				// type after the read.
+				await app.idle();
 				await description(page).fill(leave);
 				await press(page, leave);
 				await until(front, (t) => t === home);

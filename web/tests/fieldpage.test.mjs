@@ -95,7 +95,7 @@ test("a field's page: the tail, its log, alias and entry buttons, «moment+», a
 
 			// «analyze»: the field's pill, on the Analyze tab.
 			await page.locator(`${W} [data-analyze] button`).click();
-			await until(front, (name) => name === 'dayview');
+			await until(front, (name) => name === 'analyze');
 			await until(() => page.locator('.prompt-bar .pill.field .label').innerText(), (t) => t === 'coffee');
 			assert.deepEqual(app.errors, []);
 		},

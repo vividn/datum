@@ -1100,7 +1100,7 @@
 			...($readOnly !== false ? [] : writes.slice(0, 1)),
 			{ name: 'properties', kind: 'show', run: () => (drop(), openFieldPage(b.field)) },
 			...($readOnly !== false ? [] : writes.slice(1)),
-			{ name: 'analyze', kind: 'show', run: () => (drop(), setFieldPill(b.field, b.color), void openPlace('dayview')) }
+			{ name: 'analyze', kind: 'show', run: () => (drop(), setFieldPill(b.field, b.color), void openPlace('analyze')) }
 		];
 	});
 	/** The column's height and one button's, which say how many fit; the rest go under `⋯`. The primary stays out, however short the column. */

@@ -150,7 +150,7 @@ async function offered(page) {
 }
 
 /** The layouts More lists while only `main` is on the bar (da_fm0azkyp): the shipped, saves, then «New layout». */
-const SHIPPED = ['Home', 'Fields', 'Collect', 'Analyze', 'Sync', 'cli', 'docs', 'backups', 'settings'];
+const SHIPPED = ['Home', 'Fields', 'Collect', 'Analyze', 'Sync', 'dayview', 'cli', 'docs', 'backups', 'settings'];
 
 /**
  * Open a pane's menu — its title — and choose an item by its exact label.
@@ -1039,7 +1039,7 @@ describe('the one chooser', () => {
 			const { page } = app;
 			// A saved layout, so the Layouts section holds more than `main`.
 			await layouts(app, 'saveLayout', { version: 1, name: 'mine', root: { id: 'm', tabs: [{ id: 'm-tab', content: { id: 'm-w', kind: 'nowview', settings: {} } }], active: 0, bar: { edge: 'top', align: 'start' } } });
-			const every = ['main', 'collection', 'mine', 'dayview', 'cli', 'nowview', 'tail', 'custom', 'command', 'stats', 'chart', 'collect', 'fields', 'aliases', 'sync', 'help', 'welcome', 'docs', 'backups', 'settings', 'conflicts', 'setup', 'input', 'text'];
+			const every = ['main', 'collection', 'mine', 'dayview', 'cli', 'nowview', 'tail', 'custom', 'command', 'stats', 'chart', 'analyze', 'collect', 'fields', 'aliases', 'sync', 'help', 'welcome', 'docs', 'backups', 'settings', 'conflicts', 'setup', 'input', 'text'];
 
 			await manage(page, 'tail', 'split: a new pane to the right');
 			assert.deepEqual(await titles(page), ['dayview', 'cli', 'nowview', 'tail', 'empty', 'custom', 'collect']);
@@ -1317,13 +1317,13 @@ describe('on a phone', () => {
 			// through More, each drawing a widget the next hides: what this
 			// reads is the strip holding eight, not how they came. The last
 			// through More, so its menu is still driven at phone width
-			// (canary-deepseek-v4-pro on PR #239); dayview's word is «Analyze»
-			// (da_ny50xf4t).
+			// (canary-deepseek-v4-pro on PR #239); dayview's word is its own
+			// since Analyze is `analyze` (da_xz5pu22k).
 			const names = ['nowview', 'tail', 'stats', 'custom', 'cli', 'fields'];
 			await page.evaluate((all) => Promise.all(all.map((n) => window.datum.shell.open(n))), names);
 			await until(() => rootTabs(page), (t) => names.every((n) => t.includes(n)));
-			await pick(page, 'Analyze', 'dayview');
-			await until(() => rootTabs(page), (t) => t.includes('Analyze'));
+			await pick(page, 'dayview');
+			await until(() => rootTabs(page), (t) => t.includes('dayview'));
 			await app.idle();
 			const row = await page.locator('.root-bar').evaluate((el) => {
 				const strip = el.querySelector('.tabs');

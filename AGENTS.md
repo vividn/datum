@@ -955,6 +955,9 @@ laid out the same way.
   widget has read (`offers`, `layout/options.ts`), a field set's words
   switches that keep the submenu open. Time is the lived wall clock, as
   below.
+- Every tab stays mounted and takes the epoch, a root tab behind a second after the page settles (`lag`,
+  Layout.svelte), so a widget whose reads are many (analyze: a `stats` a bin) waits for `tab-shown`, the
+  store TabBody.svelte sets, true while its tab and every one around it is in front (da_xz5pu22k).
 - A day is drawn in LOCAL TIME AS IT WAS LIVED (da-1v9gp), the author's
   rule: "if you see 10am somewhere it actually meant it was 10am when it
   was experienced regardless if your timezone, location, or dst has changed

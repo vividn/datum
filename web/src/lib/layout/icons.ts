@@ -32,23 +32,25 @@ export const ICONS: Record<string, string> = {
 /**
  * The destinations a first visit's bar holds, by layout name (vividn, 2026-12-11: «Home → welcome · Fields →
  * setup · Collect → collect · Analyze → dayview · Account/Sync → sync · More»), Fields its own widget since da_efcuavj2,
+ * Analyze its own since da_xz5pu22k (the day strip still `dayview`, under More),
  * whose «Track something new» opens setup: the word under its icon.
  */
 export const DESTINATIONS: Record<string, { label: string; icon: string }> = {
 	welcome: { label: 'Home', icon: 'home' },
 	fieldlist: { label: 'Fields', icon: 'fields' },
 	collect: { label: 'Collect', icon: 'collect' },
-	dayview: { label: 'Analyze', icon: 'analyze' },
+	analyze: { label: 'Analyze', icon: 'analyze' },
 	sync: { label: 'Sync', icon: 'account' }
 };
 
 /**
  * The layouts More lists as shipped (da_fm0azkyp), in its order: the destinations, then the standalone widgets
  * vividn made prebuilt layouts (2026-12-14: «so dayview, cli, sync, docs, backups, settings»), each a layout of its
- * one widget in `BUILTIN` (defaults.ts). Their icons, where the destinations' don't say.
+ * one widget in `BUILTIN` (defaults.ts). Their icons, where the destinations' don't say. The day strip is `dayview`
+ * here, Analyze being `analyze` (da_xz5pu22k).
  */
-export const SHIPPED = [...Object.keys(DESTINATIONS), 'cli', 'docs', 'backups', 'settings'];
-const SHIPPED_ICONS: Record<string, string> = { cli: 'prompt', docs: 'book', backups: 'box', settings: 'settings' };
+export const SHIPPED = [...Object.keys(DESTINATIONS), 'dayview', 'cli', 'docs', 'backups', 'settings'];
+const SHIPPED_ICONS: Record<string, string> = { dayview: 'clock', cli: 'prompt', docs: 'book', backups: 'box', settings: 'settings' };
 
 /** The icon a root tab is drawn with: its own, its destination's or shipped layout's, else a layout's. */
 export const iconOf = (tab: { layout?: string; icon?: string }): string =>

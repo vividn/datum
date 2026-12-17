@@ -120,11 +120,11 @@ test("a tab coming in front of one with no input bar is drawn at its height alre
 		{ ...PHONE, home: null }
 	));
 
-test("a device's own root tabs stay on the bar, and it is given Sync after dayview", () =>
+test("a device's own root tabs stay on the bar, and it is given Analyze and Sync at their places", () =>
 	withApp(
 		async ({ page }) => {
 			await until(() => openList(page), (names) => names?.includes('sync'));
-			assert.deepEqual(await openList(page), ['main', 'welcome', 'fieldlist', 'setup', 'collect', 'dayview', 'sync', 'nowview']);
+			assert.deepEqual(await openList(page), ['main', 'welcome', 'fieldlist', 'setup', 'collect', 'analyze', 'sync', 'dayview', 'nowview']);
 			assert.equal((await bar(page)).at(-1), 'More');
 		},
 		{

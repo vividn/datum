@@ -193,7 +193,7 @@ describe('Reset default layouts', () => {
 			// The root's tabs are the shipped set: the five a fresh install
 			// shows (da-u7vz8, da-uzi5x, da_ny50xf4t). `main` is no longer among them, so it is
 			// opened again to be read.
-			await until(() => rootNames(page), (names) => names.join() === 'welcome,fieldlist,collect,dayview,sync');
+			await until(() => rootNames(page), (names) => names.join() === 'welcome,fieldlist,collect,analyze,sync');
 			await page.evaluate(() => window.datum.shell.open('main'));
 
 			// And the built-in is the tree it shipped with — the same tree,
@@ -215,7 +215,7 @@ describe('Reset default layouts', () => {
 				['mine user', 'focus-day kit:focus']
 			);
 			// (After the shipped layouts not on the bar, da_fm0azkyp; a kit's wears its kit's name.)
-			assert.deepEqual(await layoutOffers(page), ['cli', 'docs', 'backups', 'settings', 'mine', 'focus-day focus', 'New layout']);
+			assert.deepEqual(await layoutOffers(page), ['dayview', 'cli', 'docs', 'backups', 'settings', 'mine', 'focus-day focus', 'New layout']);
 		}, DESKTOP);
 	});
 

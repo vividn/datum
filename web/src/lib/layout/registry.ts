@@ -67,6 +67,8 @@ import { BUCKETS, DEFAULT_CHART, FIELDS_OFFER, RANGES, SHOWS, chartSettings, key
 import AliasesWidget from './AliasesWidget.svelte';
 import FieldsWidget from './FieldsWidget.svelte';
 import ChartWidget from './ChartWidget.svelte';
+import AnalyzeWidget from './AnalyzeWidget.svelte';
+import { DEFAULT_ANALYZE, analyzeSettings } from '#lib/analyze.ts';
 import BackupsWidget from './BackupsWidget.svelte';
 import ConflictsWidget from './ConflictsWidget.svelte';
 import DayviewWidget from './DayviewWidget.svelte';
@@ -678,6 +680,30 @@ It reads each field's entries with \`tail F --json\`.`,
 			{ at: 'button.maximize', say: 'It starts empty: hold its maximize, then choose its fields and key under ⋯, in Widget options.' }
 		],
 		legible: { width: 200, height: 120 }
+	},
+	// The analyze widget (da_xz5pu22k), the Analyze tab's: one field's count and
+	// hours a bin, from `stats` a bin. Its controls are its own, moved through
+	// `onchange` as the stats widget's chips are: this session's until saved.
+	analyze: {
+		meta: meta('analyze', 'analyze', { ...DEFAULT_ANALYZE }),
+		component: AnalyzeWidget,
+		guide: `How often a field happens and how long it lasts: a bar a day, week or month, and a line of their mean.
+
+## Choosing what it draws
+
+- **field**: the field drawn; the field pill on the bar is the same choice, so **Analyze** on a field's page arrives with it.
+- **per**: a bar a **day**, **week** (from Monday) or **month**, the newest the one now.
+- **last**: how many bars.
+- **mean of**: the line, each bar's mean with the ones before it, as many as chosen; **none** draws no line.
+
+The first chart counts the field's entries. The second, for a field that takes time, is its hours, stacked a state. Each bar is one \`stats F --since D --until D --json\`.`,
+		props: (settings) => ({ settings: analyzeSettings(settings) }),
+		onChange: (_, settings) => settings as Record<string, unknown>,
+		tour: [
+			{ at: WHOLE, say: 'How often a field happens and how long it lasts, a bar a day, week or month, and a line of their mean.' },
+			{ at: '.controls', say: 'Choose the field, the bar, how many, and the mean.' }
+		],
+		legible: { width: 240, height: 160 }
 	},
 	// The collect widget (da-w6437), the fields widget until then (da-c7u8,
 	// da-850j). The id `widgetbar` is the saved-layout key — every stored

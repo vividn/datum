@@ -112,7 +112,7 @@
 
 	function analyze(): void {
 		setFieldPill(field, button.color);
-		void openPlace('dayview');
+		void openPlace('analyze');
 	}
 	function entries(): void {
 		setFieldPill(field, button.color);

@@ -58,7 +58,7 @@
 
 <script lang="ts">
 	import { getContext, setContext, untrack, type Snippet } from 'svelte';
-	import { derived, writable, type Writable } from 'svelte/store';
+	import { derived, writable, type Readable, type Writable } from 'svelte/store';
 
 	interface Props {
 		active: boolean;
@@ -164,6 +164,10 @@
 	$effect(() => {
 		if (!active && kept && body?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
 	});
+	// Whether this tab is on screen: in front here and in every tab around it. A widget that only
+	// draws may wait for it before reading (`tab-shown`, AnalyzeWidget.svelte, da_xz5pu22k).
+	const up = getContext<Readable<boolean> | undefined>('tab-shown');
+	setContext('tab-shown', up ? derived([up, front], ([u, f]) => u && f) : front);
 	setContext('layout-frame', {
 		alarm,
 		hosted,

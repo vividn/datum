@@ -187,15 +187,15 @@ const withLessons = ({ names, active }: RootState): RootState => {
  * datum is, the fields widget, every field and the door to setup
  * (da_efcuavj2), `collect`, the page
  * to log on — which is what a first visit opened alone before, as `mobile`
- * on a phone (da-shzs) and `main` elsewhere — and `dayview`, the day strip
- * alone (da-uzi5x), and `sync` (da_ny50xf4t): the destinations Home, Fields, Collect, Analyze and Sync. A
- * device with tabs of its own keeps them, each a destination kept on the bar, and is given `sync` after
- * `dayview` (`offerDefaults`). The tutorial's is its lessons (da-6cvrd).
+ * on a phone (da-shzs) and `main` elsewhere — `analyze` (da_xz5pu22k; the
+ * day strip alone, `dayview`, until then), and `sync` (da_ny50xf4t): the destinations Home, Fields, Collect, Analyze and Sync. A
+ * device with tabs of its own keeps them, each a destination kept on the bar, and is given `sync` and
+ * `analyze` at their places (`offerDefaults`). The tutorial's is its lessons (da-6cvrd).
  */
 const fresh = (): RootState =>
 	currentDb() === TUTORIAL_DB
 		? { names: lessons(), active: 0 }
-		: { names: ['welcome', 'fieldlist', 'collect', 'dayview', 'sync'], active: 0 };
+		: { names: ['welcome', 'fieldlist', 'collect', 'analyze', 'sync'], active: 0 };
 
 /**
  * This DEVICE, in the word a layout's `designedFor` uses: decided ONCE, by

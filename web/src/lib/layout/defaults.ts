@@ -287,6 +287,8 @@ export const BUILTIN: Record<string, (phone: boolean) => Layout> = {
 	command: () => only('command', 'command'),
 	stats: () => only('stats', 'stats'),
 	chart: () => only('chart', 'chart'),
+	// The Analyze destination (da_xz5pu22k): a first draft, to use and redesign.
+	analyze: () => only('analyze', 'analyze'),
 	fields: () => only('fields', 'widgetbar'),
 	// The Fields destination (da_efcuavj2): its widget has a line of its own, which runs nothing.
 	fieldlist: () => inputless(only('fieldlist', 'fieldlist')),
@@ -428,6 +430,10 @@ const NEW_DEFAULTS: NewDefault[] = [
 	{
 		tabs: ['fieldlist'],
 		text: 'Fields lists every field, alphabetical, with how many entries each has and when the last was. Track something new, at its foot, opens setup; type under it to find a field or a preset.'
+	},
+	{
+		tabs: ['analyze'],
+		text: "Analyze is a page of its own: a field's entries and hours a day, week or month, with a line of their mean. The day strip is still the dayview tab, under More."
 	}
 ];
 

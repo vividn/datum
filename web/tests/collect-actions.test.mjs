@@ -102,7 +102,7 @@ test('a moment field opened: moment filled, then properties, flag, remark, analy
 
 		await openCoffee(page);
 		await page.locator(`${ACTS} [data-action="analyze"]`).click();
-		await cameTo(page, 'dayview');
+		await cameTo(page, 'analyze');
 		await until(() => page.locator('.prompt-bar .pill.field .label').innerText(), (t) => t === 'coffee');
 		assert.deepEqual(app.errors, []);
 	});
@@ -181,7 +181,7 @@ test('a short pane: what does not fit is under ⋯, and runs from there', async 
 			const under = await page.locator(`${ACTS} [role="menu"] [data-action]`).evaluateAll((bs) => bs.map((b) => b.dataset.action));
 			assert.deepEqual([...shown.filter((a) => !under.includes(a)), ...under], ALL);
 			await page.locator(`${ACTS} [role="menu"] [data-action="analyze"]`).click();
-			await cameTo(page, 'dayview');
+			await cameTo(page, 'analyze');
 			assert.deepEqual(app.errors, []);
 		},
 		{ viewport: { width: 900, height: 380 } }
