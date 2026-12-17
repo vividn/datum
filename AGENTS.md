@@ -1041,6 +1041,9 @@ read as Ctrl+A reads it (`taken`, da_m8g7devf).
 A web test that asks whether a command ran reads the bar's receipt, `window.datum.bar.last()?.ranAt`, never a count of the
 output's `.prompt-bar .group`: a press outside the bar glides the output shut, and its groups go with it (da_j4ryvtb0).
 
+A web test of how far the bar's output strip scrolled reads a command's box, never the roll's `scrollLeft`: a scroll back
+mounts older commands in front and adds their width to `scrollLeft` to hold the view (da_y794rsiq).
+
 A web test that answers a read through `setRunner` after a reload loses to a widget that asks it as it mounts: `readOnly`
 (`sync status`) is asked once a database, and Collect asks on mount. Boot on a `desk` without that widget (da_mn7qoa2c).
 

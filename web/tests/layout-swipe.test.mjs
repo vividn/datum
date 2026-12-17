@@ -468,13 +468,20 @@ describe('the swipe strip', () => {
 				assert.ok(await roll.evaluate((el) => el.scrollWidth > el.clientWidth + 100), 'the output does not scroll sideways: this case needs more commands');
 				const open = async () => {
 					await page.getByRole('button', { name: 'hide the output' }).waitFor();
-					await rested(page, page.locator('.prompt-bar'));
+					// The section itself: laid over the bar, it opens by a glide of its own
+					// height, which the bar's box does not show (da_y794rsiq).
+					await rested(page, page.locator('.prompt-bar .section.output'));
 					// It opens over the panes and their strip (da_u6ng35af): the strip's height down from the output's top.
 					return (await box(page, '.prompt-bar .section.output')).y + (await box(page, STRIP)).height;
 				};
 				let foot = await open();
 				const inReach = () => foot + 8;
-				const left = () => roll.evaluate((el) => el.scrollLeft);
+				// How far the row is scrolled, read off the newest command and not
+				// `scrollLeft`: scrolled back from the end, the row mounts an older
+				// command in front and adds its width to `scrollLeft` to keep the
+				// reader's place, so a whole swipe read there as a few px (da_y794rsiq).
+				const left = () =>
+					roll.evaluate((el) => Math.round(el.getBoundingClientRect().left - el.querySelector('.track').lastElementChild.getBoundingClientRect().left));
 				const groups = () => roll.locator('.group').count();
 
 				// A tap in the reach is the output's.
@@ -498,13 +505,20 @@ describe('the swipe strip', () => {
 
 				// Under the reach a swipe across scrolls the output, as it always did.
 				const before = await left();
-				await swipe(page, 120, foot + STRIP_REACH + 6, 160, 0);
+				const under = { x: 120, y: foot + STRIP_REACH + 6 };
+				const landed = await page.evaluate(({ x, y }) => {
+					const el = document.elementFromPoint(x, y);
+					return el && `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}${el.closest('.roll') ? ' in .roll' : ''}`;
+				}, under);
+				await swipe(page, under.x, under.y, 160, 0);
 				const settled = async () => {
 					const was = await left();
 					await page.waitForTimeout(150);
 					return was === (await left()) ? was : null;
 				};
-				const scrolled = await until(settled, (at) => at !== null && at < before - 50);
+				const scrolled = await until(settled, (at) => at !== null && at < before - 50).catch((e) => {
+					throw new Error(`a swipe under the reach left the output at ${before}: the finger went down on «${landed}»; ${e.message}`);
+				});
 				assert.equal(await shown(page), 'main', 'a swipe under the reach moved the tab');
 
 				// In it, the same swipe the other way moves the tab, and the output stays where it was.
