@@ -154,6 +154,9 @@ describe('the maximize badge', () => {
 			await settled(page);
 
 			await rootTab(page, 'main').click();
+			// Leaving a place slides, and `main` is in front only once the slide lands (`activate`, shell.ts): two still
+			// frames can come first, and the panes read were docs' (da_xwx4qqif).
+			await rootTab(page, 'main').and(page.locator('[aria-selected="true"]')).waitFor();
 			await settled(page);
 			assert.deepEqual(await titles(page), SIX);
 			assert.equal(await pressed(page), 0);
