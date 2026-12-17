@@ -1,7 +1,7 @@
 // A field's own page (da_27n2qu6u), laid out by da_8g2p3r0q: the tail alone, no time section; under it the
 // field's log buttons, its kind's word and «+» (Collect on the field, its time section open), «analyze», and one
 // button per alias of the person's that logs to it; with a tail row selected, the entry's commands instead; at
-// the foot Appearance, Data and Aliases, each opening setup at its tab.
+// the foot Appearance, Data and Aliases, each opening setup at its tab. The default log button is the primary one (da_aehsgw3w).
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -43,11 +43,27 @@ test("a field's page: the tail, its log, alias and entry buttons, «moment+», a
 
 			await open('sleep');
 			assert.deepEqual(await listed('data-log'), ['on', 'off']);
+			// da_aehsgw3w: no Entries; the configure buttons after the actions; the default (sleep is on: off) primary and largest.
+			assert.equal(await page.locator(`${W} [data-configure="entries"]`).count(), 0);
+			assert.deepEqual(
+				await page.locator(`${W} [data-field-page]`).evaluate((p) => {
+					const after = (b) => !!(p.querySelector('[data-acts]').compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+					return [...p.querySelectorAll('[data-configure]')].map(after);
+				}),
+				[true, true, true]
+			);
+			assert.equal((await listed('data-primary')).length, 1);
+			assert.equal(await page.locator(`${W} [data-primary]`).getAttribute('data-log'), 'off');
+			const sizes = await page.locator(`${W} [data-acts] button`).evaluateAll((all) => all.map((b) => [b.classList.contains('primary'), b.getBoundingClientRect().width]));
+			const big = sizes.find(([p]) => p)[1];
+			assert.ok(sizes.every(([p, w]) => p || w < big) && big >= 64, `the default the largest, a thumb's: ${JSON.stringify(sizes)}`);
 			assert.deepEqual(await aliases(), ['nap']);
 			await open('mood');
 			assert.deepEqual(await listed('data-log'), ['happy', 'sad']);
+			assert.equal((await listed('data-primary')).length, 0, "a change's states are equals");
 			await open('coffee');
 			assert.deepEqual(await listed('data-log'), ['moment']);
+			assert.equal(await page.locator(`${W} [data-primary]`).getAttribute('data-log'), 'moment');
 			assert.equal(await page.locator(`${W} [data-log-more] .name`).innerText(), 'moment+');
 			assert.equal(await page.locator(`${W} [data-analyze]`).count(), 1);
 			assert.deepEqual(await aliases(), ['cof', 'early'], "one button per alias of coffee's, none of sleep's");

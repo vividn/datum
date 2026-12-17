@@ -11,6 +11,12 @@
 	that logs to it; with an entry selected, that entry's commands (#lib/entryActs.ts) instead. Every one is the
 	commands widget's circle (`button.command.round`). At the foot, setup on the field at a tab.
 
+	da_aehsgw3w, vividn, 2026-12-17: «remove the "entries" button, and move the Appearance data and aliases button to
+	the bottom / make the action/command buttons much bigger, especially the default one, that should be the primary
+	thing». So the circles are larger here than the commands widget's, and the one a press of the field's button in
+	Collect logs (`pressArgv`: a moment's moment, on/off's toggle) is larger still, filled, on a row of its own. A
+	change has no default: its states are equals.
+
 	Its field is the bar's field pill while it is open, which is what filters the tail and what Analyze
 	opens on. A press logs with the bar's pills, as a collect press does (`pressWithPills`).
 -->
@@ -54,15 +60,15 @@
 	const word = $derived(kind === 'on/off' ? 'on/off' : kind);
 
 	/** What each button logs: a moment's moment, on and off, a change's every state. */
-	const logs = $derived.by((): { label: string; argv: string[]; icon: string; color?: string }[] => {
+	const logs = $derived.by((): { label: string; argv: string[]; icon: string; color?: string; primary?: boolean }[] => {
 		if (kind === 'on/off')
 			return [
-				{ label: 'on', argv: ['on', field], icon: ICONS.on },
-				{ label: 'off', argv: ['off', field], icon: ICONS.off }
+				{ label: 'on', argv: ['on', field], icon: ICONS.on, primary: !button.current },
+				{ label: 'off', argv: ['off', field], icon: ICONS.off, primary: !!button.current }
 			];
 		if (button.shape.kind === 'change')
 			return button.shape.states.map((s) => ({ label: s, argv: ['change', field, typedState(button, s)], icon: ICONS.change, color: button.stateColors[s] }));
-		return [{ label: word, argv: pressArgv(button), icon: kind === 'moment' ? (button.glyph?.length === 1 ? button.glyph : ICONS.moment) : (ICONS[kind] ?? '') }];
+		return [{ label: word, argv: pressArgv(button), primary: true, icon: kind === 'moment' ? (button.glyph?.length === 1 ? button.glyph : ICONS.moment) : (ICONS[kind] ?? '') }];
 	});
 
 	/**
@@ -120,10 +126,6 @@
 		setFieldPill(field, button.color);
 		void openPlace('analyze');
 	}
-	function entries(): void {
-		setFieldPill(field, button.color);
-		void openPlace('tail');
-	}
 </script>
 
 <!-- A circle's face, as the commands widget's: its line drawing where its mark is one (a glyph is `data-glyph`), and its name. -->
@@ -131,10 +133,11 @@
 	{#if icon.length > 1}<svg viewBox="0 0 16 16" aria-hidden="true"><path d={icon} /></svg>{/if}<span class="name">{name}</span>
 {/snippet}
 
-{#snippet round(label: string, icon: string, run: () => void, kind: ActKind = 'run', color?: string)}
+{#snippet round(label: string, icon: string, run: () => void, kind: ActKind = 'run', color?: string, primary = false)}
 	<button
 		type="button"
 		class="command round"
+		class:primary
 		use:act={kind}
 		data-glyph={icon.length === 1 ? icon : undefined}
 		style:color={color}
@@ -166,7 +169,9 @@
 			{/each}
 		{:else}
 			{#each logs as l (l.label)}
-				<span data-log={l.label}>{@render round(l.label, l.icon, () => void pressWithPills(l.argv, undefined, [], true), 'run', l.color ?? button.color)}</span>
+				<span data-log={l.label} data-primary={l.primary || undefined}
+					>{@render round(l.label, l.icon, () => void pressWithPills(l.argv, undefined, [], true), 'run', l.color ?? button.color, l.primary)}</span
+				>
 			{/each}
 			<span data-log-more>
 				<button
@@ -208,7 +213,6 @@
 			</button>
 		{/each}
 	</div>
-	<button type="button" class="row" use:act={'open'} data-configure="entries" onclick={entries}>Entries</button>
 </div>
 
 {#if more}
@@ -308,21 +312,62 @@
 		border-radius: 6px;
 	}
 
-	/* The commands widget's circles (app.css), their names hanging beneath. */
+	/* The commands widget's circles (app.css), larger, their names hanging beneath; the default first, alone on its row. */
 	.acts {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, 4.2rem);
+		grid-template-columns: repeat(auto-fill, 5rem);
+		justify-content: space-evenly;
 		justify-items: center;
-		row-gap: 1.2rem;
-		padding-block: 0.25rem 0.75rem;
+		row-gap: 1.6rem;
+		padding-block: 0.5rem 1rem;
+	}
+
+	.acts .command.round {
+		inline-size: 3.2rem;
+		block-size: 3.2rem;
+		font-size: 1.3rem;
+	}
+
+	.acts .command.round svg {
+		inline-size: 1.5rem;
+		block-size: 1.5rem;
+	}
+
+	[data-primary] {
+		grid-column: 1 / -1;
+		order: -1;
+	}
+
+	/* Filled in its color, its mark cut out of it in the page's. */
+	.acts .command.round.primary {
+		inline-size: 5rem;
+		block-size: 5rem;
+		font-size: 2rem;
+		background: currentColor;
+	}
+
+	.acts .command.round.primary::before,
+	.acts .command.round.primary svg {
+		color: var(--page);
+	}
+
+	.acts .command.round.primary svg {
+		inline-size: 2.2rem;
+		block-size: 2.2rem;
 	}
 
 	/* A column each, a long name («retime to now») wrapped in it rather than over its neighbor's. */
 	.acts .name {
-		inline-size: 4rem;
+		inline-size: 4.8rem;
 		white-space: normal;
 		text-align: center;
 		line-height: 1.15;
+		font-size: 0.75rem;
+	}
+
+	.acts .primary .name {
+		font-size: 0.95rem;
+		font-weight: 600;
 	}
 
 	/* A tap that opens a sheet wears its `›` (app.css) beside the circle, in the gap, as the commands widget's do. */
@@ -368,13 +413,5 @@
 		font-size: 1.3rem;
 		line-height: 1.6rem;
 		color: var(--accent);
-	}
-
-	.row {
-		min-block-size: 44px;
-		background: none;
-		border: none;
-		border-block-end: 1px solid var(--rule);
-		text-align: start;
 	}
 </style>
