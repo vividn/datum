@@ -153,7 +153,7 @@ fn on_clock(at: &str) -> String {
 }
 
 #[cfg(feature = "net")]
-pub use net::{ask, asked, follow, runs};
+pub use net::{again, ask, asked, follow, runs};
 
 #[cfg(feature = "net")]
 mod net {
@@ -185,6 +185,21 @@ mod net {
             }
         };
         asked(db, datum)
+    }
+
+    /// A sync that failed and upgraded ends synced (da_0umsppw4): the datum
+    /// at `exe` replaces this process, its endpoint and its database with
+    /// it, and migrates and syncs with the same arguments. A REPL's or a
+    /// script's line is not its argv, so there it is said, not run.
+    pub fn again(e: &anyhow::Error, exe: &std::path::Path) -> Result<()> {
+        let to = runs(exe).unwrap_or_default();
+        println!("upgraded to datum {to} ({e:#}); syncing again with the new version");
+        ensure!(
+            std::env::args_os().any(|a| a == "sync"),
+            "run `datum sync` again: datum was upgraded"
+        );
+        let e = Command::new(exe).args(std::env::args_os().skip(1)).exec();
+        anyhow::bail!("run `datum sync` again: datum was upgraded ({e})")
     }
 
     /// The version the datum at `exe` says it is.
@@ -310,8 +325,9 @@ mod net {
     /// did not set up says the chain has moved on instead. `background`, a
     /// `sync run`'s, which ticks twice a second: it looks as a chain record
     /// comes, else once a minute, and the upgrade runs on a thread of its
-    /// own, logged to stderr.
-    pub fn follow(db: &Db, background: bool) {
+    /// own, logged to stderr. In the foreground, the upgraded datum's path
+    /// once an upgrade succeeded, for the sync to run again through it.
+    pub fn follow(db: &Db, background: bool) -> Option<std::path::PathBuf> {
         static LOOKED: Mutex<BTreeMap<String, (Instant, i64)>> = Mutex::new(BTreeMap::new());
         if background {
             let path = db.conn().path().unwrap_or_default().to_string();
@@ -320,26 +336,27 @@ mod net {
             let fresh =
                 |(at, n): &(Instant, i64)| *n == records && at.elapsed() < Duration::from_secs(60);
             if looked.get(&path).is_some_and(fresh) {
-                return;
+                return None;
             }
             looked.insert(path, (Instant::now(), records));
         }
-        if let Err(e) = follow_or_fail(db, background) {
-            eprintln!("⚠ upgrading as the sync chain asks: {e:#}");
-        }
+        follow_or_fail(db, background)
+            .inspect_err(|e| eprintln!("⚠ upgrading as the sync chain asks: {e:#}"))
+            .ok()
+            .flatten()
     }
 
-    fn follow_or_fail(db: &Db, background: bool) -> Result<()> {
+    fn follow_or_fail(db: &Db, background: bool) -> Result<Option<std::path::PathBuf>> {
         let chain = db.sync_chain_served()?;
         let Some((key, why)) = reason(db, &chain)? else {
-            return Ok(());
+            return Ok(None);
         };
         // The pin is part of the key, so a change of pin, an unpin
         // among them, tries the reason again.
         let pin = chain.pin.as_ref().and_then(|p| p.version.as_deref());
         let key = format!("{key} pin {}", pin.unwrap_or("none"));
         if tried(db, &key) {
-            return Ok(());
+            return Ok(None);
         }
         let build = said_build();
         if let Some(p) = pin {
@@ -357,7 +374,7 @@ mod net {
                          `datum sync unpin` lets it upgrade"
                     ),
                 }
-                return Ok(());
+                return Ok(None);
             }
         }
         let exe = match install::managed() {
@@ -367,7 +384,7 @@ mod net {
                 // upgrades itself once `datum install` sets it up; an ask, once.
                 try_as(db, &key, !key.starts_with("floor"))?;
                 eprintln!("⚠ {why}: the sync chain has moved on, but {not}");
-                return Ok(());
+                return Ok(None);
             }
         };
         try_as(db, &key, false)?;
@@ -379,6 +396,7 @@ mod net {
         // group as it unloads it, which would take the child before its
         // `launchctl load` puts the daemon back (vremya's reading of
         // launchd.plist(5) on #1759; nothing here runs launchd).
+        let upgraded = exe.clone();
         let run = move || {
             let ran = Command::new(&exe)
                 .arg("upgrade")
@@ -401,7 +419,8 @@ mod net {
             if let Some(e) = e {
                 eprintln!("{}", failed(e));
             }
-            return try_as(db, &key, ok);
+            try_as(db, &key, ok)?;
+            return Ok(ok.then_some(upgraded));
         }
         std::thread::spawn(move || {
             eprintln!("{} {why}: upgrading", Utc::now().to_rfc3339());
@@ -417,6 +436,6 @@ mod net {
                 eprintln!("⚠ {path}: could not record the upgrade's outcome: {e:#}");
             }
         });
-        Ok(())
+        Ok(None)
     }
 }

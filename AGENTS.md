@@ -1056,6 +1056,9 @@ mounts older commands in front and adds their width to `scrollLeft` to hold the 
 A web test that answers a read through `setRunner` after a reload loses to a widget that asks it as it mounts: `readOnly`
 (`sync status`) is asked once a database, and Collect asks on mount. Boot on a `desk` without that widget (da_mn7qoa2c).
 
+A sync_net test whose served copy prints to stderr after it is up keeps `up()`'s reader: `let (_runs, _says) = up(&a)`.
+Dropping it (`_`) closes the pipe, and the server's next `eprintln!` ends its session, «stream finished early» (da_0umsppw4).
+
 ## Integration branches
 
 Work too big for one PR, many beads under one epic that should land on staging together, is built on a branch of

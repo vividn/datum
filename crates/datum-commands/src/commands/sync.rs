@@ -199,7 +199,9 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             let synced = synced.and(super::sync_grant::redeem(db, records));
             // What the chain asks of this copy's datum (da-w8zp5), the same.
             #[cfg(feature = "net")]
-            super::sync_upgrade::follow(db, false);
+            if let (Err(e), Some(exe)) = (&synced, super::sync_upgrade::follow(db, false)) {
+                super::sync_upgrade::again(e, &exe)?;
+            }
             synced?
         }
         SyncCommand::Pin { version, admin_key } => {

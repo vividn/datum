@@ -268,3 +268,28 @@ fn an_ask_that_cannot_be_met_hides_no_floor_raised_after_it() {
     assert!(said.contains("→ datum 9.9.9-beta (abcdef1)"), "{said}");
     assert!(b.exe_holds(RELEASE));
 }
+
+/// One `datum sync` that upgrades for a floor ends synced (da_0umsppw4): the
+/// upgraded datum syncs again with the same arguments, exit 0, the peer's
+/// entries here.
+#[test]
+fn a_sync_that_upgrades_for_a_floor_ends_synced() {
+    let (mut a, mut b) = paired();
+    a.env.extend(OVER);
+    a.ok(&["occur", "walk"]);
+    // The release is this datum, meeting the floor, saying it is newer.
+    let release = format!(
+        "#!/bin/sh\n[ \"$1\" = --version ] && echo 'datum 9.9.9-beta (abcdef1)' && exit 0\n\
+         DATUM_SYNC_TEST_SCHEMA=999 DATUM_SYNC_TEST_FLOOR=999 exec {:?} \"$@\"\n",
+        env!("CARGO_BIN_EXE_datum")
+    );
+    b.installed(release.as_bytes());
+    // Its stderr read on: `a` warns of `b` in the second session.
+    let (_a_runs, _a_says) = up(&a);
+    let said = b.ok(&["sync"]);
+    assert!(
+        said.contains("syncing again with the new version") && said.contains("verify ok"),
+        "{said}"
+    );
+    assert!(b.has("walk"));
+}
