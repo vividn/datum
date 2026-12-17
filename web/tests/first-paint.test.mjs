@@ -309,8 +309,10 @@ describe('before the CLI answers', () => {
 				return names;
 			}, OPFS_DIR);
 			assert.ok(names.some((n) => /^datum\.db\.pre-v75-to-v\d+-/.test(n)), names.join(', '));
-			// Written in the upgraded file, read in the tab that sat through it.
-			await app.run(['occur', 'tea', '-d', '2026-10-10', '-t', '09:00']);
+			// Written in the upgraded file, read in the tab that sat through it. Its chain is held
+			// under another client's key, not through the account door, so it logs (da_rkohls0r).
+			const tea = await app.run(['occur', 'tea', '-d', '2026-10-10', '-t', '09:00']);
+			assert.equal(tea.code, 0, tea.stderr);
 			assert.equal((await other.run(['get', 'tea::at'])).stdout.trim(), '2026-10-10T09:00:00Z');
 		});
 	});

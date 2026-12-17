@@ -343,7 +343,7 @@ the account.
   it holds, or, holding none yet, by a member the account's pages list on its pending join, naming the store its
   grant is to; the bundles then bring the chain. It reads and nothing more: the epochs open bundles and are never a
   copy's to write to (§2.2), and from the chain read until a member admits it the copy signs nothing, a log refused
-  in words, its pending join cleared or not (da_tqiuofrz: a copy holding a chain it is no member of writes nothing),
+  in words, its pending join cleared or not (da_tqiuofrz: `_meta` `sync_door_chain` remembers the chain the door read),
   so it puts nothing in the vault either. Whoever holds the passkey reads every new epoch through the door, since a
   member puts one for each: removing a device stops only a device without the passkey, and only rotating the account
   key stops the rest. Without the PRF output an exchange waits, saying so. Whether the device may write

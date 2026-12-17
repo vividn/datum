@@ -448,6 +448,13 @@ describe('every call the page sends', () => {
 	});
 });
 
+// The seeded copy holds a chain `phone` started, under a key of its own (another client), and a
+// refused join to another chain: it reads no chain through the account door, so it logs (da_rkohls0r).
+test('a copy holding its chain otherwise than by the account door logs', () => {
+	const r = datum(copy(seeded), ['occur', 'coffee', '-t', '-5']);
+	assert.equal(r.code, 0, r.stderr);
+});
+
 test('no call site spells a command out instead of building it in calls.ts', () => {
 	const grammar = JSON.parse(datum(copy(seeded), calls.grammarArgv()).stdout);
 	const words = new Set(['help', ...grammar.flatMap((c) => [c.name, ...c.aliases])]);

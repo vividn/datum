@@ -134,6 +134,12 @@ impl Db {
         if !verified || !member || str_of("chain") != chain {
             return Ok(None);
         }
+        // Remembered past the pending join (da_tqiuofrz, da_rkohls0r): this
+        // copy holds that chain by the door, and writes nothing to it.
+        self.conn.execute(
+            "INSERT OR REPLACE INTO _meta (key, value) VALUES ('sync_door_chain', ?1)",
+            [chain],
+        )?;
         let secret = VaultSecret {
             audience: ALL.into(),
             secret,
@@ -145,4 +151,13 @@ impl Db {
             secret: (str_of("epoch").to_string(), secret),
         }))
     }
+}
+
+/// The chain this copy read through the account's door, if any.
+pub(crate) fn door_chain(conn: &rusqlite::Connection) -> Result<Option<String>> {
+    use rusqlite::OptionalExtension;
+    Ok(conn
+        .prepare_cached("SELECT value FROM _meta WHERE key = 'sync_door_chain'")?
+        .query_row([], |r| r.get(0))
+        .optional()?)
 }

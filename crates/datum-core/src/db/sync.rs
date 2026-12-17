@@ -402,9 +402,10 @@ fn held(conn: &Connection) -> Result<Option<(Endpoint, String)>> {
     Ok(Some((ep, at)))
 }
 
-/// What decides whether this copy writes: its endpoint, and the count
-/// and latest HLC of the chain records held.
-type ReaderKey = (String, i64, Option<String>);
+/// What decides whether this copy writes: its endpoint, the count and
+/// latest HLC of the chain records held, and its pending join and door's
+/// chain, which change no op (da_rkohls0r).
+type ReaderKey = (String, i64, Option<String>, Option<String>);
 
 thread_local! {
     /// Why this copy writes nothing, by its [`ReaderKey`]. Every write
@@ -419,9 +420,9 @@ thread_local! {
 const READ_ONLY: &str = "this copy is a reader in its sync chain: it receives, and can't write; \
      writing takes a writer's code or invite";
 
-/// Said when a copy holding a chain no member admitted it to is asked to
-/// write (da_ir81dq4s, da_tqiuofrz): every member would refuse its op. An
-/// expelled copy is still a member, revoked, and is not told this.
+/// Said when a copy holding a chain it read through the account's door, no
+/// member having admitted it, is asked to write (da_ir81dq4s, da_tqiuofrz):
+/// every member would refuse its op.
 const NOT_ADMITTED: &str = "this copy is not admitted to the sync chain it holds, whose members \
      would refuse what it writes: sign in with your passkey (`datum sync login`) or join by a \
      member's invite (`datum sync chain join <code>`), or `datum sync chain leave --force` to \
@@ -451,9 +452,12 @@ fn own_alone(conn: &Connection, ep: &Endpoint) -> Result<bool> {
 
 fn standing(conn: &Connection, ep: &Endpoint) -> Result<Standing> {
     let key: ReaderKey = conn
-        .prepare_cached("SELECT ?1, COUNT(*), MAX(hlc) FROM ops WHERE hid = ?2 AND applied = 1")?
+        .prepare_cached(
+            "SELECT ?1, COUNT(*), MAX(hlc), (SELECT group_concat(key || value) FROM _meta \
+             WHERE key IN ('sync_join', 'sync_door_chain')) FROM ops WHERE hid = ?2 AND applied = 1",
+        )?
         .query_row(params![ep.id, CHAIN_HID], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
         })?;
     let cached = READER.with(|c| c.borrow().as_ref().filter(|(k, _)| *k == key).map(|r| r.1));
     if let Some(why) = cached {
@@ -464,11 +468,16 @@ fn standing(conn: &Connection, ep: &Endpoint) -> Result<Standing> {
     let why = match me {
         Some(m) if m.left.is_some() => Some(LEAVING),
         Some(m) if !m.role().writes() => Some(READ_ONLY),
-        // A chain held that no member admitted this copy to: read from the
-        // vault through the account's door (docs/sync-vault.md §1.8), its
-        // pending join kept, refused or cleared. Members refuse its ops, so a
-        // log would live on this copy alone (da_tqiuofrz).
-        None if chain.exists() => Some(NOT_ADMITTED),
+        // Its chain read through the account's door, no member having
+        // admitted it (docs/sync-vault.md §1.8): the pending join's or the
+        // door's, which outlives the join (da_tqiuofrz). A chain held otherwise
+        // (another client, a copy, a rekey) writes, to be admitted (da_rkohls0r).
+        None if chain.exists()
+            && (join::pending(conn)?.is_some_and(|p| p.chain.as_deref() == Some(&chain.id))
+                || chain::door_chain(conn)?.as_deref() == Some(&chain.id)) =>
+        {
+            Some(NOT_ADMITTED)
+        }
         _ => None,
     };
     let standing = (why, me.is_none_or(|m| m.role().relays()));

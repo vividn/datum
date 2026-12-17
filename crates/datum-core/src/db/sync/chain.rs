@@ -195,6 +195,7 @@ mod seal;
 mod standing;
 mod vault_key;
 mod vault_names;
+pub(crate) use account_door::door_chain;
 pub use account_door::{account_doors, AccountDoor};
 use redeemer::admits_other;
 use roles::cut;

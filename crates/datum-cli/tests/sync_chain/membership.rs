@@ -331,3 +331,38 @@ fn a_revoked_device_rejoins_by_a_fresh_invite_with_what_it_made_while_out() {
     assert!(!notices.contains(&b.id()[..18]), "{notices}");
     assert!(!b.ok(&["sync", "status"]).contains("expelled"));
 }
+
+/// A copy holding a chain it is no member of, its own key no member's (a
+/// rekey, a file copied or opened under another client), logs as before,
+/// to be admitted later: only a chain read through the account's door is
+/// refused (da_rkohls0r).
+#[test]
+fn a_rekeyed_copy_in_no_members_list_still_logs() {
+    let (a, b) = (Copy::new(), Copy::new());
+    admit(&a, &b, "b", None);
+    b.ok(&["sync", "chain", "rekey"]);
+    let list = b.ok(&["sync", "chain", "list", "--json"]);
+    assert!(!list.contains(&b.id()), "{list}");
+    b.ok(&["occur", "tea", "-y"]);
+    assert!(b.has("tea"));
+}
+
+/// What decides the gate and changes no op still reaches a REPL's next
+/// line: a pending join held after a log is refused at once (da_rkohls0r).
+#[test]
+fn a_join_held_mid_repl_refuses_the_next_line() {
+    let (a, b) = (Copy::new(), Copy::new());
+    admit(&a, &b, "b", None);
+    b.ok(&["sync", "chain", "rekey"]);
+    let chain = json(&b.ok(&["sync", "chain", "list", "--json"]))["chain"].clone();
+    let about = serde_json::json!({"chain": chain})
+        .to_string()
+        .replace('"', "\\\"");
+    let lines = format!(
+        "occur tea -y -t 8:00\nsync pending-join --hold t --about \"{about}\"\noccur pie -y -t 8:00\n"
+    );
+    let out = b.run(&["script", "--allow-partial", "-"], &lines);
+    let said = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+    assert!(b.has("tea") && !b.has("pie"), "{said}");
+    assert!(said.contains("not admitted"), "{said}");
+}
