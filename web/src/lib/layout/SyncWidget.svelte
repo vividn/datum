@@ -387,14 +387,54 @@
 		// A device expelled or unjoined there is not in it: its row stays only for a chain it is still in.
 		const cell = standing && LIVE.includes(standing.state) ? standing : null;
 		const grant = col.chain ? row.grants?.[col.chain] : undefined;
+		// This device's own cell says what kind of copy it holds, never a sync against itself (da_6vk6z7e4).
+		const own = row.this ? copyKind(col, standing, at) : null;
+		const kind = own?.kind ?? '';
 		const last = lastSync(row, col, cell);
+		// Its own cell keeps when this copy last synced with any device, for its details, and draws no mark of it.
 		const symbol = last ? SYMBOL[last.mark] : grant ? '✉' : '—';
 		const tone = last ? (last.stale ? 'stale' : last.mark) : grant?.state === 'waiting' ? 'pending' : 'none';
 		const when = last?.synced ? ago(last.synced, at) : '';
 		// What the symbols say, in words, for a screen reader: the button's name is the only text it reads.
-		const state = last?.title ?? grant?.text ?? (row.this && !col.chain && col.held ? 'only on this device' : 'not in it');
+		const state = kind || last?.title || grant?.text || 'not in it';
 		const said = `${state}${when ? `, last synced ${when === 'now' ? 'just now' : `${when} ago`}` : ''}`;
-		return { cell, grant, last, symbol, tone, reader: cell?.state === 'reader', when, said };
+		const error = row.this ? own?.why : last?.error;
+		return { cell, grant, last, kind, error, apart: row.this ? null : cell?.apart, symbol, tone, reader: !kind && cell?.state === 'reader', when, said };
+	}
+
+	/** No good sync with any device this long while changes wait to go out reads as a fault (da_6vk6z7e4). */
+	const UNSYNCED_MS = 86_400_000;
+	/**
+	 * A synced copy's word carries its state (vividn, 2026-12-17: «sync -> syncing -> synced … sync<error symbol>»):
+	 * «sync⚠» on its own sync's failure, a device's failure while changes wait for it, or a day with no good sync while
+	 * changes wait (`why` saying which); «syncing» while one moves changes; «sync» while changes wait; else «synced».
+	 */
+	function syncWord(d: (typeof dbs)[number] | undefined, at: number): { kind: string; why?: string } {
+		const st = d && $syncStates[d.db];
+		const live = d?.members.filter((m) => !m.revoked && m.endpoint !== d.this?.endpoint) ?? [];
+		const waiting = live.filter((m) => m.to_send > 0);
+		const synced = Math.max(0, ...live.map((m) => (m.last_synced ? Date.parse(m.last_synced) : 0)));
+		const failed = waiting.find((m) => m.state === 'error' && m.error);
+		const why =
+			st?.failed ??
+			st?.broken ??
+			(failed ? `${failed.label}: ${failed.error}` : undefined) ??
+			(waiting.length && synced && at - synced > UNSYNCED_MS ? `no sync for ${ago(synced, at)} with changes waiting` : undefined);
+		if (why) return { kind: 'sync⚠', why };
+		// Something moving: an apply, or a session open with a device changes wait for; an open session alone is no sync.
+		if (st?.applying || waiting.some((m) => st?.peers[m.endpoint]?.reach === 'online')) return { kind: 'syncing' };
+		return { kind: waiting.length ? 'sync' : 'synced' };
+	}
+
+	/** What kind of copy of a column's database this device holds; none where it holds none. */
+	function copyKind(col: Col, standing: GridCell | null | undefined, at: number): { kind: string; why?: string } {
+		const d = dbs.find((d) => d.db === col.db);
+		if (!col.held) return { kind: '' };
+		if ((d?.pending && !d.pending.refused) || d?.this?.admitting) return { kind: 'waiting to be admitted' };
+		if (!col.chain) return { kind: 'local only' };
+		// This row is always drawn: an expelled, unjoined or wiping standing is a copy on its way out of the chain.
+		if (standing && !LIVE.includes(standing.state)) return { kind: 'leaving' };
+		return standing?.state === 'reader' || d?.this?.reader ? { kind: 'read-only' } : syncWord(d, at);
 	}
 
 	/** An act's words in a cell's details: a role is an invite to a device not in it, or a change of a member's. */
@@ -1311,10 +1351,11 @@
 										<td
 											data-db={col.db}
 											data-state={g.cell?.state ?? 'none'}
-											data-mark={g.last?.mark}
+											data-mark={g.kind ? undefined : g.last?.mark}
 											data-grant={g.grant?.state}
-											data-apart={g.cell?.apart?.updates}
-											title={[g.last?.title, g.grant?.text, g.cell?.apart?.words].filter(Boolean).join('\n') || undefined}
+											data-apart={g.apart?.updates}
+											data-kind={g.kind || undefined}
+											title={[g.kind, !g.kind && g.last?.title, g.grant?.text, g.apart?.words].filter(Boolean).join('\n') || undefined}
 										>
 											<button
 												type="button"
@@ -1322,9 +1363,9 @@
 												aria-label="{row.label} in {col.db}: {g.said}"
 												aria-expanded={pair?.row === row && pair.col === col}
 												onclick={() => toggle({ col: colKey(col), row: rowKey(row) })}
-												><span class="{g.last ? 'mark' : 'glyph'} {g.tone}">{g.symbol}</span>{#if g.reader}<span class="ro" title="read-only">🔒&#xFE0E;</span>{/if}{#if g.when}<span
+												>{#if g.kind}<span class="copy" class:failing={!!g.error}>{g.kind}</span>{:else}<span class="{g.last ? 'mark' : 'glyph'} {g.tone}">{g.symbol}</span>{/if}{#if g.reader}<span class="ro" title="read-only">🔒&#xFE0E;</span>{/if}{#if g.when && !g.kind}<span
 														class="ago">{g.when}</span
-													>{/if}{#if g.cell?.apart}<span class="apart">⚠</span>{/if}</button
+													>{/if}{#if g.apart}<span class="apart">⚠</span>{/if}</button
 											>
 										</td>
 									{/each}
@@ -1341,14 +1382,15 @@
 						<ul class="what">
 							<li class="standing">
 								{#if !col.held}not on this device
-								{:else if row.this && !col.chain}only on this device: no other device has it yet
+								{:else if g.kind === 'local only'}local only: no other device has it yet
+								{:else if g.kind}{g.kind}
 								{:else if g.cell}{g.cell.state === 'reader' ? 'reads it, writing nothing' : g.cell.state === 'writer' ? 'writes it, passing on nothing of others’' : 'reads and writes it'}{#if g.last}: {g.last.title}{/if}
 								{:else}not in it{/if}
 							</li>
 							{#if g.cell}<li class="last">{g.last?.synced ? `last synced ${when(g.last.synced)}, ${g.when === 'now' ? 'just now' : `${g.when} ago`}` : 'never synced'}</li>{/if}
-							{#if g.last?.error}<li class="failure-text selectable">{g.last.error}</li>{/if}
+							{#if g.error}<li class="failure-text selectable">{g.error}</li>{/if}
 							{#if g.grant}<li>{g.grant.text}</li>{/if}
-							{#if g.cell?.apart}<li>⚠ {g.cell.apart.words}</li>{/if}
+							{#if g.apart}<li>⚠ {g.apart.words}</li>{/if}
 						</ul>
 						{#if pair.acts.length}
 							<div class="actions">
@@ -1869,6 +1911,13 @@
 	}
 	.grid thead .here .name {
 		font-weight: bold;
+	}
+	.grid .copy {
+		color: var(--muted);
+		font-size: 0.85em;
+	}
+	.grid .copy.failing {
+		color: var(--warn);
 	}
 	.grid .ago {
 		margin-left: 0.3rem;

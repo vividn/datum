@@ -145,9 +145,9 @@ const line = (page, label, db = 'home') =>
 				.filter({ has: page.locator('th', { hasText: new RegExp(`^${label}$`) }) })
 				.locator(`td[data-db="${db}"]:not([data-state="none"])`);
 
-/** Wait for `n` device rows, or `n` of them in `db`: those with a mark there. */
+/** Wait for `n` device rows, or `n` of them in `db`: those with a mark there, or this device's kind of copy. */
 async function rowsDrawn(page, n, db) {
-	const sel = db ? `${ROWS} td[data-db="${db}"][data-mark]` : ROWS;
+	const sel = db ? `${ROWS} td[data-db="${db}"]:is([data-mark], [data-kind])` : ROWS;
 	const h = await page.waitForFunction(([sel, n]) => document.querySelectorAll(sel).length === n, [sel, n]);
 	await h.dispose();
 }
@@ -243,7 +243,7 @@ describe('the sync widget', () => {
 					// The name its chain will assemble, as the CLI says it in no chain (da-l341o).
 					assert.deepEqual(await lines(page, 'datum'), [['datum.day', undefined]]);
 					assert.equal(await page.locator(`${WIDGET} header .device`).innerText(), 'datum.day');
-					assert.equal(await page.locator(`${ROWS}.here td[data-db="datum"]`).innerText(), '—');
+					assert.equal(await page.locator(`${ROWS}.here td[data-db="datum"]`).innerText(), 'local only');
 					assert.equal(await page.locator(`${WIDGET} .grid thead th.here .name`).innerText(), 'datum');
 					// No endpoint, so no relay; nothing online, nothing direct, no sync relay (da-yts41).
 					assert.deepEqual(await links(page), [
@@ -332,14 +332,82 @@ describe('the sync widget', () => {
 		}, DESKTOP);
 	});
 
+	test('this device’s own row says what kind of copy it holds, a synced one its state in the word (sync, syncing, synced, sync⚠), never a mark or an age against itself (da_6vk6z7e4)', async () => {
+		await withWallClock(async (app) => {
+			const { page } = app;
+			const own = (db) => page.locator(`${ROWS}.here td[data-db="${db}"]`);
+			/** Its kind, and none of a sync's marks. */
+			const kind = async (db) => {
+				const cell = own(db);
+				for (const mark of ['.mark', '.ago', '.apart']) assert.equal(await cell.locator(mark).count(), 0, `${db}: ${mark}`);
+				assert.equal(await cell.getAttribute('data-mark'), null, db);
+				return cell.locator('.copy').innerText();
+			};
+			// A chain of this copy and a phone that holds all of it: synced, its details saying when.
+			const phone = await member(app, 'home', 'phone');
+			const vector = (await cli(app, ['--db', 'home', 'sync', 'pipe', 'vector'])).trim();
+			await session(app, 'home', phone, '--vector', vector, '--verify', 'match');
+			// Paused, so the page's own sync dials no one (the phone's address is none): each state below is the test's.
+			await cli(app, ['--db', 'home', 'sync', 'pause']);
+			await app.goto('/sync?db=home');
+			await until(() => own('home').getAttribute('data-kind'), (k) => k === 'synced');
+			assert.equal(await kind('home'), 'synced');
+			await own('home').locator('button.cell').click();
+			const pair = page.locator(`${WIDGET} .grid .pair[data-device="this"]`);
+			assert.equal(await pair.locator('.standing').innerText(), 'synced');
+			assert.match(await pair.locator('.last').innerText(), /^last synced .+, just now$/);
+			assert.equal(await pair.locator('.failure-text').count(), 0);
+			assert.equal(await own('home').locator('button.cell').getAttribute('aria-label'), 'datum.day in home: synced, last synced just now');
+			// A session open with the phone and nothing waiting for it moves nothing: still synced.
+			const online = () => broadcast(app, 'home', { [phone]: { label: 'phone', reach: 'online' } });
+			const phoneCell = page.locator(`${ROWS}:not(.here) td[data-db="home"]`);
+			await until(async () => (await online(), phoneCell.getAttribute('data-mark')), (m) => m === 'syncing');
+			assert.equal(await kind('home'), 'synced');
+			await until(async () => (await broadcast(app, 'home', { [phone]: { label: 'phone', reach: 'offline' } }), phoneCell.getAttribute('data-mark')), (m) => m !== 'syncing');
+			// A change waiting to go out to the phone: sync (vividn, 2026-12-17: «sync -> syncing -> synced»).
+			await cli(app, ['--db', 'home', 'occur', 'coffee', '-y', '-t', '10:00']);
+			await until(() => own('home').getAttribute('data-kind'), (k) => k === 'sync');
+			assert.equal(await kind('home'), 'sync');
+			// A session open with the phone while that change waits for it: syncing. The page's own leader posts too, so it is said until it reads.
+			await until(async () => (await online(), own('home').getAttribute('data-kind')), (k) => k === 'syncing');
+			assert.equal(await kind('home'), 'syncing');
+			// Its session failed with the change still waiting: sync⚠, the details saying why.
+			await session(app, 'home', phone, '--error', REFUSED);
+			await until(() => own('home').getAttribute('data-kind'), (k) => k === 'sync⚠');
+			assert.equal(await kind('home'), 'sync⚠');
+			if (!(await pair.count())) await own('home').locator('button.cell').click();
+			assert.equal(await pair.locator('.failure-text').innerText(), `phone: ${REFUSED}`);
+			assert.match(await pair.locator('.last').innerText(), /^last synced /);
+
+			// In no chain: local only.
+			await app.goto('/sync?db=datum');
+			await until(() => own('datum').getAttribute('data-kind'), Boolean);
+			assert.equal(await kind('datum'), 'local only');
+
+			// A join waiting on a member to admit it: its chain list says so, as one with its inviter offline does.
+			await page.evaluate(() => {
+				const previous = window.datum.setRunner(async (argv, ...rest) => {
+					const r = await previous(argv, ...rest);
+					const listing = argv.join(' ').startsWith('--db datum sync chain list') && r.code === 0;
+					return listing ? { ...r, stdout: JSON.stringify({ ...JSON.parse(r.stdout), pending_join: { from: 'laptop', chain: 'c0ffee', since: new Date().toISOString() } }) } : r;
+				});
+			});
+			assert.equal((await page.evaluate(() => window.datum.run(['occur', 'coffee', '-y', '-t', '10:00']))).code, 0);
+			await until(() => own('datum').getAttribute('data-kind'), (k) => k === 'waiting to be admitted');
+			assert.equal(await kind('datum'), 'waiting to be admitted');
+		}, DESKTOP);
+	});
+
 	test('a row per device, this one first, each cell its last sync as a mark; the top names this device and how the database stands', async () => {
 		await withWallClock(async (app) => {
 			const { page } = app;
 			await fixture(app);
 			await onHome(app);
 
-			const [first, ...rest] = (await lines(page)).filter(([, mark]) => mark);
-			assert.deepEqual(first, ['datum.day', 'error']);
+			// This device first, saying what kind of copy it holds and no sync against itself (da_6vk6z7e4).
+			const [first, ...others] = await lines(page);
+			assert.deepEqual(first, ['datum.day', undefined]);
+			const rest = others.filter(([, mark]) => mark);
 			assert.deepEqual(rest.sort(([a], [b]) => a.localeCompare(b)), [
 				['laptop', 'synced'],
 				['phone', 'pending'],
@@ -361,8 +429,6 @@ describe('the sync widget', () => {
 			// last known, grey — never a green ✓.
 			const mark = line(page, 'laptop').locator('.mark');
 			assert.match(await mark.getAttribute('class'), /\bstale\b/);
-			const color = (l) => l.evaluate((e) => getComputedStyle(e).color);
-			assert.notEqual(await color(mark), await color(page.locator(`${WIDGET} .grid tr.here .mark`)));
 
 			// The other databases are the grid's, folded behind «other dbs ›»; and the old lists are gone.
 			assert.equal(await page.locator(`${WIDGET} .grid button.fold`).innerText(), 'other dbs ›');
