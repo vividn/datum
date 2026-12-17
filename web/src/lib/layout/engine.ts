@@ -527,6 +527,33 @@ export async function step(entry: Command): Promise<RunResult | null> {
 }
 
 /**
+ * Each command a button is stepping now, and each a step found changed
+ * elsewhere, by when it ran: the box's ↶ and the bar's undo are one button
+ * (da_l19cs81q), so a press on either is busy, or refused, on both.
+ */
+export const steps = writable<ReadonlyMap<number, 'busy' | 'elsewhere'>>(new Map());
+
+/** `step`, held in `steps` (the box's ↶, the bar's undo); false when the entry was changed elsewhere. */
+export async function stepButton(entry: Command): Promise<boolean> {
+	const mark = (to?: 'busy' | 'elsewhere') =>
+		steps.update((m) => {
+			const next = new Map(m);
+			if (to) next.set(entry.ranAt, to);
+			else next.delete(entry.ranAt);
+			return next;
+		});
+	if (get(steps).has(entry.ranAt)) return true;
+	mark('busy');
+	let ok = true;
+	try {
+		ok = !!(await step(entry));
+	} finally {
+		mark(ok ? undefined : 'elsewhere');
+	}
+	return ok;
+}
+
+/**
  * Whether running `argv`, or stepping `entry`, takes back this tab's last
  * write (da-gou47): `undo` any but an undo, which `redo` takes back, neither
  * a dry run; a command's ↶ or ↷ the write that was that command or its last step.

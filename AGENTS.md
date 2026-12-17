@@ -949,6 +949,8 @@ laid out the same way.
   copy a sync reader) is not known `false`: not disabled, absent (vividn, 2026-12-15). One store, read once a database.
 - A command button is one look: `button.command.round` in `app.css` with `CommandsWidget.svelte`'s exported `face`
   snippet, the commands widget's and Collect's field actions alike (da_gmuc22iu); a new one uses both.
+- Undo's mark is `UndoIcon.svelte` (its drawing in `undoIcon.ts`) wherever undo is drawn, `redo` mirrored, never a `↶` glyph; a press on a command's
+  undo goes through `stepButton` (`layout/engine.ts`), so its box and the bar's undo are busy or refused together (da_l19cs81q).
 - A field's symbol is one look: `#lib/Mark.svelte` with `FieldButton`'s `glyph` and `stripes`, a change's ▨ drawn
   striped in its states' colors (da_1ktj8m9m); a new place that shows a field's symbol uses it.
 - The chart widget (`layout/ChartWidget.svelte`, `#lib/chart.ts`, da-xv7ti)

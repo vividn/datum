@@ -411,7 +411,7 @@ The strip keeps the hours you zoom onto until you reload, and **Reset widget** b
 
 - Tap an entry's answer to select it (an id pill on the bar); shift adds a run of them, ctrl or ⌘ one more, and a tap on the one selected lets it go.
 - Tap an entry's short id for its whole id, and again for the short.
-- **↶** beside a command that wrote takes it back (\`revert\` of what it wrote), and the answer shows struck through; **↷** then puts it back. Where something changed it since, it says so: **more recent changes** goes to the command that did.
+- The **undo** arrow beside a command that wrote takes it back (\`revert\` of what it wrote), and the answer shows struck through; its mirror, **redo**, then puts it back. Where something changed it since, it says so: **more recent changes** goes to the command that did.
 
 ## Its options
 
@@ -420,7 +420,7 @@ The strip keeps the hours you zoom onto until you reload, and **Reset widget** b
 		tour: [
 			{ at: WHOLE, say: 'Every command run on this page and what datum answered, a frame each. The bar is its prompt.' },
 			{ at: '.doc', say: "Tap an entry's answer to select it: an id pill on the bar, for the next command.", do: 'tap' },
-			{ at: 'button.undo', say: '↶ takes back what that command wrote, and ↷ then puts it back.' },
+			{ at: 'button.undo', say: 'The undo arrow takes back what that command wrote, and redo, its mirror, then puts it back.' },
 			{ at: WHOLE, say: 'What you log on collect is run here too, its answer a frame.', with: 'widgetbar' }
 		],
 		legible: { width: 200, height: 71 }

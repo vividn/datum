@@ -50,7 +50,8 @@
 	import { now, stampLabel } from '#lib/clock.ts';
 	import { parseEcho } from '#lib/echo.ts';
 	import { marks, type Command } from '#lib/cliStore.ts';
-	import { step } from '#lib/layout/engine.ts';
+	import { stepButton, steps } from '#lib/layout/engine.ts';
+	import UndoIcon from '#lib/UndoIcon.svelte';
 	import { answersSecret } from '#lib/sync.ts';
 
 	let {
@@ -104,12 +105,12 @@
 	 * link, which takes you to the latest entry that buries it».
 	 */
 	const verb = $derived(mark?.undone ? 'redo' : 'undo');
-	/** Found at a press, changed since by a write this page never ran (`step`). */
-	let elsewhere = $state(false);
-	const refused = $derived(!!mark?.buried || elsewhere);
+	/** Stepping now, or found at a press changed since by a write this page never ran (`stepButton` in engine.ts). */
+	const stepping = $derived($steps.get(entry.ranAt));
+	const refused = $derived(!!mark?.buried || stepping === 'elsewhere');
 	/** The note on a refused button, shown. */
 	let told = $state(false);
-	let busy = $state(false);
+	const busy = $derived(stepping === 'busy');
 	const note = $props.id();
 	/** The command's height, which the step's column starts under. */
 	let tall = $state(0);
@@ -117,11 +118,7 @@
 	/** A mouse's hover already shows the note, which its click keeps; a tap or a key toggles it. */
 	async function press(event: MouseEvent): Promise<void> {
 		if (refused) told = (event as PointerEvent).pointerType === 'mouse' || !told;
-		else if (mark && !busy) {
-			busy = true;
-			elsewhere = !(await step(entry).finally(() => (busy = false)));
-			told = elsewhere;
-		}
+		else if (mark && !busy) told = !(await stepButton(entry));
 	}
 
 	/** To the command that buried this one: the one a button's step was of, when it was one. */
@@ -204,7 +201,7 @@
 				title={verb}
 				aria-disabled={refused || busy}
 				aria-describedby={refused ? note : undefined}
-				onclick={press}>{verb === 'undo' ? '↶' : '↷'}</button
+				onclick={press}><UndoIcon redo={verb === 'redo'} /></button
 			>
 			<!-- In the DOM while refused, so the button is described as refused
 			     before it is pressed; drawn once it is hovered or pressed. -->

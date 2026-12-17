@@ -16,6 +16,7 @@
 // which arrives on the button as `current` — never anything remembered
 // here.
 
+import { UNDO as UNDO_MARK } from '#lib/undoIcon.ts';
 import type { Pill } from './bar.js';
 import type { FieldButton } from './fields.js';
 
@@ -150,9 +151,10 @@ export const COMMANDS: CommandButton[] = [
  * `▨`/`¢`/`▤` in datum-core's track.rs; `■` is the end of a `▬`). No two share
  * a mark; a subcommand wears its command's. Anything longer is the path of
  * a 16×16 line DRAWING, for the shapes no font every device carries.
+ * Undo's is UndoIcon.svelte's, on a 24×24 box, which draws it wherever undo is.
  */
 export const ICONS: Record<string, string> = {
-	undo: '↶',
+	undo: UNDO_MARK.paths.map((p) => p.d).join(''),
 	moment: '●',
 	on: '▬',
 	off: '■',

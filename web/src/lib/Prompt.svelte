@@ -135,9 +135,11 @@
 	import { argumentsOf, isLength, roleOf, saysKey, valuedFlags } from '#lib/commands.ts';
 	import LengthArrow from '#lib/LengthArrow.svelte';
 	import Pill from '#lib/Pill.svelte';
-	import { fields, grammar, ready } from '#lib/layout/engine.ts';
+	import { fields, grammar, ready, stepButton, steps } from '#lib/layout/engine.ts';
+	import { output } from '#lib/log.ts';
+	import UndoIcon from '#lib/UndoIcon.svelte';
 	import { advance, complete, framesOf, type Frame } from '#lib/keyframes.ts';
-	import { cli } from '#lib/cliStore.ts';
+	import { cli, marks, stepped, type Command } from '#lib/cliStore.ts';
 
 	let {
 		/**
@@ -146,6 +148,33 @@
 		 */
 		widget = false
 	}: { widget?: boolean } = $props();
+
+	/**
+	 * THE BAR'S UNDO (da_l19cs81q), where Send stands, while nothing is on the line (no text, no pill)
+	 * and the output shows a newest command whose ↶ is live: it is that ↶.
+	 * vividn, 2026-12-17: «right after doing an action that changes something
+	 * in the database … while the latest output render still shows on the
+	 * output tab, and while nothing is typed into the input bar, show an undo
+	 * button on the input bar on the right hand side where the submit button
+	 * normally is».
+	 */
+	const newest = $derived($cli.scrollback.findLast((entry) => !stepped(entry)));
+	/** Its ↶ is live: it wrote, and is neither undone, buried, nor being stepped. */
+	const live = $derived.by(() => {
+		const mark = newest && $marks.get(newest);
+		if (!newest || !mark) return false;
+		return !mark.undone && !mark.buried && !$steps.has(newest.ranAt);
+	});
+	/** A press found it changed elsewhere: the button says so a while, where it stood. */
+	let refused: Command | null = $state.raw(null);
+	const undoing = $derived(!widget && !$text && !$pills.length && $output && !$commandsOpen && (live || (!!newest && refused === newest)));
+
+	async function undo(): Promise<void> {
+		const entry = newest;
+		if (!entry || refused === entry || (await stepButton(entry))) return;
+		refused = entry;
+		setTimeout(() => refused === entry && (refused = null), 3000);
+	}
 
 	/** The ❯ is the × (da-gf5xx): the commands up, any input; down, text. */
 	const clears = $derived(!widget && ($commandsOpen ? !!$text || $pills.length > 0 : !!$text));
@@ -636,7 +665,17 @@
 	     300ms of letting go of a drag is taken as that drag's click and
 	     does nothing (#lib/grip.ts). Every input widget draws one too: it
 	     is the same line in a second place, so its Send runs it. -->
-	{#if $text || $pills.length}
+	{#if undoing}
+		<button
+			type="button"
+			class="send bar-undo"
+			use:act={'run'}
+			title={refused ? 'cannot undo: changed elsewhere' : 'undo the last command'}
+			aria-disabled={!!refused}
+			onmousedown={(event) => event.preventDefault()}
+			onclick={undo}><UndoIcon /> {refused ? 'cannot undo: changed elsewhere' : 'undo'}</button
+		>
+	{:else if $text || $pills.length}
 		<button
 			type="button"
 			class="send"
@@ -812,6 +851,10 @@
 	.send:hover,
 	.send:focus-visible {
 		border-color: var(--accent-bright);
+	}
+
+	.send.bar-undo {
+		white-space: nowrap;
 	}
 
 	/* Nothing to run: out of sight and out of reach, but still in its place. */

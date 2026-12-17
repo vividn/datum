@@ -133,6 +133,7 @@
 	import type { Pill } from './bar.js';
 	import type { FieldButton } from './fields.js';
 	import ButtonRows from './ButtonRows.svelte';
+	import UndoIcon from '#lib/UndoIcon.svelte';
 	import { advance } from '#lib/keyframes.ts';
 	import {
 		argumentsOf,
@@ -433,7 +434,7 @@
 					title={!local ? 'run undo' : local.enabled ? (local.does === 'local' ? 'undo the last edit in the form' : 'undo the save') : local.why}
 					onclick={() => (local ? onsetup?.(local) : press(command))}
 				>
-					{@render face(icon, command.label)}
+					<UndoIcon />{@render face('', command.label)}
 				</button>
 				<button
 					class="command redo"
@@ -444,7 +445,7 @@
 					title={redoable ? 'run redo' : 'nothing to redo'}
 					onclick={() => onrun?.(['redo'])}
 				>
-					↷
+					<UndoIcon redo />
 				</button>
 			</span>
 		{:else if command.press === 'help'}
