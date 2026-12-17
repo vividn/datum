@@ -1520,6 +1520,7 @@ pub const TOPICS: &[TopicSpec] = &[
                 read as its `asserted_base`. `datum check keys` names a key whose\n\
                 record the merged history now gives otherwise, an add winning over a\n\
                 removal that never saw it, and `--fix` writes the history's value.\n\
+                On `update` and `merge` they change the entry's own value of the key.\n\
                 \n\
                 A value may copy from that record where the entry lands:\n\
                 `was=%::title%` stores the record's title, `%::a.b%` is a path into\n\

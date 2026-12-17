@@ -18,7 +18,10 @@ use crate::{
     args::{OutputFlagsExt, UpdateArgs, UpdateStrategyArg},
     // da-5t94 rider: the remainder-bucket sentinel is shared with the log
     // path rather than re-declared here.
-    commands::{helpers::refuse_deleted, log_core::PRIMARY_VALUE_KEY},
+    commands::{
+        helpers::refuse_deleted,
+        log_core::{KeyEdit, PRIMARY_VALUE_KEY},
+    },
     render::{show_nodiff, show_rename, show_update_from, OutputArgs},
 };
 
@@ -530,6 +533,18 @@ fn apply_mutation(
     // `derive_verb` call recomputes the verb on the resulting (state,
     // dur, fs) triple.
     let mut payload_extra = payload_extra;
+    // da_ui3toh2l: `key+=x` / `key-=x` (`-k key-`) change the entry's own
+    // value of the key, after the rest of the payload has landed.
+    let mut key_edits = KeyEdit::take(&mut payload_extra, &existing.field, false)?;
+    let operands = key_edits.iter_mut().flat_map(|e| {
+        let key: &str = &e.key;
+        e.add
+            .iter_mut()
+            .chain(e.remove.iter_mut())
+            .map(move |v| (key, v))
+    });
+    let held = existing.data.as_ref().and_then(JsonValue::as_object);
+    crate::commands::helpers::resolve_record_refs_in(db, &existing.field, operands, held)?;
     let reserved = crate::commands::log_core::extract_reserved_columns(&mut payload_extra)?;
     // da-z9efl: refuse only what this update sets, so a row written before
     // the refusal can still have its other keys edited.
@@ -562,6 +577,16 @@ fn apply_mutation(
     }
     let mut updated = existing.clone();
     updated.data = combine_extra(updated.data, payload_extra, mode)?;
+    for edit in key_edits {
+        let base = updated.data.as_ref().and_then(|d| d.get(&edit.key));
+        let value = edit
+            .apply(base, &existing.field)
+            .map_err(anyhow::Error::msg)?;
+        match updated.data.get_or_insert_with(|| serde_json::json!({})) {
+            JsonValue::Object(m) => m.insert(edit.key, value),
+            _ => anyhow::bail!("{}: the entry's data is no object", edit.key),
+        };
+    }
     apply_reserved(&mut updated, reserved, payload_value, id)?;
     persist_with_auto_reinterp(existing, updated, slug_delimiter, db)
 }

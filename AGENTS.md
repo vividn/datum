@@ -87,7 +87,7 @@ no field kind: it adds untimed data to a field that is otherwise timed. Every ot
   The deep merge where the new value wins is `update --strategy preferNew` (da-scdm3).
   `key+=x` / `key-=x` (or a slot `-k key+`) add to a key's list and take out of it (da-p9gf5):
   beside `key=` on the line, that value; otherwise the field's record where the entry lands,
-  the value read kept as `extra_metadata.asserted_base`. `datum check keys` replays the history
+  the value read kept as `extra_metadata.asserted_base`; on `update`/`merge`, the entry's own (da_ui3toh2l). `datum check keys` replays the history
   as an add-wins set (a removal takes out only the adds its create op's `deps` saw, `record.rs`),
   and `--fix` writes its value as a note on the field.
   A value may copy from that record where the entry lands (da-3se7a): `was=%::title%`, `%::%` the

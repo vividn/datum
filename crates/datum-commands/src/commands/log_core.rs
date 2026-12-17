@@ -432,7 +432,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
     )?;
     // da-p9gf5: `key+=` / `key-=`, those against the record resolved where
     // the entry lands, as a state edit is.
-    let mut key_edits = KeyEdit::take(&mut extra_data, &field)?;
+    let mut key_edits = KeyEdit::take(&mut extra_data, &field, true)?;
     // da-xxqdb: what an operator adds or takes out names a record as a value
     // does, so `blocked_by-=` finds the full name `blocked_by+=` stored.
     let operands = key_edits.iter_mut().flat_map(|e| {
@@ -2165,23 +2165,29 @@ fn unescape_percents(v: &mut JsonValue) {
 /// da-3se7a: a key whose value reads the record (`title=%::title%`,
 /// `blocked_by=%::%`) is one too, its value copied from the record where the
 /// entry lands and any operator applied to what it copied.
-struct KeyEdit {
-    key: String,
-    add: Vec<JsonValue>,
-    remove: Vec<JsonValue>,
+pub(crate) struct KeyEdit {
+    pub(crate) key: String,
+    pub(crate) add: Vec<JsonValue>,
+    pub(crate) remove: Vec<JsonValue>,
     copy: Option<String>,
 }
 
 impl KeyEdit {
     /// The edits a line asks for against the record, every operator's key
     /// taken out of `data` and each beside its key applied to it here.
-    fn take(data: &mut Option<JsonValue>, field: &str) -> Result<Vec<Self>> {
+    /// `copies` takes the keys that copy from the record too; `update` has no
+    /// record to copy from and leaves them.
+    pub(crate) fn take(
+        data: &mut Option<JsonValue>,
+        field: &str,
+        copies: bool,
+    ) -> Result<Vec<Self>> {
         let Some(JsonValue::Object(map)) = data.as_mut() else {
             return Ok(Vec::new());
         };
         let copies: Vec<String> = map
             .iter()
-            .filter(|(_, v)| v.as_str().is_some_and(field_spec::reads_record))
+            .filter(|(_, v)| copies && v.as_str().is_some_and(field_spec::reads_record))
             .map(|(k, _)| k.clone())
             .collect();
         let mut edits: Vec<Self> = copies
@@ -2240,7 +2246,7 @@ impl KeyEdit {
 
     /// The key's value from `base`: what is taken out, then what is added.
     /// The refusal is its words.
-    fn apply(
+    pub(crate) fn apply(
         &self,
         base: Option<&JsonValue>,
         field: &str,

@@ -226,3 +226,15 @@ fn every_escaped_percent_stores_as_a_percent() {
         "an unescaped copy still reads the record"
     );
 }
+
+#[test]
+fn update_applies_operators_to_the_entrys_own_value() {
+    // da_ui3toh2l: `update` stored a key named `k-` and left `k` as it was.
+    let env = Env::new();
+    env.ok(&["record", "doc", "-y", "-t", "10:00", "k=a,b,c"]);
+    env.ok(&["update", "doc:_", "-k", "k-", "b"]);
+    env.ok(&["update", "doc:_", "k+=d", "k-=a"]);
+    assert_eq!(env.record("doc")["k"], json!(["c", "d"]));
+    assert!(!env.out(&["update", "doc:_", "k-=zz"]).status.success());
+    assert_eq!(env.asserted(), Value::Null, "an update reads no record");
+}
