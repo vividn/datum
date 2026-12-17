@@ -107,7 +107,7 @@
 	let previewing = $state(false);
 	$effect.pre(() => {
 		const asked = $editing;
-		if (browser) untrack(() => void load(asked));
+		if (browser) untrack(() => void load(asked, null, true));
 	});
 
 	// The bar's field pill is this widget's field (da-upig4), vividn, 2026-11-11: «if you dismiss the field
@@ -136,17 +136,30 @@
 		});
 	});
 
-	/** Read `asked`'s spec afresh, the edits left behind saved first; `at` keeps a walk going, else it begins at the newest version. */
-	async function load(asked: typeof $editing, at: typeof walk = null): Promise<void> {
-		await flush();
+	/**
+	 * Read `asked`'s spec afresh, the edits left behind saved first; `at` keeps a walk going, else it begins at the newest version.
+	 * `arriving`, the field asked for again: an edit typed into the same form while it read is kept, the form not drawn afresh (da_aegz2a1k),
+	 * on the tab and example it holds: a person's edits outweigh a door's tab.
+	 */
+	async function load(asked: typeof $editing, at: typeof walk = null, arriving = false): Promise<void> {
+		const flushed = await flush();
 		const shown = asked.field ? await run(specShowArgv(asked.field)) : null;
 		const trail = at ?? (shown?.code === 0 ? await versions(asked.field) : null);
 		if (asked !== $editing) return;
+		let next: Spec | null;
 		try {
-			spec = shown?.code === 0 ? JSON.parse(shown.stdout) : null;
+			next = shown?.code === 0 ? JSON.parse(shown.stdout) : null;
 		} catch {
-			spec = null;
+			next = null;
 		}
+		// Kept only while the spec is the one it shows: one saved meanwhile (another tab, the CLI) is drawn, or its Save would write the old over it.
+		const same = spec !== undefined && JSON.stringify(next) === JSON.stringify(spec);
+		if (arriving && dirty && !flushed && same && asked.field === readFor.field && (asked.verb ?? null) === (readFor.verb ?? null)) {
+			readFor = asked;
+			dropped = false;
+			return;
+		}
+		spec = next;
 		walk = trail;
 		readFor = asked;
 		read++;
@@ -165,10 +178,11 @@
 	}
 
 	/** Run the save of what the form holds unsaved, if it is a spec's: what leaving it does. */
-	async function flush(): Promise<void> {
+	async function flush(): Promise<boolean> {
 		const save = dropped ? null : pending;
 		pending = null;
 		if (save) await press(save.argv);
+		return !!save;
 	}
 
 	onDestroy(() => void flush());

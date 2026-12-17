@@ -1150,6 +1150,59 @@ describe('a spec saves when it is left, and Revert and Redo walk its saved histo
 		});
 	});
 
+	test('an edit typed while the same field is read again is kept, and Save offered (da_aegz2a1k)', async () => {
+		await desktop.solo(async (app) => {
+			const { page } = app;
+			await app.run(['track', 'tea', '--verb', 'occur']);
+			await app.redraw();
+			await reach(page, 'tea');
+			await app.idle();
+			// The next read of tea's spec held until the edit is typed.
+			await page.evaluate(() => {
+				window.__held = [];
+				const previous = window.datum.setRunner((argv, ...rest) =>
+					argv.join(' ') === 'setup tea --json' ? new Promise((ok) => window.__held.push(() => ok(previous(argv, ...rest)))) : previous(argv, ...rest)
+				);
+				window.__unhold = () => window.datum.setRunner(previous);
+				void window.datum.field('tea');
+			});
+			await page.waitForFunction(() => window.__held.length > 0);
+			await description(page).fill('kept');
+			await page.evaluate(() => (window.__unhold(), window.__held.forEach((go) => go())));
+			await app.idle();
+			assert.equal(await description(page).inputValue(), 'kept');
+			assert.equal((await enabled(page)).commit, true);
+			assert.deepEqual(app.errors, []);
+		});
+	});
+
+	test('a spec saved elsewhere while it is read again is drawn, not written over by the kept form (da_aegz2a1k)', async () => {
+		await desktop.solo(async (app) => {
+			const { page } = app;
+			await app.run(['track', 'tea', '--verb', 'occur']);
+			await app.redraw();
+			await reach(page, 'tea');
+			await app.idle();
+			const spec = JSON.parse((await app.run(['setup', 'tea', '--json'])).stdout);
+			await page.evaluate(() => {
+				window.__held = [];
+				const previous = window.datum.setRunner((argv, ...rest) =>
+					argv.join(' ') === 'setup tea --json' ? new Promise((ok) => window.__held.push(() => ok(previous(argv, ...rest)))) : previous(argv, ...rest)
+				);
+				window.__unhold = () => window.datum.setRunner(previous);
+				void window.datum.field('tea');
+			});
+			await page.waitForFunction(() => window.__held.length > 0);
+			await description(page).fill('mine');
+			await app.run(['setup', 'tea', '--from-json', JSON.stringify({ ...spec, description: 'theirs' })]);
+			await page.evaluate(() => (window.__unhold(), window.__held.forEach((go) => go())));
+			await app.idle();
+			assert.equal(await description(page).inputValue(), 'theirs');
+			assert.equal(await described(app, 'tea'), 'theirs');
+			assert.deepEqual(app.errors, []);
+		});
+	});
+
 	test('Revert drops unsaved edits; at a save point it steps back through every version, the CLI\'s too, and Redo forward', async () => {
 		await desktop.solo(async (app) => {
 			const { page } = app;
@@ -1310,9 +1363,6 @@ describe('the commands by how the person came', () => {
 				await description(page).waitFor();
 				await until(front, (t) => t === 'setup');
 				assert.deepEqual(await row(page), BROUGHT);
-				// The form is drawn afresh once its spec is read, dropping an edit typed before it (da_aegz2a1k):
-				// type after the read.
-				await app.idle();
 				await description(page).fill(leave);
 				await press(page, leave);
 				await until(front, (t) => t === home);
