@@ -17,7 +17,7 @@
 // broadcast reachability (#lib/sync.ts `syncStates`) into clients × databases.
 
 import { get, writable } from 'svelte/store';
-import { account, provenPasskey } from './account.js';
+import { account, accountPasskey, accountPasskeyId, provenPasskey } from './account.js';
 import { ackArgv, adminAddArgv, approveArgv, canLeaveArgv, chainListArgv, lastEntryArgv, newInviteArgv, qrArgv, expelArgv, syncStatusArgv } from './calls.js';
 import { INTERNAL_DB, isDbName } from './database.js';
 import type { TailListing } from './tail.js';
@@ -695,12 +695,14 @@ export function unjoinWords(label: string, db: string, p: PurgePreview): string 
  * `datum --db <db> <argv>`, a `sync` act, approved with a passkey when the
  * chain is locked: the stdout of both runs, `new-invite`'s secret being the
  * first's. `only` names the passkey to approve with, by its credential id; `expect`, the admin key of the account's
- * stored passkey, which must have approved, checked before the record is written: it proving itself (da-wsx4k).
+ * stored passkey, which must have approved, checked before the record is written: it proving itself (da-wsx4k). With
+ * no `only`, both default to the account's passkey (`ours`).
  */
 export async function syncAct(db: string, argv: string[], only?: ArrayBuffer, expect?: string): Promise<RunResult> {
 	const r = await run(['--db', db, ...argv], '');
 	const link = r.code !== 0 && approveLink(r.stderr);
 	if (!link) return r;
+	if (!only) [only, expect] = await ours(db, expect);
 	const { code, prf, proof } = await approveAs(link, only);
 	const by = await heard(proof);
 	if (expect && by !== expect) throw new Error(NOT_THE_PASSKEY);
@@ -708,6 +710,23 @@ export async function syncAct(db: string, argv: string[], only?: ArrayBuffer, ex
 	// The passkey's answer in hand, the account's record says what the act changed (da-k04lr).
 	if (done.code === 0 && prf && get(account)) void syncAccountRecord(prf).catch(() => {});
 	return { ...done, stdout: [r.stdout.trimEnd(), done.stdout].filter(Boolean).join('\n') };
+}
+
+/**
+ * Who approves a locked act on `db` where its caller names no passkey (da_1t9gy9hh): the account's sign-in passkey,
+ * its credential id where kept, so the chooser offers no older datum.day passkey, and its admin key, so another
+ * answering says NOT_THE_PASSKEY. Where the chain's admins name the account or that passkey; where it has none yet, the
+ * credential id alone.
+ */
+async function ours(db: string, expect?: string): Promise<[ArrayBuffer | undefined, string | undefined]> {
+	const passkey = get(account) && accountPasskey();
+	const admin = passkey && adminKeyOf(passkey);
+	if (!admin) return [undefined, expect];
+	const [l] = await chainLists([db]);
+	const admins = 'unread' in l ? [] : (l.admins ?? []);
+	if (!admins.length) return [accountPasskeyId(), expect];
+	if (!admins.some((a) => a.key === admin || a.key === get(account)?.key)) return [undefined, expect];
+	return [accountPasskeyId(), expect ?? admin];
 }
 
 /** Acknowledge `n` in `db`: every unlock by the word, anything else by its subject. */

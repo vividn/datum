@@ -622,6 +622,33 @@ describe('signing in to sync with a passkey', () => {
 		}, { ...AT_DATUM_DAY, prepare: pkarrRelay().prepare });
 	});
 
+	test('with an older datum.day passkey still in the authenticator, a locked act asks the account’s passkey alone and is approved by it (da_1t9gy9hh)', async () => {
+		await withWallClock(async (app) => {
+			const { page } = app;
+			const passkey = await authenticator(page, { hasPrf: true });
+			await app.goto('/sync');
+			// An earlier account's passkey, left behind as a factory reset or a second account leaves it.
+			await newPasskey(page);
+			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
+			const [older] = await credentials(passkey);
+			// A new device: the account and its passkey forgotten.
+			await page.evaluate(() => ['datum.account', 'datum.accountPasskeys', 'datum.accountPasskeyIds'].forEach((k) => localStorage.removeItem(k)));
+			await app.reload();
+			await newPasskey(page);
+			await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
+			const ours = (await credentials(passkey)).find((c) => c.credentialId !== older.credentialId);
+			await page.evaluate(() => {
+				const c = navigator.credentials;
+				const get = c.get.bind(c);
+				window.__allowed = [];
+				c.get = (o) => (window.__allowed.push(o.publicKey.allowCredentials?.map((d) => btoa(String.fromCharCode(...new Uint8Array(d.id))))), get(o));
+			});
+			// Started signed in, then an act of the chain it locks: each approval asks the account's passkey alone.
+			for (const argv of [['sync', 'new-invite'], ['sync', 'new-invite']]) assert.equal((await act(app, argv)).code, 0);
+			assert.deepEqual(await page.evaluate(() => window.__allowed), [[ours.credentialId], [ours.credentialId]]);
+		}, { ...AT_DATUM_DAY, prepare: pkarrRelay().prepare });
+	});
+
 	test('signed in, `new database` offers a switch, on: the database is the account’s as it opens, one passkey tap, its record published, and a second device signed in joins it; the logo’s menu says whose each is (da-wfa65)', async () => {
 		const pkarr = pkarrRelay();
 		await withWallClock(async (app) => {

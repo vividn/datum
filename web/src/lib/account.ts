@@ -20,6 +20,7 @@ import { writable, type Readable } from 'svelte/store';
 
 const KEPT = 'datum.account';
 const PASSKEYS = 'datum.accountPasskeys';
+const PASSKEY_IDS = 'datum.accountPasskeyIds';
 
 type Kept = { held: string; key: string };
 
@@ -48,6 +49,16 @@ export const account: Readable<{ key: string } | null> = signed;
 
 /** The sign-in passkey of the account signed in, as `admin add` takes it (`{"alg", "publicKey", "label"}`), as stored: a hint, unproven. */
 export const accountPasskey = (): string | null => (kept && load<Record<string, string>>(PASSKEYS, {})[kept.key]) || null;
+
+/** The credential id of [`accountPasskey`], base64, kept once an assertion of it is heard: what a locked act asks for (da_1t9gy9hh). */
+export const accountPasskeyId = (): ArrayBuffer | undefined => {
+	const id = kept && load<Record<string, string>>(PASSKEY_IDS, {})[kept.key];
+	return id ? Uint8Array.from(atob(id), (c) => c.charCodeAt(0)).buffer : undefined;
+};
+
+/** Keep `id` as the credential id of the account's passkey, which an assertion just proved. */
+export const keepPasskeyId = (id: ArrayBuffer): void =>
+	void (kept && store(PASSKEY_IDS, { ...load(PASSKEY_IDS, {}), [kept.key]: btoa(String.fromCharCode(...new Uint8Array(id))) }));
 
 /** The passkeys a create or an assertion in this tab proved, in its memory alone. */
 const proven = new Set<string>();

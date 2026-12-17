@@ -58,7 +58,7 @@ import type { SyncEvent, SyncReport, SyncRequest, TicketAbout } from './syncProt
 import { cliError, dbOf, run, type RunResult } from './run.js';
 import type { ChainList, Member, Notice, PendingJoin, SyncStatus } from './syncView.js';
 import { shellSplit } from './shellSplit.js';
-import { account, accountEnv, accountPasskey, keepPasskey, prove, provenPasskey, setAccount } from './account.js';
+import { account, accountEnv, accountPasskey, keepPasskey, keepPasskeyId, prove, provenPasskey, setAccount } from './account.js';
 import { adminKeyOf, adminPasskey, NO_PRF, prfOffered, signedBy, signIn, type Proof, type Tap } from './passkey.js';
 import { listDatabases } from './databases.js';
 import { offeredDeviceName, setDeviceName } from './clientId.js';
@@ -1047,6 +1047,7 @@ export async function heard(p: Proof): Promise<string | null> {
 	const admin = hint && adminKeyOf(hint);
 	if (!hint || !admin || !(await signedBy(admin, p))) return null;
 	prove(hint);
+	keepPasskeyId(p.id);
 	return admin;
 }
 
