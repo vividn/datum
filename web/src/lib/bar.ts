@@ -40,7 +40,7 @@ import { refsArgv } from './calls.js';
 import { onAnyChange } from './changes.js';
 import { argumentsOf, hidsOf, pendingCommand, pillWord, roleOf, type LogCommand } from './commands.js';
 import { currentDb } from './database.js';
-import { parseEcho } from './echo.js';
+import { infoParts, parseEcho } from './echo.js';
 import type { SetupCommand } from './fieldWidget.js';
 import type { Word } from './tabWord.js';
 import { layout } from './layout/current.js';
@@ -875,9 +875,8 @@ function mark(result: RunResult): void {
 		color: doc.action_color,
 		// The clock alone, «OCCUR 12:10» (vividn): no seconds, no offset, on each clock a retime's arrow joins.
 		time: doc.info_time?.replace(/(\d:\d\d):\d\d(\.\d+)?([+-]\S*)?/g, '$1'),
-		field: doc.field,
-		// A word or a number; a moment's `true` or an object says nothing in a tab.
-		state: typeof doc.state === 'string' || typeof doc.state === 'number' ? String(doc.state) : undefined
+		// The field and state as the output draws them: chips, a change's before, a period's length.
+		what: infoParts(doc).what
 	}));
 	// Exit 11 with an echoed document is datum's benign re-log, `EXISTS`
 	// (da-9sfm, da-97w7z); exit 11 echoing nothing is a slug collision.

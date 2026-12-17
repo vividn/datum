@@ -311,3 +311,35 @@ function isDoc(value: unknown): boolean {
 		typeof d.data_inline === 'string'
 	);
 }
+
+/**
+ * A document's info line as its runs, cut where the CLI says its time ends
+ * (`info_time`, da-7xp82): `when` the time, `what` the field and state after it
+ * (a change's before state, a period's length), the spaces between the two
+ * dropped, each being a line of its own in the output. A moment's dot, its kind's glyph (da_2phqitig), is a run of
+ * its own (`●lo` is `●`, `lo`), so `textColor` lifts the state and leaves the dot the field's colour
+ * (da-1a50i); a run of split slot cells is a run per cell, each filling its own (`splitFill`).
+ * The output's entry (Doc.svelte) and the output's tab (PromptBar.svelte) both draw these.
+ */
+export function infoParts(doc: EchoDoc): { when?: InfoSegment[]; what: InfoSegment[] } {
+	const segments = (doc.info_segments?.length ? doc.info_segments : [{ text: doc.info, color: null }]).flatMap(
+		(s): InfoSegment[] => {
+			if (s.fg && /^[◢◤]{2,}$/.test(s.text)) return [...s.text].map((text) => ({ ...s, text }));
+			return !s.fg && s.color && s.text.length > 1 && /^[●▬▨¢▤]/.test(s.text)
+				? [{ ...s, text: s.text[0] }, { ...s, text: s.text.slice(1) }]
+				: [s];
+		}
+	);
+	const time = doc.info_time;
+	if (!time || !doc.info.startsWith(time)) return { what: segments };
+	const gap = time.length + (/^ */.exec(doc.info.slice(time.length))?.[0].length ?? 0);
+	const cut = (from: number, to: number): InfoSegment[] => {
+		let at = 0;
+		return segments.flatMap((s) => {
+			const text = s.text.slice(Math.max(0, from - at), Math.max(0, to - at));
+			at += s.text.length;
+			return text ? [{ ...s, text }] : [];
+		});
+	};
+	return { when: cut(0, time.length), what: cut(gap, doc.info.length) };
+}

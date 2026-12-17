@@ -820,7 +820,7 @@ describe('folded, a command still answers', () => {
 			// One time for both, after the first action (da_u6ng35af).
 			await page.waitForFunction(() => /mood/.test(document.querySelector('.prompt-bar .reopen .said')?.innerText));
 			const line = await page.locator(`${BAR} .reopen .said`).innerText();
-			assert.match(line.replace(/\s+/g, ' '), /^MOMENT 12:00 ?charlie, CHANGE mood happy$/, line);
+			assert.match(line.replace(/\s+/g, ' '), /^MOMENT 12:00 ?charlie \S*, CHANGE mood \S* ?happy ?$/, line);
 			assert.ok(Math.abs((await boxWidth(page)) - one) <= 0.5, 'the word moved the box');
 			const colors = await marks(page).evaluateAll((els) => els.map((el) => getComputedStyle(el).color));
 			// Both new entries, the one green: no line of several echoes another action.
@@ -844,6 +844,48 @@ describe('folded, a command still answers', () => {
 			await page.waitForFunction(() => document.querySelector('.prompt-bar .reopen .said')?.textContent.trim() === 'ERROR!');
 			assert.deepEqual(app.errors, []);
 		}, { ...held(AT), viewport: { width: 360, height: 640 } });
+	});
+
+	// vividn, 2026-12-17: «on the tab for the output section, render the field/state like they are in the
+	// output so with color and symbols» / «and before/after state if applicable (and duration too)» (da_g2yamyya).
+	test('the tab draws the field and state as the output does: chips, a change’s before, a period’s length', async () => {
+		const AT = todayAt(12, 0);
+		await withApp(async (app) => {
+			const { page } = app;
+			await page.clock.runFor(200);
+			await app.idle();
+
+			/** Each run as [text, color, background] as painted from the CLI's runs: the tab's line, and the newest document's. */
+			const runs = (sel) =>
+				page.locator(sel).last().evaluate((el) =>
+					[...el.querySelectorAll('span')]
+						.filter((s) => !s.children.length)
+						.map((s) => [s.textContent, s.style.color, s.style.background])
+				);
+			const NONE = '';
+			const said = async (line, sees) => {
+				await app.submit(line);
+				await page.waitForFunction((re) => new RegExp(re).test(document.querySelector('.prompt-bar .reopen .rest')?.textContent), sees);
+				const tab = await runs(`${BAR} .reopen .rest`);
+				assert.deepEqual(tab, await runs('.cli .doc .what'), `${line}: the tab is not the output`);
+				return tab;
+			};
+
+			const coffee = await said('occur coffee', 'coffee');
+			assert.notEqual(coffee.find(([t]) => t === 'coffee')[2], NONE, 'coffee is no chip');
+			assert.ok(coffee.some(([t, c]) => t === '●' && c !== coffee[0][1]), 'no moment dot in a color');
+
+			await app.submit('change mood good -q');
+			const mood = await said('change mood bad', 'bad');
+			const chips = mood.filter(([, , bg]) => bg !== NONE).map(([t, , bg]) => [t.trim(), bg]);
+			assert.equal(chips.length, 3, `field, before and after: ${JSON.stringify(mood)}`);
+			assert.equal(chips[2][0], 'bad');
+			assert.notEqual(chips[1][1], chips[2][1], 'the before state is not its own color');
+
+			const walk = await said('on walk 30m', '30m');
+			assert.ok(walk.some(([t]) => t.trim() === '30m'));
+			assert.deepEqual(app.errors, []);
+		}, held(AT));
 	});
 
 	test('a failure says ERROR!, in red, for longer — and a tap opens the output on what went wrong', async () => {

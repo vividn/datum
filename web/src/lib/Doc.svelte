@@ -41,8 +41,8 @@
 	until it is tapped again.
 -->
 <script lang="ts">
-	import { splitFill, textColor } from '#lib/ansi.ts';
-	import type { EchoDoc, InfoSegment } from '#lib/echo.ts';
+	import { infoParts, type EchoDoc, type InfoSegment } from '#lib/echo.ts';
+	import Runs from '#lib/Runs.svelte';
 	import { select, selected } from '#lib/bar.ts';
 	import { isSelected } from '#lib/selection.ts';
 	import { tapped } from '#lib/tap.ts';
@@ -57,44 +57,10 @@
 
 	let shown = $state(false);
 
-	/**
-	 * The line's runs, or the unpainted line as its one run. A run of split
-	 * slot cells is a run per cell, since each fills its own (`splitFill`).
-	 * A moment's dot, its kind's glyph (da_2phqitig), is a run of its own (`●lo` is `●`, `lo`), so `textColor`
-	 * lifts the state and leaves the dot the field's colour (da-1a50i), as the
-	 * tail's separate runs do. The dot alone: a state's own leading `-` or `(`
-	 * (`●-5`) is its text, and lifts with it.
-	 */
-	const segments: InfoSegment[] = $derived(
-		(doc.info_segments?.length ? doc.info_segments : [{ text: doc.info, color: null }]).flatMap((s) => {
-			if (s.fg && /^[◢◤]{2,}$/.test(s.text)) return [...s.text].map((text) => ({ ...s, text }));
-			return !s.fg && s.color && s.text.length > 1 && /^[●▬▨¢▤]/.test(s.text)
-				? [{ ...s, text: s.text[0] }, { ...s, text: s.text.slice(1) }]
-				: [s];
-		})
-	);
-
-	/**
-	 * The line cut where the CLI says its time ends (`info_time`, da-7xp82),
-	 * and drawn the time first, the field and state under it (da-hbpkw).
-	 * The spaces between the two are the terminal's and go: each is a line.
-	 */
+	/** The time over the field and state (da-hbpkw), each a line: `infoParts`. */
 	const parts: { part: string; runs: InfoSegment[] }[] = $derived.by(() => {
-		const time = doc.info_time;
-		if (!time || !doc.info.startsWith(time)) return [{ part: 'what', runs: segments }];
-		const gap = time.length + (/^ */.exec(doc.info.slice(time.length))?.[0].length ?? 0);
-		const cut = (from: number, to: number): InfoSegment[] => {
-			let at = 0;
-			return segments.flatMap((s) => {
-				const text = s.text.slice(Math.max(0, from - at), Math.max(0, to - at));
-				at += s.text.length;
-				return text ? [{ ...s, text }] : [];
-			});
-		};
-		return [
-			{ part: 'when', runs: cut(0, time.length) },
-			{ part: 'what', runs: cut(gap, doc.info.length) }
-		];
+		const { when, what } = infoParts(doc);
+		return [...(when ? [{ part: 'when', runs: when }] : []), { part: 'what', runs: what }];
 	});
 
 	/** The CLI's `key: value` strings — `data`, not the terminal's join. */
@@ -141,12 +107,7 @@
 	     laid out with runs of spaces, and a newline in the markup is a
 	     space in the DOM — so the hugging here is load-bearing, as it is
 	     in AnsiText.svelte. -->
-	<div class="info">{#each parts as { part, runs }}<span class={part}
-				>{#each runs as segment}{@const fill = splitFill(segment.text, segment.color, segment.fg)}<span
-						style:color={segment.fg ?? textColor(segment.text, segment.color)}
-						style:background={fill ?? (segment.fg && segment.color)}>{fill ? ' ' : segment.text}</span
-					>{/each}</span
-			>{/each}</div>
+	<div class="info">{#each parts as { part, runs }}<span class={part}><Runs {runs} /></span>{/each}</div>
 	{#if rows.length}
 		<div class="rows">
 			{#if all}

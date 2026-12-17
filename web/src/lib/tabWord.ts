@@ -4,19 +4,21 @@
 // time, then just show the occur time once». So an action or a time every
 // document shares is said once, in front; the rest is one part a document.
 // A failure goes first (da-k5kwu: «FAILED or ERROR! … should take precedence»).
+// Each part's `what` is the output's own runs for the field and state (`infoParts`, da_g2yamyya).
+
+import type { InfoSegment } from './echo.js';
 
 export interface Word {
 	text: string;
 	color?: string;
 	time?: string;
-	field?: string;
-	state?: string;
+	what: InfoSegment[];
 }
 
 export interface Part {
 	action?: Word;
 	time?: string;
-	what: string;
+	what: InfoSegment[];
 }
 
 export type Said = { failed: true } | { failed: false; action?: Word; time?: string; parts: Part[] };
@@ -35,7 +37,7 @@ export function tabWord(words: Word[], failed: boolean): Said {
 		parts: docs.map((w, i) => ({
 			action: action ? undefined : w,
 			time: !shared || (!action && !i) ? w.time : undefined,
-			what: [w.field, w.state].filter(Boolean).join(' ')
+			what: w.what
 		}))
 	};
 }

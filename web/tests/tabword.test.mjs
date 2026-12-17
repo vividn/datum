@@ -4,7 +4,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { tabWord } from '../src/lib/tabWord.ts';
 
-const w = (text, time, field, state) => ({ text, color: `#${text}`, time, field, state });
+const w = (text, time, field, state) => ({
+	text,
+	color: `#${text}`,
+	time,
+	what: [field, state].filter(Boolean).map((t) => ({ text: t, color: null }))
+});
 /** The tab's words in order, as it draws them. */
 const said = (out) =>
 	out.failed
@@ -12,7 +17,7 @@ const said = (out) =>
 		: [
 				out.action?.text,
 				out.time,
-				out.parts.map((p) => [p.action?.text, p.time, p.what].filter(Boolean).join(' ')).join(', ')
+				out.parts.map((p) => [p.action?.text, p.time, p.what.map((r) => r.text).join(' ')].filter(Boolean).join(' ')).join(', ')
 			]
 				.filter(Boolean)
 				.join(' ');

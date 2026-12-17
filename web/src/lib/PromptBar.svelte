@@ -114,6 +114,7 @@
 	import { soleWidgetOf } from '#lib/layout/tree.ts';
 	import { grip, picked } from '#lib/grip.ts';
 	import { tabWord } from '#lib/tabWord.ts';
+	import Runs from '#lib/Runs.svelte';
 	import Prompt from '#lib/Prompt.svelte';
 	import { MOVED_SENTENCE, isDegraded, move, storage, storageSentence } from '#lib/storageState.ts';
 
@@ -665,7 +666,7 @@
 								>{#each said.parts as part, i (i)}{#if i},{' '}{/if}{#if part.action}<span
 											class="action"
 											style:color={part.action.color}>{part.action.text}</span
-										>{' '}{/if}{#if part.time}{part.time}{' '}{/if}{part.what}{/each}</span
+										>{' '}{/if}{#if part.time}{part.time}{' '}{/if}<Runs runs={part.what} />{/each}</span
 							>{/if}
 					</span>
 				{/if}
@@ -1261,10 +1262,12 @@
 	.said > :not(.rest) {
 		flex: none;
 	}
+	/* `pre`: the runs are the CLI's, spaces and blank chips (a change's before) included. */
 	.rest {
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
+		white-space: pre;
 		color: var(--ink);
 	}
 	@keyframes mark-fade {
