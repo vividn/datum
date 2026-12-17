@@ -942,6 +942,9 @@ laid out the same way.
   load-bearing: the CLI's slot is a painted SPACE, and a lone space in a
   `<td>` collapses to zero width with its background set and nothing drawn.
   `web/tests/statecell.test.mjs`.
+- A field's spec edited away from the setup form (the field page's basics, da_b6sqpx7k) is held whole and written as
+  ONE `setup F --from-json` when the edits go quiet or are left, and held in localStorage until then
+  (`hold`/`flush`/`recover`, `layout/basics.ts`): a burst of edits is one undo, and a reload loses none.
 - A widget's commands for what is selected draw no write action while `readOnly` (`#lib/readonly.ts`, this
   copy a sync reader) is not known `false`: not disabled, absent (vividn, 2026-12-15). One store, read once a database.
 - A command button is one look: `button.command.round` in `app.css` with `CommandsWidget.svelte`'s exported `face`

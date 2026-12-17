@@ -28,6 +28,8 @@
 	import { openField } from '#lib/fieldWidget.ts';
 	import { pressArgv, typedState, type FieldButton } from '#lib/fields.ts';
 	import { TAIL } from '#lib/panes.ts';
+	import { VERBS, verbOfKind } from '#lib/track.ts';
+	import FieldBasics from './FieldBasics.svelte';
 	import { knowReadOnly, readOnly } from '#lib/readonly.ts';
 	import { run } from '#lib/run.ts';
 	import { shellSplit } from '#lib/shellSplit.ts';
@@ -42,6 +44,10 @@
 	const mine = untrack(() => button);
 	setFieldPill(mine.field, mine.color);
 	onDestroy(() => get(fieldPill) === mine.field && setFieldPill(null));
+
+	/** The kind as the CLI draws it (VERBS), and the basics its symbol's square opens (da_b6sqpx7k). */
+	const shape = $derived(verbOfKind(kind) ?? VERBS[0]);
+	let basics = $state(false);
 
 	const now = $derived(button.current === true ? 'on' : (button.current ?? (kind === 'moment' ? '' : 'off')));
 	/** The kind's word, as its command is typed. */
@@ -140,10 +146,15 @@
 <div class="page" data-field-page={field}>
 	<button type="button" class="back" use:act={'show'} onclick={onback}>‹ Fields</button>
 	<header>
-		<span class="dot" style:background={button.color}></span>
-		<h3>{field}</h3>
-		<span class="tag">{kind === 'allday' ? 'all day' : kind}</span>
+		<button type="button" class="square" use:act={'open'} aria-haspopup="dialog" aria-label="{field}'s basics" data-square style:--c={button.color} onclick={() => (basics = true)}
+			>{button.glyph || shape.glyph}</button
+		>
+		<div class="named">
+			<h3>{field}</h3>
+			<span class="kind" data-kind={shape.verb}><span class="glyph">{shape.glyph}</span>{shape.label}</span>
+		</div>
 	</header>
+	{#if basics}<FieldBasics {button} onclose={() => (basics = false)} />{/if}
 	<p class="state" data-state>{[now, about].filter(Boolean).join(' · ')}</p>
 
 	<div class="view"><CliPane spec={TAIL} {epoch} /></div>
@@ -233,27 +244,54 @@
 	header {
 		display: flex;
 		align-items: center;
-		gap: 0.5rem;
+		gap: 0.75rem;
+	}
+
+	/* The symbol, plainly a button: its color's border and a tint of it, pressed in on a press. */
+	.square {
+		display: grid;
+		place-items: center;
+		flex: none;
+		inline-size: 3.5rem;
+		block-size: 3.5rem;
+		border: 2px solid var(--c);
+		border-radius: 10px;
+		background: color-mix(in srgb, var(--c) 18%, var(--raised));
+		color: var(--c);
+		font-size: 1.8rem;
+		line-height: 1;
+	}
+
+	.square:active {
+		transform: scale(0.94);
+		background: color-mix(in srgb, var(--c) 35%, var(--raised));
+	}
+
+	.named {
+		display: flex;
+		flex-direction: column;
+		gap: 0.15rem;
+		min-inline-size: 0;
 	}
 
 	h3 {
 		margin: 0;
-		font-size: 1.2rem;
+		font-size: 1.6rem;
 		color: var(--ink-bright);
+		overflow-wrap: anywhere;
 	}
 
-	.dot {
-		inline-size: 0.8rem;
-		block-size: 0.8rem;
-		border-radius: 50%;
-	}
-
-	.tag {
-		border: 1px solid var(--rule);
-		border-radius: 999px;
-		padding: 0 0.5rem;
-		font-size: 0.7rem;
+	.kind {
+		display: flex;
+		align-items: center;
+		gap: 0.35rem;
+		font-size: 0.95rem;
+		letter-spacing: 0.06em;
 		color: var(--muted);
+	}
+
+	.kind .glyph {
+		color: var(--accent);
 	}
 
 	.state {

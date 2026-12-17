@@ -66,13 +66,13 @@
 	import Pane from '#lib/Pane.svelte';
 	import { act } from '#lib/act.ts';
 	import { fieldPill, setFieldPill } from '#lib/bar.ts';
-	import { renameFieldArgv, specHistoryArgv, specShowArgv, revertToVersionArgv, type SpecVersion } from '#lib/calls.ts';
-	import { stripAnsi } from '#lib/ansi.ts';
-	import { ask, choose, confirm } from '#lib/confirm.ts';
+	import { specHistoryArgv, specShowArgv, revertToVersionArgv, type SpecVersion } from '#lib/calls.ts';
+	import { confirm } from '#lib/confirm.ts';
 	import { answerField, away, editing } from '#lib/fieldWidget.ts';
 	import { run, type RunResult } from '#lib/run.ts';
 	import { begin } from '#lib/tour.ts';
 	import type { Save, Spec } from '#lib/track.ts';
+	import { renameField } from './basics.js';
 	import { fields, onPress, press } from './engine.js';
 	import { leavePlace } from './shell.js';
 	import SetupHome from './SetupHome.svelte';
@@ -226,31 +226,11 @@
 		return result;
 	}
 
-	/** The field renamed: asked, its dry run shown, run, and the form on the new name. A name that exists says so, and offers the merge with its dry run (da-icna7). */
+	/** The field renamed (`renameField`), the form's edits saved first, and the form on the new name. */
 	async function rename(): Promise<void> {
 		const old = $editing.field;
-		let [to, said, merge]: [string | null, string, boolean] = [old, `rename ${old} to:`, false];
-		for (;;) {
-			to = await ask(said, 'rename', to ?? old);
-			if (to === null || to === old) return;
-			const dry = await run(renameFieldArgv(old, to, true));
-			if (dry.code === 0) {
-				if ((await choose(dry.stdout.trim(), ['rename'], 'cancel', 'run')) === null) return;
-				break;
-			}
-			// Refused as it stands and not as a merge: the name exists. Refused either way, the name is what is wrong.
-			const merging = await run(renameFieldArgv(old, to, true, true));
-			if (merging.code === 0) {
-				const offer = `${to} already exists. Merge ${old} into it?\n\n${stripAnsi(merging.stdout).trim()}`;
-				if ((await choose(offer, ['merge'], 'cancel', 'run')) === null) return;
-				merge = true;
-				break;
-			}
-			said = `${stripAnsi(merging.stderr).trim()} — rename ${old} to:`;
-		}
-		await flush();
-		const result = await press(renameFieldArgv(old, to, false, merge));
-		if (result.code === 0 && $editing.field === old) $editing = { field: to };
+		const to = await renameField(old, flush);
+		if (to !== null && $editing.field === old) $editing = { field: to };
 	}
 
 	async function close(save: Save | null): Promise<void> {

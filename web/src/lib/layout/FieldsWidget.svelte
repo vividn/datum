@@ -23,11 +23,15 @@
 	import { openField, previewed } from '#lib/fieldWidget.ts';
 	import { run } from '#lib/run.ts';
 	import { VERBS, verbOfKind, type Example } from '#lib/track.ts';
+	import { recover } from './basics.js';
 	import { fields } from './engine.js';
 	import FieldPage from './FieldPage.svelte';
 	import { read } from './SetupHome.svelte';
 
 	let { epoch = 0 }: { epoch?: number } = $props();
+
+	// A field's basics a load before this held and never wrote (./basics.ts), written now.
+	if (browser) recover();
 
 	let typed = $state('');
 	/** The field whose own page is open (FieldPage.svelte, da_27n2qu6u), or none: the list. A back's, as its pill is (da_ui2o5pfc). */
