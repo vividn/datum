@@ -893,7 +893,52 @@ fn pending_stored(
     };
     let mut stored = list_rows(conn, &filter)?;
     stored.retain(|r| !matches!(r, Ok(w) if w.kind == IntegrityKind::SameStateRepeat));
+    // da_i7rc3i1k: a double open is judged again against the field as it
+    // is now, so an off backfilled before it, after it was filed, clears it.
+    let opens: Vec<Entry> = (stored.iter().flatten())
+        .filter(|w| w.kind == IntegrityKind::DoubleOpen)
+        .filter_map(|w| current_entry(conn, w.local_entry.hid.as_str()).transpose())
+        .collect::<Result<_>>()?;
+    let mut snaps = FieldSnapshots::over(&opens);
+    let mut gone = std::collections::HashSet::new();
+    for e in &opens {
+        if !opened_while_open(conn, e, &mut snaps)? {
+            gone.insert(e.hid.to_string());
+        }
+    }
+    stored.retain(|r| {
+        !matches!(r, Ok(w) if w.kind == IntegrityKind::DoubleOpen
+            && gone.contains(w.local_entry.hid.as_str()))
+    });
     Ok(stored)
+}
+
+/// The live row `hid` names, if any.
+fn current_entry(conn: &Connection, hid: &str) -> Result<Option<Entry>> {
+    conn.query_row(
+        "SELECT * FROM entries WHERE hid = ?1 AND deleted_at IS NULL AND superseded_by IS NULL",
+        params![hid],
+        crate::db::row_to_entry_public,
+    )
+    .optional()
+    .map_err(DatumError::Db)
+}
+
+/// Whether `e` opens its field while it is already open, in time order:
+/// [`detect_one`]'s state test. Its counterpart lookup is not asked again,
+/// since a field open just before `e` has a row that opened it.
+fn opened_while_open(conn: &Connection, e: &Entry, snaps: &mut FieldSnapshots) -> Result<bool> {
+    let Some(at) = e.at.as_ref() else {
+        return Ok(true);
+    };
+    let state = (e.state.as_ref())
+        .map(|v| crate::state::normalize_state(v).to_json())
+        .unwrap_or(serde_json::Value::Null);
+    let probe = at.utc - chrono::Duration::microseconds(1);
+    let prior = snaps.state_at(conn, &e.field, probe, e.hid.as_str())?;
+    Ok(prior.is_some_and(|p| {
+        is_open_state(&state) && is_open_state(&p) && states_share_element(&state, &p)
+    }))
 }
 
 impl Pending {

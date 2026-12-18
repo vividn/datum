@@ -209,7 +209,17 @@ fn plant(category: &str) -> Plant {
         "integrity_warning_unreadable" => {
             Two(|db| two(|id| warn(db, id, &log("x", "x"), "not json", "double_open")))
         }
-        "integrity_double_open" => Two(|db| stored(db, "double_open")),
+        // Judged again at check (da_i7rc3i1k): two real opens, filed at insert.
+        "integrity_double_open" => Two(|db| {
+            two(|field| {
+                for h in [1, 2] {
+                    let mut e = log(field, "x");
+                    e.state = Some(json!(true));
+                    e.at = Some(DatumTime::from_utc_and_tz(hour(h), "UTC").unwrap());
+                    db.insert_entry(&e).unwrap();
+                }
+            })
+        }),
         "integrity_orphan_end" => Two(|db| stored(db, "orphan_end")),
         "integrity_overlap" => Two(|db| stored(db, "overlap")),
         "integrity_last_state_mismatch" => Two(|db| stored(db, "last_state_mismatch")),

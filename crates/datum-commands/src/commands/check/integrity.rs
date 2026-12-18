@@ -500,3 +500,39 @@ pub(super) fn after_finished(db: &Db, plan: &Plan) -> Result<Option<Issue>> {
         rendered_block: render_flagged_block(db, &rows),
     }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::check::tests::t_at;
+    use datum_core::verb::Verb;
+
+    /// da_i7rc3i1k: a stored double_open is judged again at `check`, so an
+    /// off backfilled between the two opens after the second was filed
+    /// clears it, as a backfill clears a repeated_state.
+    #[test]
+    fn double_open_clears_when_user_backfills_the_off() {
+        let db = Db::open_in_memory().unwrap();
+        let switch = |state: bool, at: &str| {
+            let e = Entry::new_legacy(
+                "work",
+                Verb::Switch,
+                Some(serde_json::json!(state)),
+                None,
+                Some(t_at(at)),
+                None,
+                "d1",
+            );
+            db.insert_entry(&e).unwrap();
+        };
+        let double_open = |db: &Db| {
+            (collect_integrity_warnings(db).unwrap().iter())
+                .any(|i| i.category == "integrity_double_open")
+        };
+        switch(true, "2024-01-01T15:31:28+00:00");
+        switch(true, "2024-01-01T17:28:06+00:00");
+        assert!(double_open(&db), "the second on is filed as a double open");
+        switch(false, "2024-01-01T16:59:50+00:00");
+        assert!(!double_open(&db), "the backfilled off clears it");
+    }
+}
