@@ -258,6 +258,31 @@ describe('the sync vault on datum.day', () => {
 		);
 	});
 
+	test('a Dropbox grant the CLI refuses to keep is ended at Dropbox, never left alive (da_g6w2otr6)', async () => {
+		const box = dropbox();
+		await withApp(
+			async (app) => {
+				const { page } = app;
+				// The chain's vault is pinned to a bucket, and no grant kept here: a Dropbox one is another store, refused.
+				await openChain(app);
+				const grant = { store: 's3', endpoint: 'https://s3.example.test', region: 'auto', bucket: 'the-bucket', prefix: '', access_key_id: 'AKID', secret_access_key: 'S' };
+				await cli(app, ['--db', 'home', 'sync', 'vault', 'keep'], JSON.stringify(grant));
+				await cli(app, ['--db', 'home', 'sync', 'vault', 'pin']);
+				await cli(app, ['--db', 'home', 'sync', 'vault', 'forget']);
+				await app.goto('/sync?db=home');
+				await page.locator(`${WIDGET} [data-add="vault"]`).click();
+				const sheet = page.locator('[data-add-vault]');
+				await sheet.locator('[data-store="dropbox"]').click();
+				await sheet.getByLabel('Dropbox app key').fill('the-app-key');
+				await app.returns(/\/sync\/dropbox\?/, () => sheet.getByRole('button', { name: 'Continue to Dropbox' }).click());
+				await until(() => box.seen.revoked, (n) => n === 1);
+				assert.equal(box.seen.tokens.at(-1).get('refresh_token'), 'THE-REFRESH-TOKEN');
+				assert.equal(JSON.parse(await cli(app, ['--db', 'home', 'sync', 'vault', '--json'])).store, null);
+			},
+			{ origin: 'https://datum.day', viewport: DESKTOP, prepare: box.prepare }
+		);
+	});
+
 	test('an answer this tab did not ask for connects nothing', async () => {
 		await withApp(
 			async (app) => {

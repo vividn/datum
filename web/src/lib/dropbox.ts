@@ -169,14 +169,22 @@ export const UNSIGNED = 'Vault connected on this device only. Sign later to shar
 /**
  * Keep `grant` as `db`'s store, the one it replaces forgotten, and ended where it is a Dropbox grant: what to say
  * beyond the vault's own line, which says it is connected and what it waits for (da_dd64pysd). The one it replaced is
- * kept again where the CLI refuses this.
+ * kept again where the CLI refuses this, and a Dropbox grant it refuses ended there (da_g6w2otr6).
  */
 async function keep(db: string, grant: Record<string, string>, asking?: () => void): Promise<string> {
 	const before = await forgetVault(db);
 	const kept = await run(['--db', db, ...vaultKeepArgv()], JSON.stringify(grant));
 	if (kept.code !== 0) {
 		if (before) await run(['--db', db, ...vaultKeepArgv()], JSON.stringify(before));
-		throw cliError(kept.stderr);
+		// Refused: the grant Dropbox just gave is ended, never left alive and kept nowhere, as the CLI's connect does.
+		const refused = cliError(kept.stderr);
+		if (grant.store !== 'dropbox') throw refused;
+		const unended = await revoke(grant as unknown as Grant).then(
+			() => null,
+			(e: Error) => e.message
+		);
+		if (unended) throw new Error(`${refused.message}, and the grant Dropbox just gave could not be ended (${unended}): Disconnect in Dropbox’s Connected apps ends every grant.`);
+		throw new Error(`${refused.message}: nothing connected, and the grant Dropbox just gave is ended.`);
 	}
 	const said = await approvePin(db, asking).then(
 		() => '',
