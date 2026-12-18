@@ -76,9 +76,11 @@
 		/** Any change re-runs everything: a new row changes the numbers. */
 		epoch?: number;
 		onchange?: (settings: StatsSettings) => void;
+		/** The range chips; false where another widget's controls choose the window (the Analyze tab's). */
+		chips?: boolean;
 	}
 
-	let { settings = DEFAULT_STATS, epoch = 0, onchange }: Props = $props();
+	let { settings = DEFAULT_STATS, epoch = 0, onchange, chips = true }: Props = $props();
 
 	const PERIODS: { range: StatsRange; label: string }[] = [
 		{ range: 'all', label: 'all time' },
@@ -160,7 +162,7 @@
 </script>
 
 <div class="stats">
-	<div class="chips range" role="group" aria-label="time range">
+	{#if chips}<div class="chips range" role="group" aria-label="time range">
 		{#each PERIODS as { range, label } (range)}
 			<button
 				class:on={settings.range === range}
@@ -173,8 +175,8 @@
 			aria-pressed={!!custom}
 			onclick={() => set({ range: { since: '', until: '' } })}>custom</button
 		>
-	</div>
-	{#if custom}
+	</div>{/if}
+	{#if chips && custom}
 		<div class="custom">
 			{#each EDGES as edge (edge)}
 				<label

@@ -15,7 +15,7 @@ after(stopApp);
 
 const DAYS = 730;
 /**
- * Each chart drawn within this of the field being chosen, on two years at 60 bins: the issue's
+ * Each chart drawn within this of the field being chosen, on two years at 91 bins: the issue's
  * «blank for more than 2 s on a phone». 133 ms on a desktop runner, 1301 ms as sixty runs before.
  */
 const BOUND_MS = 2000;
@@ -71,7 +71,7 @@ test(`two years of daily entries draw within ${BOUND_MS} ms at 390 px, from one 
 			await app.reload();
 			await app.idle();
 			const widget = page.locator('.host[data-widget="analyze"]');
-			await widget.getByLabel('bins').selectOption('60');
+			await widget.getByRole('group', { name: 'range' }).getByRole('button', { name: '3M' }).click();
 			const seen = await app.spyOnRunner();
 
 			// Never a blank chart: from the choice to the bars, the box always says something.
@@ -85,17 +85,18 @@ test(`two years of daily entries draw within ${BOUND_MS} ms at 390 px, from one 
 				});
 			});
 			const t0 = Date.now();
-			await widget.getByLabel('field').selectOption('work');
+			await widget.locator('button.field').click();
+			await page.locator('dialog[data-field-picker] button.row[data-field="work"]').click();
 			const drawn = await until(
 				() => bars(page),
-				(b) => b.count?.length === 60 && b.duration?.length === 60
+				(b) => b.count?.length === 91 && b.duration?.length === 91
 			);
 			const ms = Date.now() - t0;
-			const runs = (await seen()).filter((argv) => argv[0] === 'stats');
-			console.log(`work, 60 day bins over ${DAYS} days: drawn in ${ms} ms, ${runs.length} stats runs`);
+			const runs = (await seen()).filter((argv) => argv[0] === 'stats' && argv.includes('--bin'));
+			console.log(`work, 91 day bins over ${DAYS} days: drawn in ${ms} ms, ${runs.length} stats runs`);
 			// Every day but today: two entries and eight hours.
-			assert.deepEqual(drawn.count, [...Array(59).fill(2), 0]);
-			assert.deepEqual(drawn.duration, [...Array(59).fill(8), 0]);
+			assert.deepEqual(drawn.count, [...Array(90).fill(2), 0]);
+			assert.deepEqual(drawn.duration, [...Array(90).fill(8), 0]);
 			assert.ok(ms < BOUND_MS, `drawn in ${ms} ms`);
 			assert.equal(await page.evaluate(() => window.blanks), 0, 'the chart was blank while it loaded');
 			assert.equal(runs.length, 1, JSON.stringify(runs));

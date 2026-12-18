@@ -1,10 +1,13 @@
 <!--
 	The analyze widget (da_xz5pu22k), a first draft of the Analyze tab: one
 	field, how often it happened and how long it ran, a bar a bin (day, week
-	or month), with a line of their trailing mean over the bins chosen.
+	or month), with a line of their trailing mean over the bins chosen, and
+	under them the stats widget's own table over the same window (da_t90qug4n:
+	a pane of its own under this one would put these controls mid-screen).
 
 	The field is the bar's field pill, so collect's «Analyze F →» arrives
-	with it chosen, and the picker here sets the pill. Every number is
+	with it chosen, and the big button bottom-left opens the field picker
+	(`pickField`, read only) to set the pill. Every number is
 	`stats F --bin B --since D --json`'s, one run for every bin
 	(`#lib/analyze.ts`, da_7bltkksx), again only when the database changed
 	(the epoch) while its tab is on screen. It writes nothing.
@@ -21,14 +24,16 @@
 	import { run, runKey } from '#lib/run.ts';
 	import { fieldPill, setFieldPill } from '#lib/bar.ts';
 	import { nowX } from '#lib/chart.ts';
+	import { pickField } from '#lib/fieldPicker.ts';
+	import Stats from '#lib/Stats.svelte';
 	import {
 		AVERAGES,
 		BINS,
 		binLabel,
-		COUNTS,
 		binsArgv,
 		DEFAULT_ANALYZE,
-		spansOf,
+		RANGES,
+		spansOver,
 		talliesOf,
 		trailingMean,
 		type AnalyzeSettings,
@@ -57,17 +62,17 @@
 	/** What the last load was asked for: the epoch moves only when a database changed. */
 	let loaded = '';
 	$effect.pre(() => {
-		const asked = [$fieldPill, settings.bin, settings.bins, epoch] as const;
+		const asked = [$fieldPill, settings.bin, settings.range, epoch] as const;
 		if (!browser || !$onScreen || JSON.stringify(asked) === loaded) return;
 		loaded = JSON.stringify(asked);
 		untrack(() => void load(...asked));
 	});
 
-	async function load(field: string | null, bin: AnalyzeSettings['bin'], bins: number, _epoch: number): Promise<void> {
+	async function load(field: string | null, bin: AnalyzeSettings['bin'], range: AnalyzeSettings['range'], _epoch: number): Promise<void> {
 		const at = ++started;
 		if (!field) return void ([tallies, failed, loading] = [[], null, false]);
 		loading = true;
-		const r = await run(binsArgv(field, bin, spansOf(Math.floor(nowX()), bin, bins)), undefined, undefined, key, undefined, undefined, true);
+		const r = await run(binsArgv(field, bin, spansOver(Math.floor(nowX()), bin, range)), undefined, undefined, key, undefined, undefined, true);
 		if (r.superseded || at !== started) return;
 		loading = false;
 		try {
@@ -94,6 +99,19 @@
 		{ name: 'count', title: `entries per ${settings.bin}`, ys: shown.map((t) => t.count) },
 		...(lasts ? [{ name: 'duration', title: `hours per ${settings.bin}`, ys: hours }] : [])
 	]);
+
+	/** The epoch the stats table reads at: held while the tab is behind, as the charts' load is. */
+	let statsEpoch = $state(untrack(() => epoch));
+	$effect.pre(() => {
+		if ($onScreen) statsEpoch = epoch;
+	});
+	/** The stats table's window: the charts' first bin to now. */
+	const since = $derived(spansOver(Math.floor(nowX()), settings.bin, settings.range)[0].since);
+
+	async function choose(): Promise<void> {
+		const field = await pickField('Analyze a field');
+		if (field) setFieldPill(field, $fields.find((f) => f.field === field)?.color);
+	}
 
 	const set = (patch: Partial<AnalyzeSettings>) => onchange?.({ ...settings, ...patch });
 	const fmt = (v: number) => String(Number(v.toPrecision(3)));
@@ -158,23 +176,22 @@
 					</ul>
 				{/if}
 			{/if}
+			{#if $fieldPill}<Stats settings={{ range: { since, until: '' } }} epoch={statsEpoch} chips={false} />{/if}
 		</div>
 		<div class="controls">
-			<select class="field" aria-label="field" value={$fieldPill ?? ''} onchange={(e) => setFieldPill(e.currentTarget.value || null, $fields.find((f) => f.field === e.currentTarget.value)?.color)}>
-				<option value="">choose a field</option>
-				{#each $fields.filter((f) => !f.ignored || f.field === $fieldPill) as f (f.field)}
-					<option value={f.field}>{f.field}</option>
-				{/each}
-			</select>
-			<label>per <select aria-label="bin" value={settings.bin} onchange={(e) => set({ bin: e.currentTarget.value as AnalyzeSettings['bin'] })}>
-				{#each BINS as b (b)}<option value={b}>{b}</option>{/each}
-			</select></label>
-			<label>last <select aria-label="bins" value={String(settings.bins)} onchange={(e) => set({ bins: Number(e.currentTarget.value) })}>
-				{#each COUNTS as n (n)}<option value={String(n)}>{n}</option>{/each}
-			</select></label>
-			<label>mean of <select aria-label="average" value={String(settings.average)} onchange={(e) => set({ average: Number(e.currentTarget.value) })}>
-				{#each AVERAGES as n (n)}<option value={String(n)}>{n || 'none'}</option>{/each}
-			</select></label>
+			<button class="field" aria-label="field" onclick={choose}>{$fieldPill ?? 'select field'}</button>
+			<div class="scales">
+				{#snippet segments(label: string, values: readonly (string | number)[], on: string | number, pick: (v: string) => void, word = (v: string | number) => String(v))}
+					<div class="seg" role="group" aria-label={label}>
+						{#each values as v (v)}
+							<button aria-pressed={String(v) === String(on)} onclick={() => pick(String(v))}>{word(v)}</button>
+						{/each}
+					</div>
+				{/snippet}
+				{@render segments('bin', BINS, settings.bin, (v) => set({ bin: v as AnalyzeSettings['bin'] }))}
+				{@render segments('range', Object.keys(RANGES), settings.range, (v) => set({ range: v as AnalyzeSettings['range'] }))}
+				{@render segments('average', AVERAGES, settings.average, (v) => set({ average: Number(v) }), (v) => (v ? `${v}` : 'no mean'))}
+			</div>
 		</div>
 	</div>
 </Pane>
@@ -196,29 +213,60 @@
 		gap: 0.5rem;
 	}
 	.controls {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.25rem 0.75rem;
-		align-items: center;
 		padding-top: 0.5rem;
 		border-top: 1px solid var(--rule);
-		color: var(--muted);
 	}
-	select {
+	.controls {
+		display: flex;
+		gap: 0.5rem;
+		align-items: stretch;
+	}
+	button {
 		background: var(--page);
 		border: 1px solid var(--rule);
-		border-radius: 4px;
-		padding: 0.2rem 0.4rem;
-		color: var(--ink-bright);
+		color: var(--ink);
 		font: inherit;
-		min-height: 2rem;
+		cursor: pointer;
 	}
-	select.field {
-		font-size: 1.1rem;
-		min-height: 2.75rem;
-		min-width: 9rem;
-		max-width: 100%;
+	/* The field: big, bottom-left, where a thumb is. */
+	button.field {
+		flex: 0 0 7rem;
+		min-height: 6.5rem;
+		border-radius: 0.75rem;
 		border-color: var(--accent, var(--rule));
+		color: var(--ink-bright);
+		font-size: 1.05rem;
+		overflow-wrap: anywhere;
+	}
+	.scales {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 0.35rem;
+	}
+	.seg {
+		display: flex;
+	}
+	.seg button {
+		flex: 1;
+		min-height: 2rem;
+		padding: 0 0.2rem;
+		margin-left: -1px;
+		white-space: nowrap;
+		font-size: 0.9rem;
+	}
+	.seg button:first-child {
+		border-radius: 0.5rem 0 0 0.5rem;
+		margin-left: 0;
+	}
+	.seg button:last-child {
+		border-radius: 0 0.5rem 0.5rem 0;
+	}
+	.seg button[aria-pressed='true'] {
+		background: var(--accent, var(--rule));
+		border-color: var(--accent, var(--rule));
+		color: var(--page);
 	}
 	figure {
 		margin: 0;

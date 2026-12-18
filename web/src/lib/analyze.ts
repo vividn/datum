@@ -15,24 +15,26 @@ export type Bin = Bucket;
 
 export interface AnalyzeSettings {
 	bin: Bin;
-	/** How many bins back, the current one last. */
-	bins: number;
+	/** How far back, the current bin last: a bin is drawn for each the window touches. */
+	range: Range;
 	/** The trailing mean's width in bins; 0 draws none. */
 	average: number;
 }
 
 export const BINS: Bin[] = ['day', 'week', 'month'];
-export const COUNTS = [7, 14, 30, 60];
+/** The windows, by the days each reaches back. */
+export const RANGES = { '1W': 7, '1M': 30, '3M': 91, '6M': 182, '1Y': 365 } as const;
+export type Range = keyof typeof RANGES;
 export const AVERAGES = [0, 3, 7, 14];
 
-export const DEFAULT_ANALYZE: AnalyzeSettings = { bin: 'day', bins: 30, average: 7 };
+export const DEFAULT_ANALYZE: AnalyzeSettings = { bin: 'day', range: '1M', average: 7 };
 
 /** The settings as a layout holds them, each one checked. */
 export function analyzeSettings(s: Record<string, unknown>): AnalyzeSettings {
 	const pick = <T>(v: unknown, of: readonly T[], d: T): T => (of.includes(v as T) ? (v as T) : d);
 	return {
 		bin: pick(s.bin, BINS, DEFAULT_ANALYZE.bin),
-		bins: pick(Number(s.bins), COUNTS, DEFAULT_ANALYZE.bins),
+		range: pick(s.range, Object.keys(RANGES) as Range[], DEFAULT_ANALYZE.range),
 		average: pick(Number(s.average), AVERAGES, DEFAULT_ANALYZE.average)
 	};
 }
@@ -55,6 +57,14 @@ export function spansOf(today: number, bin: Bin, count: number): Span[] {
 		spans.unshift({ x, since: date(x), until: date(x + width - 1) });
 	}
 	return spans;
+}
+
+/** The bins of size `bin` that the `range` ending `today` touches, oldest first. */
+export function spansOver(today: number, bin: Bin, range: Range): Span[] {
+	const first = bucketOf(today - RANGES[range] + 1, bin).x;
+	let n = 0;
+	for (let x = bucketOf(today, bin).x; x >= first; x = bucketOf(x - 1, bin).x) n++;
+	return spansOf(today, bin, n);
 }
 
 /** A bin by what it covers: its day, its week's first day, its month. */

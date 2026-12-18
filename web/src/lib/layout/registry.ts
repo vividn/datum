@@ -687,21 +687,23 @@ It reads each field's entries with \`tail F --json\`.`,
 	analyze: {
 		meta: meta('analyze', 'analyze', { ...DEFAULT_ANALYZE }),
 		component: AnalyzeWidget,
-		guide: `How often a field happens and how long it lasts: a bar a day, week or month, and a line of their mean.
+		guide: `How often a field happens and how long it lasts: a bar a day, week or month, and a line of their mean, and under them the field's stats over the same window.
 
 ## Choosing what it draws
 
-- **field**: the field drawn; the field pill on the bar is the same choice, so **Analyze** on a field's page arrives with it.
-- **per**: a bar a **day**, **week** (from Monday) or **month**, the newest the one now.
-- **last**: how many bars.
-- **mean of**: the line, each bar's mean with the ones before it, as many as chosen; **none** draws no line.
+Its controls are at its foot, where a thumb is.
 
-The first chart counts the field's entries. The second, for a field that takes time, is its hours, stacked a state. Every bar is from one \`stats F --bin day --since D --json\`.`,
+- **the big button**, bottom-left: the field drawn, chosen from the list of fields; the field pill on the bar is the same choice, so **Analyze** on a field's page arrives with it.
+- **day · week · month**: a bar a day, week (from Monday) or month, the newest the one now.
+- **1W · 1M · 3M · 6M · 1Y**: how far back.
+- **no mean · 3 · 7 · 14**: the line, each bar's mean with the ones before it, as many as chosen.
+
+The first chart counts the field's entries. The second, for a field that takes time, is its hours, stacked a state. Every bar is from one \`stats F --bin day --since D --json\`, and the table under them is \`stats F --since D\`.`,
 		props: (settings) => ({ settings: analyzeSettings(settings) }),
 		onChange: (_, settings) => settings as Record<string, unknown>,
 		tour: [
 			{ at: WHOLE, say: 'How often a field happens and how long it lasts, a bar a day, week or month, and a line of their mean.' },
-			{ at: '.controls', say: 'Choose the field, the bar, how many, and the mean.' }
+			{ at: '.controls', say: 'Choose the field with the big button, then the bar, how far back, and the mean.' }
 		],
 		legible: { width: 240, height: 160 }
 	},

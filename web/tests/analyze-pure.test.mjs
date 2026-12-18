@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { resolveLibAsSource } from './support/libhook.mjs';
 
 resolveLibAsSource();
-const { spansOf, talliesOf, trailingMean } = await import('../src/lib/analyze.ts');
+const { spansOf, spansOver, talliesOf, trailingMean } = await import('../src/lib/analyze.ts');
 
 /** A date as the lived day number the widget counts in. */
 const day = (iso) => Date.parse(`${iso}T00:00Z`) / 86_400_000;
@@ -46,4 +46,16 @@ test('a bin’s hours leave out the gaps and the statuses', () => {
 		{ x: day('2026-12-15'), count: 6, seconds: { happy: 300, sad: 360 } },
 		{ x: day('2026-12-16'), count: 0, seconds: {} }
 	]);
+});
+
+test('a window draws every bin it touches: 1W is seven days, or the two weeks its days fall in', () => {
+	assert.equal(spansOver(day('2026-12-15'), 'day', '1W').length, 7);
+	assert.deepEqual(
+		spansOver(day('2026-12-15'), 'week', '1W').map(({ since }) => since),
+		['2026-12-07', '2026-12-14']
+	);
+	assert.deepEqual(
+		spansOver(day('2026-12-15'), 'month', '3M').map(({ since }) => since),
+		['2026-09-01', '2026-10-01', '2026-11-01', '2026-12-01']
+	);
 });

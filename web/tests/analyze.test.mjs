@@ -34,6 +34,16 @@ const bars = (page) =>
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+/** A field chosen as a thumb does: the big button, then its row in the picker. */
+async function choose(page, field) {
+	await page.locator('.analyze button.field').click();
+	await page.locator(`dialog[data-field-picker] button.row[data-field="${field}"]`).click();
+	await page.locator('dialog[data-field-picker]').waitFor({ state: 'detached' });
+}
+
+/** One of the segmented controls pressed: `bin`, `range` or `average`. */
+const press = (widget, group, word) => widget.getByRole('group', { name: group, exact: true }).getByRole('button', { name: word, exact: true }).click();
+
 for (const [screen, device] of [
 	['phone', PHONE],
 	['desktop', DESKTOP]
@@ -49,26 +59,27 @@ for (const [screen, device] of [
 				await app.idle();
 				const widget = page.locator('.analyze');
 				await widget.locator('p.quiet').waitFor();
-				await widget.getByLabel('bins').selectOption('7');
-				await widget.getByLabel('average').selectOption('3');
+				await press(widget, 'range', '1W');
+				await press(widget, 'average', '3');
 
 				// A moment: its count, and no hours.
-				await widget.getByLabel('field').selectOption('coffee');
+				await choose(page, 'coffee');
 				await until(() => bars(page), (b) => same(b, { count: [0, 0, 0, 0, 2, 1, 0] }));
 				// The mean of each bar and the two before it, from the third on.
 				assert.equal((await widget.locator('[data-chart="count"] polyline.mean').getAttribute('points')).split(' ').length, 5);
 				await shoot(page, `analyze-${screen}-coffee`);
 
 				// A state: each on and off is an entry, and its hours on.
-				await widget.getByLabel('field').selectOption('work');
+				await choose(page, 'work');
 				await until(() => bars(page), (b) => same(b, { count: [0, 0, 0, 0, 2, 2, 0], duration: [0, 0, 0, 0, 2, 1.5, 0] }));
 				await shoot(page, `analyze-${screen}-work`);
 
-				// A week a bar: the same entries, however the days fall.
-				await widget.getByLabel('bin', { exact: true }).selectOption('week');
+				// A week a bar over three months: the same entries, however the days fall.
+				await press(widget, 'range', '3M');
+				await press(widget, 'bin', 'week');
 				await until(
 					() => bars(page),
-					(b) => b.count?.length === 7 && b.count.reduce((x, y) => x + y) === 4 && b.duration.reduce((x, y) => x + y) === 3.5
+					(b) => b.count?.length >= 13 && b.count.reduce((x, y) => x + y) === 4 && b.duration.reduce((x, y) => x + y) === 3.5
 				);
 				// It writes nothing: still the seven entries seeded.
 				assert.equal(JSON.parse((await app.run(['tail', '-n', '100', '--json'])).stdout).rows.length, SEED.length);
@@ -84,8 +95,8 @@ test('behind another tab, a write costs it no runs; in front again, it reads', (
 			await app.reload();
 			await app.idle();
 			const widget = page.locator('.analyze');
-			await widget.getByLabel('bins').selectOption('7');
-			await widget.getByLabel('field').selectOption('coffee');
+			await press(widget, 'range', '1W');
+			await choose(page, 'coffee');
 			await until(() => bars(page), (b) => same(b, { count: [0, 0, 0, 0, 2, 1, 0] }));
 			const seen = await app.spyOnRunner();
 			const stats = async () => (await seen()).filter((argv) => argv[0] === 'stats').length;
@@ -113,6 +124,45 @@ test('behind another tab, a write costs it no runs; in front again, it reads', (
 			await until(() => bars(page), (b) => same(b, { count: [0, 0, 0, 0, 2, 3, 0] }));
 		},
 		{ ...DESKTOP, home: { names: ['analyze', 'collect'], active: 0 } }
+	));
+
+test('at 390×844 the charts are on top and every control in the bottom third; the picker moves the charts and the stats', () =>
+	withApp(
+		async (app) => {
+			const { page } = app;
+			for (const line of SEED) assert.equal((await app.runLine(line)).code, 0, line);
+			await app.reload();
+			await app.idle();
+			const widget = page.locator('.analyze');
+			await press(widget, 'range', '1W');
+			await choose(page, 'coffee');
+			await until(() => bars(page), (b) => same(b, { count: [0, 0, 0, 0, 2, 1, 0] }));
+			const argv = widget.locator('.stats code.argv');
+			await until(() => argv.textContent(), (t) => /^stats coffee --since /.test(t));
+
+			const height = page.viewportSize().height;
+			const chart = await widget.locator('figure').first().boundingBox();
+			for (const control of await widget.locator('.controls button').all()) {
+				const box = await control.boundingBox();
+				assert.ok(box.y >= (height * 2) / 3, `${await control.textContent()} at ${box.y} of ${height}`);
+				assert.ok(box.y > chart.y + chart.height, 'a control above the chart');
+			}
+			// The field is the big one, at the left.
+			const field = await widget.locator('button.field').boundingBox();
+			assert.ok(field.x < 50 && field.height >= 80, JSON.stringify(field));
+			await shoot(page, 'analyze-phone-controls');
+
+			await choose(page, 'work');
+			await until(() => bars(page), (b) => same(b, { count: [0, 0, 0, 0, 2, 2, 0], duration: [0, 0, 0, 0, 2, 1.5, 0] }));
+			await until(() => argv.textContent(), (t) => /^stats work --since /.test(t));
+			// The table's window is the charts': it moves back with them.
+			const week = await argv.textContent();
+			await press(widget, 'range', '1M');
+			await until(() => bars(page), (b) => b.count?.length === 30);
+			await until(() => argv.textContent(), (t) => t.startsWith('stats work --since ') && t < week);
+			assert.deepEqual(app.errors, []);
+		},
+		{ ...PHONE, viewport: { width: 390, height: 844 }, resize: true, home: { names: ['analyze'], active: 0 } }
 	));
 
 /** `DATUM_SHOTS=<dir>` keeps the tab as drawn, for a reviewer's eyes. */
