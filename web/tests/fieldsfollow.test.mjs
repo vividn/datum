@@ -68,3 +68,41 @@ test('another field chosen in Collect, Fields is its page, its tail that field',
 		{ ...PHONE, ...opened }
 	);
 });
+
+// da_pku64t76: a rename or a spec delete moves the pill, or takes it, as part of its own success, not a listing's.
+test('the field renamed, its pill and Fields follow to the new name; its spec deleted, the pill goes and Fields is its list', async () => {
+	await withApp(
+		async (app) => {
+			const { page } = app;
+			await app.run(['moment', 'caffeine', '-y', '-t', '09:00']);
+			await app.redraw();
+			await page.locator(`${W} button.row[data-field="caffeine"]`).click();
+			await page.locator(`${W} [data-field-page="caffeine"]`).waitFor();
+			const pill = () => page.locator('.prompt-bar .pill.field .label').innerText();
+			// Typed at the bar, done once its receipt names the line (no CLI widget here for `submit`'s echo).
+			const type = async (line) => {
+				await page.locator('.prompt-bar input').fill(line);
+				await page.locator('.prompt-bar input').press('Enter');
+				await page.waitForFunction((l) => window.datum.bar.last()?.line === l, line);
+			};
+
+			// Typed on Collect, whose tab has the input bar.
+			await tap(page, 'collect');
+			await type('rename caffeine coffee');
+			assert.equal(await pill(), 'coffee');
+			await tap(page, 'fieldlist');
+			await page.locator(`${W} [data-field-page="coffee"]`).waitFor();
+
+			await tap(page, 'collect');
+			const typed = type('setup coffee --delete');
+			await page.locator('dialog.confirm').getByRole('button', { name: 'delete', exact: true }).click();
+			await typed;
+			await page.locator('.prompt-bar .pill.field').waitFor({ state: 'detached' });
+			await tap(page, 'fieldlist');
+			await page.locator(`${W} button.row[data-field="coffee"]`).waitFor();
+			assert.equal(await page.locator(`${W} [data-field-page]`).count(), 0);
+			assert.deepEqual(app.errors, []);
+		},
+		{ ...PHONE, ...opened }
+	);
+});

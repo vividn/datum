@@ -263,12 +263,28 @@ function activeOf(now: RunResult): NowActive[] {
  */
 export async function ran(result?: RunResult): Promise<void> {
 	if (result && !result.changed?.length) return;
-	if (result) guess(result);
+	if (result) {
+		guess(result);
+		followsField(result);
+	}
 	// The bar's own reads go into the queue AHEAD of the panes' (da-70g2u):
 	// the epoch is bumped after, so what it sets off queues behind them.
 	const bar = refresh();
 	epoch.update((n) => n + 1);
 	await bar;
+}
+
+/**
+ * A field renamed moves its pill to the new name, and one whose spec is deleted takes it, as part of their own
+ * success, before the refresh lists the fields (da_pku64t76): the pill is the Fields page (da_69ufnlrt), and a
+ * listing inferring it raced the rename.
+ */
+function followsField({ argv, code }: RunResult): void {
+	const pill = get(fieldPill);
+	if (code !== 0 || pill === null || argv.includes('--dry-run') || argv.includes('--state')) return;
+	const [old, to] = argv.slice(1).filter((w) => !w.startsWith('-'));
+	if (argv[0] === 'rename' && old === pill && to) pills.update((all) => all.map((p) => (p.kind === 'field' ? { ...p, text: to } : p)));
+	if ((argv[0] === 'setup' || argv[0] === 'spec') && argv.includes('--delete') && old === pill) setFieldPill(null);
 }
 
 /**
