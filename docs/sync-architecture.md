@@ -505,7 +505,9 @@ packet of its own, TXT `_devices`, under a key HKDF derives from the PRF and the
 in hand, and `--devices` opens them onto the pending join, which `sync status` shows. With `DATUM_ACCOUNT`'s PRF output, the joining
 copy reads the chain's vault too, through the account door a full member's push puts (da_ir81dq4s,
 `chain/account_door.rs`), and admits itself, a writer, by an `admit` the account key signs where it is one
-of the chain's admins (da_6t1l0ltg, `chain/account_admit.rs`); it signs nothing before. `--read` lists the chains no
+of the chain's admins (da_6t1l0ltg, `chain/account_admit.rs`); it signs nothing before. Admitted, it signs the
+record and pages again, keeping the devices the relays' pages list that it has not heard of, and refusing where a
+page was not read (da_q2f4gdiq). `--read` lists the chains no
 database here holds or is joining, each into a grant's `free_name`. Not yet: the
 mainline DHT (a new dependency, da-le3ee), and a record past the limit (da-c7cpm).
 

@@ -48,6 +48,9 @@ pub struct Exchanged {
     pushed: Pushed,
     /// What it waits on, in words: a key, a member's admit.
     pub waits: Vec<String>,
+    /// Whether it admitted this copy by its account (§1.8): its pages of
+    /// devices are signed again then, to list it (da_q2f4gdiq).
+    pub admitted: bool,
 }
 
 impl Exchanged {
@@ -375,12 +378,14 @@ fn exchange_through<S: VaultStore + ?Sized>(
             noted["pulled"] = began.as_str().into();
             db.vault_note(&noted)?;
         }
-        if let Some(sign) = sign {
-            db.sync_account_admit(sign)?;
-        }
+        let admitted = match sign {
+            Some(sign) => db.sync_account_admit(sign)?,
+            None => false,
+        };
         let pushed = v.push(db);
         let (pulled, pushed) = (pulled?, pushed?);
         Ok(Exchanged {
+            admitted,
             waits: waits(db, &pulled, &pushed)?,
             pulled,
             pushed,
@@ -790,6 +795,7 @@ pub fn push_given(db: &Db, given: &Given, names: [u8; 32]) -> Result<Value> {
             waits: waits(db, &none, &pushed)?,
             pulled: none,
             pushed,
+            admitted: false,
         })
     });
     note(db, x.as_ref().ok(), x.as_ref().err(), None, true)?;

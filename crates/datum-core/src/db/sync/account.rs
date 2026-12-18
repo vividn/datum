@@ -599,8 +599,12 @@ impl crate::db::Db {
 
     /// This copy's chain's devices, as its pages list them (da_buol0ko5):
     /// each live member that is no agent's copy, then each agent's standing
-    /// not revoked, by its device key, never an agent's copies.
-    pub fn sync_account_devices(&self) -> crate::error::Result<Vec<Device>> {
+    /// not revoked, by its device key, never an agent's copies; then each of
+    /// `held`, the pages the relays held, that this copy's chain knows
+    /// nothing of (da_q2f4gdiq): a device admitted where this copy has not
+    /// heard yet, which another device's renewal must not drop. One the
+    /// chain holds as gone stays gone.
+    pub fn sync_account_devices(&self, held: &[Device]) -> crate::error::Result<Vec<Device>> {
         let chain = self.sync_chain_served()?;
         let live = chain
             .members
@@ -626,7 +630,15 @@ impl crate::db::Db {
                 label: st.label.clone(),
                 kind: "agent".into(),
             });
-        Ok(live.chain(agents).collect())
+        let mut out: Vec<Device> = live.chain(agents).collect();
+        let known = |id: &str| {
+            chain.members.iter().any(|m| m.endpoint == id)
+                || chain.standings.contains_key(id)
+                || out.iter().any(|d| d.id == id)
+        };
+        let unheard: Vec<Device> = held.iter().filter(|d| !known(&d.id)).cloned().collect();
+        out.extend(unheard);
+        Ok(out)
     }
 }
 

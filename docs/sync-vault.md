@@ -325,7 +325,12 @@ the account.
   and a page is read at sign-in, with the PRF output that derives its key in hand; what a device keeps afterwards is
   the list stored on its pending join. Writing needs the PRF too, so a device that keeps `seal`, a stolen one included,
   cannot rewrite the list. Pages are signed with the record (`sync account --record`, `--renew`, the daemon's daily
-  renewal) and lapse with it. They are a display the account signs; the chain's records stay the authority on who is
+  renewal, and an exchange that admits its copy by the account, below) and lapse with it. A renewal reads the pages
+  the relays hold and keeps each device on them its own chain knows nothing of, so a device's renewal drops none it
+  has not heard of, and one the chain holds as gone stays gone (da_q2f4gdiq). A page no relay answers for refuses
+  the renewal, the relays' copy left standing. Two renewals that both read before either writes still race: the last
+  one's pages stand, and the other device is listed again at its own next renewal. A page past its 1000 bytes spills to the next, up
+  to 255; a record past them refuses in words, naming the most chains it holds. They are a display the account signs; the chain's records stay the authority on who is
   a member. A datum before version 2 reads the record as none.
 - **At sign-in**, datum.day's and `sync login`, each chain joined fetches its pages from the relays at once and keeps
   their devices and the vault's store on its pending join (hidden `sync account --devices`), still at ONE passkey
@@ -362,7 +367,8 @@ the account.
   admits, revokes, invites and seals no one, so no agent is ever admitted this way; an agent holds no passkey, and its
   standing stays a member's (§4.1). It pushes to the `all` epoch its fold accepted, as any writer does, and the full
   members seal it the names key and the epochs at their next push, the names key through a door at its endpoint
-  (§1.7), so it needs the passkey only until then.
+  (§1.7), so it needs the passkey only until then. Admitted, it signs the account's record and pages again, so a
+  device signing in next lists it with no member online (da_q2f4gdiq).
   Revoking a device stops it unless it holds the passkey: an endpoint revoked is never admitted by the account again,
   but the passkey admits a fresh one. Rotating the account stops the rest: a new passkey added as an admin, the old
   one removed. The whole fold then refuses every account admission the old key signed, however it is dated (its

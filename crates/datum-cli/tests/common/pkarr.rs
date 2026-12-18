@@ -15,6 +15,8 @@ pub struct Relay {
     held: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     /// Each request, `GET <name>` or `PUT <name>`, in order.
     pub asked: Arc<Mutex<Vec<String>>>,
+    /// Names whose GET answers 503, as a relay down for them.
+    failing: Arc<Mutex<Vec<String>>>,
 }
 
 impl Relay {
@@ -58,6 +60,9 @@ impl Relay {
                 self.put(&name, body);
                 ("200 OK", Vec::new())
             }
+            _ if self.failing.lock().unwrap().contains(&name) => {
+                ("503 Service Unavailable", Vec::new())
+            }
             _ => match self.held(&name) {
                 Some(b) => ("200 OK", b),
                 None => ("404 Not Found", Vec::new()),
@@ -72,6 +77,15 @@ impl Relay {
 
     pub fn put(&self, name: &str, body: Vec<u8>) {
         self.held.lock().unwrap().insert(name.into(), body);
+    }
+
+    /// Whether a GET of `name` fails (503) from now on.
+    pub fn fail(&self, name: &str, failing: bool) {
+        let mut f = self.failing.lock().unwrap();
+        f.retain(|n| n != name);
+        if failing {
+            f.push(name.into());
+        }
     }
 
     pub fn held(&self, name: &str) -> Option<Vec<u8>> {

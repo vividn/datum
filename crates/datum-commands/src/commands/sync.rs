@@ -18,11 +18,11 @@ use datum_core::migrations::CURRENT_SCHEMA_VERSION;
 use datum_core::time::on_readers_clock;
 use serde_json::{json, Value};
 
-#[cfg(feature = "net")]
-use super::sync_account::login_devices;
 use super::sync_account::{
     account_held, account_joins, keep_devices, listed_words, pages_json, record_body, vault_words,
 };
+#[cfg(feature = "net")]
+use super::sync_account::{held_devices, login_devices};
 use crate::args::{ShowFlag, SyncAdminAct, SyncCommand, SyncFields, SyncFilter};
 use crate::commands::check::{Domain, Issue, Severity, Source};
 use crate::render::colors::{paint, BOLD, GREY_FG};
@@ -961,7 +961,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                     Some(url) => Some(url),
                     None => db.sync_relay()?,
                 };
-                let made = record_body(db, &a, relay, with.as_deref())?;
+                let made = record_body(db, &a, relay, with.as_deref(), &Default::default())?;
                 out["pages"] = made.as_ref().map_or(json!([]), |(_, p)| pages_json(p));
                 out["body"] = made.map(|(body, _)| body).into();
             }
@@ -1666,7 +1666,8 @@ pub(super) fn renew_record(db: &Db, a: &Account) -> Result<String> {
         Ok(url) => Some(url),
         Err(_) => db.sync_relay()?,
     };
-    let Some((body, pages)) = record_body(db, a, relay, held.as_deref())? else {
+    let pages = held_devices(a, held.as_deref()).context("the account's list left as it is")?;
+    let Some((body, pages)) = record_body(db, a, relay, held.as_deref(), &pages)? else {
         return Ok("the account's chain list: no chain of the account's to list".into());
     };
     let unhexed = |h: &str| -> Result<Vec<u8>> {

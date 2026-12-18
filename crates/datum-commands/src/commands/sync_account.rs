@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 use datum_core::db::account;
 use datum_core::db::Db;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 
 #[cfg(feature = "net")]
 use super::sync::relay_record;
@@ -89,12 +90,15 @@ pub(super) fn account_joins(held: &[(String, String)], r: account::Record) -> Re
 /// n0's, and those the record the relay held (`held`, hex) lists besides;
 /// None with no chain to list. It signs, so only with the PRF output. Beside
 /// it, each of those chains' pages of devices (da_buol0ko5), by their pkarr
-/// names, signed as the record is.
+/// names, signed as the record is: this copy's devices and those of the
+/// pages the relays held (`held_pages`, by chain) it has not heard of, so two
+/// devices renewing at once drop neither (da_q2f4gdiq).
 pub(super) fn record_body(
     db: &Db,
     a: &Account,
     relay: Option<String>,
     held: Option<&str>,
+    held_pages: &BTreeMap<String, Vec<account::Device>>,
 ) -> Result<Option<(String, Pages)>> {
     let prf = a.prf.context(ASK_PASSKEY)?;
     let mut devices = Vec::new();
@@ -115,7 +119,8 @@ pub(super) fn record_body(
             }
         };
         if let Some(listed) = here.sync_account_listed(&a.key, &name)? {
-            devices.push((listed.chain.clone(), here.sync_account_devices()?));
+            let held = held_pages.get(&listed.chain).map_or(&[][..], Vec::as_slice);
+            devices.push((listed.chain.clone(), here.sync_account_devices(held)?));
             mine.chains.push(listed);
         }
     }
@@ -177,6 +182,37 @@ pub(super) fn pages_json(pages: &[(String, String)]) -> Value {
         .iter()
         .map(|(name, body)| json!({"name": name, "body": body}))
         .collect()
+}
+
+#[cfg(feature = "net")]
+/// The devices each chain's pages on the relays list, for the chains the
+/// record `held` (hex) names, read with the PRF output as a sign-in reads them:
+/// what a renewal keeps of another device's (da_q2f4gdiq). A page no relay
+/// holds, or that does not open, ends that chain's list there; one no relay
+/// answered for is an error, so the renewal leaves the relays' copy standing
+/// rather than sign a list short of what it could not read (vremya, #2663).
+pub(super) fn held_devices(
+    a: &Account,
+    held: Option<&str>,
+) -> Result<BTreeMap<String, Vec<account::Device>>> {
+    let r = held.and_then(|h| account::open(h, &a.public, &a.seal));
+    let (Some(prf), Some(r)) = (&a.prf, r) else {
+        return Ok(BTreeMap::new());
+    };
+    let mut out = BTreeMap::new();
+    for c in &r.chains {
+        let mut devices = Vec::new();
+        for n in 0..c.pages {
+            let key = account::public(&account::page_key(prf, &c.chain, n));
+            let body = relay_record(&key, 10)
+                .with_context(|| format!("page {n} of the account's devices was not read"))?;
+            let page = body.and_then(|(b, _)| account::open_page(&b, prf, &a.seal, &c.chain, n));
+            let Some(page) = page else { break };
+            devices.extend(page);
+        }
+        out.insert(c.chain.clone(), devices);
+    }
+    Ok(out)
 }
 
 #[cfg(feature = "net")]

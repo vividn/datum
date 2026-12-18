@@ -235,7 +235,24 @@ pub(super) fn status_line(db: &Db) -> Result<Option<String>> {
 #[cfg(feature = "net")]
 pub(super) fn now(db: &Db) -> Result<Option<(String, bool)>> {
     let x = channel::exchange_kept(db, signs()?.as_ref())?;
+    if x.as_ref().is_some_and(|x| x.admitted) {
+        listed(db);
+    }
     Ok(x.map(|x| (x.line(), x.waits.is_empty())))
+}
+
+/// This copy, just admitted by its account, on the account's pages of
+/// devices (da_q2f4gdiq): the record and pages signed again, with what the
+/// relays held, so a device signing in next lists it. Best effort.
+#[cfg(feature = "net")]
+fn listed(db: &Db) {
+    let renewed = super::sync::account()
+        .and_then(|a| a.ok_or_else(|| anyhow!("not signed in")))
+        .and_then(|a| super::sync::renew_record(db, &a));
+    match renewed {
+        Ok(said) => println!("{said}"),
+        Err(e) => eprintln!("⚠ the account's list of devices was not signed again: {e:#}"),
+    }
 }
 
 /// The account key's secret, where this process holds the PRF output: it
@@ -279,6 +296,10 @@ pub(super) fn beside<T>(path: Option<std::path::PathBuf>, run: impl FnOnce() -> 
                 .is_none_or(|(at, v)| at.elapsed() >= every() || *v != vector);
             if due && !super::sync_daemon::in_first_sync(&path) {
                 match channel::exchange_kept(&db, signs().ok().flatten().as_ref()) {
+                    Ok(Some(x)) if x.admitted => {
+                        println!("{} {}", stamp(), x.line());
+                        listed(&db);
+                    }
                     Ok(Some(x)) if x.moved() => println!("{} {}", stamp(), x.line()),
                     Ok(_) => {}
                     Err(e) => eprintln!("{} the vault: {e:#}", stamp()),

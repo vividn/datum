@@ -914,3 +914,135 @@ fn files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     all.sort();
     all
 }
+
+/// da_q2f4gdiq (vividn, 2026-12-17: «You sign, you get the list of devices
+/// from the relay, and then you're in»): the chain's maker offline, two
+/// devices each sign in by passkey alone, read the device list from the
+/// relay and the vault, and admit themselves; each then signs the account's
+/// pages again, so the second lists the first, and a renewal by one that has
+/// not heard of the other drops it not. The maker, back, folds both.
+#[test]
+fn passkey_devices_join_with_the_maker_offline_and_list_each_other() {
+    use crate::common::pkarr;
+    use datum_core::db::{account, chain::account_keys};
+    let relay = pkarr::Relay::start();
+    let (a, b, c) = (Copy::new(), Copy::new(), Copy::new());
+    let run = |who: &Copy, args: &[&str], prf: Option<&str>| {
+        let mut cmd = who.cmd(args);
+        cmd.env("DATUM_SYNC_PKARR", &relay.url)
+            .env("DATUM_SYNC_DIAL_TIMEOUT_S", "1")
+            .stdin(Stdio::null());
+        if let Some(prf) = prf {
+            cmd.env("DATUM_ACCOUNT", prf);
+        }
+        let out = cmd.output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).into_owned();
+        said + &String::from_utf8_lossy(&out.stderr)
+    };
+    signed_in(&a, &["sync", "new-invite"]);
+    a.ok(&["occur", "coffee", "-y"]);
+    let dir = tempfile::tempdir().unwrap();
+    let grant = serde_json::json!({"store": "local", "path": dir.path()}).to_string();
+    a.ok_in(&["sync", "vault", "keep"], &grant);
+    signed_in(&a, &["sync", "vault", "pin"]);
+    run(&a, &["sync"], None);
+    let said = run(&a, &["sync", "account", "--renew"], Some(PRF));
+    assert!(said.contains("re-signed"), "{said}");
+    let chain = json(&a.ok(&["sync", "chain", "list", "--json"]))["chain"].clone();
+    let name = json(&signed_in(&a, &["sync", "account"]))["name"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let hexed = |b: Vec<u8>| data_encoding::HEXLOWER.encode(&b);
+
+    // The devices the relay's pages list, as a sign-in reads them.
+    let keys = account_keys(&[7; 32]);
+    let on_relay = || -> Vec<String> {
+        let body = hexed(relay.held(&name).unwrap());
+        let r = account::open(&body, &account::public(&keys.sign), &keys.seal).unwrap();
+        let c = r.chains.iter().find(|c| c.chain == chain).unwrap();
+        (0..c.pages)
+            .flat_map(|n| {
+                let key = account::public(&account::page_key(&[7; 32], &c.chain, n));
+                let page = hexed(relay.held(&account::z32(&key)).unwrap());
+                account::open_page(&page, &[7; 32], &keys.seal, &c.chain, n).unwrap()
+            })
+            .map(|d| d.id)
+            .collect()
+    };
+    assert_eq!(on_relay(), [a.id()]);
+
+    // A sign-in as datum.day's and `sync login`'s: the record and pages
+    // from the relay, kept on the pending join; then the vault's grant.
+    let sign_in = |who: &Copy| {
+        let about = serde_json::json!({"chain": chain, "from": "your account"}).to_string();
+        who.ok(&["sync", "pending-join", "--hold", "t", "--about", &about]);
+        let body = hexed(relay.held(&name).unwrap());
+        let read = json(&signed_in(who, &["sync", "account", "--read", &body]));
+        let listed = &read["listed"][0];
+        let pages: Vec<_> = (listed["pages"].as_array().unwrap().iter())
+            .map(|n| hexed(relay.held(n.as_str().unwrap()).unwrap()))
+            .collect();
+        let given = serde_json::json!({"chain": chain, "vault": listed["vault"], "pages": pages});
+        signed_in(who, &["sync", "account", "--devices", &given.to_string()]);
+        who.ok_in(&["sync", "vault", "keep"], &grant);
+        let join = json(&who.ok(&["sync", "status", "--json"]))["pending_join"].clone();
+        (join["devices"].as_array().unwrap().iter())
+            .map(|d| d["id"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+
+    // b signs in, admits itself through the vault, and is on the pages.
+    assert_eq!(sign_in(&b), [a.id()]);
+    let said = run(&b, &["sync"], Some(PRF));
+    assert!(b.has("coffee"), "{said}");
+    assert!(said.contains("re-signed"), "{said}");
+    assert_eq!(on_relay(), [a.id(), b.id()]);
+    b.ok(&["occur", "tea", "-y"]);
+    let said = run(&b, &["sync"], Some(PRF));
+    assert!(said.contains("bundle(s) put"), "{said}");
+
+    // c signs in and lists b: the case on live (C's list empty).
+    assert_eq!(sign_in(&c), [a.id(), b.id()]);
+    let said = run(&c, &["sync"], Some(PRF));
+    assert!(c.has("tea") && c.has("coffee"), "{said}");
+    assert_eq!(on_relay(), [a.id(), b.id(), c.id()]);
+    c.ok(&["occur", "juice", "-y"]);
+    run(&c, &["sync"], Some(PRF));
+
+    // b renews, its fold not holding c yet: c stays listed.
+    assert!(!b.has("juice"));
+    let said = run(&b, &["sync", "account", "--renew"], Some(PRF));
+    assert!(said.contains("re-signed"), "{said}");
+    assert_eq!(on_relay(), [a.id(), b.id(), c.id()]);
+
+    // A page no relay answers for leaves the list as the relay holds it,
+    // never signed short of the devices it could not read (vremya, #2663).
+    let page0 = account::page_key(&[7; 32], chain.as_str().unwrap(), 0);
+    let page0 = account::z32(&account::public(&page0));
+    relay.fail(&page0, true);
+    let said = run(&b, &["sync", "account", "--renew"], Some(PRF));
+    assert!(said.contains("left as it is"), "{said}");
+    relay.fail(&page0, false);
+    assert_eq!(on_relay(), [a.id(), b.id(), c.id()]);
+
+    // a, back, folds both admissions and holds both entries.
+    let said = run(&a, &["sync"], None);
+    assert!(a.has("tea") && a.has("juice"), "{said}");
+    let list = json(&a.ok(&["sync", "chain", "list", "--json"]));
+    for who in [&b, &c] {
+        let me = who.id();
+        let m = (list["members"].as_array().unwrap().iter())
+            .find(|m| m["endpoint"] == me.as_str())
+            .unwrap_or_else(|| panic!("{list}"));
+        assert_eq!(
+            (&m["via"], &m["role"]),
+            (&"account".into(), &"writer".into()),
+            "{m}"
+        );
+    }
+    let said = a.ok(&["sync", "check"]);
+    assert!(said.contains("0 errors"), "{said}");
+    run(&a, &["sync", "account", "--renew"], Some(PRF));
+    assert_eq!(on_relay(), [a.id(), b.id(), c.id()]);
+}
