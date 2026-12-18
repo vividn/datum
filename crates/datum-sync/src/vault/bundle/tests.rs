@@ -1622,11 +1622,27 @@ fn an_exchange_says_what_it_waits_on() {
 /// after its pull, the entries stand everywhere.
 #[test]
 fn an_expiry_revoke_waits_for_a_pull_and_cuts_nothing_pushed_before_it() {
+    // The setup must push «coffee» before the expiry, or a member's exchange
+    // past it rightly cuts the session first: a loaded runner gets a longer
+    // window rather than a red (da_37klncor). A longer window is the same
+    // scenario, a push before the expiry and a revoke after it, asserted the
+    // same; only the clock gets room. The cap keeps a runner that never fits
+    // the setup in a window red, not waiting forever.
+    let mut window = 1;
+    while !expiry_revoke_after_push(chrono::Duration::seconds(window)) {
+        window *= 2;
+        assert!(window <= 32, "the setup never ran inside its window");
+    }
+}
+
+/// The scenario above with the standing expiring `window` from its start,
+/// false, having asserted nothing, where the push of «coffee» ended past it.
+fn expiry_revoke_after_push(window: chrono::Duration) -> bool {
     let (_dir, store) = store();
     let v = vault(&store);
     let [a, b] = members();
     let x = db();
-    let expires = chrono::Utc::now() + chrono::Duration::seconds(1);
+    let expires = chrono::Utc::now() + window;
     let standing = json!({
         "type": "standing", "chain": "c1", "device": device(21), "caps": coffee(),
         "label": "agent", "expires": expires.to_rfc3339(),
@@ -1640,7 +1656,10 @@ fn an_expiry_revoke_waits_for_a_pull_and_cuts_nothing_pushed_before_it() {
     on(d21, || v.pull(&x)).unwrap();
     log(&x, "coffee");
     on(d21, || v.push(&x)).unwrap();
-    std::thread::sleep((expires - chrono::Utc::now()).to_std().unwrap_or_default());
+    let Ok(left) = (expires - chrono::Utc::now()).to_std() else {
+        return false;
+    };
+    std::thread::sleep(left);
     std::thread::sleep(std::time::Duration::from_millis(50));
 
     b.sync_end_expired_standings().unwrap();
@@ -1655,4 +1674,5 @@ fn an_expiry_revoke_waits_for_a_pull_and_cuts_nothing_pushed_before_it() {
     };
     assert_eq!((count(&a), count(&b)), (1, 1));
     assert!(has(&a, "coffee") && has(&b, "coffee"));
+    true
 }
