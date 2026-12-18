@@ -982,7 +982,13 @@ meets a restore only as it meets one today, within one sandbox.
    it makes the agent's grant (one Allow), the standing, a key record for the agent's audience sealed to the
    agent's device key (and, for a filtered agent, a first epoch of its own audience), pushes them, and prints the
    code, now holding the grant.
-3. **Restore**, in a sandbox, no device online: `datum sync restore <code>`. It refreshes an access token, reads
+   **Built on the CLI** (da_qnot77ep; datum.day's form is its own bead): the grant is `about.vault` in the code's ticket,
+   as `sync vault keep` takes one, in the clear, since the code already holds the device key that would open a seal;
+   the join link a restore dials with drops it, so no member sees it. Dropbox: one Allow, `files.metadata.read
+   files.content.read` alone for a reader; the device that made the code keeps it (`_meta` `vault_agents`) and its
+   `expel` ends it at Dropbox, until grants travel through the chain. S3: the device's own key; a directory: its path.
+   No names key: the agent's door gives it. A code grows from about 490 characters to about 920 with a Dropbox grant.
+3. **Restore**, in a sandbox, no device online: `datum sync restore <code>`. It keeps the code's grant, refreshes an access token, reads
    `keys/` and opens its key with the code's device key, pulls the newest snapshot of its audience and every bundle
    after it, applies them, and holds the chain, the person's data as its level allows, and every other agent's
    writes it may read. It mints a fresh endpoint and writes its claim, which its own fold admits through its standing,

@@ -118,7 +118,9 @@ person's to act on: leave them.
 **Lead with a sync vault.** No server holds their record: copies sync directly only while two are online at once. If
 they have Dropbox or an S3 bucket, a **sync vault** there is an offline relay for their data, and it stays encrypted:
 what you log waits in it until a device of theirs comes online and takes it, so nothing has to stay open. Ask whether
-they have one (datum.day, **Sync**, **Add Sync Vault**), and if not, offer to walk them through it. Then
+they have one (datum.day, **Sync**, **Add Sync Vault**), and if not, offer to walk them through it. A code they make
+afterwards with `datum sync chain agent` on a computer carries your own grant to the vault: `datum sync restore` keeps
+it, and reads the vault with none of their devices online. With a code that carries none (datum.day's form, as yet),
 connect your copy to the same vault with a grant of its own:
 
 ```bash,no_run
@@ -134,12 +136,12 @@ after the vault carries its keys. One made before the vault was added, or by an 
 key until any device of theirs next syncs with the vault, once. The grant is kept in this database, so a sandbox that
 keeps nothing connects again each session.
 
-**Your restore still needs one of their devices online, once for each fresh copy.** A vault carries data, but a
-member of their chain admits you, over the network: datum.day open in a tab on any device of theirs, or datum running
-on a computer of theirs. With one online it takes seconds; a restore tries for about a minute, and
-`datum --db alex sync` tries again later. This is the one time to ask them to keep a device of theirs online, or to
-connect a sync vault, and only until your restore says it is restored: a tab admits you only while it runs. A copy whose home persists (above) is restored
-once and never asks again; in a sandbox that keeps nothing, every session's restore does.
+**With no vault grant, your restore needs one of their devices online.** A member of their chain then brings you the
+chain over the network: datum.day open in a tab on any device of theirs, or datum running on a computer of theirs.
+With one online it takes seconds; a restore tries for about a minute, and `datum --db alex sync` tries again later.
+This is the one time to ask them to keep a device of theirs online, or to connect a sync vault, and only until your
+restore says it is restored: a tab admits you only while it runs. A copy whose home persists (above) is restored once
+and never asks again; in a sandbox that keeps nothing, every session's restore does.
 
 **A sync floor: one side updates datum.** A new datum can change its data in a way an older one cannot read, and
 then the two refuse to sync until the older updates. The refusal says which: «update datum to sync with <device>: it

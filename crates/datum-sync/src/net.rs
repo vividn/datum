@@ -860,7 +860,9 @@ pub const AGENT: &str = "datum-agent:";
 
 /// The code of the agent whose device secret is `device`, hex (da-bdyor): a
 /// ticket as [`grant_link`] makes, its secret the device's, saying the label
-/// its copies join as, as what, and until when (unix seconds).
+/// its copies join as, as what, until when (unix seconds), and its own
+/// grant to the vault, `vault`.
+#[allow(clippy::too_many_arguments)]
 pub fn agent_code(
     db: &Db,
     device: &str,
@@ -869,12 +871,14 @@ pub fn agent_code(
     fields: Option<Vec<String>>,
     reads: serde_json::Value,
     expires: Option<u64>,
+    vault: Option<serde_json::Value>,
 ) -> Result<String> {
     let mut t = Ticket::decode(&grant_link(db, device, Duration::ZERO)?)?;
     let about = &mut t.about;
     (about.agent, about.role, about.fields) = (Some(label.into()), Some(role.into()), fields);
     about.reads = Some(reads);
     about.expires = expires;
+    about.vault = vault;
     Ok(format!("{AGENT}{}", t.encode()?))
 }
 
@@ -884,6 +888,8 @@ pub struct Agent {
     pub chain: String,
     pub label: Option<String>,
     pub expires: Option<u64>,
+    /// Its own grant to the vault, which a restore keeps.
+    pub vault: Option<serde_json::Value>,
     ticket: Ticket,
 }
 
@@ -907,13 +913,16 @@ impl Agent {
             chain: a.chain.clone().ok_or_else(cut)?,
             label: a.agent.clone(),
             expires: a.expires,
+            vault: a.vault.clone(),
             ticket,
         })
     }
 
     /// The join link a copy redeems carrying `proof`, its own standing claim.
+    /// Its vault grant is the code's alone: the member dialed never sees it.
     pub fn link(mut self, proof: String) -> Result<String> {
         self.ticket.secret = proof;
+        self.ticket.about.vault = None;
         self.ticket.link()
     }
 }

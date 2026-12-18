@@ -18,8 +18,8 @@ use sha2::{Digest, Sha256};
 
 use super::{check_name, private_file, quote, VaultError, VaultStore};
 
-#[cfg(test)]
-pub(crate) mod fake;
+#[cfg(any(test, feature = "test-util"))]
+pub mod fake;
 
 /// The scopes every grant asks for, by name: asked with none, Dropbox adds
 /// `account_info.read` (§3.1).
@@ -31,6 +31,10 @@ pub const SCOPES: &str = "files.metadata.read files.content.read files.content.w
 /// revision before it deletes, and Dropbox's console makes the write scopes
 /// depend on it.
 pub const BACKUP_SCOPES: &str = "files.metadata.read files.content.write";
+
+/// The scopes a reading agent's grant asks for (docs/sync-vault.md §3.3):
+/// it lists and downloads, and puts nothing.
+pub const READ_SCOPES: &str = "files.metadata.read files.content.read";
 
 /// Dropbox's Allow screen.
 pub const AUTHORIZE: &str = "https://www.dropbox.com/oauth2/authorize";

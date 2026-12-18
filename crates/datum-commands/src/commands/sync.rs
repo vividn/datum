@@ -433,6 +433,8 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                             "expelled {who}: its code admits no new session, and its {n} \
                              session(s) sync no more; what they wrote stays"
                         );
+                        #[cfg(feature = "net")]
+                        super::sync_vault::end_agent_grant(db, &device)?;
                         return Ok(());
                     }
                     let m = match (member(&chain, &who), agent_named(&chain, &who)) {

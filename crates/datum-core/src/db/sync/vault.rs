@@ -6,10 +6,12 @@
 //! through the chain, sealed, is a later bead's (docs/sync-vault.md §3.4).
 //! Beside it, `vault_last`, what the last pull and push did, which `sync
 //! status` says (da-zi3ix), and `vault_lapse`, how many pushes a folder's key
-//! record has paused while its chain record never came. And
-//! `vault_described`, whether this copy holds a working grant as its own
-//! `describe` last said it (da_oi2rlnh0), so every member's device list
-//! shows it: written again only when that changes.
+//! record has paused while its chain record never came. `vault_described`,
+//! whether this copy holds a working grant as its own `describe` last said
+//! it (da_oi2rlnh0), so every member's device list shows it: written again
+//! only when that changes. And `vault_agents`, each agent code's own grant
+//! by its device key, kept by the copy that made the code so its expel ends
+//! it (docs/sync-vault.md §4.3 step 2), until grants travel through the chain.
 
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
@@ -21,6 +23,7 @@ const KEY: &str = "vault_store";
 const MORE: &str = "vault_more";
 const LAST: &str = "vault_last";
 const LAPSE: &str = "vault_lapse";
+const AGENTS: &str = "vault_agents";
 const DESCRIBED: &str = "vault_described";
 
 /// A describe's `vault` as every member prints it: `{store, works, at}`
@@ -188,6 +191,25 @@ impl Db {
     /// Keep `v` at `key` in `_meta`.
     pub(crate) fn meta_put(&self, key: &str, v: &Value) -> Result<()> {
         self.meta_set(key, &v.to_string())
+    }
+
+    /// Keep `grant`, the agent `device`'s own grant to the vault, for its expel.
+    pub fn vault_agent_keep(&self, device: &str, grant: &Value) -> Result<()> {
+        let mut all = self
+            .meta_value(AGENTS)?
+            .unwrap_or_else(|| Value::Object(Default::default()));
+        all[device] = grant.clone();
+        self.meta_put(AGENTS, &all)
+    }
+
+    /// The agent `device`'s grant kept here, forgotten as it is taken.
+    pub fn vault_agent_take(&self, device: &str) -> Result<Option<Value>> {
+        let Some(mut all) = self.meta_value(AGENTS)? else {
+            return Ok(None);
+        };
+        let taken = all.as_object_mut().and_then(|m| m.remove(device));
+        self.meta_put(AGENTS, &all)?;
+        Ok(taken)
     }
 
     /// Keep `v` as what the vault's last exchange did (`sync status`).

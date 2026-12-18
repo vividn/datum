@@ -210,6 +210,52 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
     Ok(())
 }
 
+/// The grant an agent's code carries to the vault this copy keeps, if it
+/// keeps one (docs/sync-vault.md §4.3 step 2): a Dropbox grant of its own,
+/// one Allow; this copy's S3 key, which nothing could end alone anyway
+/// (docs/sync-vault.md §3.7); a directory's path. A Dropbox grant is kept here too, by the
+/// agent's `device`, so its expel ends it.
+#[cfg(feature = "net")]
+pub(super) fn agent_grant(db: &Db, device: &str, writes: bool) -> Result<Option<Value>> {
+    let Some(kept) = db.vault_store()? else {
+        return Ok(None);
+    };
+    let keys: &[&str] = match kept["store"].as_str() {
+        Some("dropbox") => {
+            let grant = dropbox::for_agent(&kept, writes)?;
+            if let Some(g) = &grant {
+                db.vault_agent_keep(device, g)?;
+            }
+            return Ok(grant);
+        }
+        Some("s3") => &[
+            "store",
+            "endpoint",
+            "region",
+            "bucket",
+            "prefix",
+            "access_key_id",
+            "secret_access_key",
+        ],
+        Some("local") => &["store", "path"],
+        _ => return Ok(None),
+    };
+    Ok(Some(
+        keys.iter()
+            .map(|k| (k.to_string(), kept[k].clone()))
+            .collect(),
+    ))
+}
+
+/// Ends the agent `device`'s grant, where this copy made its code.
+#[cfg(feature = "net")]
+pub(super) fn end_agent_grant(db: &Db, device: &str) -> Result<()> {
+    match db.vault_agent_take(device)? {
+        Some(g) => dropbox::end(&g),
+        None => Ok(()),
+    }
+}
+
 /// The grant kept to the same store as `kept`, if any: one a vault.
 fn same(db: &Db, kept: &Value) -> Result<Option<Value>> {
     let id = datum_core::db::vault_identity(kept);
@@ -544,23 +590,10 @@ mod dropbox {
         let Some(client_id) = key_of(app_key, std::env::var(APP_KEY).ok(), BUILT_IN) else {
             bail!("no Dropbox app key: --app-key <KEY>, or {APP_KEY} (the key on the app's page at dropbox.com/developers/apps)");
         };
-        let pkce = Pkce::new();
-        let link = dropbox::authorize_url(&client_id, &pkce.challenge, None);
-        let stdin = std::io::stdin();
-        let terminal = stdin.is_terminal();
-        println!("Open this link, sign in to the Dropbox that keeps the vault, and click Allow:\n\n  {link}\n");
-        if terminal {
-            super::super::sync::open_browser(&link);
-        }
-        eprint!("Then paste the code Dropbox shows: ");
-        let mut code = String::new();
-        stdin.lock().read_line(&mut code)?;
-        let code = code.trim();
-        if code.is_empty() {
-            bail!("no code: nothing connected");
-        }
         let hosts = Hosts::from_env()?;
-        let grant = dropbox::exchange(&hosts, &client_id, code, &pkce.verifier, None)?;
+        let Some(grant) = allow(&client_id, dropbox::SCOPES, &hosts)? else {
+            bail!("no code: nothing connected");
+        };
         let store = DropboxStore::new(grant.clone(), hosts.clone());
         store
             .list(None)
@@ -584,6 +617,63 @@ mod dropbox {
         println!("{}", channel::connected(&kept, names));
         super::checked(db, &kept, names);
         end_replaced(before.as_ref(), &kept)
+    }
+
+    /// One Allow for `scopes`: its link, the code Dropbox shows pasted, and
+    /// exchanged by PKCE for an offline grant; none where nothing is pasted.
+    pub(super) fn allow(client_id: &str, scopes: &str, hosts: &Hosts) -> Result<Option<Grant>> {
+        let pkce = Pkce::new();
+        let link = dropbox::authorize_url_for(client_id, &pkce.challenge, None, scopes);
+        let stdin = std::io::stdin();
+        println!("Open this link, sign in to the Dropbox that keeps the vault, and click Allow:\n\n  {link}\n");
+        if stdin.is_terminal() {
+            super::super::sync::open_browser(&link);
+        }
+        eprint!("Then paste the code Dropbox shows: ");
+        let mut code = String::new();
+        stdin.lock().read_line(&mut code)?;
+        let code = code.trim();
+        if code.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(dropbox::exchange(
+            hosts,
+            client_id,
+            code,
+            &pkce.verifier,
+            None,
+        )?))
+    }
+
+    /// An agent's own Dropbox grant (docs/sync-vault.md §4.3 step 2): one
+    /// Allow under the app `kept` is, read-only scopes unless it `writes`.
+    pub(super) fn for_agent(kept: &Value, writes: bool) -> Result<Option<Value>> {
+        let client_id = kept["client_id"].as_str().unwrap_or_default();
+        let scopes = if writes {
+            dropbox::SCOPES
+        } else {
+            dropbox::READ_SCOPES
+        };
+        println!("The agent's code carries a Dropbox grant of its own, so it restores with none of your devices online.");
+        let Some(grant) = allow(client_id, scopes, &Hosts::from_env()?)? else {
+            println!("No code pasted: the agent's code has no grant, and restores only with a member online");
+            return Ok(None);
+        };
+        Ok(Some(grant.to_json()))
+    }
+
+    /// Ends `grant`, an agent's, at Dropbox, saying so.
+    pub(super) fn end(grant: &Value) -> Result<()> {
+        let Some(grant) = Grant::from_json(grant) else {
+            return Ok(());
+        };
+        match DropboxStore::new(grant, Hosts::from_env()?).revoke() {
+            Ok(()) | Err(VaultError::Revoked) => println!("its Dropbox grant is ended"),
+            Err(e) => eprintln!(
+                "⚠ its Dropbox grant could not be ended ({e}): Disconnect in Dropbox's Connected apps ends every grant"
+            ),
+        }
+        Ok(())
     }
 
     /// Ends the grant `before` that `now` replaces, so none is left alive and

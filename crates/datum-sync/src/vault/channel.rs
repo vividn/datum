@@ -664,6 +664,9 @@ fn exchange_one(db: &Db, mut kept: Value, sign: Option<&[u8; 32]>) -> Result<Opt
                 Ok(None) if sign.is_none() && account_joining(db)? => {
                     return waiting(db, PASSKEY).map(Some)
                 }
+                // A restore in no chain waits on its door, which only a full
+                // member's push puts in the folder.
+                Ok(None) if !anchors.is_empty() => return waiting(db, DOOR).map(Some),
                 Ok(None) => return waiting(db, w).map(Some),
                 Err(e) => {
                     note(db, None, Some(&e), None, false)?;
@@ -715,6 +718,11 @@ fn account_joining(db: &Db) -> Result<bool> {
 
 /// The epochs' secrets account doors opened, by epoch: they read, and nothing more.
 type Doors = BTreeMap<String, VaultSecret>;
+
+/// What an agent's restore waits on while the folder holds no door for it.
+#[cfg(feature = "net")]
+const DOOR: &str =
+    "a full member to push this agent's door to the vault (`datum sync` on one of its devices)";
 
 /// What a copy joining by its account waits on before a member admits it.
 #[cfg(feature = "net")]

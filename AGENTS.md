@@ -1069,6 +1069,9 @@ mounts older commands in front and adds their width to `scrollLeft` to hold the 
 A web test that answers a read through `setRunner` after a reload loses to a widget that asks it as it mounts: `readOnly`
 (`sync status`) is asked once a database, and Collect asks on mount. Boot on a `desk` without that widget (da_mn7qoa2c).
 
+A datum-cli test that needs Dropbox runs datum-sync's fake in process (`datum_sync::vault::dropbox::fake::Fake`, the
+`test-util` feature), each copy pointed at it by `DATUM_DROPBOX_API` and `DATUM_DROPBOX_CONTENT`.
+
 A web test that opens a root tab after closing a modal awaits `window.datum.history.settled()` first: the modal's back,
 answered late on a loaded runner, lands the page on the tab before the one just opened (da_pgzu8bj6).
 

@@ -23,9 +23,9 @@ datum --db <name> sync                    # after writing
 ```
 
 Each restore makes a fresh copy of the same device, a session, under one row in the person's grid; sessions retire
-none of each other, so two sandboxes may run at once. With the vault's grant kept first (`datum sync vault keep`), a
-restore needs none of the person's devices online. The
-code's level says what that copy holds:
+none of each other, so two sandboxes may run at once. A code made by `datum sync chain agent` on a device with a sync
+vault connected carries the agent's own grant to it (below), so a restore needs none of the person's devices online.
+The code's level says what that copy holds:
 
 - **full**: every entry, to read and analyze. A reader, or with `--write` a writer.
 - **light**: every spec and alias, the entries of the last `--window` (`1d` by default) and each field's state at its
@@ -47,7 +47,10 @@ agent has it again. Neither kind is ever an admin.
 The code is the agent's identity: whoever holds it is that agent, so keep it secret, out of a repository and out of a
 log. It expires in 30 days unless `--expires` says otherwise (`60d`, `90d`, `6mo`, `1y`, `never`, or any duration;
 the same choices in **Integrate with AI**), and **Remove** on the agent's row of the Sync widget's grid (`datum sync chain expel
-<LABEL>`) revokes it sooner: after either the code admits nothing. An agent never holds admin rights.
+<LABEL>`) revokes it sooner: after either the code admits nothing. An agent never holds admin rights. A code that
+carries a vault grant is a credential to the vault's folder too, and a Dropbox grant outlives the code's expiry: the
+expel ends it, run on the device that made the code. An S3 key it carries is the device's own, ended only at the
+provider.
 
 ## Keep datum's home in persistent storage
 
@@ -69,16 +72,18 @@ next session should print the same.
 No server holds a record: copies sync directly only while two are online at once. If the person has Dropbox or an S3
 bucket, a **sync vault** there is an offline relay for their data, and it stays encrypted: what the agent logs waits
 in it until one of their devices comes online and takes it, so nothing has to stay open. They add it on datum.day
-(**Sync**, **Add Sync Vault**), and the agent's copy connects to the same vault with a grant of its own:
+(**Sync**, **Add Sync Vault**). A code made then by `datum sync chain agent` carries the agent's own grant: for
+Dropbox it shows a link, and the person clicks Allow and pastes the code Dropbox shows (read-only for a reader); for
+S3 it carries the device's key. A restore keeps that grant and reads the vault with none of their devices online.
+With a code that carries none (datum.day's form, as yet), the agent's copy connects with a grant of its own:
 `datum sync vault connect dropbox` (it prints a link; they click Allow and paste the agent the code) or `datum sync
 vault connect s3 --endpoint <URL> --bucket <B> [--prefix <P>] --access-key-id <ID>`, the secret in
 `AWS_SECRET_ACCESS_KEY`. Each `datum sync` then also reads and writes the vault; `datum sync vault` says what it waits
 for. A code made after the vault carries its keys; one made before it, or by an older datum, waits for the vault's key
 until a member's next sync with the vault, once. The grant is kept in the database, so a sandbox that keeps nothing connects again each session.
 
-The vault carries data, not admission: each fresh copy a restore makes is admitted by a member online, datum.day open
-in a tab or datum on a computer of theirs. With one online it takes seconds, and that is the one time datum.day must
-stay open. A copy whose home persists is restored once.
+Each fresh copy a restore makes admits itself through its code's standing, and its person's devices take its writes
+from the vault when they next sync. A copy whose home persists is restored once.
 
 ## A sync floor: one side updates datum
 

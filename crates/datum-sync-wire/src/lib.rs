@@ -550,6 +550,11 @@ pub struct About {
     /// filter's JSON, `{}` for everything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reads: Option<serde_json::Value>,
+    /// An agent's code (docs/sync-vault.md §4.3 step 2): its own grant to the
+    /// chain's vault, as `sync vault keep` takes one, in the clear, since the
+    /// code already holds the agent's device key. Never in a join link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault: Option<serde_json::Value>,
 }
 
 /// A pasted code or link with every whitespace character taken out

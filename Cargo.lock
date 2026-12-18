@@ -552,6 +552,7 @@ dependencies = [
  "datum-commands",
  "datum-core",
  "datum-parse",
+ "datum-sync",
  "datum-sync-wire",
  "datum-test-util",
  "ed25519-dalek",

@@ -79,4 +79,6 @@ blake2 = "0.10"
 libc = { workspace = true }
 # An expelled copy's endpoint, reading the first frame a wipe dial sends it (da-in2vl).
 datum-sync-wire = { path = "../datum-sync-wire" }
+# The Dropbox fake an agent's code restores through (docs/sync-vault.md §4.3).
+datum-sync = { path = "../datum-sync", features = ["test-util"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }

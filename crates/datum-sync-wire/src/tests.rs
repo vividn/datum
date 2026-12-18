@@ -153,6 +153,7 @@ fn kinds() -> Vec<(&'static str, Value, Reads)> {
                     fields: Some(vec!["coffee".into()]),
                     agent: None,
                     reads: None,
+                    vault: None,
                 },
             },
         ),

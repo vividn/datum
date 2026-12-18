@@ -119,15 +119,28 @@ pub(super) fn agent(
     let until = expires.map(|e| e.timestamp() as u64);
     // What its copy is sent, which its code says (da_jevdt48z): `{}` everything.
     let reads = chain::Filter::from_json(&caps).map_or(json!({}), |f| f.to_json());
+    // Its own grant to the vault, so it restores with no device online
+    // (docs/sync-vault.md §4.3 step 2); not under `--json`, whose stdout is
+    // one line, no Allow link.
     #[cfg(feature = "net")]
-    let code = Some(datum_sync::agent_code(
+    let vault = match json_out {
+        true => None,
+        false => super::sync_vault::agent_grant(db, &device, role.writes())?,
+    };
+    #[cfg(feature = "net")]
+    let code = Some(ended_on_failure(
         db,
-        &secret,
-        &label,
-        role.as_str(),
-        fields.clone(),
-        reads.clone(),
-        until,
+        &device,
+        datum_sync::agent_code(
+            db,
+            &secret,
+            &label,
+            role.as_str(),
+            fields.clone(),
+            reads.clone(),
+            until,
+            vault,
+        ),
     )?);
     #[cfg(not(feature = "net"))]
     let code: Option<String> = None;
@@ -143,7 +156,10 @@ pub(super) fn agent(
     // locked chain's record by `sync approve`, from the approve link. An
     // approval refused leaves a secret no standing record names, which
     // admits no one.
-    sign_all(db, vec![record], &chain, admin_key)?;
+    let signed = sign_all(db, vec![record], &chain, admin_key);
+    #[cfg(feature = "net")]
+    let signed = ended_on_failure(db, &device, signed);
+    signed?;
     // The vault's names key and epochs, sealed to the standing now, so the
     // restore's one session carries them (docs/sync-vault.md §1.7).
     db.vault_names_seal_new_holders()?;
@@ -185,6 +201,19 @@ pub(super) fn agent(
     Ok(())
 }
 
+/// `done`, the agent `device`'s grant ended where it failed: no standing
+/// names it, so no expel could end it later. A failed ending is said, and
+/// `done`'s own error returned.
+#[cfg(feature = "net")]
+fn ended_on_failure<T>(db: &Db, device: &str, done: Result<T>) -> Result<T> {
+    if done.is_err() {
+        if let Err(e) = super::sync_vault::end_agent_grant(db, device) {
+            eprintln!("⚠ the agent's vault grant could not be ended: {e:#}");
+        }
+    }
+    done
+}
+
 /// `datum sync restore [<CODE>]`: this install becomes the code's device,
 /// and this database a fresh copy of the agent, joined by its standing
 /// admission and synced at its level. A copy restored already syncs.
@@ -224,6 +253,16 @@ pub(super) fn restore(db: &Db, code: Option<String>) -> Result<()> {
     }
     let device: String = a.device.iter().map(|b| format!("{b:02x}")).collect();
     crate::config::set_device_key(&device)?;
+    // The code's own grant to the vault, kept as `sync vault keep` would.
+    if let Some(mut grant) = a
+        .vault
+        .clone()
+        .filter(|_| db.vault_store().ok().flatten().is_none())
+    {
+        grant["connected"] = chrono::Utc::now().to_rfc3339().into();
+        db.vault_store_keep(&grant)?;
+    }
+    let granted = db.vault_store()?.is_some();
     let _first = super::sync_daemon::first_sync(db)?;
     let proof = db.sync_standing_claim(&a.device, &a.chain)?;
     let label = a.label.clone();
@@ -256,11 +295,15 @@ pub(super) fn restore(db: &Db, code: Option<String>) -> Result<()> {
         // again changes nothing until one datum updates, which its line says.
         bail!("not restored: a sync floor stands between this copy and the chain; update datum as said above");
     } else {
-        println!(
-            "This sandbox keeps nothing: in a fresh one, restore the code again, its vault's grant \
-             kept first (`datum sync vault keep`) to restore with no member online"
-        );
-        println!("{}", not_synced(db.vault_store()?.is_some()));
+        match granted {
+            true => println!("This sandbox keeps nothing: in a fresh one, restore the code again"),
+            false => println!(
+                "This sandbox keeps nothing: in a fresh one, restore the code again. It carries no grant \
+                 to the vault, so it restores only with a member online: its person makes a new code \
+                 with the vault connected"
+            ),
+        }
+        println!("{}", not_synced(granted));
         return Err(NotSynced.into());
     }
     Ok(())

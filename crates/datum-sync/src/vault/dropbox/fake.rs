@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use super::{challenge, Grant, Hosts, SCOPES};
 
-pub(crate) struct Fake {
+pub struct Fake {
     url: String,
     state: Arc<Mutex<State>>,
 }
@@ -23,10 +23,12 @@ struct State {
     minted: u64,
     /// Refresh token → alive.
     grants: HashMap<String, bool>,
+    /// Refresh token → the scopes its Allow asked for.
+    scopes: HashMap<String, String>,
     /// Access token → (its refresh token, expired).
     access: HashMap<String, (String, bool)>,
-    /// Code → its challenge.
-    codes: HashMap<String, String>,
+    /// Code → its challenge and the scopes asked.
+    codes: HashMap<String, (String, String)>,
     refreshes: u64,
     saw_bearer: bool,
     /// Calls left to answer 429.
@@ -36,7 +38,7 @@ struct State {
 const APP: &str = "fake-app";
 
 impl Fake {
-    pub(crate) fn start() -> Fake {
+    pub fn start() -> Fake {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let state = Arc::new(Mutex::new(State::default()));
@@ -49,7 +51,7 @@ impl Fake {
         Fake { url, state }
     }
 
-    pub(crate) fn hosts(&self) -> Hosts {
+    pub fn hosts(&self) -> Hosts {
         Hosts {
             api: self.url.clone(),
             content: self.url.clone(),
@@ -61,7 +63,7 @@ impl Fake {
     }
 
     /// A new grant, as a person's Allow and the code's exchange make one.
-    pub(crate) fn grant(&self) -> Grant {
+    pub fn grant(&self) -> Grant {
         let mut s = self.state();
         let token = s.mint("refresh");
         s.grants.insert(token.clone(), true);
@@ -74,36 +76,47 @@ impl Fake {
     }
 
     /// The person clicks Allow for `challenge`: the code Dropbox shows.
-    pub(crate) fn allow(&self, challenge: &str) -> String {
+    pub fn allow(&self, challenge: &str) -> String {
+        self.allow_for(challenge, SCOPES)
+    }
+
+    /// [`Fake::allow`] on a link asking for `scopes`.
+    pub fn allow_for(&self, challenge: &str, scopes: &str) -> String {
         let mut s = self.state();
         let code = s.mint("code");
-        s.codes.insert(code.clone(), challenge.into());
+        s.codes
+            .insert(code.clone(), (challenge.into(), scopes.into()));
         code
     }
 
+    /// How many grants are alive.
+    pub fn alive(&self) -> usize {
+        self.state().grants.values().filter(|a| **a).count()
+    }
+
     /// Every access token held expires.
-    pub(crate) fn expire_access(&self) {
+    pub fn expire_access(&self) {
         for (_, expired) in self.state().access.values_mut() {
             *expired = true;
         }
     }
 
     /// The person disconnects the app in Dropbox: every grant ends.
-    pub(crate) fn disconnect(&self) {
+    pub fn disconnect(&self) {
         let mut s = self.state();
         s.grants.values_mut().for_each(|alive| *alive = false);
     }
 
     /// The next `n` calls on a token answer 429, asking no wait.
-    pub(crate) fn busy(&self, n: u32) {
+    pub fn busy(&self, n: u32) {
         self.state().busy = n;
     }
 
-    pub(crate) fn refreshes(&self) -> u64 {
+    pub fn refreshes(&self) -> u64 {
         self.state().refreshes
     }
 
-    pub(crate) fn saw_bearer(&self) -> bool {
+    pub fn saw_bearer(&self) -> bool {
         self.state().saw_bearer
     }
 }
@@ -244,6 +257,13 @@ fn answer(req: &Request, s: &mut State) -> (u16, Vec<u8>) {
     if expired {
         return unauthorized("expired_access_token");
     }
+    let writes = s
+        .scopes
+        .get(&refresh)
+        .is_none_or(|sc| sc.contains("files.content.write"));
+    if !writes && ["/2/files/upload", "/2/files/delete_v2"].contains(&req.path.as_str()) {
+        return unauthorized("missing_scope");
+    }
     let arg: Value = match req.headers.get("dropbox-api-arg") {
         Some(a) => serde_json::from_str(a).unwrap_or(Value::Null),
         None => serde_json::from_slice(&req.body).unwrap_or(Value::Null),
@@ -334,7 +354,7 @@ fn token(q: &HashMap<String, String>, s: &mut State) -> (u16, Vec<u8>) {
     }
     let refresh = match get("grant_type") {
         "authorization_code" => {
-            let Some(want) = s.codes.remove(get("code")) else {
+            let Some((want, scopes)) = s.codes.remove(get("code")) else {
                 return js(
                     400,
                     json!({"error": "invalid_grant", "error_description": "code doesn't exist or has expired"}),
@@ -348,6 +368,7 @@ fn token(q: &HashMap<String, String>, s: &mut State) -> (u16, Vec<u8>) {
             }
             let refresh = s.mint("refresh");
             s.grants.insert(refresh.clone(), true);
+            s.scopes.insert(refresh.clone(), scopes);
             Some(refresh)
         }
         "refresh_token" => {
@@ -366,10 +387,10 @@ fn token(q: &HashMap<String, String>, s: &mut State) -> (u16, Vec<u8>) {
         .clone()
         .unwrap_or_else(|| get("refresh_token").into());
     let access = s.mint("access");
-    s.access.insert(access.clone(), (of, false));
+    s.access.insert(access.clone(), (of.clone(), false));
     let mut out = json!({
         "access_token": access, "token_type": "bearer", "expires_in": 14400,
-        "scope": SCOPES, "uid": "1", "account_id": "dbid:fake-account",
+        "scope": s.scopes.get(&of).map_or(SCOPES, String::as_str), "uid": "1", "account_id": "dbid:fake-account",
     });
     if let Some(r) = refresh {
         out["refresh_token"] = r.into();

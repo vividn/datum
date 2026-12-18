@@ -2,7 +2,10 @@
 //! copies that are never online together sync through a directory both
 //! keep as their vault, by `sync run` and bare `datum sync` alone.
 
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
+
+use datum_sync::vault::dropbox::fake::Fake;
 
 use super::*;
 
@@ -571,6 +574,132 @@ fn count(copy: &Copy, field: &str) -> String {
     copy.query(&format!(
         "SELECT COUNT(*) FROM entries WHERE field = '{field}'"
     ))
+}
+
+/// A copy whose Dropbox is `fake`.
+fn on_dropbox(fake: &Fake) -> Copy {
+    let url: &'static str = Box::leak(fake.hosts().api.into_boxed_str());
+    let mut c = Copy::new();
+    c.env.push(("DATUM_DROPBOX_API", url));
+    c.env.push(("DATUM_DROPBOX_CONTENT", url));
+    c.env.push(("DATUM_SYNC_DIAL_TIMEOUT_S", "1"));
+    c
+}
+
+/// `a`'s agent code for `args`, its person clicking Allow on the link it
+/// shows: the code, and the scopes the link asked for.
+fn allowed(a: &Copy, fake: &Fake, args: &[&str]) -> (String, String) {
+    let mut child = a.cmd(args).spawn().unwrap();
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    while !line.contains("/oauth2/authorize?") {
+        line.clear();
+        assert_ne!(out.read_line(&mut line).unwrap(), 0, "no Allow link");
+    }
+    let q = |k: &str| {
+        let v = line.split(&format!("{k}=")).nth(1).unwrap();
+        let v = v.split(['&', '\n']).next().unwrap();
+        v.replace("%20", " ").replace('+', " ")
+    };
+    let code = fake.allow_for(&q("code_challenge"), &q("scope"));
+    writeln!(child.stdin.take().unwrap(), "{code}").unwrap();
+    let mut rest = String::new();
+    out.read_to_string(&mut rest).unwrap();
+    assert!(child.wait().unwrap().success(), "{rest}");
+    let code = rest.lines().find(|l| l.starts_with("datum-agent:"));
+    (code.expect(&rest).to_string(), q("scope"))
+}
+
+/// A fresh sandbox restored from `code` alone, no grant kept first.
+fn restored_alone(fake: &Fake, code: &str) -> Copy {
+    let w = on_dropbox(fake);
+    let out = w.ok(&["sync", "restore", code]);
+    assert!(out.contains("lost with this sandbox"), "{out}");
+    w
+}
+
+/// The code carries the agent's own Dropbox grant (docs/sync-vault.md §4.3
+/// step 2): made by one Allow on the member, which then goes offline, it
+/// restores a fresh sandbox that reads the member's entries and pushes its
+/// own, prompting for nothing; expelling the agent ends that grant at
+/// Dropbox, and the member's own goes on.
+#[test]
+fn a_fresh_agent_restores_from_its_code_alone_through_dropbox() {
+    let fake = Fake::start();
+    let a = on_dropbox(&fake);
+    a.ok(&["occur", "coffee", "-y"]);
+    drop(a.invite(&[]).0);
+    let kept = a.run_in(
+        &["sync", "vault", "keep"],
+        &fake.grant().to_json().to_string(),
+    );
+    assert!(
+        kept.status.success(),
+        "{}",
+        String::from_utf8_lossy(&kept.stderr)
+    );
+    let agent = [
+        "sync", "chain", "agent", "--level", "full", "--write", "--label", "bot",
+    ];
+    let (code, scope) = allowed(&a, &fake, &agent);
+    assert!(scope.contains("files.content.write"), "{scope}");
+    assert_eq!(fake.alive(), 2, "the member's grant and the agent's");
+    exchanges(&a);
+    // `a` is down from here on.
+    let w = restored_alone(&fake, &code);
+    assert!(w.has("coffee"), "it reads the member's entries");
+    w.ok(&["occur", "tea", "-y"]);
+    let said = String::from_utf8_lossy(&w.run(&["sync"]).stdout).into_owned();
+    assert!(!said.contains("0 bundle(s) put"), "{said}");
+    a.run(&["sync"]);
+    assert!(a.has("tea"), "the member holds the agent's write");
+
+    let said = a.ok(&["sync", "chain", "expel", "bot", "--yes"]);
+    assert!(said.contains("its Dropbox grant is ended"), "{said}");
+    assert_eq!(fake.alive(), 1, "the agent's grant alone is ended");
+    exchanges(&a);
+}
+
+/// A reading agent's grant asks Dropbox for read scopes alone: it restores
+/// and reads, and the folder refuses it a put.
+#[test]
+fn a_reading_agents_grant_reads_and_cannot_put() {
+    use datum_sync::vault::dropbox::{DropboxStore, Grant};
+    use datum_sync::vault::VaultStore;
+    let fake = Fake::start();
+    let a = on_dropbox(&fake);
+    a.ok(&["occur", "coffee", "-y"]);
+    drop(a.invite(&[]).0);
+    a.run_in(
+        &["sync", "vault", "keep"],
+        &fake.grant().to_json().to_string(),
+    );
+    let agent = [
+        "sync", "chain", "agent", "--level", "full", "--label", "eye",
+    ];
+    let (code, scope) = allowed(&a, &fake, &agent);
+    assert!(!scope.contains("write"), "{scope}");
+    // Before the member's push the folder holds no door for it, which it
+    // says, and the restore is no success: exit 13, «Not synced yet».
+    let early = on_dropbox(&fake).run(&["sync", "restore", &code]);
+    let said = String::from_utf8_lossy(&early.stdout);
+    assert_eq!(early.status.code(), Some(13), "{said}");
+    assert!(
+        said.contains("a full member to push this agent's door"),
+        "{said}"
+    );
+    assert!(said.contains("Not synced yet"), "{said}");
+    exchanges(&a);
+    let w = restored_alone(&fake, &code);
+    assert!(w.has("coffee"));
+    let grant: serde_json::Value =
+        serde_json::from_str(&w.ok(&["sync", "vault", "grant"])).unwrap();
+    let store = DropboxStore::new(Grant::from_json(&grant).unwrap(), fake.hosts());
+    assert!(store.list(None).is_ok());
+    assert!(
+        store.put_new("x", b"x").is_err(),
+        "a reader's grant puts nothing"
+    );
 }
 
 #[path = "../../../datum-sync/src/vault/onedrive/fake.rs"]
