@@ -35,9 +35,12 @@ test('a sync command whose answer is a secret is named, its flags anywhere (da-o
 		'--db=work sync new-invite --reader',
 		'sync account',
 		'sync --as abc account --record',
-		'sync pending-join'
+		'sync pending-join',
+		'sync vault grant',
+		'sync --db work vault forget',
+		'sync endpoint-key'
 	])
 		assert.equal(answersSecret(line), true, line);
-	for (const line of ['sync status --json', 'sync chain list', 'sync chain invite', 'note diary sync account', 'tail account'])
+	for (const line of ['sync status --json', 'sync chain list', 'sync chain invite', 'sync vault pull', 'note diary sync account', 'tail account'])
 		assert.equal(answersSecret(line), false, line);
 });

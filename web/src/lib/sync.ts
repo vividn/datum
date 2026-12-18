@@ -1590,9 +1590,19 @@ export function maskTicket(line: string): string {
 /**
  * The sync commands whose answer holds a secret (da-odkpz): `chain agent
  * --json` the agent's device key, `new-invite` an invite's, `account` the
- * account's kept key, `pending-join` the ticket it keeps.
+ * account's kept key, `pending-join` the ticket it keeps, `vault grant` and
+ * `vault forget` the vault's kept grant, `endpoint-key` the iroh secret key
+ * (da_3vsg17qw).
  */
-const SECRET_ANSWERS = [['chain', 'agent'], ['new-invite'], ['account'], ['pending-join']];
+const SECRET_ANSWERS = [
+	['chain', 'agent'],
+	['new-invite'],
+	['account'],
+	['pending-join'],
+	['vault', 'grant'],
+	['vault', 'forget'],
+	['endpoint-key']
+];
 
 /**
  * Whether `line` is one of them, its flags and their values anywhere: the
