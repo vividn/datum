@@ -265,18 +265,13 @@ describe('the swipe strip', () => {
 		);
 	});
 
-	// vividn, 2026-10-31 (da-sz4f6), and what follows.
-	test('a tap shows the words in white, they fade, and the tab stays', async () => {
+	// vividn, 2026-12-17 (da_gtzitng3): «Let's remove the "swipe between tabs" message».
+	test('a tap on the strip draws nothing on it, and the tab stays', async () => {
 		await withApp(
 			async ({ page }) => {
 				const strip = await box(page, STRIP);
 				await page.touchscreen.tap(195, strip.y + strip.height / 2);
-				const words = page.locator(`${STRIP} span`);
-				await words.waitFor();
-				assert.ok((await words.textContent()).includes('swipe between tabs'));
-				assert.equal(await words.evaluate((el) => getComputedStyle(el).color), 'rgb(255, 255, 255)');
-				assert.equal(await words.evaluate((el) => getComputedStyle(el).animationName.includes('told-fade')), true, 'nothing fades them');
-				await words.waitFor({ state: 'detached' });
+				assert.equal(await page.locator(STRIP).evaluate((el) => el.childElementCount), 0, 'the strip holds something');
 				assert.equal(await shown(page), 'main', 'a tap moved the tab');
 			},
 			{ ...PHONE, prepare: twoLayouts }

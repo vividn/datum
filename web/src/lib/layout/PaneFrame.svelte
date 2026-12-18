@@ -284,8 +284,6 @@
 	const AGAIN_MS = 1000;
 	/** The most a tab gives past the end of its tabs, however far the finger goes. */
 	const GIVE_PX = 120;
-	/** How long a tap on the swipe strip keeps its words up, their fade included. */
-	const TOLD_MS = 3000;
 	/**
 	 * How far down the swipe strip a finger goes before a lift syncs, read
 	 * from the room under the strip as the pull begins (`pullLine`): 80 where
@@ -635,9 +633,6 @@
 	const axis = $derived(vertical ? 'y' : 'x');
 	/** The strip at the page's foot: where a finger is, and there are tabs to swipe to. */
 	const stripped = $derived(root && swipes && $badge > ROW);
-	/** A tap on the strip, counted so another restarts the fade; 0 while its words are gone. */
-	let told = $state(0);
-	let telling: ReturnType<typeof setTimeout> | undefined;
 	/** How far down the strip the finger has pulled. */
 	let pulled = $state(0);
 	/** How far this pull has to go. */
@@ -670,12 +665,6 @@
 		const foot = Math.max(0, parseFloat(style.getPropertyValue('--safe-foot')) - below);
 		const room = innerHeight - strip.getBoundingClientRect().bottom - foot;
 		return Math.max(PULL_LEAST_PX, Math.min(PULL_PX, Math.floor(room) - PULL_SPARE_PX));
-	}
-
-	function tell() {
-		clearTimeout(telling);
-		told++;
-		telling = setTimeout(() => (told = 0), TOLD_MS);
 	}
 
 	const inRange = (index: number) => index >= 0 && index < pane.tabs.length;
@@ -856,7 +845,6 @@
 			pulled = 0;
 			return;
 		}
-		if (was?.state === 'pending' && was.strip) tell();
 		if (!was || was.state !== 'ours') return;
 		event.stopPropagation();
 		const t = event.changedTouches[0];
@@ -1133,9 +1121,8 @@
 		{@render children?.(peek, moves)}
 	</div>
 	{#if stripped}
-		<!-- THE ROUGH PATCH (da-sz4f6). vividn, 2026-10-31: «if you tap on the
-		     rough patch show that in white for a few seconds before fading
-		     away», and the texture is printed on the tab (`worn`). A drag down
+		<!-- THE ROUGH PATCH (da-sz4f6): a tap draws nothing on it since its words
+		     went (da_gtzitng3), and the texture is printed on the tab (`worn`). A drag down
 		     on it syncs at once, 2026-11-05 (da-si4bw): «remove the down to
 		     refresh thing on the rough patch. It's no longer necessary with this
 		     new version button. Instead maybe it can trigger an immediate sync?» -->
@@ -1161,18 +1148,7 @@
 			{@attach (el) => on(el, 'touchmove', onTouchMove, { passive: false })}
 			ontouchend={onTouchEnd}
 			ontouchcancel={cancel}
-		>
-			{#key told}
-				{#if told}
-					<!-- Drawn, not typed: a font's arrow heads are its own size and height. -->
-					<span aria-hidden="true" style:--told="{TOLD_MS}ms">
-						<svg viewBox="0 0 32 8"><path d="M1 4h30M5 1 1 4l4 3" /></svg>
-						swipe between tabs
-						<svg viewBox="0 0 32 8"><path d="M1 4h30M27 1l4 3-4 3" /></svg>
-					</span>
-				{/if}
-			{/key}
-		</div>
+		></div>
 	{/if}
 </section>
 </div>
@@ -1968,7 +1944,8 @@
 	   output section and the bottommost widget be the dedicated intertab
 	   swiping space, we can increase its width slightly maybe x1.3, give it a
 	   textured background like a rough patch, and a dim <---- swipe between
-	   tabs ---->». That space was the page's 0.75rem (`.frame`,
+	   tabs ---->». The words went (da_gtzitng3), vividn, 2026-12-17: «it's less
+	   important to know that now that the tabs are on the bottom». That space was the page's 0.75rem (`.frame`,
 	   routes/+page.svelte), so the strip fills it edge to edge and the root
 	   gives up the rest, `--strip-rise`: a maximized pane stops there too
 	   (Layout.svelte). Over the content, whose padding reaches under it. A
@@ -2000,52 +1977,17 @@
 		bottom: -0.75rem;
 		z-index: 4;
 		height: var(--strip-height);
-		display: grid;
-		place-items: center;
-		overflow: hidden;
 		background: var(--rough), var(--strip-ground);
-		color: white;
-		font-size: 0.78rem;
-		line-height: 1;
-		white-space: nowrap;
 		touch-action: none;
 		transition: background-position var(--slide) ease-out;
 	}
 	.swipe-strip.gripped {
 		transition: none;
 	}
-	/* Held for most of its life and then gone, as the output tab's word is. */
-	.swipe-strip span {
-		display: flex;
-		align-items: center;
-		gap: 0.4em;
-		animation: told-fade var(--told) ease-out forwards;
-	}
-	@keyframes told-fade {
-		0%,
-		70% {
-			opacity: 1;
-		}
-		100% {
-			opacity: 0;
-		}
-	}
 	@media (prefers-reduced-motion: reduce) {
 		.swipe-strip {
 			transition: none;
 		}
-		.swipe-strip span {
-			animation: none;
-		}
-	}
-	.swipe-strip svg {
-		width: 2.5em;
-		height: 0.7em;
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 1;
-		stroke-linecap: round;
-		stroke-linejoin: round;
 	}
 	/* What a pull down on the strip is about to do, over the widget above the
 	   strip since the finger hides what is under it: it grows with the pull,
