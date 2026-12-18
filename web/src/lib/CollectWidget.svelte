@@ -1098,7 +1098,7 @@
 		];
 		return [
 			...($readOnly !== false ? [] : writes.slice(0, 1)),
-			{ name: 'properties', kind: 'show', run: () => (drop(), openFieldPage(b.field)) },
+			{ name: 'properties', kind: 'show', run: () => (drop(), openFieldPage(b.field, b.color)) },
 			...($readOnly !== false ? [] : writes.slice(1)),
 			{ name: 'analyze', kind: 'show', run: () => (drop(), setFieldPill(b.field, b.color), void openPlace('analyze')) }
 		];

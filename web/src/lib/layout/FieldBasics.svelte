@@ -13,7 +13,8 @@
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
 	import { act } from '#lib/act.ts';
-	import { fieldPage, settled, stepped } from '#lib/back.ts';
+	import { settled, stepped } from '#lib/back.ts';
+	import { setFieldPill } from '#lib/bar.ts';
 	import { specShowArgv } from '#lib/calls.ts';
 	import { confirm } from '#lib/confirm.ts';
 	import { defaultColor, type FieldButton } from '#lib/fields.ts';
@@ -70,13 +71,16 @@
 	}
 
 	async function rename(): Promise<void> {
+		// Read now: the rename takes the old name's page, and this with it, before it is done.
+		const tint = button.color;
 		const to = await renameField(field);
 		if (to === null) return;
 		// The rename's dialogs' backs landed first: a close racing them steps back past the field's page.
 		await settled();
 		close();
 		await settled();
-		fieldPage.set(to);
+		// The pill is the Fields page (da_69ufnlrt): on the new name.
+		setFieldPill(to, tint);
 	}
 </script>
 

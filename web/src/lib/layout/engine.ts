@@ -32,7 +32,6 @@ import { conflictsArgv, entriesHistoryArgv, fieldsArgv, grammarArgv, nowArgv, re
 import { listsConflicts, type Conflicted } from '#lib/conflicts.ts';
 import { kindAsked } from '#lib/track.ts';
 import { openField, specOpens } from '#lib/fieldWidget.ts';
-import { fieldPage } from '#lib/back.ts';
 import { openPlace, settledTree } from './shell.js';
 import { FIELDS } from './draft.js';
 import {
@@ -235,15 +234,13 @@ export async function refresh(): Promise<void> {
 }
 
 /**
- * The first listing (da_gb8m39zo): a field pill or a field's page the load put back (the URL's fragment, a locked
+ * The first listing (da_gb8m39zo): a field pill the load put back (the URL's fragment, a locked
  * pill) naming no field this database has, a link from another or a field since deleted, goes quietly.
  */
 let listedOnce = false;
 function known(names: Set<string>): void {
 	const pill = get(fieldPill);
 	if (pill !== null && !names.has(pill)) setFieldPill(null);
-	const paged = get(fieldPage);
-	if (paged !== null && !names.has(paged)) fieldPage.set(null);
 }
 
 /** `now --json`'s active fields; none when it failed, so every field is drawn off rather than lost. */

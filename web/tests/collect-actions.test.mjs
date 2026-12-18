@@ -100,7 +100,8 @@ test('a moment field opened: moment filled, then properties, flag, remark, analy
 		await page.locator('dialog.sheet[open] .sheet-head button.close').click();
 		await page.locator('dialog.sheet[open]').waitFor({ state: 'detached' });
 
-		await openCoffee(page);
+		// The pill «properties» set stays, and it is the Fields page's (da_69ufnlrt): collect is still on coffee.
+		await page.locator(`${ACTS}[data-actions="coffee"]`).waitFor();
 		await page.locator(`${ACTS} [data-action="analyze"]`).click();
 		await cameTo(page, 'analyze');
 		await until(() => page.locator('.prompt-bar .pill.field .label').innerText(), (t) => t === 'coffee');

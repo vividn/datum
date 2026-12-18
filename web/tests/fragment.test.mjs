@@ -68,7 +68,6 @@ test('a fragment naming a field this database lacks drops it quietly and keeps t
 		await page.evaluate(() => window.datum.cursor.set(new Date(Date.now() - 86_400_000)));
 		const pill = await until(() => timePill(page), (t) => t !== null);
 		const held = JSON.parse(decodeURIComponent((await until(() => fragment(page), (h) => h !== '')).slice(1)));
-		held.page = 'nowhere';
 		held.bar.pills.push({ id: 'field', kind: 'field', text: 'nowhere' });
 		const opens = async (hash) => {
 			await page.evaluate((h) => history.replaceState(history.state, '', h), hash);

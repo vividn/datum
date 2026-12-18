@@ -9,9 +9,9 @@
  * never lands on one closed already; an entry landed on anyway (a forward, a tab closed since) is passed over.
  * A database is a page of its own, and goes back as any page does.
  *
- * An entry also holds the bar as it was when it was left (da_ui2o5pfc): its pills, the time cursor they are the
- * face of, and the field whose page the Fields tab has open, which a field picked there opens as a step of its
- * own (`openPage`). A landing puts its entry's back, so a back undoes the selection whole, the pill with its page.
+ * An entry also holds the bar as it was when it was left (da_ui2o5pfc): its pills and the time cursor they are the
+ * face of. The field pill is the field whose page the Fields tab has open (da_69ufnlrt), which a field picked there
+ * sets as a step of its own (`openPage`). A landing puts its entry's back, so a back undoes the selection whole.
  *
  * The bar as it is now is in the URL's #fragment too (da_gb8m39zo), replaced as it changes, never a step of its own,
  * and read once as the page loads, so a reload, a bookmark or a copied link keeps it. The fragment, never the
@@ -24,13 +24,9 @@
 import { browser } from '$app/env';
 import { pushState, replaceState } from '$app/navigation';
 import { page } from '$app/state';
-import { get, writable } from 'svelte/store';
-
-/** The field whose own page the Fields tab has open (FieldPage.svelte), or none: its list. */
-export const fieldPage = writable<string | null>(null);
 
 /** The bar as an entry and the fragment hold it: its pills, and whatever else puts them back. */
-type Bar = { pills: readonly unknown[] };
+type Bar = { pills: readonly { kind?: unknown; text?: unknown }[] };
 /** How the bar is taken and put back, the cursor's (#lib/cursor.ts): this module imports none of it, which imports this. */
 let bar: { take: () => Bar | undefined; put: (held: Bar, loading: boolean) => void } = { take: () => undefined, put: () => {} };
 /** `put` is told `loading` when what it puts is the fragment's at load: there it only fills what storage did not. */
@@ -42,23 +38,22 @@ export function holdsBar<T extends Bar>(take: () => T, put: (held: T, loading: b
 /** What a landing puts back beside its tab. */
 interface Held {
 	bar: Bar | undefined;
-	page: string | null;
 }
-const held = (): Held => ({ bar: bar.take(), page: get(fieldPage) });
+const held = (): Held => ({ bar: bar.take() });
 function restore(h: Held | undefined, loading = false): void {
-	if (!h) return;
-	if (h.bar !== undefined) bar.put(h.bar, loading);
-	fieldPage.set(h.page);
+	if (h?.bar !== undefined) bar.put(h.bar, loading);
 }
+/** The field pill's field: the Fields tab's page. */
+const paged = (): unknown => bar.take()?.pills.find((p) => p.kind === 'field')?.text;
 
-/** The fragment saying `h`: none for a bare bar and no page. */
-const fragment = (h: Held): string => (h.page !== null || h.bar?.pills.length ? `#${encodeURIComponent(JSON.stringify(h))}` : '');
+/** The fragment saying `h`: none for a bare bar. */
+const fragment = (h: Held): string => (h.bar?.pills.length ? `#${encodeURIComponent(JSON.stringify(h))}` : '');
 
 /** What the URL's fragment holds; one that does not parse is none, and the next write replaces it. */
 function fromFragment(): Held | undefined {
 	try {
 		const h = JSON.parse(decodeURIComponent(location.hash.slice(1)));
-		if ((typeof h.page === 'string' || h.page === null) && Array.isArray(h.bar?.pills)) return h;
+		if (Array.isArray(h.bar?.pills)) return h;
 	} catch {
 		// None, or not ours.
 	}
@@ -176,7 +171,6 @@ export function follow(now = false): void {
 	if (now) write();
 	else setTimeout(write, 250);
 }
-if (browser) fieldPage.subscribe(() => follow());
 
 /** `page.state` changed (routes/+layout.svelte): after a traversal, the entry it landed on. */
 export function landed(state: App.PageState): void {
@@ -203,17 +197,17 @@ export const switched = (tab: string, how: 'step' | 'stand'): Promise<void> => {
 	});
 };
 
-/** A field picked in the Fields tab: its page opens, a step, so a back takes it and the pill it sets (da_ui2o5pfc). */
-export function openPage(field: string): void {
+/** A field picked in the Fields tab: `pill` sets its pill, which opens its page, a step, so a back takes both (da_ui2o5pfc). */
+export function openPage(field: string, pill: () => void): void {
 	const left = held();
-	fieldPage.set(field);
+	pill();
 	void queue(() => push({ page: field }, left));
 }
 
-/** The page's own back (‹ Fields): a back where this entry opened it, else the list with nothing to go back over. */
-export const closePage = (): Promise<void> =>
+/** The page's own back (‹ Fields): a back where this entry opened it, else `unpill`, the list with nothing to go back over. */
+export const closePage = (unpill: () => void): Promise<void> =>
 	queue(async () => {
-		if (!entries[at].page || entries[at].page !== get(fieldPage)) return fieldPage.set(null);
+		if (!entries[at].page || entries[at].page !== paged()) return unpill();
 		entries[at].held = held();
 		await step();
 		restore(entries[at].held);

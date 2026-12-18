@@ -75,6 +75,8 @@ test('every field alphabetical, its count and last entry; the line filters and r
 			await button.click();
 			await until(() => fieldNamed(page), (f) => f === 'mood');
 			await back();
+			// Setup left mood's pill, and the pill is the page Fields shows (da_69ufnlrt): its ‹ Fields is the list.
+			await page.locator(`${W} [data-field-page="mood"] .back`).click();
 
 			// A name of no field: manual setup, the name filled in, nothing written.
 			await line.fill('sleep');

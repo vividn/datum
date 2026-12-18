@@ -26,7 +26,8 @@
 	import FieldChip from '#lib/FieldChip.svelte';
 	import { lookOf } from '#lib/fields.ts';
 	import { frecencyArgv, tallyArgv, type Reads } from '#lib/calls.ts';
-	import { closePage, fieldPage, openPage } from '#lib/back.ts';
+	import { closePage, openPage } from '#lib/back.ts';
+	import { fieldPill, setFieldPill } from '#lib/bar.ts';
 	import { openField, previewed } from '#lib/fieldWidget.ts';
 	import { run } from '#lib/run.ts';
 	import { VERBS, verbOfKind, type Example } from '#lib/track.ts';
@@ -63,12 +64,8 @@
 	if (browser) recover();
 
 	let typed = $state('');
-	/** The field whose own page is open (FieldPage.svelte, da_27n2qu6u), or none: the list. A back's, as its pill is (da_ui2o5pfc). */
-	const paged = $derived($fieldPage === null ? undefined : $fields.find((f) => f.field === $fieldPage));
-	// Its field gone (deleted, renamed), the list again, so a field of that name made later does not reopen it.
-	$effect(() => {
-		if ($fieldPage !== null && !paged && $fields.length) $fieldPage = null;
-	});
+	/** The field whose own page is open (FieldPage.svelte, da_27n2qu6u): the field pill's, wherever it was set, or none: the list (da_69ufnlrt). */
+	const paged = $derived($fieldPill === null ? undefined : $fields.find((f) => f.field === $fieldPill));
 	let tallies = $state.raw(new Map<string, Reads['tallyArgv'][number]>());
 	let examples = $state.raw<Example[]>([]);
 	read().then((p) => (examples = p?.examples ?? []));
@@ -145,7 +142,7 @@
 
 <Pane title="fields">
 	{#if paged}
-		{#key paged.field}<FieldPage button={paged} about={counted(paged.field)} {epoch} onback={closePage} />{/key}
+		{#key paged.field}<FieldPage button={paged} about={counted(paged.field)} {epoch} onback={() => closePage(() => setFieldPill(null))} />{/key}
 	{:else}
 		<div class="fields">
 			{#if !q}
@@ -180,9 +177,9 @@
 				<div class="entries" class:pills style:zoom>
 					{#each mine as f (f.field)}
 						{#if pills}
-							<FieldChip button={f} look={lookOf(f)} kind="show" title={about(f.field, f.shape.kind)} onclick={() => openPage(f.field)} />
+							<FieldChip button={f} look={lookOf(f)} kind="show" title={about(f.field, f.shape.kind)} onclick={() => openPage(f.field, () => setFieldPill(f.field, f.color))} />
 						{:else}
-							<button type="button" class="row" use:act={'show'} data-field={f.field} onclick={() => openPage(f.field)}>
+							<button type="button" class="row" use:act={'show'} data-field={f.field} onclick={() => openPage(f.field, () => setFieldPill(f.field, f.color))}>
 								<span class="dot glyph" style:color={f.color}><Mark glyph={f.glyph ?? ''} stripes={f.stripes} /></span>
 								<span><span class="name">{f.field}</span><span class="about">{about(f.field, f.shape.kind)}</span></span>
 							</button>

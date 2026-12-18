@@ -17,18 +17,16 @@
 	Collect logs (`pressArgv`: a moment's moment, on/off's toggle) is larger still, filled, on a row of its own. A
 	change's is «change», which opens its list of states (ChangeList.svelte, da_b3t3m5cp).
 
-	Its field is the bar's field pill while it is open, which is what filters the tail and what Analyze
-	opens on. A press logs with the bar's pills, as a collect press does (`pressWithPills`).
+	Its field is the bar's field pill (da_69ufnlrt): the pill set anywhere opens it, and taken away closes it.
+	The pill filters the tail and is what Analyze opens on. A press logs with the bar's pills, as a collect press does (`pressWithPills`).
 -->
 <script lang="ts">
-	import { onDestroy, untrack } from 'svelte';
-	import { get } from 'svelte/store';
 	import CliPane from '#lib/CliPane.svelte';
 	import EntrySheet from '#lib/EntrySheet.svelte';
 	import Mark from '#lib/Mark.svelte';
 	import Sheet from '#lib/Sheet.svelte';
 	import { act, type ActKind } from '#lib/act.ts';
-	import { fieldPill, pills, selected, setFieldPill } from '#lib/bar.ts';
+	import { pills, selected, setFieldPill } from '#lib/bar.ts';
 	import { aliasesArgv } from '#lib/calls.ts';
 	import { ICONS, type Alias } from '#lib/commands.ts';
 	import { entryActs } from '#lib/entryActs.ts';
@@ -49,9 +47,6 @@
 
 	const field = $derived(button.field);
 	const kind = $derived(button.shape.kind);
-	const mine = untrack(() => button);
-	setFieldPill(mine.field, mine.color);
-	onDestroy(() => get(fieldPill) === mine.field && setFieldPill(null));
 
 	/** The kind as the CLI draws it (VERBS), and the basics its symbol's square opens (da_b6sqpx7k). */
 	const shape = $derived(verbOfKind(kind) ?? VERBS[0]);
