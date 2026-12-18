@@ -962,6 +962,9 @@ laid out the same way.
   widget has read (`offers`, `layout/options.ts`), a field set's words
   switches that keep the submenu open. Time is the lived wall clock, as
   below.
+- A widget asks for a series in ONE run, never a run a point: each run is a WASI process, ~20 ms on a desktop
+  and several times that on a phone, so the analyze widget's sixty `stats` a bin took 1.3 s where one
+  `stats F --bin day --since D --json` takes 0.13 s (da_7bltkksx). Missing a flag for that, add it to the CLI.
 - Every tab stays mounted and takes the epoch, a root tab behind a second after the page settles (`lag`,
   Layout.svelte), so a widget whose reads are many (analyze: a `stats` a bin) waits for `tab-shown`, the
   store TabBody.svelte sets, true while its tab and every one around it is in front (da_xz5pu22k).

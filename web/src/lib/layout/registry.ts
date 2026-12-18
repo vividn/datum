@@ -682,7 +682,7 @@ It reads each field's entries with \`tail F --json\`.`,
 		legible: { width: 200, height: 120 }
 	},
 	// The analyze widget (da_xz5pu22k), the Analyze tab's: one field's count and
-	// hours a bin, from `stats` a bin. Its controls are its own, moved through
+	// hours a bin, from one `stats --bin` (da_7bltkksx). Its controls are its own, moved through
 	// `onchange` as the stats widget's chips are: this session's until saved.
 	analyze: {
 		meta: meta('analyze', 'analyze', { ...DEFAULT_ANALYZE }),
@@ -696,7 +696,7 @@ It reads each field's entries with \`tail F --json\`.`,
 - **last**: how many bars.
 - **mean of**: the line, each bar's mean with the ones before it, as many as chosen; **none** draws no line.
 
-The first chart counts the field's entries. The second, for a field that takes time, is its hours, stacked a state. Each bar is one \`stats F --since D --until D --json\`.`,
+The first chart counts the field's entries. The second, for a field that takes time, is its hours, stacked a state. Every bar is from one \`stats F --bin day --since D --json\`.`,
 		props: (settings) => ({ settings: analyzeSettings(settings) }),
 		onChange: (_, settings) => settings as Record<string, unknown>,
 		tour: [

@@ -1858,3 +1858,72 @@ fn a_window_up_to_now_counts_an_entry_at_exactly_now() {
         assert_eq!(count(Some(period)).total_count, 2, "{period:?}");
     }
 }
+
+// ─── `--bin`: the window cut into bins, one read (da_7bltkksx) ──────────────
+
+/// The Analyze tab's chart in one run: a row a day, week or month, each the
+/// same rollup `--since D --until D` gives that bin alone.
+#[test]
+fn bin_cuts_the_window_into_days_weeks_and_months() {
+    let tmp = tempfile::tempdir().unwrap();
+    for d in ["2026-01-30", "2026-01-31", "2026-02-02"] {
+        datum(tmp.path(), &["start", "work", "-d", d, "-t", "09:00"]);
+        datum(tmp.path(), &["stop", "work", "-d", d, "-t", "11:00"]);
+    }
+    let bins = |bin: &str, since: &str, until: &str| -> Vec<(String, i64, i64)> {
+        let out = datum(
+            tmp.path(),
+            &[
+                "stats", "work", "--bin", bin, "--since", since, "--until", until, "--json",
+            ],
+        );
+        let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+        json["bins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| {
+                (
+                    b["since"].as_str().unwrap().to_string(),
+                    b["count"].as_i64().unwrap(),
+                    b["tracked_duration_seconds"].as_i64().unwrap(),
+                )
+            })
+            .collect()
+    };
+    let day = |d: &str, n: i64, h: i64| (d.to_string(), n, h * 3600);
+    assert_eq!(
+        bins("day", "2026-01-30", "2026-02-02"),
+        [
+            day("2026-01-30", 2, 2),
+            day("2026-01-31", 2, 2),
+            day("2026-02-01", 0, 0),
+            day("2026-02-02", 2, 2)
+        ]
+    );
+    // 2026-01-26 is a Monday; the first bin opens at the window's start.
+    assert_eq!(
+        bins("week", "2026-01-28", "2026-02-08"),
+        [day("2026-01-28", 4, 4), day("2026-02-02", 2, 2)]
+    );
+    assert_eq!(
+        bins("month", "2026-01-01", "2026-02-28"),
+        [day("2026-01-01", 4, 4), day("2026-02-01", 2, 2)]
+    );
+    // Each bin is what the window of that bin alone says.
+    let alone: serde_json::Value = serde_json::from_str(&datum(
+        tmp.path(),
+        &[
+            "stats",
+            "work",
+            "--since",
+            "2026-01-31",
+            "--until",
+            "2026-01-31",
+            "--json",
+        ],
+    ))
+    .unwrap();
+    assert_eq!(alone["total_count"], 2);
+    assert_eq!(alone["tracked_duration_seconds"], 7200);
+}

@@ -192,6 +192,10 @@ fn stats_args_registry() -> Vec<LiftedSpec<StatsArgs>> {
             Ok(())
         },
     ));
+    r.push(local_value(None, Some("bin"), |p: &mut StatsArgs, v| {
+        p.bin = Some(v.to_string());
+        Ok(())
+    }));
     r.push(local_switch(
         None,
         Some("include-false"),

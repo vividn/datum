@@ -2010,6 +2010,9 @@ pub struct StatsArgs {
     /// `--group-by client`: the field's rollup split by the client that
     /// wrote it, the key `count --group-by` takes (da-z99wr).
     pub group_by: Option<String>,
+    /// `--bin day|week|month`: the window cut into bins, a row each, from
+    /// one read of the field (da_7bltkksx).
+    pub bin: Option<String>,
     /// Compute every day from the entries, past the per-day cache
     /// (da-n7tp2). No flag sets it: `datum check stats` and the tests do,
     /// to hold the cache to the record.

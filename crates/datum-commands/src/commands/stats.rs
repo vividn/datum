@@ -936,6 +936,11 @@ pub fn stats(args: StatsArgs, db: &Db) -> Result<()> {
     if !args.pool.is_empty() && args.group_by.is_some() {
         bail!("stats --group-by client takes one field");
     }
+    if args.bin.is_some()
+        && (args.selector.is_none() || args.group_by.is_some() || !args.pool.is_empty())
+    {
+        bail!("stats --bin takes one field");
+    }
     if args.selector.is_none() || args.group_by.is_some() || !args.pool.is_empty() {
         let all = match &args.group_by {
             None if !args.pool.is_empty() => compute_pooled(&args, db)?,
@@ -958,6 +963,20 @@ pub fn stats(args: StatsArgs, db: &Db) -> Result<()> {
         }
         return Ok(());
     }
+    if let Some(bin) = &args.bin {
+        let bins = compute_bins(&args, db, bin)?;
+        match args.show {
+            ShowFlag::None => {}
+            ShowFlag::Json => print!("{}", render_bins_json(&args, bin, &bins)),
+            ShowFlag::All => print!(
+                "{}{}",
+                clip_lines(&render_bins_text(&bins)),
+                render_bins_json(&args, bin, &bins)
+            ),
+            _ => print!("{}", clip_lines(&render_bins_text(&bins))),
+        }
+        return Ok(());
+    }
     let result = compute_stats(&args, db)?;
     match args.show {
         ShowFlag::None => {}
@@ -970,6 +989,82 @@ pub fn stats(args: StatsArgs, db: &Db) -> Result<()> {
         _ => print!("{}", clip_lines(&render_text(&result))),
     }
     Ok(())
+}
+
+/// `stats F --bin day|week|month` (da_7bltkksx): the window cut into local
+/// days, weeks (from the configured week start) or calendar months, each a
+/// rollup of the one timeline read for the window, so a chart of sixty bins
+/// is one process and one read, not sixty. The first bin opens at the
+/// window's start, the last closes at its end.
+fn compute_bins(args: &StatsArgs, db: &Db, bin: &str) -> Result<Vec<(NaiveDate, StatsResult)>> {
+    let field = args.selector.as_deref().unwrap_or_default();
+    if field.contains(':') {
+        bail!("stats --bin takes a field, not a field:state");
+    }
+    let (start, end, zones) = resolve_window(args, db, Duration::zero())?;
+    let start = start.context("stats --bin needs a start: --since DATE")?;
+    let week_start = resolve_week_start()?;
+    let next = |d: NaiveDate| -> Result<NaiveDate> {
+        Ok(match bin {
+            "day" => d + Duration::days(1),
+            "week" => week_open(d, week_start) + Duration::days(7),
+            "month" if d.month() == 12 => first_of_month(d.year() + 1, 1)?,
+            "month" => first_of_month(d.year(), d.month() + 1)?,
+            other => bail!("stats --bin is day, week or month, not '{other}'"),
+        })
+    };
+    let timeline = load_timeline(field, db, Some(start), end)?;
+    let mut bins = Vec::new();
+    let mut date = local_date_at(&zones, start);
+    let mut from = start;
+    while from < end {
+        let to = midnight(&zones, next(date)?).min(end);
+        bins.push((date, rollup(field, None, args, &timeline, Some(from), to)));
+        date = local_date_at(&zones, to);
+        from = to;
+    }
+    Ok(bins)
+}
+
+fn render_bins_json(args: &StatsArgs, bin: &str, bins: &[(NaiveDate, StatsResult)]) -> String {
+    let rows: Vec<JsonValue> = bins
+        .iter()
+        .map(|(date, r)| {
+            let states: Vec<JsonValue> = r
+                .states
+                .iter()
+                .map(|s| {
+                    serde_json::json!({
+                        "state": s.state,
+                        "count": s.count,
+                        "duration_seconds": s.duration_seconds,
+                    })
+                })
+                .collect();
+            serde_json::json!({
+                "since": date.to_string(),
+                "count": r.total_count,
+                "tracked_duration_seconds": r.tracked_duration_seconds,
+                "states": states,
+            })
+        })
+        .collect();
+    format!(
+        "{}\n",
+        serde_json::json!({ "field": args.selector, "bin": bin, "bins": rows })
+    )
+}
+
+fn render_bins_text(bins: &[(NaiveDate, StatsResult)]) -> String {
+    bins.iter()
+        .map(|(date, r)| {
+            format!(
+                "{date}  {:>5}  {}\n",
+                r.total_count,
+                format_dur(r.tracked_duration_seconds)
+            )
+        })
+        .collect()
 }
 
 // ─── Window resolution ─────────────────────────────────────────────────────

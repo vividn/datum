@@ -4,13 +4,12 @@
 // vividn, 2026-12-15: «I'd love to be able to see a graph of frequency and
 // duration with configurable time bin averages or whatever».
 //
-// Nothing here counts or measures: each bin is one `datum stats F --since
-// D --until D' --json`, the CLI's count and the CLI's seconds in each
-// state, which its per-day cache answers for whole days. This only lays the
-// bins out and averages what came back.
+// Nothing here counts or measures: the bins are one `datum stats F --bin B
+// --since D --json` (da_7bltkksx), the CLI's count and the CLI's seconds in
+// each state a bin, from one read of the field. This only lays the window
+// out and averages what came back.
 
 import { bucketOf, type Bucket } from './chart.js';
-import type { FieldStats } from './stats.js';
 
 export type Bin = Bucket;
 
@@ -65,23 +64,31 @@ export const binLabel = (x: number, bin: Bin): string =>
 		...(bin === 'month' ? { month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' })
 	});
 
-export const spanArgv = (field: string, s: Span): string[] => ['stats', field, '--since', s.since, '--until', s.until, '--json'];
+/** One run for every bin: from the first span's first day to now. */
+export const binsArgv = (field: string, bin: Bin, spans: Span[]): string[] => ['stats', field, '--bin', bin, '--since', spans[0].since, '--json'];
 
-/** What a bin's `stats` came to: its entries, and its seconds in each state. */
+/** What a bin came to: its entries, and its seconds in each state. */
 export interface Tally {
 	x: number;
 	count: number;
 	seconds: Record<string, number>;
 }
 
+/** `stats --bin --json`'s rows. */
+export interface StatsBins {
+	bins: { since: string; count: number; states: { state: string; count: number; duration_seconds: number }[] }[];
+}
+
 /** The states that took time: the stopped and untracked ones, and the statuses, are the gaps between, not time spent. */
 const SPENT = (state: string) => !['false', 'null', 'IGNORED', 'TRACKED'].includes(state);
 
-export const tallyOf = (x: number, s: FieldStats | null): Tally => ({
-	x,
-	count: s?.total_count ?? 0,
-	seconds: Object.fromEntries((s?.states ?? []).filter((t) => SPENT(t.state) && t.duration_seconds > 0).map((t) => [t.state, t.duration_seconds]))
-});
+/** Each bin as the chart draws it, its x the lived day number it starts on. */
+export const talliesOf = (s: StatsBins): Tally[] =>
+	s.bins.map((b) => ({
+		x: Date.parse(`${b.since}T00:00Z`) / 86_400_000,
+		count: b.count,
+		seconds: Object.fromEntries(b.states.filter((t) => SPENT(t.state) && t.duration_seconds > 0).map((t) => [t.state, t.duration_seconds]))
+	}));
 
 /** Each value's mean with the `width − 1` before it; null until there are that many. */
 export const trailingMean = (ys: number[], width: number): (number | null)[] =>

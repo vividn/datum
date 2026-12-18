@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { resolveLibAsSource } from './support/libhook.mjs';
 
 resolveLibAsSource();
-const { spansOf, tallyOf, trailingMean } = await import('../src/lib/analyze.ts');
+const { spansOf, talliesOf, trailingMean } = await import('../src/lib/analyze.ts');
 
 /** A date as the lived day number the widget counts in. */
 const day = (iso) => Date.parse(`${iso}T00:00Z`) / 86_400_000;
@@ -41,7 +41,9 @@ test('week bins run Monday to Sunday', () => {
 });
 
 test('a bin’s hours leave out the gaps and the statuses', () => {
-	const states = ['false', 'null', 'IGNORED', 'TRACKED', 'happy', 'sad'].map((state, i) => ({ state, count: 1, duration_seconds: 60 * (i + 1), ratio: null }));
-	assert.deepEqual(tallyOf(5, { total_count: 6, states }), { x: 5, count: 6, seconds: { happy: 300, sad: 360 } });
-	assert.deepEqual(tallyOf(5, null), { x: 5, count: 0, seconds: {} });
+	const states = ['false', 'null', 'IGNORED', 'TRACKED', 'happy', 'sad'].map((state, i) => ({ state, count: 1, duration_seconds: 60 * (i + 1) }));
+	assert.deepEqual(talliesOf({ bins: [{ since: '2026-12-15', count: 6, states }, { since: '2026-12-16', count: 0, states: [] }] }), [
+		{ x: day('2026-12-15'), count: 6, seconds: { happy: 300, sad: 360 } },
+		{ x: day('2026-12-16'), count: 0, seconds: {} }
+	]);
 });
