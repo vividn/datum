@@ -491,6 +491,11 @@ export const dropHids = (gone: string[]): void => {
  */
 export const commandsOpen = writable(false);
 
+/** What the bar's undo says while a press found its command changed elsewhere (Prompt.svelte). */
+export const REFUSED_UNDO = 'cannot undo: changed elsewhere';
+/** That press, said over the bar as a notice: a title is never seen on a touch screen (da_sp2xvnjm). */
+export const undoRefused = writable(false);
+
 /**
  * The commands of the setup widget in front holding a field, the first its
  * primary, and its `undo` (the form's own); null with none. A copy of the

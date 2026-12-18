@@ -103,7 +103,7 @@
 	import CliEntry from '#lib/CliEntry.svelte';
 	import { clearScrollback, cli, stepped, type Command } from '#lib/cliStore.ts';
 	import { parseEcho } from '#lib/echo.ts';
-	import { ACTION_MS, ERROR_MS, commandsOpen, focusLine, marks, peel, pills, prefill, text } from '#lib/bar.ts';
+	import { ACTION_MS, ERROR_MS, REFUSED_UNDO, commandsOpen, focusLine, marks, peel, pills, prefill, text, undoRefused } from '#lib/bar.ts';
 	import CommandPane from '#lib/layout/CommandPane.svelte';
 	import { epoch } from '#lib/layout/engine.ts';
 	import { progress } from '#lib/dbio.ts';
@@ -679,6 +679,8 @@
 	     nothing to a reader who has not been told what it means (da-lkhwp). -->
 	{#if degraded}
 		<p class="unsaved" role="alert">{$storageSentence}</p>
+	{:else if $undoRefused}
+		<p class="moved undo-refused" role="status">{REFUSED_UNDO}</p>
 	{:else if moved}
 		<p class="moved" role="status">{MOVED_SENTENCE}</p>
 	{/if}

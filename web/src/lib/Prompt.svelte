@@ -130,7 +130,9 @@
 		spent,
 		submitLine,
 		text,
-		unfixed
+		unfixed,
+		REFUSED_UNDO,
+		undoRefused
 	} from '#lib/bar.ts';
 	import { argumentsOf, isLength, roleOf, saysKey, valuedFlags } from '#lib/commands.ts';
 	import LengthArrow from '#lib/LengthArrow.svelte';
@@ -167,6 +169,11 @@
 	});
 	/** A press found it changed elsewhere: the button says so a while, where it stood. */
 	let refused: Command | null = $state.raw(null);
+	$effect(() => {
+		if (widget) return;
+		undoRefused.set(!!refused);
+		return () => undoRefused.set(false);
+	});
 	const undoing = $derived(!widget && !$text && !$pills.length && $output && !$commandsOpen && (live || (!!newest && refused === newest)));
 
 	async function undo(): Promise<void> {
@@ -670,10 +677,10 @@
 			type="button"
 			class="send bar-undo"
 			use:act={'run'}
-			title={refused ? 'cannot undo: changed elsewhere' : 'undo the last command'}
+			title={refused ? REFUSED_UNDO : 'undo the last command'}
 			aria-disabled={!!refused}
 			onmousedown={(event) => event.preventDefault()}
-			onclick={undo}><UndoIcon /> <span class="word">{refused ? 'cannot undo: changed elsewhere' : 'undo'}</span></button
+			onclick={undo}><UndoIcon /> <span class="word">{refused ? REFUSED_UNDO : 'undo'}</span></button
 		>
 	{:else if $text || $pills.length}
 		<button

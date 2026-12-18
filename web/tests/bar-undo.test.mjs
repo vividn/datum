@@ -11,6 +11,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp } from './support/app.mjs';
 import { withBarShut } from './support/layout.mjs';
+import { unfold } from './support/bar.mjs';
 
 before(startApp);
 after(stopApp);
@@ -84,4 +85,28 @@ describe('the bar’s undo', () => {
 			assert.equal(await page.locator(UNDO).count(), 0, 'an undo after tail');
 		});
 	});
+
+	// A refused undo says why where a touch screen sees it, not in a title alone: a notice over the
+	// bar, on a phone, where the button is its icon alone, and on a desktop alike (da_sp2xvnjm).
+	for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }])
+		test(`at ${viewport.width}px, a press on a refused undo says so over the bar`, async () => {
+			await onSeam(async (app) => {
+				const { page } = app;
+				await page.setViewportSize(viewport);
+				try {
+					await app.submit(`occur barrefused${viewport.width} -y -t 12:00 cups=2`);
+					const [{ hid }] = JSON.parse((await app.run(['tail', `barrefused${viewport.width}`, '--json'])).stdout).rows;
+					await app.run(['update', hid, 'cups=3']);
+					await unfold(page);
+					await page.locator(UNDO).click();
+					const told = page.locator('.prompt-bar .undo-refused');
+					await told.waitFor();
+					assert.equal(await told.innerText(), 'cannot undo: changed elsewhere');
+					assert.equal(await page.locator(UNDO).getAttribute('aria-disabled'), 'true');
+					await told.waitFor({ state: 'detached' });
+				} finally {
+					await page.setViewportSize({ width: 1280, height: 900 });
+				}
+			});
+		});
 });
