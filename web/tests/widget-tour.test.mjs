@@ -66,6 +66,20 @@ const onScreen = (page, kind, at) =>
 		[kind, at]
 	);
 
+/** Where the page stands, for a wait that failed: the root tabs, the one in front, and each widget's host and its tab. */
+const standing = (page) =>
+	page.evaluate(() => {
+		const { tabs, active } = window.datum.layout.current().root;
+		const hosts = [...document.querySelectorAll('.host[data-widget]')].map(
+			(h) => {
+				const max = h.querySelector(':scope > section > button.maximize')?.getBoundingClientRect();
+				const at = !h.querySelector(':scope > section') ? ' (no section)' : max ? ` (maximize ${max.width}x${max.height})` : ' (no maximize)';
+				return `${h.dataset.widget}${at}${h.closest('.tab-body.behind') ? ' behind' : ''}`;
+			}
+		);
+		return `root tabs ${tabs.map((t) => t.layout).join(', ')}, in front ${tabs[active]?.layout}; hosts ${hosts.join(', ')}; ${location.href}`;
+	});
+
 /** Do what a stop invites, at the middle of its element. */
 async function act(page, how, { x, y }) {
 	if (how === 'tap') return page.mouse.click(x, y);
@@ -150,14 +164,22 @@ describe('a widget\'s tour', () => {
 		const alone = guided().filter((kind) => kind !== 'kit');
 		await shared.solo(async (app) => {
 			const { page } = app;
+			const warned = [];
+			page.on('console', (m) => m.type() === 'warning' && warned.push(m.text()));
 			await seedLines(app, SEED);
 			const logged = (await app.allEntries()).length;
 			for (const kind of alone) {
+				// Every closed modal's back landed, the docs' and whatever the last Escape closed: one a loaded browser
+				// answers late takes the page back to where it went, over the tab opened next (da_pgzu8bj6).
+				await page.evaluate(() => window.datum.history.settled());
 				await page.evaluate((name) => window.datum.shell.open(name), LAYOUT[kind] ?? kind);
-				await frameOf(page, kind).locator('> button.maximize').waitFor();
 				// Drawn from its answer, and at rest: a step on a part its data draws is in the tour once that has
 				// landed, and the maximize the menu opens from is pressed where it stands, not mid-slide (da_9qrpxinb).
-				await rested(page, frameOf(page, kind), { app });
+				await frameOf(page, kind)
+					.locator('> button.maximize')
+					.waitFor()
+					.then(() => rested(page, frameOf(page, kind), { app }))
+					.catch(async (e) => assert.fail(`${kind}: ${e.message}; ${await standing(page)}; warned ${warned.join(' | ') || 'nothing'}`));
 				const toured = await walk(page, kind).catch((e) => assert.fail(`${kind}: ${e.message}`));
 				assert.deepEqual(toured, [], `${kind} alone toured another widget`);
 				await closeDocs(page);

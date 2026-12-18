@@ -93,16 +93,21 @@ export const showTabs = (go: (tab: string) => boolean): void => void (show = go)
  */
 let ours: (() => void) | null = null;
 let traversed = false;
+/** Backs asked whose popstate has not come, a late one's too, and who waits for them all (`settled`). */
+let owed = 0;
+const paid: (() => void)[] = [];
 if (browser)
 	addEventListener('popstate', () => {
 		traversed = true;
+		if (owed && !--owed) paid.splice(0).forEach((done) => done());
 		ours?.();
 	});
 
 /**
  * One entry back, resolved once there, or after a second with no popstate: every change behind it waits on
  * this one, a database's load among them, so it never waits for a browser that does not answer (vremya on
- * #2400). A popstate that comes later lands where `at` already is.
+ * #2400). A popstate that comes later lands where `at` already is, unless a push came first, which lands it on the
+ * entry before that push: `settled` waits for it.
  */
 const step = (): Promise<void> =>
 	at === 0
@@ -116,6 +121,7 @@ const step = (): Promise<void> =>
 				};
 				const late = setTimeout(() => (console.warn('datum: a back did not land within a second; going on'), there()), 1000);
 				ours = there;
+				owed++;
 				history.back();
 			});
 
@@ -238,4 +244,6 @@ export const leave = (url: string, replace = false): Promise<void> =>
 export async function settled(): Promise<void> {
 	await new Promise((done) => setTimeout(done));
 	for (let was: Promise<unknown> | undefined; was !== chain; ) await (was = chain);
+	// A back `step` gave up on after a second still lands, and lands the page where it goes (da_pgzu8bj6).
+	if (owed) await new Promise<void>((done) => paid.push(done));
 }
