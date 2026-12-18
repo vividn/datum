@@ -42,7 +42,7 @@ pub(super) fn vault_said(v: &Value) -> Value {
 pub fn vault_identity(kept: &Value) -> Value {
     let s = |k: &str| kept[k].as_str().unwrap_or_default();
     match s("store") {
-        "dropbox" => json!({"store": "dropbox", "account_id": s("account_id")}),
+        "dropbox" | "onedrive" => json!({"store": s("store"), "account_id": s("account_id")}),
         "s3" => {
             json!({"store": "s3", "endpoint": s("endpoint"), "bucket": s("bucket"), "prefix": s("prefix")})
         }

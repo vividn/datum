@@ -572,3 +572,47 @@ fn count(copy: &Copy, field: &str) -> String {
         "SELECT COUNT(*) FROM entries WHERE field = '{field}'"
     ))
 }
+
+#[path = "../../../datum-sync/src/vault/onedrive/fake.rs"]
+mod graph;
+
+/// OneDrive's app folder (da_zvr22xzz): a member connects by device code and
+/// pushes, a fresh copy connects a grant of its own and restores from it, and
+/// both grants refresh, with no sign-in, through 240 days of a sync every 80,
+/// each refresh token living 90.
+#[test]
+fn a_onedrive_vault_connects_restores_and_outlives_its_first_refresh_token() {
+    let fake = graph::Fake::start();
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let env = [
+        ("DATUM_ONEDRIVE_LOGIN", leak(fake.login())),
+        ("DATUM_ONEDRIVE_GRAPH", leak(fake.graph())),
+        ("DATUM_ONEDRIVE_CLIENT_ID", graph::APP),
+    ];
+    let mut a = Copy::new();
+    a.env.extend(env);
+    a.ok(&["occur", "tea", "-y", "-t", "8:00"]);
+    drop(a.invite(&[]).0);
+    let said = a.ok(&["sync", "vault", "connect", "onedrive"]);
+    assert!(said.contains("microsoft.com/devicelogin"), "{said}");
+    assert!(said.contains("Vault connected: OneDrive"), "{said}");
+    let code = agent_code(&a, "tea");
+    exchanges(&a);
+    // `a` is down from here on.
+    let mut w = Copy::new();
+    w.env.extend(env);
+    w.env.push(("DATUM_SYNC_DIAL_TIMEOUT_S", "1"));
+    w.ok(&["sync", "vault", "connect", "onedrive"]);
+    w.ok(&["sync", "restore", &code]);
+    assert_eq!(count(&w, "tea"), "1");
+    for at in ["9:00", "10:00", "11:00"] {
+        fake.days_pass(80);
+        a.ok(&["occur", "tea", "-y", "-t", at]);
+        let blobs = fake.blobs();
+        exchanges(&a);
+        assert!(fake.blobs() > blobs, "a's grant put nothing at {at}");
+        let said = String::from_utf8_lossy(&w.run(&["sync"]).stdout).into_owned();
+        assert!(!said.contains("failed"), "{said}");
+    }
+    assert_eq!(count(&w, "tea"), "4");
+}

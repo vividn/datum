@@ -1396,7 +1396,7 @@ fn no_page_names_connect_or_sync_run() {
         // stands before a store and nowhere else.
         let vault = |i: usize| {
             (i > 0 && words[i - 1] == "vault")
-                || matches!(words.get(i + 1), Some(&"s3" | &"dropbox"))
+                || matches!(words.get(i + 1), Some(&"s3" | &"dropbox" | &"onedrive"))
         };
         let stray =
             (0..words.len()).find(|&i| matches!(words[i], "connect" | "Connect") && !vault(i));

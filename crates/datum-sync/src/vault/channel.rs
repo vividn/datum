@@ -174,6 +174,7 @@ fn named(id: &Value) -> String {
     let s = |k: &str| id[k].as_str().unwrap_or_default();
     match s("store") {
         "dropbox" => format!("the Dropbox account {}", s("account_id")),
+        "onedrive" => format!("the OneDrive {}", s("account_id")),
         "s3" => {
             let under = match s("prefix") {
                 "" => String::new(),
@@ -313,6 +314,7 @@ pub fn joined(names: Names) -> String {
 pub fn store_word(kept: &Value) -> String {
     match kept["store"].as_str() {
         Some("dropbox") => "Dropbox".into(),
+        Some("onedrive") => "OneDrive".into(),
         Some("s3") => format!("S3 bucket {}", kept["bucket"].as_str().unwrap_or_default()),
         other => other.unwrap_or("a store").into(),
     }
@@ -566,15 +568,20 @@ pub(crate) fn gate(_: &Db) -> Option<()> {
     None
 }
 
-/// The store `kept` names: Dropbox's app folder, an S3 bucket or a directory.
+/// The store `kept` names: Dropbox's or OneDrive's app folder, an S3 bucket or a directory.
 #[cfg(feature = "net")]
 pub fn store_of(kept: &Value) -> Result<Box<dyn VaultStore>> {
-    use super::{dropbox, s3, DropboxStore, LocalStore, S3Store};
+    use super::{dropbox, onedrive, s3, DropboxStore, LocalStore, OneDriveStore, S3Store};
     Ok(match kept["store"].as_str() {
         Some("dropbox") => {
             let grant = dropbox::Grant::from_json(kept)
                 .ok_or_else(|| anyhow!("the Dropbox grant kept is unreadable"))?;
             Box::new(DropboxStore::new(grant, dropbox::Hosts::from_env()?))
+        }
+        Some("onedrive") => {
+            let grant = onedrive::Grant::from_json(kept)
+                .ok_or_else(|| anyhow!("the OneDrive grant kept is unreadable"))?;
+            Box::new(OneDriveStore::new(grant, onedrive::Hosts::from_env()?))
         }
         Some("s3") => Box::new(S3Store::new(
             s3::Grant::from_json(kept).map_err(anyhow::Error::msg)?,
@@ -684,7 +691,18 @@ fn exchange_one(db: &Db, mut kept: Value, sign: Option<&[u8; 32]>) -> Result<Opt
     if kept != before {
         db.vault_store_keep(&kept)?;
     }
-    exchange_through(db, &*store, names, doors, sign)
+    let x = exchange_through(db, &*store, names, doors, sign);
+    // A refresh that handed a new token (OneDrive's): kept, failed or not,
+    // so the grant lives on while it is used.
+    if let Some(token) = store.renewed() {
+        let id = store_identity(&kept);
+        let all = db.vault_stores()?;
+        if let Some(mut grant) = all.into_iter().find(|k| store_identity(k) == id) {
+            grant["refresh_token"] = token.into();
+            db.vault_store_keep(&grant)?;
+        }
+    }
+    x
 }
 
 /// Whether this copy, in no chain yet, joins one its account's record names

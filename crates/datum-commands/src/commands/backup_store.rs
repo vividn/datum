@@ -404,6 +404,7 @@ pub fn connect(how: crate::args::VaultConnect) -> Result<()> {
                 Box::new(S3Store::new(grant).blind()) as Box<_>,
             )
         }
+        VaultConnect::OneDrive { .. } => anyhow::bail!("backup connect takes dropbox or s3"),
     };
     let dir = staging(kind)?;
     let (before, text) = keep(&dir, kept, &*store)?;

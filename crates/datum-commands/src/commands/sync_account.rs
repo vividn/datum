@@ -36,6 +36,7 @@ pub(super) fn vault_words(vault: Option<&str>) -> String {
     match vault {
         None => String::new(),
         Some("dropbox") => ". It has a sync vault in Dropbox: `datum sync vault connect dropbox` gives this device its own grant".into(),
+        Some("onedrive") => ". It has a sync vault in OneDrive: `datum sync vault connect onedrive` gives this device its own grant".into(),
         Some("s3") => ". It has a sync vault in an S3 bucket: `datum sync vault connect s3` with a key of this device's own".into(),
         Some(other) => format!(". It has a sync vault ({other})"),
     }

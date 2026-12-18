@@ -2,7 +2,8 @@
 //! encrypted bundles are kept while no copy is online to hold them. It holds
 //! named blobs and nothing more. The format, the keys, which names a copy has
 //! read and compaction are its caller's, the same over every store: Dropbox's
-//! app folder ([`DropboxStore`]), an S3-compatible bucket ([`S3Store`]), a relay, or
+//! app folder ([`DropboxStore`]), OneDrive's ([`OneDriveStore`]), an
+//! S3-compatible bucket ([`S3Store`]), a relay, or
 //! [`LocalStore`], a directory,
 //! which the rest of the vault is built and tested against.
 //!
@@ -18,12 +19,16 @@ mod contract;
 pub mod dropbox;
 mod local;
 #[cfg(feature = "net")]
+pub mod onedrive;
+#[cfg(feature = "net")]
 pub mod s3;
 pub mod s3_grant;
 
 #[cfg(feature = "net")]
 pub use dropbox::DropboxStore;
 pub use local::LocalStore;
+#[cfg(feature = "net")]
+pub use onedrive::OneDriveStore;
 #[cfg(feature = "net")]
 pub use s3::S3Store;
 
@@ -51,6 +56,11 @@ pub trait VaultStore {
     /// Ends this handle's grant: every later call on it, this one again
     /// included, fails with [`VaultError::Revoked`].
     fn revoke(&self) -> Result<(), VaultError>;
+    /// The grant's refresh token, where a refresh replaced the one it was
+    /// made with (OneDrive's): kept in its place, or the grant ends unused.
+    fn renewed(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Why a [`VaultStore`] call failed.

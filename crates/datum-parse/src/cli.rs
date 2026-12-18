@@ -1616,6 +1616,10 @@ pub enum VaultConnect {
     /// `datum sync vault connect dropbox [--app-key <KEY>]`: Dropbox's
     /// app folder, by PKCE; the app key `--app-key`, `DATUM_DROPBOX_APP_KEY`, or a release build's own.
     Dropbox { app_key: Option<String> },
+    /// `datum sync vault connect onedrive [--client-id <ID>]` (da_zvr22xzz):
+    /// OneDrive's app folder, by the device code flow; the client id
+    /// `--client-id`, `DATUM_ONEDRIVE_CLIENT_ID`, or a release build's own.
+    OneDrive { client_id: Option<String> },
     /// `datum sync vault connect s3 --endpoint <URL> --bucket <B> …`
     /// (da-yvq9g): an S3-compatible bucket (docs/sync-vault.md §3.7). The
     /// secret access key is never an argument: `AWS_SECRET_ACCESS_KEY`, else stdin.

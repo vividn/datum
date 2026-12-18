@@ -304,11 +304,15 @@ fn parse_vault(rest: &mut Rest) -> Result<SyncVaultAct> {
 }
 
 /// `connect dropbox [--app-key K] | s3 --endpoint URL --bucket B …`, the
-/// store `what` (`sync vault connect`, `backup connect`) connects.
+/// store `what` (`sync vault connect`, `backup connect`) connects; the sync
+/// vault's `onedrive [--client-id ID]` too.
 pub(crate) fn parse_connect(rest: &mut Rest, what: &str) -> Result<VaultConnect> {
     Ok(match rest.next().copied() {
         Some("dropbox") => VaultConnect::Dropbox {
             app_key: opts(rest, &["app-key"], &[], 0..=0)?.get("app-key"),
+        },
+        Some("onedrive") if what == "sync vault connect" => VaultConnect::OneDrive {
+            client_id: opts(rest, &["client-id"], &[], 0..=0)?.get("client-id"),
         },
         Some("s3") => {
             let values = ["endpoint", "bucket", "region", "prefix", "access-key-id"];
@@ -325,9 +329,17 @@ pub(crate) fn parse_connect(rest: &mut Rest, what: &str) -> Result<VaultConnect>
                 access_key_id: o.get("access-key-id"),
             }
         }
-        Some(other) => return Err(unknown(what, other, "dropbox|s3")),
-        None => return Err(missing(what, "dropbox|s3")),
+        Some(other) => return Err(unknown(what, other, stores(what))),
+        None => return Err(missing(what, stores(what))),
     })
+}
+
+/// The stores `what` connects.
+fn stores(what: &str) -> &'static str {
+    match what {
+        "sync vault connect" => "dropbox|onedrive|s3",
+        _ => "dropbox|s3",
+    }
 }
 
 pub(crate) type Rest<'a> = std::slice::Iter<'a, &'a str>;
@@ -1188,6 +1200,12 @@ mod tests {
         assert_eq!(
             p(&["vault", "disconnect"]),
             SyncCommand::Vault(SyncVaultAct::Disconnect { store: None })
+        );
+        assert_eq!(
+            p(&["vault", "connect", "onedrive", "--client-id", "c"]),
+            SyncCommand::Vault(SyncVaultAct::Connect(VaultConnect::OneDrive {
+                client_id: Some("c".into())
+            }))
         );
         assert_eq!(
             p(&["vault", "disconnect", "dropbox"]),

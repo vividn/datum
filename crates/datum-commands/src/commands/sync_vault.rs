@@ -1,5 +1,5 @@
 //! `datum sync vault …` (da-ogywr, da-yvq9g): the sync vault's store as
-//! this copy connected it, Dropbox's app folder or an S3-compatible bucket
+//! this copy connected it, Dropbox's or OneDrive's app folder or an S3-compatible bucket
 //! (docs/sync-vault.md §3). Its grant is kept in the database
 //! (`Db::vault_store`), on this device alone: the chain carries the vault's
 //! names key and pins its store (`vault_names`, da-jwhg0), so each device
@@ -78,7 +78,8 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
                 "secret_access_key",
             ];
             ensure!(
-                (grant["store"] == "dropbox" && has(&["client_id", "refresh_token"]))
+                (matches!(grant["store"].as_str(), Some("dropbox" | "onedrive"))
+                    && has(&["client_id", "refresh_token"]))
                     || (grant["store"] == "s3" && has(&s3) && grant["prefix"].is_string())
                     || (grant["store"] == "local" && has(&["path"])),
                 "not a store's grant: {{\"store\": \"dropbox\", \"client_id\", \"refresh_token\", …}}"
@@ -176,6 +177,10 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
             dropbox::connect(db, app_key)?
         }
         #[cfg(feature = "net")]
+        SyncVaultAct::Connect(crate::args::VaultConnect::OneDrive { client_id }) => {
+            onedrive::connect(db, client_id)?
+        }
+        #[cfg(feature = "net")]
         SyncVaultAct::Connect(crate::args::VaultConnect::S3 {
             endpoint,
             bucket,
@@ -188,6 +193,10 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
             None => println!("no vault connected"),
             Some(kept) if kept["store"] == "s3" => s3::disconnect(db, &kept)?,
             Some(kept) if kept["store"] == "dropbox" => dropbox::disconnect(db, &kept)?,
+            Some(kept) if kept["store"] == "onedrive" => {
+                db.vault_store_forget_one(&kept)?;
+                println!("disconnected: the grant is forgotten here, and the vault's files stay in the app folder. Microsoft ends it once unused for 90 days, or at once when the app is removed from the account's apps (account.live.com/consent/Manage), every device's grant with it");
+            }
             Some(kept) => {
                 db.vault_store_forget_one(&kept)?;
                 println!("disconnected: {} is forgotten here", handle(&kept));
@@ -211,7 +220,7 @@ fn same(db: &Db, kept: &Value) -> Result<Option<Value>> {
 }
 
 /// The words `disconnect` names a grant by, the longest last: `dropbox`
-/// or its account id; a bucket, then with its prefix, then its endpoint
+/// or `onedrive`, or its account id; a bucket, then with its prefix, then its endpoint
 /// too; a directory's path.
 fn handles(kept: &Value) -> Vec<String> {
     let s = |k: &str| kept[k].as_str().unwrap_or_default().to_string();
@@ -223,7 +232,7 @@ fn handles(kept: &Value) -> Vec<String> {
             };
             vec![s("bucket"), at.clone(), format!("{}/{at}", s("endpoint"))]
         }
-        "dropbox" => vec!["dropbox".into(), s("account_id")],
+        store @ ("dropbox" | "onedrive") => vec![store.into(), s("account_id")],
         _ => vec![s("path")],
     }
 }
@@ -455,7 +464,7 @@ fn shown(db: &Db, kept: Option<&Value>) -> Result<Value> {
 
 fn said(kept: Option<&Value>) -> String {
     let Some(k) = kept else {
-        return "no vault connected: `datum sync vault connect dropbox` or `connect s3`".into();
+        return "no vault connected: `datum sync vault connect dropbox`, `connect onedrive` or `connect s3`".into();
     };
     let s = |key: &str| k[key].as_str().unwrap_or_default();
     let mut words = format!("vault: {}", channel::store_word(k));
@@ -502,7 +511,11 @@ mod dropbox {
     const BUILT_IN: Option<&str> = option_env!("DATUM_DROPBOX_APP_KEY");
 
     /// `--app-key`, then the environment's, then the build's: the first not blank.
-    fn key_of(flag: Option<String>, env: Option<String>, built_in: Option<&str>) -> Option<String> {
+    pub(super) fn key_of(
+        flag: Option<String>,
+        env: Option<String>,
+        built_in: Option<&str>,
+    ) -> Option<String> {
         [flag, env, built_in.map(str::to_owned)]
             .into_iter()
             .flatten()
@@ -619,6 +632,48 @@ mod dropbox {
             Err(e) => Err(anyhow::Error::from(e)
                 .context("Dropbox was not told, so the grant is kept: try again")),
         }
+    }
+}
+
+#[cfg(feature = "net")]
+mod onedrive {
+    use anyhow::{bail, Context, Result};
+    use datum_core::db::Db;
+    use datum_sync::vault::channel;
+    use datum_sync::vault::onedrive::{self, Hosts};
+
+    /// Where the client id comes from when `--client-id` does not say: the
+    /// app registration's, configuration and never code's.
+    const CLIENT_ID: &str = "DATUM_ONEDRIVE_CLIENT_ID";
+
+    /// The client id a release build carries, set at build time: the last resort.
+    const BUILT_IN: Option<&str> = option_env!("DATUM_ONEDRIVE_CLIENT_ID");
+
+    /// The device code's sign-in (da_zvr22xzz): Microsoft's words, the page
+    /// and the code, then a wait until the person has signed in; the grant
+    /// kept as Dropbox's is. A native public client's grant, never a page's:
+    /// it lives on while it is used, where a page's ends in a day.
+    pub(super) fn connect(db: &Db, client_id: Option<String>) -> Result<()> {
+        let env = std::env::var(CLIENT_ID).ok();
+        let Some(client_id) = super::dropbox::key_of(client_id, env, BUILT_IN) else {
+            bail!("no OneDrive client id: --client-id <ID>, or {CLIENT_ID} (the app's Application (client) ID in Microsoft Entra)");
+        };
+        let hosts = Hosts::from_env()?;
+        let device = onedrive::device_start(&hosts, &client_id)?;
+        println!(
+            "{}\nSign in to the OneDrive that keeps the vault; this waits until you have.",
+            device.message
+        );
+        let grant = onedrive::device_wait(&hosts, &client_id, &device)?;
+        let mut kept = grant.to_json();
+        let names = super::approve_pin(db, &mut kept, None)
+            .and_then(|()| channel::names_key(db, &mut kept))
+            .context("nothing connected: remove the app from the Microsoft account's apps to end the grant just made")?;
+        kept["connected"] = chrono::Utc::now().to_rfc3339().into();
+        db.vault_store_keep(&kept)?;
+        println!("{}", channel::connected(&kept, names));
+        super::checked(db, &kept, names);
+        Ok(())
     }
 }
 

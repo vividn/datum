@@ -67,7 +67,7 @@ impl Hosts {
 /// An https URL, or http to this machine, its authority a plain
 /// `host[:port]`: a userinfo (`http://localhost:1@elsewhere`) or anything
 /// else there could name another host to curl than the one read here.
-fn safe(url: &str) -> bool {
+pub(super) fn safe(url: &str) -> bool {
     let (https, rest) = match (url.strip_prefix("https://"), url.strip_prefix("http://")) {
         (Some(rest), _) => (true, rest),
         (None, Some(rest)) => (false, rest),
@@ -353,22 +353,17 @@ impl DropboxStore {
 
     fn rpc(&self, name: &str, path: &str, arg: Value) -> Result<Value, VaultError> {
         let url = format!("{}/2/{path}", self.hosts.api);
-        let body = self.call(name, |token| Req {
-            url: url.clone(),
-            bearer: Some(token.to_owned()),
-            arg: None,
-            body: Body::Json(arg.clone()),
+        let body = self.call(name, |token| {
+            Req::post(url.clone(), Some(token), None, Body::Json(arg.clone()))
         })?;
         serde_json::from_slice(&body).map_err(|_| io(format!("Dropbox's {path} answered no JSON")))
     }
 
     fn content(&self, name: &str, path: &str, body: Body<'_>) -> Result<Vec<u8>, VaultError> {
         let url = format!("{}/2/{path}", self.hosts.content);
-        self.call(name, |token| Req {
-            url: url.clone(),
-            bearer: Some(token.to_owned()),
-            arg: Some(json!({"path": format!("/{name}")})),
-            body: body.clone(),
+        let arg = json!({"path": format!("/{name}")});
+        self.call(name, |token| {
+            Req::post(url.clone(), Some(token), Some(&arg), body.clone())
         })
     }
 }
@@ -424,11 +419,8 @@ impl VaultStore for DropboxStore {
             "path": format!("/{name}"), "mode": "add",
             "autorename": false, "mute": true, "strict_conflict": true,
         });
-        self.call(name, |token| Req {
-            url: url.clone(),
-            bearer: Some(token.to_owned()),
-            arg: Some(arg.clone()),
-            body: Body::Bytes(bytes),
+        self.call(name, |token| {
+            Req::post(url.clone(), Some(token), Some(&arg), Body::Bytes(bytes))
         })?;
         Ok(())
     }
@@ -450,11 +442,8 @@ impl VaultStore for DropboxStore {
     fn revoke(&self) -> Result<(), VaultError> {
         self.live()?;
         let url = format!("{}/2/auth/token/revoke", self.hosts.api);
-        let ended = self.call("", |token| Req {
-            url: url.clone(),
-            bearer: Some(token.to_owned()),
-            arg: None,
-            body: Body::None,
+        let ended = self.call("", |token| {
+            Req::post(url.clone(), Some(token), None, Body::None)
         });
         match ended {
             // Already ended, by another copy or a disconnect: done (§3.5).
@@ -470,28 +459,39 @@ impl VaultStore for DropboxStore {
 
 /// What a request carries.
 #[derive(Clone)]
-enum Body<'a> {
+pub(super) enum Body<'a> {
     None,
     Json(Value),
     Form(String),
     Bytes(&'a [u8]),
 }
 
-/// One request to Dropbox: a POST, its access token, its `Dropbox-API-Arg`.
-struct Req<'a> {
-    url: String,
-    bearer: Option<String>,
-    arg: Option<Value>,
-    body: Body<'a>,
+/// One request to a store reached by curl (Dropbox's, OneDrive's): its
+/// method, its access token, its other headers.
+pub(super) struct Req<'a> {
+    pub url: String,
+    pub method: &'static str,
+    pub bearer: Option<String>,
+    pub headers: Vec<String>,
+    pub body: Body<'a>,
 }
 
 impl Req<'_> {
-    fn form(url: String, form: String) -> Req<'static> {
+    pub(super) fn form(url: String, form: String) -> Req<'static> {
+        Req::post(url, None, None, Body::Form(form))
+    }
+
+    /// A POST, as every Dropbox call is, with its `Dropbox-API-Arg`.
+    fn post<'b>(url: String, bearer: Option<&str>, arg: Option<&Value>, body: Body<'b>) -> Req<'b> {
         Req {
             url,
-            bearer: None,
-            arg: None,
-            body: Body::Form(form),
+            method: "POST",
+            bearer: bearer.map(String::from),
+            headers: arg
+                .map(|a| format!("Dropbox-API-Arg: {}", ascii_json(a)))
+                .into_iter()
+                .collect(),
+            body,
         }
     }
 }
@@ -508,19 +508,19 @@ thread_local! {
 
 /// The request, by `curl`: its status and its body. Only what curl itself
 /// fails at (no network, no curl) is an error here.
-fn curl(req: &Req<'_>) -> Result<(u16, Vec<u8>), VaultError> {
+pub(super) fn curl(req: &Req<'_>) -> Result<(u16, Vec<u8>), VaultError> {
     let mut config = String::new();
     let mut line = |key: &str, value: &str| config.push_str(&format!("{key} = {}\n", quote(value)));
     line("url", &req.url);
-    line("request", "POST");
+    line("request", req.method);
     line("max-time", "300");
     line("write-out", "%{http_code}");
     line("header", "Expect:");
     if let Some(token) = &req.bearer {
         line("header", &format!("Authorization: Bearer {token}"));
     }
-    if let Some(arg) = &req.arg {
-        line("header", &format!("Dropbox-API-Arg: {}", ascii_json(arg)));
+    for h in &req.headers {
+        line("header", h);
     }
     // An upload's bytes go aside to a file: stdin carries the config.
     let mut aside = None;
@@ -536,7 +536,7 @@ fn curl(req: &Req<'_>) -> Result<(u16, Vec<u8>), VaultError> {
         }
         Body::Bytes(bytes) => {
             let path = std::env::temp_dir().join(format!(
-                "datum-dropbox-{}-{}",
+                "datum-vault-{}-{}",
                 std::process::id(),
                 UPLOADS.fetch_add(1, Ordering::Relaxed)
             ));
@@ -559,7 +559,7 @@ fn curl(req: &Req<'_>) -> Result<(u16, Vec<u8>), VaultError> {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| io(format!("running curl to reach Dropbox: {e}")))?;
+            .map_err(|e| io(format!("running curl to reach {}: {e}", host(&req.url))))?;
         child
             .stdin
             .take()
@@ -579,10 +579,17 @@ fn curl(req: &Req<'_>) -> Result<(u16, Vec<u8>), VaultError> {
             Ok((status, out[..out.len() - 3].to_vec()))
         }
         _ => Err(io(format!(
-            "could not reach Dropbox: {}",
+            "could not reach {}: {}",
+            host(&req.url),
             String::from_utf8_lossy(&got.stderr).trim()
         ))),
     }
+}
+
+/// A URL's host alone: a download's link carries its own key in its query.
+fn host(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    rest.split(['/', '?', '#']).next().unwrap_or_default()
 }
 
 /// An upload's bytes set aside, removed when it goes, however the call ends.
@@ -612,7 +619,7 @@ fn ascii_json(v: &Value) -> String {
 }
 
 /// `application/x-www-form-urlencoded`, which a query string is too.
-fn form(pairs: &[(&str, &str)]) -> String {
+pub(super) fn form(pairs: &[(&str, &str)]) -> String {
     let enc = |s: &str| {
         s.bytes()
             .map(|b| match b {
@@ -630,11 +637,11 @@ fn form(pairs: &[(&str, &str)]) -> String {
         .join("&")
 }
 
-fn io(words: String) -> VaultError {
+pub(super) fn io(words: String) -> VaultError {
     VaultError::Io(std::io::Error::other(words))
 }
 
-fn text(body: &[u8]) -> String {
+pub(super) fn text(body: &[u8]) -> String {
     String::from_utf8_lossy(body)
         .trim()
         .chars()

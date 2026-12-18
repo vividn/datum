@@ -141,7 +141,7 @@ pub struct Listed {
     pub db: String,
     /// Endpoint ids, hex, the most recently seen first.
     pub members: Vec<String>,
-    /// Its sync vault's store, `dropbox`, `s3` or `local`, where it has one
+    /// Its sync vault's store, `dropbox`, `onedrive`, `s3` or `local`, where it has one
     /// (da_buol0ko5): so a device signing in offers this device's grant.
     pub vault: Option<String>,
     /// How many pages its device list takes (`publish_pages`), each under

@@ -7,7 +7,7 @@ vividn the whole. Each section says what was read in the code and what is propos
 vividn, 2026-12-03: «yeah, let's pursue the sync mailbox idea, with dropbox as a first try», and 2026-12-07: «I
 don't want to get to attached to dropbox for the sync vault. In the long run it needs to be able to support other
 user friendly cloud providers and bring your own S3 bucket». The store is five calls (§3.6): Dropbox's app folder,
-an S3-compatible bucket (§3.7) and a directory each implement them.
+OneDrive's (§3.8), an S3-compatible bucket (§3.7) and a directory each implement them.
 
 ## The problem
 
@@ -761,9 +761,10 @@ escrow, live, not yet revoked, or ended.
 
 **Proposed.** The store is five calls, which a later relay implements as well: `list(cursor) -> (names, cursor)`,
 `get(name) -> bytes`, `put_new(name, bytes)` (fails if the name exists), `delete(name)`, and `revoke()`, the grant's
-end. The design needs no compare-and-swap: `put_new`'s refusal of a held name is a put-if-absent, which a store
+end. A store whose refresh hands a new token (OneDrive's, §3.8) gives it by `renewed()`, which the
+exchange keeps in place of the grant's. The design needs no compare-and-swap: `put_new`'s refusal of a held name is a put-if-absent, which a store
 may lean on (§3.7). Everything else (the format, keys, cursors over bundle names, compaction) is the
-store's caller's, the same over Dropbox and a relay. A relay would differ in who sees the metadata (§6.6), not in the
+store's caller's, the same over Dropbox, OneDrive (§3.8) and a relay. A relay would differ in who sees the metadata (§6.6), not in the
 format.
 
 ### 3.7 An S3-compatible bucket
@@ -833,6 +834,37 @@ operations», «API tokens» and «temporary credentials» pages.
   versions. R2 implements no object versioning (its S3 compatibility table marks `PutBucketVersioning` unimplemented),
   so there a delete or overwrite is final.
 - **Metadata**: the provider sees what Dropbox does (§6.6), and, where the bucket keeps access logs, the IP addresses.
+
+### 3.8 OneDrive's app folder
+
+**Built** for the CLI (da_zvr22xzz; vividn, 2026-12-17: «yes let's shoot for onedrive and google drive. They both work
+without having to reauthenticate an agent every week though? That's too brutal»). Read on 2026-12-18: Microsoft
+identity platform's «Refresh tokens», «OAuth 2.0 device authorization grant» and «authorization code flow» pages, and
+Graph's «App folder», «Upload small files», «List children», «Download a file» and «Delete an item» references.
+
+- **What a grant is**: a refresh token for datum's app registration (its client id `--client-id`,
+  `DATUM_ONEDRIVE_CLIENT_ID`, or a release build's own), with the scopes `Files.ReadWrite.AppFolder offline_access`:
+  the app folder (`special/approot`, «Apps/<app name>» in the drive) and nothing else of the drive, and a refresh
+  token. Kept as a Dropbox grant is (§3.3), with the drive's id as its account, which the chain pins.
+- **It lives while it is used.** A public or native client's refresh token lasts 90 days, and each refresh hands a
+  new one whose 90 days start again; a single-page app's lasts 24 hours, fixed. So the CLI signs in by the device
+  code flow, a native public client: `connect onedrive` prints Microsoft's page and code and waits while the person
+  signs in there, from any device. Every exchange that refreshed keeps the newest token in place of the one it
+  read (`VaultStore::renewed`), so a copy that syncs at least every 90 days never signs in again; one idle longer
+  connects again. The registration must allow public client flows.
+- **datum.day has none yet.** The single-page app registration is the only one whose token endpoint answers a page
+  cross-origin, and its grant ends in a day; a native one's sends a page no CORS headers. A browser's OneDrive is a
+  design call (da_ajvp1m5t).
+- **The five calls**, on Graph, each name addressed by its path under the app folder. `list` walks the folder's tree
+  a folder at a time, `children` paged by `$top` and Graph's `@odata.nextLink`, which is followed to Graph alone; the
+  cursor is the walk. `get` reads the item, then its `@microsoft.graph.downloadUrl`, a pre-authenticated link sent no
+  token; a folder is no blob. `put_new` is a PUT of the content with `@microsoft.graph.conflictBehavior=fail`, whose
+  409 is a name held (a file's, a folder's, or one under a file). `delete` reads the item and deletes it by its id
+  with `If-Match` its eTag, so a folder never goes whole. A 401 refreshes once and asks again.
+- **Revocation.** Graph ends no one grant alone (`revokeSignInSessions` ends every app's sessions of the user), so
+  `revoke` and `disconnect` forget the grant here, and removing the app from the account's apps
+  (account.live.com/consent/Manage, or a work account's My Apps) ends every device's grant at once; a grant unused
+  for 90 days ends by itself. What a leaked one reaches is the app folder, as a Dropbox token's (§6.1).
 
 ---
 
