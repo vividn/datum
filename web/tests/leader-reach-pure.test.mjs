@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { resolveLibAsSource } from './support/libhook.mjs';
 
 resolveLibAsSource();
-const { Leader } = await import('../src/lib/sync.ts');
+const { Leader, tried } = await import('../src/lib/sync.ts');
 
 const DAY = 86_400_000;
 
@@ -69,4 +69,10 @@ test('a member answered posts again as its minute lapses, with nothing else post
 	// Offline, nothing is left to lapse.
 	t.mock.timers.tick(600_000);
 	assert.equal(posted.length, 2);
+});
+
+test('a failed dial says the address it tried: its relays and direct addresses (da_0qytjlc9)', () => {
+	assert.equal(tried(JSON.stringify({ id: 'e', addrs: [{ Relay: 'https://r.example/' }, { Ip: '10.0.0.2:4' }] })), 'https://r.example/, 10.0.0.2:4');
+	assert.equal(tried(JSON.stringify({ id: 'e', addrs: [] })), 'no address');
+	assert.equal(tried('not json'), 'not json');
 });

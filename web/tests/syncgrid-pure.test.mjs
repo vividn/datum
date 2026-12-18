@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { resolveLibAsSource } from './support/libhook.mjs';
 
 resolveLibAsSource();
-const { ago, barred, cellActs, deviceActs, expelWords, linkOf, loginCode, vaultCell, vaultOf } = await import('../src/lib/syncView.ts');
+const { ago, barred, cellActs, deviceActs, expelWords, linkOf, loginCode, table, vaultCell, vaultOf } = await import('../src/lib/syncView.ts');
 
 const NOW = Date.UTC(2026, 10, 11, 12);
 const S = 1000;
@@ -21,6 +21,18 @@ test('the time since a last sync is one whole unit: now, minutes, hours, days', 
 	assert.equal(ago(NOW - 4 * 86400 * S, NOW), '4d');
 	// A clock behind the copy that synced reads «now», never a negative.
 	assert.equal(ago(NOW + 60 * S, NOW), 'now');
+});
+
+test('a cell’s time is this pair’s last sync, or when the device wrote its newest entry held here if later, seen through any copy (da_0qytjlc9)', () => {
+	const member = (last_synced, last_heard) => ({ endpoint: 'b', client: 'b', label: 'b', revoked: false, state: 'synced', to_send: 0, last_synced, last_heard });
+	const cell = (m) => table([{ db: 'home', chain: 'c', members: [m] }], {}).find((r) => r.key === 'b').cells.home;
+	const pair = '2026-11-01T00:00:00Z';
+	const heard = '2026-11-10T00:00:00.000Z';
+	assert.deepEqual([cell(member(pair, heard)).synced, cell(member(pair, heard)).heard], [Date.parse(pair), Date.parse(heard)]);
+	// Heard of before this pair's last sync, or not at all: the pair's time.
+	assert.equal(cell(member(heard, pair)).heard, Date.parse(heard));
+	assert.equal(cell(member(pair, null)).heard, Date.parse(pair));
+	assert.equal(cell(member(null, null)).heard, undefined);
 });
 
 test('a device’s icon is its best reach here, in words; this device’s, whether it holds its relay connection (da-aw109)', () => {

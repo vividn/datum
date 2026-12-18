@@ -372,6 +372,16 @@ function failInjected(): void {
  * (da-612uv): the one seen or synced most recently first, and one whose last
  * try never reached it last. An always-on machine leads by this alone.
  */
+/** Where an address (iroh's `EndpointAddr` as JSON) points: its relays and direct addresses. */
+export function tried(addr: string): string {
+	try {
+		const at = (JSON.parse(addr).addrs as Record<string, string>[]).map((a) => Object.values(a)[0]);
+		return at.join(', ') || 'no address';
+	} catch {
+		return addr;
+	}
+}
+
 export function likeliest<M extends Member>(members: M[]): M[] {
 	const at = (m: Member) => Math.max(Date.parse(m.last_synced ?? '') || 0, Date.parse(m.last_seen ?? '') || 0);
 	return [...members].sort((a, b) => Number(a.state === 'offline') - Number(b.state === 'offline') || at(b) - at(a));
@@ -589,7 +599,8 @@ export class Leader {
 			const m = (e as Error).message;
 			const alarm = !m.startsWith('could not reach ') && !m.endsWith(CARRIED) && !m.includes('is busy applying');
 			if (alarm) this.failed = `last sync with ${p.label} failed: ${m}`;
-			this.note(`last sync with ${p.label} failed: ${m}`, alarm, 'session');
+			// The address tried, so a member never reached says where it was looked for (da_0qytjlc9).
+			this.note(`last sync with ${p.label} failed: ${m} (tried ${tried(p.addr)})`, alarm, 'session');
 			this.failedLast.add(p.endpoint);
 		} finally {
 			this.busy.delete(p.endpoint);
@@ -925,6 +936,16 @@ async function lead(db: string): Promise<void> {
 		vault();
 	}, PULL_MS);
 	vault();
+	// A phone's tab is frozen while its screen is off: woken, or back on a network, it dials every member at once
+	// rather than at its next pull, so two browsers awake together meet (da_0qytjlc9).
+	// `lead` runs once a database for the page's life, so these are never removed.
+	const wake = (e: Event) => {
+		if ((e.type === 'visibilitychange' && document.visibilityState !== 'visible') || !leader.endpoint) return;
+		void leader.checkRelay();
+		void leader.push(true).catch(() => {});
+	};
+	document.addEventListener('visibilitychange', wake);
+	addEventListener('online', wake);
 	// Reach ages, and the relay comes and goes: both posted as they change, within a quarter of the minute.
 	setInterval(() => leader.endpoint && void leader.checkRelay(), reachableMs() / 4);
 	void leader.syncNow().catch(() => {});

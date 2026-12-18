@@ -380,6 +380,17 @@
 		const live = grid.devices.filter((r) => !r.this && (Object.values(r.cells).some((c) => c && LIVE.includes(c.state)) || Object.keys(r.grants ?? {}).length || r.sealed?.length));
 		return [me, ...live];
 	});
+	/**
+	 * Devices no copy here ever synced with or heard of, an invite or grant waiting for none: likely old browser
+	 * copies, drawn last under «old devices», each name's menu offering Remove (vividn, 2026-12-17, da_0qytjlc9).
+	 */
+	const old = $derived(
+		devices.filter((r) => !r.this && !Object.keys(r.grants ?? {}).length && !r.sealed?.length && columns.every((c) => {
+			const cell = c.chain ? r.cells[c.chain] : null;
+			const last = cell && LIVE.includes(cell.state) ? lastSync(r, c, cell) : undefined;
+			return !last?.synced && !last?.heard;
+		}))
+	);
 
 	type Col = (typeof columns)[number];
 	const colKey = (c: Col): string => c.chain ?? c.db;
@@ -413,12 +424,17 @@
 		// Its own cell keeps when this copy last synced with any device, for its details, and draws no mark of it.
 		const symbol = last ? SYMBOL[last.mark] : grant ? '✉' : '—';
 		const tone = last ? (last.stale ? 'stale' : last.mark) : grant?.state === 'waiting' ? 'pending' : 'none';
-		const when = last?.synced ? ago(last.synced, at) : '';
+		// The time drawn is the later of its last sync with this device and when it wrote its newest entry held here,
+		// seen through any copy: this pair's last sync alone reads a device writing elsewhere as stale (da_0qytjlc9).
+		// `elsewhere`: the entry is the later. A device that only reads shows nothing newer through a third copy.
+		const reached = last?.heard ?? last?.synced;
+		const when = reached ? ago(reached, at) : '';
+		const elsewhere = !!reached && reached !== last?.synced;
 		// What the symbols say, in words, for a screen reader: the button's name is the only text it reads.
 		const state = kind || last?.title || grant?.text || 'not in it';
-		const said = `${state}${when ? `, last synced ${when === 'now' ? 'just now' : `${when} ago`}` : ''}`;
+		const said = `${state}${when ? `, ${elsewhere ? 'wrote its newest entry' : 'last synced'} ${when === 'now' ? 'just now' : `${when} ago`}` : ''}`;
 		const error = row.this ? own?.why : last?.error;
-		return { cell, grant, last, kind, error, apart: row.this ? null : cell?.apart, symbol, tone, reader: !kind && cell?.state === 'reader', when, said };
+		return { cell, grant, last, elsewhere, kind, error, apart: row.this ? null : cell?.apart, symbol, tone, reader: !kind && cell?.state === 'reader', when, said };
 	}
 
 	/** A device's access to a column's sync vault (da_oi2rlnh0): none where its database has no vault, or it is not in its chain (this device: does not hold it). */
@@ -1057,6 +1073,11 @@
 	}
 
 	const hm = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+	/** How long ago `t` was, in words: «just now», «3h ago». */
+	const agoWords = (t: number) => {
+		const a = ago(t, +$now);
+		return a === 'now' ? 'just now' : `${a} ago`;
+	};
 	/** `at` as a link's «until»: the time today, the date and time on another day — an invite lasts days (da-4qpwf). */
 	const when = (at: number) =>
 		new Date(at).toDateString() === new Date().toDateString() ? hm(at) : `${new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' })} ${hm(at)}`;
@@ -1358,48 +1379,51 @@
 							</tr>
 						</thead>
 						<tbody>
-							{#each devices as row (row.device ?? row.endpoint)}
-								{@const l = link(row, $syncStates)}
-								<tr data-device={row.device ?? row.endpoint} class:here={row.this}>
-									<th
-										data-sealed={row.sealed?.length || undefined}
-										title={[row.this ? `${row.label}: this device` : row.label, ...(row.sealed ?? []).map((g) => g.text)].join('\n')}
-										><span class="link" data-link={l.reach} role="img" aria-label={l.words} title={l.words}></span
-										>{#if row.this}{row.label}{:else}<button
-												type="button"
-												class="name"
-												use:act={'show'}
-												aria-haspopup="true"
-												aria-expanded={device?.row === row}
-												onclick={() => toggle({ row: rowKey(row) })}>{row.label}</button
-											>{/if}{#if row.agent}<span class="kind">agent</span>{#if row.scope}<span class="kind scope" title={row.scope === 'any' ? 'It may change and delete any entry, yours too' : 'It changes and deletes only the entries it made'}>{row.scope === 'any' ? 'any entry' : 'own entries'}</span>{/if}{/if}</th
+							{#snippet deviceRow(row: GridRow, first = false)}
+							{@const l = link(row, $syncStates)}
+							<tr data-device={row.device ?? row.endpoint} class:here={row.this} class:first-old={first}>
+								<th
+									data-sealed={row.sealed?.length || undefined}
+									title={[row.this ? `${row.label}: this device` : row.label, ...(row.sealed ?? []).map((g) => g.text)].join('\n')}
+									><span class="link" data-link={l.reach} role="img" aria-label={l.words} title={l.words}></span
+									>{#if row.this}{row.label}{:else}<button
+											type="button"
+											class="name"
+											use:act={'show'}
+											aria-haspopup="true"
+											aria-expanded={device?.row === row}
+											onclick={() => toggle({ row: rowKey(row) })}>{row.label}</button
+										>{/if}{#if row.agent}<span class="kind">agent</span>{#if row.scope}<span class="kind scope" title={row.scope === 'any' ? 'It may change and delete any entry, yours too' : 'It changes and deletes only the entries it made'}>{row.scope === 'any' ? 'any entry' : 'own entries'}</span>{/if}{/if}</th
+								>
+								{#each drawn as col (col.chain ?? col.db)}
+									{@const g = glance(row, col, +$now)}
+									{@const v = vaultAt(row, col, g.cell)}
+									<td
+										data-db={col.db}
+										data-state={g.cell?.state ?? 'none'}
+										data-mark={g.kind ? undefined : g.last?.mark}
+										data-grant={g.grant?.state}
+										data-apart={g.apart?.updates}
+										data-kind={g.kind || undefined}
+										title={[g.kind, !g.kind && g.last?.title, g.grant?.text, g.apart?.words].filter(Boolean).join('\n') || undefined}
 									>
-									{#each drawn as col (col.chain ?? col.db)}
-										{@const g = glance(row, col, +$now)}
-										{@const v = vaultAt(row, col, g.cell)}
-										<td
-											data-db={col.db}
-											data-state={g.cell?.state ?? 'none'}
-											data-mark={g.kind ? undefined : g.last?.mark}
-											data-grant={g.grant?.state}
-											data-apart={g.apart?.updates}
-											data-kind={g.kind || undefined}
-											title={[g.kind, !g.kind && g.last?.title, g.grant?.text, g.apart?.words].filter(Boolean).join('\n') || undefined}
+										<button
+											type="button"
+											class="cell"
+											aria-label="{row.label} in {col.db}: {g.said}"
+											aria-expanded={pair?.row === row && pair.col === col}
+											onclick={() => toggle({ col: colKey(col), row: rowKey(row) })}
+											>{#if g.kind}<span class="copy" class:failing={!!g.error}>{g.kind}</span>{:else}<span class="{g.last ? 'mark' : 'glyph'} {g.tone}">{g.symbol}</span>{/if}{#if g.reader}<span class="ro" title="read-only">🔒&#xFE0E;</span>{/if}{#if g.when && !g.kind}<span
+													class="ago">{g.when}</span
+												>{/if}{#if g.apart}<span class="apart" class:stale={g.elsewhere}>⚠</span>{/if}{#if v}<span class="vault-mark" data-vault={v.mark} role="img" aria-label="vault: {v.words}" title="vault: {v.words}">{VAULT_GLYPH[v.mark]}</span>{/if}</button
 										>
-											<button
-												type="button"
-												class="cell"
-												aria-label="{row.label} in {col.db}: {g.said}"
-												aria-expanded={pair?.row === row && pair.col === col}
-												onclick={() => toggle({ col: colKey(col), row: rowKey(row) })}
-												>{#if g.kind}<span class="copy" class:failing={!!g.error}>{g.kind}</span>{:else}<span class="{g.last ? 'mark' : 'glyph'} {g.tone}">{g.symbol}</span>{/if}{#if g.reader}<span class="ro" title="read-only">🔒&#xFE0E;</span>{/if}{#if g.when && !g.kind}<span
-														class="ago">{g.when}</span
-													>{/if}{#if g.apart}<span class="apart">⚠</span>{/if}{#if v}<span class="vault-mark" data-vault={v.mark} role="img" aria-label="vault: {v.words}" title="vault: {v.words}">{VAULT_GLYPH[v.mark]}</span>{/if}</button
-											>
-										</td>
-									{/each}
-								</tr>
-							{/each}
+									</td>
+								{/each}
+							</tr>
+							{/snippet}
+							{#each devices.filter((r) => !old.includes(r)) as row (row.device ?? row.endpoint)}{@render deviceRow(row)}{/each}
+							<!-- Devices that never synced with any copy this one knows of, likely old browser copies, last under a heading (da_0qytjlc9). -->
+							{#each old as row, i (row.device ?? row.endpoint)}{@render deviceRow(row, i === 0)}{/each}
 							{#if drawn.some((col) => vaultCell(dbs.find((d) => d.db === col.db)))}
 								<!-- The sync vault as a row of its own (da_oi2rlnh0): its icon where a device's link is, and per database what its last exchange here did. -->
 								<tr class="vault-row" data-device="vault">
@@ -1434,10 +1458,11 @@
 								{:else if g.cell}{g.cell.state === 'reader' ? 'reads it, writing nothing' : g.cell.state === 'writer' ? 'writes it, passing on nothing of others’' : 'reads and writes it'}{#if g.last}: {g.last.title}{/if}
 								{:else}not in it{/if}
 							</li>
-							{#if g.cell}<li class="last">{g.last?.synced ? `last synced ${when(g.last.synced)}, ${g.when === 'now' ? 'just now' : `${g.when} ago`}` : 'never synced'}</li>{/if}
+							{#if g.cell}<li class="last">{g.last?.synced ? `last synced with this device ${when(g.last.synced)}, ${agoWords(g.last.synced)}` : 'never synced with this device'}</li>{/if}
+							{#if g.elsewhere && g.last?.heard}<li class="heard">wrote its newest entry {when(g.last.heard)}, {agoWords(g.last.heard)} (seen through another device)</li>{/if}
 							{#if g.error}<li class="failure-text selectable">{g.error}</li>{/if}
 							{#if g.grant}<li>{g.grant.text}</li>{/if}
-							{#if g.apart}<li>⚠ {g.apart.words}</li>{/if}
+							{#if g.apart}<li>⚠ {g.apart.words}{#if g.elsewhere} (read at its last sync with this device: it wrote an entry since, and may have updated){/if}</li>{/if}
 						</ul>
 						{#if pair.acts.length}
 							<div class="actions">
@@ -1468,6 +1493,8 @@
 							<p class="quiet">Only on this device: sharing it with a device starts its sync.</p>
 						{:else}
 							<p class="quiet">{d.paused ? 'Paused: this device sends and receives nothing for it until resumed.' : 'Syncing with its chain’s other devices.'}</p>
+							<!-- Two devices' databases of one name may be two chains: the id tells them apart (da_0qytjlc9). -->
+							<p class="quiet chain">Chain <span class="selectable">{d.chain?.slice(0, 8)}</span>: a device showing {col.db} under another chain holds a separate {col.db} of its own.</p>
 							<div class="actions">
 								<button type="button" class="command" use:act={'run'} disabled={busy} onclick={() => pause(d)}>{d.paused ? 'Resume sync' : 'Pause sync'}</button>
 								<button type="button" class="command" use:act={'open'} disabled={busy} onclick={() => leave(d)}>Stop syncing</button>
@@ -1998,6 +2025,10 @@
 	.grid .apart {
 		color: var(--warn);
 	}
+	/* Read at a sync older than the device's newest entry here: it may have updated since. */
+	.grid .apart.stale {
+		color: var(--muted);
+	}
 	.pair,
 	.dbmenu,
 	.devmenu {
@@ -2012,6 +2043,14 @@
 		font-size: 0.7em;
 		line-height: 1;
 		color: var(--muted);
+	}
+	/* Drawn, not text: every row of the grid stays a device's. */
+	.grid tr.first-old th::before {
+		content: 'old devices, never synced: a name opens Remove';
+		display: block;
+		font-weight: normal;
+		color: var(--muted);
+		white-space: nowrap;
 	}
 	.grid .fold {
 		padding: 0.1rem 0.3rem;

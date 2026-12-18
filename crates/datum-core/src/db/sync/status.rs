@@ -37,6 +37,9 @@ pub struct PeerStatus {
     /// When a session with it last ended well; a handshake alone moves
     /// `last_seen`, not this (da-cthk5).
     pub last_synced: Option<String>,
+    /// When it signed its newest entry op this copy holds, through any copy:
+    /// when it wrote, not when it synced (a device that only reads never moves it).
+    pub last_heard: Option<String>,
     /// When the last verify ran, and whether the hashes matched.
     pub last_verify: Option<(String, bool)>,
     pub error: Option<String>,
@@ -48,6 +51,11 @@ pub struct PeerStatus {
     /// (`Member::vault`): none where it has not said.
     pub vault: Option<serde_json::Value>,
 }
+
+/// The HLC of an endpoint's newest entry op this copy holds: a chain record
+/// (a rename, an admission) is no entry.
+pub(super) const NEWEST_OP: &str = "SELECT hlc FROM ops WHERE endpoint = ?1 AND hid <> '~chain'
+                         ORDER BY seq DESC LIMIT 1";
 
 impl PeerStatus {
     /// What `sync` and `sync status` say of a member this copy cannot dial:
@@ -340,6 +348,10 @@ impl Db {
                 }
             };
             let last_verify = verify_at.zip(verify_match);
+            let last_heard: Option<String> = self
+                .conn
+                .query_row(NEWEST_OP, [&m.endpoint], |r| r.get(0))
+                .optional()?;
             let state = match (&error, last_verify.as_ref()) {
                 (Some(_), _) if !offline => "error",
                 // A mismatch stands until a session says otherwise: a write
@@ -377,6 +389,7 @@ impl Db {
                 to_send,
                 last_seen,
                 last_synced,
+                last_heard: last_heard.map(|h| super::chain::hlc_time(&h).to_owned()),
                 last_verify,
                 error,
                 error_at,
@@ -620,6 +633,7 @@ mod tests {
             to_send: 0,
             last_seen: None,
             last_synced: None,
+            last_heard: None,
             last_verify: None,
             error: None,
             error_at: None,

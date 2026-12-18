@@ -201,7 +201,8 @@ impl Db {
     /// `addrs` is a JSON list of them, each naming its `id`. Two copies one
     /// inviter admitted have never dialed each other, and this is how each
     /// learns where the other is. Kept for a member this copy has not itself
-    /// seen; an address a handshake gave stands.
+    /// seen, or whose last dial did not reach it; an address a handshake gave
+    /// stands while it reaches.
     pub fn sync_introduce(&self, addrs: &str) -> Result<()> {
         let addrs: Vec<serde_json::Value> = serde_json::from_str(addrs)
             .map_err(|e| DatumError::Other(format!("not a list of addresses: {e}")))?;
@@ -216,13 +217,14 @@ impl Db {
                     let Some(m) = member.filter(|m| m.endpoint != mine) else {
                         continue;
                     };
-                    // Only a row no handshake has filled: one never seen takes the
-                    // newest address passed on, one seen takes it while it has none.
+                    // A handshake's address stands while it reaches the member: one
+                    // never seen takes the newest passed on, one seen takes it while it
+                    // has none or its last dial reached nothing there (it moved relay).
                     tx.execute(
                         "INSERT INTO sync_peers (endpoint_id, label, addrs, added_at)
                  VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT (endpoint_id) DO UPDATE SET addrs = excluded.addrs
-                 WHERE last_seen IS NULL OR addrs = ''",
+                 WHERE last_seen IS NULL OR addrs = '' OR last_error_offline = 1",
                         params![m.endpoint, m.label, a.to_string(), now()],
                     )?;
                 }
@@ -714,6 +716,69 @@ mod tests {
         let rows = "SELECT (SELECT COUNT(*) FROM sync_peers) + (SELECT COUNT(*) FROM sync_local)";
         let rows: i64 = db.conn.query_row(rows, [], |r| r.get(0)).unwrap();
         assert_eq!(rows, 0);
+    }
+
+    /// A member's address a third copy passes on (da_0qytjlc9) stands in for the
+    /// one a handshake gave once a dial there reached nothing: a browser that
+    /// moved relay is found again. Its newest op is when it was last heard of,
+    /// through any copy.
+    #[test]
+    fn a_member_heard_of_since_is_dialed_where_it_is() {
+        let [a, b] = [(); 2].map(|()| Db::open_in_memory().unwrap());
+        genesis(&a, "a");
+        admit(&a, &b, "b", json!({}));
+        let addr = || {
+            let sql = "SELECT addrs FROM sync_peers WHERE endpoint_id = ?1";
+            a.conn
+                .query_row(sql, [id(&b)], |r| r.get::<_, String>(0))
+                .unwrap()
+        };
+        let moved = json!([{ "id": id(&b), "addrs": ["moved"] }]).to_string();
+        let held = addr();
+        a.sync_introduce(&moved).unwrap();
+        assert_eq!(
+            addr(),
+            held,
+            "a handshake's address stands while it reaches"
+        );
+        a.sync_record_session(&id(&b), None, None, Some("could not reach b"), true)
+            .unwrap();
+        a.sync_introduce(&moved).unwrap();
+        assert!(addr().contains("moved"), "{}", addr());
+
+        let status = |db: &Db| {
+            db.sync_status()
+                .unwrap()
+                .into_iter()
+                .find(|p| p.endpoint == id(&b))
+                .unwrap()
+        };
+        assert_eq!(status(&a).last_heard, None);
+        a.conn
+            .execute(
+                "INSERT INTO ops (endpoint, seq, hlc, hid, slug, kind, applied, body)
+                 VALUES (?1, 1, '2099-01-01T00:00:00.000Z/0000', 'h', 's', 'create', 1, '{}')",
+                [id(&b)],
+            )
+            .unwrap();
+        let heard = Some("2099-01-01T00:00:00.000Z");
+        assert_eq!(status(&a).last_heard.as_deref(), heard);
+        // A chain record it signs later, a rename say, is no entry.
+        let newest = || {
+            a.conn
+                .query_row(crate::db::sync::status::NEWEST_OP, [id(&b)], |r| {
+                    r.get::<_, String>(0)
+                })
+                .unwrap()
+        };
+        a.conn
+            .execute(
+                "INSERT INTO ops (endpoint, seq, hlc, hid, slug, kind, applied, body)
+                 VALUES (?1, 2, '2099-02-01T00:00:00.000Z/0000', '~chain', '', 'describe', 1, '{}')",
+                [id(&b)],
+            )
+            .unwrap();
+        assert_eq!(newest(), "2099-01-01T00:00:00.000Z/0000");
     }
 
     /// A peer that is down fails alike each time it is dialed, and the

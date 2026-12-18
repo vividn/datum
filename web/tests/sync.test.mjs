@@ -331,6 +331,10 @@ describe('two browsers', () => {
 						await a.run(['occur', 'later', '-t', '1000']);
 						await until(() => b.paneText('tail'), (text) => text.includes('later'));
 						assert.equal(await verifyOf(a), await verifyOf(b));
+
+						// Each browser counts the other among its devices online, as the Sync pane's header does (da_0qytjlc9).
+						const reached = (app) => app.page.evaluate(() => Object.values(window.datum.sync.states().datum?.peers ?? {}).filter((p) => p.reach !== 'offline').length);
+						for (const app of [a, b]) await until(() => reached(app), (n) => n === 1);
 					},
 					{ prepare: relayed(relay) }
 				);

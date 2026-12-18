@@ -230,8 +230,13 @@ dials again, so what it prints is its own verify (da-221fe).
 Each side says in its handshake where it last saw the chain's members (`known`
 on `Hello` and `Welcome`), and the other keeps what it has not itself seen once
 the session has synced, so two copies one inviter admitted dial each other
-(da-fly3f); a member with no address yet is named as one by `sync` and `sync
-status`, with nothing «to send».
+(da-fly3f), and what it has seen once its last dial there reached nothing, so a
+browser that moved relay is found again (da_0qytjlc9); a member with no address
+yet is named as one by `sync` and `sync status`, with nothing «to send».
+`sync status --json`'s `last_heard` is when a member signed its newest entry op
+this copy holds, through any copy: when it wrote, not when it synced, so a
+device that only reads never moves it. The grid draws it where later than this
+pair's `last_synced`, as «wrote its newest entry».
 
 ### One at a time: the apply gate, BUSY, the write lock
 

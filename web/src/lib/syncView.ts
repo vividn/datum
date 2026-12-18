@@ -51,6 +51,8 @@ export interface Member {
 	last_seen?: string | null;
 	/** When a session with it last ended well; `last_seen` moves at a handshake too (da-cthk5). */
 	last_synced?: string | null;
+	/** When it wrote its newest entry this copy holds (the op's HLC), seen through any copy; not when it synced. */
+	last_heard?: string | null;
 	error?: string | null;
 	error_at?: string | null;
 	/** Whether it holds a working sync vault grant, as its own describe says (da_oi2rlnh0): null, none; absent, not said. */
@@ -439,6 +441,8 @@ export interface Cell {
 	at?: number;
 	/** When a session with it last ended well (`last_synced`); this copy's, the latest of its members'. */
 	synced?: number;
+	/** The later of `synced` and when it wrote its newest entry held here (`last_heard`), seen through any copy. */
+	heard?: number;
 	/** What the tooltip says: the state in words, `to_send`, the error verbatim. */
 	title: string;
 	error?: string;
@@ -515,6 +519,7 @@ export function table(dbs: DbSync[], states: Record<string, SyncState>): Row[] {
 				stale: false,
 				at: mark === 'error' ? ms(m.error_at) : ms(m.last_seen),
 				synced: ms(m.last_synced),
+				heard: later(ms(m.last_synced), ms(m.last_heard)),
 				title: `${title}${m.reader ? ', read-only' : ''}${m.filter ? `, ${filtered(m.filter)}` : ''}`,
 				error,
 				reader: m.reader,
