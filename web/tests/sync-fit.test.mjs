@@ -111,7 +111,7 @@ describe('the sync widget fits its screen, legibly', () => {
 				// kept (da_jo4qko08, da_v9x8za8k). No share above the grid, no «+ add device ▾».
 				assert.deepEqual(
 					off.buttons.map((b) => b.label),
-					['⚙', 'sync logs', 'Sign in with a passkey', 'Create an account', 'datum', 'other dbs ›', '—', 'Add device', 'Integrate with AI', 'Add Sync Vault'],
+					['⚙', 'sync logs', 'Sign in with a passkey', 'Create an account', 'datum', 'other dbs ›', 'local only', 'Add device', 'Integrate with AI', 'Add Sync Vault'],
 					'off: the settings’ ⚙ (da-yts41), «sync logs», the account’s sign-in over the grid (da_xjct6cm1), the database’s name, the grid’s fold, this device’s cell, the modals and the vault'
 				);
 				await add.click();
