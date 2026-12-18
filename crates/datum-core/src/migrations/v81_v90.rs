@@ -259,3 +259,21 @@ pub(super) fn down_88_to_87_modify_time_ms_int(conn: &Connection) -> Result<()> 
 pub(super) fn no_change(_: &Connection) -> Result<()> {
     Ok(())
 }
+
+/// da_lgraujlz: when each peer's version was read, at a handshake or from a
+/// vault bundle, so a later read, or an entry op it signed since, clears a
+/// floor's warning exactly. Local.
+pub(super) fn m89_to_90_peer_version_at(conn: &Connection) -> Result<()> {
+    if table_exists(conn, "sync_peers")? && !has_column(conn, "sync_peers", "version_at")? {
+        conn.execute_batch("ALTER TABLE sync_peers ADD COLUMN version_at TEXT;")?;
+    }
+    Ok(())
+}
+
+/// Reverse v89→v90: the times go, and each version stands as read.
+pub(super) fn down_90_to_89_peer_version_at(conn: &Connection) -> Result<()> {
+    if table_exists(conn, "sync_peers")? && has_column(conn, "sync_peers", "version_at")? {
+        conn.execute_batch("ALTER TABLE sync_peers DROP COLUMN version_at;")?;
+    }
+    Ok(())
+}

@@ -527,14 +527,13 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
             db.vault_lift(writer)?;
         }
         // What each writer said it runs, as a handshake records it, so
-        // `follow` asks this copy to update (da_t3jtoxki). A bundle read
-        // again is older than its writer: it lowers nothing recorded.
-        let known = db.sync_versions()?;
-        for (writer, (schema, floor, datum)) in versions {
-            if known.get(&writer).is_some_and(|(_, was)| *was > schema) {
-                continue;
-            }
-            if let Some(warn) = db.sync_record_version(&writer, &datum, schema, Some(floor))? {
+        // `follow` asks this copy to update (da_t3jtoxki), with when it wrote
+        // the bundle: one older than the read recorded lowers nothing (da_lgraujlz).
+        for (writer, (ms, schema, floor, datum)) in versions {
+            let said = datum_core::db::ms_time(ms);
+            if let Some(warn) =
+                db.sync_record_version(&writer, &datum, schema, Some(floor), Some(&said))?
+            {
                 p.across.insert(warn);
             }
         }
@@ -551,7 +550,7 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
         name: &str,
         bytes: &[u8],
         secrets: &BTreeMap<String, VaultSecret>,
-        versions: &mut BTreeMap<String, (u32, u32, String)>,
+        versions: &mut BTreeMap<String, (i64, u32, u32, String)>,
     ) -> Result<std::result::Result<Opened, Unread>> {
         let (folder, by, ulid) = self
             .parts(name)
@@ -614,9 +613,11 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
         {
             bail!("its body names another chain, audience or writer than its header");
         }
-        // What it says it runs, the newest of the round's bundles by it.
+        // What it says it runs, the newest of the round's bundles by it: by
+        // when it was written, its name's time.
         if let (Some(schema), Some(floor)) = (first["schema"].as_u64(), first["floor"].as_u64()) {
             let said = (
+                ulid_ms(ulid),
                 schema.try_into().unwrap_or(u32::MAX),
                 floor.try_into().unwrap_or(u32::MAX),
                 first["datum"].as_str().unwrap_or_default().to_string(),
@@ -879,6 +880,18 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
 
 fn mib(bytes: usize) -> String {
     format!("{:.1} MiB", bytes as f64 / (1 << 20) as f64)
+}
+
+/// When a ULID was made, in ms: its first ten characters, 50 bits at most, so
+/// no shift overflows; 0 where it is none.
+fn ulid_ms(ulid: &str) -> i64 {
+    const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    ulid.bytes()
+        .take(10)
+        .try_fold(0i64, |n, c| {
+            Some(n << 5 | ALPHABET.iter().position(|a| *a == c)? as i64)
+        })
+        .unwrap_or(0)
 }
 
 /// A ULID: 48 bits of the time in ms and 80 random, in Crockford's base32.

@@ -865,9 +865,8 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                 })?;
             // Recording never stops a sync (da-3zqyv).
             if let Some((datum, schema)) = version {
-                if let Ok(Some(w)) = db.sync_record_version(&endpoint, &datum, schema, floor) {
-                    eprintln!("⚠ {w}");
-                }
+                let said = db.sync_record_version(&endpoint, &datum, schema, floor, None);
+                said.ok().flatten().inspect(|w| eprintln!("⚠ {w}"));
             }
             println!("{}", if added { "added" } else { "known" });
         }

@@ -1415,7 +1415,7 @@
 											onclick={() => toggle({ col: colKey(col), row: rowKey(row) })}
 											>{#if g.kind}<span class="copy" class:failing={!!g.error}>{g.kind}</span>{:else}<span class="{g.last ? 'mark' : 'glyph'} {g.tone}">{g.symbol}</span>{/if}{#if g.reader}<span class="ro" title="read-only">🔒&#xFE0E;</span>{/if}{#if g.when && !g.kind}<span
 													class="ago">{g.when}</span
-												>{/if}{#if g.apart}<span class="apart" class:stale={g.elsewhere}>⚠</span>{/if}{#if v}<span class="vault-mark" data-vault={v.mark} role="img" aria-label="vault: {v.words}" title="vault: {v.words}">{VAULT_GLYPH[v.mark]}</span>{/if}</button
+												>{/if}{#if g.apart}<span class="apart">⚠</span>{/if}{#if v}<span class="vault-mark" data-vault={v.mark} role="img" aria-label="vault: {v.words}" title="vault: {v.words}">{VAULT_GLYPH[v.mark]}</span>{/if}</button
 										>
 									</td>
 								{/each}
@@ -1462,7 +1462,7 @@
 							{#if g.elsewhere && g.last?.heard}<li class="heard">wrote its newest entry {when(g.last.heard)}, {agoWords(g.last.heard)} (seen through another device)</li>{/if}
 							{#if g.error}<li class="failure-text selectable">{g.error}</li>{/if}
 							{#if g.grant}<li>{g.grant.text}</li>{/if}
-							{#if g.apart}<li>⚠ {g.apart.words}{#if g.elsewhere} (read at its last sync with this device: it wrote an entry since, and may have updated){/if}</li>{/if}
+							{#if g.apart}<li>⚠ {g.apart.words}</li>{/if}
 						</ul>
 						{#if pair.acts.length}
 							<div class="actions">
@@ -2024,10 +2024,6 @@
 	}
 	.grid .apart {
 		color: var(--warn);
-	}
-	/* Read at a sync older than the device's newest entry here: it may have updated since. */
-	.grid .apart.stale {
-		color: var(--muted);
 	}
 	.pair,
 	.dbmenu,

@@ -128,7 +128,7 @@ use refused::{of_the_moment, refuse, UNWRITTEN_BY};
 pub use rejoin::Reentry;
 use rewipe::{DERIVED, TAKEN};
 pub(super) use spooled::{apply_spooled, own_seq, signed_since};
-pub use status::Apart;
+pub use status::{ms_time, Apart};
 use summed::{add, summed};
 #[cfg(test)]
 use summed::{row_hash_rule, ROW_HASH_PROBE};

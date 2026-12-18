@@ -64,7 +64,7 @@ use v81_v90::*;
 /// lifts the previous version to the new one. The invariant is that a DB
 /// at any version in `[1, CURRENT_SCHEMA_VERSION]` can be migrated to the
 /// current shape by walking [`MIGRATIONS`] in order.
-pub const CURRENT_SCHEMA_VERSION: u32 = 89;
+pub const CURRENT_SCHEMA_VERSION: u32 = 90;
 
 /// The migrations, each by its `to`, past which a copy below their schema
 /// can no longer sync (da-ryhmi): one that changes the shape of what syncs,
@@ -755,5 +755,12 @@ pub const MIGRATIONS: &[Migration] = &[
         summary: "sessions: a claim admits its agent's session through its standing, a sync floor and no schema change (da_9p5pq5yl)",
         apply: no_change,
         down: no_change,
+    },
+    Migration {
+        from: 89,
+        to: 90,
+        summary: "sync_peers.version_at: when its version was read, so a later read or op clears a floor's warning (da_lgraujlz). Local",
+        apply: m89_to_90_peer_version_at,
+        down: down_90_to_89_peer_version_at,
     },
 ];

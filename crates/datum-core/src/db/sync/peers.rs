@@ -781,6 +781,53 @@ mod tests {
         assert_eq!(newest(), "2099-01-01T00:00:00.000Z/0000");
     }
 
+    /// A floor's warning is read with its time (da_lgraujlz): a member read
+    /// below the floor at a handshake is apart until a later read says it
+    /// updated, a vault bundle's included, or an entry op it signed after the
+    /// read is applied here. A bundle written before the read lowers nothing,
+    /// and a chain record or a held op says nothing of its version.
+    #[test]
+    fn a_floors_warning_clears_once_a_later_read_or_op_says_it_updated() {
+        use crate::migrations::{CURRENT_SCHEMA_VERSION, SYNC_FLOOR};
+        let [a, b] = [(); 2].map(|()| Db::open_in_memory().unwrap());
+        genesis(&a, "a");
+        admit(&a, &b, "b", json!({}));
+        let apart = || a.sync_floors_apart().unwrap().contains_key(&id(&b));
+        let old = SYNC_FLOOR - 1;
+        let now = CURRENT_SCHEMA_VERSION;
+        let bundle = |schema, at| {
+            a.sync_record_version(&id(&b), "v", schema, Some(schema), Some(at))
+                .unwrap();
+        };
+        a.sync_record_version(&id(&b), "v", old, Some(old), None)
+            .unwrap();
+        assert!(apart());
+        bundle(now, "2000-01-01T00:00:00.000Z");
+        assert!(apart(), "a bundle written before the handshake");
+        bundle(now, "2099-01-01T00:00:00.000Z");
+        assert!(!apart(), "a bundle written since says it updated");
+        bundle(old, "2098-01-01T00:00:00.000Z");
+        assert!(!apart(), "an older bundle lowers nothing");
+
+        a.sync_record_version(&id(&b), "v", old, Some(old), None)
+            .unwrap();
+        assert!(apart());
+        let op = |seq: i64, hid: &str, applied: i64| {
+            a.conn
+                .execute(
+                    "INSERT INTO ops (endpoint, seq, hlc, hid, slug, kind, applied, body)
+                     VALUES (?1, ?2, '2099-01-01T00:00:00.000Z/0000', ?3, 's', 'create', ?4, '{}')",
+                    params![id(&b), seq, hid, applied],
+                )
+                .unwrap();
+        };
+        op(1, "~chain", 1);
+        op(2, "h", 0);
+        assert!(apart(), "a chain record or a held op");
+        op(3, "h", 1);
+        assert!(!apart(), "an entry op it signed since, applied here");
+    }
+
     /// A peer that is down fails alike each time it is dialed, and the
     /// second failure writes nothing (da-u1ul1): no row changes and no
     /// statement writes. Another error, a vector or a success writes.

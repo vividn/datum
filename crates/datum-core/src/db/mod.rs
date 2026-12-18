@@ -144,7 +144,7 @@ pub use stats_cache::{CachedDay, CachedState, CachedSum, Dirty, Refill};
 pub(crate) use sync::derive_all_conflicts;
 pub use sync::vault::vault_identity;
 pub use sync::{
-    account, canonical_json, chain, device_id, forget_invocation, peers, row_diff,
+    account, canonical_json, chain, device_id, forget_invocation, ms_time, peers, row_diff,
     set_client_source, set_device_source, set_invocation, vault_round, writer, Apart, ApplySummary,
     DebugConflicts, FoldCheck, Named, Orphan, PendingJoin, Reentry, Runs, Stale, Version,
     REFOLD_AFTER_A_COMMAND,

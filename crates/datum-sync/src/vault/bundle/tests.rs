@@ -1758,6 +1758,19 @@ fn a_copy_says_its_vault_grant_works_only_when_that_changes() {
     assert_eq!(said(&a, &a), Some(Value::Null), "forgotten: no grant here");
 }
 
+/// A bundle's name says when it was written (da_lgraujlz), which orders what
+/// its writer said it runs against a handshake's read.
+#[test]
+fn a_bundles_name_says_when_it_was_written() {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    assert!((ulid_ms(&ulid()) - now).abs() < 5_000);
+    assert_eq!(ulid_ms("01ARYZ6S41TSV4RRFFQ69G5FAV"), 1_469_918_176_385);
+    assert_eq!(ulid_ms("not a ulid"), 0);
+}
+
 /// More than one vault (da_o0iyrnwl): a full member's grant to a second store
 /// adds a vault, its own names key, kept beside the first and replacing
 /// nothing. The first's pin, key and folder are as they were, so a copy

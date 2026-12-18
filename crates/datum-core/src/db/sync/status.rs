@@ -403,7 +403,10 @@ impl Db {
 
 impl Db {
     /// Record what `endpoint` said it runs in a handshake (da-3zqyv), and
-    /// its sync floor (da-52vdj). When its schema is newer than this copy's,
+    /// its sync floor (da-52vdj), with when it said so (da_lgraujlz): `said`
+    /// a vault bundle's time, or None, a handshake's, now. A bundle older than
+    /// the read recorded lowers nothing, nor, before reads had times, one
+    /// saying a lower schema. When its schema is newer than this copy's,
     /// and newly so, the warning to upgrade comes back, to print once:
     /// syncing goes on regardless.
     pub fn sync_record_version(
@@ -412,6 +415,7 @@ impl Db {
         datum: &str,
         schema: u32,
         floor: Option<u32>,
+        said: Option<&str>,
     ) -> Result<Option<String>> {
         let before: Option<(String, Option<u32>)> = self
             .conn
@@ -424,10 +428,22 @@ impl Db {
         let Some((label, was)) = before else {
             return Ok(None);
         };
-        self.conn.execute(
-            "UPDATE sync_peers SET datum = ?2, schema = ?3, floor = ?4 WHERE endpoint_id = ?1",
-            params![endpoint, datum, schema, floor],
+        // An HLC's time, so an op's compares with it as text.
+        let at = said.map_or_else(|| ms_time(now_ms()), str::to_owned);
+        // A handshake; a read with no time yet and no lower schema; a bundle
+        // written no earlier than the read recorded.
+        let newer =
+            "?5 IS NULL OR (version_at IS NULL AND COALESCE(schema, 0) <= ?3) OR version_at <= ?6";
+        let wrote = self.conn.execute(
+            &format!(
+                "UPDATE sync_peers SET datum = ?2, schema = ?3, floor = ?4, version_at = ?6
+                 WHERE endpoint_id = ?1 AND ({newer})"
+            ),
+            params![endpoint, datum, schema, floor, said, at],
         )?;
+        if wrote == 0 {
+            return Ok(None);
+        }
         let label = self
             .sync_chain()?
             .member(endpoint)
@@ -516,11 +532,15 @@ impl Db {
     /// Each peer this copy cannot sync with, by endpoint: one of the two
     /// runs a schema below the other's sync floor, as each last said it in a
     /// handshake (da-52vdj). Membership crosses a floor, and entries wait.
+    /// An entry op it signed after that read, applied here, says it has
+    /// crossed since (da_lgraujlz): it is apart no more.
     pub fn sync_floors_apart(&self) -> Result<BTreeMap<String, Apart>> {
         let (mine, floor) = crate::migrations::said_version();
         let mut stmt = self.conn.prepare(
-            "SELECT endpoint_id, schema, COALESCE(floor, 0) FROM sync_peers
-             WHERE schema IS NOT NULL",
+            "SELECT endpoint_id, schema, COALESCE(floor, 0) FROM sync_peers p
+             WHERE schema IS NOT NULL AND (version_at IS NULL OR NOT EXISTS (
+                 SELECT 1 FROM ops WHERE endpoint = p.endpoint_id AND applied = 1
+                 AND hid <> '~chain' AND hlc > p.version_at))",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok((
@@ -600,6 +620,13 @@ impl Apart {
             ),
         }
     }
+}
+
+/// `ms` since the epoch as an HLC's time: `2026-12-18T10:00:00.000Z`.
+pub fn ms_time(ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms)
+        .unwrap_or_default()
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
 /// What a copy behind a member says: both versions, and how to upgrade.

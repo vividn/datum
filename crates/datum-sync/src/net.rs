@@ -532,9 +532,13 @@ impl Store for DbStore<'_> {
         }
         // A copy before da-3zqyv says nothing; recording never stops a sync.
         if version.schema > 0 {
-            let said =
-                self.0
-                    .sync_record_version(peer, &version.datum, version.schema, version.floor);
+            let said = self.0.sync_record_version(
+                peer,
+                &version.datum,
+                version.schema,
+                version.floor,
+                None,
+            );
             if let Ok(Some(w)) = said {
                 eprintln!("⚠ {w}");
             }

@@ -467,7 +467,8 @@ CREATE TABLE IF NOT EXISTS sync_local (
 -- `redeemed_at`: when this copy redeemed an invite with it and was admitted,
 -- where a join cut short resumes (da-38eye).
 -- `datum` / `schema`: the build and schema version it last said it runs, in
--- its handshake (da-3zqyv); NULL for a copy that says neither.
+-- its handshake (da-3zqyv); NULL for a copy that says neither. `version_at`:
+-- when they were read, the handshake's time or the bundle's (da_lgraujlz).
 -- `last_synced`: when a session with it last ended well; `last_seen` is
 -- written at every handshake too, so a session cut short after one moves it
 -- (da-cthk5).
@@ -488,7 +489,8 @@ CREATE TABLE IF NOT EXISTS sync_peers (
     datum             TEXT,
     schema            INTEGER,
     last_synced       TEXT,
-    floor             INTEGER
+    floor             INTEGER,
+    version_at        TEXT
 );
 
 -- A filtered reader's marks (da-u81u1): a member that served it sent every
