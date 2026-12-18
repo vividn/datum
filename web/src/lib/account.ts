@@ -6,7 +6,8 @@
 // account's record, and nothing that signs for it. The passkey's PRF output,
 // from which the CLI derives the account key, is asked for each act that
 // signs (an admin act, a sign-in's joins, a CLI's login) and dropped after
-// it, never stored (da-k04lr).
+// it, never stored (da-k04lr); only the vault's account door keeps it, in
+// this tab's memory while it is signed in (`heldPrf`, da_qq995hf3).
 //
 // Beside it, by account key, the public key of the passkey it signs in with,
 // as `datum sync admin add` takes it: the chain's admin passkey is the
@@ -91,8 +92,22 @@ export function accountEnv(): string[] {
 	return [`DATUM_ACCOUNT=${named}`];
 }
 
+/**
+ * The PRF output of this tab's sign-in, in its memory alone (da_qq995hf3): the vault's account door opens with
+ * it (docs/sync-vault.md §1.8), so a device no member has admitted reads the vault. Never stored: a reload, a
+ * Dropbox OAuth Login's redirect among them, drops it, and a sign-in, in any tab, drops it before it is held again.
+ */
+let prf: string | null = null;
+
+/** [`prf`], while this tab is signed in. */
+export const heldPrf = (): string | null => (kept ? prf : null);
+
+/** Hold `p`, the PRF output the account signed in to derives from, until a sign-in or out. */
+export const holdPrf = (p: string): void => void (prf = p);
+
 /** Signed in, keeping `held` (the CLI's `kept`), whose account key is `key`; null signs out, in every tab. */
 export function setAccount(held: string | null, key?: string): void {
+	prf = null;
 	kept = held && key ? { held, key } : null;
 	store(KEPT, kept);
 	signed.set(kept && { key: kept.key });
@@ -102,6 +117,8 @@ export function setAccount(held: string | null, key?: string): void {
 if (typeof window !== 'undefined')
 	window.addEventListener('storage', (e) => {
 		if (e.key !== KEPT && e.key !== PASSKEYS && e.key !== null) return;
+		const was = kept?.key;
 		kept = load<Kept | null>(KEPT, null);
+		if (kept?.key !== was) prf = null;
 		signed.set(kept && { key: kept.key });
 	});

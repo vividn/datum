@@ -137,6 +137,15 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
         // Writes nothing, to the chain or the grant: the names key is the
         // exchange's to resolve, `apply` and `push` (da-hftu5).
         SyncVaultAct::Grant => println!("{}", db.vault_store()?.unwrap_or(Value::Null)),
+        SyncVaultAct::Failed => {
+            let mut why = String::new();
+            std::io::stdin().read_to_string(&mut why)?;
+            ensure!(
+                !why.trim().is_empty(),
+                "`sync vault failed` takes why on stdin"
+            );
+            channel::failed(db, why.trim())?;
+        }
         SyncVaultAct::Apply | SyncVaultAct::Push => {
             let mut kept = db
                 .vault_store()?
@@ -144,17 +153,24 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
             let mut text = String::new();
             std::io::stdin().read_to_string(&mut text)?;
             let given = channel::Given::read(&serde_json::from_str(&text)?)?;
-            let names = match channel::names_key(db, &mut kept)? {
-                channel::Names::Key(k) => k,
-                channel::Names::Waits(w) => {
-                    let w = channel::waiting(db, w)?.waits;
-                    println!("{}", json!({"want": [], "put": [], "said": [], "waits": w}));
-                    return Ok(());
-                }
-            };
+            // The doors as natively (da_qq995hf3): a door the page has not
+            // got yet is wanted, and the account's opens under the PRF output
+            // the page holds for the tab's sign-in (`DATUM_ACCOUNT`).
+            let (names, doors) =
+                match channel::reach(db, &mut kept, &given, signs()?.as_ref(), &[])? {
+                    Ok(reached) => reached,
+                    Err(w) => {
+                        let (want, w) = (given.wanted(), channel::waiting(db, w)?.waits);
+                        println!(
+                            "{}",
+                            json!({"want": want, "put": [], "said": [], "waits": w})
+                        );
+                        return Ok(());
+                    }
+                };
             let mut out = match act {
-                SyncVaultAct::Apply => channel::apply_given(db, &given, names)?,
-                _ => channel::push_given(db, &given, names)?,
+                SyncVaultAct::Apply => channel::apply_given(db, &given, (names, doors))?,
+                _ => channel::push_given(db, &given, (names, doors))?,
             };
             // The page's connect lists nothing: its first pull checks the
             // folder is the chain's vault (da-jwhg0).
@@ -418,7 +434,6 @@ fn listed(db: &Db) {
 
 /// The account key's secret, where this process holds the PRF output: it
 /// opens the account's door to the vault (docs/sync-vault.md §1.8).
-#[cfg(feature = "net")]
 fn signs() -> Result<Option<[u8; 32]>> {
     Ok(super::sync::account()?.and_then(|a| a.sign()))
 }
@@ -497,13 +512,23 @@ fn shown(db: &Db, kept: Option<&Value>) -> Result<Value> {
         }),
     };
     if kept.is_some() {
-        let waits = db
-            .vault_noted()?
-            .map_or(Value::Null, |n| n["waits"].clone());
-        v["approve"] = (waits.as_array().into_iter().flatten())
-            .any(|w| w == channel::APPROVAL)
-            .into();
-        v["waits"] = waits;
+        let noted = db.vault_noted()?.unwrap_or(Value::Null);
+        let waits = noted["waits"].clone();
+        let on = |w: &str| (waits.as_array().into_iter().flatten()).any(|x| x == w);
+        v["approve"] = on(channel::APPROVAL).into();
+        // Its account's door, which datum.day opens with a passkey touch.
+        // Said by its own line there, the rest of the waits as they are.
+        v["passkey"] = on(channel::PASSKEY).into();
+        v["waits"] = match waits.as_array() {
+            Some(w) => w
+                .iter()
+                .filter(|w| *w != channel::PASSKEY)
+                .cloned()
+                .collect(),
+            None => waits,
+        };
+        // Why its last exchange failed, as `sync status --json` says it.
+        v["error"] = noted["error"].clone();
     }
     Ok(v)
 }

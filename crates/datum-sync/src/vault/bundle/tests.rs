@@ -1206,7 +1206,12 @@ fn the_pages_push_and_apply_move_what_a_native_exchange_does() {
     let (_dir, store) = store();
     let (a, b) = chained();
     log(&a, "coffee");
-    let pushed = channel::push_given(&a, &given(&store, &BTreeMap::new()), NAMES).unwrap();
+    let pushed = channel::push_given(
+        &a,
+        &given(&store, &BTreeMap::new()),
+        (NAMES, BTreeMap::new()),
+    )
+    .unwrap();
     let put = pushed["put"].as_array().unwrap();
     assert!(!put.is_empty(), "{pushed}");
     for p in put {
@@ -1218,7 +1223,8 @@ fn the_pages_push_and_apply_move_what_a_native_exchange_does() {
     let mut got = BTreeMap::new();
     let mut asked = 0;
     let answer = loop {
-        let answer = channel::apply_given(&b, &given(&store, &got), NAMES).unwrap();
+        let answer =
+            channel::apply_given(&b, &given(&store, &got), (NAMES, BTreeMap::new())).unwrap();
         let want = answer["want"].as_array().unwrap();
         if want.is_empty() {
             break answer;
@@ -1272,7 +1278,8 @@ fn the_page_wants_no_bundle_gone_from_the_listing() {
     store.delete(&word).unwrap();
     let mut got = BTreeMap::new();
     for asked in 0.. {
-        let answer = channel::apply_given(&c, &given(&store, &got), NAMES).unwrap();
+        let answer =
+            channel::apply_given(&c, &given(&store, &got), (NAMES, BTreeMap::new())).unwrap();
         let want = answer["want"].as_array().unwrap();
         assert!(!want.iter().any(|n| n == &json!(word)), "{answer}");
         if want.is_empty() {

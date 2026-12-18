@@ -43,6 +43,10 @@ export interface Vault {
 	waits?: string[] | null;
 	/** Whether that is a locked chain's pin, which a passkey approves. */
 	approve?: boolean;
+	/** Whether that is the account's door, which a passkey opens (da_qq995hf3). */
+	passkey?: boolean;
+	/** Why its last exchange failed, until one is done. */
+	error?: string | null;
 }
 
 /** What the vault is, by its store's kind, as the CLI's `sync vault` says it (da_71y0a87k). */

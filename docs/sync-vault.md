@@ -408,8 +408,16 @@ the account.
   or not, as a member's invite does. The removal of an Ed25519 admin key is a removal of a holder of `all` (§2.4): the next full member's push makes a new
   epoch, whose doors are sealed to the admins left, so the old passkey's doors open nothing written after. Older
   builds refuse the admission until they upgrade, holding the device's ops as refused, and take them then: no sync
-  floor. Not built yet: datum.day's sign-in reading the vault and admitting so, which costs a second passkey touch
-  after Dropbox's OAuth redirect drops the PRF held in memory, and a device that describes itself before a session.
+  floor. Not built yet: datum.day admitting so (it reads through the door, below, and its exchange writes no
+  admission), and a device that describes itself before a session.
+- **Built: datum.day reads it too** (da_qq995hf3). Native and datum.day resolve the folder by one `channel::reach`:
+  the chain's names key, else this device's door, else the account's, the page fetching a door as it fetches a
+  bundle (`sync vault apply`'s `want`). The PRF output is held in the tab's memory alone (`heldPrf`, `account.ts`)
+  from its sign-in until a sign-out in any tab, and handed to the vault's commands as `DATUM_ACCOUNT`; never stored,
+  so a reload drops it, Dropbox's OAuth redirect among them. Where the exchange then waits on the door
+  (`sync vault --json`'s `passkey`), the vault's row says so, «Touch your passkey to read the vault: the Dropbox
+  page cleared it», and «Read with passkey» asks it once; nothing is asked where no door waits. A failure on the
+  page's side (a grant Dropbox ended) is noted by `sync vault failed`, and `sync vault --json` says it as `error`.
 
 ---
 

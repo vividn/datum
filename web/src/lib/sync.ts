@@ -52,13 +52,13 @@
 // production reads none, so nothing planted on the origin moves its sync.
 
 import { get, writable, type Readable } from 'svelte/store';
-import { accountArgv, accountDevicesArgv, accountReadArgv, accountRecordArgv, accountSealArgv, chainListArgv, endpointKeyArgv, labelCheckArgv, newInviteArgv, renameArgv, syncStatusArgv, unsetRenameArgv, vectorArgv } from './calls.js';
+import { accountArgv, accountDevicesArgv, accountReadArgv, accountRecordArgv, accountSealArgv, chainListArgv, endpointKeyArgv, labelCheckArgv, newInviteArgv, renameArgv, syncStatusArgv, unsetRenameArgv, vaultFailedArgv, vectorArgv } from './calls.js';
 import { announceHere, onAnyChange } from './changes.js';
 import type { SyncEvent, SyncReport, SyncRequest, TicketAbout } from './syncProtocol.js';
 import { cliError, dbOf, run, type RunResult } from './run.js';
 import type { ChainList, Member, Notice, PendingJoin, SyncStatus } from './syncView.js';
 import { shellSplit } from './shellSplit.js';
-import { account, accountEnv, accountPasskey, keepPasskey, keepPasskeyId, prove, provenPasskey, setAccount } from './account.js';
+import { account, accountEnv, accountPasskey, heldPrf, holdPrf, keepPasskey, keepPasskeyId, prove, provenPasskey, setAccount } from './account.js';
 import { adminKeyOf, adminPasskey, NO_PRF, prfOffered, signedBy, signIn, type Proof, type Tap } from './passkey.js';
 import { listDatabases } from './databases.js';
 import { offeredDeviceName, setDeviceName } from './clientId.js';
@@ -121,6 +121,8 @@ export interface SyncState {
 	endpoint?: string;
 	/** When its sync was paused, while it is. */
 	paused?: string;
+	/** How many vault exchanges its leader has done: each may change what `sync vault --json` says (da_qq995hf3). */
+	vaulted?: number;
 	/** How far a session's apply is, while one runs (da-89ujs): `done` of `of` ops. */
 	applying?: { done: number; of: number };
 	/** Its notices not yet acknowledged (da-8fucg). */
@@ -216,10 +218,16 @@ const pending = new Map<number, (e: SyncEvent) => void>();
 
 /** `datum <argv>` (with `--db` in it) in the database worker, bypassing the seam's spies;
  * `session`: a run the sync worker's session asked for. */
-async function cli(argv: string[], stdin?: string, session?: boolean): Promise<RunResult> {
+async function cli(argv: string[], stdin?: string, session?: boolean, env: string[] = []): Promise<RunResult> {
 	const { wasiRun } = await import('./runners/wasi.js');
-	return wasiRun(argv, stdin, undefined, undefined, undefined, [], undefined, session);
+	return wasiRun(argv, stdin, undefined, undefined, undefined, env, undefined, session);
 }
+
+/** A vault exchange's command (da_qq995hf3): with the PRF output this tab holds, the account's door opens. */
+const vaultCli = (argv: string[], stdin?: string): Promise<RunResult> => {
+	const prf = heldPrf();
+	return cli(argv, stdin, true, prf ? [`DATUM_ACCOUNT=${prf}`] : []);
+};
 
 /**
  * Whether a `sync chain list --json` answer is a copy's that syncs: in a
@@ -486,6 +494,10 @@ export class Leader {
 	read = false;
 	/** `lead`'s latest read of it, under way or failed. */
 	reading: Promise<void> = Promise.resolve();
+	/** Its vault exchanges done, posted. */
+	vaulted = 0;
+	/** One vault exchange after any under way, done (`vaultNow`). */
+	vaultNow?: () => Promise<void>;
 	constructor(db: string) {
 		this.db = db;
 	}
@@ -864,8 +876,8 @@ export class Leader {
 			const trying = !open && this.busy.has(p.endpoint) ? true : undefined;
 			peers[p.endpoint] = { label: p.label, reach, lastSeen, trying, error: this.errors.get(p.endpoint), waiting: this.waits.get(p.endpoint) };
 		}
-		const { db, endpoint, paused, applying, notices, relayed, unrelayed, broken, failed, log } = this;
-		return { db, endpoint, paused, applying, notices, relayed, unrelayed, broken, failed, log, peers };
+		const { db, endpoint, paused, vaulted, applying, notices, relayed, unrelayed, broken, failed, log } = this;
+		return { db, endpoint, paused, vaulted, applying, notices, relayed, unrelayed, broken, failed, log, peers };
 	}
 
 	post(): void {
@@ -877,6 +889,31 @@ export class Leader {
 		const lapses = Object.values(state.peers).flatMap((p) => (p.reach === 'reachable' ? [p.lastSeen! + reachableMs() - Date.now()] : []));
 		if (lapses.length) this.lapse = setTimeout(() => this.post(), Math.max(0, Math.min(...lapses)) + 1);
 	}
+}
+
+/** A vault exchange that failed on the page's side (a grant Dropbox ended): noted, so `sync vault --json` says it. */
+function vaultFailed(db: string, e: unknown): void {
+	console.warn(`sync vault ${db}:`, e);
+	void cli(['--db', db, ...vaultFailedArgv()], (e as Error)?.message ?? String(e), true).catch(() => {});
+}
+
+/** One vault exchange of `db` now, done: its leader's, where this tab leads it (da_qq995hf3). */
+export async function vaultNow(db: string): Promise<void> {
+	const leader = led.get(db);
+	if (leader?.vaultNow) return leader.vaultNow();
+	await exchangeVault(db, { run: (argv, stdin) => vaultCli(argv, stdin), fetch: (...a) => fetch(...a) }).catch((e) => vaultFailed(db, e));
+}
+
+/**
+ * Read `db`'s vault through the account's door (docs/sync-vault.md §1.8, da_qq995hf3): the passkey asked once,
+ * where this tab holds no PRF output, held for its sign-in, then an exchange. Another account's passkey is refused.
+ */
+export async function vaultByPasskey(db: string): Promise<void> {
+	const prf = heldPrf() ?? (await signIn()).prf;
+	const { key } = JSON.parse(await ran(accountArgv(), [`DATUM_ACCOUNT=${prf}`])) as { key: string };
+	if (key !== get(account)?.key) throw new Error(NOT_THE_PASSKEY);
+	holdPrf(prf);
+	await vaultNow(db);
 }
 
 /** Lead `db`'s sync for as long as this tab lives. */
@@ -906,8 +943,11 @@ async function lead(db: string): Promise<void> {
 	// its apply wrote is this tab's to show, as a session's is (da_0ln86829).
 	let vaulting: Promise<void> | null = null;
 	let again = false;
+	// Whether the exchange reached a store or failed: only then has the vault's row anything new to read.
+	let reached = false;
 	const run = async (argv: string[], stdin?: string) => {
-		const r = await cli(argv, stdin, true);
+		if (argv.includes('apply')) reached = true;
+		const r = await vaultCli(argv, stdin);
 		if (r.changed?.length && argv.includes('apply')) announceHere([db]);
 		return r;
 	};
@@ -916,12 +956,18 @@ async function lead(db: string): Promise<void> {
 		vaulting = exchangeVault(db, { run, fetch: (...a) => fetch(...a) })
 			.then(
 				() => {},
-				(e) => console.warn(`sync vault ${db}:`, e)
+				(e) => ((reached = true), vaultFailed(db, e))
 			)
 			.finally(() => {
 				vaulting = null;
+				if (reached) (reached = false), leader.vaulted++, leader.post();
 				if (again) (again = false), vault();
 			});
+	};
+	leader.vaultNow = async () => {
+		while (vaulting) await vaulting;
+		vault();
+		await vaulting;
 	};
 	onAnyChange((session) => {
 		if (session) return;
@@ -1045,6 +1091,7 @@ export async function signedIn(make?: string, secret?: string, tap?: Tap): Promi
 	if (asked?.passkey) keepPasskey(key, asked.passkey);
 	signedInBy = asked && { ...asked.proof, key };
 	setAccount(kept, key);
+	holdPrf(prf);
 	if (asked) await heard(asked.proof);
 	return { key, prf };
 }

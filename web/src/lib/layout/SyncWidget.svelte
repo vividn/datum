@@ -106,7 +106,7 @@
 	import { currentDb, INTERNAL_DB, withDb } from '#lib/database.ts';
 	import { leave as load } from '#lib/back.ts';
 	import { listDatabases } from '#lib/databases.ts';
-	import { deliverMs, unheld, inviting, joinLink, pendingWords, suggestedLabel, syncConnect, syncedSince, syncNow, syncOffer, syncAccountRecord, passkeySignIn, readRecordSigned, recognise, signedInWith, recordLapses, signedIn, signInWords, syncLogin, syncStates, ticketAbout, type Invite, type SyncState } from '#lib/sync.ts';
+	import { deliverMs, unheld, inviting, joinLink, pendingWords, suggestedLabel, syncConnect, syncedSince, syncNow, syncOffer, syncAccountRecord, passkeySignIn, readRecordSigned, recognise, signedInWith, recordLapses, signedIn, signInWords, syncLogin, syncStates, ticketAbout, vaultByPasskey, vaultNow, type Invite, type SyncState } from '#lib/sync.ts';
 	import {
 		ackNotice,
 		approvalWords,
@@ -977,12 +977,16 @@
 	/** The sync vault is this database's one sync relay: its ops kept for devices not online together (da-ogywr). */
 	const syncRelays = $derived(vault?.store ? 1 : 0);
 	let vaultSaid = $state('');
+	/** Whether this load came back from Dropbox's Allow screen, which cleared the passkey's PRF output (da_qq995hf3). */
+	let fromDropbox = $state(false);
 	const readVaultHere = () =>
 		void readVault(db)
 			.then((v) => (vault = v))
 			.catch(() => {});
 	$effect(() => {
-		if (browser && db) readVaultHere();
+		// Again after each of its leader's exchanges, whose waits it says (da_qq995hf3).
+		void ours?.vaulted;
+		if (browser && db) untrack(readVaultHere);
 	});
 	// Dropbox's Allow screen's answer, once the page is back on the database it began on.
 	$effect(() => {
@@ -991,11 +995,20 @@
 		untrack(() =>
 			doing(async () => {
 				dropboxAnswer.set(null);
+				fromDropbox = true;
 				vaultSaid = await finishDropbox(answer, () => (vaultSaid = SIGNING));
+				// Its first exchange says whether the account's door waits on the passkey (da_qq995hf3).
+				await vaultNow(db);
 				readVaultHere();
 			})
 		);
 	});
+	/** The vault's account door, waiting on the passkey a reload cleared (da_qq995hf3): one touch reads it. */
+	const readVaultByPasskey = () =>
+		doing(async () => {
+			await vaultByPasskey(db);
+			readVaultHere();
+		});
 	/** A locked chain's vault waiting for its pin (da_0p5824qz): the passkey approves it, as «Add Sync Vault» does. */
 	const approveVaultPin = () =>
 		doing(async () => {
@@ -1630,8 +1643,14 @@
 		<!-- The sync vault's store (da-ogywr), named by its kind (da_71y0a87k), while one is kept: «Add Sync Vault» connects
 		     one (da_v9x8za8k). -->
 		{#if vault?.store}
+			{@const waits = vault.waits ?? []}
 			<div class="actions vault" data-store={vault.store}>
-				<span class="vault-is selectable">Vault connected: {vaultIs(vault)}{#if vault.waits?.length}<span class="vault-waits">, waits for {vault.waits.join(', ')}</span>{/if}</span>
+				<span class="vault-is selectable">Vault connected: {vaultIs(vault)}{#if waits.length}<span class="vault-waits">, waits for {waits.join(', ')}</span>{/if}</span>
+				{#if vault.passkey}
+					<span class="vault-passkey selectable">Touch your passkey to read the vault: {fromDropbox ? 'the Dropbox page cleared it' : 'reloading the page cleared it'}.</span>
+					<button type="button" class="command read-vault" use:act={'open'} disabled={busy} onclick={readVaultByPasskey}>Read with passkey</button>
+				{/if}
+				{#if vault.error}<span class="failure-text vault-error selectable">Its last sync failed: {vault.error}</span>{/if}
 				{#if vault.approve}<button type="button" class="command approve-pin" use:act={'open'} disabled={busy} onclick={approveVaultPin}>Approve with passkey</button>{/if}
 				<button type="button" class="command disconnect-vault" use:act={'open'} disabled={busy} onclick={disconnectVault}>Disconnect {vault.store === 'dropbox' ? 'Dropbox' : 'vault'}</button>
 			</div>

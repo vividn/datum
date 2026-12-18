@@ -8,10 +8,11 @@
 import test, { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
 import { startApp, stopApp, withApp } from './support/app.mjs';
 import { AT_DATUM_DAY, DESKTOP, WIDGET, addAdmin, authenticator, cli, dragged, members, openChain, taken } from './support/syncactions.mjs';
 import { rested } from './support/layout.mjs';
-import { withWallClock } from './support/sync.mjs';
+import { countOf, nativeCopy, withWallClock } from './support/sync.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -68,6 +69,58 @@ const bucket = (context, listed = []) =>
 
 const vault = async (app) => JSON.parse((await app.run(['sync', 'vault', '--json'])).stdout);
 
+/**
+ * A Dropbox holding files (da_qq995hf3): the token, `list_folder`, `download` and `upload` as Dropbox answers them,
+ * on a loopback port for a native copy (`DATUM_DROPBOX_API`, `_CONTENT`) and in a context's routes for the page,
+ * both onto `files`. The Allow screen answers as `dropbox()`'s does.
+ */
+function dropboxFiles() {
+	const files = new Map();
+	const answer = (path, arg, body) => {
+		const missing = (summary) => [409, JSON.stringify({ error_summary: summary })];
+		if (path === '/oauth2/token') return [200, JSON.stringify({ access_token: 'a1', refresh_token: 'R', account_id: 'dbid:vault-test', scope: 's' })];
+		if (path === '/2/files/list_folder') return [200, JSON.stringify({ entries: [...files.keys()].map((n) => ({ '.tag': 'file', path_display: `/${n}` })), has_more: false })];
+		const name = arg?.path?.slice(1);
+		if (path === '/2/files/download') return files.has(name) ? [200, files.get(name)] : missing('path/not_found/.');
+		if (path === '/2/files/upload') return files.has(name) ? missing('path/conflict/file/.') : (files.set(name, body), [200, '{}']);
+		return [404, '{}'];
+	};
+	const argOf = (h) => (h ? JSON.parse(h) : null);
+	let server;
+	return {
+		files,
+		async serve() {
+			server = createServer((req, res) => {
+				const chunks = [];
+				req.on('data', (c) => chunks.push(c));
+				req.on('end', () => {
+					const body = Buffer.concat(chunks);
+					const [status, out] = answer(new URL(req.url, 'http://x').pathname, argOf(req.headers['dropbox-api-arg']), body);
+					res.writeHead(status).end(out);
+				});
+			});
+			await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+			const url = `http://127.0.0.1:${server.address().port}`;
+			return { DATUM_DROPBOX_API: url, DATUM_DROPBOX_CONTENT: url };
+		},
+		async prepare(context) {
+			await context.route('https://www.dropbox.com/oauth2/authorize?**', (route) => {
+				const q = new URL(route.request().url()).searchParams;
+				return route.fulfill({ status: 302, headers: { location: `${q.get('redirect_uri')}?code=the-code&state=${q.get('state')}` } });
+			});
+			await context.route(/^https:\/\/(api|content)\.dropboxapi\.com\//, async (route) => {
+				const req = route.request();
+				const cors = { ...CORS, 'access-control-allow-headers': 'authorization, dropbox-api-arg, content-type' };
+				if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+				const headers = await req.allHeaders();
+				const [status, body] = answer(new URL(req.url()).pathname, argOf(headers['dropbox-api-arg']), req.postDataBuffer() ?? Buffer.alloc(0));
+				return route.fulfill({ status, headers: cors, body });
+			});
+		},
+		stop: () => new Promise((resolve) => (server ? server.close(resolve) : resolve()))
+	};
+}
+
 describe('the sync vault on datum.day', () => {
 	test('«Add Sync Vault» runs the Allow screen by PKCE and keeps the grant in the CLI, and the widget’s Disconnect revokes it', async () => {
 		const box = dropbox();
@@ -100,6 +153,8 @@ describe('the sync vault on datum.day', () => {
 				assert.equal(await page.locator(`${WIDGET} [data-add="vault"]`).count(), 0);
 				// Connected, one line: the store, and no account id (da_dd64pysd).
 				assert.equal((await row.locator('.vault-is').innerText()).trim(), 'Vault connected: Dropbox, waits for a sync chain');
+				// No account's door waits on it, so no passkey is asked for (da_qq995hf3).
+				assert.equal(await row.locator('.vault-passkey, .read-vault').count(), 0);
 				assert.equal(await page.locator(`${WIDGET} .vault-said`).count(), 0);
 				assert.ok(!(await page.locator(WIDGET).innerText()).includes('dbid:'), 'the widget shows no account id');
 				assert.equal((await relays.innerText()).trim(), '⤷ 1 sync relay');
@@ -256,6 +311,102 @@ describe('the sync vault on datum.day', () => {
 			},
 			{ ...AT_DATUM_DAY, prepare }
 		);
+	});
+
+	test('a browser signed in by passkey, its member offline, reads the vault through the account’s door: after OAuth Login one touch, said why (da_qq995hf3)', async () => {
+		// The PRF output whose account key `chain.rs`'s derivation test names; the page's passkey answers it, each ask noted.
+		const PRF = '07'.repeat(32);
+		const box = dropboxFiles();
+		const a = await nativeCopy({ url: 'http://127.0.0.1:9' });
+		const prepare = async (context) => {
+			await box.prepare(context);
+			await context.addInitScript(() => {
+				window.__asked = 0;
+				const bytes = (n) => new Uint8Array(n).buffer;
+				navigator.credentials.get = async () => {
+					window.__asked++;
+					const first = new Uint8Array(32).fill(7);
+					return { rawId: bytes(16), response: { authenticatorData: bytes(37), clientDataJSON: bytes(8), signature: bytes(64) }, getClientExtensionResults: () => ({ prf: { results: { first } } }) };
+				};
+			});
+		};
+		// Whether the PRF output is anywhere the origin keeps: localStorage, sessionStorage, IndexedDB.
+		const stored = (page) =>
+			page.evaluate(async (prf) => {
+				const all = [...Object.entries(localStorage), ...Object.entries(sessionStorage)].flat();
+				for (const { name } of await indexedDB.databases()) {
+					const db = await new Promise((ok, no) => Object.assign(indexedDB.open(name), { onsuccess: (e) => ok(e.target.result), onerror: no }));
+					for (const store of db.objectStoreNames) {
+						const rows = await new Promise((ok) => (db.transaction(store).objectStore(store).getAll().onsuccess = (e) => ok(e.target.result)));
+						all.push(JSON.stringify(rows));
+					}
+					db.close();
+				}
+				return all.some((s) => String(s).toLowerCase().includes(prf));
+			}, PRF);
+		try {
+			// Member a: the account's chain, an entry, the vault pinned to this Dropbox, pushed with its doors; then offline.
+			const acct = { DATUM_ACCOUNT: PRF, ...(await box.serve()), DATUM_SYNC_DIAL_TIMEOUT_S: '1' };
+			for (const [argv, stdin] of [
+				[['sync', 'new-invite']],
+				[['occur', 'coffee', '-y']],
+				[['sync', 'vault', 'keep'], '{"store":"dropbox","client_id":"k","refresh_token":"R","account_id":"dbid:vault-test","scope":"s"}'],
+				[['sync', 'vault', 'pin']],
+				[['sync']]
+			]) {
+				const r = await a.run(argv, stdin, acct);
+				assert.equal(r.code, 0, `${argv.join(' ')}: ${r.stderr}`);
+			}
+			assert.ok([...box.files.keys()].some((n) => n.startsWith('doors/')), [...box.files.keys()].join(' '));
+			const { chain } = JSON.parse((await a.run(['sync', 'chain', 'list', '--json'])).stdout);
+			const pages = JSON.parse((await a.run(['sync', 'account', '--record'], '', acct)).stdout).pages.map((p) => p.body);
+
+			await withWallClock(
+				async (app) => {
+					const { page } = app;
+					// Signed in by passkey: the account record's join held, a member listed, and none online.
+					await page.evaluate((s) => window.datum.sync.signIn(undefined, s), PRF);
+					// Held in memory alone: never stored, where a reload or another script reads it.
+					assert.equal(await stored(page), false);
+					const about = JSON.stringify({ chain, from: 'your account' });
+					assert.equal((await app.run(['sync', 'pending-join', '--hold', 't', '--about', about])).code, 0);
+					const given = JSON.stringify({ chain, vault: 'dropbox', pages });
+					const devices = await page.evaluate(([g, p]) => window.datum.runQuiet(['sync', 'account', '--devices', g], undefined, undefined, undefined, undefined, [`DATUM_ACCOUNT=${p}`]), [given, PRF]);
+					assert.equal(devices.code, 0, devices.stderr);
+
+					// «OAuth Login»: Dropbox's page is left for and come back from, which clears what the tab held.
+					await app.goto('/sync');
+					await page.locator(`${WIDGET} [data-add="vault"]`).click();
+					const sheet = page.locator('[data-add-vault]');
+					await sheet.locator('[data-store="dropbox"]').click();
+					await sheet.getByLabel('Dropbox app key').fill('the-app-key');
+					await app.returns(/\/sync\/dropbox\?/, () => sheet.getByRole('button', { name: 'Continue to Dropbox' }).click());
+
+					// The door waits on the passkey, and the row says why, asking nothing yet.
+					const row = page.locator(`${WIDGET} .actions.vault[data-store="dropbox"]`);
+					await row.locator('.vault-passkey').waitFor();
+					assert.equal((await row.locator('.vault-passkey').innerText()).trim(), 'Touch your passkey to read the vault: the Dropbox page cleared it.');
+					assert.equal(await page.evaluate(() => window.__asked), 0);
+					assert.equal(await countOf(app, 'coffee'), 0);
+
+					// One touch: a's entry, read through the door.
+					await row.getByRole('button', { name: 'Read with passkey' }).click();
+					await until(() => countOf(app, 'coffee'), (n) => n === 1);
+					assert.equal(await page.evaluate(() => window.__asked), 1);
+					await row.locator('.vault-passkey').waitFor({ state: 'detached' });
+					assert.equal(await row.locator('.vault-error').count(), 0);
+					assert.equal(await stored(page), false);
+					// Reloaded, nothing holds it: the door waits on the passkey again, and the line says the reload cleared it.
+					await app.goto('/sync');
+					await row.locator('.vault-passkey').waitFor();
+					assert.equal((await row.locator('.vault-passkey').innerText()).trim(), 'Touch your passkey to read the vault: reloading the page cleared it.');
+				},
+				{ ...AT_DATUM_DAY, prepare }
+			);
+		} finally {
+			await a.close();
+			await box.stop();
+		}
 	});
 
 	test('a Dropbox grant the CLI refuses to keep is ended at Dropbox, never left alive (da_g6w2otr6)', async () => {

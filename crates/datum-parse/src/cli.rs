@@ -1613,6 +1613,10 @@ pub enum SyncVaultAct {
     /// Hidden: `datum sync vault push --stdout` — datum.day's push: stdin as
     /// `apply`'s; prints the bundles to put, the page putting them.
     Push,
+    /// Hidden: `datum sync vault failed` — datum.day's exchange failed on
+    /// the page's side, stdin why (the store refused the grant): noted as a
+    /// native one is, for `sync vault --json` and `sync status` to say.
+    Failed,
 }
 
 #[derive(Debug, PartialEq, Eq)]

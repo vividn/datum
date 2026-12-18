@@ -307,6 +307,11 @@ export function vaultApplyArgv(): string[] {
 	return ['sync', 'vault', 'apply'];
 }
 
+/** The page's side of a vault exchange failed (da_qq995hf3): stdin why, noted as a native failure is. */
+export function vaultFailedArgv(): string[] {
+	return ['sync', 'vault', 'failed'];
+}
+
 /** The leader's push (da-zi3ix): stdin as `vaultApplyArgv`'s; the bundles for the page to put. */
 export function vaultPushArgv(): string[] {
 	return ['sync', 'vault', 'push', '--stdout'];

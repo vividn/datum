@@ -543,6 +543,12 @@ impl Drop for First {
     }
 }
 
+/// datum.day's exchange failed on the page's side, `why`: noted as a native
+/// one's failure is, until an exchange is done (da_qq995hf3).
+pub fn failed(db: &Db, why: &str) -> Result<()> {
+    note(db, None, Some(&anyhow!("{why}")), None, false)
+}
+
 /// Now, as `vault_last` keeps it. A pull is kept as the time it began, so an
 /// expiry's revoke never names less than what was pushed before it (da_lxjorzhv).
 fn stamp() -> String {
@@ -650,50 +656,11 @@ fn exchange_one(db: &Db, mut kept: Value, sign: Option<&[u8; 32]>) -> Result<Opt
     if db.sync_paused()?.is_some() || chain_of(db)?.is_none() {
         return Ok(None);
     }
-    let before = kept.clone();
-    let reached = names_key(db, &mut kept).and_then(|n| Ok((n, store_of(&kept)?)));
-    let (names, store, doors) = match reached {
-        Ok((Names::Waits(w), store)) => {
-            let opened = door(db, &*store, &kept, &anchors).and_then(|d| match (d, sign) {
-                (Some(k), _) => Ok(Some((k, BTreeMap::new()))),
-                (None, Some(sign)) => account_door(db, &*store, &kept, sign),
-                (None, None) => Ok(None),
-            });
-            match opened {
-                Ok(Some((k, doors))) => (k, store, doors),
-                Ok(None) if sign.is_none() && account_joining(db)? => {
-                    return waiting(db, PASSKEY).map(Some)
-                }
-                // A restore in no chain waits on its door, which only a full
-                // member's push puts in the folder.
-                Ok(None) if !anchors.is_empty() => return waiting(db, DOOR).map(Some),
-                Ok(None) => return waiting(db, w).map(Some),
-                Err(e) => {
-                    note(db, None, Some(&e), None, false)?;
-                    return Err(e);
-                }
-            }
-        }
-        // The account's doors too, where the PRF output is here: a device
-        // its old passkey admitted reads the epoch made at a rotation (§1.8).
-        Ok((Names::Key(k), store)) => {
-            let opened = sign.map(|sign| account_door(db, &*store, &kept, sign));
-            match opened.transpose() {
-                Ok(d) => (k, store, d.flatten().map(|(_, d)| d).unwrap_or_default()),
-                Err(e) => {
-                    note(db, None, Some(&e), None, false)?;
-                    return Err(e);
-                }
-            }
-        }
-        Err(e) => {
-            note(db, None, Some(&e), None, false)?;
-            return Err(e);
-        }
+    let store = store_of(&kept).inspect_err(|e| drop(note(db, None, Some(e), None, false)))?;
+    let (names, doors) = match reach(db, &mut kept, &*store, sign, &anchors)? {
+        Ok(reached) => reached,
+        Err(w) => return waiting(db, w).map(Some),
     };
-    if kept != before {
-        db.vault_store_keep(&kept)?;
-    }
     let x = exchange_through(db, &*store, names, doors, sign);
     // A refresh that handed a new token (OneDrive's): kept, failed or not,
     // so the grant lives on while it is used.
@@ -708,25 +675,79 @@ fn exchange_one(db: &Db, mut kept: Value, sign: Option<&[u8; 32]>) -> Result<Opt
     x
 }
 
-/// Whether this copy, in no chain yet, joins one its account's record names
-/// a vault for (da_buol0ko5): the passkey opens that vault's account door.
-#[cfg(feature = "net")]
-fn account_joining(db: &Db) -> Result<bool> {
-    let joining = db.sync_join_pending()?.is_some_and(|j| j.vault.is_some());
-    Ok(joining && !db.sync_chain()?.exists())
+/// The names key and the epochs' secrets `kept`'s folder in `store` opens
+/// to, or what it waits on: the chain's key, else this device's door (§1.7),
+/// else the account's under `sign` (§1.8). Natively's and datum.day's alike
+/// (da_qq995hf3). A changed `kept` is kept; a failure is noted.
+pub fn reach<S: VaultStore + ?Sized>(
+    db: &Db,
+    kept: &mut Value,
+    store: &S,
+    sign: Option<&[u8; 32]>,
+    anchors: &[String],
+) -> Result<Result<([u8; 32], Doors), &'static str>> {
+    let before = kept.clone();
+    let reached = names_key(db, kept).and_then(|n| match n {
+        // The account's doors too, where the PRF output is here: a device
+        // its old passkey admitted reads the epoch made at a rotation (§1.8).
+        Names::Key(k) => {
+            let opened = sign.map(|s| account_door(db, store, kept, s)).transpose()?;
+            Ok(Ok((
+                k,
+                opened.flatten().map(|(_, d)| d).unwrap_or_default(),
+            )))
+        }
+        Names::Waits(w) => {
+            let opened = match door(db, store, kept, anchors)? {
+                Some(k) => Some((k, BTreeMap::new())),
+                None => sign
+                    .map(|s| account_door(db, store, kept, s))
+                    .transpose()?
+                    .flatten(),
+            };
+            Ok(match opened {
+                Some(o) => Ok(o),
+                None if sign.is_none() && account_reads(db)? => Err(PASSKEY),
+                // A restore in no chain waits on its door, which only a full
+                // member's push puts in the folder.
+                None if !anchors.is_empty() => Err(DOOR),
+                None => Err(w),
+            })
+        }
+    });
+    if let Err(e) = &reached {
+        note(db, None, Some(e), None, false)?;
+    }
+    if *kept != before {
+        db.vault_store_keep(kept)?;
+    }
+    reached
+}
+
+/// Whether this copy's account's door could open its vault, no member having
+/// admitted it: joining a chain its account's record names a vault for
+/// (da_buol0ko5), or holding one with a vault pinned that it is no member of,
+/// as the door's.
+fn account_reads(db: &Db) -> Result<bool> {
+    let chain = db.sync_chain()?;
+    Ok(match chain.exists() {
+        true => {
+            chain.vault_names_commit().is_some() && chain.member(&db.sync_endpoint_id()?).is_none()
+        }
+        false => db.sync_join_pending()?.is_some_and(|j| j.vault.is_some()),
+    })
 }
 
 /// The epochs' secrets account doors opened, by epoch: they read, and nothing more.
-type Doors = BTreeMap<String, VaultSecret>;
+pub type Doors = BTreeMap<String, VaultSecret>;
 
 /// What an agent's restore waits on while the folder holds no door for it.
-#[cfg(feature = "net")]
 const DOOR: &str =
     "a full member to push this agent's door to the vault (`datum sync` on one of its devices)";
 
-/// What a copy joining by its account waits on before a member admits it.
-#[cfg(feature = "net")]
-const PASSKEY: &str =
+/// What a copy joining by its account waits on before a member admits it:
+/// datum.day asks the passkey on its word (`sync vault --json`'s `passkey`).
+pub const PASSKEY: &str =
     "a member to admit this copy, or your passkey to read the vault before (`DATUM_ACCOUNT`)";
 
 /// The names key and the `all` epochs' secrets the account doors in `store`
@@ -861,6 +882,11 @@ impl Given {
             put: RefCell::default(),
         })
     }
+
+    /// The names a read asked for that the page has not got, taken.
+    pub fn wanted(&self) -> BTreeSet<String> {
+        self.wanted.take()
+    }
 }
 
 impl VaultStore for Given {
@@ -871,6 +897,10 @@ impl VaultStore for Given {
     fn get(&self, name: &str) -> Result<Vec<u8>, VaultError> {
         match self.got.get(name) {
             Some(b) => Ok(b.clone()),
+            // Not listed, not there: a door never put (da_qq995hf3).
+            None if !self.listing.iter().any(|n| n == name) => {
+                Err(VaultError::NotFound(name.to_string()))
+            }
             None => {
                 self.wanted.borrow_mut().insert(name.to_string());
                 Err(VaultError::NotFound(name.to_string()))
@@ -903,10 +933,11 @@ impl VaultStore for Given {
 
 /// datum.day's pull: `{"want": [names]}` while it lacks a blob the pull
 /// reads, else the pull, and the names a later round of it wanted.
-pub fn apply_given(db: &Db, given: &Given, names: [u8; 32]) -> Result<Value> {
-    let Some(v) = vault(db, given, names)? else {
+pub fn apply_given(db: &Db, given: &Given, (names, doors): ([u8; 32], Doors)) -> Result<Value> {
+    let Some(mut v) = vault(db, given, names)? else {
         return Ok(json!({"want": []}));
     };
+    v.doors = doors;
     let mut want: BTreeSet<String> = (v.wants(db)?.into_iter())
         .filter(|n| !given.got.contains_key(n))
         .collect();
@@ -932,10 +963,11 @@ pub fn apply_given(db: &Db, given: &Given, names: [u8; 32]) -> Result<Value> {
 /// datum.day's push: `{"put": [{"name", "bytes": base64}], "said"}`, each to
 /// be put as named. Kept as put: one the page fails to put is gone from the
 /// next listing, so the next pull forgets it and the next push sends it again.
-pub fn push_given(db: &Db, given: &Given, names: [u8; 32]) -> Result<Value> {
-    let Some(v) = vault(db, given, names)? else {
+pub fn push_given(db: &Db, given: &Given, (names, doors): ([u8; 32], Doors)) -> Result<Value> {
+    let Some(mut v) = vault(db, given, names)? else {
         return Ok(json!({"put": [], "said": []}));
     };
+    v.doors = doors;
     let pushed = v.push(db);
     let x = pushed.and_then(|pushed| {
         let none = Pulled::default();

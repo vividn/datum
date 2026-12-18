@@ -281,3 +281,32 @@ fn keep_puts_an_s3_grant_in_connects_form() {
             .success()
     );
 }
+
+/// datum.day's exchange failing on the page's side, an ended grant, is said
+/// by `sync vault --json` as `sync status` says a native one (da_qq995hf3).
+#[test]
+fn a_page_side_failure_is_said_until_an_exchange_is_done() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let grant = r#"{"store":"dropbox","client_id":"k","refresh_token":"R","account_id":"dbid:a","scope":"s"}"#;
+    out(&datum(d, &["sync", "vault", "keep"], grant, &[]));
+    let json = |d| {
+        serde_json::from_str::<serde_json::Value>(&out(&datum(
+            d,
+            &["sync", "vault", "--json"],
+            "",
+            &[],
+        )))
+        .unwrap()
+    };
+    assert!(json(d)["error"].is_null(), "{}", json(d));
+    out(&datum(
+        d,
+        &["sync", "vault", "failed"],
+        "Dropbox refused the grant\n",
+        &[],
+    ));
+    assert_eq!(json(d)["error"], "Dropbox refused the grant");
+    let status = out(&datum(d, &["sync", "status", "--json"], "", &[]));
+    assert!(status.contains("Dropbox refused the grant"), "{status}");
+}

@@ -292,6 +292,7 @@ fn parse_vault(rest: &mut Rest) -> Result<SyncVaultAct> {
         Some("forget") => SyncVaultAct::Forget,
         Some("grant") => SyncVaultAct::Grant,
         Some("apply") => SyncVaultAct::Apply,
+        Some("failed") => SyncVaultAct::Failed,
         Some("push") => match opts(rest, &[], &["stdout"], 0..=0)?.on("stdout") {
             true => SyncVaultAct::Push,
             false => {
@@ -1228,6 +1229,7 @@ mod tests {
             (&["vault", "pin"][..], SyncVaultAct::Pin { admin_key: None }),
             (&["vault", "grant"], SyncVaultAct::Grant),
             (&["vault", "apply"], SyncVaultAct::Apply),
+            (&["vault", "failed"], SyncVaultAct::Failed),
             (&["vault", "push", "--stdout"], SyncVaultAct::Push),
         ] {
             assert_eq!(p(argv), SyncCommand::Vault(act));

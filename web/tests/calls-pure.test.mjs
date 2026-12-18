@@ -316,7 +316,7 @@ const SAMPLES = {
 /** What a call that reads its standard input is given. */
 const GRANT = '{"store":"dropbox","client_id":"k","refresh_token":"r","account_id":"dbid:a","scope":"s"}';
 const GIVEN = '{"listing": [], "got": {}}';
-const STDIN = { vaultKeepArgv: GRANT, vaultApplyArgv: GIVEN, vaultPushArgv: GIVEN, keepAttachmentArgv: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', mergeArgv: BACKUP, restoreArgv: BACKUP, restorePreviewArgv: BACKUP, kitInstallArgv: KIT, tutorialKitArgv: KIT };
+const STDIN = { vaultKeepArgv: GRANT, vaultApplyArgv: GIVEN, vaultPushArgv: GIVEN, vaultFailedArgv: 'Dropbox refused the grant', keepAttachmentArgv: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', mergeArgv: BACKUP, restoreArgv: BACKUP, restorePreviewArgv: BACKUP, kitInstallArgv: KIT, tutorialKitArgv: KIT };
 
 /**
  * Run on a database of its own: an invite takes a member, and the seeded
