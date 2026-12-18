@@ -169,6 +169,8 @@
 			label,
 			icon: iconOf({ layout: name, icon }),
 			...(aside ? { aside } : {}),
+			// A place, opened as a tab, which a tap opens as it would a modal: so it says open, and wears ›.
+			act: 'open',
 			run: () => void attempt(() => openPlace(name, true))
 		});
 		const shipped = SHIPPED.filter((n) => !on.has(n)).map((n) => row(n, DESTINATIONS[n]?.label ?? layoutTitle(n)));

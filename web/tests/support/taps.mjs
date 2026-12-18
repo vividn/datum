@@ -507,6 +507,15 @@ const ELSEWHERE = {
 		"the widget chooser, whose buttons a pane's «add a tab» holds too (act-taps-dialogs-pane); on the root it changes a widget `solo` does not put back"
 };
 
+/**
+ * The layers every button of which opens, by path, each with why. A row's tab
+ * can land after `press` looked, so a row that lost its kind could pass as
+ * opening nothing (da_ae921ppb): its kind is held here, its deed by the walk.
+ */
+const OPENERS = {
+	'page: more': 'each row opens a place, as a tab'
+};
+
 /** The paths above that only layout mode opens (da-vvcxc): a normal-mode share never meets them. */
 const IN_LAYOUT_MODE = new Set(['page: main › page: Change Widget']);
 
@@ -607,6 +616,8 @@ async function walk(app, share, depth = 3) {
 		await openPath(app, path, share.layout);
 		const buttons = await survey(app.page, { layer: path.length > 0 });
 		if (path.length > 0) layers.push({ path, keys: buttons.map((b) => b.key) });
+		if (OPENERS[path.join(' › ')])
+			for (const b of buttons.filter((b) => b.kind !== 'open')) wrong.push(`${[...path, b.key].join(' › ')}: says ${b.kind ?? 'no kind'}, in a layer of openers`);
 		const next = [];
 		for (const b of buttons) {
 			// A double on the page acts, which the page's own survey holds.
