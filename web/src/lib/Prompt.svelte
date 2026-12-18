@@ -673,7 +673,7 @@
 			title={refused ? 'cannot undo: changed elsewhere' : 'undo the last command'}
 			aria-disabled={!!refused}
 			onmousedown={(event) => event.preventDefault()}
-			onclick={undo}><UndoIcon /> {refused ? 'cannot undo: changed elsewhere' : 'undo'}</button
+			onclick={undo}><UndoIcon /> <span class="word">{refused ? 'cannot undo: changed elsewhere' : 'undo'}</span></button
 		>
 	{:else if $text || $pills.length}
 		<button
@@ -820,6 +820,11 @@
 	@media (max-width: 480px) {
 		.line {
 			--context-max: 3ch;
+		}
+
+		/* The mark alone, the word in its title: at 360px the word left the box under 150px. */
+		.bar-undo .word {
+			display: none;
 		}
 	}
 

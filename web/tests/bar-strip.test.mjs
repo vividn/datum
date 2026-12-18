@@ -864,7 +864,6 @@ describe('the output is a strip of commands, the newest at the right', () => {
 			assert.equal(await group('❯ tail').locator('.step').count(), 0, 'a read has an undo button');
 			const groups = await page.locator(`${BAR} .group`).count();
 
-			const arrow = await group('occur coffee').getByRole('button', { name: 'undo' }).innerText();
 			await group('occur coffee').getByRole('button', { name: 'undo' }).tap();
 			await struck('occur coffee').waitFor();
 			assert.equal(await listed(coffee), false, 'undone, the entry is still in the database');
@@ -880,7 +879,7 @@ describe('the output is a strip of commands, the newest at the right', () => {
 			await page.locator('.host.cli .doc .action[title="UNDONE"]').first().waitFor();
 			assert.equal(await page.locator('.host.cli .head.struck').count(), 1);
 
-			assert.notEqual(await row.getByRole('button', { name: 'redo' }).innerText(), arrow, 'redo wears undo\'s arrow');
+			assert.equal(await row.getByRole('button', { name: 'redo' }).locator('svg.undo-icon.redo').count(), 1, 'redo wears undo\'s arrow');
 			await group('occur coffee').getByRole('button', { name: 'redo' }).tap();
 			await page.waitForFunction(() => !document.querySelector('.prompt-bar .head.struck'));
 			assert.ok(await listed(coffee), 'redone, the entry is not back');
