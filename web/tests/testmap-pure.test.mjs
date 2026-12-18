@@ -16,6 +16,8 @@ import {
 	READS_TESTS,
 	READS_TREE,
 	SYNC_TESTS,
+	CHAIN_TESTS,
+	CHAINS,
 	UPGRADE_TESTS,
 	READS_BUILD,
 	READS_PAGE,
@@ -178,18 +180,22 @@ test('every test moving a file back a schema is an upgrade test, so a migration 
 });
 
 test("a change to datum.day's sync store runs the web sync tests: #1601's diff and #1600's, alone and beside a web change (da-33tn8)", () => {
-	const tests = [...TESTS, ...SYNC_TESTS];
-	const known = { ...MAP, files: { ...MAP.files, ...Object.fromEntries(SYNC_TESTS.map((t) => [t, []])) } };
+	const syncing = [...SYNC_TESTS, ...CHAIN_TESTS];
+	const tests = [...TESTS, ...syncing];
+	const known = { ...MAP, files: { ...MAP.files, ...Object.fromEntries(syncing.map((t) => [t, []])) } };
 	// #1601 (8ba40167) and #1600 (fcabd5ce), neither of which ran syncgate.
 	const pr1601 = ['crates/datum-cli/tests/sync_chain/handshake.rs', 'crates/datum-commands/src/commands/sync.rs', 'crates/datum-core/src/db/sync/peers.rs', 'crates/datum-parse/src/cli.rs', 'crates/datum-parse/src/parse/sync.rs', 'crates/datum-sync-wire/src/web.rs', 'crates/datum-sync/src/lib.rs'];
 	const pr1600 = ['AGENTS.md', 'crates/datum-commands/tests/sync_uncovered_reads.rs', 'crates/datum-core/src/db/mod.rs', 'crates/datum-core/src/db/sync.rs', 'crates/datum-core/src/db/sync_uncovered.sql', 'crates/datum-core/src/db/sync/status.rs'];
 	for (const diff of [pr1601, pr1600]) for (const opts of [{ map: known }, { map: null }, { behind: null }]) {
 		const p = picked(run(diff, { tests, ...opts }));
 		assert.ok(p.includes('tests/syncgate.test.mjs'), `syncgate not run: ${p}`);
-		assert.deepEqual(p, [...SYNC_TESTS].sort());
+		assert.deepEqual(p, [...new Set(syncing)].sort());
 	}
 	assert.equal(run(['crates/datum-sync-wire/src/web.rs'], { tests }).picked.get('tests/syncgate.test.mjs'), "crates/datum-sync-wire/src/web.rs: datum.day's sync store");
-	assert.deepEqual(picked(run(['crates/datum-sync-wire/src/web.rs', 'web/src/lib/DayStrip.svelte'], { tests, map: known })), ['tests/strip.test.mjs', ...SYNC_TESTS].sort());
+	assert.deepEqual(picked(run(['crates/datum-sync-wire/src/web.rs', 'web/src/lib/DayStrip.svelte'], { tests, map: known })), ['tests/strip.test.mjs', ...new Set(syncing)].sort());
+	// #2645 changed `standing()` and ran none of these; staging went red on all three (da_mctc0zn5).
+	const pr2645 = picked(run(['crates/datum-core/src/db/sync.rs'], { tests, map: known }));
+	for (const t of ['tests/calls-pure.test.mjs', 'tests/first-paint.test.mjs', 'tests/sync-fit.test.mjs']) assert.ok(pr2645.includes(t), `${t} not run: ${pr2645}`);
 	// The native transport and a crate's own tests reach no browser.
 	assert.deepEqual(picked(run(['crates/datum-sync/src/lib.rs', 'crates/datum-sync-wire/tests/a.rs'], { tests, map: known })), []);
 });
@@ -200,6 +206,16 @@ test('every test that starts a relay is a sync test, so a change to the sync sto
 		.filter((f) => f.endsWith('.test.mjs') && /\bstartRelay\(/.test(readFileSync(new URL(f, dir), 'utf8')))
 		.map((f) => `tests/${f}`);
 	assert.deepEqual(relaying.sort(), [...SYNC_TESTS].sort());
+});
+
+test('every test running a chain command with no relay is a chain test, so a change to the sync store runs it (da_mctc0zn5)', () => {
+	const dir = new URL('.', import.meta.url);
+	const chained = readdirSync(dir, { recursive: true, encoding: 'utf8' })
+		.filter((f) => f.endsWith('.test.mjs') && CHAINS.test(readFileSync(new URL(f, dir), 'utf8')))
+		.map((f) => `tests/${f}`)
+		.filter((t) => !SYNC_TESTS.includes(t) && t !== 'tests/testmap-pure.test.mjs');
+	assert.deepEqual(chained.sort(), [...CHAIN_TESTS].sort());
+	assert.ok(CHAINS.test("app.run(['sync', 'chain', 'list'])") && CHAINS.test("readFile('v75_chain.sql')"));
 });
 
 // ci.yml installs WebKit where a selected test file says `webkit` or

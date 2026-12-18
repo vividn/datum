@@ -26,7 +26,7 @@
 // every test file;
 // every test the map does not know runs. A crate's file selects nothing:
 // staging's full run tests what it does to the web. A migration selects
-// UPGRADE_TESTS, a change to datum.day's sync store SYNC_TESTS (da-33tn8), a
+// UPGRADE_TESTS, a change to datum.day's sync store SYNC_TESTS and CHAIN_TESTS (da-33tn8), a
 // doc DOC_READERS (da-ptjm7), and beside nothing else the web reads, only them, with no need of the map
 // (da-ako1r). Any `web/src/` change runs WHOLE_PAGE beside its selection, a `docs/` one READS_BUILD. A `use:act` line added or taken out under web/src runs the
 // double-outline sweep's files, the sweep live (da-isvl4), listed in
@@ -121,6 +121,26 @@ export const SYNC_TESTS = [
 	'tests/syncunsynced.test.mjs',
 	'tests/welcome.test.mjs'
 ];
+/** A test running a chain command with no relay: `sync chain`, a handshake, a held join, a seeded chain's file, or a support helper running one (da_mctc0zn5). */
+export const CHAINS = /sync chain|['"]sync['"], *['"](?:chain|handshake|pending-join|new-invite)['"]|_chain\.sql|\b(?:openChain|pairWith|members)\(/;
+/** The web test files outside SYNC_TESTS that match CHAINS: #2645 changed `standing()` and staging alone ran calls-pure, first-paint and sync-fit. `testmap-pure.test.mjs` holds the list to the files. */
+export const CHAIN_TESTS = [
+	'tests/calls-pure.test.mjs',
+	'tests/dbio.test.mjs',
+	'tests/dbquery.test.mjs',
+	'tests/devicename-pure.test.mjs',
+	'tests/first-paint.test.mjs',
+	'tests/joinchoice-pure.test.mjs',
+	'tests/maskticket-pure.test.mjs',
+	'tests/places.test.mjs',
+	'tests/question.test.mjs',
+	'tests/secretscrollback.test.mjs',
+	'tests/sync-fit.test.mjs',
+	'tests/syncdevice.test.mjs',
+	'tests/syncs-pure.test.mjs',
+	'tests/syncvault.test.mjs',
+	'tests/syncwidget.test.mjs'
+];
 /**
  * The docs a web test reads, which no coverage sees (da-ptjm7): #2442 changed docs/sync.md, and only
  * staging's guides-pure caught its retired word. Some read them with fs as they run, the rest through the
@@ -152,7 +172,7 @@ export const WHOLE_PAGE = [...READS_PAGE, ...READS_BUILD];
 /** The paths that reach a web test past the map, and the web tests each runs (da-ako1r, da-33tn8, da-ptjm7). */
 const REACHES = [
 	[MIGRATION, UPGRADE_TESTS, 'a migration'],
-	[SYNC, SYNC_TESTS, "datum.day's sync store"],
+	[SYNC, [...SYNC_TESTS, ...CHAIN_TESTS], "datum.day's sync store"],
 	[DOCS, DOC_READERS, 'a doc a web test reads'],
 	[/^web\/src\//, READS_PAGE, 'a whole-page test reads every word it draws'],
 	[/^(web\/src|docs)\//, READS_BUILD, 'a whole-page test reads the whole production build']
@@ -169,7 +189,7 @@ export const actLines = (diff) => diff.split('\n').filter((l) => /^[+-][^+-].*us
 export const READS_TREE = /\bread(?:File|dir)(?:Sync)?\([^\n]*\b(?:src|build|built|web)\b/;
 /**
  * The tests that read `tests/` itself as data, the rules over every test file:
- * wait-caps (§16's caps) and testmap-pure (UPGRADE_TESTS, SYNC_TESTS and
+ * wait-caps (§16's caps) and testmap-pure (UPGRADE_TESTS, SYNC_TESTS, CHAIN_TESTS and
  * `always` held to the files). No coverage sees a test file read as text, so a
  * test or support module added, edited or deleted runs them beside itself
  * (da-04897: #1668 and #1671 added a bare cap that only staging's wait-caps
