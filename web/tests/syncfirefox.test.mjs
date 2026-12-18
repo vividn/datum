@@ -19,7 +19,7 @@ const PANE = 'section.pane[data-title="sync"]';
 async function trouble(app, what) {
 	const logs = app.page.locator(`${PANE} .logs`);
 	if (!(await logs.count())) await app.page.locator(`${PANE} header`).getByRole('button', { name: /^sync logs/ }).click();
-	return logs.locator(`[data-sync-trouble="${what}"]`).first();
+	return logs.locator(`[data-sync-trouble="${what}"]`).last();
 }
 /** The logs closed again, on the widget. */
 const back = (app) => app.page.locator(`${PANE} .logs`).getByRole('button', { name: 'Back' }).click();
@@ -80,7 +80,7 @@ for (const [name, engine] of [['chromium', {}], ['Firefox', FIREFOX]])
 					// A session that ends well is the newest line then: the page's write pushes.
 					await app.page.evaluate(() => localStorage.removeItem('datum.syncFailApply'));
 					await app.run(['occur', 'coffee', '-y', '-t', '0900']);
-					await until(() => app.page.locator(`${PANE} .logs li`).first().innerText(), (t) => / sent \d+.*, got \d+/.test(t), 60_000);
+					await until(() => app.page.locator(`${PANE} .logs li`).last().innerText(), (t) => / sent \d+.*, got \d+/.test(t), 60_000);
 					await until(() => countOf(app, 'tea'), (n) => n === 1);
 					await back(app);
 
