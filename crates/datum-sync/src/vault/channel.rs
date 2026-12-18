@@ -450,7 +450,20 @@ fn note(
         (None, Some(e)) => v["error"] = format!("{e:#}").into(),
         (None, None) => return Ok(()),
     }
-    Ok(db.vault_note(&v)?)
+    db.vault_note(&v)?;
+    // Said to the chain when it changes (da_oi2rlnh0): a store that answered
+    // means the grant works, and only a grant ended means it does not, so a
+    // network that comes and goes writes nothing. One that only waits (a
+    // passkey, a pin) pulled and pushed nothing, so says nothing either.
+    let ended = |e: &anyhow::Error| {
+        (e.chain()).any(|c| matches!(c.downcast_ref::<VaultError>(), Some(VaultError::Revoked)))
+    };
+    match (done, failed) {
+        (Some(_), _) if pulled.is_some() || pushed => db.vault_works(Some(true)),
+        (None, Some(e)) if ended(e) => db.vault_works(Some(false)),
+        _ => {}
+    }
+    Ok(())
 }
 
 /// Now, as `vault_last` keeps it. A pull is kept as the time it began, so an

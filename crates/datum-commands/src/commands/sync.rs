@@ -2978,7 +2978,7 @@ fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -> Result<()
             None => peers
                 .iter()
                 .map(|p| {
-                    json!({
+                    let mut v = json!({
                         "endpoint": p.endpoint, "client": p.client, "label": p.label,
                         "kind": p.kind, "revoked": p.revoked, "purged": p.purged,
                         "reader": p.role == chain::Role::Reader, "role": p.role.as_str(),
@@ -2986,7 +2986,9 @@ fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -> Result<()
                         "to_send": p.to_send, "last_seen": p.last_seen, "last_synced": p.last_synced,
                         "last_verify": p.last_verify.as_ref().map(|(at, m)| json!({"at": at, "match": m})),
                         "error": p.error, "error_at": p.error_at, "addr": p.addr,
-                    })
+                    });
+                    p.vault.iter().for_each(|said| v["vault"] = said.clone()); // absent unsaid (da_oi2rlnh0)
+                    v
                 })
                 .collect(),
         };

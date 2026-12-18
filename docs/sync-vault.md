@@ -646,6 +646,14 @@ Two conditions come with it (ístina):
   as a value. Every later grant, a reconnect included, is refused, on screen, when its store differs: otherwise the vault moves to another
   account's app folder and the old bundles stay behind. The account changes only by a move made as one (§5).
 
+**Built: who holds a working grant, said by each device itself** (da_oi2rlnh0). A device's own `describe` carries
+`vault`: `{store, works, at}`, or null for no grant here, which `sync status --json` gives each member and datum.day's
+device grid draws, a mark per device in each database with a vault (filled: a working grant since `at`; hollow: no grant
+here; ⚠: its grant stopped working; `?`: its datum has not said), under a row of the vault's own. It is written only
+when it changes (`Db::vault_works`, `_meta` `vault_described`): an exchange that reaches the store says it works, only a
+grant ended (`VaultError::Revoked`) says it stopped, and a forget says none, so a network coming and going writes
+nothing. A build from before the key reads a describe by its named keys alone and ignores it.
+
 The account holder's devices, the **holder devices**, have one root: the device that made the first connect. Another
 endpoint becomes one only by a `vault_holder` record a holder device signs (§3.4), never by its own claim. A
 member's word cannot be checked: every device's grant carries the pinned `account_id`, since each is the account

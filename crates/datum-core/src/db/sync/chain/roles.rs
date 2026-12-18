@@ -211,6 +211,7 @@ impl Chain {
             }],
             filter,
             pq_from: None,
+            vault: None,
         });
         Ok(())
     }

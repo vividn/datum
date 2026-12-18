@@ -4,10 +4,13 @@
 //! through the chain, sealed, is a later bead's (docs/sync-vault.md §3.4).
 //! Beside it, `vault_last`, what the last pull and push did, which `sync
 //! status` says (da-zi3ix), and `vault_lapse`, how many pushes a folder's key
-//! record has paused while its chain record never came.
+//! record has paused while its chain record never came. And
+//! `vault_described`, whether this copy holds a working grant as its own
+//! `describe` last said it (da_oi2rlnh0), so every member's device list
+//! shows it: written again only when that changes.
 
 use rusqlite::OptionalExtension;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::db::Db;
 use crate::error::Result;
@@ -15,6 +18,21 @@ use crate::error::Result;
 const KEY: &str = "vault_store";
 const LAST: &str = "vault_last";
 const LAPSE: &str = "vault_lapse";
+const DESCRIBED: &str = "vault_described";
+
+/// A describe's `vault` as every member prints it: `{store, works, at}`
+/// within a label's rules and nothing else, or null, its device holding no
+/// grant (da_oi2rlnh0).
+pub(super) fn vault_said(v: &Value) -> Value {
+    let piece = |k: &str| {
+        v[k].as_str()
+            .map(|p| super::chain::fit(p, super::chain::MAX_LABEL))
+    };
+    match v.is_object() {
+        true => json!({"store": piece("store"), "works": v["works"] == true, "at": piece("at")}),
+        false => Value::Null,
+    }
+}
 
 impl Db {
     /// The store this copy keeps, with its secret: never to be printed.
@@ -43,7 +61,54 @@ impl Db {
         let held = self.vault_store()?;
         self.conn
             .execute("DELETE FROM _meta WHERE key IN (?1, 'vault_pin')", [KEY])?;
+        self.vault_works(None);
         Ok(held)
+    }
+
+    /// Whether this copy holds a working grant, as its `describe` says it:
+    /// `{store, works, at}`, or null.
+    pub fn vault_described(&self) -> Result<Value> {
+        Ok(self.meta_value(DESCRIBED)?.unwrap_or(Value::Null))
+    }
+
+    /// Say in this copy's own `describe` that its grant works or stopped
+    /// working (`Some`), or that it holds none (`None`), where that is not
+    /// what it said last: a transition, never each attempt (da_oi2rlnh0). A
+    /// copy in no chain, or not admitted yet, says it with its first
+    /// describe. A failure is said on stderr and fails nothing.
+    pub fn vault_works(&self, works: Option<bool>) {
+        if let Err(e) = self.vault_say(works) {
+            eprintln!("this copy's vault grant is not said to its chain yet: {e}");
+        }
+    }
+
+    fn vault_say(&self, works: Option<bool>) -> Result<()> {
+        let was = self.vault_described()?;
+        let store = self.vault_store()?.map(|k| k["store"].clone());
+        let now = match (works, store) {
+            (Some(works), Some(store)) => serde_json::json!({
+                "store": store, "works": works,
+                "at": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            }),
+            _ => Value::Null,
+        };
+        if was["store"] == now["store"] && was["works"] == now["works"] {
+            return Ok(());
+        }
+        self.meta_put(DESCRIBED, &now)?;
+        let chain = self.sync_chain()?;
+        if !chain.exists() {
+            return Ok(());
+        }
+        let Some(me) = (chain.member(&self.sync_endpoint_id()?))
+            .filter(|m| m.revoked.is_none() && m.left.is_none() && m.purged.is_none())
+        else {
+            return Ok(());
+        };
+        let label = (!me.auto).then_some(me.label.as_str());
+        let kind = me.kind.as_deref().unwrap_or("cli");
+        let host = me.host.as_deref().unwrap_or("datum.day");
+        self.sync_describe_self(label, kind, me.user.as_deref(), host)
     }
 
     /// The JSON `_meta` holds at `key`, if any.

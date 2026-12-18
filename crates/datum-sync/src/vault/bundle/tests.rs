@@ -1642,6 +1642,11 @@ fn expiry_revoke_after_push(window: chrono::Duration) -> bool {
     let v = vault(&store);
     let [a, b] = members();
     let x = db();
+    // Each member says its grant works at its first exchange (da_oi2rlnh0):
+    // said before the window opens, so it costs nothing inside it.
+    for m in [&a, &b] {
+        channel::exchange(m, &store, NAMES).unwrap();
+    }
     let expires = chrono::Utc::now() + window;
     let standing = json!({
         "type": "standing", "chain": "c1", "device": device(21), "caps": coffee(),
@@ -1675,4 +1680,62 @@ fn expiry_revoke_after_push(window: chrono::Duration) -> bool {
     assert_eq!((count(&a), count(&b)), (1, 1));
     assert!(has(&a, "coffee") && has(&b, "coffee"));
     true
+}
+
+/// A copy says in its own `describe` whether it holds a working grant, so
+/// every member's device list shows it (da_oi2rlnh0): once when an exchange
+/// first reaches the store, again only when the grant ends or is forgotten,
+/// never at each exchange.
+#[test]
+fn a_copy_says_its_vault_grant_works_only_when_that_changes() {
+    datum_core::db::set_client_source(|| Some("a-client".into()));
+    let dir = tempfile::tempdir().unwrap();
+    let kept = json!({"store": "local", "path": dir.path().join("vault")});
+    let [a, b] = members();
+    let said = |of: &Db, by: &Db| {
+        let me = of.sync_endpoint_id().unwrap();
+        by.sync_chain().unwrap().member(&me).unwrap().vault.clone()
+    };
+    let describes = |c: &Db| -> i64 {
+        let sql = "SELECT COUNT(*) FROM ops WHERE json_extract(body, '$.effect.type') = 'describe'";
+        c.conn().query_row(sql, [], |r| r.get(0)).unwrap()
+    };
+    assert_eq!(said(&a, &a), None, "nothing said yet");
+    let names = connects(&a, &kept);
+    channel::waiting(&a, "a pin").unwrap();
+    assert_eq!(
+        said(&a, &a),
+        None,
+        "an exchange that only waits reached no store"
+    );
+    channel::exchange_kept(&a, None).unwrap();
+    let works = said(&a, &a).unwrap();
+    assert_eq!(
+        (works["store"].as_str(), works["works"].as_bool()),
+        (Some("local"), Some(true))
+    );
+    let n = describes(&a);
+    channel::exchange_kept(&a, None).unwrap();
+    assert_eq!(
+        describes(&a),
+        n,
+        "an exchange that changes nothing writes nothing"
+    );
+    records(&a, &b);
+    assert_eq!(
+        said(&a, &b).unwrap()["works"],
+        true,
+        "another member reads it"
+    );
+    assert_eq!(said(&b, &b), None, "a copy that said nothing is unknown");
+    // Its grant ended at the store: said once.
+    let store = LocalStore::new(dir.path().join("vault")).unwrap();
+    store.revoke().unwrap();
+    assert!(channel::exchange(&a, &store, names).is_err());
+    assert_eq!(said(&a, &a).unwrap()["works"], false);
+    let n = describes(&a);
+    let _ = channel::exchange(&a, &store, names);
+    assert_eq!(describes(&a), n, "a second failure writes nothing");
+    a.vault_store_forget().unwrap();
+    assert_eq!(said(&a, &a), Some(Value::Null), "forgotten: no grant here");
 }

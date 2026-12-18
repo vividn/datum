@@ -358,6 +358,10 @@ const PUSHING = copy(OPENED);
 assert.equal(datum(PUSHING, calls.vaultKeepArgv(), { stdin: GRANT }).code, 0);
 assert.equal(datum(PUSHING, ['occur', 'coffee', '-y']).code, 0);
 const ON_PUSHING = new Set(['vaultPushArgv']);
+/** The same once the page's pull and push ran (da_oi2rlnh0): its status says when, and read by another
+ * client, whose member list holds this one, its grant works. */
+const EXCHANGED = copy(PUSHING);
+for (const argv of [calls.vaultApplyArgv(), calls.vaultPushArgv()]) assert.equal(datum(EXCHANGED, argv, { stdin: GIVEN }).code, 0);
 
 /** A pane's box, which a sized pane's argv is given as `CliPane.svelte` gives it. */
 const BOX = { width: 600, height: 300 };
@@ -431,7 +435,7 @@ describe('every call the page sends', () => {
 			}
 			if (name === 'vaultArgv' || name === 'vaultGrantArgv') answers.push(parse(datum(copy(S3_VAULTED), value()).stdout));
 			// The account sheet reads whether a vault keeps a copy (da_2k5n0l1i), which only a copy with one says.
-			if (name === 'syncStatusArgv') answers.push(parse(datum(copy(VAULTED), value()).stdout));
+			if (name === 'syncStatusArgv') answers.push(parse(datum(copy(VAULTED), value()).stdout), parse(datum(copy(EXCHANGED), value(), { client: 'other' }).stdout));
 			const missing = (READS[name] ?? []).filter((path) => !answers.some((answer) => has(answer, path.split('.'))));
 			assert.deepEqual(missing, [], `${at}: no answer has these keys, which the page reads`);
 		});

@@ -43,6 +43,10 @@
 	lock. vividn, 2026-11-10: «Clicking on a device should let you rename,
 	remove, and sync all (which then adds all the databases for syncing).»
 
+	With a sync vault (da_oi2rlnh0), the grid has a row of the vault's own, its icon where a device's link is, each
+	cell what this copy's last exchange did; and each device's cell in a database with one a vault mark, as the device
+	said it in its describe (`vaultOf`): ● a working grant, ○ no grant there, ⚠ its grant stopped, ? not said.
+
 	The page's database's column wears a small ▾ over its name, so every
 	database's name sits on one line (da_jo4qko08). Under the grid, two
 	buttons, each a modal: [Add device], which shares the page's database,
@@ -136,6 +140,9 @@
 		syncAct,
 		table,
 		ticketOf,
+		VAULT_GLYPH,
+		vaultCell,
+		vaultOf,
 		type Admin,
 		type DbSync,
 		type Grid,
@@ -413,6 +420,10 @@
 		const error = row.this ? own?.why : last?.error;
 		return { cell, grant, last, kind, error, apart: row.this ? null : cell?.apart, symbol, tone, reader: !kind && cell?.state === 'reader', when, said };
 	}
+
+	/** A device's access to a column's sync vault (da_oi2rlnh0): none where its database has no vault, or it is not in its chain (this device: does not hold it). */
+	const vaultAt = (row: GridRow, col: Col, cell: GridCell | null) =>
+		(row.this ? col.held : cell) ? vaultOf(dbs.find((d) => d.db === col.db), cell?.endpoint, row.this) : null;
 
 	/** No good sync with any device this long while changes wait to go out reads as a fault (da_6vk6z7e4). */
 	const UNSYNCED_MS = 86_400_000;
@@ -1365,6 +1376,7 @@
 									>
 									{#each drawn as col (col.chain ?? col.db)}
 										{@const g = glance(row, col, +$now)}
+										{@const v = vaultAt(row, col, g.cell)}
 										<td
 											data-db={col.db}
 											data-state={g.cell?.state ?? 'none'}
@@ -1382,12 +1394,30 @@
 												onclick={() => toggle({ col: colKey(col), row: rowKey(row) })}
 												>{#if g.kind}<span class="copy" class:failing={!!g.error}>{g.kind}</span>{:else}<span class="{g.last ? 'mark' : 'glyph'} {g.tone}">{g.symbol}</span>{/if}{#if g.reader}<span class="ro" title="read-only">🔒&#xFE0E;</span>{/if}{#if g.when && !g.kind}<span
 														class="ago">{g.when}</span
-													>{/if}{#if g.apart}<span class="apart">⚠</span>{/if}</button
+													>{/if}{#if g.apart}<span class="apart">⚠</span>{/if}{#if v}<span class="vault-mark" data-vault={v.mark} role="img" aria-label="vault: {v.words}" title="vault: {v.words}">{VAULT_GLYPH[v.mark]}</span>{/if}</button
 											>
 										</td>
 									{/each}
 								</tr>
 							{/each}
+							{#if drawn.some((col) => vaultCell(dbs.find((d) => d.db === col.db)))}
+								<!-- The sync vault as a row of its own (da_oi2rlnh0): its icon where a device's link is, and per database what its last exchange here did. -->
+								<tr class="vault-row" data-device="vault">
+									<th
+										><svg class="vault-icon" viewBox="0 0 16 16" role="img" aria-label="sync vault"
+											><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><circle cx="8" cy="8" r="2.5" /><path d="M8 5.5v-1M10.5 8h1" /></svg
+										>vault</th
+									>
+									{#each drawn as col (col.chain ?? col.db)}
+										{@const c = vaultCell(dbs.find((d) => d.db === col.db))}
+										<td data-db={col.db} data-store={c?.store || undefined} title={c ? [c.store, c.error].filter(Boolean).join(': ') || undefined : undefined}>
+											{#if c}<span class="cell"
+													><span class="mark {c.error ? 'error' : c.last ? 'synced' : 'none'}">{c.error ? '!' : c.last ? '✓' : '—'}</span>{#if c.last}<span class="ago">{ago(c.last, +$now)}</span>{/if}</span
+												>{/if}
+										</td>
+									{/each}
+								</tr>
+							{/if}
 						</tbody>
 					</table>
 				</div>
@@ -1898,6 +1928,27 @@
 	}
 	.grid .link[data-link='offline'] {
 		border-color: var(--error);
+	}
+	.grid .vault-icon {
+		width: 0.9em;
+		height: 0.9em;
+		margin-right: 0.25em;
+		vertical-align: -0.1em;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.5;
+	}
+	.grid .vault-mark {
+		margin-left: 0.25em;
+		font-size: 0.75em;
+		color: var(--synced);
+	}
+	.grid .vault-mark[data-vault='failed'] {
+		color: var(--error);
+	}
+	.grid .vault-mark[data-vault='unknown'],
+	.grid .vault-mark[data-vault='none'] {
+		color: var(--muted);
 	}
 	.grid .here th {
 		color: var(--ink-bright);

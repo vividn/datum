@@ -21,7 +21,7 @@ import { account, accountPasskey, accountPasskeyId, provenPasskey } from './acco
 import { ackArgv, adminAddArgv, approveArgv, canLeaveArgv, chainListArgv, lastEntryArgv, newInviteArgv, qrArgv, expelArgv, syncStatusArgv } from './calls.js';
 import { INTERNAL_DB, isDbName } from './database.js';
 import type { TailListing } from './tail.js';
-import { dateLabel, localTime } from './clock.js';
+import { clockLabel, dateLabel, localTime } from './clock.js';
 import { cliError, run, type RunResult } from './run.js';
 import { adminKeyOf, approveAs, approveLink } from './passkey.js';
 import { heard, NOT_THE_PASSKEY, proveSignIn, readRecordSigned, syncAccountRecord, syncs, type Invite, type PeerState, type Reach, type SyncState } from './sync.js';
@@ -53,6 +53,15 @@ export interface Member {
 	last_synced?: string | null;
 	error?: string | null;
 	error_at?: string | null;
+	/** Whether it holds a working sync vault grant, as its own describe says (da_oi2rlnh0): null, none; absent, not said. */
+	vault?: VaultSaid | null;
+}
+
+/** A device's sync vault grant as it said it: its store, whether it worked, and when that changed. */
+export interface VaultSaid {
+	store: string | null;
+	works: boolean;
+	at: string | null;
 }
 
 export interface Filter {
@@ -189,8 +198,42 @@ export interface DbSync {
 	label?: string;
 	/** Its entries no other member, nor the vault, is known to hold: what deleting this copy loses (da_2k5n0l1i). */
 	unheld?: number;
-	/** The sync vault, where one is kept or waits. */
-	vault?: { store?: string | null } | null;
+	/** The sync vault, where one is kept or waits: what its last exchange here did (`sync status`). */
+	vault?: { store?: string | null; pulled?: string | null; pushed?: string | null; error?: string | null } | null;
+}
+
+/** A device's sync vault access at a glance (da_oi2rlnh0): reached it, holds no grant, its grant stopped, or not said. */
+export type VaultMark = 'works' | 'none' | 'failed' | 'unknown';
+export const VAULT_GLYPH: Record<VaultMark, string> = { works: '●', none: '○', failed: '⚠', unknown: '?' };
+
+/** Whether `d` has a sync vault: this copy keeps or waits on one, or a member says it holds a grant. */
+export const hasVault = (d: DbSync | undefined): boolean => !!d && (!!d.vault || d.members.some((m) => !m.revoked && m.vault?.store));
+
+/** The vault access of the device at `endpoint` in `d`, this copy's from its own last exchange; none where `d` has no vault. */
+export function vaultOf(d: DbSync | undefined, endpoint: string | undefined, here: boolean): { mark: VaultMark; words: string } | null {
+	if (!d || !hasVault(d)) return null;
+	const when = (t?: string | null) => (t ? ` at ${dateLabel(localTime(new Date(t)))} ${clockLabel(new Date(t))}` : '');
+	if (here) {
+		const v = d.vault;
+		if (!v?.store) return { mark: 'none', words: 'no vault grant on this device' };
+		if (v.error) return { mark: 'failed', words: `its vault exchange failed: ${v.error}` };
+		const last = v.pushed ?? v.pulled;
+		return { mark: 'works', words: last ? `this device reached the vault${when(last)}` : 'this device holds a vault grant, with no exchange yet' };
+	}
+	const said = d.members.find((m) => m.endpoint === endpoint)?.vault;
+	if (said === undefined) return { mark: 'unknown', words: 'not known: its datum has not said whether it holds a vault grant' };
+	if (!said?.store) return { mark: 'none', words: 'no vault grant on this device' };
+	if (!said.works) return { mark: 'failed', words: `its vault grant stopped working${when(said.at)}` };
+	return { mark: 'works', words: `has a working vault grant${said.at ? ` since${when(said.at).slice(3)}` : ''}` };
+}
+
+/** The vault's own row's cell for `d`: its store's last pull and push here, or why the last failed; none without one. */
+export function vaultCell(d: DbSync | undefined): { store: string; last?: number; error?: string } | null {
+	if (!d || !hasVault(d)) return null;
+	const v = d.vault;
+	const store = v?.store ?? d.members.find((m) => !m.revoked && m.vault?.store)?.vault?.store ?? '';
+	const last = Math.max(0, ...[v?.pulled, v?.pushed].map((t) => (t ? Date.parse(t) : 0)));
+	return { store, last: last || undefined, error: v?.error ?? undefined };
 }
 
 /**

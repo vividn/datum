@@ -721,6 +721,8 @@ pub struct Member {
     /// (da-mc16v), the least where several did: from it on, every op and
     /// record of its carries `sig_pq` ([`Chain::bare`]). It stands for good.
     pub pq_from: Option<i64>,
+    /// Its vault grant as its own describe says it: `{store, works, at}`, null for none, unsaid none (da_oi2rlnh0).
+    pub vault: Option<Value>,
 }
 
 /// What a filtered reader or writer is sent (da-u81u1): its fields'
@@ -1518,6 +1520,7 @@ impl Chain {
                 m.kind = kind.as_str().map(Into::into);
                 (m.user, m.host, m.db) = (piece("user"), piece("host"), piece("db"));
                 m.auto = r["auto"] == true && m.host.is_some();
+                m.vault = r.get("vault").map(super::vault::vault_said);
                 if own {
                     (m.device, m.claimed) = (bound_device(r), false);
                     if published_pq {
@@ -2127,7 +2130,7 @@ impl Db {
             "endpoint": me, "client": self.sync_client_id()?,
             "label": label.map_or_else(|| assembled(user, host, db.as_deref()), String::from),
             "auto": label.is_none(), "kind": kind, "user": user, "host": host, "db": db,
-            "created": Utc::now().to_rfc3339(),
+            "created": Utc::now().to_rfc3339(), "vault": self.vault_described()?,
         });
         if let Some(secret) = device_secret() {
             let (key, sig) = bind_device(&secret, &chain, &me);

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { resolveLibAsSource } from './support/libhook.mjs';
 
 resolveLibAsSource();
-const { ago, barred, cellActs, deviceActs, expelWords, linkOf, loginCode } = await import('../src/lib/syncView.ts');
+const { ago, barred, cellActs, deviceActs, expelWords, linkOf, loginCode, vaultCell, vaultOf } = await import('../src/lib/syncView.ts');
 
 const NOW = Date.UTC(2026, 10, 11, 12);
 const S = 1000;
@@ -119,4 +119,42 @@ test('a login link’s code is its device key’s first 16 hex characters, in gr
 	const base32 = (bits.match(/.{1,5}/g) ?? []).map((b) => A[parseInt(b.padEnd(5, '0'), 2)]).join('');
 	assert.equal(loginCode(`https://datum.day/sync/login#${base32}`), '8a88 e3dd 7409 f195');
 	assert.equal(loginCode('https://datum.day/sync/login#not-a-login'), '');
+});
+
+test('each device’s sync vault access at a glance, as it said it itself; this device’s from its own last exchange (da_oi2rlnh0)', () => {
+	const at = '2026-12-17T10:00:00Z';
+	const member = (endpoint, vault) => ({ endpoint, label: endpoint, revoked: false, state: 'synced', to_send: 0, ...(vault === undefined ? {} : { vault }) });
+	const d = {
+		db: 'datum',
+		chain: 'c',
+		vault: null,
+		members: [
+			member('laptop', { store: 'dropbox', works: true, at }),
+			member('phone', null),
+			member('agent', { store: 's3', works: true, at }),
+			member('tablet', { store: 'dropbox', works: false, at }),
+			member('old')
+		]
+	};
+	const mark = (e) => vaultOf(d, e, false)?.mark;
+	assert.deepEqual(['laptop', 'phone', 'agent', 'tablet', 'old'].map(mark), ['works', 'none', 'works', 'failed', 'unknown']);
+	// Another device's `at` is when its state last changed, never its last contact.
+	assert.match(vaultOf(d, 'laptop', false).words, /^has a working vault grant since 2026-12-17 \d\d:\d\d$/);
+	assert.match(vaultOf(d, 'tablet', false).words, /stopped working/);
+	// This device holds no grant: hollow, and the vault's row still names the store its members reach.
+	assert.equal(vaultOf(d, 'me', true).mark, 'none');
+	assert.deepEqual(vaultCell(d), { store: 'dropbox', last: undefined, error: undefined });
+	const mine = { ...d, vault: { store: 'dropbox', pulled: at, pushed: at } };
+	assert.equal(vaultOf(mine, 'me', true).mark, 'works');
+	// Connected, with no exchange yet: it holds the grant, and says no more than that.
+	const fresh = vaultOf({ ...d, vault: { store: 'dropbox' } }, 'me', true);
+	assert.equal(fresh.mark, 'works');
+	assert.doesNotMatch(fresh.words, /reached/);
+	assert.match(vaultOf(mine, 'me', true).words, /reached/);
+	assert.equal(vaultCell(mine).last, Date.parse(at));
+	assert.equal(vaultOf({ ...mine, vault: { store: 'dropbox', error: 'the vault failed' } }, 'me', true).mark, 'failed');
+	// No vault anywhere: no mark, no row.
+	const none = { db: 'x', chain: 'c', vault: null, members: [member('phone', null)] };
+	assert.equal(vaultOf(none, 'phone', false), null);
+	assert.equal(vaultCell(none), null);
 });

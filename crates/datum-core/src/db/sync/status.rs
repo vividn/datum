@@ -44,6 +44,9 @@ pub struct PeerStatus {
     /// Where it was last seen, or a member said it is (the transport's
     /// address, as JSON), if anywhere.
     pub addr: Option<String>,
+    /// Whether it holds a working sync vault grant, as it said itself
+    /// (`Member::vault`): none where it has not said.
+    pub vault: Option<serde_json::Value>,
 }
 
 impl PeerStatus {
@@ -378,6 +381,7 @@ impl Db {
                 error,
                 error_at,
                 addr,
+                vault: m.vault.clone(),
             });
         }
         Ok(out)
@@ -620,6 +624,7 @@ mod tests {
             error: None,
             error_at: None,
             addr: addr.then(String::new),
+            vault: None,
         }
     }
 

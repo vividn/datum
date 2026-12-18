@@ -115,6 +115,47 @@ describe('the sync widget’s grid', () => {
 		}
 	});
 
+	test('the sync vault is a row of its own with its icon, and each device’s cell says whether it holds a working grant (da_oi2rlnh0)', async () => {
+		const native = await nativeCopy(relay);
+		try {
+			await withWallClock(
+				async (app) => {
+					const { page } = app;
+					const { device, phone } = await gridWith(app, native, 'datum');
+					// No vault yet: no row, no mark.
+					assert.equal(await page.locator(`${WIDGET} .grid tr.vault-row`).count(), 0);
+					// The other device connects a vault and reaches it; its describe says so, and reaches this page.
+					const kept = await native.run(['sync', 'vault', 'keep'], JSON.stringify({ store: 'local', path: `${native.home}/vault` }));
+					assert.equal(kept.code, 0, kept.stderr);
+					await until(
+						async () => {
+							await syncs(native, 'datum');
+							const status = JSON.parse(await cli(app, ['--db', 'datum', 'sync', 'status', '--json']));
+							return status.members.find((m) => m.endpoint !== status.this.endpoint && m.vault)?.vault?.works;
+						},
+						Boolean
+					);
+					await app.goto('/sync?db=datum');
+					const row = page.locator(`${WIDGET} .grid tr.vault-row`);
+					await row.waitFor();
+					assert.equal(await row.locator('th svg.vault-icon').count(), 1, 'the vault’s icon, not a link’s');
+					assert.equal(await row.locator('th .link').count(), 0);
+					assert.equal(await row.locator('td[data-db="datum"]').getAttribute('data-store'), 'local');
+					const mark = (tr) => page.locator(`${WIDGET} .grid ${tr} td[data-db="datum"] .vault-mark`).getAttribute('data-vault');
+					assert.equal(await mark(`tr[data-device="${device}"]`), 'works', 'its grant reached the vault');
+					assert.equal(await mark('tr.here'), 'none', 'this device holds no grant');
+					// A device in no chain with the vault, and a database with none, say nothing of it.
+					assert.equal(await page.locator(`${WIDGET} .grid tr[data-device="${phone}"] .vault-mark`).count(), 0);
+					assert.equal(await page.locator(`${WIDGET} .grid td[data-db="home"] .vault-mark`).count(), 0);
+					if (process.env.SHOT) await page.locator(`${WIDGET} .grid`).screenshot({ path: process.env.SHOT });
+				},
+				{ prepare: relayed(relay), viewport: DESKTOP }
+			);
+		} finally {
+			await native.close();
+		}
+	});
+
 	test('expel, unjoin and wipe each say what happens to whose data, and a cancel does nothing; a wipe confirmed is asked of the device', async () => {
 		const native = await nativeCopy(relay);
 		try {
