@@ -247,7 +247,8 @@
 		</main>
 
 		<div class="veiled" class:gone={inputless} inert={$besideBar}><BarLog /></div>
-		<div class="veiled" class:gone={inputless && !leaving} class:leaving inert={leaving}><PromptBar /></div>
+		<!-- Leaving, it is gone but for the slide: `aria-hidden` too, since a role query that skips no `inert` would find two choosers (da_j2a70qai). -->
+		<div class="veiled" class:gone={inputless && !leaving} class:leaving inert={leaving} aria-hidden={leaving || undefined}><PromptBar /></div>
 	</div>
 	<PlaceModal />
 	<RetimeSheet />
