@@ -18,6 +18,45 @@ use std::time::Duration;
 const AFTER: &str =
     "Run `datum sync` after writing: an entry not yet synced is lost with this sandbox";
 
+/// A restore whose code was accepted but that synced with no device of the
+/// chain (da_48bxi54r): its last line says so, and `datum` exits with its
+/// own code, saying nothing more.
+#[derive(Debug)]
+pub struct NotSynced;
+
+impl std::fmt::Display for NotSynced {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("not synced yet")
+    }
+}
+
+impl std::error::Error for NotSynced {}
+
+/// A restore's last line when nothing synced: what is true whoever the
+/// person is, browsers alone or not, and with a vault or none.
+fn not_synced(vault: bool) -> String {
+    let how = match vault {
+        true => {
+            "no device of the chain answered, and its sync vault had nothing yet. \
+                 Keep a device of the chain online (the one that made the code, or any member)"
+        }
+        false => {
+            "no device of the chain answered. Keep a device of the chain online \
+                  (the one that made the code, or any member), or connect a sync vault"
+        }
+    };
+    format!("Not synced yet: the code is accepted, but {how}, and run `datum sync`.")
+}
+
+/// How long a restore keeps trying the chain's devices (da_48bxi54r): a tab
+/// that has just made the code may still be reaching its relay.
+/// `DATUM_SYNC_RESTORE_WAIT_S` says otherwise, for the tests.
+#[cfg(feature = "net")]
+fn patience() -> Duration {
+    let set = std::env::var("DATUM_SYNC_RESTORE_WAIT_S").ok();
+    Duration::from_secs(set.and_then(|s| s.parse().ok()).unwrap_or(60))
+}
+
 /// Why `role` makes no agent a member (da-10145): an agent that writes is a
 /// writer, changing only its own entries, unless its code grants it more.
 pub(super) const AT_MOST_A_WRITER: &str = "an agent is at most a writer, changing only the \
@@ -188,7 +227,12 @@ pub(super) fn restore(db: &Db, code: Option<String>) -> Result<()> {
     let _first = super::sync_daemon::first_sync(db)?;
     let proof = db.sync_standing_claim(&a.device, &a.chain)?;
     let label = a.label.clone();
-    // A restore installs no daemon, so nothing here keeps its join trying.
+    // A restore installs no daemon, so it keeps trying the chain's devices
+    // itself; with a vault kept, it tries once and reads the vault.
+    let wait = match db.vault_store()? {
+        Some(_) => Duration::ZERO,
+        None => patience(),
+    };
     datum_sync::connect(
         db,
         &a.link(proof)?,
@@ -196,6 +240,7 @@ pub(super) fn restore(db: &Db, code: Option<String>) -> Result<()> {
         None,
         &|| false,
         &|| {},
+        wait,
     )?;
     // No member answered: the vault brings the chain, and this session's
     // claim admits it through the standing (docs/sync-vault.md §4.2).
@@ -215,6 +260,8 @@ pub(super) fn restore(db: &Db, code: Option<String>) -> Result<()> {
             "This sandbox keeps nothing: in a fresh one, restore the code again, its vault's grant \
              kept first (`datum sync vault keep`) to restore with no member online"
         );
+        println!("{}", not_synced(db.vault_store()?.is_some()));
+        return Err(NotSynced.into());
     }
     Ok(())
 }

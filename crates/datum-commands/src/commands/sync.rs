@@ -1186,6 +1186,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                 username.as_deref(),
                 &held,
                 &install,
+                std::time::Duration::ZERO,
             )?;
         }
         SyncCommand::Agent {

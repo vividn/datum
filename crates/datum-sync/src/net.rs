@@ -1084,6 +1084,9 @@ fn until(expires: Option<u64>) -> Option<String> {
 /// daemon here keeps trying it (da-a2lxa); `admitted` runs once it is
 /// welcomed (da-qr7gz). `name`: the label it joins as (`--label`), else
 /// [`named`]; `username`: the person's, else the user it runs as (da-xza37).
+/// `patience`: how long it keeps trying while no member answers, ending at
+/// the first session (`sync restore`'s, da_48bxi54r); zero tries once.
+#[allow(clippy::too_many_arguments)]
 pub fn connect(
     db: &Db,
     ticket: &str,
@@ -1091,6 +1094,7 @@ pub fn connect(
     username: Option<&str>,
     held: &dyn Fn() -> bool,
     admitted: &dyn Fn(),
+    patience: Duration,
 ) -> Result<()> {
     let ticket = &datum_sync_wire::unwrapped(ticket);
     let t = Ticket::decode(ticket)?;
@@ -1125,7 +1129,22 @@ pub fn connect(
         );
         let ep = datum_sync_wire::bind_now(db.sync_endpoint_secret()?, &net(Some(db))?).await?;
         let ep = bound(db, ep);
-        let rep = telling(&told, redeem(&store, &ep, &t, true)).await;
+        let ends = Instant::now() + patience;
+        let rep = telling(&told, async {
+            loop {
+                let rep = redeem(&store, &ep, &t, true).await;
+                let admitted = |e: &anyhow::Error| {
+                    matches!(e.downcast_ref::<Lost>(), Some(Lost(r, _)) if r.redeemed)
+                };
+                match rep {
+                    Err(e) if join_kept(&t, &e) && !admitted(&e) && Instant::now() < ends => {
+                        tokio::time::sleep(Duration::from_secs(1)).await
+                    }
+                    rep => break rep,
+                }
+            }
+        })
+        .await;
         let _ = tokio::time::timeout(Duration::from_secs(1), ep.close()).await;
         // Admitted, it says what it is; its peers hear on the next sync.
         let joined =

@@ -103,6 +103,8 @@ impl Copy {
             .env("DATUM_SYNC_BIND", format!("127.0.0.1:{}", self.port))
             // Never a service in the real home (da-vd2sn).
             .env("DATUM_SYNC_NO_DAEMON", "1")
+            // A restore tries once, as a join does: a test that waits sets it.
+            .env("DATUM_SYNC_RESTORE_WAIT_S", "0")
             // A copy's user is its env's alone, never the runner's: a test
             // that replaces `env` runs it with none, on a can's box as in CI
             // (da-lpvr8).

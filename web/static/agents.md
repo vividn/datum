@@ -74,7 +74,9 @@ code** if you will only read: a name for you, **read access** (below), then **ma
 read-only code**), and the copy icon on the code, and to paste you the code. Restore the whole code,
 `datum-agent:` and all, in single quotes, into a database named for them: their first name in lowercase, `alex` here. If you don't know it, ask; if they
 would rather not say, name it `person`. Never leave out `--db`, and never use the label the restore prints: that is
-your name, not theirs. Sync after writing:
+your name, not theirs. Then run `datum sync` until it says synced: a restore that reached no device of theirs ends
+«Not synced yet» and exits 13, so ask them to keep a device of theirs online (datum.day open, or datum running), or
+to connect a sync vault. Sync after writing too:
 
 ```bash,no_run
 datum --db alex sync restore '<CODE>'   # or DATUM_AGENT_CODE=<CODE> in the env, and `datum --db alex sync restore`
@@ -135,8 +137,8 @@ keeps nothing connects again each session.
 **Your restore still needs one of their devices online, once for each fresh copy.** A vault carries data, but a
 member of their chain admits you, over the network: datum.day open in a tab on any device of theirs, or datum running
 on a computer of theirs. With one online it takes seconds; a restore tries for about a minute, and
-`datum --db alex sync` tries again later. This is the one time to ask them to keep datum.day open, and only until
-your restore says it is restored: a tab admits you only while it runs. A copy whose home persists (above) is restored
+`datum --db alex sync` tries again later. This is the one time to ask them to keep a device of theirs online, or to
+connect a sync vault, and only until your restore says it is restored: a tab admits you only while it runs. A copy whose home persists (above) is restored
 once and never asks again; in a sandbox that keeps nothing, every session's restore does.
 
 **A sync floor: one side updates datum.** A new datum can change its data in a way an older one cannot read, and

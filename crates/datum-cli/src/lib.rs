@@ -456,6 +456,10 @@ pub const EXIT_BROKEN_PIPE: i32 = 141;
 /// it and runs the line again with the answer on stdin (`commands::question`).
 pub const EXIT_UNANSWERED: i32 = 12;
 
+/// `sync restore` accepted its code, but no device of the chain answered:
+/// nothing synced yet, which its last line says (da_48bxi54r).
+pub const EXIT_NOT_SYNCED: i32 = 13;
+
 /// The exit code of a command that ended in `result`, its error printed: the
 /// binary's, and each of datum.day's commands' ([`reactor`]).
 pub fn exit_code(result: Result<()>) -> i32 {
@@ -469,6 +473,7 @@ pub fn exit_code(result: Result<()>) -> i32 {
             eprintln!();
             EXIT_UNANSWERED
         }
+        Err(e) if e.chain().any(|c| c.is::<commands::sync_agent::NotSynced>()) => EXIT_NOT_SYNCED,
         Err(e) => {
             // Mirror anyhow's default `main`: print the full error chain,
             // a value it quotes drawn visibly (da-0z8cb).

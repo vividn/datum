@@ -14,8 +14,8 @@ A refusal is one line: what failed, why, and the fix. Relay it to your person ve
 An agent reaches its person's record by a code the person makes it, never by a sync link of its own: **Integrate with AI** in
 datum.day's Sync widget (**AI read/write code**, then **make read/write code**, to set up fields and log; **AI read-only code**, then **make read-only code**, to only read), or
 `datum --db <name> sync chain agent --level full --write --label claude` on one of their devices in the chain. The
-agent runs `datum sync restore` at the start of every session (a copy already restored only syncs), and `datum sync`
-after writing, since an entry not yet synced is lost with a sandbox:
+agent runs `datum sync restore` at the start of every session (a copy already restored only syncs), then `datum sync`
+until it says synced (a restore no device answered ends «Not synced yet», exit 13), and `datum sync` after writing, since an entry not yet synced is lost with a sandbox:
 
 ```bash,no_run
 datum --db <name> sync restore '<CODE>'   # or DATUM_AGENT_CODE=<CODE> in the env, and `datum --db <name> sync restore`

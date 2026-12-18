@@ -91,20 +91,62 @@ fn a_restore_says_what_its_copy_reads_and_when_its_code_expires() {
 
 /// A restore with no member online installs no daemon, so it says nothing
 /// here keeps trying and names `datum sync`, and that the sandbox keeps
-/// nothing (da-a2lxa).
+/// nothing (da-a2lxa); its last line, and its own exit code, say nothing
+/// synced, never read as done (da_48bxi54r).
 #[test]
-fn a_restore_with_no_member_online_says_nothing_keeps_trying() {
+fn a_restore_with_no_member_online_says_it_has_not_synced() {
     let a = alone();
     let code = code(&a, &["--level", "full", "--label", "claude"]);
     let mut agent = Copy::new();
-    agent.env = vec![("DATUM_SYNC_DIAL_TIMEOUT_S", "2")];
-    let out = agent.ok(&["sync", "restore", &code]);
+    agent.env = vec![
+        ("DATUM_SYNC_DIAL_TIMEOUT_S", "2"),
+        ("DATUM_SYNC_RESTORE_WAIT_S", "3"),
+    ];
+    let out = agent.run(&["sync", "restore", &code]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(13), "{said}");
     assert!(
-        !out.contains("daemon keeps trying")
-            && out.contains("Nothing here keeps trying: run `datum sync` again")
-            && out.contains("This sandbox keeps nothing"),
-        "{out}"
+        !said.contains("daemon keeps trying")
+            && said.contains("Nothing here keeps trying: run `datum sync` again")
+            && said.contains("This sandbox keeps nothing"),
+        "{said}"
     );
+    assert_eq!(
+        said.lines().last(),
+        Some(
+            "Not synced yet: the code is accepted, but no device of the chain answered. \
+             Keep a device of the chain online (the one that made the code, or any member), \
+             or connect a sync vault, and run `datum sync`."
+        )
+    );
+}
+
+/// A restore keeps trying the inviter (da_48bxi54r): one online 15 s after
+/// it starts, a tab still reaching its relay, is reached, and the restore
+/// ends synced with its entries; 5 s it gave up and read as done.
+#[test]
+fn a_restore_waits_for_an_inviter_coming_online() {
+    let a = alone();
+    let code = code(&a, &["--level", "full", "--label", "claude"]);
+    let mut agent = Copy::new();
+    agent.env = vec![("DATUM_SYNC_RESTORE_WAIT_S", "60")];
+    let restoring = agent
+        .cmd(&["sync", "restore", &code])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_secs(15));
+    let _runs = a.serve(&["sync", "run"]);
+    let out = restoring.wait_with_output().unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!said.contains("Not synced yet"), "{said}");
+    assert_eq!(count(&agent, "coffee"), "3");
 }
 
 /// A write code's restore kept pending, no member online, holds its writes
@@ -122,7 +164,7 @@ fn a_pending_write_restore_writes_only_the_codes_fields() {
     );
     let mut w = Copy::new();
     w.env = vec![("DATUM_SYNC_DIAL_TIMEOUT_S", "2")];
-    let out = w.ok(&["sync", "restore", &code]);
+    let out = w.fails(&["sync", "restore", &code], "");
     assert!(out.contains("This sandbox keeps nothing"), "{out}");
 
     let said = "this copy is a writer of «coffee» in the sync chain, and this is «tea»";
@@ -148,7 +190,7 @@ fn a_pending_read_restore_writes_nothing() {
     let code = code(&a, &["--level", "full", "--label", "claude"]);
     let mut r = Copy::new();
     r.env = vec![("DATUM_SYNC_DIAL_TIMEOUT_S", "2")];
-    r.ok(&["sync", "restore", &code]);
+    r.fails(&["sync", "restore", &code], "");
     let out = r.fails(&["occur", "tea"], "");
     assert!(out.contains("reader"), "{out}");
     assert_eq!(count(&r, "tea"), "0");
