@@ -32,6 +32,7 @@ import { last, pills, removePill, setPills, type LastRun, type Pill } from './ba
 import { cursor, pointAt, setCursor, type Cursor } from './cursor.js';
 import { shellSplit } from './shellSplit.js';
 import { openField } from './fieldWidget.js';
+import { pickField } from './fieldPicker.js';
 import { openRetime } from './layout/RetimeSheet.svelte';
 import { explainCommand } from './help.js';
 import type { Example, Verb } from './track.js';
@@ -140,6 +141,8 @@ export interface DatumConsole {
 	 * when it is left without one.
 	 */
 	field(field?: string, verb?: Verb | null, options?: { brought?: boolean; example?: Example }): Promise<RunResult | null>;
+	/** The fields list as a popup (da_lib652vs): the field tapped, or null. */
+	pickField(title?: string, readonly?: boolean): Promise<string | null>;
 	/** The retime widget opened on an entry, as the tail menu's «retime to…» will (da_q4pvbwkd). */
 	retime(hid: string): void;
 	/** The backup destinations' kinds (#lib/backups.ts), by name: what a plan's `kind` opens. */
@@ -186,6 +189,7 @@ export function installConsole(target: Record<string, unknown>): void {
 		bar: { pills: () => get(pills), setPills, removePill, last: () => get(last) },
 		cursor: { at: () => get(cursor)?.at ?? null, set: setCursor, of: () => get(cursor), point: pointAt },
 		field: openField,
+		pickField,
 		retime: openRetime,
 		backupKinds: BACKUP_KINDS,
 		help: explainCommand,
