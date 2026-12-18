@@ -657,13 +657,14 @@ fn exchange_one(db: &Db, mut kept: Value, sign: Option<&[u8; 32]>) -> Result<Opt
         return Ok(None);
     }
     let store = store_of(&kept).inspect_err(|e| drop(note(db, None, Some(e), None, false)))?;
-    let (names, doors) = match reach(db, &mut kept, &*store, sign, &anchors)? {
-        Ok(reached) => reached,
-        Err(w) => return waiting(db, w).map(Some),
+    let x = match reach(db, &mut kept, &*store, sign, &anchors) {
+        Ok(Ok((names, doors))) => exchange_through(db, &*store, names, doors, sign),
+        Ok(Err(w)) => waiting(db, w).map(Some),
+        Err(e) => Err(e),
     };
-    let x = exchange_through(db, &*store, names, doors, sign);
-    // A refresh that handed a new token (OneDrive's): kept, failed or not,
-    // so the grant lives on while it is used.
+    // A refresh that handed a new token (OneDrive's): kept on every way out,
+    // waiting or failed too, so the grant lives on while it is used
+    // (da_htl0gfxs): reaching the doors reads the store.
     if let Some(token) = store.renewed() {
         let id = store_identity(&kept);
         let all = db.vault_stores()?;

@@ -745,3 +745,40 @@ fn a_onedrive_vault_connects_restores_and_outlives_its_first_refresh_token() {
     }
     assert_eq!(count(&w, "tea"), "4");
 }
+
+/// A copy that only waits for its door still keeps the refresh token its wait
+/// renewed (da_htl0gfxs): reaching for the door reads the folder, and a
+/// refresh token it dropped would lapse 90 days after the sign-in.
+#[test]
+fn a_onedrive_copy_waiting_for_its_door_keeps_the_token_it_renewed() {
+    let fake = graph::Fake::start();
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let env = [
+        ("DATUM_ONEDRIVE_LOGIN", leak(fake.login())),
+        ("DATUM_ONEDRIVE_GRAPH", leak(fake.graph())),
+        ("DATUM_ONEDRIVE_CLIENT_ID", graph::APP),
+    ];
+    let mut a = Copy::new();
+    a.env.extend(env);
+    drop(a.invite(&[]).0);
+    a.ok(&["sync", "vault", "connect", "onedrive"]);
+    let code = agent_code(&a, "tea");
+    // `a` never pushes: `w`'s door never comes.
+    let mut w = Copy::new();
+    w.env.extend(env);
+    w.env.push(("DATUM_SYNC_DIAL_TIMEOUT_S", "1"));
+    w.ok(&["sync", "vault", "connect", "onedrive"]);
+    assert_eq!(w.run(&["sync", "restore", &code]).status.code(), Some(13));
+    let token = || {
+        let grant: serde_json::Value =
+            serde_json::from_str(&w.ok(&["sync", "vault", "grant"])).unwrap();
+        grant["refresh_token"].as_str().unwrap().to_string()
+    };
+    let before = token();
+    fake.days_pass(1);
+    let refreshes = fake.refreshes();
+    let said = String::from_utf8_lossy(&w.run(&["sync"]).stdout).into_owned();
+    assert!(said.contains("waits for a full member"), "{said}");
+    assert!(fake.refreshes() > refreshes, "the wait refreshed nothing");
+    assert_ne!(token(), before, "the renewed token was dropped");
+}
