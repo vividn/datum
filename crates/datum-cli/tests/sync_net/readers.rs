@@ -208,3 +208,42 @@ fn an_invites_ticket_names_its_database_and_whom_it_admits() {
         assert!(inviting.finish().0);
     }
 }
+
+/// A device that only reads is seen reaching the chain by a copy that never
+/// meets it (da_hovcm9gb): r syncs with b alone, and a, hearing from b,
+/// shows r reached the chain at that session's time, not at its own last
+/// session with r (r's join), and still holds no entry op of r's to date
+/// it by. The word is r's own, signed: b passes it on and cannot make one.
+#[test]
+fn a_reader_met_by_a_third_copy_is_seen_reaching_the_chain() {
+    let (a, b, r) = admitted_unheard(&["--reader"]);
+    let sync = |c: &Copy| String::from_utf8(c.run(&["sync"]).stdout).unwrap();
+    let now = || chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let a_runs = a.serve(&["sync", "run"]);
+    assert!(sync(&b).contains("verify ok"));
+    drop(a_runs);
+
+    // A second on from r's join, so the two times differ.
+    std::thread::sleep(Duration::from_millis(1100));
+    let before = now();
+    let b_runs = b.serve(&["sync", "run"]);
+    let got = sync(&r);
+    assert!(got.contains(" got ") || got.contains("verify"), "{got}");
+    drop(b_runs);
+    let after = now();
+
+    let a_runs = a.serve(&["sync", "run"]);
+    assert!(sync(&b).contains("verify ok"));
+    drop(a_runs);
+    let seen = entry_of(&a, "status", &r);
+    let (reached, synced) = (
+        seen["reached"].as_str().unwrap(),
+        seen["last_synced"].as_str(),
+    );
+    assert!(synced.is_none_or(|s| s < before.as_str()), "{seen}");
+    assert!(
+        before.as_str() <= reached && reached <= after.as_str(),
+        "{before}..{after}: {seen}"
+    );
+    assert!(seen["last_heard"].is_null(), "{seen}");
+}

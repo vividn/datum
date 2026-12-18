@@ -1360,7 +1360,9 @@ pub enum SyncCommand {
         chain: String,
     },
     /// Hidden: `datum sync pipe known` — where this copy last saw each copy
-    /// it syncs with, one address line each: datum.day's `known` (da-tvv4j).
+    /// it syncs with, one address line each, then this copy's signed word
+    /// that it reaches the chain now and the newest held of each other
+    /// member, a `presence` line each: datum.day's `known` (da-tvv4j).
     Known,
     /// Hidden: `datum sync pipe verify [--ordered] [--verbose] [--peer
     /// <ENDPOINT>]` — the state hash, summed, or ordered as a copy before
@@ -1459,10 +1461,11 @@ pub enum SyncCommand {
     /// leaves out (da-lkh1j).
     Holds,
     /// Hidden: `datum sync record-session <ENDPOINT> [--vector <JSON>]
-    /// [--verify match|mismatch] [--error <TEXT> [--offline]] [--met <JSON>]`
-    /// — how a session the browser's transport ran ended, `--offline` when
-    /// it failed before reaching the peer (da-ueb4p), and the members'
-    /// addresses the peer passed on (da-fly3f).
+    /// [--verify match|mismatch] [--error <TEXT> [--offline]] [--met <JSON>]
+    /// [--presence <JSON>]` — how a session the browser's transport ran ended,
+    /// `--offline` when it failed before reaching the peer (da-ueb4p), the
+    /// members' addresses the peer passed on (da-fly3f), and their signed
+    /// words of when each reached the chain, a list of lines (da_hovcm9gb).
     RecordSession {
         endpoint: String,
         vector: Option<String>,
@@ -1470,6 +1473,7 @@ pub enum SyncCommand {
         error: Option<String>,
         offline: bool,
         met: Option<String>,
+        presence: Option<String>,
     },
     /// Hidden: `datum sync handshake <ENDPOINT> --label <L> --addr <JSON>
     /// [--invite <SECRET> --chain <ID> --holds <N>] [--records] [--dialed]` — a

@@ -1258,6 +1258,9 @@ scratch. Never run a branch build against the default db, yours or anyone's: it 
 Never type a literal invisible, control or non-ASCII space character (no-break space, zero-width space, ESC…):
 write it as an escape. mq-check refuses the literal, and the cannery hard-pauses some.
 
+`json!` and `serde_json::Value` print their keys sorted (no `preserve_order` here): tell a JSON line's kind by
+parsing it and reading a key, never by the text it starts with.
+
 ### Signed releases and rotating the key
 
 Each push to main publishes the prebuilt binaries with a SHA256SUMS signed

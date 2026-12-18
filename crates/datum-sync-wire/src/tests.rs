@@ -66,6 +66,7 @@ fn kinds() -> Vec<(&'static str, Value, Reads)> {
                 typed: true,
                 busy: true,
                 known: vec![addr.clone()],
+                presence: Vec::new(),
                 round: ROUND,
                 waits: true,
                 ends: true,
@@ -87,6 +88,7 @@ fn kinds() -> Vec<(&'static str, Value, Reads)> {
                 label: "phone".into(),
                 addr: addr.clone(),
                 known: vec![addr.clone()],
+                presence: Vec::new(),
                 round: ROUND,
                 waits: true,
                 ends: true,
@@ -680,4 +682,13 @@ fn a_report_says_what_it_refused_and_what_waits() {
         "laptop: sent 0, got 0, conflicts 0, refused 257 (first: ab/3: not a member), \
          9 waiting (first: cd/7: a gap, this copy holds its endpoint's ops to 5), verify ok"
     );
+}
+
+/// A word's keys come sorted, `at` first (da_hovcm9gb): read by its key.
+#[test]
+fn a_presence_line_is_told_from_an_address() {
+    assert!(is_presence(
+        r#"{"at":"2026-12-18T00:00:00Z","presence":"ab","sig":"cd"}"#
+    ));
+    assert!(!is_presence(r#"{"id":"ab","addrs":[]}"#));
 }

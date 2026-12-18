@@ -78,7 +78,7 @@ pub(super) fn status(db: &Db, json: bool, show_revoked: bool, no_grants: bool) -
                         "kind": p.kind, "revoked": p.revoked, "purged": p.purged,
                         "reader": p.role == chain::Role::Reader, "role": p.role.as_str(),
                         "filter": filter_json(p.filter.as_ref()), "state": p.state,
-                        "to_send": p.to_send, "last_seen": p.last_seen, "last_synced": p.last_synced, "last_heard": p.last_heard,
+                        "to_send": p.to_send, "last_seen": p.last_seen, "last_synced": p.last_synced, "last_heard": p.last_heard, "reached": p.reached,
                         "last_verify": p.last_verify.as_ref().map(|(at, m)| json!({"at": at, "match": m})),
                         "error": p.error, "error_at": p.error_at, "addr": p.addr,
                     });

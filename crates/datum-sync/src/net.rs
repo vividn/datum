@@ -582,7 +582,7 @@ impl Store for DbStore<'_> {
         verify: Option<bool>,
         error: Option<&anyhow::Error>,
         offline: bool,
-        met: &[EndpointAddr],
+        (met, presence): (&[EndpointAddr], &[String]),
     ) -> Result<()> {
         // A session that gave way to a write on this file failed nobody:
         // `run` tries again at its next tick (da-h31wt).
@@ -592,14 +592,18 @@ impl Store for DbStore<'_> {
         let error = error.map(|e| format!("{e:#}"));
         self.0
             .sync_record_session(peer, vector, verify, error.as_deref(), offline)?;
+        if !presence.is_empty() {
+            self.0
+                .sync_keep_presence(&serde_json::to_string(presence)?)?;
+        }
         if met.is_empty() {
             return Ok(());
         }
         Ok(self.0.sync_introduce(&serde_json::to_string(met)?)?)
     }
 
-    async fn known(&self) -> Result<Vec<EndpointAddr>> {
-        known(self.0)
+    async fn known(&self) -> Result<(Vec<EndpointAddr>, Vec<String>)> {
+        Ok((known(self.0)?, self.0.sync_presence()?))
     }
 
     async fn wipe_order(&self, peer: &str) -> Result<Option<Vec<String>>> {

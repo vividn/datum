@@ -388,7 +388,7 @@
 		devices.filter((r) => !r.this && !Object.keys(r.grants ?? {}).length && !r.sealed?.length && columns.every((c) => {
 			const cell = c.chain ? r.cells[c.chain] : null;
 			const last = cell && LIVE.includes(cell.state) ? lastSync(r, c, cell) : undefined;
-			return !last?.synced && !last?.heard;
+			return !last?.reached;
 		}))
 	);
 
@@ -424,15 +424,15 @@
 		// Its own cell keeps when this copy last synced with any device, for its details, and draws no mark of it.
 		const symbol = last ? SYMBOL[last.mark] : grant ? '✉' : '—';
 		const tone = last ? (last.stale ? 'stale' : last.mark) : grant?.state === 'waiting' ? 'pending' : 'none';
-		// The time drawn is the later of its last sync with this device and when it wrote its newest entry held here,
-		// seen through any copy: this pair's last sync alone reads a device writing elsewhere as stale (da_0qytjlc9).
-		// `elsewhere`: the entry is the later. A device that only reads shows nothing newer through a third copy.
-		const reached = last?.heard ?? last?.synced;
+		// The time drawn is when it last reached the chain, seen through any copy: its own signed word, passed on, so
+		// a device that only reads or syncs with a third copy is not read as stale (da_hovcm9gb, da_0qytjlc9).
+		// `elsewhere`: later than its last sync with this device.
+		const reached = last?.reached ?? last?.synced;
 		const when = reached ? ago(reached, at) : '';
 		const elsewhere = !!reached && reached !== last?.synced;
 		// What the symbols say, in words, for a screen reader: the button's name is the only text it reads.
 		const state = kind || last?.title || grant?.text || 'not in it';
-		const said = `${state}${when ? `, ${elsewhere ? 'wrote its newest entry' : 'last synced'} ${when === 'now' ? 'just now' : `${when} ago`}` : ''}`;
+		const said = `${state}${when ? `, ${elsewhere ? 'reached the chain' : 'last synced'} ${when === 'now' ? 'just now' : `${when} ago`}` : ''}`;
 		const error = row.this ? own?.why : last?.error;
 		return { cell, grant, last, elsewhere, kind, error, apart: row.this ? null : cell?.apart, symbol, tone, reader: !kind && cell?.state === 'reader', when, said };
 	}
@@ -1459,7 +1459,8 @@
 								{:else}not in it{/if}
 							</li>
 							{#if g.cell}<li class="last">{g.last?.synced ? `last synced with this device ${when(g.last.synced)}, ${agoWords(g.last.synced)}` : 'never synced with this device'}</li>{/if}
-							{#if g.elsewhere && g.last?.heard}<li class="heard">wrote its newest entry {when(g.last.heard)}, {agoWords(g.last.heard)} (seen through another device)</li>{/if}
+							{#if g.elsewhere && g.last?.reached}<li class="reached">reached the chain {when(g.last.reached)}, {agoWords(g.last.reached)} (seen through another device)</li>{/if}
+							{#if g.last?.heard && g.last.heard !== g.last.synced}<li class="heard">wrote its newest entry {when(g.last.heard)}, {agoWords(g.last.heard)} (seen through another device)</li>{/if}
 							{#if g.error}<li class="failure-text selectable">{g.error}</li>{/if}
 							{#if g.grant}<li>{g.grant.text}</li>{/if}
 							{#if g.apart}<li>⚠ {g.apart.words}</li>{/if}

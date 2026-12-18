@@ -445,14 +445,18 @@ impl Store for Cli {
         verify: Option<bool>,
         error: Option<&anyhow::Error>,
         offline: bool,
-        met: &[EndpointAddr],
+        (met, presence): (&[EndpointAddr], &[String]),
     ) -> Result<()> {
         let vector = vector.map(serde_json::to_string).transpose()?;
         let error = error.map(|e| format!("{e:#}"));
         let said = serde_json::to_string(met)?;
+        let words = serde_json::to_string(presence)?;
         let mut argv = vec!["sync", "record-session", peer];
         if !met.is_empty() {
             argv.extend(["--met", &said]);
+        }
+        if !presence.is_empty() {
+            argv.extend(["--presence", &words]);
         }
         if let Some(v) = &vector {
             argv.extend(["--vector", v]);
@@ -471,12 +475,18 @@ impl Store for Cli {
 
     /// The native store's `known`, not `sync status`, the dearest read a
     /// session made (da-tvv4j).
-    async fn known(&self) -> Result<Vec<EndpointAddr>> {
+    /// A line naming a `presence` is a member's word of when it reached
+    /// the chain; any other, an address.
+    async fn known(&self) -> Result<(Vec<EndpointAddr>, Vec<String>)> {
         let out = self.run(&["sync", "pipe", "known"], None).await?;
-        Ok(out
-            .lines()
-            .filter_map(|l| serde_json::from_str(l).ok())
-            .collect())
+        let (words, addrs): (Vec<&str>, _) = out.lines().partition(|l| crate::is_presence(l));
+        Ok((
+            addrs
+                .iter()
+                .filter_map(|l| serde_json::from_str(l).ok())
+                .collect(),
+            words.into_iter().map(str::to_owned).collect(),
+        ))
     }
 }
 

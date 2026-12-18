@@ -35,6 +35,17 @@ test('a cell’s time is this pair’s last sync, or when the device wrote its n
 	assert.equal(cell(member(null, null)).heard, undefined);
 });
 
+test('a cell’s reach is the latest of this pair’s sync, the device’s own word passed on, and its newest entry (da_hovcm9gb)', () => {
+	const member = (last_synced, reached, last_heard) => ({ endpoint: 'b', client: 'b', label: 'b', revoked: false, state: 'reader', to_send: 0, last_synced, reached, last_heard });
+	const cell = (m) => table([{ db: 'home', chain: 'c', members: [m] }], {}).find((r) => r.key === 'b').cells.home;
+	const [pair, word, wrote] = ['2026-11-01T00:00:00Z', '2026-11-12T00:00:00Z', '2026-11-05T00:00:00.000Z'];
+	// A device that only reads, met by a third copy: its word, though it wrote nothing since.
+	assert.equal(cell(member(pair, word, null)).reached, Date.parse(word));
+	assert.equal(cell(member(pair, word, wrote)).reached, Date.parse(word));
+	assert.equal(cell(member(pair, null, wrote)).reached, Date.parse(wrote));
+	assert.equal(cell(member(null, null, null)).reached, undefined);
+});
+
 test('a device’s icon is its best reach here, in words; this device’s, whether it holds its relay connection (da-aw109)', () => {
 	const at = (reach, ago) => ({ reach, lastSeen: ago === undefined ? undefined : NOW - ago });
 	assert.deepEqual(linkOf([at('reachable', 5 * S), at('online', 1 * S)], NOW), { reach: 'online', words: 'online now' });

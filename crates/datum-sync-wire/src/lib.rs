@@ -383,7 +383,8 @@ pub trait Store {
     /// redeemer holding any, which a reader's fold would hide (da-tti3w).
     async fn holds(&self) -> Result<u64>;
     /// `met`: the members' addresses `peer` passed on, to keep for each
-    /// member this copy has not itself seen (da-fly3f). `offline`: the
+    /// member this copy has not itself seen (da-fly3f), and their words of
+    /// when each reached the chain, to keep the newest of. `offline`: the
     /// session failed before it reached `peer` (da-ueb4p).
     async fn record_session(
         &self,
@@ -392,10 +393,12 @@ pub trait Store {
         verify: Option<bool>,
         error: Option<&anyhow::Error>,
         offline: bool,
-        met: &[EndpointAddr],
+        met: (&[EndpointAddr], &[String]),
     ) -> Result<()>;
-    /// Where this copy last saw the members of its chain, to pass on.
-    async fn known(&self) -> Result<Vec<EndpointAddr>>;
+    /// Where this copy last saw the members of its chain, to pass on, and
+    /// when each reached it: this copy's own signed word that it does now
+    /// and the newest it holds of each other member (da_hovcm9gb).
+    async fn known(&self) -> Result<(Vec<EndpointAddr>, Vec<String>)>;
     /// The order to carry to `peer` that it delete its copy (da-n0uj1.6),
     /// as this copy's chain records, if it carries one.
     async fn wipe_order(&self, _peer: &str) -> Result<Option<Vec<String>>> {
@@ -671,6 +674,10 @@ struct Hello {
     /// not yet one of them, says none.
     #[serde(default)]
     known: Vec<EndpointAddr>,
+    /// When the dialer and the members it holds a word of last reached the
+    /// chain, each word signed by its member (da_hovcm9gb).
+    #[serde(default)]
+    presence: Vec<String>,
     /// The most ops a round of the dialer's carries ([`ROUND`]); a copy
     /// before da-ymgiv says none, and ends after [`MAX_ROUNDS`] rounds.
     #[serde(default)]
@@ -734,6 +741,9 @@ enum Reply {
         /// Where the acceptor last saw the chain's members (da-fly3f).
         #[serde(default)]
         known: Vec<EndpointAddr>,
+        /// As [`Hello`]'s.
+        #[serde(default)]
+        presence: Vec<String>,
         /// As [`Hello`]'s.
         #[serde(default)]
         round: usize,
@@ -913,6 +923,9 @@ pub struct Report {
     /// The members' addresses the peer passed on.
     #[serde(skip)]
     met: Vec<EndpointAddr>,
+    /// The words of when members reached the chain the peer passed on.
+    #[serde(skip)]
+    presence: Vec<String>,
     /// The most ops a round of the peer's carries, as its handshake said.
     #[serde(skip)]
     round: usize,
@@ -956,6 +969,7 @@ impl Report {
             added,
             redeemed,
             met,
+            presence: Vec::new(),
             sent: 0,
             sent_specs: 0,
             sent_records: 0,
@@ -1571,28 +1585,49 @@ async fn record(store: &impl Store, id: &str, rep: &Result<Report>) {
     // Across a floor, what `sync status` says is the floor's words.
     let floor = rep.as_ref().ok().and_then(|r| r.floor.as_deref());
     let floor = floor.map(|why| anyhow!("{why}"));
-    let (vector, verify, error, offline, met) = match rep {
-        Ok(r) if floor.is_some() => (None, None, floor.as_ref(), false, &r.met[..]),
-        Ok(r) => (Some(&r.vector), r.verified, None, false, &r.met[..]),
+    let (vector, verify, error, offline, told) = match rep {
+        Ok(r) if floor.is_some() => (
+            None,
+            None,
+            floor.as_ref(),
+            false,
+            (&r.met[..], &r.presence[..]),
+        ),
+        Ok(r) => (
+            Some(&r.vector),
+            r.verified,
+            None,
+            false,
+            (&r.met[..], &r.presence[..]),
+        ),
         Err(e) => (
             e.downcast_ref::<Lost>().map(|Lost(r, _)| &r.vector),
             None,
             Some(e),
             failure(e) == Some(Failure::Unreachable),
-            &[][..],
+            (&[][..], &[][..]),
         ),
     };
     let _ = store
-        .record_session(id, vector, verify, error, offline, met)
+        .record_session(id, vector, verify, error, offline, told)
         .await;
+}
+
+/// Whether a line of `sync pipe known` is a member's word of when it
+/// reached the chain (da_hovcm9gb), not an address: parsed, by its
+/// `presence` key, never by the text it starts with (keys print sorted,
+/// so a word's line starts with `at`).
+pub fn is_presence(line: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(line).is_ok_and(|v| v.get("presence").is_some())
 }
 
 /// What a handshake passes on of [`Store::known`]: failing to read it
 /// never stops a sync.
-async fn known(store: &impl Store) -> Vec<EndpointAddr> {
-    let mut known = store.known().await.unwrap_or_default();
+async fn known(store: &impl Store) -> (Vec<EndpointAddr>, Vec<String>) {
+    let (mut known, mut presence) = store.known().await.unwrap_or_default();
     known.truncate(MAX_KNOWN);
-    known
+    presence.truncate(MAX_KNOWN);
+    (known, presence)
 }
 
 /// How a redeemer joins: the invite's secret, the chain it says it is in —
@@ -1817,6 +1852,12 @@ async fn session(
         Some(_) => None,
         None => store.wipe_order(&id).await?,
     };
+    // Neither a redeemer nor a copy ordered to delete itself is told
+    // where the members are (da-in2vl).
+    let (known, presence) = match (invite, &order) {
+        (None, None) => self::known(store).await,
+        _ => Default::default(),
+    };
     let mut hello = Hello {
         label: store.label(),
         addr: ep.addr(),
@@ -1826,12 +1867,8 @@ async fn session(
         proves: invite.is_none(),
         typed: true,
         busy: true,
-        // Neither a redeemer nor a copy ordered to delete itself is told
-        // where the members are (da-in2vl).
-        known: match (invite, &order) {
-            (None, None) => known(store).await,
-            _ => Vec::new(),
-        },
+        known,
+        presence,
         round: round(),
         waits: true,
         ends: true,
@@ -1943,6 +1980,7 @@ async fn session(
             label,
             addr,
             known,
+            presence,
             round,
             waits,
             ends,
@@ -2019,7 +2057,17 @@ async fn session(
             };
             match admitted.await {
                 Ok(added) => (
-                    label, added, known, round, waits, ends, sums, asks, keeps, crossing, sizes,
+                    label,
+                    added,
+                    (known, presence),
+                    round,
+                    waits,
+                    ends,
+                    sums,
+                    asks,
+                    keeps,
+                    crossing,
+                    sizes,
                 ),
                 Err(e) => {
                     let busy = e
@@ -2045,7 +2093,8 @@ async fn session(
             bail!("{} asked for what it was not offered", short(&id))
         }
     };
-    let mut rep = Report::new(label, id, added, invite.is_some(), met);
+    let mut rep = Report::new(label, id, added, invite.is_some(), met.0);
+    rep.presence = met.1;
     rep.round = round;
     rep.waits = waits;
     rep.ends = ends;
@@ -2332,6 +2381,7 @@ pub async fn diff(store: &impl Store, ep: &Endpoint, addr: EndpointAddr) -> Resu
         holds: 0,
         proves: false,
         known: Vec::new(),
+        presence: Vec::new(),
         typed: true,
         busy: true,
         round: 0,
@@ -2636,10 +2686,12 @@ async fn answer(
             return Err(e.context(Failed(Failure::Refused(kind), why)));
         }
     };
+    let (addrs, presence) = self::known(store).await;
     let welcome = Reply::Welcome {
         label: store.label(),
         addr: ep.addr(),
-        known: self::known(store).await,
+        known: addrs,
+        presence,
         round: round(),
         waits: true,
         ends: true,
@@ -2655,6 +2707,7 @@ async fn answer(
     put_json(&mut s, &welcome).await?;
     let redeemed = hello.invite.is_some() && !diff;
     let mut rep = Report::new(hello.label, id.clone(), !known, redeemed, hello.known);
+    rep.presence = hello.presence;
     rep.round = hello.round;
     rep.waits = hello.waits;
     rep.ends = hello.ends;

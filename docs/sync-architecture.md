@@ -239,8 +239,26 @@ browser that moved relay is found again (da_0qytjlc9); a member with no address
 yet is named as one by `sync` and `sync status`, with nothing «to send».
 `sync status --json`'s `last_heard` is when a member signed its newest entry op
 this copy holds, through any copy: when it wrote, not when it synced, so a
-device that only reads never moves it. The grid draws it where later than this
-pair's `last_synced`, as «wrote its newest entry».
+device that only reads never moves it; the grid's details say it as «wrote its
+newest entry».
+
+Beside `known`, each handshake carries `presence` (da_hovcm9gb,
+`db/sync/peers/presence.rs`): the copy's own word that it reaches the chain now,
+`{"presence": <endpoint>, "at": <RFC 3339>, "sig": …}`, signed by its endpoint
+key over a domain tag, the chain id, the endpoint and the time, and the newest
+word it holds of each other live member, as that member signed it. The other
+keeps them once the session has ended well, the newest a member, in `_meta`
+`sync_presence`: local, never an op, so no entry noise and nothing in the
+person's data. A word only its member's key makes, so no copy forges another's
+presence and a replay is only older; one more than five minutes ahead of this
+clock is dropped. A session costs one signature each side and at most one line a
+member each way; what is kept is one line a member, the newest. An expelled,
+left or purged member's word is neither passed on nor read, and the next keep
+drops it. `sync status --json`'s `reached` is the later of the word held and
+this pair's `last_synced`: when the member last reached the chain, as far as
+this copy knows, so a device that only reads, met by a third copy, is seen as
+there. The grid draws the latest of that and `last_heard`, as «reached the
+chain». The vault does not carry the words yet.
 
 ### One at a time: the apply gate, BUSY, the write lock
 

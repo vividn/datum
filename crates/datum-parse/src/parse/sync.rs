@@ -136,7 +136,7 @@ pub(crate) fn parse_sync_cmd(tail: &[&str]) -> Result<SyncCommand> {
         "record-session" => {
             let mut o = opts(
                 &mut rest,
-                &["vector", "verify", "error", "met"],
+                &["vector", "verify", "error", "met", "presence"],
                 &["offline"],
                 1..=1,
             )?;
@@ -157,6 +157,7 @@ pub(crate) fn parse_sync_cmd(tail: &[&str]) -> Result<SyncCommand> {
                 error: o.get("error"),
                 offline: o.on("offline"),
                 met: o.get("met"),
+                presence: o.get("presence"),
             }
         }
         // Hidden (da-6kpj5): datum.day's transport, as for `record-session`.

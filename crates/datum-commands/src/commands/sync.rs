@@ -281,11 +281,9 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             println!("{}", db.sync_standing_claim(&device, &chain)?);
         }
         SyncCommand::Known => {
-            for p in db.sync_known_peers()? {
-                if !p.addrs.is_empty() {
-                    println!("{}", p.addrs);
-                }
-            }
+            let addrs = db.sync_known_peers()?.into_iter().map(|p| p.addrs);
+            let lines = addrs.filter(|a| !a.is_empty()).chain(db.sync_presence()?);
+            lines.for_each(|l| println!("{l}"));
         }
         SyncCommand::Apply { show } => {
             let mut input = String::new();
@@ -819,6 +817,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
             error,
             offline,
             met,
+            presence,
         } => {
             let vector: Option<BTreeMap<String, i64>> = vector
                 .map(|v| serde_json::from_str(&v))
@@ -831,9 +830,8 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                 error.as_deref(),
                 offline,
             )?;
-            if let Some(met) = met {
-                db.sync_introduce(&met)?;
-            }
+            met.map(|m| db.sync_introduce(&m)).transpose()?;
+            presence.map(|w| db.sync_keep_presence(&w)).transpose()?;
         }
         SyncCommand::Handshake {
             endpoint,

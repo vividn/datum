@@ -40,6 +40,10 @@ pub struct PeerStatus {
     /// When it signed its newest entry op this copy holds, through any copy:
     /// when it wrote, not when it synced (a device that only reads never moves it).
     pub last_heard: Option<String>,
+    /// When it last reached the chain, as far as this copy knows: the later
+    /// of `last_synced` and its own signed word, passed on by any copy that
+    /// met it since (da_hovcm9gb), a device that only reads too.
+    pub reached: Option<String>,
     /// When the last verify ran, and whether the hashes matched.
     pub last_verify: Option<(String, bool)>,
     pub error: Option<String>,
@@ -258,6 +262,7 @@ impl Db {
         // baselines.
         let role = chain.member(&mine).map_or(Role::Member, Member::role);
         let own_only = !role.relays();
+        let reached = self.reached_in(&chain)?;
         let mut held = self.sync_vector()?;
         held.retain(|e, _| !own_only || *e == mine);
         // Entries no op covers yet go as baselines on the next session: to a
@@ -348,6 +353,8 @@ impl Db {
                 }
             };
             let last_verify = verify_at.zip(verify_match);
+            // Both RFC 3339 in UTC, to the second: they order as strings.
+            let there = reached.get(&m.endpoint).cloned().max(last_synced.clone());
             let last_heard: Option<String> = self
                 .conn
                 .query_row(NEWEST_OP, [&m.endpoint], |r| r.get(0))
@@ -390,6 +397,7 @@ impl Db {
                 last_seen,
                 last_synced,
                 last_heard: last_heard.map(|h| super::chain::hlc_time(&h).to_owned()),
+                reached: there,
                 last_verify,
                 error,
                 error_at,
@@ -661,6 +669,7 @@ mod tests {
             last_seen: None,
             last_synced: None,
             last_heard: None,
+            reached: None,
             last_verify: None,
             error: None,
             error_at: None,

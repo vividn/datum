@@ -53,6 +53,8 @@ export interface Member {
 	last_synced?: string | null;
 	/** When it wrote its newest entry this copy holds (the op's HLC), seen through any copy; not when it synced. */
 	last_heard?: string | null;
+	/** When it last reached the chain: the later of `last_synced` and its own signed word, passed on by any copy (da_hovcm9gb). */
+	reached?: string | null;
 	error?: string | null;
 	error_at?: string | null;
 	/** Whether it holds a working sync vault grant, as its own describe says (da_oi2rlnh0): null, none; absent, not said. */
@@ -443,6 +445,8 @@ export interface Cell {
 	synced?: number;
 	/** The later of `synced` and when it wrote its newest entry held here (`last_heard`), seen through any copy. */
 	heard?: number;
+	/** When it last reached the chain, through any copy: the latest of `synced`, its own word (`reached`) and `heard`. */
+	reached?: number;
 	/** What the tooltip says: the state in words, `to_send`, the error verbatim. */
 	title: string;
 	error?: string;
@@ -520,6 +524,7 @@ export function table(dbs: DbSync[], states: Record<string, SyncState>): Row[] {
 				at: mark === 'error' ? ms(m.error_at) : ms(m.last_seen),
 				synced: ms(m.last_synced),
 				heard: later(ms(m.last_synced), ms(m.last_heard)),
+				reached: later(later(ms(m.last_synced), ms(m.reached)), ms(m.last_heard)),
 				title: `${title}${m.reader ? ', read-only' : ''}${m.filter ? `, ${filtered(m.filter)}` : ''}`,
 				error,
 				reader: m.reader,

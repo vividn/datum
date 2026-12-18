@@ -148,7 +148,8 @@ fn a_redeemer_in_another_chain_or_not_saying_is_refused() {
 }
 
 /// `sync pipe known` is where this copy last saw each copy it syncs with,
-/// one address a line: datum.day's `known`, with no `sync status`
+/// one address a line, then this copy's own signed word that it reaches the
+/// chain (da_hovcm9gb): datum.day's `known`, with no `sync status`
 /// (da-tvv4j). An expelled member is no longer one.
 #[test]
 fn pipe_known_names_where_a_member_was_seen_and_not_once_expelled() {
@@ -159,7 +160,17 @@ fn pipe_known_names_where_a_member_was_seen_and_not_once_expelled() {
     let id = b.id();
     let hello = ["sync", "handshake", &id, "--label", "b", "--addr", &addr];
     a.ok(&[&hello[..], &["--invite", secret, "--chain", ""]].concat());
-    assert_eq!(a.ok(&["sync", "pipe", "known"]).trim(), addr);
+    let known = || -> Vec<serde_json::Value> {
+        let out = a.ok(&["sync", "pipe", "known"]);
+        out.lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    };
+    let mine = serde_json::Value::from(a.id());
+    let said = known();
+    assert_eq!((said[0].clone(), said.len()), (json(&addr), 2), "{said:?}");
+    assert_eq!(said[1]["presence"], mine, "{said:?}");
     a.ok(&["sync", "chain", "expel", "b"]);
-    assert_eq!(a.ok(&["sync", "pipe", "known"]), "");
+    let said = known();
+    assert_eq!((said.len(), &said[0]["presence"]), (1, &mine), "{said:?}");
 }

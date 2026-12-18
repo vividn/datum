@@ -15,6 +15,8 @@ use super::endpoint;
 use crate::db::Db;
 use crate::error::{DatumError, Refusal, Result};
 
+mod presence;
+
 /// A copy of this database that dialing it, or dialing from it, found.
 #[derive(Debug, Clone)]
 pub struct Peer {
@@ -716,6 +718,65 @@ mod tests {
         let rows = "SELECT (SELECT COUNT(*) FROM sync_peers) + (SELECT COUNT(*) FROM sync_local)";
         let rows: i64 = db.conn.query_row(rows, [], |r| r.get(0)).unwrap();
         assert_eq!(rows, 0);
+    }
+
+    /// A member's word of when it reached the chain (da_hovcm9gb) is kept
+    /// only as its own key signed it for this chain, the newest one, and only
+    /// while it is a live member; a copy keeps no word of itself.
+    #[test]
+    fn a_members_presence_is_its_own_newest_word_while_it_is_one() {
+        let [a, b] = [(); 2].map(|()| Db::open_in_memory().unwrap());
+        genesis(&a, "a");
+        admit(&a, &b, "b", json!({}));
+        let word = b.sync_presence().unwrap().remove(0);
+        let at = |w: &str| {
+            serde_json::from_str::<Value>(w).unwrap()["at"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let forged = word.replace(&at(&word), "2026-01-01T00:00:00Z");
+        let mine = a.sync_presence().unwrap();
+        a.sync_keep_presence(&json!([forged, mine[0]]).to_string())
+            .unwrap();
+        assert!(
+            a.sync_reached().unwrap().is_empty(),
+            "a forged word, or a's own"
+        );
+        a.sync_keep_presence(&json!([word]).to_string()).unwrap();
+        assert_eq!(a.sync_reached().unwrap().get(&id(&b)), Some(&at(&word)));
+        // What a passes on is its own fresh word and b's, as b signed it.
+        assert_eq!(a.sync_presence().unwrap()[1], word);
+
+        let held: String = a
+            .conn
+            .query_row(
+                "SELECT value FROM _meta WHERE key = 'sync_presence'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let older = held.replace(&at(&word), "2000-01-01T00:00:00Z");
+        a.conn
+            .execute(
+                "UPDATE _meta SET value = ?1 WHERE key = 'sync_presence'",
+                [&older],
+            )
+            .unwrap();
+        a.sync_keep_presence(&json!([word]).to_string()).unwrap();
+        assert_eq!(
+            a.sync_reached().unwrap().get(&id(&b)),
+            Some(&at(&word)),
+            "the newer wins"
+        );
+
+        let revoke = json!({"type": "revoke", "chain": "c1", "endpoint": id(&b)});
+        a.sync_chain_write(revoke, true).unwrap();
+        assert!(
+            a.sync_reached().unwrap().is_empty(),
+            "an expelled member's word"
+        );
+        assert_eq!(a.sync_presence().unwrap().len(), 1);
     }
 
     /// A member's address a third copy passes on (da_0qytjlc9) stands in for the
