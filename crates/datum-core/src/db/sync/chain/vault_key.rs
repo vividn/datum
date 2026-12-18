@@ -303,6 +303,14 @@ impl Chain {
     /// What the holder `op` would remove held, if it removes one. Read
     /// before it folds, so what the holder held then.
     pub(super) fn removes(&self, op: &Op) -> Option<Held> {
+        // An Ed25519 admin key, an account's, held every `all` epoch through
+        // its doors (docs/sync-vault.md §1.8): removed, it holds no new one.
+        let r = &op.effect;
+        if r["type"] == "remove_admin"
+            && r["key"].as_str().is_some_and(|k| k.starts_with("ed25519:"))
+        {
+            return Some(Held::One(ALL.into()));
+        }
         self.held(Self::subject(op)?, &op.hlc)
     }
 

@@ -348,8 +348,8 @@ impl Db {
     }
 
     /// The doors this copy, a live full member, puts that `listed` lacks:
-    /// for each live standing a record the fold took is sealed to, its name
-    /// and that record's signed op line sealed to the standing's device.
+    /// for each live holder but a full member a record the fold took is
+    /// sealed to, its name and that record's signed op line sealed to it.
     pub fn vault_doors(&self, listed: &BTreeSet<String>) -> Result<Vec<(String, Vec<u8>)>> {
         let chain = self.sync_chain()?;
         if !chain.vault_member(&self.sync_endpoint_id()?) {
@@ -364,7 +364,9 @@ impl Db {
             let op = Op::parse(&body?)?;
             let to = op.effect["to"].as_str().unwrap_or_default();
             let door = door_name(to);
-            let standing = chain.standings.contains_key(to) && chain.held(to, &now).is_some();
+            // A standing's device (§1.7), or an endpoint that is no full
+            // member: a device its account admitted (§1.8).
+            let standing = !chain.vault_member(to) && chain.held(to, &now).is_some();
             let taken = chain
                 .vault_names
                 .iter()
@@ -384,21 +386,30 @@ impl Db {
         Ok(out)
     }
 
-    /// This install's device's door, if it has a device.
-    pub fn vault_door_name(&self) -> Option<String> {
-        crate::db::sync::device_id().map(|d| door_name(&d))
+    /// This copy's doors, each its name and the secret that opens it: its
+    /// install's device's, an agent's (§1.7), then its endpoint's, a device
+    /// its account admitted (§1.8).
+    pub fn vault_door_keys(&self) -> Result<Vec<(String, [u8; 32])>> {
+        let device = crate::db::sync::device_id().zip(device_secret());
+        let me = (self.sync_endpoint_id()?, self.sync_endpoint_secret()?);
+        Ok((device.into_iter().chain([me]))
+            .map(|(id, secret)| (door_name(&id), secret))
+            .collect())
     }
 
-    /// What `door`, the file at this device's door, opens to: none where it
-    /// does not open to this device; an error where it opens to anything but
-    /// a `vault_names` record of this chain sealed to this device, signed by
-    /// a live full member, committing to the chain's key and store if it has
-    /// them and opening to them. Anyone holding the store's token can put a
-    /// door, so nothing in it is believed that a member did not sign.
-    pub fn vault_door_open(&self, door: &[u8], anchors: &[String]) -> Result<Option<Names>> {
-        let Some(device) = device_secret().map(|d| SigningKey::from_bytes(&d)) else {
-            return Ok(None);
-        };
+    /// What `door`, the file at a door of this copy's, opens to under
+    /// `secret`: none where it does not open to it; an error where it opens
+    /// to anything but a `vault_names` record of this chain sealed to it,
+    /// signed by a live full member, committing to the chain's key and store
+    /// if it has them and opening to them. Anyone holding the store's token
+    /// can put a door, so nothing in it is believed that a member did not sign.
+    pub fn vault_door_open(
+        &self,
+        door: &[u8],
+        anchors: &[String],
+        secret: &[u8; 32],
+    ) -> Result<Option<Names>> {
+        let device = SigningKey::from_bytes(secret);
         let v: Value = serde_json::from_slice(door).unwrap_or_default();
         let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
         let Some(line) = open_under(DOOR, &device, &s("eph"), &s("sealed")) else {

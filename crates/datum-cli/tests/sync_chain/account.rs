@@ -768,9 +768,10 @@ fn a_device_signed_in_lists_the_chains_devices_and_vault_with_no_member_online()
 
 /// The account door (da_ir81dq4s, docs/sync-vault.md §1.8): a device signed in
 /// by passkey, holding only a pending join, reads the vault's bundles with the
-/// member that pushed them offline, and writes nothing until a member admits it.
+/// member that pushed them offline, and admits itself by the account key
+/// (da_6t1l0ltg): its entry reaches the member, whose fold takes it.
 #[test]
-fn a_device_signed_in_reads_the_vault_through_the_account_door_and_writes_nothing() {
+fn a_device_signed_in_reads_the_vault_through_the_account_door_and_admits_itself() {
     let (a, b) = (Copy::new(), Copy::new());
     signed_in(&a, &["sync", "new-invite"]);
     a.ok(&["occur", "coffee", "-y"]);
@@ -813,21 +814,10 @@ fn a_device_signed_in_reads_the_vault_through_the_account_door_and_writes_nothin
     assert!(said.contains("your passkey"), "{said}");
     assert!(!b.has("coffee"));
 
-    // With it, the door opens: a's coffee, and the wait for an admit. Each
-    // of b's syncs puts nothing in the vault.
-    let before = files(dir.path());
+    // With it, the door opens: a's coffee, and b admits itself, a writer.
     let said = sync(Some(PRF));
-    assert_eq!(files(dir.path()), before);
-    assert!(!said.contains("a sync chain"), "{said}");
-    assert!(said.contains("a member to admit this copy"), "{said}");
+    assert!(!said.contains("a member to admit this copy"), "{said}");
     assert!(b.has("coffee"), "{said}");
-    // Holding the chain now, it reads what a pushes next the same way.
-    a.ok(&["occur", "juice", "-y"]);
-    drop(a.cmd(&["sync"]).output().unwrap());
-    let before = files(dir.path());
-    let said = sync(Some(PRF));
-    assert!(b.has("juice"), "{said}");
-    assert_eq!(files(dir.path()), before);
     // Another account's passkey opens nothing.
     let other = Copy::new();
     other.ok(&["sync", "pending-join", "--hold", "t", "--about", &about]);
@@ -838,26 +828,79 @@ fn a_device_signed_in_reads_the_vault_through_the_account_door_and_writes_nothin
     drop(c.output().unwrap());
     assert!(!other.has("coffee"));
 
-    // b writes nothing before a member admits it.
-    let why = b.fails(&["occur", "tea", "-y"], "");
+    // A copy whose join holds the pages but no vault of the account's
+    // sign-in (as a code's restore holds none) reads, and admits nothing:
+    // it writes nothing, saying so.
+    let stray = Copy::new();
+    stray.ok(&["sync", "pending-join", "--hold", "t", "--about", &about]);
+    let pages = serde_json::json!({"chain": chain, "pages": bodies});
+    signed_in(
+        &stray,
+        &["sync", "account", "--devices", &pages.to_string()],
+    );
+    stray.ok_in(&["sync", "vault", "keep"], &grant);
+    let mut c = stray.cmd(&["sync"]);
+    c.env("DATUM_SYNC_DIAL_TIMEOUT_S", "1")
+        .env("DATUM_ACCOUNT", PRF);
+    drop(c.output().unwrap());
+    assert!(stray.has("coffee"));
+    let why = stray.fails(&["occur", "tea", "-y"], "");
     assert!(why.contains("not admitted"), "{why}");
-    assert!(!b.has("tea"));
     // Nor once its pending join is gone with no admit: it still holds a
-    // chain no member admitted it to (da_tqiuofrz).
-    b.ok(&["sync", "pending-join", "--clear"]);
-    let why = b.fails(&["occur", "tea", "-y"], "");
+    // chain no member admitted it to (da_tqiuofrz). The words name the ways
+    // out, and leaving the chain is one.
+    stray.ok(&["sync", "pending-join", "--clear"]);
+    let why = stray.fails(&["occur", "tea", "-y"], "");
     assert!(why.contains("not admitted"), "{why}");
-    assert!(!b.has("tea"));
-    // Nor to the vault: the folder is as `a` left it.
-    assert_eq!(files(dir.path()), before);
-    // The words name the ways out, and leaving the chain is one.
     assert!(
         why.contains("sync login") && why.contains("chain leave --force"),
         "{why}"
     );
-    b.ok(&["sync", "chain", "leave", "--force"]);
+    stray.ok(&["sync", "chain", "leave", "--force"]);
+    stray.ok(&["occur", "tea", "-y"]);
+    assert!(stray.has("tea") && stray.has("coffee"));
+
+    // b writes, and a, back, holds it: its fold takes b's admission.
     b.ok(&["occur", "tea", "-y"]);
-    assert!(b.has("tea") && b.has("coffee"));
+    let said = sync(Some(PRF));
+    assert!(said.contains("bundle(s) put"), "{said}");
+    drop(a.cmd(&["sync"]).output().unwrap());
+    assert!(a.has("tea"));
+    let list = json(&a.ok(&["sync", "chain", "list", "--json"]));
+    let me = b.id();
+    let m = (list["members"].as_array().unwrap().iter()).find(|m| m["endpoint"] == me.as_str());
+    let m = m.unwrap_or_else(|| panic!("{list}"));
+    assert_eq!(
+        (&m["via"], &m["role"]),
+        (&"account".into(), &"writer".into()),
+        "{m}"
+    );
+    // a's push sealed b the names key: its next entry reaches b, no passkey.
+    a.ok(&["occur", "juice", "-y"]);
+    drop(a.cmd(&["sync"]).output().unwrap());
+    let said = sync(None);
+    assert!(b.has("juice"), "{said}");
+
+    // The account rotated: a new passkey's key added, the old removed. a's
+    // fold voids b's admission, and the vault's next key is sealed past b,
+    // whose old passkey opens nothing new; the new passkey admits it again.
+    let prf2 = "09".repeat(32);
+    let key2 = json(&signed_in_as(&prf2, &a, &["sync", "account"]))["key"].clone();
+    let add = serde_json::json!({ "account": key2 }).to_string();
+    signed_in(&a, &["sync", "admin", "add", &add]);
+    signed_in_as(&prf2, &a, &["sync", "admin", "remove", KEY]);
+    let members = |c: &Copy| json(&c.ok(&["sync", "chain", "list", "--json"]))["members"].clone();
+    assert!(!members(&a).to_string().contains(&me), "voided on a");
+    a.ok(&["occur", "milk", "-y"]);
+    drop(a.cmd(&["sync"]).output().unwrap());
+    let said = sync(Some(PRF));
+    assert!(!b.has("milk"), "{said}");
+    let said = sync(Some(&prf2));
+    assert!(b.has("milk"), "{said}");
+    b.ok(&["occur", "cocoa", "-y"]);
+    let said = said + &sync(Some(&prf2));
+    drop(a.cmd(&["sync"]).output().unwrap());
+    assert!(a.has("cocoa"), "{said}");
 }
 
 /// Every file under `dir`, by path.

@@ -39,6 +39,9 @@
 //!     hash, and without the secret any of them could admit anyone through
 //!     an open invite. Once the admit folds, the invite is used and the
 //!     secret admits no one.
+//!   - `admit {endpoint, label, via: "account", sig}` (da_6t1l0ltg): a
+//!     device admitting itself, a writer, signed by an admin key, the
+//!     account's. See `chain/account_admit.rs`.
 //!   - `standing {device, caps, label, expires?}` (da-zkwiu): a code's
 //!     admission, an admin act; each `claim`, its endpoint's own op
 //!     (da-tkbtu), admits a session of it (docs/sync-vault.md §4.2), and
@@ -184,6 +187,7 @@ use super::{
 use crate::db::Db;
 use crate::error::{DatumError, Refusal, Result};
 
+mod account_admit;
 mod account_door;
 mod assertion;
 use assertion::verify_assertion;
@@ -195,6 +199,8 @@ mod seal;
 mod standing;
 mod vault_key;
 mod vault_names;
+pub use account_admit::ACCOUNT;
+pub(crate) use account_admit::SIGN_IN_AGAIN;
 pub(crate) use account_door::door_chain;
 pub use account_door::{account_doors, AccountDoor};
 use redeemer::admits_other;
@@ -1023,6 +1029,9 @@ struct Invite {
     redeemer: Option<String>,
 }
 
+/// How [`Db::sync_chain_write`]'s refusal begins.
+const REFUSES: &str = "the sync chain refuses it: ";
+
 /// Membership: the fold of the chain's records.
 #[derive(Debug, Default)]
 pub struct Chain {
@@ -1069,6 +1078,9 @@ pub struct Chain {
     deps_late: BTreeMap<(String, i64), String>,
     /// Each endpoint that signed two ops at one seq, and the lowest (da-nfzam).
     pub forks: BTreeMap<String, i64>,
+    /// Each endpoint whose own account admission the fold last refused, and
+    /// that no other record admits (da_6t1l0ltg).
+    pub account_refused: BTreeSet<String>,
 }
 
 /// The wall time of an HLC, as RFC 3339.
@@ -1348,6 +1360,9 @@ impl Chain {
         let kind = s("type");
         if kind == "claim" {
             return self.take_claim(op); // before it is seen (da-tkbtu)
+        }
+        if kind == "admit" && s("via") == ACCOUNT {
+            return self.admit_by_account(op); // before it is seen, as a claim
         }
         let d = record_digest(r);
         if !self.seen.insert(d) {
@@ -1987,9 +2002,7 @@ impl Db {
             // A joiner's own claim, to a chain it holds none of yet (da-tkbtu).
             let joining = claim && !chain.exists();
             if let Some(why) = chain.rejected.get(&(ep.id, seq)).filter(|_| !joining) {
-                return Err(DatumError::Other(format!(
-                    "the sync chain refuses it: {why}"
-                )));
+                return Err(DatumError::Other(format!("{REFUSES}{why}")));
             }
             let mut s = ApplySummary::default();
             reconsider(tx, &chain, &mut s)?;

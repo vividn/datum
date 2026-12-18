@@ -468,10 +468,10 @@ fn standing(conn: &Connection, ep: &Endpoint) -> Result<Standing> {
     let why = match me {
         Some(m) if m.left.is_some() => Some(LEAVING),
         Some(m) if !m.role().writes() => Some(READ_ONLY),
-        // Its chain read through the account's door, no member having
-        // admitted it (docs/sync-vault.md §1.8): the pending join's or the
-        // door's, which outlives the join (da_tqiuofrz). A chain held otherwise
-        // (another client, a copy, a rekey) writes, to be admitted (da_rkohls0r).
+        None if chain.account_refused.contains(&ep.id) => Some(chain::SIGN_IN_AGAIN),
+        // Its chain read through the account's door, no member having admitted it (docs/sync-vault.md
+        // §1.8): the pending join's or the door's, which outlives the join (da_tqiuofrz). A chain held
+        // otherwise (another client, a copy, a rekey) writes, to be admitted (da_rkohls0r).
         None if chain.exists()
             && (join::pending(conn)?.is_some_and(|p| p.chain.as_deref() == Some(&chain.id))
                 || chain::door_chain(conn)?.as_deref() == Some(&chain.id)) =>

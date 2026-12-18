@@ -349,15 +349,18 @@ pub fn exchange<S: VaultStore + ?Sized>(
     store: &S,
     names: [u8; 32],
 ) -> Result<Option<Exchanged>> {
-    exchange_through(db, store, names, BTreeMap::new())
+    exchange_through(db, store, names, BTreeMap::new(), None)
 }
 
-/// [`exchange`], reading too with the epochs' secrets `doors` opened.
+/// [`exchange`], reading too with the epochs' secrets `doors` opened, and
+/// admitting this copy by the account key `sign` between the pull and the
+/// push where the chain the pull brought lists it as an admin (§1.8).
 fn exchange_through<S: VaultStore + ?Sized>(
     db: &Db,
     store: &S,
     names: [u8; 32],
     doors: BTreeMap<String, VaultSecret>,
+    sign: Option<&[u8; 32]>,
 ) -> Result<Option<Exchanged>> {
     let Some(mut v) = vault(db, store, names)? else {
         return Ok(None);
@@ -371,6 +374,9 @@ fn exchange_through<S: VaultStore + ?Sized>(
             let mut noted = db.vault_noted()?.unwrap_or_else(|| json!({}));
             noted["pulled"] = began.as_str().into();
             db.vault_note(&noted)?;
+        }
+        if let Some(sign) = sign {
+            db.sync_account_admit(sign)?;
         }
         let pushed = v.push(db);
         let (pulled, pushed) = (pulled?, pushed?);
@@ -531,7 +537,18 @@ pub fn exchange_kept(db: &Db, sign: Option<&[u8; 32]>) -> Result<Option<Exchange
                 }
             }
         }
-        Ok((Names::Key(k), store)) => (k, store, BTreeMap::new()),
+        // The account's doors too, where the PRF output is here: a device
+        // its old passkey admitted reads the epoch made at a rotation (§1.8).
+        Ok((Names::Key(k), store)) => {
+            let opened = sign.map(|sign| account_door(db, &*store, &kept, sign));
+            match opened.transpose() {
+                Ok(d) => (k, store, d.flatten().map(|(_, d)| d).unwrap_or_default()),
+                Err(e) => {
+                    note(db, None, Some(&e), None, false)?;
+                    return Err(e);
+                }
+            }
+        }
         Err(e) => {
             note(db, None, Some(&e), None, false)?;
             return Err(e);
@@ -540,7 +557,7 @@ pub fn exchange_kept(db: &Db, sign: Option<&[u8; 32]>) -> Result<Option<Exchange
     if kept != before {
         db.vault_store_keep(&kept)?;
     }
-    exchange_through(db, &*store, names, doors)
+    exchange_through(db, &*store, names, doors, sign)
 }
 
 /// Whether this copy, in no chain yet, joins one its account's record names
@@ -612,8 +629,9 @@ fn joining_through(db: &Db) -> Result<Vec<String>> {
         .collect())
 }
 
-/// The names key this device's door in `store` opens to (docs/sync-vault.md
-/// §1.7): an agent's way to the folder while the chain has sealed it none,
+/// The names key a door of this copy's in `store` opens to (docs/sync-vault.md
+/// §1.7, §1.8): an agent's or an account-admitted device's way to the folder
+/// while the chain it holds has sealed it none,
 /// refused where the store it names is not `kept`'s. Never kept: the next
 /// pull brings the record itself, and from then on the chain says it.
 /// `anchors`, the endpoints a copy in no chain trusts to have signed it.
@@ -623,16 +641,26 @@ pub fn door<S: VaultStore + ?Sized>(
     kept: &Value,
     anchors: &[String],
 ) -> Result<Option<[u8; 32]>> {
-    let Some(name) = db.vault_door_name() else {
-        return Ok(None);
-    };
-    let bytes = match store.get(&name) {
-        Ok(b) => b,
-        Err(VaultError::NotFound(_)) => return Ok(None),
-        Err(e) => return Err(e.into()),
-    };
-    let Some(n) = db.vault_door_open(&bytes, anchors)? else {
-        return Ok(None);
+    // A door refused (a device's from another chain) leaves the next to
+    // try: its refusal is said only where none opens.
+    let (mut opened, mut refused) = (None, None);
+    for (name, secret) in db.vault_door_keys()? {
+        let bytes = match store.get(&name) {
+            Ok(b) => b,
+            Err(VaultError::NotFound(_)) => continue,
+            Err(e) => return Err(e.into()),
+        };
+        match db.vault_door_open(&bytes, anchors, &secret) {
+            Ok(Some(n)) => {
+                opened = Some(n);
+                break;
+            }
+            Ok(None) => {}
+            Err(e) => refused = Some(e),
+        }
+    }
+    let Some(n) = opened else {
+        return refused.map_or(Ok(None), |e| Err(e.into()));
     };
     let ours = store_identity(kept);
     ensure!(

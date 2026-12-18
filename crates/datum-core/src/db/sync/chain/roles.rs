@@ -270,6 +270,9 @@ impl Chain {
                 return Some(why);
             }
         }
+        if kind == "admit" && r["via"] == super::ACCOUNT {
+            return self.account_admit_voided(op);
+        }
         // A leave revokes its own writer past its own seq, and takes no one
         // but its writer out.
         if matches!(kind, "genesis" | "claim" | "role" | "revoke" | "leave") {

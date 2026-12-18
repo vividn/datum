@@ -67,7 +67,7 @@ learns a chain id, an endpoint or an audience from a name:
   keys/<record digest>.json            the chain's vault_key records, copied out (§2.2), so a copy can read before it holds the chain
   N(audience)/N(endpoint)/<ulid>.dmb   bundles: the audience `all`, or a filtered reader's, writer's or agent's own (§2.1), each under the endpoint that wrote it
   snap/N(audience)/<ulid>.dmb          compacted snapshots (§1.5)
-/doors/<D(device key)>.json            an agent's door: the names key's record, sealed to its device (§1.7)
+/doors/<D(device key)>.json            an agent's door: the names key's record, sealed to its device (§1.7), or to a writer's endpoint (§1.8)
 /doors/<A(admin key)>/<epoch>.json     an account's door: the names key and an `all` epoch, sealed to an admin key (§1.8)
 ```
 
@@ -280,14 +280,15 @@ chain, and a `vault_names` record sealed to an agent's standing after its last s
 folder, which it cannot find without that key. Its epoch keys were never the gap: `keys/` holds them sealed to its
 device (§2.2), readable once it has the folder's name.
 
-- **What is stored where.** A full member's push puts, beside `keys/`, one **door** per live standing that a
+- **What is stored where.** A full member's push puts, beside `keys/`, one **door** per live holder but a full member
+  (a standing's device; a reader's or writer's endpoint, as a device its account admitted, §1.8) that a
   `vault_names` record the fold took is sealed to: `doors/<D>.json` at the store's root, outside every chain's
   folder, `D` the first 16 bytes, as hex, of SHA-256 of a tag and the device key. It holds that record's signed op
   line, sealed again to the device key under a label of its own (`{eph, sealed}`), put once and never overwritten.
   `sync chain agent` also seals the names key and every epoch to the new standing as it writes it, so the restore's
   one session carries them.
-- **How the agent reads it.** A copy whose chain gives it no names key gets its own device's door, opens it, and
-  believes it only as a record of its chain sealed to that device, signed by an endpoint it holds as a live full
+- **How the agent reads it.** A copy whose chain gives it no names key gets its own device's door, then its
+  endpoint's, opens it, and believes it only as a record of its chain sealed to that key, signed by an endpoint it holds as a live full
   member, committing to the chain's key and store where it holds them, and opening to what they commit to; its store
   must be the grant's own. The key reaches the folder for that pull and is not kept: the bundles bring the record,
   and from then on the chain says it. Anyone with the token can put a door, but only a member's signature makes it
@@ -342,14 +343,37 @@ the account.
   account key's secret, `DATUM_ACCOUNT`'s PRF output, and believes one only signed by a live full member of the chain
   it holds, or, holding none yet, by a member the account's pages list on its pending join, naming the store its
   grant is to; the bundles then bring the chain. It reads and nothing more: the epochs open bundles and are never a
-  copy's to write to (§2.2), and from the chain read until a member admits it the copy signs nothing, a log refused
-  in words, its pending join cleared or not (da_tqiuofrz: `_meta` `sync_door_chain` remembers the chain the door read),
-  so it puts nothing in the vault either. Whoever holds the passkey reads every new epoch through the door, since a
-  member puts one for each: removing a device stops only a device without the passkey, and only rotating the account
-  key stops the rest. Without the PRF output an exchange waits, saying so. Whether the device may write
-  before an admit (an admission the account key signs through the vault, a fold rule and a sync floor) is vividn's
-  open question. Not built yet: datum.day's sign-in reading it, which costs a second passkey touch after Dropbox's
-  OAuth redirect drops the PRF held in memory.
+  copy's to write to (§2.2), and from the chain read until it is admitted (below, or by a member) the copy signs
+  nothing, a log refused in words, its pending join cleared or not (da_tqiuofrz: `_meta` `sync_door_chain` remembers
+  the chain the door read), so it puts nothing in the vault either. Whoever holds the passkey reads every new epoch
+  through the door, since a member puts one for each: removing a device stops only a device without the passkey, and
+  only rotating the account key stops the rest. Without the PRF output an exchange waits, saying so.
+- **Built: writing before a member admits it** (da_6t1l0ltg; vividn, 2026-12-17: «The passkey alone should be enough
+  to join the chain. There shouldn't need to be any more ceremony»). The account key's being an admin is the
+  delegation. With the PRF output in hand, any exchange, after its pull and before its push, writes the copy's own
+  **account admission**, `admit {endpoint, label, via: "account", sig}`, signed by the account key
+  (`chain/account_admit.rs`), and ends the pending join: only where that join is the account's sign-in (it holds the
+  vault the pages name), or the copy's own admission was refused, never for a copy whose device holds a standing (an
+  agent's), and only where the account key is an admin. One the fold would refuse writes nothing, and the exchange
+  goes on, waiting. The record names its chain and endpoint and no class: the fold makes it a writer. The fold takes
+  it only in a locked chain, signed by an admin at its place, as the endpoint's own op (judged before it is seen, as a claim is, so another's copy dated first keeps
+  it out neither), and for an endpoint the chain never listed: one revoked, purged or departed comes back by a
+  member's invite. It admits a **writer of any entry**, unfiltered (ístina, 2026-12-17: ops, never membership): it
+  admits, revokes, invites and seals no one, so no agent is ever admitted this way; an agent holds no passkey, and its
+  standing stays a member's (§4.1). It pushes to the `all` epoch its fold accepted, as any writer does, and the full
+  members seal it the names key and the epochs at their next push, the names key through a door at its endpoint
+  (§1.7), so it needs the passkey only until then.
+  Revoking a device stops it unless it holds the passkey: an endpoint revoked is never admitted by the account again,
+  but the passkey admits a fresh one. Rotating the account stops the rest: a new passkey added as an admin, the old
+  one removed. The whole fold then refuses every account admission the old key signed, however it is dated (its
+  writer chooses its HLC). Re-keyed past, such a copy reads nothing new through the vault and pauses its pushes
+  (§2.3); holding the refusal of its own (from a member's session), it refuses its writes in words, saying to sign in
+  again. The new passkey admits it at its next exchange, its doors opening the new epoch whether a names key is held
+  or not, as a member's invite does. The removal of an Ed25519 admin key is a removal of a holder of `all` (§2.4): the next full member's push makes a new
+  epoch, whose doors are sealed to the admins left, so the old passkey's doors open nothing written after. Older
+  builds refuse the admission until they upgrade, holding the device's ops as refused, and take them then: no sync
+  floor. Not built yet: datum.day's sign-in reading the vault and admitting so, which costs a second passkey touch
+  after Dropbox's OAuth redirect drops the PRF held in memory, and a device that describes itself before a session.
 
 ---
 
@@ -434,8 +458,8 @@ member that writes it, so a snapshot or bundle not yet compacted opens for it to
 
 ### 2.4 Replacing a key when a holder goes
 
-**Proposed.** A holder goes by `revoke`, `purge`, `erase`, `leave`, `revoke_standing`, a standing's expiry, or a
-`role` that filters it out of an audience. A copy holding that record makes no further bundle under an epoch sealed to
+**Proposed.** A holder goes by `revoke`, `purge`, `erase`, `leave`, `revoke_standing`, a standing's expiry, a
+`role` that filters it out of an audience, or an Ed25519 admin key's `remove_admin`, whose account doors held `all` (§1.8). A copy holding that record makes no further bundle under an epoch sealed to
 the removed holder: the next push of any full member makes a new epoch first (§2.3). The remover is a member, holds
 the record first, and so replaces the key at its own next push, which `expel` triggers at once.
 An expiry is no record and no copy but a full member can replace the key, so a reader, writer or agent reads a

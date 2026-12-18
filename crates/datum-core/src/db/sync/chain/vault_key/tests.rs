@@ -422,3 +422,53 @@ fn a_locked_chains_pin_takes_an_admin_and_its_seals_do_not() {
     let seal = log.add(&b, vn(&b, "1", "2"));
     assert_eq!(log.refused(&seal), None, "a seal of the pin set");
 }
+
+/// da_6t1l0ltg: an account key reads every `all` epoch through its doors
+/// (docs/sync-vault.md §1.8), so its removal as an admin is a holder's
+/// removal: a rotated passkey's doors open no epoch made after it.
+#[test]
+fn an_account_keys_removal_as_an_admin_replaces_the_all_epoch() {
+    let [a, b] = [1, 2].map(key);
+    let (old, new) = ([8; 32], [9; 32]);
+    let signed = |secret: &[u8; 32], mut r: Value| {
+        r["chain"] = "c1".into();
+        r["sig"] = super::super::sign_ed25519(&r, secret).into();
+        r
+    };
+    let admin = super::super::ed25519_admin_key;
+    let mut log = Log::default();
+    let admins = json!([{"key": admin(&old), "label": "old"}]);
+    log.add(
+        &a,
+        signed(
+            &old,
+            json!({"type": "genesis", "admins": admins, "label": "a"}),
+        ),
+    );
+    let invite = json!({"type": "invite", "invite_id": "i", "caps": {},
+        "secret_hash": super::super::secret_hash("s"), "expires": "2099-01-01T00:00:00Z"});
+    log.add(&a, signed(&old, invite));
+    let admit = json!({"type": "admit", "endpoint": b, "label": "x", "via": "i", "secret": "s"});
+    log.add(&a, admit);
+    let e = epoch();
+    for to in [&a, &b] {
+        log.add(&a, vk(&e, ALL, to));
+    }
+    assert!(log.chain().vault_epoch(ALL, true).is_some());
+    let added = json!({"type": "add_admin", "key": admin(&new), "label": "new"});
+    log.add(&a, signed(&old, added));
+    assert!(
+        log.chain().vault_epoch(ALL, true).is_some(),
+        "an admin added removes no one"
+    );
+    log.add(
+        &a,
+        signed(&new, json!({"type": "remove_admin", "key": admin(&old)})),
+    );
+    assert!(
+        log.chain().rejected.is_empty(),
+        "{:?}",
+        log.chain().rejected
+    );
+    assert!(log.chain().vault_epoch(ALL, true).is_none());
+}
