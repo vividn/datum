@@ -102,7 +102,7 @@
 	import { currentDb, INTERNAL_DB, withDb } from '#lib/database.ts';
 	import { leave as load } from '#lib/back.ts';
 	import { listDatabases } from '#lib/databases.ts';
-	import { deliverMs, unheld, inviting, joinLink, pendingWords, suggestedLabel, syncConnect, syncedSince, syncNow, syncOffer, syncAccountRecord, passkeySignIn, readRecordSigned, recognise, signedInWith, recordLapses, signedIn, syncLogin, syncStates, ticketAbout, type Invite, type SyncState } from '#lib/sync.ts';
+	import { deliverMs, unheld, inviting, joinLink, pendingWords, suggestedLabel, syncConnect, syncedSince, syncNow, syncOffer, syncAccountRecord, passkeySignIn, readRecordSigned, recognise, signedInWith, recordLapses, signedIn, signInWords, syncLogin, syncStates, ticketAbout, type Invite, type SyncState } from '#lib/sync.ts';
 	import {
 		ackNotice,
 		approvalWords,
@@ -938,7 +938,9 @@
 			}
 			await syncLogin(link, prf);
 			loggingIn.set(null);
-			loginSaid = 'The CLI is signed in to your account, and joins its chains.';
+			// This tab signed in just now joins the account's chains as a sign-in does (da_xn25dqg6).
+			const joined = prf ? ` ${signInWords(await syncAccountRecord(prf, askDeviceName)).said}` : '';
+			loginSaid = `The CLI is signed in to your account, and joins its chains.${joined}`;
 		});
 
 	/**

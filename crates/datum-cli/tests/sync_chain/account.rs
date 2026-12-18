@@ -915,6 +915,55 @@ fn files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     all
 }
 
+/// A join of the account's chain that a member refused, or whose invite expired, holds nothing: signing in
+/// again joins the chain afresh, into the database that join was in (da_xn25dqg6).
+#[test]
+fn a_refused_or_expired_account_join_is_joined_again_at_the_next_sign_in() {
+    let (a, b) = (Copy::new(), Copy::new());
+    signed_in(&a, &["sync", "new-invite"]);
+    let chain = json(&a.ok(&["sync", "chain", "list", "--json"]))["chain"].clone();
+    let made = json(&signed_in(&a, &["sync", "account", "--record"]));
+    let body = made["body"].as_str().unwrap();
+    let joins = || json(&signed_in(&b, &["sync", "account", "--read", body]));
+    let db = joins()["joins"][0]["db"].clone();
+    // The join is in the database the record names, which b writes in while it waits, as a passkey's
+    // device may (da_6t1l0ltg): it is still the join's.
+    let db = db.as_str().unwrap();
+    b.ok(&["--db", db, "occur", "tea", "-y", "-t", "10:00"]);
+    let pending = |about: serde_json::Value| {
+        b.ok(&[
+            "--db",
+            db,
+            "sync",
+            "pending-join",
+            "--hold",
+            "t",
+            "--about",
+            &about.to_string(),
+        ])
+    };
+    // Waiting, it is held: nothing to join.
+    pending(serde_json::json!({"chain": chain}));
+    assert_eq!(joins()["joins"], serde_json::json!([]));
+    assert_eq!(joins()["listed"][0]["here"], db);
+    // Refused by a member: joined again, in the same database.
+    b.ok(&[
+        "--db",
+        db,
+        "sync",
+        "pending-join",
+        "--refused",
+        "invite expired",
+    ]);
+    let read = joins();
+    assert_eq!(read["joins"][0]["chain"], chain, "{read}");
+    assert_eq!(read["joins"][0]["db"], db, "{read}");
+    assert!(read["listed"][0]["here"].is_null(), "{read}");
+    // Its invite expired, no member having said so: the same.
+    pending(serde_json::json!({"chain": chain, "expires": 1}));
+    assert_eq!(joins()["joins"][0]["db"], db);
+}
+
 /// da_q2f4gdiq (vividn, 2026-12-17: «You sign, you get the list of devices
 /// from the relay, and then you're in»): the chain's maker offline, two
 /// devices each sign in by passkey alone, read the device list from the

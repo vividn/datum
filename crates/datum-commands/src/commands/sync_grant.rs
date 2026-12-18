@@ -646,7 +646,9 @@ pub(super) fn free_name(want: &str, chain: &str) -> Result<String> {
         let there = Db::open_read_only(&path.to_string_lossy())?;
         let c = there.sync_chain()?;
         let empty = !c.exists() && there.sync_holds()? == 0 && there.sync_joining()?.is_empty();
-        if c.id == chain || empty {
+        // A join of `chain` given up on (refused, expired) is joined again where it was.
+        let joined = there.sync_join_pending()?.and_then(|j| j.chain);
+        if c.id == chain || empty || joined.as_deref() == Some(chain) {
             return Ok(name);
         }
     }

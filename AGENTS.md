@@ -1063,6 +1063,10 @@ mounts older commands in front and adds their width to `scrollLeft` to hold the 
 A web test that answers a read through `setRunner` after a reload loses to a widget that asks it as it mounts: `readOnly`
 (`sync status`) is asked once a database, and Collect asks on mount. Boot on a `desk` without that widget (da_mn7qoa2c).
 
+A web test served at `AT_DATUM_DAY` (a passkey's) reaches the loopback sync relay only once its context grants
+`local-network-access` to that origin: Chromium's Local Network Access refuses a public origin's request to 127.0.0.1,
+which the page reads as «reached no relay» (`synclogin.test.mjs`, da_xn25dqg6).
+
 A sync_net test whose served copy prints to stderr after it is up keeps `up()`'s reader: `let (_runs, _says) = up(&a)`.
 Dropping it (`_`) closes the pipe, and the server's next `eprintln!` ends its session, «stream finished early» (da_0umsppw4).
 

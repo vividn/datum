@@ -5,7 +5,8 @@
 //
 // The page signs in with the known PRF output, as syncaccount.test's relay
 // tests do: a page served as https://datum.day, a passkey's relying party,
-// reaches no plain-http relay. So no passkey is asked here: what the page
+// reaches the loopback relay only with Local Network Access granted, which the
+// one test with a passkey does. So no passkey is asked elsewhere: what the page
 // does once it has asked one, it is handed (da-k04lr), the chain made and
 // the CLI sealed to with the PRF output in hand. Every copy here is real,
 // the relay iroh's.
@@ -16,7 +17,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { startApp, stopApp } from './support/app.mjs';
 import { countOf, nativeCopy, relayed, startRelay, verifyOf, withWallClock } from './support/sync.mjs';
-import { WIDGET } from './support/syncactions.mjs';
+import { AT_DATUM_DAY, WIDGET, authenticator } from './support/syncactions.mjs';
 import { pkarrRelay } from './support/pkarr.mjs';
 import { until } from './support/until.mjs';
 
@@ -117,6 +118,115 @@ describe('datum sync login', () => {
 				assert.equal(JSON.parse((await native.run(['sync', 'status', '--json'])).stdout).this.account, null);
 				assert.notEqual((await native.run(['sync', 'account'])).code, 0);
 				assert.equal(await countOf(app, 'tea'), 1);
+			}, opts);
+		} finally {
+			await native.close();
+			await pkarr.stop();
+		}
+	});
+
+	/**
+	 * The account's chain made on a native copy that then goes offline, its record and pages put on the pkarr
+	 * relay `door` as datum.day publishes them: its chain id.
+	 */
+	async function offlineChain(door, prf) {
+		const owner = await nativeCopy(relay);
+		try {
+			const signed = { DATUM_ACCOUNT: prf };
+			assert.equal((await owner.run(['sync', 'new-invite'], '', signed)).code, 0);
+			const made = JSON.parse((await owner.run(['sync', 'account', '--record'], '', signed)).stdout);
+			for (const { name, body } of [made, ...made.pages]) {
+				const put = await fetch(`${door}/${name}`, { method: 'PUT', body: Buffer.from(body, 'hex') });
+				assert.equal(put.status, 200);
+			}
+			return JSON.parse((await owner.run(['sync', 'chain', 'list', '--json'])).stdout).chain;
+		} finally {
+			await owner.close();
+		}
+	}
+
+	test('with no device of the account online, the CLI keeps the join and the account’s list of devices, and says what it waits for (da_xn25dqg6)', async () => {
+		const pkarr = pkarrRelay();
+		const door = await pkarr.serve();
+		const native = await nativeCopy(relay);
+		try {
+			const chain = await offlineChain(door, PRF);
+			await withWallClock(async (app) => {
+				assert.equal(await signIn(app, PRF), KEY);
+				const login = native.spawn(['sync', 'login', '--label', 'desk'], { DATUM_SYNC_PKARR: door });
+				const [, code] = await until(() => /https:\/\/datum\.day\/sync\/login#([A-Za-z2-7]+)/.exec(login.stdout), Boolean, 30000);
+				assert.equal(await send(app, `https://datum.day/sync/login#${code}`), 'sent');
+				const exit = await new Promise((resolve) => (login.child.exitCode === null ? login.child.on('exit', resolve) : resolve(login.child.exitCode)));
+				assert.equal(exit, 0, login.stderr);
+				assert.match(login.stderr, /joins once a device of your account comes online/);
+				assert.doesNotMatch(login.stderr, /`datum sync login` again/);
+				const join = JSON.parse((await native.run(['sync', 'status', '--json'])).stdout).pending_join;
+				assert.equal(join?.chain, chain, JSON.stringify(join));
+				assert.equal(join.devices?.length, 1, JSON.stringify(join));
+			}, { prepare: relayed(relay) });
+		} finally {
+			await native.close();
+			await pkarr.stop();
+		}
+	});
+
+	test('the login page on a tab not signed in signs it in with a passkey and joins the account’s chains, as a sign-in does (da_xn25dqg6)', async () => {
+		const pkarr = pkarrRelay();
+		const door = await pkarr.serve();
+		const native = await nativeCopy(relay);
+		const opts = {
+			...AT_DATUM_DAY,
+			prepare: async (context) => {
+				// datum.day is a public origin: Chromium's Local Network Access asks before it reaches the loopback relay.
+				await context.grantPermissions(['local-network-access'], { origin: AT_DATUM_DAY.origin });
+				await relayed(relay)(context);
+				await pkarr.prepare(context);
+			}
+		};
+		try {
+			await withWallClock(async (app) => {
+				const { page } = app;
+				await authenticator(page, { hasPrf: true });
+				await app.goto('/sync');
+				// The passkey's PRF output, read as the page asks it, then the tab signed out.
+				await page.evaluate(() => {
+					const c = navigator.credentials;
+					const get = c.get.bind(c);
+					c.get = async (o) => {
+						const cred = await get(o);
+						const first = cred?.getClientExtensionResults().prf?.results?.first;
+						if (first) sessionStorage.setItem('test.prf', [...new Uint8Array(first)].map((x) => x.toString(16).padStart(2, '0')).join(''));
+						return cred;
+					};
+				});
+				const account = page.locator(`${WIDGET} .account`);
+				await page.locator(`${WIDGET} section.grid`).waitFor();
+				await account.getByRole('button', { name: 'Create an account' }).click();
+				await page.locator('dialog.ask input').fill('my phone');
+				await page.locator('dialog.ask').getByRole('button', { name: 'make' }).click();
+				await page.locator(`${WIDGET} .account[data-signed="in"]`).waitFor();
+				const prf = await until(() => page.evaluate(() => sessionStorage.getItem('test.prf')), Boolean);
+				await page.evaluate(() => {
+					localStorage.removeItem('datum.account');
+					window.dispatchEvent(new StorageEvent('storage', { key: 'datum.account' }));
+				});
+				const chain = await offlineChain(door, prf);
+
+				const login = native.spawn(['sync', 'login', '--label', 'desk'], { DATUM_SYNC_PKARR: door });
+				const [, code] = await until(() => /https:\/\/datum\.day\/sync\/login#([A-Za-z2-7]+)/.exec(login.stdout), Boolean, 30000);
+				await app.goto(`/sync/login#${code}`);
+				await page.locator(`${WIDGET} .card.login`).getByRole('button', { name: 'Sign in with a passkey' }).click();
+				const join = page.locator('dialog.ask').getByRole('button', { name: 'join' });
+				const failure = page.locator(`${WIDGET} .failure`);
+				await join.or(failure).first().waitFor({ timeout: 60000 });
+				assert.equal(await failure.count(), 0, await failure.first().innerText().catch(() => ''));
+				await join.click();
+				const said = await page.locator(`${WIDGET} .card.login .done`).innerText({ timeout: 60000 });
+				assert.match(said, /joined datum/);
+				const status = JSON.parse((await app.run(['sync', 'status', '--json'])).stdout);
+				assert.equal(status.chain ?? status.pending_join?.chain, chain, JSON.stringify(status));
+				const exit = await new Promise((resolve) => (login.child.exitCode === null ? login.child.on('exit', resolve) : resolve(login.child.exitCode)));
+				assert.equal(exit, 0, login.stderr);
 			}, opts);
 		} finally {
 			await native.close();

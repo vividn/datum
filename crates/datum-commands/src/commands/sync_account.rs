@@ -41,6 +41,13 @@ pub(super) fn vault_words(vault: Option<&str>) -> String {
     }
 }
 
+/// Whether pending join `j` may still be admitted: not refused, its invite not expired. One
+/// that may not holds no chain, so signing in again joins it afresh (da_xn25dqg6).
+pub(super) fn waits(j: &datum_core::db::PendingJoin) -> bool {
+    let now = chrono::Utc::now().timestamp() as u64;
+    j.refused.is_none() && j.expires.is_none_or(|e| e > now)
+}
+
 /// Each chain this install holds a copy of or is joining (da-rnxp4), with the database it is in.
 pub(super) fn account_held(db: &Db) -> Result<Vec<(String, String)>> {
     let mut held: Vec<(String, String)> = super::sync_grid::chains(db)?
@@ -52,7 +59,8 @@ pub(super) fn account_held(db: &Db) -> Result<Vec<(String, String)>> {
             continue;
         }
         let join = Db::open_read_only(&path.to_string_lossy()).and_then(|d| d.sync_join_pending());
-        held.extend(join.ok().flatten().and_then(|j| j.chain).map(|c| (c, name)));
+        let join = join.ok().flatten().filter(waits);
+        held.extend(join.and_then(|j| j.chain).map(|c| (c, name)));
     }
     let name = db
         .path()
@@ -60,6 +68,7 @@ pub(super) fn account_held(db: &Db) -> Result<Vec<(String, String)>> {
         .map(|s| s.to_string_lossy().into_owned());
     held.extend(
         db.sync_join_pending()?
+            .filter(waits)
             .and_then(|j| j.chain)
             .map(|c| (c, name.unwrap_or_default())),
     );

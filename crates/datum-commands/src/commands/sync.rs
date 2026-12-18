@@ -1867,15 +1867,15 @@ fn login(db: &Db, label: Option<String>, user: Option<String>) -> Result<()> {
             label: label.clone(),
         };
         println!("joining «{name}», a chain of the account's");
-        match super::sync_grant::join(&g, false) {
-            Ok(said) => {
-                println!("{said}");
-                if let Some(c) = listed.iter().find(|c| c.chain == id) {
-                    login_devices(&path.to_string_lossy(), &kept, &prf, c);
-                }
-            }
+        let joined = super::sync_grant::join(&g, false);
+        // Kept on the join while it waits, which is when `sync status` lists them (da_xn25dqg6).
+        if let Some(c) = listed.iter().find(|c| c.chain == id) {
+            login_devices(&path.to_string_lossy(), &kept, &prf, c);
+        }
+        match joined {
+            Ok(said) => println!("{said}"),
             Err(e) => eprintln!(
-                "⚠ {e:#}; signed in all the same: `datum sync login` again joins what is left"
+                "⚠ {e:#}; signed in all the same: «{name}» joins once a device of your account comes online"
             ),
         }
     }
