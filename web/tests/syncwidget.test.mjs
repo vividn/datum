@@ -204,16 +204,18 @@ describe('the sync widget', () => {
 					assert.deepEqual(
 						await lines.evaluateAll((lis) => lis.map((li) => [li.querySelector('[data-sync-trouble]')?.dataset.syncTrouble ?? null, li.classList.contains('failure-text'), li.querySelector('time') !== null])),
 						[
-							[null, false, true],
 							['session', true, true],
-							['session', true, true]
+							['session', true, true],
+							[null, false, true]
 						]
 					);
-					assert.match(await lines.nth(0).innerText(), /phone: sent 3/);
+					// Oldest first, the newest at the bottom (da_bsmmmbz9).
+					assert.match(await lines.nth(0).innerText(), /an hour ago/);
 					assert.match(await lines.nth(1).innerText(), /refused 1 .*1 waiting/);
+					assert.match(await lines.nth(2).innerText(), /phone: sent 3/);
 					// Two log lines select as one, a drag from the first's time to the second's text, and Back's label not at all (da_m8g7devf).
-					const two = await dragged(page, lines.nth(0).locator('time'), lines.nth(1).locator('span'));
-					assert.match(two, /phone: sent 3[\s\S]*refused 1/);
+					const two = await dragged(page, lines.nth(1).locator('time'), lines.nth(2).locator('span'));
+					assert.match(two, /refused 1[\s\S]*phone: sent 3/);
 					const backButton = page.locator(`${WIDGET} .logs`).getByRole('button', { name: 'Back' });
 					assert.equal(await taken(backButton), '', 'a button selects nothing');
 					assert.equal(await page.locator(`${WIDGET} .grid`).count(), 0, 'the logs are the whole widget');
@@ -231,6 +233,45 @@ describe('the sync widget', () => {
 				},
 				{ viewport }
 			);
+	});
+
+	// vividn, 2026-12-17 (da_bsmmmbz9): «chronological order with new entries appearing on the bottom»: the logs open at
+	// their newest, a line arriving follows a reader at the bottom, and one scrolled up to read stays where it is.
+	test('the sync logs open at the newest, follow a reader at the bottom and leave one scrolled up (da_bsmmmbz9)', async () => {
+		await withApp(
+			async (app) => {
+				const { page } = app;
+				await app.goto('/sync');
+				await rowsDrawn(page, 1);
+				const at = app.clock.at();
+				// The last line an error a minute old, so its «!» says the widget has them before the logs open.
+				const log = Array.from({ length: 80 }, (_, i) => ({ at: at - (80 - i) * 60_000, text: `line ${i}`, error: i === 79 }));
+				const say = (log) => page.evaluate((state) => new BroadcastChannel('datum-sync').postMessage({ state }), { db: 'datum', log, peers: {} });
+				const body = page.locator(`${WIDGET} .body:has(> .sync)`);
+				const gap = () => body.evaluate((b) => b.scrollHeight - b.scrollTop - b.clientHeight);
+				await until(
+					async () => (await say(log), page.locator(`${WIDGET} header .alarm`).count()),
+					(n) => n === 1
+				);
+				await page.locator(WIDGET).getByRole('button', { name: /^sync logs/ }).click();
+				const texts = await page.locator(`${WIDGET} .logs li span`).allInnerTexts();
+				assert.deepEqual(texts, log.map((l) => l.text), 'ascending in time');
+				assert.ok(await body.evaluate((b) => b.scrollHeight > b.clientHeight), 'the logs overflow the pane');
+				await until(gap, (g) => g < 4);
+
+				log.push({ at: at - 1000, text: 'line 80' });
+				await say(log);
+				await page.locator(`${WIDGET} .logs li`, { hasText: 'line 80' }).waitFor();
+				await until(gap, (g) => g < 4);
+
+				await body.evaluate((b) => (b.scrollTop = 0));
+				log.push({ at: at - 500, text: 'line 81' });
+				await say(log);
+				await page.locator(`${WIDGET} .logs li`, { hasText: 'line 81' }).waitFor();
+				assert.equal(await body.evaluate((b) => b.scrollTop), 0, 'a reader scrolled up stays');
+			},
+			{ viewport: { width: 390, height: 844 } }
+		);
 	});
 
 	test('a database in no chain: this device’s row in the grid, its relay off, and no «Turn on sync» (da-5wlnr)', async () => {

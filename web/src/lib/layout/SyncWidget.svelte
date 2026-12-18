@@ -59,7 +59,8 @@
 
 	Under the lines, over the grid, the passkey account (da-nf1p4, da_k4l1qvkr, da_xjct6cm1): its head, [Sign in
 	with a passkey] and [Create an account], or «Signed in» and [Sign out], which opens SignOut.svelte in a modal.
-	The device line's «sync logs» turns the widget into what the sync said, newest first: each session's report,
+	The device line's «sync logs» turns the widget into what the sync said, oldest first and the newest at the bottom, kept in view as a
+	terminal keeps it while the reader is there (da_bsmmmbz9): each session's report,
 	each failure, the relay's changes and why, the endpoint's start failing (`SyncState.log`), a red «!» on the
 	button while an error is under 15 minutes old. vividn, 2026-12-14: «remove showing logs about relay etc, in
 	the relay connectivity section». Bottom, for a database in a chain,
@@ -89,7 +90,7 @@
 <script lang="ts">
 	import { browser } from '$app/env';
 	import { resolve as routed } from '$app/paths';
-	import { onDestroy, untrack } from 'svelte';
+	import { onDestroy, tick, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import Pane from '#lib/Pane.svelte';
 	import Sheet from '#lib/Sheet.svelte';
@@ -325,6 +326,17 @@
 	/** The sync logs open in place of the widget, and an error in them under 15 minutes old (da_xjct6cm1). */
 	let logsOpen = $state(false);
 	const alarm = $derived(!!ours?.log?.some((l) => l.error && +$now - l.at < 15 * 60_000));
+	/** The pane's scroller: the logs open at their newest, and a line arriving follows only a reader at the bottom (da_bsmmmbz9). */
+	let body = $state<HTMLDivElement>();
+	let logsShown = false;
+	$effect.pre(() => {
+		void ours?.log;
+		const b = body;
+		if (!logsOpen || !b) return void (logsShown = false);
+		const stick = !logsShown || b.scrollHeight - b.scrollTop - b.clientHeight < 4;
+		logsShown = true;
+		if (stick) tick().then(() => (b.scrollTop = b.scrollHeight));
+	});
 	const onlineNow = $derived(Object.values(ours?.peers ?? {}).filter((p) => p.reach !== 'offline').length);
 	/** A browser's iroh is relay-only (the wire crate's header): no connection of datum.day's is direct. */
 	const DIRECT = 0;
@@ -1037,7 +1049,7 @@
 		new Date(at).toDateString() === new Date().toDateString() ? hm(at) : `${new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' })} ${hm(at)}`;
 </script>
 
-<Pane title="sync">
+<Pane title="sync" bind:body>
 	<div class="sync">
 		{#if $approving}
 			<section class="card approve">
@@ -1155,11 +1167,11 @@
 		{/if}
 
 		{#if logsOpen}
-			<!-- The sync logs (da_xjct6cm1): the whole widget, newest first, until Back. -->
+			<!-- The sync logs (da_xjct6cm1): the whole widget, oldest first, until Back. -->
 			<section class="logs" data-db={db}>
 				<div class="actions"><button type="button" class="command" use:act={'show'} onclick={() => (logsOpen = false)}>Back</button></div>
 				<ul class="selectable">
-					{#each [...(ours?.log ?? [])].reverse() as l (l.at + l.text)}
+					{#each ours?.log ?? [] as l (l.at + l.text)}
 						<li class:failure-text={l.error}><time>{clockSecondsLabel(new Date(l.at))}</time> <span data-sync-trouble={l.trouble}>{l.text}</span></li>
 					{:else}
 						<li class="quiet">Nothing said yet.</li>
