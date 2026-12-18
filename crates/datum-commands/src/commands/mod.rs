@@ -71,6 +71,7 @@ pub mod sync_daemon;
 pub mod sync_diagnose;
 pub mod sync_grant;
 pub mod sync_grid;
+pub mod sync_status;
 pub mod sync_upgrade;
 pub mod sync_vault;
 pub mod tail;
