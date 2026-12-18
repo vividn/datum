@@ -13,12 +13,21 @@
 //! holder still refuses a store that differs. The salt, since account ids and
 //! bucket names are guessable (ístina, 12-07: «commit to it, seal the value»).
 //!
-//! One record per holder: each live full member, and each reader, writer and
-//! agent holding any audience's epoch (`vault_key.rs`). The fold refuses one
-//! as a `vault_key`'s: written by anyone but a live full member, sealed to no
-//! live holder at its place, or whose writer says it saw its own removal; and
-//! one whose `key` or `store` is not the first's, so the chain has one names
-//! key and one store (a move, §5, is not built). A holder that opens a key or
+//! One record per holder and vault: each live full member, and each reader,
+//! writer and agent holding any audience's epoch (`vault_key.rs`). The fold
+//! refuses one as a `vault_key`'s: written by anyone but a live full member,
+//! sealed to no live holder at its place, or whose writer says it saw its own
+//! removal.
+//!
+//! **More than one vault** (da_o0iyrnwl). Each distinct pair of commitments,
+//! a names key and a store, is a vault of the chain, in the order the fold
+//! took them: each its own names key, so no two folders share a name and what
+//! a copy has read of one is never read as the other's. The fold refuses a
+//! record whose key is a vault's and whose store is not, or the other way
+//! about: one key a store and one store a key (a move, §5, is not built). A
+//! record naming a new key and a new store adds a vault, an act as the first
+//! is; a copy from before refuses it as a store other than its pin, and goes
+//! on with the first alone. A holder that opens a key or
 //! a store its record's commitments do not name refuses that record
 //! ([`Db::vault_names_key`]): one writer cannot hand two holders two keys. The
 //! names key never rotates: a name in the folder encodes nothing a filtered
@@ -122,6 +131,9 @@ pub enum NamesHeld {
     /// Records, none sealed to this copy yet: its commitment to the key.
     Sealed(String),
     Opened(Names),
+    /// Records sealed to this copy, none of them in the store asked about:
+    /// the stores the chain's vaults are in, as they opened (da_o0iyrnwl).
+    Elsewhere(Vec<Value>),
 }
 
 impl Chain {
@@ -135,10 +147,27 @@ impl Chain {
     }
 
     /// The chain's commitments to its names key and its store, from its
-    /// first record: none before any.
+    /// first record: none before any. Its pin.
     pub fn vault_names_commit(&self) -> Option<(&str, &str)> {
         let first = self.vault_names.first()?;
         Some((&first.key, &first.store))
+    }
+
+    /// Each vault's commitments, its names key's and its store's, in the
+    /// order the fold took them: the first is the pin.
+    pub fn vault_names_vaults(&self) -> Vec<(&str, &str)> {
+        let mut vaults: Vec<(&str, &str)> = Vec::new();
+        for n in &self.vault_names {
+            if !vaults.contains(&(&n.key, &n.store)) {
+                vaults.push((&n.key, &n.store));
+            }
+        }
+        vaults
+    }
+
+    /// Whether `key` and `store` are one of the chain's vaults.
+    pub fn vault_names_is_vault(&self, key: &str, store: &str) -> bool {
+        (self.vault_names.iter()).any(|n| n.key == key && n.store == store)
     }
 
     /// A `vault_names` record.
@@ -165,15 +194,17 @@ impl Chain {
         if unhex::<32>(&key).is_none() || unhex::<32>(&store).is_none() {
             return Err("the vault's names key commits to its key and its store".into());
         }
-        if let Some((k, st)) = self.vault_names_commit() {
-            if k != key {
-                return Err("a names key other than the chain's vault's".into());
+        for (k, st) in self.vault_names_vaults() {
+            if k != key && st == store {
+                return Err(
+                    "a names key other than the one the chain's vault in that store uses".into(),
+                );
             }
-            if st != store {
+            if k == key && st != store {
                 return Err("a store other than the one the chain's vault is pinned to".into());
             }
         }
-        if self.vault_names.iter().any(|n| n.to == to) {
+        if (self.vault_names.iter()).any(|n| n.to == to && n.store == store) {
             return Err("the vault's names key sealed to that holder already".into());
         }
         if self.held(&to, &op.hlc).is_none() {
@@ -248,45 +279,61 @@ fn vault_names_record(chain: &str, names: &Names, to: &str) -> Result<Value> {
 }
 
 impl Db {
-    /// What this copy holds of its chain's names key: the records the fold
-    /// took sealed to its endpoint or its install's device. A record that
-    /// opens to what its commitments do not name is refused, and an error
-    /// where no other opens.
-    pub fn vault_names_key(&self) -> Result<NamesHeld> {
+    /// What this copy holds of the names key of its chain's vault in `store`,
+    /// a store's identity: the records the fold took sealed to its endpoint
+    /// or its install's device. A record that opens to what its commitments
+    /// do not name is refused, and an error where no other opens.
+    pub fn vault_names_key(&self, store: &Value) -> Result<NamesHeld> {
         let chain = self.sync_chain()?;
-        let Some((commit, store)) = chain.vault_names_commit() else {
+        let Some((commit, pinned)) = chain.vault_names_commit() else {
             return Ok(NamesHeld::None);
         };
         if self.meta_value(PIN)?.is_some() {
-            self.vault_pin_held((commit, store))?;
+            self.vault_pin_held((commit, pinned))?;
         }
+        let (opened, refused) = self.vault_names_opened_of(&chain)?;
+        if let Some(n) = opened.iter().find(|n| n.store == *store) {
+            self.vault_pin_held((commit, pinned))?;
+            return Ok(NamesHeld::Opened(n.clone()));
+        }
+        // A record that would not open may be this store's: said, whatever
+        // another vault opened to.
+        match (opened.is_empty(), refused) {
+            (_, Some(why)) => Err(DatumError::Other(why)),
+            (false, None) => Ok(NamesHeld::Elsewhere(
+                opened.into_iter().map(|n| n.store).collect(),
+            )),
+            (true, None) => Ok(NamesHeld::Sealed(commit.to_string())),
+        }
+    }
+
+    /// Each vault's names key and store the records sealed to this copy open
+    /// to, one a vault, in the chain's order; and why one was refused.
+    fn vault_names_opened_of(&self, chain: &Chain) -> Result<(Vec<Names>, Option<String>)> {
         let ep = endpoint(&self.conn)?;
         let device = device_secret().map(|d| SigningKey::from_bytes(&d));
-        let mut refused = None;
+        let (mut opened, mut refused) = (Vec::<Names>::new(), None);
         for n in &chain.vault_names {
             let key = match n.to == ep.id {
                 true => Some(&ep.key),
                 false => (device.as_ref()).filter(|d| hex(d.verifying_key().as_bytes()) == n.to),
             };
             match key.map(|k| n.open(k)) {
-                Some(Ok(Some(names))) => {
-                    self.vault_pin_held((commit, store))?;
-                    return Ok(NamesHeld::Opened(names));
+                Some(Ok(Some(names))) if !opened.iter().any(|o| o.key == names.key) => {
+                    opened.push(names)
                 }
                 Some(Err(why)) => refused = Some(why),
                 _ => {}
             }
         }
-        match refused {
-            Some(why) => Err(DatumError::Other(why)),
-            None => Ok(NamesHeld::Sealed(commit.to_string())),
-        }
+        Ok((opened, refused))
     }
 
-    /// The records setting the chain's pin, the names key `key` for the vault
-    /// in `store`, with a fresh salt, one to each holder, unsigned: an open
-    /// chain's to write as they are ([`Db::vault_names_write`]), a locked
-    /// chain's for an admin to sign first.
+    /// The records setting the pin of a vault of the chain, the names key
+    /// `key` for the vault in `store`, with a fresh salt, one to each holder,
+    /// unsigned: an open chain's to write as they are
+    /// ([`Db::vault_names_write`]), a locked chain's for an admin to sign
+    /// first. The chain's first vault, or one more (da_o0iyrnwl).
     pub fn vault_names_records(&self, key: &[u8; 32], store: &Value) -> Result<Vec<Value>> {
         let names = Names {
             key: *key,
@@ -325,32 +372,47 @@ impl Db {
         }
     }
 
-    /// Seal the names key this copy, a live full member, opens to every
-    /// holder it is not sealed to yet: a member admitted, an agent's standing.
-    /// How many records.
+    /// Seal each vault's names key this copy, a live full member, opens to
+    /// every holder it is not sealed to yet: a member admitted, an agent's
+    /// standing. How many records.
     pub fn vault_names_seal_new_holders(&self) -> Result<usize> {
         let chain = self.sync_chain()?;
         if !chain.vault_member(&self.sync_endpoint_id()?) {
             return Ok(0);
         }
-        let NamesHeld::Opened(names) = self.vault_names_key()? else {
+        let Some((commit, pinned)) = chain.vault_names_commit() else {
             return Ok(0);
         };
-        let sealed: BTreeSet<&str> = chain.vault_names.iter().map(|n| n.to.as_str()).collect();
+        let opened = self.vault_names_opened_of(&chain)?.0;
+        if !opened.is_empty() {
+            self.vault_pin_held((commit, pinned))?;
+        }
         let mut n = 0;
-        for to in chain.vault_names_holders() {
-            if !sealed.contains(to.as_str()) {
-                self.vault_names_seal(&chain.id, &names, &to)?;
-                n += 1;
+        for names in opened {
+            let store = store_commit(&names.salt, &names.store);
+            let sealed: BTreeSet<&str> = (chain.vault_names.iter())
+                .filter(|r| r.store == store)
+                .map(|r| r.to.as_str())
+                .collect();
+            for to in chain.vault_names_holders() {
+                if !sealed.contains(to.as_str()) {
+                    self.vault_names_seal(&chain.id, &names, &to)?;
+                    n += 1;
+                }
             }
         }
         Ok(n)
     }
 
-    /// The doors this copy, a live full member, puts that `listed` lacks:
-    /// for each live holder but a full member a record the fold took is
+    /// The doors this copy, a live full member, puts that `listed`, the
+    /// folder of the vault whose names key `key` commits to, lacks: for each
+    /// live holder but a full member a record of that vault the fold took is
     /// sealed to, its name and that record's signed op line sealed to it.
-    pub fn vault_doors(&self, listed: &BTreeSet<String>) -> Result<Vec<(String, Vec<u8>)>> {
+    pub fn vault_doors(
+        &self,
+        listed: &BTreeSet<String>,
+        key: &str,
+    ) -> Result<Vec<(String, Vec<u8>)>> {
         let chain = self.sync_chain()?;
         if !chain.vault_member(&self.sync_endpoint_id()?) {
             return Ok(Vec::new());
@@ -371,7 +433,13 @@ impl Db {
                 .vault_names
                 .iter()
                 .any(|n| n.by == op.endpoint && n.seq == op.seq);
-            if op.effect["type"] != "vault_names" || !standing || !taken || listed.contains(&door) {
+            let ours = op.effect["key"] == key;
+            if op.effect["type"] != "vault_names"
+                || !ours
+                || !standing
+                || !taken
+                || listed.contains(&door)
+            {
                 continue;
             }
             let (eph, sealed) =
@@ -454,12 +522,11 @@ impl Db {
         if str_of("to") != hex(device.verifying_key().as_bytes()) {
             return Err(refused("it is sealed to another device"));
         }
-        if let Some((key, store)) = chain.vault_names_commit() {
-            if key != str_of("key") || store != str_of("store") {
-                return Err(refused(
-                    "it commits to another key or store than the chain's",
-                ));
-            }
+        let vaults = chain.vault_names_vaults();
+        if !vaults.is_empty() && !chain.vault_names_is_vault(&str_of("key"), &str_of("store")) {
+            return Err(refused(
+                "it commits to another key or store than the chain's",
+            ));
         }
         let n = VaultNames {
             to: str_of("to"),

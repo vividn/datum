@@ -9,7 +9,7 @@ import test, { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { AT_DATUM_DAY, DESKTOP, WIDGET, addAdmin, authenticator, cli, dragged, openChain, taken } from './support/syncactions.mjs';
+import { AT_DATUM_DAY, DESKTOP, WIDGET, addAdmin, authenticator, cli, dragged, members, openChain, taken } from './support/syncactions.mjs';
 import { rested } from './support/layout.mjs';
 import { withWallClock } from './support/sync.mjs';
 import { until } from './support/until.mjs';
@@ -263,11 +263,14 @@ describe('the sync vault on datum.day', () => {
 		await withApp(
 			async (app) => {
 				const { page } = app;
-				// The chain's vault is pinned to a bucket, and no grant kept here: a Dropbox one is another store, refused.
+				// The chain's vault is pinned to a bucket, no grant kept here, and this copy a writer since: a Dropbox one is
+				// another store, which only a full member adds as a vault (da_o0iyrnwl), refused.
 				await openChain(app);
 				const grant = { store: 's3', endpoint: 'https://s3.example.test', region: 'auto', bucket: 'the-bucket', prefix: '', access_key_id: 'AKID', secret_access_key: 'S' };
 				await cli(app, ['--db', 'home', 'sync', 'vault', 'keep'], JSON.stringify(grant));
 				await cli(app, ['--db', 'home', 'sync', 'vault', 'pin']);
+				const me = (await members(app)).members.find((m) => m.this);
+				await cli(app, ['--db', 'home', 'sync', 'chain', 'role', me.label, 'writer']);
 				await cli(app, ['--db', 'home', 'sync', 'vault', 'forget']);
 				await app.goto('/sync?db=home');
 				await page.locator(`${WIDGET} [data-add="vault"]`).click();

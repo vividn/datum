@@ -1,6 +1,8 @@
 //! The sync vault's store as this copy connected it (da-ogywr): its grant,
 //! `{"store": "dropbox", …}`, kept in `_meta` `vault_store`, local and
-//! never synced, so the device that connected keeps it alone. Its journey
+//! never synced, so the device that connected keeps it alone. A grant to each
+//! further vault of its chain (da_o0iyrnwl) is kept beside it, in `vault_more`,
+//! named by the vault's store, never by the device: one grant a vault. Its journey
 //! through the chain, sealed, is a later bead's (docs/sync-vault.md §3.4).
 //! Beside it, `vault_last`, what the last pull and push did, which `sync
 //! status` says (da-zi3ix), and `vault_lapse`, how many pushes a folder's key
@@ -16,6 +18,7 @@ use crate::db::Db;
 use crate::error::Result;
 
 const KEY: &str = "vault_store";
+const MORE: &str = "vault_more";
 const LAST: &str = "vault_last";
 const LAPSE: &str = "vault_lapse";
 const DESCRIBED: &str = "vault_described";
@@ -34,8 +37,21 @@ pub(super) fn vault_said(v: &Value) -> Value {
     }
 }
 
+/// The store a grant reaches, as the chain pins it (§3.3): Dropbox's
+/// account, an S3 store's endpoint, bucket and prefix, a directory's path.
+pub fn vault_identity(kept: &Value) -> Value {
+    let s = |k: &str| kept[k].as_str().unwrap_or_default();
+    match s("store") {
+        "dropbox" => json!({"store": "dropbox", "account_id": s("account_id")}),
+        "s3" => {
+            json!({"store": "s3", "endpoint": s("endpoint"), "bucket": s("bucket"), "prefix": s("prefix")})
+        }
+        other => json!({"store": other, "path": s("path")}),
+    }
+}
+
 impl Db {
-    /// The store this copy keeps, with its secret: never to be printed.
+    /// The first store this copy keeps, with its secret: never to be printed.
     pub fn vault_store(&self) -> Result<Option<Value>> {
         let held: Option<String> = self
             .conn
@@ -46,23 +62,74 @@ impl Db {
         Ok(held.and_then(|v| serde_json::from_str(&v).ok()))
     }
 
-    /// Keep `v` as this copy's store, in place of any before it.
-    pub fn vault_store_keep(&self, v: &Value) -> Result<()> {
-        self.conn.execute(
-            "INSERT OR REPLACE INTO _meta (key, value) VALUES (?1, ?2)",
-            [KEY, &v.to_string()],
-        )?;
+    /// Every grant this copy keeps, one a vault: the first kept, then the
+    /// others in the order they were connected.
+    pub fn vault_stores(&self) -> Result<Vec<Value>> {
+        let more = self.meta_value(MORE)?;
+        let more = more.and_then(|m| m.as_array().cloned()).unwrap_or_default();
+        Ok(self.vault_store()?.into_iter().chain(more).collect())
+    }
+
+    fn vault_stores_put(&self, all: &[Value]) -> Result<()> {
+        match all.split_first() {
+            None => {
+                self.conn
+                    .execute("DELETE FROM _meta WHERE key IN (?1, ?2)", [KEY, MORE])?;
+            }
+            Some((first, more)) => {
+                self.meta_put(KEY, first)?;
+                match more.is_empty() {
+                    true => drop(
+                        self.conn
+                            .execute("DELETE FROM _meta WHERE key = ?1", [MORE])?,
+                    ),
+                    false => self.meta_put(MORE, &Value::from(more.to_vec()))?,
+                }
+            }
+        }
         Ok(())
     }
 
-    /// Forget this copy's store, and the vault pin it remembers (da-jwhg0):
-    /// what the store was, if any.
+    /// Keep `v` as this copy's grant to its store, in place of one kept to
+    /// the same store, else beside the others: a store is one vault.
+    pub fn vault_store_keep(&self, v: &Value) -> Result<()> {
+        let mut all = self.vault_stores()?;
+        match all
+            .iter()
+            .position(|k| vault_identity(k) == vault_identity(v))
+        {
+            Some(i) => all[i] = v.clone(),
+            None => all.push(v.clone()),
+        }
+        self.vault_stores_put(&all)
+    }
+
+    /// Forget this copy's grants, and the vault pin it remembers (da-jwhg0):
+    /// the first, if any.
     pub fn vault_store_forget(&self) -> Result<Option<Value>> {
         let held = self.vault_store()?;
-        self.conn
-            .execute("DELETE FROM _meta WHERE key IN (?1, 'vault_pin')", [KEY])?;
-        self.vault_works(None);
+        self.vault_forget_all()?;
         Ok(held)
+    }
+
+    /// Every grant, the pin remembered, and the grant said to work, gone.
+    fn vault_forget_all(&self) -> Result<()> {
+        self.vault_stores_put(&[])?;
+        self.conn
+            .execute("DELETE FROM _meta WHERE key = 'vault_pin'", [])?;
+        self.vault_works(None);
+        Ok(())
+    }
+
+    /// Forget the grant kept to `v`'s store alone, the next taking the
+    /// first's place; the last forgets as [`Db::vault_store_forget`] does.
+    pub fn vault_store_forget_one(&self, v: &Value) -> Result<()> {
+        let mut all = self.vault_stores()?;
+        all.retain(|k| vault_identity(k) != vault_identity(v));
+        match all.is_empty() {
+            true => self.vault_forget_all(),
+            false => self.vault_stores_put(&all),
+        }
     }
 
     /// Whether this copy holds a working grant, as its `describe` says it:

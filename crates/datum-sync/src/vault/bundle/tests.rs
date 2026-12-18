@@ -1330,8 +1330,9 @@ fn joins(copy: &Db, kept: &Value) -> [u8; 32] {
 
 /// Two members of one chain, each connecting a grant of its own to `store`,
 /// `kept` and `kept_b`, nothing pasted: `b` reaches the folder by the key
-/// `a`'s connect made and reads what `a` put. Then a grant to `other` is
-/// refused on `b`, in words naming `named` and `other_named`.
+/// `a`'s connect made and reads what `a` put. Then a grant to `other` on `b`
+/// adds a second vault, its own key (da_o0iyrnwl), and on a writer, which
+/// adds none, is refused in words naming `named` and `other_named`.
 fn a_pair_meets<S: VaultStore>(
     store: &S,
     kept: Value,
@@ -1340,14 +1341,31 @@ fn a_pair_meets<S: VaultStore>(
     words: [&str; 2],
 ) {
     let [a, b] = members();
+    let w = db();
+    admit(&a, &w, "w", json!({"role": "writer"}));
     let k = joins(&a, &kept);
     records(&a, &b);
+    records(&a, &w);
     assert_eq!(joins(&b, &kept_b), k, "b takes the chain's key");
+    assert_eq!(joins(&w, &kept_b), k, "so does the writer");
     log(&a, "coffee");
     channel::exchange(&a, store, k).unwrap();
     channel::exchange(&b, store, k).unwrap();
     assert!(has(&b, "coffee"), "b reads what a put");
-    let e = channel::names_key(&b, &mut other.clone())
+    assert_ne!(joins(&b, &other), k, "a second vault, its own key");
+    let first = a
+        .sync_chain()
+        .unwrap()
+        .vault_names_commit()
+        .unwrap()
+        .0
+        .to_string();
+    assert_eq!(
+        first,
+        chain::names_commit(&k),
+        "the pin is the first's still"
+    );
+    let e = channel::names_key(&w, &mut other.clone())
         .unwrap_err()
         .to_string();
     for w in words {
@@ -1738,4 +1756,43 @@ fn a_copy_says_its_vault_grant_works_only_when_that_changes() {
     assert_eq!(describes(&a), n, "a second failure writes nothing");
     a.vault_store_forget().unwrap();
     assert_eq!(said(&a, &a), Some(Value::Null), "forgotten: no grant here");
+}
+
+/// More than one vault (da_o0iyrnwl): a full member's grant to a second store
+/// adds a vault, its own names key, kept beside the first and replacing
+/// nothing. The first's pin, key and folder are as they were, so a copy
+/// keeping the first alone exchanges as before; and a build before, which
+/// takes a record only with the pin's key and store, refuses the second's,
+/// whose commitments are neither, and goes on with the first.
+#[test]
+fn a_second_vault_leaves_the_first_as_it_was() {
+    let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let first = json!({"store": "local", "path": one.path()});
+    let second = json!({"store": "local", "path": two.path()});
+    let [a, b] = members();
+    let pin = |c: &Db| {
+        let chain = c.sync_chain().unwrap();
+        let (k, s) = chain.vault_names_commit().unwrap();
+        (k.to_string(), s.to_string())
+    };
+    let key = connects(&a, &first);
+    let pinned = pin(&a);
+    assert_ne!(connects(&a, &second), key, "each vault its own names key");
+    assert_eq!(pin(&a), pinned, "the pin is the first's still");
+    let chain = a.sync_chain().unwrap();
+    let vaults = chain.vault_names_vaults();
+    assert_eq!(vaults.len(), 2);
+    assert!(vaults[1].0 != pinned.0 && vaults[1].1 != pinned.1);
+    assert_eq!(a.vault_stores().unwrap().len(), 2, "none replaced");
+    log(&a, "coffee");
+    channel::exchange_kept(&a, None).unwrap();
+    for dir in [&one, &two] {
+        let bundles = all(&LocalStore::new(dir.path()).unwrap());
+        assert!(bundles.iter().any(|n| n.ends_with(".dmb")), "{bundles:?}");
+    }
+    records(&a, &b);
+    assert_eq!(connects(&b, &first), key, "the first's key, as before");
+    channel::exchange_kept(&b, None).unwrap();
+    assert!(has(&b, "coffee"));
+    assert_eq!(b.vault_stores().unwrap().len(), 1);
 }

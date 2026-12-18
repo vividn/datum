@@ -1469,9 +1469,9 @@ impl Chain {
         }
         // An endpoint describes itself and leaves unsigned, and a grant, an erased, an upgrade
         // or a revoke of a standing past its expiry (§4.2) is a message; anything else takes an admin, once there is one: its writer is a live
-        // member already. A `vault_names` setting the pin is an admin act, sealing it a message.
+        // member already. A `vault_names` setting a vault's pin is an admin act, sealing it a message.
         let message = matches!(kind.as_str(), "grant" | "erased" | "upgrade" | "vault_key")
-            || kind == "vault_names" && self.vault_names_commit().is_some()
+            || kind == "vault_names" && self.vault_names_is_vault(&s("key"), &s("store"))
             || kind == "revoke_standing" && self.ends_expired(op);
         if !own {
             self.agent_refuses(op, &kind, message)?;

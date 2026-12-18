@@ -165,8 +165,8 @@ fn an_agents_write_with_no_member_online_reaches_the_members_next_run() {
 }
 
 /// A device joins the chain's vault by keeping a grant of its own, no names
-/// key pasted (da-jwhg0): the chain carries `a`'s, and a grant to another
-/// directory is refused in words naming both.
+/// key pasted (da-jwhg0): the chain carries `a`'s. A grant to another
+/// directory adds a second vault beside it, replacing nothing (da_o0iyrnwl).
 #[test]
 fn a_member_joins_the_vault_by_its_own_grant_with_nothing_pasted() {
     let (a, b) = paired();
@@ -203,12 +203,48 @@ fn a_member_joins_the_vault_by_its_own_grant_with_nothing_pasted() {
     let out = b.run(&["sync"]);
     assert!(b.has("coffee"), "{}", String::from_utf8_lossy(&out.stdout));
     let elsewhere = tempfile::tempdir().unwrap();
-    let refused = own(&b, elsewhere.path());
-    let said = String::from_utf8_lossy(&refused.stderr);
-    assert!(!refused.status.success());
+    let added = own(&b, elsewhere.path());
+    assert!(added.status.success());
+    let status = b.ok(&["sync", "vault"]);
     for path in [dir.path(), elsewhere.path()] {
-        assert!(said.contains(path.to_str().unwrap()), "{said}");
+        assert!(status.contains(path.to_str().unwrap()), "{status}");
     }
+    assert_eq!(key(&b), key(&a), "the first grant is still the first");
+}
+
+/// Two vaults (da_o0iyrnwl): a member's exchange pushes to both, and a
+/// fresh copy holding a grant to each restores from the second while the
+/// first is unreachable, then writes through it; the member reads it there.
+#[test]
+fn a_fresh_copy_restores_from_the_second_vault_when_the_first_is_unreachable() {
+    let a = Copy::new();
+    a.ok(&["occur", "tea", "-y", "-t", "8:00"]);
+    drop(a.invite(&[]).0);
+    let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    keeps_own(&a, one.path());
+    keeps_own(&a, two.path());
+    let code = agent_code(&a, "tea");
+    exchanges(&a);
+    assert!(bundles(one.path()) > 0 && bundles(two.path()) > 0);
+    // `a` is down from here on, and the first vault unreachable.
+    let mut w = Copy::new();
+    w.env.push(("DATUM_SYNC_DIAL_TIMEOUT_S", "1"));
+    keeps_own(&w, one.path());
+    keeps_own(&w, two.path());
+    std::fs::remove_dir_all(one.path()).unwrap();
+    std::fs::write(one.path(), "not a folder").unwrap();
+    let out = w.ok(&["sync", "restore", &code]);
+    assert!(out.contains("lost with this sandbox"), "{out}");
+    assert_eq!(count(&w, "tea"), "1", "{out}");
+    w.ok(&["occur", "tea", "-y", "-t", "9:00"]);
+    let said = String::from_utf8_lossy(&w.run(&["sync"]).stdout).into_owned();
+    assert!(!said.contains("0 bundle(s) put"), "{said}");
+    assert!(
+        said.contains("its exchange failed") || said.contains("the vault in "),
+        "{said}"
+    );
+    a.run(&["sync"]);
+    assert_eq!(count(&a, "tea"), "2");
 }
 
 /// `copy` keeps a grant of its own to `dir`, with no names key: the chain

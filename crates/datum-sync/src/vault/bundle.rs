@@ -91,7 +91,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, bail, Result};
 use datum_core::db::account::hmac_sha256;
-use datum_core::db::chain::{vault_key_signed, VaultSecret};
+use datum_core::db::chain::{names_commit, vault_key_signed, VaultSecret};
 use datum_core::db::vault_round::{Covers, Opened, VaultApplied};
 use datum_core::db::Db;
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
@@ -340,10 +340,28 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
         Ok(secrets)
     }
 
+    /// The names `vault_seen` keeps of this vault's folder: another vault's
+    /// are under another names key (da_o0iyrnwl).
+    fn seen(&self, db: &Db) -> Result<BTreeSet<String>> {
+        let ours = format!("{}/", self.n(&self.chain));
+        let mut seen = db.vault_names()?;
+        seen.retain(|n| n.starts_with(&ours));
+        Ok(seen)
+    }
+
+    /// The names kept to be read again once one of `epochs` is held, of
+    /// this vault's folder alone.
+    fn again(&self, db: &Db, epochs: &BTreeSet<String>) -> Result<BTreeSet<String>> {
+        let ours = format!("{}/", self.n(&self.chain));
+        let mut again = db.vault_again(epochs)?;
+        again.retain(|n| n.starts_with(&ours));
+        Ok(again)
+    }
+
     pub fn pull(&self, db: &Db) -> Result<Pulled> {
         let all = self.list()?;
         let secrets = self.secrets(db, &self.key_files(db, &all)?)?;
-        let seen = db.vault_names()?;
+        let seen = self.seen(db)?;
         // Forget only what is gone from the whole listing: a name in a folder
         // it cannot read is a bundle of its own it put there, kept in
         // `vault_seen` as long as the store holds it.
@@ -364,7 +382,7 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
             .collect();
         let (mut p, mut got) = (Pulled::default(), 0);
         loop {
-            new.extend(db.vault_again(&secrets.keys().cloned().collect())?);
+            new.extend(self.again(db, &secrets.keys().cloned().collect())?);
             if new.is_empty() || !self.round(db, &new, &secrets, &mut got, &mut p)? {
                 let (build, below) = db.vault_kept_for_builds()?;
                 if build {
@@ -388,9 +406,9 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
         let files = self.key_files(db, &all)?;
         let secrets = self.secrets(db, &files)?;
         let reads: BTreeSet<String> = secrets.values().map(|s| self.folder(&s.audience)).collect();
-        let seen = db.vault_names()?;
+        let seen = self.seen(db)?;
         // Read again only what is still listed: a pull forgets the rest first.
-        let again = db.vault_again(&secrets.keys().cloned().collect())?;
+        let again = self.again(db, &secrets.keys().cloned().collect())?;
         let names: BTreeSet<String> = (all.into_iter())
             .filter(|n| {
                 again.contains(n)
@@ -727,8 +745,9 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
             // An agent's door, so it finds the folder with no session (§1.7).
             // An account's, so a device signed in by passkey reads the vault
             // before a member admits it (§1.8).
-            let account = db.vault_account_doors(&listed)?;
-            for (name, bytes) in db.vault_doors(&listed)?.into_iter().chain(account) {
+            let key = names_commit(&self.names);
+            let account = db.vault_account_doors(&listed, &key)?;
+            for (name, bytes) in db.vault_doors(&listed, &key)?.into_iter().chain(account) {
                 match self.store.put_new(&name, &bytes) {
                     Ok(()) | Err(VaultError::Exists(_)) => {}
                     Err(e) => return Err(e.into()),

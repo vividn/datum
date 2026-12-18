@@ -51,9 +51,32 @@ pub struct Exchanged {
     /// Whether it admitted this copy by its account (§1.8): its pages of
     /// devices are signed again then, to list it (da_q2f4gdiq).
     pub admitted: bool,
+    /// Each vault whose exchange failed while another's ran, and why.
+    pub failed: Vec<String>,
 }
 
 impl Exchanged {
+    /// `other`, another vault's exchange, added to this one.
+    #[cfg(feature = "net")]
+    fn absorb(&mut self, other: Exchanged) {
+        let (p, q) = (&mut self.pulled, other.pulled);
+        p.opened += q.opened;
+        p.applied.add(q.applied);
+        p.refused.extend(q.refused);
+        p.waits.extend(q.waits);
+        p.across.extend(q.across);
+        let (p, q) = (&mut self.pushed, other.pushed);
+        p.put.extend(q.put);
+        p.said.extend(q.said);
+        p.waits.extend(q.waits);
+        for w in other.waits {
+            if !self.waits.contains(&w) {
+                self.waits.push(w);
+            }
+        }
+        self.admitted |= other.admitted;
+    }
+
     /// Whether it opened or put any bundle.
     pub fn moved(&self) -> bool {
         self.pulled.opened > 0 || !self.pushed.put.is_empty()
@@ -74,6 +97,9 @@ impl Exchanged {
         }
         for why in &self.pulled.across {
             line.push_str(&format!("\nthe vault: {why}"));
+        }
+        for why in &self.failed {
+            line.push_str(&format!("\nthe vault in {why}"));
         }
         line
     }
@@ -140,14 +166,7 @@ const NOT_THE_CHAINS: &str =
 /// The store `kept` reaches, as the chain pins it (§3.3): Dropbox's account,
 /// an S3 store's endpoint, bucket and prefix, a directory's path.
 pub fn store_identity(kept: &Value) -> Value {
-    let s = |k: &str| kept[k].as_str().unwrap_or_default();
-    match s("store") {
-        "dropbox" => json!({"store": "dropbox", "account_id": s("account_id")}),
-        "s3" => {
-            json!({"store": "s3", "endpoint": s("endpoint"), "bucket": s("bucket"), "prefix": s("prefix")})
-        }
-        other => json!({"store": other, "path": s("path")}),
-    }
+    datum_core::db::vault_identity(kept)
 }
 
 /// A store's identity in words.
@@ -189,11 +208,17 @@ pub const APPROVAL: &str =
 /// has its pin, or this copy is no full member. Keeps the names key in `kept`.
 pub fn pin_records(db: &Db, kept: &mut Value) -> Result<Option<Vec<Value>>> {
     let chain = db.sync_chain()?;
-    let unset = chain.exists() && !chain.is_open() && chain.vault_names_commit().is_none();
-    if !unset || !chain.vault_member(&db.sync_endpoint_id()?) {
+    if !chain.exists() || chain.is_open() || !chain.vault_member(&db.sync_endpoint_id()?) {
         return Ok(None);
     }
-    let key = grant_names_key(kept)?.unwrap_or_else(rand::random);
+    // A further vault's (da_o0iyrnwl), its own key: never another's.
+    let key = match db.vault_names_key(&store_identity(kept))? {
+        NamesHeld::None => grant_names_key(kept)?.unwrap_or_else(rand::random),
+        NamesHeld::Elsewhere(stores) if chain.vault_names_vaults().len() <= stores.len() => {
+            rand::random()
+        }
+        _ => return Ok(None),
+    };
     kept["names_key"] = HEXLOWER.encode(&key).into();
     Ok(Some(db.vault_names_records(&key, &store_identity(kept))?))
 }
@@ -202,8 +227,12 @@ pub fn pin_records(db: &Db, kept: &mut Value) -> Result<Option<Vec<Value>>> {
 /// than the chain's: never kept (da-jwhg0).
 pub fn check_chains_key(db: &Db, grant: &Value) -> Result<()> {
     let chain = db.sync_chain()?;
-    if let (Some(k), Some((commit, _))) = (grant_names_key(grant)?, chain.vault_names_commit()) {
-        ensure!(names_commit(&k) == commit, NOT_THE_CHAINS);
+    let vaults = chain.vault_names_vaults();
+    if let (Some(k), false) = (grant_names_key(grant)?, vaults.is_empty()) {
+        ensure!(
+            vaults.iter().any(|(commit, _)| names_commit(&k) == *commit),
+            NOT_THE_CHAINS
+        );
     }
     Ok(())
 }
@@ -221,23 +250,39 @@ pub fn names_key(db: &Db, kept: &mut Value) -> Result<Names> {
     if !chain.exists() {
         return Ok(held.map_or(Names::Waits("a sync chain"), Names::Key));
     }
-    let key = match db.vault_names_key()? {
+    let ours = store_identity(kept);
+    let member = chain.vault_member(&db.sync_endpoint_id()?);
+    let key = match db.vault_names_key(&ours)? {
         NamesHeld::Opened(n) => {
-            let ours = store_identity(kept);
-            ensure!(
-                ours == n.store,
-                "{} is not the store this chain's vault is in, {}: this grant is refused. Connect a grant to {}, or move the vault",
-                named(&ours),
-                named(&n.store),
-                named(&n.store)
-            );
             db.vault_names_seal_new_holders()?;
             n.key
+        }
+        // A vault of the chain not sealed to this copy yet may be this
+        // store's: it waits for that seal rather than add one beside it.
+        NamesHeld::Elsewhere(stores) if chain.vault_names_vaults().len() > stores.len() => {
+            return Ok(Names::Waits(SEAL))
+        }
+        // Another store than every vault's: a full member adds it as one
+        // more vault (da_o0iyrnwl), any other copy is refused.
+        NamesHeld::Elsewhere(stores) if !member => {
+            let theirs: Vec<String> = stores.iter().map(named).collect();
+            bail!(
+                "{} is not a store this chain's vaults are in, {}: this grant is refused. Connect a grant to one of them, or have a full member add it",
+                named(&ours),
+                theirs.join(", ")
+            )
+        }
+        NamesHeld::Elsewhere(_) if !chain.is_open() => return Ok(Names::Waits(APPROVAL)),
+        NamesHeld::Elsewhere(_) => {
+            let key: [u8; 32] = rand::random();
+            db.vault_names_write(&key, &ours)?;
+            kept["names_key"] = HEXLOWER.encode(&key).into();
+            return names_key(db, kept);
         }
         // Its seal is what says the store it pins: a key held without it,
         // pasted or its own, reaches the folder with no store checked.
         NamesHeld::Sealed(_) => return Ok(Names::Waits(SEAL)),
-        NamesHeld::None if !chain.vault_member(&db.sync_endpoint_id()?) => {
+        NamesHeld::None if !member => {
             return Ok(Names::Waits("a full member to connect the vault"))
         }
         // A locked chain's pin is an admin's act: `connect` asks for it.
@@ -389,6 +434,7 @@ fn exchange_through<S: VaultStore + ?Sized>(
             waits: waits(db, &pulled, &pushed)?,
             pulled,
             pushed,
+            failed: Vec::new(),
         })
     })();
     note(
@@ -458,12 +504,41 @@ fn note(
     let ended = |e: &anyhow::Error| {
         (e.chain()).any(|c| matches!(c.downcast_ref::<VaultError>(), Some(VaultError::Revoked)))
     };
+    // The first vault's alone (da_o0iyrnwl): the device list says one grant,
+    // and two vaults that disagree would rewrite it each exchange.
+    if !FIRST.get() {
+        return Ok(());
+    }
     match (done, failed) {
         (Some(_), _) if pulled.is_some() || pushed => db.vault_works(Some(true)),
         (None, Some(e)) if ended(e) => db.vault_works(Some(false)),
         _ => {}
     }
     Ok(())
+}
+
+thread_local! {
+    /// Whether the exchange running is the first grant's (da_o0iyrnwl): until
+    /// the device list has a row a vault (da_8azu5xa5), the first alone says
+    /// whether its grant works.
+    static FIRST: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// [`FIRST`] set while it lives, and true again once it drops, unwinding too.
+struct First;
+
+impl First {
+    #[cfg_attr(not(feature = "net"), allow(dead_code))]
+    fn is(first: bool) -> First {
+        FIRST.set(first);
+        First
+    }
+}
+
+impl Drop for First {
+    fn drop(&mut self) {
+        FIRST.set(true);
+    }
 }
 
 /// Now, as `vault_last` keeps it. A pull is kept as the time it began, so an
@@ -517,15 +592,49 @@ pub fn store_of(kept: &Value) -> Result<Box<dyn VaultStore>> {
     })
 }
 
-/// [`exchange`] through the store this copy kept: none where it keeps none,
-/// is in no chain and joining none, or is paused. `sign`, the account key's
-/// secret from a passkey's PRF output, opens the account's door where the
-/// chain seals this copy no names key (docs/sync-vault.md §1.8).
+/// [`exchange`] through each store this copy kept, one vault after another
+/// (da_o0iyrnwl): none where it keeps none, is in no chain and joining none,
+/// or is paused. `sign`, the account key's secret from a passkey's PRF
+/// output, opens the account's door where the chain seals this copy no names
+/// key (docs/sync-vault.md §1.8). A vault that fails is said, and the others
+/// exchange still: it fails only when every one failed, with the first's
+/// error. A restore reads every vault it reaches, so any one answering is
+/// enough, and two never disagree: each op is judged by its signer, and
+/// what one lacks the other's brings.
 #[cfg(feature = "net")]
 pub fn exchange_kept(db: &Db, sign: Option<&[u8; 32]>) -> Result<Option<Exchanged>> {
-    let Some(mut kept) = db.vault_store()? else {
-        return Ok(None);
-    };
+    let (mut done, mut first_err): (Option<Exchanged>, Option<anyhow::Error>) = (None, None);
+    let mut failed = Vec::new();
+    for (i, kept) in db.vault_stores()?.into_iter().enumerate() {
+        let x = {
+            let _first = First::is(i == 0);
+            exchange_one(db, kept.clone(), sign)
+        };
+        match x {
+            Ok(Some(x)) => match &mut done {
+                Some(d) => d.absorb(x),
+                None => done = Some(x),
+            },
+            Ok(None) => {}
+            Err(e) => {
+                failed.push(format!("{}: {e:#}", store_word(&kept)));
+                first_err.get_or_insert(e);
+            }
+        }
+    }
+    match (done, first_err) {
+        (Some(mut d), _) => {
+            d.failed = failed;
+            Ok(Some(d))
+        }
+        (None, Some(e)) => Err(e),
+        (None, None) => Ok(None),
+    }
+}
+
+/// [`exchange_kept`] through the one store `kept`.
+#[cfg(feature = "net")]
+fn exchange_one(db: &Db, mut kept: Value, sign: Option<&[u8; 32]>) -> Result<Option<Exchanged>> {
     // A restore in no chain yet reads its door by its code's members (§4.2).
     let anchors = match db.sync_chain()?.exists() {
         true => vec![],
@@ -809,6 +918,7 @@ pub fn push_given(db: &Db, given: &Given, names: [u8; 32]) -> Result<Value> {
             pulled: none,
             pushed,
             admitted: false,
+            failed: Vec::new(),
         })
     });
     note(db, x.as_ref().ok(), x.as_ref().err(), None, true)?;

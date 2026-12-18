@@ -142,6 +142,7 @@ pub use spec::{is_meta_field, Closer, META_FIELDS, SPEC_FIELD};
 pub use spool::{busy, Drained, Spool};
 pub use stats_cache::{CachedDay, CachedState, CachedSum, Dirty, Refill};
 pub(crate) use sync::derive_all_conflicts;
+pub use sync::vault::vault_identity;
 pub use sync::{
     account, canonical_json, chain, device_id, forget_invocation, peers, row_diff,
     set_client_source, set_device_source, set_invocation, vault_round, writer, Apart, ApplySummary,

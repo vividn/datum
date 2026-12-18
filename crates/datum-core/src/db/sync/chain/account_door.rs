@@ -51,17 +51,19 @@ pub struct AccountDoor {
 
 impl Db {
     /// The account doors this copy, a live full member holding the names
-    /// key, puts that `listed` lacks: each name and its sealed bytes.
+    /// key, puts that `listed`, the folder of the vault whose names key `key`
+    /// commits to, lacks: each name and its sealed bytes.
     pub fn vault_account_doors(
         &self,
         listed: &std::collections::BTreeSet<String>,
+        key: &str,
     ) -> Result<Vec<(String, Vec<u8>)>> {
         let chain = self.sync_chain()?;
         let ep = endpoint(&self.conn)?;
         // The record sealed to this endpoint, read as it stands: the pin is
         // the exchange's to check, as it begins.
         let names = (chain.vault_names.iter())
-            .filter(|n| n.to == ep.id)
+            .filter(|n| n.to == ep.id && n.key == key)
             .find_map(|n| n.open(&ep.key).ok().flatten());
         let Some(names) = names.filter(|_| chain.vault_member(&ep.id)) else {
             return Ok(Vec::new());

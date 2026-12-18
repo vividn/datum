@@ -1579,8 +1579,9 @@ pub enum SyncVaultAct {
     Status { show: Show },
     /// `datum sync vault connect <STORE> …`: a grant, kept on this device.
     Connect(VaultConnect),
-    /// `datum sync vault disconnect`: end the grant at the store, then forget it.
-    Disconnect,
+    /// `datum sync vault disconnect [<STORE>]`: end the grant at the store,
+    /// then forget it. `STORE` names one of several vaults (da_o0iyrnwl).
+    Disconnect { store: Option<String> },
     /// Hidden: `datum sync vault keep [--admin-key <FILE>]` — keep the grant
     /// on stdin, JSON, as datum.day connects: the page runs the Allow and the
     /// exchange. In a locked chain with no vault pin yet, the key file signs

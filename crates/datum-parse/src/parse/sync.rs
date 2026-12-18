@@ -278,7 +278,9 @@ fn parse_vault(rest: &mut Rest) -> Result<SyncVaultAct> {
             show: Show::Default,
         },
         Some("connect") => SyncVaultAct::Connect(parse_connect(rest, "sync vault connect")?),
-        Some("disconnect") => SyncVaultAct::Disconnect,
+        Some("disconnect") => SyncVaultAct::Disconnect {
+            store: opts(rest, &[], &[], 0..=1)?.positional.pop(),
+        },
         // Hidden: datum.day's, which runs the network itself.
         Some("keep") => SyncVaultAct::Keep {
             admin_key: opts(rest, &["admin-key"], &[], 0..=0)?.get("admin-key"),
@@ -1185,7 +1187,13 @@ mod tests {
         );
         assert_eq!(
             p(&["vault", "disconnect"]),
-            SyncCommand::Vault(SyncVaultAct::Disconnect)
+            SyncCommand::Vault(SyncVaultAct::Disconnect { store: None })
+        );
+        assert_eq!(
+            p(&["vault", "disconnect", "dropbox"]),
+            SyncCommand::Vault(SyncVaultAct::Disconnect {
+                store: Some("dropbox".into())
+            })
         );
         assert_eq!(
             p(&["vault", "keep"]),

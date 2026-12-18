@@ -110,7 +110,7 @@ mod rewipe;
 mod spooled;
 pub mod status;
 mod summed;
-mod vault;
+pub(crate) mod vault;
 pub mod vault_round;
 mod versions;
 mod window;

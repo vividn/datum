@@ -37,10 +37,27 @@ pub(super) fn approve_pin(db: &Db, kept: &mut Value, admin_key: Option<&str>) ->
 pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
     match act {
         SyncVaultAct::Status { show } => {
-            let kept = db.vault_store()?;
+            let all = db.vault_stores()?;
             match show == ShowFlag::Json {
-                true => println!("{}", shown(db, kept.as_ref())?),
-                false => println!("{}", said(kept.as_ref())),
+                true => {
+                    let mut v = shown(db, all.first())?;
+                    // Each further vault (da_o0iyrnwl): what it waits on is
+                    // the exchange's, said once, on the first.
+                    if let Some(more) = all.get(1..).filter(|m| !m.is_empty()) {
+                        let more = more.iter().map(|k| {
+                            let mut k = shown(db, Some(k))?;
+                            if let Some(o) = k.as_object_mut() {
+                                o.remove("waits");
+                                o.remove("approve");
+                            }
+                            Ok(k)
+                        });
+                        v["more"] = more.collect::<Result<Vec<_>>>()?.into();
+                    }
+                    println!("{v}")
+                }
+                false if all.is_empty() => println!("{}", said(None)),
+                false => all.iter().for_each(|k| println!("{}", said(Some(k)))),
             }
         }
         SyncVaultAct::Keep { admin_key } => {
@@ -98,16 +115,24 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
             let _ = names;
         }
         SyncVaultAct::Pin { admin_key } => {
-            let mut kept = db
-                .vault_store()?
-                .ok_or_else(|| anyhow!("no vault connected"))?;
-            approve_pin(db, &mut kept, admin_key.as_deref())?;
-            let names = channel::names_key(db, &mut kept)?;
-            db.vault_store_keep(&kept)?;
-            channel::note_names(db, names)?;
-            println!("{}", channel::connected(&kept, names));
+            let all = db.vault_stores()?;
+            ensure!(!all.is_empty(), "no vault connected");
+            for mut kept in all {
+                approve_pin(db, &mut kept, admin_key.as_deref())?;
+                let names = channel::names_key(db, &mut kept)?;
+                db.vault_store_keep(&kept)?;
+                channel::note_names(db, names)?;
+                println!("{}", channel::connected(&kept, names));
+            }
         }
-        SyncVaultAct::Forget => println!("{}", db.vault_store_forget()?.unwrap_or(Value::Null)),
+        // datum.day's Disconnect, of the one vault it shows: the first.
+        SyncVaultAct::Forget => {
+            let first = db.vault_store()?;
+            if let Some(k) = &first {
+                db.vault_store_forget_one(k)?;
+            }
+            println!("{}", first.unwrap_or(Value::Null))
+        }
         // Writes nothing, to the chain or the grant: the names key is the
         // exchange's to resolve, `apply` and `push` (da-hftu5).
         SyncVaultAct::Grant => println!("{}", db.vault_store()?.unwrap_or(Value::Null)),
@@ -159,16 +184,97 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
             access_key_id,
         }) => s3::connect(db, &endpoint, &bucket, region, prefix, access_key_id)?,
         #[cfg(feature = "net")]
-        SyncVaultAct::Disconnect => match db.vault_store()? {
+        SyncVaultAct::Disconnect { store } => match which(db, store.as_deref())? {
+            None => println!("no vault connected"),
             Some(kept) if kept["store"] == "s3" => s3::disconnect(db, &kept)?,
-            _ => dropbox::disconnect(db)?,
+            Some(kept) if kept["store"] == "dropbox" => dropbox::disconnect(db, &kept)?,
+            Some(kept) => {
+                db.vault_store_forget_one(&kept)?;
+                println!("disconnected: {} is forgotten here", handle(&kept));
+            }
         },
         #[cfg(not(feature = "net"))]
-        SyncVaultAct::Connect(_) | SyncVaultAct::Disconnect => {
+        SyncVaultAct::Connect(_) | SyncVaultAct::Disconnect { .. } => {
             anyhow::bail!("the vault's store is reached over the network, which this build has not: datum.day connects it from Sync")
         }
     }
     Ok(())
+}
+
+/// The grant kept to the same store as `kept`, if any: one a vault.
+fn same(db: &Db, kept: &Value) -> Result<Option<Value>> {
+    let id = datum_core::db::vault_identity(kept);
+    let all = db.vault_stores()?;
+    Ok(all
+        .into_iter()
+        .find(|k| datum_core::db::vault_identity(k) == id))
+}
+
+/// The words `disconnect` names a grant by, the longest last: `dropbox`
+/// or its account id; a bucket, then with its prefix, then its endpoint
+/// too; a directory's path.
+fn handles(kept: &Value) -> Vec<String> {
+    let s = |k: &str| kept[k].as_str().unwrap_or_default().to_string();
+    match s("store").as_str() {
+        "s3" => {
+            let at = match s("prefix").as_str() {
+                "" => s("bucket"),
+                p => format!("{}/{p}", s("bucket")),
+            };
+            vec![s("bucket"), at.clone(), format!("{}/{at}", s("endpoint"))]
+        }
+        "dropbox" => vec!["dropbox".into(), s("account_id")],
+        _ => vec![s("path")],
+    }
+}
+
+/// The word `disconnect` names a grant by, its shortest.
+fn handle(kept: &Value) -> String {
+    handles(kept).swap_remove(0)
+}
+
+/// The grant `named` names, the one kept where it names none: a bare
+/// `disconnect` with several kept is refused, naming each (da_o0iyrnwl).
+fn which(db: &Db, named: Option<&str>) -> Result<Option<Value>> {
+    let all = db.vault_stores()?;
+    // Each by its shortest word no other vault kept shares (canary, #2670).
+    let words: Vec<String> = (all.iter().enumerate())
+        .map(|(i, k)| {
+            let mut hs = handles(k);
+            let theirs = |h: &String| {
+                (all.iter().enumerate()).any(|(j, o)| j != i && handles(o).contains(h))
+            };
+            let last = hs.pop().unwrap_or_default();
+            hs.into_iter().find(|h| !theirs(h)).unwrap_or(last)
+        })
+        .collect();
+    let Some(named) = named else {
+        ensure!(
+            all.len() <= 1,
+            "{} vaults are connected: name the one to disconnect, `datum sync vault disconnect <{}>`",
+            all.len(),
+            words.join("|")
+        );
+        return Ok(all.into_iter().next());
+    };
+    let found: Vec<Value> = (all.into_iter())
+        .filter(|k| handles(k).iter().any(|h| h == named))
+        .collect();
+    match found.len() {
+        1 => Ok(found.into_iter().next()),
+        0 => Err(anyhow!(
+            "no vault connected is {named}: {}",
+            words.join(", ")
+        )),
+        _ => {
+            let longest: Vec<String> = found.iter().filter_map(|k| handles(k).pop()).collect();
+            Err(anyhow!(
+                "{named} is {} vaults: name one, {}",
+                found.len(),
+                longest.join(" or ")
+            ))
+        }
+    }
 }
 
 /// Checks the folder `kept` reaches is its chain's vault, saying on stderr
@@ -364,6 +470,9 @@ fn said(kept: Option<&Value>) -> String {
             s("access_key_id")
         ));
     }
+    if s("store") == "local" {
+        words.push_str(&format!(" at {}", s("path")));
+    }
     if let Some(at) = k["connected"].as_str() {
         words.push_str(&format!(
             ", connected {}",
@@ -443,8 +552,8 @@ mod dropbox {
         store
             .list(None)
             .context("Dropbox gave a grant, and refused it the app folder")?;
-        let before = db.vault_store()?;
         let mut kept = grant.to_json();
+        let before = super::same(db, &kept)?;
         let names = match super::approve_pin(db, &mut kept, None)
             .and_then(|()| channel::names_key(db, &mut kept))
         {
@@ -492,14 +601,10 @@ mod dropbox {
         Ok(())
     }
 
-    /// End the grant at Dropbox, then forget it; kept if Dropbox could not
-    /// be told, so a try again can.
-    pub(super) fn disconnect(db: &Db) -> Result<()> {
-        let Some(kept) = db.vault_store()? else {
-            println!("no vault connected");
-            return Ok(());
-        };
-        let Some(grant) = Grant::from_json(&kept) else {
+    /// End the grant `kept` at Dropbox, then forget it; kept if Dropbox
+    /// could not be told, so a try again can.
+    pub(super) fn disconnect(db: &Db, kept: &Value) -> Result<()> {
+        let Some(grant) = Grant::from_json(kept) else {
             bail!(
                 "the vault kept is {}, which this datum does not reach",
                 kept["store"]
@@ -507,7 +612,7 @@ mod dropbox {
         };
         match DropboxStore::new(grant, Hosts::from_env()?).revoke() {
             Ok(()) | Err(VaultError::Revoked) => {
-                db.vault_store_forget()?;
+                db.vault_store_forget_one(kept)?;
                 println!("disconnected: the grant is ended at Dropbox and forgotten here. The vault's files stay in the app folder");
                 Ok(())
             }
@@ -572,7 +677,7 @@ pub(crate) mod s3 {
         store.list(None)?;
         super::approve_pin(db, kept, None)?;
         let names = channel::names_key(db, kept)?;
-        let before = db.vault_store()?;
+        let before = super::same(db, kept)?;
         db.vault_store_keep(kept)?;
         Ok((before, names))
     }
@@ -582,7 +687,7 @@ pub(crate) mod s3 {
         if let Ok(grant) = Grant::from_json(kept) {
             S3Store::new(grant).revoke()?;
         }
-        db.vault_store_forget()?;
+        db.vault_store_forget_one(kept)?;
         println!(
             "disconnected: the key {} is forgotten here. It goes on working at the provider until it is rotated there: delete it (R2: its API token; AWS: the IAM user's access key). The vault's files stay in the bucket",
             kept["access_key_id"].as_str().unwrap_or_default()
@@ -736,4 +841,26 @@ mod tests {
         channel::names_key(&db, &mut kept).unwrap();
         assert!(db.sync_chain().unwrap().vault_names_commit().is_some());
     }
+}
+
+/// Two S3 vaults in one bucket, under two prefixes: `disconnect <bucket>`
+/// names both and is refused naming each in full, which each then names
+/// alone (canary, #2670).
+#[test]
+fn disconnect_names_one_of_two_vaults_in_one_bucket() {
+    let db = Db::open_in_memory().unwrap();
+    let s3 = |prefix: &str| json!({"store": "s3", "endpoint": "https://e", "bucket": "b", "prefix": prefix});
+    db.vault_store_keep(&s3("x")).unwrap();
+    db.vault_store_keep(&s3("y")).unwrap();
+    assert_eq!(
+        db.vault_stores().unwrap().len(),
+        2,
+        "kept beside each other"
+    );
+    let e = which(&db, Some("b")).unwrap_err().to_string();
+    assert!(e.contains("https://e/b/x or https://e/b/y"), "{e}");
+    assert_eq!(which(&db, Some("b/y")).unwrap(), Some(s3("y")));
+    assert_eq!(which(&db, Some("https://e/b/x")).unwrap(), Some(s3("x")));
+    let bare = which(&db, None).unwrap_err().to_string();
+    assert!(bare.contains("<b/x|b/y>"), "{bare}");
 }

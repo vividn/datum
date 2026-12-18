@@ -239,8 +239,9 @@ refuses, loudly, a chain whose pin differs later, as when a full member's record
 before it. `sync vault disconnect` forgets it, so a person who wants the move connects again.
 
 `sync vault connect` (Dropbox, S3), `keep` (a directory, and datum.day's connect) take the names key from the
-chain and make none: a grant to another store than the pinned one is refused, on screen, in words naming both
-(another Dropbox account, another bucket). Where the chain has none yet, a full member's first connect, or first
+chain and make none: on a copy that is no full member, a grant to a store none of the chain's vaults is in is
+refused, on screen, in words naming them (another Dropbox account, another bucket); a full member's adds a vault
+(below). Where the chain has none yet, a full member's first connect, or first
 exchange, makes it and writes its records; any other copy waits for one, and says so, as does a copy the chain has
 sealed no key to yet, whatever key it holds: only its seal says the store the pin names. Two members' first
 connects at once each write one; the fold takes the earlier, and the copy that opened the other refuses the move,
@@ -255,6 +256,35 @@ The names key never rotates, and is sealed to every holder, filtered or not: so 
 nothing a filtered reader may not learn, and today's (the chain, an audience, an endpoint) do not. A future name
 that would takes a names key per audience instead (ístina's condition). It is never in the folder, a log, `sync
 status --json` or a backup's clear text.
+
+**Built (da_o0iyrnwl): more than one vault.** A chain may keep its ops in several stores at once, say a Dropbox and
+a bucket an agent reaches.
+
+- **Each vault its own names key.** A vault is a distinct pair of commitments, a names key and a store, in the order
+  the fold took them; the first is the pin, as before. One key a store and one store a key: the fold refuses a
+  record whose key is a vault's and whose store is not, or the other way about. So no two folders share a name, and
+  what a copy has read of one (`vault_seen`, by name) is never read as the other's; a pull forgets and reads again
+  only names under its own folder. The doors (§1.7, §1.8) are each vault's, put in its own folder.
+- **Adding one.** `sync vault connect` and `keep` add a grant to a store no vault of the chain is in, kept beside the
+  others (`_meta` `vault_more`, after the first's `vault_store`, one grant a vault, named by its store and never by
+  the device), and replace only the grant kept to the same store. On a full member this writes the new vault's
+  records, its key made fresh, an act as the first pin is: an admin approves it in a locked chain, `sync vault pin`
+  running over every grant. Any other copy is refused, naming the chain's vaults, and a copy holding a vault's
+  records it cannot open yet waits for that seal rather than add one beside it.
+- **Pushes and pulls go to every vault** this copy holds a grant for, one after another: no primary and no mirror,
+  each its own cursor. A vault that fails is said on the exchange's line and the others exchange still; the
+  exchange fails only when every vault failed.
+- **A restore, and a fresh copy, read every vault they reach**, in the order the grants were kept: any one
+  answering is enough. Two vaults never disagree: each op is judged by its signer, and what one lacks another's
+  bundles bring, so a vault behind is filled at the next push.
+- **Removing one** is a copy's: `sync vault disconnect <STORE>` (a bucket, `dropbox`, a path; bare with several
+  kept is refused, naming them) ends and forgets that grant alone. The chain's records stay, as records do; a vault
+  no copy keeps a grant to is reached by none.
+- **One vault alone is as before**: its records, pin, key, folder and grant are unchanged. A build from before
+  refuses a second vault's records as a store other than its pin, takes none of it, and goes on with the first; the
+  state hash a session verifies reads entries alone, so the two still verify, and no sync floor is raised.
+- **Not yet**: datum.day keeps and exchanges the first vault alone, and a device's `describe` says the first
+  grant's state; adding another there, and a row a vault in the device list, are a later bead's.
 
 **Built (da_v9x8za8k): datum.day's «Add Sync Vault».** Under the Sync widget's grid, while the page's database keeps
 no store, a third button beside «Add device» and «Integrate with AI» opens a modal (`layout/VaultSheet.svelte`) that
@@ -643,8 +673,9 @@ Two conditions come with it (ístina):
   the app in Dropbox's Connected apps, which ends every grant (§3.2), and every device Allows again.
 - **The store pin.** The first connect pins the store in the chain, built (da-jwhg0, §1.6) for every store: Dropbox's
   `account_id`, an S3 store's endpoint, bucket and prefix, a directory's path, committed to in the clear and sealed
-  as a value. Every later grant, a reconnect included, is refused, on screen, when its store differs: otherwise the vault moves to another
-  account's app folder and the old bundles stay behind. The account changes only by a move made as one (§5).
+  as a value. A later grant on a copy that is no full member, a reconnect included, is refused, on screen, when its store
+  is none of the chain's vaults': otherwise the vault moves to another account's app folder and the old bundles stay
+  behind. A full member's adds a vault beside it, moving none (§1.6, da_o0iyrnwl). The account changes only by a move made as one (§5).
 
 **Built: who holds a working grant, said by each device itself** (da_oi2rlnh0). A device's own `describe` carries
 `vault`: `{store, works, at}`, or null for no grant here, which `sync status --json` gives each member and datum.day's
@@ -963,7 +994,7 @@ A chain may hold another person's devices. Its vault is in the Dropbox of the me
   - A token pasted in from elsewhere: a grant enters the chain only from a member's own OAuth flow.
   - Moving a chain's vault by anyone but a holder device while one is a member, or, with none, by anyone but an
     admin (in an open chain, any member: §6.7), and moving it silently: a move is its own record, shown on every copy
-    that was a member then. A connect or reconnect from another account is refused (§3.3).
+    that was a member then. A connect or reconnect from another account adds a vault, never moves one (§1.6, §3.3).
 
 A vault for a chain with no admin is allowed, as Easy Sync is: an open chain's members already trust each other to
 admit.
