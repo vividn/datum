@@ -21,7 +21,7 @@
 import { derived, get, writable } from 'svelte/store';
 import { fieldPill, setFieldPill } from './bar.js';
 import { layout } from './layout/current.js';
-import { isPreview, modalPlace, openPlace } from './layout/shell.js';
+import { modalPlace, openPlace } from './layout/shell.js';
 import type { RunResult } from './run.js';
 import type { Example, Verb } from './track.js';
 
@@ -109,7 +109,8 @@ export async function openField(
 	const hosts = [...document.querySelectorAll(`.host[data-widget="${FIELD}"]`)];
 	if (hosts.some((host) => !host.closest('.tab-body.behind'))) return null;
 	await openPlace(FIELD);
-	if (get(modalPlace)?.name !== FIELD && !isPreview(FIELD)) return null;
+	// In the modal, or a tab on the bar (da_i6mpb36b: a place is kept there at once, no longer a preview).
+	if (!get(place).open) return null;
 	away.set(brought);
 	let answer!: (result: RunResult | null) => void;
 	const left = new Promise<RunResult | null>((resolve) => (answer = resolve));

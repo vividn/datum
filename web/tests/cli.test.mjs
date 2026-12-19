@@ -52,14 +52,9 @@ const apart = (earlier, later) => (seconds(later) - seconds(earlier) + 86400) % 
  * "underneath the logo … nice and bright", lined up with the input row.
  */
 /**
- * The bar's CLOCK — `.section.input`'s, not an entry's.
- *
- * The bar holds two `.stamp`s since da-ckw3 made its output section row one
- * of the history (vividn, 2026-09-21): the clock on the input row, and the
- * newest entry's own time under it. They are each right in their own
- * component; a selector that reaches into the bar has to say which it means.
+ * The CLOCK, under the brand in the root bar since da_i6mpb36b — not an entry's `.stamp`.
  */
-const promptClock = (page) => page.locator('.prompt-bar .section.input .stamp').innerText();
+const promptClock = (page) => page.locator('.root-bar .stamp').innerText();
 
 /** Every scrollback stamp, oldest first. */
 const stamps = (page) => page.locator('.cli .frame > .stamp').allInnerTexts();
@@ -71,7 +66,7 @@ const brightness = (css) => {
 };
 
 describe("the CLI widget's prompt, the bottom bar's", () => {
-	test('carries a clock, beside the logo and on the prompt’s line, that counts up', async () => {
+	test('has a clock, under the logo in the root bar, that counts up', async () => {
 		// The 12-hour reader again (da-6o81): a clock is exactly the thing
 		// that goes locale-shaped when nobody pins the locale in the test.
 		await withApp(
@@ -79,22 +74,15 @@ describe("the CLI widget's prompt, the bottom bar's", () => {
 				const first = await promptClock(page);
 				assert.match(first, HHMMSS, 'the prompt clock is not datum 24-hour HH:MM:SS');
 
-				// Left of the caret and past the brand, on the screen: da-ckw3
-				// put the mark, the clock, the `❯` and the box on ONE row.
+				// Under the brand, in the root bar's seat (da_i6mpb36b).
 				const seen = await page.evaluate(() => {
 					const box = (s) => document.querySelector(s).getBoundingClientRect();
-					return {
-						clockRight: box('.prompt-bar .section.input .stamp').right,
-						clockLeft: box('.prompt-bar .section.input .stamp').left,
-						caretLeft: box('.prompt-bar .line > .prompt').left,
-						brandRight: box('.prompt-bar .brand').right
-					};
+					return { clockTop: box('.root-bar .stamp').top, brandBottom: box('.root-bar .brand').bottom };
 				});
-				assert.ok(seen.clockRight <= seen.caretLeft, 'the clock is not left of the caret');
-				assert.ok(seen.clockLeft >= seen.brandRight - 1, 'the clock is not past the logo');
+				assert.ok(seen.clockTop >= seen.brandBottom - 1, 'the clock is not under the logo');
 
 				await page.waitForFunction(
-					(was) => document.querySelector('.prompt-bar .section.input .stamp')?.innerText !== was,
+					(was) => document.querySelector('.root-bar .stamp')?.innerText !== was,
 					first
 				);
 				const second = await promptClock(page);

@@ -619,120 +619,13 @@ describe('two pills on a phone', () => {
 	}
 });
 
-describe('a phone stacks the mark over the clock (da-ovdtt)', () => {
-	// vividn, 2026-09-28, from vremya's walk on a Pixel 7: side by side, the
-	// mark and the clock took about 40% of the bar, and with `occur tea
-	// amount=3 cups=1` composed only `[mount=3] [cups=1]` showed. So on a
-	// phone they share one column, the mark over the clock — and the mark
-	// stays, because it is the database switcher.
-	const PIXEL = { device: devices['Pixel 7'], prepare: withBar };
-
-	/**
-	 * The mark, the clock and where the box starts — and where the box
-	 * started when the two stood side by side, which is the same page with
-	 * the column taken back out of the row (`display: contents`, as a wide
-	 * screen has it).
-	 */
-	const measure = (page) =>
-		page.evaluate(async () => {
-			const box = (s) => document.querySelector(s).getBoundingClientRect();
-			const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-			const now = { mark: box('.prompt-bar .brand'), clock: box('.prompt-bar .section.input .stamp'), input: box('.prompt-bar .section.input'), field: box('.prompt-bar input').left };
-			const head = document.querySelector('.prompt-bar .head');
-			head.style.display = 'contents';
-			await frame();
-			const before = box('.prompt-bar input').left;
-			head.style.display = '';
-			await frame();
-			return { ...now, before };
-		});
-
-	test('at a Pixel 7 the clock sits under the mark, and the box starts further left', async () => {
-		await withApp(async (app) => {
-			const { mark, clock, input, field, before } = await measure(app.page);
-			assert.ok(Math.abs(mark.left - clock.left) <= 1, `the mark starts at ${mark.left}, the clock at ${clock.left}`);
-			assert.ok(clock.top >= mark.bottom - 1, `the clock starts at ${clock.top}, above the mark's foot at ${mark.bottom}`);
-			for (const [what, b] of [['the mark', mark], ['the clock', clock]])
-				assert.ok(b.top >= input.top - 1 && b.bottom <= input.bottom + 1, `${what} is ${b.top}–${b.bottom}, the input row ${input.top}–${input.bottom}`);
-			assert.ok(field < before - 40, `the box starts at ${field}, side by side it started at ${before}`);
-			assert.deepEqual(app.errors, []);
-		}, PIXEL);
-	});
-
-	test('at a Pixel 7 a tap on the mark still opens the databases', async () => {
-		await withApp(async (app) => {
-			const { page } = app;
-			await page.locator(`${BAR} .brand`).tap();
-			await page.locator('[role="menu"][aria-label="databases"]').waitFor();
-			assert.deepEqual(app.errors, []);
-		}, PIXEL);
-	});
-
-	// da-olnyy, vividn on an iPhone SE, 2026-12-02: «on smaller screens let's
-	// put the clock underneath the db picker». The rule is a measure: the two
-	// stack wherever side by side they would take more than a third of the
-	// bar. da-oe82w: measured on the bar, not read off the viewport, so a
-	// browser that draws the two wider for its viewport (Firefox for Android)
-	// stacks too. Side by side is measured with the bar's `stacked` taken
-	// off, in the same frame.
-	/** Whether the two stand stacked, and what side by side they take of the row. */
-	const stacking = (page) =>
-		page.evaluate(
-			() =>
-				new Promise((done) =>
-					requestAnimationFrame(() =>
-						requestAnimationFrame(() => {
-							const box = (s) => document.querySelector(s).getBoundingClientRect();
-							const bar = document.querySelector('.prompt-bar');
-							const at = () => ({ mark: box('.prompt-bar .brand-block'), clock: box('.prompt-bar .section.input .stamp'), row: box('.prompt-bar .section.input') });
-							const now = at();
-							const was = bar.classList.contains('stacked');
-							bar.classList.remove('stacked');
-							const beside = at();
-							bar.classList.toggle('stacked', was);
-							done({
-								stacked: now.clock.top >= now.mark.bottom - 1,
-								take: Math.max(beside.mark.right, beside.clock.right) - beside.row.left,
-								width: beside.row.width
-							});
-						})
-					)
-				)
-		);
-
-	test('they stack exactly where side by side would take more than a third of the bar', async () => {
-		await withApp(async ({ page }) => {
-			const seen = new Set();
-			for (const width of [1280, 700, 540, 520, 500, 450, 390, 375, 320]) {
-				await page.setViewportSize({ width, height: 720 });
-				const { stacked, take, width: row } = await stacking(page);
-				assert.equal(stacked, take > row / 3, `at ${width}px side by side they take ${take}px of ${row}, and stacked is ${stacked}`);
-				seen.add(stacked);
-			}
-			assert.equal(seen.size, 2, 'the widths reached both sides of the rule');
-		}, { viewport: { width: 540, height: 720 }, device: { isMobile: true, hasTouch: true }, prepare: withBar });
-	});
-
-	// Firefox for Android's case without its viewport: a screen wide enough to
-	// put them beside at the usual size stacks them once its type is larger,
-	// which no viewport breakpoint reads.
-	test('a wide screen stacks them once its type is large, and keeps them beside at the usual size', async () => {
-		await withApp(async ({ page }) => {
-			const usual = await stacking(page);
-			assert.equal(usual.stacked, false, `at the usual size they take ${usual.take}px of ${usual.width}`);
-			await page.evaluate(() => (document.documentElement.style.fontSize = '150%'));
-			const large = await stacking(page);
-			assert.ok(large.take > large.width / 3, `at 150% they would take ${large.take}px of ${large.width}`);
-			assert.equal(large.stacked, true, 'at 150% they stack');
-			await page.evaluate(() => (document.documentElement.style.fontSize = ''));
-			assert.equal((await stacking(page)).stacked, false, 'back at the usual size they stand beside again');
-		}, { viewport: { width: 700, height: 720 }, device: { isMobile: true, hasTouch: true }, prepare: withBar });
-	});
-
+// da_i6mpb36b: the mark and the clock left the input row for the root bar's middle (da-ovdtt's stacking went with
+// them), so the box has the row from its left edge, and the two stand one over the other in the seat.
+describe('the mark and the clock, in the root bar', () => {
 	// The phone it was seen on, in both engines where each launches: CI has
 	// chromium alone, and WebKit is the nearest a test gets to iOS Safari.
 	for (const engine of [chromium, webkit]) {
-		test(`at an iPhone SE (375×667, ${engine.name()}) the mark stands over the clock, and nothing overlaps or clips`, async (t) => {
+		test(`at an iPhone SE (375×667, ${engine.name()}) the mark stands over the clock in the seat, nothing clipped, and the ❯ starts the row`, async (t) => {
 			try {
 				await (await engine.launch()).close();
 			} catch {
@@ -740,68 +633,29 @@ describe('a phone stacks the mark over the clock (da-ovdtt)', () => {
 			}
 			await withApp(async (app) => {
 				const { page } = app;
-				const { mark, clock, input, field, before } = await measure(page);
-				const caret = await page.evaluate(() => document.querySelector('.prompt-bar .line > .prompt').getBoundingClientRect().left);
-				const clipped = await page.evaluate(() =>
-					['.prompt-bar .brand .name', '.prompt-bar .section.input .stamp']
-						.map((s) => document.querySelector(s))
-						.filter((e) => e.scrollWidth > e.clientWidth + 1)
-						.map((e) => e.className)
-				);
-				assert.ok(clock.top >= mark.bottom - 1, `the clock starts at ${clock.top}, above the mark's foot at ${mark.bottom}`);
-				for (const [what, b] of [['the mark', mark], ['the clock', clock]]) {
-					assert.ok(b.top >= input.top - 1 && b.bottom <= input.bottom + 1, `${what} is ${b.top}–${b.bottom}, the input row ${input.top}–${input.bottom}`);
-					assert.ok(b.left >= input.left && b.right <= caret + 1, `${what} is ${b.left}–${b.right}, the ❯ starts at ${caret}`);
-				}
-				assert.deepEqual(clipped, []);
-				assert.ok(field < before - 40, `the box starts at ${field}, side by side it started at ${before}`);
+				const got = await page.evaluate(() => {
+					const box = (s) => document.querySelector(s).getBoundingClientRect();
+					return {
+						mark: box('.root-bar .brand'),
+						clock: box('.root-bar .stamp'),
+						seat: box('.root-bar .seat'),
+						row: box('.prompt-bar .section.input').left,
+						caret: box('.prompt-bar .line > .prompt').left,
+						reads: document.querySelector('.root-bar .stamp').textContent,
+						clipped: ['.root-bar .brand .name', '.root-bar .stamp'].map((s) => document.querySelector(s)).filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className)
+					};
+				});
+				assert.match(got.reads, /^\d\d:\d\d:\d\d$/, `the clock reads ${got.reads}`);
+				assert.ok(got.clock.top >= got.mark.bottom - 1, `the clock starts at ${got.clock.top}, above the mark's foot at ${got.mark.bottom}`);
+				for (const [what, b] of [['the mark', got.mark], ['the clock', got.clock]])
+					assert.ok(b.left >= got.seat.left && b.right <= got.seat.right + 1, `${what} is ${b.left}–${b.right}, the seat ${got.seat.left}–${got.seat.right}`);
+				assert.deepEqual(got.clipped, []);
+				assert.ok(got.caret - got.row < 40, `the ❯ starts at ${got.caret}, the row at ${got.row}`);
+				await page.locator('.root-bar .brand').tap();
+				await page.locator('[role="menu"][aria-label="databases"]').waitFor();
 				assert.deepEqual(app.errors, []);
 			}, { engine: engine === webkit ? webkit : undefined, device: devices['iPhone SE (3rd gen)'], prepare: withBar });
 		});
 	}
-
-	// The control: a wide screen was side by side and still is.
-	test('a desktop is unchanged: the box starts where it did', async () => {
-		await desktop(async (app) => {
-			const { mark, clock, field, before } = await measure(app.page);
-			assert.ok(clock.left >= mark.right - 1, `the clock starts at ${clock.left}, inside the mark ending at ${mark.right}`);
-			assert.equal(field, before);
-			assert.deepEqual(app.errors, []);
-		});
-	});
 });
 
-describe('the clock', () => {
-	// It was UNDER the logo while the bar was two tiers with the mark
-	// spanning both (da-xfa4). da-ckw3 put the four things of the input on
-	// ONE row, so the claim moves with it: the clock is BESIDE the mark, on
-	// the row, and still on the box's own line.
-	test('is beside the logo, on the input row’s line', async () => {
-		await desktop(async (app) => {
-			const { page } = app;
-			const boxes = await page.evaluate(() => {
-				const rect = (s) => {
-					const r = document.querySelector(s).getBoundingClientRect();
-					return { top: r.top, bottom: r.bottom, left: r.left, mid: r.top + r.height / 2 };
-				};
-				return {
-					brand: rect('.prompt-bar .brand'),
-					stamp: rect('.prompt-bar .section.input .stamp'),
-					input: rect('.prompt-bar input'),
-					clock: document.querySelector('.prompt-bar .section.input .stamp').textContent
-				};
-			});
-			assert.match(boxes.clock, /^\d\d:\d\d:\d\d$/, `the clock reads ${boxes.clock}`);
-			assert.ok(boxes.stamp.left > boxes.brand.left, 'the clock is not past the logo');
-			assert.ok(
-				Math.abs(boxes.stamp.mid - boxes.brand.mid) < 6,
-				`the clock's middle at ${boxes.stamp.mid}, the mark's at ${boxes.brand.mid} — not one row`
-			);
-			assert.ok(
-				Math.abs(boxes.stamp.mid - boxes.input.mid) < 12,
-				`the clock's middle at ${boxes.stamp.mid}, the prompt's at ${boxes.input.mid}`
-			);
-			assert.deepEqual(app.errors, []);
-		});
-	});
-});

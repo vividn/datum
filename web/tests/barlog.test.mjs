@@ -36,7 +36,7 @@ import { swipe, withBar } from './support/layout.mjs';
 // asserted is the POINTER contract the bar listens on — down, a run of
 // moves, up — and a test that sent two events could not tell a threshold
 // that works from one that never fires. With one stamp, so no speed.
-import { dragOn as dragBy, unfold } from './support/bar.mjs';
+import { bareInput, dragOn as dragBy, unfold } from './support/bar.mjs';
 
 before(startApp);
 after(stopApp);
@@ -485,7 +485,7 @@ describe('the bar is the way in', () => {
 
 	// da-mcvmi: Chromium takes a mouse's press inside a text selection as a drag of the selection
 	// (`dragstart`, then `pointercancel` before the grip's threshold), so the page cancels every `dragstart`.
-	test('a text selection over the bar takes no drag of its own: a mouse dragging the clock up still opens the bar', async () => {
+	test('a text selection over the bar takes no drag of its own: a mouse dragging the input row up still opens the bar', async () => {
 		await desktop(async (app) => {
 			const { page } = app;
 			await shut(page);
@@ -493,8 +493,7 @@ describe('the bar is the way in', () => {
 			const selected = await page.evaluate(() => (getSelection().selectAllChildren(document.body), getSelection().type));
 			assert.equal(selected, 'Range');
 			try {
-				const box = await page.locator(`${BAR} .clock`).boundingBox();
-				const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+				const from = await bareInput(page);
 				await page.mouse.move(from.x, from.y);
 				await page.mouse.down();
 				await page.mouse.move(from.x, from.y - 200, { steps: 40 });
@@ -786,7 +785,7 @@ describe('down there it is still the bar', () => {
 				'a tap on the box did not focus it'
 			);
 
-			await page.locator(`${BAR} .brand`).click();
+			await page.locator('.root-bar .brand').click();
 			await page.locator('[role="menu"][aria-label="databases"]').waitFor();
 			await page.keyboard.press('Escape');
 			await page.locator('[role="menu"][aria-label="databases"]').waitFor({ state: 'detached' });

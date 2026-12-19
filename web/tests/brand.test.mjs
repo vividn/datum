@@ -42,7 +42,7 @@ after(stopApp);
 const plain = sharedApp();
 const phone = sharedApp({ viewport: { width: 390, height: 640 } });
 
-const BRAND = '.prompt-bar .brand';
+const BRAND = '.root-bar .brand';
 const MENU = '[role="menu"][aria-label="databases"]';
 
 /** Open the logo's menu and return its items: label and whether it is the page's. */
@@ -190,17 +190,17 @@ describe('the logo', () => {
 		}, { query: '?db=finance', reducedMotion: 'reduce' });
 	});
 
-	test('a long name steps its type down, then ellipsizes — and costs the prompt nothing', async (t) => {
+	test('a long name steps its type down, then ellipsizes — and costs the tabs beside it nothing', async (t) => {
 		const LONG = 'household-accounts-2026';
 		const measure = (page) =>
 			page.evaluate(() => {
 				const box = (s) => document.querySelector(s).getBoundingClientRect();
-				const [mark, block, prompt] = [box('.prompt-bar .brand'), box('.prompt-bar .brand-block'), box('.prompt-bar .prompt')];
+				const [mark, block, prompt] = [box('.root-bar .brand'), box('.root-bar .brand-block'), box('.root-bar [role="tab"]')];
 				return {
 					inside: mark.left >= block.left - 0.5 && mark.right <= block.right + 0.5,
 					height: mark.height,
 					prompt: prompt.width,
-					size: parseFloat(getComputedStyle(document.querySelector('.prompt-bar .brand')).fontSize)
+					size: parseFloat(getComputedStyle(document.querySelector('.root-bar .brand')).fontSize)
 				};
 			});
 		for (const viewport of [{ width: 1280, height: 900 }, { width: 412, height: 563 }]) {
@@ -215,7 +215,7 @@ describe('the logo', () => {
 						assert.ok(long.size < short.size, 'a long name is drawn as large as a short one');
 						assert.ok(
 							long.prompt >= short.prompt - 1,
-							`the prompt lost ${short.prompt - long.prompt}px to the name`
+							`a tab lost ${short.prompt - long.prompt}px to the name`
 						);
 						// Cut on screen, whole where it is read.
 						assert.ok(
@@ -683,7 +683,7 @@ describe('the beta mark', () => {
 	test('datum wears Gemunu Libre, and the tab names and More do not', async () => {
 		await withApp(async ({ page }) => {
 			const faces = await page.evaluate(() =>
-				['.top-bar .brand .word', '.root-bar .tab .word', '.root-bar .more .word'].map((s) => {
+				['.top-bar .brand .word', '.root-bar .tab .word', '.root-bar .empty .word'].map((s) => {
 					const el = document.querySelector(s);
 					return el && getComputedStyle(el).fontFamily;
 				})

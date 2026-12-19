@@ -120,7 +120,7 @@ const exactly = (label) =>
 	new RegExp(`^\\s*✓?\\s*${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`);
 
 /** The root bar's More — the `+` until da_ny50xf4t, a menu of layouts since da_fm0azkyp. */
-const add = (page) => page.locator('.root-bar button.more');
+const add = (page) => page.locator('.root-bar button.swap');
 
 /** Open More and pick the row `label`, layout `name`: a place, on the bar until it is left (da_ny50xf4t). */
 async function pick(page, label, name = label) {
@@ -260,7 +260,7 @@ const receipt = (page) => page.locator('.prompt-bar .group:last-child .doc .rece
 const rawResult = (page) => page.locator('.prompt-bar .group:last-child .raw');
 
 describe('the shell', () => {
-	test('the top bar; the root bar shows day active; the bottom bar has the brand, the prompt, an empty result area', async () => {
+	test('the top bar; the root bar shows day active and the brand; the bottom bar has the prompt, an empty result area', async () => {
 		await shared.solo(async ({ page, errors }) => {
 			// One header, the top bar (da_ny50xf4t): the brand, the beta badge, the (?) and the status.
 			assert.deepEqual(await page.locator('header').evaluateAll((all) => all.map((h) => h.className.split(' ')[0])), ['top-bar']);
@@ -274,7 +274,9 @@ describe('the shell', () => {
 			// on the default database, which is called `datum`. The `beta`
 			// mark went up to the root bar (da-y992), onto the gear (da-eue7y),
 			// and is the top bar's badge now (da_ny50xf4t).
-			assert.equal(await bar.locator('.brand').innerText(), 'datum');
+			// In the root bar's middle since da_i6mpb36b, not the bottom bar.
+			assert.equal(await page.locator('.root-bar .brand').innerText(), 'datum');
+			assert.equal(await bar.locator('.brand').count(), 0, 'the brand is still in the bottom bar');
 			assert.equal(await page.locator('.top-bar .brand .beta').evaluate((el) => el.textContent), 'beta');
 			assert.equal(await bar.locator('.tag').count(), 0, 'the beta mark is still on the bottom bar');
 			assert.equal(await bar.locator('input').count(), 1);
@@ -303,55 +305,51 @@ describe('the shell', () => {
 			// patch 0 where a shallow CI checkout cannot count (da-5172a, da-cv118).
 			assert.match(settings.facts[0], /^\d+\.\d+\.\d+-beta · ([0-9a-f]{7}\+?|unknown)$/);
 			assert.match(settings.facts[1], /^datum\.day is early software\./);
-			// Settings is a place: left, once it has slid in, it stays, italic at the end (da_1519fev6).
+			// Settings is a place: left, once it has slid in, it stays in its place on the bar (da_i6mpb36b).
 			await landed(page, 'settings');
 			await rootTab(page, 'main').click();
 			await until(() => activeRootTab(page), (t) => t === 'main');
 			assert.deepEqual(await rootTabs(page), ['main', 'settings']);
 			// The acts are in the active tab's own menu, no icon row.
 			assert.equal(await page.locator('.root-bar .act').count(), 0, 'the icon row is still there');
-			// The tab's own menu in normal mode: Modify layout and Close alone (da_xn5ocdjl).
+			// The tab's own menu in normal mode: Modify layout and Choose layout (da_i6mpb36b).
 			assert.deepEqual(
 				(await rootItems(page)).map((i) => i.label),
-				['Modify layout', '× Close']
+				['Modify layout', 'Choose layout']
 			);
-			// Modify mode's: what is DONE to the page, Close last and wearing its
-			// × (da-ygc9); the ways out are the tab's ↺ and ✓ (da-00c29). The
-			// arrows read in vim order.
+			// Modify mode's: what is DONE to the page, no Close tab, the bar being six (da_i6mpb36b); the ways out
+			// are the tab's ↺ and ✓ (da-00c29). The arrows read in vim order.
 			assert.deepEqual(
 				(await rootManageItems(page)).map((i) => i.label),
-				['Change Widget', 'Split ← ↓ ↑ →', 'Taller than the screen', '× Close tab']
+				['Change Widget', 'Split ← ↓ ↑ →', 'Taller than the screen']
 			);
 			assert.deepEqual(errors, []);
 		});
 	});
 
-	test('More is a menu above it of the layouts not on the bar, each with its icon, no widget; cli opens a place; kept, a reload keeps it, another device starts fresh', async () => {
+	test('the «…» is a menu of the layouts not on the bar, each with its icon, no widget; cli takes a place, kept, a reload keeps it, another device starts fresh', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
 			assert.deepEqual(await offered(page), [...SHIPPED, 'New layout']);
-			// Right above More, each layout row wearing its icon; no chooser sheet.
+			// Each layout row wearing its icon; no chooser sheet.
 			await add(page).click();
 			const menu = page.locator('[role="menu"]');
 			await menu.waitFor();
-			const [over, under] = [await menu.boundingBox(), await add(page).boundingBox()];
-			assert.ok(over.y + over.height <= under.y + 1, `the menu is not above More: ${JSON.stringify({ over, under })}`);
-			assert.equal(await chooser(page).count(), 0, 'More opened the chooser');
+			assert.equal(await chooser(page).count(), 0, 'the «…» opened the chooser sheet');
 			assert.equal(await menu.locator('[role="menuitem"]:has(svg.icon)').count(), SHIPPED.length);
 			await page.keyboard.press('Escape');
 
 			await pick(page, 'cli');
 			assert.deepEqual(await rootTabs(page), ['main', 'cli']);
 			assert.equal(await activeRootTab(page), 'cli');
-			assert.equal(await page.locator('.root-bar [role="tab"][data-layout="cli"].preview').count(), 1, 'cli is no preview');
+			assert.equal(await page.locator('.root-bar [role="tab"][data-layout="cli"].preview').count(), 0, 'cli is a preview');
 			assert.deepEqual(await titles(page), ['cli']);
 			// On the bar, it is not offered.
 			assert.deepEqual(await offered(page), [...SHIPPED.filter((n) => n !== 'cli'), 'New layout']);
 			// Two root tabs are the root bar's alone: the root pane draws no strip of its own.
 			assert.equal(await page.locator('section.root > .titlebar').count(), 0, 'the root drew a second strip');
 
-			// A place until a tap on it in front keeps it (da_ny50xf4t, da_1519fev6).
-			await keepRoot(page);
+			// Kept at once (da_i6mpb36b).
 			await app.reload();
 			assert.deepEqual(await rootTabs(page), ['main', 'cli']);
 			assert.equal(await activeRootTab(page), 'cli');
@@ -1313,32 +1311,24 @@ describe('on a phone', () => {
 			assert.ok(past.width >= 24, `the room past a pill is ${past.width}px wide`);
 			await page.evaluate(() => window.datum.bar.removePill('when'));
 
-			// Six through the shell's own door in one go rather than six trips
-			// through More, each drawing a widget the next hides: what this
-			// reads is the strip holding eight, not how they came. The last
-			// through More, so its menu is still driven at phone width
-			// (canary-deepseek-v4-pro on PR #239); dayview's word is its own
-			// since Analyze is `analyze` (da_xz5pu22k).
+			// Six through the shell's own door, the last through the «…», so its menu is still driven at phone
+			// width (canary-deepseek-v4-pro on PR #239): the bar shows six whatever is opened (da_i6mpb36b).
 			const names = ['nowview', 'tail', 'stats', 'custom', 'cli', 'fields'];
-			await page.evaluate((all) => Promise.all(all.map((n) => window.datum.shell.open(n))), names);
-			await until(() => rootTabs(page), (t) => names.every((n) => t.includes(n)));
+			for (const n of names) await page.evaluate((n) => window.datum.shell.open(n), n);
 			await pick(page, 'dayview');
 			await until(() => rootTabs(page), (t) => t.includes('dayview'));
 			await app.idle();
 			const row = await page.locator('.root-bar').evaluate((el) => {
-				const strip = el.querySelector('.tabs');
 				const box = (s) => el.querySelector(s).getBoundingClientRect();
 				return {
 					height: el.getBoundingClientRect().height,
-					scrolls: strip.scrollWidth > strip.clientWidth,
 					tabs: [...el.querySelectorAll('[role="tab"]')].map((t) => Math.round(t.getBoundingClientRect().top)),
-					// More stays on screen whatever the strip holds.
-					acts: [box('button.more').right],
+					acts: [box('button.swap').right, ...[...el.querySelectorAll('[role="tab"]')].map((t) => t.getBoundingClientRect().right)],
 					top: el.getBoundingClientRect().top,
 					screen: document.documentElement.clientWidth
 				};
 			});
-			assert.ok(row.scrolls, 'eight tabs did not overflow a phone');
+			assert.equal(row.tabs.length, 6, `the bar holds ${row.tabs.length}`);
 			assert.equal(new Set(row.tabs).size, 1, `the tabs wrapped: ${JSON.stringify(row.tabs)}`);
 			// One row of destinations, an icon over a word, at the foot under the bottom bar (da_ny50xf4t), half as tall
 			// again as it was (da_fnhwvum4: 57px to 85px).

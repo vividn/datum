@@ -110,7 +110,7 @@ describe('the menu the title opens', () => {
 	// and after anything a root adds of its own — in BOTH menus, since one
 	// builder makes them (`menu.ts`). The × is decoration, so the item's
 	// name is still its label alone and the keyboard still finds it there.
-	test('Close is the last item of either layout-mode menu, and wears an ×', async () => {
+	test('Close is the last item of a pane’s layout-mode menu, and wears an ×; the root’s has none', async () => {
 		await shared.solo(async ({ page }) => {
 			await enterLayoutMode(page);
 			await menuButton(page, 'tail').click();
@@ -122,15 +122,14 @@ describe('the menu the title opens', () => {
 			await page.keyboard.press('Escape');
 			await page.locator('[role="menu"]').waitFor({ state: 'detached' });
 
-			// The root's layout-mode menu ends on Close too, and so does its
-			// normal-mode one since da-bfqw4 (vividn: «x Close» last).
+			// The root's menus have no Close: the bar is six, and a tab is swapped (da_i6mpb36b).
 			await rootMenuButton(page).click();
-			assert.equal((await menuLines(page)).at(-1), '× Close tab');
+			assert.ok(!(await menuLines(page)).some((l) => /Close/.test(l)), 'the root’s layout-mode menu closes a tab');
 			await page.keyboard.press('Escape');
 			await page.locator('[role="menu"]').waitFor({ state: 'detached' });
 			await leaveLayoutMode(page);
 			await rootMenuButton(page).click();
-			assert.equal((await menuLines(page)).at(-1), '× Close');
+			assert.ok(!(await menuLines(page)).some((l) => /Close/.test(l)), 'the root’s menu closes a tab');
 			await page.keyboard.press('Escape');
 		});
 	});
@@ -482,21 +481,6 @@ describe('the menu the title opens', () => {
 		}, ONE_PANE);
 	});
 
-	test('Close tab is disabled on the last root tab', async () => {
-		await shared.solo(async ({ page }) => {
-			// The root's tabs are the root bar's (da-0a5o), and the last
-			// of them cannot be closed from the layout-mode menu that holds Close.
-			await enterLayoutMode(page);
-			await rootMenuButton(page).click();
-			// Named by the label alone: the × is decoration, `aria-hidden`.
-			const close = page.getByRole('menuitem', { name: 'Close tab', exact: true });
-			assert.equal(await close.isDisabled(), true);
-			// Disabled, it keeps both its glyph and its place (da-ygc9).
-			assert.equal((await menuLines(page)).at(-1), '× Close tab');
-			await page.keyboard.press('Escape');
-		}, ONE_PANE);
-	});
-
 	test('closing panes unnests their split', async () => {
 		await shared.solo(async ({ page }) => {
 			await manage(page, 'custom', 'Close pane');
@@ -540,12 +524,12 @@ describe("the root bar's menu", () => {
 			assert.equal(await name.innerText(), 'main');
 			assert.equal(await name.getAttribute('aria-haspopup'), 'menu');
 			assert.equal(await name.getAttribute('title'), 'layout menu');
-			// The name and More (a menu of layouts since da_fm0azkyp) are the bar's menus: the old … badge is gone.
-			assert.equal(await page.locator('.root-bar [aria-haspopup="menu"]:not(.more)').count(), 1, 'the … badge is still there');
+			// The open tab is the one tab that is a menu.
+			assert.equal(await page.locator('.root-bar [role="tab"][aria-haspopup="menu"]').count(), 1, 'one tab is a menu');
 			await name.click();
 			assert.match(await page.locator('[role="menu"]').getAttribute('aria-label'), /\bmain\b/);
 			// Change Widget is layout mode's (da-z8klv, da-vvcxc); in normal
-			// mode the tab's own menu is Modify layout and Close (da_xn5ocdjl).
+			// mode the tab's own menu is Modify layout and Choose layout (da_i6mpb36b).
 			assert.equal((await menuLines(page))[0], 'Modify layout');
 			await page.keyboard.press('Escape');
 		});
@@ -590,7 +574,7 @@ describe("the root bar's menu", () => {
 			assert.deepEqual(paneManage, ['Change Widget', 'Split ← ↓ ↑ →', NO_BREAK, NO_OPTIONS, CLOSE]);
 			const rootManage = await linesOf(page, () => rootMenuButton(page).click());
 			const done = paneManage.filter((l) => l !== NO_BREAK && l !== NO_OPTIONS && l !== CLOSE);
-			assert.deepEqual(rootManage, [...done, ...ROOT_ONLY, CLOSE]);
+			assert.deepEqual(rootManage, [...done, ...ROOT_ONLY]);
 
 			// What the tab IS: what it shows and what it is saved as, under
 			// `Widget options` (da_vmp1152r).
@@ -603,10 +587,10 @@ describe("the root bar's menu", () => {
 				'Reset layout',
 				'Save layout as'
 			]);
-			// The root tab's own menu is no longer the pane's (da-bfqw4): Modify layout and Close (da_xn5ocdjl).
+			// The root tab's own menu is no longer the pane's (da-bfqw4): Modify layout and Choose layout (da_i6mpb36b).
 			await page.locator('nav.root-bar[aria-busy="false"]').waitFor();
 			const rootLines = await linesOf(page, () => rootMenuButton(page).click());
-			assert.deepEqual(rootLines, ['Modify layout', '× Close']);
+			assert.deepEqual(rootLines, ['Modify layout', 'Choose layout']);
 		}, DESKTOP);
 	});
 

@@ -7,29 +7,35 @@
 	with the wider icon based tabs it will be nicer and more intuitive». A first visit's are Home, Fields,
 	Collect, Analyze and Sync (`DESTINATIONS`, icons.ts); a device's own tabs stay, each a destination.
 
-	MORE is always last, outside the strip that scrolls: a menu right above it (da_fm0azkyp) of every layout
-	not on the bar, each its icon and name — settings, docs, backups, the CLI, the person's own — and «+ New
-	layout»; no single widget (Change Widget is the chooser's, da-uyx1). What it opens is a PLACE (shell.ts):
-	last on the bar, in italics, one at a time, staying when left, and tapping it in front keeps it there
-	(da_1519fev6, as VS Code keeps a preview); a tap on it kept opens its menu. vividn: «When you open one that is not on the bottom bar, tapping it again opens the
-	menu, and one of the options is "keep on bottom", after which it stays / if there are enough on the
-	bottom eventually it starts scrolling, the last is always "more"».
+	THE FIRST TABS THAT FIT, THE BRAND AMONG THEM (da_i6mpb36b, vividn, 2026-12-19: «moving the "datum" db selector
+	and clock down into the tab bar on the bottom. In the center … we have the tab buttons be exactly 6 … the last tab
+	button, has a 1/3 section top with ... on it, that let's you easily select which tab goes on the 6 button.
+	Similarly, if something else opens a tab (like docs) it appears here as the 6th button», and later: «maybe
+	leaving the number dynamic based on screen size is a good idea in general»). The tabs are one ordered list, and
+	the bar shows its first `places`: on a phone `BAR_TABS`, half, the seat (the database's name over the clock), half;
+	on a wide screen the rail, the seat at its top («the tab bar goes over to the left. Let's put the logo and time at
+	the top above the tabs»), as many as fit. The last place is a SLOT: its «…» opens the chooser of every layout not
+	on the bar, the list's own past it first, and «+ New layout», and a pick replaces it; whatever opens a layout from
+	elsewhere lands there too (`swapIn`, shell.ts). A resize changes only how many show. A bar short of its places
+	draws each place left as the chooser. Where they are too narrow for words, each is its icon alone («drop to just
+	icons at some point»). This replaced More, the places kept on the bar and the scrolling strip (da_fm0azkyp,
+	da_1519fev6).
 
 	It is the pane title bar, formatted as a bar of the page (da-wjob): the ACTIVE tab is the button of
 	the same `PaneMenu` a pane's title opens, from the same builder (`menu.ts`); an inactive tab just
 	switches, and the arrow keys walk them. In normal mode its menu is the tab's own (da-bfqw4, `tabItems`):
-	«Modify layout» and «Close» alone (da_xn5ocdjl); the rest is modify mode's toolbar, choosing another More's.
+	«Modify layout» and «Choose layout», the chooser for that tab (da_i6mpb36b); the rest is modify mode's toolbar.
 
 	MODIFY MODE (da-vvcxc, `mode.ts`) is entered HERE: a long press on the open tab let go where it was,
 	its context menu — a right click, the menu key, Shift+F10 — or its menu's «Modify layout»; a preview is kept first
 	(da_1519fev6), never modified while still one. The bar is hatched
-	in the accent, the tab being modified wears ↺ and ✓ either side (da-00c29), the other tabs and More are
+	in the accent, the tab being modified wears ↺ and ✓ either side (da-00c29), the other tabs are
 	dimmed and only drag, and the open tab opens `Change Widget`, `Split` (at the root a side of the whole
-	layout, `addEdge`, da-a642), «Taller than the screen» (da-py6pl) and `Close tab`.
+	layout, `addEdge`, da-a642) and «Taller than the screen» (da-py6pl).
 
 	A root tab is one COPY of its layout and has no privilege over a copy nested in a pane (da-crp5): the
-	acts ask by the copy's TAB ID. A PREVIEW (da-xamd), and a place, is drawn in italics, and a tap on it in
-	front keeps it (a save, for a link's preview). A tab DRAGGED along the bar moves there
+	acts ask by the copy's TAB ID. A PREVIEW (da-xamd), a link's or a new layout's, is drawn in italics, and a
+	tap on it in front keeps it (a save). A tab DRAGGED along the bar moves there
 	(da-w19ny, `reorder.ts`), down the rail too.
 
 	THE TOP BAR, over the page: at its left «datum [beta]» over its version, and «? help» beside
@@ -56,7 +62,9 @@
 	import { updated } from '$app/state';
 	import { fillTab, savedLayouts } from './chooser.js';
 	import { apply, editing, layout, loaded } from './current.js';
-	import { CHANGE, CLOSE, aimed, helpItems, tabItems, type Item } from './menu.js';
+	import { CHANGE, aimed, helpItems, tabItems, type Item } from './menu.js';
+	import Brand from '#lib/Brand.svelte';
+	import { clockSecondsLabel, now } from '#lib/clock.ts';
 	import { accept, discard, enter, exits, onKey as onModeKey } from './mode.js';
 	import { offers, widgetOptions } from './options.js';
 	import { keyOf, session } from './session.js';
@@ -65,7 +73,7 @@
 	import { DESTINATIONS, ICONS, SHIPPED, iconOf } from './icons.js';
 	import { labelOf } from './registry.js';
 	import { kitOf, type LayoutListing } from './store.js';
-	import { activate, close, holdsWidget, keepTab, modified, openBlank, openPlace, previews, resetLayout, resetWidget, save, saveAs, shippedTree, showVersion, syncLayout, synced, taken, versions } from './shell.js';
+	import { BAR_TABS, activate, chooseInto, holdsWidget, keepTab, modified, openBlank, previews, resetLayout, resetWidget, room, save, saveAs, shippedTree, showVersion, syncLayout, synced, taken, versions } from './shell.js';
 	import { reorders } from './reorder.js';
 	import { addEdge, moveTab, setRootKey, setTall } from './tree.js';
 	import type { BarEdge, Tab } from './types.js';
@@ -76,11 +84,58 @@
 	let error = $state('');
 	/** A wide screen, where the destinations are a rail down the side rather than a bar at the foot. */
 	const wide = new MediaQuery(`(min-width: ${PHONE_WIDTH + 1}px)`);
+	/**
+	 * Where the six and the brand share less than this, each tab is its icon alone, its name its label and title
+	 * (da_i6mpb36b, vividn: «drop to just icons at some point»). Measured: at 375px each tab is 46px and a word of
+	 * seven letters («Collect», «Analyze») is 42px at the bar's type, in its 43px; under 368px it no longer fits whole.
+	 */
+	const narrow = new MediaQuery('(max-width: 367px)');
+	/** Half the bottom bar's places, either side of the brand: the count is even there (da_i6mpb36b). */
+	const HALF = BAR_TABS / 2;
+	/** Where place `p` stands: down the rail under the brand, or along the bar with the brand in its middle. */
+	const area = (p: number) => (wide.current ? `${p + 2} / 1` : `1 / ${p < HALF ? p + 1 : p + 2}`);
 
 	/** The root's `Split`: an arrow is a side of the whole layout (`addEdge`). */
 	const SIDE: Record<Toward, BarEdge> = { left: 'left', right: 'right', up: 'top', down: 'bottom' };
 
 	const tabs = $derived($layout.root.tabs);
+	/** How many places fit down the rail, measured; the bottom bar's are `BAR_TABS`. */
+	let fits = $state(BAR_TABS);
+	/**
+	 * How many places the bar shows (da_i6mpb36b, vividn, 2026-12-19: «leaving the number dynamic based on screen
+	 * size»): at a phone's foot `BAR_TABS`, half either side of the brand; down the rail every tab, or as many as
+	 * fit, never fewer than the foot's while they fit. A resize changes only this, never the order.
+	 */
+	const places = $derived(wide.current ? Math.max(1, Math.min(fits, Math.max(BAR_TABS, tabs.length))) : BAR_TABS);
+	$effect(() => room.set(places));
+	let nav: HTMLElement | null = $state(null);
+	/** Down the rail: its height, less the seat, in tabs (3.25rem and the 2px gap), the slot a rem taller (the CSS below). */
+	$effect(() => {
+		if (!wide.current || !nav) return;
+		const el = nav;
+		const measure = () => {
+			const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+			const style = getComputedStyle(el);
+			const seatEl = el.querySelector<HTMLElement>('.seat');
+			const free = el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - (seatEl ? seatEl.offsetHeight + parseFloat(getComputedStyle(seatEl).marginBottom) : 0);
+			fits = Math.max(1, Math.floor((free - rem + 2) / (3.25 * rem + 2)));
+		};
+		const watch = new ResizeObserver(measure);
+		watch.observe(el);
+		return () => watch.disconnect();
+	});
+	/**
+	 * The tabs the bar shows, by their index in the list: the first that fit, the last place the slot, which holds
+	 * the tab in front where that one is past the others (a window narrowed under it).
+	 */
+	const bar = $derived.by(() => {
+		const on = tabs.slice(0, places).map((tab, i) => ({ tab, i }));
+		const a = $layout.root.active;
+		if (a >= places && tabs[a]) on[places - 1] = { tab: tabs[a], i: a };
+		return on;
+	});
+	/** A place's classes: the two either side of the brand, and the slot. */
+	const seat = (p: number) => [!wide.current && p === HALF - 1 ? 'bay-start' : '', !wide.current && p === HALF ? 'bay-end' : '', p === places - 1 ? 'slot' : ''].filter(Boolean).join(' ');
 	const active = $derived(tabs[$layout.root.active] as Tab | undefined);
 	const name = $derived(active?.layout);
 	/** The acts work on THIS COPY of the layout (da-crp5): its tab id, not its name. */
@@ -156,38 +211,41 @@
 	const ready = $derived($loaded && !busy && active !== undefined);
 
 	/**
-	 * MORE (da_fm0azkyp): a menu right above it, one row a layout not on the bar, its icon and its name — the
-	 * shipped ones (`SHIPPED`), then the person's saves and the kits' — and «+ New layout» last, a blank one in
-	 * modify mode (`openBlank`). vividn, 2026-12-14: «keep individual widgets out of this menu». A row opens its
-	 * layout as a place on the bar (`openPlace`) until it is kept. The saves are read as it opens, and join it
-	 * with «+ New layout», so the list is whole once that row is there.
+	 * THE CHOOSER (da_i6mpb36b; More's menu before it, da_fm0azkyp): one row a layout not on the bar, its icon and
+	 * its name — the list's own tabs past the bar, then the shipped ones (`SHIPPED`), the person's saves and the
+	 * kits' — and «+ New layout» last, a blank one in modify mode (`openBlank`). vividn,
+	 * 2026-12-14: «keep individual widgets out of this menu». A pick swaps the tab it was opened for: the slot's
+	 * «…», or a tab's «Choose layout». The saves are read as it opens, and join it with «+ New layout», so the
+	 * list is whole once that row is there.
 	 */
-	let moreItems: Item[] = $state([]);
-	function moreList(saved?: LayoutListing[]): Item[] {
-		const on = new Set(tabs.map((t) => t.layout));
-		const row = (name: string, label: string, icon?: string, aside?: string): Item => ({
-			label,
-			icon: iconOf({ layout: name, icon }),
-			...(aside ? { aside } : {}),
-			// A place, opened as a tab, which a tap opens as it would a modal: so it says open, and wears ›.
-			act: 'open',
-			run: () => void attempt(() => openPlace(name, true))
-		});
-		const shipped = SHIPPED.filter((n) => !on.has(n)).map((n) => row(n, DESTINATIONS[n]?.label ?? layoutTitle(n)));
-		// A menu knows its items by label, so a save named as another row (a shipped one's word, a blank one kept
-		// as «New layout») is not listed beside it: its tab, or a rename, opens it.
-		const said = new Set([...shipped.map((r) => r.label), 'New layout']);
-		if (!saved) return shipped;
-		const own = saved
-			.filter((l) => !on.has(l.name) && !said.has(l.name))
-			.map((l) => row(l.name, l.name, l.icon, l.source.startsWith('kit:') ? l.source.slice(4) : undefined));
-		return [...shipped, ...own, { label: 'New layout', glyph: '+', act: 'open', run: () => void attempt(openBlank) }];
-	}
-	function showMore(): void {
-		moreItems = moreList();
+	let listed: LayoutListing[] | null = $state(null);
+	const offBar = $derived.by(() => {
+		const on = new Set(bar.map((b) => b.tab.layout));
+		const said = new Set(['New layout']);
+		const seen = new Set<string>();
+		const rows: { name: string; label: string; icon: string; aside?: string }[] = [];
+		const add = (name: string, label: string, icon?: string, from?: string) => {
+			if (on.has(name) || seen.has(name) || said.has(label)) return;
+			seen.add(name);
+			said.add(label);
+			rows.push({ name, label, icon: iconOf({ layout: name, icon }), ...(from ? { aside: from } : {}) });
+		};
+		// The list's tabs past the bar first, in its order.
+		for (const t of tabs) if (t.layout !== undefined) add(t.layout, DESTINATIONS[t.layout]?.label ?? layoutTitle(t.layout));
+		for (const n of SHIPPED) add(n, DESTINATIONS[n]?.label ?? layoutTitle(n));
+		for (const l of listed ?? []) add(l.name, l.name, l.icon, l.source.startsWith('kit:') ? l.source.slice(4) : undefined);
+		return rows;
+	});
+	const chooser = (at: number): Item[] => [
+		// A layout put in front, as a modal would be: so it says open, and wears ›.
+		...offBar.map((r) => ({ ...r, act: 'open' as const, run: () => void attempt(() => chooseInto(at, r.name)) })),
+		...(listed ? [{ label: 'New layout', glyph: '+', act: 'open' as const, run: () => void attempt(() => openBlank(at)) }] : [])
+	];
+	function readSaved(): void {
+		listed = null;
 		void savedLayouts().then(
-			(saved) => (moreItems = moreList(saved)),
-			() => (moreItems = moreList([]))
+			(saved) => (listed = saved),
+			() => (listed = [])
 		);
 	}
 
@@ -239,13 +297,14 @@
 	const keep = () => void attempt(async () => id !== undefined && keepTab(id));
 
 	/**
-	 * What the open tab's name opens. In NORMAL MODE «Modify layout» and «Close» (`tabItems`, da_xn5ocdjl).
+	 * What the open tab's name opens. In NORMAL MODE «Modify layout» and «Choose layout» (`tabItems`, da_i6mpb36b).
 	 *
 	 * In MODIFY MODE (da-vvcxc), «all the down arrow actions» (vividn) — what
 	 * the root `▾` held: `Change Widget`, `Split`, which at the root is a side
 	 * of the whole layout (`addEdge`, da-a642), «Taller than the screen»
 	 * (da-py6pl: the layout may grow past one screen and the page scrolls;
-	 * off fits it back, each pane keeping its share), and `Close tab`, last.
+	 * off fits it back, each pane keeping its share). No `Close tab`: the bar is
+	 * six, and a tab is swapped, never closed (da_i6mpb36b).
 	 * The ways out are the tab's ↺ and ✓ (da-00c29).
 	 */
 	const arrange = $derived([
@@ -255,8 +314,7 @@
 			label: 'Taller than the screen',
 			toggled: active?.tall !== undefined,
 			run: () => id !== undefined && apply((l) => setTall(l, id, active?.tall === undefined ? 1 : undefined))
-		},
-		{ label: 'Close tab', glyph: CLOSE, disabled: tabs.length < 2, run: () => close($layout.root.active) }
+		}
 	] satisfies Item[]);
 
 	/**
@@ -302,7 +360,7 @@
 	const items = $derived(
 		$editing
 			? arrange
-			: tabItems({ modify: enter, close: { disabled: tabs.length < 2, run: () => close($layout.root.active) } })
+			: tabItems({ modify: enter, choose: chooser($layout.root.active) })
 	);
 
 	/** Another root tab; none in modify mode, whose other tabs are dimmed and still. */
@@ -368,12 +426,11 @@
 	const doFactory = () => attempt(async () => id !== undefined && (await resetLayout(id), (at = 0), (factory = true)));
 
 	const tools = $derived([
-		...arrange.slice(0, -1),
+		...arrange,
 		inputBar,
 		...shareItem,
 		...(holds ? [{ label: 'Save layout as', act: 'open' as const, run: doSaveAs }, reorder] : [reorder]),
-		...widgetItems,
-		...arrange.slice(-1)
+		...widgetItems
 	] satisfies Item[]);
 	/** Enter is the toolbar's Save, or Back with nothing changed (mode.ts). */
 	$effect(() => {
@@ -418,12 +475,12 @@
 		});
 
 	/** Arrow keys walk the tabs; the tab focused is the tab shown. */
-	async function onTabKey(event: KeyboardEvent, index: number) {
+	async function onTabKey(event: KeyboardEvent, at: number) {
 		const [back, on] = wide.current ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight'];
-		const next = event.key === on ? index + 1 : event.key === back ? index - 1 : null;
-		if (next === null || next < 0 || next >= tabs.length || $editing) return;
+		const next = event.key === on ? at + 1 : event.key === back ? at - 1 : null;
+		if (next === null || next < 0 || next >= bar.length || $editing) return;
 		event.preventDefault();
-		go(next);
+		go(bar[next].i);
 		// After the tick: switching swaps which tab is the menu's button, so
 		// the tab to focus is the one that is there once it has (da-9vtw).
 		await tick();
@@ -431,26 +488,6 @@
 	}
 
 	let strip: HTMLElement | null = $state(null);
-
-	/**
-	 * Whatever moved it — a swipe, a tap, a key, a script — the tab in front
-	 * is scrolled to the strip's middle, so its neighbours show either side
-	 * as far as they fit (da-i0hbs, vividn: «the tab bar at the top should
-	 * scroll with the active tab … and also possible to see what the next
-	 * and previous tabs are»). The browser clamps at the ends, and a strip
-	 * whose tabs all fit has nowhere to go.
-	 */
-	$effect(() => {
-		void [$layout.root.active, tabs.length, $loaded];
-		void tick().then(() => {
-			const tab = strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-			if (!strip || !tab) return;
-			const [s, t] = [strip.getBoundingClientRect(), tab.getBoundingClientRect()];
-			const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
-			if (wide.current) strip.scrollTo({ top: strip.scrollTop + t.top - s.top - (s.height - t.height) / 2, behavior });
-			else strip.scrollTo({ left: strip.scrollLeft + t.left - s.left - (s.width - t.width) / 2, behavior });
-		});
-	});
 
 	/** A tab's marks: the dot's class, and the italics of a preview. */
 	const marks = (tab: Tab, dots: Set<string>, shown: Set<string>) =>
@@ -529,13 +566,27 @@
 </header>
 
 <nav
+	bind:this={nav}
 	class="root-bar"
 	class:rail={wide.current}
+	class:narrow={narrow.current && !wide.current}
 	class:modified={dirty}
 	aria-busy={!ready}
 	aria-label="layouts"
 	data-layout-mode={$editing ? '' : undefined}
 >
+	<!-- THE BRAND'S SEAT (da_i6mpb36b): the database's name over the clock, between the third tab and the fourth,
+	     at the rail's top on a wide screen. vividn, 2026-12-19: «moving the "datum" db selector and clock down
+	     into the tab bar on the bottom. In the center … maybe even a little embelishment, since this is the log»:
+	     a ruler of ticks under the clock, as a day's axis has. -->
+	<div class="seat" style:grid-area={wide.current ? '1 / 1' : '1 / 4'}>
+		<div class="brand-block"><Brand /></div>
+		<!-- Live, not restored: this one is the clock, its seconds in a span of the one label, so a copy reads one time. -->
+		<span class="stamp"
+			><span class="clock">{clockSecondsLabel($now).slice(0, 5)}<span class="seconds">{clockSecondsLabel($now).slice(5)}</span></span></span
+		>
+		<span class="ruler" aria-hidden="true"></span>
+	</div>
 	<!-- A hold on the OPEN tab, let go where it was, or its context menu —
 	     a right click, the menu key, Shift+F10 — enters modify mode
 	     (da-vvcxc); a hold that moves still reorders (`reorder.ts`). -->
@@ -551,25 +602,31 @@
 		use:reorders={{
 			tabs: '[role="tab"]',
 			vertical: wide.current,
-			move: (from, to) => apply((l) => moveTab(l, l.root.id, from, to)),
+			// A drop on the slot is its place, not the hidden index of the tab in front it may draw.
+			move: (from, to) => apply((l) => moveTab(l, l.root.id, bar[from].i, Math.min(bar[to].i, places - 1))),
 			hold: (tab) => tab.getAttribute('aria-selected') === 'true' && (enter(), true)
 		}}
 	>
-		{#each $loaded ? tabs : [] as tab, i (tab.id)}
-			{#if i === $layout.root.active && items.length > 0 && !(preview && !$editing)}
+		{#each bar as { tab, i }, p (tab.id)}
+			{#if !$loaded}
+				<!-- Nothing drawn until the tree is. -->
+			{:else if i === $layout.root.active && items.length > 0 && !(preview && !$editing)}
 				<!-- The tab in front is the menu's button, a preview's a tap that keeps it; the others switch. -->
 				<PaneMenu
 					{items}
 					look="tab"
+					onshow={readSaved}
 					label="menu of the {labelOf(tab)} layout"
 					title="layout menu"
-					data-help="The layout in front: modify it, or close it. Long press or right-click it to modify it too. Modifying it is where its panes are split, moved, resized and closed, and where it is saved, renamed, given an icon, moved along the bar, or put back to an earlier version."
+					aria-label={narrow.current && !wide.current ? wordOf(tab) : undefined}
+					data-help="The layout in front: modify it, or choose another layout for this tab. Long press or right-click it to modify it too. Modifying it is where its panes are split, moved, resized and closed, and where it is saved, renamed, given an icon, moved along the bar, or put back to an earlier version."
 					role="tab"
 					aria-selected="true"
 					data-layout={tab.layout}
 					tabindex="0"
-					class={marks(tab, $modified, $previews)}
-					onkeydown={(e: KeyboardEvent) => onTabKey(e, i)}
+					style="grid-area: {area(p)}"
+					class="{marks(tab, $modified, $previews)} {seat(p)}"
+					onkeydown={(e: KeyboardEvent) => onTabKey(e, p)}
 					>{@render face(tab)}</PaneMenu
 				>
 			{:else}
@@ -577,24 +634,38 @@
 					type="button"
 					role="tab"
 					data-layout={tab.layout}
-					class="control tab"
+					class="control tab {seat(p)}"
 					class:modified={$modified.has(tab.id)}
 					class:preview={tab.layout !== undefined && $previews.has(tab.layout)}
+					aria-label={wordOf(tab)}
+					title={narrow.current && !wide.current ? wordOf(tab) : undefined}
 					aria-disabled={$editing ? 'true' : undefined}
 					aria-selected={i === $layout.root.active}
 					tabindex={i === $layout.root.active ? 0 : -1}
+					style:grid-area={area(p)}
 					onclick={() => (i === $layout.root.active && preview && !$editing ? keep() : go(i))}
-					onkeydown={(e) => onTabKey(e, i)}
+					onkeydown={(e) => onTabKey(e, p)}
 				>
 					{@render face(tab)}
 				</button>
 			{/if}
 		{/each}
 	</div>
-	<!-- More, always last (da_ny50xf4t). -->
-	<PaneMenu items={moreItems} look="tab" above onshow={showMore} label="more layouts" aria-label="more" title="more" class="more" disabled={!!$editing}
-		data-help="The layouts that are not on the bar: settings, docs, backups, the CLI, the day view, your own layouts, and a new blank one, made in modify mode and saved once it holds a widget. What it opens shows in italics at the end of the bar until something else opens there; a tap on it in front keeps it."
-		>{@render icon('more')}<span class="word">More</span></PaneMenu
+	<!-- A bar short of six (a first visit's five): each place left is the chooser, a pick landing there. -->
+	{#if $loaded}
+		{#each { length: Math.max(0, places - tabs.length) } as _, k (k)}
+			<PaneMenu items={chooser(tabs.length + k)} look="tab" above onshow={readSaved} label="layouts to put here" aria-label="choose a layout for this tab" title="choose a layout for this tab" class="empty {seat(tabs.length + k)}" disabled={!!$editing}
+				style="grid-area: {area(tabs.length + k)}"
+				data-help="An empty place on the bar: choose any layout not on it, or make a new one, and it stands here."
+				>{@render icon('layout')}<span class="word">Choose</span></PaneMenu
+			>
+		{/each}
+	{/if}
+	<!-- The slot's «…», the top third of the last tab (da_i6mpb36b): what stands in it, swapped. -->
+	<PaneMenu items={chooser(bar.length === places ? bar[places - 1].i : places - 1)} look="plain" above onshow={readSaved} label="layouts for the last tab" aria-label="choose the last tab" title="choose what the last tab holds" class="swap" disabled={!!$editing}
+		style="grid-area: {area(places - 1)}"
+		data-help="Swaps the last tab for any layout not on the bar: settings, docs, backups, the CLI, the day view, your own layouts, or a new blank one. Whatever else opens a layout puts it here too, and the one it replaces stays in this list."
+		>⋯</PaneMenu
 	>
 </nav>
 
@@ -640,7 +711,7 @@
 {/snippet}
 
 {#snippet face(tab: Tab)}
-	{@render icon(iconOf(tab))}<span class="word">{wordOf(tab)}{#if $modified.has(tab.id)}<span class="dot" title="modified">•</span>{/if}</span>
+	{@render icon(iconOf(tab))}<span class="word" aria-hidden={narrow.current && !wide.current ? 'true' : undefined}>{wordOf(tab)}{#if $modified.has(tab.id)}<span class="dot" title="modified">•</span>{/if}</span>
 {/snippet}
 
 <style>
@@ -708,11 +779,14 @@
 	}
 
 	/* The destinations: a bar at the foot of a phone, under the input bar, and a rail down a wide
-	   screen's left. `grid-area` places it in the shell (routes/+layout.svelte). */
+	   screen's left. `grid-area` places it in the shell (routes/+layout.svelte). Six tabs on a grid, the brand's
+	   seat between the third and the fourth, or atop the rail (da_i6mpb36b); each tab places itself (`area`). */
 	.root-bar {
 		grid-area: rail;
 		position: relative;
-		display: flex;
+		display: grid;
+		/* `BAR_TABS` (shell.ts), half either side of the seat: change the two together. */
+		grid-template-columns: repeat(3, minmax(0, 1fr)) auto repeat(3, minmax(0, 1fr));
 		align-items: stretch;
 		gap: 2px;
 		min-width: 0;
@@ -723,31 +797,17 @@
 	}
 
 	.root-bar.rail {
-		flex-direction: column;
+		grid-template-columns: 4.75rem;
+		grid-auto-rows: max-content;
+		align-content: start;
 		padding: 4px 2px;
 		border-top: none;
 		border-right: 1px solid var(--rule);
 	}
 
-	/* The strip scrolls once the destinations outgrow it; More stays put after it. */
+	/* The tablist holds the tabs and draws nothing: each is a cell of the bar's grid. */
 	.tabs {
-		display: flex;
-		gap: 2px;
-		flex: 1 1 auto;
-		min-width: 0;
-		min-height: 0;
-		overflow: auto hidden;
-		scrollbar-width: none;
-	}
-
-	.rail .tabs {
-		flex-direction: column;
-		overflow: hidden auto;
-	}
-
-	.root-bar.rail :global(.tab) {
-		flex: none;
-		inline-size: 4.25rem;
+		display: contents;
 	}
 
 	/* At a phone's foot half as tall again as the rail's (da_fnhwvum4, vividn, 2026-12-14: «make the bottom tab bar
@@ -765,15 +825,19 @@
 		align-items: center;
 		justify-content: center;
 		gap: 2px;
-		flex: 1 0 3.5rem;
-		max-inline-size: 5rem;
+		min-inline-size: 0;
 		block-size: 3.25rem;
-		padding: 0 2px;
+		padding: 0 1px;
 		border-color: transparent;
 		border-radius: 10px;
-		font-size: 0.7rem;
-		letter-spacing: 0.02em;
+		font-size: 0.62rem;
+		letter-spacing: 0;
 		white-space: nowrap;
+	}
+
+	/* Icons alone where the six are too narrow for words (`narrow`): the word is the tab's label and title. */
+	.root-bar.narrow :global(.tab .word) {
+		display: none;
 	}
 
 	/* Two lines at most, so a long tab name (a layout's own) reads whole on a phone's tab and in the rail; «Sync» (da_3cqrtd4x) needs one. */
@@ -789,7 +853,7 @@
 		line-height: 1.1;
 	}
 
-	.root-bar :global(.tab .icon) {
+	.root-bar :global(:is(.tab, .swap) .icon) {
 		fill: none;
 		stroke: currentColor;
 		stroke-width: 1.8;
@@ -808,15 +872,114 @@
 		color: var(--accent-bright);
 	}
 
-	/* More is always last: after the strip, at the bar's end. */
-	.root-bar :global(.more) {
-		position: relative;
-		flex: none;
-		inline-size: 3.5rem;
+	/* An empty place, a first visit's last: quieter than a tab. */
+	.root-bar :global(.tab.empty) {
+		color: var(--muted);
+		border: 1px dashed var(--rule);
 	}
 
-	.rail :global(.more) {
-		margin: auto 0 0;
+	/* The slot's «…»: the top third of the last tab, over it, its own button. Its tab's icon and word sit lower,
+	   in the two thirds left. */
+	.root-bar :global(.swap) {
+		z-index: 1;
+		align-self: start;
+		justify-self: stretch;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		block-size: 33%;
+		min-block-size: 24px;
+		padding: 0;
+		color: var(--muted);
+		font-size: 1rem;
+		line-height: 1;
+		letter-spacing: 0.1em;
+		border-bottom: 1px solid var(--rule);
+		border-radius: 10px 10px 0 0;
+		cursor: pointer;
+	}
+
+	.root-bar :global(.swap:hover),
+	.root-bar :global(.swap[aria-expanded='true']) {
+		color: var(--accent-bright);
+	}
+
+	.root-bar :global(.slot) {
+		justify-content: flex-end;
+		padding-block-end: 0.35rem;
+	}
+
+	.rail :global(.slot) {
+		block-size: 4.25rem;
+	}
+
+	/* THE SEAT: the name over the clock, in a rounded field of its own that the tabs either side curve away
+	   from, and under the clock a ruler of ticks, a day's axis in little. */
+	.seat {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 2px;
+		inline-size: 4.4rem;
+		margin-inline: 2px;
+		padding: 4px 4px 8px;
+		background: color-mix(in srgb, var(--accent) 7%, var(--ground));
+		border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--rule));
+		border-radius: 18px;
+	}
+
+	.rail .seat {
+		inline-size: auto;
+		margin: 0 0 6px;
+		padding-block: 6px 10px;
+		border-radius: 12px;
+	}
+
+	/* The tabs beside it round their facing corners the more, so the seat stands in a bay. */
+	.root-bar :global(.bay-start) {
+		border-start-end-radius: 22px;
+		border-end-end-radius: 22px;
+	}
+
+	.root-bar :global(.bay-end) {
+		border-start-start-radius: 22px;
+		border-end-start-radius: 22px;
+	}
+
+	/* A size container: the database's name, whatever its length, is fitted into it (Brand.svelte). */
+	.brand-block {
+		display: flex;
+		justify-content: center;
+		inline-size: 100%;
+		min-width: 0;
+		line-height: 1.1;
+		container-type: inline-size;
+	}
+
+	.stamp {
+		color: var(--ink-bright);
+		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		font-size: 0.75rem;
+		line-height: 1.1;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+
+	.seconds {
+		color: var(--muted);
+	}
+
+	.ruler {
+		position: absolute;
+		inset-inline: 14px;
+		inset-block-end: 4px;
+		block-size: 4px;
+		background:
+			linear-gradient(var(--accent), var(--accent)) center / 1px 100% no-repeat,
+			repeating-linear-gradient(90deg, color-mix(in srgb, var(--accent) 55%, transparent) 0 1px, transparent 1px 6px) bottom / 100% 50% no-repeat;
+		opacity: 0.8;
 	}
 
 	/* A tab being dragged (da-w19ny) rides over the others, and the tab it
@@ -859,13 +1022,13 @@
 		box-shadow: 1px 0 0 var(--accent);
 	}
 
-	/* What modify mode cannot change is dimmed (da-00c29): the other tabs and More. */
+	/* What modify mode cannot change is dimmed (da-00c29): the other tabs, the empty places and the «…». */
 	.root-bar[data-layout-mode] .tabs :global(.tab[aria-selected='false']),
-	.root-bar[data-layout-mode] :global(.more) {
+	.root-bar[data-layout-mode] :global(:is(.empty, .swap)) {
 		opacity: 0.4;
 	}
 
-	.tabs.dim {
+	.tabs.dim > :global(*) {
 		opacity: 0.4;
 	}
 
