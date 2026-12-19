@@ -790,14 +790,14 @@ async function bootState() {
 /**
  * `navigate`, then `ready` under `watchBoot`: every boot a helper starts — a
  * goto, a reload — fails naming what it waited on (da-11oeu: a reload's said
- * nothing).
+ * nothing). A navigation waits for its commit alone (`COMMIT`), never `load`,
+ * which nothing here needs and `ready` waits past: WebKit once sat 30 s short
+ * of `load` in a goto, a timeout that named nothing (da_kzf9y1hm).
  */
+const COMMIT = { waitUntil: 'commit' };
 async function boot(page, navigate) {
 	const watch = watchBoot(page);
-	await navigate().catch((e) => {
-		watch.stop();
-		throw e;
-	});
+	await navigate().catch(watch.stuck);
 	await ready(page).catch(watch.stuck);
 	watch.stop();
 }
@@ -806,7 +806,7 @@ async function boot(page, navigate) {
 async function open(page, query, origin = baseUrl()) {
 	const errors = [];
 	page.on('pageerror', (e) => errors.push(String(e)));
-	await boot(page, () => page.goto(origin + '/' + query));
+	await boot(page, () => page.goto(origin + '/' + query, COMMIT));
 	await countRuns(page);
 	// What the database's change counter reads as it opened — empty, on a
 	// fresh context: `empty` has nothing to do until something writes.
@@ -1664,7 +1664,7 @@ function app(page, errors, query, clean, internal) {
 		 * is waited for, so the tab is open by the time this returns.
 		 */
 		async goto(path) {
-			await boot(page, () => page.goto(new URL(path, page.url()).href));
+			await boot(page, () => page.goto(new URL(path, page.url()).href, COMMIT));
 			await page.waitForFunction(() => location.pathname === '/' || !!document.querySelector('main .notice'));
 			// A new document: `idle` counts through the runner installed here.
 			await countRuns(page);
@@ -1672,7 +1672,7 @@ function app(page, errors, query, clean, internal) {
 
 		/** Reload the page and wait for the app to come back up. */
 		async reload() {
-			await boot(page, () => page.reload());
+			await boot(page, () => page.reload(COMMIT));
 			await countRuns(page);
 		},
 
@@ -1682,7 +1682,7 @@ function app(page, errors, query, clean, internal) {
 		 * sticks names what it waited on, where a poll saw only a page with no seam.
 		 */
 		async returns(url, act) {
-			await boot(page, () => Promise.all([page.waitForURL(url), act()]));
+			await boot(page, () => Promise.all([page.waitForURL(url, COMMIT), act()]));
 			await countRuns(page);
 		},
 
