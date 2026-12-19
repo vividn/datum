@@ -171,6 +171,7 @@ fn every_read_reads_a_db_it_cannot_write_and_writes_nothing() {
         &["dayview"],
         &["nowview"],
         &["view", "howmany"],
+        &["sql", "SELECT count(*) FROM entries"],
         &["howmany"],
         &["kit", "list"],
         &["kit", "show", "readkit"],

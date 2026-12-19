@@ -31,7 +31,12 @@ use crate::render::term_layout::{grid, Give};
 use crate::render::visible_width;
 
 /// Typed entry point — the dispatcher in `cmd.rs` calls this.
-pub fn view(args: ViewArgs, db: &Db) -> Result<()> {
+pub fn view(mut args: ViewArgs, db: &Db) -> Result<()> {
+    if args.sql.as_deref() == Some("-") {
+        let mut sql = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut sql).context("read stdin")?;
+        args.sql = Some(sql);
+    }
     if args.list {
         let views = db.list_views()?;
         if views.is_empty() {
@@ -60,14 +65,17 @@ pub fn view(args: ViewArgs, db: &Db) -> Result<()> {
 }
 
 fn render_once(args: &ViewArgs, db: &Db) -> Result<()> {
-    let row = db
-        .get_view(&args.name)
-        .with_context(|| format!("look up view '{}'", args.name))?
-        .ok_or_else(|| anyhow::anyhow!("no view named '{}'", args.name))?;
-
-    let result = db
-        .run_view(&row, &Default::default())
-        .with_context(|| format!("execute view '{}'", args.name))?;
+    let result = match &args.sql {
+        Some(sql) => db.execute_read_only(sql)?,
+        None => {
+            let row = db
+                .get_view(&args.name)
+                .with_context(|| format!("look up view '{}'", args.name))?
+                .ok_or_else(|| anyhow::anyhow!("no view named '{}'", args.name))?;
+            db.run_view(&row, &Default::default())
+                .with_context(|| format!("execute view '{}'", args.name))?
+        }
+    };
 
     let format = resolve_format(args.format);
     match format {
@@ -308,6 +316,7 @@ mod tests {
             format: ViewFormat::Tsv,
             watch: true,
             list: false,
+            sql: None,
         };
         assert!(view(args, &db).is_err());
     }

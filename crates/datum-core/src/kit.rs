@@ -260,7 +260,7 @@ pub struct FieldEntry {
 /// _meta). The SQL is screened at install time by
 /// [`validate_view_entry`] and enforced read-only at execution time
 /// (`PRAGMA query_only = 1` plus statement-kind checks in
-/// `Db::execute_view`); this entry just round-trips the SQL text.
+/// `Db::execute_read_only`); this entry just round-trips the SQL text.
 ///
 /// `at` is UTC, so `date(at)` groups by the UTC day. A view
 /// groups by the day the entry was logged on with `local_day(at,
@@ -1319,7 +1319,7 @@ pub fn validate_index_entry(entry: &IndexEntry) -> Result<()> {
 /// run fine under the fence and their effects survive it (da-w3xg). We
 /// screen at install time with the same keyword blocklist indices get,
 /// plus a statement-kind check: views must be a single SELECT (or
-/// `WITH … SELECT`). `Db::execute_view` re-checks at run time for rows
+/// `WITH … SELECT`). `Db::execute_read_only` re-checks at run time for rows
 /// that predate this scan or were written directly.
 pub fn validate_view_entry(entry: &ViewEntry) -> Result<()> {
     let subject = format!("kit view '{}'", entry.name);
@@ -1374,7 +1374,7 @@ pub(crate) fn starts_with_keyword(s: &str, kw: &str) -> bool {
 ///
 /// Out of scope here: resource exhaustion (da-sky7). An unbounded
 /// `WITH RECURSIVE` or a cartesian join is entirely legal SELECT SQL and
-/// no keyword blocklist can catch it; `Db::execute_view` bounds it at run
+/// no keyword blocklist can catch it; `Db::execute_read_only` bounds it at run
 /// time with a wall-clock budget that interrupts runaway views.
 fn validate_sql_fragment(subject: &str, s: &str) -> Result<()> {
     let s = &code_outside_quotes(s)

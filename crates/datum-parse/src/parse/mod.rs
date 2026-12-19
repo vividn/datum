@@ -357,6 +357,7 @@ fn parse_tail(tail: &[&str], fallback: Option<Show>) -> Result<Cli> {
         "dayview" => Command::Dayview(parse_dayview_args(rest)?),
         "nowview" => Command::Nowview(parse_nowview_args(rest)?),
         "view" => Command::View(parse_view_args(rest)?),
+        "sql" => Command::View(parse_sql_args(rest)?),
 
         // `db purge --chain` is `sync chain purge --data`, spelled where a
         // person looks for a purge (da-2bb7z, da-n0zx1): one command, two names.
@@ -1723,6 +1724,25 @@ mod tests {
                 assert!(args.list);
                 assert_eq!(args.name, "");
             }
+            other => panic!("expected View, got {other:?}"),
+        }
+    }
+
+    /// `sql` with no query, or two, says how to give one, `-` for stdin;
+    /// a bad flag keeps its own error.
+    #[test]
+    fn sql_without_one_query_says_how_to_give_it() {
+        for words in [&["sql"][..], &["sql", "SELECT 1", "SELECT 2"]] {
+            let err = parse_argv(&argv(words)).unwrap_err().to_string();
+            assert!(err.contains("sql takes one query"), "{words:?}: {err}");
+            assert!(err.contains("`-` for stdin"), "{words:?}: {err}");
+        }
+        let err = parse_argv(&argv(&["sql", "SELECT 1", "-f", "yaml"]))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("--format"), "{err}");
+        match parse_argv(&argv(&["sql", "-"])).unwrap().command {
+            Command::View(a) => assert_eq!(a.sql.as_deref(), Some("-")),
             other => panic!("expected View, got {other:?}"),
         }
     }

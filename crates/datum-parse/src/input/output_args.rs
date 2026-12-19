@@ -272,6 +272,7 @@ pub const ROW_LISTS: &[&str] = &[
     "fields",
     "states",
     "view",
+    "sql",
     "kit list",
     "kit ls",
     "alias list",
@@ -314,7 +315,7 @@ pub fn take_width<'a>(tokens: &[&'a str]) -> ParseResult<(Option<usize>, Vec<&'a
 /// The commands whose rows `--iso-times` prints in full ISO 8601 (da-9rda8),
 /// every time and date cell, for a spreadsheet or another program. A kit
 /// command takes it too, read where it runs.
-pub const ISO_TIME_LISTS: &[&str] = &["tail", "head", "grep", "check", "view"];
+pub const ISO_TIME_LISTS: &[&str] = &["tail", "head", "grep", "check", "view", "sql"];
 
 /// Take every `--iso-times` out of `tokens`: whether there was one.
 pub fn take_iso_times<'a>(tokens: &[&'a str]) -> (bool, Vec<&'a str>) {

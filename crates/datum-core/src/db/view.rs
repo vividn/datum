@@ -3,7 +3,7 @@
 //! Slice 4 (da-d4t.4) — every view is named raw SQL text, kept since
 //! da-fwwtn as the entry `view:<name>` (`definition.rs`). Kit installs mark
 //! theirs with `kit_id`; uninstall removes only its own. Execution goes through
-//! [`Db::execute_view`], which requires the SQL to be a single
+//! [`Db::execute_read_only`], which requires the SQL to be a single
 //! SELECT/`WITH … SELECT` statement, flips `PRAGMA query_only` for
 //! the duration of the query so a malicious or buggy view can't issue
 //! DDL/DML against the entries DB, and interrupts the query if it
@@ -129,7 +129,7 @@ impl Db {
 
     /// Install-time screen of a kit's views (da-w3xg), writing nothing, so
     /// `kit install` runs it before its first write and `--dry-run` runs it
-    /// at all (da-45amw). execute_view re-checks every run, so a synced
+    /// at all (da-45amw). execute_read_only re-checks every run, so a synced
     /// view is held too.
     pub fn check_kit_views(&self, views: &[ViewEntry]) -> Result<()> {
         for v in views {
@@ -194,7 +194,7 @@ impl Db {
     }
 
     /// Run an installed view, every view it `uses` inlined ahead of its SQL
-    /// as a CTE (da-3mzyu) — still one SELECT, so [`Db::execute_view`]'s
+    /// as a CTE (da-3mzyu) — still one SELECT, so [`Db::execute_read_only`]'s
     /// fence holds. Every runner of a named view comes through here.
     ///
     /// `params` are bound as SQLite named parameters (`:key`), never spliced
@@ -268,11 +268,11 @@ impl Db {
     /// If clearing `query_only` fails the error is surfaced rather than
     /// swallowed — a wedged read-only connection would otherwise make
     /// every later `datum <log>` fail far from the cause.
-    pub fn execute_view(&self, sql: &str) -> Result<ViewResult> {
+    pub fn execute_read_only(&self, sql: &str) -> Result<ViewResult> {
         self.execute_view_with_budget(sql, &Map::new(), VIEW_TIME_BUDGET)
     }
 
-    /// [`Db::execute_view`] with an explicit time budget, split out so
+    /// [`Db::execute_read_only`] with an explicit time budget, split out so
     /// tests can exercise the interrupt path without waiting out the
     /// production budget.
     fn execute_view_with_budget(
@@ -286,11 +286,14 @@ impl Db {
         // caller can give the user a clear error.
         let trimmed = sql.trim();
         if trimmed.is_empty() {
-            return Err(DatumError::Other("view SQL is empty".to_string()));
+            return Err(DatumError::Other(
+                "the SQL is empty: give a SELECT".to_string(),
+            ));
         }
         if !crate::kit::is_select_like(trimmed) {
-            return Err(DatumError::Other(
-                "views must be a single SELECT (or WITH … SELECT) statement".to_string(),
+            return Err(refused(
+                "the statement-kind check",
+                "the SQL must be a single SELECT (or WITH … SELECT) statement",
             ));
         }
 
@@ -342,6 +345,14 @@ impl Db {
             other => other,
         }
     }
+}
+
+/// A guard's refusal: which guard, why, and where a write goes instead.
+fn refused(guard: &str, why: &str) -> DatumError {
+    DatumError::Other(format!(
+        "refused by {guard}: {why}. SQL here only reads; change data with datum's own \
+         commands, whose writes are signed and sync"
+    ))
 }
 
 const LOCAL_DAY: &str = "local_day";
@@ -504,18 +515,22 @@ fn run_view_query(
     use rusqlite::fallible_iterator::FallibleIterator as _;
     let mut batch = rusqlite::Batch::new(conn, sql);
     let Some(mut stmt) = batch.next().map_err(DatumError::Db)? else {
-        return Err(DatumError::Other("view SQL is empty".to_string()));
+        return Err(DatumError::Other(
+            "the SQL is empty: give a SELECT".to_string(),
+        ));
     };
     if batch.next().map_err(DatumError::Db)?.is_some() {
-        return Err(DatumError::Other(
-            "views must be a single SELECT statement (no statement chaining)".to_string(),
+        return Err(refused(
+            "the chaining check",
+            "the SQL must be a single SELECT statement, with nothing after it",
         ));
     }
     // Belt-and-suspenders (da-w3xg): sqlite3_stmt_readonly catches writes
     // that slip past the SELECT/WITH prefix check, e.g. `WITH … DELETE`.
     if !stmt.readonly() {
-        return Err(DatumError::Other(
-            "views must be read-only: this statement would write to the database".to_string(),
+        return Err(refused(
+            "sqlite3_stmt_readonly",
+            "this statement would write to the database",
         ));
     }
     let columns: Vec<String> = stmt.column_names().map(|s| s.to_string()).collect();
@@ -671,7 +686,7 @@ mod tests {
         .collect();
         db.install_kit_views("k", &views, false).unwrap();
         for v in &views {
-            db.execute_view(&v.sql)
+            db.execute_read_only(&v.sql)
                 .unwrap_or_else(|e| panic!("{}: {e}", v.sql));
         }
     }
@@ -679,10 +694,10 @@ mod tests {
     #[test]
     fn execute_view_runs_select_and_with() {
         let db = db();
-        let r = db.execute_view("SELECT 1 AS v").unwrap();
+        let r = db.execute_read_only("SELECT 1 AS v").unwrap();
         assert_eq!(r.rows, vec![vec![json!(1)]]);
         let r = db
-            .execute_view("WITH x(v) AS (SELECT 2) SELECT v FROM x")
+            .execute_read_only("WITH x(v) AS (SELECT 2) SELECT v FROM x")
             .unwrap();
         assert_eq!(r.rows, vec![vec![json!(2)]]);
     }
@@ -694,7 +709,7 @@ mod tests {
     fn local_day_is_a_views_alone() {
         let db = db();
         let r = db
-            .execute_view(
+            .execute_read_only(
                 "SELECT local_day('2026-09-09T22:30:00Z', 120), \
                         local_day('2026-09-09T22:30:00Z', NULL), \
                         local_day(NULL, 120)",
@@ -725,7 +740,7 @@ mod tests {
             DatumTime::from_utc_and_tz("2026-09-09T22:30:00Z".parse().unwrap(), "Europe/Berlin")
                 .unwrap();
         clock::install(Arc::new(MockClock::new(at)));
-        let r = db.execute_view("SELECT local_today()");
+        let r = db.execute_read_only("SELECT local_today()");
         clock::uninstall();
         assert_eq!(r.unwrap().rows, vec![vec![json!("2026-09-10")]]);
 
@@ -744,7 +759,7 @@ mod tests {
     fn dur_seconds_totals_the_durations_and_passes_over_the_rest() {
         let db = db();
         let r = db
-            .execute_view(
+            .execute_read_only(
                 "SELECT dur_seconds('PT1H30M'), dur_seconds('PT0S'), dur_seconds('MOMENT'), \
                         dur_seconds('UNKNOWN'), dur_seconds(NULL), dur_seconds('soon'), \
                         dur_seconds(90), \
@@ -782,7 +797,7 @@ mod tests {
         // pin that here.
         let db = db();
         let err = db
-            .execute_view("SELECT 1; DELETE FROM entries")
+            .execute_read_only("SELECT 1; DELETE FROM entries")
             .unwrap_err()
             .to_string()
             .to_lowercase();
@@ -799,7 +814,7 @@ mod tests {
         // past the install screen).
         let db = db();
         for sql in ["PRAGMA case_sensitive_like = ON", "ATTACH ':memory:' AS x"] {
-            let err = db.execute_view(sql).unwrap_err().to_string();
+            let err = db.execute_read_only(sql).unwrap_err().to_string();
             assert!(
                 err.contains("single SELECT"),
                 "sql {sql:?}: unexpected error {err}"
@@ -813,23 +828,26 @@ mod tests {
         // catch it.
         let db = db();
         let err = db
-            .execute_view(
+            .execute_read_only(
                 "WITH x(v) AS (SELECT 1) DELETE FROM entries WHERE hid IN (SELECT v FROM x)",
             )
             .unwrap_err()
             .to_string();
-        assert!(err.contains("read-only"), "unexpected error: {err}");
+        assert!(
+            err.contains("sqlite3_stmt_readonly"),
+            "unexpected error: {err}"
+        );
     }
 
     #[test]
     fn execute_view_clears_query_only_after_success_and_failure() {
         let db = db();
-        db.execute_view("SELECT 1").unwrap();
+        db.execute_read_only("SELECT 1").unwrap();
         // A write on the same connection must succeed after the fence.
         db.install_kit_views("t", &[view("after_ok")], false)
             .unwrap();
 
-        db.execute_view("SELECT no_such_column FROM entries")
+        db.execute_read_only("SELECT no_such_column FROM entries")
             .unwrap_err();
         db.install_kit_views("t", &[view("after_err")], false)
             .unwrap();
@@ -858,7 +876,7 @@ mod tests {
         // logging hot path) continues afterwards.
         db.install_kit_views("t", &[view("after_interrupt")], false)
             .unwrap();
-        let r = db.execute_view("SELECT 1 AS v").unwrap();
+        let r = db.execute_read_only("SELECT 1 AS v").unwrap();
         assert_eq!(r.rows, vec![vec![json!(1)]]);
     }
 
@@ -905,7 +923,7 @@ mod tests {
             .unwrap();
         assert_eq!(ints(&run(&db, "top").unwrap()), [2]);
 
-        let err = db.execute_view(&top.sql).unwrap_err().to_string();
+        let err = db.execute_read_only(&top.sql).unwrap_err().to_string();
         assert!(err.contains("no such table: base"), "{err}");
     }
 

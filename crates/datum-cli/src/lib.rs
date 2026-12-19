@@ -654,10 +654,13 @@ fn reads(command: &Command) -> bool {
 /// reader then writes nothing anywhere, not even a `-wal`. Its owner's reads
 /// open it as a write does, so they land what is spooled and keep the schema
 /// current and `stats`' cache filled. `check --fix` writes what it finds.
+/// `datum sql` opens read-only whoever runs it: SQLite then refuses a write
+/// whatever got past the guards in `execute_read_only` (da_i4hv6ky9).
 fn reader(path: &str, command: &Command) -> bool {
     reads(command)
         && !matches!(command, Command::Check(a) if a.fix)
-        && !datum_core::db::Db::writable(std::path::Path::new(path))
+        && (matches!(command, Command::View(a) if a.sql.is_some())
+            || !datum_core::db::Db::writable(std::path::Path::new(path)))
 }
 
 /// Does `command` watch? A watch opens the database again as it changes
@@ -1235,4 +1238,39 @@ fn try_kit_level2_dispatch() -> Result<Option<()>> {
     let extra: Vec<String> = words.into_iter().map(String::from).collect();
     whole(commands::kit_command::run(name, &extra, &db), &db)?;
     Ok(Some(()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use datum_parse::cli::ViewArgs;
+
+    /// `sql` opens read-only on a database its process can write, where a
+    /// named view opens as its owner's reads do (da_i4hv6ky9).
+    #[test]
+    fn sql_opens_read_only_on_a_writable_db() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("w.db");
+        Db::open(path.to_str().unwrap()).unwrap();
+        let path = path.to_str().unwrap();
+        assert!(Db::writable(std::path::Path::new(path)));
+        let sql = Command::View(ViewArgs {
+            sql: Some("SELECT 1".into()),
+            ..Default::default()
+        });
+        assert!(reader(path, &sql));
+        let view = Command::View(ViewArgs {
+            name: "v".into(),
+            ..Default::default()
+        });
+        assert!(!reader(path, &view));
+        // The handle that opens refuses a write the guards never saw.
+        let db = Db::open_to_read(path).unwrap();
+        let err = db
+            .conn()
+            .execute("DELETE FROM entries", [])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("readonly"), "{err}");
+    }
 }

@@ -167,6 +167,7 @@ mod spec_keys;
 mod spec_list_ops;
 mod spec_lists;
 mod spool;
+mod sql_cmd;
 mod stale_last_gate_removed;
 mod start_cmd;
 mod state_edit;

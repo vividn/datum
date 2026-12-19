@@ -2553,7 +2553,7 @@ fn roundtrip_v39_to_v40_definitions_are_entries() {
     };
     let before = tables(conn);
     let run = |sql: &str| {
-        let r = db.execute_view(sql).unwrap();
+        let r = db.execute_read_only(sql).unwrap();
         (r.columns, r.rows)
     };
     let seen = run("SELECT slug, state FROM entries WHERE field = 'mood'");

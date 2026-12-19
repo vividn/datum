@@ -98,6 +98,7 @@ datum [--db NAME_OR_PATH] <command> [args]
 - `sync` — Sync with the other copies in this database's sync chain
 - `conflicts` — Triage sync conflicts (see `datum check` for integrity findings)
 - `view` — Execute a named SELECT view and render the rows
+- `sql` — Run one read-only SELECT against the database and render the rows
 
 ## Global Options
 

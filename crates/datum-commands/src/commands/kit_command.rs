@@ -22,7 +22,7 @@
 //! absent. `--sort [-]<column>` sorts by a shown column instead of the
 //! kit's `sort`.
 //! The renderer is read-only: it can only execute the named view via
-//! `Db::execute_view`, which flips `PRAGMA query_only = 1`.
+//! `Db::execute_read_only`, which flips `PRAGMA query_only = 1`.
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};

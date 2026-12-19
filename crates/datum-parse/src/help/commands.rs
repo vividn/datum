@@ -1219,6 +1219,8 @@ const META_BODY: &str = "USAGE:\n  datum meta <FIELD> <TEXT>...\n  datum meta sh
 
 const KIT_BODY: &str = "USAGE:\n  datum kit install <PATH|-> [--force] [--yes] [--dry-run] [--set NAME=VALUE]...\n  datum kit export <NAME> [PATH]\n  datum kit list (ls) [--width N]\n  datum kit uninstall <NAME>\n  datum kit show <NAME>\n\nA kit is a TOML bundle of field specs, aliases, SQL views, indices,\nlevel-1/2/3 commands, layouts and datum.day widgets: a [[widget]] is a\ncommand that reads, whose `--json` rows it draws, and a row_action that\nlogs, like `moment {field}`, which a tap on a row runs.\n\nA level-3 command is a [[command]] with a `script = \"\"\"…\"\"\"`: datum\ncommand lines run in order, each `{arg}` filled from its `args`, stopping\nat the first line refused. Only the datum CLI runs one yet: datum.day\nrefuses it, saying so.\n\nInstall writes the kit's rows tagged with the kit id, keeping a field's\nown spec unless --force (the bare one a field's first log wrote is the\nkit's to replace). It reads the TOML from stdin when PATH is `-`;\n--dry-run prints what the kit brings and writes nothing; --yes approves\nits indices without asking.\n\nA kit may take parameters, each declared in its [kit.params] table with a\ndefault and a description (`prefix = { default = \"\", description = \"…\" }`),\nand named in its text outside [kit] as `%kit:prefix%`. Install fills each in with its\n--set value, else the one the last install used, else its default, and\nrefuses one with none; the values are kept with the kit.\n\nUninstall drops every row with the kit's id and gives a logged field its\nbare spec back.\n\nExport round-trips the installed rows and the kit's [kit] table back to\nTOML, to stdout when PATH is omitted.\n\nList (`ls`) shows every installed kit, its version, what it installed and its\nparameters' values, fit to `--width N` (0 for unlimited; default the\nterminal's width, piped unlimited). A kit's command fits its table the same way.\n\nShow prints a single kit's version, description, parameters and installed\ncontents, and names each index that would not build on this device.\n";
 
+const SQL_BODY: &str = "USAGE:\n  datum sql <QUERY | -> [--format FMT] [--watch] [--width N] [--iso-times]\n\nARGS:\n  <QUERY>          One SELECT (or WITH … SELECT) statement, quoted; `-`\n                   reads it from stdin.\n\nOPTIONS:\n  -f, --format, -w, --watch, --width and --iso-times as `datum view`'s.\n\nRuns the query as a view's SQL is run, and only reads, on every database: it\nmust be a single SELECT, it runs under PRAGMA query_only = 1, and SQLite\nrefuses it at prepare if it would write; natively it runs on a connection\nopened read-only, which SQLite keeps from writing too. A change still queued\nin the spool is seen once the next writing command lands it. A write here\nwould skip datum's op log: it would not be signed and would not sync, so the\ncopies would disagree. Change data with datum's own commands. A query that\nruns past a view's time budget is interrupted. local_day(at, offset),\nlocal_today() and dur_seconds(dur) are there as in a view, and `SELECT name\nFROM sqlite_master WHERE type = 'table'` lists the tables.\n\nExample:\n  datum sql \"SELECT field, count(*) AS n FROM entries GROUP BY field\"\n";
+
 const VIEW_BODY: &str = "USAGE:\n  datum view <NAME> [--format FMT] [--watch] [--width N] [--iso-times]\n  datum view --list\n\nARGS:\n  <NAME>           Installed view name (see `datum view --list`).\n\nOPTIONS:\n  -f, --format <FMT>   pretty | tsv | csv | json | auto (default auto).\n  -w, --watch          Re-run the query every 2s; clear-screen between\n                       redraws.\n  --list               Print installed view names and exit.\n  --width <N>          Fit the pretty table to N columns, 0 for unlimited\n                       (default: the terminal's width; piped, unlimited):\n                       numbers, dates, times and ids stay whole, the text\n                       columns are cut with `…`.\n  --iso-times          Leave the pretty table's dates in full ISO 8601, as\n                       tsv and csv print them (a date this year is `Nov 6`).\n\nViews execute under PRAGMA query_only = 1, so a malicious or buggy\nview cannot mutate the DB.\n";
 
 const REPARSE_BODY: &str = "USAGE:\n  datum reparse <REF[,REF]...>... [--fix]\n\nARGS:\n  <REF>...      One or more entries to replay. At least one is required;\n                reparse never walks the entry log implicitly.\n                A field's name is its newest entry, a whole hid\n                still its entry.\n\nOPTIONS:\n  --fix         UPDATE rows where the parser produced a different shape\n                from the persisted columns; bumps `parser_version` and\n                recomputes `content_hash`. Default is dry-run (report only).\n\nReplay is hermetic to the alias state at write time — the entry's\nstored `alias_chain` is rehydrated as the resolver, never the live\naliases (da-bkak).\n\nThe line is the one that created the entry, so an entry changed since\n(`update`, `edit`, `retime`, another copy's edit) is not replayed: the\nreplay would undo the change. reparse names the change and leaves the\nentry as it is.\n";
@@ -3389,6 +3391,23 @@ pub const COMMANDS: &[CommandSpec] = &[
         examples: NO_EXAMPLES,
         summary_col: 0,
         body_override: Some(VIEW_BODY),
+        display_input_name: false,
+        subcommands: NO_SUBCOMMANDS,
+    },
+    CommandSpec {
+        name: "sql",
+        aliases: &[],
+        category: Category::ViewsSync,
+        summary: "run one read-only SELECT against the database and render the rows",
+        intro: "",
+        long_description: None,
+        usage: &["datum sql <QUERY | -> [--format pretty|tsv|csv|json] [--watch] [--width N] [--iso-times]"],
+        args: NO_ARGS,
+        flags: NO_FLAGS,
+        shared_flags: None,
+        examples: NO_EXAMPLES,
+        summary_col: 0,
+        body_override: Some(SQL_BODY),
         display_input_name: false,
         subcommands: NO_SUBCOMMANDS,
     },

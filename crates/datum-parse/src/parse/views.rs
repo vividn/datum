@@ -443,6 +443,24 @@ pub(crate) fn parse_view_args(tail: &[&str]) -> Result<ViewArgs> {
     Ok(out)
 }
 
+/// `datum sql <QUERY | -> [--format …] [--watch]`: `view`'s flags, the
+/// positional being the SQL itself.
+pub(crate) fn parse_sql_args(tail: &[&str]) -> Result<ViewArgs> {
+    if tail.contains(&"--list") {
+        return Err(unknown_flag(FlagSplit::Long("list")));
+    }
+    let mut out = parse_view_args(tail).map_err(|e| match e {
+        ParseError::InvalidArg(m) if m.starts_with("view ") => ParseError::InvalidArg(
+            "sql takes one query, quoted, or `-` for stdin \
+             (e.g. `datum sql \"SELECT count(*) FROM entries\"`)"
+                .into(),
+        ),
+        e => e,
+    })?;
+    out.sql = Some(std::mem::take(&mut out.name));
+    Ok(out)
+}
+
 pub(crate) fn parse_view_format(s: &str) -> Result<ViewFormat> {
     match s {
         "auto" => Ok(ViewFormat::Auto),

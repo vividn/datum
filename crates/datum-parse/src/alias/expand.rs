@@ -183,6 +183,7 @@ pub const KNOWN_SUBCOMMANDS: &[&str] = &[
     "dayview",
     "nowview",
     "view",
+    "sql",
     "stats",
     "flag",
     "meta",

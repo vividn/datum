@@ -539,6 +539,10 @@ not there yet included. One that only reads refuses it, «nothing to dry-run:
 a timer, the network) says it has none. On a line of several commands it is
 the whole line's: each side runs on the one copy.
 
+### SQL only reads
+Raw SQL from outside, a view's or `datum sql`'s, runs through `Db::execute_read_only` alone (`db/view.rs`): a write
+there would skip the op log, unsigned and never synced. Add no second guard; a refusal names its guard.
+
 ### A command asks one way
 A question is `commands/question.rs` (da-jytnl): yes/no with a default, named
 choices, or a name to type. A terminal is prompted. A pipe's line is the answer

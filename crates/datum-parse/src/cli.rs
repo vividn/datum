@@ -2452,4 +2452,7 @@ pub struct ViewArgs {
     /// `datum check --list` (da-79vv: discoverability gap — view names
     /// otherwise live only inside kit TOML).
     pub list: bool,
+    /// `datum sql <QUERY>` (da_i4hv6ky9): this SQL instead of a named view,
+    /// `-` for stdin's, through the same read-only guards.
+    pub sql: Option<String>,
 }

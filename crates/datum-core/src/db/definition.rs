@@ -26,7 +26,7 @@
 //! device's, derived from the definitions by [`Db::derive_kit_indices`].
 //!
 //! A write is held to the definition's SHAPE only. What it may DO is checked
-//! where it acts: a view's SQL by `Db::execute_view` on every run, an
+//! where it acts: a view's SQL by `Db::execute_read_only` on every run, an
 //! index's DDL by [`IndexEntry::build_ddl`] before it is built — so a
 //! definition arriving by sync is screened exactly as a kit's is.
 
