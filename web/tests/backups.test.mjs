@@ -59,15 +59,18 @@ async function addPlan(sheet, name, bucket) {
 const ageOf = (plan, n) => plan.locator(`li[data-slot="${n}"] .age`).innerText();
 
 describe('«Backups»', () => {
-	test('is settings’, a place: a tab last on the bar, which back leaves; the root tab menu has no export backup…', async () => {
+	test('is settings’, a place: a tab on the bar after settings, which back leaves for settings; the root tab menu has no export backup…', async () => {
 		await withApp(async ({ page, errors }) => {
 			const [first, ...rest] = await rootTabs(page);
 			const sheet = await openSheet(page);
 			assert.match(await sheet.locator('.about .warn').innerText(), /unencrypted|not encrypted/, 'the about section warns that backups are unencrypted');
+			// Settings, the way in, is a place kept on the bar too (da_i6mpb36b), and Backups the next place.
+			rest.push('settings');
 			assert.deepEqual(await rootTabs(page), [first, ...rest, 'backups']);
 			assert.equal(await page.locator('dialog.sheet').count(), 0, 'a modal opened as well');
+			// Back is the place it was opened from: Settings, kept on the bar.
 			await page.goBack();
-			await until(() => shown(page), (t) => t === first);
+			await until(() => shown(page), (t) => t === 'settings');
 			assert.deepEqual(await rootTabs(page), [first, ...rest, 'backups']);
 			await page.locator('.root-bar [role="tab"][aria-selected="true"]').click();
 			const items = await page.locator('[role="menu"] button').allInnerTexts();

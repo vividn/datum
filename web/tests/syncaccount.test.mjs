@@ -119,7 +119,7 @@ const refuseGetAfterCreate = (page) =>
 		c.get = (o) => (fresh ? ((fresh = false), Promise.reject(new DOMException(raw, 'NotAllowedError'))) : get(o));
 	}, WEBKIT_REFUSAL);
 
-const BRAND = '.prompt-bar .brand';
+const BRAND = '.root-bar .brand';
 const DBS = '[role="menu"][aria-label="databases"]';
 /** The app up again after a load the page itself began. */
 async function upAgain(page) {
@@ -129,7 +129,10 @@ async function upAgain(page) {
 /** The logo's menu opened, once the page is up. */
 async function openDbs(page) {
 	await upAgain(page);
-	if (!(await page.locator(DBS).count())) await page.locator(BRAND).click();
+	if (!(await page.locator(DBS).count())) {
+		if (!(await page.locator('.root-bar .more').count())) await page.locator(BRAND).click();
+		await page.locator('.root-bar .more').click();
+	}
 	await page.locator(DBS).waitFor();
 }
 /** Each database the logo's menu lists, and whose it says it is (da-wfa65). */

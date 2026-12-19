@@ -72,19 +72,17 @@ for (const [name, size, rail] of SIZES) {
 			}, size);
 		});
 
-		test('the brand, then the help; the tabs, then More', async () => {
+		test('the brand, then the help; the «…» tops the sixth place (da_i6mpb36b)', async () => {
 			await withApp(async ({ page }) => {
 				await page.locator(`${BAR} [role="tab"]`).first().waitFor();
-				const [brand, help, first, last, more] = await Promise.all([
+				const [brand, help, sixth, swap] = await Promise.all([
 					edges(page, `${TOP} .brand`),
 					edges(page, `${TOP} button.help`),
-					edges(page, `${BAR} [role="tab"]`),
-					page.locator(`${BAR} [role="tab"]`).last().evaluate((el) => el.getBoundingClientRect().toJSON()),
-					edges(page, `${BAR} button.more`)
+					edges(page, `${BAR} .slot`),
+					edges(page, `${BAR} button.swap`)
 				]);
 				assert.ok(brand.right <= help.left, `brand ${brand.right}, help ${help.left}`);
-				if (rail) assert.ok(first.top < last.top && last.bottom <= more.top, `first tab ${first.top}, last ${last.top}–${last.bottom}, More ${more.top}`);
-				else assert.ok(first.left < last.left && last.right <= more.left, `first tab ${first.left}, last ${last.left}–${last.right}, More ${more.left}`);
+				assert.ok(Math.abs(swap.top - sixth.top) <= 1 && Math.abs(swap.left - sixth.left) <= 1 && swap.bottom < sixth.bottom, `«…» ${JSON.stringify(swap)} over the sixth ${JSON.stringify(sixth)}`);
 			}, { ...size, home: ON_COLLECT });
 		});
 
@@ -94,8 +92,8 @@ for (const [name, size, rail] of SIZES) {
 				await onScreen(page, '[role="menu"]', 'the tab’s menu');
 				await close(page, '[role="menu"]');
 
-				await page.locator(`${BAR} button.more`).click();
-				await onScreen(page, '[role="menu"]', 'More’s menu');
+				await page.locator(`${BAR} button.swap`).click();
+				await onScreen(page, '[role="menu"]', 'the chooser');
 				await close(page, '[role="menu"]');
 
 				await enterLayoutMode(page);

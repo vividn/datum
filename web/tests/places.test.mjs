@@ -135,7 +135,7 @@ describe('a place on a desktop', () => {
 		});
 	}
 
-	test('Open as tab puts it in a transient tab last on the bar, which the back leaves', async () => {
+	test('Open as tab puts it in the bar’s next place, kept (da_i6mpb36b), which the back leaves', async () => {
 		await withApp(
 			async ({ page }) => {
 				await page.evaluate(() => window.datum.shell.openPlace('sync'));
@@ -146,7 +146,7 @@ describe('a place on a desktop', () => {
 				await until(() => shown(page), (t) => t === 'sync');
 				await atRest(rootContent(page));
 				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'sync']);
-				assert.deepEqual(await italic(page), ['sync'], 'the place is transient');
+				assert.deepEqual(await italic(page), [], 'the place is kept');
 				await page.locator('.host[data-widget="sync"] .sync header').waitFor();
 				// The modal's entry was handed on, not a second one pushed: one back is the way home.
 				await page.goBack();
@@ -246,15 +246,15 @@ describe('a place on a phone', () => {
 			await watch(page);
 			await openPlace(page, 'sync');
 			assert.deepEqual(await rootTabs(page), ['main', 'sync']);
-			assert.deepEqual(await italic(page), ['sync'], 'the place is transient');
+			assert.deepEqual(await italic(page), [], 'the place is kept (da_i6mpb36b)');
 			assert.ok(
 				(await strip(page)).moved.some((t) => /translateX\(-\d/.test(t)),
 				`the view did not slide right onto it: ${JSON.stringify(await strip(page))}`
 			);
 			await page.locator('.host[data-widget="sync"] .sync header').waitFor();
 			assert.equal(await modal(page).count(), 0);
-			// Written nowhere: a reload would not know it.
-			assert.deepEqual(await openList(page), { names: ['main'], active: 0 });
+			// Kept: a reload knows it.
+			await until(() => openList(page), (l) => l.names.join() === 'main,sync');
 
 			const id = await page.evaluate(() => window.datum.layout.current().root.tabs[1].id);
 			await openPlace(page, 'sync');
@@ -263,7 +263,7 @@ describe('a place on a phone', () => {
 			assert.deepEqual(errors, []);
 		});
 	});
-	test('opens last, just left of More, from whichever tab you are on (da_1519fev6); a tap back slides back and leaves it there', async () => {
+	test('opens in the bar’s next place, from whichever tab you are on (da_i6mpb36b); a tap back slides back and leaves it there', async () => {
 		await withApp(
 			async ({ page, errors }) => {
 				await openPlace(page, 'sync');
@@ -272,19 +272,19 @@ describe('a place on a phone', () => {
 				await rootTab(page, 'main').click();
 				await until(() => shown(page), (t) => t === 'main');
 				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'cli', 'sync']);
-				assert.deepEqual(await italic(page), ['sync'], 'left, the place is not italic');
+				assert.deepEqual(await italic(page), []);
 				assert.ok(
 					(await strip(page)).moved.some((t) => /translateX\(\d/.test(t)),
 					`the view did not slide back: ${JSON.stringify(await strip(page))}`
 				);
 
-				// One at a time: another place takes its place at the end of the bar.
+				// Another takes the next place, the bar being short of six.
 				await rootTab(page, 'tail').click();
 				await openPlace(page, 'aliases');
-				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'cli', 'aliases']);
+				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'cli', 'sync', 'aliases']);
 				await rootTab(page, 'cli').click();
 				await until(() => shown(page), (t) => t === 'cli');
-				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'cli', 'aliases']);
+				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'cli', 'sync', 'aliases']);
 				assert.deepEqual(errors, []);
 			},
 			{ ...PHONE, ...opened('main', 'tail', 'cli') }
@@ -346,27 +346,25 @@ describe('a place on a phone', () => {
 	// canary-kimi-k3 on #349: one `pushed` flag for every place made leaving
 	// the first pop the second's history entry, and the pop slide the second
 	// closed too.
-	test('a place opened from a place replaces it, and the back leaves the second alone until pressed', async () => {
+	test('a place opened from a place takes the next place, and the back returns to the first', async () => {
 		await phone.solo(async ({ page }) => {
 			await openPlace(page, 'sync');
 			await openPlace(page, 'aliases');
-			await until(() => rootTabs(page), (t) => t.join() === 'main,aliases');
+			await until(() => rootTabs(page), (t) => t.join() === 'main,sync,aliases');
 			await atRest(rootContent(page));
 			assert.equal(await shown(page), 'aliases');
-			// Back past the first, which is gone, to where it came from; the second stays.
 			await page.goBack();
-			await until(() => shown(page), (t) => t === 'main');
-			assert.deepEqual(await rootTabs(page), ['main', 'aliases']);
+			await until(() => shown(page), (t) => t === 'sync');
+			assert.deepEqual(await rootTabs(page), ['main', 'sync', 'aliases']);
 		});
 	});
 
-	test('a tap on it in front keeps it, across a reload', async () => {
+	test('it is kept at once, across a reload (da_i6mpb36b)', async () => {
 		await phone.solo(async (app) => {
 			const { page } = app;
 			await openPlace(page, 'sync');
-			await keepRoot(page);
 			assert.deepEqual(await italic(page), []);
-			assert.deepEqual(await openList(page), { names: ['main', 'sync'], active: 1 });
+			await until(() => openList(page), (l) => JSON.stringify(l) === JSON.stringify({ names: ['main', 'sync'], active: 1 }));
 			// Kept, it is a tab like any other: leaving it leaves it where it is.
 			await rootTab(page, 'main').click();
 			await app.reload();
@@ -505,15 +503,15 @@ describe('a place on a phone', () => {
 
 	// vremya on #349: with no slide to wait out, the closer runs at once, so
 	// the history entry has to be the new place's before the tab switches.
-	test('under reduced motion, a place opened from a place replaces it too', async () => {
+	test('under reduced motion, a place opened from a place takes the next place too', async () => {
 		await withApp(
 			async ({ page }) => {
 				await openPlace(page, 'sync');
 				await openPlace(page, 'aliases');
-				await until(() => rootTabs(page), (t) => t.join() === 'main,aliases');
+				await until(() => rootTabs(page), (t) => t.join() === 'main,sync,aliases');
 				await page.goBack();
-				await until(() => shown(page), (t) => t === 'main');
-				assert.deepEqual(await rootTabs(page), ['main', 'aliases']);
+				await until(() => shown(page), (t) => t === 'sync');
+				assert.deepEqual(await rootTabs(page), ['main', 'sync', 'aliases']);
 			},
 			{ ...PHONE, reducedMotion: 'reduce' }
 		);

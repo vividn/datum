@@ -339,7 +339,7 @@ describe('a pane', () => {
 			what: "the bottom bar's input",
 			layout: null,
 			line: '.prompt-bar .line',
-			clock: '.prompt-bar .section.input .stamp',
+			clock: '.root-bar .stamp',
 			frame: '.prompt-bar'
 		},
 		{

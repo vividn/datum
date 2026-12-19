@@ -63,6 +63,21 @@ export function dragOn(page, selector, dy, steps = 10) {
 export const dragBar = (page, dy, steps) => dragOn(page, BAR, dy, steps);
 
 /**
+ * A bare point of the input row, on none of its controls: where the clock stood until the brand and the clock
+ * went to the root bar (da_i6mpb36b), a drag there being the bar's.
+ */
+export const bareInput = (page) =>
+	page.locator(`${BAR} .section.input`).evaluate((s) => {
+		const r = s.getBoundingClientRect();
+		const y = r.top + r.height / 2;
+		for (let x = r.left + 2; x < r.right; x += 4) {
+			const e = document.elementFromPoint(x, y);
+			if (e && s.contains(e) && !e.closest('button, input, .field, [role="button"]')) return { x, y };
+		}
+		throw new Error('no bare point on the input row');
+	});
+
+/**
  * Wait until the bar RESTS where a drag with no speed in it puts it: at the
  * notch — the output whole and no log — or shut.
  *

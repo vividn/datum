@@ -277,11 +277,11 @@ describe('the menus in layout mode', () => {
 		}, DESKTOP);
 	});
 
-	test('the open root tab: Change Widget, Split, Taller than the screen, Close tab: its ways out are its ↺ and ✓', async () => {
+	test('the open root tab: Change Widget, Split, Taller than the screen, and no Close tab (da_i6mpb36b): its ways out are its ↺ and ✓', async () => {
 		await withApp(async ({ page }) => {
 			await enterLayoutMode(page);
 			await rootMenuButton(page).click();
-			assert.deepEqual(await menuNames(page), ['Change Widget', 'Split', 'Taller than the screen', 'Close tab']);
+			assert.deepEqual(await menuNames(page), ['Change Widget', 'Split', 'Taller than the screen']);
 			await closeMenu(page);
 		}, DESKTOP);
 	});
@@ -494,11 +494,11 @@ describe('the toolbar', () => {
 		}, DESKTOP);
 	});
 
-	test('its ⋯ holds the rest: the tab’s modify acts, the input bar, Save layout as, Reorder, and Close tab last', async () => {
+	test('its ⋯ holds the rest: the tab’s modify acts, the input bar, Save layout as, Reorder; no Close tab (da_i6mpb36b)', async () => {
 		await withApp(async ({ page }) => {
 			await enterLayoutMode(page);
 			await modifyBar(page).getByRole('button', { name: 'layout settings' }).click();
-			assert.deepEqual(await menuNames(page), ['Change Widget', 'Split', 'Taller than the screen', 'Input bar', 'Save layout as', 'Reorder', 'Close tab']);
+			assert.deepEqual(await menuNames(page), ['Change Widget', 'Split', 'Taller than the screen', 'Input bar', 'Save layout as', 'Reorder']);
 			await closeMenu(page);
 		}, DESKTOP);
 	});
@@ -642,7 +642,8 @@ describe('a widget’s modify mode', () => {
 			'not ↺ before the buttons and ✓ after them'
 		);
 		assert.equal(await page.locator('.root-bar .way-out').count(), 0, 'the root tab wears a way out');
-		assert.equal(await page.locator('.root-bar .tabs').evaluate((el) => el.inert && Number(getComputedStyle(el).opacity) < 1), true, 'the root tabs are live');
+		// The tablist draws nothing (`display: contents`, da_i6mpb36b): its tabs are dimmed.
+		assert.equal(await page.locator('.root-bar .tabs').evaluate((el) => el.inert && [...el.children].every((t) => Number(getComputedStyle(t).opacity) < 1)), true, 'the root tabs are live');
 		const others = page.locator('section.pane:not(.editing) > .titlebar');
 		assert.ok((await others.count()) > 0);
 		assert.deepEqual(
