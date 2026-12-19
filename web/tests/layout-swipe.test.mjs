@@ -589,6 +589,54 @@ describe('the root swipes between layouts', () => {
 	});
 });
 
+// vividn, 2026-12-19: «when you're zoomed in on a page, like analysis, trying to pan around often accidentally
+// switches tabs» (da_qy7a92jo). Pinch-zoomed, a drag in a pane's content pans the page; the strip still swipes.
+// The zoom is CDP's `Emulation.setPageScaleFactor`, Chromium's alone: WebKit has no CDP and Playwright no pinch,
+// so it is not covered there; PaneFrame reads `visualViewport.scale`, which WebKit has too.
+describe('a pinch-zoomed page pans, it does not switch', () => {
+	// Zoomed, the browser pans the view under the finger and the content point under it hardly moves, until the
+	// view meets its edge: so the drag goes right from the view's left edge, where it has no room to pan, as a
+	// phone's pan does when it reaches the end of the page.
+	test('zoomed, a drag in the content keeps the layout and one on the strip moves it; at scale 1 the content moves it', async () => {
+		await withApp(
+			async (app) => {
+				const { page } = app;
+				const cdp = await page.context().newCDPSession(page);
+				const zoom = async (pageScaleFactor) => {
+					await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor });
+					await page.waitForFunction((s) => visualViewport.scale === s && visualViewport.offsetLeft === 0, pageScaleFactor);
+				};
+				const content = page.locator('section.pane .body:not(.behind .body)').first();
+				await scrollX(content, false);
+				await zoom(2);
+				await swipeOver(page, content, 120, 0);
+				await pastTheWindow(page);
+				assert.equal(await shown(page), 'tail', 'a drag in the zoomed content switched the layout');
+
+				const strip = await page.locator('.swipe-strip').boundingBox();
+				await swipe(page, 60, strip.y + strip.height / 2, 220, 0);
+				await until(() => shown(page), (name) => name === 'main');
+
+				await zoom(1);
+				await pastTheWindow(page);
+				const body = await wideRepl(app);
+				await scrollX(body, true);
+				await swipeOver(page, body, -120, 0);
+				await until(() => shown(page), (name) => name === 'tail');
+				await cdp.detach();
+			},
+			{
+				...PHONE,
+				prepare: (context) =>
+					context.addInitScript(
+						(json) => localStorage.setItem('datum.layout.root.v1', json),
+						JSON.stringify({ names: ['main', 'tail'], active: 1 })
+					)
+			}
+		);
+	});
+});
+
 describe('a scroller keeps the gesture until its end', () => {
 	/**
 	 * A column of [repl | a pane whose middle tab is a CLI widget of its own].

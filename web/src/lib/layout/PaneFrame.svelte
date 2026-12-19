@@ -687,17 +687,21 @@
 	/** The reader asked for no motion: the swap is instant, as it was. */
 	const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+	/** The page is pinch-zoomed: a drag in it pans the zoomed view, never the tabs (da_qy7a92jo). */
+	const pinched = () => (globalThis.visualViewport?.scale ?? 1) > 1.01;
+
 	function onTouchStart(event: TouchEvent) {
 		const t = event.touches[0];
+		const strip = event.currentTarget !== contentEl;
 		touch = {
 			x: t.clientX,
 			y: t.clientY,
 			target: event.target,
 			panners: pannersUnder(event.target, event.currentTarget as HTMLElement, axis),
 			fresh: switched?.frame === self && performance.now() < switched.until,
-			strip: event.currentTarget !== contentEl,
+			strip,
 			last: !frameAbove(),
-			state: event.touches.length > 1 || hidden(section) ? 'theirs' : 'pending'
+			state: event.touches.length > 1 || hidden(section) || (!strip && pinched()) ? 'theirs' : 'pending'
 		};
 	}
 

@@ -1069,6 +1069,10 @@ mounts older commands in front and adds their width to `scrollLeft` to hold the 
 A web test that answers a read through `setRunner` after a reload loses to a widget that asks it as it mounts: `readOnly`
 (`sync status`) is asked once a database, and Collect asks on mount. Boot on a `desk` without that widget (da_mn7qoa2c).
 
+A web test pinch-zooms with CDP's `Emulation.setPageScaleFactor` (Chromium only), and a touch's points stay CSS px: zoomed, the
+browser pans the view under a drag and the point under the finger hardly moves until the view meets its edge, so drag
+toward the edge it rests at (`layout-swipe.test.mjs`, da_qy7a92jo).
+
 A datum-cli test that needs Dropbox runs datum-sync's fake in process (`datum_sync::vault::dropbox::fake::Fake`, the
 `test-util` feature), each copy pointed at it by `DATUM_DROPBOX_API` and `DATUM_DROPBOX_CONTENT`.
 
