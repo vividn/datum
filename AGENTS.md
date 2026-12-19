@@ -1084,6 +1084,9 @@ A web test served at `AT_DATUM_DAY` (a passkey's) reaches the loopback sync rela
 `local-network-access` to that origin: Chromium's Local Network Access refuses a public origin's request to 127.0.0.1,
 which the page reads as «reached no relay» (`synclogin.test.mjs`, da_xn25dqg6).
 
+A web test that measures a widget's box reads `.host[data-widget=…] > section`: the `.host` is `display: contents`, and its
+`boundingBox()` is null.
+
 A web test that opens something answered later (a popup's promise, `pickField`) keeps it on the window and returns
 nothing, `page.evaluate(() => void (window.__p = …))`: `evaluate` awaits a promise it is handed, and the test hangs.
 

@@ -19,6 +19,10 @@
 
 	Its field is the bar's field pill (da_69ufnlrt): the pill set anywhere opens it, and taken away closes it.
 	The pill filters the tail and is what Analyze opens on. A press logs with the bar's pills, as a collect press does (`pressWithPills`).
+
+	da_pdggtk45, vividn, 2026-12-19: «put each of the sections inside of the fields widget». The square's basics and
+	the foot's Appearance, Data and Aliases each take the page's place in the widget (`view`), a back returning to it:
+	`show`, not `open`, so no `›`. The setup tab still opens a field's whole form.
 -->
 <script lang="ts">
 	import CliPane from '#lib/CliPane.svelte';
@@ -30,11 +34,11 @@
 	import { aliasesArgv } from '#lib/calls.ts';
 	import { ICONS, type Alias } from '#lib/commands.ts';
 	import { entryActs } from '#lib/entryActs.ts';
-	import { openField } from '#lib/fieldWidget.ts';
 	import { pressArgv, type FieldButton } from '#lib/fields.ts';
 	import { TAIL } from '#lib/panes.ts';
 	import { VERBS, verbOfKind } from '#lib/track.ts';
 	import FieldBasics from './FieldBasics.svelte';
+	import FieldSection from './FieldSection.svelte';
 	import { knowReadOnly, readOnly } from '#lib/readonly.ts';
 	import { run } from '#lib/run.ts';
 	import { shellSplit } from '#lib/shellSplit.ts';
@@ -50,7 +54,8 @@
 
 	/** The kind as the CLI draws it (VERBS), and the basics its symbol's square opens (da_b6sqpx7k). */
 	const shape = $derived(verbOfKind(kind) ?? VERBS[0]);
-	let basics = $state(false);
+	/** What takes the page's place: its basics (the square), or a foot section; none, the page. */
+	let view = $state<'square' | 'basics' | 'data' | 'aliases' | null>(null);
 
 	const now = $derived(button.current === true ? 'on' : (button.current ?? (kind === 'moment' ? '' : 'off')));
 	/** The kind's word, as its command is typed. */
@@ -145,10 +150,14 @@
 	>
 {/snippet}
 
-<div class="page" data-field-page={field}>
+<div class="page" data-field-page={field} data-showing={view ?? undefined}>
+	{#if view}
+	<button type="button" class="back" use:act={'show'} data-back-to-page onclick={() => (view = null)}>‹ {field}</button>
+	{#if view === 'square'}<FieldBasics {button} />{:else}<FieldSection {button} tab={view} />{/if}
+	{:else}
 	<button type="button" class="back" use:act={'show'} onclick={onback}>‹ Fields</button>
 	<header>
-		<button type="button" class="square" use:act={'open'} aria-haspopup="dialog" aria-label="{field}'s basics" data-square style:--c={button.color} onclick={() => (basics = true)}
+		<button type="button" class="square" use:act={'show'} aria-label="{field}'s basics" data-square style:--c={button.color} onclick={() => (view = 'square')}
 			><Mark glyph={button.glyph || shape.glyph} stripes={button.stripes} small={false} /></button
 		>
 		<div class="named">
@@ -156,7 +165,6 @@
 			<span class="kind" data-kind={shape.verb}><span class="glyph">{shape.glyph}</span>{shape.label}</span>
 		</div>
 	</header>
-	{#if basics}<FieldBasics {button} onclose={() => (basics = false)} />{/if}
 	<p class="state" data-state>{[now, about].filter(Boolean).join(' · ')}</p>
 
 	<div class="view"><CliPane spec={TAIL} {epoch} /></div>
@@ -195,7 +203,7 @@
 
 	<div class="foot">
 		{#each FOOT as c (c.tab)}
-			<button type="button" class="big" use:act={'open'} data-configure={c.tab} onclick={() => openField(field, null, { brought: true, tab: c.tab })}>
+			<button type="button" class="big" use:act={'show'} data-configure={c.tab} onclick={() => (view = c.tab)}>
 				{#if c.tab === 'basics'}
 					<svg viewBox="0 0 24 16" aria-hidden="true" data-placement
 						><rect x="0.5" y="0.5" width="23" height="15" rx="2" fill="none" stroke="var(--rule)" />{#if kind === 'moment'}{#each [6, 12, 18] as x (x)}<circle
@@ -212,6 +220,7 @@
 			</button>
 		{/each}
 	</div>
+	{/if}
 </div>
 
 {#if more}

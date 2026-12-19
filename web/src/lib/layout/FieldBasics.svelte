@@ -1,30 +1,32 @@
 <!--
-	A field's basics (da_b6sqpx7k), what the symbol's square on its page (FieldPage.svelte) opens, filling the
-	screen. vividn, 2026-12-16: «put the symbol inside of a bigger square that is obviously tappable. That expands
+	A field's basics (da_b6sqpx7k), what the symbol's square on its page (FieldPage.svelte) opens, in the page's
+	place in the fields widget (da_pdggtk45, vividn, 2026-12-19: «it completely covers everything (including header
+	bar, and bottom tabs) it should just be embedded inside the fields widget»). vividn, 2026-12-16: «put the symbol inside of a bigger square that is obviously tappable. That expands
 	the header to fill the screen, and you can rename the field, change the symbol, color, and description. Since
 	rename is an expensive operation, maybe we put an extra "rename" button at this stage, before the field name is
 	editable», and of the kind: «This should also be changeable in this basics menu».
 
 	The color and symbol are the setup form's own popups (Swatch, Glyph), the rename the setup widget's
 	(`renameField`). Nothing here has a save: every edit is the spec whole, held and written as ONE `setup F
-	--from-json` when the edits go quiet or the view is left (./basics.ts). A `<dialog>`, so the browser's back
-	closes it, as any modal's (#lib/back.ts).
+	--from-json` when the edits go quiet or the view is left (./basics.ts). The kind is the setup form's buttons,
+	each saying what it is (#lib/Kinds.svelte): «the full type buttons there with the brief description of each
+	inside the button».
 -->
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
 	import { act } from '#lib/act.ts';
-	import { settled, stepped } from '#lib/back.ts';
 	import { setFieldPill } from '#lib/bar.ts';
 	import { specShowArgv } from '#lib/calls.ts';
 	import { confirm } from '#lib/confirm.ts';
 	import { defaultColor, type FieldButton } from '#lib/fields.ts';
 	import Glyph from '#lib/Glyph.svelte';
+	import Kinds from '#lib/Kinds.svelte';
 	import { run } from '#lib/run.ts';
 	import Swatch from '#lib/Swatch.svelte';
 	import { draftSpec, editedSpec, formOf, specArgv, VERBS, type Spec, type Verb } from '#lib/track.ts';
 	import { flush, hold, renameField } from './basics.js';
 
-	let { button, onclose }: { button: FieldButton; onclose: () => void } = $props();
+	let { button }: { button: FieldButton } = $props();
 
 	const field = untrack(() => button.field);
 	const auto = defaultColor(field);
@@ -60,9 +62,6 @@
 	});
 	onDestroy(() => void flush());
 
-	let dialog: HTMLDialogElement | undefined = $state();
-	const close = () => dialog?.close();
-
 	/** Another kind, once the person has read what it does to the entries there are. */
 	async function become(v: (typeof VERBS)[number]): Promise<void> {
 		if (v.verb === verb) return;
@@ -74,26 +73,13 @@
 		// Read now: the rename takes the old name's page, and this with it, before it is done.
 		const tint = button.color;
 		const to = await renameField(field);
-		if (to === null) return;
-		// The rename's dialogs' backs landed first: a close racing them steps back past the field's page.
-		await settled();
-		close();
-		await settled();
 		// The pill is the Fields page (da_69ufnlrt): on the new name.
-		setFieldPill(to, tint);
+		if (to !== null) setFieldPill(to, tint);
 	}
 </script>
 
-<dialog
-	class="basics"
-	aria-label="{field}'s basics"
-	data-basics={field}
-	bind:this={dialog}
-	{@attach (d: HTMLDialogElement) => (d.showModal(), stepped(d))}
-	onclose={() => void flush().then(onclose)}
->
+<div class="basics" role="region" aria-label="{field}'s basics" data-basics={field}>
 	<div class="in">
-		<button type="button" class="close" aria-label="close" onclick={close}>×</button>
 		<header>
 			<span class="square" style:--c={color || auto}>{symbol || kind.glyph}</span>
 			<div class="named">
@@ -114,36 +100,19 @@
 				<input class="description" bind:value={description} enterkeyhint="done" onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
 			</label>
 			<span class="label">kind</span>
-			<div class="kinds" role="radiogroup" aria-label="kind">
-				{#each VERBS as v (v.verb)}
-					<button type="button" role="radio" aria-checked={verb === v.verb} data-verb={v.verb} onclick={() => become(v)}>
-						<span class="glyph">{v.glyph}</span>{v.label}
-					</button>
-				{/each}
-			</div>
+			<Kinds {verb} onpick={become} />
 			<p class="saved">Saved as you go.</p>
 		{/if}
 	</div>
-</dialog>
+</div>
 
 <style>
 	.basics {
-		box-sizing: border-box;
-		inline-size: 100vw;
-		block-size: 100dvh;
-		max-inline-size: none;
-		max-block-size: none;
-		margin: 0;
-		padding: 1rem;
-		border: 0;
-		background: var(--ground);
 		color: var(--ink);
 		font-size: 0.9rem;
-		overflow: auto;
 	}
 
 	.in {
-		position: relative;
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;
@@ -155,17 +124,6 @@
 		font: inherit;
 		color: var(--ink-bright);
 		cursor: pointer;
-	}
-
-	.close {
-		align-self: end;
-		min-inline-size: 44px;
-		min-block-size: 44px;
-		background: none;
-		border: 0;
-		font-size: 1.6rem;
-		line-height: 1;
-		color: var(--quiet);
 	}
 
 	header {
@@ -215,8 +173,7 @@
 		color: var(--accent);
 	}
 
-	.rename,
-	.kinds button {
+	.rename {
 		min-block-size: 44px;
 		background: var(--raised);
 		border: 1px solid var(--rule);
@@ -253,24 +210,6 @@
 		padding: 0.25rem 0.5rem;
 		color: var(--ink-bright);
 		font: inherit;
-	}
-
-	.kinds {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
-		gap: 0.5rem;
-	}
-
-	.kinds button {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		letter-spacing: 0.06em;
-	}
-
-	.kinds button[aria-checked='true'] {
-		border-color: var(--accent);
-		box-shadow: 0 0 0 1px var(--accent);
 	}
 
 	.saved {

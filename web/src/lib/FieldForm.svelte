@@ -109,6 +109,7 @@
 	import { fieldNameHint, suggestFieldName } from './fieldName.js';
 	import { defaultColor, type FieldButton } from './fields.js';
 	import Glyph from './Glyph.svelte';
+	import Kinds from './Kinds.svelte';
 	import Mark from './Mark.svelte';
 	import Placement from './Placement.svelte';
 	import { run, type RunResult } from './run.js';
@@ -148,6 +149,8 @@
 		example = null,
 		/** The tab it opens on (the field page's configure rows, da_27n2qu6u). */
 		opensOn = 'basics',
+		/** That tab's body alone, as a field's page shows it in the fields widget (da_pdggtk45): no field line, kinds, tabs or palette. */
+		only = null,
 		/** Whether it differs from what it opened as: what leaving it now would lose. */
 		dirty = $bindable(false),
 		/** A spec's edits as the save leaving it runs (da-hda4j), or null while there are none. */
@@ -180,6 +183,7 @@
 		spec?: Spec | null;
 		example?: Example | null;
 		opensOn?: 'basics' | 'data' | 'aliases';
+		only?: 'basics' | 'data' | 'aliases' | null;
 		dirty?: boolean;
 		pending?: Save | null;
 		empty?: boolean;
@@ -218,7 +222,7 @@
 	/** The field a bare state names an entry of (`state_lookup_field`), or none. */
 	let lookup = $state(opening?.state_lookup_field ?? '');
 	type Tab = 'basics' | 'data' | 'aliases';
-	let tab: Tab = $state(untrack(() => opensOn));
+	let tab: Tab = $state(untrack(() => only ?? opensOn));
 	let bar: HTMLElement | undefined = $state();
 	verb = opening?.verb ?? verb ?? 'occur';
 	// A record's data is on basics: it has no data tab (da-eh4dl).
@@ -495,7 +499,7 @@
 		void tick().then(() => (front = !!root?.isConnected && !root.closest('.tab-body.behind, .beside')));
 	});
 	$effect(() => {
-		if (blank || !front) return;
+		if (blank || !front || only) return;
 		const mine = { commands, undo };
 		setupCommands.set(mine);
 		return () => get(setupCommands) === mine && setupCommands.set(null);
@@ -523,7 +527,9 @@
 		<!-- vividn, 2026-10-28: «don't freeze the shapes at the top of the setup widget allow them to scroll with
 		     everything else» (da-uz2td): the shapes, name and tab in front scroll as one, over the tabs. -->
 		<div class="scroll">
-			{#if blank}
+			{#if only}
+				<!-- The tab's body alone. -->
+			{:else if blank}
 				<!-- vividn, 2026-11-10 (da-thlic): «more like in the design»: a card, its heading, what it is for, the button. -->
 				<div class="manual">
 					<div class="row name-line">
@@ -545,6 +551,7 @@
 				</div>
 			{/if}
 			{#if !blank}
+			{#if !only}
 			{#if hint}
 				<p class="hint">
 					{hint}{#if fixed}
@@ -566,23 +573,8 @@
 					>
 				{/if}
 			</p>
-			<div class="verbs" role="radiogroup" aria-label="what a press logs">
-				{#each VERBS as choice (choice.verb)}
-					<button
-						type="button"
-						class="verb"
-						class:picked={verb === choice.verb}
-						role="radio"
-						aria-checked={verb === choice.verb}
-						data-verb={choice.verb}
-						onclick={() => (verb = choice.verb)}
-					>
-						<span class="glyph">{choice.glyph}</span>
-						<span class="name">{choice.label}</span>
-						<span class="line">{choice.line}</span>
-					</button>
-				{/each}
-			</div>
+			<Kinds {verb} label="what a press logs" onpick={(choice) => (verb = choice.verb)} />
+			{/if}
 			<!-- The tab in front (da-ooflv), changed by a tap or the arrow keys in the bar under it and never by a swipe:
 			     vividn, 2026-10-28, «bring the data and aliases tabs back on the setup widget, but no swipe action between
 			     them». A swipe across the form is the pane's (PaneFrame.svelte), so the super tabs swipe as they did. -->
@@ -590,10 +582,13 @@
 			<div class="body" role="tabpanel" id="spec-panel-{tab}" aria-labelledby="spec-tab-{tab}" data-panel={tab} in:unfold>
 				{#if tab === 'basics'}
 					<!-- vividn, 2026-10-19: «move description to the very top of the basics tab». -->
-					<label class="row">
-						<span class="label">description</span>
-						<input class="description" bind:value={description} enterkeyhint="done" onkeydown={putDown} />
-					</label>
+					<!-- Not in a field page's Appearance (vividn, 2026-12-19: «appearance show symbol color and placement, no description»): its Basics has it. -->
+					{#if !only}
+						<label class="row">
+							<span class="label">description</span>
+							<input class="description" bind:value={description} enterkeyhint="done" onkeydown={putDown} />
+						</label>
+					{/if}
 					<!-- vividn, 2026-10-19: «move color and symbol (not glyph) to one line, next to each other. make
 					     the symbol take on the color of color». -->
 					<div class="row">
@@ -817,7 +812,7 @@
 			{/if}
 		</div>
 
-		{#if !blank}
+		{#if !blank && !only}
 		<!-- What each tab holds, over its button while another is open (da-eh4dl). -->
 		<div class="summaries" style:--n={TABS.length}>
 			{#each TABS as name (name)}
@@ -1007,67 +1002,6 @@
 		padding: 0.25rem 0.4rem;
 		color: var(--ink-bright);
 		font: inherit;
-	}
-
-	/* Two across where two fit a shape's line, else one: five fingertips,
-	   not a list of words with a picture beside each. */
-	.verbs {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
-		gap: 0.4rem;
-	}
-
-	/* The pictogram beside the shape's name and line, so five fit over the
-	   name box on a phone. */
-	.verb {
-		display: grid;
-		grid-template-columns: auto 1fr;
-		align-items: center;
-		align-content: center;
-		column-gap: 0.5rem;
-		box-sizing: border-box;
-		min-block-size: 24px;
-		background: var(--raised);
-		border: 1px solid var(--rule);
-		border-radius: 6px;
-		padding: 0.25rem 0.5rem;
-		color: var(--ink);
-		font: inherit;
-		cursor: pointer;
-		text-align: start;
-	}
-
-	.verb .glyph {
-		grid-row: span 2;
-	}
-
-	/* The pictogram is the point of the question: big enough to be a picture
-	   rather than a character that happens to be in front of the word. */
-	.glyph {
-		font-size: 1.6rem;
-		line-height: 1.1;
-		color: var(--accent);
-	}
-
-	.verb .name {
-		font-size: 0.8rem;
-		color: var(--ink-bright);
-	}
-
-	.line {
-		font-size: 0.65rem;
-		line-height: 1.2;
-		color: var(--muted);
-	}
-
-	.verb:hover,
-	.verb:focus-visible {
-		border-color: var(--accent);
-	}
-
-	.verb.picked {
-		border-color: var(--accent);
-		box-shadow: 0 0 0 1px var(--accent);
 	}
 
 	.row {

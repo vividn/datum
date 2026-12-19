@@ -15,7 +15,7 @@ before(startApp);
 after(stopApp);
 
 const W = '.host[data-widget="fieldlist"]';
-const BASICS = 'dialog[data-basics="coffee"]';
+const BASICS = `${W} [data-basics="coffee"]`;
 
 async function opened(app) {
 	const { page } = app;
@@ -48,9 +48,8 @@ test("the header: the symbol's square, the name, the kind's glyph and name benea
 			assert.equal(await square.innerText(), '●');
 			await square.click();
 			await page.locator(BASICS).waitFor();
-			const box = await page.locator(BASICS).boundingBox();
-			const view = page.viewportSize();
-			assert.ok(box && box.width >= view.width - 1 && box.height >= view.height - 1, 'the basics fill the screen');
+			// In the widget's place, not over the page (da_pdggtk45).
+			assert.equal(await page.locator('dialog[open]').count(), 0);
 
 			// The name is a word until «rename», which asks for the new name.
 			assert.equal(await page.locator(`${BASICS} input`).count(), 1, 'only the description is a box');
@@ -68,7 +67,7 @@ test("the header: the symbol's square, the name, the kind's glyph and name benea
 			await page.locator(`${BASICS} [data-verb="start"]`).click();
 			await asked.getByRole('button', { name: 'change kind' }).click();
 			await page.locator(`${BASICS} [data-verb="start"][aria-checked="true"]`).waitFor();
-			await page.locator(`${BASICS} button.close`).click();
+			await page.locator(`${W} [data-back-to-page]`).click();
 			await page.locator(BASICS).waitFor({ state: 'detached' });
 			await until(() => specOf(app), (s) => s.verb === 'start');
 
@@ -98,7 +97,7 @@ test('color, then symbol, then color again, and left: ONE setup, holding all thr
 			await pick(page, "the field's color", 4);
 			const color = await page.locator(`${BASICS} button[aria-label^="the field's color:"]`).getAttribute('data-color');
 			const symbol = await page.locator(`${BASICS} button[aria-label^="the field's symbol:"]`).getAttribute('data-glyph');
-			await page.locator(`${BASICS} button.close`).click();
+			await page.locator(`${W} [data-back-to-page]`).click();
 			await until(() => specOf(app), (s) => s.color === color && s.symbol === symbol);
 			await app.idle();
 			const setups = (await seen()).filter((argv) => argv[0] === 'setup' && argv.includes('--from-json'));

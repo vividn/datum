@@ -1,13 +1,12 @@
 // A field's own page (da_27n2qu6u), laid out by da_8g2p3r0q: the tail alone, no time section; under it the
 // field's log buttons, its kind's word and «+» (Collect on the field, its time section open), «analyze», and one
 // button per alias of the person's that logs to it; with a tail row selected, the entry's commands instead; at
-// the foot Appearance, Data and Aliases, each opening setup at its tab. The default log button is the primary one (da_aehsgw3w).
+// the foot Appearance, Data and Aliases, each opening in the widget in the page's place (da_pdggtk45). The default log button is the primary one (da_aehsgw3w).
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { fieldNamed, leaveField } from './support/field.mjs';
-import { PHONE, settled } from './support/layout.mjs';
+import { PHONE } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -94,20 +93,11 @@ test("a field's page: the tail, its log, alias and entry buttons, «moment+», a
 			await row.click();
 			await until(() => listed('data-log'), (l) => l.length === 1);
 
-			// The foot: Appearance's placement, Data's {}, Aliases' @; Aliases opens setup on its tab.
+			// The foot: Appearance's placement, Data's {}, Aliases' @, each opening in the widget (test below).
 			assert.equal(await page.locator(`${W} [data-configure="basics"] svg[data-placement]`).count(), 1);
 			assert.equal(await page.locator(`${W} [data-configure="data"] .mark`).innerText(), '{}');
 			assert.equal(await page.locator(`${W} [data-configure="aliases"] .mark`).innerText(), '@');
 			const front = () => page.evaluate(() => window.datum.layout.current().root.tabs[window.datum.layout.current().root.active].layout);
-			for (const tab of ['aliases', 'data']) {
-				await page.locator(`${W} [data-configure="${tab}"]`).click();
-				await until(() => fieldNamed(page), (f) => f === 'coffee');
-				await page.locator(`.host.setup [data-tab="${tab}"][aria-selected="true"]`).waitFor();
-				await settled(page);
-				await leaveField(page);
-				await until(front, (name) => name === 'fieldlist');
-				await page.locator(`${W} [data-field-page="coffee"]`).waitFor();
-			}
 
 			// «analyze»: the field's pill, on the Analyze tab.
 			await page.locator(`${W} [data-analyze] button`).click();
@@ -183,6 +173,96 @@ test("a change field's list: defined, the + row, seen by recency; + defines; Edi
 			// A tap on a state changes the field to it.
 			await sheet.locator('[data-defined="zen"] .pick').click();
 			await until(last, (s) => s === 'zen');
+			assert.deepEqual(app.errors, []);
+		},
+		{ ...PHONE, home: 'fieldlist' }
+	);
+});
+
+// da_pdggtk45, vividn, 2026-12-19: «put each of the sections inside of the fields widget», «it should just be embedded
+// inside the fields widget», «remove the > on the basics/appearance/etc buttons». Each of the square, Appearance, Data
+// and Aliases takes the page's place inside the widget's box, the header and the root tabs still uncovered, a back
+// returning to the page; an edit in one writes the setup tab's `setup F --from-json`.
+test("a field's sections open inside the fields widget, no chevron, and an edit in each is saved", async () => {
+	await withApp(
+		async (app) => {
+			const { page } = app;
+			assert.equal((await app.runLine('moment coffee -y -t 09:00')).code, 0);
+			await app.redraw();
+			await page.locator(`${W} button.row[data-field="coffee"]`).click();
+			const fieldPage = page.locator(`${W} [data-field-page="coffee"]`);
+			await fieldPage.waitFor();
+			const specOf = async () => JSON.parse((await app.run(['setup', 'coffee', '--json'])).stdout);
+
+			// `show`, not `open`: no `›` drawn after the square or a foot button.
+			const marks = await page.locator(`${W} [data-square], ${W} [data-configure]`).evaluateAll((all) =>
+				all.map((b) => [b.dataset.act, getComputedStyle(b, '::after').content])
+			);
+			assert.equal(marks.length, 4);
+			for (const [kind, after] of marks) {
+				assert.equal(kind, 'show');
+				assert.ok(after === 'none' || after === 'normal', `no chevron: ${after}`);
+			}
+
+			/** Open `which` (the square or a foot button), the view it shows inside the widget, the bars uncovered. */
+			const opened = async (button, view) => {
+				await page.locator(`${W} ${button}`).click();
+				const shown = page.locator(`${W} [data-field-page="coffee"] ${view}`);
+				await shown.waitFor();
+				const [w, v] = [await page.locator(`${W} > section`).boundingBox(), await shown.boundingBox()];
+				assert.ok(v.x >= w.x - 1 && v.y >= w.y - 1 && v.x + v.width <= w.x + w.width + 1, `${view} inside the widget`);
+				assert.equal(await page.locator('dialog[open]').count(), 0, 'no modal');
+				for (const bar of ['header.top-bar', 'nav.root-bar'])
+					assert.ok(
+						await page.locator(bar).evaluate((el) => {
+							const r = el.getBoundingClientRect();
+							return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+						}),
+						`${bar} uncovered`
+					);
+				assert.equal(await page.locator(`${W} [data-acts]`).count(), 0, "the page's place");
+			};
+			const back = async () => {
+				await page.locator(`${W} [data-back-to-page]`).click();
+				await page.locator(`${W} [data-field-page="coffee"] [data-acts]`).waitFor();
+			};
+			const seen = await app.spyOnRunner();
+			const setups = async () => (await seen()).filter((argv) => argv[0] === 'setup' && argv.includes('--from-json')).length;
+
+			// Basics: one button per kind, each saying what it is.
+			await opened('[data-square]', '[data-basics="coffee"]');
+			const kinds = page.locator(`${W} [data-basics] [role="radiogroup"] [data-verb]`);
+			assert.equal(await kinds.count(), 5);
+			for (const line of await kinds.locator('.line').allInnerTexts()) assert.ok(line.length > 5, line);
+			await page.locator(`${W} [data-basics] input.description`).fill('a cup');
+			await back();
+			await until(specOf, (s) => s.description === 'a cup');
+
+			// Appearance: color, symbol and the placement editor; no description, which is Basics' (vividn, 2026-12-19).
+			await opened('[data-configure="basics"]', '[data-section="basics"] .placement');
+			assert.equal(await page.locator(`${W} [data-section="basics"] input.description`).count(), 0);
+			await page.locator(`${W} [data-section] button[aria-label^="the field's color:"]`).click();
+			const swatches = page.locator(`dialog.sheet [aria-label="the field's color, choose"]`);
+			await swatches.locator('[role="option"]').nth(2).click();
+			await swatches.waitFor({ state: 'detached' });
+			const color = await page.locator(`${W} [data-section] button[aria-label^="the field's color:"]`).getAttribute('data-color');
+			await back();
+			await until(specOf, (s) => s.color === color && s.description === 'a cup');
+
+			// Data: a key.
+			await opened('[data-configure="data"]', '[data-section="data"] button.add');
+			await page.locator(`${W} [data-section] button.add`).click();
+			await page.locator(`${W} [data-section] li.key input.name`).last().fill('cups');
+			await back();
+			await until(specOf, (s) => JSON.stringify(s).includes('"cups"'));
+
+			// Aliases: the words made from it, switched off.
+			await opened('[data-configure="aliases"]', '[data-section="aliases"] input.autoalias');
+			await page.locator(`${W} [data-section] input.autoalias`).uncheck();
+			await back();
+			await until(specOf, (s) => s.no_autoalias === true);
+			await app.idle();
+			assert.equal(await setups(), 4, 'one setup --from-json a section');
 			assert.deepEqual(app.errors, []);
 		},
 		{ ...PHONE, home: 'fieldlist' }
