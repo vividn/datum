@@ -41,13 +41,13 @@ const PAGE_GUIDE = `datum.day is a page of widgets: each draws something of your
 
 ## Tabs
 
-The bar of tabs, at the foot of a phone and down the left of a wider screen, holds your pages, the database's name and the clock among them: six on a phone (Home, Fields, Collect, Analyze, Sync and one more), and down a wider screen as many as fit. Tap one to open it; tap the one open for its menu: **Modify layout**, and **Choose layout**, which puts another layout in that tab. On a phone, swipe sideways anywhere on the page to go to the next. With **Wrap tabs when swiping** in **Settings**, a swipe past the last tab goes to the first. Drag a tab along the bar to move it (on a phone, hold it still first). A tab in italics is not saved yet: tap it while it is open to keep it. An orange dot on a tab says its layout changed and is not saved.
+The bar of tabs, at the foot of a phone and down the left of a wider screen, holds your pages: Home, Fields, Collect, Analyze, Sync and any you keep. Tap one to open it; tap the one open for its menu: **Modify layout** and **Close**. On a phone, swipe sideways anywhere on the page to go to the next. With **Wrap tabs when swiping** in **Settings**, a swipe past the last tab goes to the first. Drag a tab along the bar to move it (on a phone, hold it still first). A tab in italics is not kept: it stays at the end of the bar until another takes its place or you close the app on another tab; tap it while it is open to keep it. An orange dot on a tab says its layout changed and is not saved.
 
-The last tab's **…** opens everything else: the tabs the bar has no room for, **Settings**, the docs, the backups, the day view, the CLI, a layout you saved, or **New layout**, which starts empty. What you pick takes the last tab, and so does anything opened from elsewhere; what was there stays in that list.
+**More**, always last, opens everything else: **Settings**, the docs, the backups, a widget on its own, a layout you saved, or **New layout**, which asks for a name and starts empty.
 
 ## Settings and Help
 
-**Settings**, under the last tab's **…**, holds **Backups** and **Sync**, each opening a place of its own (a modal on a desktop, a tab on a phone), signing in, **Reset default layouts**, which puts datum's own tabs back as they shipped and leaves the layouts you saved alone, and the version.
+**Settings**, under More, holds **Backups** and **Sync**, each opening a place of its own (a modal on a desktop, a tab on a phone), signing in, **Reset default layouts**, which puts datum's own tabs back as they shipped and leaves the layouts you saved alone, and the version.
 
 **(?)** is Help. Press it, then tap anything: a command, a pill or a control is explained instead of used, here, and a widget starts its tour. Press it twice for this page. Escape lets it go.
 

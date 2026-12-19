@@ -31,13 +31,13 @@ const tabs = (page) => page.locator('.root-bar [role="tab"]').evaluateAll((all) 
 
 for (const [name, size] of SIZES) {
 	describe(name, () => {
-		test('the menu is Modify layout and Choose layout, modified or not (da_i6mpb36b)', async () => {
+		test('the menu is Modify layout and Close, modified or not', async () => {
 			await withApp(async ({ page, errors }) => {
-				assert.deepEqual(await lines(page), ['Modify layout', 'Choose layout']);
+				assert.deepEqual(await lines(page), ['Modify layout', '× Close']);
 				await manageRoot(page, 'split: a new pane to the left');
 				await page.evaluate(() => window.datum.mode.accept());
 				await page.locator('.frame[data-layout-mode]').waitFor({ state: 'detached' });
-				assert.deepEqual(await lines(page), ['Modify layout', 'Choose layout']);
+				assert.deepEqual(await lines(page), ['Modify layout', '× Close']);
 				assert.deepEqual(errors, []);
 			}, size);
 		});

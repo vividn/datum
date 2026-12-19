@@ -188,10 +188,11 @@ describe('navigating inside a database', () => {
 			assert.equal(new URL(app.page.url()).searchParams.get('db'), 'other');
 
 			// The brand was a link home until da-y992 and is the database
-			// picker now: what it says about the page is the marked one.
-			await app.page.locator('.root-bar .brand').click();
-			assert.equal(await app.page.locator('.root-bar .db[aria-current="page"]').innerText(), 'other');
-			await app.page.locator('.root-bar .brand').click();
+			// menu now: what it says about the page is the checked item.
+			await app.page.locator('.prompt-bar .brand').click();
+			const checked = app.page.locator('[role="menu"][aria-label="databases"] [aria-checked="true"]');
+			assert.equal((await checked.innerText()).replace(/[\u2713\u00a0]/g, '').trim(), 'other');
+			await app.page.keyboard.press('Escape');
 
 			// And the page is still running `other` after the navigation.
 			assert.equal((await app.run(['occur', 'coffee', '-t', '0700'])).code, 0);

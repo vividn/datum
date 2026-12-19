@@ -911,16 +911,13 @@
 	 * switched and the strip put back — the neighbour becoming the tab in
 	 * front where it already stood, so nothing on screen moves. A tab
 	 * pressed in the strip, or reached by an arrow, still switches
-	 * instantly: the motion belongs to the swipe. It lands by id, not index:
-	 * a swap into the bar's slot during the glide reorders the root's tabs
-	 * (da_i6mpb36b), and a switch made meanwhile, off `from`, wins over it.
+	 * instantly: the motion belongs to the swipe.
 	 */
-	async function slide(next: number, way: number, to = pane.tabs[next]?.id, from = pane.tabs[pane.active]?.id) {
+	async function slide(next: number, way: number) {
 		if (still()) return void activate(next);
 		const extent = (vertical ? contentEl?.clientHeight : contentEl?.clientWidth) ?? 0;
 		await glide(way * extent);
-		const at = pane.tabs.findIndex((t) => t.id === to);
-		if (at >= 0 && pane.tabs[pane.active]?.id === from) activate(at);
+		activate(next);
 		worn += offset;
 		offset = 0;
 		peek = -1;
@@ -952,7 +949,6 @@
 		const index = pane.tabs.findIndex((t) => t.id === id);
 		if (!inRange(index) || index === pane.active) return;
 		asked = id;
-		const from = pane.tabs[pane.active]?.id;
 		if (still()) {
 			fading = true;
 			return activate(index);
@@ -963,7 +959,7 @@
 		await tick();
 		// The strip's resting place is computed before the transition goes on.
 		void contentEl?.offsetWidth;
-		await slide(index, index > pane.active ? -1 : 1, id, from);
+		await slide(index, index > pane.active ? -1 : 1);
 		arriving = false;
 		// After the tick, so the id is found where it now is.
 		await tick();

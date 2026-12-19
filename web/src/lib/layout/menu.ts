@@ -196,19 +196,18 @@ export const layoutActs = (a: Acts): Item[] => [
 export type TabActs = {
 	/** Into modify mode, as a long press on the tab is. */
 	modify: () => void;
-	/** The chooser's rows, each swapping this tab for its layout. */
-	choose: Item[];
+	close: { disabled: boolean; run: () => void };
 };
 
 /**
- * The open root tab's menu in NORMAL MODE (da-bfqw4, da_xn5ocdjl): «Modify layout» and «Choose layout», one step
- * in to every layout not on the bar, the pick swapping this tab (da_i6mpb36b, vividn, 2026-12-19: «we remove the
- * "Close" button on the menu for a page, and instead replace it with "Choose layout"»). The rest is modify mode's
- * toolbar (RootBar.svelte). A pane's menu is still `menuItems`.
+ * The open root tab's menu in NORMAL MODE (da-bfqw4, da_xn5ocdjl). vividn, 2026-12-14: «on the tab
+ * buttons remove "choose another" / "modify" -> "modify layout" / remove "reorder" / actually remove
+ * everything except for "modify layout" and "close"». The rest is modify mode's toolbar (RootBar.svelte),
+ * and choosing another layout is More's. A pane's menu is still `menuItems`.
  */
 export const tabItems = (t: TabActs): Item[] => [
 	{ label: 'Modify layout', run: t.modify },
-	{ label: 'Choose layout', items: t.choose }
+	{ label: 'Close', glyph: CLOSE, disabled: t.close.disabled, run: t.close.run }
 ];
 
 /** A widget's tour and its guide (da-7dflk): what `? help` and `Documentation` do. */

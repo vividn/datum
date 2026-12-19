@@ -90,13 +90,12 @@ export async function press(page, name, to) {
 /** Choose `name` in the database switcher, the bottom bar's name or Home's (which has no bar), and wait for its page. */
 export async function viaSwitcher(page, name, to) {
 	// One: a bar sliding out (inert, 200ms, da_fnhwvum4) still holds its picker beside Home's (da_55xd3i8m).
-	// Home's own and the root bar's (da_i6mpb36b) on Home, the bar's elsewhere: either switches.
 	const picker = page.getByRole('button', { name: /(choose|pick) a database/ });
-	await until(() => picker.count(), (n) => n >= 1);
-	await picker.first().click();
+	await until(() => picker.count(), (n) => n === 1);
+	await picker.click();
 	await Promise.all([
 		page.waitForURL((url) => url.searchParams.get('db') === to),
-		page.locator(`.root-bar .db[data-db="${name}"]`).click()
+		page.getByRole('menuitemradio', { name, exact: true }).click()
 	]);
 	await ready(page);
 }

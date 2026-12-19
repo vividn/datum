@@ -134,8 +134,8 @@ test('a tutorial whose tabs are current still gets a kit field it lacks, at the 
 test('«Back to datum», in sight on a phone, goes back to the database it came from and rings the switcher, each time', async () => {
 	await withApp(
 		async ({ page }) => {
-			// The switcher the tour rings: Home's own, first in the page, or the root bar's (da_ny50xf4t, da_i6mpb36b).
-			const brand = page.locator('.brand-menu.big .brand, .brand-menu:not(.big) .brand').first();
+			// The bar's switcher, or Home's own where the bar is not drawn (da_ny50xf4t).
+			const brand = page.getByRole('button', { name: /(choose|pick) a database/ });
 			/** The tour's sentence, and whether its ring stands round the switcher. */
 			const stop = () =>
 				brand.evaluate((b) => {

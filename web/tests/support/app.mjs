@@ -1375,8 +1375,6 @@ function app(page, errors, query, clean, internal) {
 		 */
 		async normal() {
 			await page.evaluate(() => window.datum.mode.accept());
-			// The brand's database picker (da_mrpfl0fl) shut, so the tabs are back.
-			if (await page.locator('.root-bar .dbs').count()) await page.locator('.root-bar .brand').click();
 			return self;
 		},
 

@@ -138,8 +138,8 @@ describe('extending the dashboard from its edges', () => {
 		await desk.solo(async ({ page }) => {
 			await page.locator('nav.root-bar[aria-busy="false"]').waitFor();
 			await rootMenuButton(page).click();
-			// Modify layout and Choose layout alone (da_xn5ocdjl, da_i6mpb36b).
-			assert.deepEqual(await menuLines(page), ['Modify layout', 'Choose layout']);
+			// Modify layout and Close alone (da_xn5ocdjl).
+			assert.deepEqual(await menuLines(page), ['Modify layout', '× Close']);
 			await page.keyboard.press('Escape');
 		});
 	});

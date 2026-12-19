@@ -254,7 +254,7 @@ or `edit` does (da-h8k9q). It changes no
 other entry. Its band defaults to very thin at the top of the day, over every
 lane, in dayview and nowview alike (`PresentationSpec::resolve_position`), until
 its spec places it; `fields` hides it `IGNORED` as any field, says `never_false`,
-so its picker draws no `end`, and says the `zone` it holds, which datum.day's Settings place's «Track timezone» (the chooser's «settings») reads: opt in, a click
+so its picker draws no `end`, and says the `zone` it holds, which datum.day's Settings place's «Track timezone» (More's «settings») reads: opt in, a click
 logs the device's zone, the next logs `IGNORED`.
 
 Where it holds a zone, an entry is in the field's zone at its instant, past or
@@ -662,16 +662,9 @@ laid out the same way.
   a root tab that is the CLI alone (`/cli`, `/repl`) draws no output
   section at all: the widget is the output there.
 - The root tabs are a bar of destinations (`#lib/layout/RootBar.svelte`, da_ny50xf4t): at a phone's foot,
-  under the input bar, a rail down a wide screen's left. The tabs are ONE ordered list and the bar shows its first
-  `room` (shell.ts; da_i6mpb36b): `BAR_TABS`, six, at a phone's foot, half either side of the database's name over the
-  clock (Brand.svelte, no longer in the input bar), and down the rail under it as many as fit. A resize changes only
-  how many. The last place is the slot: its «…» opens the chooser of every layout not on the bar, the list's past it
-  first (no single widget, which Change Widget's chooser has), and «+ New layout», a pick swapping it, the old one
-  first past the bar; whatever opens a layout from elsewhere lands there (`swapIn`), and a tab's «Choose layout»
-  swaps that tab. A root tab is never closed. Under 368px each tab is its icon.
-  The brand's ▴ swaps the tabs for the device's databases in the same places, each its name in its `colorOf` accent,
-  the last «⋯» every database with whose each is and `new database`; the brand again brings the tabs back
-  (`DbPicker.svelte`, `picking` in `#lib/dbPool.ts`, da_mrpfl0fl). Over the page a top bar: «datum [beta]» over its version, «? help», and status on the right.
+  under the input bar, a rail down a wide screen's left, More always last (a menu right above it of the layouts not on the bar, each its icon and name, and «+ New layout»,
+  da_fm0azkyp; no single widget, which Change Widget's chooser has; what it opens is a
+  place, put last just left of it, one at a time, until a tap on it in front keeps it, da_1519fev6). Over the page a top bar: «datum [beta]» over its version, «? help», and status on the right.
   A layout's `icon` and `input: false` (no input bar, Home's) are root keys, saved as `tall` is.
   A root tab behind one with `input: false` that shows the bar is drawn already short of it (TabBody's `barred`),
   so it comes in front without a jump, and the bar slides up 200ms (`leaving` in `routes/+layout.svelte`, da_fnhwvum4).
@@ -823,7 +816,7 @@ laid out the same way.
   Revert, and «Factory default» under it a shipped tree, each written
   nowhere until Save (`showVersion`, da_wvwkgi0q).
   Every widget is `inert` and dimmed meanwhile
-  (TabBody's `still`), as are the other tabs and the slot's «…», which only drag. A pane of several tabs has
+  (TabBody's `still`), as are the other tabs and More, which only drag. A pane of several tabs has
   no `×`: its `⋯`'s Close tab closes one (da-k5hu5). ONE MODE AT TWO
   SCOPES (da-k5hu5): a hold on a pane's MAXIMIZE in normal mode — the app's
   one hold, `web/src/lib/hold.ts`, a right click its desktop twin — enters
@@ -1090,8 +1083,6 @@ A web test that answers a read through `setRunner` after a reload loses to a wid
 A web test pinch-zooms with CDP's `Emulation.setPageScaleFactor` (Chromium only), and a touch's points stay CSS px: zoomed, the
 browser pans the view under a drag and the point under the finger hardly moves until the view meets its edge, so drag
 toward the edge it rests at (`layout-swipe.test.mjs`, da_qy7a92jo).
-In a local run that drag may be Chromium's overscroll back, which lands the page on `about:blank` behind the app, not a
-missed tab: log `framenavigated` before reading the tabs (da_38m2uxnf).
 
 A datum-cli test that needs Dropbox runs datum-sync's fake in process (`datum_sync::vault::dropbox::fake::Fake`, the
 `test-util` feature), each copy pointed at it by `DATUM_DROPBOX_API` and `DATUM_DROPBOX_CONTENT`.

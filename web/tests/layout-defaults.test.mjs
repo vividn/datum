@@ -19,7 +19,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, PHONE, chooseRoot, keepRoot, leaveWidget, modifyWidget, rootTab, settingsDoor, settled } from './support/layout.mjs';
+import { DESKTOP, chooseRoot, keepRoot, leaveWidget, modifyWidget, rootTab, settingsDoor, settled } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -79,9 +79,9 @@ async function answer(page, button) {
 	await dialog.waitFor({ state: 'detached' });
 }
 
-/** Open layout `name` as a root tab, through the sixth tab's «…» (da_i6mpb36b). */
+/** Open layout `name` as a root tab, through More's menu (da_fm0azkyp), and keep it there. */
 async function openRoot(page, name) {
-	await page.locator('.root-bar button.swap').click();
+	await page.locator('.root-bar button.more').click();
 	// By the label's start: a kit's layout wears its kit's name beside its own, part of the row's name.
 	await page.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).click();
 	await page.locator('[role="menu"]').waitFor({ state: 'detached' });
@@ -90,9 +90,9 @@ async function openRoot(page, name) {
 	await keepRoot(page);
 }
 
-/** What the chooser offers, in order: each row's words, a kit's name after its layout's. */
+/** What More's menu offers, in order: each row's words, a kit's name after its layout's. */
 async function layoutOffers(page) {
-	await page.locator('.root-bar button.swap').click();
+	await page.locator('.root-bar button.more').click();
 	const items = page.locator('[role="menu"] [role="menuitem"]');
 	await items.filter({ hasText: 'New layout' }).waitFor();
 	const offered = await items.evaluateAll((els) => els.map((el) => el.textContent.replace('+', '').replace(/\s+/g, ' ').trim()));
@@ -164,15 +164,20 @@ async function stage(app) {
 	return { shipped, fallback, grown, mine: JSON.stringify(await layouts(page, 'loadLayout', 'mine')) };
 }
 
-describe('The sixth tab’s «…»', () => {
-	// da_i6mpb36b: the top third of the sixth place, as wide as it, and a fingertip tall.
-	test('is the top third of the sixth place, a fingertip tall', async () => {
+describe('More', () => {
+	// vividn: "Make the gear icon much bigger, it's almost invisible." What
+	// was invisible was the MARK inside the button — the `⚙` character's ink
+	// is a scratch a third the width of the box. The gear went into the
+	// settings widget (da_ny50xf4t), which More opens, so More is held to it.
+	test('is as tall as the bar’s tabs, and its mark is big enough to see', async () => {
 		await withApp(async ({ page }) => {
-			const swap = await page.locator('.root-bar button.swap').boundingBox();
-			const tab = await page.locator('.root-bar .slot').first().boundingBox();
-			assert.ok(swap.height >= 24 && swap.height < tab.height / 2, `the «…» is ${swap.height} tall and its tab ${tab.height}`);
-			assert.ok(Math.abs(swap.width - tab.width) <= 1, `the «…» is ${swap.width} wide and its tab ${tab.width}`);
-		}, PHONE);
+			const more = await page.locator('.root-bar button.more').boundingBox();
+			const tab = await page.locator('.root-bar [role="tab"]').first().boundingBox();
+			assert.ok(more.height >= tab.height, `More is ${more.height} tall and a tab ${tab.height}`);
+
+			const mark = await page.locator('.root-bar button.more > svg').boundingBox();
+			assert.ok(mark.width >= 16 && mark.height >= 16, `More's mark is ${mark.width}x${mark.height}`);
+		}, DESKTOP);
 	});
 });
 

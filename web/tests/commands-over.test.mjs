@@ -14,7 +14,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
-import { bareInput, dragOn } from './support/bar.mjs';
+import { dragOn } from './support/bar.mjs';
 import { rested, swipe, withBar } from './support/layout.mjs';
 import { reach } from './support/commands.mjs';
 
@@ -514,8 +514,8 @@ describe('a swipe on the commands is theirs', () => {
 			assert.equal(await page.locator(OVER).count(), 1);
 
 			// The input row is the bar's, as ever.
-			const bare = await bareInput(page);
-			await swipe(page, bare.x, bare.y, 0, -200, 10);
+			const clock = await page.locator(`${BAR} .stamp`).boundingBox();
+			await swipe(page, clock.x + clock.width / 2, clock.y + clock.height / 2, 0, -200, 10);
 			const moved = await still(page);
 			assert.ok(moved.log > 0, `a swipe up on the input row left the log at ${moved.log}px`);
 			assert.deepEqual(errors, []);
