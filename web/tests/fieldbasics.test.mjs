@@ -51,7 +51,9 @@ test("the header: the symbol's square, the name, the kind's glyph and name benea
 			// In the widget's place, not over the page (da_pdggtk45).
 			assert.equal(await page.locator('dialog[open]').count(), 0);
 
-			// The name is a word until «rename», which asks for the new name.
+			// The name is a word until «rename», which asks for the new name. The boxes are drawn once the spec is
+			// read, after the header: count them then.
+			await page.locator(`${BASICS} input.description`).waitFor();
 			assert.equal(await page.locator(`${BASICS} input`).count(), 1, 'only the description is a box');
 			await page.locator(`${BASICS} .rename`).click();
 			const ask = page.locator('dialog.ask');

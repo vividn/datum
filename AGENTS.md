@@ -1064,6 +1064,9 @@ read as Ctrl+A reads it (`taken`, da_m8g7devf).
 A web test that asks whether a command ran reads the bar's receipt, `window.datum.bar.last()?.ranAt`, never a count of the
 output's `.prompt-bar .group`: a press outside the bar glides the output shut, and its groups go with it (da_j4ryvtb0).
 
+A web test's `locator.count()` waits for nothing: wait for one element drawn as late as those it counts, or `until` the
+count, first (`fieldbasics.test.mjs`, da_of9w066u).
+
 A web test's `getByRole` skips what is `aria-hidden` or `display: none`, never what is only `inert`: a box kept on screen
 inert for a slide out is found beside its successor, so the app marks it `aria-hidden` too (the leaving bar, da_j2a70qai).
 
