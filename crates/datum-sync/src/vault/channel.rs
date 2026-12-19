@@ -461,17 +461,31 @@ fn waits(db: &Db, pulled: &Pulled, pushed: &Pushed) -> Result<Vec<String>> {
         waits.push("a member to admit this copy".to_string());
     }
     for w in pulled.waits.union(&pushed.waits) {
-        waits.push(
-            match w {
-                Wait::Key => "a member to seal it a key",
-                Wait::NewerKey => "a newer key's record to reach its chain",
-                Wait::Build => "an upgrade of datum, to read a newer bundle",
-                Wait::Behind => "a member's upgrade of datum, below this copy's sync floor",
-            }
-            .to_string(),
-        );
+        waits.push(match w {
+            Wait::Key => "a member to seal it a key".into(),
+            Wait::NewerKey => "a newer key's record to reach its chain".into(),
+            Wait::Build => "an upgrade of datum, to read a newer bundle".into(),
+            Wait::Behind(writer) => format!(
+                "{}'s upgrade of datum, below this copy's sync floor",
+                member_named(&chain, writer)
+            ),
+        });
     }
     Ok(waits)
+}
+
+/// A member by its label, with its id where another member shares it; an
+/// endpoint the chain does not hold by its id.
+fn member_named(chain: &datum_core::db::chain::Chain, endpoint: &str) -> String {
+    let id = &endpoint[..endpoint.len().min(10)];
+    let Some(m) = chain.member(endpoint) else {
+        return id.to_string();
+    };
+    let shared = (chain.members.iter()).any(|o| o.endpoint != endpoint && o.label == m.label);
+    match shared {
+        true => format!("{} ({id})", m.label),
+        false => m.label.clone(),
+    }
 }
 
 /// Keep what an exchange did, or why it failed, keeping when it last

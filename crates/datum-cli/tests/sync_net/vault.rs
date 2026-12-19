@@ -458,6 +458,16 @@ fn copies_across_a_sync_floor_hold_each_others_vault_ops_until_both_update() {
     let a_said = vault_sync(&a);
     assert!(a_said.contains("waits for an upgrade of datum"), "{a_said}");
     assert!(!a.has("tea"));
+    // The newer waits on the older by name, its label in the chain.
+    let grid: serde_json::Value = serde_json::from_str(&a.ok(&["sync", "grid", "--json"])).unwrap();
+    let rows = grid["devices"].as_array().unwrap();
+    let label = rows.iter().find(|r| r["this"] == true).unwrap()["label"].clone();
+    let b_said = vault_sync(&b);
+    let waits = format!("waits for {}", label.as_str().unwrap());
+    assert!(
+        b_said.contains(&waits) && b_said.contains("'s upgrade of datum"),
+        "{b_said}"
+    );
     // The older updates: its next pull reads the held bundle and applies it.
     let mut a = a;
     a.env.extend(super::schema::OVER);
@@ -465,11 +475,19 @@ fn copies_across_a_sync_floor_hold_each_others_vault_ops_until_both_update() {
     let a_said = vault_sync(&a);
     assert!(a.has("tea"), "{a_said}");
     assert!(!a_said.contains("schema 999"), "{a_said}");
-    // The newer reads the older's held bundle again once that copy writes past it.
+    // With nothing to send, its upgrade still puts a bundle saying so
+    // (da_6q8u78hp), and the newer reads the older's held bundle again.
+    assert!(a_said.contains("1 bundle(s) put"), "{a_said}");
+    let b_said = vault_sync(&b);
+    assert!(b.has("coffee"), "{b_said}");
+    assert!(!b_said.contains("upgrade of datum"), "{b_said}");
+    // Said once: the next push with nothing to send puts nothing.
+    let a_said = vault_sync(&a);
+    assert!(a_said.contains("0 bundle(s) put"), "{a_said}");
     a.ok(&["occur", "walk", "-y"]);
     vault_sync(&a);
     let b_said = vault_sync(&b);
-    assert!(b.has("walk") && b.has("coffee"), "{b_said}");
+    assert!(b.has("walk"), "{b_said}");
     assert!(apart(&a, &b).is_null() && apart(&b, &a).is_null());
     assert_eq!(a.hash(), b.hash());
 }

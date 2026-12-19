@@ -25,6 +25,8 @@ const LAST: &str = "vault_last";
 const LAPSE: &str = "vault_lapse";
 const AGENTS: &str = "vault_agents";
 const DESCRIBED: &str = "vault_described";
+/// Per folder, the schema this copy's last bundle there said it runs.
+const SAID: &str = "vault_said";
 
 /// A describe's `vault` as every member prints it: `{store, works, at}`
 /// within a label's rules and nothing else, or null, its device holding no
@@ -222,6 +224,21 @@ impl Db {
         Ok(self
             .meta_get(LAST)?
             .and_then(|v| serde_json::from_str(&v).ok()))
+    }
+
+    /// The schema this copy's last bundle in `folder` said it runs, if it
+    /// put one since bundles kept it.
+    pub fn vault_said_schema(&self, folder: &str) -> Result<Option<u32>> {
+        let said = self.meta_value(SAID)?.unwrap_or_default();
+        Ok(said[folder].as_u64().map(|n| n as u32))
+    }
+
+    /// Keep `schema` as what this copy's last bundle in `folder` said.
+    pub fn vault_say_schema(&self, folder: &str, schema: u32) -> Result<()> {
+        let mut said =
+            (self.meta_value(SAID)?).unwrap_or_else(|| Value::Object(Default::default()));
+        said[folder] = schema.into();
+        self.meta_put(SAID, &said)
     }
 
     /// One more push paused by each of `pausing`, a key record's names, and

@@ -92,7 +92,9 @@ a name no other copy makes, a ULID, so writers never contend.
    floor as a session does (da_t3jtoxki): it takes the chain's records alone (`Db::sync_hold_records`) and keeps
    the bundle, said in the session's words. Below the writer's floor, it is read again once another build runs the
    copy, as a `v` it does not know; past the writer's schema, once a bundle of that writer's says it is past the
-   floor too (`Db::vault_lift`). A first line saying no schema is a build's from before, schema 76 at least.
+   floor too (`Db::vault_lift`). So a copy whose last bundle in a folder said an older schema than it runs puts one
+   of no ops there when it has nothing else to send (`_meta` `vault_said`, da_6q8u78hp): its upgrade alone lifts
+   the wait, which names the writer it waits on. A first line saying no schema is a build's from before, schema 76 at least.
 
 **Anyone may encrypt to an audience** (§2.1), so a bundle that opens says nothing of who made it. Only what is signed
 is believed: an op by its endpoint's signature, as always. A line that is no op (a `purged` or `skipped` line naming

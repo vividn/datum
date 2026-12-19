@@ -587,15 +587,21 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Whether a name is kept for another build to read, and whether one is
-    /// kept for its writer to pass this copy's sync floor: what a pull that
-    /// read neither still waits on.
-    pub fn vault_kept_for_builds(&self) -> Result<(bool, bool)> {
-        let kept = |path: &str| -> Result<bool> {
-            let sql = "SELECT EXISTS (SELECT 1 FROM vault_seen WHERE json_extract(waits, ?1) IS NOT NULL)";
-            Ok(self.conn.query_row(sql, [path], |r| r.get(0))?)
-        };
-        Ok((kept("$.build")?, kept("$.below")?))
+    /// Whether a name is kept for another build to read, and the writers
+    /// whose names are kept for them to pass this copy's sync floor: what a
+    /// pull that read neither still waits on.
+    pub fn vault_kept_for_builds(&self) -> Result<(bool, BTreeSet<String>)> {
+        let build: bool = self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM vault_seen WHERE json_extract(waits, '$.build') IS NOT NULL)",
+            [],
+            |r| r.get(0),
+        )?;
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT json_extract(waits, '$.below') FROM vault_seen
+             WHERE json_extract(waits, '$.below') IS NOT NULL",
+        )?;
+        let below = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok((build, below.collect::<rusqlite::Result<_>>()?))
     }
 
     /// The names a pull reads again, holding the keys of the epochs `keys`:

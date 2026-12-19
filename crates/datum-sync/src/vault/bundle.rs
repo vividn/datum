@@ -60,7 +60,9 @@
 //! nothing sends its own alone (`Role::relays`). Every bundle it puts is
 //! kept with what it covers, into an audience it cannot read too, so there
 //! it sends its own once, and again only what a deletion took (§1.3). A
-//! reader pushes nothing. A round is cut into bundles of at most 4 MiB of
+//! reader pushes nothing. A copy that has put no bundle in a folder since
+//! it upgraded puts one of no ops there, so a member holding its bundles
+//! below a sync floor reads that it is past it. A round is cut into bundles of at most 4 MiB of
 //! plaintext, and rounds go on while full.
 //!
 //! **Which key** (§2.3): the audience's epoch `Chain::vault_epoch`
@@ -133,7 +135,7 @@ pub(crate) struct Vault<'a, S: ?Sized> {
 
 /// What a pull or a push waits on, beside the words that say it: so a
 /// reworded message never drops a wait from `sync status`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Wait {
     /// A key this copy is not sealed yet: a bundle it cannot open, an
     /// audience it has none to write to.
@@ -143,8 +145,9 @@ pub(crate) enum Wait {
     /// A bundle of a newer datum's format, or of a writer past this copy's
     /// sync floor: this copy's upgrade (da-zxh1c, da_t3jtoxki).
     Build,
-    /// A bundle of a writer below this copy's sync floor: its upgrade.
-    Behind,
+    /// A bundle of a writer below this copy's sync floor: its upgrade, the
+    /// writer's endpoint.
+    Behind(String),
 }
 
 /// Why a bundle is not opened yet: what it waits on.
@@ -388,9 +391,7 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
                 if build {
                     p.waits.insert(Wait::Build);
                 }
-                if below {
-                    p.waits.insert(Wait::Behind);
-                }
+                p.waits.extend(below.into_iter().map(Wait::Behind));
                 return Ok(p);
             }
             new.clear();
@@ -491,7 +492,7 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
                         p.waits.insert(Wait::Build);
                         db.vault_wait_build(name)?;
                     } else {
-                        p.waits.insert(Wait::Behind);
+                        p.waits.insert(Wait::Behind(o.writer.clone()));
                         db.vault_wait_writer(name, &o.writer)?;
                     }
                 }
@@ -790,9 +791,24 @@ impl<S: VaultStore + ?Sized> Vault<'_, S> {
                 }
             }
             if !full || !moved {
-                return Ok(put);
+                break;
             }
         }
+        // A copy upgraded with nothing to send still says what it runs now: a
+        // member that keeps its bundles below its floor learns it from a
+        // bundle alone (da_6q8u78hp). A push that put anything said it already,
+        // in each bundle's first line.
+        let (schema, _) = datum_core::migrations::said_version();
+        if put.is_empty() && db.vault_said_schema(&folder)?.is_none_or(|s| s < schema) {
+            let text = self.text(me, audience, &Covers::new(), &[]);
+            let name = self.put(me, audience, epoch, &text)?;
+            db.vault_keep(&name, &Covers::new())?;
+            put.push(name);
+        }
+        if !put.is_empty() {
+            db.vault_say_schema(&folder, schema)?;
+        }
+        Ok(put)
     }
 
     /// `lines` cut into bundles' texts of at most [`Limits::plain`] bytes,
