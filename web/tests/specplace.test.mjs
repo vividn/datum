@@ -32,9 +32,9 @@ describe('the spec place, on a phone', () => {
 			const was = await rootTabs(page);
 
 			await openField(page, 'mood');
-			await until(() => shown(page), (t) => t === 'setup');
+			await until(() => shown(page), (t) => t === 'fieldlist');
 			// Last, just left of More (da_1519fev6).
-			const beside = [...was, 'setup'];
+			const beside = [...was, 'fieldlist'];
 			assert.deepEqual(await rootTabs(page), beside);
 			assert.equal((await page.locator(`${FIELD_FORM} h2`).innerText()).trim(), 'mood');
 
@@ -53,8 +53,8 @@ describe('the spec place, on a phone', () => {
 			assert.deepEqual(await rootTabs(page), beside, 'a second field made a second tab');
 
 			await page.goBack();
-			await until(() => shown(page), (t) => t !== 'setup');
-			assert.deepEqual(await rootTabs(page), [...was, 'setup'], 'left, the place stays (da_1519fev6)');
+			await until(() => shown(page), (t) => t !== 'fieldlist');
+			assert.deepEqual(await rootTabs(page), [...was, 'fieldlist'], 'left, the place stays (da_1519fev6)');
 			assert.equal(await page.locator(FIELD_FORM).count(), 0);
 		});
 	});
@@ -75,14 +75,14 @@ describe('the spec place, on a phone', () => {
 			const sent = JSON.parse(result.argv[result.argv.indexOf('--from-json') + 1]);
 			assert.equal(sent.description, 'green', 'what Save sent');
 			assert.equal(await described(app, 'tea'), 'green');
-			assert.equal(await shown(page), 'setup', 'Save left the place');
+			assert.equal(await shown(page), 'fieldlist', 'Save left the place');
 			// The form is read again from the save: a save point, with nothing to save.
 			await until(() => setupCommands(page), (c) => c[0].join() === 'save,false');
 
 			await page.locator(`${FIELD_FORM} input.description`).fill('black');
 			await leaveField(page);
-			await until(() => shown(page), (t) => t !== 'setup');
-			assert.deepEqual(await rootTabs(page), [...was, 'setup'], 'left, the place stays (da_1519fev6)');
+			await until(() => shown(page), (t) => t !== 'fieldlist');
+			assert.deepEqual(await rootTabs(page), [...was, 'fieldlist'], 'left, the place stays (da_1519fev6)');
 			await until(() => described(app, 'tea'), (d) => d === 'black');
 		});
 	});
@@ -103,7 +103,7 @@ describe('a typed `setup F`', () => {
 		await page.locator(`${FIELD_FORM} input.description`).fill(words);
 		await setupCommand(page);
 		await until(() => described(app, 'tea'), (d) => d === words);
-		assert.equal(await shown(page), 'setup', 'Save left');
+		assert.equal(await shown(page), 'fieldlist', 'Save left');
 		assert.equal((await page.locator(`${FIELD_FORM} h2`).innerText()).trim(), 'tea');
 	}
 
@@ -113,29 +113,29 @@ describe('a typed `setup F`', () => {
 			await app.run(['track', 'tea', '--verb', 'occur']);
 			const was = await rootTabs(page);
 			await app.submit('setup tea');
-			await until(() => shown(page), (t) => t === 'setup');
+			await until(() => shown(page), (t) => t === 'fieldlist');
 			await saveStays(app, 'green');
 			await leaveField(page);
-			await until(() => shown(page), (t) => t !== 'setup');
-			assert.deepEqual(await rootTabs(page), [...was, 'setup'], 'left, the place stays (da_1519fev6)');
+			await until(() => shown(page), (t) => t !== 'fieldlist');
+			assert.deepEqual(await rootTabs(page), [...was, 'fieldlist'], 'left, the place stays (da_1519fev6)');
 		}, PHONE);
 	});
 
-	test('the setup layout kept behind: Save stays', async () => {
+	test('the fields layout kept behind: the form opens there, and Save stays', async () => {
 		await withApp(
 			async (app) => {
 				const { page } = app;
 				await app.run(['track', 'tea', '--verb', 'occur']);
-				await rootTab(page, 'setup').click();
-				await until(() => shown(page), (t) => t === 'setup');
+				await rootTab(page, 'fieldlist').click();
+				await until(() => shown(page), (t) => t === 'fieldlist');
 				await rootTab(page, 'collect').click();
 				await until(() => shown(page), (t) => t === 'collect');
-				// A root tab that is the widget alone has no pane host around it: the form is what is kept.
-				await page.locator('.tab-body.behind .field-form').waitFor({ state: 'attached' });
+				// Kept behind, the fields widget: its list, the form not yet open there.
+				await page.locator('.tab-body.behind .host[data-widget="fieldlist"] button.track').waitFor({ state: 'attached' });
 				// Typed in the bar, which collect's page has; its CLI widget, where `submit` waits for the echo, it has not.
 				await page.locator('.prompt-bar input').fill('setup tea');
 				await page.locator('.prompt-bar input').press('Enter');
-				await until(() => shown(page), (t) => t === 'setup');
+				await until(() => shown(page), (t) => t === 'fieldlist');
 				await until(async () => (await page.locator(`${FIELD_FORM} h2`).allInnerTexts()).join().trim(), (t) => t === 'tea');
 				await saveStays(app, 'green');
 				assert.deepEqual(app.errors, []);
@@ -165,13 +165,13 @@ describe('a refused save', () => {
 			assert.notEqual(result.code, 0);
 			assert.match(result.stderr, /at most 4 kB/);
 
-			assert.equal(await shown(page), 'setup', 'the refusal left the place');
+			assert.equal(await shown(page), 'fieldlist', 'the refusal left the place');
 			assert.equal(await page.locator(`${FIELD_FORM} input.description`).inputValue(), 'green', 'the edit was lost');
 			assert.equal(await described(app, 'tea'), null, 'the refusal wrote');
 
 			await leaveField(page);
-			await until(() => shown(page), (t) => t !== 'setup');
-			assert.deepEqual(await rootTabs(page), [...was, 'setup'], 'left, the place stays (da_1519fev6)');
+			await until(() => shown(page), (t) => t !== 'fieldlist');
+			assert.deepEqual(await rootTabs(page), [...was, 'fieldlist'], 'left, the place stays (da_1519fev6)');
 			assert.equal(await described(app, 'tea'), null, 'a refused save was written on leaving');
 		});
 	});
@@ -188,7 +188,7 @@ describe('the spec place, on a desktop', () => {
 			const was = await rootTabs(page);
 
 			const { saved } = await openField(page, 'tea');
-			const modal = page.locator('dialog.sheet[data-place="setup"]');
+			const modal = page.locator('dialog.sheet[data-place="fieldlist"]');
 			await modal.locator(`${FIELD_FORM} h2`).waitFor();
 			assert.equal((await modal.locator(`${FIELD_FORM} h2`).innerText()).trim(), 'tea');
 			assert.deepEqual(await rootTabs(page), was, 'a desktop opened a tab');
@@ -214,8 +214,9 @@ describe('the field widget in a pane', () => {
 			await app.submit('track tea --verb occur');
 			const was = await rootTabs(page);
 			const tab = await page.evaluate(() => window.datum.layout.current().root.tabs[0].content.children[0].tabs[0].id);
-			await page.evaluate((tab) => window.datum.shell.widgetInto(tab, 'setup'), tab);
-			const pane = page.locator('section.pane[data-title="setup"]');
+			await page.evaluate((tab) => window.datum.shell.widgetInto(tab, 'fieldlist'), tab);
+			const pane = page.locator('section.pane[data-title="fields"]');
+			await pane.locator('button.track').click();
 
 			await pane.locator('button.track-something').click();
 			await page.locator(`${NAMING} button[data-chip="tea"]`).click();

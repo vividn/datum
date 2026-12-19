@@ -127,7 +127,7 @@ describe('setup in the palette', () => {
 				await until(
 					async () => {
 						const [pane, over] = await Promise.all([
-							page.locator('section.pane[data-title="setup"]:not(.beside *)').boundingBox(),
+							page.locator('section.pane[data-title="fields"]:not(.beside *)').boundingBox(),
 							palette.boundingBox()
 						]);
 						return pane && over && pane.y + pane.height - over.y;
@@ -157,8 +157,8 @@ describe('setup on a desktop: the bar stays live beside its modal', () => {
 			await app.run(['track', 'tea', '--verb', 'occur']);
 			await openField(page, 'tea');
 			await description(page).waitFor();
-			assert.equal(await sheet(page, 'setup').evaluate((d) => d.matches(':modal')), false, 'the setup sheet is modal');
-			assert.equal(await sheet(page, 'setup').locator('[data-setup]').count(), 0, 'a command row under the widget');
+			assert.equal(await sheet(page, 'fieldlist').evaluate((d) => d.matches(':modal')), false, 'the setup sheet is modal');
+			assert.equal(await sheet(page, 'fieldlist').locator('[data-setup]').count(), 0, 'a command row under the widget');
 			// The palette opened with the sheet, as the row showed them, no ❯ pressed.
 			await page.locator(SETUP()).waitFor();
 
@@ -174,7 +174,7 @@ describe('setup on a desktop: the bar stays live beside its modal', () => {
 			await description(page).fill('green');
 			await page.locator(SETUP('save')).click();
 			await until(() => described(app, 'tea'), (d) => d === 'green');
-			assert.equal(await sheet(page, 'setup').isVisible(), true, 'save left the place');
+			assert.equal(await sheet(page, 'fieldlist').isVisible(), true, 'save left the place');
 
 			// Escape in the sheet closes it, as a modal's does: pressed once the save's own reads have landed, with the
 			// box holding the focus. On a loaded runner it once stayed open (da-8oqbo), so a miss says where the key went.
@@ -182,7 +182,7 @@ describe('setup on a desktop: the bar stays live beside its modal', () => {
 			await description(page).focus();
 			assert.equal(await description(page).evaluate((el) => el === document.activeElement), true, 'the box lost the focus');
 			await page.keyboard.press('Escape');
-			await sheet(page, 'setup')
+			await sheet(page, 'fieldlist')
 				.waitFor({ state: 'detached' })
 				.catch(async (e) => {
 					e.message += `\nthe focus: ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160))}`;
@@ -213,7 +213,7 @@ describe('setup on a desktop: the bar stays live beside its modal', () => {
 					await page.evaluate(() => {
 						const el = document.activeElement;
 						if (!el || el === document.body) return 'nowhere';
-						if (el.closest('dialog.sheet[data-place="setup"]')) return 'sheet';
+						if (el.closest('dialog.sheet[data-place="fieldlist"]')) return 'sheet';
 						if (el.closest('.prompt-bar')) return 'bar';
 						return el.outerHTML.slice(0, 80);
 					})
@@ -222,8 +222,8 @@ describe('setup on a desktop: the bar stays live beside its modal', () => {
 			assert.ok(where.has('sheet') && where.has('bar'), `Tab never reached both: ${[...where]}`);
 			assert.deepEqual([...where].filter((w) => !['sheet', 'bar', 'nowhere'].includes(w)), [], 'Tab reached past the veil');
 			// Closed by its ×, the palette it opened goes with it.
-			await sheet(page, 'setup').locator('.sheet-head button.close').click();
-			await sheet(page, 'setup').waitFor({ state: 'detached' });
+			await sheet(page, 'fieldlist').locator('.sheet-head button.close').click();
+			await sheet(page, 'fieldlist').waitFor({ state: 'detached' });
 			await page.locator('.prompt-bar button[aria-controls="bar-commands"][aria-expanded="false"]').waitFor();
 			assert.deepEqual(app.errors, []);
 		});
@@ -258,8 +258,8 @@ describe('the palette while a setup form is in front', () => {
 			.evaluateAll((all) => all.map((b) => b.dataset.setup ?? b.dataset.command ?? b.dataset.menu ?? b.textContent.trim()));
 	/** The setup tab, a premade's preview, its Configure: the form filled and nothing pressed after. */
 	async function configure(page, example) {
-		await page.evaluate(() => window.datum.shell.open('setup'));
-		await page.locator(`.host.setup button.row[data-example="${example}"]`).click();
+		await page.evaluate(() => void window.datum.field());
+		await page.locator(`.host[data-widget="fieldlist"] button.row[data-example="${example}"]`).click();
 		await page.locator('.preview:has([data-preview]) button.configure').click();
 		await until(() => fieldNamed(page), (v) => v === example);
 	}

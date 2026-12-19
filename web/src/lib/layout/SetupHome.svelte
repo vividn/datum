@@ -50,7 +50,7 @@
 	import { act } from '#lib/act.ts';
 	import { confirm } from '#lib/confirm.ts';
 	import { untrack } from 'svelte';
-	import { openField, previewed } from '#lib/fieldWidget.ts';
+	import { openField, previewed, setupShown } from '#lib/fieldWidget.ts';
 	import { inlineSvg } from '#lib/svgSafe.ts';
 	import { begin } from '#lib/tour.ts';
 	import { bandArgv } from '#lib/calls.ts';
@@ -131,8 +131,9 @@
 		const first = $fields.every((f) => f.ignored);
 		const result = await press([...specArgv(shaped(e).spec), '--track']);
 		if (result.code !== 0) return;
-		// The preview goes with it: setup stays mounted behind collect (da-ebz6k).
+		// The preview goes with it, and the form: Fields, come back to, lists the field (da_zv4oi7r4).
 		$previewed = null;
+		$setupShown = false;
 		await open('collect');
 		if (first) void begin(e.field);
 	}

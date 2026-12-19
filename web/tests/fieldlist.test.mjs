@@ -5,8 +5,8 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { fieldNamed, leaveField } from './support/field.mjs';
-import { PHONE, settled } from './support/layout.mjs';
+import { fieldNamed } from './support/field.mjs';
+import { PHONE } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -14,7 +14,7 @@ after(stopApp);
 
 const W = '.host[data-widget="fieldlist"]';
 
-test('every field alphabetical, its count and last entry; the line filters and runs nothing; each button opens setup', async () => {
+test('every field alphabetical, its count and last entry; the line filters and runs nothing; each button opens the setup form in its place', async () => {
 	await withApp(
 		async (app) => {
 			const { page } = app;
@@ -46,11 +46,11 @@ test('every field alphabetical, its count and last entry; the line filters and r
 			assert.deepEqual((await about('mood')).match(/^CHANGE\D+(\d+)\D+(\d+)/)?.slice(1), ['1', '1']);
 
 			const front = () => page.evaluate(() => window.datum.layout.current().root.tabs[window.datum.layout.current().root.active].layout);
-			// Left once the strip has landed on setup: a leave mid-slide is undone by the slide's end.
+			// The form takes the list's place in the widget (da_zv4oi7r4), and its ‹ gives it back.
 			const back = async () => {
-				await settled(page);
-				await leaveField(page);
-				await until(front, (name) => name === 'fieldlist');
+				await page.locator(`${W} [data-back-from-setup]`).click();
+				await page.locator(`${W} [data-back-from-setup]`).waitFor({ state: 'detached' });
+				assert.equal(await front(), 'fieldlist');
 			};
 			const button = page.locator(`${W} button.track`);
 			const line = page.locator(`${W} input.filter`);
@@ -90,15 +90,15 @@ test('every field alphabetical, its count and last entry; the line filters and r
 			// A preset: setup with its preview in the foot.
 			await line.fill('slee');
 			await page.locator(`${W} [data-preset="sleep"]`).click();
-			await page.locator('.host.setup [data-preview="sleep"]').waitFor();
+			await page.locator('.host[data-widget="fieldlist"] [data-preview="sleep"]').waitFor();
 			await back();
 
 			// Nothing typed: setup with nothing chosen.
 			await line.fill('');
 			assert.equal(await button.innerText(), empty);
 			await button.click();
-			await page.locator('.host.setup h3', { hasText: 'What do you want to track?' }).waitFor();
-			assert.equal(await page.locator('.host.setup [data-preview]').count(), 0);
+			await page.locator('.host[data-widget="fieldlist"] h3', { hasText: 'What do you want to track?' }).waitFor();
+			assert.equal(await page.locator('.host[data-widget="fieldlist"] [data-preview]').count(), 0);
 			assert.deepEqual(app.errors, []);
 		},
 		{ ...PHONE, home: 'fieldlist' }

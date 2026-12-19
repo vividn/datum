@@ -301,8 +301,6 @@ export const BUILTIN: Record<string, (phone: boolean) => Layout> = {
 	backups: () => only('backups', 'backups'),
 	settings: () => only('settings', 'settings'),
 	conflicts: () => only('conflicts', 'conflicts'),
-	// A tab's command (da-339ec): typed there, a line runs as `setup <typed>`.
-	setup: () => commanding(only('setup', 'setup'), 'setup'),
 	input: () => only('input', 'input'),
 	text: () => only('text', 'text')
 };
@@ -327,12 +325,15 @@ export const ALIASES: Record<string, string> = {
 	widgets: 'fields',
 	widgetbar: 'fields',
 	// The spec widget became the field widget (da-fu29p), the first visit's
-	// `track` tab was it again, and both are the setup widget (da-rgyq8).
-	spec: 'setup',
-	field: 'setup',
-	track: 'setup',
-	// The premade tab was setup's catalog for a while (da-36whg), and is again (da-asgtm).
-	premade: 'setup',
+	// `track` tab was it again, and both are the setup widget (da-rgyq8). The
+	// premade tab was setup's catalog for a while (da-36whg), and is again
+	// (da-asgtm). And setup is in the fields widget (da_zv4oi7r4), so a device
+	// with any of them open opens Fields there, once.
+	setup: 'fieldlist',
+	spec: 'fieldlist',
+	field: 'fieldlist',
+	track: 'fieldlist',
+	premade: 'fieldlist',
 	// The tutorial's first tab was `introduction` until da-uzyih.4898 (vividn: «make the name of the tab intro»), and
 	// `intro` until da_26ge15ui made it Home.
 	introduction: 'home',

@@ -26,6 +26,7 @@
 	import { act } from '#lib/act.ts';
 	import { clockSecondsLabel, now } from '#lib/clock.ts';
 	import { colorOf, currentDb } from '#lib/database.ts';
+	import { openField } from '#lib/fieldWidget.ts';
 	import { leaveTutorial } from '#lib/tour.ts';
 	import { openTutorial } from '#lib/tutorial.ts';
 	import { TUTORIAL_DB, TUTORIAL_SECTIONS } from './defaults.js';
@@ -83,7 +84,7 @@
 					{ open: 'tutorial', title: 'Tutorial', line: 'Learn by playing', run: openTutorial },
 					{ open: 'account', title: 'Account & Sync', line: $account ? 'Signed in' : 'Sign in to sync between devices', filled: !!$account, run: () => void open('sync') },
 					{ open: 'docs', title: 'Docs', line: 'Read how it works', run: () => void openPlace('docs') },
-					{ open: 'setup', title: 'Start tracking', main: true, run: () => void open('setup') },
+					{ open: 'setup', title: 'Start tracking', main: true, run: () => void openField() },
 					{ open: 'ai', title: 'Integrate with AI', line: 'Let an agent help', run: () => void (ai = true) },
 					{ open: 'why', title: 'Why track?', line: 'What it gives you', run: () => void (why = true) }
 				]

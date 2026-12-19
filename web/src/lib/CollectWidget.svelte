@@ -1586,7 +1586,7 @@
 			     bar was at the top of the page (da-nz29), and da-1x72 moved the
 			     bar to the bottom without the copy following. Name the thing, not
 			     where it is. -->
-			<p class="hint empty">nothing tracked yet — set a field up in the setup widget, or type a command to log something</p>
+			<p class="hint empty">nothing tracked yet — set a field up in Fields, or type a command to log something</p>
 		{:else if item.kind === 'field'}
 			{@const stand = stands.get(keyOf(item))}
 			<div
