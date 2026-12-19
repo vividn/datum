@@ -1081,8 +1081,9 @@ A datum-cli test that needs Dropbox runs datum-sync's fake in process (`datum_sy
 `test-util` feature), each copy pointed at it by `DATUM_DROPBOX_API` and `DATUM_DROPBOX_CONTENT`.
 
 A web test that opens a root tab after closing a modal awaits `window.datum.history.settled()` first: the modal's back,
-answered late on a loaded runner, lands the page on the tab before the one just opened (da_pgzu8bj6); one came later still, so wait
-for the tab's frame and open it again while it is not drawn (`widget-tour.test.mjs`, da_1sfmxkn6).
+answered late on a loaded runner, lands the page on the tab before the one just opened (da_pgzu8bj6). A back is done once `landed` has read it from `page.state`,
+which SvelteKit sets a task or more after the popstate, never at the popstate itself: a push between the two is the entry it lands
+on (`back.ts`, da_mepfza39).
 
 A web test served at `AT_DATUM_DAY` (a passkey's) reaches the loopback sync relay only once its context grants
 `local-network-access` to that origin: Chromium's Local Network Access refuses a public origin's request to 127.0.0.1,

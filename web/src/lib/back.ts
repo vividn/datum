@@ -88,25 +88,25 @@ let show: (tab: string) => boolean = () => true;
 export const showTabs = (go: (tab: string) => boolean): void => void (show = go);
 
 /**
- * A back of this page's own, waiting for its popstate. Every traversal is one `landed` reads, ours too: a back
+ * A back of this page's own, waiting for its landing. Every traversal is one `landed` reads, ours too: a back
  * pressed while ours was on its way may arrive as the same popstate, and `page.state` says where both went.
  */
 let ours: (() => void) | null = null;
-let traversed = false;
-/** Backs asked whose popstate has not come, a late one's too, and who waits for them all (`settled`). */
+/**
+ * Popstates `landed` has not read yet. SvelteKit sets `page.state` a task or more after the popstate, so a back is
+ * done only once `landed` has read it: a push in between would be the entry it lands on (da_mepfza39). Two may come
+ * as one landing, the first's dropped for the second's.
+ */
+let traversals = 0;
+/** Backs asked that have not landed, a late one's too, and who waits for them all (`settled`). */
 let owed = 0;
 const paid: (() => void)[] = [];
-if (browser)
-	addEventListener('popstate', () => {
-		traversed = true;
-		if (owed && !--owed) paid.splice(0).forEach((done) => done());
-		ours?.();
-	});
+if (browser) addEventListener('popstate', () => void traversals++);
 
 /**
- * One entry back, resolved once there, or after a second with no popstate: every change behind it waits on
+ * One entry back, resolved once it has landed, or after a second with no landing: every change behind it waits on
  * this one, a database's load among them, so it never waits for a browser that does not answer (vremya on
- * #2400). A popstate that comes later lands where `at` already is, unless a push came first, which lands it on the
+ * #2400). A landing that comes later lands where `at` already is, unless a push came first, which lands it on the
  * entry before that push: `settled` waits for it.
  */
 const step = (): Promise<void> =>
@@ -182,12 +182,16 @@ export function follow(now = false): void {
 export function landed(state: App.PageState): void {
 	begin?.();
 	begin = undefined;
-	if (!traversed) return;
-	traversed = false;
+	if (!traversals) return;
+	const n = traversals;
+	traversals = 0;
+	ours?.();
 	const to = state.back ?? 0;
 	if (state.load !== undefined && state.load !== LOAD) history.back();
 	// Where `at` is already: a back of our own, which went where it was sent.
 	else if (to !== at) land(to);
+	owed = Math.max(0, owed - n);
+	if (!owed) paid.splice(0).forEach((done) => done());
 }
 
 /**
