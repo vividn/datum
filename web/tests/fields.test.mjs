@@ -531,7 +531,7 @@ describe('in the app', () => {
 			const hint = page.locator('.bar .hint.empty');
 			await hint.waitFor();
 			assert.equal(await page.locator('.bar button:not([tabindex="-1"])').count(), 0, 'the bar has a button');
-			assert.match(await hint.textContent(), /in Fields/);
+			assert.match(await hint.textContent(), /setup widget/);
 		});
 	});
 

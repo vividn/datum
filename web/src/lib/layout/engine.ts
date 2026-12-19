@@ -411,9 +411,9 @@ export async function shown(argv: string[], stdin?: string, env: string[] = []):
  * `track` with the kind on it, so there is nothing left to retry.
  *
  * Null whenever the result was not that refusal, or the place was left
- * without a save: the refusal then stands, as any other error does. A
- * fields widget in view already takes the form there, and its save answers
- * too, or its closing (da_zv4oi7r4).
+ * without a save: the refusal then stands, as any other error does. It
+ * stands too where a setup widget was in view already — that one is put on
+ * the field and saves in its own time, which nothing here waits for.
  */
 async function answerKind(argv: string[], result: RunResult): Promise<RunResult | null> {
 	const field = kindAsked(argv, result);

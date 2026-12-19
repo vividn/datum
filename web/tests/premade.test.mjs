@@ -41,7 +41,7 @@ const { themes: THEMES, examples: EXAMPLES } = (() => {
 before(startApp);
 after(stopApp);
 
-const SETUP = '.host[data-widget="fieldlist"]';
+const SETUP = '.host.setup';
 const row = (page, field) => page.locator(`${SETUP} button.row[data-example="${field}"]`);
 /** The preview, in the widget's foot. */
 const PREVIEW = '.preview:has([data-preview])';
@@ -63,8 +63,8 @@ const drawn = (page, field) => page.locator(`${PREVIEW} .band svg g.field[data-f
 
 /** The setup tab, from a first visit's welcome, its catalog read. */
 async function toSetup(page) {
-	await page.evaluate(() => void window.datum.field());
-	await until(() => front(page), (name) => name === 'fieldlist');
+	await page.evaluate(() => window.datum.shell.open('setup'));
+	await until(() => front(page), (name) => name === 'setup');
 	await page.locator(`${SETUP} [data-example]`).first().waitFor();
 }
 
@@ -427,7 +427,7 @@ describe('start tracking lands on collect with nothing open over it', () => {
 		await until(() => open(page), (n) => n === 0);
 		await until(() => button(page, field), (drawn) => drawn);
 	}
-	const ON_SETUP = { names: ['welcome', 'fieldlist', 'collect', 'dayview'], active: 1 };
+	const ON_SETUP = { names: ['welcome', 'setup', 'collect', 'dayview'], active: 1 };
 	/** The setup place, which on a desktop with no setup tab is a modal over the page. */
 	const toModal = (page) => void page.evaluate(() => window.datum.field()).catch(() => {});
 
@@ -447,7 +447,7 @@ describe('start tracking lands on collect with nothing open over it', () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			toModal(page);
-			await page.locator('dialog.sheet[open][data-place="fieldlist"] button.row[data-example="weight"]').click();
+			await page.locator('dialog.sheet[open][data-place="setup"] button.row[data-example="weight"]').click();
 			await page.locator(`${PREVIEW} button.start`).click();
 			await landed(page, 'weight');
 			assert.deepEqual(app.errors, []);
@@ -456,14 +456,13 @@ describe('start tracking lands on collect with nothing open over it', () => {
 
 	// Over a page with a collect widget on it already, the tour stays there (tour.test.mjs).
 	for (const [where, options, at] of [
-		["a phone's Fields tab", { ...PHONE, home: ON_SETUP, desk: null, tour: true }, 'collect'],
+		["a phone's setup tab", { ...PHONE, home: ON_SETUP, desk: null, tour: true }, 'collect'],
 		["a desktop's setup modal", { ...DESKTOP, tour: true }, 'main']
 	])
 		test(`a first field typed by hand, from ${where}`, async () => {
 			await withApp(async (app) => {
 				const { page } = app;
 				if (where.includes('modal')) toModal(page);
-				else await page.locator('.host[data-widget="fieldlist"] button.track').click();
 				await page.locator(FIELD_FORM).waitFor();
 				await nameField(page, 'tea');
 				await page.locator(`${FIELD_FORM} .verb[data-verb="occur"]`).click();

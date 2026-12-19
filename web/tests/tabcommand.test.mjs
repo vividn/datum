@@ -2,9 +2,8 @@
 // screen, there should be a special pill that appears, non dismissable at the
 // very begining of the input "setup", similarly for some other tabs».
 //
-// So on the sync tab the line runs as `sync <typed>` and the pill outlives
-// Backspace and the clear; a tab with no command is the line it was. (The
-// setup tab was the first; it went into the fields widget, da_zv4oi7r4.) Its
+// So on the setup tab the line runs as `setup <typed>` and the pill outlives
+// Backspace and the clear; a tab with no command is the line it was. Its
 // output is the app's, open or closed as on every tab (da-qu9j8, which undid
 // the 11-09 «keep the CLI output closed by default on this tab»).
 
@@ -19,7 +18,7 @@ after(stopApp);
 
 const BAR = '.prompt-bar';
 
-test('the sync tab: `sync` is a pill no key takes, a line runs after it, and its output stays as it was', async () => {
+test('the setup tab: `setup` is a pill no key takes, a line runs after it, and its output stays as it was', async () => {
 	await withApp(async (app) => {
 		const { page } = app;
 		const pill = page.locator(`${BAR} .fixed`);
@@ -30,21 +29,21 @@ test('the sync tab: `sync` is a pill no key takes, a line runs after it, and its
 		await unfold(page);
 		assert.equal(await pill.count(), 0, 'collect has no command');
 
-		await page.evaluate(() => window.datum.shell.open('sync'));
+		await page.evaluate(() => window.datum.shell.open('setup'));
 		await pill.waitFor();
-		assert.equal((await pill.innerText()).trim(), 'sync');
-		assert.equal(await output.count(), 1, 'arriving on sync closed the output');
+		assert.equal((await pill.innerText()).trim(), 'setup');
+		assert.equal(await output.count(), 1, 'arriving on setup closed the output');
 
-		await box.fill('status');
+		await box.fill('coffee');
 		await box.press('Enter');
-		await page.waitForFunction(() => window.datum.bar.last()?.line === 'sync status');
+		await page.waitForFunction(() => window.datum.bar.last()?.line === 'setup coffee');
 		assert.equal(await page.evaluate(() => window.datum.bar.last().result.code), 0);
 		assert.equal(await output.count(), 1, 'the run closed the output on this tab');
 		// A line that says the command already (the sync widget's `sync status ` prefill) is not said twice.
-		await box.fill('sync status --json');
+		await box.fill('setup tea');
 		await box.press('Enter');
-		await page.waitForFunction(() => window.datum.bar.last()?.line !== 'sync status');
-		assert.equal(await page.evaluate(() => window.datum.bar.last().line), 'sync status --json', 'a line that says the command was prefixed again');
+		await page.waitForFunction(() => window.datum.bar.last()?.line !== 'setup coffee');
+		assert.equal(await page.evaluate(() => window.datum.bar.last().line), 'setup tea', 'a line that says the command was prefixed again');
 
 		// Backspace in an empty box, and the clear, leave it.
 		await box.focus();
@@ -52,10 +51,10 @@ test('the sync tab: `sync` is a pill no key takes, a line runs after it, and its
 		await box.fill('tea');
 		await page.locator(`${BAR} button.prompt.clears`).click();
 		assert.equal(await box.inputValue(), '');
-		assert.equal((await pill.innerText()).trim(), 'sync');
+		assert.equal((await pill.innerText()).trim(), 'setup');
 		// The history's line comes back without the command, so it is not said twice.
 		await box.press('ArrowUp');
-		assert.equal(await box.inputValue(), 'status --json');
+		assert.equal(await box.inputValue(), 'tea');
 
 		// Back on collect: no pill, the output as it was, and a line as typed.
 		await app.toCollect();
@@ -69,11 +68,14 @@ test('the sync tab: `sync` is a pill no key takes, a line runs after it, and its
 
 // The › list there (da-zx826). vividn, 2026-11-09: «show setups own options or
 // other pages you can go to. like db and sync and stuff could still be on there
-// because they switch to their respective tabs». So a tab's list is its own
-// command's, and never lists the tab itself.
-test("the › list on a tab with a command is that command's, and never lists the tab itself", async () => {
+// because they switch to their respective tabs», and 2026-11-10, of setup's
+// flags there: «I don't think it adds a lot to have all the flags listed here,
+// remove them» (da-weass). So nothing on it runs as `setup <another command>`;
+// picking a page goes to its tab.
+test('the › list on the setup tab: undo, Help and the pages, nothing that would run after the pill', async () => {
 	await withApp(async (app) => {
 		const { page } = app;
+		const pill = page.locator(`${BAR} .fixed`);
 		const chevron = page.locator(`${BAR} button.prompt`);
 		const list = page.locator(`${BAR} #bar-commands`);
 		const shown = () =>
@@ -89,7 +91,15 @@ test("the › list on a tab with a command is that command's, and never lists th
 		assert.ok(base.includes('menu write') && base.includes('db'), `collect's list is the base row: ${base}`);
 		await chevron.click();
 		await list.waitFor({ state: 'detached' });
-		await page.evaluate(() => window.datum.shell.open('sync'));
+
+		await page.evaluate(() => window.datum.shell.open('setup'));
+		await pill.waitFor();
+		await open();
+		assert.deepEqual(await shown(), ['undo', 'redo', 'help', 'sync', 'conflicts', 'db backup', 'db restore'], 'setup lists undo, Help and the pages: no flag');
+		assert.equal(await list.locator('button.lead').count(), 0, 'no lead circle');
+
+		// A page goes to its tab, and there the list is that tab's.
+		await list.locator('[data-command="sync"]').click();
 		await page.waitForFunction(() => document.querySelector('.prompt-bar .fixed')?.textContent.trim() === 'sync');
 		await open();
 		const sync = await shown();

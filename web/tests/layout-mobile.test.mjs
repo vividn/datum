@@ -38,7 +38,7 @@ const phone = (width = 390, height = 844) => ({
 });
 
 /** The tabs a first visit opened (da-u7vz8, da-uzi5x): `ON_COLLECT`'s, a device from before `sync` (da_ny50xf4t). */
-const FIRST = ['welcome', 'fieldlist', 'collect', 'dayview'];
+const FIRST = ['welcome', 'setup', 'collect', 'dayview'];
 /** The tabs a first visit, and a reset, opens now. */
 const SHIPPED = ['welcome', 'fieldlist', 'collect', 'analyze', 'sync'];
 

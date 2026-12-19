@@ -62,7 +62,7 @@ describe('a first visit', () => {
 		['a desktop', FRESH_DESKTOP, ['dayview', 'tail', 'collect', 'nowview', 'stats']],
 		['a phone', FRESH_PHONE, ['tail', 'nowview', 'collect']]
 	])
-		test(`${what} opens welcome · fields · collect on welcome; fields opens the setup form in its own place; collect is the page it opened before`, async () => {
+		test(`${what} opens welcome · fields · collect on welcome; fields opens the setup widget; collect is the page it opened before`, async () => {
 			await withApp(async (app) => {
 				const { page } = app;
 				assert.deepEqual(await rootNames(page), FIRST);
@@ -75,13 +75,13 @@ describe('a first visit', () => {
 
 				await rootTab(page, 'fieldlist').click();
 				await until(() => front(page), ([name]) => name === 'fieldlist');
-				// Its «+ new field» opens the setup form, on a new field, in the list's place (da_zv4oi7r4), and its ‹ goes back.
+				// Its button opens the setup widget, on a new field.
 				await page.locator('.host[data-widget="fieldlist"] button.track').click();
-				await page.locator('.host[data-widget="fieldlist"] .field-form button.track-something').waitFor();
-				assert.equal(await page.locator('dialog.sheet[data-place]').count(), 0, 'no place opened');
-				await page.locator('.host[data-widget="fieldlist"] [data-back-from-setup]').click();
-				await page.locator('.host[data-widget="fieldlist"] button.track').waitFor();
-				assert.deepEqual(await front(page), ['fieldlist', 'fieldlist']);
+				await page.locator(':is(dialog.sheet[data-place="setup"], section.pane[data-title="setup"]) .field-form button.track-something').waitFor();
+				// Left, as a phone's place or a desktop's modal: its tab once the strip has landed on it.
+				await settled(page);
+				await page.evaluate(() => window.datum.shell.leavePlace());
+				await until(() => front(page), ([name]) => name === 'fieldlist');
 
 				await rootTab(page, 'collect').click();
 				await until(() => front(page), ([name]) => name === 'collect');
@@ -108,7 +108,7 @@ describe('a first visit', () => {
 				assert.equal(await output.count(), 0, 'the output section started open (da_u6ng35af)');
 				assert.equal(await page.locator(BAR).isVisible(), false, 'Home draws the input bar');
 				const tour = async (open) => {
-					for (const name of ['analyze', 'collect', 'welcome', 'analyze', 'collect']) {
+					for (const name of ['setup', 'collect', 'welcome', 'setup', 'collect']) {
 						await page.evaluate((n) => window.datum.shell.open(n), name);
 						await until(() => front(page), ([n]) => n === name);
 						await app.idle();
@@ -132,8 +132,8 @@ describe('a first visit', () => {
 	test("an empty output section says what it is until the first command, on a ground of its own", async () => {
 		await withApp(async (app) => {
 			const { page } = app;
-			// Home has no bar (da_ny50xf4t): collect has.
-			await page.evaluate(() => window.datum.shell.open('collect'));
+			// Home has no bar (da_ny50xf4t): the next tab has.
+			await page.evaluate(() => window.datum.shell.open('setup'));
 			await page.locator(`${BAR} input:not([data-starting])`).waitFor();
 			await unfold(page);
 			const empty = page.locator(`${BAR} .section.output .empty`);
@@ -210,13 +210,12 @@ describe('a first visit', () => {
 			}, device);
 		});
 
-	test('each section opens its place: Start tracking the catalog in Fields, Account & Sync the Sync tab, Docs the docs, Integrate with AI and Why track? their sheets, Tutorial the tutorial database', async () => {
+	test('each section opens its place: Start tracking setup, Account & Sync the Sync tab, Docs the docs, Integrate with AI and Why track? their sheets, Tutorial the tutorial database', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			await section(page, 'Start tracking').click();
-			await until(() => front(page), ([name]) => name === 'fieldlist');
-			await page.locator('.host[data-widget="fieldlist"] h3', { hasText: 'What do you want to track?' }).waitFor();
-			assert.equal(await page.locator('dialog.sheet[data-place], [data-layout="setup"]').count(), 0, 'no setup place or tab');
+			await until(() => front(page), ([name]) => name === 'setup');
+			await page.locator('.host.setup h3', { hasText: 'What do you want to track?' }).waitFor();
 			await page.evaluate(() => window.datum.shell.open('welcome'));
 			await section(page, 'Account & Sync').click();
 			await until(() => front(page), ([name]) => name === 'sync');
@@ -273,7 +272,7 @@ describe('a first visit', () => {
 					await home(page).waitFor();
 					await page.emulateMedia({ reducedMotion: motion });
 					const flights = (where) => page.locator(where).evaluate((el) => el.closest('.brand-menu').getAnimations().length);
-					await page.evaluate(() => window.datum.shell.open('collect'));
+					await page.evaluate(() => window.datum.shell.open('setup'));
 					await page.waitForTimeout(50);
 					assert.equal(await flights(`${BAR} .brand`), motion === 'reduce' ? 0 : 1);
 					await page.evaluate(() => window.datum.shell.open('welcome'));
@@ -446,41 +445,18 @@ describe('a device that has been here', () => {
 	});
 
 	// da-rgyq8: the second tab was `track` until the widget it holds became
-	// the setup widget; and setup went into Fields (da_zv4oi7r4). A device that
-	// kept either open opens Fields in its place, and stays so.
-	for (const old of ['track', 'setup'])
-		test(`with the old ${old} tab open, opens Fields in its place`, async () => {
-			await withApp(async (app) => {
-				const { page } = app;
-				const names = ['welcome', 'fieldlist', 'collect'];
-				assert.deepEqual(await rootNames(page), names);
-				assert.deepEqual(await front(page), ['fieldlist', 'fieldlist']);
-				await app.reload();
-				assert.deepEqual(await rootNames(page), names);
-				assert.deepEqual(app.errors, []);
-			}, { ...DESKTOP, home: { names: ['welcome', old, 'collect'], active: 1 } });
-		});
-
-	// vremya on #2692: the common device kept Fields, a first visit's tab, AND the setup tab it made fields on. Both are
-	// Fields now: one tab, in front if setup was, nothing else lost, and so after a reload.
-	for (const [old, active, at] of [
-		['setup', 2, 1],
-		['track', 2, 1],
-		['setup', 3, 2],
-		['setup', 0, 0]
-	])
-		test(`with Fields and the old ${old} tab open, ${['welcome', 'fieldlist', old, 'collect'][active]} in front, opens one Fields tab`, async () => {
-			await withApp(async (app) => {
-				const { page } = app;
-				const names = ['welcome', 'fieldlist', 'collect'];
-				assert.deepEqual(await rootNames(page), names);
-				assert.equal((await front(page))[0], names[at]);
-				await app.reload();
-				assert.deepEqual(await rootNames(page), names);
-				assert.equal((await front(page))[0], names[at]);
-				assert.deepEqual(app.errors, []);
-			}, { ...DESKTOP, home: { names: ['welcome', 'fieldlist', old, 'collect'], active } });
-		});
+	// the setup widget; a device that kept it open keeps it, under the new name.
+	test('with the old track tab open, opens it as setup', async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			const names = ['welcome', 'setup', 'collect'];
+			assert.deepEqual(await rootNames(page), names);
+			assert.deepEqual(await front(page), ['setup', 'setup']);
+			await app.reload();
+			assert.deepEqual(await rootNames(page), names);
+			assert.deepEqual(app.errors, []);
+		}, { ...DESKTOP, home: { names: ['welcome', 'track', 'collect'], active: 1 } });
+	});
 
 	// Against datum's OWN list of new defaults (layout/defaults.ts), which
 	// the harness otherwise empties for a device with a stored list. A device

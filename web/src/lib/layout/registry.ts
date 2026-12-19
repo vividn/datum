@@ -81,6 +81,7 @@ import InputWidget from './InputWidget.svelte';
 import Notice from './Notice.svelte';
 import NowviewWidget from './NowviewWidget.svelte';
 import CliWidget from './CliWidget.svelte';
+import FieldWidget from './FieldWidget.svelte';
 import KitWidget from './KitWidget.svelte';
 import SettingsWidget from './SettingsWidget.svelte';
 import SyncWidget from './SyncWidget.svelte';
@@ -890,46 +891,16 @@ Each tap runs a command, said the shortest way the field's aliases allow: \`F\` 
 	fieldlist: {
 		meta: meta('fieldlist', 'fields'),
 		component: FieldsWidget,
-		guide: `Every field, alphabetical: its color, its name, its kind, how many entries it has and when the last was. Tap one to open its page.
+		guide: `Every field, alphabetical: its color, its name, its kind, how many entries it has and when the last was. Tap one to open it in setup.
 
 Over the list, the **sort**: A–Z, recency (last entry first), frequency (entries a week since the first), frecency (recent use weighing more, halving each week), number of entries, age (oldest first) or position (top to bottom, as collect stands them), with **reverse** to flip it; **list** or **pills**, the fields as collect draws them; and **−** and **+** to make them smaller or bigger. This device keeps each.
 
 ## Tracking something new
 
-**+ new field**, at the foot, opens the setup form here, in the list's place, to choose what to track; **‹** goes back. Type in the line under it and the list narrows to the fields whose names hold what you typed, with the presets that do under **presets**; the button reads **Track** and what you typed, which opens the form on a new field of that name, or **Edit** where it is a field's name. Tap a preset to see it in the form. The line runs no command.
-
-## The setup form
-
-With no field, **manual setup** stands at its foot. Its sheet asks for a field name: Enter, or ⏎, opens that field, or a new one by that name; under it are the fields there are, narrowed as you type. A chosen field is a pill, whose **×** starts over, and **rename** renames it (asking first to merge it into another of that name).
-
-## What do you want to track?
-
-Over it, fields ready to set up, by theme, in a list that scrolls on its own. Tap one and manual setup, at the foot, becomes its preview; tap it again, or another, to close or swap it: its kind, what it shows, a day of it as the day pictures draw it, and its options (another kind, **lbs** or **kg**, **show label**). **Configure** opens the setup form with it filled in, nothing saved until you save it there; **Start tracking** sets it up as shown and goes to the collection. A field you have already says so, and **Configure** opens it.
-
-Under home & chores, **Install the chores kit** adds chores on a schedule; it says what it installs, and **install** installs it and opens its chores tab.
-
-Under the name it says whether the field is **NOT SET UP**, **TRACKED**, **IGNORED** or **FINISHED**, an on/off or change field its current state, and a button: **stop tracking** takes it off the collect widget (\`ignore F\`), and **start tracking** puts it back (\`track F\`), at once. A finished field (\`datum finish F\`) has neither: it is done for good.
-
-## Its kind
-
-Four buttons choose what logging the field makes: **●** moment, a single point in time; **▬** on/off, on for a while, then off; **▨** change, one state until the next; **¢** record, data with no time.
-
-## basics, data, aliases
-
-Three tabs, under the form; tap one or use ← and →.
-
-- **basics**: a description, the field's color (or auto) and its symbol (a character or a picture). A change field lists its states: drag **⠿** (or ↑ ↓) to reorder one, give it a color and a name, **…** for what it means and its symbol, **✕** to remove it; **+ state** adds one, and **off**'s ✕ lets the field never be off. Then where the field is drawn in the day pictures: the eye hides it, the band places and sizes its lane by a drag or a pinch, and it can anchor to another field.
-- **data**: what each entry carries besides its state, a line each: its name, how it is asked for, whether it is optional and its default, its type; **+ key** adds one.
-- **aliases**: the words that log it. **made from the kind and states** makes them for you; off, you write your own, **+ alias** each.
-
-## Saving
-
-A new field has **start tracking**, which makes it and puts it on the collect widget (\`setup F --track\`, which one Undo takes back), **save without tracking**, which makes it ignored (\`--ignore\`), and **cancel**, which makes nothing.
-
-A field already made has **Save** (one \`setup F\`; leaving it saves too), **Revert**, which drops what is not saved, or with nothing to drop steps the field back a version, through its whole history, and **Redo**, forward again.`,
+**Track something new**, at the foot, opens setup to choose what to track. Type in the line under it and the list narrows to the fields whose names hold what you typed, with the presets that do under **presets**; the button reads **Track** and what you typed, which opens setup on a new field of that name, or **Edit** where it is a field's name. Tap a preset to see it in setup. The line runs no command.`,
 		tour: [
 			{ at: WHOLE, say: 'Every field, alphabetical, with how many entries it has and when the last was. Tap one to open it.' },
-			{ at: 'button.track', say: 'New field opens the setup form here. Type under it to narrow the list, or to name the field.' }
+			{ at: 'button.track', say: 'Track something new opens setup. Type under it to narrow the list, or to name the field.' }
 		],
 		onChange: (settings, moved) => ({ ...settings, ...(moved as Record<string, unknown>) }),
 		legible: { width: 200, height: 190 }
@@ -1049,7 +1020,7 @@ A command's page leads with what it does; its usage and options are folded under
 In the tutorial's database it is the tutorial's Home: **Back to datum**, a button for each lesson to start at, and **Reset the tutorial**.`,
 		tour: [
 			{ at: WHOLE, say: 'Home: this database, and where to start.' },
-			{ at: '[data-open="setup"]', say: 'Start tracking opens Fields, to pick what to track first.' },
+			{ at: '[data-open="setup"]', say: 'Start tracking opens setup, to pick what to track first.' },
 			{ at: '[data-open="tutorial"]', say: 'Tutorial teaches fields, their kinds and the bar by small games, in a database of its own.' },
 			{ at: '[data-open="docs"]', say: "Docs opens datum's docs, here in the page." }
 		],
@@ -1132,6 +1103,54 @@ Tap a side to keep it for that key, or type a side's letter or what the key shou
 			{ at: WHOLE, say: 'Every entry two of your devices changed without seeing each other. Tap a side to keep it; Resolve settles it on every device.' }
 		],
 		legible: { width: 220, height: 120 }
+	},
+	// The setup widget (da-fu29p, named `field` until da-rgyq8): where a field
+	// is made and changed — the Track dialog and the spec widget (da-hbrfg,
+	// kinds `spec` and `field`: `RETIRED_KINDS` in shell.ts) as one. Which field it is on is `editing`
+	// (#lib/fieldWidget.ts), every copy's, so it has no setting. Legible at
+	// its sentence, the form's name line and its buttons' row, with
+	// their gaps and padding — about 180px, estimated from the 28px controls
+	// rather than measured; a pane shorter scrolls the widget.
+	setup: {
+		meta: meta('setup', 'setup'),
+		component: FieldWidget,
+		guide: `A field is one thing you track: mood, coffee, sleep. This is where one is made, or changed.
+
+## Choosing a field
+
+With no field, **manual setup** stands at its foot. Its sheet asks for a field name: Enter, or ⏎, opens that field, or a new one by that name; under it are the fields there are, narrowed as you type. A chosen field is a pill, whose **×** starts over, and **rename** renames it (asking first to merge it into another of that name).
+
+## What do you want to track?
+
+Over it, fields ready to set up, by theme, in a list that scrolls on its own. Tap one and manual setup, at the foot, becomes its preview; tap it again, or another, to close or swap it: its kind, what it shows, a day of it as the day pictures draw it, and its options (another kind, **lbs** or **kg**, **show label**). **Configure** opens setup with it filled in, nothing saved until you save it there; **Start tracking** sets it up as shown and goes to the collection. A field you have already says so, and **Configure** opens it.
+
+Under home & chores, **Install the chores kit** adds chores on a schedule; it says what it installs, and **install** installs it and opens its chores tab.
+
+Under the name it says whether the field is **NOT SET UP**, **TRACKED**, **IGNORED** or **FINISHED**, an on/off or change field its current state, and a button: **stop tracking** takes it off the collect widget (\`ignore F\`), and **start tracking** puts it back (\`track F\`), at once. A finished field (\`datum finish F\`) has neither: it is done for good.
+
+## Its kind
+
+Four buttons choose what logging the field makes: **●** moment, a single point in time; **▬** on/off, on for a while, then off; **▨** change, one state until the next; **¢** record, data with no time.
+
+## basics, data, aliases
+
+Three tabs, under the form; tap one or use ← and →.
+
+- **basics**: a description, the field's color (or auto) and its symbol (a character or a picture). A change field lists its states: drag **⠿** (or ↑ ↓) to reorder one, give it a color and a name, **…** for what it means and its symbol, **✕** to remove it; **+ state** adds one, and **off**'s ✕ lets the field never be off. Then where the field is drawn in the day pictures: the eye hides it, the band places and sizes its lane by a drag or a pinch, and it can anchor to another field.
+- **data**: what each entry carries besides its state, a line each: its name, how it is asked for, whether it is optional and its default, its type; **+ key** adds one.
+- **aliases**: the words that log it. **made from the kind and states** makes them for you; off, you write your own, **+ alias** each.
+
+## Saving
+
+A new field has **start tracking**, which makes it and puts it on the collect widget (\`setup F --track\`, which one Undo takes back), **save without tracking**, which makes it ignored (\`--ignore\`), and **cancel**, which makes nothing.
+
+A field already made has **Save** (one \`setup F\`; leaving it saves too), **Revert**, which drops what is not saved, or with nothing to drop steps the field back a version, through its whole history, and **Redo**, forward again.`,
+		tour: [
+			{ at: WHOLE, say: 'A field is one thing you track: mood, coffee, sleep. This is where one is made, or changed.' },
+			{ at: 'button.track-something', say: 'Tap to name a field: a new one, or one you have. Then its kind, its states and data, and Save.' },
+			{ at: 'button.row', say: 'Or tap one ready to set up, to see a day of it, then Configure or Start tracking.' }
+		],
+		legible: { width: 240, height: 180 }
 	},
 	// The input widget (da-0dhc, back as da-3zon): the bottom bar's command
 	// line drawn in a pane — the same buffer, the same pills, the same

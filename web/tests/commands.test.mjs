@@ -258,7 +258,7 @@ describe('the bar of commands', () => {
 	test('track writes its word on the line, and opens no setup widget', async () => {
 		await onPage(async ({ page }) => {
 			await tap(page, 'track');
-			assert.equal(await page.locator('.field-form').count(), 0, 'track opened the setup form');
+			assert.equal(await page.locator('.host[data-widget="setup"]').count(), 0, 'track opened the setup widget');
 		});
 	});
 });

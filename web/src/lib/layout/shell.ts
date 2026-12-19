@@ -307,10 +307,7 @@ const rootKeys = (o: Pick<Tab, (typeof ROOT_KEYS)[number]>): Partial<Tab> =>
  * it is — `RETIRED_SETTINGS` drops a known value, not a key. `repl` is
  * the CLI widget's name before da-mwp4m (vividn, 2026-10-27: «rename the
  * REPL to be CLI»). `premade` was the setup widget's catalog on its own
- * (da-36whg), and is part of it again (da-asgtm). And `setup` itself is the
- * fields widget's since da_zv4oi7r4 (vividn, 2026-12-19: «get rid of the
- * setup tab now. put each of the sections inside of the fields widget»), so a
- * pane that held it holds that, where the form opens.
+ * (da-36whg), and is part of it again (da-asgtm).
  *
  * Here rather than in `tree.ts` because this is where layouts are READ:
  * `inline` is the one door every save, draft and built-in comes through,
@@ -319,7 +316,7 @@ const rootKeys = (o: Pick<Tab, (typeof ROOT_KEYS)[number]>): Partial<Tab> =>
  * on every drag of a border instead, and would give the tree's shape
  * module an opinion about kinds, which it has never had.
  */
-const RETIRED_KINDS: Record<string, string> = { setup: 'fieldlist', spec: 'fieldlist', field: 'fieldlist', repl: 'cli', premade: 'fieldlist' };
+const RETIRED_KINDS: Record<string, string> = { spec: 'setup', field: 'setup', repl: 'cli', premade: 'setup' };
 
 /**
  * A setting a saved layout may carry that no reader ever chose, dropped so
@@ -656,21 +653,17 @@ async function fillRoot(state: RootState): Promise<void> {
 		// once: a device with `now` and `nowview` both open gets one
 		// nowview tab, not two tabs wearing the same name.
 		const names = [...new Set(state.names.map(canonicalName))];
-		// The front by its name, not its index: a name met twice is one tab, which shifts those after it (a
-		// stored setup tab beside Fields, both Fields now, da_zv4oi7r4).
-		const front = canonicalName(state.names[state.active] ?? '');
 		const taken = new Set<NodeId>();
 		const tabs: Tab[] = [];
 		for (const name of names) {
 			const tab = await openTab(name, taken);
 			if (tab) tabs.push(tab);
 		}
-		const at = tabs.findIndex((t) => t.layout === front);
 		if (tabs.length === 0) tabs.push((await openTab('collect', taken)) as Tab);
 		const built = normalize({
 			version: LAYOUT_VERSION,
 			name: 'root',
-			root: { id: 'shell', tabs, active: at >= 0 ? at : Math.min(state.active, tabs.length - 1), bar: BAR }
+			root: { id: 'shell', tabs, active: Math.min(state.active, tabs.length - 1), bar: BAR }
 		});
 		const tree = provisional ? built : replay(built);
 		// The tree already drawn from last time is left mounted when it is
@@ -1142,11 +1135,10 @@ export const inPlace = (): boolean => {
 export const modalPlace = writable<{ name: string; widget: Widget } | null>(null);
 
 /**
- * The fields place's modal is no modal (da-njt0f): it stands beside the bar, which stays live, and the rest
+ * The setup place's modal is no modal (da-njt0f): it stands beside the bar, which stays live, and the rest
  * of the page behind its veil is inert (routes/+layout.svelte), so the bar is all a Tab reaches outside it.
- * It was setup's, whose form saves from the bar's palette, and setup is in the fields widget (da_zv4oi7r4).
  */
-export const besideBar = derived(modalPlace, (place) => place?.name === 'fieldlist');
+export const besideBar = derived(modalPlace, (place) => place?.name === 'setup');
 
 /** The root tab `kind`'s place already is, which `openPlace` goes to and opens nothing; else -1. */
 export const placeAt = (kind: string): number =>

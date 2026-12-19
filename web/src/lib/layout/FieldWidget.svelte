@@ -1,5 +1,5 @@
 <!--
-	The setup form (da-fu29p), in the fields widget since da_zv4oi7r4 (`setupShown`, #lib/fieldWidget.ts): where a field is made and where it is
+	The setup widget (da-fu29p): where a field is made and where it is
 	changed — the Track dialog and the spec widget (da-hbrfg), which were the
 	same form at two doors, as ONE widget. vividn, 2026-10-08, after watching
 	a newcomer: «let's fully combine track/spec widgets into just 1, and
@@ -63,16 +63,18 @@
 	import { onDestroy, untrack } from 'svelte';
 	import { browser } from '$app/env';
 	import FieldForm from '#lib/FieldForm.svelte';
+	import Pane from '#lib/Pane.svelte';
 	import { act } from '#lib/act.ts';
 	import { fieldPill, setFieldPill } from '#lib/bar.ts';
 	import { specHistoryArgv, specShowArgv, revertToVersionArgv, type SpecVersion } from '#lib/calls.ts';
 	import { confirm } from '#lib/confirm.ts';
-	import { answerField, away, editing, leaveSetup } from '#lib/fieldWidget.ts';
+	import { answerField, away, editing } from '#lib/fieldWidget.ts';
 	import { run, type RunResult } from '#lib/run.ts';
 	import { begin } from '#lib/tour.ts';
 	import type { Save, Spec } from '#lib/track.ts';
 	import { renameField } from './basics.js';
 	import { fields, onPress, press } from './engine.js';
+	import { leavePlace } from './shell.js';
 	import SetupHome from './SetupHome.svelte';
 
 	/** The spec as read: undefined while reading, null for a field without one (made here instead). */
@@ -255,60 +257,61 @@
 		}
 		// Cancel leaves, and so does a spec's Save for a person brought here; else a save stays, at a save point, and says so.
 		const leaving = !save || (saving && $away);
-		if (leaving) leaveSetup();
+		if (leaving) leavePlace();
 		await load($editing);
 	}
 </script>
 
-<div class="field" class:home class:previewing={home && previewing}>
-	{#if spec !== undefined}
-		{#if home}
-			<SetupHome bind:open={previewing} />
+<Pane title="setup">
+	<div class="field" class:home class:previewing={home && previewing}>
+		{#if spec !== undefined}
+			{#if home}
+				<SetupHome bind:open={previewing} />
+			{/if}
+			{#key read}
+				<FieldForm
+					field={readFor.field}
+					verb={readFor.verb ?? null}
+					{spec}
+					fields={$fields}
+					example={readFor.example ?? null}
+					opensOn={readFor.tab}
+					bind:dirty
+					bind:pending
+					bind:empty
+					away={$away}
+					unsave={saved === readFor.field ? unsave : null}
+					back={!!walk && walk.at > 1}
+					ahead={!!walk && walk.at < walk.top}
+					onclose={close}
+					onrevert={revert}
+					onredo={() => walk && void step(walk.at + 1)}
+					onrun={(save) => press(save.argv)}
+					onact={write}
+					onopen={go}
+				>
+					{#snippet pick()}
+						{#if spec}
+							<button type="button" class="rename" use:act={'open'} aria-haspopup="dialog" onclick={rename}>rename</button>
+						{/if}
+					{/snippet}
+				</FieldForm>
+			{/key}
 		{/if}
-		{#key read}
-			<FieldForm
-				field={readFor.field}
-				verb={readFor.verb ?? null}
-				{spec}
-				fields={$fields}
-				example={readFor.example ?? null}
-				opensOn={readFor.tab}
-				bind:dirty
-				bind:pending
-				bind:empty
-				away={$away}
-				unsave={saved === readFor.field ? unsave : null}
-				back={!!walk && walk.at > 1}
-				ahead={!!walk && walk.at < walk.top}
-				onclose={close}
-				onrevert={revert}
-				onredo={() => walk && void step(walk.at + 1)}
-				onrun={(save) => press(save.argv)}
-				onact={write}
-				onopen={go}
-			>
-				{#snippet pick()}
-					{#if spec}
-						<button type="button" class="rename" use:act={'open'} aria-haspopup="dialog" onclick={rename}>rename</button>
-					{/if}
-				{/snippet}
-			</FieldForm>
-		{/key}
-	{/if}
-</div>
+	</div>
+</Pane>
 
 <style>
 	.field {
 		display: flex;
 		flex-direction: column;
 		gap: 0.5rem;
-		flex: 1 0 auto;
+		min-block-size: 100%;
 	}
 
-	/* With no field the form is the fields widget's height under its back, the catalog scrolling over the foot. */
+	/* With no field the widget is its own height, the catalog scrolling over the foot. */
 	.field.home {
-		flex: 1 1 0;
-		min-block-size: 0;
+		block-size: 100%;
 	}
 
 	.previewing > :global(.field-form) {

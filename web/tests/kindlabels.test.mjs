@@ -45,10 +45,10 @@ test('every kind label in the Fields list, the setup home and the kind cards is 
 		assert.ok(presets.length > 0);
 		assert.deepEqual(presets.filter((t) => !named(t)), [], 'the presets');
 
-		await page.evaluate(() => void window.datum.field());
-		const rows = await page.locator('.host[data-widget="fieldlist"] button.row[data-example]').evaluateAll((all) => all.slice(0, 6).map((b) => b.dataset.example));
+		await page.evaluate(() => window.datum.shell.open('setup'));
+		const rows = await page.locator('.host.setup button.row[data-example]').evaluateAll((all) => all.slice(0, 6).map((b) => b.dataset.example));
 		for (const e of rows) {
-			await page.locator(`.host[data-widget="fieldlist"] button.row[data-example="${e}"]`).click();
+			await page.locator(`.host.setup button.row[data-example="${e}"]`).click();
 			const kind = (await page.locator(`.preview [data-preview="${e}"] .kind`).innerText()).replace(/^\S+\s+/, '');
 			assert.ok(named(kind), `${e}'s preview: ${kind}`);
 		}

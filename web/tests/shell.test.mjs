@@ -1039,7 +1039,7 @@ describe('the one chooser', () => {
 			const { page } = app;
 			// A saved layout, so the Layouts section holds more than `main`.
 			await layouts(app, 'saveLayout', { version: 1, name: 'mine', root: { id: 'm', tabs: [{ id: 'm-tab', content: { id: 'm-w', kind: 'nowview', settings: {} } }], active: 0, bar: { edge: 'top', align: 'start' } } });
-			const every = ['main', 'collection', 'mine', 'dayview', 'cli', 'nowview', 'tail', 'custom', 'command', 'stats', 'chart', 'analyze', 'collect', 'fields', 'aliases', 'sync', 'help', 'welcome', 'docs', 'backups', 'settings', 'conflicts', 'input', 'text'];
+			const every = ['main', 'collection', 'mine', 'dayview', 'cli', 'nowview', 'tail', 'custom', 'command', 'stats', 'chart', 'analyze', 'collect', 'fields', 'aliases', 'sync', 'help', 'welcome', 'docs', 'backups', 'settings', 'conflicts', 'setup', 'input', 'text'];
 
 			await manage(page, 'tail', 'split: a new pane to the right');
 			assert.deepEqual(await titles(page), ['dayview', 'cli', 'nowview', 'tail', 'empty', 'custom', 'collect']);
@@ -1354,11 +1354,9 @@ describe('on a phone', () => {
 // saved with one opens as the other (`RETIRED_KINDS`) — not as an untitled
 // empty pane — and the field it was saved on is no setting of the new one.
 // da-rgyq8: and the field widget is the setup widget, so one saved with
-// either opens as setup. da_zv4oi7r4: and setup is in the fields widget, so a
-// layout saved with any of them, or the premade catalog, opens as Fields:
-// a pane of the setup tab's is a fields widget, nothing lost.
-describe('a layout saved with the setup widget, or one it was', () => {
-	for (const kind of ['setup', 'spec', 'field', 'premade']) test(`${kind} opens as the fields widget`, async () => {
+// either opens as setup.
+describe('a layout saved with the spec or the field widget', () => {
+	for (const kind of ['spec', 'field']) test(`${kind} opens as the setup widget`, async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
 			await layouts(app, 'saveLayout', {
@@ -1373,8 +1371,7 @@ describe('a layout saved with the setup widget, or one it was', () => {
 			});
 			await pick(page, 'old');
 			await until(() => rootTabs(page), (t) => t.includes('old'));
-			await page.locator('.host[data-widget="fieldlist"] button.track').waitFor();
-			assert.equal(await page.locator('.host[data-widget="setup"]').count(), 0);
+			await page.locator('section.pane[data-title="setup"] .field-form button.track-something').waitFor();
 			assert.deepEqual(await dotted(page), [], 'reading a retired kind is not an edit');
 			assert.deepEqual(app.errors, []);
 		});

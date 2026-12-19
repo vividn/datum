@@ -29,7 +29,7 @@ before(startApp);
 after(stopApp);
 
 /** The widget, wherever it is drawn: the place modal on a desktop, or a pane. */
-const WIDGET = ':is(dialog.sheet[data-place="fieldlist"], section.pane[data-title="fields"])';
+const WIDGET = ':is(dialog.sheet[data-place="setup"], section.pane[data-title="setup"])';
 /** The modal «track something» opens, and the fields in it. */
 const PICKER = NAMING;
 const chips = (page) => page.locator(`${PICKER} .chips button`);
@@ -404,7 +404,7 @@ describe('the field widget', () => {
 	const put = async (page, kind) => {
 		const tab = await page.evaluate(() => window.datum.layout.current().root.tabs[0].content.children[0].tabs[0].id);
 		await page.evaluate(([tab, kind]) => window.datum.shell.widgetInto(tab, kind), [tab, kind]);
-		return page.locator(`section.pane[data-title="${kind === 'fieldlist' ? 'fields' : kind}"]`);
+		return page.locator(`section.pane[data-title="${kind}"]`);
 	};
 
 	// da-i9upr, vividn, 2026-10-19: «move the placement to the basics tab and show what the data looks like
@@ -851,24 +851,28 @@ describe('the field widget', () => {
 		});
 	});
 
-	// In a pane it is where someone chose to work: the setup form opens in the fields widget there (da_zv4oi7r4),
-	// and a new field goes to the pane, not to a place of its own.
-	test('in a pane, the fields widget takes the form, and a save stays', async () => {
+	// In a pane it is where someone chose to work: a field pill minted
+	// beside it — a hold on a field in the collect widget — brings that field.
+	test('in a pane, a field pill minted beside it brings that field, and a save stays', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
-			const pane = await put(page, 'fieldlist');
-			await pane.locator('button.track').waitFor();
-			await page.evaluate(() => void window.datum.field());
+			await app.submit('track tea --verb occur');
+			const pane = await put(page, 'setup');
 			await pane.locator(`${FIELD_FORM} button.track-something`).waitFor();
+
+			await page.locator('.bar button[data-field="tea"]').click({ modifiers: ['Shift'] });
+			await pane.locator(`${FIELD_FORM} h2`).waitFor();
+			assert.equal((await pane.locator(`${FIELD_FORM} h2`).innerText()).trim(), 'tea');
+			assert.equal(await page.locator('dialog[open]').count(), 0, 'a widget in view opened a place as well');
+
+			// And a new field goes to the pane, not to a place of its own.
+			await page.evaluate(() => void window.datum.field());
 			await nameField(pane, 'nap');
 			await pane.locator(`${FIELD_FORM} button[data-verb="start"]`).click();
 			await setupCommand(page);
 			await until(async () => (await pane.locator(`${FIELD_FORM} h2`).allInnerTexts()).join().trim(), (t) => t === 'nap');
 			assert.equal(JSON.parse((await app.run(['setup', 'nap', '--json'])).stdout).verb, 'start');
-			assert.equal(await page.locator('dialog[open]').count(), 0, 'a widget in view opened a place as well');
-			// Its ‹ goes back to the list.
-			await pane.locator('[data-back-from-setup]').click();
-			await pane.locator('button.track').waitFor();
+			assert.equal(await page.locator('dialog[open]').count(), 0);
 			assert.deepEqual(app.errors, []);
 		});
 	});
@@ -880,9 +884,7 @@ describe('the field widget', () => {
 			const { page } = app;
 			await app.submit('track tea --verb occur');
 			await app.submit('track nap --verb start');
-			const pane = await put(page, 'fieldlist');
-			await pane.locator('button.track').waitFor();
-			await page.evaluate(() => void window.datum.field());
+			const pane = await put(page, 'setup');
 			const pill = page.locator('.prompt-bar .pill.field');
 			const heading = pane.locator(`${FIELD_FORM} h2`);
 			const home = pane.locator(`${FIELD_FORM} button.track-something`);
@@ -1144,7 +1146,7 @@ describe('a spec saves when it is left, and Revert and Redo walk its saved histo
 
 			await description(page).fill('short');
 			await page.evaluate(() => window.datum.shell.leavePlace());
-			await page.locator('dialog.sheet[data-place="fieldlist"]').waitFor({ state: 'detached' });
+			await page.locator('dialog.sheet[data-place="setup"]').waitFor({ state: 'detached' });
 			await until(() => described(app, 'nap'), (d) => d === 'short');
 			assert.deepEqual(app.errors, []);
 		});
@@ -1267,7 +1269,7 @@ describe('a spec saves when it is left, and Revert and Redo walk its saved histo
 describe('the commands by how the person came', () => {
 	const desktop = sharedApp(DESKTOP);
 	const row = setupCommands;
-	const place = (page) => page.locator('dialog.sheet[data-place="fieldlist"]');
+	const place = (page) => page.locator('dialog.sheet[data-place="setup"]');
 	const OWN = [['save', false], ['revert', false], ['redo', false], ['cancel', false]];
 	// With a save behind it, revert steps back to it.
 	const SAVED = [['save', false], ['revert', true], ['redo', false], ['cancel', false]];
@@ -1361,7 +1363,7 @@ describe('the commands by how the person came', () => {
 			for (const leave of ['cancel', 'commit']) {
 				await openField(page, 'tea', undefined, true);
 				await description(page).waitFor();
-				await until(front, (t) => t === 'fieldlist');
+				await until(front, (t) => t === 'setup');
 				assert.deepEqual(await row(page), BROUGHT);
 				await description(page).fill(leave);
 				await press(page, leave);

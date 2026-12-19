@@ -3,7 +3,7 @@
 // vividn, 2026-10-08: «let's fully combine track/spec widgets into just 1 …
 // make it so that you can switch the field you're editing inside of it more
 // easy and intuitive». So there is ONE widget (`setup`,
-// #lib/layout/FieldSetup.svelte) and one answer to «which field?»:
+// #lib/layout/FieldWidget.svelte) and one answer to «which field?»:
 // `editing`, a store every copy of the widget draws rather than a setting
 // of each — so two copies on one page cannot be on two fields: a chip
 // pressed in one moves the other. Its chips write it, a field pill minted beside it writes it, and
@@ -21,19 +21,12 @@
 import { derived, get, writable } from 'svelte/store';
 import { fieldPill, setFieldPill } from './bar.js';
 import { layout } from './layout/current.js';
-import { activate, inPlace, leavePlace, modalPlace, openPlace } from './layout/shell.js';
+import { isPreview, modalPlace, openPlace } from './layout/shell.js';
 import type { RunResult } from './run.js';
 import type { Example, Verb } from './track.js';
 
-/** The widget it opens in, and the name of its place: the fields widget (da_zv4oi7r4; the setup tab until then). */
-const FIELD = 'fieldlist';
-
-/**
- * Whether the setup form stands in the fields widget, in the list's or a field's page's place (da_zv4oi7r4).
- * vividn, 2026-12-19: «get rid of the setup tab now. put each of the sections inside of the fields widget», and
- * of new fields: «Yes in the fields widget».
- */
-export const setupShown = writable(false);
+/** The widget's kind, and the name of its place. */
+const FIELD = 'setup';
 
 /**
  * The field the widget is on — `''` is a new one — and the kind a new one
@@ -45,7 +38,6 @@ export const editing = writable<{ field: string; verb?: Verb | null; example?: E
 
 /** Open `field`'s own page in the Fields place (da_l7v7psqb): collect's «properties». */
 export function openFieldPage(field: string, color?: string): void {
-	setupShown.set(false);
 	// Once its tab is in front, so the entry left behind does not hold the page: the pill is the page (da_69ufnlrt).
 	void openPlace('fieldlist').then(() => setFieldPill(field, color));
 }
@@ -57,14 +49,10 @@ export const previewed = writable<string | null>(null);
  * Where the widget's place stands: `front` in the desktop's modal or the root tab in front, `open` on the
  * bar at all (da-jozgv). A place left stays on the bar (da_1519fev6), so leaving is its going from the front.
  */
-const place = derived([layout, modalPlace, setupShown], ([l, m, shown]) => ({
-	shown,
+const place = derived([layout, modalPlace], ([l, m]) => ({
 	open: m?.name === FIELD || l.root.tabs.some((t) => t.layout === FIELD),
 	front: m?.name === FIELD || l.root.tabs[l.root.active]?.layout === FIELD
 }));
-
-/** The root tab in front when the form was opened, which a person brought there goes back to. */
-let cameFrom: string | undefined;
 
 /**
  * Whether the person was BROUGHT to the widget from another pane (da-wz84y):
@@ -80,12 +68,6 @@ let wasFront = false;
 place.subscribe((here) => {
 	if (wasFront && !here.front) away.set(false);
 	wasFront = here.front;
-});
-// The modal closed closes the form in it: the next opening of Fields is its list (da_zv4oi7r4).
-let wasModal = false;
-modalPlace.subscribe((m) => {
-	if (wasModal && m?.name !== FIELD) setupShown.set(false);
-	wasModal = m?.name === FIELD;
 });
 
 /** Who waits on the place: answered once, by a save or by its leaving. */
@@ -106,11 +88,12 @@ export function answerField(result: RunResult | null): void {
 }
 
 /**
- * Put the setup form on `field` — none is a new one, `verb` its kind, an `example` what a new one is filled
- * with — in the fields widget (`setupShown`), and bring it into view: a pane showing that widget already,
- * else its place (`openPlace`), `away` from where the caller was when it is `brought`. Resolves with what the
- * form's next save ran — a refused one leaves it open, to be put right — or null when it is left without one:
- * the form closed, or its place gone from the front.
+ * Put the setup widget on `field` — none is a new one, `verb` its kind, an
+ * `example` what a new one is filled with — and bring it into view: a pane showing it already, else its place
+ * (`openPlace`), `away` from where the caller was when it is `brought`. Resolves with what the place's next save ran — a refused
+ * one leaves it open, to be put right — or null when it is left without
+ * one. A widget someone keeps, in a pane or a tab of its own, answers in
+ * its own time: null at once.
  */
 export async function openField(
 	field = '',
@@ -119,43 +102,30 @@ export async function openField(
 ): Promise<RunResult | null> {
 	answerField(null);
 	away.set(false);
-	// The bar's field pill is the form's field (da-upig4): one naming another goes, and the form mints its own once read.
+	// The bar's field pill is the widget's field (da-upig4): one naming another goes, and the widget mints its own once read.
 	if (get(fieldPill) !== (field || null)) setFieldPill(null);
 	editing.set({ field, verb, ...(example && { example }), ...(tab && { tab }) });
-	setupShown.set(true);
-	const { tabs, active } = get(layout).root;
-	cameFrom = tabs[active]?.id;
 	// A pane's tabs behind the front one stay mounted, hidden (TabBody.svelte): not in view.
 	const hosts = [...document.querySelectorAll(`.host[data-widget="${FIELD}"]`)];
-	const inView = hosts.some((host) => !host.closest('.tab-body.behind'));
-	if (!inView) await openPlace(FIELD);
+	if (hosts.some((host) => !host.closest('.tab-body.behind'))) return null;
+	await openPlace(FIELD);
+	if (get(modalPlace)?.name !== FIELD && !isPreview(FIELD)) return null;
 	away.set(brought);
 	let answer!: (result: RunResult | null) => void;
 	const left = new Promise<RunResult | null>((resolve) => (answer = resolve));
 	waiting = answer;
-	// Left is the form closed, or its place gone from the front once it was there, or from the bar — not a
-	// widget unmounting, which the copy a tab slides in as does when it lands (da-6du3o), nor the slide in,
-	// before it is in front. Only this open's own waiter, since a later open answers this one itself.
+	// Left is the place gone from the front once it was there, or from the
+	// bar — not a widget unmounting, which the copy a tab slides in as does
+	// when it lands (da-6du3o), nor the slide in, before it is in front.
+	// `Open as tab` is a leaving too: the modal closes before the tab is
+	// built. Only this open's own waiter, since a later open answers this
+	// one itself.
 	let seen = false;
 	const stop = place.subscribe((here) => {
 		seen ||= here.front;
-		const gone = !inView && (!here.open || (seen && !here.front));
-		if ((!here.shown || gone) && waiting === answer) answerField(null);
+		if ((!here.open || (seen && !here.front)) && waiting === answer) answerField(null);
 	});
 	return left.finally(stop);
-}
-
-/**
- * The form left (its Cancel, a save for a person brought there): closed, and its place left, a modal or a
- * place tab as `leavePlace` leaves it, else back to the root tab the person was brought from.
- */
-export function leaveSetup(): void {
-	const back = get(away);
-	setupShown.set(false);
-	if (get(modalPlace) !== null || inPlace()) return leavePlace();
-	const { tabs, active } = get(layout).root;
-	const at = tabs.findIndex((t) => t.id === cameFrom);
-	if (back && at >= 0 && at !== active) activate(at);
 }
 
 /**

@@ -198,6 +198,7 @@ describe('the menu the title opens', () => {
 				'backups',
 				'settings',
 				'conflicts',
+				'setup',
 				'input',
 				'text'
 			]);

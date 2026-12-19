@@ -835,7 +835,7 @@ describe('`setup` under the pill', () => {
 	test('long press, tap `setup`: it has cancel as well as save, revert and redo, and cancel and save go back to the page', async () => {
 		await seeded(async (app) => {
 			const { page } = app;
-			const dialog = page.locator('dialog.sheet[data-place="fieldlist"]');
+			const dialog = page.locator('dialog.sheet[data-place="setup"]');
 			const button = (name) => setupCommand(page, name === 'commit' ? undefined : name);
 			const description = page.locator(`${MODAL} input.description`);
 			// The pill stays through the tap and the leaving (da-upig4), so one hold serves both.
