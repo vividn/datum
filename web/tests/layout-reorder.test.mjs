@@ -85,13 +85,19 @@ describe('a root tab dragged down the rail on a desktop', () => {
 		);
 	});
 
-	test('a plain click still switches; dragging the tab in front opens no menu; Escape puts a drag back', async () => {
+	test('a plain click still switches, and a slow one; dragging the tab in front opens no menu; Escape puts a drag back', async () => {
 		await withApp(
 			async ({ page, errors }) => {
 				await tab(page, 'main').click();
 				await front(page, 'main');
 				assert.equal(await shown(page), 'main');
 				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'cli']);
+				// Held past a hold, on a tab not in front, which a hold does nothing on: a click all the same
+				// (da_ap2uxdt4, a loaded runner's click).
+				await tab(page, 'tail').click({ delay: 600 });
+				await front(page, 'tail');
+				await tab(page, 'main').click();
+				await front(page, 'main');
 
 				// The tab in front is its menu's button: dragged, it moves and opens nothing.
 				const last = await boxOf(tab(page, 'cli'));

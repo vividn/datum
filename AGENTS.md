@@ -1057,6 +1057,9 @@ one per test, and unsets DATUM_DB and the other dirs that would reach the runner
 A web test that something draws at once counts animation frames from the press, not ms: one frame's cost is
 the runner's, and a loaded CI runner took 107 ms over a first-frame draw (`undo-instant.test.mjs`, da_tfuz42zy).
 
+A loaded runner's click may come up `HOLD_MS` (450 ms) after it went down: a press held that long eats its click
+only where the hold acted (`reorder.ts`), and a test of a click that must stay one gives it `{ delay: 600 }` (da_ap2uxdt4).
+
 A web test that drags to select text starts the drag on the text itself (`dragged` in `tests/support/syncactions.mjs`):
 one starting in a box's padding selected nothing, and one over a button presses it, so a label's unselectability is
 read as Ctrl+A reads it (`taken`, da_m8g7devf).

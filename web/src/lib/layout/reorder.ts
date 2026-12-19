@@ -148,12 +148,12 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 		if (!press || event.pointerId !== press.id) return;
 		const moved = dragging && to !== press.from ? [press.from, to] : null;
 		const stayed = still && !wandered && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= SLOP;
-		const tab = press.tab;
-		// A drag's click is swallowed by `end`; a mouse's hold never was one.
-		if (stayed && !dragging) swallowTail();
+		const [tab, dragged] = [press.tab, dragging];
 		end();
 		if (moved) held.move(moved[0], moved[1]);
-		else if (stayed) held.hold?.(tab);
+		// A drag's click is swallowed by `end`; a mouse's hold's only where it acted: a slow click on another tab
+		// still switches to it, as a loaded runner's click once was (da_ap2uxdt4).
+		else if (stayed && held.hold?.(tab) && !dragged) swallowTail();
 	}
 
 	function key(event: KeyboardEvent) {
