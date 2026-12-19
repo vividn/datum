@@ -199,22 +199,22 @@ describe('a new default, tab by tab', () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			const text = await offer(page).locator('p').innerText();
-			assert.ok(text.includes('setup'), text);
+			assert.ok(text.includes('tail'), text);
 			assert.deepEqual(await offer(page).getByRole('button').allInnerTexts(), [UPDATE, ALL, KEEP]);
 			await answer(page, ALL);
 			// Written once every tab is rebuilt.
 			await until(() => seen(page), (n) => n === '1');
 			assert.equal(await offer(page).count(), 0);
 			const mine = await saved(page);
-			for (const name of ['setup', 'collect', 'dayview']) assert.ok(mine.includes(`${name} (mine)`), mine.join());
+			for (const name of ['tail', 'collect', 'dayview']) assert.ok(mine.includes(`${name} (mine)`), mine.join());
 			await shows(page, 'collect', COLLECT);
-			await page.evaluate(() => window.datum.shell.open('setup'));
+			await page.evaluate(() => window.datum.shell.open('tail'));
 			await until(() => titles(page), (t) => t.length > 0 && t.join() !== 'stats');
 		}, here({
-			news: [{ tabs: ['setup', 'collect', 'dayview'], text: ON_COLLECT }],
-			tabs: ['setup', 'collect', 'dayview'],
+			news: [{ tabs: ['tail', 'collect', 'dayview'], text: ON_COLLECT }],
+			tabs: ['tail', 'collect', 'dayview'],
 			given: FIRST_VISIT.at(-1),
-			drafts: [theirs('setup'), theirs('collect'), theirs('dayview')]
+			drafts: [theirs('tail'), theirs('collect'), theirs('dayview')]
 		}));
 	});
 

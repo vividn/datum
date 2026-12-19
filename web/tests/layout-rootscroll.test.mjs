@@ -27,7 +27,7 @@ const opened = (names, active) => ({
 		}, JSON.stringify({ names, active }))
 });
 
-const MANY = ['main', 'tail', 'cli', 'aliases', 'stats', 'sync', 'setup', 'welcome'];
+const MANY = ['main', 'tail', 'cli', 'aliases', 'stats', 'sync', 'fieldlist', 'welcome'];
 
 /**
  * Which tabs lie wholly inside the strip's visible box, by the layout each holds
@@ -111,7 +111,7 @@ describe('the root bar scrolls the tab in front into view', () => {
 	// A first visit's four tabs passed a phone's width at the top (da-uzi5x, da-asgtm); its five
 	// destinations fit the bar at the foot (da_ny50xf4t), which scrolls only once there are more.
 	test('a first visit’s tabs fit a phone: each in view as the page opens and at each change', async () => {
-		const FIRST = ['welcome', 'setup', 'collect', 'dayview', 'sync'];
+		const FIRST = ['welcome', 'fieldlist', 'collect', 'dayview', 'sync'];
 		for (const width of [390, 360])
 			for (const open of [4, 2]) {
 				await withApp(async (app) => {

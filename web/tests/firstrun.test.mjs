@@ -33,8 +33,8 @@ test('a never-visited phone: Start tracking, a field named and tracked, the tour
 		// 1. Home in front; Start tracking brings setup, at its question.
 		await until(() => front(page), (name) => name === 'welcome');
 		await page.locator('.host.welcome').getByRole('button', { name: 'Start tracking', exact: true }).tap();
-		await until(() => front(page), (name) => name === 'setup');
-		await page.locator('.host.setup h3', { hasText: 'What do you want to track?' }).waitFor();
+		await until(() => front(page), (name) => name === 'fieldlist');
+		await page.locator('.host[data-widget="fieldlist"] h3', { hasText: 'What do you want to track?' }).waitFor();
 
 		// 2. The field named: the one typed step of the flow.
 		await nameField(page, 'water');

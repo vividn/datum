@@ -29,7 +29,7 @@ async function open(page) {
 	await nameField(page, 'thing');
 	await page.locator(`${FIELD_FORM} button[data-verb="occur"]`).click();
 	await page.locator(`${FIELD_FORM} .placement .band[data-drawn] svg`).waitFor();
-	await until(() => rootShown(page), (t) => t === 'setup');
+	await until(() => rootShown(page), (t) => t === 'fieldlist');
 }
 
 /**
@@ -73,7 +73,7 @@ test('on a phone a swipe across the setup widget, on any of its tabs, changes th
 			// Left, toward the tab after it as the old swipe went: the root has none that way, so nothing moves.
 			const { y } = await bare(page);
 			await swipe(page, page.viewportSize().width - 60, y, -200, 0);
-			assert.equal(await rootShown(page), 'setup');
+			assert.equal(await rootShown(page), 'fieldlist');
 			assert.equal(await page.locator(PANEL).getAttribute('data-panel'), name, `a swipe left on ${name} changed the form's tab`);
 			// Right, toward `main`.
 			await swipe(page, 60, y, 200, 0);
@@ -94,7 +94,7 @@ test('on a phone a drag on the placement or a state\'s handle is theirs, and a v
 		// on it boxes it.
 		const discs = `${FIELD_FORM} .placement .band g.field .point-bg`;
 		await swipeOver(page, page.locator(discs).last(), 60, 0);
-		assert.equal(await rootShown(page), 'setup');
+		assert.equal(await rootShown(page), 'fieldlist');
 		// Read in one go once the band's picture is the one wanted (da-bnc6r): a picture asked for during the drag is drawn
 		// once it lets go, which replaces the dots, and a tap during that misses them.
 		const at = await page.waitForFunction(([drawn, sel]) => {
@@ -107,7 +107,7 @@ test('on a phone a drag on the placement or a state\'s handle is theirs, and a v
 		const before = await size.inputValue();
 		await swipeOver(page, page.locator(`${FIELD_FORM} .placement [data-handle="1,0"]`), 60, 0);
 		await until(() => size.inputValue(), (v) => v !== before);
-		assert.equal(await rootShown(page), 'setup');
+		assert.equal(await rootShown(page), 'fieldlist');
 
 		// A state's handle: its first 10px lean toward `main`, and it goes on down past the row under it.
 		await page.locator(`${FIELD_FORM} button[data-verb="switch"]`).click();
@@ -121,7 +121,7 @@ test('on a phone a drag on the placement or a state\'s handle is theirs, and a v
 		await swipe(page, box.x + box.width / 2, box.y + box.height / 2, 120, 60);
 		const names = await page.locator(`${FIELD_FORM} .state input.name`).evaluateAll((all) => all.map((i) => i.value));
 		assert.deepEqual(names, ['busy', 'calm']);
-		assert.equal(await rootShown(page), 'setup');
+		assert.equal(await rootShown(page), 'fieldlist');
 
 		// Last, since its scroll coasts on after the finger: a vertical drag scrolls, and the super tab stays.
 		const [whole, room] = await body(page).evaluate((el) => [el.scrollHeight, el.clientHeight]);
@@ -129,7 +129,7 @@ test('on a phone a drag on the placement or a state\'s handle is theirs, and a v
 		const { x, y } = await bare(page);
 		await swipe(page, x, y + 60, 15, -120);
 		await until(() => body(page).evaluate((el) => el.scrollTop), (top) => top > 0);
-		assert.equal(await rootShown(page), 'setup');
+		assert.equal(await rootShown(page), 'fieldlist');
 		assert.deepEqual(app.errors, []);
 	}, PHONE);
 });

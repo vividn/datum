@@ -120,11 +120,13 @@ test("a tab coming in front of one with no input bar is drawn at its height alre
 		{ ...PHONE, home: null }
 	));
 
-test("a device's own root tabs stay on the bar, and it is given Analyze and Sync at their places", () =>
+// Its setup tab is gone into Fields (da_zv4oi7r4): the tab opens as Fields, in its place, once.
+test("a device's own root tabs stay on the bar, its setup tab as Fields, and it is given Analyze and Sync at their places", () =>
 	withApp(
 		async ({ page }) => {
 			await until(() => openList(page), (names) => names?.includes('sync'));
-			assert.deepEqual(await openList(page), ['main', 'welcome', 'fieldlist', 'setup', 'collect', 'analyze', 'sync', 'dayview', 'nowview']);
+			assert.deepEqual(await openList(page), ['main', 'welcome', 'fieldlist', 'collect', 'analyze', 'sync', 'dayview', 'nowview']);
+			assert.equal(await page.locator('[data-layout="setup"], .host[data-widget="setup"]').count(), 0, 'no setup tab, nor widget');
 			assert.equal((await bar(page)).at(-1), 'More');
 		},
 		{

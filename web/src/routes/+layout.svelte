@@ -31,7 +31,7 @@
 	import BarLog from '#lib/BarLog.svelte';
 	import { attach, glideEnds, logHeight, shown } from '#lib/log.ts';
 	import { commandsOpen } from '#lib/bar.ts';
-	import { setupCommands } from '#lib/fieldWidget.ts';
+	import { setupCommands, setupShown } from '#lib/fieldWidget.ts';
 	import PromptBar from '#lib/PromptBar.svelte';
 	import Waiting from '#lib/Waiting.svelte';
 	import Damaged from '#lib/Damaged.svelte';
@@ -63,8 +63,13 @@
 	const refused = $derived($url ? refusedDb() : null);
 	/** A widget's demo (da-2fxiz): its page alone, which boots what it needs itself (DemoPlayer.svelte). */
 	const demo = page.route.id === '/demo';
-	/** The root tab in front shows no input bar (Home's, da_ny50xf4t): the bar and its log are not drawn, and take no room. */
-	const inputless = $derived($layout.root.tabs[$layout.root.active]?.input === false);
+	/**
+	 * The root tab in front shows no input bar (Home's, da_ny50xf4t): the bar and its log are not drawn, and take no room.
+	 * But for the setup form, whose commands are the bar's palette (da-r674m): Fields has no bar, and the form is
+	 * there (da_zv4oi7r4), so the bar stands while it is shown, a field in it or none, and wherever its commands are.
+	 */
+	const front = $derived($layout.root.tabs[$layout.root.active]);
+	const inputless = $derived(front?.input === false && !$setupCommands && !($setupShown && front.layout === 'fieldlist'));
 
 	// The input bar slides up into place as a tab that shows it comes in front, and down out of sight as one that
 	// does not (da_fnhwvum4), vividn, 2026-12-14: «the input bar slides up into place (quickly 200ms but with some

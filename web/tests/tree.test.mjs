@@ -923,6 +923,18 @@ describe('PICKABLE ⊆ BUILTIN', () => {
 		}
 	});
 
+	// The setup tab is gone (da_zv4oi7r4): its form is the fields widget's, and its kind no widget's.
+	test('no shipped layout has a setup tab, and setup is no kind', async () => {
+		const { KINDS } = await import('../src/lib/layout/registry.ts');
+		const { ALIASES, BUILTIN, TUTORIAL_LAYOUTS, DEBUG_LAYOUT_TREE } = await import('../src/lib/layout/defaults.ts');
+		assert.equal(KINDS.setup, undefined);
+		assert.equal(BUILTIN.setup, undefined);
+		assert.equal(ALIASES.setup, 'fieldlist');
+		const every = (pane) => pane.tabs.flatMap((t) => (t.content.children ? t.content.children.flatMap(every) : [t.content.kind]));
+		const trees = [...Object.values(BUILTIN).flatMap((make) => [make(false), make(true)]), ...TUTORIAL_LAYOUTS, DEBUG_LAYOUT_TREE];
+		for (const tree of trees) assert.ok(!every(tree.root).includes('setup'), `${tree.name} holds a setup widget`);
+	});
+
 	// AND THE EXEMPTION IS NOT SILENT (da-o2wm8). A kind gated to one
 	// database is deliberately outside the rule above, because the
 	// built-ins are every database's and a gated kind's layout is not: it

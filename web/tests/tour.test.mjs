@@ -19,7 +19,7 @@ import { until } from './support/until.mjs';
 before(startApp);
 after(stopApp);
 
-const ON_SETUP = { names: ['welcome', 'setup', 'collect', 'dayview'], active: 1 };
+const ON_SETUP = { names: ['welcome', 'fieldlist', 'collect', 'dayview'], active: 1 };
 const FRESH = { home: ON_SETUP, desk: null, tour: true };
 const PHONE = { ...FRESH, viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true } };
 const DESKTOP = { ...FRESH, viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' };
@@ -55,6 +55,8 @@ describe('the first field\'s tour', () => {
 		test(`${what}: the first field's Save tours its button on collect, the nowview and any dayview there; the second's shows nothing`, async () => {
 			await withApp(async (app) => {
 				const { page } = app;
+				// Fields in front: its «+ new field» opens the form in the list's place (da_zv4oi7r4).
+				await page.locator('.host[data-widget="fieldlist"] button.track').click();
 				await page.locator(FIELD_FORM).waitFor();
 				await make(page, field, verb);
 
@@ -93,10 +95,10 @@ describe('the first field\'s tour', () => {
 				// A second field: saved, and no tour.
 				await page.evaluate(() => window.datum.shell.activate(1));
 				await make(page, 'tea', 'occur');
-				await page.locator('[data-widget="setup"] h2', { hasText: 'tea' }).waitFor();
+				await page.locator('[data-widget="fieldlist"] h2', { hasText: 'tea' }).waitFor();
 				await app.idle();
 				assert.equal(await page.locator('.tour').count(), 0);
-				assert.equal(await front(page), 'setup');
+				assert.equal(await front(page), 'fieldlist');
 				assert.deepEqual(app.errors, []);
 			}, options);
 		});
@@ -144,7 +146,7 @@ describe('the first field\'s tour', () => {
 			await make(page, 'coffee', 'occur');
 			await until(() => stop(page, '[data-widget="widgetbar"] button[data-field="coffee"]'), (s) => s.round && !!s.say?.includes('coffee'));
 			assert.equal(await front(page), 'main');
-			assert.equal(await page.locator('dialog[data-place="setup"]').count(), 0);
+			assert.equal(await page.locator('dialog[data-place="fieldlist"]').count(), 0);
 			await page.keyboard.press('Escape');
 			await page.locator('.tour').waitFor({ state: 'detached' });
 			assert.deepEqual(app.errors, []);

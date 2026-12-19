@@ -8,8 +8,9 @@
 	show that in the list too. Under presets header».
 
 	The line runs nothing: it narrows the list, and Enter presses the button. A row is `onpick`'s: the Fields
-	widget opens its page, `pickField` (#lib/fieldPicker.ts) returns it. Every other door is the setup widget's
-	(`openField`): none chosen, a name typed for manual setup, an exact name, or a preset's preview (`previewed`).
+	widget opens its page, `pickField` (#lib/fieldPicker.ts) returns it. Every other door is the setup form's
+	(`openField`), in the list's place (da_zv4oi7r4): «+ new field», none chosen, a name typed for manual setup, an
+	exact name, or a preset's preview (`previewed`).
 	Nothing guesses a kind: vividn, «I wouldn't let the first log decide».
 
 	`readonly` is the picker's choose-only mode (vividn, 2026-12-17: «with a read-only mode, so that it doesn't
@@ -208,15 +209,15 @@
 		{#if presets.length}
 			<h4>presets · {presets.length}</h4>
 			{#each presets as e (e.field)}
-				<button type="button" class="row" use:act={'open'} data-preset={e.field} onclick={() => preset(e)}>
+				<button type="button" class="row" use:act={'show'} data-preset={e.field} onclick={() => preset(e)}>
 					<span class="dot glyph" style:color={e.color}>{e.symbol}</span>
 					<span><span class="name">{e.field}</span><span class="about">{verbOf(e).label} · {e.shows}</span></span>
 				</button>
 			{/each}
 		{/if}
 	</div>
-	{#if !readonly}<button type="button" class="track" use:act={'open'} data-edit={exact} onclick={track}
-		>{!q ? 'Track something new' : exact ? `Edit ${exact}` : `Track ${q}`}</button
+	{#if !readonly}<button type="button" class="track" use:act={'show'} data-edit={exact} onclick={track}
+		>{!q ? '+ new field' : exact ? `Edit ${exact}` : `Track ${q}`}</button
 	>{/if}
 	<input
 		class="filter"
