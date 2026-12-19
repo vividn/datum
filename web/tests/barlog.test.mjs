@@ -1083,8 +1083,9 @@ describe('the three states and the full screen', () => {
 	// vividn, 2026-10-29: «when the output section is completely hidden,
 	// show a little ^------^ handle in middle above the input bar that
 	// reopens it» (da-d4tqt), and 2026-10-30: «let's put it on the far right,
-	// and have it protruding into the swipe space» (da-k5kwu).
-	test('closed, a tab comes out of the input’s top border at the far right and opens the row; at the row it stands on the output and closes it; full there is none', async () => {
+	// and have it protruding into the swipe space» (da-k5kwu); the far left since
+	// 2026-12-19 (da_yzp8l5zj).
+	test('closed, a tab comes out of the input’s top border at the far left and opens the row; at the row it stands on the output and closes it; full there is none', async () => {
 		await phone(async (app) => {
 			const { page } = app;
 			await app.submit('occur coffee');
@@ -1092,7 +1093,7 @@ describe('the three states and the full screen', () => {
 			const handle = page.getByRole('button', { name: 'show the output' });
 			await handle.waitFor();
 			const [h, input, bar] = await Promise.all([handle.boundingBox(), page.locator(INPUT).boundingBox(), page.locator(BAR).boundingBox()]);
-			assert.ok(Math.abs(h.x + h.width - (bar.x + bar.width)) <= 1, `the tab ends at ${h.x + h.width}, the bar at ${bar.x + bar.width}`);
+			assert.ok(Math.abs(h.x - bar.x) <= 1, `the tab starts at ${h.x}, the bar at ${bar.x}`);
 			assert.ok(Math.abs(h.y + h.height - input.y) <= 1, `the tab ends at ${h.y + h.height}, not at the input's top ${input.y}`);
 			assert.ok(h.height >= 12, `the tab is ${h.height}px tall`);
 			// Seen as tall as its word, and a finger's tall where it is pressed.
@@ -1112,10 +1113,10 @@ describe('the three states and the full screen', () => {
 			await handle.click();
 			assert.equal(await state(page), 'row');
 			// vividn, 2026-10-31: «leaving that tab there too when the output
-			// section is open» (da-sz4f6): the far right of the bar's top, as closed.
+			// section is open» (da-sz4f6): the far left of the bar's top, as closed (da_yzp8l5zj).
 			const close = page.getByRole('button', { name: 'hide the output' });
 			const [t, out] = await Promise.all([close.boundingBox(), page.locator(OUTPUT).boundingBox()]);
-			assert.ok(Math.abs(t.x + t.width - (out.x + out.width)) <= 1, `the tab ends at ${t.x + t.width}, the output at ${out.x + out.width}`);
+			assert.ok(Math.abs(t.x - out.x) <= 1, `the tab starts at ${t.x}, the output at ${out.x}`);
 			assert.ok(Math.abs(t.y + t.height - out.y) <= 1, `the tab ends at ${t.y + t.height}, the output starts at ${out.y}`);
 			assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label') ?? null, [t.x + t.width / 2, t.y + t.height + 3]) === 'hide the output', false, 'the tab reaches over the output');
 			await close.click();

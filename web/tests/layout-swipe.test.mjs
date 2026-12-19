@@ -200,11 +200,12 @@ describe('the swipe strip', () => {
 				const handle = await closeBar(page);
 				const [strip, tab] = await Promise.all([box(page, STRIP), handle.boundingBox()]);
 				const y = strip.y + strip.height / 2;
-				assert.ok(tab.x < 300 && 300 < tab.x + tab.width, `the tab spans ${tab.x}..${tab.x + tab.width}, not 300`);
-				await swipe(page, 300, y, -220, 0);
+				// At the left edge since da_yzp8l5zj.
+				assert.ok(Math.abs(tab.x - strip.x) <= 1 && tab.x + tab.width < 370, `the tab spans ${tab.x}..${tab.x + tab.width}`);
+				await swipe(page, 380, y, -200, 0);
 				await until(() => shown(page), (name) => name === 'tail');
 				await pastTheWindow(page);
-				await swipe(page, tab.x - 4, y, 220, 0);
+				await swipe(page, tab.x + 8, y, 220, 0);
 				await until(() => shown(page), (name) => name === 'main');
 			},
 			{ ...PHONE, prepare: twoLayouts }
@@ -265,14 +266,70 @@ describe('the swipe strip', () => {
 		);
 	});
 
-	// vividn, 2026-12-17 (da_gtzitng3): «Let's remove the "swipe between tabs" message».
-	test('a tap on the strip draws nothing on it, and the tab stays', async () => {
+	// vividn, 2026-10-31 (da-sz4f6), and what follows; gone 2026-12-17 (da_gtzitng3), back 2026-12-19 (da_yzp8l5zj).
+	test('a tap shows the words in white, they fade, and the tab stays', async () => {
 		await withApp(
 			async ({ page }) => {
 				const strip = await box(page, STRIP);
-				await page.touchscreen.tap(195, strip.y + strip.height / 2);
-				assert.equal(await page.locator(STRIP).evaluate((el) => el.childElementCount), 0, 'the strip holds something');
+				await page.touchscreen.tap(300, strip.y + strip.height / 2);
+				const words = page.locator(`${STRIP} .told`);
+				await words.waitFor();
+				assert.equal(await words.evaluate((el) => getComputedStyle(el).color), 'rgb(255, 255, 255)');
+				assert.equal(await words.evaluate((el) => getComputedStyle(el).animationName.includes('told-fade')), true, 'nothing fades them');
+				await words.waitFor({ state: 'detached' });
 				assert.equal(await shown(page), 'main', 'a tap moved the tab');
+			},
+			{ ...PHONE, prepare: twoLayouts }
+		);
+	});
+
+	/** After a tap on the strip right of the output's tab: the words drawn, and whether they lie wholly beside the tab, in the strip. */
+	async function toldBeside(page) {
+		const [strip, tab] = await Promise.all([box(page, STRIP), box(page, '.prompt-bar .reopen')]);
+		await page.touchscreen.tap(strip.x + strip.width - 4, strip.y + strip.height / 2);
+		await page.locator(`${STRIP} .free`).waitFor();
+		return page.evaluate(() => {
+			const shows = (el) => el.getClientRects().length > 0;
+			const told = document.querySelector('.swipe-strip .told');
+			const tab = document.querySelector('.prompt-bar .reopen').getBoundingClientRect();
+			const strip = document.querySelector('.swipe-strip').getBoundingClientRect();
+			const words = told.getBoundingClientRect();
+			const free = document.querySelector('.swipe-strip .free').getBoundingClientRect();
+			return {
+				said: shows(told) ? [...told.children].filter(shows).map((el) => el.textContent.trim() || '→').join(' ') : '',
+				clear: !shows(told) || (words.left >= tab.right - 0.5 && words.right <= strip.right + 0.5 && told.scrollWidth <= Math.ceil(words.width)),
+				centered: !shows(told) || Math.abs(words.left + words.width / 2 - (free.left + free.width / 2)) <= 1,
+				leftEdge: Math.abs(tab.left - strip.left) <= 1
+			};
+		});
+	}
+
+	// vividn, 2026-12-19 (da_yzp8l5zj): «centered in the remaining space on the
+	// rough strip, and then truncated … so eventually, it just says <-- swipe -->,
+	// then eventually just has just arrows <---->».
+	for (const [width, said] of [
+		[600, '→ swipe between tabs →'],
+		[320, '→ swipe →']
+	]) {
+		test(`at ${width}px the words stand clear of the output's tab, on its right, as «${said}»`, async () => {
+			await withApp(
+				async ({ page }) => {
+					assert.deepEqual(await toldBeside(page), { said, clear: true, centered: true, leftEdge: true });
+				},
+				{ ...PHONE, viewport: { width, height: 844 }, resize: true, prepare: twoLayouts }
+			);
+		});
+	}
+
+	test('while the output tab shows a long command, the words step down to fit beside it, or go', async () => {
+		await withApp(
+			async ({ page, submit }) => {
+				await page.locator('.prompt-bar input').press('PageDown');
+				await submit('occur alfa , switch mood ecstatically-happy-and-then-some');
+				await page.waitForFunction(() => /mood/.test(document.querySelector('.prompt-bar .reopen .said')?.textContent));
+				const seen = await toldBeside(page);
+				assert.ok(['→ →', ''].includes(seen.said), `the words say «${seen.said}»`);
+				assert.deepEqual({ ...seen, said: '' }, { said: '', clear: true, centered: true, leftEdge: true });
 			},
 			{ ...PHONE, prepare: twoLayouts }
 		);
@@ -489,7 +546,7 @@ describe('the swipe strip', () => {
 				assert.ok(tapped, 'the reach is not over the output section');
 				await page.touchscreen.tap(195, inReach());
 				await until(() => page.evaluate(() => window.__tapped), (t) => t === true);
-				assert.equal(await page.locator(`${STRIP} span`).count(), 0, 'a tap in the reach told the strip\'s words');
+				assert.equal(await page.locator(`${STRIP} .told`).count(), 0, 'a tap in the reach told the strip\'s words');
 
 				// A drag down from it closes the output, as from anywhere on it.
 				await swipe(page, 195, inReach(), 0, 70);

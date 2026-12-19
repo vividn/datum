@@ -63,7 +63,8 @@
 	tab there too when the output section is open so that you can close and open
 	the output section consistently». So it stands on the bar's top edge whatever
 	the output's height, in the strip: a press toggles the output, and a drag on
-	it is the bar's, as anywhere on the bar.
+	it is the bar's, as anywhere on the bar. Then (da_yzp8l5zj), 2026-12-19:
+	«Let's move it the left hand side rather than the right hand side».
 
 	FOLDED, A COMMAND STILL ANSWERS, in the tab: «ACTION time field state»
 	(#lib/tabWord.ts), up to 80% of the bar wide, the field and state cut
@@ -1196,7 +1197,7 @@
 		padding: 0 0.2rem;
 	}
 
-	/* The tab: it comes out of the bar's top edge at the far right, its
+	/* The tab: it comes out of the bar's top edge at the far left, its
 	   own ground covering the rule under it, and fits its six characters.
 	   vividn, 2026-10-30: «It should just come right out of the border of the
 	   input widget. The text on it will always have exactly 6 characters so it
@@ -1207,7 +1208,7 @@
 	.reopen {
 		--tab-reach: 10px;
 		position: absolute;
-		right: 0;
+		left: 0;
 		bottom: calc(var(--input-height) + var(--shown, 0px));
 		z-index: 21;
 		display: flex;
@@ -1222,8 +1223,8 @@
 		padding: 0 0.4rem;
 		background: var(--ground);
 		border: 1px solid var(--rule);
-		border-width: 1px 0 0 1px;
-		border-radius: 4px 0 0 0;
+		border-width: 1px 1px 0 0;
+		border-radius: 0 4px 0 0;
 		color: var(--quiet);
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 		font-size: 0.7rem;
@@ -1235,8 +1236,8 @@
 		position: absolute;
 		inset: 0 0 calc(-1 * var(--tab-reach));
 	}
-	/* Open, what is under it is the newest command, whose undo stands at this
-	   corner: a finger's reach goes up instead. */
+	/* Open, what is under it is a command, its undo or its words: a finger's
+	   reach goes up instead. */
 	.reopen.open::after {
 		inset: calc(-1 * var(--tab-reach)) 0 0;
 	}

@@ -644,7 +644,7 @@ laid out the same way.
   command as wide as its documents and each document's time on a line under
   its field and state, cut where the CLI's `info_time` says (da-7xp82). The row's
   items are centered in the whole input section, and folded a command
-  answers in the tab at its far right, «ACTION time field state», up to 80% of
+  answers in the tab at its far left, «ACTION time field state», up to 80% of
   the bar, a shared action or time said once, the field and state cut first
   (`#lib/tabWord.ts`, da_u6ng35af), «recent▴» with none, each action in the color the CLI paints the
   tag (`Outcome::hex`, carried as `action_color` on `--show json`), fading, or
@@ -701,7 +701,7 @@ laid out the same way.
   flow to their new places (FLIP, 200ms), not under
   `prefers-reduced-motion`. A drag
   anywhere on the bar, or a wheel over it, moves a state the way it went;
-  the one handle (da-pnxug) is a tab at the far right, reaching up into the
+  the one handle (da-pnxug) is a tab at the far left (da_yzp8l5zj), reaching up into the
   swipe strip, closed or at the row, which opens the row or closes it (da-d4tqt, da-k5kwu, da-sz4f6), a swipe
   across it the strip's, up or down the bar's (da_u6ng35af), and on the box PageUp goes closed →
   row → full and PageDown back. HOW FAR OPEN the bar is, is ONE number of
