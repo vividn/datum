@@ -111,7 +111,7 @@ describe('Escape that something else takes leaves the line alone', () => {
 
 	test('a menu open', () =>
 		untouched(
-			({ page }) => page.locator('.root-bar .brand').click(),
+			({ page }) => page.locator('.prompt-bar .brand').click(),
 			(page) => page.locator('[role="menu"][aria-label="databases"]').waitFor({ state: 'detached' })
 		));
 
@@ -119,7 +119,7 @@ describe('Escape that something else takes leaves the line alone', () => {
 	test('a menu open, with the focus outside it', () =>
 		untouched(
 			async ({ page }) => {
-				await page.locator('.root-bar .brand').click();
+				await page.locator('.prompt-bar .brand').click();
 				await page.locator('[role="menu"][aria-label="databases"]').waitFor();
 				await page.locator(BOX).focus();
 			},

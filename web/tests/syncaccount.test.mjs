@@ -119,7 +119,7 @@ const refuseGetAfterCreate = (page) =>
 		c.get = (o) => (fresh ? ((fresh = false), Promise.reject(new DOMException(raw, 'NotAllowedError'))) : get(o));
 	}, WEBKIT_REFUSAL);
 
-const BRAND = '.root-bar .brand';
+const BRAND = '.prompt-bar .brand';
 const DBS = '[role="menu"][aria-label="databases"]';
 /** The app up again after a load the page itself began. */
 async function upAgain(page) {

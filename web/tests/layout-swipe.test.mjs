@@ -536,28 +536,20 @@ describe('the swipe strip', () => {
 					roll.evaluate((el) => Math.round(el.getBoundingClientRect().left - el.querySelector('.track').lastElementChild.getBoundingClientRect().left));
 				const groups = () => roll.locator('.group').count();
 
-				// A tap in the reach is the output's: between its commands, not on one, whose ↶ a tap presses and whose
-				// entry a tap selects, opening the commands over the output.
-				const clear = (from) =>
-					page.evaluate(([from, y]) => {
-						for (const x of [...Array(76).keys()].map((k) => (from + k * 5) % 380))
-							if (!document.elementFromPoint(x, y)?.closest('.group, button')) return x;
-						return from;
-					}, [from, inReach()]);
-				const x = await clear(195);
+				// A tap in the reach is the output's.
 				const tapped = await page.evaluate(({ x, y }) => {
 					const el = document.elementFromPoint(x, y);
 					window.__tapped = false;
 					el.addEventListener('click', () => (window.__tapped = true), { once: true });
 					return !!el.closest('[data-strip-reach]');
-				}, { x, y: inReach() });
+				}, { x: 195, y: inReach() });
 				assert.ok(tapped, 'the reach is not over the output section');
-				await page.touchscreen.tap(x, inReach());
+				await page.touchscreen.tap(195, inReach());
 				await until(() => page.evaluate(() => window.__tapped), (t) => t === true);
 				assert.equal(await page.locator(`${STRIP} .told`).count(), 0, 'a tap in the reach told the strip\'s words');
 
 				// A drag down from it closes the output, as from anywhere on it.
-				await swipe(page, x, inReach(), 0, 70);
+				await swipe(page, 195, inReach(), 0, 70);
 				await page.getByRole('button', { name: 'show the output' }).waitFor();
 				assert.equal(await shown(page), 'main', 'a drag down moved the tab');
 				await page.locator('.prompt-bar input').press('PageUp');
@@ -582,7 +574,7 @@ describe('the swipe strip', () => {
 				assert.equal(await shown(page), 'main', 'a swipe under the reach moved the tab');
 
 				// In it, the same swipe the other way moves the tab, and the output stays where it was.
-				await swipe(page, await clear(230), inReach(), -220, 0);
+				await swipe(page, 230, inReach(), -220, 0);
 				await until(() => shown(page), (name) => name === 'tail');
 				assert.equal(await left(), scrolled, 'the swipe in the reach scrolled the output too');
 				assert.equal(await groups(), 5, 'the swipe in the reach cleared the output');

@@ -29,7 +29,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ON_COLLECT, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, manage, more, rootMenuButton, pane, rootTab, settled, titledPane, titles } from './support/layout.mjs';
+import { DESKTOP, keepRoot, manage, manageRoot, more, pane, rootTab, settled, titledPane, titles } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 import { BAR, fold, unfold } from './support/bar.mjs';
 import { relayed, startRelay, withWallClock } from './support/sync.mjs';
@@ -263,9 +263,9 @@ describe('a first visit', () => {
 	});
 
 	// vividn: «When switching to a different tab, please animate it going down into the input bar» (and back up), never
-	// under reduced motion; the bar's name is the root bar's since da_i6mpb36b.
+	// under reduced motion.
 	for (const motion of ['no-preference', 'reduce'])
-		test(`the name ${motion === 'reduce' ? 'stays still under reduced motion' : 'flies into the root bar leaving Home, and back up returning'}`, async () => {
+		test(`the name ${motion === 'reduce' ? 'stays still under reduced motion' : 'flies into the input bar leaving Home, and back up returning'}`, async () => {
 			await withApp(
 				async (app) => {
 					const { page } = app;
@@ -274,7 +274,7 @@ describe('a first visit', () => {
 					const flights = (where) => page.locator(where).evaluate((el) => el.closest('.brand-menu').getAnimations().length);
 					await page.evaluate(() => window.datum.shell.open('setup'));
 					await page.waitForTimeout(50);
-					assert.equal(await flights('.root-bar .brand'), motion === 'reduce' ? 0 : 1);
+					assert.equal(await flights(`${BAR} .brand`), motion === 'reduce' ? 0 : 1);
 					await page.evaluate(() => window.datum.shell.open('welcome'));
 					await page.waitForTimeout(50);
 					assert.equal(await flights('.host.welcome .brand'), motion === 'reduce' ? 0 : 1);
@@ -394,24 +394,31 @@ describe('a first visit', () => {
 			}, device);
 		});
 
-	test('welcome is swapped by its tab’s «Choose layout»; the others stay, and the «…» brings it back (da_i6mpb36b)', async () => {
+	test('welcome closes from layout mode: its tab held, Close tab; the others stay, and More brings it back, kept by a tap on it', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
-			await rootMenuButton(page).click();
-			await page.getByRole('menuitem', { name: 'Choose layout' }).click();
-			await page.getByRole('menuitem', { name: 'settings', exact: true }).click();
-			// Home goes first past the bar, which a first visit's five leave free: the sixth place.
-			const swapped = 'settings,fieldlist,collect,analyze,sync,welcome';
-			await until(() => rootNames(page), (names) => names.join() === swapped);
+			await manageRoot(page, 'Close tab');
+			await until(() => rootNames(page), (names) => names.join() === 'fieldlist,collect,analyze,sync');
+			assert.deepEqual(await front(page), ['fieldlist', 'fieldlist']);
 
 			await app.reload();
-			assert.deepEqual((await rootNames(page)).join(), swapped);
+			assert.deepEqual(await rootNames(page), ['fieldlist', 'collect', 'analyze', 'sync']);
 
-			// The «…» puts another in the sixth place, and Home goes after it, still on the rail, which has room.
-			await more(page, 'docs');
-			await until(() => rootNames(page), (names) => names.join() === 'settings,fieldlist,collect,analyze,sync,docs,welcome');
-			await rootTab(page, 'welcome').click();
+			// More opens it as a place, last on the bar (da_ny50xf4t, da_1519fev6), and a tap on it there keeps it.
+			await more(page, 'Home');
+			await until(() => rootNames(page), (names) => names.join() === 'fieldlist,collect,analyze,sync,welcome');
 			await page.locator('.host.welcome .home nav').waitFor();
+			await settled(page);
+			await keepRoot(page);
+			await page.evaluate(() => window.datum.shell.open('fieldlist'));
+			await until(() => front(page), ([name]) => name === 'fieldlist');
+			assert.deepEqual(await rootNames(page), ['fieldlist', 'collect', 'analyze', 'sync', 'welcome']);
+
+			// And collect, which is no widget kind, comes back from it too.
+			await page.evaluate(() => window.datum.shell.close(1));
+			await until(() => rootNames(page), (names) => names.join() === 'fieldlist,analyze,sync,welcome');
+			await more(page, 'Collect');
+			await until(() => rootNames(page), (names) => names.join() === 'fieldlist,analyze,sync,welcome,collect');
 			assert.deepEqual(app.errors, []);
 		}, FRESH_DESKTOP);
 	});

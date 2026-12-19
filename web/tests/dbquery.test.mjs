@@ -189,7 +189,7 @@ describe('navigating inside a database', () => {
 
 			// The brand was a link home until da-y992 and is the database
 			// menu now: what it says about the page is the checked item.
-			await app.page.locator('.root-bar .brand').click();
+			await app.page.locator('.prompt-bar .brand').click();
 			const checked = app.page.locator('[role="menu"][aria-label="databases"] [aria-checked="true"]');
 			assert.equal((await checked.innerText()).replace(/[\u2713\u00a0]/g, '').trim(), 'other');
 			await app.page.keyboard.press('Escape');

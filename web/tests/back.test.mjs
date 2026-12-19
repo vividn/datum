@@ -46,7 +46,7 @@ async function back(page, name) {
 
 /** The `new database` dialog, the logo's menu's. */
 async function ask(page) {
-	await page.locator('.root-bar .brand').click();
+	await page.locator('.prompt-bar .brand').click();
 	await page.locator('[role="menu"][aria-label="databases"] button', { hasText: 'new database' }).click();
 	const dialog = page.locator('dialog.ask[open]');
 	await dialog.waitFor();

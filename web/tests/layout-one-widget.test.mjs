@@ -54,10 +54,10 @@ const RESET_WIDGET = 'Reset widget';
 const PHONE = { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true } };
 
 /** The root tab's menu in normal mode (`tabItems`, da_xn5ocdjl). */
-const ACTS = ['Modify layout', 'Choose layout'];
+const ACTS = ['Modify layout', '× Close'];
 
-/** The root's modify-mode menu: what is done to the page; the ways out are the tab's ↺ and ✓ (da-00c29). No Close tab: a root tab is swapped, never closed (da_i6mpb36b). */
-const MANAGE = ['Change Widget', 'Split ← ↓ ↑ →', 'Taller than the screen'];
+/** The root's modify-mode menu: what is done to the page; the ways out are the tab's ↺ and ✓ (da-00c29). */
+const MANAGE = ['Change Widget', 'Split ← ↓ ↑ →', 'Taller than the screen', '× Close tab'];
 
 async function linesFrom(page, button) {
 	await rootSettled(page);

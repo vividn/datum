@@ -60,16 +60,18 @@
 // under a name of its own; it is drawn in italics and nothing about it is
 // written down — not the open list, not a draft, not a save — but its name,
 // when it is in front as the app is left, so a reload or the app reopened
-// opens it again (da_1519fev6). One at a time: a new one takes its place, else the bar's slot. `previews` holds those names, and
+// opens it again (da_1519fev6). One at a time: a new one takes its place, at the end of the bar. `previews` holds those names, and
 // `settle` reads it at the moment it writes, which is the only place the
 // exclusion can be honest: every change to the tree comes back through
 // there. A tap on its open tab is the door out, and it is a save under the name.
 //
-// A PLACE (da-6du3o) is a name that already means something: on a phone,
-// and from a desktop's modal by `Open as tab` (da-jozgv), `openPlace` puts a
-// widget kind's built-in layout in the bar's last place, the slot
-// (da_i6mpb36b), kept in this device's open list at once. «A modal asks; a
-// place is a widget» (docs/web-conventions.md).
+// A PLACE (da-6du3o) is a preview of a name that already means something:
+// on a phone, and from a desktop's modal by `Open as tab` (da-jozgv),
+// `openPlace` puts a widget kind's built-in layout last, just left of More
+// (da_1519fev6), and it stays there when left, as a link's preview does. A tap on its open tab keeps it, and
+// that is no save — the name is the built-in's already — only the tab
+// joining this device's open list. «A modal asks; a place is a widget»
+// (docs/web-conventions.md).
 //
 // A nested tab takes the id `inline` gives it — the saved root pane's,
 // re-minted where it is taken — rather than the id the outer tree had for
@@ -547,47 +549,8 @@ export const previews = writable<Set<string>>(new Set());
 /** Whether `name` is open as a preview: what the italics and the keeping tap read. */
 export const isPreview = (name: string): boolean => get(previews).has(name);
 
-/** The places open (`openPlace`): a tab of the bar, which leaving goes back from (`leavePlace`). */
+/** The previews that are PLACES (`openPlace`): kept without a save. */
 const places = new Set<string>();
-
-/**
- * THE BAR SHOWS THE FIRST TABS THAT FIT (da_i6mpb36b), vividn, 2026-12-19: «we have the tab buttons be exactly 6 …
- * the last tab button … let's you easily select which tab goes on the 6 button. Similarly, if something else opens
- * a tab (like docs) it appears here as the 6th button», and later: «maybe leaving the number dynamic based on
- * screen size is a good idea in general». The root's tabs are ONE ordered list; the bar shows the first `room`
- * (six at a phone's foot, as many as fit down the rail), the last of them a SLOT: whatever opens a layout from
- * elsewhere lands there (`swapIn`), and a tab's «Choose layout» swaps that tab. What a swap takes off the bar
- * goes first past it, where the slot's «…» lists it, so a resize or a swap hides nothing.
- */
-export const BAR_TABS = 6;
-/** How many places the bar shows: RootBar's, by the room it has. */
-export const room = writable(BAR_TABS);
-const slot = () => get(room) - 1;
-/** The tab the slot draws: its own place, or the tab in front where that is past the bar (RootBar's `bar`). */
-export const slotAt = (): number => Math.max(slot(), get(layout).root.active);
-
-/**
- * `tab` in place of root tab `at` (the one the slot draws by default; the next place where the bar has one free),
- * in front, or with the tab in front kept there by `stay` (`openPlace`, which slides in). `tab` may be a root tab
- * past the bar, which moves; the one it takes the place of goes first past the bar, or, a preview, is gone.
- */
-function swapIn(tab: Tab, at = slotAt(), stay = false): void {
-	apply((l) => {
-		const { tabs } = l.root;
-		const front = tabs[l.root.active]?.id;
-		const target = tabs[at];
-		let next = tabs;
-		let i = at;
-		if (target?.id !== tab.id) {
-			next = tabs.filter((t) => t.id !== tab.id);
-			i = target ? next.indexOf(target) : Math.min(at, next.length);
-			const [out] = next.splice(i, 1, tab);
-			if (out && !(out.layout !== undefined && isPreview(out.layout))) next.splice(Math.max(i, slot()) + 1, 0, out);
-		}
-		const was = stay ? next.findIndex((t) => t.id === front) : -1;
-		return normalize({ ...l, root: { ...l.root, tabs: next, active: was >= 0 ? was : i } });
-	});
-}
 
 /** The layout each link's preview was seeded from (`openPreview`): what a reload seeds it from again. */
 const seeds = new Map<string, string>();
@@ -690,9 +653,6 @@ async function fillRoot(state: RootState): Promise<void> {
 		// once: a device with `now` and `nowview` both open gets one
 		// nowview tab, not two tabs wearing the same name.
 		const names = [...new Set(state.names.map(canonicalName))];
-		// The order as stored, however long (da_i6mpb36b): the slot draws the one in front where it is past the bar.
-		// The front by its name, not its index: a name met twice is one tab, which shifts those after it.
-		const active = Math.max(0, names.indexOf(canonicalName(state.names[state.active] ?? '')));
 		const taken = new Set<NodeId>();
 		const tabs: Tab[] = [];
 		for (const name of names) {
@@ -703,7 +663,7 @@ async function fillRoot(state: RootState): Promise<void> {
 		const built = normalize({
 			version: LAYOUT_VERSION,
 			name: 'root',
-			root: { id: 'shell', tabs, active: Math.min(active, tabs.length - 1), bar: BAR }
+			root: { id: 'shell', tabs, active: Math.min(state.active, tabs.length - 1), bar: BAR }
 		});
 		const tree = provisional ? built : replay(built);
 		// The tree already drawn from last time is left mounted when it is
@@ -913,8 +873,7 @@ function settle(): void {
 	const active = front >= 0 ? front : Math.max(0, before - 1);
 	// A preview in front is opened again by a reload (da_1519fev6); one behind is not.
 	const ahead = tabs[$layout.root.active]?.layout;
-	const on = names.map((t) => t.layout as string);
-	saveRoot(currentDb(), { names: on, active });
+	saveRoot(currentDb(), { names: names.map((t) => t.layout as string), active });
 	saveFront(currentDb(), ahead !== undefined && shown.has(ahead) ? { name: ahead, from: seeds.get(ahead) } : null);
 	// What the next load draws before the CLI answers: the tree as written.
 	saveShell(currentDb(), { ...$layout, root: { ...$layout.root, tabs: names, active } });
@@ -1004,28 +963,15 @@ export async function open(name: string): Promise<boolean> {
 	unmaximize();
 	closeModalPlace();
 	const n = canonicalName(name);
-	const tabs = rootTabs(get(layout));
-	const at = tabs.findIndex((t) => t.layout === n);
-	if (at >= 0 && (at <= slot() || at === get(layout).root.active)) {
+	const at = rootTabs(get(layout)).findIndex((t) => t.layout === n);
+	if (at >= 0) {
 		apply((l) => setActive(l, l.root.id, at));
 		return true;
 	}
-	// Past the bar, it is moved into the slot (da_i6mpb36b).
-	const tab = at >= 0 ? tabs[at] : await openTab(n, new Set(allIds(get(layout))));
+	const tab = await openTab(n, new Set(allIds(get(layout))));
 	if (!tab) return false;
-	swapIn(tab);
+	apply((l) => normalize({ ...l, root: { ...l.root, tabs: [...l.root.tabs, tab], active: l.root.tabs.length } }));
 	return true;
-}
-
-/** A tab's «Choose layout» (da_i6mpb36b): `name` swapped onto the bar at root tab `at`, in front. */
-export async function chooseInto(at: number, name: string): Promise<void> {
-	await boot();
-	unmaximize();
-	closeModalPlace();
-	const n = canonicalName(name);
-	// One open past the bar moves here, rather than opening twice.
-	const tab = rootTabs(get(layout)).find((t) => t.layout === n) ?? (await openTab(n, new Set(allIds(get(layout)))));
-	if (tab) swapIn(tab, at);
 }
 
 /** Whether `name` already means something `open` would open: a root tab, a save, a kit's, a built-in, a kind. */
@@ -1043,7 +989,7 @@ export async function taken(name: string): Promise<boolean> {
  * the new layout». The mode's `before` is the page without it, so Cancel
  * takes the tab away and nothing is left; Save writes it as any layout.
  */
-export async function openBlank(at = slotAt()): Promise<void> {
+export async function openBlank(): Promise<void> {
 	if (!booted) await boot();
 	unmaximize();
 	let name = 'New layout';
@@ -1054,7 +1000,7 @@ export async function openBlank(at = slotAt()): Promise<void> {
 	quiet(() => {
 		previews.update((shown) => new Set(shown).add(name));
 		baselines.update((b) => ({ ...b, [name]: baselineOf(blank) }));
-		swapIn(tab, at);
+		apply((l) => normalize({ ...l, root: { ...l.root, tabs: [...l.root.tabs, tab], active: l.root.tabs.length } }));
 	});
 	settle();
 	editing.set({ tab: tab.id, before });
@@ -1096,8 +1042,6 @@ export async function openPreview(name: string, from: string): Promise<string | 
 	// As `open` does: arriving at a layout is not arriving at a maximized pane.
 	unmaximize();
 	const tab = await tabHolding(n, seed, [n], new Set(allIds(get(layout))));
-	// One preview at a time: a new one takes the old one's place, else the slot.
-	const was = get(layout).root.tabs.findIndex((t) => t.layout !== undefined && isPreview(t.layout));
 	// The name and the tab it belongs to land TOGETHER, with `settle` held
 	// off between them: a preview is a name a tab carries, so a settle in
 	// the middle would see one without the other and either prune the name
@@ -1106,11 +1050,23 @@ export async function openPreview(name: string, from: string): Promise<string | 
 		previews.update((shown) => new Set(shown).add(n));
 		seeds.set(n, canonicalName(from));
 		baselines.update((b) => ({ ...b, [n]: baselineOf({ ...seed, name: n }) }));
-		swapIn(tab, was >= 0 ? was : slotAt());
+		apply((l) => {
+			const tabs = [...unpreviewed(l), tab];
+			return normalize({ ...l, root: { ...l.root, tabs, active: tabs.length - 1 } });
+		});
 	});
 	settle();
 	return null;
 }
+
+/**
+ * The root tabs without the preview: one at a time, so a new one takes the old one's place, at the end
+ * of the bar (da_1519fev6). What it carried is pruned by `settle`, the tab no longer carrying it.
+ */
+const unpreviewed = (l: Layout): Tab[] => {
+	const shown = get(previews);
+	return l.root.tabs.filter((t) => t.layout === undefined || !shown.has(t.layout));
+};
 
 /**
  * The keeping tap (da-xamd, da_1519fev6): the preview becomes real — its tree saved as a
@@ -1191,8 +1147,9 @@ export const placeAt = (kind: string): number =>
 /**
  * Open the place `kind` is: its root tab brought to the front if one holds
  * it; else, on a desktop, the widget in a modal (`modalPlace`); else, or
- * with `asTab`, a tab of its built-in layout put in the bar's slot and kept
- * (da_i6mpb36b), slid onto. The browser's back is
+ * with `asTab`, a TRANSIENT tab — its built-in layout, italic, written
+ * nowhere — put last, just left of More (da_1519fev6), and slid onto.
+ * Left, it stays, italic (da_1519fev6); a tap on its open tab keeps it. The browser's back is
  * the way back from either (#lib/back.ts): the modal's sheet is a step, and
  * so is the tab, pushed before it slides in.
  */
@@ -1202,8 +1159,7 @@ export async function openPlace(kind: string, asTab = false): Promise<void> {
 	unmaximize();
 	const name = canonicalName(kind);
 	const at = placeAt(kind);
-	// On the bar, or in front where the slot draws it: brought to the front.
-	if (at >= 0 && (at <= slot() || at === get(layout).root.active)) {
+	if (at >= 0) {
 		closeModalPlace();
 		return activate(at);
 	}
@@ -1213,13 +1169,22 @@ export async function openPlace(kind: string, asTab = false): Promise<void> {
 	// Straight from the modal open to this one, which keeps its dialog.
 	if (widget) return modalPlace.set({ name, widget });
 	modalPlace.set(null);
-	// One open past the bar (at > slot()) slides into the slot as a new one would.
-	const tab = at >= 0 ? rootTabs(get(layout))[at] : await openTab(name, new Set(allIds(get(layout))));
+	const tab = await openTab(name, new Set(allIds(get(layout))));
 	if (!tab) return;
 	cameFrom = get(layout).root.tabs[get(layout).root.active]?.id;
-	// Into the slot (da_i6mpb36b), the tab in front staying there to slide from; a slot in front is swapped at once.
-	places.add(name);
-	swapIn(tab, slotAt(), true);
+	// The name and its tab land together, as `openPreview`'s do: last, just left of More (da_1519fev6).
+	quiet(() => {
+		places.add(name);
+		previews.update((shown) => new Set(shown).add(name));
+		apply((l) => {
+			const tabs = [...unpreviewed(l), tab];
+			// The tab in front, found again by its id: a preview closed before it moved it.
+			const at = tabs.findIndex((t) => t.id === cameFrom);
+			const active = at >= 0 ? at : Math.max(0, tabs.length - 2);
+			return normalize({ ...l, root: { ...l.root, tabs, active } });
+		});
+	});
+	settle();
 	// The entry is this place's BEFORE the tab switches: a back pressed while
 	// it slides in returns (da-hoqfg), and under reduced motion the switch is
 	// at once, and the place it leaves must not take this entry for its own
@@ -1563,7 +1528,7 @@ async function offerDefaults(stored: RootState | null): Promise<void> {
 			? UPDATE
 			: await choose(
 					`The ${name} tab has a new default layout. ${about(name).map((n) => n.text).join(' ')}\n\n` +
-						`You changed this tab. «${UPDATE}» gives it the new layout and keeps yours as the layout «${aside}», which the last tab’s «…» opens. ` +
+						`You changed this tab. «${UPDATE}» gives it the new layout and keeps yours as the layout «${aside}», which More opens. ` +
 						'«Keep mine» keeps yours here, and this is not asked again.',
 					i < changed.length - 1 ? [UPDATE, UPDATE_ALL] : [UPDATE],
 					'Keep mine',

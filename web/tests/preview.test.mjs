@@ -340,9 +340,9 @@ describe('keeping a preview', () => {
 			.locator('[role="menu"]')
 			.evaluate((m) => [...m.children].map((el) => el.textContent.trim()));
 		assert.ok(!menu.some((item) => /keep/i.test(item)), `${menu}`);
-		// Modify layout and Choose layout (da_i6mpb36b).
+		// Modify layout and Close (da_xn5ocdjl).
 		assert.equal(menu[0], 'Modify layout', `${menu}`);
-		assert.match(menu.at(-1), /Choose layout/, `${menu}`);
+		assert.match(menu.at(-1), /Close$/, `${menu}`);
 		assert.deepEqual(a.errors, []);
 		await a.solo();
 	});

@@ -25,7 +25,7 @@ const rootIds = (page) =>
 
 /** What More's menu lists (da_fm0azkyp): each row's name. */
 async function listed(page) {
-	await page.locator('nav.root-bar button.swap').click();
+	await page.locator('nav.root-bar button.more').click();
 	const items = page.locator('[role="menu"] [role="menuitem"]');
 	await items.filter({ hasText: 'New layout' }).waitFor();
 	const all = (await items.allInnerTexts()).map((t) => t.replace('+', '').trim());
@@ -35,7 +35,7 @@ async function listed(page) {
 
 /** Open More and pick the row `name`. */
 async function pick(page, name) {
-	await page.locator('nav.root-bar button.swap').click();
+	await page.locator('nav.root-bar button.more').click();
 	await page.getByRole('menuitem', { name, exact: true }).click();
 	await page.locator('[role="menu"]').waitFor({ state: 'detached' });
 }

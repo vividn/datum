@@ -81,6 +81,8 @@ async function explain(page, target, title, back = () => page.goBack(), button) 
 	await (typeof target === 'function' ? await target() : target).click();
 	await until(() => shown(page), (t) => t === 'help');
 	assert.deepEqual(await rootTabs(page), [...tabs, 'help']);
+	const style = await page.locator('.root-bar [role="tab"][aria-selected="true"]').evaluate((b) => getComputedStyle(b).fontStyle);
+	assert.equal(style, 'italic', 'the place is transient');
 	// The lines it leads with, and (`text`) all it holds, its folds' too.
 	const lines = Object.defineProperty(await read(page, title), 'text', { value: await place(page).textContent() });
 	await atRest(page.locator('section.root > .content'));
@@ -236,7 +238,7 @@ describe('the Help button', () => {
 			const bar = page.locator('.root-bar');
 			for (const control of [
 				bar.locator('[role="tab"][aria-selected="true"]'),
-				bar.locator('button.swap')
+				bar.locator('button.more')
 			]) {
 				const title = await control.getAttribute('title');
 				const lines = await explain(page, control, title);

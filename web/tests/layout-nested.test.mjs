@@ -510,7 +510,7 @@ describe('a pane holding a sublayout', () => {
 	test('the root’s More is drawn in either mode', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
-			const add = page.locator('.root-bar button.swap');
+			const add = page.locator('.root-bar button.more');
 			assert.equal(await add.count(), 1, 'normal mode took the root’s More');
 			await enterLayoutMode(page);
 			assert.equal(await add.count(), 1, 'layout mode took the root’s More');

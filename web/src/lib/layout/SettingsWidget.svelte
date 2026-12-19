@@ -72,7 +72,7 @@
 	async function resetLayouts() {
 		const yes = await confirm(
 			'Every layout that ships with datum goes back to the way it comes, one you changed included, and the tabs on the bar go back to the ones a first visit opens.\n\n' +
-				'Layouts you saved under a name of your own, and layouts a kit installed, are not touched — they stay in the last tab’s list.',
+				'Layouts you saved under a name of your own, and layouts a kit installed, are not touched — they stay in More.',
 			'reset'
 		);
 		if (yes) await resetDefaults();
@@ -120,7 +120,7 @@
 	</section>
 	<section class="setting">
 		<button type="button" class="command" data-setting="layouts" use:act={'open'} onclick={resetLayouts}>Reset default layouts</button>
-		<p>Puts back the layouts datum ships with, and the tabs on the bar a first visit opens. Your own layouts stay in the last tab’s list.</p>
+		<p>Puts back the layouts datum ships with, and the tabs on the bar a first visit opens. Your own layouts stay in More.</p>
 	</section>
 	<section class="setting reset">
 		<button type="button" class="command" data-setting="reset" use:act={'open'} disabled={!!step} onclick={reset}>Factory reset…</button>

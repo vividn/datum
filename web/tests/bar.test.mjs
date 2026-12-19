@@ -558,11 +558,11 @@ describe('the anatomy: OUTPUT over INPUT', () => {
 				bar: box('.prompt-bar'),
 				input: box('.prompt-bar .section.input'),
 				output: box('.prompt-bar .section.output'),
-				mark: box('.root-bar .brand'),
-				clock: box('.root-bar .stamp'),
+				mark: box('.prompt-bar .brand'),
+				clock: box('.prompt-bar .section.input .stamp'),
 				caret: box('.prompt-bar .line > .prompt'),
 				field: box('.prompt-bar input'),
-				reads: document.querySelector('.root-bar .stamp').textContent,
+				reads: document.querySelector('.prompt-bar .section.input .stamp').textContent,
 				// The prompt line's own rule, which this row overrides: read
 				// COMPUTED, because the override and the rule it overrides are
 				// the same specificity until one of them says `form` (#46).
@@ -610,16 +610,39 @@ describe('the anatomy: OUTPUT over INPUT', () => {
 		});
 	});
 
-	// da_i6mpb36b: the mark and the clock moved to the root bar's middle, so the row is the ❯ and the box.
-	test('the input row is the ❯ and the box, in that order, at every width; the clock, with seconds, is the root bar’s', async (t) => {
+	test('the input row is the mark, the clock with seconds, the ❯ and the box — in that order, at every width', async (t) => {
 		await desktop(async (app) => {
 			const { page } = app;
 			await atEachScreen(t, page, [{ width: 1280, height: 900 }, { width: 390, height: 664 }, { width: 360, height: 640 }], async (viewport) => {
 				const p = await parts(page);
 				// vividn: "On mobile too please show seconds on the clock."
 				assert.match(p.reads, /^\d\d:\d\d:\d\d$/, `the clock reads ${p.reads} at ${viewport.width}px`);
-				assert.ok(p.caret.right <= p.field.left + 1, `the ❯ ends at ${p.caret.right}, the box starts at ${p.field.left}`);
-				for (const [what, box] of [['the ❯', p.caret], ['the box', p.field]])
+				// A phone stacks the mark over the clock (da-ovdtt): one column,
+				// then the `❯`. Where they stack is the bar's own measure, held
+				// by bar-pills.test.mjs (da-oe82w); here the order is read from
+				// where they stand.
+				const stacked = p.clock.top >= p.mark.bottom - 1;
+				const head = {
+					left: Math.min(p.mark.left, p.clock.left),
+					right: Math.max(p.mark.right, p.clock.right),
+					top: Math.min(p.mark.top, p.clock.top),
+					bottom: Math.max(p.mark.bottom, p.clock.bottom)
+				};
+				if (stacked)
+					assert.ok(p.mark.bottom <= p.clock.top + 1, `the mark ends at ${p.mark.bottom}, the clock starts at ${p.clock.top}`);
+				const order = [
+					...(stacked ? [['the mark over the clock', head]] : [['the mark', p.mark], ['the clock', p.clock]]),
+					['the ❯', p.caret],
+					['the box', p.field]
+				];
+				for (let i = 1; i < order.length; i += 1)
+					assert.ok(
+						order[i - 1][1].right <= order[i][1].left + 1,
+						`${order[i - 1][0]} ends at ${order[i - 1][1].right}, ${order[i][0]} starts at ${order[i][1].left}`
+					);
+				// One row: every one of them is inside the input section and
+				// none of them is in the output.
+				for (const [what, box] of order)
 					assert.ok(
 						box.top >= p.input.top - 1 && box.bottom <= p.input.bottom + 1,
 						`${what} is ${box.top}–${box.bottom}, the input row ${p.input.top}–${p.input.bottom}`
@@ -704,7 +727,7 @@ describe('the arrow folds the output, and a drag does too', () => {
 			const { page } = app;
 			await atEachScreen(t, page, [DESKTOP.viewport, NARROW.viewport], async () => {
 				const reached = await page.evaluate(() =>
-					['.root-bar .brand', '.root-bar .clock'].map((selector) => {
+					['.prompt-bar .brand', '.prompt-bar .clock'].map((selector) => {
 						const el = document.querySelector(selector);
 						const { left, right, top, bottom } = el.getBoundingClientRect();
 						const at = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
@@ -712,11 +735,11 @@ describe('the arrow folds the output, and a drag does too', () => {
 					})
 				);
 				assert.deepEqual(reached, [
-					'.root-bar .brand reached',
-					'.root-bar .clock reached'
+					'.prompt-bar .brand reached',
+					'.prompt-bar .clock reached'
 				]);
 
-				await page.locator('.root-bar .brand').click();
+				await page.locator(`${BAR} .brand`).click();
 				await page.locator('[role="menu"][aria-label="databases"]').waitFor();
 				assert.deepEqual(app.errors, []);
 				// Shut again, so the next screen opens it for itself.
