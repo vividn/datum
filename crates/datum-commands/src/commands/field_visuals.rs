@@ -99,7 +99,7 @@ pub(crate) fn switch_regions(
     (from, until): (DateTime<Utc>, DateTime<Utc>),
     open_end_ms: i64,
 ) -> Vec<SwitchRegion> {
-    let changes = rows.changes_between(from, until);
+    let changes = rows.changes_between_by_row(from, until);
     let mut out: Vec<SwitchRegion> = Vec::new();
     for (i, c) in changes.iter().enumerate() {
         let mut start_ms = c.at.timestamp_millis();
@@ -124,13 +124,16 @@ pub(crate) fn switch_regions(
         if start_ms > end_ms || (start_ms == end_ms && next_ms.is_some()) {
             continue;
         }
+        let id = c.governing.map(|g| g.id.clone());
         match out.last_mut() {
-            Some(last) if last.end_ms == start_ms && last.state == c.state => last.end_ms = end_ms,
+            Some(last) if last.end_ms == start_ms && last.state == c.state && last.id == id => {
+                last.end_ms = end_ms
+            }
             _ => out.push(SwitchRegion {
                 start_ms,
                 end_ms,
                 state: c.state.clone(),
-                id: c.governing.map(|g| g.id.clone()),
+                id,
             }),
         }
     }
@@ -784,6 +787,35 @@ mod tests {
                 (ms(8), ms(12), "\"a\"".into()),
                 (ms(12), ms(16), "\"b\"".into()),
                 (ms(16), end, "\"c\"".into()),
+            ]
+        );
+    }
+
+    /// A repeated state is drawn as one band, but each span names the entry
+    /// that set it, so a press after the repeat selects the repeat
+    /// (da_eelfpnf3).
+    #[test]
+    fn a_repeated_state_names_the_repeat_from_its_instant() {
+        let t = |h: u32| Utc.with_ymd_and_hms(2026, 4, 27, h, 0, 0).unwrap();
+        let ms = |h: u32| t(h).timestamp_millis();
+        let s = |v: &str| Some(JsonValue::String(v.into()));
+        let entries = vec![
+            stub_entry("f", Verb::Switch, t(10), None, s("reading"), None),
+            stub_entry("f", Verb::Switch, t(11), None, s("reading"), None),
+            stub_entry("f", Verb::Switch, t(12), None, s("eating"), None),
+        ];
+        let regions = stub_regions(&entries, ms(13));
+        let got: Vec<_> = regions
+            .iter()
+            .map(|r| (r.start_ms, r.end_ms, r.id.clone()))
+            .collect();
+        let hid = |i: usize| Some(entries[i].hid.to_string());
+        assert_eq!(
+            got,
+            vec![
+                (ms(10), ms(11), hid(0)),
+                (ms(11), ms(12), hid(1)),
+                (ms(12), ms(13), hid(2)),
             ]
         );
     }

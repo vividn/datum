@@ -914,3 +914,69 @@ describe('a selection made anywhere is brought out everywhere', () => {
 		});
 	});
 });
+
+// ── a repeated state: one band, each span its own entry (da_eelfpnf3) ──
+//
+// vividn, 2026-12-20: «if there is a repeated state on something, and I
+// click on where the second blcok would be, it still selects the first
+// entry rather than the second entry. Which makes it hard to select and
+// delete the offending repeated entry.»
+
+describe('a tap on a repeated state selects the entry it falls under', () => {
+	/** Where `field`'s band holds the instant `t`, scaled off its first mark's own `data-from`/`data-to`. */
+	const pointAt = (page, scope, field, t) =>
+		page.locator(scope).evaluate(
+			(el, { field, t }) => {
+				const m = el.querySelector(`svg.svg rect[data-field="${field}"][data-from]`);
+				const r = m.getBoundingClientRect();
+				const [from, to] = ['data-from', 'data-to'].map((a) => Date.parse(m.getAttribute(a)));
+				return { x: Math.round(r.left + ((t - from) / (to - from)) * r.width), y: Math.round(r.top + r.height / 2) };
+			},
+			{ field, t }
+		);
+	/** The field's band as drawn: its extent and colors, whatever marks it is cut into. */
+	const bandOf = (page, scope, field) =>
+		page.locator(scope).evaluate((el, field) => {
+			const ms = [...el.querySelectorAll(`svg.svg rect[data-field="${field}"][data-from]`)];
+			return {
+				from: Math.min(...ms.map((m) => Date.parse(m.getAttribute('data-from')))),
+				to: Math.max(...ms.map((m) => Date.parse(m.getAttribute('data-to')))),
+				fills: [...new Set(ms.map((m) => m.getAttribute('fill')))]
+			};
+		}, field);
+
+	for (const [view, scope, [first, repeat, after]] of [
+		['the day strip', TODAY, [[10, 0], [12, 0], [13, 0]]],
+		['the nowview', BAND, [[14, 35], [14, 45], [14, 55]]]
+	])
+		test(`in ${view}: before the repeat the first, after it the repeat, and del takes the repeat alone`, async () => {
+			await shared.fresh(async (app) => {
+				const { page } = app;
+				const at = ([h, m]) => todayAt(h, m);
+				for (const [state, t] of [['reading', first], ['reading', repeat], ['eating', after]]) {
+					const ran = await app.run(['switch', 'book', state, '-t', new Date(at(t)).toISOString()]);
+					assert.equal(ran.code, 0, ran.stderr);
+				}
+				const [one, two] = JSON.parse((await app.run(['tail', 'book', '--json'])).stdout).rows.map((r) => r.hid);
+				await app.redraw();
+				await page.locator(`${scope} svg.svg rect[data-field="book"]`).first().waitFor();
+				await app.idle();
+				const drawn = await bandOf(page, scope, 'book');
+				const mid = (a, b) => (at(a) + at(b)) / 2;
+
+				const before = await pointAt(page, scope, 'book', mid(first, repeat));
+				await page.mouse.click(before.x, before.y);
+				await saysPills(page, [`hid:${one}`]);
+				const past = await pointAt(page, scope, 'book', mid(repeat, after));
+				await page.mouse.click(past.x, past.y);
+				await saysPills(page, [`hid:${two}`]);
+
+				assert.equal((await app.run(['delete', two])).code, 0);
+				await app.redraw();
+				await app.idle();
+				const tail = JSON.parse((await app.run(['tail', 'book', '--json'])).stdout).rows.map((r) => r.hid);
+				assert.ok(tail.includes(one) && !tail.includes(two), `left ${tail}`);
+				assert.deepEqual(await bandOf(page, scope, 'book'), drawn, 'deleting the repeat changed the band');
+			});
+		});
+});

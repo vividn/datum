@@ -897,7 +897,7 @@ impl FieldStateRows {
     /// kept where the answer differs from the one before it — in state, or
     /// in whether a row decides it.
     pub fn changes(&self) -> Vec<StateChange<'_>> {
-        self.changes_within(None, None)
+        self.changes_within(None, None, false)
     }
 
     /// [`Self::changes`] in `[from, until]`, for a reader drawing a window
@@ -910,13 +910,26 @@ impl FieldStateRows {
         from: DateTime<Utc>,
         until: DateTime<Utc>,
     ) -> Vec<StateChange<'_>> {
-        self.changes_within(Some(from), Some(until))
+        self.changes_within(Some(from), Some(until), false)
+    }
+
+    /// [`Self::changes_between`], keeping too a change that leaves the
+    /// state as it was but is decided by another row: a repeated state
+    /// (`switch reading` twice), so a picture names the repeat on its own
+    /// span and a press there selects it (da_eelfpnf3).
+    pub fn changes_between_by_row(
+        &self,
+        from: DateTime<Utc>,
+        until: DateTime<Utc>,
+    ) -> Vec<StateChange<'_>> {
+        self.changes_within(Some(from), Some(until), true)
     }
 
     fn changes_within(
         &self,
         from: Option<DateTime<Utc>>,
         until: Option<DateTime<Utc>>,
+        by_row: bool,
     ) -> Vec<StateChange<'_>> {
         let mut out: Vec<StateChange<'_>> = Vec::new();
         if let Some(from) = from {
@@ -946,12 +959,17 @@ impl FieldStateRows {
             let (window, eff) = self.resolve(at, None);
             // A Null a row decides and one none does are two changes
             // (da-3k9k1): a reader keyed on governance tells them apart.
-            if out.last().is_some_and(|c| {
-                c.state == eff.state && c.governing.is_some() == eff.governing.is_some()
-            }) {
+            let governing = eff.governing.map(|i| window[i]);
+            let same_row = |c: &StateChange| match (c.governing, governing) {
+                (Some(a), Some(b)) => !by_row || std::ptr::eq(a, b),
+                (a, b) => a.is_none() == b.is_none(),
+            };
+            if out
+                .last()
+                .is_some_and(|c| c.state == eff.state && same_row(c))
+            {
                 continue;
             }
-            let governing = eff.governing.map(|i| window[i]);
             let row = group
                 .iter()
                 .map(|(_, r)| *r)
