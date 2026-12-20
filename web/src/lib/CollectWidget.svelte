@@ -1356,6 +1356,30 @@
 	}
 	$effect(() => () => cancelAnimationFrame(coast));
 
+	/** When the rows last took a wheel: one within `WHEEL_GAP` ms is that gesture's, and goes on stopping at an end. */
+	let wheeledAt = -Infinity;
+	const WHEEL_GAP = 150;
+	/**
+	 * The wheel over rows that overrun their room pans them, as a drag does
+	 * (da_uii4nc9b, vividn, 2026-12-20: «scroll wheel on desktop collect widget
+	 * should scroll through the fields»): down or right on toward the last field,
+	 * stopping at the ends. A gesture the rows took stays theirs at an end, so the
+	 * page does not jump; a fresh one there, or on rows that fit, is the page's.
+	 * Ctrl+wheel is the pinch's (`zooming`).
+	 */
+	function wheel(e: WheelEvent) {
+		if (e.ctrlKey || !pans.includes('x') || drag?.moving) return;
+		const across = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+		const d = (across ? e.deltaX : side === 'right' ? -e.deltaY : e.deltaY) * [1, 16, paneW][e.deltaMode];
+		const to = kept(shift.x - d, 0);
+		if (to.x === shift.x && e.timeStamp - wheeledAt > WHEEL_GAP) return;
+		e.preventDefault();
+		wheeledAt = e.timeStamp;
+		cancelAnimationFrame(coast);
+		coast = 0;
+		pan = to;
+	}
+
 	// ---- MODIFY MODE (da-xi4up) ---------------------------------------------
 	// vividn, 2026-11-10: «in the collect widget for example some things that
 	// you could change in the modify mode would be the now section width, have
@@ -1653,6 +1677,7 @@
 				style:--zoom={scale}
 				onpointerdown={down}
 				onpointermove={move}
+				onwheel={wheel}
 				onscroll={fold}
 				onclickcapture={swallow}
 			>

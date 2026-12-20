@@ -1,6 +1,6 @@
 // Collect moves nothing up and down at rest, so a vertical scroll over it is the page's (da-tsomc, vividn,
 // 2026-11-09: «if you scroll up and down on the collect widget you should still be able to scroll around in the
-// page, since collect doesn't have any up and down type movement»): a finger's drag and the wheel. What it does
+// page, since collect doesn't have any up and down type movement»): a finger's drag, and the wheel over rows that fit. What it does
 // move stays its own: a sideways drag pans the rows, a pinch in modify mode zooms them (collect-zoom.test.mjs), and the picture
 // layout zoomed in pans up and down under a finger.
 
@@ -157,14 +157,54 @@ test('a sideways finger from the now strip at rest still pans the rows', async (
 	}, PHONE);
 });
 
-test('the wheel over collect scrolls the tutorial page', async () => {
+test('the wheel over collect rows that fit scrolls the tutorial page', async () => {
 	await withApp(async (app) => {
 		const { page } = app;
+		await zoom(page, 200);
 		const at = await onCollect(page);
+		assert.equal(await page.locator(`${FIELDS} .room`).getAttribute('data-pans'), null, 'the rows fit: the case is not tested');
 		const top = await scrollTop(page);
 		await page.mouse.move(at.x, at.y);
 		await page.mouse.wheel(0, 120);
 		await page.waitForFunction(([s, top]) => document.querySelector(s).scrollTop - top > 60, [SCROLLER, top]);
+		assert.deepEqual(app.errors, []);
+	}, PHONE);
+});
+
+// Over rows that overrun the room the wheel pans them, as a drag does (da_uii4nc9b, vividn, 2026-12-20: «scroll
+// wheel on desktop collect widget should scroll through the fields»): a mouse's deltaY and a trackpad's deltaX alike.
+// At an end the gesture stays the rows', so the page does not jump; a fresh wheel after a pause is the page's.
+test('the wheel over collect rows that overrun the room pans them both ways, stopping at the ends', async () => {
+	await withApp(async (app) => {
+		const { page } = app;
+		await zoom(page, -200);
+		const at = await onCollect(page);
+		assert.equal(await page.locator(`${FIELDS} .room`).getAttribute('data-pans'), 'x', 'the rows overrun: the case is not tested');
+		const first = page.locator(FIRST).first();
+		const x = async () => (await first.boundingBox()).x;
+		const [was, top] = [await x(), await scrollTop(page)];
+		await page.mouse.move(at.x, at.y);
+		await page.mouse.wheel(0, 100);
+		await until(x, (now) => now < was - 30);
+		for (let i = 0; i < 30; i++) await page.mouse.wheel(0, 200);
+		const end = await x();
+		for (let i = 0; i < 3; i++) await page.mouse.wheel(0, 200);
+		await page.waitForTimeout(100);
+		assert.equal(await x(), end, 'the rows stopped at their end');
+		assert.equal(await scrollTop(page), top, 'and the gesture that took them there left the page where it was');
+		await page.mouse.wheel(-100, 0);
+		await until(x, (now) => now > end + 30);
+		const back = await x();
+		await page.mouse.wheel(0, -100);
+		await until(x, (now) => now > back + 30);
+		for (let i = 0; i < 30; i++) await page.mouse.wheel(0, -200);
+		await until(x, (now) => now === was);
+		assert.equal(await scrollTop(page), top, 'nor did the one back');
+		// A fresh wheel at the start, after a pause, is the page's.
+		await page.waitForTimeout(400);
+		await page.mouse.wheel(0, -120);
+		await page.waitForFunction(([s, top]) => top - document.querySelector(s).scrollTop > 60, [SCROLLER, top]);
+		assert.equal(await x(), was, 'and moves no row');
 		assert.deepEqual(app.errors, []);
 	}, PHONE);
 });
