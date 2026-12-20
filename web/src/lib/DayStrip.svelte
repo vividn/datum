@@ -2273,7 +2273,10 @@
 	let settling: ReturnType<typeof setTimeout> | undefined;
 
 	function onWheel(event: WheelEvent): void {
-		if (modifying || pinching || (!event.ctrlKey && !event.shiftKey)) return;
+		// A bare wheel scrolls the stack through the days, unless it goes
+		// sideways while zoomed in (a trackpad's swipe, a tilt wheel): a pan.
+		const sideways = zoomed && Math.abs(event.deltaX) > Math.abs(event.deltaY);
+		if (modifying || pinching || (!event.ctrlKey && !event.shiftKey && !sideways)) return;
 		const box = bandBoxNow();
 		if (!box) return;
 		event.preventDefault();

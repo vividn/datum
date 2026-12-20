@@ -1431,6 +1431,61 @@ describe('the day strip zooms onto an hour range', () => {
 		);
 	});
 
+	test('a bare sideways wheel pans while zoomed in, and only then (da_46nvybg6)', async () => {
+		await settledRoom(desk, 'sideways',
+			async (app) => {
+				const { page } = app;
+				await app.idle();
+				const box = await bandBox(app);
+				await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+
+				// At the whole day there is nothing to pan: a sideways wheel moves nothing.
+				const top = (await stackScroll(app)).top;
+				await page.mouse.wheel(300, 0);
+				await app.idle();
+				assert.deepEqual(await windowHeard(app), [0, 24]);
+				assert.equal((await stackScroll(app)).top, top, 'a sideways wheel scrolled the days');
+
+				await page.keyboard.down('Control');
+				await page.mouse.wheel(0, -200);
+				await untilWindow(app, (w) => w[1] - w[0] < 24);
+				await page.keyboard.up('Control');
+				const zoom = await windowHeard(app);
+				const span = zoom[1] - zoom[0];
+
+				// Right is later in the day, left earlier, the span kept.
+				await page.mouse.wheel(200, 0);
+				const later = await untilWindow(app, (w) => w[0] > zoom[0] + 0.5);
+				assert.ok(Math.abs(later[1] - later[0] - span) < 0.05, `the pan changed the span: ${zoom} → ${later}`);
+				await page.mouse.wheel(-400, 0);
+				const earlier = await untilWindow(app, (w) => w[0] < later[0] - 0.5);
+				assert.ok(Math.abs(earlier[1] - earlier[0] - span) < 0.05, `the pan changed the span: ${later} → ${earlier}`);
+
+				// A trackpad's shower of small deltas, in one task: nothing is committed until its pause.
+				const during = await page.locator(TODAY).evaluate((band, settings) => {
+					const r = band.getBoundingClientRect();
+					for (let i = 0; i < 20; i++)
+						band.dispatchEvent(new WheelEvent('wheel', { deltaX: 10, deltaY: 1, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, bubbles: true, cancelable: true }));
+					const s = eval(`(${settings})()`);
+					return [s.hourFrom, s.hourTo];
+				}, String(stripSettings));
+				assert.deepEqual(during, earlier, 'the shower committed before its pause');
+				const showered = await untilWindow(app, (w) => w[0] > earlier[0]);
+				await app.idle();
+				assert.deepEqual(await windowHeard(app), showered, 'the shower committed more than once');
+
+				// A mostly vertical bare wheel still scrolls the days, the window kept.
+				const stack = await page.locator('.stack').boundingBox();
+				await page.mouse.move(stack.x + stack.width / 2, stack.y + stack.height / 2);
+				await page.mouse.wheel(10, -300);
+				await until(() => stackScroll(app), (s) => s.top !== top);
+				await app.idle();
+				assert.deepEqual(await windowHeard(app), showered, 'a vertical wheel panned');
+				assert.deepEqual(app.errors, []);
+			}
+		);
+	});
+
 	test('the window is a setting: this session’s, saved with the layout when asked, reset with the widget', async () => {
 		// `main` itself, saved and reloaded: the last test on `desk`, since
 		// what it leaves behind is a boot no other test would want to share.
