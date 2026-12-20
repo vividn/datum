@@ -813,8 +813,9 @@ laid out the same way.
   buttons along the top of its frame — Change Widget, Split, Break out, a
   `⋯` holding the whole list (`arranged`: Rename, `Widget options ▸` with
   Reset widget, the widget's OWN OPTIONS and the layout's acts), `+`, `×` —
-  and the open tab's name opens Change Widget, Split, Close tab. Nothing
-  moves a pane's bar: a stored one on another edge stays there. Its ways out
+  and the open tab's name opens Change Widget, Split, Close tab. A pane of
+  several tabs' `⋯` puts them at its top or its foot (`Tabs at the bottom`,
+  da_2wejs10m); nothing else moves a pane's bar, and a stored left or right one stays. Its ways out
   are its TOOLBAR's (da_ivka0y1y, RootBar.svelte), laid over the input bar
   and, on a phone, the tabs: the layout's icon and name boxes at its left,
   a `⋯` with the rest of its settings, and Save and Cancel while something

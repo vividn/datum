@@ -1,10 +1,11 @@
-// Collect's nowview pane has a dayview tab beside the nowview (da-jtqtg),
-// fitting three days to whatever height the pane has.
+// Collect's tail pane has a dayview tab beside the tail (da-jtqtg, moved from
+// the nowview's by da_2wejs10m), fitting three days to whatever height the
+// pane has, their tabs at the pane's foot.
 //
 // vividn, 2026-11-11: «on the default collection layout, add a dayview tab on
 // the nowview pane. let's have the default day height be such that you can see
 // three days on this dayview by default», and on fixed or fitted: «fit». So on
-// a phone and a desktop the pane's tabs are nowview, in front, then dayview;
+// a phone and a desktop the pane's tabs are tail, in front, then dayview;
 // opened, the dayview shows three days whole; resized, still three, a desktop
 // pane taller than 3 × 240 px included (the reader's range bounds the fit, not
 // the one-day fill's).
@@ -21,7 +22,7 @@ after(stopApp);
 const PHONE = { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true }, home: ON_COLLECT };
 const FRESH_DESKTOP = { ...DESKTOP, home: ON_COLLECT, desk: null };
 
-const tabs = (page) => pane(page, 'nowview').locator('> .titlebar [role="tab"]');
+const tabs = (page) => pane(page, 'tail').locator('> .titlebar [role="tab"]');
 
 /**
  * How much of each of the four newest days the dayview tab's box shows, and
@@ -29,7 +30,7 @@ const tabs = (page) => pane(page, 'nowview').locator('> .titlebar [role="tab"]')
  * more than the floor's leftover (under one day's divider and seam).
  */
 const days = (page) =>
-	pane(page, 'nowview').evaluate((p) => {
+	pane(page, 'tail').evaluate((p) => {
 		const stack = p.querySelector('.strip .stack').getBoundingClientRect();
 		return [0, 1, 2, 3].map((back) => {
 			const r = p.querySelector(`.strip [data-days-ago="${back}"]`).getBoundingClientRect();
@@ -48,18 +49,22 @@ for (const [at, options, taller] of [
 	// The pane is half of two thirds of the screen: at 2600 px tall, over 720.
 	['a desktop', FRESH_DESKTOP, { width: 1280, height: 2600 }]
 ])
-	test(`on ${at}, collect's nowview pane has a dayview tab fitting three days, resized too`, async () => {
+	test(`on ${at}, collect's tail pane has a dayview tab fitting three days, its tabs at its foot, resized too`, async () => {
 		await withApp(async ({ page, errors }) => {
 			await tabs(page).first().waitFor();
-			assert.deepEqual(await tabs(page).allInnerTexts(), ['nowview', 'dayview']);
-			assert.equal(await tabs(page).first().getAttribute('aria-selected'), 'true', 'the nowview is not in front');
+			assert.deepEqual(await tabs(page).allInnerTexts(), ['tail', 'dayview']);
+			assert.equal(await tabs(page).first().getAttribute('aria-selected'), 'true', 'the tail is not in front');
+			// vividn, 2026-12-20: «tail/dayview tab buttons are on the bottom of the top pane».
+			const [row, box] = await Promise.all([pane(page, 'tail').locator('> .titlebar').boundingBox(), pane(page, 'tail').boundingBox()]);
+			assert.ok(box.y + box.height - (row.y + row.height) < 4, `the tabs end ${box.y + box.height - (row.y + row.height)}px above the pane's foot`);
+			assert.equal(await pane(page, 'nowview').locator('[role="tab"]').count(), 0, 'the nowview pane still has tabs');
 
 			await tabs(page).nth(1).click();
 			const first = await until(() => days(page), threeWhole);
 			await page.setViewportSize(taller);
 			const second = await until(() => days(page), (d) => threeWhole(d) && d[0].of !== first[0].of);
 			if (at === 'a desktop') {
-				const box = await pane(page, 'nowview').locator('.strip').boundingBox();
+				const box = await pane(page, 'tail').locator('.strip').boundingBox();
 				assert.ok(box.height > 720, `the pane is ${box.height}px, not over 720`);
 				assert.ok(second[0].of > 240, `a ${second[0].of}px day`);
 			}

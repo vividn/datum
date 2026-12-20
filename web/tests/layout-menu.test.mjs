@@ -387,6 +387,28 @@ describe('the menu the title opens', () => {
 		});
 	});
 
+	// vividn, 2026-12-20 (da_2wejs10m): «can we allow the pane tabs to be on
+	// the bottom?». A pane of several tabs offers its other edge in layout
+	// mode's ⋯, and the tree keeps it.
+	test('Tabs at the bottom puts a pane’s tabs at its foot, kept across a reload, and Tabs at the top back', async () => {
+		await shared.solo(async (app) => {
+			const { page } = app;
+			const edge = () => pane(page, 'tail').getAttribute('class').then((c) => c.match(/\bedge-(\w+)/)[1]);
+			await addTab(page, 'tail', 'nowview');
+			assert.equal(await edge(), 'top');
+			await manage(page, 'tail', 'Tabs at the bottom');
+			assert.equal(await edge(), 'bottom');
+			const [row, box] = await Promise.all([pane(page, 'tail').locator('> .titlebar').boundingBox(), pane(page, 'tail').boundingBox()]);
+			assert.ok(box.y + box.height - (row.y + row.height) < 4, 'the tabs are not at the pane’s foot');
+
+			await app.reload();
+			await pane(page, 'tail').waitFor();
+			assert.equal(await edge(), 'bottom', 'a reload put the tabs back on top');
+			await manage(page, 'tail', 'Tabs at the top');
+			assert.equal(await edge(), 'top');
+		});
+	});
+
 	// da-cesj: the strip of a tab stack is a row of its own, and the panes
 	// a Split puts in its front tab hang their titles half a row above
 	// their outlines — into room under the strip, not under it. The
@@ -451,7 +473,7 @@ describe('the menu the title opens', () => {
 			// tab in front a pane of its own — both layout mode's (da-vvcxc).
 			await enterLayoutMode(page);
 			await menuButton(page, 'tail').click();
-			assert.deepEqual(await menuLines(page), ['Change Widget', 'Rename tab', 'Split ← ↓ ↑ →', 'Break out ← ↓ ↑ →', 'Widget options', '× Close tab']);
+			assert.deepEqual(await menuLines(page), ['Change Widget', 'Rename tab', 'Split ← ↓ ↑ →', 'Break out ← ↓ ↑ →', 'Tabs at the bottom', 'Widget options', '× Close tab']);
 			await page.getByRole('menuitem', { name: 'break out: this widget below', exact: true }).click();
 			await page.locator('[role="menu"]').waitFor({ state: 'detached' });
 			// The tab that left is a pane of its own, under the pane it left;
@@ -504,6 +526,7 @@ describe('the menu the title opens', () => {
 describe("the root bar's menu", () => {
 	/** The root's differences from a pane's, and only these. */
 	const NO_BREAK = 'Break out ← ↓ ↑ →'; // a tab leaves its STRIP, and the root has none (da-a642)
+	const NO_TABS_AT = 'Tabs at the bottom'; // the root's tabs are the shell's bar (da_2wejs10m)
 	const NO_OPTIONS = 'Widget options'; // a widget's are its pane's, and the root holds layouts (da-7nh4l)
 	const ROOT_ONLY = ['Taller than the screen']; // a layout's height (da-py6pl); the ways out are the tab's ↺ and ✓ (da-00c29)
 	const CLOSE = '× Close tab'; //        last in both (da-ygc9)
@@ -570,9 +593,9 @@ describe("the root bar's menu", () => {
 			// Layout mode: what is done to the pane and its tabs, Close last
 			// and wearing its × (da-ygc9).
 			const paneManage = await linesOf(page, () => menuButton(page, 'tail').click());
-			assert.deepEqual(paneManage, ['Change Widget', 'Split ← ↓ ↑ →', NO_BREAK, NO_OPTIONS, CLOSE]);
+			assert.deepEqual(paneManage, ['Change Widget', 'Split ← ↓ ↑ →', NO_BREAK, NO_TABS_AT, NO_OPTIONS, CLOSE]);
 			const rootManage = await linesOf(page, () => rootMenuButton(page).click());
-			const done = paneManage.filter((l) => l !== NO_BREAK && l !== NO_OPTIONS && l !== CLOSE);
+			const done = paneManage.filter((l) => l !== NO_BREAK && l !== NO_TABS_AT && l !== NO_OPTIONS && l !== CLOSE);
 			assert.deepEqual(rootManage, [...done, ...ROOT_ONLY]);
 
 			// What the tab IS: what it shows and what it is saved as, under

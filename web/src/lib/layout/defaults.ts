@@ -69,22 +69,23 @@ const strip = () => widgetPane('strip', 'daystrip', { ...STRIP });
 export const DAYVIEW_TAB_DAY_HEIGHT = 47;
 
 /**
- * Collect's nowview pane (da-jtqtg): the nowview in front, as it was, and a
- * dayview tab beside it fitting three days to the pane, phone or desktop,
- * resized or not. vividn, 2026-11-11: «on the default collection layout, add
- * a dayview tab on the nowview pane. let's have the default day height be
- * such that you can see three days on this dayview by default», fitted. A day
- * height the reader sets wins over the fit, as any held one does. The ids are
- * the one-tab pane's, so what a session held on its nowview it still holds.
+ * Collect's tail pane, with a dayview tab beside the tail fitting three days
+ * to the pane (da-jtqtg: «let's have the default day height be such that you
+ * can see three days on this dayview by default», fitted), their tabs at the
+ * pane's foot. vividn, 2026-12-20 (da_2wejs10m): «move the dayview widget to
+ * be tabbed with tail rather than nowview», «So tail/dayview tab buttons are
+ * on the bottom of the top pane on collect page». The ids are the one-tab
+ * pane's and the dayview tab's from the nowview pane, so what a session held
+ * on either it still holds.
  */
-const nowAndDays = (): Pane => ({
-	id: 'nowview',
+const tailAndDays = (settings: Record<string, unknown> = {}): Pane => ({
+	id: 'tail',
 	tabs: [
-		{ id: 'nowview-tab', content: { id: 'nowview-widget', kind: 'nowview', settings: {} } },
+		{ id: 'tail-tab', content: { id: 'tail-widget', kind: 'tail', settings } },
 		{ id: 'nowview-dayview-tab', content: { id: 'nowview-dayview', kind: 'daystrip', settings: { ...STRIP, fitDays: 3 } } }
 	],
 	active: 0,
-	bar
+	bar: { edge: 'bottom', align: 'start' }
 });
 
 const holder = (id: string, split: Split): Pane => ({
@@ -143,11 +144,11 @@ export const DEFAULT_LAYOUT: Layout = {
 			holder(
 				'row',
 				split('glance', 'row', [1 / 3, 1 / 3, 1 / 3], [
-					widgetPane('tail', 'tail'),
+					tailAndDays(),
 					widgetPane('bar', 'widgetbar'),
 					holder(
 						'now',
-						split('now-stats', 'column', [1 / 2, 1 / 2], [nowAndDays(), widgetPane('stats', 'stats')])
+						split('now-stats', 'column', [1 / 2, 1 / 2], [widgetPane('nowview', 'nowview'), widgetPane('stats', 'stats')])
 					)
 				])
 			)
@@ -218,8 +219,8 @@ export const MOBILE_LAYOUT: Layout = {
 	root: holder(
 		'root',
 		split('main', 'column', [1 / 3, 1 / 4, 5 / 12], [
-			widgetPane('tail', 'tail', { type: 'small' }),
-			nowAndDays(),
+			tailAndDays({ type: 'small' }),
+			widgetPane('nowview', 'nowview'),
 			widgetPane('bar', 'widgetbar')
 		])
 	)
@@ -435,6 +436,10 @@ const NEW_DEFAULTS: NewDefault[] = [
 	{
 		tabs: ['analyze'],
 		text: "Analyze is a page of its own: a field's entries and hours a day, week or month, with a line of their mean. The day strip is still the dayview tab, under More."
+	},
+	{
+		tabs: ['collect'],
+		text: "collect's dayview tab is beside the tail now, not the nowview, and their tabs are at the foot of the tail's pane. Any pane of tabs can put them at its foot, from its ⋯ in Modify layout."
 	}
 ];
 
