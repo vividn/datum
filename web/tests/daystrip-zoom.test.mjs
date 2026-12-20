@@ -374,9 +374,19 @@ test('a pinch down the strip with an entry selected leaves its day where the day
 // on days the window leaves off screen, whose patterns share today's id.
 const desk = sharedApp({ clock: todayAt(12), prepare: holdLift });
 
-/** Where across its tile today's striped block's corner lies, in the tile's units; the tile on the screen as a 2×2; the block's width. */
-const stripes = ({ page }) =>
-	page.locator(TODAY).evaluate((band) => {
+/**
+ * Where across its tile today's striped block's corner lies, in the tile's units; the tile on the screen as a 2×2; the
+ * block's width. Given a wheel, it sends it first and reads before the wheel's pause (120 ms) commits it, in the same
+ * task: a 0 ms timeout runs before the pause's however loaded the runner, where a second round trip did not.
+ */
+const stripes = ({ page }, wheel) =>
+	page.locator(TODAY).evaluate(async (band, wheel) => {
+		const svg = band.querySelector('svg.svg');
+		if (wheel) {
+			const r = band.getBoundingClientRect();
+			band.dispatchEvent(new WheelEvent('wheel', { ...wheel, clientX: r.x + r.width / 3, clientY: r.y + r.height / 2, bubbles: true, cancelable: true }));
+			await new Promise((done) => setTimeout(done, 0));
+		}
 		const block = band.querySelector('rect.multi-state');
 		// The page's pattern of that id, which is the one drawn (da-8kryw).
 		const pattern = document.getElementById(block.getAttribute('fill').slice('url(#'.length, -1));
@@ -384,8 +394,8 @@ const stripes = ({ page }) =>
 		const r = block.getBoundingClientRect();
 		const at = new DOMPoint(r.x, r.y).matrixTransform(m.inverse());
 		const [w, h] = ['width', 'height'].map((n) => Number(pattern.getAttribute(n)));
-		return { phase: ((at.x % w) + w) % w, w, h, tile: [m.a, m.b, m.c, m.d], block: r.width };
-	});
+		return { phase: ((at.x % w) + w) % w, w, h, tile: [m.a, m.b, m.c, m.d], block: r.width, redrawn: band.querySelector('svg.svg') !== svg };
+	}, wheel);
 
 /** The corner where it was across the tile, to a tenth of a unit, either way round. */
 function samePhase(at, rest, when) {
@@ -412,15 +422,8 @@ for (const [name, on] of [['phone', phone], ['desktop', desk]]) {
 				await pinch(page, box, 100, 300, async () => (during = await stripes(app)));
 			} else {
 				// ctrl+wheel, read before its pause commits it: the picture is still the one at rest.
-				during = await page.locator(TODAY).evaluate(async (band) => {
-					const svg = band.querySelector('svg.svg');
-					const r = band.getBoundingClientRect();
-					band.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -400, clientX: r.x + r.width / 3, clientY: r.y + r.height / 2, bubbles: true, cancelable: true }));
-					await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-					return band.querySelector('svg.svg') === svg;
-				});
-				assert.ok(during, 'the wheel committed before the stripes were read');
-				during = await stripes(app);
+				during = await stripes(app, { ctrlKey: true, deltaY: -400 });
+				assert.ok(!during.redrawn, 'the wheel committed before the stripes were read');
 			}
 			// The control: the zoom happened.
 			assert.ok(during.block / rest.block > 2.5, `the block is ${during.block}px, was ${rest.block}`);
