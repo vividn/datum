@@ -279,8 +279,6 @@ export function menuItems(spec: {
 	rename?: { label: string; run: () => void };
 	split?: Aimed;
 	breakOut?: Aimed;
-	/** `Tabs at the bottom` / `Tabs at the top` (da_2wejs10m): which edge a pane of several tabs draws them on. */
-	tabsAt?: { label: string; run: () => void };
 	close: { label: string; disabled?: boolean; run: () => void };
 	acts?: Acts;
 	/** `Save as layout` (da-6ji5): a tab holding a split that is nobody's layout yet. */
@@ -296,7 +294,6 @@ export function menuItems(spec: {
 		...(spec.breakOut
 			? [{ label: 'Break out', row: aimed(spec.breakOut.what, spec.breakOut.run), manage: true as const }]
 			: []),
-		...(spec.tabsAt ? [{ label: spec.tabsAt.label, run: spec.tabsAt.run, manage: true as const }] : []),
 		...(spec.acts ? layoutActs(spec.acts) : []),
 		...(spec.saveAs ? [{ label: 'Save as layout', act: 'open' as const, run: spec.saveAs }] : []),
 		{ label: spec.close.label, glyph: CLOSE, disabled: spec.close.disabled, run: spec.close.run, manage: true as const }

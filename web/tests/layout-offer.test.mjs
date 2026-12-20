@@ -63,7 +63,6 @@ const FIRST_VISIT = [
 	['welcome', 'setup', 'collect', 'dayview'],
 	['welcome', 'setup', 'collect', 'dayview', 'sync'],
 	['welcome', 'fieldlist', 'collect', 'dayview', 'sync'],
-	['welcome', 'fieldlist', 'collect', 'analyze', 'sync'],
 	['welcome', 'fieldlist', 'collect', 'analyze', 'sync']
 ];
 
