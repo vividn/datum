@@ -76,7 +76,7 @@ impl std::str::FromStr for DetectedBy {
 }
 
 /// Shape of the inconsistency a conflict row describes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IntegrityKind {
     /// A second `start` for a field that already has a live ongoing entry.
     /// Special case of [`Self::SameStateRepeat`] where the new state is `true`;
@@ -893,24 +893,51 @@ fn pending_stored(
     };
     let mut stored = list_rows(conn, &filter)?;
     stored.retain(|r| !matches!(r, Ok(w) if w.kind == IntegrityKind::SameStateRepeat));
-    // da_i7rc3i1k: a double open is judged again against the field as it
-    // is now, so an off backfilled before it, after it was filed, clears it.
-    let opens: Vec<Entry> = (stored.iter().flatten())
-        .filter(|w| w.kind == IntegrityKind::DoubleOpen)
-        .filter_map(|w| current_entry(conn, w.local_entry.hid.as_str()).transpose())
+    // da_i7rc3i1k, da_awwi17n3: each stored kind is judged again against
+    // the field as it is now, so the backfill, delete or retime that makes
+    // it false clears it, as a backfill clears a repeated_state.
+    let filed: Vec<(IntegrityKind, Entry)> = (stored.iter().flatten())
+        .filter_map(|w| {
+            let e = current_entry(conn, w.local_entry.hid.as_str()).transpose()?;
+            Some(e.map(|e| (w.kind, e)))
+        })
         .collect::<Result<_>>()?;
-    let mut snaps = FieldSnapshots::over(&opens);
+    let entries: Vec<Entry> = filed.iter().map(|(_, e)| e.clone()).collect();
+    let mut snaps = FieldSnapshots::over(&entries);
     let mut gone = std::collections::HashSet::new();
-    for e in &opens {
-        if !opened_while_open(conn, e, &mut snaps)? {
-            gone.insert(e.hid.to_string());
+    for (kind, e) in &filed {
+        if !still_holds(conn, *kind, e, &mut snaps)? {
+            gone.insert((*kind, e.hid.to_string()));
         }
     }
-    stored.retain(|r| {
-        !matches!(r, Ok(w) if w.kind == IntegrityKind::DoubleOpen
-            && gone.contains(w.local_entry.hid.as_str()))
-    });
+    stored
+        .retain(|r| !matches!(r, Ok(w) if gone.contains(&(w.kind, w.local_entry.hid.to_string()))));
     Ok(stored)
+}
+
+/// Whether the finding `kind` filed on `e` is still true of the field now:
+/// [`detect_one`]'s test for it, its counterpart not looked up again.
+fn still_holds(
+    conn: &Connection,
+    kind: IntegrityKind,
+    e: &Entry,
+    snaps: &mut FieldSnapshots,
+) -> Result<bool> {
+    Ok(match kind {
+        IntegrityKind::DoubleOpen => opened_while_open(conn, e, snaps)?,
+        IntegrityKind::OrphanEnd => {
+            let Some(at) = e.at.as_ref() else {
+                return Ok(true);
+            };
+            let probe = at.utc - chrono::Duration::microseconds(1);
+            (snaps.state_at(conn, &e.field, probe, e.hid.as_str())?).is_none()
+        }
+        IntegrityKind::Overlap => {
+            find_overlapping_block(snaps.blocks(conn, &e.field)?, e).is_some()
+        }
+        IntegrityKind::LastStateMismatch => last_state_found(conn, e, snaps)?.is_some(),
+        IntegrityKind::SameStateRepeat => false,
+    })
 }
 
 /// The live row `hid` names, if any.

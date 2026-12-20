@@ -220,9 +220,35 @@ fn plant(category: &str) -> Plant {
                 }
             })
         }),
-        "integrity_orphan_end" => Two(|db| stored(db, "orphan_end")),
-        "integrity_overlap" => Two(|db| stored(db, "overlap")),
-        "integrity_last_state_mismatch" => Two(|db| stored(db, "last_state_mismatch")),
+        // Each stored kind is judged again at check (da_awwi17n3): real
+        // rows, the finding filed at insert.
+        "integrity_orphan_end" => Two(|db| {
+            two(|field| {
+                let mut e = log(field, "x");
+                e.state = Some(json!(false));
+                db.insert_entry(&e).unwrap();
+            })
+        }),
+        "integrity_overlap" => Two(|db| {
+            two(|field| {
+                for (from, to) in [(1, 3), (2, 4)] {
+                    let at = |h| Some(DatumTime::from_utc_and_tz(hour(h), "UTC").unwrap());
+                    let e =
+                        Entry::new_legacy(field, Verb::Block, None, None, at(from), at(to), "d1");
+                    db.insert_entry(&e).unwrap();
+                }
+            })
+        }),
+        "integrity_last_state_mismatch" => Two(|db| {
+            two(|field| {
+                for (h, asserted) in [(1, None), (2, Some(json!("elsewhere")))] {
+                    let mut e = log(field, "x");
+                    e.at = Some(DatumTime::from_utc_and_tz(hour(h), "UTC").unwrap());
+                    e.user_asserted_last_state = asserted;
+                    db.insert_entry(&e).unwrap();
+                }
+            })
+        }),
         "sync_conflict" => Two(|db| {
             two(|field| {
                 db.insert_entry(&log(field, "x")).unwrap();
@@ -496,15 +522,6 @@ fn warn(db: &Db, id: &str, e: &Entry, local: &str, kind: &str) {
         VALUES (?1, ?2, ?3, ?4, '2026-10-01T00:00:00Z', 'local_validator', ?5)";
     let row = [id, e.hid.as_str(), e.slug.as_str(), local, kind];
     db.conn().execute(sql, row).unwrap();
-}
-
-/// Two entries, each with a stored integrity warning of `kind`.
-fn stored(db: &Db, kind: &str) -> [String; 2] {
-    two(|field| {
-        let e = log(field, "x");
-        db.insert_entry(&e).unwrap();
-        warn(db, field, &e, &serde_json::to_string(&e).unwrap(), kind);
-    })
 }
 
 /// Two sync notices of `kind`, labeled by their names.

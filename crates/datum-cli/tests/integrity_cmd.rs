@@ -457,3 +457,66 @@ fn pending_integrity_count_excludes_soft_deleted_trigger() {
         "deleting the trigger entry must drop the pending count"
     );
 }
+
+// ─── stored findings outlive their fix (da_awwi17n3) ────────────────────────
+
+/// The pending stored kinds `datum check` and every picture's red line
+/// read (`integrity::pending`).
+fn stored_kinds(db: &datum_core::db::Db) -> Vec<IntegrityKind> {
+    let found = datum_core::integrity::pending(db.conn(), None).unwrap();
+    found.stored.into_iter().map(|w| w.unwrap().kind).collect()
+}
+
+#[test]
+fn orphan_end_clears_when_the_start_is_backfilled() {
+    let db = fresh_db();
+    run_cli(&["end", "f", "-y", "-t", "11:00"], &db).unwrap();
+    assert_eq!(stored_kinds(&db), [IntegrityKind::OrphanEnd]);
+    run_cli(&["start", "f", "-y", "-t", "10:00"], &db).unwrap();
+    assert_eq!(stored_kinds(&db), []);
+}
+
+/// Two blocks on `f`, 10:00–11:00 then 10:30–11:30, the second filed as
+/// overlapping the first; their hids, oldest first.
+fn two_overlapping(db: &datum_core::db::Db) -> Vec<String> {
+    run_cli(&["start", "f", "60m", "-y", "-t", "11:00"], db).unwrap();
+    run_cli(&["start", "f", "60m", "-y", "-t", "11:30"], db).unwrap();
+    assert_eq!(stored_kinds(db), [IntegrityKind::Overlap]);
+    let mut es = datum_core::test_util::logged_entries(db, "f");
+    es.sort_by_key(|e| e.at.as_ref().unwrap().utc);
+    es.iter().map(|e| e.hid.to_string()).collect()
+}
+
+#[test]
+fn overlap_clears_when_the_second_written_is_deleted() {
+    let db = fresh_db();
+    let hids = two_overlapping(&db);
+    run_cli(&["del", &hids[1]], &db).unwrap();
+    assert_eq!(stored_kinds(&db), []);
+}
+
+#[test]
+fn overlap_clears_when_the_first_written_is_deleted() {
+    let db = fresh_db();
+    let hids = two_overlapping(&db);
+    run_cli(&["del", &hids[0]], &db).unwrap();
+    assert_eq!(stored_kinds(&db), []);
+}
+
+#[test]
+fn overlap_clears_when_one_is_retimed_apart() {
+    let db = fresh_db();
+    let hids = two_overlapping(&db);
+    run_cli(&["retime", &hids[0], "-y", "-t", "10:30"], &db).unwrap();
+    assert_eq!(stored_kinds(&db), []);
+}
+
+#[test]
+fn last_state_mismatch_clears_when_the_asserted_state_is_backfilled() {
+    let db = fresh_db();
+    run_cli(&["switch", "m", "a", "-y", "-t", "10:00"], &db).unwrap();
+    run_cli(&["switch", "m", "c", "-y", "-t", "12:00", "-l", "b"], &db).unwrap();
+    assert_eq!(stored_kinds(&db), [IntegrityKind::LastStateMismatch]);
+    run_cli(&["switch", "m", "b", "-y", "-t", "11:00"], &db).unwrap();
+    assert_eq!(stored_kinds(&db), []);
+}

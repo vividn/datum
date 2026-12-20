@@ -231,7 +231,7 @@ mod tests {
             (
                 "integrity",
                 1,
-                "b0a25e731fbcf943f0a2b5d597b25251f78e459f6916308b32ea80369e4dd5a1",
+                "88dc62eb063520d871a51575303866abdfeaf4271e538c7d53f60f2be7a7bd41",
             ),
             (
                 "integrity_finished",
