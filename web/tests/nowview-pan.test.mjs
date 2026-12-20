@@ -350,6 +350,104 @@ describe('a nowview pan stops at now, and a flick coasts', () => {
 		);
 	});
 
+	// da_gemjjxwg, vividn, 2026-12-20: «when scrolling the nowview around, the time pill should stay loked to
+	// it's time rather than panning with the view». The pill stands over the white line's head, mid-drag and
+	// at rest, says what it said, and leaves the picture with it and comes back. Relative and absolute alike.
+	for (const kind of ['relative', 'absolute'])
+		test(`the time pill, ${kind}, stays on its instant through a pan, leaves with it and comes back`, async () => {
+			await withApp(
+				async (app) => {
+					const { page } = app;
+					const box = await seeded(app);
+					await page.evaluate((abs) => {
+						const ten = { from: 'nowview' };
+						window.datum.cursor.point(abs ? { ...ten, at: new Date(Date.now() - 10 * 60_000) } : { ...ten, rel: 10 });
+					}, kind === 'absolute');
+					const pill = page.locator(`${PANE} .axis-pill`);
+					await pill.waitFor();
+					await app.idle();
+					const said = await pill.textContent();
+					/** The pill's middle less the head's, along time; null for either not drawn. */
+					const off = () =>
+						page.locator(PANE).evaluate((p) => {
+							const mid = (e) => (e ? ((r) => r.left + r.width / 2)(e.getBoundingClientRect()) : null);
+							const [a, h] = [mid(p.querySelector('.axis-pill')), mid(p.querySelector('svg.svg .cursor-head'))];
+							return a === null || h === null ? { a, h } : a - h;
+						});
+					const rest = await off();
+					assert.equal(typeof rest, 'number', `drawn at rest: ${JSON.stringify(rest)}`);
+					const y = box.y + box.height / 2;
+					const drag = async (from, by) => {
+						await page.mouse.move(from, y);
+						await page.mouse.down();
+						await page.mouse.move(from + by, y, { steps: 6 });
+						const mid = await off();
+						// Held still past the lift's speed window, so it lets go where it is, with no coast.
+						await page.waitForTimeout(100);
+						await page.mouse.up();
+						await app.idle();
+						return mid;
+					};
+					const near = (d, what) => assert.ok(typeof d === 'number' && Math.abs(d - rest) <= 1.5, `${what}: ${JSON.stringify(d)} against ${rest}`);
+					near(await drag(box.x + 40, 80), 'mid-drag');
+					near(await off(), 'let go');
+					assert.equal(await pill.textContent(), said);
+					// Ten minutes of a thirty-minute window and more: the line leaves the picture, the pill with it.
+					await drag(box.x + 40, box.width - 80);
+					assert.equal(await pill.count(), 0, 'the pill stayed when its time left the picture');
+					await drag(box.x + box.width - 40, -(box.width - 80));
+					await pill.waitFor();
+					near(await off(), 'panned back');
+					assert.equal(await pill.textContent(), said);
+					assert.deepEqual(app.errors, []);
+				},
+				{ ...DESKTOP, prepare: (context) => context.addInitScript(draft, soloNowview({ history: '30m' })) }
+			);
+		});
+
+	// And each of a range's two pills by its own edge (vremya on #2714): the time pill at the instant, the length's at the
+	// span's far end. A range ending 5 minutes back and starting 40 back, in a 30-minute window: at rest the instant is in
+	// view and the start is not; dragged half the window into the past, the other way round.
+	test('a range’s pills each come and go with their own edge through a pan', async () => {
+		await withApp(
+			async (app) => {
+				const { page } = app;
+				const box = await seeded(app);
+				await page.evaluate(() => window.datum.cursor.point({ at: new Date(Date.now() - 5 * 60_000), span: 35, from: 'nowview' }));
+				await page.locator(`${PANE} svg.svg .cursor-span`).waitFor({ state: 'attached' });
+				await app.idle();
+				/** Each pill shown, as its middle less its own edge along time: the head's middle, the span's lead. */
+				const shown = () =>
+					page.locator(PANE).evaluate((p) => {
+						const r = (sel) => p.querySelector(sel)?.getBoundingClientRect();
+						const [time, dur, head, span] = [r('.axis-pill:has(.pill.time)'), r('.axis-pill:has(.pill.dur)'), r('svg.svg .cursor-head'), r('svg.svg .cursor-span')];
+						return {
+							time: time && head ? time.left + time.width / 2 - (head.left + head.width / 2) : null,
+							dur: dur && span ? dur.left + dur.width / 2 - span.left : null
+						};
+					});
+				const rest = await shown();
+				assert.equal(typeof rest.time, 'number', `the time pill at rest: ${JSON.stringify(rest)}`);
+				assert.equal(rest.dur, null, 'the length pill stood for a start out of the window');
+				const y = box.y + box.height / 2;
+				await page.mouse.move(box.x + 40, y);
+				await page.mouse.down();
+				await page.mouse.move(box.x + 40 + box.width / 2, y, { steps: 6 });
+				const mid = await shown();
+				await page.waitForTimeout(100);
+				await page.mouse.up();
+				await app.idle();
+				for (const [when, at] of [['mid-drag', mid], ['let go', await shown()]]) {
+					assert.equal(at.time, null, `${when}: the time pill stayed for an instant out of the window`);
+					assert.equal(typeof at.dur, 'number', `${when}: no length pill for a start in view: ${JSON.stringify(at)}`);
+				}
+				assert.ok(Math.abs(mid.dur) <= 1.5 + Math.abs((await shown()).dur), `the length pill left its edge mid-drag: ${mid.dur}`);
+				assert.deepEqual(app.errors, []);
+			},
+			{ ...DESKTOP, prepare: (context) => context.addInitScript(draft, soloNowview({ history: '30m' })) }
+		);
+	});
+
 	test('a drag toward the future stops at now, elastically, and springs back to it', async () => {
 		await withApp(
 			async (app) => {

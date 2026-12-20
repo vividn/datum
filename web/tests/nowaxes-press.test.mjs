@@ -66,11 +66,10 @@ bothWays((vertical) => {
 			};
 			await finger(page, at(ten));
 			await lengthIs('10m');
-			await finger(page, at(ten), at(quarter));
-			await lengthIs('25m');
 			await page.locator(`${NOWVIEW} svg.svg .cursor-span`).waitFor({ state: 'attached' });
 			await app.idle();
-			// Each pill on its axis's strip: the length on the relative one.
+			// Each pill on its axis's strip: the length on the relative one. Read at ten minutes, whose start is in the
+			// window: a length whose start is not draws no pill (da_gemjjxwg).
 			const across = await page.locator(`${NOWVIEW} .axis-pill`).evaluateAll(
 				(els, y) =>
 					els.map((e) => {
@@ -82,6 +81,8 @@ bothWays((vertical) => {
 			const of = Object.fromEntries(across);
 			assert.ok(Math.abs(of.dur - g.relRow) <= 2, `the length pill is at ${of.dur}, the relative axis at ${g.relRow}`);
 			assert.ok(Math.abs(of.time - g.absRow) <= 2, `the time pill is at ${of.time}, the clock axis at ${g.absRow}`);
+			await finger(page, at(ten), at(quarter));
+			await lengthIs('25m');
 		});
 	});
 

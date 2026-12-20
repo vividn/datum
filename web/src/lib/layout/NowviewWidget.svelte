@@ -2055,8 +2055,10 @@
 	/** How fast the band closes on the window: what is left goes by e each LAG_MS, and a slow frame as two of 16 ms, so it leaps no further. */
 	const LAG_MS = 60;
 	const lagPx = $derived(lag && axis ? -lag / msPerPx(axis) : 0);
-	/** The band's lag when the pills were placed, which their drawn marks were slid by: they go the rest of it with the band. */
-	let pillsLag = $state(0);
+	/** The band's slide when the pills were placed, which their drawn marks were slid by: they go the rest of it with the band, a pan's too (da_gemjjxwg). */
+	let pillsSlid = $state(0);
+	/** Where each pill's own line stood along time when the pills were placed, unclamped: the picture is drawn past the window, and a pill held onto the band for a line beyond it would name a time not shown. */
+	let pillsLine = $state.raw<{ time: number | null; dur: number | null }>({ time: null, dur: null });
 
 	/** Leave the band `by` ms more behind the window, to glide after it: a step's move, the lag outstanding going on as it was. At once under `prefers-reduced-motion`. */
 	function trail(by: number): void {
@@ -2250,10 +2252,11 @@
 		const spot = (at: number | null, strip: number | null | undefined): Spot =>
 			at === null || strip == null ? null : vertical ? { x: strip, y: at } : { x: at, y: strip };
 		// The length is relative, so on the relative axis whatever its time is (da-f4sto).
-		pillsLag = lagPx;
+		pillsSlid = rest + panned + lagPx;
+		pillsLine = { time: centreOf('svg.svg .cursor-head'), dur: leadOf('svg.svg .cursor-span') };
 		spots = {
-			time: spot(held(centreOf('svg.svg .cursor-head'), '.nowview-pills .pill.time'), $pointed?.rel !== undefined ? relStrip : absStrip),
-			dur: spot(held(leadOf('svg.svg .cursor-span'), '.nowview-pills .pill.dur'), relStrip)
+			time: spot(held(pillsLine.time, '.nowview-pills .pill.time'), $pointed?.rel !== undefined ? relStrip : absStrip),
+			dur: spot(held(pillsLine.dur, '.nowview-pills .pill.dur'), relStrip)
 		};
 		// The «now» under the strip, or, with none drawn, the axis's row and
 		// the side of the window now lies on (da-dv45l).
@@ -3087,9 +3090,12 @@
 		<div class="nowview-pills" aria-label="selection" data-pans={pans}>
 			{#each axisPills as pill (pill.id)}
 				{@const at = pill.id === SPAN_ID ? spots.dur : spots.time}
-				{#if at}
+				{@const line = (pill.id === SPAN_ID ? pillsLine.dur : pillsLine.time) ?? NaN}
+				{@const by = rest + panned + lagPx - pillsSlid}
+				<!-- Its own line out of the window, by a slide or as drawn, takes it away. -->
+				{#if at && line + by >= Math.min(...edges) - 1 && line + by <= Math.max(...edges) + 1}
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
-					<span class="axis-pill" style:left="{at.x + (vertical ? 0 : lagPx - pillsLag)}px" style:top="{at.y + (vertical ? lagPx - pillsLag : 0)}px" onpointerdown={(e) => onPillDown(e, pill.id)}
+					<span class="axis-pill" style:left="{at.x + (vertical ? 0 : by)}px" style:top="{at.y + (vertical ? by : 0)}px" onpointerdown={(e) => onPillDown(e, pill.id)}
 						><span inert><Pill {pill} /></span></span
 					>
 				{/if}
