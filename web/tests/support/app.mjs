@@ -1730,6 +1730,11 @@ function app(page, errors, query, clean, internal) {
 		 * goes to `__datumStandby` instead: it is no picture the pane asked
 		 * to show, and a test reading the last nowview asked as the window's
 		 * would read it.
+		 *
+		 * The page's own `follow-zone`, asked once as it loads (`followZone`,
+		 * #lib/layout/engine.ts), is no one's: it waits for the tree, `ready`
+		 * and three frames, so a loaded runner starts it after a test's first
+		 * `idle()`, and it read as the line typed (da_adxt33cs).
 		 */
 		async spyOnRunner() {
 			await page.evaluate(async () => {
@@ -1748,7 +1753,7 @@ function app(page, errors, query, clean, internal) {
 				window.__datumSeen = [];
 				window.__datumStandby = [];
 				const previous = window.datum.setRunner((argv, ...rest) => {
-					(String(rest[2]).endsWith(':standby') ? window.__datumStandby : window.__datumSeen).push(argv);
+					if (argv[0] !== 'follow-zone') (String(rest[2]).endsWith(':standby') ? window.__datumStandby : window.__datumSeen).push(argv);
 					return previous(argv, ...rest);
 				});
 			});
