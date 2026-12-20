@@ -14,6 +14,7 @@ import {
 import { buildId } from './scripts/build-id.mjs';
 import { CSP, cspText } from './scripts/csp.mjs';
 import { kitsIndex, repoKits } from './scripts/kits.mjs';
+import { LEVERS } from './scripts/levers.mjs';
 
 /**
  * What is actually running, injected at build time: `<major>.<minor>.<height>-beta` and
@@ -206,6 +207,16 @@ function repoKitFiles(): Plugin {
 	};
 }
 
+/** A test build's record that it reads the levers, which test.mjs checks before it runs (da_1tt0reyh). */
+function leversRecord(): Plugin {
+	return {
+		name: 'datum-test-levers',
+		generateBundle() {
+			if (this.environment.name === 'client' && process.env.DATUM_TEST_LEVERS === '1') this.emitFile({ type: 'asset', fileName: LEVERS, source: '1\n' });
+		}
+	};
+}
+
 export default defineConfig({
 	define: {
 		__DATUM_VERSION__: JSON.stringify(build.version),
@@ -244,7 +255,8 @@ export default defineConfig({
 		crossOriginIsolation(),
 		contentSecurityPolicy(),
 		workerPrecache(),
-		repoKitFiles()
+		repoKitFiles(),
+		leversRecord()
 	],
 	// The web test map's instrumented run (da-e0gtq) reads its coverage back
 	// to source files through these; nothing else builds them.

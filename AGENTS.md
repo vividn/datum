@@ -1191,7 +1191,8 @@ line to `$TMPDIR/datum-gates.log`. So run the gate, `--full` if you need the who
 suite, rather than `pnpm test` with `DATUM_TEST_CONCURRENCY` pinned, which that log
 never sees.
 `node web/scripts/test.mjs` runs against the build already in `web/build`; `pnpm test` (and the gate) builds first, so
-after a `web/src/` edit run one of those, or `pnpm run build`, before `test.mjs`.
+after a `web/src/` edit run one of those, or `DATUM_TEST_LEVERS=1 pnpm run build`, before `test.mjs`, which refuses a
+build made without the levers (da_1tt0reyh).
 Run one web run at a time in a worktree: the gate and a `pnpm test` beside it both build into
 `web/.svelte-kit/output`, and each fails the other's build.
 

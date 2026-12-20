@@ -169,7 +169,10 @@ const suite = (files, flakes, extra = {}) => {
 	mkdirSync(join(dir, 'tests'));
 	for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, 'tests', name), body);
 	writeFileSync(join(dir, 'known-flakes.txt'), flakes);
-	const env = { ...process.env, DATUM_KNOWN_FLAKES: join(dir, 'known-flakes.txt'), DATUM_TEST_CONCURRENCY: '1', ...extra };
+	// A build with the test levers, as `pnpm test`'s, unless `extra` names another.
+	mkdirSync(join(dir, 'kit', 'output', 'client'), { recursive: true });
+	writeFileSync(join(dir, 'kit', 'output', 'client', 'test-levers'), '1\n');
+	const env = { ...process.env, DATUM_KNOWN_FLAKES: join(dir, 'known-flakes.txt'), DATUM_TEST_CONCURRENCY: '1', DATUM_KIT_OUT: join(dir, 'kit'), ...extra };
 	delete env.NODE_TEST_CONTEXT; // or the child reports to this runner instead of running
 	// The run this file is in sets its own: testmap.yml's `DATUM_TEST_BAIL=0` ran
 	// last.test.mjs past the three (da-c8ypa), and its `DATUM_TEST_RECORD=1`
@@ -179,6 +182,23 @@ const suite = (files, flakes, extra = {}) => {
 	rmSync(dir, { recursive: true, force: true });
 	return { code: r.status, out: r.stdout + r.stderr };
 };
+
+// da_1tt0reyh: after a plain `pnpm run build` a dozen tests failed for no reason
+// of their own, and the sync tests sent PUTs to the production pkarr relays.
+test('a build made without the test levers runs no test', () => {
+	const ran = `import test from 'node:test';\ntest('ran', () => {});\n`;
+	const plain = mkdtempSync(join(tmpdir(), 'datum-plain-'));
+	mkdirSync(join(plain, 'output', 'client'), { recursive: true });
+	const { code, out } = suite({ 'a.test.mjs': ran }, '', { DATUM_KIT_OUT: plain });
+	rmSync(plain, { recursive: true, force: true });
+	assert.equal(code, 1, out);
+	assert.match(out, /DATUM_TEST_LEVERS=1 pnpm run build/);
+	assert.doesNotMatch(out, /a\.test\.mjs/);
+	// The same file, in a build with them, runs.
+	const levers = suite({ 'a.test.mjs': ran }, '');
+	assert.equal(levers.code, 0, levers.out);
+	assert.match(levers.out, /a\.test\.mjs/);
+});
 
 // quartz's run held a can six hours (da-cvd7y): `after(stopApp)` timed out
 // with Chromium and the server open, and nothing ended the file's process.

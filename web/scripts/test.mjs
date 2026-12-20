@@ -139,6 +139,17 @@ import { run } from 'node:test';
 import { spec as Spec, tap } from 'node:test/reporters';
 import { claim, filesAtOnce } from './concurrency.mjs';
 import { parseShard, shardFiles } from './shard.mjs';
+import { noLevers } from './levers.mjs';
+
+// NO TEST RUNS AGAINST A PRODUCTION BUILD (da_1tt0reyh): the one `vite preview`
+// serves must have been built with the test levers, as `pnpm test`'s is.
+// DATUM_KIT_OUT is the vite config's, and so the preview's.
+const kitOut = resolve(fileURLToPath(new URL('..', import.meta.url)), process.env.DATUM_KIT_OUT ?? '.svelte-kit');
+const refused = noLevers(join(kitOut, 'output', 'client'));
+if (refused) {
+	console.error(refused);
+	process.exit(1);
+}
 
 // On Linux the run is a child of scripts/reap.py, which reaps what the files
 // orphan and ends what the run leaves (da_iy6sxy2g): in a CI job container
