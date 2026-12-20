@@ -52,9 +52,10 @@ const apart = (earlier, later) => (seconds(later) - seconds(earlier) + 86400) % 
  * "underneath the logo … nice and bright", lined up with the input row.
  */
 /**
- * The CLOCK, under the brand in the root bar since da_i6mpb36b — not an entry's `.stamp`.
+ * The CLOCK, before the ❯ on a wide screen and on the root bar's top line on a phone (da_3ly03xq7) — not an entry's `.stamp`.
  */
-const promptClock = (page) => page.locator('.root-bar .stamp').innerText();
+const CLOCK = ':is(.root-bar, .prompt-bar .section.input) > .stamp';
+const promptClock = (page) => page.locator(CLOCK).innerText();
 
 /** Every scrollback stamp, oldest first. */
 const stamps = (page) => page.locator('.cli .frame > .stamp').allInnerTexts();
@@ -66,7 +67,7 @@ const brightness = (css) => {
 };
 
 describe("the CLI widget's prompt, the bottom bar's", () => {
-	test('has a clock, under the logo in the root bar, that counts up', async () => {
+	test('has a clock that counts up', async () => {
 		// The 12-hour reader again (da-6o81): a clock is exactly the thing
 		// that goes locale-shaped when nobody pins the locale in the test.
 		await withApp(
@@ -74,16 +75,9 @@ describe("the CLI widget's prompt, the bottom bar's", () => {
 				const first = await promptClock(page);
 				assert.match(first, HHMMSS, 'the prompt clock is not datum 24-hour HH:MM:SS');
 
-				// Under the brand, in the root bar's seat (da_i6mpb36b).
-				const seen = await page.evaluate(() => {
-					const box = (s) => document.querySelector(s).getBoundingClientRect();
-					return { clockTop: box('.root-bar .stamp').top, brandBottom: box('.root-bar .brand').bottom };
-				});
-				assert.ok(seen.clockTop >= seen.brandBottom - 1, 'the clock is not under the logo');
-
 				await page.waitForFunction(
-					(was) => document.querySelector('.root-bar .stamp')?.innerText !== was,
-					first
+					([clock, was]) => document.querySelector(clock)?.innerText !== was,
+					[CLOCK, first]
 				);
 				const second = await promptClock(page);
 				assert.match(second, HHMMSS);

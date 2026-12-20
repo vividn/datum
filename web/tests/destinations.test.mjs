@@ -12,21 +12,46 @@ import { until } from './support/until.mjs';
 before(startApp);
 after(stopApp);
 
-/** The bar's six places in the order drawn, each its word (an empty place «Choose»), and where the brand's seat stands among them. */
+/** The bar's places in the order drawn, each its word (an empty place «Choose»). */
 const bar = (page) =>
 	page.locator('nav.root-bar').evaluate((nav) => {
-		const cells = [...nav.querySelectorAll('.tab, .seat')].sort((a, b) => {
+		const cells = [...nav.querySelectorAll('.tab')].sort((a, b) => {
 			const [p, q] = [a.getBoundingClientRect(), b.getBoundingClientRect()];
 			return p.top - q.top || p.left - q.left;
 		});
-		return cells.map((c) => (c.classList.contains('seat') ? 'BRAND' : c.querySelector('.word')?.textContent.replace('•', '').trim()));
+		return cells.map((c) => c.querySelector('.word')?.textContent.replace('•', '').trim());
 	});
+
+/**
+ * Where the brand stands (da_3ly03xq7): on a phone a quarter of the bar at its very foot, centred, over the inner
+ * corners of the third and fourth tabs alone, below their words; down the rail under its last tab.
+ */
+async function brandPlaced(page, rail) {
+	const got = await page.locator('nav.root-bar').evaluate((nav) => {
+		const box = (e) => e.getBoundingClientRect();
+		const tabs = [...nav.querySelectorAll('.tab')].map(box).sort((a, b) => a.top - b.top || a.left - b.left);
+		const face = (t) => [t.querySelector('.word'), t.querySelector('.icon')].find((e) => e?.offsetParent) ?? t;
+		const words = [...nav.querySelectorAll('.tab')].sort((a, b) => box(a).top - box(b).top || box(a).left - box(b).left).map(face).map(box);
+		return { nav: box(nav), brand: box(nav.querySelector('.brand-block')), tabs, words };
+	});
+	const { nav, brand, tabs } = got;
+	const over = tabs.map((t, i) => (t.left < brand.right && t.right > brand.left && t.top < brand.bottom && t.bottom > brand.top ? i : -1)).filter((i) => i >= 0);
+	if (rail) {
+		assert.ok(brand.top >= tabs.at(-1).bottom - 1, `the brand at ${brand.top} is not under the last tab at ${tabs.at(-1).bottom}`);
+		return;
+	}
+	assert.ok(Math.abs(brand.left + brand.right - nav.left - nav.right) <= 2, `the brand ${brand.left}–${brand.right} is not centred on ${nav.left}–${nav.right}`);
+	assert.ok(Math.abs(brand.bottom - nav.bottom) <= 2, `the brand ends at ${brand.bottom}, the bar at ${nav.bottom}`);
+	assert.ok(Math.abs(brand.width / nav.width - 0.25) < 0.03, `the brand is ${brand.width} of ${nav.width}`);
+	assert.deepEqual(over, [2, 3], 'the brand is not in a notch of the middle two');
+	for (const i of over) assert.ok(got.words[i].bottom <= brand.top + 1, `tab ${i}'s face runs under the brand`);
+}
 
 const openList = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('datum.layout.root.v1') ?? 'null')?.names);
 
 const FIRST = ['Home', 'Fields', 'Collect', 'Analyze', 'Sync', 'Choose'];
 
-// da_i6mpb36b: six tabs, the brand between the third and the fourth on a phone and atop the rail, no More.
+// da_i6mpb36b: six tabs, no More; da_3ly03xq7: the brand under the middle two on a phone, at the rail's foot.
 for (const [width, rail] of [
 	[375, false],
 	[600, false],
@@ -37,9 +62,9 @@ for (const [width, rail] of [
 			async ({ page }) => {
 				await page.locator('nav.root-bar[aria-busy="false"]').waitFor();
 				const words = FIRST.slice();
-				const expected = rail ? ['BRAND', ...words] : [...words.slice(0, 3), 'BRAND', ...words.slice(3)];
-				await until(() => bar(page), (b) => b.length === 7);
-				assert.deepEqual(await bar(page), expected);
+				await until(() => bar(page), (b) => b.length === 6);
+				assert.deepEqual(await bar(page), words);
+				await brandPlaced(page, rail);
 				assert.equal(await page.locator('nav.root-bar .more').count(), 0, 'no More');
 				assert.equal(await page.locator('.prompt-bar [aria-label^="database:"]').count(), 0, 'the brand left the input bar');
 				assert.equal(await page.locator('nav.root-bar [aria-label^="database:"]').count(), 1, 'the brand is on the bar');
@@ -189,7 +214,7 @@ test('how many show is by the room: the rail shows every one that fits, a resize
 				await until(() => shownTabs(page), (t) => t.length === 6);
 				assert.equal((await shownTabs(page)).length % 2, 0);
 				assert.deepEqual(await shownTabs(page), [...all.slice(0, 5), 'backups'], 'five, and the one in front in the slot');
-				assert.equal((await bar(page)).indexOf('BRAND'), 3, 'the brand is not in the middle');
+				await brandPlaced(page, false);
 			}
 			await page.getByRole('button', { name: 'choose the last tab' }).click();
 			for (const name of ['dayview', 'cli', 'docs']) await page.getByRole('menuitem', { name, exact: true }).waitFor();

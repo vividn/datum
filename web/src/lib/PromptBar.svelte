@@ -19,10 +19,10 @@
 	output took the collect tab's command pane's room (da-mwp4m,
 	defaults.ts), and is one strip entry tall (da-7xp82, routes/+layout.svelte).
 
-	- the INPUT section is ONE ROW — the `❯` and the box with its pills
-	  (Prompt.svelte), and nothing else. The mark and the clock moved to the
-	  root bar's middle (da_i6mpb36b, RootBar.svelte), and the box has their
-	  width back.
+	- the INPUT section is ONE ROW — on a wide screen the clock, then the `❯`
+	  and the box with its pills (Prompt.svelte), and nothing else. The mark
+	  moved to the root bar (da_i6mpb36b, RootBar.svelte), and on a phone the
+	  clock too, onto the line over the tabs (da_3ly03xq7).
 	- the OUTPUT section is THE HISTORY'S LAST ROWS, side by side in one
 	  strip the full width of the bar that scrolls sideways (da-qua5g): the
 	  newest at the right end, a command a group, drawn with the same
@@ -113,8 +113,13 @@
 	import { tabWord } from '#lib/tabWord.ts';
 	import Runs from '#lib/Runs.svelte';
 	import Prompt from '#lib/Prompt.svelte';
+	import { MediaQuery } from 'svelte/reactivity';
+	import { clockSecondsLabel, now } from '#lib/clock.ts';
+	import { PHONE_WIDTH } from '#lib/layout/defaults.ts';
 	import { MOVED_SENTENCE, isDegraded, move, storage, storageSentence } from '#lib/storageState.ts';
 
+	/** A wide screen, where the destinations are a rail and the clock stands before the `❯` (RootBar.svelte). */
+	const wide = new MediaQuery(`(min-width: ${PHONE_WIDTH + 1}px)`);
 	let field: HTMLElement;
 
 	$effect.pre(() => {
@@ -526,6 +531,12 @@
 	{/if}
 
 	<div class="section input">
+		{#if wide.current}
+			<!-- The clock, before the `❯` on a wide screen (da_3ly03xq7); a phone's is on the root bar's top line. -->
+			<span class="stamp"
+				><span class="clock">{clockSecondsLabel($now).slice(0, 5)}<span class="seconds">{clockSecondsLabel($now).slice(5)}</span></span></span
+			>
+		{/if}
 		<!-- The ACTION strip lives INSIDE this block, so it begins exactly at
 		     the `❯` — vividn, 2026-09-18: "put them still in bottom part like
 		     this, but over by the >. Over on the right side they are hidden."
@@ -782,6 +793,15 @@
 			gap: 0.3rem;
 			padding-inline: 0;
 		}
+	}
+
+	.stamp {
+		flex: none;
+		color: var(--ink-bright);
+		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		font-size: 1.05rem;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
 	}
 
 	/* The one seam that still wants air: what is typed, away from the clock. */

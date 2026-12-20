@@ -2,7 +2,7 @@
 	THE DATABASES IN THE BAR'S PLACES (da_mrpfl0fl). vividn, 2026-12-19: «If you click on that then a db selector pops
 	up, with dbs listed instead of the pages … each db has a logo and a color, and that makes it easy to select», and
 	«keeping the grid positioning when you open the database selector is a good idea». The brand's ▴ (#lib/Brand.svelte)
-	puts these where the tabs stand, the brand's seat kept, and a second press puts the tabs back.
+	puts these where the tabs stand, the brand kept, and a second press puts the tabs back.
 
 	Each database is its LOGO: its name in the brand's face, in the accent `colorOf` gives it (the formula of
 	app.css's `--accent`), the page's own marked. The last place is «⋯»: what the logo's menu held, every database

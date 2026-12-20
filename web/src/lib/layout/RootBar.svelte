@@ -12,9 +12,8 @@
 	button, has a 1/3 section top with ... on it, that let's you easily select which tab goes on the 6 button.
 	Similarly, if something else opens a tab (like docs) it appears here as the 6th button», and later: «maybe
 	leaving the number dynamic based on screen size is a good idea in general»). The tabs are one ordered list, and
-	the bar shows its first `places`: on a phone `BAR_TABS`, half, the seat (the database's name over the clock), half;
-	on a wide screen the rail, the seat at its top («the tab bar goes over to the left. Let's put the logo and time at
-	the top above the tabs»), as many as fit. The last place is a SLOT: its «…» opens the chooser of every layout not
+	the bar shows its first `places`: on a phone `BAR_TABS`, the third and fourth meeting in the middle; on a wide screen
+	the rail, as many as fit. The last place is a SLOT: its «…» opens the chooser of every layout not
 	on the bar, the list's own past it first, and «+ New layout», and a pick replaces it; whatever opens a layout from
 	elsewhere lands there too (`swapIn`, shell.ts). A resize changes only how many show. A bar short of its places
 	draws each place left as the chooser. Where they are too narrow for words, each is its icon alone («drop to just
@@ -92,10 +91,10 @@
 	 * seven letters («Collect», «Analyze») is 42px at the bar's type, in its 43px; under 368px it no longer fits whole.
 	 */
 	const narrow = new MediaQuery('(max-width: 367px)');
-	/** Half the bottom bar's places, either side of the brand: the count is even there (da_i6mpb36b). */
+	/** Half the bottom bar's places: the count is even there (da_i6mpb36b), and the two either side of it are notched. */
 	const HALF = BAR_TABS / 2;
-	/** Where place `p` stands: down the rail under the brand, or along the bar with the brand in its middle. */
-	const area = (p: number) => (wide.current ? `${p + 2} / 1` : `1 / ${p < HALF ? p + 1 : p + 2}`);
+	/** Where place `p` stands: row `p + 1` down the rail, or column `p + 1` along the bar. */
+	const area = (p: number) => (wide.current ? `${p + 1} / 1` : `1 / ${p + 1}`);
 
 	/** The root's `Split`: an arrow is a side of the whole layout (`addEdge`). */
 	const SIDE: Record<Toward, BarEdge> = { left: 'left', right: 'right', up: 'top', down: 'bottom' };
@@ -115,15 +114,14 @@
 		if ($editing) picking.set(false);
 	});
 	let nav: HTMLElement | null = $state(null);
-	/** Down the rail: its height, less the seat, in tabs (3.25rem and the 2px gap), the slot a rem taller (the CSS below). */
+	/** Down the rail: its height, less its padding (which holds the brand at its foot), in tabs (3.25rem and the 2px gap), the slot a rem taller (the CSS below). */
 	$effect(() => {
 		if (!wide.current || !nav) return;
 		const el = nav;
 		const measure = () => {
 			const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
 			const style = getComputedStyle(el);
-			const seatEl = el.querySelector<HTMLElement>('.seat');
-			const free = el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - (seatEl ? seatEl.offsetHeight + parseFloat(getComputedStyle(seatEl).marginBottom) : 0);
+			const free = el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
 			fits = Math.max(1, Math.floor((free - rem + 2) / (3.25 * rem + 2)));
 		};
 		const watch = new ResizeObserver(measure);
@@ -140,8 +138,8 @@
 		if (a >= places && tabs[a]) on[places - 1] = { tab: tabs[a], i: a };
 		return on;
 	});
-	/** A place's classes: the two either side of the brand, and the slot. */
-	const seat = (p: number) => [!wide.current && p === HALF - 1 ? 'bay-start' : '', !wide.current && p === HALF ? 'bay-end' : '', p === places - 1 ? 'slot' : ''].filter(Boolean).join(' ');
+	/** A place's classes: the two notched over the brand, and the slot. */
+	const seat = (p: number) => [!wide.current && (p === HALF - 1 || p === HALF) ? 'notch' : '', p === places - 1 ? 'slot' : ''].filter(Boolean).join(' ');
 	const active = $derived(tabs[$layout.root.active] as Tab | undefined);
 	const name = $derived(active?.layout);
 	/** The acts work on THIS COPY of the layout (da-crp5): its tab id, not its name. */
@@ -581,20 +579,19 @@
 	aria-label="layouts"
 	data-layout-mode={$editing ? '' : undefined}
 >
-	<!-- THE BRAND'S SEAT (da_i6mpb36b): the database's name over the clock, between the third tab and the fourth,
-	     at the rail's top on a wide screen. vividn, 2026-12-19: «moving the "datum" db selector and clock down
-	     into the tab bar on the bottom. In the center … maybe even a little embelishment, since this is the log»:
-	     a ruler of ticks under the clock, as a day's axis has. -->
-	<div class="seat" style:grid-area={wide.current ? '1 / 1' : '1 / 4'}>
-		<div class="brand-block"><Brand /></div>
+	<!-- THE BRAND (da_3ly03xq7, vividn, 2026-12-20): «move the "datum" to the very bottom, make sure it is centered
+	     (including its <little up arrow>)», a quarter of the bar, in a notch of the two tabs either side; at the
+	     rail's foot on a wide screen. On a phone the clock sits on the line over the bar («actually put it on the
+	     line separating the tab bar and the input bar»), and on a wide screen before the prompt's `❯` (PromptBar). -->
+	<div class="brand-block"><Brand /></div>
+	{#if !wide.current}
 		<!-- Live, not restored: this one is the clock, its seconds in a span of the one label, so a copy reads one time. -->
 		<span class="stamp"
 			><span class="clock">{clockSecondsLabel($now).slice(0, 5)}<span class="seconds">{clockSecondsLabel($now).slice(5)}</span></span></span
 		>
-		<span class="ruler" aria-hidden="true"></span>
-	</div>
+	{/if}
 	{#if $picking}
-		<!-- The brand's ▴ (da_mrpfl0fl): the databases in the tabs' places, the seat kept. -->
+		<!-- The brand's ▴ (da_mrpfl0fl): the databases in the tabs' places, the brand kept. -->
 		<DbPicker {places} {area} {seat} />
 	{:else}
 	<!-- A hold on the OPEN tab, let go where it was, or its context menu —
@@ -790,14 +787,14 @@
 	}
 
 	/* The destinations: a bar at the foot of a phone, under the input bar, and a rail down a wide
-	   screen's left. `grid-area` places it in the shell (routes/+layout.svelte). Six tabs on a grid, the brand's
-	   seat between the third and the fourth, or atop the rail (da_i6mpb36b); each tab places itself (`area`). */
+	   screen's left. `grid-area` places it in the shell (routes/+layout.svelte). Six tabs on a grid, the brand
+	   under the middle two, or at the rail's foot (da_3ly03xq7); each tab places itself (`area`). */
 	.root-bar {
 		grid-area: rail;
 		position: relative;
 		display: grid;
-		/* `BAR_TABS` (shell.ts), half either side of the seat: change the two together. */
-		grid-template-columns: repeat(3, minmax(0, 1fr)) auto repeat(3, minmax(0, 1fr));
+		/* `BAR_TABS` (shell.ts): change the two together. */
+		grid-template-columns: repeat(6, minmax(0, 1fr));
 		align-items: stretch;
 		gap: 2px;
 		min-width: 0;
@@ -811,7 +808,7 @@
 		grid-template-columns: 4.75rem;
 		grid-auto-rows: max-content;
 		align-content: start;
-		padding: 4px 2px;
+		padding: 4px 2px calc(4px + var(--brand-room));
 		border-top: none;
 		border-right: 1px solid var(--rule);
 	}
@@ -924,73 +921,58 @@
 		block-size: 4.25rem;
 	}
 
-	/* THE SEAT: the name over the clock, in a rounded field of its own that the tabs either side curve away
-	   from, and under the clock a ruler of ticks, a day's axis in little. */
-	.seat {
-		position: relative;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		gap: 2px;
-		inline-size: 4.4rem;
-		margin-inline: 2px;
-		padding: 4px 4px 8px;
-		background: color-mix(in srgb, var(--accent) 7%, var(--ground));
-		border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--rule));
-		border-radius: 18px;
+	/* THE BRAND: a quarter of the bar at its very bottom, centred with its triangle, on the bar's ground, so the
+	   two tabs over it lose a notch from their inner lower corners and nothing else (da_3ly03xq7). Their icon and
+	   word rise clear of it. */
+	.root-bar {
+		--brand-room: 1.6rem;
 	}
 
-	.rail .seat {
-		inline-size: auto;
-		margin: 0 0 6px;
-		padding-block: 6px 10px;
-		border-radius: 12px;
-	}
-
-	/* The tabs beside it round their facing corners the more, so the seat stands in a bay. */
-	.root-bar :global(.bay-start) {
-		border-start-end-radius: 22px;
-		border-end-end-radius: 22px;
-	}
-
-	.root-bar :global(.bay-end) {
-		border-start-start-radius: 22px;
-		border-end-start-radius: 22px;
-	}
-
-	/* A size container: the database's name, whatever its length, is fitted into it (Brand.svelte). */
 	.brand-block {
+		position: absolute;
+		z-index: 2;
+		inset-block-end: 0;
+		inset-inline-start: 50%;
+		translate: -50%;
 		display: flex;
 		justify-content: center;
-		inline-size: 100%;
-		min-width: 0;
-		line-height: 1.1;
+		box-sizing: border-box;
+		inline-size: 25%;
+		block-size: var(--brand-room);
+		padding: 2px 0.9em 0;
+		background: var(--ground);
+		border-radius: 10px 10px 0 0;
+		/* A size container: the database's name, whatever its length, is fitted into it (Brand.svelte). */
 		container-type: inline-size;
 	}
 
+	.rail .brand-block {
+		inline-size: auto;
+		inset-inline: 2px;
+		translate: none;
+		inset-block-end: 4px;
+	}
+
+	.root-bar :global(.notch) {
+		padding-block-end: var(--brand-room);
+	}
+
+	/* On the line between the input bar and the tabs, over both, bigger; its seconds not dimmed. */
 	.stamp {
+		position: absolute;
+		z-index: 3;
+		inset-block-start: 0;
+		inset-inline-start: 50%;
+		translate: -50% -50%;
+		padding: 0 0.4em;
+		background: var(--ground);
+		border-radius: 6px;
 		color: var(--ink-bright);
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-		font-size: 0.75rem;
-		line-height: 1.1;
+		font-size: 1.05rem;
+		line-height: 1.2;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
-	}
-
-	.seconds {
-		color: var(--muted);
-	}
-
-	.ruler {
-		position: absolute;
-		inset-inline: 14px;
-		inset-block-end: 4px;
-		block-size: 4px;
-		background:
-			linear-gradient(var(--accent), var(--accent)) center / 1px 100% no-repeat,
-			repeating-linear-gradient(90deg, color-mix(in srgb, var(--accent) 55%, transparent) 0 1px, transparent 1px 6px) bottom / 100% 50% no-repeat;
-		opacity: 0.8;
 	}
 
 	/* A tab being dragged (da-w19ny) rides over the others, and the tab it

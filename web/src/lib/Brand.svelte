@@ -116,11 +116,8 @@
 		   "Increase the size of the db/logo, you can sacrifice the margin in
 		   between it and the clock more."
 
-		   No `+ 0.8` for the arrow any more: it is out of the flow below, so
-		   the name has the whole block and ends where the block ends — which
-		   is what puts it beside the clock rather than an arrow's width short
-		   of it. */
-		font-size: clamp(0.85rem, 100cqi / (var(--len) * 0.46), 1.5rem);
+		   The `+ 0.8` is the triangle's em, in the flow after the name. */
+		font-size: clamp(0.85rem, 100cqi / (var(--len) * 0.46 + 0.8), 1.5rem);
 		line-height: 1;
 		letter-spacing: 0.02em;
 	}
@@ -144,14 +141,11 @@
 	}
 
 	/* The triangle: generated content with an empty alternative (`/ ''`), so it is neither in the name's text nor in
-	   the button's label. In a monospace face on purpose: Gemunu Libre's latin subset has no `▴` (measured). OUT OF
-	   THE FLOW, so it reserves no width and the name keeps the whole block; it hangs just past the name. Always drawn
+	   the button's label. In a monospace face on purpose: Gemunu Libre's latin subset has no `▴` (measured). In the
+	   flow, outside the cut name, so the name and its triangle centre as one (da_3ly03xq7). Always drawn
 	   (da_mrpfl0fl), up to open the picker, down while it is open. */
 	.brand::after {
-		position: absolute;
-		left: 100%;
-		top: 50%;
-		transform: translateY(-50%);
+		flex: none;
 		content: '\25B4' / '';
 		margin-left: 0.15em;
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -169,9 +163,5 @@
 		padding: 0.1em 0.3em;
 		border: 1px solid var(--accent);
 		border-radius: 0.2em;
-	}
-	.big .brand::after {
-		position: static;
-		transform: none;
 	}
 </style>

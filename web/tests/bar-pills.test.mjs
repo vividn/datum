@@ -619,13 +619,13 @@ describe('two pills on a phone', () => {
 	}
 });
 
-// da_i6mpb36b: the mark and the clock left the input row for the root bar's middle (da-ovdtt's stacking went with
-// them), so the box has the row from its left edge, and the two stand one over the other in the seat.
+// da_i6mpb36b: the mark and the clock left the input row for the root bar (da-ovdtt's stacking went with them), so the
+// box has the row from its left edge; da_3ly03xq7: the mark at the bar's very foot, the clock on its top line.
 describe('the mark and the clock, in the root bar', () => {
 	// The phone it was seen on, in both engines where each launches: CI has
 	// chromium alone, and WebKit is the nearest a test gets to iOS Safari.
 	for (const engine of [chromium, webkit]) {
-		test(`at an iPhone SE (375×667, ${engine.name()}) the mark stands over the clock in the seat, nothing clipped, and the ❯ starts the row`, async (t) => {
+		test(`at an iPhone SE (375×667, ${engine.name()}) the mark at the bar's foot and the clock on its top line, both centred, nothing clipped, and the ❯ starts the row`, async (t) => {
 			try {
 				await (await engine.launch()).close();
 			} catch {
@@ -638,7 +638,7 @@ describe('the mark and the clock, in the root bar', () => {
 					return {
 						mark: box('.root-bar .brand'),
 						clock: box('.root-bar .stamp'),
-						seat: box('.root-bar .seat'),
+						nav: box('.root-bar'),
 						row: box('.prompt-bar .section.input').left,
 						caret: box('.prompt-bar .line > .prompt').left,
 						reads: document.querySelector('.root-bar .stamp').textContent,
@@ -646,9 +646,10 @@ describe('the mark and the clock, in the root bar', () => {
 					};
 				});
 				assert.match(got.reads, /^\d\d:\d\d:\d\d$/, `the clock reads ${got.reads}`);
-				assert.ok(got.clock.top >= got.mark.bottom - 1, `the clock starts at ${got.clock.top}, above the mark's foot at ${got.mark.bottom}`);
+				assert.ok(got.clock.top < got.nav.top && got.clock.bottom > got.nav.top, `the clock is ${got.clock.top}–${got.clock.bottom}, not on the bar's top at ${got.nav.top}`);
+				assert.ok(got.nav.bottom - got.mark.bottom < 6, `the mark ends at ${got.mark.bottom}, the bar at ${got.nav.bottom}`);
 				for (const [what, b] of [['the mark', got.mark], ['the clock', got.clock]])
-					assert.ok(b.left >= got.seat.left && b.right <= got.seat.right + 1, `${what} is ${b.left}–${b.right}, the seat ${got.seat.left}–${got.seat.right}`);
+					assert.ok(Math.abs(b.left + b.right - got.nav.left - got.nav.right) <= 4, `${what} is ${b.left}–${b.right}, not centred on ${got.nav.left}–${got.nav.right}`);
 				assert.deepEqual(got.clipped, []);
 				assert.ok(got.caret - got.row < 40, `the ❯ starts at ${got.caret}, the row at ${got.row}`);
 				await page.locator('.root-bar .brand').tap();

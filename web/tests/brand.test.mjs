@@ -451,7 +451,7 @@ describe('the logo', () => {
 // instead of the pages … each db has a logo and a color», and «keeping the grid positioning when you open the
 // database selector is a good idea … keeping the popup current db there is nice so that you can toggle it back down».
 describe('the picker', () => {
-	/** What the bar shows: each database's button, its name, color, face and mark, the tabs, and the seat's clock. */
+	/** What the bar shows: each database's button, its name, color, face and mark, the tabs, and the clock. */
 	const bar = (page) =>
 		page.evaluate(() => ({
 			dbs: [...document.querySelectorAll('.root-bar .db')].map((el) => {
@@ -461,7 +461,7 @@ describe('the picker', () => {
 			tabs: [...document.querySelectorAll('.root-bar [role="tab"]')].map((el) => el.dataset.layout),
 			more: document.querySelector('.root-bar .more')?.style.gridArea ?? null,
 			name: document.querySelector('.root-bar .brand .name').textContent,
-			clock: !!document.querySelector('.root-bar .seat .clock')
+			clock: !!document.querySelector(':is(.root-bar, .prompt-bar .section.input) > .stamp .clock')
 		}));
 	/** `colorOf`'s accent, painted. */
 	const painted = (page, name) =>
@@ -475,7 +475,7 @@ describe('the picker', () => {
 		}, colorOf(name));
 
 	for (const viewport of [{ width: 375, height: 667 }, { width: 1200, height: 800 }]) {
-		test(`at ${viewport.width}: the databases in the tabs' places, each its name in its color, the seat kept, a second press the tabs again`, async () => {
+		test(`at ${viewport.width}: the databases in the tabs' places, each its name in its color, the brand kept, a second press the tabs again`, async () => {
 			await withApp(
 				async (app) => {
 					const { page } = app;
@@ -489,8 +489,8 @@ describe('the picker', () => {
 					const open = await bar(page);
 					assert.deepEqual(open.tabs, [], 'a tab is drawn beside the databases');
 					// The tabs' places: the first database where the first tab stood, «⋯» where the last did.
-					assert.equal(open.dbs[0].area, viewport.width > 600 ? '2 / 1' : '1 / 1');
-					if (viewport.width < 600) assert.equal(open.more, '1 / 7');
+					assert.equal(open.dbs[0].area, '1 / 1');
+					if (viewport.width < 600) assert.equal(open.more, '1 / 6');
 					assert.deepEqual(open.dbs.map((d) => d.name), ['alpha', 'beta', 'datum', 'delta', 'epsilon']);
 					assert.ok(!open.dbs.some((d) => d.name === '_internal'));
 					assert.deepEqual(open.dbs.filter((d) => d.current).map((d) => d.name), ['datum']);
@@ -499,7 +499,7 @@ describe('the picker', () => {
 						assert.match(d.font, /Gemunu Libre/);
 					}
 					assert.equal(open.name, 'datum');
-					assert.ok(open.clock, 'the clock left the seat');
+					assert.ok(open.clock, 'the clock went with the tabs');
 
 					// The rest under «⋯», with `new database`.
 					await page.locator(MORE).click();
@@ -551,7 +551,7 @@ describe('the picker', () => {
 			}));
 			assert.ok(areas.dbs.length < 5);
 			assert.equal(areas.dbs[0], '1 / 1');
-			assert.equal(areas.more, '1 / 7', '«⋯» is not in the last place');
+			assert.equal(areas.more, '1 / 6', '«⋯» is not in the last place');
 			await page.locator(BRAND).click();
 			await page.locator('.root-bar .db').first().waitFor({ state: 'detached' });
 		});

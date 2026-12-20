@@ -559,10 +559,10 @@ describe('the anatomy: OUTPUT over INPUT', () => {
 				input: box('.prompt-bar .section.input'),
 				output: box('.prompt-bar .section.output'),
 				mark: box('.root-bar .brand'),
-				clock: box('.root-bar .stamp'),
+				clock: box(':is(.root-bar, .prompt-bar .section.input) > .stamp'),
 				caret: box('.prompt-bar .line > .prompt'),
 				field: box('.prompt-bar input'),
-				reads: document.querySelector('.root-bar .stamp').textContent,
+				reads: document.querySelector(':is(.root-bar, .prompt-bar .section.input) > .stamp').textContent,
 				// The prompt line's own rule, which this row overrides: read
 				// COMPUTED, because the override and the rule it overrides are
 				// the same specificity until one of them says `form` (#46).
@@ -610,8 +610,9 @@ describe('the anatomy: OUTPUT over INPUT', () => {
 		});
 	});
 
-	// da_i6mpb36b: the mark and the clock moved to the root bar's middle, so the row is the ❯ and the box.
-	test('the input row is the ❯ and the box, in that order, at every width; the clock, with seconds, is the root bar’s', async (t) => {
+	// da_i6mpb36b: the mark moved to the root bar, so the row is the ❯ and the box; da_3ly03xq7: the clock stands
+	// before the ❯ on a wide screen, and on a phone on the line over the root bar.
+	test('the input row is the ❯ and the box, in that order, at every width, the clock with seconds before them on a wide screen', async (t) => {
 		await desktop(async (app) => {
 			const { page } = app;
 			await atEachScreen(t, page, [{ width: 1280, height: 900 }, { width: 390, height: 664 }, { width: 360, height: 640 }], async (viewport) => {
@@ -619,6 +620,8 @@ describe('the anatomy: OUTPUT over INPUT', () => {
 				// vividn: "On mobile too please show seconds on the clock."
 				assert.match(p.reads, /^\d\d:\d\d:\d\d$/, `the clock reads ${p.reads} at ${viewport.width}px`);
 				assert.ok(p.caret.right <= p.field.left + 1, `the ❯ ends at ${p.caret.right}, the box starts at ${p.field.left}`);
+				if (viewport.width > 720) assert.ok(p.clock.right <= p.caret.left && p.clock.top >= p.input.top - 1 && p.clock.bottom <= p.input.bottom + 1, `the clock is not before the ❯ in the row: ${JSON.stringify(p.clock)}`);
+				else assert.ok(Math.abs((p.clock.top + p.clock.bottom) / 2 - p.input.bottom) <= 2, `the clock is ${p.clock.top}–${p.clock.bottom}, not on the line at ${p.input.bottom}`);
 				for (const [what, box] of [['the ❯', p.caret], ['the box', p.field]])
 					assert.ok(
 						box.top >= p.input.top - 1 && box.bottom <= p.input.bottom + 1,
@@ -704,7 +707,7 @@ describe('the arrow folds the output, and a drag does too', () => {
 			const { page } = app;
 			await atEachScreen(t, page, [DESKTOP.viewport, NARROW.viewport], async () => {
 				const reached = await page.evaluate(() =>
-					['.root-bar .brand', '.root-bar .clock'].map((selector) => {
+					['.root-bar .brand', ':is(.root-bar, .prompt-bar .section.input) > .stamp .clock'].map((selector) => {
 						const el = document.querySelector(selector);
 						const { left, right, top, bottom } = el.getBoundingClientRect();
 						const at = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
@@ -713,7 +716,7 @@ describe('the arrow folds the output, and a drag does too', () => {
 				);
 				assert.deepEqual(reached, [
 					'.root-bar .brand reached',
-					'.root-bar .clock reached'
+					':is(.root-bar, .prompt-bar .section.input) > .stamp .clock reached'
 				]);
 
 				await page.locator('.root-bar .brand').click();
