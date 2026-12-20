@@ -960,6 +960,9 @@ laid out the same way.
   (`hold`/`flush`/`recover`, `layout/basics.ts`): a burst of edits is one undo, and a reload loses none.
 - A widget's commands for what is selected draw no write action while `readOnly` (`#lib/readonly.ts`, this
   copy a sync reader) is not known `false`: not disabled, absent (vividn, 2026-12-15). One store, read once a database.
+- On a fine pointer, a printable key typed outside a text entry, a dialog, the commands and modify mode focuses the input
+  bar in the window's capture phase (`typeToBar`, PromptBar.svelte, da_sq96wcz1), so the key lands there: a one-key
+  shortcut elsewhere never sees it, and needs a text entry, a dialog or an exception there.
 - A command button is one look: `button.command.round` in `app.css` with `CommandsWidget.svelte`'s exported `face`
   snippet, the commands widget's and Collect's field actions alike (da_gmuc22iu); a new one uses both.
 - Undo's mark is `UndoIcon.svelte` (its drawing in `undoIcon.ts`) wherever undo is drawn, `redo` mirrored, never a `↶` glyph; a press on a command's

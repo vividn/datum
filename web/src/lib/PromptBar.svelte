@@ -351,6 +351,24 @@
 		};
 	});
 
+	/**
+	 * TYPE ANYWHERE (da_sq96wcz1). vividn, 2026-12-20: «on desktop, if I start typing and I'm not in some other text
+	 * entry field, the text and focus should go to the input bar». A printable key outside a text entry moves the
+	 * focus in the capture phase, so the browser's own insertion lands in the box and the first key is kept. Space
+	 * presses a focused control, so only one typed on nothing moves; a dialog, the commands or modify mode keep it.
+	 */
+	const fine = new MediaQuery('(pointer: fine)', false);
+	function typeToBar(event: KeyboardEvent): void {
+		const at = event.target as HTMLElement;
+		const box = field.querySelector('input');
+		if (!fine.current || $editing || $commandsOpen || event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;
+		if (event.isComposing || event.defaultPrevented || !box || box.closest('[inert]') || !box.checkVisibility()) return;
+		if (at.isContentEditable || at.closest('input, textarea, select, dialog') || document.querySelector('dialog:modal')) return;
+		if (event.key === ' ' && at !== document.body) return;
+		box.focus();
+		box.setSelectionRange(box.value.length, box.value.length);
+	}
+
 	function onKey(event: KeyboardEvent): void {
 		// In modify mode the bar is still but for its pill (da-00c29): Escape is the mode's.
 		if ($editing) return;
@@ -438,7 +456,7 @@
 	});
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onkeydowncapture={typeToBar} />
 
 <!-- `grip` is the DRAG, and a drag has no keyboard equivalent to offer:
      everything it reaches — the box, the mark, Open CLI, PageUp,
