@@ -258,6 +258,20 @@ test('a use:act line added or taken out runs the double-outline sweep, live; any
 	assert.deepEqual(picked(none), ['tests/strip.test.mjs']);
 });
 
+test('the default layout or a sweep test changed runs the double-outline sweep too: #2707 and #2718 skipped it (da_enr04zvr)', () => {
+	const tests = [...TESTS, 'tests/act-taps-desktop.test.mjs', 'tests/act-taps-dialogs-menu.test.mjs'];
+	const map = { ...MAP, files: { ...MAP.files, 'tests/act-taps-desktop.test.mjs': [], 'tests/act-taps-dialogs-menu.test.mjs': [] } };
+	const sweep = ['tests/act-taps-desktop.test.mjs', 'tests/act-taps-dialogs-menu.test.mjs'];
+	const layout = run(['web/src/lib/layout/defaults.ts'], { map, tests });
+	assert.deepEqual(layout.sweep, sweep);
+	assert.match(layout.sweepWhy.join(), /defaults\.ts: the default layout/);
+	const own = run(['web/tests/act-taps-dialogs-menu.test.mjs'], { map, tests });
+	assert.deepEqual(own.sweep, sweep);
+	assert.match(own.sweepWhy.join(), /act-taps-dialogs-menu\.test\.mjs: a double-outline sweep test/);
+	assert.match(run(['web/src/lib/DayStrip.svelte'], { map, tests, acts: ['+use:act'] }).sweepWhy.join(), /use:act/);
+	assert.deepEqual(run(['web/src/lib/layout/tree.ts', 'web/tests/strip.test.mjs'], { map, tests }).sweep, []);
+});
+
 test('a test or support file changed runs the rules over every test file too: #1668 and #1671 ran tutorial-switch and never wait-caps (da-04897)', () => {
 	const tests = [...TESTS, 'tests/tutorial-switch.test.mjs', ...READS_TESTS];
 	const map = { ...MAP, files: { ...MAP.files, 'tests/strip.test.mjs': [...MAP.files['tests/strip.test.mjs'], 'tests/support/daystrip.mjs'], ...Object.fromEntries([...READS_TESTS, 'tests/tutorial-switch.test.mjs'].map((t) => [t, []])) } };

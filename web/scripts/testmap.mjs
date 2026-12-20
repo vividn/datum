@@ -28,8 +28,8 @@
 // staging's full run tests what it does to the web. A migration selects
 // UPGRADE_TESTS, a change to datum.day's sync store SYNC_TESTS and CHAIN_TESTS (da-33tn8), a
 // doc DOC_READERS (da-ptjm7), and beside nothing else the web reads, only them, with no need of the map
-// (da-ako1r). Any `web/src/` change runs WHOLE_PAGE beside its selection, a `docs/` one READS_BUILD. A `use:act` line added or taken out under web/src runs the
-// double-outline sweep's files, the sweep live (da-isvl4), listed in
+// (da-ako1r). Any `web/src/` change runs WHOLE_PAGE beside its selection, a `docs/` one READS_BUILD. A `use:act` line added or taken out under web/src, a sweep
+// test or the default layout (SWEPT) runs the double-outline sweep's files, the sweep live (da-isvl4), listed in
 // OUT_DIR/SWEEP, beside FULL too. Everything runs for any
 // other change that can reach the web, a `web/src/` or support file no set
 // holds, or a map missing or more than MAX_BEHIND commits behind the base.
@@ -177,8 +177,13 @@ const REACHES = [
 	[/^web\/src\//, READS_PAGE, 'a whole-page test reads every word it draws'],
 	[/^(web\/src|docs)\//, READS_BUILD, 'a whole-page test reads the whole production build']
 ];
-/** The double-outline sweep's files (`tests/support/taps.mjs`): staging's alone, and a PR's that changes a `use:act` (da-isvl4). */
+/**
+ * The double-outline sweep's files (`tests/support/taps.mjs`): staging's alone, and a PR's that changes a `use:act`
+ * (da-isvl4), one of them, or the default trees they walk (da_enr04zvr: #2707 moved a tab and only staging saw it).
+ */
 export const SWEEP = /^tests\/act-taps-[^/]*\.test\.mjs$/;
+/** The files whose change runs the sweep, beside a `use:act` line: the sweep's own and the trees it walks. */
+const SWEPT = [[/^web\/tests\/act-taps-[^/]*\.test\.mjs$/, 'a double-outline sweep test'], [/^web\/src\/lib\/layout\/defaults\.ts$/, 'the default layout the sweep walks']];
 /** The lines a `git diff -U0` adds or takes out that hold a `use:act`. */
 export const actLines = (diff) => diff.split('\n').filter((l) => /^[+-][^+-].*use:act/.test(l));
 /**
@@ -201,16 +206,20 @@ export const READS_TESTS = ['tests/testmap-pure.test.mjs', 'tests/wait-caps.test
 /**
  * Which test files a change runs: `{full: [reason, …]}`, or `{picked: Map(test
  * → the change that picked it), notes}`, each with `sweep`, the sweep's files
- * when `acts` (`actLines` of the diff under web/src) holds any. `changed` is
+ * when `acts` (`actLines` of the diff under web/src) holds any or a SWEPT file changed, and `sweepWhy`, why. `changed` is
  * repo-relative, `tests` every test file this tree has (`tests/x.test.mjs`),
  * `behind` how far the map's commit is behind the base, or null when it is no
  * ancestor.
  */
 export function choose({ map, behind, changed, tests, narrow, readers, importers = new Map(), acts = [] }) {
-	const sweep = acts.length ? tests.filter((t) => SWEEP.test(t)) : [];
+	const sweepWhy = [
+		...(acts.length ? ['a use:act line changed'] : []),
+		...changed.flatMap((p) => SWEPT.filter(([re]) => re.test(p)).map(([, what]) => `${p}: ${what}`))
+	];
+	const sweep = sweepWhy.length ? tests.filter((t) => SWEEP.test(t)) : [];
 	const onlyReaching = changed.some((p) => REACHES.some(([re]) => re.test(p))) && changed.every((p) => CRATE.test(p) || NOT_WEB.test(p));
 	const byMap = !readers && !onlyReaching;
-	if (byMap && !map) return { full: ['no web test map'], sweep };
+	if (byMap && !map) return { full: ['no web test map'], sweep, sweepWhy };
 	const full = [];
 	if (byMap && behind === null) full.push(`the map's commit ${map.commit} is not an ancestor of the base`);
 	else if (byMap && behind > MAX_BEHIND) full.push(`the map is ${behind} commits behind the base (more than ${MAX_BEHIND})`);
@@ -225,7 +234,7 @@ export function choose({ map, behind, changed, tests, narrow, readers, importers
 		picked.set(test, readers && hops !== undefined ? `${why} (${hops} hop${hops === 1 ? '' : 's'})` : why);
 	};
 	const notes = [];
-	for (const t of sweep) pick(t, 'a use:act line changed: the double-outline sweep (da-isvl4)');
+	for (const t of sweep) pick(t, `${sweepWhy[0]}: the double-outline sweep (da-isvl4)`);
 	for (const path of changed) {
 		const p = path.slice('web/'.length);
 		for (const [re, these, what] of REACHES) if (re.test(path)) for (const t of these) pick(t, `${path}: ${what}`);
@@ -248,15 +257,15 @@ export function choose({ map, behind, changed, tests, narrow, readers, importers
 		else if (NOT_WEB.test(path)) notes.push(`${path}: no web test reads it`);
 		else full.push(`${path}: can reach the web (the CLI's build, a fixture, a kit, CI)`);
 	}
-	if (full.length) return { full, sweep };
-	if (onlyReaching) return { picked, notes, sweep };
+	if (full.length) return { full, sweep, sweepWhy };
+	if (onlyReaching) return { picked, notes, sweep, sweepWhy };
 	if (readers) {
 		for (const t of readers.get(READS_TREE.source) ?? []) pick(t, 'reads src/ or the build as data');
-		return { picked, notes, sweep };
+		return { picked, notes, sweep, sweepWhy };
 	}
 	for (const t of map.always) pick(t, 'reads src/ or the build as data');
 	for (const t of tests) if (!(t in map.files)) pick(t, 'not in the map');
-	return { picked, notes, sweep };
+	return { picked, notes, sweep, sweepWhy };
 }
 
 /**
@@ -690,9 +699,10 @@ function select(mapPath, base, out) {
 			console.log(`::warning::the skip rule failed, so this selects by file: ${e.message}`);
 		}
 	}
-	const { full, picked, notes, sweep } = chosen;
+	const { full, picked, notes, sweep, sweepWhy } = chosen;
 	if (sweep.length) {
-		console.log('THE DOUBLE-OUTLINE SWEEP RUNS, live (da-isvl4): the diff adds or takes out a use:act line');
+		console.log('THE DOUBLE-OUTLINE SWEEP RUNS, live (da-isvl4):');
+		for (const w of sweepWhy) console.log(`  ${w}`);
 		for (const l of acts) console.log(`  ${l.trim()}`);
 		writeFileSync(join(out, 'SWEEP'), sweep.map((t) => `${t}\n`).join(''));
 	}
