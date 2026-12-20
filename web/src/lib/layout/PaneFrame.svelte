@@ -228,7 +228,7 @@
 	import { APPLY, RESET, accept, discard, enter } from './mode.js';
 	import { choose, fillTab, put } from './chooser.js';
 	import { ancestorsOf, modified, resetLayout, resetWidget, restore, save, saveAs, shippedTree, sliding, wrapTabs } from './shell.js';
-	import { addTab, breakOut, canBreakOut, closeTab, newTab, setActive, setTitle, splitPane, splitTab } from './tree.js';
+	import { addTab, breakOut, canBreakOut, closeTab, newTab, setActive, setBar, setTitle, splitPane, splitTab } from './tree.js';
 	import { inForce, toggleMaximize } from './maximize.js';
 	import { labelOf, titleOf } from './registry.js';
 	import { CHANGE, CLOSE, arranged, menuItems, type Helps } from './menu.js';
@@ -430,6 +430,16 @@
 				? undefined
 				: { what: 'split: a new pane', run: (t) => apply((l) => splitPane(l, pane.id, t)) },
 		breakOut: canBreak ? { what: 'break out: this widget', run: (t) => apply((l) => breakOut(l, pane.id, t)) } : undefined,
+		// A pane's tabs on its top or its foot (da_2wejs10m; vividn, 2026-12-20:
+		// «can we allow the pane tabs to be on the bottom?»). Left and right are
+		// a stored tree's alone.
+		tabsAt:
+			many && !root && !vertical
+				? {
+						label: pane.bar.edge === 'bottom' ? 'Tabs at the top' : 'Tabs at the bottom',
+						run: () => apply((l) => setBar(l, pane.id, { ...pane.bar, edge: pane.bar.edge === 'bottom' ? 'top' : 'bottom' }))
+					}
+				: undefined,
 		close: {
 			label: many ? 'Close tab' : 'Close pane',
 			disabled: !canClose,
@@ -1374,6 +1384,10 @@
 		background: none;
 		color: var(--accent);
 		box-shadow: inset 0 -2px var(--accent);
+	}
+	/* A row at the pane's foot marks the open tab on the side facing the content. */
+	.pane.tabbed.edge-bottom .tabs :global(.tab[aria-selected='true']) {
+		box-shadow: inset 0 2px var(--accent);
 	}
 	.pane.tabbed .tabs :global(.tab[aria-selected='true']) :global(.dot) {
 		color: var(--warn);

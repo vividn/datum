@@ -165,9 +165,9 @@ describe('a fresh phone', () => {
 			assert.deepEqual(await titles(page), MOBILE_TREE);
 			// No command pane, and the bar's output closed: every load starts it so (da_u6ng35af).
 			assert.equal(await page.locator('.prompt-bar .section.output').count(), 0, 'the output started open');
-			// The root bar's own tab is not the dashboard's: the nowview pane's
-			// dayview (da-jtqtg) is the one tab beside another.
-			assert.deepEqual(await page.locator('main [role="tab"]').allInnerTexts(), ['nowview', 'dayview']);
+			// The root bar's own tab is not the dashboard's: the tail pane's
+			// dayview (da-jtqtg, da_2wejs10m) is the one tab beside another.
+			assert.deepEqual(await page.locator('main [role="tab"]').allInnerTexts(), ['tail', 'dayview']);
 			// Unmodified as it opens: its extract is its baseline, and nothing
 			// was written for it.
 			assert.equal(await page.locator('.root-bar').evaluate((el) => el.classList.contains('modified')), false);

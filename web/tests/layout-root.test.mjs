@@ -295,6 +295,7 @@ describe('holders', () => {
 					'Rename tab',
 					'Split ← ↓ ↑ →',
 					'Break out ← ↓ ↑ →',
+					'Tabs at the bottom',
 					'Widget options',
 					'× Close tab'
 				]);
