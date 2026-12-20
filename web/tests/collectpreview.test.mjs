@@ -36,10 +36,10 @@ const SEED = ['setup mood --verb switch --states good,bad,meh', 'setup run --ver
 const shared = sharedApp({ clock: todayAt(15) });
 
 /** `field` opened in collect: a switch by one tap, a block in 2-click mode, since one click logs it (da-gra0z). */
-const opened = (field, fn) =>
+const opened = (field, fn, seed = SEED) =>
 	shared.solo(async (app) => {
-		if (field !== 'mood') await pickOption(app.page, 'bar', 'a tap', 'opens and chooses, 2-click');
-		for (const line of SEED) {
+		if (field !== 'mood' && field !== 'calm') await pickOption(app.page, 'bar', 'a tap', 'opens and chooses, 2-click');
+		for (const line of seed) {
 			const logged = await app.run(line.split(' '));
 			assert.equal(logged.code, 0, `${line}: ${logged.stderr}`);
 		}
@@ -209,5 +209,44 @@ describe('collect previews on the nowview', () => {
 			await page.locator(`${COLLECT} [data-back]`).click();
 			await page.waitForFunction((s) => !document.querySelector(s), PREVIEW);
 		});
+	});
+
+	// vividn, 2026-12-20: «The hint that shows where the new state will go extends past the preexisting end, even
+	// though that is where it would stop» (da_rs3ek0ga). calm runs 14:00–14:30 and is ended again at 14:50, a repeat.
+	const REPEATED = ['setup calm --kind change --states yes,no', 'switch calm yes -t 14:00', 'stop calm -t 14:30', 'stop calm -t 14:50'];
+	/** calm's hint on the nowview at `earlier` × 5m before now (15:00): how far it runs past its instant, as a share of how far calm's 14:30 end is before it. */
+	const hinted = (page, earlier) =>
+		page.waitForFunction((earlier) => {
+			const pane = document.querySelector('section.pane[data-title="nowview"]');
+			const hint = pane?.querySelector('svg.svg .preview')?.getBoundingClientRect();
+			const end = [...(pane?.querySelectorAll('svg.svg .block[data-field="calm"]') ?? [])].map((b) => b.getBoundingClientRect()).find((r) => r.width);
+			if (!hint || !end) return false;
+			const share = hint.width / (hint.left - end.right);
+			// 14:40: ten minutes to the end at 14:50, as far as 14:30 is before it. 14:55: five minutes to now, a fifth.
+			return Math.abs(share - (earlier === 4 ? 1 : 1 / 5)) < 0.08 && share;
+		}, earlier);
+
+	test('at a past instant a switch’s hint stops at the field’s next entry, a repeated end', async () => {
+		await opened(
+			'calm',
+			async ({ page }) => {
+				for (let i = 0; i < 4; i++) await press(page, EARLIER);
+				// 14:40: the hint runs ten minutes, to the end at 14:50, as far past 14:40 as the 14:30 end is before it.
+				assert.ok(await hinted(page, 4));
+			},
+			REPEATED
+		);
+	});
+
+	test('with no entry after it, the hint runs on to now', async () => {
+		await opened(
+			'calm',
+			async ({ page }) => {
+				await press(page, EARLIER);
+				// 14:55: five minutes to now, a fifth of the twenty-five back to 14:30.
+				assert.ok(await hinted(page, 1));
+			},
+			REPEATED
+		);
 	});
 });

@@ -47,6 +47,20 @@ export const preview = writable<Preview | null>(null);
 /** How opaque a hint's fill is: 70% transparent (vividn, 2026-12-01). */
 export const HINT_OPACITY = 0.3;
 
+/**
+ * Where the state `p` writes stops, by the marks `root` draws of its field: its next entry after `p.at`, the end of
+ * a block holding it, the start of a later one, or a later finding of `check integrity` (a repeated end, da_rs3ek0ga);
+ * null where none is drawn.
+ */
+export function stopOf(root: ParentNode | null | undefined, p: Preview): number | null {
+	const t = (el: Element, name: string) => Date.parse(el.getAttribute(name) ?? '');
+	const field = CSS.escape(p.field);
+	const blocks = [...(root?.querySelectorAll(`:is(.block, .now-chunk)[data-field="${field}"]`) ?? [])].map((m) => (t(m, 'data-from') > p.at ? t(m, 'data-from') : t(m, 'data-to')));
+	const errors = [...(root?.querySelectorAll(`.integrity-error[data-field="${field}"]`) ?? [])].map((e) => t(e, 'data-at'));
+	const next = [...blocks, ...errors].filter((at) => at > p.at);
+	return next.length ? Math.min(...next) : null;
+}
+
 const key = runKey();
 let asked = 0;
 

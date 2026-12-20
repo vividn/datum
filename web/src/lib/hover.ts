@@ -25,7 +25,7 @@ import {
 	spendPress
 } from './inspect.js';
 import { AHEAD_BOX, aheadArrow } from './nowcrop.js';
-import { HINT_OPACITY, preview, type Preview } from './preview.js';
+import { HINT_OPACITY, preview, stopOf, type Preview } from './preview.js';
 import { inlineSvg } from './svgSafe.js';
 import { isSelected } from './selection.js';
 
@@ -338,7 +338,7 @@ function drawCursor(svg: SVGSVGElement | null, c: Cursor | null | undefined): vo
  * field's lane as `fields --json` places it, filled in its colour at 30% and
  * outlined white and dotted, as the selection is — not yet logged, and not
  * now, whose dots are yellow. A length runs back from its time; a switch
- * with none runs to the field's next change, or now, and one still to come
+ * with none runs to the field's next entry, an end included (`stopOf`), or now, and one still to come
  * is a box at its time with an arrow on; a moment is a ring.
  * At now, beside a now section, it stands in that section (da-gifvw, vividn,
  * 2026-12-01: «it should be drawn at the center of the now section»): a
@@ -358,8 +358,7 @@ function drawPreview(svg: SVGSVGElement | null, p: Preview | null): void {
 	const r = svg.querySelector('.at-now rect.now-strip')?.getBoundingClientRect();
 	const [c0, c1] = r ? [userPoint(svg, r.left, r.top), userPoint(svg, r.right, r.bottom)] : [];
 	const strip = c0 && c1 && (end.y ? { along: [c0.y, c1.y], across: [c0.x, c1.x] } : { along: [c0.x, c1.x], across: [c0.y, c1.y] });
-	const marks = [...svg.querySelectorAll(`:is(.block, .point-bg, .now-chunk)[data-field="${CSS.escape(p.field)}"]`)];
-	const following = marks.find((m) => Date.parse(m.getAttribute('data-from') ?? '') <= p.at && p.at < Date.parse(m.getAttribute('data-to') ?? ''));
+	const stop = Math.min(Date.now(), stopOf(svg, p) ?? Infinity);
 	const middle = strip && (strip.along[0] + strip.along[1]) / 2;
 	const back = () => (p.dur && !p.point ? (placed({ at: new Date(p.at - p.dur * 1000) })?.along ?? end.lo) : end.along);
 	const [from, to] =
@@ -367,7 +366,7 @@ function drawPreview(svg: SVGSVGElement | null, p: Preview | null): void {
 			? [p.point ? middle! : p.dur ? back() : middle!, p.point || p.dur ? middle! : strip.along[1]]
 			: p.point || p.dur
 				? [back(), end.along]
-				: [end.along, (following && placed({ at: new Date(Math.min(Date.now(), Date.parse(following.getAttribute('data-to')!))) })?.along) ?? placed({ at: new Date(), rel: 0 })?.along ?? end.hi];
+				: [end.along, (stop < Date.now() ? placed({ at: new Date(stop) })?.along : undefined) ?? placed({ at: new Date(), rel: 0 })?.along ?? end.hi];
 	// Across: the field's lane in the band, which the now section spans where there is one.
 	const [s0, s1] = strip?.across ?? [end.start, end.end];
 	const [lo, hi] = [s0 + p.y * (s1 - s0), s0 + (p.y + p.h) * (s1 - s0)];
