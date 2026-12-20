@@ -296,3 +296,150 @@ describe('the tail resized keeps its place', () => {
 		}, ONLY_TAIL);
 	});
 });
+
+// A write to a row on screen shows at once away from the live end too
+// (da_sy28q5fz, vividn: «Sometimes it seems the tail widget doesn't update
+// when you're scrolled back in time and then delete an entry»): the rows
+// held around the screen are read again, not only the newest page.
+describe('a write to a past row on screen shows at once', () => {
+	/** Each row's top, from the body's, by hid; and each row's text. */
+	const rowsOf = (page) =>
+		page.evaluate(() => {
+			const body = document.querySelector('section.pane[data-title="tail"] .body:not(.behind .body)');
+			const top = body.getBoundingClientRect().top;
+			const trs = [...body.querySelectorAll('tbody tr')];
+			return {
+				inflight: window.__datumInflight,
+				y: Object.fromEntries(trs.map((tr) => [tr.dataset.hid, tr.getBoundingClientRect().top - top])),
+				text: Object.fromEntries(trs.map((tr) => [tr.dataset.hid, tr.textContent]))
+			};
+		});
+
+	/** Run `argv` and redraw the panes as a write of the page's own does; then the rows once at rest with `ok`. */
+	async function write(app, argv, ok) {
+		const r = await app.run(argv);
+		assert.equal(r.code, 0, r.stderr);
+		await app.redraw();
+		return until(
+			() => rowsOf(app.page),
+			(t) => t.inflight === 0 && ok(t)
+		);
+	}
+
+	/** A delete, an edit and a retime of rows under `top`, the screen's first row, which stays put. */
+	async function writes(app) {
+		const t0 = await tail(app.page);
+		const [top, gone, edited, moved] = t0.shown.map(seedIndex).filter((i, k, all) => k === 0 || i > all[0] + 2).slice(0, 4).map(seedHid);
+		assert.ok(moved, `too few rows on screen: ${t0.shown.join()}`);
+		const y0 = (await rowsOf(app.page)).y[top];
+		// A jump is a row's height or more; a cell wrapping anew may move it a pixel.
+		const still = (t, what) => assert.ok(Math.abs(t.y[top] - y0) < 10, `the rows jumped at the ${what}: ${y0} → ${t.y[top]}`);
+
+		let t = await write(app, ['delete', gone], (t) => !(gone in t.y));
+		still(t, 'delete');
+
+		t = await write(app, ['update', edited, 'state=hot'], (t) => /hot/.test(t.text[edited] ?? ''));
+		still(t, 'edit');
+
+		// Retimed to long before every row held: gone from where it was.
+		t = await write(app, ['retime', moved, '2026-01-01T12:00+00:00'], (t) => !(moved in t.y));
+		still(t, 'retime');
+	}
+
+	test('with a time selected in the past', async () => {
+		await APP.solo(async (app) => {
+			const { page } = app;
+			await seed(app);
+			await atLiveEnd(page);
+			await page.evaluate((at) => window.datum.cursor.point({ at: new Date(at), step: 1 }), +at(100) + 30_000);
+			await until(
+				() => tail(page),
+				(t) => t.inflight === 0 && t.shown.includes(seedHid(101))
+			);
+			await writes(app);
+		});
+	});
+
+	test('scrolled up past the newest page', async () => {
+		await APP.solo(async (app) => {
+			const { page } = app;
+			await seed(app);
+			const held = (await atLiveEnd(page)).hids.length;
+			// To the top: the page above lands, and the screen is older than the newest page.
+			await page.evaluate(() => {
+				document.querySelector('section.pane[data-title="tail"] .body:not(.behind .body)').scrollTop = 0;
+			});
+			await until(
+				() => tail(page),
+				(t) => t.inflight === 0 && t.hids.length > held
+			);
+			await page.evaluate(() => {
+				document.querySelector('section.pane[data-title="tail"] .body:not(.behind .body)').scrollTop = 40;
+				return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+			});
+			const t = await tail(page);
+			assert.ok(seedIndex(t.shown.at(-1)) < COUNT - held, `the screen is inside the newest page: ${t.shown.at(-1)}`);
+			await writes(app);
+		});
+	});
+
+	// A page above landing while the re-read is out shifts every index held:
+	// the re-read is placed by the row it was asked below, not by where that
+	// row was, or the rows just above its window vanish.
+	test('a page above landing during the re-read loses no row', async () => {
+		await APP.solo(async (app) => {
+			const { page } = app;
+			await seed(app);
+			const held = (await atLiveEnd(page)).hids.length;
+			const body = 'section.pane[data-title="tail"] .body:not(.behind .body)';
+			await page.evaluate((body) => (document.querySelector(body).scrollTop = 0), body);
+			await until(
+				() => tail(page),
+				(t) => t.inflight === 0 && t.hids.length > held
+			);
+			await page.evaluate((body) => {
+				document.querySelector(body).scrollTop = 40;
+				return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+			}, body);
+			const t0 = await tail(page);
+			assert.ok(seedIndex(t0.hids[0]) > 0, 'the start of the log is held: no page above to land');
+			const gone = t0.shown[3];
+			// The re-read held until a page above has landed.
+			await page.evaluate(() => {
+				let release;
+				window.__release = new Promise((r) => (release = r));
+				window.__releaseNow = release;
+				window.__asked = false;
+				const previous = window.datum.setRunner(async (argv, ...rest) => {
+					if (argv[0] === 'head' && argv.includes('--below')) {
+						window.__asked = true;
+						await window.__release;
+					}
+					return previous(argv, ...rest);
+				});
+			});
+			const r = await app.run(['delete', gone]);
+			assert.equal(r.code, 0, r.stderr);
+			const redrawn = app.redraw();
+			await page.waitForFunction(() => window.__asked);
+			const before = (await tail(page)).hids[0];
+			await page.evaluate((body) => (document.querySelector(body).scrollTop = 0), body);
+			await until(
+				() => tail(page),
+				(t) => t.hids[0] !== before
+			);
+			const kept = (await tail(page)).hids.filter((hid) => hid !== gone);
+			await page.evaluate(() => window.__releaseNow());
+			await redrawn;
+			const t = await until(
+				() => tail(page),
+				(t) => t.inflight === 0 && !t.hids.includes(gone)
+			);
+			assert.deepEqual(
+				kept.filter((hid) => !t.hids.includes(hid)),
+				[],
+				'rows held before the re-read landed vanished'
+			);
+		});
+	});
+});

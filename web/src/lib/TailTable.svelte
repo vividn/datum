@@ -707,12 +707,12 @@
 	}
 
 	/** The first row on screen and where it is, to put it back there after a change. */
-	function anchor(): { hid: string; y: number } | null {
+	function anchor(stays: (hid: string) => boolean = () => true): { hid: string; y: number } | null {
 		if (!scroller || !tbody) return null;
 		const top = scroller.getBoundingClientRect().top;
 		for (const tr of tbody.rows) {
 			const rect = tr.getBoundingClientRect();
-			if (rect.bottom > top) return { hid: tr.dataset.hid ?? '', y: rect.top - top };
+			if (rect.bottom > top && stays(tr.dataset.hid ?? '')) return { hid: tr.dataset.hid ?? '', y: rect.top - top };
 		}
 		return null;
 	}
@@ -765,6 +765,7 @@
 		// A write can land anywhere — older than the first row, too — so
 		// the start of the log is known again only by asking: the next
 		// pull at the top.
+		const start = exhausted;
 		exhausted = false;
 		const page = toShown(table);
 		if (force || rows.length === 0 || (!paging && !away && atHome())) {
@@ -819,15 +820,53 @@
 			// is not contiguous (more than a page landed, or the far end
 			// was let go at the cap): leave the screen, the rows held
 			// short of the live end, and `now ↓` says so.
-			const a = anchor();
-			const newest = rows[rows.length - 1];
+			// The rows held around the screen, a page either side, are read
+			// again too, and are the truth for the span they cover
+			// (da_sy28q5fz): a write to a row in the past shows at once.
+			const of = generation;
+			const size = pageSize(count);
+			const ai = Math.max(0, rows.findIndex((row) => row.hid === anchor()?.hid));
+			const lo = Math.max(start ? 0 : 1, ai - size);
+			const want = Math.min(rows.length, ai + count + size) - lo;
+			const screen = new Set(rows.slice(ai, ai + count).map((row) => row.hid));
+			const from = lo > 0 ? rows[lo - 1] : null;
+			const near =
+				want > 0
+					? await tailListing({ count: want, head: true, ...(from ? { below: from.hid } : {}), ...bounds() }).catch(
+							() => null
+						)
+					: null;
+			if (of !== generation || started_at !== shown) return;
+			let next = rows;
+			// Placed by the row it was asked below, not by its index: a page
+			// above may have landed meanwhile. A row let go at the cap meanwhile leaves the answer unplaced.
+			const cut = from ? next.findIndex((row) => row.hid === from.hid) + 1 : 0;
+			if (near && cut >= (from ? 1 : 0)) {
+				const got = toShown(near), inGot = new Set(got.map((row) => row.hid)), last = got.at(-1);
+				const through = near.rows.length === want && last;
+				next = [
+					...next.slice(0, cut).filter((row) => !inGot.has(row.hid)),
+					...got,
+					...(through ? next.slice(cut).filter((row) => !inGot.has(row.hid) && above(last, row)) : [])
+				];
+				if (!through) live = true;
+				adopt(near.columns, false);
+			}
+			const newest = next[next.length - 1];
 			const first = page[0];
-			if (first && !above(newest, first)) {
+			if (first && (!newest || !above(newest, first))) {
 				const inPage = new Set(page.map((row) => row.hid));
-				rows = [...rows.filter((row) => !inPage.has(row.hid) && above(row, first)), ...page];
-				if (rows.length > CAP) rows = rows.slice(rows.length - CAP);
+				next = [...next.filter((row) => !inPage.has(row.hid) && above(row, first)), ...page];
+				// Past the cap, the end away from the screen goes.
+				const seen = next.findIndex((row) => screen.has(row.hid));
+				if (next.length > CAP && seen >= 0 && seen + count < CAP) [next, live] = [next.slice(0, CAP), false];
+				else if (next.length > CAP) next = next.slice(next.length - CAP);
 				adopt(table.columns, false);
 			} else if (first) live = false;
+			// The place is kept by a row still there: one deleted gives it to the row under it.
+			const stays = new Set(next.map((row) => row.hid));
+			const a = anchor((hid) => stays.has(hid));
+			rows = next;
 			await decide();
 			await hold(false);
 			await keep(a);
