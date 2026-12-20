@@ -137,6 +137,12 @@
 	  down on the ruler (the time axis) ► SCRUB: the time under the finger at
 	                                      once, following it to the lift
 
+	  down on a margin pill
+	    ├─ up, still ──────────────────────► the pill's own click
+	    └─ sideways ───────────────────────► DRAG its edge (da_l1eb8439): the
+	                                         start pill the start, the time
+	                                         pill the time, the other held
+
 	vividn's table, 2026-10-22 (da-xg1vi), which this is, for both views:
 	«single tap → select a piece of data … single tap where there is no
 	data, or in the time axis → select a time … long tap / right click →
@@ -327,9 +333,9 @@
 	import Pill from './Pill.svelte';
 	import { pills } from './bar.js';
 	import { minute } from './clock.js';
-	import { dayArg, pointAt, pointDay, pointed, setCursor, SPAN_ID } from './cursor.js';
+	import { dayArg, pointAt, pointDay, pointed, reach, setCursor, SPAN_ID } from './cursor.js';
 	import { outlineSelected, secondTap, takeBackTap, timeAt } from './hover.js';
-	import { spendPress } from './inspect.js';
+	import { pressTraveled, spendPress } from './inspect.js';
 	import { advance, LONG_MS, SLOP_PX, undecided, type Mode, type Press } from './nowpoint.js';
 	import { run, runKey } from './run.js';
 	import { firstEntryArgv } from './calls.js';
@@ -1782,6 +1788,14 @@
 		// Except a double tap's second press on the pill its first made: on a
 		// short band the pill stands where the finger is (da-w6yft).
 		const again = !!target.closest('.daystrip-margin') && secondTap(event);
+		const pill = target.closest<HTMLElement>('.margin-pill [data-pill]')?.dataset.pill;
+		if (pill && $pointed && !again && !modifying && event.button <= 0) {
+			const [time, edge] = [+$pointed.at, +$pointed.at + reach($pointed)];
+			// The start pill (SPAN_ID) moves the range's far edge, holding its time; the time pill moves the time, holding the far edge, if any.
+			const [moved, other] = pill === SPAN_ID ? [edge, time] : [time, $pointed.span ? edge : null];
+			grabbed = { id: pill, x: event.clientX, moved, other };
+			return listen(true);
+		}
 		if (modifying || (target.closest('button, .sizer') && !again)) return;
 		if (event.pointerType === 'mouse') {
 			// The mouse has no finger to register, but its drag still needs
@@ -1835,6 +1849,7 @@
 			fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 			if (pinching && fingers.size === 2) return pinchTo();
 		}
+		if (grabbed && !press && Math.abs(event.clientX - grabbed.x) > SLOP_PX) return scrubFrom(event);
 		if (!press) return;
 		last = { x: event.clientX, y: event.clientY };
 		// When the finger moved, not when this ran (#lib/nowpoint.ts).
@@ -1851,6 +1866,7 @@
 			const [left] = at();
 			if (left) panFrom(left.x, left.y);
 		} else finish(event);
+		grabbed = null;
 		if (fingers.size === 0 && !press) listen(false);
 	}
 
@@ -1975,6 +1991,7 @@
 		if (mode === 'pan') slide(null);
 		press = null;
 		pressDay = null;
+		grabbed = null;
 		panning = null;
 		waiting = null;
 		mode = 'press';
@@ -2150,9 +2167,24 @@
 
 	function scrubTo(x: number): void {
 		const box = pressDay?.closest('.band')?.getBoundingClientRect();
-		const at = box && instantAt(x, box.y + box.height / 2);
-		if (at) setCursor(at);
+		const y = box ? box.y + box.height / 2 : 0;
+		const at = box && instantAt(x, y);
+		if (!at) return;
+		if (!grabbed) return setCursor(at);
+		// The edge goes as far as the finger has: the pill stands beside its mark, not on it.
+		grabbed.shift ??= grabbed.moved - +(instantAt(grabbed.x, y) ?? at);
+		const to = onTheMinute(new Date(+at + grabbed.shift));
+		const from = grabbed.other === null ? to : onTheMinute(new Date(grabbed.other));
+		pointAt({ at: new Date(Math.max(from, to)), span: Math.abs(to - from) / 60_000, from: 'daystrip' });
 	}
+
+	/**
+	 * A press on a margin pill (da_l1eb8439): still, it is the pill's own
+	 * click; past the slop sideways, it drags the edge the pill names, its
+	 * instant `moved`, the range's other edge `other` held (none with no
+	 * length), so the two may cross.
+	 */
+	let grabbed: { id: string; x: number; moved: number; other: number | null; shift?: number } | null = null;
 
 	/**
 	 * The end of a one-pointer gesture. A press that committed to nothing
@@ -2553,8 +2585,9 @@
 			rather than a row of its own: a reserved row
 			would cost the strip a day of past on every screen and in every
 			box, selection or none, and the strip's whole argument is how
-			much past a box can hold. Nothing in it declares `data-pans`, so
-			a swipe that starts here changes the pane's tab, exactly as the
+			much past a box can hold. Only a pill declares `data-pans`, as a
+			drag across it moves its edge (da_l1eb8439), so a swipe that
+			starts beside one changes the pane's tab, exactly as the
 			nowview's margin does; it takes the pointer only where a pill
 			actually is.
 		-->
@@ -2563,7 +2596,13 @@
 				{#each marginPills as pill (pill.id)}
 					{@const x = pill.id === SPAN_ID ? spots.span : spots.time}
 					{#if x !== null}
-						<span class="margin-pill" style:left="{x}px"><Pill {pill} /></span>
+						<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+						<span
+							class="margin-pill"
+							style:left="{x}px"
+							data-pans="x"
+							onclickcapture={(e) => pressTraveled() && e.stopPropagation()}><Pill {pill} /></span
+						>
 					{/if}
 				{/each}
 			</div>
@@ -3151,6 +3190,8 @@
 		top: 0;
 		max-width: 100%;
 		pointer-events: auto;
+		/* Across is the drag's; down still scrolls the stack. */
+		touch-action: pan-y;
 	}
 
 	/* The stitching: over the bands, under nothing, and never in the way

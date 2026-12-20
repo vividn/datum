@@ -934,6 +934,69 @@ describe('a range made in the strip is the page’s one selection', () => {
 	});
 });
 
+// ── a margin pill drags its own edge (da_l1eb8439) ─────────────────────
+//
+// vividn, 2026-12-20: «I don't seem to be able to scurb time pills in the
+// dayview around. THey just stay put». Never wired: a press on a pill was
+// its buttons', and the strip let it go. Now a drag across one moves the
+// edge it names by as far as the finger went, and the other edge stays.
+
+describe('a margin pill dragged across moves its own edge (da_l1eb8439)', () => {
+	/** The margin's pill of `kind` (`time`, or `dur` for a range's start) and its middle. */
+	const pillAt = async (page, kind) => {
+		const pill = page.locator(`${STRIP} .daystrip-margin .pill.${kind}`);
+		await pill.waitFor();
+		// Settled: the pill is placed after the marks it stands over are drawn.
+		await page.waitForTimeout(100);
+		const b = await pill.boundingBox();
+		return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) };
+	};
+	/** `ms` moved by as far as `dx` px is along band `g`, to the minute. */
+	const by = (g, ms, dx) => toMinute(ms + (dx / (g.hi - g.lo)) * (g.to - g.from));
+	/** The pills, each `[kind, ms]`, within a minute: the pill's middle is a whole pixel. */
+	const near = (page, want) =>
+		until(
+			() => pillsOf(page),
+			(seen) =>
+				seen.length === want.length &&
+				seen.every((p, i) => {
+					const [, kind, hm] = /^(\w+):.*?(\d\d:\d\d)$/.exec(p) ?? [];
+					const at = Date.parse(`${new Date(NOW).toISOString().slice(0, 11)}${hm}Z`);
+					return kind === want[i][0] && Math.abs(at - want[i][1]) <= MINUTE;
+				})
+		);
+
+	for (const [name, device, move] of [
+		['desktop', undefined, drag],
+		['phone', PHONE, finger]
+	]) {
+		test(`${name}: the time pill, a range's end pill and its start pill each move their own time`, async () => {
+			await withStrip(async (app) => {
+				const { page } = app;
+				const g = await geom(page);
+				const dx = xOf(g, msAt(g, 11)) - xOf(g, msAt(g, 10));
+
+				await page.evaluate((at) => window.datum.cursor.set(new Date(at)), msAt(g, 9));
+				let p = await pillAt(page, 'time');
+				await move(page, p, { x: p.x + dx, y: p.y });
+				await near(page, [['time', by(g, msAt(g, 9), dx)]]);
+
+				await page.evaluate((at) => window.datum.cursor.point({ at: new Date(at), span: 90, from: 'daystrip' }), msAt(g, 10, 30));
+				await saysPills(page, rangePills(msAt(g, 9), msAt(g, 10, 30)));
+				p = await pillAt(page, 'time');
+				await move(page, p, { x: p.x + dx, y: p.y });
+				const end = by(g, msAt(g, 10, 30), dx);
+				await near(page, [['dur', msAt(g, 9)], ['time', end]]);
+
+				p = await pillAt(page, 'dur');
+				await move(page, p, { x: p.x - dx, y: p.y });
+				await near(page, [['dur', by(g, msAt(g, 9), -dx)], ['time', end]]);
+				assert.deepEqual(await windowHeard(app), [0, 24], 'the drag panned');
+			}, device);
+		});
+	}
+});
+
 // ── the pill stands on its own day (da-nbb4y) ──────────────────────────
 
 describe('a selected time’s pill stands right above its own day’s band', () => {
