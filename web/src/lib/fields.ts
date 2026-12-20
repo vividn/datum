@@ -645,6 +645,12 @@ export function inkOver(...hex: string[]): string {
 	return Math.min(...yiq) - 128 > 128 - Math.max(...yiq) ? '#000000' : '#ffffff';
 }
 
+/** A repeat's `!` over `fill` (da_28zov822): `--repeat`, or black or white where `fill` is reddish, as `repeat_fg` in the CLI's colors.rs. */
+export function repeatInk(fill: string | null): string {
+	const n = /^#[0-9a-f]{6}/i.test(fill ?? '') ? parseInt(fill!.slice(1, 7), 16) : -1;
+	return n >= 0 && n >> 16 >= 0x80 && ((n >> 8) & 255) < 0x80 && (n & 255) < 0x80 ? inkOver(fill!) : 'var(--repeat)';
+}
+
 /** Colours as the 45° stripes dayview draws a multi-state with (`striped` in NowStrip.svelte), 8px each; one colour as itself. */
 export function stripes(colors: string[]): string {
 	if (colors.length === 1) return colors[0];

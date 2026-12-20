@@ -115,7 +115,8 @@ describe('collect', () => {
 	});
 
 	test('a switch field tapped: back on the first row over its states, its keys and + data in a closed drawer on the right a drag opens', async () => {
-		await collect(async ({ page }) => {
+		await collect(async (app) => {
+			const { page } = app;
 			await page.locator(`${VIEW} [data-field="mood"]`).click();
 			await page.locator(`${VIEW} [data-state="good"]`).waitFor();
 			assert.equal(await page.locator(`${VIEW} [data-field]`).count(), 0, 'the fields are still drawn under the view');
@@ -141,8 +142,17 @@ describe('collect', () => {
 			assert.ok(why.x >= box.x && why.x + why.width <= box.x + box.width + 1, JSON.stringify({ box, why }));
 			assert.deepEqual(await barPills(page), ['field:mood'], 'the field is a pill on the bar');
 
-			// mood is in `bad`: its chip says so with the CLI's yellow `!`.
+			// mood is in `bad`: its chip says so with the CLI's red `!`.
 			assert.deepEqual(await page.locator(`${VIEW} [data-state]:has([data-repeat])`).evaluateAll((bs) => bs.map((b) => b.dataset.state)), ['bad']);
+			// Red, the pictures' integrity red: yellow is «now»'s (da_28zov822).
+			assert.equal(await page.locator(`${VIEW} [data-repeat]`).evaluate((m) => getComputedStyle(m).color), 'rgb(255, 0, 0)');
+			// On a red chip, red would vanish: black or white instead.
+			assert.equal((await app.run(['setup', 'mood', '--state-color', 'bad=#ff0000'])).code, 0);
+			await app.redraw();
+			await until(
+				() => page.locator(`${VIEW} [data-repeat]`).evaluate((m) => getComputedStyle(m).color),
+				(c) => c === 'rgb(255, 255, 255)'
+			);
 
 			// A key's chip writes `key=` on the line.
 			await page.locator(`${DRAWER} [data-key="why"]`).click();

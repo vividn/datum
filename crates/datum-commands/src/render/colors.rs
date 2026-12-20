@@ -50,6 +50,10 @@ impl Rgb {
         g: 0x88,
         b: 0x88,
     };
+    /// `#ff0000` — a repeated state's `!` (da_28zov822), the red of the
+    /// pictures' integrity line (`ERROR_COLOR` in datum-layout) and of
+    /// datum.day's `--repeat`. Yellow is «now»'s.
+    pub const RED: Rgb = Rgb { r: 255, g: 0, b: 0 };
     /// `#666666` — the word painted over [`Rgb::GREY`] (IGNORED's, null's) per §5.
     pub const DARK_GREY: Rgb = Rgb {
         r: 0x66,
@@ -102,6 +106,16 @@ pub(crate) fn warning_fg(bg: Rgb) -> Rgb {
             g: 0xd7,
             b: 0x00,
         }
+    }
+}
+
+/// A repeat's `!` over `bg` (da_28zov822): [`Rgb::RED`], or black or white
+/// by [`contrast_fg`] where `bg` is reddish, red on red being no mark at all.
+pub(crate) fn repeat_fg(bg: Rgb) -> Rgb {
+    if bg.r >= 0x80 && bg.g < 0x80 && bg.b < 0x80 {
+        contrast_fg(bg)
+    } else {
+        Rgb::RED
     }
 }
 
@@ -608,6 +622,24 @@ mod tests {
                 b: 0x00
             }
         );
+    }
+
+    #[test]
+    fn repeat_fg_is_red_on_a_bg_that_is_not_reddish() {
+        for bg in ["#000000", "#a5979a", "#ffff00", "#26a269"] {
+            assert_eq!(repeat_fg(parse_hex(bg).unwrap()), Rgb::RED, "{bg}");
+        }
+    }
+
+    #[test]
+    fn repeat_fg_contrasts_on_a_reddish_bg() {
+        for (bg, fg) in [
+            ("#ff0000", Rgb::WHITE),
+            ("#b00000", Rgb::WHITE),
+            ("#f4645a", Rgb::BLACK),
+        ] {
+            assert_eq!(repeat_fg(parse_hex(bg).unwrap()), fg, "{bg}");
+        }
     }
 
     #[test]

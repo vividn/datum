@@ -707,8 +707,9 @@ pub(crate) fn render_lead_slot(
     }
 }
 
-/// Paint `body` in bold warning-yellow over `bg` (the terminal's own with
-/// `None`), in the slot's second column, beside the state. With color
+/// Paint `body` in bold [`repeat_fg`], red but where `bg` is reddish (yellow
+/// is «now»'s, da_28zov822), over `bg` (the terminal's own with `None`), in
+/// the slot's second column, beside the state. With color
 /// disabled the raw glyph is still emitted so non-TTY consumers (pipes,
 /// tests, log scrapes) can detect the marker by substring rather than by
 /// ANSI escape.
@@ -718,7 +719,7 @@ fn paint_warning(bg: Option<Rgb>, body: &str) -> String {
         return body;
     }
     let bg_esc = bg.map(|b| b.bg()).unwrap_or_default();
-    let fg = warning_fg(bg.unwrap_or(Rgb { r: 0, g: 0, b: 0 }));
+    let fg = repeat_fg(bg.unwrap_or(Rgb::BLACK));
     format!("{}{}{}{}{}", BOLD, bg_esc, fg.fg(), body, RESET)
 }
 

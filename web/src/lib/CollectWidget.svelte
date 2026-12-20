@@ -172,6 +172,7 @@
 		opened,
 		listedStates,
 		inkOver,
+		repeatInk,
 		lookOf,
 		zoomed,
 		pressArgv,
@@ -1757,7 +1758,7 @@
 									title={shellJoin(['change', here.field, state])}
 									onclick={() => (together ? gather(here, state) : choose(here, state))}
 									class:multi={!!parts}
-								>{#if on}<span class="repeat" data-repeat>!</span>{/if}{#if parts}{#each parts as part, j}{@const color = here.stateColors[part] ?? here.color}{#if j}<span
+								>{#if on}<span class="repeat" data-repeat style:color={repeatInk(look.fill)}>!</span>{/if}{#if parts}{#each parts as part, j}{@const color = here.stateColors[part] ?? here.color}{#if j}<span
 												class="comma"
 												style:--next={color}>,</span
 											>{/if}<span data-part={part} style:color={inkOver(color)}>{part}</span>{/each}{:else}{named(state)}{#each beside(here, state) as value}<small class="beside" data-beside>{value}</small>{/each}{/if}</button>
@@ -2449,10 +2450,11 @@
 	}
 
 	/* The state the field is in already, and off while it is off: a switch to
-	   it is the CLI's yellow ! of a repeat, in front (vividn, 2026-11-07). */
+	   it is the CLI's red ! of a repeat, in front (vividn, 2026-11-07, da_28zov822),
+	   black or white on a reddish chip (`repeatInk`). */
 	.repeat {
 		margin-right: 0.3em;
-		color: var(--warn);
+		color: var(--repeat);
 		font-weight: 700;
 	}
 

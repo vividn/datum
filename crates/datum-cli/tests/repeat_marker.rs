@@ -88,7 +88,7 @@ fn a_repeated_on_off_and_state_carry_the_mark() {
     assert!(
         segments
             .iter()
-            .any(|s| s["text"] == " !" && s["color"] == "#ffd700"),
+            .any(|s| s["text"] == " !" && s["color"] == "#ff0000"),
         "{segments:?}"
     );
 }

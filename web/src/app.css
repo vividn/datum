@@ -66,7 +66,7 @@
 		full saturation and the lightest shift. A new pair goes in its list.
 
 		The colours that MEAN something are outside it and do not move with
-		the database: `--alarm`, `--error`, `--warn`, `--track` below, the gear's beta
+		the database: `--alarm`, `--error`, `--warn`, `--repeat`, `--track` below, the gear's beta
 		amber, and every field's own colour, which the CLI picks.
 	*/
 	--hue: 240;
@@ -116,6 +116,9 @@
 	--error: #f4645a;
 	/* Unsaved work: an act with something still to do. */
 	--warn: #ffd166;
+	/* A repeated state's `!`, the CLI's `Rgb::RED` and the pictures' red
+	   integrity line (da_28zov822): yellow is «now»'s. */
+	--repeat: #ff0000;
 	/* Where a field begins: the Track command, in the green the CLI paints
 	   the tag of the row it writes (`Outcome::Create`). */
 	--track: #26a269;

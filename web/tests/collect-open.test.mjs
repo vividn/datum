@@ -205,7 +205,7 @@ describe('a field opened in collect', () => {
 			assert.equal(await page.locator(`${OPEN} [data-off]`).textContent(), 'off', 'off says ! while the field is on');
 			assert.deepEqual(await page.locator(`${OPEN} [data-state]:has([data-repeat])`).evaluateAll((bs) => bs.map((b) => b.dataset.state)), ['bad']);
 			assert.equal(await page.locator(`${OPEN} [data-state="bad"]`).textContent(), '!bad', 'the ! is not in front');
-			assert.equal(await page.locator(`${OPEN} [data-state="bad"] [data-repeat]`).evaluate((el) => getComputedStyle(el).color), 'rgb(255, 209, 102)', 'the ! is not the warning yellow');
+			assert.equal(await page.locator(`${OPEN} [data-state="bad"] [data-repeat]`).evaluate((el) => getComputedStyle(el).color), 'rgb(255, 0, 0)', 'the ! is not the repeat red');
 			assert.ok(await outlined(page, `${OPEN} [data-state="bad"]`), 'the state it is in is not outlined');
 			assert.equal(await outlined(page, `${OPEN} [data-state="good"]`), false, 'a state it is not in is outlined');
 		});
