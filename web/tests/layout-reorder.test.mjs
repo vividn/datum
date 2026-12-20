@@ -12,7 +12,6 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
 import { DESKTOP, PHONE, boxOf } from './support/layout.mjs';
-import { swipeNoWait } from './support/press.mjs';
 
 before(startApp);
 after(stopApp);
@@ -154,34 +153,5 @@ describe('a root tab dragged on a phone', () => {
 			{ ...PHONE, ...THREE }
 		);
 	});
-
-	test('a sideways swipe on the strip scrolls it and reorders nothing; a tap still switches', async () => {
-		const names = ['main', 'tail', 'cli', 'nowview', 'custom', 'command', 'stats', 'fields', 'aliases', 'help'];
-		await withApp(
-			async ({ page, errors }) => {
-				const strip = page.locator('.root-bar .tabs');
-				const scroll = () => strip.evaluate((el) => el.scrollLeft);
-				assert.ok(await strip.evaluate((el) => el.scrollWidth > el.clientWidth), 'the strip does not overflow');
-				assert.equal(await scroll(), 0);
-				const box = await boxOf(strip);
-				// Waited out to its `scrollend`: the swipe leaves the strip flinging, and a
-				// tap on a strip still flinging only stops it — no click (da-9i1wu).
-				await strip.evaluate((el) => el.addEventListener('scrollend', () => (el.swiped = true), { once: true }));
-				// With no hold to beat (da-o504v): a first move the runner sent after 450ms
-				// found the tab picked up, and the strip did not scroll. A press
-				// on a root tab arms that one timer, reorder's `HOLD_MS`, and no other.
-				await swipeNoWait(page, box.x + box.width - 20, box.y + box.height / 2, -150, 0);
-				await page.waitForFunction(() => document.querySelector('.root-bar .tabs').swiped);
-				assert.ok((await scroll()) > 0, 'the swipe did not scroll the strip');
-				assert.deepEqual(await rootTabs(page), names);
-				assert.equal(await shown(page), 'main');
-				await tab(page, 'tail').tap();
-				await front(page, 'tail');
-				assert.equal(await shown(page), 'tail');
-				assert.deepEqual(await rootTabs(page), names);
-				assert.deepEqual(errors, []);
-			},
-			{ ...PHONE, ...opened(names, 0) }
-		);
-	});
+	// The strip no longer scrolls: the bar is six tabs (da_i6mpb36b).
 });

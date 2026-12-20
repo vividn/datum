@@ -235,11 +235,11 @@ export const rootMenuButton = (page) => page.locator('.root-bar [role="tab"][ari
 export const rootTab = (page, layout) => page.locator(`.root-bar [role="tab"][data-layout="${layout}"]`);
 
 /**
- * More, the bar's last (da_ny50xf4t): its menu (da_fm0azkyp), and the row named `label` picked in it — a
- * layout's word (`Home` for `welcome`), which opens as a place on the bar.
+ * The sixth tab's «…» (da_i6mpb36b; More's menu before it): the chooser, and the row named `label` picked in it —
+ * a layout's word (`Home` for `welcome`), which takes the sixth place on the bar.
  */
 export async function more(page, label) {
-	await page.locator('nav.root-bar button.more').click();
+	await page.getByRole('button', { name: 'choose the last tab' }).click();
 	await page.getByRole('menuitem', { name: label, exact: true }).click();
 	await page.locator('[role="menu"]').waitFor({ state: 'detached' });
 }
@@ -249,7 +249,7 @@ export async function more(page, label) {
  * button named `label` in it — «Backups», «Sync», «Sign in with a passkey», «Reset default layouts» — if any.
  */
 export async function settingsDoor(page, label) {
-	// More lists no layout already on the bar (da_fm0azkyp): a settings place left there is its tab.
+	// The chooser lists no layout already on the bar: a settings tab there is its tab.
 	const tab = rootTab(page, 'settings');
 	if (await tab.count()) await tab.click();
 	else await more(page, 'settings');
@@ -299,9 +299,9 @@ export const saveOpenTab = (page) =>
 		return window.datum.shell.save(root.tabs[root.active].id);
 	});
 
-/** Keep the open root tab, a preview or a place: a tap on it (da_1519fev6), and it is upright. */
+/** Keep the open root tab where it is a preview: a tap on it (da_1519fev6), and it is upright. A place is kept already (da_i6mpb36b). */
 export async function keepRoot(page) {
-	await rootMenuButton(page).click();
+	if (await rootMenuButton(page).evaluate((b) => b.classList.contains('preview'))) await rootMenuButton(page).click();
 	await page.locator('.root-bar [role="tab"][aria-selected="true"]:not(.preview)').waitFor();
 }
 
@@ -314,7 +314,7 @@ export const layoutMenu = async (page) =>
 	(await modifyBar(page).count()) ? modifyBar(page).getByRole('button', { name: 'layout settings' }) : rootMenuButton(page);
 
 /** What the open root tab's menu holds out of modify mode (da_xn5ocdjl). */
-export const TAB_MENU = ['Modify layout', 'Close'];
+export const TAB_MENU = ['Modify layout', 'Choose layout'];
 
 /**
  * The toolbar's buttons a test names as it named the tab's menu items before da_xn5ocdjl: Save writes and

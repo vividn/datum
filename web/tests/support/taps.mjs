@@ -198,6 +198,11 @@ async function reset(app, line, layout = false) {
 		await page.keyboard.press('Escape');
 		await page.locator('#bar-commands').waitFor({ state: 'detached' });
 	}
+	// The brand's ▴ leaves the databases in the tabs' places (da_mrpfl0fl): a second press puts the tabs back.
+	if ((await page.locator('#db-picker').count()) > 0) {
+		await page.locator('button.brand[aria-expanded="true"]').first().click();
+		await page.locator('#db-picker').waitFor({ state: 'detached' });
+	}
 	// The bar's handle, tapped at the row, leaves the history full screen over
 	// the page (da-0b2vy): Escape brings it back to the row.
 	if ((await page.locator('.log.full').count()) > 0) {
@@ -318,11 +323,12 @@ async function watchModals(page) {
 	page.on('dialog', dialog).on('filechooser', chooser);
 	const opened = () =>
 		page.evaluate((was) => {
-			// A PLACE (`openPlace`, da-6du3o) opens as a modal or as a transient
-			// tab by the screen (da-jozgv); either way the tap opened it.
+			// A PLACE (`openPlace`, da-6du3o) opens as a modal or as a tab in the
+			// bar's slot by the screen (da-jozgv, da_i6mpb36b), as does a layout the
+			// chooser puts there; either way the tap opened it.
 			const { root } = window.datum.layout.current();
 			const tab = root.tabs[root.active];
-			const place = tab?.id !== was && tab?.layout !== undefined && window.datum.shell.isPreview(tab.layout);
+			const place = tab?.id !== was && tab?.layout !== undefined;
 			return place || window.savePicked || [...document.querySelectorAll('dialog[open]')].some((d) => !d.seen);
 		}, was);
 	return async (wait = 0) => {
@@ -513,7 +519,8 @@ const ELSEWHERE = {
  * opening nothing (da_ae921ppb): its kind is held here, its deed by the walk.
  */
 const OPENERS = {
-	'page: more': 'each row opens a place, as a tab'
+	// The chooser of an empty place on the bar (da_i6mpb36b), More's menu before it; the slot's «…» is the same rows.
+	'page: choose a layout for this tab': 'each row opens a layout, as a tab'
 };
 
 /** The paths above that only layout mode opens (da-vvcxc): a normal-mode share never meets them. */

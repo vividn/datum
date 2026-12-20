@@ -134,8 +134,8 @@ describe('on a phone-sized screen', () => {
 	test('More is on screen, and offers settings', async (t) => {
 		await phone.solo(async ({ page }) => {
 			await atEachScreen(t, page, [...SCREENS, { width: 320, height: 480 }], async () => {
-				const more = page.locator('.root-bar button.more');
-				await assertOnScreen(page, '.root-bar button.more', 'More');
+				const more = page.locator('.root-bar button.swap');
+				await assertOnScreen(page, '.root-bar button.swap', 'More');
 				const box = await more.boundingBox();
 				const width = await page.evaluate(() => document.documentElement.clientWidth);
 				assert.ok(box.width >= 24 && box.height >= 24, `More is ${box.width}x${box.height}`);
@@ -181,7 +181,7 @@ describe('on a phone-sized screen', () => {
 	test('the chooser fits, with 24px items', async (t) => {
 		await withApp(async ({ page }) => {
 			// More's «New layout», then its empty pane's Change Widget (More is a menu of layouts, da_fm0azkyp).
-			await page.locator('.root-bar button.more').click();
+			await page.locator('.root-bar button.swap').click();
 			await page.getByRole('menuitem', { name: 'New layout', exact: true }).click();
 			await page.locator('section.pane[data-title="empty"] .choose button').click();
 			await chooser(page).waitFor();
@@ -486,7 +486,7 @@ describe('the layout engine, by keyboard', () => {
 			const controls = await page.evaluate(() =>
 				[
 					...document.querySelectorAll(
-						'.titlebar button.menu, button.add, button.maximize, [role="separator"], .nowview-handles .handle, .root-bar [role="tab"][aria-selected="true"], .modify-bar button, .prompt-bar .brand, .prompt-bar .modify button'
+						'.titlebar button.menu, button.add, button.maximize, [role="separator"], .nowview-handles .handle, .root-bar [role="tab"][aria-selected="true"], .modify-bar button, .root-bar .brand, .prompt-bar .modify button'
 					)
 				]
 					.filter((el) => el.getClientRects().length > 0 && !el.closest('[inert]') && !el.disabled)
@@ -514,7 +514,7 @@ describe('the layout engine, by keyboard', () => {
 			assert.equal(controls.filter((c) => c.what.startsWith('window handle')).length, 0, 'a widget’s own control is live in modify mode');
 			assert.ok((await page.locator('.nowview-handles .handle').count()) >= 1, 'no nowview handles to be inert');
 			assert.equal(controls.filter((c) => c.what === 'menu of the root bar').length, 1, 'the root bar has no menu button');
-			assert.equal(await page.locator('.root-bar button.more:disabled').count(), 1, 'More is live in modify mode');
+			assert.equal(await page.locator('.root-bar button.swap:disabled').count(), 1, 'More is live in modify mode');
 			assert.deepEqual(
 				controls.filter((c) => c.what.endsWith('of the toolbar') || c.what.endsWith('of the bar')).map((c) => c.what),
 				['the change the icon of the toolbar', 'the rename the layout of the toolbar', 'the layout settings of the toolbar', 'the Factory default of the toolbar', 'the Back of the toolbar']
@@ -621,7 +621,7 @@ describe('the layout engine, by keyboard', () => {
 							panes: shown(
 								'section button.menu, section button.add, section button.maximize, section button.close'
 							).map(box),
-							root: shown('.root-bar .way-out, .root-bar button.more, .root-bar [role="tab"]').map(box)
+							root: shown('.root-bar .way-out, .root-bar button.swap, .root-bar [role="tab"]').map(box)
 						};
 					});
 					assert.equal(sizes.coarse, name.endsWith('finger'));

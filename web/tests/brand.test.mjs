@@ -42,12 +42,15 @@ after(stopApp);
 const plain = sharedApp();
 const phone = sharedApp({ viewport: { width: 390, height: 640 } });
 
-const BRAND = '.prompt-bar .brand';
+const BRAND = '.root-bar .brand';
 const MENU = '[role="menu"][aria-label="databases"]';
 
-/** Open the logo's menu and return its items: label and whether it is the page's. */
+const MORE = '.root-bar .more';
+
+/** Open the picker's «⋯» (the logo's menu until da_mrpfl0fl) and return its items: label and whether it is the page's. */
 async function openMenu(page) {
-	await page.locator(BRAND).click();
+	if (!(await page.locator(MORE).count())) await page.locator(BRAND).click();
+	await page.locator(MORE).click();
 	await page.locator(MENU).waitFor();
 	return () =>
 		page.locator(`${MENU} button`).evaluateAll((all) =>
@@ -159,48 +162,38 @@ describe('the logo', () => {
 		);
 	});
 
-	test('a down arrow shows beside the name on hover and on keyboard focus, and moves nothing', async () => {
+	test('a triangle beside the name, up without hover, down while the picker is open, and moving nothing', async () => {
 		await withApp(async ({ page }) => {
-			const arrow = () =>
-				page.locator(BRAND).evaluate((el) => Number(getComputedStyle(el, '::after').opacity));
+			const mark = () =>
+				page.locator(BRAND).evaluate((el) => {
+					const after = getComputedStyle(el, '::after');
+					return { content: after.content, opacity: Number(after.opacity) };
+				});
 			const nameBox = () => page.locator(`${BRAND} .name`).boundingBox();
 
 			await page.mouse.move(640, 300);
 			const rest = await nameBox();
-			await until(arrow, (o) => o === 0);
-
-			await page.locator(BRAND).hover();
-			await until(arrow, (o) => o === 1);
-			assert.deepEqual(await nameBox(), rest, 'the name moved when the arrow appeared');
+			assert.deepEqual(await mark(), { content: '"▴" / ""', opacity: 1 });
 			// Drawn content, not text: the mark still reads the name alone.
 			assert.equal(await page.locator(BRAND).innerText(), 'finance');
 
-			await page.mouse.move(640, 300);
-			await until(arrow, (o) => o === 0);
-
-			// The keyboard's hover. Focus from a click would not be
-			// `:focus-visible`, so the focus comes by Tab from the prompt's
-			// neighbour — the page body — until it lands on the mark.
-			await focusTop(page);
-			for (let i = 0; i < 80; i++) {
-				await page.keyboard.press('Tab');
-				if (await page.locator(BRAND).evaluate((el) => el === document.activeElement)) break;
-			}
-			await until(arrow, (o) => o === 1);
+			await page.locator(BRAND).click();
+			await until(mark, (m) => m.content === '"▾" / ""');
+			assert.deepEqual(await nameBox(), rest, 'the name moved when the picker opened');
 		}, { query: '?db=finance', reducedMotion: 'reduce' });
 	});
 
-	test('a long name steps its type down, then ellipsizes — and costs the prompt nothing', async (t) => {
+	test('a long name steps its type down, then ellipsizes — and costs the tabs beside it nothing', async (t) => {
 		const LONG = 'household-accounts-2026';
 		const measure = (page) =>
 			page.evaluate(() => {
 				const box = (s) => document.querySelector(s).getBoundingClientRect();
-				const [mark, block, prompt] = [box('.prompt-bar .brand'), box('.prompt-bar .brand-block'), box('.prompt-bar .prompt')];
+				const [mark, block, prompt] = [box('.root-bar .brand'), box('.root-bar .brand-block'), box('.root-bar [role="tab"]')];
 				return {
 					inside: mark.left >= block.left - 0.5 && mark.right <= block.right + 0.5,
 					height: mark.height,
 					prompt: prompt.width,
-					size: parseFloat(getComputedStyle(document.querySelector('.prompt-bar .brand')).fontSize)
+					size: parseFloat(getComputedStyle(document.querySelector('.root-bar .brand')).fontSize)
 				};
 			});
 		for (const viewport of [{ width: 1280, height: 900 }, { width: 412, height: 563 }]) {
@@ -215,7 +208,7 @@ describe('the logo', () => {
 						assert.ok(long.size < short.size, 'a long name is drawn as large as a short one');
 						assert.ok(
 							long.prompt >= short.prompt - 1,
-							`the prompt lost ${short.prompt - long.prompt}px to the name`
+							`a tab lost ${short.prompt - long.prompt}px to the name`
 						);
 						// Cut on screen, whole where it is read.
 						assert.ok(
@@ -421,12 +414,12 @@ describe('the logo', () => {
 		);
 	});
 
-	test('Escape closes the menu and the logo keeps the focus', async () => {
+	test('Escape closes the menu and «⋯» keeps the focus', async () => {
 		await plain.solo(async ({ page }) => {
 			await openMenu(page);
 			await page.keyboard.press('Escape');
 			await page.locator(MENU).waitFor({ state: 'detached' });
-			assert.ok(await page.locator(BRAND).evaluate((el) => el === document.activeElement));
+			assert.ok(await page.locator(MORE).evaluate((el) => el === document.activeElement));
 		});
 	});
 
@@ -451,6 +444,117 @@ describe('the logo', () => {
 				assert.ok(box.width >= 24, `the logo is ${box.width}px wide`);
 			}
 		);
+	});
+});
+
+// The picker (da_mrpfl0fl), vividn, 2026-12-19: «If you click on that then a db selector pops up, with dbs listed
+// instead of the pages … each db has a logo and a color», and «keeping the grid positioning when you open the
+// database selector is a good idea … keeping the popup current db there is nice so that you can toggle it back down».
+describe('the picker', () => {
+	/** What the bar shows: each database's button, its name, color, face and mark, the tabs, and the seat's clock. */
+	const bar = (page) =>
+		page.evaluate(() => ({
+			dbs: [...document.querySelectorAll('.root-bar .db')].map((el) => {
+				const style = getComputedStyle(el);
+				return { name: el.textContent.trim(), color: style.color, font: style.fontFamily, current: el.getAttribute('aria-current'), area: el.style.gridArea };
+			}),
+			tabs: [...document.querySelectorAll('.root-bar [role="tab"]')].map((el) => el.dataset.layout),
+			more: document.querySelector('.root-bar .more')?.style.gridArea ?? null,
+			name: document.querySelector('.root-bar .brand .name').textContent,
+			clock: !!document.querySelector('.root-bar .seat .clock')
+		}));
+	/** `colorOf`'s accent, painted. */
+	const painted = (page, name) =>
+		page.evaluate(({ hue, sat }) => {
+			const probe = document.createElement('span');
+			probe.style.color = `hsl(${hue} ${100 * Math.max(sat, 0.6)}% 74.3%)`;
+			document.body.append(probe);
+			const color = getComputedStyle(probe).color;
+			probe.remove();
+			return color;
+		}, colorOf(name));
+
+	for (const viewport of [{ width: 375, height: 667 }, { width: 1200, height: 800 }]) {
+		test(`at ${viewport.width}: the databases in the tabs' places, each its name in its color, the seat kept, a second press the tabs again`, async () => {
+			await withApp(
+				async (app) => {
+					const { page } = app;
+					for (const name of ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta']) await seed(app, name, 'coffee');
+					const before = await bar(page);
+					assert.deepEqual(before.dbs, []);
+
+					await page.locator(BRAND).click();
+					// Five places and «⋯»: the pool is re-read as the picker opens.
+					await until(() => bar(page), (b) => b.dbs.length === 5);
+					const open = await bar(page);
+					assert.deepEqual(open.tabs, [], 'a tab is drawn beside the databases');
+					// The tabs' places: the first database where the first tab stood, «⋯» where the last did.
+					assert.equal(open.dbs[0].area, viewport.width > 600 ? '2 / 1' : '1 / 1');
+					if (viewport.width < 600) assert.equal(open.more, '1 / 7');
+					assert.deepEqual(open.dbs.map((d) => d.name), ['alpha', 'beta', 'datum', 'delta', 'epsilon']);
+					assert.ok(!open.dbs.some((d) => d.name === '_internal'));
+					assert.deepEqual(open.dbs.filter((d) => d.current).map((d) => d.name), ['datum']);
+					for (const d of open.dbs) {
+						assert.equal(d.color, await painted(page, d.name), `${d.name} is not in its color`);
+						assert.match(d.font, /Gemunu Libre/);
+					}
+					assert.equal(open.name, 'datum');
+					assert.ok(open.clock, 'the clock left the seat');
+
+					// The rest under «⋯», with `new database`.
+					await page.locator(MORE).click();
+					const listed = await page.locator(`${MENU} button`).evaluateAll((all) => all.map((el) => el.textContent.replace(/[✓\u00a0]/g, '').trim()));
+					for (const name of ['gamma', 'zeta', 'new database']) assert.ok(listed.includes(name), `${name} is not under «⋯»`);
+					assert.ok(!listed.includes('_internal'));
+					await page.keyboard.press('Escape');
+
+					// The centre closes it, and the same tabs come back.
+					await page.locator(BRAND).click();
+					await until(() => bar(page), (b) => b.dbs.length === 0);
+					assert.deepEqual((await bar(page)).tabs, before.tabs);
+
+					// A tap on one is a load at `?db=` it.
+					await page.locator(BRAND).click();
+					await page.locator('.root-bar .db[data-db="beta"]').click();
+					await page.waitForURL(/[?&]db=beta\b/);
+					await upAgain(page);
+					assert.equal(await page.locator('.root-bar .brand .name').innerText(), 'beta');
+				},
+				{ viewport }
+			);
+		});
+	}
+
+	test('Escape closes «⋯» alone, then the picker, the focus back on the brand', async () => {
+		await plain.solo(async ({ page }) => {
+			await page.locator(BRAND).click();
+			await page.locator(MORE).click();
+			await page.locator(MENU).waitFor();
+			await page.keyboard.press('Escape');
+			await page.locator(MENU).waitFor({ state: 'detached' });
+			assert.equal(await page.locator('.root-bar .db').count() > 0, true, 'the picker closed with the menu');
+			await page.locator('.root-bar .db').first().focus();
+			await page.keyboard.press('Escape');
+			await page.locator('.root-bar .db').first().waitFor({ state: 'detached' });
+			await page.locator('.root-bar [role="tab"]').first().waitFor();
+			assert.ok(await page.locator(BRAND).evaluate((el) => el === document.activeElement), 'the focus is not on the brand');
+		});
+	});
+
+	test('fewer databases than places leave the rest empty, «⋯» still the last', async () => {
+		await phone.solo(async ({ page }) => {
+			await page.locator(BRAND).click();
+			await page.locator('.root-bar .db').first().waitFor();
+			const areas = await page.evaluate(() => ({
+				dbs: [...document.querySelectorAll('.root-bar .db')].map((el) => el.style.gridArea),
+				more: document.querySelector('.root-bar .more').style.gridArea
+			}));
+			assert.ok(areas.dbs.length < 5);
+			assert.equal(areas.dbs[0], '1 / 1');
+			assert.equal(areas.more, '1 / 7', '«⋯» is not in the last place');
+			await page.locator(BRAND).click();
+			await page.locator('.root-bar .db').first().waitFor({ state: 'detached' });
+		});
 	});
 });
 
@@ -683,7 +787,7 @@ describe('the beta mark', () => {
 	test('datum wears Gemunu Libre, and the tab names and More do not', async () => {
 		await withApp(async ({ page }) => {
 			const faces = await page.evaluate(() =>
-				['.top-bar .brand .word', '.root-bar .tab .word', '.root-bar .more .word'].map((s) => {
+				['.top-bar .brand .word', '.root-bar .tab .word', '.root-bar .empty .word'].map((s) => {
 					const el = document.querySelector(s);
 					return el && getComputedStyle(el).fontFamily;
 				})

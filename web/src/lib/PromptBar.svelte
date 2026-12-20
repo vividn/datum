@@ -19,12 +19,10 @@
 	output took the collect tab's command pane's room (da-mwp4m,
 	defaults.ts), and is one strip entry tall (da-7xp82, routes/+layout.svelte).
 
-	- the INPUT section is ONE ROW — the mark (Brand.svelte: the database's
-	  name, its colour, its menu), the clock WITH SECONDS, the `❯` and the
-	  box with its pills (Prompt.svelte), and nothing else. The clock does
-	  not hide its seconds on a narrow screen: vividn, "On mobile too please
-	  show seconds on the clock". The mark ellipsizes rather than taking the
-	  box's room.
+	- the INPUT section is ONE ROW — the `❯` and the box with its pills
+	  (Prompt.svelte), and nothing else. The mark and the clock moved to the
+	  root bar's middle (da_i6mpb36b, RootBar.svelte), and the box has their
+	  width back.
 	- the OUTPUT section is THE HISTORY'S LAST ROWS, side by side in one
 	  strip the full width of the bar that scrolls sideways (da-qua5g): the
 	  newest at the right end, a command a group, drawn with the same
@@ -100,7 +98,6 @@
 	import { tick, untrack } from 'svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { on } from 'svelte/events';
-	import Brand from '#lib/Brand.svelte';
 	import CliEntry from '#lib/CliEntry.svelte';
 	import { clearScrollback, cli, stepped, type Command } from '#lib/cliStore.ts';
 	import { parseEcho } from '#lib/echo.ts';
@@ -108,7 +105,6 @@
 	import CommandPane from '#lib/layout/CommandPane.svelte';
 	import { epoch } from '#lib/layout/engine.ts';
 	import { progress } from '#lib/dbio.ts';
-	import { clockSecondsLabel, now } from '#lib/clock.ts';
 	import { closeLog, inLog, lifted, lowering, openLog, openOutput, output, outputless, raise, shown, shut } from '#lib/log.ts';
 	import { editing, layout } from '#lib/layout/current.ts';
 	import { APPLY, RESET, accept, discard } from '#lib/layout/mode.ts';
@@ -120,32 +116,6 @@
 	import { MOVED_SENTENCE, isDegraded, move, storage, storageSentence } from '#lib/storageState.ts';
 
 	let field: HTMLElement;
-
-	/**
-	 * Whether the mark stands over the clock (da-ovdtt): wherever side by side
-	 * they take more than a third of the bar (da-olnyy). Measured on the bar
-	 * as drawn, not read off the viewport (da-oe82w): Firefox for Android
-	 * reports a wider viewport than Chrome on the same phone and draws the two
-	 * at 39% of it, so a breakpoint in px could not say it. The class comes
-	 * off for the measure and goes back in the same frame, so it is always
-	 * side by side that is measured, and nothing is painted between. The
-	 * mark and the clock are watched for their own sizes too: a zoom, a text
-	 * scale or a font moves them without moving the bar.
-	 */
-	let stacked = $state(false);
-	function stack(bar: HTMLElement): { destroy(): void } {
-		const input = bar.querySelector('.section.input')!;
-		const parts = ['.brand-block', '.stamp'].map((s) => input.querySelector(s)!);
-		const decide = (): void => {
-			bar.classList.remove('stacked');
-			const row = input.getBoundingClientRect();
-			stacked = Math.max(...parts.map((e) => e.getBoundingClientRect().right)) - row.left > row.width / 3;
-			bar.classList.toggle('stacked', stacked);
-		};
-		const seen = new ResizeObserver(decide);
-		for (const e of [input, ...parts]) seen.observe(e, { box: 'border-box' });
-		return { destroy: () => seen.disconnect() };
-	}
 
 	$effect.pre(() => {
 		const asked = $prefill;
@@ -479,11 +449,9 @@
 	class="prompt-bar"
 	class:alarm={degraded}
 	class:still={!!$editing}
-	class:stacked
 		title={degraded ? $storageSentence : undefined}
 	data-own-gestures={$editing ? '' : undefined}
 	use:grip
-	use:stack
 >
 	{#if $editing?.pane}
 		<div class="modify" role="group" aria-label="modify mode">
@@ -558,30 +526,6 @@
 	{/if}
 
 	<div class="section input">
-		<!-- The mark and the clock, as ONE item of the row. On a wide screen it
-		     is not a box at all (`display: contents`) and they stand side by
-		     side; on a phone it is a column, the mark over the clock, so the
-		     line has their shared width back (da-ovdtt). -->
-		<div class="head">
-			<!-- A size container: the database's name, whatever its length, does
-			     not widen this block and so never takes room from the box. -->
-			<div class="brand-block">
-				<Brand />
-			</div>
-			<!-- Live, not restored: a command's stamp is history, this one is the
-			     clock. Seconds at every width (vividn, on the phone). The whole
-			     label is ONE flex item: a `:SS` that were an item of its own
-			     would be a block box beside a block box, and `innerText` — and a
-			     reader copying the clock — would find a line break in the middle
-			     of a time. -->
-			<span class="stamp"
-				><span class="clock"
-					>{clockSecondsLabel($now).slice(0, 5)}<span class="seconds"
-						>{clockSecondsLabel($now).slice(5)}</span
-					></span
-				></span
-			>
-		</div>
 		<!-- The ACTION strip lives INSIDE this block, so it begins exactly at
 		     the `❯` — vividn, 2026-09-18: "put them still in bottom part like
 		     this, but over by the >. Over on the right side they are hidden."
@@ -824,6 +768,20 @@
 		gap: 0.5rem;
 		min-width: 0;
 		padding: 0 0.9rem 0 0.5rem;
+	}
+
+	/* A phone's bar keeps the narrow edges it had while the mark and the clock stood in it (da-olnyy), so the
+	   output holds two commands abreast at 390px (bar-strip.test.mjs). */
+	@media (max-width: 480px) {
+		.section {
+			gap: 0.4rem;
+			padding-inline: 0.25rem 0.4rem;
+		}
+
+		.prompt :global(.line) {
+			gap: 0.3rem;
+			padding-inline: 0;
+		}
 	}
 
 	/* The one seam that still wants air: what is typed, away from the clock. */
@@ -1119,56 +1077,6 @@
 		height: 100%;
 	}
 
-	/* A FIXED width, and the same width whatever the name is: a database's
-	   name never moves the box beside it, and never takes a pixel from it.
-	   The number is the width the mark is fitted INTO — the block is a size
-	   container and the name's type is a share of it (Brand.svelte) — and
-	   it is smaller than the column the mark used to have, which is the
-	   space vividn asked the mark to give back now that it stands beside the
-	   clock rather than over it. */
-	.brand-block {
-		display: flex;
-		align-items: center;
-		/* The name sits at the block's LEFT, near the screen's edge, and the
-		   block's leftover falls between it and the clock.
-		   
-		   This is the third setting of one number and the reason is worth
-		   keeping. The block is a FIXED width so a long database name can
-		   never take a pixel from the box; a short name does not fill it, so
-		   the leftover has to go somewhere. Left-aligned it goes into the gap
-		   (where it started); right-aligned it goes to the outside, which is
-		   what vividn asked for on 2026-09-18 — "you can sacrifice the margin in
-		   between it and the clock more" — and what made the mark 16px in from
-		   the edge with 1.6px before the clock. Seeing that on a phone he
-		   amended it, 2026-09-21: "reduce left margin of db/logo, and put a
-		   little more space between it and the clock. Right now the clock and
-		   db select arrow overlap." So it is left-aligned again, and the gap
-		   is the leftover plus `.section`'s own.
-		   
-		   1.6px was not only an overlap. The arrow is invisible until hover
-		   and a phone has no pointer, so what a reader saw at rest was
-		   `datum09:35:58` reading as one string. */
-		justify-content: flex-start;
-		flex: 0 0 4.6rem;
-		min-width: 0;
-		line-height: 1.1;
-		container-type: inline-size;
-	}
-
-	.head {
-		display: contents;
-	}
-
-	.stamp {
-		display: flex;
-		align-items: center;
-		flex: none;
-		color: var(--ink-bright);
-		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-		font-size: 1.05rem;
-		font-variant-numeric: tabular-nums;
-	}
-
 	/* The rest of the row, and never less than this: a command line you
 	   cannot read what you typed in is not a command line (the bead's trap,
 	   and fit.test.mjs's claim at rest). 9rem is about thirteen characters
@@ -1331,36 +1239,4 @@
 		}
 	}
 
-	/* A phone: the row keeps its four things and gives the box the rest.
-	   Where the mark and the clock side by side take more than a third of
-	   the bar (vividn, 2026-12-02, on an iPhone SE: «put the clock underneath
-	   the db picker»; da-olnyy), as `stack` measures it (da-oe82w). */
-	.stacked .section {
-		gap: 0.4rem;
-		/* "reduce left margin of db/logo" (vividn, 2026-09-21): the bar's own
-		   left padding is that margin, and the mark now sits against it. */
-		padding-inline: 0.25rem 0.4rem;
-	}
-	/* vividn, 2026-09-28: side by side, the mark and the clock took about
-	   40% of a phone's bar, and `occur tea amount=3 cups=1` showed only
-	   its pills. So they share one column, the mark over the clock, and
-	   the column is as wide as the clock — a name never widens it. */
-	.stacked .head {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		flex: none;
-	}
-	.stacked .brand-block {
-		flex: none;
-		width: 4rem;
-	}
-	.stacked .stamp {
-		font-size: 0.9rem;
-		line-height: 1.1;
-	}
-	.stacked .prompt :global(.line) {
-		gap: 0.3rem;
-		padding-inline: 0;
-	}
 </style>

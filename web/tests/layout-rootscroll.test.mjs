@@ -2,9 +2,10 @@
 //
 // vividn, 2026-10-27: «as you're swiping through the tabs, the tab bar at
 // the top should scroll with the active tab, so that it is visible. and
-// also possible to see what the next and previous tabs are». On a phone
-// the strip of root tabs scrolls sideways (RootBar.svelte), and nothing
-// scrolled it: a swipe could leave the tab in front off screen.
+// also possible to see what the next and previous tabs are». The strip
+// scrolled sideways until da_i6mpb36b; now the bar draws the first tabs
+// that fit and, where the tab in front is past them, draws it in its last
+// place, so a swipe never leaves it off screen.
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,109 +31,71 @@ const opened = (names, active) => ({
 const MANY = ['main', 'tail', 'cli', 'aliases', 'stats', 'sync', 'fieldlist', 'welcome'];
 
 /**
- * Which tabs lie wholly inside the strip's visible box, by the layout each holds
- * (a destination's word is not its name, da_ny50xf4t), with the
- * one in front and the strip's scroll.
+ * The tabs the bar draws, by the layout each holds (a destination's word is not its name, da_ny50xf4t), which of
+ * them lie wholly inside the bar, the one in front, and whether the bar overflows. The strip no longer scrolls: the
+ * bar draws the first that fit and the tab in front in its last place (da_i6mpb36b).
  */
 const inView = (page) =>
-	page.locator('.root-bar .tabs').evaluate((strip) => {
-		const s = strip.getBoundingClientRect();
-		const all = [...strip.querySelectorAll('[role="tab"]')];
+	page.locator('nav.root-bar').evaluate((bar) => {
+		const b = bar.getBoundingClientRect();
+		const all = [...bar.querySelectorAll('[role="tab"]')];
 		return {
+			names: all.map((t) => t.dataset.layout),
 			shown: all
 				.filter((t) => {
 					const r = t.getBoundingClientRect();
-					return r.left >= s.left - 0.5 && r.right <= s.right + 0.5;
+					return r.left >= b.left - 0.5 && r.right <= b.right + 0.5 && r.width > 0;
 				})
 				.map((t) => t.dataset.layout),
-			front: all.findIndex((t) => t.getAttribute('aria-selected') === 'true'),
-			names: all.map((t) => t.dataset.layout),
-			// Each tab's edges, from the strip's left, scrolled as it is.
-			edges: all.map((t) => {
-				const r = t.getBoundingClientRect();
-				return [r.left - s.left, r.right - s.left];
-			}),
-			client: strip.clientWidth,
-			scroll: strip.scrollLeft,
-			max: strip.scrollWidth - strip.clientWidth,
-			overflows: strip.scrollWidth > strip.clientWidth
+			front: all.find((t) => t.getAttribute('aria-selected') === 'true')?.dataset.layout,
+			overflows: bar.scrollWidth > bar.clientWidth + 0.5
 		};
 	});
 
-/**
- * Waits until the tab at `index` is in front with its neighbours in view, as
- * far as they fit (RootBar.svelte): where the three are wider than the strip
- * (a first visit's `collection` at 360px, da-jzica), the tab in front is
- * wholly in view and in the strip's middle, unless the strip is at an end.
- */
-const framed = (page, index) =>
-	until(
-		() => inView(page),
-		({ front, names, shown, edges, client, scroll, max }) => {
-			if (front !== index) return false;
-			const trio = [index - 1, index, index + 1].filter((i) => i >= 0 && i < names.length);
-			if (edges[trio.at(-1)][1] - edges[trio[0]][0] <= client) return trio.every((i) => shown.includes(names[i]));
-			const [l, r] = edges[index];
-			return shown.includes(names[index]) && (Math.abs((l + r) / 2 - client / 2) <= 1 || scroll <= 0 || scroll >= max - 1);
-		}
-	);
+/** Waits until `name` is in front, drawn whole on the bar. */
+const framed = (page, name) => until(() => inView(page), ({ front, shown }) => front === name && shown.includes(name));
 
-describe('the root bar scrolls the tab in front into view', () => {
-	test('a click on a far tab, a swipe past the end, and back to the first', async () => {
+describe('the root bar keeps the tab in front in view', () => {
+	test('a click on a far tab, a swipe past the bar to the end of the list, and back to the first', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			const start = await inView(page);
-			assert.deepEqual(start.names, MANY);
-			assert.ok(start.overflows, 'the tabs fit the strip — this case needs more of them');
-			assert.ok(!start.shown.includes('welcome'), 'the last tab is already in view');
+			assert.deepEqual(start.names, MANY.slice(0, 6), 'the bar draws the first six');
+			assert.ok(!start.overflows, 'the bar overflows');
 
-			// A click on the last tab that shows: the strip moves on to show
-			// the one after it.
-			const edge = start.shown.at(-1);
-			await rootTab(page, edge).click();
-			const clicked = await framed(page, MANY.indexOf(edge));
-			assert.ok(clicked.scroll > 0, 'the strip did not scroll');
+			await rootTab(page, 'sync').click();
+			await framed(page, 'sync');
 
-			// Swipes onward to the last tab, each one framed on its way.
-			for (let i = MANY.indexOf(edge) + 1; i < MANY.length; i++) {
+			// Swipes onward past the bar to the last tab: each is drawn in the slot on its way.
+			for (let i = MANY.indexOf('sync') + 1; i < MANY.length; i++) {
 				await swipeOver(page, page.locator('section.root > .content'), -120, 0, { x: 0.5, y: 0.97 });
-				await framed(page, i);
+				await framed(page, MANY[i]);
+				assert.deepEqual((await inView(page)).names, [...MANY.slice(0, 5), MANY[i]]);
 			}
 
-			// The arrow keys walk back, and the first tab comes into view.
-			for (let i = MANY.length - 1; i > 0; i--) {
+			// The arrow keys walk the bar back to its first tab.
+			for (let i = 5; i > 0; i--) {
 				await page.locator('.root-bar [role="tab"][aria-selected="true"]').press('ArrowLeft');
-				await framed(page, i - 1);
+				await framed(page, MANY[i - 1]);
 			}
-			assert.equal((await inView(page)).scroll, 0, 'the strip did not go back to its start');
 		}, opened(MANY, 0));
 	});
 
-	// A first visit's four tabs passed a phone's width at the top (da-uzi5x, da-asgtm); its five
-	// destinations fit the bar at the foot (da_ny50xf4t), which scrolls only once there are more.
+	// A first visit's five destinations fit the bar at the foot (da_ny50xf4t), the brand among them (da_i6mpb36b).
 	test('a first visit’s tabs fit a phone: each in view as the page opens and at each change', async () => {
 		const FIRST = ['welcome', 'fieldlist', 'collect', 'dayview', 'sync'];
 		for (const width of [390, 360])
 			for (const open of [4, 2]) {
 				await withApp(async (app) => {
 					const { page } = app;
-					const start = await framed(page, open);
+					const start = await framed(page, FIRST[open]);
 					assert.ok(!start.overflows, `the five destinations overflow ${width}px`);
+					assert.deepEqual(start.shown, FIRST);
 					for (const at of [0, 4, 1, 2]) {
 						await rootTab(page, FIRST[at]).click();
-						await framed(page, at);
+						await framed(page, FIRST[at]);
 					}
 				}, { ...opened(FIRST, open), viewport: { width, height: 844 }, resize: true });
 			}
-	});
-
-	test('a strip whose tabs all fit never scrolls', async () => {
-		await withApp(async (app) => {
-			const { page } = app;
-			assert.ok(!(await inView(page)).overflows, 'two tabs overflow the strip');
-			await rootTab(page, 'tail').click();
-			await framed(page, 1);
-			assert.equal((await inView(page)).scroll, 0);
-		}, opened(['main', 'tail'], 0));
 	});
 });

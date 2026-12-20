@@ -1,6 +1,7 @@
-// The root tabs are a bar of destinations (da_ny50xf4t): at the foot of a phone, a rail down a wide screen,
-// More always last. What More opens is on the bar until it is left, and a tap on it there keeps it over a
-// reload. Home shows no input bar. A device's own root tabs stay, and it is given Sync.
+// The root tabs are a bar of destinations (da_ny50xf4t): at the foot of a phone, a rail down a wide screen.
+// One ordered list, the bar showing its first that fit (da_i6mpb36b): six at a phone's foot, the brand in their
+// middle, as many as fit down the rail under it; the last a slot the «…» and anything opened from elsewhere swap.
+// Home shows no input bar.
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,50 +12,195 @@ import { until } from './support/until.mjs';
 before(startApp);
 after(stopApp);
 
-/** The bar's buttons, in order: each destination's word, then More. */
+/** The bar's six places in the order drawn, each its word (an empty place «Choose»), and where the brand's seat stands among them. */
 const bar = (page) =>
-	page.locator('nav.root-bar').evaluate((nav) =>
-		[...nav.querySelectorAll('[role="tab"], .more')].map((b) => b.querySelector('.word')?.textContent.replace('•', '').trim())
-	);
+	page.locator('nav.root-bar').evaluate((nav) => {
+		const cells = [...nav.querySelectorAll('.tab, .seat')].sort((a, b) => {
+			const [p, q] = [a.getBoundingClientRect(), b.getBoundingClientRect()];
+			return p.top - q.top || p.left - q.left;
+		});
+		return cells.map((c) => (c.classList.contains('seat') ? 'BRAND' : c.querySelector('.word')?.textContent.replace('•', '').trim()));
+	});
 
 const openList = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('datum.layout.root.v1') ?? 'null')?.names);
 
-for (const [screen, device] of [
-	['phone', PHONE],
-	['desktop', DESKTOP]
+const FIRST = ['Home', 'Fields', 'Collect', 'Analyze', 'Sync', 'Choose'];
+
+// da_i6mpb36b: six tabs, the brand between the third and the fourth on a phone and atop the rail, no More.
+for (const [width, rail] of [
+	[375, false],
+	[600, false],
+	[1200, true]
 ])
-	test(`a first visit's destinations, More last, and a tap keeping one over a reload (${screen})`, () =>
+	test(`six tabs and the brand among them, no More, the brand not in the input bar (${width}px)`, () =>
 		withApp(
 			async ({ page }) => {
-				await until(() => bar(page), (b) => b.length === 6);
-				assert.deepEqual(await bar(page), ['Home', 'Fields', 'Collect', 'Analyze', 'Sync', 'More']);
-				assert.equal(
-					await page.locator('nav.root-bar').evaluate((nav) => getComputedStyle(nav).flexDirection),
-					screen === 'phone' ? 'row' : 'column'
-				);
-				// `DATUM_SHOTS=<dir>` keeps the bar as drawn, Home and then Collect, for a reviewer's eyes.
-				const shoot = async (name) =>
-					process.env.DATUM_SHOTS && (await page.screenshot({ path: `${process.env.DATUM_SHOTS}/destinations-${screen}-${name}.png` }));
-				await shoot('home');
-				await rootTab(page, 'collect').click();
-				await rootTab(page, 'collect').and(page.locator('[aria-selected="true"]')).waitFor();
-				await shoot('collect');
-				await more(page, 'settings');
-				await until(() => bar(page), (b) => b.includes('settings'));
-				assert.equal((await bar(page)).at(-1), 'More', 'More is last');
-				assert.ok(!(await openList(page)).includes('settings'), 'not kept until asked');
-				await rootMenuButton(page).filter({ hasText: 'settings' }).waitFor();
-				await keepRoot(page);
-				await until(() => openList(page), (names) => names.includes('settings'));
-				await page.reload();
-				await ready(page);
-				const after = await bar(page);
-				assert.ok(after.includes('settings'), `kept over a reload: ${after}`);
-				assert.equal(after.at(-1), 'More', 'More is still last');
-				await shoot('settings-kept');
+				await page.locator('nav.root-bar[aria-busy="false"]').waitFor();
+				const words = FIRST.slice();
+				const expected = rail ? ['BRAND', ...words] : [...words.slice(0, 3), 'BRAND', ...words.slice(3)];
+				await until(() => bar(page), (b) => b.length === 7);
+				assert.deepEqual(await bar(page), expected);
+				assert.equal(await page.locator('nav.root-bar .more').count(), 0, 'no More');
+				assert.equal(await page.locator('.prompt-bar [aria-label^="database:"]').count(), 0, 'the brand left the input bar');
+				assert.equal(await page.locator('nav.root-bar [aria-label^="database:"]').count(), 1, 'the brand is on the bar');
+				if (process.env.DATUM_SHOTS) await page.screenshot({ path: `${process.env.DATUM_SHOTS}/destinations-${width}.png` });
 			},
-			{ ...device, home: null }
+			{ viewport: { width, height: 800 }, home: null }
 		));
+
+test('below the breakpoint each tab is its icon, its name its label; above, its word shows', () =>
+	withApp(
+		async ({ page }) => {
+			await page.locator('nav.root-bar[aria-busy="false"]').waitFor();
+			const word = page.locator('nav.root-bar [data-layout="fieldlist"] .word');
+			assert.equal(await word.isVisible(), false, 'no word at 320px');
+			await page.getByRole('tab', { name: 'Fields', exact: true }).waitFor();
+			await page.setViewportSize({ width: 375, height: 700 });
+			await word.waitFor();
+		},
+		{ viewport: { width: 320, height: 700 }, home: null }
+	));
+
+test('a window resized across the rail breakpoint keeps the same six in the same order', () =>
+	withApp(
+		async ({ page }) => {
+			await page.locator('nav.root-bar[aria-busy="false"]').waitFor();
+			const order = () => page.locator('nav.root-bar').evaluate((nav) => [...nav.querySelectorAll('.tab')].map((t) => t.getAttribute('title')));
+			const wide = await order();
+			assert.equal(wide.length, 6);
+			await page.setViewportSize({ width: 500, height: 800 });
+			await until(() => page.locator('nav.root-bar').evaluate((n) => n.classList.contains('rail')), (r) => r === false);
+			assert.deepEqual(await order(), wide);
+			await page.setViewportSize({ width: 1200, height: 800 });
+			await until(() => page.locator('nav.root-bar').evaluate((n) => n.classList.contains('rail')), (r) => r === true);
+			assert.deepEqual(await order(), wide);
+		},
+		{ viewport: { width: 1200, height: 800 }, home: null }
+	));
+
+test('the «…» swaps the last tab, and what it held goes first past the bar, first in the chooser', () =>
+	withApp(
+		async ({ page }) => {
+			await more(page, 'settings');
+			await rootTab(page, 'settings').and(page.locator('[aria-selected="true"]')).waitFor();
+			await until(() => openList(page), (n) => n?.[5] === 'settings');
+			await more(page, 'docs');
+			await rootTab(page, 'docs').and(page.locator('[aria-selected="true"]')).waitFor();
+			assert.equal(await rootTab(page, 'settings').count(), 0, 'settings swapped out');
+			await until(() => openList(page), (n) => n?.length === 7 && n[5] === 'docs' && n[6] === 'settings');
+			await page.getByRole('button', { name: 'choose the last tab' }).click();
+			await page.getByRole('menuitem', { name: 'settings', exact: true }).waitFor();
+			assert.equal((await page.getByRole('menuitem').first().textContent()).trim(), 'settings', 'the list’s own past the bar come first');
+			await page.keyboard.press('Escape');
+		},
+		{ ...PHONE, home: null }
+	));
+
+test('docs opened from elsewhere lands in the last place', () =>
+	withApp(
+		async ({ page }) => {
+			await page.locator('nav.root-bar[aria-busy="false"]').waitFor();
+			await page.evaluate(() => window.datum.shell.openPlace('docs'));
+			await rootTab(page, 'docs').and(page.locator('[aria-selected="true"]')).waitFor();
+			await until(() => openList(page), (n) => n?.length === 6 && n[5] === 'docs');
+		},
+		{ ...PHONE, home: null }
+	));
+
+// A slide (a back, a place) lands by id: a swap into the slot during its glide moves the tabs' indices, and a switch
+// made meanwhile wins (da_i6mpb36b's revert: widget-tour found another tab in front).
+test('a swap into the slot during a slide leaves the tab it opened in front, never one an index now names', () =>
+	withApp(
+		async ({ page }) => {
+			for (const name of ['settings', 'docs', 'tail']) await page.evaluate((n) => window.datum.shell.open(n), name);
+			await until(() => openList(page), (n) => n?.slice(5).join() === 'tail,docs,settings');
+			await page.evaluate(async () => {
+				const { shell, layout } = window.datum;
+				const docs = layout.current().root.tabs.find((t) => t.layout === 'docs').id;
+				shell.sliding.set(docs);
+				await new Promise((r) => setTimeout(r, 60));
+				await shell.open('settings');
+			});
+			// The slide landed (no tab beside): settings is in front, where the slide's index now names tail.
+			await page.locator('.tab-body.beside').waitFor({ state: 'detached' });
+			const { tabs, active } = await page.evaluate(() => window.datum.layout.current().root);
+			assert.equal(tabs[active].layout, 'settings');
+		},
+		{ ...PHONE, home: null }
+	));
+
+test('«Choose layout» swaps the tab it was opened from; no «Close» in its menu', () =>
+	withApp(
+		async ({ page }) => {
+			await rootTab(page, 'fieldlist').click();
+			await rootTab(page, 'fieldlist').and(page.locator('[aria-selected="true"]')).waitFor();
+			await rootMenuButton(page).click();
+			assert.deepEqual(await page.getByRole('menuitem').allTextContents().then((t) => t.map((x) => x.replace(/[›▸]/g, '').trim())), ['Modify layout', 'Choose layout']);
+			await page.getByRole('menuitem', { name: 'Choose layout' }).click();
+			await page.getByRole('menuitem', { name: 'backups', exact: true }).click();
+			await rootTab(page, 'backups').and(page.locator('[aria-selected="true"]')).waitFor();
+			// What it held goes first past the bar, here the free sixth place: the bar is a first visit's five.
+			await until(() => openList(page), (n) => n?.join() === 'welcome,backups,collect,analyze,sync,fieldlist');
+		},
+		{ ...PHONE, home: null }
+	));
+
+const NINE = { names: ['welcome', 'fieldlist', 'collect', 'analyze', 'sync', 'dayview', 'cli', 'backups', 'docs'], active: 7 };
+const shownTabs = (page) => page.locator('nav.root-bar').evaluate((nav) => [...nav.querySelectorAll('[role="tab"]')].map((t) => t.dataset.layout));
+
+test('a stored list of nine: the slot draws the one in front, nothing is lost or moved, and the rest past the bar are in the chooser', () =>
+	withApp(
+		async ({ page }) => {
+			await rootTab(page, 'backups').and(page.locator('[aria-selected="true"]')).waitFor();
+			assert.deepEqual(await openList(page), NINE.names);
+			assert.deepEqual(await shownTabs(page), ['welcome', 'fieldlist', 'collect', 'analyze', 'sync', 'backups']);
+			await page.getByRole('button', { name: 'choose the last tab' }).click();
+			for (const name of ['dayview', 'cli', 'docs']) await page.getByRole('menuitem', { name, exact: true }).waitFor();
+			// The pick takes the place of the one the slot draws, which goes first past it.
+			await page.getByRole('menuitem', { name: 'cli', exact: true }).click();
+			await rootTab(page, 'cli').and(page.locator('[aria-selected="true"]')).waitFor();
+			await until(() => openList(page), (n) => n?.join() === 'welcome,fieldlist,collect,analyze,sync,dayview,cli,backups,docs');
+			assert.deepEqual(await shownTabs(page), ['welcome', 'fieldlist', 'collect', 'analyze', 'sync', 'cli']);
+		},
+		{ ...PHONE, home: NINE }
+	));
+
+// vividn, 2026-12-19: «maybe leaving the number dynamic based on screen size is a good idea in general».
+test('how many show is by the room: the rail shows every one that fits, a resize changes only the count, the bar’s is even', () =>
+	withApp(
+		async ({ page }) => {
+			// The rail has room for all nine, so the one in front stays where it is in the list.
+			const all = NINE.names;
+			await rootTab(page, 'backups').and(page.locator('[aria-selected="true"]')).waitFor();
+			const rail = (on) => until(() => page.locator('nav.root-bar').evaluate((n) => n.classList.contains('rail')), (r) => r === on);
+			await until(() => shownTabs(page), (t) => t.length === 9);
+			assert.deepEqual(await shownTabs(page), all, 'a tall rail shows the whole list, in its order');
+			// A short rail: fewer, the first of the list, the one in front in the slot.
+			await page.setViewportSize({ width: 1200, height: 460 });
+			await until(() => shownTabs(page), (t) => t.length < 9);
+			const short = await shownTabs(page);
+			assert.deepEqual(short.slice(0, -1), all.slice(0, short.length - 1), 'the order is the list’s');
+			for (const [width, height] of [
+				[375, 700],
+				[600, 800]
+			]) {
+				await page.setViewportSize({ width, height });
+				await rail(false);
+				await until(() => shownTabs(page), (t) => t.length === 6);
+				assert.equal((await shownTabs(page)).length % 2, 0);
+				assert.deepEqual(await shownTabs(page), [...all.slice(0, 5), 'backups'], 'five, and the one in front in the slot');
+				assert.equal((await bar(page)).indexOf('BRAND'), 3, 'the brand is not in the middle');
+			}
+			await page.getByRole('button', { name: 'choose the last tab' }).click();
+			for (const name of ['dayview', 'cli', 'docs']) await page.getByRole('menuitem', { name, exact: true }).waitFor();
+			await page.keyboard.press('Escape');
+			await page.setViewportSize({ width: 1200, height: 800 });
+			await rail(true);
+			await until(() => shownTabs(page), (t) => t.length === 9);
+			assert.deepEqual(await openList(page), all, 'a resize moved none');
+		},
+		{ viewport: { width: 1200, height: 800 }, home: NINE }
+	));
 
 test('Home shows no input bar; Collect does', () =>
 	withApp(
@@ -121,13 +267,12 @@ test("a tab coming in front of one with no input bar is drawn at its height alre
 	));
 
 // Its setup tab is gone into Fields (da_zv4oi7r4): the tab opens as Fields, in its place, once.
-test("a device's own root tabs stay on the bar, its setup tab as Fields, and it is given Analyze and Sync at their places", () =>
+test("a device's own root tabs stay in its list, its setup tab as Fields, and it is given Analyze and Sync at their places", () =>
 	withApp(
 		async ({ page }) => {
 			await until(() => openList(page), (names) => names?.includes('sync'));
 			assert.deepEqual(await openList(page), ['main', 'welcome', 'fieldlist', 'collect', 'analyze', 'sync', 'dayview', 'nowview']);
 			assert.equal(await page.locator('[data-layout="setup"], .host[data-widget="setup"]').count(), 0, 'no setup tab, nor widget');
-			assert.equal((await bar(page)).at(-1), 'More');
 		},
 		{
 			...DESKTOP,
