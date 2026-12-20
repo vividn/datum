@@ -9,4 +9,3 @@
 # whole file, the web runner's unit of retry. An entry needs evidence that the
 # test is at fault, not a diff, and comes off when its issue's fix lands.
 # vremya and the toucans keep it.
-web/tests/widget-tour.test.mjs da_mepfza39
