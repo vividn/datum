@@ -29,7 +29,7 @@
 // the same selection is drawn at now − `rel`, and moves with the minute:
 // that is what `pointed` is for, and every picture draws from it.
 //
-// A selection may also have a LENGTH: `span` whole minutes ENDING at the
+// A selection may also have a LENGTH: `span` minutes, to the second, ENDING at the
 // selection, drawn as a white band and carried as a second pill, because
 // a duration runs back from the entry's time (da-zwct). `rel: 0` is the
 // length that ends NOW — the nowview's own gesture — and makes the length
@@ -67,7 +67,7 @@ export interface Cursor {
 	at: Date;
 	/** Minutes back from NOW, to the second, when the selection is relative. */
 	rel?: number;
-	/** Whole minutes of range ENDING at the selection — the length pill. */
+	/** Minutes, to the second, of range ENDING at the selection — the length pill. */
 	span?: number;
 	/** The length runs forward from the selection, `dur=+N` (da-vvo03). */
 	ahead?: boolean;
@@ -183,8 +183,8 @@ const back = (rel: number, now = Date.now()) => {
 	return new Date(Math.floor(now / unit) * unit - Math.round(rel * MINUTE));
 };
 
-/** Whole minutes, never negative, and 0 read as «none» for a span. */
-const whole = (n: number | undefined) => (n === undefined ? undefined : Math.max(0, Math.round(n)));
+/** Minutes to the second, never negative, and 0 read as «none» for a span. */
+const whole = (n: number | undefined) => (n === undefined ? undefined : Math.max(0, Math.round(n * 60)) / 60);
 
 /**
  * Whether this selection is a range that says its two EDGES — the day
@@ -196,7 +196,7 @@ const edged = (c: Cursor): boolean => c.from === 'daystrip' && !!c.span && !c.ah
 export const reach = (c: Cursor): number => (c.ahead ? 1 : -1) * (c.span ?? 0) * MINUTE;
 
 /** Where a range begins: its length before the instant it ends at. */
-const startOf = (c: Cursor): Date => new Date(+c.at - (c.span ?? 0) * MINUTE);
+const startOf = (c: Cursor): Date => new Date(+c.at - Math.round((c.span ?? 0) * 60) * 1000);
 
 /**
  * The instant a selection puts on the command line, or `null` when it has
@@ -214,11 +214,11 @@ export function cursorArg(c: Cursor, now = new Date()): string | null {
 /** The LENGTH pill's id — the second half of a range, however it is spelled. */
 export const SPAN_ID = 'cursor-span';
 
-/** A length as the CLI prints one: `25m`, `1h`, `1h30m` (da-g2ruk). */
+/** A length as the CLI prints one: `25m`, `1h`, `1h30m`, `1h30m15s`, `45s` (da-g2ruk). */
 export function lengthArg(minutes: number): string {
-	const h = Math.floor(minutes / 60);
-	const m = minutes % 60;
-	return `${h ? `${h}h` : ''}${m || !h ? `${m}m` : ''}`;
+	const all = Math.round(minutes * 60);
+	const [h, m, s] = [Math.floor(all / 3600), Math.floor(all / 60) % 60, all % 60];
+	return `${h ? `${h}h` : ''}${m || (!h && !s) ? `${m}m` : ''}${s ? `${s}s` : ''}`;
 }
 
 /** What the length pill says: the range's other edge, or the length between them. */
@@ -259,7 +259,7 @@ function cursorPills(c: Cursor, now: Date): Pill[] {
  * ahead: `-t +N`, da-nv4g5), `at` makes it absolute,
  * and `span` gives it a length ending there, or starting there with `ahead`. `rel` is rounded to the
  * second, and `at` to the `step` seconds the view that made it says
- * (`tapStep`), a whole minute when it says none; `span` is whole minutes.
+ * (`tapStep`, `pxStep`), a whole minute when it says none; `span` is minutes to the second.
  * So nothing downstream has to wonder.
  */
 export function pointAt(sel: (Partial<Cursor> & { at?: Date; step?: number }) | null): void {
@@ -295,8 +295,8 @@ export function pointDay(arg: string): void {
 	pills.update((all) => [...all.filter((p) => p.kind !== 'time'), ...(again ? [] : [{ id: DATE_ID, kind: 'time', text: arg }])]);
 }
 
-/** Point the page at `at`, to the minute, as a dayview's click does, which the nowview centres on; `null` clears it. */
-export const setCursor = (at: Date | null): void => pointAt(at && { at, from: 'daystrip' });
+/** Point the page at `at`, to `step` seconds (a minute by default), as a dayview's click does, which the nowview centres on; `null` clears it. */
+export const setCursor = (at: Date | null, step?: number): void => pointAt(at && { at, step, from: 'daystrip' });
 
 /**
  * WHERE the page is pointed, now: the selection with its instant resolved

@@ -55,9 +55,24 @@ describe('the argv a selection puts on the line', () => {
 		assert.equal(cursorArg({ at, span: 90, from: 'nowview' }, now), '-t 2026-09-09T09:00');
 	});
 
+	// da_ev2qhpep: a range snapped to the second keeps its seconds in its
+	// length, so the start pill read back from it is the band's own start.
+	test('a range to the second reads its start back to the second', () => {
+		const [from, to] = [new Date(2026, 8, 9, 8, 59, 43), new Date(2026, 8, 9, 10, 30, 22)];
+		pointAt({ at: to, step: 1, span: (to - from) / 60_000, from: 'daystrip' });
+		assert.deepEqual(
+			get(pills).map((p) => p.text),
+			['start_time=2026-09-09T08:59:43', 'end_time=2026-09-09T10:30:22']
+		);
+		pointAt({ at: to, step: 1, span: (to - from) / 60_000, from: 'nowview' });
+		assert.equal(get(pills).find((p) => p.id === SPAN_ID).text, '1h30m39s');
+		pointAt(null);
+	});
+
 	// da-g2ruk, vividn: «let's unify on not using dur= and rather the 12m format for duration».
 	test('a length says its unit alone, and goes on the line keyed', () => {
 		assert.deepEqual([1, 25, 59, 60, 90, 125, 1440].map(lengthArg), ['1m', '25m', '59m', '1h', '1h30m', '2h5m', '24h']);
+		assert.deepEqual([0.75, 1.5, 60.25, 90 + 39 / 60].map(lengthArg), ['45s', '1m30s', '1h15s', '1h30m39s']);
 		pointAt({ rel: 5, span: 90 });
 		const span = get(pills).find((p) => p.id === SPAN_ID);
 		assert.deepEqual([span.kind, span.text, pillWord(span)], ['dur', '1h30m', 'dur=1h30m']);

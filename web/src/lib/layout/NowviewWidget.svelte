@@ -204,7 +204,7 @@
 	import { DOUBLE_MS, inspectMark, instantOn, msPerPx, outlineSelected, secondTap, takeBackTap, timeAxis } from '#lib/hover.ts';
 	import { markOf, pressSpent } from '#lib/inspect.ts';
 	import { MAX_SPEED, speedOver, tracked, type Sample } from '#lib/grip.ts';
-	import { advance, LONG_MS, SLOP_PX, SNAP_PX, snapTo, tapStep, undecided, type Mode, type Press } from '#lib/nowpoint.ts';
+	import { advance, LONG_MS, pxStep, SLOP_PX, SNAP_PX, snapTo, tapStep, undecided, type Mode, type Press } from '#lib/nowpoint.ts';
 	import { clockSecondsLabel, minute, now as clockNow } from '#lib/clock.ts';
 	import { compose, graftAxis } from '#lib/nowcrop.ts';
 	import { clockAround, clockWord, historyArg, ladderAround, NOWVIEW_HISTORY, NOWVIEW_STEPS, nowviewSpec, stepMinutes, SURROUND, zoomHistory } from '#lib/panes.ts';
@@ -321,8 +321,8 @@
 	 * relative to now».
 	 */
 	const counted = $derived(pill?.rel === undefined ? pill : null);
-	/** How finely a tap here says its time, in seconds. */
-	const grain = $derived(tapStep(minutes));
+	/** The step a press snaps to: the window's (`tapStep`), finer where a minute is drawn wide (`pxStep`). */
+	const grain = () => Math.min(tapStep(minutes), axis ? pxStep(Math.abs(msPerPx(axis))) : 60);
 
 	/**
 	 * The `--center` the picture on screen was asked for — the window's
@@ -1190,7 +1190,7 @@
 			panned = stopAtNow(raw);
 		}
 		if (mode === 'range') range(instantAt(press.x, press.y), instantAt(x, y));
-		if (mode === 'now') pointAt({ rel: 0, span: (nowMs() - instantAt(x, y)) / 60_000, from: 'nowview' });
+		if (mode === 'now') pointAt({ rel: 0, span: stepped(nowMs() - instantAt(x, y)), from: 'nowview' });
 	}
 
 	/**
@@ -1203,12 +1203,12 @@
 	 */
 	const selection = (ms: number, span?: number, kind: 'abs' | 'rel' = offNow ? 'abs' : 'rel') =>
 		kind === 'abs'
-			? { at: new Date(ms), step: grain, span, from: 'nowview' as const }
-			: { rel: Math.max(showsAhead() ? -Infinity : 0, (Math.round((nowMs() - ms) / 1000 / grain) * grain) / 60), span, from: 'nowview' as const };
+			? { at: new Date(ms), step: grain(), span, from: 'nowview' as const }
+			: { rel: Math.max(showsAhead() ? -Infinity : 0, (Math.round((nowMs() - ms) / 1000 / grain()) * grain()) / 60), span, from: 'nowview' as const };
 	/** `lengthTo`'s pill, as it was, with the span back from it to `ms` in the window's step: none from it on. */
 	const lengthOf = (ms: number) => {
 		const { at, rel } = lengthTo!;
-		const span = (Math.max(0, Math.round((at - ms) / 1000 / grain)) * grain) / 60;
+		const span = (Math.max(0, Math.round((at - ms) / 1000 / grain())) * grain()) / 60;
 		return rel === undefined ? { at: new Date(at), step: 1, span, from: 'nowview' as const } : { rel, span, from: 'nowview' as const };
 	};
 	/** An instant a mark or a clock time names, absolute and to the second: what a snap lands on. */
@@ -1217,8 +1217,11 @@
 	/** A range between two instants: it ENDS at the later, because a duration runs back. */
 	function range(a: number, b: number): void {
 		const [from, to] = a <= b ? [a, b] : [b, a];
-		pointAt(selection(to, (to - from) / 60_000));
+		pointAt(selection(to, stepped(to - from)));
 	}
+
+	/** A length of `ms` in minutes, to the step a press snaps to. */
+	const stepped = (ms: number) => (Math.round(ms / 1000 / grain()) * grain()) / 60;
 
 	/**
 	 * A tap: the selection lands where it fell, and the window is left alone

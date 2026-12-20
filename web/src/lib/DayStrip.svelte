@@ -334,7 +334,7 @@
 	import { pills } from './bar.js';
 	import { minute } from './clock.js';
 	import { dayArg, pointAt, pointDay, pointed, reach, setCursor, SPAN_ID } from './cursor.js';
-	import { outlineSelected, secondTap, takeBackTap, timeAt } from './hover.js';
+	import { outlineSelected, secondTap, stepAt, takeBackTap, timeAt } from './hover.js';
 	import { pressTraveled, spendPress } from './inspect.js';
 	import { advance, LONG_MS, SLOP_PX, undecided, type Mode, type Press } from './nowpoint.js';
 	import { run, runKey } from './run.js';
@@ -2021,7 +2021,7 @@
 			// A double tap's: the selection before its first tap is back (da-fzdkc).
 			if (press.twice) takeBackTap();
 			const at = instantAt(press.x, press.y);
-			if (at) pointAt({ at, from: 'daystrip' });
+			if (at) pointAt({ at, step: stepNear(press.x, press.y), from: 'daystrip' });
 		}
 		if (mode === 'pan' && was !== 'pan') {
 			// At the end it is pushing past, the swipe is the pane's: there is
@@ -2049,17 +2049,19 @@
 	function range(x: number, y: number): void {
 		const [a, b] = [instantAt(press!.x, press!.y), instantAt(x, y)];
 		if (!a || !b) return;
-		// Both ENDS to the minute before the length is taken, because the
-		// length is what the start pill is read back from (`startOf`,
-		// #lib/cursor.ts) and a length rounded on its own disagrees with
-		// them: 08:59:43 to 10:30:22 is 90.6 minutes, and «10:30 less 91»
-		// is an 08:59 pill over a band the reader dropped on 09:00.
-		const [from, to] = +a <= +b ? [onTheMinute(a), onTheMinute(b)] : [onTheMinute(b), onTheMinute(a)];
-		pointAt({ at: new Date(to), span: (to - from) / 60_000, from: 'daystrip' });
+		// Both ENDS to one step, the zoom's under the pointer, before the
+		// length is taken, because the length is what the start pill is read
+		// back from (`startOf`, #lib/cursor.ts) and a length rounded on its
+		// own disagrees with them: 08:59:43 to 10:30:22 is 90.6 minutes, and
+		// «10:30 less 91» is an 08:59 pill over a band the reader dropped on 09:00.
+		const s = stepNear(x, y) * 1000;
+		const on = (at: Date) => Math.round(+at / s) * s;
+		const [from, to] = +a <= +b ? [on(a), on(b)] : [on(b), on(a)];
+		pointAt({ at: new Date(to), step: s / 1000, span: (to - from) / 60_000, from: 'daystrip' });
 	}
 
-	/** An instant to the minute a pill can say. */
-	const onTheMinute = (at: Date) => Math.round(+at / 60_000) * 60_000;
+	/** The step a press at a point snaps to, by the zoom there (`stepAt`): a minute unless one is wide. */
+	const stepNear = (x: number, y: number): number => (pressDay ? stepAt(pressDay, x, y) : 60);
 
 	/**
 	 * The window the pan has dragged to, previewed as the pinch's is: the
@@ -2170,12 +2172,15 @@
 		const y = box ? box.y + box.height / 2 : 0;
 		const at = box && instantAt(x, y);
 		if (!at) return;
-		if (!grabbed) return setCursor(at);
+		const step = stepNear(x, y);
+		if (!grabbed) return setCursor(at, step);
 		// The edge goes as far as the finger has: the pill stands beside its mark, not on it.
 		grabbed.shift ??= grabbed.moved - +(instantAt(grabbed.x, y) ?? at);
-		const to = onTheMinute(new Date(+at + grabbed.shift));
-		const from = grabbed.other === null ? to : onTheMinute(new Date(grabbed.other));
-		pointAt({ at: new Date(Math.max(from, to)), span: Math.abs(to - from) / 60_000, from: 'daystrip' });
+		// Both edges to the step under the finger, as a range's are (`range`).
+		const on = (ms: number) => Math.round(ms / (step * 1000)) * step * 1000;
+		const to = on(+at + grabbed.shift);
+		const from = grabbed.other === null ? to : on(grabbed.other);
+		pointAt({ at: new Date(Math.max(from, to)), step, span: Math.abs(to - from) / 60_000, from: 'daystrip' });
 	}
 
 	/**
@@ -2201,7 +2206,7 @@
 		const still = Math.hypot(event.clientX - press.x, event.clientY - press.y) <= SLOP_PX;
 		if (mode === 'hold' && still) {
 			const at = instantAt(press.x, press.y);
-			if (at) setCursor(at);
+			if (at) setCursor(at, stepNear(press.x, press.y));
 			spendPress();
 		}
 		if (mode === 'pan') {

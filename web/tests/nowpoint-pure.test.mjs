@@ -20,7 +20,7 @@ registerHooks({
 	}
 });
 
-const { LONG_MS, SLOP_PX, SNAP_PX, advance, relArg, snapTo, tapStep, undecided } = await import(
+const { LONG_MS, SLOP_PX, SNAP_PX, STEP_PX, advance, pxStep, relArg, snapTo, tapStep, undecided } = await import(
 	'../src/lib/nowpoint.ts'
 );
 const { HOLD_MS } = await import('../src/lib/hold.ts');
@@ -185,6 +185,26 @@ describe('what a selection puts on the command line', () => {
 		assert.equal(relArg(-5), '-t +5', '-q is only ever back');
 		assert.equal(relArg(-1.5), '-t +1m30s');
 	});
+});
+
+describe('a press goes finer than a minute where a minute is drawn wide (da_ev2qhpep)', () => {
+	/** Ms a pixel is worth where a minute is drawn `px` wide. */
+	const minuteAt = (px) => 60_000 / px;
+	test('a mouse: a minute up to 8 px, then the coarsest step no wider than 8', () => {
+		assert.equal(STEP_PX.fine, 8);
+		assert.equal(pxStep(minuteAt(3), false), 60, 'zoomed out, the minute as always');
+		assert.equal(pxStep(minuteAt(8), false), 60);
+		assert.equal(pxStep(minuteAt(9), false), 30, 'the first width past N goes finer');
+		assert.deepEqual([12, 30, 100, 1000].map((px) => pxStep(minuteAt(px), false)), [30, 15, 1, 1]);
+		assert.equal(pxStep(minuteAt(40), false), 5);
+	});
+	test('a finger: the same up to 16 px', () => {
+		assert.equal(STEP_PX.coarse, 16);
+		assert.deepEqual([3, 12, 16].map((px) => pxStep(minuteAt(px), true)), [60, 60, 60]);
+		assert.equal(pxStep(minuteAt(17), true), 30, 'the first width past N goes finer');
+		assert.deepEqual([30, 60, 100, 1000].map((px) => pxStep(minuteAt(px), true)), [30, 15, 5, 1]);
+	});
+	test('no width read is the minute', () => assert.deepEqual([0, NaN, Infinity].map((m) => pxStep(m, false)), [60, 60, 60]));
 });
 
 describe('how finely a tap says its time follows the window', () => {

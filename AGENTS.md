@@ -967,6 +967,8 @@ laid out the same way.
   snippet, the commands widget's and Collect's field actions alike (da_gmuc22iu); a new one uses both.
 - Undo's mark is `UndoIcon.svelte` (its drawing in `undoIcon.ts`) wherever undo is drawn, `redo` mirrored, never a `↶` glyph; a press on a command's
   undo goes through `stepButton` (`layout/engine.ts`), so its box and the bar's undo are busy or refused together (da_l19cs81q).
+- A press that places or scrubs a time snaps to `pxStep` (`#lib/nowpoint.ts`): a minute, or the coarsest of 30, 15, 5, 1 s
+  no wider than `STEP_PX` (8 px mouse, 16 touch), and a span's length to the same step, or the start pill drifts (da_ev2qhpep).
 - A field's symbol is one look: `#lib/Mark.svelte` with `FieldButton`'s `glyph` and `stripes`, a change's ▨ drawn
   striped in its states' colors (da_1ktj8m9m); a new place that shows a field's symbol uses it.
 - The chart widget (`layout/ChartWidget.svelte`, `#lib/chart.ts`, da-xv7ti)

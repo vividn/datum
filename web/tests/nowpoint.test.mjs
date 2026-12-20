@@ -143,6 +143,20 @@ const perMinute = (g) => {
 	return (s.hi - s.lo) / ((s.to - s.from) / MINUTE);
 };
 
+/**
+ * The step a press on `g` snaps to, in seconds: the coarsest of a minute, 30,
+ * 15, 5 and 1 s drawn no wider than 8 px (a mouse) or 16 (a finger), and no
+ * coarser than the window's own `most` (da_ev2qhpep, `pxStep` in nowpoint-pure).
+ */
+const stepOf = (g, { coarse = false, most = 60 } = {}) =>
+	Math.min(most, [1, 5, 15, 30, 60].filter((s) => (perMinute(g) * s) / 60 <= (coarse ? 16 : 8)).pop() ?? 1);
+
+/** A length pill's seconds: `dur:1h2m30s` is 3750. */
+const lengthOf = (pill) => {
+	const [, h = 0, m = 0, sec = 0] = /^dur:(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(pill) ?? [];
+	return h * 3600 + m * 60 + +sec;
+};
+
 /** A point on the band `back` minutes before the window's end. */
 const at = (g, back) => ({ x: xOf(g, g.to - back * MINUTE), y: g.y });
 
@@ -323,8 +337,10 @@ describe('a tap on the band drops a selection where it fell', () => {
 // level. you should be able to do 5 seconds at this scale». The 30-minute
 // window's whole minutes are the tests above, unchanged.
 
-describe('a tap on a two-minute window is to the nearest five seconds', () => {
-	test('20 s back says -t -20s, and the entry lands 20 s before the run', async () => {
+// Since da_ev2qhpep the step is finer still where a second is drawn wide, as
+// it is at two minutes on any screen, so the tap goes to the second there.
+describe('a tap on a two-minute window is to the nearest five seconds or finer', () => {
+	test('21 s back says -t -21s, and the entry lands 21 s before the run', async () => {
 		await withBand(async (app, room) => {
 			const { page } = app;
 			await pickOption(page, inRoom(room, 'nowview'), 'history', '2m');
@@ -337,16 +353,17 @@ describe('a tap on a two-minute window is to the nearest five seconds', () => {
 				return day && Date.parse(day.dataset.to) - Date.parse(day.dataset.from) <= 30 * 60_000;
 			}, `${NOWVIEW} svg.svg [data-lo]`);
 			await showBand(app);
-			// 21 s back, which no gridline is near and five seconds rounds to 20.
+			// 21 s back, which no gridline is near, and a second is drawn wide.
 			const g = await geometry(page);
+			assert.equal(stepOf(g, { most: 5 }), 1, `a second is ${perMinute(g) / 60}px`);
 			await page.mouse.click(at(g, 21 / 60).x, g.y);
-			await saysPills(page, ['time:-t -20s']);
+			await saysPills(page, ['time:-t -21s']);
 
 			assert.match(await barRun(page, 'occur coffee'), /^MOMENT$/);
 			const [coffee] = (await app.entries()).filter((e) => e.field === 'coffee');
 			assert.equal(
 				new Date(Date.parse(coffee.at.utc)).toISOString(),
-				new Date(app.clock.at() - 20_000).toISOString()
+				new Date(app.clock.at() - 21_000).toISOString()
 			);
 		});
 	});
@@ -390,28 +407,35 @@ describe('a tap on a window panned off now is to the same step, said as a clock'
 		);
 		assert.match(await barRun(page, 'occur coffee'), /^MOMENT$/);
 		const [coffee] = (await app.entries()).filter((e) => e.field === 'coffee');
-		return { pills, logged: Date.parse(coffee.at.utc) };
+		return { pills, logged: Date.parse(coffee.at.utc), step: stepOf(panned, { most: history === '2m' ? 5 : 60 }) };
 	}
 
 	/** A window's length as the ladder spells it, in ms. */
 	const stepMs = (step) => Number(step.slice(0, -1)) * MINUTE;
 
-	test('two minutes: 14:58:21 says -t 14:58:20, and the entry lands there', async () => {
+	test('two minutes: 14:58:21 says -t 14:58:21, and the entry lands there', async () => {
 		await withBand(async (app, room) => {
-			const { pills, logged } = await tapPanned(app, room, '2m', NOW - 98_500);
-			assert.deepEqual(pills, ['time:-t 14:58:20']);
-			assert.equal(new Date(logged).toISOString(), new Date(NOW - 100_000).toISOString());
+			const { pills, logged, step } = await tapPanned(app, room, '2m', NOW - 98_800);
+			assert.equal(step, 1);
+			assert.deepEqual(pills, ['time:-t 14:58:21']);
+			assert.equal(new Date(logged).toISOString(), new Date(NOW - 99_000).toISOString());
 		});
 	});
 
 	// 14:32:20, not 14:31:20 as it was: the now strip's room is taken from
 	// a panned window too (da-6csum, da-dv45l), and on a desktop's narrow nowview that
 	// put 14:31:20 within a fingertip of the 14:30 gridline.
-	test('thirty minutes: 14:32:20 is still -t 14:32, as it always was', async () => {
+	// Where a minute is drawn wider than 8 px, as it is on a desktop's, to
+	// the step that is not (da_ev2qhpep, vividn: «it should be a consistent
+	// experience»); narrower, whole minutes as it always was.
+	test('thirty minutes: 14:32:20 is to the step a minute drawn this wide takes', async () => {
 		await withBand(async (app, room) => {
-			const { pills, logged } = await tapPanned(app, room, '30m', NOW - 27 * MINUTE - 40_000);
-			assert.deepEqual(pills, ['time:-t 14:32']);
-			assert.equal(new Date(logged).toISOString(), new Date(NOW - 28 * MINUTE).toISOString());
+			const target = NOW - 27 * MINUTE - 40_000;
+			const { pills, logged, step } = await tapPanned(app, room, '30m', target);
+			const want = Math.round(target / (step * 1000)) * step * 1000;
+			const clock = new Date(want).toISOString().slice(11, want % MINUTE ? 19 : 16);
+			assert.deepEqual(pills, [`time:-t ${clock}`]);
+			assert.equal(new Date(logged).toISOString(), new Date(want).toISOString());
 		});
 	});
 });
@@ -1016,7 +1040,7 @@ describe('the pills lie on their axis too', () => {
 			await page.mouse.click((mark.x + ten.x) / 2, clock.y - 3);
 			await until(
 				() => pillsOf(page),
-				(p) => p.length === 1 && /^time:-t \d\d:\d\d$/.test(p[0])
+				(p) => p.length === 1 && /^time:-t \d\d:\d\d(:\d\d)?$/.test(p[0])
 			);
 			const top = await until(
 				() => onAxis.boundingBox(),
@@ -1217,7 +1241,7 @@ describe('on a phone', () => {
 				await finger(page, work, { x: work.x + 80, y: work.y }, { twice: true });
 				await until(
 					() => pillsOf(page),
-					(seen) => seen.length === 2 && seen.some((p) => /^dur:\d+m$/.test(p))
+					(seen) => seen.length === 2 && seen.some((p) => lengthOf(p) > 0)
 				);
 			},
 			{ ...PHONE, ready: toNowviewTab }
@@ -1424,7 +1448,14 @@ describe('turned on its side, the band is pointed into along its own axis', () =
 			const g = await vgeometry(page);
 			assert.ok(12 * perMinute(g) > 24 + 12, `twelve minutes is ${12 * perMinute(g)}px`);
 			await drag(page, { x: g.x, y: g.nowLine + 2 }, { x: g.x, y: g.nowLine - 12 * perMinute(g) }, { twice: true });
-			await saysPills(page, ['dur:12m']);
+			// To the step a minute this tall takes (da_ev2qhpep), about twelve minutes.
+			const step = stepOf(g);
+			const [length] = await until(
+				() => pillsOf(page).then((p) => p.map(lengthOf)),
+				(seen) => seen.length === 1 && seen[0] > 0
+			);
+			assert.equal(length % step, 0, `${length} s is not on the ${step} s step`);
+			assert.ok(Math.abs(length - 720) <= 30, `${length} s is not about twelve minutes`);
 		});
 	});
 

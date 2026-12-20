@@ -479,6 +479,74 @@ describe('a range on a day that is not today', () => {
 	});
 });
 
+// ── zoomed in far: the seconds (da_ev2qhpep) ───────────────────────────
+
+describe('zoomed in until a minute is wide, a range says its seconds', () => {
+	// vividn, 2026-12-20: «anytime that the difference between one minute
+	// and the next is greater than N pixels, it should go to seconds instead
+	// for more precise scrubbing». A mouse's N is 8 (`STEP_PX`); the step is
+	// the coarsest of 60, 30, 15, 5 and 1 s no wider than it, read here off
+	// the band's own geometry as the app reads it (`pxStep`, nowpoint-pure).
+
+	/** Zoom the strip until a minute is wide: the band's geometry then, the step there, and an instant to it. */
+	async function zoomWide(app) {
+		const { page } = app;
+		let g = await geom(page);
+		await page.mouse.move(g.left + g.width / 2, g.y);
+		await page.keyboard.down('Control');
+		for (let i = 0; i < 12 && (await windowHeard(app)).reduce((a, b) => b - a) > 0.5; i++) {
+			await page.mouse.wheel(0, -300);
+			await app.idle();
+		}
+		await page.keyboard.up('Control');
+		g = await geom(page);
+		const minutePx = (MINUTE * (g.hi - g.lo)) / (g.to - g.from);
+		const step = [1, 5, 15, 30, 60].filter((s) => (minutePx * s) / 60 <= 8).pop() ?? 1;
+		assert.ok(step < 60, `a minute is only ${minutePx}px wide`);
+		return { g, step, on: (ms) => Math.round(ms / (step * 1000)) * step * 1000 };
+	}
+	const clock = (ms) => new Date(ms).toISOString().slice(11, ms % MINUTE ? 19 : 16);
+
+	test('both ends land on the step under the pointer, and the pills say it', async () => {
+		await withStrip(async (app) => {
+			const { page } = app;
+			const { g, on } = await zoomWide(app);
+			const [a, b] = [0.3, 0.6].map((f) => ({ x: Math.round(g.left + g.width * f), y: g.y }));
+			const [from, to] = [on(instantOf(g, a.x)), on(instantOf(g, b.x))];
+
+			await drag(page, a, b, { twice: true });
+			await saysPills(page, [`dur:start_time=${clock(from)}`, `time:end_time=${clock(to)}`]);
+		});
+	});
+
+	// vremya on #2711: a pill dragged (da_l1eb8439) snaps as a tapped one does.
+	test('a time pill dragged lands on the step too', async () => {
+		await withStrip(async (app) => {
+			const { page } = app;
+			const { g, step, on } = await zoomWide(app);
+			const start = on(instantOf(g, Math.round(g.left + g.width * 0.3)));
+			await page.evaluate(([at, step]) => window.datum.cursor.point({ at: new Date(at), step, from: 'daystrip' }), [start, step]);
+			await saysPills(page, [`time:-t ${clock(start)}`]);
+			const pill = page.locator(`${STRIP} .daystrip-margin .pill.time`);
+			await page.waitForTimeout(100);
+			const box = await pill.boundingBox();
+			const p = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+			const dx = Math.round(g.width * 0.25);
+			await drag(page, p, { x: p.x + dx, y: p.y });
+			const want = start + (dx / (g.hi - g.lo)) * (g.to - g.from);
+			const [seen] = await until(
+				() => pillsOf(page),
+				(pills) => pills.length === 1 && pills[0] !== `time:-t ${clock(start)}`
+			);
+			const [, hms] = /^time:-t (\d\d:\d\d(?::\d\d)?)$/.exec(seen) ?? [];
+			assert.ok(hms, `the pill says ${seen}`);
+			const at = Date.parse(`${new Date(start).toISOString().slice(0, 11)}${hms.length === 5 ? `${hms}:00` : hms}Z`);
+			assert.equal(at % (step * 1000), 0, `${seen} is not on the ${step} s step`);
+			assert.ok(Math.abs(at - want) <= step * 1000, `${seen} is not where the pill was dragged (${clock(on(want))})`);
+		});
+	});
+});
+
 // ── zoomed in: the drag pans, the long press selects ───────────────────
 
 describe('zoomed in, a drag pans and a long press selects', () => {

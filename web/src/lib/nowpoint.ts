@@ -205,6 +205,31 @@ export function tapStep(minutes: number): number {
 }
 
 /**
+ * How wide a step may be on screen before a press goes finer than it, in px:
+ * a mouse's, and a finger's, by `pointer: coarse` (da_ev2qhpep). Starting
+ * values, to be felt out: vividn, 2026-12-20, «we'll start with those values
+ * and see how it feels».
+ */
+export const STEP_PX = { fine: 8, coarse: 16 };
+
+/** The steps a press snaps to by how wide they are drawn, in seconds. */
+const PX_STEPS = [1, 5, 15, 30, 60];
+
+/**
+ * The step a press snaps to where a millisecond is `1 / msPerPx` px wide: the
+ * coarsest of a minute, 30, 15, 5 and 1 s no wider than `STEP_PX`, the second
+ * where none is. vividn: «anytime that the difference between one minute and
+ * the next is greater than N pixels, it should go to seconds instead».
+ */
+export function pxStep(msPerPx: number, coarse = coarsePointer()): number {
+	const most = coarse ? STEP_PX.coarse : STEP_PX.fine;
+	if (!(msPerPx > 0)) return 60;
+	return PX_STEPS.filter((s) => (s * 1000) / msPerPx <= most).pop() ?? 1;
+}
+
+const coarsePointer = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
+/**
  * A relative selection's argv: the `-q` ladder on the five-minute marks it
  * reaches, the relative `-t -N` on any other whole minute, and the CLI's
  * seconds (`-t -45s`, `-t -1m30s`) when it is not a whole minute.

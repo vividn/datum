@@ -25,6 +25,7 @@ import {
 	spendPress
 } from './inspect.js';
 import { AHEAD_BOX, aheadArrow } from './nowcrop.js';
+import { pxStep } from './nowpoint.js';
 import { HINT_OPACITY, preview, stopOf, type Preview } from './preview.js';
 import { inlineSvg } from './svgSafe.js';
 import { isSelected } from './selection.js';
@@ -216,6 +217,19 @@ export function instantOn(axis: { from: number; to: number; lo: number; hi: numb
 /** How many milliseconds one pixel along `axis` is worth. */
 export const msPerPx = (axis: { from: number; to: number; lo: number; hi: number }): number =>
 	(axis.to - axis.from) / (axis.hi - axis.lo);
+
+/**
+ * The step a press at a point of `el`'s picture snaps to (`pxStep`), by how
+ * far a pixel moves the instant there: the least move of a pixel any way that
+ * moves it at all, so either axis is read, a day's clamped end reads its
+ * other side, and a pixel across into the next day's band is not the zoom.
+ */
+export function stepAt(el: Element, clientX: number, clientY = 0): number {
+	const t = (dx: number, dy: number) => +(timeAt(el, clientX + dx, clientY + dy) ?? NaN);
+	const at = t(0, 0);
+	const moves = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => Math.abs(t(dx, dy) - at)).filter((d) => d > 0);
+	return pxStep(Math.min(...moves));
+}
 
 /** The element the selection's marks are drawn as, ready to append. */
 function mark(name: string, attrs: Record<string, string | number>): SVGElement {
@@ -852,8 +866,8 @@ export function picture(node: HTMLElement, { text, svg: given }: PictureOf) {
 	/** Point the page at the time under `e`. */
 	function pointTime(e: MouseEvent): boolean {
 		const at = timeOf(e);
-		if (!at) return false;
-		setCursor(at);
+		if (!at || !(e.target instanceof Element)) return false;
+		setCursor(at, stepAt(e.target, e.clientX, e.clientY));
 		return true;
 	}
 
