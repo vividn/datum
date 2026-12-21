@@ -26,8 +26,14 @@ export LLVM_PROFILE_FILE="$TESTMAP_PROF/.other/%p-%m.profraw"
 
 e2e=(-p datum-commands --test e2e --features e2e-full)
 red=0
-TESTMAP_COHORT=workspace cargo nextest run --locked --workspace --no-fail-fast "$@" || red=1
-TESTMAP_COHORT=e2e-full cargo nextest run --locked "${e2e[@]}" --no-fail-fast "$@" || red=1
+# Each cohort's JUnit report, its tests' times, is kept as target/testmap/junit-<cohort>.xml (da_oslbc4fu).
+junit="$CARGO_TARGET_DIR/nextest/testmap/junit.xml"
+rm -f "$junit"
+TESTMAP_COHORT=workspace cargo nextest run --locked --profile testmap --workspace --no-fail-fast "$@" || red=1
+cp "$junit" "$CARGO_TARGET_DIR/junit-workspace.xml" 2>/dev/null || true
+rm -f "$junit"
+TESTMAP_COHORT=e2e-full cargo nextest run --locked --profile testmap "${e2e[@]}" --no-fail-fast "$@" || red=1
+cp "$junit" "$CARGO_TARGET_DIR/junit-e2e-full.xml" 2>/dev/null || true
 [ "$red" = 0 ] || echo "::warning::tests failed in the instrumented run; they are mapped by what they ran"
 
 cargo nextest list --locked --workspace --message-format json > "$TESTMAP_PROF/.list-workspace.json"

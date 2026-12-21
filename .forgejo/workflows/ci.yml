@@ -460,6 +460,10 @@ jobs:
     env:
       BASE_SHA: ${{ needs.gate.outputs.base_sha }}
     steps:
+      # The job's clock for its estimate (web/scripts/ci-estimate.mjs, da_oslbc4fu).
+      - name: Start the clock
+        run: echo "CI_T0=$(date +%s)" >> "$GITHUB_ENV"
+
       - uses: https://github.com/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # The tree the gate tested: the PR merged with the base it chose.
@@ -547,6 +551,26 @@ jobs:
             { mkdir -p "$sel"; echo "the selection failed" > "$sel/FULL"; echo "::warning::the selection failed: every test runs"; }
           echo "TESTS=$sel" >> "$GITHUB_ENV"
 
+      # The time this job should take, for the town's board, never gating it (da_oslbc4fu): the time to here,
+      # the selected tests' median times (rust-times.json on `testmap`) at nextest's threads, and the median tail
+      # of staging's last runs after the tests. `ci/actual/cargo` at the end says how it went.
+      - name: Post this job's estimate (ci/estimate/cargo)
+        continue-on-error: true
+        env:
+          TOKEN: ${{ github.token }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          echo "CI_TSEL=$(date +%s)" >> "$GITHUB_ENV"
+          git fetch -q origin +refs/heads/testmap:refs/remotes/origin/testmap 2>/dev/null &&
+            git show origin/testmap:rust-times.json > "$RUNNER_TEMP/times.json" 2>/dev/null || rm -f "$RUNNER_TEMP/times.json"
+          if [ -z "${TESTS:-}" ] || [ -e "$TESTS/FULL" ]; then picks=(workspace=ALL e2e-full=ALL)
+          else picks=("workspace=$TESTS/workspace.tests,$TESTS/new.tests" "e2e-full=$TESTS/e2e-full.tests"); fi
+          d=$(node web/scripts/ci-estimate.mjs estimate "$RUNNER_TEMP/times.json" "$(nproc)" $(( $(date +%s) - CI_T0 )) "${picks[@]}")
+          echo "CI_ESTIMATE=$d" >> "$GITHUB_ENV"
+          node web/scripts/ci-estimate.mjs post cargo "$d"
+
       # ── the Rust battery, in scripts/check.sh's order ─────────────────────
       - name: cargo fmt --all -- --check
         run: cargo fmt --all -- --check
@@ -563,27 +587,35 @@ jobs:
           RED_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          t0=$(date +%s)
           run=(node scripts/first-red.mjs scripts/nextest-retry.sh /usr/bin/time -v cargo nextest run --locked --workspace --no-fail-fast --test-threads num-cpus --no-tests=pass)
           if [ -z "${TESTS:-}" ] || [ -e "$TESTS/FULL" ]; then "${run[@]}"
           elif [ -s "$TESTS/workspace.tests" ] || [ -s "$TESTS/new.tests" ]; then
             mapfile -t names < "$TESTS/workspace.tests"; mapfile -t new < "$TESTS/new.tests"
             "${run[@]}" "${new[@]}" -- --exact "${names[@]}"
           else echo "no test reaches this change"; fi
+          [ -z "${CI_TSEL:-}" ] || echo "CI_TESTS=$(( ${CI_TESTS:-0} + $(date +%s) - t0 ))" >> "$GITHUB_ENV"
 
       - name: cargo test --workspace --doc
-        run: /usr/bin/time -v cargo test --locked --workspace --doc
+        run: |
+          set -euo pipefail
+          t0=$(date +%s)
+          /usr/bin/time -v cargo test --locked --workspace --doc
+          [ -z "${CI_TSEL:-}" ] || echo "CI_TESTS=$(( ${CI_TESTS:-0} + $(date +%s) - t0 ))" >> "$GITHUB_ENV"
 
       - name: cargo nextest run --features e2e-full (the full cohort, da-1wat)
         env:
           RED_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          t0=$(date +%s)
           run=(node scripts/first-red.mjs scripts/nextest-retry.sh /usr/bin/time -v cargo nextest run --locked -p datum-commands --test e2e --features e2e-full --no-fail-fast --test-threads num-cpus --no-tests=pass)
           if [ -z "${TESTS:-}" ] || [ -e "$TESTS/FULL" ]; then "${run[@]}"
           elif [ -s "$TESTS/e2e-full.tests" ] || [ -s "$TESTS/new.tests" ]; then
             mapfile -t names < "$TESTS/e2e-full.tests"; mapfile -t new < "$TESTS/new.tests"
             "${run[@]}" "${new[@]}" -- --exact "${names[@]}"
           else echo "no test reaches this change"; fi
+          [ -z "${CI_TSEL:-}" ] || echo "CI_TESTS=$(( ${CI_TESTS:-0} + $(date +%s) - t0 ))" >> "$GITHUB_ENV"
 
       - name: cargo xtask check lint (the honesty gates, da-8y2q.7)
         run: cargo run --locked -q -p xtask -- check lint
@@ -594,12 +626,24 @@ jobs:
         continue-on-error: true
         run: sccache --show-stats
 
+      # The job as it ran, whose tail_s testmap.yml keeps the median of from staging's runs (da_oslbc4fu).
+      - name: Post how this job went (ci/actual/cargo)
+        if: ${{ success() && env.CI_TSEL != '' }}
+        continue-on-error: true
+        env:
+          TOKEN: ${{ github.token }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node web/scripts/ci-estimate.mjs actual cargo
+
       # Fail-before, a report and never a red (da_flrfm50p): the Rust tests this PR
       # adds or changes, run on its parent, the base the gate chose, once this
       # job's own tests passed. Each that passes there is named in the PR's one
       # fail-before comment, which the verdict job writes from this step's
       # output; scripts/fail-before.sh says how. No token here: the tests are the PR's.
-      # It must stay this job's LAST step: it checks the parent out over the tree.
+      # It must stay this job's LAST step: it checks the parent out over the tree, so
+      # no step may follow it (ci/actual, da_oslbc4fu, runs just before).
       - name: Which of the PR's new or changed Rust tests pass on its parent? (a report)
         id: failbefore
         if: github.event_name == 'pull_request'
@@ -629,7 +673,14 @@ jobs:
       DATUM_TEST_SHARD: ${{ matrix.shard }}
       CRATES: ${{ needs.gate.outputs.crates }}
       BASE_SHA: ${{ needs.gate.outputs.base_sha }}
+      # `pnpm test`'s hold (da-rf5em, da_y6f0b626), which the estimate reads too: 8 on the staging ship,
+      # by the same test as the job's `runs-on`; 4 on every PR ship.
+      HOLD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/staging' && '8' || '4' }}
     steps:
+      # The job's clock for its estimate (web/scripts/ci-estimate.mjs, da_oslbc4fu).
+      - name: Start the clock
+        run: echo "CI_T0=$(date +%s)" >> "$GITHUB_ENV"
+
       - uses: https://github.com/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # The tree the gate tested: the PR merged with the base it chose.
@@ -715,6 +766,28 @@ jobs:
           base64 -d <<<"$SELECTED" | tar -C "$sel" -xz
           if [ -e "$sel/FULL" ]; then cat "$sel/FULL"; else echo "$(grep -c . "$sel/web.tests" || :) files"; fi
           echo "WEBTESTS=$sel" >> "$GITHUB_ENV"
+
+      # As the cargo job's (da_oslbc4fu): the selected files' median times at `pnpm test`'s concurrency.
+      - name: Post this job's estimate (ci/estimate/web)
+        continue-on-error: true
+        env:
+          TOKEN: ${{ github.token }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          echo "CI_TSEL=$(date +%s)" >> "$GITHUB_ENV"
+          git fetch -q origin +refs/heads/testmap:refs/remotes/origin/testmap 2>/dev/null &&
+            git show origin/testmap:web-times.json > "$RUNNER_TEMP/times.json" 2>/dev/null || rm -f "$RUNNER_TEMP/times.json"
+          # The durations the gate dealt the legs by, in place as `pnpm test`'s step puts them.
+          [ -z "${DURATIONS:-}" ] || printf '%s' "$DURATIONS" > web/scripts/durations.json
+          if [ "${WEB:-}" != 1 ]; then picks=(web=NONE)
+          elif [ -z "${WEBTESTS:-}" ] || [ -e "$WEBTESTS/FULL" ]; then picks=(web=ALL)
+          else picks=("web=$WEBTESTS/web.tests,$WEBTESTS/SWEEP"); fi
+          n=$(( $(nproc) * 4 / 5 ))
+          d=$(node web/scripts/ci-estimate.mjs estimate "$RUNNER_TEMP/times.json" $(( n < HOLD ? n : HOLD )) $(( $(date +%s) - CI_T0 )) "${picks[@]}")
+          echo "CI_ESTIMATE=$d" >> "$GITHUB_ENV"
+          node web/scripts/ci-estimate.mjs post web "$d"
 
       # Same gate as GitHub's build-and-test: the committed CLI-parity
       # fixtures are re-captured from target/debug/datum and must not move.
@@ -905,12 +978,11 @@ jobs:
           echo "ship: nproc $(nproc), pids.max $(cat /sys/fs/cgroup/pids.max 2>/dev/null || echo unread), hold $HOLD"
           n=$(( $(nproc) * 4 / 5 ))
           export DATUM_TEST_CONCURRENCY=$(( n < HOLD ? n : HOLD ))
+          t0=$(date +%s)
           node ../scripts/first-red.mjs /usr/bin/time -v pnpm test
+          [ -z "${CI_TSEL:-}" ] || echo "CI_TESTS=$(( ${CI_TESTS:-0} + $(date +%s) - t0 ))" >> "$GITHUB_ENV"
         env:
           RED_TOKEN: ${{ github.token }}
-          # The hold (da-rf5em, da_y6f0b626): 8 on the staging ship, by the
-          # same test as the job's `runs-on`; 4 on every PR ship.
-          HOLD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/staging' && '8' || '4' }}
           # A PR skips the staging-only tests, which name the reason in its
           # log; every push and dispatch runs them (da-v7y8x, vividn
           # 2026-10-19: «staging only»). Today that is the double-outline
@@ -920,12 +992,24 @@ jobs:
           # DATUM_TEST_SWEEP=1, which taps.mjs reads over this.
           DATUM_TEST_PR: ${{ github.event_name == 'pull_request' && '1' || '' }}
 
+      # The job as it ran, whose tail_s testmap.yml keeps the median of from staging's runs (da_oslbc4fu).
+      - name: Post how this job went (ci/actual/web)
+        if: ${{ success() && env.CI_TSEL != '' }}
+        continue-on-error: true
+        env:
+          TOKEN: ${{ github.token }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node web/scripts/ci-estimate.mjs actual web
+
       # Fail-before, a report and never a red (da_flrfm50p): the web test files this PR
       # adds or changes, run on its parent, the base the gate chose, once this
       # job's own tests passed. Each that passes there is named in the PR's one
       # fail-before comment, which the verdict job writes from this step's
       # output; scripts/fail-before.sh says how. No token here: the tests are the PR's.
-      # It must stay this job's LAST step: it checks the parent out over the tree.
+      # It must stay this job's LAST step: it checks the parent out over the tree, so
+      # no step may follow it (ci/actual, da_oslbc4fu, runs just before).
       # The first leg alone runs it, every file of them, unsharded. The verdict
       # reads the job's output, which Forgejo folds over the legs with a
       # non-empty value winning (mergeTwoOutputs in v16.0.5's

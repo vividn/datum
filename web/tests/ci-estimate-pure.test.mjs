@@ -1,0 +1,154 @@
+// A CI job's estimate (da_oslbc4fu): the selected tests' median times over the job's parallelism, a test with
+// no time its suite's median, no tail without history, and a status that is only ever `success`.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { RUNS, estimate, fold, historyOf, inShard, jobOf, samplesOf } from '../scripts/ci-estimate.mjs';
+import { parseShard, shardFiles } from '../scripts/shard.mjs';
+
+// A web leg runs these under its own DATUM_TEST_SHARD, which would name every context `-N` here.
+delete process.env.DATUM_TEST_SHARD;
+
+const script = fileURLToPath(new URL('../scripts/ci-estimate.mjs', import.meta.url));
+const times = { tail_s: 200, cohorts: { web: { a: [10, 30, 20], b: [20], c: [60] } } };
+const kv = (s) => Object.fromEntries(s.split(' ').map((p) => p.split('=')));
+
+test('an estimate from a fixed selection, durations and parallelism', () => {
+	const e = kv(estimate(times, 2, 100, { web: ['a', 'b'] }));
+	// a's median 20 and b's 20, two at a time: 20
+	assert.deepEqual(e, {
+		estimate_s: '320', setup_s: '100', tests_s: '20', tail_s: '200', raw_s: '20', scale: '1',
+		selected: '2', matched: '2', of: '3', parallel: '2'
+	});
+	assert.equal(kv(estimate(times, 2, 0, { web: 'ALL' })).tests_s, '60', 'the longest test bounds a cohort');
+	assert.equal(kv(estimate(times, 8, 0, {})).tests_s, '0', 'no cohort run, no tests');
+});
+
+test('a test with no duration takes its suite median', () => {
+	// the suite's medians are 20, 20, 60: a new test takes 20
+	const e = kv(estimate(times, 1, 0, { web: ['a', 'new'] }));
+	assert.equal(e.tests_s, '40');
+	assert.equal(e.matched, '1', 'matched counts the picked tests with a time');
+});
+
+test('scale calibrates the instrumented times against how staging ran', () => {
+	const e = kv(estimate({ ...times, scale: 0.5 }, 2, 100, { web: 'ALL' }));
+	assert.equal(e.raw_s, '60');
+	assert.equal(e.tests_s, '30');
+	assert.equal(e.estimate_s, '330');
+	assert.deepEqual(historyOf(['setup_s=1 tests_s=50 tail_s=100 raw_s=100', 'tests_s=30 tail_s=300 raw_s=100', 'tests_s=9 tail_s=200']), {
+		tail_s: 200,
+		scale: 0.4
+	});
+	assert.deepEqual(historyOf([]), { tail_s: null, scale: null });
+});
+
+test('no tail history says tail=none', () => {
+	const e = estimate({ ...times, tail_s: null }, 1, 5, { web: ['a'] });
+	assert.match(e, /\btail_s=0\b/);
+	assert.match(e, /\btail=none\b/);
+	assert.match(estimate(null, 4, 5, { web: 'ALL' }), /^estimate_s=5 .*tail=none durations=none$/);
+	assert.match(estimate(null, 4, 5, { web: 'ALL' }), /\bselected=ALL\b/, 'a full run with no times is no empty selection');
+	assert.match(estimate(times, 4, 5, { web: 'ALL', e2e: ['x'] }), /\bselected=4\b/);
+});
+
+test('fold keeps the last runs of the tests the run had, and JUnit times add across binaries', () => {
+	const junit = `<testsuites><testsuite name="x::a"><testcase name="t1" classname="x::a" time="1.5"/>
+		<testcase name="t2" classname="x::a" time="2"></testcase></testsuite>
+		<testsuite name="x::b"><testcase name="t1" classname="x::b" time="0.25"/></testsuite></testsuites>`;
+	assert.deepEqual(samplesOf(junit), { t1: 1.75, t2: 2 });
+	const old = { tail_s: 9, cohorts: { w: { t1: Array(RUNS).fill(1), gone: [3] }, e: { z: [1] } } };
+	const now = fold(old, { w: { t1: 2, t2: 3 } }, { tail_s: 7, scale: 0.6 });
+	assert.equal(now.tail_s, 7);
+	assert.equal(now.scale, 0.6);
+	assert.deepEqual(now.cohorts.e, { z: [1] }, 'a cohort not run keeps its history');
+	assert.deepEqual(Object.keys(now.cohorts.w), ['t1', 't2']);
+	assert.equal(now.cohorts.w.t1.length, RUNS);
+	assert.equal(now.cohorts.w.t1.at(-1), 2);
+});
+
+/** Runs the script against a fake forge, answering what it posted. */
+async function posted(args, extra = {}) {
+	const got = [];
+	const server = createServer((req, res) => {
+		let body = '';
+		req.on('data', (c) => (body += c)).on('end', () => {
+			got.push({ url: req.url, auth: req.headers.authorization, body: JSON.parse(body) });
+			res.setHeader('Content-Type', 'application/json').end('{}');
+		});
+	});
+	await new Promise((r) => server.listen(0, '127.0.0.1', r));
+	const env = { ...process.env, TOKEN: 't0k', SERVER: `http://127.0.0.1:${server.address().port}/`, REPO: 'o/r', SHA: 'abc', ...extra };
+	const code = await new Promise((r) => spawn(process.execPath, [script, ...args], { env, stdio: 'ignore' }).on('exit', r));
+	server.close();
+	assert.equal(code, 0);
+	return got;
+}
+
+test('post sends success, and only success', async () => {
+	assert.deepEqual(await posted(['post', 'web', 'estimate_s=1 tail=none']), [
+		{
+			url: '/api/v1/repos/o/r/statuses/abc',
+			auth: 'token t0k',
+			body: { state: 'success', context: 'ci/estimate/web', description: 'estimate_s=1 tail=none' }
+		}
+	]);
+});
+
+test('actual posts the job as it ran, as success', async () => {
+	const now = Math.round(Date.now() / 1000);
+	const [{ body }] = await posted(['actual', 'cargo'], { CI_T0: `${now - 1000}`, CI_TSEL: `${now - 700}`, CI_TESTS: '500', CI_ESTIMATE: 'estimate_s=9 raw_s=800 scale=1' });
+	assert.equal(body.state, 'success');
+	assert.equal(body.context, 'ci/actual/cargo');
+	const d = kv(body.description);
+	assert.equal(d.setup_s, '300');
+	assert.equal(d.tests_s, '500');
+	assert.ok(Math.abs(Number(d.tail_s) - 200) <= 2, body.description);
+	assert.equal(d.raw_s, '800');
+});
+
+test('actual posts nothing when the test seconds outlast the time since the estimate', async () => {
+	const now = Math.round(Date.now() / 1000);
+	assert.deepEqual(await posted(['actual', 'cargo'], { CI_T0: `${now - 1000}`, CI_TSEL: `${now - 100}`, CI_TESTS: '500' }), []);
+});
+
+test('a shard of the web matrix is its own job, with its own files', () => {
+	assert.equal(jobOf('web', undefined), 'web');
+	assert.equal(jobOf('web', '1/1'), 'web');
+	assert.equal(jobOf('web', '2/3'), 'web-2');
+	const files = ['tests/a', 'tests/b', 'tests/c', 'tests/d'];
+	const durations = { 'tests/a': 40, 'tests/b': 30, 'tests/c': 20, 'tests/d': 10 };
+	assert.deepEqual(inShard('ALL', files, '2/2', durations), ['tests/b', 'tests/c']);
+	assert.deepEqual(inShard(['tests/a', 'tests/b'], files, '1/2', durations), ['tests/a']);
+	assert.equal(inShard('ALL', files, '1/1', durations), 'ALL');
+});
+
+test("the estimate's hand is the one test.mjs runs", () => {
+	// Both cut the list to the selection, then deal it by shard.mjs's `shardFiles` with durations.json.
+	const src = readFileSync(fileURLToPath(new URL('../scripts/test.mjs', import.meta.url)), 'utf8');
+	assert.match(src, /const selected = all\.filter\(\(f\) => !only \|\| only\.has\(f\)\);\nconst files = shardFiles\(selected, shard, known\);/);
+	const files = Array.from({ length: 9 }, (_, i) => `tests/f${i}.test.mjs`);
+	const only = ['tests/f1.test.mjs', 'tests/f4.test.mjs', 'tests/f5.test.mjs', 'tests/f8.test.mjs'];
+	const durations = Object.fromEntries(files.map((f, i) => [f, i * 10]));
+	for (const spec of ['1/3', '2/3', '3/3'])
+		assert.deepEqual(inShard(only, files, spec, durations), shardFiles(files.filter((f) => only.includes(f)), parseShard(spec), durations), spec);
+});
+
+test('a history that cannot be read keeps the old tail and scale', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'ci-estimate-'));
+	writeFileSync(join(dir, 'old.json'), JSON.stringify({ tail_s: 120, scale: 0.5, cohorts: {} }));
+	writeFileSync(join(dir, 'run.json'), JSON.stringify({ 'tests/a.test.mjs': 3 }));
+	const env = { ...process.env, TOKEN: 'x', SERVER: 'http://127.0.0.1:9', REPO: 'o/r' };
+	const r = spawnSync(process.execPath, [script, 'fold', join(dir, 'old.json'), join(dir, 'new.json'), `web=${join(dir, 'run.json')}`, '--tail', 'web'], { env });
+	assert.equal(r.status, 0, String(r.stderr));
+	const now = JSON.parse(readFileSync(join(dir, 'new.json'), 'utf8'));
+	assert.equal(now.tail_s, 120);
+	assert.equal(now.scale, 0.5);
+	assert.deepEqual(now.cohorts.web, { 'tests/a.test.mjs': [3] });
+});

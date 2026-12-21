@@ -8,7 +8,9 @@
 # instrumented run of `pnpm test` (web/scripts/testmap.mjs), whose
 # `testmap-web.json` ci.yml reads with `testmap.mjs select`, and whose
 # `web-durations.json` is every file's seconds for the longest-first order
-# (da-gqwh2). Each job pushes its own files and keeps the other's
+# (da-gqwh2). `rust-times.json` and `web-times.json` keep each test's last 20
+# times and each CI job's median tail, for ci.yml's `ci/estimate/*` statuses
+# (da_oslbc4fu). Each job pushes its own files and keeps the other's
 # (scripts/testmap-push.sh).
 #
 # Its own workflow, so it never gates anything: a red or missing map makes a
@@ -162,6 +164,23 @@ jobs:
       - name: Build the map
         run: /usr/bin/time -v scripts/testmap-build.sh "$RUNNER_TEMP/testmap.json" --test-threads 3
 
+      # Each test's seconds from this run's JUnit, kept over the last 20 runs, and the cargo job's median
+      # tail from staging's `ci/actual/cargo` statuses: ci.yml's `ci/estimate/cargo` reads them
+      # (web/scripts/ci-estimate.mjs, da_oslbc4fu). The runs are instrumented, so the times run long: the
+      # median `scale` of staging's tests_s over its estimate's raw_s calibrates them.
+      - name: Fold this run's test times into rust-times.json
+        if: github.event_name != 'pull_request'
+        env:
+          TOKEN: ${{ github.token }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+        run: |
+          git fetch -q origin +refs/heads/testmap:refs/remotes/origin/testmap 2>/dev/null &&
+            git show origin/testmap:rust-times.json > "$RUNNER_TEMP/old-times.json" 2>/dev/null || rm -f "$RUNNER_TEMP/old-times.json"
+          node web/scripts/ci-estimate.mjs fold "$RUNNER_TEMP/old-times.json" "$RUNNER_TEMP/rust-times.json" \
+            workspace=target/testmap/junit-workspace.xml e2e-full=target/testmap/junit-e2e-full.xml --tail cargo ||
+            { rm -f "$RUNNER_TEMP/rust-times.json"; echo "::warning::the test times were not folded; the map goes up without them"; }
+
       - name: Commit it to `testmap`
         if: github.event_name != 'pull_request'
         env:
@@ -169,7 +188,7 @@ jobs:
           GIT_AUTHOR_EMAIL: testmap@git.vividn.dev
           GIT_COMMITTER_NAME: testmap workflow
           GIT_COMMITTER_EMAIL: testmap@git.vividn.dev
-        run: scripts/testmap-push.sh "$RUNNER_TEMP/testmap.json"
+        run: scripts/testmap-push.sh "$RUNNER_TEMP/testmap.json" $(ls "$RUNNER_TEMP/rust-times.json" 2>/dev/null)
 
   web:
     needs: newest
@@ -235,6 +254,20 @@ jobs:
           node scripts/testmap.mjs index "$DATUM_TEST_COVERAGE" "$RUNNER_TEMP/testmap-web.json"
           cp scripts/durations.json "$RUNNER_TEMP/web-durations.json"
 
+      # Each file's seconds kept over the last 20 runs, and the web job's median tail and scale, as for rust-times.json.
+      - name: Fold this run's test times into web-times.json
+        if: github.event_name != 'pull_request'
+        env:
+          TOKEN: ${{ github.token }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+        run: |
+          git fetch -q origin +refs/heads/testmap:refs/remotes/origin/testmap 2>/dev/null &&
+            git show origin/testmap:web-times.json > "$RUNNER_TEMP/old-times.json" 2>/dev/null || rm -f "$RUNNER_TEMP/old-times.json"
+          node web/scripts/ci-estimate.mjs fold "$RUNNER_TEMP/old-times.json" "$RUNNER_TEMP/web-times.json" \
+            web=web/scripts/durations.json --tail web ||
+            { rm -f "$RUNNER_TEMP/web-times.json"; echo "::warning::the test times were not folded; the map goes up without them"; }
+
       - name: Commit it to `testmap`
         if: github.event_name != 'pull_request'
         env:
@@ -242,4 +275,4 @@ jobs:
           GIT_AUTHOR_EMAIL: testmap@git.vividn.dev
           GIT_COMMITTER_NAME: testmap workflow
           GIT_COMMITTER_EMAIL: testmap@git.vividn.dev
-        run: scripts/testmap-push.sh "$RUNNER_TEMP/testmap-web.json" "$RUNNER_TEMP/web-durations.json"
+        run: scripts/testmap-push.sh "$RUNNER_TEMP/testmap-web.json" "$RUNNER_TEMP/web-durations.json" $(ls "$RUNNER_TEMP/web-times.json" 2>/dev/null)

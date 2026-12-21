@@ -10,3 +10,8 @@ real-peer-sync = { max-threads = 4 }
 [[profile.default.overrides]]
 filter = 'binary_id(datum-cli::main) & test(/^(sync_net|sync_grant|sync_daemon)::/)'
 test-group = 'real-peer-sync'
+
+# The map's run (scripts/testmap-build.sh) writes each test's time, which testmap.yml keeps for CI's
+# estimate (web/scripts/ci-estimate.mjs, da_oslbc4fu). A custom profile keeps the default's overrides.
+[profile.testmap.junit]
+path = "junit.xml"

@@ -1066,6 +1066,9 @@ each, on a PR as on staging (the selection's time over a leg's concurrency, a le
 selected files dealt by time (`web/scripts/shard.mjs`, da_3a27yrr8), so no web file may need another's run. Every failed test is retried once in its job; a retry that
 passes is green only for a test `scripts/known-flakes.txt` lists (`RETRIED <test> (<issue>)`), and any other stays
 red, marked `flaky, unlisted: <test>` (da_bop9hspo).
+`CI (cargo)` and `CI (web)` each post `ci/estimate/<job>` after their selection and `ci/actual/<job>` at their end,
+always `success`, for the town's board (`web/scripts/ci-estimate.mjs`, da_oslbc4fu): a new test step adds its seconds to
+`CI_TESTS` as the others do, or its time is counted as the job's tail.
 On a PR, the last step of `CI (cargo)` and of `CI (web)` runs the tests the PR adds or changes on its parent
 (`scripts/fail-before.sh`, da_flrfm50p), and the verdict job edits one PR comment naming each that passes there: a
 report, never a red, since a correct PR can add a test that passes before it.
