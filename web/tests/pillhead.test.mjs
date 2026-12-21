@@ -136,8 +136,8 @@ for (const [screen, viewport, device] of [
 			await withApp(async (app) => {
 				const { page } = app;
 				await hold(page, 'hello');
-				// A pill opens no palette over a closed output (da_u6ng35af): the `❯` does.
-				await page.locator(`${BAR} button.prompt`).click();
+				// A pill opens no palette over a closed output (da_u6ng35af), and the `❯` opens the output (da_zyy0ghv5).
+				await page.evaluate(() => window.datum.bar.commands(true));
 				await page.locator(`${BAR} #bar-commands button[data-command="tail"]`).click();
 				await until(() => shown(page), (l) => l.startsWith('tail'));
 				assert.equal(await shown(page), 'tail hello');

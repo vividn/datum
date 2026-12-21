@@ -651,16 +651,17 @@ laid out the same way.
   items are centered in the whole input section, and folded a command
   answers in the tab at its far left, «ACTION time field state», up to 80% of
   the bar, a shared action or time said once, the field and state cut first
-  (`#lib/tabWord.ts`, da_u6ng35af), «recent▴» with none, each action in the color the CLI paints the
+  (`#lib/tabWord.ts`, da_u6ng35af), «recent» with none, each action in the color the CLI paints the
   tag (`Outcome::hex`, carried as `action_color` on `--show json`), fading, or
-  a `FAILED` or a red `ERROR!` that opens the output on a tap. The `❯` is a button (`commandsOpen` in `#lib/bar.ts`,
-  da-xw655): pressed, it turns a quarter, fills, and slides the command
-  widget up over the output section at its height, its buttons larger
+  a `FAILED` or a red `ERROR!` that opens the output on a tap. The `❯` is a button that opens the output
+  section and shuts it, turned a quarter and filled while it is open (da_zyy0ghv5). A pill added while the
+  output is open, or the setup form's commands, slide the command widget (`commandsOpen` in `#lib/bar.ts`,
+  da-xw655) up over the output section at its height, its buttons larger
   circles in one row scrolled sideways (da-qzzox), a swipe or a wheel on them
   theirs and never the bar's (`data-own-gestures` in `#lib/grip.ts`,
-  da-m9zo7) nor a tab's (`data-pans="x"`); the `❯` again, Escape,
-  a run (`pressWithPills`, its answer in the tab) or a choice that
-  fills the line takes it away. OVER the bar is the history, oldest first and the
+  da-m9zo7) nor a tab's (`data-pans="x"`); Escape,
+  a run (`pressWithPills`, its answer in the tab), a choice that
+  fills the line or the `❯` shutting the output takes it away. OVER the bar is the history, oldest first and the
   newest nearest the input (`#lib/BarLog.svelte`), its rows scrolling as
   a terminal's do. The CLI widget (`cli`; the `repl` kind until da-mwp4m,
   which a stored layout still opens as it) is that history as a pane, and

@@ -42,7 +42,7 @@ async function load(page, text, pills) {
 	// A pill opens no commands over the output where the tab shows its own
 	// command pane, as PAGE does (da_0flbontc), so no Escape is theirs.
 	if (pane) {
-		assert.equal(await page.locator('.prompt-bar button.prompt').getAttribute('aria-expanded'), 'false');
+		assert.equal(await page.evaluate(() => window.datum.bar.commands()), false);
 		return;
 	}
 	// Elsewhere it opens them (da-lnirx), and they are the first Escape's,
@@ -172,11 +172,10 @@ describe('the ×', () => {
 			assert.equal(await page.locator(CLEAR).count(), 0, 'drawn over an empty line');
 			await load(page, 'occur', []);
 			await page.locator(CLEAR).waitFor();
-			// A pill alone with the commands down is the ❯, which opens them
-			// (da-gf5xx); up, it is the ×.
+			// A pill alone with the commands down is the ❯ (da-gf5xx); up, it is the ×.
 			await load(page, '', [UNLOCKED]);
 			assert.equal(await page.locator(CLEAR).count(), 0, 'drawn over a pill with the commands down');
-			await page.locator('.prompt-bar button.prompt').click();
+			await page.evaluate(() => window.datum.bar.commands(true));
 			await page.locator(CLEAR).waitFor();
 			await load(page, '', []);
 			await page.locator(CLEAR).waitFor({ state: 'detached' });
@@ -202,7 +201,7 @@ describe('the ×', () => {
 		await withApp(async (app) => { // reloads
 			const { page } = app;
 			await load(page, '', [UNLOCKED, LOCKED]);
-			await page.locator('.prompt-bar button.prompt').click();
+			await page.evaluate(() => window.datum.bar.commands(true));
 			await page.locator(CLEAR).click();
 			assert.deepEqual(await line(page), { text: '', pills: [] });
 			await app.reload();
