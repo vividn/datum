@@ -5,7 +5,7 @@
 // live». A file still held by another handle is waited on for 5 s and then
 // given up (da-lkhwp): the tab is in memory, and says so over the bar. From
 // there it tries again every few seconds, outside the queue, and when it gets
-// the file moves every entry across (`db backup -` and `db ops export` out of
+// the file moves every entry across (`db backup - --current` and `db ops export` out of
 // memory, `db restore - --merge` into the file, hids and history kept), says
 // so, and is on the file. A move
 // that cannot complete leaves memory the database and says why.

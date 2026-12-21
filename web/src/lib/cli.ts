@@ -756,8 +756,8 @@ function wake(): void {
  * let go; a file held outside the lock (a page gone whose worker has not
  * yet, da-lkhwp) is waited on `RETRY_TRY_MS`, and tried again on the timer.
  *
- * The move is the CLI's own commands per database — `db backup -` and `db
- * ops export` out of memory, `db restore - --merge` of both into the file —
+ * The move is the CLI's own commands per database — `db backup - --current`
+ * and `db ops export` out of memory (so each op passes through once), `db restore - --merge` of both into the file —
  * queued like any other, so no command can run against a half-moved pair. A
  * merge adds and deletes nothing, and is content-hash idempotent, so rows
  * another tab already has are skipped rather than doubled and rows only the
@@ -796,7 +796,7 @@ async function tryFiles(delay: number): Promise<void> {
 				// nobody can see which half. A retry after a half-done move
 				// restores the first again, which idempotence makes harmless.
 				for (const db of databases) {
-					const backup = await alone(held, ['--db', db, ...backupArgv()]);
+					const backup = await alone(held, ['--db', db, ...backupArgv(), '--current']);
 					if (backup.code !== 0) throw new Error(backup.stderr.trim() || `db backup exited ${backup.code}`);
 					const ops = await alone(held, ['--db', db, ...opsExportArgv()]);
 					if (ops.code !== 0) throw new Error(ops.stderr.trim() || `db ops export exited ${ops.code}`);

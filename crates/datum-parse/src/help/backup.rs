@@ -18,11 +18,12 @@ each deletion come with it. JSONL, gzipped when PATH ends in .gz, a tar.gz
 when PATH is `-`. `datum db restore` of it gives back the live entries and
 the history, `datum history` the same versions and the deletions there, in
 a copy in no sync chain, --hard too; a copy in one, and --merge, take the
-live entries alone. The history lands first, on its own: a restore that fails
-after it leaves it applied, and run again finishes. --current writes the live entries alone, and its restore gives
-back those, each one version, and no deletion. A rotation's slots carry the
-history. It starts no rotation and installs no timer. `datum db backup` is
-the same command, and `datum db restore` reads any of its files back.
+live entries alone. The history lands first, on its own: a restore that
+fails after it leaves it applied, and run again finishes. --current writes
+the live entries alone, and its restore gives back those, each one version,
+and no deletion. A rotation's slots carry the history. It starts no
+rotation and installs no timer. `datum db backup` is the same command, and
+`datum db restore` reads any of its files back.
 
 --auto backs the database up on a schedule: a systemd user timer and the
 one-shot service it starts, named datum-backup-<db>-<hash of DIR>, take a
@@ -47,10 +48,11 @@ together.
 The rotation is a Tower of Hanoi: slot 0 is the first backup taken in DIR
 and is kept forever; each later one lands, by its period p since slot 0, in
 slot 1 + trailing_zeros(p), replacing what that slot held. --slots caps the
-rotating slots (default: they grow with time). DIR records the period and
-the cap, and each run reads them there; --auto with another --every counts
-its periods from slot 0 at the new rhythm, so the slots already held are
-read at it. Each database's rotation lives in a subdirectory of its own,
+rotating slots (default: they grow with time). Each slot carries the whole
+op log, so each is a whole backup's size. DIR records the period and the
+cap, and each run reads them there; --auto with another --every counts its
+periods from slot 0 at the new rhythm, so the slots already held are read
+at it. Each database's rotation lives in a subdirectory of its own,
 DIR/<db>/: its slots, each a .jsonl.gz, and the index.json that lists them,
 so any number of databases share DIR. A DIR with an index.json at its top
 holds a rotation begun there before, and is rotated where it is.
