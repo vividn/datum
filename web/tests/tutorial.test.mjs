@@ -54,10 +54,11 @@ test('the Tutorial button opens the tutorial database, and the way back leaves d
 				await lessonTab(page, tab).click();
 				await page.locator(`[data-pane="${tab}-about"] .text h4`, { hasText: heading }).waitFor();
 			}
-			// Home is datum's (da_26ge15ui): the database picker, naming this one, and no input bar.
+			// Home is datum's (da_26ge15ui): the database picker, naming this one, and the input bar, which every screen
+			// shows (da_8yxtotzd).
 			await lessonTab(page, 'home').click();
 			await page.getByRole('button', { name: 'database: tutorial — pick a database', exact: true }).waitFor();
-			await page.locator('.prompt-bar').waitFor({ state: 'hidden' }); // after its slide down (da_fnhwvum4)
+			await page.locator('.prompt-bar').waitFor();
 
 			// Practice, and the refusal: the kit says the database never syncs.
 			assert.equal((await app.run(['occur', 'practice'])).code, 0);
