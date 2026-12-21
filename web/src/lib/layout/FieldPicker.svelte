@@ -247,6 +247,15 @@
 		flex-direction: column;
 	}
 
+	/* A short list (filtered, or few fields) sits at the foot under a finger, near the thumbs (vividn, 2026-12-21,
+	   da_s0h6rbnq), at the top under a mouse. An auto margin, not `justify-content: flex-end`: a list longer than
+	   the pane still scrolls to its top. */
+	@media (pointer: coarse) {
+		.list > :first-child {
+			margin-block-start: auto;
+		}
+	}
+
 	/* Short of the pane's maximize, which lies on the content's upper right (PaneFrame's `--under-top`). */
 	header {
 		display: flex;

@@ -6,7 +6,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
 import { fieldNamed } from './support/field.mjs';
-import { PHONE } from './support/layout.mjs';
+import { DESKTOP, PHONE } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -149,3 +149,35 @@ test('a change with no symbol draws ▨ outlined in its color, striped in its st
 		{ ...PHONE, home: 'fieldlist' }
 	);
 });
+
+// A short list sits at the pane's foot under a finger, near the thumbs, and at its top under a mouse (da_s0h6rbnq).
+for (const [where, device] of [
+	['foot', PHONE],
+	['top', DESKTOP]
+])
+	test(`filtered to two, the fields sit at the list's ${where} (${where === 'foot' ? 'coarse' : 'fine'} pointer, da_s0h6rbnq)`, async () => {
+		await withApp(
+			async (app) => {
+				const { page } = app;
+				for (const f of ['zqa', 'zqb', 'mood', 'reading', 'walk']) await app.run(['setup', f, '--kind', 'moment']);
+				await app.redraw();
+				await page.locator(`${W} button.row[data-field="zqb"]`).waitFor();
+				// The widget's own line, or the input bar where it filters the list (da_8yxtotzd).
+				const own = page.locator(`${W} input.filter`);
+				await ((await own.count()) ? own : page.locator('.prompt-bar input')).fill('zq');
+				const rows = page.locator(`${W} button.row[data-field]`);
+				await until(() => rows.count(), (n) => n === 2);
+				const list = await page.locator(`${W} .list`).boundingBox();
+				const first = await rows.first().boundingBox();
+				const last = await rows.last().boundingBox();
+				const gap = list.y + list.height - (last.y + last.height);
+				if (where === 'foot') assert.ok(Math.abs(gap) <= 4, `the last row ends ${gap}px above the list's foot`);
+				else {
+					assert.ok(first.y - list.y < 40, `the first row starts ${first.y - list.y}px under the list's top`);
+					assert.ok(gap > 100, 'the short list sits at the foot under a mouse');
+				}
+				assert.deepEqual(app.errors, []);
+			},
+			{ ...device, home: 'fieldlist' }
+		);
+	});
