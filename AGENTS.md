@@ -1064,6 +1064,9 @@ CI is four jobs in `ci.yml`: a gate, then `CI (cargo)` and `CI (web)` side by si
 `CI (cargo + web)`, the verdict the merge gate reads. Every failed test is retried once in its job; a retry that
 passes is green only for a test `scripts/known-flakes.txt` lists (`RETRIED <test> (<issue>)`), and any other stays
 red, marked `flaky, unlisted: <test>` (da_bop9hspo).
+On a PR, the last step of `CI (cargo)` and of `CI (web)` runs the tests the PR adds or changes on its parent
+(`scripts/fail-before.sh`, da_flrfm50p), and the verdict job edits one PR comment naming each that passes there: a
+report, never a red, since a correct PR can add a test that passes before it.
 
 A datum-cli test spawns the binary through `common::datum()`, never a bare `Command::new`: it sets a scratch HOME,
 one per test, and unsets DATUM_DB and the other dirs that would reach the runner's own files

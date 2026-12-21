@@ -380,6 +380,8 @@ jobs:
     if: needs.gate.result == 'success' && needs.gate.outputs.train != '1'
     runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/staging' && 'staging' || 'ubuntu-latest' }}
     timeout-minutes: 150
+    outputs:
+      fail_before: ${{ steps.failbefore.outputs.says }}
     env:
       BASE_SHA: ${{ needs.gate.outputs.base_sha }}
     steps:
@@ -496,6 +498,19 @@ jobs:
       - name: cargo xtask check lint (the honesty gates, da-8y2q.7)
         run: cargo run --locked -q -p xtask -- check lint
 
+      # Fail-before, a report and never a red (da_flrfm50p): the Rust tests this PR
+      # adds or changes, run on its parent, the base the gate chose, once this
+      # job's own tests passed. Each that passes there is named in the PR's one
+      # fail-before comment, which the verdict job writes from this step's
+      # output; scripts/fail-before.sh says how. No token here: the tests are the PR's.
+      # It must stay this job's LAST step: it checks the parent out over the tree.
+      - name: Which of the PR's new or changed Rust tests pass on its parent? (a report)
+        id: failbefore
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 45
+        run: scripts/fail-before.sh rust
+
   web:
     name: CI (web)
     needs: gate
@@ -503,6 +518,8 @@ jobs:
     if: needs.gate.result == 'success' && needs.gate.outputs.train != '1'
     runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/staging' && 'staging' || 'ubuntu-latest' }}
     timeout-minutes: 150
+    outputs:
+      fail_before: ${{ steps.failbefore.outputs.says }}
     env:
       WEB: ${{ needs.gate.outputs.web }}
       CRATES: ${{ needs.gate.outputs.crates }}
@@ -800,6 +817,21 @@ jobs:
           # DATUM_TEST_SWEEP=1, which taps.mjs reads over this.
           DATUM_TEST_PR: ${{ github.event_name == 'pull_request' && '1' || '' }}
 
+      # Fail-before, a report and never a red (da_flrfm50p): the web test files this PR
+      # adds or changes, run on its parent, the base the gate chose, once this
+      # job's own tests passed. Each that passes there is named in the PR's one
+      # fail-before comment, which the verdict job writes from this step's
+      # output; scripts/fail-before.sh says how. No token here: the tests are the PR's.
+      # It must stay this job's LAST step: it checks the parent out over the tree.
+      - name: Which of the PR's new or changed web test files pass on its parent? (a report)
+        id: failbefore
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 60
+        env:
+          DATUM_TEST_PR: '1'
+        run: scripts/fail-before.sh web
+
   # The verdict, under the name the one job had, so the required context the
   # merge gate reads is unchanged: green when the gate passed and cargo and web
   # each passed or were skipped by it (an inherited verdict, an integration
@@ -842,6 +874,27 @@ jobs:
             curl -sSf -K - -H 'Content-Type: application/json' --data @/tmp/status.json \
               "${SERVER%/}/api/v1/repos/${{ github.repository }}/statuses/${{ github.event.pull_request.head.sha }}" >/dev/null ||
             echo "::warning::could not post ci/base ($STATE with $BASE@$BASE_SHA)"
+
+      # The PR's one fail-before comment (da_flrfm50p), from the reports the
+      # cargo and web jobs hand out: a report, so it never turns this job red.
+      # Not when neither job ran (an edit of a tested head), which would say nothing.
+      - uses: https://github.com/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: always() && github.event_name == 'pull_request' && (needs.cargo.result != 'skipped' || needs.web.result != 'skipped')
+      - name: Write the fail-before comment
+        if: always() && github.event_name == 'pull_request' && (needs.cargo.result != 'skipped' || needs.web.result != 'skipped')
+        continue-on-error: true
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ needs.gate.outputs.base_sha }}
+          RUST_SAYS: ${{ needs.cargo.outputs.fail_before }}
+          RUST_JOB: ${{ needs.cargo.result }}
+          WEB_SAYS: ${{ needs.web.outputs.fail_before }}
+          WEB_JOB: ${{ needs.web.result }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          SERVER: ${{ github.server_url }}
+          TOKEN: ${{ github.token }}
+        run: python3 scripts/fail-before-comment.py
 
   # The integration branches' light job (da-44xpb, vividn 2026-10-22: «I want
   # this integration procedure to be generally applicable»). A PR into a

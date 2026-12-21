@@ -14,6 +14,7 @@ use xtask::{autogen_section, splice_autogen, AUTOGEN_BLOCKS};
 
 #[path = "../../crates/datum-cli/build_id.rs"]
 mod build_id;
+mod fail_before;
 mod health;
 mod testmap;
 
@@ -25,6 +26,7 @@ fn main() -> Result<()> {
         "readme" => readme(),
         "check" => check(args.collect()),
         "testmap" => testmap::run(args.collect()),
+        "fail-before" => fail_before::run(args.collect()),
         "health" => health::run(args.collect(), &workspace_root()?),
         "" => {
             print_usage();
@@ -52,6 +54,7 @@ fn print_usage() {
     eprintln!("                                  no-legacy-verbs | max-file-size |");
     eprintln!("                                  toolchain-pin");
     eprintln!("  testmap index|select  per-test coverage map, and the PR tests it selects");
+    eprintln!("  fail-before PARENT DIR  which tests the PR adds or changes, to run on its parent");
     eprintln!("  health [--json] [<dir>]");
     eprintln!(
         "                      complexity, cohesion, duplication and coupling of crates/*/src"

@@ -648,7 +648,7 @@ fn full_reason(path: &str, map: &Map, read: &dyn Fn(&str) -> Option<String>) -> 
 /// Is `path` a whole-file test module, `#[cfg(test)] mod <name>;` in its
 /// parent? The parent sits inside the directory (`mod.rs`, `lib.rs`,
 /// `main.rs`) or beside it (`sync.rs` for `sync/tests.rs`).
-fn declared_test_module(path: &str, read: &dyn Fn(&str) -> Option<String>) -> bool {
+pub(crate) fn declared_test_module(path: &str, read: &dyn Fn(&str) -> Option<String>) -> bool {
     let Some((dir, file)) = path.rsplit_once('/') else {
         return false;
     };
@@ -789,14 +789,14 @@ fn readers_in(map: &Map, path: &str) -> Vec<u32> {
 }
 
 #[derive(Clone, Copy)]
-enum Side {
+pub(crate) enum Side {
     Old,
     New,
 }
 
 /// Per file, the changed lines of a `git diff -U0` on one side. A pure
 /// insertion changes no old line, so it marks the two old lines around it.
-fn changed_lines(diff: &str, side: Side) -> BTreeMap<String, Vec<u32>> {
+pub(crate) fn changed_lines(diff: &str, side: Side) -> BTreeMap<String, Vec<u32>> {
     let mut out: BTreeMap<String, Vec<u32>> = BTreeMap::new();
     let mut file = None;
     for line in diff.lines() {
@@ -867,7 +867,7 @@ fn includes(file: &str, text: &str) -> Vec<String> {
 
 /// The test functions in `text` that hold one of `lines`: a test runs from
 /// its `#[…test…]` attribute to the next test's.
-fn tests_touched(text: &str, lines: &[u32]) -> Vec<String> {
+pub(crate) fn tests_touched(text: &str, lines: &[u32]) -> Vec<String> {
     let src: Vec<&str> = text.lines().collect();
     let mut starts = Vec::new();
     for (i, l) in src.iter().enumerate() {
@@ -896,11 +896,11 @@ fn tests_touched(text: &str, lines: &[u32]) -> Vec<String> {
     out
 }
 
-fn git(args: &[&str]) -> Result<String> {
+pub(crate) fn git(args: &[&str]) -> Result<String> {
     output(Command::new("git").args(args))
 }
 
-fn git_ok(args: &[&str]) -> bool {
+pub(crate) fn git_ok(args: &[&str]) -> bool {
     Command::new("git")
         .args(args)
         .stderr(Stdio::null())
