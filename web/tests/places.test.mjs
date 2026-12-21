@@ -364,7 +364,7 @@ describe('a place on a phone', () => {
 			const { page } = app;
 			await openPlace(page, 'sync');
 			assert.deepEqual(await italic(page), []);
-			await until(() => openList(page), (l) => JSON.stringify(l) === JSON.stringify({ names: ['main', 'sync'], active: 1 }));
+			await until(() => openList(page), (l) => l?.names.join() === 'main,sync' && l.active === 1);
 			// Kept, it is a tab like any other: leaving it leaves it where it is.
 			await rootTab(page, 'main').click();
 			await app.reload();
