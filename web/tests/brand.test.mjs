@@ -445,6 +445,21 @@ describe('the logo', () => {
 			}
 		);
 	});
+
+	// da_n54hthlx, vividn, 2026-12-21: «draw an outline around the clock in the tab bar», in the bar's own line.
+	test('the clock on a phone wears the tab bar’s line', async () => {
+		await phone.solo(async ({ page }) => {
+			const seen = await page.evaluate(() => {
+				const bar = getComputedStyle(document.querySelector('.root-bar'));
+				const stamp = getComputedStyle(document.querySelector('.root-bar > .stamp'));
+				return { width: stamp.outlineWidth, style: stamp.outlineStyle, color: stamp.outlineColor, line: bar.borderTopColor, lineWidth: bar.borderTopWidth };
+			});
+			assert.equal(seen.style, 'solid');
+			assert.equal(seen.width, seen.lineWidth);
+			assert.ok(parseFloat(seen.width) > 0, `the clock's outline is ${seen.width}`);
+			assert.equal(seen.color, seen.line);
+		});
+	});
 });
 
 // The picker (da_mrpfl0fl), vividn, 2026-12-19: «If you click on that then a db selector pops up, with dbs listed

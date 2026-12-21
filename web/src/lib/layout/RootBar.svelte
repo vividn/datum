@@ -974,7 +974,9 @@
 		padding-block-end: var(--brand-room);
 	}
 
-	/* On the line between the input bar and the tabs, over both, bigger; its seconds not dimmed. */
+	/* On the line between the input bar and the tabs, over both, bigger; its seconds not dimmed. It wears the bar's
+	   own line, rounded as the tabs are (da_n54hthlx, vividn, 2026-12-21: «draw an outline around the clock in the
+	   tab bar»): an inset outline, so the clock keeps its size and place. */
 	.stamp {
 		position: absolute;
 		/* Over a widget's foot where no input bar stands between (Collect's swipe strip, 4), under modify mode's toolbar (15). */
@@ -984,7 +986,9 @@
 		translate: -50% -50%;
 		padding: 0 0.4em;
 		background: var(--ground);
-		border-radius: 6px;
+		border-radius: 10px;
+		outline: 1px solid var(--rule);
+		outline-offset: -1px;
 		color: var(--ink-bright);
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 		font-size: 1.05rem;
