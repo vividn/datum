@@ -38,7 +38,7 @@ fn day(y: i32, mo: u32, d: u32) -> Entry {
 
 fn table(entries: &[Entry]) -> String {
     let args = TableArgs {
-        metric: TimeMetricCol::Occur,
+        metric: TimeMetricCol::At,
         ..Default::default()
     };
     let now = at(2026, 11, 3, 9, 0, 0, 0);

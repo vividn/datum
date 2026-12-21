@@ -32,13 +32,13 @@ pub use datum_parse::shape::IGNORED_STATE_VALUE;
 /// Which timestamp to sort/filter entries by in [`super::Db::list_entries`].
 ///
 /// `Hybrid` is `at ?? create_time`, so a timeless row (a note)
-/// sits at its create time, as v2's hybrid did (da-2vgj1). `Occur`
+/// sits at its create time, as v2's hybrid did (da-2vgj1). `At`
 /// excludes timeless rows entirely.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TimeMetric {
     #[default]
     Hybrid,
-    Occur,
+    At,
     Create,
     Modify,
 }
@@ -48,7 +48,7 @@ impl std::str::FromStr for TimeMetric {
     fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
         match s.to_lowercase().as_str() {
             "hybrid" => Ok(TimeMetric::Hybrid),
-            "occur" => Ok(TimeMetric::Occur),
+            "at" | "occur" => Ok(TimeMetric::At),
             "create" => Ok(TimeMetric::Create),
             "modify" => Ok(TimeMetric::Modify),
             other => Err(format!("unknown time metric: {other}")),
@@ -128,7 +128,7 @@ pub(super) fn time_expr(metric: TimeMetric) -> &'static str {
     // or SQLite will not use them.
     match metric {
         TimeMetric::Hybrid => "COALESCE(at, create_time)",
-        TimeMetric::Occur => "at",
+        TimeMetric::At => "at",
         TimeMetric::Create => "create_time",
         TimeMetric::Modify => "modify_time",
     }
@@ -201,7 +201,7 @@ pub(super) fn filtered_where(
     }
     if let Some(since_utc) = since {
         // A timeless row has no at to compare, and this leaves it out.
-        parts.push(format!("{} >= ?", time_expr(TimeMetric::Occur)));
+        parts.push(format!("{} >= ?", time_expr(TimeMetric::At)));
         bindings.push(since_utc.to_rfc3339());
     }
     (parts.join(" AND "), bindings)

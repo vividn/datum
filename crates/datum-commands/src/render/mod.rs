@@ -281,7 +281,7 @@ pub(crate) struct Extracted {
     /// User-facing entry reference (datum-compatible `field:time` slug).
     pub(crate) slug: Option<String>,
     pub(crate) hid: Option<String>,
-    pub(crate) time_occur: Option<String>,
+    pub(crate) time_at: Option<String>,
     pub(crate) time_create: Option<String>,
     pub(crate) time_modify: Option<String>,
     pub(crate) time_hybrid: Option<String>,
@@ -367,7 +367,7 @@ pub(crate) fn extract_with_context_at(
     ));
 
     let at_uncertainty = entry.at_uncertainty();
-    let occur = entry
+    let at = entry
         .at
         .as_ref()
         .map(|t| self::action::format_timestamp_ref(t, now, at_uncertainty, reference_offset));
@@ -383,7 +383,7 @@ pub(crate) fn extract_with_context_at(
         None,
         reference_offset,
     ));
-    let hybrid = occur.clone().or_else(|| {
+    let hybrid = at.clone().or_else(|| {
         Some(format_grey_prefix(
             "c",
             self::action::format_timestamp_ref(
@@ -401,7 +401,7 @@ pub(crate) fn extract_with_context_at(
         action: action_text,
         slug: slug_text,
         hid: hid_text,
-        time_occur: occur,
+        time_at: at,
         time_create: create,
         time_modify: modify,
         time_hybrid: hybrid,
@@ -970,7 +970,7 @@ pub fn retime_lines_at(
 pub enum TimeMetricCol {
     #[default]
     Hybrid,
-    Occur,
+    At,
     Create,
     Modify,
     None,
@@ -981,7 +981,7 @@ impl std::str::FromStr for TimeMetricCol {
     fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
         match s.to_lowercase().as_str() {
             "hybrid" => Ok(TimeMetricCol::Hybrid),
-            "occur" => Ok(TimeMetricCol::Occur),
+            "at" | "occur" => Ok(TimeMetricCol::At),
             "create" => Ok(TimeMetricCol::Create),
             "modify" => Ok(TimeMetricCol::Modify),
             "none" => Ok(TimeMetricCol::None),
@@ -1111,7 +1111,7 @@ fn build_rows(
             // P1D rows render a bare date (no clock, no offset) and
             // entries without the metric's stamp render nothing — neither
             // votes for the reference.
-            let occur_vote =
+            let at_vote =
                 e.at.as_ref()
                     .filter(|_| e.at_uncertainty() != Some("P1D"))
                     .map(|t| (t.offset_minutes, t.utc));
@@ -1120,10 +1120,10 @@ fn build_rows(
                 (t.offset_minutes, t.utc)
             };
             let vote = match args.metric {
-                TimeMetricCol::Occur => occur_vote,
+                TimeMetricCol::At => at_vote,
                 TimeMetricCol::Hybrid => {
                     if e.at.is_some() {
-                        occur_vote
+                        at_vote
                     } else {
                         Some(host_vote(e.create_time))
                     }
@@ -1153,7 +1153,7 @@ fn build_rows(
         let ex = extract_with_context_at(e, None, registry, ctx, now_ref, reference_offset);
         let (time, prefix) = match args.metric {
             TimeMetricCol::Hybrid => (ex.time_hybrid.clone().unwrap_or_default(), ""),
-            TimeMetricCol::Occur => (ex.time_occur.clone().unwrap_or_default(), ""),
+            TimeMetricCol::At => (ex.time_at.clone().unwrap_or_default(), ""),
             TimeMetricCol::Create => (
                 ex.time_create.clone().unwrap_or_default(),
                 metric_prefix(TimeMetricCol::Create),
@@ -1167,7 +1167,7 @@ fn build_rows(
         // A date-only row is its short date, and `--iso-times` any stamp in
         // full (da-9rda8).
         let shown = match args.metric {
-            TimeMetricCol::Occur => e.at.clone(),
+            TimeMetricCol::At => e.at.clone(),
             TimeMetricCol::Hybrid => (e.at.clone())
                 .or_else(|| Some(self::action::synthesize_local_datumtime(e.create_time))),
             TimeMetricCol::Create => Some(self::action::synthesize_local_datumtime(e.create_time)),
@@ -1176,7 +1176,7 @@ fn build_rows(
         };
         let day_only = e.at.is_some()
             && e.at_uncertainty() == Some("P1D")
-            && matches!(args.metric, TimeMetricCol::Occur | TimeMetricCol::Hybrid);
+            && matches!(args.metric, TimeMetricCol::At | TimeMetricCol::Hybrid);
         let time = match shown {
             Some(t) if day_only => dates::table_date(t.local_time().date_naive(), today),
             Some(t) if dates::iso_times() => dates::iso_instant(&t),
@@ -2387,7 +2387,7 @@ mod tests {
         assert!(ex.action.as_deref().unwrap().contains("MOMENT"));
         assert!(ex.hid.is_some());
         assert!(ex.slug.is_some());
-        assert!(ex.time_occur.is_some());
+        assert!(ex.time_at.is_some());
         assert!(ex.field.is_some());
     }
 

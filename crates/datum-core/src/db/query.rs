@@ -115,7 +115,7 @@ impl Db {
         let mut sql = format!(
             "SELECT {select_col} FROM entries WHERE {where_clause} \
              ORDER BY {expr} {dir}, slug {dir}",
-            expr = time_expr(TimeMetric::Occur),
+            expr = time_expr(TimeMetric::At),
         );
         if let Some(n) = limit {
             sql.push_str(&format!(" LIMIT {n}"));

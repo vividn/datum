@@ -351,7 +351,7 @@ fn tail_state_repeat_marker_when_prior_field_ended() {
 /// Render a table with no width budget, one context per entry.
 fn render_table_with_ctxs(entries: &[Entry], ctxs: &[RenderContext]) -> String {
     let args = TableArgs {
-        metric: TimeMetricCol::Occur,
+        metric: TimeMetricCol::At,
         ..Default::default()
     };
     let now = dt(2026, 5, 22, 17, 0);
@@ -482,7 +482,7 @@ fn header_words(entries: &[Entry], ctxs: &[RenderContext]) -> Vec<String> {
 /// The keys `--json` hands the browser, in its order.
 fn column_keys(entries: &[Entry], ctxs: &[RenderContext]) -> Vec<String> {
     let args = TableArgs {
-        metric: TimeMetricCol::Occur,
+        metric: TimeMetricCol::At,
         ..Default::default()
     };
     let now = dt(2026, 5, 22, 17, 0);
@@ -600,7 +600,7 @@ fn narrow_terminal_still_squeezes_the_state_not_the_quick_column() {
         ..Default::default()
     };
     let args = TableArgs {
-        metric: TimeMetricCol::Occur,
+        metric: TimeMetricCol::At,
         max_total_width: Some(36),
         ..Default::default()
     };
@@ -629,7 +629,7 @@ fn narrow_terminal_still_squeezes_the_state_not_the_quick_column() {
 
 fn render_table(entries: &[Entry], total_width: usize) -> String {
     let args = TableArgs {
-        metric: TimeMetricCol::Occur,
+        metric: TimeMetricCol::At,
         max_total_width: Some(total_width),
         ..Default::default()
     };
@@ -770,7 +770,7 @@ fn tail_table_offset_in_header_prefix_only_when_differing() {
     let entries = vec![plain, uncertain, off_offset];
 
     let args = TableArgs {
-        metric: TimeMetricCol::Occur,
+        metric: TimeMetricCol::At,
         ..Default::default()
     };
     let table = strip_ansi(&format_table_with(&entries, None, Some(&now), None, &args).unwrap());
@@ -850,7 +850,7 @@ fn tail_table_header_offset_tie_at_one_instant_is_the_row_listed_last() {
         dt_off(2026, 4, 22, 7, 0, 120, "Europe/Berlin"),
     );
     let args = TableArgs {
-        metric: TimeMetricCol::Occur,
+        metric: TimeMetricCol::At,
         ..Default::default()
     };
     for (entries, want) in [
@@ -899,7 +899,7 @@ fn tail_table_offset_prefix_and_uncertainty_suffix_are_grey() {
     );
     let entries = vec![plain, uncertain, off_offset];
     let args = TableArgs {
-        metric: TimeMetricCol::Occur,
+        metric: TimeMetricCol::At,
         ..Default::default()
     };
     let table = format_table_with(&entries, None, Some(&now), None, &args).unwrap();

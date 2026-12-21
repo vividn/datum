@@ -384,7 +384,7 @@ fn print_tail_table(entries: &[Entry], db: &Db, registry: Option<&SpecRegistry>,
         return;
     };
     let ahead = |e: &Entry| e.at.as_ref().map_or(e.create_time, |t| t.utc) > now.utc;
-    let by_when = matches!(tbl.metric, TimeMetricCol::Occur | TimeMetricCol::Hybrid);
+    let by_when = matches!(tbl.metric, TimeMetricCol::At | TimeMetricCol::Hybrid);
     let flip = (1..entries.len()).find(|&i| ahead(&entries[i]) != ahead(&entries[i - 1]));
     let (Some(flip), true, None) = (flip, by_when, &tbl.output.format_string) else {
         print!("{table}");
@@ -517,7 +517,7 @@ pub fn tail_entries_with_default_count(
     let place = |id: &String| -> Result<_> {
         let row = resolve_prefix_or_tombstone(db, id)?;
         let time = match params.metric {
-            TimeMetric::Hybrid | TimeMetric::Occur => row.at.map_or(row.create_time, |t| t.utc),
+            TimeMetric::Hybrid | TimeMetric::At => row.at.map_or(row.create_time, |t| t.utc),
             TimeMetric::Create => row.create_time,
             TimeMetric::Modify => row.modify_time,
         };

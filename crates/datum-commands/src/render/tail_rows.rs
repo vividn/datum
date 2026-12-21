@@ -268,7 +268,7 @@ fn row_time(e: &Entry, metric: TimeMetricCol) -> (Option<String>, Option<&'stati
             .map(|t| (Some(t.local_time().to_rfc3339()), Some("occur")))
     };
     match metric {
-        TimeMetricCol::Occur => occur().unwrap_or((None, None)),
+        TimeMetricCol::At => occur().unwrap_or((None, None)),
         TimeMetricCol::Hybrid => {
             occur().unwrap_or((Some(e.create_time.to_rfc3339()), Some("create")))
         }
@@ -446,7 +446,7 @@ mod tests {
         let occur_only = &tail_rows(
             std::slice::from_ref(&timeless),
             None,
-            TimeMetricCol::Occur,
+            TimeMetricCol::At,
             None,
         )[0];
         assert_eq!(occur_only.time, None);

@@ -290,7 +290,7 @@ fn tail_metric_occur_vs_modify() {
 
     let occur = db
         .list_entries(&ListParams {
-            metric: TimeMetric::Occur,
+            metric: TimeMetric::At,
             ..Default::default()
         })
         .unwrap();
@@ -536,8 +536,9 @@ fn t06_defaults_to_hybrid() {
 }
 
 #[test]
-fn t07_metric_occur_only() {
-    // Datum: can just display occurTime tail (`-m occur`) — the note row drops.
+fn t07_metric_at_only() {
+    // Datum: can just display the entries' `at` tail (`-m at`, v2's `-m occur`,
+    // still read) — the note row drops.
     let db = fresh_db();
     insert(&db, "alcohol", Verb::Point, 19 * 60);
     let note = Entry::new(
@@ -554,10 +555,18 @@ fn t07_metric_occur_only() {
     insert(&db, "socialize", Verb::Switch, 19 * 60 + 30);
 
     let mut args = tail_args();
-    args.metric = "occur".to_string();
+    args.metric = "at".to_string();
     let got = tail_entries(&args, &db).unwrap();
     assert_eq!(got.len(), 3);
     assert!(got.iter().all(|e| e.at.is_some()));
+
+    args.metric = "occur".to_string();
+    let old: Vec<_> = tail_entries(&args, &db)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.slug)
+        .collect();
+    assert_eq!(old, got.into_iter().map(|e| e.slug).collect::<Vec<_>>());
 }
 
 #[test]

@@ -74,7 +74,7 @@ export function helpArgv(command?: string): string[] {
 
 /** The oldest TIMED entry: a timeless one has no day. */
 export function firstEntryArgv(): string[] {
-	return ['head', '-n', '1', '--metric', 'occur', '--json'];
+	return ['head', '-n', '1', '--metric', 'at', '--json'];
 }
 
 /** The last entry, meta left out: whether a database holds entries (da-bedyz). */

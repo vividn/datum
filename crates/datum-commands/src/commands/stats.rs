@@ -590,7 +590,7 @@ fn load_timeline(
     until: DateTime<Utc>,
 ) -> Result<Timeline> {
     let edges = state_spans(field, db, from, until)?;
-    // Oldest→newest, time-bearing state rows only. `TimeMetric::Occur` drops
+    // Oldest→newest, time-bearing state rows only. `TimeMetric::At` drops
     // TRACK documents too (da-c8mh): declaring a field is not an
     // observation of it.
     // timeless `add`/`note` rows (NULL at) and the default meta
@@ -647,7 +647,7 @@ fn load_timeline(
 fn timeline_params(field: &str, from: Option<DateTime<Utc>>, until: DateTime<Utc>) -> ListParams {
     ListParams {
         fields: vec![field.to_string()],
-        metric: TimeMetric::Occur,
+        metric: TimeMetric::At,
         start_utc: from,
         end_utc: from.map(|_| until),
         ..Default::default()

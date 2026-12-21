@@ -449,7 +449,7 @@ pub(super) fn state_rows_sql(deep: bool) -> String {
     // da-2i8g: each row's verb / at / dur / following_state come
     // along so the trailing-edge rules can be applied in Rust — `dur` is
     // an ISO-8601 string, which SQL cannot add to a time.
-    let occur = time_expr(TimeMetric::Occur);
+    let occur = time_expr(TimeMetric::At);
     let (rows, depth) = match deep {
         true => (DECIDES_STATE_SQL.to_string(), RESUME_LOOKBACK),
         false => (format!("NOT {OCCUR_DOT_SQL}"), 1),
@@ -471,7 +471,7 @@ pub(super) fn state_rows_sql(deep: bool) -> String {
 /// early exit as [`state_rows_sql`], walked the other way.
 pub(super) fn spanning_blocks_sql(limit: usize) -> String {
     use crate::state::DECIDES_STATE_SQL;
-    let occur = time_expr(TimeMetric::Occur);
+    let occur = time_expr(TimeMetric::At);
     format!(
         "SELECT field, state, verb, at, dur, following_state, hid
            FROM entries

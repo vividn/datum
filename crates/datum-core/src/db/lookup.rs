@@ -249,7 +249,7 @@ impl Db {
         limit: usize,
         deciding: bool,
     ) -> Result<Vec<Entry>> {
-        let expr = time_expr(TimeMetric::Occur);
+        let expr = time_expr(TimeMetric::At);
         let (bound, cutoff) = match snapshot_time {
             None => (String::new(), None),
             Some(t) => (format!("AND {expr} <= ?2"), Some(t.to_rfc3339())),
@@ -289,7 +289,7 @@ impl Db {
     /// leading edge is re-derived in Rust because `dur` is an ISO-8601
     /// string SQL cannot subtract from a time.
     fn blocks_spanning(&self, field: &str, t: chrono::DateTime<chrono::Utc>) -> Result<Vec<Entry>> {
-        let expr = time_expr(TimeMetric::Occur);
+        let expr = time_expr(TimeMetric::At);
         let sql = format!(
             "SELECT * FROM entries
              WHERE field = ?1 AND {STATE_PARTICIPATION_SQL}

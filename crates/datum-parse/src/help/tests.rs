@@ -141,7 +141,7 @@ USAGE:
 
 OPTIONS:
   -n, --limit <N>       Number of entries (default 10)
-  -m, --metric <M>      hybrid|occur|create|modify
+  -m, --metric <M>      hybrid|at|create|modify
   -r, --reverse         Invert ordering
       --oldest-first    The oldest entries, not the newest (as `datum head`)
       --column <NAME>   A data key as an extra column (repeatable)
@@ -402,6 +402,18 @@ OUTPUT:
       --json            Shorthand for --show json
 ";
     assert_eq!(command_help("end"), expected);
+}
+
+#[test]
+fn on_help_calls_its_trailing_word_a_length() {
+    // The glossary's word for a period's span is «length» (da_1p6bwrxt).
+    let s = command_help("on");
+    assert!(
+        s.contains("datum on <FIELD> [VALUE | KEY=VALUE]... [LENGTH]\n"),
+        "{s}"
+    );
+    assert!(s.contains("LENGTH (or dur=LENGTH) runs BACK"), "{s}");
+    assert!(!s.contains("DUR"), "{s}");
 }
 
 #[test]

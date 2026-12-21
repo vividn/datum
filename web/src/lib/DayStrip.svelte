@@ -1285,7 +1285,7 @@
 	}
 
 	/**
-	 * The oldest TIMED entry (`--metric occur`: a timeless one has no
+	 * The oldest TIMED entry (`--metric at`: a timeless one has no
 	 * day), counted back from the CLI's `today`. A block's day is
 	 * where it BEGINS, and its time is its end (da-zwct).
 	 */

@@ -24,7 +24,7 @@ impl Db {
             "SELECT * FROM entries
              WHERE field = ?1 AND {LIVE_SQL}
              ORDER BY {} DESC{}",
-            time_expr(TimeMetric::Occur),
+            time_expr(TimeMetric::At),
             limit.map(|l| format!(" LIMIT {l}")).unwrap_or_default()
         );
         let mut stmt = self.conn.prepare(&sql)?;
@@ -39,7 +39,7 @@ impl Db {
             "SELECT * FROM entries
              WHERE field = ?1 AND {LIVE_SQL}
              ORDER BY {} ASC{}",
-            time_expr(TimeMetric::Occur),
+            time_expr(TimeMetric::At),
             limit.map(|l| format!(" LIMIT {l}")).unwrap_or_default()
         );
         let mut stmt = self.conn.prepare(&sql)?;
@@ -208,7 +208,7 @@ impl Db {
 
 /// The SQL + bindings for [`Db::list_entries`], split out so the plan can
 /// be asserted (da-vmjh). The window read every render surface makes —
-/// `TimeMetric::Occur`, bounded at both ends — must be served by
+/// `TimeMetric::At`, bounded at both ends — must be served by
 /// `entries_at`, the partial `(at, slug) WHERE deleted_at
 /// IS NULL` index: it covers the range AND the whole ORDER BY, so the read
 /// touches only the rows in the window and never sorts. The listing's,
@@ -260,7 +260,7 @@ fn list_filter_sql(params: &ListParams) -> (String, Vec<String>) {
     // slug is `field:<create_time>c`, not a stub timestamp). The Occur
     // metric (chronological "when did this happen") must skip those
     // rows; Modify / Hybrid still see them.
-    if params.metric == TimeMetric::Occur {
+    if params.metric == TimeMetric::At {
         sql.push_str(" AND at IS NOT NULL");
     }
     // da-ghlx: default-filter review markers (`extra_metadata.flag =
@@ -336,7 +336,7 @@ mod tests {
     }
 
     /// da-vmjh item 4: the window read every render surface makes is
-    /// index-bounded. `dayview` / `nowview` fetch `TimeMetric::Occur`
+    /// index-bounded. `dayview` / `nowview` fetch `TimeMetric::At`
     /// between two instants with no field filter; `entries_at` —
     /// partial `(at, slug) WHERE deleted_at IS NULL` — covers the
     /// range and the whole ORDER BY, so the plan is one SEARCH with no sort
@@ -349,7 +349,7 @@ mod tests {
         let plan = plan(
             &db,
             &ListParams {
-                metric: TimeMetric::Occur,
+                metric: TimeMetric::At,
                 start_utc: Some("2026-09-12T00:00:00Z".parse().unwrap()),
                 end_utc: Some("2026-09-14T12:00:00Z".parse().unwrap()),
                 ..Default::default()
@@ -482,7 +482,7 @@ mod tests {
             ..Default::default()
         };
         let window = |from, to| ListParams {
-            metric: TimeMetric::Occur,
+            metric: TimeMetric::At,
             start_utc: utc(from).map(|t| t.utc),
             end_utc: utc(to).map(|t| t.utc),
             ..walk.clone()
