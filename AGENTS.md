@@ -1132,6 +1132,10 @@ by `#[path]` (`sync_net/vault.rs`, OneDrive's Graph fake): no feature or crate c
 A sync_net test whose served copy prints to stderr after it is up keeps `up()`'s reader: `let (_runs, _says) = up(&a)`.
 Dropping it (`_`) closes the pipe, and the server's next `eprintln!` ends its session, «stream finished early» (da_0umsppw4).
 
+A test step in ci.yml's `cargo` and `web` jobs runs its suite under `scripts/first-red.mjs` with `RED_TOKEN` (which it keeps from the
+tests): at the first `not ok` or nextest `FAIL` it posts `ci/first-red` on the head, naming the test, while the run goes
+on, and the green verdict job takes it back (da_pko55211). A new suite step does the same; a new output format is a line in its parser and its test, `xtask/tests/first_red.rs`.
+
 ## Integration branches
 
 Work too big for one PR, many beads under one epic that should land on staging together, is built on a branch of

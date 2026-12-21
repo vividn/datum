@@ -109,6 +109,13 @@ env:
   # No CARGO_BUILD_JOBS: cargo builds on every core it finds. It was 3 for the
   # 3-core forge box; on the 16-core staging ship that left 13 idle while the
   # build peaked at 1.2 GB max RSS (run 7051), a fraction of either ship.
+  # The first red, as it happens (da_pko55211): a test step runs under
+  # scripts/first-red.mjs, which posts `ci/first-red` failure on the head at
+  # its suite's first failure, naming the test, while the run goes on. Each
+  # such step gives it RED_TOKEN, which it keeps from the tests; the verdict
+  # job takes the red back when it is green.
+  RED_STATUSES: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}/statuses/${{ github.event.pull_request.head.sha || github.sha }}
+  RED_TARGET: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_number }}
 
 jobs:
   # THREE JOBS AND A VERDICT (da_bop9hspo, vividn 2026-12-17: «breaking it down
@@ -541,9 +548,11 @@ jobs:
 
       # Each failed test retried once; scripts/known-flakes.txt says which retry may pass green (scripts/nextest-retry.sh).
       - name: cargo nextest run --workspace
+        env:
+          RED_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          run=(scripts/nextest-retry.sh /usr/bin/time -v cargo nextest run --locked --workspace --no-fail-fast --test-threads num-cpus --no-tests=pass)
+          run=(node scripts/first-red.mjs scripts/nextest-retry.sh /usr/bin/time -v cargo nextest run --locked --workspace --no-fail-fast --test-threads num-cpus --no-tests=pass)
           if [ -z "${TESTS:-}" ] || [ -e "$TESTS/FULL" ]; then "${run[@]}"
           elif [ -s "$TESTS/workspace.tests" ] || [ -s "$TESTS/new.tests" ]; then
             mapfile -t names < "$TESTS/workspace.tests"; mapfile -t new < "$TESTS/new.tests"
@@ -554,9 +563,11 @@ jobs:
         run: /usr/bin/time -v cargo test --locked --workspace --doc
 
       - name: cargo nextest run --features e2e-full (the full cohort, da-1wat)
+        env:
+          RED_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          run=(scripts/nextest-retry.sh /usr/bin/time -v cargo nextest run --locked -p datum-commands --test e2e --features e2e-full --no-fail-fast --test-threads num-cpus --no-tests=pass)
+          run=(node scripts/first-red.mjs scripts/nextest-retry.sh /usr/bin/time -v cargo nextest run --locked -p datum-commands --test e2e --features e2e-full --no-fail-fast --test-threads num-cpus --no-tests=pass)
           if [ -z "${TESTS:-}" ] || [ -e "$TESTS/FULL" ]; then "${run[@]}"
           elif [ -s "$TESTS/e2e-full.tests" ] || [ -s "$TESTS/new.tests" ]; then
             mapfile -t names < "$TESTS/e2e-full.tests"; mapfile -t new < "$TESTS/new.tests"
@@ -854,8 +865,9 @@ jobs:
           echo "ship: nproc $(nproc), pids.max $(cat /sys/fs/cgroup/pids.max 2>/dev/null || echo unread), hold $HOLD"
           n=$(( $(nproc) * 4 / 5 ))
           export DATUM_TEST_CONCURRENCY=$(( n < HOLD ? n : HOLD ))
-          /usr/bin/time -v pnpm test
+          node ../scripts/first-red.mjs /usr/bin/time -v pnpm test
         env:
+          RED_TOKEN: ${{ github.token }}
           # The hold (da-rf5em, da_y6f0b626): 8 on the staging ship, by the
           # same test as the job's `runs-on`; 4 on every PR ship.
           HOLD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/staging' && '8' || '4' }}
@@ -909,6 +921,19 @@ jobs:
         run: |
           echo "gate $GATE, cargo $CARGO, web $WEB"
           [ "$GATE" = success ] && [[ $CARGO =~ ^(success|skipped)$ ]] && [[ $WEB =~ ^(success|skipped)$ ]]
+
+      # A green verdict takes back any ci/first-red on its head: a misread
+      # line, or an earlier run's red that this rerun passed, so a red never
+      # outlives a green `ci`. As ci/base is posted: this job has no checkout.
+      - name: Take back ci/first-red
+        if: always() && job.status == 'success'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          printf '{"state":"success","context":"ci/first-red","description":"the run ended success","target_url":"%s"}' "$RED_TARGET" > /tmp/red.json
+          printf 'header = "Authorization: token %s"\n' "$TOKEN" |
+            curl -sSf -K - -H 'Content-Type: application/json' --data @/tmp/red.json "$RED_STATUSES" >/dev/null ||
+            echo "::warning::could not take back ci/first-red"
 
       # A PR's verdict names the base it was reached on (da-kz73u): the forge's
       # own status says only pass or fail, at the head. Mirrors the job's
