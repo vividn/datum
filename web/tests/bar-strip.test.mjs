@@ -984,14 +984,15 @@ describe('the output is a strip of commands, the newest at the right', () => {
 // vividn, 2026-12-02, on an iPhone SE: «the (> command) labels on the output
 // boxes, you can see the frame beneath it (like a strikethorugh)» (da-vuyic).
 // The pixels drawn, in both engines where each launches: CI has chromium
-// alone, and WebKit is the nearest a test gets to iOS Safari.
+// alone, and WebKit is the nearest a test gets to iOS Safari. The strip
+// alone: the log's frame has no top border past the command (da_g8rznrjy).
 describe('the command on its frame’s top border hides the border behind it', () => {
 	for (const engine of [chromium, webkit]) {
-		test(`at an iPhone SE (${engine.name()}), in the strip and in the log`, { skip: !launchable.get(engine) && `${engine.name()} cannot be launched here` }, async () => {
+		test(`at an iPhone SE (${engine.name()}), in the strip`, { skip: !launchable.get(engine) && `${engine.name()} cannot be launched here` }, async () => {
 			await withApp(async (app) => {
 				const { page } = app;
 				await app.submit('occur coffee cups=2');
-				for (const surface of [OUT, '.cli .entry:last-child']) {
+				for (const surface of [OUT]) {
 					const echo = page.locator(`${surface} .echo`);
 					await echo.waitFor();
 					await page.locator(surface).evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));

@@ -182,14 +182,15 @@ describe('the space between commands', () => {
 			const below = cells.filter((el) => top(el) !== first);
 			return {
 				rows: new Set(cells.map(top)).size,
-				framed: frames.filter((f) => parseFloat(getComputedStyle(f).borderTopWidth) >= 1).length,
+				// Its frame is its left edge (da_g8rznrjy).
+				framed: frames.filter((f) => parseFloat(getComputedStyle(f, '::before').borderLeftWidth) >= 1).length,
 				ruled: cells.filter((el) => getComputedStyle(el).borderTopWidth !== '0px').length,
 				// The first row's lowest frame against the top of the next row's command.
 				air: below.length
 					? Math.min(...below.map((el) => el.querySelector('.echo').getBoundingClientRect().top)) -
 						Math.max(...above.map((f) => f.getBoundingClientRect().bottom))
 					: null,
-				frame: frames.length ? getComputedStyle(frames[0]).borderTopColor : null,
+				frame: frames.length ? getComputedStyle(frames[0], '::before').borderLeftColor : null,
 				echo: frames.length ? getComputedStyle(frames[0].querySelector('.echo')).color : null
 			};
 		});
