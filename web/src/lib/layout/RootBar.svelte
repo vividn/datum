@@ -99,6 +99,8 @@
 	/** The root's `Split`: an arrow is a side of the whole layout (`addEdge`). */
 	const SIDE: Record<Toward, BarEdge> = { left: 'left', right: 'right', up: 'top', down: 'bottom' };
 
+	/** The page shows no input bar (routes/+layout.svelte), so the wide screen's clock before its `❯` is the rail's (da_1bnp5g0t). */
+	let { inputless = false }: { inputless?: boolean } = $props();
 	const tabs = $derived($layout.root.tabs);
 	/** How many places fit down the rail, measured; the bottom bar's are `BAR_TABS`. */
 	let fits = $state(BAR_TABS);
@@ -575,6 +577,7 @@
 	class="root-bar"
 	class:rail={wide.current}
 	class:narrow={narrow.current && !wide.current}
+	class:clocked={wide.current && inputless}
 	class:modified={dirty}
 	aria-busy={!ready}
 	aria-label="layouts"
@@ -585,7 +588,7 @@
 	     rail's foot on a wide screen. On a phone the clock sits on the line over the bar («actually put it on the
 	     line separating the tab bar and the input bar»), and on a wide screen before the prompt's `❯` (PromptBar). -->
 	<div class="brand-block"><Brand /></div>
-	{#if !wide.current}
+	{#if !wide.current || inputless}
 		<!-- Live, not restored: this one is the clock, its seconds in a span of the one label, so a copy reads one time. -->
 		<span class="stamp"
 			><span class="clock">{clockSecondsLabel($now).slice(0, 5)}<span class="seconds">{clockSecondsLabel($now).slice(5)}</span></span></span
@@ -814,6 +817,19 @@
 		border-right: 1px solid var(--rule);
 	}
 
+	/* With no input bar, the clock it held stands over the brand at the rail's foot (da_1bnp5g0t). */
+	.root-bar.rail.clocked {
+		padding-block-end: calc(4px + var(--brand-room) + 1.4rem);
+	}
+
+	.rail .stamp {
+		inset-block: auto calc(4px + var(--brand-room));
+		translate: -50% 0;
+		/* The rail's width, 4.75rem, holds HH:MM:SS at this size and not at the phone's. */
+		padding: 0;
+		font-size: 0.9rem;
+	}
+
 	/* The tablist holds the tabs and draws nothing: each is a cell of the bar's grid. */
 	.tabs {
 		display: contents;
@@ -961,7 +977,8 @@
 	/* On the line between the input bar and the tabs, over both, bigger; its seconds not dimmed. */
 	.stamp {
 		position: absolute;
-		z-index: 3;
+		/* Over a widget's foot where no input bar stands between (Collect's swipe strip, 4), under modify mode's toolbar (15). */
+		z-index: 6;
 		inset-block-start: 0;
 		inset-inline-start: 50%;
 		translate: -50% -50%;

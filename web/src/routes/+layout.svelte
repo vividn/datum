@@ -225,7 +225,7 @@
 	data-glide-ends={$glideEnds}
 >
 	<!-- Behind a sheet beside the bar, all but the bar is inert (da-njt0f). -->
-	<div class="veiled" inert={$besideBar}><RootBar /></div>
+	<div class="veiled" inert={$besideBar}><RootBar {inputless} /></div>
 	{#if $damaged !== null}<Damaged db={$damaged} />{:else}<Waiting />{/if}
 
 	<!-- The page. Moved by the bar and by nothing else: see the header. -->
