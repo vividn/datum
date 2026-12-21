@@ -258,7 +258,7 @@ async function fixture() {
 	for (const f of BLOCKS) await datum(s, relay, ['moment', f, 'dur=30m', '-y', '-t', '1200']);
 	for (const [f, states] of Object.entries(STATES)) await datum(s, relay, ['switch', f, states[0], '-y']);
 	for (const f of SPANS) await datum(s, relay, ['start', f, '-y']);
-	const [headerLine, ...rest] = (await datum(s, relay, ['db', 'backup', '-'])).trim().split('\n');
+	const [headerLine, ...rest] = (await datum(s, relay, ['db', 'backup', '-', '--current'])).trim().split('\n');
 	const specs = rest.filter((l) => JSON.parse(l).field === 'spec');
 	const file = join(dir, 'backup.jsonl');
 	const out = createWriteStream(file);

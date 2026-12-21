@@ -96,7 +96,7 @@ pub(crate) fn parse_backup_cmd(tail: &[&str]) -> Result<DbCommand> {
         _ => {}
     }
     let mut pos: Vec<&str> = Vec::new();
-    let (mut overwrite, mut dry_run, mut all) = (false, false, false);
+    let (mut overwrite, mut dry_run, mut all, mut current) = (false, false, false, false);
     let mut auto: Option<bool> = None;
     let (mut to, mut list, mut every, mut slots, mut span) = (None, None, None, None, None);
     let secs = |v: &str| -> Result<i64> {
@@ -117,10 +117,11 @@ pub(crate) fn parse_backup_cmd(tail: &[&str]) -> Result<DbCommand> {
                 continue;
             }
             FlagSplit::Long(
-                n @ ("overwrite" | "plan" | "dry-run" | "all" | "auto" | "no-auto"),
+                n @ ("overwrite" | "current" | "plan" | "dry-run" | "all" | "auto" | "no-auto"),
             ) => {
                 match n {
                     "overwrite" => overwrite = true,
+                    "current" => current = true,
                     "all" => all = true,
                     "plan" | "dry-run" => dry_run = true,
                     on => match auto.replace(on == "auto") {
@@ -151,7 +152,7 @@ pub(crate) fn parse_backup_cmd(tail: &[&str]) -> Result<DbCommand> {
             }
         }
     }
-    let file = !pos.is_empty() || overwrite;
+    let file = !pos.is_empty() || overwrite || current;
     let rotation = |action, every| {
         Ok(DbCommand::BackupRotation(BackupRotationArgs {
             action,
@@ -164,14 +165,18 @@ pub(crate) fn parse_backup_cmd(tail: &[&str]) -> Result<DbCommand> {
     if file {
         if to.is_some() || list.is_some() || dry_run || auto.is_some() || every.is_some() {
             return invalid(
-                "a backup to <PATH> is one file: a rotation takes no <PATH> and no --overwrite",
+                "a backup to <PATH> is one file: a rotation takes no <PATH>, --overwrite or --current",
             );
         }
         if slots.is_some() || span.is_some() || all {
             return invalid("--slots, --span and --all belong to a rotation");
         }
         let path = require_pos(&pos, "<PATH>")?;
-        return Ok(DbCommand::Backup(BackupArgs { path, overwrite }));
+        return Ok(DbCommand::Backup(BackupArgs {
+            path,
+            overwrite,
+            current,
+        }));
     }
     if let Some(dir) = list {
         let other = to.is_some() || dry_run || auto.is_some() || every.is_some();
@@ -213,8 +218,13 @@ pub(crate) fn parse_backup_cmd(tail: &[&str]) -> Result<DbCommand> {
             None if all || slots.is_some() => {
                 invalid("--slots and --all belong to a rotation: --auto or --every")
             }
-            None => require_pos(&pos, "<PATH>")
-                .map(|path| DbCommand::Backup(BackupArgs { path, overwrite })),
+            None => require_pos(&pos, "<PATH>").map(|path| {
+                DbCommand::Backup(BackupArgs {
+                    path,
+                    overwrite,
+                    current,
+                })
+            }),
         },
     }
 }

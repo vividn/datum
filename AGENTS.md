@@ -561,6 +561,11 @@ give its signing a command of its own, as `sync vault pin` is `keep`'s (da_3jzb5
 and so run on a snapshot from the start (`ask_first`); a command that asks only
 sometimes, a log, stays out of it and pays nothing when it does not ask.
 
+### A backup carries the history
+A backup's entry lines are followed by every op the database holds, its history (da_iewtbe66), and
+`db restore` applies them as `db ops import` does. Code that reads a backup's lines as entries takes
+`--current`, or the header's `entry_count`.
+
 ## Sync architecture
 
 How Easy Sync is built, peer to peer over iroh — signed ops and their fold, conflicts, the session and

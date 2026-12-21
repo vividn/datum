@@ -2052,6 +2052,8 @@ pub enum MigrateCommand {
 pub struct BackupArgs {
     pub path: String,
     pub overwrite: bool,
+    /// `--current`: the live entries alone, no history (da_iewtbe66).
+    pub current: bool,
 }
 
 /// A scheduled rotation's period when `--auto` names none: thirty minutes

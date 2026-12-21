@@ -16,7 +16,7 @@ pub(super) const DB_SUBCOMMANDS: &[SubcommandSpec] = &[
     sub(
         "backup",
         &[
-            "datum db backup <PATH | -> [--overwrite]",
+            "datum db backup <PATH | -> [--overwrite] [--current]",
             "datum db backup [--to DIR] (--auto | --every DUR) [--slots N] [--all] [--dry-run [--span DUR]]",
             "datum db backup [--to DIR] --no-auto [--all]",
             "datum db backup --list DIR",

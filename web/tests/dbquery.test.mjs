@@ -64,7 +64,7 @@ const onDefault = (fn) => atDefault.solo(fn, ONE_PANE);
  */
 async function entriesIn(app, db) {
 	const dumped = await app.page.evaluate(
-		(name) => window.datum.runQuiet(['--db', name, 'db', 'backup', '-']),
+		(name) => window.datum.runQuiet(['--db', name, 'db', 'backup', '-', '--current']),
 		db
 	);
 	assert.equal(dumped.code, 0, dumped.stderr);

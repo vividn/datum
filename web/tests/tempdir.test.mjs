@@ -45,7 +45,7 @@ async function seed({ page, run }, n) {
 	// The header, the entry, which declares its own field (da-gvcen), and
 	// the spec that first log wrote (da-lc26c, after it by slug); the
 	// template below is the entry.
-	const backup = (await run(['db', 'backup', '-'])).stdout.split('\n');
+	const backup = (await run(['db', 'backup', '-', '--current'])).stdout.split('\n');
 	assert.equal(backup.length, 3, `expected a header, one row and its spec: ${backup.join('\n')}`);
 
 	return page.evaluate(

@@ -53,6 +53,16 @@ impl Db {
                     "db ops export: {left} no op yet, and {why}"
                 )));
             }
+            Ok(())
+        })?;
+        self.ops_held()
+    }
+
+    /// Every op this copy holds, as [`Db::ops_export`] prints them, signing
+    /// nothing first: what a backup carries of the history (da_iewtbe66).
+    /// An entry no op covers is in the backup's entries alone.
+    pub fn ops_held(&self) -> Result<Vec<String>> {
+        self.read(|view| {
             let mut stmt = view
                 .conn()
                 .prepare("SELECT endpoint, seq, body FROM ops ORDER BY endpoint, seq")?;

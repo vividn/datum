@@ -482,7 +482,7 @@ describe('in the app', () => {
 			await page.locator('.bar button[data-field="walk"]').waitFor();
 			// The backup's own header and walk's own row, re-keyed as a field
 			// the page has never seen — what an import from elsewhere brings.
-			const [header, ...rows] = (await app.run(['db', 'backup', '-'])).stdout.trim().split('\n');
+			const [header, ...rows] = (await app.run(['db', 'backup', '-', '--current'])).stdout.trim().split('\n');
 			// The ENTRY's row, not the TRACK document that declares the field
 			// (da-c8mh) — a declaration re-keyed to `swim` would make the
 			// button without ever logging anything under it.

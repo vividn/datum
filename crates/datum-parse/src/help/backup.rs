@@ -1,7 +1,7 @@
 //! `datum backup`'s page, apart from `commands.rs` for its size.
 
 pub(super) const BACKUP_BODY: &str = "USAGE:
-  datum backup <PATH | -> [--overwrite]
+  datum backup <PATH | -> [--overwrite] [--current]
   datum backup [--to DIR] (--auto | --every DUR) [--slots N] [--all] [--dry-run [--span DUR]]
   datum backup [--to DIR] --no-auto [--all]
   datum backup --list DIR
@@ -10,11 +10,19 @@ pub(super) const BACKUP_BODY: &str = "USAGE:
   datum backup connect s3 --endpoint <URL> --bucket <B> [--prefix <P>] [--region <R>] [--access-key-id <ID>]
   datum backup disconnect (dropbox | s3)
 
-A backup to PATH is one file of the live entries, and nothing more: JSONL,
-gzipped when PATH ends in .gz, a tar.gz when it ends in .tar.gz or .tgz,
-and JSONL on stdout when PATH is `-`. It starts no rotation and installs
-no timer. `datum db backup` is the same command, and `datum db restore`
-reads any of its files back.
+A backup to PATH is one file of the database's entries and their history:
+the live entries, one line each, then every op it holds, one line each as
+`datum db ops export` prints them, so each entry's earlier versions and
+each deletion come with it. JSONL, gzipped when PATH ends in .gz, a tar.gz
+(its entries.jsonl) when it ends in .tar.gz or .tgz, and JSONL on stdout
+when PATH is `-`. `datum db restore` of it gives back the live entries and
+the history, `datum history` the same versions and the deletions there, in
+a copy in no sync chain; a copy in one, --merge and --hard take the live
+entries alone. The history lands first, on its own: a restore that fails
+after it leaves it applied, and run again finishes. --current writes the live entries alone, and its restore gives
+back those, each one version, and no deletion. A rotation's slots carry the
+history. It starts no rotation and installs no timer. `datum db backup` is
+the same command, and `datum db restore` reads any of its files back.
 
 --auto backs the database up on a schedule: a systemd user timer and the
 one-shot service it starts, named datum-backup-<db>-<hash of DIR>, take a
@@ -85,7 +93,8 @@ lifecycle rule on the bucket removes old slots).
 To restore, download a backup from Dropbox's website or the bucket's
 console, then `datum db restore <file>`.
 
-Only your own devices hold the grant, never an agent: if one is lost,
+Only your own devices hold the grant, never an agent helping you with your
+data (a resident backing up its own database holds its own): if one is lost,
 Disconnect «datum backup» in Dropbox's Connected apps (or delete the
 bucket's key), which ends every device's grant, and `connect dropbox`
 again on the others; the sync vault is untouched. Until then a stolen

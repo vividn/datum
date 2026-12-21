@@ -80,7 +80,8 @@ fn a_backup_killed_partway_leaves_its_path_as_it_was() {
     kill_partway(dir, &[]);
     assert!(!dir.join("b.jsonl").exists(), "a cut file at the path");
 
-    // Left alone, it is whole: a header and every entry (the field's spec too).
+    // Left alone, it is whole: a header and every entry (the field's spec too),
+    // then the ops.
     assert!(datum(dir)
         .args(["db", "backup", "b.jsonl"])
         .status()
@@ -89,7 +90,7 @@ fn a_backup_killed_partway_leaves_its_path_as_it_was() {
     let whole = std::fs::read(dir.join("b.jsonl")).unwrap();
     let lines = whole
         .split(|&b| b == b'\n')
-        .filter(|l| !l.is_empty())
+        .filter(|l| !l.is_empty() && !String::from_utf8_lossy(l).contains(r#""sig":"#))
         .count();
     let header: serde_json::Value =
         serde_json::from_slice(whole.split(|&b| b == b'\n').next().unwrap()).unwrap();

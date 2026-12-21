@@ -136,9 +136,9 @@ describe('the wasi CLI', () => {
 			const text = await readFile(await download.path(), 'utf8');
 			const [header, ...rows] = text.trim().split('\n');
 			assert.equal(JSON.parse(header).type, 'daydumb_backup');
-			// The entry and the spec its first log wrote (da-lc26c).
+			// The entry and the spec its first log wrote (da-lc26c), then the history's op lines (da_iewtbe66).
 			assert.deepEqual(
-				rows.map((row) => JSON.parse(row).field),
+				rows.map((row) => JSON.parse(row)).filter((row) => !('sig' in row)).map((row) => row.field),
 				['coffee', 'spec']
 			);
 			const restored = await app.run(['db', 'restore', '-'], text);

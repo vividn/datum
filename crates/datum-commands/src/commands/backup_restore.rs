@@ -61,6 +61,11 @@ pub(crate) struct BackupHeader {
     /// Live entry count at backup time, used for a post-restore integrity
     /// check (warning only; mismatch does not abort).
     entry_count: usize,
+    /// The ops follow the entries, every version and deletion of each, as
+    /// `db ops export` prints them (da_iewtbe66); false for `--current`
+    /// and a backup from before.
+    #[serde(default)]
+    pub(crate) history: bool,
 }
 
 impl BackupHeader {
@@ -75,6 +80,7 @@ impl BackupHeader {
             backup_time: backup_time.to_rfc3339(),
             source_db,
             entry_count: db.count_entries()?,
+            history: true,
         })
     }
 }
@@ -132,7 +138,8 @@ pub fn cmd_backup(args: BackupArgs, cli_db: Option<&str>, db: &Db) -> Result<()>
         );
     }
 
-    let header = BackupHeader::new(db, derive_source_db(cli_db), chrono::Utc::now())?;
+    let mut header = BackupHeader::new(db, derive_source_db(cli_db), chrono::Utc::now())?;
+    header.history = !args.current;
 
     if args.path == STDIO_PATH {
         // The document is the output, so there is no "✓ Backup" line.
@@ -172,7 +179,8 @@ fn write_whole(
     Ok(count)
 }
 
-/// The header line, then one entry per line. Returns how many entries.
+/// The header line, then one entry per line, then, where the header says
+/// `history`, every op held. Returns how many entries.
 fn write_jsonl(out: impl std::io::Write, db: &Db, header: &BackupHeader) -> Result<usize> {
     use std::io::Write;
     let mut writer = std::io::BufWriter::new(out);
@@ -184,6 +192,11 @@ fn write_jsonl(out: impl std::io::Write, db: &Db, header: &BackupHeader) -> Resu
         count += 1;
         Ok(())
     })?;
+    if header.history {
+        for op in db.ops_held()? {
+            writeln!(writer, "{op}")?;
+        }
+    }
     writer.flush()?;
     Ok(count)
 }
@@ -218,8 +231,6 @@ pub(crate) fn create_private_file(path: &std::path::Path) -> std::io::Result<std
 }
 
 fn backup_targz(out_file: std::fs::File, db: &Db, header: &BackupHeader) -> Result<usize> {
-    use std::io::Write;
-
     // Stage entries.jsonl to a temp file so we know its size for the tar
     // header without buffering the whole dataset in memory. The metadata
     // header line goes first, followed by one JSON entry per line — same
@@ -227,24 +238,13 @@ fn backup_targz(out_file: std::fs::File, db: &Db, header: &BackupHeader) -> Resu
     let temp_path = std::env::temp_dir().join(format!("datum-backup-{}.jsonl", new_hid()));
     let guard = TempFileGuard(temp_path.clone());
 
-    let mut count = 0usize;
-    {
-        // da-903m: the staging file holds the user's entire plaintext entry
-        // set in a shared temp dir. Create it 0600 so another local user
-        // can't read the export during the backup window. (`{hid}` already
-        // makes the name unpredictable; this closes the read permission.)
-        let temp_file = create_private_file(&guard.0)
-            .with_context(|| format!("Creating staging file: {}", guard.0.display()))?;
-        let mut writer = std::io::BufWriter::new(temp_file);
-        writeln!(writer, "{}", serde_json::to_string(header)?)?;
-        db.visit_all_entries::<anyhow::Error, _>(|entry| {
-            let line = serde_json::to_string(&entry)?;
-            writeln!(writer, "{line}")?;
-            count += 1;
-            Ok(())
-        })?;
-        writer.flush()?;
-    }
+    // da-903m: the staging file holds the user's entire plaintext entry
+    // set in a shared temp dir. Create it 0600 so another local user
+    // can't read the export during the backup window. (`{hid}` already
+    // makes the name unpredictable; this closes the read permission.)
+    let temp_file = create_private_file(&guard.0)
+        .with_context(|| format!("Creating staging file: {}", guard.0.display()))?;
+    let count = write_jsonl(temp_file, db, header)?;
 
     let manifest = serde_json::json!({
         "archive_version": BACKUP_ARCHIVE_VERSION,
@@ -331,6 +331,9 @@ pub(crate) struct RestoreReport {
     /// A replace's fingerprint of the live set it counted (da-2zqad), for
     /// `--if-unchanged`, a `--hard`'s included (da-h3yb3); `None` for a merge.
     pub fingerprint: Option<u64>,
+    /// The backup's history ops applied (would apply), already held
+    /// included; `None` where it carried none or this copy took none.
+    pub history: Option<usize>,
 }
 
 impl RestoreReport {
@@ -472,6 +475,7 @@ pub fn cmd_restore(args: RestoreArgs, cli_db: Option<&str>, db: &Db) -> Result<(
             },
             "migration": report.migration.map(|(from, to)| serde_json::json!({"from": from, "to": to})),
             "force": force,
+            "history_ops": report.history,
             "warnings": report.warnings,
         });
         println!("{}", serde_json::to_string_pretty(&out)?);
@@ -520,8 +524,10 @@ pub fn cmd_restore(args: RestoreArgs, cli_db: Option<&str>, db: &Db) -> Result<(
             );
         }
     } else if report.replace {
+        let history =
+            (report.history).map_or(String::new(), |n| format!(", and the history: {n} ops"));
         println!(
-            "✓ Restore: {} inserted, {} updated, {} skipped, {} deleted",
+            "✓ Restore: {} inserted, {} updated, {} skipped, {} deleted{history}",
             report.inserted, report.updated, report.skipped, report.deleted
         );
     } else {
@@ -530,6 +536,9 @@ pub fn cmd_restore(args: RestoreArgs, cli_db: Option<&str>, db: &Db) -> Result<(
             report.inserted, report.updated, report.skipped
         );
         print_merged(&report.merged, "Reconciled");
+    }
+    if let (Some(n), true) = (report.history, dry_run) {
+        println!("  History: would bring {n} ops, every version and deletion the backup held");
     }
 
     Ok(())
@@ -943,13 +952,23 @@ fn restore_from_reader<R: std::io::BufRead>(
     // backup — where one wrapping tx takes ~1.4s for the same 10k.
     // Batching also upgrades the failure story: a parse error or
     // mid-batch insert failure now rolls back to "nothing restored" instead
-    // of leaving a half-restored DB.
+    // of leaving a half-restored DB. A backup's history is the exception: it
+    // lands first, on its own (`ops_import` commits in chunks), so an entry
+    // step failing after it leaves the history applied, and the restore run
+    // again finds it held and finishes.
     let legacy_iter = legacy_first.into_iter().map(Ok);
     let body_iter = reader.lines();
     let all_lines = legacy_iter.chain(body_iter);
 
     let mut pending: Vec<Entry> = Vec::new();
     let mut carried: Vec<String> = Vec::new();
+    // A backup's own history (da_iewtbe66): its ops, and the seqs a purge
+    // left none, which a replace applies as `db ops import` applies them. A
+    // `--merge` reads its ops as it reads `db ops export --vouch`'s, once
+    // each, and a `--hard` writes the entries alone.
+    let history = header.as_ref().is_some_and(|h| h.history) && replace;
+    let mut ops: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     let mut reading = Progress::new("restore: reading", report.header_entry_count);
     let mut read = 0;
     for line in all_lines {
@@ -964,9 +983,17 @@ fn restore_from_reader<R: std::io::BufRead>(
         // install's, and the seqs a purge left none. An op
         // is signed by its endpoint, which no entry has a key for; where in
         // the input it stands is no matter, as all are read before any write.
-        if raw.get("sig").is_some() && raw.get("endpoint").is_some() || raw.get("vouched").is_some()
-        {
-            carried.push(line);
+        let op = raw.get("sig").is_some() && raw.get("endpoint").is_some();
+        if history && (op || raw.get("skipped").is_some()) {
+            if !hard {
+                ops.push(line);
+            }
+            continue;
+        }
+        if op || raw.get("vouched").is_some() {
+            if seen.insert(line.clone()) {
+                carried.push(line);
+            }
             continue;
         }
         if raw.get("skipped").is_some() {
@@ -992,6 +1019,49 @@ fn restore_from_reader<R: std::io::BufRead>(
         "db restore: ops come in only with `--merge`, which brings each new entry in with its history"
     );
 
+    // The history comes in as a sync from a copy frozen at the backup would
+    // bring it, before the entries, so they find themselves already there. A
+    // dry run brings it into a copy in memory. A copy in a chain takes none:
+    // its chain admitted none of the endpoints that signed them.
+    let scratch;
+    let mut db = db;
+    if !ops.is_empty() && db.sync_chain()?.exists() {
+        report.warnings.push(
+            "this copy is in a sync chain, which takes no backup's history: only its live \
+             entries are restored, as new changes"
+                .into(),
+        );
+        ops.clear();
+    }
+    // The fingerprint a replace pins is of the live set before the history.
+    let mut before = None;
+    // What the history brings in is inserted, though the entry step then
+    // finds it there.
+    let mut fresh = std::collections::HashSet::new();
+    if !ops.is_empty() {
+        let live = db.live_set_fingerprint()?;
+        if if_unchanged.is_some_and(|pin| pin != live) {
+            return Err(DatumError::Changed.into());
+        }
+        before = Some(live);
+        for e in &pending {
+            if let Err(DatumError::NotFound(_)) = db.get_entry(&e.hid.0) {
+                fresh.insert(e.hid.0.clone());
+            }
+        }
+        if dry_run {
+            scratch = db.copy_in_memory()?;
+            db = &scratch;
+        }
+        let s = db.ops_import(&ops.join("\n"))?;
+        for why in s.stubs_refused.iter().chain(&s.refused) {
+            report.warnings.push(format!("history: refused {why}"));
+        }
+        report.history = Some(s.applied + s.already_had);
+    }
+    // Pinned above, before the history changed what the pin counted.
+    let if_unchanged = if_unchanged.filter(|_| before.is_none());
+
     if hard {
         // As a replace: a header over zero entries empties the database.
         if header.is_some() || !pending.is_empty() {
@@ -1015,11 +1085,18 @@ fn restore_from_reader<R: std::io::BufRead>(
                     inserting.tick(n)
                 })?;
             inserting.finish(pending.len());
-            report.inserted = counts.added;
+            // `fresh` is what was not live here: what the history brought,
+            // which the replace then finds unchanged, and what the replace
+            // adds itself (a revived tombstone, an entry no op covers), which
+            // it counts in `added`. The difference is the history's.
+            let moved = fresh.len().saturating_sub(counts.added);
+            report.inserted = counts.added + moved;
             report.updated = counts.changed;
-            report.skipped = counts.unchanged;
+            report.skipped = counts.unchanged.saturating_sub(moved);
             report.deleted = counts.deleted;
-            report.fingerprint = Some(counts.fingerprint);
+            // With a history, the pin is of the live set before it, as checked
+            // above: what `--if-unchanged` is handed back.
+            report.fingerprint = before.or(Some(counts.fingerprint));
         }
     } else if !pending.is_empty() {
         // Same per-row semantics as insert_entry_with_strategy (history rows,
@@ -1179,15 +1256,19 @@ mod tests {
             BackupArgs {
                 path: path.to_string_lossy().into_owned(),
                 overwrite: false,
+                current: false,
             },
             None,
             &src,
         )
         .unwrap();
 
-        // File is a metadata header line followed by line-per-entry JSONL.
+        // File is a metadata header line followed by line-per-entry JSONL,
+        // then the signed ops (da_iewtbe66).
         let contents = std::fs::read_to_string(&path).unwrap();
-        let non_empty: Vec<&str> = contents.lines().filter(|l| !l.trim().is_empty()).collect();
+        let non_empty: Vec<&str> = (contents.lines())
+            .filter(|l| !l.trim().is_empty() && !l.contains(r#""sig":"#))
+            .collect();
         assert_eq!(
             non_empty.len(),
             original.len() + 1,
@@ -1250,6 +1331,7 @@ mod tests {
             BackupArgs {
                 path: path.to_string_lossy().into_owned(),
                 overwrite: false,
+                current: false,
             },
             None,
             &src,
@@ -1346,6 +1428,7 @@ mod tests {
             BackupArgs {
                 path: path.to_string_lossy().into_owned(),
                 overwrite: false,
+                current: false,
             },
             None,
             &src,
@@ -1427,6 +1510,7 @@ mod tests {
             BackupArgs {
                 path: path.to_string_lossy().into_owned(),
                 overwrite: false,
+                current: false,
             },
             None,
             &src,
@@ -1501,6 +1585,7 @@ mod tests {
         let args = BackupArgs {
             path: path.to_string_lossy().into_owned(),
             overwrite: false,
+            current: false,
         };
         cmd_backup(args, None, &src).unwrap();
         let old: Vec<String> = std::fs::read_to_string(&path)
@@ -1549,6 +1634,7 @@ mod tests {
             BackupArgs {
                 path: path.to_string_lossy().into_owned(),
                 overwrite: false,
+                current: false,
             },
             None,
             &db,
@@ -1560,6 +1646,7 @@ mod tests {
             BackupArgs {
                 path: path.to_string_lossy().into_owned(),
                 overwrite: false,
+                current: false,
             },
             None,
             &db,
@@ -1575,6 +1662,7 @@ mod tests {
             BackupArgs {
                 path: path.to_string_lossy().into_owned(),
                 overwrite: true,
+                current: false,
             },
             None,
             &db,
@@ -1654,6 +1742,7 @@ mod tests {
             BackupArgs {
                 path: path.to_string_lossy().into_owned(),
                 overwrite: false,
+                current: false,
             },
             None,
             &src,
@@ -1912,6 +2001,7 @@ mod tests {
             BackupArgs {
                 path: path.to_string_lossy().into_owned(),
                 overwrite: false,
+                current: false,
             },
             None,
             &src,
@@ -1965,6 +2055,7 @@ mod tests {
             BackupArgs {
                 path: path.to_string_lossy().into_owned(),
                 overwrite: false,
+                current: false,
             },
             None,
             &src,
@@ -2047,6 +2138,7 @@ mod tests {
             BackupArgs {
                 path: path.to_string_lossy().into_owned(),
                 overwrite: false,
+                current: false,
             },
             None,
             &src,
@@ -2117,6 +2209,7 @@ mod tests {
             BackupArgs {
                 path: path.to_string_lossy().into_owned(),
                 overwrite: false,
+                current: false,
             },
             None,
             &src,
@@ -2321,6 +2414,7 @@ mod tests {
             BackupArgs {
                 path: path.to_string_lossy().into_owned(),
                 overwrite: false,
+                current: false,
             },
             None,
             &db,

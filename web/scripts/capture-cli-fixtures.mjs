@@ -76,7 +76,8 @@ function cliWith(env, argv) {
 }
 
 /**
- * The single entry a fresh database holds, via the CLI's own JSONL dump.
+ * The single entry a fresh database holds, via the CLI's own JSONL dump
+ * of the live entries (`--current`, no ops).
  * The TRACK document a field's first log declares it with (da-c8mh) is not
  * one, nor is the spec entry it writes (da-lc26c) or an alias a case's
  * setup wrote (da-b3752) — the same rows on both sides, and this fixture is
@@ -84,7 +85,7 @@ function cliWith(env, argv) {
  */
 function onlyEntry(db, dir) {
 	const path = join(dir, 'backup.jsonl');
-	cli(db, ['db', 'backup', path, '--overwrite']);
+	cli(db, ['db', 'backup', path, '--overwrite', '--current']);
 	const rows = readFileSync(path, 'utf8')
 		.trim()
 		.split('\n')

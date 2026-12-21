@@ -28,6 +28,7 @@ mod alias_show_json;
 mod alias_time_compose;
 mod ambiguous_time;
 mod backup_daemon;
+mod backup_history;
 mod backup_killed;
 mod bare_clock_guard;
 mod batch_undo;

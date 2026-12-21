@@ -235,8 +235,11 @@ for (const engine of [chromium, webkit]) {
 						app.submit('db backup')
 					]);
 					const saved = await download.path();
-					// The four coffees and the spec the first one wrote (da-lc26c).
-					const lines = (await readFile(saved, 'utf8')).split('\n').filter(Boolean);
+					// The four coffees and the spec the first one wrote (da-lc26c); the op
+					// lines after them are the history (da_iewtbe66).
+					const lines = (await readFile(saved, 'utf8'))
+						.split('\n')
+						.filter((line) => line && !('sig' in JSON.parse(line)));
 					assert.equal(lines.length, 6);
 					const header = JSON.parse(lines[0]);
 					assert.equal(header.type, 'daydumb_backup');
@@ -665,7 +668,7 @@ test('a restore’s yes deletes what its confirm counted; another tab’s write 
 		assert.equal(await count(other), 6, 'the refused yes deleted nothing');
 
 		await answer(page, 'restore');
-		assert.match((await app.stdouts()).at(-1), /, 2 deleted$/);
+		assert.match((await app.stdouts()).at(-1), /, 2 deleted(, |$)/);
 		assert.equal(await count(other), 4);
 		await other.page.close();
 		assert.deepEqual(app.errors, []);

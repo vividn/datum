@@ -93,11 +93,12 @@ type Row = (String, Option<serde_json::Value>);
 const TOMBSTONES: &str = "SELECT COUNT(*) FROM entries WHERE deleted_at IS NOT NULL";
 const HISTORY: &str = "SELECT COUNT(*) FROM entry_history";
 
-/// The backup's entries as (hid, data), in hid order.
+/// The backup's entries as (hid, data), in hid order: not its ops, signed.
 fn backup_rows(backup: &str) -> Vec<Row> {
     let mut rows: Vec<_> = backup
         .lines()
         .skip(1)
+        .filter(|l| !l.contains(r#""sig":"#))
         .map(|l| {
             let e: serde_json::Value = serde_json::from_str(l).unwrap();
             let data = (!e["data"].is_null()).then(|| e["data"].clone());

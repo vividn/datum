@@ -1124,7 +1124,8 @@ fn subprocess_backup_to_stdout_restores_from_stdin() {
     let dump = from.run(&["db", "backup", "-"]);
     assert_ok(&dump, "db backup -");
     let text = String::from_utf8(dump.stdout).unwrap();
-    let lines: Vec<&str> = text.lines().collect();
+    // The ops follow the entries (da_iewtbe66), each signed.
+    let lines: Vec<&str> = text.lines().filter(|l| !l.contains(r#""sig":"#)).collect();
     assert_eq!(
         lines.len(),
         5,

@@ -1,4 +1,4 @@
-// `datum db backup -`: every live entry as the CLI dumps it — a header line,
+// `datum db backup - --current`: every live entry as the CLI dumps it — a header line,
 // then one entry per line, the JSONL `db restore` reads back.
 //
 // Its reader here is `window.datum.entries`, which reads what got stored
@@ -9,9 +9,10 @@
 import { backupArgv } from './calls.js';
 import { cliError, run } from './run.js';
 
-/** The backup document, as the CLI wrote it — of `db` when named. Rejects on a failed command. */
+/** The backup document of the live entries (`--current`, no history), as the CLI wrote it — of `db` when named. Rejects on a failed command. */
 export async function backup(db?: string): Promise<string> {
-	const result = await run(db ? ['--db', db, ...backupArgv()] : backupArgv());
+	const argv = [...backupArgv(), '--current'];
+	const result = await run(db ? ['--db', db, ...argv] : argv);
 	if (result.code !== 0) throw cliError(result.stderr, `db backup exited ${result.code}`);
 	return result.stdout;
 }

@@ -355,6 +355,9 @@ export function kit(argv: string[]): Promise<RunResult> {
 	});
 }
 
+/** How many entries a backup's header line says it holds: its ops follow them (da_iewtbe66). */
+const entriesOf = (header: string): number => JSON.parse(header).entry_count;
+
 /** `db backup -`, handed to the browser as a download; the transcript gets the header. */
 export async function download(name?: string, argv = backupArgv()): Promise<RunResult> {
 	const result = await run(argv);
@@ -362,8 +365,8 @@ export async function download(name?: string, argv = backupArgv()): Promise<RunR
 	// `sv` writes a date as YYYY-MM-DD, in the reader's own day.
 	name = !name || name === '-' ? `datum-${new Date().toLocaleDateString('sv')}.jsonl` : name;
 	saveFile(result.stdout + '\n', name);
-	const [header, ...entries] = result.stdout.split('\n');
-	return { ...result, stdout: `${header}\n${entries.length} entries → ${name}` };
+	const header = result.stdout.split('\n', 1)[0];
+	return { ...result, stdout: `${header}\n${entriesOf(header)} entries → ${name}` };
 }
 
 /**
@@ -388,8 +391,8 @@ export async function saveBackup(): Promise<RunResult> {
 	const out = await file.createWritable();
 	await out.write(result.stdout + '\n');
 	await out.close();
-	const [header, ...entries] = result.stdout.split('\n');
-	return { ...result, stdout: `${header}\n${entries.length} entries → ${file.name}` };
+	const header = result.stdout.split('\n', 1)[0];
+	return { ...result, stdout: `${header}\n${entriesOf(header)} entries → ${file.name}` };
 }
 
 /**
