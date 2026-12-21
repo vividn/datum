@@ -42,10 +42,8 @@ async function pick(page, name) {
 
 test('a first visit’s third tab reads «Collect», holding the layout `collect` and its collect widget', async () => {
 	await withApp(async ({ page }) => {
-		// `ON_COLLECT` is a device from before `analyze` (da_xz5pu22k): its fourth tab is `dayview`, no longer a
-		// destination, so it reads its own name and holds the day strip.
-		await until(() => rootTabs(page), (t) => t.join() === 'Home,Fields,Collect,dayview');
-		assert.deepEqual(await rootIds(page), ['welcome', 'fieldlist', 'collect', 'dayview']);
+		await until(() => rootTabs(page), (t) => t.join() === 'Home,Fields,Collect,Analyze,Sync');
+		assert.deepEqual(await rootIds(page), ON_COLLECT.names);
 		assert.ok((await titles(page)).includes('collect'), 'the widget is still titled collect');
 	}, { ...DESKTOP, home: ON_COLLECT, desk: null });
 });

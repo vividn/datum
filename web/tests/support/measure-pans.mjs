@@ -18,14 +18,14 @@
 
 import { readFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
-import { startApp, stopApp, withApp, ON_COLLECT } from './app.mjs';
+import { startApp, stopApp, withApp, ON_COLLECT, ON_DAYVIEW } from './app.mjs';
 import { framesOf, liftFinger, readFrames, touchDrag, traceOf } from './pans.mjs';
 import { say as hold } from './daystrip.mjs';
 
 const backup = readFileSync(process.env.BACKUP, 'utf8');
 const DAY = Number(process.env.DAY_HEIGHT) || null;
 const WHEEL = Number(process.env.WHEEL) || -300;
-const PHONE = { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true }, home: DAY ? { ...ON_COLLECT, active: 3 } : ON_COLLECT };
+const PHONE = { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true }, home: DAY ? ON_DAYVIEW : ON_COLLECT };
 const MOVES = 30;
 const TODAY = '.band[data-days-ago="0"]';
 const NOWBAND = 'section.pane[data-title="nowview"] .nowview-band';

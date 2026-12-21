@@ -6,7 +6,7 @@
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startApp, stopApp, withApp, ON_COLLECT } from './support/app.mjs';
+import { startApp, stopApp, withApp, ON_DAYVIEW as ON_DAYVIEW_TABS } from './support/app.mjs';
 import { until } from './support/until.mjs';
 import { MIN_DAY, MAX_DAY, PHONE, pinch, say, settledAt, valueOf } from './support/daystrip.mjs';
 
@@ -14,7 +14,7 @@ before(startApp);
 after(stopApp);
 
 /** The dayview tab, whose strip is the phone's height less the bar. */
-const ON_DAYVIEW = { ...PHONE, viewport: { width: 390, height: 844 }, resize: true, home: { ...ON_COLLECT, active: 3 } };
+const ON_DAYVIEW = { ...PHONE, viewport: { width: 390, height: 844 }, resize: true, home: ON_DAYVIEW_TABS };
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** Every stamp with text: its lines, and the box its text takes on screen. */

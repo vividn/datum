@@ -23,6 +23,7 @@ import { preview } from 'vite';
 import { chromium } from 'playwright';
 import './tmpdir.mjs';
 import { OPFS_DIR } from '../../src/lib/databases.ts';
+import { FIRST_TABS } from '../../src/lib/layout/firstTabs.ts';
 import { DESK } from './desk.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -453,9 +454,12 @@ export const focusTop = (page) =>
  */
 /**
  * A first visit's tabs with `collect` in front (da-u7vz8): the page a fresh
- * device opened alone until then, `mobile`'s tree on a phone.
+ * device opened alone until then, `mobile`'s tree on a phone. The tabs are
+ * the app's own (`FIRST_TABS`), so a shot through it shows the bar a device opens (da_0ccbux5q).
  */
-export const ON_COLLECT = { names: ['welcome', 'fieldlist', 'collect', 'dayview'], active: 2 };
+export const ON_COLLECT = { names: [...FIRST_TABS], active: FIRST_TABS.indexOf('collect') };
+/** Those tabs with the day strip alone opened into the bar's slot, in front: no longer a destination (da_xz5pu22k). */
+export const ON_DAYVIEW = { names: [...FIRST_TABS, 'dayview'], active: FIRST_TABS.length };
 
 export const SYNC_TIMEOUT_S = 5;
 

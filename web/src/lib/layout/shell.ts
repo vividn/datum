@@ -147,6 +147,7 @@ import { EMPTY_KIND, allIds, closeTab, findTab, newId, newPane, newWidget, norma
 import { unmaximize } from './maximize.js';
 import { KINDS, defaultsOfKind } from './registry.js';
 import { clearSession, keyOf, session } from './session.js';
+import { FIRST_TABS } from './firstTabs.js';
 
 export { synced, versions };
 
@@ -193,7 +194,7 @@ const withLessons = ({ names, active }: RootState): RootState => {
 const fresh = (): RootState =>
 	currentDb() === TUTORIAL_DB
 		? { names: lessons(), active: 0 }
-		: { names: ['welcome', 'fieldlist', 'collect', 'analyze', 'sync'], active: 0 };
+		: { names: [...FIRST_TABS], active: 0 };
 
 /**
  * This DEVICE, in the word a layout's `designedFor` uses: decided ONCE, by

@@ -20,7 +20,7 @@
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { ON_COLLECT, sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
+import { ON_COLLECT, ON_DAYVIEW, sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { fold as foldBar } from './support/bar.mjs';
 import { DESKTOP, enterLayoutMode, leaveLayoutMode, pane, pickOption, rootTab, settingsDoor, titles, toggleOption } from './support/layout.mjs';
 import { FREEZE } from './support/daystrip.mjs';
@@ -37,13 +37,13 @@ const phone = (width = 390, height = 844) => ({
 	home: ON_COLLECT
 });
 
-/** The tabs a first visit opened (da-u7vz8, da-uzi5x): `ON_COLLECT`'s, a device from before `sync` (da_ny50xf4t). */
-const FIRST = ['welcome', 'fieldlist', 'collect', 'dayview'];
-/** The tabs a first visit, and a reset, opens now. */
-const SHIPPED = ['welcome', 'fieldlist', 'collect', 'analyze', 'sync'];
+/** The tabs a first visit, and a reset, opens (da-u7vz8, da_ny50xf4t): `ON_COLLECT`'s. */
+const FIRST = ON_COLLECT.names;
 
-/** A phone one tap further on, the dayview tab in front. */
-const onDayview = (width, height) => ({ ...phone(width, height), home: { names: FIRST, active: 3 } });
+/** A phone with the dayview tab opened in front. */
+const onDayview = (width, height) => ({ ...phone(width, height), home: ON_DAYVIEW });
+/** The same tabs, `collect` in front of the dayview tab. */
+const ON_DAYVIEW_BEHIND = { ...ON_DAYVIEW, active: ON_COLLECT.active };
 
 /** The whole-tab strip's pane, by its title: a root tab re-mints its ids. */
 const stripPane = (page) => page.locator('section.pane[data-title="dayview"]');
@@ -266,7 +266,7 @@ describe('a fresh phone', () => {
 	// and the day line still moves them: the reader's height wins.
 	for (const [at, options] of [
 		['a phone', onDayview()],
-		['a desktop', { ...DESKTOP, home: { names: FIRST, active: 3 } }]
+		['a desktop', { ...DESKTOP, home: ON_DAYVIEW }]
 	])
 		test(`on ${at}, the dayview tab's days are ${TAB_DAY}px, and a reader's own height wins`, async () => {
 			await withApp(async (app) => {
@@ -374,10 +374,10 @@ test('a time tapped on collect’s nowview stands on the dayview tab, and its pi
 		const box = await band.boundingBox();
 		await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 		const picked = await until(pills, (seen) => seen.length > 0);
-		await page.evaluate(() => window.datum.shell.activate(3));
+		await page.evaluate((i) => window.datum.shell.activate(i), ON_DAYVIEW.active);
 		await stripPane(page).locator('.band[data-days-ago="0"] svg.svg line.cursor').first().waitFor({ state: 'attached' });
 		assert.deepEqual(await pills(), picked);
-	}, phone());
+	}, { ...phone(), home: ON_DAYVIEW_BEHIND });
 });
 
 describe('who gets it', () => {
@@ -448,7 +448,7 @@ describe('who gets it', () => {
 				const dialog = page.locator('dialog.confirm');
 				await dialog.getByRole('button', { name: 'reset', exact: true }).click();
 				await dialog.waitFor({ state: 'detached' });
-				await until(() => rootNames(page), (names) => names.join() === SHIPPED.join());
+				await until(() => rootNames(page), (names) => names.join() === FIRST.join());
 			}, device);
 	});
 

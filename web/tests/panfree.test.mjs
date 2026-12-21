@@ -21,7 +21,7 @@
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startApp, stopApp, withApp, ON_COLLECT } from './support/app.mjs';
+import { startApp, stopApp, withApp, ON_COLLECT, ON_DAYVIEW as ON_DAYVIEW_TABS } from './support/app.mjs';
 import { FRAME_MS, framesOf, liftFinger, readFrames, seedMarks, touchDrag, traceOf } from './support/pans.mjs';
 import { MIN_DAY, say, settledAt } from './support/daystrip.mjs';
 
@@ -30,7 +30,7 @@ after(stopApp);
 
 const PHONE = { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true }, home: ON_COLLECT };
 // The strip is the dayview tab's on a phone (da-uzi5x), the nowview collect's.
-const ON_DAYVIEW = { ...PHONE, home: { ...ON_COLLECT, active: 4 } };
+const ON_DAYVIEW = { ...PHONE, home: ON_DAYVIEW_TABS };
 const TODAY = '.band[data-days-ago="0"]';
 const MOVES = 20;
 

@@ -1112,6 +1112,9 @@ A web test served at `AT_DATUM_DAY` (a passkey's) reaches the loopback sync rela
 `local-network-access` to that origin: Chromium's Local Network Access refuses a public origin's request to 127.0.0.1,
 which the page reads as «reached no relay» (`synclogin.test.mjs`, da_xn25dqg6).
 
+A web test that opens on a first visit's tabs takes `home: ON_COLLECT` (`support/app.mjs`), read from the app's `FIRST_TABS`
+(`layout/firstTabs.ts`), and on the day strip as a tab of its own `ON_DAYVIEW`: never a list of tab names of its own (da_0ccbux5q).
+
 A web test that measures a widget's box reads `.host[data-widget=…] > section`: the `.host` is `display: contents`, and its
 `boundingBox()` is null.
 

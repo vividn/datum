@@ -10,7 +10,7 @@
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { ON_COLLECT, startApp, stopApp, withApp, todayAt } from './support/app.mjs';
+import { ON_DAYVIEW, startApp, stopApp, withApp, todayAt } from './support/app.mjs';
 import { finger } from './support/press.mjs';
 import { DESKTOP, PHONE, chooseRoot, leaveWidget, modifyWidget, pane, rootMenuButton } from './support/layout.mjs';
 import { pillsOf } from './support/nowaxes.mjs';
@@ -274,5 +274,5 @@ test('Factory default puts the dayview tab’s day height back, the layout’s a
 		assert.equal((await inTree(page, id)).dayHeight, 47, 'the layout keeps the day height');
 		assert.deepEqual(await heldOver(page), {}, 'the session keeps the strip’s settings');
 		assert.deepEqual(app.errors, []);
-	}, { ...DESKTOP, home: { ...ON_COLLECT, active: 3 }, clock: todayAt(15) });
+	}, { ...DESKTOP, home: ON_DAYVIEW, clock: todayAt(15) });
 });

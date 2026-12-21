@@ -137,14 +137,14 @@ test("another field's pill, or none, takes a state pill left on the bar, and the
  * The ready command leads the palette as it leads any command pane.
  */
 // By name: the indices moved once a tab was added before them, and `collect` was setup's.
-const TABS = Object.fromEntries(['setup', 'collect', 'dayview'].map((name) => [name, ON_COLLECT.names.indexOf(name)]));
+const TABS = Object.fromEntries(ON_COLLECT.names.map((name, i) => [name, i]));
 const PHONE = { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true } };
 
 for (const [device, options] of [
 	['a desktop', { ...DESKTOP, desk: null }],
 	['a phone', PHONE]
 ]) {
-	test(`on ${device}, setup, collect and dayview hold no command pane, and the ❯'s leads with the ready command`, async () => {
+	test(`on ${device}, no first-visit tab holds a command pane, and the ❯'s leads with the ready command`, async () => {
 		await withApp(
 			async (app) => {
 				const { page } = app;
