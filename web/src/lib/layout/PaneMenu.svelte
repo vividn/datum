@@ -94,6 +94,8 @@
 		onshow?: () => void;
 		/** Opens right above its button where it fits, below only where it does not: More's (da_fm0azkyp). */
 		above?: boolean;
+		/** Its items still being read: the menu says `aria-busy` until they are whole. */
+		busy?: boolean;
 		children?: Snippet;
 		[key: string]: any;
 	}
@@ -105,6 +107,7 @@
 		look = 'title',
 		onshow,
 		above = false,
+		busy = false,
 		children,
 		...rest
 	}: Props = $props();
@@ -395,6 +398,7 @@
 		role="menu"
 		tabindex="-1"
 		aria-label={label}
+		aria-busy={busy}
 		bind:this={menu}
 		use:portal={place}
 		style:top="{at.top}px"

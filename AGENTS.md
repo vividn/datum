@@ -1120,6 +1120,9 @@ which the page reads as «reached no relay» (`synclogin.test.mjs`, da_xn25dqg6)
 A web test that opens on a first visit's tabs takes `home: ON_COLLECT` (`support/app.mjs`), read from the app's `FIRST_TABS`
 (`layout/firstTabs.ts`), and on the day strip as a tab of its own `ON_DAYVIEW`: never a list of tab names of its own (da_0ccbux5q).
 
+A web test that reads a menu filled as it opens (the root bar's «…») waits for `[role="menu"]:not([aria-busy="true"])`,
+never for a row: a row drawn at once says nothing of the rest (`busy` on PaneMenu, da_xa6xcmlt).
+
 A web test that measures a widget's box reads `.host[data-widget=…] > section`: the `.host` is `display: contents`, and its
 `boundingBox()` is null.
 

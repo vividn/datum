@@ -27,7 +27,7 @@ const rootIds = (page) =>
 async function listed(page) {
 	await page.locator('nav.root-bar button.swap').click();
 	const items = page.locator('[role="menu"] [role="menuitem"]');
-	await items.filter({ hasText: 'New layout' }).waitFor();
+	await page.locator('[role="menu"]:not([aria-busy="true"])').waitFor();
 	const all = (await items.allInnerTexts()).map((t) => t.replace('+', '').trim());
 	await page.keyboard.press('Escape');
 	return all;

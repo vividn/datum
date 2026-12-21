@@ -219,10 +219,12 @@
 	 * its name — the list's own tabs past the bar, then the shipped ones (`SHIPPED`), the person's saves and the
 	 * kits' — and «+ New layout» last, a blank one in modify mode (`openBlank`). vividn,
 	 * 2026-12-14: «keep individual widgets out of this menu». A pick swaps the tab it was opened for: the slot's
-	 * «…», or a tab's «Choose layout». The saves are read as it opens, and join it with «+ New layout», so the
-	 * list is whole once that row is there.
+	 * «…», or a tab's «Choose layout». «+ New layout» is there at once (da_xa6xcmlt: the read can take seconds);
+	 * the saves are read as it opens and fill in over it, the menu opening upward so it stays put, and the menu
+	 * is `aria-busy` until they have.
 	 */
-	let listed: LayoutListing[] | null = $state(null);
+	let listed: LayoutListing[] = $state([]);
+	let reading = $state(false);
 	const offBar = $derived.by(() => {
 		const on = new Set(bar.map((b) => b.tab.layout));
 		const said = new Set(['New layout']);
@@ -237,20 +239,19 @@
 		// The list's tabs past the bar first, in its order.
 		for (const t of tabs) if (t.layout !== undefined) add(t.layout, DESTINATIONS[t.layout]?.label ?? layoutTitle(t.layout));
 		for (const n of SHIPPED) add(n, DESTINATIONS[n]?.label ?? layoutTitle(n));
-		for (const l of listed ?? []) add(l.name, l.name, l.icon, l.source.startsWith('kit:') ? l.source.slice(4) : undefined);
+		for (const l of listed) add(l.name, l.name, l.icon, l.source.startsWith('kit:') ? l.source.slice(4) : undefined);
 		return rows;
 	});
 	const chooser = (at: number): Item[] => [
 		// A layout put in front, as a modal would be: so it says open, and wears ›.
 		...offBar.map((r) => ({ ...r, act: 'open' as const, run: () => void attempt(() => chooseInto(at, r.name)) })),
-		...(listed ? [{ label: 'New layout', glyph: '+', act: 'open' as const, run: () => void attempt(() => openBlank(at)) }] : [])
+		{ label: 'New layout', glyph: '+', act: 'open' as const, run: () => void attempt(() => openBlank(at)) }
 	];
 	function readSaved(): void {
-		listed = null;
-		void savedLayouts().then(
-			(saved) => (listed = saved),
-			() => (listed = [])
-		);
+		reading = true;
+		void savedLayouts()
+			.then((saved) => (listed = saved), () => (listed = []))
+			.finally(() => (reading = false));
 	}
 
 	/** A layout's name, asked until it is one nothing answers to yet — a taken one is said and asked again. */
@@ -622,7 +623,7 @@
 				<PaneMenu
 					{items}
 					look="tab"
-					onshow={readSaved}
+					onshow={readSaved} busy={reading}
 					label="menu of the {labelOf(tab)} layout"
 					title="layout menu"
 					aria-label={narrow.current && !wide.current ? wordOf(tab) : undefined}
@@ -661,7 +662,7 @@
 	<!-- A bar short of six (a first visit's five): each place left is the chooser, a pick landing there. -->
 	{#if $loaded}
 		{#each { length: Math.max(0, places - tabs.length) } as _, k (k)}
-			<PaneMenu items={chooser(tabs.length + k)} look="tab" above onshow={readSaved} label="layouts to put here" aria-label="choose a layout for this tab" title="choose a layout for this tab" class="empty {seat(tabs.length + k)}" disabled={!!$editing}
+			<PaneMenu items={chooser(tabs.length + k)} look="tab" above onshow={readSaved} busy={reading} label="layouts to put here" aria-label="choose a layout for this tab" title="choose a layout for this tab" class="empty {seat(tabs.length + k)}" disabled={!!$editing}
 				style="grid-area: {area(tabs.length + k)}"
 				data-help="An empty place on the bar: choose any layout not on it, or make a new one, and it stands here."
 				>{@render icon('layout')}<span class="word">Choose</span></PaneMenu
@@ -669,7 +670,7 @@
 		{/each}
 	{/if}
 	<!-- The slot's «…», the top third of the last tab (da_i6mpb36b): what stands in it, swapped. -->
-	<PaneMenu items={chooser(bar.length === places ? bar[places - 1].i : places - 1)} look="plain" above onshow={readSaved} label="layouts for the last tab" aria-label="choose the last tab" title="choose what the last tab holds" class="swap" disabled={!!$editing}
+	<PaneMenu items={chooser(bar.length === places ? bar[places - 1].i : places - 1)} look="plain" above onshow={readSaved} busy={reading} label="layouts for the last tab" aria-label="choose the last tab" title="choose what the last tab holds" class="swap" disabled={!!$editing}
 		style="grid-area: {area(places - 1)}"
 		data-help="Swaps the last tab for any layout not on the bar: settings, docs, backups, the CLI, the day view, your own layouts, or a new blank one. Whatever else opens a layout puts it here too, and the one it replaces stays in this list."
 		>⋯</PaneMenu

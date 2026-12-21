@@ -94,7 +94,7 @@ async function openRoot(page, name) {
 async function layoutOffers(page) {
 	await page.locator('.root-bar button.swap').click();
 	const items = page.locator('[role="menu"] [role="menuitem"]');
-	await items.filter({ hasText: 'New layout' }).waitFor();
+	await page.locator('[role="menu"]:not([aria-busy="true"])').waitFor();
 	const offered = await items.evaluateAll((els) => els.map((el) => el.textContent.replace('+', '').replace(/\s+/g, ' ').trim()));
 	await page.keyboard.press('Escape');
 	return offered;

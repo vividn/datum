@@ -74,7 +74,7 @@ const shell = (app, fn, ...args) =>
 /** Open the root bar's More: its menu of layouts (da_fm0azkyp). */
 async function openChooser(page) {
 	await page.locator('.root-bar button.swap').click();
-	await page.locator('[role="menu"] [role="menuitem"]').filter({ hasText: 'New layout' }).waitFor();
+	await page.locator('[role="menu"]:not([aria-busy="true"])').waitFor();
 }
 
 /** A kit's row in More's menu: its kit's name beside its own. */

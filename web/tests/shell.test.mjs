@@ -142,7 +142,7 @@ const landed = (page, name) =>
 async function offered(page) {
 	await add(page).click();
 	const menu = page.locator('[role="menu"]');
-	await menu.getByRole('menuitem', { name: 'New layout', exact: true }).waitFor();
+	await page.locator('[role="menu"]:not([aria-busy="true"])').waitFor();
 	const items = await menu.getByRole('menuitem').evaluateAll((all) => all.map((b) => b.textContent.replace('+', '').trim()));
 	await page.keyboard.press('Escape');
 	await menu.waitFor({ state: 'detached' });
@@ -364,6 +364,29 @@ describe('the shell', () => {
 		await withApp(async ({ page }) => {
 			assert.deepEqual(await rootTabs(page), ['main']);
 		}, DESKTOP);
+	});
+	test('the «…» shows «+ New layout» in the frame it opens, its saves held back, which fill in after (da_xa6xcmlt)', async () => {
+		await shared.solo(async ({ page }) => {
+			const first = await page.evaluate(async () => {
+				const held = [];
+				const previous = window.datum.setRunner((...args) => new Promise((done) => held.push(() => done(previous(...args)))));
+				window.__release = () => {
+					window.datum.setRunner(previous);
+					for (const go of held.splice(0)) go();
+				};
+				document.querySelector('.root-bar button.swap').click();
+				await new Promise((r) => requestAnimationFrame(r));
+				const menu = document.querySelector('[role="menu"]');
+				const rows = [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].map((b) => b.textContent.replace('+', '').trim());
+				return { rows, busy: menu?.getAttribute('aria-busy'), held: held.length };
+			});
+			await page.evaluate(() => window.__release());
+			assert.ok(first.held > 0, 'the menu read nothing to hold back');
+			assert.equal(first.rows.at(-1), 'New layout', `one frame after the open: ${first.rows}`);
+			assert.equal(first.busy, 'true');
+			await page.keyboard.press('Escape');
+			assert.deepEqual(await offered(page), [...SHIPPED, 'New layout']);
+		});
 	});
 });
 
