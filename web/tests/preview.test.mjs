@@ -361,7 +361,8 @@ describe('on a phone', () => {
 				const row = await page.locator('.root-bar').evaluate((el) => ({
 					tabs: [...el.querySelectorAll('[role="tab"]')].map((t) => {
 						const r = t.getBoundingClientRect();
-						return { top: Math.round(r.top), height: r.height, right: r.right };
+						// Its top less its place on the arch (da_ni8yfynq): one row, however the arch bends it.
+						return { top: Math.round(r.top - parseFloat(getComputedStyle(t).marginBlockStart)), height: r.height, right: r.right };
 					}),
 					screen: document.documentElement.clientWidth
 				}));

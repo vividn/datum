@@ -1345,7 +1345,8 @@ describe('on a phone', () => {
 				const box = (s) => el.querySelector(s).getBoundingClientRect();
 				return {
 					height: el.getBoundingClientRect().height,
-					tabs: [...el.querySelectorAll('[role="tab"]')].map((t) => Math.round(t.getBoundingClientRect().top)),
+					// A tab's top less its place on the arch (da_ni8yfynq): one row, however the arch bends it.
+					tabs: [...el.querySelectorAll('[role="tab"]')].map((t) => Math.round(t.getBoundingClientRect().top - parseFloat(getComputedStyle(t).marginBlockStart))),
 					acts: [box('button.swap').right, ...[...el.querySelectorAll('[role="tab"]')].map((t) => t.getBoundingClientRect().right)],
 					top: el.getBoundingClientRect().top,
 					screen: document.documentElement.clientWidth
