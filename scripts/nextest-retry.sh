@@ -26,9 +26,10 @@ done
 status=${PIPESTATUS[0]}
 # Real nextest 0.9.146: `   FLAKY 2/2 [   0.006s] (3/4) fl m::flaky_a` and the
 # summary `     Summary [   0.014s] 4 tests run: 3 passed (2 flaky), 1 failed`.
+# With a slow test beside it the parentheses read `(3 slow, 1 flaky)`.
 sed -i 's/\x1b\[[0-9;]*m//g' "$log"
 found=$(awk '/^ *FLAKY [0-9]+\/[0-9]+ \[/ { print $NF }' "$log")
-counted=$(grep -oE '\(([0-9]+) flaky\)' "$log" | tail -1 | tr -dc 0-9)
+counted=$(grep -oE '[0-9]+ flaky\)' "$log" | tail -1 | tr -dc 0-9)
 if [ "${counted:-0}" != "$(grep -c . <<< "$found")" ] && [ -n "$found$counted" ]; then
     echo "::error::nextest counted ${counted:-0} flaky tests and this read $(grep -c . <<< "$found") FLAKY lines: red, since a flake it cannot name could be unlisted"
     [ "$status" != 0 ] || status=1

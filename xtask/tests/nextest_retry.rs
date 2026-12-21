@@ -109,3 +109,23 @@ fn a_known_flakes_line_with_no_issue_is_refused() {
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("wants '<test> <issue>' lines"), "{out}");
 }
+
+/// The summary counts slow tests in the same parentheses (da_vpifkw7s).
+#[test]
+fn a_listed_flake_beside_slow_tests_is_green() {
+    let (code, out) = wrapped(
+        "   FLAKY 2/2 [   0.1s] (1/5) xtask::t a::flaky\n     Summary [   0.1s] 5 tests run: 5 passed (3 slow, 1 flaky), 0 skipped\n",
+        0,
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("RETRIED a::flaky (da-x)"), "{out}");
+    let (code, out) = wrapped(
+        "     Summary [   0.1s] 5 tests run: 5 passed (3 slow, 1 flaky), 0 skipped\n",
+        0,
+    );
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("nextest counted 1 flaky tests and this read 0"),
+        "{out}"
+    );
+}
