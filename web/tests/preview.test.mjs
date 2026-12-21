@@ -67,9 +67,12 @@ const italic = (page) =>
 const layouts = (app, fn, ...args) =>
 	app.page.evaluate(([fn, args]) => window.datum.layouts[fn](...args), [fn, args]);
 
-/** This device's open layouts, as the shell wrote them (`draft.ts`). */
+/** This device's open layouts and the one in front, as the shell wrote them (`draft.ts`); not how many the bar places. */
 const openList = (page) =>
-	page.evaluate(() => JSON.parse(localStorage.getItem('datum.layout.root.v1') ?? 'null'));
+	page.evaluate(() => {
+		const root = JSON.parse(localStorage.getItem('datum.layout.root.v1') ?? 'null');
+		return root && { names: root.names, active: root.active };
+	});
 
 const app = sharedApp(DESKTOP);
 
@@ -256,7 +259,10 @@ describe('a preview tab', () => {
 		await page.evaluate(() => window.datum.shell.open('t-9'));
 		await until(() => rootTabs(page), (t) => t.includes('t-9'));
 		assert.deepEqual(await italic(page), [], 'a real layout was drawn as a preview');
-		assert.deepEqual(await openList(page), { names: ['main', 'mine', 't-9'], active: 2 });
+		// Open and in front; where in the list is the pages' slot's (da_3bm7lfg2).
+		const { names, active } = await openList(page);
+		assert.deepEqual([...names].sort(), ['main', 'mine', 't-9']);
+		assert.equal(names[active], 't-9');
 		assert.deepEqual(await titles(page), ['nowview']);
 		await a.solo();
 	});

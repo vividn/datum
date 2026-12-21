@@ -1141,6 +1141,9 @@ builds and removes the pinned ones as unused.
 A web test that reads a menu filled as it opens (the root bar's «…») waits for `[role="menu"]:not([aria-busy="true"])`,
 never for a row: a row drawn at once says nothing of the rest (`busy` on PaneMenu, da_xa6xcmlt).
 
+A web test reading the stored root state (`datum.layout.root.v1`) compares the keys it is about (`names`, `active`), never the
+whole object: pages' `placed` broke three files that did (da_eej2y9mh).
+
 A web test that measures a widget's box reads `.host[data-widget=…] > section`: the `.host` is `display: contents`, and its
 `boundingBox()` is null.
 
