@@ -9,7 +9,7 @@
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { startApp, stopApp, withApp } from './support/app.mjs';
+import { ON_COLLECT, startApp, stopApp, withApp } from './support/app.mjs';
 import { PHONE, rootTab, swipeOver } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
@@ -83,7 +83,7 @@ describe('the root bar keeps the tab in front in view', () => {
 
 	// A first visit's five destinations fit the bar at the foot (da_ny50xf4t), the brand among them (da_i6mpb36b).
 	test('a first visit’s tabs fit a phone: each in view as the page opens and at each change', async () => {
-		const FIRST = ['welcome', 'fieldlist', 'collect', 'dayview', 'sync'];
+		const FIRST = ON_COLLECT.names;
 		for (const width of [390, 360])
 			for (const open of [4, 2]) {
 				await withApp(async (app) => {

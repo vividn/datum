@@ -19,7 +19,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { File as MemFile, OpenFile, WASI } from '../src/lib/vendor/browser_wasi_shim/index.js';
-import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
+import { ON_COLLECT, sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { DESKTOP, PHONE } from './support/layout.mjs';
 import { FIELD_FORM, NAMING, PANEL, declared, fieldNamed, leaveField, nameField, setupCommand } from './support/field.mjs';
 import { resolveLibAsSource } from './support/libhook.mjs';
@@ -427,7 +427,7 @@ describe('start tracking lands on collect with nothing open over it', () => {
 		await until(() => open(page), (n) => n === 0);
 		await until(() => button(page, field), (drawn) => drawn);
 	}
-	const ON_SETUP = { names: ['welcome', 'fieldlist', 'collect', 'dayview'], active: 1 };
+	const ON_SETUP = { ...ON_COLLECT, active: ON_COLLECT.names.indexOf('fieldlist') };
 	/** The setup place, which on a desktop with no setup tab is a modal over the page. */
 	const toModal = (page) => void page.evaluate(() => window.datum.field()).catch(() => {});
 

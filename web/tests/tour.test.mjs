@@ -11,7 +11,7 @@
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { startApp, stopApp, withApp } from './support/app.mjs';
+import { ON_COLLECT, startApp, stopApp, withApp } from './support/app.mjs';
 import { FIELD_FORM, nameField, openField, setupCommand } from './support/field.mjs';
 import { pickOption } from './support/layout.mjs';
 import { until } from './support/until.mjs';
@@ -19,7 +19,7 @@ import { until } from './support/until.mjs';
 before(startApp);
 after(stopApp);
 
-const ON_SETUP = { names: ['welcome', 'fieldlist', 'collect', 'dayview'], active: 1 };
+const ON_SETUP = { ...ON_COLLECT, active: ON_COLLECT.names.indexOf('fieldlist') };
 const FRESH = { home: ON_SETUP, desk: null, tour: true };
 const PHONE = { ...FRESH, viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true } };
 const DESKTOP = { ...FRESH, viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' };
