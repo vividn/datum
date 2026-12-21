@@ -361,10 +361,9 @@ describe('the controls', () => {
 				await app.page.locator('.root-bar [role="tab"]').evaluateAll((all) => all.map((t) => t.dataset.layout)),
 				['phone']
 			);
-			assert.deepEqual(
-				JSON.parse(await app.page.evaluate(() => localStorage.getItem('datum.layout.root.v1'))),
-				{ names: ['phone'], active: 0 }
-			);
+			// Read by its names and front, not whole: pages keep `placed` beside them (da_3bm7lfg2).
+			const { names, active } = JSON.parse(await app.page.evaluate(() => localStorage.getItem('datum.layout.root.v1')));
+			assert.deepEqual({ names, active }, { names: ['phone'], active: 0 });
 			// The original was never saved, and keeps no draft of the edit.
 			assert.equal(await draft(app), null);
 			await assert.rejects(layouts(app, 'loadLayout', 'main'));

@@ -164,14 +164,15 @@ async function stage(app) {
 	return { shipped, fallback, grown, mine: JSON.stringify(await layouts(page, 'loadLayout', 'mine')) };
 }
 
-describe('The sixth tab’s «…»', () => {
-	// da_i6mpb36b: the top third of the sixth place, as wide as it, and a fingertip tall.
-	test('is the top third of the sixth place, a fingertip tall', async () => {
+describe('The sixth tab’s «⋮»', () => {
+	// da_i6mpb36b, da_ni8yfynq: a column at the sixth place's right edge, as tall as it, a fingertip wide.
+	test('is a column at the sixth place’s right edge, a fingertip wide', async () => {
 		await withApp(async ({ page }) => {
 			const swap = await page.locator('.root-bar button.swap').boundingBox();
-			const tab = await page.locator('.root-bar .slot').first().boundingBox();
-			assert.ok(swap.height >= 24 && swap.height < tab.height / 2, `the «…» is ${swap.height} tall and its tab ${tab.height}`);
-			assert.ok(Math.abs(swap.width - tab.width) <= 1, `the «…» is ${swap.width} wide and its tab ${tab.width}`);
+			const tab = await page.locator('.root-bar .slot:not(.swap)').first().boundingBox();
+			assert.ok(swap.width >= 24 && swap.width < tab.width / 2, `the «⋮» is ${swap.width} wide and its tab ${tab.width}`);
+			assert.ok(Math.abs(swap.height - tab.height) <= 1, `the «⋮» is ${swap.height} tall and its tab ${tab.height}`);
+			assert.ok(Math.abs(swap.x + swap.width - (tab.x + tab.width)) <= 1, `the «⋮» ends at ${swap.x + swap.width}, its tab at ${tab.x + tab.width}`);
 		}, PHONE);
 	});
 });
