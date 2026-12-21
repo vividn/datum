@@ -672,10 +672,15 @@ describe('a fling keeps going', () => {
 			const { page } = app;
 			await app.submit('occur coffee');
 			await flick(page, -400);
-			assert.ok((await where(page)).log.height > 0, 'the fling up did not open the log');
+			const full = await where(page);
+			assert.ok(full.log.height > 0, 'the fling up did not open the log');
 
-			// Down: it stops with the OUTPUT still open, not shut.
-			await flick(page, 400);
+			// Down: it stops with the OUTPUT still open, not shut. Half the log's
+			// height, so the finger lifts well above the notch however tall the
+			// page is: 400px lifted at 95px of log, at the notch already, once the
+			// root bar's arch took 5px from it (da_obauumdd), and a drag through
+			// the notch is no snag.
+			await flick(page, full.height / 2);
 			const snagged = await where(page);
 			assert.equal(snagged.height, 0, `the log is still ${snagged.height}px`);
 			assert.ok(snagged.out, 'the fling down closed the output as well — it did not snag');
@@ -852,7 +857,8 @@ describe('the seam between the bar’s row and the log', () => {
 			const top = (c) => Math.round(c.getBoundingClientRect().top);
 			const first = cells.length ? top(cells[0]) : 0;
 			const ruled = (c) => getComputedStyle(c).borderTopWidth !== '0px';
-			const framed = (c) => parseFloat(getComputedStyle(c.querySelector('.frame')).borderTopWidth) >= 1;
+			// An open frame is its left edge alone, drawn by its `::before` (da_g8rznrjy).
+			const framed = (c) => parseFloat(getComputedStyle(c.querySelector('.frame'), '::before').borderLeftWidth) >= 1;
 			return {
 				barRows: document.querySelectorAll('.prompt-bar .group:last-child .head').length,
 				logRows: document.querySelectorAll('.log .head').length,
