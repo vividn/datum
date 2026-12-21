@@ -72,7 +72,7 @@ for (const [name, size, rail] of SIZES) {
 			}, size);
 		});
 
-		test('the brand, then the help; the «…» tops the sixth place (da_i6mpb36b)', async () => {
+		test('the brand, then the help; the «⋮» stands at the sixth place’s right edge, level with it (da_i6mpb36b, da_ni8yfynq)', async () => {
 			await withApp(async ({ page }) => {
 				await page.locator(`${BAR} [role="tab"]`).first().waitFor();
 				const [brand, help, sixth, swap] = await Promise.all([
@@ -82,7 +82,10 @@ for (const [name, size, rail] of SIZES) {
 					edges(page, `${BAR} button.swap`)
 				]);
 				assert.ok(brand.right <= help.left, `brand ${brand.right}, help ${help.left}`);
-				assert.ok(Math.abs(swap.top - sixth.top) <= 1 && Math.abs(swap.left - sixth.left) <= 1 && swap.bottom < sixth.bottom, `«…» ${JSON.stringify(swap)} over the sixth ${JSON.stringify(sixth)}`);
+				assert.ok(
+					Math.abs(swap.top - sixth.top) <= 1 && Math.abs(swap.bottom - sixth.bottom) <= 1 && Math.abs(swap.right - sixth.right) <= 1 && swap.left > sixth.left + (sixth.right - sixth.left) / 2,
+					`«⋮» ${JSON.stringify(swap)} at the right of the sixth ${JSON.stringify(sixth)}`
+				);
 			}, { ...size, home: ON_COLLECT });
 		});
 

@@ -17,25 +17,25 @@ const bar = (page) =>
 	page.locator('nav.root-bar').evaluate((nav) => {
 		const cells = [...nav.querySelectorAll('.tab')].sort((a, b) => {
 			const [p, q] = [a.getBoundingClientRect(), b.getBoundingClientRect()];
-			return p.top - q.top || p.left - q.left;
+			return p.left - q.left || p.top - q.top;
 		});
 		return cells.map((c) => c.querySelector('.word')?.textContent.replace('•', '').trim());
 	});
 
 /**
- * Where the brand stands (da_3ly03xq7): on a phone a quarter of the bar at its very foot, centred, over the inner
- * corners of the third and fourth tabs alone, below their words; down the rail under its last tab.
+ * Where the brand stands (da_3ly03xq7): on a phone a quarter of the bar at its very foot, centred, under the third
+ * and fourth tabs, where the arch is highest (da_ni8yfynq); down the rail under its last tab.
  */
 async function brandPlaced(page, rail) {
 	const got = await page.locator('nav.root-bar').evaluate((nav) => {
 		const box = (e) => e.getBoundingClientRect();
-		const tabs = [...nav.querySelectorAll('.tab')].map(box).sort((a, b) => a.top - b.top || a.left - b.left);
+		const tabs = [...nav.querySelectorAll('.tab')].map(box).sort((a, b) => a.left - b.left || a.top - b.top);
 		const face = (t) => [t.querySelector('.word'), t.querySelector('.icon')].find((e) => e?.offsetParent) ?? t;
-		const words = [...nav.querySelectorAll('.tab')].sort((a, b) => box(a).top - box(b).top || box(a).left - box(b).left).map(face).map(box);
+		const words = [...nav.querySelectorAll('.tab')].sort((a, b) => box(a).left - box(b).left || box(a).top - box(b).top).map(face).map(box);
 		return { nav: box(nav), brand: box(nav.querySelector('.brand-block')), tabs, words };
 	});
 	const { nav, brand, tabs } = got;
-	const over = tabs.map((t, i) => (t.left < brand.right && t.right > brand.left && t.top < brand.bottom && t.bottom > brand.top ? i : -1)).filter((i) => i >= 0);
+	const over = tabs.map((t, i) => (t.left < brand.right && t.right > brand.left && t.top < brand.bottom && t.bottom > brand.top + 1 ? i : -1)).filter((i) => i >= 0);
 	if (rail) {
 		assert.ok(brand.top >= tabs.at(-1).bottom - 1, `the brand at ${brand.top} is not under the last tab at ${tabs.at(-1).bottom}`);
 		return;
@@ -43,8 +43,9 @@ async function brandPlaced(page, rail) {
 	assert.ok(Math.abs(brand.left + brand.right - nav.left - nav.right) <= 2, `the brand ${brand.left}–${brand.right} is not centred on ${nav.left}–${nav.right}`);
 	assert.ok(Math.abs(brand.bottom - nav.bottom) <= 2, `the brand ends at ${brand.bottom}, the bar at ${nav.bottom}`);
 	assert.ok(Math.abs(brand.width / nav.width - 0.25) < 0.03, `the brand is ${brand.width} of ${nav.width}`);
-	assert.deepEqual(over, [2, 3], 'the brand is not in a notch of the middle two');
-	for (const i of over) assert.ok(got.words[i].bottom <= brand.top + 1, `tab ${i}'s face runs under the brand`);
+	// Under the arch's middle (da_ni8yfynq): clear of every tab, the middle two over it.
+	assert.deepEqual(over, [], 'a tab runs into the brand');
+	for (const i of [2, 3]) assert.ok(tabs[i].left < brand.right && tabs[i].right > brand.left && got.words[i].bottom <= brand.top + 1, `tab ${i} is not over the brand`);
 }
 
 const openList = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('datum.layout.root.v1') ?? 'null')?.names);

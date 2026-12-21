@@ -91,8 +91,6 @@
 	 * seven letters («Collect», «Analyze») is 42px at the bar's type, in its 43px; under 368px it no longer fits whole.
 	 */
 	const narrow = new MediaQuery('(max-width: 367px)');
-	/** Half the bottom bar's places: the count is even there (da_i6mpb36b), and the two either side of it are notched. */
-	const HALF = BAR_TABS / 2;
 	/** Where place `p` stands: row `p + 1` down the rail, or column `p + 1` along the bar. */
 	const area = (p: number) => (wide.current ? `${p + 1} / 1` : `1 / ${p + 1}`);
 
@@ -116,7 +114,7 @@
 		if ($editing) picking.set(false);
 	});
 	let nav: HTMLElement | null = $state(null);
-	/** Down the rail: its height, less its padding (which holds the brand at its foot), in tabs (3.25rem and the 2px gap), the slot a rem taller (the CSS below). */
+	/** Down the rail: its height, less its padding (which holds the brand at its foot), in tabs (3.25rem and the 2px gap). */
 	$effect(() => {
 		if (!wide.current || !nav) return;
 		const el = nav;
@@ -124,7 +122,7 @@
 			const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
 			const style = getComputedStyle(el);
 			const free = el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-			fits = Math.max(1, Math.floor((free - rem + 2) / (3.25 * rem + 2)));
+			fits = Math.max(1, Math.floor((free + 2) / (3.25 * rem + 2)));
 		};
 		const watch = new ResizeObserver(measure);
 		watch.observe(el);
@@ -140,8 +138,8 @@
 		if (a >= places && tabs[a]) on[places - 1] = { tab: tabs[a], i: a };
 		return on;
 	});
-	/** A place's classes: the two notched over the brand, and the slot. */
-	const seat = (p: number) => [!wide.current && (p === HALF - 1 || p === HALF) ? 'notch' : '', p === places - 1 ? 'slot' : ''].filter(Boolean).join(' ');
+	/** A place's classes: where it stands on the bottom bar's arch (`at-p`), and the slot. */
+	const seat = (p: number) => [!wide.current ? `at-${p}` : '', p === places - 1 ? 'slot' : ''].filter(Boolean).join(' ');
 	const active = $derived(tabs[$layout.root.active] as Tab | undefined);
 	const name = $derived(active?.layout);
 	/** The acts work on THIS COPY of the layout (da-crp5): its tab id, not its name. */
@@ -588,6 +586,15 @@
 	     rail's foot on a wide screen. On a phone the clock sits on the line over the bar («actually put it on the
 	     line separating the tab bar and the input bar»), and on a wide screen before the prompt's `❯` (PromptBar). -->
 	<div class="brand-block"><Brand /></div>
+	{#if !wide.current}
+		<!-- THE ARCH (da_ni8yfynq, vividn, 2026-12-21: «have the curve on the left side. Actually draw that curve in on
+		     both top and bottom»): the tabs stand on one parabola, `--sag` lower at the edges than in the middle, its
+		     two edges drawn. The room it leaves under the input bar either side stays empty (time widgets later), and
+		     the brand takes the room under its middle. -->
+		<svg class="arch" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"
+			><path d="M0 37.04Q50 -37.04 100 37.04M0 100Q50 25.93 100 100" /></svg
+		>
+	{/if}
 	{#if !wide.current || inputless}
 		<!-- Live, not restored: this one is the clock, its seconds in a span of the one label, so a copy reads one time. -->
 		<span class="stamp"
@@ -672,11 +679,11 @@
 			>
 		{/each}
 	{/if}
-	<!-- The slot's «…», the top third of the last tab (da_i6mpb36b): what stands in it, swapped. -->
-	<PaneMenu items={chooser(bar.length === places ? bar[places - 1].i : places - 1)} look="plain" above onshow={readSaved} busy={reading} label="layouts for the last tab" aria-label="choose the last tab" title="choose what the last tab holds" class="swap" disabled={!!$editing}
+	<!-- The slot's «⋮», a column at the last tab's right edge (da_i6mpb36b, da_ni8yfynq): what stands in it, swapped. -->
+	<PaneMenu items={chooser(bar.length === places ? bar[places - 1].i : places - 1)} look="plain" above onshow={readSaved} busy={reading} label="layouts for the last tab" aria-label="choose the last tab" title="choose what the last tab holds" class="swap {seat(places - 1)}" disabled={!!$editing}
 		style="grid-area: {area(places - 1)}"
 		data-help="Swaps the last tab for any layout not on the bar: settings, docs, backups, the CLI, the day view, your own layouts, or a new blank one. Whatever else opens a layout puts it here too, and the one it replaces stays in this list."
-		>⋯</PaneMenu
+		>⋮</PaneMenu
 	>
 	{/if}
 </nav>
@@ -835,11 +842,58 @@
 		display: contents;
 	}
 
-	/* At a phone's foot half as tall again as the rail's (da_fnhwvum4, vividn, 2026-12-14: «make the bottom tab bar
-	   maybe like 50% taller»): the icon and the word keep their size, and the rest is room for a thumb. `--nav-room`
-	   (routes/+layout.svelte) is the bar's height with it. */
+	/* At a phone's foot, THE ARCH (da_ni8yfynq): each place a `--band` tall, its top `--sag` × (2x − 1)² down where
+	   x is across the bar, which is the parabola the `.arch` draws, so the edges are `--sag` lower than the middle and
+	   the brand has the `--sag` under it. `--sag` + `--band` is `--nav-room` (routes/+layout.svelte): change them
+	   together, and the drawn path's numbers with them: 37.04 is `--sag` of the whole, and 25.93 the bottom curve's
+	   control point, 2 × `--band` / (`--sag` + `--band`) − 1 in hundredths, which puts its middle `--band` down.
+	   Each place stands at the arch over its middle (`--c`, in 36ths of `--sag`) and its tint is cut to the arch
+	   over its two edges (`--l`, `--r`). */
+	.root-bar:not(.rail) {
+		--sag: 2rem;
+		--band: 3.4rem;
+		--brand-room: var(--sag);
+		grid-template-rows: calc(var(--sag) + var(--band));
+		padding: 0 4px;
+		border-top: none;
+	}
+
+	.root-bar:not(.rail) :global(:is(.tab, .swap)) {
+		align-self: start;
+		block-size: var(--band);
+		margin-block-start: calc(var(--sag) * var(--c) / 36);
+	}
+
 	.root-bar:not(.rail) :global(.tab) {
-		block-size: 5rem;
+		clip-path: polygon(
+			0 calc(var(--sag) * (var(--l) - var(--c)) / 36),
+			100% calc(var(--sag) * (var(--r) - var(--c)) / 36),
+			100% calc(var(--band) + var(--sag) * (var(--r) - var(--c)) / 36),
+			0 calc(var(--band) + var(--sag) * (var(--l) - var(--c)) / 36)
+		);
+	}
+
+	.root-bar :global(.at-0) { --l: 36; --c: 25; --r: 16; }
+	.root-bar :global(.at-1) { --l: 16; --c: 9; --r: 4; }
+	.root-bar :global(.at-2) { --l: 4; --c: 1; --r: 0; }
+	.root-bar :global(.at-3) { --l: 0; --c: 1; --r: 4; }
+	.root-bar :global(.at-4) { --l: 4; --c: 9; --r: 16; }
+	.root-bar :global(.at-5) { --l: 16; --c: 25; --r: 36; }
+
+	.arch {
+		position: absolute;
+		inset: 0 4px;
+		inline-size: calc(100% - 8px);
+		block-size: 100%;
+		overflow: visible;
+		pointer-events: none;
+		fill: none;
+		stroke: var(--rule);
+		stroke-width: 1px;
+	}
+
+	.arch path {
+		vector-effect: non-scaling-stroke;
 	}
 
 	/* A destination: an icon over its word, larger and squarer than a pill. The active one is a
@@ -903,24 +957,23 @@
 		border: 1px dashed var(--rule);
 	}
 
-	/* The slot's «…»: the top third of the last tab, over it, its own button. Its tab's icon and word sit lower,
-	   in the two thirds left. */
+	/* The slot's «⋮» (da_ni8yfynq, vividn: «a vertical ... on the right hand side»): a column at the last tab's right
+	   edge, over it, its own button, level with the tabs. Its tab's icon and word keep to the rest. */
 	.root-bar :global(.swap) {
 		z-index: 1;
-		align-self: start;
-		justify-self: stretch;
+		align-self: stretch;
+		justify-self: end;
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		block-size: 33%;
+		inline-size: var(--swap-width);
 		min-block-size: 24px;
 		padding: 0;
 		color: var(--muted);
-		font-size: 1rem;
+		font-size: 1.1rem;
 		line-height: 1;
-		letter-spacing: 0.1em;
-		border-bottom: 1px solid var(--rule);
-		border-radius: 10px 10px 0 0;
+		border-left: 1px solid var(--rule);
+		border-radius: 0 10px 10px 0;
 		cursor: pointer;
 	}
 
@@ -929,18 +982,17 @@
 		color: var(--accent-bright);
 	}
 
-	.root-bar :global(.slot) {
-		justify-content: flex-end;
-		padding-block-end: 0.35rem;
+	.root-bar {
+		/* A fingertip's 24px (conventions #12). */
+		--swap-width: 24px;
 	}
 
-	.rail :global(.slot) {
-		block-size: 4.25rem;
+	.root-bar :global(.tab.slot) {
+		padding-inline-end: var(--swap-width);
 	}
 
-	/* THE BRAND: a quarter of the bar at its very bottom, centred with its triangle, on the bar's ground, so the
-	   two tabs over it lose a notch from their inner lower corners and nothing else (da_3ly03xq7). Their icon and
-	   word rise clear of it. */
+	/* THE BRAND: a quarter of the bar at its very bottom, centred with its triangle (da_3ly03xq7), under the
+	   arch's middle on a phone. */
 	.root-bar {
 		--brand-room: 1.6rem;
 	}
@@ -956,9 +1008,7 @@
 		box-sizing: border-box;
 		inline-size: 25%;
 		block-size: var(--brand-room);
-		padding: 2px 0.9em 0;
-		background: var(--ground);
-		border-radius: 10px 10px 0 0;
+		padding: 0 0.25em;
 		/* A size container: the database's name, whatever its length, is fitted into it (Brand.svelte). */
 		container-type: inline-size;
 	}
@@ -970,8 +1020,20 @@
 		inset-block-end: 4px;
 	}
 
-	.root-bar :global(.notch) {
-		padding-block-end: var(--brand-room);
+	/* The brand's whole height is its button, and on a phone it reaches up between the middle two tabs, over the line
+	   between them (da_ni8yfynq, vividn: «Extend the hit box of the db selector up just a bit in the center»). */
+	.brand-block :global(:is(.brand-menu, .brand)) {
+		block-size: 100%;
+	}
+
+	.root-bar:not(.rail) .brand-block :global(.brand)::before {
+		content: '';
+		position: absolute;
+		inset-block-end: 100%;
+		inset-inline-start: 50%;
+		translate: -50%;
+		inline-size: 1rem;
+		block-size: 0.75rem;
 	}
 
 	/* On the line between the input bar and the tabs, over both, bigger; its seconds not dimmed. It wears the bar's
@@ -1030,7 +1092,10 @@
 			var(--ground) 6px 14px
 		);
 		border-color: var(--accent);
-		box-shadow: 0 -1px 0 var(--accent);
+	}
+
+	.root-bar[data-layout-mode] .arch {
+		stroke: var(--accent);
 	}
 
 	.root-bar.rail[data-layout-mode] {

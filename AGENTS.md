@@ -669,10 +669,10 @@ laid out the same way.
   section at all: the widget is the output there.
 - The root tabs are a bar of destinations (`#lib/layout/RootBar.svelte`, da_ny50xf4t): at a phone's foot,
   under the input bar, a rail down a wide screen's left. The tabs are ONE ordered list and the bar shows its first
-  `room` (shell.ts; da_i6mpb36b): `BAR_TABS`, six, at a phone's foot, the database's name (Brand.svelte) centred at its
-  very bottom in a notch of the middle two and the clock on its top line, and down the rail as many as fit, the name
-  at its foot and the clock before the input bar's `❯` (da_3ly03xq7). A resize changes only
-  how many. The last place is the slot: its «…» opens the chooser of every layout not on the bar, the list's past it
+  `room` (shell.ts; da_i6mpb36b): `BAR_TABS`, six, at a phone's foot on an arch drawn top and bottom (`--sag`, the
+  `at-p` classes, da_ni8yfynq), the database's name (Brand.svelte) centred under its middle and the clock on its top
+  line, and down the rail as many as fit, the name at its foot and the clock before the input bar's `❯` (da_3ly03xq7).
+  A resize changes only how many. The last place is the slot: its «⋮» at its right edge opens the chooser of every layout not on the bar, the list's past it
   first (no single widget, which Change Widget's chooser has), and «+ New layout», a pick swapping it, the old one
   first past the bar; whatever opens a layout from elsewhere lands there (`swapIn`), and a tab's «Choose layout»
   swaps that tab. A root tab is never closed. Under 368px each tab is its icon.
