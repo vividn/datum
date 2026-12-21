@@ -99,22 +99,20 @@ describe('a first visit', () => {
 		['a desktop', FRESH_DESKTOP],
 		['a phone', FRESH_PHONE]
 	])
-		test(`on ${what}, the output section starts closed, Home draws no bar, and switching tabs never opens or closes it`, async () => {
+		test(`on ${what}, the output section starts closed, Home draws the bar (da_8yxtotzd), and switching tabs never opens or closes it`, async () => {
 			await withApp(async (app) => {
 				const { page } = app;
 				const output = page.locator(`${BAR} .section.output`);
 				await page.locator('.host.welcome').waitFor();
 				await page.locator(`${BAR} .reopen`).waitFor({ state: 'attached' });
 				assert.equal(await output.count(), 0, 'the output section started open (da_u6ng35af)');
-				assert.equal(await page.locator(BAR).isVisible(), false, 'Home draws the input bar');
+				assert.ok(await page.locator(BAR).isVisible(), 'Home draws no input bar');
 				const tour = async (open) => {
 					for (const name of ['analyze', 'collect', 'welcome', 'analyze', 'collect']) {
 						await page.evaluate((n) => window.datum.shell.open(n), name);
 						await until(() => front(page), ([n]) => n === name);
 						await app.idle();
-						// It slides down out of sight first (da_fnhwvum4), and then is gone.
-						if (name === 'welcome') await page.locator(BAR).waitFor({ state: 'hidden' });
-						else assert.equal(await output.count(), open ? 1 : 0, `on ${name} the output section is ${open ? 'closed' : 'open'}`);
+						assert.equal(await output.count(), open ? 1 : 0, `on ${name} the output section is ${open ? 'closed' : 'open'}`);
 					}
 				};
 				await tour(false);
@@ -132,7 +130,6 @@ describe('a first visit', () => {
 	test("an empty output section says what it is until the first command, on a ground of its own", async () => {
 		await withApp(async (app) => {
 			const { page } = app;
-			// Home has no bar (da_ny50xf4t): collect has.
 			await page.evaluate(() => window.datum.shell.open('collect'));
 			await page.locator(`${BAR} input:not([data-starting])`).waitFor();
 			await unfold(page);

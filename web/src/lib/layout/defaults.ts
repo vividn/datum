@@ -269,9 +269,6 @@ const only = (name: string, kind: string, settings: Record<string, unknown> = {}
 /** `layout` with its root tab's command (da-339ec). */
 const commanding = (layout: Layout, command: string): Layout => ({ ...layout, root: { ...layout.root, command } });
 
-/** `layout` drawn with no input bar (da_ny50xf4t). */
-const inputless = (layout: Layout): Layout => ({ ...layout, root: { ...layout.root, input: false } });
-
 /** The built-ins by name; `main` is looked up through `builtinLayout`, since it depends on the device. */
 export const BUILTIN: Record<string, (phone: boolean) => Layout> = {
 	main: (phone) => ({ ...defaultLayoutFor(phone), name: 'main' }),
@@ -291,13 +288,13 @@ export const BUILTIN: Record<string, (phone: boolean) => Layout> = {
 	// The Analyze destination (da_xz5pu22k): a first draft, to use and redesign.
 	analyze: () => only('analyze', 'analyze'),
 	fields: () => only('fields', 'widgetbar'),
-	// The Fields destination (da_efcuavj2): its widget has a line of its own, which runs nothing.
-	fieldlist: () => inputless(only('fieldlist', 'fieldlist')),
+	// The Fields destination (da_efcuavj2): the input bar filters its list (da_8yxtotzd).
+	fieldlist: () => only('fieldlist', 'fieldlist'),
 	aliases: () => only('aliases', 'aliases'),
 	sync: () => commanding(only('sync', 'sync'), 'sync'),
 	help: () => only('help', 'help'),
-	// Home: no input bar (da_ny50xf4t, vividn: «some of the "tabs", like the home screen would not have the input bar at all»).
-	welcome: () => inputless(only('welcome', 'welcome')),
+	// Home. Every screen shows the input bar (da_8yxtotzd), as Home did not from da_ny50xf4t.
+	welcome: () => only('welcome', 'welcome'),
 	docs: () => only('docs', 'docs'),
 	backups: () => only('backups', 'backups'),
 	settings: () => only('settings', 'settings'),
@@ -659,6 +656,6 @@ export const TUTORIAL_LAYOUTS: Layout[] = LESSONS.map((lesson) =>
 	lesson.fields.length
 		? withNowview(lesson)
 		: lesson === LESSONS[0]
-			? inputless(only(lesson.name, 'welcome'))
+			? only(lesson.name, 'welcome')
 			: only(lesson.name, 'tutorial', { lesson: lesson.name })
 );

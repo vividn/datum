@@ -60,6 +60,7 @@
 		onchange,
 		readonly = false,
 		tallies,
+		query,
 		onpick
 	}: {
 		epoch?: number;
@@ -69,6 +70,8 @@
 		readonly?: boolean;
 		/** The tally its caller reads, which it reads itself where none is given. */
 		tallies?: Tallies;
+		/** The filter typed elsewhere (the input bar's, da_8yxtotzd): given, the picker draws no line of its own. */
+		query?: string;
 		/** A row tapped: the field chosen. */
 		onpick: (field: string, color: string) => void;
 	} = $props();
@@ -137,7 +140,7 @@
 		const out = by ? [...all].sort((a, b) => key(b) - key(a)) : [...all];
 		return reverse ? out.reverse() : out;
 	});
-	const q = $derived(typed.trim());
+	const q = $derived((query ?? typed).trim());
 	const mine = $derived(sorted.filter((f) => f.field.toLowerCase().includes(q.toLowerCase())));
 	const taken = $derived(new Set(all.map((f) => f.field)));
 	const presets = $derived(q ? examples.filter((e) => !taken.has(e.field) && e.field.toLowerCase().includes(q.toLowerCase())) : []);
@@ -149,7 +152,7 @@
 	const verbOf = (e: Example) => VERBS.find((v) => v.verb === e.kind) ?? VERBS[0];
 
 	/** Enter: the button's, or read only the field named, or the one row left. */
-	function enter(): void {
+	export function enter(): void {
 		if (!readonly) return track();
 		const f = all.find((f) => f.field === exact) ?? (mine.length === 1 ? mine[0] : undefined);
 		if (f) onpick(f.field, f.color);
@@ -219,14 +222,14 @@
 	{#if !readonly}<button type="button" class="track" use:act={'show'} data-edit={exact} onclick={track}
 		>{!q ? '+ new field' : exact ? `Edit ${exact}` : `Track ${q}`}</button
 	>{/if}
-	<input
+	{#if query === undefined}<input
 		class="filter"
 		type="search"
 		placeholder={readonly ? 'type to filter' : 'or type what you want to track'}
 		aria-label="filter fields"
 		bind:value={typed}
 		onkeydown={(e) => e.key === 'Enter' && enter()}
-	/>
+	/>{/if}
 </div>
 
 <style>

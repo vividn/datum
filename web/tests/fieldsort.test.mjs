@@ -36,7 +36,7 @@ test('the header sorts, reverses, draws pills, zooms to its ends, and keeps each
 			await header.waitFor();
 			assert.equal(await header.locator('h3').innerText(), 'Fields');
 			assert.equal(await header.locator('button').count(), 4, 'sort, view, − and +');
-			const line = page.locator(`${W} input.filter`);
+			const line = page.locator('.prompt-bar input');
 			await line.fill('a');
 			await header.waitFor({ state: 'detached' });
 			await line.fill('');

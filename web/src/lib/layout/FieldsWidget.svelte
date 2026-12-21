@@ -5,12 +5,13 @@
 	and every other door to setup (`openField`) open it here, and its ‹ goes back to what it covered.
 -->
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { getContext, untrack } from 'svelte';
+	import { get, readable, type Readable } from 'svelte/store';
 	import { browser } from '$app/env';
 	import Pane from '#lib/Pane.svelte';
 	import { closePage, openPage } from '#lib/back.ts';
 	import { act } from '#lib/act.ts';
-	import { fieldPill, setFieldPill } from '#lib/bar.ts';
+	import { fieldPill, role, setFieldPill, text } from '#lib/bar.ts';
 	import { setupShown } from '#lib/fieldWidget.ts';
 	import { recover } from './basics.js';
 	import { fields } from './engine.js';
@@ -35,6 +36,20 @@
 		if (browser) untrack(() => readTallies().then((t) => t && (tallies = t)));
 	});
 	const paged = $derived($fieldPill === null ? undefined : $fields.find((f) => f.field === $fieldPill));
+
+	// The list takes the input bar as its filter while it is on screen (da_8yxtotzd): what is typed there narrows it,
+	// and Enter is the list's button, so nothing is logged. Given back, the bar is the command line, emptied.
+	const onScreen = getContext<Readable<boolean> | undefined>('tab-shown') ?? readable(true);
+	let picker: { enter: () => void } | undefined = $state();
+	const filtering = $derived($onScreen && !$setupShown && !paged);
+	$effect(() => {
+		if (!filtering) return;
+		const mine = { placeholder: 'filter fields, or type what you want to track', enter: () => picker?.enter() };
+		role.set(mine);
+		return () => {
+			if (get(role) === mine) (role.set(null), text.set(''));
+		};
+	});
 </script>
 
 <Pane title="fields">
@@ -46,7 +61,7 @@
 	{:else if paged}
 		{#key paged.field}<FieldPage button={paged} about={counted(tallies, paged.field)} {epoch} onback={() => closePage(() => setFieldPill(null))} />{/key}
 	{:else}
-		<FieldPicker {epoch} {settings} {onchange} {tallies} onpick={(field, color) => openPage(field, () => setFieldPill(field, color))} />
+		<FieldPicker bind:this={picker} query={filtering ? $text : ''} {epoch} {settings} {onchange} {tallies} onpick={(field, color) => openPage(field, () => setFieldPill(field, color))} />
 	{/if}
 </Pane>
 

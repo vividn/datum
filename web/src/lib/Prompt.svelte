@@ -126,6 +126,7 @@
 		pills,
 		registerLine,
 		removePill,
+		role as barRole,
 		segments,
 		spent,
 		submitLine,
@@ -320,7 +321,7 @@
 		// A key moved the caret, not a drag: `moved` crosses a pill only for a
 		// caret moved with no key or press behind it.
 		was = null;
-		recall(event);
+		if (!roled) recall(event);
 		if (event.defaultPrevented || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
 		const at = box.selectionStart;
 		if (at !== box.selectionEnd) return;
@@ -346,7 +347,9 @@
 
 	/** The flags whose next word is their value, which no key's frame takes. */
 	const valued = $derived(valuedFlags($grammar?.get($text.trimStart().split(/\s/)[0])));
-	const frames = $derived(framesOf($text, $fields, valued));
+	/** The bar under a screen's role (`role`, #lib/bar.ts): its text is no command, so nothing of a command's reads it. */
+	const roled = $derived(!!$barRole && !widget);
+	const frames = $derived(roled ? null : framesOf($text, $fields, valued));
 	/** The keys still to write, waiting in their frames after the text. */
 	const waiting = $derived(frames?.filter((f) => f.from === undefined) ?? []);
 	/** An optional key written with nothing in it yet, at the end: its default is ghosted after it. */
@@ -366,7 +369,7 @@
 
 	/** Space advances to the next key's frame — at the end of the line, outside quotes. */
 	async function space(event: InputEvent): Promise<void> {
-		if (event.inputType !== 'insertText' || event.data !== ' ') return;
+		if (roled || event.inputType !== 'insertText' || event.data !== ' ') return;
 		if (seat || box.selectionStart !== $text.length || box.selectionEnd !== $text.length) return;
 		const next = advance($text, $fields, valued);
 		if (next === null) return;
@@ -452,6 +455,7 @@
 	}
 
 	function submit(): void {
+		if (roled) return $barRole!.enter();
 		const { line, inline } = lineOf(complete($text, $fields, valued));
 		if (!line.trim()) return;
 		if (held.length) return void runLines([line, ...held], inline);
@@ -587,7 +591,7 @@
 			onpointerdown={() => (keyboard(), (was = null))}
 			onblur={keyboard}
 			data-starting={$ready ? undefined : ''}
-			placeholder={$ready ? '' : 'starting…'}
+			placeholder={!$ready ? 'starting…' : widget ? '' : ($barRole?.placeholder ?? '')}
 			spellcheck="false"
 			autocapitalize="none"
 			autocomplete="off"

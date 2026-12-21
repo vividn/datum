@@ -681,7 +681,8 @@ laid out the same way.
   The brand's ▴ swaps the tabs for the device's databases in the same places, each its name in its `colorOf` accent,
   the last «⋯» every database with whose each is and `new database`; the brand again brings the tabs back
   (`DbPicker.svelte`, `picking` in `#lib/dbPool.ts`, da_mrpfl0fl). Over the page a top bar: «datum [beta]» over its version, «? help», and status on the right.
-  A layout's `icon` and `input: false` (no input bar, Home's) are root keys, saved as `tall` is.
+  A layout's `icon` and `input: false` (no input bar, a person's «Input bar» switch; no built-in hides it) are root keys, saved as `tall` is.
+  A screen gives the bar a role with `role` (`#lib/bar.ts`): its placeholder, and Enter its own; Fields' list reads the bar's `text` as its filter (da_8yxtotzd).
   A root tab behind one with `input: false` that shows the bar is drawn already short of it (TabBody's `barred`),
   so it comes in front without a jump, and the bar slides up 200ms (`leaving` in `routes/+layout.svelte`, da_fnhwvum4).
 - THE SCROLLBACK STANDS IN COLUMNS (`#lib/scrollback.ts`) in the CLI

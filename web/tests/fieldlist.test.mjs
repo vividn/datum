@@ -1,5 +1,5 @@
 // The fields widget (da_efcuavj2), the Fields destination: every field alphabetical with its count and
-// last entry, a line that filters and runs nothing, presets under their header, and the one button at the
+// last entry, the input bar filtering it and running nothing (da_8yxtotzd), presets under their header, and the one button at the
 // foot, each of whose words opens the setup widget its own way.
 
 import test, { before, after } from 'node:test';
@@ -14,7 +14,7 @@ after(stopApp);
 
 const W = '.host[data-widget="fieldlist"]';
 
-test('every field alphabetical, its count and last entry; the line filters and runs nothing; each button opens the setup form in its place', async () => {
+test('every field alphabetical, its count and last entry; the input bar filters and runs nothing; each button opens the setup form in its place', async () => {
 	await withApp(
 		async (app) => {
 			const { page } = app;
@@ -53,7 +53,11 @@ test('every field alphabetical, its count and last entry; the line filters and r
 				assert.equal(await front(), 'fieldlist');
 			};
 			const button = page.locator(`${W} button.track`);
-			const line = page.locator(`${W} input.filter`);
+			// The input bar is the list's filter (da_8yxtotzd): shown, saying so, and the widget has no box of its own.
+			const line = page.locator('.prompt-bar input');
+			assert.ok(await line.isVisible(), 'no input bar on Fields');
+			assert.match(await line.getAttribute('placeholder'), /filter fields/);
+			assert.equal(await page.locator(`${W} input`).count(), 0, 'a second text box');
 			const empty = await button.innerText();
 
 			// Typing narrows, under its header, and lists the presets holding it that are not tracked.
@@ -64,6 +68,13 @@ test('every field alphabetical, its count and last entry; the line filters and r
 			assert.deepEqual(await page.locator(`${W} [data-preset]`).evaluateAll((all) => all.map((b) => b.dataset.preset)), ['alcohol']);
 			assert.match(await button.innerText(), /\bco$/);
 			assert.equal(await button.getAttribute('data-edit'), null);
+			// A filter is no command line: ↑ recalls no history over it, and a space completes nothing.
+			await line.press('ArrowUp');
+			assert.equal(await line.inputValue(), 'co');
+			await line.press('End');
+			await line.press('Space');
+			assert.equal(await line.inputValue(), 'co ');
+			await line.fill('co');
 			await line.press('Escape');
 			await app.idle();
 			assert.deepEqual(await seen(), [], 'the line ran a command');
@@ -78,11 +89,11 @@ test('every field alphabetical, its count and last entry; the line filters and r
 			// Setup left mood's pill, and the pill is the page Fields shows (da_69ufnlrt): its ‹ Fields is the list.
 			await page.locator(`${W} [data-field-page="mood"] .back`).click();
 
-			// A name of no field: manual setup, the name filled in, nothing written.
+			// A name of no field: Enter is the button, manual setup, the name filled in, nothing written.
 			await line.fill('sleep');
 			assert.match(await button.innerText(), /\bsleep$/);
 			assert.equal(await button.getAttribute('data-edit'), null);
-			await button.click();
+			await line.press('Enter');
 			await until(() => fieldNamed(page), (f) => f === 'sleep');
 			assert.equal(JSON.parse((await app.run(['fields', '--json'])).stdout).some((f) => f.field === 'sleep'), false, 'sleep was made');
 			await back();
@@ -101,7 +112,13 @@ test('every field alphabetical, its count and last entry; the line filters and r
 			assert.equal(await page.locator('.host[data-widget="fieldlist"] [data-preview]').count(), 0);
 			assert.deepEqual(app.errors, []);
 		},
-		{ ...PHONE, home: 'fieldlist' }
+		{
+			...PHONE,
+			home: 'fieldlist',
+			// A recall history for ↑ to bring back, were the filter still a command line.
+			prepare: (context) =>
+				context.addInitScript(() => localStorage.setItem('datum.repl.v1', JSON.stringify({ scrollback: [], history: ['moment recalled'] })))
+		}
 	);
 });
 

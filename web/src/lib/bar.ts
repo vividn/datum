@@ -688,6 +688,15 @@ export const submitLine = (line: string, inline: Pill[] = []): Promise<RunResult
 };
 
 /**
+ * The role a screen gives the bar (da_8yxtotzd, vividn, 2026-12-21: «show the input bar again on every screen, it
+ * just takes on special roles for some screens. Like for fields it works to filter the list»), or null: the command
+ * line. Under a role the box says `placeholder`, Enter calls `enter` instead of running the line, and no history,
+ * completion or key frame acts on it; `text` is still the buffer, which the screen reads. One owner at a time: a
+ * screen gives it back only while it is still its own.
+ */
+export const role = writable<{ placeholder: string; enter: () => void } | null>(null);
+
+/**
  * The front root tab's command (da-339ec), or null: drawn as the pill
  * nothing erases at the start of the line, and put before every line typed
  * there by `submitLine`. vividn, 2026-11-09: «while on the setup screen,

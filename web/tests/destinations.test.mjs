@@ -1,7 +1,7 @@
 // The root tabs are a bar of destinations (da_ny50xf4t): at the foot of a phone, a rail down a wide screen.
 // One ordered list, the bar showing its first that fit (da_i6mpb36b): six at a phone's foot, the brand in their
 // middle, as many as fit down the rail under it; the last a slot the «…» and anything opened from elsewhere swap.
-// Home shows no input bar.
+// Every one shows the input bar (da_8yxtotzd), unless a person turns it off on a tab.
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -231,21 +231,23 @@ test('how many a page shows is by the room: the rail shows every placed one that
 		{ viewport: { width: 1200, height: 800 }, home: PLACED }
 	));
 
-test('Home shows no input bar; Collect does', () =>
+// da_8yxtotzd, vividn, 2026-12-21: «let's show the input bar again on every screen».
+test('every built-in screen shows the input bar, Home and Fields too', () =>
 	withApp(
 		async ({ page }) => {
 			const input = page.locator('.prompt-bar input');
-			assert.equal(await input.isVisible(), false, 'no input bar on Home');
-			await rootTab(page, 'collect').click();
-			await input.waitFor();
-			await rootTab(page, 'welcome').click();
-			await input.waitFor({ state: 'hidden' });
+			for (const tab of ['welcome', 'fieldlist', 'collect']) {
+				await rootTab(page, tab).click();
+				await rootTab(page, tab).and(page.locator('[aria-selected="true"]')).waitFor();
+				await input.waitFor();
+				assert.ok(await input.isVisible(), `no input bar on ${tab}`);
+			}
 		},
 		{ ...PHONE, home: null }
 	));
 
 // da_fnhwvum4, vividn, 2026-12-14: «The tabs should be prerendered at the correct height … the input bar slides up
-// into place (quickly 200ms …)». Collect, swiped in from Fields (no input bar either), keeps one box from the first
+// into place (quickly 200ms …)». Collect, swiped in from Fields with its input bar turned off, keeps one box from the first
 // frame it shows to the last, and the bar slides up from under the page and down again.
 test("a tab coming in front of one with no input bar is drawn at its height already, and the bar slides", () =>
 	withApp(
@@ -253,6 +255,8 @@ test("a tab coming in front of one with no input bar is drawn at its height alre
 			const bar = page.locator('.prompt-bar');
 			await rootTab(page, 'fieldlist').click();
 			await rootTab(page, 'fieldlist').and(page.locator('[aria-selected="true"]')).waitFor();
+			await modifying(page, inputBar(page));
+			await bar.waitFor({ state: 'hidden' });
 			await rested(page, page.locator('main'), { tapped: true });
 			// Each frame from here: the box of Collect's layout (the split its widget bar is in), however far a slide has
 			// moved it across. Its tab's own box is not it: behind, that is padded as its frame is.
@@ -284,7 +288,7 @@ test("a tab coming in front of one with no input bar is drawn at its height alre
 			assert.ok(boxes.length > 0, 'Collect was never on screen');
 			assert.deepEqual([...new Set(boxes)], [boxes.at(-1)], 'Collect moved up or down as it came in');
 
-			await rootTab(page, 'welcome').click();
+			await rootTab(page, 'fieldlist').click();
 			await bar.waitFor({ state: 'hidden' });
 			assert.deepEqual(
 				await page.evaluate(() => window.__slides),
@@ -318,6 +322,14 @@ async function modifying(page, change) {
 	await applyButton(page).click();
 	await page.locator('.frame[data-layout-mode]').waitFor({ state: 'detached' });
 }
+
+/** Modify mode's «Input bar» switch, turned over. */
+const inputBar = (page) => (bar) =>
+	bar
+		.getByRole('button', { name: 'layout settings' })
+		.click()
+		.then(() => page.getByRole('menuitemcheckbox', { name: 'Input bar', exact: true }).click())
+		.then(() => page.keyboard.press('Escape'));
 
 const openTab = (page) =>
 	page.evaluate(() => {
@@ -356,13 +368,7 @@ test("modify mode's toolbar: a new name saves under it and keeps the old save; a
 			});
 
 			const input = page.locator('.prompt-bar input');
-			const inputBar = (bar) =>
-				bar
-					.getByRole('button', { name: 'layout settings' })
-					.click()
-					.then(() => page.getByRole('menuitemcheckbox', { name: 'Input bar', exact: true }).click())
-					.then(() => page.keyboard.press('Escape'));
-			await modifying(page, inputBar);
+			await modifying(page, inputBar(page));
 			await input.waitFor({ state: 'hidden' });
 
 			await page.reload();
@@ -371,7 +377,7 @@ test("modify mode's toolbar: a new name saves under it and keeps the old save; a
 			assert.deepEqual([kept.layout, kept.icon, kept.input], ['ours', 'star', false]);
 			assert.equal(await input.isVisible(), false, 'the input bar is still off');
 
-			await modifying(page, inputBar);
+			await modifying(page, inputBar(page));
 			await input.waitFor();
 			assert.equal((await openTab(page)).input, undefined);
 		},

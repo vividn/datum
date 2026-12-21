@@ -40,7 +40,7 @@ test('every kind label in the Fields list, the setup home and the kind cards is 
 			LABELS,
 			'the Fields list'
 		);
-		await page.locator(`${W} input.filter`).fill('a');
+		await page.locator('.prompt-bar input').fill('a');
 		const presets = await page.locator(`${W} [data-preset] .about`).allInnerTexts();
 		assert.ok(presets.length > 0);
 		assert.deepEqual(presets.filter((t) => !named(t)), [], 'the presets');
