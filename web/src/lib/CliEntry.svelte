@@ -46,6 +46,7 @@
 <script lang="ts">
 	import CliOutput from '#lib/CliOutput.svelte';
 	import Docs from '#lib/Docs.svelte';
+	import RawChunk from '#lib/RawChunk.svelte';
 	import RawLines from '#lib/RawLines.svelte';
 	import { now, stampLabel } from '#lib/clock.ts';
 	import { parseEcho } from '#lib/echo.ts';
@@ -150,8 +151,10 @@
 			{#if failed}
 				<RawLines text={result.stderr} lines={1} error />
 			{/if}
+		{:else if result.code === 0}
+			<RawChunk text={raw} title={entry.line} />
 		{:else}
-			<RawLines text={raw} lines={cap} error={result.code !== 0} />
+			<RawLines text={raw} lines={cap} error />
 		{/if}
 	{:else}
 		{#if docs}

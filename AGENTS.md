@@ -647,7 +647,9 @@ laid out the same way.
   `.run` in Prompt.svelte); the output is the last command's result as one
   section per document (`+N` opens a modal when they do not fit), each
   command as wide as its documents and each document's time on a line under
-  its field and state, cut where the CLI's `info_time` says (da-7xp82). The row's
+  its field and state, cut where the CLI's `info_time` says (da-7xp82). A command's
+  printed text there (a table, `sync status`) is a chunk a document's size, its first lines cut by a `…`
+  that opens the whole in a sheet (`RawChunk.svelte`, da_hrii1g0k); an error keeps its last lines. The row's
   items are centered in the whole input section, and folded a command
   answers in the tab at its far left, «ACTION time field state», up to 80% of
   the bar, a shared action or time said once, the field and state cut first

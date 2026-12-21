@@ -298,119 +298,55 @@ describe('several documents', () => {
 });
 
 describe('a command with no echo', () => {
-	// The LAST lines, as many as the section shows: it is a share of the
-	// page now (da-mwp4m), so it holds four or more, and the lines it cannot
-	// hold are cut from the top, where the oldest rows of a table are.
-	test('a tail shows its own LAST lines, as many as fit', async () => {
-		await desktop(async (app) => {
+	// da_hrii1g0k. vividn, 2026-12-21: «the output chunk takes up the whole output bar, let's keep it
+	// small (like about the size of a normal entry on the output bar), with a ... at the end. If you
+	// click on it, then it expands to show the full thing, like a modal».
+	for (const [name, screen] of [['a phone', PHONE], ['a desktop', DESKTOP]]) test(`on ${name}, printed text is a chunk an entry's size, cut with …, opening the whole in a dialog`, async () => {
+		await withApp(async (app) => {
 			const { page } = app;
 			for (const f of 'abcdefghijkl') assert.equal((await app.run(['occur', f])).code, 0);
+			const height = await barHeight(page);
+			await app.submit('occur coffee');
+			await aDoc(page);
 			await app.submit('tail');
-			await page.locator(`${OUT} .raw p`).first().waitFor();
+			const chunk = page.locator(`${OUT} .chunk`);
+			await chunk.waitFor();
 
-			const printed = (await app.run(['tail'])).stdout.replace(ESC, '').replace(/\n+$/, '').split('\n');
-			// What is drawn whole inside the box that clips the lines, not
-			// what is in the DOM.
-			const visible = await page.locator(`${OUT} .raw`).evaluate((raw) => {
-				const box = raw.getBoundingClientRect();
-				return [...raw.querySelectorAll('p')]
-					.filter((p) => p.getBoundingClientRect().top >= box.top - 0.5 && p.getBoundingClientRect().bottom <= box.bottom + 0.5)
-					.map((p) => p.innerText);
+			const m = await page.locator(`${BAR} .section.output`).evaluate((out) => {
+				const [ok, printed] = [...out.querySelectorAll('.group')].slice(-2);
+				const el = printed.querySelector('.chunk');
+				const style = getComputedStyle(el);
+				return {
+					doc: ok.querySelector('.doc').getBoundingClientRect().height,
+					chunk: el.getBoundingClientRect().height,
+					ok: ok.getBoundingClientRect().width,
+					printed: printed.getBoundingClientRect().width,
+					row: out.getBoundingClientRect().width,
+					cut: el.scrollHeight > el.clientHeight,
+					// The `…` is the clamp's, drawn and never in the text.
+					clamp: style.webkitLineClamp,
+					tag: el.tagName
+				};
 			});
-			assert.ok(visible.length >= 4, `the section showed ${visible.length} lines`);
-			assert.ok(printed.length > visible.length, 'the tail fitted — nothing to prove');
-			assert.deepEqual(visible, printed.slice(-visible.length), 'the bar showed lines that were not the CLI’s last');
+			assert.ok(m.cut, `the tail fitted — nothing to prove: ${JSON.stringify(m)}`);
+			assert.notEqual(m.clamp, 'none');
+			assert.equal(m.tag, 'BUTTON');
+			assert.ok(m.chunk <= m.doc + 0.5, `the chunk is ${m.chunk}px tall beside a document's ${m.doc}px`);
+			assert.ok(m.printed < m.row / 2, `the chunk's group is ${m.printed}px of the row's ${m.row}px`);
+			assert.equal(await barHeight(page), height);
 
-			// What it cut is one tap away, at the bar's own control — the
-			// area itself offers none any more (da-bhvy).
-			assert.equal(await page.locator(`${BAR} .expand`).count(), 0);
-			assert.deepEqual(app.errors, []);
-		});
-	});
-
-	// Each raw line against the box that clips it (da-3d1ro): its line boxes
-	// up and down, its words across, wherever it wrapped. Not its text up and
-	// down: the font's content area stands past a line of this line-height.
-	// Words and not spaces: the space a line wraps at hangs past the box's
-	// edge, and nothing of it is drawn (da_1gl60w6z).
-	const inBox = (raw) => {
-		const box = raw.getBoundingClientRect();
-		const range = document.createRange();
-		return [...raw.querySelectorAll('p')].map((p) => {
-			range.selectNodeContents(p);
-			const lineRects = [...range.getClientRects()];
-			const rects = [];
-			const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
-			for (let node = walk.nextNode(); node; node = walk.nextNode())
-				for (const word of node.data.matchAll(/\S+/g)) {
-					const r = document.createRange();
-					r.setStart(node, word.index);
-					r.setEnd(node, word.index + word[0].length);
-					rects.push(...r.getClientRects());
-				}
-			const { top, bottom } = p.getBoundingClientRect();
-			return {
-				text: p.textContent,
-				lines: new Set(lineRects.map((r) => Math.round(r.top))).size,
-				start: top >= box.top - 0.5,
-				end: bottom <= box.bottom + 0.5,
-				across: rects.every((r) => r.left >= box.left - 0.5 && r.right <= box.right + 0.5)
-			};
-		});
-	};
-
-	test('a line too long for a phone wraps and is whole, in the frame it had (da-3d1ro)', async () => {
-		await withApp(async (app) => {
-			const { page } = app;
-			for (const f of 'abcdefghijkl') assert.equal((await app.run(['occur', f])).code, 0);
-			const height = await barHeight(page);
-			await app.submit('check');
-			await page.locator(`${OUT} .raw p`).first().waitFor();
-
-			// What that run printed: a second `check` says something else.
+			// A click opens the whole, Escape closes it, and focus is back on the chunk.
 			const { result } = await page.evaluate(() => window.datum.bar.last());
-			const [line, ...more] = await page.locator(`${OUT} .raw`).evaluate(inBox);
-			assert.deepEqual(more, []);
-			assert.equal(line.text, result.stdout.replace(ESC, '').trim());
-			assert.ok(line.lines >= 2, `${line.text.length} characters took ${line.lines} line(s): nothing to prove`);
-			assert.ok(line.start && line.end && line.across, `a piece of the line lies outside its box: ${JSON.stringify(line)}`);
-			assert.equal(await barHeight(page), height);
+			await chunk.click();
+			const dialog = page.getByRole('dialog');
+			await dialog.waitFor();
+			const whole = (await dialog.locator('pre').innerText()).trim();
+			assert.equal(whole, result.stdout.replace(ESC, '').trim());
+			await page.keyboard.press('Escape');
+			await dialog.waitFor({ state: 'detached' });
+			assert.ok(await chunk.evaluate((el) => el === document.activeElement), 'focus did not come back to the chunk');
 			assert.deepEqual(app.errors, []);
-		}, PHONE);
-	});
-
-	test('one line that does not fit even wrapped keeps its start, in the frame it had (da-3d1ro)', async () => {
-		// The first iPhone SE's viewport, Safari's bars taken off: there `check`'s
-		// one line, its own checkers alone since `sync check` took sync's
-		// (da-pxxbs), wraps past the lines the output section has.
-		await withApp(async (app) => {
-			const { page } = app;
-			const height = await barHeight(page);
-			await app.submit('check');
-			await page.locator(`${OUT} .raw p`).first().waitFor();
-
-			const [line] = await page.locator(`${OUT} .raw`).evaluate(inBox);
-			assert.ok(!line.end, 'the line fitted: nothing to prove');
-			assert.ok(line.start, 'the verdict at the start of the line was cut');
-			assert.equal(await barHeight(page), height);
-			assert.deepEqual(app.errors, []);
-		}, { ...PHONE, viewport: { width: 320, height: 460 } });
-	});
-
-	test('lines that do not fit even wrapped are cut from the top, in the frame they had (da-3d1ro)', async () => {
-		await withApp(async (app) => {
-			const { page } = app;
-			for (const f of 'abcdefghijkl') assert.equal((await app.run(['occur', f])).code, 0);
-			const height = await barHeight(page);
-			await app.submit('tail');
-			await page.locator(`${OUT} .raw p`).first().waitFor();
-
-			const lines = await page.locator(`${OUT} .raw`).evaluate(inBox);
-			assert.ok(!lines[0].start, 'the tail fitted: nothing to prove');
-			assert.ok(lines.at(-1).start && lines.at(-1).end, 'the newest row is not whole');
-			assert.equal(await barHeight(page), height);
-			assert.deepEqual(app.errors, []);
-		}, PHONE);
+		}, screen);
 	});
 
 	test('an error is marked, and shown from stderr', async () => {
@@ -516,11 +452,12 @@ describe('a command with no echo', () => {
 
 			await app.declare('water');
 			await app.submit('occur water');
-			await page.locator(`${OUT} .raw p`).first().waitFor();
+			const chunk = page.locator(`${OUT} .chunk`);
+			await chunk.waitFor();
 			assert.equal(await page.locator(DOC).count(), 0, 'a document was drawn from no document');
-			const shown = await page.locator(`${OUT} .raw p`).allInnerTexts();
-			assert.match(shown[0].replace(ESC, ''), /^MOMENT /);
-			assert.ok(shown.some((l) => l.includes('water')), shown.join(' | '));
+			const shown = await chunk.textContent();
+			assert.match(shown.replace(ESC, ''), /^MOMENT /);
+			assert.ok(shown.includes('water'), shown);
 			assert.deepEqual(app.errors, []);
 		}, DESKTOP);
 	});
