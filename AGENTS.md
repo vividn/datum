@@ -1247,6 +1247,11 @@ file under `crates/` or the map is missing or stale; the job log names each
 test or the reason. Staging runs the full workspace, and that is the safety
 net for what a scoped run cannot reach.
 
+CI's compile cache (sccache), cargo registry and pnpm store are read-only to every job, push or PR: a
+writer outside the runners fills them from staging and main tips, and no job ever holds a key that
+writes (`scripts/ci-cache.sh`, da_3ix3uldz). A cargo step added to ci.yml hits only what that script's
+`build` compiles too.
+
 A PR's web tests are the NARROW rule's (da-6akb0qt1; vividn, 2026-12-10: «staging can catch the full run a lot more
 gracefully»): the test files it adds or edits (0 hops), those naming a changed `web/src/` or `tests/support/` file
 by an import or a path (1 hop) or naming a module that imports it (2 hops; vividn, 2026-12-10, two of twelve

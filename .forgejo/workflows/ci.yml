@@ -513,6 +513,17 @@ jobs:
           exec 9>"$HOME/.cargo/.ci-install.lock" && flock 9
           scripts/install-nextest.sh
 
+      # The shared cache, which only a writer outside the runners fills from
+      # staging and main tips; every job reads it with no key that writes
+      # (scripts/ci-cache.sh, da_3ix3uldz).
+      - name: The shared cache, read-only (sccache, cargo registry)
+        # a cache that fails must not fail the gate
+        continue-on-error: true
+        run: |
+          exec 9>"$HOME/.cargo/.ci-install.lock" && flock 9
+          scripts/ci-cache.sh cargo-registry
+          scripts/ci-cache.sh sccache
+
       # A PR runs only the Rust tests its change can reach (da-fnt3v): those
       # whose coverage, in the `testmap` branch's map of a staging commit
       # (testmap.yml), holds a function around a changed line, every test it
@@ -576,6 +587,12 @@ jobs:
 
       - name: cargo xtask check lint (the honesty gates, da-8y2q.7)
         run: cargo run --locked -q -p xtask -- check lint
+
+      - name: sccache's hits and misses
+        if: always() && env.RUSTC_WRAPPER == 'sccache'
+        # a cache that fails must not fail the gate
+        continue-on-error: true
+        run: sccache --show-stats
 
       # Fail-before, a report and never a red (da_flrfm50p): the Rust tests this PR
       # adds or changes, run on its parent, the base the gate chose, once this
@@ -653,11 +670,28 @@ jobs:
           rustup target add wasm32-wasip1
           rustc --version && cargo --version
 
+      # The shared cache, which only a writer outside the runners fills from
+      # staging and main tips; every job reads it with no key that writes
+      # (scripts/ci-cache.sh, da_3ix3uldz).
+      - name: The shared cache, read-only (sccache, cargo registry)
+        # a cache that fails must not fail the gate
+        continue-on-error: true
+        run: |
+          exec 9>"$HOME/.cargo/.ci-install.lock" && flock 9
+          scripts/ci-cache.sh cargo-registry
+          scripts/ci-cache.sh sccache
+
       # The native datum the fixture capture, the version check and the sync
       # tests run (web/tests/support/sync.mjs), which the cargo job builds on
       # a ship of its own.
       - name: cargo build -p datum-cli
         run: /usr/bin/time -v cargo build --locked -p datum-cli
+
+      - name: sccache's hits and misses
+        if: always() && env.RUSTC_WRAPPER == 'sccache'
+        # a cache that fails must not fail the gate
+        continue-on-error: true
+        run: sccache --show-stats
 
       # node 24 for the two capture scripts and the web suite: node 22's
       # `run()` cuts a whole FILE at test.mjs's 300 s budget, node 24's each
@@ -737,6 +771,12 @@ jobs:
         if: ${{ env.WEB == '1' }}
         with:
           package_json_file: web/package.json
+
+      - name: The pnpm store from the shared cache, read-only
+        if: ${{ steps.pnpm.outcome == 'success' }}
+        # a cache that fails must not fail the gate
+        continue-on-error: true
+        run: scripts/ci-cache.sh pnpm-store "$(cd web && pnpm store path)"
 
       - name: pnpm install
         id: install
