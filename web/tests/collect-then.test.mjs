@@ -139,7 +139,8 @@ describe('collect at a selected time', () => {
 			const commands = () => page.locator('.prompt-bar #bar-commands [data-command]').evaluateAll((bs) => bs.map((b) => b.dataset.command));
 			const kinds = () => page.evaluate(() => window.datum.bar.pills().map((p) => p.kind).sort());
 			const palette = async () => {
-				await page.evaluate(() => window.datum.bar.commands(true));
+				const toggle = page.locator('.prompt-bar button.prompt');
+				if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
 				await lead.waitFor();
 			};
 

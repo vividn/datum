@@ -346,8 +346,8 @@ describe('a fresh phone', () => {
 			await pickOption(page, 'bar', 'a tap', 'opens and chooses, 2-click');
 			await app.reload();
 			await fieldsBar(page).locator('[data-field="coffee"]').click();
-			// Its pill opens no palette over the closed output (da_u6ng35af), and the `❯` opens the output (da_zyy0ghv5).
-			await page.evaluate(() => window.datum.bar.commands(true));
+			// Its pill opens no palette over the closed output (da_u6ng35af): the `❯` does.
+			await page.locator('.prompt-bar button.prompt').click();
 			await page.locator('#bar-commands [data-command="moment"]').click();
 			await until(() => app.entries(5), (es) => es.some((e) => e.field === 'coffee'));
 			await app.idle();

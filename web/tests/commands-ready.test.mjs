@@ -159,8 +159,8 @@ for (const [device, options] of [
 				assert.equal((await app.runLine(SEED[0])).code, 0);
 				await app.reload();
 				await load(page, [field('coffee')]);
-				// The pill opens no palette over the closed output (da_u6ng35af), and the `❯` opens the output (da_zyy0ghv5).
-				await page.evaluate(() => window.datum.bar.commands(true));
+				// The pill opens no palette over the closed output (da_u6ng35af): the `❯` does.
+				await page.locator('.prompt-bar button.prompt').click();
 				const palette = page.locator('.prompt-bar #bar-commands button.lead');
 				await page.waitForFunction(() => document.querySelector('.prompt-bar #bar-commands button.lead')?.dataset.ready === 'true');
 				assert.equal((await palette.textContent()).trim(), 'moment coffee');

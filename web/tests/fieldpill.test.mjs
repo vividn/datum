@@ -701,7 +701,7 @@ describe('what survives a reload', () => {
 			// stay shut (da-lnirx; canary qwen-3-8-2-4t on PR #1283).
 			await frames(page);
 			assert.equal(await page.locator('#bar-commands').count(), 0, 'a restored pill opened the commands');
-			assert.equal(await page.evaluate(() => window.datum.bar.commands()), false);
+			assert.equal(await page.locator('.prompt-bar button.prompt').getAttribute('aria-expanded'), 'false');
 			assert.deepEqual(app.errors, []);
 		});
 	});
@@ -997,7 +997,7 @@ describe('a field pill under a selected hid is context', () => {
 			const { page } = app;
 			await pillThenSelect(app);
 			await page.locator(BOX).focus();
-			assert.equal(await page.evaluate(() => window.datum.bar.commands()), false, 'a pill opened the commands beside the pane');
+			assert.equal(await page.locator('.prompt-bar button.prompt').getAttribute('aria-expanded'), 'false', 'a pill opened the commands beside the pane');
 
 			await page.keyboard.press('Escape');
 			await fieldPill(page).waitFor({ state: 'detached' });

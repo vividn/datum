@@ -105,8 +105,9 @@ export async function fieldNamed(page) {
  * where the setup modal leaves the bar live (da-njt0f).
  */
 export async function openPalette(page) {
-	// By its store, not what is drawn: one still sliding away after a run is there, and closed.
-	await page.evaluate(() => window.datum.bar.commands(true));
+	// By the ❯'s state, not the palette's: one still sliding away after a run is there, and closed.
+	const shut = page.locator('.prompt-bar button[aria-controls="bar-commands"][aria-expanded="false"]');
+	if (await shut.count()) await shut.click();
 	const bar = page.locator('#bar-commands');
 	await bar.waitFor();
 	return bar;

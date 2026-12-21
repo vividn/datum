@@ -483,11 +483,11 @@ export const dropHids = (gone: string[]): void => {
 };
 
 /**
- * The command widget slid up over the output section (da-xw655), opened by
- * a pill added and by the setup form's commands (below); the `❯` opens the
- * output instead (da_zyy0ghv5). It closes on Escape, on a run
- * (`pressWithPills`), on a choice that fills the line (CommandPane) and
- * with the output when the `❯` shuts it (Prompt.svelte).
+ * The command widget slid up over the output section (da-xw655), opened
+ * and closed by the `❯` (Prompt.svelte). vividn, 2026-10-27: «the ❯ become
+ * a button … When it is clicked … the command widget slides up overtop the
+ * output section»; it closes on the `❯` again, on Escape, on a run
+ * (`pressWithPills`) and on a choice that fills the line (CommandPane).
  */
 export const commandsOpen = writable(false);
 
@@ -506,7 +506,7 @@ export const setupCommands = writable<{ commands: SetupCommand[]; undo: SetupCom
 // In bar.ts beside the palette, not in #lib/fieldWidget.ts, so neither is read before it is made.
 // The palette is open while they are on screen, on a phone tab as on a desktop sheet (da-prs2l), vividn,
 // 2026-11-17: «The command pallette should always be open when you are in the manual setup screen». They
-// coming opens it; nothing closes it while they stand (a run, a tap, Escape, the `❯` shutting the output: each is opened again);
+// coming opens it; nothing closes it while they stand (a run, a tap, Escape, the `❯`: each is opened again);
 // their going closes it. A form re-publishing its commands goes through null and back in one effect, so
 // the close waits a microtask to see that they are gone for good.
 let onScreen = false;
@@ -531,7 +531,7 @@ commandsOpen.subscribe((open) => {
 // place (the time cursor moved, a selection grown) is not added, and the
 // locked pills a load brings back are what the pills start as. Not where the
 // root tab in front shows a command pane of its own (da_0flbontc): it lists
-// them already. Nor while the
+// them already, and the `❯` still opens the palette by hand. Nor while the
 // output is closed (da_u6ng35af): the palette is going (vividn, 2026-12-15),
 // and over a closed output it would cover the page's foot, collect's lanes.
 const commandPane = (c: Widget | Split | undefined): boolean =>

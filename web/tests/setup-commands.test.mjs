@@ -189,7 +189,7 @@ describe('setup on a desktop: the bar stays live beside its modal', () => {
 					throw e;
 				});
 			// And the palette it opened goes with it.
-			await page.waitForFunction(() => !window.datum.bar.commands());
+			await page.locator('.prompt-bar button[aria-controls="bar-commands"][aria-expanded="false"]').waitFor();
 			assert.deepEqual(app.errors, []);
 		});
 	});
@@ -224,7 +224,7 @@ describe('setup on a desktop: the bar stays live beside its modal', () => {
 			// Closed by its ×, the palette it opened goes with it.
 			await sheet(page, 'fieldlist').locator('.sheet-head button.close').click();
 			await sheet(page, 'fieldlist').waitFor({ state: 'detached' });
-			await page.waitForFunction(() => !window.datum.bar.commands());
+			await page.locator('.prompt-bar button[aria-controls="bar-commands"][aria-expanded="false"]').waitFor();
 			assert.deepEqual(app.errors, []);
 		});
 	});
@@ -249,8 +249,8 @@ describe('setup on a desktop: the bar stays live beside its modal', () => {
 // setting up (like db back restore, etc)». On a phone, a device's first visit, its setup tab.
 describe('the palette while a setup form is in front', () => {
 	const FRESH = { ...PHONE, home: null };
-	/** Whether the palette is open. */
-	const isOpen = (page) => page.evaluate(() => window.datum.bar.commands());
+	/** The ❯, which says whether the palette is open. */
+	const toggle = (page) => page.locator('.prompt-bar button[aria-controls="bar-commands"]');
 	/** Every button the palette draws, by what it is: a setup command, a command, a menu. */
 	const listed = (page) =>
 		page
@@ -269,7 +269,7 @@ describe('the palette while a setup form is in front', () => {
 			const { page } = app;
 			await configure(page, 'medication');
 			await page.locator(SETUP()).waitFor();
-			assert.equal(await isOpen(page), true);
+			assert.equal(await toggle(page).getAttribute('aria-expanded'), 'true');
 			assert.equal((await listed(page))[0], 'start tracking');
 			assert.deepEqual(app.errors, []);
 		}, FRESH);
@@ -294,10 +294,10 @@ describe('the palette while a setup form is in front', () => {
 			await page.locator(`${FIELD_FORM} [data-tab="data"]`).click();
 			await page.locator(`${FIELD_FORM} [data-tab="basics"]`).click();
 			await app.idle();
-			assert.equal(await isOpen(page), true, 'a tap on the form closed it');
+			assert.equal(await toggle(page).getAttribute('aria-expanded'), 'true', 'a tap on the form closed it');
 			await page.locator(SETUP()).waitFor();
 			await rootTab(page, 'collect').click();
-			await until(() => isOpen(page), (open) => open === false);
+			await until(() => toggle(page).getAttribute('aria-expanded'), (open) => open === 'false');
 			assert.deepEqual(app.errors, []);
 		}, FRESH);
 	});

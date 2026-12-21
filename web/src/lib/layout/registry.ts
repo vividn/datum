@@ -589,7 +589,7 @@ With pills on the bar, only the commands that can take them are shown. A command
 
 Hold a command for its flags: back, help, then -t, -d, -y, -q and the rest, each added to the line by a tap. Escape steps back, out of the flags and then the group.
 
-A pill put on the bar opens these same buttons, one row, over the bar's output.`,
+The ❯ on the bar opens these same buttons, one row, over the bar.`,
 		tour: [
 			{ at: WHOLE, say: 'Every datum command, a round button each: tap one to run it, or to start writing it on the bar.' },
 			{ at: '.undo', say: 'undo takes back the last command; the small ↷ joined to it is redo.' },

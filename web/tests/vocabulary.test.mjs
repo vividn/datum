@@ -73,12 +73,12 @@ test('a fresh datum.day, its commands and its tutorial say no old word', async (
 			// The commands, and their write submenu, where the log commands are: on collect, as Sync's are sync's.
 			await tabs(page).and(page.locator('[data-layout="collect"]')).click();
 			const bar = page.locator('.prompt-bar');
-			await page.evaluate(() => window.datum.bar.commands(true));
+			await bar.locator('button.prompt').click();
 			await bar.locator('button[data-menu="write"]').click();
 			const written = await bar.locator('#bar-commands button[data-command]').evaluateAll((buttons) => buttons.map((b) => b.dataset.command));
 			assert.deepEqual(written.slice(0, 7), ['moment', 'on', 'off', 'change', 'record', 'allday', 'remark'], 'the write submenu leads with the log commands');
 			found.push(...(await oldWords(page, 'commands')));
-			await page.evaluate(() => window.datum.bar.commands(false));
+			await bar.locator('button.prompt').click();
 
 			await tabs(page).and(page.locator('[data-layout="welcome"]')).click();
 			await Promise.all([page.waitForURL((url) => url.searchParams.get('db') === 'tutorial'), page.getByRole('button', { name: 'Tutorial', exact: true }).click()]);

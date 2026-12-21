@@ -815,7 +815,8 @@ describe('a field opened in collect', () => {
 				assert.equal(await STATE(page, 'bad').getAttribute('data-act'), 'arm', 'a tap while gathering still says it runs');
 				await app.idle();
 				assert.deepEqual(await writes(seen), [], 'a tap while gathering logged');
-				await page.evaluate(() => window.datum.bar.commands(true));
+				const toggle = page.locator('.prompt-bar button.prompt');
+				if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
 				const lead = page.locator('.prompt-bar #bar-commands button.lead');
 				await until(() => lead.getAttribute('data-ready'), (r) => r === 'true');
 				await lead.click();
