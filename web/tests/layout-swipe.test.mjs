@@ -212,6 +212,31 @@ describe('the swipe strip', () => {
 		);
 	});
 
+	// vividn, 2026-12-21: «on firefox pwa … (maybe because it is significantly zoomed out), it is really easy to
+	// accidentally open the ouput bar when swiping between tabs on the rough patch» (da_2q12legr). Zoomed out, a
+	// thumb's first wobble is many CSS px: here it goes 12px up before it goes across, inside the rough patch.
+	test('zoomed out, a swipe across the output tab that wobbles up first moves the root tab and leaves the output shut', async () => {
+		await withApp(
+			async ({ page, submit }) => {
+				await submit('occur coffee');
+				const handle = await closeBar(page);
+				const [strip, tab] = await Promise.all([box(page, STRIP), handle.boundingBox()]);
+				const [x, y] = [tab.x + tab.width - 10, strip.y + strip.height - 4];
+				const cdp = await page.context().newCDPSession(page);
+				const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+				await touch('touchStart', [{ x, y }]);
+				for (const [dx, dy] of [[-2, -6], [-4, -12], [-10, -13], [-40, -13], [-90, -14], [-150, -14], [-200, -15]])
+					await touch('touchMove', [{ x: x + dx, y: y + dy }]);
+				await touch('touchEnd', []);
+				await cdp.detach();
+				await until(() => shown(page), (name) => name === 'tail');
+				await rested(page, page.locator('.prompt-bar'));
+				assert.equal(await page.getByRole('button', { name: 'show the output' }).count(), 1, 'the swipe opened the output');
+			},
+			{ device: { ...PHONE.device, deviceScaleFactor: 0.5 }, prepare: twoLayouts }
+		);
+	});
+
 	test('the output tab grew with the strip, and its word still fits in it', async () => {
 		await withApp(
 			async ({ page, submit }) => {

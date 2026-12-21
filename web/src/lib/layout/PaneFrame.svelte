@@ -846,6 +846,9 @@
 		}
 		if (was.state === 'pending') {
 			if (Math.max(Math.abs(along), Math.abs(across)) < COMMIT_PX) return;
+			// In the reach, up or down is the output's only once it has left the rough patch's height: a page zoomed out
+			// makes a thumb's first wobble many CSS px, which opened the output on a swipe across (da_2q12legr).
+			if (was.reach && Math.abs(across) >= Math.abs(along) && Math.abs(across) < (stripEl?.offsetHeight ?? 0)) return;
 			// A widget that has already taken the move for a gesture of its
 			// own — a day strip's scrub or range at the whole day, which is
 			// at both ends — keeps it (da-xg1vi, da-w6yft).
