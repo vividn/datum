@@ -99,3 +99,33 @@ for (const [name, engine] of [['chromium', {}], ['Firefox', FIREFOX]])
 			await own.stop();
 		}
 	});
+
+// da_cnxxgkab: vividn's copy stalled in round 0, its `sync handshake` unrun for 300 s. A session's run
+// waited behind the panes, and panes that ask again as fast as they are drawn (a big history, a phone)
+// never let the queue drain. Here four of them ask without end, each argv new so no answer is kept.
+test('Firefox: a session goes on while the panes keep asking', { skip: noFirefox }, async () => {
+	const native = await nativeCopy(relay);
+	try {
+		assert.equal((await native.run(['db', 'restore', '-', '--merge', '--yes'], backup(300))).code, 0);
+		await withWallClock(
+			async (app) => {
+				assert.equal((await pairWith(app, native)).verified, true);
+				await app.page.evaluate(() => {
+					window.asking = true;
+					for (let i = 0, n = 0; i < 4; i++)
+						(async () => {
+							// run.ts's `run(argv, stdin, onStderr, key, stage, env, pane)`: a pane's refresh, keyed.
+							while (window.asking) await window.datum.runQuiet(['tail', 'tea', '--json', '-n', String(10 + (n++ % 50))], undefined, undefined, `asks:${i}`, undefined, undefined, true);
+						})();
+				});
+				native.spawn(['sync', 'run']);
+				await native.run(['occur', 'tea', '-y', '-t', '0800']);
+				await until(() => countOf(app, 'tea'), (n) => n === 101, 60_000);
+				await app.page.evaluate(() => (window.asking = false));
+			},
+			{ prepare: relayed(relay), ...FIREFOX }
+		);
+	} finally {
+		await native.close();
+	}
+});

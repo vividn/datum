@@ -216,8 +216,10 @@ interface Job {
 	key?: string;
 	/** A pane's refresh: behind every other job, cheapest first. */
 	pane: boolean;
-	/** A sync session's run: behind the panes too, and ahead of them while the page is hidden. */
+	/** A sync session's run: behind the panes too, and ahead of them while the page is hidden or once it has waited `SESSION_WAITS_MS`. */
 	session: boolean;
+	/** When it was queued, on `performance.now()`. */
+	queued: number;
 	/** The command word, what the job's cost is measured under. */
 	word: string;
 	/** Never rejects: a failed job's rejection is handed to its caller. */
@@ -252,7 +254,17 @@ const cost = new Map<string, number>();
  * asked for dimmed until it ended. So each round lets the panes draw what it
  * brought, and what the reader asks goes before the next.
  */
-const rank = (job: Job) => (job.session ? (hidden ? -0.5 : Infinity) : job.pane ? (cost.get(job.word) ?? 0) : -1);
+const rank = (job: Job) =>
+	job.session ? (hidden || performance.now() - job.queued >= SESSION_WAITS_MS ? -0.5 : Infinity) : job.pane ? (cost.get(job.word) ?? 0) : -1;
+
+/**
+ * How long a session's run waits behind the panes (da_cnxxgkab): panes that
+ * ask again as fast as they are drawn, a big history on a phone, never let the
+ * queue drain, and a session's handshake waited out its 300 s in round 0. One
+ * that has waited this long goes next after the commands typed or pressed, once
+ * the job running has ended: nothing is cut short.
+ */
+const SESSION_WAITS_MS = 1000;
 
 /**
  * Whether the page is hidden (da-tavhb). A phone's reader taps and leaves
@@ -302,7 +314,7 @@ function enqueue<T>(job: () => Promise<T>, argv: string[] = [], pane = false, ke
 	return new Promise<T | null>((resolve, reject) => {
 		const stale = key === undefined ? -1 : jobs.findIndex((waiting) => waiting.key === key);
 		if (stale >= 0) jobs.splice(stale, 1)[0].drop();
-		jobs.push({ key, pane, session, word: wordOf(argv), drop: () => resolve(null), start: () => job().then(resolve, reject) });
+		jobs.push({ key, pane, session, queued: performance.now(), word: wordOf(argv), drop: () => resolve(null), start: () => job().then(resolve, reject) });
 		void pump();
 	});
 }
@@ -831,7 +843,7 @@ export function onBlocked(listener: (waited: number | null) => void): void {
  * `null` if a newer command with the same `key` superseded it first.
  * `pane`: a pane's refresh, which waits behind every other command;
  * `session`: a sync session's run, which waits behind the panes too, and
- * ahead of them while the page is hidden (`setHidden`).
+ * ahead of them while the page is hidden (`setHidden`) or once it has waited a second.
  */
 export function runCli(
 	argv: string[],
