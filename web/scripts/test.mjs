@@ -19,9 +19,9 @@
 // which reading the load left at one file for hours (da-9az39).
 //
 // `--shard N/M` (or `DATUM_TEST_SHARD=N/M`, so a workflow can choose it
-// without touching the command line) runs a quarter — or a third, or an
-// M-th — of the files instead of all of them; see `shard.mjs`. The files it
-// took are printed before it runs them. No flag is every file, as before.
+// without touching the command line) runs an M-th of the selected files by
+// time instead of all of them; see `shard.mjs`. Every shard's files are
+// printed before it runs. No flag is every file, as before.
 //
 // LONGEST FIRST (da-gqwh2). With files running side by side, a slow file that
 // starts last sets the run's tail alone, so the files start in the order of
@@ -133,12 +133,12 @@
 import { availableParallelism, constants, cpus, loadavg, tmpdir, totalmem } from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { run } from 'node:test';
 import { spec as Spec, tap } from 'node:test/reporters';
 import { claim, filesAtOnce } from './concurrency.mjs';
-import { parseShard, shardFiles } from './shard.mjs';
+import { deal, debugFile, parseShard, shardFiles, testFiles } from './shard.mjs';
 import { noLevers } from './levers.mjs';
 
 // NO TEST RUNS AGAINST A PRODUCTION BUILD (da_1tt0reyh): the one `vite preview`
@@ -231,11 +231,8 @@ if (Number(process.versions.node.split('.')[0]) < 24)
 
 // The same set the old `tests/**/*.test.mjs` glob matched, listed here so the
 // shard can be taken from it — and so the run SAYS what it ran.
-const listed = readdirSync('tests', { recursive: true, encoding: 'utf8' })
-	.filter((f) => f.endsWith('.test.mjs'))
-	.map((f) => `tests/${f}`)
-	.sort();
-const debug = (f) => /^tests\/debug[^/]*\.test\.mjs$/.test(f);
+const listed = testFiles();
+const debug = debugFile;
 const skipDebug = process.env.CI && process.env.DATUM_TEST_DEBUG !== '1';
 const all = skipDebug ? listed.filter((f) => !debug(f)) : listed;
 if (skipDebug) console.log(`test: skipped under CI (DEBUG widgets): ${listed.filter(debug).join(' ')}`);
@@ -250,8 +247,9 @@ const onlyList = process.env.DATUM_TEST_ONLY;
 // Not passed on: a run a test starts (test-runner.test.mjs) takes its own files.
 delete process.env.DATUM_TEST_ONLY;
 const only = onlyList && new Set(readFileSync(onlyList, 'utf8').split('\n').filter(Boolean));
-const files = shardFiles(all, shard).filter((f) => !only || only.has(f)).sort((a, b) => (known[b] ?? Infinity) - (known[a] ?? Infinity) || a.localeCompare(b));
-if (only) console.log(`test: ${files.length} of ${all.length} files, the ones this change reaches (${onlyList})`);
+const selected = all.filter((f) => !only || only.has(f));
+const files = shardFiles(selected, shard, known);
+if (only) console.log(`test: ${selected.length} of ${all.length} files, the ones this change reaches (${onlyList})`);
 if (process.env.DATUM_TEST_COVERAGE) {
 	// Absolute, for the processes a test spawns somewhere else.
 	process.env.DATUM_TEST_COVERAGE = resolve(process.env.DATUM_TEST_COVERAGE);
@@ -260,8 +258,11 @@ if (process.env.DATUM_TEST_COVERAGE) {
 	console.log(`test: recording what each file executes into ${process.env.DATUM_TEST_COVERAGE}`);
 }
 if (shard) {
-	console.log(`test: shard ${shard.n}/${shard.total} — ${files.length} of ${all.length} files:`);
-	for (const f of files) console.log(`  ${f}`);
+	// Every shard's hand, so each leg's log shows the whole split (da_3a27yrr8).
+	deal(selected, shard.total, known).forEach((h, i) => {
+		console.log(`test: shard ${i + 1}/${shard.total}${i + 1 === shard.n ? ' (this run)' : ''} — ${h.files.length} of ${selected.length} files, ${Math.round(h.seconds)} s by durations.json:`);
+		for (const f of h.files) console.log(`  ${f}`);
+	});
 }
 
 const before = cpuStat();

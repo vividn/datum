@@ -7,7 +7,7 @@
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { claim, filesAtOnce } from '../scripts/concurrency.mjs';
-import { parseShard, shardFiles } from '../scripts/shard.mjs';
+import { deal, LEG_SECONDS, parseShard, shardFiles, shardList } from '../scripts/shard.mjs';
 
 describe('filesAtOnce', () => {
 	test('an idle box gets the cap, or its cores if it has fewer', () => {
@@ -103,39 +103,74 @@ describe('claim', () => {
 });
 
 // Which files a run takes — the other half of `pnpm test`'s arithmetic. The
-// invariant the CI matrix rests on: the M shards, concatenated, are the suite
-// exactly once (da-buqa).
+// invariant the CI matrix rests on: the M shards, together, are the selection
+// exactly once, dealt by time (da-buqa, da_3a27yrr8).
 
 describe('shardFiles', () => {
 	const files = Array.from({ length: 60 }, (_, i) => `tests/f${i}.test.mjs`);
+	const durations = Object.fromEntries(files.map((f, i) => [f, (i * 37) % 200]));
 
-	test('no shard is every file', () => {
-		assert.deepEqual(shardFiles(files, undefined), files);
+	test('no shard is every file, in the order it runs', () => {
+		assert.deepEqual(shardFiles(files, undefined, durations), deal(files, 1, durations)[0].files);
+		assert.deepEqual(shardFiles(files, undefined, durations).sort(), [...files].sort());
 	});
 
-	test('shard N/M takes index % M === N - 1', () => {
-		assert.deepEqual(shardFiles(files, { n: 1, total: 4 }).slice(0, 3), [
-			'tests/f0.test.mjs',
-			'tests/f4.test.mjs',
-			'tests/f8.test.mjs'
-		]);
-		assert.deepEqual(shardFiles(files, { n: 4, total: 4 })[0], 'tests/f3.test.mjs');
-	});
-
-	test('the four shards are the suite, once, and are within one of each other', () => {
-		const shards = [1, 2, 3, 4].map((n) => shardFiles(files, { n, total: 4 }));
-		assert.deepEqual(shards.flat().sort(), [...files].sort());
+	test('longest first, each to the shard with the least so far, the lower on a tie', () => {
+		const d = { a: 10, b: 7, c: 5, d: 4 };
 		assert.deepEqual(
-			shards.map((s) => s.length),
-			[15, 15, 15, 15]
+			deal(['d', 'c', 'b', 'a'], 2, d),
+			[
+				{ files: ['a', 'd'], seconds: 14 },
+				{ files: ['b', 'c'], seconds: 12 }
+			]
 		);
 	});
 
+	test('a file with no duration goes first, weighed at the median, ties by path', () => {
+		const d = { a: 1, b: 9, c: 5 };
+		assert.deepEqual(deal(['z', 'y', 'a', 'b'], 2, d), [
+			{ files: ['y', 'b'], seconds: 14 },
+			{ files: ['z', 'a'], seconds: 6 }
+		]);
+	});
+
+	test('the shards are the selection, once, balanced within the longest file, whatever its order', () => {
+		const selected = files.filter((_, i) => i % 3);
+		const hands = deal(selected, 2, durations);
+		assert.deepEqual(hands.flatMap((h) => h.files).sort(), [...selected].sort());
+		assert.ok(Math.abs(hands[0].seconds - hands[1].seconds) <= Math.max(...selected.map((f) => durations[f])));
+		assert.deepEqual(deal([...selected].reverse(), 2, durations), hands);
+		assert.deepEqual([1, 2].map((n) => shardFiles(selected, { n, total: 2 }, durations)), hands.map((h) => h.files));
+	});
+
 	test('more shards than files leaves the tail empty, and loses nothing', () => {
-		const three = ['a', 'b', 'c'];
-		const shards = [1, 2, 3, 4].map((n) => shardFiles(three, { n, total: 4 }));
-		assert.deepEqual(shards.flat().sort(), three);
+		const shards = [1, 2, 3, 4].map((n) => shardFiles(['a', 'b', 'c'], { n, total: 4 }, {}));
+		assert.deepEqual(shards.flat().sort(), ['a', 'b', 'c']);
 		assert.deepEqual(shards[3], []);
+	});
+});
+
+describe('shardList', () => {
+	const named = (n) => Array.from({ length: n }, (_, i) => `f${i}`);
+	const at = (secs, fs) => Object.fromEntries(fs.map((f) => [f, secs]));
+
+	test('a leg for each LEG_SECONDS of the selection at its concurrency, rounded up', () => {
+		const fs = named(10);
+		assert.deepEqual(shardList(fs, at((LEG_SECONDS * 4) / 10, fs), 4), ['1/1']);
+		assert.deepEqual(shardList(fs, at((LEG_SECONDS * 4) / 10 + 1, fs), 4), ['1/2', '2/2']);
+		assert.deepEqual(shardList(fs, at((LEG_SECONDS * 8 * 3) / 10, fs), 8), ['1/3', '2/3', '3/3']);
+	});
+
+	test('the whole suite: four legs at a PR ship of 4, two at staging of 8', () => {
+		const fs = named(346);
+		const d = at(13169 / 346, fs);
+		assert.deepEqual(shardList(fs, d, 4), ['1/4', '2/4', '3/4', '4/4']);
+		assert.deepEqual(shardList(fs, d, 8), ['1/2', '2/2']);
+	});
+
+	test('one leg for nothing, and never more than four', () => {
+		assert.deepEqual(shardList([], {}, 4), ['1/1']);
+		assert.deepEqual(shardList(['a'], { a: 1e6 }, 1), ['1/4', '2/4', '3/4', '4/4']);
 	});
 });
 

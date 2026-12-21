@@ -355,11 +355,11 @@ writing it down.
 
 20. **A test file is the unit of a run.** Each file gets its own Chromium and its own
     `before(startApp)`, so files are what CI splits across runners: `web/scripts/test.mjs
-    --shard N/M` (or `DATUM_TEST_SHARD=N/M`) takes the sorted `tests/*.test.mjs` by
-    `index % M === N - 1` and prints what it took, and GitHub's Web job runs four of those
-    (da-buqa — 60 files at ~26 minutes had outgrown one 4-core runner's 30-minute cap, so main
-    was red-or-canceled for a day and every push deployed blind). Two things follow: **no file
-    may depend on another file having run** — shard 3 does not see shard 1's database — and a
+    --shard N/M` (or `DATUM_TEST_SHARD=N/M`) deals the selected `tests/*.test.mjs` into M
+    shards by `durations.json`, longest first, each to the shard with the least time so far, and
+    prints every shard's files; CI's web job runs as many as the gate counts by the same times,
+    up to four, a ship each (da-buqa, da_3a27yrr8). Two things follow: **no file
+    may depend on another file having run** — shard 2 does not see shard 1's database — and a
     file that grows past the per-file budget (300 s since 2026-09-16, `--test-timeout` in
     `test.mjs`, one number for every workflow) is still its own loud failure, not something a
     bigger runner hides.

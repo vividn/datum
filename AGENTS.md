@@ -1060,8 +1060,10 @@ lies ahead of now or behind it by the hour CI runs at, and an entry ahead echoes
 10:00`; a test whose clock is the point sets the variable to `0` and holds the hour itself (`future_echo.rs`).
 A bare `-y` (no `-t`) is a full-day entry: a second `occur f -y` is the same entry, NODIFF, so give each its own `-t`.
 
-CI is four jobs in `ci.yml`: a gate, then `CI (cargo)` and `CI (web)` side by side, each rerun alone, then
-`CI (cargo + web)`, the verdict the merge gate reads. Every failed test is retried once in its job; a retry that
+CI is four jobs in `ci.yml`: a gate, then `CI (cargo)` and `CI (web N/M)` side by side, each rerun alone, then
+`CI (cargo + web)`, the verdict the merge gate reads. Web is as many legs as the gate counts, a ship
+each, on a PR as on staging (the selection's time over a leg's concurrency, a leg each 15 min, at most 4), the
+selected files dealt by time (`web/scripts/shard.mjs`, da_3a27yrr8), so no web file may need another's run. Every failed test is retried once in its job; a retry that
 passes is green only for a test `scripts/known-flakes.txt` lists (`RETRIED <test> (<issue>)`), and any other stays
 red, marked `flaky, unlisted: <test>` (da_bop9hspo).
 On a PR, the last step of `CI (cargo)` and of `CI (web)` runs the tests the PR adds or changes on its parent

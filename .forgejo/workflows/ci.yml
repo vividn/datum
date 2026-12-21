@@ -141,13 +141,17 @@ jobs:
     # The supersede step below waits ten minutes for the runner to kill it.
     timeout-minutes: 30
     # TRAIN=1 skips cargo and web, and the verdict is green; WEB and CRATES say
-    # what the web job tests; BASE_SHA is the base a PR was merged with.
+    # what the web job tests, WEB_TESTS which files, on SHARDS legs dealt by
+    # DURATIONS; BASE_SHA is the base a PR was merged with.
     outputs:
       train: ${{ steps.out.outputs.train }}
       web: ${{ steps.out.outputs.web }}
       crates: ${{ steps.out.outputs.crates }}
       base_sha: ${{ steps.out.outputs.base_sha }}
       base_words: ${{ steps.out.outputs.base_words }}
+      durations: ${{ steps.out.outputs.durations }}
+      shards: ${{ steps.out.outputs.shards }}
+      web_tests: ${{ steps.out.outputs.web_tests }}
     steps:
       # A push to main whose COMMIT a green ci.yml run already tested ends GREEN
       # here (da-7wmzo). Under the integration branch (ct-0eyz) cantown-bot
@@ -366,12 +370,76 @@ jobs:
           echo "BASE_SHA=$sha" >> "$GITHUB_ENV"
           echo "testing ${{ github.event.pull_request.head.sha }} merged with $BASE at $sha"
 
+      # node 24, the web job's, for the selection and the count below.
+      - uses: https://github.com/actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: env.TRAIN != '1' && env.WEB == '1'
+        with:
+          node-version: 24
+
+      # A PR runs only the web test files whose coverage reaches its change
+      # (da-e0gtq): `testmap-web.json` on the `testmap` branch (testmap.yml),
+      # read by web/scripts/testmap.mjs, picks the files that ran the function
+      # around a changed line of a web/src file, the file's whole set for a line
+      # outside every function and none for a comment, import or added
+      # definition (the skip rule, da-9msgc), those that ran any of a changed
+      # tests/support module (da-icb7g), every test file the PR adds or edits or the map does not
+      # know, and those that read src/ or the build as data. The whole suite
+      # instead, each reason printed, for any other change that can reach the
+      # web (fixtures, config, static, the CLI's build, a kit, CI), a web/src
+      # or support file no test reached, a map missing or over MAX_BEHIND
+      # commits behind, or a selection that fails. A crate's file selects nothing
+      # (da-q587o): the module the selection runs on is built from it, and
+      # staging's full run tests the rest. A migration selects the tests that
+      # upgrade a file (da-ako1r), and beside nothing else the web reads, only
+      # them, with no need of the map. A push runs everything.
+      #
+      # Unless asked, the map is not what a PR runs (da-6akb0qt1): the narrow
+      # rule runs the test files it adds or edits, those naming a changed
+      # web/src or support file (one hop) or a module importing it (two), and leaves the rest to
+      # staging's full run (vividn, 2026-12-10: «staging can catch the full run
+      # a lot more gracefully»). The `web-tests/all` label, or a `Web-Tests: all`
+      # trailer on a commit, selects by the map as above.
+      #
+      # Here in the gate, once, so every leg of the web job deals the same
+      # selection from the same durations: the testmap branch is rewritten as
+      # each staging run's map lands, maybe between two legs (da_3a27yrr8).
+      # And HOW MANY legs, on a PR as on staging (vividn, 2026-12-21): the
+      # selection's seconds by those durations over a leg's concurrency (HOLD,
+      # the web job's), a leg each 15 minutes, at most 4 (`shardList` in
+      # web/scripts/shard.mjs, which says why those two).
+      - name: Which web tests can this change reach, and on how many legs?
+        if: env.TRAIN != '1' && env.WEB == '1'
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+          DATUM_WEB_TESTS: ${{ contains(github.event.pull_request.labels.*.name, 'web-tests/all') && 'all' || '' }}
+          HOLD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/staging' && '8' || '4' }}
+        run: |
+          set -uo pipefail
+          sel="$RUNNER_TEMP/web-tests" map="$RUNNER_TEMP/testmap-web.json" times="$RUNNER_TEMP/web-durations.json"
+          mkdir -p "$sel"
+          git fetch -q origin +refs/heads/testmap:refs/remotes/origin/testmap || echo "no testmap branch"
+          git show origin/testmap:web-durations.json > "$times" ||
+            { cp web/scripts/durations.json "$times"; echo "durations: the committed web/scripts/durations.json"; }
+          if [ "$EVENT" = pull_request ]; then
+            git show origin/testmap:testmap-web.json > "$map" || { rm -f "$map"; echo "no web map on the testmap branch"; }
+            node web/scripts/testmap.mjs select "$map" "origin/$BASE" "$sel" ||
+              { echo "the selection failed" > "$sel/FULL"; echo "::warning::the web selection failed: every web test runs"; }
+          fi
+          only= && { [ -e "$sel/FULL" ] || [ ! -e "$sel/web.tests" ] || only=$sel/web.tests; }
+          shards=$(cd web && node scripts/shard.mjs "$times" "$HOLD" ${only:+"$only"}) ||
+            { shards='["1/1"]'; echo "::warning::could not count the web legs: one"; }
+          echo "web legs: $shards, at $HOLD files at once"
+          { echo "SHARDS=$shards"; echo "WEB_TESTS=$(tar -C "$sel" -cz . | base64 -w0)"
+            echo "DURATIONS=$(tr -d '\n\t ' < "$times")"; } >> "$GITHUB_ENV"
+
       - name: Hand the decisions to the jobs after this one
         id: out
         if: always()
         run: |
           { echo "train=${TRAIN:-}"; echo "web=${WEB:-}"; echo "crates=${CRATES:-}"
-            echo "base_sha=${BASE_SHA:-}"; echo "base_words=${BASE_WORDS:-}"; } | tee -a "$GITHUB_OUTPUT"
+            echo "base_sha=${BASE_SHA:-}"; echo "base_words=${BASE_WORDS:-}"; echo "shards=${SHARDS:-[\"1/1\"]}"; } | tee -a "$GITHUB_OUTPUT"
+          { echo "web_tests=${WEB_TESTS:-}"; echo "durations=${DURATIONS:-}"; } >> "$GITHUB_OUTPUT"
 
   cargo:
     name: CI (cargo)
@@ -511,17 +579,26 @@ jobs:
         timeout-minutes: 45
         run: scripts/fail-before.sh rust
 
+  # As many legs as the gate counted, each its own ship, the selected files
+  # dealt by time (web/scripts/shard.mjs, da_3a27yrr8). The verdict below
+  # reads `needs.web.result`, success only when every leg is.
   web:
-    name: CI (web)
+    name: CI (web ${{ matrix.shard }})
     needs: gate
     # Not after a failed or skipped gate (an integration push or sync), as testmap.yml's jobs.
     if: needs.gate.result == 'success' && needs.gate.outputs.train != '1'
     runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/staging' && 'staging' || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.gate.outputs.shards) }}
     timeout-minutes: 150
     outputs:
       fail_before: ${{ steps.failbefore.outputs.says }}
     env:
       WEB: ${{ needs.gate.outputs.web }}
+      DURATIONS: ${{ needs.gate.outputs.durations }}
+      DATUM_TEST_SHARD: ${{ matrix.shard }}
       CRATES: ${{ needs.gate.outputs.crates }}
       BASE_SHA: ${{ needs.gate.outputs.base_sha }}
     steps:
@@ -581,41 +658,17 @@ jobs:
         with:
           node-version: 24
 
-      # A PR runs only the web test files whose coverage reaches its change
-      # (da-e0gtq): `testmap-web.json` on the `testmap` branch (testmap.yml),
-      # read by web/scripts/testmap.mjs, picks the files that ran the function
-      # around a changed line of a web/src file, the file's whole set for a line
-      # outside every function and none for a comment, import or added
-      # definition (the skip rule, da-9msgc), those that ran any of a changed
-      # tests/support module (da-icb7g), every test file the PR adds or edits or the map does not
-      # know, and those that read src/ or the build as data. The whole suite
-      # instead, each reason printed, for any other change that can reach the
-      # web (fixtures, config, static, the CLI's build, a kit, CI), a web/src
-      # or support file no test reached, a map missing or over MAX_BEHIND
-      # commits behind, or a selection that fails. A crate's file selects nothing
-      # (da-q587o): the module the selection runs on is built from it, and
-      # staging's full run tests the rest. A migration selects the tests that
-      # upgrade a file (da-ako1r), and beside nothing else the web reads, only
-      # them, with no need of the map. A push runs everything.
-      #
-      # Unless asked, the map is not what a PR runs (da-6akb0qt1): the narrow
-      # rule runs the test files it adds or edits, those naming a changed
-      # web/src or support file (one hop) or a module importing it (two), and leaves the rest to
-      # staging's full run (vividn, 2026-12-10: «staging can catch the full run
-      # a lot more gracefully»). The `web-tests/all` label, or a `Web-Tests: all`
-      # trailer on a commit, selects by the map as above.
-      - name: Which web tests can this change reach?
+      # The web tests the gate selected, the one selection every leg deals from;
+      # the gate's log says why each was picked.
+      - name: The web tests the gate selected
         if: env.WEB == '1' && github.event_name == 'pull_request'
         env:
-          BASE: ${{ github.base_ref }}
-          DATUM_WEB_TESTS: ${{ contains(github.event.pull_request.labels.*.name, 'web-tests/all') && 'all' || '' }}
+          SELECTED: ${{ needs.gate.outputs.web_tests }}
         run: |
-          set -uo pipefail
-          sel="$RUNNER_TEMP/web-tests" map="$RUNNER_TEMP/testmap-web.json"
-          git fetch -q origin +refs/heads/testmap:refs/remotes/origin/testmap &&
-            git show origin/testmap:testmap-web.json > "$map" || { rm -f "$map"; echo "no web map on the testmap branch"; }
-          node web/scripts/testmap.mjs select "$map" "origin/$BASE" "$sel" ||
-            { mkdir -p "$sel"; echo "the selection failed" > "$sel/FULL"; echo "::warning::the web selection failed: every web test runs"; }
+          set -euo pipefail
+          sel="$RUNNER_TEMP/web-tests" && mkdir -p "$sel"
+          base64 -d <<<"$SELECTED" | tar -C "$sel" -xz
+          if [ -e "$sel/FULL" ]; then cat "$sel/FULL"; else echo "$(grep -c . "$sel/web.tests" || :) files"; fi
           echo "WEBTESTS=$sel" >> "$GITHUB_ENV"
 
       # Same gate as GitHub's build-and-test: the committed CLI-parity
@@ -784,14 +837,12 @@ jobs:
         # for a hang test.mjs cannot see, its own.
         timeout-minutes: 80
         # Longest first by the testmap run's times, which cover every file
-        # (da-gqwh2); the committed durations.json when there are none. Then
-        # the PR's selection, if one was made.
+        # (da-gqwh2), or the committed durations.json when there are none, as
+        # the gate read them and counted the legs by. Then the PR's selection,
+        # if one was made, and this leg's shard of it, dealt by those times.
         run: |
           set -euo pipefail
-          git fetch -q origin +refs/heads/testmap:refs/remotes/origin/testmap 2>/dev/null &&
-            git show origin/testmap:web-durations.json > "$RUNNER_TEMP/durations.json" 2>/dev/null &&
-            cp "$RUNNER_TEMP/durations.json" scripts/durations.json && echo "durations: the testmap branch's" ||
-            echo "durations: the committed scripts/durations.json"
+          [ -z "$DURATIONS" ] || printf '%s' "$DURATIONS" > scripts/durations.json
           if [ -n "${WEBTESTS:-}" ] && [ ! -e "$WEBTESTS/FULL" ]; then
             [ -s "$WEBTESTS/web.tests" ] || { echo "no web test reaches this change"; exit 0; }
             export DATUM_TEST_ONLY="$WEBTESTS/web.tests"
@@ -823,13 +874,18 @@ jobs:
       # fail-before comment, which the verdict job writes from this step's
       # output; scripts/fail-before.sh says how. No token here: the tests are the PR's.
       # It must stay this job's LAST step: it checks the parent out over the tree.
+      # The first leg alone runs it, every file of them, unsharded. The verdict
+      # reads the job's output, which Forgejo folds over the legs with a
+      # non-empty value winning (mergeTwoOutputs in v16.0.5's
+      # services/actions/context.go), so the other legs' empty ones lose.
       - name: Which of the PR's new or changed web test files pass on its parent? (a report)
         id: failbefore
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && startsWith(matrix.shard, '1/')
         continue-on-error: true
         timeout-minutes: 60
         env:
           DATUM_TEST_PR: '1'
+          DATUM_TEST_SHARD: ''
         run: scripts/fail-before.sh web
 
   # The verdict, under the name the one job had, so the required context the
