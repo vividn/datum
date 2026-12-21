@@ -20,5 +20,21 @@
 #   web_tests_glob  optional, `tests/<pattern>`: a file it matches that
 #              web_tests does not name turns the light job red (da-s8x24)
 #
-# None is listed now: the first, integration/tutorial (epic da-uzyih), was
+# The first, integration/tutorial (epic da-uzyih), was
 # retired on 2026-11-06, its work on staging.
+
+# Every change that raises the sync floor or changes the fold, landed on
+# staging as one floor and one minor version (vividn, 2026-12-16: «batching
+# anything else we want to change as well so we don't have to do any more
+# sync floors for a while»). Sync data: every bead is review/hero.
+[[branch]]
+name = "integration/floor-3.3"
+epic = "da_fvcu9gpe"
+review = "hero"
+web_tests = [
+  "tests/calls-pure.test.mjs",
+  "tests/tree.test.mjs",
+  "tests/syncaccount.test.mjs",
+  "tests/syncvault.test.mjs",
+  "tests/vaultsync-pure.test.mjs",
+]
