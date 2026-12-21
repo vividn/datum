@@ -558,15 +558,22 @@ const places = new Set<string>();
  * THE BAR SHOWS THE FIRST TABS THAT FIT (da_i6mpb36b), vividn, 2026-12-19: «we have the tab buttons be exactly 6 …
  * the last tab button … let's you easily select which tab goes on the 6 button. Similarly, if something else opens
  * a tab (like docs) it appears here as the 6th button», and later: «maybe leaving the number dynamic based on
- * screen size is a good idea in general». The root's tabs are ONE ordered list; the bar shows the first `room`
- * (six at a phone's foot, as many as fit down the rail), the last of them a SLOT: whatever opens a layout from
- * elsewhere lands there (`swapIn`), and a tab's «Choose layout» swaps that tab. What a swap takes off the bar
- * goes first past it, where the slot's «…» lists it, so a resize or a swap hides nothing.
+ * screen size is a good idea in general». The root's tabs are ONE ordered list, and the bar holds it in PAGES
+ * (da_3bm7lfg2, vividn, 2026-12-21: «add pages to the tab bar, so that you can swipe left and right and get to more
+ * layouts easily. The last one can be the tempoary one wherever it is»): the first `placed` tabs, as many places a
+ * page as fit (six at a phone's foot), then the SLOT, the last place of the last page, a page of its own where the
+ * others fill theirs exactly. Whatever opens a layout from elsewhere lands in the slot (`swapIn`), and a tab's
+ * «Choose layout» swaps that tab; what a swap takes off the bar goes first past it, where the slot's «⋮» lists it,
+ * so a resize or a swap hides nothing. A layout joins a page only when the person puts it in an empty place there
+ * (`chooseInto`'s `add`).
  */
 export const BAR_TABS = 6;
-/** How many places the bar shows: RootBar's, by the room it has. */
-export const room = writable(BAR_TABS);
-const slot = () => get(room) - 1;
+/**
+ * How many tabs stand on the pages before the slot: this device's, kept with its tabs (`RootState`). A preview on a
+ * page counts here while open; `settle` writes the count without it, since a reload does not open it.
+ */
+export const placed = writable(BAR_TABS - 1);
+const slot = () => Math.min(get(placed), get(layout).root.tabs.length);
 /** The tab the slot draws: its own place, or the tab in front where that is past the bar (RootBar's `bar`). */
 export const slotAt = (): number => Math.max(slot(), get(layout).root.active);
 
@@ -687,6 +694,7 @@ function quiet(act: () => void): void {
  * new tab from. The boot never saw it, having nothing on screen yet.
  */
 async function fillRoot(state: RootState): Promise<void> {
+	placed.set(state.placed ?? BAR_TABS - 1);
 	const resting = booted;
 	booted = false;
 	try {
@@ -801,7 +809,7 @@ async function shipKitLayouts(trees: Layout[], kit: string): Promise<void> {
  */
 const withShipped = (state: RootState): RootState =>
 	currentDb() === DEBUG_DB && !state.names.includes(DEBUG_LAYOUT)
-		? { names: [DEBUG_LAYOUT, ...state.names], active: 0 }
+		? { ...state, names: [DEBUG_LAYOUT, ...state.names], active: 0, ...(state.placed === undefined ? {} : { placed: state.placed + 1 }) }
 		: currentDb() === TUTORIAL_DB
 			? withLessons(state)
 			: state;
@@ -836,6 +844,7 @@ export function boot(): Promise<void> {
 		// real pass below replaces it only where it differs.
 		// A copy written by another version of the tree is not drawn: the
 		// provisional tree is, and the real pass writes a new copy.
+		placed.set(stored?.placed ?? BAR_TABS - 1);
 		const last = loadShell(currentDb());
 		if (last?.version === LAYOUT_VERSION) layout.set(last);
 		else {
@@ -920,7 +929,8 @@ function settle(): void {
 	// A preview in front is opened again by a reload (da_1519fev6); one behind is not.
 	const ahead = tabs[$layout.root.active]?.layout;
 	const on = names.map((t) => t.layout as string);
-	saveRoot(currentDb(), { names: on, active });
+	// The count written leaves out a preview on a page, which a reload does not open; the bar keeps it until then.
+	saveRoot(currentDb(), { names: on, active, placed: tabs.slice(0, get(placed)).filter(kept).length });
 	saveFront(currentDb(), ahead !== undefined && shown.has(ahead) ? { name: ahead, from: seeds.get(ahead) } : null);
 	// What the next load draws before the CLI answers: the tree as written.
 	saveShell(currentDb(), { ...$layout, root: { ...$layout.root, tabs: names, active } });
@@ -1023,15 +1033,27 @@ export async function open(name: string): Promise<boolean> {
 	return true;
 }
 
-/** A tab's «Choose layout» (da_i6mpb36b): `name` swapped onto the bar at root tab `at`, in front. */
-export async function chooseInto(at: number, name: string): Promise<void> {
+/**
+ * A tab's «Choose layout» (da_i6mpb36b): `name` swapped onto the bar at root tab `at`, in front. With `add`, an empty
+ * place on a page: it joins the pages last, before the slot (da_3bm7lfg2).
+ */
+export async function chooseInto(at: number, name: string, add = false): Promise<void> {
 	await boot();
 	unmaximize();
 	closeModalPlace();
 	const n = canonicalName(name);
 	// One open past the bar moves here, rather than opening twice.
 	const tab = rootTabs(get(layout)).find((t) => t.layout === n) ?? (await openTab(n, new Set(allIds(get(layout)))));
-	if (tab) swapIn(tab, at);
+	if (!tab) return;
+	if (!add) return swapIn(tab, at);
+	const at0 = slot();
+	// Before the tree changes, so the `settle` it runs writes the count with it.
+	placed.set(at0 + 1);
+	apply((l) => {
+		const rest = l.root.tabs.filter((t) => t.id !== tab.id);
+		const i = Math.min(at0, rest.length);
+		return normalize({ ...l, root: { ...l.root, tabs: [...rest.slice(0, i), tab, ...rest.slice(i)], active: i } });
+	});
 }
 
 /** Whether `name` already means something `open` would open: a root tab, a save, a kit's, a built-in, a kind. */

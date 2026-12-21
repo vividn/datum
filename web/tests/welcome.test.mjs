@@ -409,10 +409,12 @@ describe('a first visit', () => {
 			await app.reload();
 			assert.deepEqual((await rootNames(page)).join(), swapped);
 
-			// The «…» puts another in the sixth place, and Home goes after it, still on the rail, which has room.
+			// The «⋮» puts another in the slot, and Home goes after it, past the bar (da_3bm7lfg2: the rail shows the
+			// placed tabs and the slot), where the «⋮» lists it and brings it back.
 			await more(page, 'docs');
 			await until(() => rootNames(page), (names) => names.join() === 'settings,fieldlist,collect,analyze,sync,docs,welcome');
-			await rootTab(page, 'welcome').click();
+			await more(page, 'Home');
+			await rootTab(page, 'welcome').waitFor();
 			await page.locator('.host.welcome .home nav').waitFor();
 			assert.deepEqual(app.errors, []);
 		}, FRESH_DESKTOP);

@@ -192,7 +192,10 @@ test('a stored list of nine: the slot draws the one in front, nothing is lost or
 	));
 
 // vividn, 2026-12-19: «maybe leaving the number dynamic based on screen size is a good idea in general».
-test('how many show is by the room: the rail shows every one that fits, a resize changes only the count, the bar’s is even', () =>
+// Pages (da_3bm7lfg2): the tabs placed on the bar, a page's room at a time, the slot the last page's last place.
+const PLACED = { ...NINE, placed: 8 };
+
+test('how many a page shows is by the room: the rail shows every placed one that fits, a resize changes only the count, the bar’s is even', () =>
 	withApp(
 		async ({ page }) => {
 			// The rail has room for all nine, so the one in front stays where it is in the list.
@@ -201,31 +204,31 @@ test('how many show is by the room: the rail shows every one that fits, a resize
 			const rail = (on) => until(() => page.locator('nav.root-bar').evaluate((n) => n.classList.contains('rail')), (r) => r === on);
 			await until(() => shownTabs(page), (t) => t.length === 9);
 			assert.deepEqual(await shownTabs(page), all, 'a tall rail shows the whole list, in its order');
-			// A short rail: fewer, the first of the list, the one in front in the slot.
+			// A short rail: fewer a page, the page of the one in front, in the list's order, the slot last.
 			await page.setViewportSize({ width: 1200, height: 460 });
 			await until(() => shownTabs(page), (t) => t.length < 9);
 			const short = await shownTabs(page);
-			assert.deepEqual(short.slice(0, -1), all.slice(0, short.length - 1), 'the order is the list’s');
+			assert.ok(short.includes('backups') && short.at(-1) === 'docs', `the page in front: ${short}`);
+			assert.deepEqual(short, all.filter((n) => short.includes(n)), 'the order is the list’s');
 			for (const [width, height] of [
 				[375, 700],
 				[600, 800]
 			]) {
 				await page.setViewportSize({ width, height });
 				await rail(false);
-				await until(() => shownTabs(page), (t) => t.length === 6);
-				assert.equal((await shownTabs(page)).length % 2, 0);
-				assert.deepEqual(await shownTabs(page), [...all.slice(0, 5), 'backups'], 'five, and the one in front in the slot');
+				await until(() => shownTabs(page), (t) => t.join() === 'cli,backups,docs');
+				assert.equal(await page.locator('nav.root-bar .tab').count(), 6, 'six places, three of them empty');
 				await brandPlaced(page, false);
 			}
 			await page.getByRole('button', { name: 'choose the last tab' }).click();
-			for (const name of ['dayview', 'cli', 'docs']) await page.getByRole('menuitem', { name, exact: true }).waitFor();
+			await page.getByRole('menuitem', { name: 'settings', exact: true }).waitFor();
 			await page.keyboard.press('Escape');
 			await page.setViewportSize({ width: 1200, height: 800 });
 			await rail(true);
 			await until(() => shownTabs(page), (t) => t.length === 9);
 			assert.deepEqual(await openList(page), all, 'a resize moved none');
 		},
-		{ viewport: { width: 1200, height: 800 }, home: NINE }
+		{ viewport: { width: 1200, height: 800 }, home: PLACED }
 	));
 
 test('Home shows no input bar; Collect does', () =>

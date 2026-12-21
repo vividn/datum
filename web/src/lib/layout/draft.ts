@@ -108,6 +108,8 @@ export const saveWrap = (on: boolean) => set(WRAP, on ? 'on' : null);
 export interface RootState {
 	names: string[];
 	active: number;
+	/** How many of `names` stand on the bar's pages before its slot (da_3bm7lfg2); none, `BAR_TABS` − 1. */
+	placed?: number;
 }
 
 /**
@@ -124,7 +126,8 @@ export function loadRoot(db: string): RootState | null {
 		if (!Array.isArray(state?.names) || !state.names.every((n: unknown) => typeof n === 'string')) return null;
 		if (state.names.length === 0) return null;
 		const active = Number.isInteger(state.active) ? state.active : 0;
-		return { names: state.names, active: Math.min(Math.max(0, active), state.names.length - 1) };
+		const placed = Number.isInteger(state.placed) && state.placed >= 0 ? { placed: state.placed } : {};
+		return { names: state.names, active: Math.min(Math.max(0, active), state.names.length - 1), ...placed };
 	} catch {
 		return null;
 	}
