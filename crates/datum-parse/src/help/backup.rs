@@ -17,8 +17,8 @@ each deletion come with it. JSONL, gzipped when PATH ends in .gz, a tar.gz
 (its entries.jsonl) when it ends in .tar.gz or .tgz, and JSONL on stdout
 when PATH is `-`. `datum db restore` of it gives back the live entries and
 the history, `datum history` the same versions and the deletions there, in
-a copy in no sync chain; a copy in one, --merge and --hard take the live
-entries alone. The history lands first, on its own: a restore that fails
+a copy in no sync chain, --hard too; a copy in one, and --merge, take the
+live entries alone. The history lands first, on its own: a restore that fails
 after it leaves it applied, and run again finishes. --current writes the live entries alone, and its restore gives
 back those, each one version, and no deletion. A rotation's slots carry the
 history. It starts no rotation and installs no timer. `datum db backup` is

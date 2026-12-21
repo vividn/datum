@@ -116,7 +116,11 @@ fn a_hard_restore_no_member_hears_of_is_refused_and_names_chain_leave() {
     b.ok(&["sync", "chain", "leave", "--force"]);
     b.ok(&["db", "restore", backup, "--hard", "--yes"]);
     assert!(!b.has("juice"));
-    assert_eq!(b.query("SELECT COUNT(*) FROM ops"), "0");
+    // The copy's own ops went; the backup's came back, its history
+    // (da_y9kigxy2).
+    let ops = std::fs::read_to_string(backup).unwrap();
+    let ops = ops.lines().filter(|l| l.contains(r#""sig":"#)).count();
+    assert_eq!(b.query("SELECT COUNT(*) FROM ops"), ops.to_string());
 }
 
 const CHAIN: &str =

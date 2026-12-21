@@ -42,6 +42,7 @@ fn history(home: &Path, db: &Path, id: &str) -> Option<serde_json::Value> {
 fn backed_up_and_restored(
     file: &str,
     flags: &[&str],
+    restore: &[&str],
 ) -> [(Option<serde_json::Value>, Option<serde_json::Value>); 2] {
     let tmp = TempDir::new().unwrap();
     let (home, from, to) = (tmp.path(), tmp.path().join("a.db"), tmp.path().join("b.db"));
@@ -68,14 +69,22 @@ fn backed_up_and_restored(
     let path = tmp.path().join(file);
     let path = path.to_str().unwrap();
     run(home, &from, &[&["backup", path][..], flags].concat());
-    run(home, &to, &["db", "restore", path, "--yes"]);
+    let said = run(
+        home,
+        &to,
+        &[&["db", "restore", path, "--yes"][..], restore].concat(),
+    );
+    assert!(
+        said.contains("history: ") || flags.contains(&"--current"),
+        "{said}"
+    );
     [&coffee, &tea].map(|id| (history(home, &from, id), history(home, &to, id)))
 }
 
 #[test]
 fn a_backup_restores_every_version_and_deletion() {
     for file in ["x.tar.gz", "x.jsonl", "x.jsonl.gz"] {
-        let [(coffee, coffee_back), (tea, tea_back)] = backed_up_and_restored(file, &[]);
+        let [(coffee, coffee_back), (tea, tea_back)] = backed_up_and_restored(file, &[], &[]);
         assert_eq!(
             coffee.as_ref().unwrap().as_array().unwrap().len(),
             3,
@@ -89,11 +98,21 @@ fn a_backup_restores_every_version_and_deletion() {
 
 #[test]
 fn a_current_backup_restores_the_live_entries_alone() {
-    let [(_, coffee_back), (_, tea_back)] = backed_up_and_restored("x.tar.gz", &["--current"]);
+    let [(_, coffee_back), (_, tea_back)] = backed_up_and_restored("x.tar.gz", &["--current"], &[]);
     assert_eq!(
         coffee_back.unwrap().as_array().unwrap().len(),
         1,
         "one version"
     );
     assert_eq!(tea_back, None, "no deletion");
+}
+
+/// `--hard` brings the history too (da_y9kigxy2), as the default replace does.
+#[test]
+fn a_hard_restore_brings_every_version_and_deletion() {
+    let [(coffee, coffee_back), (tea, tea_back)] =
+        backed_up_and_restored("x.jsonl", &[], &["--hard"]);
+    assert_eq!(coffee.as_ref().unwrap().as_array().unwrap().len(), 3);
+    assert_eq!(coffee_back, coffee, "the same versions");
+    assert_eq!(tea_back, tea, "the deletion came back");
 }

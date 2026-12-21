@@ -1,5 +1,5 @@
 //! `datum db restore --hard` (da-rle8g): the database becomes exactly the
-//! backup — its entries verbatim, no tombstones, no history. The real
+//! backup — its entries verbatim and its history, no tombstones. The real
 //! binary; the database is read back with SQLite itself.
 
 use std::io::Write;
@@ -122,7 +122,18 @@ fn hard_restore_makes_the_database_exactly_the_backup() {
 
     assert_eq!(env.rows(), backup_rows(&backup));
     assert_eq!(env.count(TOMBSTONES), 0, "the tombstone went with the rest");
-    assert_eq!(env.count(HISTORY), 0, "no history before the restore point");
+    // The backup's history comes with it (da_y9kigxy2), and none of the
+    // entries made after it.
+    let kept: Vec<String> = env.rows().into_iter().map(|(hid, _)| hid).collect();
+    let in_backup = kept.iter().map(|h| format!("'{h}'")).collect::<Vec<_>>();
+    assert_eq!(
+        env.count(&format!(
+            "SELECT COUNT(*) FROM entry_history WHERE entry_hid NOT IN ({})",
+            in_backup.join(",")
+        )),
+        0,
+        "no history of an entry the backup lacks"
+    );
     assert_eq!(
         env.ok(&["alias", "show", "cof"], b"").trim(),
         "cof → datum occur coffee",

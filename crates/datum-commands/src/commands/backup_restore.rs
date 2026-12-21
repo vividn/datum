@@ -379,7 +379,7 @@ pub fn cmd_restore(args: RestoreArgs, cli_db: Option<&str>, db: &Db) -> Result<(
         // The counts come from a dry run, which `-` cannot afford: its
         // stdin is the backup, read once — and no TTY to answer on.
         let is_tty = args.path != STDIO_PATH && std::io::stdin().is_terminal();
-        let h = if is_tty {
+        let (h, history) = if is_tty {
             let dry = Mode {
                 dry_run: true,
                 ..mode
@@ -387,7 +387,7 @@ pub fn cmd_restore(args: RestoreArgs, cli_db: Option<&str>, db: &Db) -> Result<(
             let preview = restore_pinned(&args.path, db, dry)?;
             // The name typed is a yes to these counts too (da-h3yb3).
             mode.if_unchanged = preview.fingerprint;
-            preview.hard.unwrap_or_default()
+            (preview.hard.unwrap_or_default(), preview.history)
         } else {
             Default::default()
         };
@@ -396,13 +396,16 @@ pub fn cmd_restore(args: RestoreArgs, cli_db: Option<&str>, db: &Db) -> Result<(
             &format!(
                 "This replaces ALL data in {} with the backup ({} written); dropped: \
                  {} live, {} tombstoned or superseded, {} in history, {} sync ops. It cannot \
-                 be undone: the history `undo` reads goes with it.{}",
+                 be undone: the history `undo` reads goes with it.{}{}",
                 super::db::current_db_path(db).unwrap_or_default(),
                 h.written,
                 h.entries,
                 h.tombstones,
                 h.history,
                 h.ops,
+                history.map_or(String::new(), |n| format!(
+                    "\nIt brings the backup's history: {n} ops, every version and deletion it held."
+                )),
                 chain.as_ref().map_or(String::new(), |c| format!(
                     "\nIt leaves sync chain {c} as a new copy; a fresh invite rejoins it."
                 ))
@@ -514,8 +517,10 @@ pub fn cmd_restore(args: RestoreArgs, cli_db: Option<&str>, db: &Db) -> Result<(
             println!("  Schema migration: v{from} → v{to} (applied to every entry)");
         }
     } else if let Some(h) = report.hard {
+        let history =
+            (report.history).map_or(String::new(), |n| format!("; brought the history: {n} ops"));
         println!(
-            "✓ Restore --hard: {} written; dropped {} live, {} tombstoned or superseded, {} in history, {} sync ops — it cannot be undone",
+            "✓ Restore --hard: {} written; dropped {} live, {} tombstoned or superseded, {} in history, {} sync ops{history} — it cannot be undone",
             report.inserted, h.entries, h.tombstones, h.history, h.ops
         );
         if let Some(c) = &chain {
@@ -965,7 +970,7 @@ fn restore_from_reader<R: std::io::BufRead>(
     // A backup's own history (da_iewtbe66): its ops, and the seqs a purge
     // left none, which a replace applies as `db ops import` applies them. A
     // `--merge` reads its ops as it reads `db ops export --vouch`'s, once
-    // each, and a `--hard` writes the entries alone.
+    // each. A `--hard` drops everything first, then does as a replace.
     let history = header.as_ref().is_some_and(|h| h.history) && replace;
     let mut ops: Vec<String> = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -985,9 +990,7 @@ fn restore_from_reader<R: std::io::BufRead>(
         // the input it stands is no matter, as all are read before any write.
         let op = raw.get("sig").is_some() && raw.get("endpoint").is_some();
         if history && (op || raw.get("skipped").is_some()) {
-            if !hard {
-                ops.push(line);
-            }
+            ops.push(line);
             continue;
         }
         if op || raw.get("vouched").is_some() {
@@ -1053,6 +1056,11 @@ fn restore_from_reader<R: std::io::BufRead>(
             scratch = db.copy_in_memory()?;
             db = &scratch;
         }
+        // A hard restore drops everything, its old ops among them, before the
+        // history lands: the replace below then makes the live set the backup's.
+        if hard {
+            report.hard = Some(db.hard_replace_entries(&[], true, None, &mut |_| {})?);
+        }
         let s = db.ops_import(&ops.join("\n"))?;
         for why in s.stubs_refused.iter().chain(&s.refused) {
             report.warnings.push(format!("history: refused {why}"));
@@ -1062,7 +1070,15 @@ fn restore_from_reader<R: std::io::BufRead>(
     // Pinned above, before the history changed what the pin counted.
     let if_unchanged = if_unchanged.filter(|_| before.is_none());
 
-    if hard {
+    if let (true, Some(h)) = (hard && before.is_some(), report.hard.as_mut()) {
+        // The history in, as a replace onto what it left.
+        let mut inserting = Progress::new("restore: inserting", Some(pending.len()));
+        db.replace_entries(&pending, strategy, true, None, &mut |n| inserting.tick(n))?;
+        inserting.finish(pending.len());
+        h.written = pending.len();
+        report.inserted = pending.len();
+        report.fingerprint = before;
+    } else if hard {
         // As a replace: a header over zero entries empties the database.
         if header.is_some() || !pending.is_empty() {
             let mut inserting = Progress::new("restore: inserting", Some(pending.len()));
