@@ -133,7 +133,7 @@
 </script>
 
 <!-- `data-secret`: its answer stays out of the copy kept for the next visit (Stale.svelte, da-odkpz). -->
-<div class="frame" class:marked={!!mark} class:struck={!!mark?.undone} data-secret={answersSecret(entry.line) || undefined}>
+<div class="frame" class:open={all} class:marked={!!mark} class:struck={!!mark?.undone} data-secret={answersSecret(entry.line) || undefined}>
 	<div class="head" class:capped={!!cap} class:all class:struck={!!mark?.undone} bind:offsetHeight={tall}>
 		<div class="echo"><span class="prompt">❯</span> {entry.line}</div>
 	</div>
@@ -241,6 +241,28 @@
 		--pad: 0.45em;
 		/* The gutter the step stands in, which pushes the entries right. */
 		--gutter: 2.1em;
+	}
+
+	/* THE HISTORY'S FRAME IS ITS LEFT EDGE ALONE, with the curves from the
+	   command to it and from it to the time (da_g8rznrjy). vividn,
+	   2026-12-21: «when the cli is expanded, remove most of the bounding box
+	   of the individual commands, just have the left edge and the left
+	   curves … for commands that have long width they break out of their
+	   boxes». The curves end under the labels' ground. */
+	.frame.open {
+		border: none;
+	}
+
+	.frame.open::before {
+		content: '';
+		position: absolute;
+		inset: 0 auto 0 0;
+		z-index: -1;
+		width: 0.9em;
+		border: 1px solid var(--quiet);
+		border-right: none;
+		border-radius: 0.45em 0 0 0.45em;
+		pointer-events: none;
 	}
 
 	/* Up onto the border, by the half of its first line above it. In the

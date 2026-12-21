@@ -337,7 +337,7 @@ describe('the frames, once there are columns', () => {
 							bottom,
 							left,
 							right,
-							framed: parseFloat(getComputedStyle(frame).borderTopWidth) >= 1,
+							framed: parseFloat(getComputedStyle(frame, '::before').borderLeftWidth) >= 1,
 							ruled: getComputedStyle(el).borderTopWidth !== '0px'
 						};
 					})
@@ -362,4 +362,37 @@ describe('the frames, once there are columns', () => {
 			{ viewport: PHONES[0], query: 'cli', clock: todayAt(15) }
 		);
 	});
+});
+
+// THE HISTORY'S FRAME IS ITS LEFT EDGE (da_g8rznrjy). vividn, 2026-12-21:
+// «just have the left edge and the left curves leading from the command to
+// the time. Right now for commands that have long width they break out of
+// their boxes». So an answer wider than the pane has no right edge to cross.
+test('a command wider than the pane has a left edge and no right one', async () => {
+	await withApp(
+		async (app) => {
+			await seed(app, [`switch mood ${'w'.repeat(90)}`, 'tail mood']);
+			await sized(app.page, PHONES[0]);
+			const frames = await app.page.evaluate(() =>
+				[...document.querySelectorAll('.entry .frame')].map((frame) => {
+					const own = getComputedStyle(frame);
+					const edge = getComputedStyle(frame, '::before');
+					const box = frame.getBoundingClientRect();
+					return {
+						wide: frame.scrollWidth > frame.closest('.entries').clientWidth,
+						right: [own.borderRightWidth, own.borderTopWidth, own.borderBottomWidth, edge.borderRightWidth],
+						left: parseFloat(edge.borderLeftWidth),
+						reach: parseFloat(edge.width) / box.width
+					};
+				})
+			);
+			assert.ok(frames.some((f) => f.wide), `no answer was wider than the pane: ${JSON.stringify(frames)}`);
+			for (const f of frames) {
+				assert.deepEqual(f.right, ['0px', '0px', '0px', '0px'], JSON.stringify(f));
+				assert.ok(f.left >= 1, `no left edge: ${JSON.stringify(f)}`);
+				assert.ok(f.reach < 0.25, `the edge reaches across the frame: ${JSON.stringify(f)}`);
+			}
+		},
+		{ viewport: PHONES[0], query: 'cli', clock: todayAt(15) }
+	);
 });
