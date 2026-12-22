@@ -1794,9 +1794,13 @@ pub fn run(db: &Db, up: impl Fn(String), stop: impl Fn() -> Result<()>) -> Resul
                         // A peer's file held is its refusal as busy, the next
                         // arm: the peer gives way in its own `run` and pushes
                         // (`a_peer_held_by_a_write_comes_back_for_the_change_itself`).
+                        // One this copy waits on as busy is tried too: this may
+                        // be its coming back, and it now waits on this copy
+                        // (da_q83dt8d4).
                         (Err(e), _) if datum_core::db::busy(e.as_ref()) => {
                             eprintln!("{} gave way to a write: {e:#}", now());
                             pushed.clear();
+                            busy.clear();
                         }
                         // It carried the chain's order that the peer delete
                         // its copy, and the peer did (da-n0uj1.6).

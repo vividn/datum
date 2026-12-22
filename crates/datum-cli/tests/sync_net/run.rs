@@ -394,6 +394,37 @@ fn a_peer_held_by_a_write_comes_back_for_the_change_itself() {
     eventually("a's walk reaching b", || b.has("walk"));
 }
 
+/// b refuses a's push as busy, so a waits a minute on it; b comes back as it
+/// said, and a, a write holding its file, gives way to that session, so b
+/// waits a minute on a. Giving way ends a's wait, or neither pushes
+/// (da_q83dt8d4).
+#[test]
+fn a_copy_that_gives_way_to_a_write_no_longer_waits_on_a_peer_that_was_busy() {
+    let (a, b) = paired();
+    let mut a_runs = a.serve(&["sync", "run"]);
+    let a_err = lines(a_runs.child.stderr.take().unwrap());
+    let mut b_runs = b.serve(&["sync", "run"]);
+    b_runs.lines_until(" got ");
+    let until = |needle: &str| loop {
+        let line = a_err.recv_timeout(Duration::from_secs(10)).expect(needle);
+        if line.contains(needle) {
+            break;
+        }
+    };
+
+    let gate = applying(&b);
+    a.ok(&["occur", "walk"]);
+    until("is busy: next push");
+    let write = rusqlite::Connection::open(a.db()).unwrap();
+    write.execute_batch("BEGIN IMMEDIATE").unwrap();
+    drop(gate);
+    until("gave way to a write");
+    assert!(!b.has("walk"));
+
+    write.execute_batch("COMMIT").unwrap();
+    eventually("a's walk reaching b inside the minute", || b.has("walk"));
+}
+
 /// A push a copy applying refused waits a minute for the session that copy
 /// starts once done. That session ends the wait: the write after it is pushed
 /// as it is made, where it waited out the rest of the minute.
