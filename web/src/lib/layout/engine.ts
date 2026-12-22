@@ -27,6 +27,7 @@ import { parseEcho, runEchoed, type EchoDoc } from '#lib/echo.ts';
 import { cli as history, record, stepped, wroteBy, type Command } from '#lib/cliStore.ts';
 import { keepReads, lastWrite, predict, run, unpredict, type RunResult } from '#lib/run.ts';
 import { FROZEN_AT } from '#lib/dbProtocol.ts';
+import { onOtherTab } from '#lib/changes.ts';
 import { currentDb } from '#lib/database.ts';
 import { conflictsArgv, entriesHistoryArgv, fieldsArgv, grammarArgv, nowArgv, recencyArgv, stepArgv, type Reads } from '#lib/calls.ts';
 import { listsConflicts, type Conflicted } from '#lib/conflicts.ts';
@@ -266,6 +267,7 @@ export async function ran(result?: RunResult): Promise<void> {
 	if (result) {
 		guess(result);
 		followsField(result);
+		offersUndo(result);
 	}
 	// The bar's own reads go into the queue AHEAD of the panes' (da-70g2u):
 	// the epoch is bumped after, so what it sets off queues behind them.
@@ -283,8 +285,44 @@ function followsField({ argv, code }: RunResult): void {
 	const pill = get(fieldPill);
 	if (code !== 0 || pill === null || argv.includes('--dry-run') || argv.includes('--state')) return;
 	const [old, to] = argv.slice(1).filter((w) => !w.startsWith('-'));
-	if (argv[0] === 'rename' && old === pill && to) pills.update((all) => all.map((p) => (p.kind === 'field' ? { ...p, text: to } : p)));
+	if (argv[0] === 'rename' && to) movePill(old, to);
 	if ((argv[0] === 'setup' || argv[0] === 'spec') && argv.includes('--delete') && old === pill) setFieldPill(null);
+}
+
+/** The field pill on `from` put on `to`, its color kept. */
+const movePill = (from: string, to: string): void =>
+	pills.update((all) => all.map((p) => (p.kind === 'field' && p.text === from ? { ...p, text: to } : p)));
+
+/**
+ * The rename a bare `undo` would take back (da_oygk2b8e), offered where it was made (RenameUndo.svelte): a
+ * field's, or a state's of `field`. Withdrawn by the next change, here, in another tab or typed into a form and
+ * not yet written, which an `undo` would take, or bury, instead; a sync's is on no undo stack, and leaves it.
+ */
+export type Renamed = { old: string; to: string; field?: string; merge: boolean };
+export const renamed = writable<Renamed | null>(null);
+onOtherTab(() => renamed.set(null), currentDb());
+
+/** Bumped as an offered rename is undone: a form that read the new name reads its spec again. */
+export const unrenamed = writable(0);
+
+function offersUndo({ argv, code }: RunResult): void {
+	const was = get(renamed);
+	const words = argv.slice(1).filter((w) => !w.startsWith('-'));
+	const state = argv.includes('--state');
+	const [old, to] = state ? words.slice(1) : words;
+	const made = argv[0] === 'rename' && code === 0 && !argv.includes('--dry-run') && !!to;
+	renamed.set(made ? { old, to, field: state ? words[0] : undefined, merge: argv.includes('--merge') } : null);
+	if (argv[0] !== 'undo' || code !== 0 || !was) return;
+	if (!was.field) movePill(was.to, was.old);
+	unrenamed.update((n) => n + 1);
+}
+
+/** The offered rename taken back by the CLI's `undo`, the pill with it at once, as the views are (`swap`). */
+export async function undoRename(): Promise<void> {
+	const was = get(renamed);
+	if (!was) return;
+	if (!was.field) movePill(was.to, was.old);
+	if ((await press(['undo'])).code !== 0 && !was.field) movePill(was.old, was.to);
 }
 
 /**

@@ -72,7 +72,7 @@
 	import { begin } from '#lib/tour.ts';
 	import type { Save, Spec } from '#lib/track.ts';
 	import { renameField } from './basics.js';
-	import { fields, onPress, press } from './engine.js';
+	import { fields, onPress, press, renamed } from './engine.js';
 	import SetupHome from './SetupHome.svelte';
 
 	/** The spec as read: undefined while reading, null for a field without one (made here instead). */
@@ -83,6 +83,8 @@
 	let readFor = $state.raw($editing);
 	/** Whether the form holds edits nobody saved (`dirty`, FieldForm.svelte), and a spec's save of them. */
 	let dirty = $state(false);
+	// Edits since a rename: its undo is no longer the last change's (da_oygk2b8e).
+	$effect(() => void (dirty && renamed.set(null)));
 	let pending: Save | null = $state.raw(null);
 	/**
 	 * Cancel's: what it dropped, which the form may offer again as it goes, is not saved by the leaving it

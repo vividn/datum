@@ -44,7 +44,7 @@
 	import { shellSplit } from '#lib/shellSplit.ts';
 	import ChangeList from './ChangeList.svelte';
 	import CollectPane from './CollectPane.svelte';
-	import { fields, pressWithPills } from './engine.js';
+	import { fields, pressWithPills, unrenamed } from './engine.js';
 	import { openPlace } from './shell.js';
 
 	let { button, about, epoch = 0, onback }: { button: FieldButton; about: string; epoch?: number; onback: () => void } = $props();
@@ -153,7 +153,7 @@
 <div class="page" data-field-page={field} data-showing={view ?? undefined}>
 	{#if view}
 	<button type="button" class="back" use:act={'show'} data-back-to-page onclick={() => (view = null)}>‹ {field}</button>
-	{#if view === 'square'}<FieldBasics {button} />{:else}<FieldSection {button} tab={view} />{/if}
+	{#key $unrenamed}{#if view === 'square'}<FieldBasics {button} />{:else}<FieldSection {button} tab={view} />{/if}{/key}
 	{:else}
 	<button type="button" class="back" use:act={'show'} onclick={onback}>‹ Fields</button>
 	<header>

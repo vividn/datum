@@ -780,6 +780,7 @@ laid out the same way.
   counter (offset 24) decides whether a process wrote, which is what
   `web/src/lib/changes.ts` tells the other tabs. The tab whose sync wrote is told only by
   `announceHere`: a session's or a vault pull's apply calls it, or its panes never redraw (da_0ln86829).
+  A pane's own read may write (a stats cache, a kept day), so `onAnyChange` hears those too: a person's writes here are `ran`'s (da_oygk2b8e).
   A browser that refuses the
   handles gets a database in memory for the tab, which keeps going back for
   the file and moves its rows and their history across with `db backup -` and `db ops

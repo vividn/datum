@@ -14,10 +14,11 @@
 	import { fieldPill, role, setFieldPill, text } from '#lib/bar.ts';
 	import { setupShown } from '#lib/fieldWidget.ts';
 	import { recover } from './basics.js';
-	import { fields } from './engine.js';
+	import { fields, unrenamed } from './engine.js';
 	import FieldPage from './FieldPage.svelte';
 	import FieldPicker, { counted, readTallies, type Tallies } from './FieldPicker.svelte';
 	import FieldSetup from './FieldSetup.svelte';
+	import RenameUndo from './RenameUndo.svelte';
 
 	let {
 		epoch = 0,
@@ -53,10 +54,11 @@
 </script>
 
 <Pane title="fields">
+	<RenameUndo />
 	{#if $setupShown}
 		<div class="setup">
 			<button type="button" class="back" use:act={'show'} data-back-from-setup onclick={() => ($setupShown = false)}>‹ {$fieldPill ?? 'Fields'}</button>
-			<FieldSetup />
+			{#key $unrenamed}<FieldSetup />{/key}
 		</div>
 	{:else if paged}
 		{#key paged.field}<FieldPage button={paged} about={counted(tallies, paged.field)} {epoch} onback={() => closePage(() => setFieldPill(null))} />{/key}

@@ -102,7 +102,7 @@ function catchUp(): void {
  * Safe to call when nobody is listening.
  */
 export function announceChange(dbs?: string[], session = false, fields?: string[]): void {
-	open()?.postMessage({ from: self_, dbs, fields });
+	open()?.postMessage({ from: self_, dbs, fields, session });
 	for (const hear of own) hear(dbs, session, fields);
 }
 
@@ -165,6 +165,13 @@ export function onAnyChange(handler: (session: boolean, fields?: string[]) => vo
 		own.delete(hear);
 		c?.removeEventListener('message', listener);
 	};
+}
+
+/** Run `handler` at once on each write another tab's own commands make to `db`: no sync's, and none coalesced. */
+export function onOtherTab(handler: () => void, db: string): void {
+	open()?.addEventListener('message', ({ data }) => {
+		if (data?.from !== self_ && !data?.session && (!data?.dbs || data.dbs.includes(db))) handler();
+	});
 }
 
 /**

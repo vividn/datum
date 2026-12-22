@@ -13,7 +13,7 @@ import { renameFieldArgv } from '#lib/calls.ts';
 import { ask, choose } from '#lib/confirm.ts';
 import { currentDb } from '#lib/database.ts';
 import { run } from '#lib/run.ts';
-import { press } from './engine.js';
+import { press, renamed } from './engine.js';
 
 /** How long the edits go quiet before they are written. */
 export const QUIET = 3000;
@@ -36,6 +36,8 @@ function keep(h: Held | null): void {
 export function hold(argv: string[] | null): void {
 	clearTimeout(timer);
 	held = argv && { db: currentDb(), argv };
+	// An edit since a rename: the last change is the edit's, no longer the rename's (da_oygk2b8e).
+	if (held) renamed.set(null);
 	keep(held);
 	if (held) timer = setTimeout(() => void flush(), QUIET);
 }

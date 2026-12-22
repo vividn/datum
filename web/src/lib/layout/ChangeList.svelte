@@ -20,6 +20,7 @@
 	import Swatch from '#lib/Swatch.svelte';
 	import { draggedTo, moved } from '#lib/track.ts';
 	import { press, pressWithPills } from './engine.js';
+	import RenameUndo from './RenameUndo.svelte';
 
 	let { button, epoch = 0, ondone }: { button: FieldButton; epoch?: number; ondone: () => void } = $props();
 	const field = $derived(button.field);
@@ -135,6 +136,7 @@
 </script>
 
 <div class="list" data-change-list={field} data-editing={editing || undefined}>
+	<RenameUndo />
 	<button type="button" class="edit" use:act={'show'} aria-pressed={editing} onclick={() => (editing = !editing)}>{editing ? 'Done' : 'Edit states'}</button>
 	<ul bind:this={list} inert={busy}>
 		{#each order as state, i (state)}
