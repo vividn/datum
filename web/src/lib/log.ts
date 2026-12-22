@@ -123,7 +123,10 @@ export const shown = derived([opened, outH, lifted], ([r, o, l]) => (l ? 0 : Mat
 /** The log's height right now — the whole bar once it is past the notch, and nothing before. */
 export const logHeight = derived([opened, lifted], ([r, l]) => (l ? r : 0));
 
-/** The output section is open. */
+/** How much of the output section is open, 0 to 1: the `❯` turns and fills by it, so it moves as the section does (da_qtkrvhn2). */
+export const turn = derived([opened, outH], ([r, o]) => (o > 0 ? Math.min(1, r / o) : 0));
+
+/** The output section is open, all of it. */
 export const output = derived([opened, outH], ([r, o]) => r >= o - 0.5 && o > 0);
 
 /** The log is showing at all: the bar's button reads Close CLI and Escape closes. */

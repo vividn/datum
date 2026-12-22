@@ -94,7 +94,7 @@
 	behind it (`+N`), so Enter, once it is fixed, goes on from there.
 
 	THE `❯` IS A BUTTON in the bar (da-xw655): a circle around the chevron,
-	turned a quarter and filled while the output is open. It opens the output
+	turned a quarter and filled as far as the output is open. It opens the output
 	section and shuts it (da_zyy0ghv5), vividn, 2026-12-21: «Right now it opens
 	the vestigial of the command palette, but that is rather confusing now.
 	Let's instead have it open/close the output bar». An input widget's `❯`
@@ -139,7 +139,7 @@
 	import LengthArrow from '#lib/LengthArrow.svelte';
 	import Pill from '#lib/Pill.svelte';
 	import { fields, grammar, ready, stepButton, steps } from '#lib/layout/engine.ts';
-	import { output, raise, shut } from '#lib/log.ts';
+	import { output, raise, shut, turn } from '#lib/log.ts';
 	import UndoIcon from '#lib/UndoIcon.svelte';
 	import { advance, complete, framesOf, type Frame } from '#lib/keyframes.ts';
 	import { cli, marks, stepped, type Command } from '#lib/cliStore.ts';
@@ -547,7 +547,10 @@
 			type="button"
 			class="prompt"
 			class:open={$output}
+			class:inverted={$turn >= 0.5}
 			class:clears
+			style:transform={$turn ? `rotate(${-90 * $turn}deg)` : null}
+			style:background={$turn ? `color-mix(in srgb, var(--accent) ${100 * $turn}%, transparent)` : null}
 			use:act={clears ? 'fill' : undefined}
 			aria-label={clears ? 'clear the input' : $output ? 'close the output' : 'open the output'}
 			title={clears ? 'clear the input' : $output ? 'close the output' : 'open the output'}
@@ -735,7 +738,10 @@
 
 	/* The circle, 24px at the least (conventions #12). Open, it turns a
 	   quarter back, pointing up the way the commands slide (vividn,
-	   2026-10-28), and inverts: the circle filled, the chevron the ground. */
+	   2026-10-28), and inverts: the circle filled, the chevron the ground. The
+	   turn and the fill are the section's own progress, a finger's too
+	   (da_qtkrvhn2); the chevron's color changes at the half, since one that
+	   followed as well would be the fill's color there, unseen under a held finger. */
 	button.prompt {
 		flex: none;
 		display: grid;
@@ -750,15 +756,10 @@
 		font-size: 1rem;
 		line-height: 1;
 		cursor: pointer;
-		transition:
-			transform 160ms ease-out,
-			background-color 160ms ease-out,
-			color 160ms ease-out;
+		transition: color 160ms ease-out;
 	}
 
-	button.prompt.open {
-		transform: rotate(-90deg);
-		background: var(--accent);
+	button.prompt.inverted {
 		color: var(--ground);
 	}
 

@@ -66,7 +66,8 @@ const chevron = (page) =>
 		const style = getComputedStyle(el);
 		const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
 		const probe = document.createElement('i');
-		probe.style.color = accent;
+		// Mixed as the fill is: the same color, spelled the same.
+		probe.style.color = `color-mix(in srgb, ${accent} 100%, transparent)`;
 		document.body.append(probe);
 		const accentRgb = getComputedStyle(probe).color;
 		probe.remove();
@@ -370,6 +371,7 @@ describe('with input on the line, the ❯ is the ×', () => {
 		await onPage(async ({ page, errors }) => {
 			await page.locator(CHEVRON).click();
 			await page.locator(`${BAR} .reopen:not(.open)`).waitFor();
+			await rested(page, page.locator(BAR));
 			await page.locator(BOX).fill('occur tea');
 			const cross = await face(page);
 			assert.deepEqual(pick(cross, KEYS), CROSS);

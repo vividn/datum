@@ -662,7 +662,7 @@ laid out the same way.
   (`#lib/tabWord.ts`, da_u6ng35af), «recent» with none, each action in the color the CLI paints the
   tag (`Outcome::hex`, carried as `action_color` on `--show json`), fading, or
   a `FAILED` or a red `ERROR!` that opens the output on a tap. The `❯` is a button that opens the output
-  section and shuts it, turned a quarter and filled while it is open (da_zyy0ghv5). A pill added while the
+  section and shuts it, turning a quarter and filling as far as it is open (da_zyy0ghv5, da_qtkrvhn2). A pill added while the
   output is open, or the setup form's commands, slide the command widget (`commandsOpen` in `#lib/bar.ts`,
   da-xw655) up over the output section at its height, its buttons larger
   circles in one row scrolled sideways (da-qzzox), a swipe or a wheel on them

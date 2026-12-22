@@ -190,3 +190,54 @@ test('a swipe down drifting left moves the bar, and never slides the strip', asy
 		assert.deepEqual(app.errors, []);
 	}, PHONE);
 });
+
+// vividn, 2026-12-22: «when opening the output section, animate the chevron
+// immediately as the section is opening rather than after, so it is smooth»
+// (da_qtkrvhn2). It turned once the section was all the way open.
+test('the ❯ turns with the output section, from its first frame, by a tap and by a swipe, opening and closing', async () => {
+	await withApp(async (app) => {
+		const { page } = app;
+		await app.idle();
+		const cdp = await page.context().newCDPSession(page);
+		const chevron = page.locator('.prompt-bar button.prompt');
+		const swipe = (dy) => async () => {
+			const box = await page.locator('.prompt-bar .section.input').boundingBox();
+			await touchDrag(cdp, { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }, { x: 0, y: dy }, 5);
+		};
+		for (const [how, act, opens] of [
+			['a tap to close', () => chevron.tap(), false],
+			['a tap to open', () => chevron.tap(), true],
+			['a swipe down', swipe(12), false],
+			['a swipe up', swipe(-12), true]
+		]) {
+			// Each frame: the section's height, and the degrees the ❯ is turned.
+			await page.evaluate(() => {
+				const seen = (window.__turn = []);
+				const shell = document.querySelector('.shell');
+				const button = document.querySelector('.prompt-bar button.prompt');
+				const frame = () => {
+					if (window.__turn !== seen) return;
+					const { a, b } = new DOMMatrix(getComputedStyle(button).transform);
+					seen.push({ shown: parseFloat(getComputedStyle(shell).getPropertyValue('--shown')) || 0, deg: (Math.atan2(-b, a) * 180) / Math.PI });
+					requestAnimationFrame(frame);
+				};
+				requestAnimationFrame(frame);
+			});
+			await act();
+			await page.locator(`.prompt-bar button.prompt[aria-expanded="${opens}"]`).waitFor();
+			await rested(page, page.locator('.prompt-bar'));
+			const frames = await page.evaluate(() => {
+				const seen = window.__turn;
+				window.__turn = null;
+				return seen;
+			});
+			const said = `${how}: ${frames.map((f) => `${Math.round(f.shown)}px ${Math.round(f.deg)}°`).join(', ')}`;
+			const tall = Math.max(...frames.map((f) => f.shown));
+			const first = frames.findIndex((f) => f.shown !== frames[0].shown);
+			assert.ok(first > 0, `the section never moved — ${said}`);
+			assert.notEqual(Math.round(frames[first].deg * 10), Math.round(frames[0].deg * 10), `the ❯ had not begun to turn on the section's first frame — ${said}`);
+			for (const f of frames) assert.ok(Math.abs(f.deg - (90 * f.shown) / tall) < 1, `the ❯ is not as far round as the section is open — ${said}`);
+		}
+		assert.deepEqual(app.errors, []);
+	}, PHONE);
+});
