@@ -183,6 +183,11 @@ jobs:
       # TRAIN=1 as the next step.
       # None — a direct push, a red or unfinished staging run — and the run goes
       # on in full; so does an unreadable API, with a warning saying so.
+      #
+      # (First, the run's clock for `ci/estimate/run` below, da_uq1al74i.)
+      - name: Start the clock
+        run: echo "CI_T0=$(date +%s)" >> "$GITHUB_ENV"
+
       - name: Inherit a green run of this commit
         if: github.ref == 'refs/heads/main'
         env:
@@ -449,6 +454,30 @@ jobs:
           { echo "SHARDS=$shards"; echo "WEB_TESTS=$(tar -C "$sel" -cz . | base64 -w0)"
             echo "DURATIONS=$(tr -d '\n\t ' < "$times")"; } >> "$GITHUB_ENV"
 
+      # The whole run's expected wall time, for the town's board, never gating it (da_uq1al74i): the gate so
+      # far, then the slowest of cargo (staging's median) and the web legs, the selection dealt into SHARDS
+      # hands by the durations above (each staging's median setup and tail around its tests at HOLD), then the
+      # verdict (`runEstimate` in web/scripts/ci-estimate.mjs).
+      - name: Post the run's estimate (ci/estimate/run)
+        if: env.TRAIN != '1'
+        continue-on-error: true
+        env:
+          TOKEN: ${{ github.token }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HOLD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/staging' && '8' || '4' }}
+        run: |
+          sel="$RUNNER_TEMP/web-tests"
+          git fetch -q origin +refs/heads/testmap:refs/remotes/origin/testmap 2>/dev/null &&
+            git show origin/testmap:web-times.json > "$RUNNER_TEMP/web-times.json" 2>/dev/null || rm -f "$RUNNER_TEMP/web-times.json"
+          if [ "${WEB:-}" != 1 ]; then pick=NONE
+          elif [ -e "$sel/FULL" ] || [ ! -e "$sel/web.tests" ]; then pick=ALL
+          else pick="$sel/web.tests,$sel/SWEEP"; fi
+          d=$(node web/scripts/ci-estimate.mjs run "$RUNNER_TEMP/web-times.json" "$RUNNER_TEMP/web-durations.json" "$HOLD" \
+            $(( $(date +%s) - CI_T0 )) "${SHARDS:-}" "$pick")
+          node web/scripts/ci-estimate.mjs post run "$d"
+
       - name: Hand the decisions to the jobs after this one
         id: out
         if: always()
@@ -644,7 +673,11 @@ jobs:
           SERVER: ${{ github.server_url }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: node web/scripts/ci-estimate.mjs actual cargo
+          # No SHIP here: the ship is the runner's own env (its config's `runner.envs`), which a step's
+          # `env` would override; `runner.name`, $RUNNER_NAME and the hostname name no ship here (#2735).
+        run: |
+          echo "SHIP=${SHIP:-} RUNNER_NAME=${RUNNER_NAME:-} hostname=$(hostname)"
+          node web/scripts/ci-estimate.mjs actual cargo
 
       # Fail-before, a report and never a red (da_flrfm50p): the Rust tests this PR
       # adds or changes, run on its parent, the base the gate chose, once this
@@ -1010,7 +1043,11 @@ jobs:
           SERVER: ${{ github.server_url }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: node web/scripts/ci-estimate.mjs actual web
+          # No SHIP here: the ship is the runner's own env (its config's `runner.envs`), which a step's
+          # `env` would override; `runner.name`, $RUNNER_NAME and the hostname name no ship here (#2735).
+        run: |
+          echo "SHIP=${SHIP:-} RUNNER_NAME=${RUNNER_NAME:-} hostname=$(hostname)"
+          node web/scripts/ci-estimate.mjs actual web
 
       # Fail-before, a report and never a red (da_flrfm50p): the web test files this PR
       # adds or changes, run on its parent, the base the gate chose, once this

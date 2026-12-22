@@ -7,9 +7,14 @@
 //       last RUNS staging commits' `ci/actual/JOB` statuses the median tail_s, and the median scale, tests_s
 //       as run over raw_s as estimated: the times come from testmap.yml's instrumented run, which runs long.
 //   estimate TIMES.json PARALLEL SETUP_S COHORT=LIST[,LIST]|ALL|NONE…   prints the description
+//   run TIMES.json DURATIONS.json PARALLEL GATE_S SHARDS LIST[,LIST]|ALL|NONE   the gate's, from the repo's
+//       root: the whole run's description, `ci/estimate/run` (see `runEstimate`), SHARDS the gate's JSON list of
+//       legs, with cargo's and web's medians from staging's runs
 //   post JOB DESCRIPTION   posts `ci/estimate/JOB` on SHA as `success` (TOKEN, SERVER, REPO from the env)
 //   actual JOB   posts `ci/actual/JOB`, the job as it ran: setup_s to the estimate (CI_TSEL, from CI_T0), the
-//       test steps' CI_TESTS seconds, tail_s the rest of it to now, and the estimate's raw_s (CI_ESTIMATE)
+//       test steps' CI_TESTS seconds, tail_s the rest of it to now, the estimate's raw_s (CI_ESTIMATE), and
+//       ship= the runner that ran it ($SHIP, set in the runner's env, else $RUNNER_NAME), by which the board
+//       learns a factor per ship type
 //       (a test step adds to CI_TESTS only once CI_TSEL is set: one before the estimate is setup, which setup_s
 //       measures; test seconds longer than the time since CI_TSEL are a broken measurement, and post nothing)
 //
@@ -21,7 +26,7 @@
 // Under DATUM_TEST_SHARD=N/M with M>1 (the web job's matrix), the job is JOB-N, and the web pick is that
 // shard's files alone, dealt as test.mjs deals them: its selection, then shard.mjs's `shardFiles` by durations.json.
 import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
-import { debugFile, parseShard, shardFiles } from './shard.mjs';
+import { deal, debugFile, parseShard, shardFiles } from './shard.mjs';
 
 export const RUNS = 20;
 
@@ -81,8 +86,8 @@ export function listedOf(text) {
 	return [...new Set(Object.values(JSON.parse(text)['rust-suites'] ?? {}).flatMap((s) => Object.keys(s.testcases ?? {})))];
 }
 
-/** The job's estimate as a status description. `picks` is {cohort: [test…] | 'ALL'}. */
-export function estimate(times, parallel, setup_s, picks) {
+/** The picked tests' seconds at PARALLEL, unscaled, and how many of them have a time. */
+function rawOf(times, parallel, picks) {
 	let raw_s = 0, selected = 0, matched = 0, of = 0;
 	for (const [cohort, pick] of Object.entries(picks)) {
 		const known = Object.fromEntries(Object.entries(times?.cohorts?.[cohort] ?? {}).map(([t, xs]) => [t, median(xs)]));
@@ -95,6 +100,12 @@ export function estimate(times, parallel, setup_s, picks) {
 		matched += names.filter((t) => t in known).length;
 		of += Object.keys(known).length;
 	}
+	return { raw_s, selected, matched, of };
+}
+
+/** The job's estimate as a status description. `picks` is {cohort: [test…] | 'ALL'}. */
+export function estimate(times, parallel, setup_s, picks) {
+	const { raw_s, selected, matched, of } = rawOf(times, parallel, picks);
 	const tail_s = times?.tail_s ?? null, scale = times?.scale ?? 1, tests_s = raw_s * scale;
 	const r = Math.round;
 	return [
@@ -114,6 +125,38 @@ export function estimate(times, parallel, setup_s, picks) {
 	].join(' ');
 }
 
+/** The verdict job's few steps, which post no `ci/actual` to learn it from. */
+export const VERDICT_S = 30;
+
+/**
+ * The whole run's wall time: the gate so far, then the slowest of cargo (its median as staging ran it) and
+ * the web legs, each setup + its tests × scale + tail, then the verdict. `files` is the web selection, dealt
+ * into LEGS hands as test.mjs deals them; the slowest hand is the web's, never their sum. `cargo` and `web`
+ * are `historyOf` their `ci/actual`s.
+ */
+export function runEstimate(times, durations, files, legs, parallel, gate_s, cargo, web) {
+	const hands = deal(files, legs, durations).map((h) => rawOf(times, parallel, { web: h.files }).raw_s);
+	const scale = times?.scale ?? 1, r = Math.round;
+	const web_s = Math.max(0, ...hands) * scale, setup_s = web.setup_s ?? 0, tail_s = web.tail_s ?? times?.tail_s ?? 0;
+	// With no web selection a leg only builds what cargo's job builds too, so cargo's is the run's.
+	const cargo_s = cargo.total_s ?? 0, leg_s = files.length ? setup_s + web_s + tail_s : 0;
+	return [
+		`estimate_s=${r(gate_s + Math.max(cargo_s, leg_s) + VERDICT_S)}`,
+		`gate_s=${r(gate_s)}`,
+		`legs=${legs}`,
+		`web_s=${r(web_s)}`,
+		`cargo_s=${r(cargo_s)}`,
+		`setup_s=${r(setup_s)}`,
+		`tail_s=${r(tail_s)}`,
+		`scale=${scale}`,
+		`verdict_s=${VERDICT_S}`,
+		// Which side is a guess: no ci/actual to learn from, or no per-test times on `testmap` yet.
+		...(cargo.total_s == null ? ['cargo_history=none'] : []),
+		...(web.setup_s == null ? ['web_history=none'] : []),
+		...(times?.cohorts?.web ? [] : ['times=none'])
+	].join(' ');
+}
+
 const api = async (path, init = {}) => {
 	const { TOKEN, SERVER, REPO } = process.env;
 	const res = await fetch(`${SERVER.replace(/\/$/, '')}/api/v1/repos/${REPO}/${path}`, {
@@ -124,32 +167,40 @@ const api = async (path, init = {}) => {
 	return res.json();
 };
 
-/** From `ci/actual/<job>` descriptions, the median tail_s and the median tests_s / raw_s, each null with none. */
+/** From `ci/actual/<job>` descriptions, the medians of tail_s, setup_s and the whole (total_s), and of
+ * tests_s / raw_s (scale), each null with none. */
 export function historyOf(descriptions) {
-	const tails = [], scales = [];
+	const tails = [], setups = [], totals = [], scales = [];
 	for (const d of descriptions) {
 		const kv = Object.fromEntries(d.split(' ').map((p) => p.split('=')).map(([k, v]) => [k, Number(v)]));
 		if (Number.isFinite(kv.tail_s)) tails.push(kv.tail_s);
+		if (Number.isFinite(kv.setup_s)) setups.push(kv.setup_s);
+		if ([kv.setup_s, kv.tests_s, kv.tail_s].every(Number.isFinite)) totals.push(kv.setup_s + kv.tests_s + kv.tail_s);
 		if (kv.raw_s > 0 && kv.tests_s > 0) scales.push(kv.tests_s / kv.raw_s);
 	}
+	const m = (xs) => (xs.length ? median(xs) : null);
 	return {
-		tail_s: tails.length ? median(tails) : null,
+		tail_s: m(tails),
+		setup_s: m(setups),
+		total_s: m(totals),
 		scale: scales.length ? Math.round(median(scales) * 100) / 100 : null
 	};
 }
 
-async function historyFor(job) {
-	const found = [];
+/** `historyOf` each job's `ci/actual`s on staging's last RUNS commits, in one walk. */
+async function historyFor(...jobs) {
+	const found = Object.fromEntries(jobs.map((j) => [j, []]));
 	for (const c of await api(`commits?sha=staging&limit=${RUNS}&stat=false&verification=false&files=false`)) {
 		// The newest of each context, a shard's (`web-2`) beside the job's own.
 		const seen = new Set();
 		for (const st of await api(`statuses/${c.sha}?limit=50`)) {
-			if (!new RegExp(`^ci/actual/${job}(-\\d+)?$`).test(st.context) || seen.has(st.context)) continue;
+			const job = jobs.find((j) => new RegExp(`^ci/actual/${j}(-\\d+)?$`).test(st.context));
+			if (!job || seen.has(st.context)) continue;
 			seen.add(st.context);
-			found.push(st.description);
+			found[job].push(st.description);
 		}
 	}
-	return historyOf(found);
+	return jobs.map((j) => historyOf(found[j]));
 }
 
 /** A status that never gates: `success`, whatever it says. */
@@ -165,6 +216,9 @@ const webFiles = () =>
 		.map((f) => `tests/${f}`)
 		.sort()
 		.filter((f) => !(process.env.CI && process.env.DATUM_TEST_DEBUG !== '1' && debugFile(f)));
+
+/** `ALL`, or the tests the comma-separated list files name. */
+const pickOf = (lists) => (lists === 'ALL' ? 'ALL' : lists.split(',').flatMap((f) => read(f).split('\n').filter(Boolean)));
 
 const read = (p) => (existsSync(p) ? readFileSync(p, 'utf8') : '');
 
@@ -186,30 +240,41 @@ async function main([cmd, ...args]) {
 		const old = JSON.parse(read(oldPath) || 'null');
 		// A history that cannot be read keeps the old one: none is only for no runs yet.
 		const kept = { tail_s: old?.tail_s ?? null, scale: old?.scale ?? null };
-		const history = job ? await historyFor(job).catch((e) => (console.log(`history for ${job} unread, kept: ${e.message}`), kept)) : {};
+		const history = job ? await historyFor(job).then(([h]) => h).catch((e) => (console.log(`history for ${job} unread, kept: ${e.message}`), kept)) : {};
 		writeFileSync(out, JSON.stringify(fold(old, runs, history, listed)) + '\n');
 	} else if (cmd === 'estimate') {
 		const [timesPath, parallel, setup, ...specs] = args;
 		const picks = {};
 		for (const s of specs) {
 			const [cohort, lists] = [s.slice(0, s.indexOf('=')), s.slice(s.indexOf('=') + 1)];
-			if (lists === 'NONE') continue;
-			picks[cohort] = lists === 'ALL' ? 'ALL' : lists.split(',').flatMap((f) => read(f).split('\n').filter(Boolean));
+			if (lists !== 'NONE') picks[cohort] = pickOf(lists);
 		}
 		if (picks.web && process.env.DATUM_TEST_SHARD) picks.web = inShard(picks.web, webFiles(), process.env.DATUM_TEST_SHARD, JSON.parse(read('web/scripts/durations.json') || '{}'));
 		console.log(estimate(JSON.parse(read(timesPath) || 'null'), Number(parallel), Number(setup), picks));
+	} else if (cmd === 'run') {
+		const [timesPath, durationsPath, parallel, gate, shards, lists] = args;
+		const legs = JSON.parse(shards || '["1/1"]').length;
+		const pick = lists === 'NONE' ? [] : pickOf(lists), all = webFiles();
+		const files = pick === 'ALL' ? all : all.filter((f) => new Set(pick).has(f));
+		const none = { tail_s: null, setup_s: null, total_s: null };
+		const [cargo, web] = await historyFor('cargo', 'web').catch((e) => (console.error(`no history: ${e.message}`), [none, none]));
+		const durations = JSON.parse(read(durationsPath) || '{}');
+		console.log(runEstimate(JSON.parse(read(timesPath) || 'null'), durations, files, legs, Number(parallel), Number(gate), cargo, web));
 	} else if (cmd === 'post') {
 		await post(`ci/estimate/${jobOf(args[0])}`, args[1]);
 	} else if (cmd === 'actual') {
 		const { CI_T0, CI_TSEL, CI_TESTS } = process.env;
 		const tests = Number(CI_TESTS ?? 0), from = Number(CI_TSEL), now = Math.round(Date.now() / 1000);
 		if (tests > now - from) return console.log(`::warning::CI_TESTS ${tests} s outlasts the ${now - from} s since CI_TSEL: no ci/actual`);
+		const ship = process.env.SHIP || process.env.RUNNER_NAME;
 		const raw = /\braw_s=(\d+)/.exec(process.env.CI_ESTIMATE ?? '')?.[1];
 		await post(
 			`ci/actual/${jobOf(args[0])}`,
-			`setup_s=${from - Number(CI_T0)} tests_s=${tests} tail_s=${Math.max(0, now - from - tests)}` + (raw ? ` raw_s=${raw}` : '')
+			`setup_s=${from - Number(CI_T0)} tests_s=${tests} tail_s=${Math.max(0, now - from - tests)}` +
+				(raw ? ` raw_s=${raw}` : '') +
+				(ship ? ` ship=${ship}` : '')
 		);
-	} else throw new Error(`usage: ci-estimate.mjs fold|estimate|post|actual …`);
+	} else throw new Error(`usage: ci-estimate.mjs fold|estimate|run|post|actual …`);
 }
 
 if (process.argv[1] === new URL(import.meta.url).pathname) await main(process.argv.slice(2));

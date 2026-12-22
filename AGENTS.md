@@ -1081,7 +1081,8 @@ passes is green only for a test `scripts/known-flakes.txt` lists (`RETRIED <test
 red, marked `flaky, unlisted: <test>` (da_bop9hspo).
 `CI (cargo)` and `CI (web)` each post `ci/estimate/<job>` after their selection and `ci/actual/<job>` at their end,
 always `success`, for the town's board (`web/scripts/ci-estimate.mjs`, da_oslbc4fu): a new test step adds its seconds to
-`CI_TESTS` as the others do, or its time is counted as the job's tail.
+`CI_TESTS` as the others do, or its time is counted as the job's tail. The gate posts `ci/estimate/run`, the whole run's
+wall time over its legs (`runEstimate`, da_uq1al74i), and each `ci/actual` names its `ship=` (`$SHIP` from the runner's env).
 On a PR, the last step of `CI (cargo)` and of `CI (web)` runs the tests the PR adds or changes on its parent
 (`scripts/fail-before.sh`, da_flrfm50p), and the verdict job edits one PR comment naming each that passes there: a
 report, never a red, since a correct PR can add a test that passes before it.

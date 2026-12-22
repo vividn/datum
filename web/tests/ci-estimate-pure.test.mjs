@@ -9,11 +9,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { RUNS, estimate, fold, historyOf, inShard, jobOf, listedOf, samplesOf } from '../scripts/ci-estimate.mjs';
+import { RUNS, VERDICT_S, estimate, fold, historyOf, inShard, jobOf, listedOf, runEstimate, samplesOf } from '../scripts/ci-estimate.mjs';
 import { parseShard, shardFiles } from '../scripts/shard.mjs';
 
 // A web leg runs these under its own DATUM_TEST_SHARD, which would name every context `-N` here.
 delete process.env.DATUM_TEST_SHARD;
+// And its runner's name, which `actual` writes as ship=.
+delete process.env.RUNNER_NAME;
+delete process.env.SHIP;
 
 const script = fileURLToPath(new URL('../scripts/ci-estimate.mjs', import.meta.url));
 const times = { tail_s: 200, cohorts: { web: { a: [10, 30, 20], b: [20], c: [60] } } };
@@ -44,9 +47,36 @@ test('scale calibrates the instrumented times against how staging ran', () => {
 	assert.equal(e.estimate_s, '330');
 	assert.deepEqual(historyOf(['setup_s=1 tests_s=50 tail_s=100 raw_s=100', 'tests_s=30 tail_s=300 raw_s=100', 'tests_s=9 tail_s=200']), {
 		tail_s: 200,
+		setup_s: 1,
+		total_s: 151,
 		scale: 0.4
 	});
-	assert.deepEqual(historyOf([]), { tail_s: null, scale: null });
+	assert.deepEqual(historyOf([]), { tail_s: null, setup_s: null, total_s: null, scale: null });
+});
+
+test("the run's estimate waits for the slowest web leg, never their sum", () => {
+	// Five files dealt into 3 legs by durations: 90 | 60+40 | 50+45, so the slowest hand, the second, is 100 s.
+	const secs = { 'tests/a': 90, 'tests/b': 60, 'tests/c': 50, 'tests/d': 45, 'tests/e': 40 };
+	const t = { scale: 2, cohorts: { web: Object.fromEntries(Object.entries(secs).map(([f, s]) => [f, [s]])) } };
+	const web = { setup_s: 100, tail_s: 50, total_s: 999 }, cargo = { total_s: 300 };
+	const e = kv(runEstimate(t, secs, Object.keys(secs), 3, 1, 20, cargo, web));
+	assert.equal(e.legs, '3');
+	assert.equal(e.web_s, '200', 'the slowest hand, 100 s, at scale 2');
+	// gate 20 + the web leg's 100 + 200 + 50 over cargo's 300 + the verdict
+	assert.equal(e.estimate_s, `${20 + 350 + VERDICT_S}`);
+	for (const k of ['cargo_history', 'web_history', 'times']) assert.equal(e[k], undefined, k);
+	const slowCargo = kv(runEstimate(t, secs, Object.keys(secs), 3, 1, 20, { total_s: 900 }, web));
+	assert.equal(slowCargo.estimate_s, `${20 + 900 + VERDICT_S}`, 'cargo slower than every leg');
+	const noWeb = kv(runEstimate(t, secs, [], 3, 1, 20, { total_s: 100 }, web));
+	assert.equal(noWeb.estimate_s, `${20 + 100 + VERDICT_S}`, 'no web selection adds no web setup or tail');
+	const none = kv(runEstimate(null, {}, [], 1, 4, 5, {}, {}));
+	assert.equal(none.estimate_s, `${5 + VERDICT_S}`);
+	assert.deepEqual([none.cargo_history, none.web_history, none.times], ['none', 'none', 'none']);
+	const halfKnown = kv(runEstimate(t, secs, Object.keys(secs), 3, 1, 20, cargo, {}));
+	assert.deepEqual([halfKnown.cargo_history, halfKnown.web_history], [undefined, 'none'], 'each side says its own');
+	// The longest it says: four legs, five-digit times, under the forge's 250.
+	const long = runEstimate(null, {}, [], 4, 8, 99999, {}, {});
+	assert.ok(long.length < 250, long);
 });
 
 test('no tail history says tail=none', () => {
@@ -141,6 +171,20 @@ test('actual posts the job as it ran, as success', async () => {
 	assert.equal(d.tests_s, '500');
 	assert.ok(Math.abs(Number(d.tail_s) - 200) <= 2, body.description);
 	assert.equal(d.raw_s, '800');
+	assert.equal(d.ship, undefined, 'no SHIP or RUNNER_NAME, no ship=');
+});
+
+test("actual names its ship, and stays under the forge's 250 characters", async () => {
+	const now = Math.round(Date.now() / 1000);
+	const ship = 'ship-2-1797858734';
+	const [{ body }] = await posted(['actual', 'web'], {
+		CI_T0: `${now - 99999}`, CI_TSEL: `${now - 99998}`, CI_TESTS: '99990', CI_ESTIMATE: 'raw_s=99999', RUNNER_NAME: ship, DATUM_TEST_SHARD: '4/4'
+	});
+	assert.equal(body.context, 'ci/actual/web-4');
+	assert.equal(kv(body.description).ship, ship);
+	assert.ok(body.description.length < 250, body.description);
+	const [{ body: named }] = await posted(['actual', 'cargo'], { CI_T0: `${now - 10}`, CI_TSEL: `${now - 5}`, SHIP: 'ship-1-2', RUNNER_NAME: 'other' });
+	assert.equal(kv(named.description).ship, 'ship-1-2', "the step's runner.name wins over RUNNER_NAME");
 });
 
 test('actual posts nothing when the test seconds outlast the time since the estimate', async () => {
