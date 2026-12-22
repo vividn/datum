@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -512,7 +512,7 @@ function selected(t, edit, { narrow = false, texts = {}, trailer = '' } = {}) {
 		const r = spawnSync(process.execPath, [join(work, 'web/scripts/testmap.mjs'), 'select', mapPath, 'staging', out], { cwd: work, env, encoding: 'utf8' });
 		assert.equal(r.status, 0, r.stderr);
 		const listed = join(out, 'web.tests');
-		return { tests: readFileSync(listed, 'utf8').split('\n').filter(Boolean), stdout: r.stdout };
+		return { tests: readFileSync(listed, 'utf8').split('\n').filter(Boolean), stdout: r.stdout, out, unnamed: existsSync(join(out, 'UNNAMED')) ? readFileSync(join(out, 'UNNAMED'), 'utf8') : '' };
 	};
 }
 
@@ -590,7 +590,9 @@ test('the narrow rule runs a direct reader, one hop, and a reader of an importer
 	// One nothing names is a note, not the whole suite, and needs no map.
 	const none = near(['web/src/lib/layout/draft.ts']);
 	assert.deepEqual(picked(none), ['tests/tree.test.mjs']);
-	assert.match(none.notes.join(), /draft\.ts: no test names it or a file importing it; staging's full run tests it/);
+	assert.match(none.notes.join(), /draft\.ts: no test names it or a file importing it; there is no coverage map to ask; staging's full run tests it/);
+	// This file's fixtures make it no reader.
+	assert.equal(readersOf(['tests/testmap-pure.test.mjs'], () => "'src/lib/a.ts'").size, 0);
 });
 
 test("staging's two-hop reds (vremya, 2026-12-10): 2d05f4f1's and 613f925c's web files run guides-pure at two hops, read from this tree", () => {
@@ -623,6 +625,21 @@ test('select runs the narrow rule unless a Web-Tests: all trailer or DATUM_WEB_T
 	assert.deepEqual(narrow.tests, ['tests/deep.test.mjs']);
 	assert.match(narrow.stdout, /tests\/deep\.test\.mjs ← web\/src\/lib\/a\.ts: names it \(1 hop\)/);
 	assert.match(narrow.stdout, /1 of \d+ web test files run/);
+	assert.equal(narrow.unnamed, '');
+	// #2728's shape: nothing names a.ts, the map's tests reach it, and the PR's comment says how many (da_g6wye27f).
+	const none = selected(t, edit, { narrow: true })();
+	assert.deepEqual(none.tests, []);
+	const line = `web/src/lib/a.ts: no test names it or a file importing it; the coverage map has ${BY_FILE.length} reaching it`;
+	assert.equal(none.unnamed, `${line}\n`);
+	assert.ok(none.stdout.includes(`${line}; staging's full run tests it`), none.stdout);
+	const script = fileURLToPath(new URL('../../scripts/fail-before-comment.py', import.meta.url));
+	const comment = (dir) =>
+		execFileSync('python3', ['-c', 'import os, runpy, sys; print(runpy.run_path(sys.argv[1])["render"](os.environ))', script], {
+			env: { ...process.env, HEAD_SHA: 'a', BASE_SHA: 'b', WEB_TESTS: execFileSync('tar', ['-C', dir, '-cz', '.']).toString('base64') },
+			encoding: 'utf8'
+		});
+	assert.ok(comment(none.out).includes(`- ${line}\n`), comment(none.out));
+	assert.doesNotMatch(comment(narrow.out), /no web test names/);
 	const asked = selected(t, edit, { narrow: true, texts, trailer: 'Web-Tests: all' })();
 	assert.deepEqual(asked.tests, BOOTS);
 	assert.match(asked.stdout, /by the map, as asked \(a Web-Tests: all trailer\)/);

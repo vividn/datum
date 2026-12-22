@@ -52,7 +52,10 @@
 // read src/ or the build as data (READS_TREE), and the rules and lists above.
 // A test naming a file that imports the changed one runs too (2 hops,
 // `importersOf`; vividn, 2026-12-10: two of twelve staging reds were exactly
-// two hops out). Three hops or more run on staging's full suite.
+// two hops out). Three hops or more run on staging's full suite. A changed file with
+// neither is named on the PR with the map's count of the tests reaching it
+// (OUT_DIR/UNNAMED, scripts/fail-before-comment.py), so a reviewer can ask for
+// the map: #2728 broke two of CliEntry.svelte's 121 on staging (da_g6wye27f).
 // #2474 changed draft.ts and shell.ts, and the map ran 271 of 317 files. The
 // map's selection stays the escape: a `Web-Tests: all` trailer on a commit of
 // the PR, or DATUM_WEB_TESTS=all (ci.yml sets it for the `web-tests/all` label).
@@ -205,7 +208,7 @@ export const READS_TESTS = ['tests/testmap-pure.test.mjs', 'tests/wait-caps.test
 
 /**
  * Which test files a change runs: `{full: [reason, …]}`, or `{picked: Map(test
- * → the change that picked it), notes}`, each with `sweep`, the sweep's files
+ * → the change that picked it), notes}` (and by the narrow rule `unnamed`, the changed files it has no reader for), each with `sweep`, the sweep's files
  * when `acts` (`actLines` of the diff under web/src) holds any or a SWEPT file changed, and `sweepWhy`, why. `changed` is
  * repo-relative, `tests` every test file this tree has (`tests/x.test.mjs`),
  * `behind` how far the map's commit is behind the base, or null when it is no
@@ -234,6 +237,7 @@ export function choose({ map, behind, changed, tests, narrow, readers, importers
 		picked.set(test, readers && hops !== undefined ? `${why} (${hops} hop${hops === 1 ? '' : 's'})` : why);
 	};
 	const notes = [];
+	const unnamed = [];
 	for (const t of sweep) pick(t, `${sweepWhy[0]}: the double-outline sweep (da-isvl4)`);
 	for (const path of changed) {
 		const p = path.slice('web/'.length);
@@ -245,7 +249,11 @@ export function choose({ map, behind, changed, tests, narrow, readers, importers
 		} else if (readers && /^web\/(src|tests\/support)\//.test(path)) {
 			const by = readers.get(p) ?? [];
 			const far = (importers.get(p) ?? []).flatMap((x) => (readers.get(x) ?? []).map((t) => [t, x]));
-			if (!by.length && !far.length) notes.push(`${path}: no test names it or a file importing it; staging's full run tests it`);
+			if (!by.length && !far.length) {
+				const reach = map ? `the coverage map has ${Object.values(map.files).filter((s) => s.includes(p)).length} reaching it` : 'there is no coverage map to ask';
+				unnamed.push(`${path}: no test names it or a file importing it; ${reach}`);
+				notes.push(`${unnamed.at(-1)}; staging's full run tests it`);
+			}
 			for (const t of by) pick(t, `${path}: names it`, 1);
 			for (const [t, x] of far) pick(t, `${path}: names ${x}, which imports it`, 2);
 		} else if (/^web\/(src|tests\/support)\//.test(path)) {
@@ -261,7 +269,7 @@ export function choose({ map, behind, changed, tests, narrow, readers, importers
 	if (onlyReaching) return { picked, notes, sweep, sweepWhy };
 	if (readers) {
 		for (const t of readers.get(READS_TREE.source) ?? []) pick(t, 'reads src/ or the build as data');
-		return { picked, notes, sweep, sweepWhy };
+		return { picked, notes, unnamed, sweep, sweepWhy };
 	}
 	for (const t of map.always) pick(t, 'reads src/ or the build as data');
 	for (const t of tests) if (!(t in map.files)) pick(t, 'not in the map');
@@ -287,14 +295,14 @@ export function namedBy(text) {
 /**
  * The narrow rule's readers: each path some test names (`namedBy`) → those tests, and
  * READS_TREE's source → the tests that read src/ or the build as data. `read(test)`
- * is a test file's text.
+ * is a test file's text. testmap-pure names src/ files only as fixtures, so it reads none.
  */
 export function readersOf(tests, read) {
 	const readers = new Map();
 	const add = (p, t) => readers.set(p, [...(readers.get(p) ?? []), t]);
 	for (const t of tests) {
 		const text = read(t);
-		for (const p of namedBy(text)) add(p, t);
+		if (t !== 'tests/testmap-pure.test.mjs') for (const p of namedBy(text)) add(p, t);
 		if (READS_TREE.test(text)) add(READS_TREE.source, t);
 	}
 	return readers;
@@ -672,7 +680,7 @@ function changedLines(map, base) {
 
 function select(mapPath, base, out) {
 	mkdirSync(out, { recursive: true });
-	for (const f of ['FULL', 'web.tests', 'SWEEP']) rmSync(join(out, f), { force: true });
+	for (const f of ['FULL', 'web.tests', 'SWEEP', 'UNNAMED']) rmSync(join(out, f), { force: true });
 	const { map, behind, changed, tests } = inputs(mapPath, base);
 	if (map) console.log(`web test map of ${map.commit}: ${Object.keys(map.files).length} test files`);
 	const acts = actLines(git('diff', '-U0', '--no-renames', `${base}...HEAD`, '--', 'src'));
@@ -699,7 +707,7 @@ function select(mapPath, base, out) {
 			console.log(`::warning::the skip rule failed, so this selects by file: ${e.message}`);
 		}
 	}
-	const { full, picked, notes, sweep, sweepWhy } = chosen;
+	const { full, picked, notes, unnamed, sweep, sweepWhy } = chosen;
 	if (sweep.length) {
 		console.log('THE DOUBLE-OUTLINE SWEEP RUNS, live (da-isvl4):');
 		for (const w of sweepWhy) console.log(`  ${w}`);
@@ -713,6 +721,7 @@ function select(mapPath, base, out) {
 		return;
 	}
 	for (const n of notes) console.log(n);
+	if (unnamed?.length) writeFileSync(join(out, 'UNNAMED'), unnamed.map((l) => `${l}\n`).join(''));
 	const whole = WHOLE_PAGE.filter((t) => picked.has(t));
 	if (whole.length) console.log(`whole-page tests (WHOLE_PAGE), run for any web/src change (READS_BUILD for docs/ too): ${whole.join(' ')}`);
 	for (const [t, why] of picked) console.log(`  ${t} ← ${why}`);

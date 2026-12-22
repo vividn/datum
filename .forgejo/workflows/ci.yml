@@ -1141,6 +1141,7 @@ jobs:
           RUST_JOB: ${{ needs.cargo.result }}
           WEB_SAYS: ${{ needs.web.outputs.fail_before }}
           WEB_JOB: ${{ needs.web.result }}
+          WEB_TESTS: ${{ needs.gate.outputs.web_tests }}
           NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
           SERVER: ${{ github.server_url }}
