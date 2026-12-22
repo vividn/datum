@@ -308,7 +308,7 @@ describe('a release is seamless', () => {
 	// should be able to keep zooming in/out as much as you like», and «after
 	// zooming out sufficiently far the nowview time axis labels should switch
 	// to hours (even eventually days) rather than minutes». Pinched past the
-	// ladder's ends, 12h and 30s, a step at a time: each release seamless,
+	// ladder's ends, from 12h and 30s, a step at a time: each release seamless,
 	// each window asked as it is, and datum's picture of it labelled in the
 	// unit its majors step by.
 	for (const [name, history, from, to, units] of [

@@ -538,8 +538,27 @@ export const NOWVIEW: PaneSpec = {
  * snapshot, each field's state now and no time, is the widget's `showHistory`
  * turned off (`'0'` is still how datum is asked for it).
  */
-export const NOWVIEW_STEPS = ['30s', '1m', '2m', '5m', '10m', '15m', '20m', '30m', '45m', '60m', '90m', '2h', '3h', '6h', '12h'];
+export const NOWVIEW_STEPS = ['30s', '1m', '2m', '5m', '10m', '15m', '20m', '30m', '1h', '2h', '3h', '6h'];
 export const NOWVIEW_HISTORY = '30m';
+
+/**
+ * A step picked on the handle's ladder is a preset (da_z5mvgzxx, vividn:
+ * «when you select 1h from this list, the configuration should always be the
+ * same … 1/5 the way between now and the left edge»): the window reaches this
+ * many of it back.
+ */
+export const PRESET = 5;
+/** The step a window of `history` is the preset of, if one. */
+export const presetStep = (history: string) => NOWVIEW_STEPS.find((step) => Math.abs(PRESET * stepMinutes(step) - stepMinutes(history)) < 1 / 120);
+
+/** The menu's lengths: the ladder's, and the one shown where it is none of them (a preset, a drag's, a step the ladder had). */
+export function historyChoices(shown: unknown): { value: string; label: string }[] {
+	const steps = NOWVIEW_STEPS.map((value) => ({ value, label: value }));
+	const minutes = typeof shown === 'string' ? stepMinutes(shown) : NaN;
+	if (!(minutes > 0)) return steps;
+	const own = { value: shown as string, label: historyArg(minutes) };
+	return [...steps.filter((s) => s.label !== own.label), own].sort((a, b) => stepMinutes(a.value) - stepMinutes(b.value));
+}
 
 /** A step of the ladder, or an axis label's length (`2d`, `1.5h`), as minutes. */
 export function stepMinutes(step: string): number {
@@ -555,8 +574,8 @@ export function stepMinutes(step: string): number {
  * `scale` is the gesture's own — fingers apart is greater than 1, and a
  * picture magnified shows LESS time, so the window is divided by it.
  *
- * Nearest by RATIO, not by minutes: the ladder is geometric, and 6h's
- * neighbour is 12h at a distance nothing near the short end of the ladder
+ * Nearest by RATIO, not by minutes: the ladder is geometric, and 3h's
+ * neighbor is 6h at a distance nothing near the short end of the ladder
  * can rival in minutes. Which also means a small pinch lands back on the
  * step it started from — a zoom is not a ratchet, and the re-ask a
  * quarter-turn of the fingers would cost is not made.
@@ -573,19 +592,20 @@ export function zoomHistory(history: string, scale: number): string {
 	if (target < minutes[0] || target > minutes.at(-1)!) return historyArg(target);
 	let best = 0;
 	const off = (i: number) => Math.abs(Math.log(minutes[i] / target));
-	for (let i = 1; i < minutes.length; i++) if (off(i) < off(best)) best = i;
+	// Halfway between two, as a notch of the wheel lands from a step to one twice it, is the one the zoom goes toward.
+	for (let i = 1; i < minutes.length; i++) if (off(i) < off(best) + (target > from ? 1e-9 : -1e-9)) best = i;
 	return NOWVIEW_STEPS[best];
 }
 
 /**
- * A window of `minutes` as `--history` reads it (da-57vj4): the ladder's own
- * word where it is one of its steps, else whole minutes, else seconds — a
+ * A window of `minutes` as `--history` reads it (da-57vj4), and as the
+ * ladder words its steps: whole hours, else whole minutes, else seconds — a
  * handle dragged sideways asks for any length, as a pinch does (da-wd6h5) —
  * and never under a second, which `--history` would read as the snapshot.
  */
 export function historyArg(minutes: number): string {
 	const s = Math.max(1, Math.round(Math.min(minutes, Number.MAX_SAFE_INTEGER) * 60) || 1);
-	return NOWVIEW_STEPS.find((step) => Math.round(stepMinutes(step) * 60) === s) ?? (s % 60 ? `${s}s` : `${s / 60}m`);
+	return s % 60 ? `${s}s` : s % 3600 ? `${s / 60}m` : `${s / 3600}h`;
 }
 
 /**
@@ -598,44 +618,6 @@ export function ladderAround(minutes: number): { up: string[]; down: string[] } 
 	return {
 		up: steps.filter((s) => stepMinutes(s) > minutes + 1e-9),
 		down: steps.filter((s) => stepMinutes(s) < minutes - 1e-9).reverse()
-	};
-}
-
-/** The steps a time rounds to, in seconds. */
-const ROUND_S = [1, 5, 10, 15, 30, 60, 300, 600, 900, 1800, 3600, 7200, 86400];
-/** The step a time `minutes` from its anchor rounds to: about a sixth of it, which leaves every step of the ladder as it is. */
-const roundStep = (minutes: number) => ROUND_S.findLast((s) => s <= (minutes * 60) / 6) ?? 1;
-
-/** The instant `minutes` from `anchor` (`sign`: -1 before it) rounded to a sensible clock time on that side of it (da-tglm6). */
-export function roundClock(anchor: number, minutes: number, sign = -1): number {
-	const step = roundStep(minutes);
-	const at = new Date(anchor + sign * minutes * 60_000);
-	const of = (s: number) => new Date(at).setHours(0, 0, s, 0);
-	const s = at.getHours() * 3600 + at.getMinutes() * 60 + at.getSeconds() + at.getMilliseconds() / 1000;
-	const near = Math.round(s / step) * step;
-	return (of(near) - anchor) * sign > 0 ? of(near) : of(near + sign * step);
-}
-
-/** An instant as the clock's axis says it. */
-export function clockWord(ms: number): string {
-	const at = new Date(ms);
-	const pad = (n: number) => String(n).padStart(2, '0');
-	return `${pad(at.getHours())}:${pad(at.getMinutes())}${at.getSeconds() ? `:${pad(at.getSeconds())}` : ''}`;
-}
-
-/**
- * The clock times beside a handle `minutes` from `anchor`, as `ladderAround`
- * has the steps, the nearest first (vividn, 2026-10-30: «for the absolute
- * time axis give sensible round absolute times that you can pick that scale
- * in a similar fashion. does not have to be powers of two»): each step of
- * the ladder, that far from the anchor, rounded on the clock.
- */
-export function clockAround(anchor: number, minutes: number, sign = -1): { up: number[]; down: number[] } {
-	const times = [...new Set(NOWVIEW_STEPS.map((s) => roundClock(anchor, stepMinutes(s), sign)))];
-	const off = (t: number) => ((t - anchor) * sign) / 60_000;
-	return {
-		up: times.filter((t) => off(t) > minutes + 1e-9),
-		down: times.filter((t) => off(t) < minutes - 1e-9).reverse()
 	};
 }
 
@@ -664,7 +646,7 @@ export function clockAround(anchor: number, minutes: number, sign = -1): { up: n
  */
 export const SURROUND = 8;
 
-export const nowviewSpec = (history: string, center?: string, vertical = false, at?: string, labels = false, surround = SURROUND, axisNow = false): PaneSpec => ({
+export const nowviewSpec = (history: string, center?: string, vertical = false, at?: string, labels = false, surround = SURROUND, axisNow = false, step?: string): PaneSpec => ({
 	...NOWVIEW,
 	argv: [
 		...NOWVIEW.argv,
@@ -678,6 +660,8 @@ export const nowviewSpec = (history: string, center?: string, vertical = false, 
 		...(center ? ['--center', center] : []),
 		...(at ? ['-t', at] : []),
 		...(axisNow ? ['--axis-now'] : []),
+		// The step the ladder picked, for the axis's major ticks.
+		...(step ? ['--axis-step', step] : []),
 		...(center || at || history === '0' ? [] : ['--ahead', history]),
 		...(vertical ? ['--orientation', 'vertical'] : [])
 	]

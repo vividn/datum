@@ -167,6 +167,12 @@ pub fn tick_config(reach: f64, px_per_minute: f64, label_px: f64) -> TickConfig 
         .or_else(|| roomy.clone().next())
         .or_else(|| held.last())
         .unwrap_or(reach);
+    ruled_at(major, px_per_minute, label_px)
+}
+
+/// Majors every `major` minutes, and the minors [`tick_config`] rules between them.
+fn ruled_at(major: f64, px_per_minute: f64, label_px: f64) -> TickConfig {
+    let fits = |whole: f64, s: f64| (whole / s - (whole / s).round()).abs() < 1e-9;
     let divides = TICK_STEPS
         .iter()
         .copied()
@@ -679,6 +685,11 @@ pub struct NowviewGeometry {
     /// update the relative time axis to be relative to that pill»).
     #[serde(default)]
     pub axis_now: bool,
+    /// Rule the relative axis at majors this many minutes apart, where one
+    /// has room for its label, whatever the window would choose
+    /// (da_z5mvgzxx): datum.day's ladder picks the tick, not the window.
+    #[serde(default)]
+    pub axis_step_minutes: Option<f64>,
 }
 
 impl Default for NowviewGeometry {
@@ -694,6 +705,7 @@ impl Default for NowviewGeometry {
             surround_minutes: 0.0,
             ahead_minutes: 0.0,
             axis_now: false,
+            axis_step_minutes: None,
         }
     }
 }
@@ -819,11 +831,12 @@ pub fn nowview_config(
     // vividn, 2026-10-30: «when a time is selected label the relative axis with
     // t+5m and t-5m to indicate that it is relative to the selection».
     let from = if counted.is_some() { "t" } else { "" };
-    let cfg = tick_config(
-        reach,
-        window_extent / history_minutes.max(f64::MIN_POSITIVE),
-        label_px(geom.orientation, geom.time_axis_height, reach),
-    );
+    let px_per_minute = window_extent / history_minutes.max(f64::MIN_POSITIVE);
+    let label = label_px(geom.orientation, geom.time_axis_height, reach);
+    let cfg = match geom.axis_step_minutes {
+        Some(step) if step * px_per_minute >= label => ruled_at(step, px_per_minute, label),
+        _ => tick_config(reach, px_per_minute, label),
+    };
     let mut ticks = ticks_spaced_for(
         time_axis_extent_for_ticks + more_px,
         before + pad_before,

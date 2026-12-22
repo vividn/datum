@@ -189,7 +189,7 @@ describe('widget options', () => {
 		await shared.solo(async ({ page }) => {
 			assert.deepEqual(await choiceLines(page, 'bar', 'a change field is labelled with its'), ['✓ field · default', 'state']);
 			const windows = await choiceLines(page, 'nowview', 'history');
-			assert.equal(windows.length, 15, windows.join(' | '));
+			assert.equal(windows.length, 12, windows.join(' | '));
 			assert.deepEqual(windows.slice(0, 4), ['30s', '1m', '2m', '5m']);
 			assert.ok(windows.includes('✓ 30m · default'), windows.join(' | '));
 		});
@@ -391,21 +391,21 @@ describe('widget options', () => {
 			const { page } = app;
 			const nowview = inRoom(room, 'nowview');
 			await app.spyOnRunner();
-			await pickOption(page, nowview, 'history', '45m');
+			await pickOption(page, nowview, 'history', '20m');
 			await page.waitForFunction(() => {
 				const argv = window.__datumSeen.filter((a) => a[0] === 'nowview').at(-1);
-				return argv?.[argv.indexOf('--history') + 1] === '45m';
+				return argv?.[argv.indexOf('--history') + 1] === '20m';
 			});
 			assert.equal(await dotted(page, room), false, 'a session setting dirtied the layout');
 
-			// The 45m picture, not the 30m one still drawn: a step from a stale
+			// The 20m picture, not the 30m one still drawn: a step from a stale
 			// handle scales the wrong window (da-hkkx3).
-			await farIs(page, '-45m', 'section.pane[data-title="nowview"]');
+			await farIs(page, '-20m', 'section.pane[data-title="nowview"]');
 			await page.locator('section.pane[data-title="nowview"] .nowview-handles .handle[data-axis="rel"]').click(); // the wheel opens over it
 			await page.locator('.nowview-wheel .notch.held').waitFor();
 			const step = await wheelStep(page, 1);
 			await page.locator(`.nowview-wheel .notch[data-step="${step.word}"]`).click();
-			await askedMinutes(page, (45 * step.step) / step.held);
+			await askedMinutes(page, 5 * step.step);
 			const history = await page.evaluate(() => {
 				const argv = window.__datumSeen.filter((a) => a[0] === 'nowview').at(-1);
 				return argv[argv.indexOf('--history') + 1];

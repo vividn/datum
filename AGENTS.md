@@ -1099,6 +1099,9 @@ one per test, and unsets DATUM_DB and the other dirs that would reach the runner
 A web test that something draws at once counts animation frames from the press, not ms: one frame's cost is
 the runner's, and a loaded CI runner took 107 ms over a first-frame draw (`undo-instant.test.mjs`, da_tfuz42zy).
 
+A control that goes at a finger's lift (`pointerup`) leaves the tap's click to whatever it lay over, a root tab say: call
+`swallowTail` (`#lib/hold.ts`) as it goes (da_z5mvgzxx).
+
 A loaded runner's click may come up `HOLD_MS` (450 ms) after it went down: a press held that long eats its click
 only where the hold acted (`reorder.ts`), and a test of a click that must stay one gives it `{ delay: 600 }` (da_ap2uxdt4).
 

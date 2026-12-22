@@ -64,7 +64,7 @@ export async function withAxes(vertical, fn) {
 				},
 				[`${NOWVIEW} svg.svg`, vertical]
 			);
-			await page.locator(`${NOWVIEW} .handle[data-axis="abs"]`).waitFor();
+			await page.locator(`${NOWVIEW} .handle[data-axis="rel"]`).waitFor();
 			await app.idle();
 			await pastTheWindow(page);
 			await fn(app);

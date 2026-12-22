@@ -7,11 +7,10 @@ import { pane } from './layout.mjs';
 export const PANE = 'section.pane[data-title="nowview"]';
 
 /**
- * The handle of the axis `far` is of: a relative time's (`-30m`) is the relative
- * axis's, a clock's (`14:45`) the clock's. Each stands on its axis's rightmost
- * tick (da-273ug), so its words are that tick's, whatever the window.
+ * The handle, on the relative axis: on its rightmost tick (da-273ug), so its
+ * words are that tick's, whatever the window reaching back `_far`.
  */
-export const handle = (page, far, pane = PANE) => page.locator(`${pane} .nowview-handles .handle[data-axis="${/^t?[-+]/.test(far) ? 'rel' : 'abs'}"]`);
+export const handle = (page, _far, pane = PANE) => page.locator(`${pane} .nowview-handles .handle[data-axis="rel"]`);
 
 /** A handle's words: the time of the tick it stands on. */
 export const handleWords = (page, far = '-', pane = PANE) => handle(page, far, pane).getAttribute('data-at');
@@ -37,7 +36,7 @@ export const asked = (page, h) =>
 
 /**
  * The open wheel's held time and notch `k`'s, as minutes back from the anchor:
- * a step to it scales the window by `step / held` about the anchor.
+ * a step to it makes the window five of it (da_z5mvgzxx).
  */
 export const wheelStep = (page, k) =>
 	page.locator('.nowview-wheel').evaluate(
@@ -85,8 +84,8 @@ export async function beside(page, pane) {
 			const box = r(h);
 			const [middle, across] = [box.left + box.width / 2, box.top + box.height / 2];
 			if (middle < frame.left || middle > frame.right) wrong.push(`${h.dataset.at} stands ${middle - frame.left}px along the window`);
-			const line = r(svg.querySelector(h.dataset.axis === 'rel' ? 'path.axis' : 'path.clock-axis'));
-			const off = across - (h.dataset.axis === 'rel' ? line.top : line.bottom);
+			const line = r(svg.querySelector('path.axis'));
+			const off = across - line.top;
 			if (Math.abs(off) > 1) wrong.push(`${h.dataset.at} is ${off}px off its axis's line`);
 			const diamond = { left: middle - 10, right: middle + 10, top: across - 5, bottom: across + 5 };
 			// On a tick its label stands beside it, and the diamond may reach 2px
@@ -164,7 +163,7 @@ export const onTicks = (page, pane = PANE) =>
 					const b = e.getBoundingClientRect();
 					return y ? b.top + b.height / 2 : b.left + b.width / 2;
 				};
-				return [...p.querySelectorAll(`svg.svg ${h.dataset.axis === 'rel' ? '.tick-label' : '.clock-label'}`)].some(
+				return [...p.querySelectorAll(`svg.svg .tick-label`)].some(
 					(l) =>
 						getComputedStyle(l).visibility !== 'hidden' &&
 						l.previousElementSibling &&

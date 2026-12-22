@@ -255,6 +255,15 @@ pub(crate) fn parse_nowview_args(tail: &[&str]) -> Result<NowviewArgs> {
                 out.axis_now = true;
                 i += 1;
             }
+            FlagSplit::Long("axis-step") => {
+                let (v, ni) = take_value(tail, i, None, "--axis-step")?;
+                out.axis_step = Some(v.to_string());
+                i = ni;
+            }
+            FlagSplit::LongAttached("axis-step", v) => {
+                out.axis_step = Some(v.to_string());
+                i += 1;
+            }
             FlagSplit::Long("overlay") => {
                 out.overlay = true;
                 i += 1;

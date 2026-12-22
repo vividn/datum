@@ -183,7 +183,7 @@ bothWays((vertical) => {
 							});
 							return { tabs: p.querySelectorAll('[role="tab"]').length, handles: p.querySelectorAll('.nowview-handles .handle').length, taken: taken.filter(Boolean) };
 						}),
-					(s) => s.handles === 2
+					(s) => s.handles === 1
 				);
 				assert.ok(seen.tabs > 1, 'no tabs to tap');
 				assert.deepEqual(seen.taken, [], 'a handle took a tap on a tab');
@@ -191,28 +191,27 @@ bothWays((vertical) => {
 		});
 
 	// vividn, on #1445: «make it smooth and continuous rather than having jumps».
-	for (const kind of ['rel', 'abs'])
-		test(`a drag of the ${kind} handle scales the window by where the finger goes, unrounded`, async () => {
-			await withAxes(vertical, async (app) => {
-				const { page } = app;
-				await app.spyOnRunner();
-				const h = await page.locator(`${NOWVIEW} .handle[data-axis="${kind}"]`).boundingBox();
-				const g = await read(page);
-				const from = pt(g, vertical ? h.y + h.height / 2 : h.x + h.width / 2, vertical ? h.x + h.width / 2 : h.y + h.height / 2);
-				const start = vertical ? from.y : from.x;
-				const anchor = g.pos.dot + ((NOW - g.instants.dot) * (g.pos.dot - g.pos.change)) / (g.instants.dot - g.instants.change);
-				await finger(page, from, pt(g, start + 37, vertical ? from.x : from.y));
-				const seen = await until(
-					() => page.evaluate(() => window.__datumSeen.filter((a) => a[0] === 'nowview').at(-1)),
-					(a) => a?.[a.indexOf('--history') + 1] !== '30m'
-				);
-				const want = (30 * (anchor - start)) / (anchor - start - 37);
-				const got = minutesOf(seen[seen.indexOf('--history') + 1]);
-				assert.ok(Math.abs(got - want) / want < 0.03, `the window came to ${got}m, the finger to ${want}m`);
-			});
+	test(`a drag of the relative handle scales the window by where the finger goes, unrounded`, async () => {
+		await withAxes(vertical, async (app) => {
+			const { page } = app;
+			await app.spyOnRunner();
+			const h = await page.locator(`${NOWVIEW} .handle[data-axis="rel"]`).boundingBox();
+			const g = await read(page);
+			const from = pt(g, vertical ? h.y + h.height / 2 : h.x + h.width / 2, vertical ? h.x + h.width / 2 : h.y + h.height / 2);
+			const start = vertical ? from.y : from.x;
+			const anchor = g.pos.dot + ((NOW - g.instants.dot) * (g.pos.dot - g.pos.change)) / (g.instants.dot - g.instants.change);
+			await finger(page, from, pt(g, start + 37, vertical ? from.x : from.y));
+			const seen = await until(
+				() => page.evaluate(() => window.__datumSeen.filter((a) => a[0] === 'nowview').at(-1)),
+				(a) => a?.[a.indexOf('--history') + 1] !== '30m'
+			);
+			const want = (30 * (anchor - start)) / (anchor - start - 37);
+			const got = minutesOf(seen[seen.indexOf('--history') + 1]);
+			assert.ok(Math.abs(got - want) / want < 0.03, `the window came to ${got}m, the finger to ${want}m`);
 		});
+	});
 
-	/** Each diamond's place along time and its words, by axis. */
+	/** The diamond's place along time and its words, by axis. */
 	const diamonds = (page) =>
 		page.locator(`${NOWVIEW} .nowview-handles .handle`).evaluateAll((hs) =>
 			Object.fromEntries(
@@ -223,11 +222,11 @@ bothWays((vertical) => {
 				})
 			)
 		);
-	/** Wait until each diamond is on its axis's rightmost tick, within a pixel, saying its time. */
+	/** Wait until the diamond is on its axis's rightmost tick, within a pixel, saying its time. */
 	const onTicks = (page) =>
 		until(
 			async () => [await diamonds(page), await ticksOf(page)],
-			([d, t]) => ['rel', 'abs'].every((k) => d[k] && t[k].length && Math.abs(d[k].at - rightmost(t[k]).at) <= 1 && d[k].word === rightmost(t[k]).word)
+			([d, t]) => d.rel && t.rel.length && Math.abs(d.rel.at - rightmost(t.rel).at) <= 1 && d.rel.word === rightmost(t.rel).word
 		);
 
 	// vividn, 2026-11-13 (da-273ug): on the rightmost tick, a diamond «let's you
@@ -257,20 +256,26 @@ bothWays((vertical) => {
 		});
 	});
 
-	test('after a step of the numbers, each diamond is on its axis\'s rightmost tick again', async () => {
+	test('after a step of the numbers, the diamond is on that step\'s tick', async () => {
 		await withAxes(vertical, async (app) => {
 			const { page } = app;
 			await app.spyOnRunner();
 			const h = await page.locator(`${NOWVIEW} .handle[data-axis="rel"]`).boundingBox();
 			await finger(page, { x: h.x + h.width / 2, y: h.y + h.height / 2 });
 			await page.locator('.nowview-wheel .notch.held').waitFor();
-			await page.locator('.nowview-wheel .notch[data-k="1"]').click();
+			const one = page.locator('.nowview-wheel .notch[data-k="1"]');
+			const word = `-${await one.getAttribute('data-step')}`;
+			await one.click();
 			await until(
 				() => page.evaluate(() => window.__datumSeen.filter((a) => a[0] === 'nowview').at(-1)),
 				(a) => a && a[a.indexOf('--history') + 1] !== '30m'
 			);
 			await app.idle();
-			await onTicks(page);
+			// A minor tick's label may stand nearer now, where time runs down.
+			await until(
+				async () => [await diamonds(page), await ticksOf(page)],
+				([d, t]) => d.rel?.word === word && t.rel.some((tick) => tick.word === word && Math.abs(tick.at - d.rel.at) <= 1)
+			);
 		});
 	});
 });

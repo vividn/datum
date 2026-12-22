@@ -231,7 +231,7 @@ describe('a nowview pan stops at now, and a flick coasts', () => {
 					const worst = Math.max(...gaps);
 					assert.ok(worst <= 3, `gesture ${i + 1} (${name}): a frame shows ${worst.toFixed(0)}px of the band before now with no data, ${gaps.filter((g) => g > 3).length} of ${gaps.length} frames`);
 				}
-				// The control: the gestures went where they say, out past the ladder's 12h (da-wd6h5).
+				// The control: the gestures went where they say, out past 12h (da-wd6h5).
 				const last = (await page.evaluate(() => window.__datumSeen)).filter((a) => a[0] === 'nowview').at(-1);
 				const window = /^(\d+)m$/.exec(last[last.indexOf('--history') + 1]);
 				assert.ok(window && Number(window[1]) > 720, `the last window asked was ${last[last.indexOf('--history') + 1]}`);

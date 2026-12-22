@@ -1,10 +1,8 @@
-// The nowview widget's HANDLES (da-57vj4): the outermost label of each of
-// its two time axes is one (da-b9glf) — the relative axis's far label, and the
-// clock's first. Hover it, or press a finger on it, and a wheel of the
-// ladder's steps opens around it (down to 30s and up to 12h, never to the
+// The nowview widget's HANDLE (da-57vj4): a diamond on its relative time axis
+// (da-tglm6). Click it, or press a finger on it, and a wheel of the
+// ladder's steps opens around it (down to 30s and up to 6h, never to the
 // snapshot, which is the widget's «show history» turned off, da-hklaz); a
-// step keeps the handle's place and gives it the step's time, so the window
-// rescales by their ratio, and a drag along the axis moves the handle's
+// step is a preset (nowladder.test.mjs), and a drag along the axis moves the handle's
 // time under the finger, to a window of any length. They replaced the − / +
 // beside the far label (da-ndzl). The window is the widget's setting, kept
 // in the session and in a saved layout when asked. The snapshot, which
@@ -56,17 +54,14 @@ const wheelOf = (page) =>
 		return { at: w.querySelector('.notch.held').dataset.at, up: of(1), down: of(-1) };
 	});
 
-/**
- * The window `n` rungs of the ladder up (down, for `n` < 0) from a handle saying
- * `words` makes of a window `w` minutes long: the window scaled about the
- * anchor by the rung over the handle's time. A handle stands on its axis's
- * rightmost tick (da-273ug), so its words are that tick's.
- */
-const steppedFrom = (w, words, n) => {
-	const h = stepMinutes(words.replace(/^t?[-+]/, ''));
-	const { up, down } = ladderAround(h);
+/** What the numbers open on in a 30m window, no step's preset: its own entry, a fifth of it. */
+const ON_30M = '-6m';
+
+/** The rung `n` of the ladder up (down, for `n` < 0) from the entry `words` they opened on, and its preset: a window five of it long (da_z5mvgzxx). */
+const stepped = (words, n) => {
+	const { up, down } = ladderAround(stepMinutes(words.replace(/^t?[-+]/, '')));
 	const rung = n > 0 ? up[n - 1] : down[-n - 1];
-	return { rung, window: historyArg((w * stepMinutes(rung)) / h) };
+	return { rung, window: historyArg(5 * stepMinutes(rung)) };
 };
 
 /** Every nowview widget's settings in a layout tree. */
@@ -79,15 +74,14 @@ function nowviewSettings(node, out = []) {
 }
 
 describe('the nowview widget', () => {
-	test('a diamond on each axis, over no label, and no − / +', async () => {
+	test('a diamond on the relative axis alone, over no label, and no − / +', async () => {
 		await shared.solo(async ({ page }) => {
 			const where = await beside(page, PANE);
 			// On the 30m window's rightmost relative tick (da-273ug).
 			assert.equal(where.far, '-10m');
 			assert.deepEqual(where.wrong, []);
 			assert.deepEqual(await handled(page), ['-10m']);
-			const clock = await page.locator(`${PANE} .nowview-handles .handle[data-axis="abs"]`).getAttribute('data-at');
-			assert.match(clock, /^\d\d:\d\d(:\d\d)?$/);
+			assert.equal(await page.locator(`${PANE} .handle`).count(), 1, 'the clock axis has a handle');
 			assert.equal(await page.locator(`${PANE} .nowview-steps, ${PANE} .step`).count(), 0, 'the − / + are still drawn');
 		});
 	});
@@ -157,7 +151,7 @@ describe('the nowview widget', () => {
 		await shared.room('steps', async (app) => {
 			const { page } = app;
 			await beside(page, PANE);
-			const words = await handleWords(page);
+			const words = ON_30M;
 			await hover(page, '-30m');
 			// The next step either way clear, those beyond it fading: the ladder about the tick's time.
 			const wheel = await wheelOf(page);
@@ -171,7 +165,7 @@ describe('the nowview widget', () => {
 			}
 			const seen = await app.spyOnRunner();
 
-			const one = steppedFrom(30, words, 1);
+			const one = stepped(words, 1);
 			await notch(page, one.rung).click();
 			await asked(page, one.window);
 			// A number taken closes them (da-ux1h8, vividn: «After selecting one, close the menu»).
@@ -180,7 +174,7 @@ describe('the nowview widget', () => {
 			await farIs(page, `-${one.window}`);
 			const again = await handleWords(page);
 			await hover(page, again);
-			const two = steppedFrom(stepMinutes(one.window), again, 1);
+			const two = stepped(again, 1);
 			assert.deepEqual((await wheelOf(page)).up.map(([s]) => s), ladderAround(stepMinutes(again.slice(1))).up.slice(0, 4));
 			await notch(page, two.rung).click();
 			await asked(page, two.window);
@@ -199,40 +193,22 @@ describe('the nowview widget', () => {
 		});
 	});
 
-	// vividn, on the clock's handle: «sensible round absolute times that you can
-	// pick that scale in a similar fashion. does not have to be powers of two».
-	test('on the clock’s 14:50 tick in a 30m window to 15:00, 14:40 makes the window 60m; the relative numbers end at 30s and 12h', async () => {
-		await withApp(
-			async (app) => {
-				const { page } = app;
-				await beside(page, PANE);
-				await app.spyOnRunner();
-				assert.equal(await page.locator(`${PANE} .nowview-handles .handle[data-axis="abs"]`).getAttribute('data-at'), '14:50');
-				await hover(page, '14:50');
-				const wheel = await wheelOf(page);
-				assert.deepEqual(wheel.up.map(([s]) => s), ['14:45', '14:40', '14:30', '14:15']);
-				assert.deepEqual(wheel.down.map(([s]) => s), ['14:55', '14:58', '14:59', '14:59:30']);
-				await notch(page, '14:40').click();
-				await asked(page, '60m');
-				await app.idle();
-				assert.deepEqual(app.errors, [], 'datum did not take a window off the ladder');
-			},
-			{ viewport: { width: 460, height: 700 }, prepare: (context) => context.addInitScript(draft, soloNowview({ history: '30m' })) }
-		);
+	test('the numbers end at 30s and 6h', async () => {
 		// Past the ladder's ends a handle's wheel has no step that way (da-wd6h5):
 		// its steps that way are the ladder's past the tick's time, to its end.
-		for (const [history, far, side, end] of [
-			['24h', '-24h', 'up', '12h'],
-			['1m', '-1m', 'down', '30s']
+		for (const [history, on, side, steps] of [
+			['24h', '-4h48m', 'up', ['6h']],
+			['1m', '-12s', 'up', ['30s', '1m', '2m', '5m']],
+			['1m', '-12s', 'down', []],
+			['30h', '-6h', 'up', []]
 		]) {
 			await withApp(
 				async ({ page }) => {
 					await beside(page, PANE);
-					const ladder = ladderAround(stepMinutes((await handleWords(page)).slice(1)))[side];
-					await hover(page, far);
-					const steps = (await wheelOf(page))[side].map(([s]) => s);
-					assert.deepEqual(steps, ladder.slice(0, 4), `${history}'s wheel goes on ${side}`);
-					assert.ok(ladder.length <= 4 && (!ladder.length || ladder.at(-1) === end), `${history}'s ladder ${side}: ${ladder}`);
+					await hover(page, '-');
+					const wheel = await wheelOf(page);
+					assert.equal(wheel.at, on, history);
+					assert.deepEqual(wheel[side].map(([s]) => s), steps, `${history}'s numbers ${side}`);
 				},
 				{ ...DESKTOP, prepare: (context) => context.addInitScript(draft, soloNowview({ history })) }
 			);
@@ -245,10 +221,10 @@ describe('the nowview widget', () => {
 				const { page } = app;
 				await beside(page, PANE);
 				await app.spyOnRunner();
-				const words = await handleWords(page);
+				const words = ON_30M;
 				const box = await handle(page, '-30m').boundingBox();
 				await swipe(page, box.x + box.width / 2, box.y + box.height / 2, 0, 68);
-				await asked(page, steppedFrom(30, words, 2).window);
+				await asked(page, stepped(words, 2).window);
 				// A swipe's lift takes its notch and puts the wheel away.
 				await page.locator('.nowview-wheel').waitFor({ state: 'detached' });
 				assert.deepEqual(app.errors, []);
@@ -266,7 +242,8 @@ describe('the nowview widget', () => {
 			async (app) => {
 				const { page } = app;
 				await beside(page, PANE);
-				const ladder = ladderAround(stepMinutes((await handleWords(page)).slice(1))).up;
+				const words = ON_30M;
+				const ladder = ladderAround(stepMinutes(words.slice(1))).up;
 				const box = await handle(page, '-30m').boundingBox();
 				const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
 				await hover(page, '-30m');
@@ -290,30 +267,27 @@ describe('the nowview widget', () => {
 				const size = await page.locator('.nowview-wheel .notch.picked').evaluate((n) => parseFloat(getComputedStyle(n).fontSize));
 				assert.ok(size > 11, `the notches' words are ${size}px`);
 				// Pressed with them open, the drag only turned them: its lift, held
-				// still first so nothing coasts, takes nothing, and a click on the
-				// pick takes it (da-k7ddx) and closes them (da-ux1h8).
+				// still first so nothing coasts, leaves them open (da-k7ddx), the
+				// picture on the pick's preset, and a click on it closes them (da-ux1h8).
 				await page.waitForTimeout(150);
 				await page.mouse.up();
 				await page.locator('.nowview-wheel:not([data-turning]) .notch.picked[data-k="4"]').waitFor();
-				assert.equal(await page.locator('.nowview-wheel .notch.held').getAttribute('data-at'), await handleWords(page), 'the lift took a number');
-				const held = await handleWords(page);
-				await app.spyOnRunner();
 				await page.locator('.nowview-wheel .notch.picked').click();
 				await page.locator('.nowview-wheel').waitFor({ state: 'detached' });
-				await asked(page, steppedFrom(30, held, 4).window);
+				await farIs(page, `-${stepped(words, 4).window}`);
 				assert.deepEqual(app.errors, []);
 			},
 			{ ...DESKTOP, prepare: (context) => context.addInitScript(draft, soloNowview({ history: '30m' })) }
 		);
 	});
 
-	test('the numbers stand off to the handle’s left, big: a tap opens them, a swipe on them only browses, a tap on one takes it and closes them, and a tap on the handle puts them away', async () => {
+	test('the numbers stand off to the handle’s left, big: a tap opens them, a swipe on them leaves them open, the picture following, a tap on one takes it and closes them, and a tap on the handle puts them away', async () => {
 		await withApp(
 			async (app) => {
 				const { page } = app;
 				await beside(page, PANE);
 				await app.spyOnRunner();
-				const words = await handleWords(page);
+				const words = ON_30M;
 				await handle(page, '-30m').tap();
 				await page.locator(`.nowview-wheel .notch.held[data-at="${words}"]`).waitFor();
 				const seen = await page.locator(PANE).evaluate((p) => {
@@ -339,20 +313,18 @@ describe('the nowview widget', () => {
 				await page.locator('.nowview-wheel').waitFor({ state: 'detached' });
 				await handle(page, '-30m').tap();
 				// Down two of them, from the one it stands on, held still before the
-				// lift so nothing coasts: the lift chooses nothing and leaves them
-				// open on the pick (da-k7ddx, vividn: «scroll through it with a
-				// swipe (without selecting anything)»).
+				// lift so nothing coasts: the picture follows to its preset
+				// (da_z5mvgzxx), and the lift leaves them open on the pick (da-k7ddx).
 				const on = await page.locator('.nowview-wheel .notch.held').boundingBox();
 				await swipe(page, on.x + on.width / 2, on.y + on.height / 2, 0, 68, 6, 16, 192);
 				await page.locator('.nowview-wheel:not([data-turning]) .notch.picked[data-k="2"]').waitFor();
 				await page.waitForTimeout(300);
-				const windows = await page.evaluate(() => window.__datumSeen.filter((a) => a[0] === 'nowview' && a.includes('--history')).map((a) => a[a.indexOf('--history') + 1]));
-				assert.deepEqual(windows.filter((w) => w !== '30m'), [], 'the swipe changed the window');
-				assert.equal(await page.locator('.nowview-wheel .notch.held').getAttribute('data-at'), words, 'the swipe took a number');
+				await asked(page, stepped(words, 2).window);
+				assert.equal(await page.locator('.nowview-wheel .notch.held').getAttribute('data-at'), words, 'the numbers opened again about another');
 				assert.equal(await page.locator('.nowview-wheel .notch.picked').getAttribute('data-k'), '2', 'the numbers moved on after the lift');
 				// A tap on the picked number takes it, and closes them.
 				await page.locator('.nowview-wheel .notch.picked').tap();
-				await asked(page, steppedFrom(30, words, 2).window);
+				await asked(page, stepped(words, 2).window);
 				await page.locator('.nowview-wheel').waitFor({ state: 'detached' });
 				assert.deepEqual(app.errors, []);
 			},
@@ -435,21 +407,22 @@ describe('the nowview widget', () => {
 					const { page } = app;
 					const touch = !!opts.device;
 					await beside(page, PANE);
-					const words = await handleWords(page);
+					const words = ON_30M;
 					await (touch ? handle(page, '-30m').tap() : handle(page, '-30m').click());
-					const on = await page.locator('.nowview-wheel .notch.held').boundingBox();
 					const notchPx = await page.locator('.nowview-wheel').evaluate((w) => parseFloat(w.style.getPropertyValue('--notch')));
-					const [x, y] = [on.x + on.width / 2, on.y + on.height / 2];
-					// A flick down two steps, which coasts on past its lift. The mouse's
+					// A flick down two steps (up, for `dir` -1), which coasts on past its lift. The mouse's
 					// events carry their own clock, 8 ms apart, as `swipe`'s do: stamped
 					// as they arrived, the lift's speed was the runner's, and on a loaded
 					// one it read none and nothing coasted (da-u6vuf, as da-couf7).
-					const flick = async () => {
-						if (touch) return swipe(page, x, y, 0, 2 * notchPx, 4, 8);
+					const flick = async (dir = 1) => {
+						// Where they stand now: beside the handle, which a preset moves.
+						const on = await page.locator('.nowview-wheel .notch.held').boundingBox();
+						const [x, y] = [on.x + on.width / 2, on.y + on.height / 2];
+						if (touch) return swipe(page, x, y, 0, dir * 2 * notchPx, 4, 8);
 						const cdp = await page.context().newCDPSession(page);
 						const t0 = Date.now() / 1000;
 						const mouse = (type, i) =>
-							cdp.send('Input.dispatchMouseEvent', { type, x, y: y + (2 * notchPx * Math.min(i, 4)) / 4, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: type === 'mouseMoved' ? 0 : 1, timestamp: t0 + (i * 8) / 1000 });
+							cdp.send('Input.dispatchMouseEvent', { type, x, y: y + (dir * 2 * notchPx * Math.min(i, 4)) / 4, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: type === 'mouseMoved' ? 0 : 1, timestamp: t0 + (i * 8) / 1000 });
 						await mouse('mouseMoved', -1);
 						await mouse('mousePressed', 0);
 						for (let i = 1; i <= 4; i++) await mouse('mouseMoved', i);
@@ -487,14 +460,17 @@ describe('the nowview widget', () => {
 					await page.waitForFunction(() => !document.querySelector('.nowview-wheel[data-turning]'));
 					assert.equal(await page.locator('.nowview-wheel').count(), 1, 'a press on moving numbers closed them');
 					await rested(page, page.locator('.nowview-wheel'), { app });
-					const windows = await page.evaluate(() => window.__datumSeen.filter((a) => a[0] === 'nowview' && a.includes('--history')).map((a) => a[a.indexOf('--history') + 1]));
-					assert.deepEqual(windows.filter((w) => w !== '30m'), [], 'a press on moving numbers took one');
+					// The picture is that of the number they settled on (da_z5mvgzxx).
+					const k = Number(await page.locator('.nowview-wheel .notch.picked').getAttribute('data-k'));
+					await farIs(page, `-${stepped(words, k).window}`);
 					// Closed and open again, on the handle's own time.
 					await (touch ? handle(page, '-30m').tap() : handle(page, '-30m').click());
 					await page.locator('.nowview-wheel').waitFor({ state: 'detached' });
 					await (touch ? handle(page, '-30m').tap() : handle(page, '-30m').click());
 					await page.locator('.nowview-wheel:not([data-turning]) .notch.picked.held').waitFor();
-					await flick();
+					const again = await handleWords(page);
+					// The other way: the picture's preset is near the ladder's top.
+					await flick(-1);
 					// Seen moving, then a frame in which the numbers moved under a device pixel.
 					const still = await page.evaluate(
 						() =>
@@ -520,11 +496,10 @@ describe('the nowview widget', () => {
 					);
 					assert.ok(still, 'the flick never coasted, or never came to look still');
 					assert.ok(still.gliding, 'the glide had ended as the numbers came to look still: nothing here tests its tail');
-					assert.ok(still.k > 2, `the flick coasted to ${still.k}`);
-					await app.spyOnRunner();
+					assert.ok(still.k < -2, `the flick coasted to ${still.k}`);
 					await press(still);
 					await page.locator('.nowview-wheel').waitFor({ state: 'detached' });
-					await asked(page, steppedFrom(30, words, still.k).window);
+					await farIs(page, `-${stepped(again, still.k).window}`);
 					assert.deepEqual(app.errors, []);
 				},
 				{ ...opts, prepare: (context) => context.addInitScript(draft, soloNowview({ history: '30m' })) }
@@ -540,7 +515,7 @@ describe('the nowview widget', () => {
 				const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 				await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
 				assert.equal(await page.locator('.nowview-wheel').count(), 0, 'open as the finger landed');
-				await page.locator(`.nowview-wheel .notch.held[data-at="${await handleWords(page)}"]`).waitFor();
+				await page.locator(`.nowview-wheel .notch.held[data-at="${ON_30M}"]`).waitFor();
 				await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 				await page.locator('.nowview-wheel .notch.held').waitFor();
 			},
@@ -577,7 +552,7 @@ describe('the nowview widget', () => {
 				await page.mouse.move(now2 - (now2 - x2) * 0.75, y2, { steps: 6 });
 				await page.mouse.up();
 				const last = () => page.evaluate(() => window.__datumSeen.filter((a) => a[0] === 'nowview').at(-1));
-				const argv = await until(last, (a) => a && a[a.indexOf('--history') + 1] !== '60m');
+				const argv = await until(last, (a) => a && a[a.indexOf('--history') + 1] !== '1h');
 				const history = argv[argv.indexOf('--history') + 1];
 				const got = history.endsWith('s') ? parseFloat(history) / 60 : stepMinutes(history);
 				assert.ok(Math.abs(got - 80) / 80 < 0.03 && !ladderAround(0).up.includes(history), `asked for ${history}`);
@@ -624,7 +599,7 @@ describe('the nowview widget', () => {
 				await page.mouse.down();
 				await page.mouse.move((panned + edge.right) / 2, y, { steps: 6 });
 				await page.mouse.up();
-				await asked(page, '60m');
+				await asked(page, '1h');
 				const argv = (await page.evaluate(() => window.__datumSeen)).filter((a) => a[0] === 'nowview').at(-1);
 				assert.ok(argv.includes('--center'), `a drag panned back went home: ${argv.join(' ')}`);
 				const kept = await until(rightEdge, (e) => Math.abs(e.at - edge.at) <= 15_000);
@@ -754,12 +729,12 @@ describe('the nowview widget', () => {
 				const { page } = app;
 				await beside(page, PANE);
 				await app.spyOnRunner();
-				const one = steppedFrom(30, await handleWords(page), 1);
+				const one = stepped(ON_30M, 1);
 				await handle(page, '-30m').focus();
 				await page.keyboard.press('ArrowUp');
 				await asked(page, one.window);
 				await page.keyboard.press('ArrowUp');
-				await asked(page, steppedFrom(stepMinutes(one.window), `-${one.rung}`, 1).window);
+				await asked(page, stepped(`-${one.rung}`, 1).window);
 				await page.keyboard.press('ArrowDown');
 				await asked(page, one.window);
 				assert.deepEqual(app.errors, []);
@@ -778,7 +753,7 @@ describe('the nowview widget', () => {
 			const { page } = app;
 			await app.spyOnRunner();
 			await beside(page, PANE);
-			const one = steppedFrom(30, await handleWords(page), 1);
+			const one = stepped(ON_30M, 1);
 			await hover(page, '-30m');
 			await notch(page, one.rung).click();
 			await asked(page, one.window);
@@ -909,7 +884,7 @@ describe('the nowview handles stay off the picture', () => {
 					page.evaluate(() =>
 						window.__datumSeen.filter((a) => a[0] === 'nowview').map((a) => a[a.indexOf('--history') + 1])
 					);
-				const one = steppedFrom(30, await handleWords(page, '-', 'section[data-pane="side"]'), 1);
+				const one = stepped(ON_30M, 1);
 				await handle(page, '-30m', 'section[data-pane="side"]').tap();
 				await notch(page, one.rung).tap();
 				await page.waitForFunction((w) => window.__datumSeen.some((a) => a[0] === 'nowview' && a.includes(w)), one.window);
@@ -942,7 +917,7 @@ describe('the nowview handles stay off the picture', () => {
 				const { page } = app;
 				await beside(page, PANE);
 				await app.spyOnRunner();
-				const one = steppedFrom(30, await handleWords(page), 1);
+				const one = stepped(ON_30M, 1);
 				await hover(page, '-30m');
 				const box = await notch(page, one.rung).boundingBox();
 				await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

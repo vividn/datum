@@ -2356,6 +2356,10 @@ pub struct NowviewArgs {
     /// `--axis-now`, unlisted: datum.day's nowview at a relative pill
     /// (da-tglm6). The relative axis counts from now, not from `-t`.
     pub axis_now: bool,
+    /// `--axis-step <DUR>`, unlisted: datum.day's nowview at a step its
+    /// ladder picked (da_z5mvgzxx). The relative axis's majors are this far
+    /// apart, where their labels have room.
+    pub axis_step: Option<String>,
     /// `--surround <DUR>` — draw this much more time either side of the
     /// window (before it only, when it ends at now), past the SVG's own
     /// box, for a viewer that pans or zooms without asking again
@@ -2410,6 +2414,7 @@ impl Default for NowviewArgs {
             labels: false,
             overlay: false,
             axis_now: false,
+            axis_step: None,
             surround: None,
             ahead: None,
             time: TimeArgs::default(),

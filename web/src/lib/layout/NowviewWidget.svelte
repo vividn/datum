@@ -1,17 +1,20 @@
 <!--
 	The nowview widget (da-pcis): datum's nowview picture through a CliPane,
-	and a small white diamond HANDLE in the middle of each of its two time axes
+	and a small white diamond HANDLE on its relative time axis
 	(da-tglm6, vividn on #1445: «move them to the middle of the axis … small
 	white diamonds, 2:1 ratio»), which replaced the labels that were handles
-	(da-57vj4, da-b9glf). Tap or hold one and big numbers open off to its left
+	(da-57vj4, da-b9glf); the clock's axis has none (da_z5mvgzxx). Tap or hold it and big numbers open off to its left
 	(its right where the screen has no room), turned by a mouse wheel or a
 	swipe, smoothly and the way the finger goes, a flick coasting on to a step
-	(da-ux1h8): the ladder's steps on the relative axis (down to 30s, halving past 5m through
-	the 2m and 1m a game needs, up to 12h), round clock times on the clock's.
-	A tap on one gives the handle that time in the same place, so the window
-	rescales by their ratio, and closes them, and so does the lift of a swipe
-	that opened them from the diamond; a swipe once they are open only turns
-	them (da-k7ddx).
+	(da-ux1h8): the ladder's steps (down to 30s, halving past 5m through
+	the 2m and 1m a game needs, up to 6h). Each is a PRESET (`preset`,
+	da_z5mvgzxx): a tap on one makes the window reach five of it back from now,
+	the diamond on its tick a fifth of the way, whatever the window was, and
+	closes them, and so does the lift of a swipe that opened them from the
+	diamond; a swipe once they are open leaves them open (da-k7ddx). The
+	picture follows a swipe number by number (`followPick`), a wheel's turn not.
+	Opened on a window that is no preset, they hold one entry more, «current»,
+	in its place among them: back on it, the window is as it was.
 	A drag along the axis moves the handle's time under the finger, smoothly, the axis's labels those
 	of the window it would land on. Never to the snapshot of each
 	field's state, which is `showHistory` turned off in the widget's menu
@@ -22,7 +25,7 @@
 	«Save options with layout» is what hands the window to the layout, and
 	only when the reader chooses it.
 
-	The snapshot draws no axis, so it has no handles: nothing lies over its
+	The snapshot draws no axis, so it has no handle: nothing lies over its
 	chips, and the way out of it is the menu's «show history».
 
 	THE PICTURE FLOWS (da-hklaz). vividn: «it should already have all future
@@ -141,14 +144,14 @@
 	outset block, just have the nowview as it would be with a dashed line and
 	continuous in time around it»): the CLI is handed the pill as `-t` and
 	the window's middle as `--center`, draws a dashed line at it (hidden here:
-	the page draws the selection's, da_hf4buxul) and, from an absolute pill, counts the ticks — and so the handles — from it; from a
+	the page draws the selection's, da_hf4buxul) and, from an absolute pill, counts the ticks — and so the handle — from it; from a
 	relative one they stay on now (`--axis-now`, da-tglm6). The pill sits over
 	the line. A tap here moves the line and not the window: one on now stops
 	where it is for as long as the pill lasts. A handle's stretch scales about
 	an absolute pill's instant, or now, or the window's right edge once now
 	is past it (da-2x9eq) or the pill stands under the diamond, which a pill
 	never moves (da-5whsm); a pinch, about the fingers (da-3zpdx). A press on
-	the axis just out of a diamond that goes along it is the diamond's.
+	the axis just out of the diamond that goes along it is the diamond's.
 	vividn: «any time the view is panned off the default, the "now" label
 	under the now section becomes a filled in yellow button with black now
 	written on it. Clicking that button restores the default.» So off now
@@ -169,7 +172,7 @@
 	`data-pans="x"` (da-kcmp): a one-finger drag across it is never a swipe
 	between the pane's tabs, whatever the pane it is in.
 
-	The handles, the buttons and the axis pills are the WIDGET's, not the
+	The handle, the buttons and the axis pills are the WIDGET's, not the
 	picture's: a redraw replaces the picture, never them — it only re-places
 	them against the new picture's geometry.
 
@@ -204,10 +207,11 @@
 	import { DOUBLE_MS, inspectMark, instantOn, msPerPx, outlineSelected, secondTap, takeBackTap, timeAxis } from '#lib/hover.ts';
 	import { markOf, pressSpent } from '#lib/inspect.ts';
 	import { MAX_SPEED, speedOver, tracked, type Sample } from '#lib/grip.ts';
+	import { swallowTail } from '#lib/hold.ts';
 	import { advance, LONG_MS, pxStep, SLOP_PX, SNAP_PX, snapTo, tapStep, undecided, type Mode, type Press } from '#lib/nowpoint.ts';
 	import { clockSecondsLabel, minute, now as clockNow } from '#lib/clock.ts';
 	import { compose, graftAxis } from '#lib/nowcrop.ts';
-	import { clockAround, clockWord, historyArg, ladderAround, NOWVIEW_HISTORY, NOWVIEW_STEPS, nowviewSpec, stepMinutes, SURROUND, zoomHistory } from '#lib/panes.ts';
+	import { historyArg, ladderAround, NOWVIEW_HISTORY, NOWVIEW_STEPS, nowviewSpec, PRESET, presetStep, stepMinutes, SURROUND, zoomHistory } from '#lib/panes.ts';
 	import { dateBack, layers, spanDates, standIn, type Layer } from '#lib/dayLayers.ts';
 	import { run } from '#lib/run.ts';
 	import { carried } from './Stale.svelte';
@@ -233,7 +237,7 @@
 	}
 
 	let {
-		history: kept = NOWVIEW_HISTORY,
+		history: given = NOWVIEW_HISTORY,
 		at = undefined,
 		vertical = false,
 		epoch = 0,
@@ -276,6 +280,9 @@
 	 * and a tree that names an instant means it.
 	 */
 	let centre = $state.raw<{ arg: string; by: 'sel' | 'pan' } | null>(untrack(() => (at ? { arg: at, by: 'pan' } : null)));
+
+	/** The window kept, as `historyArg` words it: one saved as `60m` is `1h`. */
+	const kept = $derived(stepMinutes(given) > 0 ? historyArg(stepMinutes(given)) : given);
 
 	/**
 	 * The window: the one kept, or longer while collect's preview reaches
@@ -353,6 +360,10 @@
 		return Math.min(Math.max(SURROUND, coast), reachable < SURROUND ? reachable : Math.floor(reachable));
 	};
 	const surround = $derived(surroundOf(minutes));
+	/** The ladder's last pick, and the window it made: one with time after now is longer than the step's PRESET. */
+	let picked = $state.raw<{ history: string; step: string } | null>(null);
+	/** The step a window of `history` is ruled at: the pick that made it, or whose preset it is. */
+	const stepOf = (history: string) => (picked?.history === history ? picked.step : presetStep(history));
 	// A window on now with a pill is centred half its length back from now,
 	// relative too: it is not drawn ahead, there being an instant to draw.
 	const spec = $derived(
@@ -363,17 +374,42 @@
 			pillArg,
 			labels,
 			surround,
-			!!pill && !counted
+			!!pill && !counted,
+			stepOf(history)
 		)
 	);
+
+	/**
+	 * The numbers open on the handle: the entry they opened on, and its place across
+	 * and down the widget's box as the press in hand found it (`seat`), so the
+	 * redraw a step asks for neither closes nor moves them under a finger.
+	 * `pick` is how many a swipe has turned them.
+	 */
+	let wheel = $state.raw<{
+		minutes: number;
+		text: string;
+		/** Opened on a window that is no step's preset: its entry is the window as it was, which picking it gives back. */
+		current: boolean;
+		x: number;
+		y: number;
+		pick: number;
+	} | null>(null);
+	const laddered = $derived(!!wheel);
 
 	/**
 	 * The picture on now, kept drawn while the window is anywhere else
 	 * (da-y6jzs, vividn: «this data should always be ready to go»): run again
 	 * as often as the one on now is (`refills`), so «now» shows it at once.
+	 * Not while the ladder is open: a step it turns to is one run.
 	 */
 	const standby = $derived(
-		showHistory ? { spec: nowviewSpec(history, undefined, vertical, undefined, labels, surround), every: minutes * 30_000, epoch: labels ? epoch : 0 } : undefined
+		showHistory && !laddered
+			? {
+					spec: nowviewSpec(history, undefined, vertical, undefined, labels, surround, false, stepOf(history)),
+					every: minutes * 30_000,
+					epoch: labels ? epoch : 0
+				}
+			: undefined
 	);
 
 	// Above `ask`, which the cursor's subscription below calls as the
@@ -596,7 +632,9 @@
 	 * for reaches, that `layer` does not hold: each day either draws, however
 	 * far back, and today, which holds the now strip's states — and the days
 	 * the picture on now draws, wherever the window is, so the standby's are
-	 * held when «now» shows it (da-y6jzs).
+	 * held when «now» shows it (da-y6jzs). While the ladder is open, the days
+	 * its longest preset shows instead: asked once, as it opens, so a turn finds
+	 * each picture's data held.
 	 */
 	function needLayer(svg: SVGSVGElement): void {
 		if (labels || !svg.querySelector('[data-lo]')) return;
@@ -604,7 +642,8 @@
 		const to = Math.max(Number.isFinite(spanned[1]) ? spanned[1] : drawnTo(), reach?.[1] ?? -Infinity);
 		if (!Number.isFinite(from)) return;
 		const home = spanDates(Date.now() - (surround + 1) * minutes * 60_000, Date.now() + minutes * 60_000);
-		const dates = [...new Set([...spanDates(from, to), ...home])];
+		const turn = wheel && PRESET * Math.max(wheel.minutes, stepMinutes(NOWVIEW_STEPS.at(-1)!)) * 60_000;
+		const dates = turn ? [...new Set([...spanDates(instantMs() - turn, instantMs() + turn), dateBack(0)])] : [...new Set([...spanDates(from, to), ...home])];
 		const key = `${vertical} ${epoch} ${dates.join(' ')}`;
 		const asking = epoch;
 		if (key === wanted) return;
@@ -621,7 +660,7 @@
 			void asked.then((day) => {
 				// A day held as it is leaves the picture alone: a recompose is a redraw.
 				if (key !== wanted || (layer.days.get(dates[i]) === day && !layer.failed.has(dates[i]))) return;
-				const [days, failed] = [layer.days, layer.failed].map((of) => new Map([...of].filter(([date]) => dates.includes(date))));
+				const [days, failed] = [layer.days, layer.failed].map((of) => new Map([...of].filter(([date]) => wheel || dates.includes(date))));
 				if (day.error) failed.set(dates[i], day);
 				else {
 					days.set(dates[i], day);
@@ -633,9 +672,9 @@
 	}
 
 	// A write asks for the data again, whether or not the overlay it also
-	// asks for comes back any different.
+	// asks for comes back any different; and the ladder's days as it opens, the window's as it closes.
 	$effect(() => {
-		void epoch;
+		void [epoch, laddered];
 		untrack(() => {
 			const svg = svgEl();
 			if (svg) needLayer(svg);
@@ -1019,13 +1058,13 @@
 	/** The pill the press in hand is on, as `onPillDown` hands it to `begin`. */
 	let pillDown: string | undefined;
 	/**
-	 * The handle a press on its axis just out of the diamond may be (da-5whsm,
+	 * The press on the handle's axis just out of the diamond, which may be its (da-5whsm,
 	 * vividn: «if you click immediately below it and start dragging left and
 	 * right, you probably want to be grabbing the white diamond and rescaling
-	 * rather than scrubbing the time pill»), and the press.
+	 * rather than scrubbing the time pill»).
 	 */
-	let underHandle: { h: Handle; down: PointerEvent } | null = null;
-	/** How far across the axis from a diamond's middle a press is still under it. */
+	let underHandle: PointerEvent | null = null;
+	/** How far across the axis from the diamond's middle a press is still under it. */
 	const BESIDE_PX = 24;
 	/**
 	 * The time pill a scrub of the OTHER axis gives a LENGTH to: its instant
@@ -1118,10 +1157,10 @@
 			if (pillDown) return void (landedOn = { pill: pillDown });
 			// Just out of its diamond, the press waits: along the axis it is the
 			// handle's drag, and a still lift the time (da-5whsm).
-			const h = handles.find((h) => (h.clock === undefined) === (on === 'rel'));
+			const h = on === 'rel' ? handle : null;
 			const [hx, hy] = h ? [boxAt.x + h.x, boxAt.y + h.y] : [NaN, NaN];
 			if (h && Math.abs(along(press.x - hx, press.y - hy)) <= HANDLE_PX / 2 && Math.abs(along(press.y - hy, press.x - hx)) <= BESIDE_PX) {
-				underHandle = { h, down: event };
+				underHandle = event;
 				return void (landedOn = {});
 			}
 			const label = labelAt(press.x, press.y, on);
@@ -1576,20 +1615,13 @@
 	}
 
 	/**
-	 * The window to `next` minutes, scaled about the section's instant
+	 * `centre` once the window is rescaled to `next` about the section's instant
 	 * (da-zccjs, vividn: «when the view is panned away, scale about where the
 	 * "now" would actually be, not the center of the window»): its middle
 	 * moves so the instant keeps its place. A window on now with no pill ends
 	 * at now, and keeps ending there; one with a pill leaves now for as long
 	 * as the pill lasts, as a dayview's click moves it (`sel`).
 	 */
-	function rescale(next: string): void {
-		if (next === history) return;
-		centre = rescaled(next);
-		onchange?.(next);
-	}
-
-	/** `centre` once the window is rescaled to `next`, as `rescale` moves it. */
 	function rescaled(next: string): typeof centre {
 		const [at, was] = [instantMs(), middleOf(middle)];
 		if (!(centre || pill) || !Number.isFinite(was)) return centre;
@@ -1727,13 +1759,13 @@
 		last = { x: event.clientX, y: event.clientY };
 		const [dx, dy] = [event.clientX - press.x, event.clientY - press.y];
 		if (underHandle && Math.hypot(dx, dy) > SLOP_PX) {
-			const { h, down } = underHandle;
+			const down = underHandle;
 			underHandle = null;
 			// Along the axis it is the handle's, pinning the time under the press; across, the scrub.
-			if (Math.abs(along(dx, dy)) >= Math.abs(along(dy, dx))) {
+			if (handle && Math.abs(along(dx, dy)) >= Math.abs(along(dy, dx))) {
 				const from = along(press.x, press.y);
 				drop();
-				grab(down, h, from);
+				grab(down, handle, from);
 				return onGripMove(event);
 			}
 		}
@@ -1811,7 +1843,7 @@
 		settle = setTimeout(commit, 120);
 	}
 
-	// ── the handles, the pills and the buttons ─────────────────────────
+	// ── the handle, the pills and the buttons ─────────────────────────
 
 	/** A handle's target along the axis, and how near the anchor its place may come before it takes the window's middle. */
 	const HANDLE_PX = 28;
@@ -1837,15 +1869,15 @@
 	let roomy = $state(true);
 
 	/**
-	 * A diamond HANDLE on each axis's line (da-tglm6): on its labelled tick
+	 * A diamond HANDLE on the relative axis's line (da-tglm6): on its labelled tick
 	 * nearest the anchor (`tickNear`, da-273ug), so it stands on a gradation,
 	 * and a drag from it to the far end zooms in as far as the window holds
 	 * ticks; where the axis shows none, halfway from the window's far end to
 	 * the anchor, or the window's middle where the anchor is off the window or
 	 * next to its far end. With no pill the anchor's place is the window's
-	 * end, where now is on now, so a pan leaves the diamonds put (da-2x9eq), and a
-	 * pill keeps them where they stood with none (`bare`, da-5whsm). Its words (`-15m`, or a clock's
-	 * `14:40`, none of which it draws) say the time at the diamond, its
+	 * end, where now is on now, so a pan leaves the diamond put (da-2x9eq), and a
+	 * pill keeps it where it stood with none (`bare`, da-5whsm). Its words
+	 * (`-15m`, which it does not draw) say the time at the diamond, its
 	 * `minutes` how far that is from the anchor, and `x`, `y` where it stands
 	 * across and down the widget's box. It belongs to the window and not to
 	 * the picture: a pan moves the picture under it, and its time changes
@@ -1853,10 +1885,8 @@
 	 * snapshot — or the anchor stands at the window's end, nothing to scale
 	 * about.
 	 */
-	type Handle = { text: string; minutes: number; sign: 1 | -1; near: boolean; x: number; y: number; clock?: number };
-	let farHandle = $state.raw<Handle | null>(null);
-	let clockHandle = $state.raw<Handle | null>(null);
-	const handles = $derived([farHandle, clockHandle].filter((h): h is Handle => !!h));
+	type Handle = { text: string; minutes: number; near: boolean; x: number; y: number };
+	let handle = $state.raw<Handle | null>(null);
 	/** The widget's box on screen, for the numbers, which are drawn `fixed` beside it. */
 	let boxAt = $state.raw({ x: 0, y: 0 });
 
@@ -1864,7 +1894,7 @@
 	 * Hide each clock time still to come, or reaching past the now-line: the
 	 * clip there hides only part of it, and the near one peeked in beside
 	 * «now» (da-xwe0h). And one the window's far end cuts in two. They slide
-	 * with the flow, so this runs at each slide, and the handles are read again
+	 * with the flow, so this runs at each slide, and the handle is read again
 	 * with them.
 	 */
 	function clearFar(): void {
@@ -1878,7 +1908,7 @@
 			const cut = (axis?.y ? r.top : r.left) < ends()[0] && (axis?.y ? r.bottom : r.right) > ends()[0];
 			l.style.visibility = ahead || cut || (axis?.y ? r.bottom : r.right) > line + 0.5 ? 'hidden' : '';
 		}
-		readHandles();
+		readHandle();
 	}
 
 	/** A time's distance from its anchor as a handle says it: to the second only under ten minutes. */
@@ -1887,49 +1917,54 @@
 		return m >= 10 || s < 60 || s % 60 === 0 ? historyArg(m < 10 ? m : Math.round(m)) : `${Math.floor(s / 60)}m${s % 60}s`;
 	};
 
-	/** Where each axis's handle stands, from where the window starts: written only when they moved, being read at every slide. */
-	let handleAt = { rel: 0, abs: 0 };
-	/** The instant of the tick each handle stands on, where it stands on one. */
-	let handleTick: { rel: number | null; abs: number | null } = { rel: null, abs: null };
+	/** Where the handle stands, from where the window starts: written only when it moved, being read at every slide. */
+	let handleAt = 0;
+	/** The instant of the tick it stands on, where it stands on one. */
+	let handleTick: number | null = null;
 	let handleHalfway = false;
 	/**
-	 * How far along the window each handle stands with no pill, a share of it:
-	 * a pill keeps them there, as now leaving the view does, across a resize
+	 * How far along the window the handle stands with no pill, a share of it:
+	 * a pill keeps it there, as now leaving the view does, across a resize
 	 * too, the now strip being a fixed share (da-5whsm, vividn: «the white
 	 * diamonds in the nowview still shift places if you select a time. They
-	 * should stay in the same place»).
+	 * should stay in the same place»). None from a pick on the ladder until its
+	 * picture lands, whose tick is then the place, pill or not.
 	 */
-	let bare: { rel: number; abs: number } | null = null;
-	/** Whether the anchor stands under a handle, which then counts and scales from the window's right edge, as panned past now. */
-	let handleNear = { rel: false, abs: false };
+	let bare: number | null = null;
+	/** Whether the anchor stands under the handle, which then counts and scales from the window's right edge, as panned past now. */
+	let handleNear = false;
 
 	/**
-	 * The labelled tick of the axis `on` nearest `end` along it, a diamond
+	 * The labelled tick of the relative axis nearest `end` along it, a diamond
 	 * short of it at least and inside the window from `lo` (da-273ug, vividn:
 	 * «on the first tick mark of each axis, then it is always aligned to some
 	 * major degredation, and also let's you zoom in more easily», «By first I
 	 * mean furthest to the right»): where its mark is on screen, and its
-	 * instant, a clock mark's own or the relative label's words from the
-	 * instant they count from. A label hidden (`clearFar`, `clearCut`) is none.
+	 * instant, its label's words from the instant they count from. In a window
+	 * ruled at a step of the ladder, none nearer than that step's own, which
+	 * may stand as near `end` as it does. A label hidden (`clearCut`) is none.
 	 */
-	function tickNear(svg: SVGSVGElement, on: 'rel' | 'abs', lo: number, end: number): { pos: number; at: number } | null {
+	function tickNear(svg: SVGSVGElement, lo: number, end: number): { pos: number; at: number } | null {
 		const live = svg.classList.contains('axis-live') ? '.live-axis ' : '';
+		const step = Math.round(stepMinutes(stepOf(history) ?? '') * 60_000);
 		let best: { pos: number; at: number } | null = null;
-		for (const l of svg.querySelectorAll<SVGElement>(on === 'abs' ? '.clock-label' : `${live}.tick-label`)) {
+		for (const l of svg.querySelectorAll<SVGElement>(`${live}.tick-label`)) {
 			const mark = l.previousElementSibling;
 			if (l.style.visibility === 'hidden' || !l.textContent || !mark) continue;
 			const r = mark.getBoundingClientRect();
 			const pos = axis?.y ? r.top + r.height / 2 : r.left + r.width / 2;
 			const word = /^t?([-+])(.+)$/.exec(l.textContent);
-			const at = on === 'abs' ? Date.parse(mark.getAttribute('data-at') ?? '') : word ? instantMs() + stepMinutes(word[2]) * (word[1] === '-' ? -60_000 : 60_000) : NaN;
-			if (Number.isFinite(at) && pos >= lo && pos <= end - HANDLE_PX && (!best || pos > best.pos)) best = { pos, at };
+			if (!word) continue;
+			const back = Math.round(stepMinutes(word[2]) * (word[1] === '-' ? 60_000 : -60_000));
+			if (back < step || pos < lo || pos > end - (back === step ? 0 : HANDLE_PX)) continue;
+			if (!best || pos > best.pos) best = { pos, at: instantMs() - back };
 		}
 		return best;
 	}
 
-	function readHandles(): void {
+	function readHandle(): void {
 		// Not before the widget is mounted: the flow's effect runs as it is
-		// set up, above where the handles are declared.
+		// set up, above where the handle is declared.
 		if (!el) return;
 		const [svg, home, [lo, hi]] = [svgEl(), el.getBoundingClientRect(), ends()];
 		const was = middleOf(middle);
@@ -1940,52 +1975,37 @@
 		const toEnd = !pill && offNow && Number.isFinite(far);
 		const endMs = toEnd ? far + minutes * 60_000 : instantMs();
 		const start = axis?.y ? home.y : home.x;
-		const kept = !!pill && bare !== null;
-		// Read at rest: a pan in hand moves the picture under the handles, and not them.
-		if (svg && !panned) {
+		const stays = !!pill && bare !== null;
+		// Read at rest: a pan in hand moves the picture under the handle, and not it.
+		if (svg && !panned && (bare !== null || current())) {
 			const end = (axis?.y ? svg.getBoundingClientRect().y : svg.getBoundingClientRect().x) + (toEnd ? xOf(svg, endMs) : anchorX(svg));
 			handleHalfway = end > lo + 2 * HANDLE_PX && end <= hi;
-			const fallback = (handleHalfway ? (lo + end) / 2 : (lo + hi) / 2) - start;
-			for (const on of ['rel', 'abs'] as const) {
-				// On the axis's tick nearest the anchor, or the window's right edge past it; where none, as before it.
-				const tick = kept ? null : tickNear(svg, on, lo, Math.min(end, hi));
-				handleTick[on] = tick?.at ?? null;
-				handleAt[on] = kept ? lo + bare![on] * (hi - lo) - start : tick ? tick.pos - start : fallback;
-				handleNear[on] = kept && Math.abs(end - start - handleAt[on]) < HANDLE_PX;
-			}
-			if (!pill && hi > lo) bare = { rel: (handleAt.rel + start - lo) / (hi - lo), abs: (handleAt.abs + start - lo) / (hi - lo) };
+			// On the axis's tick nearest the anchor, or the window's right edge past it; where none, as before it.
+			const tick = tickNear(svg, lo, Math.min(end, hi));
+			const at = stays ? lo + bare! * (hi - lo) : (tick?.pos ?? (handleHalfway ? (lo + end) / 2 : (lo + hi) / 2));
+			handleTick = tick && Math.abs(tick.pos - at) <= 0.5 ? tick.at : null;
+			handleAt = at - start;
+			handleNear = stays && Math.abs(end - at) < HANDLE_PX;
+			if (!stays && hi > lo) bare = (at - lo) / (hi - lo);
 		}
-		const reading = (on: 'rel' | 'abs') => {
-			// The time at the diamond, which the handle's words and numbers name.
-			const here =
-				handleTick[on] ?? (kept ? instantAlong(handleAt[on] + start) : handleHalfway ? (far + endMs) / 2 : Number.isFinite(was) ? was : axis ? instantAlong((lo + hi) / 2) : NaN);
-			// To the second: the flow's now is a few ms off the clock, and 15.0001m has 15m as a step below it.
-			const off = Math.round(((handleNear[on] ? instantAlong(hi) : instantMs()) - here) / 1000) / 60;
-			return { here, off, sign: (off < 0 ? 1 : -1) as 1 | -1, near: handleNear[on] };
-		};
-		const [r, a] = [reading('rel'), reading('abs')];
-		const ok = (o: { off: number }) => !!svg && !!axis && !zoom && Math.abs(o.off) >= 1 / 60;
-		const line = (selector: string) => svg?.querySelector(selector)?.getBoundingClientRect();
-		const [rel, abs] = [ok(r) ? line('path.axis') : undefined, ok(a) ? line('path.clock-axis') : undefined];
-		const at = (on: 'rel' | 'abs', edge: number) => (axis?.y ? { x: edge - home.x, y: handleAt[on] } : { x: handleAt[on], y: edge - home.y });
-		const same = (a: Handle | null, b: Handle | null) =>
-			a && b ? a.text === b.text && Math.abs(a.x - b.x) <= 0.25 && Math.abs(a.y - b.y) <= 0.25 : a === b;
-		const nextFar: Handle | null = rel
+		// The time at the diamond, which the handle's words and numbers name.
+		const here =
+			handleTick ?? (stays ? instantAlong(handleAt + start) : handleHalfway ? (far + endMs) / 2 : Number.isFinite(was) ? was : axis ? instantAlong((lo + hi) / 2) : NaN);
+		// To the second: the flow's now is a few ms off the clock, and 15.0001m has 15m as a step below it.
+		const off = Math.round(((handleNear ? instantAlong(hi) : instantMs()) - here) / 1000) / 60;
+		const line = svg && axis && !zoom && Math.abs(off) >= 1 / 60 ? svg.querySelector('path.axis')?.getBoundingClientRect() : undefined;
+		const next: Handle | null = line
 			? {
-					text: `${counted && !r.near ? 't' : ''}${r.sign < 0 ? '-' : '+'}${sayMinutes(Math.abs(r.off))}`,
-					minutes: Math.abs(r.off),
-					sign: r.sign,
-					near: r.near,
-					...at('rel', axis?.y ? rel.right : rel.top)
+					text: `${counted && !handleNear ? 't' : ''}${off < 0 ? '+' : '-'}${sayMinutes(Math.abs(off))}`,
+					minutes: Math.abs(off),
+					near: handleNear,
+					...(axis?.y ? { x: line.right - home.x, y: handleAt } : { x: handleAt, y: line.top - home.y })
 				}
 			: null;
-		const nextClock: Handle | null = abs
-			? { text: clockWord(a.here), minutes: Math.abs(a.off), sign: a.sign, near: a.near, clock: a.here, ...at('abs', axis?.y ? abs.left : abs.bottom) }
-			: null;
-		if (!same(nextFar, farHandle)) farHandle = nextFar;
-		if (!same(nextClock, clockHandle)) clockHandle = nextClock;
+		const same = next && handle ? next.text === handle.text && Math.abs(next.x - handle.x) <= 0.25 && Math.abs(next.y - handle.y) <= 0.25 : next === handle;
+		if (!same) handle = next;
 	}
-	// A resize's stretch moves the ticks the handles stand on: read again once
+	// A resize's stretch moves the tick the handle stands on: read again once
 	// it is on screen, or a maximize let go of keeps the handle it read under
 	// the stretch (da-gnf3n).
 	$effect(() => {
@@ -2278,7 +2298,7 @@
 		// A picture landing under a gesture takes its rule too.
 		if (zoom && laid?.svg !== svg) rule();
 		clearCut();
-		readHandles();
+		readHandle();
 	}
 
 	/**
@@ -2325,7 +2345,7 @@
 		const size = drewFor.lastIndexOf('--width');
 		if (next === history || !showHistory || size < 0) return null;
 		const m = stepMinutes(next);
-		const { argv } = nowviewSpec(next, to?.arg ?? (pillArg ? backArg(m / 2) : undefined), vertical, pillArg, labels, surroundOf(m), !!pill && !counted);
+		const { argv } = nowviewSpec(next, to?.arg ?? (pillArg ? backArg(m / 2) : undefined), vertical, pillArg, labels, surroundOf(m), !!pill && !counted, stepOf(next));
 		return [...argv, ...drewFor.slice(size)];
 	}
 
@@ -2367,7 +2387,7 @@
 		});
 	}
 
-	// ── the handles' numbers and drag (da-57vj4, da-tglm6) ─────────────
+	// ── the handle's numbers and drag (da-57vj4, da-tglm6) ─────────────
 	//
 	// vividn, on #1418: «the handles can be dragged left and right like
 	// currently or when tapped or held (without moving left and right) big
@@ -2375,12 +2395,9 @@
 	// degredations that you can swipe between».
 	//
 	// A handle pins its time to its PLACE, on the axis, with the anchor
-	// (now, or the instant a centred window is about) where it is. A step of
-	// the numbers keeps the place and changes the time, so the window is
-	// rescaled by their ratio; a drag along the axis keeps the time and moves
-	// the place. datum's now strip is a fixed share of the band
-	// (`NOW_STRIP_FRACTION`), so a place stays put across the redraw a step
-	// asks for.
+	// (now, or the instant a centred window is about) where it is. A drag
+	// along the axis keeps the time and moves the place; a step of the numbers
+	// is a preset, its time always a fifth of the way back (`preset`).
 
 	/** How far apart the numbers are, in px: stacked when time runs across, side by side when it runs down. */
 	const NOTCH_PX = { x: 34, y: 104 };
@@ -2394,22 +2411,6 @@
 	/** How many of the numbers show either side of the one picked: as many as fade. */
 	const SHOWN = FADE.length - 1;
 
-	/**
-	 * The numbers open on a handle: its time and words, the side of the anchor
-	 * it is on, and its place across and down the widget's box — its OWN, not
-	 * a label's, so the redraw a step asks for neither closes nor moves them.
-	 * `pick` is how many a swipe has turned them.
-	 */
-	let wheel = $state.raw<{
-		minutes: number;
-		text: string;
-		sign: 1 | -1;
-		x: number;
-		y: number;
-		pick: number;
-		/** Open on the clock axis's handle: its numbers are the clock times it can take. */
-		onClock: boolean;
-	} | null>(null);
 	let wheelEl: HTMLDivElement | undefined = $state();
 
 	/** A number: what it is called, its words, and how far from the anchor it puts the handle's time, in minutes. */
@@ -2417,20 +2418,13 @@
 
 	const around = $derived.by((): { up: Rung[]; down: Rung[] } => {
 		if (!wheel) return { up: [], down: [] };
-		const w = wheel;
-		if (w.onClock) {
-			const anchor = instantMs();
-			const of = (t: number): Rung => ({ step: clockWord(t), word: clockWord(t), minutes: Math.abs(t - anchor) / 60_000 });
-			const { up, down } = clockAround(anchor, w.minutes, w.sign);
-			return { up: up.map(of), down: down.map(of) };
-		}
-		const prefix = /^t?[-+]/.exec(w.text)?.[0] ?? '-';
-		const of = (step: string): Rung => ({ step, word: prefix + step, minutes: stepMinutes(step) });
-		const { up, down } = ladderAround(w.minutes);
+		const of = (step: string): Rung => ({ step, word: `${counted ? 't' : ''}-${step}`, minutes: stepMinutes(step) });
+		const { up, down } = ladderAround(wheel.minutes);
 		return { up: up.map(of), down: down.map(of) };
 	});
-	/** The rung `k` steps from the handle: up is longer. */
-	const rungAt = (k: number) => (k > 0 ? around.up[k - 1] : k < 0 ? around.down[-k - 1] : undefined);
+	/** The rung `k` steps from the one the numbers opened on: up is longer. 0 is it, none where that is the window as it was. */
+	const rungAt = (k: number): Rung | undefined =>
+		k > 0 ? around.up[k - 1] : k < 0 ? around.down[-k - 1] : wheel && !wheel.current ? { step: historyArg(wheel.minutes), word: wheel.text, minutes: wheel.minutes } : undefined;
 
 	/** A pick on the ladder: no further either way than it has numbers. */
 	const clampPick = (pick: number) => Math.max(-around.down.length, Math.min(around.up.length, pick));
@@ -2447,7 +2441,7 @@
 		const at = Math.round(pick);
 		const out: { k: number; rung: Rung; fade: number }[] = [];
 		for (let k = at - SHOWN; k <= at + SHOWN; k++) {
-			const rung = rungAt(k);
+			const rung = k ? rungAt(k) : undefined;
 			if (rung) out.push({ k, rung, fade: fadeAt(Math.abs(k - pick)) });
 		}
 		return out;
@@ -2461,31 +2455,84 @@
 	let rightward = $state(false);
 	const words = $derived(notches.map((n) => n.rung.word).join());
 	$effect(() => {
-		void [words, boxAt];
+		void [words, boxAt, seat];
 		if (!wheelEl || rightward || vertical) return;
 		const left = Math.min(...[...wheelEl.querySelectorAll('.notch')].map((n) => n.getBoundingClientRect().left));
 		if (left < 0) rightward = true;
 	});
 
-	const isOpenOn = (h: Handle) => !!wheel && wheel.onClock === (h.clock !== undefined);
+	/** `m` minutes in full, `1h12m`: seconds under an hour alone. */
+	const exactly = (m: number) => {
+		const s = m < 60 ? Math.round(m * 60) : Math.round(m) * 60;
+		return [[Math.floor(s / 3600), 'h'], [Math.floor(s / 60) % 60, 'm'], [s % 60, 's']].map(([n, unit]) => (n ? `${n}${unit}` : '')).join('');
+	};
 
 	function open(h: Handle): void {
-		if (isOpenOn(h)) return;
+		if (wheel) return;
 		glideTo(null);
-		rightward = false;
-		wheel = { minutes: h.minutes, text: h.text, sign: h.sign, x: h.x, y: h.y, pick: 0, onClock: h.clock !== undefined };
+		rightward = live = false;
+		followed = 0;
+		asOpened();
+		// The ladder's step whose preset the window is, or its own place among them, a fifth of how far back it reaches.
+		const reach = (minutes * shareBefore()) / PRESET;
+		const step = picked?.history === history ? picked.step : NOWVIEW_STEPS.find((s) => Math.abs(stepMinutes(s) - reach) < 1 / 120);
+		wheel = { minutes: step ? stepMinutes(step) : reach, text: `${counted ? 't' : ''}-${step ?? exactly(reach)}`, current: !step, x: h.x, y: h.y, pick: 0 };
 	}
 
 	function close(): void {
 		if (!grip) wheel = null;
 	}
 
-	/** The handle takes a rung: the window rescaled about the anchor, the numbers still open around it. */
-	function stepTo(rung: Rung | undefined): void {
-		if (!wheel || !rung) return;
-		const next = historyArg((minutes * rung.minutes) / wheel.minutes);
-		wheel = { ...wheel, minutes: rung.minutes, text: rung.word, pick: 0 };
-		rescale(next);
+	/** Move the window to `next` about `to`, asking for it where only its middle moved. */
+	function moveTo(next: string, to: typeof centre): void {
+		centre = to;
+		const same = next === given || next === kept;
+		if (next !== given) onchange?.(next);
+		if (same) ask();
+	}
+
+	/** How much of the window is before the instant the axis counts from: all of it, that instant out of it or hard by its far end. */
+	function shareBefore(): number {
+		const [at, [from, to]] = [instantMs(), windowAbout(middleOf(middle))];
+		const share = (at - from) / (to - from);
+		return at < to - EDGE_MS && share > 0.1 ? share : 1;
+	}
+
+	/** The window as the numbers opened on it, which their own entry gives back as it was (da_z5mvgzxx). */
+	let opened = { history: NOWVIEW_HISTORY, centre: null as typeof centre, picked: null as typeof picked, bare: null as number | null };
+	const asOpened = () => (opened = { history: given, centre, picked, bare });
+	function putBack(): void {
+		picked = opened.picked;
+		// With no pill the handle stands on its picture's tick, read as that lands.
+		bare = pill ? opened.bare : null;
+		moveTo(opened.history, opened.centre);
+	}
+
+	/**
+	 * A rung's PRESET (da_z5mvgzxx): the window reaching PRESET of it back from
+	 * the instant the axis counts from, whatever it was, ruled at the rung, the
+	 * handle on its tick. What it shows after that instant keeps its share; an
+	 * instant out of the window, or hard by its far end, is the window's end.
+	 */
+	function preset(rung: Rung | undefined): void {
+		if (!rung) return;
+		const [at, before] = [instantMs(), shareBefore()];
+		const next = historyArg((PRESET * rung.minutes) / before);
+		picked = { history: next, step: rung.step };
+		bare = null;
+		const middleAt = at + (0.5 - before) * stepMinutes(next) * 60_000;
+		moveTo(next, before === 1 && !counted ? null : { by: centre?.by ?? 'sel', arg: new Date(middleAt).toISOString() });
+	}
+
+	/** The rung the picture shows, as `k`, and whether it follows the numbers: a finger's turn and its coast, never a mouse wheel's. */
+	let followed = 0;
+	let live = false;
+	/** The picture follows the numbers to the one picked: CliPane runs one at a time and the newest next, the last picture staying meanwhile. */
+	function followPick(): void {
+		if (!wheel || !live || nearest(wheel.pick) === followed) return;
+		followed = nearest(wheel.pick);
+		if (followed) preset(rungAt(followed));
+		else putBack();
 	}
 
 	/**
@@ -2549,7 +2596,7 @@
 		glideTau = tau;
 		if (reduced()) {
 			wheel = { ...wheel, pick: to };
-			return;
+			return followPick();
 		}
 		let then = performance.now();
 		const frame = (t: number) => {
@@ -2557,6 +2604,7 @@
 			const left = (wheel.pick - to) * Math.exp(-Math.max(0, Math.min(t - then, 64)) / tau);
 			then = t;
 			wheel = { ...wheel, pick: Math.abs(left) < 0.005 ? to : to + left };
+			followPick();
 			turning = wheel.pick === to ? 0 : requestAnimationFrame(frame);
 		};
 		turning = requestAnimationFrame(frame);
@@ -2571,14 +2619,15 @@
 	function onNumbersWheel(event: WheelEvent): void {
 		if (!wheel) return;
 		event.preventDefault();
+		live = false;
 		const to = clampPick((turning ? pickAim : wheel.pick) - event.deltaY / (NOTCH / 2));
 		glideTo(to, WHEEL_EASE_MS);
 		wheelRest = setTimeout(() => glideTo(nearest(to), WHEEL_EASE_MS), WHEEL_REST_MS);
 	}
 
-	/** A number taken: the handle has its time, and the numbers close. */
+	/** A number taken: its preset, and the numbers close. */
 	function take(rung: Rung | undefined): void {
-		stepTo(rung);
+		preset(rung);
 		glideTo(null);
 		wheel = null;
 	}
@@ -2586,15 +2635,21 @@
 	function onWheelKey(event: KeyboardEvent): void {
 		if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
 		event.preventDefault();
-		stepTo(event.key === 'ArrowUp' ? around.up[0] : around.down[0]);
+		const rung = event.key === 'ArrowUp' ? around.up[0] : around.down[0];
+		if (!wheel || !rung) return;
+		preset(rung);
+		// Still open, about it.
+		wheel = { ...wheel, minutes: rung.minutes, text: rung.word, current: false, pick: 0 };
+		followed = 0;
+		asOpened();
 	}
 
 	/**
-	 * A press on a handle or the numbers, in hand. Undecided until it travels:
-	 * a handle's along the axis is the drag, and across it the swipe, and the
+	 * A press on the handle or the numbers, in hand. Undecided until it travels:
+	 * the handle's along the axis is the drag, and across it the swipe, and the
 	 * axis it travels first decides, once, as the pinch's does; the numbers'
-	 * is the swipe either way, which takes its pick at the lift only when it
-	 * opened them. Still, a hold opens the numbers and a tap
+	 * is the swipe either way, the picture following it (`followPick`), which closes
+	 * them at the lift only when it opened them. Still, a hold opens the numbers and a tap
 	 * turns them over.
 	 */
 	let grip: {
@@ -2618,6 +2673,8 @@
 		track: Sample[];
 		caught: boolean;
 	} | null = $state(null);
+	/** Where the numbers stand: held still under a press, and by the handle, which a step moves, otherwise. */
+	const seat = $derived(grip || !handle ? wheel : handle);
 	/** Where a dragged handle is drawn, along the axis on screen. */
 	let dragged = $state(0);
 	let holding: ReturnType<typeof setTimeout> | undefined;
@@ -2643,7 +2700,8 @@
 		const cross = vertical ? boxAt.x + h.x : boxAt.y + h.y;
 		const caught = gliding();
 		glideTo(null);
-		grip = { id: event.pointerId, x: event.clientX, y: event.clientY, at, cross, anchor, edge, on: h, was: isOpenOn(h), turned: isOpenOn(h) ? (wheel?.pick ?? 0) : 0, mode: 'press', touch: event.pointerType !== 'mouse', track: [], caught };
+		if (wheel) wheel = { ...wheel, x: h.x, y: h.y };
+		grip = { id: event.pointerId, x: event.clientX, y: event.clientY, at, cross, anchor, edge, on: h, was: !!wheel, turned: wheel?.pick ?? 0, mode: 'press', touch: event.pointerType !== 'mouse', track: [], caught };
 		dragged = at;
 		holding = setTimeout(() => open(h), LONG_MS);
 		for (const [type, handler] of GRIP) window.addEventListener(type, handler);
@@ -2654,6 +2712,7 @@
 		if (event.button > 0 || !wheel) return;
 		const caught = gliding();
 		glideTo(null);
+		if (seat) wheel = { ...wheel, x: seat.x, y: seat.y };
 		grip = { id: event.pointerId, x: event.clientX, y: event.clientY, at: 0, cross: 0, anchor: 0, edge: false, on: null, was: true, turned: wheel.pick, mode: 'press', touch: event.pointerType !== 'mouse', track: [], caught };
 		for (const [type, handler] of GRIP) window.addEventListener(type, handler);
 	}
@@ -2691,6 +2750,8 @@
 		if (grip.mode === 'wheel' && wheel) {
 			// The numbers go the way the finger does, as a list under it would.
 			wheel = { ...wheel, pick: clampPick(grip.turned - across(dx, dy) / notchPx()) };
+			live = true;
+			followPick();
 			grip.track = tracked(grip.track, -across(event.clientX, event.clientY), event.timeStamp);
 		}
 	}
@@ -2701,13 +2762,13 @@
 		ungrip();
 		if (was.mode === 'scale') commit();
 		else if (was.mode === 'wheel' && wheel) {
-			// Open as it was pressed, a swipe only browses: they stay open,
-			// coasting on at the speed it let go at to the step it slows on,
-			// for a tap on a number to take (da-k7ddx, vividn: «you can just
+			// Open as it was pressed, they stay open, coasting on at the speed
+			// it let go at to the step it slows on, the picture with them, for
+			// another swipe or a tap on a number (da-k7ddx, vividn: «you can just
 			// scroll through it with a swipe (without selecting anything) so
 			// you can explore your options and choose one easily»). A press on
-			// the diamond that opened them takes the step nearest its lift.
-			if (!was.was) take(rungAt(nearest(wheel.pick)));
+			// the diamond that opened them keeps the step nearest its lift.
+			if (!was.was) wheel = null;
 			else {
 				const v = reduced() ? 0 : speedOver(was.track, -across(event.clientX, event.clientY), event.timeStamp) / notchPx();
 				glideTo(nearest(wheel.pick + v * GLIDE_MS));
@@ -2718,8 +2779,13 @@
 			// only did that, and they settle on the nearest step.
 			const on = (event.target as Element | null)?.closest?.<HTMLElement>('.notch');
 			if (was.caught || !on) glideTo(nearest(wheel.pick));
-			else if (on.dataset.k === undefined) wheel = null;
-			else take(rungAt(Number(on.dataset.k)));
+			else {
+				const k = Number(on.dataset.k ?? 0);
+				if (!k && wheel.current && followed) putBack();
+				take(rungAt(k));
+				// Gone at the lift, it leaves a finger's click to what it lay over: a root tab.
+				if (was.touch) swallowTail();
+			}
 		} else if (was.on && was.mode === 'press') {
 			// A tap turns the numbers over; a hold has opened them, and leaves them.
 			if (was.was) wheel = null;
@@ -2729,10 +2795,12 @@
 
 	function onGripCancel(event: PointerEvent): void {
 		if (!grip || event.pointerId !== grip.id) return;
-		const turned = grip.turned;
+		const { turned } = grip;
 		ungrip();
 		zoom = null;
-		if (wheel) wheel = { ...wheel, pick: nearest(turned) };
+		if (!wheel) return;
+		wheel = { ...wheel, pick: nearest(turned) };
+		followPick();
 	}
 
 	function ungrip(): void {
@@ -3107,30 +3175,27 @@
 		</div>
 	{/if}
 
-	<!-- The handles (da-tglm6): one in the middle of each axis. A tap or a
+	<!-- The handle (da-tglm6), on the relative axis. A tap or a
 	     hold opens the numbers beside it; a drag along the axis scales the
 	     window about the anchor. -->
-	{#if handles.length && !zoom}
+	{#if handle && !zoom}
 		<div class="nowview-handles" data-pans={pans}>
-			<!-- Unkeyed: a step redraws the labels, and the handle the
-			     keyboard is on stays the focused element through it. -->
-			{#each handles as h}
-				<button
-					type="button"
-					class="handle"
-					data-at={h.text}
-					data-axis={h.clock === undefined ? 'rel' : 'abs'}
-					aria-label="window handle {h.text}"
-					title="{h.text}: tap or hold for other times, drag along the axis to scale"
-					{@attach (b) => on(b, 'wheel', onNumbersWheel, { passive: false })}
-					style:left="{h.x}px"
-					style:top="{h.y}px"
-					onpointerdown={(e) => grab(e, h)}
-					onfocus={(e) => e.currentTarget.matches(':focus-visible') && open(h)}
-					onblur={blur}
-					onkeydown={onWheelKey}
-				></button>
-			{/each}
+			<!-- Not keyed: a step moves it, and it keeps the keyboard's focus. -->
+			<button
+				type="button"
+				class="handle"
+				data-at={handle.text}
+				data-axis="rel"
+				aria-label="window handle {handle.text}"
+				title="{handle.text}: tap or hold for other times, drag along the axis to scale"
+				{@attach (b) => on(b, 'wheel', onNumbersWheel, { passive: false })}
+				style:left="{handle.x}px"
+				style:top="{handle.y}px"
+				onpointerdown={(e) => handle && grab(e, handle)}
+				onfocus={(e) => handle && e.currentTarget.matches(':focus-visible') && open(handle)}
+				onblur={blur}
+				onkeydown={onWheelKey}
+			></button>
 		</div>
 	{/if}
 
@@ -3145,8 +3210,8 @@
 			data-pans={pans}
 			data-turning={turning ? '' : undefined}
 			bind:this={wheelEl}
-			style:left="{vertical ? Math.max(NOTCH_PX.y / 2, Math.min(innerWidth - NOTCH_PX.y / 2, boxAt.x + wheel.x)) : boxAt.x + wheel.x}px"
-			style:top="{boxAt.y + wheel.y}px"
+			style:left="{vertical ? Math.max(NOTCH_PX.y / 2, Math.min(innerWidth - NOTCH_PX.y / 2, boxAt.x + (seat ?? wheel).x)) : boxAt.x + (seat ?? wheel).x}px"
+			style:top="{boxAt.y + (seat ?? wheel).y}px"
 			style:--notch="{vertical ? NOTCH_PX.y : NOTCH_PX.x}px"
 			style:--turn="{wheel.pick * (vertical ? NOTCH_PX.y : NOTCH_PX.x)}px"
 			style:--beside="{HANDLE_PX / 2}px"
@@ -3169,7 +3234,7 @@
 				>
 			{/each}
 			<span class="notch held" class:picked={Math.round(wheel.pick) === 0} data-at={wheel.text} style:--k={0} style:--fade={fadeAt(Math.abs(wheel.pick))} aria-hidden="true"
-				>{wheel.text}</span
+				>{wheel.text}{#if wheel.current}<small>current</small>{/if}</span
 			>
 		</div>
 	{/if}
@@ -3379,7 +3444,7 @@
 		pointer-events: auto;
 	}
 
-	/* THE HANDLES (da-tglm6): a white diamond on the axis's line, 20 × 10,
+	/* THE HANDLE (da-tglm6): a white diamond on the axis's line, 20 × 10,
 	   twice as long along it as across (`::before`), white as datum draws the
 	   axis, in a target (the button, HANDLE_PX along) little bigger than it on
 	   the axis's side, so a press on the axis just off the diamond still makes
@@ -3416,24 +3481,17 @@
 	.vertical .handle::before {
 		inset: 4px 1px;
 	}
-	/* Toward the band: under the clock's axis and over the relative one, or,
-	   time running down, right of the relative axis and left of the clock's. */
+	/* Toward the band: over the axis or, time running down, right of it. */
 	.handle[data-axis]::after {
 		content: '';
 		position: absolute;
-		inset: 100% 0 auto;
-		height: 14px;
-	}
-	.handle[data-axis='rel']::after {
 		inset: auto 0 100%;
+		height: 14px;
 	}
 	.vertical .handle[data-axis]::after {
 		inset: 0 auto 0 100%;
 		width: 14px;
 		height: auto;
-	}
-	.vertical .handle[data-axis='abs']::after {
-		inset: 0 100% 0 auto;
 	}
 	.handle:focus-visible {
 		outline: 1px solid var(--ink);
@@ -3493,6 +3551,11 @@
 	}
 	.notch.held {
 		cursor: default;
+		flex-direction: column;
+	}
+	.notch small {
+		font-size: 10px;
+		opacity: 0.8;
 	}
 	.notch:hover,
 	.notch.picked {

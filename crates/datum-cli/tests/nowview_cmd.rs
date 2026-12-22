@@ -1372,6 +1372,40 @@ fn nowview_axis_now_keeps_the_axis_on_now_at_an_instant() {
     assert!(from_now.contains(r#"class="instant-line""#), "{from_now}");
 }
 
+/// da_z5mvgzxx: `--axis-step` rules the relative axis at the step datum.day's
+/// ladder picked, a fifth of the window on a phone's width, each step's own;
+/// too narrow for its labels, the window's rule stands.
+#[test]
+fn nowview_axis_step_rules_the_axis_at_the_step_picked() {
+    let db = fresh_db();
+    let tmp = tempfile::NamedTempFile::with_suffix(".svg").unwrap();
+    let path = tmp.path().to_str().unwrap().to_string();
+    let svg = |history: &str, width: &str, extra: &[&str]| {
+        let mut argv = vec!["nowview", "--history", history, "--width", width];
+        argv.extend_from_slice(extra);
+        argv.extend_from_slice(&["--output-file", &path]);
+        run_cli(&argv, &db).expect("nowview dispatch");
+        std::fs::read_to_string(&path).expect("read svg")
+    };
+    for (step, history, labels) in [
+        ("30s", "150s", ["-30s", "-60s"]),
+        ("20m", "100m", ["-20m", "-40m"]),
+        ("1h", "5h", ["-1h", "-2h"]),
+        ("6h", "30h", ["-6h", "-12h"]),
+    ] {
+        let ruled = svg(history, "360", &["--axis-step", step]);
+        for label in labels {
+            assert!(ruled.contains(&format!(">{label}<")), "{step}: {ruled}");
+        }
+    }
+    assert_eq!(
+        svg("5h", "100", &["--axis-step", "1h"])
+            .matches("tick-label")
+            .count(),
+        svg("5h", "100", &[]).matches("tick-label").count()
+    );
+}
+
 /// da-61nm8: `--surround` draws the time either side of the window outside
 /// the SVG's box — the box and the window's ticks as they were, the coffee
 /// 40 minutes back drawn though the window reaches 30.

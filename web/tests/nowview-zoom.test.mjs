@@ -120,79 +120,78 @@ describe('the nowview widget zooms', () => {
 	// should be able to scroll through the list of times». A notch turns the
 	// pick, as a swipe does; a click takes a time.
 	const inMinutes = (h) => parseFloat(h) * (h.endsWith('h') ? 60 : h.endsWith('s') ? 1 / 60 : 1);
-	for (const kind of ['rel', 'abs'])
-		test(`a click opens the ${kind} handle's numbers, a hover does not, a mouse wheel turns the pick through them, and a click takes it and closes them`, async () => {
-			await withApp(
-				async (app) => {
-					const { page } = app;
-					await beside(page, PANE);
-					await app.spyOnRunner();
-					const box = await page.locator(`${PANE} .handle[data-axis="${kind}"]`).boundingBox();
-					await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-					assert.equal(await page.locator('.nowview-wheel').count(), 0, 'a hover opened the numbers');
-					await page.mouse.down();
-					await page.mouse.up();
-					await page.locator('.nowview-wheel .notch.held').waitFor();
-					const history = () =>
-						page.evaluate(() => {
-							const a = window.__datumSeen.filter((c) => c[0] === 'nowview').at(-1);
-							return a?.[a.indexOf('--history') + 1];
-						});
-					const picked = () => page.locator('.nowview-wheel .notch.picked').evaluate((n) => ({ k: Number(n.dataset.k ?? 0), word: n.textContent.trim() }));
-					const pickIs = (k) => page.locator(`.nowview-wheel:not([data-turning]) .notch.picked${k ? `[data-k="${k}"]` : '.held'}`).waitFor();
-					// What a closed set of numbers was turned short of a step is gone with them:
-					// a turn under half a step settles back, and two would be over half.
-					await page.mouse.wheel(0, -40);
-					await page.mouse.down();
-					await page.mouse.up();
-					await page.locator('.nowview-wheel').waitFor({ state: 'detached' });
-					await page.mouse.down();
-					await page.mouse.up();
-					await page.locator('.nowview-wheel .notch.held').waitFor();
-					await page.mouse.wheel(0, -40);
-					// The turn has landed, and settled on a step once the wheel was still.
-					await pickIs(0);
-					assert.equal((await picked()).k, 0, 'two short turns made a step across a close');
-					// A notch a number, up the longer, and the window waits for a click.
-					for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -100);
-					await pickIs(3);
-					// The other way, a notch a number too.
-					await page.mouse.wheel(0, 100);
-					await pickIs(2);
-					// What a wrong take would have set off has landed: a step is `rescale`,
-					// whose window the CLI is asked for, so it is asked once the CLI is idle.
-					await rested(page, page.locator('.nowview-wheel'), { app });
-					assert.equal(await page.locator(`${PANE} .handle.dragged`).count(), 0);
-					assert.ok(!(await history()) || inMinutes(await history()) === 30, `the wheel took a time: ${await history()}`);
-					// The time taken is the one picked.
-					const { word } = await picked();
-					await page.locator('.nowview-wheel .notch.picked').click();
-					// Taken, they close (da-ux1h8), and open again on it.
-					await page.locator('.nowview-wheel').waitFor({ state: 'detached' });
-					const longer = await until(history, (m) => m && inMinutes(m) > 30);
-					await rested(page, null, { app });
-					const again = await page.locator(`${PANE} .handle[data-axis="${kind}"]`).boundingBox();
-					await page.mouse.move(again.x + again.width / 2, again.y + again.height / 2);
-					await page.mouse.down();
-					await page.mouse.up();
-					await page.locator('.nowview-wheel .notch.held').waitFor();
-					// The pick stops at the ladder's end.
-					for (let i = 0; i < 30; i++) await page.mouse.wheel(0, -100);
-					// The thirty turns have landed and settled, and anything they asked of the CLI.
-					await page.locator('.nowview-wheel:not([data-turning])').waitFor({ state: 'attached' });
-					await rested(page, page.locator('.nowview-wheel'), { app });
-					const end = await page.locator('.nowview-wheel').evaluate((w) => {
-						const ks = [...w.querySelectorAll('.notch[data-k]')].map((n) => Number(n.dataset.k));
-						return { picked: Number(w.querySelector('.notch.picked').dataset.k), top: Math.max(...ks) };
+	test(`a click opens the relative handle's numbers, a hover does not, a mouse wheel turns the pick through them, and a click takes it and closes them`, async () => {
+		await withApp(
+			async (app) => {
+				const { page } = app;
+				await beside(page, PANE);
+				await app.spyOnRunner();
+				const box = await page.locator(`${PANE} .handle[data-axis="rel"]`).boundingBox();
+				await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+				assert.equal(await page.locator('.nowview-wheel').count(), 0, 'a hover opened the numbers');
+				await page.mouse.down();
+				await page.mouse.up();
+				await page.locator('.nowview-wheel .notch.held').waitFor();
+				const history = () =>
+					page.evaluate(() => {
+						const a = window.__datumSeen.filter((c) => c[0] === 'nowview').at(-1);
+						return a?.[a.indexOf('--history') + 1];
 					});
-					assert.ok(end.picked > 2 && end.picked === end.top, `the pick ran past the ladder: ${JSON.stringify(end)}`);
-					assert.equal(await history(), longer, 'turning the pick took a time');
-					assert.equal(await page.locator('.nowview-wheel').count(), 1, 'the wheel closed the numbers');
-					assert.deepEqual(app.errors, []);
-				},
-				{ ...DESKTOP, prepare: (context) => context.addInitScript(draft, soloNowview({ history: '30m' })) }
-			);
-		});
+				const picked = () => page.locator('.nowview-wheel .notch.picked').evaluate((n) => ({ k: Number(n.dataset.k ?? 0), word: n.textContent.trim() }));
+				const pickIs = (k) => page.locator(`.nowview-wheel:not([data-turning]) .notch.picked${k ? `[data-k="${k}"]` : '.held'}`).waitFor();
+				// What a closed set of numbers was turned short of a step is gone with them:
+				// a turn under half a step settles back, and two would be over half.
+				await page.mouse.wheel(0, -40);
+				await page.mouse.down();
+				await page.mouse.up();
+				await page.locator('.nowview-wheel').waitFor({ state: 'detached' });
+				await page.mouse.down();
+				await page.mouse.up();
+				await page.locator('.nowview-wheel .notch.held').waitFor();
+				await page.mouse.wheel(0, -40);
+				// The turn has landed, and settled on a step once the wheel was still.
+				await pickIs(0);
+				assert.equal((await picked()).k, 0, 'two short turns made a step across a close');
+				// A notch a number, up the longer, and the window waits for a click.
+				for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -100);
+				await pickIs(3);
+				// The other way, a notch a number too.
+				await page.mouse.wheel(0, 100);
+				await pickIs(2);
+				// What a wrong take would have set off has landed: a step is `preset`,
+				// whose window the CLI is asked for, so it is asked once the CLI is idle.
+				await rested(page, page.locator('.nowview-wheel'), { app });
+				assert.equal(await page.locator(`${PANE} .handle.dragged`).count(), 0);
+				assert.ok(!(await history()) || inMinutes(await history()) === 30, `the wheel took a time: ${await history()}`);
+				// The time taken is the one picked.
+				const { word } = await picked();
+				await page.locator('.nowview-wheel .notch.picked').click();
+				// Taken, they close (da-ux1h8), and open again on it.
+				await page.locator('.nowview-wheel').waitFor({ state: 'detached' });
+				const longer = await until(history, (m) => m && inMinutes(m) > 30);
+				await rested(page, null, { app });
+				const again = await page.locator(`${PANE} .handle[data-axis="rel"]`).boundingBox();
+				await page.mouse.move(again.x + again.width / 2, again.y + again.height / 2);
+				await page.mouse.down();
+				await page.mouse.up();
+				await page.locator('.nowview-wheel .notch.held').waitFor();
+				// The pick stops at the ladder's end.
+				for (let i = 0; i < 30; i++) await page.mouse.wheel(0, -100);
+				// The thirty turns have landed and settled, and anything they asked of the CLI.
+				await page.locator('.nowview-wheel:not([data-turning])').waitFor({ state: 'attached' });
+				await rested(page, page.locator('.nowview-wheel'), { app });
+				const end = await page.locator('.nowview-wheel').evaluate((w) => {
+					const ks = [...w.querySelectorAll('.notch[data-k]')].map((n) => Number(n.dataset.k));
+					return { picked: Number(w.querySelector('.notch.picked').dataset.k), top: Math.max(...ks) };
+				});
+				assert.ok(end.picked > 2 && end.picked === end.top, `the pick ran past the ladder: ${JSON.stringify(end)}`);
+				assert.equal(await history(), longer, 'turning the pick took a time');
+				assert.equal(await page.locator('.nowview-wheel').count(), 1, 'the wheel closed the numbers');
+				assert.deepEqual(app.errors, []);
+			},
+			{ ...DESKTOP, prepare: (context) => context.addInitScript(draft, soloNowview({ history: '30m' })) }
+		);
+	});
 
 	test('ctrl+wheel steps the same ladder, and the handles pick up from it', async () => {
 		await withApp(
@@ -220,7 +219,7 @@ describe('the nowview widget zooms', () => {
 				// The handles pick up from where the wheel left the window: a rung over the tick's time.
 				const step = await hover(page, '-30m').then(() => wheelStep(page, 1));
 				await notch(page, step.word).click();
-				await askedMinutes(page, (30 * step.step) / step.held);
+				await askedMinutes(page, 5 * step.step);
 				assert.deepEqual(app.errors, []);
 			},
 			{ ...DESKTOP }

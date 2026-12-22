@@ -56,7 +56,7 @@ import {
 	MAX_DAY_HEIGHT,
 	MIN_DAY_HEIGHT,
 	NOWVIEW_HISTORY,
-	NOWVIEW_STEPS,
+	historyChoices,
 	TAIL,
 	todayBox
 } from '#lib/panes.ts';
@@ -435,8 +435,8 @@ The strip keeps the hours you zoom onto until you reload, and **Reset widget** b
 			{
 				key: 'history',
 				label: 'history',
-				type: 'choice',
-				choices: NOWVIEW_STEPS.map((value) => ({ value, label: value }))
+				type: 'offered',
+				choices: (shown) => historyChoices(shown.history)
 			},
 			{ key: 'showHistory', label: 'show history', type: 'boolean' },
 			ORIENTATION,
@@ -460,11 +460,11 @@ What you tap becomes a pill on the bar, for the next command; nothing is logged 
 
 Drag sideways to look back in time, and let go to coast; it stops at now. Pinch, or ctrl and the wheel, to see more or less of the past. **← now** comes back to now and takes the time pills away (**reset**, while on now with one); **← sel**, when what is selected is out of view, goes to it.
 
-Each axis has a diamond: tap or hold it for the lengths it can show, and tap one; drag it along the axis to stretch the window, or across it to step; the wheel and ↑ ↓ step too.
+The axis counting back from now has a diamond: tap or hold it for the times it can stand at, from 30s to 6h, and tap one, or drag across the axis and watch the picture follow. Each always gives the same picture, five times as far back; **current** puts back the one you had. Drag it along the axis to stretch the window; ↑ ↓ step too.
 
 ## Its options
 
-- **history**: how far back it reaches, from 30s to 12h.
+- **history**: how far back it reaches.
 - **show history**: off, only what each field is doing now, a block each.
 - **orientation**: **horizontal**, or **vertical**, time down the page.
 - **labels**: each field's state named beside its lane.`,
@@ -484,7 +484,7 @@ Each axis has a diamond: tap or hold it for the lengths it can show, and tap one
 			{ at: WHOLE, say: 'What each field is doing now, and over the last half hour how it got there, now at the edge.' },
 			{ at: '.picture', say: 'Tap the ground for that time, or an entry to select it: a pill on the bar, for the next command. Nothing is logged here.', do: 'tap' },
 			{ at: '.picture', say: 'Drag sideways to look back in time; let go and it coasts, stopping at now.', do: 'drag' },
-			{ at: '.nowview-handles button.handle', say: "An axis's diamond: tap or hold it for the lengths it can show, or drag it along the axis to stretch the window." },
+			{ at: '.nowview-handles button.handle', say: "The diamond: tap or hold it for the times it can stand at, or drag it along the axis to stretch the window." },
 			{ at: WHOLE, say: 'A field you log on collect lands here, at now.', with: 'widgetbar' }
 		],
 		legible: ({ history, showHistory, orientation }) => {

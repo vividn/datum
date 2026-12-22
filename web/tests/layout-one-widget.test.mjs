@@ -228,11 +228,11 @@ describe('a root tab whose layout is one widget', () => {
 			await openPage(app, 'nowview');
 			const id = (await lonePane(page)).id;
 
-			await pickOption(page, id, HISTORY, '45m');
+			await pickOption(page, id, HISTORY, '20m');
 			await choose(page, id, SAVE);
-			await until(() => loneSettings(page), (s) => s.history === '45m');
+			await until(() => loneSettings(page), (s) => s.history === '20m');
 
-			await pickOption(page, id, HISTORY, '90m');
+			await pickOption(page, id, HISTORY, '2h');
 			await choose(page, id, RESET_WIDGET);
 			await until(() => loneSettings(page), (s) => s.history === '30m');
 			assert.deepEqual(await choiceLines(page, id, HISTORY).then((l) => l.filter((v) => v.startsWith('✓'))), [

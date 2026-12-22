@@ -187,6 +187,11 @@ fn compute_now(args: &NowviewArgs, db: &Db) -> Result<NowComputed> {
         time_axis_height: args.time_axis_height,
         centred: at.is_some() || center.is_some(),
         axis_now: args.axis_now,
+        axis_step_minutes: args
+            .axis_step
+            .as_deref()
+            .map(|s| duration_minutes(s).with_context(|| format!("invalid --axis-step: '{s}'")))
+            .transpose()?,
         orientation,
         surround_minutes: match &args.surround {
             Some(s) => duration_minutes(s).with_context(|| format!("invalid --surround: '{s}'"))?,
