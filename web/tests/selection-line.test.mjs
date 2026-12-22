@@ -7,6 +7,8 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp, sharedApp } from './support/app.mjs';
+import { draft } from './support/layout.mjs';
+import { TOUCH, soloNowview } from './support/nowview.mjs';
 
 before(startApp);
 after(stopApp);
@@ -127,4 +129,45 @@ describe('the selection and the pills', () => {
 			assert.ok((await page.locator('svg.svg .current-time-line').count()) > 0);
 		});
 	});
+});
+
+// At 14:51:30 the −10m line stands at 14:41:30, and the CLI, handed the pill
+// `-qq` to the minute, drew its own dashed line at 14:41:00 beside the
+// page's: 9px apart in a 15-minute window at 390px (da_hf4buxul).
+describe('one selection line for a tap beside a relative line', () => {
+	for (const touch of [true, false])
+		test(touch ? 'a finger' : 'the mouse', async () => {
+			await withApp(
+				async ({ page }) => {
+					await page.locator(`${NOWVIEW} .nowview-handles .handle`).first().waitFor();
+					const at = await page.locator(`${NOWVIEW} svg.svg`).evaluate((svg) => {
+						const label = [...svg.querySelectorAll('.tick-label')].find((l) => l.textContent === '-10m');
+						const line = label.previousElementSibling.getBoundingClientRect();
+						const band = svg.closest('.picture').getBoundingClientRect();
+						return { x: line.left + line.width / 2, y: band.top + band.height * 0.4 };
+					});
+					// Between the two: 14:41:15 or so.
+					await (touch ? page.touchscreen.tap(at.x - 5, at.y) : page.mouse.click(at.x - 5, at.y));
+					assert.equal((await page.locator(PILL).first().innerText()).trim().split(/\s/)[0], '-qq');
+					// The CLI's picture for the pill is the one on screen.
+					await page.locator(`${NOWVIEW} svg.svg .instant-line`).first().waitFor({ state: 'attached' });
+					// Every line drawn as a selection is, whoever drew it.
+					const xs = await page.locator(`${NOWVIEW} svg.svg line`).evaluateAll((lines) =>
+						lines
+							.filter((l) => {
+								const s = getComputedStyle(l);
+								return s.visibility === 'visible' && s.stroke === 'rgb(255, 255, 255)' && s.strokeDasharray === '3px, 3px';
+							})
+							.map((l) => ((r) => r.left + r.width / 2)(l.getBoundingClientRect()))
+					);
+					assert.equal(xs.length, 1, `selection lines at ${xs}, tapped beside ${at.x}`);
+					assert.ok(Math.abs(xs[0] - at.x) <= 1, `the line at ${xs[0]}, −10m at ${at.x}`);
+				},
+				{
+					...(touch ? TOUCH : { viewport: TOUCH.viewport }),
+					clock: Date.UTC(2026, 8, 10, 14, 51, 30),
+					prepare: (context) => context.addInitScript(draft, soloNowview({ history: '15m' }))
+				}
+			);
+		});
 });

@@ -140,8 +140,8 @@
 	pill draws no section (vividn: «For selected times, don't display the
 	outset block, just have the nowview as it would be with a dashed line and
 	continuous in time around it»): the CLI is handed the pill as `-t` and
-	the window's middle as `--center`, draws a dashed line at it and, from an
-	absolute pill, counts the ticks — and so the handles — from it; from a
+	the window's middle as `--center`, draws a dashed line at it (hidden here:
+	the page draws the selection's, da_hf4buxul) and, from an absolute pill, counts the ticks — and so the handles — from it; from a
 	relative one they stay on now (`--axis-now`, da-tglm6). The pill sits over
 	the line. A tap here moves the line and not the window: one on now stops
 	where it is for as long as the pill lasts. A handle's stretch scales about
@@ -309,9 +309,10 @@
 	 */
 	const pill = $derived($pointed && $pointed.rel !== 0 ? $pointed : null);
 	/**
-	 * The pill as the CLI's `-t`: the instant the page draws it at, so its
-	 * line and its section agree. A relative one's moves on with the minute
-	 * (`pointed`), and so is asked for again with it.
+	 * The pill as the CLI's `-t`. A relative one's is counted from the minute,
+	 * not the second its gridline is, so the CLI's line at it is not shown
+	 * (`.instant-line`, below); it moves on with the minute (`pointed`), and
+	 * so is asked for again with it.
 	 */
 	const pillArg = $derived(pill?.at.toISOString());
 	/**
@@ -3306,6 +3307,12 @@
 	}
 	.nowview-band.stretched :global(svg.svg :is(circle, text, use, polygon, rect.point-bg, line):not(defs *, .at-now *)) {
 		scale: calc(1 / var(--zoom)) 1;
+	}
+	/* The CLI's own line at the pill: the page draws the selection's (#lib/hover.ts), and a relative pill's stands
+	   on its gridline, up to a minute from the CLI's, which showed as a second one (da_hf4buxul). Hidden, not taken
+	   out: a test reads where it stands. */
+	.nowview-band :global(svg.svg .instant-line) {
+		visibility: hidden;
 	}
 	.nowview-band :global(svg.svg text[text-anchor='end']:not(defs *)) {
 		transform-origin: right;
