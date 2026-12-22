@@ -114,13 +114,59 @@ const visible = (page, height) =>
 		visualViewport.dispatchEvent(new Event('resize'));
 	}, height);
 
-test('a phone’s keyboard leaves the top bar at the top and the input on the destinations over it', async () => {
+/** What a keyboard hides: the destinations, the slot's «⋮» and the wordmark. */
+const under = (page) => page.locator(`${BAR} :is([role="tab"], .empty, .swap, .brand)`).filter({ visible: true }).count();
+const CLOCK = `${BAR} .stamp`;
+const INPUT = '.prompt-bar input';
+
+// da_qk7ed55i, vividn, 2026-12-22: «can we hide all the stuff below the input bar (or rather clock) while the
+// keyboard is open?»
+for (const [os, shrink, full] of [
+	['iOS, the visible viewport alone', visible, 844],
+	['Android, the window too', (page, height) => page.setViewportSize({ width: 390, height }), 844]
+])
+	test(`a phone’s keyboard hides all that is under the clock, and its going brings it back (${os})`, async () => {
+		await withApp(async ({ page }) => {
+			const cdp = await page.context().newCDPSession(page);
+			await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { bottom: 34 } });
+			await until(() => edges(page, BAR), (box) => near(box.bottom, full - 34));
+			const shown = await under(page);
+			assert.ok(shown >= 8, `${shown} drawn with no keyboard`);
+
+			await page.locator(INPUT).focus();
+			await shrink(page, 480);
+			await until(() => under(page), (n) => n === 0);
+			const [top, prompt, bar, clock] = await Promise.all([TOP, '.prompt-bar', BAR, CLOCK].map((s) => edges(page, s)));
+			assert.ok(near(top.top, 0), 'the top bar left the top');
+			assert.ok(near(prompt.bottom, bar.top), 'the input is not on the clock’s room');
+			assert.ok(near(bar.bottom, 480), `a band of ${480 - bar.bottom}px over the keyboard`);
+			assert.ok(await page.locator(CLOCK).isVisible(), 'the clock went');
+			assert.ok(clock.bottom <= 480.5 && bar.bottom - clock.bottom < 4, `the clock ends at ${clock.bottom}`);
+
+			await page.locator(INPUT).blur();
+			await shrink(page, full);
+			await until(() => under(page), (n) => n === shown);
+			assert.ok(near((await edges(page, BAR)).bottom, full - 34));
+		}, { ...PHONE, home: ON_COLLECT });
+	});
+
+test('focusing the input hides nothing on a phone with no keyboard, nor on a small desktop window made shorter', async () => {
+	for (const [size, height] of [[PHONE, 744], [{ viewport: PHONE.viewport }, 480]])
+		await withApp(async ({ page }) => {
+			const shown = await until(() => under(page), (n) => n >= 8);
+			await page.locator(INPUT).focus();
+			await visible(page, height);
+			await until(() => edges(page, BAR), (box) => near(box.bottom, height));
+			assert.equal(await under(page), shown);
+		}, { ...size, home: ON_COLLECT });
+});
+
+test('focusing the input on a desktop hides nothing', async () => {
 	await withApp(async ({ page }) => {
-		await page.locator('.prompt-bar input').focus();
-		await visible(page, 480);
-		await until(() => edges(page, BAR), (box) => near(box.bottom, 480));
-		assert.ok(await page.locator(TOP).isVisible(), 'the keyboard hid the top bar');
-		assert.ok(near((await edges(page, TOP)).top, 0));
-		assert.ok(near((await edges(page, '.prompt-bar')).bottom, (await edges(page, BAR)).top), 'the input is not on the destinations');
-	}, PHONE);
+		const shown = await until(() => under(page), (n) => n >= 6);
+		await page.locator(INPUT).focus();
+		await visible(page, 400);
+		await until(() => edges(page, '.shell'), (box) => near(box.bottom, 400));
+		assert.equal(await under(page), shown);
+	}, { ...DESKTOP, home: ON_COLLECT });
 });

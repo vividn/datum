@@ -100,7 +100,7 @@
 	const SIDE: Record<Toward, BarEdge> = { left: 'left', right: 'right', up: 'top', down: 'bottom' };
 
 	/** The page shows no input bar (routes/+layout.svelte), so the wide screen's clock before its `❯` is the rail's (da_1bnp5g0t). */
-	let { inputless = false }: { inputless?: boolean } = $props();
+	let { inputless = false, keyboard = false }: { inputless?: boolean; keyboard?: boolean } = $props();
 	const tabs = $derived($layout.root.tabs);
 	/** How many places fit down the rail, measured; the bottom bar's are `BAR_TABS`. */
 	let fits = $state(BAR_TABS);
@@ -624,6 +624,7 @@
 	bind:this={nav}
 	class="root-bar"
 	class:rail={wide.current}
+	class:keyboard
 	class:narrow={narrow.current && !wide.current}
 	class:clocked={wide.current && inputless}
 	class:modified={dirty}
@@ -953,6 +954,15 @@
 		grid-template-rows: calc(var(--sag) + var(--band));
 		padding: 0 4px;
 		border-top: none;
+	}
+
+	/* While the on-screen keyboard is up, the clock alone (da_qk7ed55i): the bar is the room its lower half hangs in. */
+	.root-bar.keyboard:not(.rail) {
+		grid-template-rows: var(--nav-room);
+	}
+
+	.root-bar.keyboard:not(.rail) > :global(:not(.stamp)) {
+		display: none;
 	}
 
 	.root-bar:not(.rail) :global(:is(.tab, .swap)) {

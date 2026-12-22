@@ -149,6 +149,20 @@
 	const page_scroller = (el: HTMLElement) => ({ destroy: attach(el) });
 
 	/**
+	 * An on-screen keyboard is up (da_qk7ed55i): on a touch screen, with a text entry focused, the visible viewport
+	 * is `KEYBOARD_PX` shorter than the tallest seen at this width. The tallest seen, since Android's keyboard
+	 * shrinks the layout viewport too. 150 is under a phone's keyboard, and over a URL bar or iOS's form bar alone.
+	 */
+	const KEYBOARD_PX = 150;
+	let keyboard = $state(false);
+	const tallest = new Map<number, number>();
+	function keyboardUp({ width, height }: VisualViewport) {
+		const full = Math.max(tallest.get(width) ?? 0, height, document.documentElement.clientHeight);
+		tallest.set(width, full);
+		return full - height >= KEYBOARD_PX && matchMedia('(pointer: coarse)').matches && !!document.activeElement?.matches('input, textarea, [contenteditable]');
+	}
+
+	/**
 	 * Hand the shell the visible viewport's height and top as
 	 * `--viewport-height` / `--viewport-top` (da-31ts), on every change a
 	 * phone makes to it — the visual viewport's own `resize` and `scroll`
@@ -178,8 +192,10 @@
 				root.removeProperty('--viewport-height');
 				root.removeProperty('--viewport-top');
 				root.removeProperty('--below-page');
+				keyboard = false;
 				return;
 			}
+			keyboard = keyboardUp(viewport);
 			root.setProperty('--viewport-height', `${viewport.height}px`);
 			const room = Math.max(0, document.documentElement.clientHeight - viewport.height);
 			root.setProperty('--viewport-top', `${Math.min(Math.max(viewport.offsetTop, 0), room)}px`);
@@ -189,12 +205,19 @@
 		};
 		measure();
 		const frame = requestAnimationFrame(measure);
+		// A blur is measured once its tap is over: the destinations coming back between a press and its click
+		// would move what was pressed. The keyboard's own going is a `resize`.
+		const blurred = () => setTimeout(measure, 300);
+		addEventListener('focusin', measure);
+		addEventListener('focusout', blurred);
 		viewport.addEventListener('resize', measure);
 		viewport.addEventListener('scroll', measure);
 		addEventListener('orientationchange', measure);
 		addEventListener('pageshow', measure);
 		return () => {
 			cancelAnimationFrame(frame);
+			removeEventListener('focusin', measure);
+			removeEventListener('focusout', blurred);
 			viewport.removeEventListener('resize', measure);
 			viewport.removeEventListener('scroll', measure);
 			removeEventListener('orientationchange', measure);
@@ -221,11 +244,12 @@
 <div
 	class="shell"
 	class:inputless
+	class:keyboard
 	style="--shown: {$shown}px; --log-height: {inputless ? 0 : $logHeight}px; --palette-room: {$commandsOpen && $setupCommands ? 1 : 0}"
 	data-glide-ends={$glideEnds}
 >
 	<!-- Behind a sheet beside the bar, all but the bar is inert (da-njt0f). -->
-	<div class="veiled" inert={$besideBar}><RootBar {inputless} /></div>
+	<div class="veiled" inert={$besideBar}><RootBar {inputless} {keyboard} /></div>
 	{#if $damaged !== null}<Damaged db={$damaged} />{:else}<Waiting />{/if}
 
 	<!-- The page. Moved by the bar and by nothing else: see the header. -->
@@ -367,6 +391,17 @@
 		.shell {
 			--nav-room: 5.4rem;
 			grid-template: 'top' auto 'pages' minmax(0, 1fr) 'rail' auto / minmax(0, 1fr);
+		}
+	}
+
+	/* The keyboard covers the home indicator, and of the destinations only the clock's lower half is left. */
+	.shell.keyboard {
+		padding-block-end: 0;
+	}
+
+	@media (max-width: 720px) {
+		.shell.keyboard {
+			--nav-room: 0.65rem;
 		}
 	}
 

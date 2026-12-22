@@ -682,6 +682,7 @@ laid out the same way.
   first (no single widget, which Change Widget's chooser has), and «+ New layout», a pick swapping it, the old one
   first past the bar; whatever opens a layout from elsewhere lands there (`swapIn`), and a tab's «Choose layout»
   swaps that tab. A root tab is never closed. Under 368px each tab is its icon.
+  While an on-screen keyboard is up (`keyboardUp` in `routes/+layout.svelte`) a phone's foot is the clock alone (da_qk7ed55i).
   The brand's ▴ swaps the tabs for the device's databases in the same places, each its name in its `colorOf` accent,
   the last «⋯» every database with whose each is and `new database`; the brand again brings the tabs back
   (`DbPicker.svelte`, `picking` in `#lib/dbPool.ts`, da_mrpfl0fl). Over the page a top bar: «datum [beta]» over its version, «? help», and status on the right.
