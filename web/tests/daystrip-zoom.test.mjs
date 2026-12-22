@@ -14,7 +14,8 @@
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { sharedApp, startApp, stopApp, seedLines, todayAt } from './support/app.mjs';
+import { sharedApp, startApp, stopApp, seedLines, todayAt, withApp } from './support/app.mjs';
+import { SHAPES } from './support/iphone.mjs';
 import { settledRoom, say, settledAt, pinch, wheelOverPast, PHONE } from './support/daystrip.mjs';
 import { until } from './support/until.mjs';
 
@@ -363,6 +364,46 @@ test('a pinch down the strip with an entry selected leaves its day where the day
 		assert.deepEqual(app.errors, []);
 	});
 });
+
+// da_4w6296ma: WebKit takes a text's `fill-box` to start at 0,0, so a zoom in hand threw each label off its mark on an
+// iPhone, as the nowview's did (da_4qoeqwys). Only the iPhone's leg goes red by the px; chromium's by the origins. The
+// wheel's zoom, read in its own task before its pause commits it: CDP's touch is chromium's, and the map is the same.
+for (const { name, options, skip } of SHAPES)
+	test(`${name}: a zoom in hand keeps every label at its mark`, { skip }, async () => {
+		await withApp(
+			async (app) => {
+				await seed(app);
+				await app.redraw();
+				await app.idle();
+				await app.page.locator(`${TODAY} .error-label`).waitFor({ state: 'attached' });
+				const { rest, during, unanchored } = await app.page.locator(TODAY).evaluate(async (band) => {
+					const read = () => {
+						const box = (selector) => band.querySelector(selector).getBoundingClientRect();
+						const mid = (r) => r.x + r.width / 2;
+						return {
+							error: box('.error-label').right - mid(box('.error-line')),
+							glyph: mid(box('[data-field="coffee"] .point-fg')) - mid(box('[data-field="coffee"] .point-bg')),
+							block: box('.block[data-field="work"]').width
+						};
+					};
+					const rest = read();
+					const r = band.getBoundingClientRect();
+					band.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -400, clientX: r.x + r.width / 3, clientY: r.y + r.height / 2, bubbles: true, cancelable: true }));
+					await new Promise((done) => setTimeout(done, 0));
+					const unanchored = [...band.querySelectorAll('svg.svg text:not(defs *)')].filter((t) => !t.style.transformOrigin).map((t) => t.outerHTML);
+					return { rest, during: read(), unanchored };
+				});
+				// The control: the zoom happened.
+				assert.ok(during.block / rest.block > 2.5, `the block is ${during.block}px, was ${rest.block}`);
+				assert.deepEqual(unanchored, [], 'texts with no origin of their own');
+				for (const label of ['error', 'glyph'])
+					assert.ok(Math.abs(during[label] - rest[label]) < 1, `the ${label}'s label is ${during[label]}px from its mark, was ${rest[label]}`);
+				assert.ok(Math.abs(during.glyph) < 1, `the glyph is ${during.glyph}px off its mark`);
+				assert.deepEqual(app.errors, []);
+			},
+			{ ...options, clock: todayAt(12), prepare: holdLift }
+		);
+	});
 
 // da-o0r1o: vividn, 2026-11-07: «when zooming in/out on the dayview first the
 // stripes seem to dance around quite a bit … after releasing the thumbs, the

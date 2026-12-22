@@ -989,7 +989,7 @@ laid out the same way.
 - Undo's mark is `UndoIcon.svelte` (its drawing in `undoIcon.ts`) wherever undo is drawn, `redo` mirrored, never a `↶` glyph; a press on a command's
   undo goes through `stepButton` (`layout/engine.ts`), so its box and the bar's undo are busy or refused together (da_l19cs81q).
 - WebKit takes an SVG text's `transform-box: fill-box` to start at 0,0, not where the text stands: scale a text about its own
-  x and y, set as its `transform-origin` (`anchorTexts`, NowviewWidget.svelte, da_4qoeqwys).
+  x and y, set as its `transform-origin` (`anchorTexts`, `#lib/dayLayers.ts`, da_4qoeqwys).
 - A press that places or scrubs a time snaps to `pxStep` (`#lib/nowpoint.ts`): a minute, or the coarsest of 30, 15, 5, 1 s
   no wider than `STEP_PX` (8 px mouse, 16 touch), and a span's length to the same step, or the start pill drifts (da_ev2qhpep).
 - A run spends the very pill objects it took (`clearUnlockedPills`, `#lib/bar.ts`), so a pill standing in the bar is never
@@ -1192,6 +1192,7 @@ nothing, `page.evaluate(() => void (window.__p = …))`: `evaluate` awaits a pro
 
 Where Playwright's WebKit cannot be had, Debian's can: `apt-get download` `webkit2gtk-driver` and what `apt-get -s install` adds, `dpkg-deb -x`
 them, and run `WebKitWebDriver` under Xvfb in a `bwrap --ro-overlay` of `/usr`. Its screenshot repaints: grab the display to see what is on screen (da_4qoeqwys).
+It keeps a mark's old box when only its `transform-origin` changes under a standing scale: set the origin before the gesture you measure (da_4w6296ma).
 
 A provider's fake that datum-cli's tests share with a crate's own is std and serde_json alone, and the test includes it
 by `#[path]` (`sync_net/vault.rs`, OneDrive's Graph fake): no feature or crate carries test code into the binary.

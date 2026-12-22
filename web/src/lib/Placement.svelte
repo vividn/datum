@@ -454,8 +454,10 @@
 			const k = lane.h / shown.h;
 			for (const mark of own.querySelectorAll<SVGElement>('.point-fg'))
 				Object.assign(mark.style, {
-					transformBox: 'fill-box',
-					transformOrigin: 'center',
+					// A glyph about its x and y, as `anchorTexts` (#lib/dayLayers.ts) has it: WebKit's `fill-box` for a text starts at 0,0.
+					...(mark.localName === 'text'
+						? { transformOrigin: `${mark.getAttribute('x')}px ${mark.getAttribute('y')}px` }
+						: { transformBox: 'fill-box', transformOrigin: 'center' }),
 					transform: `scale(${(grow * aspect) / frame.h}, ${grow / k})`
 				});
 		}

@@ -212,7 +212,7 @@
 	import { clockSecondsLabel, minute, now as clockNow } from '#lib/clock.ts';
 	import { compose, graftAxis } from '#lib/nowcrop.ts';
 	import { historyArg, ladderAround, NOWVIEW_HISTORY, NOWVIEW_STEPS, nowviewSpec, PRESET, presetStep, stepMinutes, SURROUND, zoomHistory } from '#lib/panes.ts';
-	import { dateBack, layers, spanDates, standIn, type Layer } from '#lib/dayLayers.ts';
+	import { anchorTexts, dateBack, layers, spanDates, standIn, type Layer } from '#lib/dayLayers.ts';
 	import { run } from '#lib/run.ts';
 	import { carried } from './Stale.svelte';
 
@@ -1518,21 +1518,12 @@
 				`translate(${vertical ? `0 ${at}` : `${at} 0`}) scale(${vertical ? `1 ${back}` : `${back} 1`}) ${pattern.dataset.drawn}`
 			);
 		}
-		if (stretch !== 1) anchorTexts();
+		if (stretch !== 1) anchorTexts(el?.querySelector('.nowview-band'));
 		// And the strip at now, with its line and its word, about now (`compose`).
 		for (const g of el?.querySelectorAll<SVGGElement>('.nowview-band svg.svg .at-now') ?? []) {
 			const at = Number(g.getAttribute('data-anchor'));
 			g.setAttribute('transform', vertical ? `translate(0 ${at}) scale(1 ${back}) translate(0 ${-at})` : `translate(${at} 0) scale(${back} 1) translate(${-at} 0)`);
 		}
-	}
-	/**
-	 * Each text's own place as its `transform-origin`, for the CSS below to scale it back about (da_4qoeqwys):
-	 * WebKit takes a text's `fill-box` to start at 0,0 and not where it stands, so on an iPhone a drag of the
-	 * diamond threw each label off its tick, thousands of px, until the release drew the picture anew.
-	 */
-	function anchorTexts(): void {
-		for (const t of el?.querySelectorAll<SVGElement>('.nowview-band svg.svg text:not(defs *, [style*="transform-origin"])') ?? [])
-			t.style.transformOrigin = `${t.getAttribute('x') ?? 0}px ${t.getAttribute('y') ?? 0}px`;
 	}
 	$effect.pre(() => {
 		void [stretch, vertical];
@@ -2398,7 +2389,7 @@
 			const had = svg.classList.contains('axis-live');
 			// Where the picture draws an instant's data: slid with the clock, on now.
 			graftAxis(svg, show?.svg ?? null, -slid);
-			anchorTexts();
+			anchorTexts(el?.querySelector('.nowview-band'));
 			laid = { svg, show };
 			if (had && !zoom) place();
 		}

@@ -8,7 +8,8 @@
 
 import test, { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { sharedApp, startApp, stopApp } from './support/app.mjs';
+import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
+import { SHAPES } from './support/iphone.mjs';
 import { ONE_PANE } from './support/layout.mjs';
 import { editedSpec, placeOf } from '../src/lib/track.ts';
 import { FIELD_FORM as MODAL, leaveField, nameField, openField, setupCommand } from './support/field.mjs';
@@ -1211,6 +1212,37 @@ describe('the Placement tab', () => {
 			assert.equal('symbol_aspect' in shown, false, 'round again');
 		});
 	});
+
+	// da_4w6296ma: read in the slider's own task, before the CLI draws it at that size. WebKit's leg threw the glyphs off.
+	for (const { name, options, skip } of SHAPES)
+		test(`${name}: a glyph sized by the slider stays where it stands`, { skip }, async () => {
+			await withApp(async (app) => {
+				const { page } = app;
+				await app.run(['setup', 'cup', '--verb', 'occur', '--symbol', '☕']);
+				await openPlacement(page, 'cup');
+				await page.locator(marks('cup')).first().waitFor();
+				await app.idle();
+				const [rest, sized] = await page.locator(`${MODAL} .placement`).evaluate(async (el) => {
+					const read = () =>
+						[...el.querySelectorAll('g.field[data-field="cup"] text.point-fg')].map((t) => {
+							const r = t.getBoundingClientRect();
+							return { x: r.x + r.width / 2, w: r.width };
+						});
+					const rest = read();
+					const size = el.querySelector('input.size');
+					size.value = Number(size.value) + 1;
+					size.dispatchEvent(new Event('input', { bubbles: true }));
+					await new Promise((done) => setTimeout(done, 0));
+					return [rest, read()];
+				});
+				assert.ok(rest.length > 1 && sized.length === rest.length, `${rest.length} glyphs, then ${sized.length}`);
+				rest.forEach((g, i) => {
+					assert.ok(Math.abs(sized[i].w / g.w - 2) < 0.1, `the glyph is ${sized[i].w}px wide, was ${g.w}`);
+					assert.ok(Math.abs(sized[i].x - g.x) < 1, `the glyph is at ${sized[i].x}, was at ${g.x}`);
+				});
+				assert.deepEqual(app.errors, []);
+			}, options);
+		});
 
 	// da-rmzxy: «remove the 1.00x1.00 text entirely, same with the y and h text» / «remove the field label on the right
 	// hand side» / «move the context button to the lower right coner under the placement widget» / «add a little

@@ -325,7 +325,7 @@
 	import { browser } from '$app/env';
 	import { currentDb } from './database.js';
 	import { bandSize, keepDay, keptDays, keptNow, type Kept } from './heldDays.js';
-	import { anchorStripes, bandOf, heldLayer, layers, oneClock, sha256, standIn, type Layer } from './dayLayers.js';
+	import { anchorStripes, anchorTexts, bandOf, heldLayer, layers, oneClock, sha256, standIn, type Layer } from './dayLayers.js';
 	import { sanitizeSvg } from './svgSafe.js';
 	import Pane from './Pane.svelte';
 	import CliOutput from './CliOutput.svelte';
@@ -594,6 +594,7 @@
 	$effect(() => {
 		void [shown, rows, freezeToday];
 		for (const band of stripEl?.querySelectorAll<HTMLElement>('.band') ?? []) {
+			anchorTexts(band);
 			const across = 1 / (bandZoom(Number(band.dataset.daysAgo)).scale * scaleX);
 			if (!Number.isFinite(across)) continue;
 			for (const svg of band.querySelectorAll<SVGSVGElement>('svg.svg')) anchorStripes(svg);
@@ -2881,15 +2882,13 @@
 	   to the size the picture drawn at the new size gives it: a dot, a
 	   glyph, an icon, the selection's arrow, a label grows with the day's
 	   height (as datum sizes them) and not with the window, and a line
-	   keeps its stroke. The rules after the first carry its guard: a
-	   `:not` counts what it names, so without it the first one wins.
+	   keeps its stroke. A text's anchor is where it stands (`anchorTexts`).
 
 	   Only on a band that is `stretched`: a mark scaled back carries a
 	   transform of its own, and Chrome's compositing update costs one per
 	   such mark every frame anything on the page changes (da-syaz8). At rest
 	   the picture is drawn at the window's own width (`wide`). */
 	.band :global(svg.svg circle:not(defs *)),
-	.band :global(svg.svg text:not(defs *)),
 	.band :global(svg.svg use:not(defs *)),
 	.band :global(svg.svg polygon:not(defs *)),
 	.band :global(svg.svg rect.point-bg:not(defs *)),
@@ -2902,12 +2901,6 @@
 	}
 	.band.stretched :global(svg.svg line:not(defs *)) {
 		scale: calc(1 / (var(--zoom) * var(--sx))) 1;
-	}
-	.band :global(svg.svg text:not([text-anchor='middle']):not([text-anchor='end'])) {
-		transform-origin: left;
-	}
-	.band :global(svg.svg text[text-anchor='end']:not(defs *)) {
-		transform-origin: right;
 	}
 
 	/* The spine: the same 1px rule, the other way, at the 00 mark. */

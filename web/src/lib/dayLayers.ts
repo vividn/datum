@@ -308,6 +308,20 @@ function cutToRoom(el: Element, room: number): void {
 	el.textContent = whole.length <= fits ? whole.join('') : fits ? [...whole.slice(0, fits - 1), '…'].join('') : '';
 }
 
+/**
+ * Each text's own place in `root`'s pictures as its `transform-origin`, for a gesture's CSS to scale it back about
+ * (da_4qoeqwys): WebKit takes a text's `fill-box` to start at 0,0 and not where it stands, so on an iPhone a gesture
+ * threw each label off its tick, thousands of px, until the release drew the picture anew. A finding's label, 2 px
+ * before its line, is anchored on the line, or the zoom stretches those 2 px (da_4w6296ma).
+ */
+export function anchorTexts(root: ParentNode | null | undefined): void {
+	for (const t of root?.querySelectorAll<SVGElement>('svg.svg text:not(defs *, [style*="transform-origin"])') ?? []) {
+		const line = t.matches('.error-line + .error-label') && t.previousElementSibling;
+		const [x, y] = line ? ['x1', 'y1'].map((a) => line.getAttribute(a)) : ['x', 'y'].map((a) => t.getAttribute(a));
+		t.style.transformOrigin = `${x ?? 0}px ${y ?? 0}px`;
+	}
+}
+
 /** The patterns `anchorStripes` has made, page-wide, so each id names one. */
 let anchors = 0;
 
