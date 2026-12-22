@@ -221,6 +221,7 @@
 	import { act } from '#lib/act.ts';
 	import { currentDb } from '#lib/database.ts';
 	import { ask } from '#lib/confirm.ts';
+	import { swipeAxis } from '#lib/grip.ts';
 	import { holds } from '#lib/hold.ts';
 	import { pannersUnder, takes } from '#lib/pans.ts';
 	import { syncNow, syncStates } from '#lib/sync.ts';
@@ -847,8 +848,9 @@
 		if (was.state === 'pending') {
 			if (Math.max(Math.abs(along), Math.abs(across)) < COMMIT_PX) return;
 			// In the reach, up or down is the output's only once it has left the rough patch's height: a page zoomed out
-			// makes a thumb's first wobble many CSS px, which opened the output on a swipe across (da_2q12legr).
-			if (was.reach && Math.abs(across) >= Math.abs(along) && Math.abs(across) < (stripEl?.offsetHeight ?? 0)) return;
+			// makes a thumb's first wobble many CSS px, which opened the output on a swipe across (da_2q12legr). And only
+			// clearly up or down (`swipeAxis`): one that leans is nobody's until it goes across (da_esg5w8hb).
+			if (was.reach && Math.abs(across) >= Math.abs(along) && (swipeAxis(dx, dy) !== 'bar' || Math.abs(across) < (stripEl?.offsetHeight ?? 0))) return;
 			// A widget that has already taken the move for a gesture of its
 			// own — a day strip's scrub or range at the whole day, which is
 			// at both ends — keeps it (da-xg1vi, da-w6yft).

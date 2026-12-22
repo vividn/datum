@@ -32,6 +32,24 @@ import { at, moveTo, moving, notch, resume, settle, stop } from './log.js';
  */
 const DRAG_START = 8;
 
+/**
+ * How far from straight up or down a finger's swipe may lean and still open or
+ * close the output. vividn, 2026-12-22: «I would only open the output section
+ * with a very clear up swipe, like very tight number of degrees of swipe angle»
+ * (da_esg5w8hb).
+ */
+const OUTPUT_SWIPE_DEG = 20;
+
+/**
+ * Whose a finger's move is, `dx` and `dy` from where it went down: the bar's,
+ * a swipe across, or, leaning between the two, nobody's yet.
+ */
+export function swipeAxis(dx: number, dy: number): 'bar' | 'across' | null {
+	const [x, y] = [Math.abs(dx), Math.abs(dy)];
+	if (x <= y * Math.tan((OUTPUT_SWIPE_DEG * Math.PI) / 180)) return 'bar';
+	return x >= y ? 'across' : null;
+}
+
 /** A wheel this soon after one elsewhere is that gesture's inertia. */
 const INERTIA_MS = 150;
 
@@ -81,7 +99,7 @@ const theirs = (event: Event) => !!(event.target as Element).closest?.('[data-ow
 let foreignAt = -Infinity;
 
 /** The pointer that is down, where the bar was under it, and on which surface. */
-let from: { y: number; open: number; id: number; node: HTMLElement } | null = null;
+let from: { x: number; y: number; open: number; id: number; node: HTMLElement } | null = null;
 
 /**
  * The moves of the last `WINDOW_MS`, so a release knows how fast the finger
@@ -166,7 +184,7 @@ function onPointerDown(event: PointerEvent): void {
 	// wide enough to hit (canary on PR #46).
 	settling = moving();
 	stop();
-	from = { y: event.clientY, open: at(), id: event.pointerId, node: event.currentTarget as HTMLElement };
+	from = { x: event.clientX, y: event.clientY, open: at(), id: event.pointerId, node: event.currentTarget as HTMLElement };
 	track = [{ at: event.clientY, t: event.timeStamp }];
 	dragging = false;
 	waiting =
@@ -205,6 +223,8 @@ function onPointerMove(event: PointerEvent): void {
 	// two reviewers in a row (PR #46). The shape was the problem, not the
 	// order.
 	if (!dragging && Math.abs(moved) < DRAG_START) return;
+	// A finger leaning past `OUTPUT_SWIPE_DEG` has not asked for the bar.
+	if (!dragging && event.pointerType === 'touch' && swipeAxis(event.clientX - from.x, moved) !== 'bar') return;
 
 	// The first move past it, once.
 	if (!dragging) {

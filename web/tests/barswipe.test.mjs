@@ -171,7 +171,8 @@ test('a swipe down drifting left moves the bar, and never slides the strip', asy
 			};
 			requestAnimationFrame(frame);
 		});
-		await touchDrag(cdp, at, { x: -4, y: 6 }, 10, { lift: false });
+		// 18 degrees from vertical, inside `OUTPUT_SWIPE_DEG` (#lib/grip.ts).
+		await touchDrag(cdp, at, { x: -2, y: 6 }, 10, { lift: false });
 		// The bar where the held finger put it (46px open of the row's 106, so the
 		// strip is still drawn), and anything the drag began in the strip run out.
 		// Not the whole bar, whose tab word fades for ACTION_MS after the last

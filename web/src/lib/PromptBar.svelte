@@ -112,7 +112,7 @@
 	import { editing, layout } from '#lib/layout/current.ts';
 	import { APPLY, RESET, accept, discard } from '#lib/layout/mode.ts';
 	import { soleWidgetOf } from '#lib/layout/tree.ts';
-	import { grip, picked } from '#lib/grip.ts';
+	import { grip, picked, swipeAxis } from '#lib/grip.ts';
 	import { tabWord } from '#lib/tabWord.ts';
 	import Runs from '#lib/Runs.svelte';
 	import Prompt from '#lib/Prompt.svelte';
@@ -408,9 +408,10 @@
 
 	/**
 	 * ONE AXIS A TOUCH (da-6lqa6, da-868fq): a touch on the output strip whose
-	 * first `SLOP` px go more up or down than across is the bar's swipe, and
-	 * the strip does not scroll under it; one that goes across first is the
-	 * strip's, and the bar does not move. Read from TOUCH events: the strip
+	 * move past `SLOP` px goes up or down (`swipeAxis`, #lib/grip.ts) is the
+	 * bar's swipe, and the strip does not scroll under it; one that goes across
+	 * first is the strip's, and the bar does not move; between the two, neither
+	 * moves until it is one of them. Read from TOUCH events: the strip
 	 * scrolls natively, and the browser cancels the pointer it pans with.
 	 */
 	/** How far a finger goes before its axis is known: the bar's own `DRAG_START` (#lib/grip.ts). */
@@ -426,9 +427,12 @@
 	function onTouchMove(event: TouchEvent): void {
 		const touch = event.touches[0];
 		if (began && touch && Math.hypot(touch.clientX - began.x, touch.clientY - began.y) >= SLOP) {
-			upright = Math.abs(touch.clientY - began.y) > Math.abs(touch.clientX - began.x);
-			began = null;
-			picked(upright);
+			const axis = swipeAxis(touch.clientX - began.x, touch.clientY - began.y);
+			upright = axis !== 'across';
+			if (axis) {
+				began = null;
+				picked(upright);
+			}
 		}
 		if (upright && event.cancelable) event.preventDefault();
 	}
@@ -443,7 +447,9 @@
 	function tabAxis(event: TouchEvent): void {
 		const t = event.touches[0];
 		if (!tabFrom || !t || Math.hypot(t.clientX - tabFrom.x, t.clientY - tabFrom.y) < SLOP) return;
-		picked(Math.abs(t.clientY - tabFrom.y) > Math.abs(t.clientX - tabFrom.x));
+		const axis = swipeAxis(t.clientX - tabFrom.x, t.clientY - tabFrom.y);
+		if (!axis) return;
+		picked(axis === 'bar');
 		tabFrom = null;
 	}
 

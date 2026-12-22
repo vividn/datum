@@ -739,7 +739,7 @@ laid out the same way.
   140–200ms, so a swipe is done within 250ms of the lift (vividn,
   2026-10-29: «With a swipe this should happen all in 200-250 ms»); a
   touch on the strip whose first 8px go across scrolls it, up or down moves
-  the bar. Every load starts closed; the output and the log open OVER the
+  the bar, within 20° of vertical (`swipeAxis`, `#lib/grip.ts`, da_esg5w8hb); one leaning further does neither. Every load starts closed; the output and the log open OVER the
   dashboard, never shrinking it, and a press outside them closes both
   (da_u6ng35af). On the output section's right end while it or the
   log is open, one column, each half the section's height: Open CLI, which opens

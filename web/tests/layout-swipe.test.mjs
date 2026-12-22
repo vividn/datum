@@ -279,6 +279,52 @@ describe('the swipe strip', () => {
 		);
 	});
 
+	// vividn, 2026-12-22: «sometimes the output section opens by accident. I would only open the output section with a
+	// very clear up swipe» (da_esg5w8hb): `OUTPUT_SWIPE_DEG` (#lib/grip.ts), 20 degrees from vertical.
+	test('only a swipe close to vertical opens or closes the output, and a sideways one moves the tab', async () => {
+		await withApp(
+			async ({ page, submit }) => {
+				await submit('occur coffee');
+				const show = await closeBar(page);
+				const hide = page.getByRole('button', { name: 'hide the output' });
+				const output = page.locator('.prompt-bar .section.output');
+				/** A swipe of `px` from `[x, y]`, `deg` from straight up (from straight down, `px` negative). */
+				const lean = (at, deg, px) => {
+					const a = (deg * Math.PI) / 180;
+					return swipe(page, ...at, Math.round(-Math.abs(px) * Math.sin(a)), Math.round(-px * Math.cos(a)));
+				};
+				const tab = await show.boundingBox();
+				// Inside its least width, 9rem: it narrows as its word fades.
+				const onTab = [tab.x + 135, tab.y + tab.height / 2];
+				const input = await box(page, '.prompt-bar .section.input');
+				const onInput = [input.x + input.width / 2, input.y + input.height / 2];
+
+				for (const [where, at] of [['tab', onTab], ['input', onInput]]) {
+					await lean(at, 30, 120);
+					await rested(page, page.locator('.prompt-bar .section.input'));
+					assert.equal(await output.count(), 0, `30 degrees from vertical on the ${where} opened the output`);
+					await lean(at, 10, 60);
+					await hide.waitFor();
+					await rested(page, output);
+					const open = await output.boundingBox();
+					const onOutput = [open.x + open.width / 2, open.y + open.height * 0.7];
+					await lean(onOutput, 30, -80);
+					await rested(page, output);
+					assert.equal((await output.boundingBox()).height, open.height, '30 degrees from vertical moved the open output');
+					await lean(onOutput, 10, -80);
+					await show.waitFor();
+					await until(() => output.count(), (n) => n === 0);
+				}
+				assert.equal(await shown(page), 'main', 'a swipe up or down moved the root tab');
+
+				await lean(onTab, 60, 130);
+				await until(() => shown(page), (name) => name === 'tail');
+				assert.equal(await output.count(), 0, '60 degrees from vertical opened the output');
+			},
+			{ ...PHONE, prepare: twoLayouts }
+		);
+	});
+
 	test('a short phone keeps the gap as tall as it was, and it still swipes', async () => {
 		await withApp(
 			async ({ page }) => {
