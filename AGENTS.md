@@ -1136,6 +1136,9 @@ toward the edge it rests at (`layout-swipe.test.mjs`, da_qy7a92jo).
 In a local run that drag may be Chromium's overscroll back, which lands the page on `about:blank` behind the app, not a
 missed tab: log `framenavigated` before reading the tabs (da_38m2uxnf).
 
+A web test that scrolls after a real touch panned the box waits for the pan's `scrollend` first, armed before the `touchEnd`:
+the coast after the lift goes on through a `scrollTo`, and moves the box off it again (`bar-strip.test.mjs`, da_z6vu8t64).
+
 A datum-cli test that needs Dropbox runs datum-sync's fake in process (`datum_sync::vault::dropbox::fake::Fake`, the
 `test-util` feature), each copy pointed at it by `DATUM_DROPBOX_API` and `DATUM_DROPBOX_CONTENT`.
 

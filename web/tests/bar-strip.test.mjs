@@ -870,7 +870,11 @@ describe('the output is a strip of commands, the newest at the left', () => {
 			for (const dx of [12, 24, 36]) await touch('touchMove', dx);
 			for (const dy of [12, 24, 40, 60]) await touch('touchMove', 36, dy);
 			assert.equal((await shown()).top, rest.top, 'a sideways drag drifting down moved the bar');
+			// The strip coasts on after the lift, and past a `scrollTo` made meanwhile: `place` read 0 and the
+			// next drag began at 1 (da_z6vu8t64). Its `scrollend` is the coast's end.
+			await roll.evaluate((el) => void (window.__coasted = new Promise((done) => el.addEventListener('scrollend', () => done(), { once: true }))));
 			await over('across, then down');
+			await page.evaluate(() => window.__coasted);
 
 			// 2. Down first, then across either way: the strip does not scroll. Down, since up lifts
 			// the bar past the notch, where the log stands for the strip (da-6lqa6); by less than a detent,
