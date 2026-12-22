@@ -251,8 +251,12 @@
 	// here, above everything that reads it.
 	const EDGE_MS = 1000;
 
-	/** What the page draws over the picture that `place` reads nothing of (#lib/hover.ts); the selection it does read, for the pills. */
-	const OVERLAYS = '.preview, .logged';
+	/**
+	 * What the page draws over the picture that `place` reads nothing of (#lib/hover.ts); the selection it does read, for
+	 * the pills. And a gesture's rule, whose `place` `rule` runs where one is owed: here, each step of a drag laid the
+	 * picture out three times more (da_4qoeqwys).
+	 */
+	const OVERLAYS = '.preview, .logged, .live-axis';
 
 	// The coast's (da-v8gzq), up here too: how far the picture is drawn is sized by it.
 	/** How fast a coast slows: its speed falls by e in this many ms, as a phone's list does. */
@@ -1514,11 +1518,21 @@
 				`translate(${vertical ? `0 ${at}` : `${at} 0`}) scale(${vertical ? `1 ${back}` : `${back} 1`}) ${pattern.dataset.drawn}`
 			);
 		}
+		if (stretch !== 1) anchorTexts();
 		// And the strip at now, with its line and its word, about now (`compose`).
 		for (const g of el?.querySelectorAll<SVGGElement>('.nowview-band svg.svg .at-now') ?? []) {
 			const at = Number(g.getAttribute('data-anchor'));
 			g.setAttribute('transform', vertical ? `translate(0 ${at}) scale(1 ${back}) translate(0 ${-at})` : `translate(${at} 0) scale(${back} 1) translate(${-at} 0)`);
 		}
+	}
+	/**
+	 * Each text's own place as its `transform-origin`, for the CSS below to scale it back about (da_4qoeqwys):
+	 * WebKit takes a text's `fill-box` to start at 0,0 and not where it stands, so on an iPhone a drag of the
+	 * diamond threw each label off its tick, thousands of px, until the release drew the picture anew.
+	 */
+	function anchorTexts(): void {
+		for (const t of el?.querySelectorAll<SVGElement>('.nowview-band svg.svg text:not(defs *, [style*="transform-origin"])') ?? [])
+			t.style.transformOrigin = `${t.getAttribute('x') ?? 0}px ${t.getAttribute('y') ?? 0}px`;
 	}
 	$effect.pre(() => {
 		void [stretch, vertical];
@@ -2384,10 +2398,14 @@
 			const had = svg.classList.contains('axis-live');
 			// Where the picture draws an instant's data: slid with the clock, on now.
 			graftAxis(svg, show?.svg ?? null, -slid);
+			anchorTexts();
 			laid = { svg, show };
 			if (had && !zoom) place();
 		}
-		if (zoom) clearCut();
+		if (zoom) {
+			clearCut();
+			clearFar();
+		}
 		if (!zoom || zoom.held || ruling || ruleFor === 'null' || ruled?.words === ruleFor) return;
 		const words = ruleFor;
 		ruling = true;
@@ -3376,8 +3394,9 @@
 	   costs Chrome's compositing update every frame anything on the page
 	   changes (da-syaz8). What stands at now is scaled back as one, about
 	   now (`unstretch`): the strip, the dash under it, the line and the
-	   word keep their size and their place beside now. */
-	.nowview-band :global(svg.svg :is(circle, text, use, polygon, rect.point-bg, line):not(defs *)) {
+	   word keep their size and their place beside now. A text's anchor is
+	   its own x and y (`anchorTexts`). */
+	.nowview-band :global(svg.svg :is(circle, use, polygon, rect.point-bg, line):not(defs *)) {
 		transform-box: fill-box;
 		transform-origin: center;
 	}
@@ -3389,12 +3408,6 @@
 	   out: a test reads where it stands. */
 	.nowview-band :global(svg.svg .instant-line) {
 		visibility: hidden;
-	}
-	.nowview-band :global(svg.svg text[text-anchor='end']:not(defs *)) {
-		transform-origin: right;
-	}
-	.nowview-band :global(svg.svg text:not([text-anchor='middle']):not([text-anchor='end']):not(defs *)) {
-		transform-origin: left;
 	}
 	.vertical .nowview-band.stretched :global(svg.svg :is(circle, text, use, polygon, rect.point-bg, line):not(defs *, .at-now *)) {
 		scale: 1 calc(1 / var(--zoom));
