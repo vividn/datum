@@ -18,10 +18,17 @@ import type { Action } from './actions.js';
 
 /**
  * The doc a docs widget is asked to show (da-7dflk): a widget's guide, from its
- * menu's «Documentation» or its tour's «read more» (`openGuide`, help.ts). The
+ * menu's «Documentation» or its tour's «read more» (`openGuide`, help.ts), or a doc
+ * at its heading `hash`, with a ‹ to where it was asked from (`openDoc`). The
  * docs widget drawn, or the one that opens, goes to it and clears it.
  */
-export const docsAsked = writable<string | null>(null);
+export const docsAsked = writable<{ doc: string; hash?: string; from?: DocsFrom } | null>(null);
+
+/** Where a doc was asked from: its name, and the way back there. */
+export interface DocsFrom {
+	label: string;
+	back: () => void;
+}
 
 /** A guide's page in the docs widget. */
 export const guidePath = (name: string) => `widgets/${name}.md`;

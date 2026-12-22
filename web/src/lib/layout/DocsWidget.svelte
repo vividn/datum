@@ -16,10 +16,11 @@
 	a guide's demos (da-2fxiz) drawn in them as frames of the `/demo` page.
 -->
 <script lang="ts">
+	import { tick } from 'svelte';
 	import Pane from '#lib/Pane.svelte';
 	import { act } from '#lib/act.ts';
 	import { resolve as route } from '$app/paths';
-	import { PAGE, docsAsked, guideOf, guidePath, guided, withDemos } from '#lib/guides.ts';
+	import { PAGE, docsAsked, guideOf, guidePath, guided, withDemos, type DocsFrom } from '#lib/guides.ts';
 	import { markdown } from '#lib/markdown.ts';
 
 	const REPO = 'https://github.com/vividn/datum/blob/main';
@@ -57,9 +58,12 @@
 	/** The doc shown, and the docs before it, newest last. */
 	let path = $state(CONTENTS);
 	let trail: string[] = $state([]);
+	/** Where the doc under the trail was asked from, which the back past it returns to. */
+	let from: DocsFrom | undefined = $state.raw();
 	let html = $state('');
 	let failed = $state(false);
 	let body: HTMLDivElement | undefined = $state();
+	let nav: HTMLElement | undefined = $state();
 
 	/** `href`, as `from` wrote it, as a path from the repo's root, and its anchor. */
 	function resolve(href: string, from: string): { file: string; hash: string } {
@@ -104,13 +108,17 @@
 		path = doc;
 		failed = drawn === null;
 		html = drawn ?? '';
-		requestAnimationFrame(() => scrollTo(hash));
+		await tick();
+		// A heading near the end reaches the top only once the pictures under it have their height.
+		if (hash) await Promise.all(Array.from(body?.querySelectorAll('img') ?? [], (i) => i.decode().catch(() => {})));
+		if (at === asked) scrollTo(hash);
 	}
 
 	function scrollTo(hash: string): void {
 		if (!body) return;
 		const heading = hash ? body.querySelector(`[id="${CSS.escape(hash)}"]`) : null;
-		if (heading) heading.scrollIntoView({ block: 'start' });
+		// The body's own scroll alone: this may be a tab still sliding in, which `scrollIntoView` would move too.
+		if (heading) body.scrollTop += heading.getBoundingClientRect().top - (nav?.getBoundingClientRect().bottom ?? 0);
 		else body.scrollTop = 0;
 	}
 
@@ -121,7 +129,11 @@
 
 	function back(): void {
 		const doc = trail.at(-1);
-		if (doc === undefined) return;
+		if (doc === undefined) {
+			from?.back();
+			from = undefined;
+			return;
+		}
 		trail = trail.slice(0, -1);
 		void show(doc);
 	}
@@ -137,19 +149,26 @@
 		else go(doc, a.dataset.anchor ?? '');
 	}
 
-	// A guide asked for (a widget's «Documentation», its tour's «read more»), else the contents.
+	// A guide asked for (a widget's «Documentation», its tour's «read more»), a doc (a ? beside what it explains), else the contents.
 	$effect(() => {
 		const asked = $docsAsked;
 		if (asked === null) return;
 		docsAsked.set(null);
-		if (asked in DOCS && asked !== path) go(asked, '');
+		if (!(asked.doc in DOCS)) return;
+		from = asked.from;
+		if (from) {
+			trail = [];
+			void show(asked.doc, asked.hash);
+		} else if (asked.doc !== path) go(asked.doc, '');
 	});
 	if ($docsAsked === null) void show(CONTENTS);
 </script>
 
 <Pane title="docs" bind:body>
-	<nav class="docs-nav">
-		<button type="button" class="command back" use:act={'show'} disabled={trail.length === 0} onclick={back}>← back</button>
+	<nav class="docs-nav" bind:this={nav}>
+		<button type="button" class="command back" use:act={'show'} disabled={trail.length === 0 && !from} onclick={back}
+			>{trail.length === 0 && from ? `‹ ${from.label}` : '← back'}</button
+		>
 		{#if path !== CONTENTS}
 			<button type="button" class="command contents" use:act={'show'} onclick={() => go(CONTENTS, '')}>contents</button>
 		{/if}
@@ -164,7 +183,15 @@
 </Pane>
 
 <style>
+	/* Stays as the doc scrolls under it: a doc opened at a heading keeps its way back on screen. */
 	.docs-nav {
+		position: sticky;
+		/* Over the pane's own padding too (Pane.svelte), where the doc would show above it. */
+		top: -0.33rem;
+		margin-top: -0.33rem;
+		padding-top: 0.33rem;
+		z-index: 1;
+		background: var(--ground);
 		display: flex;
 		align-items: baseline;
 		gap: 0.5rem;

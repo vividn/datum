@@ -20,6 +20,7 @@
 	import { confirm } from '#lib/confirm.ts';
 	import { defaultColor, type FieldButton } from '#lib/fields.ts';
 	import Glyph from '#lib/Glyph.svelte';
+	import { openDoc } from '#lib/help.ts';
 	import Kinds from '#lib/Kinds.svelte';
 	import { run } from '#lib/run.ts';
 	import Swatch from '#lib/Swatch.svelte';
@@ -94,7 +95,12 @@
 				<span class="label">description</span>
 				<input class="description" bind:value={description} enterkeyhint="done" onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
 			</label>
-			<span class="label">kind</span>
+			<div class="row kinds">
+				<span>kind</span>
+				<button type="button" class="what" use:act={'open'} aria-label="what the kinds are" onclick={() => void openDoc('basics.md', 'kinds-of-data', field)}
+					><span class="mark">?</span></button
+				>
+			</div>
 			<Kinds {verb} {ink} onpick={become} />
 		{/if}
 	</div>
@@ -179,17 +185,45 @@
 		gap: 0.75rem;
 	}
 
-	.label {
+	.label,
+	.kinds {
 		flex: none;
-		inline-size: 6.5rem;
 		color: var(--muted);
 		font-size: 0.8rem;
 		letter-spacing: 0.06em;
 	}
 
+	.label {
+		inline-size: 6.5rem;
+	}
+
 	.label.near {
 		inline-size: auto;
 		margin-inline-start: 1rem;
+	}
+
+	/* A fingertip round a small mark, taking no more of the page than the mark. */
+	.what {
+		display: flex;
+		align-items: center;
+		min-block-size: 44px;
+		min-inline-size: 44px;
+		margin: -0.6rem -0.5rem;
+		padding: 0 0.5rem;
+		background: none;
+		border: none;
+		color: var(--ink);
+	}
+
+	.what .mark {
+		display: grid;
+		place-items: center;
+		inline-size: 1.6rem;
+		block-size: 1.6rem;
+		border: 1px solid var(--rule);
+		border-radius: 50%;
+		background: var(--raised);
+		color: var(--ink-bright);
 	}
 
 	.description {

@@ -414,23 +414,21 @@ fn a_key_this_datum_does_not_know_survives_a_save() {
     assert!(stored.get("keys").is_none(), "{stored}");
 }
 
-/// `help setup` says what `--verb` chooses between (da-jjzwj): the four
-/// shapes, each with `help logging`'s line for it, and its example runs.
-/// A wrong verb points at `help logging` too.
+/// `help setup` says what `--kind` chooses between (da-jjzwj): the five
+/// kinds, each with its line, datum.day's too (`VERBS`, track.ts), and its example runs.
+/// A wrong kind points at `help logging` too.
 #[test]
-fn the_spec_help_names_the_four_verbs_and_a_wrong_one_points_at_them() {
+fn the_spec_help_names_the_five_kinds_and_a_wrong_one_points_at_them() {
     let page = datum_parse::help::command_help("setup");
-    let logging = datum_parse::help::command_help("logging");
     assert!(page.contains("\nKIND: "), "{page}");
-    assert!(page.contains("  on/off   something that lasts      datum on work"));
+    assert!(page.contains("  on/off   events that start and stop          datum on work"));
     for line in [
-        "  moment   a point in time           datum moment coffee",
-        "  change   a new state               datum change mood happy",
-        "  record   an untimed entry, keyed   datum record book -K title Dune",
-        "  allday   a value for a whole day   datum allday steps 8000",
+        "  moment   a point in time                     datum moment coffee",
+        "  change   transition through distinct states  datum change mood happy",
+        "  record   values with no time attached        datum record book -K title Dune",
+        "  allday   single value for an entire day      datum allday steps 8000",
     ] {
         assert!(page.contains(line), "setup lacks {line:?}:\n{page}");
-        assert!(logging.contains(line), "logging lacks {line:?}");
     }
     let example = page
         .lines()

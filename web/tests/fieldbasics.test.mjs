@@ -11,6 +11,7 @@ import { startApp, stopApp, withApp } from './support/app.mjs';
 import { contrast } from './support/contrast.mjs';
 import { PHONE } from './support/layout.mjs';
 import { until } from './support/until.mjs';
+import { VERBS } from '../src/lib/track.ts';
 
 before(startApp);
 after(stopApp);
@@ -206,5 +207,66 @@ test("at 375 wide a field's page and basics are in its color, legible, the name 
 			assert.deepEqual(app.errors, []);
 		},
 		{ ...PHONE, viewport: { width: 375, height: 667 }, resize: true, home: 'fieldlist' }
+	);
+});
+
+// da_4w7f0v9y, vividn, 2026-12-22: «remove the "(no state)" thing on the description of MOMENT (and likwise the other
+// parentheticals …)», «next to the kind header in the basics section, we put a ? that links to the docs».
+const LINES = [
+	'a point in time',
+	'events that start and stop',
+	'transition through distinct states',
+	'values with no time attached',
+	'single value for an entire day'
+];
+
+test("the kinds say vividn's five lines, in the basics and in `help setup`", async () => {
+	await withApp(
+		async (app) => {
+			const { page } = app;
+			await opened(app);
+			await page.locator(`${W} button[data-square]`).click();
+			await page.locator(`${BASICS} .verb`).first().waitFor();
+			assert.deepEqual(await page.locator(`${BASICS} .verb .line`).allInnerTexts(), LINES);
+			assert.doesNotMatch(await page.locator(`${BASICS} .verbs`).innerText(), /[()]/);
+			const help = (await app.run(['help', 'setup'])).stdout;
+			for (const { what, line } of VERBS) assert.match(help, new RegExp(`^  ${what.replace(' ', '')} +${line}  `, 'm'));
+			assert.deepEqual(app.errors, []);
+		},
+		{ ...PHONE, home: 'fieldlist' }
+	);
+});
+
+test("the ? by the kind header opens the docs at the kinds, docs open already or not, and ‹ returns to the basics", async () => {
+	await withApp(
+		async (app) => {
+			const { page } = app;
+			await opened(app);
+			await page.locator(`${W} button[data-square]`).click();
+			const docs = page.locator('.host[data-widget="docs"] > section');
+			for (const already of [false, true]) {
+				await page.locator(BASICS).getByRole('button', { name: 'what the kinds are' }).click();
+				// The heading under the docs' own row, its ‹ on the screen, and the moment's picture whole on the screen.
+				const seen = () =>
+					docs.evaluate((s) => {
+						const top = (sel) => s.querySelector(sel)?.getBoundingClientRect();
+						const [h, img, nav] = [top('#kinds-of-data'), top('img[alt^="coffee"]'), top('.docs-nav')];
+						if (!h || !img || !nav) return null;
+						const body = s.querySelector('article').parentElement.getBoundingClientRect();
+						return { heading: h.top - nav.bottom, back: nav.top >= body.top - 1, left: Math.round(body.left), picture: img.height > 0 && img.top >= body.top && img.bottom <= body.bottom };
+					});
+				await docs.locator('#kinds-of-data').waitFor();
+				await until(seen, (at) => at && at.left >= 0 && at.left < 40 && at.heading >= -1 && at.heading < 40 && at.back && at.picture);
+				await docs.locator('button.back', { hasText: '‹ coffee' }).click();
+				await until(
+					() => page.locator(BASICS).evaluate((b) => Math.round(b.getBoundingClientRect().left)),
+					(left) => left >= 0 && left < 40
+				);
+				await page.locator('[role="tab"][aria-selected="true"]', { hasText: 'Fields' }).first().waitFor();
+				assert.equal(await page.locator(BASICS).count(), 1, `docs open already: ${already}`);
+			}
+			assert.deepEqual(app.errors, []);
+		},
+		{ ...PHONE, home: 'fieldlist' }
 	);
 });

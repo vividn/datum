@@ -44,7 +44,8 @@ import { KINDS } from './layout/registry.js';
 import { PAGE, docsAsked, guideOf, guidePath } from './guides.js';
 import { tourWidget } from './tour.js';
 import type { Helps } from './layout/menu.js';
-import { openPlace } from './layout/shell.js';
+import { layout } from './layout/current.js';
+import { activate, closeModalPlace, modalPlace, openPlace } from './layout/shell.js';
 import { helpArgv } from './calls.js';
 import { run } from './run.js';
 
@@ -152,7 +153,22 @@ export const helpsOf = (kind: string, host?: () => Element | null | undefined): 
 
 /** A widget's guide in the docs widget (da-7dflk): its menu's «Documentation», its tour's «read more». */
 export function openGuide(kind: string): Promise<void> {
-	docsAsked.set(guidePath(kind));
+	docsAsked.set({ doc: guidePath(kind) });
+	return openPlace('docs');
+}
+
+/** The docs widget at `doc`'s heading `hash`, its ‹ `label` coming back here: the tab, or the place in the modal. */
+export function openDoc(doc: string, hash: string, label: string): Promise<void> {
+	const modal = get(modalPlace)?.name;
+	const { tabs, active } = get(layout).root;
+	const tab = tabs[active]?.id;
+	const back = () => {
+		if (modal) return void openPlace(modal);
+		closeModalPlace();
+		const at = get(layout).root.tabs.findIndex((t) => t.id === tab);
+		if (at >= 0) activate(at);
+	};
+	docsAsked.set({ doc, hash, from: { label, back } });
 	return openPlace('docs');
 }
 

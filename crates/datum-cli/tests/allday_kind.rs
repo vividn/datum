@@ -90,7 +90,7 @@ fn setup_help_names_the_allday_kind() {
     let dir = tempfile::tempdir().unwrap();
     let help = ok(&dir, &["setup", "--help"]);
     assert!(
-        help.contains("  allday   a value for a whole day   datum allday steps 8000"),
+        help.contains("  allday   single value for an entire day      datum allday steps 8000"),
         "{help}"
     );
     let err = run(&dir, &["setup", "x", "--kind", "nope"]);

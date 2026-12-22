@@ -912,7 +912,7 @@ Under the name it says whether the field is **NOT SET UP**, **TRACKED**, **IGNOR
 
 ## Its kind
 
-Four buttons choose what logging the field makes: **●** moment, a single point in time; **▬** on/off, on for a while, then off; **▨** change, one state until the next; **¢** record, data with no time.
+Five buttons choose what logging the field makes: **●** moment, a point in time; **▬** on/off, events that start and stop; **▨** change, transition through distinct states; **¢** record, values with no time attached; **▤** all day, single value for an entire day.
 
 ## basics, data, aliases
 

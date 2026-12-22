@@ -43,11 +43,11 @@ export interface VerbChoice {
  * first, the smallest claim a field can make.
  */
 export const VERBS: VerbChoice[] = [
-	{ verb: 'occur', glyph: '●', what: 'moment', label: 'MOMENT', line: 'a single point in time (no state)' },
-	{ verb: 'start', glyph: '▬', what: 'on/off', label: 'ON/OFF', line: 'on for a while, then off' },
-	{ verb: 'switch', glyph: '▨', what: 'change', label: 'CHANGE', line: 'one state until the next (custom states)' },
-	{ verb: 'add', glyph: '¢', what: 'record', label: 'RECORD', line: 'keys and values, with no time' },
-	{ verb: 'allday', glyph: '▤', what: 'all day', label: 'ALLDAY', line: 'one value for a whole day' }
+	{ verb: 'occur', glyph: '●', what: 'moment', label: 'MOMENT', line: 'a point in time' },
+	{ verb: 'start', glyph: '▬', what: 'on/off', label: 'ON/OFF', line: 'events that start and stop' },
+	{ verb: 'switch', glyph: '▨', what: 'change', label: 'CHANGE', line: 'transition through distinct states' },
+	{ verb: 'add', glyph: '¢', what: 'record', label: 'RECORD', line: 'values with no time attached' },
+	{ verb: 'allday', glyph: '▤', what: 'all day', label: 'ALLDAY', line: 'single value for an entire day' }
 ];
 
 /** The kind a field's shape (`FieldKind['kind']`) or a stored verb names, by either spelling. */
