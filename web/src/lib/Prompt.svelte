@@ -93,12 +93,12 @@
 	fails stops it, and stays in the box with the lines after it held
 	behind it (`+N`), so Enter, once it is fixed, goes on from there.
 
-	THE `❯` IS A BUTTON in the bar (da-xw655): a circle around the chevron.
-	vividn, 2026-10-27: «When it is clicked … it rotates 90 degress (with
-	animation please), inverts colors, (so that the button is filled in and
-	the chevron is empty), and the command widget slides up overtop the
-	output section» (`commandsOpen`, PromptBar.svelte). An input widget's
-	`❯` stays the mark it was: the widget is over nothing.
+	THE `❯` IS A BUTTON in the bar (da-xw655): a circle around the chevron,
+	turned a quarter and filled while the output is open. It opens the output
+	section and shuts it (da_zyy0ghv5), vividn, 2026-12-21: «Right now it opens
+	the vestigial of the command palette, but that is rather confusing now.
+	Let's instead have it open/close the output bar». An input widget's `❯`
+	stays the mark it was: the widget is over nothing.
 
 	WITH INPUT ON THE LINE IT IS THE × (da-gf5xx), and a tap clears the
 	text and every pill, locked too (`clearLine`, da-al892). vividn,
@@ -108,7 +108,7 @@
 	command window open, the > should unfold into an x (horizontally this
 	time and keeping its dark background) … Then we can remove the clearing
 	x on the right side». So: the commands up, any text or pill; the
-	commands down, text (a pill alone leaves the ❯, which opens them). The
+	commands down, text (a pill alone leaves the ❯). The
 	chevron is the ×'s two strokes drawn to their middles, so the strokes
 	grow on through it — rightward, or up once the button has turned.
 -->
@@ -139,7 +139,7 @@
 	import LengthArrow from '#lib/LengthArrow.svelte';
 	import Pill from '#lib/Pill.svelte';
 	import { fields, grammar, ready, stepButton, steps } from '#lib/layout/engine.ts';
-	import { output } from '#lib/log.ts';
+	import { output, raise, shut } from '#lib/log.ts';
 	import UndoIcon from '#lib/UndoIcon.svelte';
 	import { advance, complete, framesOf, type Frame } from '#lib/keyframes.ts';
 	import { cli, marks, stepped, type Command } from '#lib/cliStore.ts';
@@ -546,15 +546,15 @@
 		<button
 			type="button"
 			class="prompt"
-			class:open={$commandsOpen}
+			class:open={$output}
 			class:clears
 			use:act={clears ? 'fill' : undefined}
-			aria-label={clears ? 'clear the input' : 'Commands'}
-			title={clears ? 'clear the input' : undefined}
-			aria-expanded={$commandsOpen}
-			aria-controls="bar-commands"
+			aria-label={clears ? 'clear the input' : $output ? 'close the output' : 'open the output'}
+			title={clears ? 'clear the input' : $output ? 'close the output' : 'open the output'}
+			aria-expanded={$output}
+			aria-controls="bar-output"
 			onmousedown={(event) => clears && event.preventDefault()}
-			onclick={() => (clears ? clearLine() : commandsOpen.update((open) => !open))}
+			onclick={() => (clears ? clearLine() : $output ? (commandsOpen.set(false), shut()) : raise())}
 			><svg viewBox="0 0 16 16" aria-hidden="true"><g><path d="M4 4 12 12" /><path d="M4 12 12 4" /></g></svg></button
 		>
 	{/if}

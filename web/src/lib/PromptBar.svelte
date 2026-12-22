@@ -67,7 +67,7 @@
 	FOLDED, A COMMAND STILL ANSWERS, in the tab: «ACTION time field state»
 	(#lib/tabWord.ts), up to 80% of the bar wide, the field and state cut
 	first, the action in the color a document draws it in, fading over `ACTION_MS`
-	(#lib/bar.ts), and «recent▴» once it has gone. A failed command says a red
+	(#lib/bar.ts), and «recent» once it has gone (no arrow: da_zyy0ghv5). A failed command says a red
 	`ERROR!`, for `ERROR_MS`, and a tap on it unfolds the output onto the error
 	text. Nothing unfolds by itself.
 
@@ -80,12 +80,16 @@
 	The keyboard has the same three states (da-pnxug): on the box, PageUp
 	goes closed → row → full and PageDown back, and Escape comes back too.
 
-	THE COMMANDS OVER THE OUTPUT (da-xw655): the `❯` is a button
-	(Prompt.svelte), and pressed it slides the command widget (CommandPane)
+	THE `❯` OPENS AND CLOSES THE OUTPUT (da_zyy0ghv5), vividn, 2026-12-21: «Right
+	now it opens the vestigial of the command palette, but that is rather
+	confusing now. Let's instead have it open/close the output bar».
+
+	THE COMMANDS OVER THE OUTPUT (da-xw655): a pill added while the output is
+	open, or the setup form's commands, slide the command widget (CommandPane)
 	up over the output section, at the output's own height, over whatever
 	the bar shows there — the row, nothing, or the foot of the full log. It
-	slides away on the `❯` again, on Escape, on a run (`pressWithPills`), whose
-	answer the tab says, and on a choice that fills the line.
+	slides away on Escape, on a run (`pressWithPills`), whose answer the tab
+	says, on a choice that fills the line, and with the output the `❯` shuts.
 
 	Everything the bar already did it still does: the pills, the ghost and
 	`spent` are the PROMPT's (Prompt.svelte, one buffer shared with every
@@ -493,7 +497,7 @@
 		     is the swipe strip's reach, `data-strip-reach` (da-2rk14,
 		     PaneFrame.svelte): a swipe there that goes across first moves the
 		     root's tab. -->
-		<div class="section output selectable" class:unseen={$shown === 0} data-strip-reach>
+		<div id="bar-output" class="section output selectable" class:unseen={$shown === 0} data-strip-reach>
 			<!-- The touch handlers only watch a touch for its axis. -->
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<div
@@ -625,7 +629,7 @@
 			<!-- Keyed on the object, so a second command restarts the fade. -->
 			{#key $marks}
 				{#if $output || !said}
-					<span class="recent">recent{$output ? '▾' : '▴'}</span>
+					<span class="recent">recent</span>
 				{:else}
 					<span class="said" style="--fade: {$marks?.failed ? ERROR_MS : ACTION_MS}ms">
 						{#if said.failed}<span class="chip">ERROR!</span>{:else}{#if said.action}<span

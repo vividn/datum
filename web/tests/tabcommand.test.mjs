@@ -74,12 +74,12 @@ test('the sync tab: `sync` is a pill no key takes, a line runs after it, and its
 test("the › list on a tab with a command is that command's, and never lists the tab itself", async () => {
 	await withApp(async (app) => {
 		const { page } = app;
-		const chevron = page.locator(`${BAR} button.prompt`);
+		const commands = (open) => page.evaluate((o) => window.datum.bar.commands(o), open);
 		const list = page.locator(`${BAR} #bar-commands`);
 		const shown = () =>
 			list.locator('button[data-command], button[data-flag], button[data-menu]').evaluateAll((bs) => bs.map((b) => b.dataset.command ?? (b.dataset.flag && `flag ${b.dataset.flag}`) ?? `menu ${b.dataset.menu}`));
 		const open = async () => {
-			if (!(await list.count())) await chevron.click();
+			await commands(true);
 			await list.locator('[data-command="undo"]').waitFor();
 		};
 
@@ -87,7 +87,7 @@ test("the › list on a tab with a command is that command's, and never lists th
 		await open();
 		const base = await shown();
 		assert.ok(base.includes('menu write') && base.includes('db'), `collect's list is the base row: ${base}`);
-		await chevron.click();
+		await commands(false);
 		await list.waitFor({ state: 'detached' });
 		await page.evaluate(() => window.datum.shell.open('sync'));
 		await page.waitForFunction(() => document.querySelector('.prompt-bar .fixed')?.textContent.trim() === 'sync');
@@ -106,13 +106,13 @@ test("the › list on a tab with a command is that command's, and never lists th
 test('on a desktop, a vertical wheel over the › list scrolls a long one sideways and leaves one that fits', async () => {
 	await withApp(async (app) => {
 		const { page } = app;
-		const chevron = page.locator(`${BAR} button.prompt`);
+		const commands = (open) => page.evaluate((o) => window.datum.bar.commands(o), open);
 		const list = page.locator(`${BAR} #bar-commands`);
 		// Up and done sliding: a wheel sent while it slides never reaches the page. Read by
 		// where it stands, its clip's top, as the slide's animation may not have begun yet and a list
 		// still below, its rise not started, is a still box too (da-rhk57).
 		const open = async () => {
-			if (!(await list.count())) await chevron.click();
+			await commands(true);
 			await list.locator('[data-command="undo"]').waitFor();
 			await page.waitForFunction(() => {
 				const el = document.querySelector('.prompt-bar #bar-commands');
@@ -143,7 +143,7 @@ test('on a desktop, a vertical wheel over the › list scrolls a long one sidewa
 		assert.equal(short.room, 0, `collect's list overflows by ${short.room}px: the case that fits is not tested`);
 		await turn(2);
 		assert.deepEqual(await where(), short, 'a wheel moved a list that fits');
-		await chevron.click();
+		await commands(false);
 		await list.waitFor({ state: 'detached' });
 
 		// Held, `moment` fills the line and its flags take the row (da-st2xl): lifted once they are drawn.

@@ -1,7 +1,10 @@
-// The `❯` as a button (da-xw655): pressed, it turns a quarter, inverts, and
-// slides the command widget up over the output section; it closes on the
-// `❯` again, on Escape, on a run (which the output then shows) and on a
-// choice that fills the line.
+// The `❯` as a button (da-xw655): it turns a quarter and inverts while the
+// output is open, and a press opens the output or shuts it (da_zyy0ghv5,
+// vividn, 2026-12-21: «Right now it opens the vestigial of the command
+// palette, but that is rather confusing now. Let's instead have it open/close
+// the output bar»). The command widget over the output is a pill's to open
+// (da-lnirx), and it closes on Escape, on a run (which the output then shows),
+// on a choice that fills the line and with the output.
 //
 // vividn, 2026-10-27: «the ❯ become a button, so it has a circle around it.
 // When it is clicked (or activated, explained below), it rotates 90 degress
@@ -14,7 +17,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
-import { bareInput, dragOn } from './support/bar.mjs';
+import { bareInput, dragOn, unfold } from './support/bar.mjs';
 import { rested, swipe, withBar } from './support/layout.mjs';
 import { reach } from './support/commands.mjs';
 
@@ -24,6 +27,8 @@ after(stopApp);
 const BAR = '.prompt-bar';
 const CHEVRON = `${BAR} button.prompt`;
 const OVER = `${BAR} #bar-commands`;
+/** The command widget over the output put up or away, as a pill would (`window.datum.bar.commands`). */
+const commands = (page, open) => page.evaluate((o) => window.datum.bar.commands(o), open);
 
 const shared = sharedApp({ viewport: { width: 1280, height: 800 }, prepare: withBar });
 const onPage = async (fn) => {
@@ -31,8 +36,9 @@ const onPage = async (fn) => {
 	await app.page.locator(`${BAR} input`).fill('');
 	await app.home();
 	await app.empty();
-	if (await app.page.locator(OVER).count()) await app.page.locator(CHEVRON).click();
+	await commands(app.page, false);
 	await app.page.locator(OVER).waitFor({ state: 'detached' });
+	await unfold(app.page);
 	return fn(app);
 };
 
@@ -53,9 +59,10 @@ const slid = (page) =>
 		}
 	});
 
-/** What the button says to assistive tech, and how it is drawn. */
+/** What the button says to assistive tech, and how it is drawn, once its turn and fill have settled. */
 const chevron = (page) =>
-	page.locator(CHEVRON).evaluate((el) => {
+	page.locator(CHEVRON).evaluate(async (el) => {
+		await Promise.all(el.getAnimations().map((a) => a.finished));
 		const style = getComputedStyle(el);
 		const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
 		const probe = document.createElement('i');
@@ -74,29 +81,71 @@ const chevron = (page) =>
 		};
 	});
 
-describe('the ❯ opens the commands over the output', () => {
-	test('a press turns it, fills it and slides the commands over the output; a second takes them away', async () => {
-		await onPage(async ({ page, errors }) => {
-			const shut = await chevron(page);
-			assert.equal(shut.label, 'Commands');
-			assert.equal(shut.expanded, 'false');
-			assert.equal(shut.filled, false, 'the shut ❯ is filled');
-			assert.equal(shut.transform, 'none');
-			assert.equal(shut.radius, '50%');
-			assert.ok(shut.size >= 24, `the ❯ is ${shut.size}px`);
+describe('the ❯ opens and shuts the output', () => {
+	/** Whether the output is open, by the tab's word, and whether any palette or dialog is up. */
+	const seen = (page) =>
+		page.evaluate(() => ({
+			output: !!document.querySelector('.prompt-bar .reopen.open'),
+			palette: !!document.querySelector('#bar-commands') || !!document.querySelector('dialog[open]')
+		}));
+	const until = async (page, output) => {
+		await page.locator(`${BAR} .reopen${output ? '.open' : ':not(.open)'}`).waitFor();
+		await rested(page, page.locator(BAR));
+		return seen(page);
+	};
 
-			await page.locator(CHEVRON).click();
-			await page.locator(`${OVER} .bar.commands button[data-command="undo"]`).waitFor();
-			await slid(page);
-			await page.locator(CHEVRON).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+	test('a press shuts the open output, unturned and unfilled, a second opens it, turned and filled, and no palette comes either time', async () => {
+		await onPage(async ({ page, errors }) => {
 			const open = await chevron(page);
-			assert.equal(open.expanded, 'true');
-			assert.equal(open.controls, 'bar-commands');
-			assert.equal(open.filled, true, 'the open ❯ is not filled');
+			assert.deepEqual([open.label, open.expanded, open.controls, open.filled], ['close the output', 'true', 'bar-output', true]);
 			// A quarter turn back, so the ❯ points up: matrix(cos −90°, sin −90°, −sin −90°, cos −90°, 0, 0).
 			const [a, b, c, d] = open.transform.match(/-?[\d.e-]+/g).map(Number);
 			assert.deepEqual([a, b, c, d].map((n) => Math.round(n)), [0, -1, 1, 0], `the open ❯ points up: ${open.transform}`);
+			assert.equal(open.radius, '50%');
+			assert.ok(open.size >= 24, `the ❯ is ${open.size}px`);
 
+			await page.locator(CHEVRON).click();
+			assert.deepEqual(await until(page, false), { output: false, palette: false });
+			const shut = await chevron(page);
+			assert.deepEqual([shut.label, shut.expanded, shut.filled, shut.transform], ['open the output', 'false', false, 'none']);
+
+			await page.locator(CHEVRON).click();
+			assert.deepEqual(await until(page, true), { output: true, palette: false });
+			assert.equal((await chevron(page)).expanded, 'true');
+			assert.notEqual(await page.evaluate(() => document.activeElement?.tagName), 'INPUT', 'the ❯ took the caret');
+			assert.deepEqual(errors, []);
+		});
+	});
+
+	test('with the commands up over the output, a press shuts both', async () => {
+		await onPage(async ({ page, errors }) => {
+			await commands(page, true);
+			await page.locator(OVER).waitFor();
+			await page.locator(CHEVRON).click();
+			await page.locator(OVER).waitFor({ state: 'detached' });
+			assert.deepEqual(await until(page, false), { output: false, palette: false });
+			assert.deepEqual(errors, []);
+		});
+	});
+
+	test('the keyboard: Enter and Space press it', async () => {
+		await onPage(async ({ page, errors }) => {
+			await page.locator(CHEVRON).focus();
+			await page.keyboard.press('Enter');
+			assert.deepEqual(await until(page, false), { output: false, palette: false });
+			await page.keyboard.press('Space');
+			assert.deepEqual(await until(page, true), { output: true, palette: false });
+			assert.deepEqual(errors, []);
+		});
+	});
+});
+
+describe('the commands over the output', () => {
+	test('over the output section exactly, and Escape closes them after a subcommand list is backed out of', async () => {
+		await onPage(async ({ page, errors }) => {
+			await commands(page, true);
+			await page.locator(`${OVER} .bar.commands button[data-command="undo"]`).waitFor();
+			await slid(page);
 			// Over the output section exactly: its box, on the input's top edge.
 			const boxes = await page.evaluate(() => {
 				const at = (s) => document.querySelector(`.prompt-bar ${s}`).getBoundingClientRect();
@@ -109,25 +158,6 @@ describe('the ❯ opens the commands over the output', () => {
 			assert.ok(Math.abs(boxes.over[0] - boxes.output[0]) < 1.5, `the commands start at ${boxes.over[0]}, the output at ${boxes.output[0]}`);
 			assert.ok(Math.abs(boxes.over[2] - boxes.output[2]) < 1, `the commands are ${boxes.over[2]}px wide, the output ${boxes.output[2]}px`);
 
-			await page.locator(CHEVRON).click();
-			await page.locator(OVER).waitFor({ state: 'detached' });
-			const again = await chevron(page);
-			assert.equal(again.expanded, 'false');
-			assert.notEqual(await page.evaluate(() => document.activeElement?.tagName), 'INPUT', 'the ❯ took the caret');
-			assert.deepEqual(errors, []);
-		});
-	});
-
-	test('the keyboard: Enter and Space press it, Escape closes it after a subcommand list is backed out of', async () => {
-		await onPage(async ({ page, errors }) => {
-			await page.locator(CHEVRON).focus();
-			await page.keyboard.press('Enter');
-			await page.locator(OVER).waitFor();
-			await page.keyboard.press('Space');
-			await page.locator(OVER).waitFor({ state: 'detached' });
-			await page.keyboard.press('Space');
-			await page.locator(OVER).waitFor();
-
 			// `db` opens its subcommands: the first Escape backs out of them
 			// and leaves the commands up, the second takes them away.
 			await page.locator(`${OVER} button[data-command="db"]`).click();
@@ -139,27 +169,27 @@ describe('the ❯ opens the commands over the output', () => {
 			assert.equal(await page.locator(OVER).count(), 1, 'one Escape backed out and closed too');
 			await page.keyboard.press('Escape');
 			await page.locator(OVER).waitFor({ state: 'detached' });
-			assert.equal((await chevron(page)).expanded, 'false');
+			assert.equal(await commands(page), false);
 			assert.deepEqual(errors, []);
 		});
 	});
 
 	test('a run closes them, and the output open shows it', async () => {
 		await onPage(async ({ page, errors }) => {
-			await page.locator(CHEVRON).click();
+			await commands(page, true);
 			await page.locator(OVER).waitFor();
 			await page.locator(`${BAR} input`).fill('moment coffee');
 			await page.locator(`${BAR} input`).press('Enter');
 			await page.locator(OVER).waitFor({ state: 'detached' });
 			await page.locator(`${BAR} .section.output .group:last-child`, { hasText: 'coffee' }).waitFor();
-			assert.equal((await chevron(page)).expanded, 'false');
+			assert.equal(await commands(page), false);
 			assert.deepEqual(errors, []);
 		});
 	});
 
 	test('choosing a command fills the line and closes them', async () => {
 		await onPage(async ({ page, errors }) => {
-			await page.locator(CHEVRON).click();
+			await commands(page, true);
 			// Opening write is no choice: they stay up for it (da-fg4w4).
 			await (await reach(page.locator(`${OVER} .bar.commands`), 'moment')).click();
 			await page.locator(OVER).waitFor({ state: 'detached' });
@@ -173,7 +203,7 @@ describe('the ❯ opens the commands over the output', () => {
 	// PR #1281).
 	test('holding a command keeps them up, its flags composing on the line', async () => {
 		await onPage(async ({ page, errors }) => {
-			await page.locator(CHEVRON).click();
+			await commands(page, true);
 			// Where it comes to rest: a press on a button still sliding under it is no hold.
 			await page.locator(`${OVER} button[data-command="undo"]`).waitFor();
 			await slid(page);
@@ -201,7 +231,7 @@ describe('the ❯ opens the commands over the output', () => {
 			const drop = (id) => page.evaluate((id) => window.datum.bar.removePill(id), id);
 			const open = async () => {
 				await page.locator(OVER).waitFor();
-				assert.equal((await chevron(page)).expanded, 'true');
+				assert.equal(await commands(page), true);
 			};
 			const TIME = { id: 'when', kind: 'time', text: '-t 14:30' };
 			const NOTE = { id: 'c', kind: 'note', text: '-c two' };
@@ -217,7 +247,7 @@ describe('the ❯ opens the commands over the output', () => {
 			await page.locator(`${OVER} button[data-command="moment"]`).waitFor();
 			await drop('c');
 			await page.locator(OVER).waitFor({ state: 'detached' });
-			assert.equal((await chevron(page)).expanded, 'false');
+			assert.equal(await commands(page), false);
 
 			// Closed with a pill loaded (Escape: with a pill up the ❯ is the ×,
 			// da-gf5xx), a pill rewritten in place does not open them again; one
@@ -242,7 +272,7 @@ describe('the ❯ opens the commands over the output', () => {
 		await onPage(async ({ page, errors }) => {
 			await page.emulateMedia({ reducedMotion: 'reduce' });
 			try {
-				await page.locator(CHEVRON).click();
+				await commands(page, true);
 				await page.locator(OVER).waitFor();
 				const moving = await page.evaluate(() => ({
 					turn: getComputedStyle(document.querySelector('.prompt-bar button.prompt')).transitionDuration,
@@ -250,7 +280,7 @@ describe('the ❯ opens the commands over the output', () => {
 				}));
 				assert.equal(moving.turn, '0s');
 				assert.equal(moving.slides, 0);
-				await page.locator(CHEVRON).click();
+				await commands(page, false);
 				await page.locator(OVER).waitFor({ state: 'detached' });
 			} finally {
 				await page.emulateMedia({ reducedMotion: null });
@@ -290,7 +320,8 @@ describe('with input on the line, the ❯ is the ×', () => {
 				focus: document.activeElement?.tagName
 			};
 		});
-	const CHEVRON_FACE = { label: 'Commands', title: null, act: null, strokes: [5.66, 5.66] };
+	// The output open, as `onPage` leaves it.
+	const CHEVRON_FACE = { label: 'close the output', title: 'close the output', act: null, strokes: [5.66, 5.66] };
 	const CROSS = { label: 'clear the input', title: 'clear the input', act: 'fill', strokes: [11.32, 11.32] };
 	const line = (page) => page.evaluate(() => ({ text: document.querySelector('.prompt-bar input').value, pills: window.datum.bar.pills().length }));
 	const pick = (f, keys) => Object.fromEntries(keys.map((k) => [k, f[k]]));
@@ -320,7 +351,7 @@ describe('with input on the line, the ❯ is the ×', () => {
 
 	test('the commands up with text alone: a tap clears it and folds back to the ^, the commands staying up', async () => {
 		await onPage(async ({ page, errors }) => {
-			await page.locator(CHEVRON).click();
+			await commands(page, true);
 			await page.locator(OVER).waitFor();
 			assert.deepEqual(pick(await face(page), KEYS), CHEVRON_FACE, 'the commands up over an empty line drew the ×');
 			await page.locator(BOX).fill('occur');
@@ -335,8 +366,10 @@ describe('with input on the line, the ❯ is the ×', () => {
 		});
 	});
 
-	test('the commands down with text typed: the ❯ unfolds on its own ground, and a tap clears the line, the focus staying in the box', async () => {
+	test('the output shut with text typed: the ❯ unfolds on its own ground, and a tap clears the line, the focus staying in the box', async () => {
 		await onPage(async ({ page, errors }) => {
+			await page.locator(CHEVRON).click();
+			await page.locator(`${BAR} .reopen:not(.open)`).waitFor();
 			await page.locator(BOX).fill('occur tea');
 			const cross = await face(page);
 			assert.deepEqual(pick(cross, KEYS), CROSS);
@@ -345,15 +378,16 @@ describe('with input on the line, the ❯ is the ×', () => {
 			await page.locator(CHEVRON).click();
 			assert.deepEqual(await line(page), { text: '', pills: 0 });
 			const after = await face(page);
-			assert.deepEqual(pick(after, KEYS), CHEVRON_FACE);
+			assert.deepEqual(pick(after, KEYS), { ...CHEVRON_FACE, label: 'open the output', title: 'open the output' });
 			assert.equal(after.focus, 'INPUT', 'the × took the focus from the box');
 			assert.equal(await page.locator(OVER).count(), 0, 'the × opened the commands');
+			assert.equal(await page.locator(`${BAR} .reopen.open`).count(), 0, 'the × opened the output');
 			assert.deepEqual(errors, []);
 		});
 	});
 
-	// A pill alone, the commands put away: the ❯ is what opens them again.
-	test('the commands down with a pill alone: it is the ❯, and a tap opens them', async () => {
+	// A pill alone, the commands put away: the ❯, which shuts the output and keeps the pill.
+	test('the commands down with a pill alone: it is the ❯, and a tap shuts the output, the pill kept', async () => {
 		await onPage(async ({ page, errors }) => {
 			await page.evaluate((pill) => window.datum.bar.setPills([pill]), NOTE);
 			await page.locator(OVER).waitFor();
@@ -361,10 +395,10 @@ describe('with input on the line, the ❯ is the ×', () => {
 			await page.locator(OVER).waitFor({ state: 'detached' });
 			assert.deepEqual(pick(await face(page), KEYS), CHEVRON_FACE);
 			await page.locator(CHEVRON).click();
-			await page.locator(OVER).waitFor();
+			await page.locator(`${BAR} .reopen:not(.open)`).waitFor();
+			assert.equal(await page.locator(OVER).count(), 0, 'the ❯ opened the commands');
 			assert.equal(await page.evaluate(() => window.datum.bar.pills().length), 1, 'the ❯ cleared the pill');
 			await page.evaluate(() => window.datum.bar.setPills([]));
-			await page.locator(OVER).waitFor({ state: 'detached' });
 			assert.deepEqual(errors, []);
 		});
 	});
@@ -465,7 +499,7 @@ describe('a swipe on the commands is theirs', () => {
 		test(`on a ${width}px phone, the base row is eight larger circles in one row that scrolls sideways and never down`, async () => {
 			await withApp(
 				async ({ page, errors }) => {
-					await page.locator(CHEVRON).click();
+					await commands(page, true);
 					await page.locator(`${LIST} button[data-command="undo"]`).waitFor();
 					await slid(page);
 					const base = await row(page);
