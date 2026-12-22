@@ -469,6 +469,11 @@ export function adminRemoveArgv(key: string, unlock = false): string[] {
 
 // ---- backups and the database --------------------------------------------------
 
+/** The open database's icon (da_2gz885lm), set to `icon` first when given: `icon <name>`, or `icon database (default)`. */
+export function dbIconArgv(icon?: string): string[] {
+	return ['db', 'config', 'icon', ...(icon ? [icon] : [])];
+}
+
 export function backupArgv(): string[] {
 	return ['db', 'backup', '-'];
 }

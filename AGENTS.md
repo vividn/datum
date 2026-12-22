@@ -595,6 +595,9 @@ laid out the same way.
 - Svelte 5, runes only (`$props`, `$state`, `$derived`, `$effect`, snippets,
   `onclick`, a callback prop for an event): `compilerOptions: { runes: true }`
   in `web/vite.config.ts` (da-ul23i), so the old syntax does not compile
+- A transition that acts by direction is `in:`/`out:`, never `transition:`, which hands it `'both'`; and an outro
+  the block reopens during plays back in on the same elements, so the intro undoes what the outro set; a menu portaled out of a block shut in the same tick it outros stays
+  until the outro ends, so shut it a `tick()` first (`slide` and `create` in `layout/DbPicker.svelte`, da_2gz885lm)
 - A component reads no top-level binding before its declaration during init
   (`$effect.pre`, a top-level call, the functions they call): `vite dev` throws
   where a build inlined the constant. `web/tests/initorder.test.mjs` walks each

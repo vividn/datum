@@ -91,7 +91,8 @@ pub(crate) fn parse_db_cmd(tail: &[&str]) -> Result<DbCommand> {
     }
 }
 
-/// `datum db config [KEY [VALUE]]`: `timezone_follow` is `ask` or `auto`, any
+/// `datum db config [KEY [VALUE]]`: `timezone_follow` is `ask` or `auto`,
+/// `icon` a name (datum.day's menu draws one it lacks as its default), any
 /// other setting `true` or `false`.
 fn parse_db_config(tail: &[&str]) -> Result<DbConfigArgs> {
     let mut pos: Vec<&str> = Vec::new();
@@ -107,6 +108,16 @@ fn parse_db_config(tail: &[&str]) -> Result<DbConfigArgs> {
         (Some(&"timezone_follow"), Some(v)) => {
             return Err(ParseError::InvalidArg(format!(
                 "db config: timezone_follow is ask or auto, got '{v}' (not tracking is `timezone IGNORED`)"
+            )))
+        }
+        (Some(&"icon"), Some(&v))
+            if !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') =>
+        {
+            Some(v.into())
+        }
+        (Some(&"icon"), Some(v)) => {
+            return Err(ParseError::InvalidArg(format!(
+                "db config: an icon is a name of letters, digits and -, got '{v}'"
             )))
         }
         (_, Some(&"true")) => Some(true.into()),

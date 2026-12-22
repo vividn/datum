@@ -130,8 +130,9 @@ async function upAgain(page) {
 async function openDbs(page) {
 	await upAgain(page);
 	if (!(await page.locator(DBS).count())) {
-		if (!(await page.locator('.root-bar .more').count())) await page.locator(BRAND).click();
-		await page.locator('.root-bar .more').click();
+		// By the brand: a picker sliding out (da_2gz885lm) is still drawn, inert.
+		if ((await page.locator(BRAND).getAttribute('aria-expanded')) !== 'true') await page.locator(BRAND).click();
+		await page.locator('.root-bar .more:not([inert])').click();
 	}
 	await page.locator(DBS).waitFor();
 }

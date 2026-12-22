@@ -1379,11 +1379,10 @@ function app(page, errors, query, clean, internal) {
 		 */
 		async normal() {
 			await page.evaluate(() => window.datum.mode.accept());
-			// The brand's database picker (da_mrpfl0fl) shut, so the tabs are back.
-			if (await page.locator('.root-bar .dbs').count()) {
-				await page.locator('.root-bar .brand').click();
-				await page.locator('.root-bar .dbs').waitFor({ state: 'detached' });
-			}
+			// The brand's database picker (da_mrpfl0fl) shut, so the tabs are back: by the brand, since a picker sliding
+			// out (da_2gz885lm) is still drawn, and a press then would open it again.
+			if ((await page.locator('.root-bar .brand').getAttribute('aria-expanded')) === 'true') await page.locator('.root-bar .brand').click();
+			await page.locator('.root-bar .dbs').waitFor({ state: 'detached' });
 			return self;
 		},
 

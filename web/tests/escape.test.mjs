@@ -113,7 +113,7 @@ describe('Escape that something else takes leaves the line alone', () => {
 		untouched(
 			async ({ page }) => {
 				await page.locator('.root-bar .brand').click();
-				await page.locator('.root-bar .more').click();
+				await page.locator('.root-bar .more:not([inert])').click();
 			},
 			(page) => page.locator('[role="menu"][aria-label="databases"]').waitFor({ state: 'detached' })
 		));
@@ -123,7 +123,7 @@ describe('Escape that something else takes leaves the line alone', () => {
 		untouched(
 			async ({ page }) => {
 				await page.locator('.root-bar .brand').click();
-				await page.locator('.root-bar .more').click();
+				await page.locator('.root-bar .more:not([inert])').click();
 				await page.locator('[role="menu"][aria-label="databases"]').waitFor();
 				await page.locator(BOX).focus();
 			},

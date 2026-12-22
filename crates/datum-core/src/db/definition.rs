@@ -61,7 +61,7 @@ pub const SETTING_FIELD: &str = "setting";
 /// field (da-j04cq), a bool and true until set; and `timezone_follow`, what a
 /// device in another zone than the `timezone` field does (da-mvt5i), `ask`
 /// until set, or `auto`.
-pub const SETTINGS: &[&str] = &["auto_setup", "timezone_follow"];
+pub const SETTINGS: &[&str] = &["auto_setup", "icon", "timezone_follow"];
 
 /// A database setting as its entry holds it.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

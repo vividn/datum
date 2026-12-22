@@ -45,7 +45,8 @@ const phone = sharedApp({ viewport: { width: 390, height: 640 } });
 const BRAND = '.root-bar .brand';
 const MENU = '[role="menu"][aria-label="databases"]';
 
-const MORE = '.root-bar .more';
+// Not a picker sliding out, which is inert beside the one coming in.
+const MORE = '.root-bar .more:not([inert])';
 
 /** Open the picker's «⋯» (the logo's menu until da_mrpfl0fl) and return its items: label and whether it is the page's. */
 async function openMenu(page) {
@@ -240,8 +241,8 @@ describe('the logo', () => {
 			const all = await items();
 			assert.deepEqual(
 				all.map((i) => i.label),
-				['datum', 'other', 'new database'],
-				'the menu is not the pool plus the one way to grow it'
+				['datum', 'other', 'icon', 'new database'],
+				'the menu is not the pool, the open one’s icon and the one way to grow it'
 			);
 			assert.deepEqual(
 				all.filter((i) => i.checked === 'true').map((i) => i.label),
@@ -391,8 +392,8 @@ describe('the logo', () => {
 				await seed(app, 'other', 'coffee');
 				await seed(app, 'work', 'standup');
 				const items = await openMenu(page);
-				await until(items, (all) => all.length === 4);
-				// And a rendering step after the fourth arrived: `place` runs
+				await until(items, (all) => all.length === 5);
+				// And a rendering step after the last arrived: `place` runs
 				// from a ResizeObserver, which the browser delivers in the next
 				// frame's rendering, so a read straight after the items land can
 				// catch the menu grown and not yet moved — which a loaded lane
@@ -581,6 +582,28 @@ describe('the picker', () => {
 			assert.equal(areas.more, '1 / 6', '«⋯» is not in the last place');
 			await page.locator(BRAND).click();
 			await page.locator('.root-bar .db').first().waitFor({ state: 'detached' });
+		});
+	});
+	test('each database wears an icon: one set in «⋯» is there after a reload, one never set the database', async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			await seed(app, 'other', 'coffee');
+			const icon = (name) => page.locator(`.root-bar .db[data-db="${name}"] svg`).getAttribute('data-icon');
+			await page.locator(BRAND).click();
+			await page.locator('.root-bar .db[data-db="other"]').waitFor();
+			assert.equal(await icon('datum'), 'database');
+
+			await page.locator(MORE).click();
+			await page.locator(`${MENU} button`, { hasText: /^icon$/ }).click();
+			await page.getByRole('menuitemradio', { name: 'book', exact: true }).click();
+			await until(() => icon('datum'), (i) => i === 'book');
+
+			await page.reload();
+			await upAgain(page);
+			await page.locator(BRAND).click();
+			await page.locator('.root-bar .db[data-db="other"]').waitFor();
+			await until(() => icon('datum'), (i) => i === 'book');
+			assert.equal(await icon('other'), 'database');
 		});
 	});
 });

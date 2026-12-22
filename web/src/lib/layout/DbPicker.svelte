@@ -15,13 +15,20 @@
 	root frame's and the shell's (`onExternalChange(…, currentDb())`) — so a tab that changed database under its own
 	feet would go on hearing the one it left (vremya on #22). The URL is the whole of the state; a load is the honest
 	way to change it.
+
+	Each wears its icon over its name (da_2gz885lm; vividn, 2026-12-21: «The default can just be a database icon, though
+	dbs should be configurable with their own icon»): `db config icon`, a setting, so it syncs with the database; «⋯»'s
+	«icon» sets the open one's. This device keeps each as it last read it (`icons`, #lib/dbPool.ts). The places slide
+	up from the bar as the picker opens and back down as it closes, still under `prefers-reduced-motion`.
 -->
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
+	import { cubicOut } from 'svelte/easing';
+	import { ICONS } from './icons.js';
 	import PaneMenu from './PaneMenu.svelte';
 	import type { Item } from './menu.ts';
 	import { colorOf, currentDb, DEFAULT_DB, INTERNAL_DB, withDb } from '#lib/database.ts';
-	import { picking, pool, refreshPool } from '#lib/dbPool.ts';
+	import { icons, picking, pool, readIcon, refreshPool } from '#lib/dbPool.ts';
 	import { leave } from '#lib/back.ts';
 	import { ask, askSwitch, choose } from '#lib/confirm.ts';
 	import { enterTutorial } from '#lib/tutorial.ts';
@@ -35,7 +42,38 @@
 	const db = currentDb();
 	let group: HTMLElement | undefined = $state();
 
-	onMount(refreshPool);
+	onMount(() => {
+		void refreshPool();
+		void readIcon();
+	});
+
+	/** The icon `name` is drawn with: its own where this device knows one it can draw, else the default. */
+	const iconOf = (name: string): string => (ICONS[$icons[name] ?? ''] ? $icons[name] : 'database');
+
+	/**
+	 * The places rising from the bar, or sinking back: `.dbs` draws no box (`display: contents`), so each place moves.
+	 * The transform is taken off at rest, since one would hold «⋯»'s menu inside its place. Leaving, the places are
+	 * inert and hidden, so nothing presses or finds them beside the tabs coming back.
+	 */
+	function slide(node: HTMLElement, _: unknown, { direction }: { direction: 'in' | 'out' }) {
+		const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+		// An outro the picker reopened during plays back in on the same places.
+		for (const c of node.children as HTMLCollectionOf<HTMLElement>) {
+			c.inert = direction === 'out';
+			if (direction === 'out') c.setAttribute('aria-hidden', 'true');
+			else c.removeAttribute('aria-hidden');
+		}
+		return {
+			duration: still ? 0 : 160,
+			easing: cubicOut,
+			tick: (t: number) => {
+				for (const c of node.children as HTMLCollectionOf<HTMLElement>) {
+					c.style.transform = t < 1 ? `translateY(${(1 - t) * 100}%)` : '';
+					c.style.opacity = t < 1 ? `${t}` : '';
+				}
+			}
+		};
+	}
 
 	/** The names offered, sorted: the pool less the app's own, and always the default and the page's own, which has no file until something writes to it. */
 	const names = $derived([...new Set([DEFAULT_DB, db, ...$pool])].filter((name) => name !== INTERNAL_DB).sort());
@@ -89,6 +127,11 @@
 		...(takes.length
 			? [{ label: 'make one your account’s', glyph: '\u00a0', list: takes.map((name) => ({ label: (chains[name] as ChainList).chain ? `${name} (shared: locks it for its members)` : name, checked: false, run: () => void taken(name) })) }]
 			: []),
+		{
+			label: 'icon',
+			icon: iconOf(db),
+			items: Object.keys(ICONS).map((icon) => ({ label: icon, icon, checked: icon === iconOf(db), run: () => void readIcon(icon) }))
+		},
 		{ label: 'new database', glyph: '\u00a0', act: 'open' as const, run: () => void create() }
 	] satisfies Item[]);
 
@@ -107,6 +150,8 @@
 		// The tabs back under the dialog: a name given is a load, and one dismissed leaves the page as it was, the
 		// focus back on the brand, which the dialog returns it to.
 		document.querySelector<HTMLElement>('.root-bar .brand')?.focus();
+		// «⋯»'s menu shut first: it stands outside the places, and one shut as they slide out stays until they are gone.
+		await tick();
 		picking.set(false);
 		if (!$account) {
 			const name = await ask('Name the new database:', 'open it');
@@ -148,7 +193,7 @@
 		picking.set(false);
 	}}
 />
-<div class="dbs" id="db-picker" role="group" aria-label="databases on this device" bind:this={group}>
+<div class="dbs" id="db-picker" role="group" aria-label="databases on this device" bind:this={group} in:slide|global out:slide|global>
 	{#each shown as name, p (name)}
 		<button
 			type="button"
@@ -158,7 +203,10 @@
 			title={name === db ? `${name}, the database open` : `open ${name}`}
 			style:grid-area={area(p)}
 			style:color={accentOf(name)}
-			onclick={() => open(name)}><span class="name">{name}</span></button
+			onclick={() => open(name)}
+			><svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" data-icon={iconOf(name)}><path d={ICONS[iconOf(name)]} /></svg><span class="name"
+				>{name}</span
+			></button
 		>
 	{/each}
 	<PaneMenu {items} look="tab" above onshow={readChains} label="databases" aria-label="more databases" title="every database, and a new one" class="more {seat(places - 1)}"
@@ -178,7 +226,7 @@
 	.dbs :global(button.db) {
 		font-family: 'Gemunu Libre', ui-rounded, 'Trebuchet MS', Verdana, sans-serif;
 		font-weight: 300;
-		font-size: 0.95rem;
+		font-size: 1.2rem;
 		line-height: 1;
 	}
 

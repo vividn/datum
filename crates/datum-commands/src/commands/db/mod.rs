@@ -116,6 +116,7 @@ fn config(args: crate::args::DbConfigArgs, db: &Db) -> Result<()> {
             Some(serde_json::Value::String(v)) => println!("{key} {v}"),
             Some(v) => println!("{key} {v}"),
             None if key == "timezone_follow" => println!("{key} ask (default)"),
+            None if key == "icon" => println!("{key} database (default)"),
             None => println!("{key} true (default)"),
         }
     }

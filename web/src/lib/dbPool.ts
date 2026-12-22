@@ -4,6 +4,9 @@
 
 import { writable } from 'svelte/store';
 import { listDatabases } from '#lib/databases.ts';
+import { run } from '#lib/run.ts';
+import { currentDb } from '#lib/database.ts';
+import { dbIconArgv } from '#lib/calls.ts';
 
 /** Every database file this device has, `_internal` among them (the picker's rule leaves it out). */
 export const pool = writable<string[]>([]);
@@ -13,3 +16,37 @@ export const refreshPool = async (): Promise<void> => pool.set(await listDatabas
 
 /** Whether the bar's places hold the databases instead of the tabs. */
 export const picking = writable(false);
+
+/**
+ * Each database's icon (da_2gz885lm), by name: its `db config icon`, a setting that syncs with it, as this device last
+ * read it. Only the open database is read (opening another may migrate it, da-14x46), each time the picker opens and
+ * after a pick, so a change from another device shows once the picker opens on that database here. Absent, the default.
+ */
+const KEY = 'datum-db-icons';
+const stored = (): Record<string, string> => {
+	try {
+		return JSON.parse(localStorage.getItem(KEY) ?? '{}');
+	} catch {
+		return {};
+	}
+};
+export const icons = writable<Record<string, string>>(stored());
+icons.subscribe((all) => {
+	try {
+		localStorage.setItem(KEY, JSON.stringify(all));
+	} catch {
+		// Storage refused: the icons hold for this page alone.
+	}
+});
+
+/**
+ * Read the open database's icon, or set it to `icon` first, and keep it. A name this page cannot draw is kept as
+ * read, and drawn as the default: a newer page may draw it.
+ */
+export async function readIcon(icon?: string): Promise<void> {
+	const db = currentDb();
+	const r = await run(dbIconArgv(icon));
+	if (r.code !== 0) return;
+	const got = /^icon (\S+)$/.exec(r.stdout.trim())?.[1];
+	icons.update(({ [db]: _, ...rest }) => (got ? { ...rest, [db]: got } : rest));
+}

@@ -32,7 +32,7 @@ pub(super) const DB_SUBCOMMANDS: &[SubcommandSpec] = &[
         "v2import",
         &["datum db v2import [FILE | - | --from FILE] [--dry-run]"],
     ),
-    sub("config", &["datum db config [auto_setup [true | false] | timezone_follow [ask | auto]]"]),
+    sub("config", &["datum db config [auto_setup [true | false] | icon [NAME] | timezone_follow [ask | auto]]"]),
     sub("attachment", &["datum db attachment [<HASH>]"]),
     sub("rename", &["datum db rename <NEW>"]),
     sub(

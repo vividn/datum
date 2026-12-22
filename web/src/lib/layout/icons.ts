@@ -26,7 +26,9 @@ export const ICONS: Record<string, string> = {
 	tv: 'M3 7h18v12H3zM8 3l4 4 4-4M8 22h8',
 	// A prompt, and a box of what was kept: the cli and backups layouts (da_fm0azkyp).
 	prompt: 'M4 7l5 5-5 5M12 18h8',
-	box: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4'
+	box: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4',
+	// A database's default in the brand's picker (da_2gz885lm): a cylinder.
+	database: 'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0M4 6v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0'
 };
 
 /**

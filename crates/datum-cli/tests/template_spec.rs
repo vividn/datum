@@ -266,6 +266,17 @@ fn a_setting_is_a_meta_entry() {
     assert_eq!(db.setting("auto_setup").unwrap(), None);
 }
 
+/// A database's icon (da_2gz885lm) is a setting, a name kept as written;
+/// anything but letters, digits and `-` is refused.
+#[test]
+fn a_database_icon_is_a_setting() {
+    let db = fresh_db();
+    run_cli(&["db", "config", "icon", "book"], &db).unwrap();
+    assert_eq!(db.setting("icon").unwrap(), Some("book".into()));
+    assert!(run_cli(&["db", "config", "icon", "two words"], &db).is_err());
+    assert_eq!(db.setting("icon").unwrap(), Some("book".into()));
+}
+
 /// da-iov64: the board, taking only its listed states.
 fn listed_board() -> Db {
     let db = board();
