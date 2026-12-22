@@ -124,10 +124,6 @@ fields.subscribe((buttons) => {
 	if (moved.length) standings.update((s) => bumped(s, moved));
 });
 
-/** The field pill in the color its field is listed in now (da_vv2pt60n): a merge or its undo leaves it another field's. */
-const tinted = (all: Pill[]): Pill[] =>
-	all.map((p) => (p.kind === 'field' ? { ...p, color: get(fields).find((b) => b.field === p.text)?.color ?? p.color } : p));
-
 /**
  * Sort the fields bar again: on load, and when the app comes back to the
  * foreground (vividn, 2026-09-24: a stable order, re-sorted at quiet
@@ -230,7 +226,6 @@ export async function refresh(): Promise<void> {
 	// rather than throwing out of the one refresh path every pane is on.
 	try {
 		fields.set(buttonsFor(JSON.parse(listed.stdout) as FieldListing[], activeOf(now)));
-		if (get(fieldPill) !== null) pills.update(tinted);
 	} catch {
 		// The bar stays as it was.
 		return;
@@ -294,9 +289,9 @@ function followsField({ argv, code }: RunResult): void {
 	if ((argv[0] === 'setup' || argv[0] === 'spec') && argv.includes('--delete') && old === pill) setFieldPill(null);
 }
 
-/** The field pill on `from` put on `to`, in `to`'s color where it is listed, else its own until the next listing. */
+/** The field pill on `from` put on `to`, its color kept. */
 const movePill = (from: string, to: string): void =>
-	pills.update((all) => tinted(all.map((p) => (p.kind === 'field' && p.text === from ? { ...p, text: to } : p))));
+	pills.update((all) => all.map((p) => (p.kind === 'field' && p.text === from ? { ...p, text: to } : p)));
 
 /**
  * The rename a bare `undo` would take back (da_oygk2b8e), offered where it was made (RenameUndo.svelte): a
