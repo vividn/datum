@@ -989,6 +989,8 @@ laid out the same way.
   undo goes through `stepButton` (`layout/engine.ts`), so its box and the bar's undo are busy or refused together (da_l19cs81q).
 - A press that places or scrubs a time snaps to `pxStep` (`#lib/nowpoint.ts`): a minute, or the coarsest of 30, 15, 5, 1 s
   no wider than `STEP_PX` (8 px mouse, 16 touch), and a span's length to the same step, or the start pill drifts (da_ev2qhpep).
+- A run spends the very pill objects it took (`clearUnlockedPills`, `#lib/bar.ts`), so a pill standing in the bar is never
+  mapped to a copy as the page refreshes: what follows the listing, its color, is read as it is drawn (`Pill.svelte`, da_vv2pt60n).
 - A field's symbol is one look: `#lib/Mark.svelte` with `FieldButton`'s `glyph` and `stripes`, a change's ▨ drawn
   striped in its states' colors (da_1ktj8m9m); a new place that shows a field's symbol uses it.
 - A field's color drawn as a word, icon or line on the page goes through `fieldInk`, and what stands on a fill of it takes

@@ -60,13 +60,15 @@
 
 	/** A length says `dur=25m` under a field with positional keys, `←25m` otherwise (`saysKey`, da-wdcbo). */
 	const keyed = $derived(isLength(pill) && saysKey($pills, $fields));
+	/** A field's is its listing's now (da_vv2pt60n), read here: a write spends the very pill it took, so none is replaced to recolor it. */
+	const color = $derived((pill.kind === 'field' && $fields.find((b) => b.field === pill.text)?.color) || pill.color);
 </script>
 
 <span
 	class="pill {pill.kind}"
 	class:locked={pill.locked}
 	class:context
-	style:--pill={pill.color}
+	style:--pill={color}
 	data-pill={pill.id}
 	title={context ? `narrowed to ${pill.text}` : undefined}
 	>{#each sectionsOf(pill) as section, i}<button

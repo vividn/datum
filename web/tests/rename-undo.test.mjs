@@ -90,6 +90,28 @@ test("a field merged into another, its undo tapped: both fields' entries and bot
 	}, OPTIONS);
 });
 
+/** The bar's field pill once it names `field`, its color once it is `color`. */
+const pillIs = async (page, field, color) => {
+	const pill = page.locator('.prompt-bar .pill.field');
+	const read = async () => [await pill.locator('.label').textContent(), await pill.evaluate((e) => e.style.getPropertyValue('--pill'))];
+	assert.deepEqual(await until(read, (r) => r[0] === field && r[1] === color), [field, color]);
+};
+
+test("a field merged into another: the pill is in the other's color, and in its own again once undone", async () => {
+	await withApp(async (app) => {
+		const { page } = app;
+		await open(app, ['moment coffee -y -t 09:00', 'moment tea -y -t 10:00', 'setup tea --color "#00aa33"', 'setup coffee --color "#aa3300"'], 'tea');
+		await pillIs(page, 'tea', '#00aa33');
+		await rename(page, 'tea', 'coffee', 'merge');
+		// The offer stands once the merge has landed.
+		await page.locator(`${W} ${OFFER}`).waitFor();
+		await pillIs(page, 'coffee', '#aa3300');
+		await undo(page);
+		await pillIs(page, 'tea', '#00aa33');
+		assert.deepEqual(app.errors, []);
+	}, OPTIONS);
+});
+
 const MOOD = ['change mood happy -y -t 08:00', 'change mood sad -y -t 09:00', 'setup mood --states happy,sad'];
 
 test("a state renamed in a change's list, its undo tapped there: the list, the entries and the spec say the old state", async () => {
