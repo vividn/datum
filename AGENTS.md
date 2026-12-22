@@ -1147,6 +1147,9 @@ base (or staging's tip) and N at HEAD, each in a clean worktree, and shows both 
 Install the browsers with `pnpm exec playwright install` in `web/`, never `npx`: npx's newer Playwright fetches other
 builds and removes the pinned ones as unused.
 
+A Firefox web test skips, and its file passes, where Firefox is not installed (`# skipped`, `support/firefox.mjs`): a local pass says
+nothing of Firefox until that count is 0, and a bug of no one engine gets a Chromium leg beside it (da_t1l3aj6d).
+
 A web test that orders two tabs' commands by the `datum-cli-files` queue holds the other tab's worker's messages back
 (`holdable`, `dbrename.test.mjs`): a count of pending requests cannot say whose one is, and a pane's read queued first takes
 the tab's command ahead with it (da_04fcsje7).

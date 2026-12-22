@@ -611,9 +611,10 @@ not (da-371m8); such a build is schema 61 or older, under the sync floor, so no
 current copy sends it an entry op, and only one that took the op before the floor
 rose holds it (da_aw4ij9p8) — and a sender's `{"purged": …}` line after the order filling the
 gaps of a copy behind, below an op it holds of that device or up to the highest seq
-a held op of a chain restore's names in its `deps`, an op its order's signer wrote
-after it that the chain allows: those name a member's scrubbed ops, and a copy
-joining after it held none of them and waited for good (da-vvwzl). What that line fills
+a held op made after an order, a purge's or a chain restore's, names in its `deps`, where
+the chain allows it: those name every member's scrubbed ops, and a copy joining after
+it held none of a member that wrote nothing since, or later than its round goes, and waited
+for good (da-vvwzl, da_t1l3aj6d). What that line fills
 is the device's PURGE FLOOR (`purge_floors`, `db/sync/purge_floor.rs`, da-ub1p8), one row however many
 seqs: every seq up to it that no row holds was taken, its vector reading the floor as held,
 so a copy joining a chain with wipes in its past writes no row a scrubbed op. It is

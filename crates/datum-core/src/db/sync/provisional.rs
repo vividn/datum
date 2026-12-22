@@ -25,18 +25,16 @@ pub type Runs = BTreeMap<String, Vec<[i64; 2]>>;
 pub const MOST_ASKED: usize = 4096;
 
 /// Per endpoint, the highest seq of it a held op's `deps` name, of the ops
-/// a chain restore's signer wrote after its order and the chain allows: how
-/// far past the ops held a purge word may fill (da-vvwzl). Those ops name
-/// every op the restoring copy held, its order's scrubbed ones among them;
-/// any other op, a non-member's above all, names nothing here.
+/// made after a purge order, a chain restore's or not, that the chain allows:
+/// how far past the ops held a purge word may fill (da-vvwzl). Those ops name
+/// every op their copy held, the order's scrubbed ones among them, of a member
+/// that wrote nothing since, or later than this round goes (da_t1l3aj6d); any
+/// other op, a non-member's above all, names nothing here.
 pub(super) fn named(conn: &Connection, chain: &Chain) -> Result<BTreeMap<String, i64>> {
-    let restored = |e: &str, hlc: &str| {
-        let by = |w: &&super::chain::Wipe| w.restore && w.by == e && w.hlc.as_str() < hlc;
-        chain.wipes.iter().any(|w| by(&w))
-    };
+    let after = |hlc: &str| chain.wipes.iter().any(|w| w.hlc.as_str() < hlc);
     let mut most = BTreeMap::new();
     for op in super::waiting_ops(conn)? {
-        if restored(&op.endpoint, &op.hlc) && chain.allows(&op.endpoint, &op.hlc, op.seq).is_ok() {
+        if after(&op.hlc) && chain.allows(&op.endpoint, &op.hlc, op.seq).is_ok() {
             for (e, n) in op.deps {
                 let m = most.entry(e).or_insert(0);
                 *m = n.max(*m);
@@ -155,8 +153,8 @@ impl Db {
 /// raises is provisional, a round's request names its seqs, and the signed
 /// op arriving at one is stored and applied, or scrubbed where an order
 /// takes it ([`apply_in`](super::apply_in)). Only a gap before an op held waits, so a
-/// fill stops at the endpoint's highest seq held or the highest a chain
-/// restore's held ops name ([`named`]), scrubbed ops a joiner
+/// fill stops at the endpoint's highest seq held or the highest the held ops
+/// made after an order name ([`named`]), scrubbed ops a joiner
 /// holds none of (da-vvwzl), the latter [`MOST_SKIPPED`](super::ops_io::MOST_SKIPPED) in all, or
 /// sooner at a held entry op no order takes.
 pub(super) fn take_purged(conn: &Connection, words: &[Value]) -> Result<()> {
@@ -233,7 +231,7 @@ pub(super) fn take_purged(conn: &Connection, words: &[Value]) -> Result<()> {
         }
         // The floor stays below a row of the endpoint, so a head read off
         // the rows, as signing reads this copy's own, never falls below it:
-        // past the rows, a chain restore's deps named it, and the top seq
+        // past the rows, a held op's deps named it, and the top seq
         // is a stub of its own.
         if reached > top + 1 {
             conn.execute(

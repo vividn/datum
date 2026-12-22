@@ -246,8 +246,8 @@ fn a_copy_joining_after_a_chain_restore_holds_the_backup() {
     assert_eq!(a.hash(), c.hash());
 }
 
-/// Only a chain restore's ops reach a purge word's fill past the ops held
-/// (da-vvwzl): an op the chain does not allow, an expelled device's here,
+/// Only an op the chain allows takes a purge word's fill past the ops held
+/// (da-vvwzl): one it does not, an expelled device's here,
 /// held while it names a member's seq far past what this copy holds, fills
 /// nothing, so the copy's vector for that member stays at its highest signed
 /// op, and the member's ops past it still arrive and apply.
@@ -275,7 +275,9 @@ fn a_held_op_the_chain_does_not_allow_fills_nothing() {
     }
     assert!(b.send(&a).0 && a.send(&d).0);
     a.ok(&["sync", "chain", "expel", "d"]);
-    assert!(a.send(&d).0);
+    // c hears of it, and of none of b's ops.
+    let records = a.ok(&["sync", "pipe", "records"]);
+    c.ok_in(&["sync", "pipe", "hold"], &records);
     d.ok(&["occur", "z"]);
     let top = held(&d, &bid);
     assert!(top > first + 10, "{top} {first}");

@@ -217,3 +217,118 @@ fn an_older_builds_provisional_stubs_fold_into_a_provisional_floor() {
     assert_eq!(asked(&c), before, "the same seqs still asked for");
     assert_eq!(a.hash(), c.hash());
 }
+
+/// `to` catching up from `from` in rounds of `limit`, as a page does, each
+/// asking for what it holds only provisionally, until one moves nothing.
+fn by_rounds(from: &Copy, to: &Copy, limit: &str) {
+    let mut last = String::new();
+    loop {
+        let ask = to.ok(&["sync", "pipe", "vector", "--provisional"]);
+        if ask == last {
+            return;
+        }
+        let v = json(&ask);
+        let (since, asked) = (v["vector"].to_string(), v["provisional"].to_string());
+        let args = ["sync", "pipe", "ops", "--no-overlap", "--limit", limit];
+        let ops = from.ok(&[&args[..], &["--since", &since, "--asked", &asked]].concat());
+        to.ok_in(&["sync", "pipe", "apply"], &ops);
+        last = ask;
+    }
+}
+
+/// A newcomer after `sync chain purge --data` holds what was logged since
+/// (da_t1l3aj6d). Each op made after the order names in its `deps` every
+/// member's scrubbed ops: c's, who wrote nothing since, and b's, who wrote
+/// later than a page's first round goes. A purge word filled those only below
+/// an op of theirs held, so vividn's phone was sent 256 ops and the word, all
+/// of them waiting, and the same 257 at every session. In a page's small
+/// rounds and in a whole one, the chain's records led or not, and a copy stuck
+/// so goes on with no reset.
+#[test]
+fn a_newcomer_after_a_purge_holds_what_was_logged_since_in_rounds_of_any_size() {
+    let (a, b) = chained();
+    let c = Copy::new();
+    admit(&a, &c, "c", None);
+    for i in 0..4 {
+        for copy in [&a, &b, &c] {
+            copy.ok(&["occur", &format!("before{i}")]);
+        }
+    }
+    assert!(b.send(&a).0 && c.send(&a).0);
+    a.ok(&["sync", "chain", "purge", "--data", "--yes"]);
+    for i in 0..6 {
+        a.ok(&["occur", &format!("after{i}")]);
+    }
+    assert!(a.send(&b).0);
+    b.ok(&["occur", "late"]);
+    assert!(b.send(&a).0);
+    for (limit, led, stuck) in [
+        ("4", false, false),
+        ("4", true, false),
+        ("8192", false, false),
+        ("8192", true, false),
+        ("4", true, true),
+    ] {
+        let n = Copy::new();
+        let label = format!("n{limit}{led}{stuck}");
+        let out = redeem(&a, &n, &label, None, &["--chain", ""]);
+        assert!(out.status.success(), "{out:?}");
+        if led {
+            let records = a.ok(&["sync", "pipe", "records"]);
+            n.ok_in(&["sync", "pipe", "hold"], &records);
+        }
+        // One stuck by a build before: every op here and waiting, no word taken.
+        if stuck {
+            let ops = a.ops_for(&n);
+            let ops: Vec<_> = ops.lines().filter(|l| !l.contains("purged")).collect();
+            n.ok_in(&["sync", "pipe", "apply"], &ops.join("\n"));
+            assert!(!n.has("after0"), "it waits");
+        }
+        by_rounds(&a, &n, limit);
+        assert_eq!(
+            fields(&n),
+            fields(&a),
+            "rounds of {limit}, led: {led}, stuck: {stuck}"
+        );
+        assert_eq!(a.hash(), n.hash());
+    }
+}
+
+/// A false purge word delays an op and never decides it (da-u98ad), also
+/// where a held op names the seqs (da_t1l3aj6d): c takes a word that b's live
+/// ops were purged, beside an op of d's naming them, and is sent them at its
+/// next round, which asks for what it holds only provisionally.
+#[test]
+fn a_false_word_over_seqs_a_held_op_names_is_made_good_by_the_next_round() {
+    let (a, b) = chained();
+    let (c, d) = (Copy::new(), Copy::new());
+    admit(&a, &c, "c", None);
+    admit(&a, &d, "d", None);
+    a.ok(&["sync", "chain", "purge", "--data", "--yes"]);
+    for other in [&b, &c, &d] {
+        assert!(a.send(other).0);
+    }
+    for i in 0..4 {
+        b.ok(&["occur", &format!("t{i}")]);
+    }
+    assert!(b.send(&a).0 && a.send(&d).0);
+    d.ok(&["occur", "z"]);
+    assert!(d.send(&a).0);
+    let did = d.id();
+    let mut lines: Vec<String> = d
+        .ops_for(&c)
+        .lines()
+        .filter(|l| json(l)["endpoint"] == did.as_str())
+        .map(str::to_owned)
+        .collect();
+    let top = json(&lines[0])["deps"][b.id()].as_i64().unwrap();
+    lines.push(serde_json::json!({ "purged": { b.id(): [[1, top]] } }).to_string());
+    c.ok_in(&["sync", "pipe", "apply"], &lines.join("\n"));
+    assert!(
+        floor_of(&c, &b.id()) > 0 && !c.has("t0"),
+        "the word is taken"
+    );
+    by_rounds(&a, &c, "4");
+    assert_eq!(fields(&c), fields(&a));
+    assert_eq!(a.hash(), c.hash());
+}

@@ -129,3 +129,49 @@ test('Firefox: a session goes on while the panes keep asking', { skip: noFirefox
 		await native.close();
 	}
 });
+
+// da_t1l3aj6d: vividn's phone stopped at 257 ops, a first round's 256 and a purge's word. Each op made after
+// `sync chain purge --data` names every member's purged ops, and the copy waited for good on those of a
+// member that has written nothing since. Any browser, and a native copy too, did: here the panes ask meanwhile.
+for (const [name, engine] of [['chromium', {}], ['Firefox', FIREFOX]])
+	test(`${name}: a copy joining after a purge holds what was logged since, past 257 ops`, { skip: engine.engine && noFirefox }, async () => {
+		const [native, silent] = [await nativeCopy(relay), await nativeCopy(relay)];
+		const ok = async (copy, argv) => {
+			const r = await copy.run(argv);
+			assert.equal(r.code, 0, r.stderr);
+		};
+		try {
+			const invite = native.spawn(['sync', 'chain', 'invite']);
+			const [, link] = await until(() => /datum sync chain join '([^']+)'/.exec(invite.stdout), Boolean);
+			await ok(silent, ['sync', 'chain', 'join', link]);
+			await ok(silent, ['occur', 'gone', '-y', '-t', '0800']);
+			const run = native.spawn(['sync', 'run']);
+			await ok(silent, ['sync']);
+			await until(() => native.count('gone'), (n) => n === 1);
+			run.child.kill();
+			await ok(native, ['sync', 'chain', 'purge', '--data', '--yes']);
+			const fields = Array.from({ length: 50 }, (_, i) => `f${i}`);
+			for (let h = 0; h < 20; h++) await ok(native, ['occur', fields.join(','), '-y', '-t', `${h}:00`]);
+			await withWallClock(
+				async (app) => {
+					await app.page.evaluate(() => {
+						window.asking = true;
+						(async () => {
+							for (let n = 0; window.asking; n++) await window.datum.runQuiet(['tail', '--json', '-n', String(10 + (n % 50))], undefined, undefined, 'asks', undefined, undefined, true);
+						})();
+					});
+					const joined = await pairWith(app, native);
+					await app.page.evaluate(() => (window.asking = false));
+					console.log(`# joined: ${JSON.stringify(joined)}`);
+					assert.equal(joined.verified, true, JSON.stringify(joined));
+					assert.ok(joined.got > 1000, `got ${joined.got}`);
+					assert.equal(await countOf(app, 'f0'), 20);
+					assert.equal(await app.run(['sync', 'pipe', 'verify']).then((r) => r.stdout), await native.verify());
+				},
+				{ prepare: relayed(relay), ...engine }
+			);
+		} finally {
+			await native.close();
+			await silent.close();
+		}
+	});
