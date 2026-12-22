@@ -15,7 +15,6 @@
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
 	import { act } from '#lib/act.ts';
-	import { setFieldPill } from '#lib/bar.ts';
 	import { specShowArgv } from '#lib/calls.ts';
 	import { confirm } from '#lib/confirm.ts';
 	import { defaultColor, type FieldButton } from '#lib/fields.ts';
@@ -68,14 +67,6 @@
 		const said = `Make ${field} a ${v.label}? The entries already logged keep their own kind; what is logged from now on is a ${v.what}.`;
 		if (await confirm(said, 'change kind')) verb = v.verb;
 	}
-
-	async function rename(): Promise<void> {
-		// Read now: the rename takes the old name's page, and this with it, before it is done.
-		const tint = button.color;
-		const to = await renameField(field);
-		// The pill is the Fields page (da_69ufnlrt): on the new name.
-		if (to !== null) setFieldPill(to, tint);
-	}
 </script>
 
 <div class="basics" role="region" aria-label="{field}'s basics" data-basics={field}>
@@ -86,7 +77,7 @@
 				<h2 data-name>{field}</h2>
 				<span class="kind"><span class="glyph">{kind.glyph}</span>{kind.label}</span>
 			</div>
-			<button type="button" class="rename" use:act={'open'} aria-haspopup="dialog" onclick={rename}>rename</button>
+			<button type="button" class="rename" use:act={'open'} aria-haspopup="dialog" onclick={() => renameField(field)}>rename</button>
 		</header>
 		{#if base}
 			<div class="row">

@@ -988,6 +988,8 @@ laid out the same way.
   undo goes through `stepButton` (`layout/engine.ts`), so its box and the bar's undo are busy or refused together (da_l19cs81q).
 - A press that places or scrubs a time snaps to `pxStep` (`#lib/nowpoint.ts`): a minute, or the coarsest of 30, 15, 5, 1 s
   no wider than `STEP_PX` (8 px mouse, 16 touch), and a span's length to the same step, or the start pill drifts (da_ev2qhpep).
+- `bar.ts` and `layout/engine.ts` import each other: neither reads the other's stores as its module loads, only in a
+  function called later, or node's tests that enter by `bar.ts` throw where the app does not (da_vv2pt60n).
 - A field's symbol is one look: `#lib/Mark.svelte` with `FieldButton`'s `glyph` and `stripes`, a change's ▨ drawn
   striped in its states' colors (da_1ktj8m9m); a new place that shows a field's symbol uses it.
 - The chart widget (`layout/ChartWidget.svelte`, `#lib/chart.ts`, da-xv7ti)
