@@ -6,20 +6,20 @@
 	the markup or the CSS: there is one store of pills, two places that draw
 	them, and a press in either is the same press.
 
-	vividn, on the deployed build: "click anywhere except lock to dismiss (so
-	no x)" and then "maybe doch keep the x icon, but still click anywhere to
-	dismiss" (da-tnv3). So the × is a MARK, not a target: the pill is
-	sibling buttons — a nested one would be invalid HTML — and the remove
-	button is every pixel that is not the lock, padding and × alike.
+	NO × AND NO LOCK BUTTON (da_vnwsjf0c). vividn, 2026-12-22: «let's remove
+	the x and the lock symbol on pills. tapping still dismisses them, holding
+	the pill (without dragging) should lock them. Show a lock icon when they
+	are locked , but no icon when it is unlocked. tapping on a locked pill
+	unlocks it.» The hold is the app's one (#lib/hold.ts), so a right click
+	and the menu key toggle the lock too. A × is left only on a pill that
+	stands for a view or a picker (`closes`, `opens`).
 
 	A pill drawn in SECTIONS (da-ui4i: the time cursor's date and its time)
-	is that same row of buttons, one per section, divided by a hairline: a
-	section that leaves something behind presses down to its `rest`, and the
-	one that does not — the last — carries the × and takes the pill away. A
-	pill with no sections IS one section, so there is one path here and the
-	plain pill is drawn exactly as it was. The lock is a flat SVG in the
-	pill's own ink: the emoji clashed with everything around it, and its two
-	states differ by one path.
+	is a row of buttons, one per section, divided by a hairline: a section
+	that leaves something behind presses down to its `rest`, and the one that
+	does not — the last — takes the pill away. A pill with no sections IS one
+	section, so there is one path here. The lock is a flat SVG in the pill's
+	own ink: the emoji clashed with everything around it.
 
 	Its size is the command line's (`--input-font`), because beside the
 	caret that is what a pill has to read at; a caller that draws pills
@@ -28,6 +28,7 @@
 <script lang="ts">
 	import { dropSection, pills, removePill, sectionsOf, toggleLockPill, type Pill } from './bar.js';
 	import { isLength, saysKey } from './commands.js';
+	import { holds } from './hold.js';
 	import { fields } from './layout/engine.js';
 	import LengthArrow from './LengthArrow.svelte';
 
@@ -36,7 +37,7 @@
 		/**
 		 * Drawn as CONTEXT (da-tu30m, `roleOf` in #lib/commands.ts): it narrows
 		 * the panes and is in no command, so it is the smaller outline with a
-		 * filter mark, and a press on it is the only thing it offers.
+		 * filter mark.
 		 */
 		context?: boolean;
 		/**
@@ -58,6 +59,7 @@
 
 	let { pill, context = false, closes, opens, disabled = false }: Props = $props();
 
+	const locked = $derived(!!pill.locked && !closes && !opens);
 	/** A length says `dur=25m` under a field with positional keys, `←25m` otherwise (`saysKey`, da-wdcbo). */
 	const keyed = $derived(isLength(pill) && saysKey($pills, $fields));
 	/** A field's is its listing's now (da_vv2pt60n), read here: a write spends the very pill it took, so none is replaced to recolor it. */
@@ -66,40 +68,36 @@
 
 <span
 	class="pill {pill.kind}"
-	class:locked={pill.locked}
+	class:locked
 	class:context
 	style:--pill={color}
 	data-pill={pill.id}
 	title={context ? `narrowed to ${pill.text}` : undefined}
+	use:holds={{ run: closes || opens ? undefined : () => toggleLockPill(pill.id), still: true }}
 	>{#each sectionsOf(pill) as section, i}<button
 			type="button"
 			class="remove"
-			aria-label={opens ? `change ${pill.text}` : closes ? `close ${pill.text}` : section.rest ? `drop ${section.text}` : `remove ${pill.text}`}
+			aria-label={opens ? `change ${pill.text}` : closes ? `close ${pill.text}` : locked ? `locked: unlock ${pill.text}` : section.rest ? `drop ${section.text}` : `remove ${pill.text}`}
+			aria-pressed={locked || undefined}
 			{disabled}
-			onclick={() => (opens ? opens() : closes ? closes() : dropSection(pill.id, i))}
+			onclick={() => (opens ? opens() : closes ? closes() : locked ? toggleLockPill(pill.id) : dropSection(pill.id, i))}
 			>{#if context}<svg class="glyph funnel" viewBox="0 0 16 16" aria-hidden="true" focusable="false"
 					><path d="M2 3h12l-4.5 5.5V13l-3-1.5v-3z" /></svg
 				>{/if}{#if isLength(pill) && !keyed}<LengthArrow ahead={pill.text.startsWith('+')} />{/if}<span class="label"
 				>{keyed ? 'dur=' : ''}{section.text}</span
-			>{#if !section.rest && !context && !opens}<span class="x" aria-hidden="true">×</span>{/if}</button
+			>{#if closes && !opens && !section.rest}<span class="x" aria-hidden="true">×</span>{:else if locked && !section.rest}<svg
+					class="glyph lock"
+					viewBox="0 0 16 16"
+					aria-hidden="true"
+					focusable="false"><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg
+				>{/if}</button
 		>{/each}{#if opens}<button
 			type="button"
 			class="clear"
 			aria-label="clear {pill.text}"
 			{disabled}
 			onclick={() => (closes ? closes() : removePill(pill.id))}><span class="x" aria-hidden="true">×</span></button
-		>{:else if !context && !closes}<button
-		type="button"
-		class="lock"
-		aria-label="{pill.locked ? 'unlock' : 'lock'} {pill.text}"
-		aria-pressed={!!pill.locked}
-		onclick={() => toggleLockPill(pill.id)}
-		><svg class="glyph" viewBox="0 0 16 16" aria-hidden="true" focusable="false"
-			><rect x="3" y="7" width="10" height="7" rx="1.5" /><path
-				d={pill.locked ? 'M5.5 7V5a2.5 2.5 0 0 1 5 0v2' : 'M10.5 7V5a2.5 2.5 0 0 1 5 0'}
-			/></svg
-		></button
-	>{/if}</span
+		>{/if}</span
 >
 
 <style>
@@ -131,24 +129,28 @@
 		font-size: var(--input-font, 1rem);
 		line-height: 1;
 		white-space: nowrap;
+		/* A finger held on it locks it, and selects or calls out nothing. */
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-touch-callout: none;
 	}
 
-	/* Two siblings dividing the pill between them: the remove button takes
-	   every pixel that is not the lock, so a press on the text, on the ×
-	   or on the padding is the same press. */
 	.pill button {
 		display: flex;
 		align-items: center;
 		gap: 0.3em;
 		background: none;
 		border: none;
-		padding: 0.25rem 0.3rem 0.25rem 0.55rem;
+		padding: 0.25rem 0.55rem;
 		font: inherit;
 		color: inherit;
 		cursor: pointer;
 	}
 
-	.pill button.lock,
+	.pill button:not(:last-child) {
+		padding-right: 0.3rem;
+	}
+
 	.pill button.clear {
 		padding: 0.25rem 0.5rem 0.25rem 0.25rem;
 	}
@@ -161,13 +163,11 @@
 		padding-left: 0.45rem;
 	}
 
-	/* A mark, not a target — the whole of the button beside it removes. */
 	.pill .x {
 		opacity: 0.65;
 	}
 
-	/* Flat and one colour, drawn in the pill's ink: a filled body and a
-	   shackle that is the only thing the two states differ by. */
+	/* Flat and one colour, drawn in the pill's ink. */
 	.glyph {
 		display: block;
 		width: 0.8em;
@@ -183,9 +183,13 @@
 	}
 
 	/* A locked pill stands out: it will not clear on its own after a press.
-	   An inset ring in the ink, so «will not clear» needs no second colour. */
+	   A white ring, the page's ground, then the fill: white against the
+	   ground reads whatever the field's color, a dark one's own would not.
+	   Inside the pill, as the bar's scrollport clips what is outside. */
 	.pill.locked {
-		box-shadow: inset 0 0 0 2px var(--page);
+		box-shadow:
+			inset 0 0 0 2px var(--ink-bright),
+			inset 0 0 0 4px var(--page);
 	}
 
 	/* CONTEXT: the field's colour as an outline, no fill, a step smaller,
@@ -199,10 +203,9 @@
 		font-size: var(--context-font, 0.8rem);
 	}
 
-	/* Locked, the outline doubles: the lock button is not drawn on context,
-	   so the ring is the only thing that says it will outlive a press. */
+	/* The same ring, in the outline's place. */
 	.pill.context.locked {
-		box-shadow: inset 0 0 0 2px var(--pill);
+		box-shadow: inset 0 0 0 2px var(--ink-bright);
 	}
 
 	.pill.context button {
@@ -225,8 +228,6 @@
 		background: color-mix(in srgb, var(--pill) 20%, transparent);
 	}
 
-	/* Which half the pointer is over — the only thing that says the lock is
-	   a target of its own now that the rest of the pill is one press. */
 	.pill button:hover {
 		background: color-mix(in srgb, var(--page) 20%, transparent);
 	}

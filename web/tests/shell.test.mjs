@@ -943,11 +943,11 @@ describe('the bottom bar', () => {
 			await page.evaluate(() =>
 				window.datum.bar.setPills([{ id: 'when', text: '-t 0700', kind: 'time', locked: true }])
 			);
-			await page.locator('.prompt-bar .pill button.lock').click();
+			await page.locator('.prompt-bar .pill button.remove').click({ button: 'right' });
 			assert.equal(await page.evaluate(() => window.datum.bar.pills()[0].locked), false);
 
 			// Re-lock it, then run twice: the pill and its time survive both.
-			await page.locator('.prompt-bar .pill button.lock').click();
+			await page.locator('.prompt-bar .pill button.remove').click({ button: 'right' });
 			assert.ok((await page.locator('.prompt-bar .pill').getAttribute('class')).split(' ').includes('locked'));
 
 			for (let i = 0; i < 2; i++) {

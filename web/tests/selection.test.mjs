@@ -278,7 +278,7 @@ describe('selecting several', () => {
 			assert.deepEqual(await drawn(page), ID_COMMANDS);
 
 			// A locked pill survives the update, for the delete after it.
-			await hidPill(page).locator('button.lock').click();
+			await hidPill(page).locator('button.remove').first().click({ button: 'right' });
 			await button(page, 'update').click();
 			const input = page.locator('.prompt-bar input');
 			// Locked, the pill is written into the line AND stays for the delete (da-8ru0m).
@@ -292,7 +292,7 @@ describe('selecting several', () => {
 			const updated = await page.evaluate(() => window.datum.runQuiet(['tail', '--json']));
 			const notes = JSON.parse(updated.stdout).rows.filter((r) => r.data?.note === 'x').map((r) => r.hid);
 			assert.deepEqual(notes.sort(), [...hids].sort(), 'both entries got the note, and nothing took a second hid as a state');
-			await hidPill(page).locator('button.lock').click();
+			await hidPill(page).locator('button.remove').first().click({ button: 'right' });
 
 			await run(app, 'delete');
 			assert.equal((await app.echoes()).at(-1), `delete ${hids.join(',')}`);
@@ -386,8 +386,7 @@ describe('on a phone', () => {
 			const count = await phoneRows(app);
 			await rows(page).nth(count - 1).tap();
 			await hidPill(page).waitFor();
-			await hidPill(page).locator('button.lock').tap();
-			await page.locator('.prompt-bar .pill.hid.locked').waitFor();
+			await press(page, hidPill(page), () => page.locator('.prompt-bar .pill.hid.locked').waitFor());
 			await rows(page).nth(count - 2).tap();
 			await rows(page).nth(count - 3).tap();
 			await page.waitForFunction(() => document.querySelectorAll('.prompt-bar .pill.hid button.remove').length === 3);
@@ -422,7 +421,7 @@ describe('on a phone', () => {
 			await page.waitForFunction(() => document.querySelectorAll('.prompt-bar .pill.hid button.remove').length === 2);
 			assert.equal(await marked(), 2);
 
-			await hidPill(page).locator('button.lock').tap();
+			await hidPill(page).locator('button.remove').first().tap();
 			await page.locator('.prompt-bar .pill.hid.locked').waitFor({ state: 'detached' });
 			const one = await rows(page).nth(count - 2).getAttribute('data-hid');
 			await rows(page).nth(count - 2).tap();

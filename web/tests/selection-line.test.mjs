@@ -78,10 +78,10 @@ describe('the selection and the pills', () => {
 				assert.equal(await fill(), accent, 'the time pill');
 
 				// Locked: the same fill, the ring is the only difference.
-				await page.locator(`${PILL} button.lock`).click();
+				await page.locator(`${PILL} button.remove`).click({ button: 'right' });
 				await page.locator(`${PILL}.locked`).waitFor();
 				assert.equal(await fill(), accent, 'the locked time pill');
-				await page.locator(`${PILL} button.lock`).click();
+				await page.locator(`${PILL} button.remove`).click({ button: 'right' });
 				await page.locator(`${PILL}:not(.locked)`).waitFor();
 
 				// Spent: a line logged with the unlocked pill leaves it fading.

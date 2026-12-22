@@ -557,8 +557,8 @@ describe('what narrows to it', () => {
 			await page.waitForFunction(() =>
 				[...document.querySelectorAll('section[data-pane="tail"] tbody td.field')].every((td) => td.textContent.trim() === 'coffee')
 			);
-			await fieldPill(page).locator('button.lock').click();
-			await page.waitForFunction(() => document.querySelector('.prompt-bar .pill.field .lock')?.ariaPressed === 'true');
+			await fieldPill(page).locator('button.remove').click({ button: 'right' });
+			await page.waitForFunction(() => document.querySelector('.prompt-bar .pill.field .remove')?.ariaPressed === 'true');
 
 			await page.keyboard.press('Escape');
 			await fieldPill(page).waitFor({ state: 'detached' });
@@ -668,9 +668,9 @@ describe('what survives a reload', () => {
 			const { page } = app;
 			await hold(page, 'coffee');
 			await fieldPill(page).waitFor();
-			await fieldPill(page).locator('button.lock').click();
+			await fieldPill(page).locator('button.remove').click({ button: 'right' });
 			await page.waitForFunction(
-				() => document.querySelector('.prompt-bar .pill.field .lock')?.ariaPressed === 'true'
+				() => document.querySelector('.prompt-bar .pill.field .remove')?.ariaPressed === 'true'
 			);
 			// The lock itself IS a change, so it writes: the counter works,
 			// and what it wrote is the pill. Read back PARSED rather than as
@@ -715,9 +715,9 @@ describe('what survives a reload', () => {
 				() => document.querySelector('.stats code.argv')?.textContent === 'stats coffee --month'
 			);
 
-			await fieldPill(page).locator('button.lock').click();
+			await fieldPill(page).locator('button.remove').click({ button: 'right' });
 			await page.waitForFunction(
-				() => document.querySelector('.prompt-bar .pill.field .lock')?.ariaPressed === 'true'
+				() => document.querySelector('.prompt-bar .pill.field .remove')?.ariaPressed === 'true'
 			);
 
 			await app.reload();
@@ -725,7 +725,7 @@ describe('what survives a reload', () => {
 			await fieldPill(page).waitFor();
 			assert.equal(await fieldPill(page).locator('.label').innerText(), 'coffee');
 			// Still locked, so the next press does not spend it either.
-			assert.equal(await fieldPill(page).locator('button.lock').getAttribute('aria-pressed'), 'true');
+			assert.equal(await fieldPill(page).locator('button.remove').getAttribute('aria-pressed'), 'true');
 			// The field's own colour came back with it, not the kind's accent.
 			assert.equal(
 				await fieldPill(page).evaluate((el) => getComputedStyle(el).backgroundColor),
@@ -775,10 +775,13 @@ describe('what survives a reload', () => {
 			const { page } = app;
 			await hold(page, 'coffee');
 			await fieldPill(page).waitFor();
-			await fieldPill(page).locator('button.lock').click();
+			await fieldPill(page).locator('button.remove').click({ button: 'right' });
 			await page.waitForFunction(
-				() => document.querySelector('.prompt-bar .pill.field .lock')?.ariaPressed === 'true'
+				() => document.querySelector('.prompt-bar .pill.field .remove')?.ariaPressed === 'true'
 			);
+			// The first tap unlocks, the second dismisses.
+			await fieldPill(page).locator('button.remove').click();
+			await page.locator('.prompt-bar .pill.field:not(.locked)').waitFor();
 			await fieldPill(page).locator('button.remove').click();
 			await fieldPill(page).waitFor({ state: 'detached' });
 
@@ -948,8 +951,6 @@ describe('a field pill under a selected hid is context', () => {
 		return hid;
 	}
 
-	// canary kimi-k3 on PR #180: a context pill draws no lock button, so
-	// its ring is the only sign a locked field will outlive a press.
 	test('a locked field keeps showing its lock while it is context', async () => {
 		await seeded(async (app) => {
 			const { page } = app;

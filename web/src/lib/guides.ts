@@ -76,7 +76,7 @@ The bar's lower row is the command line: the database's mark, the clock, **❯**
 
 Above the box is what the last command answered. Drag the bar up past it for the whole history, oldest first, and down to close it; the tab at its right edge opens and closes the answer, and PageUp and PageDown do the same from the box. At the row's right end, **Open CLI** opens the whole history and, open, reads **Close CLI** and goes back to one row, as a swipe down at its top does; **Clear** under it takes the commands off the screen, never your data.
 
-A widget you tap puts **pills** in the box: a time (the next entry is logged then, not now), a length, the entries you selected, or a field the widgets narrow to. Tap a pill to take it away; its lock keeps it for the next command, and after a reload. Escape takes away the pills, then the locked ones, then what you typed.
+A widget you tap puts **pills** in the box: a time (the next entry is logged then, not now), a length, the entries you selected, or a field the widgets narrow to. Tap a pill to take it away. Hold one still, or right-click it, to lock it: it wears a lock and a white ring, and stays for the next command and after a reload; tap it to unlock it. Escape takes away the pills, then the locked ones, then what you typed.
 
 What you run goes through the same datum as a terminal's, in this browser, on data kept on this device.`;
 

@@ -23,6 +23,8 @@
 // swallow is a one-shot capture listener on the window, taken down by that
 // click or by the next press, whichever comes first.
 
+import { CLICK_SLOP } from './inspect.ts';
+
 /**
  * How long a press has to last before it counts as a long press — this
  * action's, the tail's and a root tab's, and the dayview's and nowview's,
@@ -40,6 +42,8 @@ export interface Holding {
 	run?: (on: HTMLElement) => void;
 	/** Which descendants can be held. The node itself when absent. */
 	within?: string;
+	/** A press that travels past a click (`CLICK_SLOP`) holds nothing, though it stays on the element: one that is dragged (Pill.svelte). */
+	still?: boolean;
 }
 
 /**
@@ -68,6 +72,8 @@ export function holds(node: HTMLElement, spec: Holding) {
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	/** The element the timer is counting for, so a finger that wanders off it cancels. */
 	let on: HTMLElement | null = null;
+	/** Where the press went down. */
+	let from = { x: 0, y: 0 };
 	/**
 	 * What THIS PRESS's timer already fired on, which is what says that the
 	 * `contextmenu` now arriving is the browser catching up with a finger's
@@ -108,6 +114,7 @@ export function holds(node: HTMLElement, spec: Holding) {
 		fired = null;
 		on = holdable(event);
 		if (!on) return;
+		from = { x: event.clientX, y: event.clientY };
 		const target = on;
 		timer = setTimeout(() => {
 			timer = null;
@@ -120,7 +127,8 @@ export function holds(node: HTMLElement, spec: Holding) {
 
 	/** A finger that wanders off what it pressed has not held it. */
 	function move(event: PointerEvent) {
-		if (timer !== null && holdable(event) !== on) clear();
+		if (timer === null) return;
+		if (holdable(event) !== on || (held.still && Math.hypot(event.clientX - from.x, event.clientY - from.y) > CLICK_SLOP)) clear();
 	}
 
 	/**

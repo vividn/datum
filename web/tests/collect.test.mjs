@@ -768,7 +768,7 @@ describe('collect', () => {
 		// da_bmvqth5y. vividn, 2026-12-10: «deselect the entry and switch to just having the time (unless the entry pill is locked)».
 		test('its time tapped with the entry pill locked keeps the entry selected beside the time', async () => {
 			await selected(async ({ page }, hid) => {
-				await page.locator('.prompt-bar .pill.hid button.lock').click();
+				await page.locator('.prompt-bar .pill.hid button.remove').first().click({ button: 'right' });
 				await page.waitForFunction(() => window.datum.bar.pills().find((p) => p.kind === 'hid')?.locked);
 				await page.locator(`${ENTRY} [data-entry-time]`).click();
 				await page.locator('.prompt-bar .pill.time').waitFor();

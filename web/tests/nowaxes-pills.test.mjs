@@ -91,7 +91,7 @@ bothWays((vertical) => {
 		});
 	});
 
-	test('a tap on an axis’s pill dismisses it, and a drag from it scrubs its axis', async () => {
+	test('a tap on an axis’s pill dismisses it, a hold locks it, and a drag from it scrubs its axis', async () => {
 		await withAxes(vertical, async (app) => {
 			const { page } = app;
 			let g = await read(page);
@@ -110,8 +110,23 @@ bothWays((vertical) => {
 			const moved = await timePill(page, (t) => t !== first && /^-t /.test(t));
 			assert.notEqual(moved, first, 'the drag from the pill did not scrub');
 			await drewPill(app);
-			const again = await page.locator(`${NOWVIEW} .axis-pill`).boundingBox();
-			await finger(page, { x: again.x + again.width / 2, y: again.y + again.height / 2 });
+			const middle = async () => {
+				const b = await page.locator(`${NOWVIEW} .axis-pill`).boundingBox();
+				return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+			};
+			// Held still it locks, and a tap then unlocks it before one dismisses it (da_vnwsjf0c).
+			const locked = page.locator(`${NOWVIEW} .axis-pill .pill.locked`);
+			const cdp = await page.context().newCDPSession(page);
+			await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await middle()] });
+			await locked.waitFor();
+			await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+			await cdp.detach();
+			await app.idle();
+			assert.equal(await locked.count(), 1, 'the lift undid the lock');
+			await finger(page, await middle());
+			await locked.waitFor({ state: 'detached' });
+			assert.equal(await page.locator(`${NOWVIEW} .axis-pill`).count(), 1, 'the tap that unlocks dismissed it');
+			await finger(page, await middle());
 			await until(
 				() => pillsOf(page),
 				(p) => !p.some((x) => x.startsWith('time:'))

@@ -200,7 +200,7 @@
 	import { STRIP_MS, centred, isoMs, taps, unheld, type Mark } from '#lib/nowStrip.ts';
 	import Pill from '#lib/Pill.svelte';
 	import { get } from 'svelte/store';
-	import { pills, removePill, selected } from '#lib/bar.ts';
+	import { pills, removePill, selected, toggleLockPill } from '#lib/bar.ts';
 	import { entrySpanArgv } from '#lib/calls.ts';
 	import { cursor, SPAN_ID, pointAt, pointed, reach as farFrom, timeArgAt, type Cursor } from '#lib/cursor.ts';
 	import { preview } from '#lib/preview.ts';
@@ -1052,7 +1052,7 @@
 	/**
 	 * What a scrub's press landed on, until it travels: a label, whose time
 	 * is selected and stays so however the finger shakes, or the id of a pill,
-	 * which a still lift dismisses and which selects nothing meanwhile.
+	 * which a still lift dismisses, or unlocks, a hold locks, and which selects nothing meanwhile.
 	 */
 	let landedOn: { pill?: string } | null = null;
 	/** The pill the press in hand is on, as `onPillDown` hands it to `begin`. */
@@ -1154,7 +1154,17 @@
 			// discussion»): it makes a time of its axis's kind, as with none.
 			const other = pillDown === SPAN_ID || (on === 'rel' ? !!counted : pill?.rel !== undefined);
 			lengthTo = pill && other && instantAt(press.x, press.y) < +pill.at ? { at: +pill.at, rel: pill.rel } : null;
-			if (pillDown) return void (landedOn = { pill: pillDown });
+			if (pillDown) {
+				landedOn = { pill: pillDown };
+				// Held still it locks, and its lift is then no tap (da_vnwsjf0c).
+				clearTimeout(held);
+				held = setTimeout(() => {
+					if (!landedOn?.pill) return;
+					toggleLockPill(landedOn.pill);
+					landedOn = {};
+				}, LONG_MS);
+				return;
+			}
 			// Just out of its diamond, the press waits: along the axis it is the
 			// handle's drag, and a still lift the time (da-5whsm).
 			const h = on === 'rel' ? handle : null;
@@ -1432,7 +1442,8 @@
 	function finish(event: PointerEvent): void {
 		if (!press) return;
 		const still = Math.hypot(event.clientX - press.x, event.clientY - press.y) <= SLOP_PX;
-		if (landedOn?.pill && still && event.timeStamp - axisPressed > DOUBLE_MS) removePill(landedOn.pill);
+		if (landedOn?.pill && still && event.timeStamp - axisPressed > DOUBLE_MS)
+			($pills.find((p) => p.id === landedOn?.pill)?.locked ? toggleLockPill : removePill)(landedOn.pill);
 		// Still, a press under a diamond is the time it would have been at once.
 		if (underHandle) {
 			if (still) {
@@ -3157,7 +3168,7 @@
 	<!-- The selection's pills (da-b9glf), each on its axis over the mark it
 	     names. The pill's own words are `inert`, its buttons being the bar's:
 	     a press on one is a press on the axis that may be a tap, which dismisses
-	     it (`onPillDown`, da-tglm6). -->
+	     it, or a hold, which locks it (`onPillDown`, da-tglm6). -->
 	{#if roomy}
 		<div class="nowview-pills" aria-label="selection" data-pans={pans}>
 			{#each axisPills as pill (pill.id)}

@@ -79,7 +79,7 @@ for (const [screen, options] of Object.entries(SCREENS)) {
 					await page.locator(`${ENTRY} [data-card]`).waitFor();
 					const pill = `${ENTRY} .head .pill`;
 					const [here, bar] = await Promise.all([look(page, pill), look(page, '.prompt-bar .pill.hid')]);
-					assert.deepEqual(here, { ...bar, lock: false }, "the bar's hid pill, without its lock");
+					assert.deepEqual(here, { ...bar, x: true }, "the bar's hid pill, with a × of its own");
 					assert.equal(here.kind, 'hid');
 					assert.ok(here.x, 'no ×');
 					assert.equal(await page.locator(`${ENTRY} .head button:not(.pill button)`).count(), 0, 'a button beside the pill');

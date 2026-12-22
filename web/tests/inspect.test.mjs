@@ -472,7 +472,7 @@ describe('a tap in the nowview selects the entry behind the mark', () => {
 
 			// vividn: «locking the hid pill lets you select other pieces of
 			// data, so you can manipulate them together».
-			await page.locator('.prompt-bar .pill.hid button.lock').click();
+			await page.locator('.prompt-bar .pill.hid button.remove').first().click({ button: 'right' });
 			await until(
 				() => page.evaluate(() => window.datum.bar.pills().find((p) => p.kind === 'hid')?.locked ?? false),
 				(locked) => locked === true

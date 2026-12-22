@@ -7,7 +7,9 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, devices, webkit } from 'playwright';
 import { atEachScreen, sharedApp, startApp, stopApp, withApp, seedLines } from './support/app.mjs';
-import { withBar } from './support/layout.mjs';
+import { PHONE, withBar } from './support/layout.mjs';
+import { pageWait } from './support/press.mjs';
+import { HOLD_MS } from '../src/lib/hold.ts';
 import { DESKTOP, DAY, BAR, repl, barHeight } from './support/bar.mjs';
 
 before(startApp);
@@ -361,9 +363,7 @@ const pillLook = (page) =>
 			inputSize: getComputedStyle(document.querySelector('.prompt-bar input')).fontSize,
 			text: pill.textContent,
 			labels: buttons.map((b) => b.getAttribute('aria-label')),
-			lockIsSvg: !!pill.querySelector('button.lock > svg'),
-			// The × is a MARK inside the remove button, never a target of its own.
-			xIsOwnButton: buttons.some((b) => b.textContent.trim() === '×'),
+			icon: !!pill.querySelector('svg.lock'),
 			nested: buttons.some((b) => b.querySelector('button')),
 			height: pill.getBoundingClientRect().height,
 			ring: style.boxShadow
@@ -378,7 +378,7 @@ const pillLook = (page) =>
 // with the kind's own colour and the size with the input's own size, so
 // neither number is written twice.
 describe('the pills are prominent', () => {
-	test('solid in its kind’s colour, at the input’s size, with an SVG lock and no × of its own', async () => {
+	test('solid in its kind’s colour, at the input’s size, with neither × nor lock', async () => {
 		await desktop(async (app) => {
 			const { page } = app;
 			await setPill(page, { text: '-t 14:30' });
@@ -389,30 +389,30 @@ describe('the pills are prominent', () => {
 			assert.equal(look.background, look.kind, `filled ${look.background}, its kind is ${look.kind}`);
 			assert.equal(look.size, look.inputSize, `the pill at ${look.size}, the input at ${look.inputSize}`);
 
-			// No emoji anywhere in what the pill says, and the lock is drawn.
-			assert.equal(look.text.replace('×', ''), '-t 14:30');
-			assert.ok(look.lockIsSvg, 'the lock is not an svg');
-			assert.ok(!look.xIsOwnButton, 'the × is a button of its own');
+			// No emoji anywhere in what the pill says, no × and no lock.
+			assert.equal(look.text, '-t 14:30');
+			assert.ok(!look.icon, 'an unlocked pill draws a lock');
 			assert.ok(!look.nested, 'a button inside a button');
-			assert.deepEqual(look.labels, ['remove -t 14:30', 'lock -t 14:30']);
+			assert.deepEqual(look.labels, ['remove -t 14:30']);
 			assert.deepEqual(app.errors, []);
 		});
 	});
 
-	test('a press anywhere but the lock removes it — text, ×, padding and Enter alike', async () => {
+	test('a press anywhere removes it — text, padding and Enter alike; the menu key locks it, and Enter then unlocks', async () => {
 		await desktop(async (app) => {
 			const { page } = app;
 			const seen = await app.spyOnRunner();
 			const live = () => page.evaluate(() => window.datum.bar.pills().length);
 
-			// The lock is the one part that is not the remove button: it flips
-			// `aria-pressed`, marks the pill, and the pill stays.
 			await setPill(page, { text: '-t 14:30' });
-			await page.locator(`${BAR} .pill button.lock`).click();
-			assert.equal(
-				await page.locator(`${BAR} .pill button.lock`).getAttribute('aria-pressed'),
-				'true'
-			);
+			const button = page.locator(`${BAR} .pill button`);
+			await button.press('Shift+F10');
+			await page.locator(`${BAR} .pill button[aria-pressed="true"]`).waitFor();
+			assert.equal(await button.getAttribute('aria-label'), 'locked: unlock -t 14:30');
+			await button.press('Enter');
+			await page.locator(`${BAR} .pill button:not([aria-pressed])`).waitFor();
+			await button.press('Shift+F10');
+			await page.locator(`${BAR} .pill button[aria-pressed="true"]`).waitFor();
 			assert.equal(await live(), 1, 'the lock removed the pill');
 			const locked = await pillLook(page);
 			assert.notEqual(locked.ring, 'none', 'a locked pill reads no differently');
@@ -424,9 +424,9 @@ describe('the pills are prominent', () => {
 				'the pill never reached the argv'
 			);
 
-			// Everywhere else on it is one press: the text, the × beside it,
-			// the padding under the pointer, and Enter on the focused button.
-			for (const target of ['.pill .label', '.pill .x', '.pill button.remove']) {
+			// All of it is one press: the text, the padding under the
+			// pointer, and Enter on the focused button.
+			for (const target of ['.pill .label', '.pill button.remove']) {
 				await setPill(page, { text: '-t 14:30' });
 				await page.locator(`${BAR} ${target}`).waitFor();
 				await page.locator(`${BAR} ${target}`).click();
@@ -448,6 +448,66 @@ describe('the pills are prominent', () => {
 			);
 			assert.deepEqual(app.errors, []);
 		});
+	});
+
+	// da_vnwsjf0c. vividn, 2026-12-22: «tapping still dismisses them, holding the pill (without dragging) should lock them».
+	test('a finger: a tap dismisses, a still hold locks, a tap then unlocks and the next dismisses; a hold that drags locks nothing', async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			const locked = page.locator(`${BAR} .pill.locked`);
+			const cdp = await page.context().newCDPSession(page);
+			const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y }] });
+			for (const context of [false, true]) {
+				const pill = page.locator(`${BAR} .pill.${context ? 'context' : 'time'}`);
+				const set = async () => {
+					await setPills(page, []);
+					// A field beside a selected entry is context.
+					await page.evaluate(
+						(context) =>
+							window.datum.bar.setPills(
+								context
+									? [{ id: 'field', kind: 'field', text: 'coffee' }, { id: 'hid', kind: 'hid', text: 'abcdefgh' }]
+									: [{ id: 'p', kind: 'time', text: '-t 14:30' }]
+							),
+						context
+					);
+					await pill.waitFor();
+					await settlePills(page);
+					const box = await pill.boundingBox();
+					return [box.x + box.width / 2, box.y + box.height / 2];
+				};
+				await set();
+				assert.equal(await pill.locator('.x, svg.lock').count(), 0, 'an unlocked pill draws a × or a lock');
+				assert.equal(await pill.locator('button').count(), 1);
+				await pill.tap();
+				await pill.waitFor({ state: 'detached' });
+
+				// Dragged a little, still on the pill, and held on past the hold.
+				let [x, y] = await set();
+				await touch('touchStart', x - 10, y);
+				await touch('touchMove', x + 10, y);
+				await pageWait(page, HOLD_MS + 100);
+				await touch('touchEnd');
+				await app.idle();
+				assert.equal(await locked.count(), 0, 'a drag locked it');
+
+				[x, y] = await set();
+				await touch('touchStart', x, y);
+				await locked.waitFor();
+				await touch('touchEnd');
+				await app.idle();
+				assert.equal(await pill.locator('button').getAttribute('aria-pressed'), 'true', 'the lift undid the lock');
+				assert.equal(await pill.locator('svg.lock').count(), 1, 'no lock icon');
+
+				await pill.tap();
+				await locked.waitFor({ state: 'detached' });
+				assert.equal(await pill.count(), 1, 'the tap that unlocks dismissed it');
+				assert.equal(await pill.locator('svg.lock').count(), 0);
+				await pill.tap();
+				await pill.waitFor({ state: 'detached' });
+			}
+			assert.deepEqual(app.errors, []);
+		}, { ...PHONE });
 	});
 
 	test('three pills do not grow the bar', async (t) => {
