@@ -678,14 +678,14 @@ laid out the same way.
 - The root tabs are a bar of destinations (`#lib/layout/RootBar.svelte`, da_ny50xf4t): at a phone's foot,
   under the input bar, a rail down a wide screen's left. The tabs are ONE ordered list, its first `placed` (shell.ts,
   kept with the list) on PAGES a swipe, a dot or PageUp/PageDown turns, the slot the last page's last place
-  (da_3bm7lfg2); a page shows (da_i6mpb36b): `BAR_TABS`, six, at a phone's foot on an arch drawn top and bottom (`--sag`,
-  its lines and each tab's cut all from `curve` in RootBar.svelte, da_ni8yfynq, da_768vsrv1), the database's name (Brand.svelte) centred under its middle and the clock on its top
+  (da_3bm7lfg2); a page shows (da_i6mpb36b): `BAR_TABS`, six, at a phone's foot between a flat top line and a curved foot (`--sag`,
+  its foot and each tab's cut from `curve` in RootBar.svelte, da_768vsrv1, da_k6s1nekc), the database's name (Brand.svelte) centred under its middle and the clock and ISO date on its top
   line, and down the rail as many as fit, the name at its foot and the clock before the input bar's `❯` (da_3ly03xq7).
   A resize changes only how many. The last place is the slot: its «⋮» at its right edge opens the chooser of every layout not on the bar, the list's past it
   first (no single widget, which Change Widget's chooser has), and «+ New layout», a pick swapping it, the old one
   first past the bar; whatever opens a layout from elsewhere lands there (`swapIn`), and a tab's «Choose layout»
   swaps that tab. A root tab is never closed. Under 368px each tab is its icon.
-  While an on-screen keyboard is up (`keyboardUp` in `routes/+layout.svelte`) a phone's foot is the clock alone (da_qk7ed55i).
+  While an on-screen keyboard is up (`keyboardUp` in `routes/+layout.svelte`) a phone's foot is the clock and the date alone (da_qk7ed55i).
   The brand's ▴ swaps the tabs for the device's databases in the same places, each its name in its `colorOf` accent,
   the last «⋯» every database with whose each is and `new database`; the brand again brings the tabs back
   (`DbPicker.svelte`, `picking` in `#lib/dbPool.ts`, da_mrpfl0fl). Over the page a top bar: «datum [beta]» over its version, «? help», and status on the right.

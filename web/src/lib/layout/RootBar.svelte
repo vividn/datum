@@ -66,7 +66,7 @@
 	import Brand from '#lib/Brand.svelte';
 	import DbPicker from './DbPicker.svelte';
 	import { picking } from '#lib/dbPool.ts';
-	import { clockSecondsLabel, now } from '#lib/clock.ts';
+	import { clockSecondsLabel, dateLabel, localTime, now } from '#lib/clock.ts';
 	import { accept, discard, enter, exits, onKey as onModeKey } from './mode.js';
 	import { offers, widgetOptions } from './options.js';
 	import { keyOf, session } from './session.js';
@@ -164,27 +164,28 @@
 	const bar = $derived(shown.filter((b): b is { tab: Tab; i: number; p: number; slot: boolean } => b.tab !== undefined));
 	const empties = $derived(shown.filter((b) => b.tab === undefined));
 	/**
-	 * THE BAR'S CURVE (da_768vsrv1), its one source: how far down `--sag` (0 to 1) it is at `x` (0 to 1) across the
-	 * bar. Flat over the brand and the clock, each about a quarter of the bar, then an S down across the second and
-	 * fifth tabs, flat again over the outer two.
+	 * THE BAR'S FOOT (da_768vsrv1), its one source: how far down `--sag` (0 to 1) it is at `x` (0 to 1) across the
+	 * bar. Flat over the brand, then an S down inside the second and fifth tabs, flat again under the outer two. The
+	 * top is flat (da_k6s1nekc), vividn, 2026-12-22: «let's make the s about twice as steep, let's have only on the
+	 * bottom too. so the upper curve is just flat».
 	 */
 	const curve = (x: number) => {
-		const t = Math.min(Math.max((Math.abs(2 * x - 1) - 0.27) / 0.4, 0), 1);
+		const t = Math.min(Math.max((Math.abs(2 * x - 1) - 0.37) / 0.2, 0), 1);
 		return t * t * (3 - 2 * t);
 	};
 	/** The curve over `n` of the bar's places from place `p`, as points: how far across them, and how far down. */
 	const points = (p: number, n: number) =>
 		Array.from({ length: 16 * n + 1 }, (_, k) => [k / (16 * n), curve((p + k / 16) / BAR_TABS)]);
-	/** The curve as drawn, in a 100 by 100 box. */
-	const LINE = `M${points(0, BAR_TABS).map(([x, y]) => `${100 * x} ${100 * y}`).join('L')}`;
+	/** The two lines as drawn, each in a 100 by 100 box: the flat top, and the foot. */
+	const TOP = 'M0 0L100 0';
+	const FOOT = `M${points(0, BAR_TABS).map(([x, y]) => `${100 * x} ${100 * y}`).join('L')}`;
 	/**
-	 * Each place cut to the band between the curve and the curve a `--band` down. Its face is level just
-	 * inside its middle, so a two-line name on the slope clears the lower curve.
+	 * Each place cut to what is between the flat top and the foot, so the outer places are the taller. Its face is
+	 * centred over the foot just inside its middle, so a two-line name on the slope clears it.
 	 */
 	const CUTS = Array.from({ length: BAR_TABS }, (_, p) => {
-		const top = points(p, 1).map(([x, y]) => `${100 * x}% calc(var(--sag) * ${y})`);
 		const foot = points(p, 1).map(([x, y]) => `${100 * x}% calc(var(--band) + var(--sag) * ${y})`);
-		return `--down: ${curve((p + (p < BAR_TABS / 2 ? 0.6 : 0.4)) / BAR_TABS)}; clip-path: polygon(${[...top, ...foot.reverse()].join(', ')})`;
+		return `--down: ${curve((p + (p < BAR_TABS / 2 ? 0.62 : 0.38)) / BAR_TABS)}; clip-path: polygon(0 0, 100% 0, ${foot.reverse().join(', ')})`;
 	});
 	/** A place's style: where it stands, and on the bottom bar its cut. */
 	const seat = (p: number) => `grid-area: ${area(p)};${wide.current ? '' : CUTS[p]}`;
@@ -664,18 +665,21 @@
 	<div class="brand-block"><Brand /></div>
 	{#if !wide.current}
 		<!-- THE ARCH (da_ni8yfynq, vividn, 2026-12-21: «have the curve on the left side. Actually draw that curve in on
-		     both top and bottom»): the tabs stand between one curve (`curve`), `--sag` lower at the edges than in the
-		     middle, and itself a `--band` down, both drawn. The room it leaves under the input bar either side stays empty (time widgets later), and
-		     the brand takes the room under its middle. -->
-		{#each ['', 'foot'] as edge (edge)}
-			<svg class="arch {edge}" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d={LINE} /></svg>
+		     both top and bottom»): the tabs stand between a flat line (da_k6s1nekc) and a curve (`curve`) a `--band` down,
+		     `--sag` lower at the edges than in the middle, both drawn. The brand takes the room under its middle. -->
+		{#each [['', TOP], ['foot', FOOT]] as [edge, line] (edge)}
+			<svg class="arch {edge}" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d={line} /></svg>
 		{/each}
 	{/if}
 	{#if !wide.current || inputless}
 		<!-- Live, not restored: this one is the clock, its seconds in a span of the one label, so a copy reads one time. -->
-		<span class="stamp"
+		<span class="stamp bubble"
 			><span class="clock">{clockSecondsLabel($now).slice(0, 5)}<span class="seconds">{clockSecondsLabel($now).slice(5)}</span></span></span
 		>
+	{/if}
+	{#if !wide.current}
+		<!-- vividn, 2026-12-22: «to the left of the clock, show the iso date as another similarly drawn bubble». -->
+		<span class="date bubble"><span>{dateLabel(localTime($now))}</span></span>
 	{/if}
 	{#if $picking}
 		<!-- The brand's ▴ (da_mrpfl0fl): the databases in the tabs' places, the brand kept. -->
@@ -970,17 +974,17 @@
 		background-color: var(--ink);
 	}
 
-	/* THE PAGE ARROWS (da_a4trxl0z), ◂ and its mirror. On a phone each is the room the curve leaves over the outer tab
-	   and the bar's 4px margin beside it, down its whole height, so no tab gives up any of its own; on the rail, which
-	   has no such room, a top corner beside the dots. */
+	/* THE PAGE ARROWS (da_a4trxl0z), ◂ and its mirror. On a phone each is the outer tab's top, 24px over its icon
+	   (da_k6s1nekc: the top is flat, so that room is the tab's), and the bar's 4px margin beside it, down its whole
+	   height; on the rail a top corner beside the dots. */
 	.turn {
 		position: absolute;
 		z-index: 2;
 		inset-block: 0;
 		inset-inline-start: 0;
 		inline-size: calc(4px + (100% - 8px) / 6);
-		padding: calc(var(--sag) / 2 - 5px) 6px;
-		clip-path: polygon(0 0, 100% 0, 100% var(--sag), 4px var(--sag), 4px 100%, 0 100%);
+		padding: 7px 6px;
+		clip-path: polygon(0 0, 100% 0, 100% 24px, 4px 24px, 4px 100%, 0 100%);
 		display: flex;
 		align-items: flex-start;
 		border: 0;
@@ -1016,13 +1020,13 @@
 		display: contents;
 	}
 
-	/* At a phone's foot, THE ARCH (da_ni8yfynq, da_768vsrv1): a `--band` between the curve and itself moved down, its
-	   edges `--sag` lower than its middle, where the brand has the `--sag` under it. Each place is the bar's whole
-	   height, behind the two lines and cut to the band by `seat`, so no gap or radius of its own. `--sag` + `--band`
+	/* At a phone's foot, THE ARCH (da_ni8yfynq, da_768vsrv1, da_k6s1nekc): a flat top, and a foot a `--band` under it in
+	   the middle and `--sag` lower at the edges, the brand in the `--sag` under its middle. Each place is the bar's
+	   whole height, behind the two lines and cut to them by `seat`, so no gap or radius of its own. `--sag` + `--band`
 	   is `--nav-room` (routes/+layout.svelte): change them together. */
 	.root-bar:not(.rail) {
 		--sag: 2rem;
-		--band: 3.4rem;
+		--band: 3.8rem;
 		--brand-room: var(--sag);
 		grid-template-rows: calc(var(--sag) + var(--band));
 		gap: 0;
@@ -1030,26 +1034,22 @@
 		border-top: none;
 	}
 
-	/* While the on-screen keyboard is up, the clock alone (da_qk7ed55i): the bar is the room its lower half hangs in. */
+	/* While the on-screen keyboard is up, the bubbles on its top line alone (da_qk7ed55i), vividn,
+	   2026-12-22: «keep all these bubbles visible please / just hide the tabs and db selector». The bar is the room
+	   their lower half hangs in. */
 	.root-bar.keyboard:not(.rail) {
 		grid-template-rows: var(--nav-room);
 	}
 
-	.root-bar.keyboard:not(.rail) > :global(:not(.stamp)) {
+	.root-bar.keyboard:not(.rail) > :global(:not(.bubble)) {
 		display: none;
 	}
 
 	.root-bar:not(.rail) :global(.tab) {
 		block-size: auto;
-		padding-block: calc(var(--sag) * var(--down)) calc(var(--sag) * (1 - var(--down)));
+		padding-block: 0 calc(var(--sag) * (1 - var(--down)));
 		border-block: 0;
 		border-radius: 0;
-	}
-
-	/* At the bar's edge, where the band is at its foot. */
-	.root-bar:not(.rail) :global(.swap) {
-		padding-block-start: var(--sag);
-		clip-path: inset(var(--sag) 0 0);
 	}
 
 	.arch {
@@ -1217,24 +1217,48 @@
 	/* On the line between the input bar and the tabs, over both, bigger; its seconds not dimmed. It wears the bar's
 	   own line, rounded as the tabs are (da_n54hthlx, vividn, 2026-12-21: «draw an outline around the clock in the
 	   tab bar»): an inset outline, so the clock keeps its size and place. */
-	.stamp {
+	.bubble {
 		position: absolute;
 		/* Over a widget's foot where no input bar stands between (Collect's swipe strip, 4), under modify mode's toolbar (15). */
 		z-index: 6;
 		inset-block-start: 0;
+		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		font-size: 1.25rem;
+		line-height: 1.2;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+
+	.stamp {
 		inset-inline-start: 50%;
 		translate: -50% -50%;
+	}
+
+	.stamp,
+	.date > span {
 		padding: 0 0.4em;
 		background: var(--ground);
 		border-radius: 10px;
 		outline: 1px solid var(--rule);
 		outline-offset: -1px;
 		color: var(--ink-bright);
-		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-		font-size: 1.05rem;
-		line-height: 1.2;
-		font-variant-numeric: tabular-nums;
-		white-space: nowrap;
+	}
+
+	/* The ISO date (da_k6s1nekc), 6px left of the clock: in the clock's own type, so half the clock is 4ch and its
+	   0.4em, its bubble smaller, and smaller again where the clock's size would leave it off a 320px screen. */
+	.date {
+		inset-inline-end: calc(50% + 4ch + 0.4em + 6px);
+		translate: 0 -50%;
+		display: flex;
+		pointer-events: none;
+	}
+
+	.date > span {
+		font-size: 0.75em;
+	}
+
+	.narrow .date > span {
+		font-size: 0.65em;
 	}
 
 	/* A tab being dragged (da-w19ny) rides over the others, and the tab it

@@ -100,7 +100,7 @@ test('a triangle in the margin turns to the page that way, and none stands at an
 			assert.deepEqual(await arrowsOn(page, 1, 3), [NEXT]);
 			if (process.env.DATUM_SHOTS) await page.screenshot({ path: `${process.env.DATUM_SHOTS}/arrows-first.png` });
 			assert.ok((await page.getByRole('button', { name: NEXT }).boundingBox()).height >= 44);
-			// It takes no tab's room: every point of the outer tab's band is the tab's.
+			// It takes the outer tab's top alone, over its icon: every point under that is the tab's.
 			assert.ok(
 				await page.locator('nav.root-bar .tab').last().evaluate((tab) => {
 					const r = tab.getBoundingClientRect();

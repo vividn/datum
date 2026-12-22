@@ -311,7 +311,9 @@
 		   rest was padding. The OUTPUT keeps its 3.6rem — that number is the
 		   four raw lines and the two-line document it has to hold
 		   (BarResult.svelte), and it is not the row's to shrink. */
-		--input-height: 2.9rem;
+		--input-height: calc(2.9rem + var(--clock-room));
+		/* Under the input row on a phone, for the clock on the line below it (RootBar.svelte, da_k6s1nekc). */
+		--clock-room: 0px;
 		/* The output section's column of Open CLI over Clear (PromptBar.svelte, da_1gl60w6z): on a
 		   phone as wide as «hold to» on a line, so two commands stand whole beside it at 390px (vividn,
 		   2026-12-16: «at least 2 commands in view is nice, the buttons don't have to be square»). */
@@ -391,19 +393,20 @@
 
 	@media (max-width: 720px) {
 		.shell {
-			--nav-room: 5.4rem;
+			--clock-room: 10px;
+			--nav-room: 5.8rem;
 			grid-template: 'top' auto 'pages' minmax(0, 1fr) 'rail' auto / minmax(0, 1fr);
 		}
 	}
 
-	/* The keyboard covers the home indicator, and of the destinations only the clock's lower half is left. */
+	/* The keyboard covers the home indicator, and of the destinations only the clock's and the date's lower half is left. */
 	.shell.keyboard {
 		padding-block-end: 0;
 	}
 
 	@media (max-width: 720px) {
 		.shell.keyboard {
-			--nav-room: 0.65rem;
+			--nav-room: 0.77rem;
 		}
 	}
 

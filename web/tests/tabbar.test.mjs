@@ -125,7 +125,7 @@ for (const [os, shrink, full] of [
 	['iOS, the visible viewport alone', visible, 844],
 	['Android, the window too', (page, height) => page.setViewportSize({ width: 390, height }), 844]
 ])
-	test(`a phone’s keyboard hides all that is under the clock, and its going brings it back (${os})`, async () => {
+	test(`a phone’s keyboard hides all but the clock and the date, and its going brings it back (${os})`, async () => {
 		await withApp(async ({ page }) => {
 			const cdp = await page.context().newCDPSession(page);
 			await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { bottom: 34 } });
@@ -141,6 +141,11 @@ for (const [os, shrink, full] of [
 			assert.ok(near(prompt.bottom, bar.top), 'the input is not on the clock’s room');
 			assert.ok(near(bar.bottom, 480), `a band of ${480 - bar.bottom}px over the keyboard`);
 			assert.ok(await page.locator(CLOCK).isVisible(), 'the clock went');
+			// vividn, 2026-12-22: «keep all these bubbles visible please / just hide the tabs and db selector».
+			assert.ok(await page.locator(`${BAR} .date`).isVisible(), 'the date went');
+			const date = await edges(page, `${BAR} .date > span`);
+			assert.ok(Math.abs(clock.left - date.right - 6) <= 1, `the date ends at ${date.right}, the clock starts at ${clock.left}`);
+			assert.ok(Math.abs(clock.top + clock.bottom - date.top - date.bottom) <= 1, `the date is at ${JSON.stringify(date)}, the clock at ${JSON.stringify(clock)}`);
 			assert.ok(clock.bottom <= 480.5 && bar.bottom - clock.bottom < 4, `the clock ends at ${clock.bottom}`);
 
 			await page.locator(INPUT).blur();
@@ -172,9 +177,10 @@ test('focusing the input on a desktop hides nothing', async () => {
 });
 
 // da_768vsrv1, vividn, 2026-12-22: «can we make the tab bar curves an S curve, so it goes down reasonably fast after
-// the db selector … so that the button shape seems to match the curve exactly».
+// the db selector … so that the button shape seems to match the curve exactly». da_k6s1nekc, the same day: «let's
+// make the s about twice as steep, let's have only on the bottom too. so the upper curve is just flat».
 for (const width of [375, 390]) {
-	test(`at ${width}: the bar’s curve is flat over the brand and lower at its ends, and each tab is the band between its two lines`, async () => {
+	test(`at ${width}: the bar’s top is flat, its foot flat over the brand and lower at its ends by a short S, and each tab is what is between the two`, async () => {
 		await withApp(async ({ page }) => {
 			await page.locator(`${BAR} .tab`).nth(5).waitFor();
 			const seen = await page.evaluate((BAR) => {
@@ -199,7 +205,11 @@ for (const width of [375, 390]) {
 					return [left + 0.5, left + (right - left) / 4, (left + right) / 2, right - (right - left) / 4, right - 0.5].map((x) => ({ x, tab: shape(tab, x), line: lines(x) }));
 				});
 				const brand = document.querySelector(`${BAR} .brand-block`).getBoundingClientRect();
-				return { tabs, over: [brand.left, (brand.left + brand.right) / 2, brand.right].map(lines), ends: [5, innerWidth - 5].map(lines) };
+				// Where the left S is between a twentieth and all but a twentieth of the way down, of the bar's width.
+				const foot = [...Array(innerWidth / 2 - 8 | 0).keys()].map((k) => [k + 6, lines(k + 6)[1]]);
+				const [low, high] = [foot[0][1], foot.at(-1)[1]];
+				const slope = foot.filter(([, y]) => y < low - (low - high) / 20 && y > high + (low - high) / 20).length / (innerWidth - 8);
+				return { tabs, slope, over: [brand.left, (brand.left + brand.right) / 2, brand.right].map(lines), ends: [5, innerWidth - 5].map(lines) };
 			}, BAR);
 			assert.equal(seen.tabs.length, 6);
 			const off = seen.tabs.flatMap((points, tab) => points.filter((p) => !p.line.every((y, k) => Math.abs(y - p.tab[k]) <= 1)).map((p) => ({ tab, ...p })));
@@ -207,8 +217,65 @@ for (const width of [375, 390]) {
 			for (const k of [0, 1]) {
 				const [left, middle, right] = seen.over.map((l) => l[k]);
 				assert.ok(Math.abs(left - middle) <= 1 && Math.abs(right - middle) <= 1, `not flat over the brand: ${[left, middle, right]}`);
-				for (const end of seen.ends) assert.ok(end[k] > middle + 10, `the bar's end is at ${end[k]}, its middle at ${middle}`);
+				for (const end of seen.ends)
+					assert.ok(k ? end[k] > middle + 10 : Math.abs(end[k] - middle) <= 0.5, `line ${k}: the bar's end is at ${end[k]}, its middle at ${middle}`);
 			}
+			// 0.073 as drawn; twice that before da_k6s1nekc.
+			assert.ok(seen.slope > 0.05 && seen.slope < 0.1, `the S is ${seen.slope} of the bar wide`);
 		}, { ...PHONE, viewport: { width, height: 812 } });
+	});
+}
+
+test('a two-line name stands whole in its place, over the foot', async () => {
+	await withApp(async ({ page }) => {
+		await page.locator(`${BAR} .tab .word`).nth(5).waitFor();
+		const cut = await page.evaluate((BAR) => {
+			const words = [...document.querySelectorAll(`${BAR} .tab .word`)];
+			for (const word of words) word.textContent = 'Morning pages';
+			return words.flatMap((word, tab) => {
+				const range = document.createRange();
+				range.selectNodeContents(word);
+				const rects = [...range.getClientRects()];
+				const corners = rects.flatMap((r) => [[r.left + 1, r.bottom - 1], [r.right - 1, r.bottom - 1]]);
+				const out = corners.filter(([x, y]) => !document.elementsFromPoint(x, y).includes(word.closest('.tab')));
+				return rects.length === 2 && out.length === 0 ? [] : [{ tab, lines: rects.length, out }];
+			});
+		}, BAR);
+		assert.deepEqual(cut, []);
+	}, { ...PHONE, viewport: { width: 375, height: 812 } });
+});
+
+// vividn, 2026-12-22: «make the clock just a little bit bigger. to the left of the clock, show the iso date as
+// another similarly drawn bubble».
+for (const width of [320, 375, 390]) {
+	test(`at ${width}: the ISO date is a bubble left of a bigger clock, both on screen and clear of the input`, async () => {
+		await withApp(async ({ page }) => {
+			await page.evaluate(() => window.datum.bar.setPills([{ id: 'when', text: '-t 09:00', kind: 'time' }]));
+			await page.locator('.prompt-bar .pill').waitFor();
+			const seen = await page.evaluate((BAR) => {
+				const clock = document.querySelector(`${BAR} .stamp`);
+				const date = document.querySelector(`${BAR} .date > span`);
+				const box = (el) => el.getBoundingClientRect().toJSON();
+				const face = (el) => (({ backgroundColor, color, outline, borderRadius, fontFamily }) => ({ backgroundColor, color, outline, borderRadius, fontFamily }))(getComputedStyle(el));
+				const d = new Date();
+				return {
+					reads: date.textContent,
+					today: [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-'),
+					clock: box(clock),
+					date: box(date),
+					faces: [face(date), face(clock)],
+					pill: box(document.querySelector('.prompt-bar .pill')),
+					size: parseFloat(getComputedStyle(clock).fontSize) / parseFloat(getComputedStyle(document.documentElement).fontSize)
+				};
+			}, BAR);
+			const say = JSON.stringify(seen);
+			assert.equal(seen.reads, seen.today);
+			assert.deepEqual(seen.faces[0], seen.faces[1], 'the two bubbles are drawn differently');
+			assert.ok(seen.date.left >= 0 && seen.clock.right <= width, `off the screen: ${say}`);
+			assert.ok(Math.abs(seen.clock.left - seen.date.right - 6) <= 1, `not 6px apart: ${say}`);
+			assert.ok(Math.abs(seen.clock.top + seen.clock.bottom - seen.date.top - seen.date.bottom) <= 1, `not level: ${say}`);
+			assert.ok(seen.size > 1.05, `the clock is ${seen.size}rem`);
+			assert.ok(seen.pill.bottom <= seen.clock.top, `the clock is over the pill: ${say}`);
+		}, { ...PHONE, viewport: { width, height: 700 } });
 	});
 }

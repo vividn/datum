@@ -900,6 +900,7 @@
 		position: relative;
 		flex: none;
 		height: var(--input-height);
+		padding-block-end: var(--clock-room);
 	}
 
 	/* Two big buttons stacked, each half the output section's height, at its
