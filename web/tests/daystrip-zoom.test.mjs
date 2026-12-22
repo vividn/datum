@@ -330,7 +330,8 @@ test('a redraw of the day holding the focus leaves a stack scrolled back where i
 		assert.ok(keyed, 'the mark does not have the keyboard’s focus');
 		const top = () => page.locator('.stack').evaluate((stack) => stack.scrollTop);
 		const pinned = await top();
-		await wheelOverPast(app, -600);
+		// All the way up, however tall the screen leaves the stack.
+		await wheelOverPast(app, -pinned);
 		// Where the scroll rests once what it set off has landed: near the top it asks for the first entry, and its
 		// marker («first entry · …», 25 px) goes in above the reader, moving the stack by its height (`keepPlace`).
 		const marker = page.locator('.stack .first');

@@ -376,4 +376,20 @@
 	.body {
 		overflow-x: auto;
 	}
+
+	/* A phone's height is short: what stands over the table stands closer, so three of its lines show under the
+	   chips' two rows and, below 390px, the source's own line (da_5noh5g11). */
+	@media (max-width: 720px) {
+		.stats {
+			gap: 0.2rem;
+		}
+
+		.chips {
+			row-gap: 0.2rem;
+		}
+
+		.head {
+			line-height: 1;
+		}
+	}
 </style>

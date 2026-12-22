@@ -418,65 +418,67 @@ describe('/stats', () => {
 	// assumed — and then the claim is about what is in view at the top and
 	// about the box being a scroller. Nothing is cut sideways either: the
 	// chips wrap and the share bar is as wide as the box and no wider.
-	test('crowded on a phone: the bar and the head of the table are in view, the rest scrolls', async () => {
-		await withApp(
-			async (app) => {
-				for (let i = 0; i < 12; i++) {
-					const r = await app.run(['start', `f${i}`, '-t', `-${(i + 1) * 7}`]);
-					assert.equal(r.code, 0, r.stderr);
-				}
-				await openStats(app);
-				await expectStats(app, MONTH);
-				// Folded, as a reader on a screen this short keeps it: every
-				// screen opens with the bar's output open (da-mwp4m), and at
-				// 300px that is the room this claim is about.
-				await foldBar(app.page);
+	for (const [width, headRows] of [[390, 2], [375, 3], [320, 3]])
+		test(`crowded on a phone, ${width}px wide: the bar and the head of the table are in view, the rest scrolls`, async () => {
+			await withApp(
+				async (app) => {
+					for (let i = 0; i < 12; i++) {
+						const r = await app.run(['start', `f${i}`, '-t', `-${(i + 1) * 7}`]);
+						assert.equal(r.code, 0, r.stderr);
+					}
+					await openStats(app);
+					await expectStats(app, MONTH);
+					// Folded, as a reader on a screen this short keeps it: every
+					// screen opens with the bar's output open (da-mwp4m), and at
+					// 300px that is the room this claim is about.
+					await foldBar(app.page);
 
-				const fit = await app.page.evaluate(() => {
-					const widget = document.querySelector('section.pane .stats');
-					// What scrolls it: the pane's body, a one-widget tab's widget
-					// being in a pane of its own (da-7nh4l).
-					let box = widget.parentElement;
-					while (box && !['auto', 'scroll'].includes(getComputedStyle(box).overflowY)) box = box.parentElement;
-					const r = (el) => el.getBoundingClientRect();
-					const share = r(widget.querySelector('.share'));
-					const body = r(widget.querySelector('.body'));
-					const view = r(box);
-					const line = parseFloat(getComputedStyle(widget.querySelector('.body')).lineHeight) || 16;
-					return {
-						crowded: box.scrollHeight - box.clientHeight,
-						sideways: box.scrollWidth - box.clientWidth,
-						scrolls: ['auto', 'scroll'].includes(getComputedStyle(box).overflowY),
-						shareIn: share.top >= view.top - 1 && share.bottom <= view.bottom + 1,
-						shareWidth: share.width - view.width,
-						linesOfTable: Math.floor((view.bottom - body.top) / line),
-						since: !!widget.querySelector('.head .tile.since'),
-						headRows: [...widget.querySelectorAll('.head .tile, .head .source')].reduce((rows, el) => {
-							const b = r(el);
-							const row = rows.find((w) => b.top < w.bottom && w.top < b.bottom);
-							if (row) row.bottom = Math.max(row.bottom, b.bottom);
-							else rows.push({ top: b.top, bottom: b.bottom });
-							return rows;
-						}, []).length
-					};
-				});
-				assert.ok(fit.crowded > 0, 'the table fit the pane: this proves nothing');
-				assert.ok(fit.scrolls, 'the crowded pane does not scroll');
-				assert.equal(fit.sideways, 0, 'the widget is cut sideways');
-				assert.ok(fit.shareIn, 'the share bar is not in view at the top');
-				assert.ok(fit.shareWidth <= 1, `the share bar is ${fit.shareWidth}px wider than the pane`);
-				assert.ok(fit.linesOfTable >= 3, `only ${fit.linesOfTable} lines of the table are in view`);
-				// da-rcmwc: the fourth figure rides down onto the source's line,
-				// which a phone has anyway — not onto a line of its own.
-				assert.ok(fit.since, 'no since tile: this proves nothing');
-				assert.ok(fit.headRows <= 2, `the head is ${fit.headRows} lines`);
-				assert.deepEqual(app.errors, []);
-			},
-			// 300px, the 18px the pane's frame takes since a tab of one widget
-			// draws it in a pane of its own (da-7nh4l), and the destination bar
-			// under the input (da_ny50xf4t), 29px taller since da_fnhwvum4: the
-			// claim is the widget's, in the box it is given.
-			{ viewport: { width: 390, height: 402 } }
-		);
-	});
+					const fit = await app.page.evaluate(() => {
+						const widget = document.querySelector('section.pane .stats');
+						// What scrolls it: the pane's body, a one-widget tab's widget
+						// being in a pane of its own (da-7nh4l).
+						let box = widget.parentElement;
+						while (box && !['auto', 'scroll'].includes(getComputedStyle(box).overflowY)) box = box.parentElement;
+						const r = (el) => el.getBoundingClientRect();
+						const share = r(widget.querySelector('.share'));
+						const body = r(widget.querySelector('.body'));
+						const view = r(box);
+						const line = parseFloat(getComputedStyle(widget.querySelector('.body')).lineHeight) || 16;
+						return {
+							crowded: box.scrollHeight - box.clientHeight,
+							sideways: box.scrollWidth - box.clientWidth,
+							scrolls: ['auto', 'scroll'].includes(getComputedStyle(box).overflowY),
+							shareIn: share.top >= view.top - 1 && share.bottom <= view.bottom + 1,
+							shareWidth: share.width - view.width,
+							linesOfTable: Math.floor((view.bottom - body.top) / line),
+							since: !!widget.querySelector('.head .tile.since'),
+							headRows: [...widget.querySelectorAll('.head .tile, .head .source')].reduce((rows, el) => {
+								const b = r(el);
+								const row = rows.find((w) => b.top < w.bottom && w.top < b.bottom);
+								if (row) row.bottom = Math.max(row.bottom, b.bottom);
+								else rows.push({ top: b.top, bottom: b.bottom });
+								return rows;
+							}, []).length
+						};
+					});
+					assert.ok(fit.crowded > 0, 'the table fit the pane: this proves nothing');
+					assert.ok(fit.scrolls, 'the crowded pane does not scroll');
+					assert.equal(fit.sideways, 0, 'the widget is cut sideways');
+					assert.ok(fit.shareIn, 'the share bar is not in view at the top');
+					assert.ok(fit.shareWidth <= 1, `the share bar is ${fit.shareWidth}px wider than the pane`);
+					assert.ok(fit.linesOfTable >= 3, `only ${fit.linesOfTable} lines of the table are in view`);
+					// da-rcmwc: the fourth figure rides down onto the source's line,
+					// which a phone has anyway — not onto a line of its own. Under
+					// 390px the source does not fit beside it and takes a third.
+					assert.ok(fit.since, 'no since tile: this proves nothing');
+					assert.ok(fit.headRows <= headRows, `the head is ${fit.headRows} lines`);
+					assert.deepEqual(app.errors, []);
+				},
+				// 300px, the 18px the pane's frame takes since a tab of one widget
+				// draws it in a pane of its own (da-7nh4l), and the destination bar
+				// under the input (da_ny50xf4t), 29px taller since da_fnhwvum4: the
+				// claim is the widget's, in the box it is given.
+				{ viewport: { width, height: 402 } }
+			);
+		});
 });
