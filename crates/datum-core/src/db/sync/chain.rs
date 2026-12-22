@@ -1031,9 +1031,6 @@ struct Invite {
     redeemer: Option<String>,
 }
 
-/// How [`Db::sync_chain_write`]'s refusal begins.
-const REFUSES: &str = "the sync chain refuses it: ";
-
 /// Membership: the fold of the chain's records.
 #[derive(Debug, Default)]
 pub struct Chain {
@@ -2005,7 +2002,7 @@ impl Db {
             // A joiner's own claim, to a chain it holds none of yet (da-tkbtu).
             let joining = claim && !chain.exists();
             if let Some(why) = chain.rejected.get(&(ep.id, seq)).filter(|_| !joining) {
-                return Err(DatumError::Other(format!("{REFUSES}{why}")));
+                return Err(DatumError::ChainRefused(why.clone()));
             }
             let mut s = ApplySummary::default();
             reconsider(tx, &chain, &mut s)?;

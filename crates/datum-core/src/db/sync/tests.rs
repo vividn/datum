@@ -1259,3 +1259,23 @@ fn edits_valid_alone_and_not_together_end_the_same_in_either_order() {
         b.sync_state_hash(None).unwrap()
     );
 }
+
+/// The chain's refusal of a write is a variant, not a message's prefix
+/// (da_fiqu2r53): its text is what a person read before, and a caller
+/// tells it from a failure by its type.
+#[test]
+fn a_chain_refusal_is_its_own_variant() {
+    let db = Db::open_in_memory().unwrap();
+    let genesis = json!({"type": "genesis", "chain": "c1", "admins": [], "label": "a"});
+    db.sync_chain_write(genesis, true).unwrap();
+    let admit = json!({"type": "admit", "chain": "c1", "endpoint": "x", "label": "x", "via": "none", "secret": "s"});
+    match db.sync_chain_write(admit, true) {
+        Err(e @ DatumError::ChainRefused(_)) => {
+            assert!(
+                e.to_string().starts_with("the sync chain refuses it: "),
+                "{e}"
+            )
+        }
+        other => panic!("{other:?}"),
+    }
+}

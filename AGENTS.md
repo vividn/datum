@@ -1346,6 +1346,9 @@ scratch. Never run a branch build against the default db, yours or anyone's: it 
 Never type a literal invisible, control or non-ASCII space character (no-break space, zero-width space, ESC…):
 write it as an escape. mq-check refuses the literal, and the cannery hard-pauses some.
 
+A caller that tells one error from another matches a `DatumError` variant, never a message's prefix: a wrapper
+that rewords the text turns it into another error with no compiler complaint (`ChainRefused`, da_fiqu2r53).
+
 `json!` and `serde_json::Value` print their keys sorted (no `preserve_order` here): tell a JSON line's kind by
 parsing it and reading a key, never by the text it starts with.
 

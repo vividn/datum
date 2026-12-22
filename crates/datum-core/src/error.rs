@@ -108,6 +108,11 @@ pub enum DatumError {
     #[error("{0}")]
     RowRefused(String),
 
+    /// A record the sync chain's fold rejects, on this copy's own write
+    /// (`Db::sync_chain_write`, da_fiqu2r53): a refusal, not a failure.
+    #[error("the sync chain refuses it: {0}")]
+    ChainRefused(String),
+
     #[error("{0}")]
     Other(String),
 }

@@ -28,7 +28,6 @@
 use chrono::Utc;
 use serde_json::json;
 
-use super::REFUSES;
 use super::{
     approved, ed25519_admin_key, hlc_time, label_problem, record_digest, sign_ed25519, Chain, Op,
     Role,
@@ -143,7 +142,7 @@ impl Db {
         });
         record["sig"] = sign_ed25519(&record, sign).into();
         match self.sync_chain_write(record, true) {
-            Err(DatumError::Other(why)) if why.starts_with(REFUSES) => return Ok(false),
+            Err(DatumError::ChainRefused(_)) => return Ok(false),
             done => done?,
         }
         self.sync_join_clear()?;
