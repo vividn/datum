@@ -1110,7 +1110,7 @@ A plan backs up while a datum.day tab is open: every 15 minutes, hourly, every 6
 ## The settings
 
 - **Track timezone** logs this device's zone to the timezone field, so each day is drawn in the zone you lived it in; pressed again, as **Stop tracking timezone**, it stops.
-- **Wrap tabs when swiping**, on this device: a swipe past the last tab goes to the first, and past the first to the last.`,
+- **Wrap tabs when swiping**, on this device: a swipe past the last tab goes to the first, and past the first to the last; the tab bar's pages go round the same way.`,
 		tour: [
 			{ at: WHOLE, say: "The page's settings, each with a line saying what it does." }
 		],

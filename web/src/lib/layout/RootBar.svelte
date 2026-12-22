@@ -13,8 +13,8 @@
 	Similarly, if something else opens a tab (like docs) it appears here as the 6th button», and later: «maybe
 	leaving the number dynamic based on screen size is a good idea in general»). The tabs are one ordered list, and
 	the bar shows its first `placed` in PAGES (da_3bm7lfg2), `places` a page: on a phone `BAR_TABS`, the third and
-	fourth meeting in the middle; on a wide screen the rail, as many as fit. A sideways swipe on the bar, a dot, or
-	PageUp/PageDown on a tab turns the page. The last page's last place is a SLOT: its «…» opens the chooser of every layout not
+	fourth meeting in the middle; on a wide screen the rail, as many as fit. A sideways swipe on the bar, a dot, a
+	triangle in the margin, or PageUp/PageDown on a tab turns the page, round the ends where `wrapTabs` says. The last page's last place is a SLOT: its «…» opens the chooser of every layout not
 	on the bar, the list's own past it first, and «+ New layout», and a pick replaces it; whatever opens a layout from
 	elsewhere lands there too (`swapIn`, shell.ts). A resize changes only how many show. A bar short of its places
 	draws each place left as the chooser. Where they are too narrow for words, each is its icon alone («drop to just
@@ -75,7 +75,7 @@
 	import { DESTINATIONS, ICONS, SHIPPED, iconOf } from './icons.js';
 	import { labelOf } from './registry.js';
 	import { kitOf, type LayoutListing } from './store.js';
-	import { BAR_TABS, activate, chooseInto, placed, holdsWidget, keepTab, modified, openBlank, previews, resetLayout, resetWidget, save, saveAs, shippedTree, showVersion, syncLayout, synced, taken, versions } from './shell.js';
+	import { BAR_TABS, activate, chooseInto, placed, holdsWidget, keepTab, modified, openBlank, previews, resetLayout, resetWidget, save, saveAs, shippedTree, showVersion, syncLayout, synced, taken, versions, wrapTabs } from './shell.js';
 	import { reorders } from './reorder.js';
 	import { swallowTail } from '#lib/hold.ts';
 	import { addEdge, moveTab, setRootKey, setTall } from './tree.js';
@@ -121,8 +121,9 @@
 	$effect(() => {
 		page = front < onPages ? Math.floor(front / places) : pages - 1;
 	});
-	/** Turn to page `to`, if there is one. */
+	/** Turn to page `to`, if there is one; past an end goes round to the other where tabs wrap (`wrapTabs`). */
 	const turn = (to: number) => {
+		if ($wrapTabs) to = (to + pages) % pages;
 		if (to >= 0 && to < pages && !$editing) page = to;
 	};
 	/** Modify mode is the tabs': the database picker gives them back (da_mrpfl0fl). */
@@ -771,6 +772,15 @@
 				<button type="button" class="dot" class:on={k === page} aria-label="page {k + 1} of {pages}" aria-current={k === page ? 'page' : undefined} disabled={!!$editing} onclick={() => turn(k)}></button>
 			{/each}
 		</div>
+		<!-- A triangle in the margin where there is a page that way (da_a4trxl0z). -->
+		{#each [-1, 1] as by (by)}
+			{#if !$editing && ($wrapTabs || (page + by >= 0 && page + by < pages))}
+				{@const label = by < 0 ? 'previous page of tabs' : 'next page of tabs'}
+				<button type="button" class="turn" class:next={by > 0} aria-label={label} title={label} onclick={() => turn(page + by)}
+					><svg viewBox="0 0 6 10" width="6" height="10" aria-hidden="true"><path d="M6 0L0 5l6 5z" /></svg></button
+				>
+			{/if}
+		{/each}
 	{/if}
 	{/if}
 </nav>
@@ -958,6 +968,47 @@
 
 	.dot.on {
 		background-color: var(--ink);
+	}
+
+	/* THE PAGE ARROWS (da_a4trxl0z), ◂ and its mirror. On a phone each is the room the curve leaves over the outer tab
+	   and the bar's 4px margin beside it, down its whole height, so no tab gives up any of its own; on the rail, which
+	   has no such room, a top corner beside the dots. */
+	.turn {
+		position: absolute;
+		z-index: 2;
+		inset-block: 0;
+		inset-inline-start: 0;
+		inline-size: calc(4px + (100% - 8px) / 6);
+		padding: calc(var(--sag) / 2 - 5px) 6px;
+		clip-path: polygon(0 0, 100% 0, 100% var(--sag), 4px var(--sag), 4px 100%, 0 100%);
+		display: flex;
+		align-items: flex-start;
+		border: 0;
+		background: none;
+		color: var(--muted);
+		cursor: pointer;
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	.turn.next {
+		inset-inline: auto 0;
+		scale: -1 1;
+	}
+
+	.rail .turn {
+		inset-block-end: auto;
+		inline-size: 17px;
+		block-size: 44px;
+		padding: 4px;
+		clip-path: none;
+	}
+
+	.turn:is(:hover, :focus-visible) {
+		color: var(--accent-bright);
+	}
+
+	.turn path {
+		fill: currentColor;
 	}
 
 	/* The tablist holds the tabs and draws nothing: each is a cell of the bar's grid. */
