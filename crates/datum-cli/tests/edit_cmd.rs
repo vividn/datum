@@ -284,24 +284,19 @@ fn opened_field(dir: &Path) -> serde_json::Value {
     opened["field"].clone()
 }
 
-/// da-o995g: a field wins over a hid it only starts, as in `get`, and a
-/// whole hid is still its entry though a field's name starts with it.
-#[test]
-fn a_field_wins_over_a_hid_it_only_starts() {
-    let tmp = tempfile::tempdir().unwrap();
-    // coffee's one live entry, logged again until its hid has a start.
-    let (hid, short) = crate::field_prefix::a_hid_with_a_field_starting(|| {
-        let db = || Db::open(tmp.path().join("e.db").to_str().unwrap()).unwrap();
+/// coffee's one live entry, logged again until its hid has a start a log
+/// keeps as a field's name: `(hid, field)`.
+fn coffee_with_a_field_starting(dir: &Path) -> (String, String) {
+    crate::field_prefix::a_hid_with_a_field_starting(|| {
+        let db = || Db::open(dir.join("e.db").to_str().unwrap()).unwrap();
         if let Ok(old) = db().conn().query_row(
             "SELECT hid FROM entries WHERE field = 'coffee' AND deleted_at IS NULL",
             [],
             |r| r.get::<_, String>(0),
         ) {
-            assert!(run_bin(tmp.path(), &["delete", &old], "").status.success());
+            assert!(run_bin(dir, &["delete", &old], "").status.success());
         }
-        assert!(run_bin(tmp.path(), &["occur", "coffee"], "")
-            .status
-            .success());
+        assert!(run_bin(dir, &["occur", "coffee"], "").status.success());
         db().conn()
             .query_row(
                 "SELECT hid FROM entries WHERE field = 'coffee' AND deleted_at IS NULL",
@@ -309,7 +304,15 @@ fn a_field_wins_over_a_hid_it_only_starts() {
                 |r| r.get(0),
             )
             .unwrap()
-    });
+    })
+}
+
+/// da-o995g: a field wins over a hid it only starts, as in `get`, and a
+/// whole hid is still its entry though a field's name starts with it.
+#[test]
+fn a_field_wins_over_a_hid_it_only_starts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (hid, short) = coffee_with_a_field_starting(tmp.path());
     let short = short.as_str();
     let longer = format!("{hid}x");
     for field in [short, &longer] {
@@ -331,13 +334,10 @@ fn a_field_wins_over_a_hid_it_only_starts() {
 #[test]
 fn update_history_why_and_edit_take_a_fields_newest_entry() {
     let tmp = tempfile::tempdir().unwrap();
-    assert!(run_bin(tmp.path(), &["occur", "coffee"], "")
-        .status
-        .success());
+    let (_, field) = coffee_with_a_field_starting(tmp.path());
+    let field = field.as_str();
     let db = || Db::open(tmp.path().join("e.db").to_str().unwrap()).unwrap();
     let hid_of = |sql: &str| -> String { db().conn().query_row(sql, [], |r| r.get(0)).unwrap() };
-    let hid = hid_of("SELECT hid FROM entries WHERE field = 'coffee'");
-    let field = &hid[..3];
     for t in ["09:00", "11:00"] {
         let out = run_bin(tmp.path(), &["occur", field, "-y", "-t", t], "");
         assert!(out.status.success(), "{out:?}");
