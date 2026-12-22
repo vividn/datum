@@ -178,13 +178,13 @@ vividn, 2026-10-28: «let's have the the previous and following/continuing state
 
 - **`"IGNORED"`** — set by `datum ignore <field>`. Gray bg override (`#888888`), dimmed text.
 - **`true` / `false`** — universal; `true` uses field color, `false` has no styling.
-- **`"TRACKED"`** — set by `datum track <field>`. Not in the original: the word in gray, no chip, the marker of when tracking began.
+- **`"TRACKED"`** — set by `datum attend <field>`, and by `track` on an ignored field. Not in the original: printed `ATTENDED` in gray, no chip, the marker of where an ignoring ends.
 - **Array** — concurrent states; see §5 and §7.
 
 ## 9. Track / ignore command behavior
 
 - `datum ignore <field>` — writes entry with `value = "IGNORED"`
-- `datum track <field>` — the original writes an entry with `value = false` (tracked but stopped); daydumb writes `state = "TRACKED"` for every verb
+- `datum track <field>` — the original writes an entry with `value = false` (tracked but stopped); daydumb writes the spec, and a row, `state = "TRACKED"`, only where it ends an ignoring
 - `datum now` filters: show if most-recent state != `"IGNORED"`
 - `datum now -A` shows all, including ignored
 

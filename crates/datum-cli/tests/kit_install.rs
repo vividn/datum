@@ -71,7 +71,7 @@ fn a_kit_refuses_a_status_as_a_state() {
     };
     for (status, does) in [
         ("IGNORED", "datum ignore mood"),
-        ("TRACKED", "datum track mood"),
+        ("TRACKED", "datum attend mood"),
     ] {
         let db = fresh_db();
         let toml = kit(&format!("{status} = {{}}"));

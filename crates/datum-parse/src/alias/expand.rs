@@ -161,6 +161,7 @@ pub const KNOWN_SUBCOMMANDS: &[&str] = &[
     "why",
     "track",
     "ignore",
+    "attend",
     "finish",
     "grep",
     "check",

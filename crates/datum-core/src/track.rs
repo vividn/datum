@@ -8,15 +8,16 @@
 //! row is the EXPLICIT act: `datum track`, which has no entry of its own
 //! to carry a trailing state and whose row is what un-ignores a field
 //! (ignored-ness is read off the log, da-d08c) — and only for a field
-//! that is IGNORED or has no entries (da-6fvys): any other field gets its
-//! spec and no row. `db v2import` declares the fields it brings with their
+//! that is IGNORED (da_d2hmrs7h): any other field gets its spec and no
+//! row. It is the mirror of an IGNORED row: from here, an absent entry
+//! means it did not happen. `db v2import` declares the fields it brings with their
 //! specs alone (da-r6ofr).
 //!
 //! The row carries that answer in `extra_metadata.track`, which is also
 //! how every reader recognises it: a TRACK row's state is the TRACKED
 //! sentinel (da-5ifp; `false` on a switch or span field before da-6fvys,
 //! indistinguishable from a plain `end`). The marker is what lets `get`
-//! and the write echo print `TRACK●` where they would otherwise print an
+//! and the write echo print `ATTEND●` where they would otherwise print an
 //! action. A TABLE does not (da-ftg8p): a column only a declaration fills
 //! is one row re-laying-out the rows around it.
 
@@ -38,22 +39,21 @@ pub const TRACK_META_KEY: &str = "track";
 pub const NOT_A_DECLARATION_SQL: &str =
     "json_extract(COALESCE(extra_metadata, '{}'), '$.track') IS NULL";
 
-/// The six-character action word a TRACK row renders as: `TRACK` plus one
+/// The action word a TRACK row renders as, `ATTEND` beside `IGNORE`, plus one
 /// glyph naming the kind — a dot for a moment, a bar for on/off, a hatched
 /// square for a change, `¢` for a record and a ruled square for a whole
-/// day. Six characters wide,
-/// like `CREATE`, and each glyph is one display column.
+/// day. Each glyph is one display column.
 pub fn track_action_label(verb: Action) -> &'static str {
     match kind_symbol(verb) {
-        "▬" => "TRACK▬",
-        "▨" => "TRACK▨",
-        "¢" => "TRACK¢",
-        "▤" => "TRACK▤",
-        _ => "TRACK●",
+        "▬" => "ATTEND▬",
+        "▨" => "ATTEND▨",
+        "¢" => "ATTEND¢",
+        "▤" => "ATTEND▤",
+        _ => "ATTEND●",
     }
 }
 
-/// A field kind's glyph: what `TRACK` prints after it, and the symbol a
+/// A field kind's glyph: what `ATTEND` prints after it, and the symbol a
 /// field with none of its own draws (da_2phqitig, vividn, 2026-12-16: «use
 /// the data type symbol rather than always a dot»).
 pub fn kind_symbol(verb: Action) -> &'static str {
@@ -105,9 +105,9 @@ pub fn declared_state(verb: Action) -> JsonValue {
 }
 
 /// The TRACK document for `field` declared with `verb`, at `at`. Its state
-/// is the TRACKED sentinel whatever the verb (da-6fvys): tracking began.
-/// `datum track` writes it only for a field that is IGNORED or has no
-/// entries, so it never ends a running field.
+/// is the TRACKED sentinel whatever the verb (da-6fvys). `datum track` and
+/// `attend` write it only for a field that is IGNORED, so it never ends a
+/// running field.
 pub fn track_entry(field: &str, verb: Action, at: DatumTime, client_id: &str) -> Entry {
     let state = JsonValue::String(TRACKED_STATE_VALUE.to_string());
     let mut entry = Entry::new_legacy(

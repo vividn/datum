@@ -838,7 +838,7 @@ impl Db {
     /// Delete `field`'s spec when nothing live is logged against the field
     /// and the spec is still the bare one its first log wrote (da-elv6d):
     /// a delete of a field's last entry takes the field with it. A spec
-    /// someone shaped ([`FieldSpec::is_bare`] false) or a kit declared
+    /// someone shaped or tracked ([`FieldSpec::is_minted`] false) or a kit declared
     /// stays, a field with no entries. `kind` is the step's own, so an
     /// `undo`'s spec delete is one `redo` steps forward again. Returns the
     /// tombstoned spec row.
@@ -861,7 +861,7 @@ impl Db {
         let Some(data) = row.data.as_ref().filter(|d| d.get(SPEC_KIT_KEY).is_none()) else {
             return Ok(None);
         };
-        if !self.parse_spec(&data.to_string())?.is_bare() {
+        if !self.parse_spec(&data.to_string())?.is_minted() {
             return Ok(None);
         }
         self.soft_delete_entry_as(&row.hid, kind)?;

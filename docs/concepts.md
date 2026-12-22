@@ -64,21 +64,28 @@ One-line summaries of the model:
   not do this" from "I was not logging this", and those are different
   facts about a life. Tracked is the default — every field that has
   been logged or declared is tracked until an ignore says otherwise.
+- **IGNORE and ATTEND** — the pair of rows that mark where a field's
+  absences mean something. `datum ignore` writes the first: from here, an
+  absent entry means I was not recording. `datum attend` writes its mirror:
+  from here, an absent entry means it did not happen. Each is written only
+  where it changes something, so a new field gets neither. The stretches a
+  field is attended are what make "no coffee since Monday" true rather than
+  unknown.
 - **TRACKED and IGNORED** — the two special `state` values. They are
   states a FIELD is in, carried by ordinary rows in the same `state`
   column every other value lands in — not flags on a row, not columns
   of their own. A field is ignored when its newest state-bearing row is
-  `IGNORED`, and the next `moment`/`on`/`change`/`track` on it tracks
+  `IGNORED`, and the next `moment`/`on`/`change`/`attend` on it tracks
   it again; so tracked-ness is read off the entry log
   (`is_ignored_state` in `crates/datum-parse/src/shape.rs`,
   `Db::get_tracked_fields` in `crates/datum-core/src/db/state.rs`),
   which is what `datum fields` filters on, what `datum now` hides
   (`now -A` shows them again), and what `datum db` tallies as
-  `tracked`/`ignored`. `TRACKED` is a different thing wearing the same
-  word: the OFF state `datum track` writes on a field of any field kind,
-  "declared, nothing logged yet", which reads as `false` everywhere but
-  the printed text, where `tail` draws it in gray. It is not what makes
-  a field tracked, and no row carrying it is ever required.
+  `tracked`/`ignored`. `TRACKED` is the stored
+  word of an ATTEND row, and of a field's first log past its end: an OFF
+  state, which reads as `false` everywhere but the printed text, where it
+  is `ATTENDED`, in gray. It is not what makes a field tracked, and no row
+  carrying it is ever required.
 - **FINISHED** — the third status, which `datum finish` writes: the field
   is done for good, an experiment ended, an issue closed. It is terminal.
   A new entry dated after it is refused, naming the FINISH entry; one
@@ -123,7 +130,7 @@ One-line summaries of the model:
 The command `datum track` and the tracked-ness above are not the same
 thing, and it is worth keeping them apart. The COMMAND declares a field:
 it writes the spec that gives the field its field kind, its color and its
-states, and one row saying the declaration happened (`datum help
+states, and no row in the log unless the field was ignored (`datum help
 track`). The STATE is the default every logged field already has. A
 field you never tracked is tracked; a field you tracked and then
 ignored is not. Tracking is a thing you say about a field, ignoring is

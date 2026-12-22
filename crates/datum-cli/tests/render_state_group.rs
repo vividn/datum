@@ -216,8 +216,8 @@ fn block_on_ignored_field_uses_empty_trail_slot() {
     );
 }
 
-/// da-6fvys: `datum track` writes TRACKED whatever the field's verb, and
-/// `tail` draws it as the marker of when tracking began: the word in grey,
+/// da-6fvys: an ATTEND row is TRACKED whatever the field's verb, and
+/// `tail` draws it as the marker of where an ignoring ends: ATTENDED in grey,
 /// with no chip, so it does not read as a state somebody picked. A switch
 /// or span field used to get `false` here, drawn `end`.
 #[test]
@@ -225,15 +225,17 @@ fn a_track_row_is_a_grey_marker_for_every_verb() {
     let db = tmp_db();
     for verb in ["occur", "add", "switch", "start"] {
         let field = format!("f{verb}");
-        run_color(&db, &["track", &field, "--verb", verb]);
+        run_color(&db, &["setup", &field, "--verb", verb]);
+        run_color(&db, &["ignore", &field]);
+        run_color(&db, &["attend", &field]);
         let tail = run_color(&db, &["tail", &field]);
-        let row = tail.lines().nth(1).unwrap_or_default();
+        let row = tail.lines().nth(2).unwrap_or_default();
         assert!(
-            row.contains("\x1b[90mTRACKED\x1b[0m"),
+            row.contains("\x1b[90mATTENDED\x1b[0m"),
             "{verb}: the marker is grey text: {row:?}"
         );
         assert!(
-            !row.contains(&bg_escape("TRACKED")),
+            !row.contains(&bg_escape("ATTENDED")),
             "{verb}: the marker has no chip: {row:?}"
         );
     }
@@ -241,7 +243,7 @@ fn a_track_row_is_a_grey_marker_for_every_verb() {
     // The first real state after it draws as any first state does.
     run_color(&db, &["switch", "fswitch", "happy"]);
     let tail = run_color(&db, &["tail", "fswitch"]);
-    let row = tail.lines().nth(2).unwrap_or_default();
+    let row = tail.lines().nth(3).unwrap_or_default();
     assert_lead_then_state_then_trail_bg(
         row,
         "happy",
@@ -270,11 +272,6 @@ fn the_row_after_a_track_row_comes_from_tracked() {
     };
 
     run_color(&db, &["track", "coffee", "--verb", "occur"]);
-    run_color(&db, &["occur", "coffee"]);
-    let (previous, row) = last("coffee");
-    assert_eq!(previous, "TRACKED", "{row:?}");
-    assert!(row.contains('●') && !row.contains('∅'), "{row:?}");
-
     // `track` un-ignores a field, and the dot after it says so too.
     run_color(&db, &["ignore", "coffee"]);
     run_color(&db, &["track", "coffee"]);
@@ -287,6 +284,7 @@ fn the_row_after_a_track_row_comes_from_tracked() {
         ("mood", "switch", &["switch", "mood", "happy"][..]),
         ("work", "start", &["start", "work"]),
     ] {
+        run_color(&db, &["ignore", field]);
         run_color(&db, &["track", field, "--verb", verb]);
         run_color(&db, log);
         assert_eq!(last(field).0, "TRACKED", "{field}");

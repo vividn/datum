@@ -38,9 +38,8 @@ export const isStatus = (row) => row.state === 'TRACKED' || row.state === 'IGNOR
 export const settled = (page, pane) => page.locator(`${pane} .game[aria-busy="false"]`).waitFor();
 
 /**
- * Each of `fields` as `datum now --json -A` holds it: `IGNORED`, `TRACKED`
- * (active, or tracked and off since a time), or `untracked` (a kit field
- * nothing has tracked yet).
+ * Each of `fields` as `datum now --json -A` holds it: `IGNORED`, or `TRACKED`
+ * (active or off), or `none` where it lists no such field.
  */
 export async function statuses(app, fields) {
 	const { active, tracked_false, ignored } = JSON.parse((await app.run(['now', '--json', '-A'])).stdout);
@@ -48,7 +47,7 @@ export async function statuses(app, fields) {
 	return Object.fromEntries(
 		fields.map((f) => [
 			f,
-			has(ignored, f) ? 'IGNORED' : has(active, f) || tracked_false.some((t) => t.field === f && t.since) ? 'TRACKED' : 'untracked'
+			has(ignored, f) ? 'IGNORED' : has(active, f) || has(tracked_false, f) ? 'TRACKED' : 'none'
 		])
 	);
 }

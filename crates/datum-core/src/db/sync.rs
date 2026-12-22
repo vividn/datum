@@ -1327,14 +1327,14 @@ fn intents(op: &Op) -> BTreeMap<String, Value> {
 }
 
 /// Is `created` — a create's row — the spec a field's first log writes
-/// ([`FieldSpec::is_bare`]) and no kit's? It declares nothing (da-m82n0):
+/// ([`FieldSpec::is_minted`]) and no kit's? It declares nothing (da-m82n0):
 /// what a kit or a person declared for the field applies whichever was
 /// created first, and the two are no conflict.
 fn automatic(created: &Map<String, Value>) -> bool {
     created.get("field").and_then(Value::as_str) == Some(SPEC_FIELD)
         && created.get("data").is_some_and(|d| {
             d.get(SPEC_KIT_KEY).is_none()
-                && serde_json::from_value::<FieldSpec>(d.clone()).is_ok_and(|s| s.is_bare())
+                && serde_json::from_value::<FieldSpec>(d.clone()).is_ok_and(|s| s.is_minted())
         })
 }
 

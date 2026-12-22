@@ -920,7 +920,7 @@ describe('the output is a strip of commands, the newest at the left', () => {
 			await app.submit('get tea');
 			await group('get tea').locator('.doc').first().waitFor();
 			const got = JSON.parse((await page.evaluate(() => window.datum.bar.last().result.stdout)).trim().split('\n').at(-1)).docs;
-			assert.equal(got.at(-1).action, 'TRACK●', 'nothing here tells a get of a TRACK row from its track');
+			assert.equal(got.at(-1).action, 'ATTEND●', 'nothing here tells a get of a TRACK row from its track');
 			assert.equal(await group('get tea').locator('.step').count(), 0, 'a get of a TRACK row has an undo button');
 
 			assert.match(await held(), /TRACKED/);

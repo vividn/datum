@@ -155,7 +155,7 @@ pub(super) const SPEC_FLAGS: &[FlagSpec] = &[
         None,
         "track",
         None,
-        "write the field's TRACK row with its spec",
+        "end the field's ignoring with its spec, where it is ignored",
     ),
     opt(None, "ignore", None, "write an IGNORED row with its spec"),
     opt(

@@ -24,7 +24,9 @@ use datum_core::state::FieldStateRows;
 use datum_core::{
     entry::{Entry, EntryShape},
     field_spec::{FieldSpec, SpecRegistry},
-    shape::{hands_field_back, has_state_badge, is_hidden_state, TRACKED_STATE_VALUE},
+    shape::{
+        hands_field_back, has_state_badge, is_hidden_state, TRACKED_STATE_VALUE, TRACKED_STATE_WORD,
+    },
     time::{DatumTime, Zone},
 };
 use datum_parse::time::{format_human_duration, DurationPrecision};
@@ -846,9 +848,11 @@ fn render_switch_badge(value: Option<&JsonValue>, field: &str, spec: Option<&Fie
         Some(v @ JsonValue::String(s)) if is_hidden_state(v) => {
             paint_bg_fg(Rgb::GREY, Rgb::DARK_GREY, s)
         }
-        // da-6fvys: «tracking began» is a marker, not a state anyone
+        // da-6fvys: the end of an ignoring is a marker, not a state anyone
         // picked, so it gets no chip: the word alone, in grey.
-        Some(JsonValue::String(s)) if s == TRACKED_STATE_VALUE => paint(GREY_FG, s),
+        Some(JsonValue::String(s)) if s == TRACKED_STATE_VALUE => {
+            paint(GREY_FG, TRACKED_STATE_WORD)
+        }
         Some(JsonValue::String(s)) => paint_bg(state_rgb(s, spec), s),
         Some(JsonValue::Object(obj)) => render_structured_chip(obj, spec),
         Some(JsonValue::Array(items)) if items.len() >= 2 => {

@@ -748,6 +748,7 @@ fn a_row_no_log_wrote_records_its_line_and_is_not_replayed() {
     };
     run(&["setup", "town", "--kind", "on"]);
     run(&["finish", "town"]);
+    run(&["ignore", "zz,yy"]);
     run(&["track", "zz", "--kind", "moment"]);
     run(&["setup", "yy", "--kind", "moment", "--track"]);
     run(&["flag", "ff", "odd"]);

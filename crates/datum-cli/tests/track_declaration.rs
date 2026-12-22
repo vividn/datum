@@ -288,7 +288,7 @@ fn the_first_log_undoes_in_one() {
     );
 }
 
-/// `datum track` still writes its TRACK row, and that is not legacy: the
+/// `datum attend` writes a TRACK row, and that is not legacy: the
 /// explicit command has no entry of its own to carry a trailing state,
 /// and the row is what un-ignores a field (ignored-ness is read off the
 /// log, da-d08c).
@@ -298,21 +298,20 @@ fn the_first_log_undoes_in_one() {
 /// same row in `tail` is its state and no action word; both surfaces are
 /// asserted here so neither half can drift alone.
 ///
-/// The action word is still SIX display columns, like `MOMENT` — the
-/// column the CLI aligns by display width has one cell per row, and a
-/// glyph that measured two would push every later cell out of true.
+/// The glyph is ONE display column: one that measured two would push every
+/// later cell out of true.
 #[test]
-fn the_explicit_track_command_still_writes_its_document() {
+fn the_explicit_attend_command_writes_its_document() {
     for (verb, glyph) in [
-        ("occur", "TRACK\u{25cf}"),
-        ("start", "TRACK\u{25ac}"),
-        ("switch", "TRACK\u{25a8}"),
-        ("add", "TRACK\u{a2}"),
+        ("occur", "ATTEND\u{25cf}"),
+        ("start", "ATTEND\u{25ac}"),
+        ("switch", "ATTEND\u{25a8}"),
+        ("add", "ATTEND\u{a2}"),
     ] {
         let env = Env::new();
-        // A spec first, so the `track` is the row alone and `_LAST` is it.
         env.run(&["setup", "coffee", "--verb", verb]);
-        env.run(&["track", "coffee"]);
+        env.run(&["ignore", "coffee"]);
+        env.run(&["attend", "coffee"]);
 
         // The single-document surface names it.
         let got = env.run(&["get", "_LAST"]);
@@ -320,8 +319,8 @@ fn the_explicit_track_command_still_writes_its_document() {
         assert!(header.starts_with(glyph), "{verb}: {header:?}");
         assert_eq!(
             datum_cli::output::visible_width(glyph),
-            6,
-            "{glyph:?} is not six columns"
+            7,
+            "{glyph:?} is not seven columns"
         );
 
         // And the row is really in the log — in the table as its state,
@@ -331,8 +330,7 @@ fn the_explicit_track_command_still_writes_its_document() {
             tail.lines().any(|l| l.contains("coffee")),
             "{verb}: the declaration is not in the log: {tail:?}"
         );
-        // The GLYPH, not the substring: an occur field's declaration sits
-        // in the TRACKED state (da-5ifp), so `tail` says TRACKED in its
+        // The GLYPH, not the substring: `tail` says ATTENDED in the row's
         // state cell — what must be absent is the action WORD and the
         // column it would conjure.
         assert!(
@@ -586,7 +584,7 @@ fn v2import_declares_every_field_it_brings() {
 }
 
 /// `setup --from-json --track` declares a new field whole — the spec, a
-/// glyph and all, and its TRACK row — in one command, which one `undo`
+/// glyph and all, and no row (da_d2hmrs7h) — in one command, which one `undo`
 /// takes back whole (da-2pbvd): the web's new-field Save, which was `track`
 /// and then a `setup` for the glyph, two undos with the field half made.
 /// On a field already tracked it writes the spec and no second row.
@@ -604,13 +602,13 @@ fn spec_set_track_declares_in_one_and_undoes_in_one() {
             .filter(|l| l.contains("coffee"))
             .count()
     };
-    assert_eq!(rows(&env), 1, "the TRACK row is in the log");
+    assert_eq!(rows(&env), 0, "a new field's `--track` wrote a row");
 
     let undone = env.run(&["undo"]);
     assert_eq!(
         undone.lines().filter(|l| l.starts_with("UNDONE ")).count(),
-        2,
-        "one `undo`, the TRACK row and the spec: {undone:?}"
+        1,
+        "one `undo`, the spec: {undone:?}"
     );
     assert!(env
         .run(&["setup", "coffee", "--json"])
@@ -621,14 +619,14 @@ fn spec_set_track_declares_in_one_and_undoes_in_one() {
     env.run(&["setup", "coffee", "--from-json", spec, "--track"]);
     let again = r##"{"verb":"occur","symbol":"☕","description":"cups"}"##;
     env.run(&["setup", "coffee", "--from-json", again, "--track"]);
-    assert_eq!(rows(&env), 1, "a second `--track` wrote a second TRACK row");
+    assert_eq!(rows(&env), 0, "a second `--track` wrote a TRACK row");
     // And `--ignore` likewise: one IGNORED row however often it is said.
     env.run(&["setup", "coffee", "--ignore"]);
     env.run(&["setup", "coffee", "--ignore"]);
     assert_eq!(
         rows(&env),
-        2,
-        "the TRACK row and ONE IGNORED row: a second `--ignore` wrote another"
+        1,
+        "ONE IGNORED row: a second `--ignore` wrote another"
     );
 }
 

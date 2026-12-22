@@ -15,7 +15,7 @@
 use datum_core::{
     entry::Entry,
     field_spec::FieldSpec,
-    shape::{has_state_badge, is_hidden_state, TRACKED_STATE_VALUE},
+    shape::{has_state_badge, is_hidden_state, TRACKED_STATE_VALUE, TRACKED_STATE_WORD},
 };
 use serde_json::Value as JsonValue;
 
@@ -128,7 +128,7 @@ fn truncate_state_body(
             paint_bg_fg(Rgb::GREY, Rgb::DARK_GREY, &right_truncate(s, budget))
         }
         Some(JsonValue::String(s)) if s == TRACKED_STATE_VALUE => {
-            paint(GREY_FG, &right_truncate(s, budget))
+            paint(GREY_FG, &right_truncate(TRACKED_STATE_WORD, budget))
         }
         Some(JsonValue::String(s)) => paint_bg(state_rgb(s, spec), &right_truncate(s, budget)),
         Some(JsonValue::Object(obj)) => {

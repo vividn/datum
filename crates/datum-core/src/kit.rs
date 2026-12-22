@@ -1035,6 +1035,7 @@ impl FieldEntry {
             // A member's choice in this database, between its fields
             // (da-wsvvv): no kit's to ship.
             takes_words: _,
+            declared: _,
         } = spec;
         let PresentationSpec {
             y,

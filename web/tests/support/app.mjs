@@ -1003,20 +1003,15 @@ function app(page, errors, query, clean, internal) {
 
 		/**
 		 * Declare `field` quietly, before the command a test is watching.
-		 * A field's FIRST log writes the TRACK document that declares it
-		 * beside the entry (da-c8mh), so a test about ONE document has to
-		 * say the field already exists.
+		 * A field's FIRST log declares it too, in its `following_state`
+		 * (da-gvcen), so a test about a plain entry has to say the field
+		 * already exists. It writes a spec and no row (da_d2hmrs7h).
 		 */
 		declare: async (field, verb = 'occur') => {
-			// A minute before NOW: the clock is held (da-ydao), and a log that
-			// follows at the same instant would share the declaration's slug.
-			const at = self.clock?.at();
-			if (at !== undefined) await self.clock.set(at - 60_000);
 			const done = await page.evaluate(
 				([f, v]) => window.datum.runQuiet(['track', f, '--verb', v]),
 				[field, verb]
 			);
-			if (at !== undefined) await self.clock.set(at);
 			if (done.code !== 0) throw new Error(`track ${field} --verb ${verb}: ${done.stderr}`);
 		},
 

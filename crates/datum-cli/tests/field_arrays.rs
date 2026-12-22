@@ -157,6 +157,7 @@ fn a_side_that_writes_as_it_runs_is_refused_before_any_side_runs() {
         (&["undo"], "undo"),
         (&["--show", "none", "undo"], "undo"),
         (&["ignore", "ig"], "ignore"),
+        (&["attend", "k"], "attend"),
         (&["track", "t1", "--kind", "moment"], "track"),
         (&["setup", "s1", "--kind", "moment"], "setup"),
         (&["finish", "k"], "finish"),

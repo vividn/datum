@@ -908,7 +908,7 @@ Over it, fields ready to set up, by theme, in a list that scrolls on its own. Ta
 
 Under home & chores, **Install the chores kit** adds chores on a schedule; it says what it installs, and **install** installs it and opens its chores tab.
 
-Under the name it says whether the field is **NOT SET UP**, **TRACKED**, **IGNORED** or **FINISHED**, an on/off or change field its current state, and a button: **stop tracking** takes it off the collect widget (\`ignore F\`), and **start tracking** puts it back (\`track F\`), at once. A finished field (\`datum finish F\`) has neither: it is done for good.
+Under the name it says whether the field is **NOT SET UP**, **TRACKED**, **IGNORED** or **FINISHED**, an on/off or change field its current state, and a button: **stop tracking** takes it off the collect widget (\`ignore F\`), and **start tracking** puts it back (\`track F\`), at once. Each leaves a row in the tail, IGNORED and ATTENDED: between them a gap means you were not recording, and outside them that it did not happen. Setting up a new field leaves none. A finished field (\`datum finish F\`) has neither: it is done for good.
 
 ## Its kind
 

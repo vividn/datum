@@ -656,7 +656,7 @@ export function endArgv(field: string, state: unknown): string[] {
 	return ['off', field, '-L', String(state)];
 }
 
-/** `fields` TRACKED, as a game begins (da-uzyih.4882), in one command (da-klzka); on a field already tracked, nothing is written. */
+/** `fields` TRACKED, as a game begins (da-uzyih.4882), in one command (da-klzka); on a field not ignored, a new one too, no row is written. */
 export function trackArgv(fields: string[]): string[] {
 	return ['track', fields.join(',')];
 }

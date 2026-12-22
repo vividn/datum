@@ -60,6 +60,10 @@ pub const IGNORED_STATE_VALUE: &str = "IGNORED";
 /// text it reads as `false` — see [`is_off_state`].
 pub const TRACKED_STATE_VALUE: &str = "TRACKED";
 
+/// What a table and an echo print for [`TRACKED_STATE_VALUE`], beside
+/// IGNORED (da_d2hmrs7h). The stored word moves to it with da_dk61npfw.
+pub const TRACKED_STATE_WORD: &str = "ATTENDED";
+
 /// The sentinel state `datum finish` writes (da-udkd3): the field is
 /// conclusively done. Terminal: no new entry is dated after it, and it is
 /// hidden as IGNORED is.

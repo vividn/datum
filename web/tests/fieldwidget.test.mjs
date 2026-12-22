@@ -342,7 +342,7 @@ describe('the field widget', () => {
 			assert.equal(shown.description, 'how it feels');
 			assert.deepEqual(shown.state_descriptions, { good: 'a good day' });
 			assert.deepEqual(shown.allowed_states, ['good']);
-			assert.equal((await app.allEntries()).filter((e) => e.field === 'mood').length, 1, 'no TRACK row');
+			assert.equal((await app.allEntries()).filter((e) => e.field === 'mood').length, 0, 'a new field got a row');
 			assert.equal((await app.run(['undo'])).code, 0);
 			assert.match((await app.run(['setup', 'mood', '--json'])).stdout, /No spec defined/, 'one Undo left the spec');
 			assert.deepEqual(await app.allEntries(), [], 'one Undo left a row');
@@ -952,8 +952,6 @@ describe('the field widget', () => {
 			const { page } = app;
 			await app.run(['track', 'mood', '--verb', 'switch', '--add-state', 'good']);
 			await app.run(['track', 'tea', '--verb', 'occur']);
-			// Not at the TRACK row's instant, whose slug it would share.
-			await app.clock.forward(60_000);
 			await app.run(['switch', 'mood', 'good']);
 			await app.clock.forward(60_000);
 			await app.run(['switch', 'mood', 'bad']);
@@ -982,11 +980,11 @@ describe('the field widget', () => {
 			assert.equal(await ask.locator('input').inputValue(), 'spec');
 			await ask.locator('input').fill('feeling');
 			await ask.locator('button[value]').click();
-			// The dry run's counts — the two switches and the TRACK row — and nothing moved yet.
+			// The dry run's counts — the two switches — and nothing moved yet.
 			const confirm = page.locator('dialog.confirm');
 			await confirm.waitFor();
 			const counted = await confirm.locator('p').innerText();
-			for (const fact of [/\bmood\b/, /\bfeeling\b/, /\b3\b/]) assert.match(counted, fact);
+			for (const fact of [/\bmood\b/, /\bfeeling\b/, /\b2\b/]) assert.match(counted, fact);
 			assert.equal((await app.entries()).filter((e) => e.field === 'mood').length, 2);
 			await confirm.locator('button[value="rename"]').click();
 

@@ -8,10 +8,10 @@
 // has a spec, what saving the edited one runs (da-ci85o).
 //
 // The GLYPHS are the CLI's, not the web's: `track_action_label` in
-// crates/datum-core/src/track.rs paints `TRACK●`/`▬`/`▨`/`¢`/`▤` beside the
-// declaration on every surface that has an action column, so a pictogram
-// here that drifted from it would teach the wrong shape for the row the
-// press is about to write. `tests/track.test.mjs` runs all five through
+// crates/datum-core/src/track.rs paints `ATTEND●`/`▬`/`▨`/`¢`/`▤` beside the row
+// that ends a field's ignoring on every surface that has an action column, so a pictogram
+// here that drifted from it would teach the wrong shape for the field's
+// rows. `tests/track.test.mjs` runs all five through
 // the real CLI and holds this table to what it renders.
 //
 // Pure, and away from the markup as `fields.ts` is: node loads this file
@@ -28,7 +28,7 @@ export type Verb = 'occur' | 'start' | 'switch' | 'add' | 'allday';
 /** One of the five, as the modal draws it. */
 export interface VerbChoice {
 	verb: Verb;
-	/** The glyph the CLI prints after `TRACK` for a field declared this way. */
+	/** The glyph the CLI prints after `ATTEND` for a field declared this way. */
 	glyph: string;
 	/** The kind's name, the glossary's (AGENTS.md), the one a newcomer chooses by (da-fu29p), shared with the tutorial's games and docs/basics.md. */
 	what: string;
@@ -120,9 +120,9 @@ export interface Premade {
 export const chosen = (example: Example, choice?: string): Example =>
 	choice && example.choices?.[choice] ? { ...example, ...example.choices[choice] } : example;
 
-/** The action word `tail` prints for a field declared with `verb`. */
+/** The action word the CLI prints for the row that ends the ignoring of a field declared with `verb`. */
 export const trackLabel = (verb: Verb): string =>
-	`TRACK${VERBS.find((v) => v.verb === verb)?.glyph ?? ''}`;
+	`ATTEND${VERBS.find((v) => v.verb === verb)?.glyph ?? ''}`;
 
 /** One state row of the setup form: a state, its colour, what it means and its glyph (empty for none). */
 export interface StateRow {

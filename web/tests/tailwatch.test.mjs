@@ -875,8 +875,7 @@ describe('a write', () => {
 			await page.locator('section.pane[data-title="tail"] tbody tr.start').waitFor();
 			assert.deepEqual((await geometry(page)).start, [seedHid(0)]);
 
-			// A day before the first seed, typed while at the top. The
-			// field is declared first so the write is one row (da-c8mh).
+			// A day before the first seed, typed while at the top.
 			await app.declare('tea');
 			await app.submit('occur tea -d 2026-09-09');
 			await app.idle();
@@ -886,7 +885,7 @@ describe('a write', () => {
 			assert.equal(g1.start.length, 0, 'the old first row is still marked as the start after a write');
 
 			await wheelUp(page);
-			await waitRows(page, '===', 22);
+			await waitRows(page, '===', 21);
 			const g2 = await geometry(page);
 			assert.equal(g2.hids[0], tea.hid, 'the backdated row is not first');
 			await wheelUp(page);
@@ -978,15 +977,12 @@ describe('a write', () => {
 				async (app) => {
 					const { page } = app;
 					await seed(app, 30);
-					// A declaration already in the listing, so the `action`
-					// column (da-c8mh) is there before the write and the count
-					// does not move when the write brings one of its own.
 					await app.declare('coffee');
 					await app.reload();
 					await atRest(page);
 					const g0 = await geometry(page);
-					assertFits(g0, 'at rest', 31);
-					const seeds = g0.shown.slice(0, -1);
+					assertFits(g0, 'at rest', 30);
+					const seeds = g0.shown;
 					assert.deepEqual(
 						seeds,
 						seeds.map((_, i) => seedHid(30 - seeds.length + i)),
@@ -1010,10 +1006,10 @@ describe('a write', () => {
 					);
 					await app.idle();
 					// The page above lands after the screen is painted, a task of rows at a time (da-9f6ob).
-					const g1 = await until(() => geometry(page), (g) => g.hids.length >= Math.min(32, g.n + pageOf(g.n)));
+					const g1 = await until(() => geometry(page), (g) => g.hids.length >= Math.min(31, g.n + pageOf(g.n)));
 					assert.equal(g1.shown.length, g0.shown.length, 'the count changed with the write');
 					assert.deepEqual(g1.shown.slice(0, -1), g0.shown.slice(1), 'the screen is not the newest page');
-					assertFits(g1, 'after the write', 32);
+					assertFits(g1, 'after the write', 31);
 					assert.equal(await marker(page).count(), 0, '`now ↓` for a row that is on screen');
 					assert.equal(await page.evaluate(() => window.__markerAtScroll), 0, '`now ↓` stood until a scroll the pane made itself');
 

@@ -1,4 +1,5 @@
-//! `track` and `ignore` echo the row they write as any log does (da-te4id).
+//! `attend` (`track` too) and `ignore` echo the row they write as any log
+//! does (da-te4id), a pair: ATTEND and IGNORE (da_d2hmrs7h).
 //! vividn, 2026-10-31: «they should instead use the standard render pipeline
 //! with the ACTION verb (IGNORE) and (TRACK<Symbol>) as well as showing the
 //! state change into IGNORED or TRACKED».
@@ -60,10 +61,10 @@ fn each_echoes_its_action_and_state_on_an_occur_and_a_stateful_field() {
     run(&db, "", &["track", "jot", "--verb", "add"]);
 
     for (field, track) in [
-        ("tea", "TRACK●"),
-        ("mood", "TRACK▨"),
-        ("nap", "TRACK▬"),
-        ("jot", "TRACK¢"),
+        ("tea", "ATTEND●"),
+        ("mood", "ATTEND▨"),
+        ("nap", "ATTEND▬"),
+        ("jot", "ATTEND¢"),
     ] {
         says(
             &run(&db, "", &["ignore", field]),
@@ -71,9 +72,9 @@ fn each_echoes_its_action_and_state_on_an_occur_and_a_stateful_field() {
             field,
             "IGNORED",
         );
-        says(&run(&db, "", &["track", field]), track, field, "TRACKED");
-        // Each six columns, as MOMENT.
-        assert_eq!(track.chars().count(), 6);
+        says(&run(&db, "", &["attend", field]), track, field, "ATTENDED");
+        run(&db, "", &["ignore", field]);
+        says(&run(&db, "", &["track", field]), track, field, "ATTENDED");
     }
 }
 
@@ -92,6 +93,7 @@ fn already_tracked_or_ignored_writes_nothing_and_says_no_change() {
     let doc: Value = serde_json::from_str(&run(&db, "json", &["track", "mood"])).unwrap();
     assert_eq!(doc["docs"][0]["action"], "NODIFF");
     assert_eq!(doc["docs"][0]["state"], "happy");
+    assert_eq!(run(&db, "", &["attend", "mood"]), "no change\n");
     assert_eq!(count(), before);
 
     run(&db, "", &["ignore", "mood"]);
@@ -131,16 +133,23 @@ fn json_carries_action_shape_and_the_state_left() {
 
     let doc: Value = serde_json::from_str(&run(&db, "json", &["track", "mood"])).unwrap();
     let doc = &doc["docs"][0];
-    assert_eq!(doc["action"], "TRACK▨");
+    assert_eq!(doc["action"], "ATTEND▨");
     assert_eq!(doc["shape"], "CHANGE");
     assert_eq!(doc["state"], "TRACKED");
 }
 
-/// A declaration writes two rows, the spec and the status, and echoes both.
+/// A declaration that ends an ignoring writes two rows, the spec and the
+/// status, and echoes both; of a new field, the spec alone.
 #[test]
 fn a_declaration_echoes_the_spec_then_the_row() {
     let dir = TempDir::new().unwrap();
     let db = dir.path().join("t.db");
+    let out = run(&db, "", &["track", "new", "--verb", "occur"]);
+    assert!(
+        out.starts_with("MOMENT ") && !out.contains("ATTEND"),
+        "{out}"
+    );
+    run(&db, "", &["ignore", "tea,nap"]);
     let doc: Value =
         serde_json::from_str(&run(&db, "json", &["track", "tea", "--verb", "occur"])).unwrap();
     let actions: Vec<&str> = doc["docs"]
@@ -149,7 +158,7 @@ fn a_declaration_echoes_the_spec_then_the_row() {
         .iter()
         .map(|d| d["action"].as_str().unwrap())
         .collect();
-    assert_eq!(actions, ["MOMENT", "TRACK●"]);
+    assert_eq!(actions, ["MOMENT", "ATTEND●"]);
     let created: Vec<bool> = doc["docs"]
         .as_array()
         .unwrap()
@@ -160,7 +169,7 @@ fn a_declaration_echoes_the_spec_then_the_row() {
 
     let out = run(&db, "", &["track", "nap", "--verb", "start"]);
     let last_two = out.lines().rev().take(2).collect::<Vec<_>>();
-    assert!(last_two[1].starts_with("TRACK▬ "), "{out}");
-    assert!(last_two[0].contains("TRACKED"), "{out}");
+    assert!(last_two[1].starts_with("ATTEND▬ "), "{out}");
+    assert!(last_two[0].contains("ATTENDED"), "{out}");
     assert!(out.starts_with("MOMENT "), "{out}");
 }

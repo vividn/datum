@@ -78,7 +78,7 @@ describe('a field with a required key', () => {
 			await chip(page, 'shift').click();
 			await lineIs(page, 'on shift ');
 
-			// Not backdated: `track` wrote its TRACKED marker now, which would end it.
+			// At an instant of its own.
 			await app.clock.forward(60_000);
 			await type(page, 'on shift project=a');
 			await app.pressWidget('shift', 'off');

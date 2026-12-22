@@ -156,19 +156,19 @@ describe('the wasi CLI', () => {
 		test(`an entry the CLI stamps itself carries its zone's offset, in ${when}`, async () => {
 			await withApp(
 				async (app) => {
+					assert.equal((await app.run(['ignore', 'x', '-y'])).code, 0);
 					assert.equal((await app.run(['track', 'x', '--verb', 'occur'])).code, 0);
 					assert.equal((await app.run(['ignore', 'y'])).code, 0);
 					const check = await app.run(['check']);
 					assert.doesNotMatch(plain(check.stdout), /tz_offset_mismatch|ERROR/, check.stdout);
-					// `allEntries`: `track` writes only a declaration (da-c8mh),
-					// which is the very row this test is about.
+					// `allEntries`: the status rows are the very rows this test is about.
 					const stored = (await app.allEntries())
 						.filter(({ field }) => field !== 'spec')
 						.map(({ field, at: t }) => [field, Date.parse(t.utc), t.offset_minutes, t.timezone])
 						.sort();
 					assert.deepEqual(
 						stored,
-						['x', 'y'].map((field) => [field, ms, offset, 'Europe/Berlin'])
+						[['x', ms - 86_400_000], ['x', ms], ['y', ms]].map(([field, at]) => [field, at, offset, 'Europe/Berlin'])
 					);
 				},
 				{ clock: ms, timezone: 'Europe/Berlin' }

@@ -1100,6 +1100,9 @@ On a PR, the last step of `CI (cargo)` and of `CI (web)` runs the tests the PR a
 (`scripts/fail-before.sh`, da_flrfm50p), and the verdict job edits one PR comment naming each that passes there: a
 report, never a red, since a correct PR can add a test that passes before it.
 
+Behind a script's `&`, run datum-cli's tests as `env --default-signal=INT cargo test …`: the shell has such a job ignore SIGINT,
+and `script_cmd`'s Ctrl-C test then waits for good.
+
 A datum-cli test spawns the binary through `common::datum()`, never a bare `Command::new`: it sets a scratch HOME,
 one per test, and unsets DATUM_DB and the other dirs that would reach the runner's own files
 (`every_spawn_has_a_scratch_home`, da_3gbkx9tn).

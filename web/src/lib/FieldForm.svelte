@@ -6,9 +6,9 @@
 
 	A field cannot be born without a kind (da-c8mh), and the five pictograms
 	are the whole of that question. The glyphs are the CLI's own (`VERBS` in
-	#lib/track.ts, `track_action_label` in datum-core): the row this form
-	is about to write will print `TRACK●` in every action column there is,
-	so what a person presses here is the shape they will meet again. Each is
+	#lib/track.ts, `track_action_label` in datum-core): the row that
+	ends the field's ignoring prints `ATTEND●`, so what a person presses
+	here is the shape they will meet again. Each is
 	named as the tutorial's games name it (`VERBS`, docs/basics.md) —
 	moment, on/off, change, record, all day — the field kinds of the glossary (AGENTS.md) — with a line of what it is beside it.
 

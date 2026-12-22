@@ -127,7 +127,6 @@ describe('the first field\'s tour', () => {
 
 				const rows = async () => JSON.parse((await app.run(['tail', 'coffee', '--json'])).stdout).rows.length;
 				const saved = await rows();
-				// A minute on: at the held instant the moment is the TRACKED row's slug.
 				await app.clock.forward(60_000);
 				await page.locator(button).click();
 				if (does === 'opens') await page.locator('[data-widget="widgetbar"] [data-open-field="coffee"]').waitFor();

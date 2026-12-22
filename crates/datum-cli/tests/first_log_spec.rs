@@ -166,3 +166,30 @@ fn a_revived_pair_leaves_the_spec_out_of_last() {
         assert_eq!(logged_entries(&db, "x")[0].data.as_ref().unwrap()["n"], 1);
     }
 }
+
+/// da_d2hmrs7h: a spec `track` declared stays when the field's entries go, by
+/// `del` or `undo`, and through a `--from-json` that leaves the key out; one
+/// a first log minted goes with them.
+#[test]
+fn a_tracked_field_survives_its_last_entry() {
+    for line in [
+        &["track", "x", "--kind", "moment"][..],
+        &["setup", "x", "--kind", "moment", "--track"],
+    ] {
+        let db = fresh_db();
+        run_cli(line, &db).unwrap();
+        run_cli(&["setup", "x", "--from-json", r#"{"verb":"occur"}"#], &db).unwrap();
+        for back in [&["del", "x:_"][..], &["undo"]] {
+            run_cli(&["occur", "x"], &db).unwrap();
+            run_cli(back, &db).unwrap();
+            assert!(db.entries_for_field("x", None).unwrap().is_empty());
+            assert!(db.load_spec("x").unwrap().is_some(), "{line:?} {back:?}");
+            assert!(listed(&db, "x"), "{line:?} {back:?}");
+        }
+    }
+    let db = fresh_db();
+    run_cli(&["occur", "x"], &db).unwrap();
+    run_cli(&["del", "x:_"], &db).unwrap();
+    assert!(db.load_spec("x").unwrap().is_none());
+    assert!(!listed(&db, "x"));
+}

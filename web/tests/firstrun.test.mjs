@@ -42,7 +42,9 @@ test('a never-visited phone: Start tracking, a field named and tracked, the tour
 		// 3. A moment, and start tracking: water is tracked.
 		await page.locator(`${FIELD_FORM} [data-verb="occur"]`).tap();
 		await setupCommand(page);
-		const tracked = await until(rows, (r) => r.some((row) => row.state === 'TRACKED'));
+		const spec = async () => (await app.run(['setup', 'water', '--json'])).stdout;
+		await until(spec, (s) => s.includes('"verb"'));
+		assert.deepEqual(await rows(), [], 'setting a field up logged a row');
 
 		// 4. The tour takes every tap until it ends: its button, until it is gone.
 		const tour = page.locator('.tour');
@@ -56,17 +58,11 @@ test('a never-visited phone: Start tracking, a field named and tracked, the tour
 		}
 		assert.ok(stops > 0, 'no tour stood after the first field');
 		assert.equal(await tour.count(), 0);
-		assert.deepEqual(await rows(), tracked, 'the tour logged something');
+		assert.deepEqual(await rows(), [], 'the tour logged something');
 
-		// 5. One tap on the chip logs it, and the entry is SHOWN: its row in the tail pane on screen. The clock is
-		// held, so it moves on as a person's would (4 s on datum.day, 11-18): at TRACKED's own instant the tap
-		// would be the same entry.
-		await app.clock.forward(4000);
+		// 5. One tap on the chip logs it, and the entry is SHOWN: its row in the tail pane on screen.
 		await page.locator('[data-field="water"][data-act="run"]:visible').tap();
-		const [logged] = await until(
-			async () => (await rows()).filter((row) => !tracked.some((t) => t.hid === row.hid)),
-			(fresh) => fresh.length === 1
-		);
+		const [logged] = await until(rows, (fresh) => fresh.length === 1);
 		const row = page.locator(`section.pane[data-title="tail"] tbody tr[data-hid="${logged.hid}"]`);
 		await row.waitFor(); // visible, not only in the DOM
 		assert.deepEqual(app.errors, []);

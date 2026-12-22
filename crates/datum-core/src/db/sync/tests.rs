@@ -15,8 +15,9 @@ use super::*;
 fn the_fold_rule_is_fingerprinted() {
     const RECORDED: (u32, &str) = (
         9,
-        // da_9p5pq5yl: no row folds otherwise; the chain admits sessions (§4.2).
-        "e0d02fc1e2b477cab861d30dfee58bcd8b00ed6bf29e17b63e0bf51d8d0ac7eb",
+        // da_d2hmrs7h: no row folds otherwise; a spec with `declared` was not
+        // bare to the datums before it either, as a key they do not know.
+        "f232c12ef36b80f5e0d119c6e10f074bed8d54b329e13ad7c12e394cc7e6129f",
     );
     const ITEMS: &[&str] = &[
         "fn fold_into",

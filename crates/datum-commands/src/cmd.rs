@@ -621,7 +621,8 @@ fn dispatch_inner(mut cli: Cli, db: &Db) -> Result<()> {
         Command::Conflicts(sub) => commands::conflicts::conflicts(sub, db),
         Command::Debug(sub) => commands::debug::debug(sub, db),
         // One handler: `args` says which status (`track` or `ignore` set).
-        Command::Track(args) | Command::Ignore(args) => commands::track::status(*args, db),
+        Command::Track(args) | Command::Ignore(args) => commands::track::status(*args, false, db),
+        Command::Attend(args) => commands::track::status(*args, true, db),
         Command::Finish(args) => commands::track::finish(*args, db),
         Command::Meta(sub) => commands::meta::meta(sub, db),
         Command::Flag(args) => commands::flag::flag(args, db),
@@ -874,7 +875,7 @@ mod tests {
             "happy=00ff00",
         ]);
 
-        // da-2sr: track wrote the TRACK row and a spec for the colors. The
+        // da_d2hmrs7h: track wrote a spec for the colors and no row. The
         // derived projection sees mood as tracked.
         let tracked = db.get_tracked_fields(chrono::Utc::now()).unwrap();
         let mood = tracked.iter().find(|f| f.field == "mood").unwrap();
@@ -890,8 +891,8 @@ mod tests {
         );
 
         advance_time("1m");
-        // Ignore writes a switch IGNORED entry — supersedes the prior
-        // track switch — and leaves the spec (and its color) alone.
+        // Ignore writes a switch IGNORED entry — the field's
+        // first row — and leaves the spec (and its color) alone.
         run(&["ignore", "mood"]);
         let tracked2 = db.get_tracked_fields(chrono::Utc::now()).unwrap();
         let mood2 = tracked2.iter().find(|f| f.field == "mood").unwrap();

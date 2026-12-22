@@ -61,8 +61,7 @@ describe('window.datum.run — the loud door', () => {
 	test('through the mounted CLI widget: the pane shows the row, the bar receipts the hid, the scrollback echoes it', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
-			// The field exists first, so the bar receipts one document: a
-			// field's first log draws its TRACK declaration too (da-c8mh).
+			// The field exists first, so its first log declares nothing (da-gvcen).
 			await app.declare('coffee');
 			await markNoReload(page);
 			const scrolled = (await app.echoes()).length;
@@ -86,8 +85,7 @@ describe('window.datum.run — the loud door', () => {
 			const { rows } = await app.tailRows();
 			assert.equal(word, 'MOMENT');
 			assert.equal(await receipt(page).locator('.action').getAttribute('title'), 'MOMENT');
-			// The declaration `declare` wrote, and the entry under it.
-			assert.equal(rows.length, 2);
+			assert.equal(rows.length, 1);
 			assert.ok(
 				hid.length >= 4 && rows.at(-1).hid.startsWith(hid),
 				`the receipt's ${hid} is not the row's ${rows.at(-1).hid}`
@@ -157,11 +155,9 @@ describe('window.datum.runQuiet — the exception', () => {
 			// Stored — `tail --json` is the CLI answering about the database,
 			// not the screen.
 			const { rows } = await app.tailRows();
-			// The entry, and the TRACK document declaring its field ahead of
-			// the test's own quiet run (da-c8mh).
 			assert.deepEqual(
 				rows.map((row) => row.field),
-				['tea', 'tea']
+				['tea']
 			);
 
 			// And nothing moved. `idle` first: a refresh, had one been coming,

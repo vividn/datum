@@ -302,7 +302,7 @@ describe('a first visit', () => {
 			assert.deepEqual([spec.labels, spec.keys, spec.y, spec.symbol_scale], [kg.labels, kg.spec.keys, kg.spec.y, kg.spec.symbol_scale]);
 			const listed = JSON.parse((await app.run(['fields', '--json'])).stdout);
 			assert.equal(listed.find((f) => f.field === 'weight')?.ignored, false, 'weight is not tracked');
-			// One command: one undo takes back the spec and its TRACK row together.
+			// One command: one undo takes back the whole set up.
 			assert.equal((await app.run(['undo'])).code, 0);
 			assert.deepEqual(await app.allEntries(), []);
 			assert.deepEqual(app.errors, []);

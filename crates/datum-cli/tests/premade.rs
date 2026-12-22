@@ -9,13 +9,17 @@ use datum_core::db::Db;
 use datum_core::test_util::fresh_db;
 use serde_json::Value;
 
-/// `spec` saved as setup saves one, then read back as `setup F --json` prints it.
+/// `spec` saved as setup saves one, then read back as `setup F --json` prints
+/// it, but for the `declared` that `--track` adds.
 fn saved(db: &Db, spec: &Value) -> Value {
     let field = spec["field"].as_str().unwrap();
     let json = serde_json::to_string(spec).unwrap();
     run_cli(&["setup", field, "--from-json", &json, "--track"], db)
         .unwrap_or_else(|e| panic!("{field}: {e:#}"));
-    serde_json::to_value(spec_json(&db.load_spec(field).unwrap().unwrap())).unwrap()
+    let mut spec = db.load_spec(field).unwrap().unwrap();
+    assert!(spec.declared, "{field}");
+    spec.declared = false;
+    serde_json::to_value(spec_json(&spec)).unwrap()
 }
 
 #[test]

@@ -334,8 +334,7 @@ pub(crate) fn extract_with_context_at(
 ) -> Extracted {
     let spec = registry.and_then(|r| r.fields.get(&entry.field));
     // da-c8mh: a TRACK document says what a field IS, so it names itself
-    // in the action slot — `TRACK●`/`▬`/`▨`/`¢`, six columns like
-    // `CREATE` — on the single-document surfaces that have one: the write
+    // in the action slot — `ATTEND●`/`▬`/`▨`/`¢` — on the single-document surfaces that have one: the write
     // echo and `get`. Only where the word would otherwise say "a write
     // landed" or "this row is already here" — a DELETE of a TRACK row is
     // still a DELETE, and saying so is the whole value of that slot.
@@ -719,7 +718,7 @@ pub fn action_lines_at(
         info_segments,
         changes: None,
         undid: None,
-        // Where the word is the shape: a TRACK row names itself (`TRACK●`).
+        // Where the word is the shape: a TRACK row names itself (`ATTEND●`).
         created: action == Outcome::Create
             && !held()
             && datum_core::track::track_verb(entry).is_none(),

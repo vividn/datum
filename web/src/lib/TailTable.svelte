@@ -693,7 +693,7 @@
 	 * the row count made the count chase its own width (n rows show it, it
 	 * takes six characters from the state column, the rows wrap taller,
 	 * fewer fit, it leaves, round again). The declaration still reads as
-	 * itself: its state cell is `TRACKED`.
+	 * itself: its state cell is `ATTENDED`.
 	 */
 	function adopt(columns: TailColumn[], replace: boolean): void {
 		if (replace) {

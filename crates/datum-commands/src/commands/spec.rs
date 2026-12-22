@@ -189,6 +189,10 @@ pub(crate) fn merged(args: &SpecSetArgs, db: &Db, warn: &dyn Fn(String)) -> Resu
     if let Some(v) = &args.verb {
         spec.verb = crate::commands::track::parse_verb(v)?;
     }
+    // Set as `--track` creates the spec, and kept by a `--from-json` that replaces it.
+    spec.declared |= db
+        .load_spec(&args.field)?
+        .map_or(args.track, |old| old.declared);
     if args.from_json.is_some() {
         for state in spec.allowed_states.iter().flatten() {
             check_state_name(&spec.field, state)?;
@@ -477,16 +481,14 @@ fn spec_set(args: SpecSetArgs, db: &Db) -> Result<()> {
 
     // da-2pbvd: `--track` / `--ignore` write the field's status with its
     // spec, in its transaction — one command, one undo — and only where the
-    // status changes: `track`'s TRACK row by `track`'s rule, an IGNORED row
-    // for a field not ignored already. The two tests differ on purpose: by
-    // `begins_tracking` (da-6fvys) a running or ended field gets no TRACK
-    // row either, its state being left alone.
+    // status changes: a TRACK row for a field that is ignored, an IGNORED
+    // row for one that is not (da_d2hmrs7h).
     anyhow::ensure!(
         !(args.track && args.ignore),
         "--track and --ignore: give one"
     );
     let now = super::track::status_time(&args.time)?;
-    let mut status = if args.track && super::track::begins_tracking(db, &spec.field, &now)? {
+    let mut status = if args.track && super::track::ends_ignoring(db, &spec.field, &now)? {
         Some(track_entry(&spec.field, spec.verb, now, &client_id()?))
     } else if args.ignore
         && !db
@@ -645,7 +647,7 @@ pub(crate) fn add_slots(spec: &mut FieldSpec, keys: &[String], id: bool) {
 pub(crate) fn check_state_name(field: &str, name: &str) -> Result<()> {
     let does = match name {
         IGNORED_STATE_VALUE => "ignore",
-        TRACKED_STATE_VALUE => "track",
+        TRACKED_STATE_VALUE => "attend",
         datum_core::shape::FINISHED_STATE_VALUE => "finish",
         _ => return Ok(()),
     };
@@ -1267,7 +1269,7 @@ mod tests {
         assert_eq!(spec.color, Some(resolve("green", "mood").unwrap()));
         let states = spec.allowed_states.as_ref().unwrap();
         assert!(states.contains(&"happy".to_string()) && states.contains(&"sad".to_string()));
-        // da-2sr, da-2pbvd: --track on `setup` writes the TRACK row; the
+        // da-2sr, da-2pbvd: --track on `setup` leaves the field tracked; the
         // spec itself carries no tracked/ignored bits.
         let mood_tracked = db.get_tracked_fields(chrono::Utc::now()).unwrap();
         let mood_row = mood_tracked.iter().find(|f| f.field == "mood").unwrap();

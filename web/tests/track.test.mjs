@@ -9,11 +9,10 @@
 //
 // The claim that rots if nobody watches it is the first one: the five
 // glyphs are the CLI's, not the web's. `track_action_label` in
-// crates/datum-core/src/track.rs paints `TRACK●`/`▬`/`▨`/`¢`/`▤` where a
+// crates/datum-core/src/track.rs paints `ATTEND●`/`▬`/`▨`/`¢`/`▤` where a
 // SINGLE document names itself — the write echo and `get` — so a pictogram
-// here that drifted from it would teach the wrong shape for the row the
-// press is about to write. The test below declares one field per verb
-// through the real CLI and reads the glyph back out of `get --show json`.
+// here that drifted from it would teach the wrong shape for the field's
+// rows. The test below ends one field's ignoring per verb through the real CLI and reads the glyph back out of `get --show json`.
 // Not out of `tail`: a table names no action at all (da-ftg8p), because a
 // column only a declaration fills re-lays-out every row around it.
 
@@ -33,13 +32,13 @@ import {
 const PHONE = { width: 320, height: 480 };
 
 /**
- * The action word the CLI prints for the document that declared `field` —
+ * The action word the CLI prints for `field`'s newest document —
  * read off `get --show json`, the surface a single document names itself
  * on. A table has no action column (da-ftg8p).
  */
 async function actionWord(app, field) {
 	const { stdout } = await app.run(['get', field, '--show', 'json']);
-	return stripAnsi(JSON.parse(stdout).docs[0].action).trim();
+	return stripAnsi(JSON.parse(stdout).docs.at(-1).action).trim();
 }
 
 /** Open the field widget on a new field, and wait for its form. */
@@ -342,9 +341,15 @@ describe('in the app', () => {
 	test('the five pictograms are the glyphs the CLI prints for the row each one writes', async () => {
 		await withApp(async (app) => {
 			for (const { verb } of VERBS) await app.run(declareArgv(`f_${verb}`, { verb, color: '', description: '', states: [] }));
+			// Declared, none has a row; the one that ends an ignoring names itself (da_d2hmrs7h).
+			assert.deepEqual((await app.tailRows()).rows, []);
+			const fields = VERBS.map(({ verb }) => `f_${verb}`).join(',');
+			await app.run(['ignore', fields]);
+			await app.clock.forward(1000);
+			await app.run(['attend', fields]);
 			for (const { verb, glyph } of VERBS) {
-				assert.equal(await actionWord(app, `f_${verb}`), `TRACK${glyph}`, `the ${verb} pictogram is not the CLI's`);
-				assert.equal(trackLabel(verb), `TRACK${glyph}`);
+				assert.equal(await actionWord(app, `f_${verb}`), `ATTEND${glyph}`, `the ${verb} pictogram is not the CLI's`);
+				assert.equal(trackLabel(verb), `ATTEND${glyph}`);
 			}
 			// And the table names none of them: no `action` column at all.
 			const { columns } = await app.tailRows();
@@ -381,7 +386,7 @@ describe('in the app', () => {
 		});
 	});
 
-	test('Done declares the field — TRACK▨ in the log, a button in the bar', async () => {
+	test('Done declares the field — no row in the log, a button in the bar', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
 			await openIt(page);
@@ -395,7 +400,7 @@ describe('in the app', () => {
 			assert.equal(spec.verb, 'switch');
 			assert.deepEqual(spec.allowed_states, ['good', 'bad']);
 
-			assert.equal(await actionWord(app, 'mood'), 'TRACK▨');
+			assert.deepEqual((await app.tailRows()).rows, []);
 			// And the widget stays, on the field it made (da-fu29p).
 			assert.equal((await page.locator(`${MODAL} h2`).innerText()).trim(), 'mood');
 		});
@@ -469,7 +474,7 @@ describe('in the app', () => {
 			await app.idle();
 			assert.equal(declared((await app.echoes()).at(-1)).spec.verb, 'allday');
 			assert.equal(JSON.parse((await app.run(['setup', 'steps', '--json'])).stdout).verb, 'allday');
-			assert.equal(await actionWord(app, 'steps'), 'TRACK▤');
+			assert.deepEqual((await app.tailRows()).rows, []);
 			assert.deepEqual(app.errors, []);
 		});
 	});

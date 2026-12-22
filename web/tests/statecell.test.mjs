@@ -397,23 +397,27 @@ describe('a state transition is three values, and the page draws them', () => {
 		});
 	});
 
-	test('a track row is a grey marker, whatever the verb, and the state after it draws as usual', async () => {
+	test('an attend row is a grey marker, whatever the verb, and the state after it draws as usual', async () => {
 		await onTail(async (app) => {
 			const { page } = app;
-			// da-6fvys: `track` wrote `false` on a switch or span field, which
-			// drew as an `end` nobody logged. It writes TRACKED for every
-			// verb, and the CLI paints that as the word in grey with no chip,
+			// da-6fvys: `attend` writes TRACKED for every verb, and the CLI
+			// paints that as ATTENDED in grey with no chip (da_d2hmrs7h),
 			// which the page draws as it is.
 			for (const verb of ['occur', 'add', 'switch', 'start']) {
-				const out = await app.run(['track', `f${verb}`, '--verb', verb]);
+				const out = await app.run(['setup', `f${verb}`, '--verb', verb]);
 				assert.equal(out.code, 0, out.stderr);
 			}
-			// `track` writes at now, so the state after it is a minute on.
+			for (const word of ['ignore', 'attend']) {
+				const out = await app.run([word, 'foccur,fadd,fswitch,fstart']);
+				assert.equal(out.code, 0, out.stderr);
+				await app.clock.forward(1000);
+			}
+			// `attend` writes at now, so the state after it is a minute on.
 			await app.clock.forward(60_000);
 			await seedLines(app, ['switch fswitch happy']);
 			await app.clock.forward(60_000);
 			await app.redraw();
-			await settled(page, 5);
+			await settled(page, 9);
 
 			/** The paint of each row's chip: the body's own span. */
 			const paint = await page.evaluate((sel) => {
@@ -423,7 +427,7 @@ describe('a state transition is three values, and the page draws them', () => {
 					return { text: body?.textContent, color: style?.color, background: style?.backgroundColor };
 				});
 			}, TAIL);
-			const markers = paint.filter((p) => p.text === 'TRACKED');
+			const markers = paint.filter((p) => p.text === 'ATTENDED');
 			assert.equal(markers.length, 4, `one marker a field: ${JSON.stringify(paint)}`);
 			for (const m of markers) {
 				assert.equal(m.background, 'rgba(0, 0, 0, 0)', `a marker has no chip: ${JSON.stringify(m)}`);
@@ -439,11 +443,12 @@ describe('a state transition is three values, and the page draws them', () => {
 			assert.deepEqual(
 				rows.map((r) => [r.state, r.following_state]),
 				[
+					['IGNORED', 'IGNORED'],
 					['TRACKED', 'TRACKED'],
 					['happy', 'happy']
 				]
 			);
-			assert.equal(rows[0].state_body, '\x1b[90mTRACKED\x1b[0m');
+			assert.equal(rows[1].state_body, '\x1b[90mATTENDED\x1b[0m');
 			assert.deepEqual(app.errors, []);
 		});
 	});

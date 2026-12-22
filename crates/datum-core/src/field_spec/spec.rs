@@ -110,6 +110,11 @@ pub struct FieldSpec {
     /// field's own log by [`Db::load_spec`](crate::db::Db::load_spec).)
     #[serde(alias = "default_verb")]
     pub verb: Action,
+    /// A person declared this field with `--track` (da_d2hmrs7h), where a
+    /// first log mints its spec unasked: such a spec outlives the field's
+    /// last entry, bare or not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub declared: bool,
     /// Named subfields with their constraints.
     #[serde(default)]
     pub subfields: BTreeMap<String, SubfieldSpec>,
@@ -337,6 +342,7 @@ impl FieldSpec {
         Self {
             field: field.into(),
             verb,
+            declared: false,
             subfields: BTreeMap::new(),
             description: None,
             id_template: None,
@@ -404,13 +410,20 @@ impl FieldSpec {
         self.tags.iter().any(|t| t == tag)
     }
 
-    /// True when this is the spec a field's first log writes and nothing
-    /// more (da-c8mh): its verb, with nothing a person or a kit chose. A
-    /// kit may replace such a spec (da-1mkej) — otherwise a kit could
+    /// True when this spec is its verb and nothing more (da-c8mh), whether
+    /// a first log minted it or `--track` [`declared`](Self::declared) it.
+    /// A kit may replace such a spec (da-1mkej) — otherwise a kit could
     /// configure no field already logged.
     pub fn is_bare(&self) -> bool {
-        let bare = FieldSpec::new(&self.field, self.verb);
+        let mut bare = FieldSpec::new(&self.field, self.verb);
+        bare.declared = self.declared;
         serde_json::to_value(&bare).ok() == serde_json::to_value(self).ok()
+    }
+
+    /// True when a first log wrote this spec and nobody asked for it or
+    /// changed it since: bare, and not [`declared`](Self::declared).
+    pub fn is_minted(&self) -> bool {
+        self.is_bare() && !self.declared
     }
 
     /// What `name` runs as one of this spec's words, a line's first word

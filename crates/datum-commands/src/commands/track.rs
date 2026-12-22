@@ -1,6 +1,6 @@
 //! `datum track <field>` / `datum ignore <field>` — `setup F … --track` /
-//! `--ignore` (da-ijf3p), and the TRACK row that says tracking began, for a
-//! field that is IGNORED or has no entries (da-6fvys).
+//! `--ignore` (da-ijf3p), and `datum attend <field>`: the TRACK row, echoed
+//! ATTEND, that ends a field's ignoring (da_d2hmrs7h).
 
 use anyhow::Result;
 use datum_core::{
@@ -64,19 +64,12 @@ pub fn resolve_verb(field: &str, requested: Option<&str>, db: &Db) -> Result<Act
     })
 }
 
-/// Whether declaring `field` at `now` begins tracking it, and so writes its
-/// TRACK row (da-6fvys, vividn, 2026-10-09): «track should only change the
-/// state of a field if it is IGNORED or nothing (because no data exists)».
-/// A field that is running, ended or already TRACKED gets its spec and no row.
-pub(crate) fn begins_tracking(db: &Db, field: &str, now: &DatumTime) -> Result<bool> {
+/// Whether tracking `field` at `now` ends an ignoring, and so writes its
+/// TRACK row (da_d2hmrs7h). Any other field, a new one too, gets its spec
+/// and no row, which would change nothing.
+pub(crate) fn ends_ignoring(db: &Db, field: &str, now: &DatumTime) -> Result<bool> {
     // da-yw6o2: `timezone` holds what is logged to it, and no TRACKED.
-    if field == TIMEZONE_FIELD {
-        return Ok(false);
-    }
-    Ok(match db.state_at(field, now.utc)? {
-        Some(state) => is_ignored_state(&state),
-        None => db.entries_for_field(field, Some(1))?.is_empty(),
-    })
+    Ok(field != TIMEZONE_FIELD && ignored_at(db, field, now)?)
 }
 
 /// `track F [CHANGES]` / `ignore F [CHANGES]` (da-ijf3p): `setup F [CHANGES]
@@ -89,16 +82,27 @@ pub(crate) fn begins_tracking(db: &Db, field: &str, now: &DatumTime) -> Result<b
 /// as alone (da-klzka). Every name is checked first, and the rows they
 /// would get are written and rolled back, so a list with one refused writes
 /// nothing.
-pub fn status(args: SpecSetArgs, db: &Db) -> Result<()> {
+///
+/// `attend` is `track` of a field that is there: it declares none, and a
+/// name no entry or spec holds is refused.
+pub fn status(args: SpecSetArgs, attend: bool, db: &Db) -> Result<()> {
     let fields: Vec<String> = args.field.split(',').map(String::from).collect();
     let now = status_time(&args.time)?;
     let mut rows = Vec::new();
     for (i, field) in fields.iter().enumerate() {
+        anyhow::ensure!(
+            !attend
+                || db.load_spec(field)?.is_some()
+                || !db.entries_for_field(field, Some(1))?.is_empty(),
+            "no field '{field}' to attend; `datum track {field}` starts one"
+        );
         check_new(field, &args, db)?;
         // Where `status_one` saves a spec, the merge refuses what the name's
         // own spec does (da-axcwu), and a template may tie another. One name
         // needs no asking ahead, and an `--icon` from a pipe reads only once.
-        if fields.len() > 1 && (!bare(&args) || args.track && db.load_spec(field)?.is_none()) {
+        if fields.len() > 1
+            && (!bare(&args) || args.track && !attend && db.load_spec(field)?.is_none())
+        {
             let one = SpecSetArgs {
                 field: field.clone(),
                 ..args.clone()
@@ -109,7 +113,7 @@ pub fn status(args: SpecSetArgs, db: &Db) -> Result<()> {
         let writes = if args.ignore {
             !ignored_at(db, field, &now)?
         } else {
-            begins_tracking(db, field, &now)?
+            ends_ignoring(db, field, &now)?
         };
         if writes {
             // Stands in for a TRACK row too: the same field and instant.
@@ -123,6 +127,7 @@ pub fn status(args: SpecSetArgs, db: &Db) -> Result<()> {
                 field,
                 ..args.clone()
             },
+            attend,
             db,
         )?;
     }
@@ -165,23 +170,23 @@ fn bare(args: &SpecSetArgs) -> bool {
         } == *args
 }
 
-fn status_one(args: SpecSetArgs, db: &Db) -> Result<()> {
+fn status_one(args: SpecSetArgs, attend: bool, db: &Db) -> Result<()> {
     let bare = bare(&args);
-    let spec = db.load_spec(&args.field)?;
     let field = &args.field;
     let now = status_time(&args.time)?;
-    let entry = match spec {
-        Some(spec) if bare && args.track => begins_tracking(db, field, &now)?
-            .then(|| client_id().map(|c| track_entry(field, spec.verb, now, &c)))
-            .transpose()?,
-        _ if bare && args.ignore => {
-            // da-t3quu: a typo's IGNORED row is hidden from `fields`.
-            super::helpers::note_unseen_field(db, field, "ignoring")?;
-            (!ignored_at(db, field, &now)?)
-                .then(|| client_id().map(|c| ignored_entry(field, now, c)))
-                .transpose()?
-        }
-        _ => return super::spec::spec(SpecCommand::Set(Box::new(args)), db),
+    let entry = if bare && args.track && (attend || db.load_spec(field)?.is_some()) {
+        let verb = db.field_verb(field)?;
+        ends_ignoring(db, field, &now)?
+            .then(|| client_id().map(|c| track_entry(field, verb, now, &c)))
+            .transpose()?
+    } else if bare && args.ignore {
+        // da-t3quu: a typo's IGNORED row is hidden from `fields`.
+        super::helpers::note_unseen_field(db, field, "ignoring")?;
+        (!ignored_at(db, field, &now)?)
+            .then(|| client_id().map(|c| ignored_entry(field, now, c)))
+            .transpose()?
+    } else {
+        return super::spec::spec(SpecCommand::Set(Box::new(args)), db);
     };
     // Nothing if it's already in that status, as `setup --track` (da-2pbvd).
     let Some(mut entry) = entry else {
@@ -308,7 +313,7 @@ fn finish_data(
     ))
 }
 
-/// A status row's echo, as any log's (da-te4id): `TRACK` and the verb's glyph,
+/// A status row's echo, as any log's (da-te4id): `ATTEND` and the verb's glyph,
 /// or `IGNORE`, over the state change into TRACKED or IGNORED.
 pub(crate) fn echo_status(db: &Db, row: &Entry, show: Show) -> Result<()> {
     let ignoring = row.state.as_ref().is_some_and(is_ignored_state);
@@ -338,7 +343,7 @@ fn echo(db: &Db, row: &Entry, action: Outcome, show: Show) -> Result<()> {
     Ok(())
 }
 
-/// When a status row says the field began being tracked or ignored: now, or
+/// When a status row says the field began being attended or ignored: now, or
 /// where the time flags place it (da-l0we0), as `flag` places its moment.
 pub(crate) fn status_time(time: &TimeArgs) -> Result<DatumTime> {
     let now = crate::args::window_now().unwrap_or_else(DatumTime::now);

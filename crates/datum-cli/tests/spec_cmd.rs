@@ -180,7 +180,7 @@ fn spec_refuses_a_status_as_a_state() {
     let db = fresh_db();
     for (status, does) in [
         ("IGNORED", "datum ignore mood"),
-        ("TRACKED", "datum track mood"),
+        ("TRACKED", "datum attend mood"),
     ] {
         let json = format!(r#"{{"field":"mood","verb":"switch","allowed_states":["{status}"]}}"#);
         let states = format!("calm,{status}");

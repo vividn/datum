@@ -217,13 +217,12 @@ for (const engine of [chromium, webkit]) {
 			await withApp(
 				async (app) => {
 					const { page } = app;
-					// The field exists first, so the three writes are three
-					// rows: a field's first log writes the TRACK document
-					// that declares it too (da-c8mh).
+					// The field exists first, so the four writes are four
+					// moments: a field's first log declares it too (da-gvcen).
 					await app.declare('coffee');
 					// A second apart: the clock is held, and one instant
 					// holds one coffee.
-					for (let i = 0; i < 3; i++) {
+					for (let i = 0; i < 4; i++) {
 						await app.submit('occur coffee');
 						await app.clock.forward(1000);
 					}
@@ -517,7 +516,7 @@ test('a replacing restore confirms its deletions first; one that deletes nothing
 			const [download] = await Promise.all([page.waitForEvent('download'), app.submit('db backup')]);
 			const saved = await download.path();
 			await coffee(2);
-			assert.equal(await count(app), 5);
+			assert.equal(await count(app), 4);
 			await asked();
 
 			// Two newer coffees the backup lacks: the dialog names them, and cancel keeps them.
@@ -531,7 +530,7 @@ test('a replacing restore confirms its deletions first; one that deletes nothing
 			await answer(page, 'cancel');
 			assert.match((await app.outputs()).at(-1), /db restore: aborted/);
 			assert.deepEqual(await asked(), [['db', 'restore', '-', '--dry-run', '--json']]);
-			assert.equal(await count(app), 5);
+			assert.equal(await count(app), 4);
 
 			// Restore replaces: the newer two are tombstoned, the backup's live.
 			const [again] = await Promise.all([page.waitForEvent('filechooser'), type(page, 'db restore')]);
@@ -542,8 +541,8 @@ test('a replacing restore confirms its deletions first; one that deletes nothing
 				['db', 'restore', '-', '--dry-run', '--json'],
 				['db', 'restore', '-', '--yes', '--if-unchanged', 'FP']
 			]);
-			assert.equal(await count(app), 3);
-			await tailShows(page, 3);
+			assert.equal(await count(app), 2);
+			await tailShows(page, 2);
 
 			// Nothing left to delete: it runs as asked, with no dialog.
 			await choose(page, 'db restore', saved);
@@ -558,7 +557,7 @@ test('a replacing restore confirms its deletions first; one that deletes nothing
 			await choose(page, 'db restore --merge', saved);
 			assert.equal(await dialog.count(), 0);
 			assert.deepEqual(await asked(), [['db', 'restore', '--merge', '-']]);
-			assert.equal(await count(app), 4);
+			assert.equal(await count(app), 3);
 			await page.evaluate(() => window.__unhook());
 			assert.deepEqual(app.errors, []);
 		}
@@ -665,11 +664,11 @@ test('a restore’s yes deletes what its confirm counted; another tab’s write 
 		// Asked again, marked ⚠, on a recount.
 		await page.waitForFunction(() => document.querySelector('dialog.confirm[open] p')?.textContent?.startsWith('⚠'));
 		assert.equal(numbers(await dialog.locator('p').innerText())[0], 2, 'the recount counts the juice');
-		assert.equal(await count(other), 6, 'the refused yes deleted nothing');
+		assert.equal(await count(other), 3, 'the refused yes deleted nothing');
 
 		await answer(page, 'restore');
 		assert.match((await app.stdouts()).at(-1), /, 2 deleted(, |$)/);
-		assert.equal(await count(other), 4);
+		assert.equal(await count(other), 1);
 		await other.page.close();
 		assert.deepEqual(app.errors, []);
 	});
@@ -707,7 +706,7 @@ test('a restore refused by a write since its count asks, even when the recount d
 		assert.deepEqual(numbers(said), [1, 0], 'added, changed');
 		await answer(page, 'cancel');
 		assert.match((await app.outputs()).at(-1), /db restore: aborted/);
-		assert.equal(await count(app), 1, 'coffee stays deleted');
+		assert.equal(await count(app), 0, 'coffee stays deleted');
 		await page.evaluate(() => window.__unhook());
 		assert.deepEqual(app.errors, []);
 	});
@@ -802,7 +801,7 @@ test('a restore whose dry run warns asks first, even when nothing would be delet
 				['db', 'restore', '-', '--dry-run', '--json'],
 				['db', 'restore', '-', '--yes', '--if-unchanged', 'FP']
 			]);
-			assert.equal(await count(app), 2);
+			assert.equal(await count(app), 1);
 
 			// A clean backup into an empty db runs at once.
 			await app.empty();
@@ -813,7 +812,7 @@ test('a restore whose dry run warns asks first, even when nothing would be delet
 				['db', 'restore', '-', '--dry-run', '--json'],
 				['db', 'restore', '-', '--if-unchanged', 'FP']
 			]);
-			assert.equal(await count(app), 2);
+			assert.equal(await count(app), 1);
 			await page.evaluate(() => window.__unhook());
 			assert.deepEqual(app.errors, []);
 		}
@@ -847,7 +846,7 @@ test('a hard restore’s name drops what its confirm counted; another tab’s wr
 		await page.waitForFunction(() => document.querySelector('dialog.confirm[open] p')?.textContent?.startsWith('⚠'));
 		assert.match(await dialog.locator('p').innerText(), /\bdatum\b/, 'asked again, naming the database');
 		assert.equal(await live(), counted + 1, 'the recount counts the juice');
-		assert.equal(await count(other), 4, 'the refused name dropped nothing');
+		assert.equal(await count(other), 2, 'the refused name dropped nothing');
 
 		const before = await echoes(page);
 		await name.fill('datum');
@@ -855,7 +854,7 @@ test('a hard restore’s name drops what its confirm counted; another tab’s wr
 		await page.waitForFunction(() => !document.querySelector('dialog.confirm[open]'));
 		await page.waitForFunction((n) => document.querySelectorAll('.cli .echo').length > n, before);
 		assert.match(await page.locator('.host.cli').textContent(), /cannot be undone/);
-		assert.equal(await count(other), 3);
+		assert.equal(await count(other), 1);
 		await other.page.close();
 		assert.deepEqual(app.errors, []);
 	});
@@ -885,7 +884,7 @@ test('a hard restore asks with what it drops and the database’s name, even wit
 			let saved = await download.path();
 			await app.clock.forward(1000);
 			await app.submit('occur coffee');
-			assert.equal(await count(app), 3);
+			assert.equal(await count(app), 2);
 			await asked();
 
 			const dialog = page.locator('dialog.confirm');
@@ -911,7 +910,7 @@ test('a hard restore asks with what it drops and the database’s name, even wit
 			await page.waitForFunction((n) => document.querySelectorAll('.cli .echo').length > n, before);
 			assert.match((await app.outputs()).at(-1), /aborted/);
 			assert.deepEqual(await asked(), [['db', 'restore', '--hard', '-', '--dry-run', '--json']]);
-			assert.equal(await count(app), 3);
+			assert.equal(await count(app), 2);
 
 			// A typed `--yes` asks too, and the name runs it.
 			await restoreHard('db restore --hard --yes');
@@ -924,7 +923,7 @@ test('a hard restore asks with what it drops and the database’s name, even wit
 				['db', 'restore', '--hard', '-', '--dry-run', '--json'],
 				['db', 'restore', '--hard', '-', '--yes', '--if-unchanged', 'FP']
 			]);
-			assert.equal(await count(app), 2);
+			assert.equal(await count(app), 1);
 
 			// An empty file has no fingerprint to pin (kimi-k3 on #458): it runs, unpinned, as the no-op it is.
 			saved = join(await mkdtemp(join(scratch, 'file-')), 'empty.jsonl');
@@ -938,7 +937,7 @@ test('a hard restore asks with what it drops and the database’s name, even wit
 				['db', 'restore', '--hard', '-', '--dry-run', '--json'],
 				['db', 'restore', '--hard', '-', '--yes']
 			]);
-			assert.equal(await count(app), 2);
+			assert.equal(await count(app), 1);
 			await page.evaluate(() => window.__unhook());
 			assert.deepEqual(app.errors, []);
 		}
@@ -975,7 +974,7 @@ test('a hard restore with --chain asks naming the chain whose every copy it rest
 		await dialog.locator('input').press('Enter');
 		await page.waitForFunction((n) => document.querySelectorAll('.cli .echo').length > n, before);
 		assert.match((await app.outputs()).at(-1), /aborted/);
-		assert.equal(await count(app), 2);
+		assert.equal(await count(app), 1);
 		assert.deepEqual(app.errors, []);
 	});
 });

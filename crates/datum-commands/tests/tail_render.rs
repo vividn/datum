@@ -526,7 +526,7 @@ fn quick_column_leads_the_table_with_and_without_dur() {
 fn a_track_row_adds_no_column_of_its_own() {
     let _g = no_color_scope();
     let (block, ctx) = numbered_block();
-    // da-gvcen: `datum track` is what writes a TRACK row now — a first log
+    // da-gvcen: `datum attend` is what writes a TRACK row now — a first log
     // declares its field in its own `following_state` instead — so the row
     // is built the way that command builds it, at an instant of its own.
     let track = datum_core::track::track_entry(
@@ -571,7 +571,7 @@ fn a_track_row_adds_no_column_of_its_own() {
         alone_table.lines().last(),
         "{table:?} vs {alone_table:?}"
     );
-    // The action WORD: the row's state cell says TRACKED (da-6fvys).
+    // The action WORD: the row's state cell says ATTENDED (da_d2hmrs7h).
     assert!(
         !table.contains(datum_core::track::track_action_label(
             datum_core::action::Action::Switch

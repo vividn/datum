@@ -95,6 +95,8 @@ pub enum Command {
     /// [CHANGES] --track` / `--ignore`, with `track` or `ignore` set.
     Track(Box<SpecSetArgs>),
     Ignore(Box<SpecSetArgs>),
+    /// `attend F [CHANGES]` (da_d2hmrs7h): `track` of a field that is there.
+    Attend(Box<SpecSetArgs>),
     /// `finish F [DATA]` (da-udkd3): its FINISHED row, carrying data as a
     /// log's does (da_8fg82ovh).
     Finish(Box<FinishArgs>),
