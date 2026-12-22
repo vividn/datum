@@ -744,10 +744,11 @@ laid out the same way.
   touch on the strip whose first 8px go across scrolls it, up or down moves
   the bar, within 20° of vertical (`swipeAxis`, `#lib/grip.ts`, da_esg5w8hb); one leaning further does neither. Every load starts closed; the output and the log open OVER the
   dashboard, never shrinking it, and a press outside them closes both
-  (da_u6ng35af). On the output section's right end while it or the
+  (da_u6ng35af). On the output section's left end while it or the
   log is open, one column, each half the section's height: Open CLI, which opens
   the log full and reads Close CLI, in the same place, while it is open, over
-  Clear, which clears the scrollback (da_cbk4t21n, da_1gl60w6z); no swipe clears.
+  «hold to clear», which clears the scrollback once held 4 s (da_cbk4t21n, da_1gl60w6z, da_if7mtkfc); no tap or swipe clears.
+  The log's last row alone gives them their column, and stays at its foot as the rows above, as wide as the page, scroll.
   Close CLI, Escape, and at the top of the history a wheel up or a finger
   swiping down that starts there each collapse it to the row. NB `touch-action: pan-x` is on `.field` as well as the bar: the
   value resolves only up to the nearest scroll container, so without it the

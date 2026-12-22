@@ -682,7 +682,7 @@ describe('the output is a strip of commands, the newest at the left', () => {
 	// also be much bigger» (da_1gl60w6z). So they stand on the output section, each half its height, the
 	// input row carries neither, and Clear clears the scrollback, never the data; a pull clears nothing.
 	for (const [name, viewport] of [['a 360px phone', { width: 360, height: 740 }], ['a desktop', DESKTOP.viewport]]) {
-		test(`on ${name}, Open CLI over Clear, big, on the output section's left end; Clear clears the scrollback and not the data`, async () => {
+		test(`on ${name}, Open CLI over Clear, big, on the output section's left end; «hold to clear», held, clears the scrollback and not the data`, async () => {
 			await withApp(async (app) => {
 				const { page } = app;
 				for (const line of ['occur coffee', 'occur water', 'occur tea', 'occur toast', 'occur juice']) await app.submit(line);
@@ -722,10 +722,10 @@ describe('the output is a strip of commands, the newest at the left', () => {
 				const ends = await page.locator(`${BAR} .ends .end`).evaluateAll((els) =>
 					els.map((el) => ({ name: el.getAttribute('aria-label'), text: el.innerText.replace(/\s+/g, ''), box: el.getBoundingClientRect().toJSON() }))
 				);
-				// A phone's are tall and narrow, the icons alone, so two commands stand whole beside them
-				// (vividn, 2026-12-16: «the buttons don't have to be square»).
+				// vividn, 2026-12-22: «The clear button (x) should always have text on it» (da_if7mtkfc).
 				const phone = viewport !== DESKTOP.viewport;
-				assert.deepEqual(ends.map((e) => [e.name, e.text]), phone ? [['Open CLI', '\u2191'], ['Clear', '\u00d7']] : [['Open CLI', '\u2191OpenCLI'], ['Clear', '\u00d7Clear']]);
+				assert.deepEqual(ends.map((e) => e.text), ['\u2191OpenCLI', '\u00d7holdtoclear']);
+				assert.equal(await page.locator(`${BAR} .ends .end`).evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight).length), 0, 'a button cuts its words');
 				for (const e of ends) assert.ok(e.box.width >= (phone ? 28 : 44) && e.box.height >= 44, `${e.name} is not a big target: ${JSON.stringify(e.box)}`);
 				assert.ok(Math.abs(ends[0].box.left - ends[1].box.left) <= 0.5 && ends[0].box.bottom <= ends[1].box.top, `not one column: ${JSON.stringify(ends)}`);
 				const out = await page.locator(`${BAR} .section.output`).boundingBox();
@@ -735,15 +735,93 @@ describe('the output is a strip of commands, the newest at the left', () => {
 				const groups = await page.locator(`${BAR} .group`).evaluateAll((els) => els.map((el) => el.getBoundingClientRect().left));
 				assert.ok(Math.min(...groups) >= ends[0].box.right - 0.5, `the newest stands under them: ${groups} before ${ends[0].box.right}`);
 
-				await page.getByRole('button', { name: 'Clear' }).click();
+				await page.getByRole('button', { name: 'hold to clear' }).click({ delay: 4500 });
 				await page.waitForFunction(() => !document.querySelector('.echo'));
 				assert.equal(await page.locator(`${BAR} .group`).count(), 0, 'the strip still holds commands');
 				assert.equal((await app.run(['tail'])).stdout, tail, 'clearing the scrollback changed the data');
-				assert.ok(await page.getByRole('button', { name: 'Clear' }).isDisabled(), 'Clear with nothing to clear is not disabled');
+				assert.ok(await page.getByRole('button', { name: 'hold to clear' }).isDisabled(), 'Clear with nothing to clear is not disabled');
 				assert.deepEqual(app.errors, []);
 			}, { ...(viewport === DESKTOP.viewport ? DESKTOP : PHONE), viewport });
 		});
 	}
+
+	// vividn, 2026-12-22: «require holding for 4 seconds. While holding an outline flows around the button until it
+	// fills out completely in 4 seconds at which point it is cleared» (da_if7mtkfc). The outline is read against the
+	// page's own clock since the press, so a slow runner reads no less true.
+	test('a second’s hold, a slide off and a tap clear nothing; four seconds of a finger or a key do, the outline flowing round the button', async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			await app.submit('occur coffee');
+			await unfold(page);
+			const clear = page.getByRole('button', { name: 'hold to clear' });
+			const box = await clear.boundingBox();
+			const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+			const cdp = await page.context().newCDPSession(page);
+			const touch = (type, dy) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: dy === undefined ? [] : [{ id: 0, x, y: y + dy }] });
+			const echoes = () => page.locator(`${BAR} .group .echo`).count();
+			await clear.evaluate((el) => {
+				for (const type of ['pointerdown', 'keydown']) el.addEventListener(type, (e) => e.repeat || (window.__pressed = performance.now()));
+			});
+			/** Until `ms` after the press, then how long it has been and how much of the outline is drawn. */
+			const held = (ms) =>
+				page
+					.waitForFunction(
+						(ms) => {
+							const t = performance.now() - window.__pressed;
+							return t >= ms && { t, drawn: 1 - parseFloat(getComputedStyle(document.querySelector('.ends .hold rect')).strokeDashoffset) };
+						},
+						ms,
+						{ polling: 'raf' }
+					)
+					.then((h) => h.jsonValue());
+			const drained = () => page.waitForFunction(() => !document.querySelector('.ends .hold rect').getAnimations().length);
+
+			await clear.tap();
+			await drained();
+			await touch('touchStart', 0);
+			const early = await held(1000);
+			assert.ok(early.drawn > 0.1 && early.drawn < 0.9, `a second in, the outline is ${early.drawn} drawn`);
+			await touch('touchEnd');
+			await drained();
+			assert.equal(await echoes(), 1, 'a second’s hold cleared the scrollback');
+
+			// Slid off, over the rows beside it, and held past the four seconds there.
+			await touch('touchStart', 0);
+			await held(500);
+			await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ id: 0, x: x + 7, y }] });
+			await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ id: 0, x: x + 90, y }] });
+			await drained();
+			await held(4300);
+			await touch('touchEnd');
+			assert.equal(await echoes(), 1, 'a hold slid off the button cleared the scrollback');
+
+			await touch('touchStart', 0);
+			const half = await held(2000);
+			assert.ok(Math.abs(half.drawn - half.t / 4000) < 0.1, `${half.t}ms in, the outline is ${half.drawn} drawn`);
+			assert.equal(await echoes(), 1, 'half a hold cleared the scrollback');
+			await page.waitForFunction(() => !document.querySelector('.echo'));
+			const took = await page.evaluate(() => performance.now() - window.__pressed);
+			assert.ok(took >= 3900, `it cleared after ${took}ms`);
+			await touch('touchEnd');
+			await cdp.detach();
+
+			// A key, whose repeats reach no line, though the clear hands the caret to one as it lifts.
+			for (const key of ['Enter', ' ']) {
+				await app.submit('occur tea');
+				await page.locator(`${BAR} .group .echo`).waitFor();
+				await clear.focus();
+				await page.keyboard.down(key);
+				await held(1000);
+				assert.equal(await echoes(), 1, 'a second of a key cleared the scrollback');
+				await page.waitForFunction(() => !document.querySelector('.echo'));
+				await page.keyboard.down(key);
+				await page.keyboard.up(key);
+				assert.equal(await page.locator(`${BAR} input`).inputValue(), '', 'the held key typed into the line');
+				assert.ok(await page.locator(`${BAR} input`).evaluate((el) => el === document.activeElement), 'the caret is not on the line');
+			}
+			assert.deepEqual(app.errors, []);
+		}, PHONE);
+	});
 
 	// vividn, 2026-12-01: «when dragging left and right on the output section now, it also has a tendency to
 	// also do vertical type panning … THis also has a tendency to then freeze the clear thing into an unusable

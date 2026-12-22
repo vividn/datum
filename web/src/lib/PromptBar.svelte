@@ -453,6 +453,45 @@
 		tabFrom = null;
 	}
 
+	/** How long Clear is held before it clears (da_if7mtkfc). */
+	const CLEAR_MS = 4000;
+	/** How many times faster the outline drains than it fills. */
+	const DRAIN = 10;
+	let outline: SVGRectElement | undefined = $state();
+	/**
+	 * The press on Clear: the outline flowing round it, whose end is what clears, so the two are one clock.
+	 * `raw`, as an `Animation` is no plain object. The button stays enabled till the lift, so a held key's
+	 * repeats go to it and not to the line.
+	 */
+	let holding: Animation | null = $state.raw(null);
+	function hold(): void {
+		if (holding || !outline) return;
+		const press = outline.animate({ strokeDashoffset: [1, 0] }, CLEAR_MS);
+		press.onfinish = clearScrollback;
+		holding = press;
+	}
+	/** Let go: short of the end the outline drains back; cleared, the caret goes to the line. */
+	function letGo(): void {
+		const press = holding;
+		holding = null;
+		if (!press || !outline) return;
+		if (press.playState === 'finished') return focusLine(true);
+		// Its own animation: a press reversed before its first frame never ends in Chromium.
+		const drawn = Number(press.currentTime ?? 0);
+		press.cancel();
+		outline.animate({ strokeDashoffset: [1 - drawn / CLEAR_MS, 1] }, drawn / DRAIN);
+	}
+	function holdPointer(event: PointerEvent): void {
+		if (event.button !== 0) return;
+		// A finger is captured by what it pressed; let go of, sliding off is a `pointerleave` as a mouse's is.
+		const button = event.currentTarget as HTMLElement;
+		if (button.hasPointerCapture(event.pointerId)) button.releasePointerCapture(event.pointerId);
+		hold();
+	}
+	const holdKey = (event: KeyboardEvent): void => {
+		if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) hold();
+	};
+
 	/** What the tab says. */
 	const said = $derived($marks && tabWord($marks.words, $marks.failed));
 
@@ -578,8 +617,12 @@
 	     2026-12-14: «With the REPL history open, keep these two buttons exactly
 	     where they were … change the "Open CLI" button to be "Close CLI" with
 	     a down arrow icon». So it stands while the output is open, and at the
-	     same place over the log's foot while the log is. Clear takes the
-	     commands on screen, never an entry. -->
+	     same place over the log's foot while the log is, beside its last row
+	     (CliScrollback.svelte). Clear takes the commands on screen, never an
+	     entry, and is held `CLEAR_MS` (da_if7mtkfc), vividn, 2026-12-22: «Let's
+	     have "hold to clear" on this button and require holding for 4 seconds.
+	     While holding an outline flows around the button until it fills out
+	     completely». -->
 	{#if $output}
 		<div class="ends">
 			<button
@@ -592,11 +635,20 @@
 			>
 			<button
 				type="button"
-				class="end"
-				aria-label="Clear"
-				title="clear the scrollback: the commands on screen, not your data"
-				disabled={!$cli.scrollback.length}
-				onclick={() => (clearScrollback(), focusLine(true))}><span class="icon" aria-hidden="true">&times;</span><span class="word">Clear</span></button
+				class="end hold"
+				title="hold for {CLEAR_MS / 1000} seconds to clear the scrollback: the commands on screen, not your data"
+				disabled={!$cli.scrollback.length && !holding}
+				onpointerdown={holdPointer}
+				onpointerup={letGo}
+				onpointerleave={letGo}
+				onpointercancel={letGo}
+				oncontextmenu={(e) => e.preventDefault()}
+				onkeydown={holdKey}
+				onkeyup={letGo}
+				onblur={letGo}
+				><span class="icon" aria-hidden="true">&times;</span><span class="word">hold to clear</span><svg class="outline" aria-hidden="true"
+					><rect bind:this={outline} width="100%" height="100%" rx="3" pathLength="1" /></svg
+				></button
 			>
 		</div>
 	{/if}
@@ -883,7 +935,6 @@
 		color: var(--muted);
 		font: inherit;
 		line-height: 1;
-		white-space: nowrap;
 		cursor: pointer;
 	}
 
@@ -891,11 +942,41 @@
 		font-size: 1.3rem;
 	}
 
-	/* A phone: the icons alone, in the narrow column (`--ends-width`). */
+	/* A phone: its words on two lines in the narrower column (`--ends-width`), a step smaller. */
 	@media (max-width: 479px) {
-		.end .word {
-			display: none;
+		.end {
+			font-size: 0.65rem;
 		}
+
+		.end .icon {
+			font-size: 1rem;
+		}
+	}
+
+	/* A long press is this button's: no text selected, no callout. */
+	.hold {
+		position: relative;
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-touch-callout: none;
+	}
+
+	/* On the button's border, from its top left corner clockwise; nothing of it at rest. */
+	.outline {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		overflow: visible;
+		pointer-events: none;
+	}
+
+	.outline rect {
+		fill: none;
+		stroke: var(--accent-bright);
+		stroke-width: 2px;
+		stroke-dasharray: 1;
+		stroke-dashoffset: 1;
 	}
 
 	.end:hover:not(:disabled),
@@ -1014,7 +1095,7 @@
 	   That way we can fit multiple entries in view more easily on mobile».
 	   A group was 21rem a document whatever it held; it is now its
 	   documents' own width, never past the row's, and never less than
-	   22ch, which leaves its head the command's first words after the `❯`
+	   20ch, which leaves its head the command's first words after the `❯`
 	   and keeps two whole on a 390px phone. A longer command does not widen it: it is cut. */
 	.group {
 		display: flex;
@@ -1022,7 +1103,7 @@
 		justify-content: flex-end;
 		flex: none;
 		width: max-content;
-		min-width: min(22ch, 100cqw);
+		min-width: min(20ch, 100cqw);
 		max-width: 100cqw;
 		height: 100%;
 		/* Sideways only: the time and the undo stand half out of the frame's

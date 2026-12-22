@@ -68,7 +68,7 @@ async function framesOf(page, act) {
 				// Less the column of Open CLI and Clear at its left (da_1gl60w6z, da_y1ey0y09).
 				logInner: (() => {
 					const log = document.querySelector('.log');
-					return log ? log.clientWidth - parseFloat(getComputedStyle(log).paddingLeft) : 0;
+					return log ? log.clientWidth - (document.querySelector('.prompt-bar .ends')?.offsetWidth ?? 0) : 0;
 				})(),
 				newest: box(by(stamps.at(-1))),
 				before: box(by(stamps.at(-2)))

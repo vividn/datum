@@ -134,10 +134,18 @@
 		height: var(--log-height, 0px);
 		overflow: hidden;
 		min-width: 0;
-		/* Its foot clear of Open CLI and Clear, which stand there (PromptBar.svelte). */
-		padding-left: var(--ends-width);
 		box-sizing: border-box;
 		background: var(--page);
+	}
+
+	/* The last row stands on the bar, beside Close CLI and Clear (CliScrollback.svelte's `.lines`);
+	   with no row, or a command still running, what is said there is clear of them too. */
+	.log :global(.body) {
+		padding-bottom: 0;
+	}
+
+	.log :global(.body > p) {
+		margin-left: var(--ends-width);
 	}
 
 	/* A history shorter than the box stands on its foot, as a terminal's last

@@ -1248,6 +1248,58 @@ describe('the three states and the full screen', () => {
 		});
 	});
 
+	// vividn, 2026-12-22: «Leave the the last row to be the same height as it was in the output bar, so it is flush
+	// with the arrow/clear buttons. Previous entries can than take up the full width of the screen» (da_if7mtkfc).
+	test('the last row stands beside the buttons, as tall as they are, scrolled too; every row above is as wide as the log', async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			const rows = () =>
+				page.evaluate(() => {
+					const box = (el) => el.getBoundingClientRect().toJSON();
+					const body = document.querySelector('.log .body');
+					const style = getComputedStyle(body);
+					return {
+						ends: box(document.querySelector('.prompt-bar .ends')),
+						room: body.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+						scrollable: body.scrollHeight - body.clientHeight,
+						rows: [...body.querySelectorAll('.entry')].map(box)
+					};
+				});
+			const open = async () => {
+				await dragBy(page, BAR, -900);
+				await settled(page);
+				await page.waitForFunction(() => ![...document.querySelectorAll('.log [data-ran]')].some((el) => el.getAnimations().length));
+			};
+			const flush = ({ ends, room, rows }, when) => {
+				const last = rows.at(-1);
+				const say = `${when}: ${JSON.stringify({ ends, last })}`;
+				assert.ok(Math.abs(last.bottom - ends.bottom) <= 2 && Math.abs(last.height - ends.height) <= 2, `the last row is not flush with the buttons, ${say}`);
+				assert.ok(Math.abs(last.left - ends.right) <= 1, `the last row does not start where the buttons end, ${say}`);
+				for (const row of rows.slice(0, -1)) assert.ok(Math.abs(row.width - room) <= 1, `a row above is ${row.width}px of the log's ${room}, ${when}`);
+			};
+			for (let i = 0; i < 12; i += 1) await app.submit(`occur field${i}`);
+			await open();
+			const seen = await rows();
+			assert.ok(seen.scrollable > 100, 'the history fits: nothing to scroll');
+			flush(seen, 'at the newest');
+			await page.locator('.log .body').evaluate((el) => (el.scrollTop -= 100));
+			flush(await rows(), 'scrolled up');
+
+			// An answer taller than the row is drawn whole, its end beside the buttons.
+			await app.submit('tail -n 12');
+			await app.idle();
+			await settled(page);
+			const tall = await rows();
+			assert.ok(tall.rows.at(-1).height > tall.ends.height + 20, 'the table is no taller than the row');
+			assert.ok(Math.abs(tall.rows.at(-1).bottom - tall.ends.bottom) <= 2, `the table's end is not at the foot: ${JSON.stringify([tall.ends, tall.rows.at(-1)])}`);
+			// Scrolled past it, its first lines are the row.
+			await page.locator('.log .body').evaluate((el) => (el.scrollTop = 0));
+			const up = await rows();
+			assert.ok(Math.abs(up.rows.at(-1).top - up.ends.top) <= 2, `scrolled up, the table starts at ${up.rows.at(-1).top}, the buttons at ${up.ends.top}`);
+			assert.deepEqual(app.errors, []);
+		}, PHONE);
+	});
+
 	// «Entries animate and flow to be vertically chronological». Counted at
 	// `animate` on a command's own element, going full and coming back; under
 	// reduced motion the same change and no flow.

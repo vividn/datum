@@ -118,6 +118,13 @@
 	// bar's own rule is the seam.
 	const ruled = $derived(rows.map((row) => row > 0 || (reversed && skip > 0)));
 
+	/** The log's last row says how tall it is, which its place at the foot is counted from (`.lines`, below). */
+	function foot(row: HTMLElement): () => void {
+		const observer = new ResizeObserver(() => row.style.setProperty('--tall', `${row.offsetHeight}px`));
+		observer.observe(row);
+		return () => (observer.disconnect(), row.style.removeProperty('--tall'));
+	}
+
 	/** The view to the newest entry: the bottom, or the top when reversed. */
 	function pin(): void {
 		if (reversed && body) body.scrollTop = 0;
@@ -216,9 +223,9 @@
 	     Keyed by the entry itself, not its position: newest-first puts every
 	     new command at position 0, and a key by index rebuilt the whole
 	     scrollback on each one (review on #33). -->
-	<div class="entries selectable" data-columns={columns} style:--columns={columns} style:--gap="{GAP}px">
+	<div class="entries selectable" class:lines data-columns={columns} style:--columns={columns} style:--gap="{GAP}px">
 		{#each entries as entry, i (entry)}
-			<div class="entry" class:ruled={ruled[i]} class:whole={wide[i]} data-ran={entry.ranAt}>
+			<div class="entry" class:ruled={ruled[i]} class:whole={wide[i]} data-ran={entry.ranAt} {@attach lines && i === entries.length - 1 && foot}>
 				<!-- The row itself is `CliEntry.svelte`, which the bar's
 				     output section mounts too: one list, one shape for a row
 				     of it. -->
@@ -263,6 +270,35 @@
 	   (CliEntry.svelte, da-hxjrk). */
 	.entry.ruled {
 		margin-top: 0.5rem;
+	}
+
+	/* THE LOG'S LAST ROW STANDS BESIDE CLOSE CLI AND CLEAR (da_if7mtkfc),
+	   vividn, 2026-12-22: «Leave the the last row to be the same height as it
+	   was in the output bar, so it is flush with the arrow/clear buttons.
+	   Previous entries can than take up the full width of the screen». So it
+	   alone gives them their column, and it stays at the foot while the rows
+	   above scroll, or they would run under the buttons. An answer taller than
+	   the row keeps its lines: scrolled up, its first ones stay at the foot.
+	   A block, as a grid's row holds a sticky child to itself. */
+	.lines {
+		--foot: calc(var(--output-height) - 2px);
+		display: block;
+	}
+
+	.lines > .entry:last-child {
+		position: sticky;
+		bottom: min(0px, var(--foot) - var(--tall, 0px));
+		display: flex;
+		flex-direction: column;
+		box-sizing: border-box;
+		min-height: var(--foot);
+		/* Less the body's own padding (Pane.svelte), or a row scrolled under shows between it and the buttons. */
+		margin-left: calc(var(--ends-width) - 0.4rem);
+		background: var(--page);
+	}
+
+	.lines > .entry:last-child > :global(.frame) {
+		flex: 1 0 auto;
 	}
 
 	.progress {
