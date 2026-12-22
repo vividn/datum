@@ -224,7 +224,7 @@ export const DAY = { viewport: DESKTOP.viewport };
 
 
 /** The newest command's group in the output strip (da-qua5g): what a command just answered. */
-export const OUT = `${BAR} .group:last-child`;
+export const OUT = `${BAR} .group:first-child`;
 
 export const DOC = `${OUT} .doc`;
 

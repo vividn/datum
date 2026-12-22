@@ -810,10 +810,10 @@ describe('down there it is still the bar', () => {
 			await app.declare('brew');
 			await app.submit('occur water');
 			await app.submit('occur brew a=1 b=2 c=3 d=4 e=5 f=6');
-			await page.locator(`${BAR} .group:last-child .echo`).waitFor();
+			await page.locator(`${BAR} .group:first-child .echo`).waitFor();
 
 			assert.deepEqual(
-				await page.locator(`${BAR} .group:last-child .echo`).allInnerTexts(),
+				await page.locator(`${BAR} .group:first-child .echo`).allInnerTexts(),
 				['❯ occur brew a=1 b=2 c=3 d=4 e=5 f=6']
 			);
 			assert.ok(!(await logEchoes(page)).includes('occur brew a=1 b=2 c=3 d=4 e=5 f=6'), "the log repeated the row's newest");
@@ -860,7 +860,7 @@ describe('the seam between the bar’s row and the log', () => {
 			// An open frame is its left edge alone, drawn by its `::before` (da_g8rznrjy).
 			const framed = (c) => parseFloat(getComputedStyle(c.querySelector('.frame'), '::before').borderLeftWidth) >= 1;
 			return {
-				barRows: document.querySelectorAll('.prompt-bar .group:last-child .head').length,
+				barRows: document.querySelectorAll('.prompt-bar .group:first-child .head').length,
 				logRows: document.querySelectorAll('.log .head').length,
 				firstRuled: cells.filter((c) => top(c) === first && ruled(c)).length,
 				unframed: cells.filter((c) => !framed(c)).length,

@@ -117,7 +117,7 @@ describe('one document', () => {
 
 			await app.submit('occur coffee cups=2 roast=dark');
 			await page.waitForFunction(
-				(hid) => document.querySelector('.prompt-bar .group:last-child .doc .hid')?.textContent !== hid,
+				(hid) => document.querySelector('.prompt-bar .group:first-child .doc .hid')?.textContent !== hid,
 				plain.hid
 			);
 			const rich = await section(page);
@@ -213,7 +213,7 @@ describe('several documents', () => {
 			await app.declare('coffee');
 			await app.declare('mood', 'switch');
 			await app.submit('occur coffee , switch mood happy');
-			await page.waitForFunction(() => document.querySelectorAll('.prompt-bar .group:last-child .doc').length === 2);
+			await page.waitForFunction(() => document.querySelectorAll('.prompt-bar .group:first-child .doc').length === 2);
 
 			const [first, second] = [await section(page, 0), await section(page, 1)];
 			// Each side echoed its own document: `DATUM_SHOW` reaches EVERY
@@ -231,7 +231,7 @@ describe('several documents', () => {
 		await desktop(async (app) => {
 			const { page } = app;
 			await app.submit('moment coffee,tea x=1');
-			await page.waitForFunction(() => document.querySelectorAll('.prompt-bar .group:last-child .doc').length === 2);
+			await page.waitForFunction(() => document.querySelectorAll('.prompt-bar .group:first-child .doc').length === 2);
 
 			const [first, second] = [await section(page, 0), await section(page, 1)];
 			assert.equal(first.did, 'MOMENT');
@@ -290,7 +290,7 @@ describe('several documents', () => {
 			// And the input still works at this width.
 			await app.submit('occur tea');
 			await page.waitForFunction(() =>
-				document.querySelector('.prompt-bar .group:last-child .doc .info')?.textContent.includes('tea')
+				document.querySelector('.prompt-bar .group:first-child .doc .info')?.textContent.includes('tea')
 			);
 			assert.deepEqual(app.errors, []);
 		});
@@ -313,7 +313,7 @@ describe('a command with no echo', () => {
 			await chunk.waitFor();
 
 			const m = await page.locator(`${BAR} .section.output`).evaluate((out) => {
-				const [ok, printed] = [...out.querySelectorAll('.group')].slice(-2);
+				const [printed, ok] = [...out.querySelectorAll('.group')].slice(0, 2);
 				const el = printed.querySelector('.chunk');
 				const style = getComputedStyle(el);
 				return {
@@ -377,7 +377,7 @@ describe('a command with no echo', () => {
 			await page.locator(`${OUT} .raw.error`).waitFor();
 			const { result } = await page.evaluate(() => window.datum.bar.last());
 			const m = await page.locator(`${BAR} .section.output`).evaluate((out) => {
-				const [ok, failed] = [...out.querySelectorAll('.group')].slice(-2);
+				const [failed, ok] = [...out.querySelectorAll('.group')].slice(0, 2);
 				const raw = failed.querySelector('.raw');
 				const range = document.createRange();
 				range.selectNodeContents(raw);
@@ -426,7 +426,7 @@ describe('a command with no echo', () => {
 			const fit = await page.locator(`${BAR} .section.output`).evaluate((out) => {
 				const box = out.getBoundingClientRect();
 				const rule = parseFloat(getComputedStyle(out).borderBottomWidth);
-				const [head, line] = ['.group:last-child .head', '.group:last-child .raw.error p'].map((s) => out.querySelector(s).getBoundingClientRect());
+				const [head, line] = ['.group:first-child .head', '.group:first-child .raw.error p'].map((s) => out.querySelector(s).getBoundingClientRect());
 				return { head: head.top - box.top, line: box.bottom - rule - line.bottom };
 			});
 			assert.ok(fit.head >= 0 && fit.line >= -0.5, `the entry is cut out of the output section: ${JSON.stringify(fit)}`);

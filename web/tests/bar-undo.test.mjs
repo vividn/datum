@@ -80,7 +80,7 @@ describe('the bar’s undo', () => {
 			await app.submit('occur barread -y -t 11:00');
 			await app.submit('tail');
 			await page.locator(SHOW).click();
-			await page.locator(`.prompt-bar .group:last-child`).waitFor();
+			await page.locator(`.prompt-bar .group:first-child`).waitFor();
 			await page.evaluate(() => new Promise(requestAnimationFrame));
 			assert.equal(await page.locator(UNDO).count(), 0, 'an undo after tail');
 		});

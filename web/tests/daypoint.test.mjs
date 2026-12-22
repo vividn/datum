@@ -236,14 +236,14 @@ const drawn = (page, scope) =>
  * or drew no document, from one still running, and sat its whole 30 s cap
  * three times in a row on CI with nothing to say. Now each says what it saw.
  */
-const receiptNow = () => document.querySelector('.prompt-bar .group:last-child .doc .receipt')?.textContent ?? '';
+const receiptNow = () => document.querySelector('.prompt-bar .group:first-child .doc .receipt')?.textContent ?? '';
 
 async function barRun(page, line) {
 	// The receipt is the output's, which every load starts closed and a press on the strip closes (da_u6ng35af).
 	await unfold(page);
 	const before = await page.evaluate(() => {
 		window.__barRun = window.datum.bar.last();
-		return document.querySelector('.prompt-bar .group:last-child .doc .receipt')?.textContent ?? '';
+		return document.querySelector('.prompt-bar .group:first-child .doc .receipt')?.textContent ?? '';
 	});
 	await page.locator('.prompt-bar input').fill(line);
 	await page.locator('.prompt-bar input').press('Enter');
@@ -262,7 +262,7 @@ async function barRun(page, line) {
 		(now) => now !== before && now !== ''
 	);
 	// What the command did: a new entry's shape, or EXISTS (da-p01v9).
-	return page.locator('.prompt-bar .group:last-child .doc .action').last().getAttribute('title');
+	return page.locator('.prompt-bar .group:first-child .doc .action').last().getAttribute('title');
 }
 
 /**

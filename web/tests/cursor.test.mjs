@@ -141,7 +141,7 @@ async function tallStrip(page) {
  * since da-xfa4, so there is none at all before the first command — where
  * the old bar kept an empty span.
  */
-const receiptNow = () => document.querySelector('.prompt-bar .group:last-child .doc .receipt')?.textContent ?? '';
+const receiptNow = () => document.querySelector('.prompt-bar .group:first-child .doc .receipt')?.textContent ?? '';
 
 async function barRun(page, line) {
 	// The receipt is the output's, which every load starts closed and a press on the strip closes (da_u6ng35af).
@@ -153,7 +153,7 @@ async function barRun(page, line) {
 	// The LAST receipt: a field's first log draws the TRACK document that
 	// declares it as a section of its own (da-c8mh).
 	// What the command did: a new entry's shape, or EXISTS (da-p01v9).
-	return page.locator('.prompt-bar .group:last-child .doc .action').last().getAttribute('title');
+	return page.locator('.prompt-bar .group:first-child .doc .action').last().getAttribute('title');
 }
 
 describe('the time cursor', () => {

@@ -247,7 +247,7 @@ const instantUnder = (page, px, read = geometry) =>
 	});
 
 /** Type a line into the bottom bar and wait for its receipt — the pills ride with it. */
-const receiptNow = () => document.querySelector('.prompt-bar .group:last-child .doc .receipt')?.textContent ?? '';
+const receiptNow = () => document.querySelector('.prompt-bar .group:first-child .doc .receipt')?.textContent ?? '';
 
 async function barRun(page, line) {
 	// The receipt is the output's, which every load starts closed and a press on the view closes (da_u6ng35af).
@@ -257,7 +257,7 @@ async function barRun(page, line) {
 	await page.locator('.prompt-bar input').press('Enter');
 	await until(() => page.evaluate(receiptNow), (now) => now !== before && now !== '');
 	// What the command did: a new entry's shape, or EXISTS (da-p01v9).
-	return page.locator('.prompt-bar .group:last-child .doc .action').last().getAttribute('title');
+	return page.locator('.prompt-bar .group:first-child .doc .action').last().getAttribute('title');
 }
 
 // ── a tap: a selection, and the window left alone ──────────────────────

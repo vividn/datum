@@ -154,8 +154,11 @@
 	});
 
 	/**
-	 * THE STRIP (da-qua5g): the history's last `STRIP` commands, oldest at the
-	 * left and the newest at the right end, in one row that scrolls sideways.
+	 * THE STRIP (da-qua5g): the history's last `STRIP` commands, the newest at
+	 * the LEFT end, by Open CLI and Clear and under the tab, and the oldest at
+	 * the right, in one row that scrolls sideways. vividn, 2026-12-21: «reverse
+	 * the order, so the buttons and the most recent entries are on the left
+	 * side to match the tab going over there» (da_y1ey0y09).
 	 * vividn, 2026-10-27: «when it's just the single row, new commands can
 	 * come in and push previous entries to the left forming a little
 	 * scrollback». Little: the whole history is the log's.
@@ -165,6 +168,7 @@
 	 * of first paint and a long task or two on every command landing
 	 * (vremya on #1269). So it mounts the newest `MOUNT`, and `GROW` more
 	 * whenever the reader comes within a row's width of the oldest mounted.
+	 * `strip` is oldest first; the row draws it reversed.
 	 */
 	const STRIP = 30;
 	const MOUNT = 4;
@@ -199,7 +203,10 @@
 	 */
 	let pinned = true;
 
-	const atEnd = (box: HTMLElement): boolean => box.scrollLeft + box.clientWidth >= box.scrollWidth - 2;
+	/** At the newest end, the left. */
+	const atEnd = (box: HTMLElement): boolean => box.scrollLeft <= 2;
+	/** How far the view's right edge stands from the oldest mounted, in px. */
+	const beyond = (box: HTMLElement): number => box.scrollWidth - box.clientWidth - box.scrollLeft;
 
 	/**
 	 * Where the reader is, read on every scroll — except during a slide:
@@ -216,7 +223,7 @@
 	 * and that would take the slide off.
 	 */
 	function fill(): void {
-		if (!roll || track?.getAnimations().length || roll.scrollLeft >= roll.clientWidth) return;
+		if (!roll || track?.getAnimations().length || beyond(roll) >= roll.clientWidth) return;
 		const all = commands;
 		const at = all.indexOf(strip[0]);
 		if (at > 0 && all.length - at < STRIP) from = all[Math.max(0, at - GROW, all.length - STRIP)];
@@ -229,27 +236,27 @@
 	 */
 	function rest(): void {
 		reread();
-		if (roll && pinned && from && strip.length > MOUNT && roll.scrollLeft > 3 * roll.clientWidth) from = strip[1];
+		if (roll && pinned && from && strip.length > MOUNT && beyond(roll) > 3 * roll.clientWidth) from = strip[1];
 		fill();
 	}
 
 	/**
-	 * A command lands: the row moves to it, and the rest SLIDE LEFT to make
+	 * A command lands: the row moves to it, and the rest SLIDE RIGHT to make
 	 * room, so it is plain what moved. Not by a smooth scroll — its own
 	 * scroll events would read as the reader scrolling away mid-glide — but
-	 * by jumping to the end and playing the jump back as a slide of the
+	 * by jumping to the start and playing the jump back as a slide of the
 	 * whole track (FLIP), measured on the group that was newest before.
-	 * Scrolled back too: a new command takes the row to its end and pins it
+	 * Scrolled back too: a new command takes the row to its start and pins it
 	 * there (vividn, 2026-11-09: «so that you can see the new entry come
-	 * in», da-4fy4c). Only older groups mounting in front keep the reader
-	 * where they were.
+	 * in», da-4fy4c). Older groups mount behind, on the right, and move
+	 * nothing in view.
 	 */
 	$effect.pre(() => {
 		const list = strip;
 		const arrived = list.at(-1) !== newest;
 		newest = list.at(-1);
 		const box = roll;
-		const anchor = track?.lastElementChild;
+		const anchor = track?.firstElementChild;
 		if (!box || !anchor) return;
 		// A slide still playing is taken off when the next command lands
 		// (canceled, so it re-reads nothing): the place measured is where the
@@ -259,16 +266,13 @@
 		untrack(() =>
 			tick().then(() => {
 				if (!anchor.isConnected) return;
-				if (!pinned && !arrived) {
-					box.scrollLeft += anchor.getBoundingClientRect().left - before;
-					return fill();
-				}
+				if (!pinned && !arrived) return fill();
 				pinned = true;
-				box.scrollLeft = box.scrollWidth;
-				const moved = before - anchor.getBoundingClientRect().left;
+				box.scrollLeft = 0;
+				const moved = anchor.getBoundingClientRect().left - before;
 				if (track && arrived && moved > 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches)
 					track
-						.animate([{ transform: `translateX(${moved}px)` }, { transform: 'none' }], {
+						.animate([{ transform: `translateX(${-moved}px)` }, { transform: 'none' }], {
 							duration: SLIDE_MS,
 							easing: 'ease-out'
 						})
@@ -278,10 +282,6 @@
 		);
 	});
 
-	/** Opened, the row starts at its newest end. */
-	$effect(() => {
-		if (roll) roll.scrollLeft = roll.scrollWidth;
-	});
 
 	const degraded = $derived(isDegraded($storage));
 
@@ -532,7 +532,7 @@
 					     and a `…` that opens the whole (RawChunk.svelte,
 					     da_hrii1g0k); an error takes a document's width (da-cjxpv),
 					     its last `cap` lines standing on the group's foot. -->
-					{#each strip as entry (entry)}
+					{#each strip.slice().reverse() as entry (entry)}
 						<div class="group" data-ran={entry.ranAt}>
 							<CliEntry {entry} cap={12} />
 						</div>
@@ -565,7 +565,7 @@
 		</div>
 	</div>
 
-	<!-- THE CLI AND ITS CLEAR, one column at the output section's right end,
+	<!-- THE CLI AND ITS CLEAR, one column at the output section's LEFT end (da_y1ey0y09),
 	     each half its height (da_1gl60w6z). vividn, 2026-12-16: «the up arrow
 	     and clear buttons somehow ended up on the the input bar rather than
 	     the expanded output section … They should also be much bigger»; on
@@ -845,10 +845,10 @@
 	}
 
 	/* Two big buttons stacked, each half the output section's height, at its
-	   right end, over the output and over the log's foot alike. */
+	   left end, under the tab, over the output and over the log's foot alike. */
 	.ends {
 		position: absolute;
-		right: 0;
+		left: 0;
 		bottom: var(--input-height);
 		z-index: 21;
 		display: flex;
@@ -947,7 +947,7 @@
 		box-sizing: border-box;
 		height: calc(var(--output-height) - 1px);
 		/* The newest stands clear of Open CLI and Clear (`.ends`). */
-		margin-right: var(--ends-width);
+		margin-left: var(--ends-width);
 		padding-block: var(--output-pad);
 		/* The strip's type, a step down from the input's (da-7xp82), and the
 		   line the section's height is counted in (routes/+layout.svelte). */
@@ -992,19 +992,12 @@
 		text-align: center;
 	}
 
-	/* At least the row's width, and the groups at its RIGHT end while they
-	   do not fill it: the newest is always the last thing before the edge.
-	   An auto margin and not `justify-content: flex-end`, which would push
-	   an overflow off the left where no scroll reaches it. */
+	/* At least the row's width, the newest first at its left end. */
 	.track {
 		display: flex;
 		width: max-content;
 		min-width: 100%;
 		height: 100%;
-	}
-
-	.group:first-child {
-		margin-left: auto;
 	}
 
 	/* A COLUMN, because a group is a row of the history (CliEntry.svelte):

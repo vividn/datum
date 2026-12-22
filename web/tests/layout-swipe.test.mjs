@@ -553,22 +553,21 @@ describe('the swipe strip', () => {
 				};
 				let foot = await open();
 				const inReach = () => foot + 8;
-				// How far the row is scrolled, read off the newest command and not
-				// `scrollLeft`: scrolled back from the end, the row mounts an older
-				// command in front and adds its width to `scrollLeft` to keep the
-				// reader's place, so a whole swipe read there as a few px (da_y794rsiq).
+				// How far the row is scrolled, read off the newest command, its first (da_y794rsiq, da_y1ey0y09).
 				const left = () =>
-					roll.evaluate((el) => Math.round(el.getBoundingClientRect().left - el.querySelector('.track').lastElementChild.getBoundingClientRect().left));
+					roll.evaluate((el) => Math.round(el.getBoundingClientRect().left - el.querySelector('.track').firstElementChild.getBoundingClientRect().left));
 				const groups = () => roll.locator('.group').count();
 
 				// A tap in the reach is the output's: between its commands, not on one, whose ↶ a tap presses and whose
 				// entry a tap selects, opening the commands over the output.
-				const clear = (from) =>
-					page.evaluate(([from, y]) => {
-						for (const x of [...Array(76).keys()].map((k) => (from + k * 5) % 380))
-							if (!document.elementFromPoint(x, y)?.closest('.group, button')) return x;
+				// `step` -1 looks leftward, so a swipe left from it stays on the screen; never on Open CLI and Clear's
+				// column, at the left end and outside the reach (da_y1ey0y09).
+				const clear = (from, step = 5) =>
+					page.evaluate(([from, step, y]) => {
+						for (const x of [...Array(380).keys()].map((k) => (from + k * step + 380 * 5) % 380))
+							if (!document.elementFromPoint(x, y)?.closest('.group, button, .ends')) return x;
 						return from;
-					}, [from, inReach()]);
+					}, [from, step, inReach()]);
 				const x = await clear(195);
 				const tapped = await page.evaluate(({ x, y }) => {
 					const el = document.elementFromPoint(x, y);
@@ -588,26 +587,27 @@ describe('the swipe strip', () => {
 				await page.locator('.prompt-bar input').press('PageUp');
 				foot = await open();
 
-				// Under the reach a swipe across scrolls the output, as it always did.
+				// Under the reach a swipe across scrolls the output, as it always did: leftward, to the older commands.
 				const before = await left();
 				const under = { x: 120, y: foot + STRIP_REACH + 6 };
 				const landed = await page.evaluate(({ x, y }) => {
 					const el = document.elementFromPoint(x, y);
 					return el && `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}${el.closest('.roll') ? ' in .roll' : ''}`;
 				}, under);
-				await swipe(page, under.x, under.y, 160, 0);
+				await swipe(page, under.x + 160, under.y, -160, 0);
 				const settled = async () => {
 					const was = await left();
 					await page.waitForTimeout(150);
 					return was === (await left()) ? was : null;
 				};
-				const scrolled = await until(settled, (at) => at !== null && at < before - 50).catch((e) => {
+				const scrolled = await until(settled, (at) => at !== null && at > before + 50).catch((e) => {
 					throw new Error(`a swipe under the reach left the output at ${before}: the finger went down on «${landed}»; ${e.message}`);
 				});
 				assert.equal(await shown(page), 'main', 'a swipe under the reach moved the tab');
 
-				// In it, the same swipe the other way moves the tab, and the output stays where it was.
-				await swipe(page, await clear(230), inReach(), -220, 0);
+				// In it, the same swipe moves the tab, and the output stays where it was.
+				const from = await clear(230, -1);
+				await swipe(page, from, inReach(), 10 - from, 0);
 				await until(() => shown(page), (name) => name === 'tail');
 				assert.equal(await left(), scrolled, 'the swipe in the reach scrolled the output too');
 				assert.equal(await groups(), 5, 'the swipe in the reach cleared the output');

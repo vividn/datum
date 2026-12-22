@@ -181,7 +181,7 @@ describe('the commands over the output', () => {
 			await page.locator(`${BAR} input`).fill('moment coffee');
 			await page.locator(`${BAR} input`).press('Enter');
 			await page.locator(OVER).waitFor({ state: 'detached' });
-			await page.locator(`${BAR} .section.output .group:last-child`, { hasText: 'coffee' }).waitFor();
+			await page.locator(`${BAR} .section.output .group:first-child`, { hasText: 'coffee' }).waitFor();
 			assert.equal(await commands(page), false);
 			assert.deepEqual(errors, []);
 		});

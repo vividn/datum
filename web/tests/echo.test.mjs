@@ -179,7 +179,7 @@ describe('the echo is painted in datum’s colours', () => {
 			// The bar's echo is in its output, which every load starts closed (da_u6ng35af).
 			await unfold(app.page);
 
-			for (const root of ['.prompt-bar', '.cli']) {
+			for (const root of ['.prompt-bar .group:first-child', '.cli']) {
 				const drawn = await runs(app.page, root);
 				assert.equal(
 					drawn.map((r) => r.text).join(''),
@@ -237,7 +237,7 @@ describe('an entry after now is FUTURE (da-85b0d)', () => {
 	test('the bar and the CLI label it FUTURE, and one at now its shape', async () => {
 		await shared.solo(async (app) => {
 			const labels = () =>
-				Promise.all(['.prompt-bar', '.cli'].map((root) => app.page.locator(`${root} .doc .action`).last().textContent()));
+				Promise.all(['.prompt-bar .group:first-child', '.cli'].map((root) => app.page.locator(`${root} .doc .action`).last().textContent()));
 			// The bar's echo is in its output, which every load starts closed (da_u6ng35af).
 			await unfold(app.page);
 			await app.submit('moment coffee -t +5');
@@ -255,7 +255,7 @@ describe('a setup echoes its summary', () => {
 			await app.submit('setup mood --kind change --states happy,sad');
 			// The bar's echo is in its output, which every load starts closed (da_u6ng35af).
 			await unfold(app.page);
-			for (const root of ['.prompt-bar', '.cli']) {
+			for (const root of ['.prompt-bar .group:first-child', '.cli']) {
 				const text = await app.page.locator(`${root} .doc`).last().innerText();
 				assert.match(text, /mood\s+change\s+tracked/, `${root}: ${text}`);
 				assert.match(text, /states\s+happy · sad/, `${root}: ${text}`);

@@ -65,10 +65,10 @@ async function framesOf(page, act) {
 				log: px('--log-height'),
 				strip: !!document.querySelector('.prompt-bar .roll'),
 				logBox: box(document.querySelector('.log')),
-				// Less the column of Open CLI and Clear at its right (da_1gl60w6z).
+				// Less the column of Open CLI and Clear at its left (da_1gl60w6z, da_y1ey0y09).
 				logInner: (() => {
 					const log = document.querySelector('.log');
-					return log ? log.clientWidth - parseFloat(getComputedStyle(log).paddingRight) : 0;
+					return log ? log.clientWidth - parseFloat(getComputedStyle(log).paddingLeft) : 0;
 				})(),
 				newest: box(by(stamps.at(-1))),
 				before: box(by(stamps.at(-2)))

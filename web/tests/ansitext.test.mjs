@@ -304,7 +304,7 @@ async function echoLifts(app, state) {
 			return { ground, spans };
 		};
 		return {
-			bar: read(document.querySelector('.prompt-bar .group:last-child .doc')),
+			bar: read(document.querySelector('.prompt-bar .group:first-child .doc')),
 			'CLI widget': read([...document.querySelectorAll('.cli .doc')].at(-1))
 		};
 	});

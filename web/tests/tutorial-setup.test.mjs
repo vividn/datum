@@ -80,11 +80,11 @@ test('a fresh tutorial’s output section holds one setup block, off the undo st
 			await page.locator('[data-pane] button', { hasText: 'coffee' }).first().click();
 			await unfold(page);
 			await until(() => groups.count(), (n) => n === 2);
-			const [before, tap] = await until(() => page.locator('.prompt-bar .section.output .group .echo').allInnerTexts(), (e) => e.length === 2);
+			const [tap, before] = await until(() => page.locator('.prompt-bar .section.output .group .echo').allInnerTexts(), (e) => e.length === 2);
 			assert.match(before, /setup-tutorial$/);
 			assert.match(tap, /coffee/);
-			await groups.nth(1).locator('.step').waitFor();
-			assert.equal(await groups.nth(1).locator('.step').count(), 1, "the tap's undo");
+			await groups.nth(0).locator('.step').waitFor();
+			assert.equal(await groups.nth(0).locator('.step').count(), 1, "the tap's undo");
 			assert.equal((await app.run(['undo'])).code, 0, 'a bare undo takes the tap');
 			assert.deepEqual(JSON.parse((await app.run(['tail', 'coffee', '--json'])).stdout).rows, []);
 			assert.notEqual((await app.run(['undo'])).code, 0, 'past the tap, the setup still stands');
@@ -164,7 +164,7 @@ test('a game’s start and end each show one line naming its fields, track then 
 			await unfold(page);
 			const output = await until(
 				() => page.locator('.prompt-bar .section.output .echo').allInnerTexts(),
-				(o) => o.length > 0 && o.at(-1).includes('off tv')
+				(o) => o.length > 0 && o[0].includes('off tv')
 			);
 			for (const line of reset.slice(before)) assert.ok(output.some((o) => o.endsWith(line)), `${line} in the output: ${JSON.stringify(output)}`);
 			assert.deepEqual(app.errors, []);

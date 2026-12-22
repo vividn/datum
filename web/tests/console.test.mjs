@@ -30,7 +30,7 @@ const shared = sharedApp(DESKTOP);
 /** A page with a tail pane and no CLI widget at all: `press`'s other half, as `main`'s draft. */
 const NO_CLI = JSON.stringify(along('column', widgetPane('tail', 'tail'), widgetPane('nowview', 'nowview')));
 
-const receipt = (page) => page.locator('.prompt-bar .group:last-child .receipt');
+const receipt = (page) => page.locator('.prompt-bar .group:first-child .receipt');
 
 /**
  * The bar's receipt line, or '' when no command has run.
@@ -80,7 +80,7 @@ describe('window.datum.run — the loud door', () => {
 			// In the output, which every load starts closed (da_u6ng35af).
 			await unfold(page);
 			await page.waitForFunction(() =>
-				document.querySelector('.prompt-bar .group:last-child .receipt').textContent.startsWith('MOMENT')
+				document.querySelector('.prompt-bar .group:first-child .receipt').textContent.startsWith('MOMENT')
 			);
 			const [word, hid] = (await receipt(page).textContent()).split(' · ');
 			const { rows } = await app.tailRows();
@@ -133,7 +133,7 @@ describe('window.datum.run — the loud door', () => {
 			// In the output, which every load starts closed (da_u6ng35af).
 			await unfold(page);
 			await page.waitForFunction(() =>
-				document.querySelector('.prompt-bar .group:last-child .receipt .action').title === 'MOMENT'
+				document.querySelector('.prompt-bar .group:first-child .receipt .action').title === 'MOMENT'
 			);
 			assert.deepEqual(app.errors, []);
 		}, NO_CLI);

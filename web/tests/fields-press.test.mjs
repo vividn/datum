@@ -105,7 +105,7 @@ describe('a press', () => {
 			await app.idle();
 			// The output, which every load starts closed and the press closes (da_u6ng35af).
 			await unfold(page);
-			const row = page.locator('.prompt-bar .group:last-child');
+			const row = page.locator('.prompt-bar .group:first-child');
 			assert.match(await row.locator('.echo').innerText(), /❯ moment coffee$/);
 			assert.match(await row.locator('.receipt').textContent(), /^\s*MOMENT · \w+/);
 			assert.equal(await row.locator('.step button').count(), 1);

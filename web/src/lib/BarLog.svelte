@@ -135,7 +135,7 @@
 		overflow: hidden;
 		min-width: 0;
 		/* Its foot clear of Open CLI and Clear, which stand there (PromptBar.svelte). */
-		padding-right: var(--ends-width);
+		padding-left: var(--ends-width);
 		box-sizing: border-box;
 		background: var(--page);
 	}
