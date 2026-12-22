@@ -74,6 +74,7 @@ const tail = (page) =>
 		};
 		return {
 			inflight: window.__datumInflight,
+			busy: !!pane.querySelector('[aria-busy="true"]'),
 			hids: trs.map((tr) => tr.dataset.hid),
 			shown: trs.filter(onScreen).map((tr) => tr.dataset.hid),
 			line: trs.filter((tr) => tr.classList.contains('line')).map((tr) => tr.dataset.hid),
@@ -383,6 +384,82 @@ describe('a write to a past row on screen shows at once', () => {
 		});
 	});
 
+	// The scroll's settle puts the place back, 150 ms after it: a reader's
+	// scroll to the top just before, its event not out yet, was taken for the
+	// widget's own, and no page above was ever asked for (da_xx4g1ifb).
+	test('a scroll to the top in the frame a settle lands in asks for the page above', async () => {
+		await APP.solo(async (app) => {
+			const { page } = app;
+			await seed(app);
+			const held = (
+				await until(
+					() => tail(page),
+					(t) => t.inflight === 0 && !t.busy && t.atBottom && t.hids.includes(seedHid(COUNT - 1))
+				)
+			).hids.length;
+			await page.evaluate(() => {
+				const body = document.querySelector('section.pane[data-title="tail"] .body:not(.behind .body)');
+				const real = window.setTimeout;
+				window.__met = false;
+				// The settle's timer, by its length (`SETTLE_MS`), and only once.
+				window.setTimeout = (fn, ms, ...rest) =>
+					real(
+						ms === 150
+							? () => {
+									if (!window.__met && body.scrollTop > 0) {
+										window.__met = true;
+										body.scrollTop = 0;
+									}
+									fn(...rest);
+								}
+							: fn,
+						ms,
+						...(ms === 150 ? [] : rest)
+					);
+				// A few rows up: other rows on screen for the settle to size by, and no page asked for yet.
+				body.scrollTop -= 100;
+			});
+			await page.waitForFunction(() => window.__met);
+			await until(
+				() => tail(page),
+				(t) => t.inflight === 0 && !t.busy && t.hids.length > held
+			);
+		});
+	});
+
+	// The same, taken by the place the re-read after a write puts back.
+	test('a scroll to the top in the frame a re-read lands in asks for the page above', async () => {
+		await APP.solo(async (app) => {
+			const { page } = app;
+			await seed(app);
+			await until(
+				() => tail(page),
+				(t) => t.inflight === 0 && !t.busy && t.atBottom && t.hids.includes(seedHid(COUNT - 1))
+			);
+			await page.evaluate(() => {
+				const body = document.querySelector('section.pane[data-title="tail"] .body:not(.behind .body)');
+				body.scrollTop -= 100;
+				window.__met = false;
+				const previous = window.datum.setRunner(async (argv, ...rest) => {
+					const result = await previous(argv, ...rest);
+					if (argv[0] === 'head' && argv.includes('--below')) {
+						window.__met = true;
+						body.scrollTop = 0;
+					}
+					return result;
+				});
+				return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+			});
+			const before = (await tail(page)).hids[0];
+			await app.redraw();
+			await page.waitForFunction(() => window.__met);
+			await until(
+				() => tail(page),
+				(t) => t.inflight === 0 && !t.busy && t.hids[0] < before
+			);
+		});
+	});
+
 	// A page above landing while the re-read is out shifts every index held:
 	// the re-read is placed by the row it was asked below, not by where that
 	// row was, or the rows just above its window vanish.
@@ -395,13 +472,17 @@ describe('a write to a past row on screen shows at once', () => {
 			await page.evaluate((body) => (document.querySelector(body).scrollTop = 0), body);
 			await until(
 				() => tail(page),
-				(t) => t.inflight === 0 && t.hids.length > held
+				(t) => t.inflight === 0 && !t.busy && t.hids.length > held
 			);
 			await page.evaluate((body) => {
 				document.querySelector(body).scrollTop = 40;
 				return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 			}, body);
-			const t0 = await tail(page);
+			// So near the top asks for another page: the rows at rest, or the scene is a landing's.
+			const t0 = await until(
+				() => tail(page),
+				(t) => t.inflight === 0 && !t.busy
+			);
 			assert.ok(seedIndex(t0.hids[0]) > 0, 'the start of the log is held: no page above to land');
 			const gone = t0.shown[3];
 			// The re-read held until a page above has landed.
@@ -426,7 +507,7 @@ describe('a write to a past row on screen shows at once', () => {
 			await page.evaluate((body) => (document.querySelector(body).scrollTop = 0), body);
 			await until(
 				() => tail(page),
-				(t) => t.hids[0] !== before
+				(t) => !t.busy && t.hids[0] !== before
 			);
 			const kept = (await tail(page)).hids.filter((hid) => hid !== gone);
 			await page.evaluate(() => window.__releaseNow());

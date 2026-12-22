@@ -416,6 +416,15 @@
 	/** This table in the worker's queue: its newer listing drops its older, unstarted one. */
 	const key = runKey();
 
+	/** A scroll comes to rest this long after its last event, unless a finger is still down. */
+	const SETTLE_MS = 150;
+	let settling: ReturnType<typeof setTimeout> | undefined;
+	let touching = false;
+	const later = () => {
+		clearTimeout(settling);
+		settling = setTimeout(settle, SETTLE_MS);
+	};
+
 	// A box that holds no row still asks for one: its columns are the
 	// header. A new box lays the listing out again at the same count: its
 	// width rewraps — but asks the CLI only if the count changed (da-4glsf).
@@ -610,15 +619,6 @@
 		await tick();
 	}
 
-	/** A scroll comes to rest this long after its last event, unless a finger is still down. */
-	const SETTLE_MS = 150;
-	let settling: ReturnType<typeof setTimeout> | undefined;
-	let touching = false;
-	const later = () => {
-		clearTimeout(settling);
-		settling = setTimeout(settle, SETTLE_MS);
-	};
-
 	/** The rows in the body's view, under the header: what the columns are sized by (da-kg026). */
 	function onScreen(): Shown[] {
 		const trs = tbody?.rows;
@@ -641,6 +641,7 @@
 		if (touching || paging || laying !== -1) return later();
 		const seen = onScreen();
 		if (!seen.length || (seen.length === probed.length && seen.every((row, i) => row === probed[i]))) return;
+		hear();
 		const homed = atHome(), a = anchor(), was = scroller?.scrollTop;
 		probed = seen;
 		await hold(true);
@@ -865,6 +866,7 @@
 			} else if (first) live = false;
 			// The place is kept by a row still there: one deleted gives it to the row under it.
 			const stays = new Set(next.map((row) => row.hid));
+			hear();
 			const a = anchor((hid) => stays.has(hid));
 			rows = next;
 			await decide();
@@ -1111,6 +1113,15 @@
 			if (y >= last && y <= last + was) share = (y - last) / was;
 		}
 		scrollTo(last + share * (was - height));
+	}
+
+	/**
+	 * Hear a reader's scroll whose event is still to come, before the widget
+	 * puts a place back: the one event the two share reads as the widget's,
+	 * and the page above it was never asked for (da_xx4g1ifb).
+	 */
+	function hear(): void {
+		if (scroller && scroller.scrollTop !== last) onScroll();
 	}
 
 	function onScroll(): void {
