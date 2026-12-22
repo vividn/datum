@@ -17,8 +17,10 @@
 	suggest creating a new field in most places»): no button, no presets, and Enter chooses the field named or
 	the one row left.
 
-	Over the unfiltered list a header (da_q28eczaw): «Fields», a sort and its reverse, list or pills (FieldChip,
-	as collect draws them), and a zoom. Each is a setting of the caller's (`onchange`).
+	Under the list, which scrolls above it, a bar (da_cink4b6z; vividn, 2026-12-22: «move the fields list buttons
+	(sort, zoom etc) to the bottom … (+ new field) part of this line on the right»): unfiltered, a sort and its
+	reverse, list or pills (FieldChip, as collect draws them), and a zoom, each a setting of the caller's
+	(`onchange`); at its right, or alone and as wide as the bar over a filtered list, the one button.
 	Frequency is entries a week since the field's first entry (a week at least); number of entries the total.
 -->
 <script lang="ts" module>
@@ -45,6 +47,7 @@
 	import Mark from '#lib/Mark.svelte';
 	import { act } from '#lib/act.ts';
 	import { ago } from '#lib/backups.ts';
+	import { face } from '#lib/CommandsWidget.svelte';
 	import FieldChip from '#lib/FieldChip.svelte';
 	import { lookOf } from '#lib/fields.ts';
 	import { frecencyArgv } from '#lib/calls.ts';
@@ -52,6 +55,7 @@
 	import { run } from '#lib/run.ts';
 	import { VERBS, verbOfKind, type Example } from '#lib/track.ts';
 	import { fields } from './engine.js';
+	import { ICONS } from './icons.js';
 	import { read } from './SetupHome.svelte';
 
 	let {
@@ -86,10 +90,20 @@
 		position: 'position'
 	} as const;
 	type Sort = keyof typeof SORTS;
+	// The bar's own drawings, on the tab bar's 24×24 box; not in `ICONS`, whose every name a layout's icon menu offers.
+	const LENS = 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.2 15.2l5.3 5.3M7.5 10.5h6';
+	const DRAWN = {
+		sort: 'M7 5v14M3.5 15.5 7 19l3.5-3.5M13 6h8M13 12h6M13 18h4',
+		pills: 'M6.25 4.5h7a3.25 3.25 0 0 1 0 6.5h-7a3.25 3.25 0 0 1 0-6.5zM10.75 13.5h7a3.25 3.25 0 0 1 0 6.5h-7a3.25 3.25 0 0 1 0-6.5z',
+		smaller: LENS,
+		bigger: `${LENS}M10.5 7.5v6`
+	};
 	const ZOOMS = [0.75, 0.875, 1, 1.25, 1.5];
 	const sort = $derived<Sort>((settings.sort as Sort) in SORTS ? (settings.sort as Sort) : 'az');
 	const reverse = $derived(settings.reverse === true);
 	const pills = $derived(settings.view === 'pills');
+	/** The view a tap changes to, which its button shows. */
+	const other = $derived(pills ? 'list' : 'pills');
 	const zoom = $derived(ZOOMS.includes(settings.zoom as number) ? (settings.zoom as number) : 1);
 	const zoomBy = (step: number) => onchange?.({ zoom: ZOOMS[ZOOMS.indexOf(zoom) + step] });
 	let sorting = $state(false);
@@ -168,60 +182,64 @@
 </script>
 
 <div class="fields">
-	{#if !q}
-		<header>
-			<h3>Fields</h3>
-			<div class="sort">
-				<button type="button" class="control" aria-haspopup="menu" aria-expanded={sorting} onclick={() => (sorting = !sorting)}
-					>{SORTS[sort]}{reverse ? ' ↑' : ''} ▾</button
-				>
-				{#if sorting}
-					<div role="menu" aria-label="sort fields">
-						{#each Object.entries(SORTS) as [k, label] (k)}
-							<button type="button" role="menuitemradio" aria-checked={sort === k} data-sort={k}
-								onclick={() => ((sorting = false), onchange?.({ sort: k }))}>{label}</button
-							>
-						{/each}
-						<button type="button" role="menuitemcheckbox" aria-checked={reverse} data-sort="reverse"
-							onclick={() => onchange?.({ reverse: !reverse })}>reverse</button
-						>
-					</div>
-				{/if}
+	<div class="body">
+		<div class="list">
+			{#if q}<h4>your fields · {mine.length} of {all.length}</h4>{/if}
+			<div class="entries" class:pills style:zoom>
+				{#each mine as f (f.field)}
+					{#if pills}
+						<FieldChip button={f} look={lookOf(f)} kind="show" title={about(f.field, f.shape.kind)} onclick={() => onpick(f.field, f.color)} />
+					{:else}
+						<button type="button" class="row" use:act={'show'} data-field={f.field} onclick={() => onpick(f.field, f.color)}>
+							<span class="dot glyph" style:color={f.color}><Mark glyph={f.glyph ?? ''} stripes={f.stripes} /></span>
+							<span><span class="name">{f.field}</span><span class="about">{about(f.field, f.shape.kind)}</span></span>
+						</button>
+					{/if}
+				{/each}
 			</div>
-			<button type="button" class="control" aria-label="view" aria-pressed={pills} onclick={() => onchange?.({ view: pills ? 'list' : 'pills' })}
-				>{pills ? 'pills' : 'list'}</button
-			>
-			<button type="button" class="control" aria-label="smaller" disabled={zoom === ZOOMS[0]} onclick={() => zoomBy(-1)}>−</button>
-			<button type="button" class="control" aria-label="bigger" disabled={zoom === ZOOMS.at(-1)} onclick={() => zoomBy(1)}>+</button>
-		</header>
-	{/if}
-	<div class="list">
-		{#if q}<h4>your fields · {mine.length} of {all.length}</h4>{/if}
-		<div class="entries" class:pills style:zoom>
-			{#each mine as f (f.field)}
-				{#if pills}
-					<FieldChip button={f} look={lookOf(f)} kind="show" title={about(f.field, f.shape.kind)} onclick={() => onpick(f.field, f.color)} />
-				{:else}
-					<button type="button" class="row" use:act={'show'} data-field={f.field} onclick={() => onpick(f.field, f.color)}>
-						<span class="dot glyph" style:color={f.color}><Mark glyph={f.glyph ?? ''} stripes={f.stripes} /></span>
-						<span><span class="name">{f.field}</span><span class="about">{about(f.field, f.shape.kind)}</span></span>
+			{#if presets.length}
+				<h4>presets · {presets.length}</h4>
+				{#each presets as e (e.field)}
+					<button type="button" class="row" use:act={'show'} data-preset={e.field} onclick={() => preset(e)}>
+						<span class="dot glyph" style:color={e.color}>{e.symbol}</span>
+						<span><span class="name">{e.field}</span><span class="about">{verbOf(e).label} · {e.shows}</span></span>
 					</button>
-				{/if}
-			{/each}
+				{/each}
+			{/if}
 		</div>
-		{#if presets.length}
-			<h4>presets · {presets.length}</h4>
-			{#each presets as e (e.field)}
-				<button type="button" class="row" use:act={'show'} data-preset={e.field} onclick={() => preset(e)}>
-					<span class="dot glyph" style:color={e.color}>{e.symbol}</span>
-					<span><span class="name">{e.field}</span><span class="about">{verbOf(e).label} · {e.shows}</span></span>
-				</button>
-			{/each}
+		{#if sorting && !q}
+			<div role="menu" aria-label="sort fields">
+				{#each Object.entries(SORTS) as [k, label] (k)}
+					<button type="button" role="menuitemradio" aria-checked={sort === k} data-sort={k}
+						onclick={() => ((sorting = false), onchange?.({ sort: k }))}>{label}</button
+					>
+				{/each}
+				<button type="button" role="menuitemcheckbox" aria-checked={reverse} data-sort="reverse"
+					onclick={() => onchange?.({ reverse: !reverse })}>reverse</button
+				>
+			</div>
 		{/if}
 	</div>
-	{#if !readonly}<button type="button" class="track" use:act={'show'} data-edit={exact} onclick={track}
-		>{!q ? '+ new field' : exact ? `Edit ${exact}` : `Track ${q}`}</button
-	>{/if}
+	{#if !q || !readonly}
+		<div class="bar">
+			{#if !q}
+				<button type="button" class="command round" aria-label="sort" title="sort: {SORTS[sort]}{reverse ? ', reversed' : ''}" aria-haspopup="menu" aria-expanded={sorting} onclick={() => (sorting = !sorting)}
+					>{@render face(DRAWN.sort, `${sort === 'entries' ? sort : SORTS[sort]}${reverse ? ' ↑' : ''}`, 24)}</button
+				>
+				<button type="button" class="command round" aria-label="view" title="show as {other}" aria-pressed={pills} onclick={() => onchange?.({ view: other })}
+					>{@render face(pills ? ICONS.list : DRAWN.pills, other, 24)}</button
+				>
+				{#each ['smaller', 'bigger'] as const as way, i (way)}
+					<button type="button" class="command round" aria-label={way} title={way} disabled={zoom === ZOOMS.at(-i)} onclick={() => zoomBy(i ? 1 : -1)}
+						>{@render face(DRAWN[way], way, 24)}</button
+					>
+				{/each}
+			{/if}
+			{#if !readonly}<button type="button" class="track" use:act={'show'} data-edit={exact} onclick={track}
+				>{!q ? '+ new field' : exact ? `Edit ${exact}` : `Track ${q}`}</button
+			>{/if}
+		</div>
+	{/if}
 	{#if query === undefined}<input
 		class="filter"
 		type="search"
@@ -242,9 +260,16 @@
 		font-size: 0.85rem;
 	}
 
-	.list {
+	.body {
+		position: relative;
 		flex: 1 1 0;
 		min-block-size: 0;
+		display: flex;
+	}
+
+	.list {
+		flex: 1;
+		min-inline-size: 0;
 		overflow-y: auto;
 		display: flex;
 		flex-direction: column;
@@ -259,44 +284,33 @@
 		}
 	}
 
-	/* Short of the pane's maximize, which lies on the content's upper right (PaneFrame's `--under-top`). */
-	header {
+	.bar {
+		flex: none;
 		display: flex;
-		align-items: center;
-		gap: 0.4rem;
-		padding-inline-end: var(--under-top, 0px);
+		flex-wrap: wrap;
+		align-items: start;
+		gap: 0.25rem 0.4rem;
 	}
 
-	h3 {
-		flex: 1;
-		margin: 0;
-		font-size: 1rem;
+	/* The commands widget's circles (app.css) at a thumb's size, their drawings at the tab bar's size and weight. */
+	.bar .round {
+		inline-size: 44px;
+		block-size: 44px;
 	}
 
-	.control {
-		min-block-size: 32px;
-		min-inline-size: 32px;
-		background: var(--raised);
-		border: 1px solid var(--rule);
-		border-radius: 6px;
-		color: var(--ink-bright);
-		font: inherit;
-		cursor: pointer;
-	}
-
-	.control:disabled {
-		opacity: 0.4;
-		cursor: default;
-	}
-
-	.sort {
-		position: relative;
+	.bar .round :global(svg) {
+		inline-size: 22px;
+		block-size: 22px;
+		stroke-width: 1.8;
 	}
 
 	[role='menu'] {
 		position: absolute;
-		inset-inline-end: 0;
+		inset-block-end: 0;
+		inset-inline-start: 0;
 		z-index: 1;
+		max-block-size: 100%;
+		overflow-y: auto;
 		display: flex;
 		flex-direction: column;
 		min-inline-size: 10rem;
@@ -306,6 +320,7 @@
 	}
 
 	[role='menu'] button {
+		flex: none;
 		min-block-size: 36px;
 		background: none;
 		border: none;
@@ -392,8 +407,10 @@
 	}
 
 	.track {
-		flex: none;
-		min-block-size: 48px;
+		flex: 0 1 auto;
+		margin-inline-start: auto;
+		min-block-size: 44px;
+		padding-inline: 0.6rem;
 		background: var(--track);
 		border: none;
 		border-radius: 6px;
@@ -401,6 +418,10 @@
 		font: inherit;
 		font-size: 1rem;
 		cursor: pointer;
+	}
+
+	.track:only-child {
+		flex: 1;
 	}
 
 	.filter {

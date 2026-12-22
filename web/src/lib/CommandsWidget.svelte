@@ -350,9 +350,10 @@
 
 <svelte:window onkeydown={onKeyDown} />
 
-<!-- What a circle holds: its line drawing, if its mark is one (a glyph is the button's `data-glyph`), and its name. Exported. -->
-{#snippet face(icon: string, name: string)}
-	{#if icon.length > 1}<svg viewBox="0 0 16 16" aria-hidden="true"><path d={icon} /></svg>{/if}<span class="name">{name}</span>
+<!-- What a circle holds: its line drawing, if its mark is one (a glyph is the button's `data-glyph`), and its name. Exported.
+     `box`: the square the drawing is made on, 24 for the tab bar's kind (layout/icons.ts). -->
+{#snippet face(icon: string, name: string, box = 16)}
+	{#if icon.length > 1}<svg viewBox="0 0 {box} {box}" aria-hidden="true"><path d={icon} /></svg>{/if}<span class="name">{name}</span>
 {/snippet}
 
 {#if setup}
