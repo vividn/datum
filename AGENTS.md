@@ -1297,9 +1297,10 @@ staging reds were two hops out), those reading src/ or the build as data, the wh
 change, and those reading the whole build for a `docs/` one too (`WHOLE_PAGE`: every word a page draws, every
 file a build emits, which no import shows, da_0m700k3c), and the lists and rules above; three
 hops or more is staging's. `select` prints each file's hops. A `Web-Tests: all` commit trailer, or the
-`web-tests/all` label as of the PR's next run, selects by the map instead, below.
+`web-tests/all` label, selects by the map instead, below: adding the label runs the PR's current head again, with no
+push, once the run in progress ends, and any other label runs nothing (da_0lu14yf9).
 The trailer is git's only in the message's last paragraph, beside `Co-Authored-By`: a line above a blank line is body
-text, and the narrow rule runs (#2582). A head the canaries read takes no second round, so the label runs only with a push.
+text, and the narrow rule runs (#2582).
 By the map, a `web/src/` file selects by its changed lines (the skip rule, da-9msgc, measured in shadow by da-17v3h on the
 `testmap-shadow` branch): a line selects the tests that ran the innermost function around it, the file's whole set
 outside every function, and nothing for a comment or an insert of definitions alone at a module's top level (da-wps2i). `select` names each

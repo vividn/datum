@@ -42,8 +42,15 @@ on:
   # it. Forgejo sends no ready_for_review: leaving draft is a title edit, so
   # `edited` starts the run, and scripts/ci-edited.sh keeps a body edit from
   # testing a head a run has tested already.
+  # The `web-tests/all` label, added, tests the current head again by the map,
+  # with no push (da_0lu14yf9): its statuses replace the earlier run's. Any
+  # other label skips every job as the run is inserted, with no runner, under
+  # the name `another label (…)`: a skip under a job's own name would post
+  # `skipped` over its red. Those of jobs with `needs` are pending for a moment
+  # first. Only a label's event has `github.event.label`
+  # (Forgejo 16.0.5), one event a label; its action reads `label_updated`.
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened, edited, labeled]
   push:
     # `ci/**` is for bisecting a red main (da-2f1vp): push the midpoint commit
     # as `ci/<sha8>`, read its verdict, delete the branch. Such a run is never
@@ -98,9 +105,11 @@ on:
 #
 # An edit cancels nothing (da-283i3): it queues behind the run in progress,
 # whose verdict it then takes (scripts/ci-edited.sh). A push still cancels it.
+# Nor does a label, `web-tests/all` too: a narrow run cancelled at its one web
+# leg would leave `web 1/1` red at the head, where the map's run has more legs.
 concurrency:
   group: ci-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'integration/') && '-nightly' || '' }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/staging' && github.event.action != 'edited' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/staging' && github.event.action != 'edited' && github.event.action != 'label_updated' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -130,10 +139,10 @@ jobs:
   # ship (da-9qm64's fail-fast), and the web job builds the CLI it captures and
   # pairs with itself.
   gate:
-    name: CI (gate)
+    name: ${{ (github.event.label.name || 'web-tests/all') != 'web-tests/all' && 'another label' || 'CI' }} (gate)
     # A push to an integration branch, and a sync of one, are the `integration`
     # job's alone. A draft PR runs neither (see `on`).
-    if: (github.event_name != 'push' || !startsWith(github.ref_name, 'integration/')) && (github.event_name != 'workflow_dispatch' || !startsWith(github.ref_name, 'sync/integration/')) && !github.event.pull_request.draft
+    if: (github.event.label.name || 'web-tests/all') == 'web-tests/all' && (github.event_name != 'push' || !startsWith(github.ref_name, 'integration/')) && (github.event_name != 'workflow_dispatch' || !startsWith(github.ref_name, 'sync/integration/')) && !github.event.pull_request.draft
     # A staging run, pushed or dispatched, runs on its own runner, labelled ONLY
     # `staging` so it never takes a PR job (da-laema). On the shared one it
     # queued behind every PR run and, started after the tip had moved,
@@ -449,7 +458,7 @@ jobs:
           { echo "web_tests=${WEB_TESTS:-}"; echo "durations=${DURATIONS:-}"; } >> "$GITHUB_OUTPUT"
 
   cargo:
-    name: CI (cargo)
+    name: ${{ (github.event.label.name || 'web-tests/all') != 'web-tests/all' && 'another label' || 'CI' }} (cargo)
     needs: gate
     # Not after a failed or skipped gate (an integration push or sync), as testmap.yml's jobs.
     if: needs.gate.result == 'success' && needs.gate.outputs.train != '1'
@@ -1031,9 +1040,9 @@ jobs:
   # run (`!cancelled()`), so it posts no ci/base, and the forge shows the context
   # as it maps a cancel, a failure, never green.
   ci:
-    name: CI (cargo + web)
+    name: ${{ (github.event.label.name || 'web-tests/all') != 'web-tests/all' && 'another label' || 'CI' }} (cargo + web)
     needs: [gate, cargo, web]
-    if: ${{ !cancelled() && (github.event_name != 'push' || !startsWith(github.ref_name, 'integration/')) && (github.event_name != 'workflow_dispatch' || !startsWith(github.ref_name, 'sync/integration/')) && !github.event.pull_request.draft }}
+    if: ${{ !cancelled() && needs.gate.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -1113,8 +1122,8 @@ jobs:
   # (da-4i8ib, vividn, 2026-10-30: «it should just run the tutorial CI»), but
   # red: the crane lands a green sync, and nothing would have been tested.
   integration:
-    name: CI (integration)
-    if: ((github.event_name == 'pull_request' && startsWith(github.base_ref, 'integration/')) || (github.event_name == 'push' && startsWith(github.ref_name, 'integration/')) || (github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'sync/integration/'))) && !github.event.pull_request.draft
+    name: ${{ (github.event.label.name || 'web-tests/all') != 'web-tests/all' && 'another label' || 'CI' }} (integration)
+    if: (github.event.label.name || 'web-tests/all') == 'web-tests/all' && ((github.event_name == 'pull_request' && startsWith(github.base_ref, 'integration/')) || (github.event_name == 'push' && startsWith(github.ref_name, 'integration/')) || (github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'sync/integration/'))) && !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
