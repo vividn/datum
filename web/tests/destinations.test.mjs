@@ -32,10 +32,14 @@ async function brandPlaced(page, rail) {
 		const tabs = [...nav.querySelectorAll('.tab')].map(box).sort((a, b) => a.left - b.left || a.top - b.top);
 		const face = (t) => [t.querySelector('.word'), t.querySelector('.icon')].find((e) => e?.offsetParent) ?? t;
 		const words = [...nav.querySelectorAll('.tab')].sort((a, b) => box(a).left - box(b).left || box(a).top - box(b).top).map(face).map(box);
-		return { nav: box(nav), brand: box(nav.querySelector('.brand-block')), tabs, words };
+		// The tabs' own shapes, not their boxes: each is cut to the arch (da_768vsrv1).
+		const brand = box(nav.querySelector('.brand-block'));
+		const over = [];
+		for (let x = brand.left; x <= brand.right; x += 2)
+			for (let y = brand.top + 1.5; y < brand.bottom; y += 2) over.push(...document.elementsFromPoint(x, y).filter((e) => e.matches('.tab')).map((e) => e.dataset.layout ?? 'empty'));
+		return { nav: box(nav), brand, tabs, words, over: [...new Set(over)] };
 	});
-	const { nav, brand, tabs } = got;
-	const over = tabs.map((t, i) => (t.left < brand.right && t.right > brand.left && t.top < brand.bottom && t.bottom > brand.top + 1 ? i : -1)).filter((i) => i >= 0);
+	const { nav, brand, tabs, over } = got;
 	if (rail) {
 		assert.ok(brand.top >= tabs.at(-1).bottom - 1, `the brand at ${brand.top} is not under the last tab at ${tabs.at(-1).bottom}`);
 		return;

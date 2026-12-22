@@ -170,3 +170,45 @@ test('focusing the input on a desktop hides nothing', async () => {
 		assert.equal(await under(page), shown);
 	}, { ...DESKTOP, home: ON_COLLECT });
 });
+
+// da_768vsrv1, vividn, 2026-12-22: «can we make the tab bar curves an S curve, so it goes down reasonably fast after
+// the db selector … so that the button shape seems to match the curve exactly».
+for (const width of [375, 390]) {
+	test(`at ${width}: the bar’s curve is flat over the brand and lower at its ends, and each tab is the band between its two lines`, async () => {
+		await withApp(async ({ page }) => {
+			await page.locator(`${BAR} .tab`).nth(5).waitFor();
+			const seen = await page.evaluate((BAR) => {
+				// The two drawn lines, on the screen.
+				const drawn = [...document.querySelectorAll(`${BAR} .arch path`)].flatMap((path) => {
+					const at = path.getScreenCTM();
+					const length = path.getTotalLength();
+					return Array.from({ length: 4001 }, (_, k) => path.getPointAtLength((length * k) / 4000).matrixTransform(at));
+				});
+				const lines = (x) => {
+					const ys = drawn.filter((p) => Math.abs(p.x - x) < 0.3).map((p) => p.y);
+					return [Math.min(...ys), Math.max(...ys)];
+				};
+				// A tab's shape at `x`: where a point is in it, its cut and its box together.
+				const shape = (tab, x) => {
+					const ys = [];
+					for (let y = innerHeight - 120; y < innerHeight; y += 0.25) if (document.elementsFromPoint(x, y).includes(tab)) ys.push(y);
+					return [ys[0], ys.at(-1)];
+				};
+				const tabs = [...document.querySelectorAll(`${BAR} .tab`)].map((tab) => {
+					const { left, right } = tab.getBoundingClientRect();
+					return [left + 0.5, left + (right - left) / 4, (left + right) / 2, right - (right - left) / 4, right - 0.5].map((x) => ({ x, tab: shape(tab, x), line: lines(x) }));
+				});
+				const brand = document.querySelector(`${BAR} .brand-block`).getBoundingClientRect();
+				return { tabs, over: [brand.left, (brand.left + brand.right) / 2, brand.right].map(lines), ends: [5, innerWidth - 5].map(lines) };
+			}, BAR);
+			assert.equal(seen.tabs.length, 6);
+			const off = seen.tabs.flatMap((points, tab) => points.filter((p) => !p.line.every((y, k) => Math.abs(y - p.tab[k]) <= 1)).map((p) => ({ tab, ...p })));
+			assert.deepEqual(off, [], 'a tab’s edge is off the drawn line');
+			for (const k of [0, 1]) {
+				const [left, middle, right] = seen.over.map((l) => l[k]);
+				assert.ok(Math.abs(left - middle) <= 1 && Math.abs(right - middle) <= 1, `not flat over the brand: ${[left, middle, right]}`);
+				for (const end of seen.ends) assert.ok(end[k] > middle + 10, `the bar's end is at ${end[k]}, its middle at ${middle}`);
+			}
+		}, { ...PHONE, viewport: { width, height: 812 } });
+	});
+}

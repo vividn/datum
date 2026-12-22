@@ -36,8 +36,8 @@
 	import { account } from '#lib/account.ts';
 	import { chainLists, kindOf, makeAccounts, takeable, type ChainList, type Unread } from '#lib/syncView.ts';
 
-	/** The bar's places, and where and how each stands (RootBar's `area` and `seat`). */
-	let { places, area, seat }: { places: number; area: (p: number) => string; seat: (p: number) => string } = $props();
+	/** The bar's places, and how each stands (RootBar's `seat`). */
+	let { places, seat }: { places: number; seat: (p: number) => string } = $props();
 
 	const db = currentDb();
 	let group: HTMLElement | undefined = $state();
@@ -197,11 +197,11 @@
 	{#each shown as name, p (name)}
 		<button
 			type="button"
-			class="control tab db {seat(p)}"
+			class="control tab db"
 			data-db={name}
 			aria-current={name === db ? 'page' : undefined}
 			title={name === db ? `${name}, the database open` : `open ${name}`}
-			style:grid-area={area(p)}
+			style={seat(p)}
 			style:color={accentOf(name)}
 			onclick={() => open(name)}
 			><svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" data-icon={iconOf(name)}><path d={ICONS[iconOf(name)]} /></svg><span class="name"
@@ -209,8 +209,8 @@
 			></button
 		>
 	{/each}
-	<PaneMenu {items} look="tab" above onshow={readChains} label="databases" aria-label="more databases" title="every database, and a new one" class="more {seat(places - 1)}"
-		style="grid-area: {area(places - 1)}"
+	<PaneMenu {items} look="tab" above onshow={readChains} label="databases" aria-label="more databases" title="every database, and a new one" class="more"
+		style={seat(places - 1)}
 		data-help="Every database on this device, whose each is when signed in, and a new database.">⋯</PaneMenu
 	>
 </div>

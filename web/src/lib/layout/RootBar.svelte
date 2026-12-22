@@ -162,8 +162,31 @@
 	/** The tabs this page shows; its empty places are `empties`. */
 	const bar = $derived(shown.filter((b): b is { tab: Tab; i: number; p: number; slot: boolean } => b.tab !== undefined));
 	const empties = $derived(shown.filter((b) => b.tab === undefined));
-	/** A place's classes: where it stands on the bottom bar's arch (`at-p`), and the slot. */
-	const seat = (p: number, slot = false) => [!wide.current ? `at-${p}` : '', slot ? 'slot' : ''].filter(Boolean).join(' ');
+	/**
+	 * THE BAR'S CURVE (da_768vsrv1), its one source: how far down `--sag` (0 to 1) it is at `x` (0 to 1) across the
+	 * bar. Flat over the brand and the clock, each about a quarter of the bar, then an S down across the second and
+	 * fifth tabs, flat again over the outer two.
+	 */
+	const curve = (x: number) => {
+		const t = Math.min(Math.max((Math.abs(2 * x - 1) - 0.27) / 0.4, 0), 1);
+		return t * t * (3 - 2 * t);
+	};
+	/** The curve over `n` of the bar's places from place `p`, as points: how far across them, and how far down. */
+	const points = (p: number, n: number) =>
+		Array.from({ length: 16 * n + 1 }, (_, k) => [k / (16 * n), curve((p + k / 16) / BAR_TABS)]);
+	/** The curve as drawn, in a 100 by 100 box. */
+	const LINE = `M${points(0, BAR_TABS).map(([x, y]) => `${100 * x} ${100 * y}`).join('L')}`;
+	/**
+	 * Each place cut to the band between the curve and the curve a `--band` down. Its face is level just
+	 * inside its middle, so a two-line name on the slope clears the lower curve.
+	 */
+	const CUTS = Array.from({ length: BAR_TABS }, (_, p) => {
+		const top = points(p, 1).map(([x, y]) => `${100 * x}% calc(var(--sag) * ${y})`);
+		const foot = points(p, 1).map(([x, y]) => `${100 * x}% calc(var(--band) + var(--sag) * ${y})`);
+		return `--down: ${curve((p + (p < BAR_TABS / 2 ? 0.6 : 0.4)) / BAR_TABS)}; clip-path: polygon(${[...top, ...foot.reverse()].join(', ')})`;
+	});
+	/** A place's style: where it stands, and on the bottom bar its cut. */
+	const seat = (p: number) => `grid-area: ${area(p)};${wide.current ? '' : CUTS[p]}`;
 	/** How far a touch goes sideways, and mostly sideways, to turn the page. */
 	const SWIPE = 40;
 	/** A touch's start on the bar: a sideways swipe turns the page. */
@@ -640,12 +663,12 @@
 	<div class="brand-block"><Brand /></div>
 	{#if !wide.current}
 		<!-- THE ARCH (da_ni8yfynq, vividn, 2026-12-21: «have the curve on the left side. Actually draw that curve in on
-		     both top and bottom»): the tabs stand on one parabola, `--sag` lower at the edges than in the middle, its
-		     two edges drawn. The room it leaves under the input bar either side stays empty (time widgets later), and
+		     both top and bottom»): the tabs stand between one curve (`curve`), `--sag` lower at the edges than in the
+		     middle, and itself a `--band` down, both drawn. The room it leaves under the input bar either side stays empty (time widgets later), and
 		     the brand takes the room under its middle. -->
-		<svg class="arch" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"
-			><path d="M0 37.04Q50 -37.04 100 37.04M0 100Q50 25.93 100 100" /></svg
-		>
+		{#each ['', 'foot'] as edge (edge)}
+			<svg class="arch {edge}" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d={LINE} /></svg>
+		{/each}
 	{/if}
 	{#if !wide.current || inputless}
 		<!-- Live, not restored: this one is the clock, its seconds in a span of the one label, so a copy reads one time. -->
@@ -655,7 +678,7 @@
 	{/if}
 	{#if $picking}
 		<!-- The brand's ▴ (da_mrpfl0fl): the databases in the tabs' places, the brand kept. -->
-		<DbPicker {places} {area} {seat} />
+		<DbPicker {places} {seat} />
 	{:else}
 	<!-- A hold on the OPEN tab, let go where it was, or its context menu —
 	     a right click, the menu key, Shift+F10 — enters modify mode
@@ -694,8 +717,8 @@
 					aria-selected="true"
 					data-layout={tab.layout}
 					tabindex="0"
-					style="grid-area: {area(p)}"
-					class="{marks(tab, $modified, $previews)} {seat(p, slot)}"
+					style={seat(p)}
+					class="{marks(tab, $modified, $previews)} {slot ? 'slot' : ''}"
 					onkeydown={(e: KeyboardEvent) => onTabKey(e, p)}
 					>{@render face(tab)}</PaneMenu
 				>
@@ -704,7 +727,8 @@
 					type="button"
 					role="tab"
 					data-layout={tab.layout}
-					class="control tab {seat(p, slot)}"
+					class="control tab"
+					class:slot
 					class:modified={$modified.has(tab.id)}
 					class:preview={tab.layout !== undefined && $previews.has(tab.layout)}
 					aria-label={wordOf(tab)}
@@ -712,7 +736,7 @@
 					aria-disabled={$editing ? 'true' : undefined}
 					aria-selected={i === $layout.root.active}
 					tabindex={i === $layout.root.active ? 0 : -1}
-					style:grid-area={area(p)}
+					style={seat(p)}
 					onclick={() => (i === $layout.root.active && preview && !$editing ? keep() : go(i))}
 					onkeydown={(e) => onTabKey(e, p)}
 				>
@@ -725,8 +749,8 @@
 	     there, or in the slot taking it. -->
 	{#if $loaded}
 		{#each empties as { i, p, slot } (p)}
-			<PaneMenu items={chooser(i, !slot)} look="tab" above onshow={readSaved} busy={reading} label="layouts to put here" aria-label="choose a layout for this tab" title="choose a layout for this tab" class="empty {seat(p, slot)}" disabled={!!$editing}
-				style="grid-area: {area(p)}"
+			<PaneMenu items={chooser(i, !slot)} look="tab" above onshow={readSaved} busy={reading} label="layouts to put here" aria-label="choose a layout for this tab" title="choose a layout for this tab" class="empty {slot ? 'slot' : ''}" disabled={!!$editing}
+				style={seat(p)}
 				data-help="An empty place on the bar: choose any layout not on it, or make a new one, and it stands here."
 				>{@render icon('layout')}<span class="word">Choose</span></PaneMenu
 			>
@@ -734,7 +758,7 @@
 	{/if}
 	<!-- The slot's «⋮», a column at the last tab's right edge (da_i6mpb36b, da_ni8yfynq): what stands in it, swapped. -->
 	{#if page === pages - 1}
-	<PaneMenu items={chooser(slotIndex)} look="plain" above onshow={readSaved} busy={reading} label="layouts for the last tab" aria-label="choose the last tab" title="choose what the last tab holds" class="swap {seat(places - 1, true)}" disabled={!!$editing}
+	<PaneMenu items={chooser(slotIndex)} look="plain" above onshow={readSaved} busy={reading} label="layouts for the last tab" aria-label="choose the last tab" title="choose what the last tab holds" class="swap" disabled={!!$editing}
 		style="grid-area: {area(places - 1)}"
 		data-help="Swaps the last tab for any layout not on the bar: settings, docs, backups, the CLI, the day view, your own layouts, or a new blank one. Whatever else opens a layout puts it here too, and the one it replaces stays in this list."
 		>⋮</PaneMenu
@@ -910,13 +934,14 @@
 		position: absolute;
 		z-index: 3;
 		inset-block-end: 0;
-		inset-inline-start: 12%;
+		/* Beside the brand, in the room the curve leaves under it. */
+		inset-inline-end: 62.5%;
 		display: flex;
 	}
 
 	.rail .dots {
 		inset-block: 0 auto;
-		inset-inline-start: 50%;
+		inset-inline: 50% auto;
 		translate: -50%;
 	}
 
@@ -940,18 +965,16 @@
 		display: contents;
 	}
 
-	/* At a phone's foot, THE ARCH (da_ni8yfynq): each place a `--band` tall, its top `--sag` × (2x − 1)² down where
-	   x is across the bar, which is the parabola the `.arch` draws, so the edges are `--sag` lower than the middle and
-	   the brand has the `--sag` under it. `--sag` + `--band` is `--nav-room` (routes/+layout.svelte): change them
-	   together, and the drawn path's numbers with them: 37.04 is `--sag` of the whole, and 25.93 the bottom curve's
-	   control point, 2 × `--band` / (`--sag` + `--band`) − 1 in hundredths, which puts its middle `--band` down.
-	   Each place stands at the arch over its middle (`--c`, in 36ths of `--sag`) and its tint is cut to the arch
-	   over its two edges (`--l`, `--r`). */
+	/* At a phone's foot, THE ARCH (da_ni8yfynq, da_768vsrv1): a `--band` between the curve and itself moved down, its
+	   edges `--sag` lower than its middle, where the brand has the `--sag` under it. Each place is the bar's whole
+	   height, behind the two lines and cut to the band by `seat`, so no gap or radius of its own. `--sag` + `--band`
+	   is `--nav-room` (routes/+layout.svelte): change them together. */
 	.root-bar:not(.rail) {
 		--sag: 2rem;
 		--band: 3.4rem;
 		--brand-room: var(--sag);
 		grid-template-rows: calc(var(--sag) + var(--band));
+		gap: 0;
 		padding: 0 4px;
 		border-top: none;
 	}
@@ -965,38 +988,34 @@
 		display: none;
 	}
 
-	.root-bar:not(.rail) :global(:is(.tab, .swap)) {
-		align-self: start;
-		block-size: var(--band);
-		margin-block-start: calc(var(--sag) * var(--c) / 36);
-	}
-
 	.root-bar:not(.rail) :global(.tab) {
-		clip-path: polygon(
-			0 calc(var(--sag) * (var(--l) - var(--c)) / 36),
-			100% calc(var(--sag) * (var(--r) - var(--c)) / 36),
-			100% calc(var(--band) + var(--sag) * (var(--r) - var(--c)) / 36),
-			0 calc(var(--band) + var(--sag) * (var(--l) - var(--c)) / 36)
-		);
+		block-size: auto;
+		padding-block: calc(var(--sag) * var(--down)) calc(var(--sag) * (1 - var(--down)));
+		border-block: 0;
+		border-radius: 0;
 	}
 
-	.root-bar :global(.at-0) { --l: 36; --c: 25; --r: 16; }
-	.root-bar :global(.at-1) { --l: 16; --c: 9; --r: 4; }
-	.root-bar :global(.at-2) { --l: 4; --c: 1; --r: 0; }
-	.root-bar :global(.at-3) { --l: 0; --c: 1; --r: 4; }
-	.root-bar :global(.at-4) { --l: 4; --c: 9; --r: 16; }
-	.root-bar :global(.at-5) { --l: 16; --c: 25; --r: 36; }
+	/* At the bar's edge, where the band is at its foot. */
+	.root-bar:not(.rail) :global(.swap) {
+		padding-block-start: var(--sag);
+		clip-path: inset(var(--sag) 0 0);
+	}
 
 	.arch {
 		position: absolute;
-		inset: 0 4px;
+		z-index: 1;
+		inset: 0 4px auto;
 		inline-size: calc(100% - 8px);
-		block-size: 100%;
+		block-size: var(--sag);
 		overflow: visible;
 		pointer-events: none;
 		fill: none;
 		stroke: var(--rule);
 		stroke-width: 1px;
+	}
+
+	.arch.foot {
+		inset-block-start: var(--band);
 	}
 
 	.arch path {
@@ -1061,7 +1080,8 @@
 	/* An empty place, a first visit's last: quieter than a tab. */
 	.root-bar :global(.tab.empty) {
 		color: var(--muted);
-		border: 1px dashed var(--rule);
+		border-color: var(--rule);
+		border-style: dashed;
 	}
 
 	/* The slot's «⋮» (da_ni8yfynq, vividn: «a vertical ... on the right hand side»): a column at the last tab's right

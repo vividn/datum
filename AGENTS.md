@@ -675,8 +675,8 @@ laid out the same way.
 - The root tabs are a bar of destinations (`#lib/layout/RootBar.svelte`, da_ny50xf4t): at a phone's foot,
   under the input bar, a rail down a wide screen's left. The tabs are ONE ordered list, its first `placed` (shell.ts,
   kept with the list) on PAGES a swipe, a dot or PageUp/PageDown turns, the slot the last page's last place
-  (da_3bm7lfg2); a page shows (da_i6mpb36b): `BAR_TABS`, six, at a phone's foot on an arch drawn top and bottom (`--sag`, the
-  `at-p` classes, da_ni8yfynq), the database's name (Brand.svelte) centred under its middle and the clock on its top
+  (da_3bm7lfg2); a page shows (da_i6mpb36b): `BAR_TABS`, six, at a phone's foot on an arch drawn top and bottom (`--sag`,
+  its lines and each tab's cut all from `curve` in RootBar.svelte, da_ni8yfynq, da_768vsrv1), the database's name (Brand.svelte) centred under its middle and the clock on its top
   line, and down the rail as many as fit, the name at its foot and the clock before the input bar's `❯` (da_3ly03xq7).
   A resize changes only how many. The last place is the slot: its «⋮» at its right edge opens the chooser of every layout not on the bar, the list's past it
   first (no single widget, which Change Widget's chooser has), and «+ New layout», a pick swapping it, the old one
