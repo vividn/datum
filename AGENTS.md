@@ -598,6 +598,9 @@ laid out the same way.
 - A transition that acts by direction is `in:`/`out:`, never `transition:`, which hands it `'both'`; and an outro
   the block reopens during plays back in on the same elements, so the intro undoes what the outro set; a menu portaled out of a block shut in the same tick it outros stays
   until the outro ends, so shut it a `tick()` first (`slide` and `create` in `layout/DbPicker.svelte`, da_2gz885lm)
+- A `:hover` rule is written plainly: the build puts it under `@media (hover: hover)` (`datum-hover-guard`, `web/vite.config.ts`), since a phone
+  keeps `:hover` on what a finger last touched. Never write `:is(:hover, …)` or `:not(:hover)`: the whole selector goes under it.
+  `app.css`'s `*:hover` alone stays outside: it keeps Chromium from moving a touch to a neighbor (da_h71t52ut)
 - A component reads no top-level binding before its declaration during init
   (`$effect.pre`, a top-level call, the functions they call): `vite dev` throws
   where a build inlined the constant. `web/tests/initorder.test.mjs` walks each
@@ -1255,6 +1258,7 @@ never sees.
 `node web/scripts/test.mjs` runs against the build already in `web/build`; `pnpm test` (and the gate) builds first, so
 after a `web/src/` edit run one of those, or `DATUM_TEST_LEVERS=1 pnpm run build`, before `test.mjs`, which refuses a
 build made without the levers (da_1tt0reyh).
+The preview the tests open serves `web/.svelte-kit/output`, not `web/build`: a build swapped or edited by hand in `web/build` tests nothing (da_h71t52ut).
 Run one web run at a time in a worktree: the gate and a `pnpm test` beside it both build into
 `web/.svelte-kit/output`, and each fails the other's build.
 

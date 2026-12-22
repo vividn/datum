@@ -218,6 +218,32 @@ function leversRecord(): Plugin {
 }
 
 export default defineConfig({
+	// Every `:hover` rule, app.css's and each component's, applies only where the pointer can hover (da_h71t52ut): a phone
+	// keeps `:hover` on what a finger last touched, slid off or not. A list's other selectors (`:focus-visible`) stay
+	// outside. So a `:hover` rule is written plainly; tests/touch-hover.test.mjs holds the build to it.
+	// Not `*:hover` (app.css's scrollbar thumb): Chromium moves a touch to the nearest element that answers a tap or a
+	// hover, and that rule makes each one answer, so the swipe strip keeps a finger near its edge (layout-swipe.test.mjs).
+	css: {
+		postcss: {
+			plugins: [
+				{
+					postcssPlugin: 'datum-hover-guard',
+					Once(root, { AtRule }) {
+						root.walkRules(/:hover/, (rule) => {
+							if (rule.selector === '*:hover') return;
+							if (rule.parent?.type === 'atrule' && 'params' in rule.parent && rule.parent.params === '(hover: hover)') return;
+							const hovers = rule.selectors.filter((s) => s.includes(':hover'));
+							const rest = rule.selectors.filter((s) => !s.includes(':hover'));
+							const guard = new AtRule({ name: 'media', params: '(hover: hover)' });
+							rule.after(guard.append(rule.clone({ selectors: hovers })));
+							if (rest.length) rule.selectors = rest;
+							else rule.remove();
+						});
+					}
+				}
+			]
+		}
+	},
 	define: {
 		__DATUM_VERSION__: JSON.stringify(build.version),
 		__DATUM_COMMIT__: JSON.stringify(build.commit),
