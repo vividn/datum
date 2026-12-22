@@ -180,15 +180,22 @@
 	const TOP = 'M0 0L100 0';
 	const FOOT = `M${points(0, BAR_TABS).map(([x, y]) => `${100 * x} ${100 * y}`).join('L')}`;
 	/**
-	 * Each place cut to what is between the flat top and the foot, so the outer places are the taller. Its face is
-	 * centred over the foot just inside its middle, so a two-line name on the slope clears it.
+	 * A tab's style at place `at`, a fraction while it slides (`reorder.ts`): where it stands, and on the bottom bar
+	 * its cut to what is between the flat top and the foot, so the outer places are the taller, and `--down`, how far
+	 * down the foot its face is centred over. That is just inside its middle, so a two-line name on the slope clears
+	 * it. One lifted (`up`, da_zakusoko) is larger, raised, and centred over its middle; its cut is its back's.
 	 */
-	const CUTS = Array.from({ length: BAR_TABS }, (_, p) => {
-		const foot = points(p, 1).map(([x, y]) => `${100 * x}% calc(var(--band) + var(--sag) * ${y})`);
-		return `--down: ${curve((p + (p < BAR_TABS / 2 ? 0.62 : 0.38)) / BAR_TABS)}; clip-path: polygon(0 0, 100% 0, ${foot.reverse().join(', ')})`;
-	});
-	/** A place's style: where it stands, and on the bottom bar its cut. */
-	const seat = (p: number) => `grid-area: ${area(p)};${wide.current ? '' : CUTS[p]}`;
+	const seat = (at: number, up = 0) => {
+		const p = Math.round(at);
+		const place = `grid-area: ${area(p)};`;
+		// The rail's 2px is its gap.
+		if (wide.current) return at === p ? place : `${place} translate: 0 calc(${at - p} * (100% + 2px))`;
+		const foot = points(at, 1).map(([x, y]) => `${100 * x}% calc(var(--band) + var(--sag) * ${y})`);
+		const level = 0.5 + (at < (BAR_TABS - 1) / 2 ? 0.12 : -0.12) * (1 - up);
+		return `${place} --down: ${curve((at + level) / BAR_TABS)}; ${up ? '--cut' : 'clip-path'}: polygon(0 0, 100% 0, ${foot.reverse().join(', ')});${
+			at === p && !up ? '' : ` translate: ${100 * (at - p)}% ${-6 * up}px; scale: ${1 + 0.14 * up}`
+		}`;
+	};
 	/** How far a touch goes sideways, and mostly sideways, to turn the page. */
 	const SWIPE = 40;
 	/** A touch's start on the bar: a sideways swipe turns the page. */
@@ -203,6 +210,8 @@
 		const dx = e.clientX - swipe.x;
 		const dy = e.clientY - swipe.y;
 		swipe = null;
+		// A tab that is up is being moved, and turns no page.
+		if (strip?.querySelector('[data-dragging]')) return;
 		if (Math.abs(dx) < SWIPE || Math.abs(dx) < 1.5 * Math.abs(dy) || $picking) return;
 		swallowTail();
 		turn(page + (dx < 0 ? 1 : -1));
@@ -700,8 +709,15 @@
 		use:reorders={{
 			tabs: '[role="tab"]',
 			vertical: wide.current,
-			// A drop on the slot is its place, not the hidden index of the tab in front it may draw.
-			move: (from, to) => apply((l) => moveTab(l, l.root.id, bar[from].i, Math.min(bar[to].i, onPages))),
+			places: bar.map((b) => b.p),
+			seat,
+			// A drop on the slot is its place, not the hidden index of the tab in front it may draw: that tab is moved
+			// up to the slot first, so it slides into the last place, as it did under the drag.
+			move: (from, to) =>
+				apply((l) => {
+					const drawn = bar[to].slot ? moveTab(l, l.root.id, bar[to].i, onPages) : l;
+					return moveTab(drawn, drawn.root.id, bar[from].i, Math.min(bar[to].i, onPages));
+				}),
 			hold: (tab) => tab.getAttribute('aria-selected') === 'true' && (enter(), true)
 		}}
 	>
@@ -1261,28 +1277,28 @@
 		font-size: 0.65em;
 	}
 
-	/* A tab being dragged (da-w19ny) rides over the others, and the tab it
-	   would land beside wears an accent line on that side. */
-	.tabs :global([data-dragging]) {
+	/* A tab being dragged (da-w19ny) rides over the others, and on the bottom bar over the clock and the date. */
+	.tabs :global([data-lifted]) {
 		position: relative;
-		z-index: 1;
+		z-index: 7;
 		cursor: grabbing;
 	}
 
-	.tabs :global([data-drop='before']) {
-		box-shadow: inset 2px 0 0 var(--accent);
+	/* Popped out of the bottom bar (da_zakusoko): its cut is its back's, so its edge and shadow are drawn round it. */
+	.root-bar:not(.rail) .tabs :global([data-lifted]) {
+		transform-origin: 50% calc((var(--sag) * var(--down) + var(--band)) / 2);
+		color: var(--accent-bright);
+		background: none;
+		filter: drop-shadow(0 0 1px var(--accent)) drop-shadow(0 4px 5px rgb(0 0 0 / 0.6));
 	}
 
-	.tabs :global([data-drop='after']) {
-		box-shadow: inset -2px 0 0 var(--accent);
-	}
-
-	.rail .tabs :global([data-drop='before']) {
-		box-shadow: inset 0 2px 0 var(--accent);
-	}
-
-	.rail .tabs :global([data-drop='after']) {
-		box-shadow: inset 0 -2px 0 var(--accent);
+	.root-bar:not(.rail) .tabs :global([data-lifted])::before {
+		content: '';
+		position: absolute;
+		z-index: -1;
+		inset: 0 -1px;
+		background: color-mix(in srgb, var(--accent) 28%, var(--ground));
+		clip-path: var(--cut);
 	}
 
 	/* LAYOUT MODE (da-vvcxc), very visibly: the bar is hatched and ruled in the accent, as the page is

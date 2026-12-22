@@ -685,6 +685,7 @@ laid out the same way.
   first (no single widget, which Change Widget's chooser has), and «+ New layout», a pick swapping it, the old one
   first past the bar; whatever opens a layout from elsewhere lands there (`swapIn`), and a tab's «Choose layout»
   swaps that tab. A root tab is never closed. Under 368px each tab is its icon.
+  A tab's inline style is `seat(place)` alone, the place a fraction while it is dragged or slides aside: `reorder.ts` rewrites the whole of it each frame, so nothing else goes in a tab's `style` (da_zakusoko).
   While an on-screen keyboard is up (`keyboardUp` in `routes/+layout.svelte`) a phone's foot is the clock and the date alone (da_qk7ed55i).
   The brand's ▴ swaps the tabs for the device's databases in the same places, each its name in its `colorOf` accent,
   the last «⋯» every database with whose each is and `new database`; the brand again brings the tabs back

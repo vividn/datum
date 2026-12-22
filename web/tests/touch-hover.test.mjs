@@ -48,6 +48,8 @@ test('a tab touched and slid off, at once or after a hold, looks as it did untou
 				const ends = await slideOff(held, lift);
 				assert.equal(ends.length, 1, `${held} ${lift}: ${ends}`);
 				if (lift === 'touchCancel') assert.deepEqual(ends, ['pointercancel']);
+				// A held tab lifts, and settles back over a quarter second (da_zakusoko).
+				await page.locator('nav.root-bar [data-lifted]').waitFor({ state: 'detached' });
 				assert.deepEqual(await left(tab), untouched, `held ${held}, ${lift}`);
 			}
 

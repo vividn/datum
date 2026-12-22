@@ -3,18 +3,21 @@
 //
 // A press is still a click until it moves: a mouse past `SLOP` picks the
 // tab up, and a click, which switches or opens the active tab's menu, is
-// what a press that never got that far stays. A FINGER is different,
-// because the strip scrolls sideways under it on a phone (RootBar.svelte)
-// and a sideways finger has to stay a scroll — so a finger picks the tab up
-// by holding it still for the app's one hold (`HOLD_MS`, #lib/hold.ts), and
-// one that moves first was scrolling. Once a tab is up, the browser's own
-// scroll is refused (`touchmove`) and the strip scrolls itself instead,
-// while the pointer is near either end of it.
+// what a press that never got that far stays. A FINGER is different: a
+// sideways finger turns the bar's page (RootBar.svelte), so a finger picks
+// the tab up by holding it still for the app's one hold (`HOLD_MS`,
+// #lib/hold.ts), and one that moves first was swiping.
 //
-// The tab rides with the pointer and the tab it would land beside is
-// marked (`data-drop`). Letting go moves it; Escape and a cancelled
-// pointer put it back. Either way the click the drag leaves behind is
-// swallowed, so a drag never also switches or opens the menu.
+// THE TAB LIFTS as the hold is reached, and the others slide apart to leave
+// the gap it would fall into (da_zakusoko, vividn, 2026-12-22: «it should pop
+// out some to indicate that you can drag and reorder it … have the other
+// tabs elastically jump around, leaving space for the popped out dragged tab
+// to fall into»). Every tab stands at a PLACE along the bar, a fraction while
+// it moves, and springs to the one it is due; the tab that is up is at the
+// pointer's. How a place is drawn, its curve too, is the bar's (`seat`).
+// Letting go moves the tab; Escape and a cancelled pointer put it back, the
+// same springs taking it there. Either way the click the drag leaves behind
+// is swallowed, so a drag never also switches or opens the menu.
 //
 // A HOLD THAT NEVER MOVES is the other gesture (da-vvcxc): a press held
 // for `HOLD_MS` and let go where it was, never having left it — a
@@ -26,11 +29,19 @@
 
 import { HOLD_MS, swallowTail } from '#lib/hold.ts';
 
-/** How far a mouse moves before a press is a drag, and a finger before it is a scroll. */
+/** How far a mouse moves before a press is a drag, and a finger before it is a swipe. */
 const SLOP = 6;
-/** How near an end of the strip a tab being dragged scrolls it, and how far a frame. */
-const EDGE = 32;
-const STEP = 8;
+/** The springs, `ω` and `ζ`: a small overshoot, settled in about 250 ms; under `prefers-reduced-motion`, none and shorter. */
+const SPRING = [26, 0.6];
+const PLAIN = [32, 1];
+/** A spring's step, in seconds: small beside its period, however long a frame took. */
+const TICK = 1 / 240;
+
+/** A number on its way to another, and how fast. */
+interface Sprung {
+	at: number;
+	speed: number;
+}
 
 export interface Reordering {
 	/** Which of the node's descendants are the tabs. */
@@ -43,49 +54,108 @@ export interface Reordering {
 	 * to the browser.
 	 */
 	hold?: (tab: HTMLElement) => boolean;
-	/** The tabs run down the strip (the side rail) rather than across it: a drag reads and moves along y, not x. */
+	/** The place each tab stands at, in their order. */
+	places: number[];
+	/** The style of a tab at place `at`, a fraction as it moves, lifted `up` of the way (0 to 1). */
+	seat: (at: number, up: number) => string;
+	/** The tabs run down the strip (the side rail) rather than across it: a drag reads y, not x. */
 	vertical?: boolean;
 }
 
 export function reorders(node: HTMLElement, spec: Reordering) {
 	let held = spec;
-	let press: { id: number; x: number; y: number; scroll: number; tab: HTMLElement; from: number } | null = null;
+	let press: { id: number; x: number; y: number; tab: HTMLElement; from: number } | null = null;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let dragging = false;
 	/** The press has lasted `HOLD_MS`: let go where it was, it is a hold. */
 	let still = false;
 	/** The pointer has been past `SLOP` since the press: brought back, it is still no hold (da-y8ccu). */
 	let wandered = false;
-	let frame = 0;
-	/**
-	 * The pointer's x, and the index the tab would land at in the list
-	 * WITHOUT it — so `from`, until it moves, is where it already is.
-	 */
+	/** The pointer along the bar, and the index the tab would land at: `from`, until it moves. */
 	let x = 0;
 	let to = -1;
+	/** Where the first place's middle is along the bar, and how far apart the places are. */
+	let first = 0;
+	let pitch = 1;
+	const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+	/** Each tab off its place or lifted, and where it is; none once all are at rest. */
+	const moving = new Map<HTMLElement, { place: Sprung; up: Sprung }>();
+	let frame = 0;
+	let last = 0;
 
 	const all = () => [...node.querySelectorAll<HTMLElement>(held.tabs)];
-	/** Along the strip: the pointer's coordinate, the strip's scroll, a box's start and length. */
 	const along = (e: PointerEvent) => (held.vertical ? e.clientY : e.clientX);
-	const scrolled = () => (held.vertical ? node.scrollTop : node.scrollLeft);
-	const span = (r: DOMRect) => (held.vertical ? [r.top, r.height] : [r.left, r.width]);
+
+	/** Every tab a frame nearer the place it is due. */
+	function step(now: number) {
+		const [stiff, damp] = reduced.matches ? PLAIN : SPRING;
+		const passed = Math.min(Math.max((now - last) / 1000, 0), 1);
+		last = now;
+		/** One spring `passed` on; whether it is still moving. */
+		const spring = (s: Sprung, due: number) => {
+			for (let left = passed; left > 0; left -= TICK) {
+				s.speed += (stiff * stiff * (due - s.at) - 2 * damp * stiff * s.speed) * TICK;
+				s.at += s.speed * TICK;
+			}
+			if (Math.abs(due - s.at) > 0.002 || Math.abs(s.speed) > 0.05) return true;
+			[s.at, s.speed] = [due, 0];
+			return false;
+		};
+		const tabs = all();
+		// Not one swapped for another element under the press, as the tab in front is.
+		const up = tabs.find((t) => t === press?.tab);
+		const order = tabs.filter((t) => !dragging || t !== up);
+		if (dragging && up) order.splice(to, 0, up);
+		let busy = false;
+		for (const [i, tab] of order.entries()) {
+			const due = held.places[i];
+			let m = moving.get(tab);
+			if (!m) moving.set(tab, (m = { place: { at: held.places[tabs.indexOf(tab)], speed: 0 }, up: { at: 0, speed: 0 } }));
+			if (dragging && tab === up) {
+				const ends = [held.places[0], held.places[order.length - 1]];
+				m.place = { at: Math.min(Math.max(ends[0], held.places[press!.from] + (x - begun()) / pitch), ends[1]), speed: 0 };
+			} else busy = spring(m.place, due) || busy;
+			busy = spring(m.up, tab === up && (still || dragging) ? 1 : 0) || busy;
+			// Until it has settled, where `data-dragging` ends as it is let go.
+			tab.toggleAttribute('data-lifted', m.up.at !== 0);
+			tab.style.cssText = held.seat(m.place.at, m.up.at);
+		}
+		frame = busy ? requestAnimationFrame(step) : 0;
+		if (!busy && !press) moving.clear();
+	}
+
+	/** Where the press began, along the bar. */
+	const begun = () => (held.vertical ? press!.y : press!.x);
+
+	function run() {
+		if (frame) return;
+		last = performance.now();
+		frame = requestAnimationFrame(step);
+	}
 
 	function down(event: PointerEvent) {
 		if (press || event.button !== 0) return;
 		const tab = (event.target as Element).closest<HTMLElement>(held.tabs);
 		if (!tab || !node.contains(tab)) return;
 		x = along(event);
-		press = { id: event.pointerId, x: event.clientX, y: event.clientY, scroll: scrolled(), tab, from: all().indexOf(tab) };
+		press = { id: event.pointerId, x: event.clientX, y: event.clientY, tab, from: all().indexOf(tab) };
 		to = press.from;
 		const touch = event.pointerType === 'touch';
 		timer = setTimeout(() => {
 			still = true;
 			if (touch) start();
+			else lift();
 		}, HOLD_MS);
 		addEventListener('pointermove', move);
 		addEventListener('pointerup', up);
 		addEventListener('pointercancel', end);
 		addEventListener('keydown', key, true);
+	}
+
+	/** The tab pops out: it can be moved. */
+	function lift() {
+		if (press) press.tab.dataset.dragging = '';
+		run();
 	}
 
 	function start() {
@@ -95,8 +165,13 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 		// the next press's release would drop a drag nobody was making. On
 		// the tab and not the strip, which would take the click off the tab.
 		press.tab.setPointerCapture(press.id);
-		press.tab.dataset.dragging = '';
-		frame = requestAnimationFrame(edge);
+		// Measured from this tab, which may still be settling from the last drag.
+		const box = press.tab.getBoundingClientRect();
+		const [middle, length] = held.vertical ? [box.top + box.height / 2, press.tab.offsetHeight] : [box.left + box.width / 2, press.tab.offsetWidth];
+		// The gap is the bar's: the tabs are cells of its grid, the strip `display: contents`.
+		pitch = length + (parseFloat(getComputedStyle(node.parentElement!).rowGap) || 0);
+		first = middle - (moving.get(press.tab)?.place.at ?? held.places[press.from]) * pitch;
+		lift();
 		track();
 	}
 
@@ -107,41 +182,19 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 		wandered ||= far;
 		if (!dragging) {
 			if (!far) return;
-			// A finger that moves before its hold has fired is scrolling.
+			// A finger that moves before its hold has fired is swiping.
 			if (event.pointerType === 'touch') return end();
 			start();
 		}
 		track();
 	}
 
-	/** The tab under the pointer, and where it would land: past the middle of each other tab. */
+	/** Where the tab would land: past the middle of each other tab's own place, wherever that tab has slid. */
 	function track() {
 		if (!press) return;
-		const from = held.vertical ? press.y : press.x;
-		press.tab.style.transform = `translate${held.vertical ? 'Y' : 'X'}(${x - from + scrolled() - press.scroll}px)`;
-		const others = all().filter((t) => t !== press?.tab);
-		to = others.filter((t) => {
-			const [start, length] = span(t.getBoundingClientRect());
-			return start + length / 2 < x;
-		}).length;
-		const still = to === press.from;
-		others.forEach((t, i) => {
-			if (!still && i === to) t.dataset.drop = 'before';
-			else if (!still && i === others.length - 1 && to === others.length) t.dataset.drop = 'after';
-			else delete t.dataset.drop;
-		});
-	}
-
-	/** Near an end of the strip, it scrolls that way, a frame at a time. */
-	function edge() {
-		const [start, length] = span(node.getBoundingClientRect());
-		const by = x < start + EDGE ? -STEP : x > start + length - EDGE ? STEP : 0;
-		if (by) {
-			if (held.vertical) node.scrollTop += by;
-			else node.scrollLeft += by;
-			track();
-		}
-		frame = requestAnimationFrame(edge);
+		const { from } = press;
+		to = held.places.filter((p, i) => i !== from && first + p * pitch < x).length;
+		run();
 	}
 
 	function up(event: PointerEvent) {
@@ -163,16 +216,12 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 		end();
 	}
 
-	/** Everything put back; a drag's click swallowed. */
+	/** The tab let go, for the springs to settle; a drag's click swallowed. */
 	function end() {
 		clearTimeout(timer);
-		cancelAnimationFrame(frame);
-		for (const t of all()) delete t.dataset.drop;
-		if (press) {
-			press.tab.style.transform = '';
-			delete press.tab.dataset.dragging;
-		}
 		if (dragging) swallowTail();
+		if (moving.size || dragging || still) run();
+		if (press) delete press.tab.dataset.dragging;
 		press = null;
 		dragging = false;
 		still = false;
@@ -207,6 +256,7 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 		update: (next: Reordering) => void (held = next),
 		destroy() {
 			end();
+			cancelAnimationFrame(frame);
 			node.removeEventListener('pointerdown', down);
 			node.removeEventListener('touchmove', refuse);
 			node.removeEventListener('contextmenu', menu);
