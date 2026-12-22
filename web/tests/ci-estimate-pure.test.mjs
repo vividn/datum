@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { RUNS, estimate, fold, historyOf, inShard, jobOf, samplesOf } from '../scripts/ci-estimate.mjs';
+import { RUNS, estimate, fold, historyOf, inShard, jobOf, listedOf, samplesOf } from '../scripts/ci-estimate.mjs';
 import { parseShard, shardFiles } from '../scripts/shard.mjs';
 
 // A web leg runs these under its own DATUM_TEST_SHARD, which would name every context `-N` here.
@@ -71,6 +71,36 @@ test('fold keeps the last runs of the tests the run had, and JUnit times add acr
 	assert.deepEqual(Object.keys(now.cohorts.w), ['t1', 't2']);
 	assert.equal(now.cohorts.w.t1.length, RUNS);
 	assert.equal(now.cohorts.w.t1.at(-1), 2);
+});
+
+test('a missing or empty JUnit keeps the cohort history, and says so', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'fold-'));
+	const old = join(dir, 'old.json'), out = join(dir, 'out.json'), empty = join(dir, 'empty.xml');
+	writeFileSync(old, JSON.stringify({ tail_s: 9, scale: null, cohorts: { w: { t1: [1] }, e: { z: [2] } } }));
+	writeFileSync(empty, '<testsuites></testsuites>');
+	const r = spawnSync(process.execPath, [script, 'fold', old, out, `w=${join(dir, 'missing.xml')}`, `e=${empty}`], { encoding: 'utf8' });
+	assert.equal(r.status, 0, r.stderr);
+	assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).cohorts, { w: { t1: [1] }, e: { z: [2] } });
+	assert.equal((r.stdout.match(/::warning::/g) ?? []).length, 2, r.stdout);
+});
+
+test('with the tests listed, one with no result keeps its times and one not listed is dropped', () => {
+	const old = { cohorts: { w: { a: [1], b: [2], gone: [3] }, e: { z: [4] } } };
+	// w's report cut short (b has no result), e's missing altogether
+	const now = fold(old, { w: { a: 5 }, e: {} }, {}, { w: ['a', 'b', 'new'], e: ['z'] });
+	assert.deepEqual(now.cohorts, { w: { a: [1, 5], b: [2] }, e: { z: [4] } });
+	const list = { 'rust-suites': { 'x::a': { testcases: { t1: {}, t2: {} } }, 'x::b': { testcases: { t1: {} } } } };
+	assert.deepEqual(listedOf(JSON.stringify(list)), ['t1', 't2']);
+});
+
+test('a cohort whose list names no test is not folded: the step fails', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'fold-'));
+	const old = join(dir, 'old.json'), out = join(dir, 'out.json'), list = join(dir, 'list.json');
+	writeFileSync(old, JSON.stringify({ cohorts: { w: { t1: [1] } } }));
+	writeFileSync(list, JSON.stringify({ 'rust-suites': {} }));
+	const r = spawnSync(process.execPath, [script, 'fold', old, out, `w=${join(dir, 'missing.xml')},${list}`], { encoding: 'utf8' });
+	assert.notEqual(r.status, 0);
+	assert.throws(() => readFileSync(out), 'nothing written');
 });
 
 /** Runs the script against a fake forge, answering what it posted. */

@@ -1168,6 +1168,9 @@ A test step in ci.yml's `cargo` and `web` jobs runs its suite under `scripts/fir
 tests): at the first `not ok` or nextest `FAIL` it posts `ci/first-red` on the head, naming the test, while the run goes
 on, and the green verdict job takes it back (da_pko55211). A new suite step does the same; a new output format is a line in its parser and its test, `xtask/tests/first_red.rs`.
 
+nextest's reports (a profile's `junit.xml`) land in the workspace root's `target/nextest/<profile>/`, whatever
+`CARGO_TARGET_DIR` says: `scripts/testmap-build.sh` read them from under its own target dir, and copied nothing (da_m9rwipbq).
+
 ## Integration branches
 
 Work too big for one PR, many beads under one epic that should land on staging together, is built on a branch of

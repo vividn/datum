@@ -1,8 +1,9 @@
 // How long a PR's CI job should take (da_oslbc4fu), published for the town's board as a commit status that
 // never gates anything: `ci/estimate/<job>`, always `success`, its description space-separated `key=value`.
 //
-//   fold OLD.json OUT.json COHORT=SAMPLES… [--tail JOB]   testmap.yml's staging run: each test's seconds
-//       (a nextest JUnit .xml, or a {name: seconds} .json), the last RUNS kept a test; with --tail, from the
+//   fold OLD.json OUT.json COHORT=SAMPLES[,LIST]… [--tail JOB]   testmap.yml's staging run: each test's seconds
+//       (a nextest JUnit .xml, or a {name: seconds} .json), the last RUNS kept a test; LIST, `cargo nextest list
+//       --message-format json`, names the tests that exist, so one with no result keeps its times; with --tail, from the
 //       last RUNS staging commits' `ci/actual/JOB` statuses the median tail_s, and the median scale, tests_s
 //       as run over raw_s as estimated: the times come from testmap.yml's instrumented run, which runs long.
 //   estimate TIMES.json PARALLEL SETUP_S COHORT=LIST[,LIST]|ALL|NONE…   prints the description
@@ -56,16 +57,28 @@ export function inShard(pick, files, spec, durations = {}) {
 	return shardFiles(files.filter((f) => !only || only.has(f)), shard, durations);
 }
 
-/** The history with this run's samples added, the last RUNS kept a test; a test this run lacks is dropped. */
-export function fold(old, runs, { tail_s = null, scale = null } = {}) {
+/** The history with this run's samples added, the last RUNS kept a test. With `listed`, {cohort: [test…]}, the
+ * tests that exist at this commit (da_m9rwipbq): a listed test with a result takes it, one without keeps its
+ * samples (a report missing, or cut short), and one not listed is dropped. A cohort with no list drops what its
+ * run lacks, unless its run is empty: then it keeps its history. */
+export function fold(old, runs, { tail_s = null, scale = null } = {}, listed = {}) {
 	const cohorts = { ...(old?.cohorts ?? {}) };
 	for (const [cohort, run] of Object.entries(runs)) {
+		const names = listed[cohort] ?? (Object.keys(run).length ? Object.keys(run) : null);
+		if (!names) continue;
 		const had = cohorts[cohort] ?? {};
 		cohorts[cohort] = Object.fromEntries(
-			Object.entries(run).map(([t, s]) => [t, [...(had[t] ?? []), Math.round(s * 100) / 100].slice(-RUNS)])
+			names
+				.map((t) => [t, t in run ? [...(had[t] ?? []), Math.round(run[t] * 100) / 100].slice(-RUNS) : had[t]])
+				.filter(([, xs]) => xs?.length)
 		);
 	}
 	return { tail_s, scale, cohorts };
+}
+
+/** The test names in `cargo nextest list --message-format json`, as its JUnit names them. */
+export function listedOf(text) {
+	return [...new Set(Object.values(JSON.parse(text)['rust-suites'] ?? {}).flatMap((s) => Object.keys(s.testcases ?? {})))];
 }
 
 /** The job's estimate as a status description. `picks` is {cohort: [test…] | 'ALL'}. */
@@ -159,14 +172,22 @@ async function main([cmd, ...args]) {
 	if (cmd === 'fold') {
 		const [oldPath, out, ...rest] = args;
 		const job = rest.includes('--tail') ? rest[rest.indexOf('--tail') + 1] : null;
-		const runs = Object.fromEntries(
-			rest.filter((a) => a.includes('=')).map((a) => [a.slice(0, a.indexOf('=')), samplesOf(read(a.slice(a.indexOf('=') + 1)) || '{}')])
-		);
+		const runs = {}, listed = {};
+		for (const a of rest.filter((a) => a.includes('='))) {
+			const [cohort, paths] = [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)];
+			const [path, list] = paths.split(',');
+			runs[cohort] = samplesOf(read(path) || '{}');
+			if (!Object.keys(runs[cohort]).length) console.log(`::warning::${path} holds no test: cohort ${cohort} keeps its times`);
+			if (list == null) continue;
+			// Without the list, a test with no result could be gone or only unreported: fold nothing.
+			listed[cohort] = listedOf(read(list) || '{}');
+			if (!listed[cohort].length) throw new Error(`${list} lists no test: cohort ${cohort} not folded`);
+		}
 		const old = JSON.parse(read(oldPath) || 'null');
 		// A history that cannot be read keeps the old one: none is only for no runs yet.
 		const kept = { tail_s: old?.tail_s ?? null, scale: old?.scale ?? null };
 		const history = job ? await historyFor(job).catch((e) => (console.log(`history for ${job} unread, kept: ${e.message}`), kept)) : {};
-		writeFileSync(out, JSON.stringify(fold(old, runs, history)) + '\n');
+		writeFileSync(out, JSON.stringify(fold(old, runs, history, listed)) + '\n');
 	} else if (cmd === 'estimate') {
 		const [timesPath, parallel, setup, ...specs] = args;
 		const picks = {};

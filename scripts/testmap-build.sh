@@ -27,17 +27,22 @@ export LLVM_PROFILE_FILE="$TESTMAP_PROF/.other/%p-%m.profraw"
 e2e=(-p datum-commands --test e2e --features e2e-full)
 red=0
 # Each cohort's JUnit report, its tests' times, is kept as target/testmap/junit-<cohort>.xml (da_oslbc4fu).
-junit="$CARGO_TARGET_DIR/nextest/testmap/junit.xml"
+# nextest's store is the workspace's target/nextest whatever CARGO_TARGET_DIR says (da_m9rwipbq).
+junit="$root/target/nextest/testmap/junit.xml"
+keep() { cp "$junit" "$CARGO_TARGET_DIR/junit-$1.xml" || echo "::warning::no JUnit at $junit for cohort $1"; }
 rm -f "$junit"
 TESTMAP_COHORT=workspace cargo nextest run --locked --profile testmap --workspace --no-fail-fast "$@" || red=1
-cp "$junit" "$CARGO_TARGET_DIR/junit-workspace.xml" 2>/dev/null || true
+keep workspace
 rm -f "$junit"
 TESTMAP_COHORT=e2e-full cargo nextest run --locked --profile testmap "${e2e[@]}" --no-fail-fast "$@" || red=1
-cp "$junit" "$CARGO_TARGET_DIR/junit-e2e-full.xml" 2>/dev/null || true
+keep e2e-full
 [ "$red" = 0 ] || echo "::warning::tests failed in the instrumented run; they are mapped by what they ran"
 
 cargo nextest list --locked --workspace --message-format json > "$TESTMAP_PROF/.list-workspace.json"
 cargo nextest list --locked "${e2e[@]}" --message-format json > "$TESTMAP_PROF/.list-e2e-full.json"
+# What tests exist, beside each cohort's JUnit: the fold keeps the times of a listed test with no result.
+cp "$TESTMAP_PROF/.list-workspace.json" "$CARGO_TARGET_DIR/list-workspace.json"
+cp "$TESTMAP_PROF/.list-e2e-full.json" "$CARGO_TARGET_DIR/list-e2e-full.json"
 
 env -u RUSTC_WORKSPACE_WRAPPER -u CARGO_TARGET_DIR -u LLVM_PROFILE_FILE -u CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER \
   cargo run --locked -q -p xtask -- testmap index "$TESTMAP_PROF" "$CARGO_TARGET_DIR/debug" "$out"

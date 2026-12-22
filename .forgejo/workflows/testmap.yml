@@ -178,7 +178,8 @@ jobs:
           git fetch -q origin +refs/heads/testmap:refs/remotes/origin/testmap 2>/dev/null &&
             git show origin/testmap:rust-times.json > "$RUNNER_TEMP/old-times.json" 2>/dev/null || rm -f "$RUNNER_TEMP/old-times.json"
           node web/scripts/ci-estimate.mjs fold "$RUNNER_TEMP/old-times.json" "$RUNNER_TEMP/rust-times.json" \
-            workspace=target/testmap/junit-workspace.xml e2e-full=target/testmap/junit-e2e-full.xml --tail cargo ||
+            workspace=target/testmap/junit-workspace.xml,target/testmap/list-workspace.json \
+            e2e-full=target/testmap/junit-e2e-full.xml,target/testmap/list-e2e-full.json --tail cargo ||
             { rm -f "$RUNNER_TEMP/rust-times.json"; echo "::warning::the test times were not folded; the map goes up without them"; }
 
       - name: Commit it to `testmap`
