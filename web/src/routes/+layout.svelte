@@ -27,7 +27,7 @@
 	import '../app.css';
 	import { schedule } from '#lib/backups.ts';
 	import { installConsole } from '#lib/console.ts';
-	import { holdPage } from '#lib/pans.ts';
+	import { holdPage, pinched } from '#lib/pans.ts';
 	import BarLog from '#lib/BarLog.svelte';
 	import { attach, glideEnds, logHeight, shown } from '#lib/log.ts';
 	import { commandsOpen } from '#lib/bar.ts';
@@ -188,13 +188,15 @@
 		if (!viewport) return;
 		const root = document.documentElement.style;
 		const measure = () => {
-			if (viewport.scale > 1.01) {
+			if (pinched()) {
+				root.setProperty('--page-overscroll', 'auto');
 				root.removeProperty('--viewport-height');
 				root.removeProperty('--viewport-top');
 				root.removeProperty('--below-page');
 				keyboard = false;
 				return;
 			}
+			root.removeProperty('--page-overscroll');
 			keyboard = keyboardUp(viewport);
 			root.setProperty('--viewport-height', `${viewport.height}px`);
 			const room = Math.max(0, document.documentElement.clientHeight - viewport.height);
@@ -433,7 +435,8 @@
 		display: flex;
 		flex-direction: column;
 		overflow: hidden;
-		overscroll-behavior: none;
+		/* `auto` while pinch-zoomed (`followViewport`): `none` keeps a drag from panning the zoomed view (da_b90rexya). */
+		overscroll-behavior: var(--page-overscroll, none);
 		container-type: size;
 	}
 

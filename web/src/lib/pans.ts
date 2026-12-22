@@ -4,6 +4,9 @@
  * reach the browser.
  */
 
+/** The page is pinch-zoomed: a drag in it pans the zoomed view (da_qy7a92jo). */
+export const pinched = (): boolean => (globalThis.visualViewport?.scale ?? 1) > 1.01;
+
 /**
  * Everything between `target` and `root` that may take motion along
  * `axis`: a scroller with somewhere to go, and any element that says it
@@ -51,7 +54,9 @@ export function takes(el: HTMLElement, axis: 'x' | 'y', along: number): boolean 
  * and the root can go up, is cancelled. A drag begun outside every pane is
  * left to the browser. `overscroll-behavior: contain` on the panes would
  * also stop a drag reaching a tall layout's own scroller (da-atwj6); this
- * asks the scrollers above the pane too.
+ * asks the scrollers above the pane too. Pinch-zoomed, a pull down is how the
+ * view pans back up, so it is the browser's until the view is at the page's
+ * top (da_b90rexya).
  */
 export function holdPage(): () => void {
 	let from: { x: number; y: number; target: EventTarget | null } | null = null;
@@ -68,6 +73,7 @@ export function holdPage(): () => void {
 		const dx = event.touches[0].clientX - from.x;
 		const dy = event.touches[0].clientY - from.y;
 		if (dy <= Math.abs(dx)) return;
+		if (pinched() && visualViewport!.pageTop > 0) return;
 		if (pannersUnder(from.target, document.documentElement, 'y').some((el) => takes(el, 'y', dy))) return;
 		event.preventDefault();
 	};

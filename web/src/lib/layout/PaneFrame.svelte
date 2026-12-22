@@ -223,7 +223,7 @@
 	import { ask } from '#lib/confirm.ts';
 	import { swipeAxis } from '#lib/grip.ts';
 	import { holds } from '#lib/hold.ts';
-	import { pannersUnder, takes } from '#lib/pans.ts';
+	import { pannersUnder, pinched, takes } from '#lib/pans.ts';
 	import { syncNow, syncStates } from '#lib/sync.ts';
 	import { apply, editing, layout } from './current.js';
 	import { APPLY, RESET, accept, discard, enter } from './mode.js';
@@ -729,9 +729,6 @@
 	}
 	/** The reader asked for no motion: the swap is instant, as it was. */
 	const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-	/** The page is pinch-zoomed: a drag in it pans the zoomed view, never the tabs (da_qy7a92jo). */
-	const pinched = () => (globalThis.visualViewport?.scale ?? 1) > 1.01;
 
 	function onTouchStart(event: TouchEvent) {
 		const t = event.touches[0];

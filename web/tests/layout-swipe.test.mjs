@@ -46,6 +46,7 @@ import {
 } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 import { unfold } from './support/bar.mjs';
+import { FIRST_TABS } from '../src/lib/layout/firstTabs.ts';
 
 before(startApp);
 after(stopApp);
@@ -771,6 +772,41 @@ describe('a pinch-zoomed page pans, it does not switch', () => {
 			}
 		);
 	});
+});
+
+// vividn, 2026-12-22: «yes I zoom in, and can pan left/right. I seem to be completely unable to pan up and down though
+// on any page» (da_b90rexya). CDP's zoom and touches are Chromium's, so the iPhone is the check of WebKit.
+describe('a pinch-zoomed page pans up and down', () => {
+	for (const name of ['fieldlist', 'analyze', 'sync', 'tail'])
+		test(`${name}: a drag up pans the zoomed view down, and one down pans it back`, async () => {
+			const names = [...new Set([...FIRST_TABS, name])];
+			await withApp(
+				async ({ page }) => {
+					const cdp = await page.context().newCDPSession(page);
+					const top = () => page.evaluate(() => visualViewport.offsetTop);
+					const zoom = async (pageScaleFactor) => {
+						await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor });
+						await page.waitForFunction((s) => visualViewport.scale === s, pageScaleFactor);
+					};
+					const overscroll = () => page.evaluate(() => getComputedStyle(document.querySelector('.pages')).overscrollBehaviorY);
+					await rested(page, page.locator('.shell'));
+					await zoom(2);
+					await rested(page, page.locator('.shell'));
+					await swipe(page, 100, 200, 0, -100);
+					await rested(page, page.locator('.shell'));
+					const panned = await top();
+					assert.ok(panned > 50, `a drag up left the view at ${panned}`);
+					await swipe(page, 100, 100, 0, 100);
+					await rested(page, page.locator('.shell'));
+					const back = await top();
+					assert.ok(back < panned - 50, `a drag down left the view at ${back}, from ${panned}`);
+					await zoom(1);
+					await until(overscroll, (v) => v === 'none');
+					await cdp.detach();
+				},
+				{ ...PHONE, desk: null, home: { names, active: names.indexOf(name) } }
+			);
+		});
 });
 
 describe('a scroller keeps the gesture until its end', () => {
