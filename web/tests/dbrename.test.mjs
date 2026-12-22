@@ -123,23 +123,62 @@ test('a tab on another database that once named the old one does not make it aga
 	);
 });
 
+// A worker's messages held back while `datumTestHold` is true, and let through in order when it
+// is false; and a `rename` it is asked marked by a lock of that name, so a test knows the command is
+// in its queue.
+const holdable = `
+	let held = null;
+	self.addEventListener('message', (e) => {
+		const hold = e.data?.datumTestHold;
+		if (hold === undefined) {
+			if (held) {
+				e.stopImmediatePropagation();
+				held.push(e.data);
+			} else if (e.data?.argv?.includes('rename'))
+				navigator.locks.request('datum-test-rename-asked', { mode: 'shared' }, () => new Promise(() => {}));
+			return;
+		}
+		e.stopImmediatePropagation();
+		const queued = held ?? [];
+		held = hold ? [] : null;
+		for (const data of queued) self.dispatchEvent(new MessageEvent('message', { data }));
+	});
+`;
+
 test('a command asked of the old name before the rename, that runs after it, is refused and does not make it again', async () => {
 	await withApp(
 		async (app) => {
 			await app.run(['occur', 'mine']);
 			const other = await app.newTab('?db=stay');
 			assert.equal(Number((await other.run(['--db', 'gone-2', 'count', 'mine'])).stdout), 1);
-			const pending = () => app.page.evaluate(async () => (await navigator.locks.query()).pending.length);
+			const locks = () =>
+				app.page.evaluate(async () => {
+					const { held, pending } = await navigator.locks.query();
+					const files = (all) => all.filter((lock) => lock.name === 'datum-cli-files').length;
+					return { held: files(held), pending: files(pending), renameAsked: held.some((lock) => lock.name === 'datum-test-rename-asked') };
+				});
+			const holdOther = (on) =>
+				other.page.evaluate((on) => {
+					for (const worker of window.__datumWorkers ?? []) worker.postMessage({ datumTestHold: on });
+				}, on);
+			// The other tab's worker kept from the files' queue (a pane's read would get ahead of the
+			// rename, and the command with it) until the rename waits there first.
+			await holdOther(true);
+			await until(locks, ({ held, pending }) => held + pending === 0);
 			// The files held, so the rename and then the other tab's command queue for them, in that order.
-			await other.page.evaluate(() => {
-				navigator.locks.request('datum-cli-files', () => new Promise((resolve) => (window.letGo = resolve)));
-			});
+			await other.page.evaluate(
+				() =>
+					new Promise((granted) =>
+						navigator.locks.request('datum-cli-files', () => (granted(), new Promise((resolve) => (window.letGo = resolve))))
+					)
+			);
 			const input = app.page.locator('.prompt-bar input');
 			await input.fill('db rename gone');
 			await input.press('Enter');
-			await until(pending, (n) => n === 1);
+			await until(locks, ({ pending, renameAsked }) => renameAsked && pending === 1);
+			await holdOther(false);
 			const asked = other.run(['--db', 'gone-2', 'count', 'mine']);
-			await until(pending, (n) => n === 2);
+			await until(locks, ({ pending }) => pending === 2);
 			await other.page.evaluate(() => window.letGo());
 
 			const refused = await asked;
@@ -152,7 +191,7 @@ test('a command asked of the old name before the rename, that runs after it, is 
 			assert.equal(await countOf(app, 'mine'), 1);
 			assert.deepEqual(await files(app), ['_internal.db', 'datum.db', 'gone.db', 'stay.db']);
 		},
-		{ query: '?db=gone-2' }
+		{ query: '?db=gone-2', prepare: inWorker(holdable) }
 	);
 });
 
