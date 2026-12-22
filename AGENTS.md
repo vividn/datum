@@ -1462,5 +1462,5 @@ runs the CLI, so there is nothing for an exemption to excuse. No other test
 quotes copy: it checks what the words do, and a refusal for the fact it names
 (`docs/web-conventions.md` rule 22, da-cqhk5). A widget's `.host` is classed by its TITLE (`titleOf`) and
 `data-widget` names its kind: find one titled like another kind (`fieldlist`, titled fields) by
-`.host[data-widget="<kind>"]`. Needs a headless browser once: `npx
-playwright install --only-shell chromium`.
+`.host[data-widget="<kind>"]`. Needs a headless browser once, in `web/`:
+`pnpm exec playwright install --only-shell chromium`.
