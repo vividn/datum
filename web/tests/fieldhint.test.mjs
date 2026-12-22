@@ -95,7 +95,7 @@ describe('a field pill’s hint at now stands in the now section', () => {
 					await page.locator(`${COLLECT} [data-field="mood"]`).first().waitFor();
 					await app.idle();
 
-					await t.test('logged with the hint showing, the mark first stands where the hint was', async () => {
+					await t.test('logged with the hint showing, the mark first stands at now, the hint’s middle', async () => {
 						const hint = await opened(page, 'mood');
 						// The first frame of each strip's tap mark, its box and the click's age either side of the handlers.
 						await page.evaluate((places) => {
@@ -128,12 +128,12 @@ describe('a field pill’s hint at now stands in the now section', () => {
 							const [m0, m1] = [Math.max(a0, s.a0), Math.min(a1, s.a1)];
 							// The tap's instant is the click's age short of now, half a second a section; collect's may be mirrored.
 							const per = (s.a1 - s.a0) / 500;
-							const at = [h.a0, h.a1].sort((x, y) => Math.abs(x - middle(s)) - Math.abs(y - middle(s)))[0];
+							const at = middle(s);
 							const edge = [m0, m1].sort((x, y) => Math.abs(x - at) - Math.abs(y - at))[0];
 							const off = Math.abs(edge - at);
 							const [young, old] = [Math.min(before, after), Math.max(before, after)];
-							assert.ok(off >= young * per - 2 && off <= old * per + 2, `${name}: the tap's mark begins at ${edge}, the hint at ${at} (clicked ${young.toFixed(1)}–${old.toFixed(1)} ms before, ${per.toFixed(3)} px a ms)`);
-							assert.ok(m1 - m0 >= h.a1 - h.a0 - 3 - off, `${name}: the mark covers the hint's half: ${m1 - m0} of ${h.a1 - h.a0}`);
+							assert.ok(off >= young * per - 2 && off <= old * per + 2, `${name}: the tap's mark begins at ${edge}, now at ${at} (clicked ${young.toFixed(1)}–${old.toFixed(1)} ms before, ${per.toFixed(3)} px a ms)`);
+							assert.ok(m1 - m0 >= (h.a1 - h.a0) / 2 - 3 - off, `${name}: the mark covers the hint's half past now: ${m1 - m0} of ${h.a1 - h.a0}`);
 						}
 						await page.waitForFunction((s) => !document.querySelector(s), Object.values(PLACES).map((p) => p.hint).join(', '));
 					});
@@ -152,16 +152,14 @@ describe('a field pill’s hint at now stands in the now section', () => {
 						});
 					});
 
-					await t.test('a switch at now: across the now section’s far half', async () => {
+					// vividn, 2026-12-22 (da_fnkm11vl): «the hint for a state change happening right now should cover the entire width instead of only the right half».
+					await t.test('a switch at now: across the whole now section', async () => {
 						await hinting(page, 'mood', async (seen) => {
 							for (const [name, { tag, hint, section }] of Object.entries(seen)) {
 								assert.equal(tag, 'rect', name);
-								near(hint.a1 - hint.a0, (section.a1 - section.a0) / 2, 2, `${name}: half the section`);
-								assert.ok(Math.min(Math.abs(hint.a0 - middle(section)), Math.abs(hint.a1 - middle(section))) <= 1.5, `${name}: one end at the section's middle`);
+								near(hint.a0, section.a0, 1, `${name}: from the near edge`);
+								near(hint.a1, section.a1, 1, `${name}: to the far edge`);
 							}
-							// The nowview's, unmirrored, is the half after the middle.
-							near(seen.nowview.hint.a0, middle(seen.nowview.section), 1.5, 'nowview: from the middle');
-							near(seen.nowview.hint.a1, seen.nowview.section.a1, 1.5, 'nowview: to the far edge');
 						});
 					});
 
@@ -184,6 +182,19 @@ describe('a field pill’s hint at now stands in the now section', () => {
 								// The standard dot, as datum sizes a moment's (`STANDARD_DOT`, a share of the band).
 								near(hint.b1 - hint.b0, 0.08 * across, 1.5, `${name}: the standard dot`);
 							}
+						});
+					});
+
+					// Last, as its time stays on the bar. «if you have a time in the past selected, then the now section of collect shows the exact moment of something happening, in which case it would only be the right half».
+					await t.test('a switch at a selected past time: across the right half of collect’s strip, from its middle', async () => {
+						await hinting(page, 'mood', async () => {
+							const clock = page.locator(`${COLLECT} [data-when-clock][aria-expanded="false"]`);
+							if (await clock.count()) await clock.click();
+							await page.locator(`${COLLECT} [data-earlier="5"]`).click();
+							const { tag, hint, section } = await until(() => read(page, 'collect'), (r) => r && r.hint.a0 > r.section.a0 + 2);
+							assert.equal(tag, 'rect');
+							near(hint.a0, middle(section), 1, 'from the middle');
+							near(hint.a1, section.a1, 1, 'to the right edge');
 						});
 					});
 					assert.deepEqual(app.errors, []);

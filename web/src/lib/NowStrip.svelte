@@ -29,7 +29,10 @@
 	(`centred`, da-gifvw), so an entry logged appears where its hint stood and
 	sweeps on from there. `hint` draws that hint, as the nowview's picture
 	draws it (`drawPreview`, #lib/hover.ts): a moment at the middle, a switch
-	across the far half, a length up to the middle.
+	across the whole strip, a length up to the middle. At a selected instant
+	it draws a switch's alone, from the instant at the middle across the far
+	half (da_fnkm11vl, vividn, 2026-12-22: «the now section of collect shows the
+	exact moment of something happening, in which case it would only be the right half»).
 -->
 <script lang="ts" module>
 	/** Each end's clip, by an id no other strip's takes. */
@@ -94,12 +97,14 @@
 		})
 	);
 
-	/** The hint at now, along time and across, in px. */
+	/** The hint at now, or a switch's at the selected instant, along time and across, in px. */
 	const hinted = $derived.by(() => {
-		const p = hint && at === null ? $preview : null;
-		if (!p?.now) return null;
+		const p = hint ? $preview : null;
+		const change = !p?.point && !p?.dur;
+		// A preview of the other, now or a selected time, is one not asked again yet.
+		if (!p || p.now !== (at === null) || (at !== null && !change)) return null;
 		const mid = along / 2;
-		const [v0, v1] = p.point ? [mid, mid] : p.dur ? [Math.max(0, mid - p.dur * 1000 * k), mid] : [mid, along];
+		const [v0, v1] = change ? [p.now ? 0 : mid, along] : [p.point ? mid : Math.max(0, mid - p.dur! * 1000 * k), mid];
 		return { p, v0, v1, u0: p.y * wide, u1: (p.y + p.h) * wide };
 	});
 

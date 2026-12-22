@@ -522,8 +522,8 @@ describe('the now strip is the last half second', () => {
 				const of = (await page.locator(`${STRIP} svg.now-strip`).boundingBox()).width;
 				const { mid, slack } = await tapAge(page, of);
 				const width = tap.right - tap.left;
-				// The view's hint at now stood across the strip's far half, now at its middle (da-gifvw): the sweep starts there.
-				assert.ok(Math.abs(width - of / 2 - mid) <= slack, `the sweep at the tap is ${width}px, where the hint's half and the click's age draw ${of / 2 + mid} ± ${slack}px`);
+				// While the view's hint at now showed, now stood at the strip's middle (da-gifvw): the sweep starts there.
+				assert.ok(Math.abs(width - of / 2 - mid) <= slack, `the sweep at the tap is ${width}px, where half the strip and the click's age draw ${of / 2 + mid} ± ${slack}px`);
 				// A quarter second on, it has swept across the whole strip.
 				await app.clock.forward(250);
 				await swept(of);

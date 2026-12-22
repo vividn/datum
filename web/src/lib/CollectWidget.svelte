@@ -1573,7 +1573,7 @@
 	onpointermove={pans ? move : undefined}
 	onclickcapture={pans ? swallow : undefined}
 >
-	<NowStrip doc={nowDoc} pending={nowPending} hint at={frame?.at ?? null} span={frame?.span} width={strip - PICTURE_GAP} height={boxH} mirrored={side === 'right'} />
+	<NowStrip doc={nowDoc} pending={nowPending} hint={!card} at={frame?.at ?? null} span={frame?.span} width={strip - PICTURE_GAP} height={boxH} mirrored={side === 'right'} />
 	{#each nowBands as band (band.field)}
 		<button
 			class="now-state"

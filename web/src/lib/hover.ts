@@ -356,8 +356,8 @@ function drawCursor(svg: SVGSVGElement | null, c: Cursor | null | undefined): vo
  * is a box at its time with an arrow on; a moment is a ring.
  * At now, beside a now section, it stands in that section (da-gifvw, vividn,
  * 2026-12-01: «it should be drawn at the center of the now section»): a
- * moment at its middle, a switch across its far half, a length through the
- * history to its middle, where NowStrip.svelte's now stands meanwhile.
+ * moment at its middle, a switch across the whole of it (da_fnkm11vl), a length
+ * through the history to its middle, where NowStrip.svelte's now stands meanwhile.
  */
 function drawPreview(svg: SVGSVGElement | null, p: Preview | null): void {
 	svg?.querySelectorAll('.preview').forEach((el) => el.remove());
@@ -377,7 +377,9 @@ function drawPreview(svg: SVGSVGElement | null, p: Preview | null): void {
 	const back = () => (p.dur && !p.point ? (placed({ at: new Date(p.at - p.dur * 1000) })?.along ?? end.lo) : end.along);
 	const [from, to] =
 		p.now && strip
-			? [p.point ? middle! : p.dur ? back() : middle!, p.point || p.dur ? middle! : strip.along[1]]
+			? p.point || p.dur
+				? [p.point ? middle! : back(), middle!]
+				: strip.along
 			: p.point || p.dur
 				? [back(), end.along]
 				: [end.along, (stop < Date.now() ? placed({ at: new Date(stop) })?.along : undefined) ?? placed({ at: new Date(), rel: 0 })?.along ?? end.hi];
