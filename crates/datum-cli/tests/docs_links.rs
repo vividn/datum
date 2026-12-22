@@ -1,4 +1,5 @@
-//! Every relative link in `README.md` and `docs/**/*.md` resolves (da-5bkw2).
+//! Every relative link in `README.md`, `AGENTS.md` and `docs/**/*.md` resolves
+//! (da-5bkw2), and `AGENTS.md` stays terse.
 //!
 //! A link `](target)` whose target is no URL (`scheme:`) and not
 //! root-absolute (`/`) names a path from the linking file's directory, which
@@ -85,7 +86,7 @@ fn broken(dir: &Path, text: &str, target: &str) -> Option<String> {
 #[test]
 fn every_relative_link_in_the_docs_resolves() {
     let root = workspace_root();
-    let mut files = vec![root.join("README.md")];
+    let mut files = vec![root.join("README.md"), root.join("AGENTS.md")];
     markdown_under(&root.join("docs"), &mut files);
     let (mut checked, mut failures) = (0, Vec::new());
     for file in &files {
@@ -107,6 +108,22 @@ fn every_relative_link_in_the_docs_resolves() {
         failures.is_empty(),
         "broken links:\n{}",
         failures.join("\n")
+    );
+}
+
+/// Every agent reads AGENTS.md whole at the start of every session, and it had
+/// grown to 108 KB (vividn, 2026-12-22: «Make it terse, and build in policy to
+/// keep it terse in the future»). Over the cap, move detail beside its code or
+/// to docs/dev/; raising it is a change to review.
+const AGENTS_MD_CAP: usize = 20_000;
+
+#[test]
+fn agents_md_is_terse() {
+    let text = std::fs::read_to_string(workspace_root().join("AGENTS.md")).expect("read AGENTS.md");
+    assert!(
+        text.len() < AGENTS_MD_CAP,
+        "AGENTS.md is {} bytes, over its cap of {AGENTS_MD_CAP}: one line per rule, detail beside its code or in docs/dev/",
+        text.len()
     );
 }
 

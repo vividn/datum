@@ -32,13 +32,14 @@ const MAX_BEHIND: usize = 25;
 const STAGING: &str = "origin/staging";
 /// The cohorts: ci.yml's two nextest steps.
 const COHORTS: [&str; 2] = ["workspace", "e2e-full"];
-/// The tests that read README.md, docs/ and datum.day's guide for agents as
+/// The tests that read README.md, AGENTS.md, docs/ and datum.day's guide for agents as
 /// data, which coverage cannot see: a change to a doc runs them (seconds) where
 /// it would run none, so a drift between the docs and the binary is caught on
 /// the PR (da-1nqv4). A test naming a doc's path fails
 /// `every_test_naming_a_doc_is_listed_as_reading_it` until it is here (da-c1pd8).
-const DOC_READERS: [&str; 10] = [
+const DOC_READERS: [&str; 11] = [
     "alias_install::the_help_names_the_loops_commands",
+    "docs_links::agents_md_is_terse",
     "docs_links::an_anchor_no_heading_has_is_broken",
     "docs_links::every_relative_link_in_the_docs_resolves",
     "readme_anti_drift::readme_autogen_sections_in_sync",
@@ -763,6 +764,7 @@ fn trigger(path: &str) -> Option<&'static str> {
 /// What [`DOC_READERS`] read.
 fn is_doc(path: &str) -> bool {
     path == "README.md"
+        || path == "AGENTS.md"
         || path == "web/static/agents.md"
         || path == "skills/datum/SKILL.md"
         || (path.starts_with("docs/") && path.ends_with(".md"))
@@ -1036,10 +1038,11 @@ mod tests {
             assert_eq!(names(p)[1..], DOC_READERS, "{p}");
         }
         assert_eq!(names("docs/grammar-tokens.md"), DOC_READERS);
+        assert_eq!(names("AGENTS.md"), DOC_READERS);
         let vocabulary = "vocabulary::the_user_docs_say_the_new_words".to_string();
         assert!(names("docs/agents.md").contains(&vocabulary));
         assert_eq!(names("web/static/install.sh"), [RELEASE_KEY_READER]);
-        for p in ["AGENTS.md", "web/README.md", "docs/parity-audit/notes.txt"] {
+        for p in ["web/README.md", "docs/parity-audit/notes.txt"] {
             assert!(names(p).is_empty(), "{p}");
         }
     }
@@ -1092,6 +1095,7 @@ mod tests {
                 "/docs\"",
                 "README.md",
                 "agents.md",
+                "AGENTS.md",
                 "SKILL.md",
             ];
             !l.trim_start().starts_with("//") && marks.iter().any(|m| l.contains(m))

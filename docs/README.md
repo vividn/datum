@@ -17,3 +17,7 @@ Design notes, kept for the reasons behind the code: [alias-system-design.md](ali
 [trailing-and-slots.md](trailing-and-slots.md), [tracking-protocol.md](tracking-protocol.md),
 [visual-parity-analysis.md](visual-parity-analysis.md), [web-conventions.md](web-conventions.md),
 [sync-architecture.md](sync-architecture.md), [cold-test-triage.md](cold-test-triage.md), [parity-audit/](parity-audit/README.md).
+
+For changing datum's code, each pointed to by [AGENTS.md](../AGENTS.md): [dev/data-model.md](dev/data-model.md),
+[dev/storage.md](dev/storage.md), [dev/cli.md](dev/cli.md), [dev/web.md](dev/web.md), [dev/tests.md](dev/tests.md),
+[dev/ci.md](dev/ci.md), [dev/integration-branches.md](dev/integration-branches.md), [dev/releases.md](dev/releases.md).

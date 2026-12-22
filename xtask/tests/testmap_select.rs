@@ -5,8 +5,9 @@ use std::path::Path;
 use std::process::Command;
 
 const KEY: &str = "commands::install::tests::the_release_key_is_quoted_where_it_is_published";
-const DOCS: [&str; 10] = [
+const DOCS: [&str; 11] = [
     "alias_install::the_help_names_the_loops_commands",
+    "docs_links::agents_md_is_terse",
     "docs_links::an_anchor_no_heading_has_is_broken",
     "docs_links::every_relative_link_in_the_docs_resolves",
     "readme_anti_drift::every_generated_block_has_markers_in_its_file",
@@ -80,6 +81,7 @@ fn a_change_to_a_file_a_test_reads_selects_that_test() {
         ("web/static/agents.md", &key_and_docs),
         ("web/static/install.sh", &[KEY]),
         ("docs/x.md", &DOCS),
+        ("AGENTS.md", &DOCS),
         ("skills/datum/SKILL.md", &DOCS),
         ("web/static/x.txt", &[]),
     ] {

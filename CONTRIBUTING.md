@@ -37,7 +37,7 @@ says the whole suite, or picks more web files than `MAX_LOCAL_WEB_FILES`, the ga
 runs your PR's own new and edited tests, says why, and passes, leaving the rest to
 CI; `--full` runs the whole web suite and the closure's whole crates, and
 `--dry-run` prints what would run. A docs-only change runs nothing here, and on a
-PR CI runs the tests that read `README.md` and `docs/*.md` (`DOC_READERS` in
+PR CI runs the tests that read `README.md`, `AGENTS.md` and `docs/**/*.md` (`DOC_READERS` in
 `xtask/src/testmap.rs`). CI runs, on a PR, the tests
 its change reaches by per-test coverage, and the full workspace battery on
 staging as the safety net; `./scripts/check.sh` is its local mirror when
