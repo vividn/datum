@@ -1139,6 +1139,9 @@ A web test that opens on a first visit's tabs takes `home: ON_COLLECT` (`support
 A web test that keeps the database worker's queue busy asks with a new argv each time: `run.ts` answers a pane read
 already out, or kept from before, on the main thread, and the worker never sees it (`syncfirefox.test.mjs`, da_cnxxgkab).
 
+«Is this red mine?», of a web test: `scripts/base-test.sh tests/<file>.test.mjs [xN] [--staging]` runs it N times at the merge
+base (or staging's tip) and N at HEAD, each in a clean worktree, and shows both columns with the box's load (da_qtffywgm).
+
 Install the browsers with `pnpm exec playwright install` in `web/`, never `npx`: npx's newer Playwright fetches other
 builds and removes the pinned ones as unused.
 
