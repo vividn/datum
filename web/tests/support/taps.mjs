@@ -46,6 +46,7 @@
 import { before, after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { changeCounter, ready, settled, sharedApp, startApp, stopApp } from './app.mjs';
+import { until } from './until.mjs';
 import { toggleOption } from './layout.mjs';
 import { fold } from './bar.mjs';
 import { FIXTURE, MOOD } from './fields.mjs';
@@ -357,7 +358,10 @@ const chevronWrong = (t) =>
 async function tap(app, key, line, within) {
 	const { page } = app;
 	await reset(app, line);
-	const found = (await survey(page, { within, mark: key })).find((b) => b.key === key);
+	// Waited for: a maximized nowview put back says its handle by the picture it had (`-2m`, then `-4m`) until it is
+	// drawn at its own size, which may be after the page is idle (da_bcxqqszq).
+	const seek = async () => (await survey(page, { within, mark: key })).find((b) => b.key === key);
+	const found = await until(seek, Boolean).catch(() => undefined);
 	assert.ok(found, `${key}: not on the page after a reset`);
 	// A second on, so a tap that logs does not collide with the seed's own `now`.
 	await app.clock.forward(1000);

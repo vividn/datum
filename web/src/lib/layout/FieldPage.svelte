@@ -30,6 +30,7 @@
 	import Mark from '#lib/Mark.svelte';
 	import Sheet from '#lib/Sheet.svelte';
 	import { act, type ActKind } from '#lib/act.ts';
+	import { fieldInk, ICON, inkOn } from '#lib/ansi.ts';
 	import { pills, selected, setFieldPill } from '#lib/bar.ts';
 	import { aliasesArgv } from '#lib/calls.ts';
 	import { ICONS, type Alias } from '#lib/commands.ts';
@@ -51,6 +52,9 @@
 
 	const field = $derived(button.field);
 	const kind = $derived(button.shape.kind);
+	/** The field's color where it is a word, and where it is an icon or a line, legible on the page. */
+	const ink = $derived(fieldInk(button.color));
+	const mark = $derived(fieldInk(button.color, ICON));
 
 	/** The kind as the CLI draws it (VERBS), and the basics its symbol's square opens (da_b6sqpx7k). */
 	const shape = $derived(verbOfKind(kind) ?? VERBS[0]);
@@ -64,7 +68,7 @@
 	/** A change's list of states, open. */
 	let changing = $state(false);
 	/** What each button logs: a moment's moment, on and off; a change's opens its list. */
-	const logs = $derived.by((): { label: string; argv: string[]; icon: string; color?: string; primary?: boolean }[] => {
+	const logs = $derived.by((): { label: string; argv: string[]; icon: string; primary?: boolean }[] => {
 		if (kind === 'on/off')
 			return [
 				{ label: 'on', argv: ['on', field], icon: ICONS.on, primary: !button.current },
@@ -145,6 +149,9 @@
 		use:act={kind}
 		data-glyph={icon.length === 1 ? icon : undefined}
 		style:color={color}
+		style:--fill={primary ? button.color : undefined}
+		style:--edge={primary ? mark : undefined}
+		style:--on={primary ? inkOn(button.color) : undefined}
 		aria-label={label}
 		onclick={run}>{@render face(icon, label)}</button
 	>
@@ -157,12 +164,12 @@
 	{:else}
 	<button type="button" class="back" use:act={'show'} onclick={onback}>‹ Fields</button>
 	<header>
-		<button type="button" class="square" use:act={'show'} aria-label="{field}'s basics" data-square style:--c={button.color} onclick={() => (view = 'square')}
+		<button type="button" class="square" use:act={'show'} aria-label="{field}'s basics" data-square style:--c={button.color} style:--ink-c={mark} onclick={() => (view = 'square')}
 			><Mark glyph={button.glyph || shape.glyph} stripes={button.stripes} small={false} /></button
 		>
 		<div class="named">
-			<h3>{field}</h3>
-			<span class="kind" data-kind={shape.verb}><span class="glyph">{shape.glyph}</span>{shape.label}</span>
+			<h3 style:--n={[...field].length}>{field}</h3>
+			<span class="kind" data-kind={shape.verb}><span class="glyph" style:color={mark}>{shape.glyph}</span>{shape.label}</span>
 		</div>
 	</header>
 	<p class="state" data-state>{[now, about].filter(Boolean).join(' · ')}</p>
@@ -177,7 +184,7 @@
 		{:else}
 			{#each logs as l (l.label)}
 				<span data-log={l.label} data-primary={l.primary || undefined}
-					>{@render round(l.label, l.icon, l.argv.length ? () => void pressWithPills(l.argv, undefined, [], true) : () => (changing = true), l.argv.length ? 'run' : 'open', l.color ?? button.color, l.primary)}</span
+					>{@render round(l.label, l.icon, l.argv.length ? () => void pressWithPills(l.argv, undefined, [], true) : () => (changing = true), l.argv.length ? 'run' : 'open', ink, l.primary)}</span
 				>
 			{/each}
 			<span data-log-more>
@@ -187,7 +194,7 @@
 					use:act={'open'}
 					aria-label="{word}+: at a time, with data"
 					aria-expanded={more}
-					style:color={button.color}
+					style:color={ink}
 					onclick={() => (more = true)}
 					><svg viewBox="0 0 16 16" aria-hidden="true" class="clocked"
 						><circle cx="8" cy="8" r="7" style="fill: currentColor; stroke: none" /><circle cx="8" cy="8" r="4" style="stroke: var(--page)" /><path d="M8 5.8V8l1.5 1" style="stroke: var(--page)" /></svg
@@ -271,10 +278,10 @@
 		flex: none;
 		inline-size: 3.5rem;
 		block-size: 3.5rem;
-		border: 2px solid var(--c);
+		border: 2px solid var(--ink-c);
 		border-radius: 10px;
 		background: color-mix(in srgb, var(--c) 18%, var(--raised));
-		color: var(--c);
+		color: var(--ink-c);
 		font-size: 1.8rem;
 		line-height: 1;
 	}
@@ -288,12 +295,15 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.15rem;
+		flex: 1;
 		min-inline-size: 0;
+		container-type: inline-size;
 	}
 
+	/* Sized to one line, as the basics' (FieldBasics.svelte). */
 	h3 {
 		margin: 0;
-		font-size: 1.6rem;
+		font-size: clamp(1.12rem, 100cqi / (var(--n) * 0.61), 1.6rem);
 		color: var(--ink-bright);
 		overflow-wrap: anywhere;
 	}
@@ -304,11 +314,7 @@
 		gap: 0.35rem;
 		font-size: 0.95rem;
 		letter-spacing: 0.06em;
-		color: var(--muted);
-	}
-
-	.kind .glyph {
-		color: var(--accent);
+		color: var(--ink);
 	}
 
 	.state {
@@ -351,17 +357,24 @@
 		order: -1;
 	}
 
-	/* Filled in its color, its mark cut out of it in the page's. */
+	/* Filled in its color and outlined in `--edge`, which is that color too unless it is lost on the page; its mark in
+	   what reads on the fill. The accent is the keyboard's ring alone. */
 	.acts .command.round.primary {
 		inline-size: 5rem;
 		block-size: 5rem;
 		font-size: 2rem;
-		background: currentColor;
+		background: var(--fill);
+		border-color: var(--edge);
 	}
 
 	.acts .command.round.primary::before,
 	.acts .command.round.primary svg {
-		color: var(--page);
+		color: var(--on);
+	}
+
+	.acts .command.round.primary:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
 	}
 
 	.acts .command.round.primary svg {

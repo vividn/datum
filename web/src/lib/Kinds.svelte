@@ -1,14 +1,15 @@
 <!--
 	The five kinds as buttons, each its pictogram, name and what it is (`VERBS`, #lib/track.ts): the setup form's
-	question (FieldForm.svelte) and a field's basics' (layout/FieldBasics.svelte, da_pdggtk45), one look.
+	question (FieldForm.svelte) and a field's basics' (layout/FieldBasics.svelte, da_pdggtk45), one look. `ink` is
+	what its pictograms and the chosen one's outline are drawn in: a field's own there, else the accent.
 -->
 <script lang="ts">
 	import { VERBS, type Verb, type VerbChoice } from './track.js';
 
-	let { verb, label = 'kind', onpick }: { verb: Verb | null; label?: string; onpick: (choice: VerbChoice) => void } = $props();
+	let { verb, label = 'kind', ink = 'var(--accent)', onpick }: { verb: Verb | null; label?: string; ink?: string; onpick: (choice: VerbChoice) => void } = $props();
 </script>
 
-<div class="verbs" role="radiogroup" aria-label={label}>
+<div class="verbs" role="radiogroup" aria-label={label} style:--kind-ink={ink}>
 	{#each VERBS as choice (choice.verb)}
 		<button
 			type="button"
@@ -61,7 +62,7 @@
 		grid-row: span 2;
 		font-size: 1.6rem;
 		line-height: 1.1;
-		color: var(--accent);
+		color: var(--kind-ink);
 	}
 
 	.name {
@@ -72,16 +73,16 @@
 	.line {
 		font-size: 0.65rem;
 		line-height: 1.2;
-		color: var(--muted);
+		color: var(--ink);
 	}
 
 	.verb:hover,
 	.verb:focus-visible {
-		border-color: var(--accent);
+		border-color: var(--kind-ink);
 	}
 
 	.verb.picked {
-		border-color: var(--accent);
-		box-shadow: 0 0 0 1px var(--accent);
+		border-color: var(--kind-ink);
+		box-shadow: 0 0 0 1px var(--kind-ink);
 	}
 </style>

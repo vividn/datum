@@ -10,7 +10,7 @@ import { FIELD_FORM, leaveField, nameField, openField } from './support/field.mj
 before(startApp);
 after(stopApp);
 
-const LABELS = ['MOMENT', 'ON/OFF', 'CHANGE', 'RECORD', 'ALL DAY'];
+const LABELS = ['MOMENT', 'ON/OFF', 'CHANGE', 'RECORD', 'ALLDAY'];
 const named = (text) => LABELS.find((l) => text.startsWith(l));
 
 test('every kind label in the Fields list, the setup home and the kind cards is one of the five capitalized names', async () => {

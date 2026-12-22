@@ -171,6 +171,18 @@ export function textColor(text: string, fg?: string | null, bg?: string | null):
 	return lifted;
 }
 
+/**
+ * A field's color as ink or a line on the page (da_bcxqqszq), lifted as `textColor` lifts a run's until it reads at
+ * `least`:1 on `--raised`, the lightest ground a field's page has, and so on every other: 4.5 for text, `ICON` for an icon or a line.
+ */
+export const fieldInk = (color: string, least = 4.5): string => legible(channels(color), [groundNow().raised], least) ?? color;
+
+/** `fieldInk`'s `least` for an icon: 3:1 on the square's tint of the same color too, which the worst color needs 3.7 on `--raised` for. */
+export const ICON = 3.7;
+
+/** The ink on a fill of `color`: black or white, whichever contrasts more, at least 4.5:1 on any. */
+export const inkOn = (color: string): string => (luminance(channels(color)) > 0.179 ? '#000000' : '#ffffff');
+
 /** `#rrggbb`, `rgb(r g b)` / `rgb(r, g, b)`, or `color(srgb r g b)` (a computed `color-mix`) as its three channels. */
 function channels(color: string): number[] {
 	if (color.startsWith('#')) return [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
@@ -187,8 +199,8 @@ function luminance(color: number[]): number {
 const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 
 /** `color` mixed toward white or black just far enough to read on every one of `grounds`; undefined where it reads already. */
-function legible(color: number[], grounds: number[]): string | undefined {
-	const reads = (c: number[]) => grounds.every((g) => ratio(luminance(c), g) >= 4.5);
+function legible(color: number[], grounds: number[], least = 4.5): string | undefined {
+	const reads = (c: number[]) => grounds.every((g) => ratio(luminance(c), g) >= least);
 	if (reads(color)) return undefined;
 	const light = grounds[0] < 0.18;
 	const at = (t: number) => color.map((v) => (light ? Math.ceil(v + (255 - v) * t) : Math.floor(v * (1 - t))));
@@ -202,7 +214,7 @@ function legible(color: number[], grounds: number[]): string | undefined {
 	return rgb(r, g, b);
 }
 
-let held: { key: string; luminances: number[]; lifted: Map<string, string> } | undefined;
+let held: { key: string; luminances: number[]; raised: number; lifted: Map<string, string> } | undefined;
 
 /** The grounds a run stands on, read once per database colour (`--hue`, `--sat`, `--shift`, routes/+layout.svelte). */
 function groundNow(): NonNullable<typeof held> {
@@ -210,11 +222,11 @@ function groundNow(): NonNullable<typeof held> {
 	const key = ['--hue', '--sat', '--shift'].map((t) => root.getPropertyValue(t)).join();
 	if (held?.key !== key) {
 		const probe = document.body.appendChild(document.createElement('i'));
-		const luminances = ['--ground', '--output-ground'].map((token) => {
+		const [raised, ...luminances] = ['--raised', '--ground', '--output-ground'].map((token) => {
 			probe.style.background = `var(${token})`;
 			return luminance(channels(getComputedStyle(probe).backgroundColor));
 		});
-		held = { key, luminances, lifted: new Map() };
+		held = { key, luminances, raised, lifted: new Map() };
 		probe.remove();
 	}
 	return held;

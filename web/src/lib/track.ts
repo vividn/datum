@@ -47,7 +47,7 @@ export const VERBS: VerbChoice[] = [
 	{ verb: 'start', glyph: '▬', what: 'on/off', label: 'ON/OFF', line: 'on for a while, then off' },
 	{ verb: 'switch', glyph: '▨', what: 'change', label: 'CHANGE', line: 'one state until the next (custom states)' },
 	{ verb: 'add', glyph: '¢', what: 'record', label: 'RECORD', line: 'keys and values, with no time' },
-	{ verb: 'allday', glyph: '▤', what: 'all day', label: 'ALL DAY', line: 'one value for a whole day' }
+	{ verb: 'allday', glyph: '▤', what: 'all day', label: 'ALLDAY', line: 'one value for a whole day' }
 ];
 
 /** The kind a field's shape (`FieldKind['kind']`) or a stored verb names, by either spelling. */

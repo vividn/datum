@@ -20,6 +20,7 @@ import assert from 'node:assert/strict';
 import { seedLines, sharedApp, startApp, stopApp, todayAt } from './support/app.mjs';
 import { stripAnsi } from './support/tail.mjs';
 import { unfold } from './support/bar.mjs';
+import { contrast } from './support/contrast.mjs';
 
 before(startApp);
 after(stopApp);
@@ -319,15 +320,4 @@ async function echoLifts(app, state) {
 			`the ${surface}'s frame paints ${state} ${name.color} on ${ground}, ${contrast(name.color, ground).toFixed(2)}:1`
 		);
 	}
-}
-
-/** WCAG's contrast ratio of two computed colours, `rgb(r, g, b)` or a `color-mix`'s `color(srgb r g b)`. */
-function contrast(a, b) {
-	const luminance = (color) => {
-		const scale = color.startsWith('color(') ? 1 : 255;
-		const [r, g, b] = color.match(/[\d.]+/g).slice(0, 3).map((v) => ((v /= scale) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-		return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-	};
-	const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m);
-	return (x + 0.05) / (y + 0.05);
 }

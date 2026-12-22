@@ -8,6 +8,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
+import { contrast } from './support/contrast.mjs';
 import { PHONE } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
@@ -125,5 +126,85 @@ test('an edit is kept across a reload before it was written', async () => {
 			assert.deepEqual(app.errors, []);
 		},
 		{ ...PHONE, home: 'fieldlist' }
+	);
+});
+
+// da_bcxqqszq, vividn, 2026-12-22: «the kind icon in the header should be the color of the field … the kind selector
+// should be the field color … make sure that all text and icons are legible», «if the field name would wrap …
+// make the font size a bit smaller», «ALLDAY should be one word», «remove the "saved as you go." message», «remove
+// the app accent color on the main action button».
+test("at 375 wide a field's page and basics are in its color, legible, the name on one line", async () => {
+	await withApp(
+		async (app) => {
+			const { page } = app;
+			// Light, mid, a green whose YIQ ink would be white at 1.9:1, dark, and all but the page's ground.
+			const FIELDS = { cigarette: '#ffe680', walk: '#2a7fd0', tea: '#20df20', wine: '#5a1010', night: '#0b0b1a' };
+			for (const [field, color] of Object.entries(FIELDS))
+				assert.equal((await app.run(['setup', field, '--kind', field === 'walk' ? 'allday' : 'moment', '--color', color, '--track'])).code, 0);
+			await app.redraw();
+
+			/** Each `sel`'s computed `props` inside the widget, and whether its text is one line. */
+			const looks = (sel) =>
+				page.locator(`${W} ${sel}`).evaluateAll((all) =>
+					all.map((el) => {
+						const { color, backgroundColor, borderTopColor, boxShadow } = getComputedStyle(el);
+						const range = document.createRange();
+						range.selectNodeContents(el);
+						const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+						return { color, backgroundColor, borderTopColor, boxShadow, lines, mark: getComputedStyle(el, '::before').color };
+					})
+				);
+			const [accent, ground, raised] = await page.evaluate(() => {
+				const probe = document.body.appendChild(document.createElement('i'));
+				const all = ['--accent', '--ground', '--raised'].map((t) => ((probe.style.color = `var(${t})`), getComputedStyle(probe).color));
+				probe.remove();
+				return all;
+			});
+			const reads = (ink, on, least, what) => assert.ok(contrast(ink, on) >= least, `${what}: ${ink} on ${on} is ${contrast(ink, on).toFixed(2)}:1`);
+
+			for (const [field, hex] of Object.entries(FIELDS)) {
+				const rgb = `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+				const own = ['cigarette', 'walk', 'tea'].includes(field);
+				await page.locator(`${W} button.row[data-field="${field}"]`).click();
+				await page.locator(`${W} [data-field-page="${field}"]`).waitFor();
+
+				const [glyph] = await looks('header .kind .glyph');
+				if (own) assert.equal(glyph.color, rgb, `${field}: the header's kind icon is not the field's color`);
+				assert.notEqual(glyph.color, accent, field);
+				reads(glyph.color, ground, 3, `${field}'s kind icon`);
+				reads((await looks('header .kind'))[0].color, ground, 4.5, `${field}'s kind label`);
+				reads((await looks('[data-square]'))[0].color, (await looks('[data-square]'))[0].backgroundColor, 3, `${field}'s symbol`);
+				assert.equal((await looks('h3'))[0].lines, 1, `${field} wraps on its page`);
+
+				const [button] = await looks('[data-primary] button');
+				assert.equal(button.backgroundColor, rgb, `${field}'s action button`);
+				assert.notEqual(button.borderTopColor, accent, `${field}'s action button is outlined in the accent`);
+				assert.equal(button.boxShadow, 'none');
+				if (own) assert.equal(button.borderTopColor, rgb, `${field}'s action button is its color alone`);
+				reads(button.borderTopColor, ground, 3, `${field}'s action button's edge`);
+				reads(button.mark, rgb, 3, `${field}'s action button's mark`);
+				for (const { color } of await looks('[data-log] .name')) reads(color, ground, 4.5, `${field}'s action's name`);
+
+				await page.locator(`${W} [data-square]`).click();
+				await page.locator(`${W} [data-verb][aria-checked="true"]`).waitFor();
+				assert.equal((await looks('h2'))[0].lines, 1, `${field} wraps in the basics`);
+				assert.equal((await looks('header .kind .glyph'))[0].color, glyph.color);
+				const [picked] = await looks('[data-verb][aria-checked="true"]');
+				assert.equal(picked.borderTopColor, glyph.color, `${field}'s chosen kind`);
+				for (const { color } of await looks('[data-verb] span')) reads(color, raised, color === glyph.color ? 3 : 4.5, `${field}'s kind selector`);
+				if (field === 'walk') assert.match(await page.locator(`${W} header .kind`).innerText(), /ALLDAY$/);
+				assert.doesNotMatch(await page.locator(W).innerText(), /saved as you go/i);
+				await page.locator(`${W} [data-back-to-page]`).click();
+				if (field === 'walk') {
+					await page.locator(`${W} [data-configure="basics"]`).click();
+					await page.locator(`${W} [data-section="basics"] > *`).first().waitFor();
+					assert.doesNotMatch(await page.locator(W).innerText(), /saved as you go/i);
+					await page.locator(`${W} [data-back-to-page]`).click();
+				}
+				await page.locator(`${W} [data-field-page] .back`).click();
+			}
+			assert.deepEqual(app.errors, []);
+		},
+		{ ...PHONE, viewport: { width: 375, height: 667 }, resize: true, home: 'fieldlist' }
 	);
 });

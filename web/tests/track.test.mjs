@@ -464,7 +464,7 @@ describe('in the app', () => {
 			assert.equal(await page.locator(`${MODAL} .placement`).count(), 0, 'an all-day field has no lane to place');
 			// Nor a size beside its kind, which nothing here sets.
 			await page.locator(`${MODAL} [data-tab="data"]`).click();
-			assert.equal((await page.locator(`${MODAL} [data-summary="basics"]`).innerText()).trim(), '▤ ALL DAY');
+			assert.equal((await page.locator(`${MODAL} [data-summary="basics"]`).innerText()).trim(), '▤ ALLDAY');
 			await setupCommand(page);
 			await app.idle();
 			assert.equal(declared((await app.echoes()).at(-1)).spec.verb, 'allday');

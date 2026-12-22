@@ -991,6 +991,8 @@ laid out the same way.
   no wider than `STEP_PX` (8 px mouse, 16 touch), and a span's length to the same step, or the start pill drifts (da_ev2qhpep).
 - A field's symbol is one look: `#lib/Mark.svelte` with `FieldButton`'s `glyph` and `stripes`, a change's ▨ drawn
   striped in its states' colors (da_1ktj8m9m); a new place that shows a field's symbol uses it.
+- A field's color drawn as a word, icon or line on the page goes through `fieldInk`, and what stands on a fill of it takes
+  `inkOn` (`#lib/ansi.ts`): a stored color may be as dark as the page (da_bcxqqszq).
 - The chart widget (`layout/ChartWidget.svelte`, `#lib/chart.ts`, da-xv7ti)
   draws one key of the fields chosen over time, from `tail F --json` a
   field: a number key as a series a field, points and a line of their mean

@@ -13,7 +13,7 @@
 	import { specShowArgv } from '#lib/calls.ts';
 	import type { FieldButton } from '#lib/fields.ts';
 	import { run, type RunResult } from '#lib/run.ts';
-	import { draftSpec, VERBS, type Save, type Spec } from '#lib/track.ts';
+	import { draftSpec, verbOfKind, type Save, type Spec } from '#lib/track.ts';
 	import { flush, hold } from './basics.js';
 	import { fields, press } from './engine.js';
 
@@ -32,7 +32,7 @@
 		} catch {
 			// None: as a field with no spec, whose first edit sets one up.
 		}
-		const verb = VERBS.find((v) => v.what === button.shape.kind)?.verb ?? 'occur';
+		const verb = verbOfKind(button.shape.kind)?.verb ?? 'occur';
 		spec = next ?? draftSpec(button.field, { verb, color: '', description: '', states: [] });
 		read++;
 	}
@@ -68,7 +68,6 @@
 				onact={write}
 				onopen={(f) => f && setFieldPill(f, $fields.find((b) => b.field === f)?.color)}
 			/>
-			<p class="saved">Saved as you go.</p>
 		{/if}
 	{/key}
 </div>
@@ -78,11 +77,5 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.5rem;
-	}
-
-	.saved {
-		margin: 0;
-		color: var(--quiet);
-		font-size: 0.75rem;
 	}
 </style>

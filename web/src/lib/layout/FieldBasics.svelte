@@ -15,6 +15,7 @@
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
 	import { act } from '#lib/act.ts';
+	import { fieldInk, ICON } from '#lib/ansi.ts';
 	import { setFieldPill } from '#lib/bar.ts';
 	import { specShowArgv } from '#lib/calls.ts';
 	import { confirm } from '#lib/confirm.ts';
@@ -23,7 +24,7 @@
 	import Kinds from '#lib/Kinds.svelte';
 	import { run } from '#lib/run.ts';
 	import Swatch from '#lib/Swatch.svelte';
-	import { draftSpec, editedSpec, formOf, specArgv, VERBS, type Spec, type Verb } from '#lib/track.ts';
+	import { draftSpec, editedSpec, formOf, specArgv, VERBS, verbOfKind, type Spec, type Verb } from '#lib/track.ts';
 	import { flush, hold, renameField } from './basics.js';
 
 	let { button }: { button: FieldButton } = $props();
@@ -35,7 +36,10 @@
 	let symbol = $state('');
 	let icon = $state('');
 	let description = $state('');
-	let verb: Verb = $state(VERBS.find((v) => v.what === untrack(() => button.shape.kind))?.verb ?? 'occur');
+	let verb: Verb = $state(verbOfKind(untrack(() => button.shape.kind))?.verb ?? 'occur');
+	/** What is picked, or, for one stored as an ANSI number, what the CLI resolved it to. */
+	const tint = $derived(color.startsWith('#') ? color : color ? button.color : auto);
+	const ink = $derived(fieldInk(tint, ICON));
 	const kind = $derived(VERBS.find((v) => v.verb === verb) ?? VERBS[0]);
 
 	// A field logged with no setup has no spec: its first edit sets one up.
@@ -65,7 +69,7 @@
 	/** Another kind, once the person has read what it does to the entries there are. */
 	async function become(v: (typeof VERBS)[number]): Promise<void> {
 		if (v.verb === verb) return;
-		const said = `Make ${field} a ${v.label}? The entries already logged keep their own kind; what is logged from now on is a ${v.what}.`;
+		const said = `Make ${field} ${v.label}? The entries already logged keep their own kind; what is logged from now on is ${v.label}.`;
 		if (await confirm(said, 'change kind')) verb = v.verb;
 	}
 
@@ -81,10 +85,10 @@
 <div class="basics" role="region" aria-label="{field}'s basics" data-basics={field}>
 	<div class="in">
 		<header>
-			<span class="square" style:--c={color || auto}>{symbol || kind.glyph}</span>
+			<span class="square" style:--c={tint} style:--ink-c={ink}>{symbol || kind.glyph}</span>
 			<div class="named">
-				<h2 data-name>{field}</h2>
-				<span class="kind"><span class="glyph">{kind.glyph}</span>{kind.label}</span>
+				<h2 data-name style:--n={[...field].length}>{field}</h2>
+				<span class="kind"><span class="glyph" style:color={ink}>{kind.glyph}</span>{kind.label}</span>
 			</div>
 			<button type="button" class="rename" use:act={'open'} aria-haspopup="dialog" onclick={rename}>rename</button>
 		</header>
@@ -100,8 +104,7 @@
 				<input class="description" bind:value={description} enterkeyhint="done" onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
 			</label>
 			<span class="label">kind</span>
-			<Kinds {verb} onpick={become} />
-			<p class="saved">Saved as you go.</p>
+			<Kinds {verb} {ink} onpick={become} />
 		{/if}
 	</div>
 </div>
@@ -138,10 +141,10 @@
 		flex: none;
 		inline-size: 5rem;
 		block-size: 5rem;
-		border: 2px solid var(--c);
+		border: 2px solid var(--ink-c);
 		border-radius: 12px;
 		background: color-mix(in srgb, var(--c) 18%, var(--raised));
-		color: var(--c);
+		color: var(--ink-c);
 		font-size: 2.6rem;
 	}
 
@@ -151,11 +154,13 @@
 		gap: 0.25rem;
 		flex: 1;
 		min-inline-size: 0;
+		container-type: inline-size;
 	}
 
+	/* As large as its `--n` characters fit on one line, monospace's 0.6em each and a little over, to a floor of 70%. */
 	h2 {
 		margin: 0;
-		font-size: 1.8rem;
+		font-size: clamp(1.26rem, 100cqi / (var(--n) * 0.61), 1.8rem);
 		color: var(--ink-bright);
 		overflow-wrap: anywhere;
 	}
@@ -166,11 +171,7 @@
 		gap: 0.4rem;
 		font-size: 1rem;
 		letter-spacing: 0.06em;
-		color: var(--muted);
-	}
-
-	.glyph {
-		color: var(--accent);
+		color: var(--ink);
 	}
 
 	.rename {
@@ -210,11 +211,5 @@
 		padding: 0.25rem 0.5rem;
 		color: var(--ink-bright);
 		font: inherit;
-	}
-
-	.saved {
-		margin: 0;
-		color: var(--quiet);
-		font-size: 0.75rem;
 	}
 </style>
