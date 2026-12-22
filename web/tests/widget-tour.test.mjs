@@ -169,19 +169,7 @@ describe('a widget\'s tour', () => {
 			await seedLines(app, SEED);
 			const logged = (await app.allEntries()).length;
 			for (const kind of alone) {
-				// Every closed modal's back landed, the docs' and whatever the last Escape closed: one a loaded browser
-				// answers late takes the page back to where it went, over the tab opened next (da_pgzu8bj6).
-				// And its tab in front, opened again while it is not: a late landing once put the tab before tail's in
-				// front of custom's just opened, its frame never drawn (da_1sfmxkn6).
-				const open = () =>
-					page.evaluate(async (name) => {
-						await window.datum.history.settled();
-						await window.datum.shell.open(name);
-					}, LAYOUT[kind] ?? kind);
-				await open();
-				await until(async () => (await frameOf(page, kind).count()) > 0 || void (await open()), Boolean).catch(async (e) =>
-					assert.fail(`${kind} never stood in front: ${e.message}; ${await standing(page)}`)
-				);
+				await page.evaluate((name) => window.datum.shell.open(name), LAYOUT[kind] ?? kind);
 				// Drawn from its answer, and at rest: a step on a part its data draws is in the tour once that has
 				// landed, and the maximize the menu opens from is pressed where it stands, not mid-slide (da_9qrpxinb).
 				await frameOf(page, kind)

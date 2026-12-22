@@ -136,6 +136,47 @@ test('a back the browser never answers holds nothing up: a database switch after
 	);
 });
 
+// da_ugb0n3c9: a slow phone's back, answered after `step` went on without it, took the page off the tab opened since.
+for (const since of [['stats'], ['stats', 'main']])
+	test(`a closed modal's back landing late leaves ${since.at(-1)} in front, ${since.length} opened since, and no entry behind`, async () => {
+		await withApp(
+			async ({ page, errors }) => {
+				await tap(page, 'tail');
+				const dialog = await ask(page);
+				await page.evaluate(() => {
+					const back = history.back.bind(history);
+					window.__late = new Promise((done) => {
+						history.back = () => {
+							history.back = back;
+							window.__answer = () => (addEventListener('popstate', () => done(), { once: true }), back());
+						};
+					});
+				});
+				const gaveUp = page.waitForEvent('console', (m) => m.text().includes('did not land within a second'));
+				await page.keyboard.press('Escape');
+				await dialog.waitFor({ state: 'detached' });
+				await gaveUp;
+				for (const name of since) await tap(page, name);
+				const pushed = await page.evaluate(async () => {
+					// Two frames: the last tab's entry is written a few microtasks after the tab is drawn.
+					for (let k = 0; k < 2; k++) await new Promise(requestAnimationFrame);
+					const pushed = JSON.stringify(history.state);
+					window.__answer();
+					await window.__late;
+					return pushed;
+				});
+				await settled(page);
+				// The entry, which moves at once: a tab brought forward by mistake shows only some frames later.
+				assert.equal(await page.evaluate(() => JSON.stringify(history.state)), pushed, 'the late back left the entry');
+				assert.equal(await shown(page), since.at(-1));
+				for (const name of ['main', 'tail', ...since].slice(0, -1).reverse()) await back(page, name);
+				await leaves(page);
+				assert.deepEqual(errors, []);
+			},
+			{ ...PHONE, ...opened('main', 'tail', 'stats') }
+		);
+	});
+
 // da_ui2o5pfc, vividn on his phone: «selecting a field in fields, and then using the back button doesn't really
 // go back, because the field pill isn't cleared». A field picked is a step: back takes its page and its pill
 // together, and forward brings both again.

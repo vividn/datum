@@ -106,24 +106,31 @@ if (browser) addEventListener('popstate', () => void traversals++);
 /**
  * One entry back, resolved once it has landed, or after a second with no landing: every change behind it waits on
  * this one, a database's load among them, so it never waits for a browser that does not answer (vremya on
- * #2400). A landing that comes later lands where `at` already is, unless a push came first, which lands it on the
- * entry before that push: `settled` waits for it.
+ * #2400). A landing that comes later lands where `at` already is, unless a push came first, which lands it before
+ * that push: `landed` goes forward again (da_ugb0n3c9), and `settled` waits for both.
  */
-const step = (): Promise<void> =>
-	at === 0
-		? Promise.resolve()
-		: new Promise((done) => {
-				const there = () => {
-					clearTimeout(late);
-					ours = null;
-					at--;
-					done();
-				};
-				const late = setTimeout(() => (console.warn('datum: a back did not land within a second; going on'), there()), 1000);
-				ours = there;
-				owed++;
-				history.back();
-			});
+const step = (): Promise<void> => (at === 0 ? Promise.resolve() : traverse(at - 1, () => history.back()));
+
+/** Ask the browser for the entry `to`, and be there once it has landed or a second has gone. */
+const traverse = (to: number, ask: () => void): Promise<void> =>
+	new Promise((done) => {
+		const there = () => {
+			clearTimeout(late);
+			ours = null;
+			at = to;
+			done();
+		};
+		const late = setTimeout(() => (console.warn('datum: a back did not land within a second; going on'), there()), 1000);
+		ours = there;
+		owed++;
+		ask();
+	});
+
+/** The browser put back at `at`, from below it. */
+const forward = (): Promise<void> | undefined => {
+	const by = at - (page.state.back ?? 0);
+	if (by > 0) return traverse(at, () => history.go(by));
+};
 
 async function push(entry: Entry, left: Held): Promise<void> {
 	if (entry.modal && !entry.close) return;
@@ -135,7 +142,8 @@ async function push(entry: Entry, left: Held): Promise<void> {
 	entries.length = at + 1;
 	entries.push(entry);
 	at++;
-	await pushState(here(), { back: at, load: LOAD });
+	// A browser still on the entry a late back is to leave gives this one its place, or it would stay behind.
+	await (!traversals && page.state.back === at ? replaceState : pushState)(here(), { back: at, load: LOAD });
 }
 
 const shut = (entry: Entry | undefined): void => {
@@ -185,10 +193,13 @@ export function landed(state: App.PageState): void {
 	if (!traversals) return;
 	const n = traversals;
 	traversals = 0;
+	// A back `step` gave up on, not one the person pressed.
+	const late = !ours && owed >= n;
 	ours?.();
 	const to = state.back ?? 0;
 	if (state.load !== undefined && state.load !== LOAD) history.back();
 	// Where `at` is already: a back of our own, which went where it was sent.
+	else if (late && to < at) void queue(forward);
 	else if (to !== at) land(to);
 	owed = Math.max(0, owed - n);
 	if (!owed) paid.splice(0).forEach((done) => done());
@@ -247,7 +258,9 @@ export const leave = (url: string, replace = false): Promise<void> =>
  */
 export async function settled(): Promise<void> {
 	await new Promise((done) => setTimeout(done));
-	for (let was: Promise<unknown> | undefined; was !== chain; ) await (was = chain);
-	// A back `step` gave up on after a second still lands, and lands the page where it goes (da_pgzu8bj6).
-	if (owed) await new Promise<void>((done) => paid.push(done));
+	for (let was: Promise<unknown> | undefined; was !== chain; ) {
+		await (was = chain);
+		// A back `step` gave up on after a second still lands (da_pgzu8bj6), and may queue the way forward again.
+		if (owed) await new Promise<void>((done) => paid.push(done));
+	}
 }

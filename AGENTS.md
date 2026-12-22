@@ -1124,8 +1124,8 @@ missed tab: log `framenavigated` before reading the tabs (da_38m2uxnf).
 A datum-cli test that needs Dropbox runs datum-sync's fake in process (`datum_sync::vault::dropbox::fake::Fake`, the
 `test-util` feature), each copy pointed at it by `DATUM_DROPBOX_API` and `DATUM_DROPBOX_CONTENT`.
 
-A web test that opens a root tab after closing a modal awaits `window.datum.history.settled()` first: the modal's back,
-answered late on a loaded runner, lands the page on the tab before the one just opened (da_pgzu8bj6). A back is done once `landed` has read it from `page.state`,
+A web test that goes back or navigates itself (`page.goBack()`) after closing a modal awaits `window.datum.history.settled()` first: the
+modal's own back may still be on its way. Opening a root tab needs no wait: the app puts a late back right (da_ugb0n3c9). A back is done once `landed` has read it from `page.state`,
 which SvelteKit sets a task or more after the popstate, never at the popstate itself: a push between the two is the entry it lands
 on (`back.ts`, da_mepfza39).
 
