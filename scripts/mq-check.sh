@@ -35,10 +35,11 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-# Above this many web files a selection is treated as the whole suite: the
-# selections come in two groups, 6 to 13 files and 152 to 176 (40 PR runs,
-# vremya, 2026-10-30). vividn's call: set it past the file count to turn it off.
-MAX_LOCAL_WEB_FILES=20
+# Above this many web files a selection is treated as the whole suite. It sits
+# above every narrow-rule selection seen, 25 to 70 of 348 files over 15 PRs
+# (vividn, 2026-12-22: the local gate runs what CI runs): at 20 every one was over
+# it, and a can met in CI the reds its own gate had skipped (#2754).
+MAX_LOCAL_WEB_FILES=80
 
 full="${MQ_FULL:-}"
 dry=
