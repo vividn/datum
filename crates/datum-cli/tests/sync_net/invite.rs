@@ -230,13 +230,14 @@ fn sync_names_its_members_first_and_each_as_it_ends() {
         "{up} said only {gap:?} before {down}: {text:?}"
     );
     let seen = entry_of(&a, "status", &c);
+    use datum_parse::time::chrono_compat::civil;
     let east = chrono::FixedOffset::east_opt(5 * 3600 + 45 * 60).unwrap();
     let seen = chrono::DateTime::parse_from_rfc3339(seen["last_seen"].as_str().unwrap())
         .unwrap()
         .with_timezone(&east);
-    let today = utc_now().with_timezone(&east).date_naive();
+    let today = civil(&utc_now().with_timezone(&east)).date();
     let seen = seen
-        .format(if seen.date_naive() == today {
+        .format(if civil(&seen).date() == today {
             "%H:%M"
         } else {
             "%Y-%m-%d %H:%M"

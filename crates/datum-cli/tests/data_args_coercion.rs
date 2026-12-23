@@ -31,7 +31,7 @@ fn time_keys(kvs: &[&str]) -> Value {
 /// The wall clock a stored `*_time` value names, in its own zone.
 fn local(v: &Value) -> String {
     let t = DatumTime::from_v2_json(v).unwrap_or_else(|| panic!("not an instant: {v}"));
-    t.local_time().naive_local().to_string()
+    t.civil().strftime("%F %T").to_string()
 }
 
 /// v2 at the pin (f5e7c1b8), Europe/Berlin, stored these for an entry at
@@ -383,7 +383,7 @@ fn relative_temporal_keys_anchor_at_an_at_key() {
     let entry = |field: &str| datum_core::test_util::logged_entries(&db, field)[0].clone();
     let occur = |field: &str| {
         let t = entry(field).at.unwrap();
-        t.local_time().naive_local().to_string()
+        t.civil().strftime("%F %T").to_string()
     };
 
     run_cli(&["occur", "a1", "at=2026-01-01T10:00", "next_date=+1"], &db).unwrap();

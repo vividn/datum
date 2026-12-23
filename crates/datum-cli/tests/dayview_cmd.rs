@@ -7,18 +7,21 @@ use common::run_cli;
 use datum_core::entry::Verb;
 use datum_core::test_util::{entry_builder, freeze_time, fresh_db};
 use datum_core::time::{DatumTime, Zone};
-use datum_parse::time::utc_now;
+use datum_parse::time::chrono_compat::{civil, read_as_utc};
+use datum_parse::time::{add_days, utc_now};
+
+/// UTC's date `days_back` days ago.
+fn utc_date(days_back: i64) -> jiff::civil::Date {
+    add_days(civil(&DatumTime::now().utc()).date(), -days_back)
+}
 
 /// Noon UTC `days_back` days ago. `time_start_utc` stamps a fixture `UTC`,
 /// and dayview cuts its days, today among them, on the clock the record is
 /// kept by (da-1v9gp): noon on the host's date is off UTC's today wherever
 /// the two dates differ, as for two hours after a Berlin summer midnight
 /// (da-indmg).
-fn noon_utc(days_back: u64) -> chrono::DateTime<Utc> {
-    (DatumTime::now().utc().date_naive() - chrono::Days::new(days_back))
-        .and_hms_opt(12, 0, 0)
-        .unwrap()
-        .and_utc()
+fn noon_utc(days_back: i64) -> chrono::DateTime<Utc> {
+    read_as_utc(utc_date(days_back).at(12, 0, 0, 0))
 }
 
 #[test]
@@ -289,9 +292,7 @@ fn dayview_html_output_wraps_svg() {
 /// the suite runs before the logged hour. A finished day has no such
 /// dependence on the wall clock.
 fn yesterday() -> String {
-    (datum_parse::DatumTime::now().local_time().date_naive() - chrono::Duration::days(1))
-        .format("%Y-%m-%d")
-        .to_string()
+    add_days(DatumTime::now().civil().date(), -1).to_string()
 }
 
 /// Render yesterday to JSON and return `(time_axis_extent, blocks)` for
@@ -733,11 +734,8 @@ fn a_false_dur_block_is_a_hole_cut_out_of_the_enclosing_block() {
 
 /// Local 10:00, `days` days before yesterday, as UTC.
 fn ten_am_days_before_yesterday(days: i64) -> chrono::DateTime<Utc> {
-    let date =
-        datum_parse::DatumTime::now().local_time().date_naive() - chrono::Duration::days(1 + days);
-    Zone::host()
-        .resolve(date.and_hms_opt(10, 0, 0).unwrap())
-        .for_boundary()
+    let date = add_days(DatumTime::now().civil().date(), -1 - days);
+    Zone::host().resolve(date.at(10, 0, 0, 0)).for_boundary()
 }
 
 fn switch_at(db: &datum_core::db::Db, field: &str, state: serde_json::Value, days: i64) {
@@ -1638,9 +1636,9 @@ fn a_data_layer_is_its_day_by_instant_at_a_second_a_unit() {
 
 /// The page's check of the days on screen (`layersArgv`): `--digests` of a
 /// data layer, the day `days_back` ago alone, and that day drawn afresh.
-fn kept_and_drawn(db: &datum_core::db::Db, days_back: u64) -> (String, String) {
+fn kept_and_drawn(db: &datum_core::db::Db, days_back: i64) -> (String, String) {
     use sha2::{Digest, Sha256};
-    let date = (DatumTime::now().utc().date_naive() - chrono::Days::new(days_back)).to_string();
+    let date = utc_date(days_back).to_string();
     let json = |kind: &str| -> serde_json::Value {
         let tmp = tempfile::NamedTempFile::with_suffix(".json").unwrap();
         let path = tmp.path().to_str().unwrap();
@@ -1678,8 +1676,7 @@ fn script(db: &datum_core::db::Db, script: &str) {
             .map(
                 |w| match w.strip_prefix('@').and_then(|w| w.split_once('/')) {
                     Some((back, hm)) => {
-                        let date = DatumTime::now().utc().date_naive()
-                            - chrono::Days::new(back.parse().unwrap());
+                        let date = utc_date(back.parse().unwrap());
                         format!("{date}T{hm}:00+00:00")
                     }
                     None => w.to_string(),

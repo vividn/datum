@@ -5,40 +5,38 @@
 
 use crate::common;
 
-use chrono::{Datelike, Duration, NaiveDate, Weekday};
 use common::run_cli;
 use datum_core::db::Db;
 use datum_core::test_util::fresh_db;
+use datum_parse::time::add_days;
+use jiff::civil::{date, Date, Weekday};
 
 /// The local calendar date the single entry for `field` landed on.
-fn only_entry_date(db: &Db, field: &str) -> NaiveDate {
+fn only_entry_date(db: &Db, field: &str) -> Date {
     let entries = datum_core::test_util::logged_entries(db, field);
     assert_eq!(entries.len(), 1, "expected exactly one '{field}' entry");
     entries[0]
         .at
         .as_ref()
         .expect("entry has an at")
-        .local_time()
-        .date_naive()
+        .civil()
+        .date()
 }
 
 /// Today read before and after `run`: a run crossing local midnight
 /// resolves its day words on either side, so each entry is checked
 /// against both (da-v8d2y, as `full_day_slugs_on_bare_date` does).
-fn bracketed(run: impl FnOnce()) -> [NaiveDate; 2] {
-    let before = datum_parse::DatumTime::now().local_time().date_naive();
+fn bracketed(run: impl FnOnce()) -> [Date; 2] {
+    let before = datum_parse::DatumTime::now().civil().date();
     run();
-    [
-        before,
-        datum_parse::DatumTime::now().local_time().date_naive(),
-    ]
+    [before, datum_parse::DatumTime::now().civil().date()]
 }
 
 /// The entry for `field` is `offset` days from one side of `days`.
-fn assert_days_from(db: &Db, field: &str, offset: i64, days: [NaiveDate; 2]) {
+fn assert_days_from(db: &Db, field: &str, offset: i64, days: [Date; 2]) {
     let got = only_entry_date(db, field);
     assert!(
-        days.iter().any(|t| got == *t + Duration::days(offset)),
+        days.iter().any(|t| got == add_days(*t, offset)),
         "{field}: {got} is not {offset} days from {days:?}"
     );
 }
@@ -70,18 +68,16 @@ fn date_flag_accepts_weekday_names() {
     });
 
     let past = only_entry_date(&db, "wdpast");
-    assert_eq!(past.weekday(), Weekday::Sun);
+    assert_eq!(past.weekday(), Weekday::Sunday);
     assert!(
-        days.iter()
-            .any(|&t| past <= t && t - past < Duration::days(7)),
+        days.iter().any(|&t| past <= t && (t - past).get_days() < 7),
         "bare weekday looks back from {days:?} (got {past})"
     );
 
     let next = only_entry_date(&db, "wdnext");
-    assert_eq!(next.weekday(), Weekday::Sun);
+    assert_eq!(next.weekday(), Weekday::Sunday);
     assert!(
-        days.iter()
-            .any(|&t| next > t && next - t <= Duration::days(7)),
+        days.iter().any(|&t| next > t && (next - t).get_days() <= 7),
         "`sunday+` looks forward from {days:?} (got {next})"
     );
 }
@@ -98,11 +94,8 @@ fn time_flag_falls_back_to_date_parsing() {
     });
 
     assert_days_from(&db, "tword", -1, days);
-    assert_eq!(only_entry_date(&db, "tweekday").weekday(), Weekday::Sun);
-    assert_eq!(
-        only_entry_date(&db, "tdate"),
-        NaiveDate::from_ymd_opt(2024, 3, 16).unwrap()
-    );
+    assert_eq!(only_entry_date(&db, "tweekday").weekday(), Weekday::Sunday);
+    assert_eq!(only_entry_date(&db, "tdate"), date(2024, 3, 16));
 }
 
 /// The fallback must not swallow da-4h7k's guard: an unsigned integer
@@ -124,26 +117,25 @@ fn time_flag_still_rejects_out_of_range_integers() {
 fn a_yearless_date_is_the_nearest_and_reads_a_tables_month() {
     let _g = datum_core::test_util::set_time("2026-11-03T12:00:00");
     let db = fresh_db();
-    let ymd = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
-    for (field, date, want) in [
-        ("nearnov", "nov6", ymd(2026, 11, 6)),
-        ("nearspace", "nov 6", ymd(2026, 11, 6)),
-        ("nearoct", "oct20", ymd(2026, 10, 20)),
-        ("nearokt", "Okt 3", ymd(2026, 10, 3)),
-        ("nearmay", "may 2", ymd(2027, 5, 2)),
-        ("farmay", "may 4", ymd(2026, 5, 4)),
-        ("neardec", "dec1", ymd(2026, 12, 1)),
+    for (field, day, want) in [
+        ("nearnov", "nov6", date(2026, 11, 6)),
+        ("nearspace", "nov 6", date(2026, 11, 6)),
+        ("nearoct", "oct20", date(2026, 10, 20)),
+        ("nearokt", "Okt 3", date(2026, 10, 3)),
+        ("nearmay", "may 2", date(2027, 5, 2)),
+        ("farmay", "may 4", date(2026, 5, 4)),
+        ("neardec", "dec1", date(2026, 12, 1)),
     ] {
-        run_cli(&["occur", field, "-d", date], &db).unwrap_or_else(|e| panic!("-d {date}: {e}"));
-        assert_eq!(only_entry_date(&db, field), want, "-d {date:?}");
+        run_cli(&["occur", field, "-d", day], &db).unwrap_or_else(|e| panic!("-d {day}: {e}"));
+        assert_eq!(only_entry_date(&db, field), want, "-d {day:?}");
     }
     // `-t` too, a day and a clock: November 6 at 22:30, the coming one.
     run_cli(&["occur", "neartime", "-t", "nov 6 22:30"], &db).unwrap();
     let e = &datum_core::test_util::logged_entries(&db, "neartime")[0];
-    let local = e.at.as_ref().unwrap().local_time();
-    assert_eq!(local.date_naive(), ymd(2026, 11, 6));
-    assert_eq!(local.format("%H:%M").to_string(), "22:30");
+    let local = e.at.as_ref().unwrap().civil();
+    assert_eq!(local.date(), date(2026, 11, 6));
+    assert_eq!(local.strftime("%H:%M").to_string(), "22:30");
     // A weekday stays the last one: Tuesday Nov 3's Thursday is Oct 29.
     run_cli(&["occur", "pastthu", "-d", "thu"], &db).unwrap();
-    assert_eq!(only_entry_date(&db, "pastthu"), ymd(2026, 10, 29));
+    assert_eq!(only_entry_date(&db, "pastthu"), date(2026, 10, 29));
 }

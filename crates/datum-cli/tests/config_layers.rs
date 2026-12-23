@@ -4,9 +4,9 @@
 //! and all `DATUM_*` env vars so config resolution is fully isolated.
 //! Serialized by a process-wide mutex because env is shared state.
 
-use chrono::Weekday;
 use datum_cli::config::{self, Config, Source};
 use datum_test_util::env_lock;
+use jiff::civil::Weekday;
 use std::path::Path;
 
 const KEYS_TO_CLEAR: &[&str] = &[
@@ -252,19 +252,19 @@ fn week_start_defaults_then_layers_toml_under_env() {
     let _g = sandbox(tmp.path());
 
     // Default: Monday, and `config show` says so.
-    assert_eq!(config::resolve_week_start().unwrap(), Weekday::Mon);
+    assert_eq!(config::resolve_week_start().unwrap(), Weekday::Monday);
     let cfg = Config::load(None).unwrap();
     assert_eq!(cfg.week_start.value, "Mon");
     assert_eq!(cfg.week_start.source, Source::Default);
 
     write_toml(tmp.path(), "week_start = \"sunday\"\n");
-    assert_eq!(config::resolve_week_start().unwrap(), Weekday::Sun);
+    assert_eq!(config::resolve_week_start().unwrap(), Weekday::Sunday);
     let cfg = Config::load(None).unwrap();
     assert_eq!(cfg.week_start.value, "sunday");
     assert_eq!(cfg.week_start.source, Source::Toml);
 
     std::env::set_var("DATUM_WEEK_START", "3");
-    assert_eq!(config::resolve_week_start().unwrap(), Weekday::Wed);
+    assert_eq!(config::resolve_week_start().unwrap(), Weekday::Wednesday);
     let cfg = Config::load(None).unwrap();
     assert_eq!(cfg.week_start.source, Source::Env);
     std::env::remove_var("DATUM_WEEK_START");

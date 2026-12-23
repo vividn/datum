@@ -24,14 +24,16 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use chrono::{DateTime, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Utc};
 use datum_core::db::Db;
 use datum_core::entry::Verb;
 use datum_core::test_util::entry_builder;
+use datum_parse::time::chrono_compat::read_as_utc;
 use datum_parse::time::clock::{install, uninstall, MockClock};
 use datum_parse::time::{
     count_stacked_flag, parse_date, parse_time, DatumTime, Direction, TimeCtx,
 };
+use jiff::civil;
 use serde_json::Value as JsonValue;
 
 // ─── Fixture loading ─────────────────────────────────────────────────────────
@@ -94,8 +96,8 @@ fn md5_color_goldens_match_canonical_md5() {
 
 /// Install a `MockClock` for the lifetime of `f`. Cleans up via the same
 /// pattern as `datum-parse::time::tests::with_mocked_today`.
-fn with_mocked_today(today: NaiveDate, f: impl FnOnce()) {
-    let utc = Utc.from_utc_datetime(&today.and_hms_opt(12, 0, 0).unwrap());
+fn with_mocked_today(today: civil::Date, f: impl FnOnce()) {
+    let utc = read_as_utc(today.at(12, 0, 0, 0));
     let dt = DatumTime::from_stored(utc, 0, Some("UTC"));
     let prev = install(Arc::new(MockClock::new(dt)));
     f();
@@ -128,7 +130,7 @@ fn compact_date_goldens_round_trip_through_parse_date() {
         }
         assert_eq!(cols.len(), 4, "compact_dates row (line {lineno}): {line:?}");
         let input = cols[0];
-        let today: NaiveDate = cols[1]
+        let today: civil::Date = cols[1]
             .parse()
             .unwrap_or_else(|e| panic!("compact_dates today col (line {lineno}): {e}"));
         let want_iso = cols[2];
@@ -148,7 +150,7 @@ fn compact_date_goldens_round_trip_through_parse_date() {
                 .absolute
                 .unwrap_or_else(|| panic!("compact_dates line {lineno}: no absolute date"));
             assert_eq!(
-                got.format("%Y-%m-%d").to_string(),
+                got.strftime("%Y-%m-%d").to_string(),
                 want_iso,
                 "compact_dates line {lineno} input={input:?}",
             );
@@ -272,7 +274,7 @@ fn absolute_time_goldens_match_parse_time() {
             panic!("absolute_times line {lineno}: no absolute time for {input:?}")
         });
         assert_eq!(
-            got.format("%H:%M:%S").to_string(),
+            got.strftime("%H:%M:%S").to_string(),
             want,
             "absolute_times line {lineno} input={input:?}",
         );
@@ -360,13 +362,13 @@ fn format_instant_compact(dt: DateTime<Utc>) -> String {
     }
 }
 
-fn format_naive_compact(n: chrono::NaiveDateTime) -> String {
-    let nanos = n.and_utc().timestamp_subsec_nanos();
+fn format_naive_compact(n: civil::DateTime) -> String {
+    let nanos = n.subsec_nanosecond();
     if nanos == 0 {
-        n.format("%Y-%m-%dT%H:%M:%S").to_string()
+        n.strftime("%Y-%m-%dT%H:%M:%S").to_string()
     } else {
         let ms = nanos / 1_000_000;
-        format!("{}.{ms:03}", n.format("%Y-%m-%dT%H:%M:%S"))
+        format!("{}.{ms:03}", n.strftime("%Y-%m-%dT%H:%M:%S"))
     }
 }
 
@@ -416,10 +418,8 @@ fn populate_dayview_fixture_db(dir: &Path) -> PathBuf {
 
     // Anchor: 2026-01-15 (a Thursday, ISO date) — far enough in the past
     // that `now_time_pos` is null when CI runs, keeping the golden stable.
-    let day = chrono::NaiveDate::from_ymd_opt(2026, 1, 15).unwrap();
-    let at = |h: u32, m: u32| -> DateTime<Utc> {
-        Utc.from_utc_datetime(&day.and_hms_opt(h, m, 0).unwrap())
-    };
+    let day = civil::date(2026, 1, 15);
+    let at = |h, m| read_as_utc(day.at(h, m, 0, 0));
 
     // coffee occurrence at 08:00 UTC — point-in-time entry.
     entry_builder("coffee")

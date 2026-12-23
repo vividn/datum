@@ -23,14 +23,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, Context, Result};
-use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate, Utc, Weekday};
+use chrono::{DateTime, Duration, FixedOffset, Utc};
 use datum_core::db::{Db, GroupColumn, ListParams, TimeMetric};
 use datum_core::shape::{is_inactive_state, is_off_state};
 use datum_core::state::{FieldStateRows, StateChange};
 use datum_core::time::DatumTime;
 use datum_core::visible::visible;
 use datum_parse::input::TimeArgs;
-use datum_parse::time::{resolve_timezone, Direction, TimeCtx, Zone, ZoneTimeline};
+use datum_parse::time::{add_days, resolve_timezone, Direction, TimeCtx, Zone, ZoneTimeline};
+use jiff::civil::{Date, Weekday};
+use jiff::ToSpan;
 use serde_json::Value as JsonValue;
 
 use crate::args::{ShowFlag, StatsArgs, StatsPeriod, StatsWindowFlag};
@@ -996,7 +998,7 @@ pub fn stats(args: StatsArgs, db: &Db) -> Result<()> {
 /// rollup of the one timeline read for the window, so a chart of sixty bins
 /// is one process and one read, not sixty. The first bin opens at the
 /// window's start, the last closes at its end.
-fn compute_bins(args: &StatsArgs, db: &Db, bin: &str) -> Result<Vec<(NaiveDate, StatsResult)>> {
+fn compute_bins(args: &StatsArgs, db: &Db, bin: &str) -> Result<Vec<(Date, StatsResult)>> {
     let field = args.selector.as_deref().unwrap_or_default();
     if field.contains(':') {
         bail!("stats --bin takes a field, not a field:state");
@@ -1004,10 +1006,10 @@ fn compute_bins(args: &StatsArgs, db: &Db, bin: &str) -> Result<Vec<(NaiveDate, 
     let (start, end, zones) = resolve_window(args, db, Duration::zero())?;
     let start = start.context("stats --bin needs a start: --since DATE")?;
     let week_start = resolve_week_start()?;
-    let next = |d: NaiveDate| -> Result<NaiveDate> {
+    let next = |d: Date| -> Result<Date> {
         Ok(match bin {
-            "day" => d + Duration::days(1),
-            "week" => week_open(d, week_start) + Duration::days(7),
+            "day" => d.tomorrow()?,
+            "week" => week_open(d, week_start).checked_add(7.days())?,
             "month" if d.month() == 12 => first_of_month(d.year() + 1, 1)?,
             "month" => first_of_month(d.year(), d.month() + 1)?,
             other => bail!("stats --bin is day, week or month, not '{other}'"),
@@ -1026,7 +1028,7 @@ fn compute_bins(args: &StatsArgs, db: &Db, bin: &str) -> Result<Vec<(NaiveDate, 
     Ok(bins)
 }
 
-fn render_bins_json(args: &StatsArgs, bin: &str, bins: &[(NaiveDate, StatsResult)]) -> String {
+fn render_bins_json(args: &StatsArgs, bin: &str, bins: &[(Date, StatsResult)]) -> String {
     let rows: Vec<JsonValue> = bins
         .iter()
         .map(|(date, r)| {
@@ -1055,7 +1057,7 @@ fn render_bins_json(args: &StatsArgs, bin: &str, bins: &[(NaiveDate, StatsResult
     )
 }
 
-fn render_bins_text(bins: &[(NaiveDate, StatsResult)]) -> String {
+fn render_bins_text(bins: &[(Date, StatsResult)]) -> String {
     bins.iter()
         .map(|(date, r)| {
             format!(
@@ -1290,7 +1292,7 @@ fn flag_ends(
             let only_date = builder.is_only_date();
             let at = builder.build_at(now, flags.clone(), None);
             if only_date {
-                let (s, e) = day_window(flags.local_naive(at.utc()).date(), zones)?;
+                let (s, e) = day_window(flags.local_naive(at.utc()).date(), zones);
                 (Some(Some(s)), Some(e))
             } else {
                 (Some(Some(at.utc())), None)
@@ -1317,7 +1319,7 @@ fn refuse_empty_window(
         zones
             .zone_at(t)
             .local_naive(t)
-            .format("%Y-%m-%d %H:%M")
+            .strftime("%Y-%m-%d %H:%M")
             .to_string()
     };
     if end <= s {
@@ -1362,7 +1364,7 @@ fn last_clock_hint(
     if builder.build_at(now, zone.clone(), None).utc() >= end {
         return Ok(String::new());
     }
-    let clock = clock.format("%H:%M");
+    let clock = clock.strftime("%H:%M");
     Ok(format!(
         "\n{clock} is later today: for the last {clock} use `-t {typed}-`, or `-y -t {typed}`"
     ))
@@ -1420,7 +1422,7 @@ fn period_window(
     period: StatsPeriod,
     week_start: Weekday,
     zones: &ZoneTimeline,
-    today: NaiveDate,
+    today: Date,
     end: DateTime<Utc>,
 ) -> Result<(DateTime<Utc>, DateTime<Utc>)> {
     Ok(match period {
@@ -1428,10 +1430,7 @@ fn period_window(
         StatsPeriod::Week => (midnight(zones, week_open(today, week_start)), end),
         StatsPeriod::LastWeek => {
             let this = week_open(today, week_start);
-            (
-                midnight(zones, this - Duration::days(7)),
-                midnight(zones, this),
-            )
+            (midnight(zones, add_days(this, -7)), midnight(zones, this))
         }
         StatsPeriod::Month => (
             midnight(zones, first_of_month(today.year(), today.month())?),
@@ -1488,9 +1487,8 @@ fn named_periods(
 /// The most recent `week_start` weekday at or before `date` — `date` itself
 /// when it *is* that weekday. Month lengths and year ends need no special
 /// case: this is plain day arithmetic.
-fn week_open(date: NaiveDate, week_start: Weekday) -> NaiveDate {
-    let back = (date.weekday().num_days_from_monday() + 7 - week_start.num_days_from_monday()) % 7;
-    date - Duration::days(i64::from(back))
+fn week_open(date: Date, week_start: Weekday) -> Date {
+    add_days(date, -i64::from(date.weekday().since(week_start)))
 }
 
 /// Shorthand whole-period slice: `YYYY`, `YYYY-MM`, or `YYYY-MM-DD`, each
@@ -1502,7 +1500,7 @@ fn parse_slice(s: &str, zones: &ZoneTimeline) -> Result<(DateTime<Utc>, DateTime
 
     // YYYY — a whole year.
     if s.len() == 4 && digits(s) {
-        let y: i32 = s.parse().context("invalid year")?;
+        let y: i16 = s.parse().context("invalid year")?;
         return Ok((
             midnight(zones, first_of_month(y, 1)?),
             midnight(zones, first_of_month(y + 1, 1)?),
@@ -1514,8 +1512,8 @@ fn parse_slice(s: &str, zones: &ZoneTimeline) -> Result<(DateTime<Utc>, DateTime
         .split_once('-')
         .filter(|(y, m)| y.len() == 4 && digits(y) && m.len() == 2 && digits(m))
     {
-        let y: i32 = y.parse().context("invalid year")?;
-        let m: u32 = m.parse().context("invalid month")?;
+        let y: i16 = y.parse().context("invalid year")?;
+        let m: i8 = m.parse().context("invalid month")?;
         if !(1..=12).contains(&m) {
             bail!("invalid month in time-slice '{s}'");
         }
@@ -1526,20 +1524,19 @@ fn parse_slice(s: &str, zones: &ZoneTimeline) -> Result<(DateTime<Utc>, DateTime
         ));
     }
     // YYYY-MM-DD — a whole day.
-    if let Ok(date) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
-        return day_window(date, zones);
+    if let Ok(date) = Date::strptime("%Y-%m-%d", s) {
+        return Ok(day_window(date, zones));
     }
     bail!("invalid time-slice '{s}' (expected YYYY, YYYY-MM, or YYYY-MM-DD)")
 }
 
-fn first_of_month(year: i32, month: u32) -> Result<NaiveDate> {
-    NaiveDate::from_ymd_opt(year, month, 1).context("date out of range")
+fn first_of_month(year: i16, month: i8) -> Result<Date> {
+    Date::new(year, month, 1).context("date out of range")
 }
 
 /// `[midnight, next midnight)` — the whole of one local day.
-fn day_window(date: NaiveDate, zones: &ZoneTimeline) -> Result<(DateTime<Utc>, DateTime<Utc>)> {
-    let next = date.succ_opt().context("date overflow")?;
-    Ok((midnight(zones, date), midnight(zones, next)))
+fn day_window(date: Date, zones: &ZoneTimeline) -> (DateTime<Utc>, DateTime<Utc>) {
+    (midnight(zones, date), midnight(zones, add_days(date, 1)))
 }
 
 /// `--since` (or, `closes`, `--until`): a bare date is the midnight that
@@ -1548,7 +1545,8 @@ fn day_window(date: NaiveDate, zones: &ZoneTimeline) -> Result<(DateTime<Utc>, D
 fn bound(s: &str, zones: &ZoneTimeline, closes: bool) -> Result<DateTime<Utc>> {
     match bound_date(s) {
         Some(date) => {
-            day_window(date, zones).map(|(open, close)| if closes { close } else { open })
+            let (open, close) = day_window(date, zones);
+            Ok(if closes { close } else { open })
         }
         None if closes => parse_until(s),
         None => parse_since(s),
@@ -1556,18 +1554,16 @@ fn bound(s: &str, zones: &ZoneTimeline, closes: bool) -> Result<DateTime<Utc>> {
 }
 
 /// The local date `at` falls on, read in the zone that was in effect then.
-fn local_date_at(zones: &ZoneTimeline, at: DateTime<Utc>) -> NaiveDate {
+fn local_date_at(zones: &ZoneTimeline, at: DateTime<Utc>) -> Date {
     zones.zone_at(at).local_naive(at).date()
 }
 
-fn midnight(zones: &ZoneTimeline, date: NaiveDate) -> DateTime<Utc> {
+fn midnight(zones: &ZoneTimeline, date: Date) -> DateTime<Utc> {
     // da-ztae: the one sanctioned local→UTC conversion. `for_boundary` takes
     // the first of an ambiguous pair and clamps a nonexistent instant to the
     // transition, so month and day edges abut exactly — nothing skipped, nothing
     // counted twice, even on the two days a year a zone changes offset.
-    zones
-        .resolve_local(date.and_hms_opt(0, 0, 0).unwrap())
-        .for_boundary()
+    zones.resolve_local(date.into()).for_boundary()
 }
 
 // ─── Block math ─────────────────────────────────────────────────────────────
@@ -2099,7 +2095,7 @@ mod tests {
         s.parse().unwrap()
     }
 
-    fn date(s: &str) -> NaiveDate {
+    fn date(s: &str) -> Date {
         s.parse().unwrap()
     }
 
@@ -2136,23 +2132,23 @@ mod tests {
     #[test]
     fn week_open_lands_on_the_configured_weekday() {
         let starts = [
-            Weekday::Mon,
-            Weekday::Tue,
-            Weekday::Wed,
-            Weekday::Thu,
-            Weekday::Fri,
-            Weekday::Sat,
-            Weekday::Sun,
+            Weekday::Monday,
+            Weekday::Tuesday,
+            Weekday::Wednesday,
+            Weekday::Thursday,
+            Weekday::Friday,
+            Weekday::Saturday,
+            Weekday::Sunday,
         ];
         let mut day = date("2025-12-28"); // spans a year end
         for _ in 0..21 {
             for start in starts {
                 let open = week_open(day, start);
                 assert_eq!(open.weekday(), start, "{day} with week_start {start:?}");
-                let back = (day - open).num_days();
+                let back = (day - open).get_days();
                 assert!((0..7).contains(&back), "{day} → {open} is {back} days");
             }
-            day = day.succ_opt().unwrap();
+            day = day.tomorrow().unwrap();
         }
     }
 
@@ -2160,13 +2156,13 @@ mod tests {
     fn week_open_on_the_start_day_is_that_day() {
         // 2026-06-15 is a Monday.
         assert_eq!(
-            week_open(date("2026-06-15"), Weekday::Mon),
+            week_open(date("2026-06-15"), Weekday::Monday),
             date("2026-06-15")
         );
         // …and with a Sunday week that same day belongs to the week that
         // opened the day before.
         assert_eq!(
-            week_open(date("2026-06-15"), Weekday::Sun),
+            week_open(date("2026-06-15"), Weekday::Sunday),
             date("2026-06-14")
         );
     }
@@ -2178,7 +2174,7 @@ mod tests {
         // 09:00 local in Chicago on a plain (non-transition) day.
         let (start, end) = window(
             StatsPeriod::Today,
-            Weekday::Mon,
+            Weekday::Monday,
             &chicago(),
             "2026-06-15T14:00:00Z",
         );
@@ -2190,10 +2186,10 @@ mod tests {
     #[test]
     fn week_and_month_also_end_at_now() {
         let now = "2026-06-17T14:00:00Z"; // Wednesday, 09:00 CDT
-        let w = window(StatsPeriod::Week, Weekday::Mon, &chicago(), now);
+        let w = window(StatsPeriod::Week, Weekday::Monday, &chicago(), now);
         assert_eq!(w.0, utc("2026-06-15T05:00:00Z"), "Monday midnight");
         assert_eq!(w.1, utc(now));
-        let m = window(StatsPeriod::Month, Weekday::Mon, &chicago(), now);
+        let m = window(StatsPeriod::Month, Weekday::Monday, &chicago(), now);
         assert_eq!(m.0, utc("2026-06-01T05:00:00Z"));
         assert_eq!(m.1, utc(now));
     }
@@ -2201,8 +2197,8 @@ mod tests {
     #[test]
     fn week_start_config_moves_the_week_boundary() {
         let now = "2026-06-17T14:00:00Z"; // Wednesday
-        let mon = window(StatsPeriod::Week, Weekday::Mon, &chicago(), now);
-        let sun = window(StatsPeriod::Week, Weekday::Sun, &chicago(), now);
+        let mon = window(StatsPeriod::Week, Weekday::Monday, &chicago(), now);
+        let sun = window(StatsPeriod::Week, Weekday::Sunday, &chicago(), now);
         assert_eq!(mon.0, utc("2026-06-15T05:00:00Z"));
         assert_eq!(sun.0, utc("2026-06-14T05:00:00Z"), "a day earlier");
     }
@@ -2212,8 +2208,8 @@ mod tests {
     #[test]
     fn last_week_is_a_closed_range_abutting_this_week() {
         let now = "2026-06-17T14:00:00Z";
-        let last = window(StatsPeriod::LastWeek, Weekday::Mon, &chicago(), now);
-        let this = window(StatsPeriod::Week, Weekday::Mon, &chicago(), now);
+        let last = window(StatsPeriod::LastWeek, Weekday::Monday, &chicago(), now);
+        let this = window(StatsPeriod::Week, Weekday::Monday, &chicago(), now);
         assert_eq!(last.1, this.0, "no gap, no overlap");
         assert_eq!(hours(last), 168.0, "a whole week");
         assert!(last.1 < utc(now), "closed, not running to now");
@@ -2222,7 +2218,7 @@ mod tests {
     #[test]
     fn last_month_is_the_previous_month_not_since_its_start() {
         let now = "2026-06-17T14:00:00Z";
-        let last = window(StatsPeriod::LastMonth, Weekday::Mon, &chicago(), now);
+        let last = window(StatsPeriod::LastMonth, Weekday::Monday, &chicago(), now);
         assert_eq!(last.0, utc("2026-05-01T05:00:00Z"));
         assert_eq!(last.1, utc("2026-06-01T05:00:00Z"), "ends when June opens");
         assert!(last.1 < utc(now), "this month is NOT included");
@@ -2235,7 +2231,7 @@ mod tests {
     fn last_month_from_the_31st_reaches_february() {
         let last = window(
             StatsPeriod::LastMonth,
-            Weekday::Mon,
+            Weekday::Monday,
             &chicago(),
             "2026-03-31T17:00:00Z",
         );
@@ -2254,7 +2250,7 @@ mod tests {
             ("2026-06-15T12:00:00Z", 31.0), // May
         ] {
             // UTC has no DST, so a whole month is exactly 24h per day.
-            let last = window(StatsPeriod::LastMonth, Weekday::Mon, &zone("UTC"), now);
+            let last = window(StatsPeriod::LastMonth, Weekday::Monday, &zone("UTC"), now);
             assert_eq!(hours(last), days * 24.0, "previous month at {now}");
         }
     }
@@ -2263,7 +2259,7 @@ mod tests {
     fn january_looks_back_into_the_previous_year() {
         let last = window(
             StatsPeriod::LastMonth,
-            Weekday::Mon,
+            Weekday::Monday,
             &zone("UTC"),
             "2026-01-15T12:00:00Z",
         );
@@ -2280,7 +2276,7 @@ mod tests {
     fn dst_days_and_months_are_measured_not_assumed() {
         let short_day = window(
             StatsPeriod::LastMonth,
-            Weekday::Mon,
+            Weekday::Monday,
             &chicago(),
             "2026-04-10T12:00:00Z",
         );
@@ -2288,7 +2284,7 @@ mod tests {
 
         let long_month = window(
             StatsPeriod::LastMonth,
-            Weekday::Mon,
+            Weekday::Monday,
             &chicago(),
             "2026-12-10T12:00:00Z",
         );
@@ -2300,7 +2296,7 @@ mod tests {
         // The week of 2026-03-08 (spring forward) in Chicago.
         let last = window(
             StatsPeriod::LastWeek,
-            Weekday::Mon,
+            Weekday::Monday,
             &chicago(),
             "2026-03-12T12:00:00Z",
         );
@@ -2332,7 +2328,7 @@ mod tests {
         // 23:00 UTC on July 31 …
         let this = window(
             StatsPeriod::Month,
-            Weekday::Mon,
+            Weekday::Monday,
             &timeline,
             "2026-08-10T12:00:00Z",
         );
@@ -2341,7 +2337,7 @@ mod tests {
         // (UTC+2 in summer), an hour earlier in UTC than Lisbon's would be.
         let june = window(
             StatsPeriod::LastMonth,
-            Weekday::Mon,
+            Weekday::Monday,
             &timeline,
             "2026-07-10T12:00:00Z",
         );
@@ -2353,7 +2349,7 @@ mod tests {
 
     #[test]
     fn a_day_window_is_midnight_to_midnight() {
-        let (start, end) = day_window(date("2026-06-15"), &chicago()).unwrap();
+        let (start, end) = day_window(date("2026-06-15"), &chicago());
         assert_eq!(start, utc("2026-06-15T05:00:00Z"));
         assert_eq!(end, utc("2026-06-16T05:00:00Z"));
     }

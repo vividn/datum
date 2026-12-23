@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use anyhow::Result;
 use chrono::Utc;
-use datum_core::time::Zone;
+use datum_core::time::{add_days, Zone};
 use datum_core::{
     db::{Db, ListParams, TimeMetric},
     entry::Entry,
@@ -665,12 +665,8 @@ fn day_bounds_utc(
         None => Zone::host(),
     };
     let day = zone.local_naive(utc).date();
-    let start = (day - chrono::Duration::days(1))
-        .and_hms_opt(0, 0, 0)
-        .unwrap();
-    let end = (day + chrono::Duration::days(1))
-        .and_hms_opt(23, 59, 59)
-        .unwrap();
+    let start = add_days(day, -1).into();
+    let end = add_days(day, 1).at(23, 59, 59, 0);
     Ok((
         zone.resolve(start).for_boundary(),
         zone.resolve(end).for_boundary(),

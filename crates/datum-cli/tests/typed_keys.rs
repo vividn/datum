@@ -116,8 +116,8 @@ fn a_suffix_typed_key_parses_or_refuses() {
     }
     // A `*_time` value is an instant {utc, o, tz} (da-x15of).
     let instant = |kv| DatumTime::from_v2_json(&log(&db, "task", kv).unwrap()).expect(kv);
-    let wake = instant("wake_time=07:15").local_time().naive_local();
-    assert_eq!(wake.to_string(), "2026-10-07 07:15:00");
+    let wake = instant("wake_time=07:15").civil();
+    assert_eq!(wake.strftime("%F %T").to_string(), "2026-10-07 07:15:00");
     let next = instant("next_time=2026-05-03T00:00:00Z").utc();
     assert_eq!(next.to_rfc3339(), "2026-05-03T00:00:00+00:00");
 }
@@ -146,8 +146,8 @@ fn a_datetime_is_the_time_keys_instant_as_a_wall_clock() {
         let latest = entries.iter().max_by_key(|e| e.at.clone().unwrap().utc());
         let data = latest.unwrap().data.clone().unwrap();
         let wake = DatumTime::from_v2_json(&data["wake_time"]).expect(v);
-        let wall = wake.local_time().naive_local();
-        let wall = wall.format("%Y-%m-%dT%H:%M:%S").to_string();
+        let wall = wake.civil();
+        let wall = wall.strftime("%Y-%m-%dT%H:%M:%S").to_string();
         assert_eq!(data["seen"], json!(wall), "{v}");
         stored.push(wall);
     }
@@ -247,9 +247,9 @@ fn update_of_a_timeless_entry_counts_from_its_create_time() {
     run_cli(&["occur", "run", "-T", "on=+0"], &db).unwrap();
     let entry = || logged_entries(&db, "run")[0].clone();
     let logged = entry().data.unwrap()["on"].as_str().unwrap().to_string();
-    let day: chrono::NaiveDate = logged.parse().unwrap();
+    let day: jiff::civil::Date = logged.parse().unwrap();
     run_cli(&["update", entry().hid.as_ref(), "on=+1"], &db).unwrap();
-    let want = (day + chrono::Duration::days(1)).to_string();
+    let want = day.tomorrow().unwrap().to_string();
     assert_eq!(entry().data.unwrap()["on"], json!(want));
 }
 

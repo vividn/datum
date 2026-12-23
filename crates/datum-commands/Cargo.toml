@@ -44,6 +44,7 @@ sha2 = { workspace = true }
 minisign-verify = "0.3.0"
 anyhow = { workspace = true }
 chrono = { workspace = true }
+jiff = { workspace = true }
 regex-lite = { workspace = true }
 unicode-width = { workspace = true }
 # `sync relay` refuses a URL the endpoint cannot bind (da-3id8q): iroh's

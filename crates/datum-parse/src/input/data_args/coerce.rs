@@ -10,7 +10,7 @@
 //!   or is refused
 //! - generic [`infer_type`] (booleans, numbers, JSON, comma arrays)
 
-use chrono::NaiveDateTime;
+use jiff::civil;
 use serde_json::Value;
 
 use crate::error::{ParseError, Readings, Result};
@@ -18,8 +18,8 @@ use crate::input::data_args::Compat;
 use crate::shape::{REF_MARK, STR_MARK};
 use crate::time::date::unsigned_days_hint;
 use crate::time::{
-    format_iso_duration, is_whole_days, parse_date, parse_duration, parse_time, DateArg, DatumTime,
-    DefaultDirection, TimeBuilder, TimeCtx, Zone,
+    format_iso_duration, is_whole_days, parse_date, parse_duration, parse_time, ymd, DateArg,
+    DatumTime, DefaultDirection, TimeBuilder, TimeCtx, Zone,
 };
 
 use super::classify::{path_is_date, path_is_duration, path_is_number, path_is_time};
@@ -78,8 +78,8 @@ impl KeyType {
     /// have stored it — for `datum check`, since an entry another device
     /// wrote is merged unrefused. A null is no value, and fits.
     pub fn fits(self, v: &Value) -> bool {
-        let day = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok();
-        let at = |s: &str| NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S").is_ok();
+        let day = |s: &str| civil::Date::strptime("%Y-%m-%d", s).is_ok();
+        let at = |s: &str| civil::DateTime::strptime("%Y-%m-%dT%H:%M:%S", s).is_ok();
         match (self, v) {
             (_, Value::Null) => true,
             (ty, v) if ty.is_list() => v.as_array().is_some_and(|items| {
@@ -317,7 +317,7 @@ fn coerce_as(ty: KeyType, value: &str, compat: Compat) -> Option<Value> {
             // Relative day offsets (`nextDate=+3`) count from the entry's day.
             let d = parse_date(value, time_ctx(compat)).ok()?;
             match resolve_date_arg(&d, base_local(compat)) {
-                Some(day) => text(day.format("%Y-%m-%d").to_string()),
+                Some(day) => text(ymd(day)),
                 None => infer_type(value),
             }
         }
@@ -329,8 +329,8 @@ fn coerce_as(ty: KeyType, value: &str, compat: Compat) -> Option<Value> {
             text(if zoned {
                 at.utc().format("%Y-%m-%dT%H:%M:%SZ").to_string()
             } else {
-                let local = at.local_time().naive_local();
-                local.format("%Y-%m-%dT%H:%M:%S").to_string()
+                let t = at.civil();
+                format!("{}{}", ymd(t.date()), t.strftime("T%H:%M:%S"))
             })
         }
         _ => coerce_list(ty, value, compat).ok().map(Value::Array),
@@ -450,8 +450,8 @@ fn time_ctx(compat: Compat) -> TimeCtx {
 }
 
 /// The entry's time as a wall clock in its own zone.
-fn base_local(compat: Compat) -> Option<NaiveDateTime> {
-    compat.base.map(|b| b.local_time().naive_local())
+fn base_local(compat: Compat) -> Option<civil::DateTime> {
+    compat.base.map(DatumTime::civil)
 }
 
 /// The wall clock, where there is one: what a `*_time` value resolves
@@ -466,9 +466,8 @@ fn wall_clock() -> Option<DatumTime> {
 /// The calendar day a parsed [`DateArg`] names. Pinned dates stand alone;
 /// a relative day-offset (`+3`, `-7`, `0`, `yesterday`) needs a base, and
 /// yields `None` without one.
-fn resolve_date_arg(d: &DateArg, base: Option<NaiveDateTime>) -> Option<chrono::NaiveDate> {
-    d.absolute
-        .or_else(|| Some(base?.date() + chrono::Duration::days(d.days_offset)))
+fn resolve_date_arg(d: &DateArg, base: Option<civil::DateTime>) -> Option<civil::Date> {
+    d.absolute.or_else(|| Some(d.on(base?.date())))
 }
 
 /// What a state word means (da-bbsxc): `on` and `start` are true, `off`,

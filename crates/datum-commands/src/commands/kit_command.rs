@@ -519,7 +519,7 @@ fn json_to_plain(v: &JsonValue) -> String {
 /// `num_seconds` truncating that to 0 read it as «in 0s» (da-0xnka).
 /// A smart date under `--iso-times`: an instant to the second in its own
 /// offset, a date as it is (da-9rda8).
-fn iso_smart_date(v: &JsonValue, today: chrono::NaiveDate) -> String {
+fn iso_smart_date(v: &JsonValue, today: jiff::civil::Date) -> String {
     match v.as_str().map(chrono::DateTime::parse_from_rfc3339) {
         Some(Ok(dt)) => dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
         _ => dates::date_cell(json_to_plain(v), today),
@@ -527,7 +527,7 @@ fn iso_smart_date(v: &JsonValue, today: chrono::NaiveDate) -> String {
 }
 
 /// A date with no time is its short date (`Nov 6`, da-9rda8).
-fn format_smart_date(v: &JsonValue, now: DateTime<Utc>, today: chrono::NaiveDate) -> String {
+fn format_smart_date(v: &JsonValue, now: DateTime<Utc>, today: jiff::civil::Date) -> String {
     let Some(s) = v.as_str() else {
         return json_to_plain(v);
     };

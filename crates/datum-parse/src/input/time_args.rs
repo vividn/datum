@@ -635,7 +635,7 @@ mod tests {
         ] {
             let err = a.build(&reference_now()).expect_err("no clock");
             assert!(err.to_string().contains("needs a clock"), "{a:?}: {err}");
-            let ctx = TimeCtx::at(reference_now().utc().naive_utc());
+            let ctx = TimeCtx::at(crate::time::chrono_compat::civil(&reference_now().utc()));
             assert!(a.builder_anchored(ctx).is_ok(), "{a:?}");
         }
         // A clock, by any spelling, or no day.
@@ -661,7 +661,7 @@ mod tests {
         let berlin = |now: &str, a: TimeArgs| {
             let now = DatumTime::from_utc_and_tz(now.parse().unwrap(), "Europe/Berlin").unwrap();
             let t = a.build(&now).unwrap().time.unwrap();
-            t.local_time().naive_local().to_string()
+            t.civil().strftime("%F %T").to_string()
         };
         let args = |f: fn(&mut TimeArgs)| {
             let mut a = TimeArgs::default();

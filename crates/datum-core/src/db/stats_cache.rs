@@ -262,12 +262,14 @@ impl Db {
             let r = r.unsigned_abs() as usize;
             let i = r % fields.len();
             let (field, first, until) = &fields[i];
-            let date = |d: &str| d.parse::<chrono::NaiveDate>().ok();
+            let date = |d: &str| d.parse::<jiff::civil::Date>().ok();
             let span = date(first)
                 .zip(date(until))
-                .map_or(1, |(a, b)| (b - a).num_days().max(1));
-            let mut from = (date(first).unwrap_or_default()
-                + chrono::Duration::days((r / fields.len()) as i64 % span))
+                .map_or(1, |(a, b)| i64::from((b - a).get_days()).max(1));
+            let mut from = crate::time::add_days(
+                date(first).unwrap_or_default(),
+                (r / fields.len()) as i64 % span,
+            )
             .to_string();
             let mut wrapped = false;
             loop {

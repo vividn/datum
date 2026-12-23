@@ -4,10 +4,10 @@
 
 use std::path::Path;
 
-use chrono::NaiveDate;
 use datum_core::db::Db;
 use datum_core::integrity::{IntegrityKind, ListFilter, Resolution};
-use datum_core::time::Zone;
+use datum_core::time::{add_days, Zone};
+use jiff::civil::Date;
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -28,15 +28,14 @@ fn datum(db: &Path, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
-fn yesterday() -> NaiveDate {
-    datum_parse::DatumTime::now().local_time().date_naive() - chrono::Days::new(1)
+fn yesterday() -> Date {
+    add_days(datum_parse::DatumTime::now().civil().date(), -1)
 }
 
 /// `HH:MM` yesterday, as `-t` takes it and as the dayview's `data-at` says it.
 fn at(hm: &str) -> (String, String) {
     let t = format!("{}T{hm}", yesterday());
-    let naive = chrono::NaiveDateTime::parse_from_str(&format!("{t}:00"), "%Y-%m-%dT%H:%M:%S");
-    let utc = Zone::host().resolve(naive.unwrap()).for_boundary();
+    let utc = Zone::host().resolve(t.parse().unwrap()).for_boundary();
     (t, utc.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
 }
 
@@ -81,10 +80,7 @@ fn a_double_start_backfilled_onto_yesterday_marks_yesterday_not_today() {
     datum(&db, &["start", "work", "-t", &ten]);
     datum(&db, &["start", "work", "-t", &eleven]);
 
-    let today = datum_parse::DatumTime::now()
-        .local_time()
-        .date_naive()
-        .to_string();
+    let today = datum_parse::DatumTime::now().civil().date().to_string();
     let error = (
         "work".into(),
         "opened while already open".into(),

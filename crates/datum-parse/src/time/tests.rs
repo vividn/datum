@@ -1,4 +1,4 @@
-use chrono::NaiveTime;
+use jiff::civil::{date, time};
 use jiff::SignedDuration;
 
 use super::*;
@@ -17,10 +17,7 @@ fn test_stacked_flags() {
 #[test]
 fn test_parse_time_hhmm() {
     let t = parse_time("1513", TimeCtx::now()).unwrap();
-    assert_eq!(
-        t.absolute.unwrap(),
-        NaiveTime::from_hms_opt(15, 13, 0).unwrap()
-    );
+    assert_eq!(t.absolute.unwrap(), time(15, 13, 0, 0));
 }
 
 #[test]
@@ -28,10 +25,7 @@ fn test_parse_time_hhmmss() {
     // da-xvsz: 6-digit forms must parse as HH:MM:SS, not fall through
     // to minute-offset (which would land 153_045 minutes from now).
     let t = parse_time("153045", TimeCtx::now()).unwrap();
-    assert_eq!(
-        t.absolute.unwrap(),
-        NaiveTime::from_hms_opt(15, 30, 45).unwrap()
-    );
+    assert_eq!(t.absolute.unwrap(), time(15, 30, 45, 0));
     assert!(t.offset.is_none(), "6-digit must not be an offset");
 }
 
@@ -39,10 +33,7 @@ fn test_parse_time_hhmmss() {
 fn test_parse_time_hmmss_single_hour() {
     // 5-digit HMMSS — single-digit hour with full MM and SS.
     let t = parse_time("93045", TimeCtx::now()).unwrap();
-    assert_eq!(
-        t.absolute.unwrap(),
-        NaiveTime::from_hms_opt(9, 30, 45).unwrap()
-    );
+    assert_eq!(t.absolute.unwrap(), time(9, 30, 45, 0));
 }
 
 #[test]
@@ -116,7 +107,7 @@ fn test_parse_time_unsigned_invalid_time_errors() {
             .unwrap()
             .absolute
             .unwrap(),
-        NaiveTime::from_hms_opt(9, 13, 0).unwrap()
+        time(9, 13, 0, 0)
     );
     // The signed form is the explicit opt-in for a (wild) minute offset.
     assert_eq!(
@@ -231,10 +222,7 @@ fn test_parse_duration_invalid() {
 #[test]
 fn parse_uncertainty_plus_minus_unicode() {
     let t = parse_time("1513±5", TimeCtx::now()).unwrap();
-    assert_eq!(
-        t.absolute,
-        Some(NaiveTime::from_hms_opt(15, 13, 0).unwrap())
-    );
+    assert_eq!(t.absolute, Some(time(15, 13, 0, 0)));
     let u = t.uncertainty.expect("uncertainty");
     // Bare number defaults to minutes.
     assert_eq!(u.seconds, 5 * 60);
@@ -244,10 +232,7 @@ fn parse_uncertainty_plus_minus_unicode() {
 #[test]
 fn parse_uncertainty_plus_hyphen_ascii() {
     let t = parse_time("1513+-5", TimeCtx::now()).unwrap();
-    assert_eq!(
-        t.absolute,
-        Some(NaiveTime::from_hms_opt(15, 13, 0).unwrap())
-    );
+    assert_eq!(t.absolute, Some(time(15, 13, 0, 0)));
     let u = t.uncertainty.expect("uncertainty");
     assert_eq!(u.seconds, 5 * 60);
     assert_eq!(u.unit, UncertaintyUnit::Minute);
@@ -291,10 +276,7 @@ fn parse_combined_time_and_uncertainty() {
 
     // date + day uncertainty via the date parser
     let d = parse_date("2024-03-16±1d", TimeCtx::now()).unwrap();
-    assert_eq!(
-        d.absolute,
-        Some(chrono::NaiveDate::from_ymd_opt(2024, 3, 16).unwrap())
-    );
+    assert_eq!(d.absolute, Some(date(2024, 3, 16)));
     let u = d.uncertainty.unwrap();
     assert_eq!(u.seconds, 86400);
     assert_eq!(u.unit, UncertaintyUnit::Date);
@@ -389,13 +371,7 @@ fn iso_datetime_high_precision_fractional_seconds() {
 fn iso_datetime_no_tz_suffix_returns_naive() {
     let t = parse_time("2024-03-16T15:30:00", TimeCtx::now()).unwrap();
     let naive = t.iso_naive.expect("iso_naive");
-    assert_eq!(
-        naive,
-        chrono::NaiveDate::from_ymd_opt(2024, 3, 16)
-            .unwrap()
-            .and_hms_opt(15, 30, 0)
-            .unwrap()
-    );
+    assert_eq!(naive, date(2024, 3, 16).at(15, 30, 0, 0));
     assert!(t.iso_instant.is_none());
 }
 
@@ -411,12 +387,11 @@ fn iso_datetime_with_uncertainty_suffix() {
 // ── Compact <mmm><day> shorthand ────────────────────────────────────────
 
 #[cfg(feature = "native")]
-fn with_mocked_today<F: FnOnce()>(today: chrono::NaiveDate, f: F) {
+fn with_mocked_today<F: FnOnce()>(today: jiff::civil::Date, f: F) {
     use crate::time::clock::{install, uninstall, MockClock};
     use crate::time::DatumTime;
-    use chrono::TimeZone;
     use std::sync::Arc;
-    let utc = chrono::Utc.from_utc_datetime(&today.and_hms_opt(12, 0, 0).unwrap());
+    let utc = chrono_compat::read_as_utc(today.at(12, 0, 0, 0));
     let dt = DatumTime::from_stored(utc, 0, Some("UTC"));
     install(Arc::new(MockClock::new(dt)));
     f();
@@ -426,56 +401,38 @@ fn with_mocked_today<F: FnOnce()>(today: chrono::NaiveDate, f: F) {
 #[test]
 #[cfg(feature = "native")]
 fn parse_date_compact_apr29_uses_current_year_when_passed() {
-    with_mocked_today(chrono::NaiveDate::from_ymd_opt(2026, 5, 5).unwrap(), || {
+    with_mocked_today(date(2026, 5, 5), || {
         let d = parse_date("apr29", TimeCtx::now()).unwrap();
-        assert_eq!(
-            d.absolute,
-            Some(chrono::NaiveDate::from_ymd_opt(2026, 4, 29).unwrap())
-        );
+        assert_eq!(d.absolute, Some(date(2026, 4, 29)));
     });
 }
 
 #[test]
 #[cfg(feature = "native")]
 fn parse_date_compact_case_insensitive() {
-    with_mocked_today(chrono::NaiveDate::from_ymd_opt(2026, 5, 5).unwrap(), || {
+    with_mocked_today(date(2026, 5, 5), || {
         let d = parse_date("APR29", TimeCtx::now()).unwrap();
-        assert_eq!(
-            d.absolute,
-            Some(chrono::NaiveDate::from_ymd_opt(2026, 4, 29).unwrap())
-        );
+        assert_eq!(d.absolute, Some(date(2026, 4, 29)));
         let d = parse_date("Jan5", TimeCtx::now()).unwrap();
-        assert_eq!(
-            d.absolute,
-            Some(chrono::NaiveDate::from_ymd_opt(2026, 1, 5).unwrap())
-        );
+        assert_eq!(d.absolute, Some(date(2026, 1, 5)));
     });
 }
 
 #[test]
 #[cfg(feature = "native")]
 fn parse_date_compact_jun7_rolls_back_year() {
-    with_mocked_today(chrono::NaiveDate::from_ymd_opt(2026, 5, 5).unwrap(), || {
+    with_mocked_today(date(2026, 5, 5), || {
         let d = parse_date("jun7", TimeCtx::now()).unwrap();
-        assert_eq!(
-            d.absolute,
-            Some(chrono::NaiveDate::from_ymd_opt(2025, 6, 7).unwrap())
-        );
+        assert_eq!(d.absolute, Some(date(2025, 6, 7)));
     });
 }
 
 #[test]
 fn parse_date_compact_explicit_year() {
     let d = parse_date("apr29-2025", TimeCtx::now()).unwrap();
-    assert_eq!(
-        d.absolute,
-        Some(chrono::NaiveDate::from_ymd_opt(2025, 4, 29).unwrap())
-    );
+    assert_eq!(d.absolute, Some(date(2025, 4, 29)));
     let d = parse_date("apr29@2025", TimeCtx::now()).unwrap();
-    assert_eq!(
-        d.absolute,
-        Some(chrono::NaiveDate::from_ymd_opt(2025, 4, 29).unwrap())
-    );
+    assert_eq!(d.absolute, Some(date(2025, 4, 29)));
 }
 
 #[test]
@@ -486,12 +443,9 @@ fn parse_date_compact_unknown_month_errors() {
 #[test]
 #[cfg(feature = "native")]
 fn parse_date_compact_with_uncertainty_suffix() {
-    with_mocked_today(chrono::NaiveDate::from_ymd_opt(2026, 5, 5).unwrap(), || {
+    with_mocked_today(date(2026, 5, 5), || {
         let d = parse_date("apr29±1d", TimeCtx::now()).unwrap();
-        assert_eq!(
-            d.absolute,
-            Some(chrono::NaiveDate::from_ymd_opt(2026, 4, 29).unwrap())
-        );
+        assert_eq!(d.absolute, Some(date(2026, 4, 29)));
         let u = d.uncertainty.expect("uncertainty");
         assert_eq!(u.seconds, 86400);
     });
@@ -503,12 +457,9 @@ fn parse_date_compact_with_uncertainty_suffix() {
 #[cfg(feature = "native")]
 fn compact_date_future_picks_this_year_when_upcoming() {
     // 2026-04-05: apr29+ still ahead → 2026-04-29.
-    with_mocked_today(chrono::NaiveDate::from_ymd_opt(2026, 4, 5).unwrap(), || {
+    with_mocked_today(date(2026, 4, 5), || {
         let d = parse_date("apr29+", TimeCtx::now()).unwrap();
-        assert_eq!(
-            d.absolute,
-            Some(chrono::NaiveDate::from_ymd_opt(2026, 4, 29).unwrap())
-        );
+        assert_eq!(d.absolute, Some(date(2026, 4, 29)));
         assert_eq!(d.direction, Some(Direction::Future));
     });
 }
@@ -517,12 +468,9 @@ fn compact_date_future_picks_this_year_when_upcoming() {
 #[cfg(feature = "native")]
 fn compact_date_future_picks_next_year_when_passed() {
     // 2026-05-05: apr29+ already past → 2027-04-29.
-    with_mocked_today(chrono::NaiveDate::from_ymd_opt(2026, 5, 5).unwrap(), || {
+    with_mocked_today(date(2026, 5, 5), || {
         let d = parse_date("apr29+", TimeCtx::now()).unwrap();
-        assert_eq!(
-            d.absolute,
-            Some(chrono::NaiveDate::from_ymd_opt(2027, 4, 29).unwrap())
-        );
+        assert_eq!(d.absolute, Some(date(2027, 4, 29)));
     });
 }
 
@@ -530,28 +478,19 @@ fn compact_date_future_picks_next_year_when_passed() {
 #[cfg(feature = "native")]
 fn compact_date_future_at_tie_picks_next_year() {
     // 2026-04-29 + apr29+ → push to 2027-04-29.
-    with_mocked_today(
-        chrono::NaiveDate::from_ymd_opt(2026, 4, 29).unwrap(),
-        || {
-            let d = parse_date("apr29+", TimeCtx::now()).unwrap();
-            assert_eq!(
-                d.absolute,
-                Some(chrono::NaiveDate::from_ymd_opt(2027, 4, 29).unwrap())
-            );
-        },
-    );
+    with_mocked_today(date(2026, 4, 29), || {
+        let d = parse_date("apr29+", TimeCtx::now()).unwrap();
+        assert_eq!(d.absolute, Some(date(2027, 4, 29)));
+    });
 }
 
 #[test]
 #[cfg(feature = "native")]
 fn compact_date_past_picks_this_year_when_already_passed() {
     // 2026-05-05: apr29- already past → 2026-04-29.
-    with_mocked_today(chrono::NaiveDate::from_ymd_opt(2026, 5, 5).unwrap(), || {
+    with_mocked_today(date(2026, 5, 5), || {
         let d = parse_date("apr29-", TimeCtx::now()).unwrap();
-        assert_eq!(
-            d.absolute,
-            Some(chrono::NaiveDate::from_ymd_opt(2026, 4, 29).unwrap())
-        );
+        assert_eq!(d.absolute, Some(date(2026, 4, 29)));
         assert_eq!(d.direction, Some(Direction::Past));
     });
 }
@@ -560,12 +499,9 @@ fn compact_date_past_picks_this_year_when_already_passed() {
 #[cfg(feature = "native")]
 fn compact_date_past_picks_last_year_when_upcoming() {
     // 2026-04-05: apr29- not yet → 2025-04-29.
-    with_mocked_today(chrono::NaiveDate::from_ymd_opt(2026, 4, 5).unwrap(), || {
+    with_mocked_today(date(2026, 4, 5), || {
         let d = parse_date("apr29-", TimeCtx::now()).unwrap();
-        assert_eq!(
-            d.absolute,
-            Some(chrono::NaiveDate::from_ymd_opt(2025, 4, 29).unwrap())
-        );
+        assert_eq!(d.absolute, Some(date(2025, 4, 29)));
     });
 }
 
@@ -573,28 +509,19 @@ fn compact_date_past_picks_last_year_when_upcoming() {
 #[cfg(feature = "native")]
 fn compact_date_past_at_tie_picks_last_year() {
     // 2026-04-29 + apr29- → push to 2025-04-29.
-    with_mocked_today(
-        chrono::NaiveDate::from_ymd_opt(2026, 4, 29).unwrap(),
-        || {
-            let d = parse_date("apr29-", TimeCtx::now()).unwrap();
-            assert_eq!(
-                d.absolute,
-                Some(chrono::NaiveDate::from_ymd_opt(2025, 4, 29).unwrap())
-            );
-        },
-    );
+    with_mocked_today(date(2026, 4, 29), || {
+        let d = parse_date("apr29-", TimeCtx::now()).unwrap();
+        assert_eq!(d.absolute, Some(date(2025, 4, 29)));
+    });
 }
 
 #[test]
 #[cfg(feature = "native")]
 fn compact_date_explicit_year_ignores_direction() {
     // Year-pinned compact form: direction marker has nothing to disambiguate.
-    with_mocked_today(chrono::NaiveDate::from_ymd_opt(2026, 5, 5).unwrap(), || {
+    with_mocked_today(date(2026, 5, 5), || {
         let d = parse_date("apr29-2025+", TimeCtx::now()).unwrap();
-        assert_eq!(
-            d.absolute,
-            Some(chrono::NaiveDate::from_ymd_opt(2025, 4, 29).unwrap())
-        );
+        assert_eq!(d.absolute, Some(date(2025, 4, 29)));
         assert_eq!(d.direction, Some(Direction::Future));
     });
 }
@@ -618,41 +545,38 @@ fn iso_datetime_malformed_errors() {
 #[test]
 fn time_direction_suffix_plus_on_bare_hour() {
     let t = parse_time("3+", TimeCtx::now()).unwrap();
-    assert_eq!(t.absolute, Some(NaiveTime::from_hms_opt(3, 0, 0).unwrap()));
+    assert_eq!(t.absolute, Some(time(3, 0, 0, 0)));
     assert_eq!(t.direction, Some(Direction::Future));
 }
 
 #[test]
 fn time_direction_suffix_minus_on_bare_hour() {
     let t = parse_time("3-", TimeCtx::now()).unwrap();
-    assert_eq!(t.absolute, Some(NaiveTime::from_hms_opt(3, 0, 0).unwrap()));
+    assert_eq!(t.absolute, Some(time(3, 0, 0, 0)));
     assert_eq!(t.direction, Some(Direction::Past));
 }
 
 #[test]
 fn time_direction_suffix_on_hh_mm() {
     let t = parse_time("18:30+", TimeCtx::now()).unwrap();
-    assert_eq!(
-        t.absolute,
-        Some(NaiveTime::from_hms_opt(18, 30, 0).unwrap())
-    );
+    assert_eq!(t.absolute, Some(time(18, 30, 0, 0)));
     assert_eq!(t.direction, Some(Direction::Future));
 }
 
 #[test]
 fn time_direction_suffix_on_hhmm_compact() {
     let t = parse_time("0830-", TimeCtx::now()).unwrap();
-    assert_eq!(t.absolute, Some(NaiveTime::from_hms_opt(8, 30, 0).unwrap()));
+    assert_eq!(t.absolute, Some(time(8, 30, 0, 0)));
     assert_eq!(t.direction, Some(Direction::Past));
 }
 
 #[test]
 fn time_direction_suffix_on_meridian() {
     let t = parse_time("9am+", TimeCtx::now()).unwrap();
-    assert_eq!(t.absolute, Some(NaiveTime::from_hms_opt(9, 0, 0).unwrap()));
+    assert_eq!(t.absolute, Some(time(9, 0, 0, 0)));
     assert_eq!(t.direction, Some(Direction::Future));
     let t = parse_time("9pm-", TimeCtx::now()).unwrap();
-    assert_eq!(t.absolute, Some(NaiveTime::from_hms_opt(21, 0, 0).unwrap()));
+    assert_eq!(t.absolute, Some(time(21, 0, 0, 0)));
     assert_eq!(t.direction, Some(Direction::Past));
 }
 
@@ -673,14 +597,14 @@ fn time_direction_suffix_after_uncertainty() {
     // Direction marker must be the *very last* character — strip it before
     // peeling the uncertainty body.
     let t = parse_time("3±5m+", TimeCtx::now()).unwrap();
-    assert_eq!(t.absolute, Some(NaiveTime::from_hms_opt(3, 0, 0).unwrap()));
+    assert_eq!(t.absolute, Some(time(3, 0, 0, 0)));
     assert_eq!(t.direction, Some(Direction::Future));
     let u = t.uncertainty.expect("uncertainty");
     assert_eq!(u.seconds, 300);
 
     // ASCII `+-` form for uncertainty + trailing `-` direction.
     let t = parse_time("3+-5m-", TimeCtx::now()).unwrap();
-    assert_eq!(t.absolute, Some(NaiveTime::from_hms_opt(3, 0, 0).unwrap()));
+    assert_eq!(t.absolute, Some(time(3, 0, 0, 0)));
     assert_eq!(t.direction, Some(Direction::Past));
     let u = t.uncertainty.expect("uncertainty");
     assert_eq!(u.seconds, 300);
@@ -729,17 +653,11 @@ fn time_no_direction_on_unsuffixed_input() {
 #[test]
 fn date_direction_suffix_on_iso_date() {
     let d = parse_date("2024-03-16+", TimeCtx::now()).unwrap();
-    assert_eq!(
-        d.absolute,
-        Some(chrono::NaiveDate::from_ymd_opt(2024, 3, 16).unwrap())
-    );
+    assert_eq!(d.absolute, Some(date(2024, 3, 16)));
     assert_eq!(d.direction, Some(Direction::Future));
 
     let d = parse_date("2024-03-16-", TimeCtx::now()).unwrap();
-    assert_eq!(
-        d.absolute,
-        Some(chrono::NaiveDate::from_ymd_opt(2024, 3, 16).unwrap())
-    );
+    assert_eq!(d.absolute, Some(date(2024, 3, 16)));
     assert_eq!(d.direction, Some(Direction::Past));
 }
 
@@ -845,19 +763,19 @@ fn date_day_words_need_no_reference() {
 /// majority of cases (`--since sunday`).
 #[test]
 fn weekday_bare_resolves_to_most_recent_past() {
-    let tue = chrono::NaiveDate::from_ymd_opt(2026, 5, 5).unwrap();
-    let ctx = TimeCtx::at(tue.and_hms_opt(12, 0, 0).unwrap());
+    let tue = date(2026, 5, 5);
+    let ctx = TimeCtx::at(tue.at(12, 0, 0, 0));
     assert_eq!(
         parse_date("sunday", ctx).unwrap().absolute,
-        chrono::NaiveDate::from_ymd_opt(2026, 5, 3)
+        Some(date(2026, 5, 3))
     );
     assert_eq!(
         parse_date("sun", ctx).unwrap().absolute,
-        chrono::NaiveDate::from_ymd_opt(2026, 5, 3)
+        Some(date(2026, 5, 3))
     );
     assert_eq!(
         parse_date("FRIDAY", ctx).unwrap().absolute,
-        chrono::NaiveDate::from_ymd_opt(2026, 5, 1)
+        Some(date(2026, 5, 1))
     );
 }
 
@@ -865,8 +783,8 @@ fn weekday_bare_resolves_to_most_recent_past() {
 /// strict search — mirroring `apr29` on April 29.
 #[test]
 fn weekday_bare_at_tie_picks_the_reference_day() {
-    let tue = chrono::NaiveDate::from_ymd_opt(2026, 5, 5).unwrap();
-    let ctx = TimeCtx::at(tue.and_hms_opt(12, 0, 0).unwrap());
+    let tue = date(2026, 5, 5);
+    let ctx = TimeCtx::at(tue.at(12, 0, 0, 0));
     assert_eq!(parse_date("tuesday", ctx).unwrap().absolute, Some(tue));
 }
 
@@ -874,19 +792,19 @@ fn weekday_bare_at_tie_picks_the_reference_day() {
 /// `tuesday-` is a week back and `tuesday+` a week on.
 #[test]
 fn weekday_direction_marker_is_strict() {
-    let tue = chrono::NaiveDate::from_ymd_opt(2026, 5, 5).unwrap();
-    let ctx = TimeCtx::at(tue.and_hms_opt(12, 0, 0).unwrap());
+    let tue = date(2026, 5, 5);
+    let ctx = TimeCtx::at(tue.at(12, 0, 0, 0));
     assert_eq!(
         parse_date("tuesday-", ctx).unwrap().absolute,
-        chrono::NaiveDate::from_ymd_opt(2026, 4, 28)
+        Some(date(2026, 4, 28))
     );
     assert_eq!(
         parse_date("tuesday+", ctx).unwrap().absolute,
-        chrono::NaiveDate::from_ymd_opt(2026, 5, 12)
+        Some(date(2026, 5, 12))
     );
     assert_eq!(
         parse_date("sunday+", ctx).unwrap().absolute,
-        chrono::NaiveDate::from_ymd_opt(2026, 5, 10)
+        Some(date(2026, 5, 10))
     );
 }
 
@@ -894,25 +812,25 @@ fn weekday_direction_marker_is_strict() {
 /// From Tuesday, Sunday is 2 days back and Friday 3 days on.
 #[test]
 fn weekday_nearest_default_picks_the_closer_side() {
-    let tue = chrono::NaiveDate::from_ymd_opt(2026, 5, 5).unwrap();
-    let ctx = TimeCtx::at(tue.and_hms_opt(12, 0, 0).unwrap()).facing(DefaultDirection::Nearest);
+    let tue = date(2026, 5, 5);
+    let ctx = TimeCtx::at(tue.at(12, 0, 0, 0)).facing(DefaultDirection::Nearest);
     assert_eq!(
         parse_date("sunday", ctx).unwrap().absolute,
-        chrono::NaiveDate::from_ymd_opt(2026, 5, 3)
+        Some(date(2026, 5, 3))
     );
     assert_eq!(
         parse_date("friday", ctx).unwrap().absolute,
-        chrono::NaiveDate::from_ymd_opt(2026, 5, 8)
+        Some(date(2026, 5, 8))
     );
 }
 
 #[test]
 fn weekday_future_default_looks_forward() {
-    let tue = chrono::NaiveDate::from_ymd_opt(2026, 5, 5).unwrap();
-    let ctx = TimeCtx::at(tue.and_hms_opt(12, 0, 0).unwrap()).facing(DefaultDirection::Future);
+    let tue = date(2026, 5, 5);
+    let ctx = TimeCtx::at(tue.at(12, 0, 0, 0)).facing(DefaultDirection::Future);
     assert_eq!(
         parse_date("sunday", ctx).unwrap().absolute,
-        chrono::NaiveDate::from_ymd_opt(2026, 5, 10)
+        Some(date(2026, 5, 10))
     );
 }
 
@@ -932,21 +850,16 @@ fn weekday_without_reference_errors() {
 /// what lets a data key resolve against its entry's occur-time.
 #[test]
 fn compact_date_resolves_against_the_supplied_reference() {
-    let ctx = TimeCtx::at(
-        chrono::NaiveDate::from_ymd_opt(2026, 5, 5)
-            .unwrap()
-            .and_hms_opt(12, 0, 0)
-            .unwrap(),
-    );
+    let ctx = TimeCtx::at(date(2026, 5, 5).at(12, 0, 0, 0));
     assert_eq!(
         parse_date("jun7", ctx).unwrap().absolute,
-        chrono::NaiveDate::from_ymd_opt(2025, 6, 7)
+        Some(date(2025, 6, 7))
     );
     assert_eq!(
         parse_date("jun7", ctx.facing(DefaultDirection::Nearest))
             .unwrap()
             .absolute,
-        chrono::NaiveDate::from_ymd_opt(2026, 6, 7)
+        Some(date(2026, 6, 7))
     );
 }
 
@@ -956,13 +869,13 @@ fn compact_date_resolves_against_the_supplied_reference() {
 /// one call. Day-shaped input comes back in `TimeArg::date`.
 #[test]
 fn time_arg_falls_back_to_date_parsing() {
-    let tue = chrono::NaiveDate::from_ymd_opt(2026, 5, 5).unwrap();
-    let ctx = TimeCtx::at(tue.and_hms_opt(12, 0, 0).unwrap());
+    let tue = date(2026, 5, 5);
+    let ctx = TimeCtx::at(tue.at(12, 0, 0, 0));
 
     let t = parse_time("sunday", ctx).unwrap();
     assert_eq!(
         t.date.expect("date fallback").absolute,
-        chrono::NaiveDate::from_ymd_opt(2026, 5, 3)
+        Some(date(2026, 5, 3))
     );
 
     let t = parse_time("yesterday", ctx).unwrap();
@@ -971,13 +884,13 @@ fn time_arg_falls_back_to_date_parsing() {
     let t = parse_time("2024-03-16", ctx).unwrap();
     assert_eq!(
         t.date.expect("date fallback").absolute,
-        chrono::NaiveDate::from_ymd_opt(2024, 3, 16)
+        Some(date(2024, 3, 16))
     );
 
     let t = parse_time("apr29", ctx).unwrap();
     assert_eq!(
         t.date.expect("date fallback").absolute,
-        chrono::NaiveDate::from_ymd_opt(2026, 4, 29)
+        Some(date(2026, 4, 29))
     );
 }
 
@@ -1006,13 +919,13 @@ fn time_arg_invalid_clock_integer_does_not_reach_date_fallback() {
 /// order (uncertainty, then direction at the very tail).
 #[test]
 fn time_arg_date_fallback_keeps_direction_and_uncertainty() {
-    let tue = chrono::NaiveDate::from_ymd_opt(2026, 5, 5).unwrap();
-    let ctx = TimeCtx::at(tue.and_hms_opt(12, 0, 0).unwrap());
+    let tue = date(2026, 5, 5);
+    let ctx = TimeCtx::at(tue.at(12, 0, 0, 0));
     let t = parse_time("tuesday±1d-", ctx).unwrap();
     assert_eq!(t.direction, Some(Direction::Past));
     assert_eq!(t.uncertainty.expect("uncertainty").seconds, 86_400);
     assert_eq!(
         t.date.expect("date fallback").absolute,
-        chrono::NaiveDate::from_ymd_opt(2026, 4, 28)
+        Some(date(2026, 4, 28))
     );
 }

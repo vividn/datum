@@ -6,8 +6,8 @@
 use std::path::Path;
 use std::process::Output;
 
-use chrono::{DateTime, Duration, FixedOffset, NaiveTime, Timelike};
-use datum_parse::time::utc_now;
+use chrono::{DateTime, Duration, FixedOffset, Timelike};
+use datum_parse::time::{chrono_compat::civil, utc_now};
 
 const HINT: &str = "note: `retime -y` to move to yesterday";
 
@@ -101,9 +101,8 @@ fn log_at(
 fn an_evening_logged_in_the_morning_is_hinted_and_retime_y_moves_it_to_yesterday() {
     let (stderr, stored, dir, tz) = log_at(9, 0, "23:30");
     assert_eq!(stderr.trim(), HINT);
-    let today = utc_now().with_timezone(stored.offset()).date_naive();
-    let clock = NaiveTime::from_hms_opt(23, 30, 0).unwrap();
-    assert_eq!((stored.date_naive(), stored.time()), (today, clock));
+    let today = civil(&utc_now().with_timezone(stored.offset())).date();
+    assert_eq!(civil(&stored), today.at(23, 30, 0, 0));
 
     let db = dir.path().join("t.db");
     datum(&db, &tz, &["retime", "-y"]);

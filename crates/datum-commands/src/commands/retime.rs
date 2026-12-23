@@ -220,8 +220,8 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
         if read.timezone.is_none() {
             read.timezone = lived_zone(db, &read, now)?;
         }
-        let day = build_time_from_flags(&read, now)?.local_time().date_naive();
-        args.time.date = Some(day.to_string());
+        let day = build_time_from_flags(&read, now)?.civil().date();
+        args.time.date = Some(datum_parse::time::ymd(day));
         args.time.yesterday = 0;
         from_now = false;
     }

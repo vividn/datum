@@ -1,7 +1,7 @@
 //! Parse `-t` / `--time` arguments, plus stacked-flag counting helpers.
 
-use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime, NaiveTime};
-use jiff::SignedDuration;
+use chrono::{DateTime, FixedOffset};
+use jiff::{civil, SignedDuration};
 
 use crate::error::{ParseError, Result};
 use crate::time::context::TimeCtx;
@@ -18,7 +18,7 @@ pub struct TimeArg {
     /// suffixes are accepted (`-3.5`, `+10m`, `-1.5h`, `+100s`), so the
     /// offset is held at second precision rather than whole minutes.
     pub offset: Option<SignedDuration>,
-    pub absolute: Option<NaiveTime>,
+    pub absolute: Option<civil::Time>,
     /// Full ISO-8601 datetime with timezone suffix (`Z` or `±HH:MM`) — a
     /// fully-resolved instant, its offset kept: without `-z` it is the
     /// entry's zone (da-kvosn).
@@ -26,7 +26,7 @@ pub struct TimeArg {
     /// ISO-8601 datetime without a timezone suffix
     /// (`2024-03-16T15:30:00`). Caller interprets the wall-clock moment
     /// in its current effective timezone.
-    pub iso_naive: Option<NaiveDateTime>,
+    pub iso_naive: Option<civil::DateTime>,
     /// Date-only fallback: the input named a day rather than a clock time
     /// (`sunday`, `yesterday`, `apr29`, `2024-03-16`), so it was parsed as
     /// a `-d` argument instead. Callers route it through their date path.
@@ -91,13 +91,13 @@ fn parse_date_then_time(s: &str, ctx: TimeCtx) -> Option<TimeArg> {
             let time = parse_whole(&s[i + 1..], ctx).ok()?;
             let day = match date.absolute {
                 Some(d) => d,
-                None => ctx.reference?.date() + Duration::days(date.days_offset),
+                None => date.on(ctx.reference?.date()),
             };
             Some(TimeArg {
                 offset: None,
                 absolute: None,
                 iso_instant: None,
-                iso_naive: Some(day.and_time(time.absolute?)),
+                iso_naive: Some(day.to_datetime(time.absolute?)),
                 date: None,
                 uncertainty: time.uncertainty,
                 direction: time.direction,
@@ -157,7 +157,7 @@ fn parse_whole(s: &str, ctx: TimeCtx) -> Result<TimeArg> {
             "%Y-%m-%dT%H:%M:%S",
             "%Y-%m-%dT%H:%M",
         ] {
-            if let Ok(naive) = NaiveDateTime::parse_from_str(&iso, fmt) {
+            if let Ok(naive) = civil::DateTime::strptime(fmt, &iso) {
                 return Ok(TimeArg {
                     offset: None,
                     absolute: None,
@@ -236,7 +236,7 @@ fn parse_whole(s: &str, ctx: TimeCtx) -> Result<TimeArg> {
     }
 
     // Absolute time formats. Short-meridian forms (single-char `a`/`p`)
-    // aren't directly supported by chrono, so we handle them explicitly.
+    // aren't supported by strptime, so we handle them explicitly.
     if let Some(t) = parse_short_meridian(primary) {
         return Ok(TimeArg {
             offset: None,
@@ -248,16 +248,8 @@ fn parse_whole(s: &str, ctx: TimeCtx) -> Result<TimeArg> {
             direction,
         });
     }
-    for fmt in &[
-        "%H:%M:%S%.f",
-        "%H:%M:%S",
-        "%H:%M",
-        "%I:%M%P",
-        "%I:%M %p",
-        "%I%P",
-        "%I %p",
-    ] {
-        if let Ok(t) = NaiveTime::parse_from_str(primary, fmt) {
+    for fmt in &["%H:%M:%S%.f", "%H:%M:%S", "%H:%M", "%I:%M%P", "%I:%M %p"] {
+        if let Ok(t) = civil::Time::strptime(fmt, primary) {
             return Ok(TimeArg {
                 offset: None,
                 absolute: Some(t),
@@ -303,38 +295,40 @@ fn looks_like_iso_datetime(s: &str) -> bool {
 }
 
 /// Convert a plain-integer string (no sign, variable width) into a
-/// `NaiveTime`. Mirrors datum's parseTimeStr: 1–2 digits = hours,
+/// `Time`. Mirrors datum's parseTimeStr: 1–2 digits = hours,
 /// 3 digits = H:MM, 4 digits = HH:MM, 5 digits = HMMSS,
 /// 6 digits = HH:MM:SS (da-xvsz — previously a 6-digit form fell
 /// through to minute-offset interpretation, e.g. `-t 153045`
 /// would land 153,045 minutes from now instead of at 15:30:45).
-fn plain_number_to_time(s: &str) -> Option<NaiveTime> {
+fn plain_number_to_time(s: &str) -> Option<civil::Time> {
     if s.is_empty() || s.starts_with(['+', '-']) || !s.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
-    let n: u32 = s.parse().ok()?;
+    let n: i32 = s.parse().ok()?;
+    // Two digits each, so none is past an i8.
+    let at = |h, m, s| civil::Time::new(h as i8, m as i8, s as i8, 0).ok();
     match s.len() {
         1 | 2 => {
-            // "0".."24". Datum treats 24 as next-midnight; NaiveTime can't
+            // "0".."24". Datum treats 24 as next-midnight; `Time` can't
             // represent that, so we return 00:00:00 and leave the day roll
             // to the composition layer.
             if n == 24 {
-                return NaiveTime::from_hms_opt(0, 0, 0);
+                return at(0, 0, 0);
             }
             if n > 23 {
                 return None;
             }
-            NaiveTime::from_hms_opt(n, 0, 0)
+            at(n, 0, 0)
         }
         3 => {
             let h = n / 100;
             let m = n % 100;
-            NaiveTime::from_hms_opt(h, m, 0)
+            at(h, m, 0)
         }
         4 => {
             let h = n / 100;
             let m = n % 100;
-            NaiveTime::from_hms_opt(h, m, 0)
+            at(h, m, 0)
         }
         5 | 6 => {
             // HMMSS (5) or HHMMSS (6). Single-digit hour for 5-digit form;
@@ -343,14 +337,14 @@ fn plain_number_to_time(s: &str) -> Option<NaiveTime> {
             let h = n / 10000;
             let m = (n / 100) % 100;
             let sec = n % 100;
-            NaiveTime::from_hms_opt(h, m, sec)
+            at(h, m, sec)
         }
         _ => None,
     }
 }
 
 /// Parse an hour-only meridian form: `5am`, `5pm`, `12a`, `12p`.
-fn parse_hour_meridian(s: &str) -> Option<NaiveTime> {
+fn parse_hour_meridian(s: &str) -> Option<civil::Time> {
     let lower = s.to_ascii_lowercase();
     let (num_part, meridian) = if let Some(stripped) = lower.strip_suffix("am") {
         (stripped, 'a')
@@ -365,8 +359,8 @@ fn parse_hour_meridian(s: &str) -> Option<NaiveTime> {
     if num_part.is_empty() || !num_part.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
-    // Colon-containing forms are handled by chrono's format strings.
-    let n: u32 = num_part.parse().ok()?;
+    // Colon-containing forms are handled by strptime's format strings.
+    let n: i8 = num_part.parse().ok()?;
     if n == 0 || n > 12 {
         return None;
     }
@@ -377,17 +371,17 @@ fn parse_hour_meridian(s: &str) -> Option<NaiveTime> {
         ('p', h) => h + 12,
         _ => return None,
     };
-    NaiveTime::from_hms_opt(h, 0, 0)
+    civil::Time::new(h, 0, 0, 0).ok()
 }
 
 /// Parse `H:MM<m>` / `H:MM:SS<m>` where `<m>` is a single-letter meridian
-/// (`a` / `p`). Datum accepts these; chrono's format specifiers require
+/// (`a` / `p`). Datum accepts these; strptime's directives require
 /// the two-letter form.
-fn parse_short_meridian(s: &str) -> Option<NaiveTime> {
+fn parse_short_meridian(s: &str) -> Option<civil::Time> {
     let lower = s.to_ascii_lowercase();
     let (body, meridian) = if let Some(stripped) = lower.strip_suffix('a') {
         if stripped.ends_with("am") {
-            return None; // already 2-letter; fall through to chrono
+            return None; // already 2-letter; fall through to strptime
         }
         (stripped, 'a')
     } else {
@@ -402,11 +396,9 @@ fn parse_short_meridian(s: &str) -> Option<NaiveTime> {
     if !body.contains(':') {
         return None;
     }
-    let t = NaiveTime::parse_from_str(body, "%H:%M:%S%.f")
-        .or_else(|_| NaiveTime::parse_from_str(body, "%H:%M:%S"))
-        .or_else(|_| NaiveTime::parse_from_str(body, "%H:%M"))
+    let t = civil::Time::strptime("%H:%M:%S%.f", body)
+        .or_else(|_| civil::Time::strptime("%H:%M", body))
         .ok()?;
-    use chrono::Timelike;
     let h = t.hour();
     if h > 12 {
         return None;
@@ -418,6 +410,5 @@ fn parse_short_meridian(s: &str) -> Option<NaiveTime> {
         ('p', h) => h + 12,
         _ => return None,
     };
-    NaiveTime::from_hms_opt(shifted_h, t.minute(), t.second())
-        .and_then(|nt| nt.with_nanosecond(t.nanosecond()))
+    t.with().hour(shifted_h).build().ok()
 }

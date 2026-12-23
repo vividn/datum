@@ -18,7 +18,7 @@
 //! See `crates/datum-cli/tests/render_state_group.rs` for the worked
 //! examples encoded as fixtures.
 
-use chrono::{Timelike, Utc};
+use chrono::Utc;
 use datum_core::db::Db;
 use datum_core::state::FieldStateRows;
 use datum_core::{
@@ -29,7 +29,7 @@ use datum_core::{
     },
     time::{DatumTime, Zone},
 };
-use datum_parse::time::{format_human_duration, DurationPrecision};
+use datum_parse::time::{format_human_duration, ymd, DurationPrecision};
 use serde_json::Value as JsonValue;
 
 use super::characters::*;
@@ -58,7 +58,7 @@ pub fn format_relative_day_prefix(target: &DatumTime, now: &DatumTime) -> Option
     let zone = Zone::of(target).unwrap_or_else(|_| Zone::Fixed(*target.local_time().offset()));
     let target_date = zone.local_naive(target.utc()).date();
     let now_date = zone.local_naive(now.utc()).date();
-    let delta = (target_date - now_date).num_days();
+    let delta = (target_date - now_date).get_days();
     if delta == 0 {
         return None;
     }
@@ -69,7 +69,7 @@ pub fn format_relative_day_prefix(target: &DatumTime, now: &DatumTime) -> Option
             format!("+{delta}d")
         })
     } else {
-        Some(target_date.format("%Y-%m-%d").to_string())
+        Some(ymd(target_date))
     }
 }
 
@@ -956,18 +956,18 @@ pub(crate) fn format_timestamp_ref(
 ) -> String {
     // Render in the row's own timezone — "today" is the row's local day,
     // not the host's. See da-n1q acceptance criteria.
-    let local = t.local_time();
+    let local = t.civil();
     let composed = if uncertainty == Some("P1D") {
         // da-5uph: P1D rows have no meaningful time-of-day. Show the bare
         // local date; no relative-day prefix needed since the date itself
         // is on-screen.
-        local.format("%Y-%m-%d").to_string()
+        ymd(local.date())
     } else {
         let seconds = match uncertainty {
             Some(_) => format!(":{} ", paint(GREY_FG, "±")),
             None => format!(":{:02}", local.second()),
         };
-        let base = format!("{}{seconds}", clock_label(&local));
+        let base = format!("{}{seconds}", clock_label(local));
         let offset = compress_offset_minutes(t.offset_minutes());
         let stamp = match reference_offset {
             Some(r) if r == t.offset_minutes() => base,
@@ -990,7 +990,7 @@ pub(crate) fn format_timestamp_ref(
 
 /// `HH:MM`, 24-hour: the clock every stamp above starts with, and the one
 /// a dayview/nowview mark's `<title>` reads its span in (da-s5da).
-pub(crate) fn clock_label(local: &impl Timelike) -> String {
+pub(crate) fn clock_label(local: jiff::civil::DateTime) -> String {
     format!("{:02}:{:02}", local.hour(), local.minute())
 }
 

@@ -1,13 +1,14 @@
 //! `DatumTime` — the canonical timestamp stored on every entry.
 
-use chrono::{DateTime, Duration, NaiveTime, Utc};
+use chrono::{DateTime, Utc};
+use jiff::civil;
 use jiff::tz::{Offset, TimeZone};
 use jiff::{SignedDuration, ZonedDateTime};
 use serde::{Deserialize, Serialize};
 
 use crate::entry_id::DATE_ONLY_PRECISION;
 use crate::error::Result;
-use crate::time::chrono_compat::{duration, timestamp, utc};
+use crate::time::chrono_compat::{self, duration, timestamp, utc};
 use crate::time::resolve::{iana, Zone};
 
 /// A time as stored: jiff's [`ZonedDateTime`], an instant in a zone, whose offset is
@@ -185,16 +186,16 @@ impl DatumTime {
     /// 25 h across a DST change; any other duration is elapsed time. Past the
     /// calendar it is the calendar's edge.
     pub fn plus(&self, by: SignedDuration) -> DateTime<Utc> {
-        let by = duration(by);
+        let elapsed = duration(by);
         let midnight = || {
             let zone = Zone::of(self).ok()?;
-            let day = zone.local_naive(self.utc()).date().checked_add_signed(by)?;
-            Some(zone.resolve(day.and_time(NaiveTime::MIN)).for_boundary())
+            let day = zone.local_naive(self.utc()).date().checked_add(by).ok()?;
+            Some(zone.resolve(day.into()).for_boundary())
         };
-        let days = self.is_full_day() && !by.is_zero() && by == Duration::days(by.num_days());
+        let days = self.is_full_day() && !by.is_zero() && by.as_secs() % 86_400 == 0;
         (days.then(midnight).flatten())
-            .or_else(|| self.utc().checked_add_signed(by))
-            .unwrap_or(match by < Duration::zero() {
+            .or_else(|| self.utc().checked_add_signed(elapsed))
+            .unwrap_or(match by.is_negative() {
                 true => DateTime::<Utc>::MIN_UTC,
                 false => DateTime::<Utc>::MAX_UTC,
             })
@@ -203,11 +204,13 @@ impl DatumTime {
     /// The duration from `start` to this time, none where it is before it:
     /// calendar days between two full days, whole seconds otherwise.
     pub fn since(&self, start: &DatumTime) -> SignedDuration {
-        let elapsed = match self.is_full_day() && start.is_full_day() {
-            true => self.local_time().date_naive() - start.local_time().date_naive(),
-            false => self.utc() - start.utc(),
+        let secs = match self.is_full_day() && start.is_full_day() {
+            true => (self.civil().date())
+                .duration_since(start.civil().date())
+                .as_secs(),
+            false => (self.utc() - start.utc()).num_seconds(),
         };
-        SignedDuration::from_secs(elapsed.num_seconds().max(0))
+        SignedDuration::from_secs(secs.max(0))
     }
 
     /// The offset (in minutes) its zone has at its instant, which a row can
@@ -227,6 +230,11 @@ impl DatumTime {
         let offset = chrono::FixedOffset::east_opt(self.offset_minutes().saturating_mul(60))
             .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).unwrap());
         self.utc().with_timezone(&offset)
+    }
+
+    /// What the wall clock read, in its own zone.
+    pub fn civil(&self) -> civil::DateTime {
+        chrono_compat::civil(&self.local_time())
     }
 
     /// The instant as v2's `toDatumTime` writes it into an entry's data:
@@ -318,7 +326,7 @@ mod tests {
             assert_eq!(to.plus(SignedDuration::ZERO), to.utc());
 
             let (from, to) = (from.with_uncertainty(None), to.with_uncertainty(None));
-            assert_eq!(to.plus(-day), to.utc() - Duration::hours(24));
+            assert_eq!(to.plus(-day), to.utc() - chrono::Duration::hours(24));
             assert_eq!(to.since(&from), SignedDuration::from_hours(hours));
         }
     }

@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use anyhow::Result;
 use datum_core::time::DatumTime;
+use datum_parse::time::chrono_compat::civil;
 use datum_parse::{ParseError, Readings};
 
 use crate::commands::question::Question;
@@ -54,10 +55,9 @@ pub(crate) fn last_night(
     at: &DatumTime,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Option<&'static str> {
-    use chrono::Timelike;
-    let at = at.local_time();
-    let now = now.with_timezone(at.offset());
-    (at.date_naive() == now.date_naive() && at.hour() >= 20 && now.hour() < 12)
+    let now = civil(&now.with_timezone(at.local_time().offset()));
+    let at = at.civil();
+    (at.date() == now.date() && at.hour() >= 20 && now.hour() < 12)
         .then_some("note: `retime -y` to move to yesterday")
 }
 

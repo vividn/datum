@@ -530,7 +530,7 @@ fn check_lists_a_clock_time_and_its_reparse_recovers_the_day() {
     let next = &entry.data.as_ref().unwrap()["next_time"];
     let next = datum_parse::time::DatumTime::from_v2_json(next).expect("an instant again");
     assert_eq!(
-        next.local_time().naive_local().to_string(),
+        next.civil().strftime("%F %T").to_string(),
         "2024-01-16 12:00:00"
     );
     assert_eq!(listed(), None, "nothing left to list");

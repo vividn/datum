@@ -1148,7 +1148,7 @@ fn build_rows(
             .map(|(off, _)| off)
     };
 
-    let today = now_ref.local_time().date_naive();
+    let today = now_ref.civil().date();
     let mut rows: Vec<Row> = Vec::with_capacity(entries.len());
     for (i, e) in entries.iter().enumerate() {
         let ctx = contexts.and_then(|c| c.get(i));
@@ -1180,7 +1180,7 @@ fn build_rows(
             && e.at_uncertainty() == Some("P1D")
             && matches!(args.metric, TimeMetricCol::At | TimeMetricCol::Hybrid);
         let time = match shown {
-            Some(t) if day_only => dates::table_date(t.local_time().date_naive(), today),
+            Some(t) if day_only => dates::table_date(t.civil().date(), today),
             Some(t) if dates::iso_times() => dates::iso_instant(&t),
             _ => time,
         };

@@ -10,7 +10,8 @@
 //! year-less compact dates) resolve against the [`TimeCtx`] the caller
 //! passes in — see that type for the reference/direction contract.
 
-use chrono::{Datelike, Duration, Months, NaiveDate, Weekday};
+use jiff::civil::{Date, DateTime, Weekday};
+use jiff::{SignedDuration, ToSpan};
 
 use crate::error::{ParseError, Result};
 use crate::time::context::{DefaultDirection, TimeCtx};
@@ -22,13 +23,39 @@ use crate::time::uncertainty::{
 /// Parsed result of a date argument (-d flag).
 pub struct DateArg {
     pub days_offset: i64,
-    pub absolute: Option<NaiveDate>,
+    pub absolute: Option<Date>,
     pub uncertainty: Option<Uncertainty>,
     /// Trailing `+` / `-` direction hint. Forces year resolution into the
     /// next (`Future`) or most-recent-prior (`Past`) occurrence for
     /// year-less inputs. Year-pinned ISO dates and relative `±N` offsets
     /// ignore the hint.
     pub direction: Option<Direction>,
+}
+
+impl DateArg {
+    /// The day it names, a relative one counted from `today`.
+    pub fn on(&self, today: Date) -> Date {
+        self.absolute
+            .unwrap_or_else(|| add_days(today, self.days_offset))
+    }
+}
+
+/// `days` days after `date`, or before it when negative; past the calendar's
+/// end (year 9999) or start, that end.
+pub fn add_days(date: Date, days: i64) -> Date {
+    date.saturating_add(SignedDuration::from_secs(days.saturating_mul(86_400)))
+}
+
+/// `date` as `YYYY-MM-DD`, as every copy has stored it: jiff's own writes a
+/// year before 0 as `-000044` (`Display`) or `-044` (`%Y`), not `-0044`.
+pub fn ymd(date: Date) -> String {
+    let width = if date.year() < 0 { 5 } else { 4 };
+    format!(
+        "{:0width$}-{:02}-{:02}",
+        date.year(),
+        date.month(),
+        date.day()
+    )
 }
 
 /// Parse a -d / --date argument.
@@ -59,6 +86,13 @@ pub fn parse_date(s: &str, ctx: TimeCtx) -> Result<DateArg> {
         )));
     }
     if let Ok(n) = primary.parse::<i64>() {
+        let days = SignedDuration::from_secs(n.saturating_mul(86_400));
+        let past = |now: DateTime| now.date().checked_add(days).is_err();
+        if ctx.reference.is_some_and(past) {
+            return Err(ParseError::InvalidTime(format!(
+                "'{s}' is past the calendar's end, the year 9999 or -9999"
+            )));
+        }
         return Ok(DateArg {
             days_offset: n,
             absolute: None,
@@ -79,7 +113,7 @@ pub fn parse_date(s: &str, ctx: TimeCtx) -> Result<DateArg> {
     }
 
     // Absolute ISO date
-    if let Ok(d) = NaiveDate::parse_from_str(primary, "%Y-%m-%d") {
+    if let Ok(d) = Date::strptime("%Y-%m-%d", primary) {
         return Ok(DateArg {
             days_offset: 0,
             absolute: Some(d),
@@ -104,8 +138,8 @@ pub fn parse_date(s: &str, ctx: TimeCtx) -> Result<DateArg> {
     // Compact `<mmm><day>[(-|@)YYYY]`
     if let Some((month, day, year)) = parse_compact_month_day(primary) {
         let absolute = match year {
-            Some(y) => NaiveDate::from_ymd_opt(y, month, day)
-                .ok_or_else(|| ParseError::InvalidTime(format!("Invalid date: '{primary}'")))?,
+            Some(y) => Date::new(y, month, day)
+                .map_err(|_| ParseError::InvalidTime(format!("Invalid date: '{primary}'")))?,
             None => resolve_year(
                 month,
                 day,
@@ -145,7 +179,7 @@ pub(crate) fn unsigned_days_hint(s: &str) -> Option<String> {
 /// `,YYYY` tail. The month is any word [`month_from_word`] reads (`nov`,
 /// `Okt`, `déc.`), case-insensitive, and one space may follow it (`nov 6`,
 /// da-9rda8); an unknown word returns `None`.
-fn parse_compact_month_day(s: &str) -> Option<(u32, u32, Option<i32>)> {
+fn parse_compact_month_day(s: &str) -> Option<(i8, i8, Option<i16>)> {
     let word_end = s.find(|c: char| !(c.is_alphabetic() || c == '.'))?;
     let month = month_from_word(&s[..word_end])?;
 
@@ -161,7 +195,7 @@ fn parse_compact_month_day(s: &str) -> Option<(u32, u32, Option<i32>)> {
     if day_end == 0 {
         return None;
     }
-    let day: u32 = rest[..day_end].parse().ok()?;
+    let day: i8 = rest[..day_end].parse().ok()?;
 
     let tail = &rest[day_end..];
     let year = if tail.is_empty() {
@@ -194,28 +228,28 @@ fn day_word_offset(s: &str) -> Option<i64> {
 /// Weekday from a full name or its common abbreviation. Case-insensitive.
 fn weekday_from_name(s: &str) -> Option<Weekday> {
     match s.to_ascii_lowercase().as_str() {
-        "sun" | "sunday" => Some(Weekday::Sun),
-        "mon" | "monday" => Some(Weekday::Mon),
-        "tue" | "tues" | "tuesday" => Some(Weekday::Tue),
-        "wed" | "weds" | "wednesday" => Some(Weekday::Wed),
-        "thu" | "thur" | "thurs" | "thursday" => Some(Weekday::Thu),
-        "fri" | "friday" => Some(Weekday::Fri),
-        "sat" | "saturday" => Some(Weekday::Sat),
+        "sun" | "sunday" => Some(Weekday::Sunday),
+        "mon" | "monday" => Some(Weekday::Monday),
+        "tue" | "tues" | "tuesday" => Some(Weekday::Tuesday),
+        "wed" | "weds" | "wednesday" => Some(Weekday::Wednesday),
+        "thu" | "thur" | "thurs" | "thursday" => Some(Weekday::Thursday),
+        "fri" | "friday" => Some(Weekday::Friday),
+        "sat" | "saturday" => Some(Weekday::Saturday),
         _ => None,
     }
 }
 
 /// The calendar day the ambiguous forms measure from. Errors rather than
 /// guessing when the caller supplied no anchor (wasm with no clock).
-fn reference_date(ctx: &TimeCtx, s: &str) -> Result<NaiveDate> {
+fn reference_date(ctx: &TimeCtx, s: &str) -> Result<Date> {
     ctx.reference.map(|r| r.date()).ok_or_else(|| {
         ParseError::InvalidTime(format!("Cannot resolve '{s}' without a reference date"))
     })
 }
 
 /// Pick whichever candidate sits closer to `today`; ties go to the past.
-fn closer(past: NaiveDate, future: NaiveDate, today: NaiveDate) -> NaiveDate {
-    if today - past <= future - today {
+fn closer(past: Date, future: Date, today: Date) -> Date {
+    if today.duration_since(past) <= future.duration_since(today) {
         past
     } else {
         future
@@ -227,10 +261,10 @@ fn closer(past: NaiveDate, future: NaiveDate, today: NaiveDate) -> NaiveDate {
 /// itself answer.
 fn resolve_weekday(
     target: Weekday,
-    today: NaiveDate,
+    today: Date,
     direction: Option<Direction>,
     default: DefaultDirection,
-) -> NaiveDate {
+) -> Date {
     match (direction, default) {
         (Some(Direction::Past), _) => weekday_back(target, today, true),
         (Some(Direction::Future), _) => weekday_forward(target, today, true),
@@ -246,16 +280,16 @@ fn resolve_weekday(
     }
 }
 
-fn weekday_back(target: Weekday, today: NaiveDate, strict: bool) -> NaiveDate {
-    let back = (today.weekday().num_days_from_monday() + 7 - target.num_days_from_monday()) % 7;
+fn weekday_back(target: Weekday, today: Date, strict: bool) -> Date {
+    let back = today.weekday().since(target);
     let back = if back == 0 && strict { 7 } else { back };
-    today - Duration::days(back.into())
+    add_days(today, -i64::from(back))
 }
 
-fn weekday_forward(target: Weekday, today: NaiveDate, strict: bool) -> NaiveDate {
-    let ahead = (target.num_days_from_monday() + 7 - today.weekday().num_days_from_monday()) % 7;
+fn weekday_forward(target: Weekday, today: Date, strict: bool) -> Date {
+    let ahead = today.weekday().until(target);
     let ahead = if ahead == 0 && strict { 7 } else { ahead };
-    today + Duration::days(ahead.into())
+    add_days(today, ahead.into())
 }
 
 /// Resolve a year-less compact date against `today`. See
@@ -263,12 +297,12 @@ fn weekday_forward(target: Weekday, today: NaiveDate, strict: bool) -> NaiveDate
 /// explicit marker and a default direction. `NearestDate`, a write's, and
 /// `Nearest`, a data key's, take the nearest occurrence (da-9rda8).
 fn resolve_year(
-    month: u32,
-    day: u32,
-    today: NaiveDate,
+    month: i8,
+    day: i8,
+    today: Date,
     direction: Option<Direction>,
     default: DefaultDirection,
-) -> Option<NaiveDate> {
+) -> Option<Date> {
     match (direction, default) {
         (Some(Direction::Past), _) => most_recent_past(month, day, today, true),
         (Some(Direction::Future), _) => next_future(month, day, today, true),
@@ -283,10 +317,10 @@ fn resolve_year(
 /// The occurrence of (month, day) within six months of `today` either way:
 /// the coming one while it is less than six months off, else the last one,
 /// so exactly six months is the past's, as a tie is everywhere here.
-fn nearest_year(month: u32, day: u32, today: NaiveDate) -> Option<NaiveDate> {
+fn nearest_year(month: i8, day: i8, today: Date) -> Option<Date> {
     let past = most_recent_past(month, day, today, false);
     let future = next_future(month, day, today, false);
-    let six_months_on = today.checked_add_months(Months::new(6))?;
+    let six_months_on = today.saturating_add(6.months());
     match (past, future) {
         (Some(p), Some(f)) => Some(if f < six_months_on { f } else { p }),
         (p, f) => p.or(f),
@@ -297,10 +331,10 @@ fn nearest_year(month: u32, day: u32, today: NaiveDate) -> Option<NaiveDate> {
 /// When `strict` is true, the candidate must be *strictly* before today
 /// (the `-` direction marker pushes a tie to the prior year). Walks
 /// back up to 8 years to skip past invalid Feb-29 in non-leap years.
-fn most_recent_past(month: u32, day: u32, today: NaiveDate, strict: bool) -> Option<NaiveDate> {
+fn most_recent_past(month: i8, day: i8, today: Date, strict: bool) -> Option<Date> {
     let mut y = today.year();
     for _ in 0..8 {
-        if let Some(d) = NaiveDate::from_ymd_opt(y, month, day) {
+        if let Ok(d) = Date::new(y, month, day) {
             let ok = if strict { d < today } else { d <= today };
             if ok {
                 return Some(d);
@@ -315,9 +349,9 @@ fn most_recent_past(month: u32, day: u32, today: NaiveDate, strict: bool) -> Opt
 /// `strict` is true the candidate must be *strictly* after today (the `+`
 /// direction marker pushes a tie to the next year, so `apr29+` on
 /// April 29 yields next year). Walks forward up to 8 years.
-fn next_future(month: u32, day: u32, today: NaiveDate, strict: bool) -> Option<NaiveDate> {
+fn next_future(month: i8, day: i8, today: Date, strict: bool) -> Option<Date> {
     for y in today.year()..today.year() + 8 {
-        if let Some(d) = NaiveDate::from_ymd_opt(y, month, day) {
+        if let Ok(d) = Date::new(y, month, day) {
             let ok = if strict { d > today } else { d >= today };
             if ok {
                 return Some(d);
@@ -330,6 +364,7 @@ fn next_future(month: u32, day: u32, today: NaiveDate, strict: bool) -> Option<N
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::civil::date;
 
     /// Every pre-existing case here predates the ctx parameter, when the
     /// no-marker default was "most recent past, today counts".
@@ -339,19 +374,19 @@ mod tests {
 
     #[test]
     fn most_recent_past_uses_current_year_when_already_passed() {
-        let today = NaiveDate::from_ymd_opt(2026, 5, 5).unwrap();
+        let today = date(2026, 5, 5);
         assert_eq!(
             resolve_year(4, 29, today, None, PAST),
-            Some(NaiveDate::from_ymd_opt(2026, 4, 29).unwrap())
+            Some(date(2026, 4, 29))
         );
     }
 
     #[test]
     fn most_recent_past_rolls_back_when_future_in_current_year() {
-        let today = NaiveDate::from_ymd_opt(2026, 5, 5).unwrap();
+        let today = date(2026, 5, 5);
         assert_eq!(
             resolve_year(6, 7, today, None, PAST),
-            Some(NaiveDate::from_ymd_opt(2025, 6, 7).unwrap())
+            Some(date(2025, 6, 7))
         );
     }
 
@@ -360,8 +395,8 @@ mod tests {
     /// A weekday stays the past one.
     #[test]
     fn a_yearless_date_is_the_nearest_one() {
-        let nov3 = NaiveDate::from_ymd_opt(2026, 11, 3).unwrap();
-        let ymd = |y, m, d| NaiveDate::from_ymd_opt(y, m, d);
+        let nov3 = date(2026, 11, 3);
+        let ymd = |y, m, d| Some(date(y, m, d));
         assert_eq!(resolve_year(11, 6, nov3, None, NEAREST), ymd(2026, 11, 6));
         assert_eq!(resolve_year(10, 20, nov3, None, NEAREST), ymd(2026, 10, 20));
         assert_eq!(
@@ -372,7 +407,7 @@ mod tests {
         assert_eq!(resolve_year(11, 6, nov3, None, PAST), ymd(2025, 11, 6));
         // Tuesday Nov 3: Thursday is the last one, not the coming one.
         assert_eq!(
-            resolve_weekday(Weekday::Thu, nov3, None, NEAREST),
+            resolve_weekday(Weekday::Thursday, nov3, None, NEAREST),
             ymd(2026, 10, 29).unwrap()
         );
     }
@@ -382,16 +417,15 @@ mod tests {
     /// Exactly six months either way, May 6, goes to the past.
     #[test]
     fn six_months_either_way_is_the_line() {
-        let ymd = |y, m, d| NaiveDate::from_ymd_opt(y, m, d);
-        let on = |d: Option<NaiveDate>| resolve_year(11, 6, d.unwrap(), None, NEAREST);
+        let ymd = |y, m, d| Some(date(y, m, d));
+        let on = |d: Option<Date>| resolve_year(11, 6, d.unwrap(), None, NEAREST);
         assert_eq!(on(ymd(2026, 5, 5)), ymd(2025, 11, 6));
         assert_eq!(on(ymd(2026, 5, 6)), ymd(2025, 11, 6));
         assert_eq!(on(ymd(2026, 5, 7)), ymd(2026, 11, 6));
         let nov6 = |d| {
             parse_date(
                 "nov6",
-                TimeCtx::at(ymd(2026, 5, d).unwrap().and_hms_opt(12, 0, 0).unwrap())
-                    .facing(NEAREST),
+                TimeCtx::at(ymd(2026, 5, d).unwrap().at(12, 0, 0, 0)).facing(NEAREST),
             )
         };
         assert_eq!(nov6(5).unwrap().absolute, ymd(2025, 11, 6));
@@ -399,11 +433,11 @@ mod tests {
     }
 
     /// A day six months on that does not exist (Sep 31) is the month's
-    /// last: chrono's `checked_add_months` clamps, so the 31st of a month
+    /// last: jiff's `saturating_add` of months clamps, so the 31st of a month
     /// before a short one still resolves, and on the right side.
     #[test]
     fn the_line_holds_on_a_months_last_days() {
-        let ymd = |y, m, d| NaiveDate::from_ymd_opt(y, m, d);
+        let ymd = |y, m, d| Some(date(y, m, d));
         for (today, month, day, want) in [
             (ymd(2026, 3, 31), 9, 29, ymd(2026, 9, 29)),
             (ymd(2026, 3, 31), 9, 30, ymd(2025, 9, 30)),
@@ -424,20 +458,14 @@ mod tests {
     /// space», and a table's localized month reads back (`Okt 3`).
     #[test]
     fn a_month_word_takes_a_space_and_any_language() {
-        let ctx = TimeCtx::at(
-            NaiveDate::from_ymd_opt(2026, 11, 3)
-                .unwrap()
-                .and_hms_opt(12, 0, 0)
-                .unwrap(),
-        )
-        .facing(NEAREST);
+        let ctx = TimeCtx::at(date(2026, 11, 3).at(12, 0, 0, 0)).facing(NEAREST);
         let at = |s| parse_date(s, ctx).unwrap().absolute;
         assert_eq!(at("nov 6"), at("nov6"));
-        assert_eq!(at("Nov 6"), NaiveDate::from_ymd_opt(2026, 11, 6));
-        assert_eq!(at("okt 3"), NaiveDate::from_ymd_opt(2026, 10, 3));
-        assert_eq!(at("Mär 6"), NaiveDate::from_ymd_opt(2027, 3, 6));
-        assert_eq!(at("déc. 24"), NaiveDate::from_ymd_opt(2026, 12, 24));
-        assert_eq!(at("nov 6,2027"), NaiveDate::from_ymd_opt(2027, 11, 6));
+        assert_eq!(at("Nov 6"), Some(date(2026, 11, 6)));
+        assert_eq!(at("okt 3"), Some(date(2026, 10, 3)));
+        assert_eq!(at("Mär 6"), Some(date(2027, 3, 6)));
+        assert_eq!(at("déc. 24"), Some(date(2026, 12, 24)));
+        assert_eq!(at("nov 6,2027"), Some(date(2027, 11, 6)));
         assert!(parse_date("nov  6", ctx).is_err());
         assert!(parse_date("nov", ctx).is_err());
     }
@@ -445,10 +473,10 @@ mod tests {
     #[test]
     fn most_recent_past_skips_non_leap_years_for_feb_29() {
         // Today 2026-03-01: Feb 29 doesn't exist in 2026; latest valid Feb 29 is 2024.
-        let today = NaiveDate::from_ymd_opt(2026, 3, 1).unwrap();
+        let today = date(2026, 3, 1);
         assert_eq!(
             resolve_year(2, 29, today, None, PAST),
-            Some(NaiveDate::from_ymd_opt(2024, 2, 29).unwrap())
+            Some(date(2024, 2, 29))
         );
     }
 
@@ -457,81 +485,108 @@ mod tests {
     #[test]
     fn future_direction_picks_this_year_when_upcoming() {
         // 2026-04-05: apr29 still ahead → this year.
-        let today = NaiveDate::from_ymd_opt(2026, 4, 5).unwrap();
+        let today = date(2026, 4, 5);
         assert_eq!(
             resolve_year(4, 29, today, Some(Direction::Future), PAST),
-            Some(NaiveDate::from_ymd_opt(2026, 4, 29).unwrap())
+            Some(date(2026, 4, 29))
         );
     }
 
     #[test]
     fn future_direction_picks_next_year_when_passed() {
         // 2026-05-05: apr29 already past → next year.
-        let today = NaiveDate::from_ymd_opt(2026, 5, 5).unwrap();
+        let today = date(2026, 5, 5);
         assert_eq!(
             resolve_year(4, 29, today, Some(Direction::Future), PAST),
-            Some(NaiveDate::from_ymd_opt(2027, 4, 29).unwrap())
+            Some(date(2027, 4, 29))
         );
     }
 
     #[test]
     fn future_direction_at_tie_picks_next_year() {
         // 2026-04-29: candidate equals today → push to next year.
-        let today = NaiveDate::from_ymd_opt(2026, 4, 29).unwrap();
+        let today = date(2026, 4, 29);
         assert_eq!(
             resolve_year(4, 29, today, Some(Direction::Future), PAST),
-            Some(NaiveDate::from_ymd_opt(2027, 4, 29).unwrap())
+            Some(date(2027, 4, 29))
         );
     }
 
     #[test]
     fn past_direction_picks_this_year_when_already_passed() {
         // 2026-05-05: apr29 already past → this year.
-        let today = NaiveDate::from_ymd_opt(2026, 5, 5).unwrap();
+        let today = date(2026, 5, 5);
         assert_eq!(
             resolve_year(4, 29, today, Some(Direction::Past), PAST),
-            Some(NaiveDate::from_ymd_opt(2026, 4, 29).unwrap())
+            Some(date(2026, 4, 29))
         );
     }
 
     #[test]
     fn past_direction_picks_last_year_when_upcoming() {
         // 2026-04-05: apr29 not yet → last year.
-        let today = NaiveDate::from_ymd_opt(2026, 4, 5).unwrap();
+        let today = date(2026, 4, 5);
         assert_eq!(
             resolve_year(4, 29, today, Some(Direction::Past), PAST),
-            Some(NaiveDate::from_ymd_opt(2025, 4, 29).unwrap())
+            Some(date(2025, 4, 29))
         );
     }
 
     #[test]
     fn past_direction_at_tie_picks_last_year() {
         // 2026-04-29: candidate equals today → push to last year.
-        let today = NaiveDate::from_ymd_opt(2026, 4, 29).unwrap();
+        let today = date(2026, 4, 29);
         assert_eq!(
             resolve_year(4, 29, today, Some(Direction::Past), PAST),
-            Some(NaiveDate::from_ymd_opt(2025, 4, 29).unwrap())
+            Some(date(2025, 4, 29))
         );
     }
 
     #[test]
     fn future_direction_skips_non_leap_years_for_feb_29() {
         // 2026-03-01 + apr29+: next valid Feb 29 forward is 2028.
-        let today = NaiveDate::from_ymd_opt(2026, 3, 1).unwrap();
+        let today = date(2026, 3, 1);
         assert_eq!(
             resolve_year(2, 29, today, Some(Direction::Future), PAST),
-            Some(NaiveDate::from_ymd_opt(2028, 2, 29).unwrap())
+            Some(date(2028, 2, 29))
         );
     }
 
     #[test]
     fn no_direction_at_tie_picks_today() {
         // Default behaviour (no marker): on April 29, "apr29" resolves to today.
-        let today = NaiveDate::from_ymd_opt(2026, 4, 29).unwrap();
+        let today = date(2026, 4, 29);
         assert_eq!(
             resolve_year(4, 29, today, None, PAST),
-            Some(NaiveDate::from_ymd_opt(2026, 4, 29).unwrap())
+            Some(date(2026, 4, 29))
         );
+    }
+
+    #[test]
+    fn ymd_reads_back_on_both_sides_of_year_0() {
+        for s in ["-0044-03-15", "0000-01-01", "2026-05-05", "9999-12-31"] {
+            assert_eq!(
+                ymd(parse_date(s, TimeCtx::now()).unwrap().absolute.unwrap()),
+                s
+            );
+        }
+    }
+
+    /// jiff's calendar ends where chrono's went on: a day past it is refused,
+    /// never read as its last day.
+    #[test]
+    fn a_day_past_the_calendar_is_refused() {
+        let ctx = TimeCtx::at(date(2026, 5, 5).into());
+        for days in ["+3000000", "-5000000", "+9223372036854775807"] {
+            assert!(parse_date(days, ctx).is_err(), "{days}");
+        }
+        assert_eq!(parse_date("+2900000", ctx).unwrap().days_offset, 2_900_000);
+        let eve = TimeCtx::at(date(9999, 12, 30).into());
+        assert!(
+            parse_date("+1", eve).is_ok(),
+            "the last day itself is a day"
+        );
+        assert!(parse_date("+2", eve).is_err());
     }
 
     #[test]
@@ -562,7 +617,7 @@ mod tests {
         // Regression for da-3405: `-d oct10,2022` should resolve to 2022-10-10.
         let arg = parse_date("oct10,2022", TimeCtx::now()).expect("parse oct10,2022");
         assert_eq!(arg.days_offset, 0);
-        assert_eq!(arg.absolute, NaiveDate::from_ymd_opt(2022, 10, 10));
+        assert_eq!(arg.absolute, Some(date(2022, 10, 10)));
         assert!(arg.uncertainty.is_none());
         assert!(arg.direction.is_none());
     }

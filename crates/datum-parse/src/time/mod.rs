@@ -11,7 +11,7 @@
 //! * [`chrono_compat`] — between chrono's types and jiff's, until the port ends.
 //! * [`resolve`] — the one local→UTC resolution utility (`Zone`, `Resolved`,
 //!   `ZoneTimeline`). Every wall-clock→instant conversion goes through it;
-//!   `clippy.toml` disallows the chrono calls it wraps.
+//!   `clippy.toml` disallows the jiff calls it wraps.
 //! * [`date`] — `-d` / `--date` argument parsing (`DateArg`).
 //! * [`time`] — `-t` / `--time` argument parsing (`TimeArg`).
 //! * [`dur`] — duration-argument parsing.
@@ -44,7 +44,7 @@ pub use self::builder::TimeBuilder;
 #[cfg(feature = "native")]
 pub use self::clock::{system_now, utc_now};
 pub use self::context::{DefaultDirection, TimeCtx};
-pub use self::date::{parse_date, DateArg};
+pub use self::date::{add_days, parse_date, ymd, DateArg};
 pub use self::datum_time::DatumTime;
 pub use self::dur::{
     format_human_duration, format_iso_duration, is_whole_days, parse_duration, parse_iso_duration,

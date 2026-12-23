@@ -839,11 +839,11 @@ fn clock_marks(layout: &datum_layout::dayview::DayviewLayout) -> Vec<ClockMark> 
         .filter_map(|k| Utc.timestamp_millis_opt(k * by * 1000).single())
         .filter_map(|t| {
             let local = zone.local_naive(t);
-            let s = i64::from(chrono::Timelike::num_seconds_from_midnight(&local));
+            let s = second_of_day(local);
             (s % step == 0).then(|| ClockMark {
                 ms: t.timestamp_millis(),
                 label: if s % 60 == 0 {
-                    crate::render::action::clock_label(&local)
+                    crate::render::action::clock_label(local)
                 } else {
                     format!(":{:02}", s % 60)
                 },
@@ -852,8 +852,13 @@ fn clock_marks(layout: &datum_layout::dayview::DayviewLayout) -> Vec<ClockMark> 
         .collect()
 }
 
+/// How far into its day a wall clock reads, in seconds.
+fn second_of_day(t: jiff::civil::DateTime) -> i64 {
+    t.duration_since(t.start_of_day()).as_secs()
+}
+
 pub(crate) fn format_local_hh_mm(t: DateTime<Utc>) -> String {
-    crate::render::action::clock_label(&Zone::host().local_naive(t))
+    crate::render::action::clock_label(Zone::host().local_naive(t))
 }
 
 /// The clock over the now strip, `HH:MM:SS` on the host's (da-un684).
@@ -861,8 +866,8 @@ fn format_local_hh_mm_ss(t: DateTime<Utc>) -> String {
     let local = Zone::host().local_naive(t);
     format!(
         "{}:{:02}",
-        crate::render::action::clock_label(&local),
-        chrono::Timelike::second(&local)
+        crate::render::action::clock_label(local),
+        local.second()
     )
 }
 
@@ -966,10 +971,7 @@ mod tests {
             .filter(|ms| *ms >= day.start_ms)
             .filter(|ms| {
                 let t = Utc.timestamp_millis_opt(*ms).single().unwrap();
-                i64::from(chrono::Timelike::num_seconds_from_midnight(
-                    &zone.local_naive(t),
-                )) % step
-                    == 0
+                second_of_day(zone.local_naive(t)) % step == 0
             })
             .collect();
         let got: Vec<i64> = clock_marks(&layout).iter().map(|m| m.ms).collect();
@@ -1019,8 +1021,8 @@ mod tests {
             ("2026-03-16T02:57:00", "02:57"),
             ("2026-03-16T14:04:00", "14:04"),
         ] {
-            let naive = reading.parse::<chrono::NaiveDateTime>().unwrap();
-            assert_eq!(crate::render::action::clock_label(&naive), want);
+            let naive = reading.parse::<jiff::civil::DateTime>().unwrap();
+            assert_eq!(crate::render::action::clock_label(naive), want);
         }
         // And the host-zone wrapper keeps that shape, whatever `TZ` says.
         let s = format_local_hh_mm("2026-03-16T02:57:00Z".parse::<DateTime<Utc>>().unwrap());

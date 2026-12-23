@@ -47,10 +47,7 @@ fn disagreement(a: &TimeArgs, reference: &DatumTime) -> Option<String> {
             // offset may be it (da-kvosn).
             let zone = Zone::of(t).unwrap();
             let (at, uncertainty) = if built.only_date {
-                let midnight = zone
-                    .local_naive(t.utc())
-                    .date()
-                    .and_time(Default::default());
+                let midnight = zone.local_naive(t.utc()).start_of_day();
                 (zone.resolve(midnight).for_boundary(), Some("P1D".into()))
             } else {
                 (t.utc(), built.uncertainty.as_ref().and_then(|u| u.to_iso()))
@@ -190,7 +187,7 @@ fn berlin(now: &str, flags: &[&str]) -> String {
     match a.build(&reference) {
         Ok(built) => format!(
             "{}{}",
-            built.time.unwrap().local_time().naive_local(),
+            built.time.unwrap().civil().strftime("%F %T"),
             if built.only_date { " date" } else { "" }
         ),
         Err(e) => e.to_string(),

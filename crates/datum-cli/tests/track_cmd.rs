@@ -412,7 +412,8 @@ fn a_bad_name_is_tracked_and_ignored_but_not_changed() {
 /// `setup` takes none either.
 #[test]
 fn track_and_ignore_take_the_time_flags_of_a_log() {
-    use chrono::{Duration, NaiveTime};
+    use chrono::Duration;
+    use datum_parse::time::chrono_compat::civil;
 
     let db = fresh_db();
     let _clock = set_time("2026-01-15T12:00:00Z");
@@ -426,9 +427,8 @@ fn track_and_ignore_take_the_time_flags_of_a_log() {
     run_cli(&["ignore", "coffee", "-y"], &db).unwrap();
     run_cli(&["track", "coffee", "--verb", "occur", "-t", "09:00"], &db).unwrap();
     let tracked = row(TRACKED_STATE_VALUE);
-    let today = now.with_timezone(tracked.offset()).date_naive();
-    assert_eq!(tracked.date_naive(), today);
-    assert_eq!(tracked.time(), NaiveTime::from_hms_opt(9, 0, 0).unwrap());
+    let today = civil(&now.with_timezone(tracked.offset())).date();
+    assert_eq!(civil(&tracked), today.at(9, 0, 0, 0));
 
     let ignored = row(IGNORED_STATE_VALUE);
     assert_eq!(ignored, now - Duration::days(1));

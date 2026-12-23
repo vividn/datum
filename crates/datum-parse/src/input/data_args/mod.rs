@@ -1547,12 +1547,9 @@ mod tests {
     // ── suffix coercion with relative offsets (da-l9ie) ──────────────────
 
     /// An entry time in UTC, so its wall clock is the instant.
-    fn base_at(year: i32, month: u32, day: u32, hour: u32, min: u32) -> DatumTime {
-        let naive = chrono::NaiveDate::from_ymd_opt(year, month, day)
-            .unwrap()
-            .and_hms_opt(hour, min, 0)
-            .unwrap();
-        DatumTime::from_utc_and_tz(naive.and_utc(), "UTC").unwrap()
+    fn base_at(year: i16, month: i8, day: i8, hour: i8, min: i8) -> DatumTime {
+        let naive = jiff::civil::date(year, month, day).at(hour, min, 0, 0);
+        DatumTime::from_utc_and_tz(crate::time::chrono_compat::read_as_utc(naive), "UTC").unwrap()
     }
 
     /// A `*_time` value as v2 stores it, for an instant in UTC.
@@ -1764,18 +1761,18 @@ mod tests {
     fn weekday_without_base_local_falls_back_to_the_wall_clock() {
         // With no entry anchor the wall clock stands in — the same
         // fallback the year-less compact form (`apr29`) already used.
-        use chrono::{Datelike, Weekday};
+        use jiff::civil::Weekday;
         let mut a = args();
         a.data = vec!["finish_time=friday".into()];
         let out = run(a);
         let day = DatumTime::from_v2_json(&out["finish_time"])
             .expect("resolved to an instant")
-            .local_time()
-            .date_naive();
-        assert_eq!(day.weekday(), Weekday::Fri);
-        let today = crate::time::DatumTime::now().local_time().date_naive();
+            .civil()
+            .date();
+        assert_eq!(day.weekday(), Weekday::Friday);
+        let today = crate::time::DatumTime::now().civil().date();
         assert!(
-            (day - today).num_days().abs() <= 3,
+            (day - today).get_days().abs() <= 3,
             "nearest Friday is within half a week (today={today} got={day})"
         );
     }

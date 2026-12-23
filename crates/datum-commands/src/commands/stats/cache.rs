@@ -14,6 +14,7 @@
 
 use datum_core::db::{CachedDay, CachedState, Dirty, Refill};
 use datum_core::migrations::CURRENT_SCHEMA_VERSION;
+use datum_parse::time::chrono_compat::{civil, read_as_utc};
 use datum_parse::Dur;
 
 use super::*;
@@ -26,15 +27,15 @@ const VERSION: u32 = 3;
 pub(super) struct Cache<'a> {
     db: &'a Db,
     /// Today in the database's zone: the first day never cached.
-    today: NaiveDate,
+    today: Date,
     /// The database's zones, exact from a few days back to now.
     zones: ZoneTimeline,
     /// The first day each field's writes not accounted for reach (`None`:
     /// all of them), as of opening.
-    dirty: BTreeMap<String, Option<NaiveDate>>,
+    dirty: BTreeMap<String, Option<Date>>,
     /// The first day a zone change reaches in every field, when one is
     /// not accounted for yet: folded into the next refill.
-    zone: Option<Option<NaiveDate>>,
+    zone: Option<Option<Date>>,
 }
 
 impl<'a> Cache<'a> {
@@ -98,7 +99,7 @@ impl<'a> Cache<'a> {
                 tally.add(&load_timeline(field, self.db, start, lo)?, start, lo);
             }
         }
-        let day = |d: NaiveDate| d.to_string();
+        let day = |d: Date| d.to_string();
         let (states, span) =
             self.db
                 .stats_cache_sum(field, first.map(day).as_deref(), &day(last))?;
@@ -139,7 +140,7 @@ impl<'a> Cache<'a> {
     /// read of its timeline, cut at each midnight. Writes nothing when those
     /// days are cached and no write reached them: a write today leaves the
     /// cache as it is.
-    fn fill(&self, field: &str, want: Option<NaiveDate>) -> Result<()> {
+    fn fill(&self, field: &str, want: Option<Date>) -> Result<()> {
         let held = self.db.stats_cache_through(field)?;
         let reached = self.dirty.get(field).copied().into_iter().chain(self.zone);
         if plan(held, reached, want, self.today).is_none() {
@@ -155,8 +156,7 @@ impl<'a> Cache<'a> {
                 let Some((from, lo)) = plan(held, reached, want, self.today) else {
                     return Ok(None);
                 };
-                let since =
-                    from.map(|d| d.and_time(chrono::NaiveTime::MIN).and_utc() - Duration::days(4));
+                let since = from.map(|d| read_as_utc(d.into()) - Duration::days(4));
                 let zones = self.db.zone_timeline(Zone::host(), since)?;
                 let until = midnight(&zones, self.today);
                 let timeline =
@@ -170,8 +170,10 @@ impl<'a> Cache<'a> {
                 let Some(first) = from.or(begins.map(|t| local_date_at(&zones, t))) else {
                     return Ok(None);
                 };
-                let dates: Vec<NaiveDate> =
-                    first.iter_days().take_while(|d| *d < self.today).collect();
+                let dates: Vec<Date> = first
+                    .series(1.day())
+                    .take_while(|d| *d < self.today)
+                    .collect();
                 if dates.is_empty() {
                     return Ok(None);
                 }
@@ -181,7 +183,7 @@ impl<'a> Cache<'a> {
                 let days = (dates.iter().zip(cut(&timeline, &edges)))
                     .map(|(d, t)| cached_day(d.to_string(), t))
                     .collect();
-                let day = |d: Option<NaiveDate>| d.map(|d| d.to_string());
+                let day = |d: Option<Date>| d.map(|d| d.to_string());
                 Ok(Some(Refill {
                     zone: zone.map(|d| day(d).unwrap_or_default()),
                     // Replacing from `lo` itself is the whole field anew.
@@ -195,13 +197,13 @@ impl<'a> Cache<'a> {
 }
 
 /// The first whole day at or after `start` (`None`: the field's first).
-fn first_day(start: Option<DateTime<Utc>>, zones: &ZoneTimeline) -> Result<Option<NaiveDate>> {
+fn first_day(start: Option<DateTime<Utc>>, zones: &ZoneTimeline) -> Result<Option<Date>> {
     let Some(start) = start else {
         return Ok(None);
     };
     let d = local_date_at(zones, start);
     Ok(Some(match midnight(zones, d) < start {
-        true => d.succ_opt().context("date overflow")?,
+        true => add_days(d, 1),
         false => d,
     }))
 }
@@ -214,17 +216,17 @@ fn first_day(start: Option<DateTime<Utc>>, zones: &ZoneTimeline) -> Result<Optio
 /// from `want`.
 fn plan(
     held: Option<(String, String)>,
-    reached: impl Iterator<Item = Option<NaiveDate>>,
-    want: Option<NaiveDate>,
-    today: NaiveDate,
-) -> Option<(Option<NaiveDate>, Option<NaiveDate>)> {
+    reached: impl Iterator<Item = Option<Date>>,
+    want: Option<Date>,
+    today: Date,
+) -> Option<(Option<Date>, Option<Date>)> {
     let anew = Some((want, want));
     let Some((lo, day)) = held else {
         return anew;
     };
-    let lo = lo.parse::<NaiveDate>().ok();
+    let lo = lo.parse::<Date>().ok();
     // A write that reached the field's first day leaves nothing cached.
-    let Some(hi) = reached.fold(day.parse::<NaiveDate>().ok(), earlier) else {
+    let Some(hi) = reached.fold(day.parse::<Date>().ok(), earlier) else {
         return anew;
     };
     let reaches = lo.is_none_or(|lo| want.is_some_and(|w| lo <= w));
@@ -236,16 +238,19 @@ fn plan(
 }
 
 /// The earlier of two first days, where `None` is the field's first.
-fn earlier(a: Option<NaiveDate>, b: Option<NaiveDate>) -> Option<NaiveDate> {
+fn earlier(a: Option<Date>, b: Option<Date>) -> Option<Date> {
     a.zip(b).map(|(a, b)| a.min(b))
 }
 
 /// The first day a write not accounted for can have changed: a zone
 /// change's (field `''`), in any field, is two days before its UTC date — a
 /// local midnight is never further — and a field's own is [`dirty_day`].
-fn reach(zones: &ZoneTimeline, (field, dur, at): &Dirty) -> Option<NaiveDate> {
+fn reach(zones: &ZoneTimeline, (field, dur, at): &Dirty) -> Option<Date> {
     match field.is_empty() {
-        true => Some(at.parse::<DateTime<Utc>>().ok()?.date_naive() - Duration::days(2)),
+        true => Some(add_days(
+            civil(&at.parse::<DateTime<Utc>>().ok()?).date(),
+            -2,
+        )),
         false => dirty_day(zones, dur, at),
     }
 }
@@ -263,7 +268,7 @@ fn reach(zones: &ZoneTimeline, (field, dur, at): &Dirty) -> Option<NaiveDate> {
 /// would cut a recent day by the new zone; the zone change's own row
 /// ([`reach`], two days back) covers that day, which holds only while this
 /// window is no wider than that margin.
-fn dirty_day(zones: &ZoneTimeline, dur: &str, at: &str) -> Option<NaiveDate> {
+fn dirty_day(zones: &ZoneTimeline, dur: &str, at: &str) -> Option<Date> {
     let at = at.parse::<DateTime<Utc>>().ok()?;
     let secs = Dur::parse(dur).and_then(|d| d.as_seconds()).unwrap_or(0);
     // Whole days may be a full day's, counted by a calendar the mark says no
@@ -274,7 +279,7 @@ fn dirty_day(zones: &ZoneTimeline, dur: &str, at: &str) -> Option<NaiveDate> {
         .checked_sub_signed(Duration::days(more))?;
     match edge >= DatumTime::now().utc() - Duration::days(2) {
         true => Some(local_date_at(zones, edge)),
-        false => edge.date_naive().pred_opt(),
+        false => civil(&edge).date().yesterday().ok(),
     }
 }
 
@@ -318,13 +323,13 @@ pub fn check_sample(
     let cache = Cache::new(db)?;
     let mut differ = Vec::new();
     for (field, day) in sample {
-        let date: NaiveDate = day.parse().context("stats cache: bad day")?;
+        let date: Date = day.parse().context("stats cache: bad day")?;
         // A day a write has reached since is filled again first.
         cache.fill(&field, Some(date))?;
-        let next = date.succ_opt().context("date overflow")?;
+        let next = add_days(date, 1);
         // The day's zones, to three days after it: not on to now (da-l8240).
-        let since = date.and_time(chrono::NaiveTime::MIN).and_utc() - Duration::days(4);
-        let until = next.and_time(chrono::NaiveTime::MIN).and_utc() + Duration::days(3);
+        let since = read_as_utc(date.into()) - Duration::days(4);
+        let until = read_as_utc(next.into()) + Duration::days(3);
         let zones = db.zone_timeline_between(Zone::host(), Some(since), Some(until))?;
         let edges = [midnight(&zones, date), midnight(&zones, next)];
         let timeline = load_timeline(&field, db, Some(edges[0]), edges[1])?;
@@ -378,12 +383,10 @@ fn near(
         };
         // A duration past the calendar reaches the field's first day.
         let edge = at.checked_sub_signed((*dur).max(Duration::zero()));
-        let edge = edge.map_or(NaiveDate::MIN, |e| e.date_naive());
-        let day = |d: NaiveDate, by: i64| {
-            (d.checked_add_signed(Duration::days(by)).unwrap_or(d)).to_string()
-        };
+        let edge = edge.map_or(Date::MIN, |e| civil(&e).date());
+        let day = |d, by| add_days(d, by).to_string();
         let edge_to = day(edge, 1);
-        for d in db.stats_cache_days(field, &day(edge, -1), &day(at.date_naive(), 1))? {
+        for d in db.stats_cache_days(field, &day(edge, -1), &day(civil(&at).date(), 1))? {
             match d <= edge_to {
                 true => edges.insert((field.clone(), d)),
                 false => rest.insert((field.clone(), d)),
@@ -480,12 +483,11 @@ mod tests {
 
     #[test]
     fn plan_tops_up_what_reaches_back_and_reads_anew_what_does_not() {
-        let d = |s: &str| s.parse::<NaiveDate>().ok();
+        let d = |s: &str| s.parse::<Date>().ok();
         let held = |lo: &str, day: &str| Some((lo.to_string(), day.to_string()));
         let today = d("2026-06-15").unwrap();
-        let plan = |held, reached: Vec<Option<NaiveDate>>, want| {
-            plan(held, reached.into_iter(), want, today)
-        };
+        let plan =
+            |held, reached: Vec<Option<Date>>, want| plan(held, reached.into_iter(), want, today);
         let june = d("2026-06-01");
         // Nothing cached yet: read from what is wanted.
         assert_eq!(plan(None, vec![], june), Some((june, june)));
@@ -526,7 +528,7 @@ mod tests {
         assert_eq!(dirty_day(&zones, "PT2600000000H", at), None);
         assert_eq!(
             dirty_day(&zones, "PT2H", at),
-            "2000-06-14".parse::<NaiveDate>().ok()
+            "2000-06-14".parse::<Date>().ok()
         );
     }
 }

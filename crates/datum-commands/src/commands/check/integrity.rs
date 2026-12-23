@@ -375,7 +375,7 @@ fn collect_repeated_state_live(
     let clock = |t: chrono::DateTime<chrono::Utc>| {
         datum_core::time::Zone::host()
             .local_naive(t)
-            .format("%Y-%m-%d %H:%M")
+            .strftime("%Y-%m-%d %H:%M")
             .to_string()
     };
     let issue = |repeats: Vec<Repeat>, category, message: &dyn Fn(usize) -> String| {

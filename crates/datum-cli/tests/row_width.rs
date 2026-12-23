@@ -154,10 +154,8 @@ fn a_kit_command_fits_its_view() {
     let today: serde_json::Value = serde_json::from_str(&today).unwrap();
     let today = today["next_date"].as_str().unwrap();
     // This year's date is its month and day (da-9rda8), whole.
-    let today = chrono::NaiveDate::parse_from_str(today, "%Y-%m-%d")
-        .unwrap()
-        .format("%b %-d")
-        .to_string();
+    let today: jiff::civil::Date = today.parse().unwrap();
+    let today = today.strftime("%b %-d").to_string();
     fits(&dir, &["chorelist"], &[&today]);
 }
 

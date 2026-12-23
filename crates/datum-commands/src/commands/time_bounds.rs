@@ -8,10 +8,11 @@
 //! Routing them here means every future addition to the shared time
 //! vocabulary reaches all four surfaces for free.
 
-use anyhow::{anyhow, Context, Result};
-use chrono::{DateTime, NaiveDate, Utc};
+use anyhow::{anyhow, Result};
+use chrono::{DateTime, Utc};
+use datum_parse::time::{add_days, TimeCtx, Zone};
 use datum_parse::time::{parse_date, parse_duration, parse_time, DatumTime, TimeBuilder};
-use datum_parse::time::{TimeCtx, Zone};
+use jiff::civil::Date;
 
 /// Which flag a bound is being parsed for. It names itself in the error,
 /// and it decides where a date-only input lands — a bare `2026-06-01`
@@ -100,7 +101,7 @@ fn parse_bound(s: &str, edge: Edge) -> Result<DateTime<Utc>> {
         }
     }
     if let Some(date) = bound_date(s) {
-        return day_edge(date, edge);
+        return Ok(day_edge(date, edge));
     }
     let arg =
         parse_time(s, TimeCtx::now()).map_err(|e| anyhow!("invalid {} '{s}': {e}", edge.flag()))?;
@@ -109,7 +110,7 @@ fn parse_bound(s: &str, edge: Edge) -> Result<DateTime<Utc>> {
 
 /// The calendar date a bound names, when it names one: tier 2 of
 /// [`parse_bound`]. `stats` reads it in the database's zones (da-9hori).
-pub(crate) fn bound_date(s: &str) -> Option<NaiveDate> {
+pub(crate) fn bound_date(s: &str) -> Option<Date> {
     if !s.starts_with(['+', '-']) && parse_duration(s).is_ok() {
         return None;
     }
@@ -117,20 +118,19 @@ pub(crate) fn bound_date(s: &str) -> Option<NaiveDate> {
 }
 
 /// The local-midnight instant that opens or closes `date`.
-fn day_edge(date: NaiveDate, edge: Edge) -> Result<DateTime<Utc>> {
+fn day_edge(date: Date, edge: Edge) -> DateTime<Utc> {
     let date = if edge.closes_the_day() {
-        date.succ_opt().context("date overflow")?
+        add_days(date, 1)
     } else {
         date
     };
-    let naive = date.and_hms_opt(0, 0, 0).unwrap();
     // da-ztae: the one sanctioned local→UTC conversion. `for_boundary` picks
     // the FIRST of an ambiguous pair and clamps a nonexistent instant to the
     // transition, so consecutive day edges always abut — no interval skipped,
     // none double-counted. That is precisely what a range boundary wants, and
     // it replaces the hand-rolled `Local.from_local_datetime(..).single()` the
     // disallowed-methods lint now forbids.
-    Ok(Zone::host().resolve(naive).for_boundary())
+    Zone::host().resolve(date.into()).for_boundary()
 }
 
 #[cfg(test)]
@@ -138,6 +138,7 @@ mod tests {
     use super::*;
     use chrono::Duration;
     use datum_parse::time::utc_now;
+    use jiff::civil::{date, time};
 
     /// Assert `actual` is within a second of `expected` — the bounds that
     /// resolve against "now" are re-read from the clock inside the parser.
@@ -146,8 +147,8 @@ mod tests {
         assert!(skew < 1000, "expected ~{expected}, got {actual}");
     }
 
-    fn local_midnight(y: i32, m: u32, d: u32) -> DateTime<Utc> {
-        day_edge(NaiveDate::from_ymd_opt(y, m, d).unwrap(), Edge::Since).unwrap()
+    fn local_midnight(y: i16, m: i8, d: i8) -> DateTime<Utc> {
+        day_edge(date(y, m, d), Edge::Since)
     }
 
     // ── tier 1: the duration dialect keeps the ambiguous numeric forms ──
@@ -189,7 +190,7 @@ mod tests {
         assert_eq!(parse_until("dec1").unwrap(), local_midnight(2025, 12, 2));
         assert_eq!(parse_after("nov6").unwrap(), local_midnight(2025, 11, 6));
         assert_eq!(parse_before("nov6").unwrap(), local_midnight(2025, 11, 6));
-        assert_eq!(bound_date("dec1"), NaiveDate::from_ymd_opt(2025, 12, 1));
+        assert_eq!(bound_date("dec1"), Some(date(2025, 12, 1)));
     }
 
     #[test]
@@ -253,7 +254,7 @@ mod tests {
 
     #[test]
     fn clock_time_lands_on_today() {
-        let today = || DatumTime::now().local_time().date_naive();
+        let today = || DatumTime::now().civil().date();
         let before = today();
         let got = Zone::host().local_naive(parse_since("9:15am").unwrap());
         // Bracket the call: reading the date only afterwards makes this flake
@@ -263,10 +264,7 @@ mod tests {
             "{} matched neither side of the midnight boundary",
             got.date(),
         );
-        assert_eq!(
-            got.time(),
-            chrono::NaiveTime::from_hms_opt(9, 15, 0).unwrap()
-        );
+        assert_eq!(got.time(), time(9, 15, 0, 0));
     }
 
     // ── failure ────────────────────────────────────────────────────────

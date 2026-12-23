@@ -647,8 +647,8 @@ fn the_chain_list_goes_to_both_relays_and_either_one_serves() {
         assert!(out.status.success(), "{ours}, {n0}: {err}");
         let said = json(&String::from_utf8(out.stdout).unwrap())["renew"].clone();
         let at = said.as_str().unwrap().split("lapses ").nth(1).unwrap()[..10].to_string();
-        let at = chrono::NaiveDate::parse_from_str(&at, "%Y-%m-%d").unwrap();
-        (at - utc_now().date_naive()).num_days()
+        let at: jiff::civil::Date = at.parse().unwrap();
+        (at - datum_parse::time::chrono_compat::civil(&utc_now()).date()).get_days()
     };
     let keys = account_keys(&[7; 32]);
     // A list of `chain` signed at `at`, as another device of the account's.

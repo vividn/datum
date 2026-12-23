@@ -24,6 +24,7 @@ use datum_core::{
 };
 use datum_parse::entry_id::DATE_ONLY_PRECISION;
 use datum_parse::time::utc_now;
+use jiff::civil::Date;
 use serde_json::Value as JsonValue;
 
 use crate::{
@@ -786,7 +787,7 @@ fn v2_meta_time(meta: &JsonValue, key: &str) -> Result<Option<DatumTime>, String
 /// createTime (UTC without one), so the calendar date stays v2's (da-dvyga).
 /// An older doc states an offset as `o` (see [`v2_occur_block`]), which wins.
 fn v2_date_only(occur: &JsonValue, create: Option<&DatumTime>) -> Option<DatumTime> {
-    let date: chrono::NaiveDate = occur.get("utc")?.as_str()?.parse().ok()?;
+    let date = Date::strptime("%Y-%m-%d", occur.get("utc")?.as_str()?).ok()?;
     // A zone name that does not parse leaves the offset, still known.
     let (mut zone, mut timezone) = match create {
         Some(t) => match Zone::of(t) {
@@ -795,7 +796,7 @@ fn v2_date_only(occur: &JsonValue, create: Option<&DatumTime>) -> Option<DatumTi
         },
         None => (Zone::Fixed(chrono::FixedOffset::east_opt(0)?), None),
     };
-    let midnight = date.and_hms_opt(0, 0, 0)?;
+    let midnight = date.into();
     // An offset the doc states for this time wins over createTime's zone,
     // which keeps its name where the two agree.
     if let Some(stated) = occur["o"]

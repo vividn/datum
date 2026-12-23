@@ -1,12 +1,11 @@
 //! `TimeBuilder` — compose stacked flags into a final `DatumTime`.
 
-use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime, NaiveTime, Utc};
-
-use jiff::SignedDuration;
+use chrono::{DateTime, Duration, FixedOffset, Utc};
+use jiff::{civil, SignedDuration};
 
 use crate::error::{ParseError, Result};
 use crate::time::chrono_compat::duration;
-use crate::time::date::DateArg;
+use crate::time::date::{add_days, DateArg};
 use crate::time::datum_time::DatumTime;
 use crate::time::dur::quick_uncertainty_for_count;
 use crate::time::resolve::{Resolved, Zone};
@@ -27,8 +26,8 @@ pub struct TimeBuilder {
     /// `Duration` rather than folded into `minutes_back` so decimal and
     /// unit offsets (`-3.5`, `+10m`, `-1.5h`) keep second precision.
     pub time_offset: SignedDuration,
-    pub date_override: Option<chrono::NaiveDate>,
-    pub time_override: Option<NaiveTime>,
+    pub date_override: Option<civil::Date>,
+    pub time_override: Option<civil::Time>,
     /// ISO-8601 datetime with explicit zone (`...Z` / `...+02:00`) — a
     /// fully-resolved instant. Replaces "now" as the build base, and its
     /// offset is the entry's zone unless `self.timezone` (`-z`) names one.
@@ -36,7 +35,7 @@ pub struct TimeBuilder {
     /// ISO-8601 datetime without zone suffix (`2024-03-16T15:30:00`).
     /// Interpreted as local-in-the-effective-zone (`self.timezone` or
     /// host local) when [`build`](Self::build) resolves it.
-    pub iso_naive_override: Option<NaiveDateTime>,
+    pub iso_naive_override: Option<civil::DateTime>,
     /// Implicit uncertainty produced by `-q*` stacks (None when no `-q`
     /// given). Overridden by any explicit `±N` attached to a `-d`/`-t` arg.
     pub quick_uncertainty: Option<Uncertainty>,
@@ -353,7 +352,7 @@ impl TimeBuilder {
             .iso_naive_override
             .unwrap_or_else(|| zone.local_naive(utc));
         // The instant `wall` reads as: `utc` itself until `wall` has moved.
-        let read = |wall: NaiveDateTime, utc: DateTime<Utc>| {
+        let read = |wall: civil::DateTime, utc: DateTime<Utc>| {
             if wall == zone.local_naive(utc) {
                 utc
             } else {
@@ -366,10 +365,11 @@ impl TimeBuilder {
 
         if let Some(time) = self.time_override {
             let from = wall;
-            wall = from.date().and_time(time);
+            wall = from.date().to_datetime(time);
+            let day = SignedDuration::from_hours(24);
             match self.time_direction {
-                Some(Direction::Future) if wall <= from => wall += Duration::days(1),
-                Some(Direction::Past) if wall >= from => wall -= Duration::days(1),
+                Some(Direction::Future) if wall <= from => wall = wall.saturating_add(day),
+                Some(Direction::Past) if wall >= from => wall = wall.saturating_sub(day),
                 _ => {}
             }
         }
@@ -383,8 +383,8 @@ impl TimeBuilder {
 
         // `-d` and `-y` are calendar days: the same wall clock on that day,
         // not 24 h of elapsed time (da-yxc71).
-        let day = self.date_override.unwrap_or(wall.date()) - Duration::days(self.days_back);
-        let utc = read(day.and_time(wall.time()), utc);
+        let day = add_days(self.date_override.unwrap_or(wall.date()), -self.days_back);
+        let utc = read(day.to_datetime(wall.time()), utc);
 
         // A fixed offset is not a zone: the offset is all there is, and a
         // name beside it (`UTC+2`) would only say it twice (da-kvosn).
@@ -414,11 +414,7 @@ fn strip_to_start_of_day(dt: DatumTime) -> DatumTime {
     // no transitions — `Zone::of` yields that, so midnight resolves either way.
     let zone = Zone::of(&dt)
         .expect("strip_to_start_of_day: DatumTime.timezone must be a validated IANA name");
-    let midnight = zone
-        .local_naive(dt.utc())
-        .date()
-        .and_hms_opt(0, 0, 0)
-        .expect("00:00:00 is always a valid time");
+    let midnight = zone.local_naive(dt.utc()).start_of_day();
     let utc = zone.resolve(midnight).for_boundary();
     DatumTime::from_stored(
         utc,
@@ -434,7 +430,8 @@ mod tests {
     use crate::time::date::DateArg;
     use crate::time::time::TimeArg;
     use crate::time::utc_now;
-    use chrono::{FixedOffset, NaiveDate, NaiveTime};
+    use chrono::FixedOffset;
+    use jiff::civil::{date, time};
 
     /// The ISO form a date-only entry lands on `DatumTime::uncertainty`.
     fn p1d() -> Option<String> {
@@ -469,7 +466,7 @@ mod tests {
         let local = Zone::named("America/Chicago")
             .unwrap()
             .local_naive(dt.utc());
-        assert_eq!(local.time(), NaiveTime::from_hms_opt(0, 0, 0).unwrap());
+        assert_eq!(local.time(), time(0, 0, 0, 0));
         assert_eq!(dt.timezone(), Some("America/Chicago"));
     }
 
@@ -480,7 +477,7 @@ mod tests {
             .with_timezone(Some("America/Chicago".into()))
             .with_date_arg(DateArg {
                 days_offset: 0,
-                absolute: Some(NaiveDate::from_ymd_opt(2024, 3, 16).unwrap()),
+                absolute: Some(date(2024, 3, 16)),
                 uncertainty: None,
                 direction: None,
             });
@@ -489,8 +486,8 @@ mod tests {
         let local = Zone::named("America/Chicago")
             .unwrap()
             .local_naive(dt.utc());
-        assert_eq!(local.time(), NaiveTime::from_hms_opt(0, 0, 0).unwrap());
-        assert_eq!(local.date(), NaiveDate::from_ymd_opt(2024, 3, 16).unwrap());
+        assert_eq!(local.time(), time(0, 0, 0, 0));
+        assert_eq!(local.date(), date(2024, 3, 16));
     }
 
     /// `-y` (yesterday) alone is also a date-only event. Uses an implicit
@@ -507,7 +504,7 @@ mod tests {
         let local = Zone::named("America/Chicago")
             .unwrap()
             .local_naive(dt.utc());
-        assert_eq!(local.time(), NaiveTime::from_hms_opt(0, 0, 0).unwrap());
+        assert_eq!(local.time(), time(0, 0, 0, 0));
     }
 
     /// `--full-day` overrides any explicit clock input — the time is still
@@ -518,12 +515,12 @@ mod tests {
             .with_timezone(Some("America/Chicago".into()))
             .with_date_arg(DateArg {
                 days_offset: 0,
-                absolute: Some(NaiveDate::from_ymd_opt(2024, 3, 16).unwrap()),
+                absolute: Some(date(2024, 3, 16)),
                 uncertainty: None,
                 direction: None,
             })
             .with_time_arg(TimeArg {
-                absolute: Some(NaiveTime::from_hms_opt(5, 0, 0).unwrap()),
+                absolute: Some(time(5, 0, 0, 0)),
                 iso_instant: None,
                 iso_naive: None,
                 date: None,
@@ -538,8 +535,8 @@ mod tests {
         let local = Zone::named("America/Chicago")
             .unwrap()
             .local_naive(dt.utc());
-        assert_eq!(local.time(), NaiveTime::from_hms_opt(0, 0, 0).unwrap());
-        assert_eq!(local.date(), NaiveDate::from_ymd_opt(2024, 3, 16).unwrap());
+        assert_eq!(local.time(), time(0, 0, 0, 0));
+        assert_eq!(local.date(), date(2024, 3, 16));
     }
 
     /// A fall-back-hour ISO-naive wall clock (`01:30` exists twice on
@@ -554,12 +551,7 @@ mod tests {
             .with_time_arg(TimeArg {
                 absolute: None,
                 iso_instant: None,
-                iso_naive: Some(
-                    NaiveDate::from_ymd_opt(2024, 11, 3)
-                        .unwrap()
-                        .and_hms_opt(1, 30, 0)
-                        .unwrap(),
-                ),
+                iso_naive: Some(date(2024, 11, 3).at(1, 30, 0, 0)),
                 date: None,
                 offset: None,
                 uncertainty: None,
@@ -570,11 +562,7 @@ mod tests {
         assert_eq!(dt.offset_minutes(), -240);
         assert_eq!(
             dt.utc(),
-            NaiveDate::from_ymd_opt(2024, 11, 3)
-                .unwrap()
-                .and_hms_opt(5, 30, 0)
-                .unwrap()
-                .and_utc()
+            "2024-11-03T05:30:00Z".parse::<DateTime<Utc>>().unwrap()
         );
         assert_eq!(dt.timezone(), Some("America/New_York"));
     }
@@ -592,12 +580,7 @@ mod tests {
         .with_time_arg(TimeArg {
             absolute: None,
             iso_instant: None,
-            iso_naive: Some(
-                NaiveDate::from_ymd_opt(2024, 11, 3)
-                    .unwrap()
-                    .and_hms_opt(1, 30, 0)
-                    .unwrap(),
-            ),
+            iso_naive: Some(date(2024, 11, 3).at(1, 30, 0, 0)),
             date: None,
             offset: None,
             uncertainty: None,
@@ -607,11 +590,7 @@ mod tests {
         assert_eq!(dt.offset_minutes(), -300);
         assert_eq!(
             dt.utc(),
-            NaiveDate::from_ymd_opt(2024, 11, 3)
-                .unwrap()
-                .and_hms_opt(6, 30, 0)
-                .unwrap()
-                .and_utc()
+            "2024-11-03T06:30:00Z".parse::<DateTime<Utc>>().unwrap()
         );
         assert_eq!(dt.timezone(), Some("America/New_York"));
     }
@@ -629,12 +608,7 @@ mod tests {
         let b = TimeBuilder::now().with_time_arg(TimeArg {
             absolute: None,
             iso_instant: None,
-            iso_naive: Some(
-                NaiveDate::from_ymd_opt(2024, 11, 3)
-                    .unwrap()
-                    .and_hms_opt(1, 30, 0)
-                    .unwrap(),
-            ),
+            iso_naive: Some(date(2024, 11, 3).at(1, 30, 0, 0)),
             date: None,
             offset: None,
             uncertainty: None,
@@ -644,11 +618,7 @@ mod tests {
         assert_eq!(dt.offset_minutes(), -240);
         assert_eq!(
             dt.utc(),
-            NaiveDate::from_ymd_opt(2024, 11, 3)
-                .unwrap()
-                .and_hms_opt(5, 30, 0)
-                .unwrap()
-                .and_utc()
+            "2024-11-03T05:30:00Z".parse::<DateTime<Utc>>().unwrap()
         );
         assert_eq!(dt.timezone(), Some("America/New_York"));
     }
@@ -661,12 +631,12 @@ mod tests {
             .with_timezone(Some("America/Chicago".into()))
             .with_date_arg(DateArg {
                 days_offset: 0,
-                absolute: Some(NaiveDate::from_ymd_opt(2024, 3, 16).unwrap()),
+                absolute: Some(date(2024, 3, 16)),
                 uncertainty: None,
                 direction: None,
             })
             .with_time_arg(TimeArg {
-                absolute: Some(NaiveTime::from_hms_opt(14, 37, 0).unwrap()),
+                absolute: Some(time(14, 37, 0, 0)),
                 iso_instant: None,
                 iso_naive: None,
                 date: None,
@@ -681,7 +651,7 @@ mod tests {
         let local = Zone::named("America/Chicago")
             .unwrap()
             .local_naive(dt.utc());
-        assert_eq!(local.time(), NaiveTime::from_hms_opt(14, 37, 0).unwrap());
+        assert_eq!(local.time(), time(14, 37, 0, 0));
     }
 
     /// The bug `.single()` used to cause: when the requested wall clock
@@ -697,13 +667,13 @@ mod tests {
             .with_timezone(Some("America/Chicago".into()))
             .with_date_arg(DateArg {
                 days_offset: 0,
-                absolute: Some(NaiveDate::from_ymd_opt(2024, 3, 10).unwrap()),
+                absolute: Some(date(2024, 3, 10)),
                 uncertainty: None,
                 direction: None,
             })
             .with_time_arg(TimeArg {
                 date: None,
-                absolute: Some(NaiveTime::from_hms_opt(2, 30, 0).unwrap()),
+                absolute: Some(time(2, 30, 0, 0)),
                 iso_instant: None,
                 iso_naive: None,
                 offset: None,
@@ -726,13 +696,13 @@ mod tests {
             .with_timezone(Some("America/Chicago".into()))
             .with_date_arg(DateArg {
                 days_offset: 0,
-                absolute: Some(NaiveDate::from_ymd_opt(2024, 11, 3).unwrap()),
+                absolute: Some(date(2024, 11, 3)),
                 uncertainty: None,
                 direction: None,
             })
             .with_time_arg(TimeArg {
                 date: None,
-                absolute: Some(NaiveTime::from_hms_opt(1, 30, 0).unwrap()),
+                absolute: Some(time(1, 30, 0, 0)),
                 iso_instant: None,
                 iso_naive: None,
                 offset: None,
@@ -776,7 +746,7 @@ mod tests {
             let zone = Zone::named("Europe/Berlin").unwrap();
             let name = Some("Europe/Berlin".to_string());
             let dt = b.build_with_uncertainty_at(now.parse().unwrap(), zone.clone(), name);
-            zone.local_naive(dt.utc()).to_string()
+            zone.local_naive(dt.utc()).strftime("%F %T").to_string()
         };
         let y = || TimeBuilder::default().with_yesterday_count(1);
         // 23:30 CET on the fall-back day.

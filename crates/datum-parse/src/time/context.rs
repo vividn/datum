@@ -9,7 +9,7 @@
 //! resolving against the first, or a data key resolving against its
 //! entry's occur-time.
 
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 
 /// Which way an ambiguous reference resolves when the user supplies no
 /// trailing `+` / `-` marker.
@@ -42,7 +42,7 @@ pub struct TimeCtx {
     /// Local wall-clock moment ambiguous input is measured from. `None`
     /// when no clock is available (a wasm build with no explicit anchor);
     /// year-less and word forms then fail to parse rather than guess.
-    pub reference: Option<NaiveDateTime>,
+    pub reference: Option<DateTime>,
     pub default_direction: DefaultDirection,
 }
 
@@ -65,11 +65,11 @@ impl TimeCtx {
         let clock = crate::time::clock::now();
         // The clock's own zone, already a name `Zone::named` reads.
         let clock = clock.at_utc(utc).unwrap_or(clock);
-        Self::at(clock.local_time().naive_local())
+        Self::at(clock.civil())
     }
 
     /// Anchored on an explicit local wall-clock moment.
-    pub fn at(reference: NaiveDateTime) -> Self {
+    pub fn at(reference: DateTime) -> Self {
         TimeCtx {
             reference: Some(reference),
             default_direction: DefaultDirection::Past,
@@ -78,7 +78,7 @@ impl TimeCtx {
 
     /// Re-anchor on a more specific moment when the caller has one (an
     /// entry's own occur-time, say). `None` keeps the existing anchor.
-    pub fn anchored_at(mut self, reference: Option<NaiveDateTime>) -> Self {
+    pub fn anchored_at(mut self, reference: Option<DateTime>) -> Self {
         if reference.is_some() {
             self.reference = reference;
         }
@@ -93,11 +93,11 @@ impl TimeCtx {
 }
 
 #[cfg(feature = "native")]
-fn host_now() -> Option<NaiveDateTime> {
-    Some(crate::time::clock::now().local_time().naive_local())
+fn host_now() -> Option<DateTime> {
+    Some(crate::time::clock::now().civil())
 }
 
 #[cfg(not(feature = "native"))]
-fn host_now() -> Option<NaiveDateTime> {
+fn host_now() -> Option<DateTime> {
     None
 }

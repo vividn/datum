@@ -69,7 +69,7 @@ fn start_time_with_a_duration_is_the_row_its_t_twin_writes() {
     assert_eq!(shape(&keyed), shape(&flagged));
     assert_eq!(dur(&keyed).as_deref(), Some("PT15M"));
     assert_eq!(
-        keyed.at.as_ref().unwrap().local_time().naive_local(),
+        keyed.at.as_ref().unwrap().civil(),
         "2026-09-10T16:15:00".parse().unwrap(),
         "the block ENDS at 16:15; the fifteen minutes precede it"
     );

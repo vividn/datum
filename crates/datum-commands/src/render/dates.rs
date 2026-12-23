@@ -7,9 +7,10 @@
 
 use std::cell::Cell;
 
-use chrono::{Datelike, NaiveDate, SecondsFormat};
+use chrono::SecondsFormat;
 use datum_core::time::DatumTime;
-use datum_parse::time::month_abbr;
+use datum_parse::time::{month_abbr, ymd};
+use jiff::civil::Date;
 
 thread_local! {
     /// `--iso-times` for the command running on this thread.
@@ -48,13 +49,13 @@ fn locale() -> String {
 
 /// `d` as a table prints it: `Nov 6` in `today`'s year, `2027-11-06` in
 /// another, and ISO always under `--iso-times`.
-pub fn table_date(d: NaiveDate, today: NaiveDate) -> String {
+pub fn table_date(d: Date, today: Date) -> String {
     table_date_in(d, today, &locale())
 }
 
-fn table_date_in(d: NaiveDate, today: NaiveDate, locale: &str) -> String {
+fn table_date_in(d: Date, today: Date, locale: &str) -> String {
     if iso_times() || d.year() != today.year() {
-        return d.format("%Y-%m-%d").to_string();
+        return ymd(d);
     }
     format!("{} {}", month_abbr(locale, d.month()), d.day())
 }
@@ -62,7 +63,7 @@ fn table_date_in(d: NaiveDate, today: NaiveDate, locale: &str) -> String {
 /// A cell whose text is a date and nothing else, `YYYY-MM-DD`, as
 /// [`table_date`] prints it; any other cell as it is. A view's columns are
 /// plain values, so its dates are known by their shape.
-pub fn date_cell(cell: String, today: NaiveDate) -> String {
+pub fn date_cell(cell: String, today: Date) -> String {
     match as_date(&cell) {
         Some(d) => table_date(d, today),
         None => cell,
@@ -71,13 +72,13 @@ pub fn date_cell(cell: String, today: NaiveDate) -> String {
 
 /// The date a cell is, when it is `YYYY-MM-DD` and nothing else. The shape
 /// is tried first, so a cell that is no date reads no locale.
-fn as_date(cell: &str) -> Option<NaiveDate> {
+fn as_date(cell: &str) -> Option<Date> {
     let shaped = cell.len() == 10
         && cell.bytes().enumerate().all(|(i, b)| match i {
             4 | 7 => b == b'-',
             _ => b.is_ascii_digit(),
         });
-    shaped.then(|| NaiveDate::parse_from_str(cell, "%Y-%m-%d").ok())?
+    shaped.then(|| Date::strptime("%Y-%m-%d", cell).ok())?
 }
 
 /// An instant as `--iso-times` prints it: RFC 3339 in its own offset, to
@@ -87,21 +88,17 @@ pub fn iso_instant(t: &DatumTime) -> String {
 }
 
 /// Today's date where the host is.
-pub fn today() -> NaiveDate {
-    DatumTime::now().local_time().date_naive()
+pub fn today() -> Date {
+    DatumTime::now().civil().date()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn ymd(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).unwrap()
-    }
-
     #[test]
     fn a_date_this_year_is_its_month_and_day() {
-        let today = ymd(2026, 11, 3);
+        let today = jiff::civil::date(2026, 11, 3);
         let cell = |s: &str, locale| match as_date(s) {
             Some(d) => table_date_in(d, today, locale),
             None => s.to_string(),

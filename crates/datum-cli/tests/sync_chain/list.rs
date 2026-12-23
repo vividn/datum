@@ -2,7 +2,7 @@
 //! reader's clock, as `sync status` does (da-awd9c); `--json` keeps the
 //! stored instants.
 
-use datum_parse::time::utc_now;
+use datum_parse::time::{chrono_compat::civil, utc_now};
 
 use super::*;
 
@@ -12,8 +12,8 @@ fn at_plus_two(at: &str) -> String {
     let t = chrono::DateTime::parse_from_rfc3339(at)
         .unwrap()
         .with_timezone(&zone);
-    let today = utc_now().with_timezone(&zone).date_naive();
-    let format = if t.date_naive() == today {
+    let today = civil(&utc_now().with_timezone(&zone)).date();
+    let format = if civil(&t).date() == today {
         "%H:%M"
     } else {
         "%Y-%m-%d %H:%M"

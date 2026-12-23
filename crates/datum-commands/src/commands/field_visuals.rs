@@ -341,7 +341,7 @@ pub(crate) fn mark_labels(
     let Some(spec) = spec.filter(|s| !s.presentation.labels.is_empty()) else {
         return Vec::new();
     };
-    let at = (entry.and_then(|e| e.at.as_ref())).map(|t| clock_label(&t.local_time()));
+    let at = (entry.and_then(|e| e.at.as_ref())).map(|t| clock_label(t.civil()));
     let data = entry.and_then(|e| e.data.as_ref());
     (spec
         .presentation
@@ -561,7 +561,7 @@ pub(crate) fn title_marks(
 ) {
     let clock = |ms: i64| {
         DateTime::from_timestamp_millis(ms)
-            .map(|t| clock_label(&zones.zone_at(t).local_naive(t)))
+            .map(|t| clock_label(zones.zone_at(t).local_naive(t)))
             .unwrap_or_default()
     };
     let name = |state: &Option<String>| mark_name(field, state);

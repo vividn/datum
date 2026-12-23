@@ -98,12 +98,7 @@ fn date_and_time_flags_set_absolute_time() {
 
     let ts = entry.at.as_ref().unwrap().utc();
     let expected_utc = Zone::host()
-        .resolve(
-            chrono::NaiveDate::from_ymd_opt(2021, 8, 23)
-                .unwrap()
-                .and_hms_opt(12, 0, 0)
-                .unwrap(),
-        )
+        .resolve(jiff::civil::date(2021, 8, 23).at(12, 0, 0, 0))
         .single()
         .expect("2021-08-23 12:00 is unambiguous in every zone");
     assert_eq!(
@@ -179,11 +174,9 @@ fn numeric_offset_flag_applies() {
 
     let entry = &datum_core::test_util::logged_entries(&db, "event")[0];
     let start = entry.at.as_ref().unwrap();
-    let expected_utc = chrono::NaiveDate::from_ymd_opt(2021, 8, 23)
-        .unwrap()
-        .and_hms_opt(9, 0, 0)
-        .unwrap()
-        .and_utc();
+    let expected_utc = "2021-08-23T09:00:00Z"
+        .parse::<chrono::DateTime<Utc>>()
+        .unwrap();
     assert_eq!(
         start.utc(),
         expected_utc,
@@ -285,11 +278,9 @@ fn iana_timezone_flag_applies() {
 
     let entry = &datum_core::test_util::logged_entries(&db, "event")[0];
     let start = entry.at.as_ref().unwrap();
-    let expected_utc = chrono::NaiveDate::from_ymd_opt(2023, 12, 4)
-        .unwrap()
-        .and_hms_opt(11, 0, 0)
-        .unwrap()
-        .and_utc();
+    let expected_utc = "2023-12-04T11:00:00Z"
+        .parse::<chrono::DateTime<Utc>>()
+        .unwrap();
     assert_eq!(
         start.utc(),
         expected_utc,
@@ -477,18 +468,20 @@ fn stacked_negative_offsets_subtract_correctly() {
 ///   * `-D -t 14:00` → P1D + today 00:00 (full-day wins over clock)
 #[test]
 fn full_day_writes_uncertainty_and_strips_clock() {
-    use chrono::{Local, NaiveTime};
+    use chrono::Local;
+    use datum_parse::time::chrono_compat::civil;
+    use jiff::civil::time;
 
     let db = fresh_db();
 
     // -D alone → P1D, today 00:00 local. Today is read on both sides of
     // the run, which lands on either if local midnight falls between
     // (da-v8d2y, as `full_day_slugs_on_bare_date` does).
-    let before = datum_parse::DatumTime::now().local_time().date_naive();
+    let before = datum_parse::DatumTime::now().civil().date();
     run_cli(&["occur", "today_full", "-D"], &db).expect("occur -D");
-    let after = datum_parse::DatumTime::now().local_time().date_naive();
+    let after = datum_parse::DatumTime::now().civil().date();
     let e = &datum_core::test_util::logged_entries(&db, "today_full")[0];
-    let local = e.at.as_ref().unwrap().utc().with_timezone(&Local);
+    let local = civil(&e.at.as_ref().unwrap().utc().with_timezone(&Local));
     assert_eq!(
         e.at_uncertainty(),
         Some("P1D"),
@@ -496,48 +489,48 @@ fn full_day_writes_uncertainty_and_strips_clock() {
     );
     assert_eq!(
         local.time(),
-        NaiveTime::from_hms_opt(0, 0, 0).unwrap(),
+        time(0, 0, 0, 0),
         "-D strips clock to 00:00 local",
     );
     assert!(
-        [before, after].contains(&local.date_naive()),
+        [before, after].contains(&local.date()),
         "-D anchors to today in local time ({} is neither {before} nor {after})",
-        local.date_naive(),
+        local.date(),
     );
 
     // -d -1 (no time, no quick) → P1D, yesterday 00:00 local.
     run_cli(&["occur", "yest_full", "-d", "-1"], &db).expect("occur -d -1");
     let e = &datum_core::test_util::logged_entries(&db, "yest_full")[0];
-    let local = e.at.as_ref().unwrap().utc().with_timezone(&Local);
+    let local = civil(&e.at.as_ref().unwrap().utc().with_timezone(&Local));
     assert_eq!(
         e.at_uncertainty(),
         Some("P1D"),
         "-d -1 (no clock input) is a date-only event",
     );
-    assert_eq!(local.time(), NaiveTime::from_hms_opt(0, 0, 0).unwrap());
+    assert_eq!(local.time(), time(0, 0, 0, 0));
 
     // -d -1 -t 14:00 → no uncertainty stated, yesterday 14:00 local.
     run_cli(&["occur", "yest_clock", "-d", "-1", "-t", "14:00"], &db)
         .expect("occur -d -1 -t 14:00");
     let e = &datum_core::test_util::logged_entries(&db, "yest_clock")[0];
-    let local = e.at.as_ref().unwrap().utc().with_timezone(&Local);
+    let local = civil(&e.at.as_ref().unwrap().utc().with_timezone(&Local));
     assert!(
         e.at_uncertainty().is_none(),
         "explicit -t states no uncertainty (NULL)",
     );
-    assert_eq!(local.time(), NaiveTime::from_hms_opt(14, 0, 0).unwrap());
+    assert_eq!(local.time(), time(14, 0, 0, 0));
 
     // -D -t 14:00 → full-day wins; clock is stripped, P1D recorded.
     run_cli(&["occur", "full_overrides_clock", "-D", "-t", "14:00"], &db)
         .expect("occur -D -t 14:00");
     let e = &datum_core::test_util::logged_entries(&db, "full_overrides_clock")[0];
-    let local = e.at.as_ref().unwrap().utc().with_timezone(&Local);
+    let local = civil(&e.at.as_ref().unwrap().utc().with_timezone(&Local));
     assert_eq!(
         e.at_uncertainty(),
         Some("P1D"),
         "-D wins over clock per builder rule",
     );
-    assert_eq!(local.time(), NaiveTime::from_hms_opt(0, 0, 0).unwrap());
+    assert_eq!(local.time(), time(0, 0, 0, 0));
 }
 
 /// da-2mti0: `-D` wins over an `at=` key as it does over `-t`, the
@@ -580,13 +573,13 @@ fn full_day_slugs_on_bare_date() {
     // assertion flake when local midnight falls between the two (Copilot
     // review, PR #86). The entry's date must be whichever side of midnight
     // the CLI actually landed on, so accept either.
-    let before = datum_parse::DatumTime::now().local_time().date_naive();
+    let before = datum_parse::DatumTime::now().civil().date();
     run_cli(&["occur", "fullday_slug", "-D"], &db).expect("occur -D");
-    let after = datum_parse::DatumTime::now().local_time().date_naive();
+    let after = datum_parse::DatumTime::now().civil().date();
     let e = &datum_core::test_util::logged_entries(&db, "fullday_slug")[0];
     let acceptable = [
-        format!("fullday_slug:{}", before.format("%Y-%m-%d")),
-        format!("fullday_slug:{}", after.format("%Y-%m-%d")),
+        format!("fullday_slug:{}", before),
+        format!("fullday_slug:{}", after),
     ];
     assert!(
         acceptable.contains(&e.slug.as_str().to_string()),
@@ -629,15 +622,11 @@ fn full_day_flag_accepted() {
     // off-by-one near midnight).
     run_cli(&["occur", "event", "-d", "2024-04-23"], &db).expect("occur -d DATE");
     let e = &datum_core::test_util::logged_entries(&db, "event")[0];
-    let local_date =
-        e.at.as_ref()
-            .unwrap()
-            .utc()
-            .with_timezone(&chrono::Local)
-            .date_naive();
+    let local = e.at.as_ref().unwrap().utc().with_timezone(&chrono::Local);
+    let local_date = datum_parse::time::chrono_compat::civil(&local).date();
     assert_eq!(
         local_date,
-        chrono::NaiveDate::from_ymd_opt(2024, 4, 23).unwrap(),
+        jiff::civil::date(2024, 4, 23),
         "entry lands on 2024-04-23 in local time",
     );
 }
@@ -987,12 +976,12 @@ fn flag_and_tail_compose_their_time_flags_as_occur_does() {
 
     for flags in [&["-y", "-d", "2026-10-05"][..], &["-d", "2026-10-05", "-y"]] {
         let (occur, flag, tail) = all(flags);
-        let day = occur.local_time().date_naive();
+        let day = occur.civil().date();
         assert_eq!(day.to_string(), "2026-10-04", "occur {flags:?}");
-        assert_eq!(flag.local_time().date_naive(), day, "flag {flags:?}");
+        assert_eq!(flag.civil().date(), day, "flag {flags:?}");
         let on = |utc: Option<chrono::DateTime<Utc>>| Zone::host().local_naive(utc.unwrap()).date();
-        assert_eq!(on(tail.start_utc), day - Duration::days(1), "{flags:?}");
-        assert_eq!(on(tail.end_utc), day + Duration::days(1), "{flags:?}");
+        assert_eq!(on(tail.start_utc), day.yesterday().unwrap(), "{flags:?}");
+        assert_eq!(on(tail.end_utc), day.tomorrow().unwrap(), "{flags:?}");
     }
 }
 

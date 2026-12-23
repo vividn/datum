@@ -35,7 +35,7 @@ pub fn language(locale: &str) -> &str {
 
 /// Month `month` (1–12) as `locale`'s language abbreviates it; English for
 /// a language the table lacks, `C` and `POSIX` among them.
-pub fn month_abbr(locale: &str, month: u32) -> &'static str {
+pub fn month_abbr(locale: &str, month: i8) -> &'static str {
     let lang = language(locale).to_ascii_lowercase();
     let row = MONTHS
         .iter()
@@ -47,13 +47,13 @@ pub fn month_abbr(locale: &str, month: u32) -> &'static str {
 /// The month a word names in any of the languages, case-insensitive, a
 /// trailing `.` optional: `nov`, `Okt`, `mär`, `déc.`. No word names two
 /// months (`no_word_names_two_months`), so no locale need be known.
-pub fn month_from_word(word: &str) -> Option<u32> {
+pub fn month_from_word(word: &str) -> Option<i8> {
     let word = word.strip_suffix('.').unwrap_or(word).to_lowercase();
     MONTHS.iter().find_map(|(_, months)| {
         let i = months
             .iter()
             .position(|m| m.strip_suffix('.').unwrap_or(m).to_lowercase() == word)?;
-        Some(i as u32 + 1)
+        Some(i as i8 + 1)
     })
 }
 
@@ -65,7 +65,7 @@ mod tests {
     fn no_word_names_two_months() {
         for (lang, months) in MONTHS {
             for (i, m) in months.iter().enumerate() {
-                assert_eq!(month_from_word(m), Some(i as u32 + 1), "{lang} {m}");
+                assert_eq!(month_from_word(m), Some(i as i8 + 1), "{lang} {m}");
             }
         }
     }

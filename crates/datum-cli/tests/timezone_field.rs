@@ -1457,7 +1457,7 @@ mod read {
         assert_eq!(now["at_ms"], json!(at.utc().timestamp_millis()));
 
         // `--center` alone is read so too: as `-z` naming that day's zone.
-        let day = (at.utc() + chrono::Duration::minutes(at.offset_minutes().into())).date_naive();
+        let day = at.civil().date();
         let center = format!("{day} 03:00");
         let window = |zone: &[&str]| {
             let line = [

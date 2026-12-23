@@ -517,11 +517,7 @@ fn render_p1d_entry_shows_bare_date_in_last_seen_column() {
     // Pin the date to today in the local zone, then strip the clock to
     // start-of-day — mirrors what the insert path stores for `-D` rows.
     let zone = Zone::host();
-    let local_today = zone
-        .local_naive(now.utc())
-        .date()
-        .and_hms_opt(0, 0, 0)
-        .unwrap();
+    let local_today = zone.local_naive(now.utc()).start_of_day();
     // Start-of-day is a boundary, resolved the same way `strip_to_start_of_day`
     // resolves it, so this expectation cannot drift from the insert path.
     let local_today_utc = zone.resolve(local_today).for_boundary();
@@ -545,7 +541,7 @@ fn render_p1d_entry_shows_bare_date_in_last_seen_column() {
     let out = render_snapshot(&snap, &HashMap::new(), &HashMap::new(), true, None);
     let plain = strip_ansi(&out);
 
-    let expected = local_today.format("%Y-%m-%d").to_string();
+    let expected = local_today.strftime("%Y-%m-%d").to_string();
     assert!(
         plain.contains(&expected),
         "P1D row must show bare date {expected:?}, got:\n{plain}"

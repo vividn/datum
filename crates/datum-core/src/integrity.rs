@@ -670,12 +670,7 @@ pub fn repeats_from(
     use crate::state::FieldStateRows;
     // Far enough that no row is after it, and still a date SQL compares as
     // `at` is stored.
-    let far = DateTime::<Utc>::from_naive_utc_and_offset(
-        chrono::NaiveDate::from_ymd_opt(9999, 12, 31)
-            .and_then(|d| d.and_hms_opt(0, 0, 0))
-            .expect("a date"),
-        Utc,
-    );
+    let far: DateTime<Utc> = "9999-12-31T00:00:00Z".parse().expect("a date");
     let probe = edge - chrono::Duration::microseconds(1);
     // A field of moments alone has no repeat ([`repeated`]) anywhere.
     let other: Option<i64> = conn

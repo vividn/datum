@@ -10,7 +10,7 @@
 //! source tracking for `datum config show`.
 
 use anyhow::{Context, Result};
-use chrono::Weekday;
+use jiff::civil::Weekday;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -799,7 +799,7 @@ impl Config {
         } else if let Some(v) = raw.week_start.clone() {
             SourcedValue::new(v, Source::Toml)
         } else {
-            SourcedValue::new(week_start_default().to_string(), Source::Default)
+            SourcedValue::new("Mon".to_string(), Source::Default)
         };
 
         Ok(Config {
@@ -849,9 +849,9 @@ impl Config {
 }
 
 /// The weekday a week opens on when nothing says otherwise. Monday — the
-/// ISO week start, and what `date`/`chrono` call weekday 1.
+/// ISO week start, and what `date`/`jiff` call weekday 1.
 pub fn week_start_default() -> Weekday {
-    Weekday::Mon
+    Weekday::Monday
 }
 
 /// Read a `week_start` value: a weekday name (`"monday"`, `"Mon"`, any
@@ -863,20 +863,14 @@ pub fn week_start_default() -> Weekday {
 pub fn parse_week_start(s: &str) -> Result<Weekday> {
     let t = s.trim();
     if let Ok(n) = t.parse::<u8>() {
-        return match n {
-            1 => Ok(Weekday::Mon),
-            2 => Ok(Weekday::Tue),
-            3 => Ok(Weekday::Wed),
-            4 => Ok(Weekday::Thu),
-            5 => Ok(Weekday::Fri),
-            6 => Ok(Weekday::Sat),
-            7 => Ok(Weekday::Sun),
-            _ => anyhow::bail!(
+        return Weekday::from_monday_one_offset(n.min(8) as i8).map_err(|_| {
+            anyhow::anyhow!(
                 "invalid week_start '{s}': a number must be 1-7 (1 = monday … 7 = sunday)"
-            ),
-        };
+            )
+        });
     }
-    t.parse::<Weekday>().map_err(|_| {
+    let read = |name| jiff::fmt::strtime::parse(name, t).ok()?.weekday();
+    read("%A").or_else(|| read("%a")).ok_or_else(|| {
         anyhow::anyhow!(
             "invalid week_start '{s}': expected a weekday name \
              (monday … sunday, or the three-letter form) or 1-7"
@@ -993,11 +987,11 @@ mod tests {
     #[test]
     fn week_start_accepts_weekday_names_in_any_case() {
         for (input, expected) in [
-            ("monday", Weekday::Mon),
-            ("Monday", Weekday::Mon),
-            ("MON", Weekday::Mon),
-            ("sun", Weekday::Sun),
-            ("  saturday  ", Weekday::Sat),
+            ("monday", Weekday::Monday),
+            ("Monday", Weekday::Monday),
+            ("MON", Weekday::Monday),
+            ("sun", Weekday::Sunday),
+            ("  saturday  ", Weekday::Saturday),
         ] {
             assert_eq!(parse_week_start(input).unwrap(), expected, "{input}");
         }
@@ -1006,8 +1000,8 @@ mod tests {
     #[test]
     fn week_start_accepts_iso_numbers() {
         // ISO: 1 = Monday … 7 = Sunday.
-        assert_eq!(parse_week_start("1").unwrap(), Weekday::Mon);
-        assert_eq!(parse_week_start("7").unwrap(), Weekday::Sun);
+        assert_eq!(parse_week_start("1").unwrap(), Weekday::Monday);
+        assert_eq!(parse_week_start("7").unwrap(), Weekday::Sunday);
     }
 
     #[test]
@@ -1022,6 +1016,6 @@ mod tests {
 
     #[test]
     fn week_start_defaults_to_monday() {
-        assert_eq!(week_start_default(), Weekday::Mon);
+        assert_eq!(week_start_default(), Weekday::Monday);
     }
 }

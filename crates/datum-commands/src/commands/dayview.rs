@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use chrono::{Datelike, Duration, FixedOffset, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use chrono::{Duration, FixedOffset, TimeZone, Utc};
 use datum_core::action::Action;
 use datum_core::db::{Db, KeptDay};
 use datum_core::dur::Dur;
@@ -33,7 +33,10 @@ use datum_layout::dayview_svg::{
     render_dayview_svg_with, wrap_dayview_svg_in_html, DayviewSvgOpts,
 };
 use datum_parse::cli::DayviewOrientation;
-use datum_parse::time::{parse_date, DateArg, TimeCtx};
+use datum_parse::time::chrono_compat::{civil, read_as_utc};
+use datum_parse::time::{add_days, parse_date, ymd, DateArg, TimeCtx};
+use jiff::civil::{Date, DateTime};
+use jiff::SignedDuration;
 
 use crate::args::{DayviewArgs, ShowFlag};
 use crate::commands::field_visuals::{
@@ -75,7 +78,7 @@ fn stdout_is_tty() -> bool {
 /// Resolve `--end-date` against `today`, defaulting to `today` when absent.
 /// Shared with `render_once` so the watch-mode pre-pass mirrors the actual
 /// render's window math.
-fn resolved_end_date(args: &DayviewArgs, today: NaiveDate) -> Result<NaiveDate> {
+fn resolved_end_date(args: &DayviewArgs, today: Date) -> Result<Date> {
     match args.end_date.as_deref() {
         Some(s) => resolve_date_arg(s, today).with_context(|| format!("invalid --end-date: '{s}'")),
         None => Ok(today),
@@ -86,11 +89,7 @@ fn resolved_end_date(args: &DayviewArgs, today: NaiveDate) -> Result<NaiveDate> 
 /// `--days=1` case the window is just `end_date`; with `--start-date`
 /// it spans `[start, end]`; with only `--days` it spans `[end - n + 1,
 /// end]`. `--end-date` defaults to today, so the common case is `true`.
-fn window_contains_today(
-    args: &DayviewArgs,
-    today: NaiveDate,
-    end_date: NaiveDate,
-) -> Result<bool> {
+fn window_contains_today(args: &DayviewArgs, today: Date, end_date: Date) -> Result<bool> {
     if end_date < today {
         return Ok(false);
     }
@@ -98,7 +97,7 @@ fn window_contains_today(
         resolve_date_arg(s, today).with_context(|| format!("invalid --start-date: '{s}'"))?
     } else if let Some(n) = args.n_days {
         let span = n.max(1) as i64;
-        end_date - chrono::Duration::days(span - 1)
+        add_days(end_date, 1 - span)
     } else {
         end_date
     };
@@ -127,7 +126,7 @@ fn dayview_periodic_refresh(
 /// newest entry, and the reader's own (`Zone::host`, never `chrono::Local`:
 /// da-y6qj) while it has none. The zone the days below are cut in, so
 /// today is the day the now-line is on.
-fn today(db: &Db, now: &DatumTime) -> Result<NaiveDate> {
+fn today(db: &Db, now: &DatumTime) -> Result<Date> {
     let zones = db.zone_timeline(Zone::host(), Some(now.utc()))?;
     Ok(zones.zone_at(now.utc()).local_naive(now.utc()).date())
 }
@@ -185,7 +184,7 @@ fn by_days(args: &DayviewArgs, db: &Db) -> Result<JsonValue> {
     let end_date = resolved_end_date(args, today(db, &DatumTime::now())?)?;
     let day_of = |back: u32| DayviewArgs {
         start_date: None,
-        end_date: Some((end_date - Duration::days(back.into())).to_string()),
+        end_date: Some(ymd(add_days(end_date, -i64::from(back)))),
         n_days: Some(1),
         digests: Vec::new(),
         pictures: Vec::new(),
@@ -293,8 +292,8 @@ fn kept_day(digest: &str, day: &datum_layout::dayview::RenderedDay) -> KeptDay {
 /// layout.
 fn draw_days(db: &Db, days: Vec<(u32, DayviewArgs)>) -> Result<Vec<(u32, String, DayviewLayout)>> {
     let midnight = |day: &DayviewArgs| {
-        NaiveDate::parse_from_str(day.end_date.as_deref().unwrap_or_default(), "%Y-%m-%d")
-            .map(|d| d.and_time(Default::default()).and_utc())
+        Date::strptime("%Y-%m-%d", day.end_date.as_deref().unwrap_or_default())
+            .map(|d| read_as_utc(d.into()))
     };
     // What `check integrity` finds, most of a day's cost, read once for
     // days a week apart or less (`layout_of`'s window, each side): a read
@@ -336,7 +335,7 @@ fn layout_of(
     args: &DayviewArgs,
     db: &Db,
     findings: Option<&[Finding]>,
-) -> Result<(DayviewLayout, NaiveDate)> {
+) -> Result<(DayviewLayout, Date)> {
     // 1. Resolve the visible day window. One reading of the clock for the
     // days and the now-line both, so they cannot disagree about which day
     // is today, not even across midnight (da-tyggo).
@@ -355,7 +354,7 @@ fn layout_of(
         (Some(start_str), explicit_n) => {
             let start = resolve_date_arg(start_str, today)
                 .with_context(|| format!("invalid --start-date: '{start_str}'"))?;
-            let diff = (end_date - start).num_days() + 1;
+            let diff = (end_date - start).get_days() + 1;
             if diff < 1 {
                 anyhow::bail!("--start-date {} is after --end-date {}", start, end_date);
             }
@@ -375,8 +374,8 @@ fn layout_of(
     };
 
     // 2. Build the per-day windows (top → bottom = oldest → newest).
-    let day_dates: Vec<NaiveDate> = (0..n_days)
-        .map(|i| end_date - chrono::Duration::days((n_days - 1 - i) as i64))
+    let day_dates: Vec<Date> = (0..n_days)
+        .map(|i| add_days(end_date, i64::from(i) + 1 - i64::from(n_days)))
         .collect();
 
     // 3. For each day, build the field input list.
@@ -388,9 +387,9 @@ fn layout_of(
     // days after the last,
     // the same margin the other way, so a past day does not read on to now
     // (da-e853a).
-    let midnight = |d: &NaiveDate| d.and_time(Default::default()).and_utc();
-    let since = midnight(&day_dates[0]) - Duration::days(3);
-    let until = midnight(&end_date) + Duration::days(3);
+    let midnight = |d: Date| read_as_utc(d.into());
+    let since = midnight(day_dates[0]) - Duration::days(3);
+    let until = midnight(end_date) + Duration::days(3);
     let zones = db.zone_timeline_between(Zone::host(), Some(since), Some(until))?;
     // What `check integrity` finds in the window, bucketed below by the day
     // each flagged entry happened on (da-0lful). Empty result is fine; just
@@ -541,7 +540,7 @@ fn layout_of(
         fields.retain(|f| drawn(&f.field));
 
         days_input.push(DayviewDayInput {
-            date: Some(date.to_string()),
+            date: Some(ymd(*date)),
             label_lines,
             start_ms: day_start_ms,
             end_ms: day_end_ms,
@@ -672,12 +671,9 @@ fn write_payload(path: Option<&str>, body: &str, kind: OutputKind) -> Result<()>
 }
 
 /// Resolve an absolute or relative date arg against `today`.
-fn resolve_date_arg(s: &str, today: NaiveDate) -> Result<NaiveDate> {
+fn resolve_date_arg(s: &str, today: Date) -> Result<Date> {
     let parsed: DateArg = parse_date(s, TimeCtx::now()).map_err(|e| anyhow::anyhow!("{e}"))?;
-    if let Some(d) = parsed.absolute {
-        return Ok(d);
-    }
-    Ok(today + chrono::Duration::days(parsed.days_offset))
+    Ok(parsed.on(today))
 }
 
 /// `date` as it was lived (da-1v9gp): one stretch per UTC offset its wall
@@ -686,21 +682,21 @@ fn resolve_date_arg(s: &str, today: NaiveDate) -> Result<NaiveDate> {
 /// with the skipped times between them, and one it jumped back in is two
 /// that both hold the repeated times: a 23 or a 25 hour day, each hour
 /// drawn at the hour it was.
-fn day_spans(zones: &ZoneTimeline, date: NaiveDate) -> Vec<DayviewSpan> {
-    let midnight = date.and_time(Default::default());
-    let next = midnight + Duration::days(1);
+fn day_spans(zones: &ZoneTimeline, date: Date) -> Vec<DayviewSpan> {
+    let midnight = DateTime::from(date);
+    let next = midnight.saturating_add(SignedDuration::from_hours(24));
     // No offset is a day from UTC, so every instant of the date is within
     // a day of its own midnights read as UTC.
-    let to = next.and_utc() + Duration::days(1);
-    let runs = zones.offsets(midnight.and_utc() - Duration::days(1), to);
+    let to = read_as_utc(next) + Duration::days(1);
+    let runs = zones.offsets(read_as_utc(midnight) - Duration::days(1), to);
     let mut spans = Vec::new();
     for (i, (start, offset)) in runs.iter().enumerate() {
         let end = runs.get(i + 1).map_or(to, |run| run.0);
-        let lo = (start.naive_utc() + *offset).max(midnight);
-        let hi = (end.naive_utc() + *offset).min(next);
+        let lo = civil(&start.with_timezone(offset)).max(midnight);
+        let hi = civil(&end.with_timezone(offset)).min(next);
         if lo < hi {
-            let ms = |wall: NaiveDateTime| (wall - *offset).and_utc().timestamp_millis();
-            let along = |wall: NaiveDateTime| (wall - midnight).num_milliseconds() as f64 / 864e5;
+            let ms = |wall| (read_as_utc(wall) - *offset).timestamp_millis();
+            let along = |wall: DateTime| wall.duration_since(midnight).as_millis() as f64 / 864e5;
             spans.push(DayviewSpan {
                 start_ms: ms(lo),
                 end_ms: ms(hi),
@@ -726,35 +722,10 @@ fn offset_label(offset: FixedOffset) -> String {
 
 /// Format `date` as datum's 3-line label `["ccc", "LLL dd", "yyyy"]`. The
 /// layout drops lines as needed when the row is too short.
-fn format_day_label(date: NaiveDate) -> Vec<String> {
-    let weekday = match date.weekday() {
-        chrono::Weekday::Mon => "Mon",
-        chrono::Weekday::Tue => "Tue",
-        chrono::Weekday::Wed => "Wed",
-        chrono::Weekday::Thu => "Thu",
-        chrono::Weekday::Fri => "Fri",
-        chrono::Weekday::Sat => "Sat",
-        chrono::Weekday::Sun => "Sun",
-    };
-    let month = match date.month() {
-        1 => "Jan",
-        2 => "Feb",
-        3 => "Mar",
-        4 => "Apr",
-        5 => "May",
-        6 => "Jun",
-        7 => "Jul",
-        8 => "Aug",
-        9 => "Sep",
-        10 => "Oct",
-        11 => "Nov",
-        _ => "Dec",
-    };
-    vec![
-        weekday.to_string(),
-        format!("{} {:02}", month, date.day()),
-        format!("{}", date.year()),
-    ]
+fn format_day_label(date: Date) -> Vec<String> {
+    ["%a", "%b %d", "%Y"]
+        .map(|line| date.strftime(line).to_string())
+        .to_vec()
 }
 
 /// Build the per-field block/point list for a day window.
@@ -1325,7 +1296,7 @@ mod tests {
 
     #[test]
     fn window_contains_today_default_is_today() {
-        let today = NaiveDate::from_ymd_opt(2026, 5, 13).unwrap();
+        let today = jiff::civil::date(2026, 5, 13);
         let args = args_with(None, None, None);
         let end = resolved_end_date(&args, today).unwrap();
         assert_eq!(end, today);
@@ -1334,7 +1305,7 @@ mod tests {
 
     #[test]
     fn window_contains_today_past_end_date_is_false() {
-        let today = NaiveDate::from_ymd_opt(2026, 5, 13).unwrap();
+        let today = jiff::civil::date(2026, 5, 13);
         let args = args_with(Some("-3"), None, None);
         let end = resolved_end_date(&args, today).unwrap();
         assert!(end < today);
@@ -1343,7 +1314,7 @@ mod tests {
 
     #[test]
     fn window_contains_today_multi_day_window_straddling_today() {
-        let today = NaiveDate::from_ymd_opt(2026, 5, 13).unwrap();
+        let today = jiff::civil::date(2026, 5, 13);
         // 7-day window ending today.
         let args = args_with(None, None, Some(7));
         let end = resolved_end_date(&args, today).unwrap();
@@ -1352,7 +1323,7 @@ mod tests {
 
     #[test]
     fn window_contains_today_future_window_includes_today() {
-        let today = NaiveDate::from_ymd_opt(2026, 5, 13).unwrap();
+        let today = jiff::civil::date(2026, 5, 13);
         // start = today, end = today+5 → today is in [start, end].
         let args = args_with(Some("+5"), Some("0"), None);
         let end = resolved_end_date(&args, today).unwrap();
@@ -1382,20 +1353,20 @@ mod tests {
 
     #[test]
     fn format_day_label_three_lines() {
-        let d = NaiveDate::from_ymd_opt(2026, 4, 27).unwrap();
+        let d = jiff::civil::date(2026, 4, 27);
         let labels = format_day_label(d);
         assert_eq!(labels, vec!["Mon", "Apr 27", "2026"]);
     }
 
     #[test]
     fn resolve_date_arg_handles_iso_and_relative() {
-        let today = NaiveDate::from_ymd_opt(2026, 4, 27).unwrap();
+        let today = jiff::civil::date(2026, 4, 27);
         let abs = resolve_date_arg("2024-01-15", today).unwrap();
-        assert_eq!(abs, NaiveDate::from_ymd_opt(2024, 1, 15).unwrap());
+        assert_eq!(abs, jiff::civil::date(2024, 1, 15));
         let yesterday = resolve_date_arg("-1", today).unwrap();
-        assert_eq!(yesterday, NaiveDate::from_ymd_opt(2026, 4, 26).unwrap());
+        assert_eq!(yesterday, jiff::civil::date(2026, 4, 26));
         let tomorrow = resolve_date_arg("+1", today).unwrap();
-        assert_eq!(tomorrow, NaiveDate::from_ymd_opt(2026, 4, 28).unwrap());
+        assert_eq!(tomorrow, jiff::civil::date(2026, 4, 28));
         let zero = resolve_date_arg("0", today).unwrap();
         assert_eq!(zero, today);
     }

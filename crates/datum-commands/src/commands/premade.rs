@@ -139,7 +139,7 @@ fn check(e: &Example, kind: &str, day: &Value) -> Result<()> {
             .as_str()
             .with_context(|| format!("each needs `{key}`"))?;
         let ok = t.len() == 5
-            && (chrono::NaiveTime::parse_from_str(t, "%H:%M").is_ok() || (end && t == "24:00"));
+            && (jiff::civil::Time::strptime("%H:%M", t).is_ok() || (end && t == "24:00"));
         ensure!(ok, "`{key} = \"{t}\"` is no clock of the day (HH:MM)");
         Ok(())
     };

@@ -159,7 +159,7 @@ fn print_info_block(name: Option<&str>, path: &std::path::Path, db: Option<&Db>)
     // fails the command, as one found so then still is until checked again.
     let at = |c: &check::db::Checked| {
         let local = Zone::host().local_naive(c.at);
-        local.format("%Y-%m-%d %H:%M").to_string()
+        local.strftime("%Y-%m-%d %H:%M").to_string()
     };
     match check::db::last_checked(db) {
         Err(e) => {
@@ -225,7 +225,7 @@ fn last_modified(db: &Db) -> Result<Option<String>> {
         s.map(|iso| match chrono::DateTime::parse_from_rfc3339(&iso) {
             Ok(dt) => {
                 let local = Zone::host().local_naive(dt.to_utc());
-                local.format("%Y-%m-%d %H:%M").to_string()
+                local.strftime("%Y-%m-%d %H:%M").to_string()
             }
             Err(_) => iso,
         }),

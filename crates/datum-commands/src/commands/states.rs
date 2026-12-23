@@ -113,7 +113,7 @@ pub fn format_states(listing: &JsonValue, start: bool) -> String {
                     |_| t.to_string(),
                     |t| {
                         let local = Zone::host().local_naive(t.to_utc());
-                        local.format("%Y-%m-%d %H:%M").to_string()
+                        local.strftime("%Y-%m-%d %H:%M").to_string()
                     },
                 ),
             };

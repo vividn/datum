@@ -24,6 +24,8 @@
 use chrono::{DateTime, Duration, Utc};
 use serde_json::Value as JsonValue;
 
+use crate::time::chrono_compat::{civil, read_as_utc};
+
 use crate::error::{DatumError, Result};
 
 /// One parsed `color_rules = [{ when = "...", color = "..." }]` entry, with
@@ -529,9 +531,7 @@ fn json_to_val(v: &JsonValue) -> Val {
 }
 
 fn midnight_today(now: DateTime<Utc>) -> DateTime<Utc> {
-    use chrono::TimeZone;
-    let date = now.date_naive();
-    Utc.from_utc_datetime(&date.and_hms_opt(0, 0, 0).unwrap())
+    read_as_utc(civil(&now).start_of_day())
 }
 
 fn cmp_vals(a: &Val, op: CmpOp, b: &Val) -> bool {

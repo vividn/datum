@@ -39,7 +39,7 @@ fn an_allday_field_logs_whole_days_and_refuses_a_clock() {
     ok(&dir, &["setup", "steps", "--kind", "allday"]);
     assert!(ok(&dir, &["setup", "steps"]).contains("allday"));
 
-    let today = utc_now().date_naive().to_string();
+    let today = utc_now().format("%Y-%m-%d").to_string();
     let doc = echo(&dir, &["steps", "8000"]);
     assert_eq!(doc["shape"], "ALLDAY", "{doc}");
     assert_eq!(doc["id"], format!("steps:{today}"), "{doc}");

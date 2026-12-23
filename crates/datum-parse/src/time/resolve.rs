@@ -28,11 +28,12 @@
 //! ours, and they happen twice a year without any entry marking them. Keying
 //! on zone identity instead of on offset changes is both simpler and correct.
 
-use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime, Utc};
-use jiff::tz::{AmbiguousOffset, Offset, TimeZone, TimeZoneDatabase};
+use chrono::{DateTime, Duration, FixedOffset, Utc};
+use jiff::civil;
+use jiff::tz::{AmbiguousOffset, TimeZone, TimeZoneDatabase};
 
 use crate::error::{ParseError, Result};
-use crate::time::chrono_compat::{fixed_offset, timestamp, utc};
+use crate::time::chrono_compat::{civil, fixed_offset, read_as_utc, timestamp, utc};
 use crate::time::datum_time::DatumTime;
 
 /// The zone a local time is to be read in: a named IANA zone (whose DST
@@ -151,22 +152,21 @@ impl Zone {
     }
 
     /// The wall-clock reading this zone shows at `utc`.
-    pub fn local_naive(&self, utc: DateTime<Utc>) -> NaiveDateTime {
-        utc.with_timezone(&self.offset_at(utc)).naive_local()
+    pub fn local_naive(&self, utc: DateTime<Utc>) -> civil::DateTime {
+        civil(&utc.with_timezone(&self.offset_at(utc)))
     }
 
     /// Read `naive` as a wall-clock reading in this zone.
     ///
-    /// This is *the* conversion; `clippy.toml` disallows chrono's own so that
+    /// This is *the* conversion; `clippy.toml` disallows jiff's own so that
     /// new call sites cannot quietly re-derive it.
-    pub fn resolve(&self, naive: NaiveDateTime) -> Resolved {
-        let at = |offset| naive.and_utc() - offset;
+    pub fn resolve(&self, naive: civil::DateTime) -> Resolved {
+        let at = |offset| read_as_utc(naive) - offset;
         let tz = match self {
             Zone::Iana(tz) => tz,
             Zone::Fixed(offset) => return Resolved::Unique(at(*offset)),
         };
-        let civil = Offset::UTC.to_datetime(timestamp(naive.and_utc()));
-        match tz.to_ambiguous_timestamp(civil).offset() {
+        match tz.to_ambiguous_timestamp(naive).offset() {
             AmbiguousOffset::Unambiguous { offset } => Resolved::Unique(at(fixed_offset(offset))),
             AmbiguousOffset::Fold { before, after } => Resolved::Ambiguous {
                 first: at(fixed_offset(before)),
@@ -184,7 +184,7 @@ impl Zone {
     }
 }
 
-/// An RFC 3339 instant on this reader's clock as `clock` (a chrono format),
+/// An RFC 3339 instant on this reader's clock as `clock` (a strftime format),
 /// with its date before it on any day but today. Not an instant is printed
 /// as it is.
 #[cfg(feature = "native")]
@@ -200,7 +200,7 @@ pub fn on_readers_clock(at: &str, clock: &str) -> String {
     } else {
         format!("%Y-%m-%d {clock}")
     };
-    t.format(&format).to_string()
+    t.strftime(&format).to_string()
 }
 
 /// The result of reading a local wall-clock time in a zone.
@@ -341,7 +341,7 @@ impl ZoneTimeline {
     /// own range contains the resulting instant wins. Where no segment
     /// agrees (the local time falls in the seam of a move), the earliest
     /// segment answers, so a reading always resolves.
-    pub fn resolve_local(&self, naive: NaiveDateTime) -> Resolved {
+    pub fn resolve_local(&self, naive: civil::DateTime) -> Resolved {
         for (i, seg) in self.segments.iter().enumerate().rev() {
             let resolved = seg.zone.resolve(naive);
             let instant = resolved.for_boundary();
@@ -414,8 +414,8 @@ mod tests {
         s.parse::<DateTime<Utc>>().unwrap()
     }
 
-    fn naive(s: &str) -> NaiveDateTime {
-        NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S").unwrap()
+    fn naive(s: &str) -> civil::DateTime {
+        s.parse().unwrap()
     }
 
     fn chicago() -> Zone {

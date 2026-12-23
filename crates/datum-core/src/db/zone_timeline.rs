@@ -433,9 +433,7 @@ mod tests {
         logged_in(&db, "2024-01-05T18:00:00Z", "America/Chicago");
         let tl = db.zone_timeline(berlin(), None).unwrap();
 
-        let july_noon = "2024-07-15T12:00:00"
-            .parse::<chrono::NaiveDateTime>()
-            .unwrap();
+        let july_noon = "2024-07-15T12:00:00".parse().unwrap();
         assert_eq!(
             tl.resolve_local(july_noon).for_boundary(),
             utc("2024-07-15T17:00:00Z"),

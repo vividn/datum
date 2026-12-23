@@ -575,7 +575,7 @@ fn backups_by_stamp(
         let mut parts = rest.rsplit_once("-to-v")?.1.split('-');
         parts.next()?.parse::<u32>().ok()?;
         let stamp = parts.next().filter(|s| {
-            s.len() == 16 && chrono::NaiveDateTime::parse_from_str(s, "%Y%m%dT%H%M%SZ").is_ok()
+            s.len() == 16 && jiff::civil::DateTime::strptime("%Y%m%dT%H%M%SZ", s).is_ok()
         })?;
         let n = parts.next().map_or(Some(1), |n| n.parse().ok())?;
         parts.next().is_none().then(|| (stamp.to_string(), n))

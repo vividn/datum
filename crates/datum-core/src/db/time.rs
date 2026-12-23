@@ -670,8 +670,6 @@ mod tests {
     /// local time.
     #[test]
     fn retime_shift_across_dst_takes_the_offset_there() {
-        use chrono::Timelike;
-
         let db = Db::open_in_memory().unwrap();
         // 2024-03-31 01:30 Berlin (CET, UTC+1) — 30 min before the
         // 02:00→03:00 spring-forward transition.
@@ -699,7 +697,7 @@ mod tests {
             120,
             "offset must re-derive to CEST (UTC+2) after crossing DST"
         );
-        let local = t.local_time();
+        let local = t.civil();
         assert_eq!(
             (local.hour(), local.minute()),
             (4, 30),
@@ -713,8 +711,6 @@ mod tests {
     /// with the start's offset, not the end's stale one.
     #[test]
     fn computed_start_time_takes_its_offset_across_dst() {
-        use chrono::Timelike;
-
         // The block ENDS 2024-03-31 04:30 Berlin (CEST, UTC+2); the 2h
         // that precede it start at 01:30 Berlin (CET, UTC+1).
         let occur =
@@ -729,7 +725,7 @@ mod tests {
             60,
             "start offset must re-derive to CET"
         );
-        let local = start.local_time();
+        let local = start.civil();
         assert_eq!(
             (local.hour(), local.minute()),
             (1, 30),
