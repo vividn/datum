@@ -103,7 +103,7 @@ pub fn keep_in_named_zone(entry: &mut Entry) -> Result<()> {
 }
 
 /// Another spelling of a zone and the zone, by spelling: tzdb's `backward` file
-/// (2025b, chrono-tz 0.10.4), its sections of old names for one place and
+/// (2026f, as jiff-tzdb ships), its sections of old names for one place and
 /// `etcetera`'s link, taking a line's `#=` target where it has one. Left out
 /// are its two sections of places merged for sharing clocks since 1970, so
 /// Europe/Stockholm, a link to Europe/Berlin there, is a zone of its own here.
@@ -147,7 +147,6 @@ const SPELLINGS: &[(&str, &str)] = &[
     ("Brazil/East", "America/Sao_Paulo"),
     ("Brazil/West", "America/Manaus"),
     ("CET", "Europe/Brussels"),
-    ("CST6CDT", "America/Chicago"),
     ("Canada/Atlantic", "America/Halifax"),
     ("Canada/Central", "America/Winnipeg"),
     ("Canada/Eastern", "America/Toronto"),
@@ -161,7 +160,6 @@ const SPELLINGS: &[(&str, &str)] = &[
     ("Cuba", "America/Havana"),
     ("EET", "Europe/Athens"),
     ("EST", "America/Panama"),
-    ("EST5EDT", "America/New_York"),
     ("Egypt", "Africa/Cairo"),
     ("Eire", "Europe/Dublin"),
     ("Etc/GMT+0", "Etc/GMT"),
@@ -191,7 +189,6 @@ const SPELLINGS: &[(&str, &str)] = &[
     ("Libya", "Africa/Tripoli"),
     ("MET", "Europe/Brussels"),
     ("MST", "America/Phoenix"),
-    ("MST7MDT", "America/Denver"),
     ("Mexico/BajaNorte", "America/Tijuana"),
     ("Mexico/BajaSur", "America/Mazatlan"),
     ("Mexico/General", "America/Mexico_City"),
@@ -199,7 +196,6 @@ const SPELLINGS: &[(&str, &str)] = &[
     ("NZ-CHAT", "Pacific/Chatham"),
     ("Navajo", "America/Shiprock"),
     ("PRC", "Asia/Shanghai"),
-    ("PST8PDT", "America/Los_Angeles"),
     ("Pacific/Ponape", "Pacific/Pohnpei"),
     ("Pacific/Samoa", "Pacific/Pago_Pago"),
     ("Pacific/Truk", "Pacific/Chuuk"),

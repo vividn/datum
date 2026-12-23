@@ -21,13 +21,11 @@
 //!
 //! See `docs/parity-audit/parsing.md` ("`timeArgs.ts`") for the spec.
 
-use chrono_tz::TZ_VARIANTS;
-
 use crate::error::{ParseError, Result};
 use crate::input::flag_registry::{FlagAction, FlagSpec};
 use crate::time::{
-    fixed_offset_minutes, parse_date, parse_time, DatumTime, TimeBuilder, TimeCtx, Uncertainty,
-    Zone,
+    fixed_offset_minutes, iana_names, parse_date, parse_time, DatumTime, TimeBuilder, TimeCtx,
+    Uncertainty, Zone,
 };
 
 /// Parsed shape of the timing flag group.
@@ -302,10 +300,9 @@ pub fn resolve_timezone(spec: &str) -> Result<String> {
 /// `Europe/Berlin`, which is what is stored however it was typed (da-a32ze).
 /// A name that is no zone is refused offering the nearest that are.
 pub fn iana_zone(name: &str) -> Result<String> {
-    TZ_VARIANTS
-        .iter()
-        .find(|tz| tz.name().eq_ignore_ascii_case(name))
-        .map(|tz| tz.name().to_string())
+    iana_names()
+        .into_iter()
+        .find(|zone| zone.eq_ignore_ascii_case(name))
         .ok_or_else(|| {
             let nearest = nearest_zones(name).join(", ");
             ParseError::InvalidArg(format!("Unknown timezone: {name} (nearest: {nearest})"))
@@ -314,15 +311,15 @@ pub fn iana_zone(name: &str) -> Result<String> {
 
 /// The three zones nearest `name` by edit distance, to the whole name or to
 /// its last part, so `Tokyo` and `Asia/Tokio` both find `Asia/Tokyo`.
-fn nearest_zones(name: &str) -> Vec<&'static str> {
+fn nearest_zones(name: &str) -> Vec<String> {
     let name = name.to_ascii_lowercase();
-    let mut zones: Vec<(usize, &'static str)> = TZ_VARIANTS
-        .iter()
-        .map(|tz| {
-            let zone = tz.name().to_ascii_lowercase();
+    let mut zones: Vec<(usize, String)> = iana_names()
+        .into_iter()
+        .map(|name_of| {
+            let zone = name_of.to_ascii_lowercase();
             let city = zone.rsplit('/').next().unwrap_or(&zone);
             let far = edit_distance(&name, &zone).min(edit_distance(&name, city));
-            (far, tz.name())
+            (far, name_of)
         })
         .collect();
     zones.sort();

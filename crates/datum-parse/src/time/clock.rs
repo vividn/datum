@@ -14,9 +14,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, FixedOffset, Offset, Utc};
-use chrono_tz::Tz;
 
 use crate::time::datum_time::DatumTime;
+use crate::time::resolve::iana;
 
 /// Resolve the host's effective IANA timezone name, or `None` when the host
 /// cannot report one.
@@ -43,7 +43,7 @@ pub fn host_iana_tz_name() -> Option<String> {
     }
     let name = iana_time_zone::get_timezone()
         .ok()
-        .filter(|name| name.parse::<Tz>().is_ok())
+        .filter(|name| iana(name).is_some())
         .or_else(tz_name_from_localtime);
     match tz {
         Some(tz) => warn_tz_unread_once(&tz, name.as_deref()),
@@ -65,7 +65,7 @@ fn zone_of_tz(tz: &str) -> Option<Option<String>> {
     // `TZ=:America/Los_Angeles` resolves the same as the bare form.
     let file = tz.strip_prefix(':');
     let candidate = file.unwrap_or(tz);
-    if candidate.parse::<Tz>().is_ok() {
+    if iana(candidate).is_some() {
         return Some(Some(candidate.to_string()));
     }
     if !cfg!(unix) {
@@ -225,7 +225,7 @@ fn tz_name_from_zoneinfo_path(path: &Path) -> Option<String> {
         .strip_prefix("posix/")
         .or_else(|| name.strip_prefix("right/"))
         .unwrap_or(name);
-    name.parse::<Tz>().ok().map(|_| name.to_string())
+    iana(name).map(|_| name.to_string())
 }
 
 /// Say once, on stderr, that the zone name is unknown.
@@ -435,7 +435,7 @@ mod tests {
     fn tz_env_unreadable_falls_to_a_real_name_or_nothing() {
         let _g = TzGuard::set(Some("Nonsense/Zone"));
         if let Some(name) = host_iana_tz_name() {
-            assert!(name.parse::<Tz>().is_ok(), "fallback must be IANA: {name}");
+            assert!(iana(&name).is_some(), "fallback must be IANA: {name}");
         }
     }
 
@@ -482,7 +482,7 @@ mod tests {
     #[test]
     fn tz_env_iana_legacy_alias_is_accepted() {
         // `PST8PDT`, `US/Pacific`, etc. are deprecated but still recognized
-        // IANA zones — chrono_tz parses them, so we honor them as written.
+        // IANA zones — tzdb has them, so we honor them as written.
         let _g = TzGuard::set(Some("PST8PDT"));
         assert_eq!(host_iana_tz_name().as_deref(), Some("PST8PDT"));
     }
@@ -494,7 +494,7 @@ mod tests {
         // we do not know (da-2pgd).
         if let Some(name) = host_iana_tz_name() {
             assert!(
-                name.parse::<Tz>().is_ok(),
+                iana(&name).is_some(),
                 "detected name must be valid IANA: {name}"
             );
         }

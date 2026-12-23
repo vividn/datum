@@ -61,7 +61,6 @@ datum-test-util = { path = "../datum-test-util" }
 xtask = { path = "../../xtask" }
 rusqlite = { workspace = true }
 chrono = { workspace = true }
-chrono-tz = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tempfile = "3"

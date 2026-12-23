@@ -157,3 +157,24 @@ fn what_cannot_be_read_is_the_hosts_and_says_so_once() {
         }
     }
 }
+
+/// British Columbia keeps UTC-7 the year round from November 2026 (tzdata
+/// 2026), and Berlin's rules did not change.
+#[test]
+fn a_named_zone_keeps_its_2026_rules() {
+    for (zone, utc) in [
+        ("America/Vancouver", "2026-12-22T17:00:00"),
+        ("Europe/Berlin", "2026-12-22T09:00:00"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let args = ["moment", "x", "-z", zone, "-d", "2026-12-22", "-t", "10:00"];
+        run(&dir, None, &args);
+        let at: String = rusqlite::Connection::open(dir.path().join("t.db"))
+            .unwrap()
+            .query_row("SELECT at FROM entries WHERE field = 'x'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert!(at.starts_with(utc), "{zone}: {at}");
+    }
+}

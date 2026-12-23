@@ -337,7 +337,7 @@ impl TimeBuilder {
         let (zone, timezone_name) = match self.iso_instant_override {
             Some(t) if self.timezone.is_none() && zone.offset_at(t.to_utc()) != *t.offset() => {
                 match t.offset().local_minus_utc() {
-                    0 => (Zone::Iana(chrono_tz::UTC), Some("UTC".to_string())),
+                    0 => (Zone::Iana(jiff::tz::TimeZone::UTC), Some("UTC".to_string())),
                     _ => (Zone::Fixed(*t.offset()), None),
                 }
             }
@@ -462,7 +462,7 @@ mod tests {
 
         let dt = b.build_with_uncertainty();
         assert_eq!(dt.uncertainty, p1d());
-        let local = dt.utc.with_timezone(&chrono_tz::America::Chicago);
+        let local = Zone::named("America/Chicago").unwrap().local_naive(dt.utc);
         assert_eq!(local.time(), NaiveTime::from_hms_opt(0, 0, 0).unwrap());
         assert_eq!(dt.timezone.as_deref(), Some("America/Chicago"));
     }
@@ -480,12 +480,9 @@ mod tests {
             });
         let dt = b.build_with_uncertainty();
         assert_eq!(dt.uncertainty, p1d());
-        let local = dt.utc.with_timezone(&chrono_tz::America::Chicago);
+        let local = Zone::named("America/Chicago").unwrap().local_naive(dt.utc);
         assert_eq!(local.time(), NaiveTime::from_hms_opt(0, 0, 0).unwrap());
-        assert_eq!(
-            local.date_naive(),
-            NaiveDate::from_ymd_opt(2024, 3, 16).unwrap()
-        );
+        assert_eq!(local.date(), NaiveDate::from_ymd_opt(2024, 3, 16).unwrap());
     }
 
     /// `-y` (yesterday) alone is also a date-only event. Uses an implicit
@@ -499,7 +496,7 @@ mod tests {
 
         let dt = b.build_with_uncertainty();
         assert_eq!(dt.uncertainty, p1d());
-        let local = dt.utc.with_timezone(&chrono_tz::America::Chicago);
+        let local = Zone::named("America/Chicago").unwrap().local_naive(dt.utc);
         assert_eq!(local.time(), NaiveTime::from_hms_opt(0, 0, 0).unwrap());
     }
 
@@ -528,12 +525,9 @@ mod tests {
 
         let dt = b.build_with_uncertainty();
         assert_eq!(dt.uncertainty, p1d());
-        let local = dt.utc.with_timezone(&chrono_tz::America::Chicago);
+        let local = Zone::named("America/Chicago").unwrap().local_naive(dt.utc);
         assert_eq!(local.time(), NaiveTime::from_hms_opt(0, 0, 0).unwrap());
-        assert_eq!(
-            local.date_naive(),
-            NaiveDate::from_ymd_opt(2024, 3, 16).unwrap()
-        );
+        assert_eq!(local.date(), NaiveDate::from_ymd_opt(2024, 3, 16).unwrap());
     }
 
     /// A fall-back-hour ISO-naive wall clock (`01:30` exists twice on
@@ -613,7 +607,7 @@ mod tests {
     /// Same fall-back hour, but with no `-z` so the build runs the
     /// host-local (`chrono::Local`) arm. This is the regression that the
     /// explicit-`-z` test above cannot catch: `chrono::Local` orders the
-    /// `LocalResult::Ambiguous` pair *opposite* to `chrono_tz::Tz`, so the
+    /// `LocalResult::Ambiguous` pair latest first, so the
     /// resolver must pick by UTC instant, not tuple position. The earlier
     /// instant is still EDT (−04:00 → 05:30 UTC). Before the unification this
     /// path panicked outright ("Ambiguous/non-existent local datetime").
@@ -672,7 +666,7 @@ mod tests {
         // Exact is rendered as absent: `None` on the field, NULL in the
         // column (see `Uncertainty::to_iso`).
         assert_eq!(dt.uncertainty, None);
-        let local = dt.utc.with_timezone(&chrono_tz::America::Chicago);
+        let local = Zone::named("America/Chicago").unwrap().local_naive(dt.utc);
         assert_eq!(local.time(), NaiveTime::from_hms_opt(14, 37, 0).unwrap());
     }
 

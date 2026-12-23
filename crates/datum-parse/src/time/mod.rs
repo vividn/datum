@@ -51,7 +51,9 @@ pub use self::dur::{
 pub use self::months::{month_abbr, month_from_word};
 #[cfg(feature = "native")]
 pub use self::resolve::on_readers_clock;
-pub use self::resolve::{fixed_offset_minutes, Resolved, Zone, ZoneSegment, ZoneTimeline};
+pub use self::resolve::{
+    fixed_offset_minutes, iana_names, Resolved, Zone, ZoneSegment, ZoneTimeline,
+};
 pub use self::time::{count_stacked_flag, parse_time, TimeArg};
 pub use self::uncertainty::{
     parse_uncertainty, split_direction_suffix, split_uncertainty, uncertainty_iso, Direction,

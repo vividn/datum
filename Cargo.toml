@@ -40,7 +40,11 @@ rusqlite = { version = "0.41", default-features = false, features = ["backup", "
 # clock. `clock` + `std` are what the default set otherwise gave us on
 # native; `oldtime` is a deprecated no-op.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
-chrono-tz = { version = "0.10", features = ["serde"] }
+# Zone rules alone (`Zone`). No `tzdb-zoneinfo`: every target reads the tz
+# database built in, so two copies never disagree on an entry's offset. New
+# rules come by bumping jiff-tzdb, whose IANA version a `check tz` test pins.
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+jiff-tzdb = "1.0.0"
 
 # Error handling
 thiserror = "2"

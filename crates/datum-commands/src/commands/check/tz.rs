@@ -443,13 +443,13 @@ mod tests {
     use datum_core::entry::Verb;
     use datum_core::time::DatumTime;
 
-    /// `timezone_field`'s `SPELLINGS` is drawn from the tzdb chrono-tz ships,
-    /// whose links no running code can read. A rename adds a name, so a change
-    /// in how many says to draw the table again, from the `backward` file's
-    /// sections its comment names, and then change this number.
+    /// `timezone_field`'s `SPELLINGS` is drawn from the tzdb jiff-tzdb ships,
+    /// whose links no running code can read. A new one changes offsets too. So:
+    /// draw the table again, from the `backward` file's sections its comment
+    /// names, bump `check tz`'s rule (`RULES`), then change this version.
     #[test]
     fn a_new_tzdb_is_a_reminder_to_draw_the_spellings_again() {
-        assert_eq!(chrono_tz::TZ_VARIANTS.len(), 597);
+        assert_eq!(jiff_tzdb::VERSION, "2026f");
     }
 
     /// da-3zq6g: a second run reads a zone the rows around one agree is not

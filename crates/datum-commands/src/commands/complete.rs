@@ -28,6 +28,7 @@ use std::path::PathBuf;
 
 use datum_core::db::{is_meta_field, Db, NOT_FLAG_OR_META_SQL};
 use datum_core::shape::is_status_state;
+use datum_core::time::{iana_names, Zone};
 use datum_core::track::NOT_A_DECLARATION_SQL;
 use datum_parse::alias::{self as palias, expand_argv};
 use datum_parse::help::{find_command, FlagSpec, COMMANDS, GLOBAL_FLAGS};
@@ -489,10 +490,7 @@ fn value_of(flag: &str) -> Candidates {
         return ["auto", "always", "never"].map(String::from).to_vec();
     }
     if flag == "--timezone" {
-        return chrono_tz::TZ_VARIANTS
-            .iter()
-            .map(|tz| tz.name().to_string())
-            .collect();
+        return iana_names();
     }
     if flag != "--db" {
         return Vec::new();
@@ -683,7 +681,7 @@ fn filtered(found: Candidates, cur: &str) -> Candidates {
     let zone = |v: &String| {
         v.get(..cur.len())
             .is_some_and(|p| p.eq_ignore_ascii_case(cur))
-            && v.parse::<chrono_tz::Tz>().is_ok()
+            && matches!(Zone::named(v), Ok(Zone::Iana(_)))
     };
     found
         .into_iter()

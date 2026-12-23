@@ -44,7 +44,6 @@ sha2 = { workspace = true }
 minisign-verify = "0.3.0"
 anyhow = { workspace = true }
 chrono = { workspace = true }
-chrono-tz = { workspace = true }
 regex-lite = { workspace = true }
 unicode-width = { workspace = true }
 # `sync relay` refuses a URL the endpoint cannot bind (da-3id8q): iroh's
@@ -65,6 +64,7 @@ libc = { workspace = true }
 crossterm = { workspace = true, optional = true }
 
 [dev-dependencies]
+jiff-tzdb = { workspace = true }
 # Tests reach for tempfile directly (isolated XDG homes, kit round-trips), and
 # they run on every feature set — so it is listed here as well as optionally
 # above, or `--no-default-features --all-targets` loses it with `native`.

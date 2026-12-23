@@ -40,7 +40,7 @@ pub(super) const RULES: &[(&str, u32)] = &[
     ("integrity", 1),
     ("integrity_finished", 1),
     ("flags", 1),
-    ("tz", 1),
+    ("tz", 2),
     ("refs", 1),
     ("stats", 1),
     ("sync", 4),
@@ -245,7 +245,7 @@ mod tests {
             ),
             (
                 "tz",
-                1,
+                2,
                 "8407f267384316d23eb443e0158af388f7e82f330171c0c6a109409bbbdd639e",
             ),
             (

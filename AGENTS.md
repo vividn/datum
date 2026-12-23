@@ -151,6 +151,7 @@ scripts/base-test.sh tests/<f>.test.mjs x5    # is this web red mine, or the bas
 - A test that reads a doc is listed in `DOC_READERS` (`xtask/src/testmap.rs`, `web/scripts/testmap.mjs`).
 - `node web/scripts/test.mjs` tests the build already there: after a `web/src/` edit, run `pnpm test`.
 - Run one web run at a time in a worktree.
+- Never start `cargo test` with a shell `&`: SIGINT is then ignored in it, and a Ctrl-C test waits forever.
 - Install browsers in `web/` with `pnpm exec playwright install --only-shell chromium`, never `npx`.
 - A retry that passes is green only for a test in `scripts/known-flakes.txt`.
 

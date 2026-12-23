@@ -2,7 +2,7 @@
 //!
 //! This is the whole of what the database contributes to local→UTC
 //! resolution (da-ztae). Everything else — every DST rule, every offset on
-//! every day of every year — already lives in `chrono-tz`, so once the zone
+//! every day of every year — already lives in `jiff`'s tz database, so once the zone
 //! for an instant is known the conversion is pure in-memory arithmetic.
 //!
 //! That is why this loads once and there is no batch API: after this query

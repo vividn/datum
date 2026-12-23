@@ -42,6 +42,19 @@ describe('the wasi CLI', () => {
 		});
 	});
 
+	// The page has no zoneinfo: its rules are the ones built into the CLI, as
+	// native's are. British Columbia keeps UTC-7 from November 2026.
+	test('a named zone is read by its 2026 rules', async () => {
+		await onSeam(async (app) => {
+			for (const zone of ['America/Vancouver', 'Europe/Berlin']) {
+				const logged = await app.run(['moment', 'tea', '-z', zone, '-d', '2026-12-22', '-t', '10:00']);
+				assert.equal(logged.code, 0, logged.stderr);
+			}
+			const slugs = (await app.entries()).map((e) => e.slug).filter((s) => s.startsWith('tea:'));
+			assert.deepEqual(slugs.sort(), ['tea:2026-12-22T09:00:00.000Z', 'tea:2026-12-22T17:00:00.000Z']);
+		});
+	});
+
 	// vividn, 2026-10-08: «add a DEBUG db feature that generates conflicts so
 	// that I can easily test it on the web» (da-4dvk7). The two lines, typed
 	// into the bar.

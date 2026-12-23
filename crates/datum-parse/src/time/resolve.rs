@@ -20,7 +20,7 @@
 //! * [`ZoneTimeline`] — the cache. The only fact that needs the database is
 //!   *which IANA zone the user was in at instant T*, which changes when a
 //!   person moves: a handful of segments over a lifetime. Load it once and
-//!   every DST computation after that is pure `chrono-tz` arithmetic with no
+//!   every DST computation after that is pure `jiff` arithmetic with no
 //!   I/O, so there is nothing left for a batch API to amortize.
 //!
 //! Note that a cache keyed on "the last observed offset change" would be
@@ -28,14 +28,15 @@
 //! ours, and they happen twice a year without any entry marking them. Keying
 //! on zone identity instead of on offset changes is both simpler and correct.
 
-use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime, Offset, TimeZone, Utc};
-use chrono_tz::Tz;
+use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime, Utc};
+use jiff::tz::{AmbiguousOffset, Offset, TimeZone, TimeZoneDatabase};
+use jiff::Timestamp;
 
 use crate::error::{ParseError, Result};
 use crate::time::datum_time::DatumTime;
 
 /// The zone a local time is to be read in: a named IANA zone (whose DST
-/// rules `chrono-tz` knows) or a bare fixed offset.
+/// rules `jiff` knows) or a bare fixed offset.
 ///
 /// A fixed offset is what remains when `at_tz` is NULL: per
 /// [`DatumTime::timezone`]'s contract, `None` means *unknown*, and an offset
@@ -44,7 +45,7 @@ use crate::time::datum_time::DatumTime;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Zone {
     /// A named IANA zone, with DST rules.
-    Iana(Tz),
+    Iana(TimeZone),
     /// A bare UTC offset — the zone name is unknown.
     Fixed(FixedOffset),
 }
@@ -74,6 +75,33 @@ pub fn fixed_offset_minutes(spec: &str) -> Option<i32> {
     (m < 60).then_some(sign * (h * 60 + m))
 }
 
+/// Every IANA name datum knows, from the tz database built into it (jiff-tzdb):
+/// the same on every target, so two copies agree on an entry's offset. tzdb's
+/// `Factory`, a host whose zone nobody set, is none.
+pub fn iana_names() -> Vec<String> {
+    TimeZoneDatabase::bundled()
+        .available()
+        .map(|name| name.to_string())
+        .filter(|name| name != "Factory")
+        .collect()
+}
+
+/// The zone `name` spells, in its own case.
+pub(crate) fn iana(name: &str) -> Option<TimeZone> {
+    let tz = TimeZoneDatabase::bundled().get(name).ok()?;
+    (tz.iana_name() == Some(name) && name != "Factory").then_some(tz)
+}
+
+/// `t` for jiff, to the second, which is as fine as any zone's rules are.
+fn timestamp(t: DateTime<Utc>) -> Timestamp {
+    let (min, max) = (Timestamp::MIN.as_second(), Timestamp::MAX.as_second());
+    Timestamp::from_second(t.timestamp().clamp(min, max)).expect("clamped to jiff's range")
+}
+
+fn fixed(offset: Offset) -> FixedOffset {
+    FixedOffset::east_opt(offset.seconds()).expect("a zone's offset is under a day")
+}
+
 impl Zone {
     /// The zone a stored or typed name means: a fixed offset
     /// ([`fixed_offset_minutes`], so v2's `UTC+2` resolves), else an IANA
@@ -85,7 +113,7 @@ impl Zone {
             Some(m) => FixedOffset::east_opt(m * 60)
                 .map(Zone::Fixed)
                 .ok_or_else(unknown),
-            None => name.parse().map(Zone::Iana).map_err(|_| unknown()),
+            None => iana(name).map(Zone::Iana).ok_or_else(unknown),
         }
     }
 
@@ -119,7 +147,7 @@ impl Zone {
     /// A name for error messages: the IANA name, or the offset spelled out.
     pub fn name(&self) -> String {
         match self {
-            Zone::Iana(tz) => tz.name().to_string(),
+            Zone::Iana(tz) => tz.iana_name().unwrap_or("UTC").to_string(),
             Zone::Fixed(off) => off.to_string(),
         }
     }
@@ -127,27 +155,43 @@ impl Zone {
     /// The UTC offset this zone produces at a given instant.
     pub fn offset_at(&self, utc: DateTime<Utc>) -> FixedOffset {
         match self {
-            Zone::Iana(tz) => utc.with_timezone(tz).offset().fix(),
+            Zone::Iana(tz) => fixed(tz.to_offset(timestamp(utc))),
             Zone::Fixed(off) => *off,
         }
     }
 
     /// The wall-clock reading this zone shows at `utc`.
     pub fn local_naive(&self, utc: DateTime<Utc>) -> NaiveDateTime {
-        match self {
-            Zone::Iana(tz) => utc.with_timezone(tz).naive_local(),
-            Zone::Fixed(off) => utc.with_timezone(off).naive_local(),
-        }
+        utc.with_timezone(&self.offset_at(utc)).naive_local()
     }
 
     /// Read `naive` as a wall-clock reading in this zone.
     ///
-    /// This is *the* conversion; `clippy.toml` disallows the chrono calls it
-    /// wraps so that new call sites cannot quietly re-derive it.
+    /// This is *the* conversion; `clippy.toml` disallows chrono's own so that
+    /// new call sites cannot quietly re-derive it.
     pub fn resolve(&self, naive: NaiveDateTime) -> Resolved {
-        match self {
-            Zone::Iana(tz) => resolve_in(naive, tz),
-            Zone::Fixed(off) => resolve_in(naive, off),
+        let at = |offset| naive.and_utc() - offset;
+        let tz = match self {
+            Zone::Iana(tz) => tz,
+            Zone::Fixed(offset) => return Resolved::Unique(at(*offset)),
+        };
+        let civil = Offset::UTC.to_datetime(timestamp(naive.and_utc()));
+        match tz.to_ambiguous_timestamp(civil).offset() {
+            AmbiguousOffset::Unambiguous { offset } => Resolved::Unique(at(fixed(offset))),
+            AmbiguousOffset::Fold { before, after } => Resolved::Ambiguous {
+                first: at(fixed(before)),
+                second: at(fixed(after)),
+            },
+            // Read with the offset after the gap, `naive` is just before it.
+            AmbiguousOffset::Gap { after, .. } => {
+                let before_gap = at(fixed(after));
+                let change = tz.following(timestamp(before_gap)).next();
+                Resolved::Nonexistent {
+                    transition: change
+                        .and_then(|c| DateTime::from_timestamp(c.timestamp().as_second(), 0))
+                        .unwrap_or(before_gap),
+                }
+            }
         }
     }
 }
@@ -173,7 +217,7 @@ pub fn on_readers_clock(at: &str, clock: &str) -> String {
 
 /// The result of reading a local wall-clock time in a zone.
 ///
-/// Modelled on `chrono::LocalResult`, but carrying the one fact chrono
+/// Modelled on `chrono::LocalResult`, but carrying the one fact it
 /// throws away — *where* the gap was — so [`Resolved::for_boundary`] can
 /// clamp to it rather than guess.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -222,65 +266,6 @@ impl Resolved {
     }
 }
 
-/// Read `naive` as wall-clock in `tz`, recovering the transition instant on
-/// the gap branch (which `chrono::LocalResult::None` discards).
-#[allow(clippy::disallowed_methods)] // this *is* the sanctioned wrapper
-fn resolve_in<Z: TimeZone>(naive: NaiveDateTime, tz: &Z) -> Resolved {
-    use chrono::offset::LocalResult;
-    match tz.from_local_datetime(&naive) {
-        LocalResult::Single(dt) => Resolved::Unique(dt.with_timezone(&Utc)),
-        // Ordered by *instant*, not by tuple position: `chrono_tz::Tz` and
-        // `chrono::Local` order the pair oppositely, so keying on position
-        // would pick the wrong side on one of the two paths.
-        LocalResult::Ambiguous(a, b) => {
-            let (a, b) = (a.with_timezone(&Utc), b.with_timezone(&Utc));
-            Resolved::Ambiguous {
-                first: a.min(b),
-                second: a.max(b),
-            }
-        }
-        LocalResult::None => Resolved::Nonexistent {
-            transition: gap_transition(naive, tz),
-        },
-    }
-}
-
-/// Locate the offset transition that swallowed `naive`.
-///
-/// `naive` is unrepresentable in `tz`, so no exact arithmetic recovers the
-/// transition; but it must lie within one maximal UTC offset (±26h) of
-/// `naive` read as though it were UTC. Bisect that window for the first
-/// instant carrying the post-gap offset. ~17 iterations to the second, all
-/// in memory.
-fn gap_transition<Z: TimeZone>(naive: NaiveDateTime, tz: &Z) -> DateTime<Utc> {
-    let anchor = naive.and_utc();
-    let offset_at = |secs: i64| {
-        let t = DateTime::from_timestamp(secs, 0).unwrap_or(anchor);
-        tz.offset_from_utc_datetime(&t.naive_utc()).fix()
-    };
-
-    // Bisect over whole seconds: tz transitions land on second boundaries,
-    // and integer bounds keep the answer free of sub-second residue.
-    let mut lo = anchor.timestamp() - 30 * 3600;
-    let mut hi = anchor.timestamp() + 30 * 3600;
-    let before = offset_at(lo);
-    if offset_at(hi) == before {
-        // No transition in the window — unreachable for a real gap. Fall back
-        // to reading `naive` against the surrounding offset rather than
-        // panicking on a time the user may have typed.
-        return anchor - before;
-    }
-    while hi - lo > 1 {
-        let mid = lo + (hi - lo) / 2;
-        if offset_at(mid) == before {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    DateTime::from_timestamp(hi, 0).unwrap_or(anchor)
-}
-
 // ─── Zone timeline ──────────────────────────────────────────────────────────
 
 /// One `[from, …)` stretch of history during which a single zone applied.
@@ -298,7 +283,7 @@ pub struct ZoneSegment {
 ///
 /// Build it once per process (see `Db::zone_timeline`); afterwards every
 /// lookup is a binary search over a handful of segments and every DST
-/// computation is pure `chrono-tz` arithmetic. That is why there is no
+/// computation is pure `jiff` arithmetic. That is why there is no
 /// batch API: the expensive part has already been removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneTimeline {
@@ -459,7 +444,7 @@ mod tests {
 
     /// Fall-back: 2024-11-03 01:30 happens twice in Chicago, once at CDT
     /// (-5) and again an hour later at CST (-6). `first` is the genuinely
-    /// earlier *instant*, regardless of chrono's tuple order.
+    /// earlier *instant*.
     #[test]
     fn fall_back_overlap_is_ambiguous_ordered_by_instant() {
         assert_eq!(
@@ -471,8 +456,8 @@ mod tests {
         );
     }
 
-    /// Spring-forward: 02:30 never happens on 2024-03-10. chrono reports
-    /// only "None"; we recover the instant the clock jumped (02:00 CST).
+    /// Spring-forward: 02:30 never happens on 2024-03-10. The
+    /// result is the instant the clock jumped (02:00 CST).
     #[test]
     fn spring_forward_gap_reports_the_transition_instant() {
         assert_eq!(
@@ -496,7 +481,7 @@ mod tests {
         }
     }
 
-    /// A half-hour zone, to prove the bisection isn't hour-aligned by luck.
+    /// A half-hour zone, to prove the transition isn't hour-aligned by luck.
     #[test]
     fn gap_transition_in_a_half_hour_zone() {
         let lord_howe = Zone::named("Australia/Lord_Howe").unwrap();
