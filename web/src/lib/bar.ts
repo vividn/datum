@@ -568,9 +568,25 @@ export const text = writable(takeKeptLine());
 
 /** The time cursor's pill, which the clock is (da_utq2we9i, TimeBubble.svelte), so the line leaves it out. */
 export const CLOCK_ID = 'cursor';
+/** The pill naming a whole day (`pointDay`, #lib/cursor.ts). */
+export const DATE_ID = 'date';
+/** A pill the clock is: the cursor's time, and a whole day, as which it reads «full day» (da_5ysq837x). */
+export const onClock = (p: Pill): boolean => p.id === CLOCK_ID || p.id === DATE_ID || p.kind === 'allday';
+
+const clockLocked = () => get(pills).filter(onClock).every((p) => p.locked);
+/** Lock the clock's pills, or unlock them: a whole day beside a time (collect's `-D`) is two, and they go as one. */
+export function lockClock(): void {
+	const locked = !clockLocked();
+	pills.update((all) => all.map((p) => (onClock(p) ? { ...p, locked } : p)));
+}
+/** A tap on the clock's pills: locked, they unlock; else they go, and it is now again. */
+export function tapClock(): void {
+	if (clockLocked()) lockClock();
+	else get(pills).filter(onClock).forEach((p) => removePill(p.id));
+}
 
 /** The argument pills the line holds, in its order. */
-export const lineArgs = (all: Pill[]): Pill[] => argumentsOf(all).filter((p) => p.id !== CLOCK_ID);
+export const lineArgs = (all: Pill[]): Pill[] => argumentsOf(all).filter((p) => !onClock(p));
 
 /** What is typed after each argument pill, by its id. */
 export const after = writable<Record<string, string>>({});

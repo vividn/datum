@@ -74,7 +74,7 @@
 	import DbPicker from './DbPicker.svelte';
 	import { picking } from '#lib/dbPool.ts';
 	import { dateLabel, localTime, now } from '#lib/clock.ts';
-	import { pointed } from '#lib/cursor.ts';
+	import { pointed, tapDate, wholeDay } from '#lib/cursor.ts';
 	import TimeBubble from '#lib/TimeBubble.svelte';
 	import { accept, discard, enter, exits, onKey as onModeKey } from './mode.js';
 	import { offers, widgetOptions } from './options.js';
@@ -698,15 +698,27 @@
 			<svg class="arch {edge}" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d={line} /></svg>
 		{/each}
 	{/if}
+	{#if !wide.current}
+		<!-- vividn, 2026-12-22: «to the left of the clock, show the iso date as another similarly drawn bubble». The day of a time
+		     chosen (da_utq2we9i), which the clock says without it, and a tap is that whole day (da_5ysq837x). Before the clock,
+		     whose touch goes over its. -->
+		{@const day = dateLabel(localTime($wholeDay ?? $pointed?.at ?? $now))}
+		<span class="date bubble"
+			><button
+				type="button"
+				class:set={$wholeDay || day !== dateLabel(localTime($now))}
+				data-date-bubble
+				data-help="The day a command is logged on. A tap chooses the whole of it, with no clock time; another puts it back to now."
+				aria-label="full day {day}"
+				aria-pressed={!!$wholeDay}
+				onmousedown={(e) => e.preventDefault()}
+				onclick={tapDate}>{day}</button
+			></span
+		>
+	{/if}
 	{#if !wide.current || inputless}
 		<!-- Live, not restored: this one is the clock, and the time pill with a time chosen. -->
 		<span class="stamp bubble"><TimeBubble /></span>
-	{/if}
-	{#if !wide.current}
-		<!-- vividn, 2026-12-22: «to the left of the clock, show the iso date as another similarly drawn bubble». The day of a time
-		     chosen (da_utq2we9i), which the clock says without it. -->
-		{@const day = dateLabel(localTime($pointed?.at ?? $now))}
-		<span class="date bubble"><span class:set={day !== dateLabel(localTime($now))}>{day}</span></span>
 	{/if}
 	{#if $picking}
 		<!-- The brand's ▴ (da_mrpfl0fl): the databases in the tabs' places, the brand kept. -->
@@ -1308,7 +1320,7 @@
 	}
 
 	.stamp,
-	.date > span {
+	.date > button {
 		background: var(--ground);
 		border-radius: 10px;
 		outline: 1px solid var(--rule);
@@ -1316,9 +1328,26 @@
 		color: var(--ink-bright);
 	}
 
-	.date > span {
+	.date > button {
+		position: relative;
 		padding: 5px 0.4em;
-		line-height: 1.2;
+		border: 0;
+		font: inherit;
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	/* Touched 44px tall and a little wider than drawn, as the clock is, less the corner over the triangle in
+	   the margin (`.turn`), which keeps its touch; it alone is touched, as at 320px the bubble itself is over that. */
+	.date > button::before {
+		pointer-events: auto;
+		content: '';
+		position: absolute;
+		inset: calc(50% - 22px) -4px;
+		clip-path: polygon(0 0, 100% 0, 100% 100%, 16px 100%, 16px calc(50% + 6px), 0 calc(50% + 6px));
 	}
 
 	/* As the time pill is ringed (TimeBubble.svelte). */
@@ -1339,7 +1368,7 @@
 		pointer-events: none;
 	}
 
-	.date > span {
+	.date > button {
 		font-size: 0.75em;
 	}
 
@@ -1347,7 +1376,7 @@
 		--clock-side: 16px;
 	}
 
-	.narrow .date > span {
+	.narrow .date > button {
 		font-size: 0.65em;
 	}
 

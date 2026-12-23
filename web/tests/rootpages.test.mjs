@@ -136,6 +136,25 @@ test('«Wrap tabs when swiping» on, the pages go round by arrow, swipe and key'
 		{ ...PHONE, home: THREE }
 	));
 
+// da_5ysq837x: the date bubble's touch area took it.
+for (const width of [320, 375])
+	test(`at ${width}: a tap at the middle of either triangle is its arrow's, not the date bubble's beside it`, () =>
+		withApp(
+			async ({ page }) => {
+				await page.evaluate(() => localStorage.setItem('datum.layout.wrap.v1', 'on'));
+				await page.reload();
+				await arrowsOn(page, 1, 3);
+				const hit = await page.locator('nav.root-bar .turn svg').evaluateAll((all) =>
+					all.map((svg) => {
+						const r = svg.getBoundingClientRect();
+						return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button')?.ariaLabel;
+					})
+				);
+				assert.deepEqual(hit, [PREV, NEXT]);
+			},
+			{ ...PHONE, viewport: { width, height: 812 }, resize: true, home: THREE }
+		));
+
 test('one page has no arrows, wrapping or not', () =>
 	withApp(
 		async ({ page }) => {

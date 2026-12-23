@@ -69,7 +69,7 @@ const center = (page, selector) =>
 /** The pills on the input bar, by kind and what each says, and the time pill, which the clock is (da_utq2we9i). */
 const barPills = async (page) => [
 	...(await page.locator(BAR_PILLS).evaluateAll((ps) => ps.map((p) => `${[...p.classList].find((c) => c !== 'pill')}:${p.innerText.replace(/[×\s]+$/, '').trim()}`))),
-	...(await page.locator('[data-time-bubble].set').evaluateAll((ts) => (ts.length ? window.datum.bar.pills().filter((p) => p.kind === 'time').map((p) => `time:${p.sections?.map((s) => s.text).join(' ') ?? p.text}`) : [])))
+	...(await page.locator('[data-time-bubble].set').evaluateAll((ts) => (ts.length ? window.datum.bar.pills().filter((p) => p.kind === 'time' || p.kind === 'allday').map((p) => `${p.kind}:${p.sections?.map((s) => s.text).join(' ') ?? p.text}`) : [])))
 ];
 
 /** The time and duration section (da-us1n1), its buttons, and its pill of `kind` (`time`, `dur`). */

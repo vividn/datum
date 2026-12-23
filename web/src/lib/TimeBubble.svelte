@@ -5,25 +5,33 @@
 	right click locks it, a tap on it locked unlocks it. With none, a tap opens the time picker (da_k9wo9i8o). A drag nudges it, or starts one from now, and where the press
 	STARTS is its step: «the further to the left you are the faster the time changes / the middle should adjust
 	comfortably by minutes … if you are into the seconds range … by seconds».
+
+	A WHOLE DAY chosen, it reads «full day» (da_5ysq837x), vividn, 2026-12-22: «dragging to the left starts at the end
+	of the day and works backward, dragging to the right starts at the beginning of the day and works forward».
 -->
 <script lang="ts">
-	import { CLOCK_ID, pills, removePill, selected, toggleLockPill } from './bar.js';
+	import { CLOCK_ID, lockClock, onClock, pills, selected, tapClock } from './bar.js';
 	import { clockSecondsLabel, now } from './clock.js';
 	import { act } from './act.js';
 	import { jog } from './CollectWhen.svelte';
-	import { dateLabel, lengthArg, pickTime, pointed } from './cursor.js';
+	import { dateLabel, lengthArg, pickTime, pointed, wholeDay } from './cursor.js';
 	import { shifts } from './selection.js';
 
 	/** `dated`: a day other than today is said before the time, where no date bubble says it. */
 	let { dated = false }: { dated?: boolean } = $props();
 
-	const pill = $derived($pointed && $pills.find((p) => p.id === CLOCK_ID));
+	const mine = $derived($pills.filter((p) => onClock(p) && ($pointed || p.id !== CLOCK_ID)));
+	const pill = $derived(mine.find((p) => !p.locked) ?? mine[0]);
+	const says = $derived(mine.map((p) => p.text).join(' '));
 	/** Beside an entry a relative time is a shift from the entry's own (`retime -r`), so it says how far and no clock. */
-	const shift = $derived(pill && shifts(pill) && $selected.length ? ($pointed?.rel ?? null) : null);
+	const shift = $derived(!$wholeDay && pill && shifts(pill) && $selected.length ? ($pointed?.rel ?? null) : null);
 	const said = $derived(
-		shift === null ? clockSecondsLabel(pill && $pointed ? $pointed.at : $now) : `${shift < 0 ? '+' : '−'}${lengthArg(Math.abs(shift))}`
+		$wholeDay ? 'full day' : shift === null ? clockSecondsLabel(pill && $pointed ? $pointed.at : $now) : `${shift < 0 ? '+' : '−'}${lengthArg(Math.abs(shift))}`
 	);
-	const day = $derived(dated && pill && $pointed && shift === null ? dateLabel($pointed.at, $now) : null);
+	const day = $derived.by(() => {
+		const at = $wholeDay ?? $pointed?.at;
+		return dated && at && shift === null ? dateLabel(at, $now) : null;
+	});
 
 	let digits: HTMLElement;
 	/** Minutes a step of the drag is, by which of HH:MM:SS's eight characters the press is on or nearest. */
@@ -33,10 +41,15 @@
 		return on < 1 ? 15 : on < 2.5 ? 5 : on < 5.5 ? 1 : on < 7 ? 1 / 6 : 1 / 60;
 	}
 
-	const lock = () => pill && toggleLockPill(pill.id);
-	const tap = () => pill && (pill.locked ? lock() : removePill(pill.id));
+	const lock = () => pill && lockClock();
+	const tap = () => pill && tapClock();
 	/** The press began with no time chosen: its click opens the picker, where the click after a dismissing tap does not. */
 	let plain = false;
+	/** «full day» has no digits to press: a minute at the least. */
+	function press(e: PointerEvent) {
+		plain = !pill;
+		if (e.button === 0) jog('time', e, { tapped: tap, held: pill ? lock : undefined, step: Math.max(stepAt(e.clientX), $wholeDay ? 1 : 0), day: $wholeDay });
+	}
 </script>
 
 <button
@@ -49,12 +62,12 @@
 	data-pans="x"
 	data-own-gestures
 	data-help="The time a command is logged at: now, or the one chosen. Tap it to pick a time, or drag it sideways: from the hours it goes by 15 or 5 minutes, from the minutes by one, from the seconds by 10 or one. A tap on a chosen time puts it back to now; hold it to lock it for the commands after too."
-	title={pill?.text ?? 'choose a time: tap to pick, drag to nudge'}
-	aria-label={pill ? `${pill.locked ? 'locked: unlock' : 'remove'} ${pill.text}` : 'choose a time'}
+	title={says || 'choose a time: tap to pick, drag to nudge'}
+	aria-label={pill ? `${pill.locked ? 'locked: unlock' : 'remove'} ${says}` : 'choose a time'}
 	aria-pressed={pill?.locked || undefined}
 	aria-haspopup={pill ? undefined : 'dialog'}
 	onmousedown={(e) => e.preventDefault()}
-	onpointerdown={(e) => ((plain = !pill), e.button === 0 && jog('time', e, { tapped: tap, held: pill ? lock : undefined, step: stepAt(e.clientX) }))}
+	onpointerdown={press}
 	onclick={(e) => (pill ? e.detail === 0 && tap() : (plain || e.detail === 0) && pickTime.set(true))}
 	oncontextmenu={(e) => (e.preventDefault(), 'pointerType' in e && e.pointerType === 'touch') || lock()}
 	>{#if day}<span class="day">{day}</span>{/if}<span class="clock" bind:this={digits}

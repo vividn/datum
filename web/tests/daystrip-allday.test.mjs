@@ -162,7 +162,7 @@ test('a tap on a day’s date label or ALLDAY column is its pill, and collect sh
 		assert.deepEqual(await until(pills, (p) => p[0] !== '-y'), [`-d ${week}`], 'a week back');
 		await until(collect, (c) => c.join() === day.join());
 
-		// The next tap logs that day's full-day entry, and the pill's × gives every field back.
+		// The next tap logs that day's full-day entry, and a tap on the clock, which is the pill, gives every field back.
 		await page.locator(`${SPOTS} [data-field="coffee"]`).click();
 		await until(
 			async () => JSON.parse((await app.runLine('tail coffee --json')).stdout).rows.map((r) => r.time),
@@ -171,7 +171,7 @@ test('a tap on a day’s date label or ALLDAY column is its pill, and collect sh
 		await until(pills, (p) => p.length === 0);
 		await tap(0);
 		await until(collect, (c) => c.join() === day.join());
-		await page.locator('.prompt-bar .pill[data-pill="date"] button.remove').click();
+		await page.locator('[data-time-bubble]').click();
 		await until(collect, (c) => c.join() === every.join());
 	});
 });

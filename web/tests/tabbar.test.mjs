@@ -145,7 +145,7 @@ for (const [os, shrink, full] of [
 			assert.ok(await page.locator(CLOCK).isVisible(), 'the clock went');
 			// vividn, 2026-12-22: «keep all these bubbles visible please / just hide the tabs and db selector».
 			assert.ok(await page.locator(`${BAR} .date`).isVisible(), 'the date went');
-			const date = await edges(page, `${BAR} .date > span`);
+			const date = await edges(page, `${BAR} .date > button`);
 			assert.ok(Math.abs(date.left - (clock.left - date.right)) <= 1, `the date is at ${date.left}–${date.right}, the clock starts at ${clock.left}`);
 			assert.ok(Math.abs(clock.top + clock.bottom - date.top - date.bottom) <= 1, `the date is at ${JSON.stringify(date)}, the clock at ${JSON.stringify(clock)}`);
 			assert.ok(clock.bottom <= 480.5 && bar.bottom - clock.bottom < 4, `the clock ends at ${clock.bottom}`);
@@ -257,7 +257,7 @@ for (const width of [320, 375, 390]) {
 			await page.locator('.prompt-bar .pill').waitFor();
 			const seen = await page.evaluate((BAR) => {
 				const clock = document.querySelector(`${BAR} .stamp`);
-				const date = document.querySelector(`${BAR} .date > span`);
+				const date = document.querySelector(`${BAR} .date > button`);
 				const box = (el) => el.getBoundingClientRect().toJSON();
 				const face = (el) => (({ backgroundColor, color, outline, borderRadius, fontFamily }) => ({ backgroundColor, color, outline, borderRadius, fontFamily }))(getComputedStyle(el));
 				const d = new Date();

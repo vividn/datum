@@ -333,6 +333,9 @@ describe('which commands are active under the pills', () => {
 		const allday = { id: 'allday', kind: 'allday', text: '-D' };
 		const grammar = grammarOf([entry('moment', ['datum moment <FIELD>'], [T, D]), entry('tail', ['datum tail [FIELD]'], [T]), entry('get', ['datum get <ID_OR_SLUG>'])]);
 		assert.deepEqual([...grammar.keys()].filter((name) => fits(grammar.get(name), allday)), ['moment']);
+		// The date bubble's, a day's pill (da_5ysq837x).
+		const day = { id: 'date', kind: 'time', text: '-D' };
+		assert.deepEqual([...grammar.keys()].filter((name) => fits(grammar.get(name), day)), ['moment']);
 	});
 
 	test('a field pill and a -t pill compose: both filters apply', () => {

@@ -50,8 +50,8 @@
 import { browser } from '$app/env';
 import { derived, get, writable } from 'svelte/store';
 import { follow, holdsBar } from './back.js';
-import { CLOCK_ID, pills, type Pill, type PillSection } from './bar.js';
-import { minute, now as clockNow } from './clock.js';
+import { CLOCK_ID, DATE_ID, pills, tapClock, type Pill, type PillSection } from './bar.js';
+import { dateLabel as isoDate, localTime, minute, now as clockNow } from './clock.js';
 import { relArg } from './nowpoint.js';
 
 /**
@@ -283,11 +283,11 @@ export function pointAt(sel: (Partial<Cursor> & { at?: Date; step?: number }) | 
 /**
  * The pill naming a whole day (da-x3l9n), a tap on its date label or its
  * ALLDAY band in the day strip: `-D` today, the CLI's stacked `-y` for the
- * three days before it («each y is a day»), and `-d <date>` for any other.
+ * three days before it («each y is a day»), and `-d <date>` for any other,
+ * a coming one (`back` under 0, a time picked on it) among them.
  */
-export const DATE_ID = 'date';
 export const dayArg = (back: number, iso: string): string =>
-	back === 0 ? '-D' : back <= 3 ? `-${'y'.repeat(back)}` : `-d ${iso}`;
+	back === 0 ? '-D' : back > 0 && back <= 3 ? `-${'y'.repeat(back)}` : `-d ${iso}`;
 
 /**
  * Put a day's pill on the bar, or take it off when it is already there, as
@@ -324,13 +324,31 @@ export const pointed = derived([cursor, minute], ([c]) =>
 	!c || c.rel === undefined ? c : { ...c, at: back(c.rel) }
 );
 
+/** The whole day chosen, any instant of it: the one a day's pill names, or with collect's `-D` the time's; `null` with neither. On `minute` for midnight: under a day's pill `pointed` stays `null` and tells nothing. */
+export const wholeDay = derived([pills, pointed, minute], ([all, c]): Date | null => {
+	const said = all.find((p) => p.id === DATE_ID)?.text;
+	if (said === undefined) return all.some((p) => p.kind === 'allday') ? (c?.at ?? new Date()) : null;
+	if (said.startsWith('-d ')) return timeArgAt(`${said.slice(3)}T00:00`);
+	const at = new Date();
+	at.setDate(at.getDate() - said.split('y').length + 1);
+	return at;
+});
+
+/** A tap on the date bubble (da_5ysq837x): the whole of the day it shows, or with a whole day chosen a tap on the clock. */
+export function tapDate(): void {
+	if (get(wholeDay)) return tapClock();
+	const at = get(pointed)?.at ?? new Date();
+	pointDay(dayArg(Math.round((midnight(new Date()) - midnight(at)) / DAY), isoDate(localTime(at))));
+}
+
 cursor.subscribe((c) => {
 	spelled = new Date();
 	if (c && c.rel !== 0) lastSet = c.at;
 	pills.update((all) => [
 		...all.filter((p) => p.kind !== 'time' && p.id !== SPAN_ID),
-		// Moved, a locked one stays locked.
-		...(c ? cursorPills(c, spelled) : []).map((p) => (all.some((was) => was.id === p.id && was.locked) ? { ...p, locked: true } : p))
+		// Moved, a locked one stays locked, a whole day's as its time is chosen too.
+		// By kind: the cursor's and a day's (`pointDay`) are the only `time` pills, each taking the other away, and the one `dur` is its length.
+		...(c ? cursorPills(c, spelled) : []).map((p) => (all.some((was) => was.kind === p.kind && was.locked) ? { ...p, locked: true } : p))
 	]);
 });
 

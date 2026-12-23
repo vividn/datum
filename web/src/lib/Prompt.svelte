@@ -74,7 +74,7 @@
 	both: parking the pills at the box's right edge, and letting them reach
 	back over the `❯`.)
 
-	The time cursor's pill is not here: the clock is it (`CLOCK_ID`, da_utq2we9i, TimeBubble.svelte).
+	The time's and a whole day's pills are not here: the clock is them (`onClock`, da_utq2we9i, TimeBubble.svelte).
 
 	THE KEY FRAMES (da-31d1d, #lib/keyframes.ts): on `occur|start|add
 	<field>` or `switch <field> <state>` (never `end`, da-o4jaa) for a field
@@ -127,6 +127,7 @@
 		joinAt,
 		lineArgs,
 		lineOf,
+		onClock,
 		pills,
 		registerLine,
 		removePill,
@@ -713,7 +714,7 @@
 			     the time cursor, fading with the ghost of the command it went
 			     into. A different class for a different thing, so a reader of
 			     `.pill` — a test included — is never handed one. -->
-			{#each $spent.filter((p) => p.id !== CLOCK_ID) as pill (pill.id)}
+			{#each $spent.filter((p) => !onClock(p)) as pill (pill.id)}
 				<span class="spent {pill.kind}" style:--pill={pill.color} style:animation-delay="-{pill.age}ms"
 					use:withGhost
 					>{#if !isLength(pill)}{pill.text}{:else if saysKey([...$pills, ...$spent], $fields)}dur={pill.text}{:else}<LengthArrow

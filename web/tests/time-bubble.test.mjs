@@ -160,8 +160,77 @@ test('what -t cannot say as a time stays on the line: a whole day, no time at al
 		}
 	}, { ...PHONE, clock: HELD_AT }));
 
+// da_5ysq837x, vividn, 2026-12-22: «if you tap on the date bubble it automatically changes the time bubble to say (full
+// day), but then you can drag the full day bubble to then manually select a time».
+const DATE = '.root-bar [data-date-bubble]';
+const isoDay = (page, back = 0) => page.evaluate((back) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10), back);
+const fullDay = async (page) => {
+	await page.locator(DATE).tap();
+	await until(() => reads(page), (t) => t === 'full day');
+};
+
+test('a tap on the date is the whole day, run as --full-day; a tap on either bubble puts it back to now', () =>
+	withApp(async (app) => {
+		const { page } = app;
+		const plain = await page.locator(TIME).boundingBox();
+		for (const bubble of [TIME, DATE]) {
+			await setTime(page, '14:05');
+			await fullDay(page);
+			assert.deepEqual(await pills(page), [{ text: '-D', locked: false }]);
+			assert.equal(await page.locator('.root-bar .set').count(), 2, 'a bubble without its ring');
+			assert.deepEqual(await page.locator(TIME).boundingBox(), plain, 'full day and the clock differ in size');
+			assert.equal(await page.locator('.prompt-bar .pill').count(), 0, 'the bar draws the day too');
+			await page.locator(bubble).tap();
+			await until(() => page.locator('.root-bar .set').count(), (n) => n === 0);
+			assert.deepEqual(await pills(page), []);
+			assert.equal(await reads(page), '15:00:00');
+			assert.equal(await page.locator('[data-time-picker]').count(), 0, 'the dismissing tap opened the picker');
+		}
+
+		await fullDay(page);
+		await page.locator(INPUT).fill('moment coffee');
+		await page.locator(INPUT).press('Enter');
+		await until(() => page.evaluate(() => window.datum.bar.last()?.line), (line) => line === 'moment coffee -D');
+		await app.idle();
+		const { rows } = JSON.parse((await app.run(['tail', 'coffee', '--json'])).stdout);
+		assert.match(JSON.stringify(rows), /P1D/);
+		await until(() => pills(page), (p) => p.length === 0);
+	}, { ...PHONE, clock: HELD_AT }));
+
+test('«full day» drags left from the end of its day and right from its start, and is then a time on it', () =>
+	withApp(async ({ page }) => {
+		for (const back of [0, 1]) {
+			for (const [dx, near] of [[-12, /^23:5\d:00$/], [12, /^00:0\d:00$/]]) {
+				if (back) {
+					await page.evaluate(() => window.datum.cursor.set(new Date(Date.now() - 86_400_000)));
+					await page.locator(`${DATE}.set`).waitFor();
+				}
+				await fullDay(page);
+				assert.equal((await pills(page))[0].text, back ? '-y' : '-D');
+				await drag(page, 3, dx);
+				assert.match(await reads(page), near);
+				assert.equal(await page.locator(DATE).textContent(), await isoDay(page, back));
+				const said = await pills(page);
+				assert.ok(said.length === 1 && said[0].text.startsWith('-t '), JSON.stringify(said));
+				await press(page);
+				await until(() => isSet(page), (n) => n === 0);
+			}
+		}
+	}, { ...PHONE, clock: HELD_AT }));
+
+test('a hold locks «full day», and a time dragged from it stays locked', () =>
+	withApp(async ({ page }) => {
+		await fullDay(page);
+		await press(page, HOLD);
+		await page.locator(`${TIME}.locked .lock`).waitFor();
+		assert.deepEqual(await pills(page), [{ text: '-D', locked: true }]);
+		await drag(page, 3, 12);
+		const [dragged] = await pills(page);
+		assert.ok(dragged.locked && dragged.text.startsWith('-t 00:0'), JSON.stringify(dragged));
+	}, { ...PHONE, clock: HELD_AT }));
+
 for (const width of [320, 375])
-	test(`at ${width}: the clock is drawn over 24px tall and touched 44px tall, clear of the input and of the tabs' icons, the date centered beside it`, () =>
+	test(`at ${width}: the clock is drawn over 24px tall and touched 44px tall, clear of the input and of the tabs' icons, the date beside it, centered, and touched 44px tall too`, () =>
 		withApp(async ({ page }) => {
 			await page.evaluate(() => window.datum.bar.setPills([{ id: 'field', kind: 'field', text: 'coffee' }]));
 			await page.locator('.prompt-bar .pill').waitFor();
@@ -170,17 +239,21 @@ for (const width of [320, 375])
 				const time = box(TIME);
 				const x = (time.left + time.right) / 2;
 				const y = (time.top + time.bottom) / 2;
+				const date = box('.root-bar .date > button');
+				const mid = (date.left + date.right) / 2;
 				return {
 					time,
-					date: box('.root-bar .date > span'),
+					date,
 					pill: box('.prompt-bar .pill'),
 					icons: [...document.querySelectorAll('.root-bar .tab .icon path')].map((i) => i.getBoundingClientRect().top),
-					touched: [[x, y - 21], [x, y + 21], [time.left - 3, y], [time.right + 3, y]].map(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-time-bubble]'))
+					touched: [[x, y - 21], [x, y + 21], [time.left - 3, y], [time.right + 3, y]].map(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-time-bubble]')),
+					dated: [[mid, y - 21], [mid, y + 21], [date.left - 1, y]].map(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-date-bubble]'))
 				};
 			}, TIME);
 			const say = JSON.stringify(seen);
 			assert.ok(seen.time.height >= 32 && seen.date.height > 24, say);
 			assert.deepEqual(seen.touched, [true, true, true, true]);
+			assert.deepEqual(seen.dated, [true, true, true]);
 			assert.ok(seen.pill.bottom <= seen.time.top, `over the pill: ${say}`);
 			assert.ok(Math.min(...seen.icons) >= seen.time.bottom - 0.5, `over an icon: ${say}`);
 			assert.ok(seen.date.left >= 2 && seen.date.right <= seen.time.left - 2, say);

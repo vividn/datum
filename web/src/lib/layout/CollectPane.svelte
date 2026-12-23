@@ -58,8 +58,8 @@
 	import CollectWidget from '#lib/CollectWidget.svelte';
 	import { get } from 'svelte/store';
 	import { untrack } from 'svelte';
-	import { clearPending, clearTyped, dropHids, pending, pills, prefill, typed } from '#lib/bar.ts';
-	import { DATE_ID, pointed, reach } from '#lib/cursor.ts';
+	import { clearPending, clearTyped, DATE_ID, dropHids, pending, pills, prefill, typed } from '#lib/bar.ts';
+	import { pointed, reach } from '#lib/cursor.ts';
 	import { run as read } from '#lib/run.ts';
 	import { minute } from '#lib/clock.ts';
 	import { dateBack, daysBack, layers, standIn, type Layer } from '#lib/dayLayers.ts';
