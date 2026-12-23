@@ -524,7 +524,7 @@ impl Resolver for ReservedWords {
 pub fn open_existing_db(argv: &[String]) -> Option<datum_core::db::Db> {
     use datum_core::db::Db;
     let cli_db = crate::config::pre_scan_db_flag(argv);
-    let db_path = crate::config::locate_db(cli_db.as_deref())?;
+    let db_path = crate::config::locate_db(cli_db.as_deref()).ok()?;
     if !db_path.exists() {
         return None;
     }

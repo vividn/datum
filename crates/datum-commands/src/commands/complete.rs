@@ -512,7 +512,7 @@ fn value_of(flag: &str) -> Candidates {
 }
 
 fn open_db(name: Option<&str>) -> Option<Db> {
-    let path: PathBuf = config::locate_db(name)?;
+    let path: PathBuf = config::locate_db(name).ok()?;
     if !path.is_file() {
         return None;
     }

@@ -181,7 +181,7 @@ pub(crate) fn purge_confirmation_token(cli_db: Option<&str>, db: &Db) -> String 
             return name;
         }
         // The default database is the one `--db datum` names (da-3mc2r).
-        if crate::config::locate_db(Some("datum")).is_some_and(|p| p == resolved.path) {
+        if crate::config::locate_db(Some("datum")).is_ok_and(|p| p == resolved.path) {
             return "datum".into();
         }
     }

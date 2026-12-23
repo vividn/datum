@@ -139,7 +139,7 @@ pub fn cmd_backup_rotation(args: BackupRotationArgs, cli_db: Option<&str>, db: &
                     rotate_all(Path::new(dir), now, &mut failed)?
                 }
                 false => {
-                    let file = crate::config::locate_db(cli_db).context("no data directory")?;
+                    let file = crate::config::locate_db(cli_db)?;
                     let source_db = rotation_name(cli_db, &file);
                     rotate(db, Path::new(dir), &source_db, None, now)?
                 }

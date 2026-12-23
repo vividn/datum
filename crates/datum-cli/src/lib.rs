@@ -701,7 +701,7 @@ fn refuse_missing(db: Option<&str>) -> Result<()> {
 
 /// Where the database `db` names would be, when no file is there.
 fn missing(db: Option<&str>) -> Option<std::path::PathBuf> {
-    config::locate_db(db).filter(|path| !path.exists())
+    config::locate_db(db).ok().filter(|path| !path.exists())
 }
 
 /// Does `command` ask its person about an entry it found, and so run on a

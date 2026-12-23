@@ -23,11 +23,16 @@ pub fn info(args: InfoArgs, cli_db: Option<&str>, active_db: &Db) -> Result<()> 
             }
             None => {
                 let resolved = config::resolve_db(cli_db)?;
-                if resolved.created_new {
+                let failed = if resolved.created_new {
                     print_info_for_path(resolved.name.as_deref(), &resolved.path)?
                 } else {
                     print_info_block(resolved.name.as_deref(), &resolved.path, Some(active_db))?
-                }
+                };
+                // Which layer named it, in `config show`'s words.
+                let source =
+                    config::active_db(cli_db)?.map_or(config::Source::Default, |v| v.source);
+                println!("  source:   {}", source.as_str());
+                failed
             }
         }
     };

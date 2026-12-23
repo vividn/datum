@@ -109,7 +109,7 @@ fn run(act: BackupDaemonAct, cli_db: Option<&str>) -> Result<()> {
             // Every one there before any is installed, so a list never
             // stops half way for a database that is not.
             for db in &dbs {
-                let path = config::locate_db(*db).context("no data directory")?;
+                let path = config::locate_db(*db)?;
                 ensure!(
                     path.exists(),
                     "no database at {}: nothing to back up",
@@ -124,11 +124,7 @@ fn run(act: BackupDaemonAct, cli_db: Option<&str>) -> Result<()> {
             let whose = match all {
                 true => vec![None],
                 false => (each(cli_db)?.into_iter())
-                    .map(|db| {
-                        Ok(Some(canon(
-                            &config::locate_db(db).context("no data directory")?,
-                        )))
-                    })
+                    .map(|db| Ok(Some(canon(&config::locate_db(db)?))))
                     .collect::<Result<_>>()?,
             };
             let units = units()?;
@@ -155,7 +151,7 @@ fn run(act: BackupDaemonAct, cli_db: Option<&str>) -> Result<()> {
             // `--db`, one or a list, shows those databases' and every database's.
             if cli_db.is_some() {
                 let dbs: Vec<PathBuf> = (each(cli_db)?.into_iter())
-                    .filter_map(|db| config::locate_db(db).map(|p| canon(&p)))
+                    .filter_map(|db| config::locate_db(db).ok().map(|p| canon(&p)))
                     .collect();
                 units.retain(|(_, b)| ours(b, None) || dbs.iter().any(|d| ours(b, Some(d))));
             }
@@ -286,7 +282,7 @@ fn planned(
     let (db, source) = match all {
         true => (None, "every database".to_string()),
         false => {
-            let db = canon(&config::locate_db(cli_db).context("no data directory")?);
+            let db = canon(&config::locate_db(cli_db)?);
             let source = rotation_name(cli_db, &db);
             (Some(db), source)
         }

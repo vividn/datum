@@ -47,7 +47,12 @@ It is off by default: datum makes no network call of its own unless you
 sync, upgrade, or turn this on.
 
 The default database lives at `$DATUM_HOME/datum.db` (creating the
-directory if needed). The active DB can also be overridden per-invocation
+directory if needed). `db_path` in `datumrc.toml` names another, by a
+registry name, an absolute path or a `~/` one, wherever `DATUM_DB` is not
+set; `datum db info` says which layer named the one in use (`source`). A
+`datumrc.toml` that does not parse stops a command that would read it for
+this, rather than let it open another database. The active DB can also be
+overridden per-invocation
 with `--db <name-or-path>`, before or after the command; given more than
 once, the last one on the line wins and no other is opened or created, and
 a line of several commands joined by `,` runs against it whole. Named databases are tracked in

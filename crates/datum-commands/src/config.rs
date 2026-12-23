@@ -41,9 +41,9 @@ pub struct Registry {
     pub db: BTreeMap<String, DbEntry>,
 }
 
-/// Resolve a `--db <value>` arg (or fall back to `DATUM_DB` env / default).
+/// Resolve a `--db <value>` arg (or fall back to [`active_db`]'s next layer).
 ///
-/// Rules for `value` (applied also to `DATUM_DB`):
+/// Rules for `value` (applied also to `DATUM_DB` and `db_path`):
 /// - Contains `/`, starts with `.`, or ends with `.db` → treat as **path**
 ///   (absolute or relative, created on demand).
 /// - Otherwise → treat as **name** → registry lookup; falls back to
@@ -67,18 +67,39 @@ pub fn resolve_db(cli_db: Option<&str>) -> Result<ResolvedDb> {
 
 /// Where [`resolve_db`] would put the database, creating nothing — for a
 /// reader that must leave no trace, such as shell completion (da-bu09u).
-pub fn locate_db(cli_db: Option<&str>) -> Option<PathBuf> {
-    locate(cli_db).ok().map(|(_, path)| path)
+pub fn locate_db(cli_db: Option<&str>) -> Result<PathBuf> {
+    locate(cli_db).map(|(_, path)| path)
+}
+
+/// The database a command opens, as it was named, and by which layer: `--db`,
+/// `DATUM_DB`, then the toml `db_path` key; `None` is the default one. The one
+/// precedence order, shared with `config show`. A toml that does not parse is
+/// an error here: it may name a database, and a log must not go to another.
+pub fn active_db(cli_db: Option<&str>) -> Result<Option<SourcedValue<String>>> {
+    if let Some(v) = cli_db {
+        return Ok(Some(SourcedValue::new(v.to_string(), Source::Flag)));
+    }
+    if let Some(v) = read_env("DATUM_DB") {
+        return Ok(Some(SourcedValue::new(v, Source::Env)));
+    }
+    // With no config directory (no HOME) there is no toml to read.
+    let toml = toml_config_path().map_or(Ok(None), |p| load_toml_config(&p))?;
+    let db_path = toml.and_then(|t| t.db_path).filter(|v| !v.is_empty());
+    let Some(mut v) = db_path else {
+        return Ok(None);
+    };
+    // No shell expands a `~` in the file.
+    if let Some(rest) = v.strip_prefix("~/") {
+        let home = read_env("HOME").with_context(|| format!("db_path = \"{v}\" needs HOME set"))?;
+        v = format!("{home}/{rest}");
+    }
+    Ok(Some(SourcedValue::new(v, Source::Toml)))
 }
 
 /// The db's registry name (`None` for a path) and its path, touching nothing.
 fn locate(cli_db: Option<&str>) -> Result<(Option<String>, PathBuf)> {
-    let value = match cli_db {
-        Some(v) => Some(v.to_string()),
-        None => std::env::var("DATUM_DB").ok().filter(|v| !v.is_empty()),
-    };
     let dir = || data_dir_path().context("Cannot determine data directory");
-    let Some(value) = value else {
+    let Some(SourcedValue { value, .. }) = active_db(cli_db)? else {
         return Ok((None, dir()?.join("datum.db")));
     };
     if looks_like_path(&value) {
@@ -113,15 +134,15 @@ pub fn looks_like_path(s: &str) -> bool {
 }
 
 /// Resolve the active *named* DB for per-DB config scoping (da-cyn4):
-/// the explicit `--db` flag wins over the `DATUM_DB` env var, mirroring
-/// [`resolve_db`]. Returns `None` when the active target is a bare path
-/// rather than a registered name — paths have no name to scope by, and
-/// a path-valued flag does NOT fall back to the env var (the flag has
-/// already selected the active DB).
+/// [`active_db`]'s, as [`resolve_db`] reads it. Returns `None` when the
+/// active target is a bare path rather than a registered name — paths have no name to scope by, and
+/// a path-valued flag does NOT fall back to the next layer (the flag has
+/// already selected the active DB). A toml that does not parse is `None` too:
+/// a caller has located the database first, which said so.
 pub fn active_db_name(cli_db: Option<&str>) -> Option<String> {
-    cli_db
-        .map(str::to_string)
-        .or_else(|| std::env::var("DATUM_DB").ok())
+    active_db(cli_db)
+        .ok()?
+        .map(|v| v.value)
         .filter(|v| !v.is_empty() && !looks_like_path(v))
 }
 
@@ -662,14 +683,16 @@ pub struct Config {
 
 /// Location of the user's `datumrc.toml`:
 /// - `DATUM_CONFIG` env var wins (absolute or relative path).
-/// - Otherwise `config_dir()/datumrc.toml`.
+/// - Otherwise `datumrc.toml` in [`config_dir_path`], creating nothing.
 pub fn toml_config_path() -> Result<PathBuf> {
     if let Ok(p) = std::env::var("DATUM_CONFIG") {
         if !p.is_empty() {
             return Ok(PathBuf::from(p));
         }
     }
-    Ok(config_dir()?.join("datumrc.toml"))
+    Ok(config_dir_path()
+        .context("Cannot determine config directory")?
+        .join("datumrc.toml"))
 }
 
 /// Load the toml config as a mutable `RawConfig`. Missing/empty file returns
@@ -743,15 +766,12 @@ impl Config {
         let toml_loaded = parsed.is_some();
         let raw = parsed.unwrap_or_default();
 
-        let db_path = if let Some(v) = cli_db {
-            SourcedValue::new(v.to_string(), Source::Flag)
-        } else if let Some(v) = read_env("DATUM_DB") {
-            SourcedValue::new(v, Source::Env)
-        } else if let Some(v) = raw.db_path.clone() {
-            SourcedValue::new(v, Source::Toml)
-        } else {
-            let default_path = data_dir()?.join("datum.db");
-            SourcedValue::new(default_path.to_string_lossy().into_owned(), Source::Default)
+        let db_path = match active_db(cli_db)? {
+            Some(v) => v,
+            None => {
+                let default_path = data_dir()?.join("datum.db");
+                SourcedValue::new(default_path.to_string_lossy().into_owned(), Source::Default)
+            }
         };
 
         let client_id = resolve_client_id(raw.client_id.clone())?;

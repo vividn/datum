@@ -313,3 +313,78 @@ fn db_purge_that_fails_leaves_the_file_as_it_was() {
     );
     assert_eq!(db.count_entries().unwrap(), 200);
 }
+
+/// toml `db_path` names the database every command opens, a path or a name,
+/// below `DATUM_DB` and `--db`, and `db info` says which layer did
+/// (da_1975sr9j).
+#[test]
+fn toml_db_path_is_the_database_commands_open() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let toml = |body: &str| std::fs::write(dir.join("datumrc.toml"), body).unwrap();
+    let run = |env_db: &str, args: &[&str]| {
+        let out = crate::common::datum()
+            .env("HOME", dir)
+            .env("DATUM_HOME", dir.join("data"))
+            .env("DATUM_CONFIG_HOME", dir)
+            .env("DATUM_DB", env_db)
+            .args(args)
+            .output()
+            .unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        (out.status.success(), String::from_utf8(text).unwrap())
+    };
+    let info = |env_db: &str, args: &[&str], file: &str, source: &str| {
+        let (ok, text) = run(env_db, args);
+        assert!(ok, "{text}");
+        assert!(text.lines().next().unwrap().ends_with(file), "{text}");
+        assert!(text.contains(&format!("source:   {source}\n")), "{text}");
+    };
+
+    info("", &["db", "info"], "/data/datum.db", "default");
+    // No HOME and no config directory: no toml, and still the default.
+    let homeless = crate::common::datum()
+        .env_remove("HOME")
+        .env("DATUM_HOME", dir.join("data"))
+        .args(["db", "info"])
+        .output()
+        .unwrap();
+    assert!(homeless.status.success(), "{homeless:?}");
+    toml("db_path = \"~/mine.db\"\n");
+    info("", &["db", "info"], "~/mine.db", "toml");
+    assert!(run("", &["moment", "coffee"]).0);
+    assert!(dir.join("mine.db").exists());
+    assert!(!dir.join("data/datum.db").exists());
+    info("", &["db", "info"], "~/mine.db", "toml");
+    info("work", &["db", "info"], "/data/work.db", "env");
+    info("work", &["--db", "x", "db", "info"], "/data/x.db", "flag");
+
+    // `~/` with no HOME is refused, never a directory named `~`.
+    let homeless = crate::common::datum()
+        .env_remove("HOME")
+        .env("DATUM_HOME", dir.join("data"))
+        .env("DATUM_CONFIG_HOME", dir)
+        .current_dir(dir)
+        .args(["moment", "coffee"])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&homeless.stderr);
+    assert!(
+        !homeless.status.success() && said.contains("needs HOME"),
+        "{said}"
+    );
+    assert!(!dir.join("~").exists());
+
+    toml("db_path = \"play\"\n");
+    info("", &["db", "info"], "/data/play.db", "toml");
+
+    // One that does not parse may name a database: nothing is logged to another.
+    toml("db_path = \n");
+    let (ok, text) = run("", &["moment", "coffee"]);
+    assert!(!ok && text.contains("Parsing config"), "{text}");
+    assert!(!dir.join("data/datum.db").exists());
+    // Said by a command that only locates the file, too.
+    let (ok, text) = run("", &["db", "rename", "new"]);
+    assert!(!ok && text.contains("Parsing config"), "{text}");
+    assert!(run("work", &["moment", "coffee"]).0);
+}

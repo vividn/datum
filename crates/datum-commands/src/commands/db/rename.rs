@@ -29,14 +29,14 @@ const RUNTIME: &[&str] = &[
 ];
 
 pub fn rename(new: &str, cli_db: Option<&str>) -> Result<()> {
-    let from = config::locate_db(cli_db).context("Cannot determine data directory")?;
+    let from = config::locate_db(cli_db)?;
     ensure!(
         from.exists(),
         "db rename: there is no database at {}",
         from.display()
     );
     let from = real(&from)?;
-    let to = config::locate_db(Some(new)).context("Cannot determine data directory")?;
+    let to = config::locate_db(Some(new))?;
     ensure!(
         real(&to).ok().as_ref() != Some(&from),
         "db rename: it is «{new}» already"
