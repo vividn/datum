@@ -77,7 +77,7 @@ pub(crate) fn which_reading(
     let (Some(first), Some(second)) = (read(false), read(true)) else {
         return Ok(Some(false));
     };
-    if first.utc == second.utc {
+    if first.utc() == second.utc() {
         return Ok(Some(false));
     }
     ask_reading(&Readings::new(option, &first, &second))
@@ -143,7 +143,7 @@ mod tests {
             let utc = chrono::DateTime::parse_from_rfc3339(&format!("{s}:00+01:00")).unwrap();
             DatumTime::from_utc_and_tz(utc.into(), "Europe/Berlin").unwrap()
         };
-        last_night(&read(at), read(now).utc).is_some()
+        last_night(&read(at), read(now).utc()).is_some()
     }
 
     #[test]

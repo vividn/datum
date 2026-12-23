@@ -152,13 +152,13 @@ impl TimeArgs {
         // none was requested — its fixed offset stands in for one.
         let name = match self.timezone.as_deref() {
             Some(s) => Some(resolve_timezone(s)?),
-            None => reference.timezone.clone(),
+            None => reference.timezone().map(str::to_string),
         };
         let zone = match &name {
             Some(name) => Zone::named(name)?,
             None => Zone::of(reference)?,
         };
-        let builder = self.builder(TimeCtx::at(zone.local_naive(reference.utc)))?;
+        let builder = self.builder(TimeCtx::at(zone.local_naive(reference.utc())))?;
 
         Ok(TimeFromArgs {
             unmodified: self.time_values().next().is_none()
@@ -167,10 +167,11 @@ impl TimeArgs {
                 && self.yesterday == 0,
             only_date: builder.is_only_date(),
             uncertainty: Some(builder.uncertainty()).filter(|u| *u != Uncertainty::exact()),
-            time: Some(DatumTime {
-                uncertainty: reference.uncertainty.clone(),
-                ..builder.build_at(reference.utc, zone, name)
-            }),
+            time: Some(
+                builder
+                    .build_at(reference.utc(), zone, name)
+                    .with_uncertainty(reference.uncertainty.clone()),
+            ),
         })
     }
 }
@@ -365,7 +366,7 @@ mod tests {
 
     fn assert_utc(got: &TimeFromArgs, expected: &str) {
         let expected: DateTime<Utc> = expected.parse().unwrap();
-        assert_eq!(got.time.as_ref().unwrap().utc, expected);
+        assert_eq!(got.time.as_ref().unwrap().utc(), expected);
     }
 
     // ── returns "now" unchanged ─────────────────────────────────────────
@@ -428,7 +429,7 @@ mod tests {
         let mut a = TimeArgs::default();
         a.time = Some("2024-03-16T15:30:00.123456789Z".into());
         let got = build(a);
-        let utc = got.time.unwrap().utc;
+        let utc = got.time.unwrap().utc();
         assert_eq!(utc.timestamp(), 1_710_603_000);
         assert_eq!(utc.timestamp_subsec_nanos(), 123_456_789);
     }
@@ -442,7 +443,7 @@ mod tests {
         a.time = Some("2024-03-16T15:30:00".into());
         let got = build(a);
         assert_utc(&got, "2024-03-16T19:30:00Z");
-        assert_eq!(got.time.unwrap().offset_minutes, -4 * 60);
+        assert_eq!(got.time.unwrap().offset_minutes(), -4 * 60);
     }
 
     #[test]
@@ -456,11 +457,11 @@ mod tests {
         let got = build(a);
         assert_utc(&got, "2024-03-16T15:30:00Z");
         assert_eq!(
-            got.time.as_ref().unwrap().timezone.as_deref(),
+            got.time.as_ref().unwrap().timezone(),
             Some("America/New_York")
         );
         // Offset reflects NY at that instant (EDT = -4h on 2024-03-16).
-        assert_eq!(got.time.unwrap().offset_minutes, -4 * 60);
+        assert_eq!(got.time.unwrap().offset_minutes(), -4 * 60);
     }
 
     // ── `-z system` literal ────────────────────────────────────────────
@@ -520,9 +521,9 @@ mod tests {
         // included, so a row holding either resolves (no migration).
         let at = DatumTime::from_utc_and_tz;
         let utc = "2024-06-18T20:42:00Z".parse().unwrap();
-        assert_eq!(at(utc, "UTC+2").unwrap().offset_minutes, 120);
-        assert_eq!(at(utc, "UTC-9:30").unwrap().offset_minutes, -570);
-        assert_eq!(at(utc, "Etc/GMT-2").unwrap().offset_minutes, 120);
+        assert_eq!(at(utc, "UTC+2").unwrap().offset_minutes(), 120);
+        assert_eq!(at(utc, "UTC-9:30").unwrap().offset_minutes(), -570);
+        assert_eq!(at(utc, "Etc/GMT-2").unwrap().offset_minutes(), 120);
     }
 
     // ── relative time strings ──────────────────────────────────────────
@@ -634,7 +635,7 @@ mod tests {
         ] {
             let err = a.build(&reference_now()).expect_err("no clock");
             assert!(err.to_string().contains("needs a clock"), "{a:?}: {err}");
-            let ctx = TimeCtx::at(reference_now().utc.naive_utc());
+            let ctx = TimeCtx::at(reference_now().utc().naive_utc());
             assert!(a.builder_anchored(ctx).is_ok(), "{a:?}");
         }
         // A clock, by any spelling, or no day.
@@ -819,7 +820,7 @@ mod tests {
         a.time = Some("10:00".into());
         let got = build(a);
         assert_utc(&got, "2020-05-10T06:00:00Z");
-        assert_eq!(got.time.unwrap().offset_minutes, 4 * 60);
+        assert_eq!(got.time.unwrap().offset_minutes(), 4 * 60);
     }
 
     #[test]
@@ -829,7 +830,7 @@ mod tests {
         a.time = Some("10:00".into());
         let got = build(a);
         assert_utc(&got, "2020-05-10T14:00:00Z");
-        assert_eq!(got.time.unwrap().offset_minutes, -4 * 60);
+        assert_eq!(got.time.unwrap().offset_minutes(), -4 * 60);
     }
 
     #[test]
@@ -839,7 +840,7 @@ mod tests {
         a.time = Some("10:00".into());
         let got = build(a);
         assert_utc(&got, "2020-05-10T10:00:00Z");
-        assert_eq!(got.time.unwrap().offset_minutes, 0);
+        assert_eq!(got.time.unwrap().offset_minutes(), 0);
     }
 
     #[test]
@@ -854,7 +855,7 @@ mod tests {
         a.time = Some("10:00".into());
         let got = a.build(&reference).unwrap();
         assert_utc(&got, "2018-03-10T16:00:00Z");
-        assert_eq!(got.time.as_ref().unwrap().offset_minutes, -6 * 60);
+        assert_eq!(got.time.as_ref().unwrap().offset_minutes(), -6 * 60);
 
         let mut a = TimeArgs::default();
         a.timezone = Some("America/Chicago".into());
@@ -862,7 +863,7 @@ mod tests {
         a.time = Some("10:00".into());
         let got = a.build(&reference).unwrap();
         assert_utc(&got, "2018-03-12T15:00:00Z");
-        assert_eq!(got.time.as_ref().unwrap().offset_minutes, -5 * 60);
+        assert_eq!(got.time.as_ref().unwrap().offset_minutes(), -5 * 60);
     }
 
     #[test]
@@ -1191,7 +1192,7 @@ mod tests {
         ] {
             let got = time_in_chicago(t).unwrap_or_else(|e| panic!("{t:?}: {e}"));
             let want: DateTime<Utc> = want.parse().unwrap();
-            assert_eq!(got.time.unwrap().utc, want, "-t {t:?}");
+            assert_eq!(got.time.unwrap().utc(), want, "-t {t:?}");
         }
     }
 

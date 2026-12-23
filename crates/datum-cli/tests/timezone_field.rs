@@ -75,7 +75,7 @@ impl Env {
 }
 
 fn zone_of(entry: &Entry) -> Option<&str> {
-    entry.at.as_ref()?.timezone.as_deref()
+    entry.at.as_ref()?.timezone()
 }
 
 #[test]
@@ -133,9 +133,9 @@ fn its_own_entry_is_at_the_clock_of_the_zone_it_names() {
     env.ok(&["timezone", "Asia/Tokyo", "-d", "2026-06-01", "-t", "14:00"]);
     let entry = env.only();
     let at = entry.at.as_ref().unwrap();
-    assert_eq!(at.utc.to_rfc3339(), "2026-06-01T05:00:00+00:00");
-    assert_eq!(at.timezone.as_deref(), Some("Asia/Tokyo"));
-    assert_eq!(at.offset_minutes, 9 * 60);
+    assert_eq!(at.utc().to_rfc3339(), "2026-06-01T05:00:00+00:00");
+    assert_eq!(at.timezone(), Some("Asia/Tokyo"));
+    assert_eq!(at.offset_minutes(), 9 * 60);
 }
 
 #[test]
@@ -159,9 +159,9 @@ fn an_offset_on_t_keeps_its_instant_in_the_zone_named() {
     env.ok(&["timezone", "Asia/Tokyo", "-t", "2026-06-01T12:00+02:00"]);
     let entry = env.only();
     let at = entry.at.as_ref().unwrap();
-    assert_eq!(at.utc.to_rfc3339(), "2026-06-01T10:00:00+00:00");
-    assert_eq!(at.timezone.as_deref(), Some("Asia/Tokyo"));
-    assert_eq!(at.offset_minutes, 9 * 60);
+    assert_eq!(at.utc().to_rfc3339(), "2026-06-01T10:00:00+00:00");
+    assert_eq!(at.timezone(), Some("Asia/Tokyo"));
+    assert_eq!(at.offset_minutes(), 9 * 60);
 }
 
 /// da-h8k9q: the entrances that move a logged entry hold it to the same rule.
@@ -173,9 +173,9 @@ mod moved {
     /// The entry at 10:00+02:00 on 2026-06-03, in Tokyo as 17:00.
     fn assert_in_tokyo(entry: &Entry) {
         let at = entry.at.as_ref().unwrap();
-        assert_eq!(at.utc.to_rfc3339(), "2026-06-03T08:00:00+00:00");
-        assert_eq!(at.timezone.as_deref(), Some("Asia/Tokyo"));
-        assert_eq!(at.offset_minutes, 9 * 60);
+        assert_eq!(at.utc().to_rfc3339(), "2026-06-03T08:00:00+00:00");
+        assert_eq!(at.timezone(), Some("Asia/Tokyo"));
+        assert_eq!(at.offset_minutes(), 9 * 60);
     }
 
     #[test]
@@ -243,7 +243,7 @@ mod moved {
         let hid = env.only().hid;
         env.ok(&["retime", hid.as_str(), "-t", "2026-06-03T10:00+05:00"]);
         assert_eq!(
-            env.only().at.unwrap().offset_minutes,
+            env.only().at.unwrap().offset_minutes(),
             5 * 60,
             "IGNORED names no zone"
         );
@@ -338,7 +338,7 @@ fn an_imported_state_that_is_no_zone_loads_as_it_is_and_check_reports_it() {
     assert_eq!(env.only().state, Some(json!("somewhere")));
     env.refused(&["update", "syn0001", "state=elsewhere"]);
     env.ok(&["update", "syn0001", "at=2025-01-02T10:00+02:00"]);
-    assert_eq!(env.only().at.unwrap().offset_minutes, 2 * 60);
+    assert_eq!(env.only().at.unwrap().offset_minutes(), 2 * 60);
     assert_eq!(env.fields_row()["zone"], Value::Null);
 }
 
@@ -351,8 +351,8 @@ fn an_update_of_its_state_moves_the_entry_to_that_zone() {
     let after = env.only();
     assert_eq!(zone_of(&after), Some("Europe/Paris"));
     assert_eq!(
-        after.at.as_ref().unwrap().utc,
-        before.at.as_ref().unwrap().utc
+        after.at.as_ref().unwrap().utc(),
+        before.at.as_ref().unwrap().utc()
     );
 }
 
@@ -643,8 +643,8 @@ fn a_field_named_by_key_is_at_the_clock_of_the_zone_it_names() {
         "2026-06-01T14:00",
     ]);
     let at = env.only().at.unwrap();
-    assert_eq!(at.utc.to_rfc3339(), "2026-06-01T05:00:00+00:00");
-    assert_eq!(at.timezone.as_deref(), Some("Asia/Tokyo"));
+    assert_eq!(at.utc().to_rfc3339(), "2026-06-01T05:00:00+00:00");
+    assert_eq!(at.timezone(), Some("Asia/Tokyo"));
     let err = env.refused(&["switch", "field=timezone", "Asia/Seoul", "-z", "Asia/Tokyo"]);
     assert!(err.contains("disagrees"), "{err}");
     assert_eq!(env.rows().len(), 1);
@@ -669,10 +669,13 @@ fn retime_refuses_a_z_that_disagrees() {
         );
     }
     let after = env.only().at.unwrap();
-    assert_eq!((after.utc, &after.timezone), (before.utc, &before.timezone));
+    assert_eq!(
+        (after.utc(), &after.timezone()),
+        (before.utc(), &before.timezone())
+    );
     env.ok(&["retime", "_LAST", "11:00", "-z", "Asia/Tokyo"]);
     let at = env.only().at.unwrap();
-    assert_eq!(at.utc.to_rfc3339(), "2026-06-01T02:00:00+00:00");
+    assert_eq!(at.utc().to_rfc3339(), "2026-06-01T02:00:00+00:00");
 
     env.ok(&["timezone", "IGNORED", "-t", "2026-06-02T10:00"]);
     env.ok(&["retime", "_LAST", "-z", "Europe/Berlin"]);
@@ -857,8 +860,8 @@ mod follow {
         let db = Db::open(env.path().to_str().unwrap()).unwrap();
         let (hid, _) = sql(&env, "SELECT hid, '' FROM entries WHERE field = 'coffee'").remove(0);
         let at = db.get_entry(&hid).unwrap().at.unwrap();
-        assert_eq!(at.timezone.as_deref(), Some(LISBON));
-        let clock = at.utc + chrono::TimeDelta::minutes(at.offset_minutes.into());
+        assert_eq!(at.timezone(), Some(LISBON));
+        let clock = at.utc() + chrono::TimeDelta::minutes(at.offset_minutes().into());
         assert_eq!(clock.format("%H:%M").to_string(), "08:00", "{at:?}");
     }
 
@@ -1038,8 +1041,8 @@ mod follow {
             .iter()
             .find_map(|e| (e.state == Some(json!(TOKYO))).then(|| e.at.clone().unwrap()));
         let at = at.unwrap();
-        assert_eq!(at.timezone.as_deref(), Some(TOKYO));
-        assert_eq!(at.utc.to_rfc3339(), "2026-03-10T23:00:00+00:00");
+        assert_eq!(at.timezone(), Some(TOKYO));
+        assert_eq!(at.utc().to_rfc3339(), "2026-03-10T23:00:00+00:00");
     }
 
     /// `-T` beside no key has no instant, so a device elsewhere is not asked.
@@ -1448,13 +1451,13 @@ mod read {
         assert!(tailed(&env, &["probe", "-yyy", "-t", "2:59"]).is_empty());
 
         let at = at(&env, &probe);
-        assert_eq!(at.timezone.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(at.timezone(), Some("Europe/Berlin"));
         let now: Value =
             serde_json::from_str(&ok(&env, &["nowview", "-yyyt", "3", "--json"])).unwrap();
-        assert_eq!(now["at_ms"], json!(at.utc.timestamp_millis()));
+        assert_eq!(now["at_ms"], json!(at.utc().timestamp_millis()));
 
         // `--center` alone is read so too: as `-z` naming that day's zone.
-        let day = (at.utc + chrono::Duration::minutes(at.offset_minutes.into())).date_naive();
+        let day = (at.utc() + chrono::Duration::minutes(at.offset_minutes().into())).date_naive();
         let center = format!("{day} 03:00");
         let window = |zone: &[&str]| {
             let line = [
@@ -1488,11 +1491,11 @@ mod read {
         assert_eq!(count, json!(1), "only the 03:00 Berlin entry");
         let earliest = chrono::DateTime::parse_from_rfc3339(earliest.as_str().unwrap()).unwrap();
         let three = at(&env, &three);
-        assert_eq!(earliest.to_utc(), three.utc);
+        assert_eq!(earliest.to_utc(), three.utc());
         // `-z` still wins: 03:00 in Bangkok on that day holds both. The day
         // is named, since `-yyy -z Bangkok` counts back from Bangkok's today,
         // a day ahead of Berlin's from 17:00 to 23:00 UTC (da-ocpkn).
-        let day = (three.utc + chrono::Duration::minutes(three.offset_minutes.into()))
+        let day = (three.utc() + chrono::Duration::minutes(three.offset_minutes().into()))
             .format("%Y-%m-%d 03:00")
             .to_string();
         assert_eq!(stats(&env, &["body", "-t", &day]).0, json!(1));
@@ -1519,6 +1522,6 @@ mod read {
         let late = body(&env, "3:30");
         let got = tailed(&env, &["body", "-yyyt", "3"]);
         assert!(got.contains(&early) && !got.contains(&late), "{got:?}");
-        assert_eq!(at(&env, &early).timezone.as_deref(), Some(BANGKOK));
+        assert_eq!(at(&env, &early).timezone(), Some(BANGKOK));
     }
 }

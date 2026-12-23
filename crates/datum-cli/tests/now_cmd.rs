@@ -50,7 +50,7 @@ fn build_snapshot(
         if tf.ignored {
             if show_ignored {
                 let entry = latest.get(&tf.field);
-                let since = entry.and_then(|e| e.at.as_ref()).map(|t| t.utc);
+                let since = entry.and_then(|e| e.at.as_ref()).map(|t| t.utc());
                 snap.ignored.push(NowFieldIgnored {
                     field: tf.field.clone(),
                     since,
@@ -69,7 +69,7 @@ fn build_snapshot(
             }),
             Some(e) => {
                 let state = e.state.clone().unwrap_or(JsonValue::Null);
-                let since = e.at.as_ref().map(|t| t.utc);
+                let since = e.at.as_ref().map(|t| t.utc());
                 if is_truthy(&state) {
                     snap.active.push(NowFieldActive {
                         field: tf.field.clone(),
@@ -373,7 +373,7 @@ fn now_resumes_the_state_a_block_interrupted() {
     let block = db.entries_for_field("work", Some(1)).expect("rows")[0].clone();
     // da-zwct: the block's trailing edge IS its stored instant; the
     // twelve minutes it lasted lie before it, so no arithmetic here.
-    let resumed_at = block.at.expect("block occur").utc;
+    let resumed_at = block.at.expect("block occur").utc();
     let row = snapshot(0)
         .active
         .into_iter()
@@ -417,7 +417,7 @@ fn now_passes_over_a_moment_dated_ahead() {
     };
     assert_eq!(row.field, "energy");
     assert_eq!(row.state, json!("high"));
-    assert_eq!(row.since, high.at.map(|t| t.utc));
+    assert_eq!(row.since, high.at.map(|t| t.utc()));
 }
 
 // ─── End-to-end: `datum now` through the shared CLI harness ──────────────────
@@ -471,13 +471,8 @@ fn now_dispatches_end_to_end_via_run_cli() {
 #[test]
 fn render_old_stopped_field_uses_iso_date_prefix() {
     let now = DatumTime::now();
-    let stale_utc = now.utc - Duration::days(60);
-    let stale = DatumTime {
-        utc: stale_utc,
-        offset_minutes: now.offset_minutes,
-        timezone: now.timezone.clone(),
-        uncertainty: None,
-    };
+    let stale_utc = now.utc() - Duration::days(60);
+    let stale = DatumTime::from_stored(stale_utc, now.offset_minutes(), now.timezone());
     let tf = [tracked("nightlight")];
     let mut latest = HashMap::new();
     latest.insert(
@@ -523,7 +518,7 @@ fn render_p1d_entry_shows_bare_date_in_last_seen_column() {
     // start-of-day — mirrors what the insert path stores for `-D` rows.
     let zone = Zone::host();
     let local_today = zone
-        .local_naive(now.utc)
+        .local_naive(now.utc())
         .date()
         .and_hms_opt(0, 0, 0)
         .unwrap();
@@ -532,12 +527,11 @@ fn render_p1d_entry_shows_bare_date_in_last_seen_column() {
     let local_today_utc = zone.resolve(local_today).for_boundary();
     // Midnight's own offset, as the insert path stores it: on a DST-change
     // day now's offset is the other side of the change (da-wd6r5).
-    let day_start = DatumTime {
-        utc: local_today_utc,
-        offset_minutes: zone.offset_at(local_today_utc).local_minus_utc() / 60,
-        timezone: now.timezone.clone(),
-        uncertainty: None,
-    };
+    let day_start = DatumTime::from_stored(
+        local_today_utc,
+        zone.offset_at(local_today_utc).local_minus_utc() / 60,
+        now.timezone(),
+    );
     let tf = [tracked("birthday")];
     let mut latest = HashMap::new();
     let mut e = entry_builder("birthday")
@@ -712,7 +706,7 @@ fn empty_snapshot() -> NowSnapshot {
 
 fn active_row(field: &str, state: &str) -> NowFieldActive {
     let e = switch_entry(field, state);
-    let since = e.at.as_ref().map(|t| t.utc);
+    let since = e.at.as_ref().map(|t| t.utc());
     NowFieldActive {
         field: field.to_string(),
         state: json!(state),

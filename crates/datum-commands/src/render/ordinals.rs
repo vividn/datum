@@ -33,7 +33,7 @@ use super::RenderContext;
 /// worse than no shorthand at all.
 pub fn quick_ordinal_map(entries: &[Entry], now: DateTime<Utc>) -> HashMap<Hid, QuickRef> {
     let key = |e: &Entry| {
-        let time = e.at.as_ref().map_or(e.create_time, |t| t.utc);
+        let time = e.at.as_ref().map_or(e.create_time, |t| t.utc());
         (time, e.slug.0.clone())
     };
     let mut order: Vec<_> = entries.iter().map(|e| (key(e), e)).collect();

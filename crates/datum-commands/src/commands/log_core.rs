@@ -166,18 +166,18 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
     // da-mvt5i: an entry is in the zone the `timezone` field holds at its
     // instant; at about now a device in another asks to move the field, unless
     // this line is the field's own, however it spells it (da-ckito).
-    if let Some(zone) = declared_zone(db, &args, action, now.utc)? {
+    if let Some(zone) = declared_zone(db, &args, action, now.utc())? {
         let moved = if own_line {
             None
         } else {
-            following(db, &args, action, &zone, now.utc)?
+            following(db, &args, action, &zone, now.utc())?
         };
         args.time.timezone = Some(moved.unwrap_or(zone));
     }
     // da-h8dvi: a past instant with no `-z` the field does not place is placed
     // as if `-z` named the zone the entries around it agree on, recorded and
     // said below.
-    let inferred_zone = neighbours_zone(db, &args, action, now.utc);
+    let inferred_zone = neighbours_zone(db, &args, action, now.utc());
     if inferred_zone.is_some() {
         args.time.timezone = inferred_zone.clone();
     }
@@ -194,7 +194,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
                     later,
                     ..args.time.clone()
                 },
-                now.utc,
+                now.utc(),
             )
             .ok()
         };
@@ -203,7 +203,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
         // line, naming another hour, is asked its own.
         let readings = read(false)
             .zip(read(true))
-            .map(|(first, second)| (first.utc, second.utc))
+            .map(|(first, second)| (first.utc(), second.utc()))
             .filter(|_| args.in_array && crate::args::in_multi_window());
         let answered = readings.and_then(crate::args::array_reading);
         match answered.map_or_else(|| which_reading(read, &option), |a| Ok(Some(a)))? {
@@ -219,10 +219,9 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
             }
         }
     }
-    let created = args.time.omit_timestamp.then(|| DatumTime {
-        utc: crate::args::own_create_time(now.utc),
-        ..now.clone()
-    });
+    let created = (args.time.omit_timestamp)
+        .then(|| now.at_utc(crate::args::own_create_time(now.utc())))
+        .transpose()?;
     let base = match &created {
         Some(now) if args.time.timezone.is_none() => Some(now.clone()),
         // da-htxn7: an `at=` key beside `-T` is read in the zone found for it.
@@ -231,10 +230,10 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
                 full_day: false,
                 ..args.time.clone()
             },
-            now.utc,
+            now.utc(),
         )
         .ok(),
-        None => build_time_from_flags(&args.time, now.utc).ok(),
+        None => build_time_from_flags(&args.time, now.utc()).ok(),
     };
     // da-job98: and so is a `*_time` key's, each time the line is read.
     let mut later = BTreeMap::new();
@@ -263,7 +262,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
             full_day: false,
             ..args.time.clone()
         };
-        let read_from = build_time_from_flags(&clock, now.utc).ok();
+        let read_from = build_time_from_flags(&clock, now.utc()).ok();
         let Some(again) = parse(read_from)? else {
             println!("Aborted.");
             return Ok(());
@@ -521,7 +520,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
     let (time_start, time_end) = if args.time.omit_timestamp {
         (None, None)
     } else {
-        let base_time = build_time_from_flags(&args.time, now.utc)?;
+        let base_time = build_time_from_flags(&args.time, now.utc())?;
 
         // da-mjwq: the two lifted forms that are not a plain `-t` twin.
         // `base_time` is the lifted anchor (`end_time=`, else `start_time=`):
@@ -551,7 +550,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
                         later,
                         ..at_start.clone()
                     };
-                    build_time_from_flags(&at, now.utc).ok()
+                    build_time_from_flags(&at, now.utc()).ok()
                 };
                 match which_reading(read, "start_time=")? {
                     Some(later) => at_start.later = later,
@@ -560,8 +559,8 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
                         return Ok(());
                     }
                 }
-                let start = build_time_from_flags(&at_start, now.utc)?;
-                if base_time.utc < start.utc {
+                let start = build_time_from_flags(&at_start, now.utc())?;
+                if base_time.utc() < start.utc() {
                     anyhow::bail!("end_time={e} is before start_time={s}");
                 }
                 Some((Some(start), Some(base_time.clone())))
@@ -577,10 +576,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
                     ),
                     None => parse_duration(args.duration.duration.as_deref().unwrap_or(""))?,
                 };
-                let end = DatumTime {
-                    utc: base_time.utc + dur,
-                    ..base_time.clone()
-                };
+                let end = base_time.at_utc(base_time.utc() + dur)?;
                 Some((Some(base_time.clone()), Some(end)))
             }
             _ => None,
@@ -600,7 +596,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
         // onto the entry's `user_asserted_last_state` for the post-write
         // mismatch detector.
         if args.last_state.is_some() && matches!(action, Action::Stop) {
-            match db.find_open_block(&field, base_time.utc)? {
+            match db.find_open_block(&field, base_time.utc())? {
                 // Each names the flag typed: -L in the shape of its other refusals.
                 None if args.ensure_last_state => anyhow::bail!(
                     "-L {}: {field} has no open block, so nothing is written",
@@ -643,10 +639,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
             // fourteen minutes just gone were `end`, and `researching`
             // starts now.
             let dur = parse_duration(dur_str)?;
-            let time_start = DatumTime {
-                utc: base_time.utc - dur,
-                ..base_time.clone()
-            };
+            let time_start = base_time.at_utc(base_time.utc() - dur)?;
             (Some(time_start), Some(base_time))
         } else {
             (Some(base_time), None)
@@ -670,8 +663,8 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
         client,
     );
     if let Some(now) = created {
-        entry.create_time = now.utc;
-        entry.modify_time = now.utc;
+        entry.create_time = now.utc();
+        entry.modify_time = now.utc();
     }
 
     // da-5ns.3: stamp the reserved columns extracted upstream onto the
@@ -723,7 +716,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
     // da-h8dvi: a zone the neighbours gave is a derivation, not something
     // said, so the entry records it as one and the log says so — where the
     // entry kept it: an `at=` key with an offset of its own did not.
-    let kept = |t: &DatumTime| t.timezone == inferred_zone;
+    let kept = |t: &DatumTime| t.timezone() == inferred_zone.as_deref();
     if let (Some(zone), true) = (&inferred_zone, entry.at.as_ref().is_some_and(kept)) {
         entry.extra_metadata.get_or_insert_with(|| json!({}))["tz_from"] = json!("neighbours");
         if !args.output()?.silent() {
@@ -731,7 +724,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
         }
     }
     if let (Some(note), false) = (
-        entry.at.as_ref().and_then(|at| last_night(at, now.utc)),
+        entry.at.as_ref().and_then(|at| last_night(at, now.utc())),
         args.output()?.silent(),
     ) {
         eprintln!("{note}");
@@ -940,7 +933,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
     }
     if let (true, Some(t), None) = (args.if_changed, &entry.at, &entry.dur) {
         if let Some((state, Some(hid))) = db
-            .batch_governing_at(&[&entry.field], t.utc)?
+            .batch_governing_at(&[&entry.field], t.utc())?
             .remove(&entry.field)
         {
             if Some(&state) == entry.state.as_ref() {
@@ -1164,7 +1157,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
             declare.as_ref(),
             Some(&|tx, e| {
                 if let (true, Some(t)) = (edit_at_now, e.at.as_mut()) {
-                    t.utc = t.utc.max(utc_now());
+                    *t = t.at_utc(t.utc().max(utc_now()))?;
                     if let Some(id) = e.id_structure.clone() {
                         let body = field_spec::interpolate(
                             &id,
@@ -2642,7 +2635,7 @@ pub(crate) fn whole_day(t: &DatumTime) -> Result<DatumTime> {
         full_day: true,
         ..Default::default()
     };
-    build_time_anchored(&full_day, t.utc, Some(t), false)
+    build_time_anchored(&full_day, t.utc(), Some(t), false)
 }
 
 /// The `-t` path proper: the timing flag group resolved against `now`.
@@ -2689,7 +2682,7 @@ pub(crate) fn build_time_anchored(
     let tz_name = zone_name(time)?;
     let own = match (own, &tz_name) {
         (Some(_), Some(name)) => Some((Zone::named(name)?, tz_name.clone())),
-        (Some(t), None) => Some((Zone::of(t)?, t.timezone.clone())),
+        (Some(t), None) => Some((Zone::of(t)?, t.timezone().map(str::to_string))),
         (None, _) => None,
     };
     // A write's year-less date is the nearest one (da-9rda8).
@@ -2734,7 +2727,7 @@ mod tests {
                 later,
                 ..TimeArgs::default()
             };
-            build_time_from_flags(&time, at).unwrap().utc
+            build_time_from_flags(&time, at).unwrap().utc()
         };
         let first = read(false);
         clock.advance(chrono::Duration::seconds(2));
@@ -2773,10 +2766,10 @@ mod tests {
         let mut args = LogArgs::with_field("sleep");
         args.duration.duration = Some("8h".to_string());
         // Just verify the dur parsing logic: an 8h duration → end = start + 8h
-        let base = build_time_from_flags(&args.time, DatumTime::now().utc).unwrap();
+        let base = build_time_from_flags(&args.time, DatumTime::now().utc()).unwrap();
         let dur = parse_duration("8h").unwrap();
-        let end_utc = base.utc + dur;
-        let diff_secs = (end_utc - base.utc).num_seconds();
+        let end_utc = base.utc() + dur;
+        let diff_secs = (end_utc - base.utc()).num_seconds();
         assert_eq!(diff_secs, 8 * 3600);
         // Ensure dispatch doesn't error
         log_entry(Action::Start, args, &db).unwrap();
@@ -2802,24 +2795,26 @@ mod tests {
     #[test]
     fn parse_add_time_value_clock_time_anchors_to_base_date() {
         use chrono::{TimeZone, Utc};
-        let base = DatumTime {
-            utc: Utc.with_ymd_and_hms(2026, 5, 21, 13, 31, 12).unwrap(),
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let base = DatumTime::from_stored(
+            Utc.with_ymd_and_hms(2026, 5, 21, 13, 31, 12).unwrap(),
+            0,
+            Some("UTC"),
+        );
         // Post-infer normalized form.
         let got = parse_add_time_value(&JsonValue::String("11:00:00".into()), &base).unwrap();
         let want = Utc.with_ymd_and_hms(2026, 5, 21, 11, 0, 0).unwrap();
-        assert_eq!(got.utc, want, "expected 11:00 today, got {got:?}");
+        assert_eq!(got.utc(), want, "expected 11:00 today, got {got:?}");
 
         // Pre-infer raw form lands here too.
         let got = parse_add_time_value(&JsonValue::String("11:00".into()), &base).unwrap();
-        assert_eq!(got.utc, want);
+        assert_eq!(got.utc(), want);
 
         // Plain integer → hour.
         let got = parse_add_time_value(&JsonValue::String("8".into()), &base).unwrap();
-        assert_eq!(got.utc, Utc.with_ymd_and_hms(2026, 5, 21, 8, 0, 0).unwrap());
+        assert_eq!(
+            got.utc(),
+            Utc.with_ymd_and_hms(2026, 5, 21, 8, 0, 0).unwrap()
+        );
     }
 
     /// da-2jty: signed duration offsets keep their "shift base by this
@@ -2827,27 +2822,26 @@ mod tests {
     #[test]
     fn parse_add_time_value_signed_duration_still_shifts_base() {
         use chrono::{TimeZone, Utc};
-        let base = DatumTime {
-            utc: Utc.with_ymd_and_hms(2026, 5, 21, 13, 31, 12).unwrap(),
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let base = DatumTime::from_stored(
+            Utc.with_ymd_and_hms(2026, 5, 21, 13, 31, 12).unwrap(),
+            0,
+            Some("UTC"),
+        );
         let got = parse_add_time_value(&JsonValue::String("-5m".into()), &base).unwrap();
         assert_eq!(
-            got.utc,
+            got.utc(),
             Utc.with_ymd_and_hms(2026, 5, 21, 13, 26, 12).unwrap()
         );
 
         let got = parse_add_time_value(&JsonValue::String("+1h".into()), &base).unwrap();
         assert_eq!(
-            got.utc,
+            got.utc(),
             Utc.with_ymd_and_hms(2026, 5, 21, 14, 31, 12).unwrap()
         );
 
         let got = parse_add_time_value(&JsonValue::String("-30s".into()), &base).unwrap();
         assert_eq!(
-            got.utc,
+            got.utc(),
             Utc.with_ymd_and_hms(2026, 5, 21, 13, 30, 42).unwrap()
         );
     }
@@ -2867,8 +2861,11 @@ mod tests {
 
         // Across the DST change the offset is the instant's, not the base's.
         let got = parse("2026-10-01T10:00:00+02:00").unwrap();
-        assert_eq!(got.utc, Utc.with_ymd_and_hms(2026, 10, 1, 8, 0, 0).unwrap());
-        assert_eq!((got.offset_minutes, base.offset_minutes), (120, 60));
+        assert_eq!(
+            got.utc(),
+            Utc.with_ymd_and_hms(2026, 10, 1, 8, 0, 0).unwrap()
+        );
+        assert_eq!((got.offset_minutes(), base.offset_minutes()), (120, 60));
 
         for s in ["30m", "90", "1h", "PT30M", "1.5"] {
             assert!(parse(s).is_err(), "{s} is no time");

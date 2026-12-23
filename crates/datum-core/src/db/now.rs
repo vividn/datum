@@ -232,7 +232,7 @@ impl Db {
 }
 
 fn entry_event_time(e: &Entry) -> Option<DateTime<Utc>> {
-    e.at.as_ref().map(|t| t.utc)
+    e.at.as_ref().map(|t| t.utc())
 }
 
 /// Truthiness in the `datum now` sense: not inactive

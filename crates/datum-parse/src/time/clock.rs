@@ -277,12 +277,7 @@ impl Clock for SystemClock {
             Some(name) => DatumTime::from_utc_and_tz(utc, &name)
                 .expect("host zone name must be a valid IANA name"),
             // No name: the host's offset is the whole of what we know.
-            None => DatumTime {
-                utc,
-                offset_minutes: host_offset().local_minus_utc() / 60,
-                timezone: None,
-                uncertainty: None,
-            },
+            None => DatumTime::from_stored(utc, host_offset().local_minus_utc() / 60, None),
         }
     }
 }
@@ -306,7 +301,9 @@ impl MockClock {
 
     pub fn advance(&self, delta: chrono::Duration) {
         let mut t = self.time.lock().expect("MockClock poisoned");
-        t.utc += delta;
+        *t = t
+            .at_utc(t.utc() + delta)
+            .expect("MockClock's zone has rules");
     }
 }
 
@@ -348,7 +345,7 @@ pub fn now() -> DatumTime {
 /// The person's time, as a bare instant: what their entries and every read of
 /// them are judged by, so an installed clock (`script --now`) moves it.
 pub fn utc_now() -> DateTime<Utc> {
-    current().map_or_else(system_now, |c| c.now().utc)
+    current().map_or_else(system_now, |c| c.now().utc())
 }
 
 /// The machine's time: what another machine or a later run judges (an op's
@@ -505,10 +502,7 @@ mod tests {
         // Regression for da-flbu: SystemClock.now() must report the same
         // timezone name as host_iana_tz_name() — they're meant to agree.
         let _g = TzGuard::set(Some("America/New_York"));
-        assert_eq!(
-            SystemClock.now().timezone.as_deref(),
-            Some("America/New_York")
-        );
+        assert_eq!(SystemClock.now().timezone(), Some("America/New_York"));
     }
 
     #[test]
@@ -519,7 +513,7 @@ mod tests {
         let now = SystemClock.now();
         assert_eq!(
             now.expected_offset_minutes().unwrap(),
-            Some(now.offset_minutes)
+            Some(now.offset_minutes())
         );
     }
 
@@ -529,7 +523,7 @@ mod tests {
         // is missing — the pairing da-2pgd exists to restore.
         let _g = TzGuard::set(Some("America/New_York"));
         let now = SystemClock.now();
-        assert_eq!(now.offset_minutes, host_offset().local_minus_utc() / 60);
+        assert_eq!(now.offset_minutes(), host_offset().local_minus_utc() / 60);
     }
 
     /// The fixture that would have caught da-2pgd: a `/etc/localtime` that

@@ -410,12 +410,11 @@ mod tests {
         let db = fresh_db();
         logged_in(&db, "2024-01-05T18:00:00Z", "America/Chicago");
         entry_builder("coffee")
-            .time_start(DatumTime {
-                utc: utc("2024-03-05T18:00:00Z"),
-                offset_minutes: -360,
-                timezone: None,
-                uncertainty: None,
-            })
+            .time_start(DatumTime::from_stored(
+                utc("2024-03-05T18:00:00Z"),
+                -360,
+                None,
+            ))
             .insert(&db);
         logged_in(&db, "2024-05-05T18:00:00Z", "America/Chicago");
 

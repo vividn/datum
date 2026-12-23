@@ -231,22 +231,22 @@ mod tests {
             (
                 "integrity",
                 1,
-                "6857e0c43e774a07a237da60ff577139c5f8387e2914494a3adc17ba743467d6",
+                "25cfcebadde1aaada404142caf4eaf90c8e8193fafee1e6911c627aa3a4ad620",
             ),
             (
                 "integrity_finished",
                 1,
-                "cc8579df2256adb9ed854e3605bf3e73132c19671e84e232c9a3bb51069dc811",
+                "2d664ea5b1b7ea03cc24ef1c7ffed1a24b4f1081706f97af28ef9ef87b0f90b2",
             ),
             (
                 "flags",
                 1,
-                "c61b7e2f720225f335b416b5196ac50a89da9e0d6b66c176a91bc32501af0081",
+                "5b6f3f8e2e8bd94d4a5d837720dd5daa0b33f16cb78d4d44bfddb40f11a6377b",
             ),
             (
                 "tz",
                 2,
-                "8407f267384316d23eb443e0158af388f7e82f330171c0c6a109409bbbdd639e",
+                "578e00a124a55638a9ec3e71e69891c31a866d74f94c80ad17594e3c00fd6205",
             ),
             (
                 "refs",
@@ -256,7 +256,7 @@ mod tests {
             (
                 "stats",
                 1,
-                "15a7697253e3ff2ebb8d78bb5ec6817cb51cc458dbccfd651d6ae2071f45deb3",
+                "2cac5d2c855748a337019f248bfeecdf4223b65ee22a0004657ba45077d044ea",
             ),
             (
                 "sync",

@@ -271,7 +271,7 @@ fn dispatch_multi_sides(sides: Vec<Cli>, db: &Db) -> Result<()> {
 /// there would merge into it, its words that entry's state and the flag lost.
 /// The same flag twice (`flag a,a`) is still one.
 fn refuse_shared_flag(entries: &[Entry]) -> Result<()> {
-    let at = |e: &Entry| (e.field.clone(), e.at.as_ref().map(|t| t.utc));
+    let at = |e: &Entry| (e.field.clone(), e.at.as_ref().map(|t| t.utc()));
     for flag in entries.iter().filter(|e| crate::commands::flag::is_flag(e)) {
         let shared = entries.iter().any(|e| {
             at(e) == at(flag) && !(crate::commands::flag::is_flag(e) && e.state == flag.state)
@@ -350,7 +350,7 @@ fn normalize_shared_at(
         return entries;
     };
     for (entry, &own) in entries.iter_mut().zip(own_time) {
-        if own || entry.at.as_ref().is_none_or(|t| t.utc == shared.utc) {
+        if own || entry.at.as_ref().is_none_or(|t| t.utc() == shared.utc()) {
             continue;
         }
         entry.at = Some(shared.clone());
@@ -1096,7 +1096,7 @@ mod tests {
         let occur_iso =
             e.at.as_ref()
                 .unwrap()
-                .utc
+                .utc()
                 .format("%Y-%m-%dT%H:%M:%S%.3fZ")
                 .to_string();
         assert_eq!(e.slug, format!("field:{occur_iso}__abcdefg"));
@@ -1282,12 +1282,7 @@ mod tests {
         // Fixed base time + offset keeps ids/slugs distinct and orderable.
         let base: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
         let utc = base + chrono::Duration::seconds(secs_offset);
-        let t = DatumTime {
-            utc,
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let t = DatumTime::from_stored(utc, 0, Some("UTC"));
         Entry::new_legacy(
             field,
             Verb::Point,
@@ -1338,12 +1333,7 @@ mod tests {
     ) -> datum_core::entry::Entry {
         use datum_core::{entry::Entry, time::DatumTime};
         let t: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
-        let dt = DatumTime {
-            utc: t,
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let dt = DatumTime::from_stored(t, 0, Some("UTC"));
         let e = Entry::new_legacy(field, verb, value, extra, Some(dt), None, "d1");
         db.insert_entry(&e).unwrap();
         e
@@ -1594,12 +1584,7 @@ mod tests {
         let t0: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00.000Z".parse().unwrap();
         let t1: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00.001Z".parse().unwrap();
         for (t, v) in [(t0, 1), (t1, 2)] {
-            let dt = DatumTime {
-                utc: t,
-                offset_minutes: 0,
-                timezone: Some("UTC".to_string()),
-                uncertainty: None,
-            };
+            let dt = DatumTime::from_stored(t, 0, Some("UTC"));
             let e = Entry::new_legacy(
                 "gym",
                 Verb::Point,
@@ -1854,18 +1839,10 @@ mod tests {
     ) -> datum_core::entry::Entry {
         use datum_core::{entry::Entry, time::DatumTime};
         let base: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
-        let start = DatumTime {
-            utc: base + chrono::Duration::seconds(start_secs),
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
-        let end = DatumTime {
-            utc: base + chrono::Duration::seconds(end_secs),
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let start =
+            DatumTime::from_stored(base + chrono::Duration::seconds(start_secs), 0, Some("UTC"));
+        let end =
+            DatumTime::from_stored(base + chrono::Duration::seconds(end_secs), 0, Some("UTC"));
         Entry::new_legacy(
             field,
             Verb::Switch,
@@ -1885,8 +1862,8 @@ mod tests {
         let id = e.slug.clone();
         // da-zwct: `at` is the block's END; the hour it lasted
         // precedes it, so `computed_start_time` is the derived edge.
-        let t0_end = e.at.as_ref().unwrap().utc;
-        let t0_start = e.computed_start_time().unwrap().utc;
+        let t0_end = e.at.as_ref().unwrap().utc();
+        let t0_start = e.computed_start_time().unwrap().utc();
         let hash_before = e.content_hash.clone();
         db.insert_entry(&e).unwrap();
 
@@ -1894,8 +1871,8 @@ mod tests {
 
         let after = db.get_entry(&id).unwrap();
         let shift = chrono::Duration::minutes(-5);
-        assert_eq!(after.at.as_ref().unwrap().utc, t0_end + shift);
-        assert_eq!(after.computed_start_time().unwrap().utc, t0_start + shift);
+        assert_eq!(after.at.as_ref().unwrap().utc(), t0_end + shift);
+        assert_eq!(after.computed_start_time().unwrap().utc(), t0_start + shift);
         // content_hash follows the new timestamps; modified_at moves too.
         assert_ne!(after.content_hash, hash_before);
         assert_eq!(after.content_hash, after.expected_content_hash());
@@ -1913,11 +1890,11 @@ mod tests {
         // interpretation doesn't muddle the test across timezones.
         let cutoff: chrono::DateTime<chrono::Utc> = "2026-04-01T00:00:00Z".parse().unwrap();
         let early = make_entry_at_utc("coffee", cutoff - chrono::Duration::days(2), "d1");
-        let early_start = early.at.as_ref().unwrap().utc;
+        let early_start = early.at.as_ref().unwrap().utc();
         let late = make_entry_at_utc("coffee", cutoff + chrono::Duration::days(2), "d1");
-        let late_start = late.at.as_ref().unwrap().utc;
+        let late_start = late.at.as_ref().unwrap().utc();
         let other = make_entry_at_utc("water", cutoff + chrono::Duration::days(3), "d1");
-        let other_start = other.at.as_ref().unwrap().utc;
+        let other_start = other.at.as_ref().unwrap().utc();
         db.insert_entry(&early).unwrap();
         db.insert_entry(&late).unwrap();
         db.insert_entry(&other).unwrap();
@@ -1934,17 +1911,17 @@ mod tests {
         let late_after = db.get_entry(&late.slug).unwrap();
         let other_after = db.get_entry(&other.slug).unwrap();
         assert_eq!(
-            early_after.at.as_ref().unwrap().utc,
+            early_after.at.as_ref().unwrap().utc(),
             early_start,
             "pre-cutoff row must not shift"
         );
         assert_eq!(
-            late_after.at.as_ref().unwrap().utc,
+            late_after.at.as_ref().unwrap().utc(),
             late_start + chrono::Duration::hours(1),
             "post-cutoff row shifts +1h"
         );
         assert_eq!(
-            other_after.at.as_ref().unwrap().utc,
+            other_after.at.as_ref().unwrap().utc(),
             other_start,
             "other field must not shift"
         );
@@ -1964,9 +1941,9 @@ mod tests {
         // is after it, whatever the local hour — no midnight flake.
         let now = utc_now();
         let old = make_entry_at_utc("coffee", now - chrono::Duration::days(5), "d1");
-        let old_start = old.at.as_ref().unwrap().utc;
+        let old_start = old.at.as_ref().unwrap().utc();
         let recent = make_entry_at_utc("coffee", now, "d1");
-        let recent_start = recent.at.as_ref().unwrap().utc;
+        let recent_start = recent.at.as_ref().unwrap().utc();
         db.insert_entry(&old).unwrap();
         db.insert_entry(&recent).unwrap();
 
@@ -1979,12 +1956,12 @@ mod tests {
         crate::commands::retime::retime(args, &db).unwrap();
 
         assert_eq!(
-            db.get_entry(&old.slug).unwrap().at.unwrap().utc,
+            db.get_entry(&old.slug).unwrap().at.unwrap().utc(),
             old_start,
             "five days back is before yesterday's midnight"
         );
         assert_eq!(
-            db.get_entry(&recent.slug).unwrap().at.unwrap().utc,
+            db.get_entry(&recent.slug).unwrap().at.unwrap().utc(),
             recent_start + chrono::Duration::hours(1),
             "today's row is after yesterday's midnight"
         );
@@ -1996,14 +1973,14 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let e = make_entry_at("focus", 10_000, "d1");
         let id = e.slug.clone();
-        let t0 = e.at.as_ref().unwrap().utc;
+        let t0 = e.at.as_ref().unwrap().utc();
         db.insert_entry(&e).unwrap();
 
         crate::commands::retime::retime(retime_args(Some(&id), "-30m"), &db).unwrap();
 
         let after = db.get_entry(&id).unwrap();
         assert_eq!(
-            after.at.as_ref().unwrap().utc,
+            after.at.as_ref().unwrap().utc(),
             t0 - chrono::Duration::minutes(30)
         );
     }
@@ -2017,7 +1994,7 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let e = make_entry_at("coffee", 10_000, "d1");
         let id = e.slug.clone();
-        let t0 = e.at.as_ref().unwrap().utc;
+        let t0 = e.at.as_ref().unwrap().utc();
         db.insert_entry(&e).unwrap();
 
         let args = RetimeArgs {
@@ -2032,7 +2009,7 @@ mod tests {
 
         let after = db.get_entry(&e.hid).unwrap();
         assert_eq!(
-            after.at.as_ref().unwrap().utc,
+            after.at.as_ref().unwrap().utc(),
             t0 - chrono::Duration::minutes(5)
         );
     }
@@ -2060,7 +2037,7 @@ mod tests {
         // da-ivld: at template re-derives the slug; the stable
         // hid is the only safe lookup after a retime.
         let row = db.get_entry(&e.hid).unwrap();
-        let t = row.at.as_ref().unwrap().utc;
+        let t = row.at.as_ref().unwrap().utc();
         assert!(
             t >= before && t <= after,
             "at {t} not in [{before}, {after}]"
@@ -2087,7 +2064,7 @@ mod tests {
         let after = utc_now();
 
         let row = db.get_entry(&hid).unwrap();
-        let t = row.at.as_ref().unwrap().utc;
+        let t = row.at.as_ref().unwrap().utc();
         assert!(
             t >= before && t <= after,
             "bare retime should have stamped _LAST to now; got {t}"
@@ -2105,7 +2082,7 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let e = make_entry_at("project", 50_000, "d1");
         let id = e.slug.clone();
-        let t0 = e.at.as_ref().unwrap().utc;
+        let t0 = e.at.as_ref().unwrap().utc();
         db.insert_entry(&e).unwrap();
 
         let args = RetimeArgs {
@@ -2121,7 +2098,7 @@ mod tests {
 
         let after = db.get_entry(&id).unwrap();
         assert_eq!(
-            after.at.as_ref().unwrap().utc,
+            after.at.as_ref().unwrap().utc(),
             t0 - chrono::Duration::minutes(5),
             "-r -t -5 should match `<id> -5`: shift by -5 min from current"
         );
@@ -2133,12 +2110,7 @@ mod tests {
         device: &str,
     ) -> datum_core::entry::Entry {
         use datum_core::{entry::Entry, time::DatumTime};
-        let t = DatumTime {
-            utc,
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let t = DatumTime::from_stored(utc, 0, Some("UTC"));
         Entry::new_legacy(field, Verb::Point, None, None, Some(t), None, device)
     }
 
@@ -2470,12 +2442,7 @@ mod tests {
         use datum_core::{db::Db, time::DatumTime};
         let db = Db::open_in_memory().unwrap();
         let t: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
-        let dt = DatumTime {
-            utc: t,
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let dt = DatumTime::from_stored(t, 0, Some("UTC"));
         let e = Entry::new(
             "mood",
             Verb::Switch,
@@ -2514,12 +2481,7 @@ mod tests {
         use datum_core::{db::Db, time::DatumTime};
         let db = Db::open_in_memory().unwrap();
         let t: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
-        let dt = DatumTime {
-            utc: t,
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let dt = DatumTime::from_stored(t, 0, Some("UTC"));
         let e = Entry::new(
             "focus",
             Verb::Switch,

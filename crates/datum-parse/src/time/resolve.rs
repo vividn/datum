@@ -30,9 +30,9 @@
 
 use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime, Utc};
 use jiff::tz::{AmbiguousOffset, Offset, TimeZone, TimeZoneDatabase};
-use jiff::Timestamp;
 
 use crate::error::{ParseError, Result};
+use crate::time::chrono_compat::{fixed_offset, timestamp, utc};
 use crate::time::datum_time::DatumTime;
 
 /// The zone a local time is to be read in: a named IANA zone (whose DST
@@ -92,16 +92,6 @@ pub(crate) fn iana(name: &str) -> Option<TimeZone> {
     (tz.iana_name() == Some(name) && name != "Factory").then_some(tz)
 }
 
-/// `t` for jiff, to the second, which is as fine as any zone's rules are.
-fn timestamp(t: DateTime<Utc>) -> Timestamp {
-    let (min, max) = (Timestamp::MIN.as_second(), Timestamp::MAX.as_second());
-    Timestamp::from_second(t.timestamp().clamp(min, max)).expect("clamped to jiff's range")
-}
-
-fn fixed(offset: Offset) -> FixedOffset {
-    FixedOffset::east_opt(offset.seconds()).expect("a zone's offset is under a day")
-}
-
 impl Zone {
     /// The zone a stored or typed name means: a fixed offset
     /// ([`fixed_offset_minutes`], so v2's `UTC+2` resolves), else an IANA
@@ -120,7 +110,7 @@ impl Zone {
     /// The zone a [`DatumTime`] carries: its IANA name where it has one,
     /// otherwise the fixed offset stored beside it.
     pub fn of(t: &DatumTime) -> Result<Self> {
-        match t.timezone.as_deref() {
+        match t.timezone() {
             Some(name) => Zone::named(name),
             None => Ok(Zone::Fixed(*t.local_time().offset())),
         }
@@ -155,7 +145,7 @@ impl Zone {
     /// The UTC offset this zone produces at a given instant.
     pub fn offset_at(&self, utc: DateTime<Utc>) -> FixedOffset {
         match self {
-            Zone::Iana(tz) => fixed(tz.to_offset(timestamp(utc))),
+            Zone::Iana(tz) => fixed_offset(tz.to_offset(timestamp(utc))),
             Zone::Fixed(off) => *off,
         }
     }
@@ -177,19 +167,17 @@ impl Zone {
         };
         let civil = Offset::UTC.to_datetime(timestamp(naive.and_utc()));
         match tz.to_ambiguous_timestamp(civil).offset() {
-            AmbiguousOffset::Unambiguous { offset } => Resolved::Unique(at(fixed(offset))),
+            AmbiguousOffset::Unambiguous { offset } => Resolved::Unique(at(fixed_offset(offset))),
             AmbiguousOffset::Fold { before, after } => Resolved::Ambiguous {
-                first: at(fixed(before)),
-                second: at(fixed(after)),
+                first: at(fixed_offset(before)),
+                second: at(fixed_offset(after)),
             },
             // Read with the offset after the gap, `naive` is just before it.
             AmbiguousOffset::Gap { after, .. } => {
-                let before_gap = at(fixed(after));
+                let before_gap = at(fixed_offset(after));
                 let change = tz.following(timestamp(before_gap)).next();
                 Resolved::Nonexistent {
-                    transition: change
-                        .and_then(|c| DateTime::from_timestamp(c.timestamp().as_second(), 0))
-                        .unwrap_or(before_gap),
+                    transition: change.map_or(before_gap, |c| utc(c.timestamp())),
                 }
             }
         }
@@ -206,7 +194,7 @@ pub fn on_readers_clock(at: &str, clock: &str) -> String {
     };
     let zone = Zone::host();
     let t = zone.local_naive(t.to_utc());
-    let today = zone.local_naive(DatumTime::now().utc).date();
+    let today = zone.local_naive(DatumTime::now().utc()).date();
     let format = if t.date() == today {
         clock.to_string()
     } else {
@@ -510,14 +498,7 @@ mod tests {
         let named = DatumTime::from_utc_and_tz(utc("2024-06-15T12:00:00Z"), "America/Chicago");
         assert_eq!(Zone::of(&named.unwrap()).unwrap(), chicago());
 
-        let unnamed = DatumTime {
-            utc: utc("2024-06-15T12:00:00Z"),
-            offset_minutes: 330,
-            timezone: None,
-            // da-b8rs moved uncertainty onto the value it describes; this test
-            // is about zone resolution and asserts nothing about it.
-            uncertainty: None,
-        };
+        let unnamed = DatumTime::from_stored(utc("2024-06-15T12:00:00Z"), 330, None);
         assert_eq!(
             Zone::of(&unnamed).unwrap(),
             Zone::Fixed(FixedOffset::east_opt(330 * 60).unwrap())

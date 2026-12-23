@@ -39,7 +39,7 @@ fn start_creates_open_block_with_no_time_end() {
     assert!(entry.dur.is_none(), "moment-shape must not set dur");
 
     let state = db
-        .get_active_state("dance", entry.at.as_ref().unwrap().utc)
+        .get_active_state("dance", entry.at.as_ref().unwrap().utc())
         .unwrap();
     assert_eq!(state, json!(true), "start compiles to state=true at at");
 }
@@ -75,8 +75,8 @@ fn start_after_switch_preserves_prior_state() {
         .find(|e| matches!(e.verb, Verb::Switch) && e.state.as_ref() == Some(&json!("preparing")))
         .expect("switch entry present");
 
-    let start_ts = start_entry.at.as_ref().unwrap().utc;
-    let switch_ts = switch_entry.at.as_ref().unwrap().utc;
+    let start_ts = start_entry.at.as_ref().unwrap().utc();
+    let switch_ts = switch_entry.at.as_ref().unwrap().utc();
 
     // A hair before the start, the switch state still governs.
     let just_before_start = start_ts - chrono::Duration::seconds(1);
@@ -114,8 +114,8 @@ fn trailing_duration_sets_time_end_for_closed_block() {
     // Start with a closed duration → shape=block, generated verb='block'.
     assert_entry_matches!(entry, field: "dance", verb: "block");
     assert_eq!(entry.duration_seconds(), Some(5 * 60));
-    let te = entry.at.as_ref().unwrap().utc;
-    let ts = entry.computed_start_time().unwrap().utc;
+    let te = entry.at.as_ref().unwrap().utc();
+    let ts = entry.computed_start_time().unwrap().utc();
     assert_eq!((te - ts).num_seconds(), 5 * 60);
 }
 
@@ -201,7 +201,7 @@ fn start_moment_records_point_dot() {
     );
     // ...and it must NOT register as an open block (verb=point, not switch).
     assert!(
-        db.find_open_block("meeting", ts.utc).unwrap().is_none(),
+        db.find_open_block("meeting", ts.utc()).unwrap().is_none(),
         "a -m start is a dot, not an open block",
     );
 }

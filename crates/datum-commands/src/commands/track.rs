@@ -136,7 +136,7 @@ pub fn status(args: SpecSetArgs, attend: bool, db: &Db) -> Result<()> {
 
 fn ignored_at(db: &Db, field: &str, at: &DatumTime) -> Result<bool> {
     Ok(db
-        .state_at(field, at.utc)?
+        .state_at(field, at.utc())?
         .is_some_and(|s| is_ignored_state(&s)))
 }
 
@@ -234,7 +234,7 @@ pub fn finish(args: FinishArgs, db: &Db) -> Result<()> {
     for (i, field) in fields.iter().enumerate() {
         let finished = fields[..i].contains(field)
             || db
-                .state_at(field, now.utc)?
+                .state_at(field, now.utc())?
                 .is_some_and(|s| is_finished_state(&s));
         let client = client_id()?;
         rows.push((!finished).then(|| {
@@ -350,7 +350,7 @@ pub(crate) fn status_time(time: &TimeArgs) -> Result<DatumTime> {
     Ok(time
         .builder(TimeCtx::now().facing(DefaultDirection::NearestDate))?
         .with_timezone(zone_name(time)?)
-        .build_now(now.utc))
+        .build_now(now.utc()))
 }
 
 /// The row that ignores `field` from `at` on.

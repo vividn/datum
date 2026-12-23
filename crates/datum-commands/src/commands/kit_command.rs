@@ -340,7 +340,7 @@ fn render(
             }
         });
     }
-    let now = DatumTime::now().utc;
+    let now = DatumTime::now().utc();
     let painted: Vec<Option<Paint>> = view
         .rows
         .iter()

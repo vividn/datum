@@ -383,7 +383,7 @@ fn print_tail_table(entries: &[Entry], db: &Db, registry: Option<&SpecRegistry>,
     let Some(table) = format_table_with(entries, Some(&ctxs), Some(&now), registry, tbl) else {
         return;
     };
-    let ahead = |e: &Entry| e.at.as_ref().map_or(e.create_time, |t| t.utc) > now.utc;
+    let ahead = |e: &Entry| e.at.as_ref().map_or(e.create_time, |t| t.utc()) > now.utc();
     let by_when = matches!(tbl.metric, TimeMetricCol::At | TimeMetricCol::Hybrid);
     let flip = (1..entries.len()).find(|&i| ahead(&entries[i]) != ahead(&entries[i - 1]));
     let (Some(flip), true, None) = (flip, by_when, &tbl.output.format_string) else {
@@ -517,7 +517,7 @@ pub fn tail_entries_with_default_count(
     let place = |id: &String| -> Result<_> {
         let row = resolve_prefix_or_tombstone(db, id)?;
         let time = match params.metric {
-            TimeMetric::Hybrid | TimeMetric::At => row.at.map_or(row.create_time, |t| t.utc),
+            TimeMetric::Hybrid | TimeMetric::At => row.at.map_or(row.create_time, |t| t.utc()),
             TimeMetric::Create => row.create_time,
             TimeMetric::Modify => row.modify_time,
         };
@@ -631,16 +631,16 @@ fn build_window(args: &TailArgs, db: &Db) -> Result<TailWindow> {
                 .map_err(|e| anyhow::anyhow!("Invalid -z/--timezone value '{spec}': {e}"))?,
         ),
         // da-s3773: no `-z`, the zone a log of these flags is placed in.
-        None => lived_zone(db, &args.time, datum_core::time::DatumTime::now().utc)?,
+        None => lived_zone(db, &args.time, datum_core::time::DatumTime::now().utc())?,
     };
     let point = args
         .time
         .builder(TimeCtx::now())?
         .with_timezone(tz_name.clone())
         .build();
-    let (day_start_utc, day_end_utc) = day_bounds_utc(point.utc, tz_name.as_deref())?;
+    let (day_start_utc, day_end_utc) = day_bounds_utc(point.utc(), tz_name.as_deref())?;
     Ok(TailWindow {
-        point_utc: point.utc,
+        point_utc: point.utc(),
         day_start_utc,
         day_end_utc,
     })

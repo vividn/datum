@@ -197,8 +197,8 @@ fn auto_resolver_closes_older_open_after_delay() {
     // The contract being tested is that the older block ends "at the
     // newer's start moment" — verified by bounding the gap rather than
     // exact equality. da-zwct: the end IS the stored at.
-    let older_end = older.at.as_ref().unwrap().utc;
-    let newer_start = newer.at.as_ref().unwrap().utc;
+    let older_end = older.at.as_ref().unwrap().utc();
+    let newer_start = newer.at.as_ref().unwrap().utc();
     let delta_ms = (older_end - newer_start).num_milliseconds().abs();
     assert!(
         delta_ms < 1000,
@@ -277,7 +277,7 @@ fn now_view_shows_overlap_warning() {
     // NowSnapshot directly — bypassing the (retired in da-adoi)
     // `render_now_view(tracked, latest_map, …)` legacy signature.
     let entry = db.latest_entry_for_now("workout", None).unwrap().unwrap();
-    let since = entry.at.as_ref().map(|t| t.utc);
+    let since = entry.at.as_ref().map(|t| t.utc());
     let state = entry.state.clone().unwrap_or(JsonValue::Null);
     let snap = NowSnapshot {
         schema: NOW_SCHEMA_ID,
@@ -484,7 +484,7 @@ fn two_overlapping(db: &datum_core::db::Db) -> Vec<String> {
     run_cli(&["start", "f", "60m", "-y", "-t", "11:30"], db).unwrap();
     assert_eq!(stored_kinds(db), [IntegrityKind::Overlap]);
     let mut es = datum_core::test_util::logged_entries(db, "f");
-    es.sort_by_key(|e| e.at.as_ref().unwrap().utc);
+    es.sort_by_key(|e| e.at.as_ref().unwrap().utc());
     es.iter().map(|e| e.hid.to_string()).collect()
 }
 

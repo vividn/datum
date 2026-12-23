@@ -135,17 +135,17 @@ fn render_column(col: &str, e: &Entry) -> String {
                 if e.at_uncertainty() == Some("P1D") {
                     t.local_time().format("%Y-%m-%d").to_string()
                 } else {
-                    t.utc.to_rfc3339()
+                    t.utc().to_rfc3339()
                 }
             }
             None => null_marker(),
         },
         "at_offset" => match &e.at {
-            Some(t) => format!("{} min", t.offset_minutes),
+            Some(t) => format!("{} min", t.offset_minutes()),
             None => null_marker(),
         },
         "at_tz" => match &e.at {
-            Some(t) => render_str_opt(t.timezone.as_deref()),
+            Some(t) => render_str_opt(t.timezone()),
             None => null_marker(),
         },
         "at_uncertainty" => render_str_opt(e.at_uncertainty()),
@@ -321,14 +321,13 @@ mod tests {
     #[test]
     fn at_p1d_renders_as_bare_date() {
         let mut e = empty_entry();
-        e.at = Some(datum_core::time::DatumTime {
-            utc: chrono::DateTime::parse_from_rfc3339("2026-05-12T19:00:00Z")
+        e.at = Some(datum_core::time::DatumTime::from_stored(
+            chrono::DateTime::parse_from_rfc3339("2026-05-12T19:00:00Z")
                 .unwrap()
                 .with_timezone(&chrono::Utc),
-            offset_minutes: 5 * 60,
-            timezone: Some("Asia/Karachi".to_string()),
-            uncertainty: None,
-        });
+            5 * 60,
+            Some("Asia/Karachi"),
+        ));
         e.set_at_uncertainty(Some("P1D".to_string()));
         let plain = strip_ansi(&format_show_all(&e));
         // Local in +5h is 2026-05-13 — the date the user logged.
@@ -485,14 +484,13 @@ mod tests {
     #[test]
     fn at_non_p1d_keeps_rfc3339() {
         let mut e = empty_entry();
-        e.at = Some(datum_core::time::DatumTime {
-            utc: chrono::DateTime::parse_from_rfc3339("2026-05-13T09:15:30Z")
+        e.at = Some(datum_core::time::DatumTime::from_stored(
+            chrono::DateTime::parse_from_rfc3339("2026-05-13T09:15:30Z")
                 .unwrap()
                 .with_timezone(&chrono::Utc),
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        });
+            0,
+            Some("UTC"),
+        ));
         let plain = strip_ansi(&format_show_all(&e));
         assert!(
             plain.contains("2026-05-13T09:15:30"),

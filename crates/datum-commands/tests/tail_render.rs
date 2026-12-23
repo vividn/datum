@@ -23,12 +23,7 @@ use serde_json::json;
 
 fn dt(y: i32, mo: u32, d: u32, h: u32, m: u32) -> DatumTime {
     let utc: DateTime<Utc> = Utc.with_ymd_and_hms(y, mo, d, h, m, 0).unwrap();
-    DatumTime {
-        utc,
-        offset_minutes: 0,
-        timezone: Some("UTC".to_string()),
-        uncertainty: None,
-    }
+    DatumTime::from_stored(utc, 0, Some("UTC"))
 }
 
 fn entry_at(field: &str, verb: Verb, value: Option<serde_json::Value>, t: DatumTime) -> Entry {
@@ -732,12 +727,11 @@ fn tail_table_no_wrap_under_very_narrow_budget() {
 // ─── da-lkji: header reference offset + grey ± uncertainty suffix ────────────
 
 fn dt_off(y: i32, mo: u32, d: u32, h: u32, m: u32, offset_minutes: i32, tz: &str) -> DatumTime {
-    DatumTime {
-        utc: Utc.with_ymd_and_hms(y, mo, d, h, m, 0).unwrap(),
+    DatumTime::from_stored(
+        Utc.with_ymd_and_hms(y, mo, d, h, m, 0).unwrap(),
         offset_minutes,
-        timezone: Some(tz.to_string()),
-        uncertainty: None,
-    }
+        Some(tz),
+    )
 }
 
 /// Mixed-offset batch: the most common UTC offset moves to the header;

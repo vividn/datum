@@ -27,12 +27,7 @@ fn anchor() -> DateTime<Utc> {
 }
 
 fn t_at(mins: i64) -> DatumTime {
-    DatumTime {
-        utc: anchor() + Duration::minutes(mins),
-        offset_minutes: 0,
-        timezone: Some("UTC".to_string()),
-        uncertainty: None,
-    }
+    DatumTime::from_stored(anchor() + Duration::minutes(mins), 0, Some("UTC"))
 }
 
 fn insert(db: &Db, field: &str, verb: Verb, mins: i64) -> Entry {
@@ -466,7 +461,7 @@ fn t05b_multi_field_filter_interleaves_by_at() {
     assert!(got.iter().any(|e| e.field == "project"));
     // Interleaved by at, oldest-first: stretch rows come before
     // project rows because they all occur earlier in the morning.
-    let times: Vec<_> = got.iter().map(|e| e.at.as_ref().unwrap().utc).collect();
+    let times: Vec<_> = got.iter().map(|e| e.at.as_ref().unwrap().utc()).collect();
     let mut sorted = times.clone();
     sorted.sort();
     assert_eq!(times, sorted, "rows are ordered by at ascending");
@@ -643,10 +638,10 @@ fn t10_moment_in_time_upper_bound_and_absent_future() {
         .unwrap();
     assert!(!got.is_empty());
     let last = got.last().unwrap();
-    assert!(last.at.as_ref().unwrap().utc <= anchor() + Duration::minutes(9 * 60 + 30));
+    assert!(last.at.as_ref().unwrap().utc() <= anchor() + Duration::minutes(9 * 60 + 30));
     assert!(got
         .iter()
-        .all(|e| e.at.as_ref().unwrap().utc <= anchor() + Duration::minutes(9 * 60 + 30)));
+        .all(|e| e.at.as_ref().unwrap().utc() <= anchor() + Duration::minutes(9 * 60 + 30)));
 }
 
 #[test]
@@ -679,12 +674,7 @@ fn t12_t_now_excludes_future() {
         Verb::Point,
         Some(json!("future")),
         None,
-        Some(DatumTime {
-            utc: future_utc,
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        }),
+        Some(DatumTime::from_stored(future_utc, 0, Some("UTC"))),
         None,
         "d1",
     );
@@ -736,12 +726,11 @@ fn t14_timezone_aware_day_window() {
     let db = fresh_db();
     // Insert a row at 22:00 UTC on 2024-03-15. In Pacific/Auckland
     // (UTC+13) that is 11:00 on 2024-03-16 → it should appear for -d 2024-03-16.
-    let t = DatumTime {
-        utc: "2024-03-15T22:00:00Z".parse().unwrap(),
-        offset_minutes: 13 * 60,
-        timezone: Some("Pacific/Auckland".to_string()),
-        uncertainty: None,
-    };
+    let t = DatumTime::from_stored(
+        "2024-03-15T22:00:00Z".parse().unwrap(),
+        13 * 60,
+        Some("Pacific/Auckland"),
+    );
     let e = Entry::new("a", Verb::Point, Some(json!(1)), None, Some(t), None, "d1");
     db.insert_entry(&e).unwrap();
 
@@ -937,12 +926,11 @@ fn tail_z_flag_shifts_day_window_to_supplied_zone() {
     // Place an entry at 22:00 UTC on 2024-03-15. In Pacific/Auckland
     // (UTC+13 in March, post-DST-end) that lands on 2024-03-16 at 11:00.
     let db = fresh_db();
-    let t = DatumTime {
-        utc: "2024-03-15T22:00:00Z".parse().unwrap(),
-        offset_minutes: 13 * 60,
-        timezone: Some("Pacific/Auckland".to_string()),
-        uncertainty: None,
-    };
+    let t = DatumTime::from_stored(
+        "2024-03-15T22:00:00Z".parse().unwrap(),
+        13 * 60,
+        Some("Pacific/Auckland"),
+    );
     let e = Entry::new("a", Verb::Point, Some(json!(1)), None, Some(t), None, "d1");
     db.insert_entry(&e).unwrap();
 

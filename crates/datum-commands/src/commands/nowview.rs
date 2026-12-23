@@ -137,11 +137,11 @@ fn compute_now(args: &NowviewArgs, db: &Db) -> Result<NowComputed> {
     let mut time = args.time.clone();
     let mut built = time.build(&now)?;
     if !built.unmodified && time.timezone.is_none() {
-        time.timezone = lived_zone(db, &time, now.utc)?;
+        time.timezone = lived_zone(db, &time, now.utc())?;
         built = time.build(&now)?;
     }
     let at = (!built.unmodified)
-        .then(|| built.time.map(|t| t.utc))
+        .then(|| built.time.map(|t| t.utc()))
         .flatten();
     // da-zccjs: `--center` is any `-t` value, read in the same zone; alone,
     // in the zone a log of it is.
@@ -153,16 +153,16 @@ fn compute_now(args: &NowviewArgs, db: &Db) -> Result<NowComputed> {
                 ..Default::default()
             };
             if flags.timezone.is_none() {
-                flags.timezone = lived_zone(db, &flags, now.utc)?;
+                flags.timezone = lived_zone(db, &flags, now.utc())?;
             }
             let built = flags
                 .build(&now)
                 .with_context(|| format!("invalid --center: '{v}'"))?;
-            Some(built.time.context("--center names no instant")?.utc)
+            Some(built.time.context("--center names no instant")?.utc())
         }
         None => None,
     };
-    let now = now.utc;
+    let now = now.utc();
     let anchor = at.unwrap_or(now);
     // Geometry lives in `datum_layout::nowview` so the PWA reaches the same
     // config from its own store (da-6h6p) instead of re-deriving it.
@@ -423,7 +423,7 @@ pub(crate) fn build_dayview_fields(
     let open_end_ms = if open_to_end {
         day_end_ms
     } else {
-        day_end_ms.min(DatumTime::now().utc.timestamp_millis())
+        day_end_ms.min(DatumTime::now().utc().timestamp_millis())
     };
 
     let day_start_utc = Utc
@@ -701,7 +701,7 @@ fn render_field_visuals_terminal(
         let Some(occur_dt) = entry.at.as_ref() else {
             continue;
         };
-        let occur_ms = occur_dt.utc.timestamp_millis();
+        let occur_ms = occur_dt.utc().timestamp_millis();
 
         let verb = canonical_verb(entry);
         // Same dispatch shape as the SVG path.

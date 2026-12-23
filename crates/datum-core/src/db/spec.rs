@@ -120,12 +120,7 @@ fn covering<'a>(field: &str, templates: &'a [(String, String)]) -> Option<&'a (S
 /// written, so two devices writing (or migrating) the same one make the
 /// same doc.
 pub(crate) fn meta_at() -> DatumTime {
-    DatumTime {
-        utc: DateTime::UNIX_EPOCH,
-        offset_minutes: 0,
-        timezone: None,
-        uncertainty: None,
-    }
+    DatumTime::from_stored(DateTime::UNIX_EPOCH, 0, None)
 }
 
 /// A new spec entry for `data` (the spec's JSON, with its kit mark).

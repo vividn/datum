@@ -215,7 +215,7 @@ fn da_zwct_a_duration_block_precedes_its_at() {
     e.dur = Some(Dur::of(chrono::Duration::minutes(30)));
 
     assert_eq!(
-        e.at.as_ref().unwrap().utc,
+        e.at.as_ref().unwrap().utc(),
         block_end,
         "daydumb stores the block's END in at"
     );

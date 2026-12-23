@@ -344,7 +344,7 @@ impl FieldSnapshots {
     fn over(triggers: &[Entry]) -> Self {
         let mut snaps = FieldSnapshots::default();
         for t in triggers {
-            let Some(span) = t.leading_edge_utc().zip(t.at.as_ref().map(|o| o.utc)) else {
+            let Some(span) = t.leading_edge_utc().zip(t.at.as_ref().map(|o| o.utc())) else {
                 continue;
             };
             let lo = span.0 - chrono::Duration::microseconds(1);
@@ -426,7 +426,7 @@ fn detect_one(
             .unwrap_or(serde_json::Value::Null);
 
         let prior_at_probe = if let Some(ts) = trigger.at.as_ref() {
-            let probe = ts.utc - chrono::Duration::microseconds(1);
+            let probe = ts.utc() - chrono::Duration::microseconds(1);
             snaps.state_at(conn, &trigger.field, probe, trigger.hid.as_str())?
         } else {
             None
@@ -574,7 +574,7 @@ pub fn list_repeats(conn: &Connection, fields: Option<&[String]>) -> Result<Vec<
     // Across fields, in the canonical oldest-first order.
     hits.sort_by_cached_key(|r| {
         let e = &r.entry;
-        (e.at.as_ref().map(|t| t.utc), e.slug.to_string())
+        (e.at.as_ref().map(|t| t.utc()), e.slug.to_string())
     });
     Ok(hits)
 }
@@ -593,7 +593,7 @@ pub fn repeats_among(entries: &[Entry]) -> Vec<Repeat> {
     read.sort_by_cached_key(|e| {
         (
             e.field.clone(),
-            e.at.as_ref().map(|t| t.utc),
+            e.at.as_ref().map(|t| t.utc()),
             e.slug.to_string(),
         )
     });
@@ -607,7 +607,7 @@ pub fn repeats_among(entries: &[Entry]) -> Vec<Repeat> {
     }
     hits.sort_by_cached_key(|r| {
         let e = &r.entry;
-        (e.at.as_ref().map(|t| t.utc), e.slug.to_string())
+        (e.at.as_ref().map(|t| t.utc()), e.slug.to_string())
     });
     hits
 }
@@ -930,7 +930,7 @@ fn still_holds(
             let Some(at) = e.at.as_ref() else {
                 return Ok(true);
             };
-            let probe = at.utc - chrono::Duration::microseconds(1);
+            let probe = at.utc() - chrono::Duration::microseconds(1);
             (snaps.state_at(conn, &e.field, probe, e.hid.as_str())?).is_none()
         }
         IntegrityKind::Overlap => {
@@ -962,7 +962,7 @@ fn opened_while_open(conn: &Connection, e: &Entry, snaps: &mut FieldSnapshots) -
     let state = (e.state.as_ref())
         .map(|v| crate::state::normalize_state(v).to_json())
         .unwrap_or(serde_json::Value::Null);
-    let probe = at.utc - chrono::Duration::microseconds(1);
+    let probe = at.utc() - chrono::Duration::microseconds(1);
     let prior = snaps.state_at(conn, &e.field, probe, e.hid.as_str())?;
     Ok(prior.is_some_and(|p| {
         is_open_state(&state) && is_open_state(&p) && states_share_element(&state, &p)
@@ -1020,7 +1020,7 @@ fn find_recent_state_setter(conn: &Connection, trigger: &Entry) -> Result<Option
     let Some(ts) = &trigger.at else {
         return Ok(None);
     };
-    let at_str = ts.utc.to_rfc3339();
+    let at_str = ts.utc().to_rfc3339();
     // Verb list is a SHAPE filter (state-setting entry kinds), not the
     // state-participation rule; the ordering is the canonical one (da-ylet).
     let sql = format!(
@@ -1074,8 +1074,8 @@ fn load_blocks_for_field(conn: &Connection, field: &str) -> Result<Vec<Entry>> {
 fn find_overlapping_block<'a>(blocks: &'a [Entry], trigger: &Entry) -> Option<&'a Entry> {
     let occur = trigger.at.as_ref()?;
     let secs = trigger.dur.as_ref()?.as_seconds()?;
-    let trig_end = occur.utc;
-    let trig_start = occur.utc - chrono::Duration::seconds(secs);
+    let trig_end = occur.utc();
+    let trig_start = occur.utc() - chrono::Duration::seconds(secs);
 
     blocks.iter().find(|other| {
         if other.hid == trigger.hid {
@@ -1087,8 +1087,8 @@ fn find_overlapping_block<'a>(blocks: &'a [Entry], trigger: &Entry) -> Option<&'
         let Some(o_secs) = o_dur.as_seconds() else {
             return false;
         };
-        let o_end = o_occur.utc;
-        let o_start = o_occur.utc - chrono::Duration::seconds(o_secs);
+        let o_end = o_occur.utc();
+        let o_start = o_occur.utc() - chrono::Duration::seconds(o_secs);
         trig_start < o_end && o_start < trig_end
     })
 }
@@ -1526,15 +1526,17 @@ fn free_end_instant(
         "SELECT EXISTS(SELECT 1 FROM entries \
           WHERE field = ?1 AND at = ?2 AND hid <> ?3 \
             AND deleted_at IS NULL AND superseded_by IS NULL)",
-        params![field, at.utc.to_rfc3339(), exclude_hid],
+        params![field, at.utc().to_rfc3339(), exclude_hid],
         |r| r.get(0),
     )?;
     if !taken {
         return Ok(at.clone());
     }
-    let mut stepped = at.clone();
-    stepped.utc -= chrono::Duration::milliseconds(1);
-    Ok(stepped)
+    let stepped = at.utc() - chrono::Duration::milliseconds(1);
+    Ok(
+        crate::time::DatumTime::from_stored(stepped, at.offset_minutes(), at.timezone())
+            .with_uncertainty(at.uncertainty.clone()),
+    )
 }
 
 /// Close the open block `older` at `at`: it began at `older.at`
@@ -1561,7 +1563,7 @@ pub(crate) fn close_older_at(
         return Ok(());
     };
     let end = free_end_instant(db.conn(), &older.field, older.hid.as_str(), at)?;
-    let secs = (end.utc - start.utc).num_seconds().max(0);
+    let secs = (end.utc() - start.utc()).num_seconds().max(0);
 
     let mut updated = older.clone();
     updated.dur = Some(crate::dur::Dur::of(chrono::Duration::seconds(secs)));
@@ -1629,12 +1631,7 @@ mod tests {
     use serde_json::json;
 
     fn ts(seconds_ago: i64) -> DatumTime {
-        DatumTime {
-            utc: utc_now() - Duration::seconds(seconds_ago),
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        }
+        DatumTime::from_stored(utc_now() - Duration::seconds(seconds_ago), 0, Some("UTC"))
     }
 
     /// The invariant D5 protects: every insert lands, even patterns

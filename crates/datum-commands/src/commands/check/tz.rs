@@ -19,12 +19,12 @@ use super::{
 
 /// Recompute each live entry's `at` offset from its `timezone` at
 /// `utc` and flag any row whose stored `offset_minutes` disagrees — the
-/// `tz` checker. A `DatumTime`'s three fields are not independent
-/// (`crates/datum-parse/src/time/datum_time.rs`): `offset_minutes` must
+/// `tz` checker. A `DatumTime` reads a row as stored
+/// (`crates/datum-parse/src/time/datum_time.rs`), whose offset must
 /// equal the offset `timezone` produces at `utc`. v3 derives the offset at
 /// construction so a freshly-written row is always in sync, but a legacy
-/// import, a sync merge, a hand-edited DB row, or a time mutation that
-/// skipped `refresh_offset` can leave a row desynced — and a wrong stored
+/// import, a sync merge, a hand-edited DB row, or a bump of
+/// the tz database's rules can leave a row desynced — and a wrong stored
 /// offset renders as a wrong wall-clock time, the cardinal error for a
 /// time tracker. This is the `check`-time complement to v3's
 /// prevention-by-construction (and the replacement for v2's dropped
@@ -77,8 +77,8 @@ pub(super) fn collect_tz_drift(
         let Some(occur) = e.at.as_ref() else {
             continue;
         };
-        let tz = occur.timezone.as_deref().unwrap_or("—");
-        let stored = occur.offset_minutes;
+        let tz = occur.timezone().unwrap_or("—");
+        let stored = occur.offset_minutes();
         match occur.expected_offset_minutes() {
             // No stored zone, or one that agrees with the offset: nothing to
             // reconcile.
@@ -147,7 +147,7 @@ pub(super) fn collect_tz_drift(
     };
     let names: std::collections::BTreeSet<&str> = unknown
         .iter()
-        .filter_map(|(e, ..)| e.at.as_ref()?.timezone.as_deref())
+        .filter_map(|(e, ..)| e.at.as_ref()?.timezone())
         .collect();
     let names = names.into_iter().collect::<Vec<_>>().join(", ");
     Ok([
@@ -198,7 +198,7 @@ fn around_blocks(db: &Db, found: &[Entry], notes: &[&str]) -> Result<String> {
     let mut blocks = Vec::new();
     for ((e, drawn), note) in found.iter().zip(field_and_state(db, found)).zip(notes) {
         let (mut before, after) = match e.at.as_ref() {
-            Some(at) => db.entries_around(at.utc)?,
+            Some(at) => db.entries_around(at.utc())?,
             None => Default::default(),
         };
         before.reverse();
@@ -245,7 +245,7 @@ pub(super) fn fix_declared(db: &Db, entries: &[Entry]) -> Result<FixReport> {
         &off,
         |(e, ..)| {
             // `off_declared` found it under a zone, so one is held there.
-            let held = e.at.as_ref().and_then(|t| declared.at(t.utc));
+            let held = e.at.as_ref().and_then(|t| declared.at(t.utc()));
             let zone = held.context("the `timezone` field holds no zone at its instant")?;
             let hid = e.hid.to_string();
             let filter = RetimeFilter {
@@ -253,10 +253,8 @@ pub(super) fn fix_declared(db: &Db, entries: &[Entry]) -> Result<FixReport> {
                 ..Default::default()
             };
             let moved = db.set_start_time(&filter, true, |own| {
-                Ok(DatumTime {
-                    uncertainty: own.uncertainty.clone(),
-                    ..DatumTime::from_utc_and_tz(own.utc, zone)?
-                })
+                Ok(DatumTime::from_utc_and_tz(own.utc(), zone)?
+                    .with_uncertainty(own.uncertainty.clone()))
             })?;
             changed.extend(moved);
             Ok(())
@@ -288,21 +286,18 @@ fn zone_columns(e: &Entry) -> [String; 4] {
         return ["—".into(), "—".into(), "—".into(), e.short_uid()];
     };
     const AT: &str = "%Y-%m-%d %H:%M:%S";
-    let clock = (t.offset_minutes.checked_mul(60)).and_then(chrono::FixedOffset::east_opt);
+    let clock = (t.offset_minutes().checked_mul(60)).and_then(chrono::FixedOffset::east_opt);
     let (time, offset) = match clock {
         Some(clock) => {
-            let at = t.utc.with_timezone(&clock);
+            let at = t.utc().with_timezone(&clock);
             (at.format(AT).to_string(), at.format("%:z").to_string())
         }
         None => (
-            t.utc.format(AT).to_string(),
-            format!("{:+}m", t.offset_minutes),
+            t.utc().format(AT).to_string(),
+            format!("{:+}m", t.offset_minutes()),
         ),
     };
-    let zone = t
-        .timezone
-        .as_deref()
-        .map_or("—".into(), |z| visible(z).into_owned());
+    let zone = t.timezone().map_or("—".into(), |z| visible(z).into_owned());
     [time, offset, zone, e.short_uid()]
 }
 
@@ -328,7 +323,7 @@ fn off_declared(db: &Db, entries: &[Entry]) -> Result<Vec<(Entry, String, String
         {
             continue;
         }
-        let (Some(declared), Some(own)) = (declared_zones.at(t.utc), t.timezone.as_deref()) else {
+        let (Some(declared), Some(own)) = (declared_zones.at(t.utc()), t.timezone()) else {
             continue;
         };
         if !timezone_field::same_zone(own, declared) {
@@ -339,7 +334,7 @@ fn off_declared(db: &Db, entries: &[Entry]) -> Result<Vec<(Entry, String, String
             ));
         }
     }
-    off.sort_by_key(|(e, ..)| e.at.as_ref().map(|t| t.utc));
+    off.sort_by_key(|(e, ..)| e.at.as_ref().map(|t| t.utc()));
     Ok(off)
 }
 
@@ -391,7 +386,7 @@ fn off_zone(db: &Db, near: Option<&BTreeSet<String>>) -> Result<Vec<(Entry, Stri
     let declared = db.declared_zones()?;
     let mut found: Vec<(Entry, String, String)> = (db.entries_at_rowids(&ids)?.into_iter())
         .zip(off.into_values())
-        .filter(|(e, _)| (e.at.as_ref()).is_none_or(|t| declared.at(t.utc).is_none()))
+        .filter(|(e, _)| (e.at.as_ref()).is_none_or(|t| declared.at(t.utc()).is_none()))
         .map(|(e, (own, around))| {
             (
                 e,
@@ -400,7 +395,7 @@ fn off_zone(db: &Db, near: Option<&BTreeSet<String>>) -> Result<Vec<(Entry, Stri
             )
         })
         .collect();
-    found.sort_by_key(|(e, ..)| e.at.as_ref().map(|t| t.utc));
+    found.sort_by_key(|(e, ..)| e.at.as_ref().map(|t| t.utc()));
     Ok(found)
 }
 
@@ -468,7 +463,7 @@ mod tests {
             (seed >> 33) % n
         };
         let zones = ["Europe/Berlin", "America/New_York", "Asia/Tokyo"];
-        let base = t_at("2026-01-01T00:00:00+00:00").utc;
+        let base = t_at("2026-01-01T00:00:00+00:00").utc();
         let at = |i: u64| base + chrono::Duration::minutes(10 * i as i64);
         let hids = |found: Vec<(Entry, String, String)>| -> BTreeSet<String> {
             found.into_iter().map(|(e, ..)| e.hid.to_string()).collect()
@@ -526,7 +521,7 @@ mod tests {
             // row's old place among them.
             let logged = db.check_changed(through).unwrap().unwrap().into_iter();
             let near: BTreeSet<String> = (found.iter())
-                .filter_map(|(e, ..)| Some(e.at.as_ref()?.utc.to_rfc3339()))
+                .filter_map(|(e, ..)| Some(e.at.as_ref()?.utc().to_rfc3339()))
                 .chain(logged.map(|(.., at)| at).filter(|at| !at.is_empty()))
                 .collect();
             let whole = hids(off_zone(&db, None).unwrap());
@@ -546,9 +541,9 @@ mod tests {
         // America/Chicago at this instant is CST (-360). new_legacy derives
         // the correct offset; we then corrupt the stored column to +0.
         let occur =
-            DatumTime::from_utc_and_tz(t_at("2024-01-15T12:00:00+00:00").utc, "America/Chicago")
+            DatumTime::from_utc_and_tz(t_at("2024-01-15T12:00:00+00:00").utc(), "America/Chicago")
                 .unwrap();
-        assert_eq!(occur.offset_minutes, -360);
+        assert_eq!(occur.offset_minutes(), -360);
         let entry = Entry::new_legacy("work", Verb::Switch, None, None, Some(occur), None, "d1");
         db.insert_entry(&entry).unwrap();
         db.conn()
@@ -582,7 +577,7 @@ mod tests {
             } else {
                 "Asia/Tokyo"
             };
-            let at = t_at("2024-01-15T00:00:00+00:00").utc + chrono::Duration::hours(h as i64);
+            let at = t_at("2024-01-15T00:00:00+00:00").utc() + chrono::Duration::hours(h as i64);
             let occur = DatumTime::from_utc_and_tz(at, tz).unwrap();
             let entry = Entry::new_legacy("work", Verb::Point, None, None, Some(occur), None, "d1");
             db.insert_entry(&entry).unwrap();
@@ -634,7 +629,7 @@ mod tests {
     fn tz_check_flags_the_reproduction_after_a_move() {
         let db = Db::open_in_memory().unwrap();
         let log = |field: &str, utc: &str, zone: &str| {
-            let occur = DatumTime::from_utc_and_tz(t_at(utc).utc, zone).unwrap();
+            let occur = DatumTime::from_utc_and_tz(t_at(utc).utc(), zone).unwrap();
             let e = Entry::new_legacy(field, Verb::Point, None, None, Some(occur), None, "d1");
             db.insert_entry(&e).unwrap();
         };
@@ -665,7 +660,7 @@ mod tests {
     fn tz_check_clean_db_emits_nothing() {
         let db = Db::open_in_memory().unwrap();
         let occur =
-            DatumTime::from_utc_and_tz(t_at("2024-07-15T12:00:00+00:00").utc, "America/Chicago")
+            DatumTime::from_utc_and_tz(t_at("2024-07-15T12:00:00+00:00").utc(), "America/Chicago")
                 .unwrap();
         let entry = Entry::new_legacy("work", Verb::Switch, None, None, Some(occur), None, "d1");
         db.insert_entry(&entry).unwrap();
@@ -715,11 +710,8 @@ mod tests {
     fn tz_check_reads_fixed_offset_names() {
         for tz in ["UTC+2", "Etc/GMT-2"] {
             let db = Db::open_in_memory().unwrap();
-            let occur = DatumTime {
-                offset_minutes: 120,
-                timezone: Some(tz.to_string()),
-                ..t_at("2024-06-18T20:42:00+00:00")
-            };
+            let utc = t_at("2024-06-18T20:42:00+00:00").utc();
+            let occur = DatumTime::from_stored(utc, 120, Some(tz));
             let entry =
                 Entry::new_legacy("walk", Verb::Switch, None, None, Some(occur), None, "d1");
             db.insert_entry(&entry).unwrap();
@@ -741,12 +733,7 @@ mod tests {
     #[test]
     fn tz_check_skips_rows_with_no_stored_timezone() {
         let db = Db::open_in_memory().unwrap();
-        let occur = DatumTime {
-            utc: t_at("2024-01-15T12:00:00+00:00").utc,
-            offset_minutes: 60,
-            timezone: None,
-            uncertainty: None,
-        };
+        let occur = DatumTime::from_stored(t_at("2024-01-15T12:00:00+00:00").utc(), 60, None);
         let entry = Entry::new_legacy("work", Verb::Switch, None, None, Some(occur), None, "d1");
         db.insert_entry(&entry).unwrap();
 
@@ -771,7 +758,7 @@ mod tests {
     fn tz_check_skips_tombstoned_rows() {
         let db = Db::open_in_memory().unwrap();
         let occur =
-            DatumTime::from_utc_and_tz(t_at("2024-01-15T12:00:00+00:00").utc, "America/Chicago")
+            DatumTime::from_utc_and_tz(t_at("2024-01-15T12:00:00+00:00").utc(), "America/Chicago")
                 .unwrap();
         let entry = Entry::new_legacy("work", Verb::Switch, None, None, Some(occur), None, "d1");
         db.insert_entry(&entry).unwrap();
@@ -792,7 +779,7 @@ mod tests {
 
     /// A `work` entry at `utc`, in `zone`.
     fn at(db: &Db, utc: &str, zone: &str) {
-        let occur = DatumTime::from_utc_and_tz(t_at(utc).utc, zone).unwrap();
+        let occur = DatumTime::from_utc_and_tz(t_at(utc).utc(), zone).unwrap();
         let entry = Entry::new_legacy("work", Verb::Point, None, None, Some(occur), None, "d1");
         db.insert_entry(&entry).unwrap();
     }
@@ -874,7 +861,7 @@ mod tests {
     fn around_keeps_a_state_on_its_row() {
         let db = Db::open_in_memory().unwrap();
         let occur =
-            DatumTime::from_utc_and_tz(t_at("2024-01-15T00:00:00+00:00").utc, "Europe/Berlin")
+            DatumTime::from_utc_and_tz(t_at("2024-01-15T00:00:00+00:00").utc(), "Europe/Berlin")
                 .unwrap();
         let state = serde_json::json!("a\nb");
         let entry = Entry::new_legacy(

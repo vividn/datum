@@ -62,10 +62,9 @@ impl TimeCtx {
     /// name one day though midnight passes between them (da-5pvv4).
     #[cfg(feature = "native")]
     pub fn at_instant(utc: chrono::DateTime<chrono::Utc>) -> Self {
-        let mut clock = crate::time::clock::now();
-        clock.utc = utc;
+        let clock = crate::time::clock::now();
         // The clock's own zone, already a name `Zone::named` reads.
-        let _ = clock.refresh_offset();
+        let clock = clock.at_utc(utc).unwrap_or(clock);
         Self::at(clock.local_time().naive_local())
     }
 

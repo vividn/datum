@@ -215,7 +215,7 @@ fn report(args: &CheckArgs, db: &Db) -> Result<(Report, Vec<FixReport>)> {
         }
         // A zone the rows around one agree is not its own is read around what
         // changed and what the last run found, the walk's own rows (da-3zq6g).
-        let at = |e: &Entry| Some(e.at.as_ref()?.utc.to_rfc3339());
+        let at = |e: &Entry| Some(e.at.as_ref()?.utc().to_rfc3339());
         let around = (plan.since(db, "tz").zip(again.as_ref())).map(|((_, changed), _)| {
             let moved = changed
                 .into_iter()
@@ -1132,7 +1132,7 @@ fn collect_pending_flags(db: &Db, entries: &[Entry]) -> Result<Vec<Issue>> {
         .cloned()
         .collect();
     flagged.sort_by_cached_key(|e| {
-        let at = e.at.as_ref().map_or(e.create_time, |t| t.utc);
+        let at = e.at.as_ref().map_or(e.create_time, |t| t.utc());
         (at, e.slug.to_string())
     });
     if flagged.is_empty() {
@@ -1771,12 +1771,7 @@ mod tests {
 
     pub(super) fn t_at(iso: &str) -> DatumTime {
         let utc: chrono::DateTime<chrono::Utc> = iso.parse().unwrap();
-        DatumTime {
-            utc,
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        }
+        DatumTime::from_stored(utc, 0, Some("UTC"))
     }
 
     #[test]

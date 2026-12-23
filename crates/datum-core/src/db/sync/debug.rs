@@ -132,9 +132,8 @@ impl Db {
             // What the device saw of each entry (its create), and its row then.
             let mut seen = Vec::new();
             for i in 0..=n {
-                let mut at = DatumTime::now();
-                at.utc -= chrono::Duration::minutes(i as i64 + 1);
-                at.refresh_offset()?;
+                let now = DatumTime::now();
+                let at = now.at_utc(now.utc() - chrono::Duration::minutes(i as i64 + 1))?;
                 let state = Some(json!("logged"));
                 let e = Entry::new("debug", Verb::Point, state, None, Some(at), None, "debug");
                 insert_entry_in_tx_pub(tx, &e, ConflictStrategy::Ignore)?;

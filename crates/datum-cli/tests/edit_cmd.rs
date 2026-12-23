@@ -352,7 +352,7 @@ fn update_history_why_and_edit_take_a_fields_newest_entry() {
     let opened: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(tmp.path().join("opened.json")).unwrap())
             .unwrap();
-    let at = db().get_entry(&newest).unwrap().at.unwrap().utc;
+    let at = db().get_entry(&newest).unwrap().at.unwrap().utc();
     assert_eq!(opened["at"]["utc"], serde_json::json!(at), "edit: {opened}");
 
     for cmd in ["history", "why"] {

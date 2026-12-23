@@ -28,12 +28,7 @@ mod tests {
         use datum_core::{entry::Entry, time::DatumTime};
         let base: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
         let utc = base + chrono::Duration::seconds(secs_offset);
-        let t = DatumTime {
-            utc,
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let t = DatumTime::from_stored(utc, 0, Some("UTC"));
         Entry::new_legacy(
             field,
             Verb::Point,

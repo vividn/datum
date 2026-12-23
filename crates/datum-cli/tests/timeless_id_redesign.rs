@@ -156,7 +156,7 @@ fn at_key_overwrites_column_across_verbs() {
     run_cli(&["add", "ev", "at=2026-05-01T10:00:00Z"], &db).expect("add at=");
     let add_e = &datum_core::test_util::logged_entries(&db, "ev")[0];
     assert_eq!(
-        add_e.at.as_ref().map(|t| t.utc.to_rfc3339()),
+        add_e.at.as_ref().map(|t| t.utc().to_rfc3339()),
         Some("2026-05-01T10:00:00+00:00".to_string()),
         "at= overwrites the column even on add (no -K needed once anchored)"
     );
@@ -165,7 +165,7 @@ fn at_key_overwrites_column_across_verbs() {
     run_cli(&["switch", "mood", "happy", "at=2026-05-01T09:00:00Z"], &db).expect("switch at=");
     let sw = &datum_core::test_util::logged_entries(&db, "mood")[0];
     assert_eq!(
-        sw.at.as_ref().map(|t| t.utc.to_rfc3339()),
+        sw.at.as_ref().map(|t| t.utc().to_rfc3339()),
         Some("2026-05-01T09:00:00+00:00".to_string())
     );
     assert_eq!(sw.state, Some(serde_json::json!("happy")));

@@ -167,7 +167,7 @@ pub fn merge_group_key(entry: &Entry) -> (String, String, String) {
     let occur = entry
         .at
         .as_ref()
-        .map(|t| t.utc.to_rfc3339())
+        .map(|t| t.utc().to_rfc3339())
         .unwrap_or_default();
     // ⚠ A ROW'S IDENTITY HERE DEPENDS ON WHETHER IT ASSERTS A STATE, so
     // anything that changes `asserts_state` changes whether two rows
@@ -349,12 +349,7 @@ mod tests {
         let dt = chrono::DateTime::parse_from_rfc3339(time_iso)
             .unwrap()
             .with_timezone(&chrono::Utc);
-        let occur = DatumTime {
-            utc: dt,
-            offset_minutes: 0,
-            timezone: Default::default(),
-            uncertainty: None,
-        };
+        let occur = DatumTime::from_stored(dt, 0, None);
         Entry::new(
             field.to_string(),
             Verb::Switch,
@@ -768,7 +763,7 @@ mod tests {
         let day = |state: JsonValue| {
             let mut e = entry_at("mood", "2026-11-04T23:00:00Z", Some(state));
             let at = e.at.as_mut().unwrap();
-            at.offset_minutes = 60;
+            *at = DatumTime::from_stored(at.utc(), 60, None);
             at.uncertainty = Some("P1D".to_string());
             e
         };

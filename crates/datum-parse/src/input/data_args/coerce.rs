@@ -261,7 +261,7 @@ pub(super) fn infer_typed_value(
         if let (Some((first, _)), Some((second, _))) =
             (instant(value, compat, false), instant(value, compat, true))
         {
-            if first.utc != second.utc {
+            if first.utc() != second.utc() {
                 return match later.get(path) {
                     Some(&later) => Ok(Some(if later { second } else { first }.to_v2_json())),
                     None => Err(ParseError::RepeatedTime(Readings::new(
@@ -327,7 +327,7 @@ fn coerce_as(ty: KeyType, value: &str, compat: Compat) -> Option<Value> {
         KeyType::DateTime => {
             let (at, zoned) = instant(value, compat, false)?;
             text(if zoned {
-                at.utc.format("%Y-%m-%dT%H:%M:%SZ").to_string()
+                at.utc().format("%Y-%m-%dT%H:%M:%SZ").to_string()
             } else {
                 let local = at.local_time().naive_local();
                 local.format("%Y-%m-%dT%H:%M:%S").to_string()
@@ -351,7 +351,11 @@ fn instant(value: &str, compat: Compat, later: bool) -> Option<(DatumTime, bool)
         ..TimeBuilder::default()
     }
     .with_time_arg(t)
-    .build_with_uncertainty_at(base.utc, Zone::of(&base).ok()?, base.timezone);
+    .build_with_uncertainty_at(
+        base.utc(),
+        Zone::of(&base).ok()?,
+        base.timezone().map(str::to_string),
+    );
     Some((at, zoned))
 }
 
@@ -794,7 +798,7 @@ mod tests {
             infer_typed_value("wake_time", "02:30", false, compat).map(|v| {
                 DatumTime::from_v2_json(&v.unwrap())
                     .unwrap()
-                    .utc
+                    .utc()
                     .to_rfc3339()
             })
         };

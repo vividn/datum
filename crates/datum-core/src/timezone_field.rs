@@ -92,11 +92,8 @@ pub fn zone_it_names(entry: &Entry) -> Option<String> {
 /// offset is believed as to when and the field as to where.
 pub fn keep_in_named_zone(entry: &mut Entry) -> Result<()> {
     if let (Some(zone), Some(t)) = (zone_it_names(entry), entry.at.as_mut()) {
-        if t.timezone.as_ref() != Some(&zone) {
-            *t = DatumTime {
-                uncertainty: t.uncertainty.take(),
-                ..DatumTime::from_utc_and_tz(t.utc, &zone)?
-            };
+        if t.timezone() != Some(&zone) {
+            *t = DatumTime::from_utc_and_tz(t.utc(), &zone)?.with_uncertainty(t.uncertainty.take());
         }
     }
     Ok(())
@@ -261,7 +258,7 @@ mod tests {
             let at = chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2025, month, 1, 0, 0, 0);
             DatumTime::from_utc_and_tz(at.unwrap(), zone)
                 .unwrap()
-                .offset_minutes
+                .offset_minutes()
         };
         for (spelling, zone) in SPELLINGS {
             assert!(SPELLINGS.binary_search_by_key(zone, |s| s.0).is_err());

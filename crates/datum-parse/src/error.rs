@@ -96,7 +96,7 @@ impl Readings {
             option: option.into(),
             first: first.local_time(),
             second: second.local_time(),
-            zone: first.timezone.clone(),
+            zone: first.timezone().map(str::to_string),
         }
     }
 

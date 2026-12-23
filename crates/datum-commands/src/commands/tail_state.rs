@@ -158,21 +158,17 @@ pub fn compute_blocks(entries: &[Entry], filter: &JsonValue) -> Vec<StateBlock> 
 /// the entry's offset if the timezone name fails to parse.
 fn event_time(entry: &Entry, ts: DateTime<Utc>) -> DatumTime {
     let occ = entry.at.as_ref().expect("state event implies at");
-    if ts == occ.utc {
+    if ts == occ.utc() {
         occ.clone()
     } else {
-        // With no stored zone there is no name to re-resolve the offset
-        // from, so carry the offset across unchanged.
-        match occ.timezone.as_deref() {
-            Some(name) => DatumTime::from_utc_and_tz(ts, name).unwrap_or_else(|_| DatumTime {
-                utc: ts,
-                ..occ.clone()
-            }),
-            None => DatumTime {
-                utc: ts,
-                ..occ.clone()
-            },
-        }
+        // With no zone that reads there is no name to have the offset from, so
+        // the offset stands.
+        occ.timezone()
+            .and_then(|name| DatumTime::from_utc_and_tz(ts, name).ok())
+            .unwrap_or_else(|| {
+                DatumTime::from_stored(ts, occ.offset_minutes(), occ.timezone())
+                    .with_uncertainty(occ.uncertainty.clone())
+            })
     }
 }
 
@@ -194,9 +190,9 @@ fn print_blocks(blocks: &[&StateBlock]) {
         .iter()
         .flat_map(|b| std::iter::once(&b.start).chain(b.end.as_ref()))
     {
-        let slot = votes.entry(t.offset_minutes).or_insert((0, t.utc));
+        let slot = votes.entry(t.offset_minutes()).or_insert((0, t.utc()));
         slot.0 += 1;
-        slot.1 = slot.1.max(t.utc);
+        slot.1 = slot.1.max(t.utc());
     }
     let reference = votes
         .into_iter()
@@ -217,9 +213,12 @@ fn print_blocks(blocks: &[&StateBlock]) {
         let (end, dur_secs) = match &b.end {
             Some(end) => (
                 format_timestamp_ref(end, &now, None, reference),
-                (end.utc - b.start.utc).num_seconds(),
+                (end.utc() - b.start.utc()).num_seconds(),
             ),
-            None => ("ongoing".to_string(), (now.utc - b.start.utc).num_seconds()),
+            None => (
+                "ongoing".to_string(),
+                (now.utc() - b.start.utc()).num_seconds(),
+            ),
         };
         let dur = format_human_duration(dur_secs, DurationPrecision::Seconds);
         let state = StateValue::from_json(&b.state)
@@ -355,10 +354,10 @@ mod tests {
         let entries = db.entries_for_field_asc("mood", None).unwrap();
         let blocks = compute_blocks(&entries, &json!("happy"));
         assert_eq!(blocks.len(), 2);
-        assert_eq!(blocks[0].start.utc, t(0));
-        assert_eq!(blocks[0].end.as_ref().map(|e| e.utc), Some(t(30)));
-        assert_eq!(blocks[1].start.utc, t(60));
-        assert_eq!(blocks[1].end.as_ref().map(|e| e.utc), Some(t(90)));
+        assert_eq!(blocks[0].start.utc(), t(0));
+        assert_eq!(blocks[0].end.as_ref().map(|e| e.utc()), Some(t(30)));
+        assert_eq!(blocks[1].start.utc(), t(60));
+        assert_eq!(blocks[1].end.as_ref().map(|e| e.utc()), Some(t(90)));
     }
 
     #[test]
@@ -413,8 +412,8 @@ mod tests {
         let entries = db.entries_for_field_asc("mood", None).unwrap();
         let blocks = compute_blocks(&entries, &json!("happy"));
         assert_eq!(blocks.len(), 1);
-        assert_eq!(blocks[0].start.utc, t(0));
-        assert_eq!(blocks[0].end.as_ref().map(|e| e.utc), Some(t(60)));
+        assert_eq!(blocks[0].start.utc(), t(0));
+        assert_eq!(blocks[0].end.as_ref().map(|e| e.utc()), Some(t(60)));
     }
 
     #[test]
@@ -435,12 +434,12 @@ mod tests {
         // The parallel-state block matches, the bare "vertical" does not.
         let blocks = compute_blocks(&entries, &json!(["vertical", "sit"]));
         assert_eq!(blocks.len(), 1);
-        assert_eq!(blocks[0].start.utc, t(0));
+        assert_eq!(blocks[0].start.utc(), t(0));
 
         // Conversely, bare "vertical" filter matches only the bare-state run.
         let blocks2 = compute_blocks(&entries, &json!("vertical"));
         assert_eq!(blocks2.len(), 1);
-        assert_eq!(blocks2[0].start.utc, t(30));
+        assert_eq!(blocks2[0].start.utc(), t(30));
     }
 
     /// A block-switch row carrying dur + following_state (the builder
@@ -459,12 +458,7 @@ mod tests {
             Verb::BlockSwitch,
             Some(json!(primary)),
             None,
-            Some(DatumTime {
-                utc: occur,
-                offset_minutes: 0,
-                timezone: Some("UTC".into()),
-                uncertainty: None,
-            }),
+            Some(DatumTime::from_stored(occur, 0, Some("UTC"))),
             Some(Dur::of(Duration::minutes(dur_mins))),
             "dev",
         );
@@ -492,9 +486,9 @@ mod tests {
         // build_filter exactly like the real command does.
         let end_blocks = compute_blocks(&entries, &build_filter(&["end".to_string()]));
         assert_eq!(end_blocks.len(), 1);
-        assert_eq!(end_blocks[0].start.utc, t(0));
+        assert_eq!(end_blocks[0].start.utc(), t(0));
         assert_eq!(
-            end_blocks[0].end.as_ref().map(|e| e.utc),
+            end_blocks[0].end.as_ref().map(|e| e.utc()),
             Some(t(14)),
             "primary block closes at its at, not at the next entry"
         );
@@ -502,11 +496,11 @@ mod tests {
         let follower = compute_blocks(&entries, &json!("researching"));
         assert_eq!(follower.len(), 1, "follower block exists");
         assert_eq!(
-            follower[0].start.utc,
+            follower[0].start.utc(),
             t(14),
             "follower opens at the block's at"
         );
-        assert_eq!(follower[0].end.as_ref().map(|e| e.utc), Some(t(60)));
+        assert_eq!(follower[0].end.as_ref().map(|e| e.utc()), Some(t(60)));
         // Both opener and the primary's closer are the block-switch row itself.
         assert_eq!(follower[0].opener.hid, bs.hid);
         assert_eq!(end_blocks[0].closer.as_ref().map(|c| &c.hid), Some(&bs.hid));
@@ -537,12 +531,12 @@ mod tests {
         // tail the newest N.
         let head = select_blocks(&blocks, 2, true);
         assert_eq!(head.len(), 2);
-        assert_eq!(head[0].start.utc, t(0));
-        assert_eq!(head[1].start.utc, t(20));
+        assert_eq!(head[0].start.utc(), t(0));
+        assert_eq!(head[1].start.utc(), t(20));
 
         let tail = select_blocks(&blocks, 2, false);
         assert_eq!(tail.len(), 2);
-        assert_eq!(tail[0].start.utc, t(20));
-        assert_eq!(tail[1].start.utc, t(40));
+        assert_eq!(tail[0].start.utc(), t(20));
+        assert_eq!(tail[1].start.utc(), t(40));
     }
 }

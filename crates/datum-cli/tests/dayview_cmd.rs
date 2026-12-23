@@ -15,7 +15,7 @@ use datum_parse::time::utc_now;
 /// the two dates differ, as for two hours after a Berlin summer midnight
 /// (da-indmg).
 fn noon_utc(days_back: u64) -> chrono::DateTime<Utc> {
-    (DatumTime::now().utc.date_naive() - chrono::Days::new(days_back))
+    (DatumTime::now().utc().date_naive() - chrono::Days::new(days_back))
         .and_hms_opt(12, 0, 0)
         .unwrap()
         .and_utc()
@@ -1640,7 +1640,7 @@ fn a_data_layer_is_its_day_by_instant_at_a_second_a_unit() {
 /// data layer, the day `days_back` ago alone, and that day drawn afresh.
 fn kept_and_drawn(db: &datum_core::db::Db, days_back: u64) -> (String, String) {
     use sha2::{Digest, Sha256};
-    let date = (DatumTime::now().utc.date_naive() - chrono::Days::new(days_back)).to_string();
+    let date = (DatumTime::now().utc().date_naive() - chrono::Days::new(days_back)).to_string();
     let json = |kind: &str| -> serde_json::Value {
         let tmp = tempfile::NamedTempFile::with_suffix(".json").unwrap();
         let path = tmp.path().to_str().unwrap();
@@ -1678,7 +1678,7 @@ fn script(db: &datum_core::db::Db, script: &str) {
             .map(
                 |w| match w.strip_prefix('@').and_then(|w| w.split_once('/')) {
                     Some((back, hm)) => {
-                        let date = DatumTime::now().utc.date_naive()
+                        let date = DatumTime::now().utc().date_naive()
                             - chrono::Days::new(back.parse().unwrap());
                         format!("{date}T{hm}:00+00:00")
                     }

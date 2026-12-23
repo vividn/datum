@@ -22,7 +22,7 @@ fn latest_state(db: &Db, field: &str) -> JsonValue {
     let entries = db.entries_for_field(field, None).unwrap();
     let newest = entries
         .iter()
-        .max_by_key(|e| e.at.as_ref().map(|t| t.utc))
+        .max_by_key(|e| e.at.as_ref().map(|t| t.utc()))
         .unwrap();
     newest.state.clone().unwrap_or(JsonValue::Null)
 }
@@ -416,7 +416,7 @@ fn track_and_ignore_take_the_time_flags_of_a_log() {
 
     let db = fresh_db();
     let _clock = set_time("2026-01-15T12:00:00Z");
-    let now = DatumTime::now().utc;
+    let now = DatumTime::now().utc();
     let row = |state: &str| {
         let rows = db.entries_for_field("coffee", None).unwrap();
         let row = rows.iter().find(|e| e.state == Some(json!(state)));
@@ -450,7 +450,7 @@ fn track_and_ignore_take_the_time_flags_of_a_log() {
     // With no flag, now, as before.
     run_cli(&["ignore", "tea"], &db).unwrap();
     let tea = db.entries_for_field("tea", None).unwrap();
-    assert_eq!(tea[0].at.as_ref().unwrap().utc, now);
+    assert_eq!(tea[0].at.as_ref().unwrap().utc(), now);
 
     let err = run_cli(&["setup", "coffee", "-t", "09:00"], &db).unwrap_err();
     assert!(err.to_string().contains("-t"), "{err}");
@@ -480,6 +480,6 @@ fn attend_ends_an_ignoring_and_starts_no_field() {
             assert!(db.load_spec(field).unwrap().is_none(), "{field}");
         }
     }
-    let fields = db.get_tracked_fields(DatumTime::now().utc).unwrap();
+    let fields = db.get_tracked_fields(DatumTime::now().utc()).unwrap();
     assert!(fields.iter().all(|f| !f.ignored));
 }

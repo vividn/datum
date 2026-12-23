@@ -351,7 +351,9 @@ pub(crate) fn extract_with_context_at(
         None => action.map(|a| match a {
             // An entry after now is FUTURE, in reverse video, whatever its
             // shape (da-85b0d): a clock typed for last night lands tonight.
-            Outcome::Create if !held() && entry.at.as_ref().is_some_and(|t| t.utc > now.utc) => {
+            Outcome::Create
+                if !held() && entry.at.as_ref().is_some_and(|t| t.utc() > now.utc()) =>
+            {
                 paint_future()
             }
             Outcome::Create if !held() => {
@@ -755,7 +757,7 @@ pub fn show_dry_run(
     let at = entry
         .at
         .as_ref()
-        .map(|t| t.utc.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+        .map(|t| t.utc().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
     json_echo::annotate_last("at", serde_json::json!(at));
     json_echo::annotate_last("dur_seconds", serde_json::json!(entry.duration_seconds()));
 }
@@ -1114,10 +1116,10 @@ fn build_rows(
             let at_vote =
                 e.at.as_ref()
                     .filter(|_| e.at_uncertainty() != Some("P1D"))
-                    .map(|t| (t.offset_minutes, t.utc));
+                    .map(|t| (t.offset_minutes(), t.utc()));
             let host_vote = |utc: chrono::DateTime<chrono::Utc>| {
                 let t = self::action::synthesize_local_datumtime(utc);
-                (t.offset_minutes, t.utc)
+                (t.offset_minutes(), t.utc())
             };
             let vote = match args.metric {
                 TimeMetricCol::At => at_vote,
@@ -2194,15 +2196,10 @@ fn format_now_time_utc(
 /// `utc` in now's zone at its own offset, not now's: across a DST change
 /// now's put a `-D` row logged that day on the day before (da-wd6r5).
 fn in_now_zone(utc: chrono::DateTime<chrono::Utc>, now_dt: &DatumTime) -> DatumTime {
-    let offset_minutes = datum_core::time::Zone::of(now_dt).map_or(now_dt.offset_minutes, |z| {
+    let offset_minutes = datum_core::time::Zone::of(now_dt).map_or(now_dt.offset_minutes(), |z| {
         z.offset_at(utc).local_minus_utc() / 60
     });
-    DatumTime {
-        utc,
-        offset_minutes,
-        timezone: now_dt.timezone.clone(),
-        uncertainty: None,
-    }
+    DatumTime::from_stored(utc, offset_minutes, now_dt.timezone())
 }
 
 fn format_ago(secs: i64) -> String {
@@ -2259,7 +2256,7 @@ fn format_now_time(
     if !is_active && *verb == Verb::Point {
         t.local_time().format("@%H:%M").to_string()
     } else {
-        format_ago((now_utc - t.utc).num_seconds())
+        format_ago((now_utc - t.utc()).num_seconds())
     }
 }
 
@@ -2477,11 +2474,12 @@ mod tests {
     /// moment and for a block alike.
     #[test]
     fn retime_echoes_its_header_then_the_moved_line() {
-        let at = |hm: &str| DatumTime {
-            utc: format!("2024-01-01T{hm}:00Z").parse().unwrap(),
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
+        let at = |hm: &str| {
+            DatumTime::from_stored(
+                format!("2024-01-01T{hm}:00Z").parse().unwrap(),
+                0,
+                Some("UTC"),
+            )
         };
         let now = at("12:00");
         let mut walk = sample_entry("walk", Verb::Block, Some(JsonValue::Bool(true)));

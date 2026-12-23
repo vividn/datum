@@ -38,16 +38,16 @@ thread_local! {
 /// the future once a test binary had made a few thousand builders (da-djhsd).
 /// A clock set back (a mock at an earlier instant) starts over at now.
 fn next_default_time() -> DatumTime {
-    let mut t = DatumTime::now();
-    let now = t.utc.timestamp_millis();
+    let t = DatumTime::now();
+    let now = t.utc().timestamp_millis();
     let out = LAST_DEFAULT_MS.with(|c| {
         let (seen, last) = c.get();
         let out = if now < seen { now } else { now.max(last + 1) };
         c.set((now, out));
         out
     });
-    t.utc += chrono::Duration::milliseconds(out - now);
-    t
+    t.at_utc(t.utc() + chrono::Duration::milliseconds(out - now))
+        .unwrap()
 }
 
 /// Return a brand-new in-memory SQLite [`Db`] with schema applied.
@@ -115,22 +115,12 @@ impl EntryBuilder {
     }
 
     pub fn time_start_utc(mut self, utc: DateTime<Utc>) -> Self {
-        self.start_time = Some(DatumTime {
-            utc,
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        });
+        self.start_time = Some(DatumTime::from_stored(utc, 0, Some("UTC")));
         self
     }
 
     pub fn time_end_utc(mut self, utc: DateTime<Utc>) -> Self {
-        self.end_time = Some(DatumTime {
-            utc,
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        });
+        self.end_time = Some(DatumTime::from_stored(utc, 0, Some("UTC")));
         self
     }
 
@@ -154,7 +144,7 @@ impl EntryBuilder {
         // verb-relevant rows. Sub-bead 8 rewrites these tests properly.
         let dur = match (self.start_time.as_ref(), self.end_time.as_ref()) {
             (Some(s), Some(e)) => Some(crate::dur::Dur::of(chrono::Duration::seconds(
-                (e.utc - s.utc).num_seconds().max(0),
+                (e.utc() - s.utc()).num_seconds().max(0),
             ))),
             _ => None,
         };
@@ -417,7 +407,7 @@ pub fn freeze_time(s: &str) -> TimeGuard {
 /// Pin the machine's time too, `clock::system_now`, which [`freeze_time`]
 /// leaves running as `script --now` does: for a sync's or a vault's stamps.
 pub fn freeze_system_time(s: &str) -> SystemTimeGuard {
-    clock::pin_system(Some(parse_test_time(s).utc));
+    clock::pin_system(Some(parse_test_time(s).utc()));
     SystemTimeGuard { _private: () }
 }
 
@@ -453,10 +443,7 @@ pub fn advance_time(s: &str) {
         dur = -dur;
     }
     let cur = DatumTime::now();
-    let new = DatumTime {
-        utc: cur.utc + dur,
-        ..cur
-    };
+    let new = cur.at_utc(cur.utc() + dur).unwrap();
     clock::install(Arc::new(MockClock::new(new)));
 }
 

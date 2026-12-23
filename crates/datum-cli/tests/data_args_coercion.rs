@@ -312,7 +312,7 @@ fn durations_and_time_flags_keep_their_units() {
             .at
             .as_ref()
             .unwrap()
-            .utc
+            .utc()
     };
     let ahead = at("ahead") - chrono::Duration::seconds(30);
     assert!(before <= ahead && ahead <= after, "-t +30s: {ahead}");

@@ -178,3 +178,25 @@ fn a_named_zone_keeps_its_2026_rules() {
         assert!(at.starts_with(utc), "{zone}: {at}");
     }
 }
+
+/// A block's end takes its zone's offset there, not its start's: 01:00 and
+/// three hours across Berlin's spring change ends at 05:00+2.
+#[test]
+fn a_block_across_dst_ends_at_its_zones_offset_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = "start_time=2026-03-29T01:00";
+    run(
+        &dir,
+        Some("Europe/Berlin"),
+        &["moment", "x", start, "dur=3h"],
+    );
+    let stored: (String, i32) = rusqlite::Connection::open(dir.path().join("t.db"))
+        .unwrap()
+        .query_row(
+            "SELECT at, at_offset FROM entries WHERE field = 'x'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(stored, ("2026-03-29T03:00:00+00:00".to_string(), 120));
+}

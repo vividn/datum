@@ -381,7 +381,7 @@ fn register_dur_seconds(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
 /// `localtime` has no zone data (da-5fonh).
 fn register_local_today(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
     let now = DatumTime::now();
-    let today = crate::views::duration_sum::local_date_for(&now.utc, now.offset_minutes);
+    let today = crate::views::duration_sum::local_date_for(&now.utc(), now.offset_minutes());
     conn.create_scalar_function(LOCAL_TODAY, 0, FunctionFlags::SQLITE_UTF8, move |_| {
         Ok(today.clone())
     })

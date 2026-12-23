@@ -179,7 +179,7 @@ fn hash_occur_str(entry: &Entry) -> String {
     entry
         .at
         .as_ref()
-        .map(|t| t.utc.to_rfc3339())
+        .map(|t| t.utc().to_rfc3339())
         .unwrap_or_default()
 }
 
@@ -1015,7 +1015,7 @@ fn refuse_after_finish(conn: &Connection, entry: &Entry) -> Result<()> {
         )
         .optional()?;
     match first {
-        Some((finished, hid)) if finished < at.utc.to_rfc3339() => {
+        Some((finished, hid)) if finished < at.utc().to_rfc3339() => {
             // A field of moments alone has no off to change the finish to,
             // so its undo is the delete (da-6iqxu).
             let undo = if has_states(conn, &entry.field)? {
@@ -1509,7 +1509,7 @@ pub(crate) fn raw_insert(conn: &Connection, entry: &Entry) -> Result<(Slug, Hid)
                         let occur_str = entry
                             .at
                             .as_ref()
-                            .map(|t| t.utc.to_rfc3339())
+                            .map(|t| t.utc().to_rfc3339())
                             .unwrap_or_else(|| entry.create_time.to_rfc3339());
                         let collider = fetch_field_occur_collider(conn, &entry.field, &occur_str)?
                             .unwrap_or_else(|| "<unknown>".to_string());
@@ -1564,9 +1564,9 @@ pub(crate) fn try_insert(conn: &Connection, slug: &Slug, hid: &Hid, entry: &Entr
     // `(field, at)` excludes NULL rows, so multiple timeless adds
     // for one field coexist. The hash uses an empty occur string to match
     // `Entry::new` / the dedup pre-check (`hash_occur_str`).
-    let occur_str: Option<String> = entry.at.as_ref().map(|t| t.utc.to_rfc3339());
-    let occur_offset = entry.at.as_ref().map(|t| t.offset_minutes);
-    let occur_tz = entry.at.as_ref().and_then(|t| t.timezone.clone());
+    let occur_str: Option<String> = entry.at.as_ref().map(|t| t.utc().to_rfc3339());
+    let occur_offset = entry.at.as_ref().map(|t| t.offset_minutes());
+    let occur_tz = entry.at.as_ref().and_then(|t| t.timezone());
     let (verb_str, state_str, canonical_state) = derive_verb_for_storage(entry)?;
     let content_hash = storage_content_hash(
         entry,
@@ -1684,9 +1684,9 @@ fn raw_overwrite_mutables(
     // rather than backfilling `create_time`. Hash with the empty occur
     // string (`hash_occur_str`) so the rewritten content_hash matches the
     // insert path.
-    let occur_str: Option<String> = entry.at.as_ref().map(|t| t.utc.to_rfc3339());
-    let occur_offset = entry.at.as_ref().map(|t| t.offset_minutes);
-    let occur_tz = entry.at.as_ref().and_then(|t| t.timezone.clone());
+    let occur_str: Option<String> = entry.at.as_ref().map(|t| t.utc().to_rfc3339());
+    let occur_offset = entry.at.as_ref().map(|t| t.offset_minutes());
+    let occur_tz = entry.at.as_ref().and_then(|t| t.timezone());
     let (verb_str, state_str, canonical_state) = derive_verb_for_storage(entry)?;
     let content_hash = storage_content_hash(
         entry,
@@ -1773,9 +1773,9 @@ fn raw_overwrite_full_by_hid(conn: &Connection, entry: &Entry) -> Result<()> {
     let now = utc_now().to_rfc3339();
     // da-plcx4: a timeless entry keeps its NULL `at`, as on the
     // insert path (da-lxyw).
-    let occur_str: Option<String> = entry.at.as_ref().map(|t| t.utc.to_rfc3339());
-    let occur_offset = entry.at.as_ref().map(|t| t.offset_minutes);
-    let occur_tz = entry.at.as_ref().and_then(|t| t.timezone.clone());
+    let occur_str: Option<String> = entry.at.as_ref().map(|t| t.utc().to_rfc3339());
+    let occur_offset = entry.at.as_ref().map(|t| t.offset_minutes());
+    let occur_tz = entry.at.as_ref().and_then(|t| t.timezone());
     let (verb_str, state_str, canonical_state) = derive_verb_for_storage(entry)?;
     let content_hash = storage_content_hash(
         entry,
@@ -1888,9 +1888,9 @@ pub(super) fn apply_entry_state(conn: &Connection, entry: &Entry) -> Result<()> 
     super::spec::check_meta_entry(&entry.slug, entry, entry.data.as_ref())?;
     // da-plcx4: a timeless entry keeps its NULL `at`, as on the
     // insert path (da-lxyw).
-    let occur_str: Option<String> = entry.at.as_ref().map(|t| t.utc.to_rfc3339());
-    let occur_offset = entry.at.as_ref().map(|t| t.offset_minutes);
-    let occur_tz = entry.at.as_ref().and_then(|t| t.timezone.clone());
+    let occur_str: Option<String> = entry.at.as_ref().map(|t| t.utc().to_rfc3339());
+    let occur_offset = entry.at.as_ref().map(|t| t.offset_minutes());
+    let occur_tz = entry.at.as_ref().and_then(|t| t.timezone());
     let (verb_str, state_str, canonical_state) = derive_verb_for_storage(entry)?;
     let content_hash = storage_content_hash(
         entry,

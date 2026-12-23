@@ -194,7 +194,7 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
     // does (da-jix52): `1040` is 10:40 on the entry's day, `-5` five minutes
     // before it. With no time-args the target is now; under `-r` no
     // time-args is no shift, and the entry stays where it is.
-    let now = DatumTime::now().utc;
+    let now = DatumTime::now().utc();
     let placed = args.relative || args.time != Default::default();
     let mut from_now = args.time_flags && !args.relative;
     #[cfg(feature = "test-util")]
@@ -230,7 +230,7 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
     let shifted = args.relative
         || anchored && (args.time.time.as_deref()).is_none_or(|t| t.starts_with(['+', '-']));
     let build = |time: &datum_parse::input::TimeArgs, own: &DatumTime| match anchored {
-        true => build_time_anchored(time, own.utc, Some(own), shift),
+        true => build_time_anchored(time, own.utc(), Some(own), shift),
         false => build_time_anchored(time, now, None, false),
     };
     // da-z3fzv: a wall time a fall-back night repeats is asked about as a
@@ -251,7 +251,7 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
             owns.extend(db.retime_targets(filter)?.into_iter().filter_map(|e| e.at));
         }
         let asked = owns.iter().find(|own| {
-            matches!((read(own, false), read(own, true)), (Some(a), Some(b)) if a.utc != b.utc)
+            matches!((read(own, false), read(own, true)), (Some(a), Some(b)) if a.utc() != b.utc())
         });
         if let Some(own) = asked {
             match which_reading(|later| read(own, later), "-t ")? {

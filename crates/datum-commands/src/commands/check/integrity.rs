@@ -143,7 +143,7 @@ pub(super) fn integrity_pending(
     found.repeats.extend(kept);
     found.repeats.sort_by_cached_key(|r| {
         let e = &r.entry;
-        (e.at.as_ref().map(|t| t.utc), e.slug.to_string())
+        (e.at.as_ref().map(|t| t.utc()), e.slug.to_string())
     });
     let kept = (found.repeats.iter())
         .filter_map(|r| {
@@ -368,7 +368,7 @@ fn collect_repeated_state_live(
     use datum_parse::time::{format_human_duration, DurationPrecision};
     let (mut opens, closes): (Vec<Repeat>, Vec<Repeat>) =
         repeats.into_iter().partition(|r| r.span.is_some());
-    let now = DatumTime::now().utc;
+    let now = DatumTime::now().utc();
     type Span = (
         chrono::DateTime<chrono::Utc>,
         Option<chrono::DateTime<chrono::Utc>>,

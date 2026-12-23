@@ -70,12 +70,9 @@ impl Db {
     pub fn update_times(&self, filter: &RetimeFilter, offset: Duration) -> Result<Vec<Retimed>> {
         self.retime_with(filter, |e| {
             if let Some(t) = e.at.as_mut() {
-                t.utc += offset;
-                // A raw `utc` mutation desyncs `offset_minutes` (see the
-                // DatumTime doc-comment); re-derive it so a cross-DST shift
-                // renders the intended wall-clock and rekeys %at%
-                // slugs correctly. Propagates on unknown-tz.
-                t.refresh_offset()?;
+                // The zone's offset there, so a cross-DST shift renders the
+                // intended wall clock. Propagates on unknown-tz.
+                *t = t.at_utc(t.utc() + offset)?;
             }
             Ok(())
         })
@@ -226,12 +223,7 @@ mod tests {
 
     fn seed_dt(rfc: &str) -> DatumTime {
         let utc: DateTime<Utc> = rfc.parse().unwrap();
-        DatumTime {
-            utc,
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        }
+        DatumTime::from_stored(utc, 0, Some("UTC"))
     }
 
     /// da-5ns.4: when `id_structure` references `%at%`, retiming
@@ -378,8 +370,8 @@ mod tests {
             "the relationship must survive the retime",
         );
         assert_eq!(
-            after.at.as_ref().unwrap().utc,
-            seed_dt("2024-01-01T09:30:00Z").utc,
+            after.at.as_ref().unwrap().utc(),
+            seed_dt("2024-01-01T09:30:00Z").utc(),
             "the retime itself must still apply",
         );
         assert_eq!(
@@ -453,12 +445,12 @@ mod tests {
         assert_eq!(moved.len(), 1);
         assert_eq!(moved[0].entry.hid, e.hid);
         assert_eq!(
-            moved[0].before.at.as_ref().unwrap().utc,
-            seed_dt("2024-01-01T08:00:00Z").utc
+            moved[0].before.at.as_ref().unwrap().utc(),
+            seed_dt("2024-01-01T08:00:00Z").utc()
         );
         assert_eq!(
-            moved[0].entry.at.as_ref().unwrap().utc,
-            seed_dt("2024-01-01T09:00:00Z").utc,
+            moved[0].entry.at.as_ref().unwrap().utc(),
+            seed_dt("2024-01-01T09:00:00Z").utc(),
         );
 
         let target = seed_dt("2024-02-01T07:00:00Z");
@@ -467,11 +459,11 @@ mod tests {
             .unwrap();
         assert_eq!(moved.len(), 1);
         assert_eq!(
-            moved[0].before.at.as_ref().unwrap().utc,
-            seed_dt("2024-01-01T09:00:00Z").utc,
+            moved[0].before.at.as_ref().unwrap().utc(),
+            seed_dt("2024-01-01T09:00:00Z").utc(),
             "the absolute path reports where the row came from too",
         );
-        assert_eq!(moved[0].entry.at.as_ref().unwrap().utc, target.utc);
+        assert_eq!(moved[0].entry.at.as_ref().unwrap().utc(), target.utc());
     }
 
     /// da-sunq: a mid-batch failure must roll back the whole batch.
@@ -521,8 +513,8 @@ mod tests {
         // was successfully shifted before the failure.
         let a_after = db.get_entry(&a.hid).unwrap();
         let b_after = db.get_entry(&b.hid).unwrap();
-        assert_eq!(a_after.at.as_ref().unwrap().utc, t1.utc);
-        assert_eq!(b_after.at.as_ref().unwrap().utc, t2.utc);
+        assert_eq!(a_after.at.as_ref().unwrap().utc(), t1.utc());
+        assert_eq!(b_after.at.as_ref().unwrap().utc(), t2.utc());
     }
 
     /// da-2fkr: the same batch, stateless. Two transactions retimed onto one
@@ -551,7 +543,7 @@ mod tests {
 
         for hid in [&a.hid, &b.hid] {
             let after = db.get_entry(hid).unwrap();
-            assert_eq!(after.at.as_ref().unwrap().utc, new_start.utc);
+            assert_eq!(after.at.as_ref().unwrap().utc(), new_start.utc());
             assert!(after.deleted_at.is_none());
             assert_eq!(after.superseded_by, None);
         }
@@ -595,7 +587,7 @@ mod tests {
         let unset_after = db.get_entry(timeless_slug.as_str()).unwrap();
         assert!(unset_after.at.is_none());
         let timed_after = db.get_entry(&timed.hid).unwrap();
-        assert_eq!(timed_after.at.unwrap().utc, new_start.utc);
+        assert_eq!(timed_after.at.unwrap().utc(), new_start.utc());
     }
 
     /// da-1d0v2: `retime -T` makes a block-switch a timeless point about its
@@ -624,8 +616,8 @@ mod tests {
         let moved = db.clear_at(&filter).unwrap();
         assert_eq!(moved.len(), 1);
         assert_eq!(
-            moved[0].before.at.as_ref().unwrap().utc,
-            seed_dt("2024-01-01T10:00:00Z").utc
+            moved[0].before.at.as_ref().unwrap().utc(),
+            seed_dt("2024-01-01T10:00:00Z").utc()
         );
 
         let after = db.get_entry(&e.hid.0).unwrap();
@@ -671,14 +663,13 @@ mod tests {
         assert_eq!(after.hid, hid);
     }
 
-    /// da-2nik: the SHIFT path (`update_times`) mutates `at.utc`
-    /// directly. When the shift crosses a DST boundary the stored
-    /// `offset_minutes` desyncs unless `refresh_offset` re-derives it —
-    /// leaving `local_time()` rendering the wrong wall-clock (off by the
-    /// DST hour). Shift a Europe/Berlin entry across spring-forward and
-    /// assert the persisted row lands on the intended local time.
+    /// da-2nik: a SHIFT (`update_times`) across a DST boundary takes the
+    /// zone's offset at the new instant; the old one would render the wrong
+    /// wall clock, off by the DST hour. Shift a Europe/Berlin entry across
+    /// spring-forward and assert the persisted row lands on the intended
+    /// local time.
     #[test]
-    fn retime_shift_across_dst_refreshes_offset() {
+    fn retime_shift_across_dst_takes_the_offset_there() {
         use chrono::Timelike;
 
         let db = Db::open_in_memory().unwrap();
@@ -687,7 +678,7 @@ mod tests {
         let before =
             DatumTime::from_utc_and_tz("2024-03-31T00:30:00Z".parse().unwrap(), "Europe/Berlin")
                 .unwrap();
-        assert_eq!(before.offset_minutes, 60, "pre-shift is CET (UTC+1)");
+        assert_eq!(before.offset_minutes(), 60, "pre-shift is CET (UTC+1)");
 
         let e = Entry::new("wake", Verb::Point, None, None, Some(before), None, "d1");
         let hid = e.hid.clone();
@@ -704,7 +695,8 @@ mod tests {
         let after = db.get_entry(&hid).unwrap();
         let t = after.at.unwrap();
         assert_eq!(
-            t.offset_minutes, 120,
+            t.offset_minutes(),
+            120,
             "offset must re-derive to CEST (UTC+2) after crossing DST"
         );
         let local = t.local_time();
@@ -720,7 +712,7 @@ mod tests {
     /// block's end). A block whose start crosses a DST boundary must render
     /// with the start's offset, not the end's stale one.
     #[test]
-    fn computed_start_time_refreshes_offset_across_dst() {
+    fn computed_start_time_takes_its_offset_across_dst() {
         use chrono::Timelike;
 
         // The block ENDS 2024-03-31 04:30 Berlin (CEST, UTC+2); the 2h
@@ -733,7 +725,8 @@ mod tests {
 
         let start = e.computed_start_time().unwrap();
         assert_eq!(
-            start.offset_minutes, 60,
+            start.offset_minutes(),
+            60,
             "start offset must re-derive to CET"
         );
         let local = start.local_time();

@@ -355,12 +355,11 @@ mod tests {
     fn switch_entry(field: &str, value: serde_json::Value) -> Entry {
         use chrono::{TimeZone, Utc};
         use datum_core::time::DatumTime;
-        let t = DatumTime {
-            utc: Utc.with_ymd_and_hms(2026, 5, 22, 14, 30, 0).unwrap(),
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let t = DatumTime::from_stored(
+            Utc.with_ymd_and_hms(2026, 5, 22, 14, 30, 0).unwrap(),
+            0,
+            Some("UTC"),
+        );
         Entry::new(field, Verb::Switch, Some(value), None, Some(t), None, "dev")
     }
 

@@ -283,30 +283,34 @@ pub fn edit(args: EditArgs, db: &Db) -> Result<()> {
 fn settle_edited_zone(existing: &Entry, updated: &mut Entry) -> Result<()> {
     let was = existing.at.as_ref();
     if let Some(t) = updated.at.as_mut() {
-        if Some(&t.timezone) != was.map(|w| &w.timezone) {
-            if let Some(name) = &t.timezone {
-                t.timezone = Some(datum_parse::time::resolve_timezone(name)?);
-                t.refresh_offset()?;
-                t.timezone
-                    .take_if(|zone| datum_parse::time::fixed_offset_minutes(zone).is_some());
+        if Some(t.timezone()) != was.map(|w| w.timezone()) {
+            if let Some(name) = t.timezone() {
+                let zone = datum_parse::time::resolve_timezone(name)?;
+                *t = match datum_parse::time::fixed_offset_minutes(&zone) {
+                    Some(offset) => DatumTime::from_stored(t.utc(), offset, None),
+                    None => DatumTime::from_utc_and_tz(t.utc(), &zone)?,
+                }
+                .with_uncertainty(t.uncertainty.take());
             }
         } else {
-            let typed = t.offset_minutes;
-            let offset_edited = Some(typed) != was.map(|w| w.offset_minutes);
-            if offset_edited || Some(t.utc) != was.map(|w| w.utc) {
-                t.refresh_offset().ok();
+            let typed = t.offset_minutes();
+            let offset_edited = Some(typed) != was.map(|w| w.offset_minutes());
+            if offset_edited || Some(t.utc()) != was.map(|w| w.utc()) {
+                if let Ok(settled) = t.at_utc(t.utc()) {
+                    *t = settled;
+                }
             }
-            if offset_edited && typed != t.offset_minutes {
+            if offset_edited && typed != t.offset_minutes() {
                 anyhow::bail!(
                     "offset_minutes {typed} is not {}'s at that instant ({}): the offset \
                      follows the zone, so change the zone, or remove it to state an offset alone",
-                    t.timezone.as_deref().unwrap_or_default(),
-                    t.offset_minutes
+                    t.timezone().unwrap_or_default(),
+                    t.offset_minutes()
                 );
             }
         }
     }
-    if updated.at.as_ref().map(|t| &t.timezone) != was.map(|w| &w.timezone) {
+    if updated.at.as_ref().map(|t| t.timezone()) != was.map(|w| w.timezone()) {
         updated.zone_stated();
     }
     Ok(())
@@ -450,12 +454,7 @@ mod tests {
         extra: Option<JsonValue>,
     ) -> Entry {
         let t: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
-        let dt = DatumTime {
-            utc: t,
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let dt = DatumTime::from_stored(t, 0, Some("UTC"));
         let e = Entry::new_legacy(field, verb, value, extra, Some(dt), None, "d1");
         db.insert_entry(&e).unwrap();
         e
@@ -804,12 +803,7 @@ mod tests {
         let before = db.get_entry(stamped_slug.as_str()).unwrap();
 
         let new_time: chrono::DateTime<chrono::Utc> = "2026-05-01T10:00:00Z".parse().unwrap();
-        let new_dt = DatumTime {
-            utc: new_time,
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let new_dt = DatumTime::from_stored(new_time, 0, Some("UTC"));
         let payload = editor_payload(&before, |doc| {
             doc["at"] = serde_json::to_value(&new_dt).unwrap();
         });

@@ -96,7 +96,7 @@ fn parse_bound(s: &str, edge: Edge) -> Result<DateTime<Utc>> {
             // Through `DatumTime::now`, like every other clock read in the
             // codebase — `utc_now()` would ignore an installed clock and
             // make `--since 1h` disagree with `-t -60` under a test clock.
-            return Ok(DatumTime::now().utc - dur);
+            return Ok(DatumTime::now().utc() - dur);
         }
     }
     if let Some(date) = bound_date(s) {
@@ -104,7 +104,7 @@ fn parse_bound(s: &str, edge: Edge) -> Result<DateTime<Utc>> {
     }
     let arg =
         parse_time(s, TimeCtx::now()).map_err(|e| anyhow!("invalid {} '{s}': {e}", edge.flag()))?;
-    Ok(TimeBuilder::now().with_time_arg(arg).build().utc)
+    Ok(TimeBuilder::now().with_time_arg(arg).build().utc())
 }
 
 /// The calendar date a bound names, when it names one: tier 2 of

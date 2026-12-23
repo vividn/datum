@@ -7,7 +7,8 @@
 //!   resolves against.
 //! * [`uncertainty`] — `Uncertainty` + `UncertaintyUnit` (the granularity
 //!   label formerly called `PrecisionUnit`) + `±N[unit]` suffix parsing.
-//! * [`datum_time`] — `DatumTime` (UTC + offset + IANA name).
+//! * [`datum_time`] — `DatumTime` (jiff's `Zoned`, and its uncertainty).
+//! * [`chrono_compat`] — between chrono's types and jiff's, until the port ends.
 //! * [`resolve`] — the one local→UTC resolution utility (`Zone`, `Resolved`,
 //!   `ZoneTimeline`). Every wall-clock→instant conversion goes through it;
 //!   `clippy.toml` disallows the chrono calls it wraps.
@@ -21,6 +22,7 @@
 //!   `datum_parse::input::time_args::resolve_timezone`.
 
 pub mod builder;
+pub mod chrono_compat;
 #[cfg(feature = "native")]
 pub mod clock;
 pub mod context;

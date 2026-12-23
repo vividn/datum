@@ -346,7 +346,7 @@ impl StateRow {
             id: e.hid.to_string(),
             verb: e.verb,
             state: e.state.clone(),
-            occur: e.at.as_ref().map(|t| t.utc),
+            occur: e.at.as_ref().map(|t| t.utc()),
             dur: e.dur.clone(),
             following_state: e.following_state.clone(),
         }
@@ -651,7 +651,7 @@ impl FieldStateRows {
     pub fn from_entries<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> Self {
         let mut timed: Vec<&Entry> = entries.into_iter().filter(|e| e.at.is_some()).collect();
         timed.sort_by_cached_key(|e| {
-            std::cmp::Reverse((e.at.as_ref().map(|t| t.utc), e.slug.to_string()))
+            std::cmp::Reverse((e.at.as_ref().map(|t| t.utc()), e.slug.to_string()))
         });
         Self::new(timed.into_iter().map(StateRow::from_entry).collect())
     }
@@ -1313,12 +1313,11 @@ mod tests {
             verb,
             state,
             None,
-            Some(DatumTime {
-                utc: occur.parse().unwrap(),
-                offset_minutes: 0,
-                timezone: Some("UTC".into()),
-                uncertainty: None,
-            }),
+            Some(DatumTime::from_stored(
+                occur.parse().unwrap(),
+                0,
+                Some("UTC"),
+            )),
             dur_mins.map(|m| Dur::of(chrono::Duration::minutes(m))),
             "dev",
         );

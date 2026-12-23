@@ -219,8 +219,8 @@ fn db_import_synthetic_locks_db_shape() {
         Some("PT1M")
     );
     assert_eq!(test.verb, Verb::Block, "doc 6: stored verb");
-    assert_eq!(test.at.as_ref().unwrap().offset_minutes, 0);
-    assert_eq!(test.at.as_ref().unwrap().timezone.as_deref(), Some("UTC"));
+    assert_eq!(test.at.as_ref().unwrap().offset_minutes(), 0);
+    assert_eq!(test.at.as_ref().unwrap().timezone(), Some("UTC"));
 
     // Doc 7 (consume): extras `id`, `medium` go into `data` and don't
     // collide with Entry.hid. da-7sr: also must store verb='point'.

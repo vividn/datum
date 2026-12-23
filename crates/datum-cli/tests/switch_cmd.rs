@@ -57,7 +57,7 @@ fn switch_creates_entry_with_state() {
     assert_count!(db, "field", 1);
     let entry = &datum_core::test_util::logged_entries(&db, "field")[0];
     assert_entry_matches!(entry, field: "field", verb: "switch", state: "newState");
-    let ts = entry.at.as_ref().expect("switch anchors time_start").utc;
+    let ts = entry.at.as_ref().expect("switch anchors time_start").utc();
     assert!(
         entry.dur.is_none(),
         "bare switch (no duration, no --moment) does not derive time_end",
@@ -90,7 +90,7 @@ fn switch_prior_state_queryable_via_compilation() {
         .iter()
         .find(|e| e.state.as_ref() == Some(&json!("inside")))
         .expect("inside entry present");
-    let inside_ts = inside.at.as_ref().unwrap().utc;
+    let inside_ts = inside.at.as_ref().unwrap().utc();
     let just_before_inside = inside_ts - chrono::Duration::seconds(1);
 
     assert_eq!(
@@ -208,7 +208,7 @@ fn switch_state_null_is_ignored() {
     let vacuum = &datum_core::test_util::logged_entries(&db, "vacuum")[0];
     assert_entry_matches!(vacuum, verb: "switch", state: "IGNORED");
 
-    let vacuum_ts = vacuum.at.as_ref().unwrap().utc;
+    let vacuum_ts = vacuum.at.as_ref().unwrap().utc();
     assert_eq!(
         db.get_active_state("vacuum", vacuum_ts).unwrap(),
         json!("IGNORED")
@@ -235,7 +235,7 @@ fn switch_without_state_promotes_to_true() {
         Some(json!(true)),
         "null→true promotion fires for switch verbs without explicit state",
     );
-    let ts = entry.at.as_ref().unwrap().utc;
+    let ts = entry.at.as_ref().unwrap().utc();
     assert_eq!(
         db.get_active_state("eat", ts).unwrap(),
         json!(true),
@@ -263,8 +263,8 @@ fn switch_dur_creates_block_ending_at_occur() {
     assert_entry_matches!(entry, field: "project", verb: "block", state: "household");
     assert_eq!(entry.duration_seconds(), Some(10 * 60));
 
-    let te = entry.at.as_ref().unwrap().utc;
-    let ts = entry.computed_start_time().unwrap().utc;
+    let te = entry.at.as_ref().unwrap().utc();
+    let ts = entry.computed_start_time().unwrap().utc();
     assert_eq!((te - ts).num_seconds(), 10 * 60);
 
     // Midway through the block, state is "household".
@@ -984,7 +984,7 @@ fn switch_chain_with_end_keyword_lands_block_switch_at_now() {
         "follow-on state set"
     );
     assert_eq!(e.duration_seconds(), Some(14 * 60), "dur=14m");
-    let occur = e.at.as_ref().expect("at set").utc;
+    let occur = e.at.as_ref().expect("at set").utc();
     assert!(
         occur >= before && occur <= after,
         "at is now (not back-dated): occur={occur}, window=[{before}, {after}]"
@@ -1057,7 +1057,7 @@ fn switch_off_is_false_and_the_literal_is_quoted_or_str_marked() {
         let entries = datum_core::test_util::logged_entries(&db, "light");
         let off = entries
             .iter()
-            .max_by_key(|e| e.at.as_ref().map(|t| t.utc))
+            .max_by_key(|e| e.at.as_ref().map(|t| t.utc()))
             .unwrap();
         assert_eq!(off.state, Some(json!(false)), "{words:?}");
         let now = utc_now();
@@ -1084,7 +1084,7 @@ fn switch_on_is_true_and_the_literal_is_quoted_str_marked_or_string_state() {
         let entries = datum_core::test_util::logged_entries(&db, "work");
         let on = entries
             .iter()
-            .max_by_key(|e| e.at.as_ref().map(|t| t.utc))
+            .max_by_key(|e| e.at.as_ref().map(|t| t.utc()))
             .unwrap();
         assert_eq!(on.state, Some(json!(true)), "{words:?}");
         assert_eq!(on.verb, Verb::Switch, "{words:?}");
@@ -1154,7 +1154,7 @@ fn switch_off_and_on_after_an_alias_for_switch_f_store_false_and_true() {
         let entries = datum_core::test_util::logged_entries(&db, "project");
         let last = entries
             .iter()
-            .max_by_key(|e| e.at.as_ref().map(|t| t.utc))
+            .max_by_key(|e| e.at.as_ref().map(|t| t.utc()))
             .unwrap();
         assert_eq!(last.state, Some(want), "{words:?}");
     }

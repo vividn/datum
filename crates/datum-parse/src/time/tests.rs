@@ -392,12 +392,7 @@ fn with_mocked_today<F: FnOnce()>(today: chrono::NaiveDate, f: F) {
     use chrono::TimeZone;
     use std::sync::Arc;
     let utc = chrono::Utc.from_utc_datetime(&today.and_hms_opt(12, 0, 0).unwrap());
-    let dt = DatumTime {
-        utc,
-        offset_minutes: 0,
-        timezone: Some("UTC".into()),
-        uncertainty: None,
-    };
+    let dt = DatumTime::from_stored(utc, 0, Some("UTC"));
     install(Arc::new(MockClock::new(dt)));
     f();
     uninstall();

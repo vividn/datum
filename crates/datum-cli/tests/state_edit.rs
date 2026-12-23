@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 fn newest_entry(db: &Db, field: &str) -> Entry {
     logged_entries(db, field)
         .into_iter()
-        .max_by_key(|e| e.at.as_ref().map(|t| t.utc))
+        .max_by_key(|e| e.at.as_ref().map(|t| t.utc()))
         .expect("an entry")
 }
 

@@ -1201,12 +1201,7 @@ mod tests {
     ) -> datum_core::entry::Entry {
         let base: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
         let utc = base + chrono::Duration::seconds(secs_offset);
-        let t = DatumTime {
-            utc,
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let t = DatumTime::from_stored(utc, 0, Some("UTC"));
         Entry::new(field, Verb::Point, Some(value), extra, Some(t), None, "d1")
     }
 
@@ -1538,12 +1533,7 @@ mod tests {
         // Same content_hash, different client_id.
         let dst = Db::open_in_memory().unwrap();
         let base: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
-        let t = DatumTime {
-            utc: base + chrono::Duration::seconds(100),
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let t = DatumTime::from_stored(base + chrono::Duration::seconds(100), 0, Some("UTC"));
         let dup = Entry::new(
             "mood",
             Verb::Point,
@@ -2625,8 +2615,8 @@ mod tests {
             .filter(|e| e.field == "notes")
             .collect();
         assert_eq!(live.len(), 1);
-        let retimed = notes.at.as_ref().unwrap().utc + chrono::Duration::hours(1);
-        assert_eq!(live[0].at.as_ref().unwrap().utc, retimed);
+        let retimed = notes.at.as_ref().unwrap().utc() + chrono::Duration::hours(1);
+        assert_eq!(live[0].at.as_ref().unwrap().utc(), retimed);
         std::fs::remove_file(&path).ok();
     }
 
@@ -2655,12 +2645,11 @@ mod tests {
         let entries: Vec<_> = (0..n)
             .map(|i| {
                 let base: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
-                let t = DatumTime {
-                    utc: base + chrono::Duration::seconds(i as i64),
-                    offset_minutes: 0,
-                    timezone: Some("UTC".to_string()),
-                    uncertainty: None,
-                };
+                let t = DatumTime::from_stored(
+                    base + chrono::Duration::seconds(i as i64),
+                    0,
+                    Some("UTC"),
+                );
                 // state=None → Verb::Point: skips the per-insert
                 // state scan (see doc comment above).
                 Entry::new(

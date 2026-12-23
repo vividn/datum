@@ -22,12 +22,7 @@ fn populate(db: &Db, n: usize) {
     let base = Utc.with_ymd_and_hms(2026, 9, 14, 12, 0, 0).unwrap();
     let entries: Vec<Entry> = (1..=n)
         .map(|i| {
-            let t = DatumTime {
-                utc: base - Duration::minutes(10 * i as i64),
-                offset_minutes: 0,
-                timezone: Some("UTC".into()),
-                uncertainty: None,
-            };
+            let t = DatumTime::from_stored(base - Duration::minutes(10 * i as i64), 0, Some("UTC"));
             let (verb, state, dur) = match i % 3 {
                 0 => (Verb::Point, json!(true), Some(Dur::moment())),
                 1 => (Verb::Switch, json!(["on", "off"][i % 2]), None),

@@ -95,8 +95,8 @@ fn declared_by(
     }
     let declared = db.declared_zones()?;
     let zone = declared
-        .reading_itself(|zone| Some(read(Some(zone))?.utc))
-        .or_else(|| declared.at(read(None)?.utc));
+        .reading_itself(|zone| Some(read(Some(zone))?.utc()))
+        .or_else(|| declared.at(read(None)?.utc()));
     Ok(zone.map(str::to_string))
 }
 
@@ -203,11 +203,14 @@ fn neighbours_by(
     }
     let around = |zone: Option<&str>| -> Option<(String, Option<String>)> {
         let at = read(zone)?;
-        if at.utc >= now {
+        if at.utc() >= now {
             return None;
         }
-        let (before, after) = db.zones_around(at.utc).ok()?;
-        Some((agreed_zone(&before, &after)?.clone(), at.timezone))
+        let (before, after) = db.zones_around(at.utc()).ok()?;
+        Some((
+            agreed_zone(&before, &after)?.clone(),
+            at.timezone().map(str::to_string),
+        ))
     };
     let (zone, host) = around(None)?;
     (host.as_ref() != Some(&zone) && around(Some(&zone))?.0 == zone).then_some(zone)
@@ -239,8 +242,8 @@ pub(crate) fn following(
     let Some(device) = device_zone() else {
         return Ok(None);
     };
-    let in_device = read_in(args, action, Some(&device), now).map(|at| at.utc);
-    let in_stored = read_in(args, action, Some(stored), now).map(|at| at.utc);
+    let in_device = read_in(args, action, Some(&device), now).map(|at| at.utc());
+    let in_stored = read_in(args, action, Some(stored), now).map(|at| at.utc());
     let about_now = [in_stored, in_device]
         .into_iter()
         .flatten()

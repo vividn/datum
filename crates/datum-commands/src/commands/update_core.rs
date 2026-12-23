@@ -247,12 +247,8 @@ pub fn update_batch_from_args(
             specs.insert(e.field.clone(), db.load_spec(&e.field)?);
         }
         let base = e.at.clone().unwrap_or_else(|| {
-            let mut created = DatumTime {
-                utc: e.create_time,
-                ..DatumTime::now()
-            };
-            let _ = created.refresh_offset();
-            created
+            let now = DatumTime::now();
+            now.at_utc(e.create_time).unwrap_or(now)
         });
         let spec = specs[&e.field].as_ref();
         let parse = |later: &_| {
@@ -495,7 +491,7 @@ fn apply_reserved(
         let base = updated.at.clone().unwrap_or_else(DatumTime::now);
         updated.at = Some(crate::commands::log_core::parse_reserved_at(&t, &base)?);
         // A time in another zone states it (da-n79py).
-        if updated.at.as_ref().map(|t| &t.timezone) != Some(&base.timezone) {
+        if updated.at.as_ref().map(|t| t.timezone()) != Some(base.timezone()) {
             updated.zone_stated();
         }
     }
@@ -1055,12 +1051,7 @@ mod tests {
     ) -> Entry {
         use datum_core::time::DatumTime;
         let t: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
-        let dt = DatumTime {
-            utc: t,
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let dt = DatumTime::from_stored(t, 0, Some("UTC"));
         let e = Entry::new(field, verb, value, extra, Some(dt), None, "d1");
         db.insert_entry(&e).unwrap();
         e
@@ -1711,7 +1702,7 @@ mod tests {
         assert_eq!(outcome.old_slug.as_deref(), Some(e.slug.as_str()));
         assert_eq!(outcome.entry.slug, "coffee:2026-05-01T10:00:00.000Z");
         let want_utc: chrono::DateTime<chrono::Utc> = "2026-05-01T10:00:00Z".parse().unwrap();
-        assert_eq!(outcome.entry.at.as_ref().unwrap().utc, want_utc,);
+        assert_eq!(outcome.entry.at.as_ref().unwrap().utc(), want_utc,);
         let _ = DatumTime::now;
     }
 

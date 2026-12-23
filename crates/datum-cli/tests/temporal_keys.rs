@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 /// The rows of `field`, oldest first.
 fn rows(db: &Db, field: &str) -> Vec<Entry> {
     let mut rows = datum_core::test_util::logged_entries(db, field);
-    rows.sort_by_key(|e| e.at.as_ref().map(|t| t.utc));
+    rows.sort_by_key(|e| e.at.as_ref().map(|t| t.utc()));
     rows
 }
 
@@ -35,7 +35,7 @@ fn only(db: &Db, field: &str) -> Entry {
 /// the state and the data — everything but the hid and the write times.
 fn shape(e: &Entry) -> Value {
     json!({
-        "at": e.at.as_ref().map(|t| t.utc.to_rfc3339()),
+        "at": e.at.as_ref().map(|t| t.utc().to_rfc3339()),
         "at_uncertainty": e.at_uncertainty(),
         "dur": e.dur.as_ref().map(|d| d.to_storage_string()),
         "state": e.state,
@@ -45,7 +45,7 @@ fn shape(e: &Entry) -> Value {
 }
 
 fn occur_utc(e: &Entry) -> String {
-    e.at.as_ref().expect("row has a time").utc.to_rfc3339()
+    e.at.as_ref().expect("row has a time").utc().to_rfc3339()
 }
 
 fn dur(e: &Entry) -> Option<String> {

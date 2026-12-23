@@ -1153,12 +1153,11 @@ mod tests {
         let _lock = datum_test_util::env_lock();
         let _nc = datum_test_util::ScopedEnv::set("NO_COLOR", "1");
 
-        let now = DatumTime {
-            utc: chrono::Utc.with_ymd_and_hms(2026, 6, 4, 12, 0, 0).unwrap(),
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let now = DatumTime::from_stored(
+            chrono::Utc.with_ymd_and_hms(2026, 6, 4, 12, 0, 0).unwrap(),
+            0,
+            Some("UTC"),
+        );
         // Same minute, different seconds. Seconds survive any whole-minute
         // host-TZ offset, so assert on them directly.
         let row_a = version_time("2026-06-04T09:15:07.000Z", &now);

@@ -56,8 +56,8 @@ use crate::commands::field_visuals::dot_glyph;
 /// (testable + zone-correct).
 pub fn format_relative_day_prefix(target: &DatumTime, now: &DatumTime) -> Option<String> {
     let zone = Zone::of(target).unwrap_or_else(|_| Zone::Fixed(*target.local_time().offset()));
-    let target_date = zone.local_naive(target.utc).date();
-    let now_date = zone.local_naive(now.utc).date();
+    let target_date = zone.local_naive(target.utc()).date();
+    let now_date = zone.local_naive(now.utc()).date();
     let delta = (target_date - now_date).num_days();
     if delta == 0 {
         return None;
@@ -335,7 +335,7 @@ pub fn probed_state_rows<'a>(
 ) -> FieldStateRows {
     let span = entries
         .into_iter()
-        .filter_map(|e| Some((e.leading_edge_utc()?, e.at.as_ref()?.utc)))
+        .filter_map(|e| Some((e.leading_edge_utc()?, e.at.as_ref()?.utc())))
         .reduce(|(lo, hi), (l, h)| (lo.min(l), hi.max(h)));
     let Some((lo, hi)) = span else {
         return FieldStateRows::default();
@@ -371,7 +371,7 @@ fn compute_trail_state(rows: Option<&FieldStateRows>, entry: &Entry) -> Option<J
         // da-zwct: the block's END is the stored `at` itself —
         // the duration ran up to it — so the trail probe needs no
         // arithmetic and no zone table at all.
-        let end = entry.at.as_ref()?.utc;
+        let end = entry.at.as_ref()?.utc();
         return rows?.at(end, Some(&entry.hid));
     }
     entry_self_trail_state(entry)
@@ -395,7 +395,7 @@ fn compute_ongoing_state(rows: Option<&FieldStateRows>, entry: &Entry) -> Option
     if has_state_badge(entry.verb, entry.dur.as_ref()) {
         return None;
     }
-    let at = entry.at.as_ref()?.utc;
+    let at = entry.at.as_ref()?.utc();
     rows?.at(at, Some(&entry.hid))
 }
 
@@ -968,9 +968,9 @@ pub(crate) fn format_timestamp_ref(
             None => format!(":{:02}", local.second()),
         };
         let base = format!("{}{seconds}", clock_label(&local));
-        let offset = compress_offset_minutes(t.offset_minutes);
+        let offset = compress_offset_minutes(t.offset_minutes());
         let stamp = match reference_offset {
-            Some(r) if r == t.offset_minutes => base,
+            Some(r) if r == t.offset_minutes() => base,
             Some(_) => format!("{}{base}", paint(GREY_FG, &format!("({offset})"))),
             None => format!("{base}{}", paint(GREY_FG, &offset)),
         };
@@ -979,7 +979,7 @@ pub(crate) fn format_timestamp_ref(
             None => stamp,
         }
     };
-    if t.utc > now.utc && color_enabled() {
+    if t.utc() > now.utc() && color_enabled() {
         format!("{UNDERLINE}{composed}{RESET}")
     } else {
         // Even without color, the underline escape is a no-op under
@@ -999,12 +999,7 @@ pub(crate) fn clock_label(local: &impl Timelike) -> String {
 /// the same renderer used for occur/end times can format it.
 pub(crate) fn synthesize_local_datumtime(utc: chrono::DateTime<Utc>) -> DatumTime {
     let offset_minutes = Zone::host().offset_at(utc).local_minus_utc() / 60;
-    DatumTime {
-        utc,
-        offset_minutes,
-        timezone: Some("Local".to_string()),
-        uncertainty: None,
-    }
+    DatumTime::from_stored(utc, offset_minutes, Some("Local"))
 }
 
 /// Compress a UTC offset in minutes → `+2` / `-5` / `+1:30` per §3.
@@ -1190,12 +1185,7 @@ mod tests {
 
     fn dt(y: i32, mo: u32, d: u32) -> DatumTime {
         let utc: DateTime<Utc> = Utc.with_ymd_and_hms(y, mo, d, 12, 0, 0).unwrap();
-        DatumTime {
-            utc,
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        }
+        DatumTime::from_stored(utc, 0, Some("UTC"))
     }
 
     #[test]
@@ -1226,13 +1216,14 @@ mod tests {
     /// offset, under which 22:30Z is already tomorrow (da-la9pr).
     #[test]
     fn relative_day_prefix_follows_the_zone_across_fall_back() {
-        let at = |rfc: &str, tz: Option<&str>| DatumTime {
-            utc: DateTime::parse_from_rfc3339(rfc)
-                .unwrap()
-                .with_timezone(&Utc),
-            offset_minutes: 120,
-            timezone: tz.map(str::to_string),
-            uncertainty: None,
+        let at = |rfc: &str, tz: Option<&str>| {
+            DatumTime::from_stored(
+                DateTime::parse_from_rfc3339(rfc)
+                    .unwrap()
+                    .with_timezone(&Utc),
+                120,
+                tz,
+            )
         };
         let berlin = Some("Europe/Berlin");
         let now = at("2026-10-25T22:30:00Z", berlin);
@@ -1285,18 +1276,16 @@ mod tests {
     fn relative_day_prefix_uses_targets_local_calendar() {
         // 22:00 UTC on the 21st in Auckland (UTC+12) → 10:00 on the 22nd
         // local; "today" must be 2026-04-22 by the row's local clock.
-        let target = DatumTime {
-            utc: Utc.with_ymd_and_hms(2026, 4, 21, 22, 0, 0).unwrap(),
-            offset_minutes: 12 * 60,
-            timezone: Some("Pacific/Auckland".to_string()),
-            uncertainty: None,
-        };
-        let now_in_utc = DatumTime {
-            utc: Utc.with_ymd_and_hms(2026, 4, 22, 0, 0, 0).unwrap(),
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let target = DatumTime::from_stored(
+            Utc.with_ymd_and_hms(2026, 4, 21, 22, 0, 0).unwrap(),
+            12 * 60,
+            Some("Pacific/Auckland"),
+        );
+        let now_in_utc = DatumTime::from_stored(
+            Utc.with_ymd_and_hms(2026, 4, 22, 0, 0, 0).unwrap(),
+            0,
+            Some("UTC"),
+        );
         // Per UTC: target (Apr 21) is "yesterday" relative to now (Apr 22).
         // Per target's local clock: both are Apr 22 → today, no prefix.
         assert_eq!(format_relative_day_prefix(&target, &now_in_utc), None);
@@ -1325,18 +1314,16 @@ mod tests {
     #[test]
     fn timestamp_today_has_no_prefix() {
         std::env::set_var("NO_COLOR", "1");
-        let target = DatumTime {
-            utc: Utc.with_ymd_and_hms(2026, 4, 22, 9, 15, 30).unwrap(),
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
-        let now = DatumTime {
-            utc: Utc.with_ymd_and_hms(2026, 4, 22, 17, 0, 0).unwrap(),
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let target = DatumTime::from_stored(
+            Utc.with_ymd_and_hms(2026, 4, 22, 9, 15, 30).unwrap(),
+            0,
+            Some("UTC"),
+        );
+        let now = DatumTime::from_stored(
+            Utc.with_ymd_and_hms(2026, 4, 22, 17, 0, 0).unwrap(),
+            0,
+            Some("UTC"),
+        );
         let out = format_timestamp(&target, &now, None);
         assert!(
             out.starts_with("09:15:30"),
@@ -1352,12 +1339,11 @@ mod tests {
         std::env::set_var("NO_COLOR", "1");
         // 2026-04-22 00:00 UTC in a +5h zone is 2026-04-22 05:00 local — the
         // displayed date is the local one, mirroring start-of-day stripping.
-        let target = DatumTime {
-            utc: Utc.with_ymd_and_hms(2026, 4, 22, 0, 0, 0).unwrap(),
-            offset_minutes: 5 * 60,
-            timezone: Some("Asia/Karachi".to_string()),
-            uncertainty: None,
-        };
+        let target = DatumTime::from_stored(
+            Utc.with_ymd_and_hms(2026, 4, 22, 0, 0, 0).unwrap(),
+            5 * 60,
+            Some("Asia/Karachi"),
+        );
         let now = dt(2026, 4, 22);
         let out = format_timestamp(&target, &now, Some("P1D"));
         assert_eq!(out, "2026-04-22");
@@ -1374,18 +1360,16 @@ mod tests {
     #[test]
     fn timestamp_non_p1d_uncertainty_keeps_clock() {
         std::env::set_var("NO_COLOR", "1");
-        let target = DatumTime {
-            utc: Utc.with_ymd_and_hms(2026, 4, 22, 9, 15, 30).unwrap(),
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
-        let now = DatumTime {
-            utc: Utc.with_ymd_and_hms(2026, 4, 22, 17, 0, 0).unwrap(),
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let target = DatumTime::from_stored(
+            Utc.with_ymd_and_hms(2026, 4, 22, 9, 15, 30).unwrap(),
+            0,
+            Some("UTC"),
+        );
+        let now = DatumTime::from_stored(
+            Utc.with_ymd_and_hms(2026, 4, 22, 17, 0, 0).unwrap(),
+            0,
+            Some("UTC"),
+        );
         let out_none = format_timestamp(&target, &now, None);
         assert!(out_none.starts_with("09:15:30"), "got {out_none:?}");
         // da-dj8v0, da-d4xhl: a non-P1D uncertainty keeps the hour, the
@@ -1405,22 +1389,20 @@ mod tests {
     fn timestamp_ref_mode_prefixes_only_differing_offsets() {
         std::env::set_var("NO_COLOR", "1");
         let now = dt(2026, 4, 22);
-        let same = DatumTime {
-            utc: Utc.with_ymd_and_hms(2026, 4, 22, 20, 55, 0).unwrap(),
-            offset_minutes: 120,
-            timezone: Some("Europe/Berlin".to_string()),
-            uncertainty: None,
-        };
+        let same = DatumTime::from_stored(
+            Utc.with_ymd_and_hms(2026, 4, 22, 20, 55, 0).unwrap(),
+            120,
+            Some("Europe/Berlin"),
+        );
         assert_eq!(
             format_timestamp_ref(&same, &now, None, Some(120)),
             "22:55:00"
         );
-        let other = DatumTime {
-            utc: Utc.with_ymd_and_hms(2026, 4, 22, 8, 15, 0).unwrap(),
-            offset_minutes: 60,
-            timezone: Some("Europe/London".to_string()),
-            uncertainty: None,
-        };
+        let other = DatumTime::from_stored(
+            Utc.with_ymd_and_hms(2026, 4, 22, 8, 15, 0).unwrap(),
+            60,
+            Some("Europe/London"),
+        );
         assert_eq!(
             format_timestamp_ref(&other, &now, None, Some(120)),
             "(+1)09:15:00"
@@ -1446,20 +1428,18 @@ mod tests {
     fn timestamp_renders_in_entrys_stored_timezone() {
         std::env::set_var("NO_COLOR", "1");
         // Berlin 12:00 CEST (UTC+2) → UTC 10:00 → NY 06:00 EDT (UTC-4).
-        let ny_target = DatumTime {
-            utc: Utc.with_ymd_and_hms(2026, 4, 22, 10, 0, 0).unwrap(),
-            offset_minutes: -4 * 60,
-            timezone: Some("America/New_York".to_string()),
-            uncertainty: None,
-        };
+        let ny_target = DatumTime::from_stored(
+            Utc.with_ymd_and_hms(2026, 4, 22, 10, 0, 0).unwrap(),
+            -4 * 60,
+            Some("America/New_York"),
+        );
         // "now" is in Berlin — used to verify the relative-day calc
         // also uses the row's local calendar, not the host's.
-        let berlin_now = DatumTime {
-            utc: Utc.with_ymd_and_hms(2026, 4, 22, 10, 0, 0).unwrap(),
-            offset_minutes: 2 * 60,
-            timezone: Some("Europe/Berlin".to_string()),
-            uncertainty: None,
-        };
+        let berlin_now = DatumTime::from_stored(
+            Utc.with_ymd_and_hms(2026, 4, 22, 10, 0, 0).unwrap(),
+            2 * 60,
+            Some("Europe/Berlin"),
+        );
         let out = format_timestamp(&ny_target, &berlin_now, None);
         assert!(
             out.contains("06:00:00"),
@@ -1479,12 +1459,11 @@ mod tests {
     // ─── compute_occur_dot_colors (da-k5z) ───────────────────────────────
 
     fn occur_row(field: &str) -> Entry {
-        let ts = DatumTime {
-            utc: Utc.with_ymd_and_hms(2026, 4, 22, 9, 0, 0).unwrap(),
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let ts = DatumTime::from_stored(
+            Utc.with_ymd_and_hms(2026, 4, 22, 9, 0, 0).unwrap(),
+            0,
+            Some("UTC"),
+        );
         Entry::new(
             field.to_string(),
             Verb::Point,
@@ -1555,12 +1534,11 @@ mod tests {
     // ─── compute_is_state_repeat / `!` LEAD marker (da-qfv0) ─────────────
 
     fn switch_row(field: &str, state: JsonValue) -> Entry {
-        let ts = DatumTime {
-            utc: Utc.with_ymd_and_hms(2026, 4, 22, 9, 0, 0).unwrap(),
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let ts = DatumTime::from_stored(
+            Utc.with_ymd_and_hms(2026, 4, 22, 9, 0, 0).unwrap(),
+            0,
+            Some("UTC"),
+        );
         Entry::new(
             field.to_string(),
             Verb::Switch,

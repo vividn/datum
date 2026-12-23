@@ -39,22 +39,12 @@ use datum_test_util::{color_scope, no_color_scope};
 /// ordering and never the wall clock, so hard-coding keeps output stable.
 fn fixed_time(h: u32, m: u32, s: u32) -> DatumTime {
     let utc: DateTime<Utc> = Utc.with_ymd_and_hms(2026, 4, 22, h, m, s).unwrap();
-    DatumTime {
-        utc,
-        offset_minutes: 0,
-        timezone: Some("UTC".to_string()),
-        uncertainty: None,
-    }
+    DatumTime::from_stored(utc, 0, Some("UTC"))
 }
 
 fn future_time(h: u32, m: u32) -> DatumTime {
     let utc: DateTime<Utc> = Utc.with_ymd_and_hms(2099, 1, 1, h, m, 0).unwrap();
-    DatumTime {
-        utc,
-        offset_minutes: 0,
-        timezone: Some("UTC".to_string()),
-        uncertainty: None,
-    }
+    DatumTime::from_stored(utc, 0, Some("UTC"))
 }
 
 fn entry(

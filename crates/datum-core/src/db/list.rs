@@ -439,11 +439,9 @@ mod tests {
 
         let db = Db::open_in_memory().unwrap();
         let base: DateTime<Utc> = "2026-01-01T00:00:00Z".parse().unwrap();
-        let at = |min: i64, offset_minutes: i32, zone: Option<&str>| DatumTime {
-            utc: base + chrono::Duration::minutes(min),
-            offset_minutes,
-            timezone: zone.map(Into::into),
-            uncertainty: (min == 20).then(|| "PT1M".into()),
+        let at = |min: i64, offset_minutes: i32, zone: Option<&str>| {
+            DatumTime::from_stored(base + chrono::Duration::minutes(min), offset_minutes, zone)
+                .with_uncertainty((min == 20).then(|| "PT1M".into()))
         };
         let utc = |min| Some(at(min, 0, Some("UTC")));
         let chicago = |min| Some(at(min, -300, Some("America/Chicago")));
@@ -483,8 +481,8 @@ mod tests {
         };
         let window = |from, to| ListParams {
             metric: TimeMetric::At,
-            start_utc: utc(from).map(|t| t.utc),
-            end_utc: utc(to).map(|t| t.utc),
+            start_utc: utc(from).map(|t| t.utc()),
+            end_utc: utc(to).map(|t| t.utc()),
             ..walk.clone()
         };
         let all = ListParams {

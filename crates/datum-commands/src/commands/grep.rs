@@ -118,12 +118,7 @@ mod tests {
     ) -> Entry {
         let base: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
         let utc = base + chrono::Duration::seconds(secs_offset);
-        let t = DatumTime {
-            utc,
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let t = DatumTime::from_stored(utc, 0, Some("UTC"));
         Entry::new_legacy(field, Verb::Point, Some(value), extra, Some(t), None, "d1")
     }
 
@@ -326,12 +321,7 @@ mod tests {
         use datum_core::db::Db;
         let db = Db::open_in_memory().unwrap();
         let utc = utc_now() + chrono::Duration::days(730);
-        let t = DatumTime {
-            utc,
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let t = DatumTime::from_stored(utc, 0, Some("UTC"));
         db.insert_entry(&Entry::new_legacy(
             "plan",
             Verb::Point,

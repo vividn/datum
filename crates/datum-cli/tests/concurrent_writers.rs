@@ -119,12 +119,8 @@ fn a_write_beside_a_large_sync_apply_waits_a_chunk() {
     let base = utc_now() - chrono::Duration::days(30);
     let entries: Vec<Entry> = (0..OPS)
         .map(|i| {
-            let at = DatumTime {
-                utc: base + chrono::Duration::minutes(i as i64),
-                offset_minutes: 0,
-                timezone: Some("UTC".into()),
-                uncertainty: None,
-            };
+            let at =
+                DatumTime::from_stored(base + chrono::Duration::minutes(i as i64), 0, Some("UTC"));
             let state = Some(serde_json::json!(i));
             Entry::new("f", Verb::Point, state, None, Some(at), None, "t")
         })

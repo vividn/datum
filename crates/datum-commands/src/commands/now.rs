@@ -168,7 +168,7 @@ fn resolve_snapshot_time(args: &NowArgs) -> Result<Option<chrono::DateTime<Utc>>
     if from.unmodified {
         return Ok(None);
     }
-    Ok(from.time.map(|dt| dt.utc))
+    Ok(from.time.map(|dt| dt.utc()))
 }
 
 /// Render the terminal nowview band beneath `datum now`, spanning

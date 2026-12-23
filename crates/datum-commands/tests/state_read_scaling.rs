@@ -33,12 +33,7 @@ fn anchor() -> DateTime<Utc> {
 }
 
 fn datum_time(utc: DateTime<Utc>) -> DatumTime {
-    DatumTime {
-        utc,
-        offset_minutes: 0,
-        timezone: Some("UTC".into()),
-        uncertainty: None,
-    }
+    DatumTime::from_stored(utc, 0, Some("UTC"))
 }
 
 /// `n` rows spread over `fields` fields at one row per 10 minutes,

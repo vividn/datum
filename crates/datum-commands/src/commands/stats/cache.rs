@@ -51,7 +51,7 @@ impl<'a> Cache<'a> {
     /// stop after its end (da-l8240), and today and a recent write's day
     /// are read in the zone of now.
     fn new(db: &'a Db) -> Result<Self> {
-        let now = DatumTime::now().utc;
+        let now = DatumTime::now().utc();
         let zones = &db.zone_timeline(Zone::host(), Some(now - Duration::days(4)))?;
         let today = local_date_at(zones, now);
         let (mut dirty, mut zone) = (BTreeMap::new(), None);
@@ -267,7 +267,7 @@ fn dirty_day(zones: &ZoneTimeline, dur: &str, at: &str) -> Option<NaiveDate> {
     let at = at.parse::<DateTime<Utc>>().ok()?;
     let secs = Dur::parse(dur).and_then(|d| d.as_seconds()).unwrap_or(0);
     let edge = at.checked_sub_signed(Duration::seconds(secs))?;
-    match edge >= DatumTime::now().utc - Duration::days(2) {
+    match edge >= DatumTime::now().utc() - Duration::days(2) {
         true => Some(local_date_at(zones, edge)),
         false => edge.date_naive().pred_opt(),
     }
@@ -420,7 +420,7 @@ fn cut(timeline: &Timeline, edges: &[DateTime<Utc>]) -> Vec<Tally> {
     let n = edges.len() - 1;
     let mut days: Vec<Tally> = (0..n).map(|_| Tally::default()).collect();
     let day_of = |t: DateTime<Utc>| edges.partition_point(|m| *m <= t).checked_sub(1);
-    let now = DatumTime::now().utc;
+    let now = DatumTime::now().utc();
     for (i, span) in timeline.spans.iter().enumerate() {
         let Some(state) = &span.state else { continue };
         let to = timeline.spans.get(i + 1).map_or(now, |next| next.from);

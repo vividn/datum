@@ -1196,9 +1196,14 @@ fn import_offset_without_tz_leaves_the_zone_unset() {
     let entries = datum_core::test_util::logged_all(&db);
     assert_eq!(entries.len(), 1);
     let occur = entries[0].at.as_ref().expect("at");
-    assert_eq!(occur.offset_minutes, 60, "the offset the backup did carry");
     assert_eq!(
-        occur.timezone, None,
+        occur.offset_minutes(),
+        60,
+        "the offset the backup did carry"
+    );
+    assert_eq!(
+        occur.timezone(),
+        None,
         "no `tz` key in the source → no zone claim in the row",
     );
     // The offset still drives local time: 07:00Z at UTC+1 is 08:00 local.
@@ -1240,12 +1245,8 @@ fn import_keeps_a_utc_offset_zone_and_check_reads_it() {
 
     let entries = datum_core::test_util::logged_all(&db);
     let occur = entries[0].at.as_ref().expect("at");
-    assert_eq!(
-        occur.timezone.as_deref(),
-        Some("UTC+2"),
-        "imported as written"
-    );
-    assert_eq!(occur.offset_minutes, 120);
+    assert_eq!(occur.timezone(), Some("UTC+2"), "imported as written");
+    assert_eq!(occur.offset_minutes(), 120);
     assert_eq!(occur.expected_offset_minutes().unwrap(), Some(120));
     let report =
         datum_commands::commands::check::collect_issues(&db, &db.list_including_deleted().unwrap())
@@ -1296,9 +1297,13 @@ fn import_preserves_a_half_hour_offset() {
             .unwrap_or_else(|| panic!("{field} imported"))
     };
     let chai = occur_of("chai");
-    assert_eq!(chai.offset_minutes, 330, "+5:30 survives as 330 minutes");
+    assert_eq!(chai.offset_minutes(), 330, "+5:30 survives as 330 minutes");
     assert_eq!(chai.local_time().to_rfc3339(), "2025-01-08T12:30:00+05:30");
-    assert_eq!(occur_of("momo").offset_minutes, 345, "+5:45 → 345 minutes");
+    assert_eq!(
+        occur_of("momo").offset_minutes(),
+        345,
+        "+5:45 → 345 minutes"
+    );
 }
 
 // ─── da-dvyga: timeless and date-only docs are not duplicates ───────
@@ -1350,7 +1355,7 @@ fn date_only_docs_import_as_whole_days() {
     for e in datum_core::test_util::logged_all(&db) {
         assert_eq!(e.at_uncertainty(), Some("P1D"), "{} is a whole day", e.slug);
         let t = e.at.as_ref().unwrap();
-        assert_eq!(t.offset_minutes, 60, "midnight in the createTime's zone");
+        assert_eq!(t.offset_minutes(), 60, "midnight in the createTime's zone");
         assert_eq!(t.local_time().format("%H:%M").to_string(), "00:00");
     }
 
@@ -1478,18 +1483,18 @@ fn a_plain_string_at_is_the_instant_v2_wrote() {
     let at = |hid: &str| row(hid).at.clone().expect("an occur time");
 
     let t = at("offset-beside");
-    assert_eq!(t.utc.to_rfc3339(), "2025-01-01T07:00:00+00:00");
-    assert_eq!(t.offset_minutes, 330);
+    assert_eq!(t.utc().to_rfc3339(), "2025-01-01T07:00:00+00:00");
+    assert_eq!(t.offset_minutes(), 330);
     assert!(
         row("offset-beside").data.is_none(),
         "the offset has a column: {:?}",
         row("offset-beside").data
     );
-    assert_eq!(at("offset-in-meta").offset_minutes, -300);
+    assert_eq!(at("offset-in-meta").offset_minutes(), -300);
 
     let t = at("no-offset");
-    assert_eq!(t.utc.to_rfc3339(), "2025-01-02T07:00:00+00:00");
-    assert_eq!(t.offset_minutes, 0);
+    assert_eq!(t.utc().to_rfc3339(), "2025-01-02T07:00:00+00:00");
+    assert_eq!(t.offset_minutes(), 0);
 
     assert_eq!(row("a-date").at_uncertainty(), Some("P1D"));
     assert_eq!(
@@ -1557,8 +1562,8 @@ fn plain_string_create_and_modify_times_are_what_v2_wrote() {
     assert_eq!(n.modify_time, n.create_time);
 
     let d = row("a-date").at.clone().expect("an occur time");
-    assert_eq!(d.offset_minutes, -300);
-    assert_eq!(d.utc.to_rfc3339(), "2021-03-05T05:00:00+00:00");
+    assert_eq!(d.offset_minutes(), -300);
+    assert_eq!(d.utc().to_rfc3339(), "2021-03-05T05:00:00+00:00");
     assert_eq!(row("a-date").at_uncertainty(), Some("P1D"));
 }
 
@@ -1636,7 +1641,7 @@ fn an_offset_not_read_stays_in_data() {
     let db = fresh_db();
     assert_eq!(skipped_by(&f, &db, false), Vec::<String>::new());
     let rows = datum_core::test_util::logged_all(&db);
-    assert_eq!(rows[0].at.as_ref().unwrap().offset_minutes, 0);
+    assert_eq!(rows[0].at.as_ref().unwrap().offset_minutes(), 0);
     assert_eq!(
         rows[0].data.as_ref().unwrap()["occurUtcOffset"],
         "5.5",
@@ -1693,21 +1698,25 @@ fn a_date_only_doc_stays_on_the_offset_it_states() {
     ] {
         let t = at(hid);
         assert_eq!(
-            (local(&t).as_str(), t.offset_minutes),
+            (local(&t).as_str(), t.offset_minutes()),
             (date, -300),
             "{hid}"
         );
-        assert_eq!(t.timezone, None, "{hid}: Berlin was never this time's zone");
+        assert_eq!(
+            t.timezone(),
+            None,
+            "{hid}: Berlin was never this time's zone"
+        );
     }
     let t = at("agrees");
     assert_eq!(
-        (local(&t).as_str(), t.offset_minutes),
+        (local(&t).as_str(), t.offset_minutes()),
         ("2025-01-05 00:00", 60)
     );
-    assert_eq!(t.timezone.as_deref(), Some("Europe/Berlin"));
+    assert_eq!(t.timezone(), Some("Europe/Berlin"));
     let t = at("no-create");
     assert_eq!(
-        (local(&t).as_str(), t.offset_minutes),
+        (local(&t).as_str(), t.offset_minutes()),
         ("2025-01-06 00:00", 330)
     );
 }
@@ -1840,9 +1849,9 @@ fn a_date_only_doc_keeps_the_offset_of_an_unknown_zone() {
     let e = &datum_core::test_util::logged_all(&db)[0];
     assert_eq!(e.slug.to_string(), "3goals:2025-01-08");
     let t = e.at.as_ref().unwrap();
-    assert_eq!(t.offset_minutes, 540);
+    assert_eq!(t.offset_minutes(), 540);
     assert_eq!(t.local_time().to_rfc3339(), "2025-01-08T00:00:00+09:00");
-    assert_eq!(t.timezone, None, "a name that does not parse is not kept");
+    assert_eq!(t.timezone(), None, "a name that does not parse is not kept");
 }
 
 /// da-s9ngd: identical timeless docs logged on different days are different
@@ -2229,8 +2238,8 @@ fn a_doc_with_its_fields_at_the_top_level_imports() {
     assert_eq!(with_meta.state, Some(serde_json::json!("on")));
     assert_eq!(with_meta.dur.as_ref().unwrap().to_storage_string(), "PT30M");
     let occur = with_meta.at.as_ref().unwrap();
-    assert_eq!(occur.utc.to_rfc3339(), "2025-01-08T07:00:00+00:00");
-    assert_eq!(occur.timezone.as_deref(), Some("Europe/Berlin"));
+    assert_eq!(occur.utc().to_rfc3339(), "2025-01-08T07:00:00+00:00");
+    assert_eq!(occur.timezone(), Some("Europe/Berlin"));
     assert_eq!(
         with_meta.create_time.to_rfc3339(),
         "2025-01-08T07:00:01+00:00"
@@ -2324,7 +2333,7 @@ fn a_negative_dur_imports_as_a_false_block_returning_to_the_state() {
         assert_eq!(hole.following_state.as_ref(), Some(&state));
         assert_eq!(hole.dur.unwrap().to_storage_string(), "PT10M");
         assert_eq!(
-            hole.at.unwrap().utc.to_rfc3339(),
+            hole.at.unwrap().utc().to_rfc3339(),
             "2025-01-08T08:00:00+00:00"
         );
 

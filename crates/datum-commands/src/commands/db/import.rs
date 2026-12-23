@@ -324,10 +324,10 @@ pub fn import(args: DbImportArgs, db: &Db) -> Result<()> {
             .map(|o| strip_create_time_literal(strip_field_prefix(o).unwrap_or(o)))
             .or(own_id);
 
-        let created_at = create_time.map(|t| t.utc).unwrap_or_else(utc_now);
+        let created_at = create_time.map(|t| t.utc()).unwrap_or_else(utc_now);
         // Prefer source modifyTime; fall back to createTime so imported rows
         // never carry a fresh "now" stamp when the source had a time at all.
-        let modified_at = modify_time.map(|t| t.utc).unwrap_or(created_at);
+        let modified_at = modify_time.map(|t| t.utc()).unwrap_or(created_at);
 
         let mut entry = Entry::new(
             field,
@@ -792,7 +792,7 @@ fn v2_date_only(occur: &JsonValue, create: Option<&DatumTime>) -> Option<DatumTi
     // A zone name that does not parse leaves the offset, still known.
     let (mut zone, mut timezone) = match create {
         Some(t) => match Zone::of(t) {
-            Ok(z) => (z, t.timezone.clone()),
+            Ok(z) => (z, t.timezone().map(str::to_string)),
             Err(_) => (Zone::Fixed(*t.local_time().offset()), None),
         },
         None => (Zone::Fixed(chrono::FixedOffset::east_opt(0)?), None),
@@ -809,12 +809,14 @@ fn v2_date_only(occur: &JsonValue, create: Option<&DatumTime>) -> Option<DatumTi
         }
     }
     let utc = zone.resolve(midnight).for_boundary();
-    Some(DatumTime {
-        utc,
-        offset_minutes: zone.offset_at(utc).local_minus_utc() / 60,
-        timezone,
-        uncertainty: Some(DATE_ONLY_PRECISION.to_string()),
-    })
+    Some(
+        DatumTime::from_stored(
+            utc,
+            zone.offset_at(utc).local_minus_utc() / 60,
+            timezone.as_deref(),
+        )
+        .with_uncertainty(Some(DATE_ONLY_PRECISION.to_string())),
+    )
 }
 
 /// Map a legacy datum `occurTime` block to a single ISO-8601 uncertainty

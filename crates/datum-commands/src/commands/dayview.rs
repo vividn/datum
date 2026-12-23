@@ -128,8 +128,8 @@ fn dayview_periodic_refresh(
 /// da-y6qj) while it has none. The zone the days below are cut in, so
 /// today is the day the now-line is on.
 fn today(db: &Db, now: &DatumTime) -> Result<NaiveDate> {
-    let zones = db.zone_timeline(Zone::host(), Some(now.utc))?;
-    Ok(zones.zone_at(now.utc).local_naive(now.utc).date())
+    let zones = db.zone_timeline(Zone::host(), Some(now.utc()))?;
+    Ok(zones.zone_at(now.utc()).local_naive(now.utc()).date())
 }
 
 fn render_once(args: &DayviewArgs, db: &Db) -> Result<()> {
@@ -203,7 +203,7 @@ fn by_days(args: &DayviewArgs, db: &Db) -> Result<JsonValue> {
     if args.digests.is_empty() {
         return Ok(out.into());
     }
-    let now_ms = DatumTime::now().utc.timestamp_millis();
+    let now_ms = DatumTime::now().utc().timestamp_millis();
     // A key a past day's data layer, with no sample: what the strip asks.
     let keyed: Vec<(u32, DayviewArgs, Option<String>)> = (args.digests.iter())
         .map(|&back| {
@@ -381,7 +381,7 @@ fn layout_of(
 
     // 3. For each day, build the field input list.
     let mut days_input: Vec<DayviewDayInput> = Vec::with_capacity(day_dates.len());
-    let now_ms = now.utc.timestamp_millis();
+    let now_ms = now.utc().timestamp_millis();
     // The zones the days were lived in, read from three days before the
     // first date: a day begins up to 14 hours before its date's midnight in
     // UTC, and the fetch reaches its two-day buffer before that. To three
@@ -841,7 +841,7 @@ fn build_day_fields(
         std::collections::BTreeMap::new();
     for e in entries.into_iter().filter(|e| {
         e.at.as_ref()
-            .is_none_or(|t| leading_edge_ms(e, t.utc.timestamp_millis()) <= day_end_ms)
+            .is_none_or(|t| leading_edge_ms(e, t.utc().timestamp_millis()) <= day_end_ms)
     }) {
         by_field.entry(e.field.clone()).or_default().push(e);
     }
@@ -1087,12 +1087,11 @@ fn sample_entries(spec: &FieldSpec, start_ms: i64, end_ms: i64) -> Vec<Entry> {
 /// The instant `minutes` into a sample's day, as a share of it: on a day of
 /// another length (DST) the same share, so a sample stays inside its day.
 fn sample_at(start_ms: i64, end_ms: i64, minutes: i64) -> DatumTime {
-    DatumTime {
-        utc: (Utc.timestamp_millis_opt(start_ms + (end_ms - start_ms) * minutes / 1440)).unwrap(),
-        offset_minutes: 0,
-        timezone: None,
-        uncertainty: None,
-    }
+    DatumTime::from_stored(
+        (Utc.timestamp_millis_opt(start_ms + (end_ms - start_ms) * minutes / 1440)).unwrap(),
+        0,
+        None,
+    )
 }
 
 /// A `--sample`'s own `day` (da-8l6ol), in premade.toml's shapes: a moment's

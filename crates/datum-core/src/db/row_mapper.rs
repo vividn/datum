@@ -175,18 +175,13 @@ pub(super) fn build_datum_time(
 ) -> Option<DatumTime> {
     let utc_str = utc_str?;
     let utc: DateTime<Utc> = utc_str.parse().ok()?;
-    Some(DatumTime {
-        utc,
-        offset_minutes: offset.unwrap_or(0),
-        // A NULL `at_tz` means the zone is unknown — never "UTC".
-        // Naming a zone the row doesn't carry contradicts the offset stored
-        // beside it and lights up `datum check tz` (da-vfbq).
-        timezone: tz,
-        // A NULL `at_uncertainty` means the same kind of unknown:
-        // we were not told how precisely the time is known, which is not a
-        // claim that it is exact (da-b8rs).
-        uncertainty,
-    })
+    // A NULL `at_tz` means the zone is unknown — never "UTC" (da-vfbq) — and a
+    // NULL `at_uncertainty` that we were not told how precisely the time is
+    // known, which is not a claim that it is exact (da-b8rs).
+    Some(
+        DatumTime::from_stored(utc, offset.unwrap_or(0), tz.as_deref())
+            .with_uncertainty(uncertainty),
+    )
 }
 
 #[cfg(test)]
@@ -261,6 +256,43 @@ mod tests {
                 assert_eq!(e.superseded_by.as_deref(), Some("zzz"));
                 assert_ne!(format!("{lacking:?}"), format!("{e:?}"));
             }
+        }
+    }
+
+    /// A row's time is written back as it was read: an unknown zone at +00:00
+    /// is not `UTC`, an old import's offset stays without a name, and what no
+    /// jiff `ZonedDateTime` says stands, for `check tz` to name.
+    #[test]
+    fn a_stored_time_is_unchanged_by_a_read_and_a_write() {
+        let db = fresh_db();
+        let hid = entry_builder("coffee").insert(&db).hid;
+        for (at, offset, tz) in [
+            ("2026-01-02T03:04:05.678+00:00", 0, None),
+            ("2026-01-02T03:04:05.678+00:00", 0, Some("UTC")),
+            ("2026-01-02T03:04:05.678+00:00", 330, None),
+            ("2026-01-02T03:04:05.678+00:00", 60, Some("Europe/Berlin")),
+            ("2026-01-02T03:04:05.678+00:00", 120, Some("UTC+2")),
+            ("2026-01-02T03:04:05.678+00:00", 2000, Some("Mars/Base")),
+            ("2026-12-22T18:00:00+00:00", -480, Some("America/Vancouver")),
+            ("9999-12-31T22:00:00+00:00", 60, Some("Europe/Berlin")),
+            ("2016-12-31T23:59:60+00:00", 0, Some("UTC")),
+        ] {
+            (db.conn())
+                .execute(
+                    "UPDATE entries SET at = ?1, at_offset = ?2, at_tz = ?3",
+                    (at, offset, tz),
+                )
+                .unwrap();
+            let mut entry = db.get_entry(hid.as_str()).unwrap();
+            entry.state = Some(serde_json::json!([at, offset, tz]));
+            db.save_existing_entry(&entry).unwrap();
+            let stored: (String, i32, Option<String>, String) = (db.conn())
+                .query_row("SELECT at, at_offset, at_tz, state FROM entries", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })
+                .unwrap();
+            let state = entry.state.unwrap().to_string();
+            assert_eq!(stored, (at.into(), offset, tz.map(String::from), state));
         }
     }
 }

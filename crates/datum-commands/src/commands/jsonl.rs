@@ -385,7 +385,7 @@ fn read_row(
     let mut entry = Entry::new(field, verb, state, data, at, dur, client);
     entry.following_state = following_state;
     entry.create_time = match get("create_time") {
-        Some(v) => read_time(v, &mut false)?.utc,
+        Some(v) => read_time(v, &mut false)?.utc(),
         None => created,
     };
     entry.modify_time = entry.create_time;
@@ -664,12 +664,7 @@ fn read_time(v: &Value, zoneless: &mut bool) -> Result<DatumTime> {
             };
             let mut t = match zone {
                 Some(z) => DatumTime::from_utc_and_tz(utc, &z)?,
-                None => DatumTime {
-                    utc,
-                    offset_minutes: 0,
-                    timezone: None,
-                    uncertainty: None,
-                },
+                None => DatumTime::from_stored(utc, 0, None),
             };
             t.uncertainty = o
                 .get("uncertainty")

@@ -299,7 +299,7 @@ fn a_zero_duration_is_stored_as_a_moment() {
         let entries = datum_core::test_util::logged_entries(&db, line[1]);
         let e = entries
             .iter()
-            .max_by_key(|e| e.at.as_ref().map(|t| t.utc))
+            .max_by_key(|e| e.at.as_ref().map(|t| t.utc()))
             .unwrap();
         assert_eq!(
             e.dur
@@ -318,7 +318,7 @@ fn a_zero_duration_is_stored_as_a_moment() {
     let last = |db: &Db| {
         datum_core::test_util::logged_entries(db, "tea")
             .into_iter()
-            .max_by_key(|e| e.at.as_ref().map(|t| t.utc))
+            .max_by_key(|e| e.at.as_ref().map(|t| t.utc()))
             .unwrap()
     };
     let hid = last(&db).hid.to_string();

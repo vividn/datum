@@ -1323,12 +1323,11 @@ fn stats_window_bounds_keep_the_zone_they_were_logged_in() {
     let db = fresh_db();
     entry_builder("coffee")
         .verb(Verb::Point)
-        .time_start(datum_core::time::DatumTime {
-            utc: at("2026-06-15T09:00:00Z"),
-            offset_minutes: -300,
-            timezone: Some("America/Chicago".to_string()),
-            uncertainty: None,
-        })
+        .time_start(datum_core::time::DatumTime::from_stored(
+            at("2026-06-15T09:00:00Z"),
+            -300,
+            Some("America/Chicago"),
+        ))
         .insert(&db);
 
     let r = compute_stats(&selector("coffee"), &db).unwrap();

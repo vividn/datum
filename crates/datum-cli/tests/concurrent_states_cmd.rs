@@ -166,7 +166,7 @@ fn array_state_is_queryable_over_timeline() {
     run_cli(&["switch", "project", "datum,household"], &db).expect("switch to concurrent states");
 
     let entries = datum_core::test_util::logged_entries(&db, "project");
-    let ts = entries[0].at.as_ref().unwrap().utc;
+    let ts = entries[0].at.as_ref().unwrap().utc();
     assert_eq!(
         db.get_active_state("project", ts).unwrap(),
         json!(["datum", "household"]),
@@ -440,7 +440,7 @@ fn a_bracketed_state_reads_as_any_value() {
     }
     let by_time = || {
         let mut task = datum_core::test_util::logged_entries(&db, "task");
-        task.sort_by_key(|e| e.at.as_ref().map(|t| t.utc));
+        task.sort_by_key(|e| e.at.as_ref().map(|t| t.utc()));
         task
     };
     let task = by_time();
@@ -504,7 +504,7 @@ fn a_bracketed_state_keeps_a_comma_inside_an_element() {
         run_cli(&[argv, &["-t", &t]].concat(), &db).unwrap_or_else(|e| panic!("{argv:?}: {e}"));
     }
     let mut mood = datum_core::test_util::logged_entries(&db, "mood");
-    mood.sort_by_key(|e| e.at.as_ref().map(|t| t.utc));
+    mood.sort_by_key(|e| e.at.as_ref().map(|t| t.utc()));
     let ab = Some(ab);
     assert!(mood[..3].iter().all(|e| e.state == ab), "{mood:?}");
     assert_eq!(mood[3].following_state, ab);

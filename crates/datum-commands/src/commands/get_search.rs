@@ -80,11 +80,11 @@ fn resolve_key(entry: &Entry, key: &str) -> Option<JsonValue> {
         "start_time" => entry
             .computed_start_time()
             .or_else(|| entry.at.clone())
-            .map(|t| JsonValue::String(t.utc.to_rfc3339())),
+            .map(|t| JsonValue::String(t.utc().to_rfc3339())),
         "at" | "occur_time" | "end_time" => entry
             .at
             .as_ref()
-            .map(|t| JsonValue::String(t.utc.to_rfc3339())),
+            .map(|t| JsonValue::String(t.utc().to_rfc3339())),
         path => entry.data.as_ref().and_then(|d| lookup_path(d, path)),
     }
 }
@@ -190,12 +190,7 @@ mod tests {
     use serde_json::json;
 
     fn t(secs: i64) -> DatumTime {
-        DatumTime {
-            utc: Utc.timestamp_opt(secs, 0).unwrap(),
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        }
+        DatumTime::from_stored(Utc.timestamp_opt(secs, 0).unwrap(), 0, Some("UTC"))
     }
 
     fn point(field: &str, state: JsonValue, data: Option<JsonValue>) -> Entry {

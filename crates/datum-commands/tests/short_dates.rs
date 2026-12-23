@@ -14,12 +14,7 @@ use serde_json::Value as JsonValue;
 
 fn at(y: i32, mo: u32, d: u32, h: u32, m: u32, s: u32, offset_minutes: i32) -> DatumTime {
     let utc: DateTime<Utc> = Utc.with_ymd_and_hms(y, mo, d, h, m, s).unwrap();
-    DatumTime {
-        utc,
-        offset_minutes,
-        timezone: None,
-        uncertainty: None,
-    }
+    DatumTime::from_stored(utc, offset_minutes, None)
 }
 
 fn day(y: i32, mo: u32, d: u32) -> Entry {
@@ -87,7 +82,7 @@ fn iso_times_prints_an_instant_that_parses_back_offset_and_all() {
         .unwrap();
     assert_eq!(cell, "2026-11-03T09:24:25+01:00", "{out}");
     let back = DateTime::parse_from_rfc3339(cell).unwrap();
-    assert_eq!(back.with_timezone(&Utc), t.utc);
+    assert_eq!(back.with_timezone(&Utc), t.utc());
     assert_eq!(back.offset().local_minus_utc(), 3600);
     assert_eq!(
         out.lines().next().unwrap().split_whitespace().nth(1),

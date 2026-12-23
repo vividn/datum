@@ -1,40 +1,32 @@
 //! `DatumTime` — the canonical timestamp stored on every entry.
 
 use chrono::{DateTime, Utc};
+use jiff::tz::{Offset, TimeZone};
+use jiff::ZonedDateTime;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
-use crate::time::Zone;
+use crate::time::chrono_compat::{timestamp, utc};
+use crate::time::resolve::{iana, Zone};
 
-/// A timestamp with full timezone metadata, as stored in the database.
+/// A time as stored: jiff's [`ZonedDateTime`], an instant in a zone, whose offset is
+/// always the zone's there and never a second number to drift from it.
 ///
-/// `utc`, `offset_minutes` and `timezone` are **not independent**:
-/// `offset_minutes` is the signed UTC offset (in minutes) of `utc` resolved
-/// at `timezone`. Construct via
-/// [`DatumTime::from_utc_and_tz`] to compute it correctly. Directly mutating
-/// `utc` or `timezone` without also updating `offset_minutes` desynchronizes
-/// the struct — [`DatumTime::local_time`] then returns the wrong wall-clock
-/// time without erroring, silently corrupting downstream renders / slug
-/// derivations. After such a mutation (e.g. shifting across a DST boundary)
-/// call [`DatumTime::refresh_offset`] to re-derive the offset.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// A time whose zone is unknown ([`timezone`](Self::timezone) is `None`) is in
+/// a fixed zone with no IANA name.
+///
+/// A row can say what no `ZonedDateTime` does: a zone name nothing resolves, an offset
+/// its zone does not have there (`datum check tz` names both), v2's `UTC+2`, an
+/// instant past jiff's range. What is stored is never changed by reading it, so
+/// such a time keeps what its row says beside the nearest one, its offset
+/// there in a nameless zone. Moving it ([`at_utc`](Self::at_utc)) reads its
+/// zone again.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(from = "Row", into = "Row")]
 pub struct DatumTime {
-    /// UTC timestamp (canonical)
-    pub utc: DateTime<Utc>,
-    /// UTC offset in minutes (e.g. -300 for UTC-5)
-    pub offset_minutes: i32,
-    /// IANA timezone name (e.g. "America/Chicago"), or `None` when the zone
-    /// is unknown.
-    ///
-    /// `None` means *unknown*, which is not the same claim as `"UTC"`: a
-    /// legacy-datum backup may carry an offset with no `tz` key, and naming
-    /// a zone we were not given both invents history and contradicts the
-    /// offset (see da-vfbq). An offset is self-verifying; a zone name is a
-    /// claim that requires a lookup. With no name, `offset_minutes` is the
-    /// whole of what we know, and consumers that need a zone fall back to
-    /// that fixed offset. A fixed offset (`-z +2`) is written as `None` too;
-    /// a `UTC±H[:MM]` name, as v2 writes one, still reads ([`Zone::named`]).
-    pub timezone: Option<String>,
+    zoned: ZonedDateTime,
+    /// What the row says, but its uncertainty, where `zoned` says another.
+    row: Option<Box<Row>>,
     /// How precisely this instant is known, as the ISO-8601 duration of the
     /// ± radius (`"PT5M"` for `±5m`, `"P1D"` for a date-only entry). Written
     /// by `TimeBuilder::build_with_uncertainty` from a `-q` stack or an
@@ -42,7 +34,7 @@ pub struct DatumTime {
     ///
     /// `None` means *unknown* — we were not told how precisely the time is
     /// known — which is **not** the claim "this time is exact". Same rule as
-    /// `timezone` above, for the same reason: naming a precision we were not
+    /// [`timezone`](Self::timezone), for the same reason: naming a precision we were not
     /// given invents history. Renderers that need a floor may *choose* to
     /// treat unknown as second-exact, but they choose it locally and say so;
     /// the field itself makes no such claim.
@@ -51,58 +43,153 @@ pub struct DatumTime {
     /// note on `datum_core::entry::compute_hash`.
     ///
     /// [`Uncertainty::to_iso`]: crate::time::Uncertainty::to_iso
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uncertainty: Option<String>,
 }
 
+/// A [`DatumTime`] as JSON says it (`edit`, `jsonl`, an entry in a file).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Row {
+    utc: DateTime<Utc>,
+    offset_minutes: i32,
+    timezone: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    uncertainty: Option<String>,
+}
+
+impl From<Row> for DatumTime {
+    fn from(r: Row) -> Self {
+        DatumTime::from_stored(r.utc, r.offset_minutes, r.timezone.as_deref())
+            .with_uncertainty(r.uncertainty)
+    }
+}
+
+impl From<DatumTime> for Row {
+    fn from(t: DatumTime) -> Self {
+        Row {
+            utc: t.utc(),
+            offset_minutes: t.offset_minutes(),
+            timezone: t.timezone().map(str::to_string),
+            uncertainty: t.uncertainty,
+        }
+    }
+}
+
+/// By instant, offset and zone name: `ZonedDateTime`'s own is by instant alone.
+impl PartialEq for DatumTime {
+    fn eq(&self, other: &Self) -> bool {
+        self.says() == other.says() && self.uncertainty == other.uncertainty
+    }
+}
+
+/// The zone `minutes` east with no IANA name. jiff's fixed zone at zero is
+/// `UTC` by name, a claim nobody made, so that one is jiff's unknown zone,
+/// which reads as +00:00 and names none.
+fn nameless(minutes: i32) -> TimeZone {
+    match minutes.checked_mul(60).map(Offset::from_seconds) {
+        Some(Ok(offset)) if offset != Offset::UTC => TimeZone::fixed(offset),
+        _ => TimeZone::unknown(),
+    }
+}
+
 impl DatumTime {
+    /// The time a row says, exactly: its instant, its offset in minutes and
+    /// its zone name, `None` where the zone is unknown. To name a zone and have
+    /// its offset, [`from_utc_and_tz`](Self::from_utc_and_tz).
+    pub fn from_stored(utc: DateTime<Utc>, offset_minutes: i32, timezone: Option<&str>) -> Self {
+        let at = timestamp(utc);
+        let zone = timezone
+            .and_then(iana)
+            .filter(|zone| zone.to_offset(at).seconds() / 60 == offset_minutes)
+            .unwrap_or_else(|| nameless(offset_minutes));
+        let mut t = DatumTime {
+            zoned: at.to_zoned_datetime(zone),
+            row: None,
+            uncertainty: None,
+        };
+        if t.says() != (utc, offset_minutes, timezone) {
+            t.row = Some(Box::new(Row {
+                utc,
+                offset_minutes,
+                timezone: timezone.map(str::to_string),
+                uncertainty: None,
+            }));
+        }
+        t
+    }
+
     /// Construct `DatumTime` from a UTC instant and a zone name
     /// ([`Zone::named`]). Returns `InvalidTime` if the name isn't recognised.
     pub fn from_utc_and_tz(utc: DateTime<Utc>, timezone: &str) -> Result<Self> {
-        Ok(DatumTime {
-            utc,
-            offset_minutes: Zone::named(timezone)?.offset_at(utc).local_minus_utc() / 60,
-            timezone: Some(timezone.to_string()),
-            uncertainty: None,
-        })
+        let offset = Zone::named(timezone)?.offset_at(utc).local_minus_utc() / 60;
+        Ok(Self::from_stored(utc, offset, Some(timezone)))
     }
 
-    /// The UTC offset (in minutes) that `timezone` actually produces at
-    /// `utc` — i.e. what `offset_minutes` *should* equal for the struct to
-    /// be in sync. `Ok(None)` when no zone is stored: there is no claim to
-    /// reconcile the offset against. Returns `InvalidTime` if `timezone`
-    /// isn't a name [`Zone::named`] reads. Does not mutate; [`refresh_offset`] is
-    /// the in-place form, and `datum check tz` compares this against the
-    /// stored value to flag already-desynced rows.
+    pub fn with_uncertainty(mut self, uncertainty: Option<String>) -> Self {
+        self.uncertainty = uncertainty;
+        self
+    }
+
+    fn says(&self) -> (DateTime<Utc>, i32, Option<&str>) {
+        match self.row.as_deref() {
+            Some(r) => (r.utc, r.offset_minutes, r.timezone.as_deref()),
+            None => (
+                utc(self.zoned.timestamp()),
+                self.zoned.offset().seconds() / 60,
+                self.zoned.time_zone().iana_name(),
+            ),
+        }
+    }
+
+    /// The instant.
+    pub fn utc(&self) -> DateTime<Utc> {
+        self.says().0
+    }
+
+    /// Minutes east of UTC (-300 for UTC-5).
+    pub fn offset_minutes(&self) -> i32 {
+        self.says().1
+    }
+
+    /// The IANA zone name (`America/Chicago`), or `None` when the zone is
+    /// unknown.
     ///
-    /// [`refresh_offset`]: Self::refresh_offset
+    /// `None` is not the claim `"UTC"`: a legacy-datum backup may carry an
+    /// offset with no `tz` key, and naming a zone we were not given both
+    /// invents history and contradicts the offset (da-vfbq). A fixed offset
+    /// (`-z +2`) is written as `None` too; a `UTC±H[:MM]` name, as v2 writes
+    /// one, still reads ([`Zone::named`]).
+    pub fn timezone(&self) -> Option<&str> {
+        self.says().2
+    }
+
+    /// This time moved to `utc` in its own zone, with the zone's offset there,
+    /// or in the same offset where the zone is unknown. Returns `InvalidTime`
+    /// if its zone isn't a name [`Zone::named`] reads.
+    pub fn at_utc(&self, utc: DateTime<Utc>) -> Result<Self> {
+        let moved = match self.timezone() {
+            Some(name) => Self::from_utc_and_tz(utc, name)?,
+            None => Self::from_stored(utc, self.offset_minutes(), None),
+        };
+        Ok(moved.with_uncertainty(self.uncertainty.clone()))
+    }
+
+    /// The offset (in minutes) its zone has at its instant, which a row can
+    /// contradict: `datum check tz` compares the two. `Ok(None)` when the zone
+    /// is unknown, with no claim to check. Returns `InvalidTime` if it isn't a
+    /// name [`Zone::named`] reads.
     pub fn expected_offset_minutes(&self) -> Result<Option<i32>> {
-        let Some(name) = self.timezone.as_deref() else {
+        let Some(name) = self.timezone() else {
             return Ok(None);
         };
         Ok(Some(
-            Zone::named(name)?.offset_at(self.utc).local_minus_utc() / 60,
+            Zone::named(name)?.offset_at(self.utc()).local_minus_utc() / 60,
         ))
     }
 
-    /// Re-derive `offset_minutes` from `utc` resolved at `timezone`.
-    ///
-    /// Call after directly mutating `utc` or `timezone`, or after shifting
-    /// across a DST boundary, to restore the struct's invariant. A no-op
-    /// when no zone is stored — the offset is then the only zone information
-    /// there is, so there is nothing to re-derive it from. Returns
-    /// `InvalidTime` if `timezone` isn't a name [`Zone::named`] reads.
-    pub fn refresh_offset(&mut self) -> Result<()> {
-        if let Some(expected) = self.expected_offset_minutes()? {
-            self.offset_minutes = expected;
-        }
-        Ok(())
-    }
-
     pub fn local_time(&self) -> DateTime<chrono::FixedOffset> {
-        let offset = chrono::FixedOffset::east_opt(self.offset_minutes * 60)
+        let offset = chrono::FixedOffset::east_opt(self.offset_minutes().saturating_mul(60))
             .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).unwrap());
-        self.utc.with_timezone(&offset)
+        self.utc().with_timezone(&offset)
     }
 
     /// The instant as v2's `toDatumTime` writes it into an entry's data:
@@ -110,16 +197,17 @@ impl DatumTime {
     /// in hours, `tz` the zone's name (absent when unknown). What a
     /// `*_time` data key stores (da-x15of).
     pub fn to_v2_json(&self) -> serde_json::Value {
-        let o = match self.offset_minutes % 60 {
-            0 => serde_json::json!(self.offset_minutes / 60),
-            _ => serde_json::json!(f64::from(self.offset_minutes) / 60.0),
+        let minutes = self.offset_minutes();
+        let o = match minutes % 60 {
+            0 => serde_json::json!(minutes / 60),
+            _ => serde_json::json!(f64::from(minutes) / 60.0),
         };
         let mut v = serde_json::json!({
-            "utc": self.utc.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string(),
+            "utc": self.utc().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string(),
             "o": o,
         });
-        if let Some(tz) = &self.timezone {
-            v["tz"] = tz.as_str().into();
+        if let Some(tz) = self.timezone() {
+            v["tz"] = tz.into();
         }
         v
     }
@@ -133,12 +221,8 @@ impl DatumTime {
     /// [`to_v2_json`]: Self::to_v2_json
     pub fn from_v2_json(v: &serde_json::Value) -> Option<Self> {
         let utc = v.get("utc")?.as_str()?.parse().ok()?;
-        Some(DatumTime {
-            utc,
-            offset_minutes: v["o"].as_f64().map_or(0, |o| (o * 60.0).round() as i32),
-            timezone: v["tz"].as_str().map(str::to_string),
-            uncertainty: None,
-        })
+        let offset = v["o"].as_f64().map_or(0, |o| (o * 60.0).round() as i32);
+        Some(DatumTime::from_stored(utc, offset, v["tz"].as_str()))
     }
 }
 
@@ -167,18 +251,66 @@ mod tests {
         s.parse::<DateTime<Utc>>().unwrap()
     }
 
+    /// A move takes the zone's offset at the new instant: winter (CST) to
+    /// summer (CDT).
     #[test]
-    fn refresh_offset_re_derives_across_dst() {
-        // Constructed in winter (CST, -360); corrupting then refreshing at a
-        // summer instant (CDT, -300) must re-project from utc + timezone.
-        let mut t =
-            DatumTime::from_utc_and_tz(at("2024-01-15T12:00:00Z"), "America/Chicago").unwrap();
-        assert_eq!(t.offset_minutes, -360);
+    fn a_move_across_dst_takes_the_offset_there() {
+        let t = DatumTime::from_utc_and_tz(at("2024-01-15T12:00:00Z"), "America/Chicago").unwrap();
+        assert_eq!(t.offset_minutes(), -360);
+        let moved = t.at_utc(at("2024-07-15T12:00:00Z")).unwrap();
+        assert_eq!(moved.offset_minutes(), -300);
+    }
 
-        t.utc = at("2024-07-15T12:00:00Z");
-        t.offset_minutes = 0; // desynchronized
-        t.refresh_offset().unwrap();
-        assert_eq!(t.offset_minutes, -300);
+    /// What a row says is read back as it says it, also where no jiff zone or
+    /// instant says it.
+    #[test]
+    fn a_stored_time_reads_back_as_stored() {
+        for (utc, offset, zone) in [
+            (
+                "2024-01-15T12:00:00.123456789Z",
+                -360,
+                Some("America/Chicago"),
+            ),
+            ("2024-01-15T12:00:00Z", 0, Some("UTC")),
+            ("2024-01-15T12:00:00Z", 0, None),
+            ("2024-01-15T12:00:00Z", 330, None),
+            // Local mean time: -5:50:36, stored in minutes.
+            ("1880-01-15T12:00:00.5Z", -350, Some("America/Chicago")),
+            // v2's name for a fixed offset, a name nothing resolves, and
+            // another's case.
+            ("2024-01-15T12:00:00Z", 120, Some("UTC+2")),
+            ("2024-01-15T12:00:00Z", 60, Some("Mars/Base")),
+            ("2024-01-15T12:00:00Z", -360, Some("america/chicago")),
+            ("2024-01-15T12:00:00Z", 0, Some("Local")),
+            // Logged under tzdata 2025b, before Vancouver's rules changed.
+            ("2026-12-22T18:00:00Z", -480, Some("America/Vancouver")),
+            // An offset no clock has, and instants jiff has none for.
+            ("2024-01-15T12:00:00Z", 2000, Some("Mars/Base")),
+            ("2024-01-15T12:00:00Z", i32::MAX, None),
+            ("9999-12-31T22:00:00Z", 60, Some("Europe/Berlin")),
+            ("2016-12-31T23:59:60Z", 0, Some("UTC")),
+        ] {
+            let t = DatumTime::from_stored(at(utc), offset, zone);
+            let read = (t.utc(), t.offset_minutes(), t.timezone());
+            assert_eq!(read, (at(utc), offset, zone));
+            let json = serde_json::to_string(&t).unwrap();
+            assert_eq!(serde_json::from_str::<DatumTime>(&json).unwrap(), t);
+        }
+    }
+
+    /// jiff's fixed zone at zero is `UTC` by name, and its times are equal
+    /// where their instants are: neither is so here.
+    #[test]
+    fn an_unknown_zone_at_zero_is_not_utc() {
+        let noon = at("2024-01-15T12:00:00Z");
+        let (unknown, utc) = (
+            DatumTime::from_stored(noon, 0, None),
+            DatumTime::from_stored(noon, 0, Some("UTC")),
+        );
+        assert_ne!(unknown, utc);
+        assert_eq!(unknown.zoned.time_zone().iana_name(), None);
+        assert_eq!(utc.zoned.time_zone().iana_name(), Some("UTC"));
+        assert!(unknown.row.is_none() && utc.row.is_none());
     }
 
     /// v2's `{utc, o, tz}`: `o` is whole hours where it can be, and a
@@ -199,26 +331,19 @@ mod tests {
     }
 
     #[test]
-    fn refresh_offset_rejects_unknown_timezone() {
-        let mut t = DatumTime::from_utc_and_tz(at("2024-01-15T12:00:00Z"), "UTC").unwrap();
-        t.timezone = Some("Mars/Olympus_Mons".to_string());
-        assert!(t.refresh_offset().is_err());
+    fn a_move_in_a_zone_nothing_resolves_is_refused() {
+        let noon = at("2024-01-15T12:00:00Z");
+        let t = DatumTime::from_stored(noon, 0, Some("Mars/Olympus_Mons"));
+        assert!(t.at_utc(noon).is_err());
     }
 
     /// A zone-less time is not a claim about a zone, so there is nothing for
-    /// the offset to disagree with — and nothing to re-derive it from. The
-    /// offset survives `refresh_offset` untouched (da-vfbq).
+    /// the offset to disagree with, and a move keeps it (da-vfbq).
     #[test]
     fn absent_timezone_has_no_expected_offset() {
-        let mut t = DatumTime {
-            utc: at("2024-01-15T12:00:00Z"),
-            offset_minutes: 330, // UTC+05:30, zone unknown
-            timezone: None,
-            uncertainty: None,
-        };
+        let t = DatumTime::from_stored(at("2024-01-15T12:00:00Z"), 330, None);
         assert_eq!(t.expected_offset_minutes().unwrap(), None);
-        t.refresh_offset().unwrap();
-        assert_eq!(t.offset_minutes, 330);
-        assert_eq!(t.local_time().to_rfc3339(), "2024-01-15T17:30:00+05:30");
+        let moved = t.at_utc(at("2024-07-15T12:00:00Z")).unwrap();
+        assert_eq!(moved.local_time().to_rfc3339(), "2024-07-15T17:30:00+05:30");
     }
 }

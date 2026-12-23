@@ -100,7 +100,7 @@ fn listed(field: &str) -> String {
 /// `field`'s status now, what a spec's block says beside it: ignored,
 /// finished (da-udkd3) or tracked.
 fn status_now(db: &Db, field: &str) -> Result<&'static str> {
-    Ok(match db.state_at(field, DatumTime::now().utc)? {
+    Ok(match db.state_at(field, DatumTime::now().utc())? {
         Some(s) if is_ignored_state(&s) => "ignored",
         Some(s) if datum_core::shape::is_finished_state(&s) => "finished",
         _ => "tracked",
@@ -535,7 +535,7 @@ fn spec_set(args: SpecSetArgs, db: &Db) -> Result<()> {
         Some(track_entry(&spec.field, spec.verb, now, &client_id()?))
     } else if args.ignore
         && !db
-            .state_at(&spec.field, now.utc)?
+            .state_at(&spec.field, now.utc())?
             .is_some_and(|s| is_ignored_state(&s))
     {
         Some(super::track::ignored_entry(&spec.field, now, client_id()?))

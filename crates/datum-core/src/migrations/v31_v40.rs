@@ -999,7 +999,7 @@ pub(super) fn down_33_to_32_content_hash_v33(conn: &Connection) -> Result<()> {
             entry
                 .at
                 .as_ref()
-                .map(|t| t.utc.to_rfc3339())
+                .map(|t| t.utc().to_rfc3339())
                 .unwrap_or_default(),
             entry
                 .dur

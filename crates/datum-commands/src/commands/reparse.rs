@@ -158,12 +158,7 @@ fn replay_shape(entry: &Entry) -> Result<Option<ReparsedShape>> {
             Some(at) => at,
             None => (rows.iter().find_map(|r| r.at.clone()))
                 .or_else(|| entry.at.clone())
-                .or_else(|| {
-                    Some(DatumTime {
-                        utc: entry.create_time,
-                        ..DatumTime::now()
-                    })
-                }),
+                .or_else(|| DatumTime::now().at_utc(entry.create_time).ok()),
         };
         row.field = shape.field;
         row.state = shape.state;
@@ -250,22 +245,10 @@ fn replay_side(
             &lifted.end,
             entry.dur.as_ref().map(|d| &d.span),
         ) {
-            (Some(_), None, Some(DurSpan::Of(d))) => {
-                let mut s = DatumTime {
-                    utc: t.utc - *d,
-                    ..t.clone()
-                };
-                s.refresh_offset()?;
-                s
-            }
+            (Some(_), None, Some(DurSpan::Of(d))) => t.at_utc(t.utc() - *d)?,
             _ => t.clone(),
         },
-        None => {
-            let mut t = DatumTime::now();
-            t.utc = entry.create_time;
-            t.refresh_offset()?;
-            t
-        }
+        None => DatumTime::now().at_utc(entry.create_time)?,
     };
     // da-1ppce: a wall time a fall-back night repeats was answered when it
     // was logged, and the line does not say which: each key takes the
@@ -283,7 +266,7 @@ fn replay_side(
         let held = (entry.data.as_ref())
             .and_then(|d| d.pointer(&format!("/{}", key.replace('.', "/"))))
             .and_then(DatumTime::from_v2_json);
-        later.insert(key, held.is_some_and(|t| t.utc == readings.second));
+        later.insert(key, held.is_some_and(|t| t.utc() == readings.second));
     };
     let stated = (parsed.extra_data.as_ref())
         .and_then(|d| d.get("at"))
@@ -358,18 +341,20 @@ fn replay_side(
                 build_time_from_flags(&time, entry.create_time)
             };
             let second = read(true)?;
-            if Some(second.utc) == held {
+            if Some(second.utc()) == held {
                 Ok(second)
             } else {
                 read(false)
             }
         };
-        let end = entry.at.as_ref().map(|t| t.utc);
+        let end = entry.at.as_ref().map(|t| t.utc());
         let start = match entry.dur.as_ref().map(|d| &d.span) {
             Some(DurSpan::Of(d)) => end.map(|e| e - *d),
             _ => None,
         };
-        let secs = (at(e, end)?.utc - at(s, start)?.utc).num_seconds().max(0);
+        let secs = (at(e, end)?.utc() - at(s, start)?.utc())
+            .num_seconds()
+            .max(0);
         dur = Some(Dur::of(chrono::Duration::seconds(secs)));
     }
     if matches!(action, Action::Occur) && dur.is_none() {

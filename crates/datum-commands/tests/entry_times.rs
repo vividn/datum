@@ -42,7 +42,7 @@ fn the_time_flags_move_at_and_never_the_create_time() {
         (" -d 2026-04-01 -t 10:00", "2026-04-01T10:00:00Z"),
     ] {
         let e = logged(&format!("moment coffee -z UTC{flags}"));
-        assert_eq!(e.at.unwrap().utc, t(at), "at of{flags}");
+        assert_eq!(e.at.unwrap().utc(), t(at), "at of{flags}");
         assert_eq!(e.create_time, t(NOW), "create_time of{flags}");
         assert_eq!(e.modify_time, t(NOW), "modify_time of{flags}");
     }
@@ -52,9 +52,9 @@ fn the_time_flags_move_at_and_never_the_create_time() {
 fn a_period_a_day_and_a_record_are_created_now_too() {
     let _g = freeze_time(NOW);
     let period = logged("on nap 30m -z UTC -y -t 10:00");
-    assert_eq!(period.at.as_ref().unwrap().utc, t("2026-03-09T10:00:00Z"));
+    assert_eq!(period.at.as_ref().unwrap().utc(), t("2026-03-09T10:00:00Z"));
     let day = logged("moment trip -z UTC -y");
-    assert!(day.at.as_ref().unwrap().utc < t("2026-03-10T00:00:01Z"));
+    assert!(day.at.as_ref().unwrap().utc() < t("2026-03-10T00:00:01Z"));
     let record = logged("record book emma");
     assert!(record.at.is_none());
     for e in [period, day, record] {

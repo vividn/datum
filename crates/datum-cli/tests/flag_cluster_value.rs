@@ -8,7 +8,7 @@ use common::run_cli;
 use datum_core::test_util::{fresh_db, logged_entries};
 
 fn at_of(db: &datum_core::db::Db, field: &str) -> chrono::DateTime<chrono::Utc> {
-    logged_entries(db, field)[0].at.as_ref().unwrap().utc
+    logged_entries(db, field)[0].at.as_ref().unwrap().utc()
 }
 
 #[test]

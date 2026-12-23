@@ -282,12 +282,11 @@ mod tests {
         use serde_json::{json, Value as JsonValue};
 
         fn at(hour: u32) -> DatumTime {
-            DatumTime {
-                utc: Utc.with_ymd_and_hms(2026, 9, 15, hour, 30, 0).unwrap(),
-                offset_minutes: 0,
-                timezone: Some("UTC".to_string()),
-                uncertainty: None,
-            }
+            DatumTime::from_stored(
+                Utc.with_ymd_and_hms(2026, 9, 15, hour, 30, 0).unwrap(),
+                0,
+                Some("UTC"),
+            )
         }
 
         fn row(field: &str, verb: Verb, state: Option<JsonValue>) -> Entry {

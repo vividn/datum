@@ -71,7 +71,7 @@ pub fn render_occur_token(t: &DatumTime, precision: Option<&str>) -> String {
     if precision == Some(DATE_ONLY_PRECISION) {
         t.local_time().format("%Y-%m-%d").to_string()
     } else {
-        render_stamp(&t.utc)
+        render_stamp(&t.utc())
     }
 }
 

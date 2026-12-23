@@ -54,7 +54,7 @@ fn occur_creates_entry_with_time_start() {
     // the verb to Point regardless of state shape.
     assert_entry_matches!(entry, field: "field", verb: "point");
 
-    let ts = entry.at.as_ref().expect("occur sets at").utc;
+    let ts = entry.at.as_ref().expect("occur sets at").utc();
     assert!(
         ts >= before - Duration::seconds(1) && ts <= after + Duration::seconds(1),
         "time_start must be within the wall-clock window (before={before} ts={ts} after={after})",
@@ -96,7 +96,7 @@ fn date_and_time_flags_set_absolute_time() {
     let entry = &datum_core::test_util::logged_entries(&db, "event")[0];
     assert_entry_matches!(entry, field: "event", verb: "point");
 
-    let ts = entry.at.as_ref().unwrap().utc;
+    let ts = entry.at.as_ref().unwrap().utc();
     let expected_utc = Zone::host()
         .resolve(
             chrono::NaiveDate::from_ymd_opt(2021, 8, 23)
@@ -185,11 +185,12 @@ fn numeric_offset_flag_applies() {
         .unwrap()
         .and_utc();
     assert_eq!(
-        start.utc, expected_utc,
+        start.utc(),
+        expected_utc,
         "`-z +3`: 12:00 in UTC+3 = 09:00 UTC"
     );
-    assert_eq!(start.timezone, None, "a fixed offset names no zone");
-    assert_eq!(start.offset_minutes, 180, "UTC+3 offset in minutes");
+    assert_eq!(start.timezone(), None, "a fixed offset names no zone");
+    assert_eq!(start.offset_minutes(), 180, "UTC+3 offset in minutes");
 }
 
 /// da-kvosn: a half-hour offset, which no `Etc/GMT` name could carry, in
@@ -214,10 +215,10 @@ fn half_hour_offset_flag_applies() {
         .unwrap_or_else(|e| panic!("-z {spec}: {e:#}"));
         let entry = &datum_core::test_util::logged_entries(&db, "event")[0];
         let start = entry.at.as_ref().unwrap();
-        assert_eq!(start.offset_minutes, minutes, "-z {spec}");
-        assert_eq!(start.timezone, None, "-z {spec}");
+        assert_eq!(start.offset_minutes(), minutes, "-z {spec}");
+        assert_eq!(start.timezone(), None, "-z {spec}");
         assert_eq!(
-            start.utc.format("%H:%M").to_string(),
+            start.utc().format("%H:%M").to_string(),
             format!("{hour:02}:30"),
             "-z {spec}"
         );
@@ -247,12 +248,12 @@ fn an_offset_in_t_sets_the_zone_unless_z_names_one() {
         let entry = &datum_core::test_util::logged_entries(&db, "event")[0];
         let start = entry.at.as_ref().unwrap();
         assert_eq!(
-            start.utc.to_rfc3339(),
+            start.utc().to_rfc3339(),
             "2024-06-18T17:42:00+00:00",
             "-z {z:?}"
         );
-        assert_eq!(start.offset_minutes, minutes, "-z {z:?}");
-        assert_eq!(start.timezone.as_deref(), tz, "-z {z:?}");
+        assert_eq!(start.offset_minutes(), minutes, "-z {z:?}");
+        assert_eq!(start.timezone(), tz, "-z {z:?}");
         assert_eq!(
             start.expected_offset_minutes().unwrap().unwrap_or(minutes),
             minutes
@@ -290,11 +291,12 @@ fn iana_timezone_flag_applies() {
         .unwrap()
         .and_utc();
     assert_eq!(
-        start.utc, expected_utc,
+        start.utc(),
+        expected_utc,
         "12:00 CET (winter, UTC+1) = 11:00 UTC"
     );
-    assert_eq!(start.timezone.as_deref(), Some("Europe/Berlin"));
-    assert_eq!(start.offset_minutes, 60, "CET winter offset");
+    assert_eq!(start.timezone(), Some("Europe/Berlin"));
+    assert_eq!(start.offset_minutes(), 60, "CET winter offset");
 }
 
 /// da-a32ze: a zone name is read in any case and stored in its one
@@ -316,7 +318,7 @@ fn a_zone_typed_in_any_case_is_stored_canonically() {
         let zones = |db| {
             datum_core::test_util::logged_entries(db, "event")
                 .iter()
-                .map(|e| e.at.as_ref().unwrap().timezone.clone())
+                .map(|e| e.at.as_ref().unwrap().timezone().map(str::to_string))
                 .collect::<Vec<_>>()
         };
         assert_eq!(
@@ -357,8 +359,8 @@ fn flag_reads_the_timezone_flag_as_occur_does() {
             e.at.unwrap()
         };
         let (occur, flag) = (at("o"), at("f"));
-        assert_eq!(flag.utc, occur.utc, "-z {zone}");
-        assert_eq!(flag.timezone.as_deref(), Some(zone));
+        assert_eq!(flag.utc(), occur.utc(), "-z {zone}");
+        assert_eq!(flag.timezone(), Some(zone));
     }
 
     let err = run_cli(&["flag", "f", "-z", "Nowhere/Land"], &fresh_db()).unwrap_err();
@@ -457,7 +459,7 @@ fn stacked_negative_offsets_subtract_correctly() {
 
     let entries = datum_core::test_util::logged_entries(&db, "event");
     assert_eq!(entries.len(), 1);
-    let ts2 = entries[0].at.as_ref().unwrap().utc;
+    let ts2 = entries[0].at.as_ref().unwrap().utc();
     let lo2 = before2 - Duration::minutes(20) - Duration::seconds(2);
     let hi2 = after2 - Duration::minutes(20) + Duration::seconds(2);
     assert!(
@@ -486,7 +488,7 @@ fn full_day_writes_uncertainty_and_strips_clock() {
     run_cli(&["occur", "today_full", "-D"], &db).expect("occur -D");
     let after = datum_parse::DatumTime::now().local_time().date_naive();
     let e = &datum_core::test_util::logged_entries(&db, "today_full")[0];
-    let local = e.at.as_ref().unwrap().utc.with_timezone(&Local);
+    let local = e.at.as_ref().unwrap().utc().with_timezone(&Local);
     assert_eq!(
         e.at_uncertainty(),
         Some("P1D"),
@@ -506,7 +508,7 @@ fn full_day_writes_uncertainty_and_strips_clock() {
     // -d -1 (no time, no quick) → P1D, yesterday 00:00 local.
     run_cli(&["occur", "yest_full", "-d", "-1"], &db).expect("occur -d -1");
     let e = &datum_core::test_util::logged_entries(&db, "yest_full")[0];
-    let local = e.at.as_ref().unwrap().utc.with_timezone(&Local);
+    let local = e.at.as_ref().unwrap().utc().with_timezone(&Local);
     assert_eq!(
         e.at_uncertainty(),
         Some("P1D"),
@@ -518,7 +520,7 @@ fn full_day_writes_uncertainty_and_strips_clock() {
     run_cli(&["occur", "yest_clock", "-d", "-1", "-t", "14:00"], &db)
         .expect("occur -d -1 -t 14:00");
     let e = &datum_core::test_util::logged_entries(&db, "yest_clock")[0];
-    let local = e.at.as_ref().unwrap().utc.with_timezone(&Local);
+    let local = e.at.as_ref().unwrap().utc().with_timezone(&Local);
     assert!(
         e.at_uncertainty().is_none(),
         "explicit -t states no uncertainty (NULL)",
@@ -529,7 +531,7 @@ fn full_day_writes_uncertainty_and_strips_clock() {
     run_cli(&["occur", "full_overrides_clock", "-D", "-t", "14:00"], &db)
         .expect("occur -D -t 14:00");
     let e = &datum_core::test_util::logged_entries(&db, "full_overrides_clock")[0];
-    let local = e.at.as_ref().unwrap().utc.with_timezone(&Local);
+    let local = e.at.as_ref().unwrap().utc().with_timezone(&Local);
     assert_eq!(
         e.at_uncertainty(),
         Some("P1D"),
@@ -599,7 +601,10 @@ fn full_day_slugs_on_bare_date() {
         e.slug.as_str(),
         format!(
             "timed_slug:{}",
-            e.at.as_ref().unwrap().utc.format("%Y-%m-%dT%H:%M:%S%.3fZ")
+            e.at.as_ref()
+                .unwrap()
+                .utc()
+                .format("%Y-%m-%dT%H:%M:%S%.3fZ")
         ),
     );
 }
@@ -627,7 +632,7 @@ fn full_day_flag_accepted() {
     let local_date =
         e.at.as_ref()
             .unwrap()
-            .utc
+            .utc()
             .with_timezone(&chrono::Local)
             .date_naive();
     assert_eq!(
@@ -976,8 +981,8 @@ fn flag_and_tail_compose_their_time_flags_as_occur_does() {
         &["-q", "-d", "2010-09-01", "-y", "-t", "0915"],
     ] {
         let (occur, flag, tail) = all(flags);
-        assert_eq!(flag.utc, occur.utc, "flag {flags:?}");
-        assert_eq!(tail.end_utc, Some(occur.utc), "tail {flags:?}");
+        assert_eq!(flag.utc(), occur.utc(), "flag {flags:?}");
+        assert_eq!(tail.end_utc, Some(occur.utc()), "tail {flags:?}");
     }
 
     for flags in [&["-y", "-d", "2026-10-05"][..], &["-d", "2026-10-05", "-y"]] {

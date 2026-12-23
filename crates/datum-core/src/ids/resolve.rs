@@ -107,7 +107,7 @@ fn nth_order(future: bool, now: usize) -> String {
 /// Now, by the clock a test may freeze, spelled as the `at` and
 /// `create_time` columns are, so the two compare as text.
 fn now() -> String {
-    crate::time::DatumTime::now().utc.to_rfc3339()
+    crate::time::DatumTime::now().utc().to_rfc3339()
 }
 
 /// Resolve a quickId pattern to zero or more live entries.

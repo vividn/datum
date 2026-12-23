@@ -20,7 +20,7 @@ use datum_parse::time::{DatumTime, TimeCtx, Zone};
 fn zone_of(a: &TimeArgs, reference: &DatumTime) -> datum_parse::Result<(Zone, Option<String>)> {
     let name = match a.timezone.as_deref() {
         Some(spec) => Some(resolve_timezone(spec)?),
-        None => reference.timezone.clone(),
+        None => reference.timezone().map(str::to_string),
     };
     Ok((Zone::named(name.as_deref().unwrap())?, name))
 }
@@ -28,9 +28,9 @@ fn zone_of(a: &TimeArgs, reference: &DatumTime) -> datum_parse::Result<(Zone, Op
 /// What log stores for these flags, with the reference as its clock.
 fn as_log_builds(a: &TimeArgs, reference: &DatumTime) -> datum_parse::Result<DatumTime> {
     let (zone, name) = zone_of(a, reference)?;
-    let ctx = TimeCtx::at(zone.local_naive(reference.utc));
+    let ctx = TimeCtx::at(zone.local_naive(reference.utc()));
     Ok(a.builder(ctx)?
-        .build_with_uncertainty_at(reference.utc, zone, name))
+        .build_with_uncertainty_at(reference.utc(), zone, name))
 }
 
 /// Where `TimeArgs::build` and log's build differ on one input, if they do.
@@ -47,15 +47,18 @@ fn disagreement(a: &TimeArgs, reference: &DatumTime) -> Option<String> {
             // offset may be it (da-kvosn).
             let zone = Zone::of(t).unwrap();
             let (at, uncertainty) = if built.only_date {
-                let midnight = zone.local_naive(t.utc).date().and_time(Default::default());
+                let midnight = zone
+                    .local_naive(t.utc())
+                    .date()
+                    .and_time(Default::default());
                 (zone.resolve(midnight).for_boundary(), Some("P1D".into()))
             } else {
-                (t.utc, built.uncertainty.as_ref().and_then(|u| u.to_iso()))
+                (t.utc(), built.uncertainty.as_ref().and_then(|u| u.to_iso()))
             };
-            at == logged.utc
+            at == logged.utc()
                 && uncertainty == logged.uncertainty
-                && t.timezone == logged.timezone
-                && (built.only_date || t.offset_minutes == logged.offset_minutes)
+                && t.timezone() == logged.timezone()
+                && (built.only_date || t.offset_minutes() == logged.offset_minutes())
         }
         _ => false,
     };
@@ -306,19 +309,16 @@ fn what_each_disagreement_was_decided_as() {
         ..TimeArgs::default()
     };
     let built = there_and_back.build(&reference).unwrap();
-    assert_eq!(built.time.unwrap().utc, reference.utc);
+    assert_eq!(built.time.unwrap().utc(), reference.utc());
 
     // A reference with an offset and no zone name builds in that offset,
     // as it did.
-    let nameless = DatumTime {
-        timezone: None,
-        ..reference.clone()
-    };
+    let nameless = DatumTime::from_stored(reference.utc(), reference.offset_minutes(), None);
     let mut clock = TimeArgs::default();
     clock.push_time("10:15");
     let built = clock.build(&nameless).unwrap().time.unwrap();
     assert_eq!(built.local_time().to_rfc3339(), "2026-10-25T10:15:00+01:00");
-    assert_eq!(built.timezone, None);
+    assert_eq!(built.timezone(), None);
 
     // `-q` is ±2.5 minutes wide. TimeArgs said it was exact.
     let quick = TimeArgs {

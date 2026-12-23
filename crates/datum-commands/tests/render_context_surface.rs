@@ -20,12 +20,7 @@ use serde_json::json;
 fn t(secs: i64) -> DatumTime {
     use chrono::{TimeZone, Utc};
     let base = Utc.with_ymd_and_hms(2026, 4, 22, 9, 0, 0).unwrap();
-    DatumTime {
-        utc: base + chrono::Duration::seconds(secs),
-        offset_minutes: 0,
-        timezone: Some("UTC".to_string()),
-        uncertainty: None,
-    }
+    DatumTime::from_stored(base + chrono::Duration::seconds(secs), 0, Some("UTC"))
 }
 
 /// Action and Table surfaces must agree on lead / trail / ongoing /

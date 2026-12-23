@@ -154,7 +154,7 @@ pub(crate) fn at_ms(entry: &Entry) -> i64 {
 }
 
 pub(crate) fn at_ms_opt(entry: &Entry) -> Option<i64> {
-    entry.at.as_ref().map(|t| t.utc.timestamp_millis())
+    entry.at.as_ref().map(|t| t.utc().timestamp_millis())
 }
 
 /// Parse `entry.dur` as seconds. Returns `None` for a missing or unparseable
@@ -238,7 +238,7 @@ pub(crate) fn render_field_visuals(
         let Some(occur_dt) = entry.at.as_ref() else {
             continue;
         };
-        let occur_ms = occur_dt.utc.timestamp_millis();
+        let occur_ms = occur_dt.utc().timestamp_millis();
 
         let verb = canonical_verb(entry);
         // Primary visual dispatch flows from the shape table; verb-specific
@@ -277,7 +277,7 @@ pub(crate) fn render_field_visuals(
                     // says, and a dot where it does not (da-xo58u). An
                     // occur is a dot.
                     let moment = entry.state.is_some()
-                        && !is_inactive_state(rows.at(occur_dt.utc, None).as_ref());
+                        && !is_inactive_state(rows.at(occur_dt.utc(), None).as_ref());
                     points.push(dot_of(entry, occur_ms, field, spec, moment));
                 }
             }

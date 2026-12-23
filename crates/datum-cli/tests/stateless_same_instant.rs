@@ -71,7 +71,7 @@ fn two_transactions_on_one_day_both_land() {
     let entries = datum_core::test_util::logged_entries(&db, "tx");
     let times: Vec<String> = entries
         .iter()
-        .map(|e| e.at.as_ref().unwrap().utc.to_rfc3339())
+        .map(|e| e.at.as_ref().unwrap().utc().to_rfc3339())
         .collect();
     assert_eq!(times[0], times[1], "both sit at the same instant");
     assert!(

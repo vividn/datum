@@ -281,7 +281,10 @@ impl Entry {
 
         let hid = new_hid();
 
-        let occur_str = at.as_ref().map(|t| t.utc.to_rfc3339()).unwrap_or_default();
+        let occur_str = at
+            .as_ref()
+            .map(|t| t.utc().to_rfc3339())
+            .unwrap_or_default();
         let dur_str = dur.as_ref().map(Dur::to_storage_string).unwrap_or_default();
         let data_str = data.as_ref().map(|v| v.to_string()).unwrap_or_default();
         let state_str = state.as_ref().map(|v| v.to_string()).unwrap_or_default();
@@ -353,7 +356,7 @@ impl Entry {
     ) -> Self {
         let dur = match (start_time.as_ref(), end_time.as_ref()) {
             (Some(s), Some(e)) => {
-                let secs = (e.utc - s.utc).num_seconds().max(0);
+                let secs = (e.utc() - s.utc()).num_seconds().max(0);
                 Some(Dur::of(chrono::Duration::seconds(secs)))
             }
             _ => None,
@@ -464,7 +467,7 @@ impl Entry {
     pub fn computed_start_utc(&self) -> Option<DateTime<Utc>> {
         let occur = self.at.as_ref()?;
         let secs = self.dur.as_ref()?.as_seconds()?;
-        Some(occur.utc - chrono::Duration::seconds(secs))
+        Some(occur.utc() - chrono::Duration::seconds(secs))
     }
 
     /// The instant this row's influence begins: [`Self::computed_start_utc`]
@@ -475,7 +478,7 @@ impl Entry {
     pub fn leading_edge_utc(&self) -> Option<DateTime<Utc>> {
         let occur = self.at.as_ref()?;
         let secs = self.dur.as_ref().and_then(|d| d.as_seconds()).unwrap_or(0);
-        Some(occur.utc - chrono::Duration::seconds(secs))
+        Some(occur.utc() - chrono::Duration::seconds(secs))
     }
 
     /// Leading-edge timestamp derived from `at - dur`. `None`
@@ -484,14 +487,9 @@ impl Entry {
     pub fn computed_start_time(&self) -> Option<DatumTime> {
         let occur = self.at.as_ref()?;
         let secs = self.dur.as_ref()?.as_seconds()?;
-        let mut e = occur.clone();
-        e.utc -= chrono::Duration::seconds(secs);
-        // The `utc` shift desyncs `offset_minutes` (see the DatumTime
-        // doc-comment); re-derive it so a start that crosses a DST
-        // boundary renders the correct wall-clock instead of the end's
-        // stale offset. Render-only path — drop to None on unknown-tz.
-        e.refresh_offset().ok()?;
-        Some(e)
+        // The offset at the start, which a DST change can part from the end's.
+        // Render-only path — drop to None on unknown-tz.
+        (occur.at_utc(occur.utc() - chrono::Duration::seconds(secs))).ok()
     }
 
     /// Coarse shape classifier derived from `dur`. Replaces the v=19
@@ -526,7 +524,7 @@ impl Entry {
         let occur_str = self
             .at
             .as_ref()
-            .map(|t| t.utc.to_rfc3339())
+            .map(|t| t.utc().to_rfc3339())
             .unwrap_or_default();
         let dur_str = self
             .dur

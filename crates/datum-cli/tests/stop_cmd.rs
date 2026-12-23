@@ -47,7 +47,7 @@ fn stop_records_false_state_at_time_start() {
     );
 
     // State compiles to `false` at time_start.
-    let state = db.get_active_state("dance", ts.utc).unwrap();
+    let state = db.get_active_state("dance", ts.utc()).unwrap();
     assert_eq!(state, json!(false));
 }
 
@@ -82,7 +82,7 @@ fn stop_last_state_captures_prior_switch_state() {
     );
 
     // After the stop, the active state is false.
-    let ts = stop.at.as_ref().unwrap().utc;
+    let ts = stop.at.as_ref().unwrap().utc();
     let after = db
         .get_active_state("activity", ts + chrono::Duration::seconds(1))
         .unwrap();
@@ -124,11 +124,11 @@ fn stop_dur_produces_closed_block_ending_at_occur() {
         .at
         .as_ref()
         .expect("stop anchors at at the entry's time")
-        .utc;
+        .utc();
     let ts = stop
         .computed_start_time()
         .expect("stop derives the start from the duration")
-        .utc;
+        .utc();
     assert_eq!(
         (te - ts).num_seconds(),
         5 * 60,

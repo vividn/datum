@@ -1565,7 +1565,7 @@ pub(super) fn blockers(conn: &Connection, e: &Entry) -> Result<Vec<Entry>> {
                    AND state IS NOT NULL AND hid != ?3",
             )?
             .query_map(
-                params![e.field, occur.utc.to_rfc3339(), e.hid],
+                params![e.field, occur.utc().to_rfc3339(), e.hid],
                 row_to_entry,
             )?
             .collect::<rusqlite::Result<_>>()?;

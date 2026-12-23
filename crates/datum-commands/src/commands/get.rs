@@ -276,7 +276,7 @@ fn read(entry: &datum_core::entry::Entry, name: &str, at: &str) -> Result<serde_
     let mut row = serde_json::to_value(entry)?;
     row["raw_input"] = serde_json::json!(entry.raw_input);
     match &entry.at {
-        Some(t) => row["at"] = serde_json::json!(t.utc),
+        Some(t) => row["at"] = serde_json::json!(t.utc()),
         None => {
             row.as_object_mut().map(|r| r.remove("at"));
         }
@@ -312,7 +312,7 @@ fn search(field: &str, args: GetArgs, db: &Db) -> Result<()> {
         candidates.extend(db.entries_for_field(field, None)?);
     }
     if fields.len() > 1 {
-        candidates.sort_by_key(|e| std::cmp::Reverse(e.at.as_ref().map(|t| t.utc)));
+        candidates.sort_by_key(|e| std::cmp::Reverse(e.at.as_ref().map(|t| t.utc())));
     }
     let entries = super::get_search::filter(candidates, &args.matchers);
 
@@ -363,12 +363,7 @@ mod tests {
     fn entry_at(field: &str, secs: i64) -> Entry {
         let base: chrono::DateTime<chrono::Utc> = "2024-01-01T00:00:00Z".parse().unwrap();
         let utc = base + chrono::Duration::seconds(secs);
-        let t = DatumTime {
-            utc,
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        };
+        let t = DatumTime::from_stored(utc, 0, Some("UTC"));
         Entry::new_legacy(
             field,
             Verb::Point,

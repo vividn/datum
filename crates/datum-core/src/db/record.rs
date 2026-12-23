@@ -153,7 +153,7 @@ fn key_before_sql() -> String {
 /// transaction that writes it.
 pub fn key_before(conn: &Connection, e: &Entry, key: &str) -> Result<Option<JsonValue>> {
     // Compared as text: `to_rfc3339` is how both columns are written (`try_insert`).
-    let at = e.at.as_ref().map_or(e.create_time, |t| t.utc);
+    let at = e.at.as_ref().map_or(e.create_time, |t| t.utc());
     let rows = rows(
         conn,
         &key_before_sql(),
@@ -295,12 +295,7 @@ mod tests {
     /// An occur of `issue` `minutes` past an hour, holding `data`.
     fn log(db: &Db, minutes: i64, data: JsonValue) -> Entry {
         let utc = Utc.with_ymd_and_hms(2026, 10, 26, 9, 0, 0).unwrap() + Duration::minutes(minutes);
-        let time = DatumTime {
-            utc,
-            offset_minutes: 0,
-            timezone: Some("UTC".into()),
-            uncertainty: None,
-        };
+        let time = DatumTime::from_stored(utc, 0, Some("UTC"));
         let e = Entry::new(
             "issue",
             Verb::Point,

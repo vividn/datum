@@ -301,7 +301,7 @@ pub fn compute_pooled(args: &StatsArgs, db: &Db) -> Result<AllFieldsStats> {
     }
     let (union_seconds, sets) = stretches(&spans);
     let from = all.earliest.map(|first| start.unwrap_or(first.to_utc()));
-    let span = from.map(|from| (end.min(DatumTime::now().utc) - from).num_seconds());
+    let span = from.map(|from| (end.min(DatumTime::now().utc()) - from).num_seconds());
     all.pooled = Some(Pooled {
         fields: args.pool.clone(),
         count: all.total_count,
@@ -497,7 +497,7 @@ pub fn compute_stats(args: &StatsArgs, db: &Db) -> Result<StatsResult> {
     // The periods reach back a year and a day at most: YTD's 1 January.
     let (start, end, zones) = resolve_window(args, db, Duration::days(367))?;
     // Every period is read as of the window's end, in the window's zones.
-    let anchor = end.min(DatumTime::now().utc + TICK);
+    let anchor = end.min(DatumTime::now().utc() + TICK);
     let periods = named_periods(anchor, resolve_week_start()?, &zones)?;
     // The periods line is one read of the year it reaches back, whatever the
     // window: a year of rows costs less than nine windows' cached days and
@@ -619,7 +619,7 @@ fn load_timeline(
             Some(TimelineRow {
                 state: label(e.state.as_ref()),
                 class: classify(e.state.as_ref()),
-                occur: e.at.as_ref()?.utc,
+                occur: e.at.as_ref()?.utc(),
                 local: e.at.as_ref()?.local_time(),
                 client: e.client_id.clone(),
             })
@@ -708,7 +708,7 @@ fn state_spans(
     };
     // The last span runs to the next change, or to `now` when there is
     // none: past `now`, the next change can be any later one.
-    let until = match until > DatumTime::now().utc + TICK {
+    let until = match until > DatumTime::now().utc() + TICK {
         true => DateTime::<Utc>::from_timestamp(253_402_300_799, 0).expect("9999-12-31"),
         false => until,
     };
@@ -751,7 +751,7 @@ impl Tally {
     /// Add `timeline` over `[start, end)`, which follows whatever was added
     /// before it.
     fn add(&mut self, timeline: &Timeline, start: Option<DateTime<Utc>>, end: DateTime<Utc>) {
-        let now = DatumTime::now().utc;
+        let now = DatumTime::now().utc();
         // Each state holds until the next change, the last until `now`.
         for (i, span) in timeline.spans.iter().enumerate() {
             let Some(state) = &span.state else { continue };
@@ -785,7 +785,7 @@ impl Tally {
         end: DateTime<Utc>,
     ) -> StatsResult {
         let field = field.to_string();
-        let now = DatumTime::now().utc;
+        let now = DatumTime::now().utc();
         let Tally {
             dur: mut dur_by_state,
             count: count_by_state,
@@ -911,7 +911,7 @@ impl Timeline {
         start: Option<DateTime<Utc>>,
         end: DateTime<Utc>,
     ) -> Vec<(i64, i64)> {
-        let now = DatumTime::now().utc;
+        let now = DatumTime::now().utc();
         let mut tally = Tally::default();
         tally.add(self, start, end);
         (self.spans.iter().enumerate())
@@ -1120,7 +1120,7 @@ fn resolve_window(
     db: &Db,
     reach: Duration,
 ) -> Result<(Option<DateTime<Utc>>, DateTime<Utc>, ZoneTimeline)> {
-    let now = DatumTime::now().utc;
+    let now = DatumTime::now().utc();
     let order = window_order(args);
     refuse_two_starts(args, &order)?;
 
@@ -1290,10 +1290,10 @@ fn flag_ends(
             let only_date = builder.is_only_date();
             let at = builder.build_at(now, flags.clone(), None);
             if only_date {
-                let (s, e) = day_window(flags.local_naive(at.utc).date(), zones)?;
+                let (s, e) = day_window(flags.local_naive(at.utc()).date(), zones)?;
                 (Some(Some(s)), Some(e))
             } else {
-                (Some(Some(at.utc)), None)
+                (Some(Some(at.utc())), None)
             }
         }
     })
@@ -1359,7 +1359,7 @@ fn last_clock_hint(
         return Ok(String::new());
     };
     builder.time_direction = Some(Direction::Past);
-    if builder.build_at(now, zone.clone(), None).utc >= end {
+    if builder.build_at(now, zone.clone(), None).utc() >= end {
         return Ok(String::new());
     }
     let clock = clock.format("%H:%M");
@@ -2448,12 +2448,7 @@ mod tests {
         use std::sync::Arc;
 
         let base = utc("2026-01-01T00:00:00Z");
-        let at = |min: i64| DatumTime {
-            utc: base + Duration::minutes(min),
-            offset_minutes: 0,
-            timezone: Some("UTC".into()),
-            uncertainty: None,
-        };
+        let at = |min: i64| DatumTime::from_stored(base + Duration::minutes(min), 0, Some("UTC"));
         let now = 1000;
         install(Arc::new(MockClock::new(at(now))));
         // (verb, state, occur minute, dur minutes, following_state)
@@ -2585,8 +2580,8 @@ mod tests {
                     for until in [
                         from + secs(30),
                         from + secs(400),
-                        at(now).utc,
-                        at(now + 1440).utc,
+                        at(now).utc(),
+                        at(now + 1440).utc(),
                     ] {
                         if until <= from {
                             continue;
@@ -2614,14 +2609,14 @@ mod tests {
             .iter()
             .map(|s| (s.from, s.state.as_deref()))
             .collect();
-        assert!(spans.contains(&(at(200).utc, None)), "{spans:?}");
+        assert!(spans.contains(&(at(200).utc(), None)), "{spans:?}");
         // PR #369 review: a window inside a Null decided BEFORE it, with no
         // row of its own. The deciding row is still read (the look-back),
         // so the whole history answers there.
-        let (from, until) = (at(450).utc, at(480).utc);
+        let (from, until) = (at(450).utc(), at(480).utc());
         let roll = |from| {
             let t = load_timeline("null-switch", &db, from, until).unwrap();
-            rollup("null-switch", None, &args, &t, Some(at(450).utc), until)
+            rollup("null-switch", None, &args, &t, Some(at(450).utc()), until)
         };
         assert_eq!(roll(Some(from)), roll(None), "null-switch inside its null");
         uninstall();

@@ -296,12 +296,11 @@ mod tests {
     use serde_json::json;
 
     fn at(hm: &str) -> DatumTime {
-        DatumTime {
-            utc: format!("2024-01-01T{hm}:00Z").parse().unwrap(),
-            offset_minutes: 0,
-            timezone: Some("UTC".to_string()),
-            uncertainty: None,
-        }
+        DatumTime::from_stored(
+            format!("2024-01-01T{hm}:00Z").parse().unwrap(),
+            0,
+            Some("UTC"),
+        )
     }
 
     fn coffee(data: serde_json::Value) -> Entry {

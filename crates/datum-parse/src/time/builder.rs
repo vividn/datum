@@ -196,7 +196,7 @@ impl TimeBuilder {
     /// [`build`]: Self::build
     #[cfg(feature = "native")]
     pub fn build_with_uncertainty(self) -> DatumTime {
-        self.build_with_uncertainty_now(crate::time::clock::now().utc)
+        self.build_with_uncertainty_now(crate::time::clock::now().utc())
     }
 
     /// [`build_with_uncertainty`] against an explicit wall clock, in the
@@ -261,7 +261,7 @@ impl TimeBuilder {
 
     #[cfg(feature = "native")]
     pub fn build(self) -> DatumTime {
-        self.build_now(crate::time::clock::now().utc)
+        self.build_now(crate::time::clock::now().utc())
     }
 
     /// [`build`](Self::build) against an explicit wall clock, in the host's
@@ -383,19 +383,20 @@ impl TimeBuilder {
         let day = self.date_override.unwrap_or(wall.date()) - Duration::days(self.days_back);
         let utc = read(day.and_time(wall.time()), utc);
 
-        DatumTime {
+        // A fixed offset is not a zone: the offset is all there is, and a
+        // name beside it (`UTC+2`) would only say it twice (da-kvosn).
+        DatumTime::from_stored(
             utc,
-            offset_minutes: zone.offset_at(utc).local_minus_utc() / 60,
-            // A fixed offset is not a zone: the offset is all there is, and a
-            // name beside it (`UTC+2`) would only say it twice (da-kvosn).
-            timezone: timezone_name.filter(|_| matches!(zone, Zone::Iana(_))),
-            uncertainty: None,
-        }
+            zone.offset_at(utc).local_minus_utc() / 60,
+            timezone_name
+                .as_deref()
+                .filter(|_| matches!(zone, Zone::Iana(_))),
+        )
     }
 }
 
 /// Rewind a built `DatumTime` to 00:00:00 of the same calendar day in its
-/// own zone. Preserves the IANA name and refreshes `offset_minutes`, because
+/// own zone. Preserves the IANA name and takes the offset there, because
 /// midnight may sit on the far side of a DST transition from the original
 /// time.
 ///
@@ -411,17 +412,17 @@ fn strip_to_start_of_day(dt: DatumTime) -> DatumTime {
     let zone = Zone::of(&dt)
         .expect("strip_to_start_of_day: DatumTime.timezone must be a validated IANA name");
     let midnight = zone
-        .local_naive(dt.utc)
+        .local_naive(dt.utc())
         .date()
         .and_hms_opt(0, 0, 0)
         .expect("00:00:00 is always a valid time");
     let utc = zone.resolve(midnight).for_boundary();
-    DatumTime {
+    DatumTime::from_stored(
         utc,
-        offset_minutes: zone.offset_at(utc).local_minus_utc() / 60,
-        timezone: dt.timezone,
-        uncertainty: dt.uncertainty,
-    }
+        zone.offset_at(utc).local_minus_utc() / 60,
+        dt.timezone(),
+    )
+    .with_uncertainty(dt.uncertainty)
 }
 
 #[cfg(all(test, feature = "native"))]
@@ -446,8 +447,8 @@ mod tests {
     fn a_nameless_zone_keeps_its_offset_and_claims_no_name() {
         let zone = Zone::Fixed(FixedOffset::east_opt(2 * 3600).unwrap());
         let dt = TimeBuilder::now().build_at(utc_now(), zone, None);
-        assert_eq!(dt.timezone, None);
-        assert_eq!(dt.offset_minutes, 120);
+        assert_eq!(dt.timezone(), None);
+        assert_eq!(dt.offset_minutes(), 120);
     }
 
     /// `with_full_day(true)` collapses the base instant to midnight in the
@@ -462,9 +463,11 @@ mod tests {
 
         let dt = b.build_with_uncertainty();
         assert_eq!(dt.uncertainty, p1d());
-        let local = Zone::named("America/Chicago").unwrap().local_naive(dt.utc);
+        let local = Zone::named("America/Chicago")
+            .unwrap()
+            .local_naive(dt.utc());
         assert_eq!(local.time(), NaiveTime::from_hms_opt(0, 0, 0).unwrap());
-        assert_eq!(dt.timezone.as_deref(), Some("America/Chicago"));
+        assert_eq!(dt.timezone(), Some("America/Chicago"));
     }
 
     /// An absolute `-d` with no `-t`/`-q` is a date-only event.
@@ -480,7 +483,9 @@ mod tests {
             });
         let dt = b.build_with_uncertainty();
         assert_eq!(dt.uncertainty, p1d());
-        let local = Zone::named("America/Chicago").unwrap().local_naive(dt.utc);
+        let local = Zone::named("America/Chicago")
+            .unwrap()
+            .local_naive(dt.utc());
         assert_eq!(local.time(), NaiveTime::from_hms_opt(0, 0, 0).unwrap());
         assert_eq!(local.date(), NaiveDate::from_ymd_opt(2024, 3, 16).unwrap());
     }
@@ -496,7 +501,9 @@ mod tests {
 
         let dt = b.build_with_uncertainty();
         assert_eq!(dt.uncertainty, p1d());
-        let local = Zone::named("America/Chicago").unwrap().local_naive(dt.utc);
+        let local = Zone::named("America/Chicago")
+            .unwrap()
+            .local_naive(dt.utc());
         assert_eq!(local.time(), NaiveTime::from_hms_opt(0, 0, 0).unwrap());
     }
 
@@ -525,7 +532,9 @@ mod tests {
 
         let dt = b.build_with_uncertainty();
         assert_eq!(dt.uncertainty, p1d());
-        let local = Zone::named("America/Chicago").unwrap().local_naive(dt.utc);
+        let local = Zone::named("America/Chicago")
+            .unwrap()
+            .local_naive(dt.utc());
         assert_eq!(local.time(), NaiveTime::from_hms_opt(0, 0, 0).unwrap());
         assert_eq!(local.date(), NaiveDate::from_ymd_opt(2024, 3, 16).unwrap());
     }
@@ -555,16 +564,16 @@ mod tests {
             });
         let dt = b.build();
         // Earlier of the two 01:30s is EDT (−04:00) → 05:30 UTC.
-        assert_eq!(dt.offset_minutes, -240);
+        assert_eq!(dt.offset_minutes(), -240);
         assert_eq!(
-            dt.utc,
+            dt.utc(),
             NaiveDate::from_ymd_opt(2024, 11, 3)
                 .unwrap()
                 .and_hms_opt(5, 30, 0)
                 .unwrap()
                 .and_utc()
         );
-        assert_eq!(dt.timezone.as_deref(), Some("America/New_York"));
+        assert_eq!(dt.timezone(), Some("America/New_York"));
     }
 
     /// `later` reads the same repeated 01:30 as its second instant (EST,
@@ -592,16 +601,16 @@ mod tests {
             direction: None,
         });
         let dt = b.build();
-        assert_eq!(dt.offset_minutes, -300);
+        assert_eq!(dt.offset_minutes(), -300);
         assert_eq!(
-            dt.utc,
+            dt.utc(),
             NaiveDate::from_ymd_opt(2024, 11, 3)
                 .unwrap()
                 .and_hms_opt(6, 30, 0)
                 .unwrap()
                 .and_utc()
         );
-        assert_eq!(dt.timezone.as_deref(), Some("America/New_York"));
+        assert_eq!(dt.timezone(), Some("America/New_York"));
     }
 
     /// Same fall-back hour, but with no `-z` so the build runs the
@@ -629,16 +638,16 @@ mod tests {
             direction: None,
         });
         let dt = b.build();
-        assert_eq!(dt.offset_minutes, -240);
+        assert_eq!(dt.offset_minutes(), -240);
         assert_eq!(
-            dt.utc,
+            dt.utc(),
             NaiveDate::from_ymd_opt(2024, 11, 3)
                 .unwrap()
                 .and_hms_opt(5, 30, 0)
                 .unwrap()
                 .and_utc()
         );
-        assert_eq!(dt.timezone.as_deref(), Some("America/New_York"));
+        assert_eq!(dt.timezone(), Some("America/New_York"));
     }
 
     /// `-d` paired with `-t` is NOT a date-only event — the explicit time
@@ -666,7 +675,9 @@ mod tests {
         // Exact is rendered as absent: `None` on the field, NULL in the
         // column (see `Uncertainty::to_iso`).
         assert_eq!(dt.uncertainty, None);
-        let local = Zone::named("America/Chicago").unwrap().local_naive(dt.utc);
+        let local = Zone::named("America/Chicago")
+            .unwrap()
+            .local_naive(dt.utc());
         assert_eq!(local.time(), NaiveTime::from_hms_opt(14, 37, 0).unwrap());
     }
 
@@ -698,7 +709,7 @@ mod tests {
             });
         let dt = b.build();
         assert_eq!(
-            dt.utc,
+            dt.utc(),
             "2024-03-10T08:00:00Z".parse::<DateTime<Utc>>().unwrap(),
             "clamped to the transition, not left at `now`"
         );
@@ -726,7 +737,7 @@ mod tests {
                 direction: None,
             });
         assert_eq!(
-            b.build().utc,
+            b.build().utc(),
             "2024-11-03T06:30:00Z".parse::<DateTime<Utc>>().unwrap()
         );
     }
@@ -745,11 +756,11 @@ mod tests {
         .unwrap();
         let start = strip_to_start_of_day(noon);
         assert_eq!(
-            start.utc,
+            start.utc(),
             "2024-09-08T04:00:00Z".parse::<DateTime<Utc>>().unwrap(),
             "clamped to the transition — the first instant of the local day"
         );
-        assert_eq!(start.offset_minutes, -180, "post-transition offset (-03)");
+        assert_eq!(start.offset_minutes(), -180, "post-transition offset (-03)");
     }
 
     /// da-yxc71: a day shift is a calendar day, not 24 h. Berlin's fall-back
@@ -762,7 +773,7 @@ mod tests {
             let zone = Zone::named("Europe/Berlin").unwrap();
             let name = Some("Europe/Berlin".to_string());
             let dt = b.build_with_uncertainty_at(now.parse().unwrap(), zone.clone(), name);
-            zone.local_naive(dt.utc).to_string()
+            zone.local_naive(dt.utc()).to_string()
         };
         let y = || TimeBuilder::default().with_yesterday_count(1);
         // 23:30 CET on the fall-back day.
@@ -807,7 +818,11 @@ mod tests {
         };
         let got = |t: &str| {
             let d = at(t);
-            (d.utc.to_rfc3339(), d.offset_minutes, d.timezone)
+            (
+                d.utc().to_rfc3339(),
+                d.offset_minutes(),
+                d.timezone().map(str::to_string),
+            )
         };
         assert_eq!(
             got("2026-10-25T02:30:00+01:00"),
@@ -840,15 +855,11 @@ mod tests {
         );
         assert_eq!(
             (
-                london.utc.to_rfc3339(),
-                london.offset_minutes,
-                london.timezone
+                london.utc().to_rfc3339(),
+                london.offset_minutes(),
+                london.timezone()
             ),
-            (
-                "2026-10-25T01:30:00+00:00".into(),
-                0,
-                Some("Europe/London".into())
-            )
+            ("2026-10-25T01:30:00+00:00".into(), 0, Some("Europe/London"))
         );
     }
 }

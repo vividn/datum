@@ -366,12 +366,7 @@ mod tests {
             Verb::Switch,
             Some(serde_json::json!("on")),
             None,
-            Some(DatumTime {
-                utc: t,
-                offset_minutes: 0,
-                timezone: Some("UTC".into()),
-                uncertainty: None,
-            }),
+            Some(DatumTime::from_stored(t, 0, Some("UTC"))),
             None,
             "d1",
         ))
