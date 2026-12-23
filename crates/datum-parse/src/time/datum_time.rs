@@ -192,7 +192,8 @@ impl DatumTime {
             let day = zone.local_naive(self.utc()).date().checked_add(by).ok()?;
             Some(zone.resolve(day.into()).for_boundary())
         };
-        let days = self.is_full_day() && !by.is_zero() && by.as_secs() % 86_400 == 0;
+        let whole = by.as_secs() % 86_400 == 0 && by.subsec_nanos() == 0;
+        let days = self.is_full_day() && !by.is_zero() && whole;
         (days.then(midnight).flatten())
             .or_else(|| self.utc().checked_add_signed(elapsed))
             .unwrap_or(match by.is_negative() {
@@ -307,7 +308,8 @@ mod tests {
     }
 
     /// A full day's days are calendar days, 23 and 25 h across Berlin's DST
-    /// changes, there and back; a clock time's are 24 h each.
+    /// changes, there and back; a clock time's are 24 h each, as is one with
+    /// half a second beside it.
     #[test]
     fn a_full_days_day_is_a_calendar_day() {
         let day = SignedDuration::from_hours(24);
@@ -324,6 +326,9 @@ mod tests {
             assert_eq!(to.since(&from), day);
             assert_eq!(from.since(&to), SignedDuration::ZERO);
             assert_eq!(to.plus(SignedDuration::ZERO), to.utc());
+            let half = SignedDuration::from_millis(500);
+            let elapsed = chrono::Duration::milliseconds(86_400_500);
+            assert_eq!(from.plus(day + half), from.utc() + elapsed);
 
             let (from, to) = (from.with_uncertainty(None), to.with_uncertainty(None));
             assert_eq!(to.plus(-day), to.utc() - chrono::Duration::hours(24));

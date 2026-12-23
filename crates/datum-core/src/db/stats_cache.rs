@@ -262,15 +262,14 @@ impl Db {
             let r = r.unsigned_abs() as usize;
             let i = r % fields.len();
             let (field, first, until) = &fields[i];
-            let date = |d: &str| d.parse::<jiff::civil::Date>().ok();
+            let date = |d: &str| jiff::civil::Date::strptime("%Y-%m-%d", d).ok();
             let span = date(first)
                 .zip(date(until))
                 .map_or(1, |(a, b)| i64::from((b - a).get_days()).max(1));
-            let mut from = crate::time::add_days(
+            let mut from = crate::time::ymd(crate::time::add_days(
                 date(first).unwrap_or_default(),
                 (r / fields.len()) as i64 % span,
-            )
-            .to_string();
+            ));
             let mut wrapped = false;
             loop {
                 let day: Option<String> = from_on

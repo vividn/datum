@@ -1044,7 +1044,7 @@ fn render_bins_json(args: &StatsArgs, bin: &str, bins: &[(Date, StatsResult)]) -
                 })
                 .collect();
             serde_json::json!({
-                "since": date.to_string(),
+                "since": datum_parse::time::ymd(*date),
                 "count": r.total_count,
                 "tracked_duration_seconds": r.tracked_duration_seconds,
                 "states": states,

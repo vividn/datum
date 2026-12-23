@@ -57,9 +57,11 @@ pub fn read_as_utc(wall: civil::DateTime) -> DateTime<Utc> {
         .and_utc()
 }
 
-/// `d` in whole seconds for chrono, at its edge where it is past it.
+/// `d` for chrono, at its edge where it is past it.
 pub fn duration(d: SignedDuration) -> Duration {
-    Duration::try_seconds(d.as_secs()).unwrap_or(match d.is_negative() {
+    let nanos = Duration::nanoseconds(d.subsec_nanos().into());
+    let all = Duration::try_seconds(d.as_secs()).and_then(|s| s.checked_add(&nanos));
+    all.unwrap_or(match d.is_negative() {
         true => Duration::MIN,
         false => Duration::MAX,
     })

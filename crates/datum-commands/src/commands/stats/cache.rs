@@ -15,6 +15,7 @@
 use datum_core::db::{CachedDay, CachedState, Dirty, Refill};
 use datum_core::migrations::CURRENT_SCHEMA_VERSION;
 use datum_parse::time::chrono_compat::{civil, read_as_utc};
+use datum_parse::time::ymd;
 use datum_parse::Dur;
 
 use super::*;
@@ -99,10 +100,9 @@ impl<'a> Cache<'a> {
                 tally.add(&load_timeline(field, self.db, start, lo)?, start, lo);
             }
         }
-        let day = |d: Date| d.to_string();
         let (states, span) =
             self.db
-                .stats_cache_sum(field, first.map(day).as_deref(), &day(last))?;
+                .stats_cache_sum(field, first.map(ymd).as_deref(), &ymd(last))?;
         for s in states {
             if s.seconds > 0 {
                 *tally.dur.entry(s.state.clone()).or_default() += s.seconds;
@@ -181,16 +181,16 @@ impl<'a> Cache<'a> {
                     .map(|d| midnight(&zones, *d))
                     .collect();
                 let days = (dates.iter().zip(cut(&timeline, &edges)))
-                    .map(|(d, t)| cached_day(d.to_string(), t))
+                    .map(|(d, t)| cached_day(ymd(*d), t))
                     .collect();
-                let day = |d: Option<Date>| d.map(|d| d.to_string());
+                let day = |d: Option<Date>| d.map(ymd);
                 Ok(Some(Refill {
                     zone: zone.map(|d| day(d).unwrap_or_default()),
                     // Replacing from `lo` itself is the whole field anew.
                     from: day(from).filter(|_| from != lo),
                     days,
                     lo: day(lo).unwrap_or_default(),
-                    through: self.today.to_string(),
+                    through: ymd(self.today),
                 }))
             })
     }
@@ -224,9 +224,10 @@ fn plan(
     let Some((lo, day)) = held else {
         return anew;
     };
-    let lo = lo.parse::<Date>().ok();
+    let read = |d: &str| Date::strptime("%Y-%m-%d", d).ok();
+    let lo = read(&lo);
     // A write that reached the field's first day leaves nothing cached.
-    let Some(hi) = reached.fold(day.parse::<Date>().ok(), earlier) else {
+    let Some(hi) = reached.fold(read(&day), earlier) else {
         return anew;
     };
     let reaches = lo.is_none_or(|lo| want.is_some_and(|w| lo <= w));
@@ -323,7 +324,7 @@ pub fn check_sample(
     let cache = Cache::new(db)?;
     let mut differ = Vec::new();
     for (field, day) in sample {
-        let date: Date = day.parse().context("stats cache: bad day")?;
+        let date = Date::strptime("%Y-%m-%d", &day).context("stats cache: bad day")?;
         // A day a write has reached since is filled again first.
         cache.fill(&field, Some(date))?;
         let next = add_days(date, 1);
@@ -336,7 +337,7 @@ pub fn check_sample(
         let fresh = cut(&timeline, &edges)
             .pop()
             .map(|t| cached_day(day.clone(), t));
-        let (states, span) = db.stats_cache_sum(&field, Some(&day), &next.to_string())?;
+        let (states, span) = db.stats_cache_sum(&field, Some(&day), &ymd(next))?;
         if fresh
             != Some(CachedDay {
                 day: day.clone(),
@@ -384,7 +385,7 @@ fn near(
         // A duration past the calendar reaches the field's first day.
         let edge = at.checked_sub_signed((*dur).max(Duration::zero()));
         let edge = edge.map_or(Date::MIN, |e| civil(&e).date());
-        let day = |d, by| add_days(d, by).to_string();
+        let day = |d, by| ymd(add_days(d, by));
         let edge_to = day(edge, 1);
         for d in db.stats_cache_days(field, &day(edge, -1), &day(civil(&at).date(), 1))? {
             match d <= edge_to {
@@ -530,5 +531,29 @@ mod tests {
             dirty_day(&zones, "PT2H", at),
             "2000-06-14".parse::<Date>().ok()
         );
+    }
+
+    /// A day before year 0 is keyed as it was before jiff, and read back.
+    #[test]
+    fn a_day_before_year_0_is_keyed_as_stored() {
+        let db = Db::open_in_memory().unwrap();
+        let at = "-0044-03-15T12:00:00Z".parse().unwrap();
+        let e = datum_core::entry::Entry::new_legacy(
+            "ides",
+            datum_core::verb::Verb::Point,
+            None,
+            None,
+            Some(DatumTime::from_stored(at, 0, Some("UTC"))),
+            None,
+            "d1",
+        );
+        db.insert_entry(&e).unwrap();
+        let mut cache = Cache::new(&db).unwrap();
+        cache.today = jiff::civil::date(-44, 3, 17);
+        cache.fill("ides", None).unwrap();
+        let days = db.stats_cache_days("ides", "-", "0").unwrap();
+        assert_eq!(days, ["-0044-03-15", "-0044-03-16"]);
+        let held = db.stats_cache_through("ides").unwrap();
+        assert_eq!(plan(held, [].into_iter(), None, cache.today), None);
     }
 }

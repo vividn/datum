@@ -373,10 +373,12 @@ fn collect_repeated_state_live(
     let secs = |(from, to): Span| (to.unwrap_or(now) - from).num_seconds();
     opens.sort_by_key(|r| std::cmp::Reverse(r.span.map_or(0, secs)));
     let clock = |t: chrono::DateTime<chrono::Utc>| {
-        datum_core::time::Zone::host()
-            .local_naive(t)
-            .strftime("%Y-%m-%d %H:%M")
-            .to_string()
+        let t = datum_core::time::Zone::host().local_naive(t);
+        format!(
+            "{} {}",
+            datum_core::time::ymd(t.date()),
+            t.strftime("%H:%M")
+        )
     };
     let issue = |repeats: Vec<Repeat>, category, message: &dyn Fn(usize) -> String| {
         let first = repeats.first()?;
@@ -503,6 +505,28 @@ mod tests {
     use super::*;
     use crate::commands::check::tests::t_at;
     use datum_core::verb::Verb;
+
+    /// A day before year 0 is shown as it is stored, `-0044`.
+    #[test]
+    fn a_repeat_before_year_0_says_its_days_as_stored() {
+        let db = Db::open_in_memory().unwrap();
+        for day in ["-0044-03-15", "-0044-03-17"] {
+            let e = Entry::new_legacy(
+                "work",
+                Verb::Switch,
+                Some(serde_json::json!("on")),
+                None,
+                Some(t_at(&format!("{day}T12:00:00Z"))),
+                None,
+                "d1",
+            );
+            db.insert_entry(&e).unwrap();
+        }
+        let repeats = datum_core::integrity::list_repeats(db.conn(), None).unwrap();
+        let issues = collect_repeated_state_live(&db, repeats, None).unwrap();
+        let text = format!("{issues:?}");
+        assert!(text.contains(": -0044-03-15 "), "{text}");
+    }
 
     /// da_i7rc3i1k: a stored double_open is judged again at `check`, so an
     /// off backfilled between the two opens after the second was filed
