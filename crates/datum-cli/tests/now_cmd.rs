@@ -23,7 +23,7 @@ use datum_core::db::{
 use datum_core::entry::{Entry, Verb};
 use datum_core::test_util::{entry_builder, fresh_db};
 use datum_core::time::{DatumTime, Zone};
-use datum_parse::time::utc_now;
+use datum_parse::time::{system_now, utc_now};
 use serde_json::{json, Value as JsonValue};
 
 // ─── da-adoi: test-side snapshot builder ─────────────────────────────────────
@@ -1182,8 +1182,8 @@ fn run_datum(db: &std::path::Path, env: &[(&str, &str)], args: &[&str]) -> Strin
 /// 40 minutes after midnight printed `-1d 23:52` for `20m ago` and the
 /// column widened (da-0ekq7). IANA's `Etc/GMT` signs are inverted.
 fn noon_zone() -> String {
-    let secs = std::time::UNIX_EPOCH.elapsed().expect("clock").as_secs();
-    let offset = 12 - (secs / 3600 % 24) as i64;
+    let secs = system_now().timestamp();
+    let offset = 12 - secs / 3600 % 24;
     format!("Etc/GMT{:+}", -offset)
 }
 

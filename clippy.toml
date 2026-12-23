@@ -15,6 +15,11 @@ disallowed-methods = [
     # frozen clock freezes it; `clock.rs` carries the scoped `#[allow]`s.
     { path = "chrono::Utc::now", reason = "use datum_parse::time::utc_now() or DatumTime::now(); system_now() for what another machine judges (da_e1mj03mz)" },
     { path = "chrono::Local::now", reason = "use datum_parse::time::DatumTime::now().local_time() (da_e1mj03mz)" },
+    # std's clock too, and n0_future's, which is another type in a browser alone
+    # (da_vjfrql5n); datum-sync-wire's `since_epoch` carries its one `#[allow]`.
+    { path = "std::time::SystemTime::now", reason = "use datum_parse::time::system_now(), or datum_sync_wire's unix_now() (da_vjfrql5n)" },
+    { path = "std::time::SystemTime::elapsed", reason = "use datum_parse::time::system_now(), or datum_sync_wire's unix_now() (da_vjfrql5n)" },
+    { path = "n0_future::time::SystemTime::now", reason = "use datum_parse::time::system_now(), or datum_sync_wire's unix_now() (da_vjfrql5n)" },
 
     # A transaction opens in `db::write` alone (da-8i7f0): what a write reads
     # and computes happens on a View before the lock, and the lock is held

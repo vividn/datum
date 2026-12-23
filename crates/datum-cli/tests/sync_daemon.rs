@@ -770,10 +770,7 @@ fn the_daemon_renews_the_accounts_chain_list_and_a_copy_signed_out_asks_nothing(
                     asked[1].starts_with("PUT ") && asked[1] != asked[2],
                     "{asked:?}"
                 );
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_micros() as u64;
+                let now = datum_parse::time::system_now().timestamp_micros() as u64;
                 let signed_at = seq(&relay.held(name).unwrap());
                 assert!(now - signed_at < 60_000_000, "{signed_at} at {now}");
             }

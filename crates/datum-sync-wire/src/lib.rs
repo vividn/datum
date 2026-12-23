@@ -564,12 +564,21 @@ pub fn unwrapped(s: &str) -> String {
     s.split_whitespace().collect()
 }
 
-/// Seconds since the epoch, in a browser too.
-pub fn unix_now() -> u64 {
+/// The machine's time since the epoch, in a browser too: `None` for a clock
+/// before it. The one sanctioned read here, since `datum_parse`'s
+/// `system_now` has no clock on wasm32-unknown-unknown (chrono's `wasmbind`
+/// is off), where n0_future's reads the browser's.
+#[allow(clippy::disallowed_methods)]
+fn since_epoch() -> Option<Duration> {
     use n0_future::time::SystemTime;
     SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+        .ok()
+}
+
+/// Seconds since the epoch, in a browser too.
+pub fn unix_now() -> u64 {
+    since_epoch().map_or(0, |d| d.as_secs())
 }
 
 impl Ticket {
@@ -1766,10 +1775,8 @@ const CARRIED_WHY: &str = "is in a session with this copy already";
 fn boot() -> &'static str {
     static BOOT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     BOOT.get_or_init(|| {
-        let now = n0_future::time::SystemTime::now()
-            .duration_since(n0_future::time::SystemTime::UNIX_EPOCH);
         // No clock, no name: a handshake naming none supersedes nothing.
-        now.map_or(String::new(), |d| format!("{:x}", d.as_nanos()))
+        since_epoch().map_or(String::new(), |d| format!("{:x}", d.as_nanos()))
     })
 }
 

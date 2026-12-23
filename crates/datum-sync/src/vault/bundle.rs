@@ -89,13 +89,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, bail, Result};
 use datum_core::db::account::hmac_sha256;
 use datum_core::db::chain::{names_commit, vault_key_signed, VaultSecret};
 use datum_core::db::vault_round::{Covers, Opened, VaultApplied};
 use datum_core::db::Db;
+use datum_parse::time::system_now;
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use serde_json::{json, Value};
 
@@ -913,10 +913,7 @@ fn ulid_ms(ulid: &str) -> i64 {
 /// A ULID: 48 bits of the time in ms and 80 random, in Crockford's base32.
 fn ulid() -> String {
     const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-    let ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis();
+    let ms = system_now().timestamp_millis().max(0) as u128;
     let n = (ms << 80) | (rand::random::<u128>() >> 48);
     (0..26)
         .rev()

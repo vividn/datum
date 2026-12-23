@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use datum_core::db::chain::{self, ALL};
 use datum_core::entry::{Entry, Verb};
 use datum_core::migrations::said_version;
-use datum_parse::time::system_now;
+use datum_core::test_util::freeze_system_time;
 
 use super::super::channel::Names;
 use super::super::{LocalStore, VaultStore};
@@ -1770,11 +1770,8 @@ fn a_copy_says_its_vault_grant_works_only_when_that_changes() {
 /// its writer said it runs against a handshake's read.
 #[test]
 fn a_bundles_name_says_when_it_was_written() {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as i64;
-    assert!((ulid_ms(&ulid()) - now).abs() < 5_000);
+    let _at = freeze_system_time("2001-02-03T04:05:06.789Z");
+    assert_eq!(ulid_ms(&ulid()), system_now().timestamp_millis());
     assert_eq!(ulid_ms("01ARYZ6S41TSV4RRFFQ69G5FAV"), 1_469_918_176_385);
     assert_eq!(ulid_ms("not a ulid"), 0);
 }

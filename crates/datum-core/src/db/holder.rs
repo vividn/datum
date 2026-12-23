@@ -26,9 +26,11 @@
 use std::ffi::{c_int, c_uint, c_void};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use rusqlite::{ffi, Connection};
+
+use crate::time::system_now;
 
 type LongHold = Box<dyn Fn(Duration, &str) + Send>;
 /// A hold in progress: when it began, and rows written per table.
@@ -70,10 +72,8 @@ impl Watch {
         if held.is_some() {
             return;
         }
-        let since = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default();
-        let line = format!("{} {} {}", std::process::id(), since.as_millis(), command());
+        let since = system_now().timestamp_millis();
+        let line = format!("{} {since} {}", std::process::id(), command());
         // Never through a link (da-bv58i): one planted since the open is
         // refused there, and here only leaves the record unwritten.
         let _ = super::sidecar::create(&self.record)
@@ -187,17 +187,12 @@ pub fn lock_holder(db_path: &Path) -> Option<String> {
     let line = String::from_utf8(super::sidecar::read(&record(db_path)).ok()?).ok()?;
     let mut parts = line.splitn(3, ' ');
     let pid: u32 = parts.next()?.parse().ok()?;
-    let since: u64 = parts.next()?.parse().ok()?;
+    let since: i64 = parts.next()?.parse().ok()?;
     let command = parts.next().unwrap_or("?");
     if cfg!(target_os = "linux") && !Path::new(&format!("/proc/{pid}")).exists() {
         return None;
     }
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
-    let held = now
-        .saturating_sub(Duration::from_millis(since))
-        .as_secs_f64();
+    let held = system_now().timestamp_millis().saturating_sub(since).max(0) as f64 / 1000.0;
     Some(format!("`{command}` (pid {pid}) for {held:.1} s"))
 }
 
@@ -206,6 +201,7 @@ mod tests {
     use super::*;
     use crate::db::Db;
     use crate::error::DatumError;
+    use crate::test_util::freeze_system_time;
 
     /// A handle holding the lock is named by what it recorded, for as long as
     /// it holds it, and not once it lets go — by commit or by rollback.
@@ -255,6 +251,24 @@ mod tests {
             .execute("INSERT INTO t VALUES (3)", [])
             .unwrap();
         assert!(!record(&path).exists());
+    }
+
+    /// A hold's age is the machine's time, `system_now`, at both ends.
+    #[test]
+    fn a_holds_age_is_read_from_the_system_clock() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("d.db");
+        let db = Db::open(path.to_str().unwrap()).unwrap();
+        db.conn().execute_batch("CREATE TABLE t(x)").unwrap();
+        let _began = freeze_system_time("2001-02-03T04:05:06Z");
+        db.write_with(|tx| {
+            tx.execute("INSERT INTO t VALUES (1)", [])?;
+            let _later = freeze_system_time("2001-02-03T04:05:13.2Z");
+            let named = lock_holder(&path).unwrap();
+            assert!(named.ends_with(" for 7.2 s"), "{named}");
+            Ok::<_, DatumError>(())
+        })
+        .unwrap();
     }
 
     /// A hold at least as long as asked for is reported with its rows per
