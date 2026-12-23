@@ -29,6 +29,7 @@ use datum_core::{
     },
     time::{DatumTime, Zone},
 };
+use datum_parse::time::chrono_compat::{local_naive, timestamp};
 use datum_parse::time::{format_human_duration, ymd, DurationPrecision};
 use serde_json::Value as JsonValue;
 
@@ -56,8 +57,8 @@ use crate::commands::field_visuals::dot_glyph;
 /// (testable + zone-correct).
 pub fn format_relative_day_prefix(target: &DatumTime, now: &DatumTime) -> Option<String> {
     let zone = Zone::of(target).unwrap_or_else(|_| Zone::Fixed(*target.local_time().offset()));
-    let target_date = zone.local_naive(target.utc()).date();
-    let now_date = zone.local_naive(now.utc()).date();
+    let target_date = local_naive(&zone, target.utc()).date();
+    let now_date = local_naive(&zone, now.utc()).date();
     let delta = (target_date - now_date).get_days();
     if delta == 0 {
         return None;
@@ -998,7 +999,7 @@ pub(crate) fn clock_label(local: jiff::civil::DateTime) -> String {
 /// `modify_time`) as a [`DatumTime`] anchored to the host's local offset, so
 /// the same renderer used for occur/end times can format it.
 pub(crate) fn synthesize_local_datumtime(utc: chrono::DateTime<Utc>) -> DatumTime {
-    let offset_minutes = Zone::host().offset_at(utc).local_minus_utc() / 60;
+    let offset_minutes = Zone::host().offset_at(timestamp(utc)).local_minus_utc() / 60;
     DatumTime::from_stored(utc, offset_minutes, Some("Local"))
 }
 

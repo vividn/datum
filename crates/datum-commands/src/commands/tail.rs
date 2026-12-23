@@ -11,6 +11,7 @@ use datum_core::{
     field_spec::SpecRegistry,
     time::{resolve_timezone, DatumTime, TimeCtx},
 };
+use datum_parse::time::chrono_compat::{local_naive, utc};
 
 use crate::args::{OutputFlagsExt, TailArgs};
 use crate::commands::follow_zone::lived_zone;
@@ -657,19 +658,19 @@ fn build_window(args: &TailArgs, db: &Db) -> Result<TailWindow> {
 /// branch `unwrap()`ed and panicked. Both ends are window bounds, so
 /// [`Resolved::for_boundary`] is the policy — it always yields an instant.
 fn day_bounds_utc(
-    utc: chrono::DateTime<Utc>,
+    at: chrono::DateTime<Utc>,
     tz_name: Option<&str>,
 ) -> Result<(chrono::DateTime<Utc>, chrono::DateTime<Utc>)> {
     let zone = match tz_name {
         Some(name) => Zone::named(name).map_err(|_| anyhow::anyhow!("Unknown timezone: {name}"))?,
         None => Zone::host(),
     };
-    let day = zone.local_naive(utc).date();
+    let day = local_naive(&zone, at).date();
     let start = add_days(day, -1).into();
     let end = add_days(day, 1).at(23, 59, 59, 0);
     Ok((
-        zone.resolve(start).for_boundary(),
-        zone.resolve(end).for_boundary(),
+        utc(zone.resolve(start).for_boundary()),
+        utc(zone.resolve(end).for_boundary()),
     ))
 }
 

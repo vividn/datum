@@ -36,6 +36,7 @@ use datum_layout::nowview_svg::{
     strip_slot, with_xml_declaration, wrap_svg_in_html,
 };
 use datum_parse::cli::DayviewOrientation;
+use datum_parse::time::chrono_compat::local_naive;
 use datum_parse::time::dur::parse_duration;
 use datum_parse::time::DatumTime;
 use serde_json::Value as JsonValue;
@@ -838,7 +839,7 @@ fn clock_marks(layout: &datum_layout::dayview::DayviewLayout) -> Vec<ClockMark> 
     (first..=last)
         .filter_map(|k| Utc.timestamp_millis_opt(k * by * 1000).single())
         .filter_map(|t| {
-            let local = zone.local_naive(t);
+            let local = local_naive(&zone, t);
             let s = second_of_day(local);
             (s % step == 0).then(|| ClockMark {
                 ms: t.timestamp_millis(),
@@ -858,12 +859,12 @@ fn second_of_day(t: jiff::civil::DateTime) -> i64 {
 }
 
 pub(crate) fn format_local_hh_mm(t: DateTime<Utc>) -> String {
-    crate::render::action::clock_label(Zone::host().local_naive(t))
+    crate::render::action::clock_label(local_naive(&Zone::host(), t))
 }
 
 /// The clock over the now strip, `HH:MM:SS` on the host's (da-un684).
 fn format_local_hh_mm_ss(t: DateTime<Utc>) -> String {
-    let local = Zone::host().local_naive(t);
+    let local = local_naive(&Zone::host(), t);
     format!(
         "{}:{:02}",
         crate::render::action::clock_label(local),
@@ -971,7 +972,7 @@ mod tests {
             .filter(|ms| *ms >= day.start_ms)
             .filter(|ms| {
                 let t = Utc.timestamp_millis_opt(*ms).single().unwrap();
-                second_of_day(zone.local_naive(t)) % step == 0
+                second_of_day(local_naive(&zone, t)) % step == 0
             })
             .collect();
         let got: Vec<i64> = clock_marks(&layout).iter().map(|m| m.ms).collect();

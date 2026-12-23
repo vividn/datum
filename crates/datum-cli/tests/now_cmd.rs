@@ -489,7 +489,9 @@ fn render_old_stopped_field_uses_iso_date_prefix() {
 
     // The renderer reads the stale instant at its own offset in now's
     // zone, which may be across a DST change from now's (da-wd6r5).
-    let render_offset = Zone::of(&now).unwrap().offset_at(stale_utc);
+    let render_offset = Zone::of(&now)
+        .unwrap()
+        .offset_at(datum_parse::time::chrono_compat::timestamp(stale_utc));
     let expected = stale_utc
         .with_timezone(&render_offset)
         .format("%Y-%m-%d")
@@ -517,14 +519,14 @@ fn render_p1d_entry_shows_bare_date_in_last_seen_column() {
     // Pin the date to today in the local zone, then strip the clock to
     // start-of-day — mirrors what the insert path stores for `-D` rows.
     let zone = Zone::host();
-    let local_today = zone.local_naive(now.utc()).start_of_day();
+    let local_today = zone.local_naive(now.timestamp()).start_of_day();
     // Start-of-day is a boundary, resolved the same way `strip_to_start_of_day`
     // resolves it, so this expectation cannot drift from the insert path.
     let local_today_utc = zone.resolve(local_today).for_boundary();
     // Midnight's own offset, as the insert path stores it: on a DST-change
     // day now's offset is the other side of the change (da-wd6r5).
     let day_start = DatumTime::from_stored(
-        local_today_utc,
+        datum_parse::time::chrono_compat::utc(local_today_utc),
         zone.offset_at(local_today_utc).local_minus_utc() / 60,
         now.timezone(),
     );

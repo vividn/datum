@@ -1,11 +1,13 @@
 //! `TimeBuilder` — compose stacked flags into a final `DatumTime`.
 
-use chrono::{DateTime, Duration, FixedOffset, Utc};
-use jiff::{civil, SignedDuration};
+use chrono::{DateTime, FixedOffset};
+use jiff::civil::{self, date};
+use jiff::{SignedDuration, Timestamp};
 
 use crate::error::{ParseError, Result};
-use crate::time::chrono_compat::duration;
-use crate::time::date::{add_days, DateArg};
+use crate::time::chrono_compat::{civil, timestamp, utc};
+use crate::time::context::TimeCtx;
+use crate::time::date::{add_days, ymd, DateArg};
 use crate::time::datum_time::DatumTime;
 use crate::time::dur::quick_uncertainty_for_count;
 use crate::time::resolve::{Resolved, Zone};
@@ -159,6 +161,38 @@ impl TimeBuilder {
         Ok(self)
     }
 
+    /// Refuse a time on a day jiff's [`Timestamp`] (-9999-01-02T01:59:59Z to
+    /// 9999-12-30T22:00Z) does not hold whole in every IANA zone, which would be
+    /// stored as its edge. `ctx` is the clock the shifts move.
+    pub fn in_range(self, ctx: TimeCtx) -> Result<Self> {
+        let from = (self.iso_instant_override.as_ref().map(civil))
+            .or(self.iso_naive_override)
+            .or(ctx.reference)
+            .unwrap_or_default();
+        let shifted = from.saturating_add(self.elapsed()).date();
+        let day = add_days(self.date_override.unwrap_or(shifted), -self.days_back);
+        // A shift past the end leaves no clock, though `-d` names the day.
+        let shifted = (!self.elapsed().is_zero()).then_some(shifted);
+        let within = date(-9999, 1, 3)..=date(9999, 12, 29);
+        match [Some(day), shifted]
+            .into_iter()
+            .flatten()
+            .find(|d| !within.contains(d))
+        {
+            None => Ok(self),
+            Some(day) => Err(ParseError::InvalidTime(format!(
+                "{} is outside the calendar, -9999-01-03 to 9999-12-29",
+                ymd(day)
+            ))),
+        }
+    }
+
+    /// What `-t ±N` and `-q` shift the instant by.
+    fn elapsed(&self) -> SignedDuration {
+        self.time_offset
+            .saturating_sub(SignedDuration::from_mins(self.minutes_back))
+    }
+
     /// Collapse the entry to a date-only event. Mirrors `-D/--full-day` on
     /// the CLI. Stays inert until `build_with_uncertainty` reads it.
     pub fn with_full_day(mut self, full_day: bool) -> Self {
@@ -198,7 +232,7 @@ impl TimeBuilder {
     /// [`build`]: Self::build
     #[cfg(feature = "native")]
     pub fn build_with_uncertainty(self) -> DatumTime {
-        self.build_with_uncertainty_now(crate::time::clock::now().utc())
+        self.build_with_uncertainty_now(crate::time::clock::now().timestamp())
     }
 
     /// [`build_with_uncertainty`] against an explicit wall clock, in the
@@ -209,7 +243,7 @@ impl TimeBuilder {
     ///
     /// [`build_with_uncertainty`]: Self::build_with_uncertainty
     #[cfg(feature = "native")]
-    pub fn build_with_uncertainty_now(self, now: DateTime<Utc>) -> DatumTime {
+    pub fn build_with_uncertainty_now(self, now: Timestamp) -> DatumTime {
         let (zone, name) = self.host_zone();
         self.build_with_uncertainty_at(now, zone, name)
     }
@@ -224,7 +258,7 @@ impl TimeBuilder {
     /// [`build_with_uncertainty`]: Self::build_with_uncertainty
     pub fn build_with_uncertainty_at(
         self,
-        now: DateTime<Utc>,
+        now: Timestamp,
         zone: Zone,
         timezone_name: Option<String>,
     ) -> DatumTime {
@@ -263,12 +297,12 @@ impl TimeBuilder {
 
     #[cfg(feature = "native")]
     pub fn build(self) -> DatumTime {
-        self.build_now(crate::time::clock::now().utc())
+        self.build_now(crate::time::clock::now().timestamp())
     }
 
     /// [`build`](Self::build) against an explicit wall clock, in the host's
     /// (or `-z`'s) zone: the sides of one line share one reading of it.
-    pub fn build_now(self, now: DateTime<Utc>) -> DatumTime {
+    pub fn build_now(self, now: Timestamp) -> DatumTime {
         let (zone, name) = self.host_zone();
         self.build_at(now, zone, name)
     }
@@ -324,12 +358,7 @@ impl TimeBuilder {
     /// override whenever the wall clock landed on a DST seam (da-ztae).
     /// Flags that move nothing leave the instant alone, so the later
     /// reading of a fall-back overlap is not re-read as the earlier.
-    pub fn build_at(
-        self,
-        now: DateTime<Utc>,
-        zone: Zone,
-        timezone_name: Option<String>,
-    ) -> DatumTime {
+    pub fn build_at(self, now: Timestamp, zone: Zone, timezone_name: Option<String>) -> DatumTime {
         // `-t`'s own offset is the zone unless `-z` named one (da-kvosn): a
         // typed offset is believed, and stored as what it is, an offset, or
         // as UTC by name for `Z` / `+00:00`, as v2 stores it. An offset the
@@ -337,7 +366,10 @@ impl TimeBuilder {
         // zone is kept: datum.day's cursor dates each reading of a repeated
         // hour so (da-6i7l1), the second being `+00:00` in London.
         let (zone, timezone_name) = match self.iso_instant_override {
-            Some(t) if self.timezone.is_none() && zone.offset_at(t.to_utc()) != *t.offset() => {
+            Some(t)
+                if self.timezone.is_none()
+                    && zone.offset_at(timestamp(t.to_utc())) != *t.offset() =>
+            {
                 match t.offset().local_minus_utc() {
                     0 => (Zone::Iana(jiff::tz::TimeZone::UTC), Some("UTC".to_string())),
                     _ => (Zone::Fixed(*t.offset()), None),
@@ -345,16 +377,16 @@ impl TimeBuilder {
             }
             _ => (zone, timezone_name),
         };
-        let mut utc = self
+        let mut at = self
             .iso_instant_override
-            .map_or(now, |t| t.with_timezone(&Utc));
+            .map_or(now, |t| timestamp(t.to_utc()));
         let mut wall = self
             .iso_naive_override
-            .unwrap_or_else(|| zone.local_naive(utc));
-        // The instant `wall` reads as: `utc` itself until `wall` has moved.
-        let read = |wall: civil::DateTime, utc: DateTime<Utc>| {
-            if wall == zone.local_naive(utc) {
-                utc
+            .unwrap_or_else(|| zone.local_naive(at));
+        // The instant `wall` reads as: `at` itself until `wall` has moved.
+        let read = |wall: civil::DateTime, at: Timestamp| {
+            if wall == zone.local_naive(at) {
+                at
             } else {
                 match zone.resolve(wall) {
                     Resolved::Ambiguous { second, .. } if self.later => second,
@@ -375,22 +407,22 @@ impl TimeBuilder {
         }
 
         // `-t ±N` and `-q` are elapsed time, so they shift the instant.
-        let elapsed = duration(self.time_offset) - Duration::minutes(self.minutes_back);
+        let elapsed = self.elapsed();
         if !elapsed.is_zero() {
-            utc = read(wall, utc) + elapsed;
-            wall = zone.local_naive(utc);
+            at = (read(wall, at).saturating_add(elapsed)).expect("only a Span can fail to add");
+            wall = zone.local_naive(at);
         }
 
         // `-d` and `-y` are calendar days: the same wall clock on that day,
         // not 24 h of elapsed time (da-yxc71).
         let day = add_days(self.date_override.unwrap_or(wall.date()), -self.days_back);
-        let utc = read(day.to_datetime(wall.time()), utc);
+        let at = read(day.to_datetime(wall.time()), at);
 
         // A fixed offset is not a zone: the offset is all there is, and a
         // name beside it (`UTC+2`) would only say it twice (da-kvosn).
         DatumTime::from_stored(
-            utc,
-            zone.offset_at(utc).local_minus_utc() / 60,
+            utc(at),
+            zone.offset_at(at).local_minus_utc() / 60,
             timezone_name
                 .as_deref()
                 .filter(|_| matches!(zone, Zone::Iana(_))),
@@ -414,11 +446,11 @@ fn strip_to_start_of_day(dt: DatumTime) -> DatumTime {
     // no transitions — `Zone::of` yields that, so midnight resolves either way.
     let zone = Zone::of(&dt)
         .expect("strip_to_start_of_day: DatumTime.timezone must be a validated IANA name");
-    let midnight = zone.local_naive(dt.utc()).start_of_day();
-    let utc = zone.resolve(midnight).for_boundary();
+    let midnight = zone.local_naive(dt.timestamp()).start_of_day();
+    let at = zone.resolve(midnight).for_boundary();
     DatumTime::from_stored(
-        utc,
-        zone.offset_at(utc).local_minus_utc() / 60,
+        utc(at),
+        zone.offset_at(at).local_minus_utc() / 60,
         dt.timezone(),
     )
     .with_uncertainty(dt.uncertainty)
@@ -429,9 +461,8 @@ mod tests {
     use super::*;
     use crate::time::date::DateArg;
     use crate::time::time::TimeArg;
-    use crate::time::utc_now;
-    use chrono::FixedOffset;
-    use jiff::civil::{date, time};
+    use chrono::{FixedOffset, Utc};
+    use jiff::civil::time;
 
     /// The ISO form a date-only entry lands on `DatumTime::uncertainty`.
     fn p1d() -> Option<String> {
@@ -446,7 +477,7 @@ mod tests {
     #[test]
     fn a_nameless_zone_keeps_its_offset_and_claims_no_name() {
         let zone = Zone::Fixed(FixedOffset::east_opt(2 * 3600).unwrap());
-        let dt = TimeBuilder::now().build_at(utc_now(), zone, None);
+        let dt = TimeBuilder::now().build_at(DatumTime::now().timestamp(), zone, None);
         assert_eq!(dt.timezone(), None);
         assert_eq!(dt.offset_minutes(), 120);
     }
@@ -465,7 +496,7 @@ mod tests {
         assert_eq!(dt.uncertainty, p1d());
         let local = Zone::named("America/Chicago")
             .unwrap()
-            .local_naive(dt.utc());
+            .local_naive(dt.timestamp());
         assert_eq!(local.time(), time(0, 0, 0, 0));
         assert_eq!(dt.timezone(), Some("America/Chicago"));
     }
@@ -485,7 +516,7 @@ mod tests {
         assert_eq!(dt.uncertainty, p1d());
         let local = Zone::named("America/Chicago")
             .unwrap()
-            .local_naive(dt.utc());
+            .local_naive(dt.timestamp());
         assert_eq!(local.time(), time(0, 0, 0, 0));
         assert_eq!(local.date(), date(2024, 3, 16));
     }
@@ -503,7 +534,7 @@ mod tests {
         assert_eq!(dt.uncertainty, p1d());
         let local = Zone::named("America/Chicago")
             .unwrap()
-            .local_naive(dt.utc());
+            .local_naive(dt.timestamp());
         assert_eq!(local.time(), time(0, 0, 0, 0));
     }
 
@@ -534,7 +565,7 @@ mod tests {
         assert_eq!(dt.uncertainty, p1d());
         let local = Zone::named("America/Chicago")
             .unwrap()
-            .local_naive(dt.utc());
+            .local_naive(dt.timestamp());
         assert_eq!(local.time(), time(0, 0, 0, 0));
         assert_eq!(local.date(), date(2024, 3, 16));
     }
@@ -650,7 +681,7 @@ mod tests {
         assert_eq!(dt.uncertainty, None);
         let local = Zone::named("America/Chicago")
             .unwrap()
-            .local_naive(dt.utc());
+            .local_naive(dt.timestamp());
         assert_eq!(local.time(), time(14, 37, 0, 0));
     }
 
@@ -746,7 +777,9 @@ mod tests {
             let zone = Zone::named("Europe/Berlin").unwrap();
             let name = Some("Europe/Berlin".to_string());
             let dt = b.build_with_uncertainty_at(now.parse().unwrap(), zone.clone(), name);
-            zone.local_naive(dt.utc()).strftime("%F %T").to_string()
+            zone.local_naive(dt.timestamp())
+                .strftime("%F %T")
+                .to_string()
         };
         let y = || TimeBuilder::default().with_yesterday_count(1);
         // 23:30 CET on the fall-back day.
@@ -787,7 +820,11 @@ mod tests {
                 iso_instant_override: Some(DateTime::parse_from_rfc3339(t).unwrap()),
                 ..TimeBuilder::default()
             }
-            .build_at(utc_now(), berlin(), Some("Europe/Berlin".into()))
+            .build_at(
+                DatumTime::now().timestamp(),
+                berlin(),
+                Some("Europe/Berlin".into()),
+            )
         };
         let got = |t: &str| {
             let d = at(t);
@@ -822,7 +859,7 @@ mod tests {
             ..TimeBuilder::default()
         }
         .build_at(
-            utc_now(),
+            DatumTime::now().timestamp(),
             Zone::named("Europe/London").unwrap(),
             Some("Europe/London".into()),
         );
@@ -833,6 +870,63 @@ mod tests {
                 london.timezone()
             ),
             ("2026-10-25T01:30:00+00:00".into(), 0, Some("Europe/London"))
+        );
+    }
+
+    /// jiff's `Timestamp` ends on 9999-12-30: a time past it is refused by its
+    /// day, however the line reaches it, and never stored as that edge.
+    #[test]
+    fn a_time_past_the_calendar_is_refused() {
+        use crate::input::time_args::TimeArgs;
+        let ctx = TimeCtx::at(date(2026, 5, 5).at(12, 0, 0, 0));
+        let build = |d: Option<&str>, t: Option<&str>, yesterday| {
+            TimeArgs {
+                date: d.map(Into::into),
+                time: t.map(Into::into),
+                yesterday,
+                ..TimeArgs::default()
+            }
+            .builder(ctx)
+        };
+        for (d, t, y) in [
+            (Some("9999-12-31"), None, 0),
+            (Some("9999-12-31"), Some("10:00"), 0),
+            (None, Some("9999-12-31T10:00:00"), 0),
+            (None, Some("9999-12-31T10:00:00Z"), 0),
+            (None, Some("+80000000h"), 0),
+            (Some("-9999-01-01"), None, 0),
+        ] {
+            assert!(build(d, t, y).is_err(), "{d:?} {t:?}");
+        }
+        // A shift is checked though `-d` names the day, and `-q` as `-t -N` is.
+        for shift in [
+            TimeBuilder {
+                time_offset: SignedDuration::from_hours(80_000_000),
+                ..TimeBuilder::default()
+            },
+            TimeBuilder::default().with_quick_count(-1_000_000_000),
+        ] {
+            let shift = TimeBuilder {
+                date_override: Some(date(2026, 5, 5)),
+                ..shift
+            };
+            assert!(shift.in_range(ctx).is_err());
+        }
+        let err = build(Some("9999-12-31"), None, 0).err().unwrap();
+        assert!(err.to_string().contains("9999-12-31"), "{err}");
+
+        // `-y` counts back from the day, and what lands inside is kept.
+        assert!(build(Some("9999-12-31"), None, 2).is_ok());
+        let last = build(Some("9999-12-29"), Some("23:59"), 0).unwrap();
+        let zone = Zone::named("Etc/GMT+12").unwrap();
+        let t = last.build_at(
+            DatumTime::now().timestamp(),
+            zone,
+            Some("Etc/GMT+12".into()),
+        );
+        assert_eq!(
+            t.utc(),
+            "9999-12-30T11:59:00Z".parse::<DateTime<Utc>>().unwrap()
         );
     }
 }

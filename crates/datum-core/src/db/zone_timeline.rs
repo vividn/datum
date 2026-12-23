@@ -13,6 +13,7 @@ use rusqlite::OptionalExtension;
 
 use crate::entry::Entry;
 use crate::error::Result;
+use crate::time::chrono_compat::timestamp;
 use crate::time::{Zone, ZoneTimeline};
 use crate::timezone_field::Declared;
 
@@ -120,11 +121,11 @@ impl Db {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;
 
-        let mut observations: Vec<(DateTime<Utc>, Zone)> = Vec::new();
+        let mut observations: Vec<(jiff::Timestamp, Zone)> = Vec::new();
         for row in rows {
             let (occur, tz_name) = row?;
             if let (Ok(at), Ok(zone)) = (occur.parse::<DateTime<Utc>>(), Zone::named(&tz_name)) {
-                observations.push((at, zone));
+                observations.push((timestamp(at), zone));
             }
         }
         Ok(ZoneTimeline::new(observations, fallback))
@@ -299,8 +300,9 @@ mod tests {
     use crate::test_util::{entry_builder, fresh_db};
     use crate::time::DatumTime;
 
-    fn utc(s: &str) -> DateTime<Utc> {
-        s.parse::<DateTime<Utc>>().unwrap()
+    /// As the callee holds it, chrono's or jiff's.
+    fn utc<T: std::str::FromStr<Err: std::fmt::Debug>>(s: &str) -> T {
+        s.parse().unwrap()
     }
 
     fn chicago() -> Zone {
@@ -313,8 +315,7 @@ mod tests {
 
     /// Insert an entry stamped with an explicit zone at an explicit instant.
     fn logged_in(db: &Db, at: &str, tz: &str) {
-        let utc = utc(at);
-        let t = DatumTime::from_utc_and_tz(utc, tz).expect("valid IANA name");
+        let t = DatumTime::from_utc_and_tz(utc(at), tz).expect("valid IANA name");
         entry_builder("coffee").time_start(t).insert(db);
     }
 
@@ -512,7 +513,7 @@ mod tests {
             tl.segments(),
             [
                 // The earliest segment reaches back over all prior history.
-                (DateTime::<Utc>::MIN_UTC, chicago()),
+                (jiff::Timestamp::MIN, chicago()),
                 (utc("2024-06-05T10:00:00Z"), berlin()),
                 (
                     utc("2024-07-05T10:00:00Z"),

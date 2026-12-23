@@ -28,12 +28,12 @@
 //! ours, and they happen twice a year without any entry marking them. Keying
 //! on zone identity instead of on offset changes is both simpler and correct.
 
-use chrono::{DateTime, Duration, FixedOffset, Utc};
-use jiff::civil;
+use chrono::FixedOffset;
 use jiff::tz::{AmbiguousOffset, TimeZone, TimeZoneDatabase};
+use jiff::{civil, SignedDuration, Timestamp};
 
 use crate::error::{ParseError, Result};
-use crate::time::chrono_compat::{civil, fixed_offset, read_as_utc, timestamp, utc};
+use crate::time::chrono_compat::{self, fixed_offset, read_as_utc, timestamp, utc};
 use crate::time::datum_time::DatumTime;
 
 /// The zone a local time is to be read in: a named IANA zone (whose DST
@@ -144,24 +144,25 @@ impl Zone {
     }
 
     /// The UTC offset this zone produces at a given instant.
-    pub fn offset_at(&self, utc: DateTime<Utc>) -> FixedOffset {
+    pub fn offset_at(&self, at: Timestamp) -> FixedOffset {
         match self {
-            Zone::Iana(tz) => fixed_offset(tz.to_offset(timestamp(utc))),
+            Zone::Iana(tz) => fixed_offset(tz.to_offset(at)),
             Zone::Fixed(off) => *off,
         }
     }
 
-    /// The wall-clock reading this zone shows at `utc`.
-    pub fn local_naive(&self, utc: DateTime<Utc>) -> civil::DateTime {
-        civil(&utc.with_timezone(&self.offset_at(utc)))
+    /// The wall-clock reading this zone shows at `at`.
+    pub fn local_naive(&self, at: Timestamp) -> civil::DateTime {
+        chrono_compat::local_naive(self, utc(at))
     }
 
     /// Read `naive` as a wall-clock reading in this zone.
     ///
     /// This is *the* conversion; `clippy.toml` disallows jiff's own so that
-    /// new call sites cannot quietly re-derive it.
+    /// new call sites cannot quietly re-derive it. A reading past
+    /// [`Timestamp`]'s range (9999-12-30T22:00Z) is its edge.
     pub fn resolve(&self, naive: civil::DateTime) -> Resolved {
-        let at = |offset| read_as_utc(naive) - offset;
+        let at = |offset| timestamp(read_as_utc(naive) - offset);
         let tz = match self {
             Zone::Iana(tz) => tz,
             Zone::Fixed(offset) => return Resolved::Unique(at(*offset)),
@@ -175,9 +176,9 @@ impl Zone {
             // Read with the offset after the gap, `naive` is just before it.
             AmbiguousOffset::Gap { after, .. } => {
                 let before_gap = at(fixed_offset(after));
-                let change = tz.following(timestamp(before_gap)).next();
+                let change = tz.following(before_gap).next();
                 Resolved::Nonexistent {
-                    transition: change.map_or(before_gap, |c| utc(c.timestamp())),
+                    transition: change.map_or(before_gap, |c| c.timestamp()),
                 }
             }
         }
@@ -193,8 +194,8 @@ pub fn on_readers_clock(at: &str, clock: &str) -> String {
         return at.to_string();
     };
     let zone = Zone::host();
-    let t = zone.local_naive(t.to_utc());
-    let today = zone.local_naive(DatumTime::now().utc()).date();
+    let t = chrono_compat::local_naive(&zone, t.to_utc());
+    let today = zone.local_naive(DatumTime::now().timestamp()).date();
     let format = if t.date() == today {
         clock.to_string()
     } else {
@@ -211,16 +212,13 @@ pub fn on_readers_clock(at: &str, clock: &str) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Resolved {
     /// Exactly one instant has this local reading. The ordinary case.
-    Unique(DateTime<Utc>),
+    Unique(Timestamp),
     /// The clock read this twice — a fall-back overlap. `first` is the
     /// earlier instant (pre-transition), `second` the later.
-    Ambiguous {
-        first: DateTime<Utc>,
-        second: DateTime<Utc>,
-    },
+    Ambiguous { first: Timestamp, second: Timestamp },
     /// The clock never read this — a spring-forward gap. `transition` is the
     /// instant the offset changed, i.e. the first instant *after* the gap.
-    Nonexistent { transition: DateTime<Utc> },
+    Nonexistent { transition: Timestamp },
 }
 
 impl Resolved {
@@ -233,7 +231,7 @@ impl Resolved {
     /// * `Nonexistent` clamps to the **transition instant**. Together these
     ///   mean consecutive boundaries always abut: no interval is skipped and
     ///   none is double-counted.
-    pub fn for_boundary(self) -> DateTime<Utc> {
+    pub fn for_boundary(self) -> Timestamp {
         match self {
             Resolved::Unique(t) => t,
             Resolved::Ambiguous { first, .. } => first,
@@ -246,7 +244,7 @@ impl Resolved {
     /// becomes of each.
     ///
     /// [`for_boundary`]: Self::for_boundary
-    pub fn single(self) -> Option<DateTime<Utc>> {
+    pub fn single(self) -> Option<Timestamp> {
         match self {
             Resolved::Unique(t) => Some(t),
             _ => None,
@@ -262,7 +260,7 @@ pub struct ZoneSegment {
     /// First instant covered. The *earliest* segment also covers everything
     /// before it: history had to start somewhere, and the alternative is
     /// having no answer for instants predating the first record.
-    pub from: DateTime<Utc>,
+    pub from: Timestamp,
     pub zone: Zone,
 }
 
@@ -287,7 +285,7 @@ impl ZoneTimeline {
     pub fn single(zone: Zone) -> Self {
         ZoneTimeline {
             segments: vec![ZoneSegment {
-                from: DateTime::<Utc>::MIN_UTC,
+                from: Timestamp::MIN,
                 zone,
             }],
         }
@@ -297,11 +295,8 @@ impl ZoneTimeline {
     /// in any order. Adjacent runs of the same zone collapse, so feeding one
     /// observation per entry row yields a segment only where the zone
     /// actually changed. `fallback` is used when there are no observations.
-    pub fn new(
-        observations: impl IntoIterator<Item = (DateTime<Utc>, Zone)>,
-        fallback: Zone,
-    ) -> Self {
-        let mut obs: Vec<(DateTime<Utc>, Zone)> = observations.into_iter().collect();
+    pub fn new(observations: impl IntoIterator<Item = (Timestamp, Zone)>, fallback: Zone) -> Self {
+        let mut obs: Vec<(Timestamp, Zone)> = observations.into_iter().collect();
         if obs.is_empty() {
             return ZoneTimeline::single(fallback);
         }
@@ -315,7 +310,7 @@ impl ZoneTimeline {
             }
         }
         // The earliest segment extends backwards over all prior history.
-        segments[0].from = DateTime::<Utc>::MIN_UTC;
+        segments[0].from = Timestamp::MIN;
         ZoneTimeline { segments }
     }
 
@@ -324,7 +319,7 @@ impl ZoneTimeline {
     }
 
     /// The zone in effect at `instant`.
-    pub fn zone_at(&self, instant: DateTime<Utc>) -> &Zone {
+    pub fn zone_at(&self, instant: Timestamp) -> &Zone {
         let idx = match self.segments.binary_search_by(|s| s.from.cmp(&instant)) {
             Ok(i) => i,
             Err(0) => 0,
@@ -360,22 +355,18 @@ impl ZoneTimeline {
     /// offset)` holds until the next one's start. A run ends where a wall
     /// clock jumps: at a move to another zone, or at a change the zone's
     /// own rules make (DST), found to the second. Never empty.
-    pub fn offsets(
-        &self,
-        from: DateTime<Utc>,
-        to: DateTime<Utc>,
-    ) -> Vec<(DateTime<Utc>, FixedOffset)> {
-        let at = |secs: i64| DateTime::from_timestamp(secs, 0).unwrap_or(from);
+    pub fn offsets(&self, from: Timestamp, to: Timestamp) -> Vec<(Timestamp, FixedOffset)> {
+        let at = |secs: i64| Timestamp::from_second(secs).unwrap_or(from);
         let mut runs = vec![(from, self.zone_at(from).offset_at(from))];
-        let mut push = |t: DateTime<Utc>, offset: FixedOffset| {
+        let mut push = |t: Timestamp, offset: FixedOffset| {
             if runs.last().is_some_and(|run| run.1 != offset) {
                 runs.push((t, offset));
             }
         };
         // Every move, and a grid finer than any two changes of one zone's
         // rules, so a stretch between two cuts holds one change at most.
-        let grid = (1..).map(|i| from + Duration::hours(6 * i));
-        let mut cuts: Vec<DateTime<Utc>> = (self.segments.iter().map(|s| s.from))
+        let grid = (1..).map_while(|i| from.checked_add(SignedDuration::from_hours(6 * i)).ok());
+        let mut cuts: Vec<Timestamp> = (self.segments.iter().map(|s| s.from))
             .filter(|t| from < *t && *t < to)
             .chain(grid.take_while(|t| *t < to))
             .collect();
@@ -385,7 +376,7 @@ impl ZoneTimeline {
         for hi in cuts {
             let zone = self.zone_at(lo);
             let before = zone.offset_at(lo);
-            let (mut a, mut b) = (lo.timestamp(), hi.timestamp() - 1);
+            let (mut a, mut b) = (lo.as_second(), hi.as_second() - 1);
             if b > a && zone.offset_at(at(b)) != before {
                 while b - a > 1 {
                     let mid = a + (b - a) / 2;
@@ -410,8 +401,8 @@ impl ZoneTimeline {
 mod tests {
     use super::*;
 
-    fn utc(s: &str) -> DateTime<Utc> {
-        s.parse::<DateTime<Utc>>().unwrap()
+    fn utc(s: &str) -> Timestamp {
+        s.parse().unwrap()
     }
 
     fn naive(s: &str) -> civil::DateTime {
@@ -495,10 +486,11 @@ mod tests {
 
     #[test]
     fn zone_of_datum_time_prefers_the_name_and_falls_back_to_the_offset() {
-        let named = DatumTime::from_utc_and_tz(utc("2024-06-15T12:00:00Z"), "America/Chicago");
+        let named =
+            DatumTime::from_utc_and_tz("2024-06-15T12:00:00Z".parse().unwrap(), "America/Chicago");
         assert_eq!(Zone::of(&named.unwrap()).unwrap(), chicago());
 
-        let unnamed = DatumTime::from_stored(utc("2024-06-15T12:00:00Z"), 330, None);
+        let unnamed = DatumTime::from_stored("2024-06-15T12:00:00Z".parse().unwrap(), 330, None);
         assert_eq!(
             Zone::of(&unnamed).unwrap(),
             Zone::Fixed(FixedOffset::east_opt(330 * 60).unwrap())
@@ -533,7 +525,7 @@ mod tests {
     #[test]
     fn boundary_policy_keeps_the_day_contiguous_across_a_gap() {
         let z = chicago();
-        let bounds: Vec<DateTime<Utc>> = (0..5)
+        let bounds: Vec<Timestamp> = (0..5)
             .map(|h| {
                 z.resolve(naive(&format!("2024-03-10T0{h}:00:00")))
                     .for_boundary()
@@ -549,8 +541,8 @@ mod tests {
         assert_eq!(bounds[3], utc("2024-03-10T08:00:00Z"));
         // The whole day is covered: first boundary to last, no hole.
         assert_eq!(
-            *bounds.last().unwrap() - *bounds.first().unwrap(),
-            Duration::hours(3)
+            bounds[4].duration_since(bounds[0]),
+            SignedDuration::from_hours(3)
         );
     }
 
@@ -576,7 +568,7 @@ mod tests {
             chicago(),
         );
         assert_eq!(tl.segments().len(), 2, "same-zone runs collapse");
-        assert_eq!(tl.segments()[0].from, DateTime::<Utc>::MIN_UTC);
+        assert_eq!(tl.segments()[0].from, Timestamp::MIN);
         assert_eq!(tl.zone_at(utc("1999-01-01T00:00:00Z")), &chicago());
         assert_eq!(tl.zone_at(utc("2024-05-01T00:00:00Z")), &chicago());
         assert_eq!(tl.zone_at(utc("2024-06-15T00:00:00Z")), &berlin);

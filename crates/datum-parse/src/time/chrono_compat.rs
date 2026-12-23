@@ -6,6 +6,8 @@ use jiff::civil;
 use jiff::tz::Offset;
 use jiff::{SignedDuration, Timestamp};
 
+use crate::time::resolve::Zone;
+
 /// `t` for jiff. An instant outside jiff's range (years -9999 to 9999, less a
 /// day or so at each end) is read at that edge, and a leap second as the
 /// nanosecond before it.
@@ -40,6 +42,11 @@ pub fn civil(t: &DateTime<impl chrono::TimeZone>) -> civil::DateTime {
     };
     let nanos = t.nanosecond().min(999_999_999) as i32;
     date.at(t.hour() as i8, t.minute() as i8, t.second() as i8, nanos)
+}
+
+/// What `zone`'s wall clock reads at `t`, also past [`Timestamp`]'s range.
+pub fn local_naive(zone: &Zone, t: DateTime<Utc>) -> civil::DateTime {
+    civil(&t.with_timezone(&zone.offset_at(timestamp(t))))
 }
 
 /// The instant a UTC clock reads `wall` at.

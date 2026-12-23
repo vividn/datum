@@ -7,7 +7,7 @@ use common::run_cli;
 use datum_core::entry::Verb;
 use datum_core::test_util::{entry_builder, freeze_time, fresh_db};
 use datum_core::time::{DatumTime, Zone};
-use datum_parse::time::chrono_compat::{civil, read_as_utc};
+use datum_parse::time::chrono_compat::{civil, read_as_utc, utc};
 use datum_parse::time::{add_days, utc_now};
 
 /// UTC's date `days_back` days ago.
@@ -735,7 +735,7 @@ fn a_false_dur_block_is_a_hole_cut_out_of_the_enclosing_block() {
 /// Local 10:00, `days` days before yesterday, as UTC.
 fn ten_am_days_before_yesterday(days: i64) -> chrono::DateTime<Utc> {
     let date = add_days(DatumTime::now().civil().date(), -1 - days);
-    Zone::host().resolve(date.at(10, 0, 0, 0)).for_boundary()
+    utc(Zone::host().resolve(date.at(10, 0, 0, 0)).for_boundary())
 }
 
 fn switch_at(db: &datum_core::db::Db, field: &str, state: serde_json::Value, days: i64) {

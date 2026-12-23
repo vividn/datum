@@ -9,6 +9,7 @@ use datum_core::db::Db;
 use datum_core::entry::Entry;
 use datum_core::integrity::Pending;
 use datum_core::time::DatumTime;
+use datum_parse::time::chrono_compat::local_naive;
 use serde_json::Value as JsonValue;
 
 use super::kept::Plan;
@@ -373,7 +374,7 @@ fn collect_repeated_state_live(
     let secs = |(from, to): Span| (to.unwrap_or(now) - from).num_seconds();
     opens.sort_by_key(|r| std::cmp::Reverse(r.span.map_or(0, secs)));
     let clock = |t: chrono::DateTime<chrono::Utc>| {
-        let t = datum_core::time::Zone::host().local_naive(t);
+        let t = local_naive(&datum_core::time::Zone::host(), t);
         format!(
             "{} {}",
             datum_core::time::ymd(t.date()),

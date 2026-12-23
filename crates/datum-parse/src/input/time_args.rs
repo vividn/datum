@@ -131,7 +131,9 @@ impl TimeArgs {
         if let Some(d) = &self.date {
             builder = builder.with_date_arg(parse_date(d, ctx)?);
         }
-        Ok(builder.with_yesterday_count(i64::from(self.yesterday)))
+        builder
+            .with_yesterday_count(i64::from(self.yesterday))
+            .in_range(ctx)
     }
 
     /// Build a `TimeFromArgs` relative to `reference` — the caller-
@@ -158,7 +160,7 @@ impl TimeArgs {
             Some(name) => Zone::named(name)?,
             None => Zone::of(reference)?,
         };
-        let builder = self.builder(TimeCtx::at(zone.local_naive(reference.utc())))?;
+        let builder = self.builder(TimeCtx::at(zone.local_naive(reference.timestamp())))?;
 
         Ok(TimeFromArgs {
             unmodified: self.time_values().next().is_none()
@@ -169,7 +171,7 @@ impl TimeArgs {
             uncertainty: Some(builder.uncertainty()).filter(|u| *u != Uncertainty::exact()),
             time: Some(
                 builder
-                    .build_at(reference.utc(), zone, name)
+                    .build_at(reference.timestamp(), zone, name)
                     .with_uncertainty(reference.uncertainty.clone()),
             ),
         })

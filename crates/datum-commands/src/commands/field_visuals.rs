@@ -28,6 +28,7 @@ use datum_core::shape::{is_inactive_state, is_off_state};
 use datum_core::state::FieldStateRows;
 use datum_core::time::ZoneTimeline;
 use datum_layout::dayview::{BlockFill, DayviewBlock, DayviewPoint, LabelAt, MarkLabel};
+use datum_parse::time::chrono_compat::{local_naive, timestamp};
 use datum_parse::time::{format_human_duration, DurationPrecision};
 use serde_json::Value as JsonValue;
 
@@ -561,7 +562,7 @@ pub(crate) fn title_marks(
 ) {
     let clock = |ms: i64| {
         DateTime::from_timestamp_millis(ms)
-            .map(|t| clock_label(zones.zone_at(t).local_naive(t)))
+            .map(|t| clock_label(local_naive(zones.zone_at(timestamp(t)), t)))
             .unwrap_or_default()
     };
     let name = |state: &Option<String>| mark_name(field, state);

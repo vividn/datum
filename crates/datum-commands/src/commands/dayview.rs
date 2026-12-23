@@ -33,7 +33,7 @@ use datum_layout::dayview_svg::{
     render_dayview_svg_with, wrap_dayview_svg_in_html, DayviewSvgOpts,
 };
 use datum_parse::cli::DayviewOrientation;
-use datum_parse::time::chrono_compat::{civil, read_as_utc};
+use datum_parse::time::chrono_compat::{civil, read_as_utc, timestamp, utc};
 use datum_parse::time::{add_days, parse_date, ymd, DateArg, TimeCtx};
 use jiff::civil::{Date, DateTime};
 use jiff::SignedDuration;
@@ -128,7 +128,10 @@ fn dayview_periodic_refresh(
 /// today is the day the now-line is on.
 fn today(db: &Db, now: &DatumTime) -> Result<Date> {
     let zones = db.zone_timeline(Zone::host(), Some(now.utc()))?;
-    Ok(zones.zone_at(now.utc()).local_naive(now.utc()).date())
+    Ok(zones
+        .zone_at(now.timestamp())
+        .local_naive(now.timestamp())
+        .date())
 }
 
 fn render_once(args: &DayviewArgs, db: &Db) -> Result<()> {
@@ -688,11 +691,14 @@ fn day_spans(zones: &ZoneTimeline, date: Date) -> Vec<DayviewSpan> {
     // No offset is a day from UTC, so every instant of the date is within
     // a day of its own midnights read as UTC.
     let to = read_as_utc(next) + Duration::days(1);
-    let runs = zones.offsets(read_as_utc(midnight) - Duration::days(1), to);
+    let runs = zones.offsets(
+        timestamp(read_as_utc(midnight) - Duration::days(1)),
+        timestamp(to),
+    );
     let mut spans = Vec::new();
     for (i, (start, offset)) in runs.iter().enumerate() {
-        let end = runs.get(i + 1).map_or(to, |run| run.0);
-        let lo = civil(&start.with_timezone(offset)).max(midnight);
+        let end = runs.get(i + 1).map_or(to, |run| utc(run.0));
+        let lo = civil(&utc(*start).with_timezone(offset)).max(midnight);
         let hi = civil(&end.with_timezone(offset)).min(next);
         if lo < hi {
             let ms = |wall| (read_as_utc(wall) - *offset).timestamp_millis();
@@ -1240,8 +1246,8 @@ mod tests {
         let at = |t: &str| t.parse::<chrono::DateTime<Utc>>().unwrap();
         let moved = ZoneTimeline::new(
             [
-                (at("2026-01-10T05:00:00Z"), zone("Europe/Moscow")),
-                (at("2026-01-11T07:40:00Z"), zone("Europe/Berlin")),
+                (timestamp(at("2026-01-10T05:00:00Z")), zone("Europe/Moscow")),
+                (timestamp(at("2026-01-11T07:40:00Z")), zone("Europe/Berlin")),
             ],
             zone("Europe/Moscow"),
         );

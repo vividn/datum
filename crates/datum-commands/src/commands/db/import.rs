@@ -23,6 +23,7 @@ use datum_core::{
     time::{DatumTime, Zone},
 };
 use datum_parse::entry_id::DATE_ONLY_PRECISION;
+use datum_parse::time::chrono_compat::utc;
 use datum_parse::time::utc_now;
 use jiff::civil::Date;
 use serde_json::Value as JsonValue;
@@ -807,11 +808,14 @@ fn v2_date_only(occur: &JsonValue, create: Option<&DatumTime>) -> Option<DatumTi
             (zone, timezone) = (Zone::Fixed(stated), None);
         }
     }
-    let utc = zone.resolve(midnight).for_boundary();
+    let at = zone.resolve(midnight).for_boundary();
+    if at == jiff::Timestamp::MAX || at == jiff::Timestamp::MIN {
+        return None; // past the calendar, where `at` is its edge
+    }
     Some(
         DatumTime::from_stored(
-            utc,
-            zone.offset_at(utc).local_minus_utc() / 60,
+            utc(at),
+            zone.offset_at(at).local_minus_utc() / 60,
             timezone.as_deref(),
         )
         .with_uncertainty(Some(DATE_ONLY_PRECISION.to_string())),

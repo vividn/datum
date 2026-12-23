@@ -45,7 +45,7 @@ pub fn flag(args: FlagArgs, db: &Db) -> Result<()> {
     let at = time
         .builder(TimeCtx::now().facing(DefaultDirection::NearestDate))?
         .with_timezone(zone_name(&time)?)
-        .build_now(now.utc());
+        .build_now(now.timestamp());
 
     // State = comment, its one copy: `edit` and `update` reach it, and a
     // quick `datum get <hid>` shows it. Empty bare-form flags carry no

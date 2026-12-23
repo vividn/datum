@@ -2197,7 +2197,9 @@ fn format_now_time_utc(
 /// now's put a `-D` row logged that day on the day before (da-wd6r5).
 fn in_now_zone(utc: chrono::DateTime<chrono::Utc>, now_dt: &DatumTime) -> DatumTime {
     let offset_minutes = datum_core::time::Zone::of(now_dt).map_or(now_dt.offset_minutes(), |z| {
-        z.offset_at(utc).local_minus_utc() / 60
+        z.offset_at(datum_core::time::chrono_compat::timestamp(utc))
+            .local_minus_utc()
+            / 60
     });
     DatumTime::from_stored(utc, offset_minutes, now_dt.timezone())
 }

@@ -10,6 +10,7 @@
 
 use anyhow::{anyhow, Result};
 use chrono::{DateTime, Utc};
+use datum_parse::time::chrono_compat::utc;
 use datum_parse::time::{add_days, TimeCtx, Zone};
 use datum_parse::time::{parse_date, parse_duration, parse_time, DatumTime, TimeBuilder};
 use jiff::civil::Date;
@@ -130,7 +131,7 @@ fn day_edge(date: Date, edge: Edge) -> DateTime<Utc> {
     // none double-counted. That is precisely what a range boundary wants, and
     // it replaces the hand-rolled `Local.from_local_datetime(..).single()` the
     // disallowed-methods lint now forbids.
-    Zone::host().resolve(date.into()).for_boundary()
+    utc(Zone::host().resolve(date.into()).for_boundary())
 }
 
 #[cfg(test)]
@@ -256,7 +257,10 @@ mod tests {
     fn clock_time_lands_on_today() {
         let today = || DatumTime::now().civil().date();
         let before = today();
-        let got = Zone::host().local_naive(parse_since("9:15am").unwrap());
+        let got = datum_parse::time::chrono_compat::local_naive(
+            &Zone::host(),
+            parse_since("9:15am").unwrap(),
+        );
         // Bracket the call: reading the date only afterwards makes this flake
         // when local midnight falls between them (Copilot, PR #85).
         assert!(

@@ -343,7 +343,8 @@ fn coerce_as(ty: KeyType, value: &str, compat: Compat) -> Option<Value> {
 /// With it, whether the value was an instant given with its offset. A wall
 /// time a fall-back night repeats is its `later` reading, or its first.
 fn instant(value: &str, compat: Compat, later: bool) -> Option<(DatumTime, bool)> {
-    let t = parse_time(value, time_ctx(compat)).ok()?;
+    let ctx = time_ctx(compat);
+    let t = parse_time(value, ctx).ok()?;
     let zoned = t.iso_instant.is_some();
     let base = compat.base.cloned().or_else(wall_clock)?;
     let at = TimeBuilder {
@@ -351,8 +352,10 @@ fn instant(value: &str, compat: Compat, later: bool) -> Option<(DatumTime, bool)
         ..TimeBuilder::default()
     }
     .with_time_arg(t)
+    .in_range(ctx)
+    .ok()?
     .build_with_uncertainty_at(
-        base.utc(),
+        base.timestamp(),
         Zone::of(&base).ok()?,
         base.timezone().map(str::to_string),
     );

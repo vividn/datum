@@ -36,7 +36,7 @@ fn yesterday() -> Date {
 fn at(hm: &str) -> (String, String) {
     let t = format!("{}T{hm}", yesterday());
     let utc = Zone::host().resolve(t.parse().unwrap()).for_boundary();
-    (t, utc.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
+    (t, utc.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
 }
 
 /// A day as [`marks`] reads it: its date, whether its label carries the

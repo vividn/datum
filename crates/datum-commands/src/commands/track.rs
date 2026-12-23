@@ -350,7 +350,7 @@ pub(crate) fn status_time(time: &TimeArgs) -> Result<DatumTime> {
     Ok(time
         .builder(TimeCtx::now().facing(DefaultDirection::NearestDate))?
         .with_timezone(zone_name(time)?)
-        .build_now(now.utc()))
+        .build_now(now.timestamp()))
 }
 
 /// The row that ignores `field` from `at` on.

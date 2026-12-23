@@ -4,6 +4,7 @@
 use anyhow::Result;
 use datum_core::db::Db;
 use datum_core::time::Zone;
+use datum_parse::time::chrono_compat::local_naive;
 use datum_parse::time::utc_now;
 
 use datum_core::visible::visible;
@@ -158,7 +159,7 @@ fn print_info_block(name: Option<&str>, path: &std::path::Path, db: Option<&Db>)
     // result is read here, not run again. A file it last found malformed
     // fails the command, as one found so then still is until checked again.
     let at = |c: &check::db::Checked| {
-        let local = Zone::host().local_naive(c.at);
+        let local = local_naive(&Zone::host(), c.at);
         local.strftime("%Y-%m-%d %H:%M").to_string()
     };
     match check::db::last_checked(db) {
@@ -224,7 +225,7 @@ fn last_modified(db: &Db) -> Result<Option<String>> {
     Ok(
         s.map(|iso| match chrono::DateTime::parse_from_rfc3339(&iso) {
             Ok(dt) => {
-                let local = Zone::host().local_naive(dt.to_utc());
+                let local = local_naive(&Zone::host(), dt.to_utc());
                 local.strftime("%Y-%m-%d %H:%M").to_string()
             }
             Err(_) => iso,

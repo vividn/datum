@@ -30,6 +30,7 @@ use datum_core::state::{FieldStateRows, StateChange};
 use datum_core::time::DatumTime;
 use datum_core::visible::visible;
 use datum_parse::input::TimeArgs;
+use datum_parse::time::chrono_compat::{local_naive, timestamp, utc};
 use datum_parse::time::{add_days, resolve_timezone, Direction, TimeCtx, Zone, ZoneTimeline};
 use jiff::civil::{Date, Weekday};
 use jiff::ToSpan;
@@ -1128,7 +1129,7 @@ fn resolve_window(
 
     let since = now - reach - ZONES_BEFORE;
     let mut zones = window_zones(args, db, since, None)?;
-    let here = zones.zone_at(now).clone();
+    let here = zones.zone_at(timestamp(now)).clone();
     let flags = flags_zone(args, &order, db, &here, now)?;
     let window = |zones: &ZoneTimeline| fold_window(args, &order, zones, &here, &flags, now);
     let earliest = |(start, end): Bounds| {
@@ -1274,7 +1275,7 @@ fn flag_ends(
     Ok(match flag {
         StatsWindowFlag::Period => {
             let period = args.period.expect("a period flag sets the period");
-            let today = here.local_naive(now).date();
+            let today = local_naive(here, now).date();
             let (s, e) = period_window(period, resolve_week_start()?, zones, today, through_now)?;
             (Some(Some(s)), Some(e))
         }
@@ -1288,11 +1289,11 @@ fn flag_ends(
             (None, until.transpose()?)
         }
         StatsWindowFlag::Time => {
-            let builder = args.time.builder(TimeCtx::at(flags.local_naive(now)))?;
+            let builder = args.time.builder(TimeCtx::at(local_naive(flags, now)))?;
             let only_date = builder.is_only_date();
-            let at = builder.build_at(now, flags.clone(), None);
+            let at = builder.build_at(timestamp(now), flags.clone(), None);
             if only_date {
-                let (s, e) = day_window(flags.local_naive(at.utc()).date(), zones);
+                let (s, e) = day_window(flags.local_naive(at.timestamp()).date(), zones);
                 (Some(Some(s)), Some(e))
             } else {
                 (Some(Some(at.utc())), None)
@@ -1316,9 +1317,7 @@ fn refuse_empty_window(
         return Ok(());
     };
     let show = |t: DateTime<Utc>| {
-        zones
-            .zone_at(t)
-            .local_naive(t)
+        local_naive(zones.zone_at(timestamp(t)), t)
             .strftime("%Y-%m-%d %H:%M")
             .to_string()
     };
@@ -1327,7 +1326,7 @@ fn refuse_empty_window(
             "empty window: the end ({}) is not after the start ({}), local time in {}{}",
             show(end),
             show(s),
-            zones.zone_at(s).name(),
+            zones.zone_at(timestamp(s)).name(),
             last_clock_hint(time, flags, now, end)?,
         );
     }
@@ -1336,7 +1335,7 @@ fn refuse_empty_window(
             "the window has not begun: it starts {}, after now ({}), local time in {}",
             show(s),
             show(now),
-            zones.zone_at(s).name(),
+            zones.zone_at(timestamp(s)).name(),
         );
     }
     Ok(())
@@ -1351,7 +1350,7 @@ fn last_clock_hint(
     now: DateTime<Utc>,
     end: DateTime<Utc>,
 ) -> Result<String> {
-    let mut builder = time.builder(TimeCtx::at(zone.local_naive(now)))?;
+    let mut builder = time.builder(TimeCtx::at(local_naive(zone, now)))?;
     let (Some(clock), None, false, Some(typed)) = (
         builder.time_override,
         builder.time_direction,
@@ -1361,7 +1360,7 @@ fn last_clock_hint(
         return Ok(String::new());
     };
     builder.time_direction = Some(Direction::Past);
-    if builder.build_at(now, zone.clone(), None).utc() >= end {
+    if builder.build_at(timestamp(now), zone.clone(), None).utc() >= end {
         return Ok(String::new());
     }
     let clock = clock.strftime("%H:%M");
@@ -1555,7 +1554,7 @@ fn bound(s: &str, zones: &ZoneTimeline, closes: bool) -> Result<DateTime<Utc>> {
 
 /// The local date `at` falls on, read in the zone that was in effect then.
 fn local_date_at(zones: &ZoneTimeline, at: DateTime<Utc>) -> Date {
-    zones.zone_at(at).local_naive(at).date()
+    local_naive(zones.zone_at(timestamp(at)), at).date()
 }
 
 fn midnight(zones: &ZoneTimeline, date: Date) -> DateTime<Utc> {
@@ -1563,7 +1562,7 @@ fn midnight(zones: &ZoneTimeline, date: Date) -> DateTime<Utc> {
     // the first of an ambiguous pair and clamps a nonexistent instant to the
     // transition, so month and day edges abut exactly — nothing skipped, nothing
     // counted twice, even on the two days a year a zone changes offset.
-    zones.resolve_local(date.into()).for_boundary()
+    utc(zones.resolve_local(date.into()).for_boundary())
 }
 
 // ─── Block math ─────────────────────────────────────────────────────────────
@@ -2317,10 +2316,10 @@ mod tests {
         let timeline = ZoneTimeline::new(
             [
                 (
-                    utc("2026-01-01T00:00:00Z"),
+                    timestamp(utc("2026-01-01T00:00:00Z")),
                     Zone::named("Europe/Berlin").unwrap(),
                 ),
-                (moved, Zone::named("Europe/Lisbon").unwrap()),
+                (timestamp(moved), Zone::named("Europe/Lisbon").unwrap()),
             ],
             Zone::named("UTC").unwrap(),
         );

@@ -96,7 +96,7 @@ fn date_and_time_flags_set_absolute_time() {
     let entry = &datum_core::test_util::logged_entries(&db, "event")[0];
     assert_entry_matches!(entry, field: "event", verb: "point");
 
-    let ts = entry.at.as_ref().unwrap().utc();
+    let ts = entry.at.as_ref().unwrap().timestamp();
     let expected_utc = Zone::host()
         .resolve(jiff::civil::date(2021, 8, 23).at(12, 0, 0, 0))
         .single()
@@ -979,7 +979,9 @@ fn flag_and_tail_compose_their_time_flags_as_occur_does() {
         let day = occur.civil().date();
         assert_eq!(day.to_string(), "2026-10-04", "occur {flags:?}");
         assert_eq!(flag.civil().date(), day, "flag {flags:?}");
-        let on = |utc: Option<chrono::DateTime<Utc>>| Zone::host().local_naive(utc.unwrap()).date();
+        let on = |utc: Option<chrono::DateTime<Utc>>| {
+            datum_parse::time::chrono_compat::local_naive(&Zone::host(), utc.unwrap()).date()
+        };
         assert_eq!(on(tail.start_utc), day.yesterday().unwrap(), "{flags:?}");
         assert_eq!(on(tail.end_utc), day.tomorrow().unwrap(), "{flags:?}");
     }

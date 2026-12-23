@@ -28,9 +28,9 @@ fn zone_of(a: &TimeArgs, reference: &DatumTime) -> datum_parse::Result<(Zone, Op
 /// What log stores for these flags, with the reference as its clock.
 fn as_log_builds(a: &TimeArgs, reference: &DatumTime) -> datum_parse::Result<DatumTime> {
     let (zone, name) = zone_of(a, reference)?;
-    let ctx = TimeCtx::at(zone.local_naive(reference.utc()));
+    let ctx = TimeCtx::at(zone.local_naive(reference.timestamp()));
     Ok(a.builder(ctx)?
-        .build_with_uncertainty_at(reference.utc(), zone, name))
+        .build_with_uncertainty_at(reference.timestamp(), zone, name))
 }
 
 /// Where `TimeArgs::build` and log's build differ on one input, if they do.
@@ -47,12 +47,15 @@ fn disagreement(a: &TimeArgs, reference: &DatumTime) -> Option<String> {
             // offset may be it (da-kvosn).
             let zone = Zone::of(t).unwrap();
             let (at, uncertainty) = if built.only_date {
-                let midnight = zone.local_naive(t.utc()).start_of_day();
+                let midnight = zone.local_naive(t.timestamp()).start_of_day();
                 (zone.resolve(midnight).for_boundary(), Some("P1D".into()))
             } else {
-                (t.utc(), built.uncertainty.as_ref().and_then(|u| u.to_iso()))
+                (
+                    t.timestamp(),
+                    built.uncertainty.as_ref().and_then(|u| u.to_iso()),
+                )
             };
-            at == logged.utc()
+            at == logged.timestamp()
                 && uncertainty == logged.uncertainty
                 && t.timezone() == logged.timezone()
                 && (built.only_date || t.offset_minutes() == logged.offset_minutes())

@@ -12,6 +12,7 @@ use datum_core::db::Db;
 use datum_core::shape::is_status_state;
 use datum_core::time::Zone;
 use datum_core::visible::visible;
+use datum_parse::time::chrono_compat::local_naive;
 use serde_json::{json, Value as JsonValue};
 
 use crate::args::{ShowFlag, StatesArgs};
@@ -112,7 +113,7 @@ pub fn format_states(listing: &JsonValue, start: bool) -> String {
                 (_, Some(t)) => chrono::DateTime::parse_from_rfc3339(t).map_or_else(
                     |_| t.to_string(),
                     |t| {
-                        let local = Zone::host().local_naive(t.to_utc());
+                        let local = local_naive(&Zone::host(), t.to_utc());
                         local.strftime("%Y-%m-%d %H:%M").to_string()
                     },
                 ),

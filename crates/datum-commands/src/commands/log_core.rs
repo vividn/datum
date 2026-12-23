@@ -18,6 +18,7 @@ use datum_core::{
 };
 use datum_parse::input::{split_key_value, TimeArgs};
 use datum_parse::spec_keys::{parse_key_decl, KeyKind, SpecKeyWords};
+use datum_parse::time::chrono_compat::timestamp;
 use datum_parse::time::utc_now;
 use serde_json::{json, Value as JsonValue};
 use std::collections::BTreeMap;
@@ -2679,6 +2680,7 @@ pub(crate) fn build_time_anchored(
     own: Option<&DatumTime>,
     shift: bool,
 ) -> Result<DatumTime> {
+    let now = timestamp(now);
     let tz_name = zone_name(time)?;
     let own = match (own, &tz_name) {
         (Some(_), Some(name)) => Some((Zone::named(name)?, tz_name.clone())),

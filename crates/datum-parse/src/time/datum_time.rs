@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use jiff::civil;
 use jiff::tz::{Offset, TimeZone};
-use jiff::{SignedDuration, ZonedDateTime};
+use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use serde::{Deserialize, Serialize};
 
 use crate::entry_id::DATE_ONLY_PRECISION;
@@ -122,7 +122,10 @@ impl DatumTime {
     /// Construct `DatumTime` from a UTC instant and a zone name
     /// ([`Zone::named`]). Returns `InvalidTime` if the name isn't recognised.
     pub fn from_utc_and_tz(utc: DateTime<Utc>, timezone: &str) -> Result<Self> {
-        let offset = Zone::named(timezone)?.offset_at(utc).local_minus_utc() / 60;
+        let offset = Zone::named(timezone)?
+            .offset_at(timestamp(utc))
+            .local_minus_utc()
+            / 60;
         Ok(Self::from_stored(utc, offset, Some(timezone)))
     }
 
@@ -140,6 +143,12 @@ impl DatumTime {
                 self.zoned.time_zone().iana_name(),
             ),
         }
+    }
+
+    /// The instant as jiff's, one past its range (9999-12-30T22:00Z) at its
+    /// edge. What a row says exactly is [`utc`](Self::utc).
+    pub fn timestamp(&self) -> Timestamp {
+        self.zoned.timestamp()
     }
 
     /// The instant.
@@ -189,8 +198,11 @@ impl DatumTime {
         let elapsed = duration(by);
         let midnight = || {
             let zone = Zone::of(self).ok()?;
-            let day = zone.local_naive(self.utc()).date().checked_add(by).ok()?;
-            Some(zone.resolve(day.into()).for_boundary())
+            let day = chrono_compat::local_naive(&zone, self.utc())
+                .date()
+                .checked_add(by)
+                .ok()?;
+            Some(utc(zone.resolve(day.into()).for_boundary()))
         };
         let whole = by.as_secs() % 86_400 == 0 && by.subsec_nanos() == 0;
         let days = self.is_full_day() && !by.is_zero() && whole;
@@ -223,7 +235,10 @@ impl DatumTime {
             return Ok(None);
         };
         Ok(Some(
-            Zone::named(name)?.offset_at(self.utc()).local_minus_utc() / 60,
+            Zone::named(name)?
+                .offset_at(self.timestamp())
+                .local_minus_utc()
+                / 60,
         ))
     }
 

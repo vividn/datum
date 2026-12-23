@@ -231,12 +231,12 @@ mod tests {
             (
                 "integrity",
                 2,
-                "7e8fd0d761ea752e3f038a738885cee08e7d6e4d7bae12c544247bbca085f207",
+                "e3326d355975e9142dd1c84838b13f14494910b14709d9ab436247d5cb2072f4",
             ),
             (
                 "integrity_finished",
                 1,
-                "1e47a26e2715b2920e35907eed3e25630b1872dc77fd866e9807a25936afe633",
+                "2ee5a86391dd1a01bf38d3711ec695aaf90071c7ac173132dd151e020ac00768",
             ),
             (
                 "flags",
