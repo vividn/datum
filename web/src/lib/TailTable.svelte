@@ -824,21 +824,24 @@
 			// The rows held around the screen, a page either side, are read
 			// again too, and are the truth for the span they cover
 			// (da_sy28q5fz): a write to a row in the past shows at once.
+			// A page that came back short is the whole log: nothing held is kept
+			// beside it, the oldest row too, which no read below it covers (da_o5zmcg4e).
 			const of = generation;
 			const size = pageSize(count);
+			const whole = page.length < count + size;
 			const ai = Math.max(0, rows.findIndex((row) => row.hid === anchor()?.hid));
 			const lo = Math.max(start ? 0 : 1, ai - size);
 			const want = Math.min(rows.length, ai + count + size) - lo;
 			const screen = new Set(rows.slice(ai, ai + count).map((row) => row.hid));
 			const from = lo > 0 ? rows[lo - 1] : null;
 			const near =
-				want > 0
+				want > 0 && !whole
 					? await tailListing({ count: want, head: true, ...(from ? { below: from.hid } : {}), ...bounds() }).catch(
 							() => null
 						)
 					: null;
 			if (of !== generation || started_at !== shown) return;
-			let next = rows;
+			let next = whole ? [] : rows;
 			// Placed by the row it was asked below, not by its index: a page
 			// above may have landed meanwhile. A row let go at the cap meanwhile leaves the answer unplaced.
 			const cut = from ? next.findIndex((row) => row.hid === from.hid) + 1 : 0;

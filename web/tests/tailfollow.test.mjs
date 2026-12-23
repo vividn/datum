@@ -523,4 +523,53 @@ describe('a write to a past row on screen shows at once', () => {
 			);
 		});
 	});
+
+	// The oldest row held is the one the re-read is asked below, so nothing
+	// read said it was gone: deleted while a page above was out, it stayed.
+	test('the oldest row of a short log, deleted while a page above is out, goes', async () => {
+		await APP.solo(async (app) => {
+			const { page } = app;
+			for (const m of [1, 2, 3, 4]) assert.equal((await app.run(['moment', 'a', '-y', '-t', `10:0${m}`])).code, 0);
+			await app.redraw();
+			const { hids } = await until(
+				() => tail(page),
+				(t) => t.inflight === 0 && !t.busy && t.hids.length === 4
+			);
+			await page.evaluate(() => {
+				const release = new Promise((r) => (window.__releaseNow = r));
+				window.__asked = false;
+				const previous = window.datum.setRunner(async (argv, ...rest) => {
+					if (argv.includes('--above')) {
+						window.__asked = true;
+						await release;
+					}
+					return previous(argv, ...rest);
+				});
+				document
+					.querySelector('section.pane[data-title="tail"] .body:not(.behind .body)')
+					.dispatchEvent(new WheelEvent('wheel', { deltaY: -50, bubbles: true }));
+			});
+			await page.waitForFunction(() => window.__asked);
+			const r = await app.run(['delete', `${hids[0]},${hids[2]}`]);
+			assert.equal(r.code, 0, r.stderr);
+			// `app.redraw()` waits for no command in flight, and the page above is one.
+			await page.evaluate(() => {
+				const channel = new BroadcastChannel('datum-db-changes');
+				channel.postMessage({ from: 'test', dbs: ['datum'] });
+				channel.close();
+			});
+			const t = await until(
+				() => tail(page),
+				(t) => !t.hids.includes(hids[2])
+			);
+			assert.deepEqual(t.hids, [hids[1], hids[3]]);
+			// And the page above, landing late, brings nothing back.
+			await page.evaluate(() => window.__releaseNow());
+			const landed = await until(
+				() => tail(page),
+				(t) => t.inflight === 0 && !t.busy
+			);
+			assert.deepEqual(landed.hids, t.hids);
+		});
+	});
 });
