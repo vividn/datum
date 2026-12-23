@@ -28,7 +28,9 @@ always `success`, for the town's board (`web/scripts/ci-estimate.mjs`, da_oslbc4
 wall time over its legs (`runEstimate`, da_uq1al74i), and each `ci/actual` names its `ship=` (`$SHIP` from the runner's env).
 On a PR, the last step of `CI (cargo)` and of `CI (web)` runs the tests the PR adds or changes on its parent
 (`scripts/fail-before.sh`, da_flrfm50p), and the verdict job edits one PR comment naming each that passes there: a
-report, never a red, since a correct PR can add a test that passes before it.
+report, never a red, since a correct PR can add a test that passes before it. The Rust half is one nextest call a test
+target: one that does not build there is one line, its tests not judged, and a test whose assertions did not change is
+counted, not run (da_o8rhw2lp).
 
 Behind a script's `&`, run datum-cli's tests as `env --default-signal=INT cargo test …`: the shell has such a job ignore SIGINT,
 and `script_cmd`'s Ctrl-C test then waits for good.

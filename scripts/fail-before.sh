@@ -16,46 +16,11 @@
 set -uo pipefail
 half=$1
 out=${RUNNER_TEMP:-$(mktemp -d)}/fail-before-$half
-mkdir -p "$out" && : > "$out/passed"
+mkdir -p "$out" && : > "$out/passed" && : > "$out/says"
 parent=$BASE_SHA
 tree=$(git rev-parse HEAD)
 
-# Exit 0 only when a test ran and passed, its retry included (nextest's FLAKY).
-judge() {
-    feat=() && [ "$1" != datum-commands ] || feat=(--features e2e-full)
-    cargo nextest run --locked --no-fail-fast --no-tests=fail --retries 1 --final-status-level flaky \
-        -p "$1" "${feat[@]}" -E "test(/(^|::)$2\$/)" < /dev/null > "$out/log" 2>&1
-    code=$? && cat "$out/log"
-}
-
-# One file laid at a time, so a test's verdict is its file's and not another's
-# that does not build there; when its file's other new tests keep it from
-# building (nextest's 101 is a build failure; a failed test is 100), it is run
-# once more with them taken out.
-rust() {
-    cargo run --locked -q -p xtask -- fail-before "$parent" "$out" || return 1
-    [ -s "$out/rust.tests" ] || return 0
-    git checkout -q -f --detach "$parent" || return 1
-    laid=
-    while IFS=$'\t' read -r pkg name file why; do
-        if [ "$file" != "$laid" ]; then
-            [ -z "$laid" ] || git checkout -q "$parent" -- "$laid" 2>/dev/null || rm -f "$laid"
-            mkdir -p "$(dirname "$file")" && cp "$out/lay/$file" "$file" && laid=$file || return 1
-        fi
-        judge "$pkg" "$name"
-        if [ "$code" = 101 ] && [ "$(cut -f3 "$out/rust.tests" | grep -cxF "$file")" -gt 1 ]; then
-            cp "$out/alone/$name/$file" "$file" || return 1
-            judge "$pkg" "$name"
-            cp "$out/lay/$file" "$file" || return 1
-        fi
-        case $code in
-            0) retried= && ! grep -qE '^ *FLAKY ' "$out/log" || retried=', passed only on its retry'
-               echo "- \`$name\` in \`$file\`: $why$retried" >> "$out/passed" ;;
-            100|101|4) echo "fails on the parent ($code): $pkg $name" ;;
-            *) echo "nextest ended $code on $name"; return 1 ;;
-        esac
-    done < "$out/rust.tests"
-}
+rust() { cargo run --locked -q -p xtask -- fail-before "$parent" "$out"; }
 
 web() {
     git diff --name-status --no-renames --diff-filter=AM "$parent" HEAD -- ':(glob)web/tests/**/*.test.mjs' \
@@ -83,8 +48,9 @@ web() {
 }
 
 if ( "$half" ); then
-    n=$( { cat "$out/rust.tests" "$out/web.tests" 2>/dev/null || :; } | grep -c .)
-    if [ "$n" = 0 ]; then says="the PR adds or changes none."
+    n=$(cat "$out/web.tests" 2>/dev/null | grep -c .)
+    if [ -s "$out/says" ]; then says=$(cat "$out/says") # rust's, whole (xtask/src/fail_before.rs)
+    elif [ "$n" = 0 ]; then says="the PR adds or changes none."
     elif [ -s "$out/passed" ]; then says=$(printf 'of the %s it adds or changes, these pass on the parent:\n%s' "$n" "$(cat "$out/passed")")
     else says="none of the $n it adds or changes passes on the parent."
     fi

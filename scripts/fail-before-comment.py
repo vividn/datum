@@ -49,9 +49,7 @@ def unnamed(env):
 
 
 def render(env):
-    out = [MARK, f"**Fail-before** at {env['HEAD_SHA'][:12]}: the tests this PR adds or changes, run on its "
-           f"parent {env['BASE_SHA'][:12]}. One that passes there may not test the change. "
-           "A report, never a red (da_flrfm50p).", ""]
+    out = [MARK]
     for half, title in HALVES.items():
         says = env.get(f"{half}_SAYS", "").strip()
         if not says:
@@ -63,6 +61,9 @@ def render(env):
         out.append("**Changed files no web test names**, which this run's web selection left to staging. A "
                    "`Web-Tests: all` commit trailer, or the `web-tests/all` label (no push needed), runs the "
                    "map's tests:\n" + "\n".join(f"- {line}" for line in lines) + "\n")
+    out.append(f"Fail-before at {env['HEAD_SHA'][:12]}: the tests this PR adds or changes, run on its "
+               f"parent {env['BASE_SHA'][:12]}. One that passes there may not test the change. "
+               "A report, never a red (da_flrfm50p).")
     return "\n".join(out)
 
 
