@@ -54,10 +54,29 @@ const atRest = (shown) => {
 
 const zoomOf = (page) => page.locator(BAND).evaluate((b) => Number(b.style.getPropertyValue('--zoom')));
 
+/**
+ * Wait until `--zoom` is the band's box, as it is laid out now, over its picture. `--zoom` alone lags the box by a
+ * frame: a picture drawn for a drag's middle reads 1 until then, and the last one is not yet asked for, so `idle` holds
+ * too (da_rpal631v).
+ */
+const caughtUp = (page, stretched) =>
+	page.waitForFunction(
+		([band, stretched]) => {
+			const b = document.querySelector(band);
+			const body = b.querySelector('.body');
+			const css = getComputedStyle(body);
+			const box = body.getBoundingClientRect().width - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+			const zoom = Number(b.style.getPropertyValue('--zoom'));
+			// The app floors the box: up to a pixel off, where a drag's step is tens.
+			return Math.abs(box - zoom * b.querySelector('svg.svg').getAttribute('width')) < 1.5 && (stretched ? Math.abs(zoom - 1) > 0.1 : zoom === 1);
+		},
+		[BAND, stretched]
+	);
+
 /** Wait for the picture of the band's own size: nothing stretched. */
 async function unstretched(page, when) {
 	try {
-		await page.waitForFunction((band) => document.querySelector(band).style.getPropertyValue('--zoom') === '1', BAND);
+		await caughtUp(page, false);
 	} catch {
 		const seen = await page.evaluate((band) => {
 			const b = document.querySelector(band);
@@ -154,9 +173,7 @@ for (const engine of [chromium, webkit]) {
 							await page.mouse.down();
 							for (let i = 1; i <= 6; i++) await page.mouse.move(x + ((to - x) * i) / 6, y);
 							// The stretch comes at the box's next resize observation, a frame behind the move; the control below names it if it never does.
-							await page
-								.waitForFunction((band) => Math.abs(Number(document.querySelector(band).style.getPropertyValue('--zoom')) - 1) > 0.1, BAND)
-								.catch(() => {});
+							await caughtUp(page, true).catch(() => {});
 							const during = await labels(page);
 							assert.deepEqual(resized(rest, during, `${way}, under the drag`), []);
 							// The control: the picture is stretched along time under the drag, not yet redrawn.

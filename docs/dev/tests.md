@@ -114,6 +114,10 @@ never for a row: a row drawn at once says nothing of the rest (`busy` on PaneMen
 A web test reading the stored root state (`datum.layout.root.v1`) compares the keys it is about (`names`, `active`), never the
 whole object: pages' `placed` broke three files that did (da_eej2y9mh).
 
+A web test's `app.idle()` holds between a resize and the redraw it owes: a pane asks for its new size up to `THROTTLE_MS` (250 ms) under a
+border's drag, `SETTLE_MS` (150 ms) otherwise, after it sees it (`resizing.ts`). Wait for the picture of the box as laid out now first
+(`caughtUp`, `nowview-resize.test.mjs`, da_rpal631v).
+
 A web test that measures a widget's box reads `.host[data-widget=…] > section`: the `.host` is `display: contents`, and its
 `boundingBox()` is null.
 
