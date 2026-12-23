@@ -66,10 +66,12 @@ const center = (page, selector) =>
 		return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 	});
 
-/** The pills on the input bar, by kind and what each says, and the time pill, which the clock is (da_utq2we9i). */
+/** The pills on the input bar, by kind and what each says, and those the bubbles are (da_utq2we9i, da_soo21fn6). */
 const barPills = async (page) => [
 	...(await page.locator(BAR_PILLS).evaluateAll((ps) => ps.map((p) => `${[...p.classList].find((c) => c !== 'pill')}:${p.innerText.replace(/[×\s]+$/, '').trim()}`))),
-	...(await page.locator('[data-time-bubble].set').evaluateAll((ts) => (ts.length ? window.datum.bar.pills().filter((p) => p.kind === 'time' || p.kind === 'allday').map((p) => `${p.kind}:${p.sections?.map((s) => s.text).join(' ') ?? p.text}`) : [])))
+	...(await page.locator(':is([data-time-bubble], [data-dur-bubble]).set').evaluateAll((bs) =>
+		bs.flatMap((b) => window.datum.bar.pills().filter((p) => (b.matches('[data-time-bubble]') ? ['time', 'allday'] : ['dur', 'moment']).includes(p.kind)).map((p) => `${p.kind}:${p.sections?.map((s) => s.text).join(' ') ?? p.text}`))
+	))
 ];
 
 /** The time and duration section (da-us1n1), its buttons, and its pill of `kind` (`time`, `dur`). */

@@ -280,6 +280,11 @@ export const FIELD_ID = 'field';
  */
 export const fieldPill = derived(pills, (all) => all.find((p) => p.kind === 'field')?.text ?? null);
 
+/** What a length or `-m` narrows a list of fields to (`fieldsTaking`, da_soo21fn6): nothing under a field pill, the field already chosen. */
+export const lengthAsked = derived(pills, (all) =>
+	all.some((p) => p.kind === 'field') ? null : (['dur', 'moment'] as const).find((kind) => all.some((p) => p.kind === kind)) ?? null
+);
+
 /**
  * The state the bar holds beside its field, as datum reads a state (the
  * pill's own word unquoted: `happy`, `a,b`, the bracket form), or `null`.
@@ -557,8 +562,11 @@ export function tapClock(): void {
 	else get(pills).filter(onClock).forEach((p) => removePill(p.id));
 }
 
+/** A pill a bubble is: the clock's, or the dur bubble's length or `-m` (da_soo21fn6, DurBubble.svelte). */
+export const bubbled = (p: Pill): boolean => onClock(p) || p.kind === 'dur' || p.kind === 'moment';
+
 /** The argument pills the line holds, in its order. */
-export const lineArgs = (all: Pill[]): Pill[] => argumentsOf(all).filter((p) => !onClock(p));
+export const lineArgs = (all: Pill[]): Pill[] => argumentsOf(all).filter((p) => !bubbled(p));
 
 /** What is typed after each argument pill, by its id. */
 export const after = writable<Record<string, string>>({});

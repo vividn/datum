@@ -775,14 +775,15 @@ describe('a range: two pills, and a block that ends where the range ends', () =>
 			await saysPills(page, ['time:-q', 'dur:25m']);
 			// With a drawn arrow before it, centred on the words: the length runs
 			// back from its time (vividn, 11-03: «so <-12m», «vertically centered»).
-			const arrow = await page.locator('.prompt-bar .pill.dur button.remove').evaluate((b) => {
+			const arrow = await page.locator('[data-dur-bubble].set').evaluate((b) => {
 				const svg = b.querySelector('svg.length-arrow');
-				const label = b.querySelector('.label');
+				const label = document.createRange();
+				label.selectNodeContents([...b.querySelector('.said').childNodes].find((n) => n.nodeType === 3 && n.data.trim()));
 				const mid = (el) => {
 					const r = el.getBoundingClientRect();
 					return { x: r.left, y: r.top + r.height / 2, w: r.width };
 				};
-				return svg && { arrow: mid(svg), label: mid(label), text: label.textContent };
+				return svg && { arrow: mid(svg), label: mid(label), text: label.toString() };
 			});
 			assert.ok(arrow, 'the length pill draws no arrow');
 			assert.equal(arrow.text, '25m');
@@ -829,7 +830,7 @@ describe('a range: two pills, and a block that ends where the range ends', () =>
 
 			/** The length pill as drawn: its words, and whether it wears the arrow. */
 			const length = () =>
-				page.locator('.prompt-bar .pill.dur button.remove').evaluate((b) => ({
+				page.locator(`${ON_AXIS} .pill.dur button.remove`).evaluate((b) => ({
 					text: b.querySelector('.label').textContent,
 					arrow: !!b.querySelector('svg.length-arrow')
 				}));
@@ -849,7 +850,7 @@ describe('a range: two pills, and a block that ends where the range ends', () =>
 			const keyed = { text: 'dur=25m', arrow: false };
 			await says(arrow);
 			// The same pill, its text changed in place as the field pill comes and goes.
-			const pill = await page.locator('.prompt-bar .pill.dur').elementHandle();
+			const pill = await page.locator(`${ON_AXIS} .pill.dur`).elementHandle();
 			await fieldPill('posture');
 			await says(keyed);
 			await fieldPill('work');
@@ -951,7 +952,7 @@ describe('a range: two pills, and a block that ends where the range ends', () =>
 			await drag(page, at(g, 5), at(g, 20), { shift: true });
 			await saysPills(page, ['time:-q', 'dur:15m']);
 
-			await page.locator('.prompt-bar .pill.dur button.remove').click();
+			await page.locator('[data-dur-bubble].set').click();
 			await saysPills(page, ['time:-q']);
 			await until(
 				() => drawn(page, NOWVIEW).then((d) => d.span),

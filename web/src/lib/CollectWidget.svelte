@@ -122,7 +122,7 @@
 	Which fields, and what a press then runs, are `fieldsUnder` and `pendingPress` in commands.ts.
 
 	A SELECTION talks to it too (da-qu16). A length pill (`25m`) on the bar leaves
-	the fields a length can be spent on — on/off and change — and composes with a
+	the fields a length can be spent on — on/off and change — `-m` the moment ones (da_soo21fn6), and composes with a
 	pending command, both filters applying. A field open stays open whatever
 	filters the bar: the length made in its view would.
 
@@ -195,7 +195,7 @@
 	import { knowReadOnly, readOnly } from './readonly.js';
 	import { openPlace } from './layout/shell.js';
 	import { holds } from './hold.js';
-	import { FIELD_ID, fieldPill, focusLine, pills, prefill, refs, selected, setFieldPill, text, type Pill } from './bar.js';
+	import { FIELD_ID, fieldPill, focusLine, lengthAsked, pills, prefill, refs, selected, setFieldPill, text, type Pill } from './bar.js';
 	import { onAnyChange } from './changes.js';
 	import { currentDb } from './database.js';
 	import { run } from './run.js';
@@ -207,7 +207,7 @@
 	import { shellJoin } from './shellSplit.js';
 	import {
 		fieldsUnder,
-		fieldsWithDuration,
+		fieldsTaking,
 		lanesOf,
 		pressKind,
 		typesKeys,
@@ -426,16 +426,16 @@
 	let boxH = $state(0);
 	const buttons = $derived(
 		fieldsUnder(
-			fieldsWithDuration(
+			fieldsTaking(
 				// A FINISHED field is left out even then: no entry after its finish is taken (da-5n7zh).
 				fields.filter((w) => (showIgnored ? !w.finished : !w.ignored)),
-				duration
+				$lengthAsked
 			),
 			pending
 		)
 	);
 	// Among every field, not the bar's: a length made in its own view must
-	// not filter the field it was made for away (`fieldsWithDuration`).
+	// not filter the field it was made for away (`fieldsTaking`).
 	const picking = $derived(picked === null ? null : (fields.find((b) => b.field === picked) ?? null));
 
 	/**

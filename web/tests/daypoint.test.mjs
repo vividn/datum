@@ -1150,7 +1150,7 @@ describe('a strip range is a DURATION to the fields widget (da-qu16)', () => {
 			// — so the rule da-qu16 wrote needs no second clause for it.
 			await saysFields(page, ['mood', 'sleep']);
 
-			await page.locator('.prompt-bar .pill.dur button.remove').last().click();
+			await page.locator('[data-dur-bubble].set').click();
 			await saysFields(page, ['coffee', 'mood', 'sleep']);
 		});
 	});

@@ -74,7 +74,7 @@
 	both: parking the pills at the box's right edge, and letting them reach
 	back over the `❯`.)
 
-	The time's and a whole day's pills are not here: the clock is them (`onClock`, da_utq2we9i, TimeBubble.svelte).
+	The time's and a whole day's pills, the length and `-m` are not here: the bubbles are them (`bubbled`, #lib/bar.ts).
 
 	THE KEY FRAMES (da-31d1d, #lib/keyframes.ts): on `occur|start|add
 	<field>` or `switch <field> <state>` (never `end`, da-o4jaa) for a field
@@ -119,6 +119,7 @@
 	import { act } from '#lib/act.ts';
 	import {
 		after,
+		bubbled,
 		CLOCK_ID,
 		clearLine,
 		commandsOpen,
@@ -127,7 +128,6 @@
 		joinAt,
 		lineArgs,
 		lineOf,
-		onClock,
 		pills,
 		registerLine,
 		removePill,
@@ -141,8 +141,7 @@
 		REFUSED_UNDO,
 		undoRefused
 	} from '#lib/bar.ts';
-	import { fits, isLength, roleOf, saysKey, valuedFlags } from '#lib/commands.ts';
-	import LengthArrow from '#lib/LengthArrow.svelte';
+	import { fits, roleOf, valuedFlags } from '#lib/commands.ts';
 	import Pill from '#lib/Pill.svelte';
 	import { fields, grammar, ready, stepButton, steps } from '#lib/layout/engine.ts';
 	import { output, raise, shut, turn } from '#lib/log.ts';
@@ -714,11 +713,10 @@
 			     the time cursor, fading with the ghost of the command it went
 			     into. A different class for a different thing, so a reader of
 			     `.pill` — a test included — is never handed one. -->
-			{#each $spent.filter((p) => !onClock(p)) as pill (pill.id)}
+			{#each $spent.filter((p) => !bubbled(p)) as pill (pill.id)}
 				<span class="spent {pill.kind}" style:--pill={pill.color} style:animation-delay="-{pill.age}ms"
 					use:withGhost
-					>{#if !isLength(pill)}{pill.text}{:else if saysKey([...$pills, ...$spent], $fields)}dur={pill.text}{:else}<LengthArrow
-						ahead={pill.text.startsWith('+')} />{pill.text}{/if}</span
+					>{pill.text}</span
 				>
 			{/each}
 		</span>

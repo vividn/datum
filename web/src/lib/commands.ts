@@ -294,15 +294,17 @@ export const saysKey = (all: Pill[], fields: FieldButton[]): boolean => {
 /**
  * The fields a loaded duration leaves showing: an on/off field and a change
  * field, the two kinds that draw a period (vividn, 09-17: «if a duration is
- * selected, filter down to start/switch based fields»).
+ * selected, filter down to start/switch based fields»); and `-m`, the MOMENT
+ * fields (da_soo21fn6).
  *
  * A moment has no length and a record is typed, so a loaded length hides
  * them and dismissing it brings them back. It COMPOSES with a pending
  * command: this filter and `fieldsUnder` both apply, exactly as the `-t`
  * pill and the command do.
  */
-export function fieldsWithDuration(buttons: FieldButton[], duration: boolean): FieldButton[] {
-	if (!duration) return buttons;
+export function fieldsTaking(buttons: FieldButton[], asked: 'dur' | 'moment' | null): FieldButton[] {
+	if (!asked) return buttons;
+	if (asked === 'moment') return buttons.filter((b) => b.shape.kind === 'moment');
 	return buttons.filter((b) => b.shape.kind === 'on/off' || b.shape.kind === 'change');
 }
 

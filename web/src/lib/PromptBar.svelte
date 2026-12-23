@@ -117,6 +117,7 @@
 	import Runs from '#lib/Runs.svelte';
 	import Prompt from '#lib/Prompt.svelte';
 	import { MediaQuery } from 'svelte/reactivity';
+	import DurBubble from '#lib/DurBubble.svelte';
 	import TimeBubble from '#lib/TimeBubble.svelte';
 	import { PHONE_WIDTH } from '#lib/layout/defaults.ts';
 	import { MOVED_SENTENCE, isDegraded, move, storage, storageSentence } from '#lib/storageState.ts';
@@ -499,7 +500,7 @@
 	$effect(() => {
 		if (!$output) return;
 		return on(window, 'pointerdown', (event) => {
-			if (!(event.target as Element).closest?.('.prompt-bar, .log, dialog, [data-time-bubble]')) shut();
+			if (!(event.target as Element).closest?.('.prompt-bar, .log, dialog, [data-time-bubble], [data-dur-bubble]')) shut();
 		}, { capture: true });
 	});
 </script>
@@ -594,8 +595,8 @@
 
 	<div class="section input">
 		{#if wide.current}
-			<!-- The clock, before the `❯` on a wide screen (da_3ly03xq7); a phone's is on the root bar's top line. -->
-			<span class="stamp"><TimeBubble dated /></span>
+			<!-- The clock and the dur bubble, before the `❯` on a wide screen (da_3ly03xq7, da_soo21fn6); a phone's are on the root bar's top line. -->
+			<span class="stamp"><TimeBubble dated /><DurBubble /></span>
 		{/if}
 		<!-- The ACTION strip lives INSIDE this block, so it begins exactly at
 		     the `❯` — vividn, 2026-09-18: "put them still in bottom part like
@@ -870,11 +871,19 @@
 
 	.stamp {
 		flex: none;
+		display: flex;
+		align-items: center;
 		color: var(--ink-bright);
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 		font-size: 1.05rem;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
+	}
+
+	/* A width that holds each of its faces, so the prompt stays put. */
+	.stamp :global([data-dur-bubble]) {
+		min-inline-size: 10.5ch;
+		font-size: 0.85em;
 	}
 
 	/* The one seam that still wants air: what is typed, away from the clock. */

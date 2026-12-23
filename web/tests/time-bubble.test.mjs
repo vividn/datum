@@ -245,6 +245,7 @@ for (const width of [320, 375])
 					time,
 					date,
 					pill: box('.prompt-bar .pill'),
+					dur: box('.root-bar .dur > span'),
 					icons: [...document.querySelectorAll('.root-bar .tab .icon path')].map((i) => i.getBoundingClientRect().top),
 					touched: [[x, y - 21], [x, y + 21], [time.left - 3, y], [time.right + 3, y]].map(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-time-bubble]')),
 					dated: [[mid, y - 21], [mid, y + 21], [date.left - 1, y]].map(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-date-bubble]'))
@@ -257,5 +258,7 @@ for (const width of [320, 375])
 			assert.ok(seen.pill.bottom <= seen.time.top, `over the pill: ${say}`);
 			assert.ok(Math.min(...seen.icons) >= seen.time.bottom - 0.5, `over an icon: ${say}`);
 			assert.ok(seen.date.left >= 2 && seen.date.right <= seen.time.left - 2, say);
+			const mid = (r) => (r.left + r.right) / 2;
+			assert.ok(Math.abs(mid(seen.dur) - mid(seen.time) - (mid(seen.time) - mid(seen.date))) <= 0.5, `not even: ${say}`);
 			assert.ok(Math.abs(seen.date.left - (seen.time.left - seen.date.right)) <= 1, `not centered: ${say}`);
 		}, phone(width)));

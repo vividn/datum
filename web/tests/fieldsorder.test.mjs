@@ -120,7 +120,7 @@ describe('a duration on the bar leaves the fields it can be spent on', () => {
 			// has no length to be given.
 			await saysFields(page, usual.filter((f) => f !== 'coffee'));
 
-			await page.locator('.prompt-bar .pill.dur button.remove').last().click();
+			await page.locator('[data-dur-bubble].set').click();
 			await saysFields(page, usual);
 		});
 	});
@@ -135,7 +135,7 @@ describe('a duration on the bar leaves the fields it can be spent on', () => {
 			// apply, so nothing is left.
 			await saysFields(page, []);
 
-			await page.locator('.prompt-bar .pill.dur button.remove').last().click();
+			await page.locator('[data-dur-bubble].set').click();
 			await saysFields(page, ['coffee']);
 		});
 	});

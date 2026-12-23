@@ -79,6 +79,7 @@
 	import { picking } from '#lib/dbPool.ts';
 	import { dateLabel, localTime, now } from '#lib/clock.ts';
 	import { pointed, tapDate, wholeDay } from '#lib/cursor.ts';
+	import DurBubble from '#lib/DurBubble.svelte';
 	import TimeBubble from '#lib/TimeBubble.svelte';
 	import { accept, discard, enter, exits, onKey as onModeKey } from './mode.js';
 	import { offers, widgetOptions } from './options.js';
@@ -219,7 +220,7 @@
 	/** A touch's start on the bar: a sideways swipe turns the page. */
 	let swipe: { id: number; x: number; y: number } | null = null;
 	function swipeDown(e: PointerEvent) {
-		// Not from a dot or the middle's «⋯», a small target, where a turn would be a surprise, nor the clock, whose drag is its own.
+		// Not from a dot or the middle's «⋯», a small target, where a turn would be a surprise, nor a bubble, whose drag is its own.
 		if ((e.target as Element).closest('.dots, .opener, .bubble')) return;
 		if (e.pointerType === 'touch' && !swipe) swipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
 	}
@@ -736,6 +737,10 @@
 		<!-- Live, not restored: this one is the clock, and the time pill with a time chosen. -->
 		<span class="stamp bubble"><TimeBubble /></span>
 	{/if}
+	{#if !wide.current}
+		<!-- da_soo21fn6, vividn, 2026-12-22: «centered on the right to evenly space these bubbles». -->
+		<span class="dur bubble"><span><DurBubble /></span></span>
+	{/if}
 	{#if $picking}
 		<!-- The brand's ▴ (da_mrpfl0fl): the databases in the tabs' places, the brand kept. -->
 		<DbPicker {places} seat={(p) => seat(p, 0, 1, BAR_TABS)} />
@@ -991,7 +996,8 @@
 		font-size: 0.9rem;
 	}
 
-	.rail .stamp :global(:is(.time::after, .clock::before)) {
+	.rail .stamp :global(.bubble::after),
+	.rail .stamp :global(.clock::before) {
 		content: none;
 	}
 
@@ -1332,7 +1338,8 @@
 	}
 
 	.stamp,
-	.date > button {
+	.date > button,
+	.dur > span {
 		background: var(--ground);
 		border-radius: 10px;
 		outline: 1px solid var(--rule);
@@ -1362,7 +1369,7 @@
 		clip-path: polygon(0 0, 100% 0, 100% 100%, 16px 100%, 16px calc(50% + 6px), 0 calc(50% + 6px));
 	}
 
-	/* As the time pill is ringed (TimeBubble.svelte). */
+	/* As a bubble that is a pill is ringed (Bubble.svelte). */
 	.date > .set {
 		outline: 1.5px solid var(--accent);
 		background: color-mix(in srgb, var(--accent) 16%, var(--ground));
@@ -1374,13 +1381,30 @@
 	   and smaller again where the clock's size would leave it off a 320px screen. */
 	.date {
 		inset-inline: 0 calc(50% + 4ch + var(--clock-side));
+	}
+
+	/* The date's place, mirrored. */
+	.dur {
+		--bubble-pad: 5px 0.9em;
+		inset-inline: calc(50% + 4ch + var(--clock-side)) 0;
+	}
+
+	.date,
+	.dur {
 		translate: 0 -50%;
 		display: flex;
 		justify-content: center;
 		pointer-events: none;
 	}
 
-	.date > button {
+	/* The date's touch, mirrored: `.turn.next` keeps its own under a long length. */
+	.dur :global(.bubble::before) {
+		pointer-events: auto;
+		clip-path: polygon(0 0, 100% 0, 100% calc(50% + 6px), calc(100% - 16px) calc(50% + 6px), calc(100% - 16px) 100%, 0 100%);
+	}
+
+	.date > button,
+	.dur > span {
 		font-size: 0.75em;
 	}
 
@@ -1388,11 +1412,12 @@
 		--clock-side: 16px;
 	}
 
-	.narrow .date > button {
+	.narrow .date > button,
+	.narrow .dur > span {
 		font-size: 0.65em;
 	}
 
-	/* A tab being dragged (da-w19ny) rides over the others, and on the bottom bar over the clock and the date. */
+	/* A tab being dragged (da-w19ny) rides over the others, and on the bottom bar over the bubbles. */
 	.tabs :global([data-lifted]) {
 		position: relative;
 		z-index: 7;

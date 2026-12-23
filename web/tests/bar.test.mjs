@@ -496,10 +496,10 @@ describe('the anatomy: OUTPUT over INPUT', () => {
 				input: box('.prompt-bar .section.input'),
 				output: box('.prompt-bar .section.output'),
 				mark: box('.root-bar .brand'),
-				clock: box(':is(.root-bar, .prompt-bar .section.input) > .stamp'),
+				clock: box(':is(.root-bar, .prompt-bar .section.input) > .stamp [data-time-bubble]'),
 				caret: box('.prompt-bar .line > .prompt'),
 				field: box('.prompt-bar input'),
-				reads: document.querySelector(':is(.root-bar, .prompt-bar .section.input) > .stamp').textContent,
+				reads: document.querySelector(':is(.root-bar, .prompt-bar .section.input) > .stamp [data-time-bubble]').textContent,
 				// The prompt line's own rule, which this row overrides: read
 				// COMPUTED, because the override and the rule it overrides are
 				// the same specificity until one of them says `form` (#46).

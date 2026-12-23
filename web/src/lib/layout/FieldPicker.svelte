@@ -49,6 +49,8 @@
 	import { ago } from '#lib/backups.ts';
 	import { face } from '#lib/CommandsWidget.svelte';
 	import FieldChip from '#lib/FieldChip.svelte';
+	import { lengthAsked } from '#lib/bar.ts';
+	import { fieldsTaking } from '#lib/commands.ts';
 	import { lookOf } from '#lib/fields.ts';
 	import { frecencyArgv } from '#lib/calls.ts';
 	import { fieldCalled } from '#lib/fieldName.ts';
@@ -156,7 +158,7 @@
 		return reverse ? out.reverse() : out;
 	});
 	const q = $derived((query ?? typed).trim());
-	const mine = $derived(sorted.filter((f) => f.field.toLowerCase().includes(q.toLowerCase())));
+	const mine = $derived((readonly ? sorted : fieldsTaking(sorted, $lengthAsked)).filter((f) => f.field.toLowerCase().includes(q.toLowerCase())));
 	const taken = $derived(new Set(all.map((f) => f.field)));
 	const presets = $derived(q ? examples.filter((e) => !taken.has(e.field) && e.field.toLowerCase().includes(q.toLowerCase())) : []);
 	/** The field the text names, whatever its case: its own spelling first. */
