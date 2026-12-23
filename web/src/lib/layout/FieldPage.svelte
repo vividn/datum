@@ -160,7 +160,7 @@
 <div class="page" data-field-page={field} data-showing={view ?? undefined}>
 	{#if view}
 	<button type="button" class="back" use:act={'show'} data-back-to-page onclick={() => (view = null)}>‹ {field}</button>
-	{#key $unrenamed}{#if view === 'square'}<FieldBasics {button} />{:else}<FieldSection {button} tab={view} />{/if}{/key}
+	{#key $unrenamed}{#if view === 'square'}<FieldBasics {button} {epoch} />{:else}<FieldSection {button} tab={view} {epoch} />{/if}{/key}
 	{:else}
 	<button type="button" class="back" use:act={'show'} onclick={onback}>‹ Fields</button>
 	<header>

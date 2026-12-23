@@ -439,6 +439,10 @@ laid out the same way.
   hidden, never on a timer, and held in localStorage until then (`hold`/`flush`/`recover`, `layout/basics.ts`): a
   visit's edits are one undo, a reload loses none, and one taken back writes nothing. A control the pages gain needs
   its `setup` flag there.
+- Each of those pages has its own versions at its foot (`FieldVersions.svelte`, da_4v2q53wd): a view over the one spec's
+  `history`, of what touched a key the page shows, marked «also changes data» where it touched another page's. Which
+  pages show a key is `SHOWN_ON` (`fieldPages.ts`), where every key `FieldSpec` gains goes; a revert there writes back
+  the page's keys alone through `changeArgv`, so the key needs its flag, and a way to clear it, too.
 - A widget's commands for what is selected draw no write action while `readOnly` (`#lib/readonly.ts`, this
   copy a sync reader) is not known `false`: not disabled, absent (vividn, 2026-12-15). One store, read once a database.
 - On a fine pointer, a printable key typed outside a text entry, a dialog, the commands and modify mode focuses the input

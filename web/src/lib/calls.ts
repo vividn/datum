@@ -16,6 +16,7 @@ import type { BackupRun, Listed, Plan, PlanRows, Reach } from './backups.js';
 import type { Alias, GrammarEntry } from './commands.js';
 import type { Conflicted } from './conflicts.js';
 import type { RestorePreview } from './dbio.js';
+import type { Version } from './entry.js';
 import type { FieldListing, NowListing } from './fields.js';
 import type { KitRow, LayoutRow, LayoutVersion } from './layout/store.js';
 import type { Layout } from './layout/types.js';
@@ -119,6 +120,11 @@ export function premadeArgv(): string[] {
 /** The spec entry's history (da-hda4j): every version of it, newest first. */
 export function specHistoryArgv(field: string): string[] {
 	return ['history', `spec:${field}`, '--json'];
+}
+
+/** The spec as versions `a` and `b` of its history left it. */
+export function specDiffArgv(field: string, a: number, b: number): string[] {
+	return ['history', `spec:${field}`, '--diff', String(a), String(b), '--json'];
 }
 
 /** One entry put back as version `version` of its history. */
@@ -695,10 +701,17 @@ export interface EntryVersion {
 	raw: string | null;
 }
 
-/** One version of a spec's history (da-hda4j): the entry, and the number `revert --to-version` takes. */
-export interface SpecVersion {
-	hid: string;
-	version: number;
+/** One version of a spec's history (da-hda4j), as an entry's (`Version`, entry.ts) with the device that made it. */
+export type SpecVersion = Version & { device: string };
+
+/** A spec as two versions of it left it, each as its entry stores it. */
+export interface SpecDiff {
+	a: SpecThen;
+	b: SpecThen;
+}
+interface SpecThen {
+	/** @shallow the entry, whose data is the spec: `stored` reads it (fieldPages.ts). */
+	snapshot: { data: Record<string, unknown> };
 }
 
 export interface Reads {
@@ -723,7 +736,8 @@ export interface Reads {
 	premadeArgv: Premade;
 	/** `last` and `first` are null where the field's entries are all timeless. */
 	tallyArgv: { key: string; count: number; last: string | null; first: string | null }[];
-	specHistoryArgv: SpecVersion[];
+	specHistoryArgv: { version: number; time: string; raw: string | null; author: string | null; device: string }[];
+	specDiffArgv: SpecDiff;
 	entriesHistoryArgv: EntryVersion[] | { versions: EntryVersion[] }[];
 	syncStatusArgv: SyncStatus;
 	/**

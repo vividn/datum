@@ -133,3 +133,32 @@ fn what_no_flag_can_mean_is_refused() {
         assert!(format!("{e:#}").contains(says), "{flags:?}: {e:#}");
     }
 }
+
+/// What a page's Revert writes that no edit on it does (da_4v2q53wd).
+#[test]
+fn a_z_index_and_an_id_template_are_cleared_and_a_forgotten_state_archived() {
+    let s = after(&[
+        &["--z-index", "0.7", "--id-template", "%cups%"],
+        &["--z-index", "", "--id-template", ""],
+        &[
+            "--states",
+            "hot",
+            "--add-state",
+            "iced",
+            "--archive-state",
+            "iced",
+        ],
+    ]);
+    assert_eq!(
+        (&s[0]["z_index"], &s[0]["id_template"]),
+        (&json!(0.7), &json!("%cups%"))
+    );
+    assert_eq!(
+        (&s[1]["z_index"], &s[1]["id_template"]),
+        (&Value::Null, &Value::Null)
+    );
+    assert_eq!(
+        (&s[2]["allowed_states"], &s[2]["archived"]),
+        (&json!(["hot"]), &json!(["iced"]))
+    );
+}

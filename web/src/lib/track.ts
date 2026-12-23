@@ -563,10 +563,14 @@ const slotName = (slot: string) => slot.split('=')[0];
 const slots = (spec: Spec, list: 'id_keys' | 'data_keys') => (spec[list] as string[] | undefined) ?? [];
 const assigns = (spec: Spec, map: 'assign' | 'id_assign') => (spec[map] as Record<string, string> | undefined) ?? {};
 
+/** A state's assigned keys as `--state-assign` names them, `S=K`. */
+const prefixed = (state: string, map: Record<string, string> = {}) => Object.fromEntries(Object.entries(map).map(([k, v]) => [`${state}=${k}`, v]));
+
 /**
  * The ONE command that takes a field's spec from `was` to `now`, both `editedSpec`'s, with a flag for each thing that
- * differs and nothing else (da_xf1obsvv): `setup tea --hide`. Null when nothing does. A key neither the pages edit nor
- * this names is left as the database has it.
+ * differs and nothing else (da_xf1obsvv): `setup tea --hide`. Null when nothing does. It names every key a spec stores
+ * but `declared`, which nothing takes back, so a page's Revert is written by it too (`putBackArgv`, fieldPages.ts); a
+ * `render` by surface, a kit's alone, has no flag, and is put back as the dayview's: drawn or hidden.
  */
 export function changeArgv(was: Spec, now: Spec): string[] | null {
 	const flags: string[] = [];
@@ -579,9 +583,9 @@ export function changeArgv(was: Spec, now: Spec): string[] | null {
 		if (a !== b) flag(name, b);
 	};
 	const either = (key: string, on: string, off: string) => !!was[key] !== !!now[key] && flag(now[key] ? on : off);
-	/** `--name K=V` for each of a map's that differs, `K=` where it is gone, but for the keys `gone` has cleared already. */
+	/** `--name K=V` for each of a map's that differs, `K=` where it is gone. A key in `gone` was cleared by a flag before, so it counts as empty in `a`; absent and empty are one. */
 	const pairs = (name: string, a: Record<string, string> = {}, b: Record<string, string> = {}, gone: string[] = []) => {
-		for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if ((a[k] ?? '') !== (b[k] ?? '') && !gone.includes(k)) flag(name, `${k}=${b[k] ?? ''}`);
+		for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (((!gone.includes(k) && a[k]) || '') !== (b[k] ?? '')) flag(name, `${k}=${b[k] ?? ''}`);
 	};
 
 	if (was.verb !== now.verb) flag('kind', verbOfKind(now.verb)!.what.replace(' ', ''));
@@ -590,21 +594,43 @@ export function changeArgv(was: Spec, now: Spec): string[] | null {
 	const [had, has] = [was, now].map((s) => s.allowed_states ?? []);
 	const lost = had.filter((s) => !has.includes(s));
 	const added = has.filter((s) => !had.includes(s));
-	if ([...had.filter((s) => has.includes(s)), ...added].join('\n') !== has.join('\n')) flag('states', listed(has));
-	else {
-		if (lost.length) flag('remove-state', listed(lost));
-		if (added.length) flag('add-state', listed(added));
-	}
+	const [filed, files] = [was, now].map((s) => s.archived ?? []);
+	const gone = [...new Set([...lost, ...filed])].filter((s) => !has.includes(s) && !files.includes(s));
+	const archive = files.filter((s) => !filed.includes(s) && !has.includes(s));
+	const ordered = [...had.filter((s) => has.includes(s)), ...added].join('\n') === has.join('\n');
+	// One archived that is not there any more is put on the list to be archived off it.
+	const on = [...(ordered ? added : []), ...archive.filter((s) => !had.includes(s))];
+	const off = gone.filter((s) => ordered || !had.includes(s));
+	if (!ordered) flag('states', listed(has));
+	if (off.length) flag('remove-state', listed(off));
+	if (on.length) flag('add-state', listed(on));
+	if (archive.length) flag('archive-state', listed(archive));
 	one('color', 'color');
 	one('description', 'description');
 	one('symbol', 'symbol');
 	one('icon', 'icon');
-	pairs('state-color', was.state_colors, now.state_colors, lost);
-	pairs('state-description', was.state_descriptions, now.state_descriptions, lost);
-	pairs('state-symbol', was.state_symbols, now.state_symbols, lost);
+	pairs('state-color', was.state_colors, now.state_colors, gone);
+	pairs('state-description', was.state_descriptions, now.state_descriptions, gone);
+	pairs('state-symbol', was.state_symbols, now.state_symbols, gone);
 	either('never_false', 'never-false', 'allow-false');
 	either('no_autoalias', 'no-autoalias', 'autoalias');
 	one('state-lookup-field', 'state_lookup_field');
+	type By = { key?: string; map?: Record<string, string> };
+	const [by, to] = [was, now].map((s): By => s.symbol_by ?? {});
+	if (by.key !== to.key) flag('symbol-by', to.key ?? '');
+	if (to.key) pairs('symbol-map', by.key === to.key ? by.map : {}, to.map);
+	const list = (s: Spec, key: string) => (s[key] as string[] | undefined) ?? [];
+	if (list(was, 'tags').join('\n') !== list(now, 'tags').join('\n')) flag('tags', listed(list(now, 'tags')));
+	// A state's word and keys are of a state there is: one that went took them with it.
+	for (const s of list(now, 'takes_words')) if (has.includes(s) && !list(was, 'takes_words').includes(s)) flag('take-word', s);
+	for (const s of list(was, 'takes_words')) if (has.includes(s) && !list(now, 'takes_words').includes(s)) flag('leave-word', s);
+	const there = (s: string) => !has.length || has.includes(s) || files.includes(s);
+	const [hadKeys, hasKeys] = [was, now].map((s) => (s.state_keys as Record<string, string[]> | undefined) ?? {});
+	for (const s of new Set([...Object.keys(hadKeys), ...Object.keys(hasKeys)]))
+		if (there(s) && hadKeys[s]?.join('\n') !== hasKeys[s]?.join('\n')) for (const k of hasKeys[s] ?? ['']) flag('state-key', `${s}=${k}`);
+	const [hadSet, hasSet] = [was, now].map((s) => (s.state_assign as Record<string, Record<string, string>> | undefined) ?? {});
+	for (const s of new Set([...Object.keys(hadSet), ...Object.keys(hasSet)]))
+		if (there(s)) pairs('state-assign', prefixed(s, hadSet[s]), prefixed(s, hasSet[s]));
 
 	const names = (s: Spec) => [...slots(s, 'id_keys'), ...slots(s, 'data_keys')].map(slotName);
 	const assigned = (s: Spec) => [...Object.keys(assigns(s, 'assign')), ...Object.keys(assigns(s, 'id_assign'))];
@@ -628,8 +654,16 @@ export function changeArgv(was: Spec, now: Spec): string[] | null {
 	const rest = (s: Spec) => (s.comment_remainder ? ['--comment-remainder'] : ['--remainder', s.remainder ?? '', ...(s.remainder && s.string_remainder ? ['--string-remainder'] : [])]);
 	if (rest(was).join('\n') !== rest(now).join('\n')) flags.push(...rest(now));
 
+	one('id-template', 'id_template');
+	one('conflict', 'conflict');
+	pairs('key-conflict', was.key_conflict as Record<string, string>, now.key_conflict as Record<string, string>);
+	either('only_listed_keys', 'only-listed-keys', 'any-keys');
+	either('only_listed_states', 'only-listed-states', 'any-states');
+	one('auto-setup', 'auto_setup');
+
 	one('y', 'y');
 	one('height', 'height');
+	one('z-index', 'z_index');
 	one('relative-to', 'relative_to');
 	if (now.relative_to) {
 		one('anchor-pos', 'anchor_pos_ratio', '0');
@@ -640,8 +674,8 @@ export function changeArgv(was: Spec, now: Spec): string[] | null {
 	either('anchorable', 'anchorable', 'not-anchorable');
 	const labels = (s: Spec) => listed(((s.labels as Label[] | undefined) ?? []).map((l) => `${l.show}=${l.at}`));
 	if (labels(was) !== labels(now)) flag('labels', labels(now));
-	const hidden = isHidden(now.render as Place['render']);
-	if (isHidden(was.render as Place['render']) !== hidden) flag(hidden ? 'hide' : 'draw');
+	const render = (s: Spec) => JSON.stringify(s.render ?? true);
+	if (render(was) !== render(now)) flag(isHidden(now.render as Place['render']) ? 'hide' : 'draw');
 	return flags.length ? ['setup', now.field, ...flags] : null;
 }
 

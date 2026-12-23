@@ -408,28 +408,19 @@ pub(crate) fn parse_spec_set(tail: &[&str], timed: bool) -> Result<(SpecSetArgs,
                 i += 1;
             }
             FlagSplit::Long(
-                f @ ("y" | "height" | "relative-to" | "anchor-pos" | "anchor-size" | "labels"
-                | "key-type" | "key-order"),
+                f @ ("y" | "height" | "z-index" | "relative-to" | "anchor-pos" | "anchor-size"
+                | "labels" | "key-type" | "key-order"),
             ) => {
                 let (v, ni) = take_value(tail, i, None, &format!("--{f}"))?;
                 page_flag(&mut out, f, v)?;
                 i = ni;
             }
             FlagSplit::LongAttached(
-                f @ ("y" | "height" | "relative-to" | "anchor-pos" | "anchor-size" | "labels"
-                | "key-type" | "key-order"),
+                f @ ("y" | "height" | "z-index" | "relative-to" | "anchor-pos" | "anchor-size"
+                | "labels" | "key-type" | "key-order"),
                 v,
             ) => {
                 page_flag(&mut out, f, v)?;
-                i += 1;
-            }
-            FlagSplit::Long("z-index") => {
-                let (v, ni) = take_value(tail, i, None, "--z-index")?;
-                out.z_index = Some(parse_position_f64(v, "--z-index")?);
-                i = ni;
-            }
-            FlagSplit::LongAttached("z-index", v) => {
-                out.z_index = Some(parse_position_f64(v, "--z-index")?);
                 i += 1;
             }
             // The listing's filter: `setup --tag T`.
@@ -568,6 +559,7 @@ fn page_flag(out: &mut SpecSetArgs, flag: &str, v: &str) -> Result<()> {
     match flag {
         "y" => out.y = Some(clearable()?),
         "height" => out.height = Some(clearable()?),
+        "z-index" => out.z_index = Some(clearable()?),
         "relative-to" => out.relative_to = Some(v.to_string()),
         "anchor-pos" => out.anchor_pos = Some(number()?),
         "anchor-size" => out.anchor_size = Some(number()?),

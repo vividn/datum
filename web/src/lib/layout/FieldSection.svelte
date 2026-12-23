@@ -4,7 +4,7 @@
 	widget directly inside the fields tab when you click on appearance? rather than going to the setup tab … put
 	each of the sections inside of the fields widget». FieldForm.svelte draws it, its
 	edits saved as the basics' are (./basics.ts): held, and written as ONE `setup F` naming what changed when the
-	section is left.
+	section is left. At its foot, the versions of the spec that are its own (FieldVersions.svelte).
 -->
 <script lang="ts">
 	import FieldForm from '#lib/FieldForm.svelte';
@@ -15,8 +15,9 @@
 	import { draftSpec, verbOfKind, type Save, type Spec } from '#lib/track.ts';
 	import { flush, hold, saveOnLeaving } from './basics.js';
 	import { fields, press } from './engine.js';
+	import FieldVersions from './FieldVersions.svelte';
 
-	let { button, tab }: { button: FieldButton; tab: 'basics' | 'data' | 'aliases' } = $props();
+	let { button, tab, epoch }: { button: FieldButton; tab: 'basics' | 'data' | 'aliases'; epoch: number } = $props();
 
 	let spec: Spec | null = $state.raw(null);
 	/** Bumped by every read, so the form is drawn afresh from it. */
@@ -62,6 +63,7 @@
 			/>
 		{/if}
 	{/key}
+	<FieldVersions field={button.field} page={tab === 'basics' ? 'appearance' : tab} {epoch} held={pending !== null} reload={load} />
 </div>
 
 <style>

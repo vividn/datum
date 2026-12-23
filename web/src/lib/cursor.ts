@@ -176,6 +176,12 @@ export function pillSections(at: Date, now = new Date()): PillSection[] {
 	return date === null ? [time] : [{ text: date, rest: { text: `-t ${bare.text}`, sections: [bare] } }, time];
 }
 
+/** A time as the page says one, the selection pill's date and clock (`-yy 10:00`), so it reads as the tail beside it does. */
+export const when = (iso: string): string =>
+	pillSections(new Date(iso))
+		.map((p) => p.text)
+		.join(' ');
+
 /** To the nearest `step` seconds: a whole minute unless the view says finer. */
 const toStep = (at: Date, step = 60) => new Date(Math.round(at.getTime() / (step * 1000)) * step * 1000);
 

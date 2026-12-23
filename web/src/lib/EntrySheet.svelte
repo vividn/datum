@@ -19,7 +19,7 @@
 	import { act } from './act.js';
 	import { entriesHistoryArgv, entryArgv, revertToVersionArgv } from './calls.js';
 	import { trail, typed, updateArgv, type Version } from './entry.js';
-	import { pillSections } from './cursor.js';
+	import { when } from './cursor.js';
 	import { run } from './run.js';
 	import { shellJoin } from './shellSplit.js';
 	import { press } from './layout/engine.js';
@@ -94,11 +94,6 @@
 		}
 	}
 
-	/** A time as the page says one, the selection pill's date and clock (`-yy 10:00`), so it reads as the tail beside it does. */
-	const when = (iso: string): string =>
-		pillSections(new Date(iso))
-			.map((p) => p.text)
-			.join(' ');
 	/** What each version changed, read against the versions before it. */
 	const changed = $derived(trail(versions));
 	/** A moment holding no state has none to edit. */

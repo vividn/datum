@@ -525,15 +525,10 @@ test('a test that throws with the place open fails as itself', async () => {
 	);
 });
 
-// The foot of a field's Basics (da_pv312ken): the setup form's status line, and its Revert and Redo (da-hda4j), vividn,
-// 2026-10-26: «clicking revert goes back to the unsaved settings, or if already at a save checkpoint undoes the spec to
-// the previous save (maybe we also then need a [redo] button for undoing that revert??)», and how far: «whole saved
-// history».
+// The foot of a field's Basics (da_pv312ken): the setup form's status line. Its versions are fieldversions.test.mjs's.
 describe('the foot of its Basics', () => {
 	const shared = sharedApp(DESKTOP);
 	const foot = (page) => page.locator(`${BASICS} [data-status]`);
-	const description = (page) => page.locator(`${BASICS} input.description`);
-	const walk = (page, way) => page.locator(`${BASICS} [data-walk="${way}"]`);
 	const status = async (page) => [await foot(page).locator('.word').innerText(), await foot(page).locator('[data-tracking]').allInnerTexts()];
 
 	test('says TRACKED, IGNORED or FINISHED, and its button stops or starts tracking at once; a finished field has none', async () => {
@@ -558,53 +553,6 @@ describe('the foot of its Basics', () => {
 			// da-5n7zh: a finish is for good, so nothing here offers to undo it.
 			await openField(page, 'done', 'square');
 			assert.deepEqual(await status(page), ['FINISHED', []]);
-			assert.deepEqual(app.errors, []);
-		});
-	});
-
-	test('Revert drops edits not saved yet; with none it steps back through every version, the CLI\'s too, and Redo forward; a save ends the walk', async () => {
-		await shared.solo(async (app) => {
-			const { page } = app;
-			const enabled = async () => [await walk(page, 'revert').isEnabled(), await walk(page, 'redo').isEnabled()];
-			const described = async () => (await specOf(app, 'tea')).description ?? '';
-			await app.run(['track', 'tea', '--verb', 'occur']);
-			for (const said of ['one', 'two']) await app.run(['setup', 'tea', '--description', said]);
-			await app.redraw();
-			await openField(page, 'tea', 'square');
-			await until(enabled, (e) => e.join() === 'true,false');
-			assert.equal(await description(page).inputValue(), 'two');
-
-			// Edits held: Revert drops them and writes nothing, then or on leaving.
-			const before = (await app.echoes()).length;
-			await description(page).fill('three');
-			await walk(page, 'revert').click();
-			await until(() => description(page).inputValue(), (v) => v === 'two');
-			await page.locator(`${W} [data-back-to-page]`).click();
-			await app.idle();
-			assert.equal((await app.echoes()).length, before, 'dropping the edits ran something');
-			assert.equal(await described(), 'two');
-
-			// With none: back a version a press, to the first, as `revert SPEC --to-version N`, and forward again.
-			await page.locator(`${W} button[data-square]`).click();
-			await until(enabled, (e) => e.join() === 'true,false');
-			const { hid } = JSON.parse((await app.run(['history', 'spec:tea', '--json'])).stdout)[0];
-			for (const [way, shown, version] of [['revert', 'one', 2], ['revert', '', 1], ['redo', 'one', 2], ['redo', 'two', 3]]) {
-				await walk(page, way).click();
-				await until(() => description(page).inputValue(), (v) => v === shown);
-				assert.equal((await app.echoes()).at(-1), `revert ${hid} --to-version ${version}`);
-				assert.equal(await described(), shown);
-				assert.deepEqual(await enabled(), [version > 1, version < 3], `at version ${version}`);
-			}
-
-			// A save, made by leaving, is a new save point: the walk ahead of it is gone.
-			await walk(page, 'revert').click();
-			await until(() => description(page).inputValue(), (v) => v === 'one');
-			await description(page).fill('four');
-			await page.locator(`${W} [data-back-to-page]`).click();
-			await until(described, (d) => d === 'four');
-			await page.locator(`${W} button[data-square]`).click();
-			await until(enabled, (e) => e.join() === 'true,false');
-			assert.equal(await description(page).inputValue(), 'four');
 			assert.deepEqual(app.errors, []);
 		});
 	});

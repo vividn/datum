@@ -12,10 +12,7 @@
 	inside the button».
 
 	At its foot, whether the field is TRACKED, IGNORED or FINISHED and the button that changes it at once (a finish
-	ends a field for good, da-5n7zh), and the walk along its setup's saved history (da-hda4j; vividn, 2026-10-26:
-	«clicking revert goes back to the unsaved settings, or if already at a save checkpoint undoes the spec to the
-	previous save … whole saved history»): Revert drops the edits not yet written, or with none steps the spec back a
-	version, `revert SPEC --to-version N`; Redo steps forward again, up to where the walk began. A save ends it.
+	ends a field for good, da-5n7zh), and the versions of what this page shows (FieldVersions.svelte).
 
 	With a `draft`, its name or all that was filled in, and no `button` it is a field not made yet (da_pv312ken; vividn, 2026-12-22: «route this "setup"
 	button to the basics tab of the not yet existing field, where you can choose the color etc. to create the field,
@@ -26,7 +23,7 @@
 	import { untrack } from 'svelte';
 	import { act } from '#lib/act.ts';
 	import { fieldInk, ICON } from '#lib/ansi.ts';
-	import { ignoreArgv, revertToVersionArgv, specHistoryArgv, specShowArgv, trackArgv, type SpecVersion } from '#lib/calls.ts';
+	import { ignoreArgv, specShowArgv, trackArgv } from '#lib/calls.ts';
 	import { confirm } from '#lib/confirm.ts';
 	import { fieldCalled, fieldNameHint } from '#lib/fieldName.ts';
 	import { defaultColor, type FieldButton } from '#lib/fields.ts';
@@ -42,8 +39,9 @@
 	import { changeArgv, declareArgv, draftSpec, editedSpec, formOf, VERBS, verbOfKind, type Spec, type Verb } from '#lib/track.ts';
 	import { hold, renameField, saveOnLeaving } from './basics.js';
 	import { fields, press } from './engine.js';
+	import FieldVersions from './FieldVersions.svelte';
 
-	let { button, draft = '' }: { button?: FieldButton; draft?: string | Draft } = $props();
+	let { button, draft = '', epoch = 0 }: { button?: FieldButton; draft?: string | Draft; epoch?: number } = $props();
 	const begun: Partial<Draft> = untrack(() => (typeof draft === 'string' ? { field: draft } : draft));
 
 	/** The field, or the name one not made yet is to have. */
@@ -67,19 +65,6 @@
 	/** The spec as read or last written: what an edit differs from. */
 	let saved: Spec | null = $state.raw(null);
 	const argv = $derived(saved && drafted && changeArgv(saved, drafted));
-	const dirty = $derived(argv !== null);
-
-	/** The spec's walk along its history: its entry, the version the walk began at, and the one it is at. */
-	let walk: { hid: string; top: number; at: number } | null = $state.raw(null);
-	async function versions(): Promise<void> {
-		const r = await run(specHistoryArgv(field));
-		try {
-			const [newest]: SpecVersion[] = r.code === 0 ? JSON.parse(r.stdout) : [];
-			walk = newest ? { hid: newest.hid, top: newest.version, at: newest.version } : null;
-		} catch {
-			walk = null;
-		}
-	}
 
 	async function load(): Promise<void> {
 		const r = await run(specShowArgv(field));
@@ -95,35 +80,13 @@
 		saved = laid(b);
 		base = b;
 	}
-	if (untrack(() => button)) {
-		void load();
-		void versions();
-	}
+	if (untrack(() => button)) void load();
 
 	$effect(() => {
 		const now = drafted;
-		hold(argv, () => {
-			saved = now;
-			void versions();
-		});
+		hold(argv, () => (saved = now));
 	});
 	saveOnLeaving();
-
-	/** Revert: the edits dropped, or with none, the spec a version back. */
-	function revert(): void {
-		if (dirty) {
-			hold(null);
-			void load();
-		} else if (walk) void step(walk.at - 1);
-	}
-	/** The spec put back as version `at` of its history, the walk at it; refused (the bar says why), the walk begun again. */
-	async function step(at: number): Promise<void> {
-		const from = walk!;
-		const { code } = await press(revertToVersionArgv(from.hid, at));
-		if (code === 0) walk = { ...from, at };
-		else void versions();
-		await load();
-	}
 
 	// ---- a field not made yet ----
 	/** The field there is by the name typed, which a kind chosen here would write over. */
@@ -201,18 +164,8 @@
 					{#if !button.finished}
 						<button type="button" data-tracking use:act={'run'} title={shellJoin(tracking)} onclick={() => press(tracking)}>{off ? 'start tracking' : 'stop tracking'}</button>
 					{/if}
-					<span class="walk">
-						<button
-							type="button"
-							data-walk="revert"
-							use:act={'run'}
-							disabled={!dirty && !(walk && walk.at > 1)}
-							title={dirty ? 'drop the edits not saved yet' : 'the version before this one'}
-							onclick={revert}>revert</button
-						>
-						<button type="button" data-walk="redo" use:act={'run'} disabled={dirty || !walk || walk.at >= walk.top} title="the version after this one" onclick={() => step(walk!.at + 1)}>redo</button>
-					</span>
 				</div>
+				<FieldVersions {field} page="basics" {epoch} held={argv !== null} reload={load} />
 			{/if}
 		{/if}
 	</div>
@@ -328,17 +281,6 @@
 		color: var(--ink-bright);
 		font-size: 0.8rem;
 		letter-spacing: 0.06em;
-	}
-
-	.walk {
-		display: flex;
-		gap: 0.5rem;
-		margin-inline-start: auto;
-	}
-
-	.foot button:disabled {
-		opacity: 0.4;
-		cursor: default;
 	}
 
 	/* A fingertip round a small mark, taking no more of the page than the mark. */

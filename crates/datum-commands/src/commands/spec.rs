@@ -258,7 +258,7 @@ pub(crate) fn merged(args: &SpecSetArgs, db: &Db, warn: &dyn Fn(String)) -> Resu
     }
     if let Some(t) = &args.id_template {
         datum_core::field_spec::refuse_name_only_marker(t, None)?;
-        spec.id_template = Some(t.clone());
+        spec.id_template = Some(t.clone()).filter(|t| !t.is_empty());
     }
     if let Some(d) = &args.description {
         spec.description = Some(d.clone()).filter(|d| !d.is_empty());
@@ -464,6 +464,7 @@ pub(crate) fn merged(args: &SpecSetArgs, db: &Db, warn: &dyn Fn(String)) -> Resu
     let pres = &mut spec.presentation;
     pres.y = args.y.unwrap_or(pres.y);
     pres.height = args.height.unwrap_or(pres.height);
+    pres.z_index = args.z_index.unwrap_or(pres.z_index);
     pres.anchorable = args.anchorable.unwrap_or(pres.anchorable);
     match args.relative_to.as_deref() {
         Some("") => {
@@ -494,9 +495,6 @@ pub(crate) fn merged(args: &SpecSetArgs, db: &Db, warn: &dyn Fn(String)) -> Resu
                 })
             })
             .collect::<Result<_>>()?;
-    }
-    if args.z_index.is_some() {
-        spec.presentation.z_index = args.z_index;
     }
     let (_, absent) = edit_list(
         &mut spec.tags,
@@ -643,7 +641,9 @@ fn states_named(args: &SpecSetArgs) -> Vec<&String> {
 
 /// A list's three operations (da-f9bky): exactly `exact` in its order, then
 /// each of `add` it lacks appended, then each of `remove` dropped. The names
-/// it lost, and those of `remove` it neither held nor was given.
+/// it lost, one added and dropped at once among them (`--add-state S
+/// --archive-state S` archives a state it had forgotten), and those of
+/// `remove` it neither held nor was given.
 fn edit_list(
     list: &mut Vec<String>,
     exact: &Option<Vec<String>>,
@@ -664,7 +664,9 @@ fn edit_list(
         .cloned()
         .collect();
     list.retain(|n| !remove.contains(n));
-    let lost = was.into_iter().filter(|n| !list.contains(n)).collect();
+    let lost = (was.into_iter().chain(add.iter().cloned()))
+        .filter(|n| !list.contains(n))
+        .collect();
     (lost, absent)
 }
 

@@ -1026,9 +1026,9 @@ pub struct SpecSetArgs {
     pub anchorable: Option<bool>,
     /// `--labels SHOW=AT,…`: exactly these labels on its marks.
     pub labels: Option<Vec<String>>,
-    /// Stacking order. Higher values render on top. `None` here means
-    /// "leave as-is"; default fallback is the resolved `y`.
-    pub z_index: Option<f64>,
+    /// Stacking order. Higher values render on top; `''` clears it to the
+    /// resolved `y`. `None` leaves the existing value.
+    pub z_index: Option<Option<f64>>,
     /// `--tags a,b`, `--add-tag T`, `--remove-tag T`: the states' three
     /// operations, on the tags (da-f9bky).
     pub tags: Option<Vec<String>>,

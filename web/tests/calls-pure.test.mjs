@@ -221,6 +221,7 @@ const SAMPLES = {
 	lengthReadArgv: [['1.5h'], ['1:30']],
 	entriesHistoryArgv: [[[HID]], [[HID, HID]]],
 	stepArgv: [[[HID]]],
+	specDiffArgv: [['mood', 1, 1]],
 	revertToVersionArgv: [[HID, 1]],
 	renameStateArgv: [['mood', 'calm', 'serene', true], ['mood', 'calm', 'serene']],
 	renameFieldArgv: [['coffee', 'drink', true], ['mood', 'feeling'], ['coffe', 'coffee', true, true], ['coffe', 'coffee', false, true]],
@@ -542,4 +543,72 @@ test('the flags an edit writes leave the spec the page drew, and never its JSON'
 		assert.deepEqual(laid(read()), was, `${what}, taken back: ${back.join(' ')}`);
 	}
 	assert.equal(changeArgv(was, was), null);
+});
+
+// A field's pages (da_4v2q53wd): each key a spec stores is on one at least, or its changes would be in no page's versions.
+test('every key a spec stores is shown by a page, and none that it does not', async () => {
+	const { SHOWN_ON } = await import('../src/lib/fieldPages.ts');
+	const keysOf = (file, struct) => {
+		const body = readFileSync(join(web, '../crates/datum-core/src/field_spec', file), 'utf8').split(`pub struct ${struct} {`)[1].split('\n}')[0];
+		return [...body.matchAll(/((?:^    #\[.*\n)*)^    pub (\w+):/gm)].filter(([, attrs]) => !/flatten|serde\(skip\)/.test(attrs)).map(([, , key]) => key);
+	};
+	const stored = [...keysOf('spec.rs', 'FieldSpec'), ...keysOf('presentation.rs', 'PresentationSpec')];
+	assert.ok(stored.length > 30, stored.join());
+	assert.deepEqual(Object.keys(SHOWN_ON).sort(), stored.sort());
+	for (const [key, pages] of Object.entries(SHOWN_ON)) assert.ok(pages.length, key);
+});
+
+test("a page's revert gives back every key it shows and no other page's, and its redo the rest", async () => {
+	const { putBackArgv, SHOWN_ON, stored, touched, versionsOf, alsoChanges } = await import('../src/lib/fieldPages.ts');
+	const db = copy(seeded);
+	const ok = (argv) => {
+		const r = datum(db, argv);
+		assert.equal(r.code, 0, `datum ${argv.join(' ')}: ${r.stderr}`);
+		return r.stdout;
+	};
+	const history = () => JSON.parse(ok(calls.specHistoryArgv('tea')));
+	const asOf = (version) => {
+		const { a, b } = JSON.parse(ok(calls.specDiffArgv('tea', history()[0].version, version)));
+		return [stored(a.snapshot.data), stored(b.snapshot.data)];
+	};
+	ok(['setup', 'tea', '--kind', 'change', '--states', 'hot,iced,cold', '-k', 'cups']);
+	ok(['setup', 'tea', '--archive-state', 'cold']);
+	ok(['setup', 'tea', '--color', '#ff0000', '--description', 'x', '--tags', 'a,b', '--symbol', '▲', '--state-color', 'hot=#00ff00', '--symbol-by', 'cups', '--symbol-map', '2=▼', '--never-false', '--y', '0.2', '--z-index', '0.5', '--labels', 'cups=over', '--hide',
+		'--id-template', '%cups%', '-k', 'milk=', '--key-type', 'cups=number', '--assign', 'brand=acme', '--state-key', 'hot=sugar', '--state-assign', 'iced=ice=yes', '-C', '--conflict', 'merge', '--key-conflict', 'cups=replace', '--only-listed-keys', '--only-listed-states', '--no-autoalias', '--take-word', 'hot']);
+	const top = history().length;
+	const same = (a, b, keys, said) => {
+		const of = (s) => Object.fromEntries(keys.map((k) => [k, s[k] == null || s[k] === false || (typeof s[k] === 'object' && !Object.keys(s[k]).length) ? null : s[k]]));
+		assert.deepEqual(of(a), of(b), said);
+	};
+	for (const page of ['basics', 'appearance', 'data', 'aliases'])
+		for (const version of [2, top]) {
+			const [before, then] = asOf(version);
+			const argv = putBackArgv(before, then, page);
+			assert.ok(argv, `${page} to ${version}`);
+			ok(argv);
+			const [now] = asOf(version);
+			const mine = Object.keys(SHOWN_ON).filter((k) => k !== 'declared' && SHOWN_ON[k].includes(page));
+			same(now, then, mine, `${page} to ${version}: ${argv.join(' ')}`);
+			same(now, before, Object.keys(SHOWN_ON).filter((k) => !mine.includes(k)), `${page} to ${version} changed another page: ${argv.join(' ')}`);
+			assert.equal(putBackArgv(now, then, page), null);
+		}
+
+	ok(['setup', 'tea', '--description', 'y', '--draw']);
+	const [v] = history();
+	assert.deepEqual(touched(v).sort(), ['description', 'render']);
+	assert.deepEqual(['basics', 'appearance', 'data'].map((p) => versionsOf([v], p, 'switch').length && alsoChanges(v, p, 'switch')), [['appearance'], ['basics'], 0]);
+	ok(['setup', 'tea', '--color', '#0000ff']);
+	const [c] = history();
+	assert.deepEqual(['basics', 'appearance', 'data'].map((p) => versionsOf([c], p, 'switch').length && alsoChanges(c, p, 'switch')), [[], [], 0]);
+	// A record's Appearance and Data are one page.
+	assert.equal(versionsOf([c], 'data', 'add').length, 1);
+});
+
+test('a version from before keys were renamed is read by the names they have', async () => {
+	const { putBackArgv, stored, touched } = await import('../src/lib/fieldPages.ts');
+	const old = { field: 'tea', default_verb: 'occur', glyph: '▲', key_above: 'cups', strict: true, subfields: { cups: { required: true, value_type: 'number', in_slug: false, default: null } } };
+	const { subfields, ...rest } = stored(old);
+	assert.deepEqual(rest, { field: 'tea', verb: 'occur', symbol: '▲', labels: [{ show: 'cups', at: 'over' }], only_listed_keys: true, id_keys: [], data_keys: ['cups'] });
+	assert.deepEqual(touched({ effect: { set: { 'data.glyph': '▲', modify_time: 'x' }, unset: ['data.key_above'] } }), ['symbol', 'labels']);
+	assert.deepEqual(putBackArgv({ field: 'tea', verb: 'occur' }, stored(old), 'appearance'), ['setup', 'tea', '--symbol', '▲', '--labels', 'cups=over']);
 });
