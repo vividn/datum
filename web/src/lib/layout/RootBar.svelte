@@ -66,7 +66,9 @@
 	import Brand from '#lib/Brand.svelte';
 	import DbPicker from './DbPicker.svelte';
 	import { picking } from '#lib/dbPool.ts';
-	import { clockSecondsLabel, dateLabel, localTime, now } from '#lib/clock.ts';
+	import { dateLabel, localTime, now } from '#lib/clock.ts';
+	import { pointed } from '#lib/cursor.ts';
+	import TimeBubble from '#lib/TimeBubble.svelte';
 	import { accept, discard, enter, exits, onKey as onModeKey } from './mode.js';
 	import { offers, widgetOptions } from './options.js';
 	import { keyOf, session } from './session.js';
@@ -201,8 +203,8 @@
 	/** A touch's start on the bar: a sideways swipe turns the page. */
 	let swipe: { id: number; x: number; y: number } | null = null;
 	function swipeDown(e: PointerEvent) {
-		// Not from a dot or the slot's «⋮»: a small target, where a turn would be a surprise.
-		if ((e.target as Element).closest('.dots, .swap')) return;
+		// Not from a dot or the slot's «⋮», a small target, where a turn would be a surprise, nor the clock, whose drag is its own.
+		if ((e.target as Element).closest('.dots, .swap, .bubble')) return;
 		if (e.pointerType === 'touch' && !swipe) swipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
 	}
 	function swipeUp(e: PointerEvent) {
@@ -681,14 +683,14 @@
 		{/each}
 	{/if}
 	{#if !wide.current || inputless}
-		<!-- Live, not restored: this one is the clock, its seconds in a span of the one label, so a copy reads one time. -->
-		<span class="stamp bubble"
-			><span class="clock">{clockSecondsLabel($now).slice(0, 5)}<span class="seconds">{clockSecondsLabel($now).slice(5)}</span></span></span
-		>
+		<!-- Live, not restored: this one is the clock, and the time pill with a time chosen. -->
+		<span class="stamp bubble"><TimeBubble /></span>
 	{/if}
 	{#if !wide.current}
-		<!-- vividn, 2026-12-22: «to the left of the clock, show the iso date as another similarly drawn bubble». -->
-		<span class="date bubble"><span>{dateLabel(localTime($now))}</span></span>
+		<!-- vividn, 2026-12-22: «to the left of the clock, show the iso date as another similarly drawn bubble». The day of a time
+		     chosen (da_utq2we9i), which the clock says without it. -->
+		{@const day = dateLabel(localTime($pointed?.at ?? $now))}
+		<span class="date bubble"><span class:set={day !== dateLabel(localTime($now))}>{day}</span></span>
 	{/if}
 	{#if $picking}
 		<!-- The brand's ▴ (da_mrpfl0fl): the databases in the tabs' places, the brand kept. -->
@@ -949,9 +951,13 @@
 	.rail .stamp {
 		inset-block: auto calc(4px + var(--brand-room));
 		translate: -50% 0;
-		/* The rail's width, 4.75rem, holds HH:MM:SS at this size and not at the phone's. */
-		padding: 0;
+		/* The rail's width, 4.75rem, holds HH:MM:SS at this size and not at the phone's, and no ‹ › beside it. */
+		--bubble-pad: 0;
 		font-size: 0.9rem;
+	}
+
+	.rail .stamp :global(:is(.time::after, .clock::before)) {
+		content: none;
 	}
 
 	/* THE PAGES' DOTS (da_3bm7lfg2): quiet, at the foot of the bar left of the brand, or over the rail's tabs. Each is
@@ -1041,8 +1047,10 @@
 	   whole height, behind the two lines and cut to them by `seat`, so no gap or radius of its own. `--sag` + `--band`
 	   is `--nav-room` (routes/+layout.svelte): change them together. */
 	.root-bar:not(.rail) {
-		--sag: 2rem;
-		--band: 3.8rem;
+		/* The clock's padding either side of its digits. */
+		--clock-side: 20px;
+		--sag: 1.75rem;
+		--band: 3.65rem;
 		--brand-room: var(--sag);
 		grid-template-rows: calc(var(--sag) + var(--band));
 		gap: 0;
@@ -1063,7 +1071,9 @@
 
 	.root-bar:not(.rail) :global(.tab) {
 		block-size: auto;
-		padding-block: 0 calc(var(--sag) * (1 - var(--down)));
+		/* The bubbles hang over its top (da_utq2we9i): a two-line name has the room between them and the foot. */
+		gap: 0;
+		padding-block: 15px calc(var(--sag) * (1 - var(--down)));
 		border-block: 0;
 		border-radius: 0;
 	}
@@ -1246,13 +1256,13 @@
 	}
 
 	.stamp {
+		--bubble-pad: 5px var(--clock-side);
 		inset-inline-start: 50%;
 		translate: -50% -50%;
 	}
 
 	.stamp,
 	.date > span {
-		padding: 0 0.4em;
 		background: var(--ground);
 		border-radius: 10px;
 		outline: 1px solid var(--rule);
@@ -1260,17 +1270,35 @@
 		color: var(--ink-bright);
 	}
 
-	/* The ISO date (da_k6s1nekc), 6px left of the clock: in the clock's own type, so half the clock is 4ch and its
-	   0.4em, its bubble smaller, and smaller again where the clock's size would leave it off a 320px screen. */
+	.date > span {
+		padding: 5px 0.4em;
+		line-height: 1.2;
+	}
+
+	/* As the time pill is ringed (TimeBubble.svelte). */
+	.date > .set {
+		outline: 1.5px solid var(--accent);
+		background: color-mix(in srgb, var(--accent) 16%, var(--ground));
+		color: var(--accent-bright);
+	}
+
+	/* The ISO date (da_k6s1nekc), in the middle of what the clock leaves at its left (da_utq2we9i, vividn: «evenly
+	   space these bubbles»): in the clock's own type, so half the clock is 4ch and its padding, its bubble smaller,
+	   and smaller again where the clock's size would leave it off a 320px screen. */
 	.date {
-		inset-inline-end: calc(50% + 4ch + 0.4em + 6px);
+		inset-inline: 0 calc(50% + 4ch + var(--clock-side));
 		translate: 0 -50%;
 		display: flex;
+		justify-content: center;
 		pointer-events: none;
 	}
 
 	.date > span {
 		font-size: 0.75em;
+	}
+
+	.root-bar.narrow {
+		--clock-side: 16px;
 	}
 
 	.narrow .date > span {

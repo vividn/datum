@@ -746,7 +746,7 @@ export interface Reads {
 	kitWidgetArgv: KitWidgetRow[];
 	layoutHistoryArgv: LayoutVersion[];
 	/** The instant `-t` names, and the length a duration reads as (collect's time section, da-us1n1). */
-	timeReadArgv: { at_ms: number };
+	timeReadArgv: { at_ms: number | null; now_ms: number };
 	statesArgv: { field: string; states: StateUse[] };
 	lengthReadArgv: { history_minutes: number };
 }

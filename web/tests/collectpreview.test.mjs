@@ -169,7 +169,7 @@ describe('collect previews on the nowview', () => {
 
 			const said = await page.locator(pillOf('time')).innerText();
 			assert.match(said, /^\d\d:\d\d$/, 'plain: an absolute time');
-			assert.ok((await page.locator('.prompt-bar .pill.time').innerText()).includes(said), 'the bar holds it');
+			assert.ok((await page.locator('[data-time-bubble].set').innerText()).includes(said), 'the clock says it');
 			// Earlier, on the clock's axis now, over the line it names.
 			const after = await settled(page, 5, { atHead: true, before: before.right - 2 });
 			assert.ok(after.right < before.right - 2, `earlier: ${after.right} left of ${before.right}`);

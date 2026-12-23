@@ -5,7 +5,7 @@
 	ability to type something in that auto adjusts the clock hands to the
 	specified position)».
 
-	A typed time is read by the CLI, as `-t` reads it (`timeReadArgv`, the
+	A typed time is read by the CLI, as `-t` reads it (`readTime`, the
 	parser no TypeScript copies), so `9:15pm` and `yesterday 10am` move the
 	hand, the second with its day. The face is 24 hours on two rings, as a
 	phone's is: 1 to 12 outside, 13 to 23 and 00 inside. A hand let go on an
@@ -16,8 +16,7 @@
 	import { stepped } from '#lib/back.ts';
 	import { onMount } from 'svelte';
 	import { act } from './act.js';
-	import { run } from './run.js';
-	import { timeReadArgv, type Reads } from './calls.js';
+	import { readTime } from './timeRead.js';
 
 	let { at, onpick, onclose }: { at: Date; onpick: (at: Date) => void; onclose: () => void } = $props();
 
@@ -46,13 +45,7 @@
 		const said = typed.trim();
 		const mine = ++reads;
 		if (!said) return false;
-		const got = await run(timeReadArgv(said));
-		let ms: number | null = null;
-		try {
-			ms = got.code === 0 ? ((JSON.parse(got.stdout) as Reads['timeReadArgv']).at_ms ?? null) : null;
-		} catch {
-			// Not an answer: the box says so.
-		}
+		const ms = (await readTime(said))?.at ?? null;
 		if (reads !== mine) return false;
 		bad = ms === null;
 		if (ms !== null) value = new Date(ms);

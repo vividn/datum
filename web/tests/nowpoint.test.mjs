@@ -1005,7 +1005,7 @@ describe('the pills lie on their axis too', () => {
 
 			const onAxis = page.locator(`${ON_AXIS} .pill.time`);
 			await onAxis.waitFor();
-			assert.equal(await page.locator('.prompt-bar .pill.time').count(), 1, 'the bar lost its copy');
+			assert.equal(await page.locator('[data-time-bubble].set').count(), 1, 'the clock is not the pill');
 			// Words only: a press where it stands is the axis's.
 			assert.equal(await onAxis.evaluate((p) => !!p.closest('[inert]')), true, 'the pill on the axis takes the pointer');
 
@@ -1023,7 +1023,7 @@ describe('the pills lie on their axis too', () => {
 			assert.ok(pill.y + pill.height / 2 >= axis.y, `the pill is not on the relative axis: ${pill.y} / ${axis.y}`);
 
 			// × in the bar takes the axis's copy and the line with it.
-			await page.locator('.prompt-bar .pill.time button.remove').click();
+			await page.locator('[data-time-bubble].set').click();
 			await saysPills(page, []);
 			await until(
 				() => page.locator(`${ON_AXIS} .pill`).count(),

@@ -77,6 +77,7 @@
 	import { get } from 'svelte/store';
 	import { pills, selected } from './bar.js';
 	import { cursor, pointAt, pointed, type Cursor } from './cursor.js';
+	import { HOLD_MS } from './hold.js';
 	import { CLICK_SLOP } from './inspect.js';
 
 	const MINUTE = 60_000;
@@ -128,33 +129,44 @@
 	export const jogBy = (dx: number) => Math.sign(dx) * Math.round((Math.abs(dx) / JOG_PX) ** 1.4);
 	/**
 	 * A time or length dragged `by` minutes from where it was when the drag began (`was`, a time from now with
-	 * nothing chosen): collect's nudgers and the field page's (da_27n2qu6u).
+	 * nothing chosen): collect's nudgers and the field page's (da_27n2qu6u). To the minute, or to the second
+	 * with `step`, the minutes a step is, under one or from a time chosen, which may have its seconds.
 	 */
-	export function nudge(kind: 'time' | 'dur', c: Cursor, by: number): void {
+	export function nudge(kind: 'time' | 'dur', c: Cursor, by: number, step = 1): void {
 		// An entry selected, a time from now or none stays a shift, `-r -t ±N`: retime moves it from its own time (da_gtrprfpc).
 		if (kind === 'time' && c.rel !== undefined && get(selected).length) return pointAt({ rel: c.rel - by, ...lengthOf(c), from: c.from });
-		if (kind === 'time') return pointAt({ at: new Date(+c.at + by * MINUTE), ...lengthOf(c), from: moved(c) });
+		// `pointAt`'s step is the seconds it rounds to, not the drag's minutes.
+		if (kind === 'time') return pointAt({ at: new Date(+c.at + by * MINUTE), step: step < 1 || c.rel === undefined ? 1 : 60, ...lengthOf(c), from: moved(c) });
 		setMoment(false);
 		// One axis through none: left a length back from the time, right one forward from it.
 		const axis = (c.ahead ? -1 : 1) * (c.span ?? 0) - by;
 		pointAt({ ...where(c), span: Math.abs(axis), ahead: axis < 0 });
 	}
 
-	/** A nudger pressed: dragged, it moves the time or the length; a tap with no drag calls `tapped` (the field page's, the retime widget's). */
-	export function jog(which: 'time' | 'dur', down: PointerEvent, tapped?: () => void): void {
+	/**
+	 * A nudger pressed: dragged, it moves the time or the length, `step` minutes at a time (one); a tap with no drag
+	 * calls `tapped`, and a hold with none `held` (the retime widget's, the clock's).
+	 */
+	export function jog(which: 'time' | 'dur', down: PointerEvent, { tapped, held, step = 1 }: { tapped?: () => void; held?: () => void; step?: number } = {}): void {
 		const was = get(pointed) ?? { at: new Date(), rel: 0 };
 		let moved = false;
+		const timer = held && setTimeout(() => (off(), held()), HOLD_MS);
 		const move = (e: PointerEvent) => {
 			const dx = e.clientX - down.clientX;
 			if (e.pointerId !== down.pointerId || (!moved && Math.abs(dx) < CLICK_SLOP)) return;
 			moved = true;
-			nudge(which, was, jogBy(dx));
+			clearTimeout(timer);
+			nudge(which, was, jogBy(dx) * step, step);
 		};
-		const end = (e: PointerEvent) => {
-			if (e.pointerId !== down.pointerId) return;
+		const off = () => {
+			clearTimeout(timer);
 			removeEventListener('pointermove', move);
 			removeEventListener('pointerup', end);
 			removeEventListener('pointercancel', end);
+		};
+		const end = (e: PointerEvent) => {
+			if (e.pointerId !== down.pointerId) return;
+			off();
 			if (!moved && e.type === 'pointerup') tapped?.();
 		};
 		addEventListener('pointermove', move);

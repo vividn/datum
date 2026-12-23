@@ -24,7 +24,8 @@ const NOW = Date.UTC(2026, 8, 10, 15, 0, 0);
 const TODAY = '.band[data-days-ago="0"]';
 const PAST = '.band[data-days-ago="1"]';
 const NOWVIEW = 'section.pane[data-title="nowview"]';
-const PILL = '.prompt-bar .pill';
+/** The clock, which is the time pill (da_utq2we9i). */
+const PILL = '[data-time-bubble].set';
 
 // ONE app for the tests on the default screen (sharedApp in support/app.mjs),
 // each in a room of its own so no test meets the widgets the last one moved.
@@ -91,7 +92,7 @@ const pillText = (page) =>
 
 /** What the time pill SAYS, one string per section, in the order drawn. */
 const pillFace = (page) =>
-	page.locator(`${PILL}.time .label`).evaluateAll((ls) => ls.map((l) => l.textContent));
+	page.evaluate(() => window.datum.bar.pills().find((p) => p.kind === 'time')?.sections?.map((s) => s.text) ?? []);
 
 /** Wait for the pill to say `want`, and report what it said if it never does. */
 const saysPill = (page, want) =>
@@ -224,7 +225,7 @@ describe('the time cursor', () => {
 			const at2 = await spot(page, TODAY, 0.5);
 			await page.mouse.click(at2.x, at2.y);
 			assert.match((await pillText(page)) ?? '', /^-t \d\d:\d\d$/, 'the second click set no pill');
-			await page.locator(`${PILL} button.remove`).click();
+			await page.locator(PILL).click();
 			assert.equal(await page.locator(PILL).count(), 0);
 			// The nowview back on now: no line at an instant (da-zccjs). From the
 			// picture on now kept drawn, so not by a nowview asked (da-y6jzs).
@@ -286,7 +287,7 @@ describe('the time cursor', () => {
 			await page.keyboard.press('Tab');
 			await page.keyboard.press('Enter');
 			assert.equal(await pillText(page), '-t 10:00');
-			assert.equal(await page.locator(`${PILL}.time`).count(), 1, 'one time pill, not two');
+			assert.equal(await page.evaluate(() => window.datum.bar.pills().length), 1, 'one time pill, not two');
 		});
 	});
 
@@ -424,19 +425,10 @@ describe('the time pill says a date and a time', () => {
 				await saysPill(page, face);
 				assert.deepEqual(await pillFace(page), face, iso);
 				assert.equal(await pillText(page), argv, `the argv at ${iso}`);
-				// ONE pill, in the cursor's own class.
-				assert.equal(await page.locator(`${PILL}.time`).count(), 1, iso);
-				assert.equal(await page.locator(PILL).count(), 1, iso);
+				// ONE pill, the clock, which says its day and its seconds, and none on the line.
+				assert.equal(await page.locator(PILL).innerText().then((t) => t.replace(/\s/g, '')), `${face.join('')}:00`, iso);
+				assert.equal(await page.locator('.prompt-bar .line .pill').count(), 0, iso);
 			}
-
-			// The two sections are divided, and the division is inside the pill.
-			await pointAt(page, days[1][0]);
-			await saysPill(page, days[1][1]);
-			const seam = await page
-				.locator(`${PILL}.time button.remove`)
-				.nth(1)
-				.evaluate((b) => getComputedStyle(b).borderLeftWidth);
-			assert.notEqual(seam, '0px', 'the sections are not divided');
 		});
 	});
 
@@ -445,7 +437,7 @@ describe('the time pill says a date and a time', () => {
 			await pointAt(page, '2026-09-09T09:00:00Z');
 			await saysPill(page, ['-y', '09:00']);
 
-			await page.locator(`${PILL}.time button.remove`).first().click();
+			await page.locator('.daystrip-margin .pill.time button.remove').first().click();
 			await saysPill(page, ['09:00']);
 			assert.equal(await pillText(page), '-t 09:00');
 			// And the page is pointed where the pill now says: today at 09:00,
@@ -457,7 +449,7 @@ describe('the time pill says a date and a time', () => {
 			await page.locator(`${TODAY} line.cursor`).waitFor({ state: 'attached' });
 			assert.equal((await lineXs(page, TODAY)).length, 1);
 
-			await page.locator(`${PILL}.time button.remove`).last().click();
+			await page.locator(PILL).click();
 			await until(
 				() => page.locator(PILL).count(),
 				(n) => n === 0
@@ -542,8 +534,8 @@ describe('a time picked before midnight and sent after it', () => {
 				await page.evaluate(() => window.datum.cursor.point({ rel: 5, from: 'nowview' }));
 				await until(() => pillText(page), (t) => t === '-q');
 				await app.clock.set(AFTER);
-				// The bar's clock reads the same tick the cursor's day is checked on.
-				await until(() => page.locator('.stamp .clock').first().textContent(), (t) => t === '00:07:00');
+				// The bar's clock, five minutes back of the tick the cursor's day is checked on.
+				await until(() => page.locator('.stamp .clock').first().textContent(), (t) => t === '00:02:00');
 				assert.equal(await pillText(page), '-q');
 			},
 			{ clock: AFTER - 12 * 60_000, timezone: 'Europe/Berlin' }

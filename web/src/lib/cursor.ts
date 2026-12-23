@@ -50,7 +50,7 @@
 import { browser } from '$app/env';
 import { derived, get, writable } from 'svelte/store';
 import { follow, holdsBar } from './back.js';
-import { pills, type Pill, type PillSection } from './bar.js';
+import { CLOCK_ID, pills, type Pill, type PillSection } from './bar.js';
 import { minute, now as clockNow } from './clock.js';
 import { relArg } from './nowpoint.js';
 
@@ -238,7 +238,7 @@ function cursorPills(c: Cursor, now: Date): Pill[] {
 			? []
 			: [
 					{
-						id: 'cursor',
+						id: CLOCK_ID,
 						kind: 'time',
 						text: arg,
 						// A relative pill is one short word already, and a keyed
@@ -320,7 +320,11 @@ export const pointed = derived([cursor, minute], ([c]) =>
 
 cursor.subscribe((c) => {
 	spelled = new Date();
-	pills.update((all) => [...all.filter((p) => p.kind !== 'time' && p.id !== SPAN_ID), ...(c ? cursorPills(c, spelled) : [])]);
+	pills.update((all) => [
+		...all.filter((p) => p.kind !== 'time' && p.id !== SPAN_ID),
+		// Moved, a locked one stays locked.
+		...(c ? cursorPills(c, spelled) : []).map((p) => (all.some((was) => was.id === p.id && was.locked) ? { ...p, locked: true } : p))
+	]);
 });
 
 // An absolute selection is spelled against the day it was spelled on: a bare

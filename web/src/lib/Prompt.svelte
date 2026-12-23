@@ -74,6 +74,8 @@
 	both: parking the pills at the box's right edge, and letting them reach
 	back over the `❯`.)
 
+	The time cursor's pill is not here: the clock is it (`CLOCK_ID`, da_utq2we9i, TimeBubble.svelte).
+
 	THE KEY FRAMES (da-31d1d, #lib/keyframes.ts): on `occur|start|add
 	<field>` or `switch <field> <state>` (never `end`, da-o4jaa) for a field
 	whose spec declares keys, each key written on the line — a bare value,
@@ -117,11 +119,13 @@
 	import { act } from '#lib/act.ts';
 	import {
 		after,
+		CLOCK_ID,
 		clearLine,
 		commandsOpen,
 		fixed,
 		ghost,
 		joinAt,
+		lineArgs,
 		lineOf,
 		pills,
 		registerLine,
@@ -131,17 +135,21 @@
 		spent,
 		submitLine,
 		text,
+		typed as words,
 		unfixed,
 		REFUSED_UNDO,
 		undoRefused
 	} from '#lib/bar.ts';
-	import { argumentsOf, isLength, roleOf, saysKey, valuedFlags } from '#lib/commands.ts';
+	import { fits, isLength, roleOf, saysKey, valuedFlags } from '#lib/commands.ts';
 	import LengthArrow from '#lib/LengthArrow.svelte';
 	import Pill from '#lib/Pill.svelte';
 	import { fields, grammar, ready, stepButton, steps } from '#lib/layout/engine.ts';
 	import { output, raise, shut, turn } from '#lib/log.ts';
 	import UndoIcon from '#lib/UndoIcon.svelte';
 	import { advance, complete, framesOf, type Frame } from '#lib/keyframes.ts';
+	import { cursor as pointedTo, pointAt, timeArg, type Cursor } from '#lib/cursor.ts';
+	import { DATUM_SPACE, shellSpans, shellSplit } from '#lib/shellSplit.ts';
+	import { readTime } from '#lib/timeRead.ts';
 	import { cli, marks, stepped, type Command } from '#lib/cliStore.ts';
 
 	let {
@@ -226,7 +234,7 @@
 	 * arguments ride after the text, where they go into the argv.
 	 */
 	const context = $derived($pills.filter((p) => roleOf(p, $pills) === 'context'));
-	const args = $derived(argumentsOf($pills));
+	const args = $derived(lineArgs($pills));
 
 	/**
 	 * Where the box stands (da-0eqgg): after the pill with this id, or before
@@ -325,6 +333,7 @@
 		if (event.defaultPrevented || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
 		const at = box.selectionStart;
 		if (at !== box.selectionEnd) return;
+		if (event.key === 'Backspace' && unlift()) return event.preventDefault();
 		const start = at === lead.length && seat > 0;
 		const end = at === box.value.length - tail.length && seat < args.length;
 		if (event.key === 'ArrowLeft' && start) void moveTo(seat - 1, segOf(seat - 1).length);
@@ -367,8 +376,58 @@
 		return [...out, { text: line.slice(at) }];
 	}
 
+	/**
+	 * A TIME TYPED IS THE TIME PILL (da_utq2we9i), vividn, 2026-12-22: «when you hit space afterwards, it should go
+	 * into the time pill automatically (but still let you go and edit it if you hit backspace to start correcting
+	 * it». The `-t` value a space has just ended.
+	 */
+	function timeTyped(line: string): { from: number; value: string } | null {
+		const { tokens, quoted } = shellSpans(line);
+		const [flag, value] = tokens.slice(-2);
+		if (roled || quoted || !value || value.to !== line.length - 1 || !/^(-t|--time)$/.test(flag.text)) return null;
+		const command = $grammar?.get(shellSplit($words)[0]);
+		// Left as typed where the pill would say another thing: a command with no `-t`, a day beside it, a shift (`-r`).
+		if (command && !fits(command, { id: CLOCK_ID, kind: 'time', text: '' })) return null;
+		if ($pills.some((p) => p.kind === 'time' && p.id !== CLOCK_ID) || tokens.some((t) => /^(-r|--relative)$/.test(t.text))) return null;
+		return { from: flag.from, value: value.text };
+	}
+	/** The time last lifted into the clock: where its text stood, and the selection it made. */
+	let lifted: { seatId: string | null; at: number; said: string; made: Cursor | null } | null = null;
+
+	/** `line`, the segment up to the caret, ends its time with a space: the time goes to the clock, as the CLI reads it. */
+	async function lift(line: string): Promise<void> {
+		const time = DATUM_SPACE.test(line.slice(-1)) && timeTyped(line);
+		if (!time) return;
+		const id = seatId;
+		const read = await readTime(time.value);
+		if (!read || seatId !== id || !segOf(seat).startsWith(line)) return;
+		const at = new Date(read.at);
+		// A day with no clock keeps now's, to the millisecond, and is a whole day; a clock the day reads twice is asked about.
+		if (at.toTimeString() + at.getMilliseconds() === new Date(read.now).toTimeString() + new Date(read.now).getMilliseconds()) return;
+		if (/[+-]\d\d:\d\d$/.test(timeArg(at))) return;
+		const caret = (box.selectionStart ?? 0) - lead.length;
+		setSeg(seat, line.slice(0, time.from) + segOf(seat).slice(line.length));
+		pointAt({ ...$pointedTo, at, rel: undefined, from: undefined, step: 1 });
+		lifted = { seatId: id, at: time.from, said: line.slice(time.from, -1), made: $pointedTo };
+		if (document.activeElement === box) void moveTo(seat, Math.max(time.from, caret - (line.length - time.from)));
+	}
+
+	/** Backspace where a lifted time stood: its text again, the caret after it, and no pill. */
+	function unlift(): boolean {
+		const was = lifted;
+		if (!was || was.seatId !== seatId || was.made !== $pointedTo || box.selectionStart !== box.selectionEnd || box.selectionStart !== was.at + lead.length) return false;
+		lifted = null;
+		pointAt(null);
+		setSeg(seat, segOf(seat).slice(0, was.at) + was.said + segOf(seat).slice(was.at));
+		void moveTo(seat, was.at + was.said.length);
+		return true;
+	}
+
 	/** Space advances to the next key's frame — at the end of the line, outside quotes. */
 	async function space(event: InputEvent): Promise<void> {
+		// A phone's keyboard sends its Backspace here, and no key `keys` knows.
+		if (event.inputType === 'deleteContentBackward' && unlift()) return event.preventDefault();
+		if (seat === 0 && event.data === ' ' && timeTyped($text + ' ')) return;
 		if (roled || event.inputType !== 'insertText' || event.data !== ' ') return;
 		if (seat || box.selectionStart !== $text.length || box.selectionEnd !== $text.length) return;
 		const next = advance($text, $fields, valued);
@@ -590,6 +649,7 @@
 			bind:value={() => lead + segOf(seat) + tail, (value) => setSeg(seat, typed(value))}
 			onkeydown={keys}
 			onbeforeinput={space}
+			oninput={(event: Event) => event instanceof InputEvent && event.inputType.startsWith('insert') && void lift(typed(box.value).slice(0, (box.selectionStart ?? 0) - lead.length))}
 			onpaste={paste}
 			onpointerdown={() => (keyboard(), (was = null))}
 			onblur={keyboard}
@@ -653,7 +713,7 @@
 			     the time cursor, fading with the ghost of the command it went
 			     into. A different class for a different thing, so a reader of
 			     `.pill` — a test included — is never handed one. -->
-			{#each $spent as pill (pill.id)}
+			{#each $spent.filter((p) => p.id !== CLOCK_ID) as pill (pill.id)}
 				<span class="spent {pill.kind}" style:--pill={pill.color} style:animation-delay="-{pill.age}ms"
 					use:withGhost
 					>{#if !isLength(pill)}{pill.text}{:else if saysKey([...$pills, ...$spent], $fields)}dur={pill.text}{:else}<LengthArrow

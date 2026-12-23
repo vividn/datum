@@ -144,7 +144,7 @@ for (const [os, shrink, full] of [
 			// vividn, 2026-12-22: «keep all these bubbles visible please / just hide the tabs and db selector».
 			assert.ok(await page.locator(`${BAR} .date`).isVisible(), 'the date went');
 			const date = await edges(page, `${BAR} .date > span`);
-			assert.ok(Math.abs(clock.left - date.right - 6) <= 1, `the date ends at ${date.right}, the clock starts at ${clock.left}`);
+			assert.ok(Math.abs(date.left - (clock.left - date.right)) <= 1, `the date is at ${date.left}–${date.right}, the clock starts at ${clock.left}`);
 			assert.ok(Math.abs(clock.top + clock.bottom - date.top - date.bottom) <= 1, `the date is at ${JSON.stringify(date)}, the clock at ${JSON.stringify(clock)}`);
 			assert.ok(clock.bottom <= 480.5 && bar.bottom - clock.bottom < 4, `the clock ends at ${clock.bottom}`);
 
@@ -272,7 +272,8 @@ for (const width of [320, 375, 390]) {
 			assert.equal(seen.reads, seen.today);
 			assert.deepEqual(seen.faces[0], seen.faces[1], 'the two bubbles are drawn differently');
 			assert.ok(seen.date.left >= 0 && seen.clock.right <= width, `off the screen: ${say}`);
-			assert.ok(Math.abs(seen.clock.left - seen.date.right - 6) <= 1, `not 6px apart: ${say}`);
+			// da_utq2we9i, vividn: «evenly space these bubbles».
+			assert.ok(Math.abs(seen.date.left - (seen.clock.left - seen.date.right)) <= 1, `not evenly spaced: ${say}`);
 			assert.ok(Math.abs(seen.clock.top + seen.clock.bottom - seen.date.top - seen.date.bottom) <= 1, `not level: ${say}`);
 			assert.ok(seen.size > 1.05, `the clock is ${seen.size}rem`);
 			assert.ok(seen.pill.bottom <= seen.clock.top, `the clock is over the pill: ${say}`);

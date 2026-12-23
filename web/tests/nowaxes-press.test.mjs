@@ -36,7 +36,7 @@ bothWays((vertical) => {
 			await finger(page, pt(g, from, g.absRow), pt(g, to, g.absRow));
 			await timePill(page, (t) => /^-t \d\d:\d\d$/.test(t));
 			// With none, and with a relative one: a relative time, and no length.
-			await page.locator('.prompt-bar .pill.time button.remove').click();
+			await page.locator('[data-time-bubble].set').click();
 			g = await read(page);
 			// The second from the relative pill, which a still press would dismiss.
 			for (const [lo, hi] of [[from, to], [to, from]]) {

@@ -85,7 +85,7 @@ bothWays((vertical) => {
 			await finger(page, pt(g, (a.p + b.p) / 2, g.absRow));
 			await timePill(page, (t) => /^-t \d\d:\d\d$/.test(t));
 			await page.locator(`${NOWVIEW} svg.svg .tick-label`, { hasText: /^t[-+]/ }).first().waitFor({ state: 'attached' });
-			await page.locator('.prompt-bar .pill.time button.remove').click();
+			await page.locator('[data-time-bubble].set').click();
 			await page.locator(`${NOWVIEW} svg.svg .tick-label`, { hasText: /^-\d/ }).first().waitFor({ state: 'attached' });
 			assert.equal(await page.locator(`${NOWVIEW} svg.svg .tick-label`, { hasText: /^t[-+]/ }).count(), 0);
 		});

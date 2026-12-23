@@ -18,7 +18,8 @@ const NOW = Date.UTC(2026, 8, 10, 15, 0, 0);
 const AT = '2026-09-10T12:00:00Z';
 const TODAY = '.band[data-days-ago="0"]';
 const NOWVIEW = 'section.pane[data-title="nowview"]';
-const PILL = '.prompt-bar .pill.time';
+/** The clock, which is the time pill (da_utq2we9i). */
+const PILL = '[data-time-bubble].set';
 
 // ONE app for the default database's tests (sharedApp in support/app.mjs),
 // each in a room of its own; another database is another query, so its
@@ -74,24 +75,13 @@ describe('the selection and the pills', () => {
 				assert.equal(await strokeIn(page, NOWVIEW), WHITE, 'the nowview');
 
 				const accent = await accentOf(page);
-				const fill = () => page.locator(PILL).evaluate((p) => getComputedStyle(p).backgroundColor);
-				assert.equal(await fill(), accent, 'the time pill');
+				const ring = () => page.locator(PILL).evaluate((p) => getComputedStyle(p).outlineColor);
+				assert.equal(await ring(), accent, 'the time pill');
 
-				// Locked: the same fill, the ring is the only difference.
-				await page.locator(`${PILL} button.remove`).click({ button: 'right' });
+				// Locked, by a right click as by a hold: a pill's white ring, and the lock.
+				await page.locator(PILL).click({ button: 'right' });
 				await page.locator(`${PILL}.locked`).waitFor();
-				assert.equal(await fill(), accent, 'the locked time pill');
-				await page.locator(`${PILL} button.remove`).click({ button: 'right' });
-				await page.locator(`${PILL}:not(.locked)`).waitFor();
-
-				// Spent: a line logged with the unlocked pill leaves it fading.
-				await page.locator('.prompt-bar input').fill('occur tea');
-				await page.locator('.prompt-bar input').press('Enter');
-				const spent = await page.waitForFunction(() => {
-					const s = document.querySelector('.prompt-bar .spent.time');
-					return s && getComputedStyle(s).backgroundColor;
-				});
-				assert.equal(await spent.jsonValue(), accent, 'the spent time pill');
+				assert.notEqual(await ring(), accent, 'the locked time pill');
 			}, query);
 		});
 	}
@@ -148,7 +138,7 @@ describe('one selection line for a tap beside a relative line', () => {
 					});
 					// Between the two: 14:41:15 or so.
 					await (touch ? page.touchscreen.tap(at.x - 5, at.y) : page.mouse.click(at.x - 5, at.y));
-					assert.equal((await page.locator(PILL).first().innerText()).trim().split(/\s/)[0], '-qq');
+					assert.equal(await page.evaluate(() => window.datum.bar.pills()[0]?.text), '-qq');
 					// The CLI's picture for the pill is the one on screen.
 					await page.locator(`${NOWVIEW} svg.svg .instant-line`).first().waitFor({ state: 'attached' });
 					// Every line drawn as a selection is, whoever drew it.

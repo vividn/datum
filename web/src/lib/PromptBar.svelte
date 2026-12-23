@@ -117,7 +117,7 @@
 	import Runs from '#lib/Runs.svelte';
 	import Prompt from '#lib/Prompt.svelte';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { clockSecondsLabel, now } from '#lib/clock.ts';
+	import TimeBubble from '#lib/TimeBubble.svelte';
 	import { PHONE_WIDTH } from '#lib/layout/defaults.ts';
 	import { MOVED_SENTENCE, isDegraded, move, storage, storageSentence } from '#lib/storageState.ts';
 
@@ -499,7 +499,7 @@
 	$effect(() => {
 		if (!$output) return;
 		return on(window, 'pointerdown', (event) => {
-			if (!(event.target as Element).closest?.('.prompt-bar, .log, dialog')) shut();
+			if (!(event.target as Element).closest?.('.prompt-bar, .log, dialog, [data-time-bubble]')) shut();
 		}, { capture: true });
 	});
 </script>
@@ -595,9 +595,7 @@
 	<div class="section input">
 		{#if wide.current}
 			<!-- The clock, before the `❯` on a wide screen (da_3ly03xq7); a phone's is on the root bar's top line. -->
-			<span class="stamp"
-				><span class="clock">{clockSecondsLabel($now).slice(0, 5)}<span class="seconds">{clockSecondsLabel($now).slice(5)}</span></span></span
-			>
+			<span class="stamp"><TimeBubble dated /></span>
 		{/if}
 		<!-- The ACTION strip lives INSIDE this block, so it begins exactly at
 		     the `❯` — vividn, 2026-09-18: "put them still in bottom part like

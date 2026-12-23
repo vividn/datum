@@ -566,13 +566,19 @@ export const text = writable(takeKeptLine());
 // rather than an index, because the pills are rewritten in place (the time
 // cursor) and taken away from anywhere (a ×, a press, another widget).
 
+/** The time cursor's pill, which the clock is (da_utq2we9i, TimeBubble.svelte), so the line leaves it out. */
+export const CLOCK_ID = 'cursor';
+
+/** The argument pills the line holds, in its order. */
+export const lineArgs = (all: Pill[]): Pill[] => argumentsOf(all).filter((p) => p.id !== CLOCK_ID);
+
 /** What is typed after each argument pill, by its id. */
 export const after = writable<Record<string, string>>({});
 
 /** The line's text segments in order: `text`, then what follows each argument pill. */
 export const segments = derived([text, after, pills], ([line, tails, all]) => [
 	line,
-	...argumentsOf(all).map((p) => tails[p.id] ?? '')
+	...lineArgs(all).map((p) => tails[p.id] ?? '')
 ]);
 
 /** What is typed, every segment in order and no pill: what a reader of the line's WORDS reads. */
@@ -595,9 +601,9 @@ export const joinAt = (before: string, next: string): string =>
 
 // A pill taken away gives its text to the segment before it, as deleting one
 // character joins the two runs either side of it.
-let standing = argumentsOf(get(pills)).map((p) => p.id);
+let standing = lineArgs(get(pills)).map((p) => p.id);
 pills.subscribe((all) => {
-	const ids = argumentsOf(all).map((p) => p.id);
+	const ids = lineArgs(all).map((p) => p.id);
 	const tails = { ...get(after) };
 	let joined = false;
 	standing.forEach((id, i) => {
@@ -623,7 +629,7 @@ pills.subscribe((all) => {
  * before it is the line's head, and then the line is the bar as shown.
  */
 export function lineOf(head: string): { line: string; inline: Pill[] } {
-	const args = argumentsOf(get(pills));
+	const args = lineArgs(get(pills));
 	const segs = [head, ...get(segments).slice(1)];
 	const written = segs.map((s) => s.trim() !== '');
 	// A field pill with nothing typed before it heads the line (da-6xpff): every

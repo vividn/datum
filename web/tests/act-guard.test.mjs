@@ -48,10 +48,11 @@ describe('the double outline is the action’s alone', () => {
 
 	// Its sibling mark (da-vteda): a tap that opens a modal wears a `›`, and so
 	// does one that takes the person back to another pane (`data-away`, da-wz84y).
+	// The time pill's ‹ › is a pair, and says it drags (da_utq2we9i).
 	test('a chevron is drawn only on [data-act=open] or [data-away]', () => {
 		const chevrons = files.flatMap((file) =>
 			rules(styleOf(file))
-				.filter((r) => /content:[^;]*›/.test(r.body))
+				.filter((r) => /content:[^;]*›/.test(r.body) && r.selector !== '.time.set::after')
 				.map((r) => ({ f: file.f, ...r }))
 		);
 		assert.ok(chevrons.length >= 1, 'found no chevron rule');

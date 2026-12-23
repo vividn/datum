@@ -957,7 +957,7 @@ describe('a range made in the strip is the page’s one selection', () => {
 
 			const margin = page.locator(`${STRIP} .daystrip-margin`);
 			await margin.locator('.pill.time').waitFor();
-			assert.equal(await page.locator('.prompt-bar .pill.time').count(), 1, 'the bar lost its copy');
+			assert.equal(await page.locator('[data-time-bubble].set').count(), 1, 'the clock is not the pill');
 
 			// BRACKETING the range: the start pill's right edge against the
 			// band's leading edge, the end pill's left edge against the

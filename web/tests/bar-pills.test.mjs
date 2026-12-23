@@ -702,7 +702,7 @@ describe('the mark and the clock, in the root bar', () => {
 						row: box('.prompt-bar .section.input').left,
 						caret: box('.prompt-bar .line > .prompt').left,
 						reads: document.querySelector('.root-bar .stamp').textContent,
-						clipped: ['.root-bar .brand .name', '.root-bar .stamp'].map((s) => document.querySelector(s)).filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className)
+						clipped: ['.root-bar .brand .name', '.root-bar .stamp .clock'].map((s) => document.querySelector(s)).filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className)
 					};
 				});
 				assert.match(got.reads, /^\d\d:\d\d:\d\d$/, `the clock reads ${got.reads}`);

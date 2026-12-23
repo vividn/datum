@@ -393,8 +393,10 @@
 
 	@media (max-width: 720px) {
 		.shell {
-			--clock-room: 10px;
-			--nav-room: 5.8rem;
+			/* The row and the tabs' band give the bubbles their height, not the page (da_utq2we9i). */
+			--clock-room: 13px;
+			--input-height: calc(2.5rem + var(--clock-room));
+			--nav-room: 5.4rem;
 			grid-template: 'top' auto 'pages' minmax(0, 1fr) 'rail' auto / minmax(0, 1fr);
 		}
 	}
@@ -406,7 +408,7 @@
 
 	@media (max-width: 720px) {
 		.shell.keyboard {
-			--nav-room: 0.77rem;
+			--nav-room: 1.1rem;
 		}
 	}
 

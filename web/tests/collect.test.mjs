@@ -66,9 +66,11 @@ const center = (page, selector) =>
 		return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 	});
 
-/** The pills on the input bar, by kind and what each says. */
-const barPills = (page) =>
-	page.locator(BAR_PILLS).evaluateAll((ps) => ps.map((p) => `${[...p.classList].find((c) => c !== 'pill')}:${p.innerText.replace(/[×\s]+$/, '').trim()}`));
+/** The pills on the input bar, by kind and what each says, and the time pill, which the clock is (da_utq2we9i). */
+const barPills = async (page) => [
+	...(await page.locator(BAR_PILLS).evaluateAll((ps) => ps.map((p) => `${[...p.classList].find((c) => c !== 'pill')}:${p.innerText.replace(/[×\s]+$/, '').trim()}`))),
+	...(await page.locator('[data-time-bubble].set').evaluateAll((ts) => (ts.length ? window.datum.bar.pills().filter((p) => p.kind === 'time').map((p) => `time:${p.sections?.map((s) => s.text).join(' ') ?? p.text}`) : [])))
+];
 
 /** The time and duration section (da-us1n1), its buttons, and its pill of `kind` (`time`, `dur`). */
 const WHEN = `${WIDGET} [data-when]`;
@@ -752,7 +754,7 @@ describe('collect', () => {
 				await page.locator(`section[data-title="tail"] tbody tr[data-hid^="${work.hid.slice(0, 5)}"]`).click();
 				// Its own card: the box takes the new hid at once, and draws mood's card until work's is read (da-uznbv).
 				await page.locator(`${ENTRY} [data-card="${work.hid}"] [data-entry-time]`).click();
-				await page.waitForFunction(() => document.querySelector('.prompt-bar .pill.time')?.innerText.includes('14:20:30'));
+				await page.waitForFunction(() => document.querySelector('[data-time-bubble].set')?.innerText.includes('14:20:30'));
 				// da_bmvqth5y: the entry is let go, the time alone kept; a coffee tap logs at once with it.
 				await page.locator(ENTRY).waitFor({ state: 'detached' });
 				assert.deepEqual((await barPills(page)).map((p) => p.split(':')[0]), ['time']);
@@ -771,7 +773,7 @@ describe('collect', () => {
 				await page.locator('.prompt-bar .pill.hid button.remove').first().click({ button: 'right' });
 				await page.waitForFunction(() => window.datum.bar.pills().find((p) => p.kind === 'hid')?.locked);
 				await page.locator(`${ENTRY} [data-entry-time]`).click();
-				await page.locator('.prompt-bar .pill.time').waitFor();
+				await page.locator('[data-time-bubble].set').waitFor();
 				assert.deepEqual((await barPills(page)).map((p) => p.split(':')[0]).sort(), ['hid', 'time']);
 				assert.equal(await page.locator(`${ENTRY} [data-card="${hid}"]`).count(), 1, 'the card still shows');
 			});

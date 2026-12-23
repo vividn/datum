@@ -79,7 +79,8 @@ laid out the same way.
   smaller `--output-font`, and one line more where the page has room,
   da-7xp82) and
   `--input-height` (2.9rem) on the shell. The input is one row — the mark,
-  the clock with seconds at every width, `❯`, the box with its time-cursor
+  the clock with seconds at every width, which is the time pill once a time is chosen (`TimeBubble.svelte`, `CLOCK_ID`,
+  left out of the line, da_utq2we9i), `❯`, the box with its other
   pills, which stand to the RIGHT of the box and never over the `❯`, going
   off the screen's right edge and coming back on the box's own sideways
   scroll (text and pills are ONE strip in one scrollport, `.field` and
