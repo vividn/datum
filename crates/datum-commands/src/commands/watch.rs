@@ -155,9 +155,9 @@ impl<'a> Watched<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
     use datum_core::entry::{Entry, Verb};
     use datum_core::time::DatumTime;
+    use datum_parse::time::utc_now;
     use serde_json::Value as JsonValue;
     use tempfile::TempDir;
 
@@ -176,7 +176,7 @@ mod tests {
         let writer = Db::open(path_str).unwrap();
 
         let v0 = data_version(&reader).unwrap();
-        let utc = Utc::now();
+        let utc = utc_now();
         let dt = DatumTime::from_utc_and_tz(utc, "UTC").unwrap();
         writer
             .insert_entry(&Entry::new(
@@ -202,7 +202,7 @@ mod tests {
         let path = tmp.path().join("watch_self.db");
         let db = Db::open(path.to_str().unwrap()).unwrap();
         let v0 = data_version(&db).unwrap();
-        let utc = Utc::now();
+        let utc = utc_now();
         let dt = DatumTime::from_utc_and_tz(utc, "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "self_write",

@@ -1,6 +1,8 @@
 //! `sync chain purge --data | --all` (da-qzrj9): the chain-wide hard purge,
 //! carried out by each copy as it comes to hold the order.
 
+use datum_parse::time::utc_now;
+
 use super::*;
 
 /// What `copy` holds of data: entries, entry ops with a body, history rows.
@@ -629,7 +631,7 @@ fn a_purge_backup_is_never_written_through_a_link_planted_at_its_name() {
     let elsewhere = tempfile::tempdir().unwrap();
     let existing = elsewhere.path().join("existing");
     std::fs::write(&existing, "not a backup").unwrap();
-    let now = chrono::Utc::now();
+    let now = utc_now();
     let mut planted = Vec::new();
     for s in 0..60 {
         let stamp = (now + chrono::Duration::seconds(s)).format("%Y%m%dT%H%M%SZ");

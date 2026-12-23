@@ -161,7 +161,7 @@ impl Db {
     /// Project the entry log into a [`TrackedField`] list for the `now`
     /// view. A field appears here iff it has at least one live entry or a
     /// declared spec; its `ignored` flag derives from [`Db::state_at`] at
-    /// `at` — pass `Utc::now()` for the live view, or a time-travel anchor
+    /// `at` — pass `utc_now()` for the live view, or a time-travel anchor
     /// (da-n0dr) so scope membership matches the per-field states at that
     /// moment. Per-field color is read from the matching [`FieldSpec`]
     /// when one exists. Ordered alphabetically by field name.
@@ -176,7 +176,7 @@ impl Db {
     /// The one thing absence still decides is MEMBERSHIP (da-n0dr): a
     /// field none of whose rows had happened by `at` did not exist in the
     /// world as of `at`, and is left out of the list rather than
-    /// classified either way. At `at = Utc::now()` — every caller but
+    /// classified either way. At `at = utc_now()` — every caller but
     /// `now`'s time travel — that excludes nothing.
     pub fn get_tracked_fields(&self, at: DateTime<Utc>) -> Result<Vec<TrackedField>> {
         let logged: std::collections::BTreeSet<String> =

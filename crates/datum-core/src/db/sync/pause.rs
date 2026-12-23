@@ -9,9 +9,10 @@ use rusqlite::{params, Connection, OptionalExtension};
 use super::endpoint;
 use crate::db::Db;
 use crate::error::{DatumError, Refusal, Result};
+use crate::time::system_now;
 
 fn now() -> String {
-    Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)
+    system_now().to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
 fn paused(conn: &Connection) -> Result<Option<String>> {
@@ -36,7 +37,7 @@ pub(super) fn refuse_paused(conn: &Connection) -> Result<()> {
 /// Within a day of now.
 fn today(t: Option<&str>) -> bool {
     t.and_then(|t| DateTime::parse_from_rfc3339(t).ok())
-        .is_some_and(|t| Utc::now() - t.with_timezone(&Utc) < chrono::Duration::days(1))
+        .is_some_and(|t| system_now() - t.with_timezone(&Utc) < chrono::Duration::days(1))
 }
 
 impl Db {

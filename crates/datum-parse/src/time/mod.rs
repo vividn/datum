@@ -39,6 +39,8 @@ pub mod time;
 pub mod uncertainty;
 
 pub use self::builder::TimeBuilder;
+#[cfg(feature = "native")]
+pub use self::clock::{system_now, utc_now};
 pub use self::context::{DefaultDirection, TimeCtx};
 pub use self::date::{parse_date, DateArg};
 pub use self::datum_time::DatumTime;

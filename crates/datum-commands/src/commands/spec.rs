@@ -1367,6 +1367,7 @@ fn diff(
 mod tests {
     use super::*;
     use datum_core::db::Db;
+    use datum_parse::time::utc_now;
     use serde_json::json;
 
     #[test]
@@ -1407,7 +1408,7 @@ mod tests {
         assert!(states.contains(&"happy".to_string()) && states.contains(&"sad".to_string()));
         // da-2sr, da-2pbvd: --track on `setup` leaves the field tracked; the
         // spec itself carries no tracked/ignored bits.
-        let mood_tracked = db.get_tracked_fields(chrono::Utc::now()).unwrap();
+        let mood_tracked = db.get_tracked_fields(utc_now()).unwrap();
         let mood_row = mood_tracked.iter().find(|f| f.field == "mood").unwrap();
         assert!(!mood_row.ignored);
 

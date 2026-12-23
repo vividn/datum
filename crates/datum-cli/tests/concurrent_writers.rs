@@ -7,6 +7,7 @@
 //! another connection committed in between — so every write transaction
 //! opens IMMEDIATE (`db::write`, da-8i7f0).
 
+use datum_parse::time::utc_now;
 use rusqlite::Connection;
 
 const PROCS: usize = 4;
@@ -115,7 +116,7 @@ fn a_write_beside_a_large_sync_apply_waits_a_chunk() {
     // in one transaction on a debug build. A minute apart, so no two share
     // a slug and every entry is an op.
     let a = Db::open_in_memory().unwrap();
-    let base = chrono::Utc::now() - chrono::Duration::days(30);
+    let base = utc_now() - chrono::Duration::days(30);
     let entries: Vec<Entry> = (0..OPS)
         .map(|i| {
             let at = DatumTime {

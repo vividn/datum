@@ -429,6 +429,7 @@ mod tests {
     use super::*;
     use crate::time::date::DateArg;
     use crate::time::time::TimeArg;
+    use crate::time::utc_now;
     use chrono::{FixedOffset, NaiveDate, NaiveTime};
 
     /// The ISO form a date-only entry lands on `DatumTime::uncertainty`.
@@ -444,7 +445,7 @@ mod tests {
     #[test]
     fn a_nameless_zone_keeps_its_offset_and_claims_no_name() {
         let zone = Zone::Fixed(FixedOffset::east_opt(2 * 3600).unwrap());
-        let dt = TimeBuilder::now().build_at(Utc::now(), zone, None);
+        let dt = TimeBuilder::now().build_at(utc_now(), zone, None);
         assert_eq!(dt.timezone, None);
         assert_eq!(dt.offset_minutes, 120);
     }
@@ -808,7 +809,7 @@ mod tests {
                 iso_instant_override: Some(DateTime::parse_from_rfc3339(t).unwrap()),
                 ..TimeBuilder::default()
             }
-            .build_at(Utc::now(), berlin(), Some("Europe/Berlin".into()))
+            .build_at(utc_now(), berlin(), Some("Europe/Berlin".into()))
         };
         let got = |t: &str| {
             let d = at(t);
@@ -839,7 +840,7 @@ mod tests {
             ..TimeBuilder::default()
         }
         .build_at(
-            Utc::now(),
+            utc_now(),
             Zone::named("Europe/London").unwrap(),
             Some("Europe/London".into()),
         );

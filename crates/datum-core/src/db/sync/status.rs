@@ -5,7 +5,6 @@
 
 use std::collections::BTreeMap;
 
-use chrono::Utc;
 use rusqlite::{params, OptionalExtension};
 
 use super::chain::{Chain, Filter, Member, Role};
@@ -13,6 +12,7 @@ use super::{belongs_to, clock_ahead, filtered_lines, now_ms, row, row_to_entry, 
 use crate::db::Db;
 use crate::error::{DatumError, Result};
 use crate::migrations::CURRENT_SCHEMA_VERSION;
+use crate::time::system_now;
 
 /// One member, as `sync status` reports it.
 #[derive(Debug, Clone)]
@@ -158,7 +158,7 @@ impl Db {
         if unhex::<32>(endpoint).is_none() {
             return Err(DatumError::Other(format!("not an endpoint id: {endpoint}")));
         }
-        let now = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let now = system_now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         let vector = vector.map(serde_json::to_string).transpose()?;
         // A failure the row already says writes nothing (da-u1ul1): a peer
         // that is down is dialed again and again, failing alike each time,

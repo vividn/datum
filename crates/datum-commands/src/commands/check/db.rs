@@ -10,6 +10,7 @@
 use chrono::{DateTime, Utc};
 use datum_core::db::Db;
 use datum_core::visible::visible;
+use datum_parse::time::system_now;
 use serde::{Deserialize, Serialize};
 
 use super::{Domain, Issue, Severity};
@@ -33,7 +34,7 @@ pub fn check_db(db: &Db, whole: bool) -> Checked {
         "PRAGMA quick_check"
     };
     let checked = Checked {
-        at: Utc::now(),
+        at: system_now(),
         said: pragma_check(db, pragma),
     };
     let kept = match db.read_only() {

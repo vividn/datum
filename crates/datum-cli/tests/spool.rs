@@ -12,6 +12,7 @@ use std::process::Output;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
+use datum_parse::time::utc_now;
 use rusqlite::Connection;
 use serde_json::Value;
 use tempfile::TempDir;
@@ -174,12 +175,12 @@ fn at(s: &str) -> DateTime<Utc> {
 fn logs_under_a_held_lock_are_queued_and_land_at_the_time_they_ran() {
     let env = Env::new();
     assert!(env.run(&["occur", "coffee"]).status.success());
-    let before = Utc::now();
+    let before = utc_now();
     let holder = env.hold();
     env.queued(&["occur", "tea"]);
     env.queued(&["start", "work"]);
     env.queued(&["end", "work"]);
-    let ran = Utc::now();
+    let ran = utc_now();
     assert_eq!(env.rows().len(), 1, "nothing lands while the lock is held");
     let spooled = std::fs::read(env.spool()).unwrap();
     std::thread::sleep(Duration::from_millis(50));
@@ -490,7 +491,7 @@ fn a_question_about_last_lands_on_the_entry_the_person_saw() {
         .unwrap()
         .execute(
             "UPDATE last_docs SET time = ?1",
-            [(Utc::now() - chrono::Duration::hours(1)).to_rfc3339()],
+            [(utc_now() - chrono::Duration::hours(1)).to_rfc3339()],
         )
         .unwrap();
 

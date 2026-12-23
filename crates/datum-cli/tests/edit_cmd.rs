@@ -1,8 +1,9 @@
 //! `datum edit` with no id edits `_LAST` (da-llcb7), and a stale `_LAST`
 //! asks first, as `update` does.
 
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use datum_core::db::Db;
+use datum_parse::time::utc_now;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Output, Stdio};
@@ -390,7 +391,7 @@ fn a_stale_last_asks_first_and_a_no_opens_nothing() {
         .conn()
         .execute(
             "UPDATE last_docs SET time = ?1",
-            [(Utc::now() - Duration::minutes(16)).to_rfc3339()],
+            [(utc_now() - Duration::minutes(16)).to_rfc3339()],
         )
         .unwrap();
 

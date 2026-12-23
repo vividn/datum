@@ -15,6 +15,7 @@ use datum_core::field_spec::{verb_from_log, FieldSpec, PresentationSpec};
 use datum_core::shape::{is_finished_state, is_hidden_state, is_status_state};
 use datum_core::timezone_field::{state_zone, TIMEZONE_FIELD};
 use datum_core::visible::visible;
+use datum_parse::time::utc_now;
 use serde_json::{json, Value as JsonValue};
 
 use crate::args::{DbAliasResolver, FieldsArgs, ShowFlag};
@@ -30,10 +31,10 @@ pub fn fields(args: FieldsArgs, db: &Db) -> Result<()> {
         compute_named_fields(db, &args.fields)?
     };
     if args.by_frecency {
-        by_frecency(&mut listing, &db.field_frecency(chrono::Utc::now())?);
+        by_frecency(&mut listing, &db.field_frecency(utc_now())?);
     }
     if args.by_recency {
-        by_recency(&mut listing, &db.field_recency(chrono::Utc::now())?);
+        by_recency(&mut listing, &db.field_recency(utc_now())?);
     }
     if args.show == ShowFlag::None {
         return Ok(());
@@ -237,7 +238,7 @@ fn listing(db: &Db, by_field: &BTreeMap<String, Vec<JsonValue>>) -> Result<JsonV
     let names: Vec<&str> = by_field.keys().map(String::as_str).collect();
     let specs = db.load_registry_for(&names)?.fields;
     let positions = field_positions(db, &specs, &names)?;
-    let latest = db.batch_state_at(&names, chrono::Utc::now())?;
+    let latest = db.batch_state_at(&names, utc_now())?;
     Ok(JsonValue::Array(
         by_field
             .iter()
@@ -490,7 +491,7 @@ mod tests {
     #[test]
     fn sort_by_frecency_counts_uses_and_halves_per_week() {
         let db = fresh_db();
-        let now = chrono::Utc::now();
+        let now = utc_now();
         let used = |field: &str, days: &[i64]| {
             for (i, d) in days.iter().enumerate() {
                 let at = now - chrono::Duration::days(*d) - chrono::Duration::minutes(i as i64);
@@ -527,7 +528,7 @@ mod tests {
     fn sort_by_recency_puts_the_last_used_first() {
         let db = fresh_db();
         // A whole millisecond: `last_used` says no finer.
-        let now = DateTime::from_timestamp_millis(Utc::now().timestamp_millis()).unwrap();
+        let now = DateTime::from_timestamp_millis(utc_now().timestamp_millis()).unwrap();
         let used = |field: &str, minutes: &[i64]| {
             for m in minutes {
                 let at = now - chrono::Duration::minutes(*m);

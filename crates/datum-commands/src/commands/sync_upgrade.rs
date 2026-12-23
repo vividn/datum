@@ -16,10 +16,10 @@
 //!   `datum install` did not set up (a checkout's build) says so instead.
 
 use anyhow::{ensure, Result};
-use chrono::Utc;
 use datum_core::db::chain::{self, at_least, held_at, past_pin, Chain};
 use datum_core::db::Db;
 use datum_core::migrations::said_build;
+use datum_parse::time::system_now;
 use serde_json::{json, Value};
 
 /// `datum sync pin <VERSION>`, or with none `unpin`.
@@ -32,7 +32,7 @@ pub fn pin(db: &Db, version: Option<String>, admin_key: Option<&str>) -> Result<
     }
     let record = json!({
         "type": "pin", "chain": chain.id, "version": version.as_deref().unwrap_or(""),
-        "created": Utc::now().to_rfc3339(),
+        "created": system_now().to_rfc3339(),
     });
     // In a locked chain an admin signs it, or `sign` refuses: the fold takes
     // a pin from no one else.
@@ -217,7 +217,7 @@ mod net {
         ensure!(chain.exists(), super::super::sync::NO_CHAIN);
         let record = json!({
             "type": "upgrade", "chain": chain.id, "datum": datum,
-            "created": Utc::now().to_rfc3339(),
+            "created": system_now().to_rfc3339(),
         });
         db.sync_chain_write(record, true)?;
         let pin = chain.pin.as_ref().and_then(|p| p.version.as_deref());
@@ -306,12 +306,12 @@ mod net {
         let recent = v["at"]
             .as_str()
             .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
-            .is_some_and(|t| Utc::now().signed_duration_since(t) < chrono::Duration::hours(1));
+            .is_some_and(|t| system_now().signed_duration_since(t) < chrono::Duration::hours(1));
         v["key"] == key && (v["ok"] == true || recent)
     }
 
     fn try_as(db: &Db, key: &str, ok: bool) -> Result<()> {
-        let v = json!({"key": key, "ok": ok, "at": Utc::now().to_rfc3339()}).to_string();
+        let v = json!({"key": key, "ok": ok, "at": system_now().to_rfc3339()}).to_string();
         db.conn().execute(
             "INSERT INTO _meta (key, value) VALUES ('upgrade_tried', ?1)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -423,10 +423,10 @@ mod net {
             return Ok(ok.then_some(upgraded));
         }
         std::thread::spawn(move || {
-            eprintln!("{} {why}: upgrading", Utc::now().to_rfc3339());
+            eprintln!("{} {why}: upgrading", system_now().to_rfc3339());
             let (ok, e) = run();
             if let Some(e) = e {
-                eprintln!("{} {}", Utc::now().to_rfc3339(), failed(e));
+                eprintln!("{} {}", system_now().to_rfc3339(), failed(e));
             }
             // Unrecorded, the reason is tried again at the next look.
             if let Err(e) = Db::open(&path)

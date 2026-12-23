@@ -29,3 +29,9 @@ regex-lite = { workspace = true }
 roxmltree = "0.21"
 serde_json = { workspace = true }
 sha2 = { workspace = true }
+
+# `tests/approvals.rs` reads `Utc::now`, and only a commit vividn signs may change
+# it (.forgejo/workflows/approvals.yml), so clippy.toml's methods go unchecked in
+# this crate, which is tests alone (da_e1mj03mz).
+[lints.clippy]
+disallowed_methods = "allow"

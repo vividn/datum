@@ -16,6 +16,7 @@ use datum_commands::commands::fields::compute_fields;
 use datum_commands::commands::info::tracked_ignored_counts;
 use datum_core::db::{Db, NowFilter};
 use datum_core::test_util::fresh_db;
+use datum_parse::time::utc_now;
 
 /// `datum fields --json`'s `ignored` for `field`.
 fn fields_json_ignored(db: &Db, field: &str) -> bool {
@@ -102,7 +103,7 @@ fn a_timeless_field_written_after_the_anchor_is_not_in_the_snapshot() {
     let db = fresh_db();
     run_cli(&["add", "idea", "-T"], &db).unwrap();
 
-    let anchor = chrono::Utc::now() - chrono::Duration::hours(2);
+    let anchor = utc_now() - chrono::Duration::hours(2);
     let past = db.get_tracked_fields(anchor).unwrap();
     let names: Vec<&str> = past.iter().map(|f| f.field.as_str()).collect();
     assert!(
@@ -110,6 +111,6 @@ fn a_timeless_field_written_after_the_anchor_is_not_in_the_snapshot() {
         "idea had not been written at the anchor: {names:?}"
     );
     // And it is there at wall-clock now, tracked.
-    let now = db.get_tracked_fields(chrono::Utc::now()).unwrap();
+    let now = db.get_tracked_fields(utc_now()).unwrap();
     assert!(now.iter().any(|f| f.field == "idea" && !f.ignored));
 }

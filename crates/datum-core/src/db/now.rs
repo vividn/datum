@@ -12,6 +12,7 @@ use serde_json::Value as JsonValue;
 use crate::entry::Entry;
 use crate::error::Result;
 use crate::state::{resolve_effective, Effective, StateRow, RESUME_LOOKBACK};
+use crate::time::utc_now;
 
 use super::Db;
 use crate::shape::is_inactive_state;
@@ -106,7 +107,7 @@ impl Db {
         // da-n0dr: the same anchor scopes the field list, so tracked/
         // ignored classification matches the per-field states at `now`
         // rather than mixing epochs with wall-clock membership.
-        let now = filter.snapshot_time.unwrap_or_else(Utc::now);
+        let now = filter.snapshot_time.unwrap_or_else(utc_now);
         let mut tracked = self.get_tracked_fields(now)?;
         if !filter.fields.is_empty() {
             tracked.retain(|tf| filter.fields.contains(&tf.field));

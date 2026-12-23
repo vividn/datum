@@ -7,6 +7,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Output, Stdio};
 
 use data_encoding::BASE64URL_NOPAD;
+use datum_parse::time::utc_now;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
@@ -323,7 +324,7 @@ fn forged(copy: &Copy, to: &Copy, record: serde_json::Value) -> String {
 
 /// `op` signed by `copy` as its next op `to` would take, made now.
 fn signed_as(copy: &Copy, to: &Copy, op: serde_json::Value) -> String {
-    signed_at(copy, to, op, chrono::Utc::now())
+    signed_at(copy, to, op, utc_now())
 }
 
 /// `op` signed by `copy` as its next op `to` would take, its clock saying

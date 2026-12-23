@@ -11,6 +11,7 @@ use datum_core::db::Db;
 use datum_core::entry::Entry;
 use datum_core::ids::{resolve_quickid_single, Slug};
 use datum_core::test_util::{entry_builder, fresh_db};
+use datum_parse::time::utc_now;
 use serde_json::json;
 
 fn get(db: &Db, id: &str) -> Entry {
@@ -65,7 +66,7 @@ fn a_parallel_state_holding_it_matches() {
     let (run, _) = run_then_lift(&db);
     let both = entry_builder("body")
         .state(json!(["run", "stretch"]))
-        .time_start_utc(chrono::Utc::now() + chrono::Duration::days(1))
+        .time_start_utc(utc_now() + chrono::Duration::days(1))
         .insert(&db);
     // A day ahead, so `_+1`; `_` is still the run (da-xxmhn).
     assert_eq!(get(&db, "body:run:_+1").hid, both.hid);

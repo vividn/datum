@@ -9,6 +9,8 @@ default = ["native"]
 # iana-time-zone). Disable for wasm32-unknown-unknown builds:
 # `cargo build --target wasm32-unknown-unknown -p datum-parse --no-default-features`
 native = ["dep:iana-time-zone"]
+# `clock::pin_system`, for tests.
+test-util = ["native"]
 
 [dependencies]
 chrono = { workspace = true }

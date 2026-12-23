@@ -8,6 +8,7 @@ use super::support::has_column;
 use super::*;
 use crate::db::Db;
 use crate::error::DatumError;
+use crate::time::utc_now;
 
 #[test]
 fn fresh_db_stamps_current_schema_version() {
@@ -1169,7 +1170,7 @@ fn a_link_planted_at_the_snapshot_name_is_never_written_through() {
     let elsewhere = tempfile::tempdir().unwrap();
     let path = dir.path().join("datum.db");
     legacy_file_db(&path, 30);
-    let now = chrono::Utc::now();
+    let now = utc_now();
     let mut planted = Vec::new();
     for s in 0..30 {
         let stamp = (now + chrono::Duration::seconds(s)).format("%Y%m%dT%H%M%SZ");

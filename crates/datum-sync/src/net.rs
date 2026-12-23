@@ -24,10 +24,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, SecondsFormat};
 use datum_core::db::peers::Peer;
 use datum_core::db::{chain, Db, PendingJoin};
 use datum_core::error::{DatumError, Refusal as CoreRefusal};
+use datum_parse::time::system_now;
 use datum_sync_wire::{
     accept, answered, dial, failure, gave_way, join_kept, may_redeem, redeem, refused_applying,
     retries, serve, unix_now, About, Applied, Ask, Asked, Diffed, Digest, Endpoint, EndpointAddr,
@@ -38,7 +39,7 @@ use iroh::{SecretKey, Watcher};
 use tokio::time::Instant;
 
 fn now() -> String {
-    Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)
+    system_now().to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
 fn short(id: &str) -> &str {

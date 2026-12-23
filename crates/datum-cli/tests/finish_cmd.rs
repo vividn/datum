@@ -4,12 +4,12 @@
 
 use crate::common;
 
-use chrono::Utc;
 use common::run_cli;
 use datum_commands::commands::fields::compute_fields;
 use datum_core::db::Db;
 use datum_core::shape::FINISHED_STATE_VALUE;
 use datum_core::test_util::fresh_db;
+use datum_parse::time::utc_now;
 use serde_json::json;
 
 /// The hid of `field`'s FINISHED row.
@@ -147,7 +147,7 @@ fn a_finished_field_is_hidden_as_an_ignored_one() {
         )
     );
     // `now` drops it and `now -A` lists it, by the same flag.
-    let tracked = db.get_tracked_fields(Utc::now()).unwrap();
+    let tracked = db.get_tracked_fields(utc_now()).unwrap();
     assert!(tracked.iter().any(|f| f.field == "exp" && f.ignored));
 }
 

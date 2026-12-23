@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use datum_core::db::Db;
+use datum_parse::time::system_now;
 use datum_parse::time::{format_human_duration, DurationPrecision};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -125,7 +126,7 @@ pub fn plan(latest: u64, cap: Option<u32>) -> Vec<(u32, u64)> {
 }
 
 pub fn cmd_backup_rotation(args: BackupRotationArgs, cli_db: Option<&str>, db: &Db) -> Result<()> {
-    let now = Utc::now();
+    let now = system_now();
     let mut failed = Vec::new();
     let (doc, text) = match &args.action {
         RotationAction::To(to) => {

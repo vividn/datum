@@ -7,17 +7,18 @@
 
 use crate::common;
 
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use common::run_cli;
 use datum_cli::args::IdsArgs;
 use datum_commands::commands::ids::compute_ids;
 use datum_core::test_util::{entry_builder, fresh_db};
+use datum_parse::time::utc_now;
 use serde_json::json;
 
 #[test]
 fn ids_default_is_newest_first() {
     let db = fresh_db();
-    let now = Utc::now();
+    let now = utc_now();
     let old = entry_builder("coffee")
         .state(json!("old"))
         .time_start_utc(now - Duration::hours(2))
@@ -38,7 +39,7 @@ fn ids_default_is_newest_first() {
 #[test]
 fn ids_oldest_first_flips_order() {
     let db = fresh_db();
-    let now = Utc::now();
+    let now = utc_now();
     let a = entry_builder("coffee")
         .state(json!(1))
         .time_start_utc(now - Duration::hours(2))
@@ -62,7 +63,7 @@ fn ids_oldest_first_flips_order() {
 #[test]
 fn ids_limit_caps_the_output() {
     let db = fresh_db();
-    let now = Utc::now();
+    let now = utc_now();
     for i in 0..5 {
         entry_builder("coffee")
             .state(json!(i))
@@ -119,7 +120,7 @@ fn ids_slug_prints_slugs_instead_of_hids() {
 #[test]
 fn ids_since_bounds_the_window() {
     let db = fresh_db();
-    let now = Utc::now();
+    let now = utc_now();
     entry_builder("coffee")
         .state(json!("old"))
         .time_start_utc(now - Duration::days(30))
@@ -143,7 +144,7 @@ fn ids_since_bounds_the_window() {
 #[test]
 fn ids_oldest_first_with_slug_and_limit_combine() {
     let db = fresh_db();
-    let now = Utc::now();
+    let now = utc_now();
     let a = entry_builder("coffee")
         .state(json!(1))
         .time_start_utc(now - Duration::hours(3))

@@ -35,6 +35,7 @@ use datum_core::dur::Dur;
 use datum_core::entry::Verb;
 use datum_core::visible::visible;
 use datum_core::{entry::Entry, field_spec::SpecRegistry, time::DatumTime};
+use datum_parse::time::utc_now;
 use datum_parse::time::{format_human_duration, DurationPrecision};
 use serde_json::Value as JsonValue;
 use std::borrow::Cow;
@@ -1991,7 +1992,7 @@ pub fn render_snapshot(
     cols: Option<usize>,
 ) -> String {
     use std::fmt::Write;
-    let now = chrono::Utc::now();
+    let now = utc_now();
     let now_dt = DatumTime::now();
 
     let mut active: Vec<NowRow> = Vec::new();

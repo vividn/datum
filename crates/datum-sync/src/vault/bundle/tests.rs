@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use datum_core::db::chain::{self, ALL};
 use datum_core::entry::{Entry, Verb};
 use datum_core::migrations::said_version;
+use datum_parse::time::system_now;
 
 use super::super::channel::Names;
 use super::super::{LocalStore, VaultStore};
@@ -1030,7 +1031,7 @@ fn a_key_in_the_folder_dated_past_the_clock_pauses_nothing() {
         // One of `a`'s records, as `m`'s, later than any `a` holds.
         let (_, line) = a.vault_key_lines().unwrap().remove(0);
         let mut op: Value = serde_json::from_str(&line).unwrap();
-        let now = chrono::Utc::now() + chrono::Duration::seconds(1);
+        let now = system_now() + chrono::Duration::seconds(1);
         let at = now.format("%Y-%m-%dT%H:%M:%S%.3fZ/0000").to_string();
         let hlc = if hlc.is_empty() { at } else { hlc.to_string() };
         (op["endpoint"], op["seq"], op["hlc"]) = (m.clone().into(), 1.into(), hlc.into());
@@ -1672,7 +1673,7 @@ fn expiry_revoke_after_push(window: chrono::Duration) -> bool {
     for m in [&a, &b] {
         channel::exchange(m, &store, NAMES).unwrap();
     }
-    let expires = chrono::Utc::now() + window;
+    let expires = system_now() + window;
     let standing = json!({
         "type": "standing", "chain": "c1", "device": device(21), "caps": coffee(),
         "label": "agent", "expires": expires.to_rfc3339(),
@@ -1686,7 +1687,7 @@ fn expiry_revoke_after_push(window: chrono::Duration) -> bool {
     on(d21, || v.pull(&x)).unwrap();
     log(&x, "coffee");
     on(d21, || v.push(&x)).unwrap();
-    let Ok(left) = (expires - chrono::Utc::now()).to_std() else {
+    let Ok(left) = (expires - system_now()).to_std() else {
         return false;
     };
     std::thread::sleep(left);

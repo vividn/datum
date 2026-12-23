@@ -414,6 +414,25 @@ pub fn freeze_time(s: &str) -> TimeGuard {
     set_time(s)
 }
 
+/// Pin the machine's time too, `clock::system_now`, which [`freeze_time`]
+/// leaves running as `script --now` does: for a sync's or a vault's stamps.
+pub fn freeze_system_time(s: &str) -> SystemTimeGuard {
+    clock::pin_system(Some(parse_test_time(s).utc));
+    SystemTimeGuard { _private: () }
+}
+
+/// RAII guard returned by [`freeze_system_time`].
+#[must_use = "dropping it immediately lets the machine's time go"]
+pub struct SystemTimeGuard {
+    _private: (),
+}
+
+impl Drop for SystemTimeGuard {
+    fn drop(&mut self) {
+        clock::pin_system(None);
+    }
+}
+
 /// Step the current mock clock forward (or backward, with a leading `-`).
 /// The string is parsed via the CLI's duration parser, plus an
 /// optional leading `+`/`-` for sign.

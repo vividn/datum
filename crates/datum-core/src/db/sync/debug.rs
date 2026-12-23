@@ -22,6 +22,7 @@ use crate::db::Db;
 use crate::entry::{Entry, Verb};
 use crate::error::{DatumError, Result};
 use crate::history::ChangeKind;
+use crate::time::utc_now;
 use crate::time::DatumTime;
 
 /// The `_meta` key holding this copy's debug device's secret key.
@@ -224,7 +225,7 @@ impl Db {
 fn edited(base: &Entry, state: &str) -> Entry {
     let mut e = base.clone();
     e.state = Some(json!(state));
-    e.modify_time = chrono::Utc::now();
+    e.modify_time = utc_now();
     e.content_hash = e.expected_content_hash();
     e
 }

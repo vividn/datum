@@ -2,6 +2,8 @@
 //! its chain comes back at this datum's version by rebuild and replay, never
 //! by a down migration.
 
+use datum_parse::time::utc_now;
+
 use super::*;
 
 /// Two copies, one migrated past the other by hand as a newer datum would.
@@ -235,7 +237,7 @@ fn a_link_planted_at_the_reentered_backup_name_is_never_written_through() {
     super::purge::migrate_under(&b);
     let schema = b.query("SELECT value FROM _meta WHERE key = 'schema_version'");
     let elsewhere = tempfile::tempdir().unwrap();
-    let now = chrono::Utc::now();
+    let now = utc_now();
     let mut links = Vec::new();
     for s in 0..60 {
         let stamp = (now + chrono::Duration::seconds(s)).format("%Y%m%dT%H%M%SZ");

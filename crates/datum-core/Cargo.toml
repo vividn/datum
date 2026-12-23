@@ -6,7 +6,7 @@ edition.workspace = true
 [features]
 # Enables shared test fixtures (entry/spec/alias builders, fresh_db(),
 # assertion macros) for use by integration tests in sibling crates.
-test-util = []
+test-util = ["datum-parse/test-util"]
 
 [dev-dependencies]
 tempfile = "3"

@@ -13,6 +13,7 @@ use datum_core::db::{Db, ListParams, TimeMetric};
 use datum_core::entry::{Entry, Verb};
 use datum_core::test_util::fresh_db;
 use datum_core::time::DatumTime;
+use datum_parse::time::utc_now;
 use serde_json::json;
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
@@ -672,7 +673,7 @@ fn t12_t_now_excludes_future() {
     let _past = insert(&db, "sleep", Verb::Point, -60);
     // Use wall-clock-relative time so the row is genuinely in the future at
     // test-run time, independent of the anchor.
-    let future_utc = Utc::now() + Duration::days(365);
+    let future_utc = utc_now() + Duration::days(365);
     let future_entry = Entry::new(
         "sleep",
         Verb::Point,
@@ -692,7 +693,7 @@ fn t12_t_now_excludes_future() {
     let got = db
         .list_entries(&ListParams {
             metric: TimeMetric::Hybrid,
-            end_utc: Some(Utc::now()),
+            end_utc: Some(utc_now()),
             ..Default::default()
         })
         .unwrap();

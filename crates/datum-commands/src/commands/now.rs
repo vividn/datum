@@ -4,6 +4,7 @@ use anyhow::Result;
 use chrono::Utc;
 use datum_core::db::{Db, NowFilter};
 use datum_core::time::DatumTime;
+use datum_parse::time::utc_now;
 
 use crate::args::{NowArgs, ShowFlag};
 use crate::render::{render_pending_integrity_warning, render_snapshot};
@@ -92,7 +93,7 @@ fn now_once(args: &NowArgs, db: &Db) -> Result<()> {
         // Discriminate "nothing tracked at all" and "everything ignored"
         // — the onboarding hints — from "tracked but holding no state"
         // (an occur field, da-k1q9o), which is `render_snapshot`'s sentinel.
-        let tracked = db.get_tracked_fields(chrono::Utc::now())?;
+        let tracked = db.get_tracked_fields(utc_now())?;
         if tracked.is_empty() {
             println!("No tracked fields. Use `datum track <field>` or log with `moment`/`on`.");
             return Ok(());
@@ -190,7 +191,7 @@ fn print_now_band(
 
     const NOW_WIDTH_MINUTES: f64 = 5.0;
 
-    let now = Utc::now();
+    let now = utc_now();
     let (pivot, history, after) = match at {
         Some(t) => (t, context / 2.0, context / 2.0),
         None => (now, context, 0.0),

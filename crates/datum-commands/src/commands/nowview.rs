@@ -872,6 +872,7 @@ mod tests {
     use crate::commands::field_visuals::{stub_entry, stub_regions};
     use datum_core::action::Action;
     use datum_core::entry::Verb;
+    use datum_parse::time::utc_now;
 
     /// da-5flt: the time flags resolve at every render, so each `--watch`
     /// redraw (`compute_now` again) centres `-q` on the clock of THAT redraw.
@@ -1010,7 +1011,7 @@ mod tests {
 
     /// da-jy9r: the clock is 24-hour `HH:MM` — two digits, a colon, two
     /// digits — at an hour below 10 as well as above. The readings are pinned,
-    /// not `Utc::now()`, so a suite that runs at 02:57 sees what one that runs
+    /// not `utc_now()`, so a suite that runs at 02:57 sees what one that runs
     /// at 14:04 sees.
     #[test]
     fn format_local_hh_mm_pads_both_halves() {
@@ -1038,7 +1039,6 @@ mod tests {
     /// shape build path used by the SVG render.
     #[test]
     fn render_nowview_false_drops_field_from_dayview_fields() {
-        use chrono::Utc;
         use datum_core::entry::{Entry, Verb};
         use datum_core::field_spec::{FieldSpec, Render};
         use datum_core::time::DatumTime;
@@ -1054,7 +1054,7 @@ mod tests {
         db.save_field_spec(&FieldSpec::new("visible", Action::Occur))
             .unwrap();
 
-        let now = Utc::now();
+        let now = utc_now();
         let dt = DatumTime::from_utc_and_tz(now, "UTC").unwrap();
         for f in ["muted", "visible"] {
             db.insert_entry(&Entry::new(
@@ -1084,7 +1084,6 @@ mod tests {
     /// than the layout's old "even-divide" fallback.
     #[test]
     fn build_dayview_fields_resolves_spec_positions() {
-        use chrono::Utc;
         use datum_core::entry::{Entry, Verb};
         use datum_core::field_spec::FieldSpec;
         use datum_core::time::DatumTime;
@@ -1096,7 +1095,7 @@ mod tests {
         spec.presentation.z_index = Some(0.7);
         db.save_field_spec(&spec).unwrap();
 
-        let now = Utc::now();
+        let now = utc_now();
         let dt = DatumTime::from_utc_and_tz(now - chrono::Duration::minutes(15), "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "focus",
@@ -1121,7 +1120,6 @@ mod tests {
     /// wired up.
     #[test]
     fn build_dayview_fields_applies_spec_colors() {
-        use chrono::Utc;
         use datum_core::entry::{Entry, Verb};
         use datum_core::field_spec::FieldSpec;
         use datum_core::time::DatumTime;
@@ -1131,7 +1129,7 @@ mod tests {
         spec.color = Some("#643200".into());
         db.save_field_spec(&spec).unwrap();
 
-        let now = Utc::now();
+        let now = utc_now();
         let dt = DatumTime::from_utc_and_tz(now - chrono::Duration::minutes(10), "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "caffeine",
@@ -1154,7 +1152,6 @@ mod tests {
     /// builder too (used by `datum now`'s band).
     #[test]
     fn render_all_false_drops_field_from_terminal_fields() {
-        use chrono::Utc;
         use datum_core::entry::{Entry, Verb};
         use datum_core::field_spec::{FieldSpec, Render};
         use datum_core::time::DatumTime;
@@ -1164,7 +1161,7 @@ mod tests {
         spec.presentation.render = Some(Render::All(false));
         db.save_field_spec(&spec).unwrap();
 
-        let now = Utc::now();
+        let now = utc_now();
         let dt = DatumTime::from_utc_and_tz(now, "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "background_telemetry",
@@ -1319,7 +1316,7 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         db.set_state_color("mood", "happy", "#112233").unwrap();
 
-        let now = Utc::now();
+        let now = utc_now();
         let old = DatumTime::from_utc_and_tz(now - chrono::Duration::hours(10), "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "mood",
@@ -1358,7 +1355,7 @@ mod tests {
         use datum_core::time::DatumTime;
 
         let db = Db::open_in_memory().unwrap();
-        let now = Utc::now();
+        let now = utc_now();
         let old = DatumTime::from_utc_and_tz(now - chrono::Duration::hours(10), "UTC").unwrap();
         let recent_utc = now - chrono::Duration::minutes(2);
         let recent = DatumTime::from_utc_and_tz(recent_utc, "UTC").unwrap();
@@ -1392,7 +1389,7 @@ mod tests {
         use datum_core::time::DatumTime;
 
         let db = Db::open_in_memory().unwrap();
-        let now = Utc::now();
+        let now = utc_now();
         let old = DatumTime::from_utc_and_tz(now - chrono::Duration::hours(10), "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "mood",
@@ -1432,7 +1429,7 @@ mod tests {
         use datum_core::time::DatumTime;
 
         let db = Db::open_in_memory().unwrap();
-        let now = Utc::now();
+        let now = utc_now();
         let old = DatumTime::from_utc_and_tz(now - chrono::Duration::hours(10), "UTC").unwrap();
         db.insert_entry(&Entry::new(
             "screen",
@@ -1463,7 +1460,7 @@ mod tests {
         let mut spec = FieldSpec::new("coffee", Action::Occur);
         spec.color = Some("#8d5524".into());
         db.save_field_spec(&spec).unwrap();
-        let now = chrono::Utc::now();
+        let now = utc_now();
         let occur = datum_core::time::DatumTime::from_utc_and_tz(
             now - chrono::Duration::minutes(25),
             "UTC",
@@ -1510,7 +1507,7 @@ mod tests {
         use datum_layout::nowview_terminal::{render_nowview_terminal, TerminalConfig};
 
         let db = Db::open_in_memory().unwrap();
-        let now = chrono::Utc::now();
+        let now = utc_now();
         let occur = datum_core::time::DatumTime::from_utc_and_tz(now, "UTC").unwrap();
         let mut e = datum_core::entry::Entry::new(
             "posture",

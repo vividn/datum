@@ -94,7 +94,7 @@ fn parse_bound(s: &str, edge: Edge) -> Result<DateTime<Utc>> {
     if !s.starts_with(['+', '-']) {
         if let Ok(dur) = parse_duration(s) {
             // Through `DatumTime::now`, like every other clock read in the
-            // codebase — `Utc::now()` would ignore an installed clock and
+            // codebase — `utc_now()` would ignore an installed clock and
             // make `--since 1h` disagree with `-t -60` under a test clock.
             return Ok(DatumTime::now().utc - dur);
         }
@@ -137,6 +137,7 @@ fn day_edge(date: NaiveDate, edge: Edge) -> Result<DateTime<Utc>> {
 mod tests {
     use super::*;
     use chrono::Duration;
+    use datum_parse::time::utc_now;
 
     /// Assert `actual` is within a second of `expected` — the bounds that
     /// resolve against "now" are re-read from the clock inside the parser.
@@ -163,7 +164,7 @@ mod tests {
             ("1:30", Duration::minutes(90)),
             ("5", Duration::minutes(5)),
         ] {
-            near(parse_since(input).unwrap(), Utc::now() - dur);
+            near(parse_since(input).unwrap(), utc_now() - dur);
         }
     }
 
@@ -229,7 +230,7 @@ mod tests {
 
     #[test]
     fn now_resolves_to_the_current_instant() {
-        near(parse_since("now").unwrap(), Utc::now());
+        near(parse_since("now").unwrap(), utc_now());
     }
 
     #[test]
@@ -239,9 +240,9 @@ mod tests {
         // so the sign doesn't get inverted by the "N ago" reading.
         near(
             parse_since("-30").unwrap(),
-            Utc::now() - Duration::minutes(30),
+            utc_now() - Duration::minutes(30),
         );
-        near(parse_until("+2h").unwrap(), Utc::now() + Duration::hours(2));
+        near(parse_until("+2h").unwrap(), utc_now() + Duration::hours(2));
     }
 
     #[test]

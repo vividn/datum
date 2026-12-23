@@ -2,12 +2,12 @@
 //! them. All mutators record a history row inside the same transaction so
 //! the audit trail is atomic with the entries change.
 
-use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::entry::Entry;
 use crate::error::{DatumError, Result};
 use crate::history::{self, ChangeKind};
+use crate::time::utc_now;
 
 use super::insert::apply_entry_state;
 use super::lookup::fetch_entry_any;
@@ -39,7 +39,7 @@ impl Db {
             // stored hash disagrees with `expected_content_hash` forever after.
             let mut live = pre.clone();
             live.deleted_at = None;
-            let (now, hash) = (Utc::now().to_rfc3339(), live.expected_content_hash());
+            let (now, hash) = (utc_now().to_rfc3339(), live.expected_content_hash());
             super::past_kit_indexes(tx, || {
                 tx.execute(
                     "UPDATE entries SET deleted_at = NULL, modify_time = ?2, content_hash = ?3
@@ -292,7 +292,7 @@ pub fn soft_delete_in_tx(
     // through history rather than `undelete`, which keeps `data`. A row with
     // no trail gets its pre-delete state as v1 from `history::record`.
     history::record(conn, &pre, kind)?;
-    let now = Utc::now();
+    let now = utc_now();
     // da-4vyw: a tombstone must not hash identically to the live row it
     // replaced — that equality is what would authorise a silent dedupe
     // of a deletion against its own original. Rehash with the deleted

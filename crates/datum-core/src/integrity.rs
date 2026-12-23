@@ -45,6 +45,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::entry::{new_hid, Entry, Verb, SHORT_HID_LEN};
 use crate::error::{DatumError, Result};
 use crate::ids::Slug;
+use crate::time::utc_now;
 
 /// Source that filed a conflict row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1266,7 +1267,7 @@ fn file_warning(
         Some(e) => Some(serde_json::to_string(e)?),
         None => None,
     };
-    let now = Utc::now();
+    let now = utc_now();
     let now_str = now.to_rfc3339();
     conn.execute(
         r#"INSERT INTO integrity_warnings (
@@ -1566,7 +1567,7 @@ pub(crate) fn close_older_at(
     updated.dur = Some(crate::dur::Dur::of(chrono::Duration::seconds(secs)));
     updated.at = Some(end.clone());
     updated.verb = if secs == 0 { Verb::Point } else { Verb::Block };
-    updated.modify_time = Utc::now();
+    updated.modify_time = utc_now();
 
     db.save_existing_entry_with_auto_reinterp_kind_in_tx(
         &older.slug,
@@ -1629,7 +1630,7 @@ mod tests {
 
     fn ts(seconds_ago: i64) -> DatumTime {
         DatumTime {
-            utc: Utc::now() - Duration::seconds(seconds_ago),
+            utc: utc_now() - Duration::seconds(seconds_ago),
             offset_minutes: 0,
             timezone: Some("UTC".to_string()),
             uncertainty: None,
@@ -1690,7 +1691,7 @@ mod tests {
     #[test]
     fn findings_between_is_pending_findings_in_the_window() {
         let db = Db::open_in_memory().unwrap();
-        let t0 = Utc::now() - Duration::days(12);
+        let t0 = utc_now() - Duration::days(12);
         let utc = |minutes: i64| t0 + Duration::minutes(minutes);
         let mut seed = 7u64;
         let mut next = |n: u64| {
@@ -1746,7 +1747,7 @@ mod tests {
     #[test]
     fn repeats_from_and_the_repeats_before_it_are_the_whole_fields() {
         let db = Db::open_in_memory().unwrap();
-        let t0 = Utc::now() - Duration::days(60);
+        let t0 = utc_now() - Duration::days(60);
         let utc = |minutes: i64| t0 + Duration::minutes(minutes);
         let mut seed = 11u64;
         let mut next = |n: u64| {
@@ -2075,7 +2076,7 @@ mod tests {
 
         fn entry_reads_for_batch(size: usize) -> usize {
             let mut db = Db::open_in_memory().unwrap();
-            let base = Utc::now() - Duration::hours(6);
+            let base = utc_now() - Duration::hours(6);
             let batch: Vec<Entry> = (0..size)
                 .map(|i| {
                     entry_builder("mood")

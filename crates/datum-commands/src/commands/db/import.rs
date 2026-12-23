@@ -23,6 +23,7 @@ use datum_core::{
     time::{DatumTime, Zone},
 };
 use datum_parse::entry_id::DATE_ONLY_PRECISION;
+use datum_parse::time::utc_now;
 use serde_json::Value as JsonValue;
 
 use crate::{
@@ -323,7 +324,7 @@ pub fn import(args: DbImportArgs, db: &Db) -> Result<()> {
             .map(|o| strip_create_time_literal(strip_field_prefix(o).unwrap_or(o)))
             .or(own_id);
 
-        let created_at = create_time.map(|t| t.utc).unwrap_or_else(chrono::Utc::now);
+        let created_at = create_time.map(|t| t.utc).unwrap_or_else(utc_now);
         // Prefer source modifyTime; fall back to createTime so imported rows
         // never carry a fresh "now" stamp when the source had a time at all.
         let modified_at = modify_time.map(|t| t.utc).unwrap_or(created_at);
@@ -717,7 +718,7 @@ fn write_skip_log(
     let mut f = std::fs::File::create(path)?;
     writeln!(f, "# datum db v2import skip log")?;
     writeln!(f, "# backup: {backup_path}")?;
-    writeln!(f, "# generated: {}", chrono::Utc::now().to_rfc3339())?;
+    writeln!(f, "# generated: {}", utc_now().to_rfc3339())?;
     writeln!(f, "# format: <reason>\\t<id>\\t<detail>")?;
     for (reason, id, detail) in records {
         let detail = detail.as_deref().unwrap_or("");

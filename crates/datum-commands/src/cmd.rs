@@ -706,6 +706,7 @@ mod tests {
     use crate::commands::update_core::{update_from_args, UpdateStrategy};
     use datum_core::action::Action;
     use datum_core::entry::Verb;
+    use datum_parse::time::utc_now;
     use serde_json::Value as JsonValue;
 
     #[test]
@@ -739,7 +740,7 @@ mod tests {
         // via `-k amount=2`. Auto-track depends on the verb, not the data.
         let args = LogArgs::with_field("coffee");
         log_entry(Action::Occur, args, &db).unwrap();
-        let tracked = db.get_tracked_fields(chrono::Utc::now()).unwrap();
+        let tracked = db.get_tracked_fields(utc_now()).unwrap();
         assert!(tracked.iter().any(|f| f.field == "coffee" && !f.ignored));
     }
 
@@ -749,7 +750,7 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let args = LogArgs::with_field("work");
         log_entry(Action::Start, args, &db).unwrap();
-        let tracked = db.get_tracked_fields(chrono::Utc::now()).unwrap();
+        let tracked = db.get_tracked_fields(utc_now()).unwrap();
         assert!(tracked.iter().any(|f| f.field == "work" && !f.ignored));
     }
 
@@ -838,7 +839,7 @@ mod tests {
         // returns None. da-m1l8: nothing has said to ignore it, so it is
         // TRACKED — the same answer `datum fields --json` has always given
         // it. `now` still draws no row for it: there is no state to draw.
-        let tracked = db.get_tracked_fields(chrono::Utc::now()).unwrap();
+        let tracked = db.get_tracked_fields(utc_now()).unwrap();
         let journal = tracked.iter().find(|f| f.field == "journal");
         assert!(journal.is_some(), "field should be present after any write");
         assert!(
@@ -877,7 +878,7 @@ mod tests {
 
         // da_d2hmrs7h: track wrote a spec for the colors and no row. The
         // derived projection sees mood as tracked.
-        let tracked = db.get_tracked_fields(chrono::Utc::now()).unwrap();
+        let tracked = db.get_tracked_fields(utc_now()).unwrap();
         let mood = tracked.iter().find(|f| f.field == "mood").unwrap();
         assert!(!mood.ignored);
         assert_eq!(mood.color.as_deref(), Some("#ff6600"));
@@ -894,7 +895,7 @@ mod tests {
         // Ignore writes a switch IGNORED entry — the field's
         // first row — and leaves the spec (and its color) alone.
         run(&["ignore", "mood"]);
-        let tracked2 = db.get_tracked_fields(chrono::Utc::now()).unwrap();
+        let tracked2 = db.get_tracked_fields(utc_now()).unwrap();
         let mood2 = tracked2.iter().find(|f| f.field == "mood").unwrap();
         assert!(mood2.ignored);
         // Color survives because it lives on FieldSpec, not in the entry log.
@@ -903,7 +904,7 @@ mod tests {
         advance_time("1m");
         // Re-track flips it back to tracked (most recent switch wins).
         run(&["track", "mood"]);
-        let tracked3 = db.get_tracked_fields(chrono::Utc::now()).unwrap();
+        let tracked3 = db.get_tracked_fields(utc_now()).unwrap();
         assert!(!tracked3.iter().find(|f| f.field == "mood").unwrap().ignored);
     }
 
@@ -1788,10 +1789,7 @@ mod tests {
         db.conn()
             .execute(
                 "UPDATE entries SET deleted_at = ?1 WHERE slug = ?2",
-                rusqlite::params![
-                    (chrono::Utc::now() - chrono::Duration::hours(30)).to_rfc3339(),
-                    id
-                ],
+                rusqlite::params![(utc_now() - chrono::Duration::hours(30)).to_rfc3339(), id],
             )
             .unwrap();
 
@@ -1964,7 +1962,7 @@ mod tests {
         //
         // Five days back is before yesterday's opening midnight and "now"
         // is after it, whatever the local hour — no midnight flake.
-        let now = chrono::Utc::now();
+        let now = utc_now();
         let old = make_entry_at_utc("coffee", now - chrono::Duration::days(5), "d1");
         let old_start = old.at.as_ref().unwrap().utc;
         let recent = make_entry_at_utc("coffee", now, "d1");
@@ -2047,21 +2045,17 @@ mod tests {
         use datum_core::db::Db;
         let db = Db::open_in_memory().unwrap();
         // Seed an entry well in the past so "now" is meaningfully later.
-        let e = make_entry_at_utc(
-            "mood",
-            chrono::Utc::now() - chrono::Duration::hours(2),
-            "d1",
-        );
+        let e = make_entry_at_utc("mood", utc_now() - chrono::Duration::hours(2), "d1");
         let id = e.slug.clone();
         db.insert_entry(&e).unwrap();
 
-        let before = chrono::Utc::now();
+        let before = utc_now();
         let args = RetimeArgs {
             slug: Some(id.to_string()),
             ..Default::default()
         };
         crate::commands::retime::retime(args, &db).unwrap();
-        let after = chrono::Utc::now();
+        let after = utc_now();
 
         // da-ivld: at template re-derives the slug; the stable
         // hid is the only safe lookup after a retime.
@@ -2080,21 +2074,17 @@ mod tests {
     fn retime_bare_no_slug_defaults_to_last() {
         use datum_core::db::Db;
         let db = Db::open_in_memory().unwrap();
-        let e = make_entry_at_utc(
-            "focus",
-            chrono::Utc::now() - chrono::Duration::hours(1),
-            "d1",
-        );
+        let e = make_entry_at_utc("focus", utc_now() - chrono::Duration::hours(1), "d1");
         let hid = e.hid.clone();
         db.insert_entry(&e).unwrap();
         // Stamp the last-docs pointer on the inserted hid — mirrors what
         // a real `occur`/`switch`/etc. would have done.
         let _ = datum_core::last_docs::set_last_docs(&db, std::slice::from_ref(&hid));
 
-        let before = chrono::Utc::now();
+        let before = utc_now();
         let args = RetimeArgs::default();
         crate::commands::retime::retime(args, &db).unwrap();
-        let after = chrono::Utc::now();
+        let after = utc_now();
 
         let row = db.get_entry(&hid).unwrap();
         let t = row.at.as_ref().unwrap().utc;
@@ -2264,7 +2254,7 @@ mod tests {
         db.insert_entry(&entry).unwrap();
 
         // Stamp pointer at the entry but rewrite the time to be ancient.
-        let stale = (chrono::Utc::now() - chrono::Duration::days(2)).to_rfc3339();
+        let stale = (utc_now() - chrono::Duration::days(2)).to_rfc3339();
         db.conn()
             .execute(
                 "INSERT INTO last_docs (id, hids, time) VALUES (1, ?1, ?2)",

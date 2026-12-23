@@ -43,6 +43,7 @@ use crate::db::sync::Op;
 use crate::db::sync::{clock_ahead, format_hlc, now_ms, unhex};
 use crate::db::Db;
 use crate::error::{DatumError, Result};
+use crate::time::system_now;
 
 /// What a dialer carries where an invite's secret goes to be admitted by
 /// its device's standing admission (da-zkwiu): then, a line each, every op
@@ -491,7 +492,7 @@ impl Db {
         let (key, sig) = bind_device(device, chain, &me);
         let record = json!({
             "type": "claim", "chain": chain, "endpoint": me,
-            "device_key": key, "device_sig": sig, "created": Utc::now().to_rfc3339(),
+            "device_key": key, "device_sig": sig, "created": system_now().to_rfc3339(),
         });
         self.sync_chain_write(record, true)?;
         let lines = self
@@ -544,7 +545,7 @@ impl Db {
                 })
                 .collect();
             let record = json!({"type": "revoke_standing", "chain": chain.id, "device": device,
-                "sessions": sessions, "created": Utc::now().to_rfc3339()});
+                "sessions": sessions, "created": system_now().to_rfc3339()});
             self.sync_chain_write(record, true)?;
         }
         Ok(())

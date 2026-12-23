@@ -23,6 +23,7 @@ use datum_core::db::{
 use datum_core::entry::{Entry, Verb};
 use datum_core::test_util::{entry_builder, fresh_db};
 use datum_core::time::{DatumTime, Zone};
+use datum_parse::time::utc_now;
 use serde_json::{json, Value as JsonValue};
 
 // ─── da-adoi: test-side snapshot builder ─────────────────────────────────────
@@ -40,7 +41,7 @@ fn build_snapshot(
 ) -> NowSnapshot {
     let mut snap = NowSnapshot {
         schema: NOW_SCHEMA_ID,
-        now: chrono::Utc::now(),
+        now: utc_now(),
         active: Vec::new(),
         tracked_false: Vec::new(),
         ignored: Vec::new(),
@@ -323,7 +324,7 @@ fn now_resumes_the_state_a_block_interrupted() {
     run_cli(&["switch", "work", "datum", "-t", "-180"], &db).expect("switch dispatch");
     run_cli(&["end", "work", "12m", "-t", "-60"], &db).expect("end dispatch");
 
-    let now = chrono::Utc::now();
+    let now = utc_now();
     let snapshot = |mins: i64| {
         db.current_now(&datum_core::db::NowFilter {
             include_tracked_false: true,
@@ -702,7 +703,7 @@ fn render_honors_spec_color_on_tracked_field() {
 fn empty_snapshot() -> NowSnapshot {
     NowSnapshot {
         schema: NOW_SCHEMA_ID,
-        now: chrono::Utc::now(),
+        now: utc_now(),
         active: Vec::new(),
         tracked_false: Vec::new(),
         ignored: Vec::new(),
@@ -753,7 +754,7 @@ fn snapshot_render_default_shows_only_active() {
 fn snapshot_render_tracked_false_uses_dim_block() {
     let mut snap = empty_snapshot();
     snap.active.push(active_row("mood", "happy"));
-    let last_event = chrono::Utc::now() - chrono::Duration::minutes(15);
+    let last_event = utc_now() - chrono::Duration::minutes(15);
     snap.tracked_false.push(NowFieldTrackedFalse {
         field: "screens".to_string(),
         since: Some(last_event),
@@ -867,7 +868,7 @@ fn now_time_travel_returns_past_state_not_present() {
     // Two switches on `mood`: "happy" 90 minutes ago, "sad" 30 minutes
     // ago. A snapshot at "1 hour ago" should resolve to "happy" — the
     // "sad" entry is in the future relative to that anchor.
-    let now = chrono::Utc::now();
+    let now = utc_now();
     let ninety_min_ago = now - Duration::minutes(90);
     let thirty_min_ago = now - Duration::minutes(30);
 
@@ -957,7 +958,7 @@ fn now_time_travel_combines_with_tracked_false_layer() {
     use datum_core::entry::Verb;
     let db = fresh_db();
 
-    let now = chrono::Utc::now();
+    let now = utc_now();
     let two_h_ago = now - Duration::hours(2);
     let thirty_min_ago = now - Duration::minutes(30);
 
@@ -1009,7 +1010,7 @@ fn now_time_travel_classifies_ignored_at_anchor_not_wall_clock() {
     use datum_core::entry::Verb;
     let db = fresh_db();
 
-    let now = chrono::Utc::now();
+    let now = utc_now();
     // `mood` active 3h ago, switched IGNORED 1h ago.
     entry_builder("mood")
         .verb(Verb::Switch)
@@ -1071,7 +1072,7 @@ fn now_time_travel_excludes_fields_born_after_anchor() {
     use datum_core::entry::Verb;
     let db = fresh_db();
 
-    let now = chrono::Utc::now();
+    let now = utc_now();
     // `coffee`'s first-ever entry is 30 minutes ago.
     entry_builder("coffee")
         .verb(Verb::Switch)

@@ -69,7 +69,7 @@ fn fixed_time(h: u32, m: u32, s: u32) -> DatumTime {
 
 /// Pinned future timestamp (always 2099) — drives the "future-time
 /// underline" branch of the timestamp formatter without depending on
-/// `Utc::now()`.
+/// `utc_now()`.
 fn future_time(h: u32, m: u32) -> DatumTime {
     let utc: DateTime<Utc> = Utc.with_ymd_and_hms(2099, 1, 1, h, m, 0).unwrap();
     DatumTime {

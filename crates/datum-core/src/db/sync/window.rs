@@ -11,6 +11,7 @@ use super::{belongs_after, belongs_to, fold, Op};
 use crate::db::alias::ALIAS_FIELD;
 use crate::db::spec::SPEC_FIELD;
 use crate::error::Result;
+use crate::time::system_now;
 
 /// The instant a window is judged at: now, or `DATUM_SYNC_TEST_NOW` (the
 /// tests), an RFC 3339 time.
@@ -18,7 +19,7 @@ fn judged_now() -> DateTime<Utc> {
     std::env::var("DATUM_SYNC_TEST_NOW")
         .ok()
         .and_then(|t| DateTime::parse_from_rfc3339(&t).ok())
-        .map_or_else(Utc::now, |t| t.with_timezone(&Utc))
+        .map_or_else(system_now, |t| t.with_timezone(&Utc))
 }
 
 /// Where a window of `secs` starts now: back to the hour, so that two

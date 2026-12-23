@@ -229,6 +229,13 @@ fn now_makes_every_bare_time_one_instant() {
     assert_eq!(at("a"), ["2026-01-05T09:00:00+00:00"]);
     assert_eq!(at("b"), at("a"));
     assert_eq!(at("c"), ["2026-01-05T08:55:00+00:00"]);
+    // Each was created at that now too; its op says the machine's time, which
+    // is what other copies judge it by (da_e1mj03mz).
+    let created =
+        env.query("SELECT DISTINCT create_time FROM entries WHERE field IN ('a','b','c')");
+    assert_eq!(created, at("a"));
+    let hlcs = env.query("SELECT hlc FROM ops WHERE hlc < '2026-01-06'");
+    assert_eq!(hlcs, Vec::<String>::new());
 }
 
 #[test]

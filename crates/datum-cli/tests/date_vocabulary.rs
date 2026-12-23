@@ -2,11 +2,10 @@
 //! day words (`today` / `yesterday` / `tomorrow`) and weekday names on
 //! `-d`, plus `-t` falling back to date parsing so both flags accept the
 //! same words.
-#![allow(clippy::disallowed_types)] // native tests: `chrono::Local` is the host zone the binary reads too
 
 use crate::common;
 
-use chrono::{Datelike, Duration, Local, NaiveDate, Weekday};
+use chrono::{Datelike, Duration, NaiveDate, Weekday};
 use common::run_cli;
 use datum_core::db::Db;
 use datum_core::test_util::fresh_db;
@@ -27,9 +26,12 @@ fn only_entry_date(db: &Db, field: &str) -> NaiveDate {
 /// resolves its day words on either side, so each entry is checked
 /// against both (da-v8d2y, as `full_day_slugs_on_bare_date` does).
 fn bracketed(run: impl FnOnce()) -> [NaiveDate; 2] {
-    let before = Local::now().date_naive();
+    let before = datum_parse::DatumTime::now().local_time().date_naive();
     run();
-    [before, Local::now().date_naive()]
+    [
+        before,
+        datum_parse::DatumTime::now().local_time().date_naive(),
+    ]
 }
 
 /// The entry for `field` is `offset` days from one side of `days`.

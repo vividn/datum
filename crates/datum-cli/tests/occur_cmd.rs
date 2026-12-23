@@ -25,6 +25,7 @@ use common::run_cli;
 use datum_core::test_util::fresh_db;
 use datum_core::time::Zone;
 use datum_core::{assert_count, assert_entry_matches};
+use datum_parse::time::utc_now;
 use serde_json::json;
 
 /// TS #1: "creates a document with an occurTime"
@@ -38,14 +39,14 @@ use serde_json::json;
 fn occur_creates_entry_with_time_start() {
     let db = fresh_db();
 
-    let before = Utc::now();
+    let before = utc_now();
     // da-gvcen: declare the field up front — a FIRST log declares its own
     // field in a `following_state`, which makes it a compound verb. What
     // is under test here is `occur`'s own shape, not the declaration.
     run_cli(&["setup", "field", "--verb", "occur"], &db).expect("declare field");
 
     run_cli(&["occur", "field"], &db).expect("occur field");
-    let after = Utc::now();
+    let after = utc_now();
 
     assert_count!(db, "field", 1);
     let entry = &datum_core::test_util::logged_entries(&db, "field")[0];
@@ -147,7 +148,7 @@ fn no_metadata_zeros_bookkeeping_fields() {
     let other = &datum_core::test_util::logged_entries(&db, "other")[0];
     assert!(!other.client_id.is_empty(), "client_id must be populated");
     assert!(
-        (Utc::now() - other.create_time).num_seconds().abs() < 5,
+        (utc_now() - other.create_time).num_seconds().abs() < 5,
         "created_at must be set to ~now",
     );
 }
@@ -399,7 +400,7 @@ fn meta_and_flag_help_name_the_keys_they_store() {
 fn occur_flips_state_from_null_to_tracked() {
     let db = fresh_db();
 
-    let before_any = db.get_active_state("event", Utc::now()).unwrap();
+    let before_any = db.get_active_state("event", utc_now()).unwrap();
     assert_eq!(
         before_any,
         json!(null),
@@ -414,7 +415,7 @@ fn occur_flips_state_from_null_to_tracked() {
     run_cli(&["setup", "event", "--verb", "occur"], &db).expect("declare event");
 
     run_cli(&["occur", "event", "-t=-2"], &db).expect("first occur");
-    let after_one = db.get_active_state("event", Utc::now()).unwrap();
+    let after_one = db.get_active_state("event", utc_now()).unwrap();
     assert_eq!(
         after_one,
         json!("TRACKED"),
@@ -450,9 +451,9 @@ fn stacked_negative_offsets_subtract_correctly() {
 
     run_cli(&["occur", "event", "-d=-1", "-t=-60"], &db).expect_err("occur -d=-1 -t=-60");
 
-    let before2 = Utc::now();
+    let before2 = utc_now();
     run_cli(&["occur", "event", "-t=-20"], &db).expect("occur -t=-20");
-    let after2 = Utc::now();
+    let after2 = utc_now();
 
     let entries = datum_core::test_util::logged_entries(&db, "event");
     assert_eq!(entries.len(), 1);
@@ -481,9 +482,9 @@ fn full_day_writes_uncertainty_and_strips_clock() {
     // -D alone → P1D, today 00:00 local. Today is read on both sides of
     // the run, which lands on either if local midnight falls between
     // (da-v8d2y, as `full_day_slugs_on_bare_date` does).
-    let before = Local::now().date_naive();
+    let before = datum_parse::DatumTime::now().local_time().date_naive();
     run_cli(&["occur", "today_full", "-D"], &db).expect("occur -D");
-    let after = Local::now().date_naive();
+    let after = datum_parse::DatumTime::now().local_time().date_naive();
     let e = &datum_core::test_util::logged_entries(&db, "today_full")[0];
     let local = e.at.as_ref().unwrap().utc.with_timezone(&Local);
     assert_eq!(
@@ -571,17 +572,15 @@ fn full_day_wins_over_an_at_key() {
 /// east of UTC, names the wrong calendar day.
 #[test]
 fn full_day_slugs_on_bare_date() {
-    use chrono::Local;
-
     let db = fresh_db();
 
     // Bracket the CLI call: reading the date only AFTER it runs makes the
     // assertion flake when local midnight falls between the two (Copilot
     // review, PR #86). The entry's date must be whichever side of midnight
     // the CLI actually landed on, so accept either.
-    let before = Local::now().date_naive();
+    let before = datum_parse::DatumTime::now().local_time().date_naive();
     run_cli(&["occur", "fullday_slug", "-D"], &db).expect("occur -D");
-    let after = Local::now().date_naive();
+    let after = datum_parse::DatumTime::now().local_time().date_naive();
     let e = &datum_core::test_util::logged_entries(&db, "fullday_slug")[0];
     let acceptable = [
         format!("fullday_slug:{}", before.format("%Y-%m-%d")),

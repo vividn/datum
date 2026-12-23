@@ -8,6 +8,7 @@
 use anyhow::{bail, ensure, Context, Result};
 use datum_core::db::chain::{self, Role};
 use datum_core::db::Db;
+use datum_parse::time::system_now;
 use serde_json::json;
 
 use super::sync::{caps, checked, invite, local, sign_all};
@@ -103,14 +104,14 @@ pub(super) fn agent(
     let secret = chain::new_admin_secret();
     let device = chain::read_admin_secret(&secret).context("a new device key")?;
     let device = chain::bind_device(&device, "", "").0;
-    let expires = expires_secs.map(|s| chrono::Utc::now() + chrono::Duration::seconds(s as i64));
+    let expires = expires_secs.map(|s| system_now() + chrono::Duration::seconds(s as i64));
     // A standing admission makes its device an agent, never an admin
     // (`Chain.agents`, `Chain::agent_refuses`): one offered for a person's own
     // device would inherit that rule.
     let record = json!({
         "type": "standing", "chain": chain.id, "device": device, "caps": caps,
         "label": label, "expires": expires.map(|e| e.to_rfc3339()),
-        "created": chrono::Utc::now().to_rfc3339(),
+        "created": system_now().to_rfc3339(),
     });
     let fields: Option<Vec<String>> = caps.get("fields").map(|f| {
         let f = f.as_array().into_iter().flatten();
@@ -226,7 +227,7 @@ pub(super) fn restore(db: &Db, code: Option<String>) -> Result<()> {
     let a = datum_sync::Agent::decode(&code)?;
     if let Some(at) = a
         .expires
-        .filter(|at| *at as i64 <= chrono::Utc::now().timestamp())
+        .filter(|at| *at as i64 <= system_now().timestamp())
     {
         let at = chrono::DateTime::from_timestamp(at as i64, 0).unwrap_or_default();
         bail!(
@@ -259,7 +260,7 @@ pub(super) fn restore(db: &Db, code: Option<String>) -> Result<()> {
         .clone()
         .filter(|_| db.vault_store().ok().flatten().is_none())
     {
-        grant["connected"] = chrono::Utc::now().to_rfc3339().into();
+        grant["connected"] = system_now().to_rfc3339().into();
         db.vault_store_keep(&grant)?;
     }
     let granted = db.vault_store()?.is_some();

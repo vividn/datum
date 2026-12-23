@@ -10,6 +10,7 @@ use datum_core::{
     timezone_field::{same_zone, state_zone, TIMEZONE_FIELD},
 };
 use datum_parse::input::TimeArgs;
+use datum_parse::time::utc_now;
 use datum_parse::ParseError;
 use serde_json::Value as JsonValue;
 use std::collections::BTreeMap;
@@ -344,7 +345,7 @@ fn log_zone_switch(
 /// `datum follow-zone`: datum.day's load, the question of a log at now, with
 /// no log (da-mvt5i). A person there, the page's env, is the caller's to be.
 pub fn follow_zone(db: &Db) -> Result<()> {
-    let now = Utc::now();
+    let now = utc_now();
     let (Some(device), Some(stored)) = (
         device_zone(),
         db.declared_zones()?.at(now).map(str::to_string),

@@ -6,12 +6,13 @@
 
 use crate::common;
 
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use common::run_cli;
 use datum_cli::args::CountArgs;
 use datum_commands::commands::count::{compute_count, CountResult};
 use datum_core::entry::Verb;
 use datum_core::test_util::{entry_builder, fresh_db};
+use datum_parse::time::utc_now;
 use serde_json::json;
 
 #[test]
@@ -170,8 +171,8 @@ fn count_group_by_rejects_unknown_key() {
 #[test]
 fn count_since_bounds_the_window() {
     let db = fresh_db();
-    let old = Utc::now() - Duration::days(30);
-    let recent = Utc::now() - Duration::minutes(5);
+    let old = utc_now() - Duration::days(30);
+    let recent = utc_now() - Duration::minutes(5);
     entry_builder("coffee")
         .state(json!(1))
         .time_start_utc(old)
@@ -195,14 +196,14 @@ fn count_since_bounds_the_window() {
 #[test]
 fn count_since_accepts_rfc3339_datetime() {
     let db = fresh_db();
-    let cutoff = Utc::now() - Duration::days(1);
+    let cutoff = utc_now() - Duration::days(1);
     entry_builder("coffee")
         .state(json!(1))
-        .time_start_utc(Utc::now() - Duration::days(2))
+        .time_start_utc(utc_now() - Duration::days(2))
         .insert(&db);
     entry_builder("coffee")
         .state(json!(2))
-        .time_start_utc(Utc::now())
+        .time_start_utc(utc_now())
         .insert(&db);
 
     let result = compute_count(
@@ -221,7 +222,7 @@ fn count_since_accepts_rfc3339_datetime() {
 #[test]
 fn count_group_by_field_carries_each_latest_at() {
     let db = fresh_db();
-    let [older, newer] = [3, 1].map(|d| Utc::now() - Duration::days(d));
+    let [older, newer] = [3, 1].map(|d| utc_now() - Duration::days(d));
     for at in [newer, older] {
         entry_builder("coffee")
             .state(json!(1))

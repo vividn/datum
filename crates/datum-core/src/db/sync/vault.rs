@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 
 use crate::db::Db;
 use crate::error::Result;
+use crate::time::system_now;
 
 const KEY: &str = "vault_store";
 const MORE: &str = "vault_more";
@@ -160,7 +161,7 @@ impl Db {
         let now = match (works, store) {
             (Some(works), Some(store)) => serde_json::json!({
                 "store": store, "works": works,
-                "at": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                "at": system_now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             }),
             _ => Value::Null,
         };

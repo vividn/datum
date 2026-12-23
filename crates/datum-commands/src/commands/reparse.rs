@@ -49,6 +49,7 @@ use datum_core::{
 };
 use datum_parse::alias::expand_into_sides;
 use datum_parse::input::TimeArgs;
+use datum_parse::time::utc_now;
 use datum_parse::{parse_argv, ParseError};
 use serde_json::Value as JsonValue;
 
@@ -557,7 +558,7 @@ fn apply_fix(entry: &Entry, shape: &ReparsedShape, db: &Db) -> Result<()> {
     updated.following_state = shape.following_state.clone();
     updated.data = shape.data.clone();
     updated.parser_version = CURRENT_PARSER_VERSION;
-    updated.modify_time = chrono::Utc::now();
+    updated.modify_time = utc_now();
     updated.content_hash = updated.expected_content_hash();
     updated
         .extra_metadata

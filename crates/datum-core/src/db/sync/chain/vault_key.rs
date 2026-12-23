@@ -36,7 +36,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::Utc;
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use rusqlite::params;
 use serde_json::{json, Value};
@@ -49,6 +48,7 @@ use super::{
 use crate::db::sync::{format_hlc, now_ms};
 use crate::db::Db;
 use crate::error::{DatumError, Result};
+use crate::time::system_now;
 
 /// The audience of every full member and every unfiltered holder.
 pub const ALL: &str = "all";
@@ -425,7 +425,7 @@ impl Db {
         let record = json!({
             "type": "vault_key", "v": SEAL_V, "chain": chain, "audience": audience,
             "epoch": key_id(&public), "public": hex(&public),
-            "to": to, "eph": eph, "sealed": sealed, "created": Utc::now().to_rfc3339(),
+            "to": to, "eph": eph, "sealed": sealed, "created": system_now().to_rfc3339(),
         });
         self.sync_chain_write(record, true)
     }

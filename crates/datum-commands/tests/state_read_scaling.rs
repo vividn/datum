@@ -24,6 +24,7 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 use datum_core::db::Db;
 use datum_core::entry::{Entry, Verb};
 use datum_core::time::DatumTime;
+use datum_parse::time::utc_now;
 
 /// The instant every read below is anchored to. Fixed so the two stores
 /// are asked exactly the same question.
@@ -333,7 +334,7 @@ fn a_past_day_does_not_grow_with_the_history_after_it() {
 /// to today by design.
 #[test]
 fn a_past_days_stats_do_not_grow_with_the_history_after_it() {
-    let now = Utc::now();
+    let now = utc_now();
     let past = now - Duration::days(800);
     let stores = [0, 6_000].map(|after| {
         let db = Db::open_in_memory().unwrap();
@@ -366,7 +367,7 @@ fn a_past_days_stats_do_not_grow_with_the_history_after_it() {
 /// field of occur dots among it.
 #[test]
 fn stats_with_a_period_does_not_grow_with_the_history() {
-    let now = Utc::now();
+    let now = utc_now();
     let stores = [0, 6_000].map(|behind| {
         let db = Db::open_in_memory().unwrap();
         fill(&db, now, 2_000, 8);

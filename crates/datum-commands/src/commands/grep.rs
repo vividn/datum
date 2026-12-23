@@ -105,6 +105,7 @@ fn haystack(entry: &Entry) -> Option<String> {
 mod tests {
     use datum_core::entry::{Entry, Verb};
     use datum_core::time::DatumTime;
+    use datum_parse::time::utc_now;
     use regex_lite::Regex;
 
     use super::*;
@@ -324,7 +325,7 @@ mod tests {
     fn grep_finds_far_future_entries() {
         use datum_core::db::Db;
         let db = Db::open_in_memory().unwrap();
-        let utc = chrono::Utc::now() + chrono::Duration::days(730);
+        let utc = utc_now() + chrono::Duration::days(730);
         let t = DatumTime {
             utc,
             offset_minutes: 0,

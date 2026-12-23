@@ -16,6 +16,7 @@ use datum_core::db::Db;
 use datum_core::error::DatumError;
 use datum_core::migrations::CURRENT_SCHEMA_VERSION;
 use datum_core::time::on_readers_clock;
+use datum_parse::time::system_now;
 use serde_json::{json, Value};
 
 use super::sync_account::{
@@ -427,7 +428,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                         let n = sessions.as_object().map_or(0, |s| s.len());
                         let r = json!({"type": "revoke_standing", "chain": chain.id,
                             "device": device, "sessions": sessions,
-                            "created": chrono::Utc::now().to_rfc3339()});
+                            "created": system_now().to_rfc3339()});
                         sign(db, r, &chain, admin_key.as_deref())?;
                         println!(
                             "expelled {who}: its code admits no new session, and its {n} \
@@ -667,7 +668,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                     }
                 }
             };
-            let created = chrono::Utc::now().to_rfc3339();
+            let created = system_now().to_rfc3339();
             let records = Iterator::chain(first.into_iter(), [record])
                 .map(|mut r: Value| {
                     r["chain"] = chain.id.clone().into();
@@ -745,7 +746,7 @@ fn command(cmd: SyncCommand, db: &Db, ask: &mut dyn FnMut(&str) -> Result<bool>)
                     "client": m.client, "label": label.as_ref().unwrap_or(&m.label),
                     "auto": label.is_none(), "kind": m.kind,
                     "user": m.user, "host": m.host, "db": m.db,
-                    "created": chrono::Utc::now().to_rfc3339(),
+                    "created": system_now().to_rfc3339(),
                 });
                 sign(db, record, &chain, admin_key.as_deref())?;
             }
@@ -1422,7 +1423,7 @@ pub(super) fn invite(
     if starts {
         let mut genesis = json!({
             "type": "genesis", "chain": datum_core::ids::new_ulid().to_lowercase(),
-            "admins": [], "label": name, "created": chrono::Utc::now().to_rfc3339(),
+            "admins": [], "label": name, "created": system_now().to_rfc3339(),
         });
         chain = Chain::default();
         chain.id = genesis["chain"].as_str().unwrap_or_default().into();
@@ -1913,7 +1914,7 @@ pub(super) fn invite_record(
         "invite_id": id,
         "secret_hash": chain::secret_hash(&secret), "expires": expires_at,
         "caps": caps,
-        "created": chrono::Utc::now().to_rfc3339(),
+        "created": system_now().to_rfc3339(),
     });
     (secret, expires_at, id, record)
 }
@@ -2182,7 +2183,7 @@ pub(crate) fn wipe_reach(db: &Db, does: &str) -> Result<String> {
 pub(crate) fn wipe_record(chain: &chain::Chain, scope: &str, restore: bool) -> Value {
     let mut record = json!({
         "type": "wipe", "scope": scope, "chain": chain.id,
-        "created": chrono::Utc::now().to_rfc3339(),
+        "created": system_now().to_rfc3339(),
     });
     if restore {
         record["restore"] = true.into();
@@ -2217,7 +2218,7 @@ fn wipe_backup(db: &Db) -> Result<Option<std::path::PathBuf>> {
         return Ok(None);
     };
     // Beside the database, its name as the file system has it.
-    let now = chrono::Utc::now();
+    let now = system_now();
     let header = super::backup_restore::BackupHeader::new(db, path.display().to_string(), now)?;
     let (to, file) = claim_beside(path, &format!(".purge-{}", now.format("%Y%m%dT%H%M%SZ")))?;
     if let Err(e) = super::backup_restore::write_jsonl_gz(file, db, &header) {

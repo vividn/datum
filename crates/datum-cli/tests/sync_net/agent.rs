@@ -2,6 +2,8 @@
 //! restore <code>` in a fresh home rebuilds a copy at its level, each one a
 //! session of its own (docs/sync-vault.md §4.2).
 
+use datum_parse::time::utc_now;
+
 use super::*;
 
 /// `a`, alone in the open chain its invite started.
@@ -300,7 +302,7 @@ fn a_code_expires_in_30_days_unless_never_is_asked() {
         "a code made with no --expires expires: {said}"
     );
     let expires = chrono::DateTime::parse_from_rfc3339(expires.unwrap()).unwrap();
-    let days = (expires.to_utc() - chrono::Utc::now()).num_hours() as f64 / 24.0;
+    let days = (expires.to_utc() - utc_now()).num_hours() as f64 / 24.0;
     assert!((29.9..=30.0).contains(&days), "{days}");
     let on = expires
         .with_timezone(&chrono::Local)

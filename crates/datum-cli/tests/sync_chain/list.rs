@@ -2,6 +2,8 @@
 //! reader's clock, as `sync status` does (da-awd9c); `--json` keeps the
 //! stored instants.
 
+use datum_parse::time::utc_now;
+
 use super::*;
 
 /// `at` as a reader at +02 reads it: the time alone today.
@@ -10,7 +12,7 @@ fn at_plus_two(at: &str) -> String {
     let t = chrono::DateTime::parse_from_rfc3339(at)
         .unwrap()
         .with_timezone(&zone);
-    let today = chrono::Utc::now().with_timezone(&zone).date_naive();
+    let today = utc_now().with_timezone(&zone).date_naive();
     let format = if t.date_naive() == today {
         "%H:%M"
     } else {

@@ -25,6 +25,7 @@ use datum_core::{
     entry::{new_hid, Entry},
     error::DatumError,
 };
+use datum_parse::time::system_now;
 
 use crate::{
     args::{BackupArgs, RestoreArgs, ShowFlag},
@@ -138,7 +139,7 @@ pub fn cmd_backup(args: BackupArgs, cli_db: Option<&str>, db: &Db) -> Result<()>
         );
     }
 
-    let mut header = BackupHeader::new(db, derive_source_db(cli_db), chrono::Utc::now())?;
+    let mut header = BackupHeader::new(db, derive_source_db(cli_db), system_now())?;
     header.history = !args.current;
 
     if args.path == STDIO_PATH {
@@ -263,7 +264,7 @@ fn backup_targz(out_file: std::fs::File, db: &Db, header: &BackupHeader) -> Resu
 
     // manifest.json — listed first so a consumer can peek schema_version
     // without scanning the entries.
-    let now_secs = chrono::Utc::now().timestamp().max(0) as u64;
+    let now_secs = system_now().timestamp().max(0) as u64;
     let mut mheader = tar::Header::new_gnu();
     mheader.set_size(manifest_bytes.len() as u64);
     mheader.set_mode(0o644);

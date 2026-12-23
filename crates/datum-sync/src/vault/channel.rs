@@ -36,6 +36,7 @@ use datum_core::db::chain::{
     account_doors, ed25519_admin_key, names_commit, NamesHeld, VaultSecret,
 };
 use datum_core::db::Db;
+use datum_parse::time::system_now;
 use serde_json::{json, Value};
 
 use super::bundle::{listed, Pulled, Pushed, Vault, Wait, LIMITS};
@@ -566,7 +567,7 @@ pub fn failed(db: &Db, why: &str) -> Result<()> {
 /// Now, as `vault_last` keeps it. A pull is kept as the time it began, so an
 /// expiry's revoke never names less than what was pushed before it (da_lxjorzhv).
 fn stamp() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+    system_now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
 /// The lock a session's apply takes, so a pull's apply takes its turn. None

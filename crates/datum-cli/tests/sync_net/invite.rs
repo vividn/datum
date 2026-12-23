@@ -1,5 +1,7 @@
 //! An invite and its redeeming: who joins, what they are told, and who is refused.
 
+use datum_parse::time::utc_now;
+
 use super::*;
 
 #[test]
@@ -52,13 +54,13 @@ fn an_invite_names_its_expiry_on_the_readers_clock() {
         format!("{}.", at.with_timezone(&east).format("%H:%M"))
     };
     let ten = chrono::Duration::minutes(10);
-    let before = kathmandu(chrono::Utc::now() + ten);
+    let before = kathmandu(utc_now() + ten);
     let mut inviting = Serving::of(
         a.cmd(&["sync", "chain", "invite", "--expires", "10m"])
             .env("TZ", "Asia/Kathmandu"),
     );
     let line = inviting.lines_until("One-time invite");
-    let after = kathmandu(chrono::Utc::now() + ten);
+    let after = kathmandu(utc_now() + ten);
     assert!(
         (line.contains(&before) || line.contains(&after)) && !line.contains('Z'),
         "{before} or {after} in {line}"
@@ -232,7 +234,7 @@ fn sync_names_its_members_first_and_each_as_it_ends() {
     let seen = chrono::DateTime::parse_from_rfc3339(seen["last_seen"].as_str().unwrap())
         .unwrap()
         .with_timezone(&east);
-    let today = chrono::Utc::now().with_timezone(&east).date_naive();
+    let today = utc_now().with_timezone(&east).date_naive();
     let seen = seen
         .format(if seen.date_naive() == today {
             "%H:%M"

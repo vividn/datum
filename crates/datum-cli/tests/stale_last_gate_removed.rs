@@ -22,16 +22,17 @@
 
 use crate::common;
 
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use common::run_cli;
 use datum_core::test_util::fresh_db;
+use datum_parse::time::utc_now;
 
 /// Age the `_LAST` pointer by `minutes`, as if the user had walked away.
 fn age_pointer(db: &datum_core::db::Db, minutes: i64) {
     db.conn()
         .execute(
             "UPDATE last_docs SET time = ?1",
-            rusqlite::params![(Utc::now() - Duration::minutes(minutes)).to_rfc3339()],
+            rusqlite::params![(utc_now() - Duration::minutes(minutes)).to_rfc3339()],
         )
         .unwrap();
 }
@@ -126,7 +127,7 @@ fn an_old_tombstone_is_reachable_without_a_flag() {
     db.conn()
         .execute(
             "UPDATE entries SET deleted_at = ?1 WHERE hid = ?2",
-            rusqlite::params![(Utc::now() - Duration::hours(30)).to_rfc3339(), hid],
+            rusqlite::params![(utc_now() - Duration::hours(30)).to_rfc3339(), hid],
         )
         .unwrap();
     db.conn().execute("DELETE FROM last_docs", []).unwrap();

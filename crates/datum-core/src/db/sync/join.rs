@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::db::Db;
 use crate::error::Result;
+use crate::time::system_now;
 
 /// What a pending join holds: the ticket, as handed, and what it says of
 /// itself, for `sync status` to say without decoding it.
@@ -77,7 +78,7 @@ impl Db {
     pub fn sync_join_hold(&self, join: &PendingJoin) -> Result<()> {
         let mut join = join.clone();
         if join.since.is_empty() {
-            join.since = chrono::Utc::now().to_rfc3339();
+            join.since = system_now().to_rfc3339();
         }
         self.conn.execute(
             "INSERT OR REPLACE INTO _meta (key, value) VALUES ('sync_join', ?1)",

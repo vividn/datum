@@ -7,6 +7,7 @@ use crate::common;
 
 use common::run_cli;
 use datum_core::test_util::fresh_db;
+use datum_parse::time::utc_now;
 use datum_parse::time::DatumTime;
 use serde_json::{json, Value};
 
@@ -300,11 +301,11 @@ fn single_comment_is_still_an_array() {
 #[test]
 fn durations_and_time_flags_keep_their_units() {
     let db = fresh_db();
-    let before = chrono::Utc::now();
+    let before = utc_now();
     run_cli(&["occur", "ahead", "-t", "+30s"], &db).expect("occur ahead -t +30s");
     run_cli(&["occur", "back", "-q"], &db).expect("occur back -q");
     run_cli(&["start", "half", "dur=30m"], &db).expect("start half dur=30m");
-    let after = chrono::Utc::now();
+    let after = utc_now();
 
     let at = |field: &str| {
         datum_core::test_util::logged_entries(&db, field)[0]

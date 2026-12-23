@@ -30,6 +30,7 @@ use datum_core::{
     ids::Hid,
     last_docs, undo_log,
 };
+use datum_parse::time::system_now;
 
 use crate::{
     args::{OutputFlagsExt, RedoArgs, RevertArgs, UndoArgs},
@@ -235,7 +236,7 @@ fn last_on_fields(db: &Db, fields: &[String]) -> Result<Step> {
     Ok(Step {
         action: None,
         took,
-        time: time.unwrap_or_else(chrono::Utc::now),
+        time: time.unwrap_or_else(system_now),
         skipped: Vec::new(),
         report: String::new(),
         members: all,

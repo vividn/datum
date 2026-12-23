@@ -20,13 +20,13 @@
 #[cfg(feature = "native")]
 use anyhow::{Context, Result};
 #[cfg(feature = "native")]
-use chrono::Utc;
-#[cfg(feature = "native")]
 use datum_core::db::Db;
 use datum_core::{
     entry::{Entry, Verb},
     time::DatumTime,
 };
+#[cfg(feature = "native")]
+use datum_parse::time::utc_now;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
@@ -238,7 +238,7 @@ pub fn edit(args: EditArgs, db: &Db) -> Result<()> {
     let mut updated = existing.clone();
     edited_view.apply_to(&mut updated);
     settle_edited_zone(&existing, &mut updated)?;
-    updated.modify_time = Utc::now();
+    updated.modify_time = utc_now();
     crate::commands::helpers::resolve_spec_colors(&mut updated, &existing)?;
     crate::commands::helpers::settle_timezone_edit(&existing, &mut updated)?;
 

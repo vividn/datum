@@ -27,6 +27,7 @@ use crate::db::Db;
 use crate::error::{DatumError, Result};
 use crate::history::ChangeKind;
 use crate::ids::Hid;
+use crate::time::system_now;
 
 /// Singleton row id for the `last_docs` table.
 pub(crate) const LAST_DOCS_ROW: i64 = 1;
@@ -49,7 +50,7 @@ pub fn set_last_docs(db: &Db, hids: &[Hid]) -> Result<()> {
         return Ok(());
     }
     let json = serde_json::to_string(hids)?;
-    let now = Utc::now().to_rfc3339();
+    let now = system_now().to_rfc3339();
     db.conn().execute(
         "INSERT INTO last_docs (id, hids, time) VALUES (?1, ?2, ?3)
          ON CONFLICT(id) DO UPDATE SET hids = excluded.hids, time = excluded.time",
@@ -170,21 +171,21 @@ mod tests {
 
     #[test]
     fn protection_window_recent_pointer_is_inside() {
-        let now = Utc::now();
+        let now = system_now();
         assert!(within_protection_window(now, now));
         assert!(within_protection_window(now - Duration::minutes(10), now));
     }
 
     #[test]
     fn stale_warning_is_silent_inside_ten_minutes() {
-        let now = Utc::now();
+        let now = system_now();
         assert!(stale_warning_age(now, now).is_none());
         assert!(stale_warning_age(now - Duration::minutes(9), now).is_none());
     }
 
     #[test]
     fn stale_warning_names_the_age_past_ten_minutes() {
-        let now = Utc::now();
+        let now = system_now();
         let age = stale_warning_age(now - Duration::minutes(23), now).expect("past the line");
         assert_eq!(age.num_minutes(), 23);
     }
@@ -225,7 +226,7 @@ mod tests {
 
     #[test]
     fn protection_window_old_pointer_is_outside() {
-        let now = Utc::now();
+        let now = system_now();
         assert!(!within_protection_window(now - Duration::minutes(20), now));
     }
 }

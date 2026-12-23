@@ -17,6 +17,7 @@ use std::io::Read;
 
 use anyhow::{anyhow, ensure, Result};
 use datum_core::db::Db;
+use datum_parse::time::system_now;
 use datum_sync::vault::channel;
 use serde_json::{json, Value};
 
@@ -104,7 +105,7 @@ pub(super) fn run(db: &Db, act: SyncVaultAct) -> Result<()> {
                 approve_pin(db, &mut grant, admin_key.as_deref())?;
             }
             let names = channel::names_key(db, &mut grant)?;
-            grant["connected"] = chrono::Utc::now().to_rfc3339().into();
+            grant["connected"] = system_now().to_rfc3339().into();
             db.vault_store_keep(&grant)?;
             channel::note_names(db, names)?;
             let mut out = shown(db, Some(&grant))?;
@@ -493,7 +494,7 @@ pub(super) fn beside<T>(path: Option<std::path::PathBuf>, run: impl FnOnce() -> 
 
 #[cfg(feature = "net")]
 fn stamp() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    system_now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
 /// The store kept, never its secret, with what its last pass waits on, and
@@ -564,6 +565,7 @@ fn said(kept: Option<&Value>) -> String {
 
 #[cfg(feature = "net")]
 mod dropbox {
+    use datum_parse::time::system_now;
     use std::io::{BufRead, IsTerminal};
 
     use anyhow::{bail, Context, Result};
@@ -637,7 +639,7 @@ mod dropbox {
                 );
             }
         };
-        kept["connected"] = chrono::Utc::now().to_rfc3339().into();
+        kept["connected"] = system_now().to_rfc3339().into();
         db.vault_store_keep(&kept)?;
         println!("{}", channel::connected(&kept, names));
         super::checked(db, &kept, names);
@@ -754,6 +756,7 @@ mod dropbox {
 mod onedrive {
     use anyhow::{bail, Context, Result};
     use datum_core::db::Db;
+    use datum_parse::time::system_now;
     use datum_sync::vault::channel;
     use datum_sync::vault::onedrive::{self, Hosts};
 
@@ -784,7 +787,7 @@ mod onedrive {
         let names = super::approve_pin(db, &mut kept, None)
             .and_then(|()| channel::names_key(db, &mut kept))
             .context("nothing connected: remove the app from the Microsoft account's apps to end the grant just made")?;
-        kept["connected"] = chrono::Utc::now().to_rfc3339().into();
+        kept["connected"] = system_now().to_rfc3339().into();
         db.vault_store_keep(&kept)?;
         println!("{}", channel::connected(&kept, names));
         super::checked(db, &kept, names);
@@ -798,6 +801,7 @@ pub(crate) mod s3 {
 
     use anyhow::{bail, Context, Result};
     use datum_core::db::Db;
+    use datum_parse::time::system_now;
     use datum_sync::vault::channel;
     use datum_sync::vault::s3::{Grant, S3Store};
     use datum_sync::vault::VaultStore;
@@ -827,7 +831,7 @@ pub(crate) mod s3 {
         )
         .map_err(anyhow::Error::msg)?;
         let mut kept = grant.to_json();
-        kept["connected"] = chrono::Utc::now().to_rfc3339().into();
+        kept["connected"] = system_now().to_rfc3339().into();
         let (before, names) = keep(db, &mut kept, &S3Store::new(grant))
             .with_context(|| format!("{bucket} with the key {id} is not kept"))?;
         println!("{}", channel::connected(&kept, names));

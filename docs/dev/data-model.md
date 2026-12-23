@@ -27,7 +27,11 @@ What an entry stores, and how its time and its zone are read. Its rules hold as 
 - `at` + `dur`: the one instant and the span it covers — see the time model below. There are no `time_start` / `time_end` columns.
 - the zone travels with the time (`at_tz`): an IANA name, e.g. "America/Chicago"
 - What a person types and reads calls the time `at` (da-o5bww): `at=` and `at_uncertainty=` on a line (`occur_time=` still read), `%at%` in a template (`%occur_time%` and `%occurTime%` still read), `at`, `at_tz`, `at_offset` and `at_uncertainty` in `get`, `edit`, `history`, `why` and `conflicts`. The column, the Rust names, a backup's lines and new ops say it too (da-95avu, schema 76, a sync floor): an op signed before says `occur_time`, and `Op::parse` reads it as `at`, as a spooled line and an old snapshot or backup are read. `entries` keeps `occur_time`, `occur_time_offset`, `occur_time_tz` and `occur_time_uncertainty` as untyped virtual columns, the one named exception, because a kit view's SQL is an entry in a signed op and so can never be rewritten; nothing in datum reads them. So `at` is no data key: refused on a new write, and one already held (an import, another copy) is named by `datum check` (`reserved_data_key`) and `db v2import`, and kept.
-- `create_time` / `modify_time` / `client_id`
+- `create_time` / `modify_time` / `client_id`: when the entry was logged and when it was last
+  written, both now whatever `-t`, `-y` or `-d` make of `at` (`entry_times.rs`). An `update` or a
+  `delete` moves `modify_time` alone. Now is `utc_now()`, the person's time, which `script --now`
+  sets; an op's HLC, and all that another machine or a later run judges, is `system_now()`, the
+  machine's, which it does not (da_e1mj03mz).
 
 ## Time model
 All four combinations are valid as INPUT:

@@ -1,13 +1,13 @@
 //! `datum dayview` CLI tests (datum-parity multi-day visualization).
-#![allow(clippy::disallowed_types)] // native tests: `chrono::Local` is the host zone the binary reads too
 
 use crate::common;
 
-use chrono::{Local, Utc};
+use chrono::Utc;
 use common::run_cli;
 use datum_core::entry::Verb;
 use datum_core::test_util::{entry_builder, freeze_time, fresh_db};
 use datum_core::time::{DatumTime, Zone};
+use datum_parse::time::utc_now;
 
 /// Noon UTC `days_back` days ago. `time_start_utc` stamps a fixture `UTC`,
 /// and dayview cuts its days, today among them, on the clock the record is
@@ -289,7 +289,7 @@ fn dayview_html_output_wraps_svg() {
 /// the suite runs before the logged hour. A finished day has no such
 /// dependence on the wall clock.
 fn yesterday() -> String {
-    (Local::now().date_naive() - chrono::Duration::days(1))
+    (datum_parse::DatumTime::now().local_time().date_naive() - chrono::Duration::days(1))
         .format("%Y-%m-%d")
         .to_string()
 }
@@ -733,7 +733,8 @@ fn a_false_dur_block_is_a_hole_cut_out_of_the_enclosing_block() {
 
 /// Local 10:00, `days` days before yesterday, as UTC.
 fn ten_am_days_before_yesterday(days: i64) -> chrono::DateTime<Utc> {
-    let date = Local::now().date_naive() - chrono::Duration::days(1 + days);
+    let date =
+        datum_parse::DatumTime::now().local_time().date_naive() - chrono::Duration::days(1 + days);
     Zone::host()
         .resolve(date.and_hms_opt(10, 0, 0).unwrap())
         .for_boundary()
@@ -1529,7 +1530,7 @@ fn dayview_data_layer_is_the_bands_alone() {
     entry_builder("mood")
         .verb(Verb::Switch)
         .state(serde_json::json!("calm"))
-        .time_start_utc(Utc::now() - chrono::Duration::minutes(10))
+        .time_start_utc(utc_now() - chrono::Duration::minutes(10))
         .insert(&db);
     let picture = |extra: &[&str]| {
         let tmp = tempfile::NamedTempFile::with_suffix(".svg").unwrap();
@@ -1567,7 +1568,7 @@ fn dayview_data_layer_is_the_bands_alone() {
         chrono::DateTime::parse_from_rfc3339(&attr(&layer, r#"class="day-data""#, "data-drawn"))
             .unwrap();
     assert!(
-        (Utc::now() - drawn.with_timezone(&Utc)).num_seconds().abs() < 60,
+        (utc_now() - drawn.with_timezone(&Utc)).num_seconds().abs() < 60,
         "{drawn}"
     );
     // The word, not a date from the host's clock: the day is cut in the zone

@@ -7,6 +7,7 @@ use crate::common;
 
 use common::run_cli;
 use datum_core::test_util::{fresh_db, logged_entries};
+use datum_parse::time::utc_now;
 
 fn refusal(args: &[&str], db: &datum_core::db::Db) -> String {
     format!("{:#}", run_cli(args, db).unwrap_err())
@@ -148,7 +149,7 @@ fn track_and_ignore_take_a_list() {
     }
     run_cli(&["ignore", "a,b,c"], &db).unwrap();
     let ignored: Vec<String> = db
-        .get_tracked_fields(chrono::Utc::now())
+        .get_tracked_fields(utc_now())
         .unwrap()
         .into_iter()
         .filter(|f| f.ignored)

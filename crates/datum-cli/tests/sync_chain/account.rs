@@ -4,6 +4,8 @@
 //! admins, which signs its acts only with the PRF output in hand (da-k04lr);
 //! and a device signed in to it admits itself with an invite that key signed.
 
+use datum_parse::time::utc_now;
+
 use super::*;
 
 /// The PRF output whose account key `chain.rs`'s derivation test names.
@@ -563,7 +565,7 @@ fn the_prf_renews_the_chain_list_and_a_device_without_it_says_when_it_lapses() {
         vault: None,
         pages: 0,
     };
-    let six_days_ago = chrono::Utc::now().timestamp_micros() as u64 - 6 * 86_400_000_000;
+    let six_days_ago = utc_now().timestamp_micros() as u64 - 6 * 86_400_000_000;
     let r = account::Record {
         relay: None,
         chains: vec![other],
@@ -646,7 +648,7 @@ fn the_chain_list_goes_to_both_relays_and_either_one_serves() {
         let said = json(&String::from_utf8(out.stdout).unwrap())["renew"].clone();
         let at = said.as_str().unwrap().split("lapses ").nth(1).unwrap()[..10].to_string();
         let at = chrono::NaiveDate::parse_from_str(&at, "%Y-%m-%d").unwrap();
-        (at - chrono::Utc::now().date_naive()).num_days()
+        (at - utc_now().date_naive()).num_days()
     };
     let keys = account_keys(&[7; 32]);
     // A list of `chain` signed at `at`, as another device of the account's.
@@ -669,7 +671,7 @@ fn the_chain_list_goes_to_both_relays_and_either_one_serves() {
         let r = account::open(&hex, &account::public(&keys.sign), &keys.seal).unwrap();
         r.chains.into_iter().map(|c| c.chain).collect()
     };
-    let now = chrono::Utc::now().timestamp_micros() as u64;
+    let now = utc_now().timestamp_micros() as u64;
 
     // Both up: each holds it, and it lapses a year on, ours's horizon.
     assert!(renew(&ours.url, &n0.url) >= 364);

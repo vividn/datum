@@ -6,7 +6,7 @@
 //! session, and datum.day's, whose transport is in the page and reaches these
 //! through the CLI (`datum sync handshake`, da-6kpj5).
 
-use chrono::{SecondsFormat, Utc};
+use chrono::SecondsFormat;
 use rusqlite::{params, OptionalExtension};
 use serde_json::Value;
 
@@ -14,6 +14,7 @@ use super::chain::{self, Chain};
 use super::endpoint;
 use crate::db::Db;
 use crate::error::{DatumError, Refusal, Result};
+use crate::time::system_now;
 
 mod presence;
 
@@ -37,12 +38,12 @@ pub const COPY: &str =
     "this peer is a copy of this database (same endpoint key); run `datum sync chain rekey` on one of them";
 
 fn now() -> String {
-    Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)
+    system_now().to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
 /// A new invite secret, and when an invite made now for `expires` ends.
 pub fn invite_secret(expires: std::time::Duration) -> (String, String) {
-    let expires_at = (Utc::now() + expires).to_rfc3339_opts(SecondsFormat::Secs, true);
+    let expires_at = (system_now() + expires).to_rfc3339_opts(SecondsFormat::Secs, true);
     let secret = rand::random::<[u8; 32]>()
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -461,7 +462,7 @@ mod tests {
         genesis(&a, "a");
         a.vault_new_epoch(chain::ALL).unwrap();
         let device = [8u8; 32];
-        let soon = chrono::Utc::now() + chrono::Duration::milliseconds(300);
+        let soon = system_now() + chrono::Duration::milliseconds(300);
         standing(&a, &device, json!({"expires": soon.to_rfc3339()}));
         let proof = x.sync_standing_claim(&device, "c1").unwrap();
         knock(&a, &x, Some(&proof), None).unwrap();
@@ -560,7 +561,7 @@ mod tests {
         );
 
         let device = [8u8; 32];
-        let soon = chrono::Utc::now() + chrono::Duration::milliseconds(300);
+        let soon = system_now() + chrono::Duration::milliseconds(300);
         standing(&a, &device, json!({"expires": soon.to_rfc3339()}));
         let proof = x.sync_standing_claim(&device, "c1").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(400));

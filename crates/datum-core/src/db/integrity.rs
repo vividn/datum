@@ -5,6 +5,7 @@
 use chrono::Utc;
 
 use crate::error::{DatumError, Result};
+use crate::time::utc_now;
 
 use super::Db;
 
@@ -55,7 +56,7 @@ impl Db {
                     }
                     crate::integrity::Resolution::KeepBoth => {}
                 }
-                crate::integrity::mark_resolved(tx, &warning.id, resolution, Utc::now())?;
+                crate::integrity::mark_resolved(tx, &warning.id, resolution, utc_now())?;
                 Ok(warning)
             },
         )?;

@@ -16,6 +16,7 @@ use crate::db::sync::chain::Chain;
 use crate::db::sync::{digest, endpoint, hex, unhex};
 use crate::db::{Db, WriteBatch};
 use crate::error::{DatumError, Result};
+use crate::time::system_now;
 
 const DOMAIN: &str = "datum presence v1";
 const KEY: &str = "sync_presence";
@@ -67,7 +68,7 @@ impl Db {
             return Ok(Vec::new());
         }
         let ep = endpoint(&self.conn)?;
-        let at = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let at = system_now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         let sig = ep.key.sign(&signed(&chain.id, &ep.id, &at));
         let mine = json!({"presence": ep.id, "at": at, "sig": hex(&sig.to_bytes())});
         let held = held(&self.conn)?;
@@ -87,7 +88,7 @@ impl Db {
     pub fn sync_keep_presence(&self, lines: &str) -> Result<()> {
         let lines: Vec<String> = serde_json::from_str(lines)
             .map_err(|e| DatumError::Other(format!("not a list of lines: {e}")))?;
-        let ahead = Utc::now() + Duration::minutes(5);
+        let ahead = system_now() + Duration::minutes(5);
         let mine = endpoint(&self.conn)?.id;
         self.compute_then_write(|view| {
             let chain = Chain::load(view.conn())?;

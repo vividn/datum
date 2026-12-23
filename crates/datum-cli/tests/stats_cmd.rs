@@ -12,6 +12,7 @@ use datum_cli::args::{StatsArgs, StatsPeriod};
 use datum_commands::commands::stats::{compute_all_fields, compute_stats};
 use datum_core::entry::Verb;
 use datum_core::test_util::{entry_builder, freeze_time, fresh_db};
+use datum_parse::time::utc_now;
 use serde_json::json;
 
 fn at(s: &str) -> DateTime<Utc> {
@@ -1377,7 +1378,7 @@ fn an_occur_field_shows_how_often_and_no_time() {
     // First entry to now: the rates are the count over that span.
     let first = at("2026-01-01T08:00:00Z");
     assert!(
-        (span - (Utc::now() - first).num_seconds()).abs() < 60,
+        (span - (utc_now() - first).num_seconds()).abs() < 60,
         "{span}"
     );
     let per_day = 3.0 * 86_400.0 / span as f64;

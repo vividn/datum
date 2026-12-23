@@ -18,6 +18,7 @@ use datum_core::{
 };
 use datum_parse::input::{split_key_value, TimeArgs};
 use datum_parse::spec_keys::{parse_key_decl, KeyKind, SpecKeyWords};
+use datum_parse::time::utc_now;
 use serde_json::{json, Value as JsonValue};
 use std::collections::BTreeMap;
 
@@ -1163,7 +1164,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
             declare.as_ref(),
             Some(&|tx, e| {
                 if let (true, Some(t)) = (edit_at_now, e.at.as_mut()) {
-                    t.utc = t.utc.max(chrono::Utc::now());
+                    t.utc = t.utc.max(utc_now());
                     if let Some(id) = e.id_structure.clone() {
                         let body = field_spec::interpolate(
                             &id,
@@ -1980,7 +1981,7 @@ pub(crate) fn resolve_underscore_state(
     // as the timeline reads at this moment" — consistent with `datum now`
     // even when the entry being logged is backdated.
     match db
-        .resolve_state_back(field, n, chrono::Utc::now())
+        .resolve_state_back(field, n, utc_now())
         .map_err(anyhow::Error::from)?
     {
         Some(resolved) => Ok(Some(resolved)),

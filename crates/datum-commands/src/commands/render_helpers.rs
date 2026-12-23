@@ -170,6 +170,7 @@ pub(crate) fn rasterize_to_png(svg_xml: &str) -> anyhow::Result<Vec<u8>> {
 mod tests {
     use super::*;
     use datum_core::test_util::{entry_builder, fresh_db};
+    use datum_parse::time::utc_now;
 
     /// The wiring proof for da-8sx8: what a listing prints as `_N` is
     /// what `_N` resolves to. The renderer only ever sees the ordinal
@@ -256,7 +257,7 @@ mod tests {
                 .insert(&db),
         );
         assert_eq!(
-            crate::render::quick_ordinal_map(&entries, Utc::now()),
+            crate::render::quick_ordinal_map(&entries, utc_now()),
             datum_core::ids::quick_ordinals(&db).unwrap()
         );
     }

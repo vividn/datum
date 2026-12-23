@@ -32,9 +32,9 @@ use std::time::Instant;
 use anyhow::{bail, ensure, Context, Result};
 #[cfg(feature = "net")]
 use chrono::DateTime;
-use chrono::Utc;
 use datum_core::db::chain::{self, Chain, Member, Role};
 use datum_core::db::Db;
+use datum_parse::time::system_now;
 use serde_json::{json, Value};
 
 use super::sync_grid::{chains, device_label};
@@ -168,7 +168,7 @@ pub fn grant(
     let (eph, sealed) = chain::seal_grant(&device, &payload).map_err(anyhow::Error::msg)?;
     let mut record = json!({
         "type": "grant", "v": chain::SEAL_V, "chain": carrier.id, "to": device, "eph": eph, "sealed": sealed,
-        "expires": expires_at, "created": Utc::now().to_rfc3339(),
+        "expires": expires_at, "created": system_now().to_rfc3339(),
     });
     // What it grants, for `sync status` and `sync grid` here: no ticket, and
     // this install's alone to read (da-pofki).
@@ -307,7 +307,7 @@ pub fn grant_like(
             let genesis = json!({
                 "type": "genesis", "chain": datum_core::ids::new_ulid().to_lowercase(),
                 "admins": admins, "label": super::sync::copy_label(),
-                "created": Utc::now().to_rfc3339(),
+                "created": system_now().to_rfc3339(),
             });
             let id = genesis["chain"].as_str().unwrap_or_default().to_string();
             records.push(genesis);
@@ -422,9 +422,9 @@ pub(super) struct GrantOf {
 
 impl Seen {
     pub fn expired(&self) -> bool {
-        self.expires
-            .as_deref()
-            .is_some_and(|e| chrono::DateTime::parse_from_rfc3339(e).is_ok_and(|t| t < Utc::now()))
+        self.expires.as_deref().is_some_and(|e| {
+            chrono::DateTime::parse_from_rfc3339(e).is_ok_and(|t| t < system_now())
+        })
     }
 
     pub fn state(&self) -> &'static str {
@@ -600,7 +600,7 @@ fn pending(db: &Db, say_expired: bool) -> Result<Vec<Granted>> {
     for p in newest {
         let s = |k: &str| p[k].as_str().unwrap_or_default().to_string();
         let from = p["from"].as_str().unwrap_or("a device").to_string();
-        let expired = DateTime::parse_from_rfc3339(&s("expires")).is_ok_and(|t| t < Utc::now());
+        let expired = DateTime::parse_from_rfc3339(&s("expires")).is_ok_and(|t| t < system_now());
         if expired {
             if !say_expired {
                 continue;
@@ -850,7 +850,7 @@ fn said_where(path: &Path, at: &str) -> Result<()> {
             Db::open(&path.to_string_lossy())?.sync_chain_write(
                 json!({
                     "type": "grant", "v": chain::SEAL_V, "chain": c.id, "to": to, "eph": eph, "sealed": sealed,
-                    "created": Utc::now().to_rfc3339(),
+                    "created": system_now().to_rfc3339(),
                 }),
                 true,
             )?;
@@ -899,7 +899,7 @@ impl Watch {
             for g in grants {
                 eprintln!(
                     "{} joining «{}»: {} granted it to this device",
-                    Utc::now().to_rfc3339(),
+                    system_now().to_rfc3339(),
                     g.name,
                     g.from
                 );

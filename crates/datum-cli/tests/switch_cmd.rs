@@ -40,6 +40,7 @@ use datum_core::action::Action;
 use datum_core::entry::Verb;
 use datum_core::test_util::{fresh_db, spec_builder};
 use datum_core::{assert_count, assert_entry_matches};
+use datum_parse::time::utc_now;
 use serde_json::json;
 
 /// TS #1: "creates an occur document with a custom state".
@@ -947,7 +948,7 @@ fn any_keys_spec_silently_accepts_undeclared_extra_data_key_at_insert() {
 #[test]
 fn switch_chain_with_end_keyword_lands_block_switch_at_now() {
     let db = fresh_db();
-    let before = chrono::Utc::now();
+    let before = utc_now();
 
     run_cli(
         &[
@@ -965,7 +966,7 @@ fn switch_chain_with_end_keyword_lands_block_switch_at_now() {
     .expect("blockswitch chain dispatch");
 
     let entries = datum_core::test_util::logged_entries(&db, "activity");
-    let after = chrono::Utc::now();
+    let after = utc_now();
 
     // The whole bug: the back-date used to make this 14m in the past.
     assert_eq!(entries.len(), 1, "chain lands exactly one entry");
@@ -1059,7 +1060,7 @@ fn switch_off_is_false_and_the_literal_is_quoted_or_str_marked() {
             .max_by_key(|e| e.at.as_ref().map(|t| t.utc))
             .unwrap();
         assert_eq!(off.state, Some(json!(false)), "{words:?}");
-        let now = chrono::Utc::now();
+        let now = utc_now();
         assert_eq!(db.get_active_state("light", now).unwrap(), json!(false));
     }
     for literal in [r#""off""#, "str://off"] {

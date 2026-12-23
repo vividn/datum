@@ -13,6 +13,7 @@ use datum_core::db::{Db, NowFilter};
 use datum_core::shape::TRACKED_STATE_VALUE;
 use datum_core::test_util::{advance_time, fresh_db, set_time};
 use datum_core::time::DatumTime;
+use datum_parse::time::utc_now;
 use serde_json::{json, Value as JsonValue};
 
 /// The state of the newest entry on `field`, TRACK documents included —
@@ -114,7 +115,7 @@ fn track_reads_the_state_on_the_clock_it_writes_with() {
 
     let db = fresh_db();
     let clock = std::sync::Arc::new(MockClock::new(
-        DatumTime::from_utc_and_tz(Utc::now() + chrono::Duration::days(1), "UTC").unwrap(),
+        DatumTime::from_utc_and_tz(utc_now() + chrono::Duration::days(1), "UTC").unwrap(),
     ));
     install(clock.clone());
     run_cli(&["track", "nap", "--verb", "occur"], &db).unwrap();
@@ -133,7 +134,7 @@ fn track_unignores_an_ignored_field() {
     // What `datum ignore` writes, a minute back so the slugs differ.
     run_cli(&["switch", "mood", "IGNORED", "-t", "-1"], &db).unwrap();
     let ignored = |db: &Db| {
-        db.get_tracked_fields(Utc::now())
+        db.get_tracked_fields(utc_now())
             .unwrap()
             .into_iter()
             .find(|t| t.field == "mood")

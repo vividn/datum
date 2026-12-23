@@ -8,6 +8,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::{DatumError, Result};
+use crate::time::system_now;
 
 use super::support::{has_column, table_exists};
 use super::{Migration, CURRENT_SCHEMA_VERSION, MIGRATIONS};
@@ -439,7 +440,7 @@ pub(super) fn claim_backup_path(
     to: u32,
 ) -> std::result::Result<(std::path::PathBuf, std::fs::File), (std::path::PathBuf, std::io::Error)>
 {
-    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
+    let stamp = system_now().format("%Y%m%dT%H%M%SZ");
     let base = format!(
         "{}.pre-v{from}-to-v{to}-{stamp}",
         db_path.file_name().unwrap_or_default().to_string_lossy()

@@ -79,6 +79,7 @@ them in what a person reads, in code and in comments.
 - `at` is the END of the span `dur` covers; only an open block's `at` is its start. There is no `time_start` or `time_end`.
 - Call the time `at`, never `occur_time`: old ops, backups and kit views still say it, so keep reading it.
 - `at` is no data key: refuse it on a new write.
+- Read now through `DatumTime::now()` or `utc_now()`; what another machine or a later run judges reads `system_now()` (`time/clock.rs`).
 - A time carries its zone, an IANA name (`at_tz`). Draw a day in local time as it was lived, never in the viewer's zone.
 - datum has no units: never add one to a spec, a subfield or an entry, or infer one from a value.
 - `timezone` is a reserved field in every database, whose states are IANA zones or `IGNORED`.

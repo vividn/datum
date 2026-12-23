@@ -48,6 +48,7 @@ use serde_json::{json, Value};
 
 use super::{sidecar, sync, Db};
 use crate::error::{DatumError, Result};
+use crate::time::system_now;
 
 /// How long a drain waits for the write lock before leaving the lines for
 /// the next: it runs before every command, which must not wait on it.
@@ -107,7 +108,7 @@ fn lines(spool: &Path) -> Result<(Vec<Line>, Vec<PathBuf>)> {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Default::default()),
         Err(e) => return Err(e.into()),
     };
-    let found = chrono::Utc::now().to_rfc3339();
+    let found = system_now().to_rfc3339();
     let (mut read, mut kept, mut aside) = (Vec::new(), Vec::new(), Vec::new());
     for (l, line, last) in pieces(&bytes) {
         match line {
@@ -599,7 +600,7 @@ impl Db {
         let to = beside(path, ".spool.rejected");
         append_line(
             &to,
-            format!("{}\t{first}", chrono::Utc::now().to_rfc3339()).as_bytes(),
+            format!("{}\t{first}", system_now().to_rfc3339()).as_bytes(),
         )?;
         replace(
             &spool,
@@ -618,7 +619,7 @@ impl Spool {
             return Ok(false);
         }
         let last = last_docs(&snapshot.conn)?.filter(|l| Some(l) != self.last.as_ref());
-        let now = chrono::Utc::now();
+        let now = system_now();
         let line = json!({
             // Compared only for equality with the last line committed: a
             // random hid, so no two lines can share one.

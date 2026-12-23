@@ -1,11 +1,10 @@
 //! The dayview marks what `datum check integrity` finds (da-0lful): on
 //! the day the flagged entry happened, not the day the warning was filed,
 //! repeated states included, a resolved warning not.
-#![allow(clippy::disallowed_types)] // native tests: `chrono::Local` is the host zone the binary reads too
 
 use std::path::Path;
 
-use chrono::{Local, NaiveDate};
+use chrono::NaiveDate;
 use datum_core::db::Db;
 use datum_core::integrity::{IntegrityKind, ListFilter, Resolution};
 use datum_core::time::Zone;
@@ -30,7 +29,7 @@ fn datum(db: &Path, args: &[&str]) -> String {
 }
 
 fn yesterday() -> NaiveDate {
-    Local::now().date_naive() - chrono::Days::new(1)
+    datum_parse::DatumTime::now().local_time().date_naive() - chrono::Days::new(1)
 }
 
 /// `HH:MM` yesterday, as `-t` takes it and as the dayview's `data-at` says it.
@@ -82,7 +81,10 @@ fn a_double_start_backfilled_onto_yesterday_marks_yesterday_not_today() {
     datum(&db, &["start", "work", "-t", &ten]);
     datum(&db, &["start", "work", "-t", &eleven]);
 
-    let today = Local::now().date_naive().to_string();
+    let today = datum_parse::DatumTime::now()
+        .local_time()
+        .date_naive()
+        .to_string();
     let error = (
         "work".into(),
         "opened while already open".into(),

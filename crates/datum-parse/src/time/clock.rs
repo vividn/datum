@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use chrono::{FixedOffset, Offset, Utc};
+use chrono::{DateTime, FixedOffset, Offset, Utc};
 use chrono_tz::Tz;
 
 use crate::time::datum_time::DatumTime;
@@ -187,7 +187,7 @@ fn is_posix_tz(tz: &str) -> bool {
 /// unnameable host then had no offset either, and every timestamp landed at
 /// UTC. The kernel follows `/etc/localtime` on `open(2)` wherever it points,
 /// so the contents are readable even on hosts whose *path* yields no name.
-#[allow(clippy::disallowed_types)] // the one sanctioned read of `chrono::Local`
+#[allow(clippy::disallowed_types, clippy::disallowed_methods)] // the one sanctioned read of `chrono::Local`
 pub fn host_offset() -> FixedOffset {
     chrono::Local::now().offset().fix()
 }
@@ -268,7 +268,7 @@ pub struct SystemClock;
 
 impl Clock for SystemClock {
     fn now(&self) -> DatumTime {
-        let utc = Utc::now();
+        let utc = system_now();
         match host_iana_tz_name() {
             // The offset is the named zone's, so the two cannot disagree.
             // `chrono::Local` knows no zone under wasm32-wasip1 and put +0
@@ -343,6 +343,34 @@ pub fn now() -> DatumTime {
         Some(c) => c.now(),
         None => SystemClock.now(),
     }
+}
+
+/// The person's time, as a bare instant: what their entries and every read of
+/// them are judged by, so an installed clock (`script --now`) moves it.
+pub fn utc_now() -> DateTime<Utc> {
+    current().map_or_else(system_now, |c| c.now().utc)
+}
+
+/// The machine's time: what another machine or a later run judges (an op's
+/// HLC, an invite's expiry, a signature, a backup), so no installed clock moves it.
+#[allow(clippy::disallowed_methods)] // the one sanctioned read of `Utc::now`
+pub fn system_now() -> DateTime<Utc> {
+    #[cfg(any(test, feature = "test-util"))]
+    if let Some(t) = PINNED_SYSTEM.get() {
+        return t;
+    }
+    Utc::now()
+}
+
+#[cfg(any(test, feature = "test-util"))]
+thread_local! {
+    static PINNED_SYSTEM: std::cell::Cell<Option<DateTime<Utc>>> = const { std::cell::Cell::new(None) };
+}
+
+/// Pin [`system_now`] on this thread (`None` lets it go): tests alone, never a flag.
+#[cfg(any(test, feature = "test-util"))]
+pub fn pin_system(t: Option<DateTime<Utc>>) {
+    PINNED_SYSTEM.set(t);
 }
 
 /// Test-only `TZ` override guard, shared crate-wide.

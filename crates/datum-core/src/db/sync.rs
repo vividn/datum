@@ -76,17 +76,17 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use super::insert::{apply_entry_state, try_insert};
+use super::row_mapper::row_to_entry;
+use super::spec::{SPEC_FIELD, SPEC_KIT_KEY};
+use super::{past_kit_indexes, Db, WriteBatch};
 use crate::entry::{new_hid, Entry};
 use crate::error::{DatumError, Result};
 use crate::field_spec::FieldSpec;
 use crate::history::{self, ChangeKind};
 use crate::ids::{Hid, Slug};
 use crate::migrations::{peek_schema_version, CURRENT_SCHEMA_VERSION};
-
-use super::insert::{apply_entry_state, try_insert};
-use super::row_mapper::row_to_entry;
-use super::spec::{SPEC_FIELD, SPEC_KIT_KEY};
-use super::{past_kit_indexes, Db, WriteBatch};
+use crate::time::{system_now, utc_now};
 
 pub mod account;
 mod admitting;
@@ -549,7 +549,7 @@ thread_local! {
 
 /// This copy's wall clock, in ms.
 fn now_ms() -> i64 {
-    let now = Utc::now().timestamp_millis();
+    let now = system_now().timestamp_millis();
     #[cfg(test)]
     let now = now + SKEW.with(std::cell::Cell::get);
     now
@@ -2355,7 +2355,7 @@ fn keep_what_was_here(conn: &Connection, chain: &Chain, w: &chain::Wipe) -> Resu
         let mut out = std::io::BufWriter::new(&file);
         let header = json!({
             "type": "daydumb_backup", "schema_version": CURRENT_SCHEMA_VERSION,
-            "backup_time": Utc::now().to_rfc3339(), "source_db": path, "entry_count": count,
+            "backup_time": system_now().to_rfc3339(), "source_db": path, "entry_count": count,
         });
         writeln!(out, "{header}").map_err(io)?;
         let mut stmt = conn.prepare(&format!("SELECT * {live} ORDER BY slug"))?;
@@ -2979,7 +2979,7 @@ impl Db {
                         };
                         match gone {
                             true => {
-                                let at = pre.deleted_at.unwrap_or_else(Utc::now);
+                                let at = pre.deleted_at.unwrap_or_else(utc_now);
                                 set.insert("deleted_at".into(), json!(at));
                             }
                             false => unset.push(json!("deleted_at")),
@@ -3004,7 +3004,7 @@ impl Db {
             let mut r = Some(shown);
             fold_into(&mut r, &picked);
             let mut post = entry_from(r.unwrap_or_default())?;
-            post.modify_time = Utc::now();
+            post.modify_time = utc_now();
             history::record(tx, &pre, ChangeKind::UserEdit)?;
             apply_entry_state(tx, &post)?;
             let post = fetch_by_hid(tx, hid)?.unwrap_or(post);

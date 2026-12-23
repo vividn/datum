@@ -16,6 +16,7 @@ use datum_parse::entry_id;
 
 use crate::dur::Dur;
 use crate::ids::{Hid, Slug};
+use crate::time::utc_now;
 use crate::time::DatumTime;
 
 /// The stored-shape classifier — re-exported from `datum-parse` so
@@ -276,7 +277,7 @@ impl Entry {
     ) -> Self {
         let field = field.into();
         let client_id = client_id.into();
-        let now = Utc::now();
+        let now = utc_now();
 
         let hid = new_hid();
 
@@ -803,7 +804,7 @@ mod tests {
     fn deleted_ness_changes_the_content_hash() {
         let live = hashable_block();
         let mut dead = live.clone();
-        dead.deleted_at = Some(Utc::now());
+        dead.deleted_at = Some(utc_now());
 
         assert_ne!(
             live.expected_content_hash(),

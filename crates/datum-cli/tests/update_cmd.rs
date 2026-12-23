@@ -35,10 +35,11 @@
 
 use crate::common;
 
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use common::run_cli;
 use datum_core::db::Db;
 use datum_core::test_util::{fresh_db, logged_all};
+use datum_parse::time::utc_now;
 use serde_json::{json, Value};
 use std::process::{Output, Stdio};
 
@@ -413,7 +414,7 @@ fn a_stale_last_asks_first_and_a_no_writes_nothing() {
         .conn()
         .execute(
             "UPDATE last_docs SET time = ?1",
-            [(Utc::now() - Duration::minutes(16)).to_rfc3339()],
+            [(utc_now() - Duration::minutes(16)).to_rfc3339()],
         )
         .unwrap();
 

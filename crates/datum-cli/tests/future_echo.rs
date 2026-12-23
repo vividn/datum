@@ -6,13 +6,14 @@
 use std::path::Path;
 use std::process::Output;
 
-use chrono::{DateTime, Duration, FixedOffset, NaiveTime, Timelike, Utc};
+use chrono::{DateTime, Duration, FixedOffset, NaiveTime, Timelike};
+use datum_parse::time::utc_now;
 
 const HINT: &str = "note: `retime -y` to move to yesterday";
 
 /// A POSIX `TZ` whose clock reads about `h:m` now, and its offset.
 fn clock_reading(h: i64, m: i64) -> (String, FixedOffset) {
-    let now = Utc::now();
+    let now = utc_now();
     let minutes = i64::from(now.hour() * 60 + now.minute());
     let east = (h * 60 + m - minutes).rem_euclid(1440);
     let east = if east > 720 { east - 1440 } else { east };
@@ -100,7 +101,7 @@ fn log_at(
 fn an_evening_logged_in_the_morning_is_hinted_and_retime_y_moves_it_to_yesterday() {
     let (stderr, stored, dir, tz) = log_at(9, 0, "23:30");
     assert_eq!(stderr.trim(), HINT);
-    let today = Utc::now().with_timezone(stored.offset()).date_naive();
+    let today = utc_now().with_timezone(stored.offset()).date_naive();
     let clock = NaiveTime::from_hms_opt(23, 30, 0).unwrap();
     assert_eq!((stored.date_naive(), stored.time()), (today, clock));
 

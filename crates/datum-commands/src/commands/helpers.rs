@@ -12,6 +12,7 @@ use datum_core::{
     field_spec::SpecRegistry,
     ids::{contains_wildcard, resolve_quickid, resolve_quickid_all, resolve_quickid_single, Hid},
 };
+use datum_parse::time::system_now;
 use serde_json::Value as JsonValue;
 
 use crate::commands::question::{is_yes, Question};
@@ -598,8 +599,7 @@ pub(crate) fn resolve_batch(
 ///
 /// [`STALE_WARNING_MINUTES`]: datum_core::last_docs::STALE_WARNING_MINUTES
 pub(crate) fn warn_if_stale(phrase: &str, reference_time: chrono::DateTime<chrono::Utc>) {
-    if let Some(age) = datum_core::last_docs::stale_warning_age(reference_time, chrono::Utc::now())
-    {
+    if let Some(age) = datum_core::last_docs::stale_warning_age(reference_time, system_now()) {
         eprintln!("warning: {phrase} {}", spell_age(age));
     }
 }
@@ -743,7 +743,7 @@ fn confirm_stale(
         .collect::<Vec<_>>()
         .join(",");
     let moved = shown.is_some_and(|s| s != hids);
-    if shown.is_none() && within_protection_window(reference.time, chrono::Utc::now()) {
+    if shown.is_none() && within_protection_window(reference.time, system_now()) {
         return Ok(true);
     }
     // Answered, it was asked already: nothing is said again (da-e7739) —
@@ -1140,6 +1140,7 @@ mod tests {
         field_spec::{FieldSpec, SubfieldSpec, SubfieldType},
         time::DatumTime,
     };
+    use datum_parse::time::utc_now;
     use serde_json::json;
     use std::collections::BTreeMap;
 
@@ -1388,7 +1389,7 @@ mod tests {
     fn confirm_within_protection_window_skips_prompt() {
         let db = Db::open_in_memory().unwrap();
         let hid = seed_entry_with_hid(&db, "mood");
-        // set_last_docs stamps the pointer with Utc::now(), well within
+        // set_last_docs stamps the pointer with utc_now(), well within
         // the protection window.
         set_last_docs(&db, &[hid]).unwrap();
         let mut stdin = std::io::Cursor::new(Vec::<u8>::new());
@@ -1411,7 +1412,7 @@ mod tests {
         // `last_docs` stores `time` as an RFC-3339 string; we rewrite
         // it directly so the test doesn't have to wait 15 minutes.
         set_last_docs(db, std::slice::from_ref(hid)).unwrap();
-        let stale = chrono::Utc::now() - chrono::Duration::minutes(PROTECTION_WINDOW_MINUTES + 5);
+        let stale = utc_now() - chrono::Duration::minutes(PROTECTION_WINDOW_MINUTES + 5);
         db.conn()
             .execute(
                 "UPDATE last_docs SET time = ?1",

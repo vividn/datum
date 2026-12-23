@@ -2,13 +2,13 @@
 //! operator (`key+=x`, `key-=x`, da-p9gf5) reads of it, and the drift
 //! `check` finds when the merged history contradicts what one assumed.
 
-use chrono::Utc;
 use rusqlite::{params, Connection};
 use serde_json::{json, Map, Value as JsonValue};
 
 use crate::doc_ref::{data_refs, state_refs};
 use crate::entry::Entry;
 use crate::error::Result;
+use crate::time::utc_now;
 
 use super::types::LIVE_SQL;
 use super::{is_meta_field, Db};
@@ -60,7 +60,7 @@ impl Db {
         if !comments.is_empty() {
             record.insert("comment".into(), comments.into());
         }
-        match self.state_at(field, Utc::now())? {
+        match self.state_at(field, utc_now())? {
             Some(state) if !state.is_null() => record.insert("state".into(), state),
             _ => record.remove("state"),
         };
@@ -283,6 +283,7 @@ fn replay(conn: &Connection, field: &str, key: &str) -> Result<Option<KeyDrift>>
 
 #[cfg(test)]
 mod tests {
+    use chrono::Utc;
     use chrono::{Duration, TimeZone};
     use serde_json::json;
 

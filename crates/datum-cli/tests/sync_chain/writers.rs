@@ -1,6 +1,8 @@
 //! A writer (da-o5o6m): it writes entries as a member does, and serves as a
 //! reader does, its own ops alone. Only a member relays.
 
+use datum_parse::time::utc_now;
+
 use super::*;
 
 /// `copy` redeeming a writer's invite of `member`'s, with `filter`'s flags,
@@ -1125,7 +1127,7 @@ fn own_edit(
         "slug": slug, "hid": hid, "kind": "update", "field": "coffee", "raw": null,
         "alias_chain": null, "effect": { "set": { "data.x": data } }, "deps": { w.id(): of },
     });
-    signed_at(w, to, op, chrono::Utc::now() + chrono::Duration::minutes(4))
+    signed_at(w, to, op, utc_now() + chrono::Duration::minutes(4))
 }
 
 /// The `x` the entry holding row `hid` shows on `copy`.
@@ -2079,11 +2081,7 @@ fn a_writers_backdated_spec_takes_no_members_word() {
         let mut create = json(&w.query(&sql));
         create["deps"] = serde_json::json!({});
         create["effect"]["create"]["create_time"] = "2020-01-01T00:00:00.000Z".into();
-        let at = if backdate_hlc {
-            then
-        } else {
-            chrono::Utc::now()
-        };
+        let at = if backdate_hlc { then } else { utc_now() };
         let out = a.run(&["sync", "pipe", "apply"], &signed_at(&w, &a, create, at));
         assert!(
             out.status.success(),

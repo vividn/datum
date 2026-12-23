@@ -1,6 +1,8 @@
 //! Readers over the link: one ahead of a member, one refused for holding entries, and
 //! a filtered one.
 
+use datum_parse::time::utc_now;
+
 use super::*;
 
 /// A reader ahead of the member it syncs with (da-t3ey2): r holds an entry
@@ -218,7 +220,7 @@ fn an_invites_ticket_names_its_database_and_whom_it_admits() {
 fn a_reader_met_by_a_third_copy_is_seen_reaching_the_chain() {
     let (a, b, r) = admitted_unheard(&["--reader"]);
     let sync = |c: &Copy| String::from_utf8(c.run(&["sync"]).stdout).unwrap();
-    let now = || chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let now = || utc_now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let a_runs = a.serve(&["sync", "run"]);
     assert!(sync(&b).contains("verify ok"));
     drop(a_runs);

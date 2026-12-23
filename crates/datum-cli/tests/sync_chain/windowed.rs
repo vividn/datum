@@ -3,6 +3,7 @@
 //! `--specs` every spec and alias.
 
 use chrono::{DateTime, Duration, DurationRound, Utc};
+use datum_parse::time::utc_now;
 
 use super::*;
 
@@ -82,7 +83,7 @@ fn holds(copy: &Copy, hid: &str) -> bool {
 #[test]
 fn a_day_window_holds_the_day_every_spec_and_alias_and_each_fields_state_at_its_start() {
     let (a, _b) = chained();
-    let hour = Utc::now().duration_trunc(Duration::hours(1)).unwrap();
+    let hour = utc_now().duration_trunc(Duration::hours(1)).unwrap();
     a.ok(&["switch", "mood", "happy", "-t", "-4320"]);
     // coffee's first is what made it tracked: its state at the start.
     for ago in ["-4400", "-2880", "-600"] {

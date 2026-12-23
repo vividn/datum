@@ -38,6 +38,7 @@ use crate::entry::Entry;
 use crate::error::Result;
 use crate::history::ChangeKind;
 use crate::ids::Hid;
+use crate::time::system_now;
 
 thread_local! {
     /// The running command's action: `None` outside a scope, `Some(None)`
@@ -106,7 +107,7 @@ pub(crate) fn current(conn: &Connection, kind: ChangeKind) -> Result<Option<i64>
     conn.execute("DELETE FROM undo_actions WHERE undone = 1", [])?;
     conn.execute(
         "INSERT INTO undo_actions (time) VALUES (?1)",
-        [Utc::now().to_rfc3339()],
+        [system_now().to_rfc3339()],
     )?;
     let id = conn.last_insert_rowid();
     ACTION.set(Some(Some(id)));
@@ -340,7 +341,7 @@ fn load(conn: &Connection, filter: &str) -> Result<Option<Action>> {
     }));
     let time = DateTime::parse_from_rfc3339(&time)
         .map(|t| t.with_timezone(&Utc))
-        .unwrap_or_else(|_| Utc::now());
+        .unwrap_or_else(|_| system_now());
     Ok(Some(Action {
         id,
         time,

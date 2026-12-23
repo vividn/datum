@@ -11,6 +11,11 @@ disallowed-methods = [
     { path = "chrono::TimeZone::from_local_datetime", reason = "use datum_parse::time::Zone::resolve, then Resolved::for_boundary() (da-ztae) — .single() silently drops the two DST cases" },
     { path = "chrono::NaiveDateTime::and_local_timezone", reason = "use datum_parse::time::Zone::resolve, then Resolved::for_boundary() (da-ztae) — .single() silently drops the two DST cases" },
 
+    # Every now is read through `datum_parse::time::clock` (da_e1mj03mz), so a
+    # frozen clock freezes it; `clock.rs` carries the scoped `#[allow]`s.
+    { path = "chrono::Utc::now", reason = "use datum_parse::time::utc_now() or DatumTime::now(); system_now() for what another machine judges (da_e1mj03mz)" },
+    { path = "chrono::Local::now", reason = "use datum_parse::time::DatumTime::now().local_time() (da_e1mj03mz)" },
+
     # A transaction opens in `db::write` alone (da-8i7f0): what a write reads
     # and computes happens on a View before the lock, and the lock is held
     # for the writes. `db/write.rs` carries the one scoped `#[allow]`.

@@ -18,6 +18,7 @@ use datum_core::{
     time::DatumTime,
     timezone_field::{self, TIMEZONE_FIELD},
 };
+use datum_parse::time::utc_now;
 use serde_json::{Map, Value};
 
 use crate::args::{ExportArgs, ImportArgs};
@@ -111,7 +112,7 @@ pub fn import(args: ImportArgs, db: &Db) -> Result<()> {
         Some(f) => std::fs::read_to_string(f).with_context(|| format!("cannot read {f}"))?,
     };
     let client = crate::config::client_id()?;
-    let now = Utc::now();
+    let now = utc_now();
     let mut fields: HashMap<String, Field> = HashMap::new();
     let (mut rows, mut lines, mut refused) = (Vec::new(), Vec::new(), Vec::new());
     let mut zoneless = false;

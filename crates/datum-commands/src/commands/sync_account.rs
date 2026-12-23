@@ -5,6 +5,7 @@
 use anyhow::{Context, Result};
 use datum_core::db::account;
 use datum_core::db::Db;
+use datum_parse::time::system_now;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -45,7 +46,7 @@ pub(super) fn vault_words(vault: Option<&str>) -> String {
 /// Whether pending join `j` may still be admitted: not refused, its invite not expired. One
 /// that may not holds no chain, so signing in again joins it afresh (da_xn25dqg6).
 pub(super) fn waits(j: &datum_core::db::PendingJoin) -> bool {
-    let now = chrono::Utc::now().timestamp() as u64;
+    let now = system_now().timestamp() as u64;
     j.refused.is_none() && j.expires.is_none_or(|e| e > now)
 }
 
@@ -140,7 +141,7 @@ pub(super) fn record_body(
     if mine.chains.is_empty() {
         return Ok(None);
     }
-    let now = chrono::Utc::now().timestamp_micros() as u64;
+    let now = system_now().timestamp_micros() as u64;
     let micros = account::stamp(now, held);
     let mut pages = Vec::new();
     for (chain, devices) in devices {

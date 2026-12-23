@@ -44,7 +44,6 @@
 
 use std::collections::HashMap;
 
-use chrono::Utc;
 use rusqlite::{params, OptionalExtension};
 
 use crate::db::{is_meta_field, row_to_entry_public, Db, NOT_META_FIELD_SQL};
@@ -138,7 +137,7 @@ pub fn resolve_quickid(db: &Db, pattern: &str) -> Result<Vec<Entry>> {
             return Err(DatumError::NoLastDocsRef);
         };
         if pattern == LAST_WITH_PROTECTION_TOKEN
-            && !within_protection_window(reference.time, Utc::now())
+            && !within_protection_window(reference.time, crate::time::system_now())
         {
             return Err(DatumError::LastDocsTooOld {
                 minutes: PROTECTION_WINDOW_MINUTES,
@@ -537,6 +536,7 @@ mod tests {
     //! `start_time → at` class of breakage surfaces.
     use super::*;
     use crate::test_util::{entry_builder, fresh_db};
+    use crate::time::utc_now;
     use chrono::{DateTime, TimeZone, Utc};
 
     fn at(year: i32, month: u32, day: u32, hour: u32, min: u32) -> DateTime<Utc> {
@@ -1228,7 +1228,7 @@ mod tests {
             .into_iter()
             .map(|h| {
                 entry_builder(field)
-                    .time_start_utc(Utc::now() + chrono::Duration::hours(h))
+                    .time_start_utc(utc_now() + chrono::Duration::hours(h))
                     .insert(db)
             })
             .collect()
@@ -1292,7 +1292,7 @@ mod tests {
         let coffee = around_now(&db, "coffee");
         // Another field's future entry, nearer now than coffee's.
         entry_builder("mood")
-            .time_start_utc(Utc::now() + chrono::Duration::minutes(5))
+            .time_start_utc(utc_now() + chrono::Duration::minutes(5))
             .insert(&db);
         let one = resolve_quickid_single(&db, "coffee:_+1").unwrap();
         assert_eq!(one.hid, coffee[2].hid);
@@ -1304,7 +1304,7 @@ mod tests {
         let at = |h: i64, state: &str| {
             entry_builder("body")
                 .state(serde_json::json!(state))
-                .time_start_utc(Utc::now() + chrono::Duration::hours(h))
+                .time_start_utc(utc_now() + chrono::Duration::hours(h))
                 .insert(&db)
         };
         at(-1, "run");
