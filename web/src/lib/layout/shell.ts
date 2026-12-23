@@ -1236,7 +1236,7 @@ export async function openPlace(kind: string, asTab = false): Promise<void> {
 	// The widget the tab would hold, resolved as the tab resolves it; a place
 	// that is more than one widget is a tab on a desktop too.
 	const widget = asTab || phone() ? null : soleWidget(loadDraft(name) ?? (await resolve(name)));
-	// Straight from the modal open to this one, which keeps its dialog.
+	// Straight from the modal open to this one, which keeps its dialog unless one of them is `besideBar`.
 	if (widget) return modalPlace.set({ name, widget });
 	modalPlace.set(null);
 	const tab = await openTab(name, new Set(allIds(get(layout))));

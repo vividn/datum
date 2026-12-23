@@ -9,7 +9,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { BASICS, W, color, leaveField, specOf } from './support/field.mjs';
+import { BASICS, W, color, leaveField, openField, specOf } from './support/field.mjs';
 import { DESKTOP, PHONE } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
@@ -142,6 +142,30 @@ test("setup opens the new field's Basics with nothing written; a color, then a k
 		assert.deepEqual(await names(app), ['coffee']);
 		assert.deepEqual(app.errors, []);
 	}, ON_FIELDS);
+});
+
+test("in a desktop's modal, the docs' ‹ from the ? by the kinds comes back to the new field as filled in", async () => {
+	await withApp(async (app) => {
+		const { page } = app;
+		await openField(page, 'hike');
+		await page.locator(`dialog[data-place="fieldlist"] ${BASICS}`).waitFor();
+		const swatch = page.locator(`${BASICS} button[aria-label^="the field's color:"]`);
+		const symbol = page.locator(`${BASICS} button[aria-label^="the field's symbol:"]`);
+		const chosen = await color(page, 3);
+		await symbol.click();
+		await page.locator(`${BASICS} .picker [role="option"]`).nth(3).click();
+		const drawn = await symbol.getAttribute('aria-label');
+		await page.locator(`${BASICS} input.description`).fill('up a hill');
+		await page.locator(`${BASICS} input.field`).fill('walk');
+		await page.locator(`${BASICS} button.what`).click();
+		await page.locator('dialog[data-place="docs"] button.back', { hasText: '‹ walk' }).click();
+		await page.locator(BASICS).waitFor();
+		assert.deepEqual(
+			[await page.locator(`${BASICS} input.field`).inputValue(), await swatch.getAttribute('data-color'), await symbol.getAttribute('aria-label'), await page.locator(`${BASICS} input.description`).inputValue()],
+			['walk', chosen, drawn, 'up a hill']
+		);
+		assert.deepEqual(app.errors, []);
+	}, DESKTOP);
 });
 
 test("leaving a new field's Basics before a kind leaves no field, and nothing for the next load to write", async () => {

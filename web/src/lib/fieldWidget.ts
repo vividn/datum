@@ -18,11 +18,14 @@ import type { RunResult } from './run.js';
 /** The widget they open in, and the name of its place. */
 const FIELD = 'fieldlist';
 
+/** A field not made yet, as far as its Basics are filled in. */
+export type Draft = { field: string; color: string; symbol: string; icon: string; description: string };
+
 /**
  * What stands in the fields widget in the list's or a page's place: `''` the presets over manual setup
- * (SetupHome.svelte), a name the Basics of that new field (FieldBasics.svelte), null neither.
+ * (SetupHome.svelte), a name or a draft the Basics of that new field (FieldBasics.svelte), null neither.
  */
-export const newField = writable<string | null>(null);
+export const newField = writable<string | Draft | null>(null);
 
 /** Whether a fields widget is on screen: a pane's tabs behind the front one stay mounted, hidden (TabBody.svelte). */
 const inView = () => [...document.querySelectorAll(`.host[data-widget="${FIELD}"]`)].some((host) => !host.closest('.tab-body.behind'));

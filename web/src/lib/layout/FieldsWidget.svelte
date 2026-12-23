@@ -63,7 +63,7 @@
 	{#if $newField !== null}
 		<div class="setup">
 			<button type="button" class="back" use:act={'show'} data-back-from-setup onclick={() => ($newField = null)}>‹ Fields</button>
-			{#if $newField}{#key $newField}<FieldBasics name={$newField} />{/key}{:else}<SetupHome />{/if}
+			{#if $newField}{#key $newField}<FieldBasics draft={$newField} />{/key}{:else}<SetupHome />{/if}
 		</div>
 	{:else if paged}
 		{#key paged.field}<FieldPage button={paged} about={counted(tallies, paged.field)} {epoch} onback={() => closePage(() => setFieldPill(null))} />{/key}

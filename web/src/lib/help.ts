@@ -157,13 +157,13 @@ export function openGuide(kind: string): Promise<void> {
 	return openPlace('docs');
 }
 
-/** The docs widget at `doc`'s heading `hash`, its ‹ `label` coming back here: the tab, or the place in the modal. */
-export function openDoc(doc: string, hash: string, label: string): Promise<void> {
+/** The docs widget at `doc`'s heading `hash`, its ‹ `label` coming back here: the tab, or the place in the modal, which the docs took the place of and `restore` readies. */
+export function openDoc(doc: string, hash: string, label: string, restore?: () => void): Promise<void> {
 	const modal = get(modalPlace)?.name;
 	const { tabs, active } = get(layout).root;
 	const tab = tabs[active]?.id;
 	const back = () => {
-		if (modal) return void openPlace(modal);
+		if (modal) return restore?.(), void openPlace(modal);
 		closeModalPlace();
 		const at = get(layout).root.tabs.findIndex((t) => t.id === tab);
 		if (at >= 0) activate(at);

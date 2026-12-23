@@ -29,18 +29,21 @@
 
 {#if kind && $modalPlace}
 	{@const place = $modalPlace.name}
-	<Sheet title={place} widget beside={$besideBar} open data-place={place} onclose={closeModalPlace}>
-		{#snippet head()}
-			<button type="button" class="as-tab" use:act={'open'} onclick={() => void openPlace(place, true)}
-				>Open as tab</button
-			>
-		{/snippet}
-		<kind.component
-			{...kind.props ? kind.props(settings) : { settings }}
-			epoch={$epoch}
-			onchange={(moved: unknown) => kind?.onChange && (settings = kind.onChange(settings, moved))}
-		/>
-	</Sheet>
+	<!-- A dialog shown beside the bar cannot turn modal, nor back: another is made, or the docs opened from Fields lie under the page. -->
+	{#key $besideBar}
+		<Sheet title={place} widget beside={$besideBar} open data-place={place} onclose={closeModalPlace}>
+			{#snippet head()}
+				<button type="button" class="as-tab" use:act={'open'} onclick={() => void openPlace(place, true)}
+					>Open as tab</button
+				>
+			{/snippet}
+			<kind.component
+				{...kind.props ? kind.props(settings) : { settings }}
+				epoch={$epoch}
+				onchange={(moved: unknown) => kind?.onChange && (settings = kind.onChange(settings, moved))}
+			/>
+		</Sheet>
+	{/key}
 {/if}
 
 <style>

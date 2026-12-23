@@ -17,7 +17,7 @@
 	previous save … whole saved history»): Revert drops the edits not yet written, or with none steps the spec back a
 	version, `revert SPEC --to-version N`; Redo steps forward again, up to where the walk began. A save ends it.
 
-	With a `name` and no `button` it is a field not made yet (da_pv312ken; vividn, 2026-12-22: «route this "setup"
+	With a `draft`, its name or all that was filled in, and no `button` it is a field not made yet (da_pv312ken; vividn, 2026-12-22: «route this "setup"
 	button to the basics tab of the not yet existing field, where you can choose the color etc. to create the field,
 	the user selects the kind, which creates the field and dumps you to the main view for that field»): its name is a
 	box, no kind is chosen, nothing is held, and the kind chosen makes it, whole, in ONE `setup F --from-json --track`.
@@ -30,7 +30,7 @@
 	import { confirm } from '#lib/confirm.ts';
 	import { fieldCalled, fieldNameHint } from '#lib/fieldName.ts';
 	import { defaultColor, type FieldButton } from '#lib/fields.ts';
-	import { answerField, openMade } from '#lib/fieldWidget.ts';
+	import { answerField, newField, openMade, type Draft } from '#lib/fieldWidget.ts';
 	import Glyph from '#lib/Glyph.svelte';
 	import { openDoc } from '#lib/help.ts';
 	import Kinds from '#lib/Kinds.svelte';
@@ -43,17 +43,18 @@
 	import { flush, hold, renameField } from './basics.js';
 	import { fields, press } from './engine.js';
 
-	let { button, name = '' }: { button?: FieldButton; name?: string } = $props();
+	let { button, draft = '' }: { button?: FieldButton; draft?: string | Draft } = $props();
+	const begun: Partial<Draft> = untrack(() => (typeof draft === 'string' ? { field: draft } : draft));
 
 	/** The field, or the name one not made yet is to have. */
-	let field = $state(untrack(() => button?.field ?? name));
+	let field = $state(untrack(() => button?.field ?? begun.field ?? ''));
 	const auto = $derived(defaultColor(field.trim()));
 	/** The spec the edits are laid over. */
 	let base: Spec | null = $state.raw(null);
-	let color = $state('');
-	let symbol = $state('');
-	let icon = $state('');
-	let description = $state('');
+	let color = $state(begun.color ?? '');
+	let symbol = $state(begun.symbol ?? '');
+	let icon = $state(begun.icon ?? '');
+	let description = $state(begun.description ?? '');
 	let verb: Verb | null = $state(untrack(() => button && (verbOfKind(button.shape.kind)?.verb ?? 'occur')) ?? null);
 	/** What is picked, or, for one stored as an ANSI number, what the CLI resolved it to. */
 	const tint = $derived(color.startsWith('#') ? color : ((color && button?.color) || auto));
@@ -147,6 +148,12 @@
 		if (first) owe(made);
 	}
 
+	/** The docs on the kinds, whose ‹ comes back here: in a desktop's modal they take this one's place, so a draft is put back. */
+	function explain(): void {
+		const kept: Draft = { field, color, symbol, icon, description };
+		void openDoc('basics.md', 'kinds-of-data', field.trim() || 'new field', button ? undefined : () => newField.set(kept));
+	}
+
 	/** Another kind, once the person has read what it does to the entries there are. */
 	async function become(v: (typeof VERBS)[number]): Promise<void> {
 		if (!button) return make(v.verb);
@@ -187,7 +194,7 @@
 			</label>
 			<div class="row kinds">
 				<span>kind</span>
-				<button type="button" class="what" use:act={'open'} aria-label="what the kinds are" onclick={() => void openDoc('basics.md', 'kinds-of-data', field.trim() || 'new field')}
+				<button type="button" class="what" use:act={'open'} aria-label="what the kinds are" onclick={explain}
 					><span class="mark">?</span></button
 				>
 			</div>
