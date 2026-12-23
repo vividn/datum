@@ -22,7 +22,7 @@
 
 	da_pdggtk45, vividn, 2026-12-19: «put each of the sections inside of the fields widget». The square's basics and
 	the foot's Appearance, Data and Aliases each take the page's place in the widget (`view`), a back returning to it:
-	`show`, not `open`, so no `›`. Its whole setup form opens in the widget too (`openField`, da_zv4oi7r4).
+	`show`, not `open`, so no `›`.
 -->
 <script lang="ts">
 	import CliPane from '#lib/CliPane.svelte';

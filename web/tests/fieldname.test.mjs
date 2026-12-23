@@ -10,7 +10,7 @@
 // Four things are checked here, and they are four because fixing any one
 // alone leaves the bug:
 //
-//   1. the modal refuses a name that cannot be logged to, and says why;
+//   1. the card refuses a name that cannot be logged to, and says why;
 //   2. `setup F` typed into the CLI widget refuses it too — otherwise the fix is
 //      a coat of paint on one of the two ways to declare a field;
 //   3. every name the form DOES accept logs from both surfaces, and the
@@ -31,7 +31,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { sharedApp, startApp, stopApp } from './support/app.mjs';
 import { along, widgetPane } from './support/layout.mjs';
-import { FIELD_FORM, NAMING, fieldNamed, openField, trackSomething, setupCommand } from './support/field.mjs';
+import { BASICS, W, chooseKind, leaveField, openField } from './support/field.mjs';
 const { cases } = JSON.parse(
 	readFileSync(
 		fileURLToPath(new URL('../../tests/fixtures/field-name.json', import.meta.url)),
@@ -47,7 +47,7 @@ const THE_RULE = /field name has no equals, commas or colons/;
 
 const acceptable = cases.filter((c) => c.ok);
 // The empty name is not a state the form can be typed into — it is what the
-// modal starts as, and the form has always refused to submit it. Nor is a
+// card starts as, and the form has always refused to submit it. Nor is a
 // space at either end: the form trims what is typed, so ` coffee` declares
 // `coffee` there, and only `setup F` sees the name untrimmed.
 const refused = cases.filter((c) => !c.ok && c.field !== '');
@@ -67,28 +67,29 @@ const BAR = JSON.stringify(along('column', widgetPane('repl', 'cli'), widgetPane
 const onBar = (fn) => shared.solo(fn, BAR);
 
 /**
- * Open the field widget on a new field and type `field` into the modal its
- * «track something» opens (da-4ta1k), without entering it: whether its enter
- * button takes it, and what the hint under it says.
+ * Type `field` on the presets' «manual setup» card, without entering it: whether its button takes it, and what the
+ * hint under it says.
  */
 async function typeIntoTheForm(page, field) {
-	if ((await page.locator(FIELD_FORM).count()) === 0) await openField(page);
-	if ((await page.locator(`${NAMING} input.field`).count()) === 0) await trackSomething(page);
-	await page.locator(`${NAMING} input.field`).fill(field);
-	const hint = page.locator(`${NAMING} p.hint`);
+	if ((await page.locator(`${W} form.manual`).count()) === 0) await openField(page);
+	await page.locator(`${W} form.manual input.field`).fill(field);
+	const hint = page.locator(`${W} form.manual p.hint`);
 	return {
-		submittable: await page.locator(`${NAMING} button.enter`).isEnabled(),
+		submittable: await page.locator(`${W} form.manual button.setup`).isEnabled(),
 		hint: (await hint.count()) ? (await hint.innerText()).trim() : null
 	};
 }
 
-/** Press Save on the open form, the way a user declares a field. */
+/** Press setup and choose a moment, the way a person declares a field. */
 async function trackIt(app, field) {
-	await setupCommand(app.page);
+	const { page } = app;
+	await page.locator(`${W} form.manual button.setup`).click();
+	assert.equal(await page.locator(`${BASICS} input.field`).inputValue(), field);
+	await chooseKind(page, 'occur');
+	// Its page is over the bar, and its pill has the bar show it alone: left, and unpilled, to press the chip.
+	await leaveField(page);
+	await page.evaluate(() => window.datum.bar.removePill(window.datum.bar.pills()[0].id));
 	await chipIndex(app, field);
-	// The widget stays on the field it made, over the page: left, to press the chip.
-	await app.page.keyboard.press('Escape');
-	await app.page.locator(FIELD_FORM).waitFor({ state: 'detached' });
 	// A second on: the clock is held, and a log at the instant the field
 	// was declared would share the declaration's slug.
 	await app.clock.forward(1000);
@@ -163,11 +164,8 @@ describe('a field name the new-field form accepts', () => {
 	test('one press of the offered name gets you a usable one', async () => {
 		await onBar(async (app) => {
 			await typeIntoTheForm(app.page, 'cups=2');
-			await app.page.locator(`${NAMING} p.hint button.fix`).click();
-			assert.equal(await app.page.locator(`${NAMING} input.field`).inputValue(), 'cups_2');
-			await app.page.locator(`${NAMING} button.enter`).click();
-			assert.equal(await fieldNamed(app.page), 'cups_2');
-			await app.page.locator(`${FIELD_FORM} button[data-verb="occur"]`).click();
+			await app.page.locator(`${W} form.manual p.hint button`).click();
+			assert.equal(await app.page.locator(`${W} form.manual input.field`).inputValue(), 'cups_2');
 
 			await trackIt(app, 'cups_2');
 			await pressChip(app, 'cups_2');
@@ -208,8 +206,6 @@ describe('a field name the new-field form accepts', () => {
 			};
 			for (const [i, testCase] of acceptable.entries()) {
 				await typeIntoTheForm(app.page, testCase.field);
-				await app.page.locator(`${NAMING} button.enter`).click();
-				await app.page.locator(`${FIELD_FORM} button[data-verb="occur"]`).click();
 				await trackIt(app, testCase.field);
 
 				// Surface one: the chip the app just drew.

@@ -111,7 +111,7 @@ export function specShowArgv(field: string): string[] {
 	return ['setup', field, '--json'];
 }
 
-/** premade.toml, compiled into the CLI (da-rky8h): the setup widget's catalog (da-asgtm). */
+/** premade.toml, compiled into the CLI (da-rky8h): the presets (da-asgtm). */
 export function premadeArgv(): string[] {
 	return ['setup', '--premade', '--json'];
 }

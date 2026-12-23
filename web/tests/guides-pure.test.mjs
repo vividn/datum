@@ -151,12 +151,14 @@ describe('the retired words', () => {
 	});
 });
 
-// da-6i6dx: the setup widget's guide, the fields widget's since its form is there (da_zv4oi7r4), speaks the form's words — its kinds and
-// its data, and a new field's save, one `setup F --track` and one Undo
+// da-6i6dx: the fields widget's guide speaks its own words — its kinds and
+// its data, and what makes a new field, one `setup F --track` and one Undo
 // (da-2pbvd). Read here since da-7dflk: Help then a tap on the widget tours it.
-test("the setup form's guide, in the fields widget's, is in the words its form uses", () => {
-	const text = KINDS.fieldlist.guide.slice(KINDS.fieldlist.guide.indexOf('## The setup form'));
-	assert.ok(text.includes('setup F --track'), "it names the command a new field's Save runs");
+test("the fields widget's guide on making a field is in the words the widget uses", () => {
+	const text = KINDS.fieldlist.guide.slice(KINDS.fieldlist.guide.indexOf('## What do you want to track?'));
+	assert.ok(text.includes('setup F --track'), 'it names the command a kind chosen runs');
+	// The old form and what only it had are gone (da_pv312ken).
+	assert.doesNotMatch(text, /setup form|Configure|save without tracking/i);
 	// A field's kind is the glossary's word (da-kjkpx), the old «shape» gone; its keys are its data.
 	assert.doesNotMatch(text, /\bshapes?\b|\bkeys\b/);
 	// The widget has no recent fields since da_jc24mw53, and its catalog is over manual setup, a preview in its place.

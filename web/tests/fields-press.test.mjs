@@ -24,7 +24,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { BLUE, CLEAR, FIXTURE, type, untilFieldStyle } from './support/fields.mjs';
-import { FIELD_FORM, declared, nameField, openField, setupCommand } from './support/field.mjs';
+import { chooseKind, declared, nameField, openField } from './support/field.mjs';
 import { fold, unfold } from './support/bar.mjs';
 
 describe('a press', () => {
@@ -62,23 +62,21 @@ describe('a press', () => {
 		});
 	});
 
-	// The form is tests/track.test.mjs's; what belongs here is that the field
+	// Its Basics are tests/track.test.mjs's; what belongs here is that the field
 	// it declares is the field the bar then draws.
 	test('a new field asks for the verb and writes it', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
 			await openField(page);
-			const modal = page.locator(FIELD_FORM);
 			await nameField(page, 'sleep');
-			assert.deepEqual(await modal.locator('.verb[aria-checked="true"]').evaluateAll((all) => all.map((b) => b.dataset.verb)), ['occur'], 'not «moment» chosen for them');
-
-			await modal.locator('button[data-verb="start"]').click();
-			await setupCommand(page);
-			await page.locator('.bar button[data-field="sleep"]').waitFor();
+			await chooseKind(page, 'start');
 			const { line, spec } = declared((await app.echoes()).at(-1));
 			assert.equal(line, 'setup sleep --from-json --track');
 			assert.equal(spec.verb, 'start');
 			assert.equal(JSON.parse((await app.run(['setup', 'sleep', '--json'])).stdout).verb, 'start');
+			// Its page is the pill's: the pill gone, its button is in the bar.
+			await page.evaluate(() => (window.datum.shell.leavePlace(), window.datum.bar.removePill(window.datum.bar.pills()[0].id)));
+			await page.locator('.bar button[data-field="sleep"]').waitFor();
 		});
 	});
 

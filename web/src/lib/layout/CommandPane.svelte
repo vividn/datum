@@ -19,15 +19,11 @@
 	through `pressWithPills` too, which places and spends its field and
 	state pills as any press does.
 
-	`setup` opens the setup widget on a new field, and with a FIELD pill
-	loaded on that field at once
-	(da-ybai9, vividn: «no need for sub commands or pressing enter. It should
-	just work»): the pill named the subject, so it is spent at the TAP — not
-	on success, as a press spends its pills — because the bead asked that it
-	not sit in the bar once the widget is open; leaving it without a save
-	leaves it spent too. There is only ever one field pill (`setFieldPill`).
-	Without one, `setup ` goes on the line as ever. A HOLD is the bare
-	command and its flags, as on any button.
+	`setup` opens the fields widget on its presets and manual setup, and
+	with a FIELD pill loaded on that field's page at once (da-ybai9, vividn:
+	«no need for sub commands or pressing enter. It should just work»), the
+	pill being the page (da_69ufnlrt). A HOLD is the bare command and its
+	flags, as on any button.
 
 	`occur`/`start`/`end` under a FIELD pill run it (da-lxqqz); when the
 	field wants keys typed, the tap writes `occur <field> ` instead — never
@@ -65,7 +61,7 @@
 	import CommandsWidget from '#lib/CommandsWidget.svelte';
 	import { clearUnlockedPills, commandsOpen, dropHids, fixed, pills, prefill, text, unfixed, type Pill } from '#lib/bar.ts';
 	import { argumentsOf, opensField, withFlag, type Suggestion } from '#lib/commands.ts';
-	import { openField, setupCommands, type SetupCommand } from '#lib/fieldWidget.ts';
+	import { openField } from '#lib/fieldWidget.ts';
 	import { redoArgv } from '#lib/calls.ts';
 	import { withPills } from '#lib/selection.ts';
 	import { conflicts, fields, grammar, here, press, pressWithPills, ready } from './engine.js';
@@ -125,22 +121,14 @@
 		clearUnlockedPills(argumentsOf($pills).filter((p) => p.kind === 'field'));
 	}
 
-	/** A setup widget's command (da-r674m): one that runs closes the palette, as a run does; a local one keeps it. */
-	function setup(command: SetupCommand): void {
-		if (command.does !== 'local') commandsOpen.set(false);
-		command.run();
-	}
-
 	function fill({ name, line, keyboard, spend, held }: { name: string; line: string; keyboard: boolean; spend?: Pill[]; held?: boolean }): void {
 		// A choice closes the widget over the output, as a run does (da-xw655);
 		// a hold stays, for the flags it opens.
 		if (!held) commandsOpen.set(false);
 		const field = argumentsOf($pills).find((p) => p.kind === 'field');
 		if (!held && opensField(name)) {
-			// The pill stays: it is the field the widget opens on (da-upig4).
-			// The widget runs its own save; what it answers is the console's.
-			// A field held, then the setup command: brought, so Save goes back (da-wz84y).
-			void openField(field?.text, null, { brought: !!field });
+			// The pill stays: it is the page the fields widget opens (da_69ufnlrt).
+			void openField(field?.text);
 		} else {
 			if (spend) clearUnlockedPills(spend);
 			// Under the tab's command (da-zx826) the line goes after its pill, so it does not say it again.
@@ -162,8 +150,6 @@
 		fixed={$fixed}
 		onrun={runNow}
 		onsuggest={suggest}
-		setup={$setupCommands}
-		onsetup={setup}
 		online={fill}
 		onflag={(flag) =>
 			prefill.set({ line: unfixed(withFlag($fixed ? `${$fixed} ${$text}` : $text, flag.command, flag.flag), $fixed), keyboard: flag.keyboard })}

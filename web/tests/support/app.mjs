@@ -944,6 +944,23 @@ export async function ready(page) {
 	await page.waitForFunction(() => !document.querySelector('[data-stale]'));
 }
 
+/** No command in flight behind the seam. */
+const quiet = (page) => page.waitForFunction(() => window.__datumInflight === 0);
+
+/** `app.redraw()`, for a helper that holds the page alone. */
+export async function redraw(page) {
+	await quiet(page);
+	const started = await page.evaluate((db) => {
+		const n = window.__datumStarted;
+		const channel = new BroadcastChannel('datum-db-changes');
+		channel.postMessage({ from: 'test', dbs: [db] });
+		channel.close();
+		return n;
+	}, await pageDb(page));
+	await page.waitForFunction((n) => window.__datumStarted > n, started);
+	await quiet(page);
+}
+
 function app(page, errors, query, clean, internal) {
 	/** The layouts of the reader's own the last `wipe` deleted. */
 	let wiped = [];
@@ -1484,16 +1501,7 @@ function app(page, errors, query, clean, internal) {
 		 * compiled wasm. Waits for that refresh to start and then to finish.
 		 */
 		async redraw() {
-			await self.idle();
-			const started = await page.evaluate((db) => {
-				const n = window.__datumStarted;
-				const channel = new BroadcastChannel('datum-db-changes');
-				channel.postMessage({ from: 'test', dbs: [db] });
-				channel.close();
-				return n;
-			}, await pageDb(page));
-			await page.waitForFunction((n) => window.__datumStarted > n, started);
-			await self.idle();
+			await redraw(page);
 			return self;
 		},
 
@@ -1714,7 +1722,7 @@ function app(page, errors, query, clean, internal) {
 		 * `ran`, and a pane's screen is a microtask behind its result —
 		 * so a poll that sees zero sees every pane drawn.
 		 */
-		idle: () => page.waitForFunction(() => window.__datumInflight === 0),
+		idle: () => quiet(page),
 
 		/**
 		 * Record every argv the active runner is handed, then delegate.

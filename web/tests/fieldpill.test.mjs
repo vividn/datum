@@ -26,7 +26,7 @@ import { DESKTOP, along, draft, pane, widgetPane } from './support/layout.mjs';
 import { listed } from './support/rows.mjs';
 import { reach } from './support/commands.mjs';
 import { COMMANDS } from '../src/lib/commands.ts';
-import { FIELD_FORM, fieldNamed, setupCommand, setupCommands } from './support/field.mjs';
+import { W } from './support/field.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -802,12 +802,13 @@ describe('what survives a reload', () => {
 // gestures with a settle between them: the long press MOUNTS the pill, and
 // the tap is only driven once the pill is drawn.
 describe('`setup` under the pill', () => {
-	const MODAL = FIELD_FORM;
+	const pageOf = (page, field) => page.locator(`${W} [data-field-page="${field}"]`);
+	const presets = (page) => page.locator(`${W} form.manual`);
 	const specButton = (page) => pane(page, 'cmd').locator('[data-command="setup"]');
 	const line = (page) => page.locator('.prompt-bar input').first();
 
 	// da-upig4, vividn, 2026-11-11: «when you have a field pill selected and go to setup, and the field pill is active (which it should remain)».
-	test('long press, tap `setup`: the modal is open on that field, and the pill stays', async () => {
+	test('long press, tap `setup`: the widget is open on that field\'s page, and the pill stays', async () => {
 		await seeded(async (app) => {
 			const { page } = app;
 			await longPress(page, 'mood');
@@ -816,88 +817,21 @@ describe('`setup` under the pill', () => {
 			// It opens a place (da-hbrfg), so it wears the `›`.
 			assert.equal(await specButton(page).getAttribute('data-act'), 'open');
 			await specButton(page).click();
-			await page.locator(`${MODAL}[aria-label="the spec of mood"]`).waitFor();
-			assert.equal(await page.locator(`${MODAL} h2`).innerText(), 'mood');
-			assert.equal(await page.locator(`${MODAL} [data-verb="switch"]`).getAttribute('aria-checked'), 'true');
+			await pageOf(page, 'mood').waitFor();
 			assert.equal(await fieldPill(page).count(), 1, 'the tap spent the pill');
 			assert.equal(await line(page).inputValue(), '', 'the tap wrote a line as well');
-
-			// And what it saves is the one `setup F`, with no pill after it.
-			await page.locator(`${MODAL} input.description`).fill('how it feels');
-			await setupCommand(page);
-			await until(async () => (await app.echoes()).at(-1), (e) => /^setup mood --from-json /.test(e));
-			await page.evaluate(() => window.datum.shell.leavePlace());
-			await page.locator(MODAL).waitFor({ state: 'detached' });
-			await app.idle();
-			assert.match((await app.echoes()).at(-1), /^setup mood --from-json /);
-			assert.deepEqual(app.errors, []);
-		});
-	});
-
-	// Brought from another pane (da-wz84y): cancel and save go back; revert stays. Commands, not buttons (da-r674m).
-	test('long press, tap `setup`: it has cancel as well as save, revert and redo, and cancel and save go back to the page', async () => {
-		await seeded(async (app) => {
-			const { page } = app;
-			const dialog = page.locator('dialog.sheet[data-place="fieldlist"]');
-			const button = (name) => setupCommand(page, name === 'commit' ? undefined : name);
-			const description = page.locator(`${MODAL} input.description`);
-			// The pill stays through the tap and the leaving (da-upig4), so one hold serves both.
-			await longPress(page, 'mood');
-			for (const leave of ['cancel', 'commit']) {
-				await fieldPill(page).waitFor();
-				await specButton(page).click();
-				await page.locator(`${MODAL}[aria-label="the spec of mood"]`).waitFor();
-				assert.deepEqual(await setupCommands(page), [['save', false], ['revert', false], ['redo', false], ['cancel', true]]);
-				await description.fill(`by ${leave}`);
-				await button('revert');
-				await until(() => description.inputValue(), (v) => v === '');
-				assert.equal(await dialog.isVisible(), true, 'Revert left');
-				await description.fill(`by ${leave}`);
-				await button(leave);
-				await dialog.waitFor({ state: 'detached' });
-				await app.idle();
-			}
-			assert.equal(JSON.parse((await app.run(['setup', 'mood', '--json'])).stdout).description, 'by commit', 'Cancel saved, or Save did not');
-			assert.deepEqual(app.errors, []);
-		});
-	});
-
-	test('a field with no spec opens on the verb question, its name already in', async () => {
-		await seeded(async (app) => {
-			const { page } = app;
-			// Logging declares a field, so its spec is taken away after.
-			await app.submit('moment tea');
-			await app.run(['setup', 'tea', '--delete']);
-			assert.match((await app.run(['setup', 'tea', '--json'])).stdout, /No spec defined/, 'tea has a spec to edit');
-			await chip(page, 'tea').waitFor();
-			await longPress(page, 'tea');
-			await fieldPill(page).waitFor();
-
-			await specButton(page).click();
-			await page.locator(`${MODAL}[aria-label="track a field"]`).waitFor();
-			assert.equal(await fieldNamed(page), 'tea');
-			assert.deepEqual(await page.locator(`${MODAL} [data-verb][aria-checked="true"]`).evaluateAll((all) => all.map((b) => b.dataset.verb)), ['occur']);
-			assert.equal(await fieldPill(page).count(), 1, 'the tap spent the pill');
-
-			// Dismissed, it runs nothing, and the pill stays: the tap kept it (da-upig4).
-			await setupCommand(page, 'cancel');
-			await page.locator(MODAL).waitFor({ state: 'detached' });
-			await app.idle();
-			assert.equal(await fieldPill(page).count(), 1, 'a dismiss took the pill');
-			assert.match((await app.run(['setup', 'tea', '--json'])).stdout, /No spec defined/, 'a dismiss declared tea');
 			assert.deepEqual(app.errors, []);
 		});
 	});
 
 	// With no pill there is no subject, and `setup` has no subcommands to
-	// open (da-ez40f): it opens the widget on a new field, as `track` does.
+	// open (da-ez40f): it opens the widget on the presets and manual setup.
 	// da-ez40f: typed, `setup` and `setup F` run and open the widget, on F.
-	test('typed, `setup` opens the widget on a new field', async () => {
+	test('typed, `setup` opens the widget on the presets', async () => {
 		await seeded(async (app) => {
 			const { page } = app;
 			await app.submit('setup');
-			await page.locator(`${MODAL}[aria-label="track a field"]`).waitFor();
-			assert.equal(await fieldNamed(page), '');
+			await presets(page).waitFor();
 			assert.deepEqual(app.errors, []);
 		});
 	});
@@ -906,18 +840,16 @@ describe('`setup` under the pill', () => {
 		await seeded(async (app) => {
 			const { page } = app;
 			await app.submit('setup mood');
-			await page.locator(`${MODAL}[aria-label="the spec of mood"]`).waitFor();
-			assert.equal(await page.locator(`${MODAL} h2`).innerText(), 'mood');
+			await pageOf(page, 'mood').waitFor();
 			assert.deepEqual(app.errors, []);
 		});
 	});
 
-	test('with no pill, `setup` opens the field widget on a new field', async () => {
+	test('with no pill, `setup` opens the fields widget on the presets', async () => {
 		await seeded(async (app) => {
 			const { page } = app;
 			await (await reach(pane(page, 'cmd').locator('.bar'), 'setup')).click();
-			await page.locator(`${MODAL}[aria-label="track a field"]`).waitFor();
-			assert.equal(await fieldNamed(page), '');
+			await presets(page).waitFor();
 			assert.deepEqual(app.errors, []);
 		});
 	});

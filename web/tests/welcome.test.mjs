@@ -62,7 +62,7 @@ describe('a first visit', () => {
 		['a desktop', FRESH_DESKTOP, ['dayview', 'tail', 'collect', 'nowview', 'stats']],
 		['a phone', FRESH_PHONE, ['tail', 'nowview', 'collect']]
 	])
-		test(`${what} opens welcome · fields · collect on welcome; fields opens the setup form in its own place; collect is the page it opened before`, async () => {
+		test(`${what} opens welcome · fields · collect on welcome; fields opens the presets in its own place; collect is the page it opened before`, async () => {
 			await withApp(async (app) => {
 				const { page } = app;
 				assert.deepEqual(await rootNames(page), FIRST);
@@ -75,9 +75,9 @@ describe('a first visit', () => {
 
 				await rootTab(page, 'fieldlist').click();
 				await until(() => front(page), ([name]) => name === 'fieldlist');
-				// Its «+ new field» opens the setup form, on a new field, in the list's place (da_zv4oi7r4), and its ‹ goes back.
+				// Its «+ new field» opens the presets and manual setup in the list's place (da_zv4oi7r4), and its ‹ goes back.
 				await page.locator('.host[data-widget="fieldlist"] button.track').click();
-				await page.locator('.host[data-widget="fieldlist"] .field-form button.track-something').waitFor();
+				await page.locator('.host[data-widget="fieldlist"] form.manual').waitFor();
 				assert.equal(await page.locator('dialog.sheet[data-place]').count(), 0, 'no place opened');
 				await page.locator('.host[data-widget="fieldlist"] [data-back-from-setup]').click();
 				await page.locator('.host[data-widget="fieldlist"] button.track').waitFor();

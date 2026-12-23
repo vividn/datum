@@ -12,7 +12,7 @@ import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { SHAPES } from './support/iphone.mjs';
 import { ONE_PANE } from './support/layout.mjs';
 import { editedSpec, placeOf } from '../src/lib/track.ts';
-import { FIELD_FORM as MODAL, leaveField, nameField, openField, setupCommand } from './support/field.mjs';
+import { BASICS, FIELD_FORM as MODAL, W, leaveField, openField, saveField } from './support/field.mjs';
 import { pinch } from './support/daystrip.mjs';
 
 /** The box a tap draws round a mark (da-r6wwe): none at rest. */
@@ -91,12 +91,11 @@ describe('the Placement tab', () => {
 		assert.equal(r.code, 0, r.stderr);
 	};
 
-	/** Open `field`'s spec, its placement on Basics in view (da-i9upr); resolves to `{ saved }`, the pending save — boxed, or awaiting this would await the save. */
+	/** Open `field`'s Appearance, its placement in view (da-i9upr). */
 	async function openPlacement(page, field) {
-		const { saved } = await openField(page, field);
+		await openField(page, field, 'basics');
 		await page.locator(`${MODAL} .placement .band svg`).waitFor();
 		await page.locator(`${MODAL} .placement .band`).evaluate((el) => el.scrollIntoView({ block: 'center' }));
-		return { saved };
 	}
 
 	/** The middle of `field`'s latest mark: read in one go, as a redraw replaces the marks. */
@@ -156,10 +155,9 @@ describe('the Placement tab', () => {
 	/** The reset of the size and place (da-rmzxy), which has nothing to undo until one is chosen. */
 	const LANE_RESET = `${MODAL} .placement button[aria-label="reset the size and place"]`;
 
-	/** Save, and leave the place: Save stays on the spec (da-hda4j). */
-	async function done(page, saved) {
-		await setupCommand(page);
-		const result = await saved;
+	/** Leave the section for the field's page, which saves it, and then the place. */
+	async function done(page) {
+		const result = await saveField(page);
 		assert.equal(result.code, 0, result.stderr);
 		await leaveField(page);
 	}
@@ -172,7 +170,7 @@ describe('the Placement tab', () => {
 			const hashed = await lane(app, 'coffee');
 			assert.equal((await spec(app, 'coffee')).y, undefined, 'nothing chose a lane yet');
 
-			let { saved } = await openPlacement(page, 'coffee');
+			await openPlacement(page, 'coffee');
 			assert.equal(await page.locator(LANE_RESET).isDisabled(), true);
 			assert.ok(Math.abs((await slider(page, 'y')) - (hashed.y + 0.06)) < 0.002, 'the y slider at its centre');
 			assert.ok(Math.abs((await slider(page, 'size')) - 0.12) < 0.002, 'the size slider at its height');
@@ -213,25 +211,25 @@ describe('the Placement tab', () => {
 			const dir = hashed.y < 0.5 ? 1 : -1;
 			await drag(page, 'coffee', dir * 0.2 * H);
 			assert.equal(await page.locator(LANE_RESET).isDisabled(), false);
-			await done(page, saved);
+			await done(page);
 			let shown = await spec(app, 'coffee');
 			assert.equal(shown.y, round(hashed.y + dir * 0.2));
 			assert.equal(shown.height, 0.12);
 
-			({ saved } = await openPlacement(page, 'coffee'));
+			await openPlacement(page, 'coffee');
 			await tap(page, 'coffee');
 			await pull(page, await handle(page, 'bottom'), 0, 0.1 * H);
-			await done(page, saved);
+			await done(page);
 			const moved = shown.y;
 			shown = await spec(app, 'coffee');
 			assert.equal(shown.y, moved, 'an edge leaves the lane where it is');
 			assert.equal(shown.height, round(0.12 + 0.1));
 			assert.equal(shown.relative_to, undefined);
 
-			({ saved } = await openPlacement(page, 'coffee'));
+			await openPlacement(page, 'coffee');
 			await page.locator(LANE_RESET).click();
 			assert.equal(await page.locator(LANE_RESET).isDisabled(), true);
-			await done(page, saved);
+			await done(page);
 			shown = await spec(app, 'coffee');
 			assert.deepEqual([shown.y, shown.height], [undefined, undefined], 'back to the lane its name puts it in');
 		});
@@ -244,7 +242,7 @@ describe('the Placement tab', () => {
 			await app.run(['track', 'coffee', '--verb', 'start']);
 			await app.run(['start', 'coffee', '-t', '-30']);
 			const hashed = await lane(app, 'coffee');
-			const { saved } = await openPlacement(page, 'coffee');
+			await openPlacement(page, 'coffee');
 			/** The lane's top, as the y slider reads its centre. */
 			const y = async () => round((await slider(page, 'y')) - 0.06);
 			const before = await y();
@@ -278,7 +276,7 @@ describe('the Placement tab', () => {
 			await page.locator(LANE_RESET).click();
 			await page.locator(`${MODAL} .placement .band[data-drawn]`).waitFor();
 			await pull(page, empty, 0, dir * 0.2 * H);
-			await done(page, saved);
+			await done(page);
 			const shown = await spec(app, 'coffee');
 			assert.deepEqual([shown.y, shown.height], [round(hashed.y + dir * 0.2), 0.12], 'and saved as one is');
 		});
@@ -295,54 +293,17 @@ describe('the Placement tab', () => {
 			const resolved = await lane(app, 'coffee');
 			assert.equal(round(resolved.y), 0.44, 'the band spans 0.44–0.56');
 
-			const { saved } = await openPlacement(page, 'coffee');
+			await openPlacement(page, 'coffee');
 			const band = await page.locator(`${MODAL} .placement .band`).boundingBox();
 			const [top] = await extent(page, 'coffee');
 			assert.ok(Math.abs(top - band.y - 1 - resolved.y * H) < 1.5, `${top - band.y} vs ${resolved.y * H}`);
 			assert.ok(Math.abs((await slider(page, 'y')) - 0.5) < 0.002, 'the y slider at the band\'s centre');
 			await leaveField(page);
-			assert.equal(await saved, null);
 		});
 	});
 
-	// da-gq232: a field the database knows nothing of has no row in `fields
-	// --json`, and its box stood at the top of the day.
-	test('a new field is boxed where its name will put it, and a name entered after it where that one will', async () => {
-		await onSeam(async (app) => {
-			const { page } = app;
-			const { saved } = await openField(page, 'brandnew', 'start');
-			await page.locator(`${MODAL} .placement .band svg`).waitFor();
-			/** The sample drawn (da-srrqd) comes to stand at `name`'s lane, as `fields NAME` resolves it, and the y slider at its centre. */
-			const boxedAt = async (name) => {
-				const [row] = JSON.parse((await app.run(['fields', name, '--json'])).stdout);
-				await page
-					.waitForFunction(
-						([name, px, mid]) => {
-							const blocks = [...document.querySelectorAll(`.placement .band g.field[data-field="${name}"] rect.block`)];
-							const top = Math.min(...blocks.map((b) => Number(b.getAttribute('y'))));
-							return Math.abs(Number(document.querySelector('.placement input.y')?.value) - mid) < 0.002 && Math.abs(top - px) < 1.5;
-						},
-						[name, row.y * H, row.y + row.height / 2],
-						{ timeout: 5000 }
-					)
-					.catch(() => assert.fail(`never: ${name}'s box and sample at y ${row.y}`));
-				return row.y;
-			};
-			assert.ok((await boxedAt('brandnew')) > 0.05, 'not the top of the day');
-			// Its × starts over (da-4ta1k): a new name, its shape chosen again.
-			await nameField(page, 'walkabout');
-			await page.locator(`${MODAL} button[data-verb="start"]`).click();
-			const y = await boxedAt('walkabout');
-			assert.equal(await page.locator(LANE_RESET).isDisabled(), true, 'nobody chose its lane');
-
-			await done(page, saved);
-			const declared = await lane(app, 'walkabout');
-			assert.equal((await spec(app, 'walkabout')).y, undefined, 'saved with no lane of its own');
-			assert.equal(declared.y, y);
-		});
-	});
-
-	const FORM_OF = (field) => `.field-form[aria-label="the spec of ${field}"]:not(.beside *)`;
+	/** `field`'s page, which an anchor's link opens. */
+	const PAGE_OF = (field) => `${W} [data-field-page="${field}"]`;
 	const PICKER = `${MODAL} .placement select[aria-label="anchor to a field"]`;
 	const BE_ANCHOR = `${MODAL} .placement button.be-anchor`;
 
@@ -353,19 +314,18 @@ describe('the Placement tab', () => {
 			const { page } = app;
 			for (const [field, verb, shown] of [['pill', 'occur', 0], ['light', 'start', 1], ['mood', 'switch', 1]]) {
 				await app.run(['track', field, '--verb', verb]);
-				const { saved } = await openPlacement(page, field);
+				await openPlacement(page, field);
 				assert.equal(await page.locator(BE_ANCHOR).count(), shown, verb);
 				// On the context button's line, under the band.
 				if (shown) assert.equal(await page.locator(`${MODAL} .placement .foot:has(button.around) button.be-anchor`).count(), 1);
 				await leaveField(page);
-				assert.equal(await saved, null);
 			}
 		});
 	});
 
 	// da-w5ruf: anchoring is asked for. A field allows it, or names what is
 	// anchored to it; the ⚓ picker offers only those, and «⚓ mood ×» opens
-	// mood's setup on «mood» and frees the lane on ×.
+	// mood's page on «mood» and frees the lane on ×.
 	test('the ⚓ picker offers only the fields that allow anchoring, and is not drawn when none do', async () => {
 		await onSeam(async (app) => {
 			const { page } = app;
@@ -373,37 +333,34 @@ describe('the Placement tab', () => {
 			await setPlace(app, 'mood', { y: 0.2, height: 0.25 });
 			await setPlace(app, 'energy', { y: 0.5, height: 0.2 });
 
-			let { saved } = await openPlacement(page, 'coffee');
+			await openPlacement(page, 'coffee');
 			assert.equal(await page.locator(PICKER).count(), 0, 'no field allows anchoring');
 			await leaveField(page);
-			await saved;
 
 			// mood allows it by its toggle, which the save stores on its spec.
-			({ saved } = await openPlacement(page, 'mood'));
+			await openPlacement(page, 'mood');
 			const toggle = page.locator(BE_ANCHOR);
 			assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
 			await toggle.click();
 			assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
-			await done(page, saved);
+			await done(page);
 			assert.equal((await spec(app, 'mood')).anchorable, true);
 
-			({ saved } = await openPlacement(page, 'coffee'));
+			await openPlacement(page, 'coffee');
 			const offered = await page.locator(`${PICKER} option`).evaluateAll((os) => os.map((o) => o.value));
 			assert.deepEqual(offered, ['', 'mood'], 'energy does not allow it');
 			// The empty box says what it is for (da-y72v8), where it was a bare ⚓.
 			assert.match(await page.locator(`${PICKER} option[value=""]`).innerText(), /\w/);
 			await leaveField(page);
-			await saved;
 
 			// Turned off again, the save takes it off the spec.
-			({ saved } = await openPlacement(page, 'mood'));
+			await openPlacement(page, 'mood');
 			await page.locator(BE_ANCHOR).click();
-			await done(page, saved);
+			await done(page);
 			assert.equal((await spec(app, 'mood')).anchorable, undefined);
-			({ saved } = await openPlacement(page, 'coffee'));
+			await openPlacement(page, 'coffee');
 			assert.equal(await page.locator(PICKER).count(), 0, 'mood no longer allows it');
 			await leaveField(page);
-			await saved;
 		});
 	});
 
@@ -419,29 +376,29 @@ describe('the Placement tab', () => {
 			assert.equal(await page.locator(BE_ANCHOR).count(), 0);
 			assert.deepEqual(await page.locator(`${MODAL} .anchorees button.link`).allInnerTexts(), ['energy', 'mood']);
 			await page.locator(`${MODAL} .anchorees button`, { hasText: 'mood' }).click();
-			await page.locator(FORM_OF('mood')).waitFor();
+			await page.locator(PAGE_OF('mood')).waitFor();
+			await openPlacement(page, 'mood');
 			assert.match(await page.locator(`${MODAL} .placement .anchor`).innerText(), /⚓ body\s*×/);
 			await leaveField(page);
 		});
 	});
 
-	test('«⚓ body ×»: body opens its setup, × frees the lane where it stands', async () => {
+	test('«⚓ body ×»: body opens its page, × frees the lane where it stands', async () => {
 		await onSeam(async (app) => {
 			const { page } = app;
 			for (const f of ['body', 'mood']) await app.run(['track', f, '--verb', 'switch']);
 			await setPlace(app, 'body', { y: 0.2, height: 0.5 });
 			await setPlace(app, 'mood', { relative_to: 'body', anchor_pos_ratio: 0.5, anchor_size_ratio: 0.2 });
 
-			let { saved } = await openPlacement(page, 'mood');
+			await openPlacement(page, 'mood');
 			await page.locator(`${MODAL} .placement .anchor button.link`).click();
-			await page.locator(FORM_OF('body')).waitFor();
+			await page.locator(PAGE_OF('body')).waitFor();
 			await leaveField(page);
-			await saved;
 
-			({ saved } = await openPlacement(page, 'mood'));
+			await openPlacement(page, 'mood');
 			await page.locator(`${MODAL} .placement button.unanchor`).click();
 			assert.equal(await page.locator(`${MODAL} .placement .anchor`).count(), 0);
-			await done(page, saved);
+			await done(page);
 			const shown = await spec(app, 'mood');
 			assert.equal(shown.relative_to, undefined);
 			// body 0.2 + 0.5 × 0.5, 0.5 × 0.2 tall.
@@ -458,10 +415,10 @@ describe('the Placement tab', () => {
 			await setPlace(app, 'body', { y: 0.2, height: 0.5 });
 			await setPlace(app, 'mood', { relative_to: 'body', anchor_pos_ratio: 0.5, anchor_size_ratio: 0.2 });
 
-			const { saved } = await openPlacement(page, 'mood');
+			await openPlacement(page, 'mood');
 			await page.locator(LANE_RESET).click();
 			assert.equal(await page.locator(LANE_RESET).isDisabled(), true, 'nothing left to reset');
-			await done(page, saved);
+			await done(page);
 			const shown = await spec(app, 'mood');
 			assert.deepEqual([shown.relative_to, shown.anchor_pos_ratio, shown.anchor_size_ratio], ['body', 0, 1]);
 			const [drawn, anchor] = [await lane(app, 'mood'), await lane(app, 'body')];
@@ -478,7 +435,7 @@ describe('the Placement tab', () => {
 			await setPlace(app, 'coffee', { y: 0.6, height: 0.1 });
 			await app.run(['start', 'coffee', '-t', '-30']);
 
-			const { saved } = await openPlacement(page, 'coffee');
+			await openPlacement(page, 'coffee');
 			await page.locator(PICKER).selectOption('mood');
 			// 0.6 was under mood: it is put inside it, at its foot, 0.1 of 0.25 tall.
 			assert.match(await page.locator(`${MODAL} .placement .anchor`).innerText(), /mood[\s\S]*on · ×0\.4/);
@@ -490,7 +447,7 @@ describe('the Placement tab', () => {
 			assert.ok(Math.abs(box.y + box.height - (band.y + 1 + H)) < 1.5, 'at the foot of the band');
 			// Up 0.2 of the band is up 0.2 of mood's lane, not of the day.
 			await drag(page, 'coffee', -0.2 * H);
-			await done(page, saved);
+			await done(page);
 
 			const shown = await spec(app, 'coffee');
 			assert.equal(shown.y, undefined);
@@ -508,14 +465,13 @@ describe('the Placement tab', () => {
 			// Anchored to a field with no spec, the resolver draws it free: the tab
 			// says both — what the spec names, and where it is actually drawn.
 			await setPlace(app, 'coffee', { relative_to: 'nobody' });
-			const { saved: dismissed } = await openPlacement(page, 'coffee');
+			await openPlacement(page, 'coffee');
 			assert.match(await page.locator(`${MODAL} .placement .anchor`).innerText(), /⚓ nobody/);
 			// It names the anchor, and the y slider stands where it is drawn instead.
 			assert.equal(await page.locator(`${MODAL} .placement .anchor .relation`).count(), 1);
 			const free = await lane(app, 'coffee');
 			assert.ok(Math.abs((await slider(page, 'y')) - (free.y + free.height / 2)) < 0.002, 'the y slider at the lane drawn');
 			await leaveField(page);
-			assert.equal(await dismissed, null);
 		});
 	});
 
@@ -532,7 +488,7 @@ describe('the Placement tab', () => {
 			// Not today: today's band draws its sample dots instead (da-srrqd), the box round the latest.
 			await app.run(['occur', 'coffee', '-d', '-2', '-t', '1000']);
 
-			let { saved } = await openPlacement(page, 'coffee');
+			await openPlacement(page, 'coffee');
 			const dots = page.locator(`${MODAL} .band g.field[data-field="coffee"] .point-fg`);
 			assert.equal(await dots.count(), 8, 'the sample');
 			// da-rmzxy: a size slider and a y slider, the width's not out while the dot is locked and round.
@@ -596,19 +552,19 @@ describe('the Placement tab', () => {
 			await drag(page, 'coffee', -0.1 * H);
 			near((await read()).box.y, before - 0.1 * H, 'a drag of the dot moves it up');
 
-			await done(page, saved);
+			await done(page);
 			let shown = await spec(app, 'coffee');
 			assert.deepEqual([shown.y, shown.height], [0.2, 0.2], 'moving writes the lane; sizing leaves its height');
 			assert.ok(Math.abs(shown.symbol_scale - h / D) < 0.01, `scale ${shown.symbol_scale}`);
 			assert.ok(Math.abs(shown.symbol_aspect - w / h) < 0.01, `aspect ${shown.symbol_aspect}`);
 
 			// Opened again, the CLI draws it at the saved size: what the box showed.
-			({ saved } = await openPlacement(page, 'coffee'));
+			await openPlacement(page, 'coffee');
 			await tap(page, 'coffee');
 			await fits(w, h, 'drawn by the CLI');
 			await page.locator(LANE_RESET).click();
 			await fits(D, D, 'reset');
-			await done(page, saved);
+			await done(page);
 			shown = await spec(app, 'coffee');
 			assert.equal('symbol_scale' in shown || 'symbol_aspect' in shown, false, JSON.stringify(shown));
 		});
@@ -639,7 +595,7 @@ describe('the Placement tab', () => {
 				await app.run(['track', 'weight', '--verb', 'occur']);
 				await setPlace(app, 'weight', { y: 0.3, height: 0.2, data_keys: ['weight=', 'note='] });
 				await app.run(['occur', 'weight', '-y', '-t', '07:12', 'weight=75.2', 'note=ok']);
-				let { saved } = await openPlacement(page, 'weight');
+				await openPlacement(page, 'weight');
 				const add = page.locator(`${MODAL} .placement .mark-labels button.add`);
 				await add.click();
 				await add.click();
@@ -651,7 +607,7 @@ describe('the Placement tab', () => {
 				assert.equal(await page.locator(`${row(1)} .sample-label`).textContent(), '07:12');
 				assert.deepEqual(await page.locator(`${row(0)} .spot`).evaluateAll((s) => s.map((c) => c.dataset.spot)), ['over', 'under', 'before', 'after']);
 				for (const at of ['after', 'under', 'before', 'over', 'under']) await dragTo(page, 0, at);
-				await done(page, saved);
+				await done(page);
 				let shown = await spec(app, 'weight');
 				assert.deepEqual(shown.labels, [
 					{ show: 'weight', at: 'under' },
@@ -662,10 +618,10 @@ describe('the Placement tab', () => {
 				assert.ok(drawn.some((t) => t.startsWith('class="point-label under"') && t.endsWith('>75.2')), JSON.stringify(drawn));
 				assert.ok(drawn.some((t) => t.startsWith('class="point-label over"') && t.endsWith('>07:12')), JSON.stringify(drawn));
 
-				({ saved } = await openPlacement(page, 'weight'));
+				await openPlacement(page, 'weight');
 				await page.locator(`${row(0)} button.remove`).click();
 				await page.locator(`${row(0)} button.remove`).click();
-				await done(page, saved);
+				await done(page);
 				shown = await spec(app, 'weight');
 				assert.equal('labels' in shown, false, JSON.stringify(shown));
 			});
@@ -676,13 +632,13 @@ describe('the Placement tab', () => {
 				const { page } = app;
 				await app.run(['track', 'walk', '--verb', 'start']);
 				await setPlace(app, 'walk', { y: 0.3, height: 0.2 });
-				const { saved } = await openPlacement(page, 'walk');
+				await openPlacement(page, 'walk');
 				await page.locator(`${MODAL} .placement .mark-labels button.add`).click();
 				await page.locator(`${row(0)} select[data-show]`).selectOption('field');
 				const spots = await page.locator(`${row(0)} .spot`).evaluateAll((s) => s.map((c) => c.dataset.spot));
 				assert.deepEqual(spots, ['over-start', 'over-middle', 'over-end', 'under-start', 'under-middle', 'under-end', 'outside-start', 'inside-start', 'inside-end', 'outside-end']);
 				for (const at of [...spots.slice(1), spots[0], 'inside-end']) await dragTo(page, 0, at);
-				await done(page, saved);
+				await done(page);
 				assert.deepEqual((await spec(app, 'walk')).labels, [{ show: 'field', at: 'inside-end' }]);
 			});
 		});
@@ -695,7 +651,7 @@ describe('the Placement tab', () => {
 			const D = 0.08 * H;
 			await app.run(['track', 'coffee', '--verb', 'occur']);
 			await setPlace(app, 'coffee', { y: 0.3, height: 0.2 });
-			let { saved } = await openPlacement(page, 'coffee');
+			await openPlacement(page, 'coffee');
 			const band = () => page.locator(`${MODAL} .placement .band`).boundingBox();
 			await pinch(page, await band(), 30, 90);
 			assert.equal(Number((2 ** (await slider(page, 'size'))).toFixed(2)), 3, 'three times the size');
@@ -703,15 +659,15 @@ describe('the Placement tab', () => {
 			await page.locator(`${MODAL} .placement .band[data-drawn]`).waitFor();
 			const tall = await page.locator(`${MODAL} .band g.field[data-field="coffee"] .point-fg`).last().evaluate((d) => d.getBoundingClientRect().height);
 			assert.ok(Math.abs(tall - 3 * D) < 1, `the dot drawn ${tall}px, three times ${D}`);
-			await done(page, saved);
+			await done(page);
 			const dot = await spec(app, 'coffee');
 			assert.deepEqual([dot.symbol_scale, dot.symbol_aspect, dot.y, dot.height], [3, undefined, 0.3, 0.2], 'kept as it lifted; the lane where it was');
 
 			await app.run(['track', 'work', '--verb', 'start']);
 			await setPlace(app, 'work', { y: 0.3, height: 0.2 });
-			({ saved } = await openPlacement(page, 'work'));
+			await openPlacement(page, 'work');
 			await pinch(page, await band(), 60, 30);
-			await done(page, saved);
+			await done(page);
 			const bar = await spec(app, 'work');
 			assert.deepEqual([bar.y, bar.height], [0.35, 0.1], 'half as tall about its middle');
 		});
@@ -729,7 +685,7 @@ describe('the Placement tab', () => {
 			const until = (what, test, arg = null) =>
 				page.waitForFunction(test, arg, { timeout: 5000 }).catch(() => assert.fail(`never: ${what}`));
 
-			let { saved } = await openPlacement(page, 'mood');
+			await openPlacement(page, 'mood');
 			assert.deepEqual(await states(), ['happy', 'sad'], 'its states, taking turns');
 			await tap(page, 'mood');
 			const lane = await page.locator(BOX).boundingBox();
@@ -765,16 +721,14 @@ describe('the Placement tab', () => {
 				return ys.length > 0 && Math.abs(Math.min(...ys) - at) < 1.5 && Math.abs(at - 55) < 1.5;
 			});
 			await leaveField(page);
-			assert.equal(await saved, null);
 			assert.equal((await app.run(['tail', 'mood', '--json'])).stdout.includes('"happy"'), false, 'no sample was written');
 
 			// With an entry in the last six hours, that is what «6 hours» draws: one stretch of happy, no sample.
 			await app.run(['switch', 'mood', 'happy', '-t', '-30']);
-			({ saved } = await openPlacement(page, 'mood'));
+			await openPlacement(page, 'mood');
 			await turn(page, '6 hours');
 			assert.deepEqual([await blocks.count(), await states()], [1, ['happy']]);
 			await leaveField(page);
-			assert.equal(await saved, null);
 		});
 	});
 
@@ -820,7 +774,7 @@ describe('the Placement tab', () => {
 				}, field);
 
 			for (const field of ['pill', 'light', 'weather']) {
-				const { saved } = await openPlacement(page, field);
+				await openPlacement(page, field);
 				const around = page.locator(`${MODAL} .placement button.around`);
 				assert.equal((await around.innerText()).trim(), 'context', `${field} opens on context`);
 				let seen = await picture(field);
@@ -842,12 +796,11 @@ describe('the Placement tab', () => {
 				await turn(page, 'context');
 				assert.deepEqual((await picture(field)).fields, [field], `${field}: back to the sample alone`);
 				await leaveField(page);
-				assert.equal(await saved, null);
 			}
 
 			// With an entry in the last six hours, that entry is what is placed.
 			await app.run(['occur', 'pill', '-t', '-90']);
-			const { saved } = await openPlacement(page, 'pill');
+			await openPlacement(page, 'pill');
 			assert.equal((await picture('pill')).named, 0, 'context: still the sample');
 			await turn(page, '6 hours');
 			const seen = await picture('pill');
@@ -862,7 +815,7 @@ describe('the Placement tab', () => {
 				},
 				[marks('pill'), before + 16]
 			);
-			await done(page, saved);
+			await done(page);
 			assert.notEqual((await spec(app, 'pill')).y, undefined, 'the lane it was dragged to');
 		});
 	});
@@ -871,7 +824,7 @@ describe('the Placement tab', () => {
 	// A new field not yet named drew today's day with no sample, which no context is drawn around. da-y72v8, vividn,
 	// 2026-10-28: «when field is empty do not show anything in the placement tool (can render context, but should not
 	// have any sample data yet)».
-	test('each click of the context button changes what the band draws, on a field with entries and on a new one', async () => {
+	test('each click of the context button changes what the band draws, on a field with entries and on one with none', async () => {
 		await onSeam(async (app) => {
 			const { page } = app;
 			await app.run(['switch', 'mood', 'happy', '-t', '-300']);
@@ -885,9 +838,9 @@ describe('the Placement tab', () => {
 					marks: [...svg.querySelectorAll('g.field')].map((g) => `${g.dataset.field}:${g.querySelectorAll('rect.block, .point-fg').length}`).sort()
 				}));
 
-			// The new one named, as a field is before its shapes show (da-4ta1k).
-			for (const [field, verb] of [['coffee'], ['fresh', 'occur']]) {
-				const { saved } = await (verb ? openField(page, field, verb) : openPlacement(page, field));
+			await app.run(['track', 'fresh', '--verb', 'occur']);
+			for (const field of ['coffee', 'fresh']) {
+				await openPlacement(page, field);
 				await page.locator(`${MODAL} .placement .band[data-drawn] svg`).waitFor();
 				let last = await picture();
 				assert.equal(last.context, 'none', `«${field}» opens on context`);
@@ -900,7 +853,6 @@ describe('the Placement tab', () => {
 				}
 				assert.deepEqual(last.marks, [`${field}:8`], `«${field}»: the sample alone`);
 				await leaveField(page);
-				assert.equal(await saved, null);
 			}
 		});
 	});
@@ -912,8 +864,8 @@ describe('the Placement tab', () => {
 			const { page } = app;
 			await app.run(['switch', 'mood', 'happy', '-t', '-300']);
 			await app.run(['track', 'pill', '--verb', 'occur']);
-			for (const [field, verb] of [['pill'], ['', 'occur']]) {
-				const { saved } = await (field ? openPlacement(page, field) : openField(page, 'fresh', verb));
+			for (const field of ['pill']) {
+				await openPlacement(page, field);
 				await page.locator(`${MODAL} .placement .band[data-drawn] svg`).waitFor();
 				const widths = [];
 				for (const label of ['context', 'current', '6 hours']) {
@@ -936,7 +888,6 @@ describe('the Placement tab', () => {
 				}
 				assert.equal(new Set(widths).size, 1, `the context button's widths: ${widths}`);
 				await leaveField(page);
-				assert.equal(await saved, null);
 			}
 		});
 	});
@@ -962,7 +913,7 @@ describe('the Placement tab', () => {
 				await app.run(['start', 'walk', '-t', '-30']);
 				await app.run(['start', 'read', '-t', '-20']);
 
-				let { saved } = await openPlacement(page, 'walk');
+				await openPlacement(page, 'walk');
 				assert.equal(await page.locator(EYE).getAttribute('aria-pressed'), 'false', 'open');
 				assert.equal(await page.locator(`${EYE} circle`).count(), 1, 'an open eye has a pupil');
 				// vividn, 2026-12-06: «put "visible", change it to "hidden" when the eye is closed» (da-rmzxy).
@@ -976,23 +927,23 @@ describe('the Placement tab', () => {
 				assert.equal((await page.locator(EYE).innerText()).trim(), 'hidden');
 				await onBand(page, 'walk').waitFor({ state: 'detached' });
 				await leaveField(page);
-				await saved;
 
 				assert.equal((await spec(app, 'walk')).render, false);
 				assert.deepEqual(await pictures(app), { dayview: ['read'], nowview: ['read'] });
 				assert.match((await app.run(['tail', 'walk'])).stdout, /walk/, 'still in the tail');
 				assert.ok(await lane(app, 'walk'), 'still in the fields widget');
 
+				// Its pill is its page (da_69ufnlrt): off, so the bar's buttons are every field's again.
+				await page.evaluate(() => window.datum.bar.setPills([]));
 				await app.pressWidget('walk', 'end');
 				assert.equal(JSON.parse((await app.run(['tail', 'walk', '--json'])).stdout).rows.length, 2, 'a tap still logs it');
 				assert.deepEqual((await pictures(app)).dayview, ['read'], 'and it stays hidden');
 
-				({ saved } = await openPlacement(page, 'walk'));
+				await openPlacement(page, 'walk');
 				assert.equal(await page.locator(EYE).getAttribute('aria-pressed'), 'true', 'opens as it was saved');
 				await page.locator(EYE).click();
 				await onBand(page, 'walk').waitFor();
 				await leaveField(page);
-				await saved;
 				assert.equal('render' in (await spec(app, 'walk')), false, 'open is no key at all');
 				assert.deepEqual((await pictures(app)).dayview, ['read', 'walk']);
 			});
@@ -1010,7 +961,7 @@ describe('the Placement tab', () => {
 
 				/** What is on top at the middle of `under`'s first block, and the names the band prints, on `under`'s band with every state now. */
 				const look = async () => {
-					const opened = await openPlacement(page, 'under');
+					await openPlacement(page, 'under');
 					await turn(page, 'current');
 					await page.locator(`${MODAL} .placement .band[data-drawn]`).waitFor();
 					const seen = await page.locator(`${MODAL} .placement .band`).evaluate((band) => {
@@ -1020,7 +971,6 @@ describe('the Placement tab', () => {
 						return { top: top.closest('g.field').dataset.field, names: [...band.querySelectorAll('.name')].map((n) => n.textContent) };
 					});
 					await leaveField(page);
-					await opened.saved;
 					return seen;
 				};
 				const drawn = await look();
@@ -1035,7 +985,7 @@ describe('the Placement tab', () => {
 		});
 
 		// da-g1nae, vividn, 2026-11-11: «also remove the "hidden: <hidden fields>" that appears below every placement tool, this is not the place to show this».
-		test('the tool names no other field hidden: a hidden field is shown again from its own setup', async () => {
+		test('the tool names no other field hidden: a hidden field is shown again from its own page', async () => {
 			await onSeam(async (app) => {
 				const { page } = app;
 				for (const f of ['walk', 'read', 'cook']) await app.run(['start', f, '-t', '-30']);
@@ -1059,10 +1009,9 @@ describe('the Placement tab', () => {
 				for (const f of ['body', 'walk']) await app.run(['start', f, '-t', '-30']);
 				await setPlace(app, 'body', { y: 0.2, height: 0.4, anchorable: true });
 				await setPlace(app, 'walk', { render: false });
-				const { saved } = await openPlacement(page, 'walk');
+				await openPlacement(page, 'walk');
 				await page.selectOption(PICKER, 'body');
 				await leaveField(page);
-				await saved;
 				const after = await spec(app, 'walk');
 				assert.deepEqual([after.relative_to, after.render], ['body', false]);
 			});
@@ -1074,11 +1023,10 @@ describe('the Placement tab', () => {
 				await app.run(['setup', 'job__%hid:8%', '--verb', 'occur']);
 				await app.run(['setup', 'job__%hid:8%', '--from-json', JSON.stringify({ ...(await spec(app, 'job__%hid:8%')), render: false })]);
 				await app.run(['occur', 'job__abcd1234', '-t', '-5']);
-				const { saved } = await openPlacement(page, 'job__abcd1234');
+				await openPlacement(page, 'job__abcd1234');
 				assert.equal(await page.locator(EYE).getAttribute('aria-pressed'), 'true', 'the template hides it');
 				await page.locator(EYE).click();
 				await leaveField(page);
-				await saved;
 				assert.equal((await spec(app, 'job__abcd1234')).render, true);
 				assert.deepEqual((await pictures(app)).dayview, ['job__abcd1234']);
 			});
@@ -1095,9 +1043,13 @@ describe('the Placement tab', () => {
 			const D = 0.08 * H;
 			await app.run(['track', 'coffee', '--verb', 'occur']);
 			await setPlace(app, 'coffee', { y: 0.3, height: 0.2 });
-			const { saved } = await openPlacement(page, 'coffee');
+			await openPlacement(page, 'coffee');
 			const kind = async (verb) => {
-				await page.locator(`${MODAL} button.verb[data-verb="${verb}"]`).click();
+				await openField(page, 'coffee', 'square');
+				await page.locator(`${BASICS} [data-verb="${verb}"]`).click();
+				await page.locator('dialog.confirm button[value="change kind"]').click();
+				await page.locator(`${BASICS} [data-verb="${verb}"].picked`).waitFor();
+				await openPlacement(page, 'coffee');
 				await page.locator(`${MODAL} .placement .band[data-drawn] svg`).waitFor();
 			};
 			await kind('start');
@@ -1122,7 +1074,7 @@ describe('the Placement tab', () => {
 				await page.locator(`${MODAL} .placement .band[data-drawn]`).waitFor();
 				assert.ok(Math.abs((await dot()).y - (before + dy)) < 1, `a drag of ${dy}px moves it so: ${(await dot()).y - before}`);
 			}
-			await done(page, saved);
+			await done(page);
 			const shown = await spec(app, 'coffee');
 			assert.equal(shown.verb, 'occur');
 			assert.ok(Math.abs(shown.y + shown.height / 2 - 0.6) < 0.01, `its centre where it was dropped: ${shown.y} + ${shown.height} / 2`);
@@ -1139,27 +1091,27 @@ describe('the Placement tab', () => {
 			await app.run(['track', 'work', '--verb', 'start']);
 			await setPlace(app, 'work', { y: 0.3, height: 0.2 });
 			await app.run(['start', 'work', '-t', '-30']);
-			let { saved } = await openPlacement(page, 'work');
+			await openPlacement(page, 'work');
 			assert.deepEqual([await slider(page, 'y'), await slider(page, 'size')], [0.4, 0.2], 'its centre and its height');
 			await slide(page, 'size', 0.1);
 			await slide(page, 'y', 0.7);
-			await done(page, saved);
+			await done(page);
 			let shown = await spec(app, 'work');
 			assert.deepEqual([shown.y, shown.height], [0.65, 0.1], 'half as tall about its middle, then its centre at 0.7');
 
-			({ saved } = await openPlacement(page, 'work'));
+			await openPlacement(page, 'work');
 			await drag(page, 'work', -0.2 * H);
 			assert.ok(Math.abs((await slider(page, 'y')) - 0.5) < 0.002, 'a drag moves the y slider');
 			await tap(page, 'work');
 			await pull(page, await handle(page, 'bottom'), 0, 0.1 * H);
 			assert.ok(Math.abs((await slider(page, 'size')) - 0.2) < 0.002, 'an edge moves the size slider');
-			await done(page, saved);
+			await done(page);
 			shown = await spec(app, 'work');
 			assert.deepEqual([shown.y, shown.height], [0.45, 0.2]);
 
-			({ saved } = await openPlacement(page, 'work'));
+			await openPlacement(page, 'work');
 			await page.locator(LANE_RESET).click();
-			await done(page, saved);
+			await done(page);
 			shown = await spec(app, 'work');
 			assert.deepEqual([shown.y, shown.height], [undefined, undefined], 'back to the lane its name gives');
 		});
@@ -1174,7 +1126,7 @@ describe('the Placement tab', () => {
 			const { page } = app;
 			await app.run(['track', 'pill', '--verb', 'occur']);
 			await setPlace(app, 'pill', { y: 0.3, height: 0.2 });
-			let { saved } = await openPlacement(page, 'pill');
+			await openPlacement(page, 'pill');
 			const lock = page.locator(`${MODAL} .placement button[aria-label="lock the dot's aspect"]`);
 			const width = page.locator(SLIDER('width'));
 			// The lock stands right of the size slider, on its line.
@@ -1192,11 +1144,11 @@ describe('the Placement tab', () => {
 			assert.equal(await width.count(), 1, 'locked, not round: still out');
 			await slide(page, 'size', 1);
 			assert.equal(2 ** (await slider(page, 'width')), 8, 'locked, the width scales with the size');
-			await done(page, saved);
+			await done(page);
 			let shown = await spec(app, 'pill');
 			assert.deepEqual([shown.symbol_scale, shown.symbol_aspect, shown.y, shown.height], [2, 4, 0.3, 0.2], 'the scale and the aspect, the lane left');
 
-			({ saved } = await openPlacement(page, 'pill'));
+			await openPlacement(page, 'pill');
 			await lock.click();
 			await page.locator(`${MODAL} .placement .row:has(input.width) button`, { hasText: '1:1' }).click();
 			assert.equal(await width.count(), 1, 'unlocked: out though round');
@@ -1207,7 +1159,7 @@ describe('the Placement tab', () => {
 			const before = await slider(page, 'size');
 			await pull(page, await handle(page, '0,1'), 0, 8);
 			assert.ok((await slider(page, 'size')) > before, 'the handle moves the size slider');
-			await done(page, saved);
+			await done(page);
 			shown = await spec(app, 'pill');
 			assert.equal('symbol_aspect' in shown, false, 'round again');
 		});
@@ -1251,7 +1203,7 @@ describe('the Placement tab', () => {
 		await onSeam(async (app) => {
 			const { page } = app;
 			await app.run(['track', 'pill', '--verb', 'occur']);
-			const { saved } = await openPlacement(page, 'pill');
+			await openPlacement(page, 'pill');
 			const words = await page.locator(`${MODAL} .placement`).innerText();
 			assert.doesNotMatch(words, /\d\.\d\d/, 'no readout');
 			assert.equal(await page.locator(`${MODAL} .placement .band span`).evaluateAll((all) => all.filter((s) => s.textContent === 'pill').length), 0, 'no label of its own');
@@ -1266,7 +1218,6 @@ describe('the Placement tab', () => {
 			assert.ok(reset.x + reset.width <= size.x && reset.y + reset.height <= y.y && reset.x + reset.width <= band.x, 'left of the size slider, above the y slider');
 			assert.ok(y.x + y.width <= band.x, 'the y slider at the band\'s left');
 			await leaveField(page);
-			assert.equal(await saved, null);
 		});
 	});
 
@@ -1282,7 +1233,7 @@ describe('the Placement tab', () => {
 				await app.run(['track', 'pill', '--verb', 'occur']);
 				await app.run(['track', 'coffee', '--verb', 'start']);
 				for (const field of ['pill', 'coffee']) {
-					const { saved } = await openPlacement(page, field);
+					await openPlacement(page, field);
 					const band = await page.locator(`${MODAL} .placement .band`).boundingBox();
 					const around = await page.locator(`${MODAL} .placement button.around`).boundingBox();
 					const caption = await page.locator(`${MODAL} .placement .caption`).boundingBox();
@@ -1292,7 +1243,6 @@ describe('the Placement tab', () => {
 					const above = caption.y + caption.height <= around.y && Math.abs(caption.x + caption.width - (around.x + around.width)) < 1.5;
 					assert.ok(beside || above, `${field}: the caption just left of it, or above it at the right`);
 					await leaveField(page);
-					assert.equal(await saved, null);
 				}
 			} finally {
 				await page.setViewportSize(was);

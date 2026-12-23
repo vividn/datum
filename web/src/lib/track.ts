@@ -2,7 +2,7 @@
 //
 // A field cannot be born without a kind (da-c8mh): `track <field>` on a field
 // with neither a spec nor a log refuses and names the five choices. The
-// CLI asks with that sentence; the web asks with `FieldForm.svelte`, and
+// CLI asks with that sentence; the web asks with a new field's Basics (`FieldBasics.svelte`), and
 // this module is the one place that knows what the five are, what they
 // look like, and what answering one runs — or, on a field that already
 // has a spec, what saving the edited one runs (da-ci85o).
@@ -16,8 +16,7 @@
 //
 // Pure, and away from the markup as `fields.ts` is: node loads this file
 // as it is, which is what lets the glyph table be compared with the CLI's
-// own render. The form is `FieldForm.svelte`, in the setup widget
-// (`fieldWidget.ts`).
+// own render.
 
 import type { SpecKey } from './fields.js';
 import type { RunResult } from './run.js';
@@ -34,7 +33,7 @@ export interface VerbChoice {
 	what: string;
 	/** Its name as a label, in capitals wherever datum.day shows it (da_oixmsfvj); `what` stays the key. */
 	label: string;
-	/** What a field of this kind is, in a line, under its name: on the setup widget's kind buttons. */
+	/** What a field of this kind is, in a line, under its name: on the kind buttons. */
 	line: string;
 }
 
@@ -61,7 +60,7 @@ export const verbOfKind = (kind: string): VerbChoice | undefined => VERBS.find((
  */
 export interface Example {
 	field: string;
-	/** The theme it is listed under in the setup widget's catalog (da-asgtm). */
+	/** The theme it is listed under in the presets (da-asgtm). */
 	theme: string;
 	kind: Verb;
 	symbol: string;
@@ -124,7 +123,7 @@ export const chosen = (example: Example, choice?: string): Example =>
 export const trackLabel = (verb: Verb): string =>
 	`ATTEND${VERBS.find((v) => v.verb === verb)?.glyph ?? ''}`;
 
-/** One state row of the setup form: a state, its colour, what it means and its glyph (empty for none). */
+/** One state row of Appearance: a state, its colour, what it means and its glyph (empty for none). */
 export interface StateRow {
 	name: string;
 	color: string;
@@ -428,7 +427,7 @@ function placed(rows: KeyRow[]): Partial<Spec> {
  * never did — or a row that carries an empty one; a renamed row carries
  * its symbol to the new name.
  *
- * `symbol_by` null removes it, and left out carries it (the setup form
+ * `symbol_by` null removes it, and left out carries it (Appearance
  * never edits it, da-rpfws); its map rows with no value or no symbol are
  * dropped.
  *
@@ -530,25 +529,19 @@ export const formOf = (spec: Spec): Parameters<typeof editedSpec>[1] => ({
 const blank = (field: string, verb: Verb): Spec => ({ field, verb, color: null, description: null, allowed_states: null, state_colors: {} });
 
 /**
- * A new field's spec as its form holds it, what `declareArgv` declares:
- * laid over the example it opened on, if any, so what the form does not
- * edit (mood's `symbol_by`) is the example's. The states belong to
+ * A new field's spec as its Basics hold it, what `declareArgv` declares. The states belong to
  * `switch` alone: a field given one and then changed to another verb
  * would otherwise smuggle it out.
  */
-export const draftSpec = (field: string, edit: Parameters<typeof editedSpec>[1], from?: Spec | null): Spec =>
-	editedSpec(from ? { ...from, field } : blank(field, edit.verb), edit.verb === 'switch' ? edit : { ...edit, states: [] });
+export const draftSpec = (field: string, edit: Parameters<typeof editedSpec>[1]): Spec =>
+	editedSpec(blank(field, edit.verb), edit.verb === 'switch' ? edit : { ...edit, states: [] });
 
 /**
  * The ONE command that declares a new field, which one Undo takes back
- * whole (da-2pbvd): `setup F --from-json` with the whole of its form, and
- * `--track` or `--ignore`, which write its TRACK or IGNORED row in the same
- * transaction.
+ * whole (da-2pbvd): `setup F --from-json` with the whole of it, and
+ * `--track`, which writes its TRACK row in the same transaction.
  */
-export const declareArgv = (field: string, edit: Parameters<typeof editedSpec>[1], ignore = false, from?: Spec | null): string[] => [
-	...specArgv(draftSpec(field, edit, from)),
-	ignore ? '--ignore' : '--track'
-];
+export const declareArgv = (field: string, edit: Parameters<typeof editedSpec>[1]): string[] => [...specArgv(draftSpec(field, edit)), '--track'];
 
 /** What a save runs: ONE command, which one Undo takes back (da-2pbvd). */
 export interface Save {

@@ -1,8 +1,8 @@
 <!--
 	The fields widget (da_efcuavj2), the Fields destination: the fields list (FieldPicker.svelte, da_lib652vs) in
-	its full mode, and a field's row opens its own page (FieldPage.svelte, da_27n2qu6u), the field pill's. The setup
-	form (FieldSetup.svelte) takes the place of either while it is shown (`setupShown`, da_zv4oi7r4): «+ new field»
-	and every other door to setup (`openField`) open it here, and its ‹ goes back to what it covered.
+	its full mode, and a field's row opens its own page (FieldPage.svelte, da_27n2qu6u), the field pill's. The presets
+	over manual setup (SetupHome.svelte), or a new field's Basics (FieldBasics.svelte), take the list's place while
+	`newField` holds one (da_pv312ken): «+ new field» and every other door (`openField`) open them here.
 -->
 <script lang="ts">
 	import { getContext, untrack } from 'svelte';
@@ -12,13 +12,14 @@
 	import { closePage, openPage } from '#lib/back.ts';
 	import { act } from '#lib/act.ts';
 	import { fieldPill, role, setFieldPill, text } from '#lib/bar.ts';
-	import { setupShown } from '#lib/fieldWidget.ts';
+	import { newField } from '#lib/fieldWidget.ts';
 	import { recover } from './basics.js';
-	import { fields, unrenamed } from './engine.js';
+	import { fields } from './engine.js';
+	import FieldBasics from './FieldBasics.svelte';
 	import FieldPage from './FieldPage.svelte';
 	import FieldPicker, { counted, readTallies, type Tallies } from './FieldPicker.svelte';
-	import FieldSetup from './FieldSetup.svelte';
 	import RenameUndo from './RenameUndo.svelte';
+	import SetupHome from './SetupHome.svelte';
 
 	let {
 		epoch = 0,
@@ -42,7 +43,11 @@
 	// and Enter is the list's button, so nothing is logged. Given back, the bar is the command line, emptied.
 	const onScreen = getContext<Readable<boolean> | undefined>('tab-shown') ?? readable(true);
 	let picker: { enter: () => void } | undefined = $state();
-	const filtering = $derived($onScreen && !$setupShown && !paged);
+	// A field pilled is its page (da_69ufnlrt), whatever stood there.
+	$effect.pre(() => {
+		if ($fieldPill !== null) $newField = null;
+	});
+	const filtering = $derived($onScreen && $newField === null && !paged);
 	$effect(() => {
 		if (!filtering) return;
 		const mine = { placeholder: 'filter fields, or type what you want to track', enter: () => picker?.enter() };
@@ -55,10 +60,10 @@
 
 <Pane title="fields">
 	<RenameUndo />
-	{#if $setupShown}
+	{#if $newField !== null}
 		<div class="setup">
-			<button type="button" class="back" use:act={'show'} data-back-from-setup onclick={() => ($setupShown = false)}>‹ {$fieldPill ?? 'Fields'}</button>
-			{#key $unrenamed}<FieldSetup />{/key}
+			<button type="button" class="back" use:act={'show'} data-back-from-setup onclick={() => ($newField = null)}>‹ Fields</button>
+			{#if $newField}{#key $newField}<FieldBasics name={$newField} />{/key}{:else}<SetupHome />{/if}
 		</div>
 	{:else if paged}
 		{#key paged.field}<FieldPage button={paged} about={counted(tallies, paged.field)} {epoch} onback={() => closePage(() => setFieldPill(null))} />{/key}

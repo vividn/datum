@@ -443,15 +443,13 @@ export async function shown(argv: string[], stdin?: string, env: string[] = []):
 /**
  * The CLI's «which kind?» refusal is a question, and the web has somewhere
  * to ask it: `track <field>` on a field with neither a spec nor a log
- * comes back asking for `--kind`, and that is the setup widget's own
- * question (da-94q1, da-fu29p). Its place opens with the field already
- * named, and what it saves REPLACES the refused command — the answer is a
+ * comes back asking for `--kind`, and that is a new field's Basics' own
+ * question (da-94q1, da-fu29p). Its Basics open with the field already
+ * named, and what a kind chosen there runs REPLACES the refused command — the answer is a
  * `track` with the kind on it, so there is nothing left to retry.
  *
  * Null whenever the result was not that refusal, or the place was left
- * without a save: the refusal then stands, as any other error does. A
- * fields widget in view already takes the form there, and its save answers
- * too, or its closing (da_zv4oi7r4).
+ * without a kind: the refusal then stands, as any other error does.
  */
 async function answerKind(argv: string[], result: RunResult): Promise<RunResult | null> {
 	const field = kindAsked(argv, result);

@@ -4,16 +4,16 @@
 // the dayview».
 //
 // So, on a phone and on a desktop, from a first visit's tabs with setup in
-// front: the first field's Save brings collect to the front and rings its
-// button, the nowview and the dayview in that order, each with its sentence;
-// a second field's Save shows none of it. Where a collect widget is on the
+// front: the first time collect comes to the front after the first field is
+// made (making it lands on its page, da_pv312ken), it rings the field's button, the nowview and the dayview in that order, each with its sentence;
+// a second field shows none of it. Where a collect widget is on the
 // page already, the tour stays there.
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { ON_COLLECT, startApp, stopApp, withApp } from './support/app.mjs';
-import { FIELD_FORM, nameField, openField, setupCommand } from './support/field.mjs';
-import { pickOption } from './support/layout.mjs';
+import { chooseKind, leaveField, nameField, openField } from './support/field.mjs';
+import { pickOption, rootTab } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -40,11 +40,10 @@ const stop = (page, selector) =>
 		return { say: document.querySelector('.tour .say p')?.textContent ?? null, round };
 	}, selector);
 
-/** Make a new field in the field widget: its name, its shape, start tracking. */
+/** Make a new field in the fields widget: its name, its kind. */
 async function make(page, field, verb) {
 	await nameField(page, field);
-	await page.locator(`${FIELD_FORM} .verb[data-verb="${verb}"]`).click();
-	await setupCommand(page);
+	await chooseKind(page, verb);
 }
 
 describe('the first field\'s tour', () => {
@@ -52,23 +51,25 @@ describe('the first field\'s tour', () => {
 		['a phone', PHONE, 'coffee', 'occur', true],
 		['a desktop', DESKTOP, 'sleep', 'start', false]
 	])
-		test(`${what}: the first field's Save tours its button on collect, the nowview and any dayview there; the second's shows nothing`, async () => {
+		test(`${what}: the first field, and collect opened, tours it open there, the nowview and any dayview there; the second's shows nothing`, async () => {
 			await withApp(async (app) => {
 				const { page } = app;
 				// Fields in front: its «+ new field» opens the form in the list's place (da_zv4oi7r4).
 				await page.locator('.host[data-widget="fieldlist"] button.track').click();
-				await page.locator(FIELD_FORM).waitFor();
 				await make(page, field, verb);
+				// On its page, no tour yet: it waits for collect.
+				assert.equal(await page.locator('.tour').count(), 0);
+				await rootTab(page, 'collect').click();
 
-				// 1. Collect in front, the new button ringed.
-				const button = `[data-widget="widgetbar"] button[data-field="${field}"]`;
+				// 1. Collect in front, open on the field, as its pill is on: the pill ringed.
+				const button = `[data-widget="widgetbar"] [data-open-field="${field}"]`;
 				await until(() => stop(page, button), (s) => s.round && !!s.say?.includes(field));
 				assert.equal(await front(page), 'collect');
 				// A pulse, or a still ring where motion is reduced.
 				const animation = await page.locator('.tour .ring').evaluate((el) => getComputedStyle(el, '::after').animationName);
 				assert.equal(animation.includes('pulse'), pulse, animation);
 
-				// 2. A tap on the ringed button itself: the nowview, and nothing logged.
+				// 2. A tap on the ringed pill itself: the nowview, and nothing logged.
 				const rows = async () => JSON.parse((await app.run(['tail', field, '--json'])).stdout).rows;
 				const saved = await rows();
 				const at = await page.locator(button).evaluate((el) => {
@@ -93,12 +94,12 @@ describe('the first field\'s tour', () => {
 				assert.equal(await front(page), 'collect', 'Escape did more than end the tour');
 
 				// A second field: saved, and no tour.
-				await page.evaluate(() => window.datum.shell.activate(1));
+				await openField(page);
 				await make(page, 'tea', 'occur');
-				await page.locator('[data-widget="fieldlist"] h2', { hasText: 'tea' }).waitFor();
+				await rootTab(page, 'collect').click();
+				await until(() => front(page), (name) => name === 'collect');
 				await app.idle();
 				assert.equal(await page.locator('.tour').count(), 0);
-				assert.equal(await front(page), 'fieldlist');
 				assert.deepEqual(app.errors, []);
 			}, options);
 		});
@@ -116,8 +117,10 @@ describe('the first field\'s tour', () => {
 				const { page } = app;
 				if (choice) await pickOption(page, 'bar', 'a tap', choice);
 				await openField(page);
-				await page.locator(FIELD_FORM).waitFor();
 				await make(page, 'coffee', 'occur');
+				// Collect on its list, no field open.
+				await page.evaluate(() => window.datum.bar.setPills([]));
+				await leaveField(page);
 				const button = '[data-widget="widgetbar"] button[data-field="coffee"]';
 				const { say } = await until(() => stop(page, button), (s) => s.round && !!s.say?.includes('coffee'));
 				assert.match(say, says);
@@ -137,13 +140,28 @@ describe('the first field\'s tour', () => {
 			}, { viewport: { width: 1280, height: 900 }, tour: true });
 		});
 
-	test('a fields widget on the page already: the place shuts and the tour stays on that page', async () => {
+	test('the first field undone before its tour: collect in front has none, and none is owed', async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			await page.locator('.host[data-widget="fieldlist"] button.track').click();
+			await make(page, 'coffee', 'occur');
+			assert.equal((await app.run(['undo'])).code, 0);
+			await app.redraw();
+			await rootTab(page, 'collect').click();
+			await until(() => page.evaluate(() => sessionStorage.getItem('datum.tour.first')), (owed) => owed === null);
+			assert.equal(await page.locator('.tour').count(), 0);
+			assert.deepEqual(app.errors, []);
+		}, PHONE);
+	});
+
+	test('a fields widget on the page already: the tour waits for the place to shut, and stays on that page', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			await openField(page);
-			await page.locator(FIELD_FORM).waitFor();
 			await make(page, 'coffee', 'occur');
-			await until(() => stop(page, '[data-widget="widgetbar"] button[data-field="coffee"]'), (s) => s.round && !!s.say?.includes('coffee'));
+			assert.equal(await page.locator('.tour').count(), 0, 'the tour stood over the place');
+			await leaveField(page);
+			await until(() => stop(page, '[data-widget="widgetbar"] [data-open-field="coffee"]'), (s) => s.round && !!s.say?.includes('coffee'));
 			assert.equal(await front(page), 'main');
 			assert.equal(await page.locator('dialog[data-place="fieldlist"]').count(), 0);
 			await page.keyboard.press('Escape');

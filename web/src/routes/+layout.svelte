@@ -30,8 +30,6 @@
 	import { holdPage, pinched } from '#lib/pans.ts';
 	import BarLog from '#lib/BarLog.svelte';
 	import { attach, glideEnds, logHeight, shown } from '#lib/log.ts';
-	import { commandsOpen } from '#lib/bar.ts';
-	import { setupCommands, setupShown } from '#lib/fieldWidget.ts';
 	import PromptBar from '#lib/PromptBar.svelte';
 	import Waiting from '#lib/Waiting.svelte';
 	import Damaged from '#lib/Damaged.svelte';
@@ -67,11 +65,9 @@
 	const demo = page.route.id === '/demo';
 	/**
 	 * The root tab in front shows no input bar (Home's, da_ny50xf4t): the bar and its log are not drawn, and take no room.
-	 * But for the setup form, whose commands are the bar's palette (da-r674m): Fields has no bar, and the form is
-	 * there (da_zv4oi7r4), so the bar stands while it is shown, a field in it or none, and wherever its commands are.
 	 */
 	const front = $derived($layout.root.tabs[$layout.root.active]);
-	const inputless = $derived(front?.input === false && !$setupCommands && !($setupShown && front.layout === 'fieldlist'));
+	const inputless = $derived(front?.input === false);
 
 	// The input bar slides up into place as a tab that shows it comes in front, and down out of sight as one that
 	// does not (da_fnhwvum4), vividn, 2026-12-14: «the input bar slides up into place (quickly 200ms but with some
@@ -249,7 +245,7 @@
 	class="shell"
 	class:inputless
 	class:keyboard
-	style="--shown: {$shown}px; --log-height: {inputless ? 0 : $logHeight}px; --palette-room: {$commandsOpen && $setupCommands ? 1 : 0}"
+	style="--shown: {$shown}px; --log-height: {inputless ? 0 : $logHeight}px"
 	data-glide-ends={$glideEnds}
 >
 	<!-- Behind a sheet beside the bar, all but the bar is inert (da-njt0f). -->
@@ -369,10 +365,6 @@
 		   over». */
 		--bar-room: calc(var(--input-height) + var(--bar-rule));
 		--bar-height: var(--bar-room);
-		/* The palette's room over the bar where the output section does not give it (`main`, below), and
-		   so how far up the bar reaches: a sheet beside the bar stays over it (da-njt0f, Sheet.svelte). */
-		--palette-over: calc(var(--output-height) * var(--palette-room, 0));
-		--bar-reach: calc(var(--bar-height) + var(--palette-over));
 		position: fixed;
 		top: var(--viewport-top, 0px);
 		left: 0;
@@ -418,7 +410,6 @@
 	/* No input bar (`inputless`): the dashboard is the whole page. */
 	.shell.inputless {
 		--bar-height: 0px;
-		--palette-over: 0px;
 	}
 
 	/* The page: the dashboard, the log, the bar. `overflow: hidden` and a
@@ -479,13 +470,7 @@
 	   of the screen exactly when the scroll runs out (#lib/log.ts). */
 	main {
 		flex: none;
-		height: calc(100cqh - var(--bar-height) - var(--palette-over));
-		/* The palette's room while it holds the setup widget's commands (da-r674m), vividn, 2026-11-11: «even
-		   when the output section is closed, if the command pallete is open, the setup widget should adjust
-		   it's height so that you can still save stuff», kept as a margin, so the bar stays where it stands
-		   (`--palette-over` on the shell). Any other pops over the output and takes no room: a pill opens
-		   it only while the output is open (bar.ts, da_u6ng35af). */
-		margin-block-end: var(--palette-over);
+		height: calc(100cqh - var(--bar-height));
 		/* A flex item will not shrink under its content unless told, and this
 		   one has to reach ZERO: at the log's tallest the dashboard is gone
 		   and the bar's top is the top of the page. Without this it stopped

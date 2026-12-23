@@ -1,5 +1,4 @@
-// A field's basics, edited from its page's header (da_b6sqpx7k, FieldBasics.svelte), and the rename the setup
-// widget shares with it.
+// A field's basics, edited from its page's header (da_b6sqpx7k, FieldBasics.svelte), and its rename.
 //
 // vividn, 2026-12-16: «saves should happen automatically, most people these days expect their changes to
 // persist», and «nudging the y position 3 times in a row shouldn't be 3 separate entries, but rather get saved
@@ -19,7 +18,8 @@ import { press, renamed } from './engine.js';
 export const QUIET = 3000;
 const KEY = 'datum-field-basics';
 
-type Held = { db: string; argv: string[] };
+/** `wrote` runs once it is written, in this load alone. */
+type Held = { db: string; argv: string[]; wrote?: () => void };
 let held: Held | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -33,9 +33,9 @@ function keep(h: Held | null): void {
 }
 
 /** Hold `argv`, the whole of the edits so far, in place of what was held; null drops it (the edits undone by hand). */
-export function hold(argv: string[] | null): void {
+export function hold(argv: string[] | null, wrote?: () => void): void {
 	clearTimeout(timer);
-	held = argv && { db: currentDb(), argv };
+	held = argv && { db: currentDb(), argv, wrote };
 	// An edit since a rename: the last change is the edit's, no longer the rename's (da_oygk2b8e).
 	if (held) renamed.set(null);
 	keep(held);
@@ -49,6 +49,7 @@ export async function flush(): Promise<void> {
 	held = null;
 	if (!h) return;
 	const result = await press(h.argv);
+	if (result.code === 0) h.wrote?.();
 	// Kept on a refusal too, unless it was held again meanwhile: the next load says so again rather than lose it.
 	if (result.code === 0 && !held) keep(null);
 }
@@ -74,9 +75,9 @@ if (typeof document !== 'undefined') {
 /**
  * `old` renamed (da-qimwi): asked for the new name, `rename OLD NEW --dry-run`'s counts shown before it runs, a
  * refusal asking again saying why, and a name that exists offering the merge with its dry run (da-icna7).
- * `before` runs just before the rename (the edits held, written). The new name, or null for none.
+ * The edits held are written just before the rename. The new name, or null for none.
  */
-export async function renameField(old: string, before: () => Promise<unknown> = flush): Promise<string | null> {
+export async function renameField(old: string): Promise<string | null> {
 	let [to, said, merge]: [string | null, string, boolean] = [old, `rename ${old} to:`, false];
 	for (;;) {
 		to = await ask(said, 'rename', to ?? old);
@@ -96,6 +97,6 @@ export async function renameField(old: string, before: () => Promise<unknown> = 
 		}
 		said = `${stripAnsi(merging.stderr).trim()} — rename ${old} to:`;
 	}
-	await before();
+	await flush();
 	return (await press(renameFieldArgv(old, to, false, merge))).code === 0 ? to : null;
 }

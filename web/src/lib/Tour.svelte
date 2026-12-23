@@ -11,8 +11,9 @@
 -->
 <script lang="ts">
 	import { onDestroy, onMount, untrack } from 'svelte';
-	import { arrived, greet, invited, shown, tour } from '#lib/tour.ts';
+	import { arrived, begin, greet, invited, shown, tour } from '#lib/tour.ts';
 	import { layout, loaded } from '#lib/layout/current.ts';
+	import { modalPlace } from '#lib/layout/shell.ts';
 	import { openGuide } from '#lib/help.ts';
 
 	/** Where the stop's element is drawn, read every frame: a pane may still be settling. */
@@ -63,6 +64,10 @@
 	// The tutorial's tab in front, the first time: its tour (`greet`).
 	const front = $derived($loaded ? $layout.root.tabs[$layout.root.active]?.layout : undefined);
 	$effect(() => void greet(front));
+	// The first field's, owed until collect is in front and no place is over it.
+	$effect(() => {
+		if (front && !$modalPlace) void begin();
+	});
 
 	const onward = () => tour.update((t) => t.slice(1));
 	const end = () => tour.set([]);

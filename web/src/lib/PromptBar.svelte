@@ -85,7 +85,7 @@
 	confusing now. Let's instead have it open/close the output bar».
 
 	THE COMMANDS OVER THE OUTPUT (da-xw655): a pill added while the output is
-	open, or the setup form's commands, slide the command widget (CommandPane)
+	open slides the command widget (CommandPane)
 	up over the output section, at the output's own height, over whatever
 	the bar shows there — the row, nothing, or the foot of the full log. It
 	slides away on Escape, on a run (`pressWithPills`), whose answer the tab

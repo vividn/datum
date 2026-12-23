@@ -1,8 +1,8 @@
 <!--
-	One of a field's sections, Appearance (the setup form's basics), Data or Aliases, opened from its page IN the
+	One of a field's sections, Appearance (`basics`), Data or Aliases, opened from its page IN the
 	fields widget, in the page's place (da_pdggtk45). vividn, 2026-12-19: «let's embed the appearance/placement
 	widget directly inside the fields tab when you click on appearance? rather than going to the setup tab … put
-	each of the sections inside of the fields widget». The setup form's own tab (FieldForm.svelte's `only`), its
+	each of the sections inside of the fields widget». FieldForm.svelte draws it, its
 	edits saved as the basics' are (./basics.ts): the whole spec held, written as ONE `setup F --from-json` when
 	they go quiet or the section is left.
 -->
@@ -49,22 +49,15 @@
 		return result;
 	}
 
-	const nothing = () => {};
 </script>
 
 <div class="section" data-section={tab}>
 	{#key read}
 		{#if spec}
 			<FieldForm
-				field={button.field}
 				{spec}
-				fields={$fields}
-				only={tab}
+				{tab}
 				bind:pending
-				onclose={nothing}
-				onrun={nothing}
-				onrevert={nothing}
-				onredo={nothing}
 				onact={write}
 				onopen={(f) => f && setFieldPill(f, $fields.find((b) => b.field === f)?.color)}
 			/>

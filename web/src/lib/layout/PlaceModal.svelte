@@ -11,12 +11,9 @@
 	Escape, the backdrop and the × close it, and `Open as tab` hands it to
 	the transient tab a phone gets, from where a tap on it keeps it.
 
-	The setup widget's commands are the bar's palette's (da-r674m), which a
-	modal makes inert, so the fields place's sheet, where the setup form is
-	(da_zv4oi7r4), is no modal: it stands
-	beside the bar, which stays live (da-njt0f, `besideBar` in shell.ts),
-	its palette open while they are on screen (da-prs2l, `setupCommands` in
-	#lib/fieldWidget.ts, which owns it on a phone tab too).
+	The bar is the fields list's filter (da_8yxtotzd), which a modal makes
+	inert, so the fields place's sheet is no modal: it stands beside the
+	bar, which stays live (da-njt0f, `besideBar` in shell.ts).
 -->
 <script lang="ts">
 	import Sheet from '#lib/Sheet.svelte';

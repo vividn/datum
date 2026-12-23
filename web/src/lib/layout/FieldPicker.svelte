@@ -8,9 +8,9 @@
 	show that in the list too. Under presets header».
 
 	The line runs nothing: it narrows the list, and Enter presses the button. A row is `onpick`'s: the Fields
-	widget opens its page, `pickField` (#lib/fieldPicker.ts) returns it. Every other door is the setup form's
-	(`openField`), in the list's place (da_zv4oi7r4): «+ new field», none chosen, a name typed for manual setup, an
-	exact name, or a preset's preview (`previewed`).
+	widget opens its page, `pickField` (#lib/fieldPicker.ts) returns it. Every other door is
+	`openField`'s (#lib/fieldWidget.ts): «+ new field», the presets and manual setup; a name typed, that new field's
+	Basics; an exact name, its page; or a preset's preview (`previewed`).
 	Nothing guesses a kind: vividn, «I wouldn't let the first log decide».
 
 	`readonly` is the picker's choose-only mode (vividn, 2026-12-17: «with a read-only mode, so that it doesn't
@@ -51,6 +51,7 @@
 	import FieldChip from '#lib/FieldChip.svelte';
 	import { lookOf } from '#lib/fields.ts';
 	import { frecencyArgv } from '#lib/calls.ts';
+	import { fieldCalled } from '#lib/fieldName.ts';
 	import { openField, previewed } from '#lib/fieldWidget.ts';
 	import { run } from '#lib/run.ts';
 	import { VERBS, verbOfKind, type Example } from '#lib/track.ts';
@@ -159,7 +160,7 @@
 	const taken = $derived(new Set(all.map((f) => f.field)));
 	const presets = $derived(q ? examples.filter((e) => !taken.has(e.field) && e.field.toLowerCase().includes(q.toLowerCase())) : []);
 	/** The field the text names, whatever its case: its own spelling first. */
-	const exact = $derived(taken.has(q) ? q : all.find((f) => f.field.toLowerCase() === q.toLowerCase())?.field);
+	const exact = $derived(fieldCalled(all, q)?.field);
 
 	/** «ON/OFF · 12 entries · 3 h ago»: the kind alone until the tally has read the field. */
 	const about = (field: string, kind: string) => [verbOfKind(kind)?.label ?? kind, counted(tally, field)].filter(Boolean).join(' · ');

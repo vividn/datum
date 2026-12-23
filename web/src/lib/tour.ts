@@ -12,6 +12,9 @@
 // not start it again — and only for a first field: a field saved with others already
 // tracked (another device's, say) is not anyone's first.
 //
+// The making stays in the fields widget, on the field's page (da_pv312ken; vividn, 2026-12-22: «stay in the fields
+// widget and just go to that fields page»), so the tour waits for the collect widget to come to the front (`owed`).
+//
 // `Tour.svelte` draws `tour`'s first stop and moves on; this decides what
 // the stops are and brings their page to the front.
 //
@@ -32,7 +35,7 @@ import type { FieldButton } from './fields.js';
 import { HOLD_MS } from './hold.js';
 import { fields } from './layout/engine.js';
 import { KINDS, WHOLE, titleOf, type Invite } from './layout/registry.js';
-import { leavePlace, open } from './layout/shell.js';
+import { modalPlace } from './layout/shell.js';
 import { currentDb, withDb } from './database.js';
 import { TUTORIAL_DB } from './layout/defaults.js';
 import { howToPlay, LESSON_TOURS } from './howToPlay.js';
@@ -87,6 +90,8 @@ export const FIELDS = '[data-widget="widgetbar"] > section';
 export const NOWVIEW = '[data-widget="nowview"] > section';
 export const DAYVIEW = '[data-widget="daystrip"] > section';
 export const buttonOf = (field: string) => `[data-widget="widgetbar"] button[data-field="${CSS.escape(field)}"]`;
+/** The field's pill in the collect widget opened on it: a field just made is pilled, so collect comes to the front open on it. */
+export const openedOf = (field: string) => `[data-widget="widgetbar"] [data-open-field="${CSS.escape(field)}"]`;
 
 /** The first element `at` names in `within` that is drawn, if any: a tab behind the front one is mounted, hidden (TabBody.svelte). */
 export function shown(at: string, within: ParentNode = document): Element | null {
@@ -117,24 +122,42 @@ function had(): boolean {
 	}
 }
 
-/**
- * `field` was just saved, the first: go to where the collect widget is —
- * the place left, and `collect` brought to the front unless a fields
- * widget is drawn already — and show the tour there.
- */
-export async function begin(field: string): Promise<void> {
+/** The first field, made and not toured yet: this tab's, kept over a reload. */
+const OWED = 'datum.tour.first';
+
+/** `field` was just made, the first: its tour is owed, and begins where the collect widget is in front already. */
+export function owe(field: string): void {
 	if (had()) return;
-	leavePlace();
-	if (!shown(FIELDS)) await open('collect');
-	const button = await drawn(buttonOf(field));
-	if (!button) return;
 	try {
+		sessionStorage.setItem(OWED, field);
+	} catch {}
+	void begin();
+}
+
+/** The tour owed, on the page in front, once that page draws the field in a collect widget and no place covers it. */
+export async function begin(): Promise<void> {
+	let field: string | null = null;
+	try {
+		field = sessionStorage.getItem(OWED);
+	} catch {}
+	const covered = () => get(modalPlace) !== null;
+	if (field === null || covered()) return;
+	const button = await drawn(`${buttonOf(field)}, ${openedOf(field)}`);
+	try {
+		// Undone, or renamed, before its tour: nothing to wait for.
+		if (!button && shown(FIELDS) && !get(fields).some((f) => f.field === field)) sessionStorage.removeItem(OWED);
+	} catch {}
+	if (!button || covered() || had() || !free()) return;
+	try {
+		sessionStorage.removeItem(OWED);
 		localStorage.setItem(KEY, 'seen');
 	} catch {}
 	const shape = get(fields).find((f) => f.field === field)?.shape.kind ?? 'moment';
 	tour.set(
 		[
-			{ at: buttonOf(field), say: tapSays(button, field, shape) },
+			button.matches(openedOf(field))
+				? { at: openedOf(field), say: `This is ${field}, open: set its time and data here, then log it. A tap on its name goes back to all your fields.` }
+				: { at: buttonOf(field), say: tapSays(button, field, shape) },
 			{ at: NOWVIEW, say: 'Your recent history appears here. Tap a time to enter something that happened then but you forgot to record.' },
 			{ at: DAYVIEW, say: 'Longer history lives here. Scroll up to see earlier days. You can select times here too.' }
 		].filter((s) => shown(s.at))

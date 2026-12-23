@@ -44,7 +44,7 @@
 	  takes goes into the line with it, in its slot, and is spent, when
 	  words are TYPED next (da-8ru0m): `remark coffee `, `update <hid> `,
 	  the caret after them. `track` too (da-fg4w4): it writes its word, and
-	  only `setup` opens the setup widget.
+	  only `setup` opens the fields widget.
 	- a command with SUBCOMMANDS (`db`, `kit`, …) opens them
 	  instead (da-803mk): the bar is back and the subcommands, and a
 	  tap on one fills `db migrate `. Back and Escape return a layer.
@@ -88,15 +88,6 @@
 	loaded or the bar kept: undo, Help, the command's own subcommands and
 	flags, and the commands that open a page. No lead circle, no hold: nothing
 	that would run as `setup <another command>`.
-
-	WITH THE SETUP WIDGET ON SCREEN holding a field (da-r674m,
-	`setupCommands` in #lib/fieldWidget.ts), its commands lead: the first,
-	save or start tracking, is the larger circle, filled in the accent once it
-	can run, the rest the first of the row, and undo is the form's own, its
-	reason in its title while it is grayed. vividn, 2026-11-11: «the command
-	pallete is how you should save stuff from the setup screen! save should be
-	the primary action». They and Help are the whole bar (`SETUP_BAR`,
-	da-prs2l): no backup, restore or page, whatever is loaded.
 
 	THE PALETTE, the ❯'s commands over the bottom bar's output (da-qzzox,
 	vividn, 2026-11-04: «increase the size of the buttons in the command
@@ -151,7 +142,6 @@
 		iconOf,
 		MAX_ROWS,
 		MENUS,
-		SETUP_BAR,
 		subcommandsOf,
 		suggestionOf,
 		type Suggestion,
@@ -161,7 +151,6 @@
 		type Press
 	} from './commands.js';
 	import { act, type ActKind } from './act.js';
-	import type { SetupCommand } from './fieldWidget.js';
 	import { openBackups } from './backups.js';
 	import { openPlace } from './layout/shell.js';
 	import { ARMED, arm, helping } from './help.js';
@@ -194,10 +183,6 @@
 		onflag,
 		/** The ready command's tap (da-h3jcu): it runs. */
 		onsuggest,
-		/** The setup widget's commands, its primary first, and its undo (da-r674m); null with none on screen. */
-		setup = null,
-		/** One of them pressed. */
-		onsetup
 	}: {
 		disabled?: boolean;
 		grammar?: Grammar | null;
@@ -212,15 +197,9 @@
 		online?: (line: { name: string; line: string; keyboard: boolean; spend?: Pill[]; held?: boolean }) => void;
 		onflag?: (flag: { command: string; flag: string; keyboard: boolean }) => void;
 		onsuggest?: (suggestion: Suggestion) => void;
-		setup?: { commands: SetupCommand[]; undo: SetupCommand } | null;
-		onsetup?: (command: SetupCommand) => void;
 	} = $props();
 
-	const suggested = $derived(fixed || setup ? null : suggestionOf(pills, fields));
-	/** The setup widget's commands after its primary, first in the row, as buttons. */
-	const setupRow = $derived((setup?.commands.slice(1) ?? []).map((c): CommandButton => ({ name: `setup: ${c.name}`, label: c.name, press: 'setup' })));
-	const setupOf = (command: CommandButton) => setup?.commands.find((c) => c.name === command.label);
-
+	const suggested = $derived(fixed ? null : suggestionOf(pills, fields));
 	/** The lead circle's tap: run what is ready, else write it on the line for the rest to be typed. */
 	function lead(s: Suggestion): void {
 		if (s.ready) return onsuggest?.(s);
@@ -230,7 +209,7 @@
 	}
 
 	/** The presses whose kind is theirs whatever is loaded. */
-	const FIXED: Partial<Record<Press, ActKind>> = { run: 'run', help: 'arm', back: 'show', flag: 'fill', backups: 'open', menu: 'show', setup: 'run' };
+	const FIXED: Partial<Record<Press, ActKind>> = { run: 'run', help: 'arm', back: 'show', flag: 'fill', backups: 'open', menu: 'show' };
 
 	const kept = untrack(() => inProgress.get(key));
 	/** The submenu the bar shows in the base row's place, if any. */
@@ -251,19 +230,17 @@
 		if (flagged && !listed.some((command) => command.name === flagged)) flagged = null;
 	});
 	const shown = $derived(
-		setup
-			? SETUP_BAR
-			: fixed
-				? fixedCommands(grammar, fixed)
-				: flagged
-					? flagsOf(grammar, flagged)
-					: open
-						? subcommandsOf(grammar, open)
-						: argumentsOf(pills).length
-							? listed
-							: menu
-								? [BACK, ...MENUS[menu]]
-								: BASE
+		fixed
+			? fixedCommands(grammar, fixed)
+			: flagged
+				? flagsOf(grammar, flagged)
+				: open
+					? subcommandsOf(grammar, open)
+					: argumentsOf(pills).length
+						? listed
+						: menu
+							? [BACK, ...MENUS[menu]]
+							: BASE
 	);
 	/**
 	 * The lines the bar is dealt into, at most: the palette is ONE row
@@ -356,24 +333,7 @@
 	{#if icon.length > 1}<svg viewBox="0 0 {box} {box}" aria-hidden="true"><path d={icon} /></svg>{/if}<span class="name">{name}</span>
 {/snippet}
 
-{#if setup}
-	{@const primary = setup.commands[0]}
-	<button
-		class="lead round"
-		class:palette
-		class:ready={primary.enabled}
-		use:act={'run'}
-		disabled={disabled || !primary.enabled}
-		style:--lead="var(--accent)"
-		data-setup={primary.name}
-		data-primary
-		data-glyph={primary.glyph}
-		title={primary.enabled ? primary.name : primary.why}
-		onclick={() => onsetup?.(primary)}
-	>
-		{@render face(primary.glyph, primary.name)}
-	</button>
-{:else if suggested}
+{#if suggested}
 	{@const s = suggested}
 	{@const icon = ICONS[s.command]}
 	<button
@@ -395,7 +355,7 @@
 
 <ButtonRows
 	class="commands{palette ? ' palette' : ''}"
-	items={setup ? [...setupRow, ...shown] : shown}
+	items={shown}
 	key={(command) => command.name}
 	maxRows={lines}
 	pans={palette ? 'x' : undefined}
@@ -407,33 +367,17 @@
 	{#snippet children({ item: command }: { item: CommandButton })}
 		{@const icon = iconOf(command)}
 		{@const glyph = icon.length === 1 ? icon : undefined}
-		{#if command.press === 'setup'}
-			{@const c = setupOf(command)}
-			<!-- Gone with the widget while its row still stands, it draws nothing. -->
-			{#if c}<button
-				class="command round"
-				use:act={'run'}
-				disabled={disabled || !c.enabled}
-				data-setup={c.name}
-				data-glyph={c.glyph}
-				title={c.enabled ? c.name : c.why}
-				onclick={() => onsetup?.(c)}
-			>
-				{@render face(c.glyph, c.name)}
-			</button>{/if}
-		{:else if command.name === 'undo'}
-			{@const local = setup?.undo}
+		{#if command.name === 'undo'}
 			<span class="undo">
 				<button
 					class="command round"
 					use:act={'run'}
-					disabled={disabled || (local && !local.enabled)}
+					{disabled}
 					data-command="undo"
-					data-setup={local ? 'undo' : undefined}
 					data-glyph={glyph}
 					aria-label="undo"
-					title={!local ? 'run undo' : local.enabled ? (local.does === 'local' ? 'undo the last edit in the form' : 'undo the save') : local.why}
-					onclick={() => (local ? onsetup?.(local) : press(command))}
+					title="run undo"
+					onclick={() => press(command)}
 				>
 					<UndoIcon />{@render face('', command.label)}
 				</button>

@@ -1,94 +1,65 @@
-// The setup widget's door (da-fu29p): which field it is on, and opening it.
+// The fields widget's doors (da-fu29p): a field's own page, the presets, and a new field's Basics.
 //
-// vividn, 2026-10-08: «let's fully combine track/spec widgets into just 1 …
-// make it so that you can switch the field you're editing inside of it more
-// easy and intuitive». So there is ONE widget (`setup`,
-// #lib/layout/FieldSetup.svelte) and one answer to «which field?»:
-// `editing`, a store every copy of the widget draws rather than a setting
-// of each — so two copies on one page cannot be on two fields: a chip
-// pressed in one moves the other. Its chips write it, a field pill minted beside it writes it, and
-// `openField` writes it and brings the widget into view — which is what the
-// collect widget's `+`, the commands widget's `track` and `setup`, and the
-// CLI's «which verb?» refusal (#lib/layout/engine.ts) all call. The empty
-// name is a NEW field, with its kind chosen when the door knew one.
-//
-// There is no modal that asks (da-94q1's was the last): a field is made and
-// edited in a PLACE (da-hbrfg), and the widget runs its own save.
-//
-// What the four kinds ARE is `./track.js`, kept separate so node can load
-// it and hold the glyphs to the CLI's render.
+// A field is made and edited in a PLACE, never in a dialog (da-94q1's was the last, da-hbrfg), and that place is the
+// fields widget (da_zv4oi7r4): vividn, 2026-12-19, «get rid of the setup tab now. put each of the sections inside of
+// the fields widget», and 2026-12-22, «it's time I think to remove the old setup widget entirely» (da_pv312ken).
+// `openField` is every other surface's way in: Home's Start tracking, the commands widget's and a typed `setup`, and
+// the CLI's «which kind?» refusal (#lib/layout/engine.ts).
 
 import { derived, get, writable } from 'svelte/store';
+import { openPage } from './back.js';
 import { fieldPill, setFieldPill } from './bar.js';
+import { fieldCalled } from './fieldName.js';
+import { fields, refresh } from './layout/engine.js';
 import { layout } from './layout/current.js';
-import { activate, inPlace, leavePlace, modalPlace, openPlace } from './layout/shell.js';
+import { modalPlace, openPlace } from './layout/shell.js';
 import type { RunResult } from './run.js';
-import type { Example, Verb } from './track.js';
 
-/** The widget it opens in, and the name of its place: the fields widget (da_zv4oi7r4; the setup tab until then). */
+/** The widget they open in, and the name of its place. */
 const FIELD = 'fieldlist';
 
 /**
- * Whether the setup form stands in the fields widget, in the list's or a field's page's place (da_zv4oi7r4).
- * vividn, 2026-12-19: «get rid of the setup tab now. put each of the sections inside of the fields widget», and
- * of new fields: «Yes in the fields widget».
+ * What stands in the fields widget in the list's or a page's place: `''` the presets over manual setup
+ * (SetupHome.svelte), a name the Basics of that new field (FieldBasics.svelte), null neither.
  */
-export const setupShown = writable(false);
+export const newField = writable<string | null>(null);
 
-/**
- * The field the widget is on — `''` is a new one — and the kind a new one
- * opens with, or the example it opens filled with (its catalog's,
- * da-asgtm). Every set is a new object, which is what draws the form
- * afresh: a new field opened twice is an empty form twice.
- */
-export const editing = writable<{ field: string; verb?: Verb | null; example?: Example; tab?: 'basics' | 'data' | 'aliases' }>({ field: '' });
+/** Whether a fields widget is on screen: a pane's tabs behind the front one stay mounted, hidden (TabBody.svelte). */
+const inView = () => [...document.querySelectorAll(`.host[data-widget="${FIELD}"]`)].some((host) => !host.closest('.tab-body.behind'));
 
-/** Open `field`'s own page in the Fields place (da_l7v7psqb): collect's «properties». */
+/** Open `field`'s own page, in the fields widget on screen, else in its place (da_l7v7psqb). The pill is the page (da_69ufnlrt). */
 export function openFieldPage(field: string, color?: string): void {
-	setupShown.set(false);
-	// Once its tab is in front, so the entry left behind does not hold the page: the pill is the page (da_69ufnlrt).
-	void openPlace('fieldlist').then(() => setFieldPill(field, color));
+	newField.set(null);
+	const pill = () => setFieldPill(field, color);
+	if (!inView()) return void openPlace(FIELD).then(pill);
+	// A step of its own, so a back is the list again, as a row tapped is.
+	if (get(fieldPill) !== field) openPage(field, pill);
 }
 
-/** The premade example whose preview has the setup widget's foot (SetupHome.svelte): kept across its mounts, and set by the fields widget's presets. */
+/** `field` was just made: its page, once the fields there are list it, so nothing else shows between. */
+export async function openMade(field: string): Promise<void> {
+	await refresh();
+	openFieldPage(field, get(fields).find((f) => f.field === field)?.color);
+}
+
+/** The premade example whose preview stands in manual setup's place (SetupHome.svelte): kept across its mounts, and set by the fields widget's presets. */
 export const previewed = writable<string | null>(null);
 
-/**
- * Where the widget's place stands: `front` in the desktop's modal or the root tab in front, `open` on the
- * bar at all (da-jozgv). A place left stays on the bar (da_1519fev6), so leaving is its going from the front.
- */
-const place = derived([layout, modalPlace, setupShown], ([l, m, shown]) => ({
-	shown,
+/** Whether the fields widget's place is in front, the desktop's modal or the root tab, and on the bar at all (da-jozgv, da_1519fev6). */
+const place = derived([layout, modalPlace, newField], ([l, m, making]) => ({
+	making: making !== null,
 	open: m?.name === FIELD || l.root.tabs.some((t) => t.layout === FIELD),
 	front: m?.name === FIELD || l.root.tabs[l.root.active]?.layout === FIELD
 }));
 
-/** The root tab in front when the form was opened, which a person brought there goes back to. */
-let cameFrom: string | undefined;
-
-/**
- * Whether the person was BROUGHT to the widget from another pane (da-wz84y):
- * a hold on a field, then the setup command, which says so to `openField`
- * (`brought`) — never inferred from its opening the place, so a typed
- * `setup F` is the person going there themselves (da-29s6c). Its Cancel and
- * a spec's Save then go back there, and wear the chevron; otherwise it is
- * false, and Save stays. vividn, 2026-10-26: «maybe it should depend on how
- * you got there?». The place left, or a pick in its own list, it is false again.
- */
-export const away = writable(false);
-let wasFront = false;
-place.subscribe((here) => {
-	if (wasFront && !here.front) away.set(false);
-	wasFront = here.front;
-});
-// The modal closed closes the form in it: the next opening of Fields is its list (da_zv4oi7r4).
+// The modal closed closes what stood in it: the next opening of Fields is its list (da_zv4oi7r4).
 let wasModal = false;
 modalPlace.subscribe((m) => {
-	if (wasModal && m?.name !== FIELD) setupShown.set(false);
+	if (wasModal && m?.name !== FIELD) newField.set(null);
 	wasModal = m?.name === FIELD;
 });
 
-/** Who waits on the place: answered once, by a save or by its leaving. */
+/** Who waits for the new field: answered once, by its being made or by its Basics being left. */
 let waiting: ((result: RunResult | null) => void) | null = null;
 
 /**
@@ -99,83 +70,39 @@ let waiting: ((result: RunResult | null) => void) | null = null;
 export const specOpens = (argv: string[]): string | null =>
 	argv[0] !== 'setup' || argv.length > 2 || argv[1]?.startsWith('-') ? null : (argv[1] ?? '');
 
-/** The widget ran `result`, or was left running nothing: what `openField` resolves with. */
+/** What making the field ran, or null, left without one: what `openField` resolves with. */
 export function answerField(result: RunResult | null): void {
 	waiting?.(result);
 	waiting = null;
 }
 
 /**
- * Put the setup form on `field` — none is a new one, `verb` its kind, an `example` what a new one is filled
- * with — in the fields widget (`setupShown`), and bring it into view: a pane showing that widget already,
- * else its place (`openPlace`), `away` from where the caller was when it is `brought`. Resolves with what the
- * form's next save ran — a refused one leaves it open, to be put right — or null when it is left without one:
- * the form closed, or its place gone from the front.
+ * `field`'s page, or where there is none, a new field's Basics by that name; with no name, the presets and manual
+ * setup. In the fields widget on screen, else in its place. Resolves with what made the new field, or null: a field
+ * there is, or the new one left unmade, its Basics closed or the place gone from the front.
  */
-export async function openField(
-	field = '',
-	verb: Verb | null = null,
-	{ brought = false, example, tab }: { brought?: boolean; example?: Example; tab?: 'basics' | 'data' | 'aliases' } = {}
-): Promise<RunResult | null> {
+export async function openField(field = ''): Promise<RunResult | null> {
 	answerField(null);
-	away.set(false);
-	// The bar's field pill is the form's field (da-upig4): one naming another goes, and the form mints its own once read.
-	if (get(fieldPill) !== (field || null)) setFieldPill(null);
-	editing.set({ field, verb, ...(example && { example }), ...(tab && { tab }) });
-	setupShown.set(true);
-	const { tabs, active } = get(layout).root;
-	cameFrom = tabs[active]?.id;
-	// A pane's tabs behind the front one stay mounted, hidden (TabBody.svelte): not in view.
-	const hosts = [...document.querySelectorAll(`.host[data-widget="${FIELD}"]`)];
-	const inView = hosts.some((host) => !host.closest('.tab-body.behind'));
-	if (!inView) await openPlace(FIELD);
-	away.set(brought);
+	const there = fieldCalled(get(fields), field);
+	if (there) {
+		openFieldPage(there.field, there.color);
+		return null;
+	}
+	setFieldPill(null);
+	newField.set(field);
+	const shown = inView();
+	if (!shown) await openPlace(FIELD);
 	let answer!: (result: RunResult | null) => void;
 	const left = new Promise<RunResult | null>((resolve) => (answer = resolve));
 	waiting = answer;
-	// Left is the form closed, or its place gone from the front once it was there, or from the bar — not a
+	// Left is what stands there closed, or its place gone from the front once it was there, or from the bar — not a
 	// widget unmounting, which the copy a tab slides in as does when it lands (da-6du3o), nor the slide in,
 	// before it is in front. Only this open's own waiter, since a later open answers this one itself.
 	let seen = false;
 	const stop = place.subscribe((here) => {
 		seen ||= here.front;
-		const gone = !inView && (!here.open || (seen && !here.front));
-		if ((!here.shown || gone) && waiting === answer) answerField(null);
+		const gone = !shown && (!here.open || (seen && !here.front));
+		if ((!here.making || gone) && waiting === answer) answerField(null);
 	});
 	return left.finally(stop);
 }
-
-/**
- * The form left (its Cancel, a save for a person brought there): closed, and its place left, a modal or a
- * place tab as `leavePlace` leaves it, else back to the root tab the person was brought from.
- */
-export function leaveSetup(): void {
-	const back = get(away);
-	setupShown.set(false);
-	if (get(modalPlace) !== null || inPlace()) return leavePlace();
-	const { tabs, active } = get(layout).root;
-	const at = tabs.findIndex((t) => t.id === cameFrom);
-	if (back && at >= 0 && at !== active) activate(at);
-}
-
-/**
- * One of the setup widget's commands in the bar's palette (da-r674m), where
- * its buttons were: vividn, 2026-11-11, «the command pallete is how you
- * should save stuff from the setup screen! save should be the primary
- * action». `local` runs nothing through the CLI, so the palette stays open
- * for the next; `leave` goes back where the person came from; the rest run a
- * command, and the output section shows it, as any run's.
- */
-export interface SetupCommand {
-	name: string;
-	/** Its mark in the circle: a character. */
-	glyph: string;
-	enabled: boolean;
-	/** Why it is grayed, while it is. */
-	why?: string;
-	does?: 'local' | 'leave';
-	run: () => void;
-}
-
-/** The setup widget's commands (da-r674m), kept beside the palette they hold open (`setupCommands` in #lib/bar.ts). */
-export { setupCommands } from './bar.js';

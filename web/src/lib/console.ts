@@ -35,7 +35,6 @@ import { openField } from './fieldWidget.js';
 import { pickField } from './fieldPicker.js';
 import { openRetime } from './layout/RetimeSheet.svelte';
 import { explainCommand } from './help.js';
-import type { Example, Verb } from './track.js';
 import { get } from 'svelte/store';
 import { apply, editing, layout } from './layout/current.js';
 import { forgetSession, keyOf, session, withSession } from './layout/session.js';
@@ -136,12 +135,11 @@ export interface DatumConsole {
 		point(sel: (Partial<Cursor> & { at?: Date }) | null): void;
 	};
 	/**
-	 * Open the setup widget (da-fu29p) on `field` — none is a new one,
-	 * `verb` its kind chosen, `brought` from another pane or filled with an
-	 * `example` — resolving with what its place's next save ran, or null
-	 * when it is left without one.
+	 * The fields widget on `field`'s page, a new one's Basics, or with none the
+	 * presets and manual setup (`openField`), resolving with what made a new
+	 * one, or null.
 	 */
-	field(field?: string, verb?: Verb | null, options?: { brought?: boolean; example?: Example }): Promise<RunResult | null>;
+	field(field?: string): Promise<RunResult | null>;
 	/** The fields list as a popup (da_lib652vs): the field tapped, or null. */
 	pickField(title?: string, readonly?: boolean): Promise<string | null>;
 	/** The retime widget opened on an entry, as the tail menu's «retime to…» will (da_q4pvbwkd). */

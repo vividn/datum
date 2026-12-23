@@ -1,11 +1,11 @@
 // A field kind's name, wherever datum.day shows it as a label, reads in capitals (da_oixmsfvj; vividn,
 // 2026-12-16: «also data type should be capitalized for consistency: MOMENT ON/OFF, etc»): the Fields
-// list's rows and presets, the setup home's preview and the field form's kind cards.
+// list's rows and presets, the setup home's preview and the kind cards of a field's Basics.
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { FIELD_FORM, leaveField, nameField, openField } from './support/field.mjs';
+import { BASICS, leaveField, nameField, openField } from './support/field.mjs';
 
 before(startApp);
 after(stopApp);
@@ -18,7 +18,7 @@ test('every kind label in the Fields list, the setup home and the kind cards is 
 		const { page } = app;
 		await openField(page);
 		await nameField(page, 'thing');
-		assert.deepEqual(await page.locator(`${FIELD_FORM} button.verb .name`).allInnerTexts(), LABELS, 'the kind cards');
+		assert.deepEqual(await page.locator(`${BASICS} button.verb .name`).allInnerTexts(), LABELS, 'the kind cards');
 		await leaveField(page);
 
 		for (const argv of [

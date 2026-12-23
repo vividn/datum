@@ -51,9 +51,7 @@ export type Press =
 	/** Open the command's PLACE, a modal on a desktop and a tab on a phone (`openPlace`, da-6du3o, da-jozgv): `sync`, `conflicts`. */
 	| 'place'
 	/** Show one of the base row's submenus in its place (`MENUS`, da-fg4w4). */
-	| 'menu'
-	/** One of the setup widget's commands (`setupCommands` in #lib/fieldWidget.ts, da-r674m): it runs. */
-	| 'setup';
+	| 'menu';
 
 export interface CommandButton {
 	/** The CLI word — what runs, and what goes on the line; a submenu's name for a `menu`. */
@@ -697,7 +695,7 @@ export function suggestionOf(all: Pill[], fields: FieldButton[]): Suggestion | n
 const BACKUPS = ['db backup', 'db restore'];
 
 /**
- * Does a tap on `name` open the setup widget? `setup` does (da-ybai9,
+ * Does a tap on `name` open the fields widget? `setup` does (da-ybai9,
  * vividn: «no need for sub commands or pressing enter»), on a new field or
  * the pilled one: a field is made and edited in a place (da-hbrfg), which
  * the pane opens with the fill. `track` writes its word as any command does
@@ -706,7 +704,7 @@ const BACKUPS = ['db backup', 'db restore'];
  */
 export const opensField = (name: string): boolean => name === 'setup';
 
-/** Does a tap on `name` drill into its subcommands? Not where it opens the setup widget instead. */
+/** Does a tap on `name` drill into its subcommands? Not where it opens the fields widget instead. */
 export const drills = (grammar: Grammar | null, name: string): boolean =>
 	!!grammar?.get(name)?.subcommands.length && !opensField(name);
 
@@ -737,12 +735,6 @@ export function subcommandsOf(grammar: Grammar | null, name: string): CommandBut
 		)
 	];
 }
-
-/**
- * The bar beside the setup widget's own commands (da-prs2l): its undo and Help, nothing else. vividn,
- * 2026-11-17: «remove all the commands not related to setting up (like db back restore, etc)».
- */
-export const SETUP_BAR: CommandButton[] = [UNDO, HELP];
 
 /**
  * The bar on a tab with a fixed command (da-zx826, `fixed` in #lib/bar.ts),

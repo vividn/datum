@@ -98,7 +98,7 @@ laid out the same way.
   tag (`Outcome::hex`, carried as `action_color` on `--show json`), fading, or
   a `FAILED` or a red `ERROR!` that opens the output on a tap. The `❯` is a button that opens the output
   section and shuts it, turning a quarter and filling as far as it is open (da_zyy0ghv5, da_qtkrvhn2). A pill added while the
-  output is open, or the setup form's commands, slide the command widget (`commandsOpen` in `#lib/bar.ts`,
+  output is open slides the command widget (`commandsOpen` in `#lib/bar.ts`,
   da-xw655) up over the output section at its height, its buttons larger
   circles in one row scrolled sideways (da-qzzox), a swipe or a wheel on them
   theirs and never the bar's (`data-own-gestures` in `#lib/grip.ts`,
@@ -341,8 +341,8 @@ laid out the same way.
   `welcome`, a widget saying what datum is in a line and pointing at the
   tutorial, the docs and the source (short since da-uzyih.19; what it taught
   was the tutorial's Introduction, its Home since da_26ge15ui), `fieldlist`, the fields
-  widget, where the setup form opens in the list's place (`setupShown`, da_zv4oi7r4: the setup
-  tab is gone, and a stored `setup`, `track` or `field` tab or kind opens as it), `collect`, that page, and
+  widget, where a new field is made in the list's place (`newField`, da_pv312ken: the presets and manual setup, then
+  its Basics, written by the kind chosen; the setup form is gone, and a stored `setup`, `track` or `field` tab or kind opens as it), `collect`, that page, and
   `dayview`, the day strip alone; the one live store is
   `current.ts` (`layout` + `apply`), which the header's save/restore
   controls fill from the draft or the saved layout. `engine.ts`
@@ -432,7 +432,7 @@ laid out the same way.
 
 ### Shared looks and behaviors
 
-- A field's spec edited away from the setup form (the field page's basics, da_b6sqpx7k) is held whole and written as
+- A field's spec edited on its page (its basics and sections, da_b6sqpx7k) is held whole and written as
   ONE `setup F --from-json` when the edits go quiet or are left, and held in localStorage until then
   (`hold`/`flush`/`recover`, `layout/basics.ts`): a burst of edits is one undo, and a reload loses none.
 - A widget's commands for what is selected draw no write action while `readOnly` (`#lib/readonly.ts`, this

@@ -1,35 +1,31 @@
-// A swipe across the setup widget is the super tabs' (da-4t0yn, da-ooflv).
-// vividn, 2026-10-26: the form's tabs «prevent swiping between super tabs
-// easily», when a sideways swipe moved between them (da-kmr29, da-nmhf2); and
-// 2026-10-28: «bring the data and aliases tabs back on the setup widget, but
-// no swipe action between them». So a tap or a key changes the form's tab, and
-// a horizontal swipe on its body, on any tab, goes to the pane's frame
-// (PaneFrame.svelte), which on a phone is the root's: the place opens as the
-// root's last tab, `main` before it. A drag on the placement
+// A swipe across a field's section in the fields widget is the super tabs' (da-4t0yn, da-ooflv): vividn, 2026-10-26, the
+// form's tabs «prevent swiping between super tabs easily», when a sideways swipe moved between them. The sections are the
+// page's now (da_pdggtk45), and a swipe on one goes to the pane's frame (PaneFrame.svelte), which on a phone is the
+// root's: the place opens as the root's last tab, `main` before it. A drag on the placement
 // (which drags itself) or a state's handle (which reorders) is still theirs,
-// and a vertical drag scrolls the form. Every gesture is a real touch through
+// and a vertical drag scrolls the widget. Every gesture is a real touch through
 // CDP (`swipe`, support/layout.mjs) on the iPhone 12 profile.
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { ON_COLLECT, startApp, stopApp, withApp } from './support/app.mjs';
 import { PHONE, swipe, swipeOver } from './support/layout.mjs';
-import { FIELD_FORM, PANEL, nameField, openField } from './support/field.mjs';
+import { FIELD_FORM, PANEL, openField } from './support/field.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
 after(stopApp);
 
-/** What scrolls in the form: its shapes, name and tab in front, over its tabs and buttons (da-uz2td). */
-const body = (page) => page.locator(`${FIELD_FORM} .scroll`);
+/** The section, and what scrolls it: the widget's own box. */
+const body = (page) => page.locator(FIELD_FORM);
 
-/** A new occur field's form, its placement drawn, in its place: the root's tab `setup`. */
-async function open(page) {
-	await openField(page);
-	await nameField(page, 'thing');
-	await page.locator(`${FIELD_FORM} button[data-verb="occur"]`).click();
-	await page.locator(`${FIELD_FORM} .placement .band[data-drawn] svg`).waitFor();
+/** A field's section `tab`, in the widget's place: the root's tab `fieldlist`. */
+async function open(page, field, tab = 'basics') {
+	await openField(page, field, tab);
+	if (tab === 'basics') await page.locator(`${FIELD_FORM} .placement .band[data-drawn] svg`).waitFor();
 	await until(() => rootShown(page), (t) => t === 'fieldlist');
+	// Slid in: a finger down before that is the slide's, not the section's.
+	await page.waitForFunction(() => !document.querySelector('.beside') && !document.getAnimations().some((a) => a.playState === 'running' && a.effect?.getTiming().iterations === 1));
 }
 
 /**
@@ -39,7 +35,8 @@ async function open(page) {
  * box that near.
  */
 const bare = (page) =>
-	body(page).evaluate((el) => {
+	body(page).evaluate((form) => {
+		const el = window.scrollerOf(form);
 		el.scrollTop = 0;
 		const r = el.getBoundingClientRect();
 		const clear = (x, y) => {
@@ -55,41 +52,44 @@ const bare = (page) =>
 /** The layout the root tab in front holds: its word is a destination's (da_ny50xf4t). */
 const rootShown = (page) => page.locator('.root-bar [role="tab"][aria-selected="true"]').getAttribute('data-layout');
 
-test('on a phone a swipe across the setup widget, on any of its tabs, changes the super tab and never the setup tab', async () => {
+/** What scrolls an element, its content taller than it or not: the nearest box over it that would. */
+const scroller = (page) =>
+	page.evaluate(() => {
+		window.scrollerOf = (el) => {
+			while (el.parentElement && !['auto', 'scroll'].includes(getComputedStyle(el).overflowY)) el = el.parentElement;
+			return el;
+		};
+	});
+
+test("on a phone a swipe across any of a field's sections changes the super tab and never the section", async () => {
 	await withApp(async (app) => {
 		const { page } = app;
+		await app.run(['track', 'thing', '--verb', 'occur']);
+		await scroller(page);
 		for (const name of ['basics', 'data', 'aliases']) {
-			await open(page);
-			await page.locator(`${FIELD_FORM} [role="tab"][data-tab="${name}"]`).click();
-			assert.equal(await page.locator(PANEL).getAttribute('data-panel'), name);
-			// Every change of the form's tab from here on, which a swipe must not make.
-			await page.locator(`${FIELD_FORM} [role="tablist"]`).evaluate((bar) => {
-				window.tabbed = [];
-				new MutationObserver((all) => all.forEach((m) => m.target.ariaSelected === 'true' && window.tabbed.push(m.target.dataset.tab))).observe(bar, {
-					subtree: true,
-					attributeFilter: ['aria-selected']
-				});
-			});
-			// Left, toward the tab after it as the old swipe went: the root has none that way, so nothing moves.
+			await open(page, 'thing', name);
+			// Left, toward the tab after it: the root has none that way, so nothing moves.
 			const { y } = await bare(page);
 			await swipe(page, page.viewportSize().width - 60, y, -200, 0);
 			assert.equal(await rootShown(page), 'fieldlist');
-			assert.equal(await page.locator(PANEL).getAttribute('data-panel'), name, `a swipe left on ${name} changed the form's tab`);
+			assert.equal(await page.locator(PANEL).getAttribute('data-panel'), name, `a swipe left on ${name} left it`);
 			// Right, toward `main`.
 			await swipe(page, 60, y, 200, 0);
 			await until(() => rootShown(page), (t) => t === 'main').catch((e) => {
-				throw new Error(`a swipe on the form's ${name} left the super tab: ${e.message}`);
+				throw new Error(`a swipe on ${name} left the super tab: ${e.message}`);
 			});
-			assert.deepEqual(await page.evaluate(() => window.tabbed), [], `a swipe on ${name} changed the form's tab`);
 		}
 		assert.deepEqual(app.errors, []);
 	}, PHONE);
 });
 
-test('on a phone a drag on the placement or a state\'s handle is theirs, and a vertical drag scrolls the form', async () => {
+test('on a phone a drag on the placement or a state\'s handle is theirs, and a vertical drag scrolls the widget', async () => {
 	await withApp(async (app) => {
 		const { page } = app;
-		await open(page);
+		await app.run(['track', 'thing', '--verb', 'occur']);
+		await app.run(['track', 'mood', '--verb', 'switch', '--states', 'calm,busy,flat,glad,sad,tired']);
+		await scroller(page);
+		await open(page, 'thing');
 		// On the placement: a sideways drag on a dot is the dot's (da-r6wwe), toward `main` as a swipe would go, and a tap
 		// on it boxes it.
 		const discs = `${FIELD_FORM} .placement .band g.field .point-bg`;
@@ -110,25 +110,21 @@ test('on a phone a drag on the placement or a state\'s handle is theirs, and a v
 		assert.equal(await rootShown(page), 'fieldlist');
 
 		// A state's handle: its first 10px lean toward `main`, and it goes on down past the row under it.
-		await page.locator(`${FIELD_FORM} button[data-verb="switch"]`).click();
-		for (const name of ['calm', 'busy']) {
-			await page.locator(`${FIELD_FORM} .states + button.add`).click();
-			await page.locator(`${FIELD_FORM} .state input.name`).last().fill(name);
-		}
+		await open(page, 'mood');
 		const handle = page.locator(`${FIELD_FORM} .state .handle`).first();
 		await handle.evaluate((el) => el.scrollIntoView({ block: 'center' }));
 		const box = await handle.boundingBox();
 		await swipe(page, box.x + box.width / 2, box.y + box.height / 2, 120, 60);
-		const names = await page.locator(`${FIELD_FORM} .state input.name`).evaluateAll((all) => all.map((i) => i.value));
-		assert.deepEqual(names, ['busy', 'calm']);
+		const names = () => page.locator(`${FIELD_FORM} .state .name`).evaluateAll((all) => all.map((n) => n.textContent.trim()).slice(0, 2).join());
+		await until(names, (two) => two === 'busy,calm');
 		assert.equal(await rootShown(page), 'fieldlist');
 
 		// Last, since its scroll coasts on after the finger: a vertical drag scrolls, and the super tab stays.
-		const [whole, room] = await body(page).evaluate((el) => [el.scrollHeight, el.clientHeight]);
+		const [whole, room] = await body(page).evaluate((form) => [window.scrollerOf(form).scrollHeight, window.scrollerOf(form).clientHeight]);
 		assert.ok(whole > room + 100, `the form does not scroll: ${whole} in ${room}`);
 		const { x, y } = await bare(page);
 		await swipe(page, x, y + 60, 15, -120);
-		await until(() => body(page).evaluate((el) => el.scrollTop), (top) => top > 0);
+		await until(() => body(page).evaluate((form) => window.scrollerOf(form).scrollTop), (top) => top > 0);
 		assert.equal(await rootShown(page), 'fieldlist');
 		assert.deepEqual(app.errors, []);
 	}, PHONE);

@@ -5,7 +5,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { fieldNamed } from './support/field.mjs';
+import { BASICS } from './support/field.mjs';
 import { DESKTOP, PHONE } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
@@ -14,7 +14,7 @@ after(stopApp);
 
 const W = '.host[data-widget="fieldlist"]';
 
-test('every field alphabetical, its count and last entry; the input bar filters and runs nothing; each button opens the setup form in its place', async () => {
+test('every field alphabetical, its count and last entry; the input bar filters and runs nothing; each button opens a field’s page, or a new one’s Basics, in its place', async () => {
 	await withApp(
 		async (app) => {
 			const { page } = app;
@@ -84,17 +84,16 @@ test('every field alphabetical, its count and last entry; the input bar filters 
 			assert.match(await button.innerText(), /\bmood$/);
 			assert.equal(await button.getAttribute('data-edit'), 'mood');
 			await button.click();
-			await until(() => fieldNamed(page), (f) => f === 'mood');
-			await back();
-			// Setup left mood's pill, and the pill is the page Fields shows (da_69ufnlrt): its ‹ Fields is the list.
+			// Its page, which is its pill (da_69ufnlrt): its ‹ Fields is the list.
 			await page.locator(`${W} [data-field-page="mood"] .back`).click();
 
-			// A name of no field: Enter is the button, manual setup, the name filled in, nothing written.
+			// A name of no field: Enter is the button, its Basics, the name filled in, nothing written.
 			await line.fill('sleep');
 			assert.match(await button.innerText(), /\bsleep$/);
 			assert.equal(await button.getAttribute('data-edit'), null);
 			await line.press('Enter');
-			await until(() => fieldNamed(page), (f) => f === 'sleep');
+			await page.locator(BASICS).waitFor();
+			assert.equal(await page.locator(`${BASICS} input.field`).inputValue(), 'sleep');
 			assert.equal(JSON.parse((await app.run(['fields', '--json'])).stdout).some((f) => f.field === 'sleep'), false, 'sleep was made');
 			await back();
 

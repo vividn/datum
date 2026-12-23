@@ -33,7 +33,7 @@ import assert from 'node:assert/strict';
 import { ON_COLLECT, sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { DESK } from './support/desk.mjs';
 import { askedMinutes, farIs, wheelStep } from './support/nowview.mjs';
-import { FIELD_FORM, NAMING, openField, trackSomething } from './support/field.mjs';
+import { W, leaveField } from './support/field.mjs';
 import {
 	DESKTOP,
 	choiceLines,
@@ -660,14 +660,10 @@ describe('widget options', () => {
 			assert.equal(await tracked.evaluate((b) => parseFloat(getComputedStyle(b).opacity)), 1);
 
 			// It is a SECOND way to see them, not a replacement for the one that
-			// exists: the setup widget's modal still offers `run` back.
-			await openField(page);
-			await trackSomething(page);
-			await page.locator(`${NAMING} [data-chip="run"][data-ignored]`).waitFor();
-			await page.keyboard.press('Escape');
-			await page.locator(NAMING).waitFor({ state: 'detached' });
-			await page.keyboard.press('Escape');
-			await page.locator(FIELD_FORM).waitFor({ state: 'detached' });
+			// exists: the fields widget's list still offers `run` back.
+			await page.evaluate(() => window.datum.shell.openPlace('fieldlist'));
+			await page.locator(`${W} button.row[data-field="run"]`).waitFor();
+			await leaveField(page);
 
 			// The layout never hears of it: no dot, and the key is nowhere in
 			// the tree the draft is written from.

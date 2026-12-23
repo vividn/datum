@@ -36,7 +36,7 @@ import { atEachScreen, focusTop, seedLines, sharedApp, startApp, stopApp, withAp
 import { fold, unfold } from './support/bar.mjs';
 import { chooser, draft, enterLayoutMode, inRoom } from './support/layout.mjs';
 import { until } from './support/until.mjs';
-import { FIELD_FORM, openField } from './support/field.mjs';
+import { BASICS, nameField, openField } from './support/field.mjs';
 
 before(startApp);
 after(stopApp);
@@ -325,16 +325,16 @@ describe('on a phone-sized screen', () => {
 	});
 
 	// A new field opens the field widget's place (da-94q1, da-fu29p) — a tab
-	// on a phone — so what its form has to clear is the screen's own box. Its
+	// on a phone — so what its Basics have to clear is the screen's own box. Its
 	// pictograms are measured in tests/track.test.mjs.
-	test("a new field's form is on screen", async () => {
+	test("a new field's Basics are on screen", async () => {
 		await phone.solo(async ({ page }) => {
 			await openField(page);
-			await page.locator(FIELD_FORM).waitFor();
-			await assertOnScreen(page, FIELD_FORM, 'the field form');
+			await nameField(page, 'hike');
+			await assertOnScreen(page, BASICS, "a new field's Basics");
 			// Left again, as a place is on a phone: back.
 			await page.goBack();
-			await page.locator(FIELD_FORM).waitFor({ state: 'detached' });
+			await page.locator(BASICS).waitFor({ state: 'detached' });
 		});
 	});
 
@@ -386,16 +386,16 @@ describe('on a phone-sized screen', () => {
 		});
 	});
 
-	test("a new field's form is on screen with a wrapped bar", async () => {
+	test("a new field's Basics are on screen with a wrapped bar", async () => {
 		await phone.solo(async (app) => {
 			const { page } = app;
 			await track(app, FIELDS);
 			await openField(page);
-			await page.locator(FIELD_FORM).waitFor();
-			await assertOnScreen(page, FIELD_FORM, 'the field form');
+			await nameField(page, 'hike');
+			await assertOnScreen(page, BASICS, "a new field's Basics");
 			// Left again, as a place is on a phone: back.
 			await page.goBack();
-			await page.locator(FIELD_FORM).waitFor({ state: 'detached' });
+			await page.locator(BASICS).waitFor({ state: 'detached' });
 		});
 	});
 });

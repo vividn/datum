@@ -1207,7 +1207,7 @@ export const modalPlace = writable<{ name: string; widget: Widget } | null>(null
 /**
  * The fields place's modal is no modal (da-njt0f): it stands beside the bar, which stays live, and the rest
  * of the page behind its veil is inert (routes/+layout.svelte), so the bar is all a Tab reaches outside it.
- * It was setup's, whose form saves from the bar's palette, and setup is in the fields widget (da_zv4oi7r4).
+ * The bar is the list's filter (da_8yxtotzd).
  */
 export const besideBar = derived(modalPlace, (place) => place?.name === 'fieldlist');
 
@@ -1298,7 +1298,7 @@ showTabs((id) => {
 });
 
 /**
- * Leave the place in front (da-hbrfg: the setup widget's Done and Cancel):
+ * Leave the place in front (da-hbrfg):
  * the modal, closed as its × closes it, or else a place tab, for the tab it
  * was opened from (else the one before it), as a tap on that tab would. Anywhere else, nothing.
  */

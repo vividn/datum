@@ -98,9 +98,9 @@ test('no button draws the browser default background, or white, in the shell, th
 			await page.locator('[role="menu"]').waitFor({ state: 'detached' });
 			await leaveWidget(page, collect);
 
-			// The setup form, in the fields widget.
+			// The presets and manual setup, in the fields widget.
 			await page.evaluate(() => void window.datum.field());
-			await page.locator('section.pane[data-title="fields"] .field-form').waitFor();
+			await page.locator('section.pane[data-title="fields"] form.manual').waitFor();
 			await page.locator('.root-bar [role="tab"][aria-selected="true"][data-layout="fieldlist"]').waitFor();
 			await look('setup');
 

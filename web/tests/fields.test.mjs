@@ -33,7 +33,7 @@ import { defaultColor, inkOver, lookOf, pressArgv, requiredKeys, kindFor, button
 import { ON_COLLECT, sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { BLUE, CLEAR, FIXTURE, GREEN, ORANGE, PURPLE, type, untilFieldStyle } from './support/fields.mjs';
 import { listed, rowsOf } from './support/rows.mjs';
-import { FIELD_FORM, NAMING, leaveField, openField, trackSomething } from './support/field.mjs';
+import { BASICS, leaveField, openField } from './support/field.mjs';
 import { until } from './support/until.mjs';
 
 const spec = (field, rest = {}) => ({ field, ...rest });
@@ -462,11 +462,9 @@ describe('in the app', () => {
 			// A second on: the clock is held, and a re-track at the instant
 			// of the ignore would share its slug.
 			await app.clock.forward(1000);
-			await openField(page);
-			await trackSomething(page);
-			await page.locator(`${NAMING} [data-chip="run"][data-ignored]`).click();
-			await page.locator(`${FIELD_FORM} [data-status="ignored"] button`).click();
-			// Opened in setup, run is the bar's pill (da-upig4), and collect on its view: the pill's × closes it.
+			await openField(page, 'run', 'square');
+			await page.locator(`${BASICS} [data-status="ignored"] [data-tracking]`).click();
+			// Opened on its page, run is the bar's pill (da-upig4), and collect on its view: the pill's × closes it.
 			await until(async () => (await app.echoes()).at(-1), (e) => e === 'track run');
 			await leaveField(page);
 			await page.locator('.prompt-bar .pill.field button[aria-label="remove run"]').click();

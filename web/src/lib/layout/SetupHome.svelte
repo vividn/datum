@@ -1,27 +1,29 @@
 <!--
-	The setup widget with no field chosen (da-asgtm): the premade examples,
+	Making a field, in the fields widget with none chosen (da-asgtm): the premade examples,
 	«What do you want to track?», by theme, in a box that scrolls over the
 	widget's foot (da_jc24mw53), where «manual setup» stands. vividn,
 	2026-11-09: «combine the premade and setup tabs back into one tab, which
 	makes it easy for new people to get going, but also experienced users to
-	add new fields, edit existing fields». It was the premade widget's
-	catalog (da-36whg), whose examples are premade.toml's, compiled into the
-	CLI and read once a session with `setup --premade --json` (da-rky8h).
+	add new fields, edit existing fields». The examples are premade.toml's,
+	compiled into the CLI and read once a session with `setup --premade --json` (da-rky8h).
+
+	Manual setup is a name and a button (da_pv312ken; vividn, 2026-12-22: «leave the title, but remove the subtext …
+	put a text input box that says "field name" to the left of the button, which then just says setup. It is disabled
+	until you type in text / if the text you enter is identical to an existing field, it can say edit»): setup opens
+	the Basics of the field to be, edit the field's page.
 
 	A row is an example's icon and name; a click presses it and turns the foot
 	into its preview, in place of manual setup, up to two-thirds of the widget,
-	and a second click, or another row, closes or swaps it. vividn,
+	and a second click, or its ×, closes it, another row swaps it. vividn,
 	2026-12-14: «if you select a preset, the manual setup section turns into
 	preset dialog, rather than a modal popping up … Tapping it again close the
 	preset dialog, revealing the manual setup section again». It holds its kind and what it
 	shows, its options in one row (another kind, weight's lbs or kg, and «show
 	label» where it names a key to print by its dots), and «A day of it», its
 	example day drawn by the CLI (`dayview F --sample`, da-8l6ol), or for a
-	record the keys a row of it holds. Configure opens the setup form filled
-	with the example as the options give it, nothing written until it is saved
-	there; Start tracking sets it up as shown, its place included, and goes to
-	the collection, the tour following a person's first field. A field that
-	exists says so, and Configure opens it.
+	record the keys a row of it holds. Start tracking sets it up as shown, its place included, and opens its
+	page here (vividn, 2026-12-22: «stay in the fields widget and just go to that fields page»), the tour of a
+	person's first field waiting for collect. A field that exists says so, and its button opens its page.
 
 	Home & chores ends with the chores kit, for chores on a schedule: its
 	button shows what the kit brings and installs it on a yes, as `kit
@@ -50,22 +52,27 @@
 	import { act } from '#lib/act.ts';
 	import { confirm } from '#lib/confirm.ts';
 	import { untrack } from 'svelte';
-	import { openField, previewed, setupShown } from '#lib/fieldWidget.ts';
+	import { fieldCalled, fieldNameHint } from '#lib/fieldName.ts';
+	import { openField, openMade, previewed } from '#lib/fieldWidget.ts';
+	import NameHint from '#lib/NameHint.svelte';
 	import { inlineSvg } from '#lib/svgSafe.ts';
-	import { begin } from '#lib/tour.ts';
+	import { owe } from '#lib/tour.ts';
 	import { bandArgv } from '#lib/calls.ts';
 	import { chosen, specArgv, VERBS, type Example, type Verb } from '#lib/track.ts';
 	import { fields, press } from './engine.js';
 	import { open, taken as named } from './shell.js';
 	import { refreshKits } from './store.js';
 
-	/** Whether a preview has the foot: the setup widget hides manual setup meanwhile. */
-	let { open: previewing = $bindable(false) }: { open?: boolean } = $props();
 	let premade = $state<Premade | null>(null);
 	let failed = $state(false);
 	read().then((p) => (p ? (premade = p) : (failed = true)));
 	const themes = $derived((premade?.themes ?? []).map((theme) => ({ theme, examples: premade!.examples.filter((e) => e.theme === theme) })));
 	const taken = $derived(new Set($fields.map((f) => f.field)));
+
+	/** Manual setup's name, and the field there is by it. */
+	let name = $state('');
+	const there = $derived(fieldCalled($fields, name.trim()));
+	const usable = $derived(!!there || (name.trim() !== '' && fieldNameHint(name.trim()) === null));
 
 	/** The options: a choice (lbs or kg), the kind (0 the example's own, i its `as[i - 1]`), its labels shown. */
 	let choice: string | undefined = $state();
@@ -77,7 +84,6 @@
 		void $previewed;
 		untrack(() => ([choice, variant, labelled] = [undefined, 0, true]));
 	});
-	$effect.pre(() => void (previewing = !!shown));
 
 	/** `e`'s preview opened, or closed when it is the one open. */
 	function pick(e: Example): void {
@@ -121,21 +127,14 @@
 		});
 	});
 
-	/** The full setup form, filled as shown; a field that exists, its own. */
-	function configure(e: Example): void {
-		void (taken.has(e.field) ? openField(e.field) : openField(e.field, e.kind, { example: shaped(e) }));
-	}
-
-	/** Set up as shown and tracked, then the collection; the tour after a person's first field. */
+	/** Set up as shown and tracked, then its page, here; the tour owed after a person's first field. */
 	async function start(e: Example): Promise<void> {
 		const first = $fields.every((f) => f.ignored);
 		const result = await press([...specArgv(shaped(e).spec), '--track']);
 		if (result.code !== 0) return;
-		// The preview goes with it, and the form: Fields, come back to, lists the field (da_zv4oi7r4).
 		$previewed = null;
-		$setupShown = false;
-		await open('collect');
-		if (first) void begin(e.field);
+		await openMade(e.field);
+		if (first) owe(e.field);
 	}
 
 	/** The chores kit, installed once its dry run is seen and agreed to, then its tab; installed, its tab. */
@@ -195,6 +194,25 @@
 	</div>
 	{#if now}
 		<aside class="preview" aria-label="preview">{@render preview(now)}</aside>
+	{:else}
+		<form class="manual" onsubmit={(e) => (e.preventDefault(), usable && void openField(name.trim()))}>
+			<h3>manual setup</h3>
+			<div class="named">
+				<input
+					class="field"
+					bind:value={name}
+					placeholder="field name"
+					aria-label="field name"
+					spellcheck="false"
+					autocapitalize="none"
+					autocomplete="off"
+					autocorrect="off"
+					enterkeyhint="go"
+				/>
+				<button class="setup" use:act={'show'} disabled={!usable}>{there ? 'edit' : 'setup'}</button>
+			</div>
+			{#if !there}<NameHint bind:name />{/if}
+		</form>
 	{/if}
 </div>
 
@@ -210,10 +228,11 @@
 			<span class="name">{e.field}</span>
 			<span class="kind">{k.glyph} {k.label}: {k.line}</span>
 		</span>
+		<button type="button" class="close" use:act={'show'} aria-label="close the preview" onclick={() => ($previewed = null)}>×</button>
 	</div>
 	<p>{e.shows}</p>
 	{#if set}
-		<p class="taken">You track this already: Configure opens yours.</p>
+		<p class="taken">You track this already.</p>
 	{:else if base.as?.length || choices.length || c.labels?.length}
 		<div class="options">
 			{#if base.as?.length}
@@ -247,8 +266,9 @@
 		</div>
 	{/if}
 	<div class="acts">
-		<button type="button" class="configure" use:act={'show'} onclick={() => configure(base)}>Configure</button>
-		{#if !set}
+		{#if set}
+			<button type="button" class="yours" use:act={'show'} onclick={() => openField(e.field)}>Open {e.field}</button>
+		{:else}
 			<button type="button" class="start" use:act={'run'} onclick={() => start(base)}>Start tracking</button>
 		{/if}
 	</div>
@@ -336,7 +356,9 @@
 
 	.install,
 	.chip,
-	.configure {
+	.yours,
+	.setup,
+	.field {
 		box-sizing: border-box;
 		min-block-size: 32px;
 		background: var(--raised);
@@ -351,6 +373,56 @@
 	.install {
 		display: block;
 		margin-block-start: 0.35rem;
+	}
+
+	/* The design's card (da-thlic): its heading over its one row. */
+	.manual {
+		flex: none;
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		padding: 10px 12px;
+		background: var(--raised);
+		border: 1px solid var(--rule);
+		border-radius: 6px;
+	}
+
+	/* The light accent, the design's #adadff. */
+	.manual h3 {
+		margin: 0;
+		color: var(--accent-bright);
+		font-size: 0.75rem;
+		font-weight: normal;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+	}
+
+	.named {
+		display: flex;
+		gap: 0.5rem;
+	}
+
+	.named > * {
+		min-block-size: 40px;
+	}
+
+	.field {
+		flex: 1;
+		min-inline-size: 0;
+		background: var(--page);
+		color: var(--ink-bright);
+		cursor: text;
+	}
+
+	.setup {
+		border-color: var(--accent);
+		background: var(--accent);
+		color: var(--page);
+	}
+
+	.setup:disabled {
+		opacity: 0.4;
+		cursor: default;
 	}
 
 	/* The foot, manual setup's card turned preview: as tall as it needs, up to two-thirds. */
@@ -383,9 +455,28 @@
 		gap: 0.75rem;
 	}
 
-	.title > span:last-child {
+	.title > span:nth-child(2) {
 		display: flex;
 		flex-direction: column;
+		flex: 1;
+		min-inline-size: 0;
+	}
+
+	/* In the corner, a thumb's size, its box over the foot's padding. */
+	.close {
+		flex: none;
+		align-self: flex-start;
+		inline-size: 44px;
+		block-size: 44px;
+		margin: -8px -12px -8px 0;
+		background: none;
+		border: none;
+		padding: 0;
+		color: var(--muted);
+		font: inherit;
+		font-size: 1.4rem;
+		line-height: 1;
+		cursor: pointer;
 	}
 
 	.big {

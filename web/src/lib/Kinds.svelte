@@ -1,15 +1,15 @@
 <!--
-	The five kinds as buttons, each its pictogram, name and what it is (`VERBS`, #lib/track.ts): the setup form's
-	question (FieldForm.svelte) and a field's basics' (layout/FieldBasics.svelte, da_pdggtk45), one look. `ink` is
-	what its pictograms and the chosen one's outline are drawn in: a field's own there, else the accent.
+	The five kinds as buttons, each its pictogram, name and what it is (`VERBS`, #lib/track.ts): a field's
+	basics' question (layout/FieldBasics.svelte, da_pdggtk45), a new one's too. `ink` is
+	what its pictograms and the chosen one's outline are drawn in: the field's own.
 -->
 <script lang="ts">
 	import { VERBS, type Verb, type VerbChoice } from './track.js';
 
-	let { verb, label = 'kind', ink = 'var(--accent)', onpick }: { verb: Verb | null; label?: string; ink?: string; onpick: (choice: VerbChoice) => void } = $props();
+	let { verb, ink, disabled = false, onpick }: { verb: Verb | null; ink: string; disabled?: boolean; onpick: (choice: VerbChoice) => void } = $props();
 </script>
 
-<div class="verbs" role="radiogroup" aria-label={label} style:--kind-ink={ink}>
+<div class="verbs" role="radiogroup" aria-label="kind" style:--kind-ink={ink}>
 	{#each VERBS as choice (choice.verb)}
 		<button
 			type="button"
@@ -18,6 +18,7 @@
 			role="radio"
 			aria-checked={verb === choice.verb}
 			data-verb={choice.verb}
+			{disabled}
 			onclick={() => onpick(choice)}
 		>
 			<span class="glyph">{choice.glyph}</span>
@@ -76,7 +77,12 @@
 		color: var(--ink);
 	}
 
-	.verb:hover,
+	.verb:disabled {
+		opacity: 0.5;
+		cursor: default;
+	}
+
+	.verb:hover:enabled,
 	.verb:focus-visible {
 		border-color: var(--kind-ink);
 	}

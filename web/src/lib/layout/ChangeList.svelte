@@ -5,7 +5,7 @@
 	you quickly enter a new state», «To the left of each of these, have a + button, that adds it to the bottom of the
 	defined states list», and an «(edit states)» button at the top to «rename, recolor, reorder, toggle on/off».
 
-	Read from `states F --show json`. A tap on a state changes the field to it. The rows are the setup form's
+	Read from `states F --show json`. A tap on a state changes the field to it. The rows are Appearance's
 	(FieldForm.svelte): handle · swatch · name, moved by a drag or the arrow keys. Editing writes each act at once, one
 	command each: a rename is `rename F --state`, a color `--state-color`, a drop `--states` in the new order, and the
 	toggle archives a state (`--archive-state`, hidden from every list but kept for its past rows) or brings it back
@@ -88,7 +88,7 @@
 			await press(['setup', field, '--add-state', state]);
 	}
 
-	// ---- the order, as the setup form's (FieldForm.svelte): a drag on the handle, or the arrow keys on it ----
+	// ---- the order, as Appearance's (FieldForm.svelte): a drag on the handle, or the arrow keys on it ----
 	let list: HTMLUListElement | undefined = $state();
 	/** Ends a drag in progress without writing it: the sheet closed under the finger. */
 	let release = () => {};

@@ -57,7 +57,7 @@ export function suggestFieldName(name: string): string | null {
 }
 
 /**
- * What to tell someone who typed `name` into the setup widget: null when it is
+ * What to tell someone who typed `name` for a new field: null when it is
  * fine, otherwise the sentence to show them.
  */
 export function fieldNameHint(name: string): string | null {
@@ -65,3 +65,7 @@ export function fieldNameHint(name: string): string | null {
 	const fixed = suggestFieldName(name);
 	return fixed === null ? RULE : `${RULE}. Try ${fixed}`;
 }
+
+/** The field of `fields` a typed name is, whatever its case: its own spelling first. */
+export const fieldCalled = <F extends { field: string }>(fields: F[], name: string): F | undefined =>
+	fields.find((f) => f.field === name) ?? fields.find((f) => f.field.toLowerCase() === name.toLowerCase());

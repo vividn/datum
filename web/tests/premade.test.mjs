@@ -4,13 +4,13 @@
 // add new fields, edit existing fields». The premade tab had been the
 // examples' own (da-36whg) since 11-05.
 //
-// So: a first visit's tabs read Home · Fields · Collect · Analyze · Sync; setup
-// with no field is every example under its theme, scrolling on its own, over
-// «manual setup» at the widget's foot; a click presses its row and turns the
+// So: a first visit's tabs read Home · Fields · Collect · Analyze · Sync; the
+// fields widget's «+ new field» is every example under its theme, scrolling on
+// its own, over «manual setup» at the widget's foot; a click presses its row and turns the
 // foot into its preview, a second click turning it back (da_jc24mw53): its options, a day of it drawn by the
-// CLI, Configure, which fills the form and writes nothing, and Start
-// tracking, which sets it up as shown and goes to the collection. Each
-// example, saved from the form, is a field the bar logs.
+// CLI, and Start tracking, which sets it up as shown and goes to its page
+// (da_pv312ken; newfield.test.mjs has its × and the page). Each example, so
+// set up, is a field the bar logs.
 //
 // The examples are premade.toml's, compiled into the CLI (da-rky8h): read here
 // as the page reads them, `setup --premade --json`, through the same wasm.
@@ -19,9 +19,9 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { File as MemFile, OpenFile, WASI } from '../src/lib/vendor/browser_wasi_shim/index.js';
-import { ON_COLLECT, sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
+import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { DESKTOP, PHONE } from './support/layout.mjs';
-import { FIELD_FORM, NAMING, PANEL, declared, fieldNamed, leaveField, nameField, setupCommand } from './support/field.mjs';
+import { W, declared, leaveField, openField } from './support/field.mjs';
 import { resolveLibAsSource } from './support/libhook.mjs';
 import { exec } from './support/process.mjs';
 import { until } from './support/until.mjs';
@@ -46,22 +46,10 @@ const row = (page, field) => page.locator(`${SETUP} button.row[data-example="${f
 /** The preview, in the widget's foot. */
 const PREVIEW = '.preview:has([data-preview])';
 const front = (page) => page.evaluate(() => window.datum.layout.current().root.tabs[window.datum.layout.current().root.active].layout);
-/** Whether a text box has the focus: on a phone, the keyboard up. */
-const typing = (page) => page.evaluate(() => !!document.activeElement?.matches('input, textarea, [contenteditable]'));
-/** The key rows on the form's data tab: mode, name, and whether it is optional (none for the rest of the line). */
-const keyRows = (page) =>
-	page
-		.locator(`${PANEL} ul.data li.key`)
-		.evaluateAll((all) => all.map((li) => [li.querySelector('.mode').textContent, li.querySelector('input.name').value, li.querySelector('.eq')?.getAttribute('aria-pressed') ?? null]));
-/** The key rows `spec` draws: each key it declares, then the one taking the rest of the line. */
-const rowsOf = (spec) => [
-	...spec.keys.map((k) => [k.in_slug ? '-K' : '-k', k.name, String(k.kind !== 'required')]),
-	...(spec.remainder ? [[spec.string_remainder ? '-SR' : '-R', spec.remainder, null]] : [])
-];
 /** The preview's band once the CLI has drawn `field` in it. */
 const drawn = (page, field) => page.locator(`${PREVIEW} .band svg g.field[data-field="${field}"]`);
 
-/** The setup tab, from a first visit's welcome, its catalog read. */
+/** The presets, from a first visit's welcome, its catalog read. */
 async function toSetup(page) {
 	await page.evaluate(() => void window.datum.field());
 	await until(() => front(page), (name) => name === 'fieldlist');
@@ -71,14 +59,12 @@ async function toSetup(page) {
 describe('a first visit', () => {
 	// vividn, 2026-11-10 (da-thlic): «can we get that "manual setup" section more like in the design? Right now it is just a lone button».
 	for (const [device, size] of [['desktop', DESKTOP], ['phone', PHONE]]) {
-		test(`on a ${device}, manual setup is a card at the widget's foot: its heading, what it is for, the button, and no recent fields`, async () => {
+		test(`on a ${device}, manual setup is a card at the widget's foot: its heading, a name and its button on one row, and no recent fields`, async () => {
 			await withApp(async (app) => {
 				const { page } = app;
 				await toSetup(page);
-				const card = page.locator(`${SETUP} ${FIELD_FORM} .manual`);
+				const card = page.locator(`${SETUP} form.manual`);
 				assert.equal(await card.locator('h3').innerText(), 'MANUAL SETUP');
-				assert.equal(await card.locator('p.for').innerText(), 'Make a field from scratch, or change one you already track.');
-				assert.equal(await card.locator('button.track-something').innerText(), 'manual setup');
 				assert.equal(await card.locator('.recent').count(), 0);
 				const ground = await card.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).borderTopWidth]);
 				const raised = await page.evaluate(() => {
@@ -88,48 +74,15 @@ describe('a first visit', () => {
 					return color;
 				});
 				assert.deepEqual(ground, [raised, '1px']);
-				// One row that wraps on a desktop, stacked on a phone: the button beside the line, or under it.
 				const box = (sel) => card.locator(sel).evaluate((el) => el.getBoundingClientRect().toJSON());
-				const [line, button] = [await box('p.for'), await box('button.track-something')];
-				assert.equal(await card.locator('.name-line').evaluate((el) => getComputedStyle(el).flexDirection), device === 'phone' ? 'column' : 'row');
-				if (device === 'phone') assert.ok(button.top >= line.bottom, `the button is not under the line: ${button.top} < ${line.bottom}`);
-				else assert.ok(button.top < line.bottom, `the button is not beside the line: ${button.top} >= ${line.bottom}`);
+				const [name, button] = [await box('input.field'), await box('button.setup')];
+				assert.ok(button.left >= name.right && button.top < name.bottom, 'the button is not at the right of the name');
 				// vividn, 2026-12-14 (da_jc24mw53): «Let's remove recents on the manual setup»; and the card is under the catalog.
 				await app.run(['moment', 'tea']);
 				await app.redraw();
 				await app.idle();
 				assert.equal(await page.locator(`${SETUP} [data-recent], ${SETUP} .recent`).count(), 0);
 				assert.ok((await card.evaluate((el) => el.getBoundingClientRect().top)) >= (await page.locator(`${SETUP} .catalog`).evaluate((el) => el.getBoundingClientRect().bottom)), 'the card is not under the catalog');
-				// The button still opens manual setup.
-				await card.locator('button.track-something').click();
-				await page.locator(`${NAMING} input.field`).waitFor();
-				assert.deepEqual(app.errors, []);
-			}, { ...size, home: null, desk: null });
-		});
-
-		// vividn, 2026-11-10 (da-gnba1): «When you're doing manual setup the premade ones don't currently disappear, leaving the entire setup widget cramped up at the top».
-		test(`on a ${device}, a new name typed in manual setup takes the catalog away, and its × brings it back`, async () => {
-			await withApp(async (app) => {
-				const { page } = app;
-				await app.run(['moment', 'tea']);
-				await app.redraw();
-				await toSetup(page);
-				const catalog = page.locator(`${SETUP} .home h3.ask`);
-				assert.equal(await catalog.innerText(), 'What do you want to track?');
-				await nameField(page, 'hike');
-				assert.equal(await fieldNamed(page), 'hike');
-				assert.equal(await page.locator(`${SETUP} .home`).count(), 0);
-				// The form has the pane: its foot is the pane's.
-				const [form, pane] = await page
-					.locator(`${SETUP} ${FIELD_FORM}`)
-					.evaluate((el) => [el, el.parentElement].map((e) => Math.round(e.getBoundingClientRect().bottom)));
-				assert.ok(form >= pane - 1, `the form's foot ${form} is above the pane's ${pane}`);
-				await page.locator(`${FIELD_FORM} .name-line .pill button.clear`).click();
-				await catalog.waitFor();
-				// A name there is opens that field, as it did.
-				await nameField(page, 'tea');
-				await until(() => page.locator(`${FIELD_FORM} h2`).innerText(), (t) => t.trim() === 'tea');
-				assert.equal(await page.locator(`${SETUP} .home`).count(), 0);
 				assert.deepEqual(app.errors, []);
 			}, { ...size, home: null, desk: null });
 		});
@@ -144,7 +97,7 @@ describe('a first visit', () => {
 			await withApp(async (app) => {
 				const { page } = app;
 				await toSetup(page);
-				const [catalog, card, preview] = [page.locator(`${SETUP} .catalog`), page.locator(`${SETUP} ${FIELD_FORM} .manual`), page.locator(PREVIEW)];
+				const [catalog, card, preview] = [page.locator(`${SETUP} .catalog`), page.locator(`${SETUP} form.manual`), page.locator(PREVIEW)];
 				const rect = (loc) => loc.evaluate((el) => el.getBoundingClientRect().toJSON());
 				const body = page.locator(SETUP).locator('.body').first();
 				// The page and the pane stay; the catalog scrolls, the card with its foot at the widget's.
@@ -193,7 +146,7 @@ describe('a first visit', () => {
 			assert.deepEqual(await page.locator('.root-bar [role="tab"]').allInnerTexts(), ['Home', 'Fields', 'Collect', 'Analyze', 'Sync']);
 			await toSetup(page);
 			// «manual setup» is under the catalog.
-			assert.equal(await page.locator(`${SETUP} button.track-something`).innerText(), 'manual setup');
+			await page.locator(`${SETUP} form.manual`).waitFor();
 			const shown = await page.locator(`${SETUP} section[data-theme]`).evaluateAll((all) =>
 				all.map((s) => [s.dataset.theme, [...s.querySelectorAll('[data-example]')].map((e) => e.dataset.example)])
 			);
@@ -215,7 +168,7 @@ describe('a first visit', () => {
 		}, { ...DESKTOP, home: null, desk: null });
 	});
 
-	test("weight's preview: lbs or kg, its label shown or not on the day the CLI draws, and Configure fills the form, writing nothing", async () => {
+	test("weight's preview: lbs or kg, its label shown or not on the day the CLI draws, and nothing written", async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			await toSetup(page);
@@ -234,21 +187,13 @@ describe('a first visit', () => {
 			await page.locator(`${PREVIEW} [data-choice="kg"]`).click();
 			assert.equal(await page.locator(`${PREVIEW} [data-choice="kg"]`).getAttribute('aria-pressed'), 'true');
 
-			await page.locator(`${PREVIEW} button.configure`).click();
-			await until(() => fieldNamed(page), (v) => v === 'weight');
-			await page.locator(`${FIELD_FORM} [data-tab="data"]`).click();
-			assert.deepEqual(await keyRows(page), [['-k', 'kg', 'true']]);
 			await app.idle();
 			assert.deepEqual(await app.allEntries(), []);
-			// The form's × asks before it drops the unsaved field, and leaving is the catalog again, on weight.
-			await page.locator(`${FIELD_FORM} .name-line .pill button.clear`).click();
-			await page.locator('dialog.confirm').getByRole('button', { name: 'leave', exact: true }).click();
-			await page.locator(`${PREVIEW} [data-preview="weight"]`).waitFor();
 			assert.deepEqual(app.errors, []);
 		}, { ...DESKTOP, home: null, desk: null });
 	});
 
-	test('on a phone a tap opens the preview in the foot, and Configure opens the form filled, no keyboard, nothing written', async () => {
+	test('on a phone the presets stand in two columns, and a tap opens the preview in the foot, nothing written', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			await toSetup(page);
@@ -260,20 +205,13 @@ describe('a first visit', () => {
 			await page.locator(`${PREVIEW} [data-preview="medication"]`).waitFor();
 			await row(page, 'medication').click();
 			await page.locator(`${PREVIEW}`).waitFor({ state: 'detached' });
-			await row(page, 'medication').click();
-			await page.locator(`${PREVIEW} button.configure`).click();
-			await until(() => fieldNamed(page), (v) => v === 'medication');
-			assert.equal(await typing(page), false, 'the example opened the keyboard');
-			assert.equal(await page.locator(`${FIELD_FORM} .verb[aria-checked="true"]`).getAttribute('data-verb'), 'occur');
-			await page.locator(`${FIELD_FORM} [data-tab="data"]`).click();
-			assert.deepEqual(await keyRows(page), [['-k', 'name', 'false'], ['-k', 'dose', 'true']]);
 			await app.idle();
 			assert.deepEqual(await app.allEntries(), []);
 			assert.deepEqual(app.errors, []);
 		}, { ...PHONE, home: null });
 	});
 
-	test("menstruation's other kind is one of its options, and Configure opens it as that kind", async () => {
+	test("menstruation's other kind is one of its options, and Start tracking makes it that kind", async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			await toSetup(page);
@@ -282,21 +220,21 @@ describe('a first visit', () => {
 			const [own, each] = [menstruation.kind, menstruation.as[0].kind];
 			assert.deepEqual(await page.locator(`${PREVIEW} [data-variant]`).evaluateAll((all) => all.map((b) => b.dataset.variant)), [own, each]);
 			await page.locator(`${PREVIEW} [data-variant="${each}"]`).click();
-			await page.locator(`${PREVIEW} button.configure`).click();
-			await until(() => fieldNamed(page), (v) => v === 'menstruation');
-			assert.equal(await page.locator(`${FIELD_FORM} .verb[aria-checked="true"]`).getAttribute('data-verb'), 'allday');
+			await page.locator(`${PREVIEW} button.start`).click();
+			await page.locator(`${W} [data-field-page="menstruation"]`).waitFor();
+			assert.equal(JSON.parse((await app.run(['setup', 'menstruation', '--json'])).stdout).verb, 'allday');
 			assert.deepEqual(app.errors, []);
 		}, { ...DESKTOP, home: null, desk: null });
 	});
 
-	test('Start tracking sets weight up as shown, its label and place included, in one command, and goes to the collection', async () => {
+	test('Start tracking sets weight up as shown, its label and place included, in one command', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			await toSetup(page);
 			await row(page, 'weight').click();
 			await page.locator(`${PREVIEW} [data-choice="kg"]`).click();
 			await page.locator(`${PREVIEW} button.start`).click();
-			await until(() => front(page), (name) => name === 'collect');
+			await page.locator(`${W} [data-field-page="weight"]`).waitFor();
 			const spec = JSON.parse((await app.run(['setup', 'weight', '--json'])).stdout);
 			const kg = EXAMPLES.find((e) => e.field === 'weight').choices.kg;
 			assert.deepEqual([spec.labels, spec.keys, spec.y, spec.symbol_scale], [kg.labels, kg.spec.keys, kg.spec.y, kg.spec.symbol_scale]);
@@ -305,28 +243,6 @@ describe('a first visit', () => {
 			// One command: one undo takes back the whole set up.
 			assert.equal((await app.run(['undo'])).code, 0);
 			assert.deepEqual(await app.allEntries(), []);
-			assert.deepEqual(app.errors, []);
-		}, { ...DESKTOP, home: null, desk: null });
-	});
-
-	test('a field there is says so, Configure opens it, and its × gives the catalog back on it', async () => {
-		await withApp(async (app) => {
-			const { page } = app;
-			// A second apart, as the page's clock is held.
-			for (const line of [['track', 'coffee', '--verb', 'occur'], ['track', 'mood', '--verb', 'switch'], ['track', 'sleep', '--verb', 'start'], ['track', 'tea', '--verb', 'occur'], ['occur', 'coffee']]) {
-				await app.clock.forward(1000);
-				await app.run(line);
-			}
-			await app.redraw();
-			await toSetup(page);
-			await row(page, 'coffee').click();
-			assert.equal(await row(page, 'coffee').getAttribute('data-taken'), 'true');
-			assert.match(await page.locator(`${PREVIEW} .taken`).innerText(), /You track this already/);
-			assert.equal(await page.locator(`${PREVIEW} button.start`).count(), 0);
-			await page.locator(`${PREVIEW} button.configure`).click();
-			await until(() => page.locator(`${FIELD_FORM} h2`).innerText(), (t) => t.trim() === 'coffee');
-			await page.locator(`${FIELD_FORM} .name-line .pill button.clear`).click();
-			await page.locator(`${PREVIEW} [data-preview="coffee"]`).waitFor();
 			assert.deepEqual(app.errors, []);
 		}, { ...DESKTOP, home: null, desk: null });
 	});
@@ -404,109 +320,33 @@ const LOGGED = {
 	word: ['word correr es verb run', { id: 'correr', lang: 'es', pos: 'verb', meaning: 'run' }]
 };
 
-/** The setup widget opened on `example` as Configure opens it, once any place before it has gone. */
-async function openExample(page, example) {
-	if (await page.locator(FIELD_FORM).count()) await leaveField(page);
-	await page.locator('.field-form').waitFor({ state: 'detached' });
-	const saved = page.evaluate((e) => window.datum.field(e.field, e.kind, { example: e }), example);
-	saved.catch(() => {});
-	return { saved };
-}
-
-// vividn, 2026-11-11 (da-ebz6k): «hitting "start tracking" on a premade thing ends up switching to collection
-// which is good, but it leaves the modal open, which it should close». On a desktop the setup modal: whatever is
-// open goes as collect comes to the front, with the new field's button on it.
-describe('start tracking lands on collect with nothing open over it', () => {
-	/** The dialogs open, but the tour's sentence: the setup modal, the form's naming modal. */
-	const open = (page) => page.locator('dialog[open], [role="dialog"]:not(.tour *)').count();
-	/** Whether `field`'s button is drawn on the collect widget in front. */
-	const button = (page, field) =>
-		page.locator(`[data-widget="widgetbar"] button[data-field="${field}"]`).evaluateAll((all) => all.some((b) => b.getBoundingClientRect().width > 0));
-	async function landed(page, field, at = 'collect') {
-		await until(() => front(page), (name) => name === at);
-		await until(() => open(page), (n) => n === 0);
-		await until(() => button(page, field), (drawn) => drawn);
-	}
-	const ON_SETUP = { ...ON_COLLECT, active: ON_COLLECT.names.indexOf('fieldlist') };
-	/** The setup place, which on a desktop with no setup tab is a modal over the page. */
-	const toModal = (page) => void page.evaluate(() => window.datum.field()).catch(() => {});
-
-	for (const [device, size] of [['desktop', DESKTOP], ['phone', PHONE]])
-		test(`on a ${device}, a premade's Start tracking from the setup tab`, async () => {
-			await withApp(async (app) => {
-				const { page } = app;
-				await toSetup(page);
-				await row(page, 'weight').click();
-				await page.locator(`${PREVIEW} button.start`).click();
-				await landed(page, 'weight');
-				assert.deepEqual(app.errors, []);
-			}, { ...size, home: null, desk: null });
-		});
-
-	test("on a desktop, a premade's Start tracking from the setup modal", async () => {
-		await withApp(async (app) => {
-			const { page } = app;
-			toModal(page);
-			await page.locator('dialog.sheet[open][data-place="fieldlist"] button.row[data-example="weight"]').click();
-			await page.locator(`${PREVIEW} button.start`).click();
-			await landed(page, 'weight');
-			assert.deepEqual(app.errors, []);
-		}, DESKTOP);
-	});
-
-	// Over a page with a collect widget on it already, the tour stays there (tour.test.mjs).
-	for (const [where, options, at] of [
-		["a phone's Fields tab", { ...PHONE, home: ON_SETUP, desk: null, tour: true }, 'collect'],
-		["a desktop's setup modal", { ...DESKTOP, tour: true }, 'main']
-	])
-		test(`a first field typed by hand, from ${where}`, async () => {
-			await withApp(async (app) => {
-				const { page } = app;
-				if (where.includes('modal')) toModal(page);
-				else await page.locator('.host[data-widget="fieldlist"] button.track').click();
-				await page.locator(FIELD_FORM).waitFor();
-				await nameField(page, 'tea');
-				await page.locator(`${FIELD_FORM} .verb[data-verb="occur"]`).click();
-				await setupCommand(page);
-				await landed(page, 'tea', at);
-				assert.deepEqual(app.errors, []);
-			}, options);
-		});
-});
-
 describe('each example', () => {
 	const shared = sharedApp(DESKTOP);
 
 	test('has a line the bar logs it with', () => assert.deepEqual(Object.keys(LOGGED).sort(), EXAMPLES.map((e) => e.field).sort()));
 
 	for (const example of EXAMPLES.map((e) => chosen(e, Object.keys(e.choices ?? {})[0]))) {
-		test(`${example.field} fills setup, not the database, and saves to a field the bar logs`, async () => {
+		test(`${example.field} is set up as its preview says, in one command, a field the bar logs`, async () => {
 			await shared.solo(async (app) => {
 				const { page } = app;
-				const { saved } = await openExample(page, example);
-				await until(() => fieldNamed(page), (v) => v === example.field);
+				await openField(page);
+				await page.locator(`${W} button.row[data-example="${example.field}"]`).click();
+				await page.locator(`${PREVIEW} [data-preview="${example.field}"]`).waitFor();
 				const { spec } = example;
-				assert.equal(await page.locator(`${FIELD_FORM} .verb[aria-checked="true"]`).getAttribute('data-verb'), example.kind);
-				assert.deepEqual(await page.locator(`${FIELD_FORM} .state input.name`).evaluateAll((all) => all.map((i) => i.value)), spec.allowed_states ?? []);
-				if (example.kind !== 'add') await page.locator(`${FIELD_FORM} [data-tab="data"]`).click();
-				assert.deepEqual(await keyRows(page), rowsOf(spec));
-				await app.idle();
-				assert.deepEqual(await app.allEntries(), []);
 
-				// Saved, it is ONE `setup F --track` with the whole form (da-2pbvd).
+				// ONE `setup F --track` with the whole of it (da-2pbvd).
 				const before = (await app.echoes()).length;
-				await setupCommand(page);
-				const result = await saved;
-				assert.equal(result.code, 0, result.stderr);
+				await page.locator(`${PREVIEW} button.start`).click();
+				await page.locator(`${W} [data-field-page="${example.field}"]`).waitFor();
 				const echoes = (await app.echoes()).slice(before);
 				assert.equal(echoes.length, 1, `one command, not a stream: ${echoes.join(' | ')}`);
 				assert.equal(declared(echoes[0]).line, `setup ${example.field} --from-json --track`);
 				// What it stores is the example's spec, its place and mood's faces included.
 				const shown = JSON.parse((await app.run(['setup', example.field, '--json'])).stdout);
-				for (const key of ['color', 'symbol', 'state_colors', 'state_lookup_field', 'never_false', 'symbol_by', 'y', 'height', 'symbol_scale', 'keys'])
+				for (const key of ['verb', 'color', 'symbol', 'allowed_states', 'state_colors', 'state_lookup_field', 'never_false', 'symbol_by', 'y', 'height', 'symbol_scale', 'keys'])
 					assert.deepEqual(shown[key], spec[key], key);
 				await leaveField(page);
-				await page.locator(FIELD_FORM).waitFor({ state: 'detached' });
+				await page.evaluate(() => window.datum.bar.pills().forEach((p) => window.datum.bar.removePill(p.id)));
 
 				// A working field: the bar logs one entry of it.
 				const [line, data, state] = LOGGED[example.field];

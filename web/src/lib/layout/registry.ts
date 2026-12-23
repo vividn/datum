@@ -896,40 +896,35 @@ Over the list, the **sort**: A–Z, recency (last entry first), frequency (entri
 
 ## Tracking something new
 
-**+ new field**, at the foot, opens the setup form here, in the list's place, to choose what to track; **‹** goes back. Type in the input bar and the list narrows to the fields whose names hold what you typed, with the presets that do under **presets**; the button reads **Track** and what you typed, which opens the form on a new field of that name, or **Edit** where it is a field's name. Tap a preset to see it in the form. Here the bar runs no command: Enter is the button.
-
-## The setup form
-
-With no field, **manual setup** stands at its foot. Its sheet asks for a field name: Enter, or ⏎, opens that field, or a new one by that name; under it are the fields there are, narrowed as you type. A chosen field is a pill, whose **×** starts over, and **rename** renames it (asking first to merge it into another of that name).
+**+ new field**, at the foot, opens what to track here, in the list's place; **‹** goes back. Type in the input bar and the list narrows to the fields whose names hold what you typed, with the presets that do under **presets**; the button reads **Track** and what you typed, which sets up a new field of that name, or **Edit** where it is a field's name, which opens its page. Tap a preset to see it. Here the bar runs no command: Enter is the button.
 
 ## What do you want to track?
 
-Over it, fields ready to set up, by theme, in a list that scrolls on its own. Tap one and manual setup, at the foot, becomes its preview; tap it again, or another, to close or swap it: its kind, what it shows, a day of it as the day pictures draw it, and its options (another kind, **lbs** or **kg**, **show label**). **Configure** opens the setup form with it filled in, nothing saved until you save it there; **Start tracking** sets it up as shown and goes to the collection. A field you have already says so, and **Configure** opens it.
+Fields ready to set up, by theme, in a list that scrolls on its own. Tap one and manual setup, at the foot, becomes its preview: its kind, what it shows, a day of it as the day pictures draw it, and its options (another kind, **lbs** or **kg**, **show label**). Its **×**, or a second tap on it, closes it. **Start tracking** sets it up as shown and opens its page. A field you have already says so, and its button opens its page.
 
 Under home & chores, **Install the chores kit** adds chores on a schedule; it says what it installs, and **install** installs it and opens its chores tab.
 
-Under the name it says whether the field is **NOT SET UP**, **TRACKED**, **IGNORED** or **FINISHED**, an on/off or change field its current state, and a button: **stop tracking** takes it off the collect widget (\`ignore F\`), and **start tracking** puts it back (\`track F\`), at once. Each leaves a row in the tail, IGNORED and ATTENDED: between them a gap means you were not recording, and outside them that it did not happen. Setting up a new field leaves none. A finished field (\`datum finish F\`) has neither: it is done for good.
+## Manual setup
+
+At the foot, a field of your own: type its name and press **setup**, or Enter. Where you track one of that name the button says **edit**, and opens its page.
+
+**setup** opens the new field's basics: its name, color, symbol and description, and its kind. Nothing is saved until you choose the kind, which makes the field (\`setup F --track\`, which one Undo takes back) and opens its page.
 
 ## Its kind
 
 Five buttons choose what logging the field makes: **●** moment, a point in time; **▬** on/off, events that start and stop; **▨** change, transition through distinct states; **¢** record, values with no time attached; **▤** all day, single value for an entire day.
 
-## basics, data, aliases
+## A field's page
 
-Three tabs, under the form; tap one or use ← and →.
+Its log, the buttons that log it, and at the foot **Appearance**, **Data** and **Aliases**; the symbol at the top opens its basics. What you change in any of them is saved as you go, or as you leave.
 
-- **basics**: a description, the field's color (or auto) and its symbol (a character or a picture). A change field lists its states: drag **⠿** (or ↑ ↓) to reorder one, give it a color and a name, **…** for what it means and its symbol, **✕** to remove it; **+ state** adds one, and **off**'s ✕ lets the field never be off. Then where the field is drawn in the day pictures: the eye hides it, the band places and sizes its lane by a drag or a pinch, and it can anchor to another field.
-- **data**: what each entry carries besides its state, a line each: its name, how it is asked for, whether it is optional and its default, its type; **+ key** adds one.
-- **aliases**: the words that log it. **made from the kind and states** makes them for you; off, you write your own, **+ alias** each.
-
-## Saving
-
-A new field has **start tracking**, which makes it and puts it on the collect widget (\`setup F --track\`, which one Undo takes back), **save without tracking**, which makes it ignored (\`--ignore\`), and **cancel**, which makes nothing.
-
-A field already made has **Save** (one \`setup F\`; leaving it saves too), **Revert**, which drops what is not saved, or with nothing to drop steps the field back a version, through its whole history, and **Redo**, forward again.`,
+- **the symbol**: its color, symbol, description and kind, and **rename**, which asks first to merge it into another field of that name. At the foot, whether it is **TRACKED**, **IGNORED** or **FINISHED**, and a button: **stop tracking** takes it off the collect widget (\`ignore F\`), and **start tracking** puts it back (\`track F\`), at once. Each leaves a row in the tail, IGNORED and ATTENDED: between them a gap means you were not recording, and outside them that it did not happen. Setting up a new field leaves none. A finished field (\`datum finish F\`) has neither: it is done for good. **revert** drops what is not saved yet, or with nothing to drop steps the field's setup back a version, through its whole history; **redo** goes forward again.
+- **Appearance**: its color and symbol. A change field lists its states: drag **⠿** (or ↑ ↓) to reorder one, give it a color and a name, **…** for what it means and its symbol, **✕** to remove it; **+ state** adds one, and unchecking **off** lets the field never be off. Then where the field is drawn in the day pictures: the eye hides it, the band places and sizes its lane by a drag or a pinch, and it can anchor to another field.
+- **Data**: what each entry carries besides its state, a line each: its name, how it is asked for, whether it is optional and its default, its type; **+ key** adds one.
+- **Aliases**: the words that log it, made from its name and states unless you uncheck that.`,
 		tour: [
 			{ at: WHOLE, say: 'Every field, alphabetical, with how many entries it has and when the last was. Tap one to open it.' },
-			{ at: 'button.track', say: 'New field opens the setup form here. Type under it to narrow the list, or to name the field.' }
+			{ at: 'button.track', say: 'New field opens what to track here: a preset, or a name of your own. Type under it to narrow the list.' }
 		],
 		onChange: (settings, moved) => ({ ...settings, ...(moved as Record<string, unknown>) }),
 		legible: { width: 200, height: 190 }
@@ -941,7 +936,7 @@ A field already made has **Save** (one \`setup F\`; leaving it saves too), **Rev
 
 ## Adding one
 
-It lists them and changes nothing. Type \`alias set <word> "<command>"\` in the bar to make one; a field's own come from its aliases tab in setup.`,
+It lists them and changes nothing. Type \`alias set <word> "<command>"\` in the bar to make one; a field's own come from Aliases on its page.`,
 		tour: [
 			{ at: WHOLE, say: "Every alias, a word that stands for a command: your own first, then the ones a field's setup gives it. Type alias set in the bar to make one." }
 		],

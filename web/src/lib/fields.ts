@@ -42,7 +42,7 @@ export interface FieldButton {
 	/**
 	 * `datum fields --json`'s `ignored` — the field's latest track/ignore
 	 * status, defined once in datum-core (da-d08c). The bar draws a button
-	 * for every field that is not; the setup widget offers the ignored ones back.
+	 * for every field that is not; the fields widget offers the ignored ones back.
 	 * A FINISHED field is ignored too, and `finished`.
 	 */
 	ignored: boolean;

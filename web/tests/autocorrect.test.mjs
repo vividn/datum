@@ -39,7 +39,8 @@ function inputs(file) {
 const LITERAL_INPUTS = [
 	['Prompt.svelte', ['type', 'text'], 1],
 	['CustomPane.svelte', ['class', 'command'], 1],
-	['FieldForm.svelte', ['class', 'field'], 1],
+	['layout/SetupHome.svelte', ['class', 'field'], 1],
+	['layout/FieldBasics.svelte', ['class', 'field'], 1],
 	// A state's name; the aliases tab's name and expansion went with the hand list (da-oklbf).
 	['FieldForm.svelte', ['class', 'name'], 1],
 	['FieldForm.svelte', ['class', 'rename-to'], 1],
@@ -63,8 +64,8 @@ for (const [file, which, count] of LITERAL_INPUTS) {
 	});
 }
 
-test("FieldForm.svelte: a description, which is prose, keeps the keyboard's correction", () => {
-	const prose = inputs('FieldForm.svelte').filter((a) => a.class === 'description' || a.class === 'meaning');
+test("a description, a field's or a state's, is prose and keeps the keyboard's correction", () => {
+	const prose = ['layout/FieldBasics.svelte', 'FieldForm.svelte'].flatMap(inputs).filter((a) => a.class === 'description' || a.class === 'meaning');
 	assert.equal(prose.length, 2);
 	for (const attrs of prose) assert.equal(attrs.autocorrect, undefined);
 });

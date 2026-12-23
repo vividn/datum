@@ -95,9 +95,9 @@
 	analyze, all one size, those that do not fit under `⋯`. A read-only copy
 	(`readOnly`), or one not yet known to write, gets properties and analyze alone.
 
-	Ignored fields get no button: the setup widget's «track something» lists
-	them, and its start tracking runs `track <field>` (da-4ta1k). `showIgnored` (da-xhio) is the way to SEE them
-	without the setup widget — a switch in the menu the pane's NAME
+	Ignored fields get no button: the fields widget lists
+	them, and start tracking on a field's Basics runs `track <field>`. `showIgnored` (da-xhio) is the way to SEE them
+	here — a switch in the menu the pane's NAME
 	opens (da-vhwq), this session's and off by default. It adds them to the
 	list; it does not change what they are, so each is drawn faint and
 	dashed and says «ignored» when a pointer rests on it.
@@ -127,7 +127,7 @@
 	filters the bar: the length made in its view would.
 
 	The widget shows the fields and nothing else: a new field is made in
-	the setup widget or at the prompt (`setup <field> …`), never here — its
+	the fields widget or at the prompt (`setup <field> …`), never here — its
 	bare (+) is gone (vividn, 2026-10-22: «let's get rid of + button, it's
 	confusing and looks bad», da-myet1).
 
@@ -251,7 +251,7 @@
 		 * Whether the IGNORED fields get a button too (da-xhio).
 		 *
 		 * Off is today's bar: a field whose latest status is IGNORED is not
-		 * drawn, and the setup widget is where it is offered back. On adds it to the
+		 * drawn, and the fields widget is where it is offered back. On adds it to the
 		 * list, drawn as an ignored field and not as a tracked one — a second
 		 * way to see it, never a way to stop it being ignored.
 		 *
@@ -1501,6 +1501,8 @@
 	/** Escape is Back. It marks the key taken, so the command line does not ALSO peel its pills (da-al892). */
 	function onWindowKeyDown(e: KeyboardEvent) {
 		if (e.key !== 'Escape' || e.defaultPrevented || picked === null) return;
+		// A modal over the widget (a field's rename, asked on its page) takes its own.
+		if ([...document.querySelectorAll('dialog:modal')].some((d) => !d.contains(roomEl ?? null))) return;
 		e.preventDefault();
 		back();
 	}

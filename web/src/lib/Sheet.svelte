@@ -21,11 +21,11 @@
 	browser's back undoes, and closed by any road the step goes with it, as
 	every modal `<dialog>`'s does (#lib/back.ts, da-iw3j8).
 
-	The setup place's opens `beside` the bar (da-njt0f), vividn, 2026-11-12:
+	The fields place's opens `beside` the bar (da-njt0f), vividn, 2026-11-12:
 	«Bar live over setup». A modal makes the rest of the page inert, the
-	bar with it, and setup's commands are the bar's palette's (da-r674m);
+	bar with it, and the bar is the fields list's filter (da_8yxtotzd);
 	so that sheet is shown, not shown modal, over a veil that stops where
-	the bar begins (`--bar-reach` on the shell). Escape inside it, the
+	the bar begins (`--bar-height` on the shell). Escape inside it, the
 	veil and the × close it as the modal's do; the bar's keys stay the
 	bar's. Every other sheet stays modal.
 -->
@@ -143,7 +143,7 @@
 	/* Beside the bar: placed as a modal is, over the page above the bar. */
 	.sheet.by-bar {
 		position: fixed;
-		inset: 2rem 0 calc(var(--bar-reach, 0px) + 1rem);
+		inset: 2rem 0 calc(var(--bar-height, 0px) + 1rem);
 		z-index: 31;
 		margin: auto;
 		height: auto;
@@ -161,7 +161,7 @@
 
 	.veil {
 		position: fixed;
-		inset: 0 0 var(--bar-reach, 0px);
+		inset: 0 0 var(--bar-height, 0px);
 		z-index: 30;
 	}
 

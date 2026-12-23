@@ -1,11 +1,11 @@
-// The field form: the web's «which verb?» (da-94q1), and a field's spec.
+// The web's «which kind?» (da-94q1), and a field's spec.
 //
-// A field cannot be born verbless (da-c8mh), so declaring one is a
-// question with four answers, and this is where the web asks it: the form
-// of the field widget (da-fu29p), which opens as a place — a modal on a
-// desktop — with a pictogram per verb. vividn, 2026-09-15: «have nice
-// pictograms for each of the verbs». What a newcomer meets there — the
-// sentence, the examples, the chips — is `fieldwidget.test.mjs`'s.
+// A field cannot be born without a kind (da-c8mh), so declaring one is a
+// question with five answers, and this is where the web asks it: a new
+// field's Basics in the fields widget (da_pv312ken), with a pictogram per
+// kind. vividn, 2026-09-15: «have nice pictograms for each of the verbs».
+// How a person gets there is `newfield.test.mjs`'s; here is what it writes,
+// and what a field's sections, opened from its page, write on its spec.
 //
 // The claim that rots if nobody watches it is the first one: the five
 // glyphs are the CLI's, not the web's. `track_action_label` in
@@ -26,7 +26,7 @@ import { stripAnsi } from './support/tail.mjs';
 import { rested } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 import {
-	FIELD_FORM as MODAL, NAMING, PANEL, leaveField, declared, fieldNamed, nameField, openField, openPalette, pickImage, SETUP, setupCommand, trackSomething
+	BASICS, FIELD_FORM as MODAL, PANEL, W, chooseKind, color, declared, leaveField, nameField, openField, pickImage, saveField, specOf
 } from './support/field.mjs';
 
 const PHONE = { width: 320, height: 480 };
@@ -41,24 +41,6 @@ async function actionWord(app, field) {
 	return stripAnsi(JSON.parse(stdout).docs.at(-1).action).trim();
 }
 
-/** Open the field widget on a new field, and wait for its form. */
-async function openIt(page) {
-	await openField(page);
-	await page.locator(MODAL).waitFor();
-}
-
-/** Leave the place a new field's Save stays in, on the field it made. */
-async function leave(page) {
-	await leaveField(page);
-	await page.locator(MODAL).waitFor({ state: 'detached' });
-}
-
-/** Name the field and choose a verb, as a person does. */
-async function fill(page, field, verb) {
-	await nameField(page, field);
-	if (verb) await page.locator(`${MODAL} button[data-verb="${verb}"]`).click();
-}
-
 /** Add one state row per name, on a switch's Basics (da-i9upr). */
 async function addStates(page, names) {
 	for (const name of names) {
@@ -69,19 +51,18 @@ async function addStates(page, names) {
 
 describe('the argv it composes', () => {
 	/** What `declareArgv` sends for a new field: the spec it carries, and the flags around it. */
-	const declaring = (field, edit, ignore) => {
-		const argv = declareArgv(field, { color: '', description: '', states: [], ...edit }, ignore);
+	const declaring = (field, edit) => {
+		const argv = declareArgv(field, { color: '', description: '', states: [], ...edit });
 		return { around: [...argv.slice(0, 3), ...argv.slice(4)], spec: JSON.parse(argv[3]) };
 	};
 
 	// da-2pbvd: a new field's Save is ONE command, which one Undo takes back
-	// whole: the spec and the TRACK (or IGNORED) row in one transaction.
-	test('declaring a field is one `setup F --from-json` with `--track`, or `--ignore`', () => {
+	// whole: the spec and the TRACK row in one transaction.
+	test('declaring a field is one `setup F --from-json` with `--track`', () => {
 		assert.deepEqual(declaring('coffee', { verb: 'occur' }), {
 			around: ['setup', 'coffee', '--from-json', '--track'],
 			spec: { field: 'coffee', verb: 'occur', color: null, description: null, allowed_states: null, state_colors: {} }
 		});
-		assert.deepEqual(declaring('sleep', { verb: 'start' }, true).around, ['setup', 'sleep', '--from-json', '--ignore']);
 	});
 
 	const row = (name, color = '', description = '', glyph = '') => ({ name, color, description, glyph });
@@ -359,223 +340,106 @@ describe('in the app', () => {
 		}, { query: 'cli' });
 	});
 
-	test('a new field opens the form on the five pictograms once named, «moment» chosen, so start tracking is open', async () => {
+	test('a new field\'s Basics have the five pictograms, none chosen; the one chosen is its kind, with no row in the log and a button in the bar', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
-			await openIt(page);
-			// The setup modal's row of its commands (da-r674m), none while nothing is named.
-			const commit = page.locator(SETUP());
-			assert.equal(await commit.count(), 0, 'nothing named, and a command to save it');
-			await fill(page, 'mood', null);
-			assert.equal(await commit.isEnabled(), true, 'a new field named, «moment» chosen, and not saveable');
-			const glyphs = await page.locator(`${MODAL} .verb .glyph`).allInnerTexts();
+			await openField(page);
+			await nameField(page, 'mood');
+			const glyphs = await page.locator(`${BASICS} .verb .glyph`).allInnerTexts();
 			assert.deepEqual(glyphs.map((g) => g.trim()), VERBS.map((v) => v.glyph));
 			// Named as the tutorial's shapes tab names it, with its line beside it.
-			assert.deepEqual(await page.locator(`${MODAL} .verb .name`).allInnerTexts(), VERBS.map((v) => v.label));
-			assert.deepEqual(await page.locator(`${MODAL} .verb .line`).allInnerTexts(), VERBS.map((v) => v.line));
-			// The states belong to the switch, and to nothing else.
-			assert.equal(await page.locator(`${MODAL} .states`).count(), 0);
-			await page.locator(`${MODAL} button[data-verb="switch"]`).click();
-			await addStates(page, ['good', 'bad']);
-			await commit.click();
-			await page.locator('.bar button[data-field="mood"]').waitFor();
-			const { line, spec } = declared((await app.echoes()).at(-1));
+			assert.deepEqual(await page.locator(`${BASICS} .verb .name`).allInnerTexts(), VERBS.map((v) => v.label));
+			assert.deepEqual(await page.locator(`${BASICS} .verb .line`).allInnerTexts(), VERBS.map((v) => v.line));
+			assert.equal(await page.locator(`${BASICS} .verb[aria-checked="true"]`).count(), 0);
+			const before = (await app.echoes()).length;
+			await chooseKind(page, 'switch');
+			await page.locator('.bar button[data-field="mood"], [data-open-field="mood"]').first().waitFor();
+			const echoes = (await app.echoes()).slice(before);
+			assert.equal(echoes.length, 1, echoes.join(' | '));
+			const { line, spec } = declared(echoes[0]);
 			assert.equal(line, 'setup mood --from-json --track');
-			assert.deepEqual([spec.verb, spec.allowed_states], ['switch', ['good', 'bad']]);
-			assert.deepEqual(app.errors, []);
-		});
-	});
-
-	test('Done declares the field — no row in the log, a button in the bar', async () => {
-		await shared.solo(async (app) => {
-			const { page } = app;
-			await openIt(page);
-			await fill(page, 'mood', 'switch');
-			await addStates(page, ['good', 'bad']);
-			await setupCommand(page);
-
-			await page.locator('.bar button[data-field="mood"]').waitFor();
-			assert.match((await app.echoes()).at(-1), /^setup mood --from-json .* --track$/);
-			const spec = JSON.parse((await app.run(['setup', 'mood', '--json'])).stdout);
 			assert.equal(spec.verb, 'switch');
-			assert.deepEqual(spec.allowed_states, ['good', 'bad']);
-
 			assert.deepEqual((await app.tailRows()).rows, []);
-			// And the widget stays, on the field it made (da-fu29p).
-			assert.equal((await page.locator(`${MODAL} h2`).innerText()).trim(), 'mood');
+			assert.deepEqual(app.errors, []);
 		});
 	});
 
 	test('Escape runs nothing', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
-			await openIt(page);
-			await fill(page, 'mood', 'occur');
+			await openField(page);
+			await nameField(page, 'mood');
+			await color(page, 3);
 			await page.keyboard.press('Escape');
-			await page.waitForFunction((sel) => !document.querySelector(sel), MODAL);
+			await page.locator(BASICS).waitFor({ state: 'detached' });
 			await app.idle();
 			assert.deepEqual(await app.allEntries(), []);
 			assert.equal(await page.locator('.bar button[data-field="mood"]').count(), 0);
 		});
 	});
 
-	// The door a filtered list's `+` comes in by (the commands widget): the
-	// verb is already chosen, so the form opens on it.
-	test('a preset verb opens already chosen, and only that one', async () => {
-		await shared.solo(async (app) => {
-			const { page } = app;
-			const { saved: ran } = await openField(page, '', 'occur');
-			await page.locator(MODAL).waitFor();
-			// Kept through the name, which the shapes wait for (da-4ta1k).
-			await fill(page, 'coffee', null);
-			assert.deepEqual(
-				await page.locator(`${MODAL} .verb[aria-checked="true"]`).evaluateAll((all) => all.map((b) => b.dataset.verb)),
-				['occur']
-			);
-			await setupCommand(page);
-			const result = await ran;
-			assert.equal(result.code, 0, result.stderr);
-			await page.locator('.bar button[data-field="coffee"]').waitFor();
-			assert.equal(JSON.parse((await app.run(['setup', 'coffee', '--json'])).stdout).verb, 'occur');
-		});
-	});
-
-	// The CLI's own refusal is the third door: `track <field>` on a field
-	// with neither a spec nor a log comes back asking, and the form is the
-	// asking. What it saves replaces the refused command.
-	test('a bare `track` on a new field opens the form, with the field already in it', async () => {
+	// The CLI's own refusal is a door too: `track <field>` on a field with
+	// neither a spec nor a log comes back asking, and its Basics are the
+	// asking. What the kind chosen runs replaces the refused command.
+	test('a bare `track` on a new field opens its Basics, and answers with what its kind ran', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
 			const typed = page.evaluate(() => window.datum.runLine('track sleep'));
-			await page.locator(MODAL).waitFor();
-			assert.equal(await fieldNamed(page), 'sleep');
-			await page.locator(`${MODAL} button[data-verb="start"]`).click();
-			await setupCommand(page);
+			await page.locator(BASICS).waitFor();
+			assert.equal(await page.locator(`${BASICS} input.field`).inputValue(), 'sleep');
+			await chooseKind(page, 'start');
 			assert.equal((await typed).code, 0);
-			await page.locator('.bar button[data-field="sleep"]').waitFor();
-			assert.equal(JSON.parse((await app.run(['setup', 'sleep', '--json'])).stdout).verb, 'start');
+			assert.equal((await specOf(app, 'sleep')).verb, 'start');
 		});
 	});
 
 	// da-9hq0k: all day is a kind of its own, one value for a whole day
 	// (`allday steps 8000`): data as a moment has, and no lane to place, its
 	// mark being in the day's all-day band, which no sample draws.
-	test('all day is offered, and a field made with it saves the all-day kind, with a data tab and no placement', async () => {
+	test('all day is offered, and a field made with it saves the all-day kind, with data and no placement', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
-			await openIt(page);
-			await fill(page, 'steps', 'allday');
-			await page.locator(`${MODAL} [data-tab="data"]`).waitFor();
+			await openField(page);
+			await nameField(page, 'steps');
+			await chooseKind(page, 'allday');
+			assert.equal(await page.locator(`${W} [data-configure="data"]`).count(), 1);
+			await page.locator(`${W} [data-configure="basics"]`).click();
+			await page.locator(`${MODAL} .swatch`).first().waitFor();
 			assert.equal(await page.locator(`${MODAL} .placement`).count(), 0, 'an all-day field has no lane to place');
-			// Nor a size beside its kind, which nothing here sets.
-			await page.locator(`${MODAL} [data-tab="data"]`).click();
-			assert.equal((await page.locator(`${MODAL} [data-summary="basics"]`).innerText()).trim(), '▤ ALLDAY');
-			await setupCommand(page);
-			await app.idle();
-			assert.equal(declared((await app.echoes()).at(-1)).spec.verb, 'allday');
-			assert.equal(JSON.parse((await app.run(['setup', 'steps', '--json'])).stdout).verb, 'allday');
+			assert.equal((await specOf(app, 'steps')).verb, 'allday');
 			assert.deepEqual((await app.tailRows()).rows, []);
 			assert.deepEqual(app.errors, []);
 		});
 	});
 
-	test('an ignored field is offered back in the modal, and its start tracking re-tracks it', async () => {
-		await shared.solo(async (app) => {
-			const { page } = app;
-			await app.submit('track run --verb occur');
-			// Drawn BEFORE it is taken away: a bar that has not got round to
-			// drawing `run` yet satisfies "no run button" too, and the form
-			// would then open on an ignored list the widget had not seen.
-			await page.locator('.bar button[data-field="run"]').waitFor();
-			// A second between the three: the clock is held (da-ydao), and
-			// each declaration of `run` needs an instant of its own.
-			await app.clock.forward(1000);
-			await app.submit('ignore run');
-			await page.waitForFunction(() => !document.querySelector('.bar [data-field="run"]'));
-			await app.clock.forward(1000);
-			await openIt(page);
-			await trackSomething(page);
-			await page.locator(`${NAMING} [data-chip="run"][data-ignored]`).click();
-			const status = page.locator(`${MODAL} [data-status="ignored"]`);
-			assert.equal((await status.locator('.word').innerText()).trim(), 'IGNORED');
-			await status.locator('button', { hasText: 'start tracking' }).click();
-			// Opened in setup, run is the bar's pill (da-upig4), so collect draws it as its open view.
-			await page.locator('[data-open-field="run"]').waitFor();
-			await until(async () => (await app.echoes()).at(-1), (e) => e === 'track run');
-		});
-	});
-
-	// da-5n7zh: a finish is for good, so nothing here offers to undo it: `track` would be refused or write nothing.
-	test('a finished field says FINISHED, with no start or stop tracking', async () => {
-		await shared.solo(async (app) => {
-			const { page } = app;
-			await app.submit('track done --verb occur');
-			await page.locator('.bar button[data-field="done"]').waitFor();
-			await app.clock.forward(1000);
-			await app.submit('finish done');
-			await page.waitForFunction(() => !document.querySelector('.bar [data-field="done"]'));
-			await app.clock.forward(1000);
-			await openField(page, 'done');
-			const status = page.locator(`${MODAL} [data-status="finished"]`);
-			assert.equal((await status.locator('.word').innerText()).trim(), 'FINISHED');
-			assert.equal(await status.locator('button').count(), 0, 'a button offered on a finished field');
-			assert.deepEqual(app.errors, []);
-		});
-	});
-
-	// da-oxaij: the button's title names a command that works when typed.
-	test('an ignored spaced field’s title quotes it', async () => {
-		await shared.solo(async (app) => {
-			const { page } = app;
-			await app.submit('setup "my x" --verb occur');
-			await page.locator('.bar button[data-field="my x"]').waitFor();
-			await app.clock.forward(1000);
-			await app.submit('ignore "my x"');
-			await page.waitForFunction(() => !document.querySelector('.bar [data-field="my x"]'));
-			await app.clock.forward(1000);
-			await openField(page, 'my x');
-			assert.equal(await page.locator(`${MODAL} [data-status="ignored"] button`).getAttribute('title'), 'track "my x"');
-		});
-	});
-
-	// da-ci85o: declaring is the spec's form on Basics, and it must stay as
-	// quick as the modal it absorbed: «track something», whose box has the
-	// keys, the name typed and entered (da-4ta1k), a shape, start tracking. The
-	// collect widget's (+) that opened it, a fourth tap, is gone (da-myet1).
-	test('declaring a field in the open form is three taps: track something, a shape, start tracking', async () => {
+	// da-ci85o: declaring must stay as quick as the modal it absorbed: the
+	// name typed on the card and entered, and a kind (da_pv312ken).
+	test('declaring a field in the open widget is two taps: the name\'s box, a kind', async () => {
 		await withApp(async (app) => { // a listener of its own, which `solo` would keep
 			const { page } = app;
 			await page.evaluate(() => {
 				window.__taps = 0;
 				document.addEventListener('pointerdown', (e) => e.isTrusted && window.__taps++, true);
 			});
-			await openIt(page);
-			await page.locator(`${MODAL} button.track-something`).click();
-			await page.locator(`${NAMING} input.field`).waitFor();
+			await openField(page);
+			await page.locator(`${W} form.manual input.field`).click();
 			await page.keyboard.type('coffee');
 			await page.keyboard.press('Enter');
-			await page.locator(`${MODAL} button[data-verb="occur"]`).click();
-			await setupCommand(page);
-			await page.locator('.bar button[data-field="coffee"]').waitFor();
-			assert.equal(await page.evaluate(() => window.__taps), 3);
+			await chooseKind(page, 'occur');
+			assert.equal((await specOf(app, 'coffee')).verb, 'occur');
+			assert.equal(await page.evaluate(() => window.__taps), 2);
 		});
 	});
 
-	// The same form on a field that has a spec: everything it edits comes
+	// A field's Appearance: everything it edits comes
 	// back in ONE `setup F`, and `setup F --json` then reads what was sent.
 	test('editing a spec writes one `setup F`, and the CLI reads back what it was sent', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
-			await app.run(['track', 'sleep', '--verb', 'start']);
+			await app.run(['track', 'sleep', '--verb', 'switch']);
 			await app.run(['setup', 'sleep', '--description', 'night']);
 			const before = (await app.echoes()).length;
-			const { saved } = await openField(page, 'sleep');
-			await page.locator(MODAL).waitFor();
-			assert.equal((await page.locator(`${MODAL} h2`).innerText()).trim(), 'sleep');
-			assert.equal(await page.locator(`${MODAL} .verb[aria-checked="true"]`).getAttribute('data-verb'), 'start');
-			assert.equal(await page.locator(`${MODAL} input.description`).inputValue(), 'night');
-
-			await page.locator(`${MODAL} button[data-verb="switch"]`).click();
+			await openField(page, 'sleep', 'basics');
 			// The swatch is the control: a tap opens the set, a pick sets it and folds the set away.
 			const swatch = page.locator(`${MODAL} .row .swatch[aria-expanded]`);
 			await swatch.click();
@@ -592,9 +456,7 @@ describe('in the app', () => {
 			await statePick.click();
 			await page.locator(`${MODAL} .state button.more`).first().click();
 			await page.locator(`${MODAL} .state input.meaning`).first().fill('up');
-			await setupCommand(page);
-
-			const result = await saved;
+			const result = await saveField(page);
 			assert.equal(result.code, 0, result.stderr);
 			await app.idle();
 			const echoes = await app.echoes();
@@ -618,10 +480,9 @@ describe('in the app', () => {
 			await app.run(['setup', 'sleep', '--state-description', 'awake=']);
 			const untouched = (await app.run(['setup', 'sleep', '--json'])).stdout;
 			assert.doesNotMatch(untouched, /state_descriptions/);
-			const { saved: again } = await openField(page, 'sleep');
-			await page.locator(`${MODAL} input.description`).fill('day');
-			await setupCommand(page);
-			assert.equal((await again).code, 0);
+			await openField(page, 'sleep', 'square');
+			await page.locator(`${BASICS} input.description`).fill('day');
+			assert.equal((await saveField(page)).code, 0);
 			const after = (await app.run(['setup', 'sleep', '--json'])).stdout;
 			assert.doesNotMatch(after, /state_descriptions/);
 			assert.deepEqual(JSON.parse(after), { ...JSON.parse(untouched), description: 'day' });
@@ -638,10 +499,9 @@ describe('in the app', () => {
 			const spec = JSON.parse((await app.run(['setup', 'mood', '--json'])).stdout);
 			const future = { a: [1, 2.5] };
 			await app.run(['setup', 'mood', '--from-json', JSON.stringify({ ...spec, zz_future_key: future })]);
-			const { saved } = await openField(page, 'mood');
-			await page.locator(`${MODAL} input.description`).fill('how I feel');
-			await setupCommand(page);
-			const result = await saved;
+			await openField(page, 'mood', 'square');
+			await page.locator(`${BASICS} input.description`).fill('how I feel');
+			const result = await saveField(page);
 			assert.equal(result.code, 0, result.stderr);
 			const shown = JSON.parse((await app.run(['setup', 'mood', '--json'])).stdout);
 			assert.equal(shown.description, 'how I feel');
@@ -664,12 +524,10 @@ describe('in the app', () => {
 			await app.run(['occur', 'coffee']);
 			const beans = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="6" ry="9" fill="currentColor"/></svg>';
 			const pick = async (name, svg) => {
-				const { saved } = await openField(page, 'coffee');
-				await page.locator(MODAL).waitFor();
+				await openField(page, 'coffee', 'basics');
 				await pickImage(page, name, svg);
 				assert.equal(await page.locator(`${MODAL} .picker`).count(), 0, 'the pick closed the picker');
-				await setupCommand(page);
-				return saved;
+				return saveField(page);
 			};
 
 			const ok = await pick('beans.svg', beans);
@@ -687,6 +545,8 @@ describe('in the app', () => {
 			assert.notEqual(big.code, 0);
 			assert.match(big.stderr, /at most 4 kB/);
 			assert.equal(JSON.parse((await app.run(['setup', 'coffee', '--json'])).stdout).icon, beans, 'the refusal wrote nothing');
+			// Refused, it is kept and said again at every opening (basics.ts): not in the tests after this one.
+			await page.evaluate(() => localStorage.removeItem('datum-field-basics'));
 		});
 	});
 
@@ -695,15 +555,19 @@ describe('in the app', () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
 			await app.run(['track', 'sleep', '--verb', 'start']);
+			// Opened and left with nothing changed, none of them writes.
+			const none = await app.echoes();
+			for (const tab of ['square', 'basics', 'data', 'aliases']) await openField(page, 'sleep', tab);
+			await leaveField(page);
+			assert.deepEqual(await app.echoes(), none, 'leaving wrote what nobody changed');
 			for (const [said, dismiss] of [['h', () => leaveField(page)], ['i', () => page.goBack()]]) {
 				const before = (await app.echoes()).length;
-				const { saved: shut } = await openField(page, 'sleep');
-				await page.locator(`${MODAL} input.description`).fill(said);
+				await openField(page, 'sleep', 'square');
+				await page.locator(`${BASICS} input.description`).fill(said);
 				await dismiss();
-				assert.equal(await shut, null);
-				await page.waitForFunction((sel) => !document.querySelector(sel), MODAL);
+				await page.locator(BASICS).waitFor({ state: 'detached' });
+				await until(async () => (await specOf(app, 'sleep')).description, (d) => d === said);
 				await app.idle();
-				assert.equal(JSON.parse((await app.run(['setup', 'sleep', '--json'])).stdout).description, said);
 				const echoes = (await app.echoes()).slice(before);
 				assert.equal(echoes.length, 1, echoes.join(' | '));
 				assert.match(echoes[0], /^setup sleep --from-json /);
@@ -717,7 +581,7 @@ describe('in the app', () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
 			const inputs = () =>
-				page.locator(`${MODAL} input:not([inert] *)`).evaluateAll((els) => els.map((e) => [e.type, e.value, e.placeholder, e.className]));
+				page.locator(`:is(${MODAL}, ${BASICS}) input:not([inert] *)`).evaluateAll((els) => els.map((e) => [e.type, e.value, e.placeholder, e.className]));
 			const noHex = async (where) => {
 				for (const [type, value, placeholder, cls] of await inputs()) {
 					// The icon's picker (da-45wgz) takes a file, and no typing at all;
@@ -734,22 +598,14 @@ describe('in the app', () => {
 					assert.doesNotMatch(`${value} ${placeholder}`, /#|hex|rgb/i, `${where}: input.${cls} takes a colour`);
 				}
 			};
-			await openIt(page);
-			await fill(page, 'mood', 'switch');
-			await noHex('track, basics');
-			await addStates(page, ['good']);
-			await noHex('track, states');
-			await page.keyboard.press('Escape');
-			await page.waitForFunction((sel) => !document.querySelector(sel), MODAL);
-
+			await openField(page);
+			await nameField(page, 'mood');
+			await noHex('a new field');
 			await app.run(['track', 'mood', '--verb', 'switch', '--add-state', 'good', '--state-color', 'good=#00ff00', '--color', '#123456']);
-			const { saved: shut } = await openField(page, 'mood');
-			await page.locator(MODAL).waitFor();
-			await noHex('spec, basics');
+			await openField(page, 'mood', 'basics');
+			await noHex('its appearance');
 			assert.equal(await page.locator(`${MODAL} .row .swatch[aria-expanded]`).getAttribute('data-color'), '#123456');
 			assert.equal(await page.locator(`${MODAL} .state .swatch[aria-expanded]`).getAttribute('data-color'), '#00ff00');
-			await leaveField(page);
-			assert.equal(await shut, null);
 		});
 	});
 
@@ -762,8 +618,7 @@ describe('in the app', () => {
 			await app.run(['track', 'tea', '--verb', 'occur', '--symbol', '▲']);
 			const [listed] = JSON.parse((await app.run(['fields', '--json'])).stdout).filter((f) => f.field === 'tea');
 			const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
-			const { saved: shut } = await openField(page, 'tea');
-			await page.locator(MODAL).waitFor();
+			await openField(page, 'tea', 'basics');
 			const swatch = page.locator(`${MODAL} .row .swatch[aria-expanded]`);
 			const symbol = page.locator(`${MODAL} .tile[aria-expanded][aria-label^="the field's symbol:"]`);
 			const ink = (el) => el.evaluate((e) => getComputedStyle(e).color);
@@ -788,29 +643,6 @@ describe('in the app', () => {
 			const color = await pick.getAttribute('data-color');
 			await pick.click();
 			assert.equal(await ink(symbol), rgb(color), 'the symbol takes the colour picked');
-			await leaveField(page);
-			assert.equal(await shut, null);
-		});
-	});
-
-	// vividn, 2026-10-19: «when field is blank, have the color just be nothing (transparent) rather than the pink by default»;
-	// 2026-12-06 (da-r7n7q): the box typed in wears no color at all; the pill on the line, once entered, wears the name's.
-	test('a name being typed has no color, then the color its pill on the line wears', async () => {
-		await shared.solo(async (app) => {
-			const { page } = app;
-			await openIt(page);
-			await trackSomething(page);
-			const border = (pill) => pill.evaluate((el) => getComputedStyle(el).borderTopColor);
-			const blank = await border(page.locator(`${NAMING} .pill`));
-			await page.locator(`${NAMING} input.field`).fill('tea');
-			assert.equal(await border(page.locator(`${NAMING} .pill`)), blank);
-			await page.locator(`${NAMING} button.enter`).click();
-			assert.notEqual(await border(page.locator(`${MODAL} .name-line .pill[data-field="tea"]`)), blank);
-			// A new field opens on «moment» (vividn, 2026-12-06).
-			assert.deepEqual(await page.locator(`${MODAL} .verb[aria-checked="true"]`).evaluateAll((all) => all.map((b) => b.dataset.verb)), ['occur']);
-			const swatch = page.locator(`${MODAL} .row .swatch[aria-expanded]`);
-			assert.doesNotMatch(await swatch.getAttribute('aria-label'), /transparent$/);
-			await leave(page);
 		});
 	});
 
@@ -829,8 +661,7 @@ describe('in the app', () => {
 					return { fill: s.backgroundColor, border: s.borderTopStyle, color: el.dataset.color };
 				});
 
-			const { saved: shut } = await openField(page, 'hue');
-			await page.locator(MODAL).waitFor();
+			await openField(page, 'hue', 'basics');
 			const swatch = page.locator(`${MODAL} .row .swatch[aria-expanded]`);
 			assert.deepEqual(await looks(swatch), { fill: rgb(listed.color), border: 'dashed', color: '' });
 
@@ -849,39 +680,21 @@ describe('in the app', () => {
 			const state = page.locator(`${MODAL} .state .swatch[aria-expanded]`);
 			assert.notEqual(listed.state_colors.calm, listed.color);
 			assert.deepEqual(await looks(state), { fill: rgb(listed.state_colors.calm), border: 'dashed', color: '' });
-			await leaveField(page);
-			assert.equal(await shut, null);
-		});
-	});
-
-	test('`setup` on a field with no spec declares it, with the field already in the box', async () => {
-		await shared.solo(async (app) => {
-			const { page } = app;
-			const { saved: ran } = await openField(page, 'walk');
-			await page.locator(MODAL).waitFor();
-			assert.equal(await fieldNamed(page), 'walk');
-			await page.locator(`${MODAL} button[data-verb="occur"]`).click();
-			await setupCommand(page);
-			assert.equal((await ran).code, 0);
-			assert.equal(JSON.parse((await app.run(['setup', 'walk', '--json'])).stdout).verb, 'occur');
 		});
 	});
 
 	// da-h119q: vividn, «when tracking something new something users
-	// immediately want to do is to add in keys they care about». So Basics
-	// asks for them, in place of the field-level unit nothing read — the Data
-	// tab, its keys over its button (da-i9upr, da-eh4dl) — and a field being declared
-	// carries them in its one `setup F --track` (da-2pbvd).
-	test('Basics asks for keys and not a unit, and a new field\'s keys are saved in its one `setup F --track`', async () => {
+	// immediately want to do is to add in keys they care about»: the Data
+	// section of its page, and no field-level unit, which nothing read.
+	test('a key added in Data is saved in one `setup F`, its default after its =, and there is no unit', async () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
-			await openIt(page);
-			await fill(page, 'coffee', 'occur');
-			assert.equal(await page.locator(`${MODAL} input.unit`).count(), 0, 'no unit on a new field');
-			assert.equal(await page.locator(`${MODAL} [data-panel="basics"] ul.data`).count(), 0, 'the keys are on Basics');
-			assert.equal((await page.locator(`${MODAL} [data-summary="data"]`).innerText()).trim(), 'log extra data with each entry');
-			await page.locator(`${MODAL} [data-tab="data"]`).click();
-			assert.equal(await page.locator(PANEL).getAttribute('data-panel'), 'data');
+			await app.run(['track', 'coffee', '--verb', 'occur']);
+			await openField(page, 'coffee', 'basics');
+			assert.equal(await page.locator(`${MODAL} input.unit`).count(), 0, 'no unit');
+			assert.equal(await page.locator(`${MODAL} ul.data`).count(), 0, 'the keys are on Appearance');
+			const before = (await app.echoes()).length;
+			await openField(page, 'coffee', 'data');
 			await page.locator(`${MODAL} ul.data + button.add`).click();
 			const row = page.locator(`${MODAL} ul.data li.key`).last();
 			await row.locator('input.name').fill('cups');
@@ -890,83 +703,32 @@ describe('in the app', () => {
 			await row.locator('button.eq').click();
 			assert.equal(await row.locator('button.eq').getAttribute('aria-pressed'), 'true');
 			await row.locator('input.value').fill('2');
-			const before = (await app.echoes()).length;
-			await setupCommand(page);
-			await page.locator('.bar button[data-field="coffee"]').waitFor();
-			await app.idle();
+			assert.equal((await saveField(page)).code, 0);
 			const echoes = (await app.echoes()).slice(before);
 			assert.equal(echoes.length, 1, `one command: ${echoes.join(' | ')}`);
-			assert.match(echoes[0], /^setup coffee --from-json .* --track$/);
 			assert.deepEqual(declared(echoes[0]).spec.data_keys, ['cups=2']);
-			const shown = JSON.parse((await app.run(['setup', 'coffee', '--json'])).stdout);
-			assert.deepEqual(shown.keys, [{ name: 'cups', kind: 'default', value: '2', in_slug: false }]);
-
-			// Saved, the Data tab's button names its keys, and there is still no unit; and so it opens again.
-			await page.locator(`${MODAL} h2`).waitFor();
-			assert.equal((await page.locator(`${MODAL} [data-summary="data"]`).innerText()).trim(), 'cups');
-			await leave(page);
-			const { saved: shut } = await openField(page, 'coffee');
-			await page.locator(MODAL).waitFor();
-			assert.equal(await page.locator(`${MODAL} input.unit`).count(), 0, 'no unit on a spec');
-			await page.locator(`${MODAL} [data-tab="data"]`).click();
+			assert.deepEqual((await specOf(app, 'coffee')).keys, [{ name: 'cups', kind: 'default', value: '2', in_slug: false }]);
+			await openField(page, 'coffee', 'data');
 			assert.deepEqual(await page.locator(`${MODAL} ul.data input.name`).evaluateAll((els) => els.map((e) => e.value)), ['cups']);
-			await leaveField(page);
-			assert.equal(await shut, null);
-		});
-	});
-
-	// vividn, 2026-10-14: «Display the full widget even in + new field mode» (da-uipyt), none of it required.
-	test('every tab from the start: a field being declared has all three, and so does a saved one', async () => {
-		await shared.solo(async (app) => {
-			const { page } = app;
-			const tabs = async () => (await page.locator(`${MODAL} [role="tab"]`).allInnerTexts()).map((t) => t.trim().toLowerCase());
-			await openIt(page);
-			await fill(page, 'coffee', null);
-			assert.deepEqual(await tabs(), ['basics', 'data', 'aliases']);
-			await page.locator(`${MODAL} button[data-verb="occur"]`).click();
-			await setupCommand(page);
-			await page.locator(`${MODAL} h2`).waitFor();
-			assert.deepEqual(await tabs(), ['basics', 'data', 'aliases']);
-			// Three words across a 320px phone, none of them cut.
-			await page.setViewportSize({ width: 320, height: 640 });
-			const cut = await page.locator(`${MODAL} [role="tab"]`).evaluateAll((tabs) =>
-				tabs.filter((t) => {
-					const box = t.getBoundingClientRect();
-					const bar = t.parentElement.getBoundingClientRect();
-					return t.scrollWidth > t.clientWidth || box.left < bar.left || box.right > bar.right + 0.5;
-				}).map((t) => t.textContent)
-			);
-			assert.deepEqual(cut, []);
-			await page.keyboard.press('Escape');
-			await page.locator(MODAL).waitFor({ state: 'detached' });
 		});
 	});
 
 	/**
-	 * Open `field`'s spec, on `tab` if one is named. What saving it ran comes
-	 * back boxed — an async function returning the bare promise would wait
-	 * for the save — beside the echoes before it, counted while the CLI widget is
-	 * drawn: behind the place in front, it is not. It comes back at rest: a tab's
-	 * panel unfolds, and the reads a write began land after it, so a click into it
-	 * at once can land its press on one place and its release on another, and
-	 * toggle nothing (da-lngkc).
+	 * Open `field`'s section `tab`, at rest: the reads a write began land after it, so a click into it at once can
+	 * land its press on one place and its release on another, and toggle nothing (da-lngkc). What comes back is how
+	 * many commands ran before it.
 	 */
 	async function openFieldTab(app, field, tab) {
 		const before = (await app.echoes()).length;
-		const { saved } = await openField(app.page, field);
-		await app.page.locator(MODAL).waitFor();
-		if (tab) await app.page.locator(`${MODAL} [data-tab="${tab}"]`).click();
+		await openField(app.page, field, tab);
 		await rested(app.page, app.page.locator(MODAL), { app });
-		return { saved, before };
+		return before;
 	}
 
-	/** Press Save, hold the save to ONE command that the CLI took, and leave the place, which Save stays in (da-hda4j). */
-	async function save(app, { saved, before }) {
-		await setupCommand(app.page);
-		const result = await saved;
+	/** Leave the section, and hold what that wrote to ONE command that the CLI took. */
+	async function save(app, before) {
+		const result = await saveField(app.page);
 		assert.equal(result.code, 0, result.stderr);
-		await leaveField(app.page);
-		await app.page.locator(MODAL).waitFor({ state: 'detached' });
 		await app.idle();
 		const echoes = (await app.echoes()).slice(before);
 		assert.equal(echoes.length, 1, `one command, not a stream: ${echoes.join(' | ')}`);
@@ -1030,8 +792,9 @@ describe('in the app', () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
 			const rows = page.locator(`${PANEL} ul.data li.key`);
-			await openIt(page);
-			await fill(page, 'book', 'add');
+			await app.run(['track', 'book', '--verb', 'add']);
+			// A record's data is on its appearance (da-i9upr).
+			await openField(page, 'book', 'basics');
 			for (const name of ['id', 'title', 'notes']) {
 				await page.locator(`${PANEL} ul.data + button.add`).click();
 				await rows.last().locator('input.name').fill(name);
@@ -1049,8 +812,7 @@ describe('in the app', () => {
 			assert.deepEqual(await modes(), ['-K', '-k', '-C']);
 			assert.equal(await rows.nth(1).locator('.line').count(), 0, 'plain -k has no line');
 			assert.equal(await rows.nth(2).locator('input.name').inputValue(), 'comment');
-			await setupCommand(page);
-			await page.locator(`${MODAL} h2`).waitFor();
+			assert.equal((await saveField(page)).code, 0);
 			// Where the saved spec puts the keys and the rest of the line.
 			const sent = declared((await app.echoes()).at(-1)).spec;
 			assert.deepEqual(
@@ -1152,18 +914,6 @@ describe('in the app', () => {
 		});
 	});
 
-	// The old inline form is gone, not merely unused: it hung off the bar,
-	// scrolled with it, and had to be hung against the screen to be reached
-	// at all (da-hkpd). A modal has none of those problems and the form has
-	// no second life.
-	test('the form that used to hang off the bar is gone from the DOM', async () => {
-		await shared.solo(async ({ page }) => {
-			await openIt(page);
-			assert.equal(await page.locator('.bar form.add, .bar .panel.add').count(), 0);
-			assert.equal(await page.locator(`${MODAL} select`).count(), 0, 'the `<select>` came along');
-		});
-	});
-
 	// da-ogyxa: the glyph picker. Each test reads what it wrote back through
 	// the CLI, and what the CLI then DRAWS: the dayview's SVG and `now`'s band.
 	// `track` writes its document at the held instant (#132), and an entry for
@@ -1185,8 +935,7 @@ describe('in the app', () => {
 			const { page } = app;
 			await app.run(['track', 'tea', '--verb', 'occur']);
 			const before = (await app.echoes()).length;
-			const { saved } = await openField(page, 'tea');
-			await page.locator(MODAL).waitFor();
+			await openField(page, 'tea', 'basics');
 			const field = tile(page, "the field's symbol");
 			assert.equal(await field.getAttribute('data-glyph'), '', 'no glyph yet: the circle');
 			await field.click();
@@ -1197,8 +946,7 @@ describe('in the app', () => {
 			await picker.locator('[data-glyph="▲"]').click();
 			assert.equal(await picker.count(), 0, 'a pick folds the set away');
 			assert.equal(await field.getAttribute('data-glyph'), '▲');
-			await setupCommand(page);
-			assert.equal((await saved).code, 0);
+			assert.equal((await saveField(page)).code, 0);
 			await app.idle();
 			const echoes = await app.echoes();
 			assert.equal(echoes.length, before + 1, `one command: ${echoes.slice(before).join(' | ')}`);
@@ -1216,8 +964,7 @@ describe('in the app', () => {
 		await shared.solo(async (app) => {
 			const { page } = app;
 			await app.run(['track', 'mood', '--verb', 'switch', '--states', 'up,down']);
-			const { saved } = await openField(page, 'mood');
-			await page.locator(MODAL).waitFor();
+			await openField(page, 'mood', 'basics');
 			// Under the state's …, as advanced (da-puzij).
 			await page.locator(`${MODAL} [aria-label="the options of up"]`).click();
 			await tile(page, 'the symbol of up').click();
@@ -1226,8 +973,7 @@ describe('in the app', () => {
 			// Any one character: the first of whatever is typed.
 			await page.locator(`${MODAL} .picker input.any`).fill('✺✺');
 			assert.equal(await tile(page, 'the symbol of up').getAttribute('data-glyph'), '✺');
-			await setupCommand(page);
-			assert.equal((await saved).code, 0);
+			assert.equal((await saveField(page)).code, 0);
 			assert.deepEqual(JSON.parse((await app.run(['setup', 'mood', '--json'])).stdout).state_symbols, { up: '✺' });
 
 			await app.clock.forward(1000);
@@ -1243,11 +989,9 @@ describe('in the app', () => {
 			const { page } = app;
 			await app.run(['track', 'mood', '--verb', 'switch', '--states', 'up,down,flat']);
 			await app.run(['setup', 'mood', '--state-symbol', 'up=▲', '--state-symbol', 'down=▼', '--state-symbol', 'flat=■']);
-			const { saved } = await openField(page, 'mood');
-			await page.locator(MODAL).waitFor();
+			await openField(page, 'mood', 'basics');
 			await page.locator(`${MODAL} button.remove[aria-label="remove down"]`).click();
-			await setupCommand(page);
-			assert.equal((await saved).code, 0);
+			assert.equal((await saveField(page)).code, 0);
 			const shown = JSON.parse((await app.run(['setup', 'mood', '--json'])).stdout);
 			assert.deepEqual(shown.allowed_states, ['up', 'flat']);
 			assert.deepEqual(shown.state_symbols, { up: '▲', flat: '■' });
@@ -1261,54 +1005,41 @@ describe('in the app', () => {
 			const { page } = app;
 			await app.run(['track', 'tea', '--verb', 'occur']);
 			await app.run(['setup', 'tea', '--symbol-by', 'size', '--symbol-map', 'large=☕']);
-			const { saved } = await openField(page, 'tea');
-			await page.locator(MODAL).waitFor();
+			await openField(page, 'tea', 'basics');
 			assert.doesNotMatch(await page.locator(MODAL).innerText(), /by a key/);
 			await tile(page, "the field's symbol").click();
 			assert.doesNotMatch(await page.locator(`${MODAL} .picker`).innerText(), /by a key/);
 			await page.locator(`${MODAL} .picker [data-glyph="○"]`).click();
-			await setupCommand(page);
-			assert.equal((await saved).code, 0);
+			assert.equal((await saveField(page)).code, 0);
 			const shown = (await app.run(['setup', 'tea', '--json'])).stdout;
 			assert.deepEqual(JSON.parse(shown).symbol_by, { key: 'size', map: { large: '☕' } });
 			assert.equal(JSON.parse(shown).symbol, '○');
 
 			// Saved with only its description changed (a save needs a change, da-hda4j), the glyphs read back as they were.
-			const { saved: again } = await openField(page, 'tea');
-			await page.locator(`${MODAL} input.description`).fill('leaves');
-			await setupCommand(page);
-			assert.equal((await again).code, 0);
+			await openField(page, 'tea', 'square');
+			await page.locator(`${BASICS} input.description`).fill('leaves');
+			assert.equal((await saveField(page)).code, 0);
 			assert.deepEqual(JSON.parse((await app.run(['setup', 'tea', '--json'])).stdout), { ...JSON.parse(shown), description: 'leaves' });
 		});
 	});
 
 	// A pictogram a thumb cannot hit is not a pictogram (the bead's point 5).
-	// The shapes and the name are what it opens on (da-uipyt); on a screen this
-	// small the rest of the whole form is under them, a scroll away.
 	test(`every pictogram is a fingertip on a ${PHONE.width}x${PHONE.height} screen`, async () => {
 		await withApp(async ({ page }) => {
-			await openIt(page);
-			await fill(page, 'tea', null);
-			const box = await page.locator(MODAL).boundingBox();
+			await openField(page);
+			await nameField(page, 'tea');
+			const box = await page.locator(BASICS).boundingBox();
 			const screen = await page.evaluate(() => ({
-				width: document.documentElement.clientWidth,
-				height: document.documentElement.clientHeight
+				width: document.documentElement.clientWidth
 			}));
 			assert.ok(box.x >= 0 && box.x + box.width <= screen.width + 1, `the form is ${box.x}–${box.x + box.width} on a ${screen.width}px screen`);
-			const verbs = page.locator(`${MODAL} .verb`);
+			const verbs = page.locator(`${BASICS} .verb`);
 			assert.equal(await verbs.count(), VERBS.length);
 			for (let i = 0; i < VERBS.length; i++) {
 				const item = await verbs.nth(i).boundingBox();
 				assert.ok(item.height >= 24, `${VERBS[i].verb} is ${item.height}px tall`);
 				assert.ok(item.width >= 24, `${VERBS[i].verb} is ${item.width}px wide`);
 				assert.ok(item.x >= 0 && item.x + item.width <= screen.width + 1, `${VERBS[i].verb} is off the screen`);
-			}
-			// Its save is the palette's (da-r674m), on the screen whatever the form's length, once it has slid in.
-			await openPalette(page);
-			await rested(page, page.locator('#bar-commands'));
-			for (const control of [`${MODAL} .verb`, `${MODAL} .name-line .pill`, SETUP()]) {
-				const item = await page.locator(control).last().boundingBox();
-				assert.ok(item.y >= 0 && item.y + item.height <= screen.height + 1, `${control} is off the screen`);
 			}
 		}, { viewport: PHONE });
 	});

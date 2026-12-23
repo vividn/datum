@@ -130,7 +130,7 @@ test('on a phone the bar stays under the scrolling list, its sort menu opens abo
 			await page.locator(`${W} [role="menu"] [data-sort="az"]`).click();
 
 			await bar.locator('button.track').click();
-			await page.locator(`${W} .field-form button.track-something`).waitFor();
+			await page.locator(`${W} form.manual`).waitFor();
 			assert.deepEqual(app.errors, []);
 		},
 		{ ...PHONE, home: 'fieldlist' }

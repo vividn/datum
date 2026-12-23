@@ -9,7 +9,8 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { FIELD_FORM, nameField, setupCommand } from './support/field.mjs';
+import { chooseKind, nameField } from './support/field.mjs';
+import { rootTab } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -25,7 +26,7 @@ const front = (page) =>
 		return tabs[active].layout;
 	});
 
-test('a never-visited phone: Start tracking, a field named and tracked, the tour tapped through, one tap on its chip, and the entry shown', async () => {
+test('a never-visited phone: Start tracking, a field named and tracked, the tour tapped through, one tap on moment, and the entry shown', async () => {
 	await withApp(async (app) => {
 		const { page } = app;
 		const rows = async () => JSON.parse((await app.run(['tail', 'water', '--json'])).stdout).rows;
@@ -39,12 +40,12 @@ test('a never-visited phone: Start tracking, a field named and tracked, the tour
 		// 2. The field named: the one typed step of the flow.
 		await nameField(page, 'water');
 
-		// 3. A moment, and start tracking: water is tracked.
-		await page.locator(`${FIELD_FORM} [data-verb="occur"]`).tap();
-		await setupCommand(page);
-		const spec = async () => (await app.run(['setup', 'water', '--json'])).stdout;
-		await until(spec, (s) => s.includes('"verb"'));
+		// 3. A moment: water is tracked, its page in front, and Collect the way to log it.
+		await chooseKind(page, 'occur');
+		await until(async () => (await app.run(['setup', 'water', '--json'])).stdout, (s) => s.includes('"verb"'));
 		assert.deepEqual(await rows(), [], 'setting a field up logged a row');
+
+		await rootTab(page, 'collect').tap();
 
 		// 4. The tour takes every tap until it ends: its button, until it is gone.
 		const tour = page.locator('.tour');
@@ -60,8 +61,8 @@ test('a never-visited phone: Start tracking, a field named and tracked, the tour
 		assert.equal(await tour.count(), 0);
 		assert.deepEqual(await rows(), [], 'the tour logged something');
 
-		// 5. One tap on the chip logs it, and the entry is SHOWN: its row in the tail pane on screen.
-		await page.locator('[data-field="water"][data-act="run"]:visible').tap();
+		// 5. Collect is open on it, and one tap on «moment» logs it, and the entry is SHOWN: its row in the tail pane on screen.
+		await page.locator('[data-actions="water"] [data-action="moment"]:visible').tap();
 		const [logged] = await until(rows, (fresh) => fresh.length === 1);
 		const row = page.locator(`section.pane[data-title="tail"] tbody tr[data-hid="${logged.hid}"]`);
 		await row.waitFor(); // visible, not only in the DOM
