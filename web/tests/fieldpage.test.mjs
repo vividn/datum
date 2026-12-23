@@ -182,7 +182,7 @@ test("a change field's list: defined, the + row, seen by recency; + defines; Edi
 // da_pdggtk45, vividn, 2026-12-19: «put each of the sections inside of the fields widget», «it should just be embedded
 // inside the fields widget», «remove the > on the basics/appearance/etc buttons». Each of the square, Appearance, Data
 // and Aliases takes the page's place inside the widget's box, the header and the root tabs still uncovered, a back
-// returning to the page; an edit in one writes the setup tab's `setup F --from-json`.
+// returning to the page; an edit in one writes one `setup F` naming it (da_xf1obsvv).
 test("a field's sections open inside the fields widget, no chevron, and an edit in each is saved", async () => {
 	await withApp(
 		async (app) => {
@@ -227,7 +227,7 @@ test("a field's sections open inside the fields widget, no chevron, and an edit 
 				await page.locator(`${W} [data-field-page="coffee"] [data-acts]`).waitFor();
 			};
 			const seen = await app.spyOnRunner();
-			const setups = async () => (await seen()).filter((argv) => argv[0] === 'setup' && argv.includes('--from-json')).length;
+			const setups = async () => (await seen()).filter((argv) => argv[0] === 'setup' && argv.length > 2 && argv[2] !== '--json').map((argv) => argv.join(' '));
 
 			// Basics: one button per kind, each saying what it is.
 			await opened('[data-square]', '[data-basics="coffee"]');
@@ -262,7 +262,7 @@ test("a field's sections open inside the fields widget, no chevron, and an edit 
 			await back();
 			await until(specOf, (s) => s.no_autoalias === true);
 			await app.idle();
-			assert.equal(await setups(), 4, 'one setup --from-json a section');
+			assert.deepEqual(await setups(), ['setup coffee --description a cup', `setup coffee --color ${color}`, 'setup coffee --data-key cups', 'setup coffee --no-autoalias']);
 			assert.deepEqual(app.errors, []);
 		},
 		{ ...PHONE, home: 'fieldlist' }

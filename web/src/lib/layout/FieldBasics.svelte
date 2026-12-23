@@ -6,8 +6,8 @@
 	rename is an expensive operation, maybe we put an extra "rename" button at this stage, before the field name is
 	editable», and of the kind: «This should also be changeable in this basics menu».
 
-	Nothing here has a save: every edit is the spec whole, held and written as ONE `setup F
-	--from-json` when the edits go quiet or the view is left (./basics.ts). The kind is buttons,
+	Nothing here has a save: the edits are held, and written as ONE `setup F` naming what changed when the view is
+	left (./basics.ts, da_xf1obsvv). The kind is buttons,
 	each saying what it is (#lib/Kinds.svelte): «the full type buttons there with the brief description of each
 	inside the button».
 
@@ -23,7 +23,7 @@
 	box, no kind is chosen, nothing is held, and the kind chosen makes it, whole, in ONE `setup F --from-json --track`.
 -->
 <script lang="ts">
-	import { onDestroy, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { act } from '#lib/act.ts';
 	import { fieldInk, ICON } from '#lib/ansi.ts';
 	import { ignoreArgv, revertToVersionArgv, specHistoryArgv, specShowArgv, trackArgv, type SpecVersion } from '#lib/calls.ts';
@@ -39,8 +39,8 @@
 	import Swatch from '#lib/Swatch.svelte';
 	import { shellJoin } from '#lib/shellSplit.ts';
 	import { owe } from '#lib/tour.ts';
-	import { declareArgv, draftSpec, editedSpec, formOf, specArgv, VERBS, verbOfKind, type Spec, type Verb } from '#lib/track.ts';
-	import { flush, hold, renameField } from './basics.js';
+	import { changeArgv, declareArgv, draftSpec, editedSpec, formOf, VERBS, verbOfKind, type Spec, type Verb } from '#lib/track.ts';
+	import { hold, renameField, saveOnLeaving } from './basics.js';
 	import { fields, press } from './engine.js';
 
 	let { button, draft = '' }: { button?: FieldButton; draft?: string | Draft } = $props();
@@ -62,11 +62,12 @@
 	const kind = $derived(VERBS.find((v) => v.verb === verb));
 
 	type Edits = Parameters<typeof editedSpec>[1];
-	const written = (spec: Spec, edits: Partial<Edits> = {}) => specArgv(editedSpec(spec, { ...formOf(spec), ...edits }));
-	const argv = $derived(button && base && verb ? written(base, { verb, color, symbol, icon, description }) : null);
-	/** The spec as read or last written, as the line that writes it: what an edit differs from. */
-	let saved = $state('');
-	const dirty = $derived(argv !== null && JSON.stringify(argv) !== saved);
+	const laid = (spec: Spec, edits: Partial<Edits> = {}) => editedSpec(spec, { ...formOf(spec), ...edits });
+	const drafted = $derived(button && base && verb ? laid(base, { verb, color, symbol, icon, description }) : null);
+	/** The spec as read or last written: what an edit differs from. */
+	let saved: Spec | null = $state.raw(null);
+	const argv = $derived(saved && drafted && changeArgv(saved, drafted));
+	const dirty = $derived(argv !== null);
 
 	/** The spec's walk along its history: its entry, the version the walk began at, and the one it is at. */
 	let walk: { hid: string; top: number; at: number } | null = $state.raw(null);
@@ -91,7 +92,7 @@
 		// A field logged with no setup has no spec: its first edit sets one up.
 		const b = spec ?? draftSpec(field, { verb: verb ?? 'occur', color: '', description: '', states: [] });
 		[color, symbol, icon, description, verb] = [b.color ?? '', b.symbol ?? '', b.icon ?? '', b.description ?? '', b.verb];
-		saved = JSON.stringify(written(b));
+		saved = laid(b);
 		base = b;
 	}
 	if (untrack(() => button)) {
@@ -99,22 +100,14 @@
 		void versions();
 	}
 
-	let holding = false;
 	$effect(() => {
-		const line = argv;
-		if (dirty) {
-			holding = true;
-			hold(line, () => {
-				saved = JSON.stringify(line);
-				void versions();
-			});
-		} else if (holding) {
-			// Written, or taken back by hand: nothing to write.
-			holding = false;
-			hold(null);
-		}
+		const now = drafted;
+		hold(argv, () => {
+			saved = now;
+			void versions();
+		});
 	});
-	onDestroy(() => void flush());
+	saveOnLeaving();
 
 	/** Revert: the edits dropped, or with none, the spec a version back. */
 	function revert(): void {

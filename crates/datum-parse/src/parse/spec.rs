@@ -316,7 +316,19 @@ pub(crate) fn parse_spec_set(tail: &[&str], timed: bool) -> Result<(SpecSetArgs,
                 i += 1;
             }
             FlagSplit::Long("no-autoalias") => {
-                out.no_autoalias = true;
+                out.no_autoalias = Some(true);
+                i += 1;
+            }
+            FlagSplit::Long("autoalias") => {
+                out.no_autoalias = Some(false);
+                i += 1;
+            }
+            FlagSplit::Long("anchorable") => {
+                out.anchorable = Some(true);
+                i += 1;
+            }
+            FlagSplit::Long("not-anchorable") => {
+                out.anchorable = Some(false);
                 i += 1;
             }
             FlagSplit::Long("only-listed-keys") => {
@@ -395,22 +407,20 @@ pub(crate) fn parse_spec_set(tail: &[&str], timed: bool) -> Result<(SpecSetArgs,
                 out.key_conflicts.push(parse_key_conflict(v)?);
                 i += 1;
             }
-            FlagSplit::Long("y") => {
-                let (v, ni) = take_value(tail, i, None, "--y")?;
-                out.y = Some(parse_position_f64(v, "--y")?);
+            FlagSplit::Long(
+                f @ ("y" | "height" | "relative-to" | "anchor-pos" | "anchor-size" | "labels"
+                | "key-type" | "key-order"),
+            ) => {
+                let (v, ni) = take_value(tail, i, None, &format!("--{f}"))?;
+                page_flag(&mut out, f, v)?;
                 i = ni;
             }
-            FlagSplit::LongAttached("y", v) => {
-                out.y = Some(parse_position_f64(v, "--y")?);
-                i += 1;
-            }
-            FlagSplit::Long("height") => {
-                let (v, ni) = take_value(tail, i, None, "--height")?;
-                out.height = Some(parse_position_f64(v, "--height")?);
-                i = ni;
-            }
-            FlagSplit::LongAttached("height", v) => {
-                out.height = Some(parse_position_f64(v, "--height")?);
+            FlagSplit::LongAttached(
+                f @ ("y" | "height" | "relative-to" | "anchor-pos" | "anchor-size" | "labels"
+                | "key-type" | "key-order"),
+                v,
+            ) => {
+                page_flag(&mut out, f, v)?;
                 i += 1;
             }
             FlagSplit::Long("z-index") => {
@@ -541,13 +551,32 @@ pub(crate) fn gone_list(flag: &str, name: &str, whole: &str) -> ParseError {
 }
 
 /// `--states a, b,c`'s names (da-f9bky): split on commas, spaces trimmed,
-/// so `''` is none. A state or a tag can't hold a comma.
+/// so `''` is none. A comma a name holds is written `\,`.
 fn names(v: &str) -> Vec<String> {
-    v.split(',')
-        .map(str::trim)
+    v.replace("\\,", "\0")
+        .split(',')
+        .map(|n| n.trim().replace('\0', ","))
         .filter(|n| !n.is_empty())
-        .map(String::from)
         .collect()
+}
+
+/// A lane's place, its marks' labels and its keys' types and order: the flags
+/// datum.day's field page writes (da_xf1obsvv).
+fn page_flag(out: &mut SpecSetArgs, flag: &str, v: &str) -> Result<()> {
+    let number = || parse_position_f64(v, &format!("--{flag}"));
+    let clearable = || (!v.is_empty()).then(number).transpose();
+    match flag {
+        "y" => out.y = Some(clearable()?),
+        "height" => out.height = Some(clearable()?),
+        "relative-to" => out.relative_to = Some(v.to_string()),
+        "anchor-pos" => out.anchor_pos = Some(number()?),
+        "anchor-size" => out.anchor_size = Some(number()?),
+        "labels" => out.labels = Some(names(v)),
+        "key-type" => out.key_types.push(v.to_string()),
+        // `key-order`, the last its caller matches.
+        _ => out.key_order = Some(names(v)),
+    }
+    Ok(())
 }
 
 /// One `--add-…` / `--remove-…`: its names onto the list it adds or removes.

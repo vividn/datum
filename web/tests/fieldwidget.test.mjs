@@ -596,11 +596,13 @@ describe('the foot of its Basics', () => {
 				assert.deepEqual(await enabled(), [version > 1, version < 3], `at version ${version}`);
 			}
 
-			// A save is a new save point: the walk ahead of it is gone.
+			// A save, made by leaving, is a new save point: the walk ahead of it is gone.
 			await walk(page, 'revert').click();
 			await until(() => description(page).inputValue(), (v) => v === 'one');
 			await description(page).fill('four');
+			await page.locator(`${W} [data-back-to-page]`).click();
 			await until(described, (d) => d === 'four');
+			await page.locator(`${W} button[data-square]`).click();
 			await until(enabled, (e) => e.join() === 'true,false');
 			assert.equal(await description(page).inputValue(), 'four');
 			assert.deepEqual(app.errors, []);

@@ -580,8 +580,8 @@ store `str://ref://…`, which is shown without its `str://` and refers to
 nothing. `str://` means this only in front of `ref://`. An array takes
 the rule per element.
 
-On a key whose subfield `value_type` is `ref` — set with `setup F
---from-json` or in a kit's field spec — a bare slug is a reference too,
+On a key whose subfield `value_type` is `ref` — set with `setup F --key-type K=ref`,
+`--from-json` or a kit's field spec — a bare slug is a reference too,
 stored as typed; a marker there is accepted and reads alike.
 
 `get <id>::<key>::<name>` follows a reference as it follows a state (§4
@@ -626,7 +626,8 @@ Dune
 ref://book:dune
 MOMENT aigp4 spec:task
 task  moment  tracked
-  keys    -k blocker=
+  keys       -k blocker=
+  key types  blocker=ref
 MOMENT ed9x6 task:2026-11-05T20:01:09.872Z
 20:01:09+0  task ∅●
   blocker: "issue:k7f2a"

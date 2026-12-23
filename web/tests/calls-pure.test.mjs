@@ -200,6 +200,9 @@ const HID = JSON.parse(seed(calls.layoutsArgv()).stdout).rows.find((r) => r.data
 // ---- what each call is asked with ------------------------------------------------
 
 /** Arguments for every call that takes some: one list per run. A call with none is run once, bare. */
+/** A spec with nothing set. */
+const SPEC_ROWS = { field: 'coffee', verb: 'occur', color: null, description: null, allowed_states: null, state_colors: {} };
+
 const SAMPLES = {
 	helpArgv: [[], ['db backup']],
 	dbIconArgv: [[], ['book']],
@@ -250,6 +253,10 @@ const SAMPLES = {
 			},
 			true
 		]
+	],
+	changeArgv: [
+		[SPEC_ROWS, { ...SPEC_ROWS, color: '#123456', render: false }],
+		[{ ...SPEC_ROWS, y: 0.2, height: 0.1 }, { ...SPEC_ROWS, relative_to: 'walk', anchor_pos_ratio: -0.5, anchor_size_ratio: 0.5, anchorable: true, no_autoalias: true }]
 	],
 	specArgv: [[{ field: 'coffee', verb: 'occur', color: '#123456', description: 'beans', allowed_states: null, state_colors: {} }]],
 	// A label may begin with `-`, as `chain join --label=-desk` takes it (da_jgkauo9e).
@@ -473,4 +480,66 @@ test('no call site spells a command out instead of building it in calls.ts', () 
 			: [...text.matchAll(site)].filter((m) => words.has(m[1])).map((m) => `${file}:${text.slice(0, m.index).split('\n').length}: ${m[0]}`)
 	);
 	assert.deepEqual(spelled, []);
+});
+
+// Each edit a field's page makes, as the flags that write it (`changeArgv`, da_xf1obsvv): what they leave in the
+// database is the spec the page drew, and taking the edit back leaves the spec there was.
+test('the flags an edit writes leave the spec the page drew, and never its JSON', async () => {
+	const { changeArgv, editedSpec, formOf } = await import('../src/lib/track.ts');
+	const db = copy(seeded);
+	const ok = (argv) => {
+		const r = datum(db, argv);
+		assert.equal(r.code, 0, `datum ${argv.join(' ')}: ${r.stderr}`);
+		return r;
+	};
+	ok(['setup', 'tea', '--kind', 'change', '--states', 'hot,iced,cold', '--state-color', 'hot=#ff0000', '-k', 'cups', '-k', 'milk=', '-K', 'pot=', '--assign', 'brand=acme', '--y', '0.3', '--height', '0.1']);
+	const laid = (spec, edit = (e) => e) => editedSpec(spec, edit(formOf(spec)));
+	const read = () => JSON.parse(ok(['setup', 'tea', '--json']).stdout);
+	const spec = read();
+	const was = laid(spec);
+	const row = (name, more = {}) => ({ name, color: '', description: '', glyph: '', ...more });
+	const key = (name, more = {}) => ({ name, kind: 'required', value: '', value_type: 'any', in_slug: false, ...more });
+	const place = (p) => (e) => ({ ...e, place: p });
+	const states = (f) => (e) => ({ ...e, states: f(e.states) });
+	const keys = (f) => (e) => ({ ...e, keys: f(e.keys) });
+	const keyed = (name, more) => keys((ks) => ks.map((k) => (k.name === name ? { ...k, ...more } : k)));
+	const edits = {
+		'--kind': (e) => ({ ...e, verb: 'allday' }),
+		'--color --description': (e) => ({ ...e, color: '#00aa00', description: '-5 and up' }),
+		'--symbol --icon': (e) => ({ ...e, symbol: '▲', icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>' }),
+		'--add-state': states((s) => [...s, row('a, b', { color: '#0000ff', description: 'both', glyph: '▼' })]),
+		'--remove-state': states((s) => s.slice(1)),
+		'--states': states((s) => [...s].reverse()),
+		'--states --state-color (one removed and added again)': states((s) => [...s.slice(1), row('hot', { color: '#00ffff', description: 'again' })]),
+		'--remove-state (every one)': states(() => []),
+		'--never-false --no-autoalias --state-lookup-field': (e) => ({ ...e, neverFalse: true, autoalias: false, lookup: 'cup' }),
+		'--data-key': keys((ks) => [...ks, key('size', { kind: 'default', value: '2', value_type: 'number' })]),
+		'--data-key (respelled, typed)': keyed('cups', { kind: 'default', value: '3', value_type: 'number' }),
+		'--id-key': keyed('cups', { in_slug: true }),
+		'--remove-key': keys((ks) => ks.filter((k) => k.name !== 'cups')),
+		'--key-order': keys((ks) => [...ks].reverse()),
+		'--assign': keyed('milk', { kind: 'assign', value: 'oat' }),
+		'--data-key (from an assign)': keyed('brand', { kind: 'required', value: '' }),
+		'--id-assign': keyed('brand', { in_slug: true }),
+		'--remainder --string-remainder': keys((ks) => [...ks, key('words', { kind: 'optional', rest: 'SR' })]),
+		'--comment-remainder': keys((ks) => [...ks, key('comment', { kind: 'optional', rest: 'C' })]),
+		'--y --height (cleared)': place({}),
+		'--relative-to': place({ relative_to: 'coffee', anchor_pos_ratio: -0.25, anchor_size_ratio: 0.5 }),
+		'--symbol-scale --anchorable --labels --hide': place({ y: 0.3, height: 0.1, symbol_scale: 2, symbol_aspect: 0.5, anchorable: true, render: false, labels: [{ show: 'cups', at: 'over' }, { show: 'at', at: 'under' }] })
+	};
+	for (const [what, edit] of Object.entries(edits)) {
+		const now = laid(spec, edit);
+		const forth = changeArgv(was, now);
+		assert.ok(forth && !forth.includes('--from-json'), what);
+		for (const flag of what.match(/--[a-z-]+/g)) assert.ok(forth.some((w) => w.split('=')[0] === flag), `${what}: ${forth.join(' ')}`);
+		ok(forth);
+		// A list emptied is stored as none.
+		assert.deepEqual(laid(read()), { ...now, allowed_states: now.allowed_states?.length ? now.allowed_states : null }, `${what}: ${forth.join(' ')}`);
+		// Nothing to say twice.
+		assert.equal(changeArgv(laid(read()), now), null, what);
+		const back = changeArgv(now, was);
+		ok(back);
+		assert.deepEqual(laid(read()), was, `${what}, taken back: ${back.join(' ')}`);
+	}
+	assert.equal(changeArgv(was, was), null);
 });

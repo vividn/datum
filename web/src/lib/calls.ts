@@ -32,7 +32,7 @@ import type { Refs } from './selection.js';
 export { bandArgv, geometryArgv, layersArgv, nowviewSpec } from './panes.js';
 export { statsArgv } from './stats.js';
 export { pressArgv } from './fields.js';
-export { declareArgv, specArgv } from './track.js';
+export { changeArgv, declareArgv, specArgv } from './track.js';
 export { resolveArgv } from './conflicts.js';
 
 // ---- the fields bar, the strip, the panes --------------------------------------

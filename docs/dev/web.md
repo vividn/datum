@@ -433,9 +433,11 @@ laid out the same way.
 
 ### Shared looks and behaviors
 
-- A field's spec edited on its page (its basics and sections, da_b6sqpx7k) is held whole and written as
-  ONE `setup F --from-json` when the edits go quiet or are left, and held in localStorage until then
-  (`hold`/`flush`/`recover`, `layout/basics.ts`): a burst of edits is one undo, and a reload loses none.
+- A field's spec edited on its page (its basics and sections, da_b6sqpx7k) is held and written as ONE
+  `setup F` with a flag per thing changed (`changeArgv`, `track.ts`, da_xf1obsvv) when its page is left or the app
+  hidden, never on a timer, and held in localStorage until then (`hold`/`flush`/`recover`, `layout/basics.ts`): a
+  visit's edits are one undo, a reload loses none, and one taken back writes nothing. A control the pages gain needs
+  its `setup` flag there.
 - A widget's commands for what is selected draw no write action while `readOnly` (`#lib/readonly.ts`, this
   copy a sync reader) is not known `false`: not disabled, absent (vividn, 2026-12-15). One store, read once a database.
 - On a fine pointer, a printable key typed outside a text entry, a dialog, the commands and modify mode focuses the input

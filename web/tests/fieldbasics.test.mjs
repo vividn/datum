@@ -3,7 +3,7 @@
 // symbol, color, and description … maybe we put an extra "rename" button at this stage, before the field name is
 // editable», «move the data type (e.g. MOMENT) beneath the field name», and of saving: «nudging the y position 3
 // times in a row shouldn't be 3 separate entries, but rather get saved when you navigate away from the page or
-// after a timeout».
+// after a timeout», and since da_xf1obsvv only when it is left (fieldsave.test.mjs).
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -104,8 +104,8 @@ test('color, then symbol, then color again, and left: ONE setup, holding all thr
 			await page.locator(`${W} [data-back-to-page]`).click();
 			await until(() => specOf(app), (s) => s.color === color && s.symbol === symbol);
 			await app.idle();
-			const setups = (await seen()).filter((argv) => argv[0] === 'setup' && argv.includes('--from-json'));
-			assert.equal(setups.length, 1, `wrote ${setups.length} setups`);
+			const setups = (await seen()).filter((argv) => argv[0] === 'setup' && argv.includes('--color'));
+			assert.deepEqual(setups, [['setup', 'coffee', '--color', color, '--symbol', symbol]]);
 			// The header draws it at once.
 			await until(() => page.locator(`${W} button[data-square]`).innerText(), (t) => t === symbol);
 			assert.deepEqual(app.errors, []);

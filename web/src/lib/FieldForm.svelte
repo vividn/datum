@@ -23,8 +23,8 @@
 	(`no_autoalias`); no spec stores them, and any other word is an alias
 	(`alias set`, da-oklbf).
 
-	It saves nothing itself: `pending` is the whole edited spec as ONE `setup F --from-json`, while it differs from
-	what it opened as.
+	It saves nothing itself: `pending` is ONE `setup F` naming what differs from the spec as it opened, or as it was
+	last written (`changeArgv`, da_xf1obsvv).
 -->
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
@@ -38,12 +38,14 @@
 	import { run, type RunResult } from './run.js';
 	import Swatch from './Swatch.svelte';
 	import {
+		changeArgv,
 		draggedTo,
 		editedSpec,
+		isHidden,
 		keyRows,
+		listed,
 		moved,
 		placeOf,
-		specArgv,
 		stateRows,
 		VERBS,
 		type KeyRow,
@@ -109,12 +111,16 @@
 	});
 	/** The spec a save would store, which the placement draws. */
 	const drafted = $derived(editedSpec(spec, edits));
-	const opened = JSON.stringify(untrack(() => edits));
-	$effect.pre(() => void (pending = JSON.stringify(edits) === opened ? null : { argv: specArgv(drafted) }));
+	/** The spec as the database has it, by this form: as it opened, then as last written. */
+	let saved: Spec = $state.raw(untrack(() => $state.snapshot(drafted) as Spec));
+	$effect.pre(() => {
+		const now = $state.snapshot(drafted) as Spec;
+		const argv = changeArgv(saved, now);
+		pending = argv && { argv, wrote: () => (saved = now) };
+	});
 	/** The kinds the pictures draw in a lane, which the placement places and the eye hides (an all-day's band is not `dayview --sample`'s, da-0cf4z). */
 	const drawn = verb !== 'add' && verb !== 'allday';
-	/** Hidden from the pictures (da-woyqh): `render` as the dayview reads it, which the nowview shares unless a kit's map says otherwise. */
-	const hidden = $derived(place.render === false || (typeof place.render === 'object' && place.render.dayview === false));
+	const hidden = $derived(isHidden(place.render));
 	/** Open the eye, or close it: open writes no key, but `true` on a field under a template, whose own would show through. */
 	const blink = () => (place = { ...place, render: hidden ? (spec.template ? true : undefined) : false });
 	const auto = defaultColor(field);
@@ -342,7 +348,7 @@
 											class="at-once"
 											use:act={'run'}
 											title="off the list, its past entries drawn as they were"
-											onclick={() => onact(['setup', field, '--archive-state', state.name])}>archive</button
+											onclick={() => onact(['setup', field, '--archive-state', listed([state.name])])}>archive</button
 										>
 									{/if}
 									<input class="meaning" bind:value={state.description} placeholder="what it means" aria-label="what {which} means" />
@@ -377,7 +383,7 @@
 								>
 								{#if shownArchived === name}
 									<div class="options">
-										<button type="button" class="at-once" use:act={'run'} onclick={() => onact(['setup', field, '--add-state', name])}
+										<button type="button" class="at-once" use:act={'run'} onclick={() => onact(['setup', field, '--add-state', listed([name])])}
 											>bring back</button
 										>
 									</div>

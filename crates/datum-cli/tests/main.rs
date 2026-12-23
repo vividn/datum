@@ -155,6 +155,7 @@ mod revert_cmd;
 mod row_width;
 mod script_cmd;
 mod setup_echo_json;
+mod setup_page_flags;
 mod show_env;
 mod show_flag_family;
 mod show_json;

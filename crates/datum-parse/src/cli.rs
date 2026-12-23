@@ -997,19 +997,35 @@ pub struct SpecSetArgs {
     /// assigned key, merged into the spec's map; an empty VALUE removes it.
     pub assign: Vec<String>,
     pub id_assign: Vec<String>,
-    pub no_autoalias: bool,
+    /// `--no-autoalias` / `--autoalias`: the spec's `no_autoalias`; `None`
+    /// leaves the existing value.
+    pub no_autoalias: Option<bool>,
+    /// `--key-type KEY=TYPE` (da_xf1obsvv): a declared key's `value_type`;
+    /// an empty TYPE clears it.
+    pub key_types: Vec<String>,
+    /// `--key-order a,b,c`: the slots in this order, any not named after them.
+    pub key_order: Option<Vec<String>>,
     /// `--take-word S` / `--leave-word S` (da-wsvvv): state S's word goes
     /// to this field over one set up before it, or no longer does.
     pub take_words: Vec<String>,
     pub leave_words: Vec<String>,
-    /// Vertical position of the field on the dayview/nowview, fraction
-    /// `[0.0, 1.0]`. `None` here means "leave as-is in the existing spec";
-    /// to clear an explicit value, the user must currently re-set the spec
-    /// from JSON. Default fallback is the `md5(field)` hash.
-    pub y: Option<f64>,
-    /// Vertical row height as a fraction of the dayview's data area.
-    /// `None` here means "leave as-is"; default fallback is `0.12`.
-    pub height: Option<f64>,
+    /// `--y N` — vertical position on the dayview/nowview, fraction
+    /// `[0.0, 1.0]`, `''` clearing it to the `md5(field)` hash; `None`
+    /// leaves the existing value.
+    pub y: Option<Option<f64>>,
+    /// `--height N` — row height as a fraction of the dayview's data area,
+    /// `''` clearing it to `0.12`; `None` leaves the existing value.
+    pub height: Option<Option<f64>>,
+    /// `--relative-to F` (da_xf1obsvv): the field its lane is anchored to,
+    /// `''` freeing it; `--anchor-pos` and `--anchor-size`, the ratios to
+    /// that lane, are 0 and 1 until set.
+    pub relative_to: Option<String>,
+    pub anchor_pos: Option<f64>,
+    pub anchor_size: Option<f64>,
+    /// `--anchorable` / `--not-anchorable`: the spec's `anchorable`.
+    pub anchorable: Option<bool>,
+    /// `--labels SHOW=AT,…`: exactly these labels on its marks.
+    pub labels: Option<Vec<String>>,
     /// Stacking order. Higher values render on top. `None` here means
     /// "leave as-is"; default fallback is the resolved `y`.
     pub z_index: Option<f64>,
@@ -1061,7 +1077,7 @@ pub struct SpecSetArgs {
     /// empty CHAR removes the entry.
     pub symbol_map: Vec<String>,
     /// `--icon <FILE>` — an `.svg` the dayview draws for the field's dots
-    /// (da-45wgz). An empty value clears it.
+    /// (da-45wgz), or the `<svg>` itself. An empty value clears it.
     pub icon: Option<String>,
     /// `--symbol-scale <N>` — an occur dot's height, a multiple of the
     /// standard dot's, whatever its lane (da-c05v1, da-ijjjn). Positive;

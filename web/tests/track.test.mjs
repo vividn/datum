@@ -103,8 +103,7 @@ describe('the argv it composes', () => {
 		assert.deepEqual([spec.id_keys, spec.data_keys, spec.assign], [['id'], ['cups', 'size=', 'temp=hot'], { brand: 'acme' }]);
 	});
 
-	// da-ci85o: an edited spec is saved WHOLE, in one `setup F` — the
-	// shape that replaces the list, so a state removed takes its colour and
+	// da-ci85o: an edited spec is the WHOLE one, its states the list, so a state removed takes its colour and
 	// description with it, and a blank clears where a flag could not.
 	test('an edited spec is the whole spec, in one `setup --from-json`', () => {
 		const spec = {
@@ -461,13 +460,9 @@ describe('in the app', () => {
 			await app.idle();
 			const echoes = await app.echoes();
 			assert.equal(echoes.length, before + 1, `one command, not a stream: ${echoes.slice(before).join(' | ')}`);
-			assert.match(echoes.at(-1), /^setup sleep --from-json /);
+			assert.deepEqual(result.argv, ['setup', 'sleep', '--add-state', 'awake,asleep', '--color', color, '--state-color', `asleep=${stateColor}`, '--state-description', 'awake=up']);
 
-			const sent = JSON.parse(result.argv[result.argv.indexOf('--from-json') + 1]);
 			const shown = JSON.parse((await app.run(['setup', 'sleep', '--json'])).stdout);
-			// `keys` is the CLI's reading of the spec, which is never sent (da-p3hxn).
-			const { keys: _keys, ...read } = shown;
-			assert.deepEqual(read, sent);
 			assert.equal(shown.verb, 'switch');
 			assert.equal(shown.color, color);
 			assert.equal(shown.description, 'night');
@@ -570,7 +565,7 @@ describe('in the app', () => {
 				await app.idle();
 				const echoes = (await app.echoes()).slice(before);
 				assert.equal(echoes.length, 1, echoes.join(' | '));
-				assert.match(echoes[0], /^setup sleep --from-json /);
+				assert.equal(echoes[0], `setup sleep --description ${said}`);
 			}
 		});
 	});
@@ -706,7 +701,7 @@ describe('in the app', () => {
 			assert.equal((await saveField(page)).code, 0);
 			const echoes = (await app.echoes()).slice(before);
 			assert.equal(echoes.length, 1, `one command: ${echoes.join(' | ')}`);
-			assert.deepEqual(declared(echoes[0]).spec.data_keys, ['cups=2']);
+			assert.equal(echoes[0], 'setup coffee --data-key cups=2');
 			assert.deepEqual((await specOf(app, 'coffee')).keys, [{ name: 'cups', kind: 'default', value: '2', in_slug: false }]);
 			await openField(page, 'coffee', 'data');
 			assert.deepEqual(await page.locator(`${MODAL} ul.data input.name`).evaluateAll((els) => els.map((e) => e.value)), ['cups']);
@@ -813,12 +808,7 @@ describe('in the app', () => {
 			assert.equal(await rows.nth(1).locator('.line').count(), 0, 'plain -k has no line');
 			assert.equal(await rows.nth(2).locator('input.name').inputValue(), 'comment');
 			assert.equal((await saveField(page)).code, 0);
-			// Where the saved spec puts the keys and the rest of the line.
-			const sent = declared((await app.echoes()).at(-1)).spec;
-			assert.deepEqual(
-				[sent.id_keys, sent.data_keys, sent.remainder, sent.string_remainder, sent.comment_remainder],
-				[['id'], ['title'], undefined, undefined, true]
-			);
+			assert.equal((await app.echoes()).at(-1), 'setup book --id-key id --data-key title --comment-remainder');
 			const spec = JSON.parse((await app.run(['setup', 'book', '--json'])).stdout);
 			assert.equal(spec.comment_remainder, true);
 			assert.equal((await app.run(['add', 'book', 'dune', 'Dune', 'a', 'great', 'read'])).code, 0);

@@ -388,7 +388,10 @@ export const stateRows = (spec: Spec): StateRow[] =>
  * show` prints them.
  */
 function placed(rows: KeyRow[]): Partial<Spec> {
-	const named = rows.map((r) => ({ ...r, name: r.name.trim() })).filter((r) => r.name || r.rest === 'C');
+	// A fixed key with no value yet fixes nothing: it is optional until it has one.
+	const named = rows
+		.map((r): KeyRow => ({ ...r, name: r.name.trim(), ...(r.kind === 'assign' && !r.value && { kind: 'optional' }) }))
+		.filter((r) => r.name || r.rest === 'C');
 	const slots = named.filter((r) => !r.rest && r.kind !== 'assign');
 	const spell = ({ name, kind, value }: KeyRow) => (kind === 'required' ? name : `${name}=${kind === 'default' ? value : ''}`);
 	const listed = (slug: boolean) => slots.filter((r) => r.in_slug === slug).map(spell);
@@ -543,17 +546,106 @@ export const draftSpec = (field: string, edit: Parameters<typeof editedSpec>[1])
  */
 export const declareArgv = (field: string, edit: Parameters<typeof editedSpec>[1]): string[] => [...specArgv(draftSpec(field, edit)), '--track'];
 
-/** What a save runs: ONE command, which one Undo takes back (da-2pbvd). */
+/** What a save runs: ONE command, which one Undo takes back (da-2pbvd), and what to do once it is written. */
 export interface Save {
 	argv: string[];
+	wrote?: () => void;
 }
 
+/** Hidden from the pictures (da-woyqh): `render` as the dayview reads it, which the nowview shares unless a kit's map says otherwise. */
+export const isHidden = (render: Place['render']): boolean => render === false || (typeof render === 'object' && render.dayview === false);
+
+/** `names` as `setup`'s list flags read them: split on commas, one a name holds written `\,`. */
+export const listed = (names: string[]): string => names.map((n) => n.replaceAll(',', '\\,')).join(',');
+
+/** The key a slot's spelling (`key`, `key=`, `key=default`) declares. */
+const slotName = (slot: string) => slot.split('=')[0];
+const slots = (spec: Spec, list: 'id_keys' | 'data_keys') => (spec[list] as string[] | undefined) ?? [];
+const assigns = (spec: Spec, map: 'assign' | 'id_assign') => (spec[map] as Record<string, string> | undefined) ?? {};
+
 /**
- * The ONE command that saves an edited spec: `setup F --from-json` with
- * the whole of it, so it lands entire or not at all — never a stream of
- * one-state changes half applied — and so a colour or a state can be
- * cleared, which the one-value flags cannot say.
+ * The ONE command that takes a field's spec from `was` to `now`, both `editedSpec`'s, with a flag for each thing that
+ * differs and nothing else (da_xf1obsvv): `setup tea --hide`. Null when nothing does. A key neither the pages edit nor
+ * this names is left as the database has it.
  */
+export function changeArgv(was: Spec, now: Spec): string[] | null {
+	const flags: string[] = [];
+	// A value that begins with `-` is attached, or it would read as a flag.
+	const flag = (name: string, value?: string | number) =>
+		value === undefined ? flags.push(`--${name}`) : `${value}`.startsWith('-') ? flags.push(`--${name}=${value}`) : flags.push(`--${name}`, `${value}`);
+	/** `--name value` where `key` differs, `none` where it is gone. */
+	const one = (name: string, key: string, none = '') => {
+		const [a, b] = [was, now].map((s) => `${s[key] ?? none}`);
+		if (a !== b) flag(name, b);
+	};
+	const either = (key: string, on: string, off: string) => !!was[key] !== !!now[key] && flag(now[key] ? on : off);
+	/** `--name K=V` for each of a map's that differs, `K=` where it is gone, but for the keys `gone` has cleared already. */
+	const pairs = (name: string, a: Record<string, string> = {}, b: Record<string, string> = {}, gone: string[] = []) => {
+		for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if ((a[k] ?? '') !== (b[k] ?? '') && !gone.includes(k)) flag(name, `${k}=${b[k] ?? ''}`);
+	};
+
+	if (was.verb !== now.verb) flag('kind', verbOfKind(now.verb)!.what.replace(' ', ''));
+
+	// The states taken off and put on where that is all, else the list whole, in its order.
+	const [had, has] = [was, now].map((s) => s.allowed_states ?? []);
+	const lost = had.filter((s) => !has.includes(s));
+	const added = has.filter((s) => !had.includes(s));
+	if ([...had.filter((s) => has.includes(s)), ...added].join('\n') !== has.join('\n')) flag('states', listed(has));
+	else {
+		if (lost.length) flag('remove-state', listed(lost));
+		if (added.length) flag('add-state', listed(added));
+	}
+	one('color', 'color');
+	one('description', 'description');
+	one('symbol', 'symbol');
+	one('icon', 'icon');
+	pairs('state-color', was.state_colors, now.state_colors, lost);
+	pairs('state-description', was.state_descriptions, now.state_descriptions, lost);
+	pairs('state-symbol', was.state_symbols, now.state_symbols, lost);
+	either('never_false', 'never-false', 'allow-false');
+	either('no_autoalias', 'no-autoalias', 'autoalias');
+	one('state-lookup-field', 'state_lookup_field');
+
+	const names = (s: Spec) => [...slots(s, 'id_keys'), ...slots(s, 'data_keys')].map(slotName);
+	const assigned = (s: Spec) => [...Object.keys(assigns(s, 'assign')), ...Object.keys(assigns(s, 'id_assign'))];
+	const kept = [...names(now), ...assigned(now)];
+	const removed = [...names(was), ...assigned(was)].filter((k) => !kept.includes(k));
+	for (const k of removed) flag('remove-key', k);
+	/** The slots as the flags above leave them: each new one last of its list. */
+	const landed: string[] = [];
+	for (const [list, name] of [['id_keys', 'id-key'], ['data_keys', 'data-key']] as const) {
+		const [a, b] = [slots(was, list), slots(now, list)];
+		for (const k of b) if (!a.includes(k)) flag(name, k);
+		const [before, after] = [a.map(slotName), b.map(slotName)];
+		landed.push(...before.filter((k) => after.includes(k)), ...after.filter((k) => !before.includes(k)));
+	}
+	// An assign moved to a slot, or to the other list, leaves with the flag that puts it there.
+	pairs('assign', assigns(was, 'assign'), assigns(now, 'assign'), [...removed, ...names(now), ...Object.keys(assigns(now, 'id_assign'))]);
+	pairs('id-assign', assigns(was, 'id_assign'), assigns(now, 'id_assign'), [...removed, ...names(now), ...Object.keys(assigns(now, 'assign'))]);
+	const types = (s: Spec) => Object.fromEntries(Object.entries(s.subfields ?? {}).map(([k, f]) => [k, f.value_type]));
+	pairs('key-type', types(was), types(now), removed);
+	if (landed.join('\n') !== names(now).join('\n')) flag('key-order', listed(names(now)));
+	const rest = (s: Spec) => (s.comment_remainder ? ['--comment-remainder'] : ['--remainder', s.remainder ?? '', ...(s.remainder && s.string_remainder ? ['--string-remainder'] : [])]);
+	if (rest(was).join('\n') !== rest(now).join('\n')) flags.push(...rest(now));
+
+	one('y', 'y');
+	one('height', 'height');
+	one('relative-to', 'relative_to');
+	if (now.relative_to) {
+		one('anchor-pos', 'anchor_pos_ratio', '0');
+		one('anchor-size', 'anchor_size_ratio', '1');
+	}
+	one('symbol-scale', 'symbol_scale', '1');
+	one('symbol-aspect', 'symbol_aspect', '1');
+	either('anchorable', 'anchorable', 'not-anchorable');
+	const labels = (s: Spec) => listed(((s.labels as Label[] | undefined) ?? []).map((l) => `${l.show}=${l.at}`));
+	if (labels(was) !== labels(now)) flag('labels', labels(now));
+	const hidden = isHidden(now.render as Place['render']);
+	if (isHidden(was.render as Place['render']) !== hidden) flag(hidden ? 'hide' : 'draw');
+	return flags.length ? ['setup', now.field, ...flags] : null;
+}
+
+/** The ONE command that sets a new field up: `setup F --from-json` with the whole of its spec. */
 export const specArgv = (spec: Spec): string[] => [
 	'setup',
 	spec.field,

@@ -3,18 +3,17 @@
 	fields widget, in the page's place (da_pdggtk45). vividn, 2026-12-19: «let's embed the appearance/placement
 	widget directly inside the fields tab when you click on appearance? rather than going to the setup tab … put
 	each of the sections inside of the fields widget». FieldForm.svelte draws it, its
-	edits saved as the basics' are (./basics.ts): the whole spec held, written as ONE `setup F --from-json` when
-	they go quiet or the section is left.
+	edits saved as the basics' are (./basics.ts): held, and written as ONE `setup F` naming what changed when the
+	section is left.
 -->
 <script lang="ts">
-	import { onDestroy } from 'svelte';
 	import FieldForm from '#lib/FieldForm.svelte';
 	import { setFieldPill } from '#lib/bar.ts';
 	import { specShowArgv } from '#lib/calls.ts';
 	import type { FieldButton } from '#lib/fields.ts';
 	import { run, type RunResult } from '#lib/run.ts';
 	import { draftSpec, verbOfKind, type Save, type Spec } from '#lib/track.ts';
-	import { flush, hold } from './basics.js';
+	import { flush, hold, saveOnLeaving } from './basics.js';
 	import { fields, press } from './engine.js';
 
 	let { button, tab }: { button: FieldButton; tab: 'basics' | 'data' | 'aliases' } = $props();
@@ -38,8 +37,8 @@
 	}
 	void load();
 
-	$effect(() => void (pending && hold(pending.argv)));
-	onDestroy(() => void flush());
+	$effect(() => hold(pending?.argv ?? null, pending?.wrote));
+	saveOnLeaving();
 
 	/** A write on the saved spec (a state renamed, archived, brought back): the edits held written first, then the spec read again. */
 	async function write(argv: string[]): Promise<RunResult> {

@@ -5,7 +5,9 @@ use datum_core::{
     action::Action,
     db::{Db, IGNORED_STATE_VALUE},
     entry::Entry,
-    field_spec::{parse_key_decl, FieldSpec, KeyKind, Render, SymbolBy},
+    field_spec::{
+        parse_key_decl, FieldSpec, KeyKind, Label, Render, SubfieldSpec, SubfieldType, SymbolBy,
+    },
     kit_color::resolve,
     shape::{is_ignored_state, TRACKED_STATE_VALUE},
     time::DatumTime,
@@ -259,7 +261,7 @@ pub(crate) fn merged(args: &SpecSetArgs, db: &Db, warn: &dyn Fn(String)) -> Resu
         spec.id_template = Some(t.clone());
     }
     if let Some(d) = &args.description {
-        spec.description = Some(d.clone());
+        spec.description = Some(d.clone()).filter(|d| !d.is_empty());
     }
     if let Some(f) = &args.state_lookup_field {
         spec.state_lookup_field = Some(f.clone()).filter(|f| !f.is_empty());
@@ -351,12 +353,15 @@ pub(crate) fn merged(args: &SpecSetArgs, db: &Db, warn: &dyn Fn(String)) -> Resu
         )?;
         by.map = map.into_iter().collect();
     }
-    // da-45wgz: `--icon FILE` reads the file; an empty value clears. An
+    // da-45wgz: `--icon FILE` reads the file, or is the `<svg>` itself (a
+    // browser has no file to name); an empty value clears. An
     // icon from `--from-json` is vetted the same way, so none is stored
     // unread.
     if let Some(path) = &args.icon {
         spec.presentation.icon = if path.is_empty() {
             None
+        } else if path.trim_start().starts_with('<') {
+            Some(path.clone())
         } else {
             Some(
                 String::from_utf8(std::fs::read(path).with_context(|| format!("--icon {path}"))?)
@@ -391,10 +396,22 @@ pub(crate) fn merged(args: &SpecSetArgs, db: &Db, warn: &dyn Fn(String)) -> Resu
     }
     set_assign(&mut spec.assign, &args.assign, "--assign")?;
     set_assign(&mut spec.id_assign, &args.id_assign, "--id-assign")?;
+    for pair in &args.key_types {
+        set_key_type(&mut spec, pair)?;
+    }
+    if let Some(order) = &args.key_order {
+        slot_subfields(&mut spec);
+        let at = |k: &String| {
+            let name = parse_key_decl(k).0;
+            order.iter().position(|o| o == name).unwrap_or(order.len())
+        };
+        spec.id_keys.sort_by_key(at);
+        spec.data_keys.sort_by_key(at);
+    }
     // The field's and its states' words off: the person's own aliases do
     // what they want there (da-cap5m, da-oklbf).
-    if args.no_autoalias {
-        spec.no_autoalias = true;
+    if let Some(off) = args.no_autoalias {
+        spec.no_autoalias = off;
     }
     // A state word two fields list goes to the first set up, unless the
     // other takes it (da-wsvvv).
@@ -444,11 +461,39 @@ pub(crate) fn merged(args: &SpecSetArgs, db: &Db, warn: &dyn Fn(String)) -> Resu
             false => drawn(db, &spec.field)?,
         };
     }
-    if args.y.is_some() {
-        spec.presentation.y = args.y;
+    let pres = &mut spec.presentation;
+    pres.y = args.y.unwrap_or(pres.y);
+    pres.height = args.height.unwrap_or(pres.height);
+    pres.anchorable = args.anchorable.unwrap_or(pres.anchorable);
+    match args.relative_to.as_deref() {
+        Some("") => {
+            pres.relative_to = None;
+            pres.anchor_pos_ratio = None;
+            pres.anchor_size_ratio = None;
+        }
+        Some(to) => {
+            pres.relative_to = Some(to.to_string());
+            pres.anchor_pos_ratio.get_or_insert(0.0);
+            pres.anchor_size_ratio.get_or_insert(1.0);
+        }
+        None => {}
     }
-    if args.height.is_some() {
-        spec.presentation.height = args.height;
+    // Either with no anchor is refused at the save (`validate_anchor_triple`).
+    pres.anchor_pos_ratio = args.anchor_pos.or(pres.anchor_pos_ratio);
+    pres.anchor_size_ratio = args.anchor_size.or(pres.anchor_size_ratio);
+    if let Some(labels) = &args.labels {
+        pres.labels = labels
+            .iter()
+            .map(|l| {
+                let (show, at) = l
+                    .rsplit_once('=')
+                    .with_context(|| format!("--labels expects SHOW=AT, got '{l}'"))?;
+                Ok(Label {
+                    show: show.into(),
+                    at: at.into(),
+                })
+            })
+            .collect::<Result<_>>()?;
     }
     if args.z_index.is_some() {
         spec.presentation.z_index = args.z_index;
@@ -637,7 +682,75 @@ pub(crate) fn add_slots(spec: &mut FieldSpec, keys: &[String], id: bool) {
             &mut spec.data_keys
         };
         list.insert(at.unwrap_or(list.len()), key.clone());
+        // A typed key's subfield repeats its slot, and is read over it.
+        if let Some(sub) = spec.subfields.remove(name) {
+            let sub = subfield(key, id, sub.value_type);
+            spec.subfields.insert(name.to_string(), sub);
+        }
     }
+}
+
+/// The subfield that gives the slot `key`, as `-k`/`-K` spells it, a type.
+fn subfield(key: &str, in_slug: bool, value_type: SubfieldType) -> SubfieldSpec {
+    let kind = parse_key_decl(key).1;
+    SubfieldSpec {
+        required: matches!(kind, KeyKind::Required),
+        default: match kind {
+            KeyKind::Default(v) if matches!(value_type, SubfieldType::String) => Some(v.into()),
+            KeyKind::Default(v) => Some(serde_json::from_str(&v).unwrap_or_else(|_| v.into())),
+            _ => None,
+        },
+        value_type,
+        in_slug,
+    }
+}
+
+/// Give each key only a subfield declares its slot, as a key's place in the
+/// order, or its declaration with its type gone, is there.
+fn slot_subfields(spec: &mut FieldSpec) {
+    for key in spec.declared_keys(None) {
+        let spelled = match key.kind {
+            KeyKind::Required => key.name.clone(),
+            KeyKind::Optional => format!("{}=", key.name),
+            KeyKind::Default(v) => format!("{}={v}", key.name),
+            KeyKind::Assign(_) => continue,
+        };
+        let listed = spec.id_keys.iter().chain(&spec.data_keys);
+        if !listed.into_iter().any(|k| parse_key_decl(k).0 == key.name) {
+            let list = if key.id {
+                &mut spec.id_keys
+            } else {
+                &mut spec.data_keys
+            };
+            list.push(spelled);
+        }
+    }
+}
+
+/// `--key-type KEY=TYPE` (da_xf1obsvv), an empty TYPE clearing it.
+fn set_key_type(spec: &mut FieldSpec, pair: &str) -> Result<()> {
+    let (name, ty) = pair
+        .split_once('=')
+        .with_context(|| format!("--key-type expects KEY=TYPE, got '{pair}'"))?;
+    slot_subfields(spec);
+    if ty.is_empty() {
+        spec.subfields.remove(name);
+        return Ok(());
+    }
+    let value_type = serde_json::from_value(ty.into()).map_err(|_| {
+        anyhow::anyhow!(
+            "--key-type {name}: no type '{ty}' (`datum help setup` lists them, under TYPES)"
+        )
+    })?;
+    let slot = |keys: &[String]| keys.iter().find(|k| parse_key_decl(k).0 == name).cloned();
+    let (key, id) = match (slot(&spec.id_keys), slot(&spec.data_keys)) {
+        (Some(key), _) => (key, true),
+        (_, Some(key)) => (key, false),
+        _ => anyhow::bail!("'{}' has no key '{name}': `-k {name}` first", spec.field),
+    };
+    spec.subfields
+        .insert(name.to_string(), subfield(&key, id, value_type));
+    Ok(())
 }
 
 /// IGNORED, TRACKED and FINISHED are statuses, not states a spec can list (da-h1l5o):
@@ -1044,6 +1157,16 @@ impl Block {
         if !position.is_empty() {
             line("position", position.join("  "));
         }
+        if let (Some(to), Some(pos), Some(size)) = (
+            &pres.relative_to,
+            pres.anchor_pos_ratio,
+            pres.anchor_size_ratio,
+        ) {
+            line("anchored", format!("to {to}  at {pos}  size {size}"));
+        }
+        if pres.anchorable {
+            line("anchorable", "yes".into());
+        }
         let hidden = hidden_from(pres.render.as_ref());
         if !hidden.is_empty() {
             line(
@@ -1133,6 +1256,17 @@ impl Block {
                 "keys",
                 format!("{}{}", keys.join(" "), listed(spec.only_listed_keys)),
             );
+        }
+        let types: Vec<String> = spec
+            .subfields
+            .iter()
+            .filter_map(|(k, s)| {
+                let ty = serde_json::to_value(&s.value_type).ok()?;
+                (ty != "any").then(|| format!("{k}={}", ty.as_str().unwrap_or_default()))
+            })
+            .collect();
+        if !types.is_empty() {
+            line("key types", types.join(" "));
         }
         if !assigned.is_empty() {
             let keys: Vec<String> = assigned.iter().map(spell).collect();
@@ -1253,7 +1387,7 @@ mod tests {
             ignore: false,
             id_keys: vec![],
             data_keys: vec![],
-            no_autoalias: false,
+            no_autoalias: None,
             y: None,
             height: None,
             z_index: None,
@@ -1296,7 +1430,7 @@ mod tests {
             ignore: false,
             id_keys: vec![],
             data_keys: vec![],
-            no_autoalias: false,
+            no_autoalias: None,
             y: None,
             height: None,
             z_index: None,
@@ -1329,7 +1463,7 @@ mod tests {
 
         set(SpecSetArgs {
             field: "sleep".into(),
-            no_autoalias: true,
+            no_autoalias: Some(true),
             ..Default::default()
         });
         assert!(db.lookup_alias("sleep").unwrap().is_none());

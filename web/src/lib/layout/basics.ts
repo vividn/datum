@@ -1,12 +1,14 @@
 // A field's basics, edited from its page's header (da_b6sqpx7k, FieldBasics.svelte), and its rename.
 //
 // vividn, 2026-12-16: «saves should happen automatically, most people these days expect their changes to
-// persist», and «nudging the y position 3 times in a row shouldn't be 3 separate entries, but rather get saved
-// when you navigate away from the page or after a timeout or something». So an edit is HELD, the latest whole
-// `setup F --from-json` replacing the one before, and written once: after QUIET of no edit, or when the view is
-// left. Held, it is in localStorage too, so a reload or a closed tab that cut the write short runs it at the
-// next load (`recover`).
+// persist», and 2026-12-22 (da_xf1obsvv): «I think it would be better to wait until leaving the page (either with back
+// or by changing tabs, or closing the app) to save». So an edit is HELD, the latest `setup F` of all that changed
+// replacing the one before, and written once, when the page is left (`saveOnLeaving`) or the app hidden or closed.
+// Held, it is in localStorage too, so a reload or a closed tab that cut the write short runs it at the next load
+// (`recover`).
 
+import { getContext, onDestroy } from 'svelte';
+import type { Readable } from 'svelte/store';
 import { stripAnsi } from '#lib/ansi.ts';
 import { renameFieldArgv } from '#lib/calls.ts';
 import { ask, choose } from '#lib/confirm.ts';
@@ -14,37 +16,33 @@ import { currentDb } from '#lib/database.ts';
 import { run } from '#lib/run.ts';
 import { press, renamed } from './engine.js';
 
-/** How long the edits go quiet before they are written. */
-export const QUIET = 3000;
 const KEY = 'datum-field-basics';
 
 /** `wrote` runs once it is written, in this load alone. */
 type Held = { db: string; argv: string[]; wrote?: () => void };
 let held: Held | null = null;
-let timer: ReturnType<typeof setTimeout> | undefined;
 
 function keep(h: Held | null): void {
 	try {
 		if (h) localStorage.setItem(KEY, JSON.stringify(h));
 		else localStorage.removeItem(KEY);
 	} catch {
-		// Refused: the write still runs when the edits go quiet or are left.
+		// Refused: the write still runs when the edits are left.
 	}
 }
 
 /** Hold `argv`, the whole of the edits so far, in place of what was held; null drops it (the edits undone by hand). */
 export function hold(argv: string[] | null, wrote?: () => void): void {
-	clearTimeout(timer);
+	// Nothing to drop: what is kept is a write under way, which `flush` clears once it is written.
+	if (!argv && !held) return;
 	held = argv && { db: currentDb(), argv, wrote };
 	// An edit since a rename: the last change is the edit's, no longer the rename's (da_oygk2b8e).
 	if (held) renamed.set(null);
 	keep(held);
-	if (held) timer = setTimeout(() => void flush(), QUIET);
 }
 
 /** Write what is held, as ONE command: what leaving does. */
 export async function flush(): Promise<void> {
-	clearTimeout(timer);
 	const h = held;
 	held = null;
 	if (!h) return;
@@ -52,6 +50,13 @@ export async function flush(): Promise<void> {
 	if (result.code === 0) h.wrote?.();
 	// Kept on a refusal too, unless it was held again meanwhile: the next load says so again rather than lose it.
 	if (result.code === 0 && !held) keep(null);
+}
+
+/** Write what is held when the component it is called in goes, or its tab is no longer the one in front. */
+export function saveOnLeaving(): void {
+	onDestroy(() => void flush());
+	const shown = getContext<Readable<boolean> | undefined>('tab-shown');
+	if (shown) onDestroy(shown.subscribe((up) => void (up || flush())));
 }
 
 /** What a load before this one held and never wrote: written now, in its own database. */
