@@ -1367,6 +1367,12 @@ describe('the three states and the full screen', () => {
 			const ways = {
 				'Close CLI': () => page.getByRole('button', { name: 'Close CLI' }).click(),
 				'a wheel up at the top': () => wheelOver(page, '.log', -120),
+				// The wheels after the one that closes it scroll nothing (da_8v3t4xq7).
+				'a wheel up that goes on as it closes': async () => {
+					const box = await page.locator('.log').boundingBox();
+					await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.7);
+					for (let i = 0; i < 6; i += 1) await page.mouse.wheel(0, -40);
+				},
 				'a swipe down from the top': async () => {
 					const box = await page.locator('.log').boundingBox();
 					await swipe(page, box.x + box.width / 2, box.y + box.height / 3, 0, 120, 6, 16);
@@ -1430,10 +1436,47 @@ describe('the three states and the full screen', () => {
 				}
 				for (const [ran, bottoms] of Object.entries(still))
 					assert.ok(
-						Math.max(...bottoms) - Math.min(...bottoms) <= 2,
+						Math.max(...bottoms) - Math.min(...bottoms) <= 0.5,
 						`${way}: the log's row ${ran} slid from ${Math.min(...bottoms)} to ${Math.max(...bottoms)} as it shrank`
 					);
 			}
+			assert.deepEqual(app.errors, []);
+		}, PHONE);
+	});
+
+	// The pane is held at its height while the log closes (BarLog.svelte), and let go where the close stops.
+	test('a close a finger stops partway leaves every row where it stood, a scrolled history too', async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			for (let i = 0; i < 12; i += 1) await app.submit(`occur field${i}`);
+			await app.idle();
+			await dragBy(page, BAR, -900);
+			await settled(page);
+			await page.waitForFunction(() => ![...document.querySelectorAll('[data-ran]')].some((el) => el.getAnimations().length));
+			// Watching before the press: a glide is over in a few frames.
+			const stopped = page.evaluate(async () => {
+				const frame = () => new Promise((done) => requestAnimationFrame(done));
+				const log = document.querySelector('.log');
+				const tall = () => log.getBoundingClientRect().height;
+				const rows = () => [...log.querySelectorAll('[data-ran]')].map((el) => el.getBoundingClientRect().bottom);
+				log.querySelector('.body').scrollTop -= 60;
+				await frame();
+				const [before, whole] = [rows(), tall()];
+				window.__watching = true;
+				for (let n = 0; n < 600 && tall() > whole * 0.8; n += 1) await frame();
+				const { left, top } = document.querySelector('.prompt-bar .section.input').getBoundingClientRect();
+				document
+					.querySelector('.prompt-bar')
+					.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, pointerId: 1, pointerType: 'touch', clientX: left + 5, clientY: top + 5 }));
+				await frame();
+				await frame();
+				return [before, rows(), tall(), whole];
+			});
+			await page.waitForFunction(() => window.__watching);
+			await page.getByRole('button', { name: 'Close CLI' }).click();
+			const [before, after, height, whole] = await stopped;
+			assert.ok(height > 100 && height < whole, `the close was not stopped partway: ${height} of ${whole}`);
+			before.forEach((bottom, i) => assert.ok(Math.abs(bottom - after[i]) <= 1, `row ${i} stood at ${bottom}, and at ${after[i]} once stopped`));
 			assert.deepEqual(app.errors, []);
 		}, PHONE);
 	});

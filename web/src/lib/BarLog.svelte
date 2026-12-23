@@ -89,15 +89,17 @@
 	$effect(() => {
 		if ($lifted && body) body.scrollTop = body.scrollHeight;
 	});
-	// Closing, the log stands on its foot as it shrinks, as it does as it
-	// grows: its edge falls over the rows, and none slides down out of it
-	// while the newest flow to the strip (da-jzvrp, #lib/log.ts's `lower`).
-	let foot: number | null = null;
+	// Closing, the log's edge falls over its rows (da-jzvrp, #lib/log.ts's
+	// `lower`): the pane keeps the height the close began at and stands on the
+	// log's foot, so no row is laid out or scrolled again as the log shrinks,
+	// which moved them up to 3 px (da_uhzzc3ch).
+	const held = $derived($lowering ? `${untrack(() => $logHeight)}px` : null);
+	// A close stopped partway leaves the rows where they stood.
 	$effect(() => {
-		void $logHeight;
-		if (!$lowering || !body) return void (foot = null);
-		foot ??= body.scrollHeight - body.clientHeight - body.scrollTop;
-		body.scrollTop = body.scrollHeight - body.clientHeight - foot;
+		const box = body;
+		if (!$lowering || !box) return;
+		const foot = box.scrollHeight - box.clientHeight - box.scrollTop;
+		return () => (box.scrollTop = box.scrollHeight - box.clientHeight - foot);
 	});
 	// A command that lands is the newest row, at the bottom: the list comes
 	// back to it, wherever the reader had scrolled.
@@ -113,7 +115,7 @@
 <!-- The touch handlers only watch a scroll for its overscroll; Escape and
      the bar's Close CLI are the keyboard's way back. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="log" class:reached={$inLog} class:full={$full} inert={!$inLog} {onwheel} {ontouchstart} {ontouchmove}>
+<div class="log" class:reached={$inLog} class:full={$full} inert={!$inLog} style:--held={held} {onwheel} {ontouchstart} {ontouchmove}>
 	{#if $armed}
 		<CliScrollback bare skip={$lifted ? 0 : skip} lines bind:body />
 	{/if}
@@ -162,6 +164,8 @@
 
 	.log :global(section.pane) {
 		flex: 1;
+		align-self: flex-end;
+		height: var(--held, 100%);
 		min-width: 0;
 	}
 </style>
