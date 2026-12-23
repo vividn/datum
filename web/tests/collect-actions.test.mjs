@@ -189,7 +189,7 @@ test('a short pane: what does not fit is under ⋯, and runs from there', async 
 	);
 });
 
-test('a read-only copy draws no write: properties and analyze alone', async () => {
+test('a read-only copy draws no write: properties and analyze alone, and get and history for an entry', async () => {
 	const native = await nativeCopy(relay);
 	try {
 		await withWallClock(
@@ -198,6 +198,7 @@ test('a read-only copy draws no write: properties and analyze alone', async () =
 				await app.solo(PAGE);
 				assert.equal((await pairWith(app, native)).verified, true);
 				await seed(app);
+				assert.equal((await app.run(['moment', 'coffee'])).code, 0);
 				const me = JSON.parse((await app.run(['sync', 'status', '--json'])).stdout).this.endpoint;
 				assert.equal((await app.run(['sync', 'chain', 'role', me, 'reader'])).code, 0);
 				await app.reload();
@@ -206,6 +207,11 @@ test('a read-only copy draws no write: properties and analyze alone', async () =
 				await openCoffee(page);
 				await until(() => drawn(page), (d) => d.length === 2);
 				assert.deepEqual(await drawn(page), ['properties', 'analyze']);
+				const [{ hid }] = JSON.parse((await app.run(['tail', 'coffee', '--json'])).stdout).rows;
+				await page.evaluate((text) => window.datum.bar.setPills([{ id: 'hid', kind: 'hid', text }]), hid);
+				const does = page.locator(`${VIEW} [data-entry-commands] button`);
+				await does.first().waitFor();
+				assert.deepEqual(await does.evaluateAll((bs) => bs.map((b) => b.dataset.command)), ['get', 'history']);
 			},
 			{ prepare: relayed(relay) }
 		);

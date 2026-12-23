@@ -606,7 +606,7 @@ describe('the swipe strip', () => {
 				const groups = () => roll.locator('.group').count();
 
 				// A tap in the reach is the output's: between its commands, not on one, whose ↶ a tap presses and whose
-				// entry a tap selects, opening the commands over the output.
+				// entry a tap selects.
 				// `step` -1 looks leftward, so a swipe left from it stays on the screen; never on Open CLI and Clear's
 				// column, at the left end and outside the reach (da_y1ey0y09).
 				const clear = (from, step = 5) =>

@@ -46,8 +46,6 @@
 		maxRows?: number;
 		/** Hold buttons that do not fill the box in its middle. */
 		center?: boolean;
-		/** The axes the bar declares its own (`data-pans`, PaneFrame.svelte): a drag along one is never a tab swipe. */
-		pans?: string;
 		/** The scroller itself, for a widget that has to put a scroll back. */
 		bar?: HTMLElement;
 		class?: string;
@@ -67,7 +65,6 @@
 		arrange = lanesOf,
 		maxRows = MAX_ROWS,
 		center = false,
-		pans,
 		bar = $bindable(),
 		class: classes = '',
 		onpointerenter,
@@ -101,7 +98,6 @@
 	class:short={center && lines < rows}
 	data-rows={rows}
 	data-axis={axis}
-	data-pans={pans}
 	{onpointerenter}
 	{onpointerleave}
 >

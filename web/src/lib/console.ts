@@ -28,7 +28,7 @@ import { tailListing, type TailColumn, type TailRow } from './tail.js';
 import * as layouts from './layout/store.js';
 import * as shell from './layout/shell.js';
 import * as mode from './layout/mode.js';
-import { commandsOpen, last, pills, removePill, setPills, type LastRun, type Pill } from './bar.js';
+import { last, pills, removePill, setPills, type LastRun, type Pill } from './bar.js';
 import { cursor, pointAt, setCursor, type Cursor } from './cursor.js';
 import { shellSplit } from './shellSplit.js';
 import { openField } from './fieldWidget.js';
@@ -118,10 +118,9 @@ export interface DatumConsole {
 	/**
 	 * The bottom bar's pills: what the time cursor will set, and a test does.
 	 * And `last`, the bar's receipt: the newest command recorded and its
-	 * result, whichever door it came in by. And `commands`, whether the command widget over the output is up, and
-	 * with `open` it put up or away: a pill added opens it, and the `❯` no longer does (da_zyy0ghv5).
+	 * result, whichever door it came in by.
 	 */
-	bar: { pills(): Pill[]; setPills(next: Pill[]): void; removePill(id: string): void; last(): LastRun | null; commands(open?: boolean): boolean };
+	bar: { pills(): Pill[]; setPills(next: Pill[]): void; removePill(id: string): void; last(): LastRun | null };
 	/**
 	 * The time cursor (da-wnt2): the instant the page is pointed at, as a
 	 * click on a day sets it. `of()` is the whole SELECTION (da-rskp) — its
@@ -185,7 +184,7 @@ export function installConsole(target: Record<string, unknown>): void {
 		history: { settled },
 		mode: { on: () => get(editing) !== null, enter: mode.enter, accept: mode.accept, discard: mode.discard },
 		sync: { states: () => get(syncStates), leads: syncLeads, offer: syncOffer, connect: syncConnect, signIn: syncSignIn, login: syncLogin, accountJoin, accountRecord: syncAccountRecord, recordSigned: readRecordSigned, act: syncAct, vault: { connect: connectDropbox } },
-		bar: { pills: () => get(pills), setPills, removePill, last: () => get(last), commands: (open) => (open === undefined || commandsOpen.set(open), get(commandsOpen)) },
+		bar: { pills: () => get(pills), setPills, removePill, last: () => get(last) },
 		cursor: { at: () => get(cursor)?.at ?? null, set: setCursor, of: () => get(cursor), point: pointAt },
 		field: openField,
 		pickField,

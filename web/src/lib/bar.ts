@@ -43,8 +43,6 @@ import { currentDb } from './database.js';
 import { infoParts, parseEcho } from './echo.js';
 import type { Word } from './tabWord.js';
 import { layout } from './layout/current.js';
-import { output } from './log.js';
-import { isSplit, type Split, type Widget } from './layout/types.js';
 import { pressWithPills } from './layout/engine.js';
 import { run, type RunResult } from './run.js';
 import { hidPill, pickOf, picked, same, type Refs } from './selection.js';
@@ -486,42 +484,10 @@ export const dropHids = (gone: string[]): void => {
 	if (pill) setHids(hidsOf(pill).filter((h) => !gone.some((g) => same(g, h))), !!pill.locked);
 };
 
-/**
- * The command widget slid up over the output section (da-xw655), opened by
- * a pill added (below); the `❯` opens the
- * output instead (da_zyy0ghv5). It closes on Escape, on a run
- * (`pressWithPills`), on a choice that fills the line (CommandPane) and
- * with the output when the `❯` shuts it (Prompt.svelte).
- */
-export const commandsOpen = writable(false);
-
 /** What the bar's undo says while a press found its command changed elsewhere (Prompt.svelte). */
 export const REFUSED_UNDO = 'cannot undo: changed elsewhere';
 /** That press, said over the bar as a notice: a title is never seen on a touch screen (da_sp2xvnjm). */
 export const undoRefused = writable(false);
-
-// A pill ADDED opens it, and the last one gone closes it (da-lnirx).
-// vividn, 2026-10-27: «pills and filters activate the command widget to
-// open, so you can easily see the available commands for a given filter
-// set», and at 17:39: «all pills and filters open it, clearing the last pill
-// closes it». Added is an id the pills did not hold: a pill rewritten in
-// place (the time cursor moved, a selection grown) is not added, and the
-// locked pills a load brings back are what the pills start as. Not where the
-// root tab in front shows a command pane of its own (da_0flbontc): it lists
-// them already. Nor while the
-// output is closed (da_u6ng35af): the palette is going (vividn, 2026-12-15),
-// and over a closed output it would cover the page's foot, collect's lanes.
-const commandPane = (c: Widget | Split | undefined): boolean =>
-	!!c && (isSplit(c) ? c.children.some((p) => commandPane(p.tabs[p.active]?.content)) : c.kind === 'command');
-let held = new Set(get(pills).map((p) => p.id));
-pills.subscribe((all) => {
-	const ids = new Set(all.map((p) => p.id));
-	const front = get(layout).root;
-	if (all.some((p) => !held.has(p.id))) {
-		if (get(output) && !commandPane(front.tabs[front.active]?.content)) commandsOpen.set(true);
-	} else if (!all.length && held.size) commandsOpen.set(false);
-	held = ids;
-});
 
 /**
  * What is typed at the command line, wherever it is drawn. THE buffer:

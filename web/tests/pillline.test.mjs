@@ -22,11 +22,10 @@ const BAR = '.prompt-bar';
 const AT = { id: 't', kind: 'time', text: '-t 14:30' };
 const EARLIER = { id: 'q', kind: 'note', text: '-q' };
 
-/** Load the pills, which open no commands over the closed output (da_u6ng35af). */
+/** Load the pills. */
 async function load(page, pills) {
 	await page.evaluate((all) => window.datum.bar.setPills(all), pills);
 	await page.locator(`${BAR} .pill`).nth(pills.length - 1).waitFor();
-	assert.equal(await page.locator('#bar-commands').count(), 0, 'the pills opened the commands');
 }
 
 /**

@@ -11,7 +11,7 @@ import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
 import { DESKTOP, along, widgetPane } from './support/layout.mjs';
-import { dragBar, unfold } from './support/bar.mjs';
+import { dragBar } from './support/bar.mjs';
 import { MOOD, seed } from './support/fields.mjs';
 import { reach } from './support/commands.mjs';
 
@@ -33,24 +33,8 @@ const LOCKED = { id: 'k', kind: 'note', text: '-c two', locked: true };
 
 /** Load the line: `text` typed, `pills` beside it. */
 async function load(page, text, pills) {
-	const pane = await page.locator('main section.pane[data-title="command"]').count();
-	// A pill opens the commands only over an open output (da_u6ng35af).
-	if (pills.length && !pane) await unfold(page);
 	await page.evaluate((all) => window.datum.bar.setPills(all), pills);
 	await page.locator(BOX).fill(text);
-	if (!pills.length) return;
-	// A pill opens no commands over the output where the tab shows its own
-	// command pane, as PAGE does (da_0flbontc), so no Escape is theirs.
-	if (pane) {
-		assert.equal(await page.evaluate(() => window.datum.bar.commands()), false);
-		return;
-	}
-	// Elsewhere it opens them (da-lnirx), and they are the first Escape's,
-	// which leaves the line as it was.
-	await page.locator('#bar-commands').waitFor();
-	await page.keyboard.press('Escape');
-	await page.locator('#bar-commands').waitFor({ state: 'detached' });
-	assert.equal(await page.locator(BOX).inputValue(), text);
 }
 
 /** What the line holds, as the reader sees it. */
@@ -172,11 +156,9 @@ describe('the ×', () => {
 			assert.equal(await page.locator(CLEAR).count(), 0, 'drawn over an empty line');
 			await load(page, 'occur', []);
 			await page.locator(CLEAR).waitFor();
-			// A pill alone with the commands down is the ❯ (da-gf5xx); up, it is the ×.
+			// A pill alone leaves the ❯ (da-gf5xx).
 			await load(page, '', [UNLOCKED]);
-			assert.equal(await page.locator(CLEAR).count(), 0, 'drawn over a pill with the commands down');
-			await page.evaluate(() => window.datum.bar.commands(true));
-			await page.locator(CLEAR).waitFor();
+			assert.equal(await page.locator(CLEAR).count(), 0, 'drawn over a pill alone');
 			await load(page, '', []);
 			await page.locator(CLEAR).waitFor({ state: 'detached' });
 		});
@@ -200,8 +182,7 @@ describe('the ×', () => {
 	test('a locked pill it cleared does not come back on a reload', async () => {
 		await withApp(async (app) => { // reloads
 			const { page } = app;
-			await load(page, '', [UNLOCKED, LOCKED]);
-			await page.evaluate(() => window.datum.bar.commands(true));
+			await load(page, 'occur', [UNLOCKED, LOCKED]);
 			await page.locator(CLEAR).click();
 			assert.deepEqual(await line(page), { text: '', pills: [] });
 			await app.reload();

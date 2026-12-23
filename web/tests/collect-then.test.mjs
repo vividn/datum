@@ -13,7 +13,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { ON_COLLECT, startApp, stopApp, withApp, todayAt } from './support/app.mjs';
-import { PHONE, pickOption } from './support/layout.mjs';
+import { PHONE, along, widgetPane } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -131,24 +131,20 @@ describe('collect at a selected time', () => {
 
 	test('2-click: a tap opens the field, and where its moment sits the ready command deletes it, moment beside it; with nothing there it logs (da-s8gr7)', async () => {
 		await withApp(async (app) => {
+			// Beside a command pane, which leads with the ready command.
+			await app.solo(JSON.stringify(along('column', widgetPane('bar', 'widgetbar', { clicks: 'two' }), widgetPane('cmd', 'command'))));
 			await seeded(app);
 			const { page } = app;
-			await pickOption(page, 'bar', 'a tap', 'opens and chooses, 2-click');
 			const coffee = page.locator(`${ROOM} [data-field="coffee"]`);
-			const lead = page.locator('.prompt-bar #bar-commands button.lead');
-			const commands = () => page.locator('.prompt-bar #bar-commands [data-command]').evaluateAll((bs) => bs.map((b) => b.dataset.command));
+			const lead = page.locator('main button.lead');
+			const commands = () => page.locator('main .bar.commands [data-command]').evaluateAll((bs) => bs.map((b) => b.dataset.command));
 			const kinds = () => page.evaluate(() => window.datum.bar.pills().map((p) => p.kind).sort());
-			const palette = async () => {
-				await page.evaluate(() => window.datum.bar.commands(true));
-				await lead.waitFor();
-			};
 
 			await point(page, todayAt(9, 30));
 			await until(() => sections(page), (s) => s.coffee === 'active');
 			await coffee.click();
 			await page.locator('.collect [data-open-field="coffee"]').waitFor();
 			assert.deepEqual(await coffees(app), [todayAt(9, 30)], 'the tap ran something');
-			await palette();
 			await until(() => lead.getAttribute('data-suggested'), (c) => c === 'delete');
 			assert.equal((await lead.textContent()).trim(), 'delete coffee');
 			assert.equal(await lead.getAttribute('data-ready'), 'true');
@@ -162,7 +158,6 @@ describe('collect at a selected time', () => {
 			await until(() => sections(page), (s) => s.coffee === 'recent');
 			await coffee.click();
 			await page.locator('.collect [data-open-field="coffee"]').waitFor();
-			await palette();
 			await until(() => lead.getAttribute('data-suggested'), (c) => c === 'moment');
 			assert.equal((await lead.textContent()).trim(), 'moment coffee');
 			await lead.click();

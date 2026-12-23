@@ -892,6 +892,87 @@ describe('collect', () => {
 			});
 		});
 
+		// vividn, 2026-12-23: «let's show some available commands in the entry view on the collect widget»,
+		// «show all six, we will revise once they are there» (da_l7mntrg4).
+		describe('its commands', () => {
+			const DOES = `${ENTRY} [data-entry-commands]`;
+			const does = (page, name) => page.locator(`${DOES} [data-command="${name}"]`);
+			const good = async (app) => JSON.parse((await app.run(['tail', 'mood', '--json'])).stdout || '{"rows":[]}').rows.filter((r) => r.state === 'good').length;
+
+			test('six stand in a row at the bottom, named; the ones the entry completes run, and a time makes retime one', async () => {
+				await selected(async (app) => {
+					const { page } = app;
+					await does(page, 'update').waitFor();
+					const row = await page.locator(`${DOES} button`).evaluateAll((bs) => bs.map((b) => [b.dataset.command, b.innerText.trim(), b.dataset.act]));
+					assert.deepEqual(row, [
+						['update', 'update', 'fill'],
+						['retime', 'retime', 'fill'],
+						['delete', 'delete', 'run'],
+						['get', 'get', 'run'],
+						['history', 'history', 'run'],
+						['revert', 'revert', 'run']
+					]);
+					const [view, last, names] = await Promise.all([
+						page.locator(ENTRY).boundingBox(),
+						page.locator(`${ENTRY} [data-card]`).last().boundingBox(),
+						page.locator(`${DOES} button`).evaluateAll((bs) => bs.map((b) => [b.getBoundingClientRect().top, b.querySelector('.name').getBoundingClientRect().bottom]))
+					]);
+					for (const [top, bottom] of names) {
+						assert.equal(top, names[0][0], 'one row');
+						assert.ok(bottom <= view.y + view.height + 0.5, `a name ends at ${bottom}, the view at ${view.y + view.height}`);
+					}
+					// Under the cards, or in a short wide pane beside them: over none either way.
+					const row0 = await page.locator(DOES).boundingBox();
+					assert.ok(last.y + last.height <= row0.y || last.x + last.width <= row0.x, `the card ${JSON.stringify(last)} is under the row ${JSON.stringify(row0)}`);
+					await tap(page, '[data-earlier="5"]');
+					await page.waitForFunction((sel) => document.querySelector(sel).dataset.act === 'run', `${DOES} [data-command="retime"]`);
+					// A time loaded for retime takes nothing from the others.
+					assert.equal(await does(page, 'delete').getAttribute('data-act'), 'run');
+				});
+			});
+
+			test('delete deletes it at once, and its undo brings it back', async () => {
+				await selected(async (app) => {
+					const { page } = app;
+					await does(page, 'delete').click();
+					await page.locator(ENTRY).waitFor({ state: 'detached' });
+					await until(() => good(app), (n) => n === 0);
+					const input = page.locator('.prompt-bar input');
+					await input.fill('undo');
+					await input.press('Enter');
+					await until(() => good(app), (n) => n === 1);
+					assert.deepEqual(app.errors, []);
+				});
+			});
+
+			test('retime waits for a time on the line, and tapped again with one it runs and takes its word back', async () => {
+				await selected(async (app, hid) => {
+					const { page } = app;
+					const line = () => page.locator('.prompt-bar input').inputValue();
+					await does(page, 'retime').click();
+					await until(line, (l) => l === 'retime ');
+					await tap(page, '[data-earlier="5"]');
+					await page.waitForFunction((sel) => document.querySelector(sel).dataset.act === 'run', `${DOES} [data-command="retime"]`);
+					const seen = await app.spyOnRunner();
+					await does(page, 'retime').click();
+					await page.waitForFunction(() => window.__datumSeen.some((a) => a[0] === 'retime' && !a.includes('--dry-run')));
+					assert.deepEqual((await seen()).find((a) => a[0] === 'retime' && !a.includes('--dry-run')), ['retime', hid, '-r', '-q']);
+					assert.equal(await line(), '');
+				});
+			});
+
+			test('update writes the entry into the line and runs nothing', async () => {
+				await selected(async (app, hid) => {
+					const { page } = app;
+					const seen = await app.spyOnRunner();
+					await does(page, 'update').click();
+					await page.waitForFunction((want) => document.querySelector('.prompt-bar input').value === want, `update ${hid} `);
+					await app.idle();
+					assert.equal((await seen()).filter((a) => a[0] === 'update' && !a.includes('--dry-run')).length, 0);
+				});
+			});
+		});
+
 		test('its field and time take the keyboard, with a visible ring', async () => {
 			await selected(async ({ page }) => {
 				await page.locator(`${ENTRY} [data-back] button`).focus();

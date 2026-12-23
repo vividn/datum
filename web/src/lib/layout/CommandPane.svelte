@@ -44,8 +44,7 @@
 
 	/**
 	 * One `redo --dry-run` for every pane asking the same at the same epoch:
-	 * the bar's palette and every command pane a layout holds, each root tab
-	 * kept mounted behind the one in front (TabBody.svelte), would otherwise
+	 * every command pane a layout holds, each root tab kept mounted behind the one in front (TabBody.svelte), would otherwise
 	 * each ask on a write (da-h3jcu).
 	 */
 	let latest: { key: string; answer: Promise<boolean> } | null = null;
@@ -59,7 +58,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import CommandsWidget from '#lib/CommandsWidget.svelte';
-	import { clearUnlockedPills, commandsOpen, dropHids, fixed, pills, prefill, text, unfixed, type Pill } from '#lib/bar.ts';
+	import { clearUnlockedPills, dropHids, fixed, pills, prefill, text, unfixed, type Pill } from '#lib/bar.ts';
 	import { argumentsOf, opensField, withFlag, type Suggestion } from '#lib/commands.ts';
 	import { openField } from '#lib/fieldWidget.ts';
 	import { redoArgv } from '#lib/calls.ts';
@@ -69,13 +68,10 @@
 	let {
 		epoch = 0,
 		/** This widget's session key, which its bar keeps what it shows under (da-ria1a). */
-		key = '',
-		/** The ❯'s palette over the bar's output: one row of larger circles, scrolled sideways (da-qzzox). */
-		palette = false
+		key = ''
 	}: {
 		epoch?: number;
 		key?: string;
-		palette?: boolean;
 	} = $props();
 
 	let redoable = $state(false);
@@ -115,16 +111,12 @@
 	 * it. Done, the field's pill goes, closing its screen; the time stays.
 	 */
 	async function deleteHere(argv: string[]): Promise<void> {
-		commandsOpen.set(false);
 		if ((await press(argv)).code !== 0) return;
 		dropHids(argv.slice(1));
 		clearUnlockedPills(argumentsOf($pills).filter((p) => p.kind === 'field'));
 	}
 
 	function fill({ name, line, keyboard, spend, held }: { name: string; line: string; keyboard: boolean; spend?: Pill[]; held?: boolean }): void {
-		// A choice closes the widget over the output, as a run does (da-xw655);
-		// a hold stays, for the flags it opens.
-		if (!held) commandsOpen.set(false);
 		const field = argumentsOf($pills).find((p) => p.kind === 'field');
 		if (!held && opensField(name)) {
 			// The pill stays: it is the page the fields widget opens (da_69ufnlrt).
@@ -140,7 +132,6 @@
 <div class="body">
 	<CommandsWidget
 		disabled={!$ready}
-		{palette}
 		grammar={$grammar}
 		pills={$pills}
 		fields={buttons}

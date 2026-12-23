@@ -13,7 +13,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { ON_COLLECT, seedLines, sharedApp, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, along, pickOption, widgetPane } from './support/layout.mjs';
+import { DESKTOP, along, pickOption, widgetPane, rested } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -130,12 +130,7 @@ test("another field's pill, or none, takes a state pill left on the bar, and the
 	});
 });
 
-/**
- * The command pane is the palette the `❯` slides up over the output, and no
- * first-visit tab holds one of its own (da-jvwr8), vividn, 2026-11-04: «The
- * command pallete comes out from the >, so a separate widget is redundant».
- * The ready command leads the palette as it leads any command pane.
- */
+/** No first-visit tab holds a command pane (da-jvwr8), nor does the bar draw one (da_l7mntrg4). */
 // By name: the indices moved once a tab was added before them, and `collect` was setup's.
 const TABS = Object.fromEntries(ON_COLLECT.names.map((name, i) => [name, i]));
 const PHONE = { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true } };
@@ -144,7 +139,7 @@ for (const [device, options] of [
 	['a desktop', { ...DESKTOP, desk: null }],
 	['a phone', PHONE]
 ]) {
-	test(`on ${device}, no first-visit tab holds a command pane, and the ❯'s leads with the ready command`, async () => {
+	test(`on ${device}, no first-visit tab holds a command pane, and a field pill opens none`, async () => {
 		await withApp(
 			async (app) => {
 				const { page } = app;
@@ -159,13 +154,8 @@ for (const [device, options] of [
 				assert.equal((await app.runLine(SEED[0])).code, 0);
 				await app.reload();
 				await load(page, [field('coffee')]);
-				// The pill opens no palette over the closed output (da_u6ng35af), and the `❯` opens the output (da_zyy0ghv5).
-				await page.evaluate(() => window.datum.bar.commands(true));
-				const palette = page.locator('.prompt-bar #bar-commands button.lead');
-				await page.waitForFunction(() => document.querySelector('.prompt-bar #bar-commands button.lead')?.dataset.ready === 'true');
-				assert.equal((await palette.textContent()).trim(), 'moment coffee');
-				await palette.click();
-				await until(() => entries(app), (e) => e.includes('coffee'));
+				await rested(page, page.locator('.prompt-bar'));
+				assert.equal(await page.locator('.prompt-bar [data-command]').count(), 0);
 				assert.deepEqual(app.errors, []);
 			},
 			{ ...options, home: ON_COLLECT }

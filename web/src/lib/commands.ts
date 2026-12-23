@@ -139,6 +139,9 @@ export const COMMANDS: CommandButton[] = [
 	...new Set([UNDO, HELP, ...MENUS.write, ...MENUS.fields, ...MENUS.read, ...KIT_DB, ...MENUS.sync, ...MENUS.settings])
 ];
 
+/** What Collect offers for the entries selected, a row under their cards (da_l7mntrg4). */
+export const ENTRY_COMMANDS = ['update', 'retime', 'delete', 'get', 'history', 'revert'].map((name) => COMMANDS.find((c) => c.name === name)!);
+
 /**
  * The mark in a command's circle (da-y6jfb, da-fg4w4), vividn, 2026-11-03:
  * «make the command buttons circular with an icon in the circle and the
@@ -882,8 +885,7 @@ export function lanesOf<T>(items: T[], rows: number): T[][] {
 
 /**
  * The axis a bar is reached along: `x`, rows reached left and right, is
- * every bar today, the ❯'s commands over the bottom bar's output among them
- * (da-qzzox); `y`, columns reached up and down, is what a pivoted
+ * every bar today; `y`, columns reached up and down, is what a pivoted
  * dayview/nowview will want of the collect widget (da-a6guc).
  */
 export type Axis = 'x' | 'y';

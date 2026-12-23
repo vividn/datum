@@ -800,7 +800,7 @@ describe('a field opened in collect', () => {
 		const writes = (seen) => seen().then((all) => all.filter((a) => ['change', 'mood', 'good', 'bad', 'meh'].includes(a[0]) && !a.includes('--dry-run')));
 		const lastState = async (app) => JSON.parse((await app.run(['tail', 'mood', '-n', '1', '--json'])).stdout).rows[0]?.state;
 
-		test('a hold then two taps logs the three-state array from the bar, and nothing before', async () => {
+		test('a hold then two taps logs the three-state array from its actions, and nothing before', async () => {
 			await opening(MOOD, 'mood', async (app, button) => {
 				const { page } = app;
 				await button.click();
@@ -815,10 +815,7 @@ describe('a field opened in collect', () => {
 				assert.equal(await STATE(page, 'bad').getAttribute('data-act'), 'arm', 'a tap while gathering still says it runs');
 				await app.idle();
 				assert.deepEqual(await writes(seen), [], 'a tap while gathering logged');
-				await page.evaluate(() => window.datum.bar.commands(true));
-				const lead = page.locator('.prompt-bar #bar-commands button.lead');
-				await until(() => lead.getAttribute('data-ready'), (r) => r === 'true');
-				await lead.click();
+				await page.locator('.collect [data-action="change"]').click();
 				await until(() => lastState(app), (s) => JSON.stringify(s) === '["good","bad","meh"]');
 				assert.deepEqual((await writes(seen)).length, 1);
 				await page.locator(OPEN).waitFor({ state: 'detached' });

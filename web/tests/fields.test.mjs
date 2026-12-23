@@ -455,7 +455,7 @@ describe('in the app', () => {
 			await type(page, 'ignore run');
 			await page.waitForFunction(() => !document.querySelector('.bar [data-field="run"]'));
 			// Which fields are buttons: the order is the test above's.
-			// The collect widget's bar, not the ❯'s palette, which a setup sheet opens and may still be sliding away (da-njt0f).
+			// The collect widget's bar, not a commands widget's.
 			const drawn = async () => (await listed(page.locator('.bar:not(.commands)'), '[data-field]')).map((el) => `${el.tag}:${el.field}`).sort();
 			assert.deepEqual(await drawn(), ['BUTTON:tea', 'BUTTON:walk']);
 

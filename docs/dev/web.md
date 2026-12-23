@@ -98,14 +98,8 @@ laid out the same way.
   (`#lib/tabWord.ts`, da_u6ng35af), «recent» with none, each action in the color the CLI paints the
   tag (`Outcome::hex`, carried as `action_color` on `--show json`), fading, or
   a `FAILED` or a red `ERROR!` that opens the output on a tap. The `❯` is a button that opens the output
-  section and shuts it, turning a quarter and filling as far as it is open (da_zyy0ghv5, da_qtkrvhn2). A pill added while the
-  output is open slides the command widget (`commandsOpen` in `#lib/bar.ts`,
-  da-xw655) up over the output section at its height, its buttons larger
-  circles in one row scrolled sideways (da-qzzox), a swipe or a wheel on them
-  theirs and never the bar's (`data-own-gestures` in `#lib/grip.ts`,
-  da-m9zo7) nor a tab's (`data-pans="x"`); Escape,
-  a run (`pressWithPills`, its answer in the tab), a choice that
-  fills the line or the `❯` shutting the output takes it away. OVER the bar is the history, oldest first and the
+  section and shuts it, turning a quarter and filling as far as it is open (da_zyy0ghv5, da_qtkrvhn2). No command widget opens over it (da_l7mntrg4):
+  the commands for the entries selected are a row under their cards in Collect (`ENTRY_COMMANDS`, `#lib/commands.ts`). OVER the bar is the history, oldest first and the
   newest nearest the input (`#lib/BarLog.svelte`), its rows scrolling as
   a terminal's do. The CLI widget (`cli`; the `repl` kind until da-mwp4m,
   which a stored layout still opens as it) is that history as a pane, and
@@ -445,11 +439,11 @@ laid out the same way.
   the page's keys alone through `changeArgv`, so the key needs its flag, and a way to clear it, too.
 - A widget's commands for what is selected draw no write action while `readOnly` (`#lib/readonly.ts`, this
   copy a sync reader) is not known `false`: not disabled, absent (vividn, 2026-12-15). One store, read once a database.
-- On a fine pointer, a printable key typed outside a text entry, a dialog, the commands and modify mode focuses the input
+- On a fine pointer, a printable key typed outside a text entry, a dialog and modify mode focuses the input
   bar in the window's capture phase (`typeToBar`, PromptBar.svelte, da_sq96wcz1), so the key lands there: a one-key
   shortcut elsewhere never sees it, and needs a text entry, a dialog or an exception there.
 - A command button is one look: `button.command.round` in `app.css` with `CommandsWidget.svelte`'s exported `face`
-  snippet, the commands widget's and Collect's field actions alike (da_gmuc22iu); a new one uses both.
+  snippet, the commands widget's and Collect's field actions and entry commands alike (da_gmuc22iu); a new one uses both.
 - Undo's mark is `UndoIcon.svelte` (its drawing in `undoIcon.ts`) wherever undo is drawn, `redo` mirrored, never a `↶` glyph; a press on a command's
   undo goes through `stepButton` (`layout/engine.ts`), so its box and the bar's undo are busy or refused together (da_l19cs81q).
 - WebKit takes an SVG text's `transform-box: fill-box` to start at 0,0, not where the text stands: scale a text about its own

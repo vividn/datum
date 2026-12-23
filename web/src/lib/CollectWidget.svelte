@@ -195,13 +195,13 @@
 	import { knowReadOnly, readOnly } from './readonly.js';
 	import { openPlace } from './layout/shell.js';
 	import { holds } from './hold.js';
-	import { FIELD_ID, fieldPill, focusLine, lengthAsked, pills, prefill, refs, selected, setFieldPill, text, type Pill } from './bar.js';
+	import { clearUnlockedPills, FIELD_ID, fieldPill, focusLine, lengthAsked, pills, prefill, refs, selected, setFieldPill, text, type Pill } from './bar.js';
 	import { onAnyChange } from './changes.js';
 	import { currentDb } from './database.js';
 	import { run } from './run.js';
 	import { entryArgv, statesArgv } from './calls.js';
 	import { cursor, pointAt, pointed, type Cursor } from './cursor.js';
-	import { grammar } from '#lib/layout/engine.ts';
+	import { grammar, pressWithPills } from '#lib/layout/engine.ts';
 	import { previewOf } from './preview.js';
 	import { labelOf, withPills } from './selection.js';
 	import { shellJoin } from './shellSplit.js';
@@ -212,6 +212,11 @@
 		pressKind,
 		typesKeys,
 		pendingPress,
+		ENTRY_COMMANDS,
+		fires,
+		fits,
+		MENUS,
+		type CommandButton,
 		type PressKind,
 		type LogCommand,
 		ICONS
@@ -758,7 +763,7 @@
 	// whatever surface it was tapped on (da-g5y5o), or selected after the field
 	// pill was set (`entryLater`):
 	// its field and time, then its data; `−A` adds every other column, as
-	// `get -A` prints them. Its actions are the command pane's (da-fg4w4).
+	// `get -A` prints them. Its commands are a row under the cards (`command`).
 
 	/**
 	 * The entries shown: every one the hid pill selects, oldest first
@@ -851,6 +856,22 @@
 	/** Back from an entry: its pill goes. */
 	function unselect() {
 		pills.update((all) => all.filter((p) => p.kind !== 'hid'));
+	}
+	/** The pills an entry's command would take: a time chosen goes with `retime` and stays loaded for the others. */
+	const takenBy = (name: string) => $pills.filter((p) => fits($grammar?.get(name), p));
+	/**
+	 * An entry's command tapped (da_l7mntrg4): it runs at once where the pills complete it (`fires`), else
+	 * fills the line, the entry written into it where words are typed next (`update`).
+	 */
+	function command({ name, next }: CommandButton) {
+		if (fires($grammar?.get(name), takenBy(name))) {
+			// A first tap, before its time was chosen, left the `retime ` this one runs.
+			if ($text === `${name} `) $text = '';
+			return void pressWithPills([name]);
+		}
+		const { argv, used } = withPills($grammar, [name], next === 'type' ? $pills.filter((p) => p.kind === 'hid') : []);
+		clearUnlockedPills(used);
+		prefill.set({ line: `${shellJoin(argv)} `, keyboard: next === 'type' });
 	}
 	/** The entry's field tapped: its pill in the entry's place, which opens the field (below). */
 	function toField(field: string, color?: string) {
@@ -1657,6 +1678,22 @@
 					</dl>
 				</div>
 			{/each}
+			<!-- Their commands (da_l7mntrg4), at the bottom; a read-only copy's are the ones that write nothing. -->
+			<div class="does" data-entry-commands>
+				{#each ENTRY_COMMANDS.filter((c) => $readOnly === false || !MENUS.write.includes(c)) as c (c.name)}
+					{@const icon = ICONS[c.name]}
+					{@const runs = fires($grammar?.get(c.name), takenBy(c.name))}
+					<button
+						class="command round"
+						use:act={runs ? 'run' : 'fill'}
+						data-command={c.name}
+						data-glyph={icon.length === 1 ? icon : undefined}
+						disabled={disabled || !takenBy(c.name).some((p) => p.kind === 'hid')}
+						title={runs ? `run ${c.name}` : `${c.name} …`}
+						onclick={() => command(c)}>{@render face(icon, c.label)}</button
+					>
+				{/each}
+			</div>
 		</div>
 	{:else if picking || clustered.length}
 		{@const here = picking}
@@ -2191,8 +2228,27 @@
 		margin-top: auto;
 	}
 
-	.entry .card:last-child {
-		margin-bottom: auto;
+	/* The entries' commands (da_l7mntrg4): at the bottom, after the last card where they scroll. */
+	.does {
+		flex: none;
+		display: flex;
+		justify-content: center;
+		gap: 0.6rem;
+		margin-top: auto;
+		padding-top: 0.3rem;
+	}
+
+	/* A pane too short to show them under a card but wide, a desktop's: in the corner, clear of the cards in the middle. */
+	@container collect (max-height: 140px) and (min-width: 700px) {
+		.does {
+			position: sticky;
+			bottom: 0;
+			align-self: flex-end;
+		}
+
+		.entry .card {
+			max-width: calc(100% - 36rem);
+		}
 	}
 
 	.card .title {

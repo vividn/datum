@@ -193,12 +193,6 @@ async function reset(app, line, layout = false) {
 	// root bar's (?), which is the one a page without the commands pane has
 	// (collect, da-mwp4m).
 	if ((await page.locator('.command.help.armed, .top-bar .help.armed').count()) > 0) await page.keyboard.press('Escape');
-	// The `❯` leaves the commands over the output (da-xw655), the top layer,
-	// which Escape takes before the history under it.
-	if ((await page.locator('#bar-commands').count()) > 0) {
-		await page.keyboard.press('Escape');
-		await page.locator('#bar-commands').waitFor({ state: 'detached' });
-	}
 	// The brand's ▴ leaves the databases in the tabs' places (da_mrpfl0fl): a second press puts the tabs back.
 	if ((await page.locator('#db-picker').count()) > 0) {
 		await page.locator('button.brand[aria-expanded="true"]').first().click();

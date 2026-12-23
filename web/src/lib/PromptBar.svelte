@@ -84,13 +84,6 @@
 	now it opens the vestigial of the command palette, but that is rather
 	confusing now. Let's instead have it open/close the output bar».
 
-	THE COMMANDS OVER THE OUTPUT (da-xw655): a pill added while the output is
-	open slides the command widget (CommandPane)
-	up over the output section, at the output's own height, over whatever
-	the bar shows there — the row, nothing, or the foot of the full log. It
-	slides away on Escape, on a run (`pressWithPills`), whose answer the tab
-	says, on a choice that fills the line, and with the output the `❯` shuts.
-
 	Everything the bar already did it still does: the pills, the ghost and
 	`spent` are the PROMPT's (Prompt.svelte, one buffer shared with every
 	input widget); `prefill` is taken here because the bar is the one view
@@ -100,13 +93,10 @@
 -->
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
-	import { cubicOut } from 'svelte/easing';
 	import { on } from 'svelte/events';
 	import CliEntry from '#lib/CliEntry.svelte';
 	import { clearScrollback, cli, stepped, type Command } from '#lib/cliStore.ts';
-	import { ACTION_MS, ERROR_MS, REFUSED_UNDO, commandsOpen, focusLine, marks, peel, pills, prefill, text, undoRefused } from '#lib/bar.ts';
-	import CommandPane from '#lib/layout/CommandPane.svelte';
-	import { epoch } from '#lib/layout/engine.ts';
+	import { ACTION_MS, ERROR_MS, REFUSED_UNDO, focusLine, marks, peel, pills, prefill, text, undoRefused } from '#lib/bar.ts';
 	import { progress } from '#lib/dbio.ts';
 	import { closeLog, inLog, lifted, lowering, openLog, openOutput, output, outputless, raise, shown, shut } from '#lib/log.ts';
 	import { editing, layout } from '#lib/layout/current.ts';
@@ -318,54 +308,17 @@
 	 * and the peel takes only the line the key was pressed on, never one
 	 * written since.
 	 */
-	/** No slide for a reader who asked for no motion. */
-	const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-	/**
-	 * The command widget slid up from behind the input, and back. `fly` reads
-	 * the node's computed style as it starts, a forced layout in the flush of
-	 * the tap that moved it (da-rh5oa); this reads nothing.
-	 */
-	const rise = (_: Element) => ({ duration: still() ? 0 : 160, easing: cubicOut, css: (_t: number, u: number) => `transform: translateY(${u * 100}%)` });
-	/**
-	 * A plain mouse's wheel turns the commands' one row sideways, as a
-	 * trackpad's swipe does, so the end of a long list is in reach (da-l4cjg);
-	 * a row that fits is left alone. DayStrip.svelte's pan reads it the same way.
-	 */
-	function sideways(event: WheelEvent): void {
-		const row = (event.currentTarget as HTMLElement).querySelector<HTMLElement>('.bar.commands');
-		if (!row || Math.abs(event.deltaY) <= Math.abs(event.deltaX) || row.scrollWidth <= row.clientWidth) return;
-		event.preventDefault();
-		row.scrollLeft += event.deltaY;
-	}
-	/**
-	 * Whether the command widget is drawn: `commandsOpen`, after the paint of
-	 * the frame it moved in. A field pill opens it and its last pill closes it
-	 * (da-lnirx), so it would mount and slide in the same frame as the tap
-	 * on a field that draws its view, and its `redo --dry-run` go ahead of
-	 * that view's own commands (da-rh5oa).
-	 */
-	let commandsShown = $state(false);
-	$effect(() => {
-		const open = $commandsOpen;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const frame = requestAnimationFrame(() => (timer = setTimeout(() => (commandsShown = open))));
-		return () => {
-			cancelAnimationFrame(frame);
-			clearTimeout(timer);
-		};
-	});
-
 	/**
 	 * TYPE ANYWHERE (da_sq96wcz1). vividn, 2026-12-20: «on desktop, if I start typing and I'm not in some other text
 	 * entry field, the text and focus should go to the input bar». A printable key outside a text entry moves the
 	 * focus in the capture phase, so the browser's own insertion lands in the box and the first key is kept. Space
-	 * presses a focused control, so only one typed on nothing moves; a dialog, the commands or modify mode keep it.
+	 * presses a focused control, so only one typed on nothing moves; a dialog or modify mode keeps it.
 	 */
 	const fine = new MediaQuery('(pointer: fine)', false);
 	function typeToBar(event: KeyboardEvent): void {
 		const at = event.target as HTMLElement;
 		const box = field.querySelector('input');
-		if (!fine.current || $editing || $commandsOpen || event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;
+		if (!fine.current || $editing || event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;
 		if (event.isComposing || event.defaultPrevented || !box || box.closest('[inert]') || !box.checkVisibility()) return;
 		if (at.isContentEditable || at.closest('input, textarea, select, dialog') || document.querySelector('dialog:modal')) return;
 		if (event.key === ' ' && at !== document.body) return;
@@ -384,14 +337,6 @@
 			return;
 		}
 		if (event.key !== 'Escape' || event.defaultPrevented) return;
-		// The commands are on top, so they go first — after the dispatch,
-		// since their own subcommands and flags (CommandsWidget) take the
-		// key before them and mounted after this listener.
-		if ($commandsOpen) {
-			if (!document.querySelector('dialog:modal'))
-				setTimeout(() => event.defaultPrevented || commandsOpen.set(false));
-			return;
-		}
 		if ($inLog) {
 			closeLog();
 			event.preventDefault();
@@ -649,20 +594,6 @@
 					><rect bind:this={outline} width="100%" height="100%" rx="3" pathLength="1" /></svg
 				></button
 			>
-		</div>
-	{/if}
-	{#if commandsShown}
-		<!-- Clipped at the input's top, so it slides out from behind it. Its
-		     buttons stand in one row scrolled sideways (da-qzzox), and a swipe
-		     or a wheel on them is theirs: the bar's grip leaves it alone (da-m9zo7). -->
-		<div class="commands-over" data-own-gestures onwheel={sideways}>
-			<div
-				id="bar-commands"
-				class="commands"
-				transition:rise
-			>
-				<CommandPane epoch={$epoch} key="bar:commands" palette />
-			</div>
 		</div>
 	{/if}
 	<!-- THE TAB (da-d4tqt, da-k5kwu, da-sz4f6): a press opens the output or
@@ -1326,30 +1257,6 @@
 	.reopen:hover,
 	.reopen:focus-visible {
 		color: var(--accent-bright);
-	}
-
-	.commands-over {
-		position: absolute;
-		left: 0;
-		right: 0;
-		bottom: var(--input-height);
-		z-index: 22;
-		height: var(--output-height);
-		overflow: hidden;
-	}
-
-	.commands {
-		display: flex;
-		height: 100%;
-		background: var(--ground);
-		border-top: 1px solid var(--accent);
-		border-bottom: 1px solid var(--tint);
-	}
-
-	/* A scroll that reaches the end of the buttons stops there, and never
-	   goes on to the page. */
-	.commands :global(.bar) {
-		overscroll-behavior: contain;
 	}
 
 	/* Shown, then gone at the same moment, for a reader who asked for no

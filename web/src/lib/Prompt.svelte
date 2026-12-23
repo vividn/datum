@@ -109,8 +109,8 @@
 	Similarly when you start typing text into the input bar without the
 	command window open, the > should unfold into an x (horizontally this
 	time and keeping its dark background) … Then we can remove the clearing
-	x on the right side». So: the commands up, any text or pill; the
-	commands down, text (a pill alone leaves the ❯). The
+	x on the right side». So text makes it the ×, and a pill
+	alone leaves the ❯. The
 	chevron is the ×'s two strokes drawn to their middles, so the strokes
 	grow on through it — rightward, or up once the button has turned.
 -->
@@ -122,7 +122,6 @@
 		bubbled,
 		CLOCK_ID,
 		clearLine,
-		commandsOpen,
 		fixed,
 		ghost,
 		joinAt,
@@ -183,7 +182,7 @@
 		undoRefused.set(!!refused);
 		return () => undoRefused.set(false);
 	});
-	const undoing = $derived(!widget && !$text && !$pills.length && $output && !$commandsOpen && (live || (!!newest && refused === newest)));
+	const undoing = $derived(!widget && !$text && !$pills.length && $output && (live || (!!newest && refused === newest)));
 
 	async function undo(): Promise<void> {
 		const entry = newest;
@@ -192,8 +191,8 @@
 		setTimeout(() => refused === entry && (refused = null), 3000);
 	}
 
-	/** The ❯ is the × (da-gf5xx): the commands up, any input; down, text. */
-	const clears = $derived(!widget && ($commandsOpen ? !!$text || $pills.length > 0 : !!$text));
+	/** The ❯ is the × (da-gf5xx) while there is text; a pill alone leaves it. */
+	const clears = $derived(!widget && !!$text);
 
 	/** The air between what is typed and the first pill. */
 	const GAP = 10;
@@ -599,7 +598,7 @@
 		<span class="prompt">❯</span>
 	{:else}
 		<!-- Not the box's: a press here never takes the caret, so a phone's
-		     keyboard stays down while the commands are up. As the ×, its
+		     keyboard stays down. As the ×, its
 		     mousedown's default is the focus moving, so preventing it leaves
 		     the focus — and a phone's keyboard, open or shut — where it was. -->
 		<button
@@ -616,7 +615,7 @@
 			aria-expanded={$output}
 			aria-controls="bar-output"
 			onmousedown={(event) => clears && event.preventDefault()}
-			onclick={() => (clears ? clearLine() : $output ? (commandsOpen.set(false), shut()) : raise())}
+			onclick={() => (clears ? clearLine() : $output ? shut() : raise())}
 			><svg viewBox="0 0 16 16" aria-hidden="true"><g><path d="M4 4 12 12" /><path d="M4 12 12 4" /></g></svg></button
 		>
 	{/if}
@@ -825,7 +824,7 @@
 	/* The ×'s two strokes, each dashed to its first half: the chevron,
 	   moved over to the middle. As the × they run their whole length — on
 	   from the chevron's point, rightward, or up once the button has turned —
-	   and, the commands up, only once the turn is done. 11.32 is a stroke's
+	   and, the output open, only once the turn is done. 11.32 is a stroke's
 	   length, 8√2. */
 	button.prompt svg {
 		width: 1rem;

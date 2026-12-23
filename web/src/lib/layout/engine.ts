@@ -16,7 +16,7 @@
 
 import { tick } from 'svelte';
 import { get, writable } from 'svelte/store';
-import { clearUnlockedPills, commandsOpen, dropHids, fieldPill, focusLine, pills, setFieldPill, showGhost, text, type Pill } from '#lib/bar.ts';
+import { clearUnlockedPills, dropHids, fieldPill, focusLine, pills, setFieldPill, showGhost, text, type Pill } from '#lib/bar.ts';
 import { grammarOf, pillWord, type Grammar, type GrammarEntry } from '#lib/commands.ts';
 import { withPills } from '#lib/selection.ts';
 import { shellJoin, shellSplit } from '#lib/shellSplit.ts';
@@ -677,9 +677,6 @@ async function ours(entry: Command, hids: string[]): Promise<boolean> {
  * the cli»).
  */
 export const pressWithPills = async (argv: string[], line?: string, inline: Pill[] = [], short = false): Promise<RunResult> => {
-	// A run closes the command widget; the output's tab says what it did, and the output pops
-	// over the page only when asked (da_u6ng35af), where it opened to show it (da-xw655).
-	commandsOpen.set(false);
 	// Pressed while datum boots (da-ch6oc), a press with pills waits for the
 	// grammar that places them; on the clock it was pressed at, either way.
 	const env = gesture();

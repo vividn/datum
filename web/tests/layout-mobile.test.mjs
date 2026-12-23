@@ -336,9 +336,8 @@ describe('a fresh phone', () => {
 	}
 
 	// A field tapped opens in collect (da-w6437) in 2-click mode (one click
-	// logs a moment at once, da-gra0z), its pill on the bar, and a pill opens
-	// the commands over the output (da-lnirx): `moment` there is the log. The
-	// bar is where `undo` is typed.
+	// logs a moment at once, da-gra0z), its pill on the bar, and
+	// `moment` among its actions is the log. The bar is where `undo` is typed.
 	test('a field tapped then `moment` logs an entry, tail shows it, and `undo` at the bar takes it back', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
@@ -346,9 +345,7 @@ describe('a fresh phone', () => {
 			await pickOption(page, 'bar', 'a tap', 'opens and chooses, 2-click');
 			await app.reload();
 			await fieldsBar(page).locator('[data-field="coffee"]').click();
-			// Its pill opens no palette over the closed output (da_u6ng35af), and the `❯` opens the output (da_zyy0ghv5).
-			await page.evaluate(() => window.datum.bar.commands(true));
-			await page.locator('#bar-commands [data-command="moment"]').click();
+			await page.locator('.collect [data-action="moment"]').click();
 			await until(() => app.entries(5), (es) => es.some((e) => e.field === 'coffee'));
 			await app.idle();
 			await page.waitForFunction(() =>
