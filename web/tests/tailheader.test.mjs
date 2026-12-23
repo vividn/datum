@@ -56,3 +56,26 @@ test('390x844: the tail header stands clear of the maximize badge, at rest and s
 		{ viewport: { width: 390, height: 844 }, home: ON_COLLECT }
 	);
 });
+
+test('360x640: rows that fit stand whole under the tail header, and the body does not scroll', async () => {
+	await withApp(
+		async (app) => {
+			await log(app, 'moment f0,f1,f2 -y -t 11:00');
+			const rest = await until(
+				() =>
+					app.page.evaluate(() => {
+						const body = document.querySelector('section.pane[data-title="tail"] .body:not(.behind .body)');
+						const rows = [...(body?.querySelectorAll('tbody:not([aria-busy="true"]) tr') ?? [])].map((tr) => tr.getBoundingClientRect().top);
+						const tools = body?.querySelector('.column')?.getBoundingClientRect().bottom;
+						return rows.length && { rows, tools, end: body.getBoundingClientRect().bottom, head: body.querySelector('thead').getBoundingClientRect().bottom, over: body.scrollHeight - body.clientHeight };
+					}),
+				// The buttons fill the body: its height has reached them.
+				(r) => r && r.rows.length === 3 && Math.abs(r.end - r.tools) < 2,
+				30000
+			);
+			assert.equal(rest.over, 0, `the body scrolls: ${JSON.stringify(rest)}`);
+			assert.ok(rest.rows.every((top) => top >= rest.head - 0.5), `a row is under the header: ${JSON.stringify(rest)}`);
+		},
+		{ viewport: { width: 360, height: 640 }, home: ON_COLLECT }
+	);
+});

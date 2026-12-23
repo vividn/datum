@@ -1714,6 +1714,8 @@
 		width: var(--tools);
 		/* No floor: four of one would outgrow a short body and scroll it past its rows (da_x3z7ji82). */
 		min-height: 0;
+		/* Nor may a word taller than its button scroll it: the first row went under the header at 360x640 (da_p13zqo43). */
+		overflow: clip;
 		padding: 2px;
 		display: grid;
 		place-items: center;
@@ -1748,6 +1750,7 @@
 	}
 
 	.tool.more {
+		align-content: center;
 		font-size: min(1.5rem, var(--tools) * 0.6);
 	}
 
