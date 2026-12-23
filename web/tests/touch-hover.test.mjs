@@ -27,7 +27,7 @@ test('a tab touched and slid off, at once or after a hold, looks as it did untou
 	withApp(
 		async ({ page }) => {
 			await page.locator('nav.root-bar[aria-busy="false"]').waitFor();
-			const tab = page.locator('nav.root-bar .tab:not([aria-selected="true"]):not(.empty)').first();
+			const tab = page.locator('nav.root-bar .tab:not([aria-selected="true"]):not(.plus)').first();
 			const untouched = await left(tab);
 			const box = await tab.boundingBox();
 			const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];

@@ -12,14 +12,14 @@ import { until } from './support/until.mjs';
 before(startApp);
 after(stopApp);
 
-/** The bar's places in the order drawn, each its word (an empty place «Choose»). */
+/** The bar's places in the order drawn, each its word (the «+» has none). */
 const bar = (page) =>
 	page.locator('nav.root-bar').evaluate((nav) => {
 		const cells = [...nav.querySelectorAll('.tab')].sort((a, b) => {
 			const [p, q] = [a.getBoundingClientRect(), b.getBoundingClientRect()];
 			return p.left - q.left || p.top - q.top;
 		});
-		return cells.map((c) => c.querySelector('.word')?.textContent.replace('•', '').trim());
+		return cells.map((c) => c.querySelector('.word')?.textContent.replace('•', '').trim() ?? '+');
 	});
 
 /**
@@ -30,13 +30,13 @@ async function brandPlaced(page, rail) {
 	const got = await page.locator('nav.root-bar').evaluate((nav) => {
 		const box = (e) => e.getBoundingClientRect();
 		const tabs = [...nav.querySelectorAll('.tab')].map(box).sort((a, b) => a.left - b.left || a.top - b.top);
-		const face = (t) => [t.querySelector('.word'), t.querySelector('.icon')].find((e) => e?.offsetParent) ?? t;
+		const face = (t) => [t.querySelector('.word'), t.querySelector('.icon')].find((e) => e?.getClientRects().length) ?? t;
 		const words = [...nav.querySelectorAll('.tab')].sort((a, b) => box(a).left - box(b).left || box(a).top - box(b).top).map(face).map(box);
 		// The tabs' own shapes, not their boxes: each is cut to the arch (da_768vsrv1).
 		const brand = box(nav.querySelector('.brand-block'));
 		const over = [];
 		for (let x = brand.left; x <= brand.right; x += 2)
-			for (let y = brand.top + 1.5; y < brand.bottom; y += 2) over.push(...document.elementsFromPoint(x, y).filter((e) => e.matches('.tab')).map((e) => e.dataset.layout ?? 'empty'));
+			for (let y = brand.top + 1.5; y < brand.bottom; y += 2) over.push(...document.elementsFromPoint(x, y).filter((e) => e.matches('.tab')).map((e) => e.dataset.layout ?? '+'));
 		return { nav: box(nav), brand, tabs, words, over: [...new Set(over)] };
 	});
 	const { nav, brand, tabs, over } = got;
@@ -54,7 +54,7 @@ async function brandPlaced(page, rail) {
 
 const openList = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('datum.layout.root.v1') ?? 'null')?.names);
 
-const FIRST = ['Home', 'Fields', 'Collect', 'Analyze', 'Sync', 'Choose'];
+const FIRST = ['Home', 'Fields', 'Collect', 'Analyze', 'Sync', '+'];
 
 // da_i6mpb36b: six tabs, no More; da_3ly03xq7: the brand under the middle two on a phone, at the rail's foot.
 for (const [width, rail] of [
@@ -208,7 +208,7 @@ test('how many a page shows is by the room: the rail shows every placed one that
 				await page.setViewportSize({ width, height });
 				await rail(false);
 				await until(() => shownTabs(page), (t) => t.join() === 'cli,backups,docs');
-				assert.equal(await page.locator('nav.root-bar .tab').count(), 6, 'six places, three of them empty');
+				assert.equal(await page.locator('nav.root-bar .tab').count(), 4, 'the three, and the «+»');
 				await brandPlaced(page, false);
 			}
 			await page.setViewportSize({ width: 1200, height: 800 });

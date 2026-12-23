@@ -11,12 +11,12 @@ import { until } from './support/until.mjs';
 before(startApp);
 after(stopApp);
 
-/** The page's places in the order drawn: each its layout, an empty place «-». */
+/** The page's places in the order drawn: each its layout, the «+» itself. */
 const bar = (page) =>
 	page.locator('nav.root-bar').evaluate((nav) =>
 		[...nav.querySelectorAll('.tab')]
 			.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
-			.map((t) => t.dataset.layout ?? '-')
+			.map((t) => t.dataset.layout ?? '+')
 	);
 
 /** Seven tabs: two pages. */
@@ -26,7 +26,7 @@ const HOME = {
 	temp: null
 };
 const FIRST = ['welcome', 'fieldlist', 'collect', 'analyze', 'sync', 'dayview'];
-const LAST = ['cli', '-', '-', '-', '-', '-'];
+const LAST = ['cli', '+'];
 
 async function swipeBar(page, dx) {
 	const box = await page.locator('nav.root-bar').boundingBox();
@@ -53,7 +53,7 @@ test('a swipe on the bar turns its page, each with the «⋯» in its middle', (
 		{ ...PHONE, home: HOME }
 	));
 
-test('PageDown and PageUp turn the page; a pick in an empty place joins the tabs', () =>
+test('PageDown and PageUp turn the page; a pick from the «+» joins the tabs', () =>
 	withApp(
 		async ({ page }) => {
 			await page.locator('nav.root-bar[aria-busy="false"]').waitFor();
@@ -62,9 +62,9 @@ test('PageDown and PageUp turn the page; a pick in an empty place joins the tabs
 			await page.keyboard.press('PageDown');
 			await until(() => bar(page), (b) => b.join() === LAST.join());
 
-			await page.locator('nav.root-bar .empty').first().click();
+			await page.locator('nav.root-bar .plus').click();
 			await page.getByRole('menuitem', { name: /backups/i }).click();
-			await until(() => bar(page), (b) => b.join() === ['cli', 'backups', '-', '-', '-', '-'].join());
+			await until(() => bar(page), (b) => b.join() === ['cli', 'backups', '+'].join());
 			await until(
 				() => page.evaluate(() => JSON.parse(localStorage.getItem('datum.layout.root.v1')).names),
 				(n) => n.join() === [...HOME.names, 'backups'].join()
@@ -76,6 +76,64 @@ test('PageDown and PageUp turn the page; a pick in an empty place joins the tabs
 		},
 		{ viewport: { width: 400, height: 800 }, home: HOME }
 	));
+
+/** Five tabs and the «+»: one page, full. */
+const FIVE = { names: FIRST.slice(0, 5), active: 0, temp: null };
+
+/** The «+» tapped and `name` picked; where the «+»'s middle was across the bar at each frame till it rested. */
+async function add(page, name) {
+	const box = await page.locator('nav.root-bar .plus').boundingBox();
+	await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+	const row = page.getByRole('menuitem', { name, exact: true });
+	await row.waitFor();
+	await page.evaluate(() => {
+		const seen = (window.seen = []);
+		const middle = () => {
+			const b = document.querySelector('nav.root-bar .plus')?.getBoundingClientRect();
+			if (b) seen.push(b.left + b.width / 2);
+			requestAnimationFrame(middle);
+		};
+		middle();
+	});
+	await row.tap();
+	await page.locator(`nav.root-bar [data-layout="${name}"], nav.root-bar .dot.on[aria-label^="page 2"]`).first().waitFor();
+	return until(() => page.evaluate(() => window.seen), (s) => s.at(-1) !== s[0] && s.slice(-10).every((x) => x === s.at(-1)));
+}
+
+// da_18rftrrl, vividn, 2026-12-22: «the final entry in the tab bar list should be a + which let's you select a layout to
+// go there … It should animate smoothly over the tab curve».
+for (const motion of ['no-preference', 'reduce'])
+	test(`the last entry is a «+»: a pick is a tab in its place, the «+» one on, and on the next page past a full one (motion: ${motion})`, () =>
+		withApp(
+			async ({ page, errors }) => {
+				await page.emulateMedia({ reducedMotion: motion });
+				const shot = async (name) => process.env.DATUM_SHOTS && motion !== 'reduce' && page.screenshot({ path: `${process.env.DATUM_SHOTS}/${name}.png` });
+				/** The frames between where it was and where it rests: some, each nearer; none where motion is reduced. */
+				const slid = (seen) => {
+					const between = seen.filter((x) => x !== seen[0] && x !== seen.at(-1));
+					const way = Math.sign(seen.at(-1) - seen[0]);
+					assert.ok(seen.every((x, i) => i === 0 || (x - seen[i - 1]) * way >= 0), `it went back: ${seen}`);
+					assert.equal(between.length > 0, motion !== 'reduce', `between: ${between}`);
+				};
+				const four = FIRST.slice(0, 4);
+				await until(() => bar(page), (b) => b.join() === [...four, '+'].join());
+				await shot('plus-before');
+				slid(await add(page, 'docs'));
+				assert.deepEqual(await bar(page), [...four, 'docs', '+']);
+				await shot('plus-after');
+				assert.equal(await page.locator('nav.root-bar [aria-selected="true"]').getAttribute('data-layout'), 'docs');
+
+				// The page is full: the «+» crosses the bar to the next, and the page turns with it.
+				slid(await add(page, 'backups'));
+				assert.deepEqual(await bar(page), ['+']);
+				assert.equal(await page.locator('nav.root-bar .dot.on').getAttribute('aria-label'), 'page 2 of 2');
+				await shot('plus-next-page');
+				await swipeBar(page, 200);
+				await until(() => bar(page), (b) => b.join() === [...four, 'docs', 'backups'].join());
+				assert.deepEqual(errors, []);
+			},
+			{ ...PHONE, home: { names: FIRST.slice(0, 4), active: 0, temp: null } }
+		));
 
 /** Fourteen tabs: three pages. */
 const THREE = { names: [...HOME.names, 'docs', 'backups', 'settings', 'tail', 'nowview', 'chart', 'stats'], active: 0, temp: null };
@@ -165,7 +223,7 @@ test('one page has no arrows, wrapping or not', () =>
 				assert.equal(await page.locator('nav.root-bar .turn').count(), 0);
 			}
 		},
-		{ ...PHONE, home: { names: FIRST, active: 0, temp: null } }
+		{ ...PHONE, home: FIVE }
 	));
 
 test('a phone on its side has them at the top corners of the rail', () =>

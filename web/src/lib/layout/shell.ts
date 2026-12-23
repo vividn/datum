@@ -1040,8 +1040,8 @@ export async function open(name: string): Promise<boolean> {
 }
 
 /**
- * A pick from the chooser, in front (`swapIn`): in root tab `at`'s place (its «Choose layout», da_i6mpb36b), in an
- * empty place (`at` past the last tab), or, with no `at`, as the temporary tab.
+ * A pick from the chooser, in front (`swapIn`): in root tab `at`'s place (its «Choose layout», da_i6mpb36b), in the
+ * «+»'s (`at` past the last tab, da_18rftrrl), or, with no `at`, as the temporary tab.
  */
 export async function chooseInto(at: number | undefined, name: string): Promise<void> {
 	await boot();

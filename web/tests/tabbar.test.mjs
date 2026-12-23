@@ -117,7 +117,7 @@ const visible = (page, height) =>
 	}, height);
 
 /** What a keyboard hides: the destinations, the middle's «⋯» and the wordmark. */
-const under = (page) => page.locator(`${BAR} :is([role="tab"], .empty, .opener, .brand)`).filter({ visible: true }).count();
+const under = (page) => page.locator(`${BAR} :is([role="tab"], .plus, .opener, .brand)`).filter({ visible: true }).count();
 const CLOCK = `${BAR} .stamp`;
 const INPUT = '.prompt-bar input';
 
@@ -182,6 +182,7 @@ test('focusing the input on a desktop hides nothing', async () => {
 // da_768vsrv1, vividn, 2026-12-22: «can we make the tab bar curves an S curve, so it goes down reasonably fast after
 // the db selector … so that the button shape seems to match the curve exactly». da_k6s1nekc, the same day: «let's
 // make the s about twice as steep, let's have only on the bottom too. so the upper curve is just flat».
+const SIX = ['welcome', 'fieldlist', 'collect', 'analyze', 'sync', 'dayview'];
 for (const width of [375, 390]) {
 	test(`at ${width}: the bar’s top is flat, its foot flat over the brand and lower at its ends by a short S, and each tab is what is between the two`, async () => {
 		await withApp(async ({ page }) => {
@@ -225,7 +226,7 @@ for (const width of [375, 390]) {
 			}
 			// 0.073 as drawn; twice that before da_k6s1nekc.
 			assert.ok(seen.slope > 0.05 && seen.slope < 0.1, `the S is ${seen.slope} of the bar wide`);
-		}, { ...PHONE, viewport: { width, height: 812 } });
+		}, { ...PHONE, viewport: { width, height: 812 }, home: { names: SIX.slice(0, 5), active: 0, temp: null } });
 	});
 }
 
@@ -245,7 +246,7 @@ test('a two-line name stands whole in its place, over the foot', async () => {
 			});
 		}, BAR);
 		assert.deepEqual(cut, []);
-	}, { ...PHONE, viewport: { width: 375, height: 812 } });
+	}, { ...PHONE, viewport: { width: 375, height: 812 }, home: { names: SIX, active: 0, temp: null } });
 });
 
 // vividn, 2026-12-22: «make the clock just a little bit bigger. to the left of the clock, show the iso date as

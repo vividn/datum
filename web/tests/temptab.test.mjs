@@ -18,7 +18,7 @@ const LEFT = SIX.names.slice(0, 3);
 const RIGHT = SIX.names.slice(3);
 const LEFT_MS = 30_000;
 
-/** The bar in the order drawn, each its layout (the «⋯» itself), its box, and how its outline is drawn. */
+/** The bar in the order drawn, each its layout (the «⋯» itself, the «+» «-»), its box, and how its outline is drawn. */
 const drawn = (page) =>
 	page.locator('nav.root-bar').evaluate((nav) => {
 		const style = (e, pseudo) => getComputedStyle(e, pseudo).borderTopStyle;
@@ -182,13 +182,13 @@ test('down a rail too: in the middle, and moved to the end it is kept', () =>
 	withApp(
 		async ({ page }) => {
 			await page.evaluate(() => window.datum.shell.open('docs'));
-			await shows(page, [...LEFT, 'docs', ...RIGHT]);
+			await shows(page, [...LEFT, 'docs', ...RIGHT, '-']);
 			await shot(page, 'temp-rail');
 			await page.evaluate(() => {
 				const { layout, shell } = window.datum;
 				return shell.placeTab(layout.current().root.tabs.find((t) => t.temp).id, 6);
 			});
-			await shows(page, [...LEFT, '⋯', ...RIGHT, 'docs']);
+			await shows(page, [...LEFT, 'analyze', '⋯', 'sync', 'dayview', 'docs', '-']);
 			await shot(page, 'temp-rail-opener');
 		},
 		{ ...DESKTOP, home: SIX }

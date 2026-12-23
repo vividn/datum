@@ -523,8 +523,8 @@ const ELSEWHERE = {
  * opening nothing (da_ae921ppb): its kind is held here, its deed by the walk.
  */
 const OPENERS = {
-	// The chooser of an empty place on the bar (da_i6mpb36b), More's menu before it; the middle's «⋯» is the same rows.
-	'page: choose a layout for this tab': 'each row opens a layout, as a tab'
+	// The chooser of the bar's «+» (da_18rftrrl); the middle's «⋯» is the same rows.
+	'page: new tab': 'each row opens a layout, as a tab'
 };
 
 /** The paths above that only layout mode opens (da-vvcxc): a normal-mode share never meets them. */

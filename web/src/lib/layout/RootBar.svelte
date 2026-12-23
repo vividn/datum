@@ -15,8 +15,10 @@
 	the bar shows it in PAGES (da_3bm7lfg2), `places` a page: on a phone `BAR_TABS`, half either side of the middle;
 	on a wide screen the rail, as many as fit. A sideways swipe on the bar, a dot, a triangle in the margin, or
 	PageUp/PageDown on a tab turns the page, round the ends where `wrapTabs` says. A resize changes only how many
-	show. A page short of its places draws each place left as the chooser: every layout not on the bar, and «+ New
-	layout».
+	show. THE LAST ENTRY IS A «+» (da_18rftrrl), vividn, 2026-12-22: «the final entry in the tab bar list should be a +
+	which let's you select a layout to go there … It should animate smoothly over the tab curve». It stands in the
+	place after the last tab, on a page of its own where the last is full, and opens the chooser: every layout not on
+	the bar, and «+ New layout». The pick is a tab in that place, the «+» sliding one on, its page turning with it.
 
 	THE MIDDLE (da_t8tn2xum) of whatever page shows is the TEMPORARY TAB's, vividn, 2026-12-22: «let's have it open in
 	between the two center ones on the tab bar, pushing them out just a bit. It can be slightly smaller and should have
@@ -57,6 +59,8 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
+	import { Tween, prefersReducedMotion } from 'svelte/motion';
+	import { cubicOut } from 'svelte/easing';
 	import { currentDb } from '#lib/database.ts';
 	import { run } from '#lib/run.ts';
 	import { chainListArgv, pausedArgv } from '#lib/calls.ts';
@@ -114,15 +118,16 @@
 	/** Every tab by its index in the list; the pages' (`own`), and the temporary one, which is none of them. */
 	const listed = $derived(tabs.map((tab, i) => ({ tab, i })));
 	const own = $derived(listed.filter((b) => !b.tab.temp));
+	const count = $derived(own.length);
 	const temp = $derived(listed.find((b) => b.tab.temp));
 	/**
 	 * How many places a page shows (da_i6mpb36b, vividn, 2026-12-19: «leaving the number dynamic based on screen
-	 * size»): at a phone's foot `BAR_TABS`, half either side of the brand; down the rail every tab and the
+	 * size»): at a phone's foot `BAR_TABS`, half either side of the brand; down the rail every tab, the «+» and the
 	 * middle, or as many as fit, never fewer than the foot's while they fit. A resize changes only this, never the order.
 	 */
-	const places = $derived(wide.current ? Math.max(1, Math.min(fits - 1, Math.max(BAR_TABS, own.length))) : BAR_TABS);
-	/** THE PAGES (da_3bm7lfg2): the tabs a page's places at a time. */
-	const pages = $derived(Math.max(1, Math.ceil(own.length / places)));
+	const places = $derived(wide.current ? Math.max(1, Math.min(fits - 1, Math.max(BAR_TABS, count + 1))) : BAR_TABS);
+	/** THE PAGES (da_3bm7lfg2): the tabs, and the «+» after them, a page's places at a time. */
+	const pages = $derived(Math.floor(count / places) + 1);
 	/** The page shown: the tab in front's, until a swipe or a dot turns it; the temporary tab is on every one. */
 	let turned = $state(0);
 	const page = $derived(Math.min(turned, pages - 1));
@@ -160,8 +165,6 @@
 		const on = own.slice(page * places, (page + 1) * places).map((b, p) => ({ ...b, at: stand(p) }));
 		return temp ? on.toSpliced(half, 0, { ...temp, at: half }) : on;
 	});
-	/** The places this page has left. */
-	const empties = $derived(Array.from({ length: places }, (_, p) => p).slice(own.length - page * places));
 	/**
 	 * THE BAR'S FOOT (da_768vsrv1), its one source: how far down `--sag` (0 to 1) it is at `x` (0 to 1) across the
 	 * bar. Flat over the brand, then an S down inside the second and fifth tabs, whatever the middle's width, flat
@@ -189,6 +192,14 @@
 	const across = $derived(BAR_TABS + middle);
 	/** Where the page's `p`th place stands, past the middle or before it. */
 	const stand = (p: number) => (p < half ? p : p + middle);
+	/** Where the «+» stands on the last page, and where it is: a tab added slides it there along the curve (`seat`), and nothing else does. */
+	const spot = $derived(stand(count % places));
+	const plus = new Tween(0, { easing: cubicOut });
+	let counted = Infinity;
+	$effect.pre(() => {
+		void plus.set(spot, { duration: count > counted && !prefersReducedMotion.current ? 350 : 0 });
+		counted = count;
+	});
 	/**
 	 * A tab's style at place `at`, a fraction while it slides (`reorder.ts`): where it stands, and on the bottom bar
 	 * its cut to what is between the flat top and the foot, so the outer places are the taller, and `--down`, how far
@@ -322,12 +333,17 @@
 		for (const l of saves) add(l.name, l.name, l.icon, l.source.startsWith('kit:') ? l.source.slice(4) : undefined);
 		return rows;
 	});
-	/** For root tab `at`, an empty place past the last, or, with none, the middle (`chooseInto`). */
-	const chooser = (at?: number): Item[] => [
+	/** For root tab `at`, the «+»'s place past the last, or, with none, the middle (`chooseInto`); `then` once a layout picked is there. */
+	const chooser = (at?: number, then?: () => Promise<void>): Item[] => [
 		// A layout put in front, as a modal would be: so it says open, and wears ›.
-		...offBar.map((r) => ({ ...r, act: 'open' as const, run: () => void attempt(() => chooseInto(at, r.name)) })),
+		...offBar.map((r) => ({ ...r, act: 'open' as const, run: () => void attempt(() => chooseInto(at, r.name).then(then)) })),
 		{ label: 'New layout', glyph: '+', act: 'open' as const, run: () => void attempt(() => openBlank(at)) }
 	];
+	/** The page turned to the «+», after the tick that turns it to the tab just added; a new layout's stays, for modify mode. */
+	const follow = async () => {
+		await tick();
+		turned = pages - 1;
+	};
 	function readSaved(): void {
 		reading = true;
 		void savedLayouts()
@@ -792,15 +808,13 @@
 			{/if}
 		{/each}
 	</div>
-	<!-- A page short of its places (a first visit's five): each place left is the chooser, a pick joining the tabs. -->
-	{#if $loaded}
-		{#each empties as p (p)}
-			<PaneMenu items={chooser(tabs.length)} look="tab" above onshow={readSaved} busy={reading} label="layouts to put here" aria-label="choose a layout for this tab" title="choose a layout for this tab" class="empty" disabled={!!$editing}
-				style={seat(stand(p))}
-				data-help="An empty place on the bar: choose any layout not on it, or make a new one, and it stands here."
-				>{@render icon('layout')}<span class="word">Choose</span></PaneMenu
-			>
-		{/each}
+	<!-- The last entry (da_18rftrrl): a pick joins the tabs in its place. -->
+	{#if $loaded && page === pages - 1}
+		<PaneMenu items={chooser(tabs.length, follow)} look="tab" above onshow={readSaved} busy={reading} label="layouts for a new tab" aria-label="new tab" title="new tab" class="plus" disabled={!!$editing}
+			style={seat(plus.current)}
+			data-help="A new tab here: choose any layout not on the bar, or make a new one. The + moves one place on."
+			><svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 4v16M4 12h16" /></svg></PaneMenu
+		>
 	{/if}
 	<!-- No temporary tab: the middle opens one (da_t8tn2xum). -->
 	{#if $loaded && !temp}
@@ -1175,11 +1189,9 @@
 		color: var(--accent-bright);
 	}
 
-	/* An empty place, a first visit's last: quieter than a tab. */
-	.root-bar :global(.tab.empty) {
+	/* The «+»: quieter than a tab. */
+	.root-bar :global(.tab.plus:not([aria-expanded='true'])) {
 		color: var(--muted);
-		border-color: var(--rule);
-		border-style: dashed;
 	}
 
 	/* THE MIDDLE (da_t8tn2xum): the temporary tab, and the «⋯» that opens one, each in a dotted outline of its own, on a
@@ -1423,9 +1435,9 @@
 		box-shadow: 1px 0 0 var(--accent);
 	}
 
-	/* What modify mode cannot change is dimmed (da-00c29): the other tabs, the empty places and the «⋯». */
+	/* What modify mode cannot change is dimmed (da-00c29): the other tabs, the «+» and the «⋯». */
 	.root-bar[data-layout-mode] .tabs :global(.tab[aria-selected='false']),
-	.root-bar[data-layout-mode] :global(:is(.empty, .opener)) {
+	.root-bar[data-layout-mode] :global(:is(.plus, .opener)) {
 		opacity: 0.4;
 	}
 

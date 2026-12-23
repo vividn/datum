@@ -35,10 +35,10 @@ const desk = {
 
 // What the walk has to reach: the sheet «Delete plan» slipped through in
 // (#241), its confirm, the root tab's menu, whose «Save layout» writes and
-// so is double (da-kk0vr), and the chooser of an empty place on the bar (da_i6mpb36b).
+// so is double (da-kk0vr), and the chooser of the bar's «+» (da_18rftrrl).
 everyLayer('desktop', { ...DESKTOP, desk }, 'rest', [
 	'page: main',
-	'page: choose a layout for this tab',
+	'page: new tab',
 	'settings: Backups',
 	'settings: Backups › backups: Delete plan'
 ]);
