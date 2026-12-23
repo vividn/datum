@@ -1,0 +1,118 @@
+<!--
+	THE TIME CONTROLS, a phone's: the ISO date (da_k6s1nekc), the clock, which is the time pill (da_utq2we9i), and the
+	dur bubble (da_soo21fn6), evenly spaced in a small section of their own over the input bar (da_wf1dkjjt, vividn's
+	design session of 2026-12-23), or over the rough patch on a page with no input bar. They straddled the tab bar's top
+	line from da_3ly03xq7 until then. A wide screen has them before the input's `❯` (PromptBar.svelte).
+-->
+<script lang="ts">
+	import { dateLabel, localTime, now } from '#lib/clock.ts';
+	import { pointed, tapDate, wholeDay } from '#lib/cursor.ts';
+	import DurBubble from '#lib/DurBubble.svelte';
+	import TimeBubble from '#lib/TimeBubble.svelte';
+
+	/** The day of a time chosen, which the clock says without it; a tap is that whole day (da_5ysq837x). */
+	const day = $derived(dateLabel(localTime($wholeDay ?? $pointed?.at ?? $now)));
+
+	let { inert = false }: { inert?: boolean } = $props();
+</script>
+
+<section class="time-row" aria-label="time" {inert}>
+	<span class="date"
+		><button
+			type="button"
+			class:set={$wholeDay || day !== dateLabel(localTime($now))}
+			data-date-bubble
+			data-help="The day a command is logged on. A tap chooses the whole of it, with no clock time; another puts it back to now."
+			aria-label="full day {day}"
+			aria-pressed={!!$wholeDay}
+			onmousedown={(e) => e.preventDefault()}
+			onclick={tapDate}>{day}</button
+		></span
+	>
+	<span class="stamp"><TimeBubble /></span>
+	<span class="dur"><DurBubble /></span>
+</section>
+
+<style>
+	.time-row {
+		--clock-side: 20px;
+		/* Its bubbles are touched a little past it, over the input's edge. */
+		position: relative;
+		z-index: 1;
+		flex: none;
+		display: grid;
+		/* The clock in the middle, the other two in the middle of what it leaves on their side. */
+		grid-template-columns: 1fr auto 1fr;
+		place-items: center;
+		box-sizing: border-box;
+		block-size: var(--time-room);
+		border-block-end: 1px solid var(--rule);
+		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		font-size: 1.25rem;
+		line-height: 1.2;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+
+	.stamp {
+		--bubble-pad: 4px var(--clock-side);
+	}
+
+	.dur {
+		--bubble-pad: 4px 0.9em;
+	}
+
+	/* The bar's own line round each (da_n54hthlx): an inset outline, so it takes no room. */
+	.stamp,
+	.dur,
+	.date > button {
+		background: var(--ground);
+		border-radius: 10px;
+		outline: 1px solid var(--rule);
+		outline-offset: -1px;
+		color: var(--ink-bright);
+	}
+
+	.date,
+	.dur {
+		font-size: 0.75em;
+	}
+
+	.date > button {
+		position: relative;
+		padding: 5px 0.4em;
+		border: 0;
+		font: inherit;
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	/* Touched 44px tall and a little wider than drawn, as the clock is (Bubble.svelte). */
+	.date > button::before {
+		content: '';
+		position: absolute;
+		inset: calc(50% - 22px) -4px;
+	}
+
+	/* As a bubble that is a pill is ringed (Bubble.svelte). */
+	.date > .set {
+		outline: 1.5px solid var(--accent);
+		background: color-mix(in srgb, var(--accent) 16%, var(--ground));
+		color: var(--accent-bright);
+	}
+
+	/* The narrowest phones, where the tabs drop their words too (`narrow`, RootBar.svelte). */
+	@media (max-width: 367px) {
+		.time-row {
+			--clock-side: 16px;
+		}
+
+		.date,
+		.dur {
+			font-size: 0.65em;
+		}
+	}
+</style>

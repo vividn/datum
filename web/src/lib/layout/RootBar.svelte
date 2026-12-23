@@ -13,7 +13,7 @@
 	Similarly, if something else opens a tab (like docs) it appears here as the 6th button», and later: «maybe
 	leaving the number dynamic based on screen size is a good idea in general»). The tabs are one ordered list, and
 	the bar shows it in PAGES (da_3bm7lfg2), `places` a page: on a phone `BAR_TABS`, half either side of the middle;
-	on a wide screen the rail, as many as fit. A sideways swipe on the bar, a dot, a triangle in the margin, or
+	on a wide screen the rail, as many as fit. A sideways swipe on the bar, a dot, a triangle beside the dots, or
 	PageUp/PageDown on a tab turns the page, round the ends where `wrapTabs` says. A resize changes only how many
 	show. THE LAST ENTRY IS A «+» (da_18rftrrl), vividn, 2026-12-22: «the final entry in the tab bar list should be a +
 	which let's you select a layout to go there … It should animate smoothly over the tab curve». It stands in the
@@ -77,9 +77,6 @@
 	import Brand from '#lib/Brand.svelte';
 	import DbPicker from './DbPicker.svelte';
 	import { picking } from '#lib/dbPool.ts';
-	import { dateLabel, localTime, now } from '#lib/clock.ts';
-	import { pointed, tapDate, wholeDay } from '#lib/cursor.ts';
-	import DurBubble from '#lib/DurBubble.svelte';
 	import TimeBubble from '#lib/TimeBubble.svelte';
 	import { accept, discard, enter, exits, onKey as onModeKey } from './mode.js';
 	import { offers, widgetOptions } from './options.js';
@@ -167,22 +164,6 @@
 		return temp ? on.toSpliced(half, 0, { ...temp, at: half }) : on;
 	});
 	/**
-	 * THE BAR'S FOOT (da_768vsrv1), its one source: how far down `--sag` (0 to 1) it is at `x` (0 to 1) across the
-	 * bar. Flat over the brand, then an S down inside the second and fifth tabs, whatever the middle's width, flat
-	 * again under the outer two. The top is flat (da_k6s1nekc), vividn, 2026-12-22: «let's make the s about twice as
-	 * steep, let's have only on the bottom too. so the upper curve is just flat».
-	 */
-	const curve = (x: number) => {
-		const t = Math.min(Math.max((Math.abs(2 * x - 1) - 0.4) / 0.2, 0), 1);
-		return t * t * (3 - 2 * t);
-	};
-	/** The curve between `from` and `to` across the bar, as `n` + 1 points: how far across them, and how far down. */
-	const points = (from: number, to: number, n: number) =>
-		Array.from({ length: n + 1 }, (_, k) => [k / n, curve(from + ((to - from) * k) / n)]);
-	/** The two lines as drawn, each in a 100 by 100 box: the flat top, and the foot. */
-	const TOP = 'M0 0L100 0';
-	const FOOT = `M${points(0, 1, 96).map(([x, y]) => `${100 * x} ${100 * y}`).join('L')}`;
-	/**
 	 * How many places wide the middle is: the temporary tab is slightly smaller than a tab, its «⋯» smaller,
 	 * though a fingertip on the narrowest screen. A row, down the rail.
 	 */
@@ -193,7 +174,7 @@
 	const across = $derived(BAR_TABS + middle);
 	/** Where the page's `p`th place stands, past the middle or before it. */
 	const stand = (p: number) => (p < half ? p : p + middle);
-	/** Where the «+» stands on the last page, and where it is: a tab added slides it there along the curve (`seat`), and nothing else does. */
+	/** Where the «+» stands on the last page, and where it is: a tab added slides it there (`seat`), and nothing else does. */
 	const spot = $derived(stand(count % places));
 	const plus = new Tween(0, { easing: cubicOut });
 	let counted = Infinity;
@@ -202,26 +183,22 @@
 		counted = count;
 	});
 	/**
-	 * A tab's style at place `at`, a fraction while it slides (`reorder.ts`): where it stands, and on the bottom bar
-	 * its cut to what is between the flat top and the foot, so the outer places are the taller, and `--down`, how far
-	 * down the foot its face is centred over. That is just inside its middle, so a two-line name on the slope clears
-	 * it. One lifted (`up`, da_zakusoko) is larger, raised, and centred over its middle; its cut is its back's.
-	 * It is `size` places wide, of a bar `of` across.
+	 * A tab's style at place `at`, a fraction while it slides (`reorder.ts`): where it stands, `size` places wide, of a
+	 * bar `of` across, every one level (da_wf1dkjjt, vividn, 2026-12-23: «make all the tabs in the root bar now just
+	 * level»). One lifted (`up`, da_zakusoko) is larger and raised.
 	 */
-	const seat = (at: number, up = 0, size = 1, of = across) => {
+	const seat = (at: number, up = 0, size = 1, of = across) =>
 		// The rail's 2px is its gap.
-		if (wide.current) return `grid-area: ${Math.round(at) + 1} / 1; translate: 0 calc(${at - Math.round(at)} * (100% + 2px))`;
-		const foot = points(at / of, (at + size) / of, 16).map(([x, y]) => `${100 * x}% calc(var(--band) + var(--sag) * ${y})`);
-		const level = size * (0.5 + (at + size / 2 < of / 2 ? 0.12 : -0.12) * (1 - up));
-		return `grid-area: 1 / 1; inline-size: ${(100 * size) / of}%; --down: ${curve((at + level) / of)}; ${up ? '--cut' : 'clip-path'}: polygon(0 0, 100% 0, ${foot.reverse().join(', ')}); translate: ${(100 * at) / size}% ${-6 * up}px; scale: ${1 + 0.14 * up}`;
-	};
+		wide.current
+			? `grid-area: ${Math.round(at) + 1} / 1; translate: 0 calc(${at - Math.round(at)} * (100% + 2px))`
+			: `grid-area: 1 / 1; inline-size: ${(100 * size) / of}%; translate: ${(100 * at) / size}% ${-6 * up}px; scale: ${1 + 0.14 * up}`;
 	/** How far a touch goes sideways, and mostly sideways, to turn the page. */
 	const SWIPE = 40;
 	/** A touch's start on the bar: a sideways swipe turns the page. */
 	let swipe: { id: number; x: number; y: number } | null = null;
 	function swipeDown(e: PointerEvent) {
-		// Not from a dot or the middle's «⋯», a small target, where a turn would be a surprise, nor a bubble, whose drag is its own.
-		if ((e.target as Element).closest('.dots, .opener, .bubble')) return;
+		// Not from a dot or the middle's «⋯», a small target, where a turn would be a surprise.
+		if ((e.target as Element).closest('.dots, .opener')) return;
 		if (e.pointerType === 'touch' && !swipe) swipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
 	}
 	function swipeUp(e: PointerEvent) {
@@ -696,50 +673,18 @@
 	class:narrow={narrow.current && !wide.current}
 	class:clocked={wide.current && inputless}
 	class:modified={dirty}
-	style:--across={across}
+	style:--pages={pages}
 	aria-busy={!ready}
 	aria-label="layouts"
 	data-layout-mode={$editing ? '' : undefined}
 	onpointerdown={swipeDown}
 >
-	<!-- THE BRAND (da_3ly03xq7, vividn, 2026-12-20): «move the "datum" to the very bottom, make sure it is centered
-	     (including its <little up arrow>)», a quarter of the bar, in a notch of the two tabs either side; at the
-	     rail's foot on a wide screen. On a phone the clock sits on the line over the bar («actually put it on the
-	     line separating the tab bar and the input bar»), and on a wide screen before the prompt's `❯` (PromptBar). -->
-	<div class="brand-block"><Brand /></div>
-	{#if !wide.current}
-		<!-- THE ARCH (da_ni8yfynq, vividn, 2026-12-21: «have the curve on the left side. Actually draw that curve in on
-		     both top and bottom»): the tabs stand between a flat line (da_k6s1nekc) and a curve (`curve`) a `--band` down,
-		     `--sag` lower at the edges than in the middle, both drawn. The brand takes the room under its middle. -->
-		{#each [['', TOP], ['foot', FOOT]] as [edge, line] (edge)}
-			<svg class="arch {edge}" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d={line} /></svg>
-		{/each}
-	{/if}
-	{#if !wide.current}
-		<!-- vividn, 2026-12-22: «to the left of the clock, show the iso date as another similarly drawn bubble». The day of a time
-		     chosen (da_utq2we9i), which the clock says without it, and a tap is that whole day (da_5ysq837x). Before the clock,
-		     whose touch goes over its. -->
-		{@const day = dateLabel(localTime($wholeDay ?? $pointed?.at ?? $now))}
-		<span class="date bubble"
-			><button
-				type="button"
-				class:set={$wholeDay || day !== dateLabel(localTime($now))}
-				data-date-bubble
-				data-help="The day a command is logged on. A tap chooses the whole of it, with no clock time; another puts it back to now."
-				aria-label="full day {day}"
-				aria-pressed={!!$wholeDay}
-				onmousedown={(e) => e.preventDefault()}
-				onclick={tapDate}>{day}</button
-			></span
-		>
-	{/if}
-	{#if !wide.current || inputless}
+	<!-- THE BRAND (da_3ly03xq7): under the tabs, at the left on a phone (da_wf1dkjjt, vividn's design session of
+	     2026-12-23), and at the rail's foot on a wide screen, where the clock stands before the prompt's `❯` (PromptBar). -->
+	<div class="brand-block" style:--len={currentDb().length}><Brand /></div>
+	{#if wide.current && inputless}
 		<!-- Live, not restored: this one is the clock, and the time pill with a time chosen. -->
-		<span class="stamp bubble"><TimeBubble /></span>
-	{/if}
-	{#if !wide.current}
-		<!-- da_soo21fn6, vividn, 2026-12-22: «centered on the right to evenly space these bubbles». -->
-		<span class="dur bubble"><span><DurBubble /></span></span>
+		<span class="stamp"><TimeBubble /></span>
 	{/if}
 	{#if $picking}
 		<!-- The brand's ▴ (da_mrpfl0fl): the databases in the tabs' places, the brand kept. -->
@@ -836,7 +781,7 @@
 				<button type="button" class="dot" class:on={k === page} aria-label="page {k + 1} of {pages}" aria-current={k === page ? 'page' : undefined} disabled={!!$editing} onclick={() => turn(k)}></button>
 			{/each}
 		</div>
-		<!-- A triangle in the margin where there is a page that way (da_a4trxl0z). -->
+		<!-- A triangle where there is a page that way (da_a4trxl0z), either side of the dots on a phone. -->
 		{#each [-1, 1] as by (by)}
 			{#if !$editing && ($wrapTabs || (page + by >= 0 && page + by < pages))}
 				{@const label = by < 0 ? 'previous page of tabs' : 'next page of tabs'}
@@ -959,8 +904,8 @@
 	}
 
 	/* The destinations: a bar at the foot of a phone, under the input bar, and a rail down a wide
-	   screen's left. `grid-area` places it in the shell (routes/+layout.svelte). The brand is under the middle
-	   two tabs, or at the rail's foot (da_3ly03xq7); each tab places itself (`seat`). */
+	   screen's left. `grid-area` places it in the shell (routes/+layout.svelte). The brand is under the tabs at the
+	   left, or at the rail's foot (da_3ly03xq7); each tab places itself (`seat`). */
 	.root-bar {
 		grid-area: rail;
 		position: relative;
@@ -988,20 +933,32 @@
 		padding-block-end: calc(4px + var(--brand-room) + 1.4rem);
 	}
 
-	.rail .stamp {
-		inset-block: auto calc(4px + var(--brand-room));
+	.stamp {
+		position: absolute;
+		z-index: 6;
+		inset-block-end: calc(4px + var(--brand-room));
+		inset-inline-start: 50%;
 		translate: -50% 0;
 		/* The rail's width, 4.75rem, holds HH:MM:SS at this size and not at the phone's, and no ‹ › beside it. */
 		--bubble-pad: 0;
+		border-radius: 10px;
+		outline: 1px solid var(--rule);
+		outline-offset: -1px;
+		background: var(--ground);
+		color: var(--ink-bright);
+		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 		font-size: 0.9rem;
+		line-height: 1.2;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
 	}
 
-	.rail .stamp :global(.bubble::after),
-	.rail .stamp :global(.clock::before) {
+	.stamp :global(.bubble::after),
+	.stamp :global(.clock::before) {
 		content: none;
 	}
 
-	/* THE PAGES' DOTS (da_3bm7lfg2): quiet, at the foot of the bar left of the brand, or over the rail's tabs. Each is
+	/* THE PAGES' DOTS (da_3bm7lfg2): quiet, in the middle of the brand's row, or over the rail's tabs. Each is
 	   a button 14px square, drawn as a 6px dot. A sideways swipe is the bar's own: no pan takes it. */
 	.root-bar:not(.rail) {
 		touch-action: pan-y pinch-zoom;
@@ -1010,16 +967,14 @@
 	.dots {
 		position: absolute;
 		z-index: 3;
-		inset-block-end: 0;
-		/* Beside the brand, in the room the curve leaves under it. */
-		inset-inline-end: 62.5%;
+		inset-block-end: calc((var(--brand-room) - 14px) / 2);
+		inset-inline-start: 50%;
+		translate: -50%;
 		display: flex;
 	}
 
 	.rail .dots {
 		inset-block: 0 auto;
-		inset-inline: 50% auto;
-		translate: -50%;
 	}
 
 	.dot {
@@ -1037,19 +992,18 @@
 		background-color: var(--ink);
 	}
 
-	/* THE PAGE ARROWS (da_a4trxl0z), ◂ and its mirror. On a phone each is the outer tab's top, 24px over its icon
-	   (da_k6s1nekc: the top is flat, so that room is the tab's), and the bar's 4px margin beside it, down its whole
-	   height; on the rail a top corner beside the dots. */
+	/* THE PAGE ARROWS (da_a4trxl0z), ◂ and its mirror: either side of the dots on a phone, since the tabs fill the row
+	   over them; on the rail a top corner each. */
 	.turn {
 		position: absolute;
 		z-index: 2;
-		inset-block: 0;
-		inset-inline-start: 0;
-		inline-size: calc(4px + (100% - 8px) / var(--across));
-		padding: 7px 6px;
-		clip-path: polygon(0 0, 100% 0, 100% 24px, 4px 24px, 4px 100%, 0 100%);
+		inset-block-end: 0;
+		inset-inline-start: calc(50% - var(--pages) * 7px - 2.75rem);
+		inline-size: 2.75rem;
+		block-size: var(--brand-room);
 		display: flex;
-		align-items: flex-start;
+		align-items: center;
+		justify-content: center;
 		border: 0;
 		background: none;
 		color: var(--muted);
@@ -1058,16 +1012,22 @@
 	}
 
 	.turn.next {
-		inset-inline: auto 0;
+		inset-inline: auto calc(50% - var(--pages) * 7px - 2.75rem);
 		scale: -1 1;
 	}
 
 	.rail .turn {
-		inset-block-end: auto;
+		inset-block: 0 auto;
+		inset-inline-start: 0;
 		inline-size: 17px;
 		block-size: 44px;
 		padding: 4px;
-		clip-path: none;
+		align-items: flex-start;
+		justify-content: flex-start;
+	}
+
+	.rail .turn.next {
+		inset-inline: auto 0;
 	}
 
 	.turn:is(:hover, :focus-visible) {
@@ -1083,61 +1043,34 @@
 		display: contents;
 	}
 
-	/* At a phone's foot, THE ARCH (da_ni8yfynq, da_768vsrv1, da_k6s1nekc): a flat top, and a foot a `--band` under it in
-	   the middle and `--sag` lower at the edges, the brand in the `--sag` under its middle. Each place is the bar's
-	   whole height, behind the two lines and cut to them by `seat`, so no gap or radius of its own. `--sag` + `--band`
-	   is `--nav-room` (routes/+layout.svelte): change them together. */
+	/* At a phone's foot (da_wf1dkjjt): the tabs, every one level, between two lines, and the brand's row under them,
+	   `--nav-room` together (routes/+layout.svelte): change them together. */
 	.root-bar:not(.rail) {
-		/* The clock's padding either side of its digits. */
-		--clock-side: 20px;
-		--sag: 1.75rem;
-		--band: 3.65rem;
-		--brand-room: var(--sag);
-		grid-template: calc(var(--sag) + var(--band)) / minmax(0, 1fr);
+		--brand-room: 1.75rem;
+		grid-template: calc(var(--nav-room) - var(--brand-room) - 1px) var(--brand-room) / minmax(0, 1fr);
 		gap: 0;
 		padding: 0 4px;
-		border-top: none;
 	}
 
-	/* While the on-screen keyboard is up, the bubbles on its top line alone (da_qk7ed55i), vividn,
-	   2026-12-22: «keep all these bubbles visible please / just hide the tabs and db selector». The bar is the room
-	   their lower half hangs in. */
+	.root-bar:not(.rail)::after {
+		content: '';
+		grid-area: 2 / 1;
+		align-self: start;
+		margin-inline: -4px;
+		border-top: 1px solid;
+		border-color: inherit;
+		pointer-events: none;
+	}
+
+	/* While the on-screen keyboard is up (da_qk7ed55i), vividn, 2026-12-22: «just hide the tabs and db selector». */
 	.root-bar.keyboard:not(.rail) {
-		grid-template-rows: var(--nav-room);
-	}
-
-	.root-bar.keyboard:not(.rail) > :global(:not(.bubble)) {
 		display: none;
 	}
 
 	.root-bar:not(.rail) :global(.tab) {
 		block-size: auto;
-		/* The bubbles hang over its top (da_utq2we9i): a two-line name has the room between them and the foot. */
-		gap: 0;
-		padding-block: 15px calc(var(--sag) * (1 - var(--down)));
 		border-block: 0;
 		border-radius: 0;
-	}
-
-	.arch {
-		position: absolute;
-		z-index: 1;
-		inset: 0 4px auto;
-		inline-size: calc(100% - 8px);
-		block-size: var(--sag);
-		overflow: visible;
-		pointer-events: none;
-		fill: none;
-		stroke: var(--rule);
-		stroke-width: 1px;
-	}
-
-	.arch.foot {
-		inset-block-start: var(--band);
-	}
-
-	.arch path {
-		vector-effect: non-scaling-stroke;
 	}
 
 	/* A destination: an icon over its word, larger and squarer than a pill. The active one is a
@@ -1200,8 +1133,7 @@
 		color: var(--muted);
 	}
 
-	/* THE MIDDLE (da_t8tn2xum): the temporary tab, and the «⋯» that opens one, each in a dotted outline of its own, on a
-	   phone between the clock, which hangs over it, and the foot. */
+	/* THE MIDDLE (da_t8tn2xum): the temporary tab, and the «⋯» that opens one, each in a dotted outline of its own. */
 	.root-bar :global(:is(.temp, .opener)) {
 		position: relative;
 		/* Over a tab sliding past it. */
@@ -1234,15 +1166,8 @@
 		background: color-mix(in srgb, var(--accent) 16%, transparent);
 	}
 
-	/* Clear of the clock, 17px below the line. */
-	.root-bar:not(.rail) :global(:is(.temp, .opener)) {
-		padding-block-start: 19px;
-	}
-
-	/* Round its face, which rides the foot's curve as it is dragged. */
 	.root-bar:not(.rail) :global(.temp)::after {
-		--by: calc(var(--sag) * var(--down) / 2);
-		inset: calc(18px + var(--by)) 0 calc(var(--sag) + 2px - var(--by));
+		inset: 3px 0;
 	}
 
 	.root-bar :global(.opener) {
@@ -1252,10 +1177,6 @@
 		padding: 0 1px;
 		color: var(--muted);
 		cursor: pointer;
-	}
-
-	.root-bar:not(.rail) :global(.opener) {
-		padding-block-end: var(--sag);
 	}
 
 	.root-bar :global(.opener span) {
@@ -1271,8 +1192,8 @@
 		color: var(--accent-bright);
 	}
 
-	/* THE BRAND: a quarter of the bar at its very bottom, centred with its triangle (da_3ly03xq7), under the
-	   arch's middle on a phone. */
+	/* THE BRAND, under the tabs (da_3ly03xq7). On a phone at the left, in an outline of the bar's line with a small
+	   radius, no wider than its name wants (da_wf1dkjjt). */
 	.root-bar {
 		--brand-room: 1.6rem;
 	}
@@ -1280,15 +1201,17 @@
 	.brand-block {
 		position: absolute;
 		z-index: 2;
-		inset-block-end: 0;
-		inset-inline-start: 50%;
-		translate: -50%;
+		inset-block-end: 2px;
+		inset-inline-start: 8px;
 		display: flex;
 		justify-content: center;
 		box-sizing: border-box;
-		inline-size: 25%;
-		block-size: var(--brand-room);
-		padding: 0 0.25em;
+		/* Clear of the arrows. */
+		inline-size: min(50% - var(--pages) * 7px - 3.5rem, var(--len) * 0.52rem + 2.15rem);
+		block-size: calc(var(--brand-room) - 4px);
+		padding: 0 8px;
+		border: 1px solid var(--rule);
+		border-radius: 3px;
 		/* A size container: the database's name, whatever its length, is fitted into it (Brand.svelte). */
 		container-type: inline-size;
 	}
@@ -1296,149 +1219,41 @@
 	.rail .brand-block {
 		inline-size: auto;
 		inset-inline: 2px;
-		translate: none;
 		inset-block-end: 4px;
+		block-size: var(--brand-room);
+		padding: 0 0.25em;
+		border: 0;
 	}
 
-	/* The brand's whole height is its button, and on a phone it reaches up between the middle two tabs, over the line
-	   between them (da_ni8yfynq, vividn: «Extend the hit box of the db selector up just a bit in the center»). */
+	/* The brand's whole height is its button, and on a phone the outline's whole width. */
 	.brand-block :global(:is(.brand-menu, .brand)) {
 		block-size: 100%;
+	}
+
+	.root-bar:not(.rail) .brand-block :global(:is(.brand-menu, .brand)) {
+		inline-size: 100%;
+		justify-content: center;
 	}
 
 	.root-bar:not(.rail) .brand-block :global(.brand)::before {
 		content: '';
 		position: absolute;
-		inset-block-end: 100%;
-		inset-inline-start: 50%;
-		translate: -50%;
-		inline-size: 1rem;
-		block-size: 0.75rem;
+		inset: -3px -9px;
 	}
 
-	/* On the line between the input bar and the tabs, over both, bigger; its seconds not dimmed. It wears the bar's
-	   own line, rounded as the tabs are (da_n54hthlx, vividn, 2026-12-21: «draw an outline around the clock in the
-	   tab bar»): an inset outline, so the clock keeps its size and place. */
-	.bubble {
-		position: absolute;
-		/* Over a widget's foot where no input bar stands between (Collect's swipe strip, 4), under modify mode's toolbar (15). */
-		z-index: 6;
-		inset-block-start: 0;
-		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-		font-size: 1.25rem;
-		line-height: 1.2;
-		font-variant-numeric: tabular-nums;
-		white-space: nowrap;
-	}
-
-	.stamp {
-		--bubble-pad: 5px var(--clock-side);
-		inset-inline-start: 50%;
-		translate: -50% -50%;
-	}
-
-	.stamp,
-	.date > button,
-	.dur > span {
-		background: var(--ground);
-		border-radius: 10px;
-		outline: 1px solid var(--rule);
-		outline-offset: -1px;
-		color: var(--ink-bright);
-	}
-
-	.date > button {
-		position: relative;
-		padding: 5px 0.4em;
-		border: 0;
-		font: inherit;
-		cursor: pointer;
-		touch-action: manipulation;
-		user-select: none;
-		-webkit-user-select: none;
-		-webkit-tap-highlight-color: transparent;
-	}
-
-	/* Touched 44px tall and a little wider than drawn, as the clock is, less the corner over the triangle in
-	   the margin (`.turn`), which keeps its touch; it alone is touched, as at 320px the bubble itself is over that. */
-	.date > button::before {
-		pointer-events: auto;
-		content: '';
-		position: absolute;
-		inset: calc(50% - 22px) -4px;
-		clip-path: polygon(0 0, 100% 0, 100% 100%, 16px 100%, 16px calc(50% + 6px), 0 calc(50% + 6px));
-	}
-
-	/* As a bubble that is a pill is ringed (Bubble.svelte). */
-	.date > .set {
-		outline: 1.5px solid var(--accent);
-		background: color-mix(in srgb, var(--accent) 16%, var(--ground));
-		color: var(--accent-bright);
-	}
-
-	/* The ISO date (da_k6s1nekc), in the middle of what the clock leaves at its left (da_utq2we9i, vividn: «evenly
-	   space these bubbles»): in the clock's own type, so half the clock is 4ch and its padding, its bubble smaller,
-	   and smaller again where the clock's size would leave it off a 320px screen. */
-	.date {
-		inset-inline: 0 calc(50% + 4ch + var(--clock-side));
-	}
-
-	/* The date's place, mirrored. */
-	.dur {
-		--bubble-pad: 5px 0.9em;
-		inset-inline: calc(50% + 4ch + var(--clock-side)) 0;
-	}
-
-	.date,
-	.dur {
-		translate: 0 -50%;
-		display: flex;
-		justify-content: center;
-		pointer-events: none;
-	}
-
-	/* The date's touch, mirrored: `.turn.next` keeps its own under a long length. */
-	.dur :global(.bubble::before) {
-		pointer-events: auto;
-		clip-path: polygon(0 0, 100% 0, 100% calc(50% + 6px), calc(100% - 16px) calc(50% + 6px), calc(100% - 16px) 100%, 0 100%);
-	}
-
-	.date > button,
-	.dur > span {
-		font-size: 0.75em;
-	}
-
-	.root-bar.narrow {
-		--clock-side: 16px;
-	}
-
-	.narrow .date > button,
-	.narrow .dur > span {
-		font-size: 0.65em;
-	}
-
-	/* A tab being dragged (da-w19ny) rides over the others, and on the bottom bar over the bubbles. */
+	/* A tab being dragged (da-w19ny) rides over the others. */
 	.tabs :global([data-lifted]) {
 		position: relative;
 		z-index: 7;
 		cursor: grabbing;
 	}
 
-	/* Popped out of the bottom bar (da_zakusoko): its cut is its back's, so its edge and shadow are drawn round it. */
+	/* Popped out of the bottom bar (da_zakusoko). */
 	.root-bar:not(.rail) .tabs :global([data-lifted]) {
-		transform-origin: 50% calc((var(--sag) * var(--down) + var(--band)) / 2);
+		border-radius: 10px;
 		color: var(--accent-bright);
-		background: none;
-		filter: drop-shadow(0 0 1px var(--accent)) drop-shadow(0 4px 5px rgb(0 0 0 / 0.6));
-	}
-
-	.root-bar:not(.rail) .tabs :global([data-lifted])::before {
-		content: '';
-		position: absolute;
-		z-index: -1;
-		inset: 0 -1px;
 		background: color-mix(in srgb, var(--accent) 28%, var(--ground));
-		clip-path: var(--cut);
+		filter: drop-shadow(0 0 1px var(--accent)) drop-shadow(0 4px 5px rgb(0 0 0 / 0.6));
 	}
 
 	/* LAYOUT MODE (da-vvcxc), very visibly: the bar is hatched and ruled in the accent, as the page is
@@ -1450,10 +1265,6 @@
 			var(--ground) 6px 14px
 		);
 		border-color: var(--accent);
-	}
-
-	.root-bar[data-layout-mode] .arch {
-		stroke: var(--accent);
 	}
 
 	.root-bar.rail[data-layout-mode] {
@@ -1488,7 +1299,7 @@
 	}
 
 	.modify-bar:not(.rail) {
-		grid-area: rail;
+		grid-area: patch / 1 / rail;
 		align-self: stretch;
 		block-size: auto;
 		margin-block-start: calc(-1 * (var(--bar-height) + var(--log-height, 0px)));

@@ -439,10 +439,10 @@ describe('the logo', () => {
 
 	// vividn, 2026-12-21: «Extend the hit box of the db selector up just a bit in the center where the line between
 	// tabs is anyway, so that it is easier to tap as well» (da_ni8yfynq).
-	test('on a phone, a tap a few pixels over the name opens the picker', async () => {
+	test('on a phone, a tap on the very edge of its box, and just over it, opens the picker', async () => {
 		await phone.solo(async ({ page }) => {
-			const [brand, name] = await Promise.all([page.locator(BRAND).boundingBox(), page.locator(`${BRAND} .name`).boundingBox()]);
-			await page.mouse.click(brand.x + brand.width / 2, name.y - 8);
+			const box = await page.locator('.root-bar .brand-block').boundingBox();
+			await page.mouse.click(box.x + 2, box.y - 1);
 			await until(() => page.locator(BRAND).getAttribute('aria-expanded'), (open) => open === 'true');
 			await page.locator(BRAND).click();
 		});
@@ -462,10 +462,9 @@ describe('the logo', () => {
 	test('the clock on a phone wears the tab bar’s line', async () => {
 		await phone.solo(async ({ page }) => {
 			const seen = await page.evaluate(() => {
-				// The bar's line on a phone is its arch's (da_ni8yfynq).
-				const arch = getComputedStyle(document.querySelector('.root-bar > .arch path'));
-				const stamp = getComputedStyle(document.querySelector('.root-bar > .stamp'));
-				return { width: stamp.outlineWidth, style: stamp.outlineStyle, color: stamp.outlineColor, line: arch.stroke, lineWidth: arch.strokeWidth };
+				const bar = getComputedStyle(document.querySelector('.root-bar'));
+				const stamp = getComputedStyle(document.querySelector('.time-row > .stamp'));
+				return { width: stamp.outlineWidth, style: stamp.outlineStyle, color: stamp.outlineColor, line: bar.borderTopColor, lineWidth: bar.borderTopWidth };
 			});
 			assert.equal(seen.style, 'solid');
 			assert.equal(seen.width, seen.lineWidth);
@@ -490,7 +489,7 @@ describe('the picker', () => {
 			first: document.querySelector('.root-bar .tab')?.getBoundingClientRect().toJSON(),
 			more: document.querySelector('.root-bar .more')?.getBoundingClientRect().right,
 			name: document.querySelector('.root-bar .brand .name').textContent,
-			clock: !!document.querySelector(':is(.root-bar, .prompt-bar .section.input) > .stamp .clock')
+			clock: !!document.querySelector(':is(.time-row, .prompt-bar .section.input) > .stamp .clock')
 		}));
 	/** `colorOf`'s accent, painted. */
 	const painted = (page, name) =>

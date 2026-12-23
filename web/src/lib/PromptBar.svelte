@@ -22,7 +22,7 @@
 	- the INPUT section is ONE ROW — on a wide screen the clock, then the `❯`
 	  and the box with its pills (Prompt.svelte), and nothing else. The mark
 	  moved to the root bar (da_i6mpb36b, RootBar.svelte), and on a phone the
-	  clock too, onto the line over the tabs (da_3ly03xq7).
+	  clock too, now in a row of its own over the input (TimeRow.svelte, da_wf1dkjjt).
 	- the OUTPUT section is THE HISTORY'S LAST ROWS, side by side in one
 	  strip the full width of the bar that scrolls sideways (da-qua5g): the
 	  newest at the right end, a command a group, drawn with the same
@@ -96,19 +96,20 @@
 	import { on } from 'svelte/events';
 	import CliEntry from '#lib/CliEntry.svelte';
 	import { clearScrollback, cli, stepped, type Command } from '#lib/cliStore.ts';
-	import { ACTION_MS, ERROR_MS, REFUSED_UNDO, focusLine, marks, peel, pills, prefill, text, undoRefused } from '#lib/bar.ts';
+	import { focusLine, peel, pills, prefill, text } from '#lib/bar.ts';
+	import { REFUSED_UNDO, undoRefused } from '#lib/layout/engine.ts';
 	import { progress } from '#lib/dbio.ts';
-	import { closeLog, inLog, lifted, lowering, openLog, openOutput, output, outputless, raise, shown, shut } from '#lib/log.ts';
+	import { closeLog, inLog, lifted, lowering, openLog, output, outputless, raise, shown, shut } from '#lib/log.ts';
 	import { editing, layout } from '#lib/layout/current.ts';
 	import { APPLY, RESET, accept, discard } from '#lib/layout/mode.ts';
 	import { soleWidgetOf } from '#lib/layout/tree.ts';
 	import { grip, picked, swipeAxis } from '#lib/grip.ts';
-	import { tabWord } from '#lib/tabWord.ts';
-	import Runs from '#lib/Runs.svelte';
+	import OutputTab from '#lib/OutputTab.svelte';
 	import Prompt from '#lib/Prompt.svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import DurBubble from '#lib/DurBubble.svelte';
 	import TimeBubble from '#lib/TimeBubble.svelte';
+	import TimeRow from '#lib/TimeRow.svelte';
 	import { PHONE_WIDTH } from '#lib/layout/defaults.ts';
 	import { MOVED_SENTENCE, isDegraded, move, storage, storageSentence } from '#lib/storageState.ts';
 
@@ -383,22 +384,6 @@
 		if (upright && event.cancelable) event.preventDefault();
 	}
 
-	/**
-	 * THE TAB'S SWIPE BY AXIS (da_u6ng35af). vividn, 2026-12-15: «yes by axis
-	 * sounds right». Across is the swipe strip's, which hears it as its reach
-	 * (`data-strip-reach`, PaneFrame.svelte); up or down is the grip's, told
-	 * as the output strip tells it.
-	 */
-	let tabFrom: { x: number; y: number } | null = null;
-	function tabAxis(event: TouchEvent): void {
-		const t = event.touches[0];
-		if (!tabFrom || !t || Math.hypot(t.clientX - tabFrom.x, t.clientY - tabFrom.y) < SLOP) return;
-		const axis = swipeAxis(t.clientX - tabFrom.x, t.clientY - tabFrom.y);
-		if (!axis) return;
-		picked(axis === 'bar');
-		tabFrom = null;
-	}
-
 	/** How long Clear is held before it clears (da_if7mtkfc). */
 	const CLEAR_MS = 4000;
 	/** How many times faster the outline drains than it fills. */
@@ -438,14 +423,11 @@
 		if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) hold();
 	};
 
-	/** What the tab says. */
-	const said = $derived($marks && tabWord($marks.words, $marks.failed));
-
 	/** Open, a press outside the bar, the log or a dialog closes it all (da_u6ng35af). */
 	$effect(() => {
 		if (!$output) return;
 		return on(window, 'pointerdown', (event) => {
-			if (!(event.target as Element).closest?.('.prompt-bar, .log, dialog, [data-time-bubble], [data-dur-bubble]')) shut();
+			if (!(event.target as Element).closest?.('.prompt-bar, .log, .rough-patch, dialog, [data-time-bubble], [data-dur-bubble]')) shut();
 		}, { capture: true });
 	});
 </script>
@@ -487,8 +469,8 @@
 		     (`unseen`), for the log's commands to flow to (da-jzvrp). Its top
 		     is the swipe strip's reach, `data-strip-reach` (da-2rk14,
 		     PaneFrame.svelte): a swipe there that goes across first moves the
-		     root's tab. -->
-		<div id="bar-output" class="section output selectable" class:unseen={$shown === 0} data-strip-reach>
+		     root's tab; a phone's strip is under the input, clear of it. -->
+		<div id="bar-output" class="section output selectable" class:unseen={$shown === 0} data-strip-reach={wide.current ? '' : undefined}>
 			<!-- The touch handlers only watch a touch for its axis. -->
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<div
@@ -538,9 +520,10 @@
 		</div>
 	{/if}
 
+	{#if !wide.current}<TimeRow inert={$shown > 0 || $inLog} />{/if}
 	<div class="section input">
 		{#if wide.current}
-			<!-- The clock and the dur bubble, before the `❯` on a wide screen (da_3ly03xq7, da_soo21fn6); a phone's are on the root bar's top line. -->
+			<!-- The clock and the dur bubble, before the `❯` on a wide screen (da_3ly03xq7, da_soo21fn6); a phone's are the row above. -->
 			<span class="stamp"><TimeBubble dated /><DurBubble /></span>
 		{/if}
 		<!-- The ACTION strip lives INSIDE this block, so it begins exactly at
@@ -599,40 +582,10 @@
 	<!-- THE TAB (da-d4tqt, da-k5kwu, da-sz4f6): a press opens the output or
 	     closes it, a swipe up or down on it is the bar's own (`use:grip`), one
 	     across the swipe strip's (`tabAxis`), and closed, what the last command
-	     said stands in it. -->
-	{#if !$outputless && !$inLog}
-		<button
-			type="button"
-			class="reopen"
-			class:open={$output}
-			class:failed={!$output && $marks?.failed}
-			aria-label={$output ? 'hide the output' : 'show the output'}
-			title={$output ? 'hide the output' : 'show the output'}
-			onclick={$output ? closeLog : $marks?.failed ? openOutput : raise}
-			data-strip-reach
-			data-picks-axis
-			ontouchstart={(e) => (tabFrom = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
-			ontouchmove={tabAxis}
-		>
-			<!-- Keyed on the object, so a second command restarts the fade. -->
-			{#key $marks}
-				{#if $output || !said}
-					<span class="recent">recent</span>
-				{:else}
-					<span class="said" style="--fade: {$marks?.failed ? ERROR_MS : ACTION_MS}ms">
-						{#if said.failed}<span class="chip">ERROR!</span>{:else}{#if said.action}<span
-									class="action"
-									style:color={said.action.color}>{said.action.text}</span
-								>{/if}{#if said.time}<span class="time">{said.time}</span>{/if}<span class="rest"
-								>{#each said.parts as part, i (i)}{#if i},{' '}{/if}{#if part.action}<span
-											class="action"
-											style:color={part.action.color}>{part.action.text}</span
-										>{' '}{/if}{#if part.time}{part.time}{' '}{/if}<Runs runs={part.what} />{/each}</span
-							>{/if}
-					</span>
-				{/if}
-			{/key}
-		</button>
+	     said stands in it. On a phone it stands in the rough patch under
+	     the input, with no tab left once it fades (RoughPatch.svelte, da_wf1dkjjt). -->
+	{#if wide.current && !$outputless && !$inLog}
+		<OutputTab />
 	{/if}
 	</div>
 	<!-- The storage sentence in words, while entries would not survive a
@@ -756,7 +709,8 @@
 	.moved {
 		position: absolute;
 		inset-inline: 0;
-		bottom: calc(100% + var(--shown, 0px) + var(--bar-rule) + var(--strip-height, 0px));
+		/* A phone's output opens over the time controls, from the input's top. */
+		bottom: calc(max(100%, var(--input-height) + var(--shown, 0px)) + var(--bar-rule) + var(--strip-height, 0px));
 		z-index: 3;
 		margin: 0;
 		padding: 0.2rem 0.5rem;
@@ -838,7 +792,6 @@
 		position: relative;
 		flex: none;
 		height: var(--input-height);
-		padding-block-end: var(--clock-room);
 	}
 
 	/* Two big buttons stacked, each half the output section's height, at its
@@ -1156,115 +1109,4 @@
 		min-width: 0;
 		padding: 0 0.2rem;
 	}
-
-	/* The tab: it comes out of the bar's top edge at the far left, its
-	   own ground covering the rule under it, and fits its six characters.
-	   vividn, 2026-10-30: «It should just come right out of the border of the
-	   input widget. The text on it will always have exactly 6 characters so it
-	   can be made to fit the text exactly and needs very small margins». No
-	   higher than the nowview's handles leave (reachable.test). A finger's
-	   24px goes on down into the row unseen, under the box's own controls
-	   (Prompt.svelte). */
-	.reopen {
-		--tab-reach: 10px;
-		position: absolute;
-		left: 0;
-		bottom: calc(var(--input-height) + var(--shown, 0px));
-		z-index: 21;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		/* Much wider at rest, and as wide as the action asks up to 80% of the
-		   bar (da_u6ng35af). */
-		min-width: 9rem;
-		max-width: 80%;
-		box-sizing: border-box;
-		height: 14px;
-		padding: 0 0.4rem;
-		background: var(--ground);
-		border: 1px solid var(--rule);
-		border-width: 1px 1px 0 0;
-		border-radius: 0 4px 0 0;
-		color: var(--quiet);
-		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-		font-size: 0.7rem;
-		line-height: 1;
-		cursor: grab;
-	}
-	.reopen::after {
-		content: '';
-		position: absolute;
-		inset: 0 0 calc(-1 * var(--tab-reach));
-	}
-	/* Open, what is under it is a command, its undo or its words: a finger's
-	   reach goes up instead. */
-	.reopen.open::after {
-		inset: calc(-1 * var(--tab-reach)) 0 0;
-	}
-	/* vividn, 2026-10-31: «increase the size of the output section tab as well
-	   so that the text can be bigger and more readable»: 1.3×, with the swipe
-	   strip it stands in, and still a finger's 24px where it is pressed. */
-	@media (pointer: coarse) {
-		.reopen {
-			--tab-reach: 6px;
-			height: 18px;
-			font-size: 0.91rem;
-		}
-	}
-	/* Held bright for most of its life and then gone: a word that fades
-	   evenly from the first second reads as unimportant for fourteen of
-	   them. */
-	.said {
-		display: flex;
-		gap: 1ch;
-		min-width: 0;
-		white-space: nowrap;
-		animation: mark-fade var(--fade) ease-out forwards;
-	}
-	/* The action and the time are never cut; the field and the state are, from the end. */
-	.said > :not(.rest) {
-		flex: none;
-	}
-	/* `pre`: the runs are the CLI's, spaces and blank chips (a change's before) included. */
-	.rest {
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: pre;
-		color: var(--ink);
-	}
-	@keyframes mark-fade {
-		0%,
-		80% {
-			opacity: 1;
-		}
-		100% {
-			opacity: 0;
-		}
-	}
-	/* datum's own color for the tag, inline from `action_color` (da-ckw3);
-	   this is the fallback for a module too old to publish one. */
-	.action {
-		color: var(--accent-bright);
-		white-space: nowrap;
-	}
-	.chip {
-		background: var(--error);
-		border-radius: 2px;
-		color: var(--page);
-		font-weight: 700;
-	}
-	.reopen:hover,
-	.reopen:focus-visible {
-		color: var(--accent-bright);
-	}
-
-	/* Shown, then gone at the same moment, for a reader who asked for no
-	   animation — the store's timer is what actually takes it away. */
-	@media (prefers-reduced-motion: reduce) {
-		.said {
-			animation: none;
-		}
-	}
-
 </style>

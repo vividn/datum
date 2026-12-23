@@ -133,7 +133,7 @@
 		justify-content: center;
 		gap: 1rem;
 		min-height: 100%;
-		padding: 1rem 0;
+		padding: 0.75rem 0;
 		box-sizing: border-box;
 		color: var(--ink);
 		line-height: 1.35;

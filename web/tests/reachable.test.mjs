@@ -249,9 +249,6 @@ describe('on a phone-sized screen', () => {
 					assert.deepEqual(missed, [], `${state}, a press on a nowview handle reaches something else`);
 				};
 				await fold(page);
-				// The bar's one handle is drawn folded (da-d4tqt), so this is
-				// a press it could take.
-				await page.getByRole('button', { name: 'show the output' }).waitFor();
 				await grabbed('folded');
 				// Open, the output pops over the panes' foot (da_u6ng35af): what it covers is its own until it closes.
 				await unfold(page);

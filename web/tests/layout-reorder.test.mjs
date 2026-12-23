@@ -145,14 +145,6 @@ describe('a root tab dragged down the rail on a desktop', () => {
 
 /** Six tabs, a phone's bar full. */
 const SIX = opened(['welcome', 'fieldlist', 'collect', 'analyze', 'sync', 'docs'], 2);
-/** How far down the bar's drawn foot is at `x`, on the screen. */
-const footAt = (page, x) =>
-	page.locator('.root-bar .arch.foot path').evaluate((path, x) => {
-		const at = path.getScreenCTM();
-		const length = path.getTotalLength();
-		const points = Array.from({ length: 4001 }, (_, k) => path.getPointAtLength((length * k) / 4000).matrixTransform(at));
-		return points.reduce((best, p) => (Math.abs(p.x - x) < Math.abs(best.x - x) ? p : best)).y;
-	}, x);
 const scaleOf = (page, name) => tab(page, name).evaluate((t) => Number(getComputedStyle(t).scale) || 1);
 
 /** A finger on `name`'s icon, held until it is up, then moved by `to`, and taken off by `off`. */
@@ -174,7 +166,7 @@ async function finger(page, name) {
 
 for (const reducedMotion of ['no-preference', 'reduce'])
 	describe(`a root tab dragged on a phone, motion ${reducedMotion}`, () => {
-		test('held it lifts; dragged two places the others leave its gap, and it rides the curve; dropped it is there, and a reload keeps it', async () => {
+		test('held it lifts; dragged two places the others leave its gap, and it rides level; dropped it is there, and a reload keeps it', async () => {
 			await withApp(
 				async (app) => {
 					const { page, errors } = app;
@@ -184,12 +176,7 @@ for (const reducedMotion of ['no-preference', 'reduce'])
 					// Up before any move, larger, and nobody else has moved.
 					await until(() => scaleOf(page, 'Fields'), (scale) => scale > 1.1);
 					await stands(page, homes, { Home: 'Home', Collect: 'Collect', Analyze: 'Analyze' }, 'x');
-					// How far it rides from midway between the flat top and the foot: on the slope, over the flat middle, on the slope beyond.
-					const top = (await boxOf(page.locator('.root-bar .arch').first())).y;
-					const under = async () => {
-						const { x, y } = (await middles(page)).Fields;
-						return y - (top + (await footAt(page, x))) / 2;
-					};
+					const under = async () => (await middles(page)).Fields.y;
 					const rides = [await under()];
 					await held.to(homes.Analyze.x + 5);
 					await stands(page, homes, { Home: 'Home', Collect: 'Fields', Analyze: 'Collect', Sync: 'Sync' }, 'x');
@@ -200,7 +187,7 @@ for (const reducedMotion of ['no-preference', 'reduce'])
 					await until(async () => (await middles(page)).Fields.x, (x) => Math.abs(x - homes.Sync.x + 12) < 1);
 					rides.push(await under());
 					if (process.env.DATUM_SHOTS) await page.screenshot({ path: `${process.env.DATUM_SHOTS}/slope-${reducedMotion}.png` });
-					assert.ok(Math.max(...rides) - Math.min(...rides) <= 2, `off the curve: ${rides}`);
+					assert.ok(Math.max(...rides) - Math.min(...rides) <= 2, `not level: ${rides}`);
 					// Back, and the gap follows it.
 					await held.to(homes.Analyze.x + 5);
 					await stands(page, homes, { Collect: 'Fields', Analyze: 'Collect', Sync: 'Sync' }, 'x');

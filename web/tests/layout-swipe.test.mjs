@@ -123,40 +123,28 @@ describe('the swipe strip', () => {
 	const STRIP_REACH = 16;
 	const box = (page, selector) => page.locator(selector).boundingBox();
 
-	/**
-	 * Close the bar, and wait for it to get there. The tab stands through the
-	 * glide (da-sz4f6) and says «show the output» from its first frames, so its
-	 * word is where the bar is going. Its foot on the input's top is where it is.
-	 */
+	/** The output open or shut, as the `❯` says it. */
+	const opened = (page, open) => page.locator(`.prompt-bar button.prompt[aria-expanded="${open}"]`).waitFor();
+
+	/** Close the bar, and wait for it to get there: the last command's words then, in the strip. */
 	const closeBar = async (page) => {
 		await page.locator('.prompt-bar input').press('PageDown');
-		const tab = page.getByRole('button', { name: 'show the output' });
-		await until(
-			async () => {
-				const [t, input] = await Promise.all([tab.boundingBox(), box(page, '.prompt-bar .section.input')]);
-				return Math.abs(t.y + t.height - input.y);
-			},
-			(gap) => gap <= 1
-		);
-		return tab;
+		await opened(page, false);
+		await page.locator('.prompt-bar .section.output').waitFor({ state: 'detached' });
+		return page.getByRole('button', { name: 'show the output' });
 	};
 
-	test('fills the gap under the bottom widget, 1.3× as tall again, says nothing at rest, and a swipe from it moves the tab', async () => {
+	test('stands between the input bar and the tabs (da_wf1dkjjt), says nothing at rest, and a swipe from it moves the tab', async () => {
 		await withApp(
 			async ({ page }) => {
 				assert.equal(await shown(page), 'main');
-				const [strip, bottom, main] = await Promise.all([
-					box(page, STRIP),
-					page.locator('.cell.collect .pane').first().boundingBox(),
-					box(page, 'main')
-				]);
+				const [strip, bar, tabs] = await Promise.all([STRIP, '.prompt-bar', '.root-bar'].map((s) => box(page, s)));
 				assert.ok(Math.abs(strip.height - 20.8) <= 0.5, `the strip is ${strip.height}px tall, it was 16`);
-				assert.equal(strip.width, main.width, 'edge to edge');
-				assert.ok(Math.abs(strip.y + strip.height - (main.y + main.height)) <= 0.5, 'its foot is the top of the bar');
-				assert.ok(Math.abs(bottom.y + bottom.height - strip.y) <= 1, `the bottom widget ends at ${bottom.y + bottom.height}, the strip starts at ${strip.y}`);
+				assert.equal(strip.width, bar.width, 'edge to edge');
+				assert.ok(Math.abs(bar.y + bar.height - strip.y) <= 0.5, `the bar ends at ${bar.y + bar.height}, the strip starts at ${strip.y}`);
+				assert.ok(Math.abs(strip.y + strip.height - tabs.y) <= 0.5, `the strip ends at ${strip.y + strip.height}, the tabs start at ${tabs.y}`);
 				assert.equal((await page.locator(STRIP).textContent()).trim(), '', 'the strip has words at rest');
 				const y = strip.y + strip.height / 2;
-				// Left of the output's tab, which stands in the strip's right end (da_u6ng35af).
 				await swipe(page, 230, y, -220, 0);
 				await until(() => shown(page), (name) => name === 'tail');
 				await pastTheWindow(page);
@@ -167,7 +155,7 @@ describe('the swipe strip', () => {
 		);
 	});
 
-	test('a swipe from it moves the tab with the root scrolled, and a maximized pane stops above it', async () => {
+	test('a swipe from it moves the tab with the root scrolled, and a maximized pane stops above the bar', async () => {
 		await withApp(
 			async ({ page }) => {
 				const strip = await box(page, STRIP);
@@ -184,8 +172,8 @@ describe('the swipe strip', () => {
 					el.scrollTop = 0;
 				});
 				await page.locator('.cell.collect').getByRole('button', { name: /^maximize/ }).click();
-				const big = await page.locator('section.big').boundingBox();
-				assert.ok(Math.abs(big.y + big.height - strip.y) <= 1, `the big pane ends at ${big.y + big.height}, the strip starts at ${strip.y}`);
+				const [big, bar] = await Promise.all([box(page, 'section.big'), box(page, '.prompt-bar')]);
+				assert.ok(big.y + big.height <= bar.y + 1, `the big pane ends at ${big.y + big.height}, the bar starts at ${bar.y}`);
 				await swipe(page, 230, strip.y + strip.height / 2, -220, 0);
 				await until(() => shown(page), (name) => name === 'tail');
 			},
@@ -238,42 +226,41 @@ describe('the swipe strip', () => {
 		);
 	});
 
-	test('the output tab grew with the strip, and its word still fits in it', async () => {
+	test('the output tab is the strip’s height, and its word fits in it', async () => {
 		await withApp(
 			async ({ page, submit }) => {
 				await page.locator('.prompt-bar input').press('PageDown');
 				await submit('occur alfa , switch mood happy');
-				await page.waitForFunction(() => /mood/.test(document.querySelector('.prompt-bar .reopen .said')?.textContent));
+				await page.waitForFunction(() => /mood/.test(document.querySelector('.reopen .said')?.textContent));
 				const seen = await page.evaluate(() => {
-					const tab = document.querySelector('.prompt-bar .reopen');
+					const tab = document.querySelector('.reopen');
 					// The line's own box, which cuts what does not fit (da_u6ng35af).
 					const [t, w] = [tab.getBoundingClientRect(), tab.querySelector('.said').getBoundingClientRect()];
-					return { height: t.height, font: parseFloat(getComputedStyle(tab).fontSize), inside: w.left >= t.left && w.right <= t.right && w.top >= t.top && w.bottom <= t.bottom };
+					return { height: t.height === document.querySelector('.swipe-strip').getBoundingClientRect().height, font: parseFloat(getComputedStyle(tab).fontSize), inside: w.left >= t.left && w.right <= t.right && w.top >= t.top && w.bottom <= t.bottom };
 				});
-				assert.deepEqual(seen, { height: 18, font: 0.91 * 16, inside: true });
+				assert.deepEqual(seen, { height: true, font: 0.91 * 16, inside: true });
 			},
 			{ ...PHONE, prepare: twoLayouts }
 		);
 	});
 
-	test('a drag on the output tab moves the output, up and down, and never reloads', async () => {
+	test('a drag up on the output tab opens the output, one down on the output shuts it, and neither reloads', async () => {
 		await withApp(
 			async (app) => {
 				const { page, submit } = app;
 				await submit('occur coffee');
 				const show = await closeBar(page);
-				const hide = page.getByRole('button', { name: 'hide the output' });
 				await mark(page);
 				const from = async (tab) => {
 					const b = await tab.boundingBox();
 					return [b.x + b.width / 2, b.y + b.height / 2];
 				};
 				await swipe(page, ...(await from(show)), 0, -40);
-				await hide.waitFor();
+				await opened(page, true);
 				assert.equal(await shown(page), 'main', 'a drag up the tab moved the root tab');
 				await until(() => page.locator('.prompt-bar .section.output').boundingBox(), (b) => b && b.height > 40);
-				await swipe(page, ...(await from(hide)), 0, 70);
-				await show.waitFor();
+				await swipe(page, ...(await from(page.locator('.prompt-bar .section.output'))), 0, 70);
+				await opened(page, false);
 				await stillHere(app, 'a drag on the tab reloaded', '.prompt-bar');
 			},
 			{ ...PHONE, prepare: twoLayouts }
@@ -287,7 +274,6 @@ describe('the swipe strip', () => {
 			async ({ page, submit }) => {
 				await submit('occur coffee');
 				const show = await closeBar(page);
-				const hide = page.getByRole('button', { name: 'hide the output' });
 				const output = page.locator('.prompt-bar .section.output');
 				/** A swipe of `px` from `[x, y]`, `deg` from straight up (from straight down, `px` negative). */
 				const lean = (at, deg, px) => {
@@ -295,7 +281,6 @@ describe('the swipe strip', () => {
 					return swipe(page, ...at, Math.round(-Math.abs(px) * Math.sin(a)), Math.round(-px * Math.cos(a)));
 				};
 				const tab = await show.boundingBox();
-				// Inside its least width, 9rem: it narrows as its word fades.
 				const onTab = [tab.x + 135, tab.y + tab.height / 2];
 				const input = await box(page, '.prompt-bar .section.input');
 				const onInput = [input.x + input.width / 2, input.y + input.height / 2];
@@ -305,7 +290,7 @@ describe('the swipe strip', () => {
 					await rested(page, page.locator('.prompt-bar .section.input'));
 					assert.equal(await output.count(), 0, `30 degrees from vertical on the ${where} opened the output`);
 					await lean(at, 10, 60);
-					await hide.waitFor();
+					await opened(page, true);
 					await rested(page, output);
 					const open = await output.boundingBox();
 					const onOutput = [open.x + open.width / 2, open.y + open.height * 0.7];
@@ -313,7 +298,7 @@ describe('the swipe strip', () => {
 					await rested(page, output);
 					assert.equal((await output.boundingBox()).height, open.height, '30 degrees from vertical moved the open output');
 					await lean(onOutput, 10, -80);
-					await show.waitFor();
+					await opened(page, false);
 					await until(() => output.count(), (n) => n === 0);
 				}
 				assert.equal(await shown(page), 'main', 'a swipe up or down moved the root tab');
@@ -326,11 +311,11 @@ describe('the swipe strip', () => {
 		);
 	});
 
-	test('a short phone keeps the gap as tall as it was, and it still swipes', async () => {
+	test('a short phone keeps the strip whole, for the last command and its undo, and it still swipes', async () => {
 		await withApp(
 			async ({ page }) => {
 				const strip = await box(page, STRIP);
-				assert.ok(Math.abs(strip.height - 12) <= 0.5, `the strip is ${strip.height}px tall at 412×563`);
+				assert.ok(Math.abs(strip.height - 20.8) <= 0.5, `the strip is ${strip.height}px tall at 412×563`);
 				await swipe(page, 250, strip.y + strip.height / 2, -220, 0);
 				await until(() => shown(page), (name) => name === 'tail');
 			},
@@ -355,23 +340,23 @@ describe('the swipe strip', () => {
 		);
 	});
 
-	/** After a tap on the strip right of the output's tab: the words drawn, and whether they lie wholly beside the tab, in the strip. */
+	/** After a tap on the bare strip, right of the last command where that shows: the words drawn, and whether they lie clear of it and its undo. */
 	async function toldBeside(page) {
-		const [strip, tab] = await Promise.all([box(page, STRIP), box(page, '.prompt-bar .reopen')]);
-		await page.touchscreen.tap(strip.x + strip.width - 4, strip.y + strip.height / 2);
+		const strip = await box(page, STRIP);
+		const x = await page.evaluate(() => Math.min(innerWidth - 2, ((document.querySelector('.bar-undo') ?? document.querySelector('.reopen'))?.getBoundingClientRect().right ?? 100) + 4));
+		await page.touchscreen.tap(x, strip.y + strip.height / 2);
 		await page.locator(`${STRIP} .free`).waitFor();
 		return page.evaluate(() => {
 			const shows = (el) => el.getClientRects().length > 0;
 			const told = document.querySelector('.swipe-strip .told');
-			const tab = document.querySelector('.prompt-bar .reopen').getBoundingClientRect();
+			const last = (document.querySelector('.bar-undo') ?? document.querySelector('.reopen'))?.getBoundingClientRect();
 			const strip = document.querySelector('.swipe-strip').getBoundingClientRect();
 			const words = told.getBoundingClientRect();
 			const free = document.querySelector('.swipe-strip .free').getBoundingClientRect();
 			return {
 				said: shows(told) ? [...told.children].filter(shows).map((el) => el.textContent.trim() || '→').join(' ') : '',
-				clear: !shows(told) || (words.left >= tab.right - 0.5 && words.right <= strip.right + 0.5 && told.scrollWidth <= Math.ceil(words.width)),
-				centered: !shows(told) || Math.abs(words.left + words.width / 2 - (free.left + free.width / 2)) <= 1,
-				leftEdge: Math.abs(tab.left - strip.left) <= 1
+				clear: !shows(told) || (words.left >= (last?.right ?? strip.left) - 0.5 && words.right <= strip.right + 0.5 && told.scrollWidth <= Math.ceil(words.width)),
+				centered: !shows(told) || Math.abs(words.left + words.width / 2 - (free.left + free.width / 2)) <= 1
 			};
 		});
 	}
@@ -381,12 +366,12 @@ describe('the swipe strip', () => {
 	// then eventually just has just arrows <---->».
 	for (const [width, said] of [
 		[600, '→ swipe between tabs →'],
-		[320, '→ swipe →']
+		[320, '→ swipe between tabs →']
 	]) {
-		test(`at ${width}px the words stand clear of the output's tab, on its right, as «${said}»`, async () => {
+		test(`at ${width}px with no command to show, the strip’s words are whole and in its middle`, async () => {
 			await withApp(
 				async ({ page }) => {
-					assert.deepEqual(await toldBeside(page), { said, clear: true, centered: true, leftEdge: true });
+					assert.deepEqual(await toldBeside(page), { said, clear: true, centered: true });
 				},
 				{ ...PHONE, viewport: { width, height: 844 }, resize: true, prepare: twoLayouts }
 			);
@@ -398,10 +383,10 @@ describe('the swipe strip', () => {
 			async ({ page, submit }) => {
 				await page.locator('.prompt-bar input').press('PageDown');
 				await submit('occur alfa , switch mood ecstatically-happy-and-then-some');
-				await page.waitForFunction(() => /mood/.test(document.querySelector('.prompt-bar .reopen .said')?.textContent));
+				await page.waitForFunction(() => /mood/.test(document.querySelector('.reopen .said')?.textContent));
 				const seen = await toldBeside(page);
 				assert.ok(['→ →', ''].includes(seen.said), `the words say «${seen.said}»`);
-				assert.deepEqual({ ...seen, said: '' }, { said: '', clear: true, centered: true, leftEdge: true });
+				assert.deepEqual({ ...seen, said: '' }, { said: '', clear: true, centered: true });
 			},
 			{ ...PHONE, prepare: twoLayouts }
 		);
@@ -526,7 +511,7 @@ describe('the swipe strip', () => {
 				// Both as drawn this frame, the tab's from its transform and the texture's from its position.
 				const read = () =>
 					page.locator(STRIP).evaluate((el) => {
-						const tab = el.parentElement.querySelector(':scope > .content > .tab-body:not(.beside):not(.behind)');
+						const tab = document.querySelector('section.root > .content > .tab-body:not(.beside):not(.behind)');
 						const [x, y] = getComputedStyle(el).backgroundPosition.split(', ').at(-1).split(' ').map(parseFloat);
 						// The page's texture behind the panes too (da_hq80exnz).
 						const [px, py] = getComputedStyle(document.querySelector('.frame')).backgroundPosition.split(', ').at(-1).split(' ').map(parseFloat);
@@ -553,7 +538,7 @@ describe('the swipe strip', () => {
 				await onStrip(page, [[-60, 0], [-150, 0]], async (dx) => {
 					if (dx === -150)
 						await page.locator(STRIP).evaluate((el) => {
-							const tab = el.parentElement.querySelector(':scope > .content > .tab-body:not(.beside):not(.behind)');
+							const tab = document.querySelector('section.root > .content > .tab-body:not(.beside):not(.behind)');
 							const frames = (window.__frames = []);
 							const frame = () => {
 								const x = parseFloat(getComputedStyle(el).backgroundPosition.split(', ').at(-1));
@@ -583,10 +568,11 @@ describe('the swipe strip', () => {
 	// switch tabs then scroll the output section». PaneFrame's
 	// `STRIP_REACH_PX`, 16: a sideways swipe begun in it moves the tab, and a
 	// tap or a drag up or down there is the output's, as under it.
-	test('its reach over the output: a swipe across moves the tab, a tap and a drag down are the output\'s, and under it a swipe scrolls the output', async () => {
+	// On a phone the strip is under the input since da_wf1dkjjt, so this is a wide touch screen's.
+	test('on a tablet, its reach over the output: a swipe across moves the tab, a tap and a drag down are the output\'s, and under it a swipe scrolls the output', async () => {
 		await withApp(
 			async ({ page, submit }) => {
-				for (const n of [1, 2, 3, 4, 5]) await submit(`occur reach${n}`);
+				for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) await submit(`occur reach${n}`);
 				await unfold(page);
 				const roll = page.locator('.prompt-bar .section.output .roll');
 				assert.ok(await roll.evaluate((el) => el.scrollWidth > el.clientWidth + 100), 'the output does not scroll sideways: this case needs more commands');
@@ -657,9 +643,9 @@ describe('the swipe strip', () => {
 				await swipe(page, from, inReach(), 10 - from, 0);
 				await until(() => shown(page), (name) => name === 'tail');
 				assert.equal(await left(), scrolled, 'the swipe in the reach scrolled the output too');
-				assert.equal(await groups(), 5, 'the swipe in the reach cleared the output');
+				assert.equal(await groups(), 8, 'the swipe in the reach cleared the output');
 			},
-			{ ...PHONE, prepare: twoLayouts }
+			{ ...PHONE, viewport: { width: 744, height: 900 }, resize: true, prepare: twoLayouts }
 		);
 	});
 

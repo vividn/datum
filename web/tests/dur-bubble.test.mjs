@@ -12,7 +12,7 @@ before(startApp);
 after(stopApp);
 
 const PHONE = { viewport: { width: 375, height: 812 }, device: { isMobile: true, hasTouch: true }, home: ON_COLLECT, clock: HELD_AT };
-const DUR = '.root-bar [data-dur-bubble]';
+const DUR = '.time-row [data-dur-bubble]';
 const HOLD = 700;
 
 const KINDS = { coffee: 'moment', nap: 'on/off', room: 'change', person: 'record' };
@@ -153,7 +153,7 @@ for (const [widget, home, seen] of [
 			await shows('coffee,nap,person,room');
 		}));
 
-test('it is touched 44px tall, and with the keyboard up it stays', () =>
+test('it is touched 44px tall', () =>
 	withFields(async ({ page }) => {
 		const { x, y } = await middle(page);
 		const { width } = await page.locator(DUR).boundingBox();
@@ -162,8 +162,6 @@ test('it is touched 44px tall, and with the keyboard up it stays', () =>
 			[[x, y - 21], [x, y + 21], [x - width / 2 - 3, y], [x + width / 2 + 3, y]]
 		);
 		assert.deepEqual(touched, [true, true, true, true]);
-		await page.locator('.root-bar').evaluate((bar) => bar.classList.add('keyboard'));
-		assert.ok(await page.locator(DUR).isVisible());
 	}));
 
 test('on a wide screen it stands beside the clock, and the prompt keeps its place whatever it says', () =>
@@ -181,7 +179,7 @@ test('on a wide screen it stands beside the clock, and the prompt keeps its plac
 
 const SEVEN = { names: ['collect', 'welcome', 'fieldlist', 'analyze', 'sync', 'dayview', 'cli'], active: 0, temp: null };
 for (const width of [320, 375])
-	test(`at ${width}: however long the length, the triangle in the margin turns the tabs' page`, () =>
+	test(`at ${width}: however long the length, the triangle under the tabs turns their page`, () =>
 		withApp(async ({ page }) => {
 			const turn = async (way, to) => {
 				const at = await page.getByRole('button', { name: `${way} page of tabs` }).locator('svg').boundingBox();
@@ -200,7 +198,7 @@ for (const width of [320, 375])
 
 test('beside «full day» a tap is a moment of that day, and a drag a length in its place', () =>
 	withFields(async ({ page }) => {
-		await page.locator('.root-bar [data-date-bubble]').tap();
+		await page.locator('.time-row [data-date-bubble]').tap();
 		await until(() => pills(page), (p) => p.join() === '-D');
 		await tap(page);
 		await says(page, 'MOMENT set');

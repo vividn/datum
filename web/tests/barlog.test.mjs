@@ -246,10 +246,10 @@ describe('the bar is the way in', () => {
 				`the input's foot is at ${deep.input.bottom}, the page ends at ${deep.pages.bottom}`
 			);
 			assert.ok(Math.abs(deep.input.top - rest.input.top) <= 1, 'the input row moved');
-			// And the log over the bar, up to the top of the PAGE — the root
+			// And the log over the input and the time controls (da_wf1dkjjt), up to the top of the PAGE — the root
 			// tab bar is the app's own chrome and stands above it.
 			assert.ok(Math.abs(deep.log.top - deep.pages.top) <= 1, `the log starts at ${deep.log.top}`);
-			assert.ok(deep.log.bottom <= deep.bar.top + 1, `the log ends at ${deep.log.bottom}, under the bar's ${deep.bar.top}`);
+			assert.ok(Math.abs(deep.log.bottom - deep.input.top) <= 1, `the log ends at ${deep.log.bottom}, the input starts at ${deep.input.top}`);
 			// Over the dashboard, which keeps its height (da_u6ng35af).
 			assert.ok(Math.abs(deep.main.height - rest.main.height) <= 1, `the dashboard went from ${rest.main.height}px to ${deep.main.height}px`);
 			// ONE LIST, and full it is all in the log (da-0b2vy): the strip is
@@ -571,10 +571,10 @@ describe('a tap during a settle', () => {
 			await page.locator(BAR).dispatchEvent('click');
 			await page.locator(`${BAR} input`).fill('occur nope --nonsense');
 			await page.locator(`${BAR} input`).press('Enter');
-			await page.locator(`${BAR} .failed`).waitFor();
+			await page.locator(`.reopen.failed`).waitFor();
 
 			// Open it, and tap the box while it is still opening.
-			await page.locator(`${BAR} .failed`).click();
+			await page.locator(`.reopen.failed`).click();
 			await tap(page, `${BAR} input`);
 			await settled(page);
 
@@ -1055,18 +1055,13 @@ describe('the three states and the full screen', () => {
 		return `between: shown ${shown}, log ${height}`;
 	};
 
-	/** A control of the bar's that is in neither section is a handle. */
-	const handles = (page) => page.getByRole('button', { name: 'show the output' }).count();
-
 	// «the swiping up and down on the output section/input section is
-	// sufficient here» (vividn, 2026-10-28, da-pnxug), and the tab that says
-	// «show the output» only closed, with no output to swipe (da-d4tqt).
+	// sufficient here» (vividn, 2026-10-28, da-pnxug).
 	test('a swipe on the input or the output: up from closed is the row, up from the row full, down from full the row, down from the row closed', async () => {
 		await phone(async (app) => {
 			const { page } = app;
 			await app.submit('occur coffee');
 			assert.equal(await state(page), 'closed');
-			assert.equal(await handles(page), 1, 'closed, no handle is drawn');
 			for (const [on, dy, want] of [
 				[INPUT, -60, 'row'],
 				[OUTPUT, -60, 'full'],
@@ -1079,7 +1074,6 @@ describe('the three states and the full screen', () => {
 			]) {
 				await dragBy(page, on, dy);
 				assert.equal(await state(page), want, `a ${dy}px swipe on ${on} did not leave the bar ${want}`);
-				assert.equal(await handles(page), +(want === 'closed'), `${want}, the handles are wrong`);
 			}
 			assert.deepEqual(app.errors, []);
 		});
@@ -1089,10 +1083,11 @@ describe('the three states and the full screen', () => {
 	// show a little ^------^ handle in middle above the input bar that
 	// reopens it» (da-d4tqt), and 2026-10-30: «let's put it on the far right,
 	// and have it protruding into the swipe space» (da-k5kwu); the far left since
-	// 2026-12-19 (da_yzp8l5zj).
+	// 2026-12-19 (da_yzp8l5zj). A wide screen's alone since da_wf1dkjjt.
 	test('closed, a tab comes out of the input’s top border at the far left and opens the row; at the row it stands on the output and closes it; full there is none', async () => {
-		await phone(async (app) => {
+		await desktop(async (app) => {
 			const { page } = app;
+			await shut(page);
 			await app.submit('occur coffee');
 			assert.equal(await state(page), 'closed');
 			const handle = page.getByRole('button', { name: 'show the output' });
@@ -1136,6 +1131,7 @@ describe('the three states and the full screen', () => {
 			await dragBy(page, INPUT, 60);
 			assert.equal(await state(page), 'closed');
 			assert.equal(await handle.count(), 1, 'closed again, the handle is not back');
+			await unfold(page);
 			assert.deepEqual(app.errors, []);
 		});
 	});

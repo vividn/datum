@@ -214,9 +214,9 @@
 		inset: 0;
 		padding: inherit;
 	}
-	/* The input bar's height under it: `--bar-room`, which no `inputless` zeroes (routes/+layout.svelte). */
+	/* The input bar's height under it, `--bar-room`, less what stands there with none (routes/+layout.svelte). */
 	.behind.barred {
-		bottom: var(--bar-room);
+		bottom: calc(var(--bar-room) - var(--bar-height));
 	}
 	.behind:not(.kept) {
 		visibility: hidden;

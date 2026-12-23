@@ -1,112 +1,108 @@
-// The bar's undo (da_l19cs81q): where Send stands, while nothing is typed and
-// the output shows a newest command that wrote, it is that command's ↶.
+// The bar's undo (da_l19cs81q): right after the last command's answer in a phone's rough patch, while that shows and
+// the command wrote, it is that command's ↶ (da_wf1dkjjt).
 //
-// vividn, 2026-12-17: «right after doing an action that changes something in
-// the database (so something where the latest output box has an undo button),
-// while the latest output render still shows on the output tab, and while
-// nothing is typed into the input bar, show an undo button on the input bar
-// on the right hand side where the submit button normally is».
+// vividn, 2026-12-23: «remove the undo button on the right side of the input bar when the output section is open. That
+// was a misunderstanding of what I wanted the other day and should be superseded by the new undo button appearing on the
+// rough patch», «show the undo right to the right of that little render line, keep it close for smaller commands», and of
+// the line: «It's just when it fades no tab is left».
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { sharedApp, startApp, stopApp } from './support/app.mjs';
-import { withBarShut } from './support/layout.mjs';
+import { sharedApp, startApp, stopApp, todayAt, withApp } from './support/app.mjs';
+import { DESKTOP, withBarShut } from './support/layout.mjs';
 import { unfold } from './support/bar.mjs';
 
 before(startApp);
 after(stopApp);
 
 // A layout with a CLI widget beside the dashboard, so the bar has an output section.
-const shared = sharedApp({ viewport: { width: 1280, height: 900 }, prepare: withBarShut });
-const onSeam = async (fn) => {
+const PHONE = { viewport: { width: 390, height: 844 }, device: { isMobile: true, hasTouch: true }, prepare: withBarShut };
+const shared = sharedApp(PHONE);
+const onPhone = async (fn) => {
 	const app = await shared();
 	await app.home();
 	await app.empty();
 	return fn(app);
 };
 
-const BOX = '.prompt-bar input';
-const UNDO = '.prompt-bar button.send.bar-undo';
-const SEND = '.prompt-bar button[aria-label="run the line"]';
-const SHOW = '.prompt-bar button[aria-label="show the output"]';
-const HIDE = '.prompt-bar button[aria-label="hide the output"]';
+const PATCH = '.rough-patch';
+const UNDO = `${PATCH} button.bar-undo`;
+const LAST = `${PATCH} .reopen`;
+const rows = async (app, field) => JSON.parse((await app.run(['tail', field, '--json'])).stdout).rows;
 
-describe('the bar’s undo', () => {
-	test('stands for the newest write’s ↶ while the line is empty and the output shows it', async () => {
-		await onSeam(async (app) => {
+describe('the rough patch’s undo', () => {
+	test('stands right after the last command’s line, takes it back, and is gone', async () => {
+		await onPhone(async (app) => {
 			const { page } = app;
 			await app.submit('occur barundo -y -t 10:00');
-			// The output closed: no undo.
-			assert.equal(await page.locator(UNDO).count(), 0, 'an undo with the output closed');
-			await page.locator(SHOW).click();
 			await page.locator(UNDO).waitFor();
-			assert.match(await page.locator(UNDO).innerText(), /undo/);
+			assert.equal((await page.locator(UNDO).innerText()).trim(), 'undo');
 			assert.equal(await page.locator(`${UNDO} svg`).count(), 1, 'no icon');
-			assert.equal(await page.locator(SEND).count(), 0, 'Send beside it');
+			const [patch, last, undo] = await Promise.all([PATCH, LAST, UNDO].map((s) => page.locator(s).boundingBox()));
+			assert.ok(last.x <= 1 && undo.x >= last.x + last.width && undo.x - last.x - last.width < 10, `the command is ${JSON.stringify(last)}, the undo ${JSON.stringify(undo)}`);
+			assert.ok(undo.x + undo.width <= patch.x + patch.width, `the undo ends at ${undo.x + undo.width}`);
+			assert.ok(undo.y >= patch.y - 0.5 && undo.y + undo.height <= patch.y + patch.height + 0.5, 'the undo is out of the strip');
 
-			// Typed, Send is back at once; cleared, the undo again.
-			await page.locator(BOX).fill('o');
-			await page.locator(SEND).waitFor();
-			assert.equal(await page.locator(UNDO).count(), 0, 'the undo over a typed line');
-			await page.locator(BOX).fill('');
-			await page.locator(UNDO).waitFor();
-
-			// A pill is on the line too: Send, as before (vremya on #2642).
-			await page.evaluate(() => window.datum.bar.setPills([{ id: 'd', kind: 'note', text: 'cups=2' }]));
-			await page.locator('.prompt-bar .pill').waitFor();
+			await page.locator(UNDO).tap();
 			await page.locator(UNDO).waitFor({ state: 'detached' });
-			assert.equal(await page.locator(SEND).count(), 1, 'no Send under a pill');
-			await page.evaluate(() => window.datum.bar.setPills([]));
-			await page.locator(UNDO).waitFor();
-
-			// Hidden, it goes with the output.
-			await page.locator(HIDE).click();
-			await page.locator(UNDO).waitFor({ state: 'detached' });
-			await page.locator(SHOW).click();
-			await page.locator(UNDO).waitFor();
-
-			// Pressed, it is the box's ↶: the entry gone, the box the undo's, and no undo left.
-			await page.locator(UNDO).click();
-			await page.locator('.prompt-bar .frame.struck').waitFor();
-			await page.locator(UNDO).waitFor({ state: 'detached' });
-			const { rows } = JSON.parse((await app.run(['tail', 'barundo', '--json'])).stdout);
-			assert.equal(rows.length, 0, 'the undo left the entry');
+			await app.idle();
+			assert.equal((await rows(app, 'barundo')).length, 0, 'the undo left the entry');
 		});
 	});
 
-	test('stands for no command that only read', async () => {
-		await onSeam(async (app) => {
+	test('fades with the last command, and the strip is then empty', async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			await page.clock.runFor(200);
+			await app.idle();
+			assert.equal((await page.locator(PATCH).innerText()).trim(), '', 'words with nothing logged');
+			await app.submit('occur barfade -y -t 10:00');
+			await page.locator(UNDO).waitFor();
+			await app.clock.forward(16_000);
+			await page.locator(UNDO).waitFor({ state: 'detached' });
+			assert.equal(await page.getByRole('button', { name: 'show the output' }).count(), 0, 'a tab is left');
+			assert.equal((await page.locator(PATCH).innerText()).trim(), '');
+		}, { ...PHONE, clock: todayAt(12, 0), holdTimers: true });
+	});
+
+	test('stands for no command that only read, nor one that failed', async () => {
+		await onPhone(async (app) => {
 			const { page } = app;
 			await app.submit('occur barread -y -t 11:00');
+			await page.locator(UNDO).waitFor();
 			await app.submit('tail');
-			await page.locator(SHOW).click();
-			await page.locator(`.prompt-bar .group:first-child`).waitFor();
-			await page.evaluate(() => new Promise(requestAnimationFrame));
-			assert.equal(await page.locator(UNDO).count(), 0, 'an undo after tail');
+			await page.locator(UNDO).waitFor({ state: 'detached' });
+			await app.submit('occur barread --nonsense');
+			await page.locator(`${LAST}.failed`).waitFor();
+			assert.equal(await page.locator(UNDO).count(), 0, 'an undo after an error');
 		});
 	});
 
-	// A refused undo says why where a touch screen sees it, not in a title alone: a notice over the
-	// bar, on a phone, where the button is its icon alone, and on a desktop alike (da_sp2xvnjm).
-	for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }])
-		test(`at ${viewport.width}px, a press on a refused undo says so over the bar`, async () => {
-			await onSeam(async (app) => {
-				const { page } = app;
-				await page.setViewportSize(viewport);
-				try {
-					await app.submit(`occur barrefused${viewport.width} -y -t 12:00 cups=2`);
-					const [{ hid }] = JSON.parse((await app.run(['tail', `barrefused${viewport.width}`, '--json'])).stdout).rows;
-					await app.run(['update', hid, 'cups=3']);
-					await unfold(page);
-					await page.locator(UNDO).click();
-					const told = page.locator('.prompt-bar .undo-refused');
-					await told.waitFor();
-					assert.equal(await told.innerText(), 'cannot undo: changed elsewhere');
-					assert.equal(await page.locator(UNDO).getAttribute('aria-disabled'), 'true');
-					await told.waitFor({ state: 'detached' });
-				} finally {
-					await page.setViewportSize({ width: 1280, height: 900 });
-				}
-			});
+	// A refused undo says why where a touch screen sees it, not in a title alone: a notice over the bar (da_sp2xvnjm).
+	test('a press on a refused undo says so over the bar', async () => {
+		await onPhone(async (app) => {
+			const { page } = app;
+			await app.submit('occur barrefused -y -t 12:00 cups=2');
+			const [{ hid }] = await rows(app, 'barrefused');
+			await app.run(['update', hid, 'cups=3']);
+			await page.locator(UNDO).tap();
+			const told = page.locator('.prompt-bar .undo-refused');
+			await told.waitFor();
+			assert.equal(await told.innerText(), 'cannot undo: changed elsewhere');
+			assert.equal(await page.locator(UNDO).getAttribute('aria-disabled'), 'true');
+			await told.waitFor({ state: 'detached' });
 		});
+	});
 });
+
+for (const [name, screen] of [['a phone', PHONE], ['a wide screen', { ...DESKTOP, prepare: withBarShut }]])
+	test(`on ${name} the input bar has no undo, the output open`, async () => {
+		await withApp(async (app) => {
+			const { page } = app;
+			await app.submit('occur barnone -y -t 10:00');
+			await unfold(page);
+			await page.locator('.prompt-bar .group .frame').first().waitFor();
+			assert.equal(await page.locator('.prompt-bar .section.input button', { hasText: 'undo' }).count(), 0);
+			assert.equal(await page.locator('.bar-undo').filter({ visible: true }).count(), 0);
+		}, screen);
+	});

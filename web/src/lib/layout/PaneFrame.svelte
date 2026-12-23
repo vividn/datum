@@ -218,6 +218,8 @@
 <script lang="ts">
 	import { setContext, tick, untrack, type Snippet } from 'svelte';
 	import { on } from 'svelte/events';
+	import { MediaQuery } from 'svelte/reactivity';
+	import { PHONE_WIDTH } from './defaults.js';
 	import { act } from '#lib/act.ts';
 	import { currentDb } from '#lib/database.ts';
 	import { ask } from '#lib/confirm.ts';
@@ -644,6 +646,13 @@
 	 */
 	const swipes = $derived(many && !dim && (locked || !root));
 	const axis = $derived(vertical ? 'y' : 'x');
+	/** On a phone the strip stands under the input bar, in the shell's row for it (RoughPatch.svelte, da_wf1dkjjt). */
+	const phone = new MediaQuery(`(max-width: ${PHONE_WIDTH}px)`);
+	const placed = (strip: HTMLElement) => {
+		if (!phone.current) return;
+		document.querySelector('.rough-patch')?.append(strip);
+		return () => strip.remove();
+	};
 	/** The strip at the page's foot: where a finger is, and there are tabs to swipe to. */
 	const stripped = $derived(root && swipes && $badge > ROW);
 	/** A tap on the strip, counted so another restarts the fade; 0 while its words are gone. */
@@ -691,18 +700,19 @@
 
 	/**
 	 * The words stand in the strip's width the output's tab leaves them
-	 * (da_yzp8l5zj), followed as the tab grows with a command's words: the
-	 * `.free` box starts where the tab ends, and its container queries step
+	 * (da_yzp8l5zj), or on a phone its undo after it, followed as the tab grows with a command's words: the
+	 * `.free` box starts where they end, and its container queries step
 	 * the words down to what fits.
 	 */
 	function clearOfTab(free: HTMLElement) {
-		const tab = document.querySelector('.prompt-bar .reopen');
+		const tab = document.querySelector('.reopen');
 		const strip = free.parentElement;
 		if (!tab || !strip) return;
 		const fit = () => {
 			const s = strip.getBoundingClientRect();
 			const t = tab.getBoundingClientRect();
-			free.style.marginLeft = t.bottom > s.top && t.top < s.bottom ? `${Math.max(0, t.right - s.left)}px` : '';
+			const end = (document.querySelector('.rough-patch .bar-undo') ?? tab).getBoundingClientRect().right;
+			free.style.marginLeft = t.bottom > s.top && t.top < s.bottom ? `${Math.max(0, end - s.left)}px` : '';
 		};
 		const watch = new ResizeObserver(fit);
 		watch.observe(tab);
@@ -1193,11 +1203,13 @@
 				{syncing ? 'sync' : 'not syncing'}
 			</div>
 		{/if}
+		{#key phone.current}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div
 			class="swipe-strip"
 			class:gripped
 			bind:this={stripEl}
+			{@attach placed}
 			style:--slide="{SLIDE_MS}ms"
 			style:background-position={vertical ? `0 ${worn + offset}px` : `${worn + offset}px 0`}
 			ontouchstart={onTouchStart}
@@ -1219,6 +1231,7 @@
 				{/if}
 			{/key}
 		</div>
+		{/key}
 	{/if}
 </section>
 </div>
@@ -2028,18 +2041,21 @@
 	   (da-sz4f6), vividn, 2026-10-31: «increase the height of the rough patch
 	   x1.3»: 16px to 20.8px. Set on the page rather than the section, so
 	   the bar's warnings stand over the strip, not under it (PromptBar.svelte,
-	   da-ahwmc). */
-	:global(:root:has(section.stripped)) {
-		--strip-rise: 0px;
-		--strip-height: calc(0.75rem + var(--strip-rise));
+	   da-ahwmc). On a phone it is out of the page, under the input bar
+	   (RoughPatch.svelte), and takes nothing of the page. */
+	@media (min-width: 721px) {
+		:global(:root:has(section.stripped)) {
+			--strip-rise: 0px;
+			--strip-height: calc(0.75rem + var(--strip-rise));
+		}
 	}
-	@media (min-height: 600px) {
+	@media (min-width: 721px) and (min-height: 600px) {
 		:global(:root:has(section.stripped)) {
 			--strip-rise: 0.55rem;
 		}
 	}
 	.stripped {
-		padding-bottom: var(--strip-rise);
+		padding-bottom: var(--strip-rise, 0px);
 	}
 	/* Tiny scattered dots (`--rough`, app.css). vividn, 2026-10-30: «I like
 	   scattered the best». */
@@ -2059,6 +2075,12 @@
 		white-space: nowrap;
 		touch-action: none;
 		transition: background-position var(--slide) ease-out;
+	}
+	@media (max-width: 720px) {
+		.swipe-strip {
+			inset: 0;
+			height: auto;
+		}
 	}
 	.swipe-strip.gripped {
 		transition: none;
@@ -2128,7 +2150,7 @@
 	.sync-pull {
 		position: absolute;
 		left: 50%;
-		bottom: calc(var(--strip-rise) + 0.5rem);
+		bottom: calc(var(--strip-rise, 0px) + 0.5rem);
 		z-index: 4;
 		display: flex;
 		flex-direction: column;

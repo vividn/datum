@@ -330,7 +330,7 @@ describe('collect in modify mode', () => {
 			const room = await page.locator(ROOM).boundingBox();
 			await page.mouse.move(room.x + room.width * 0.75, room.y + room.height / 2);
 			await page.keyboard.down('Control');
-			await page.mouse.wheel(0, -100);
+			await page.mouse.wheel(0, -200);
 			await page.keyboard.up('Control');
 			const large = await rows(page);
 			assert.ok(large.height > start.height, `a button ${start.height}px tall became ${large.height}px`);

@@ -28,7 +28,7 @@
 	  button's title, its label and the menu.
 	- a small UP TRIANGLE after the name, always drawn (da_mrpfl0fl, vividn,
 	  2026-12-19: «the db name goes on the bottom in the center with a <small
-	  up triange> next to it»), turned down while the picker is open. It
+	  up triange> next to it»; at the left since da_wf1dkjjt), turned down while the picker is open. It
 	  sits OUTSIDE the ellipsizing box, so a cut name and the triangle never
 	  compete for the same pixels.
 	- a press SWAPS THE BAR'S TABS FOR THE DATABASES, in the same places

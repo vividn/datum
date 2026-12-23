@@ -126,7 +126,7 @@ test('behind another tab, a write costs it no runs; in front again, it reads', (
 		{ ...DESKTOP, home: { names: ['analyze', 'collect'], active: 0 } }
 	));
 
-test('at 390×844 the charts are on top and every control in the bottom third; the picker moves the charts and the stats', () =>
+test('at 390×844 the charts are on top and every control in the bottom three eighths; the picker moves the charts and the stats', () =>
 	withApp(
 		async (app) => {
 			const { page } = app;
@@ -140,11 +140,12 @@ test('at 390×844 the charts are on top and every control in the bottom third; t
 			const argv = widget.locator('.stats code.argv');
 			await until(() => argv.textContent(), (t) => /^stats coffee --since /.test(t));
 
+			// A third until the time controls and the rough patch took their rows under them (da_wf1dkjjt).
 			const height = page.viewportSize().height;
 			const chart = await widget.locator('figure').first().boundingBox();
 			for (const control of await widget.locator('.controls button').all()) {
 				const box = await control.boundingBox();
-				assert.ok(box.y >= (height * 2) / 3, `${await control.textContent()} at ${box.y} of ${height}`);
+				assert.ok(box.y >= (height * 5) / 8, `${await control.textContent()} at ${box.y} of ${height}`);
 				assert.ok(box.y > chart.y + chart.height, 'a control above the chart');
 			}
 			// The field is the big one, at the left.

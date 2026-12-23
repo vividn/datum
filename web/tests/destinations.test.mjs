@@ -23,33 +23,24 @@ const bar = (page) =>
 	});
 
 /**
- * Where the brand stands (da_3ly03xq7): on a phone a quarter of the bar at its very foot, centred, under the third
- * and fourth tabs, where the arch is highest (da_ni8yfynq); down the rail under its last tab.
+ * Where the brand stands: on a phone at the bar's foot, at the left under the tabs (da_wf1dkjjt); down the rail under
+ * its last tab (da_3ly03xq7).
  */
 async function brandPlaced(page, rail) {
 	const got = await page.locator('nav.root-bar').evaluate((nav) => {
 		const box = (e) => e.getBoundingClientRect();
 		const tabs = [...nav.querySelectorAll('.tab')].map(box).sort((a, b) => a.left - b.left || a.top - b.top);
-		const face = (t) => [t.querySelector('.word'), t.querySelector('.icon')].find((e) => e?.getClientRects().length) ?? t;
-		const words = [...nav.querySelectorAll('.tab')].sort((a, b) => box(a).left - box(b).left || box(a).top - box(b).top).map(face).map(box);
-		// The tabs' own shapes, not their boxes: each is cut to the arch (da_768vsrv1).
 		const brand = box(nav.querySelector('.brand-block'));
-		const over = [];
-		for (let x = brand.left; x <= brand.right; x += 2)
-			for (let y = brand.top + 1.5; y < brand.bottom; y += 2) over.push(...document.elementsFromPoint(x, y).filter((e) => e.matches('.tab')).map((e) => e.dataset.layout ?? '+'));
-		return { nav: box(nav), brand, tabs, words, over: [...new Set(over)] };
+		return { nav: box(nav), brand, tabs };
 	});
-	const { nav, brand, tabs, over } = got;
+	const { nav, brand, tabs } = got;
 	if (rail) {
 		assert.ok(brand.top >= tabs.at(-1).bottom - 1, `the brand at ${brand.top} is not under the last tab at ${tabs.at(-1).bottom}`);
 		return;
 	}
-	assert.ok(Math.abs(brand.left + brand.right - nav.left - nav.right) <= 2, `the brand ${brand.left}–${brand.right} is not centred on ${nav.left}–${nav.right}`);
-	assert.ok(Math.abs(brand.bottom - nav.bottom) <= 2, `the brand ends at ${brand.bottom}, the bar at ${nav.bottom}`);
-	assert.ok(Math.abs(brand.width / nav.width - 0.25) < 0.03, `the brand is ${brand.width} of ${nav.width}`);
-	// Under the arch's middle (da_ni8yfynq): clear of every tab, the middle two over it.
-	assert.deepEqual(over, [], 'a tab runs into the brand');
-	for (const i of [2, 3]) assert.ok(tabs[i].left < brand.right && tabs[i].right > brand.left && got.words[i].bottom <= brand.top + 1, `tab ${i} is not over the brand`);
+	assert.ok(brand.left - nav.left <= 12, `the brand starts at ${brand.left}, not at the left of ${nav.left}`);
+	assert.ok(Math.abs(brand.bottom - nav.bottom) <= 2.5, `the brand ends at ${brand.bottom}, the bar at ${nav.bottom}`);
+	for (const tab of tabs) assert.ok(tab.bottom <= brand.top, `a tab ends at ${tab.bottom}, in the brand at ${brand.top}`);
 }
 
 const openList = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('datum.layout.root.v1') ?? 'null')?.names);

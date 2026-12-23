@@ -484,10 +484,6 @@ export const dropHids = (gone: string[]): void => {
 	if (pill) setHids(hidsOf(pill).filter((h) => !gone.some((g) => same(g, h))), !!pill.locked);
 };
 
-/** What the bar's undo says while a press found its command changed elsewhere (Prompt.svelte). */
-export const REFUSED_UNDO = 'cannot undo: changed elsewhere';
-/** That press, said over the bar as a notice: a title is never seen on a touch screen (da_sp2xvnjm). */
-export const undoRefused = writable(false);
 
 /**
  * What is typed at the command line, wherever it is drawn. THE buffer:

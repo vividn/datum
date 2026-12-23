@@ -496,10 +496,10 @@ describe('the anatomy: OUTPUT over INPUT', () => {
 				input: box('.prompt-bar .section.input'),
 				output: box('.prompt-bar .section.output'),
 				mark: box('.root-bar .brand'),
-				clock: box(':is(.root-bar, .prompt-bar .section.input) > .stamp [data-time-bubble]'),
+				clock: box(':is(.time-row, .prompt-bar .section.input) > .stamp [data-time-bubble]'),
 				caret: box('.prompt-bar .line > .prompt'),
 				field: box('.prompt-bar input'),
-				reads: document.querySelector(':is(.root-bar, .prompt-bar .section.input) > .stamp [data-time-bubble]').textContent,
+				reads: document.querySelector(':is(.time-row, .prompt-bar .section.input) > .stamp [data-time-bubble]').textContent,
 				// The prompt line's own rule, which this row overrides: read
 				// COMPUTED, because the override and the rule it overrides are
 				// the same specificity until one of them says `form` (#46).
@@ -548,8 +548,8 @@ describe('the anatomy: OUTPUT over INPUT', () => {
 	});
 
 	// da_i6mpb36b: the mark moved to the root bar, so the row is the ❯ and the box; da_3ly03xq7: the clock stands
-	// before the ❯ on a wide screen, and on a phone on the line over the root bar.
-	test('the input row is the ❯ and the box, in that order, at every width, the clock with seconds before them on a wide screen', async (t) => {
+	// before the ❯ on a wide screen, and on a phone in a row of its own over the input (da_wf1dkjjt).
+	test('the input row is the ❯ and the box, in that order, at every width, the clock with seconds before them on a wide screen and over them on a phone', async (t) => {
 		await desktop(async (app) => {
 			const { page } = app;
 			await atEachScreen(t, page, [{ width: 1280, height: 900 }, { width: 390, height: 664 }, { width: 360, height: 640 }], async (viewport) => {
@@ -558,7 +558,7 @@ describe('the anatomy: OUTPUT over INPUT', () => {
 				assert.match(p.reads, /^\d\d:\d\d:\d\d$/, `the clock reads ${p.reads} at ${viewport.width}px`);
 				assert.ok(p.caret.right <= p.field.left + 1, `the ❯ ends at ${p.caret.right}, the box starts at ${p.field.left}`);
 				if (viewport.width > 720) assert.ok(p.clock.right <= p.caret.left && p.clock.top >= p.input.top - 1 && p.clock.bottom <= p.input.bottom + 1, `the clock is not before the ❯ in the row: ${JSON.stringify(p.clock)}`);
-				else assert.ok(Math.abs((p.clock.top + p.clock.bottom) / 2 - p.input.bottom) <= 2, `the clock is ${p.clock.top}–${p.clock.bottom}, not on the line at ${p.input.bottom}`);
+				else assert.ok(p.clock.bottom <= p.input.top && p.clock.top >= p.bar.top, `the clock is ${p.clock.top}–${p.clock.bottom}, not over the input at ${p.input.top}`);
 				for (const [what, box] of [['the ❯', p.caret], ['the box', p.field]])
 					assert.ok(
 						box.top >= p.input.top - 1 && box.bottom <= p.input.bottom + 1,
@@ -644,7 +644,7 @@ describe('the arrow folds the output, and a drag does too', () => {
 			const { page } = app;
 			await atEachScreen(t, page, [DESKTOP.viewport, NARROW.viewport], async () => {
 				const reached = await page.evaluate(() =>
-					['.root-bar .brand', ':is(.root-bar, .prompt-bar .section.input) > .stamp .clock'].map((selector) => {
+					['.root-bar .brand', ':is(.time-row, .prompt-bar .section.input) > .stamp .clock'].map((selector) => {
 						const el = document.querySelector(selector);
 						const { left, right, top, bottom } = el.getBoundingClientRect();
 						const at = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
@@ -653,7 +653,7 @@ describe('the arrow folds the output, and a drag does too', () => {
 				);
 				assert.deepEqual(reached, [
 					'.root-bar .brand reached',
-					':is(.root-bar, .prompt-bar .section.input) > .stamp .clock reached'
+					':is(.time-row, .prompt-bar .section.input) > .stamp .clock reached'
 				]);
 
 				await page.locator('.root-bar .brand').click();
@@ -678,7 +678,7 @@ describe('folded, a command still answers', () => {
 	/** The app with a clock the test holds, page and CLI together; every load starts folded (da_u6ng35af). */
 	const held = (at) => ({ ...PHONE, clock: at, holdTimers: true, prepare: withBarShut });
 
-	const marks = (page) => page.locator(`${BAR} .reopen .action`);
+	const marks = (page) => page.locator(`.reopen .action`);
 	const LINE_OF_TWO = 'occur charlie , switch mood happy';
 
 	/** What is left to type in, to the pixel it is drawn at. */
@@ -735,8 +735,8 @@ describe('folded, a command still answers', () => {
 			const one = await boxWidth(page);
 			await app.submit(LINE_OF_TWO);
 			// One time for both, after the first action (da_u6ng35af).
-			await page.waitForFunction(() => /mood/.test(document.querySelector('.prompt-bar .reopen .said')?.innerText));
-			const line = await page.locator(`${BAR} .reopen .said`).innerText();
+			await page.waitForFunction(() => /mood/.test(document.querySelector('.reopen .said')?.innerText));
+			const line = await page.locator(`.reopen .said`).innerText();
 			assert.match(line.replace(/\s+/g, ' '), /^MOMENT 12:00 ?charlie \S*, CHANGE mood \S* ?happy ?$/, line);
 			assert.ok(Math.abs((await boxWidth(page)) - one) <= 0.5, 'the word moved the box');
 			const colors = await marks(page).evaluateAll((els) => els.map((el) => getComputedStyle(el).color));
@@ -744,9 +744,9 @@ describe('folded, a command still answers', () => {
 			assert.deepEqual(colors, ['rgb(38, 162, 105)', 'rgb(38, 162, 105)']);
 
 			const fit = await page.evaluate(() => {
-				const tab = document.querySelector('.prompt-bar .reopen').getBoundingClientRect();
+				const tab = document.querySelector('.reopen').getBoundingClientRect();
 				// The line's own box, which cuts what does not fit.
-				const ink = document.querySelector('.prompt-bar .reopen .said').getBoundingClientRect();
+				const ink = document.querySelector('.reopen .said').getBoundingClientRect();
 				return { tab: [tab.left, tab.top, tab.right, tab.bottom], ink: [ink.left, ink.top, ink.right, ink.bottom] };
 			});
 			assert.ok(
@@ -758,7 +758,7 @@ describe('folded, a command still answers', () => {
 			assert.ok(fit.tab[2] - fit.tab[0] <= 0.8 * bar.width + 0.5, `the tab is ${fit.tab[2] - fit.tab[0]}px of ${bar.width}px`);
 
 			await app.submit('occur bravo , occur nope --nonsense');
-			await page.waitForFunction(() => document.querySelector('.prompt-bar .reopen .said')?.textContent.trim() === 'ERROR!');
+			await page.waitForFunction(() => document.querySelector('.reopen .said')?.textContent.trim() === 'ERROR!');
 			assert.deepEqual(app.errors, []);
 		}, { ...held(AT), viewport: { width: 360, height: 640 } });
 	});
@@ -782,8 +782,8 @@ describe('folded, a command still answers', () => {
 			const NONE = '';
 			const said = async (line, sees) => {
 				await app.submit(line);
-				await page.waitForFunction((re) => new RegExp(re).test(document.querySelector('.prompt-bar .reopen .rest')?.textContent), sees);
-				const tab = await runs(`${BAR} .reopen .rest`);
+				await page.waitForFunction((re) => new RegExp(re).test(document.querySelector('.reopen .rest')?.textContent), sees);
+				const tab = await runs(`.reopen .rest`);
 				assert.deepEqual(tab, await runs('.cli .doc .what'), `${line}: the tab is not the output`);
 				return tab;
 			};
@@ -813,8 +813,8 @@ describe('folded, a command still answers', () => {
 			await app.idle();
 
 			await app.submit('occur nope --nonsense');
-			await page.locator(`${BAR} .failed`).waitFor();
-			const failed = page.locator(`${BAR} .failed`);
+			await page.locator(`.reopen.failed`).waitFor();
+			const failed = page.locator(`.reopen.failed`);
 			assert.equal((await failed.innerText()).trim(), 'ERROR!');
 			assert.equal(
 				await failed.locator('.chip').evaluate((el) => getComputedStyle(el).backgroundColor),
@@ -861,9 +861,9 @@ describe('folded, a command still answers', () => {
 				await app.submit(line);
 				await app.idle();
 				return page.evaluate(() => {
-					const failed = document.querySelector('.prompt-bar .failed');
+					const failed = document.querySelector('.reopen.failed');
 					if (failed) return { failed: failed.innerText.trim() };
-					return [...document.querySelectorAll('.prompt-bar .reopen .action')].map((el) => ({
+					return [...document.querySelectorAll('.reopen .action')].map((el) => ({
 						text: el.innerText,
 						color: getComputedStyle(el).color
 					}));

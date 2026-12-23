@@ -151,17 +151,18 @@ async function tapArrow(page, name) {
 	await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 }
 
-test('a triangle in the margin turns to the page that way, and none stands at an end', () =>
+test('a triangle beside the dots turns to the page that way, and none stands at an end', () =>
 	withApp(
 		async ({ page }) => {
 			assert.deepEqual(await arrowsOn(page, 1, 3), [NEXT]);
 			if (process.env.DATUM_SHOTS) await page.screenshot({ path: `${process.env.DATUM_SHOTS}/arrows-first.png` });
-			assert.ok((await page.getByRole('button', { name: NEXT }).boundingBox()).height >= 44);
-			// It takes the outer tab's top alone, over its icon: every point under that is the tab's.
+			// In the brand's row, under the tabs (da_wf1dkjjt): every point of a tab is the tab's.
+			const next = await page.getByRole('button', { name: NEXT }).boundingBox();
+			assert.ok(next.width >= 44 && next.height >= 28, JSON.stringify(next));
 			assert.ok(
 				await page.locator('nav.root-bar .tab').last().evaluate((tab) => {
 					const r = tab.getBoundingClientRect();
-					return [0.45, 0.7, 0.95].every((y) => [2, r.width / 2, r.width - 2].every((x) => tab.contains(document.elementFromPoint(r.left + x, r.top + y * r.height))));
+					return [0.05, 0.45, 0.7, 0.95].every((y) => [2, r.width / 2, r.width - 2].every((x) => tab.contains(document.elementFromPoint(r.left + x, r.top + y * r.height))));
 				})
 			);
 			await tapArrow(page, NEXT);

@@ -31,6 +31,8 @@
 	import BarLog from '#lib/BarLog.svelte';
 	import { attach, glideEnds, logHeight, shown } from '#lib/log.ts';
 	import PromptBar from '#lib/PromptBar.svelte';
+	import RoughPatch from '#lib/RoughPatch.svelte';
+	import TimeRow from '#lib/TimeRow.svelte';
 	import Waiting from '#lib/Waiting.svelte';
 	import Damaged from '#lib/Damaged.svelte';
 	import { damaged } from '#lib/damaged.ts';
@@ -43,6 +45,8 @@
 	import { boot as bootEngine } from '#lib/layout/engine.ts';
 	import { besideBar, boot as bootShell, openPlace } from '#lib/layout/shell.ts';
 	import { layout } from '#lib/layout/current.ts';
+	import { PHONE_WIDTH } from '#lib/layout/defaults.ts';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { approving, joining } from '#lib/syncView.ts';
 	import { get, toStore } from 'svelte/store';
 	import { colorOf, currentDb, DEFAULT_DB, INTERNAL_DB, refusedDb } from '#lib/database.ts';
@@ -68,6 +72,7 @@
 	 */
 	const front = $derived($layout.root.tabs[$layout.root.active]);
 	const inputless = $derived(front?.input === false);
+	const phone = new MediaQuery(`(max-width: ${PHONE_WIDTH}px)`);
 
 	// The input bar slides up into place as a tab that shows it comes in front, and down out of sight as one that
 	// does not (da_fnhwvum4), vividn, 2026-12-14: «the input bar slides up into place (quickly 200ms but with some
@@ -278,7 +283,10 @@
 		<div class="veiled" class:gone={inputless} inert={$besideBar}><BarLog /></div>
 		<!-- Leaving, it is gone but for the slide: `aria-hidden` too, since a role query that skips no `inert` would find two choosers (da_j2a70qai). -->
 		<div class="veiled" class:gone={inputless && !leaving} class:leaving inert={leaving} aria-hidden={leaving || undefined}><PromptBar /></div>
+		<!-- With no input bar a phone keeps the time controls, as the rail keeps the clock (RootBar.svelte). -->
+		{#if inputless && phone.current}<div class="veiled" inert={$besideBar}><TimeRow /></div>{/if}
 	</div>
+	<RoughPatch {inputless} inert={$besideBar} />
 	<PlaceModal />
 	<RetimeSheet />
 </div>
@@ -310,15 +318,17 @@
 		   rest was padding. The OUTPUT keeps its 3.6rem — that number is the
 		   four raw lines and the two-line document it has to hold
 		   (BarResult.svelte), and it is not the row's to shrink. */
-		--input-height: calc(2.9rem + var(--clock-room));
-		/* Under the input row on a phone, for the clock on the line below it (RootBar.svelte, da_k6s1nekc). */
-		--clock-room: 0px;
+		--input-height: 2.9rem;
+		/* The time controls' row over the input on a phone (TimeRow.svelte, da_wf1dkjjt). */
+		--time-room: 0px;
 		/* The output section's column of Open CLI over Clear (PromptBar.svelte, da_1gl60w6z): on a
 		   phone as wide as «hold to» on a line, so two commands stand whole beside it at 390px (vividn,
 		   2026-12-16: «at least 2 commands in view is nice, the buttons don't have to be square»). */
 		--ends-width: 3.2rem;
 		/* The destination bar's height where it is under the page (a phone's), else none: RootBar.svelte. */
 		--nav-room: 0px;
+		/* The rough patch's, over it (RoughPatch.svelte). */
+		--patch-room: 0px;
 		/* ONE ENTRY TALL (da-7xp82). vividn, 2026-10-28: «it is too tall right
 		   now, it should be wide enough for a single entry to fit nicely (+
 		   maybe space for one line for extra data) / let's make the font size
@@ -353,17 +363,17 @@
 		);
 		/* Of the page with the destination bar's room given back (`--nav-room`), so a phone gets the lines it
 		   had before the bar moved to its foot (da_ny50xf4t). */
-		--output-height: clamp(var(--output-entry), 15cqh + 0.15 * var(--nav-room), calc(var(--output-entry) + var(--output-line)));
+		--output-height: clamp(var(--output-entry), 15cqh + 0.15 * (var(--nav-room) + var(--patch-room)), calc(var(--output-entry) + var(--output-line)));
 		/* The hairline that separates the bar from the dashboard is part of
 		   the bar's box, so it belongs in the sum: without it the sections
 		   add up to a pixel more than the bar they are in, and the output's
 		   foot hangs one pixel below the screen. */
 		--bar-rule: 1px;
-		/* The bar is the input row and the rule. The output section and the log
+		/* The bar is the input row and the rule, and a phone's time controls. The output section and the log
 		   open OVER the dashboard and never shrink it (da_u6ng35af), vividn,
 		   2026-12-14: «when it opens it does not shrink the page … it just pops
 		   over». */
-		--bar-room: calc(var(--input-height) + var(--bar-rule));
+		--bar-room: calc(var(--time-room) + var(--input-height) + var(--bar-rule));
 		--bar-height: var(--bar-room);
 		position: fixed;
 		top: var(--viewport-top, 0px);
@@ -388,28 +398,36 @@
 
 	@media (max-width: 720px) {
 		.shell {
-			/* The row and the tabs' band give the bubbles their height, not the page (da_utq2we9i). */
-			--clock-room: 13px;
-			--input-height: calc(2.5rem + var(--clock-room));
+			--time-room: 2.25rem;
+			--input-height: 2.5rem;
+			--patch-room: 1.3rem;
 			--nav-room: 5.4rem;
-			grid-template: 'top' auto 'pages' minmax(0, 1fr) 'rail' auto / minmax(0, 1fr);
+			grid-template: 'top' auto 'pages' minmax(0, 1fr) 'patch' auto 'rail' auto / minmax(0, 1fr);
 		}
 	}
 
-	/* The keyboard covers the home indicator, and of the destinations only the clock's and the date's lower half is left. */
+	/* The tabs without their words (`narrow`, RootBar.svelte) want less, and the panes have it (da_wf1dkjjt). */
+	@media (max-width: 367px) {
+		.shell {
+			--time-room: 2.125rem;
+			--nav-room: 4.6rem;
+		}
+	}
+
+	/* The keyboard covers the home indicator, and the destinations go (RootBar.svelte). */
 	.shell.keyboard {
 		padding-block-end: 0;
 	}
 
 	@media (max-width: 720px) {
 		.shell.keyboard {
-			--nav-room: 1.1rem;
+			--nav-room: 0px;
 		}
 	}
 
-	/* No input bar (`inputless`): the dashboard is the whole page. */
+	/* No input bar (`inputless`): the dashboard is the whole page, but for a phone's time controls. */
 	.shell.inputless {
-		--bar-height: 0px;
+		--bar-height: var(--time-room);
 	}
 
 	/* The page: the dashboard, the log, the bar. `overflow: hidden` and a

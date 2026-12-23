@@ -54,7 +54,7 @@ const apart = (earlier, later) => (seconds(later) - seconds(earlier) + 86400) % 
 /**
  * The CLOCK, before the ❯ on a wide screen and on the root bar's top line on a phone (da_3ly03xq7) — not an entry's `.stamp`.
  */
-const CLOCK = ':is(.root-bar, .prompt-bar .section.input) > .stamp [data-time-bubble]';
+const CLOCK = ':is(.time-row, .prompt-bar .section.input) > .stamp [data-time-bubble]';
 const promptClock = (page) => page.locator(CLOCK).innerText();
 
 /** Every scrollback stamp, oldest first. */

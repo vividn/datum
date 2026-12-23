@@ -54,11 +54,11 @@ describe('the ❯ opens and shuts the output', () => {
 	/** Whether the output is open, by the tab's word, and whether any command or dialog is drawn. */
 	const seen = (page) =>
 		page.evaluate(() => ({
-			output: !!document.querySelector('.prompt-bar .reopen.open'),
+			output: !!document.querySelector('.prompt-bar button.prompt[aria-expanded="true"]'),
 			palette: !!document.querySelector('.prompt-bar [data-command]') || !!document.querySelector('dialog[open]')
 		}));
 	const until = async (page, output) => {
-		await page.locator(`${BAR} .reopen${output ? '.open' : ':not(.open)'}`).waitFor();
+		await page.locator(`${BAR} button.prompt[aria-expanded="${output}"]`).waitFor();
 		await rested(page, page.locator(BAR));
 		return seen(page);
 	};
@@ -171,7 +171,7 @@ describe('with input on the line, the ❯ is the ×', () => {
 	test('the output shut with text typed: the ❯ unfolds on its own ground, and a tap clears the line, the focus staying in the box', async () => {
 		await onPage(async ({ page, errors }) => {
 			await page.locator(CHEVRON).click();
-			await page.locator(`${BAR} .reopen:not(.open)`).waitFor();
+			await page.locator(`${BAR} button.prompt[aria-expanded="false"]`).waitFor();
 			await rested(page, page.locator(BAR));
 			await page.locator(BOX).fill('occur tea');
 			const cross = await face(page);
@@ -183,7 +183,7 @@ describe('with input on the line, the ❯ is the ×', () => {
 			const after = await face(page);
 			assert.deepEqual(pick(after, KEYS), { ...CHEVRON_FACE, label: 'open the output', title: 'open the output' });
 			assert.equal(after.focus, 'INPUT', 'the × took the focus from the box');
-			assert.equal(await page.locator(`${BAR} .reopen.open`).count(), 0, 'the × opened the output');
+			assert.equal(await page.locator(`${BAR} button.prompt[aria-expanded="true"]`).count(), 0, 'the × opened the output');
 			assert.deepEqual(errors, []);
 		});
 	});
@@ -194,7 +194,7 @@ describe('with input on the line, the ❯ is the ×', () => {
 			await page.evaluate((pill) => window.datum.bar.setPills([pill]), NOTE);
 			assert.deepEqual(pick(await face(page), KEYS), CHEVRON_FACE);
 			await page.locator(CHEVRON).click();
-			await page.locator(`${BAR} .reopen:not(.open)`).waitFor();
+			await page.locator(`${BAR} button.prompt[aria-expanded="false"]`).waitFor();
 			assert.equal(await page.evaluate(() => window.datum.bar.pills().length), 1, 'the ❯ cleared the pill');
 			await page.evaluate(() => window.datum.bar.setPills([]));
 			assert.deepEqual(errors, []);

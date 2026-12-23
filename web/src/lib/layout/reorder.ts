@@ -14,7 +14,7 @@
 // tabs elastically jump around, leaving space for the popped out dragged tab
 // to fall into»). Every tab stands at a PLACE along the bar, a fraction while
 // it moves, and springs to the one it is due; the tab that is up is at the
-// pointer's. How a place is drawn, its curve too, is the bar's (`seat`).
+// pointer's. How a place is drawn is the bar's (`seat`).
 // Letting go moves the tab; Escape and a cancelled pointer put it back, the
 // same springs taking it there. Either way the click the drag leaves behind
 // is swallowed, so a drag never also switches or opens the menu.

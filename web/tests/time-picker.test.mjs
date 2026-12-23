@@ -11,7 +11,7 @@ before(startApp);
 after(stopApp);
 
 const PHONE = { viewport: { width: 375, height: 812 }, device: { isMobile: true, hasTouch: true }, home: ON_COLLECT, clock: HELD_AT };
-const TIME = '.root-bar [data-time-bubble]';
+const TIME = '.time-row [data-time-bubble]';
 const PICKER = 'dialog[data-time-picker]';
 const SHOTS = process.env.DATUM_SHOTS;
 

@@ -697,19 +697,20 @@ describe('the mark and the clock, in the root bar', () => {
 					const box = (s) => document.querySelector(s).getBoundingClientRect();
 					return {
 						mark: box('.root-bar .brand'),
-						clock: box('.root-bar .stamp'),
+						clock: box('.time-row .stamp'),
 						nav: box('.root-bar'),
 						row: box('.prompt-bar .section.input').left,
+						top: box('.prompt-bar .section.input').top,
 						caret: box('.prompt-bar .line > .prompt').left,
-						reads: document.querySelector('.root-bar .stamp').textContent,
-						clipped: ['.root-bar .brand .name', '.root-bar .stamp .clock'].map((s) => document.querySelector(s)).filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className)
+						reads: document.querySelector('.time-row .stamp').textContent,
+						clipped: ['.root-bar .brand .name', '.time-row .stamp .clock'].map((s) => document.querySelector(s)).filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className)
 					};
 				});
 				assert.match(got.reads, /^\d\d:\d\d:\d\d$/, `the clock reads ${got.reads}`);
-				assert.ok(got.clock.top < got.nav.top && got.clock.bottom > got.nav.top, `the clock is ${got.clock.top}–${got.clock.bottom}, not on the bar's top at ${got.nav.top}`);
+				assert.ok(got.clock.bottom <= got.top, `the clock ends at ${got.clock.bottom}, not over the input at ${got.top}`);
 				assert.ok(got.nav.bottom - got.mark.bottom < 6, `the mark ends at ${got.mark.bottom}, the bar at ${got.nav.bottom}`);
-				for (const [what, b] of [['the mark', got.mark], ['the clock', got.clock]])
-					assert.ok(Math.abs(b.left + b.right - got.nav.left - got.nav.right) <= 4, `${what} is ${b.left}–${b.right}, not centred on ${got.nav.left}–${got.nav.right}`);
+				assert.ok(got.mark.left < 30, `the mark starts at ${got.mark.left}, not at the left`);
+				assert.ok(Math.abs(got.clock.left + got.clock.right - got.nav.left - got.nav.right) <= 4, `the clock is ${got.clock.left}–${got.clock.right}, not centred on ${got.nav.left}–${got.nav.right}`);
 				assert.deepEqual(got.clipped, []);
 				assert.ok(got.caret - got.row < 40, `the ❯ starts at ${got.caret}, the row at ${got.row}`);
 				await page.locator('.root-bar .brand').tap();

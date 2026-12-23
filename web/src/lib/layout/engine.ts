@@ -15,7 +15,7 @@
 // nowhere to put, and comes back the moment a CLI widget is added.
 
 import { tick } from 'svelte';
-import { get, writable } from 'svelte/store';
+import { derived, get, writable } from 'svelte/store';
 import { clearUnlockedPills, dropHids, fieldPill, focusLine, pills, setFieldPill, showGhost, text, type Pill } from '#lib/bar.ts';
 import { grammarOf, pillWord, type Grammar, type GrammarEntry } from '#lib/commands.ts';
 import { withPills } from '#lib/selection.ts';
@@ -24,7 +24,7 @@ import { initDb } from '#lib/db.ts';
 import { asking, fileCommand } from '#lib/dbio.ts';
 import { syncCommand } from '#lib/sync.ts';
 import { parseEcho, runEchoed, type EchoDoc } from '#lib/echo.ts';
-import { cli as history, record, stepped, wroteBy, type Command } from '#lib/cliStore.ts';
+import { cli as history, marks, record, stepped, wroteBy, type Command } from '#lib/cliStore.ts';
 import { keepReads, lastWrite, predict, run, unpredict, type RunResult } from '#lib/run.ts';
 import { FROZEN_AT } from '#lib/dbProtocol.ts';
 import { onOtherTab } from '#lib/changes.ts';
@@ -600,6 +600,32 @@ export async function stepButton(entry: Command): Promise<boolean> {
 		mark(ok ? undefined : 'elsewhere');
 	}
 	return ok;
+}
+
+/**
+ * THE BAR'S UNDO (da_l19cs81q): the newest command's ↶, pressed from outside its box, in the rough patch, right
+ * after that command's answer while it shows there (RoughPatch.svelte). vividn, 2026-12-23, of the input bar's right side, where
+ * it stood until da_wf1dkjjt: «superseded by the new undo button appearing on the rough patch».
+ */
+export const REFUSED_UNDO = 'cannot undo: changed elsewhere';
+/** The command a press found so, a while. */
+const refused = writable<Command | null>(null);
+/** That press, said over the bar as a notice: a title is never seen on a touch screen (da_sp2xvnjm). */
+export const undoRefused = derived(refused, Boolean);
+
+const newest = derived(history, ({ scrollback }) => scrollback.findLast((entry) => !stepped(entry)));
+
+/** The newest command's ↶ is live (it wrote, and is neither undone, buried, nor being stepped), or was just refused. */
+export const undoable = derived([newest, marks, steps, refused], ([entry, all, busy, no]) => {
+	const mark = entry && all.get(entry);
+	return !!entry && (no === entry || (!!mark && !mark.undone && !mark.buried && !busy.has(entry.ranAt)));
+});
+
+export async function undoNewest(): Promise<void> {
+	const entry = get(newest);
+	if (!entry || get(refused) === entry || (await stepButton(entry))) return;
+	refused.set(entry);
+	setTimeout(() => refused.update((now) => (now === entry ? null : now)), 3000);
 }
 
 /**
