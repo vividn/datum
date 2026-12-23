@@ -3,9 +3,8 @@
 // vividn, 2026-10-27: «as you're swiping through the tabs, the tab bar at
 // the top should scroll with the active tab, so that it is visible. and
 // also possible to see what the next and previous tabs are». The strip
-// scrolled sideways until da_i6mpb36b; now the bar draws the first tabs
-// that fit and, where the tab in front is past them, draws it in its last
-// place, so a swipe never leaves it off screen.
+// scrolled sideways until da_i6mpb36b; now the bar shows the page of tabs
+// the one in front is on, so a swipe never leaves it off screen.
 
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,7 +24,7 @@ const opened = (names, active) => ({
 			if (sessionStorage.getItem('rootscroll.seeded')) return;
 			sessionStorage.setItem('rootscroll.seeded', '1');
 			localStorage.setItem('datum.layout.root.v1', json);
-		}, JSON.stringify({ names, active }))
+		}, JSON.stringify({ names, active, temp: null }))
 });
 
 const MANY = ['main', 'tail', 'cli', 'aliases', 'stats', 'sync', 'fieldlist', 'welcome'];
@@ -33,7 +32,7 @@ const MANY = ['main', 'tail', 'cli', 'aliases', 'stats', 'sync', 'fieldlist', 'w
 /**
  * The tabs the bar draws, by the layout each holds (a destination's word is not its name, da_ny50xf4t), which of
  * them lie wholly inside the bar, the one in front, and whether the bar overflows. The strip no longer scrolls: the
- * bar draws the first that fit and the tab in front in its last place (da_i6mpb36b).
+ * bar draws the page of the one in front (da_3bm7lfg2).
  */
 const inView = (page) =>
 	page.locator('nav.root-bar').evaluate((bar) => {
@@ -66,15 +65,15 @@ describe('the root bar keeps the tab in front in view', () => {
 			await rootTab(page, 'sync').click();
 			await framed(page, 'sync');
 
-			// Swipes onward past the bar to the last tab: each is drawn in the slot on its way.
+			// Swipes onward to the last tab: the bar turns to its page on the way.
 			for (let i = MANY.indexOf('sync') + 1; i < MANY.length; i++) {
 				await swipeOver(page, page.locator('section.root > .content'), -120, 0, { x: 0.5, y: 0.97 });
 				await framed(page, MANY[i]);
-				assert.deepEqual((await inView(page)).names, [...MANY.slice(0, 5), MANY[i]]);
+				assert.deepEqual((await inView(page)).names, i < 6 ? MANY.slice(0, 6) : MANY.slice(6));
 			}
 
-			// The arrow keys walk the bar back to its first tab.
-			for (let i = 5; i > 0; i--) {
+			// The arrow keys walk the page back to its first tab.
+			for (let i = MANY.length - 1; i > 6; i--) {
 				await page.locator('.root-bar [role="tab"][aria-selected="true"]').press('ArrowLeft');
 				await framed(page, MANY[i - 1]);
 			}

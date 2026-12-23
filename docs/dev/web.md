@@ -113,16 +113,16 @@ laid out the same way.
 ### The root tabs
 
 - The root tabs are a bar of destinations (`#lib/layout/RootBar.svelte`, da_ny50xf4t): at a phone's foot,
-  under the input bar, a rail down a wide screen's left. The tabs are ONE ordered list, its first `placed` (shell.ts,
-  kept with the list) on PAGES a swipe, a dot or PageUp/PageDown turns, the slot the last page's last place
-  (da_3bm7lfg2); a page shows (da_i6mpb36b): `BAR_TABS`, six, at a phone's foot between a flat top line and a curved foot (`--sag`,
+  under the input bar, a rail down a wide screen's left. The tabs are ONE ordered list, on
+  PAGES a swipe, a dot or PageUp/PageDown turns (da_3bm7lfg2); a page shows (da_i6mpb36b): `BAR_TABS`, six, at a phone's foot between a flat top line and a curved foot (`--sag`,
   its foot and each tab's cut from `curve` in RootBar.svelte, da_768vsrv1, da_k6s1nekc), the database's name (Brand.svelte) centred under its middle and the clock and ISO date on its top
   line, and down the rail as many as fit, the name at its foot and the clock before the input bar's `❯` (da_3ly03xq7).
-  A resize changes only how many. The last place is the slot: its «⋮» at its right edge opens the chooser of every layout not on the bar, the list's past it
-  first (no single widget, which Change Widget's chooser has), and «+ New layout», a pick swapping it, the old one
-  first past the bar; whatever opens a layout from elsewhere lands there (`swapIn`), and a tab's «Choose layout»
-  swaps that tab. A root tab is never closed. Under 368px each tab is its icon.
-  A tab's inline style is `seat(place)` alone, the place a fraction while it is dragged or slides aside: `reorder.ts` rewrites the whole of it each frame, so nothing else goes in a tab's `style` (da_zakusoko).
+  A resize changes only how many. In the middle of the page shown, whichever it is, stands the one TEMPORARY tab (`Tab.temp`, da_t8tn2xum), smaller
+  and dotted: whatever opens a layout from elsewhere opens it there (`swapIn`, shell.ts), in place of the one before it. It closes
+  30 s after it is left, or at a reload, and dropped among the others by a hold and a drag it is one of them (`placeTab`). With none, a «⋯» there opens the
+  chooser of every layout not on the bar (no single widget, which Change Widget's chooser has) and «+ New layout»; a tab's «Choose layout»
+  swaps that tab. No other root tab is ever closed. Under 368px each tab is its icon.
+  A tab's inline style is `seat(place)` alone, the place a fraction while it is dragged or slides aside: `reorder.ts` rewrites the whole of it each frame, so nothing else goes in a tab's `style` (da_zakusoko). A place is a tab's width, and the middle is part of one, so a tab past it stands at `stand(p)`.
   While an on-screen keyboard is up (`keyboardUp` in `routes/+layout.svelte`) a phone's foot is the clock and the date alone (da_qk7ed55i).
   The brand's ▴ swaps the tabs for the device's databases in the same places, each its name in its `colorOf` accent,
   the last «⋯» every database with whose each is and `new database`; the brand again brings the tabs back
@@ -294,7 +294,7 @@ laid out the same way.
   Revert, and «Factory default» under it a shipped tree, each written
   nowhere until Save (`showVersion`, da_wvwkgi0q).
   Every widget is `inert` and dimmed meanwhile
-  (TabBody's `still`), as are the other tabs and the slot's «…», which only drag. A pane of several tabs has
+  (TabBody's `still`), as are the other tabs, which only drag, and the «⋯». A pane of several tabs has
   no `×`: its `⋯`'s Close tab closes one (da-k5hu5). ONE MODE AT TWO
   SCOPES (da-k5hu5): a hold on a pane's MAXIMIZE in normal mode — the app's
   one hold, `web/src/lib/hold.ts`, a right click its desktop twin — enters

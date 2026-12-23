@@ -27,6 +27,7 @@ import { nativeCopy, withWallClock } from './support/sync.mjs';
 import { OPFS_DIR } from '../src/lib/databases.ts';
 import { until } from './support/until.mjs';
 import { dragged, taken } from './support/syncactions.mjs';
+import { placeRoot } from './support/layout.mjs';
 
 before(startApp);
 after(stopApp);
@@ -828,6 +829,7 @@ describe('when the sync widget reads again', () => {
 			const { page } = app;
 			await fixture(app);
 			await onHome(app);
+			await placeRoot(page);
 			await app.toCollect();
 			await app.idle();
 			await watch(page);

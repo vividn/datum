@@ -234,12 +234,22 @@ export const rootMenuButton = (page) => page.locator('.root-bar [role="tab"][ari
  */
 export const rootTab = (page, layout) => page.locator(`.root-bar [role="tab"][data-layout="${layout}"]`);
 
-/**
- * The sixth tab's «…» (da_i6mpb36b; More's menu before it): the chooser, and the row named `label` picked in it —
- * a layout's word (`Home` for `welcome`), which takes the sixth place on the bar.
- */
+/** The bar's temporary tab, in its middle (da_t8tn2xum). */
+export const tempTab = (page) => page.locator('.root-bar [role="tab"].temp');
+
+/** Open the chooser for the temporary tab: from the middle's «⋯», or, with one open, its own «Choose layout». */
+export async function openLayouts(page) {
+	const opener = page.getByRole('button', { name: 'open another layout' });
+	if (await opener.count()) return opener.click();
+	const temp = tempTab(page);
+	if ((await temp.getAttribute('aria-selected')) !== 'true') await temp.click();
+	await temp.and(page.locator('[aria-selected="true"]')).click();
+	await page.getByRole('menuitem', { name: 'Choose layout' }).click();
+}
+
+/** The row named `label` picked in that chooser — a layout's word (`Home` for `welcome`) — which is the temporary tab. */
 export async function more(page, label) {
-	await page.getByRole('button', { name: 'choose the last tab' }).click();
+	await openLayouts(page);
 	await page.getByRole('menuitem', { name: label, exact: true }).click();
 	await page.locator('[role="menu"]').waitFor({ state: 'detached' });
 }
@@ -297,6 +307,13 @@ export const saveOpenTab = (page) =>
 	page.evaluate(() => {
 		const { root } = window.datum.layout.current();
 		return window.datum.shell.save(root.tabs[root.active].id);
+	});
+
+/** The open root tab dropped first on the bar: one of its own tabs, and no temporary one's to replace (da_t8tn2xum). */
+export const placeRoot = (page) =>
+	page.evaluate(() => {
+		const { root } = window.datum.layout.current();
+		return window.datum.shell.placeTab(root.tabs[root.active].id, 0);
 	});
 
 /** Keep the open root tab where it is a preview: a tap on it (da_1519fev6), and it is upright. A place is kept already (da_i6mpb36b). */

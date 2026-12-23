@@ -484,10 +484,11 @@ describe('the picker', () => {
 		page.evaluate(() => ({
 			dbs: [...document.querySelectorAll('.root-bar .db')].map((el) => {
 				const style = getComputedStyle(el);
-				return { name: el.textContent.trim(), color: style.color, font: style.fontFamily, current: el.getAttribute('aria-current'), area: el.style.gridArea };
+				return { name: el.textContent.trim(), color: style.color, font: style.fontFamily, current: el.getAttribute('aria-current'), left: el.getBoundingClientRect().left, top: el.getBoundingClientRect().top };
 			}),
 			tabs: [...document.querySelectorAll('.root-bar [role="tab"]')].map((el) => el.dataset.layout),
-			more: document.querySelector('.root-bar .more')?.style.gridArea ?? null,
+			first: document.querySelector('.root-bar .tab')?.getBoundingClientRect().toJSON(),
+			more: document.querySelector('.root-bar .more')?.getBoundingClientRect().right,
 			name: document.querySelector('.root-bar .brand .name').textContent,
 			clock: !!document.querySelector(':is(.root-bar, .prompt-bar .section.input) > .stamp .clock')
 		}));
@@ -513,12 +514,11 @@ describe('the picker', () => {
 
 					await page.locator(BRAND).click();
 					// Five places and «⋯»: the pool is re-read as the picker opens.
-					await until(() => bar(page), (b) => b.dbs.length === 5);
+					// The tabs' places: the first database where the first tab stood, «⋯» where the last did.
+					const at = (a, b) => Math.abs(a - b) <= 1;
+					await until(() => bar(page), (b) => b.dbs.length === 5 && at(b.dbs[0].left, before.first.left) && at(b.dbs[0].top, before.first.top) && (viewport.width > 600 || at(b.more, viewport.width - before.first.left)));
 					const open = await bar(page);
 					assert.deepEqual(open.tabs, [], 'a tab is drawn beside the databases');
-					// The tabs' places: the first database where the first tab stood, «⋯» where the last did.
-					assert.equal(open.dbs[0].area, '1 / 1');
-					if (viewport.width < 600) assert.equal(open.more, '1 / 6');
 					assert.deepEqual(open.dbs.map((d) => d.name), ['alpha', 'beta', 'datum', 'delta', 'epsilon']);
 					assert.ok(!open.dbs.some((d) => d.name === '_internal'));
 					assert.deepEqual(open.dbs.filter((d) => d.current).map((d) => d.name), ['datum']);
@@ -573,13 +573,8 @@ describe('the picker', () => {
 		await phone.solo(async ({ page }) => {
 			await page.locator(BRAND).click();
 			await page.locator('.root-bar .db').first().waitFor();
-			const areas = await page.evaluate(() => ({
-				dbs: [...document.querySelectorAll('.root-bar .db')].map((el) => el.style.gridArea),
-				more: document.querySelector('.root-bar .more').style.gridArea
-			}));
-			assert.ok(areas.dbs.length < 5);
-			assert.equal(areas.dbs[0], '1 / 1');
-			assert.equal(areas.more, '1 / 6', '«⋯» is not in the last place');
+			const { dbs } = await until(() => bar(page), (b) => Math.abs(page.viewportSize().width - b.more - b.dbs[0].left) <= 1);
+			assert.ok(dbs.length < 5);
 			await page.locator(BRAND).click();
 			await page.locator('.root-bar .db').first().waitFor({ state: 'detached' });
 		});

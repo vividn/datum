@@ -143,7 +143,7 @@ describe('a root tab dragged down the rail on a desktop', () => {
 	});
 });
 
-/** Six tabs, a phone's bar full, the last in the slot. */
+/** Six tabs, a phone's bar full. */
 const SIX = opened(['welcome', 'fieldlist', 'collect', 'analyze', 'sync', 'docs'], 2);
 /** How far down the bar's drawn foot is at `x`, on the screen. */
 const footAt = (page, x) =>
@@ -221,30 +221,22 @@ for (const reducedMotion of ['no-preference', 'reduce'])
 		});
 	});
 
-test('a tab dropped on the slot takes it, and the tab from past the bar it drew stands beside it; a drag either way turns no page, though pages wrap', async () => {
+test('a drag on the last page, either way, turns no page, though pages wrap', async () => {
 	await withApp(
 		async ({ page, errors }) => {
-			// `placed` 7: a second page with `cli` first, the slot last, drawing `backups` from past the bar.
 			await until(() => rootTabs(page), (now) => now.length === 2);
 			const homes = await middles(page);
 			const [first, last] = await rootTabs(page);
-			const held = await finger(page, first);
-			// The slot's icon is 12px left of its middle, for the «⋮».
-			await held.to(homes[last].x + 20);
-			await stands(page, homes, { [last]: first }, 'x', 13);
-			await held.off();
-			await until(() => rootTabs(page), (now) => now.join() === [last, first].join());
-			await stands(page, homes, { [last]: first, [first]: last }, 'x');
-			assert.equal(await page.locator('.root-bar .dot.on').getAttribute('aria-label'), 'page 2 of 2');
-			// And back, leftward, which as a swipe would go round to the first page.
-			await until(() => lifted(page), (up) => up.length === 0);
-			const back = await finger(page, first);
-			await back.to(homes[first].x - 5);
-			await back.off();
-			await until(() => rootTabs(page), (now) => now.join() === [first, last].join());
-			assert.equal(await page.locator('.root-bar .dot.on').getAttribute('aria-label'), 'page 2 of 2');
+			for (const [order, to] of [[[last, first], homes[last].x + 5], [[first, last], homes[first].x - 5]]) {
+				const held = await finger(page, first);
+				await held.to(to);
+				await held.off();
+				await until(() => rootTabs(page), (now) => now.join() === order.join());
+				await until(() => lifted(page), (up) => up.length === 0);
+				assert.equal(await page.locator('.root-bar .dot.on').getAttribute('aria-label'), 'page 2 of 2');
+			}
 			assert.deepEqual(errors, []);
 		},
-		{ ...PHONE, prepare: (context) => context.addInitScript(() => localStorage.setItem('datum.layout.wrap.v1', 'on')), home: { names: ['welcome', 'fieldlist', 'collect', 'analyze', 'sync', 'dayview', 'cli', 'docs', 'backups'], active: 8, placed: 7 } }
+		{ ...PHONE, prepare: (context) => context.addInitScript(() => localStorage.setItem('datum.layout.wrap.v1', 'on')), home: { names: ['welcome', 'fieldlist', 'collect', 'analyze', 'sync', 'dayview', 'cli', 'docs'], active: 7, temp: null } }
 	);
 });

@@ -1,12 +1,12 @@
 // The root tabs are a bar of destinations (da_ny50xf4t): at the foot of a phone, a rail down a wide screen.
 // One ordered list, the bar showing its first that fit (da_i6mpb36b): six at a phone's foot, the brand in their
-// middle, as many as fit down the rail under it; the last a slot the «…» and anything opened from elsewhere swap.
+// middle, as many as fit down the rail under it; anything opened from elsewhere is a temporary tab (temptab.test.mjs).
 // Every one shows the input bar (da_8yxtotzd), unless a person turns it off on a tab.
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { ready, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, PHONE, applyButton, enterLayoutMode, keepRoot, modifyBar, more, rested, rootMenuButton, rootTab, swipe } from './support/layout.mjs';
+import { DESKTOP, PHONE, applyButton, enterLayoutMode, keepRoot, modifyBar, more, openLayouts, rested, rootMenuButton, rootTab, swipe, tempTab } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -108,50 +108,39 @@ test('a window resized across the rail breakpoint keeps the same six in the same
 		{ viewport: { width: 1200, height: 800 }, home: null }
 	));
 
-test('the «…» swaps the last tab, and what it held goes first past the bar, first in the chooser', () =>
+test('the «⋯» opens a pick as the temporary tab, and another takes its place, the chooser listing what is off the bar', () =>
 	withApp(
 		async ({ page }) => {
 			await more(page, 'settings');
 			await rootTab(page, 'settings').and(page.locator('[aria-selected="true"]')).waitFor();
-			await until(() => openList(page), (n) => n?.[5] === 'settings');
+			await until(() => openList(page), (n) => n?.join() === 'welcome,fieldlist,collect,settings,analyze,sync');
 			await more(page, 'docs');
 			await rootTab(page, 'docs').and(page.locator('[aria-selected="true"]')).waitFor();
 			assert.equal(await rootTab(page, 'settings').count(), 0, 'settings swapped out');
-			await until(() => openList(page), (n) => n?.length === 7 && n[5] === 'docs' && n[6] === 'settings');
-			await page.getByRole('button', { name: 'choose the last tab' }).click();
+			await until(() => openList(page), (n) => n?.join() === 'welcome,fieldlist,collect,docs,analyze,sync');
+			await openLayouts(page);
 			await page.getByRole('menuitem', { name: 'settings', exact: true }).waitFor();
-			assert.equal((await page.getByRole('menuitem').first().textContent()).trim(), 'settings', 'the list’s own past the bar come first');
+			assert.equal(await page.getByRole('menuitem', { name: 'docs', exact: true }).count(), 0, 'docs is on the bar');
 			await page.keyboard.press('Escape');
 		},
 		{ ...PHONE, home: null }
 	));
 
-test('docs opened from elsewhere lands in the last place', () =>
-	withApp(
-		async ({ page }) => {
-			await page.locator('nav.root-bar[aria-busy="false"]').waitFor();
-			await page.evaluate(() => window.datum.shell.openPlace('docs'));
-			await rootTab(page, 'docs').and(page.locator('[aria-selected="true"]')).waitFor();
-			await until(() => openList(page), (n) => n?.length === 6 && n[5] === 'docs');
-		},
-		{ ...PHONE, home: null }
-	));
-
-// A slide (a back, a place) lands by id: a swap into the slot during its glide moves the tabs' indices, and a switch
+// A slide (a back, a place) lands by id: a tab opened during its glide moves the tabs' indices, and a switch
 // made meanwhile wins (da_i6mpb36b's revert: widget-tour found another tab in front).
-test('a swap into the slot during a slide leaves the tab it opened in front, never one an index now names', () =>
+test('a tab opened during a slide is left in front, never one an index now names', () =>
 	withApp(
 		async ({ page }) => {
-			for (const name of ['settings', 'docs', 'tail']) await page.evaluate((n) => window.datum.shell.open(n), name);
-			await until(() => openList(page), (n) => n?.slice(5).join() === 'tail,docs,settings');
+			await page.evaluate(() => window.datum.shell.open('tail'));
+			await until(() => openList(page), (n) => n?.join() === 'welcome,fieldlist,collect,tail,analyze,sync');
 			await page.evaluate(async () => {
 				const { shell, layout } = window.datum;
-				const docs = layout.current().root.tabs.find((t) => t.layout === 'docs').id;
-				shell.sliding.set(docs);
+				const analyze = layout.current().root.tabs.find((t) => t.layout === 'analyze').id;
+				shell.sliding.set(analyze);
 				await new Promise((r) => setTimeout(r, 60));
 				await shell.open('settings');
 			});
-			// The slide landed (no tab beside): settings is in front, where the slide's index now names tail.
+			// The slide landed (no tab beside): settings is in front, in tail's place.
 			await page.locator('.tab-body.beside').waitFor({ state: 'detached' });
 			const { tabs, active } = await page.evaluate(() => window.datum.layout.current().root);
 			assert.equal(tabs[active].layout, 'settings');
@@ -169,8 +158,7 @@ test('«Choose layout» swaps the tab it was opened from; no «Close» in its me
 			await page.getByRole('menuitem', { name: 'Choose layout' }).click();
 			await page.getByRole('menuitem', { name: 'backups', exact: true }).click();
 			await rootTab(page, 'backups').and(page.locator('[aria-selected="true"]')).waitFor();
-			// What it held goes first past the bar, here the free sixth place: the bar is a first visit's five.
-			await until(() => openList(page), (n) => n?.join() === 'welcome,backups,collect,analyze,sync,fieldlist');
+			await until(() => openList(page), (n) => n?.join() === 'welcome,backups,collect,analyze,sync');
 		},
 		{ ...PHONE, home: null }
 	));
@@ -178,26 +166,25 @@ test('«Choose layout» swaps the tab it was opened from; no «Close» in its me
 const NINE = { names: ['welcome', 'fieldlist', 'collect', 'analyze', 'sync', 'dayview', 'cli', 'backups', 'docs'], active: 7 };
 const shownTabs = (page) => page.locator('nav.root-bar').evaluate((nav) => [...nav.querySelectorAll('[role="tab"]')].map((t) => t.dataset.layout));
 
-test('a stored list of nine: the slot draws the one in front, nothing is lost or moved, and the rest past the bar are in the chooser', () =>
+// What a device wrote before the temporary tab: five on the bar and the last place's, the rest off it.
+test('a list stored before the temporary tab: the bar keeps its six, the one in front past them is the temporary tab, and the rest are in the chooser', () =>
 	withApp(
 		async ({ page }) => {
-			await rootTab(page, 'backups').and(page.locator('[aria-selected="true"]')).waitFor();
-			assert.deepEqual(await openList(page), NINE.names);
-			assert.deepEqual(await shownTabs(page), ['welcome', 'fieldlist', 'collect', 'analyze', 'sync', 'backups']);
-			await page.getByRole('button', { name: 'choose the last tab' }).click();
-			for (const name of ['dayview', 'cli', 'docs']) await page.getByRole('menuitem', { name, exact: true }).waitFor();
-			// The pick takes the place of the one the slot draws, which goes first past it.
+			await tempTab(page).and(rootTab(page, 'backups')).and(page.locator('[aria-selected="true"]')).waitFor();
+			const bar = ['welcome', 'fieldlist', 'collect', 'backups', 'analyze', 'sync', 'dayview'];
+			assert.deepEqual(await shownTabs(page), bar);
+			await openLayouts(page);
+			for (const name of ['cli', 'docs']) await page.getByRole('menuitem', { name, exact: true }).waitFor();
 			await page.getByRole('menuitem', { name: 'cli', exact: true }).click();
 			await rootTab(page, 'cli').and(page.locator('[aria-selected="true"]')).waitFor();
-			await until(() => openList(page), (n) => n?.join() === 'welcome,fieldlist,collect,analyze,sync,dayview,cli,backups,docs');
-			assert.deepEqual(await shownTabs(page), ['welcome', 'fieldlist', 'collect', 'analyze', 'sync', 'cli']);
+			assert.deepEqual(await shownTabs(page), bar.with(3, 'cli'));
 		},
 		{ ...PHONE, home: NINE }
 	));
 
 // vividn, 2026-12-19: «maybe leaving the number dynamic based on screen size is a good idea in general».
-// Pages (da_3bm7lfg2): the tabs placed on the bar, a page's room at a time, the slot the last page's last place.
-const PLACED = { ...NINE, placed: 8 };
+// Pages (da_3bm7lfg2): the tabs, a page's room at a time.
+const PLACED = { ...NINE, temp: null };
 
 test('how many a page shows is by the room: the rail shows every placed one that fits, a resize changes only the count, the bar’s is even', () =>
 	withApp(
@@ -208,11 +195,11 @@ test('how many a page shows is by the room: the rail shows every placed one that
 			const rail = (on) => until(() => page.locator('nav.root-bar').evaluate((n) => n.classList.contains('rail')), (r) => r === on);
 			await until(() => shownTabs(page), (t) => t.length === 9);
 			assert.deepEqual(await shownTabs(page), all, 'a tall rail shows the whole list, in its order');
-			// A short rail: fewer a page, the page of the one in front, in the list's order, the slot last.
+			// A short rail: fewer a page, the page of the one in front, in the list's order.
 			await page.setViewportSize({ width: 1200, height: 460 });
 			await until(() => shownTabs(page), (t) => t.length < 9);
 			const short = await shownTabs(page);
-			assert.ok(short.includes('backups') && short.at(-1) === 'docs', `the page in front: ${short}`);
+			assert.ok(short.includes('backups'), `the page in front: ${short}`);
 			assert.deepEqual(short, all.filter((n) => short.includes(n)), 'the order is the list’s');
 			for (const [width, height] of [
 				[375, 700],
@@ -224,9 +211,6 @@ test('how many a page shows is by the room: the rail shows every placed one that
 				assert.equal(await page.locator('nav.root-bar .tab').count(), 6, 'six places, three of them empty');
 				await brandPlaced(page, false);
 			}
-			await page.getByRole('button', { name: 'choose the last tab' }).click();
-			await page.getByRole('menuitem', { name: 'settings', exact: true }).waitFor();
-			await page.keyboard.press('Escape');
 			await page.setViewportSize({ width: 1200, height: 800 });
 			await rail(true);
 			await until(() => shownTabs(page), (t) => t.length === 9);

@@ -235,13 +235,15 @@ describe('the Help button', () => {
 		await onPage(async ({ page }) => {
 			const bar = page.locator('.root-bar');
 			for (const control of [
-				bar.locator('[role="tab"][aria-selected="true"]'),
-				bar.locator('button.swap')
+				// First: the Help place then stands where it was (da_t8tn2xum).
+				bar.locator('button.opener'),
+				bar.locator('[role="tab"][aria-selected="true"]')
 			]) {
 				const title = await control.getAttribute('title');
+				const help = await control.getAttribute('data-help');
 				const lines = await explain(page, control, title);
 				assert.notEqual(lines[0], (await cliHelp(page)).split('\n')[0], title);
-				assert.equal(lines.join('\n'), await control.getAttribute('data-help'));
+				assert.equal(lines.join('\n'), help);
 			}
 		});
 	});

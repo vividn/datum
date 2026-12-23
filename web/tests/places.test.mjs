@@ -263,7 +263,7 @@ describe('a place on a phone', () => {
 			assert.deepEqual(errors, []);
 		});
 	});
-	test('opens in the bar’s next place, from whichever tab you are on (da_i6mpb36b); a tap back slides back and leaves it there', async () => {
+	test('opens as the bar’s temporary tab, from whichever tab you are on (da_t8tn2xum); a tap back slides back and leaves it there', async () => {
 		await withApp(
 			async ({ page, errors }) => {
 				await openPlace(page, 'sync');
@@ -278,13 +278,13 @@ describe('a place on a phone', () => {
 					`the view did not slide back: ${JSON.stringify(await strip(page))}`
 				);
 
-				// Another takes the next place, the bar being short of six.
+				// Another takes its place: there is one temporary tab (da_t8tn2xum).
 				await rootTab(page, 'tail').click();
 				await openPlace(page, 'aliases');
-				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'cli', 'sync', 'aliases']);
+				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'cli', 'aliases']);
 				await rootTab(page, 'cli').click();
 				await until(() => shown(page), (t) => t === 'cli');
-				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'cli', 'sync', 'aliases']);
+				assert.deepEqual(await rootTabs(page), ['main', 'tail', 'cli', 'aliases']);
 				assert.deepEqual(errors, []);
 			},
 			{ ...PHONE, ...opened('main', 'tail', 'cli') }
@@ -346,16 +346,16 @@ describe('a place on a phone', () => {
 	// canary-kimi-k3 on #349: one `pushed` flag for every place made leaving
 	// the first pop the second's history entry, and the pop slide the second
 	// closed too.
-	test('a place opened from a place takes the next place, and the back returns to the first', async () => {
+	test('a place opened from a place takes its place, and the back returns to the first, the temporary tab again (da_t8tn2xum)', async () => {
 		await phone.solo(async ({ page }) => {
 			await openPlace(page, 'sync');
 			await openPlace(page, 'aliases');
-			await until(() => rootTabs(page), (t) => t.join() === 'main,sync,aliases');
+			await until(() => rootTabs(page), (t) => t.join() === 'main,aliases');
 			await atRest(rootContent(page));
 			assert.equal(await shown(page), 'aliases');
 			await page.goBack();
 			await until(() => shown(page), (t) => t === 'sync');
-			assert.deepEqual(await rootTabs(page), ['main', 'sync', 'aliases']);
+			assert.deepEqual(await rootTabs(page), ['main', 'sync']);
 		});
 	});
 
@@ -503,15 +503,15 @@ describe('a place on a phone', () => {
 
 	// vremya on #349: with no slide to wait out, the closer runs at once, so
 	// the history entry has to be the new place's before the tab switches.
-	test('under reduced motion, a place opened from a place takes the next place too', async () => {
+	test('under reduced motion, a place opened from a place takes its place too', async () => {
 		await withApp(
 			async ({ page }) => {
 				await openPlace(page, 'sync');
 				await openPlace(page, 'aliases');
-				await until(() => rootTabs(page), (t) => t.join() === 'main,sync,aliases');
+				await until(() => rootTabs(page), (t) => t.join() === 'main,aliases');
 				await page.goBack();
 				await until(() => shown(page), (t) => t === 'sync');
-				assert.deepEqual(await rootTabs(page), ['main', 'sync', 'aliases']);
+				assert.deepEqual(await rootTabs(page), ['main', 'sync']);
 			},
 			{ ...PHONE, reducedMotion: 'reduce' }
 		);

@@ -46,7 +46,7 @@ interface Sprung {
 export interface Reordering {
 	/** Which of the node's descendants are the tabs. */
 	tabs: string;
-	/** Move the tab at `from` so that it ends at `to`. */
+	/** Move the tab at `from` so that it ends at `to`, counted without the temporary tab. */
 	move: (from: number, to: number) => void;
 	/**
 	 * A tab held and let go without moving, or asked for its context menu:
@@ -56,8 +56,14 @@ export interface Reordering {
 	hold?: (tab: HTMLElement) => boolean;
 	/** The place each tab stands at, in their order. */
 	places: number[];
-	/** The style of a tab at place `at`, a fraction as it moves, lifted `up` of the way (0 to 1). */
-	seat: (at: number, up: number) => string;
+	/**
+	 * Which of them is the TEMPORARY tab (da_t8tn2xum), -1 for none, and how many places wide it is: it stays where it
+	 * is while the others move past it, and dropped anywhere, its own place too, it is moved there.
+	 */
+	temp: number;
+	size: number;
+	/** The style of a tab `size` places wide at place `at`, a fraction as it moves, lifted `up` of the way (0 to 1). */
+	seat: (at: number, up: number, size: number) => string;
 	/** The tabs run down the strip (the side rail) rather than across it: a drag reads y, not x. */
 	vertical?: boolean;
 }
@@ -74,7 +80,7 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 	/** The pointer along the bar, and the index the tab would land at: `from`, until it moves. */
 	let x = 0;
 	let to = -1;
-	/** Where the first place's middle is along the bar, and how far apart the places are. */
+	/** Where place 0 begins along the bar, and how far apart the places are. */
 	let first = 0;
 	let pitch = 1;
 	const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -104,21 +110,25 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 		const tabs = all();
 		// Not one swapped for another element under the press, as the tab in front is.
 		const up = tabs.find((t) => t === press?.tab);
-		const order = tabs.filter((t) => !dragging || t !== up);
-		if (dragging && up) order.splice(to, 0, up);
+		const temp = tabs[held.temp];
+		const homes = held.places.filter((_, i) => i !== held.temp);
+		const order = tabs.filter((t) => t !== temp && (!dragging || t !== up));
+		if (dragging && up && up !== temp) order.splice(to, 0, up);
 		let busy = false;
-		for (const [i, tab] of order.entries()) {
-			const due = held.places[i];
+		for (const [i, tab] of tabs.entries()) {
+			const n = order.indexOf(tab);
+			// The temporary tab up, the others close the middle and leave its gap where it would fall.
+			const due = n < 0 ? held.places[i] : dragging && up === temp ? n + (n < to ? 0 : held.size) : homes[n];
 			let m = moving.get(tab);
-			if (!m) moving.set(tab, (m = { place: { at: held.places[tabs.indexOf(tab)], speed: 0 }, up: { at: 0, speed: 0 } }));
+			if (!m) moving.set(tab, (m = { place: { at: held.places[i], speed: 0 }, up: { at: 0, speed: 0 } }));
 			if (dragging && tab === up) {
-				const ends = [held.places[0], held.places[order.length - 1]];
+				const ends = [held.places[0], held.places[tabs.length - 1]];
 				m.place = { at: Math.min(Math.max(ends[0], held.places[press!.from] + (x - begun()) / pitch), ends[1]), speed: 0 };
 			} else busy = spring(m.place, due) || busy;
 			busy = spring(m.up, tab === up && (still || dragging) ? 1 : 0) || busy;
 			// Until it has settled, where `data-dragging` ends as it is let go.
 			tab.toggleAttribute('data-lifted', m.up.at !== 0);
-			tab.style.cssText = held.seat(m.place.at, m.up.at);
+			tab.style.cssText = held.seat(m.place.at, m.up.at, tab === temp ? held.size : 1);
 		}
 		frame = busy ? requestAnimationFrame(step) : 0;
 		if (!busy && !press) moving.clear();
@@ -139,7 +149,7 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 		if (!tab || !node.contains(tab)) return;
 		x = along(event);
 		press = { id: event.pointerId, x: event.clientX, y: event.clientY, tab, from: all().indexOf(tab) };
-		to = press.from;
+		to = rest();
 		const touch = event.pointerType === 'touch';
 		timer = setTimeout(() => {
 			still = true;
@@ -151,6 +161,9 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 		addEventListener('pointercancel', end);
 		addEventListener('keydown', key, true);
 	}
+
+	/** The pressed tab's own index as `to` counts, without the temporary tab. */
+	const rest = () => press!.from - (held.temp >= 0 && held.temp < press!.from ? 1 : 0);
 
 	/** The tab pops out: it can be moved. */
 	function lift() {
@@ -169,8 +182,9 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 		const box = press.tab.getBoundingClientRect();
 		const [middle, length] = held.vertical ? [box.top + box.height / 2, press.tab.offsetHeight] : [box.left + box.width / 2, press.tab.offsetWidth];
 		// The gap is the bar's: the tabs are cells of its grid, the strip `display: contents`.
-		pitch = length + (parseFloat(getComputedStyle(node.parentElement!).rowGap) || 0);
-		first = middle - (moving.get(press.tab)?.place.at ?? held.places[press.from]) * pitch;
+		const size = press.from === held.temp ? held.size : 1;
+		pitch = length / size + (parseFloat(getComputedStyle(node.parentElement!).rowGap) || 0);
+		first = middle - ((moving.get(press.tab)?.place.at ?? held.places[press.from]) + size / 2) * pitch;
 		lift();
 		track();
 	}
@@ -193,13 +207,13 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 	function track() {
 		if (!press) return;
 		const { from } = press;
-		to = held.places.filter((p, i) => i !== from && first + p * pitch < x).length;
+		to = held.places.filter((p, i) => i !== from && i !== held.temp && first + (p + 0.5) * pitch < x).length;
 		run();
 	}
 
 	function up(event: PointerEvent) {
 		if (!press || event.pointerId !== press.id) return;
-		const moved = dragging && to !== press.from ? [press.from, to] : null;
+		const moved = dragging && (to !== rest() || (press.from === held.temp && wandered)) ? [press.from, to] : null;
 		const stayed = still && !wandered && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= SLOP;
 		const [tab, dragged] = [press.tab, dragging];
 		end();

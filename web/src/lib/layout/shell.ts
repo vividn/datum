@@ -60,15 +60,15 @@
 // under a name of its own; it is drawn in italics and nothing about it is
 // written down — not the open list, not a draft, not a save — but its name,
 // when it is in front as the app is left, so a reload or the app reopened
-// opens it again (da_1519fev6). One at a time: a new one takes its place, else the bar's slot. `previews` holds those names, and
+// opens it again (da_1519fev6). One at a time: a new one takes its place, else it is the temporary tab. `previews` holds those names, and
 // `settle` reads it at the moment it writes, which is the only place the
 // exclusion can be honest: every change to the tree comes back through
 // there. A tap on its open tab is the door out, and it is a save under the name.
 //
 // A PLACE (da-6du3o) is a name that already means something: on a phone,
 // and from a desktop's modal by `Open as tab` (da-jozgv), `openPlace` puts a
-// widget kind's built-in layout in the bar's last place, the slot
-// (da_i6mpb36b), kept in this device's open list at once. «A modal asks; a
+// widget kind's built-in layout in the bar's middle, as its temporary tab
+// (da_t8tn2xum). «A modal asks; a
 // place is a widget» (docs/web-conventions.md).
 //
 // A nested tab takes the id `inline` gives it — the saved root pane's,
@@ -172,13 +172,13 @@ const LEFT: Record<string, string> = { shapes: 'moment', occur: 'moment', switch
 const lessonName = (name: string): string => LEFT[name] ?? canonicalName(name);
 
 /** `state` with every lesson open, each missing one after the lesson before it, and the same tab in front. */
-const withLessons = ({ names, active }: RootState): RootState => {
+const withLessons = ({ names, active, temp }: RootState): RootState => {
 	const open = lessons().reduce((open, name, i) => {
 		if (open.includes(name)) return open;
 		const at = i && open.indexOf(lessons()[i - 1]) + 1;
 		return [...open.slice(0, at), name, ...open.slice(at)];
 	}, [...new Set(names.map(lessonName))]);
-	return { names: open, active: Math.max(0, open.indexOf(lessonName(names[active] ?? ''))) };
+	return { names: open, active: Math.max(0, open.indexOf(lessonName(names[active] ?? ''))), temp };
 };
 
 /**
@@ -555,49 +555,58 @@ export const isPreview = (name: string): boolean => get(previews).has(name);
 const places = new Set<string>();
 
 /**
- * THE BAR SHOWS THE FIRST TABS THAT FIT (da_i6mpb36b), vividn, 2026-12-19: «we have the tab buttons be exactly 6 …
- * the last tab button … let's you easily select which tab goes on the 6 button. Similarly, if something else opens
- * a tab (like docs) it appears here as the 6th button», and later: «maybe leaving the number dynamic based on
- * screen size is a good idea in general». The root's tabs are ONE ordered list, and the bar holds it in PAGES
- * (da_3bm7lfg2, vividn, 2026-12-21: «add pages to the tab bar, so that you can swipe left and right and get to more
- * layouts easily. The last one can be the tempoary one wherever it is»): the first `placed` tabs, as many places a
- * page as fit (six at a phone's foot), then the SLOT, the last place of the last page, a page of its own where the
- * others fill theirs exactly. Whatever opens a layout from elsewhere lands in the slot (`swapIn`), and a tab's
- * «Choose layout» swaps that tab; what a swap takes off the bar goes first past it, where the slot's «⋮» lists it,
- * so a resize or a swap hides nothing. A layout joins a page only when the person puts it in an empty place there
- * (`chooseInto`'s `add`).
+ * THE BAR SHOWS THE ROOT'S TABS IN PAGES (da_i6mpb36b, da_3bm7lfg2, vividn, 2026-12-21: «add pages to the tab bar, so
+ * that you can swipe left and right and get to more layouts easily»): this many places a page at a phone's foot, as
+ * many as fit down a wide screen's rail. One tab is of no page: THE TEMPORARY TAB (`Tab.temp`, da_t8tn2xum, vividn,
+ * 2026-12-22: «let's have it open in between the two center ones on the tab bar»), which whatever opens a layout
+ * not on the bar opens, in the place of the one before it. It closes 30 s after it is left (RootBar.svelte), and
+ * dropped among the others it stays there (`placeTab`). What is off the bar is no tab: the chooser lists it.
  */
 export const BAR_TABS = 6;
-/**
- * How many tabs stand on the pages before the slot: this device's, kept with its tabs (`RootState`). A preview on a
- * page counts here while open; `settle` writes the count without it, since a reload does not open it.
- */
-export const placed = writable(BAR_TABS - 1);
-const slot = () => Math.min(get(placed), get(layout).root.tabs.length);
-/** The tab the slot draws: its own place, or the tab in front where that is past the bar (RootBar's `bar`). */
-export const slotAt = (): number => Math.max(slot(), get(layout).root.active);
+
+/** Each layout a new temporary tab took the place of, by its tab's id, for the session: a back to it opens it there again. */
+const replaced = new Map<NodeId, string>();
 
 /**
- * `tab` in place of root tab `at` (the one the slot draws by default; the next place where the bar has one free),
- * in front, or with the tab in front kept there by `stay` (`openPlace`, which slides in). `tab` may be a root tab
- * past the bar, which moves; the one it takes the place of goes first past the bar, or, a preview, is gone.
+ * `tab` in place of root tab `at`, as a new last tab where there is none there, or, with no `at`, as the temporary
+ * tab, in the middle of the page in front, so that a swipe finds it where the bar draws it. In front, or with the
+ * tab in front kept there by `stay` (`openPlace`, which slides in). `tab` may be one open already, which moves.
  */
-function swapIn(tab: Tab, at = slotAt(), stay = false): void {
+function swapIn(tab: Tab, at?: number, stay = false): void {
 	apply((l) => {
-		const { tabs } = l.root;
-		const front = tabs[l.root.active]?.id;
-		const target = tabs[at];
-		let next = tabs;
-		let i = at;
-		if (target?.id !== tab.id) {
-			next = tabs.filter((t) => t.id !== tab.id);
-			i = target ? next.indexOf(target) : Math.min(at, next.length);
-			const [out] = next.splice(i, 1, tab);
-			if (out && !(out.layout !== undefined && isPreview(out.layout))) next.splice(Math.max(i, slot()) + 1, 0, out);
-		}
+		const { tabs, active } = l.root;
+		const front = tabs[active]?.id;
+		const out = at === undefined ? tabs.find((t) => t.temp) : tabs[at];
+		if (out?.temp && out.id !== tab.id && out.layout !== undefined) replaced.set(out.id, out.layout);
+		const rest = tabs.filter((t) => t.id !== tab.id && t !== out);
+		const rank = rest.findIndex((t) => t.id === front);
+		const page = Math.floor((rank < 0 ? active : rank) / BAR_TABS);
+		// The temporary tab's place in the list is where the bar draws it: past half the page's own tabs.
+		const i = at === undefined ? Math.min((page + 0.5) * BAR_TABS, rest.length) : tabs.slice(0, at).filter((t) => t.id !== tab.id).length;
+		const { temp: _was, ...own } = tab;
+		const next: Tab[] = rest.toSpliced(i, 0, at === undefined || out?.temp ? { ...own, temp: true } : own);
 		const was = stay ? next.findIndex((t) => t.id === front) : -1;
 		return normalize({ ...l, root: { ...l.root, tabs: next, active: was >= 0 ? was : i } });
 	});
+}
+
+/**
+ * Root tab `id` moved to be the `to`th of the bar's own tabs, the one in front staying in front. The temporary tab
+ * so placed is one of them from then on (da_t8tn2xum), a preview kept as the keeping tap keeps it.
+ */
+export async function placeTab(id: NodeId, to: number): Promise<void> {
+	const tab = get(layout).root.tabs.find((t) => t.id === id);
+	if (!tab) return;
+	const { temp, ...own } = tab;
+	apply((l) => {
+		const { tabs, active } = l.root;
+		const next: Tab[] = tabs.filter((t) => t.id !== id && !t.temp).toSpliced(to, 0, own);
+		const middle = temp ? -1 : tabs.findIndex((t) => t.temp);
+		if (middle >= 0) next.splice(middle, 0, tabs[middle]);
+		return normalize({ ...l, root: { ...l.root, tabs: next, active: next.findIndex((t) => t.id === tabs[active].id) } });
+	});
+	// In modify mode the tree is Save's to write.
+	if (temp && !get(editing) && own.layout !== undefined && (isPreview(own.layout) || places.has(own.layout))) await keepTab(id);
 }
 
 /** The layout each link's preview was seeded from (`openPreview`): what a reload seeds it from again. */
@@ -694,7 +703,6 @@ function quiet(act: () => void): void {
  * new tab from. The boot never saw it, having nothing on screen yet.
  */
 async function fillRoot(state: RootState): Promise<void> {
-	placed.set(state.placed ?? BAR_TABS - 1);
 	const resting = booted;
 	booted = false;
 	try {
@@ -702,7 +710,6 @@ async function fillRoot(state: RootState): Promise<void> {
 		// once: a device with `now` and `nowview` both open gets one
 		// nowview tab, not two tabs wearing the same name.
 		const names = [...new Set(state.names.map(canonicalName))];
-		// The order as stored, however long (da_i6mpb36b): the slot draws the one in front where it is past the bar.
 		// The front by its name, not its index: a name met twice is one tab, which shifts those after it (a
 		// stored setup tab beside Fields, both Fields now, da_zv4oi7r4).
 		const front = canonicalName(state.names[state.active] ?? '');
@@ -710,7 +717,7 @@ async function fillRoot(state: RootState): Promise<void> {
 		const tabs: Tab[] = [];
 		for (const name of names) {
 			const tab = await openTab(name, taken);
-			if (tab) tabs.push(tab);
+			if (tab) tabs.push(state.temp && canonicalName(state.temp) === name ? { ...tab, temp: true } : tab);
 		}
 		const at = tabs.findIndex((t) => t.layout === front);
 		if (tabs.length === 0) tabs.push((await openTab('collect', taken)) as Tab);
@@ -809,7 +816,7 @@ async function shipKitLayouts(trees: Layout[], kit: string): Promise<void> {
  */
 const withShipped = (state: RootState): RootState =>
 	currentDb() === DEBUG_DB && !state.names.includes(DEBUG_LAYOUT)
-		? { ...state, names: [DEBUG_LAYOUT, ...state.names], active: 0, ...(state.placed === undefined ? {} : { placed: state.placed + 1 }) }
+		? { ...state, names: [DEBUG_LAYOUT, ...state.names], active: 0 }
 		: currentDb() === TUTORIAL_DB
 			? withLessons(state)
 			: state;
@@ -844,7 +851,6 @@ export function boot(): Promise<void> {
 		// real pass below replaces it only where it differs.
 		// A copy written by another version of the tree is not drawn: the
 		// provisional tree is, and the real pass writes a new copy.
-		placed.set(stored?.placed ?? BAR_TABS - 1);
 		const last = loadShell(currentDb());
 		if (last?.version === LAYOUT_VERSION) layout.set(last);
 		else {
@@ -913,8 +919,10 @@ function settle(): void {
 	// A PREVIEW is left out of what this device remembers (da-xamd) — here,
 	// where the writing happens, and not merely at the moment it is opened:
 	// every change to the tree comes back through this function.
-	const kept = (t: Tab): boolean => t.layout !== undefined && !shown.has(t.layout);
+	// So is the temporary tab once it is left: a reload closes it.
 	const tabs = rootTabs($layout);
+	const kept = (t: Tab): boolean =>
+		t.layout !== undefined && !shown.has(t.layout) && !(t.temp && t !== tabs[$layout.root.active]);
 	const names = tabs.filter(kept);
 	// The tab a reload lands on, as an index into the names WRITTEN: the one
 	// in front when it is written, and otherwise — a preview in front being
@@ -929,8 +937,7 @@ function settle(): void {
 	// A preview in front is opened again by a reload (da_1519fev6); one behind is not.
 	const ahead = tabs[$layout.root.active]?.layout;
 	const on = names.map((t) => t.layout as string);
-	// The count written leaves out a preview on a page, which a reload does not open; the bar keeps it until then.
-	saveRoot(currentDb(), { names: on, active, placed: tabs.slice(0, get(placed)).filter(kept).length });
+	saveRoot(currentDb(), { names: on, active, temp: names.find((t) => t.temp)?.layout ?? null });
 	saveFront(currentDb(), ahead !== undefined && shown.has(ahead) ? { name: ahead, from: seeds.get(ahead) } : null);
 	// What the next load draws before the CLI answers: the tree as written.
 	saveShell(currentDb(), { ...$layout, root: { ...$layout.root, tabs: names, active } });
@@ -970,7 +977,7 @@ async function replaceCopies(name: string, saved: Layout, unless?: (tab: Tab) =>
 			...l,
 			root: mapTabs(l.root, (was) => {
 				const to = was.layout === name ? next.get(was.id) : undefined;
-				return !to || unless?.(was) ? was : to;
+				return !to || unless?.(was) ? was : was.temp ? { ...to, temp: true } : to;
 			})
 		})
 	);
@@ -1022,38 +1029,29 @@ export async function open(name: string): Promise<boolean> {
 	const n = canonicalName(name);
 	const tabs = rootTabs(get(layout));
 	const at = tabs.findIndex((t) => t.layout === n);
-	if (at >= 0 && (at <= slot() || at === get(layout).root.active)) {
+	if (at >= 0) {
 		apply((l) => setActive(l, l.root.id, at));
 		return true;
 	}
-	// Past the bar, it is moved into the slot (da_i6mpb36b).
-	const tab = at >= 0 ? tabs[at] : await openTab(n, new Set(allIds(get(layout))));
+	const tab = await openTab(n, new Set(allIds(get(layout))));
 	if (!tab) return false;
 	swapIn(tab);
 	return true;
 }
 
 /**
- * A tab's «Choose layout» (da_i6mpb36b): `name` swapped onto the bar at root tab `at`, in front. With `add`, an empty
- * place on a page: it joins the pages last, before the slot (da_3bm7lfg2).
+ * A pick from the chooser, in front (`swapIn`): in root tab `at`'s place (its «Choose layout», da_i6mpb36b), in an
+ * empty place (`at` past the last tab), or, with no `at`, as the temporary tab.
  */
-export async function chooseInto(at: number, name: string, add = false): Promise<void> {
+export async function chooseInto(at: number | undefined, name: string): Promise<void> {
 	await boot();
 	unmaximize();
 	closeModalPlace();
 	const n = canonicalName(name);
-	// One open past the bar moves here, rather than opening twice.
+	// The temporary tab moves here, rather than opening twice.
 	const tab = rootTabs(get(layout)).find((t) => t.layout === n) ?? (await openTab(n, new Set(allIds(get(layout)))));
 	if (!tab) return;
-	if (!add) return swapIn(tab, at);
-	const at0 = slot();
-	// Before the tree changes, so the `settle` it runs writes the count with it.
-	placed.set(at0 + 1);
-	apply((l) => {
-		const rest = l.root.tabs.filter((t) => t.id !== tab.id);
-		const i = Math.min(at0, rest.length);
-		return normalize({ ...l, root: { ...l.root, tabs: [...rest.slice(0, i), tab, ...rest.slice(i)], active: i } });
-	});
+	swapIn(tab, at);
 }
 
 /** Whether `name` already means something `open` would open: a root tab, a save, a kit's, a built-in, a kind. */
@@ -1071,7 +1069,7 @@ export async function taken(name: string): Promise<boolean> {
  * the new layout». The mode's `before` is the page without it, so Cancel
  * takes the tab away and nothing is left; Save writes it as any layout.
  */
-export async function openBlank(at = slotAt()): Promise<void> {
+export async function openBlank(at?: number): Promise<void> {
 	if (!booted) await boot();
 	unmaximize();
 	let name = 'New layout';
@@ -1124,7 +1122,7 @@ export async function openPreview(name: string, from: string): Promise<string | 
 	// As `open` does: arriving at a layout is not arriving at a maximized pane.
 	unmaximize();
 	const tab = await tabHolding(n, seed, [n], new Set(allIds(get(layout))));
-	// One preview at a time: a new one takes the old one's place, else the slot.
+	// One preview at a time: a new one takes the old one's place, else it is the temporary tab.
 	const was = get(layout).root.tabs.findIndex((t) => t.layout !== undefined && isPreview(t.layout));
 	// The name and the tab it belongs to land TOGETHER, with `settle` held
 	// off between them: a preview is a name a tab carries, so a settle in
@@ -1134,7 +1132,7 @@ export async function openPreview(name: string, from: string): Promise<string | 
 		previews.update((shown) => new Set(shown).add(n));
 		seeds.set(n, canonicalName(from));
 		baselines.update((b) => ({ ...b, [n]: baselineOf({ ...seed, name: n }) }));
-		swapIn(tab, was >= 0 ? was : slotAt());
+		swapIn(tab, was >= 0 ? was : undefined);
 	});
 	settle();
 	return null;
@@ -1220,8 +1218,8 @@ export const placeAt = (kind: string): number =>
 /**
  * Open the place `kind` is: its root tab brought to the front if one holds
  * it; else, on a desktop, the widget in a modal (`modalPlace`); else, or
- * with `asTab`, a tab of its built-in layout put in the bar's slot and kept
- * (da_i6mpb36b), slid onto. The browser's back is
+ * with `asTab`, a tab of its built-in layout opened as the bar's temporary one
+ * (da_t8tn2xum), slid onto. The browser's back is
  * the way back from either (#lib/back.ts): the modal's sheet is a step, and
  * so is the tab, pushed before it slides in.
  */
@@ -1231,8 +1229,7 @@ export async function openPlace(kind: string, asTab = false): Promise<void> {
 	unmaximize();
 	const name = canonicalName(kind);
 	const at = placeAt(kind);
-	// On the bar, or in front where the slot draws it: brought to the front.
-	if (at >= 0 && (at <= slot() || at === get(layout).root.active)) {
+	if (at >= 0) {
 		closeModalPlace();
 		return activate(at);
 	}
@@ -1242,13 +1239,12 @@ export async function openPlace(kind: string, asTab = false): Promise<void> {
 	// Straight from the modal open to this one, which keeps its dialog.
 	if (widget) return modalPlace.set({ name, widget });
 	modalPlace.set(null);
-	// One open past the bar (at > slot()) slides into the slot as a new one would.
-	const tab = at >= 0 ? rootTabs(get(layout))[at] : await openTab(name, new Set(allIds(get(layout))));
+	const tab = await openTab(name, new Set(allIds(get(layout))));
 	if (!tab) return;
 	cameFrom = get(layout).root.tabs[get(layout).root.active]?.id;
-	// Into the slot (da_i6mpb36b), the tab in front staying there to slide from; a slot in front is swapped at once.
+	// The tab in front stays there to slide from; a temporary one in front is swapped at once.
 	places.add(name);
-	swapIn(tab, slotAt(), true);
+	swapIn(tab, undefined, true);
 	// The entry is this place's BEFORE the tab switches: a back pressed while
 	// it slides in returns (da-hoqfg), and under reduced motion the switch is
 	// at once, and the place it leaves must not take this entry for its own
@@ -1272,9 +1268,9 @@ function soleWidget(l: Layout | null): Widget | null {
 }
 
 // A root tab switched to is a step back undoes (da-iw3j8). A preview, a
-// place or a link's, stays when it is left, italic at the end of the bar
-// (da_1519fev6, vividn), until it is kept, another preview takes its place,
-// or the app closes with another tab in front. A tab closed, or the tree built again, leaves no step
+// place or a link's, stays when it is left, in the middle of the bar, until
+// it is kept, another takes its place, 30 s pass (da_t8tn2xum), or the app
+// closes with another tab in front. A tab closed, or the tree built again, leaves no step
 // to go back to.
 let front: NodeId | undefined;
 layout.subscribe(($layout) => {
@@ -1284,13 +1280,18 @@ layout.subscribe(($layout) => {
 	const left = $layout.root.tabs.findIndex((t) => t.id === was);
 	// A page reached by its own URL (routes/[name]) is its load's entry, which
 	// the route then gives to the root: a tab it opens is no step of its own.
-	void switched(front, left >= 0 && page.route.id === '/' ? 'step' : 'stand');
+	void switched(front, (left >= 0 || (was !== undefined && replaced.has(was))) && page.route.id === '/' ? 'step' : 'stand');
 });
 
 // A back brings its entry's tab forward, sliding as a swipe back does: after
 // a place still sliding in, if it is (da-hoqfg).
 showTabs((id) => {
-	if (!get(layout).root.tabs.some((t) => t.id === id)) return false;
+	if (!get(layout).root.tabs.some((t) => t.id === id)) {
+		const name = replaced.get(id);
+		if (name === undefined || isPreview(name)) return false;
+		void open(name);
+		return true;
+	}
 	if (id !== front) unmaximize();
 	sliding.set(id);
 	return true;
@@ -1592,7 +1593,7 @@ async function offerDefaults(stored: RootState | null): Promise<void> {
 			? UPDATE
 			: await choose(
 					`The ${name} tab has a new default layout. ${about(name).map((n) => n.text).join(' ')}\n\n` +
-						`You changed this tab. «${UPDATE}» gives it the new layout and keeps yours as the layout «${aside}», which the last tab’s «…» opens. ` +
+						`You changed this tab. «${UPDATE}» gives it the new layout and keeps yours as the layout «${aside}», which the «⋯» in the middle of the tabs opens. ` +
 						'«Keep mine» keeps yours here, and this is not asked again.',
 					i < changed.length - 1 ? [UPDATE, UPDATE_ALL] : [UPDATE],
 					'Keep mine',
@@ -1610,7 +1611,7 @@ async function offerDefaults(stored: RootState | null): Promise<void> {
 		const root = get(layout).root;
 		const front = root.tabs[root.active]?.layout ?? '';
 		for (const name of updated) clearDraft(name);
-		await fillRoot(withShipped({ names, active: Math.max(0, names.indexOf(front)) }));
+		await fillRoot(withShipped({ names, active: Math.max(0, names.indexOf(front)), temp: stored.temp }));
 	}
 	saveGiven(shipped);
 	saveDefaults(news.length);
@@ -1670,7 +1671,7 @@ export async function inlineInto(tabId: NodeId, name: string): Promise<void> {
 	const above = ancestorsOf(tabId).filter((n) => n !== held);
 	const taken = new Set(allIds(get(layout)));
 	const filled = await expandTab({ id: tabId, content: notice(''), layout: name }, above, taken);
-	apply((l) => normalize({ ...l, root: mapTabs(l.root, (t) => (t.id === tabId ? filled : t)) }));
+	apply((l) => normalize({ ...l, root: mapTabs(l.root, (t) => (t.id !== tabId ? t : t.temp ? { ...filled, temp: true } : filled)) }));
 }
 
 /**

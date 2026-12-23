@@ -54,6 +54,7 @@ import {
 	pane,
 	PHONE,
 	pickOption,
+	placeRoot,
 	switchItem,
 	titledPane,
 	toggleOption,
@@ -779,6 +780,7 @@ describe('widget options', () => {
 	test('a setting on one layout’s widget is not another layout’s', async () => {
 		await shared.room('wo-apart', async (app, room) => {
 			const { page } = app;
+			await placeRoot(page);
 			// `orientation`, whose default the two layouts share: the freeze
 			// is main's on by default and collect's off (da-2hd21), so a write
 			// to it could not tell a shared setting from a default.

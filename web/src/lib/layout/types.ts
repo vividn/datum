@@ -107,6 +107,8 @@ export interface Tab {
 	icon?: string;
 	/** `false`: the input bar is not shown while this root tab is in front (Home's, da_ny50xf4t). Saved as `tall`. */
 	input?: false;
+	/** The root bar's one TEMPORARY tab (da_t8tn2xum): in its middle, gone 30 s after it is left. The device's, never saved with the layout. */
+	temp?: true;
 }
 
 /** What a root tab keeps on its layout's root pane, and the pane gives back (shell.ts). */

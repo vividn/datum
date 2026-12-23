@@ -72,19 +72,21 @@ for (const [name, size, rail] of SIZES) {
 			}, size);
 		});
 
-		test('the brand, then the help; the «⋮» stands at the sixth place’s right edge, level with it (da_i6mpb36b, da_ni8yfynq)', async () => {
+		test('the brand, then the help; the «⋯» stands between the middle two tabs, level with them (da_t8tn2xum)', async () => {
 			await withApp(async ({ page }) => {
 				await page.locator(`${BAR} [role="tab"]`).first().waitFor();
-				const [brand, help, sixth, swap] = await Promise.all([
+				const [brand, help, tabs, opener] = await Promise.all([
 					edges(page, `${TOP} .brand`),
 					edges(page, `${TOP} button.help`),
-					edges(page, `${BAR} .slot`),
-					edges(page, `${BAR} button.swap`)
+					page.locator(`${BAR} .tab`).evaluateAll((all) => all.map((t) => t.getBoundingClientRect().toJSON()).sort((a, b) => a.left - b.left || a.top - b.top)),
+					edges(page, `${BAR} button.opener`)
 				]);
 				assert.ok(brand.right <= help.left, `brand ${brand.right}, help ${help.left}`);
 				assert.ok(
-					Math.abs(swap.top - sixth.top) <= 1 && Math.abs(swap.bottom - sixth.bottom) <= 1 && Math.abs(swap.right - sixth.right) <= 1 && swap.left > sixth.left + (sixth.right - sixth.left) / 2,
-					`«⋮» ${JSON.stringify(swap)} at the right of the sixth ${JSON.stringify(sixth)}`
+					rail
+						? opener.top >= tabs[2].bottom - 1 && opener.bottom <= tabs[3].top + 1 && near(opener.left, tabs[2].left)
+						: opener.left >= tabs[2].right - 1 && opener.right <= tabs[3].left + 1 && near(opener.top, tabs[2].top),
+					`«⋯» ${JSON.stringify(opener)} is not between ${JSON.stringify(tabs.slice(2, 4))}`
 				);
 			}, { ...size, home: ON_COLLECT });
 		});
@@ -95,7 +97,7 @@ for (const [name, size, rail] of SIZES) {
 				await onScreen(page, '[role="menu"]', 'the tab’s menu');
 				await close(page, '[role="menu"]');
 
-				await page.locator(`${BAR} button.swap`).click();
+				await page.locator(`${BAR} button.opener`).click();
 				await onScreen(page, '[role="menu"]', 'the chooser');
 				await close(page, '[role="menu"]');
 
@@ -114,8 +116,8 @@ const visible = (page, height) =>
 		visualViewport.dispatchEvent(new Event('resize'));
 	}, height);
 
-/** What a keyboard hides: the destinations, the slot's «⋮» and the wordmark. */
-const under = (page) => page.locator(`${BAR} :is([role="tab"], .empty, .swap, .brand)`).filter({ visible: true }).count();
+/** What a keyboard hides: the destinations, the middle's «⋯» and the wordmark. */
+const under = (page) => page.locator(`${BAR} :is([role="tab"], .empty, .opener, .brand)`).filter({ visible: true }).count();
 const CLOCK = `${BAR} .stamp`;
 const INPUT = '.prompt-bar input';
 
@@ -170,8 +172,9 @@ test('focusing the input on a desktop hides nothing', async () => {
 	await withApp(async ({ page }) => {
 		const shown = await until(() => under(page), (n) => n >= 6);
 		await page.locator(INPUT).focus();
-		await visible(page, 400);
-		await until(() => edges(page, '.shell'), (box) => near(box.bottom, 400));
+		// Tall enough for the rail's six, its middle and the brand.
+		await visible(page, 500);
+		await until(() => edges(page, '.shell'), (box) => near(box.bottom, 500));
 		assert.equal(await under(page), shown);
 	}, { ...DESKTOP, home: ON_COLLECT });
 });

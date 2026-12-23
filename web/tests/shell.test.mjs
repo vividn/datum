@@ -57,6 +57,7 @@ import {
 	openChooser,
 	idOfTitled,
 	modifyWidget,
+	openLayouts,
 	rootMenuButton,
 	rootSettled,
 	rootTab,
@@ -120,11 +121,11 @@ const exactly = (label) =>
 	new RegExp(`^\\s*✓?\\s*${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`);
 
 /** The root bar's More — the `+` until da_ny50xf4t, a menu of layouts since da_fm0azkyp. */
-const add = (page) => page.locator('.root-bar button.swap');
+const add = (page) => page.locator('.root-bar button.opener');
 
 /** Open More and pick the row `label`, layout `name`: a place, on the bar until it is left (da_ny50xf4t). */
 async function pick(page, label, name = label) {
-	await add(page).click();
+	await openLayouts(page);
 	await page.getByRole('menuitem', { name: label, exact: true }).click();
 	await page.locator('[role="menu"]').waitFor({ state: 'detached' });
 	// A place slides in, the tab it left drawn beside it until it lands.
@@ -140,7 +141,7 @@ const landed = (page, name) =>
 
 /** What More's menu offers, in order, each row its name and its icon. */
 async function offered(page) {
-	await add(page).click();
+	await openLayouts(page);
 	const menu = page.locator('[role="menu"]');
 	await page.locator('[role="menu"]:not([aria-busy="true"])').waitFor();
 	const items = await menu.getByRole('menuitem').evaluateAll((all) => all.map((b) => b.textContent.replace('+', '').trim()));
@@ -374,7 +375,7 @@ describe('the shell', () => {
 					window.datum.setRunner(previous);
 					for (const go of held.splice(0)) go();
 				};
-				document.querySelector('.root-bar button.swap').click();
+				document.querySelector('.root-bar button.opener').click();
 				await new Promise((r) => requestAnimationFrame(r));
 				const menu = document.querySelector('[role="menu"]');
 				const rows = [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].map((b) => b.textContent.replace('+', '').trim());
@@ -453,9 +454,9 @@ describe('a URL', () => {
 			await app.reload();
 			assert.equal(await activeRootTab(page), 'stats');
 
-			// The old route is an alias: the same tab, not a second one.
+			// The old route is an alias: the same layout, the temporary tab in the last one's place (da_t8tn2xum).
 			await app.goto('/now');
-			assert.deepEqual(await rootTabs(page), ['main', 'nowview', 'stats']);
+			assert.deepEqual(await rootTabs(page), ['main', 'nowview']);
 			assert.equal(await activeRootTab(page), 'nowview');
 			assert.deepEqual(app.errors, []);
 		});
@@ -1334,25 +1335,28 @@ describe('on a phone', () => {
 			assert.ok(past.width >= 24, `the room past a pill is ${past.width}px wide`);
 			await page.evaluate(() => window.datum.bar.removePill('when'));
 
-			// Six through the shell's own door, the last through the «…», so its menu is still driven at phone
-			// width (canary-deepseek-v4-pro on PR #239): the bar shows six whatever is opened (da_i6mpb36b).
-			const names = ['nowview', 'tail', 'stats', 'custom', 'cli', 'fields'];
-			for (const n of names) await page.evaluate((n) => window.datum.shell.open(n), n);
+			// Six kept through the shell's own door, the last through the «…», so its menu is still driven at phone
+			// width (canary-deepseek-v4-pro on PR #239): the bar shows six and the temporary tab (da_t8tn2xum).
+			const names = ['nowview', 'tail', 'stats', 'custom', 'cli'];
+			for (const n of names)
+				await page.evaluate(async (n) => {
+					await window.datum.shell.open(n);
+					await window.datum.shell.placeTab(window.datum.layout.current().root.tabs.find((t) => t.layout === n).id, 0);
+				}, n);
 			await pick(page, 'dayview');
 			await until(() => rootTabs(page), (t) => t.includes('dayview'));
 			await app.idle();
 			const row = await page.locator('.root-bar').evaluate((el) => {
-				const box = (s) => el.querySelector(s).getBoundingClientRect();
 				return {
 					height: el.getBoundingClientRect().height,
 					// A tab's top less its place on the arch (da_ni8yfynq): one row, however the arch bends it.
 					tabs: [...el.querySelectorAll('[role="tab"]')].map((t) => Math.round(t.getBoundingClientRect().top - parseFloat(getComputedStyle(t).marginBlockStart))),
-					acts: [box('button.swap').right, ...[...el.querySelectorAll('[role="tab"]')].map((t) => t.getBoundingClientRect().right)],
+					acts: [...el.querySelectorAll('[role="tab"]')].map((t) => t.getBoundingClientRect().right),
 					top: el.getBoundingClientRect().top,
 					screen: document.documentElement.clientWidth
 				};
 			});
-			assert.equal(row.tabs.length, 6, `the bar holds ${row.tabs.length}`);
+			assert.equal(row.tabs.length, 7, `the bar holds ${row.tabs.length}`);
 			assert.equal(new Set(row.tabs).size, 1, `the tabs wrapped: ${JSON.stringify(row.tabs)}`);
 			// One row of destinations, an icon over a word, at the foot under the bottom bar (da_ny50xf4t), half as tall
 			// again as it was (da_fnhwvum4: 57px to 85px).

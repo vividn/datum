@@ -1389,8 +1389,8 @@ function app(page, errors, query, clean, internal) {
 		 *
 		 * Through the shell's own door: with `main` closed behind a scratch
 		 * preview, the draft is written where boot reads it and
-		 * `shell.open('main')` builds the tab from it exactly as boot does;
-		 * the scratch tab goes after. `solo` puts `main` back after the test.
+		 * `shell.open('main')` builds the tab from it exactly as boot does,
+		 * in the scratch tab's place. `solo` puts `main` back after the test.
 		 */
 		async redraft(json) {
 			await page.evaluate(async () => {
@@ -1407,8 +1407,9 @@ function app(page, errors, query, clean, internal) {
 				const { layout, shell } = window.datum;
 				const at = (name) => layout.current().root.tabs.findIndex((t) => t.layout === name);
 				localStorage.setItem('datum.layout.draft.v1.main', json);
+				// In the scratch tab's place, the bar's temporary one (da_t8tn2xum), and then kept.
 				if (!(await shell.open('main'))) throw new Error('main did not open from its draft');
-				shell.close(at('__redraft'));
+				await shell.placeTab(layout.current().root.tabs[at('main')].id, 0);
 			}, json);
 			await ready(page);
 			drafted = { draft: json, tab: await mainTab() };

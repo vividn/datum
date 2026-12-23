@@ -12,14 +12,21 @@
 	button, has a 1/3 section top with ... on it, that let's you easily select which tab goes on the 6 button.
 	Similarly, if something else opens a tab (like docs) it appears here as the 6th button», and later: «maybe
 	leaving the number dynamic based on screen size is a good idea in general»). The tabs are one ordered list, and
-	the bar shows its first `placed` in PAGES (da_3bm7lfg2), `places` a page: on a phone `BAR_TABS`, the third and
-	fourth meeting in the middle; on a wide screen the rail, as many as fit. A sideways swipe on the bar, a dot, a
-	triangle in the margin, or PageUp/PageDown on a tab turns the page, round the ends where `wrapTabs` says. The last page's last place is a SLOT: its «…» opens the chooser of every layout not
-	on the bar, the list's own past it first, and «+ New layout», and a pick replaces it; whatever opens a layout from
-	elsewhere lands there too (`swapIn`, shell.ts). A resize changes only how many show. A bar short of its places
-	draws each place left as the chooser. Where they are too narrow for words, each is its icon alone («drop to just
-	icons at some point»). This replaced More, the places kept on the bar and the scrolling strip (da_fm0azkyp,
-	da_1519fev6).
+	the bar shows it in PAGES (da_3bm7lfg2), `places` a page: on a phone `BAR_TABS`, half either side of the middle;
+	on a wide screen the rail, as many as fit. A sideways swipe on the bar, a dot, a triangle in the margin, or
+	PageUp/PageDown on a tab turns the page, round the ends where `wrapTabs` says. A resize changes only how many
+	show. A page short of its places draws each place left as the chooser: every layout not on the bar, and «+ New
+	layout».
+
+	THE MIDDLE (da_t8tn2xum) of whatever page shows is the TEMPORARY TAB's, vividn, 2026-12-22: «let's have it open in
+	between the two center ones on the tab bar, pushing them out just a bit. It can be slightly smaller and should have
+	a dotted line around it. to keep it you can long press it to make it pop out and then stick it in the order where
+	you like / it should auto close maybe 30s after you leave that tab. When it is closed, there can be a smaller ...
+	button surrounded in a dotted line, that let's you open any tempoary tab you want». Whatever opens a layout from
+	elsewhere opens it there (`swapIn`, shell.ts), as a pick from its «⋯» does. This replaced the slot, the last place.
+
+	Where they are too narrow for words, each is its icon alone («drop to just icons at some point»). It replaced More,
+	the places kept on the bar and the scrolling strip (da_fm0azkyp, da_1519fev6).
 
 	It is the pane title bar, formatted as a bar of the page (da-wjob): the ACTIVE tab is the button of
 	the same `PaneMenu` a pane's title opens, from the same builder (`menu.ts`); an inactive tab just
@@ -77,10 +84,10 @@
 	import { DESTINATIONS, ICONS, SHIPPED, iconOf } from './icons.js';
 	import { labelOf } from './registry.js';
 	import { kitOf, type LayoutListing } from './store.js';
-	import { BAR_TABS, activate, chooseInto, placed, holdsWidget, keepTab, modified, openBlank, previews, resetLayout, resetWidget, save, saveAs, shippedTree, showVersion, syncLayout, synced, taken, versions, wrapTabs } from './shell.js';
+	import { BAR_TABS, activate, chooseInto, close, holdsWidget, keepTab, modified, openBlank, placeTab, previews, resetLayout, resetWidget, save, saveAs, shippedTree, showVersion, syncLayout, synced, taken, versions, wrapTabs } from './shell.js';
 	import { reorders } from './reorder.js';
 	import { swallowTail } from '#lib/hold.ts';
-	import { addEdge, moveTab, setRootKey, setTall } from './tree.js';
+	import { addEdge, setRootKey, setTall } from './tree.js';
 	import type { BarEdge, Tab } from './types.js';
 	import { isSplit } from './types.js';
 	import type { Toward } from './tree.js';
@@ -95,8 +102,6 @@
 	 * seven letters («Collect», «Analyze») is 42px at the bar's type, in its 43px; under 368px it no longer fits whole.
 	 */
 	const narrow = new MediaQuery('(max-width: 367px)');
-	/** Where place `p` stands: row `p + 1` down the rail, or column `p + 1` along the bar. */
-	const area = (p: number) => (wide.current ? `${p + 1} / 1` : `1 / ${p + 1}`);
 
 	/** The root's `Split`: an arrow is a side of the whole layout (`addEdge`). */
 	const SIDE: Record<Toward, BarEdge> = { left: 'left', right: 'right', up: 'top', down: 'bottom' };
@@ -106,27 +111,30 @@
 	const tabs = $derived($layout.root.tabs);
 	/** How many places fit down the rail, measured; the bottom bar's are `BAR_TABS`. */
 	let fits = $state(BAR_TABS);
-	/** The tabs on the pages before the slot (`placed`, shell.ts), as many as the list has. */
-	const onPages = $derived(Math.min($placed, tabs.length));
+	/** Every tab by its index in the list; the pages' (`own`), and the temporary one, which is none of them. */
+	const listed = $derived(tabs.map((tab, i) => ({ tab, i })));
+	const own = $derived(listed.filter((b) => !b.tab.temp));
+	const temp = $derived(listed.find((b) => b.tab.temp));
 	/**
 	 * How many places a page shows (da_i6mpb36b, vividn, 2026-12-19: «leaving the number dynamic based on screen
-	 * size»): at a phone's foot `BAR_TABS`, half either side of the brand; down the rail every placed tab and the
-	 * slot, or as many as fit, never fewer than the foot's while they fit. A resize changes only this, never the order.
+	 * size»): at a phone's foot `BAR_TABS`, half either side of the brand; down the rail every tab and the
+	 * middle, or as many as fit, never fewer than the foot's while they fit. A resize changes only this, never the order.
 	 */
-	const places = $derived(wide.current ? Math.max(1, Math.min(fits, Math.max(BAR_TABS, onPages + 1))) : BAR_TABS);
-	/** THE PAGES (da_3bm7lfg2): the placed tabs a page's places at a time, the slot the last page's last place. */
-	const pages = $derived(Math.floor(onPages / places) + 1);
-	/** The page shown: the tab in front's, until a swipe or a dot turns it. */
-	let page = $state(0);
+	const places = $derived(wide.current ? Math.max(1, Math.min(fits - 1, Math.max(BAR_TABS, own.length))) : BAR_TABS);
+	/** THE PAGES (da_3bm7lfg2): the tabs a page's places at a time. */
+	const pages = $derived(Math.max(1, Math.ceil(own.length / places)));
+	/** The page shown: the tab in front's, until a swipe or a dot turns it; the temporary tab is on every one. */
+	let turned = $state(0);
+	const page = $derived(Math.min(turned, pages - 1));
 	/** A number, so a write to the tree that leaves the front where it was turns no page back. */
-	const front = $derived($layout.root.active);
+	const front = $derived(own.findIndex((b) => b.i === $layout.root.active));
 	$effect(() => {
-		page = front < onPages ? Math.floor(front / places) : pages - 1;
+		if (front >= 0) turned = Math.floor(front / places);
 	});
 	/** Turn to page `to`, if there is one; past an end goes round to the other where tabs wrap (`wrapTabs`). */
 	const turn = (to: number) => {
 		if ($wrapTabs) to = (to + pages) % pages;
-		if (to >= 0 && to < pages && !$editing) page = to;
+		if (to >= 0 && to < pages && !$editing) turned = to;
 	};
 	/** Modify mode is the tabs': the database picker gives them back (da_mrpfl0fl). */
 	$effect(() => {
@@ -147,64 +155,61 @@
 		watch.observe(el);
 		return () => watch.disconnect();
 	});
-	/** The list's index the slot draws: the tab in front where that one is past the pages, else the first past them. */
-	const slotIndex = $derived(Math.max(onPages, $layout.root.active));
-	/**
-	 * Every page's places in order, each the tab it shows by its index in the list, or `i` alone where it is empty:
-	 * the placed tabs, the empty places a page has left, the slot last.
-	 */
-	const all = $derived.by(() =>
-		Array.from({ length: pages * places }, (_, q) => {
-			// An empty place's index is nominal: a pick there joins the pages before the slot (`chooseInto`'s `add`).
-			const i = q < onPages ? q : q === pages * places - 1 ? slotIndex : onPages;
-			const tab = q < onPages || q === pages * places - 1 ? tabs[i] : undefined;
-			return { tab, i, p: q % places, slot: q === pages * places - 1 };
-		})
-	);
-	const shown = $derived(all.slice(page * places, (page + 1) * places));
-	/** The tabs this page shows; its empty places are `empties`. */
-	const bar = $derived(shown.filter((b): b is { tab: Tab; i: number; p: number; slot: boolean } => b.tab !== undefined));
-	const empties = $derived(shown.filter((b) => b.tab === undefined));
+	/** The tabs this page shows, each by its index in the list and where it stands, the temporary one in the middle. */
+	const bar = $derived.by(() => {
+		const on = own.slice(page * places, (page + 1) * places).map((b, p) => ({ ...b, at: stand(p) }));
+		return temp ? on.toSpliced(half, 0, { ...temp, at: half }) : on;
+	});
+	/** The places this page has left. */
+	const empties = $derived(Array.from({ length: places }, (_, p) => p).slice(own.length - page * places));
 	/**
 	 * THE BAR'S FOOT (da_768vsrv1), its one source: how far down `--sag` (0 to 1) it is at `x` (0 to 1) across the
-	 * bar. Flat over the brand, then an S down inside the second and fifth tabs, flat again under the outer two. The
-	 * top is flat (da_k6s1nekc), vividn, 2026-12-22: «let's make the s about twice as steep, let's have only on the
-	 * bottom too. so the upper curve is just flat».
+	 * bar. Flat over the brand, then an S down inside the second and fifth tabs, whatever the middle's width, flat
+	 * again under the outer two. The top is flat (da_k6s1nekc), vividn, 2026-12-22: «let's make the s about twice as
+	 * steep, let's have only on the bottom too. so the upper curve is just flat».
 	 */
 	const curve = (x: number) => {
-		const t = Math.min(Math.max((Math.abs(2 * x - 1) - 0.37) / 0.2, 0), 1);
+		const t = Math.min(Math.max((Math.abs(2 * x - 1) - 0.4) / 0.2, 0), 1);
 		return t * t * (3 - 2 * t);
 	};
-	/** The curve over `n` of the bar's places from place `p`, as points: how far across them, and how far down. */
-	const points = (p: number, n: number) =>
-		Array.from({ length: 16 * n + 1 }, (_, k) => [k / (16 * n), curve((p + k / 16) / BAR_TABS)]);
+	/** The curve between `from` and `to` across the bar, as `n` + 1 points: how far across them, and how far down. */
+	const points = (from: number, to: number, n: number) =>
+		Array.from({ length: n + 1 }, (_, k) => [k / n, curve(from + ((to - from) * k) / n)]);
 	/** The two lines as drawn, each in a 100 by 100 box: the flat top, and the foot. */
 	const TOP = 'M0 0L100 0';
-	const FOOT = `M${points(0, BAR_TABS).map(([x, y]) => `${100 * x} ${100 * y}`).join('L')}`;
+	const FOOT = `M${points(0, 1, 96).map(([x, y]) => `${100 * x} ${100 * y}`).join('L')}`;
+	/**
+	 * How many places wide the middle is: the temporary tab is slightly smaller than a tab, its «⋯» smaller,
+	 * though a fingertip on the narrowest screen. A row, down the rail.
+	 */
+	const middle = $derived(wide.current ? 1 : temp ? 0.85 : narrow.current ? 0.6 : 0.5);
+	/** Where the middle begins, in places: half the page's. */
+	const half = $derived(Math.floor(places / 2));
+	/** How many places the bar is across. */
+	const across = $derived(BAR_TABS + middle);
+	/** Where the page's `p`th place stands, past the middle or before it. */
+	const stand = (p: number) => (p < half ? p : p + middle);
 	/**
 	 * A tab's style at place `at`, a fraction while it slides (`reorder.ts`): where it stands, and on the bottom bar
 	 * its cut to what is between the flat top and the foot, so the outer places are the taller, and `--down`, how far
 	 * down the foot its face is centred over. That is just inside its middle, so a two-line name on the slope clears
 	 * it. One lifted (`up`, da_zakusoko) is larger, raised, and centred over its middle; its cut is its back's.
+	 * It is `size` places wide, of a bar `of` across.
 	 */
-	const seat = (at: number, up = 0) => {
-		const p = Math.round(at);
-		const place = `grid-area: ${area(p)};`;
+	const seat = (at: number, up = 0, size = 1, of = across) => {
 		// The rail's 2px is its gap.
-		if (wide.current) return at === p ? place : `${place} translate: 0 calc(${at - p} * (100% + 2px))`;
-		const foot = points(at, 1).map(([x, y]) => `${100 * x}% calc(var(--band) + var(--sag) * ${y})`);
-		const level = 0.5 + (at < (BAR_TABS - 1) / 2 ? 0.12 : -0.12) * (1 - up);
-		return `${place} --down: ${curve((at + level) / BAR_TABS)}; ${up ? '--cut' : 'clip-path'}: polygon(0 0, 100% 0, ${foot.reverse().join(', ')});${
-			at === p && !up ? '' : ` translate: ${100 * (at - p)}% ${-6 * up}px; scale: ${1 + 0.14 * up}`
-		}`;
+		if (wide.current) return `grid-area: ${Math.round(at) + 1} / 1; translate: 0 calc(${at - Math.round(at)} * (100% + 2px))`;
+		const foot = points(at / of, (at + size) / of, 16).map(([x, y]) => `${100 * x}% calc(var(--band) + var(--sag) * ${y})`);
+		const level = size * (0.5 + (at + size / 2 < of / 2 ? 0.12 : -0.12) * (1 - up));
+		return `grid-area: 1 / 1; inline-size: ${(100 * size) / of}%; --down: ${curve((at + level) / of)}; ${up ? '--cut' : 'clip-path'}: polygon(0 0, 100% 0, ${foot.reverse().join(', ')}); translate: ${(100 * at) / size}% ${-6 * up}px; scale: ${1 + 0.14 * up}`;
 	};
 	/** How far a touch goes sideways, and mostly sideways, to turn the page. */
 	const SWIPE = 40;
 	/** A touch's start on the bar: a sideways swipe turns the page. */
 	let swipe: { id: number; x: number; y: number } | null = null;
 	function swipeDown(e: PointerEvent) {
-		// Not from a dot or the slot's «⋮», a small target, where a turn would be a surprise, nor the clock, whose drag is its own.
-		if ((e.target as Element).closest('.dots, .swap, .bubble')) return;
+		// Not from a dot or the middle's «⋯», a small target, where a turn would be a surprise, nor the clock, whose drag is its own.
+		if ((e.target as Element).closest('.dots, .opener, .bubble')) return;
 		if (e.pointerType === 'touch' && !swipe) swipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
 	}
 	function swipeUp(e: PointerEvent) {
@@ -294,17 +299,16 @@
 
 	/**
 	 * THE CHOOSER (da_i6mpb36b; More's menu before it, da_fm0azkyp): one row a layout not on the bar, its icon and
-	 * its name — the list's own tabs past the bar, then the shipped ones (`SHIPPED`), the person's saves and the
-	 * kits' — and «+ New layout» last, a blank one in modify mode (`openBlank`). vividn,
-	 * 2026-12-14: «keep individual widgets out of this menu». A pick swaps the tab it was opened for: the slot's
-	 * «…», or a tab's «Choose layout». «+ New layout» is there at once (da_xa6xcmlt: the read can take seconds);
-	 * the saves are read as it opens and fill in over it, the menu opening upward so it stays put, and the menu
-	 * is `aria-busy` until they have.
+	 * its name — the shipped ones (`SHIPPED`), the person's saves and the kits' — and «+ New layout» last, a blank
+	 * one in modify mode (`openBlank`). vividn, 2026-12-14: «keep individual widgets out of this menu». A pick is the
+	 * temporary tab from the middle's «⋯», and from a tab's «Choose layout» takes that tab's place. «+ New layout» is
+	 * there at once (da_xa6xcmlt: the read can take seconds); the saves are read as it opens and fill in over it, the
+	 * menu opening upward so it stays put, and the menu is `aria-busy` until they have.
 	 */
-	let listed: LayoutListing[] = $state([]);
+	let saves: LayoutListing[] = $state([]);
 	let reading = $state(false);
 	const offBar = $derived.by(() => {
-		const on = new Set(all.map((b) => b.tab?.layout));
+		const on = new Set(tabs.map((t) => t.layout));
 		const said = new Set(['New layout']);
 		const seen = new Set<string>();
 		const rows: { name: string; label: string; icon: string; aside?: string }[] = [];
@@ -314,22 +318,20 @@
 			said.add(label);
 			rows.push({ name, label, icon: iconOf({ layout: name, icon }), ...(from ? { aside: from } : {}) });
 		};
-		// The list's tabs past the bar first, in its order.
-		for (const t of tabs) if (t.layout !== undefined) add(t.layout, DESTINATIONS[t.layout]?.label ?? layoutTitle(t.layout));
 		for (const n of SHIPPED) add(n, DESTINATIONS[n]?.label ?? layoutTitle(n));
-		for (const l of listed) add(l.name, l.name, l.icon, l.source.startsWith('kit:') ? l.source.slice(4) : undefined);
+		for (const l of saves) add(l.name, l.name, l.icon, l.source.startsWith('kit:') ? l.source.slice(4) : undefined);
 		return rows;
 	});
-	/** `add`: an empty place on a page, which the pick joins (`chooseInto`); «+ New layout» opens in the slot. */
-	const chooser = (at: number, add = false): Item[] => [
+	/** For root tab `at`, an empty place past the last, or, with none, the middle (`chooseInto`). */
+	const chooser = (at?: number): Item[] => [
 		// A layout put in front, as a modal would be: so it says open, and wears ›.
-		...offBar.map((r) => ({ ...r, act: 'open' as const, run: () => void attempt(() => chooseInto(at, r.name, add)) })),
-		{ label: 'New layout', glyph: '+', act: 'open' as const, run: () => void attempt(() => openBlank(add ? undefined : at)) }
+		...offBar.map((r) => ({ ...r, act: 'open' as const, run: () => void attempt(() => chooseInto(at, r.name)) })),
+		{ label: 'New layout', glyph: '+', act: 'open' as const, run: () => void attempt(() => openBlank(at)) }
 	];
 	function readSaved(): void {
 		reading = true;
 		void savedLayouts()
-			.then((saved) => (listed = saved), () => (listed = []))
+			.then((read) => (saves = read), () => (saves = []))
 			.finally(() => (reading = false));
 	}
 
@@ -430,8 +432,9 @@
 	const helps = $derived(active && !isSplit(active.content) ? helpItems(helpsOf(active.content.kind)) : []);
 	/** Move the open tab one place, the menu staying open on it (da-bfqw4); none at that end. */
 	const bump = (by: number) => {
-		const [from, to] = [$layout.root.active, $layout.root.active + by];
-		return to < 0 || to >= tabs.length ? undefined : () => apply((l) => moveTab(l, l.root.id, from, to));
+		// The temporary tab is moved out of the middle, and so kept.
+		const to = (front < 0 ? page * places + half : front) + by;
+		return id === undefined || to < 0 || to >= own.length ? undefined : () => void placeTab(id, to);
 	};
 	const widgetItems = $derived([...(reset ? [{ label: 'Reset widget', run: reset }] : []), ...options, ...helps]);
 	const reorder = $derived({
@@ -579,6 +582,18 @@
 
 	let strip: HTMLElement | null = $state(null);
 
+	/** How long the temporary tab stays once it is left (da_t8tn2xum, vividn: «maybe 30s after you leave that tab»). */
+	const LEFT_MS = 30_000;
+	/** Its changes are the layout's draft, which opening it again shows; a preview's are kept nowhere, so one changed stays. */
+	const undrafted = $derived(temp !== undefined && $modified.has(temp.tab.id) && $previews.has(temp.tab.layout ?? ''));
+	const left = $derived(temp && temp.i !== $layout.root.active && !$editing && !undrafted ? temp.tab.id : undefined);
+	$effect(() => {
+		if (left === undefined) return;
+		// One held just then is let go first, and goes the next time round.
+		const timer = setInterval(() => !strip?.querySelector('[data-dragging]') && close(tabs.findIndex((t) => t.id === left)), LEFT_MS);
+		return () => clearInterval(timer);
+	});
+
 	/** A tab's marks: the dot's class, and the italics of a preview. */
 	const marks = (tab: Tab, dots: Set<string>, shown: Set<string>) =>
 		[dots.has(tab.id) ? 'modified' : '', tab.layout !== undefined && shown.has(tab.layout) ? 'preview' : '']
@@ -664,6 +679,7 @@
 	class:narrow={narrow.current && !wide.current}
 	class:clocked={wide.current && inputless}
 	class:modified={dirty}
+	style:--across={across}
 	aria-busy={!ready}
 	aria-label="layouts"
 	data-layout-mode={$editing ? '' : undefined}
@@ -694,7 +710,7 @@
 	{/if}
 	{#if $picking}
 		<!-- The brand's ▴ (da_mrpfl0fl): the databases in the tabs' places, the brand kept. -->
-		<DbPicker {places} {seat} />
+		<DbPicker {places} seat={(p) => seat(p, 0, 1, BAR_TABS)} />
 	{:else}
 	<!-- A hold on the OPEN tab, let go where it was, or its context menu —
 	     a right click, the menu key, Shift+F10 — enters modify mode
@@ -711,19 +727,15 @@
 		use:reorders={{
 			tabs: '[role="tab"]',
 			vertical: wide.current,
-			places: bar.map((b) => b.p),
+			places: bar.map((b) => b.at),
+			temp: bar.findIndex((b) => b.tab.temp),
+			size: middle,
 			seat,
-			// A drop on the slot is its place, not the hidden index of the tab in front it may draw: that tab is moved
-			// up to the slot first, so it slides into the last place, as it did under the drag.
-			move: (from, to) =>
-				apply((l) => {
-					const drawn = bar[to].slot ? moveTab(l, l.root.id, bar[to].i, onPages) : l;
-					return moveTab(drawn, drawn.root.id, bar[from].i, Math.min(bar[to].i, onPages));
-				}),
+			move: (from, to) => void attempt(() => placeTab(bar[from].tab.id, page * places + to)),
 			hold: (tab) => tab.getAttribute('aria-selected') === 'true' && (enter(), true)
 		}}
 	>
-		{#each bar as { tab, i, p, slot } (tab.id)}
+		{#each bar as { tab, i, at }, n (tab.id)}
 			{#if !$loaded}
 				<!-- Nothing drawn until the tree is. -->
 			{:else if i === $layout.root.active && items.length > 0 && !(preview && !$editing)}
@@ -740,9 +752,9 @@
 					aria-selected="true"
 					data-layout={tab.layout}
 					tabindex="0"
-					style={seat(p)}
-					class="{marks(tab, $modified, $previews)} {slot ? 'slot' : ''}"
-					onkeydown={(e: KeyboardEvent) => onTabKey(e, p)}
+					style={seat(at, 0, tab.temp ? middle : 1)}
+					class="{marks(tab, $modified, $previews)} {tab.temp ? 'temp' : ''}"
+					onkeydown={(e: KeyboardEvent) => onTabKey(e, n)}
 					>{@render face(tab)}</PaneMenu
 				>
 			{:else}
@@ -751,7 +763,7 @@
 					role="tab"
 					data-layout={tab.layout}
 					class="control tab"
-					class:slot
+					class:temp={tab.temp}
 					class:modified={$modified.has(tab.id)}
 					class:preview={tab.layout !== undefined && $previews.has(tab.layout)}
 					aria-label={wordOf(tab)}
@@ -759,32 +771,31 @@
 					aria-disabled={$editing ? 'true' : undefined}
 					aria-selected={i === $layout.root.active}
 					tabindex={i === $layout.root.active ? 0 : -1}
-					style={seat(p)}
+					style={seat(at, 0, tab.temp ? middle : 1)}
 					onclick={() => (i === $layout.root.active && preview && !$editing ? keep() : go(i))}
-					onkeydown={(e) => onTabKey(e, p)}
+					onkeydown={(e) => onTabKey(e, n)}
 				>
 					{@render face(tab)}
 				</button>
 			{/if}
 		{/each}
 	</div>
-	<!-- A page short of its places (a first visit's five): each place left is the chooser, a pick joining the pages
-	     there, or in the slot taking it. -->
+	<!-- A page short of its places (a first visit's five): each place left is the chooser, a pick joining the tabs. -->
 	{#if $loaded}
-		{#each empties as { i, p, slot } (p)}
-			<PaneMenu items={chooser(i, !slot)} look="tab" above onshow={readSaved} busy={reading} label="layouts to put here" aria-label="choose a layout for this tab" title="choose a layout for this tab" class="empty {slot ? 'slot' : ''}" disabled={!!$editing}
-				style={seat(p)}
+		{#each empties as p (p)}
+			<PaneMenu items={chooser(tabs.length)} look="tab" above onshow={readSaved} busy={reading} label="layouts to put here" aria-label="choose a layout for this tab" title="choose a layout for this tab" class="empty" disabled={!!$editing}
+				style={seat(stand(p))}
 				data-help="An empty place on the bar: choose any layout not on it, or make a new one, and it stands here."
 				>{@render icon('layout')}<span class="word">Choose</span></PaneMenu
 			>
 		{/each}
 	{/if}
-	<!-- The slot's «⋮», a column at the last tab's right edge (da_i6mpb36b, da_ni8yfynq): what stands in it, swapped. -->
-	{#if page === pages - 1}
-	<PaneMenu items={chooser(slotIndex)} look="plain" above onshow={readSaved} busy={reading} label="layouts for the last tab" aria-label="choose the last tab" title="choose what the last tab holds" class="swap" disabled={!!$editing}
-		style="grid-area: {area(places - 1)}"
-		data-help="Swaps the last tab for any layout not on the bar: settings, docs, backups, the CLI, the day view, your own layouts, or a new blank one. Whatever else opens a layout puts it here too, and the one it replaces stays in this list."
-		>⋮</PaneMenu
+	<!-- No temporary tab: the middle opens one (da_t8tn2xum). -->
+	{#if $loaded && !temp}
+	<PaneMenu items={chooser()} look="plain" above onshow={readSaved} busy={reading} label="layouts to open" aria-label="open another layout" title="open another layout" class="opener" disabled={!!$editing}
+		style={seat(half, 0, middle)}
+		data-help="Opens any layout not on the bar, or a new blank one, as a temporary tab here: settings, docs, backups, the CLI, the day view, your own. It closes by itself 30 seconds after you leave it. To keep it, hold it until it pops out and drop it where you want it among the tabs."
+		><span>⋯</span></PaneMenu
 	>
 	{/if}
 	{#if pages > 1}
@@ -917,14 +928,12 @@
 	}
 
 	/* The destinations: a bar at the foot of a phone, under the input bar, and a rail down a wide
-	   screen's left. `grid-area` places it in the shell (routes/+layout.svelte). Six tabs on a grid, the brand
-	   under the middle two, or at the rail's foot (da_3ly03xq7); each tab places itself (`area`). */
+	   screen's left. `grid-area` places it in the shell (routes/+layout.svelte). The brand is under the middle
+	   two tabs, or at the rail's foot (da_3ly03xq7); each tab places itself (`seat`). */
 	.root-bar {
 		grid-area: rail;
 		position: relative;
 		display: grid;
-		/* `BAR_TABS` (shell.ts): change the two together. */
-		grid-template-columns: repeat(6, minmax(0, 1fr));
 		align-items: stretch;
 		gap: 2px;
 		min-width: 0;
@@ -1004,7 +1013,7 @@
 		z-index: 2;
 		inset-block: 0;
 		inset-inline-start: 0;
-		inline-size: calc(4px + (100% - 8px) / 6);
+		inline-size: calc(4px + (100% - 8px) / var(--across));
 		padding: 7px 6px;
 		clip-path: polygon(0 0, 100% 0, 100% 24px, 4px 24px, 4px 100%, 0 100%);
 		display: flex;
@@ -1052,7 +1061,7 @@
 		--sag: 1.75rem;
 		--band: 3.65rem;
 		--brand-room: var(--sag);
-		grid-template-rows: calc(var(--sag) + var(--band));
+		grid-template: calc(var(--sag) + var(--band)) / minmax(0, 1fr);
 		gap: 0;
 		padding: 0 4px;
 		border-top: none;
@@ -1135,7 +1144,7 @@
 		line-height: 1.1;
 	}
 
-	.root-bar :global(:is(.tab, .swap) .icon) {
+	.root-bar :global(.tab .icon) {
 		fill: none;
 		stroke: currentColor;
 		stroke-width: 1.8;
@@ -1161,38 +1170,75 @@
 		border-style: dashed;
 	}
 
-	/* The slot's «⋮» (da_ni8yfynq, vividn: «a vertical ... on the right hand side»): a column at the last tab's right
-	   edge, over it, its own button, level with the tabs. Its tab's icon and word keep to the rest. */
-	.root-bar :global(.swap) {
+	/* THE MIDDLE (da_t8tn2xum): the temporary tab, and the «⋯» that opens one, each in a dotted outline of its own, on a
+	   phone between the clock, which hangs over it, and the foot. */
+	.root-bar :global(:is(.temp, .opener)) {
+		position: relative;
+		/* Over a tab sliding past it. */
 		z-index: 1;
-		align-self: stretch;
-		justify-self: end;
+	}
+
+	/* «settings» whole in the narrower tab. */
+	.root-bar :global(.temp) {
+		font-size: 0.55rem;
+	}
+
+	.root-bar :global(.temp[aria-selected='true']) {
+		background: none;
+	}
+
+	.root-bar :global(.temp)::after,
+	.root-bar :global(.opener span) {
+		border: 1.5px dotted currentColor;
+		border-radius: 10px;
+	}
+
+	.root-bar :global(.temp)::after {
+		content: '';
+		position: absolute;
+		z-index: -1;
+		inset: 3px 6px;
+	}
+
+	.root-bar :global(.temp[aria-selected='true'])::after {
+		background: color-mix(in srgb, var(--accent) 16%, transparent);
+	}
+
+	/* Clear of the clock, 17px below the line. */
+	.root-bar:not(.rail) :global(:is(.temp, .opener)) {
+		padding-block-start: 19px;
+	}
+
+	/* Round its face, which rides the foot's curve as it is dragged. */
+	.root-bar:not(.rail) :global(.temp)::after {
+		--by: calc(var(--sag) * var(--down) / 2);
+		inset: calc(18px + var(--by)) 0 calc(var(--sag) + 2px - var(--by));
+	}
+
+	.root-bar :global(.opener) {
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		inline-size: var(--swap-width);
-		min-block-size: 24px;
-		padding: 0;
+		padding: 0 1px;
 		color: var(--muted);
-		font-size: 1.1rem;
-		line-height: 1;
-		border-left: 1px solid var(--rule);
-		border-radius: 0 10px 10px 0;
 		cursor: pointer;
 	}
 
-	.root-bar :global(.swap:hover),
-	.root-bar :global(.swap[aria-expanded='true']) {
+	.root-bar:not(.rail) :global(.opener) {
+		padding-block-end: var(--sag);
+	}
+
+	.root-bar :global(.opener span) {
+		inline-size: 100%;
+		max-inline-size: 2rem;
+		font-size: 1.1rem;
+		line-height: 1.5rem;
+		text-align: center;
+	}
+
+	.root-bar :global(.opener:hover),
+	.root-bar :global(.opener[aria-expanded='true']) {
 		color: var(--accent-bright);
-	}
-
-	.root-bar {
-		/* A fingertip's 24px (conventions #12). */
-		--swap-width: 24px;
-	}
-
-	.root-bar :global(.tab.slot) {
-		padding-inline-end: var(--swap-width);
 	}
 
 	/* THE BRAND: a quarter of the bar at its very bottom, centred with its triangle (da_3ly03xq7), under the
@@ -1348,9 +1394,9 @@
 		box-shadow: 1px 0 0 var(--accent);
 	}
 
-	/* What modify mode cannot change is dimmed (da-00c29): the other tabs, the empty places and the «…». */
+	/* What modify mode cannot change is dimmed (da-00c29): the other tabs, the empty places and the «⋯». */
 	.root-bar[data-layout-mode] .tabs :global(.tab[aria-selected='false']),
-	.root-bar[data-layout-mode] :global(:is(.empty, .swap)) {
+	.root-bar[data-layout-mode] :global(:is(.empty, .opener)) {
 		opacity: 0.4;
 	}
 

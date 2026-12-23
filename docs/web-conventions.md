@@ -502,10 +502,9 @@ rule is decided but not yet everywhere, it names the bead.
     desktop is not great … I would still have it be a modal on desktop»). On a DESKTOP the widget
     opens in `layout/PlaceModal.svelte`, a `#lib/Sheet.svelte` sized for a widget, whose head
     carries `Open as tab` beside the ×. On a PHONE (`max-width: PHONE_WIDTH`, what picks `mobile`)
-    and after `Open as tab`, it is a tab in the bar's last place, the slot (da_i6mpb36b), which it
-    swaps (the next place, where the bar has one free), slid onto (a fade under
-    `prefers-reduced-motion`), and kept in this device's open list at once; what it swapped out the
-    slot's «…» lists. Either host pushes one history entry, so the browser's back closes the modal
+    and after `Open as tab`, it is the bar's temporary tab (da_t8tn2xum), between the middle two,
+    slid onto (a fade under `prefers-reduced-motion`): it takes the place of the one before it, closes
+    30 s after it is left, and stays where it is dropped among the tabs. Either host pushes one history entry, so the browser's back closes the modal
     and leaves the tab, and `Open as tab`
     hands the modal's entry on rather than pushing a second. The body is the kind's own
     component in both, so there is one widget and one set of tests, and the same place dropped

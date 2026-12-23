@@ -19,7 +19,7 @@
 import test, { before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, PHONE, chooseRoot, keepRoot, leaveWidget, modifyWidget, rootTab, settingsDoor, settled } from './support/layout.mjs';
+import { DESKTOP, PHONE, chooseRoot, keepRoot, leaveWidget, modifyWidget, openLayouts, rootTab, settingsDoor, settled } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -81,7 +81,7 @@ async function answer(page, button) {
 
 /** Open layout `name` as a root tab, through the sixth tab's «…» (da_i6mpb36b). */
 async function openRoot(page, name) {
-	await page.locator('.root-bar button.swap').click();
+	await page.locator('.root-bar button.opener').click();
 	// By the label's start: a kit's layout wears its kit's name beside its own, part of the row's name.
 	await page.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).click();
 	await page.locator('[role="menu"]').waitFor({ state: 'detached' });
@@ -92,7 +92,7 @@ async function openRoot(page, name) {
 
 /** What the chooser offers, in order: each row's words, a kit's name after its layout's. */
 async function layoutOffers(page) {
-	await page.locator('.root-bar button.swap').click();
+	await openLayouts(page);
 	const items = page.locator('[role="menu"] [role="menuitem"]');
 	await page.locator('[role="menu"]:not([aria-busy="true"])').waitFor();
 	const offered = await items.evaluateAll((els) => els.map((el) => el.textContent.replace('+', '').replace(/\s+/g, ' ').trim()));
@@ -164,15 +164,15 @@ async function stage(app) {
 	return { shipped, fallback, grown, mine: JSON.stringify(await layouts(page, 'loadLayout', 'mine')) };
 }
 
-describe('The sixth tab’s «⋮»', () => {
-	// da_i6mpb36b, da_ni8yfynq: a column at the sixth place's right edge, as tall as it, a fingertip wide.
-	test('is a column at the sixth place’s right edge, a fingertip wide', async () => {
+describe('The middle’s «⋯»', () => {
+	test('is between the middle two tabs, narrower than they are, a fingertip wide', async () => {
 		await withApp(async ({ page }) => {
-			const swap = await page.locator('.root-bar button.swap').boundingBox();
-			const tab = await page.locator('.root-bar .slot:not(.swap)').first().boundingBox();
-			assert.ok(swap.width >= 24 && swap.width < tab.width / 2, `the «⋮» is ${swap.width} wide and its tab ${tab.width}`);
-			assert.ok(Math.abs(swap.height - tab.height) <= 1, `the «⋮» is ${swap.height} tall and its tab ${tab.height}`);
-			assert.ok(Math.abs(swap.x + swap.width - (tab.x + tab.width)) <= 1, `the «⋮» ends at ${swap.x + swap.width}, its tab at ${tab.x + tab.width}`);
+			const [left, right] = await page.locator('.root-bar .tab').evaluateAll((all) =>
+				all.map((t) => t.getBoundingClientRect().toJSON()).sort((a, b) => a.left - b.left).slice(2, 4)
+			);
+			const box = await page.locator('.root-bar button.opener').boundingBox();
+			assert.ok(box.width >= 24 && box.width < left.width * 0.7, `the «⋯» is ${box.width} wide, a tab ${left.width}`);
+			assert.ok(Math.abs(box.x - left.right) <= 1 && Math.abs(box.x + box.width - right.left) <= 1, `${box.x} is not between ${left.right} and ${right.left}`);
 		}, PHONE);
 	});
 });
@@ -224,8 +224,8 @@ describe('Reset default layouts', () => {
 			await settingsDoor(page, RESET);
 			await answer(page, 'cancel');
 
-			// Settings, where the act was asked, is a place at the end of the bar.
-			assert.deepEqual(await rootNames(page), ['main', 'mine', 'settings']);
+			// Settings, where the act was asked, is the temporary tab, `mine` before it (da_t8tn2xum).
+			assert.deepEqual(await rootNames(page), ['main', 'settings']);
 			assert.equal(await treeOf(page, 'main'), before);
 			assert.equal(JSON.stringify(await layouts(page, 'loadLayout', 'mine')), mine);
 			// The save the act would have removed is still there, taller day

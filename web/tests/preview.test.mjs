@@ -259,9 +259,9 @@ describe('a preview tab', () => {
 		await page.evaluate(() => window.datum.shell.open('t-9'));
 		await until(() => rootTabs(page), (t) => t.includes('t-9'));
 		assert.deepEqual(await italic(page), [], 'a real layout was drawn as a preview');
-		// Open and in front; where in the list is the pages' slot's (da_3bm7lfg2).
+		// Open and in front, the temporary tab in the place of `mine` (da_t8tn2xum), which is saved.
 		const { names, active } = await openList(page);
-		assert.deepEqual([...names].sort(), ['main', 'mine', 't-9']);
+		assert.deepEqual([...names].sort(), ['main', 't-9']);
 		assert.equal(names[active], 't-9');
 		assert.deepEqual(await titles(page), ['nowview']);
 		await a.solo();

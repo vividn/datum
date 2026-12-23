@@ -1,0 +1,195 @@
+// The TEMPORARY TAB (da_t8tn2xum), vividn, 2026-12-22: «for the temporary tab that opens, let's have it open in between
+// the two center ones on the tab bar, pushing them out just a bit. It can be slightly smaller and should have a dotted
+// line around it. to keep it you can long press it to make it pop out and then stick it in the order where you like / it
+// should auto close maybe 30s after you leave that tab. When it is closed, there can be a smaller ... button surrounded
+// in a dotted line, that let's you open any tempoary tab you want».
+
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { startApp, stopApp, withApp } from './support/app.mjs';
+import { DESKTOP, PHONE, more, rootTab, tempTab } from './support/layout.mjs';
+import { until } from './support/until.mjs';
+
+before(startApp);
+after(stopApp);
+
+const SIX = { names: ['welcome', 'fieldlist', 'collect', 'analyze', 'sync', 'dayview'], active: 0, temp: null };
+const LEFT = SIX.names.slice(0, 3);
+const RIGHT = SIX.names.slice(3);
+const LEFT_MS = 30_000;
+
+/** The bar in the order drawn, each its layout (the «⋯» itself), its box, and how its outline is drawn. */
+const drawn = (page) =>
+	page.locator('nav.root-bar').evaluate((nav) => {
+		const style = (e, pseudo) => getComputedStyle(e, pseudo).borderTopStyle;
+		return [...nav.querySelectorAll('.tab, .opener')]
+			.map((e) => {
+				const { left, top, width, right } = e.getBoundingClientRect();
+				const of = e.matches('.opener') ? style(e.querySelector('span')) : style(e, '::after');
+				return { name: e.dataset.layout ?? (e.matches('.opener') ? '⋯' : '-'), left, top, width, right, outline: of };
+			})
+			.sort((a, b) => a.left - b.left || a.top - b.top);
+	});
+const names = async (page) => (await drawn(page)).map((t) => t.name);
+const shows = (page, want) => until(() => names(page), (now) => now.join() === want.join());
+const front = (page, name) => rootTab(page, name).and(page.locator('[aria-selected="true"]')).waitFor();
+const shot = async (page, name) => process.env.DATUM_SHOTS && page.screenshot({ path: `${process.env.DATUM_SHOTS}/${name}.png` });
+
+/** What stands in the middle: dotted, narrower than the tabs beside it, and touching both. */
+async function middle(page, name, narrower) {
+	const bar = await drawn(page);
+	const at = bar.findIndex((t) => t.name === name);
+	const [before, it, beyond] = bar.slice(at - 1, at + 2);
+	assert.equal(at, 3, `${name} is not between the third and fourth tabs: ${bar.map((t) => t.name)}`);
+	assert.equal(it.outline, 'dotted');
+	assert.ok(it.width < before.width * narrower && it.width >= 24, `${name} is ${it.width} wide, a tab ${before.width}`);
+	assert.ok(Math.abs(it.left - before.right) <= 1 && Math.abs(it.right - beyond.left) <= 1, `${name} overlaps or leaves a gap`);
+	return before.width;
+}
+
+/** Holds `name`'s middle until it is up, carries it to `x`, and lets go. */
+async function drop(page, name, x) {
+	const box = await rootTab(page, name).locator('.icon').boundingBox();
+	const cdp = await page.context().newCDPSession(page);
+	const send = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+	const [from, y] = [box.x + box.width / 2, box.y + box.height / 2];
+	await send('touchStart', [{ x: from, y }]);
+	await page.locator('.root-bar [data-lifted]').waitFor();
+	for (let i = 1; i <= 8; i++) await send('touchMove', [{ x: from + ((x - from) * i) / 8, y }]);
+	await shot(page, `temp-drag-${name}`);
+	await send('touchEnd', []);
+	await page.locator('.root-bar [data-lifted]').waitFor({ state: 'detached' });
+}
+
+test('docs opened from elsewhere is a temporary tab in the middle, gone 30 s after it is left; the «⋯» there opens another, which dropped among the tabs stays', () =>
+	withApp(
+		async (app) => {
+			const { page, errors } = app;
+			await shows(page, [...LEFT, '⋯', ...RIGHT]);
+			const wide = await middle(page, '⋯', 0.7);
+			await shot(page, 'temp-opener');
+			await page.clock.install();
+
+			await page.evaluate(() => window.datum.shell.openPlace('docs'));
+			await front(page, 'docs');
+			await shows(page, [...LEFT, 'docs', ...RIGHT]);
+			assert.ok((await middle(page, 'docs', 0.95)) < wide, 'it pushed no tab out');
+			if (process.env.DATUM_SHOTS) await page.waitForTimeout(1500);
+			await shot(page, 'temp-open');
+			// In front it stays, and left and come back to within the 30 s.
+			await page.clock.fastForward(LEFT_MS * 2);
+			await rootTab(page, 'collect').click();
+			await front(page, 'collect');
+			await page.clock.fastForward(LEFT_MS - 5000);
+			await rootTab(page, 'docs').click();
+			await front(page, 'docs');
+			await page.clock.fastForward(LEFT_MS * 2);
+			await rootTab(page, 'collect').click();
+			await front(page, 'collect');
+			await page.clock.fastForward(LEFT_MS - 5000);
+			assert.equal(await tempTab(page).count(), 1, 'it closed early');
+			await page.clock.fastForward(5000);
+			await shows(page, [...LEFT, '⋯', ...RIGHT]);
+			await front(page, 'collect');
+
+			await more(page, 'settings');
+			await front(page, 'settings');
+			await middle(page, 'settings', 0.95);
+			const home = (await drawn(page))[0];
+			await drop(page, 'settings', home.right + 4);
+			const kept = ['welcome', 'settings', 'fieldlist', '⋯', 'collect', 'analyze', 'sync'];
+			await shows(page, kept);
+			assert.equal(await tempTab(page).count(), 0, 'it is still temporary');
+			await rootTab(page, 'welcome').click();
+			await front(page, 'welcome');
+			await page.clock.fastForward(LEFT_MS * 2);
+			await app.reload();
+			await shows(page, kept);
+			assert.deepEqual(errors, []);
+		},
+		{ ...PHONE, home: SIX }
+	));
+
+test('dropped back in the middle it is kept there; a tab dragged past it leaves it in the middle', () =>
+	withApp(
+		async ({ page, errors }) => {
+			await page.evaluate(() => window.datum.shell.open('docs'));
+			await shows(page, [...LEFT, 'docs', ...RIGHT]);
+			const bar = await drawn(page);
+			await drop(page, 'fieldlist', bar[4].right - 10);
+			await shows(page, ['welcome', 'collect', 'analyze', 'docs', 'fieldlist', 'sync', 'dayview']);
+			assert.equal(await tempTab(page).getAttribute('data-layout'), 'docs');
+			await drop(page, 'docs', bar[3].left + bar[3].width / 2 + 10);
+			await shows(page, ['welcome', 'collect', 'analyze', '⋯', 'docs', 'fieldlist', 'sync']);
+			assert.deepEqual(errors, []);
+		},
+		{ ...PHONE, home: SIX }
+	));
+
+test('changed and not saved, it closes and opens again with its changes; a changed preview, which has no draft, stays', () =>
+	withApp(
+		async ({ page, errors }) => {
+			const tall = () => page.evaluate(() => window.datum.layout.current().root.tabs.find((t) => t.temp)?.tall);
+			/** The tab in front made taller, as «Taller than the screen» does, then left for longer than it stays. */
+			const changeAndLeave = async (name) => {
+				await front(page, name);
+				await page.evaluate(() =>
+					window.datum.layout.apply((l) => ({ ...l, root: { ...l.root, tabs: l.root.tabs.map((t, i) => (i === l.root.active ? { ...t, tall: 1.5 } : t)) } }))
+				);
+				await page.locator('.root-bar .temp.modified').waitFor();
+				await rootTab(page, 'collect').click();
+				await front(page, 'collect');
+				await page.clock.fastForward(LEFT_MS * 2);
+			};
+			await shows(page, [...LEFT, '⋯', ...RIGHT]);
+			await page.clock.install();
+			await more(page, 'docs');
+			await changeAndLeave('docs');
+			await shows(page, [...LEFT, '⋯', ...RIGHT]);
+			await more(page, 'docs');
+			await front(page, 'docs');
+			assert.equal(await tall(), 1.5, 'the change went with the tab');
+			assert.equal(await page.locator('.root-bar .temp.modified').count(), 1);
+
+			await page.evaluate(() => window.datum.shell.openPreview('a-link', 'docs'));
+			await changeAndLeave('a-link');
+			assert.equal(await tempTab(page).getAttribute('data-layout'), 'a-link', 'a changed preview closed');
+			assert.equal(await tall(), 1.5);
+			assert.deepEqual(errors, []);
+		},
+		{ ...PHONE, home: SIX }
+	));
+
+test('a reload keeps it in front, and closes it where it was left', () =>
+	withApp(
+		async (app) => {
+			const { page } = app;
+			await page.evaluate(() => window.datum.shell.open('docs'));
+			await front(page, 'docs');
+			await app.reload();
+			await front(page, 'docs');
+			await middle(page, 'docs', 0.95);
+			await rootTab(page, 'sync').click();
+			await front(page, 'sync');
+			await app.reload();
+			await shows(page, [...LEFT, '⋯', ...RIGHT]);
+			await front(page, 'sync');
+		},
+		{ ...PHONE, home: SIX }
+	));
+
+test('down a rail too: in the middle, and moved to the end it is kept', () =>
+	withApp(
+		async ({ page }) => {
+			await page.evaluate(() => window.datum.shell.open('docs'));
+			await shows(page, [...LEFT, 'docs', ...RIGHT]);
+			await shot(page, 'temp-rail');
+			await page.evaluate(() => {
+				const { layout, shell } = window.datum;
+				return shell.placeTab(layout.current().root.tabs.find((t) => t.temp).id, 6);
+			});
+			await shows(page, [...LEFT, '⋯', ...RIGHT, 'docs']);
+			await shot(page, 'temp-rail-opener');
+		},
+		{ ...DESKTOP, home: SIX }
+	));

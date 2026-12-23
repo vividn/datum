@@ -1,6 +1,6 @@
 // The root tab bar has pages (da_3bm7lfg2), vividn, 2026-12-21: «add pages to the tab bar, so that you can swipe left
-// and right and get to more layouts easily. The last one can be the tempoary one wherever it is». The placed tabs a
-// page's six at a time, the slot the last page's last place; a swipe or PageDown/PageUp turns the page.
+// and right and get to more layouts easily. The last one can be the tempoary one wherever it is». The tabs, a
+// page's six at a time; a swipe or PageDown/PageUp turns the page.
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,35 +11,35 @@ import { until } from './support/until.mjs';
 before(startApp);
 after(stopApp);
 
-/** The page's places in the order drawn: each its layout, an empty place «-», the slot's marked `*`. */
+/** The page's places in the order drawn: each its layout, an empty place «-». */
 const bar = (page) =>
 	page.locator('nav.root-bar').evaluate((nav) =>
 		[...nav.querySelectorAll('.tab')]
 			.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
-			.map((t) => (t.dataset.layout ?? '-') + (t.classList.contains('slot') ? '*' : ''))
+			.map((t) => t.dataset.layout ?? '-')
 	);
 
-/** Seven placed, `docs` in the slot, `backups` past the bar. */
+/** Seven tabs: two pages. */
 const HOME = {
-	names: ['welcome', 'fieldlist', 'collect', 'analyze', 'sync', 'dayview', 'cli', 'docs', 'backups'],
+	names: ['welcome', 'fieldlist', 'collect', 'analyze', 'sync', 'dayview', 'cli'],
 	active: 0,
-	placed: 7
+	temp: null
 };
 const FIRST = ['welcome', 'fieldlist', 'collect', 'analyze', 'sync', 'dayview'];
-const LAST = ['cli', '-', '-', '-', '-', 'docs*'];
+const LAST = ['cli', '-', '-', '-', '-', '-'];
 
 async function swipeBar(page, dx) {
 	const box = await page.locator('nav.root-bar').boundingBox();
 	await swipe(page, box.x + box.width / 2 - dx / 2, box.y + box.height / 2, dx, 0);
 }
 
-test('a swipe on the bar turns its page, the last holding the slot', () =>
+test('a swipe on the bar turns its page, each with the «⋯» in its middle', () =>
 	withApp(
 		async ({ page }) => {
 			await page.locator('nav.root-bar[aria-busy="false"]').waitFor();
 			await until(() => bar(page), (b) => b.join() === FIRST.join());
 			assert.equal(await page.locator('nav.root-bar .dot').count(), 2, 'two pages, two dots');
-			assert.equal(await page.locator('nav.root-bar .swap').count(), 0, 'the first page has no slot');
+			assert.equal(await page.locator('nav.root-bar .opener').count(), 1);
 
 			await swipeBar(page, -200);
 			await until(() => bar(page), (b) => b.join() === LAST.join());
@@ -53,7 +53,7 @@ test('a swipe on the bar turns its page, the last holding the slot', () =>
 		{ ...PHONE, home: HOME }
 	));
 
-test('PageDown and PageUp turn the page; an empty place joins the pages, and the slot stays last', () =>
+test('PageDown and PageUp turn the page; a pick in an empty place joins the tabs', () =>
 	withApp(
 		async ({ page }) => {
 			await page.locator('nav.root-bar[aria-busy="false"]').waitFor();
@@ -62,13 +62,12 @@ test('PageDown and PageUp turn the page; an empty place joins the pages, and the
 			await page.keyboard.press('PageDown');
 			await until(() => bar(page), (b) => b.join() === LAST.join());
 
-			// An empty place's pick joins the pages before the slot, which keeps its tab.
 			await page.locator('nav.root-bar .empty').first().click();
 			await page.getByRole('menuitem', { name: /backups/i }).click();
-			await until(() => bar(page), (b) => b.join() === ['cli', 'backups', '-', '-', '-', 'docs*'].join());
+			await until(() => bar(page), (b) => b.join() === ['cli', 'backups', '-', '-', '-', '-'].join());
 			await until(
-				() => page.evaluate(() => JSON.parse(localStorage.getItem('datum.layout.root.v1')).placed),
-				(n) => n === 8
+				() => page.evaluate(() => JSON.parse(localStorage.getItem('datum.layout.root.v1')).names),
+				(n) => n.join() === [...HOME.names, 'backups'].join()
 			);
 
 			await page.locator('nav.root-bar [aria-selected="true"]').focus();
@@ -78,8 +77,8 @@ test('PageDown and PageUp turn the page; an empty place joins the pages, and the
 		{ viewport: { width: 400, height: 800 }, home: HOME }
 	));
 
-/** Thirteen placed: three pages. */
-const THREE = { names: [...HOME.names, 'settings', 'tail', 'nowview', 'chart', 'stats'], active: 0, placed: 13 };
+/** Fourteen tabs: three pages. */
+const THREE = { names: [...HOME.names, 'docs', 'backups', 'settings', 'tail', 'nowview', 'chart', 'stats'], active: 0, temp: null };
 const [PREV, NEXT] = ['previous page of tabs', 'next page of tabs'];
 
 /** Waits for page `at` of `of` to show, then the arrows drawn. */
@@ -143,11 +142,11 @@ test('one page has no arrows, wrapping or not', () =>
 			for (const wrap of ['off', 'on']) {
 				await page.evaluate((w) => localStorage.setItem('datum.layout.wrap.v1', w), wrap);
 				await page.reload();
-				await page.locator('nav.root-bar[aria-busy="false"] .swap').waitFor();
+				await page.locator('nav.root-bar[aria-busy="false"] .opener').waitFor();
 				assert.equal(await page.locator('nav.root-bar .turn').count(), 0);
 			}
 		},
-		{ ...PHONE, home: { names: FIRST, active: 0, placed: 5 } }
+		{ ...PHONE, home: { names: FIRST, active: 0, temp: null } }
 	));
 
 test('a phone on its side has them at the top corners of the rail', () =>

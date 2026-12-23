@@ -9,7 +9,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { ON_COLLECT, startApp, stopApp, withApp } from './support/app.mjs';
-import { DESKTOP, titles } from './support/layout.mjs';
+import { DESKTOP, openLayouts, titles } from './support/layout.mjs';
 import { until } from './support/until.mjs';
 
 before(startApp);
@@ -25,7 +25,7 @@ const rootIds = (page) =>
 
 /** What More's menu lists (da_fm0azkyp): each row's name. */
 async function listed(page) {
-	await page.locator('nav.root-bar button.swap').click();
+	await openLayouts(page);
 	const items = page.locator('[role="menu"] [role="menuitem"]');
 	await page.locator('[role="menu"]:not([aria-busy="true"])').waitFor();
 	const all = (await items.allInnerTexts()).map((t) => t.replace('+', '').trim());
@@ -35,7 +35,7 @@ async function listed(page) {
 
 /** Open More and pick the row `name`. */
 async function pick(page, name) {
-	await page.locator('nav.root-bar button.swap').click();
+	await openLayouts(page);
 	await page.getByRole('menuitem', { name, exact: true }).click();
 	await page.locator('[role="menu"]').waitFor({ state: 'detached' });
 }

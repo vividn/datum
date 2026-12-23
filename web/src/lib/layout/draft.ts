@@ -108,8 +108,8 @@ export const saveWrap = (on: boolean) => set(WRAP, on ? 'on' : null);
 export interface RootState {
 	names: string[];
 	active: number;
-	/** How many of `names` stand on the bar's pages before its slot (da_3bm7lfg2); none, `BAR_TABS` − 1. */
-	placed?: number;
+	/** Which of `names` is the temporary tab, written only while it is in front (da_t8tn2xum). */
+	temp?: string | null;
 }
 
 /**
@@ -126,8 +126,13 @@ export function loadRoot(db: string): RootState | null {
 		if (!Array.isArray(state?.names) || !state.names.every((n: unknown) => typeof n === 'string')) return null;
 		if (state.names.length === 0) return null;
 		const active = Number.isInteger(state.active) ? state.active : 0;
-		const placed = Number.isInteger(state.placed) && state.placed >= 0 ? { placed: state.placed } : {};
-		return { names: state.names, active: Math.min(Math.max(0, active), state.names.length - 1), ...placed };
+		const front = Math.min(Math.max(0, active), state.names.length - 1);
+		if (state.temp !== undefined) return { names: state.names, active: front, temp: typeof state.temp === 'string' ? state.temp : null };
+		// Written before da_t8tn2xum: the first `placed` stood on the bar's pages, five where it does not say, then the
+		// last place's. The rest were off the bar, where the chooser has them; the one in front is the temporary tab.
+		const names = state.names.slice(0, (Number.isInteger(state.placed) ? state.placed : 5) + 1);
+		if (front < names.length) return { names, active: front };
+		return { names: [...names, state.names[front]], active: names.length, temp: state.names[front] };
 	} catch {
 		return null;
 	}

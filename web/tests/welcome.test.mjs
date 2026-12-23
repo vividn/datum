@@ -393,23 +393,20 @@ describe('a first visit', () => {
 			}, device);
 		});
 
-	test('welcome is swapped by its tab’s «Choose layout»; the others stay, and the «…» brings it back (da_i6mpb36b)', async () => {
+	test('welcome is swapped by its tab’s «Choose layout»; the others stay, and the «⋯» brings it back (da_i6mpb36b)', async () => {
 		await withApp(async (app) => {
 			const { page } = app;
 			await rootMenuButton(page).click();
 			await page.getByRole('menuitem', { name: 'Choose layout' }).click();
 			await page.getByRole('menuitem', { name: 'settings', exact: true }).click();
-			// Home goes first past the bar, which a first visit's five leave free: the sixth place.
-			const swapped = 'settings,fieldlist,collect,analyze,sync,welcome';
+			const swapped = 'settings,fieldlist,collect,analyze,sync';
 			await until(() => rootNames(page), (names) => names.join() === swapped);
 
 			await app.reload();
 			assert.deepEqual((await rootNames(page)).join(), swapped);
 
-			// The «⋮» puts another in the slot, and Home goes after it, past the bar (da_3bm7lfg2: the rail shows the
-			// placed tabs and the slot), where the «⋮» lists it and brings it back.
 			await more(page, 'docs');
-			await until(() => rootNames(page), (names) => names.join() === 'settings,fieldlist,collect,analyze,sync,docs,welcome');
+			await until(() => rootNames(page), (names) => names.join() === 'settings,fieldlist,collect,docs,analyze,sync');
 			await more(page, 'Home');
 			await rootTab(page, 'welcome').waitFor();
 			await page.locator('.host.welcome .home nav').waitFor();

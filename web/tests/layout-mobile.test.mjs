@@ -441,8 +441,8 @@ describe('who gets it', () => {
 		for (const device of [phone(), FRESH_DESKTOP])
 			await withApp(async ({ page }) => {
 				await page.evaluate(() => window.datum.shell.open('tail'));
-				const opened = await until(() => rootNames(page), (names) => names.at(-1) === 'tail');
-				for (const _ of opened.slice(1)) await page.evaluate(() => window.datum.shell.close(0));
+				const opened = await until(() => rootNames(page), (names) => names.includes('tail'));
+				for (const n of opened) if (n !== 'tail') await page.evaluate((n) => window.datum.shell.close(window.datum.layout.current().root.tabs.findIndex((t) => t.layout === n)), n);
 				assert.deepEqual(await rootNames(page), ['tail']);
 				await settingsDoor(page, 'Reset default layouts');
 				const dialog = page.locator('dialog.confirm');
