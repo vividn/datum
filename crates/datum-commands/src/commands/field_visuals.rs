@@ -170,7 +170,7 @@ pub(crate) fn dur_seconds(entry: &Entry) -> Option<i64> {
 /// compiles at `occur − dur`. A row's trailing edge needs no helper: it
 /// is `occur_ms` itself.
 pub(crate) fn leading_edge_ms(entry: &Entry, occur_ms: i64) -> i64 {
-    occur_ms - dur_seconds(entry).unwrap_or(0) * 1000
+    occur_ms - entry.elapsed().num_milliseconds().max(0)
 }
 
 /// Verb-driven render of one field's blocks and points in the dayview shape.

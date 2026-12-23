@@ -33,6 +33,10 @@ What an entry stores, and how its time and its zone are read. Its rules hold as 
   and `at_utc` moves it. An unknown zone is a fixed one with no IANA name, so `+00:00` is not `UTC`. A row that says what no
   `ZonedDateTime` does (an unresolvable name, an offset not its zone's, `UTC+2`, 9999-12-31, a leap second) is kept as it
   says it, and written back so (da_egrllck9)
+- in code a duration is `Dur` over jiff's `SignedDuration`, a day in it 24 h, and is stored as ISO text. `P1D` is written alike
+  beside a clock time and a full day, so the time says which: `DatumTime::plus` and `since` count a full day's whole days
+  in its zone's calendar (23 or 25 h across a DST change) and anything else as elapsed. An entry's start is
+  `leading_edge_utc`, never `at` less `as_seconds`; `dur_seconds` and what is printed say a day as 24 h (da_6usip6rs)
 - What a person types and reads calls the time `at` (da-o5bww): `at=` and `at_uncertainty=` on a line (`occur_time=` still read), `%at%` in a template (`%occur_time%` and `%occurTime%` still read), `at`, `at_tz`, `at_offset` and `at_uncertainty` in `get`, `edit`, `history`, `why` and `conflicts`. The column, the Rust names, a backup's lines and new ops say it too (da-95avu, schema 76, a sync floor): an op signed before says `occur_time`, and `Op::parse` reads it as `at`, as a spooled line and an old snapshot or backup are read. `entries` keeps `occur_time`, `occur_time_offset`, `occur_time_tz` and `occur_time_uncertainty` as untyped virtual columns, the one named exception, because a kit view's SQL is an entry in a signed op and so can never be rewritten; nothing in datum reads them. So `at` is no data key: refused on a new write, and one already held (an import, another copy) is named by `datum check` (`reserved_data_key`) and `db v2import`, and kept.
 - `create_time` / `modify_time` / `client_id`: when the entry was logged and when it was last
   written, both now whatever `-t`, `-y` or `-d` make of `at` (`entry_times.rs`). An `update` or a

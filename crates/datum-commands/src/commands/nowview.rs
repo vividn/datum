@@ -399,7 +399,7 @@ fn write_output(path: &str, svg: &str) -> Result<()> {
 /// from "now"). 0 minutes is allowed: `--context 0` is the snapshot.
 fn duration_minutes(s: &str) -> Result<f64> {
     let dur = parse_duration(s).map_err(|e| anyhow::anyhow!("{e}"))?;
-    let secs = dur.num_seconds().abs() as f64;
+    let secs = dur.as_secs().abs() as f64;
     Ok(secs / 60.0)
 }
 
@@ -1515,7 +1515,7 @@ mod tests {
             Some(serde_json::json!(true)),
             None,
             Some(occur),
-            Some(datum_core::dur::Dur::of(chrono::Duration::minutes(4))),
+            Some(datum_core::dur::Dur::of_secs(240)),
             "d1",
         );
         e.state = Some(serde_json::json!(true));

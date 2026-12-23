@@ -1,12 +1,13 @@
 //! `DatumTime` — the canonical timestamp stored on every entry.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, NaiveTime, Utc};
 use jiff::tz::{Offset, TimeZone};
-use jiff::ZonedDateTime;
+use jiff::{SignedDuration, ZonedDateTime};
 use serde::{Deserialize, Serialize};
 
+use crate::entry_id::DATE_ONLY_PRECISION;
 use crate::error::Result;
-use crate::time::chrono_compat::{timestamp, utc};
+use crate::time::chrono_compat::{duration, timestamp, utc};
 use crate::time::resolve::{iana, Zone};
 
 /// A time as stored: jiff's [`ZonedDateTime`], an instant in a zone, whose offset is
@@ -173,6 +174,42 @@ impl DatumTime {
         Ok(moved.with_uncertainty(self.uncertainty.clone()))
     }
 
+    /// A whole day rather than an instant: its uncertainty is the date-only
+    /// marker.
+    pub fn is_full_day(&self) -> bool {
+        self.uncertainty.as_deref() == Some(DATE_ONLY_PRECISION)
+    }
+
+    /// The instant `by` after this one, or before it where negative. From a
+    /// full day, whole days are calendar days in its zone, so one is 23 or
+    /// 25 h across a DST change; any other duration is elapsed time. Past the
+    /// calendar it is the calendar's edge.
+    pub fn plus(&self, by: SignedDuration) -> DateTime<Utc> {
+        let by = duration(by);
+        let midnight = || {
+            let zone = Zone::of(self).ok()?;
+            let day = zone.local_naive(self.utc()).date().checked_add_signed(by)?;
+            Some(zone.resolve(day.and_time(NaiveTime::MIN)).for_boundary())
+        };
+        let days = self.is_full_day() && !by.is_zero() && by == Duration::days(by.num_days());
+        (days.then(midnight).flatten())
+            .or_else(|| self.utc().checked_add_signed(by))
+            .unwrap_or(match by < Duration::zero() {
+                true => DateTime::<Utc>::MIN_UTC,
+                false => DateTime::<Utc>::MAX_UTC,
+            })
+    }
+
+    /// The duration from `start` to this time, none where it is before it:
+    /// calendar days between two full days, whole seconds otherwise.
+    pub fn since(&self, start: &DatumTime) -> SignedDuration {
+        let elapsed = match self.is_full_day() && start.is_full_day() {
+            true => self.local_time().date_naive() - start.local_time().date_naive(),
+            false => self.utc() - start.utc(),
+        };
+        SignedDuration::from_secs(elapsed.num_seconds().max(0))
+    }
+
     /// The offset (in minutes) its zone has at its instant, which a row can
     /// contradict: `datum check tz` compares the two. `Ok(None)` when the zone
     /// is unknown, with no claim to check. Returns `InvalidTime` if it isn't a
@@ -259,6 +296,41 @@ mod tests {
         assert_eq!(t.offset_minutes(), -360);
         let moved = t.at_utc(at("2024-07-15T12:00:00Z")).unwrap();
         assert_eq!(moved.offset_minutes(), -300);
+    }
+
+    /// A full day's days are calendar days, 23 and 25 h across Berlin's DST
+    /// changes, there and back; a clock time's are 24 h each.
+    #[test]
+    fn a_full_days_day_is_a_calendar_day() {
+        let day = SignedDuration::from_hours(24);
+        let full = |s| {
+            (DatumTime::from_utc_and_tz(at(s), "Europe/Berlin").unwrap())
+                .with_uncertainty(Some("P1D".into()))
+        };
+        for (from, to, hours) in [
+            ("2026-03-28T23:00:00Z", "2026-03-29T22:00:00Z", 23),
+            ("2026-10-24T22:00:00Z", "2026-10-25T23:00:00Z", 25),
+        ] {
+            let (from, to) = (full(from), full(to));
+            assert_eq!((from.plus(day), to.plus(-day)), (to.utc(), from.utc()));
+            assert_eq!(to.since(&from), day);
+            assert_eq!(from.since(&to), SignedDuration::ZERO);
+            assert_eq!(to.plus(SignedDuration::ZERO), to.utc());
+
+            let (from, to) = (from.with_uncertainty(None), to.with_uncertainty(None));
+            assert_eq!(to.plus(-day), to.utc() - Duration::hours(24));
+            assert_eq!(to.since(&from), SignedDuration::from_hours(hours));
+        }
+    }
+
+    /// Past the calendar is its edge, not a panic.
+    #[test]
+    fn a_duration_past_the_calendar_reaches_its_edge() {
+        let t = DatumTime::from_stored(at("2026-01-01T00:00:00Z"), 0, None);
+        for t in [t.clone().with_uncertainty(Some("P1D".into())), t] {
+            assert_eq!(t.plus(SignedDuration::MIN), DateTime::<Utc>::MIN_UTC);
+            assert_eq!(t.plus(SignedDuration::MAX), DateTime::<Utc>::MAX_UTC);
+        }
     }
 
     /// What a row says is read back as it says it, also where no jiff zone or

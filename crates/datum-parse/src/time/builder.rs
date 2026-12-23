@@ -2,7 +2,10 @@
 
 use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime, NaiveTime, Utc};
 
+use jiff::SignedDuration;
+
 use crate::error::{ParseError, Result};
+use crate::time::chrono_compat::duration;
 use crate::time::date::DateArg;
 use crate::time::datum_time::DatumTime;
 use crate::time::dur::quick_uncertainty_for_count;
@@ -23,7 +26,7 @@ pub struct TimeBuilder {
     /// Signed relative shift from `-t ±N` (positive = future). Held as a
     /// `Duration` rather than folded into `minutes_back` so decimal and
     /// unit offsets (`-3.5`, `+10m`, `-1.5h`) keep second precision.
-    pub time_offset: Duration,
+    pub time_offset: SignedDuration,
     pub date_override: Option<chrono::NaiveDate>,
     pub time_override: Option<NaiveTime>,
     /// ISO-8601 datetime with explicit zone (`...Z` / `...+02:00`) — a
@@ -254,7 +257,7 @@ impl TimeBuilder {
             || self.iso_instant_override.is_some()
             || self.iso_naive_override.is_some()
             || self.minutes_back != 0
-            || self.time_offset != Duration::zero()
+            || !self.time_offset.is_zero()
             || self.quick_uncertainty.is_some();
         self.full_day || (self.day_named && !time_or_quick)
     }
@@ -372,7 +375,7 @@ impl TimeBuilder {
         }
 
         // `-t ±N` and `-q` are elapsed time, so they shift the instant.
-        let elapsed = self.time_offset - Duration::minutes(self.minutes_back);
+        let elapsed = duration(self.time_offset) - Duration::minutes(self.minutes_back);
         if !elapsed.is_zero() {
             utc = read(wall, utc) + elapsed;
             wall = zone.local_naive(utc);

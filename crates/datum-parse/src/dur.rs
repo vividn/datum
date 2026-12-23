@@ -23,14 +23,19 @@
 use crate::time::{
     format_iso_duration, parse_duration, parse_iso_duration, parse_uncertainty, split_uncertainty,
 };
-use chrono::Duration;
+use jiff::SignedDuration;
 use serde::{de::Error as _, Deserialize, Deserializer, Serialize, Serializer};
 
 /// The duration itself, without its uncertainty.
+///
+/// `P1D` is written alike beside a clock time and a full day, so a span says
+/// its days as 24 h each; which it is, its entry's time says, and
+/// [`DatumTime::plus`](crate::time::DatumTime::plus) and
+/// [`since`](crate::time::DatumTime::since) count a full day's in calendar days.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DurSpan {
     Moment,
-    Of(Duration),
+    Of(SignedDuration),
     Unknown,
 }
 
@@ -86,8 +91,13 @@ impl Dur {
     }
 
     /// A real span, uncertainty unstated.
-    pub fn of(d: Duration) -> Self {
+    pub fn of(d: SignedDuration) -> Self {
         Dur::new(DurSpan::Of(d))
+    }
+
+    /// A real span of `secs` seconds, uncertainty unstated.
+    pub fn of_secs(secs: i64) -> Self {
+        Dur::of(SignedDuration::from_secs(secs))
     }
 
     /// Attach (or clear, with `None`) the uncertainty.
@@ -167,11 +177,11 @@ impl Dur {
     }
 
     /// Span as integer seconds. `Moment` and `Unknown` return `None` —
-    /// they have no measurable duration. `Of(d)` returns the chrono
-    /// span, including zero-spans like `PT0S`.
+    /// they have no measurable duration. `Of(d)` returns the
+    /// span, including zero-spans like `PT0S`, a day as 24 h.
     pub fn as_seconds(&self) -> Option<i64> {
         match &self.span {
-            DurSpan::Of(d) => Some(d.num_seconds()),
+            DurSpan::Of(d) => Some(d.as_secs()),
             DurSpan::Moment | DurSpan::Unknown => None,
         }
     }
@@ -187,7 +197,7 @@ impl Dur {
         matches!(self.span, DurSpan::Unknown)
     }
 
-    /// True for `DurSpan::Of(d)` where the chrono span is exactly zero.
+    /// True for `DurSpan::Of(d)` where the span is exactly zero.
     /// Replaces compares against `"PT0S"` / `"P0D"` etc. — semantically
     /// they all collapse to a zero span after parse.
     pub fn is_zero_span(&self) -> bool {
@@ -235,15 +245,34 @@ mod tests {
     #[test]
     fn iso_duration_round_trips() {
         let d = Dur::parse("PT5M").unwrap();
-        assert_eq!(d, Dur::of(Duration::minutes(5)));
+        assert_eq!(d, Dur::of_secs(300));
         assert_eq!(d.to_storage_string(), "PT5M");
     }
 
     #[test]
     fn iso_day_duration_round_trips() {
         let d = Dur::parse("P1D").unwrap();
-        assert_eq!(d, Dur::of(Duration::days(1)));
+        assert_eq!(d, Dur::of_secs(86_400));
         assert_eq!(d.to_storage_string(), "P1D");
+    }
+
+    /// da_6usip6rs: what datum writes, it writes back the same.
+    #[test]
+    fn a_stored_span_is_written_back_as_it_was() {
+        for s in [
+            "PT0S",
+            "PT45S",
+            "PT1H30M5S",
+            "PT23H",
+            "P1D",
+            "P1DT1H",
+            "P400D",
+            "-PT5M",
+            "-P1DT1S",
+            "P106751991167D",
+        ] {
+            assert_eq!(Dur::parse(s).unwrap().to_storage_string(), s);
+        }
     }
 
     #[test]
@@ -258,7 +287,7 @@ mod tests {
     #[test]
     fn uncertainty_round_trips_but_stays_out_of_storage_string() {
         let d = Dur::parse("PT1H30M±PT5M").unwrap();
-        assert_eq!(d.span, DurSpan::Of(Duration::minutes(90)));
+        assert_eq!(d.span, DurSpan::Of(SignedDuration::from_mins(90)));
         assert_eq!(d.uncertainty.as_deref(), Some("PT5M"));
         assert_eq!(d.to_storage_string(), "PT1H30M");
         assert_eq!(d.to_wire_string(), "PT1H30M±PT5M");
@@ -297,7 +326,7 @@ mod tests {
 
     #[test]
     fn serde_round_trips_uncertainty() {
-        let d = Dur::of(Duration::minutes(90)).with_uncertainty(Some("PT5M".into()));
+        let d = Dur::of_secs(5400).with_uncertainty(Some("PT5M".into()));
         let json = serde_json::to_value(&d).unwrap();
         assert_eq!(json, "PT1H30M±PT5M");
         assert_eq!(serde_json::from_value::<Dur>(json).unwrap(), d);

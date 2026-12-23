@@ -79,17 +79,14 @@ pub(super) fn integrity_pending(
             // the dayview's reach for a block. `None`, a change at no
             // instant (a spec, a timeless row), is the whole field.
             let hids: Vec<String> = changed.iter().map(|c| c.0.clone()).collect();
-            let durs: BTreeMap<String, i64> = (db.entries_of(&hids)?.into_iter())
-                .map(|e| {
-                    let secs = e.dur.as_ref().and_then(|d| d.as_seconds()).unwrap_or(0);
-                    (e.hid.to_string(), secs)
-                })
+            let durs: BTreeMap<String, chrono::Duration> = (db.entries_of(&hids)?.into_iter())
+                .map(|e| (e.hid.to_string(), e.elapsed()))
                 .collect();
             let mut edges: BTreeMap<String, Option<chrono::DateTime<chrono::Utc>>> =
                 BTreeMap::new();
             for (hid, field, at) in changed {
                 let edge = at.parse::<chrono::DateTime<chrono::Utc>>().ok().map(|at| {
-                    let dur = chrono::Duration::seconds(durs.get(&hid).copied().unwrap_or(0));
+                    let dur = durs.get(&hid).copied().unwrap_or_default();
                     at - dur.max(BLOCK_REACH)
                 });
                 let was = edges.entry(field).or_insert(edge);

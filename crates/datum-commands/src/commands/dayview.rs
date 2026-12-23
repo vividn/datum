@@ -997,7 +997,7 @@ fn parse_context(s: &str) -> Result<Around> {
         _ => {
             let ms = datum_parse::time::dur::parse_duration(s)
                 .ok()
-                .map(|d| d.num_milliseconds())
+                .and_then(|d| i64::try_from(d.as_millis()).ok())
                 .filter(|ms| *ms > 0)
                 .with_context(|| format!("--context takes none, now or a duration: '{s}'"))?;
             Around::Window(ms)

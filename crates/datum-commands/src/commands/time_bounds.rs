@@ -96,7 +96,7 @@ fn parse_bound(s: &str, edge: Edge) -> Result<DateTime<Utc>> {
             // Through `DatumTime::now`, like every other clock read in the
             // codebase — `utc_now()` would ignore an installed clock and
             // make `--since 1h` disagree with `-t -60` under a test clock.
-            return Ok(DatumTime::now().utc() - dur);
+            return Ok(DatumTime::now().plus(-dur));
         }
     }
     if let Some(date) = bound_date(s) {

@@ -183,11 +183,9 @@ pub fn import(args: DbImportArgs, db: &Db) -> Result<()> {
             }
             Some(v) => {
                 if let Some(secs) = v.as_i64() {
-                    Some(datum_core::dur::Dur::of(chrono::Duration::seconds(secs)))
+                    Some(datum_core::dur::Dur::of_secs(secs))
                 } else if let Some(secs) = v.as_f64() {
-                    Some(datum_core::dur::Dur::of(chrono::Duration::seconds(
-                        secs as i64,
-                    )))
+                    Some(datum_core::dur::Dur::of_secs(secs as i64))
                 } else {
                     eprintln!(
                         "warning: could not parse dur {} for {}; keeping literal in extra_data",
@@ -217,10 +215,10 @@ pub fn import(args: DbImportArgs, db: &Db) -> Result<()> {
             uncertainty,
         }) = &dur_in
         {
-            if *d < chrono::Duration::zero() {
+            if d.is_negative() {
                 following_state = Some(state_in.take().unwrap_or(JsonValue::Bool(true)));
                 state_in = Some(JsonValue::Bool(false));
-                dur_in = Some(Dur::of(-*d).with_uncertainty(uncertainty.clone()));
+                dur_in = Some(Dur::of(d.abs()).with_uncertainty(uncertainty.clone()));
             }
         }
 

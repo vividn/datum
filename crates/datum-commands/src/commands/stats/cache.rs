@@ -20,7 +20,7 @@ use super::*;
 
 /// Bump when a cached day would read differently: what a [`Tally`] holds,
 /// how a span or a row is counted, or how days are cut.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 /// The cache, ready to read for one run.
 pub(super) struct Cache<'a> {
@@ -266,7 +266,12 @@ fn reach(zones: &ZoneTimeline, (field, dur, at): &Dirty) -> Option<NaiveDate> {
 fn dirty_day(zones: &ZoneTimeline, dur: &str, at: &str) -> Option<NaiveDate> {
     let at = at.parse::<DateTime<Utc>>().ok()?;
     let secs = Dur::parse(dur).and_then(|d| d.as_seconds()).unwrap_or(0);
-    let edge = at.checked_sub_signed(Duration::seconds(secs))?;
+    // Whole days may be a full day's, counted by a calendar the mark says no
+    // zone of: a day more covers it.
+    let more = i64::from(secs > 0 && secs % 86_400 == 0);
+    let edge = at
+        .checked_sub_signed(Duration::seconds(secs))?
+        .checked_sub_signed(Duration::days(more))?;
     match edge >= DatumTime::now().utc() - Duration::days(2) {
         true => Some(local_date_at(zones, edge)),
         false => edge.date_naive().pred_opt(),
@@ -360,13 +365,8 @@ fn near(
         .filter(|(.., at)| !at.is_empty())
         .map(|(hid, ..)| hid.clone())
         .collect();
-    let durs: BTreeMap<String, i64> = (db.entries_of(&hids)?.into_iter())
-        .map(|e| {
-            (
-                e.hid.to_string(),
-                e.dur.and_then(|d| d.as_seconds()).unwrap_or(0),
-            )
-        })
+    let durs: BTreeMap<String, Duration> = (db.entries_of(&hids)?.into_iter())
+        .map(|e| (e.hid.to_string(), e.elapsed()))
         .collect();
     let (mut edges, mut rest) = (BTreeSet::new(), BTreeSet::new());
     for (hid, field, at) in changed {
@@ -377,7 +377,7 @@ fn near(
             return Ok(None);
         };
         // A duration past the calendar reaches the field's first day.
-        let edge = at.checked_sub_signed(Duration::seconds((*dur).max(0)));
+        let edge = at.checked_sub_signed((*dur).max(Duration::zero()));
         let edge = edge.map_or(NaiveDate::MIN, |e| e.date_naive());
         let day = |d: NaiveDate, by: i64| {
             (d.checked_add_signed(Duration::days(by)).unwrap_or(d)).to_string()

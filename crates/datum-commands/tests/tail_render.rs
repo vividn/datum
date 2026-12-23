@@ -449,7 +449,7 @@ fn numbered_block() -> (Entry, RenderContext) {
         Some(json!("standing")),
         None,
         Some(dt(2026, 5, 22, 9, 15)),
-        Some(datum_parse::Dur::of(chrono::Duration::minutes(30))),
+        Some(datum_parse::Dur::of_secs(1800)),
         "test-device",
     );
     let ctx = RenderContext {

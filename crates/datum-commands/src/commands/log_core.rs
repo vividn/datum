@@ -570,13 +570,13 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
                 let dur = match reserved.dur.as_ref().map(|d| &d.span) {
                     Some(DurSpan::Of(d)) => *d,
                     // A typed zero reads as a moment (da-xkx16): the block S..S.
-                    Some(DurSpan::Moment) => chrono::Duration::zero(),
+                    Some(DurSpan::Moment) => Default::default(),
                     Some(_) => anyhow::bail!(
                         "start_time= needs a duration with a length to place the block's end"
                     ),
                     None => parse_duration(args.duration.duration.as_deref().unwrap_or(""))?,
                 };
-                let end = base_time.at_utc(base_time.utc() + dur)?;
+                let end = base_time.at_utc(base_time.plus(dur))?;
                 Some((Some(base_time.clone()), Some(end)))
             }
             _ => None,
@@ -639,7 +639,7 @@ pub(crate) fn log_entry(action: Action, mut args: LogArgs, db: &Db) -> Result<()
             // fourteen minutes just gone were `end`, and `researching`
             // starts now.
             let dur = parse_duration(dur_str)?;
-            let time_start = base_time.at_utc(base_time.utc() - dur)?;
+            let time_start = base_time.at_utc(base_time.plus(-dur))?;
             (Some(time_start), Some(base_time))
         } else {
             (Some(base_time), None)
@@ -2768,7 +2768,7 @@ mod tests {
         // Just verify the dur parsing logic: an 8h duration → end = start + 8h
         let base = build_time_from_flags(&args.time, DatumTime::now().utc()).unwrap();
         let dur = parse_duration("8h").unwrap();
-        let end_utc = base.utc() + dur;
+        let end_utc = base.plus(dur);
         let diff_secs = (end_utc - base.utc()).num_seconds();
         assert_eq!(diff_secs, 8 * 3600);
         // Ensure dispatch doesn't error

@@ -162,7 +162,12 @@ pub fn retime(mut args: RetimeArgs, db: &Db) -> Result<()> {
     if let Some(offset_str) = args.offset.as_deref() {
         let offset = datum_core::time::parse_duration(offset_str)
             .with_context(|| format!("Invalid --offset value '{offset_str}'"))?;
-        return shift(db, &filters, offset, &output);
+        return shift(
+            db,
+            &filters,
+            datum_core::time::chrono_compat::duration(offset),
+            &output,
+        );
     }
 
     // Path 2a — `-r/--relative` reads the time-args as a pure shift of

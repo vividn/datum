@@ -1,4 +1,5 @@
-use chrono::{Duration, NaiveTime};
+use chrono::NaiveTime;
+use jiff::SignedDuration;
 
 use super::*;
 use crate::ParseError;
@@ -47,9 +48,9 @@ fn test_parse_time_hmmss_single_hour() {
 #[test]
 fn test_parse_time_relative() {
     let t = parse_time("-8", TimeCtx::now()).unwrap();
-    assert_eq!(t.offset.unwrap(), Duration::minutes(-8));
+    assert_eq!(t.offset.unwrap(), SignedDuration::from_mins(-8));
     let t = parse_time("+5", TimeCtx::now()).unwrap();
-    assert_eq!(t.offset.unwrap(), Duration::minutes(5));
+    assert_eq!(t.offset.unwrap(), SignedDuration::from_mins(5));
 }
 
 #[test]
@@ -58,33 +59,33 @@ fn test_parse_time_relative_decimal_and_units() {
     // suffixes, not just bare integers. The default unit stays minutes.
     assert_eq!(
         parse_time("-3.5", TimeCtx::now()).unwrap().offset.unwrap(),
-        Duration::seconds(-210), // 3.5 min in the past
+        SignedDuration::from_secs(-210), // 3.5 min in the past
     );
     assert_eq!(
         parse_time("+3.5", TimeCtx::now()).unwrap().offset.unwrap(),
-        Duration::seconds(210),
+        SignedDuration::from_secs(210),
     );
     assert_eq!(
         parse_time("-0.5", TimeCtx::now()).unwrap().offset.unwrap(),
-        Duration::seconds(-30),
+        SignedDuration::from_secs(-30),
     );
     assert_eq!(
         parse_time("-10m", TimeCtx::now()).unwrap().offset.unwrap(),
-        Duration::minutes(-10),
+        SignedDuration::from_mins(-10),
     );
     assert_eq!(
         parse_time("-1.5h", TimeCtx::now()).unwrap().offset.unwrap(),
-        Duration::minutes(-90),
+        SignedDuration::from_mins(-90),
     );
     assert_eq!(
         parse_time("+100s", TimeCtx::now()).unwrap().offset.unwrap(),
-        Duration::seconds(100),
+        SignedDuration::from_secs(100),
     );
     // da-ciajj: the sign is the whole offset's, however it is spelled.
     for s in ["-1h30m", "-1h 30m", "-1:30", "-90m"] {
         assert_eq!(
             parse_time(s, TimeCtx::now()).unwrap().offset.unwrap(),
-            Duration::minutes(-90),
+            SignedDuration::from_mins(-90),
             "{s}",
         );
     }
@@ -120,19 +121,22 @@ fn test_parse_time_unsigned_invalid_time_errors() {
     // The signed form is the explicit opt-in for a (wild) minute offset.
     assert_eq!(
         parse_time("-2500", TimeCtx::now()).unwrap().offset,
-        Some(Duration::minutes(-2500))
+        Some(SignedDuration::from_mins(-2500))
     );
     assert_eq!(
         parse_time("+2500", TimeCtx::now()).unwrap().offset,
-        Some(Duration::minutes(2500))
+        Some(SignedDuration::from_mins(2500))
     );
 }
 
 #[test]
 fn test_parse_duration_minutes_default() {
-    assert_eq!(parse_duration("5").unwrap(), Duration::minutes(5));
-    assert_eq!(parse_duration("30m").unwrap(), Duration::minutes(30));
-    assert_eq!(parse_duration("2h").unwrap(), Duration::hours(2));
+    assert_eq!(parse_duration("5").unwrap(), SignedDuration::from_mins(5));
+    assert_eq!(
+        parse_duration("30m").unwrap(),
+        SignedDuration::from_mins(30)
+    );
+    assert_eq!(parse_duration("2h").unwrap(), SignedDuration::from_hours(2));
 }
 
 #[test]
@@ -141,20 +145,38 @@ fn test_parse_duration_colon() {
     // the 2-part HH:MM form, seconds for 3+ parts. A bare `1:30` is 1h30m
     // (one-thirty stopwatch-style), a deliberate 60× divergence from v2's
     // seconds-anchored `1:30` = 1m30s. Lock both readings against drift.
-    assert_eq!(parse_duration("1:30").unwrap(), Duration::minutes(90));
-    assert_eq!(parse_duration("0:30").unwrap(), Duration::minutes(30));
-    assert_eq!(parse_duration("1:15:30").unwrap(), Duration::seconds(4530));
-    assert_eq!(parse_duration("0:00:30").unwrap(), Duration::seconds(30));
+    assert_eq!(
+        parse_duration("1:30").unwrap(),
+        SignedDuration::from_mins(90)
+    );
+    assert_eq!(
+        parse_duration("0:30").unwrap(),
+        SignedDuration::from_mins(30)
+    );
+    assert_eq!(
+        parse_duration("1:15:30").unwrap(),
+        SignedDuration::from_secs(4530)
+    );
+    assert_eq!(
+        parse_duration("0:00:30").unwrap(),
+        SignedDuration::from_secs(30)
+    );
     assert_eq!(
         parse_duration("1:00:00:00").unwrap(),
-        Duration::seconds(86400),
+        SignedDuration::from_secs(86400),
     );
 }
 
 #[test]
 fn test_parse_iso_duration() {
-    assert_eq!(parse_duration("PT5M").unwrap(), Duration::minutes(5));
-    assert_eq!(parse_duration("PT1H30M").unwrap(), Duration::minutes(90));
+    assert_eq!(
+        parse_duration("PT5M").unwrap(),
+        SignedDuration::from_mins(5)
+    );
+    assert_eq!(
+        parse_duration("PT1H30M").unwrap(),
+        SignedDuration::from_mins(90)
+    );
 }
 
 #[test]
@@ -162,16 +184,19 @@ fn test_parse_duration_compound() {
     // da-ixrk: compound forms must parse, not fall through to "state".
     assert_eq!(
         parse_duration("10m30s").unwrap(),
-        Duration::seconds(10 * 60 + 30),
+        SignedDuration::from_secs(10 * 60 + 30),
     );
-    assert_eq!(parse_duration("1h30m").unwrap(), Duration::minutes(90));
+    assert_eq!(
+        parse_duration("1h30m").unwrap(),
+        SignedDuration::from_mins(90)
+    );
     assert_eq!(
         parse_duration("1h30m45s").unwrap(),
-        Duration::seconds(3600 + 30 * 60 + 45),
+        SignedDuration::from_secs(3600 + 30 * 60 + 45),
     );
     assert_eq!(
         parse_duration("2d4h").unwrap(),
-        Duration::seconds(2 * 86400 + 4 * 3600),
+        SignedDuration::from_secs(2 * 86400 + 4 * 3600),
     );
 }
 
@@ -182,12 +207,12 @@ fn a_leading_sign_is_the_whole_durations() {
     for s in ["1h30m", "1:30", "90m", "90", "1.5h", "PT1H30M", "0:90:00"] {
         let minus = parse_duration(&format!("-{s}")).unwrap();
         let plus = parse_duration(&format!("+{s}")).unwrap();
-        assert_eq!(minus, Duration::minutes(-90), "-{s}");
-        assert_eq!(plus, Duration::minutes(90), "+{s}");
+        assert_eq!(minus, SignedDuration::from_mins(-90), "-{s}");
+        assert_eq!(plus, SignedDuration::from_mins(90), "+{s}");
     }
     assert_eq!(
         parse_duration("-1d2h3m4s").unwrap(),
-        -Duration::seconds(86400 + 2 * 3600 + 3 * 60 + 4),
+        -SignedDuration::from_secs(86400 + 2 * 3600 + 3 * 60 + 4),
     );
     // A sign anywhere but the front is no duration.
     for s in ["--1h", "+-1h", "1:-30", "-1:-30", "1h-30m", "-", "+"] {
@@ -252,14 +277,14 @@ fn parse_uncertainty_with_units() {
 fn parse_combined_time_and_uncertainty() {
     // relative offset + unicode ± with minute unit
     let t = parse_time("+5±2m", TimeCtx::now()).unwrap();
-    assert_eq!(t.offset, Some(Duration::minutes(5)));
+    assert_eq!(t.offset, Some(SignedDuration::from_mins(5)));
     let u = t.uncertainty.unwrap();
     assert_eq!(u.seconds, 120);
     assert_eq!(u.unit, UncertaintyUnit::Minute);
 
     // relative negative offset + ascii +- with second unit
     let t = parse_time("-30+-10s", TimeCtx::now()).unwrap();
-    assert_eq!(t.offset, Some(Duration::minutes(-30)));
+    assert_eq!(t.offset, Some(SignedDuration::from_mins(-30)));
     let u = t.uncertainty.unwrap();
     assert_eq!(u.seconds, 10);
     assert_eq!(u.unit, UncertaintyUnit::Second);
@@ -311,11 +336,11 @@ fn explicit_uncertainty_overrides_quick_uncertainty() {
 fn relative_time_sign_future_vs_past() {
     // `+N` = N minutes in the future
     let t = parse_time("+5", TimeCtx::now()).unwrap();
-    assert_eq!(t.offset, Some(Duration::minutes(5)));
+    assert_eq!(t.offset, Some(SignedDuration::from_mins(5)));
 
     // `-N` = N minutes in the past
     let t = parse_time("-8", TimeCtx::now()).unwrap();
-    assert_eq!(t.offset, Some(Duration::minutes(-8)));
+    assert_eq!(t.offset, Some(SignedDuration::from_mins(-8)));
 }
 
 // ── ISO-8601 datetime forms ─────────────────────────────────────────────
@@ -636,10 +661,10 @@ fn time_direction_suffix_on_relative_form() {
     // A relative offset is already directional; the parser still surfaces
     // the hint, but the apply layer ignores it.
     let t = parse_time("+5+", TimeCtx::now()).unwrap();
-    assert_eq!(t.offset, Some(Duration::minutes(5)));
+    assert_eq!(t.offset, Some(SignedDuration::from_mins(5)));
     assert_eq!(t.direction, Some(Direction::Future));
     let t = parse_time("-30-", TimeCtx::now()).unwrap();
-    assert_eq!(t.offset, Some(Duration::minutes(-30)));
+    assert_eq!(t.offset, Some(SignedDuration::from_mins(-30)));
     assert_eq!(t.direction, Some(Direction::Past));
 }
 
@@ -962,7 +987,7 @@ fn time_arg_clock_forms_beat_the_date_fallback() {
     let ctx = TimeCtx::now();
     assert_eq!(
         parse_time("+1", ctx).unwrap().offset,
-        Some(Duration::minutes(1))
+        Some(SignedDuration::from_mins(1))
     );
     assert!(parse_time("+1", ctx).unwrap().date.is_none());
     assert!(parse_time("1513", ctx).unwrap().date.is_none());

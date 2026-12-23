@@ -1,6 +1,7 @@
 //! Parse `-t` / `--time` arguments, plus stacked-flag counting helpers.
 
 use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime, NaiveTime};
+use jiff::SignedDuration;
 
 use crate::error::{ParseError, Result};
 use crate::time::context::TimeCtx;
@@ -16,7 +17,7 @@ pub struct TimeArg {
     /// number defaults to minutes (`-8` = 8 min ago); decimals and unit
     /// suffixes are accepted (`-3.5`, `+10m`, `-1.5h`, `+100s`), so the
     /// offset is held at second precision rather than whole minutes.
-    pub offset: Option<Duration>,
+    pub offset: Option<SignedDuration>,
     pub absolute: Option<NaiveTime>,
     /// Full ISO-8601 datetime with timezone suffix (`Z` or `±HH:MM`) — a
     /// fully-resolved instant, its offset kept: without `-z` it is the
@@ -114,7 +115,7 @@ fn parse_whole(s: &str, ctx: TimeCtx) -> Result<TimeArg> {
     // Literal "now" → current moment (zero offset). Matches datum.
     if primary.eq_ignore_ascii_case("now") {
         return Ok(TimeArg {
-            offset: Some(Duration::zero()),
+            offset: Some(SignedDuration::ZERO),
             absolute: None,
             iso_instant: None,
             iso_naive: None,

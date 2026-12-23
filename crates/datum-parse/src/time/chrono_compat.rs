@@ -1,9 +1,9 @@
 //! Between chrono's types and jiff's, while the port to jiff runs. Every
 //! conversion is here, and the port's last step deletes the module.
 
-use chrono::{DateTime, FixedOffset, Utc};
+use chrono::{DateTime, Duration, FixedOffset, Utc};
 use jiff::tz::Offset;
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 
 /// `t` for jiff. An instant outside jiff's range (years -9999 to 9999, less a
 /// day or so at each end) is read at that edge, and a leap second as the
@@ -22,6 +22,14 @@ pub fn utc(t: Timestamp) -> DateTime<Utc> {
     let ns = t.as_nanosecond();
     DateTime::from_timestamp(ns.div_euclid(SECOND) as i64, ns.rem_euclid(SECOND) as u32)
         .expect("jiff's range is inside chrono's")
+}
+
+/// `d` in whole seconds for chrono, at its edge where it is past it.
+pub fn duration(d: SignedDuration) -> Duration {
+    Duration::try_seconds(d.as_secs()).unwrap_or(match d.is_negative() {
+        true => Duration::MIN,
+        false => Duration::MAX,
+    })
 }
 
 /// A zone's offset for chrono.

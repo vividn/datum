@@ -36,7 +36,7 @@ fn now_once(args: &NowArgs, db: &Db) -> Result<()> {
         Some(s) => {
             let d = datum_parse::time::dur::parse_duration(s)
                 .map_err(|e| anyhow::anyhow!("invalid --context: '{s}': {e}"))?;
-            d.num_seconds().abs() as f64 / 60.0
+            d.as_secs().abs() as f64 / 60.0
         }
         None => 60.0,
     };

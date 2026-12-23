@@ -721,7 +721,7 @@ mod tests {
             DatumTime::from_utc_and_tz("2024-03-31T02:30:00Z".parse().unwrap(), "Europe/Berlin")
                 .unwrap();
         let mut e = Entry::new("focus", Verb::Point, None, None, Some(occur), None, "d1");
-        e.dur = Some(crate::dur::Dur::of(chrono::Duration::hours(2)));
+        e.dur = Some(crate::dur::Dur::of_secs(7200));
 
         let start = e.computed_start_time().unwrap();
         assert_eq!(

@@ -405,6 +405,58 @@ fn date_only_time_takes_a_duration_in_days() {
     assert_eq!(entry("bike").duration_seconds(), Some(30 * 60));
 }
 
+/// da_6usip6rs: a full day's `1d` is the calendar day before it, 23 or 25 h
+/// across a DST change, by every spelling, and is stored `P1D`; a clock
+/// time's is 24 h, stored the same.
+#[test]
+fn a_full_days_duration_spans_calendar_days() {
+    let db = fresh_db();
+    let berlin = ["-z", "Europe/Berlin"];
+    let log = |argv: &[&str]| run_cli(&[argv, &berlin[..]].concat(), &db).expect("logs");
+    log(&["start", "spring", "-d", "2026-03-30", "1d"]);
+    log(&["start", "fall", "-d", "2026-10-26", "P1D"]);
+    log(&["start", "ahead", "start_time=2026-10-25", "1d"]);
+    log(&[
+        "start",
+        "pair",
+        "start_time=2026-10-25",
+        "end_time=2026-10-26",
+    ]);
+    log(&[
+        "switch",
+        "chain",
+        "a",
+        "-d",
+        "2026-10-26",
+        "1d",
+        "following_state=b",
+    ]);
+    log(&["start", "clock", "-t", "2026-10-26T00:00", "1d"]);
+
+    for (field, from, hours) in [
+        ("spring", "2026-03-28T23:00:00Z", 23),
+        ("fall", "2026-10-24T22:00:00Z", 25),
+        ("ahead", "2026-10-24T22:00:00Z", 25),
+        ("pair", "2026-10-24T22:00:00Z", 25),
+        ("chain", "2026-10-24T22:00:00Z", 25),
+        ("clock", "2026-10-24T23:00:00Z", 24),
+    ] {
+        let e = datum_core::test_util::logged_entries(&db, field)[0].clone();
+        let from = from.parse::<chrono::DateTime<chrono::Utc>>().unwrap();
+        assert_eq!(
+            e.dur.as_ref().unwrap().to_storage_string(),
+            "P1D",
+            "{field}"
+        );
+        assert_eq!(e.computed_start_utc(), Some(from), "{field}");
+        assert_eq!(e.elapsed(), chrono::Duration::hours(hours), "{field}");
+        // The state read from the columns begins there too.
+        let second = chrono::Duration::seconds(1);
+        assert_eq!(db.state_at(field, from - second).unwrap(), None, "{field}");
+        assert!(db.state_at(field, from).unwrap().is_some(), "{field}");
+    }
+}
+
 // ─── da-l3f3: positional duration on start/stop ──────────────────────────
 
 /// `dm start abc 3` → field=abc, dur=3 minutes, default state=true.

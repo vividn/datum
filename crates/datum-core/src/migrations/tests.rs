@@ -883,7 +883,7 @@ fn db_with_hashable_rows() -> Db {
         Some(serde_json::json!("writing")),
         None,
         Some(at("2026-01-02T09:00:00Z")),
-        Some(crate::dur::Dur::of(chrono::Duration::minutes(30))),
+        Some(crate::dur::Dur::of_secs(1800)),
         "dev",
     );
     db.insert_entry(&block).unwrap();
@@ -894,7 +894,7 @@ fn db_with_hashable_rows() -> Db {
         Some(serde_json::json!("writing")),
         None,
         Some(at("2026-01-02T11:00:00Z")),
-        Some(crate::dur::Dur::of(chrono::Duration::minutes(30))),
+        Some(crate::dur::Dur::of_secs(1800)),
         "dev",
     );
     block_switch.following_state = Some(serde_json::json!("resting"));

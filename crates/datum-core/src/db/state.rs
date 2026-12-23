@@ -338,7 +338,7 @@ fn first_dot_row_after(
     let after = after.map(|t| t.to_rfc3339()).unwrap_or_default();
     let columns = conn
         .query_row(
-            &super::lookup::first_dot_sql("field, state, verb, at, dur, following_state, hid"),
+            &super::lookup::first_dot_sql("field, state, verb, at, dur, following_state, hid, at_offset, at_tz, at_uncertainty"),
             rusqlite::params![field, after, at.to_rfc3339()],
             read_state_columns,
         )
@@ -455,7 +455,7 @@ pub(super) fn state_rows_sql(deep: bool) -> String {
         false => (format!("NOT {OCCUR_DOT_SQL}"), 1),
     };
     format!(
-        "SELECT field, state, verb, at, dur, following_state, hid
+        "SELECT field, state, verb, at, dur, following_state, hid, at_offset, at_tz, at_uncertainty
            FROM entries
           WHERE field = ?1
             AND {STATE_PARTICIPATION_SQL}
@@ -473,7 +473,7 @@ pub(super) fn spanning_blocks_sql(limit: usize) -> String {
     use crate::state::DECIDES_STATE_SQL;
     let occur = time_expr(TimeMetric::At);
     format!(
-        "SELECT field, state, verb, at, dur, following_state, hid
+        "SELECT field, state, verb, at, dur, following_state, hid, at_offset, at_tz, at_uncertainty
            FROM entries
           WHERE field = ?1
             AND {STATE_PARTICIPATION_SQL}
@@ -485,7 +485,7 @@ pub(super) fn spanning_blocks_sql(limit: usize) -> String {
     )
 }
 
-/// The seven columns both state-row readers select, decoded as far as
+/// The columns the state-row readers select, decoded as far as
 /// rusqlite alone can take them. The JSON columns stay as strings here so
 /// a parse failure surfaces as a [`DatumError`] rather than being flattened
 /// into a rusqlite error — [`decode_state_row`] finishes the job.
@@ -493,6 +493,7 @@ pub(crate) type StateColumns = (
     String,
     Option<String>,
     crate::entry::Verb,
+    Option<DateTime<Utc>>,
     Option<DateTime<Utc>>,
     Option<crate::dur::Dur>,
     Option<String>,
@@ -514,11 +515,23 @@ pub(crate) fn read_state_columns(row: &rusqlite::Row) -> rusqlite::Result<StateC
         .and_then(crate::dur::Dur::parse);
     let following: Option<String> = row.get(5)?;
     let id: String = row.get(6)?;
-    Ok((field, value, verb, occur_utc, dur, following, id))
+    let begins = match (occur_utc, dur.as_ref().map(|d| &d.span)) {
+        (Some(at), Some(crate::dur::DurSpan::Of(d))) => {
+            let (offset, tz) = (
+                row.get::<_, Option<i32>>(7)?,
+                row.get::<_, Option<String>>(8)?,
+            );
+            let at = crate::time::DatumTime::from_stored(at, offset.unwrap_or(0), tz.as_deref())
+                .with_uncertainty(row.get(9)?);
+            Some(at.plus(-*d))
+        }
+        _ => occur_utc,
+    };
+    Ok((field, value, verb, occur_utc, begins, dur, following, id))
 }
 
 pub(crate) fn decode_state_row(cols: StateColumns) -> Result<(String, crate::state::StateRow)> {
-    let (field, value, verb, occur, dur, following, id) = cols;
+    let (field, value, verb, occur, begins, dur, following, id) = cols;
     let state: Option<JsonValue> = match value {
         None => None,
         Some(s) => Some(serde_json::from_str(&s)?),
@@ -534,6 +547,7 @@ pub(crate) fn decode_state_row(cols: StateColumns) -> Result<(String, crate::sta
             verb,
             state,
             occur,
+            begins,
             dur,
             following_state,
         },
@@ -1080,7 +1094,7 @@ mod tests {
                     secs.map(|s| match (verb, s) {
                         // What `occur` stores: a point is a MOMENT.
                         (Verb::Point, 0) => crate::dur::Dur::moment(),
-                        _ => crate::dur::Dur::of(chrono::Duration::seconds(s)),
+                        _ => crate::dur::Dur::of_secs(s),
                     }),
                     "d1",
                 );
@@ -1250,7 +1264,7 @@ mod tests {
             Some(primary),
             None,
             Some(at(end_offset)),
-            Some(crate::dur::Dur::of(chrono::Duration::seconds(dur_secs))),
+            Some(crate::dur::Dur::of_secs(dur_secs)),
             "d1",
         );
         entry.following_state = Some(following);
@@ -1322,7 +1336,7 @@ mod tests {
             Some(state),
             None,
             Some(at(end_offset)),
-            Some(crate::dur::Dur::of(chrono::Duration::seconds(dur_secs))),
+            Some(crate::dur::Dur::of_secs(dur_secs)),
             "d1",
         );
         db.insert_entry(&entry).unwrap();

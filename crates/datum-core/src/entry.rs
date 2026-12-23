@@ -14,7 +14,7 @@ use serde_json::Value as JsonValue;
 
 use datum_parse::entry_id;
 
-use crate::dur::Dur;
+use crate::dur::{Dur, DurSpan};
 use crate::ids::{Hid, Slug};
 use crate::time::utc_now;
 use crate::time::DatumTime;
@@ -355,10 +355,7 @@ impl Entry {
         client_id: impl Into<String>,
     ) -> Self {
         let dur = match (start_time.as_ref(), end_time.as_ref()) {
-            (Some(s), Some(e)) => {
-                let secs = (e.utc() - s.utc()).num_seconds().max(0);
-                Some(Dur::of(chrono::Duration::seconds(secs)))
-            }
+            (Some(s), Some(e)) => Some(Dur::of(e.since(s))),
             _ => None,
         };
         let at = end_time.or(start_time);
@@ -442,8 +439,9 @@ impl Entry {
         self.hid.chars().take(SHORT_HID_LEN).collect()
     }
 
-    /// Duration in seconds. Returns `None` for entries without a span
-    /// (`None`, moment, unknown).
+    /// Duration in seconds, a day as 24 h. Returns `None` for entries
+    /// without a span (`None`, moment, unknown). What a full day's covers
+    /// on the clock is [`Self::elapsed`].
     pub fn duration_seconds(&self) -> Option<i64> {
         self.dur.as_ref()?.as_seconds()
     }
@@ -462,12 +460,10 @@ impl Entry {
     /// probe, an overlap test. [`Self::computed_start_time`] is the door for
     /// anything that will *show* the start: it also re-derives the start's
     /// local offset from the entry's zone, which needs the IANA table and
-    /// can fail on a zone name the table does not know. A duration is a
-    /// fixed span of seconds, so the instant needs no zone at all.
+    /// can fail on a zone name the table does not know.
     pub fn computed_start_utc(&self) -> Option<DateTime<Utc>> {
-        let occur = self.at.as_ref()?;
-        let secs = self.dur.as_ref()?.as_seconds()?;
-        Some(occur.utc() - chrono::Duration::seconds(secs))
+        self.dur.as_ref()?.as_seconds()?;
+        self.leading_edge_utc()
     }
 
     /// The instant this row's influence begins: [`Self::computed_start_utc`]
@@ -477,8 +473,19 @@ impl Entry {
     /// point's leading edge is its own instant.
     pub fn leading_edge_utc(&self) -> Option<DateTime<Utc>> {
         let occur = self.at.as_ref()?;
-        let secs = self.dur.as_ref().and_then(|d| d.as_seconds()).unwrap_or(0);
-        Some(occur.utc() - chrono::Duration::seconds(secs))
+        Some(match self.dur.as_ref().map(|d| &d.span) {
+            Some(DurSpan::Of(d)) => occur.plus(-*d),
+            _ => occur.utc(),
+        })
+    }
+
+    /// The time from the leading edge to `at`: a full day's 23 or 25 h
+    /// across a DST change, and zero for a row that spans none.
+    pub fn elapsed(&self) -> chrono::Duration {
+        match (self.at.as_ref(), self.leading_edge_utc()) {
+            (Some(at), Some(edge)) => at.utc() - edge,
+            _ => chrono::Duration::zero(),
+        }
     }
 
     /// Leading-edge timestamp derived from `at - dur`. `None`
@@ -486,10 +493,9 @@ impl Entry {
     /// the v=19 `start_time` column-as-field access in tests / render code.
     pub fn computed_start_time(&self) -> Option<DatumTime> {
         let occur = self.at.as_ref()?;
-        let secs = self.dur.as_ref()?.as_seconds()?;
         // The offset at the start, which a DST change can part from the end's.
         // Render-only path — drop to None on unknown-tz.
-        (occur.at_utc(occur.utc() - chrono::Duration::seconds(secs))).ok()
+        occur.at_utc(self.computed_start_utc()?).ok()
     }
 
     /// Coarse shape classifier derived from `dur`. Replaces the v=19
@@ -764,7 +770,7 @@ mod tests {
             Some(serde_json::json!("writing")),
             None,
             Some(fixed_time()),
-            Some(Dur::of(chrono::Duration::minutes(30))),
+            Some(Dur::of_secs(1800)),
             "d",
         );
         e.content_hash = e.expected_content_hash();

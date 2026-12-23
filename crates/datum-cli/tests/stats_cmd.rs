@@ -302,7 +302,7 @@ fn stats_times_a_switch_inside_a_block_switch_as_now_reads_it() {
         .time_start_utc(at("2026-06-15T10:40:00Z"))
         .build();
     // Twenty minutes of sitting up to 10:40 (da-zwct), then vertical.
-    sit.dur = Some(datum_core::dur::Dur::of(chrono::Duration::minutes(20)));
+    sit.dur = Some(datum_core::dur::Dur::of_secs(1200));
     sit.following_state = Some(json!("vertical"));
     db.insert_entry(&sit).unwrap();
     entry_builder("posture")

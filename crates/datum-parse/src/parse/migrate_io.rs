@@ -100,7 +100,7 @@ pub(crate) fn parse_backup_cmd(tail: &[&str]) -> Result<DbCommand> {
     let mut auto: Option<bool> = None;
     let (mut to, mut list, mut every, mut slots, mut span) = (None, None, None, None, None);
     let secs = |v: &str| -> Result<i64> {
-        match crate::time::parse_duration(v)?.num_seconds() {
+        match crate::time::parse_duration(v)?.as_secs() {
             n if n > 0 => Ok(n),
             _ => Err(ParseError::InvalidArg(format!(
                 "duration must be positive: {v}"

@@ -345,7 +345,7 @@ fn read_row(
             Some(Dur::parse_input(s).with_context(|| format!("dur {s:?} is not a duration"))?)
         }
         Some(v) => match v.as_i64() {
-            Some(secs) => Some(Dur::of(Duration::seconds(secs))),
+            Some(secs) => Some(Dur::of_secs(secs)),
             None => bail!("dur {v} is not a duration"),
         },
     }

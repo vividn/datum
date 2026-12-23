@@ -50,8 +50,9 @@ impl KeptDay {
     }
 }
 
-/// The leading edge of a dirty row: `at` less `dur`. An unknown duration may
-/// begin anywhere before it.
+/// The leading edge of a dirty row: `at` less `dur`, or a day before that for
+/// whole days, which a full day counts by a calendar this row says no zone of.
+/// An unknown duration may begin anywhere before it.
 fn leading_edge(dur: &str, at: &str) -> Option<i64> {
     let at = at.parse::<DateTime<Utc>>().ok()?.timestamp_millis();
     if dur.is_empty() {
@@ -59,7 +60,11 @@ fn leading_edge(dur: &str, at: &str) -> Option<i64> {
     }
     match Dur::parse(dur)?.span {
         // Checked, though no `at` and `dur` that parse reach past i64.
-        DurSpan::Of(d) => at.checked_sub(d.num_milliseconds().max(0)),
+        DurSpan::Of(d) => {
+            let days = !d.is_zero() && d.as_secs() % 86_400 == 0;
+            let reach = d.as_secs().max(0) + i64::from(days) * 86_400;
+            at.checked_sub(reach.checked_mul(1000)?)
+        }
         DurSpan::Moment => Some(at),
         DurSpan::Unknown => None,
     }
@@ -206,6 +211,7 @@ mod tests {
         assert_eq!(leading_edge("", at), Some(t));
         assert_eq!(leading_edge("MOMENT", at), Some(t));
         assert_eq!(leading_edge("PT30M", at), Some(t - 1_800_000));
+        assert_eq!(leading_edge("P1D", at), Some(t - 2 * 86_400_000));
         assert_eq!(leading_edge("UNKNOWN", at), None);
         assert_eq!(leading_edge("PT30M", ""), None);
     }

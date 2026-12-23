@@ -212,7 +212,7 @@ fn da_zwct_a_duration_block_precedes_its_at() {
     // The same row in daydumb's model, and the same two instants out.
     let occur = DatumTime::from_utc_and_tz(block_end, "UTC").expect("UTC is a known zone");
     let mut e = Entry::new("work", Verb::Block, None, None, Some(occur), None, "d1");
-    e.dur = Some(Dur::of(chrono::Duration::minutes(30)));
+    e.dur = Some(Dur::of_secs(1800));
 
     assert_eq!(
         e.at.as_ref().unwrap().utc(),

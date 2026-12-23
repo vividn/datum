@@ -26,11 +26,7 @@ fn populate(db: &Db, n: usize) {
             let (verb, state, dur) = match i % 3 {
                 0 => (Verb::Point, json!(true), Some(Dur::moment())),
                 1 => (Verb::Switch, json!(["on", "off"][i % 2]), None),
-                _ => (
-                    Verb::Block,
-                    json!(true),
-                    Some(Dur::of(Duration::minutes(5))),
-                ),
+                _ => (Verb::Block, json!(true), Some(Dur::of_secs(300))),
             };
             let field = format!("f{}", i % 12);
             let mut e = Entry::new(&field, verb, Some(state), None, Some(t), dur, "bench");

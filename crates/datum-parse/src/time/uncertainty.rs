@@ -201,7 +201,7 @@ pub fn parse_uncertainty(body: &str) -> Result<Uncertainty> {
     // ISO 8601 duration form
     if body.starts_with('P') {
         let d = parse_iso_duration(body)?;
-        let secs = d.num_seconds().unsigned_abs() as u32;
+        let secs = d.as_secs().unsigned_abs() as u32;
         return Ok(Uncertainty {
             seconds: secs,
             unit: UncertaintyUnit::Second,

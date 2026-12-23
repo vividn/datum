@@ -326,7 +326,7 @@ pub(crate) const DECIDES_STATE_SQL: &str = "verb <> 'point'";
 
 /// One state-bearing row, in as much of it as the oracle reads. The
 /// input of [`resolve_effective`], so `now` (which holds whole
-/// [`Entry`]s), [`crate::db::Db::batch_state_at`] (which selects seven
+/// [`Entry`]s), [`crate::db::Db::batch_state_at`] (which selects those
 /// columns) and [`FieldStateRows`] resolve through the SAME code.
 #[derive(Debug, Clone)]
 pub struct StateRow {
@@ -336,6 +336,8 @@ pub struct StateRow {
     pub verb: Verb,
     pub state: Option<Value>,
     pub occur: Option<DateTime<Utc>>,
+    /// Where its influence begins ([`Entry::leading_edge_utc`]).
+    pub begins: Option<DateTime<Utc>>,
     pub dur: Option<Dur>,
     pub following_state: Option<Value>,
 }
@@ -347,6 +349,7 @@ impl StateRow {
             verb: e.verb,
             state: e.state.clone(),
             occur: e.at.as_ref().map(|t| t.utc()),
+            begins: e.leading_edge_utc(),
             dur: e.dur.clone(),
             following_state: e.following_state.clone(),
         }
@@ -366,9 +369,7 @@ impl StateRow {
     /// Where this row's influence begins: `occur - dur` for a block,
     /// `occur` for a point or an open block.
     pub fn leading_edge(&self) -> Option<DateTime<Utc>> {
-        let occur = self.occur?;
-        let secs = self.dur.as_ref().and_then(|d| d.as_seconds()).unwrap_or(0);
-        Some(occur - chrono::Duration::seconds(secs))
+        self.begins
     }
 
     /// Does this row hand the field back once its trailing edge is past?
@@ -811,7 +812,7 @@ impl FieldStateRows {
     /// A field's state-participating rows, narrowed by `and`, in `order`.
     fn select(and: &str, order: &str) -> String {
         format!(
-            "SELECT field, state, verb, at, dur, following_state, hid
+            "SELECT field, state, verb, at, dur, following_state, hid, at_offset, at_tz, at_uncertainty
                FROM entries
               WHERE field = ?1
                 AND {participation}
@@ -1318,7 +1319,7 @@ mod tests {
                 0,
                 Some("UTC"),
             )),
-            dur_mins.map(|m| Dur::of(chrono::Duration::minutes(m))),
+            dur_mins.map(|m| Dur::of_secs(m * 60)),
             "dev",
         );
         e.following_state = following;

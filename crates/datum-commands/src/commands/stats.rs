@@ -2563,7 +2563,7 @@ mod tests {
         for (field, rows) in &histories {
             let mut edges = vec![now];
             for (verb, state, t, d, following) in rows {
-                let dur = d.map(|d| Dur::of(Duration::minutes(d)));
+                let dur = d.map(|d| Dur::of_secs(d * 60));
                 let mut e = Entry::new(*field, *verb, state.clone(), None, Some(at(*t)), dur, "d1");
                 e.following_state = following.clone();
                 db.insert_entry(&e).unwrap();

@@ -175,7 +175,7 @@ fn parse_number(s: &str) -> Option<f64> {
     // `1:30`, `PT4H` all work without converting to seconds first.
     datum_core::time::parse_duration(s)
         .ok()
-        .map(|d| d.num_seconds() as f64)
+        .map(|d| d.as_secs() as f64)
 }
 
 #[cfg(test)]
@@ -206,7 +206,7 @@ mod tests {
     }
 
     fn block(field: &str, state: JsonValue, dur_secs: i64) -> Entry {
-        let dur = Dur::of(chrono::Duration::seconds(dur_secs));
+        let dur = Dur::of_secs(dur_secs);
         Entry::new(
             field,
             Verb::Block,

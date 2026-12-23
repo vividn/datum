@@ -459,7 +459,7 @@ mod tests {
             Some(json!(primary)),
             None,
             Some(DatumTime::from_stored(occur, 0, Some("UTC"))),
-            Some(Dur::of(Duration::minutes(dur_mins))),
+            Some(Dur::of_secs(dur_mins * 60)),
             "dev",
         );
         e.following_state = Some(json!(following));

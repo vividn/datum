@@ -245,7 +245,7 @@ fn replay_side(
             &lifted.end,
             entry.dur.as_ref().map(|d| &d.span),
         ) {
-            (Some(_), None, Some(DurSpan::Of(d))) => t.at_utc(t.utc() - *d)?,
+            (Some(_), None, Some(DurSpan::Of(d))) => t.at_utc(t.plus(-*d))?,
             _ => t.clone(),
         },
         None => DatumTime::now().at_utc(entry.create_time)?,
@@ -348,14 +348,9 @@ fn replay_side(
             }
         };
         let end = entry.at.as_ref().map(|t| t.utc());
-        let start = match entry.dur.as_ref().map(|d| &d.span) {
-            Some(DurSpan::Of(d)) => end.map(|e| e - *d),
-            _ => None,
-        };
-        let secs = (at(e, end)?.utc() - at(s, start)?.utc())
-            .num_seconds()
-            .max(0);
-        dur = Some(Dur::of(chrono::Duration::seconds(secs)));
+        dur = Some(Dur::of(
+            at(e, end)?.since(&at(s, entry.computed_start_utc())?),
+        ));
     }
     if matches!(action, Action::Occur) && dur.is_none() {
         dur = Some(Dur::moment());

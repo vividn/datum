@@ -395,11 +395,7 @@ mod tests {
     fn durations_report_both_the_stored_span_and_seconds() {
         let rows = tail_rows(
             &[
-                entry(
-                    Verb::Block,
-                    Some(json!(false)),
-                    Some(Dur::of(chrono::Duration::minutes(30))),
-                ),
+                entry(Verb::Block, Some(json!(false)), Some(Dur::of_secs(1800))),
                 entry(Verb::Point, None, Some(Dur::moment())),
                 entry(Verb::Block, Some(json!(true)), Some(Dur::unknown())),
             ],
@@ -628,20 +624,12 @@ mod tests {
         let mut writing = entry(Verb::Switch, Some(json!("writing")), None);
         writing.at = Some(t_at("2024-03-16T14:15:00Z"));
         for e in [
-            compound(
-                Some(json!(false)),
-                json!("researching"),
-                Dur::of(chrono::Duration::minutes(14)),
-            ),
+            compound(Some(json!(false)), json!("researching"), Dur::of_secs(840)),
             // A zero span is a point, so the TRAIL is not the block
             // probe's but the row's own — the point-switch half of the bug.
             Entry {
                 verb: Verb::PointSwitch,
-                ..compound(
-                    Some(json!(false)),
-                    json!("researching"),
-                    Dur::of(chrono::Duration::zero()),
-                )
+                ..compound(Some(json!(false)), json!("researching"), Dur::of_secs(0))
             },
         ] {
             let events = FieldStateRows::from_entries([&writing, &e]);
@@ -731,11 +719,7 @@ mod tests {
             Verb::PointSwitch,
             Verb::Point,
         ] {
-            for dur in [
-                None,
-                Some(Dur::moment()),
-                Some(Dur::of(chrono::Duration::minutes(30))),
-            ] {
+            for dur in [None, Some(Dur::moment()), Some(Dur::of_secs(1800))] {
                 let e = entry(verb, Some(json!("writing")), dur.clone());
                 let rows = tail_rows(
                     std::slice::from_ref(&e),

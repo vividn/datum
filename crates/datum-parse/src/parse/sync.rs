@@ -827,7 +827,7 @@ impl Opts {
         let Some(w) = self.get("window") else {
             return Ok(None);
         };
-        u64::try_from(crate::time::parse_duration(&w)?.num_seconds())
+        u64::try_from(crate::time::parse_duration(&w)?.as_secs())
             .ok()
             .filter(|s| *s > 0)
             .map(Some)
@@ -885,7 +885,7 @@ impl Opts {
                 Some((n * *secs as f64) as u64)
             });
         let secs = long.or_else(|| match crate::time::parse_duration(value) {
-            Ok(d) => u64::try_from(d.num_seconds()).ok(),
+            Ok(d) => u64::try_from(d.as_secs()).ok(),
             // Past what a Duration holds is longer than 100y, unless it
             // is past it below zero (da-vzx67).
             Err(ParseError::InvalidTime(m))

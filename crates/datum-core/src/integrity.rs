@@ -1072,24 +1072,17 @@ fn load_blocks_for_field(conn: &Connection, field: &str) -> Result<Vec<Entry>> {
 /// a back-to-back schedule is legitimate. Returns the first hit; the
 /// caller files exactly one Overlap row per trigger.
 fn find_overlapping_block<'a>(blocks: &'a [Entry], trigger: &Entry) -> Option<&'a Entry> {
-    let occur = trigger.at.as_ref()?;
-    let secs = trigger.dur.as_ref()?.as_seconds()?;
-    let trig_end = occur.utc();
-    let trig_start = occur.utc() - chrono::Duration::seconds(secs);
+    let trig_end = trigger.at.as_ref()?.utc();
+    let trig_start = trigger.computed_start_utc()?;
 
     blocks.iter().find(|other| {
         if other.hid == trigger.hid {
             return false;
         }
-        let (Some(o_occur), Some(o_dur)) = (other.at.as_ref(), other.dur.as_ref()) else {
+        let (Some(o_at), Some(o_start)) = (other.at.as_ref(), other.computed_start_utc()) else {
             return false;
         };
-        let Some(o_secs) = o_dur.as_seconds() else {
-            return false;
-        };
-        let o_end = o_occur.utc();
-        let o_start = o_occur.utc() - chrono::Duration::seconds(o_secs);
-        trig_start < o_end && o_start < trig_end
+        trig_start < o_at.utc() && o_start < trig_end
     })
 }
 
@@ -1563,12 +1556,16 @@ pub(crate) fn close_older_at(
         return Ok(());
     };
     let end = free_end_instant(db.conn(), &older.field, older.hid.as_str(), at)?;
-    let secs = (end.utc() - start.utc()).num_seconds().max(0);
+    let dur = end.since(start);
 
     let mut updated = older.clone();
-    updated.dur = Some(crate::dur::Dur::of(chrono::Duration::seconds(secs)));
+    updated.dur = Some(crate::dur::Dur::of(dur));
     updated.at = Some(end.clone());
-    updated.verb = if secs == 0 { Verb::Point } else { Verb::Block };
+    updated.verb = if dur.is_zero() {
+        Verb::Point
+    } else {
+        Verb::Block
+    };
     updated.modify_time = utc_now();
 
     db.save_existing_entry_with_auto_reinterp_kind_in_tx(

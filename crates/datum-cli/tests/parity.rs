@@ -222,8 +222,8 @@ fn relative_offsets_goldens_match_parser_output() {
                 let arg = parse_time(input, TimeCtx::now())
                     .unwrap_or_else(|e| panic!("parse_time({input:?}) line {lineno}: {e}"));
                 assert_eq!(
-                    arg.offset,
-                    Some(chrono::Duration::minutes(want_n)),
+                    arg.offset.map(|d| d.as_secs()),
+                    Some(want_n * 60),
                     "relative_offsets[time] line {lineno} input={input:?}",
                 );
                 assert!(

@@ -37,7 +37,7 @@ pub(super) const RULES: &[(&str, u32)] = &[
     ("entries", 1),
     ("verbs", 1),
     ("slugs", 2),
-    ("integrity", 1),
+    ("integrity", 2),
     ("integrity_finished", 1),
     ("flags", 1),
     ("tz", 2),
@@ -230,13 +230,13 @@ mod tests {
             ),
             (
                 "integrity",
-                1,
-                "25cfcebadde1aaada404142caf4eaf90c8e8193fafee1e6911c627aa3a4ad620",
+                2,
+                "4850fae2611a8b9938c15d6221d5d8c6a2201011c3dd495c11c601cb2d4e973a",
             ),
             (
                 "integrity_finished",
                 1,
-                "2d664ea5b1b7ea03cc24ef1c7ffed1a24b4f1081706f97af28ef9ef87b0f90b2",
+                "1b20b233e6f0c91218ed035717cc68751a7903f41447e609c3e73bfdea62201d",
             ),
             (
                 "flags",
@@ -256,7 +256,7 @@ mod tests {
             (
                 "stats",
                 1,
-                "2cac5d2c855748a337019f248bfeecdf4223b65ee22a0004657ba45077d044ea",
+                "5a308f10f86f32a010109553ce6030d8bd358fa1840267cc5f5bbad7f0181b99",
             ),
             (
                 "sync",

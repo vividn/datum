@@ -348,7 +348,7 @@ mod tests {
         let mut e = empty_entry();
         // The uncertainty lives on `dur` since da-b8rs, so there has to be
         // a duration for it to qualify.
-        e.dur = Some(datum_core::dur::Dur::of(chrono::Duration::minutes(30)));
+        e.dur = Some(datum_core::dur::Dur::of_secs(1800));
         e.set_dur_uncertainty(Some("PT1M".to_string()));
         let plain = strip_ansi(&format_show_all(&e));
         assert!(

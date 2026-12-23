@@ -143,9 +143,7 @@ impl EntryBuilder {
         // legacy times are set so block-shaped fixtures keep producing
         // verb-relevant rows. Sub-bead 8 rewrites these tests properly.
         let dur = match (self.start_time.as_ref(), self.end_time.as_ref()) {
-            (Some(s), Some(e)) => Some(crate::dur::Dur::of(chrono::Duration::seconds(
-                (e.utc() - s.utc()).num_seconds().max(0),
-            ))),
+            (Some(s), Some(e)) => Some(crate::dur::Dur::of(e.since(s))),
             _ => None,
         };
         Entry::new(
@@ -443,7 +441,7 @@ pub fn advance_time(s: &str) {
         dur = -dur;
     }
     let cur = DatumTime::now();
-    let new = cur.at_utc(cur.utc() + dur).unwrap();
+    let new = cur.at_utc(cur.plus(dur)).unwrap();
     clock::install(Arc::new(MockClock::new(new)));
 }
 

@@ -1,13 +1,13 @@
 //! Parse duration arguments, plus the ISO-8601 duration helper and the
 //! `split_unit` lexer used by both duration and uncertainty parsing.
 
-use chrono::Duration;
+use jiff::SignedDuration;
 
 use crate::error::{ParseError, Result};
 use crate::time::uncertainty::Uncertainty;
 use crate::time::uncertainty::UncertaintyUnit;
 
-/// Parse a duration string into a `chrono::Duration`.
+/// Parse a duration string into a `SignedDuration`, a day being 24 h.
 /// Supports:
 ///   "5"        → 5 minutes (default unit)
 ///   "5m"/"5min" → 5 minutes
@@ -43,7 +43,7 @@ use crate::time::uncertainty::UncertaintyUnit;
 ///
 /// A leading sign is the whole duration's, as v2's is: `-1h30m` and `-1:30`
 /// are 90 minutes back, not 30 (da-ciajj). No sign stands anywhere else.
-pub fn parse_duration(s: &str) -> Result<Duration> {
+pub fn parse_duration(s: &str) -> Result<SignedDuration> {
     let (negative, body) = match s.strip_prefix('-') {
         Some(rest) => (true, rest),
         None => (false, s.strip_prefix('+').unwrap_or(s)),
@@ -67,7 +67,7 @@ pub fn is_whole_days(s: &str) -> bool {
     n.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-fn parse_unsigned_duration(s: &str) -> Result<Duration> {
+fn parse_unsigned_duration(s: &str) -> Result<SignedDuration> {
     // ISO 8601 duration
     if s.starts_with("PT") || s.starts_with("P") {
         return parse_iso_duration(s);
@@ -96,7 +96,7 @@ fn parse_unsigned_duration(s: &str) -> Result<Duration> {
 
 /// Parse one-or-more `<number><unit>` segments. A single trailing bare
 /// number (no unit) defaults to minutes for back-compat with `"5"`.
-fn parse_compound_duration(s: &str) -> Result<Duration> {
+fn parse_compound_duration(s: &str) -> Result<SignedDuration> {
     if s.is_empty() {
         return Err(ParseError::InvalidTime(s.to_string()));
     }
@@ -156,12 +156,18 @@ fn parse_compound_duration(s: &str) -> Result<Duration> {
 /// (da-vzx67).
 pub(crate) const OUT_OF_RANGE: &str = "Duration out of range";
 
-/// `secs` as a Duration, refused where it is past chrono's range
-/// (about 292 million years) rather than panicking (da-20lte).
-fn seconds(secs: f64, s: &str) -> Result<Duration> {
-    // `as` saturates, and a saturated i64 is past `Duration::MAX`.
-    Duration::try_seconds(secs as i64)
-        .ok_or_else(|| ParseError::InvalidTime(format!("{OUT_OF_RANGE}: '{s}'")))
+/// The longest duration read, in seconds: about 292 million years, so that
+/// its milliseconds fit an i64.
+const MOST_SECS: i64 = i64::MAX / 1000;
+
+/// `secs` as a duration, refused past [`MOST_SECS`] (da-20lte).
+fn seconds(secs: f64, s: &str) -> Result<SignedDuration> {
+    // `as` saturates, and a saturated i64 is past `MOST_SECS`.
+    let secs = secs as i64;
+    if secs.unsigned_abs() > MOST_SECS as u64 {
+        return Err(ParseError::InvalidTime(format!("{OUT_OF_RANGE}: '{s}'")));
+    }
+    Ok(SignedDuration::from_secs(secs))
 }
 
 /// Uncertainty produced by `n` stacked `-q` flags. The offset scaling is
@@ -197,7 +203,7 @@ pub(crate) fn split_unit(s: &str) -> (&str, &str) {
 /// never silently coerces a malformed segment to zero. This is the single
 /// home for ISO-8601 duration parsing across the workspace; `datum-core`'s
 /// `Dur` delegates here.
-pub fn parse_iso_duration(s: &str) -> Result<Duration> {
+pub fn parse_iso_duration(s: &str) -> Result<SignedDuration> {
     let err = || ParseError::InvalidTime(format!("Invalid ISO 8601 duration: '{s}'"));
     let (sign, body) = match s.strip_prefix('-') {
         Some(rest) => (-1.0, rest),
@@ -254,19 +260,16 @@ pub fn parse_iso_duration(s: &str) -> Result<Duration> {
     seconds(sign * total, s)
 }
 
-/// Format a `chrono::Duration` as a canonical ISO 8601 string (`PT0S`,
+/// Format a duration as a canonical ISO 8601 string (`PT0S`,
 /// `PT5M`, `PT1H30M`, `P1D`, `-PT5M`). Round-trips with
 /// [`parse_iso_duration`].
-pub fn format_iso_duration(d: Duration) -> String {
-    let total = d.num_seconds();
+pub fn format_iso_duration(d: SignedDuration) -> String {
+    let total = d.as_secs();
     if total == 0 {
         return "PT0S".to_string();
     }
-    let (sign, mut secs) = if total < 0 {
-        ("-", -total)
-    } else {
-        ("", total)
-    };
+    let sign = if total < 0 { "-" } else { "" };
+    let mut secs = total.unsigned_abs();
     let days = secs / 86400;
     secs %= 86400;
     let hours = secs / 3600;
@@ -384,7 +387,7 @@ mod tests {
         for secs in [45_i64, 125, 240, 3600, 3725, 93_600] {
             let rendered = format_human_duration(secs, DurationPrecision::Seconds);
             assert_eq!(
-                parse_duration(&rendered).unwrap().num_seconds(),
+                parse_duration(&rendered).unwrap().as_secs(),
                 // Seconds are dropped above the hour, so compare against
                 // what the rendering actually claims.
                 if secs >= 3600 { secs - secs % 60 } else { secs },
@@ -394,7 +397,7 @@ mod tests {
     }
 
     #[test]
-    fn a_duration_past_chronos_range_is_an_error_not_a_panic() {
+    fn a_duration_past_the_range_is_an_error_not_a_panic() {
         for s in [
             "99999999999999999999d",
             "9223372036854775s1s",
@@ -415,7 +418,7 @@ mod tests {
         // The largest still parse.
         assert_eq!(
             parse_duration("106751991167d").unwrap(),
-            Duration::days(106751991167)
+            SignedDuration::from_hours(106751991167 * 24)
         );
     }
 
@@ -455,26 +458,23 @@ mod tests {
     fn iso_parses_well_known_compound() {
         let d = parse_iso_duration("P1Y2M3DT4H5M6S").unwrap();
         let expect = 365 * 86400 + 2 * 30 * 86400 + 3 * 86400 + 4 * 3600 + 5 * 60 + 6;
-        assert_eq!(d.num_seconds(), expect);
+        assert_eq!(d.as_secs(), expect);
     }
 
     #[test]
     fn iso_parses_week_and_negative() {
-        assert_eq!(
-            parse_iso_duration("P3W").unwrap().num_seconds(),
-            3 * 7 * 86400
-        );
-        assert_eq!(parse_iso_duration("-PT5M").unwrap().num_seconds(), -300);
+        assert_eq!(parse_iso_duration("P3W").unwrap().as_secs(), 3 * 7 * 86400);
+        assert_eq!(parse_iso_duration("-PT5M").unwrap().as_secs(), -300);
     }
 
     #[test]
     fn iso_round_trips_through_formatter() {
         for d in [
-            Duration::zero(),
-            Duration::minutes(5),
-            Duration::seconds(3600 + 30 * 60),
-            Duration::days(1),
-            Duration::seconds(-(86400 + 5 * 3600 + 6)),
+            SignedDuration::ZERO,
+            SignedDuration::from_mins(5),
+            SignedDuration::from_secs(3600 + 30 * 60),
+            SignedDuration::from_hours(24),
+            SignedDuration::from_secs(-(86400 + 5 * 3600 + 6)),
         ] {
             let s = format_iso_duration(d);
             assert_eq!(
@@ -487,6 +487,6 @@ mod tests {
 
     #[test]
     fn format_zero_is_pt0s() {
-        assert_eq!(format_iso_duration(Duration::zero()), "PT0S");
+        assert_eq!(format_iso_duration(SignedDuration::ZERO), "PT0S");
     }
 }
