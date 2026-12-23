@@ -180,6 +180,11 @@ export function entrySpanArgv(hid: string): string[] {
 	return ['get', `${hid}::at,${hid}::dur`];
 }
 
+/** Each entry's hid and its time, a line each, an untimed one's hid alone: projections, which leave `_LAST` where it was. */
+export function entryTimesArgv(hids: string[]): string[] {
+	return ['get', hids.flatMap((hid) => [`${hid}::hid`, `${hid}::at`]).join(',')];
+}
+
 /** The entries' trails, newest version first: one hid's alone, or each under its own hid. */
 export function entriesHistoryArgv(hids: string[]): string[] {
 	return ['history', hids.join(','), '--json'];

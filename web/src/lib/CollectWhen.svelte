@@ -108,6 +108,28 @@
 	const moved = (c: Cursor) => (c.span ? c.from : undefined);
 	/** A selection's length, which way it runs included. */
 	const lengthOf = (c: Cursor | null) => ({ span: c?.span, ahead: c?.ahead });
+	/** Point at `at`, keeping the length. */
+	export const pointTo = (at: Date) => pointAt({ at, step: 1, ...lengthOf(get(cursor)) });
+
+	const pad = (n: number) => String(n).padStart(2, '0');
+	/** The browser's own date picker, of the hidden date input `box`, on `at`'s day. */
+	export function showDate(box: HTMLInputElement, at: Date): void {
+		box.value = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+		try {
+			box.showPicker();
+		} catch {
+			// No picker to show (a browser before it, or no user activation): the box itself, typed into, which a reader is told of by its label.
+			box.focus();
+		}
+	}
+	/** The day `box` says at `at`'s clock, or nothing when it is empty. */
+	export function dayOf(box: HTMLInputElement, at: Date): Date | null {
+		const [y, m, d] = box.value.split('-').map(Number);
+		if (!y) return null;
+		const next = new Date(at);
+		next.setFullYear(y, m - 1, d);
+		return next;
+	}
 	/** Where a selection is, without its length. */
 	const where = (c: Cursor) => (c.rel !== undefined ? { rel: c.rel, from: moved(c) } : { at: c.at, step: 1, from: moved(c) });
 
@@ -180,12 +202,11 @@
 	import { prefersReducedMotion } from 'svelte/motion';
 	import LengthArrow from './LengthArrow.svelte';
 	import PillChip from './Pill.svelte';
-	import TimePicker from './TimePicker.svelte';
 	import { act } from './act.js';
 	import { now } from './clock.js';
 	import { run } from './run.js';
 	import { lengthReadArgv, type Reads } from './calls.js';
-	import { SPAN_ID, lengthArg, pillSections } from './cursor.js';
+	import { SPAN_ID, lengthArg, pickTime, pillSections } from './cursor.js';
 
 	let {
 		disabled = false,
@@ -369,8 +390,6 @@
 		if (reclose) setShown(false);
 	}
 
-	/** Point at `at`, keeping the length. */
-	const pointTo = (at: Date) => pointAt({ at, step: 1, ...lengthOf(get(cursor)) });
 	/** The instant pointed at, or now. */
 	const pointedAt = () => get(pointed)?.at ?? new Date();
 
@@ -392,7 +411,6 @@
 	/** Which button said the day: `-y`'s pill is the yesterday button's, any other day the date's. */
 	let dayBy = $state<'y' | null>(null);
 	const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-	const pad = (n: number) => String(n).padStart(2, '0');
 	/** The date as the bar's pill says one other than the days `-y` counts: `dec3`, `2025-12-03` another year. */
 	const dateText = (d: Date) => (d.getFullYear() === $now.getFullYear() ? `${MONTHS[d.getMonth()]}${d.getDate()}` : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
 	/** As many `y`s as a week: further back the day is the date pill's, which stays a pill's width. */
@@ -437,30 +455,15 @@
 
 	/** The date picker, the browser's own, under the `date` button. */
 	let dateInput = $state<HTMLInputElement>();
-	function pickDate() {
-		const box = dateInput;
-		if (!box) return;
-		const at = pointedAt();
-		box.value = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
-		try {
-			box.showPicker();
-		} catch {
-			// No picker to show (a browser before it, or no user activation): the box itself, typed into, which a reader is told of by its label.
-			box.focus();
-		}
-	}
+	const pickDate = () => dateInput && showDate(dateInput, pointedAt());
 	/** `-d`: that date, at the same clock. */
-	function onDate(e: Event) {
-		const [y, m, d] = (e.currentTarget as HTMLInputElement).value.split('-').map(Number);
-		if (!y) return;
-		const at = new Date(pointedAt());
-		at.setFullYear(y, m - 1, d);
+	function onDate(e: Event & { currentTarget: HTMLInputElement }) {
+		const at = dayOf(e.currentTarget, pointedAt());
+		if (!at) return;
 		dayBy = null;
 		pointTo(at);
 	}
 
-	/** The time picker open, on the instant pointed at or now. */
-	let picking = $state<Date | null>(null);
 	/** A length typed: whatever a duration reads as, as the CLI reads it (the same parser as `dur=`). */
 	async function typeDur() {
 		const said = typedDur.trim();
@@ -624,15 +627,13 @@
 	 * view (CollectWidget's Escape is Back) keeps the key for the next press.
 	 */
 	function onKey(e: KeyboardEvent) {
-		if (e.key !== 'Escape' || e.defaultPrevented || !full || picking) return;
+		if (e.key !== 'Escape' || e.defaultPrevented || !full || $pickTime) return;
 		e.preventDefault();
 		full = false;
 	}
 </script>
 
 <svelte:window onkeydowncapture={onKey} />
-
-{#if picking}<TimePicker at={picking} onpick={pointTo} onclose={() => (picking = null)} />{/if}
 
 <!-- A triangle inside each end of the button (da-t5n4h, vividn, 2026-12-04: «move the arrows inside the button so that the button is self contained»): it drags sideways. -->
 {#snippet drags(at: 'left' | 'right')}<svg class="drags" data-drags={at} viewBox="0 0 4 8" aria-hidden="true" focusable="false"><path d={at === 'left' ? 'M0 4 4 0.8v6.4z' : 'M4 4 0 0.8v6.4z'} /></svg>{/snippet}
@@ -756,12 +757,12 @@
 			<div class="options" bind:offsetWidth={optionsWidth}>
 				<div class="opts time" data-more="time">
 					<div class="typed" data-col="3" inert={third}>
-						{#if clockPill}<PillChip pill={clockPill} {disabled} opens={() => (picking = pointedAt())} closes={clearTime} />{:else}<button
+						{#if clockPill}<PillChip pill={clockPill} {disabled} opens={() => pickTime.set(true)} closes={clearTime} />{:else}<button
 								data-pick-time
 								use:act={'show'}
 								{disabled}
 								title="a time, on a clock or typed"
-								onclick={() => (picking = pointedAt())}>time</button
+								onclick={() => pickTime.set(true)}>time</button
 							>{/if}
 						<span class="dated">
 							{#if datePill}<PillChip pill={datePill} {disabled} opens={pickDate} closes={today} />{:else}<button data-pick-date use:act={'show'} {disabled} title="a date, the same clock" onclick={pickDate}>date</button>{/if}

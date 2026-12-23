@@ -81,6 +81,12 @@ export interface Cursor {
 
 export const cursor = writable<Cursor | null>(null);
 
+/** The time picker (TimePicker.svelte) is open: the page draws one, whatever opens it. */
+export const pickTime = writable(false);
+
+/** The time last chosen, however it was, which the time picker offers again. */
+export let lastSet: Date | null = null;
+
 /** When the cursor's pills were last written, which a bare `-t HH:MM` is the day of. */
 let spelled = new Date();
 
@@ -320,6 +326,7 @@ export const pointed = derived([cursor, minute], ([c]) =>
 
 cursor.subscribe((c) => {
 	spelled = new Date();
+	if (c && c.rel !== 0) lastSet = c.at;
 	pills.update((all) => [
 		...all.filter((p) => p.kind !== 'time' && p.id !== SPAN_ID),
 		// Moved, a locked one stays locked.

@@ -2,15 +2,16 @@
 	THE CLOCK IS THE TIME PILL (da_utq2we9i), vividn, 2026-12-22: «when you have a time pill selected the clock
 	essentially becomes the time pill / nudgers». Nothing chosen, it ticks. With a time chosen (`CLOCK_ID`, the
 	cursor's, which the input bar then leaves out) it is that time, ringed: a tap dismisses it, a still hold or a
-	right click locks it, a tap on it locked unlocks it. A drag nudges it, or starts one from now, and where the press
+	right click locks it, a tap on it locked unlocks it. With none, a tap opens the time picker (da_k9wo9i8o). A drag nudges it, or starts one from now, and where the press
 	STARTS is its step: «the further to the left you are the faster the time changes / the middle should adjust
 	comfortably by minutes … if you are into the seconds range … by seconds».
 -->
 <script lang="ts">
 	import { CLOCK_ID, pills, removePill, selected, toggleLockPill } from './bar.js';
 	import { clockSecondsLabel, now } from './clock.js';
+	import { act } from './act.js';
 	import { jog } from './CollectWhen.svelte';
-	import { dateLabel, lengthArg, pointed } from './cursor.js';
+	import { dateLabel, lengthArg, pickTime, pointed } from './cursor.js';
 	import { shifts } from './selection.js';
 
 	/** `dated`: a day other than today is said before the time, where no date bubble says it. */
@@ -34,6 +35,8 @@
 
 	const lock = () => pill && toggleLockPill(pill.id);
 	const tap = () => pill && (pill.locked ? lock() : removePill(pill.id));
+	/** The press began with no time chosen: its click opens the picker, where the click after a dismissing tap does not. */
+	let plain = false;
 </script>
 
 <button
@@ -42,15 +45,17 @@
 	class:set={pill}
 	class:locked={pill?.locked}
 	data-time-bubble
+	use:act={pill ? undefined : 'open'}
 	data-pans="x"
 	data-own-gestures
-	data-help="The time a command is logged at: now, or the one chosen. Drag it sideways to choose one: from the hours it goes by 15 or 5 minutes, from the minutes by one, from the seconds by 10 or one. A tap on a chosen time puts it back to now; hold it to lock it for the commands after too."
-	title={pill?.text ?? 'drag to choose a time'}
-	aria-label={pill ? `${pill.locked ? 'locked: unlock' : 'remove'} ${pill.text}` : undefined}
+	data-help="The time a command is logged at: now, or the one chosen. Tap it to pick a time, or drag it sideways: from the hours it goes by 15 or 5 minutes, from the minutes by one, from the seconds by 10 or one. A tap on a chosen time puts it back to now; hold it to lock it for the commands after too."
+	title={pill?.text ?? 'choose a time: tap to pick, drag to nudge'}
+	aria-label={pill ? `${pill.locked ? 'locked: unlock' : 'remove'} ${pill.text}` : 'choose a time'}
 	aria-pressed={pill?.locked || undefined}
+	aria-haspopup={pill ? undefined : 'dialog'}
 	onmousedown={(e) => e.preventDefault()}
-	onpointerdown={(e) => e.button === 0 && jog('time', e, { tapped: tap, held: pill ? lock : undefined, step: stepAt(e.clientX) })}
-	onclick={(e) => e.detail === 0 && tap()}
+	onpointerdown={(e) => ((plain = !pill), e.button === 0 && jog('time', e, { tapped: tap, held: pill ? lock : undefined, step: stepAt(e.clientX) }))}
+	onclick={(e) => (pill ? e.detail === 0 && tap() : (plain || e.detail === 0) && pickTime.set(true))}
 	oncontextmenu={(e) => (e.preventDefault(), 'pointerType' in e && e.pointerType === 'touch') || lock()}
 	>{#if day}<span class="day">{day}</span>{/if}<span class="clock" bind:this={digits}
 		>{said.slice(0, 5)}<span class="seconds">{said.slice(5)}</span></span
@@ -109,14 +114,18 @@
 		margin-inline-end: 1.8ch;
 	}
 
-	.time.set::after,
+	/* Plain, the › of what opens a sheet (app.css); set, one of the pair that says it drags. */
+	.time::after,
 	.set .clock::before {
 		position: absolute;
 		opacity: 0.6;
 	}
 
-	.time.set::after {
+	.time::after {
 		inset-inline-end: 0.35em;
+	}
+
+	.time.set::after {
 		content: '›';
 	}
 
