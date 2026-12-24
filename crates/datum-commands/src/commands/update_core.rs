@@ -9,6 +9,7 @@ use anyhow::Result;
 use datum_core::{
     db::{Db, IGNORED_STATE_VALUE},
     entry::Entry,
+    history::ChangeKind,
     time::DatumTime,
 };
 use datum_parse::combine::{combine, Combine, Conflict};
@@ -78,6 +79,9 @@ pub struct UpdateOutcome {
     pub changed: bool,
 }
 
+/// An entry as it is, and as a mutation makes it: `None` when it changes nothing.
+type Edit = (Entry, Option<Entry>);
+
 /// Inputs to [`update_with_strategy`]. Constructed by the verb wrappers
 /// (from parsed `UpdateArgs`) and eventually by batch mutation callers
 /// that generate one per id.
@@ -101,6 +105,50 @@ pub struct UpdateRequest<'a> {
 /// Does not print — callers that need the CLI confirmation line should
 /// use [`update_from_args`] or call [`render_outcome`] themselves.
 pub fn update_with_strategy(req: UpdateRequest<'_>, db: &Db) -> Result<UpdateOutcome> {
+    Ok(update_all(&[req], db)?.remove(0))
+}
+
+/// Every request, or on the first refusal none (da_hs79znw9): each edit is
+/// computed before the first is written, and all land in one transaction.
+fn update_all(reqs: &[UpdateRequest<'_>], db: &Db) -> Result<Vec<UpdateOutcome>> {
+    let several = reqs.len() > 1;
+    let delim = reqs[0].slug_delimiter;
+    let saved = db.save_edits(
+        |_| {
+            let edits = reqs.iter().map(|req| {
+                compute_edit(req, db).map_err(|e| match several {
+                    true => e.context(req.id_or_slug.to_string()),
+                    false => e,
+                })
+            });
+            let edits = edits.collect::<Result<Vec<Edit>>>()?;
+            let rows = edits
+                .iter()
+                .filter_map(|(was, now)| Some((was.slug.clone(), now.clone()?)));
+            Ok::<_, anyhow::Error>((rows.collect(), edits))
+        },
+        delim,
+        ChangeKind::UserEdit,
+    );
+    let (saved, edits) = crate::commands::helpers::unchanged(several, saved)?;
+    let mut saved = saved.into_iter();
+    Ok(edits
+        .into_iter()
+        .map(|(before, now)| {
+            let entry = now.and_then(|_| saved.next());
+            let changed = entry.is_some();
+            let entry = entry.unwrap_or_else(|| before.clone());
+            UpdateOutcome {
+                old_slug: (entry.slug != before.slug).then(|| before.slug.clone()),
+                entry,
+                before,
+                changed,
+            }
+        })
+        .collect())
+}
+
+fn compute_edit(req: &UpdateRequest<'_>, db: &Db) -> Result<Edit> {
     let existing = crate::commands::helpers::resolve_prefix_or_tombstone(db, req.id_or_slug)?;
     if existing.deleted_at.is_some() {
         return Err(refuse_deleted(
@@ -113,34 +161,31 @@ pub fn update_with_strategy(req: UpdateRequest<'_>, db: &Db) -> Result<UpdateOut
     match req.strategy {
         UpdateStrategy::Replace => apply_mutation(
             existing,
-            req.payload_value,
-            req.payload_extra,
+            req.payload_value.clone(),
+            req.payload_extra.clone(),
             ExtraMergeMode::Shallow,
-            req.slug_delimiter,
             req.id,
             db,
         ),
         // datum's merge: a conflict collects both values, no duplicates.
         UpdateStrategy::Merge => apply_mutation(
             existing,
-            req.payload_value,
-            req.payload_extra,
+            req.payload_value.clone(),
+            req.payload_extra.clone(),
             ExtraMergeMode::Combine(Combine::MERGE),
-            req.slug_delimiter,
             req.id,
             db,
         ),
         UpdateStrategy::Combine(how) => apply_mutation(
             existing,
-            req.payload_value,
-            req.payload_extra,
+            req.payload_value.clone(),
+            req.payload_extra.clone(),
             ExtraMergeMode::Combine(how),
-            req.slug_delimiter,
             req.id,
             db,
         ),
         UpdateStrategy::Rekey => {
-            apply_data_key_rename(existing, req.payload_extra, req.slug_delimiter, req.id, db)
+            apply_data_key_rename(existing, req.payload_extra.clone(), req.id, db)
         }
     }
 }
@@ -190,11 +235,7 @@ pub fn update_from_args(
 /// and hid prefixes work), and applies the same payload to every resolved
 /// row.
 ///
-/// Default semantics: best effort — per-row failures are reported but don't
-/// abort the batch; the overall invocation exits non-zero if anything
-/// failed. With `--all-or-nothing`, the first resolution or tombstone error aborts
-/// before any write (tombstone pre-scan keeps a later tombstone from
-/// partially mutating earlier live siblings).
+/// Every row is changed, or on the first refusal none (da_hs79znw9).
 ///
 /// `--dry-run` prints what would be mutated and returns without writing.
 pub fn update_batch_from_args(
@@ -221,12 +262,13 @@ pub fn update_batch_from_args(
         crate::commands::helpers::FieldName::Newest,
     );
 
-    if entries.is_empty() {
-        if let Some((_, err)) = token_errors.into_iter().next() {
-            return Err(err);
-        }
-        anyhow::bail!("no entries specified");
-    }
+    let (dead, entries): (Vec<_>, Vec<_>) =
+        (entries.into_iter()).partition(|e| e.deleted_at.is_some());
+    let refused = dead.iter().map(|e| {
+        let why = refuse_deleted(strategy.verb(), &e.slug.0, &e.hid);
+        (e.slug.to_string(), why)
+    });
+    crate::commands::helpers::refuse_unresolved(&entries, refused.chain(token_errors).collect())?;
 
     // da-60n1b: each entry's payload parses as a log line of it would — a key
     // its field's spec types parses as that type or refuses, and a relative
@@ -262,19 +304,6 @@ pub fn update_batch_from_args(
         payloads.push((p.value, p.extra));
     }
 
-    if args.all_or_nothing {
-        if let Some((_, err)) = token_errors.first() {
-            return Err(anyhow::anyhow!("{err}"));
-        }
-        // Pre-scan tombstones so all-or-nothing never partially mutates a batch:
-        // the tombstone refusal is knowable before any write. Runtime
-        // errors (rekey collisions, etc.) still abort mid-loop — those
-        // aren't pre-detectable.
-        if let Some(tomb) = entries.iter().find(|e| e.deleted_at.is_some()) {
-            return Err(refuse_deleted(strategy.verb(), &tomb.slug.0, &tomb.hid));
-        }
-    }
-
     let output = args.output()?;
     let delim = crate::config::resolve_id_delimiter(args.id_delimiter.as_deref());
 
@@ -283,19 +312,9 @@ pub fn update_batch_from_args(
         let now = DatumTime::now();
         let ctxs = crate::commands::render_helpers::build_render_contexts(&entries, db);
         for (i, entry) in entries.iter().enumerate() {
-            if entry.deleted_at.is_some() {
-                eprintln!(
-                    "[dry-run] skip tombstoned: {} (restore first with `datum revert {}`)",
-                    entry.slug, entry.hid,
-                );
-                continue;
-            }
             crate::render::print_entry(entry, ctxs.get(i), Some(&now), registry.as_ref());
         }
-        for (tok, err) in &token_errors {
-            eprintln!("[dry-run] resolve '{tok}': {err}");
-        }
-        let live = entries.iter().filter(|e| e.deleted_at.is_none()).count();
+        let live = entries.len();
         eprintln!(
             "[dry-run] would {} {} {}",
             strategy.verb(),
@@ -333,69 +352,23 @@ pub fn update_batch_from_args(
 
     // Every write, `_LAST` included, lands before anything prints: a reader
     // closing the pipe ends the process at the print (da-ki5j3).
-    let mut first_err: Option<anyhow::Error> = None;
-    let mut outcomes: Vec<UpdateOutcome> = Vec::new();
-    // All-or-nothing stops at the first row that fails to write (resolution and
-    // tombstone errors were refused above, before any write), but what it
-    // already wrote is still stamped into `_LAST` below and on the undo
-    // stack, so a bare `undo` reverts it (da-5leng).
-    for (existing, (value, extra)) in entries.into_iter().zip(payloads) {
-        let result = if existing.deleted_at.is_some() {
-            Err(refuse_deleted(
-                strategy.verb(),
-                &existing.slug.0,
-                &existing.hid,
-            ))
-        } else {
-            update_with_strategy(
-                UpdateRequest {
-                    id_or_slug: &existing.slug,
-                    payload_value: value,
-                    payload_extra: extra,
-                    strategy,
-                    slug_delimiter: &delim,
-                    id: args.id.as_deref(),
-                },
-                db,
-            )
-        };
-
-        match result {
-            Ok(outcome) => outcomes.push(outcome),
-            Err(e) => {
-                keep_or_print(&mut first_err, e);
-                if args.all_or_nothing {
-                    break;
-                }
-            }
-        }
-    }
-
-    if !outcomes.is_empty() {
-        let touched_hids: Vec<_> = outcomes.iter().map(|o| o.entry.hid.clone()).collect();
-        let _ = datum_core::last_docs::set_last_docs(db, &touched_hids);
-    }
+    let reqs: Vec<_> = (entries.iter().zip(payloads))
+        .map(|(existing, (payload_value, payload_extra))| UpdateRequest {
+            id_or_slug: &existing.slug,
+            payload_value,
+            payload_extra,
+            strategy,
+            slug_delimiter: &delim,
+            id: args.id.as_deref(),
+        })
+        .collect();
+    let outcomes = update_all(&reqs, db)?;
+    let touched_hids: Vec<_> = outcomes.iter().map(|o| o.entry.hid.clone()).collect();
+    let _ = datum_core::last_docs::set_last_docs(db, &touched_hids);
     for outcome in &outcomes {
         render_outcome(outcome, &output, db);
     }
-
-    for (tok, err) in token_errors {
-        keep_or_print(&mut first_err, anyhow::anyhow!("{tok}: {err}"));
-    }
-
-    match first_err {
-        Some(e) => Err(e),
-        None => Ok(()),
-    }
-}
-
-/// The first failure is the command's error, which its caller prints; a later
-/// one is printed here, so each is said once.
-pub(crate) fn keep_or_print(first: &mut Option<anyhow::Error>, err: anyhow::Error) {
-    match first {
-        Some(_) => eprintln!("{err}"),
-        None => *first = Some(err),
-    }
+    Ok(())
 }
 
 /// Print the post-mutation confirmation: `UPDATE`, after a `RENAME` when the
@@ -442,7 +415,7 @@ fn apply_reserved(
     payload_value: Option<JsonValue>,
     id: Option<&str>,
 ) -> Result<()> {
-    // da-5t94: `field=` re-fields in place: `persist_with_auto_reinterp`
+    // da-5t94: `field=` re-fields in place: the save
     // re-derives the slug as `<field>:<body>`, keeping hid + timestamps.
     // `id=` is data; `--id` re-ids (da-uf6it).
     if let Some(f) = reserved.field {
@@ -519,10 +492,9 @@ fn apply_mutation(
     payload_value: Option<JsonValue>,
     payload_extra: Option<JsonValue>,
     mode: ExtraMergeMode,
-    slug_delimiter: &str,
     id: Option<&str>,
     db: &Db,
-) -> Result<UpdateOutcome> {
+) -> Result<Edit> {
     // da-5ns.3: peel reserved column-bound keys (`state=`, `dur=`,
     // `following_state=`, `at=`) out of the payload and route
     // them to the entry's columns instead of `data`. Unknown keys
@@ -585,7 +557,7 @@ fn apply_mutation(
         };
     }
     apply_reserved(&mut updated, reserved, payload_value, id)?;
-    persist_with_auto_reinterp(existing, updated, slug_delimiter, db)
+    settle_edit(existing, updated, db)
 }
 
 /// Rename keys inside `data` per a `{oldKey: "newKey"}` mapping. After the
@@ -595,10 +567,9 @@ fn apply_mutation(
 fn apply_data_key_rename(
     existing: Entry,
     payload_extra: Option<JsonValue>,
-    slug_delimiter: &str,
     id: Option<&str>,
     db: &Db,
-) -> Result<UpdateOutcome> {
+) -> Result<Edit> {
     let mapping = match payload_extra {
         Some(JsonValue::Object(m)) if !m.is_empty() => m,
         _ => anyhow::bail!("rekey requires a key-rename mapping like 'oldKey=newKey'"),
@@ -632,28 +603,14 @@ fn apply_data_key_rename(
             Some(JsonValue::Object(data_map))
         };
     }
-    persist_with_auto_reinterp(existing, updated, slug_delimiter, db)
+    settle_edit(existing, updated, db)
 }
 
-/// Shared post-mutation path: re-interpolate `field_structure` and
-/// `id_structure` against the mutated entry, then persist. If the slug
-/// changed, the row is rewritten in place under a new slug (hid preserved)
-/// via [`Db::save_existing_entry_with_rekey`]; otherwise the regular
-/// in-place update path runs.
-///
-/// Mirrors original datum's `updateDoc.ts` flow: after combineData, call
-/// compileField then assembleId, and rekey the doc if `_id` changed.
-///
-/// da-5ns.4: implementation moved to
-/// [`Db::save_existing_entry_with_auto_reinterp`] so non-update mutators
-/// (e.g. `retime`) can reuse the same auto-rekey trigger when they mutate
-/// templated columns (`at`, `state`, `dur`, …).
-fn persist_with_auto_reinterp(
-    existing: Entry,
-    mut updated: Entry,
-    slug_delimiter: &str,
-    db: &Db,
-) -> Result<UpdateOutcome> {
+/// Shared post-mutation path: the checks and fills every mutation takes. The
+/// save ([`Db::save_edits`]) then re-interpolates `field_structure` and
+/// `id_structure`, and a changed slug rewrites the row in place, its hid kept,
+/// as original datum's `updateDoc.ts` does.
+fn settle_edit(existing: Entry, mut updated: Entry, db: &Db) -> Result<Edit> {
     if datum_core::entry::gains_at_key(&existing, &updated) {
         anyhow::bail!(datum_core::entry::AT_RESERVED);
     }
@@ -680,22 +637,10 @@ fn persist_with_auto_reinterp(
         )
     };
     if columns(&existing) == columns(&updated) {
-        return Ok(UpdateOutcome {
-            before: existing.clone(),
-            entry: existing,
-            old_slug: None,
-            changed: false,
-        });
+        return Ok((existing, None));
     }
     crate::commands::helpers::enforce_spec_lists(&updated, db)?;
-    let (entry, old_slug) =
-        db.save_existing_entry_with_auto_reinterp(&existing.slug, updated, slug_delimiter)?;
-    Ok(UpdateOutcome {
-        entry,
-        before: existing,
-        old_slug,
-        changed: true,
-    })
+    Ok((existing, Some(updated)))
 }
 
 fn combine_extra(
@@ -1038,7 +983,6 @@ mod tests {
             comment: Vec::new(),
             comment_remainder: false,
             dry_run: false,
-            all_or_nothing: false,
             output: Default::default(),
         }
     }

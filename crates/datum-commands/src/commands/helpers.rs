@@ -4,7 +4,7 @@
 //! tombstone-aware quickId resolvers and the registry loader without
 //! pulling in the dispatch shell.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use datum_core::visible::visible;
 use datum_core::{
     db::Db,
@@ -407,7 +407,7 @@ pub(crate) fn id_list<'a>(db: &Db, list: &'a str) -> Vec<&'a str> {
 /// one entry at a time (`history`, `why`, `revert`). A single id is
 /// passed through untouched, so its error reads as it always has. In a list
 /// a failing id does not stop the rest: it is named on stderr and the
-/// command exits non-zero, `delete`'s precedent for a partly-bad list. The
+/// command exits non-zero. The
 /// closing error names each failed id WITH its reason (da-b45wn), since a
 /// reader that keeps only the last line — datum.day's bar — sees nothing else.
 /// The list is read by [`id_list`], like `delete`/`update`.
@@ -470,6 +470,35 @@ pub(crate) enum FieldName {
     /// `retime`, da-sr76g), the rule `edit` and `history` take through
     /// [`resolve_prefix_or_tombstone`].
     Newest,
+}
+
+/// A write over several entries is whole or nothing (da_hs79znw9): refuse it,
+/// saying each of `errors`, an id and why, in order: the last is the command's
+/// own error. A lone id's reads as it is.
+pub(crate) fn refuse_unresolved(
+    entries: &[Entry],
+    mut errors: Vec<(String, anyhow::Error)>,
+) -> Result<()> {
+    let several = entries.len() + errors.len() > 1;
+    let Some((token, err)) = errors.pop() else {
+        anyhow::ensure!(!entries.is_empty(), "no entries specified");
+        return Ok(());
+    };
+    for (token, err) in errors {
+        eprintln!("{token}: {err}");
+    }
+    match several {
+        true => unchanged(true, Err(anyhow::anyhow!("{token}: {err}"))),
+        false => Err(err),
+    }
+}
+
+/// The refusal of a write over `several` entries says that none was changed.
+pub(crate) fn unchanged<T>(several: bool, result: Result<T>) -> Result<T> {
+    match several {
+        true => result.context("nothing was changed"),
+        false => result,
+    }
 }
 
 /// Split a comma-separated id argument ([`id_list`]), resolve each token, and return a

@@ -2,6 +2,8 @@
 //! them. All mutators record a history row inside the same transaction so
 //! the audit trail is atomic with the entries change.
 
+use std::collections::BTreeSet;
+
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::entry::Entry;
@@ -77,32 +79,48 @@ impl Db {
         self.soft_delete_entry_as(slug_or_hid, ChangeKind::UserEdit)
     }
 
-    /// [`Db::soft_delete_entry`] that also appends `comment` to the row's
-    /// `data.comment` array in the same transaction (da-ult68, `delete -c`).
-    /// Returns the tombstoned row.
-    pub fn soft_delete_entry_with_comment(
-        &self,
-        slug_or_hid: &str,
-        comment: Option<&str>,
-    ) -> Result<Entry> {
-        self.soft_delete(slug_or_hid, ChangeKind::UserEdit, comment)
-    }
-
     /// [`Db::soft_delete_entry`] with the history row's `change_kind` chosen by
     /// the caller. `undo` of a just-created entry is a delete, and it tags the
     /// row [`ChangeKind::Undo`] so `redo` can see that the newest step was an
     /// undo and step forward again (da-s6no).
     pub fn soft_delete_entry_as(&self, slug_or_hid: &str, kind: ChangeKind) -> Result<()> {
-        self.soft_delete(slug_or_hid, kind, None).map(|_| ())
+        self.soft_delete_entries(&[slug_or_hid], kind, None, false)
+            .map(drop)
     }
 
-    fn soft_delete(
+    /// Soft-delete every one of `ids` (slugs or hids) or, on the first
+    /// failure, none, which names its entry where there are several. `comment`
+    /// is appended to each row's `data.comment` (da-ult68, `delete -c`), and
+    /// `drop_specs` takes the bare spec of each field left with no live entry
+    /// along (da-elv6d). Returns the tombstoned rows, the specs last.
+    pub fn soft_delete_entries(
         &self,
-        slug_or_hid: &str,
+        ids: &[&str],
         kind: ChangeKind,
         comment: Option<&str>,
-    ) -> Result<Entry> {
-        self.write_with(|tx| soft_delete_in_tx(tx, slug_or_hid, kind, comment))
+        drop_specs: bool,
+    ) -> Result<Vec<Entry>> {
+        self.write_with(|tx| {
+            let mut dead = Vec::with_capacity(ids.len());
+            for id in ids {
+                dead.push(soft_delete_in_tx(tx, id, kind, comment).map_err(|e| {
+                    if ids.len() == 1 {
+                        return e;
+                    }
+                    let name = fetch_entry_any(tx, id).map_or(id.to_string(), |e| e.slug.0);
+                    DatumError::Other(format!("{name}: {e}"))
+                })?);
+            }
+            if drop_specs {
+                let fields: BTreeSet<String> = dead.iter().map(|e| e.field.clone()).collect();
+                for field in fields {
+                    if let Some(spec) = self.orphaned_bare_spec(&field)? {
+                        dead.push(soft_delete_in_tx(tx, &spec.hid, kind, None)?);
+                    }
+                }
+            }
+            Ok(dead)
+        })
     }
 
     /// Revert an entry to the state it held at a prior version, resolving

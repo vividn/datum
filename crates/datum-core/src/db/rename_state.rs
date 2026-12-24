@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 
 use crate::entry::Entry;
 use crate::error::{DatumError, Result};
-use crate::field_spec::Alias;
+use crate::field_spec::{Alias, DEFAULT_ID_DELIMITER};
 use crate::history::ChangeKind;
 
 use super::rename::names_field;
@@ -147,6 +147,7 @@ impl Db {
         let (_, renamed) = self.save_edits_around(
             !dry_run,
             compute,
+            DEFAULT_ID_DELIMITER,
             ChangeKind::UserEdit,
             |_, _| Ok(()),
             |_, _| Ok(()),

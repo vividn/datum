@@ -419,6 +419,52 @@ fn retime_comma_with_missing_token_errors() {
     );
 }
 
+/// da_hs79znw9: two entries of one field to one time collide, so neither
+/// moves and the refusal names both slugs; of two fields, both move.
+#[test]
+fn retime_of_two_entries_to_one_time_moves_both_or_neither() {
+    let db = fresh_db();
+    let at = ["2026-10-05T07:15:00Z", "2026-10-05T08:15:00Z"];
+    let a = point_in(&db, "coffee", at[0], "Europe/Berlin");
+    let b = point_in(&db, "coffee", at[1], "Europe/Berlin");
+    let tea = point_in(&db, "tea", at[1], "Europe/Berlin");
+    let slug = db.get_entry(&b).unwrap().slug;
+
+    for how in [&["0955"][..], &["-t", "2026-10-05T09:55:00+02:00"]] {
+        let ids = format!("{a},{b}");
+        let line = [&["retime", &ids][..], how].concat();
+        let err = run_cli(&line, &db).unwrap_err();
+        let msg = format!("{err:#}");
+        for says in ["nothing was changed", slug.as_str(), "already taken"] {
+            assert!(msg.contains(says), "{line:?}: {msg}");
+        }
+        assert_eq!(datum_cli::exit_code(Err(err)), datum_cli::EXIT_DUPLICATE);
+        assert_eq!(time_of(&db, &a).utc(), utc(at[0]), "{line:?}");
+        assert_eq!(time_of(&db, &b).utc(), utc(at[1]), "{line:?}");
+    }
+
+    run_cli(&["retime", &format!("{a},{tea}"), "0955"], &db).unwrap();
+    for hid in [&a, &tea] {
+        assert_eq!(time_of(&db, hid).utc(), utc("2026-10-05T07:55:00Z"));
+    }
+}
+
+/// da_hs79znw9: an id with no time in it is not said to be rekeyed when the
+/// time it moves to is taken.
+#[test]
+fn retime_onto_a_taken_time_names_the_holder() {
+    let db = fresh_db();
+    let held = point_in(&db, "coffee", "2026-10-05T07:15:00Z", "UTC");
+    run_cli(&["update", &held, "--id", "first"], &db).unwrap();
+    let moved = point_in(&db, "coffee", "2026-10-05T08:15:00Z", "UTC");
+    run_cli(&["update", &moved, "--id", "second"], &db).unwrap();
+
+    let err = run_cli(&["retime", &moved, "0715"], &db).unwrap_err();
+    let msg = format!("{err:#}");
+    let says = "Cannot save coffee:second: time already taken by coffee:first";
+    assert!(msg.contains(says), "{msg}");
+}
+
 /// da-bgq2: a retime that moved nothing is an error, not a success with a
 /// `Retimed 0` line. The bulk-filter path is the way to get here — a
 /// field with no live timed rows selects nothing at all.

@@ -43,11 +43,11 @@ impl Db {
     /// ([`Entry::zone_stated`]) in the same save, so in the same op.
     pub fn set_start_time(
         &self,
-        filter: &RetimeFilter,
+        filters: &[RetimeFilter],
         zone_stated: bool,
         mut new_start: impl FnMut(&crate::time::DatumTime) -> Result<crate::time::DatumTime>,
     ) -> Result<Vec<Retimed>> {
-        self.retime_with(filter, |e| {
+        self.retime_with(filters, |e| {
             if let Some(t) = e.at.as_mut() {
                 *t = new_start(t)?;
             }
@@ -62,8 +62,12 @@ impl Db {
     /// The rows [`Self::set_start_time`] would move, read outside its
     /// transaction: retime asks about a time they make ambiguous before it
     /// writes (da-z3fzv).
-    pub fn retime_targets(&self, filter: &RetimeFilter) -> Result<Vec<Entry>> {
-        select_retime_targets(self, filter)
+    pub fn retime_targets(&self, filters: &[RetimeFilter]) -> Result<Vec<Entry>> {
+        let mut rows = Vec::new();
+        for filter in filters {
+            rows.extend(select_retime_targets(self, filter)?);
+        }
+        Ok(rows)
     }
 
     /// Shift matching rows' `at` by `offset`. Atomic over the
@@ -71,10 +75,10 @@ impl Db {
     /// move past the calendar refuses it ([`Entry::shifted_at`]).
     pub fn update_times(
         &self,
-        filter: &RetimeFilter,
+        filters: &[RetimeFilter],
         offset: SignedDuration,
     ) -> Result<Vec<Retimed>> {
-        self.retime_with(filter, |e| {
+        self.retime_with(filters, |e| {
             // The zone's offset there, so a cross-DST shift renders the
             // intended wall clock. Propagates on unknown-tz.
             e.at = e.shifted_at(offset)?;
@@ -88,8 +92,8 @@ impl Db {
     /// following state, which only a time can place, go. The default `%at%` id becomes
     /// `%create_time%`, so the slug is `field:<create_time>c` as a timeless
     /// insert's is. Atomic over the batch, same as [`Self::set_start_time`].
-    pub fn clear_at(&self, filter: &RetimeFilter) -> Result<Vec<Retimed>> {
-        self.retime_with(filter, |e| {
+    pub fn clear_at(&self, filters: &[RetimeFilter]) -> Result<Vec<Retimed>> {
+        self.retime_with(filters, |e| {
             e.at = None;
             e.following_state = None;
             e.dur = (e.state.is_some() || e.dur.is_some()).then(crate::dur::Dur::moment);
@@ -100,26 +104,27 @@ impl Db {
         })
     }
 
-    /// Apply `change` to every row the filter selects, in one transaction
+    /// Apply `change` to every row the filters select, in one transaction
     /// (da-sunq: a mid-batch failure — rekey collision, disk error — rolls
     /// back every row already changed, so a partial retime is never
     /// visible), through [`Db::save_edits`].
     fn retime_with(
         &self,
-        filter: &RetimeFilter,
+        filters: &[RetimeFilter],
         mut change: impl FnMut(&mut Entry) -> Result<()>,
     ) -> Result<Vec<Retimed>> {
         let (saved, befores) = self.save_edits(
             |_| {
                 let (mut rows, mut befores) = (Vec::new(), Vec::new());
-                for mut e in select_retime_targets(self, filter)? {
+                for mut e in self.retime_targets(filters)? {
                     befores.push(e.clone());
                     let old_slug = e.slug.clone();
                     change(&mut e)?;
                     rows.push((old_slug, e));
                 }
-                Ok((rows, befores))
+                Ok::<_, DatumError>((rows, befores))
             },
+            DEFAULT_ID_DELIMITER,
             crate::history::ChangeKind::Retime,
         )?;
         Ok(saved
@@ -135,24 +140,27 @@ impl Db {
     /// [`Db::save_existing_entry_with_auto_reinterp_kind_in_tx`], so a
     /// templated slug is re-derived. Returns the saved rows and what else
     /// `compute` gave.
-    pub(super) fn save_edits<P>(
+    pub fn save_edits<P, E: From<DatumError>>(
         &self,
-        compute: impl FnMut(&super::View) -> Result<(Vec<(Slug, Entry)>, P)>,
+        compute: impl FnMut(&super::View) -> std::result::Result<(Vec<(Slug, Entry)>, P), E>,
+        slug_delimiter: &str,
         kind: crate::history::ChangeKind,
-    ) -> Result<(Vec<Entry>, P)> {
-        self.save_edits_around(true, compute, kind, |_, _| Ok(()), |_, _| Ok(()))
+    ) -> std::result::Result<(Vec<Entry>, P), E> {
+        let none = |_: &_, _: &_| Ok(());
+        self.save_edits_around(true, compute, slug_delimiter, kind, none, none)
     }
 
     /// [`Db::save_edits`] rolled back unless `commit`, with `before` and
     /// `after` run around the saves, in their transaction.
-    pub(super) fn save_edits_around<P>(
+    pub(super) fn save_edits_around<P, E: From<DatumError>>(
         &self,
         commit: bool,
-        compute: impl FnMut(&super::View) -> Result<(Vec<(Slug, Entry)>, P)>,
+        compute: impl FnMut(&super::View) -> std::result::Result<(Vec<(Slug, Entry)>, P), E>,
+        slug_delimiter: &str,
         kind: crate::history::ChangeKind,
         before: impl FnOnce(&rusqlite::Connection, &P) -> Result<()>,
         after: impl FnOnce(&rusqlite::Connection, &P) -> Result<()>,
-    ) -> Result<(Vec<Entry>, P)> {
+    ) -> std::result::Result<(Vec<Entry>, P), E> {
         self.write_or_rehearse_with(commit, compute, |tx, (rows, more)| {
             before(tx, &more)?;
             let mut saved = Vec::with_capacity(rows.len());
@@ -160,7 +168,7 @@ impl Db {
                 let (e, _) = self.save_existing_entry_with_auto_reinterp_kind_in_tx(
                     &slug,
                     e,
-                    DEFAULT_ID_DELIMITER,
+                    slug_delimiter,
                     kind,
                 )?;
                 saved.push(e);
@@ -260,7 +268,7 @@ mod tests {
             slug_or_hid: Some(stamped_slug.as_str()),
             ..Default::default()
         };
-        db.update_times(&filter, SignedDuration::from_mins(30))
+        db.update_times(&[filter], SignedDuration::from_mins(30))
             .unwrap();
 
         let by_hid = db.get_entry(&hid).unwrap();
@@ -303,7 +311,7 @@ mod tests {
             unit: crate::time::UncertaintyUnit::Minute,
         }
         .to_iso();
-        db.set_start_time(&filter, false, |_| Ok(new_start.clone()))
+        db.set_start_time(&[filter], false, |_| Ok(new_start.clone()))
             .unwrap();
 
         let by_hid = db.get_entry(&hid).unwrap();
@@ -365,7 +373,7 @@ mod tests {
             slug_or_hid: Some(loser.hid.as_str()),
             ..Default::default()
         };
-        db.update_times(&filter, SignedDuration::from_mins(30))
+        db.update_times(&[filter], SignedDuration::from_mins(30))
             .unwrap();
 
         let after = fetch_entry_any(db.conn(), loser.hid.as_str()).unwrap();
@@ -411,7 +419,7 @@ mod tests {
             slug_or_hid: Some(winner.hid.as_str()),
             ..Default::default()
         };
-        db.update_times(&filter, SignedDuration::from_mins(30))
+        db.update_times(&[filter], SignedDuration::from_mins(30))
             .unwrap();
 
         let after = fetch_entry_any(db.conn(), loser.hid.as_str()).unwrap();
@@ -448,7 +456,7 @@ mod tests {
             ..Default::default()
         };
         let moved = db
-            .update_times(&filter, SignedDuration::from_hours(1))
+            .update_times(std::slice::from_ref(&filter), SignedDuration::from_hours(1))
             .unwrap();
         assert_eq!(moved.len(), 1);
         assert_eq!(moved[0].entry.hid, e.hid);
@@ -463,7 +471,7 @@ mod tests {
 
         let target = seed_dt("2024-02-01T07:00:00Z");
         let moved = db
-            .set_start_time(&filter, false, |_| Ok(target.clone()))
+            .set_start_time(&[filter], false, |_| Ok(target.clone()))
             .unwrap();
         assert_eq!(moved.len(), 1);
         assert_eq!(
@@ -517,7 +525,7 @@ mod tests {
             ..Default::default()
         };
         let new_start = seed_dt("2026-05-01T10:00:00Z");
-        let err = db.set_start_time(&filter, false, |_| Ok(new_start.clone()));
+        let err = db.set_start_time(&[filter], false, |_| Ok(new_start.clone()));
         assert!(err.is_err(), "second row must collide on (field, at)");
 
         // Neither row may carry the new time — including the one that
@@ -548,7 +556,7 @@ mod tests {
         };
         let new_start = seed_dt("2026-05-01T10:00:00Z");
         let moved = db
-            .set_start_time(&filter, false, |_| Ok(new_start.clone()))
+            .set_start_time(&[filter], false, |_| Ok(new_start.clone()))
             .unwrap();
         assert_eq!(moved.len(), 2);
 
@@ -594,7 +602,7 @@ mod tests {
         };
         let new_start = seed_dt("2026-05-01T10:00:00Z");
         let moved = db
-            .set_start_time(&filter, false, |_| Ok(new_start.clone()))
+            .set_start_time(&[filter], false, |_| Ok(new_start.clone()))
             .unwrap();
         assert_eq!(moved.len(), 1, "only the timed row is a retime target");
 
@@ -627,7 +635,7 @@ mod tests {
             slug_or_hid: Some(&e.hid.0),
             ..Default::default()
         };
-        let moved = db.clear_at(&filter).unwrap();
+        let moved = db.clear_at(&[filter]).unwrap();
         assert_eq!(moved.len(), 1);
         assert_eq!(
             moved[0].before.at.as_ref().unwrap().timestamp(),
@@ -671,7 +679,7 @@ mod tests {
             slug_or_hid: Some(&hid),
             ..Default::default()
         };
-        db.update_times(&filter, SignedDuration::from_mins(30))
+        db.update_times(&[filter], SignedDuration::from_mins(30))
             .unwrap();
 
         let after = db.get_entry(slug.as_str()).unwrap();
@@ -703,7 +711,7 @@ mod tests {
             slug_or_hid: Some(&hid),
             ..Default::default()
         };
-        db.update_times(&filter, SignedDuration::from_hours(2))
+        db.update_times(&[filter], SignedDuration::from_hours(2))
             .unwrap();
 
         let after = db.get_entry(&hid).unwrap();

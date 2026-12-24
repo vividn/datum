@@ -934,7 +934,7 @@ OPTIONS:
   -k, --key <KV>           Extra key=value (repeatable)
   -c, --comment <T>        Append a comment to data.comment (repeatable)
       --dry-run            Show what would change
-      --all-or-nothing     Change nothing if any batched id fails
+      --all-or-nothing     The default: one failed id changes nothing
 
 OUTPUT:
       --show <MODE>        default|none|minimal|standard|format|all|json

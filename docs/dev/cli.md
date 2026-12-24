@@ -144,6 +144,13 @@ different key on each field, or to none on a moment, is refused naming them. In
 an array, a `stop` with no duration of a field not running is a failure, though
 alone it writes. `-u` is refused; `note`, `add` and `setup` take one field.
 
+## A write over several entries is whole or nothing
+`retime`, `update`, `merge`, `rekey`, `comment` and `delete` over a comma list, a
+wildcard or a filter change every entry or none (da_hs79znw9): one transaction,
+rolled back on the first refusal, which names the entry and says «nothing was
+changed». An id that names nothing refuses the rest too, under `--dry-run` as
+well. `--all-or-nothing` asked for this once; it is accepted and changes nothing.
+
 ## `undo` and `revert`
 `undo` is the whole last command, always, and `redo` puts it back: an editor's
 stack, neither taking a name (da-k5vg1, `commands/undo.rs`, vividn, 2026-11-01). The
