@@ -724,8 +724,9 @@ fn where_names_slug(content: &str, at: usize, from: usize) -> bool {
 ///
 /// Fails if the pin is unreadable, if Dockerfiles exist but none names a
 /// `rust:` base (a gate that finds nothing must not pass), or if any tag
-/// disagrees. With no Dockerfile at all the pin is the only copy, so there
-/// is nothing to drift (the last one went with the relay, da-i7hig).
+/// disagrees. A Dockerfile that never says Rust or cargo builds none, so it is
+/// not counted (`infra/pkarr-relay`'s). With no other the pin is the only copy,
+/// so there is nothing to drift (the last one went with the relay, da-i7hig).
 fn check_toolchain_pin() -> Result<()> {
     let root = workspace_root()?;
     let pin_path = root.join("rust-toolchain.toml");
@@ -738,6 +739,7 @@ fn check_toolchain_pin() -> Result<()> {
         p.file_name()
             .and_then(|s| s.to_str())
             .is_some_and(|n| n.starts_with("Dockerfile"))
+            && !fs::read_to_string(p).is_ok_and(|s| !builds_rust(&s))
     })?;
     if dockerfiles.is_empty() {
         return Ok(());
@@ -778,6 +780,12 @@ fn check_toolchain_pin() -> Result<()> {
         mismatches.len(),
         mismatches.join("\n")
     )
+}
+
+/// Whether a Dockerfile says Rust or cargo anywhere, comments included.
+fn builds_rust(dockerfile: &str) -> bool {
+    let d = dockerfile.to_ascii_lowercase();
+    d.contains("rust") || d.contains("cargo")
 }
 
 /// The `channel` value from a rust-toolchain.toml's `[toolchain]` table.
@@ -1042,6 +1050,14 @@ mod tests {
             toolchain_channel("[toolchain]\nprofile = \"default\"\n"),
             None
         );
+    }
+
+    #[test]
+    fn only_a_dockerfile_that_never_says_rust_builds_none() {
+        assert!(!builds_rust("FROM alpine:3.22\nRUN apk add jq\n"));
+        // No tag to read here, so the gate must still count it, and fail.
+        assert!(builds_rust("FROM builder\nRUN rustup show\n"));
+        assert!(builds_rust("FROM builder\nRUN Cargo build\n"));
     }
 
     #[test]

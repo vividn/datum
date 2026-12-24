@@ -73,6 +73,32 @@ async function settled(app) {
 	throw new Error(`never settled; last saw: ${last}`);
 }
 
+describe('a relay with a token, as relay.datum.day is', () => {
+	for (const [name, brings] of [
+		['carries a sync between copies whose relay URL brings it', true],
+		['refuses copies whose URL does not', false]
+	])
+		test(name, async () => {
+			const ours = await startRelay(undefined, 'letmein');
+			const at = brings ? ours : { url: ours.url.split('?')[0] };
+			const native = await nativeCopy(at);
+			try {
+				assert.equal((await native.run(['occur', 'tea', '-t', '0800'])).code, 0);
+				await withWallClock(
+					async (app) => {
+						// Refused, it still joins, and waits for the other to come online.
+						await pairWith(app, native);
+						assert.equal(await countOf(app, 'tea'), brings ? 1 : 0);
+					},
+					{ prepare: relayed(at) }
+				);
+			} finally {
+				await native.close();
+				await ours.stop();
+			}
+		});
+});
+
 describe('datum.day and a native copy', () => {
 	test('pair through the relay and converge', async () => {
 		const native = await nativeCopy(relay);

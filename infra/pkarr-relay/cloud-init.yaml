@@ -1,0 +1,362 @@
+#cloud-config
+# The host of pkarr.datum.day and relay.datum.day (README.md), as an OpenTofu template: tofu/relay.tf fills it in, so a
+# literal dollar-brace is doubled. A change here rebuilds the instance; the records are on their own volume.
+# iroh-dns-server (n0's pkarr relay) and iroh-relay listen on 127.0.0.1 only; Caddy terminates TLS for both.
+
+package_update: true
+package_upgrade: true
+packages:
+  - caddy
+  - nftables
+  - unattended-upgrades
+  - ca-certificates
+  - curl
+
+ssh_pwauth: false
+disable_root: true
+users:
+  - name: ops
+    groups: [sudo]
+    shell: /bin/bash
+    lock_passwd: true
+    # NOPASSWD only until the first login: README.md sets a password and drops it.
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    ssh_authorized_keys:
+      - "${ssh_key}"
+
+write_files:
+  # SSH: keys only, no root, one user.
+  - path: /etc/ssh/sshd_config.d/10-pkarr.conf
+    permissions: "0644"
+    content: |
+      PermitRootLogin no
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PubkeyAuthentication yes
+      AllowUsers ops
+      MaxAuthTries 3
+      LoginGraceTime 20
+      X11Forwarding no
+      AllowAgentForwarding no
+      AllowTcpForwarding no
+
+  # Firewall: SSH from ssh_from alone, HTTP (ACME and the redirect) and HTTPS in; everything else dropped.
+  - path: /etc/nftables.conf
+    permissions: "0644"
+    content: |
+      #!/usr/sbin/nft -f
+      flush ruleset
+      table inet filter {
+        chain input {
+          type filter hook input priority 0; policy drop;
+          iif "lo" accept
+          ct state established,related accept
+          ct state invalid drop
+          ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded } limit rate 10/second accept
+          ip6 nexthdr icmpv6 icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
+          %{~ for from in ssh_from ~}
+
+          ${strcontains(from, ":") ? "ip6" : "ip"} saddr ${from} tcp dport 22 accept
+          %{~ endfor ~}
+
+          tcp dport { 80, 443 } accept
+          udp dport 443 accept
+        }
+        chain forward {
+          type filter hook forward priority 0; policy drop;
+        }
+        chain output {
+          type filter hook output priority 0; policy accept;
+        }
+      }
+
+  # The relay's config. The DNS listener always runs in iroh-dns-server, so it is bound to 127.0.0.1; metrics are
+  # off (left unset, they bind a default address). Retention: a year, not forever, for GDPR.
+  # The other three zone_store fields are the crate's own defaults, spelled out because the section needs all four.
+  - path: /etc/iroh-dns/config.toml
+    permissions: "0644"
+    content: |
+      pkarr_put_rate_limit = "smart"
+      data_dir = "/var/lib/iroh-dns"
+
+      [http]
+      port = 8080
+      bind_addr = "127.0.0.1"
+
+      [dns]
+      port = 5300
+      bind_addr = "127.0.0.1"
+      origins = ["pkarr.datum.day.", "."]
+      default_soa = "pkarr.datum.day. hostmaster.datum.day. 0 10800 3600 604800 3600"
+      default_ttl = 300
+
+      [metrics]
+      disabled = true
+
+      [mainline]
+      enabled = false
+
+      [zone_store]
+      max_batch_size = 65536
+      max_batch_time = "1s"
+      eviction = "365days"
+      eviction_interval = "1h"
+
+  - path: /etc/systemd/system/iroh-dns-server.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=iroh-dns-server, datum's pkarr relay
+      Wants=network-online.target
+      After=network-online.target
+      RequiresMountsFor=/var/lib/iroh-dns
+
+      [Service]
+      User=iroh-dns
+      Group=iroh-dns
+      ExecStart=/usr/local/bin/iroh-dns-server --config /etc/iroh-dns/config.toml
+      Environment=RUST_LOG=warn
+      Restart=on-failure
+      RestartSec=5
+      ReadWritePaths=/var/lib/iroh-dns
+      # With mainline off it opens no connection of its own: a compromised relay can't either.
+      IPAddressDeny=any
+      IPAddressAllow=localhost
+      UMask=0077
+      LimitNOFILE=65536
+      NoNewPrivileges=yes
+      ProtectSystem=strict
+      ProtectHome=yes
+      PrivateTmp=yes
+      PrivateDevices=yes
+      ProtectKernelTunables=yes
+      ProtectKernelModules=yes
+      ProtectKernelLogs=yes
+      ProtectControlGroups=yes
+      ProtectClock=yes
+      ProtectHostname=yes
+      ProtectProc=invisible
+      ProcSubset=pid
+      RestrictNamespaces=yes
+      RestrictRealtime=yes
+      RestrictSUIDSGID=yes
+      LockPersonality=yes
+      MemoryDenyWriteExecute=yes
+      RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+      CapabilityBoundingSet=
+      AmbientCapabilities=
+      SystemCallArchitectures=native
+      SystemCallFilter=@system-service
+      SystemCallFilter=~@privileged @resources
+
+      [Install]
+      WantedBy=multi-user.target
+
+  # iroh's own relay, which forwards what it cannot read. No [limits]: that is the point of having our own. No QUIC
+  # address discovery, which needs the certificate Caddy holds.
+  - path: /etc/iroh-relay/relay.toml
+    permissions: "0600"
+    content: |
+      http_bind_addr = "127.0.0.1:3340"
+      enable_metrics = false
+      access.shared_token = ["${relay_token}"]
+
+  - path: /etc/systemd/system/iroh-relay.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=iroh-relay, datum's sync relay
+      Wants=network-online.target
+      After=network-online.target
+
+      [Service]
+      DynamicUser=yes
+      LoadCredential=relay.toml:/etc/iroh-relay/relay.toml
+      ExecStart=/usr/local/bin/iroh-relay --config-path %d/relay.toml
+      Environment=RUST_LOG=warn
+      # It shuts down cleanly on SIGINT alone.
+      KillSignal=SIGINT
+      Restart=on-failure
+      RestartSec=5
+      # Only Caddy speaks to it.
+      IPAddressDeny=any
+      IPAddressAllow=localhost
+      LimitNOFILE=65536
+      NoNewPrivileges=yes
+      ProtectSystem=strict
+      ProtectHome=yes
+      PrivateTmp=yes
+      PrivateDevices=yes
+      ProtectKernelTunables=yes
+      ProtectKernelModules=yes
+      ProtectKernelLogs=yes
+      ProtectControlGroups=yes
+      ProtectClock=yes
+      ProtectHostname=yes
+      ProtectProc=invisible
+      ProcSubset=pid
+      RestrictNamespaces=yes
+      RestrictRealtime=yes
+      RestrictSUIDSGID=yes
+      LockPersonality=yes
+      MemoryDenyWriteExecute=yes
+      RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+      CapabilityBoundingSet=
+      AmbientCapabilities=
+      SystemCallArchitectures=native
+      SystemCallFilter=@system-service
+      SystemCallFilter=~@privileged @resources
+
+      [Install]
+      WantedBy=multi-user.target
+
+  # Of the pkarr relay only its path and a health check are public. The server sends its own CORS headers (any origin),
+  # which datum.day needs. No access log: a request's IP isn't kept. The admin API is off, and there's no ACME email.
+  # Caddy sets X-Forwarded-For itself and drops the other headers a client could send as its IP, which the pkarr
+  # relay's rate limiter reads.
+  - path: /etc/caddy/Caddyfile
+    permissions: "0644"
+    content: |
+      {
+      	admin off
+      }
+
+      (headers) {
+      	header {
+      		Strict-Transport-Security "max-age=31536000"
+      		X-Content-Type-Options "nosniff"
+      		-Server
+      	}
+      }
+
+      pkarr.datum.day {
+      	@pkarr path /pkarr/*
+      	handle @pkarr {
+      		request_body {
+      			max_size 4KB
+      		}
+      		reverse_proxy 127.0.0.1:8080 {
+      			header_up -Forwarded
+      			header_up -X-Real-IP
+      		}
+      	}
+      	handle /healthz {
+      		reverse_proxy 127.0.0.1:8080 {
+      			header_up -Forwarded
+      			header_up -X-Real-IP
+      		}
+      	}
+      	handle {
+      		respond 404
+      	}
+      	import headers
+      }
+
+      relay.datum.day {
+      	reverse_proxy 127.0.0.1:3340
+      	import headers
+      }
+
+  # Security updates by themselves, with a reboot at night when one needs it.
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    permissions: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+  - path: /etc/apt/apt.conf.d/52unattended-upgrades-pkarr
+    permissions: "0644"
+    content: |
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "04:30";
+
+  # Logs kept two weeks at most.
+  - path: /etc/systemd/journald.conf.d/10-retention.conf
+    permissions: "0644"
+    content: |
+      [Journal]
+      MaxRetentionSec=14day
+      SystemMaxUse=500M
+
+  - path: /etc/sysctl.d/90-pkarr-hardening.conf
+    permissions: "0644"
+    content: |
+      net.ipv4.conf.all.rp_filter = 1
+      net.ipv4.conf.default.rp_filter = 1
+      net.ipv4.tcp_syncookies = 1
+      net.ipv4.conf.all.accept_redirects = 0
+      net.ipv4.conf.default.accept_redirects = 0
+      net.ipv6.conf.all.accept_redirects = 0
+      net.ipv6.conf.default.accept_redirects = 0
+      net.ipv4.conf.all.send_redirects = 0
+      net.ipv4.conf.all.accept_source_route = 0
+      net.ipv6.conf.all.accept_source_route = 0
+      kernel.kptr_restrict = 2
+      kernel.dmesg_restrict = 1
+
+  - path: /usr/local/sbin/pkarr-setup.sh
+    permissions: "0750"
+    content: |
+      #!/bin/bash
+      # Runs once, from cloud-init: the relays' binaries, the records' volume, and the services.
+      # -x traces each command into cloud-init-output.log: keep the token out of this script.
+      set -euxo pipefail
+
+      DATA=/var/lib/iroh-dns
+
+      id iroh-dns >/dev/null 2>&1 || useradd --system --home-dir "$DATA" --no-create-home --shell /usr/sbin/nologin iroh-dns
+      mkdir -p "$DATA"
+
+      # The records' volume: the disk labelled pkarr-data, else a blank one (all zeros, so a failed probe never
+      # formats the records), which is formatted and labelled. With neither, stop: a relay on the boot disk would serve
+      # no records, and lose new ones at the next rebuild.
+      root_disk=$(lsblk -no PKNAME "$(findmnt -no SOURCE /)" | head -n1)
+      vol=""
+      blank=""
+      while read -r name type; do
+        [ "$type" = "disk" ] || continue
+        [ "$name" = "$root_disk" ] && continue
+        [ -n "$(lsblk -no NAME "/dev/$name" | tail -n +2)" ] && continue
+        label=$(blkid -o value -s LABEL "/dev/$name" || true)
+        if [ "$label" = "pkarr-data" ]; then vol="/dev/$name"; break; fi
+        if [ -z "$blank" ] && cmp -s -n 1048576 "/dev/$name" /dev/zero; then blank="/dev/$name"; fi
+      done < <(lsblk -dno NAME,TYPE)
+      if [ -z "$vol" ] && [ -n "$blank" ]; then
+        mkfs.ext4 -q -L pkarr-data "$blank"
+        vol="$blank"
+      fi
+      if [ -z "$vol" ]; then
+        echo "pkarr-setup: no volume labelled pkarr-data and no blank one; nothing was started" >&2
+        exit 1
+      fi
+      grep -q 'LABEL=pkarr-data' /etc/fstab || echo 'LABEL=pkarr-data /var/lib/iroh-dns ext4 defaults,noatime,nofail 0 2' >> /etc/fstab
+      systemctl daemon-reload
+      mountpoint -q "$DATA" || mount "$DATA"
+      # -R: a rebuilt instance may give iroh-dns another uid than the records' files have.
+      chown -R iroh-dns:iroh-dns "$DATA"
+      chmod 0700 "$DATA"
+
+      tmp=$(mktemp -d)
+      trap 'rm -rf "$tmp"' EXIT
+      fetch() { # <binary> <iroh version> <sha256>
+        local asset="$1-v$2-x86_64-unknown-linux-musl.tar.gz"
+        curl -fsSL --retry 5 --proto '=https' --tlsv1.2 -o "$tmp/$asset" "https://github.com/n0-computer/iroh/releases/download/v$2/$asset"
+        echo "$3  $tmp/$asset" | sha256sum -c -
+        tar -xzf "$tmp/$asset" -C "$tmp" "./$1"
+        install -m 0755 -o root -g root "$tmp/$1" "/usr/local/bin/$1"
+      }
+      fetch iroh-dns-server 1.5.0 e49b72cfa4dbb30d25b40211db4d4b2ffc081797687fe4fcd51be11fba578a97
+      # The release web/tests/support/sync.mjs pins: change both.
+      fetch iroh-relay 1.3.0 677f4c62342a6ba8044459b5fd4302f2b1dcb8402542072e3a4ade5039bc0b9e
+
+      sysctl --system >/dev/null
+      systemctl restart systemd-journald
+      systemctl enable --now nftables
+      systemctl restart ssh
+      systemctl daemon-reload
+      systemctl enable --now iroh-dns-server iroh-relay
+      systemctl enable --now unattended-upgrades
+      systemctl restart caddy
+      echo "pkarr-setup: done"
+
+runcmd:
+  - [/usr/local/sbin/pkarr-setup.sh]

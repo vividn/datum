@@ -84,15 +84,18 @@ export function freePort() {
 	});
 }
 
-/** A relay of this file's own: `{ url, pid, stop }`, at `port` when given (a test bringing it up late). */
-export async function startRelay(port) {
+/**
+ * A relay of this file's own: `{ url, pid, stop }`, at `port` when given (a test bringing it up late), taking only
+ * those who bring `token` when given, which its `url` then carries.
+ */
+export async function startRelay(port, token) {
 	const bin = await relayBinary();
 	const dir = await mkdtemp(join(tmpdir(), 'datum-relay-'));
 	port ??= await freePort();
 	const config = join(dir, 'relay.toml');
-	writeFileSync(config, `http_bind_addr = "127.0.0.1:${port}"\nenable_metrics = false\n`);
+	writeFileSync(config, `http_bind_addr = "127.0.0.1:${port}"\nenable_metrics = false\n${token ? `access.shared_token = ["${token}"]\n` : ''}`);
 	const proc = spawn(...tie(bin, ['--dev', '--config-path', config]), { stdio: 'ignore' });
-	const url = `http://127.0.0.1:${port}`;
+	const url = `http://127.0.0.1:${port}${token ? `/?token=${token}` : ''}`;
 	await until(() => fetch(url).then(() => true, () => false), Boolean);
 	return {
 		url,
