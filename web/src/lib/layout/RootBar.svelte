@@ -27,7 +27,9 @@
 	button surrounded in a dotted line, that let's you open any tempoary tab you want». Whatever opens a layout from
 	elsewhere opens it there (`swapIn`, shell.ts), as a pick from its «⋯» does. Its place is as wide with one or with
 	none, vividn, 2026-12-24: «make it so that the other root tab pages don't shift around when a temporary page is
-	loaded or not» (da_q7v3vjf7). This replaced the slot, the last place.
+	loaded or not» (da_q7v3vjf7). This replaced the slot, the last place. In front, a tap on it opens the chooser, and
+	while another tab is dragged the middle is a wider ✕ that closes the one let go on it (da_rdhya8ik), vividn,
+	2026-12-24: «if you hold and drag a non-tempoarary page, the center dotted lines should expand and have an x icon on it».
 
 	Where they are too narrow for words, each is its icon alone («drop to just icons at some point»). It replaced More,
 	the places kept on the bar and the scrolling strip (da_fm0azkyp, da_1519fev6).
@@ -35,7 +37,7 @@
 	It is the pane title bar, formatted as a bar of the page (da-wjob): the ACTIVE tab is the button of
 	the same `PaneMenu` a pane's title opens, from the same builder (`menu.ts`); an inactive tab just
 	switches, and the arrow keys walk them. In normal mode its menu is the tab's own (da-bfqw4, `tabItems`):
-	«Modify layout» and «Choose layout», the chooser for that tab (da_i6mpb36b); the rest is modify mode's toolbar.
+	«Modify layout» and «Choose layout», the chooser for that tab (da_i6mpb36b), the temporary tab's the chooser alone; the rest is modify mode's toolbar.
 
 	MODIFY MODE (da-vvcxc, `mode.ts`) is entered HERE: a long press on the open tab let go where it was,
 	its context menu — a right click, the menu key, Shift+F10 — or its menu's «Modify layout»; a preview is kept first
@@ -454,8 +456,8 @@
 	 * the root `▾` held: `Change Widget`, `Split`, which at the root is a side
 	 * of the whole layout (`addEdge`, da-a642), «Taller than the screen»
 	 * (da-py6pl: the layout may grow past one screen and the page scrolls;
-	 * off fits it back, each pane keeping its share). No `Close tab`: the bar is
-	 * six, and a tab is swapped, never closed (da_i6mpb36b).
+	 * off fits it back, each pane keeping its share). No `Close tab`: a tab is
+	 * swapped (da_i6mpb36b), or dragged onto the middle's ✕ (da_rdhya8ik).
 	 * The ways out are the tab's ↺ and ✓ (da-00c29).
 	 */
 	const arrange = $derived([
@@ -512,7 +514,9 @@
 	const items = $derived(
 		$editing
 			? arrange
-			: tabItems({ modify: enter, choose: chooser($layout.root.active) })
+			: active?.temp
+				? chooser()
+				: tabItems({ modify: enter, choose: chooser($layout.root.active) })
 	);
 
 	/** Another root tab; none in modify mode, whose other tabs are dimmed and still. */
@@ -646,6 +650,9 @@
 	}
 
 	let strip: HTMLElement | null = $state(null);
+	/** A tab that can be closed is up, and whether it is over the middle's ✕ (`bin`), which closes it (da_rdhya8ik). */
+	let carried: boolean | undefined = $state();
+	let bin: HTMLElement | undefined = $state();
 
 	/**
 	 * How long the temporary tab stays once it is left, while a clock-like hand goes once round behind it (da_q7v3vjf7),
@@ -802,6 +809,9 @@
 			size: middle,
 			seat,
 			move: (from, to) => void attempt(() => placeTab(bar[from].tab.id, page * places + to)),
+			carry: (over) => (carried = over),
+			bin: () => bin,
+			close: (from) => close(bar[from].i),
 			hold: (tab) => tab.getAttribute('aria-selected') === 'true' && (enter(), true)
 		}}
 	>
@@ -813,11 +823,12 @@
 				<PaneMenu
 					{items}
 					look="tab"
+					above={tab.temp}
 					onshow={hold}
 					label="menu of the {labelOf(tab)} layout"
 					title="layout menu"
 					aria-label={narrow.current && !wide.current ? wordOf(tab) : undefined}
-					data-help="The layout in front: modify it, or choose another layout for this tab. Long press or right-click it to modify it too. Modifying it is where its panes are split, moved, resized and closed, and where it is saved, renamed, given an icon, moved along the bar, or put back to an earlier version."
+					data-help="The layout in front: modify it, or choose another layout for this tab (the temporary tab in the middle opens the choice at once). Long press or right-click it to modify it too. Modifying it is where its panes are split, moved, resized and closed, and where it is saved, renamed, given an icon, moved along the bar, or put back to an earlier version."
 					role="tab"
 					aria-selected="true"
 					data-layout={tab.layout}
@@ -865,6 +876,12 @@
 		data-help="Shows every layout: settings, docs, backups, the CLI, the day view, your own, or a new blank one. One on the bar already is opened there; any other is a temporary tab here. It closes by itself 20 seconds after you leave it, as a hand sweeps round behind it. To keep it, hold it until it pops out and drop it where you want it among the tabs."
 		><span>⋯</span></PaneMenu
 	>
+	{/if}
+	<!-- Never the last tab's, nor in modify mode, whose tree is Save's to write. -->
+	{#if carried !== undefined && !$editing && count > 1}
+		<span class="closer" class:over={carried} bind:this={bin} style={seat(half, 0, middle)} aria-hidden="true"
+			><span><svg viewBox="0 0 24 24" width="22" height="22"><path d="M6 6l12 12M18 6L6 18" /></svg></span></span
+		>
 	{/if}
 	<!-- The pages a swipe brings past (da_929e0508): pictures, gone once the bar is at rest. -->
 	{#each passing as by (by)}
@@ -1320,6 +1337,40 @@
 	.root-bar :global(.opener:hover),
 	.root-bar :global(.opener[aria-expanded='true']) {
 		color: var(--accent-bright);
+	}
+
+	/* The middle while a tab is dragged (da_rdhya8ik): over that tab too, which would hide it. Its outline is wider than
+	   the slot, which alone closes: the tabs beside it are still dropped on to their edges. */
+	.closer {
+		position: relative;
+		z-index: 8;
+		pointer-events: none;
+	}
+
+	.closer span {
+		position: absolute;
+		inset: 3px -8px;
+		display: grid;
+		place-items: center;
+		border: 1.5px dotted currentColor;
+		border-radius: 10px;
+		color: var(--muted);
+		background: var(--ground);
+	}
+
+	.rail .closer span {
+		inset: -6px 2px;
+	}
+
+	.closer.over span {
+		color: var(--error);
+		background: color-mix(in srgb, var(--error) 20%, var(--ground));
+	}
+
+	.closer path {
+		stroke: currentColor;
+		stroke-width: 1.8;
+		stroke-linecap: round;
 	}
 
 	/* THE BRAND, under the tabs (da_3ly03xq7). On a phone at the left, in an outline of the bar's line with a small

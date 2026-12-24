@@ -55,6 +55,11 @@ const PHONE = { viewport: { width: 390, height: 844 }, device: { isMobile: true,
 
 /** The root tab's menu in normal mode (`tabItems`, da_xn5ocdjl). */
 const ACTS = ['Modify layout', 'Choose layout'];
+/** The temporary tab's, which a link opens: the chooser of layouts (da_rdhya8ik), with none of its widget's options. */
+const chooses = (lines) => {
+	assert.equal(lines.at(-1), '+ New layout');
+	for (const option of [...ACTS, RESET_WIDGET, NEWEST, ...HELP]) assert.ok(!lines.includes(option), `the root reads ${lines.join(' | ')}`);
+};
 
 /** The root's modify-mode menu: what is done to the page; the ways out are the tab's ↺ and ✓ (da-00c29). No Close tab: a root tab is swapped, never closed (da_i6mpb36b). */
 const MANAGE = ['Change Widget', 'Split ← ↓ ↑ →', 'Taller than the screen'];
@@ -171,7 +176,7 @@ describe('a root tab whose layout is one widget', () => {
 			const { page } = app;
 			await openPage(app, 'cli');
 			assert.deepEqual(await paneLines(page, 'cli'), [RESET_WIDGET, NEWEST, ...HELP]);
-			assert.deepEqual(await rootLines(page), ACTS);
+			chooses(await rootLines(page));
 			await enterLayoutMode(page);
 			assert.deepEqual(await rootLines(page), MANAGE);
 			await leaveLayoutMode(page);
@@ -254,7 +259,7 @@ describe('a root tab whose layout is one widget', () => {
 
 			assert.deepEqual(await paneLines(page, 'cli'), [RESET_WIDGET, NEWEST, ...HELP]);
 			// Nothing shipped under this name, so there is no shipped tree to go back to (da-luwe).
-			assert.deepEqual(await rootLines(page), ACTS);
+			chooses(await rootLines(page));
 			await enterLayoutMode(page);
 			await modifyBar(page).getByRole('button', { name: 'Back' }).waitFor();
 			assert.equal(await modifyBar(page).getByRole('button', { name: 'Factory default' }).count(), 0);

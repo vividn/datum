@@ -237,7 +237,7 @@ export const rootTab = (page, layout) => page.locator(`.root-bar [role="tab"][da
 /** The bar's temporary tab, in its middle (da_t8tn2xum). */
 export const tempTab = (page) => page.locator('.root-bar [role="tab"].temp');
 
-/** Open the chooser for the temporary tab: from the middle's «⋯», or, with one open, its own «Choose layout». */
+/** Open the chooser for the temporary tab: from the middle's «⋯», or, with one open, a tap on it in front (da_rdhya8ik). */
 export async function openLayouts(page) {
 	// It draws the list held as it opens (da_txwrkvpt): a layout just written has been read again.
 	await page.waitForFunction(() => !window.__datumInflight);
@@ -246,7 +246,6 @@ export async function openLayouts(page) {
 	const temp = tempTab(page);
 	if ((await temp.getAttribute('aria-selected')) !== 'true') await temp.click();
 	await temp.and(page.locator('[aria-selected="true"]')).click();
-	await page.getByRole('menuitem', { name: 'Choose layout' }).click();
 }
 
 /** The row named `label` picked in that chooser — a layout's word (`Home` for `welcome`) — which is the temporary tab. */
@@ -261,10 +260,11 @@ export async function more(page, label) {
  * button named `label` in it — «Backups», «Sync», «Sign in with a passkey», «Reset default layouts» — if any.
  */
 export async function settingsDoor(page, label) {
-	// On the bar already, its tab.
+	// On the bar already, its tab, but not in front, where a tap opens a menu over what it shows.
 	const tab = rootTab(page, 'settings');
-	if (await tab.count()) await tab.click();
-	else await more(page, 'settings');
+	if (await tab.count()) {
+		if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+	} else await more(page, 'settings');
 	const settings = page.locator('section.pane[data-title="settings"]');
 	await settings.waitFor();
 	// In front, and not still sliding there.

@@ -54,6 +54,13 @@ export interface Reordering {
 	 * to the browser.
 	 */
 	hold?: (tab: HTMLElement) => boolean;
+	/**
+	 * A tab other than the temporary one is up, `over` the bin or not, or, undefined, no longer (da_rdhya8ik): the bar
+	 * draws the bin meanwhile, `bin` its element, if any, and the tab at `from` let go on it is closed.
+	 */
+	carry: (over?: boolean) => void;
+	bin: () => Element | null | undefined;
+	close: (from: number) => void;
 	/** The place each tab stands at, in their order. */
 	places: number[];
 	/**
@@ -91,6 +98,11 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 
 	const all = () => [...node.querySelectorAll<HTMLElement>(held.tabs)];
 	const along = (e: PointerEvent) => (held.vertical ? e.clientY : e.clientX);
+	/** Whether a tab that is up is over the bin: the pointer is, since the tab hides what is under it. */
+	const binned = (e: PointerEvent) => {
+		const box = dragging && press?.from !== held.temp ? held.bin()?.getBoundingClientRect() : undefined;
+		return !!box && e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
+	};
 
 	/** Every tab a frame nearer the place it is due. */
 	function step(now: number) {
@@ -187,6 +199,7 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 		first = middle - ((moving.get(press.tab)?.place.at ?? held.places[press.from]) + size / 2) * pitch;
 		lift();
 		track();
+		if (press.from !== held.temp) held.carry(false);
 	}
 
 	function move(event: PointerEvent) {
@@ -201,6 +214,7 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 			start();
 		}
 		track();
+		if (press.from !== held.temp) held.carry(binned(event));
 	}
 
 	/** Where the tab would land: past the middle of each other tab's own place, wherever that tab has slid. */
@@ -215,9 +229,10 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 		if (!press || event.pointerId !== press.id) return;
 		const moved = dragging && (to !== rest() || (press.from === held.temp && wandered)) ? [press.from, to] : null;
 		const stayed = still && !wandered && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= SLOP;
-		const [tab, dragged] = [press.tab, dragging];
+		const [tab, dragged, from, bin] = [press.tab, dragging, press.from, binned(event)];
 		end();
-		if (moved) held.move(moved[0], moved[1]);
+		if (bin) held.close(from);
+		else if (moved) held.move(moved[0], moved[1]);
 		// A drag's click is swallowed by `end`; a mouse's hold's only where it acted: a slow click on another tab
 		// still switches to it, as a loaded runner's click once was (da_ap2uxdt4).
 		else if (stayed && held.hold?.(tab) && !dragged) swallowTail();
@@ -233,7 +248,10 @@ export function reorders(node: HTMLElement, spec: Reordering) {
 	/** The tab let go, for the springs to settle; a drag's click swallowed. */
 	function end() {
 		clearTimeout(timer);
-		if (dragging) swallowTail();
+		if (dragging) {
+			swallowTail();
+			held.carry();
+		}
 		if (moving.size || dragging || still) run();
 		if (press) delete press.tab.dataset.dragging;
 		press = null;

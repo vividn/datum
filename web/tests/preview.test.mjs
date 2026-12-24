@@ -346,9 +346,8 @@ describe('keeping a preview', () => {
 			.locator('[role="menu"]')
 			.evaluate((m) => [...m.children].map((el) => el.textContent.trim()));
 		assert.ok(!menu.some((item) => /keep/i.test(item)), `${menu}`);
-		// Modify layout and Choose layout (da_i6mpb36b).
-		assert.equal(menu[0], 'Modify layout', `${menu}`);
-		assert.match(menu.at(-1), /Choose layout/, `${menu}`);
+		// Still the temporary tab, whose menu is the chooser (da_rdhya8ik).
+		assert.match(menu.at(-1), /New layout/, `${menu}`);
 		assert.deepEqual(a.errors, []);
 		await a.solo();
 	});

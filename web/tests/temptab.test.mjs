@@ -47,8 +47,8 @@ async function middle(page, name, narrower) {
 	return before.width;
 }
 
-/** Holds `name`'s middle until it is up, carries it to `x`, and lets go. */
-async function drop(page, name, x) {
+/** Holds `name`'s middle until it is up, carries it to `x`, and lets go, once `held` has looked. */
+async function drop(page, name, x, held) {
 	const box = await rootTab(page, name).locator('.icon').boundingBox();
 	const cdp = await page.context().newCDPSession(page);
 	const send = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
@@ -56,6 +56,7 @@ async function drop(page, name, x) {
 	await send('touchStart', [{ x: from, y }]);
 	await page.locator('.root-bar [data-lifted]').waitFor();
 	for (let i = 1; i <= 8; i++) await send('touchMove', [{ x: from + ((x - from) * i) / 8, y }]);
+	await held?.();
 	await shot(page, `temp-drag-${name}`);
 	await send('touchEnd', []);
 	await page.locator('.root-bar [data-lifted]').waitFor({ state: 'detached' });
@@ -158,6 +159,73 @@ test('dropped back in the middle it is kept there; a tab dragged past it leaves 
 		{ ...PHONE, home: SIX }
 	));
 
+test('a tap on it in front opens the chooser, not the tab menu, and the pick takes its place', () =>
+	withApp(
+		async ({ page, errors }) => {
+			await page.evaluate(() => window.datum.shell.open('docs'));
+			await front(page, 'docs');
+			await tempTab(page).click();
+			await page.locator('[role="menu"]:not([aria-busy="true"])').waitFor();
+			await page.getByRole('menuitem', { name: 'New layout' }).waitFor();
+			assert.equal(await page.getByRole('menuitem', { name: /^(Modify|Choose) layout$/ }).count(), 0);
+			await shot(page, 'temp-chooser');
+			await page.getByRole('menuitem', { name: 'settings', exact: true }).click();
+			await front(page, 'settings');
+			await shows(page, [...LEFT, 'settings', ...RIGHT]);
+			assert.equal(await tempTab(page).getAttribute('data-layout'), 'settings');
+			assert.deepEqual(errors, []);
+		},
+		{ ...PHONE, home: SIX }
+	));
+
+for (const slot of ['⋯', 'docs'])
+	test(`a tab dragged widens the middle, «${slot}», to a ✕: let go there it closes, elsewhere it does not`, () =>
+		withApp(
+			async (app) => {
+				const { page, errors } = app;
+				const closer = page.locator('.root-bar .closer');
+				if (slot === 'docs') await page.evaluate(() => window.datum.shell.open('docs'));
+				await shows(page, [...LEFT, slot, ...RIGHT]);
+				const bar = await drawn(page);
+				const at = bar[3].left + bar[3].width / 2;
+				/** The ✕ is there, wider than the slot, and says whether letting go closes. */
+				const crossed = (over) => async () => {
+					await closer.and(page.locator(over ? '.over' : ':not(.over)')).waitFor();
+					assert.ok((await closer.locator('> span').boundingBox()).width > bar[3].width, 'the slot is no wider');
+					assert.equal(await closer.locator('svg').count(), 1);
+				};
+				assert.equal(await closer.count(), 0);
+
+				await drop(page, 'fieldlist', bar[2].right - 12, crossed(false));
+				await shows(page, ['welcome', 'collect', 'fieldlist', slot, ...RIGHT]);
+				assert.equal(await closer.count(), 0, 'the ✕ stays after the drag');
+
+				await drop(page, 'fieldlist', at, crossed(true));
+				// The others in their order, the last place the «+»'s.
+				const left = ['welcome', 'collect', 'analyze', slot, 'sync', 'dayview', '-'];
+				await shows(page, left);
+				// In the list too, which a swipe walks, the temporary tab is in the middle.
+				if (slot === 'docs')
+					assert.equal(await page.evaluate(() => window.datum.layout.current().root.tabs.findIndex((t) => t.temp)), 3);
+				await app.reload();
+				await shows(page, left);
+				assert.deepEqual(errors, []);
+			},
+			{ ...PHONE, home: SIX }
+		));
+
+test('the temporary tab dragged shows no ✕', () =>
+	withApp(
+		async ({ page }) => {
+			await page.evaluate(() => window.datum.shell.open('docs'));
+			await shows(page, [...LEFT, 'docs', ...RIGHT]);
+			const bar = await drawn(page);
+			await drop(page, 'docs', bar[0].right + 4, async () => assert.equal(await page.locator('.closer').count(), 0));
+			await shows(page, ['welcome', 'docs', 'fieldlist', '⋯', 'collect', 'analyze', 'sync']);
+		},
+		{ ...PHONE, home: SIX }
+	));
+
 test('changed and not saved, it closes and opens again with its changes; a changed preview, which has no draft, stays', () =>
 	withApp(
 		async ({ page, errors }) => {
@@ -222,6 +290,23 @@ test('down a rail too: in the middle, and moved to the end it is kept', () =>
 			});
 			await shows(page, [...LEFT, 'analyze', '⋯', 'sync', 'dayview', 'docs', '-']);
 			await shot(page, 'temp-rail-opener');
+		},
+		{ ...DESKTOP, home: SIX }
+	));
+
+test('down a rail the middle is a ✕ for a mouse’s drag too', () =>
+	withApp(
+		async ({ page }) => {
+			await shows(page, [...LEFT, '⋯', ...RIGHT, '-']);
+			const slot = (await drawn(page))[3];
+			const box = await rootTab(page, 'sync').boundingBox();
+			await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+			await page.mouse.down();
+			await page.mouse.move(slot.left + slot.width / 2, slot.top + 20, { steps: 8 });
+			await page.locator('.root-bar .closer.over').waitFor();
+			await shot(page, 'temp-rail-closer');
+			await page.mouse.up();
+			await shows(page, [...LEFT, '⋯', 'analyze', 'dayview', '-']);
 		},
 		{ ...DESKTOP, home: SIX }
 	));

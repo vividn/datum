@@ -143,7 +143,7 @@ import {
 	synced,
 	versions
 } from './store.js';
-import { EMPTY_KIND, allIds, closeTab, findTab, newId, newPane, newWidget, normalize, scopes, setActive, setWidget, shedLayout, soleWidgetOf } from './tree.js';
+import { EMPTY_KIND, allIds, closeTab, findTab, moveTab, newId, newPane, newWidget, normalize, scopes, setActive, setWidget, shedLayout, soleWidgetOf } from './tree.js';
 import { unmaximize } from './maximize.js';
 import { KINDS, defaultsOfKind } from './registry.js';
 import { clearSession, keyOf, session } from './session.js';
@@ -1316,8 +1316,14 @@ export function leavePlace(): void {
  * for next time, and a PREVIEW closed writes nothing at all — `settle` gives
  * its name back, the tab no longer carrying one (da-xamd). A preview that
  * stayed, being the last tab, still carries its name and is still a preview.
+ * The temporary tab stays where the bar draws it, in the middle, when one before it is closed.
  */
-export const close = (index: number) => apply((l) => closeTab(l, l.root.id, index));
+export const close = (index: number) =>
+	apply((l) => {
+		const middle = l.root.tabs.findIndex((t) => t.temp);
+		const closed = closeTab(l, l.root.id, index);
+		return index >= 0 && index < middle ? moveTab(closed, l.root.id, middle - 1, middle) : closed;
+	});
 
 /**
  * Save this copy's tree as its layout's new version.
