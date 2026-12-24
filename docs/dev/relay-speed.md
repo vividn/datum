@@ -2,7 +2,8 @@
 
 Measured 2026-12-24 (da_v3w6fn7k), iroh and `iroh-relay` 1.3.0. **datum.day's 40 KB/s is n0's public relay limiting
 each client, not our round trips.** A round is one request and one stream of ops, so it costs one round trip however many
-changes it carries. A relay of our own, with no limit set, removes the limit.
+changes it carries. A relay of our own, with no limit set, removes the limit; ours is declared in
+[infra/pkarr-relay/](../../infra/pkarr-relay/README.md).
 
 ## The numbers
 
@@ -47,6 +48,10 @@ Either copy may dial, so each copy needs the setting.
 
 ## A relay of our own
 
+Ours, relay.datum.day, is declared in [infra/pkarr-relay/](../../infra/pkarr-relay/README.md): this `iroh-relay` as a
+systemd unit on 127.0.0.1, behind Caddy, which holds the Let's Encrypt certificate. `tofu output -raw relay_url` there
+is the URL, token and all, for the one setting below. The rest of this section is a relay standing alone.
+
 One `iroh-relay` process on a small host with a public address, a DNS name, and TCP 80 and 443 open. It forwards what it
 cannot read (the copies' QUIC is end to end) and keeps nothing but its certificate. datum.day is served over HTTPS, so
 the relay needs TLS; its CSP already allows any `https:` and `wss:` host.
@@ -89,8 +94,14 @@ relay (this database)»; in a terminal, `datum sync relay 'https://relay.example
 (`--unset` goes back to n0's). The token rides in the URL, so an invite and the chain's members carry it.
 
 Tried here: the token in the URL (a sync goes through with it, and does not without), the setting taking such a URL, and
-this config over TLS with a certificate of our own on other ports. Not tried: Let's Encrypt, the service, and datum.day
-through a relay with a token.
+this config over TLS with a certificate of our own on other ports. datum.day through a relay with a token is tested in
+`web/tests/sync-native.test.mjs`. Not tried: this config's own Let's Encrypt, and the service above.
+
+Nor, as of 2026-12-24, infra/pkarr-relay on its real host: relay.datum.day has no DNS record yet. Its README has the
+steps and the check after each: the plan after the real imports
+([Moving the box that was clicked together](../../infra/pkarr-relay/README.md#moving-the-box-that-was-clicked-together),
+steps 3 and 6), Caddy's certificate (step 6), and the units on a real Debian
+([Changing it](../../infra/pkarr-relay/README.md#changing-it)).
 
 ## Run it again
 
